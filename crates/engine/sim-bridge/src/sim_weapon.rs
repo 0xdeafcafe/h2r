@@ -1,6 +1,5 @@
 //! The weapon update `fdfb0` as a typed entry (docs/engine/sim-objects/object-update.md,
-//! "Typed guest callouts"; slice K5 of docs/engine/sim-world/sim-world-design.md),
-//! replacing the register-level body of `engine::sim_objects::weapon`.
+//! "Typed guest callouts"; slice K5 of docs/engine/sim-world/sim-world-design.md).
 //!
 //! The kernel is `sim_objects::weapon::update`; [`WeaponCalls`] is the live
 //! host, on the same body sync as `sim_item::ItemCalls`. The frame the
@@ -501,11 +500,17 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 4))
 }
 
-/// The points whose register-level bodies this replaces.
+/// The points this replaces.
 pub const REPLACED: [&points::Point; 1] = [&points::WEAPON_UPDATE];
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[GUEST_CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(GUEST_CALLS);
     b.raw()
         .implement_async(&points::WEAPON_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) })
         .replaces_guest();

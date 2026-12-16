@@ -9,6 +9,11 @@
 //! error or an API answer. Each request is signed with a short token made
 //! from that key. Sign out forgets it.
 //!
+//! Live also says whether the account is one of its admins
+//! (docs/live/live-server/admin/live-admin.md, "1. The admin role"): read at
+//! sign-in, and once a run for a sign-in kept from an earlier one. Only an
+//! admin sees the Live menu's **Playlists...** and calls `playlist.*`.
+//!
 //! The network sits behind [`LiveClient`] and the Keychain behind
 //! [`Vault`], so tests run with neither.
 
@@ -26,6 +31,10 @@ use super::App;
 
 /// The Keychain service and account the sign-in is kept under.
 pub const SERVICE: &str = "h2-studio-live";
+
+/// [`App::playlists_refusal`]'s words.
+pub const PLAYLISTS_NOT_ADMIN: &str = "Playlists are a Live admin's tool: sign in to Live as an admin (the Live menu)";
+#[cfg(target_os = "macos")]
 const ACCOUNT: &str = "sign-in";
 /// How long one request may take.
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -43,6 +52,9 @@ pub struct Uploaded {
 pub trait LiveClient: Send + Sync {
     /// Signs in with the account's current sign-in code.
     fn sign_in(&self, server: &str, gamertag: &str, code: &str) -> Result<LocalEntry, String>;
+    /// Whether the signed-in account is one of Live's admins: the `admin`
+    /// of its account read (`GET /v1/accounts/{gamertag}`).
+    fn is_admin(&self, entry: &LocalEntry) -> Result<bool, String>;
     /// Puts a document, and a preview picture when there is one, in the
     /// signed-in account's list.
     fn upload(
@@ -196,9 +208,52 @@ fn refusal(e: ureq::Error) -> String {
     }
 }
 
+/// Seconds since the Unix epoch, for a token's `iat`.
+fn now_s() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// A gamertag as one URL path segment (a gamertag may hold a space).
+fn path_segment(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
 impl LiveClient for Http {
     fn sign_in(&self, server: &str, gamertag: &str, code: &str) -> Result<LocalEntry, String> {
         account_setup::recover(server, gamertag, code).map_err(|e| e.to_string())
+    }
+
+    fn is_admin(&self, entry: &LocalEntry) -> Result<bool, String> {
+        let (api, server_id) = account_setup::discover(&entry.server).map_err(|e| e.to_string())?;
+        let agent = ureq::AgentBuilder::new().timeout(TIMEOUT).redirects(0).build();
+        let token = live_proto::sign::issue_token(
+            &entry.key,
+            &entry.id,
+            &server_id,
+            live_proto::lxm::READ,
+            now_s(),
+        );
+        let reply = agent
+            .get(&format!("{api}/accounts/{}", path_segment(&entry.gamertag)))
+            .set("authorization", &format!("Bearer {token}"))
+            .call()
+            .map_err(refusal)?;
+        let v: Value = reply
+            .into_string()
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .ok_or_else(|| "Live answered something unreadable".to_owned())?;
+        Ok(v["admin"].as_bool() == Some(true))
     }
 
     fn upload(
@@ -209,9 +264,7 @@ impl LiveClient for Http {
     ) -> Result<Uploaded, String> {
         let (api, server_id) = account_setup::discover(&entry.server).map_err(|e| e.to_string())?;
         let agent = ureq::AgentBuilder::new().timeout(TIMEOUT).redirects(0).build();
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs() as i64);
+        let now = now_s();
         let bearer = || {
             let token = live_proto::sign::issue_token(
                 &entry.key,
@@ -260,6 +313,9 @@ impl LiveClient for Offline {
     fn sign_in(&self, _: &str, _: &str, _: &str) -> Result<LocalEntry, String> {
         Err("Can't reach Live".into())
     }
+    fn is_admin(&self, _: &LocalEntry) -> Result<bool, String> {
+        Err("Can't reach Live".into())
+    }
     fn upload(&self, _: &LocalEntry, _: &str, _: Option<&[u8]>) -> Result<Uploaded, String> {
         Err("Can't reach Live".into())
     }
@@ -268,8 +324,31 @@ impl LiveClient for Offline {
 // ---------- the session ----------
 
 enum Done {
-    SignedIn(Result<LocalEntry, String>),
+    /// The account, and whether Live counts it an admin.
+    SignedIn(Result<(LocalEntry, bool), String>),
     Uploaded(Result<Uploaded, String>),
+}
+
+/// Whether the signed-in account is one of Live's admins. A read Live
+/// could not answer counts as not an admin.
+enum Admin {
+    /// Not asked: signed out, or the vault not read yet.
+    Unread,
+    /// Asked on a thread, for a sign-in kept from an earlier run.
+    Reading(mpsc::Receiver<bool>),
+    Read(bool),
+}
+
+/// Signs in, then asks whether the account is an admin.
+fn sign_in_with(
+    client: &dyn LiveClient,
+    server: &str,
+    gamertag: &str,
+    code: &str,
+) -> Result<(LocalEntry, bool), String> {
+    let entry = client.sign_in(server, gamertag, code)?;
+    let admin = client.is_admin(&entry).unwrap_or(false);
+    Ok((entry, admin))
 }
 
 /// The signed-in account, and the one request in flight.
@@ -277,6 +356,7 @@ pub struct LiveAccount {
     vault: Arc<dyn Vault>,
     client: Arc<dyn LiveClient>,
     entry: Option<LocalEntry>,
+    admin: Admin,
     /// Whether the vault has been read.
     loaded: bool,
     job: Option<mpsc::Receiver<Done>>,
@@ -304,14 +384,22 @@ impl Default for LiveAccount {
 
 impl LiveAccount {
     pub fn with(vault: Arc<dyn Vault>, client: Arc<dyn LiveClient>) -> Self {
-        LiveAccount { vault, client, entry: None, loaded: false, job: None, note: None, gamertag_draft: String::new(), code_draft: String::new(), open_menu: false, preview: None }
+        LiveAccount { vault, client, entry: None, admin: Admin::Unread, loaded: false, job: None, note: None, gamertag_draft: String::new(), code_draft: String::new(), open_menu: false, preview: None }
     }
 
-    /// Reads the Keychain once, when the sign-in is first asked about.
+    /// Reads the Keychain once, when the sign-in is first asked about, and
+    /// asks Live on a thread whether a kept sign-in is an admin.
     fn load(&mut self) {
         if !self.loaded {
             self.loaded = true;
             self.entry = self.vault.get().and_then(|v| decode(&v));
+            if let Some(entry) = self.entry.clone() {
+                let (client, (tx, rx)) = (self.client.clone(), mpsc::channel());
+                self.admin = Admin::Reading(rx);
+                std::thread::spawn(move || {
+                    let _ = tx.send(client.is_admin(&entry).unwrap_or(false));
+                });
+            }
         }
     }
 
@@ -330,14 +418,50 @@ impl LiveAccount {
         self.entry().map(|e| e.gamertag.clone())
     }
 
+    /// Whether the signed-in account is one of Live's admins, as Live last
+    /// said; false when signed out or not yet answered.
+    pub fn is_admin(&self) -> bool {
+        self.entry.is_some() && matches!(self.admin, Admin::Read(true))
+    }
+
+    /// [`Self::is_admin`] for a call that may wait: reads the vault, and
+    /// waits for Live's answer when it is still being asked.
+    pub fn admin_now(&mut self) -> bool {
+        self.load();
+        let answer = match &self.admin {
+            Admin::Reading(rx) => rx.recv_timeout(TIMEOUT),
+            Admin::Unread | Admin::Read(_) => return self.is_admin(),
+        };
+        match answer {
+            Ok(admin) => self.admin = Admin::Read(admin),
+            Err(mpsc::RecvTimeoutError::Timeout) => return false,
+            Err(mpsc::RecvTimeoutError::Disconnected) => self.admin = Admin::Read(false),
+        }
+        self.is_admin()
+    }
+
+    /// Takes Live's answer to the admin read once it has come.
+    fn poll_admin(&mut self) {
+        let answer = match &self.admin {
+            Admin::Reading(rx) => rx.try_recv(),
+            Admin::Unread | Admin::Read(_) => return,
+        };
+        match answer {
+            Ok(admin) => self.admin = Admin::Read(admin),
+            Err(mpsc::TryRecvError::Empty) => {}
+            Err(mpsc::TryRecvError::Disconnected) => self.admin = Admin::Read(false),
+        }
+    }
+
     pub fn busy(&self) -> bool {
         self.job.is_some()
     }
 
-    fn keep(&mut self, entry: LocalEntry) -> Result<(), String> {
+    fn keep(&mut self, entry: LocalEntry, admin: bool) -> Result<(), String> {
         self.vault.set(&encode(&entry))?;
         self.loaded = true;
         self.entry = Some(entry);
+        self.admin = Admin::Read(admin);
         Ok(())
     }
 
@@ -346,6 +470,7 @@ impl LiveAccount {
         self.vault.clear()?;
         self.loaded = true;
         self.entry = None;
+        self.admin = Admin::Unread;
         Ok(())
     }
 
@@ -365,8 +490,8 @@ impl LiveAccount {
     /// Signs in and waits for the answer.
     pub fn sign_in(&mut self, gamertag: &str, code: &str, server: &str) -> Result<(), String> {
         self.check_sign_in(gamertag, code)?;
-        let entry = self.client.sign_in(server, gamertag.trim(), code.trim())?;
-        self.keep(entry)
+        let (entry, admin) = sign_in_with(&*self.client, server, gamertag.trim(), code.trim())?;
+        self.keep(entry, admin)
     }
 
     /// Signs in on a thread; [`Self::poll`] finishes it.
@@ -375,7 +500,7 @@ impl LiveAccount {
         let (client, tx) = (self.client.clone(), self.spawn());
         let (server, gamertag, code) = (server.to_owned(), gamertag.trim().to_owned(), code.trim().to_owned());
         std::thread::spawn(move || {
-            let _ = tx.send(Done::SignedIn(client.sign_in(&server, &gamertag, &code)));
+            let _ = tx.send(Done::SignedIn(sign_in_with(&*client, &server, &gamertag, &code)));
         });
         Ok(())
     }
@@ -416,6 +541,7 @@ impl LiveAccount {
 
     /// Finishes a request that has answered: the line to report.
     pub fn poll(&mut self) -> Option<Result<String, String>> {
+        self.poll_admin();
         let rx = self.job.as_ref()?;
         let done = match rx.try_recv() {
             Ok(done) => done,
@@ -427,9 +553,9 @@ impl LiveAccount {
         };
         self.job = None;
         let line = match done {
-            Done::SignedIn(Ok(entry)) => {
+            Done::SignedIn(Ok((entry, admin))) => {
                 let who = entry.gamertag.clone();
-                self.keep(entry).map(|()| format!("Signed in to Live as {who}"))
+                self.keep(entry, admin).map(|()| format!("Signed in to Live as {who}"))
             }
             Done::SignedIn(Err(e)) | Done::Uploaded(Err(e)) => Err(e),
             Done::Uploaded(Ok(u)) => Ok(if u.created {
@@ -477,6 +603,16 @@ impl App {
         }
     }
 
+    /// Why the Playlists tool does not open: it is a Live admin's, and the
+    /// signed-in account is not one (or none is signed in). `None` for an
+    /// admin. Every outside way in asks (the Live menu shows its row to an
+    /// admin alone): `Action::OpenPage("playlists")`, `shell.open`,
+    /// `doc.open`, `shell.panel`, `--hopper` and `--tool playlists`; the
+    /// palette and the command bar hide its rows ([`LiveAccount::is_admin`]).
+    pub fn playlists_refusal(&mut self) -> Option<&'static str> {
+        (!self.live_account.admin_now()).then_some(PLAYLISTS_NOT_ADMIN)
+    }
+
     /// The signed-in gamertag, reading the Keychain the first time.
     pub fn live_gamertag(&mut self) -> Option<String> {
         self.live_account.gamertag()
@@ -485,15 +621,17 @@ impl App {
     /// `live.status`.
     pub fn live_status(&mut self) -> Value {
         let busy = self.live_account.busy();
+        let admin = self.live_account.admin_now();
         match self.live_account.entry() {
             Some(e) => json!({
                 "signed_in": true,
                 "gamertag": e.gamertag,
                 "xuid": e.xuid.to_string(),
                 "server": e.server,
+                "admin": admin,
                 "busy": busy,
             }),
-            None => json!({"signed_in": false, "busy": busy}),
+            None => json!({"signed_in": false, "admin": false, "busy": busy}),
         }
     }
 

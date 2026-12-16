@@ -91,12 +91,18 @@ impl Host for Glue {
         true
     }
 
+    fn hud_piece(&self, mem: &mut dyn GuestMemory, piece: frame_scene::Overlay) -> bool {
+        // Flat cells: no map art to decode.
+        crate::hud_overlay::place_hud(mem, piece)
+    }
+
     fn inline_ui_quad(&self, _: &mut dyn GuestMemory, primitive: u32, _: Vec<u8>) -> bool {
         guest(&format!("inline bar (primitive {primitive})"))
     }
 
     fn replace_widget(&self, mem: &mut dyn GuestMemory, widget: u32) -> bool {
-        crate::skulls_model::gpu::replace_widget(mem, widget)
+        game_core::hires::lobby::omit_map_line(mem, widget)
+            || crate::skulls_model::gpu::replace_widget(mem, widget)
     }
 
     fn model_view(&self, mem: &mut dyn GuestMemory, bounds: [u16; 4], view: &frame_scene::OverlayModelView) {
@@ -115,7 +121,24 @@ impl Host for Glue {
     }
 
     fn ui_custom_widget(&self, mem: &dyn GuestMemory, widget: u32) -> bool {
-        crate::skulls_model::gpu::custom_widget(mem, widget)
+        game_core::hires::lobby::omit_map_line(mem, widget)
+            || crate::skulls_model::gpu::custom_widget(mem, widget)
+    }
+
+    fn ui_bitmap(&self, mem: &dyn GuestMemory, widget: u32, part: &mut frame_scene::Overlay) {
+        use game_core::hires::lobby;
+
+        if !lobby::incursion(mem, widget) {
+            return;
+        }
+        if lobby::picture().is_none() {
+            part.items.clear();
+            return;
+        }
+        let (tag, image) = lobby::KEY;
+        for item in &mut part.items {
+            item.material.texture = frame_scene::OverlayTexture::Bitmap { tag, image };
+        }
     }
 
     fn replaces_menu(&self) -> bool {

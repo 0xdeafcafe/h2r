@@ -554,6 +554,69 @@ impl Kernel {
         };
         storage.lock().unwrap_or_else(|e| e.into_inner()).note_slot_source(slot, source);
     }
+    /// Serves the cache slot file open as guest handle `slot` as a view of
+    /// the file open as `source`, `capacity` bytes long, with nothing
+    /// copied (`vfs::Vfs::bind_slot_view`, docs/runtime/cache-slots.md,
+    /// "Slot views"). Returns the source's identity as bound (`None` for a
+    /// source with no host identity).
+    pub fn bind_slot_view(&self, slot: u32, source: u32, capacity: u32) -> Result<Option<String>, vfs::Error> {
+        let (storage, slot, source) = {
+            let core = self.lock();
+            (core.storage.clone().ok_or(vfs::Error::InvalidHandle)?, core.file_handle(slot)?, core.file_handle(source)?)
+        };
+        let mut storage = storage.lock().unwrap_or_else(|e| e.into_inner());
+        storage.bind_slot_view(slot, source, u64::from(capacity))?;
+        Ok(storage.slot_view(slot).and_then(|v| v.identity().map(str::to_owned)))
+    }
+    /// Ends the view the slot file open as guest handle `slot` is served
+    /// as (`vfs::Vfs::unbind_slot_view`). False when it was not bound.
+    pub fn unbind_slot_view(&self, slot: u32) -> bool {
+        let (storage, slot) = {
+            let core = self.lock();
+            let (Some(storage), Ok(slot)) = (core.storage.clone(), core.file_handle(slot)) else {
+                return false;
+            };
+            (storage, slot)
+        };
+        storage.lock().unwrap_or_else(|e| e.into_inner()).unbind_slot_view(slot).is_some()
+    }
+    /// Whether the slot file open as guest handle `slot` is served as a
+    /// view (`vfs::Vfs::slot_view`).
+    pub fn slot_view_bound(&self, slot: u32) -> bool {
+        let (storage, slot) = {
+            let core = self.lock();
+            let (Some(storage), Ok(slot)) = (core.storage.clone(), core.file_handle(slot)) else {
+                return false;
+            };
+            (storage, slot)
+        };
+        storage.lock().unwrap_or_else(|e| e.into_inner()).slot_view(slot).is_some()
+    }
+    /// Names every bound slot's source again (`vfs::Vfs::check_slot_views`)
+    /// and returns the change found for the view of the slot file open as
+    /// guest handle `slot`, worded; `None` when it is unchanged or unbound.
+    pub fn slot_view_changed(&self, slot: u32) -> Option<String> {
+        let (storage, slot) = {
+            let core = self.lock();
+            (core.storage.clone()?, core.file_handle(slot).ok()?)
+        };
+        let mut storage = storage.lock().unwrap_or_else(|e| e.into_inner());
+        let name = storage.slot_view(slot)?.slot().to_owned();
+        storage.check_slot_views().into_iter().find(|e| e.slot() == name).map(|e| e.to_string())
+    }
+    /// A slot source's whole-payload checksum stored under `key` by this or
+    /// an earlier process (`vfs::Vfs::slot_checksum`).
+    pub fn slot_checksum(&self, key: &str) -> Option<u64> {
+        let storage = self.lock().storage.clone()?;
+        let storage = storage.lock().unwrap_or_else(|e| e.into_inner());
+        storage.slot_checksum(key)
+    }
+    /// Stores (or, with `None`, forgets) the checksum under `key`
+    /// (`vfs::Vfs::set_slot_checksum`).
+    pub fn set_slot_checksum(&self, key: &str, xor: Option<u64>) {
+        let Some(storage) = self.lock().storage.clone() else { return };
+        storage.lock().unwrap_or_else(|e| e.into_inner()).set_slot_checksum(key, xor);
+    }
     /// The raw disk's written sectors, when the kernel mounted the device.
     pub fn raw_disk(&self) -> Option<rawdisk::RawSectors> {
         self.lock().raw_disk.clone()

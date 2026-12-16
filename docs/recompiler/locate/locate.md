@@ -121,6 +121,24 @@ A debug build checks every Rust call into a lifted guest function against the ca
 
 Over the crates' tests (sim-bridge, engine, sim-objects, hooks, game, render-bridge, agent, sim-ai) the `own` tier with the allow-list flags nothing; `deep` and `all` still list registers that library functions only save ([the measurement](notes/2026-12-01-live-in-check.md)).
 
+The weapon slot readiness call (`0xcdeb0`) takes four stack arguments. Its EBX, ESI and EDI entry values are saves restored on return; each is overwritten before any operational read or call. The allow-list records those instruction sites, and the live-in tests check the stack-only call while retaining the genuine ECX input of the registered weapon marker call (`0xb8d30`).
+
+Weapon fit (`0xcd7b0`), may-take (`0xcd6a0`), attachment (`0xcea70`) and the neighboring `0xcb500` operation also exclude saved registers. Partial writes count only when subsequent reads use the written part or follow a full write; their allow entries trace entry bits through helpers too. Regression tests retain EDX for may-take and EAX/ECX/EDX for attachment.
+
+Placement collection (`0xbf380`) uses BL as a local pass flag, initialized on every active-mode path. Entry EBX is preserved, including across stack-argument pass callbacks. Its exception excludes EBX; the adjacent placement compaction and creation calls retain their genuine EDI and EAX inputs.
+
+Light cluster setup (`0x1cabc0`) also saves EBX, ESI and EDI, then writes each before its first call. Its three inputs are stack arguments. The regression checks this call and keeps EDI required for the CRC helper (`0x163ba0`), whose byte count the cluster setup supplies itself.
+
+The device overlay held check (`0x1cb4c0`) reserves an output word with `push ecx`; the lookup (`0x1dd0b0`) fills that entire word on every return before it is read. ECX is scratch space here. Tests keep the animation block in ESI required and retain the finder, channel start and transition inputs.
+
+The Havok contact helpers (`0x2fa2f0`, `0x2e96a0`) preserve EBX, ESI and EDI and initialize each before operational use. The outer helper passes entry EBX only to the inner helper, which saves and overwrites it. Both require their genuine ECX `this` pointer; tests retain that input and the adjacent array lifecycle inputs.
+
+Object damage update (`0xd5de0`) overwrites ECX with its stack object argument in its second instruction, before any use or call. Its exception excludes only ECX; the caller's other registered inputs remain checked.
+
+Machine wake (`0x115b10`) and its pose helper (`0x20a9a0`) preserve entry EBX, using initialized BL or a fully written EBX for operational reads. Their exceptions retain the object in EAX and pose output in ESI. The pathfinding linker (`0x2101d0`) requires both EAX's validated data pointer and EDX's object; the machine placement host forwards both.
+
+The aim cone flood (`0x14a6d0`) saves EDI but uses only DI after loading it from its local cluster queue. It makes no calls and preserves the unused high word. The exception excludes EDI while retaining the starting cluster in EDX and the real register arguments of adjacent cluster queries.
+
 ## Rules and limits
 
 ### Assumptions

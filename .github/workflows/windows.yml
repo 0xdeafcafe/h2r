@@ -1,19 +1,15 @@
 name: Windows desktop
 
 on:
-  push:
-    branches: [master]
+  # Every six hours on master's head, and on demand: too long for every push
+  # (docs/apps/cli/building.md, "CI").
+  schedule:
+    - cron: "40 */6 * * *"
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  # A push to master waits for the run before it rather than ending it: master
-  # moves faster than a run takes, and a run has to finish to report anything.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_INCREMENTAL: "0"
@@ -93,7 +89,7 @@ jobs:
           cargo test --locked -p recomp --features desktop-runtime --lib windows_auto_without_clang_builds_the_fast_tier -- --nocapture
           exit $LASTEXITCODE
 
-  # The packaged build, kept as a run artifact and not published: release-profile h2.exe and h2-editor.exe, and
+  # The packaged build, kept as a run artifact and not published: release-profile h2.exe and h2studio.exe, and
   # the lld-link that links the fast tier's module. Starts with no LLVM on
   # PATH.
   package:
@@ -114,7 +110,7 @@ jobs:
         run: |
           $dir = 'h2recomp-windows-x64'
           New-Item -ItemType Directory -Force $dir | Out-Null
-          Copy-Item target\release\h2.exe, target\release\h2-editor.exe $dir
+          Copy-Item target\release\h2.exe, target\release\h2studio.exe $dir
           Copy-Item "$env:ProgramFiles\LLVM\bin\lld-link.exe" $dir
           Copy-Item LICENSE, THIRD_PARTIES.md $dir
           Copy-Item ship\platform\windows\README.txt $dir

@@ -93,14 +93,14 @@ pub fn campaign_reads() -> bool {
 /// for the seat played alone an empty one (no people: it fights the
 /// campaign's AI and plays free, as in Slayer).
 pub fn context_for(machine: [u8; 6]) -> Option<Arc<Context>> {
-    current().or_else(|| {
-        (solo() == Some(machine)).then(|| {
-            Arc::new(Context {
-                humans: Vec::new(),
-                leash: 0.0,
-            })
+    // Asked by every brain every tick: one empty context, shared.
+    static ALONE: std::sync::LazyLock<Arc<Context>> = std::sync::LazyLock::new(|| {
+        Arc::new(Context {
+            humans: Vec::new(),
+            leash: 0.0,
         })
-    })
+    });
+    current().or_else(|| (solo() == Some(machine)).then(|| Arc::clone(&ALONE)))
 }
 
 /// The players' team in the engine's team relations, the one the AI and
@@ -150,6 +150,22 @@ pub fn read_enemies(m: &dyn GuestMemory, out: &mut Vec<Seen>) -> Result<(), MemF
     actors.retain(|o| !(0..TEAMS).contains(&o.team) || !friends[o.team as usize]);
     out.extend(actors);
     Ok(())
+}
+
+/// [`read_enemies`] read once a tick for every bot (crate::tick_reads):
+/// what that read left is appended, and its fault returned.
+pub(crate) fn read_enemies_shared(
+    m: &dyn GuestMemory,
+    out: &mut Vec<Seen>,
+) -> Result<(), MemFault> {
+    crate::tick_reads::with(
+        |r| &mut r.enemies,
+        |old| crate::tick_reads::actors(old, |found| read_enemies(m, found)),
+        |a| {
+            out.extend_from_slice(&a.found);
+            a.result.clone()
+        },
+    )
 }
 
 /// Puts a guest-read perception in a co-op campaign's terms before the

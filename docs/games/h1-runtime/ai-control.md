@@ -150,15 +150,17 @@ Tests: `a_conflicting_promotion_gets_its_own_rebuilt_major`,
 ## Roster and storage
 
 `h1_campaign::squad_roster::prepare` builds the roster for script-created
-starts; the campaign storage hook (`h1_squad_storage.rs`) uses the retail
-game-state allocator `0x00200930`.
+starts; the campaign storage feature (`h1_squad_storage.rs`) reserves the
+squad rows and the actor-state table from the engine's AI pools, which the
+retail maker `0x00200930` allocates in the game-state block
+([ai-pools.md](../../engine/sim-ai/ai-pools.md#the-reservation)).
 
 | Part | Value |
 |---|---|
-| Squad array | 386 records of `0x98` bytes plus a bitmap (`engine::campaign_squad_pool::LIMIT`, `SQUAD_SIZE`). On a50, 384 squads have authored starts or direct references; the maneuver destinations `grav_mus_hall_covenant/grav_mus_manuever` and `control_covenant/squad_all` need two more. The extra records and bitmap word add 308 bytes. |
+| Squad array | 386 records of `0x98` bytes plus a bitmap (`engine::ai_pools::squads::LIMIT`, `SQUAD_SIZE`). On a50, 384 squads have authored starts or direct references; the maneuver destinations `grav_mus_hall_covenant/grav_mus_manuever` and `control_covenant/squad_all` need two more. The extra records and bitmap word add 308 bytes. |
 | Group array | 100 retail records, at its startup address. |
-| Squad header capacity | Set for the loaded scenario before `0x00200b30`; 335 is the retail minimum. |
-| Alert state | 7 KiB after the group array: salted alert, recognition, injury and report state for each of the 256 native actor slots (`0x001dfae0`). Part of the native checkpoint layout. |
+| Squad header capacity | Set for the loaded scenario before `0x00200b30`; the count the array was made with (335 at retail's counts) is the minimum. |
+| Alert state | `0x1c` bytes after the group array for each slot of the native actor array (`0x001dfae0`; 7 KiB at its retail 256): salted alert, recognition, injury and report state. The row count is the actor array header's capacity, read when the squads are allocated (the actors are made first, `0x001c7804` before `0x001c7813`) and on each lookup (`engine::ai_pools::squads::actors`), so a wider actor array widens the table. Part of the native checkpoint layout. |
 | Destinations | b40's named destinations get independent squad indices (16 vehicle assignments and two infantry beyond a 344-slot partition); ordinals stay distinct when Halo 2 truncates names. Priority: live squads, maneuver destinations, explicit migration targets; the rest use reusable squad orders with their source order and masks. Slot 300 marker 40 passes the data's offset in the scenario script section. |
 
 Conversations and command lists are in [ai.md](../h1/ai/ai.md).
@@ -213,7 +215,7 @@ second recording.
 Run with `cargo xtask test -p <crate>`: `h1-tags` (`ai_slots`); `h1-campaign`
 (`tests/ai/convert.rs`, `actor_control`, `squad_roster`,
 `ai_control_characters`, the `scripts::aicontrol` tests); `h1-runtime`
-(`h1_ai_control`, `h1_squad_storage`); `engine` (`campaign_squad_pool`,
+(`h1_ai_control`, `h1_squad_storage`); `engine` (`ai_pools`,
 `points`).
 
 Ignored disc tests need `H1_ISO=disc/halo1.iso` and `H2_DISC=disc/halo2.iso`:
@@ -232,4 +234,4 @@ Ignored disc tests need `H1_ISO=disc/halo1.iso` and `H2_DISC=disc/halo2.iso`:
 | Behaviour in a game run | unverified; only static disc analysis and synthetic guest tests exist | all of the above |
 | Halo 1's exact firing-position ranking and retry sequence against the native Halo 2 point picker | not compared in play | "Playfight and uncover", `0x001b1f70` |
 | A disc check that reads each weapon row's reference group | none; the conversion error is the only guard | `crates/games/h1-campaign/src/scenario.rs` |
-| Squad pool is a fixed 386 records | a map with more squads needs `LIMIT` raised | `crates/engine/engine/src/campaign_squad_pool.rs` |
+| Squad pool is a fixed 386 records | a map with more squads needs `LIMIT` raised | `crates/engine/engine/src/ai_pools/squads.rs` |

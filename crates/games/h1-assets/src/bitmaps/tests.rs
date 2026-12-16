@@ -797,6 +797,34 @@ fn the_reflection_mask_is_halved_for_halo2s_doubling() {
     }
 }
 
+#[test]
+fn an_opaque_card_and_its_normal_share_the_normal_alpha_cutout_at_each_mip() {
+    use crate::bitmaps::mask::cutout_into_alpha;
+    let base = image(14, 0, [8, 8, 1], 1, DXT | 0x100);
+    let red = [0, 0xf8, 0, 0, 0, 0, 0, 0].repeat(5);
+    let normal = image(11, 0, [8, 8, 1], 1, 0x100);
+    // CE BGRA, both mips tightly packed. Alternate the coverage at the
+    // second mip so the test catches sampling level zero for every mip.
+    let pixels: Vec<u8> = (0..80)
+        .flat_map(|i| [255, 128, 128, if (i % 2 == 0) == (i < 64) { 127 } else { 128 }])
+        .collect();
+    let bake = |source: &Image, px: &[u8]| {
+        let (image, data) = cutout_into_alpha(source, px, &normal, &pixels).unwrap();
+        decode_image(&image, &data).unwrap()
+    };
+    let colour = bake(&base, &red);
+    let depth = bake(&normal, &pixels);
+    assert_eq!((colour.len(), depth.len()), (2, 2));
+    for (level, (c, d)) in colour.iter().zip(&depth).enumerate() {
+        for (i, (a, b)) in c.rgba.chunks_exact(4).zip(d.rgba.chunks_exact(4)).enumerate() {
+            assert_eq!(&a[..3], &[255, 0, 0]);
+            assert!(b[2] > 240 && b[0].abs_diff(128) < 8 && b[1].abs_diff(128) < 8);
+            assert_eq!(a[3], if i % 2 == level { 0 } else { 255 });
+            assert_eq!(a[3], b[3]);
+        }
+    }
+}
+
 /// A DXT1 base with one mip level and an invented A8R8G8B8 mask: the
 /// result is DXT5 of the same size and chain, its colours the base's, its
 /// alpha half the mask's red (level 0 within a DXT5 alpha step; level 1

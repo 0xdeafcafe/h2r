@@ -94,6 +94,7 @@ pub fn pad_reads(log: &xapi::tap::InputLog) -> Vec<PadRead> {
             handle: r.handle,
             status: r.status,
             packet: r.packet,
+            look: r.look,
         })
         .collect()
 }
@@ -107,6 +108,7 @@ pub fn input_log(pads: &[PadRead]) -> xapi::tap::InputLog {
                 handle: p.handle,
                 status: p.status,
                 packet: p.packet,
+                look: p.look,
             })
             .collect(),
     }

@@ -287,10 +287,11 @@ pub struct StepCall {
 /// `0x247470`.
 pub fn step(c: &mut Ctx<'_>, k: &StepCall) {
     let r = c.r;
-    let flags = c.table.systems.get(k.system).unwrap_or_else(|| panic!("particles: emitter step on system {:#x}, which is not live", k.system.raw())).flags();
+    let Some(system) = c.table.systems.live(k.system, "emitter::step: system") else { return };
+    let flags = system.flags();
     let mut scale = ONE;
     {
-        let e = c.table.emitters.get_mut(k.emitter).unwrap_or_else(|| panic!("particles: emitter step on emitter {:#x}, which is not live", k.emitter.raw()));
+        let Some(e) = c.table.emitters.live_mut(k.emitter, "emitter::step: emitter") else { return };
         let here = e.position();
         e.set_previous(here);
         if let Some(prev) = &k.prev {
@@ -341,7 +342,12 @@ pub fn step(c: &mut Ctx<'_>, k: &StepCall) {
         }
         e.set_accumulator(subss(acc, ONE));
         births += 1;
-        assert!(births <= birth::MAX_BIRTHS, "particles: an emitter owes more than {} births in one tick", birth::MAX_BIRTHS);
+        if births > birth::MAX_BIRTHS {
+            // Retail runs on until the pool is full (an infinite owed count never ends); the debt is dropped.
+            logging::gap!((), "particles emitter::step: an emitter owes more than {} births in one tick; the rest is dropped", birth::MAX_BIRTHS);
+            c.table.emitters.get_mut(k.emitter).expect("a live emitter").set_accumulator(0.0);
+            break;
+        }
         born(c, k, frac, dt, scale);
         frac = addss(frac, advance);
     }
@@ -521,9 +527,10 @@ fn attach(c: &mut Ctx<'_>, parent: Handle, child: Handle, particle: Handle, rate
         if tail == NONE {
             c.table.systems.get_mut(child).expect("a live system").set_word(0x3c, NONE);
         } else {
-            let last = c.table.systems.at_chain(tail).expect("the parent's tail is live");
-            c.table.systems.get_mut(last).expect("a live system").set_word(0x38, child.raw());
-            c.table.systems.get_mut(child).expect("a live system").set_word(0x3c, last.raw());
+            if let Some(last) = c.table.systems.chain(tail, "emitter::attach: the parent's last child") {
+                c.table.systems.get_mut(last).expect("a live system").set_word(0x38, child.raw());
+                c.table.systems.get_mut(child).expect("a live system").set_word(0x3c, last.raw());
+            }
         }
         c.table.systems.get_mut(parent).expect("a live system").set_word(0x44, child.raw());
     }

@@ -55,7 +55,15 @@ impl Panel {
         LevelTab::ALL.iter().copied().find(|tab| tab.id() == self.id)
     }
 
+    /// One of the Playlists tool's panels: a Live admin's alone.
+    pub fn playlists(&self) -> bool {
+        matches!(self.at, Location::Editor(Surface::Playlists))
+    }
+
     pub fn available(&self, app: &App) -> bool {
+        if self.playlists() && !app.live_account.is_admin() {
+            return false;
+        }
         if self.level_tab().is_some() {
             return app.level_tab().is_some();
         }
@@ -76,6 +84,12 @@ impl Panel {
         if let Some(drawer) = crate::app::frame::Drawer::parse(self.id) {
             app.frame.home = false;
             app.frame.drawer = Some(drawer);
+            app.command_panel = None;
+            return;
+        }
+        // Imports is a page of the strip (docs/apps/studio/imports.md).
+        if self.id == "imports" {
+            app.imports_show(true, None);
             app.command_panel = None;
             return;
         }

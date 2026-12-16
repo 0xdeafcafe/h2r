@@ -174,6 +174,158 @@ fn new_tag_refuses_an_existing_key_in_an_unextracted_open_map() {
     assert_eq!(std::fs::read(t.path("data/packages/kit-test/package.toml")).unwrap(), before);
 }
 
+/// The items of package `kit-test`, by tag path.
+fn kit_tags(t: &Temp) -> Vec<String> {
+    let loaded = ::workspace::Loaded::from_dir(&t.path("data/packages/kit-test")).unwrap();
+    loaded.package.manifest.items.iter().filter_map(|i| i.tag.clone()).collect()
+}
+
+#[test]
+fn new_tag_opens_prefilled_from_its_context_and_cancel_writes_nothing() {
+    use crate::app::assets::{NewTagContext, NewTagScope};
+
+    let (t, mut app, _) = setup("assets-new-tag-context");
+    let before = std::fs::read(t.path("data/packages/kit-test/package.toml")).unwrap();
+    let weap = NewTagContext {
+        package: Some("kit-test".into()),
+        folder: Some("objects\\weapons\\".into()),
+        group: Some(FourCC(*b"weap")),
+    };
+    app.open_new_tag(NewTagScope::Map("alpha".into()), weap.clone());
+    let draft = app.edits.new_tag.as_ref().unwrap();
+    assert_eq!((draft.package.as_str(), draft.path.as_str(), draft.group), ("kit-test", "objects\\weapons\\", FourCC(*b"weap")));
+    // A type the scope does not offer and a folder outside its own fall
+    // back to the scope's start; a package that is not local is left for
+    // the destination to fill from the edit target.
+    app.open_new_tag(NewTagScope::Screens, NewTagContext { package: Some("pogo".into()), ..weap.clone() });
+    let draft = app.edits.new_tag.as_ref().unwrap();
+    assert_eq!((draft.package.as_str(), draft.path.as_str(), draft.group), ("", "ui\\screens\\", FourCC(*b"wgit")));
+    let hud = NewTagContext { folder: Some("UI\\HUD\\mine\\".into()), group: Some(FourCC(*b"bitm")), ..weap };
+    app.open_new_tag(NewTagScope::Hud("beta".into()), hud);
+    let draft = app.edits.new_tag.as_ref().unwrap();
+    assert_eq!((draft.path.as_str(), draft.group), ("UI\\HUD\\mine\\", FourCC(*b"nhdt")));
+    // Cancel, as the dialog's button and `shell.dialog` close it.
+    app.cancel_new_tag();
+    assert!(app.edits.new_tag.is_none());
+    assert!(app.dialog_set("new-tag", true, &Value::Null, false).is_ok());
+    assert!(app.edits.new_tag.as_ref().is_some_and(|d| d.scope == NewTagScope::Repository));
+    assert!(app.dialog_set("new-tag", false, &Value::Null, false).is_ok());
+    assert!(app.edits.new_tag.is_none());
+    assert_eq!(std::fs::read(t.path("data/packages/kit-test/package.toml")).unwrap(), before);
+    assert!(app.front_doc().is_none());
+}
+
+#[test]
+fn new_tag_offers_every_scenario_or_one_map_and_keeps_screens_and_huds_fixed() {
+    use crate::app::assets::NewTagScope::{self, Hud, Map, Repository, Screens};
+
+    let alpha = || Map("alpha".into());
+    // Opened on a tag that reaches every map, with a level loaded behind it.
+    assert_eq!(Repository.choices(Some("alpha")), vec![Repository, alpha()]);
+    assert_eq!(Repository.choices(None), vec![Repository]);
+    // Opened on one map's tag while another is loaded: both maps are offered.
+    assert_eq!(alpha().choices(Some("beta")), vec![Repository, alpha(), Map("beta".into())]);
+    assert_eq!(alpha().choices(Some("alpha")), vec![Repository, alpha()]);
+    assert_eq!(Screens.choices(Some("alpha")), vec![Screens]);
+    assert_eq!(Hud("alpha".into()).choices(None), vec![Hud("alpha".into())]);
+    assert_eq!(alpha().choice_label(), "alpha only");
+    assert_eq!(NewTagScope::Repository.choice_label(), "All scenarios");
+}
+
+#[test]
+fn new_tag_refuses_a_duplicate_an_unsupported_type_and_a_bad_package_or_path() {
+    use crate::app::assets::{CopyRefusal, NewTagScope};
+
+    let (t, mut app, _) = setup("assets-new-tag-refusals");
+    let manifest = t.path("data/packages/kit-test/package.toml");
+    let before = std::fs::read(&manifest).unwrap();
+    let all = NewTagScope::Repository;
+    let weap = FourCC(*b"weap");
+    let ligh = FourCC(*b"ligh");
+    let refused = |r: Result<_, CopyRefusal>, words: &str| match r {
+        Err(CopyRefusal::Refused(why)) | Err(CopyRefusal::Params(why)) => assert!(why.contains(words), "{why}"),
+        Err(CopyRefusal::Failed(why)) => panic!("failed, not refused: {why}"),
+        Ok(_) => panic!("written, not refused: {words}"),
+    };
+    // Duplicates: the package's own item and a tag of the repository.
+    refused(app.submit_new_tag(&all, "kit-test", weap, "objects/weapons/kit_new").map(|_| ()), "already");
+    refused(app.submit_new_tag(&all, "kit-test", weap, "objects/weapons/rifle").map(|_| ()), "already exists in the tag repository");
+    // Unsupported types: a payload, a level's own, one the scope lacks, none.
+    refused(app.submit_new_tag(&all, "kit-test", FourCC(*b"bitm"), "art/blank").map(|_| ()), "imported payload");
+    refused(app.submit_new_tag(&all, "kit-test", FourCC(*b"scnr"), "scenarios/gamma").map(|_| ()), "no starter tag source");
+    refused(app.submit_new_tag(&NewTagScope::Screens, "kit-test", ligh, "ui/screens/lamp").map(|_| ()), "not a tag type of Main menu");
+    refused(app.submit_new_tag(&all, "kit-test", FourCC(*b"zzzz"), "x/y").map(|_| ()), "no starter tag source");
+    // The package: none chosen, unknown, built in.
+    refused(app.submit_new_tag(&all, "", ligh, "levels/lamp").map(|_| ()), "Choose or create a local package");
+    refused(app.submit_new_tag(&all, "nope", ligh, "levels/lamp").map(|_| ()), "no package");
+    refused(app.submit_new_tag(&all, "pogo", ligh, "levels/lamp").map(|_| ()), "built in");
+    // The path: each mistake named, with an example of the type.
+    refused(app.submit_new_tag(&all, "kit-test", ligh, "levels/la:mp").map(|_| ()), "\u{201c}la:mp\u{201d} holds :");
+    refused(app.submit_new_tag(&all, "kit-test", ligh, "levels//lamp").map(|_| ()), "Remove the empty folder");
+    refused(
+        app.submit_new_tag(&all, "kit-test", ligh, "../test").map(|_| ()),
+        "Use a relative tag path without \u{201c}..\u{201d}, such as my_tags\\new_light.",
+    );
+    refused(app.submit_new_tag(&all, "kit-test", ligh, "levels/").map(|_| ()), "Enter a name after levels\\.");
+    assert_eq!(std::fs::read(&manifest).unwrap(), before);
+    assert!(app.front_doc().is_none());
+}
+
+#[test]
+fn new_tag_that_cannot_write_leaves_the_package_as_it_was() {
+    use crate::app::assets::{CopyRefusal, NewTagScope};
+
+    let (t, mut app, _) = setup("assets-new-tag-write-fails");
+    let dir = t.path("data/packages/kit-test");
+    let before = std::fs::read(dir.join("package.toml")).unwrap();
+    // A file where the tag's folder goes: the source cannot be written.
+    std::fs::write(dir.join("tags/blocked"), b"not a folder").unwrap();
+    let result = app.submit_new_tag(&NewTagScope::Repository, "kit-test", FourCC(*b"ligh"), "blocked/lamp");
+    assert!(matches!(result, Err(CopyRefusal::Failed(_))), "{result:?}");
+    assert_eq!(std::fs::read(dir.join("package.toml")).unwrap(), before);
+    assert!(!kit_tags(&t).contains(&"blocked\\lamp".to_owned()));
+    assert!(app.front_doc().is_none());
+}
+
+#[test]
+fn new_tag_opens_through_go_and_one_that_does_not_open_stays_written() {
+    use crate::app::assets::NewTagScope;
+    use crate::app::shell::Page;
+    use crate::app::Doc;
+
+    let (t, mut app, _) = setup("assets-new-tag-open");
+    let made = app
+        .submit_new_tag(&NewTagScope::Map("alpha".into()), "kit-test", FourCC(*b"ligh"), "levels/alpha/lamp")
+        .unwrap();
+    assert!(made.unopened.is_none());
+    let doc = app.front_doc().unwrap();
+    assert!(matches!(doc, Doc::SourceAsset(_)));
+    assert_eq!(app.front_page(), Page::Doc(doc));
+    assert_eq!(app.doc_asset(doc).as_deref(), Some("tag:ligh:levels\\alpha\\lamp"));
+    assert_eq!(made.reply["doc"], json!(format!("item:kit-test:{}", made.reply["item"])));
+
+    // Written, then the route refuses: the tag stays in the package, the
+    // reply names no doc, and a second Create is refused as a duplicate.
+    let made = app
+        .submit_new_tag_with(&NewTagScope::Repository, "kit-test", FourCC(*b"ligh"), "levels/unopened", |_, _| {
+            Err("no route".into())
+        })
+        .unwrap();
+    let why = made.unopened.clone().unwrap();
+    assert!(why.contains("was written to kit-test but did not open: no route"), "{why}");
+    assert!(made.reply["doc"].is_null());
+    // New tag shows where it went, to open again or reveal.
+    let written = made.written("kit-test").expect("written, not opened");
+    assert_eq!(written.tag, "tag:ligh:levels\\unopened");
+    assert_eq!(written.item, format!("item:kit-test:{}", made.reply["item"]));
+    assert!(written.file.ends_with("tags/levels/unopened.ligh.yaml"), "{}", written.file.display());
+    assert!(written.file.is_file());
+    assert!(kit_tags(&t).contains(&"levels\\unopened".to_owned()));
+    assert_eq!(app.front_doc(), Some(doc));
+    let again = app.submit_new_tag(&NewTagScope::Repository, "kit-test", FourCC(*b"ligh"), "levels/unopened");
+    assert!(again.is_err());
+}
+
 #[test]
 fn a_shared_tag_is_one_row_and_a_differing_one_lists_its_variants() {
     let (_t, mut app, mut api) = setup("assets-variants");

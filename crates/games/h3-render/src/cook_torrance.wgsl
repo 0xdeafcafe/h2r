@@ -21,15 +21,17 @@ fn h3_cook_fresnel(f0: vec3<f32>, cosine: f32) -> vec3<f32> {
 // static_sh, battle_rifle_metal 261-293. The two linear RGB samples
 // each carry their own HDR multiplier in alpha. Use the same analytical
 // dielectric Fresnel as the area approximation in place of the area LUT.
+// These cubes were captured at the map's authored sky. Their radiance
+// follows the same sky change as the area term, never the direct shadow.
 fn h3_cook_environment(cook: H3Cook, albedo: vec3<f32>, mask: f32, nv: f32, tint: vec3<f32>,
-                       a: vec4<f32>, b: vec4<f32>, weight: f32) -> vec3<f32> {
+                       a: vec4<f32>, b: vec4<f32>, weight: f32, sun: H3SunSample) -> vec3<f32> {
     if (nv <= 0.0 || mask <= 0.0) {
         return vec3<f32>(0.0);
     }
     let hdr = 256.0 * mix(b.rgb * b.a, a.rgb * a.a, clamp(weight, 0.0, 1.0));
     let f0 = clamp(mix(cook.fresnel.rgb, albedo, cook.tint.w), vec3<f32>(0.0), vec3<f32>(0.999));
     let response = max(vec3<f32>(0.001), cook.tint.rgb * h3_cook_fresnel(f0, min(nv, 1.0)));
-    return hdr * tint * response * (cook.fresnel.w * cook.strength.x * mask);
+    return hdr * sun.ambient * tint * response * (cook.fresnel.w * cook.strength.x * mask);
 }
 
 // The dominant light uses Beckmann's distribution with Cook–Torrance

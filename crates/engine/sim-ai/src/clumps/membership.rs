@@ -5,6 +5,7 @@
 //! word indexes the array, as retail does with no salt compare). The block `269e60` writes for its
 //! caller, the count word and the array of `269de0` are the caller's Rust blocks ([`Candidate`]).
 
+use sim_objects::marks::{self, Marks};
 use sim_world::Handle;
 
 use crate::cx::AiCx;
@@ -43,11 +44,11 @@ pub const PORTS: &[Port] = &[
 /// Functions of this module called from outside the AI.
 pub const ENTRIES: &[Entry] = &[];
 
-/// `[0x4de2fc]`: the visit generation; `0x4de300` is a word an object slot, the generation that last visited it.
-const VISIT_GENERATION: u32 = 0x004d_e2fc;
+/// `[0x4de2fc]`: the visit generation; the installed object marks (`sim_objects::marks`, retail's `0x4de300`)
+/// hold a word an object slot, the generation that last visited it.
+const VISIT_GENERATION: u32 = Marks::RETAIL.generation;
 /// `[0x4de2f8]`: a byte `26a740` holds set while it walks.
-const VISIT_ACTIVE: u32 = 0x004d_e2f8;
-const VISIT_STAMPS: u32 = 0x004d_e300;
+const VISIT_ACTIVE: u32 = Marks::RETAIL.active;
 
 /// `cvttss2si`: the all-ones-high "integer indefinite" for a NaN or a value out of range.
 fn cvtt(v: f32) -> i32 {
@@ -65,10 +66,13 @@ fn clamp01(v: f32) -> f32 {
     }
 }
 
-/// `bec70`: marks the object visited in this generation; false when it already was.
+/// `bec70`: marks the object visited in this generation; false when it already was, or when its slot is past
+/// the marks (a gap).
 fn visit(cx: &mut AiCx<'_>, object: u32) -> bool {
     let generation = cx.mem_u32(VISIT_GENERATION);
-    let at = VISIT_STAMPS + (object & 0xffff) * 4;
+    let Some(at) = marks::at_or_gap(&marks::current(), object, "ai clump membership bec70") else {
+        return false;
+    };
     if cx.mem_u32(at) == generation {
         return false;
     }
@@ -194,11 +198,7 @@ async fn judge(cx: &mut AiCx<'_>, object: u32, clump: u32, prop: u32, flag: u8, 
                     let swarm = l2::body_u32(cx, object, block.wrapping_add(8));
                     if swarm != NONE {
                         let mut next = {
-                            let h = match cx.ai.swarms.handle_at(swarm as u16) {
-                                Some(h) => h,
-                                None => panic!("sim-ai: swarm slot {:#x} is free", swarm & 0xffff),
-                            };
-                            cx.ai.swarms.get(h).expect("a handle just read is live").object()
+                            crate::slot!(cx.ai, swarms, swarm).object()
                         };
                         // `290c80` walks the chain, `bec70` marks each.
                         while next != NONE {
@@ -763,11 +763,7 @@ pub async fn f26ae30(cx: &mut AiCx<'_>, object: u32) {
             let handle = l2::body_u32(cx, object, block.wrapping_add(8));
             swarm = true;
             if handle != NONE {
-                let h = match cx.ai.swarms.handle_at(handle as u16) {
-                    Some(h) => h,
-                    None => panic!("sim-ai: swarm slot {:#x} is free", handle & 0xffff),
-                };
-                let mut at = cx.ai.swarms.get(h).expect("a handle just read is live").object();
+                let mut at = crate::slot!(cx.ai, swarms, handle).object();
                 while at != NONE {
                     let next = chain_next(cx, at);
                     if at != object {
@@ -893,12 +889,16 @@ pub async fn f26b290(cx: &mut AiCx<'_>, clump: u32) {
             (i32::from(a.o328()), a.next_in_clump())
         };
         if !(0..13).contains(&class) {
-            panic!("sim-ai: clumps (0x26b290): an actor's class is {class}, outside the thirteen tallies");
+            // `26b35c`: retail adds to the tallies `0..=class` and `class` of its stack arrays with no
+            // bound; the adds past the thirteen land on other locals, which the port does not have.
+            crate::gap!((), "26b290: an actor's class outside the thirteen tallies; the adds past them are dropped", 0x26b35cu32);
         }
-        for v in cumulative.iter_mut().take(class as usize + 1) {
+        for v in cumulative.iter_mut().take((class + 1).clamp(0, 13) as usize) {
             *v += 1.0;
         }
-        counts[class as usize] += 1.0;
+        if let Some(c) = usize::try_from(class).ok().and_then(|c| counts.get_mut(c)) {
+            *c += 1.0;
+        }
         at = next;
     }
     let (n, state) = {
@@ -937,7 +937,9 @@ pub async fn f26b290(cx: &mut AiCx<'_>, clump: u32) {
             1 => x::ai::f26b660(cx, clump, &mut counts, &mut cumulative).await,
             2 => x::ai::f26b6b0(cx, clump, &mut counts, &mut cumulative).await,
             3 => x::ai::f26b700(cx, clump, &mut counts, &mut cumulative).await,
-            _ => panic!("sim-ai: clumps (0x26b290): the clump's state {state} has no row in the table at 0x470fb4"),
+            // `26b5f7`: `call [state * 12 + 0x470fb4]` calls whatever word lies past the four rows,
+            // with pointers to the tallies on its stack; the port calls nothing and answers none.
+            _ => crate::gap!(0xffff, "26b290: a clump state past the four rows of the table at 0x470fb4", 0x26b5f7u32),
         },
     };
     if new != 0xffff && new as i16 != state {

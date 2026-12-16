@@ -607,7 +607,6 @@ pub fn build_timed_on(inputs: Inputs<'_, '_>, fold: FoldOn) -> Result<(Transport
     let footprints = footprints(world, sources, &surfels);
     phases.footprints = started.elapsed();
     let started = Instant::now();
-    drop(tracer);
     drop((index, smooth, facings));
     let transport = Transport {
         surfels,
@@ -1630,7 +1629,7 @@ impl Tracer<'_, '_> {
     /// point's index: on the CPU, or with `gpu` in batches of
     /// [`crate::gpu::BATCH`] rays on the device. The points go
     /// [`GATHER_RUN`] at a time, each point's sender map folded into its
-    /// links by the worker that filled it (the `run_bytes` test estimate).
+    /// links by the worker that filled it (`run_bytes`).
     fn gather_all(
         &self,
         points: &[Point],

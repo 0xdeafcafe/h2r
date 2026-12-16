@@ -143,15 +143,16 @@ instead, as `alsa-sys` and `libudev-sys` do.
 ## CI
 
 [The Buck workflow](../../.github/workflows/buck.yml) runs on
-`ubuntu-latest` for pushes to `master`, pull requests and manual
-dispatches, inside the devenv shell, with buck2 from the release pinned in
+`ubuntu-latest` inside the devenv shell, with buck2 from the release pinned in
 the workflow (`BUCK2_TAG`, `BUCK2_SHA256`, installed by
 `scripts/ci/install-buck2.sh`; bump both together). Two jobs:
 
-- `rules` runs `go -C scripts/buck run . update --check` and `git diff
+- `rules`, on every push to `master`, pull requests and manual dispatches,
+  runs `go -C scripts/buck run . update --check` and `git diff
   --exit-code`, so a Cargo change without its regenerated `BUCK` files and
   `build/third-party/rust/` fails.
-- `build` runs `buck2 build -c build_mode.mode=release //crates/apps/cli:h2
+- `build`, every six hours on `master`'s head, on pull requests and
+  manual dispatches, runs `buck2 build -c build_mode.mode=release //crates/apps/cli:h2
   //crates/apps/h2-tools:h2-tools`, the Linux and SteamOS desktop binary
   and the tools it runs ([linux.md](../apps/app/linux.md),
   [cli-tools.md](../apps/h2-tools/cli-tools.md)).

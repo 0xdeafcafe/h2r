@@ -1,7 +1,7 @@
 # The Havok step: entries, writes and classes
 
 Status: Partly built. The digest, its agent method and its sim-report component are built, and so are the four allocator entries (slice 1), the island solve (slice 2), slice 3's answering arms for the island integrate, the deactivation test and the integrate phase (below, "The island solve"; [havok-integrate.md](havok-integrate.md)), and the island's collide pass chain ("The collide phase"); the step wrapper, the collide phase and the island collide are Rust in the shell and the checkpoint bracket (`engine::havok_shell`, `engine::havok_bracket`). The step's other entries are contracts only, ported by the slices of [sim-rewrite-havok.md](sim-rewrite-havok.md) §11.
-Code: `crates/engine/engine/src/havok_shell.rs` (the step wrapper, the collide phase, the island collide, the pending pass and the removal passes), `crates/engine/engine/src/havok_bracket.rs` (the checkpoint bracket `0x1c2b10`), `crates/engine/engine/src/havok_pressure.rs` (the pressure check `0x146bf0` with its level `0x146fd0` and usage `0x22cb90`; level 2 and above runs the rebuild loop as `Check`, a stage machine over three guest callouts: the eviction `0x1c4040`, the teardown `0x1c27a0` and the rebuild `0x1c2690`; the level 3 report `0x1c4590` writes only its stack and is no call; the heap pool `0x146b80` and the combined `0x146da0` are inline), `crates/engine/engine/src/sim_physics/world.rs` (the island integrate), `crates/engine/sim-havok/src/mem.rs` and `crates/engine/engine/src/sim_physics/alloc.rs` (the allocator), `crates/engine/sim-havok/src/island_solve.rs` and `crates/engine/engine/src/sim_physics/island_solve.rs` (the island solve), `crates/engine/sim-havok/src/motion_solve.rs` (`forces`, `pose`, shared with the island integrate), `crates/engine/engine/tests/sim_havok_differential.rs` (their differential tests), `crates/live/live-telemetry/src/havok_agents/digest.rs` (`read`), `crates/extensions/agent/src/havok.rs` (`havok.digest`), `crates/extensions/agent-proto/src/havok.rs` (`Digest`, `DigestParams`), `crates/extensions/game-core/src/sim_glue.rs` (the `havok.world` component). Tests: the unit tests of those three files.
+Code: `crates/engine/engine/src/havok_shell.rs` (the step wrapper, the collide phase, the island collide, the pending pass and the removal passes), `crates/engine/engine/src/havok_bracket.rs` (the checkpoint bracket `0x1c2b10`), `crates/engine/engine/src/havok_pressure.rs` (the pressure check `0x146bf0` with its level `0x146fd0` and usage `0x22cb90`; level 2 and above runs the rebuild loop as `Check`, a stage machine over three guest callouts: the eviction `0x1c4040`, the teardown `0x1c27a0` and the rebuild `0x1c2690`; the level 3 report `0x1c4590` writes only its stack and is no call; the heap pool `0x146b80` and the combined `0x146da0` are inline; `counts` keeps the checks, evictions and teardowns since the map load for [`sim.pools`](../../extensions/agent/agent-api-world.md#simpools)), `crates/engine/engine/src/sim_physics/world.rs` (the island integrate), `crates/engine/sim-havok/src/mem.rs` and `crates/engine/engine/src/sim_physics/alloc.rs` (the allocator), `crates/engine/sim-havok/src/island_solve.rs` and `crates/engine/engine/src/sim_physics/island_solve.rs` (the island solve), `crates/engine/sim-havok/src/motion_solve.rs` (`forces`, `pose`, shared with the island integrate), `crates/engine/engine/tests/sim_havok_differential.rs` (their differential tests), `crates/live/live-telemetry/src/havok_agents/digest.rs` (`read`), `crates/extensions/agent/src/havok.rs` (`havok.digest`), `crates/extensions/agent-proto/src/havok.rs` (`Digest`, `DigestParams`), `crates/extensions/game-core/src/sim_glue.rs` (the `havok.world` component). Tests: the unit tests of those three files.
 Always installed: the physics entries have no switch.
 
 This is the contract page for the world step `0x311100` and everything
@@ -46,8 +46,7 @@ therefore run for Halo callers outside the step, as retail.
 
 **Absolute globals.** The step's closure (below) stores to no absolute
 address on its path except the monitor stream head `[0x00480154]`, which
-only advances while the stream is on (an entry condition makes it off,
-§3.3), and Halo's own globals `0x0055e4fc..0x0055e50c` through its hooks.
+only advances while the stream is open ([Timer stream](#timer-stream)), and Halo's own globals `0x0055e4fc..0x0055e50c` through its hooks.
 Everything else it writes is reached through `W`, the islands, the heap
 and the solver buffer. The one-time solver table initialiser
 `0x0031c7d0` (`[0x00480c60]`) is in the closure but runs once. **E**,
@@ -207,7 +206,8 @@ one (**S**: a swapped agent's `+0x18` slot is the one shown).
 | none: the shared empty agent | `0x0041357c` (`0x002ed7f0`), built once at start-up |
 
 A row pairs a registration function with the vtables its creation
-functions construct. Which shape-type pair each serves is slice 5 and 6
+functions construct. The BV-tree and welding agents are typed entries in part
+([havok-level-agents.md](havok-level-agents.md)). Which shape-type pair each serves is slice 5 and 6
 step 0. Which agents appear in a match is `havok.agents`' `kind`
 and `vtable` (a run question).
 
@@ -292,7 +292,7 @@ pool `[0x0047989c]`. Which pool answers is `[0x00479890]`. **E**
 - Other modes: the class pool; a null answer goes to the borrowed
   directory pool; a null from that goes to the overflow object built by
   `0x00146e30` (a lazily allocated third pool). Free routes by address
-  range, signed: class pages `[P+0x4340, P+0xf0340]`, the directory
+  range, signed: class pages `[P+0x4340, P+0xf0340]` ([Page limit](#page-limit)), the directory
   `[D+0x30, D+0x15030]`, the borrowed block `[base, base+size]`, else the
   overflow object. Halo's rebuild stores the mode (`0x001c2741`,
   `0x001c27c5`).
@@ -336,6 +336,97 @@ two above, an unaligned or unmapped word. ecx, edx and the arithmetic
 flags are scratch and left undefined; the callee-saved registers and
 `eax` (allocations) are as retail. Halo calls these too (74 sites above),
 so the entries are installed for every caller.
+
+### Page limit
+
+The heap's size and the class pool's page count are one limit,
+`sim_objects::limits::PhysicsLimits::heap_pages`, read as
+`sim_havok::mem::ClassPages`. The game runs at `RETAIL` (`0x76`), with no
+switch; a raised limit is reached by tests only.
+
+```text
+heap base B = [0x479888]        class pool P = B + 0x15040
+P + 0x4340 + n * 0x2000         page n, n < 0x76
+P + 0xf0340 .. P + 0xf03cc      counters (page count, CHARGED, FREE)
+B + 0x105410                    borrowed pool object      } page 0x76's place:
+B + 0x105470                    retail's heap end         } skipped
+P + 0x4340 + (n + 1) * 0x2000   page n, 0x76 <= n < max
+```
+
+| Limit | Retail | Raised (`max` > `0x76`) |
+|---|---|---|
+| reservation `0x146b30` | `push 0x106470` (`0x146b38`) | `0x15040 + 0x4340 + (max + 1) * 0x2000 + 0x1000` |
+| usable size at `B - 8` | `0x105470` | the reservation less `0x1000` |
+| class pages | `[P + 0xf0340] < 0x76` (`0x22c830`) | `< max`, from `0x76` one page up (`ClassPages::page`) |
+| class free range | `[P + 0x4340, P + 0xf0340]` (`0x147320`) | also `[page(0x76), page(max))` (`System::free_in`) |
+| pressure scales | `[0x45dc34]` = 1/118, `[0x45dc24]` = 1/(118 × `0x2000`) | each times `0x76 / max` (`havok_pressure::level_at`) |
+
+`0x146b30` is a typed entry marked `replaces_guest`
+(`sim_bridge::sim_physics_components::heap_entry`, point
+`HAVOK_HEAP_RESERVE`): `VirtualAlloc(0, reservation, 0x101000, 4)`
+(`0x3312cc`), the base rounded up past the block's first page, the usable
+size and the base's offset in the two words below it, the base at
+`[0x479888]`; `eax` the block. A raised reservation the guest refuses is
+a `gap`, logged once, and the heap is reserved at retail's size. No
+block at all leaves `[0x479888]` 0 and `eax` `GetLastError`'s
+(`0x2d1d3e`), as retail does. The usable size names the limit a heap was
+made at (`ClassPages::of_heap`).
+
+At retail nothing moves: the reservation, page addresses, free ranges and
+pressure comparisons are retail's bit for bit. The digest walks the
+counters and the free lists by pointer, not the pages, so it covers pages
+past the counters as they are.
+
+The routes that hold `0x76` or `0xf0340` as immediates run at the limit
+the heap was made at, read from its header (`mem::pages_in_effect`; a
+header that names none is a `gap`, logged once, and retail's limit):
+
+| Route | Where |
+|---|---|
+| class allocate `0x22c830` | typed entry `sim_bridge::sim_havok_heap::class_allocate_entry` (point `HAVOK_CLASS_ALLOC`) over `class_allocate_in`; a call the model declines is a `gap` and answers 0 |
+| the allocator model `sim_havok::mem::System` (the LIFO push and pop `0x2d7020`, `0x2d7090` in `sim_physics/alloc.rs`, the array growth `0x2d91d0`, the island and commit ports, the MOPP box query) | `System::read` at the header's limit (`pages_in_effect`; retail's when it names none) |
+| dispatcher frees `0x147160`, `0x147240`, `0x147320` (vtable `0x0045378c` slots `+4`, `+0xc`, `+0x14`) | typed entries `sim_bridge::sim_havok_heap::dispatcher_free_headed_entry`, `dispatcher_free_aligned_entry`, `dispatcher_free_entry` (points `HAVOK_DISPATCH_FREE_HEADED`, `_ALIGNED`, `HAVOK_DISPATCH_FREE`): retail's class range first, then `[page(0x76), page(max))`, the directory, the borrowed block, else `0x146e30`'s overflow pool (`route`); the pool's own free (the slot of the same offset) runs in the guest with retail's registers for each route |
+| pressure level `0x146fd0` | typed entry `sim_bridge::sim_havok_heap::pressure_level_entry` (point `HAVOK_PRESSURE_LEVEL`) over `engine::havok_pressure::level`, whose two scales are times `0x76 / max` for the header's limit (`heap_pages`) |
+| class report `0x22cb00` | typed entry `sim_bridge::sim_havok_heap::class_report_entry` (point `HAVOK_CLASS_REPORT`): the pool's bytes to its last page's end, the limit's pages, the usage at `havok_pressure::scale` |
+
+Every function in the heap's band (`0x146a20..0x147400`,
+`0x22c000..0x22cc00`, `0x2d7020..0x2d70c0`) that holds `0x76`, `0x75`,
+`0x105470`, `0x106470`, `0xf0340` or another counter offset as an
+operand, and what a raised heap does to it. `cargo xtask census-slots
+--limit-sites` lists every instruction in the image that holds one of
+those values, each with this verdict, and exits 1 on one nobody read
+([slot-count census](../sim-objects/notes/2026-12-15-slot-count-census.md),
+"Physics limit sites"):
+
+| Function | Operand | Under a raised heap |
+|---|---|---|
+| reserve `0x146b30` | `push 0x106470`, `[B - 8] = 0x105470` | typed entry: the limit's sizes |
+| init `0x146a20` | `B + 0x15040` (the class pool) | unchanged: the pool's place does not move |
+| borrowed pool `0x146b80` | `B + 0x105410` | unchanged: the object sits in page `0x76`'s place, which a raised limit skips |
+| pressure level `0x146fd0` | `[P + 0xf0340]` × `[0x45dc34]` (1/118) | breaks (level 3 at 0.8 of retail's pages): typed entry |
+| dispatcher frees `0x147160`, `0x147240`, `0x147320` | `P + 0x4340`, `P + 0xf0340` | breaks (a block past the counters goes to the overflow pool): typed entries |
+| class construct `0x22c3e0` | `P + 0xf0340`, `+0xf0344`, `+0xf0388` | unchanged: the counters stay at `P + 0xf0340` |
+| class allocate `0x22c830` | `[P + 0xf0340] < 0x76` | breaks (no page past `0x75`): typed entry |
+| class free `0x22ca00` | `P + 0xf0388` | unchanged |
+| class pool `vt[+0x1c]` `0x22ca70` | `P + 0xf0384` | unchanged: reads the counters, no page address |
+| class report `0x22cb00` (from the level 3 report `0x1c4590`) | stores `0xf03d0` and `0x76`, reads `[P + 0xf0340]` | reports retail's page limit and size: typed entry |
+| class usage `0x22cb90` | `P + 0xf0384` | unchanged: a sum over the counters; its only caller is `0x146fd0`, whose typed entry scales it |
+| LIFO `0x2d7020`, `0x2d7090` | through the dispatcher | `sim_physics/alloc.rs` at the header's limit |
+
+The dispatcher's other slots `0x147110`, `0x1471e0` and `0x1472c0` (the
+allocate) hold none of these operands; the class pool's
+`0x22c780` and `0x22c800` free through its own `vt[+0x14]`.
+
+The store takes the heap at either size: `sim_havok::heap::Heap::import`
+and `Heap::decode` accept retail's `0x105470` and the limit's
+`heap_bytes`, and a size that is neither is refused by name
+([sim-world.md](../sim-world/sim-world.md), "The physics heap").
+
+The `sim.pools` numbers that decide the limit are `havok.peak_pages`
+against `page_limit` and `havok.pressure` (`at_level_2`, `evictions`,
+`teardowns`) on the heavy maps
+([agent-api-world.md](../../extensions/agent/agent-api-world.md),
+"`sim.pools`").
 
 ## The island solve
 
@@ -489,7 +580,8 @@ allocator model does not cover or its rows run past the buffer or the
 block,
 holds a motion whose two solver slots are not one of the six classes
 (`motion_solve`, every type), holds a constraint whose
-`vt[+0x24]` is not one of the seven ported classes, finds the solver
+`vt[+0x24]` is not one of the nine ported classes (the contact, the six
+joints, the mass-scaled and the driven contact, `jacobian::Class::of`), finds the solver
 tables unbuilt, runs under an unmasked float exception or would load a
 non-finite float into the x87 unit from memory (`float`), names an
 accumulator outside the island, is a contact retail would corrupt or
@@ -512,6 +604,36 @@ run it.
 
 `0x0030fcb0`, its order, its terms and its port are in
 [havok-collide.md](havok-collide.md).
+
+## Timer stream
+
+Havok's profiling stream: open while its head `[0x00480154]` is below its
+end `[0x00480158]`; the game leaves it closed. Open, each timed point
+appends a record, and the island solve one of its own:
+
+| Record | Bytes | Words |
+|---|---|---|
+| a timed point | 12 | `{tag, rdtsc low word}`, the word at `+8` untouched |
+| the island solve (`0x0031c3e7`) | 8 | `{0x004153f4, (f32) [island + 0x18]}` |
+
+| Function | Tags in order |
+|---|---|
+| collide phase `0x0030fcb0` | `0x413924` entry; `0x41390c`, `0x4122b4` around the island listeners; `0x4138fc` before the step listeners; `0x4129fc` exit |
+| integrate phase `0x0030fef0` | `0x413960` entry; `0x41394c`, `0x4122b4` around the island listeners; `0x4129fc`, `0x413938` before the step listeners (each checked); `0x4122b4` exit |
+| island integrate `0x00316a20` | `0x414fb8` before the motions, `0x4122b4` after (not on the solve path) |
+| broadphase pass `0x003175e0` | `0x415010` entry, `0x415004` before the tolerance, `0x414ff4` and `0x414fe8` around the update, `0x4129fc` after the agent pass |
+| pair passes `0x00317950`, `0x00317c00` | `0x415028` entry, `0x4122b4` exit |
+| BV-tree agent `0x002ea410` | `0x412ac8` entry, `0x412ab8` after the update, `0x4129fc` exit |
+
+The ports write the same records (`engine::havok_timer`). The time is the
+guest's counter (`Cx::tsc`, which `rdtsc` in generated code reads too); its
+clock takes the kernel lock, so it is never read inside a memory closure.
+A machine writes the tag and moves the head in its closure
+(`havok_timer::record`); its driver (the shell's row, the bracket, the
+rebuild and lifecycle entries, the BV-tree entry) stores each time word
+right after the closure (`havok_timer::stamp`), in order and before any
+guest code runs. A context with no counter (a test harness) keeps the old
+time word and logs a gap once.
 
 ## Floats
 

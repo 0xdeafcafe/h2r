@@ -34,7 +34,8 @@ pub fn before_screen_effects(id: &'static str, draw: Arc<Draw>) {
 }
 
 /// Runs every registered draw, in registration order.
-#[cfg(any(feature = "native-render", test))]
+// Only `one_frame` (behind the native-render feature) and the tests call it.
+#[cfg_attr(not(feature = "native-render"), allow(dead_code))]
 pub(crate) fn run(mem: &mut dyn GuestMemory) {
     let all: Vec<Arc<Draw>> = draws().iter().map(|(_, d)| Arc::clone(d)).collect();
     for draw in all {

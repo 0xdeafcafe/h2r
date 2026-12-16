@@ -335,7 +335,7 @@ impl Fonts {
     /// docs/tools/hud-kit/hud-kit.md, "The medals"), and every font with the
     /// HUD's direction arrows (`font::arrows`, "Direction arrows") and
     /// the charge ring's arcs (`font::ring`, "The charge segments") and the
-    /// Firefight HUD's skull pictures (`font::skulls`).
+    /// Firefight HUD's badges, pips and lives' mark (`font::skulls`).
     fn as_served(name: &str, bytes: Vec<u8>) -> Vec<u8> {
         let bytes = font::medals::patch(name, &bytes).unwrap_or(bytes);
         let bytes = font::arrows::patch(&bytes).unwrap_or(bytes);

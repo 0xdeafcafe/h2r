@@ -12,7 +12,7 @@
 
 pub mod display_rate;
 pub mod observe;
-mod bodies;
+pub(crate) mod bodies;
 mod exposure;
 pub mod game_stages;
 pub mod lake;
@@ -249,6 +249,61 @@ pub(crate) fn last_stages(ops: &[FrameOp], keep: impl Fn(Slot) -> bool) -> Vec<(
     }
     out
 }
+
+/// A view's place of the effects in its sorted list
+/// (docs/engine/native-render/objects/native-particles.md, "The frame
+/// graph's particle stage"): the list's maker puts it where the effects'
+/// class comes (`layer_sort::effects_place`), and the view's particle and
+/// early ribbon stages follow it ([`effects_anchors`]). It draws nothing;
+/// it carries the transparent surfaces drawn before it, which the
+/// particle stage draws into the surfaces' depth
+/// ([`crate::surface_depth`]).
+#[derive(Default)]
+pub struct EffectsPlace {
+    pub surfaces: Option<std::sync::Arc<dyn crate::surface_depth::SurfaceSource>>,
+}
+
+impl Stage for EffectsPlace {
+    fn name(&self) -> &'static str {
+        "effects place"
+    }
+
+    fn effects_place(&self) -> bool {
+        true
+    }
+
+    fn surfaces(&self) -> Option<std::sync::Arc<dyn crate::surface_depth::SurfaceSource>> {
+        self.surfaces.clone()
+    }
+
+    fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        StageWork::Encoded(nothing())
+    }
+}
+
+/// For each game view with a stage before its sorted transparents, the op
+/// its effects (the particles, the early ribbons) follow and the slot they
+/// take: the view's [`EffectsPlace`] in `Slot::Transparents` when its
+/// sorted list has one, else its last stage before the sorted
+/// transparents in `Slot::AfterLights`.
+pub(crate) fn effects_anchors(ops: &[FrameOp], before: impl Fn(Slot) -> bool) -> Vec<(usize, u8, Slot)> {
+    last_stages(ops, before)
+        .into_iter()
+        .map(|(last, view)| {
+            let place = ops.iter().position(
+                |op| matches!(op, FrameOp::Stage { slot, stage } if slot.view == view && stage.effects_place()),
+            );
+            match place {
+                Some(i) => (i, view, Slot::Transparents),
+                None => (last, view, Slot::AfterLights),
+            }
+        })
+        .collect()
+}
+
+/// The clouds' stage, as `render.frame` lists it and the GPU timing
+/// names it ([`Walk::note_clouds`]).
+pub const CLOUDS_STAGE: &str = "clouds";
 
 /// The op each game view's clouds follow, with the view: the view's last
 /// stage before its sorted transparents (the anchor of the air,
@@ -610,8 +665,9 @@ impl<'a, 'g> Walk<'a, 'g> {
     /// runs and noted one, else the layer's own (`sun_azimuth_deg`,
     /// `sun_elevation_deg`; [`crate::clouds::Sun`], never the sky cube's
     /// lobe), and is noted for `render.clouds` with the frame's noted sun
-    /// ([`crate::clouds::note_sun`]).
-    fn clouds(&mut self, view: u8, camera: &RenderCamera, look: &sky_clouds::SkyClouds) {
+    /// ([`crate::clouds::note_sun`]). `slot` is the slot of the op they
+    /// follow, which `render.frame` lists them under ([`Self::note_clouds`]).
+    fn clouds(&mut self, view: u8, slot: &'static str, camera: &RenderCamera, look: &sky_clouds::SkyClouds) {
         let Some(rect) = guest_rect(camera) else { return };
         let (Some(scene), Some(depth)) = (self.target(TargetRef::SceneColour), self.target(TargetRef::SceneDepth)) else {
             return;
@@ -648,7 +704,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         let (Sun::Fixed(d) | Sun::Fallback(d)) = to_sun;
         crate::clouds::note_sun(source, d, noted);
         let clock = crate::clouds::clock(crate::immersive::walk_eyes().map(|w| w.draw));
-        let scope = self.open(gfx::timing::StageKey::frame("clouds"));
+        let scope = self.open(gfx::timing::StageKey::frame(CLOUDS_STAGE));
         // The clouds' block is copied in record order, ahead of its passes.
         let mut uploads = gfx::ring::EncoderUploads {
             arena: &self.arena,
@@ -675,6 +731,48 @@ impl<'a, 'g> Walk<'a, 'g> {
             self.report.stages += 1;
             self.report.draws += passes;
             self.report.render_passes += passes;
+            self.note_clouds(view, slot, scene.size, crate::clouds::march_scale(look), passes);
+        }
+    }
+
+    /// Tells the observer (`render.frame`) of the clouds' `passes` for game
+    /// view `view`: a run of its own on the scene's colour (the composite's
+    /// attachment; the march reads the scene's depth, it binds none), the
+    /// `slot` of the op they follow, the stage [`CLOUDS_STAGE`] and one
+    /// draw for each pass, named by its label in the draw's shader and
+    /// sized by the texture it draws ([`crate::clouds::frame_passes`]); the
+    /// noise's passes on its first frame ([`crate::clouds::NOISE_LABEL`])
+    /// come first. `scene` is the scene's colour size, `scale` the march's.
+    fn note_clouds(&mut self, view: u8, slot: &'static str, scene: (u32, u32), scale: u32, passes: u64) {
+        if !self.watch.recording {
+            return;
+        }
+        self.enter(TargetRef::SceneColour, TargetRef::None);
+        self.watch.stage = Some((CLOUDS_STAGE, None, std::sync::Arc::from([TargetRef::SceneDepth])));
+        if let Some(o) = self.watching() {
+            o.slot(view, slot);
+            o.stage(CLOUDS_STAGE);
+        }
+        let colour = self.target(TargetRef::SceneColour).map(|t| (t.size, t.format));
+        let frame = crate::clouds::frame_passes(scene, scale);
+        let noise = passes.saturating_sub(frame.len() as u64);
+        let noise = (0..noise).map(|_| (crate::clouds::NOISE_LABEL, None, "Compute"));
+        let drawn = frame.into_iter().map(|(label, at)| (label, at.or(colour), "TriangleList"));
+        for (label, at, topology) in noise.chain(drawn) {
+            let target = at.map_or_else(String::new, |((w, h), format)| format!("{w}x{h} {format:?}"));
+            let summary = gfx::DrawSummary {
+                shader: label.to_owned(),
+                topology: topology.to_owned(),
+                vertices: if at.is_some() { 3 } else { 0 },
+                instances: 1,
+                blend: label == "Clouds composite",
+                ..Default::default()
+            };
+            let Some((stage, constants, samples)) = self.watch.stage.clone() else { return };
+            let note = DrawNote { stage, target, summary, constants, samples };
+            if let Some(o) = self.watching() {
+                o.draw(&note);
+            }
         }
     }
 
@@ -907,7 +1005,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         mirrored: Option<mirror::Replay<'_>>,
     ) {
         if crate::glow_lights::skips(stage.glow_light(), self.options.lighting)
-            || crate::glow_lights::skips_replaced(stage.evolved_replaced(), self.options.lighting)
+            || crate::glow_lights::skips_replaced(stage.campaign_evolved_replaced(), self.options.lighting)
         {
             return;
         }
@@ -987,7 +1085,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         };
         // The view's live environment probe, which its marked passes read
         // where its probe row says it is drawn.
-        if let Some(copies) = reflections.as_mut()
+        if self.probes && let Some(copies) = reflections.as_mut()
             && let Some(probe) = self.targets.probe_view(slot.view)
         {
             copies.probe = probe;
@@ -1042,13 +1140,28 @@ impl<'a, 'g> Walk<'a, 'g> {
                 o.stage(stage.name());
             }
         }
-        let work = match mirrored {
-            Some(_) => stage.record_mirrored(&attachments, &inputs),
-            None if self.stereo.is_some() => stage.record_stereo(&attachments, &inputs),
-            None => stage.record(&attachments, &inputs),
+        let work = {
+            // Opaque material families read the previous complete cube.
+            // No probe on a replay, even when this same stage requested it.
+            let _binding = stage.live_probe().then(|| {
+                let ready = scene_view && mirrored.is_none() && crate::hot_params::probe_interval() != 0
+                    && self.early_rows.iter().any(|(v, rows)| *v == slot.view && rows.probe);
+                probe::bind(if ready { self.targets.probe_view(slot.view) } else { None })
+            });
+            match mirrored {
+                Some(mirror::Replay::Mirror { scissor: Some(rect), .. }) => stage.record_mirrored_in(&attachments, &inputs, rect),
+                Some(_) => stage.record_mirrored(&attachments, &inputs),
+                None if self.stereo.is_some() => stage.record_stereo(&attachments, &inputs),
+                None => stage.record(&attachments, &inputs),
+            }
         };
         match work {
-            StageWork::Draws(draws) => {
+            StageWork::Draws(mut draws) => {
+                if let Some(mirror::Replay::Mirror { scissor: Some(rect), .. }) = mirrored {
+                    for packet in &mut draws.packets {
+                        packet.intersect_scissor(rect);
+                    }
+                }
                 // Mirrors and probe faces replay the opaque world and objects
                 // with the same light and maps. Only layer 3 needs the sun's
                 // pixel-to-world rows, scoped to the replay's own target.
@@ -1303,7 +1416,7 @@ pub(crate) fn walk_eyes(
     // eyes keep a cube each.
     {
         let (first, second) = eyes.split_at_mut(1);
-        second[0].share_probes(&first[0], frame.scene.halo1);
+        second[0].share_probes(&first[0], probe::share_eyes(&frame.ops, &frame.scene, options));
     }
     let mut report = None;
     let pair = match immersive {
@@ -1669,7 +1782,7 @@ fn draw_scope(
     let scratch = gear.targets.get_or_insert_with(|| Targets::new(scale));
     scratch.set_scale(scale);
     // The ring reads its eye's probes and draws none of their faces.
-    scratch.share_probes(eye, frame.scene.halo1);
+    scratch.share_probes(eye, probe::share_eyes(&frame.ops, &frame.scene, options));
     walk_with(gpu, scratch, frame, cameras, options, gfx::timing::Source::Private, false);
     let (Some(src), Some(dst)) = (scratch.get(gpu.device, TargetRef::SceneColour), eye.get(gpu.device, TargetRef::SceneColour)) else {
         return;
@@ -1776,6 +1889,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // The last walk's world draws by lightmap source, for `lighting.state`.
         crate::bundle_world::DRAWN.publish();
         crate::options::set_reflections(options.reflections);
+        crate::options::set_soft_particles(options.soft_particles);
         // The Dynamic lighting's world stage notes the sun again in this walk,
         // so a walk with none draws no glare.
         crate::glamour::note_sun(None);
@@ -1797,27 +1911,26 @@ impl<'a, 'g> Stepped<'a, 'g> {
         crate::cloud_cover::advance(frame.scene.id.tick);
         let observer = frame.observe.take().map(|make| make(frame.scene.id, options));
         let lakes = lake::plan(&frame.ops, cameras, options);
-        let probes = probe::plan(&frame.ops, cameras, options, &frame.scene, targets);
-        // `render.stats` reads the display's probes, not a private capture's.
-        if source != gfx::timing::Source::Private {
-            probe::publish(targets.probe_stats(&probes));
-        }
-        let early = (frame.scene.halo1 && !probes.is_empty()).then(|| targets.early_view(gpu.device).view);
+        let (probes, family_only) = probe::plan(&frame.ops, cameras, options, &frame.scene, targets);
+        // A family-only probe reads no screen copy. Keep partial cubes
+        // out of the water and translated passes' late reflection rows.
+        let late_probes = if family_only { &[][..] } else { probes.as_slice() };
+        let early = (frame.scene.halo1 && !late_probes.is_empty()).then(|| targets.early_view(gpu.device).view);
         let contact_view = if options.glamour == Glamour::On {
             frame.particles.as_deref().and_then(|set| particles::contact_view(set, cameras))
         } else {
             None
         };
-        let extra = graph_stages(frame, cameras, &options, &lakes, &probes, early.as_ref());
+        let extra = graph_stages(frame, cameras, &options, &lakes, late_probes, early.as_ref());
         let cut = frame.scene.cut.0 != 0;
         let Frame { scene, ops, .. } = frame;
         let _ = reported;
         let mut walk = Walk::new(gpu, targets, options, scene.id, observer, source);
         walk.lakes = !lakes.is_empty();
-        walk.probes = !probes.is_empty();
+        walk.probes = !late_probes.is_empty();
         walk.early_frame = early.is_some();
         walk.early_rows = probes.iter().map(|p| (p.view, reflections::Rows { probe: p.ready, mirror: false })).collect();
-        walk.late_rows = rows_of_views(ops, &lakes, &probes);
+        walk.late_rows = rows_of_views(ops, &lakes, late_probes);
         // The graph opens every frame on the scene's targets, cleared: no
         // guest view setup binds or clears them (`render_bridge::one_frame`).
         let (colour, depth) = FRAME_TARGETS;
@@ -1871,9 +1984,9 @@ impl<'a, 'g> Stepped<'a, 'g> {
             } else {
                 if let FrameOp::Stage { stage, .. } = &mut ops[i] {
                     stage.set_model_rows(&scene.rows);
-                    stage.set_casters(&**scene, self.walk.options.shadows);
+                    stage.set_casters(scene, self.walk.options.shadows);
                     stage.set_aux_depth(cameras.aux_swaps());
-                    stage.set_bounds(&**scene);
+                    stage.set_bounds(scene);
                 }
                 self.walk.op(&mut ops[i], &view);
             }
@@ -1886,7 +1999,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
     fn after(&mut self, i: usize, ops: &mut [FrameOp], cameras: &Cameras, view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs) {
         let lakes: Vec<lake::LakeMirror> = self.lakes.iter().filter(|m| m.at == i).copied().collect();
         for m in &lakes {
-            self.walk.lake_mirror(ops, m, self.lake_clear, view);
+            self.walk.lake_mirror(ops, m, self.lake_clear, view, cameras, self.cut);
         }
         let probes: Vec<probe::ProbePlan> = self.probes.iter().filter(|p| p.at == i).cloned().collect();
         for p in &probes {
@@ -1897,6 +2010,10 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // over them, and ahead of the guest's screen effects, the cinematic
         // grade, bloom and Glamour, which grade the sky and the clouds alike.
         if let Some(look) = &self.clouds {
+            let slot = match &ops[i] {
+                FrameOp::Stage { slot, .. } => slot.slot.name(),
+                _ => Slot::AfterLights.name(),
+            };
             for &(_, game_view) in self.cloud_views.iter().filter(|(at, _)| *at == i) {
                 if let Some(camera) = cameras.get(game_view) {
                     // The map's painted sky, which the clouds sit in.
@@ -1906,7 +2023,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
                     if look.paint_shape > 0.0 {
                         self.walk.paint_cube(ops, game_view, &camera, self.cut, view);
                     }
-                    self.walk.clouds(game_view, &camera, look);
+                    self.walk.clouds(game_view, slot, &camera, look);
                 }
             }
         }
@@ -1945,6 +2062,10 @@ impl<'a, 'g> Stepped<'a, 'g> {
     }
 
     fn finish(self, frame: &Frame) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
+        // Include the face's object count once its draws have been recorded.
+        if self.walk.source != gfx::timing::Source::Private {
+            probe::publish(self.walk.targets.probe_stats(&self.probes));
+        }
         self.walk.finish(&frame.scene)
     }
 }

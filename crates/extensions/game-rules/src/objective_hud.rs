@@ -39,6 +39,29 @@ pub fn register() {
     handle().publish(kit::hidden());
 }
 
+/// A persistent objective for the private host. Do not also post the
+/// script's timed banner, scoreboard line or scenario navpoints.
+pub fn incursion(
+    text: &'static str,
+    player: Option<[f32; 3]>,
+    at: (&'static str, [f32; 3]),
+    alternative: Option<(&'static str, [f32; 3])>,
+    meter: Option<(i32, i32)>,
+) -> hud_kit::IncursionObjective {
+    hud_kit::IncursionObjective {
+        merit: None,
+        text,
+        targets: [Some(at), alternative].map(|target| {
+            target.map(|(label, at)| hud_kit::IncursionTarget {
+                label,
+                at,
+                metres: player.map(|from| metres(from, at)),
+            })
+        }),
+        capture: meter.map(|(held, total)| kit::fill_of(held, total)),
+    }
+}
+
 /// Hides the HUD for every local user.
 pub fn clear() {
     let h = handle();

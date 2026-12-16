@@ -12,6 +12,9 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
+#[cfg(feature = "gpu")]
+pub mod lobby;
+
 /// The substitute's size over the guest's 220x207.
 pub const SCALE: u32 = 4;
 
@@ -130,6 +133,10 @@ pub fn with<T>(f: impl FnOnce(&mut Table) -> T) -> T {
 
 /// [`substitute`] on the process's table.
 pub fn lookup(map: &str, datum: u32, image: u16) -> Option<Picture> {
+    #[cfg(feature = "gpu")]
+    if (datum, image) == lobby::KEY && is_mainmenu(map) {
+        return lobby::picture().cloned();
+    }
     with(|t| substitute(t, map, datum, image))
 }
 

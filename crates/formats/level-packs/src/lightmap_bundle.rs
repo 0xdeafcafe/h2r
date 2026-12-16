@@ -1208,12 +1208,7 @@ impl Bundle {
             source,
         };
         let bytes = crate::frame::pack(&bytes).map_err(io)?;
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).map_err(io)?;
-        }
-        let tmp = path.with_extension("h2lm.tmp");
-        fs::write(&tmp, bytes).map_err(io)?;
-        fs::rename(&tmp, path).map_err(io)
+        crate::write_whole(path, "h2lm.tmp", &bytes).map_err(io)
     }
 
     /// The other bundles in `kept`'s directory of `kept`'s basis, origin

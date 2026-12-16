@@ -1,0 +1,69 @@
+================================================================================
+Preset blocks
+================================================================================
+
+preset "Pro" {
+    about "Fifty kills."
+    score_limit = 50
+    kill_points = 2
+    pace = fast
+    setting_15 = 1
+}
+preset "Quick" { about "Short."; time_limit = 300s }
+preset "Empty" { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (preset_declaration
+    (string
+      (string_content))
+    (preset_about
+      (string
+        (string_content)))
+    (setting
+      (identifier)
+      (integer))
+    (setting
+      (identifier)
+      (integer))
+    (setting
+      (identifier)
+      (identifier))
+    (setting
+      (identifier)
+      (integer)))
+  (preset_declaration
+    (string
+      (string_content))
+    (preset_about
+      (string
+        (string_content)))
+    (setting
+      (identifier)
+      (time)))
+  (preset_declaration
+    (string
+      (string_content))))
+
+================================================================================
+Preset and about are names in a handler
+================================================================================
+
+on tick {
+    let preset = 1
+    let about = preset
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (handler_declaration
+    (identifier)
+    (block
+      (let_statement
+        (identifier)
+        (integer))
+      (let_statement
+        (identifier)
+        (identifier)))))

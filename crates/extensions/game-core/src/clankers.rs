@@ -312,6 +312,13 @@ pub trait Rosters: Send + Sync {
     /// The Live session this console hosts (16 lowercase hex digits).
     /// Never waits.
     fn session(&self) -> Option<String>;
+    /// Some player on this console is signed in to Xbox Live (in a Live,
+    /// System Link or Split Screen lobby alike): the first seating then
+    /// waits for a roster ([`ROSTER_WAIT`]). Hosting a Live session means
+    /// signed in. Never waits.
+    fn signed_in(&self) -> bool {
+        self.session().is_some()
+    }
     /// The playlist (hopper descriptor index, as game records and ranks
     /// name it) when the hosted session is a matchmade one: its roster is
     /// then the playlist's persistent bot accounts nearest the humans'
@@ -342,6 +349,9 @@ pub trait Rosters: Send + Sync {
 impl Rosters for live_hle::Hle {
     fn session(&self) -> Option<String> {
         self.bot_roster_hosted_session()
+    }
+    fn signed_in(&self) -> bool {
+        (0..4).any(|c| self.signed_in_account(c).is_some())
     }
     fn playlist(&self) -> Option<String> {
         let hosted = self.bot_roster_hosted_session()?;
@@ -399,10 +409,27 @@ struct RosterState {
     /// and the server has not answered yet: the bots keep who they are,
     /// but the roster is not the new session's until it does.
     carrying: Option<String>,
-    /// The server answered `asked` with no roster: a Clankermatch fills
-    /// with host-made bots instead of waiting.
+    /// The server answered `asked` with no roster, or the ask could not be
+    /// made: a Clankermatch fills with host-made bots instead of waiting,
+    /// and a held first seating ([`RosterState::held`]) seats them.
     refused: bool,
+    /// Signed in to Live, the page's first seating is held for a roster
+    /// since then: no bot sits until it comes, is refused, or
+    /// [`ROSTER_WAIT`] passes.
+    held: Option<timeline::host_clock::Instant>,
+    /// The held first seating went to host-made bots (refused, or no
+    /// answer in time): they stay while the page's bots do. Nothing more is
+    /// asked for, and a roster that comes late is dropped.
+    host_made: bool,
 }
+
+/// How long the page's first seating waits for Live's roster while signed
+/// in ([`Rosters::signed_in`]), from the first apply that wants bots: the
+/// lobby's advertisement and the roster's `POST /v1/games/bots` together.
+/// The Live account calls' request timeout
+/// ([`live_hle::account_setup::TIMEOUT`], 10 s), so a roster that can still
+/// come is not given up on before its request would be.
+pub const ROSTER_WAIT: std::time::Duration = live_hle::account_setup::TIMEOUT;
 
 /// A Clankermatch lobby being filled (docs/live/bots/bots.md §8.4): the hosted
 /// clanker hopper's bots join one at a time on
@@ -598,6 +625,10 @@ impl PadSource for Clanker {
         Some(self.brain.combat_stats())
     }
 
+    fn firefight_view(&self) -> Option<bots::firefight::PlanView> {
+        PadSource::firefight_view(&self.brain)
+    }
+
     fn brain_view(&self) -> Option<bots::BrainView> {
         Some(self.brain.view())
     }
@@ -749,9 +780,12 @@ struct Own {
 /// for a roster of the whole count (`POST /v1/games/bots`) and, once it
 /// comes, the phantoms run its bots in place of the host-made
 /// roster. It asks again when the count, the difficulty or the session
-/// changes; a new roster replaces the old. Without Live, or until a
-/// roster comes (or when none does), the phantoms are host-made: local
-/// xuids, which no game record ever carries.
+/// changes; a new roster replaces the old. Signed in to Live, the first
+/// seating waits for that roster ([`ROSTER_WAIT`]), so the lobby's bots
+/// are seated once: refused, or not answered in time, they are host-made
+/// and stay so while they are seated, a later roster dropped. Without
+/// Live (not signed in), the phantoms are host-made at once: local xuids,
+/// which no game record ever carries.
 pub struct Driver {
     phantoms: Phantoms,
     local_names: Vec<String>,
@@ -873,11 +907,14 @@ impl Driver {
             // Said so a run shows why no roster was asked for: the game
             // hosts no Xbox Live session (not signed in to Live, Split
             // Screen, System Link). A Live session hosted later asks
-            // (`refresh`, every 30 frames).
-            log.push(
-                "no roster yet: this console hosts no Xbox Live session (host-made bots until it does)"
-                    .into(),
-            );
+            // (`refresh`, every 30 frames). Signed in, the held first
+            // seating says why it waits instead (`hold_first`).
+            if !rosters.signed_in() {
+                log.push(
+                    "no roster yet: this console hosts no Xbox Live session (host-made bots until it does)"
+                        .into(),
+                );
+            }
             return None;
         };
         let asked = Asked {
@@ -932,9 +969,56 @@ impl Driver {
             (Ok(()), Some(from)) => log.push(format!(
                 "the game moved from session {from} to {session}: asking Live to carry its bots there"
             )),
-            (Err(e), _) => log.push(format!("no roster from Live: {e}")),
+            (Err(e), _) => {
+                // Never asked: as good as refused, so nothing waits on it.
+                self.roster.lock().unwrap_or_else(|e| e.into_inner()).refused = true;
+                log.push(format!("no roster from Live: {e}"))
+            }
         }
         kept
+    }
+
+    /// Signed in to Live, the page's first seating at `now`: whether it
+    /// still waits for the roster. It waits until the roster for the hosted
+    /// session is refused or [`ROSTER_WAIT`] has passed since the first
+    /// ask for bots; then the lobby's bots are host-made, seated once
+    /// ([`RosterState::host_made`]).
+    fn hold_first(&self, now: timeline::host_clock::Instant, log: &mut Vec<String>) -> bool {
+        let session = self.rosters.as_ref().and_then(|r| r.session());
+        let mut r = self.roster.lock().unwrap_or_else(|e| e.into_inner());
+        let since = match r.held {
+            Some(since) => since,
+            None => {
+                log.push(format!(
+                    "signed in to Live: no bot is seated until Live answers the roster (at most {} s)",
+                    ROSTER_WAIT.as_secs()
+                ));
+                *r.held.insert(now)
+            }
+        };
+        // A refusal counts for the session it was asked for only.
+        let refused =
+            r.refused && session.is_some() && r.asked.as_ref().map(|a| &a.session) == session.as_ref();
+        let why = if refused {
+            "Live refused the roster".to_owned()
+        } else if now.saturating_duration_since(since) >= ROSTER_WAIT {
+            match &session {
+                Some(s) => format!(
+                    "no roster from Live for session {s} in {} s",
+                    ROSTER_WAIT.as_secs()
+                ),
+                None => format!(
+                    "no Xbox Live session hosted in {} s (System Link, Split Screen)",
+                    ROSTER_WAIT.as_secs()
+                ),
+            }
+        } else {
+            return true;
+        };
+        r.held = None;
+        r.host_made = true;
+        log.push(format!("{why}: host-made bots, seated once for this lobby"));
+        false
     }
 
     /// A roster's answer to `asked`: kept and applied when it is still the
@@ -948,6 +1032,13 @@ impl Driver {
             let mut r = self.roster.lock().unwrap_or_else(|e| e.into_inner());
             if r.asked.as_ref() != Some(asked) {
                 return vec!["an old roster's answer, dropped".into()];
+            }
+            if r.host_made {
+                // Seated once: the host-made bots stay for the lobby.
+                return vec![format!(
+                    "Live answered for session {} after the host-made bots were seated: dropped (the bots stay)",
+                    asked.session
+                )];
             }
             let carried = r.carrying.take();
             match answer {
@@ -964,10 +1055,12 @@ impl Driver {
                     };
                     let Some(from) = carried else {
                         r.refused = true;
+                        let held = r.held.is_some();
                         drop(r);
                         let mut log = vec![format!("{why}: host-made bots")];
-                        // A Clankermatch waiting on it fills now.
-                        if self.filling() {
+                        // A Clankermatch, or a held first seating, waiting
+                        // on it seats them now.
+                        if self.filling() || held {
                             let want = *self.last.lock().unwrap_or_else(|e| e.into_inner());
                             log.extend(self.apply(want.unwrap_or(Want::OFF)));
                         }
@@ -1002,8 +1095,14 @@ impl Driver {
 
     /// Applies the last [`Want`] again if the hosted Live session is not
     /// the one the roster was asked for (a session made after the page was
-    /// set). Cheap when nothing changed.
+    /// set), or a held first seating has waited [`ROSTER_WAIT`]. Cheap
+    /// when nothing changed.
     pub fn refresh(&self) -> Vec<String> {
+        self.refresh_at(timeline::host_clock::Instant::now())
+    }
+
+    /// [`Driver::refresh`] at `now`.
+    fn refresh_at(&self, now: timeline::host_clock::Instant) -> Vec<String> {
         let Some(rosters) = &self.rosters else {
             return Vec::new();
         };
@@ -1011,18 +1110,23 @@ impl Driver {
             return Vec::new();
         }
         let session = rosters.session();
-        let asked = self
-            .roster
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .asked
-            .as_ref()
-            .map(|a| a.session.clone());
-        if session.is_none() || session == asked {
+        let (asked, timed_out) = {
+            let r = self.roster.lock().unwrap_or_else(|e| e.into_inner());
+            if r.host_made {
+                // Seated once, host-made: no session change asks again.
+                return Vec::new();
+            }
+            (
+                r.asked.as_ref().map(|a| a.session.clone()),
+                r.held
+                    .is_some_and(|since| now.saturating_duration_since(since) >= ROSTER_WAIT),
+            )
+        };
+        if !timed_out && (session.is_none() || session == asked) {
             return Vec::new();
         }
         let want = *self.last.lock().unwrap_or_else(|e| e.into_inner());
-        want.map_or_else(Vec::new, |w| self.apply(w))
+        want.map_or_else(Vec::new, |w| self.apply_at(w, now))
     }
 
     /// The bots the next game runs with, for its record (docs/live/bots/bots.md
@@ -1116,6 +1220,11 @@ impl Driver {
 
     /// Adds or takes off bots to match `want`; what it did, for the log.
     pub fn apply(&self, want: Want) -> Vec<String> {
+        self.apply_at(want, timeline::host_clock::Instant::now())
+    }
+
+    /// [`Driver::apply`] at `now`.
+    fn apply_at(&self, want: Want, now: timeline::host_clock::Instant) -> Vec<String> {
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(want);
         let seating = Seating::of(
             want,
@@ -1143,22 +1252,54 @@ impl Driver {
         }
         self.wants_roster
             .store(seating.count > 0, Ordering::Relaxed);
-        // With Live, every bot is a server bot account.
-        let roster = if seating.count > 0 {
+        // The page's bots seat once a lobby: the hold and its host-made
+        // choice last while they do, and a Clankermatch has neither.
+        let host_made = {
+            let mut r = self.roster.lock().unwrap_or_else(|e| e.into_inner());
+            if seating.fill || seating.count == 0 {
+                if r.held.is_some() || r.host_made {
+                    // Never answered, or answered too late: the next
+                    // seating asks afresh.
+                    r.asked = None;
+                    r.roster = None;
+                    r.carrying = None;
+                    r.refused = false;
+                }
+                r.held = None;
+                r.host_made = false;
+            }
+            r.host_made
+        };
+        // With Live, every bot is a server bot account; once the page's
+        // first seating went to host-made bots, none is asked for.
+        let roster = if seating.count > 0 && !host_made {
             self.rostered(seating.count, seating.skill, seating.teams > 1, &mut log)
         } else {
             None
         }
         .map(Vec::into_iter);
-        // A Clankermatch waits for its roster rather than seat host-made
-        // bots that the roster would replace; refused, it takes them.
-        let hold = seating.fill
-            && roster.is_none()
-            && !self
-                .roster
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .refused;
+        let hold = if seating.fill {
+            // A Clankermatch waits for its roster rather than seat
+            // host-made bots that the roster would replace; refused, it
+            // takes them.
+            roster.is_none()
+                && !self
+                    .roster
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .refused
+        } else if roster.is_some() {
+            self.roster.lock().unwrap_or_else(|e| e.into_inner()).held = None;
+            false
+        } else {
+            // Signed in to Live, the first seating waits for the roster
+            // the same way, so the lobby's bots are not seated twice.
+            seating.count > 0
+                && !host_made
+                && own.is_empty()
+                && self.rosters.as_ref().is_some_and(|r| r.signed_in())
+                && self.hold_first(now, &mut log)
+        };
         let wanted = if hold { 0 } else { seating.seated };
         if wanted == 0 {
             return log;

@@ -1,17 +1,14 @@
 //! The Forge side panel and tool strip, drawn once over the final view.
 //! The game owns list focus. Leave the world and its markers unobscured.
 use super::{Arc, Fonts, Overlay, ViewSlot};
-use frame_scene::{ClipRect, OverlayBlend, OverlayGlyph, OverlayMaterial, OverlayVertex};
+use frame_scene::{ClipRect, OverlayBlend, OverlayMaterial, OverlayVertex};
 use game_core::forge_view::{self, Monitor, Panel, PanelAction};
 
-type Colour = [f32; 4];
-const TEXT: Colour = [0.96, 0.99, 1., 1.];
-const ICE: Colour = [0.68, 0.86, 1., 1.];
+use super::canvas::{Canvas, Colour, FONT, ICE, TEXT};
 const SOFT: Colour = [0.59, 0.73, 0.93, 1.];
 const EDGE: Colour = [0.45, 0.72, 1., 0.75];
 const DIM: Colour = [0.52, 0.63, 0.77, 1.];
 const GOLD: Colour = [1., 0.77, 0.34, 1.];
-const FONT: i16 = 1;
 const WIDTH: f32 = Panel::WIDTH;
 const ROW: f32 = Panel::ROW;
 const MARGIN: f32 = Panel::MARGIN;
@@ -20,24 +17,7 @@ pub(crate) fn covers_menu() -> bool {
     forge_view::panel().is_some() && super::fonts().is_some()
 }
 
-struct Canvas<'a> {
-    fonts: &'a Fonts,
-    overlay: Overlay,
-    clip: ClipRect,
-}
-
 impl Canvas<'_> {
-    fn fill(&mut self, x: f32, y: f32, width: f32, height: f32, colour: Colour) {
-        if width > 0. && height > 0. {
-            let _ = self.overlay.push_fill(
-                self.clip,
-                [x, y, x + width, y + height],
-                colour,
-                OverlayBlend::ALPHA,
-            );
-        }
-    }
-
     // Tinted glass and the diagonal cuts use the same untextured material
     // as a fill. Interpolate across the quad instead of stacking strips.
     fn band(&mut self, [x, y, w, h]: [f32; 4], cut: f32, left: Colour, right: Colour) {
@@ -96,47 +76,6 @@ impl Canvas<'_> {
         self.fill(x, y + ROW - 2., w, 1., EDGE);
         self.band([x + 6., y + 10., 11., 7.], -7., edge, edge);
         self.band([x + 6., y + 17., 11., 7.], 7., edge, edge);
-    }
-
-    fn text(
-        &mut self,
-        text: &str,
-        [x, y]: [f32; 2],
-        room: f32,
-        height: f32,
-        colour: Colour,
-        right: bool,
-    ) -> f32 {
-        let Some((laid, line)) = self.fonts.layout(FONT, text) else {
-            return 0.;
-        };
-        let scale = (height / line.max(1) as f32).min(room / laid.width.max(1) as f32);
-        let width = laid.width as f32 * scale;
-        let x = if right { x - width } else { x };
-        let y = y + (height - line as f32 * scale) / 2.;
-        let glyphs: Vec<_> = laid
-            .glyphs
-            .iter()
-            .filter(|g| g.width != 0 && g.height != 0)
-            .map(|g| OverlayGlyph {
-                index: g.index,
-                rect: [
-                    x + g.x as f32 * scale,
-                    y + g.y as f32 * scale,
-                    x + (g.x + i64::from(g.width)) as f32 * scale,
-                    y + (g.y + i64::from(g.height)) as f32 * scale,
-                ],
-            })
-            .collect();
-        if !glyphs.is_empty() {
-            let _ = self.overlay.push_text_run(
-                OverlayMaterial::text(FONT as u16),
-                self.clip,
-                colour,
-                &glyphs,
-            );
-        }
-        width
     }
 
     fn fits(&self, text: &str, room: f32, height: f32) -> bool {
@@ -487,20 +426,5 @@ pub(crate) fn draw() {
         keyboard,
     }
     .layout(&fonts);
-    let assets = super::SLOT
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .assets
-        .clone();
-    let (scale, side) = super::atlas_for(output);
-    {
-        let mut a = assets.lock().unwrap_or_else(|e| e.into_inner());
-        super::fit_glyph_pages(&mut a, scale, side);
-        if let Err(why) = super::fill_glyphs(&mut a.glyphs, &picture, &fonts, scale) {
-            render_bridge::gap::once(format_args!("Forge overlay glyph missing: {why:?}"));
-        }
-    }
-    let (colour, depth) = native_render::frame_graph::FRAME_TARGETS;
-    native_render::frame_builder().push(native_render::FrameOp::Bind { colour, depth });
-    native_render::frame_builder().push(super::screen_stage(picture, assets));
+    super::canvas::submit(picture, &fonts, output, "Forge");
 }

@@ -8,15 +8,24 @@
 //! Nothing derived from the disc is written outside the caller's output
 //! directory, which should be under `$TMPDIR` or `target/`.
 
-// The tag definitions for this crate's tests (`tags::defs::install`).
+// The tag definitions for this crate's tests (`tags::defs::install`), and
+// the games and their store places ([`register_level_build`]), as every
+// binary installs them.
 #[cfg(test)]
-tag_defs_data::install_for_tests!();
+fn install_for_tests(files: tags::defs::Files) {
+    tags::defs::install(files);
+    register_level_build();
+}
+#[cfg(test)]
+tag_defs_data::install_for_tests!(crate::install_for_tests);
 
 pub use game::*;
 // Two independent launch steps at once (beside.rs).
 mod beside;
 mod controller_lights;
 mod idle_audio;
+// Which main menu work a launch does (menu_work.rs).
+mod menu_work;
 // The game's content packages and `packages.list` (packages.rs).
 pub mod packages;
 // `store.status`: the tag store and the maps it serves (store_status.rs).
@@ -131,8 +140,40 @@ pub fn perf_env_note(
 /// HUD, the rules and the converters read. Every binary that can read a
 /// definition calls it first (`h2`'s `main`, Studio's); [`run`] and its
 /// variants call it too. Idempotent.
+///
+/// It registers the games' facet readers and makers the level build calls
+/// too ([`register_level_build`]), so every build that reads a tag
+/// assembles a sandbox level the same way (a headless host's, the lab's,
+/// Studio's and the desktop's).
 pub fn install_tag_definitions() {
     tags::defs::install(tag_defs_data::FILES);
+    register_level_build();
+}
+
+/// The games the engine hosts, Halo 2 first, and their store places as the
+/// level store's games (docs/dev/game-capabilities.md, "Identity"): the one
+/// list of games every binary registers. A sandbox file names its games by
+/// these keys, so each `main` calls this before any subcommand runs, and
+/// [`register_level_build`] and the run call it too. Idempotent.
+pub fn register_games() {
+    h2_game::register();
+    h1_game::register();
+    h3_game::register();
+    campaign_evolved_game::register();
+    game::sandbox::register_stores();
+}
+
+/// The guests' store namespaces and their readers and makers for facet fills
+/// (`tags::facets`, docs/dev/cross-game-data.md, "`vehicle.drive`"): Halo
+/// 1's, which `h1_sim::register` also registers beside its movement step.
+/// And the games ([`register_games`]), whose `weapon.dual_wield` answers
+/// decide a build's dual wield (`workspace::sandbox_source`,
+/// docs/dev/game-capabilities.md).
+/// Idempotent.
+pub fn register_level_build() {
+    register_games();
+    h1_sim::drive_facets::register();
+    campaign_evolved_import::register();
 }
 
 /// Register the retail image's hooked interior sites (the render sites, the
@@ -303,7 +344,12 @@ fn run_configured(
     sim: Option<(sim_glue::Sim, Option<telemetry::TelemetryConfig>)>,
     replay: Option<(theater::Replay, Instant)>,
 ) -> Result<RunReport> {
-    // The games behind the engine's seams (docs/dev/multi-game.md).
+    // The games the engine hosts and their capability answers, Halo 2
+    // first, and their store places (docs/dev/game-capabilities.md).
+    register_games();
+    // The games behind the engine's seams (docs/dev/multi-game.md), Halo
+    // 2's included: its vehicle update is the `halo2` vehicle step.
+    sim_objects::native::register();
     h1_sim::register();
     h3_sim::register();
     // The loaded map's strings, which name the structure's materials for
@@ -839,6 +885,12 @@ fn run_configured(
     } else {
         Ok(())
     };
+    if let Some(ready) = host.before_map.take()
+        && let Some(level) = timeline::launch::timed("Studio preview", ready).map_err(anyhow::Error::msg)?
+    {
+        anyhow::ensure!(host.level.is_none(), "Studio supplied two launch levels");
+        host.level = Some(level);
+    }
     let maps = map_override::dir();
     if let Some(dir) = maps.as_deref()
         && let Some(preview) = workspace::serve::StorePreview::read(dir)?
@@ -847,8 +899,13 @@ fn run_configured(
         levels.pin_preview(&preview.stem, &preview.hash, preview.imported)
             .map_err(anyhow::Error::msg)?;
     }
+    // With slot views the campaign row is past what slots 4 and 5's host
+    // files hold, and a store campaign builds up to it
+    // (docs/runtime/cache-slots.md, "Rows past the host files").
+    let slot_views = game::map_copy_direct::alias_enabled(features.switches());
+    workspace::level_sandbox::set_slot_views(slot_views);
     campaign_cache::configure(
-        &mut features, &loaded.runtime, &mut cfg, &store_campaign, store_multiplayer, maps.as_deref(),
+        &mut features, &loaded.runtime, &mut cfg, &store_campaign, store_multiplayer, maps.as_deref(), slot_views,
     )?;
     // The packages folder the precision and HUD swaps read their manifests from.
     let packages = map_override::packages_dir(&opts.data_root);
@@ -856,8 +913,15 @@ fn run_configured(
     let level_builds = cfg.levels.as_ref().map(|l| l.builds.clone());
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it
     // (docs/games/h1-runtime/campaign-picker.md, "Pictures").
-    // A host without a menu needs no pictures.
-    let cards = campaigns.as_ref().filter(|_| has_menu).and_then(|s| {
+    // A host without a menu needs no pictures, nor does an editor boot into
+    // a level (menu_work.rs).
+    let pictures = menu_work::campaign_pictures(
+        has_menu,
+        level_boot::editor(),
+        host.level.is_some(),
+        editor_request.is_some(),
+    );
+    let cards = campaigns.as_ref().filter(|_| pictures).and_then(|s| {
         let levels: Vec<(String, String)> = s
             .built
             .iter()
@@ -948,6 +1012,18 @@ fn run_configured(
     let external_maps = map_rebind.clone().filter(|_| {
         !host.embedded_live && _live.as_ref().is_some_and(|hle| hle.config().server_url.is_some())
     });
+    if let (Some(mount), Some(hle)) = (external_maps.clone(), &_live) {
+        // A temporary private round can attach the DVD before an editor reload.
+        hle.set_logon_map_check(Box::new(move || {
+            if !mount.blocks_external_live() {
+                live_hle::status::OK
+            } else if mount.has_editor_binding() {
+                live_hle::status::CANNOT_ACCESS_SERVICE
+            } else {
+                live_hle::status::TASK_BUSY
+            }
+        }));
+    }
     live_notice::install_for_maps(&loaded.runtime, live, external_maps)
         .context("installing the Live notice")?;
     if let (Some(ready), Some(vfs)) = (host.on_vfs.take(), k.vfs()) {
@@ -1535,6 +1611,13 @@ fn run_configured(
     let coop_probe = coop_probe::parse(|k| std::env::var(k).ok()).map_err(anyhow::Error::msg)?;
     #[cfg(feature = "gpu")]
     let native_sources = k.vfs().map(|vfs| native_map::mount(vfs, map_rebind.clone(), &opts.data_root));
+    #[cfg(feature = "gpu")]
+    if native_sources.is_some() && render_hooks == film::RenderHooks::Gpu
+        && level_boot::editor() && level_boot::hold_requested()
+        && let Some(name) = level_name.as_deref()
+    {
+        native_objects_glue::prepare_editor_objects(name, &*loaded.runtime.memory());
+    }
     let editor_link = host.editor_link.take();
     // The live mirror's camera layer reads the sealed frame scene
     // (docs/apps/live-mirror/live-mirror.md, "Cameras"): why this run seals none.
@@ -1831,6 +1914,16 @@ fn run_configured(
             &opts.disc,
             &opts.data_root,
         );
+        if let Some(calls) = a.sim.as_ref().and_then(|s| s.calls())
+            && let Some((vfs, binding)) = k.vfs().zip(map_rebind.clone())
+        {
+            game::incursion_menu::install_queue(
+                &a.agent,
+                &loaded.runtime,
+                calls,
+                game::map_override::IncursionMount::new(vfs, binding, &opts.data_root),
+            );
+        }
     }
     // Paired editor presentation and the debug menu's host methods.
     if let Some(a) = &agent {
@@ -2150,19 +2243,7 @@ fn run_configured(
                 map_slots::can_reload(&*mem, &source)?;
                 (slot, index, source, campaign_cache::reload_limits(&mem, map, extended_campaign.then_some(&store_campaign))?)
             };
-            let attached = handle.attach(&mut vfs.lock().unwrap_or_else(|e| e.into_inner()))?;
-            if attached && let Some(hle) = &external_live {
-                let mount = handle.clone();
-                hle.set_logon_map_check(Box::new(move || {
-                    if !mount.blocks_external_live() {
-                        live_hle::status::OK
-                    } else if mount.has_ever_bound() {
-                        live_hle::status::CANNOT_ACCESS_SERVICE
-                    } else {
-                        live_hle::status::TASK_BUSY
-                    }
-                }));
-            }
+            handle.attach(&mut vfs.lock().unwrap_or_else(|e| e.into_inner()))?;
             let rt = Arc::clone(&rt);
             let external_live = external_live.clone();
             let store_campaign = Arc::clone(&store_campaign);
@@ -2375,6 +2456,7 @@ fn run_configured(
         let slice = next_slice;
         next_slice += 1;
         if let Some(f) = &film {
+            let _film = timeline::sim_loop::host("film");
             f.observe_pause(&loaded.runtime.memory());
             if measure_recording {
                 f.measure_recording_pages(&loaded.runtime)?;
@@ -2454,6 +2536,7 @@ fn run_configured(
         }
         #[cfg(feature = "local-io")]
         if let Some(link) = voice_link.as_mut() {
+            let _voice = timeline::sim_loop::host("voice_link");
             link.pump();
         }
         if let Some(lights) = &mut controller_lights {
@@ -2474,12 +2557,15 @@ fn run_configured(
             input_errors += 1;
         }
         if let Some(h) = &harness {
+            let _hook = timeline::sim_loop::host("slice_hooks");
             h.after_slice(&loaded.runtime, presents::presents());
         }
         if let Some(c) = &mut coverage {
+            let _hook = timeline::sim_loop::host("slice_hooks");
             c.tick();
         }
         if let Some(a) = &agent {
+            let _hook = timeline::sim_loop::host("agent");
             a.after_slice(&loaded.runtime, presents::presents());
         }
         // A `state.save` or `state.load` is due: run it here, between
@@ -2487,6 +2573,7 @@ fn run_configured(
         if let (Some(a), Some(shelf)) = (&agent, &shelf)
             && a.agent.snapshot_pending()
         {
+            let _snap = timeline::sim_loop::host("snapshots");
             let mut machine =
                 snap_host.machine(&mut m, &plan, &rebuilders, shelf, presents::presents());
             a.agent.run_snapshots(&mut machine);
@@ -2497,6 +2584,7 @@ fn run_configured(
         if let Some(shelf) = &shelf
             && sim_bounces::fork_pending()
         {
+            let _snap = timeline::sim_loop::host("snapshots");
             let forked = {
                 let mut machine =
                     snap_host.machine(&mut m, &plan, &rebuilders, shelf, presents::presents());
@@ -2515,6 +2603,7 @@ fn run_configured(
             }
         }
         if let Some(p) = &mut snapshot_probe {
+            let _snap = timeline::sim_loop::host("snapshots");
             p.after_slice(&m, &plan, || snap_host.blockers());
         }
         if let Some(a) = &ds
@@ -2531,12 +2620,16 @@ fn run_configured(
             r.tick(a);
         }
         if let Some(f) = &mut host.between_slices
-            && !f(&k)
+            && !{
+                let _pump = timeline::sim_loop::host("between_slices");
+                f(&k)
+            }
         {
             host_stop = true;
             break;
         }
         if !uploading_sim && let Some(f) = &film {
+            let _film = timeline::sim_loop::host("film");
             f.finish(false)?;
         }
         // Sim mode: the match is over (its end, its limits, match.stop).

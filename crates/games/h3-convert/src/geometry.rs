@@ -165,18 +165,22 @@ fn wrapped(r: &ResourceData, at: u32) -> Result<Vec<u32>> {
         .collect()
 }
 
-fn data(r: &ResourceData, at: u32, len: usize, what: &str) -> Result<Vec<u8>> {
+fn data<'a>(r: &'a ResourceData, at: u32, len: usize, what: &str) -> Result<&'a [u8]> {
     if len == 0 {
-        return Ok(Vec::new());
+        return Ok(&[]);
     }
     let t: Target = r
         .target(at)
         .ok_or_else(|| invalid(format!("{what} at {at:#x} has bytes and no data fixup")))?;
-    Ok(r.bytes(t, len)?.to_vec())
+    Ok(r.bytes(t, len)?)
 }
 
-/// Reads the buffers of a `render_geometry` resource.
-pub fn read_buffers(r: &ResourceData) -> Result<Buffers> {
+enum Stream<'a> {
+    Vertex { count: u32, declaration: u16, stride: u16, bytes: &'a [u8] },
+    Index { primitive: u32, bytes: &'a [u8] },
+}
+
+fn streams(r: &ResourceData, mut visit: impl FnMut(Stream<'_>)) -> Result<()> {
     for at in [ROOT_PC_VERTEX, ROOT_PC_INDEX] {
         if r.word(r.root + at)? != 0 {
             return Err(Error::Unsupported(format!(
@@ -184,7 +188,6 @@ pub fn read_buffers(r: &ResourceData) -> Result<Buffers> {
             )));
         }
     }
-    let mut out = Buffers::default();
     for o in wrapped(r, r.root + ROOT_VERTEX)? {
         let count = r.word(o)?;
         let declaration = r.half(o + 4)?;
@@ -195,11 +198,11 @@ pub fn read_buffers(r: &ResourceData) -> Result<Buffers> {
                 "vertex buffer at {o:#x}: {count} x {stride} is not its size {size}"
             )));
         }
-        out.vertex.push(VertexBuffer {
+        visit(Stream::Vertex {
             count,
             declaration,
             stride,
-            data: data(r, o + 0x14, size as usize, "vertex buffer")?,
+            bytes: data(r, o + 0x14, size as usize, "vertex buffer")?,
         });
     }
     for o in wrapped(r, r.root + ROOT_INDEX)? {
@@ -209,14 +212,51 @@ pub fn read_buffers(r: &ResourceData) -> Result<Buffers> {
             return Err(invalid(format!("index buffer at {o:#x}: odd size {size}")));
         }
         let bytes = data(r, o + 0x10, size, "index buffer")?;
-        out.index.push(IndexBuffer {
+        visit(Stream::Index { primitive, bytes });
+    }
+    Ok(())
+}
+
+/// The ordered streams referenced by the definition. Exclude page padding
+/// and neighbouring resources, which can differ between copies of a model.
+pub(crate) fn buffer_hash(r: &ResourceData) -> Result<content_hash::Sha256> {
+    let mut hash = content_hash::Hasher::default();
+    streams(r, |stream| {
+        let bytes = match stream {
+            Stream::Vertex { count, declaration, stride, bytes } => {
+                hash.update(b"v");
+                hash.update(&count.to_be_bytes());
+                hash.update(&declaration.to_be_bytes());
+                hash.update(&stride.to_be_bytes());
+                bytes
+            }
+            Stream::Index { primitive, bytes } => {
+                hash.update(b"i");
+                hash.update(&primitive.to_be_bytes());
+                bytes
+            }
+        };
+        hash.update(&(bytes.len() as u64).to_be_bytes());
+        hash.update(bytes);
+    })?;
+    Ok(hash.finish())
+}
+
+/// Reads the buffers of a `render_geometry` resource.
+pub fn read_buffers(r: &ResourceData) -> Result<Buffers> {
+    let mut out = Buffers::default();
+    streams(r, |stream| match stream {
+        Stream::Vertex { count, declaration, stride, bytes } => {
+            out.vertex.push(VertexBuffer { count, declaration, stride, data: bytes.to_vec() });
+        }
+        Stream::Index { primitive, bytes } => out.index.push(IndexBuffer {
             primitive,
             indices: bytes
                 .chunks_exact(2)
                 .map(|c| u16::from_be_bytes([c[0], c[1]]))
                 .collect(),
-        });
-    }
+        }),
+    })?;
     Ok(out)
 }
 

@@ -11,7 +11,7 @@ second view of the same document as the field panel
 ([tag-editing.md](tag-editing.md)), never a second document. The one rule
 that must hold: every byte a rich editor changes goes through `TagDoc` or
 the Scenario session as an ordinary edit, so undo, save, packages, the
-Pending tab and `tag.fields` see it exactly as if the fields had been
+Pending tab and `tag.data` see it exactly as if the fields had been
 typed, and anything the editor cannot write it refuses by name.
 
 The editor is Dear ImGui (`dear_imgui_rs`) on wgpu, native Rust
@@ -29,7 +29,7 @@ as `registry::Field::view`). A view is one of two shapes:
 | Shape | Attached by | Shown as | Examples |
 |---|---|---|---|
 | Field view | a `view=<word>` attribute on the field's definition line (below) | the row's own widget; a button on the row opens a dialog for the full editor | colour, function curve, mouth curve |
-| Tag view | the tag's group | a tab beside **Fields** in the tag's panel, and a window of its own from **Open alone** | Shader, Sound, Scripts, Recordings, Model ([model-tab.md](model-tab.md)) |
+| Tag view | the tag's group | a tab beside **Tag data** in the tag's panel, and a window of its own from **Open alone** | Shader, Sound, Scripts, Recordings, Model ([model-tab.md](model-tab.md)) |
 
 `view=` joins the definition attributes of tag-editing.md's slice T4
 (`label`, `unit`, `axes`, `title`, `applies`). Its word list is closed and
@@ -37,17 +37,17 @@ the parser refuses any other word: `rgb`, `argb`, `rgb8`, `argb8`,
 `xrgb8`, `hdr_rgb`, `function`. Each line carries its evidence as a name
 does ([tag-definitions.md](../../formats/tags/tag-definitions.md)).
 
-`tag.fields` rows carry the field's word in `view` (null for a field with
+`tag.data` rows carry the field's word in `view` (null for a field with
 none), and `tag.view` gives `tabs` and `tab` and takes `tab`. The parser
 refuses a word outside the list, and a word on a type it does not fit:
 `rgb` and `hdr_rgb` need `f32[3]`, `argb` `f32[4]`, the three packed forms
 a `u32`, `function` a `data` reference.
 
 A tag view is one line in `fields::rich::TAG_VIEWS` (`id`, `label`,
-`groups`, `draw`). A tag whose group has a view shows **Fields** and the
+`groups`, `draw`). A tag whose group has a view shows **Tag data** and the
 view's tab as a row of buttons over the panel (`rich::tab_bar`, in
 `ui/tags.rs`); the chosen tab is `fields::Settings::tab`, not saved, and a
-tab the selected tag's group lacks shows **Fields**. A group with no view
+tab the selected tag's group lacks shows **Tag data**. A group with no view
 has no bar. The Model tab's row draws nothing: `ui/tags.rs` calls
 `fields::model_view::draw` with the app mutable, as the tab reads and
 caches the model while it draws.
@@ -71,7 +71,7 @@ through `TagDoc`; a data reference there changes length through
 `Session::resize_data` (below).
 
 A row that has a field view keeps its plain form: **Show as fields** on
-the dialog and `tag.fields` always give the underlying values. A tag view
+the dialog and `tag.data` always give the underlying values. A tag view
 that cannot model a tag (a layout it does not recognise, a refused
 decode) shows the reason and a **Show fields** button; it never draws a
 partial picture as if it were whole.
@@ -128,9 +128,11 @@ rule:
 
 ### Colours
 
-Every colour field shows a swatch and its stored values. Float
-channels are labelled **R**, **G**, **B**, and **A** when present.
-Packed values are shown in hex. Click the swatch to open the picker,
+Every colour field is an M control: a swatch, its hex (`#rrggbb`, or
+`#aarrggbb` for a form with alpha) and, for a form with alpha, the alpha
+in a box of its own (`fields::colour::row_parts`). An HDR colour's
+multiplier (`×2.50`) sits in the row's unit column. Click the swatch or
+the hex to open the picker,
 which has a saturation and value square, a hue bar, an alpha bar over
 a checkerboard when the field has alpha, RGB, HSV and hex entry, the
 original and current values as `#aarrggbb`. **Set hex** or Enter applies
@@ -215,9 +217,16 @@ rest colour is a packed schema word at `hudg +0xa4`.
 
 ### Curves (function data)
 
-**What the user does.** A function field shows a small plot of its curve.
-The dialog shows the plot large with the input along the bottom, the
-output range at the side, both sets when the function is ranged and a
+**What the user does.** A function field's row shows a 96 pt sparkline
+of its curve and a well with its type and output range (`Transition ·
+0.00 to 1.00`); a click on either opens the editor. On a tag's page the
+editor is a panel beside the form, never over the fields that feed it:
+in the aside, or in the drawer on a page under 1100 pt
+(`fields::curve::panel`); elsewhere it is a dialog. Its title names the
+owning element and the field (`parts[1] › Falloff`). The plot takes the
+panel's width less its measured tick labels, with the input named along
+the bottom, the output named at the side, a readout of the input and
+output under the pointer, both sets when the function is ranged and a
 slider for the range input that blends them. The type is a row that opens
 a picker (Constant, Transition, Periodic, Linear, Linear key, Spline,
 Spline 2, Exponent). Each type has its own handles: end values and the
@@ -280,7 +289,7 @@ preview, then the parameters in four folding sections.
   (`shad.txt` names the view); the swatch opens the colour dialog of
   "Colours".
 - **Vectors**: the vertex constants, each four numbers, with **Edit in
-  Fields**, which shows the field in the Fields tab. The tab does not edit
+  Tag data**, which shows the field in the Tag data tab. The tab does not edit
   them itself.
 - **Animation** has one row per animated
   property with its input (an object function or game time and its
@@ -381,7 +390,7 @@ needs the native view ([editor.md](editor.md), "Lighting").
 
 | Edit | How | Refused when |
 |---|---|---|
-| A bitmap, a colour, a vector | fixed-length, in place | the tag is read-only (shared cache, browsed map) |
+| A bitmap, a colour, a vector | fixed-length, in place | the tag is read-only (its reason, `TagDoc::refusal`) |
 | A curve of an animated property | as "Curves" | as "Curves" |
 | Animate a parameter that is not animated, or stop animating one | not written | always, until the postprocess block is rebuilt whole: `Adding an animation changes the shader's compiled tables, which the editor does not rebuild.` |
 | Change the template | the reference, in place | the new template's bitmap, colour and vector counts or its bindings differ from the old one's (`TemplatePostprocess` compared), with the differing counts in the message |
@@ -591,7 +600,7 @@ from a documentation listing").
 
 Every other builtin stays
 `#builtin:<index>`; nothing guesses a name. The listing is chosen with
-**Choose...**, `h2-editor --hs-doc <file>` or `script.doc`. Projects
+**Choose...**, `h2studio --hs-doc <file>` or `script.doc`. Projects
 built from leaked builds are not a source for any name.
 
 **The compiler** (`hs::compile`, `crates/formats/hs/src/compiler.rs`;
@@ -1193,7 +1202,9 @@ string key can repeat across tags with different text. The list therefore
 groups by tag and key: one row per key of a tag, its identifier name
 resolved through the map's string list, and its text in each language the
 key has. `language` narrows the languages shown, `query` searches names,
-IDs and the shown texts, and `tag` narrows to one tag. Text is decoded the
+IDs and the shown texts, and `tag` narrows to one tag. Each row names the
+other tags that hold its key (`shared`), since a write changes the key in
+every one. Text is decoded the
 way the engine does, so a lossy character is U+FFFD.
 
 The write is a package's, never the map's bytes. `strings.set {id,
@@ -1204,12 +1215,14 @@ locale table of each changed language is re-encoded
 (`tags::localization::LocaleTable::encode`, with every row of the key given
 the new text), placed as two raw resources, and pointed at by that
 language's `matg` descriptor. Rows keep their places, so no `unic` span
-moves. The Text bench is the view: **Content** > **Text**
-([frame.md](frame.md#content)).
+moves. `strings.set {stage: true}` and `strings.draft.list`, `.save` and
+`.discard` hold edits in the app until they are saved. The Text page is the view, a
+list and a detail on the data-view kit: **Content** > **Text**
+([frame-content.md](frame-content.md#content)).
 
 ### Effects, particles, decals and sky
 
-Six tag views, one per group, each a tab beside **Fields**
+Six tag views, one per group, each a tab beside **Tag data**
 (`fields::fx`, `fields::fx::look`). The model is `app::fx`: each group
 read from the document by offset with its edits (a flattened property
 struct repeats its leaf names, so the readers go by the definitions'
@@ -1296,7 +1309,7 @@ picture leaves out ([agent-api-methods.md](agent-api/agent-api-methods.md)).
 | **Effects in the game's picture** | high | the effect tabs ([above](#effects-particles-decals-and-sky)) | the game's `effect.play` ([benches.md](benches.md), "Effect") |
 | **Damage, ballistics, weapon tuning** | medium | definitions only | these are number sheets: tag-editing's units and names serve them better than a custom view |
 | **AI squads, zones and orders** | high | nothing | the engine's AI readers are not disassembled ([scenario-editor.md](../../tools/scenario-edit/scenario-editor.md) §6) |
-| **Camera tracks and cinematics** | medium | `defs/trak.txt`; the Cinematics panel | its own page: [cinematics.md](cinematics.md) |
+| **Camera tracks and cinematics** | medium | `defs/trak.txt`; the camera track editor and World handles; the Cinematics panel | their own pages: [camera-tracks.md](camera-tracks.md), [cinematics.md](cinematics.md) |
 
 ## Interfaces
 
@@ -1310,7 +1323,7 @@ already a namespace there (player models and looks), so poses use `anim.*`.
 
 | Method | Params | Result |
 |---|---|---|
-| `tag.fields` (extended) | as tag-editing.md | a row with a field view gains `view` (its word); a colour row gains `colour: {form, by, hex, rgba, intensity?}`; a function row gains `function: {type, ranged, range, length}` |
+| `tag.data` (extended) | as tag-editing.md | a row with a field view gains `view` (its word); a colour row gains `colour: {form, by, hex, rgba, intensity?}`; a function row gains `function: {type, ranged, range, length}` |
 | `tag.set` (extended) | a colour row's `value` may be `"#aarrggbb"`, `"#rrggbb"` or `{rgba, intensity?}` | as built |
 | `tag.colours` | `{tag}` | every colour row of the tag, every list walked as `tag.find` walks: `{colours: [{path, label, form, by, hex, rgba, intensity?}], truncated}` |
 | `function.read` | `{tag, path}` | `{type, ranged, sub_types, range, length, sets: [...], editable, read_only}` |
@@ -1344,6 +1357,7 @@ already a namespace there (player models and looks), so poses use `anim.*`.
 | `recording.undo` | `{redo?}` | `{changed}` |
 | `recording.play` | `{name, unit?: "player.<n>", mode?: play\|delete\|hover}` | the game's answer `{player, recording, index, unit}` and `path`; `REFUSED` without a paired, running game that lists it, with the game's reason when it refuses |
 | `recording.path` | `{clear?, limit?}` | `{recording, player, count, points, truncated}`: the unit positions kept since the last play |
+| `recording.check` | `{name, unit?}`, then `{name, stop: true}` | start: the game captures the unit (`unit.capture.start`) and plays the recording on it (`started: {capture, played}`); stop: the capture against the open map's stream, `{matches, captured, lead, compared, channels: [{channel, max, first_off}], stopped?}` ([cinematics.md](cinematics.md#checks-against-the-game)) |
 | `recording.capture` | `{name, unit, start?, stop?}` (K4) | forwarded to the paired game; `REFUSED` without one |
 
 ### The game's agent API
@@ -1367,8 +1381,8 @@ uses the built `render.dump`, `render.reload` and `render.overrides`.
   the scenario session, apart from what it is showing (the selected
   permutation, the preview clock, the scroll). Closing and reopening a
   view loses nothing.
-- Fields stay true. Any tag a rich view shows can be opened as fields,
-  and `tag.fields` never differs from what a view wrote.
+- Fields stay true. Any tag a rich view shows can be opened as Tag data,
+  and `tag.data` never differs from what a view wrote.
 - A preview is the game's picture or nothing. Shader previews draw only
   through `native_render`, and an effect's or particle's **Rendered**
   stage through its particle draw, with what Studio supplies named under
@@ -1409,7 +1423,7 @@ the first one whose needs are met.
 
 | # | Slice | Size | Needs | Accepted when |
 |---|---|---|---|---|
-| X1 (built) | **The seam**: `fields::rich`, the `view=` attribute and its parser, tag-view tabs, `view` on `tag.fields` rows | S | T2, T4 | an invented group with one `view=` word of each kind lists them; an unknown word fails the `defs` suite |
+| X1 (built) | **The seam**: `fields::rich`, the `view=` attribute and its parser, tag-view tabs, `view` on `tag.data` rows | S | T2, T4 | an invented group with one `view=` word of each kind lists them; an unknown word fails the `defs` suite |
 | C1 (built) | **Colour picker**: the five forms, the dialog, recent and saved colours, hex in `tag.set`, `tag.colours` | M | X1, T6 | headless: pick a colour through the dialog on an invented tag of each form; the bytes equal the picked value after quantisation; a drag is one undo step |
 | C2 (built for `obje`, `deca`, `lens`, `sky `, `spas`, `hmt ` and other colour-bearing groups) | **Colour forms for a group** (repeatable): `view=` on a group's colour fields with evidence | S each | X1 | the group's colour rows in `tag.colours` rise; each line cites its source |
 | A1 | **Sound audition**: decode, the host output, waveform, play and scrub, `sound.read`, `sound.play` | M | X1 | an invented ADPCM sound plays through the headless sink to its sample count; a WMA sound without the executable is refused by name |

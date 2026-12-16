@@ -197,6 +197,9 @@ pub struct MaterialProgram {
     /// The vertex uniforms but for the view's constants, surface and depth.
     pub vertex: VertexUniforms,
     pub pixel: PixelUniforms,
+    /// The final combiner's C0 follows the sky on a registered, unlit
+    /// transparent layer. Written after sampling the material's animation.
+    pub(crate) sky_modulated: bool,
     /// Required world streams. Bits 0..6 name [`INPUTS`]; a per-vertex
     /// lighting program that reads v6 requires [`crate::world::BAKED_COLOR_INPUT`].
     pub inputs: u16,
@@ -454,6 +457,7 @@ fn compile_with_sun(
         signed: t.signed,
         vertex: t.vertex,
         pixel: t.pixel,
+        sky_modulated: false,
         inputs: t.inputs,
         def: t.def,
         pixel_options: t.pixel_options,
@@ -1058,6 +1062,34 @@ pub(crate) fn probe_scope(object: bool) -> ProbeScope {
 }
 
 thread_local! {
+    /// Whether the passes this thread now compiles are a world surface's
+    /// that may lie on the view's floor mirror ([`floor_scope`]).
+    static FLOOR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Holds [`floor_scope`]'s value until it is dropped.
+pub(crate) struct FloorScope(bool);
+
+impl Drop for FloorScope {
+    fn drop(&mut self) {
+        FLOOR.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles are a
+/// world surface's, not water (`world`): in the marched layer
+/// ([`march_scope`]) their marked cube reflections fall back, where the
+/// march misses, to the view's floor mirror where the fragment lies on its
+/// plane, then to the live environment probe, then to the cube
+/// (`shaders::psh::PixelOptions::ssr_floor`, `ssr_probe`,
+/// `crate::frame_graph::lake`, `crate::frame_graph::probe`). Like the
+/// march's bit, it is made whatever the Reflections row is: with no mirror
+/// and no probe drawn the program is the cube's.
+pub(crate) fn floor_scope(world: bool) -> FloorScope {
+    FloorScope(FLOOR.replace(world))
+}
+
+thread_local! {
     /// The stages of a live-cube level's layer-3 object pass whose cube
     /// reflections read the live probe ([`probe3_scope`]).
     static PROBE3: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
@@ -1297,8 +1329,8 @@ pub(crate) fn planar_stages(textures: &[Stage; 4]) -> u8 {
 
 thread_local! {
     /// The stages (bit `n` for stage `n`) of the passes this thread now
-    /// compiles whose fetch is the water's mirror, weighed by the angle it
-    /// is seen at ([`water_fresnel_scope`]).
+    /// compiles whose fetch is the ocean's projected mirror
+    /// ([`water_fresnel_scope`]).
     static FRESNEL: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
 }
 
@@ -1312,11 +1344,11 @@ impl Drop for FresnelScope {
 }
 
 /// Until the result is dropped, the passes this thread compiles take the
-/// stages in `mask` as the water's mirror, blended over the pass's own
-/// colour by Schlick's Fresnel term (`shaders::psh::PixelOptions::water_fresnel`,
-/// `shaders::psh::water_fresnel`): the ocean's Reflections Full program
+/// stages in `mask` as the ocean's mirror, read from the view's projected
+/// mirror at the fragment's pixel (`shaders::psh::PixelOptions::water_fresnel`,
+/// `shaders::psh::water_fresnel`): the ocean's Planar and Full program
 /// (`crate::ocean_gpu`, docs/engine/native-render/post/graphics-options.md,
-/// "The ocean's Fresnel").
+/// "The ocean's mirror").
 pub(crate) fn water_fresnel_scope(mask: u8) -> FresnelScope {
     FresnelScope(FRESNEL.replace(mask))
 }
@@ -1626,8 +1658,11 @@ fn translate_program(
         ssr_pool: if LAKE.get() { psh::ssr::pool_stage(&def, p.dims, POOL.get()) } else { 0 },
         // An object's pass in the marching layer ([`probe_scope`]) falls
         // back to the live environment probe.
-        ssr_probe: (MARCH.get() && PROBE.get()) || probe3 != 0,
-        // The ocean's Reflections Full program ([`water_fresnel_scope`]).
+        ssr_probe: (MARCH.get() && (PROBE.get() || FLOOR.get())) || probe3 != 0,
+        // A world surface in the marching layer ([`floor_scope`]) reads the
+        // view's floor mirror before the probe.
+        ssr_floor: MARCH.get() && FLOOR.get(),
+        // The ocean's projected mirror program ([`water_fresnel_scope`]).
         water_fresnel: (0..4).filter(|&n| p.dims[n].is_some()).fold(0, |m, n| m | (FRESNEL.get() & (1 << n))),
         layered: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LAYERED.get() & (1 << n))),
         bicubic: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LIGHTMAP.get() & (1 << n))),
@@ -2954,40 +2989,58 @@ struct BakedFile {
     queue: wgpu::Queue,
 }
 
-/// The BSP cluster each world batch draws in, for Dynamic's cluster
-/// constants ([`crate::cluster_light`]), index for index with
-/// `world.batches`: the cluster its draws belong to (a lightmap page and
-/// palette are one cluster's). A batch of placements, which no cluster owns,
-/// takes the cluster most of its placements are lit as
-/// ([`placement_clusters`]), so a slab or pillar in a shut room is lit as the
-/// room; [`crate::cluster_light::OUTDOOR`] where none is.
+/// Each draw reads one cluster's uniform and that cluster's probe grid.
+/// Split *before* reflection and shader-level batches copy the ranges.
+/// Keep the draw order, so indirect slots and part indices stay stable.
+pub fn split_lighting_clusters(world: &mut World, uses_clusters: impl Fn(u16) -> bool) {
+    // Other material families supply their own lighting. In particular,
+    // leave their multi-draw ranges intact even on a mixed BSP.
+    let placed = if world.draws.iter().any(|d| matches!(d.owner, Owner::Instance(_)) && uses_clusters(d.material)) {
+        placement_clusters(world)
+    } else {
+        HashMap::new()
+    };
+    split_by_cluster(world, placed, uses_clusters);
+}
+
+fn lighting_cluster(owner: Owner, placed: &HashMap<Owner, u32>) -> u32 {
+    use crate::cluster_light::OUTDOOR;
+    match owner {
+        Owner::Cluster(c) => c.min(OUTDOOR),
+        Owner::Instance(_) => placed.get(&owner).copied().unwrap_or(OUTDOOR),
+    }
+}
+
+fn split_by_cluster(world: &mut World, placed: HashMap<Owner, u32>, uses_clusters: impl Fn(u16) -> bool) {
+    let original = std::mem::take(&mut world.batches);
+    world.batches.reserve(original.len());
+    for batch in original {
+        let first = batch.first_draw as usize;
+        let lit = uses_clusters(batch.material);
+        let mut previous = None;
+        for i in first..first + batch.draw_count as usize {
+            let draw = &mut world.draws[i];
+            let cluster = if lit { lighting_cluster(draw.owner, &placed) } else { crate::cluster_light::OUTDOOR };
+            if previous != Some(cluster) {
+                world.batches.push(crate::world::Batch { first_draw: i as u32, draw_count: 0, ..batch });
+                previous = Some(cluster);
+            }
+            draw.batch = world.batches.len() as u32 - 1;
+            world.batches.last_mut().unwrap().draw_count += 1;
+        }
+    }
+    world.lighting_placements = Some(placed);
+}
+
+/// Split batches, including their shader levels, share one lighting record.
+/// Preview worlds without a placement survey use outdoor placement light.
 pub(crate) fn batch_clusters(world: &World) -> Vec<u32> {
-    let placed = placement_clusters(world);
-    world
-        .batches
-        .iter()
-        .map(|batch| {
-            let from = batch.first_draw as usize;
-            let to = from.saturating_add(batch.draw_count as usize).min(world.draws.len());
-            let draws = world.draws.get(from..to).unwrap_or_default();
-            if let Some(c) = draws.iter().find_map(|d| match d.owner {
-                Owner::Cluster(c) if c < crate::cluster_light::OUTDOOR => Some(c),
-                _ => None,
-            }) {
-                return c;
-            }
-            let mut votes: std::collections::BTreeMap<u32, usize> = Default::default();
-            let mut seen = std::collections::HashSet::new();
-            for d in draws {
-                if seen.insert(d.owner)
-                    && let Some(c) = placed.get(&d.owner)
-                {
-                    *votes.entry(*c).or_default() += 1;
-                }
-            }
-            votes.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map_or(crate::cluster_light::OUTDOOR, |(c, _)| c)
-        })
-        .collect()
+    let empty = HashMap::new();
+    let placed = world.lighting_placements.as_ref().unwrap_or(&empty);
+    world.batches.iter().map(|b| {
+        world.draws.get(b.first_draw as usize)
+            .map_or(crate::cluster_light::OUTDOOR, |d| lighting_cluster(d.owner, placed))
+    }).collect()
 }
 
 /// The cluster each placement of `world` is lit as; a placement left out
@@ -3103,7 +3156,7 @@ struct BundleBatches {
     dynamic_blocks: HashMap<u16, psh::LightmapArmBlock>,
     /// Each page's Evolved block, rewritten when the stereo draw starts
     /// or stops ([`ProgramSet::bundle_look_writes`]).
-    evolved_blocks: HashMap<u16, psh::LightmapArmBlock>,
+    campaign_evolved_blocks: HashMap<u16, psh::LightmapArmBlock>,
     /// Whether the blocks' `ambient` fetch is the four-tap one now.
     bicubic: std::sync::atomic::AtomicBool,
 }
@@ -3156,8 +3209,8 @@ impl BundleBatches {
 
 /// What [`ProgramSet::install_sky`] publishes.
 struct SkyBatches {
-    /// Keep the per-cluster draw blocks when rebuilding bind groups.
-    draws: HashMap<u32, wgpu::Buffer>,
+    /// Per (cluster, missing page). A cluster can have both kinds of batch.
+    draws: HashMap<(u32, bool), wgpu::Buffer>,
     /// Per batch of the world, as `batch_groups`: `None` for a batch that
     /// samples no lightmap or whose program has no arm.
     batches: Vec<Option<BatchTextures>>,
@@ -3167,6 +3220,20 @@ struct SkyBatches {
     sun: Option<crate::nobake::AuthoredSun>,
     /// `layers`' block, rewritten each Dynamic frame ([`ProgramSet::sky_write`]).
     block: wgpu::Buffer,
+    /// The materials with a lightmap batch that draws no sky group, and why
+    /// ([`ProgramSet::sky_gaps`]): under Dynamic they draw retail's page.
+    gaps: std::collections::BTreeMap<u16, &'static str>,
+}
+
+/// Why a lightmap batch of a material takes no sky group under Dynamic
+/// ([`ProgramSet::install_sky`]): `arm`, its program has Dynamic's arm;
+/// `frames`, it binds animated frames.
+fn sky_gap_why(arm: bool, frames: bool) -> &'static str {
+    match (arm, frames) {
+        (false, _) => "its lightmap stage has no Dynamic arm (not a plain projective fetch)",
+        (true, true) => "it binds animated bitmap frames, which the sky groups do not",
+        (true, false) => "its sky group binding is unavailable",
+    }
 }
 
 /// The sky groups' block: the live sky term as the ambient at `gain`, and
@@ -3202,7 +3269,7 @@ struct RelitBatch {
     changed: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum BatchTextures {
     Resident(wgpu::BindGroup),
     /// A program that samples the texture accumulation target, whose group
@@ -4585,7 +4652,7 @@ impl ProgramSet {
                 };
                 let made = made.entry((*key, cluster)).or_insert_with(|| {
                     let mut layers = sky.layers.clone();
-                    layers.draw = sky.draws.get(&cluster).cloned();
+                    layers.draw = sky.draws.get(&(cluster, false)).cloned();
                     gpu.textures_bundle(device, Some(page), &layers)
                 });
                 if let Some(made) = made {
@@ -4796,7 +4863,7 @@ impl ProgramSet {
             to_sun,
             dynamic: crate::bundle_world::dynamic_layers(device, queue),
             dynamic_blocks: HashMap::new(),
-            evolved_blocks: HashMap::new(),
+            campaign_evolved_blocks: HashMap::new(),
             bicubic: std::sync::atomic::AtomicBool::new(bicubic_now()),
         };
         let mut groups: HashMap<(u16, LightmapKey, u32), [BatchTextures; 3]> = HashMap::new();
@@ -4824,7 +4891,7 @@ impl ProgramSet {
                         out.dynamic_blocks.insert(key.page, block);
                         crate::bundle_world::block_writable(device, block)
                     } else if soft {
-                        out.evolved_blocks.insert(key.page, block);
+                        out.campaign_evolved_blocks.insert(key.page, block);
                         crate::bundle_world::block_writable(device, block)
                     } else {
                         crate::bundle_world::block(device, block)
@@ -4905,9 +4972,10 @@ impl ProgramSet {
         };
         let mut stand_in: Option<wgpu::TextureView> = None;
         let mut groups: HashMap<(u16, Option<LightmapKey>, u32), Option<BatchTextures>> = HashMap::new();
-        let mut draws: HashMap<u32, wgpu::Buffer> = HashMap::new();
+        let mut draws = HashMap::new();
         let mut batches = Vec::with_capacity(world.batches.len());
         let mut missing = 0;
+        let mut gaps = std::collections::BTreeMap::new();
         // The clusters the set was built with, when it was built over this world.
         let clusters_of = if self.batch_clusters.len() == world.batches.len() { self.batch_clusters.clone() } else { batch_clusters(world) };
         for (batch_index, batch) in world.batches.iter().enumerate() {
@@ -4919,10 +4987,13 @@ impl ProgramSet {
                 let cluster = clusters_of[batch_index];
                 // The sky groups are Dynamic's alone: the stage is on, in
                 // the batch's cluster.
+                let decoded = batch.lightmap.and_then(|key| self.pages.get(&key).and_then(Option::as_ref));
                 let layers = if gpu.program.pixel_options.dynamic_branch {
-                    let buffer = draws
-                        .entry(cluster)
-                        .or_insert_with(|| crate::cluster_light::draw_buffer(device, crate::cluster_light::DrawBlock::dynamic(cluster, false)));
+                    let buffer = draws.entry((cluster, decoded.is_none())).or_insert_with(|| {
+                        let mut draw = crate::cluster_light::DrawBlock::dynamic(cluster, false);
+                        draw.missing_page = decoded.is_none();
+                        crate::cluster_light::draw_buffer(device, draw)
+                    });
                     crate::bundle_world::BundleLayers { draw: Some(buffer.clone()), ..layers.clone() }
                 } else {
                     layers.clone()
@@ -4930,10 +5001,9 @@ impl ProgramSet {
                 groups
                     .entry((batch.material, batch.lightmap, cluster))
                     .or_insert_with(|| {
-                        // The arm under Dynamic draws no page texel (its
-                        // alpha only): a level with no lightmap, or a page
-                        // that did not decode, binds a white one.
-                        let page = match batch.lightmap.and_then(|key| self.pages.get(&key).and_then(Option::as_ref)) {
+                        // The stand-in satisfies the binding only. Its white
+                        // texel must never become the surface's daylight.
+                        let page = match decoded {
                             Some(page) => page.clone(),
                             None => stand_in.get_or_insert_with(|| texture(device, queue, &Image::solid([255; 4]), "no-bake page")).clone(),
                         };
@@ -4947,13 +5017,16 @@ impl ProgramSet {
             } else {
                 None
             };
-            missing += usize::from(group.is_none());
+            if group.is_none() {
+                missing += 1;
+                gaps.entry(batch.material).or_insert_with(|| sky_gap_why(gpu.program.pixel_options.lightmap_arm.is_some(), gpu.has_frames()));
+            }
             batches.push(group);
         }
         if batches.iter().flatten().next().is_none() {
             return Err("no native world batch that samples a lightmap draws through the arm");
         }
-        self.sky = Some(SkyBatches { draws, batches, layers, sun, block: buffer });
+        self.sky = Some(SkyBatches { draws, batches, layers, sun, block: buffer, gaps });
         Ok(missing)
     }
 
@@ -5020,9 +5093,12 @@ impl ProgramSet {
             sky = sky.with_night(n);
         }
         let mut set = state.set.lock().unwrap_or_else(|e| e.into_inner());
-        set.follow(&sky);
+        let gain = crate::cluster_light::dials::ambient() / crate::cluster_light::dials::AMBIENT;
+        set.follow_tinted(&sky, tint.map(|c| c * gain), night.map_or(0.0, |n| n.night.clamp(0.0, 1.0)));
         // The probe volume's header follows the dials each frame.
-        let header = crate::cluster_light::gi_header(self.volume.as_ref().filter(|v| v.ready()).map(|v| v.layout.atlas));
+        let mut header = crate::cluster_light::gi_header(self.volume.as_ref().filter(|v| v.ready()).map(|v| v.layout.atlas));
+        let suns = self.sun_direction().zip(crate::sun_live::noted_light().map(|l| l.to_sun));
+        header.set_daylight(tint.map(|v| v * gain), night.map_or(0.0, |n| n.night.clamp(0.0, 1.0)), suns);
         let mut writes = vec![state.shared.clusters.header_write(&header)];
         if state.written.swap(set.generation(), Ordering::Relaxed) != set.generation() {
             writes.extend(state.shared.clusters.writes(&set));
@@ -5055,7 +5131,7 @@ impl ProgramSet {
             return Vec::new();
         }
         let mut writes = Vec::new();
-        for (arm, blocks) in [(ARM_EVOLVED, &b.evolved_blocks), (ARM_DYNAMIC, &b.dynamic_blocks)] {
+        for (arm, blocks) in [(ARM_EVOLVED, &b.campaign_evolved_blocks), (ARM_DYNAMIC, &b.dynamic_blocks)] {
             for (page, block) in blocks {
                 if let Some((_, buffers)) = b.pages.get(page) {
                     writes.push((buffers[arm].clone(), 0, block.with_look(true, now).to_bytes()));
@@ -5068,6 +5144,13 @@ impl ProgramSet {
     /// Whether Dynamic's sky groups are installed ([`Self::install_sky`]).
     pub fn has_sky(&self) -> bool {
         self.sky.is_some()
+    }
+
+    /// The materials whose lightmap batches draw no sky group under Dynamic
+    /// ([`Self::install_sky`]), each with why, in material order: the
+    /// caller names them as gaps. Empty before the install.
+    pub fn sky_gaps(&self) -> Vec<(u16, &'static str)> {
+        self.sky.as_ref().map_or_else(Vec::new, |s| s.gaps.iter().map(|(m, why)| (*m, *why)).collect())
     }
 
     pub(crate) fn has_relight(&self) -> bool {
@@ -5553,7 +5636,9 @@ impl ProgramSet {
         let (prefix, rest) = bytes.split_at(VIEW_PREFIX);
         let (viewport, pixel) = rest.split_at(32);
         let mut writes = self.sampled_writes(view, selection);
-        writes.extend(self.families.iter().flat_map(|f| f.frame_write(view)));
+        writes.extend(self.families.iter().flat_map(|f| {
+            if selection.replay { f.replay_write(view) } else { f.frame_write(view) }
+        }));
         writes.extend(self.stipple_writes(view, selection, pixel));
         for material in selection.materials.keys() {
             if selection.constants.contains_key(material) || self.materials[material].program.needs_texaccum() {
@@ -7454,6 +7539,55 @@ mod tests {
         }
     }
 
+    /// An accumulating material's batches in two clusters, on one page,
+    /// take sky groups with each cluster's own draw block, and the frame's
+    /// group cache (`gpu::accumulation_key`) keeps them apart: the second
+    /// cluster's batch never draws with the first's light.
+    #[test]
+    fn an_accumulating_material_keeps_each_clusters_light_under_dynamic() {
+        use crate::world::{PartInput, Placement, SectionInput, WorldBuilder};
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let key = LightmapKey { page: 0, palette: Some(0) };
+        let wall = |x: f32| SectionInput {
+            positions: vec![[x, 2.0, -2.0], [x, -2.0, -2.0], [x, 2.0, 2.0], [x, -2.0, 2.0]],
+            uvs: vec![[0.5; 2]; 4],
+            lightmap_uvs: vec![[0.5; 2]; 4],
+            normals: vec![[-1.0, 0.0, 0.0]; 4],
+            parts: vec![PartInput { material: 0, transparent: false, triangles: vec![[0, 1, 2], [1, 3, 2]] }],
+            ..Default::default()
+        };
+        let mut b = WorldBuilder::new();
+        b.add_section(Owner::Cluster(0), &wall(10.0), &Placement::IDENTITY, Some(key));
+        b.add_section(Owner::Cluster(1), &wall(20.0), &Placement::IDENTITY, Some(key));
+        let mut world = b.finish();
+        split_lighting_clusters(&mut world, |_| true);
+        assert_eq!(world.batches.len(), 2, "one batch a cluster");
+        let mut set = ProgramSet::new(
+            &ctx.device, &ctx.queue, &world, [(0, accumulating_lit_program(true))].into(),
+            &mut |_| None, &mut |_| Some(Image::solid([10, 50, 90, 255])),
+        );
+        assert_eq!(set.install_sky(&ctx.device, &ctx.queue, &world, None), Ok(0));
+        assert!(set.sky_gaps().is_empty());
+        let sky = &set.sky.as_ref().expect("installed").batches;
+        let (Some(first), Some(second)) = (&sky[0], &sky[1]) else { panic!("both batches take a sky group") };
+        let draw = |t: &BatchTextures| match t {
+            BatchTextures::Accumulation { layers: Some(l), .. } => l.draw.clone(),
+            other => panic!("an accumulating group, not {other:?}"),
+        };
+        assert!(draw(first).is_some() && draw(first) != draw(second), "each cluster's own draw block");
+        assert_ne!(crate::gpu::accumulation_key(0, first), crate::gpu::accumulation_key(0, second));
+    }
+
+    /// Each reason a lightmap batch takes no sky group is named.
+    #[test]
+    fn a_sky_gap_names_its_cause() {
+        assert!(sky_gap_why(false, false).contains("no Dynamic arm"));
+        assert!(sky_gap_why(true, true).contains("animated"));
+        assert!(sky_gap_why(true, false).contains("unavailable"));
+    }
+
     /// The no-bake path (dynamic-live-gi.md, "No bake"): with the sky's sun
     /// the sky groups draw the live sun under the cascades and the sky
     /// term, and bind no baked layer: the layers are the black ambient and
@@ -7599,7 +7733,9 @@ mod tests {
         let arm = lit.pixel_options.lightmap_arm.expect("the bundle's arm");
         assert_eq!((arm.stage, arm.bump), (3, Some(2)), "lit at the bump");
         assert_eq!(arm.dot, Some(psh::ArmDot { combiner: 1, cd: false, offset: true }));
-        assert!(lit.wgsl.contains("select(clamp(al_s, f32(-1.0), f32(1.0)), 0.0, xps_lm.k.w > 0.5)"), "{}", lit.wgsl);
+        let offset = "clamp(al_s, f32(-1.0), f32(1.0))";
+        assert!(lit.wgsl.contains(&format!("select({offset}, mix(0.0, {offset}, dl_detail), xps_lm.k.w > 0.5)")),
+            "the combiner bumps the page share only, leaving the analytic light at its own bumped normal");
         assert!(lit.wgsl.contains("xps_lm_normal(t2.xyz * 2.0 - 1.0)"));
         shaders::validate(&lit.wgsl).expect("valid WGSL");
         // The lighting vector reaches no stage: the flat normal, retail's
@@ -8240,7 +8376,7 @@ mod tests {
             usage, view_formats: &[],
         });
         let color = texture(F::Rgba8Unorm, U::RENDER_ATTACHMENT | U::COPY_SRC);
-        let frame = |gpu: &mut GpuWorld, guest: &[(Owner, u8)], depth: &wgpu::Texture| {
+        let frame = |gpu: &mut GpuWorld, guest: &[(Owner, u32)], depth: &wgpu::Texture| {
             let selection = gpu.select_unculled(guest).unwrap();
             assert!(gpu.prepare_selection(&ctx.device, F::Rgba8Unorm, F::Depth32Float, &selection));
             let (cv, dv) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));

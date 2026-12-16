@@ -242,6 +242,103 @@ pub struct LitProgramInput {
     /// of its bitmap's images whole, in image order, the shape the stage
     /// samples (`0x0001b0a0` binds the frame's image whatever its shape).
     pub layered_frames: [Vec<crate::light_gpu::LayeredImage>; 4],
+    /// Stage textures already made from [`Self::images`] by a reader
+    /// thread ([`LitModelInput::upload_textures`]): the image is gone from
+    /// its slot and the texture stands in for it, adopted by the set
+    /// ([`Shared::adopt`]) in place of a decode-and-upload on the loader.
+    pub uploaded: [Option<wgpu::TextureView>; 4],
+}
+
+/// A value several threads make once between them, by key: the first asker
+/// of a key makes it with no table lock held and any other asker of that
+/// key blocks on that slot alone, then takes a clone of the same value.
+struct MadeOnce<K, V> {
+    slots: std::sync::Mutex<HashMap<K, Arc<std::sync::OnceLock<V>>>>,
+}
+
+impl<K, V> Default for MadeOnce<K, V> {
+    fn default() -> Self {
+        Self { slots: std::sync::Mutex::new(HashMap::new()) }
+    }
+}
+
+impl<K: std::hash::Hash + Eq, V: Clone> MadeOnce<K, V> {
+    /// The value of `key` and whether this ask made it.
+    fn get_or_make(&self, key: K, make: impl FnOnce() -> V) -> (V, bool) {
+        let slot = Arc::clone(self.slots.lock().unwrap_or_else(|e| e.into_inner()).entry(key).or_default());
+        let mut made = false;
+        let value = slot.get_or_init(|| {
+            made = true;
+            make()
+        });
+        (value.clone(), made)
+    }
+}
+
+static TEXTURES_MADE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static TEXTURES_SHARED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The counters of [`StageTextures`], named as `render.scene` lists them:
+/// stage textures the object load's readers made, and the asks that took
+/// another reader's texture instead.
+pub fn stage_texture_counters() -> impl Iterator<Item = (&'static str, u64)> {
+    use std::sync::atomic::Ordering::Relaxed;
+    [
+        ("native_object_stage_texture_prepared", TEXTURES_MADE.load(Relaxed)),
+        ("native_object_stage_texture_shared", TEXTURES_SHARED.load(Relaxed)),
+    ]
+    .into_iter()
+}
+
+/// The stage textures an object load's reader threads make once between
+/// them, by stage image: [`LitModelInput::upload_textures`] makes each
+/// (decode result biased for its signed channels, mips written) on the
+/// reader that first reaches it, so the loader's upload takes a finished
+/// view ([`LitProgramInput::uploaded`]) and does no per-image work.
+#[derive(Default)]
+pub struct StageTextures {
+    table: MadeOnce<StageImage, wgpu::TextureView>,
+}
+
+impl LitProgramInput {
+    /// Makes the texture of each stage image this program's upload would
+    /// make itself (a 2D bitmap or lightmap stage the program samples
+    /// from its own image), through `textures`, and drops the image.
+    fn upload_textures(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, textures: &StageTextures) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let p = &self.pass.program;
+        for n in 0..4 {
+            let sampled = p.dims[n].is_some()
+                && !(self.pass.normalization[n] || self.pass.texaccum[n] || self.pass.view[n]
+                    || self.pass.scene_copy[n] || self.pass.camera[n]);
+            if !sampled || self.layered[n].is_some() {
+                continue;
+            }
+            let Some(key) = StageImage::of(p, n, self.source_map) else { continue };
+            let Some(mut image) = self.images[n].take() else { continue };
+            let signed = p.signed[n];
+            let (view, made) = textures.table.get_or_make(key, || {
+                bias_signed(&mut image, signed);
+                texture(device, queue, &image, "native object program stage")
+            });
+            if made { TEXTURES_MADE.fetch_add(1, Relaxed) } else { TEXTURES_SHARED.fetch_add(1, Relaxed) };
+            self.uploaded[n] = Some(view);
+        }
+    }
+}
+
+impl LitModelInput {
+    /// Makes this model's stage textures on the calling thread
+    /// ([`LitProgramInput::upload_textures`]). A model whose draw
+    /// references are invalid is left for the upload to refuse.
+    pub fn upload_textures(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, textures: &StageTextures) {
+        if !self.valid_draw_references() {
+            return;
+        }
+        for program in &mut self.programs {
+            program.upload_textures(device, queue, textures);
+        }
+    }
 }
 
 /// The most images a stage with an animated frame preloads.
@@ -1425,6 +1522,27 @@ impl Shared {
         Some(compiler)
     }
 
+    /// The texture a reader made for stage `n` of `program`, or the one the
+    /// set holds for an equal stage: equal keys decode to equal pixels, so
+    /// the first kept stands for the rest.
+    fn adopt(
+        &mut self,
+        program: &crate::program::MaterialProgram,
+        n: usize,
+        source_map: Option<&'static str>,
+        view: wgpu::TextureView,
+    ) -> wgpu::TextureView {
+        let Some(key) = StageImage::of(program, n, source_map) else { return view };
+        match self.images.entry(key) {
+            std::collections::hash_map::Entry::Occupied(held) => held.get().clone(),
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                self.created.textures += 1;
+                slot.insert(view.clone());
+                view
+            }
+        }
+    }
+
     /// Stage `n`'s texture of `program` from `image`, or the one made
     /// from an equal stage before. A missing image gets a black texel of
     /// its own, never kept, so it cannot stand in for a later real one.
@@ -1469,6 +1587,7 @@ impl Shared {
         if let Some(view) = key.and_then(|k| self.images.get(&k)) {
             return view.clone();
         }
+        let _timer = timeline::setup::Stage::ObjectUploadTextures.worker();
         let keep = image.is_some();
         let mut image = image.unwrap_or_else(|| Image::solid([0, 0, 0, 255]));
         bias_signed(&mut image, program.signed[n]);
@@ -1526,6 +1645,7 @@ impl Shared {
         if let Some(view) = key.and_then(|k| self.images.get(&k)) {
             return view.clone();
         }
+        let _timer = timeline::setup::Stage::ObjectUploadTextures.worker();
         self.created.textures += 1;
         let view = crate::program::layered_stage_texture(device, queue, image, program.signed[n], "native object program stage");
         if let Some(key) = key {
@@ -1917,6 +2037,7 @@ impl LitObjects {
         }
         input.compact_buffers();
         let mut layouts = HashMap::new();
+        let buffers_timer = timeline::setup::Stage::ObjectUploadBuffers.worker();
         let buffers: Vec<_> = input
             .buffers
             .iter()
@@ -1941,6 +2062,7 @@ impl LitObjects {
                 streams: HeldStreams::default(),
             })
             .collect();
+        drop(buffers_timer);
         let Some(programs) = input.programs.into_iter().map(|p| self.program(device, queue, p)).collect::<Option<Vec<_>>>() else {
             return false;
         };
@@ -1960,7 +2082,7 @@ impl LitObjects {
     }
 
     fn program(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, input: LitProgramInput) -> Option<LitProgram> {
-        let LitProgramInput { source_map, mut pass, mut images, mut layered, frames, layered_frames } = input;
+        let LitProgramInput { source_map, mut pass, mut images, mut layered, frames, layered_frames, mut uploaded } = input;
         let p = &pass.program;
         let mut layout_entries = Vec::new();
         let mut views = Vec::new();
@@ -1998,6 +2120,10 @@ impl LitObjects {
                 // The pass's level or the view's copy, bound per encode.
                 continue;
             }
+            if let Some(view) = uploaded[n].take() {
+                views.push((n, self.shared.adopt(p, n, source_map, view)));
+                continue;
+            }
             if let Some(image) = layered[n].take() {
                 views.push((n, self.shared.layered_image(device, queue, p, n, source_map, &image)));
                 continue;
@@ -2024,9 +2150,11 @@ impl LitObjects {
                 .collect();
         }
         let textures_layout = self.shared.layout(device, &layout_entries);
+        let modules_timer = timeline::setup::Stage::ObjectUploadModules.worker();
         let source = object_source(device, &pass, &p.wgsl)?;
         let stereo = p.stereo_entry.is_some() && crate::stereo::single_pass::multiview(device);
         let compiler = self.shared.shader(device, &source, &self.uniforms_layout, (&layout_entries, &textures_layout))?;
+        drop(modules_timer);
         let wgsl = self.shared.intern_wgsl(&p.wgsl);
         let textures = if pass.texaccum.contains(&true) || pass.view.contains(&true) || pass.scene_copy.contains(&true) || pass.camera.contains(&true) {
             None
@@ -2772,8 +2900,8 @@ impl LitObjects {
     /// texels, as the level), and `scene_copy`, the downsample a draw
     /// sampling engine texture 17 binds ([`Self::scene_copy`]), its guest
     /// size [`crate::object_program::SCENE_COPY_SIZE`]. Such a draw is
-    /// refused without its copy. Only the opaque object run supplies
-    /// `atmosphere`, excluding sky, first person and later layers.
+    /// refused without its copy. The object run supplies
+    /// `atmosphere` for world fog or the scene or first-person sky scale.
     /// `live` samples a level-provided body light at issue time. It
     /// applies to lit opaque body draws in a view with sun cascades.
     #[allow(clippy::too_many_arguments)]
@@ -2890,7 +3018,11 @@ impl LitObjects {
                 vertex.write_bytes(v);
                 let (base, tail) = p.split_at_mut(PixelUniforms::SIZE);
                 pixel.write_bytes(base);
-                let air = atmosphere.filter(|_| planned.1.drawn_aux_depth().is_none())
+                // bind_live_light negates the direct share, including zero
+                // when a fitted probe contributes only ambient light.
+                let fitted = pixel.eye[3].is_sign_negative();
+                let air = atmosphere.filter(|a| crate::surface_fog::for_projection(a, planned.1.drawn_aux_depth().is_some()))
+                    .and_then(|a| crate::surface_fog::for_material(a, &self.models[&planned.0].programs[planned.1.program].pass, fitted))
                     .and_then(|a| crate::surface_fog::for_blend(a, planned.1.state.blend));
                 tail.copy_from_slice(bytemuck::bytes_of(air.as_ref().unwrap_or(&crate::surface_fog::OFF)));
             },
@@ -3694,6 +3826,29 @@ pub fn model_draws_implementation(n: usize, declared: usize) -> bool {
     declared == 1 || matches!(n, 1..=3)
 }
 
+/// Why an implementation did not build, given its compile over the
+/// section's own streams (`base`) and over the streams a structure-lit
+/// record's draw adds (`structure_lit`): when the base lacked only those
+/// streams' registers, the structure-lit compile is the one a record
+/// would draw, so its reason (a stage bitmap that does not decode, say)
+/// is the one named.
+fn implementation_reason(base: String, structure_lit: String) -> String {
+    if base.contains("only a structure-lit record's draw adds these") { structure_lit } else { base }
+}
+
+/// Why no implementation of a level's pass built, as one line: the
+/// reasons of the implementations a model record can draw
+/// ([`model_draws_implementation`]), not implementation 0's, which only a
+/// record without a model (a BSP instance) picks and whose lightmap
+/// coordinate no object draw supplies; every reason when none is
+/// drawable.
+fn level_refusal(reasons: &[(usize, String)], declared: usize) -> String {
+    let drawable: Vec<&str> =
+        reasons.iter().filter(|(n, _)| model_draws_implementation(*n, declared)).map(|(_, e)| e.as_str()).collect();
+    let named: Vec<&str> = if drawable.is_empty() { reasons.iter().map(|(_, e)| e.as_str()).collect() } else { drawable };
+    if named.is_empty() { "no implementation".to_string() } else { named.join("; ") }
+}
+
 /// One mode section as the lit build reads it: its index (the render
 /// record key's section), its classification inputs (`+0x18` geometry
 /// classification, `+0x14` influences), its decompression rows, its
@@ -4069,7 +4224,7 @@ pub fn lit_model(
                             bitmap_stage(&compiled, k, bitmap, i, &mut *image, &mut images, &mut layered, &mut frames, &mut layered_frames)
                                 .map_err(|e| format!("implementation {n} {e}"))?;
                         }
-                        got.programs.push(LitProgramInput { source_map: None, pass: compiled, images, layered, frames, layered_frames });
+                        got.programs.push(LitProgramInput { source_map: None, pass: compiled, images, layered, frames, layered_frames, uploaded: Default::default() });
                         made.insert(program_key, got.programs.len() - 1);
                         got.programs.len() - 1
                     };
@@ -4101,7 +4256,7 @@ pub fn lit_model(
                             slot[n] = Some((base + program, buffer));
                         }
                     }
-                    Err(_) => reasons.push((n, e)),
+                    Err(lit) => reasons.push((n, implementation_reason(e, lit))),
                 },
             }
         }
@@ -4111,9 +4266,8 @@ pub fn lit_model(
                 out.implementation_refused.push((m, *n, e.clone()));
             }
         }
-        let reasons: Vec<String> = reasons.into_iter().map(|(_, e)| e).collect();
         if mask == 0 {
-            let why = if reasons.is_empty() { "no implementation".to_string() } else { reasons.join("; ") };
+            let why = level_refusal(&reasons, declared);
             if level == 0 {
                 out.refused.push((m, why));
                 continue;
@@ -4531,7 +4685,7 @@ fn compile_layer_sections(
                 };
                 bitmap_stage(&compiled, k, bitmap, i, &mut *image, &mut images, &mut layered, &mut frames, &mut layered_frames)?;
             }
-            got.programs.push(LitProgramInput { source_map: None, pass: compiled, images, layered, frames, layered_frames });
+            got.programs.push(LitProgramInput { source_map: None, pass: compiled, images, layered, frames, layered_frames, uploaded: Default::default() });
             made.insert(program_key, got.programs.len() - 1);
             got.programs.len() - 1
         };
@@ -4546,6 +4700,29 @@ fn compile_layer_sections(
 mod tests {
     use super::*;
     use crate::object_program::object_pass;
+
+    #[test]
+    fn a_value_asked_for_by_many_threads_is_made_once() {
+        let table = Arc::new(MadeOnce::<u32, u32>::default());
+        let makes = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let threads: Vec<_> = (0..8).map(|_| {
+            let (table, makes) = (Arc::clone(&table), Arc::clone(&makes));
+            std::thread::spawn(move || {
+                let (value, made) = table.get_or_make(7, || {
+                    makes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    99
+                });
+                (value, made)
+            })
+        }).collect();
+        let results: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+        assert!(results.iter().all(|(value, _)| *value == 99), "every asker takes the one value");
+        assert_eq!(results.iter().filter(|(_, made)| *made).count(), 1, "one asker made it");
+        assert_eq!(makes.load(std::sync::atomic::Ordering::Relaxed), 1);
+        let (other, made) = table.get_or_make(8, || 5);
+        assert_eq!((other, made), (5, true), "another key is its own value");
+    }
 
     /// A resident program is what a model holds thousands of: its inline
     /// size is what its table costs per entry (a rigid program the pass
@@ -5378,7 +5555,7 @@ mod tests {
             formats: vec![Attribute::Float(4); registers.len()],
             registers, indices: vec![0, 1, 2],
         };
-        let program = |pass| LitProgramInput { source_map: None, pass, images: Default::default(), layered: Default::default(), frames: Default::default(), layered_frames: Default::default() };
+        let program = |pass| LitProgramInput { source_map: None, pass, images: Default::default(), layered: Default::default(), frames: Default::default(), layered_frames: Default::default(), uploaded: Default::default() };
         let at = |level, program| LitPart { level, ..part(0, 0, [Some((program, 0)), None, None, None, None]) };
         let mut objects = LitObjects::new(&ctx.device);
         assert!(objects.add_model(&ctx.device, &ctx.queue, 7, LitModelInput {
@@ -6665,6 +6842,24 @@ mod tests {
         assert!(model_draws_implementation(0, 1));
     }
 
+    /// A level whose implementations all fail names what stops the ones a
+    /// model record draws: implementation 1's structure-lit compile (its
+    /// palettized bump stage), not the vertex colour its base compile
+    /// lacked; implementation 0 (a BSP instance's, reading the lightmap
+    /// coordinate) is left out.
+    #[test]
+    fn a_refused_level_names_the_drawable_implementations_real_reason() {
+        let lit_only = |r: &str| format!("vertex program reads registers we do not supply (0x00c0): v6 lighting vector, v7 {r}: only a structure-lit record's draw adds these");
+        let stage = "implementation 1 stage 2's bitmap does not decode (stage 2 bitmap is palettized and no palette is bound at its stage)";
+        assert_eq!(implementation_reason(lit_only("vertex colour"), stage.into()), stage);
+        let other = "implementation 2 has no vertex program".to_string();
+        assert_eq!(implementation_reason(other.clone(), stage.into()), other);
+        let reasons = vec![(0, lit_only("lightmap coordinate")), (1, stage.to_string()), (2, other.clone())];
+        assert_eq!(level_refusal(&reasons, 4), format!("{stage}; {other}"));
+        assert_eq!(level_refusal(&reasons[..1], 4), lit_only("lightmap coordinate"), "none drawable: every reason");
+        assert_eq!(level_refusal(&[], 4), "no implementation");
+    }
+
     #[test]
     fn layers_1_and_17_read_the_material_register_left_on_the_device() {
         use crate::object_program::tests::rigid_program;
@@ -7132,7 +7327,7 @@ mod tests {
         let mut input = LitModelInput {
             layer_refused: Default::default(),
             parts: vec![part(0, 0, [Some((0, 0)), None, None, None, None])],
-            programs: vec![LitProgramInput { source_map: None, pass: equal_pass(0), images: Default::default(), layered: Default::default(), frames: Default::default(), layered_frames: Default::default() }],
+            programs: vec![LitProgramInput { source_map: None, pass: equal_pass(0), images: Default::default(), layered: Default::default(), frames: Default::default(), layered_frames: Default::default(), uploaded: Default::default() }],
             buffers: vec![LitBufferInput { indices: vec![0, 1, 2], ..Default::default() }],
             layers: Vec::new(),
         };
@@ -7156,7 +7351,7 @@ mod tests {
         let mut input = LitModelInput {
             layer_refused: Default::default(),
             parts: vec![part(0, 0, [Some((0, 0)), Some((0, 2)), None, None, None])],
-            programs: vec![LitProgramInput { source_map: None, pass: equal_pass(0), images: Default::default(), layered: Default::default(), frames: Default::default(), layered_frames: Default::default() }],
+            programs: vec![LitProgramInput { source_map: None, pass: equal_pass(0), images: Default::default(), layered: Default::default(), frames: Default::default(), layered_frames: Default::default(), uploaded: Default::default() }],
             buffers: vec![geometry.clone(), unused, geometry],
             layers: Vec::new(),
         };
@@ -7183,7 +7378,7 @@ mod tests {
             let mut pass = equal_pass(0);
             pass.program.dims[0] = Some(shaders::psh::TextureDim::D2);
             pass.program.stages[0] = stage;
-            LitProgramInput { source_map: None, pass, images: [image, None, None, None], layered: Default::default(), frames: Default::default(), layered_frames: Default::default() }
+            LitProgramInput { source_map: None, pass, images: [image, None, None, None], layered: Default::default(), frames: Default::default(), layered_frames: Default::default(), uploaded: Default::default() }
         };
         let solid = || Some(Image::solid([200, 100, 50, 255]));
         let model = |programs: Vec<LitProgramInput>| {
@@ -7265,7 +7460,7 @@ mod tests {
         };
         objects.add_model(&ctx.device, &ctx.queue, 7, LitModelInput {
             layer_refused: Default::default(),
-            programs: vec![LitProgramInput { source_map: None, pass, images: Default::default(), layered: Default::default(), frames: Default::default(), layered_frames: Default::default() }],
+            programs: vec![LitProgramInput { source_map: None, pass, images: Default::default(), layered: Default::default(), frames: Default::default(), layered_frames: Default::default(), uploaded: Default::default() }],
             buffers: vec![buffer],
             parts: vec![part(0, 0, [Some((0, 0)), None, None, None, None])],
             layers: Vec::new(),

@@ -104,12 +104,9 @@ impl AlphaCompare {
     }
 }
 
-/// A caster material's alpha test: the image its caster pass tests, the
-/// stage's coordinate transform and sampling, and the test. The caster
-/// pass drops a fragment whose alpha fails it, so the shadow has the
-/// material's holes (grates, leaves, fences).
+/// A caster's alpha image and the sampler and transform used to read it.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Cutout {
+pub struct CutoutMap {
     pub width: u32,
     pub height: u32,
     /// One alpha byte a texel, rows top first: the image's first level.
@@ -121,53 +118,83 @@ pub struct Cutout {
     pub address: [CutoutAddress; 2],
     /// Bilinear (the stage's magnification filter is not point).
     pub linear: bool,
+}
+
+impl CutoutMap {
+    /// Filter the alpha in normalized units before any multiplication or test.
+    fn sample(&self, uv: [f32; 2]) -> Option<f32> {
+        let (w, h) = (i64::from(self.width), i64::from(self.height));
+        if w == 0 || h == 0 || self.alpha.len() < (w as usize).checked_mul(h as usize)? {
+            return None;
+        }
+        let coordinate = |k: usize, n: i64| {
+            let c = uv[k] * self.transform[k] + self.transform[2 + k];
+            let c = if self.address[k] == CutoutAddress::MirrorOnce { c.abs() } else { c };
+            c * n as f32 - if self.linear { 0.5 } else { 0.0 }
+        };
+        let address = |k: usize, i: i64, n: i64| match self.address[k] {
+            CutoutAddress::Repeat => Some(i.rem_euclid(n)),
+            CutoutAddress::Mirror => {
+                let t = i.rem_euclid(2 * n);
+                Some(if t < n { t } else { 2 * n - 1 - t })
+            }
+            CutoutAddress::Border(_) if !(0..n).contains(&i) => None,
+            _ => Some(i.clamp(0, n - 1)),
+        };
+        let texel = |x, y| {
+            let a = match (address(0, x, w), address(1, y, h)) {
+                (Some(u), Some(v)) => self.alpha[(v * w + u) as usize],
+                _ => match self.address {
+                    [CutoutAddress::Border(a), _] | [_, CutoutAddress::Border(a)] => a,
+                    _ => 0,
+                },
+            };
+            f32::from(a) / 255.0
+        };
+        let (u, v) = (coordinate(0, w), coordinate(1, h));
+        let (x, y) = (u.floor() as i64, v.floor() as i64);
+        if !self.linear {
+            return Some(texel(x, y));
+        }
+        let mix = |a, b, t| a * (1.0 - t) + b * t;
+        let row = |j| mix(texel(x, j), texel(x.saturating_add(1), j), u - u.floor());
+        Some(mix(row(y), row(y.saturating_add(1)), v - v.floor()))
+    }
+}
+
+/// A caster material's alpha test. Both maps use the mesh UV, each with
+/// its own transform. The comparison applies once to their filtered product.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cutout {
+    pub map: CutoutMap,
+    pub multiply: Option<CutoutMap>,
     pub compare: AlphaCompare,
     pub reference: u8,
 }
 
 impl Cutout {
-    /// Whether the material is solid at `uv` (the model's coordinate), as
-    /// the caster program reads it with nearest sampling.
+    /// Whether a fragment at the mesh coordinate passes the caster's test.
     pub fn covers(&self, uv: [f32; 2]) -> bool {
-        let (w, h) = (self.width as i64, self.height as i64);
-        if w == 0 || h == 0 || self.alpha.len() < (w * h) as usize {
-            return false;
+        let Some(mut alpha) = self.map.sample(uv) else { return false };
+        if let Some(map) = &self.multiply {
+            let Some(other) = map.sample(uv) else { return false };
+            alpha *= other;
         }
-        let at = |k: usize, n: i64| -> Option<i64> {
-            let mut c = uv[k] * self.transform[k] + self.transform[2 + k];
-            if self.address[k] == CutoutAddress::MirrorOnce {
-                c = c.abs();
-            }
-            let i = (c * n as f32).floor() as i64;
-            match self.address[k] {
-                CutoutAddress::Repeat => Some(i.rem_euclid(n)),
-                CutoutAddress::Mirror => {
-                    let t = i.rem_euclid(2 * n);
-                    Some(if t < n { t } else { 2 * n - 1 - t })
-                }
-                CutoutAddress::Border(_) if !(0..n).contains(&i) => None,
-                _ => Some(i.clamp(0, n - 1)),
-            }
-        };
-        let alpha = match (at(0, w), at(1, h)) {
-            (Some(x), Some(y)) => self.alpha[(y * w + x) as usize],
-            _ => match self.address {
-                [CutoutAddress::Border(a), _] | [_, CutoutAddress::Border(a)] => a,
-                _ => 0,
-            },
-        };
-        self.compare.passes(alpha, self.reference)
+        self.compare.passes((alpha * 255.0).round_ties_even() as u8, self.reference)
     }
 
     /// A cutout that no fragment passes: the material casts nothing.
     pub fn empty() -> Self {
         Self {
-            width: 1,
-            height: 1,
-            alpha: vec![0],
-            transform: [1.0, 1.0, 0.0, 0.0],
-            address: [CutoutAddress::Clamp; 2],
-            linear: false,
+            map: CutoutMap {
+                width: 1,
+                height: 1,
+                alpha: vec![0],
+                transform: [1.0, 1.0, 0.0, 0.0],
+                address: [CutoutAddress::Clamp; 2],
+                linear: false,
+            },
+            multiply: None,
             compare: AlphaCompare::Never,
             reference: 0,
         }
@@ -311,7 +338,7 @@ pub trait WorldReceivers {
     }
 
     /// Part `part` of `owner`'s section in world space, when held.
-    fn part(&self, owner: Owner, part: u8) -> Option<WorldPart>;
+    fn part(&self, owner: Owner, part: u32) -> Option<WorldPart>;
 }
 
 /// One structure part a tile may fall on.
@@ -360,7 +387,7 @@ pub fn world_for(map_epoch: u64) -> Option<SharedWorld> {
 #[derive(Clone, Debug)]
 struct HeldPart {
     owner: Owner,
-    part: u8,
+    part: u32,
     indices: Range<u32>,
     bounds: Aabb,
 }
@@ -375,7 +402,7 @@ pub struct SunWorld {
     indices: Vec<u32>,
     /// Sorted by (owner, part).
     parts: Vec<HeldPart>,
-    meshes: Mutex<HashMap<(Owner, u8), Arc<CasterMesh>>>,
+    meshes: Mutex<HashMap<(Owner, u32), Arc<CasterMesh>>>,
     current: Option<Box<dyn Fn() -> bool + Send + Sync>>,
 }
 
@@ -490,7 +517,7 @@ impl WorldReceivers for SunWorld {
         )
     }
 
-    fn part(&self, owner: Owner, part: u8) -> Option<WorldPart> {
+    fn part(&self, owner: Owner, part: u32) -> Option<WorldPart> {
         let at = self
             .parts
             .binary_search_by_key(&(owner, part), |p| (p.owner, p.part))
@@ -560,7 +587,7 @@ pub enum ReceiverKey {
     /// An object, by its handle.
     Object(InstanceKey),
     /// A structure cluster's or placement's part.
-    World(Owner, u8),
+    World(Owner, u32),
 }
 
 /// One receiver of an object shadow's tile, in world space.
@@ -607,7 +634,7 @@ pub fn receivers(
     let instances = scene.instances_of(v);
     let mut out: Vec<ReceiverMesh> = Vec::new();
     for entry in entries {
-        let part = entry.stream.part;
+        let part = u32::from(entry.stream.part);
         let receiver = match entry.owner {
             LayerOwner::Object(key) => ReceiverKey::Object(key),
             LayerOwner::Cluster(c) => ReceiverKey::World(Owner::Cluster(u32::from(c)), part),
@@ -1104,12 +1131,15 @@ mod tests {
             ModelDraw { material: 0, first_index: 3, index_count: 3 },
         ];
         let cutout = Arc::new(Cutout {
-            width: 2,
-            height: 1,
-            alpha: vec![0, 255],
-            transform: [1.0, 1.0, 0.0, 0.0],
-            address: [CutoutAddress::Clamp; 2],
-            linear: false,
+            map: CutoutMap {
+                width: 2,
+                height: 1,
+                alpha: vec![0, 255],
+                transform: [1.0, 1.0, 0.0, 0.0],
+                address: [CutoutAddress::Clamp; 2],
+                linear: false,
+            },
+            multiply: None,
             compare: AlphaCompare::Greater,
             reference: 127,
         });
@@ -1126,6 +1156,31 @@ mod tests {
         assert!(!cutout.covers([0.25, 0.5]));
         assert!(cutout.covers([0.75, 0.5]));
         assert!(!cutout.covers([-3.0, 0.5]), "clamped to texel 0");
+    }
+
+    #[test]
+    fn cutout_filters_each_transformed_map_before_testing_the_product() {
+        let map = CutoutMap {
+            width: 2,
+            height: 1,
+            alpha: vec![0, 255],
+            transform: [2.0, 1.0, -0.25, 0.0],
+            address: [CutoutAddress::Repeat; 2],
+            linear: true,
+        };
+        let other = CutoutMap {
+            width: 1,
+            height: 2,
+            alpha: vec![255, 0],
+            transform: [1.0, 2.0, 0.0, -0.25],
+            address: [CutoutAddress::Clamp; 2],
+            linear: true,
+        };
+        let cut = Cutout { map, multiply: Some(other), compare: AlphaCompare::Greater, reference: 127 };
+        assert!(cut.covers([0.375, 0.25]), "half alpha times one passes");
+        assert!(!cut.covers([0.40625, 0.34375]), "two individually passing 5/8 samples multiply below half");
+        assert!(cut.covers([0.4375, 0.3125]), "two 3/4 samples multiply above half");
+        assert!(cut.covers([-0.0625, -0.25]), "U repeats and V clamps independently");
     }
 
     /// The triangle model with a second triangle whose far corner is

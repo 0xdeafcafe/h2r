@@ -100,7 +100,10 @@ The disc's per-type defaults in the `goof` tag play no part, so a script
 gives the same record offline, on Live and in the game. A script that
 wants a value the menu's Create New would have given states it.
 `h2 rules check <file.rules>` reports the engine index of the generated
-record. `h2 rules settings <file.rules>` lists the settings available on
+record, then one line for each preset: what it sets and its record's
+engine (`preset "Pro": 3 settings, 1 option, record engine 2 (Slayer)`),
+or the refusal of a preset whose record the game would not keep
+([rules-presets.md](../rules/rules-presets.md)). `h2 rules settings <file.rules>` lists the settings available on
 that index and marks the value of each as `script` or `stock`.
 
 **Checks, in three places.** No check falls back to another value.
@@ -237,7 +240,7 @@ from the old text. An orphaned copy keeps its settings, is listed under
 its type's game type row and is refused by name at the start
 (`runtime`'s "its full hash is not known"), as any record naming a
 script the machine lacks. `IR_VERSION` stays 1; blobs kept anywhere
-(Live's `/v1/rules`, a store's `scripts/*.ir`) are rebuilt from source.
+(Live's `/v1/game-types`, a store's `scripts/*.ir`) are rebuilt from source.
 
 ### The record of a script
 
@@ -374,7 +377,7 @@ as in retail.
 ### Editors and the IDE
 
 Everything language-side comes from `rules::ide`, so the LSP
-(`h2 rules lsp`), Studio's script window and Live's `/v1/rules/ide`
+(`h2 rules lsp`), Studio's script window and Live's `/v1/game-types/ide`
 change with it and need no code of their own.
 
 | Part | Change |

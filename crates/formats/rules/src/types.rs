@@ -19,6 +19,7 @@ pub enum Type {
     Party,
     Firefight,
     Siege,
+    Incursion,
 }
 
 /// Where a type's line at the start of a game comes from.
@@ -125,6 +126,14 @@ pub const TABLE: &[Row] = &[
         2,
     ),
     row(Type::Siege, "siege", "Siege", "Points", StartLine::Ours, 2),
+    row(
+        Type::Incursion,
+        "incursion",
+        "Incursion",
+        "Points",
+        StartLine::None,
+        2,
+    ),
 ];
 
 const fn row(
@@ -194,6 +203,7 @@ impl Type {
             Type::Party => 7,
             Type::Firefight => 8,
             Type::Siege => 9,
+            Type::Incursion => 10,
         }
     }
 

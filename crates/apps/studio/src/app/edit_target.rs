@@ -1,34 +1,54 @@
-//! Edits go to the edit target (docs/apps/studio/studio-redesign.md, "Editing a
-//! disc asset"). The edit target is a local package
-//! (`<data>/packages/target.txt`, `package_doc::target`). Every change to
-//! the open map's tags is written there as scoped patches
-//! (`patches.yaml`, `workspace::patches`), by [`edit_lines`] and
-//! `workspace::patches::journal` after each write, undo and redo. The file
-//! is the journal: an undo that takes a field back to the file's bytes
-//! takes its patch out, also after the package was saved or the Studio
-//! restarted. A new patch takes the maps of the bench's scope
-//! (`App::default_maps`).
+//! Edits go to the edit target at Save (docs/apps/studio/editor-tags.md,
+//! "The document"). The edit target is a local package
+//! (`<data>/packages/target.txt`, `package_doc::target`); without one,
+//! edits go to the local package `scratch` (`App::patch_package`), made on
+//! the first Save and named in the global bar all the same.
 //!
-//! The patches of tags this session has not changed stay as the file has
-//! them, and so do patches that do not reach the open map; the patches of a
-//! tag it has changed are the document's, so undoing to the file's bytes
-//! removes them.
+//! The open map's tags have three layers: the disc, Saved (the disc with
+//! the patches the enabled local packages apply on the map, folded in on
+//! open, [`App::apply_saved_baseline`]) and the draft, what the tabs show.
+//! A change stays in the draft until Save: after each write, undo and redo
+//! the draft's lines ([`edit_lines`]) go to the recovery file
+//! `<data>/drafts/<map>.yaml` (the same line format as a patch), which the
+//! next open of the map sets aside to restore or discard when the run did
+//! not end ([`App::restore_draft`], [`App::discard_draft`]).
 //!
-//! Without a target, edits to the map's tags go to the local package
-//! `scratch` (`App::patch_package`), made on the first write and named in
-//! the global bar all the same; nothing asks first. Saving an item (a
-//! variant, a script, a voice line) with no target still asks for a package
-//! in the picker, and the agent API answers `NO_TARGET` for those.
+//! Save ([`App::save_tags`]) files the draft's lines in the package
+//! (`workspace::patches::file_draft`): each tag's `block` lines as one new
+//! patch, each `set` line in the patch that holds its field over the map or
+//! a new one scoped to the bench's maps (`App::default_maps`), and a field
+//! taken back to the disc's value out of the package when no other package
+//! gives it. Save then reads the package's build receipt for the open map
+//! ([`SaveReceipt`]): a line the build applies is Saved (the tag's draft
+//! settles into Saved, `TagDoc::settle_tag`); one it skips, one that is off
+//! or misses the map, and one the write failed are named and stay in the
+//! draft; a change no line can say needs Export map.
+//!
+//! Choosing another package writes nothing: the draft stays the draft, and
+//! the next Save files it in the package chosen then.
+//!
+//! A map browsed in the Tags tool (`app/tag_browse.rs`) is a second document
+//! on the same path ([`TagsOf::Browsed`]): its three layers, its draft
+//! lines, its Changes account and its Save are these, with the map it is
+//! of and new patches scoped to that map alone; only the session hand-off
+//! and the recovery file are the open map's.
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
-use ::workspace::TagEdit;
-use content::package::{MapScope, Maps};
+use ::workspace::patches::{MapReceipt, Patch};
+use ::workspace::{Op, TagEdit};
+use content::package::{ALWAYS_ON, MapScope, Maps};
+use map::TagId;
+use tags::registry::Kind;
 
-use super::edit_lines;
+use super::edit_lines::{self, LineKind, Lines};
 use super::package_doc;
-use super::tag_doc::TagAction;
+use super::tag_api;
+use super::tag_changes::{Record, SaveReceipt, State};
+use super::tag_doc::{BlockOp, TagAction, TagDoc, TagWrite};
 use super::Action;
 use crate::App;
+
 
 /// What an edit without a target says; the API's `NO_TARGET` message.
 pub const NO_TARGET: &str = "there is no edit target: package.target {id} sets one (or the window's first edit asks)";
@@ -38,8 +58,11 @@ pub const NO_TARGET: &str = "there is no edit target: package.target {id} sets o
 pub enum EditChoice {
     /// An existing local package.
     Existing(String),
-    /// A new package of this display name.
+    /// A new package of this display name, its id made from it ([`slug_of`]).
     New(String),
+    /// A new package of this display name (0) and id (1): the picker's
+    /// free id when the name's own is taken ([`NewPackage::Taken`]).
+    NewAs(String, String),
     /// Drop the change that asked.
     Cancel,
 }
@@ -47,9 +70,72 @@ pub enum EditChoice {
 /// The first-edit picker while it is open.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Picker {
-    /// The name typed for **New package...**.
+    /// The name typed for **New package...**: kept when Create fails.
     pub new_name: String,
+    /// What is waiting on the choice, as the picker heads it: `Choose
+    /// where to save the playlist file`. `None` when nothing waits.
+    pub why: Option<String>,
+    /// Why the last choice did not set the target, said under the name
+    /// until the name changes.
+    pub error: Option<String>,
+    /// The name field takes the keyboard on the picker's next frame.
+    pub focus: bool,
 }
+
+/// What **Create and use package** makes of a typed name, checked as it is
+/// typed so the picker says it before anything closes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NewPackage {
+    /// No name yet.
+    Empty,
+    /// A package of this id can be made.
+    Free(String),
+    /// A package has the name's id already: `name` is its display name,
+    /// `local` whether it is a local package edits can go to instead, and
+    /// `free` the first numbered id that no package has.
+    Taken { id: String, name: String, local: bool, free: String },
+}
+
+impl NewPackage {
+    /// Why Create is off, or `None` when it can make the package.
+    pub fn refusal(&self) -> Option<String> {
+        match self {
+            Self::Empty => Some("Enter a package name".to_owned()),
+            Self::Free(_) => None,
+            Self::Taken { id, .. } => Some(format!("Package ID {id} already exists")),
+        }
+    }
+}
+
+/// [`NewPackage`] for `name` over the packages there are, `(id, name,
+/// local)`. The ids Studio keeps for itself (`ALWAYS_ON`) are taken too.
+/// The write checks again (`package_doc::new`).
+pub fn new_package(name: &str, known: &[(String, String, bool)]) -> NewPackage {
+    if name.trim().is_empty() {
+        return NewPackage::Empty;
+    }
+    let owner = |id: &str| {
+        known
+            .iter()
+            .find(|(k, _, _)| k == id)
+            .map(|(_, name, local)| (name.clone(), *local))
+            .or_else(|| ALWAYS_ON.contains(&id).then(|| (id.to_owned(), false)))
+    };
+    let id = slug_of(name);
+    let Some((name, local)) = owner(&id) else {
+        return NewPackage::Free(id);
+    };
+    let free = (2..)
+        .map(|n| {
+            let tail = format!("-{n}");
+            let head: String = id.chars().take(40 - tail.len()).collect();
+            format!("{}{tail}", head.trim_end_matches('-'))
+        })
+        .find(|candidate| owner(candidate).is_none())
+        .expect("a numbered id is free");
+    NewPackage::Taken { id, name, local, free }
+}
+
 
 /// Where edits go, and what is waiting for it.
 #[derive(Default)]
@@ -65,17 +151,59 @@ pub struct EditState {
     pub(super) held_asset: Option<super::assets::CreateAsset>,
     pub(crate) new_tag: Option<super::assets::NewTagDraft>,
     held_save: Option<HeldSave>,
-    /// The tags this session has changed, by `group:path`.
-    touched: BTreeSet<String>,
-    /// The map's tag document the touched set is for.
+    /// The open map's draft notes; a browsed map's are its own
+    /// (`tag_browse::Browse::notes`).
+    pub(super) open: DraftNotes,
+    /// Save left edits a package cannot hold: the window offers Export
+    /// map... for them (`App::take_export_offer`).
+    export_offer: bool,
+    /// A recovery file an earlier run left for the open map, set aside.
+    pub(super) recovered: Option<PathBuf>,
+    /// The open map's checkpoints (`app/tag_checkpoint.rs`).
+    pub(super) checkpoints: super::tag_checkpoint::Checkpoints,
+    /// A write into shared data waiting for the tab's **Edit both**
+    /// (`app/tag_shared.rs`).
+    pub(super) shared_ask: Option<super::tag_shared::SharedAsk>,
+    /// The last tag edit refused for another reason, by the tag it named
+    /// (`App::tag_refusal`): the side panel's inspector says it under the
+    /// tag's fields, so a refusal never needs another page.
+    pub(super) refused: Option<(map::TagId, String)>,
+}
+
+/// What Save and the Changes account keep of one tag document's draft:
+/// the notices said, the last Save's receipt and what it left.
+#[derive(Default)]
+pub struct DraftNotes {
+    /// The document load the notes are for.
     rev: Option<u64>,
     /// Notices already shown, so each is said once.
     said: BTreeSet<String>,
+    /// The last Save's receipt, for the document it saved.
+    pub(super) receipt: Option<SaveReceipt>,
+    /// What the last Save could not make Saved, by `(tag, line path)`: the
+    /// state the Changes account gives the line while the draft still
+    /// holds it.
+    pub(super) left: BTreeMap<(String, String), State>,
+}
+
+/// Which tag document an edit, a Save or the Changes account is of: the
+/// open map's (`App::tags`) or the map's browsed in the Tags tool
+/// (`App::tag_browse`; the open map's while none is). Both are edited,
+/// kept as a draft and saved the same way: Save files the draft as
+/// patches scoped to the document's map in the edit target, and the disc
+/// is never written (module docs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TagsOf {
+    Open,
+    Browsed,
 }
 
 enum HeldSave {
     Document(Action),
     Prompt,
+    /// The Pending edits list's Save all (`None`) or one row's Save,
+    /// waiting on a package: it runs again once one is picked.
+    List(Option<super::pending_edits::PendingEdit>),
 }
 
 impl EditState {
@@ -83,9 +211,44 @@ impl EditState {
         self.armed
     }
 
-    /// Open the first-edit picker with nothing held.
+    /// Open the first-edit picker with nothing held, its name field taking
+    /// the keyboard.
     pub fn open_picker(&mut self) {
-        self.picker.get_or_insert_with(Picker::default);
+        self.picker.get_or_insert_with(|| Picker { focus: true, ..Picker::default() });
+    }
+
+    /// Open the picker for a save that waits on it, headed with `why`.
+    fn ask_for_save(&mut self, why: String) {
+        self.picker.get_or_insert_with(|| Picker { focus: true, ..Picker::default() }).why = Some(why);
+    }
+}
+
+/// The picker's heading for a save of `what` that waits on a package, and
+/// the line the Log keeps. A choice, not a refusal: nothing went wrong.
+fn save_question(what: &str) -> String {
+    format!("Choose where to save {what}: it is saved as an item of a package, so pick one or make one")
+}
+
+/// What a held save writes, in the picker's words.
+fn save_what(action: &Action) -> &'static str {
+    match action {
+        Action::SaveHopper => "this playlist file",
+        Action::SaveRules => "this rules script",
+        Action::SaveAnimation { .. } => "this animation",
+        Action::SaveVoiceLines(_) | Action::SaveVoiceClip { .. } | Action::KeepNewLine { .. } => "these voice lines",
+        Action::SaveVrGrip(_) => "this VR pose",
+        Action::GameSetup(super::game_setup::SetupAction::Save(what)) => match what {
+            super::game_setup::Saved::Skulls => "this skull set",
+            super::game_setup::Saved::Campaign => "this campaign",
+            super::game_setup::Saved::Firefight | super::game_setup::Saved::Siege => "this map variant",
+        },
+        Action::GameSetup(super::game_setup::SetupAction::ResolveSkulls(_)) => "this skull set",
+        Action::GameSetup(super::game_setup::SetupAction::ResolveCampaign(_)) => "this campaign",
+        Action::GameSetup(super::game_setup::SetupAction::SaveLens(lens)) => match lens {
+            super::game_setup::game_type::Lens::MapSetup => "this map variant",
+            _ => "this rules script",
+        },
+        _ => "this document",
     }
 }
 
@@ -107,7 +270,207 @@ pub fn slug_of(name: &str) -> String {
     }
 }
 
+
+/// The recovery file of map `map`'s draft: `<data>/drafts/<map>.yaml`.
+pub fn draft_file(data: &Path, map: &str) -> PathBuf {
+    data.join("drafts").join(format!("{map}.yaml"))
+}
+
+/// The tag `<group>:<path>` names in `doc`.
+pub(super) fn tag_by_ref(doc: &TagDoc, r: &str) -> Option<TagId> {
+    doc.tags()
+        .iter()
+        .map(|t| t.id)
+        .find(|&id| edit_lines::tag_ref(doc, id).as_deref() == Some(r))
+}
+
+/// A tag command on the document alone, as `App::run_map_tag` runs it,
+/// without handing the bytes to the session.
+pub(super) fn run_on(doc: &mut TagDoc, action: TagAction) -> Result<(), String> {
+    match action {
+        TagAction::Write(w) => doc.write(w),
+        TagAction::Block { tag, pair, layout, op } => doc.block_op(tag, pair, &layout, &op),
+        TagAction::SetString { tag, address, text, label } => doc.set_string(tag, address, &text, &label),
+        TagAction::ResizeData { tag, element, layout, field, bytes, label } => {
+            doc.resize_data(tag, element, &layout, field, &bytes, &label)
+        }
+        TagAction::Seal => {
+            doc.seal();
+            Ok(())
+        }
+        _ => Err("not a change of the tag's bytes".into()),
+    }
+}
+
+/// Apply the lines of `e` to `doc`: its `block` lines in order, then its
+/// `set` lines (a field by value, `+0x` bytes, a `#data` payload). Each
+/// line is its own step; no guard is checked (the build's receipt did, or
+/// the lines are the draft's own). Answers what did not apply, with why.
+pub(super) fn apply_edit(doc: &mut TagDoc, e: &TagEdit) -> Vec<String> {
+    let Some(tag) = tag_by_ref(doc, &e.tag) else {
+        return vec![format!("{}: the map has no such tag", e.tag)];
+    };
+    let mut failed = Vec::new();
+    for b in &e.block {
+        let r = (|| -> Result<(), String> {
+            let (at, _, f) = tag_api::resolve(doc, tag, &b.path)?;
+            let Kind::Block(child) = &f.kind else {
+                return Err("not a list".into());
+            };
+            let pair = at + f.offset;
+            let index = |i: Option<usize>| i.map(|i| i as u32).ok_or_else(|| "no index".to_owned());
+            match b.op {
+                Op::Add => match b.like {
+                    None => doc.block_op(tag, pair, child, &BlockOp::Add),
+                    Some(i) => {
+                        // A copy appended: the duplicate lands after its
+                        // source, then moves to the end.
+                        doc.block_op(tag, pair, child, &BlockOp::Duplicate(i as u32))?;
+                        let (n, _) = doc.block(tag, pair, child).ok_or("the list is unreadable")?;
+                        if i as u32 + 1 < n - 1 {
+                            doc.move_element(tag, pair, child, i as u32 + 1, n - 1, &f.name)?;
+                        }
+                        Ok(())
+                    }
+                },
+                Op::Remove => doc.block_op(tag, pair, child, &BlockOp::Remove(index(b.index)?)),
+                Op::Move => doc.move_element(tag, pair, child, index(b.index)?, index(b.to)?, &f.name),
+            }
+        })();
+        if let Err(why) = r {
+            failed.push(format!("{} {} ({:?}): {why}", e.tag, b.path, b.op));
+        }
+    }
+    for l in &e.set {
+        let r = (|| -> Result<(), String> {
+            let v = serde_json::to_value(&l.value).map_err(|e| e.to_string())?;
+            let path = super::field_addr::FieldPath::new(l.path.as_str());
+            if !path.is_data() && path.offset().is_some() {
+                // `+0x<offset>`: the bytes there, hex.
+                let (at, _, f) = tag_api::resolve(doc, tag, &l.path)?;
+                let bytes = ::workspace::hex_bytes(&l.value)?;
+                if bytes.len() as u32 != f.kind.width() {
+                    return Err(format!("{} bytes for a {}-byte field", bytes.len(), f.kind.width()));
+                }
+                return doc.write(TagWrite {
+                    tag,
+                    address: at + f.offset,
+                    bytes,
+                    label: l.path.clone(),
+                    merge: None,
+                });
+            }
+            let action = tag_api::set_field(doc, tag, &l.path, &v)?;
+            run_on(doc, action)
+        })();
+        if let Err(why) = r {
+            failed.push(format!("{} {}: {why}", e.tag, l.path));
+        }
+    }
+    doc.seal();
+    failed
+}
+
+/// Why the build does not apply patch `id` of `list` on `map` (`on_map`,
+/// the receipt's entry for it); `None` when it does.
+fn verdict(list: &[Patch], on_map: Option<&MapReceipt>, id: &str, map: &str) -> Option<String> {
+    let Some(p) = list.iter().find(|p| p.id == id) else {
+        return Some("the patch is not in the package".into());
+    };
+    if !p.on {
+        return Some("the patch is off".into());
+    }
+    let Some(r) = on_map else {
+        return Some(format!("it does not reach {map}"));
+    };
+    if r.applies.iter().any(|a| a == id) {
+        return None;
+    }
+    Some(match r.skips.iter().find(|s| s.patch == id) {
+        Some(s) => s.why.clone(),
+        None if r.lacks.iter().any(|l| l == id) => format!("{map} lacks the tag"),
+        None => format!("it does not reach {map}"),
+    })
+}
+
+/// "1 tag edit", "3 tag edits".
+pub(super) fn tag_edits(n: usize) -> String {
+    if n == 1 { "1 tag edit".to_owned() } else { format!("{n} tag edits") }
+}
+
+/// The maps a scope reaches, in words: `every map`, `ascension only`.
+pub fn maps_words(m: &Maps) -> String {
+    match m {
+        Maps::Scope(MapScope::All) => "every map".to_owned(),
+        Maps::Scope(s) => format!("every {s:?} map").to_lowercase(),
+        Maps::Names(n) if n.len() == 1 => format!("{} only", n[0]),
+        Maps::Names(n) => n.join(", "),
+    }
+}
+
 impl App {
+    /// Take back the tag steps past `mark` (an undo-length mark) for a
+    /// command that was refused after it changed something, and write the
+    /// draft again: a refused command leaves the tags, the session's
+    /// patches and the recovery file as they were.
+    pub(crate) fn roll_back_tags(&mut self, mark: usize) {
+        self.roll_back_tags_of(TagsOf::Open, mark);
+    }
+
+    /// [`Self::roll_back_tags`] on document `of`.
+    pub(crate) fn roll_back_tags_of(&mut self, of: TagsOf, mark: usize) {
+        let of = self.resolve_of(of);
+        let doc = self.tags_of_mut(of);
+        if doc.undo_len() > mark {
+            doc.rollback(mark);
+            if of == TagsOf::Open {
+                self.push_tag_patches();
+            }
+        }
+    }
+
+    /// The document the Tags tool shows and edits: the browsed map's while
+    /// one is browsed, else the open map's.
+    pub(crate) fn shown_of(&self) -> TagsOf {
+        if self.tag_browse.is_some() { TagsOf::Browsed } else { TagsOf::Open }
+    }
+
+    /// `of`, the open map's when no map is browsed.
+    fn resolve_of(&self, of: TagsOf) -> TagsOf {
+        if self.tag_browse.is_some() { of } else { TagsOf::Open }
+    }
+
+    /// Tag document `of`.
+    pub(crate) fn tags_of(&self, of: TagsOf) -> &TagDoc {
+        match (of, &self.tag_browse) {
+            (TagsOf::Browsed, Some(b)) => &b.doc,
+            _ => &self.tags,
+        }
+    }
+
+    /// Tag document `of`, to change.
+    pub(crate) fn tags_of_mut(&mut self, of: TagsOf) -> &mut TagDoc {
+        match (of, &mut self.tag_browse) {
+            (TagsOf::Browsed, Some(b)) => &mut b.doc,
+            _ => &mut self.tags,
+        }
+    }
+
+    fn notes_of(&mut self, of: TagsOf) -> &mut DraftNotes {
+        match (of, &mut self.tag_browse) {
+            (TagsOf::Browsed, Some(b)) => &mut b.notes,
+            _ => &mut self.edits.open,
+        }
+    }
+
+    /// The map document `of` is of: the browsed map, else the session's.
+    pub(crate) fn map_of(&self, of: TagsOf) -> Option<String> {
+        match (of, &self.tag_browse) {
+            (TagsOf::Browsed, Some(b)) => Some(b.map.clone()),
+            _ => self.session.map_name().map(str::to_owned),
+        }
+    }
+
     /// Make edits go to the edit target: the Studio's setting.
     pub fn edits_to_target(&mut self) {
         self.edits.armed = true;
@@ -148,6 +511,16 @@ impl App {
             .collect()
     }
 
+    /// Every package there is, `(id, name, local)`: the ids a new package
+    /// cannot take ([`new_package`]).
+    pub fn known_packages(&self) -> Vec<(String, String, bool)> {
+        self.package_set()
+            .listed
+            .iter()
+            .map(|l| (l.id.clone(), l.name.clone(), l.dir.is_some()))
+            .collect()
+    }
+
     /// A change of the tag editor on its way in: handed back to run. With no
     /// write target it is written to `scratch` (`App::patch_package`); no
     /// picker is asked first.
@@ -155,10 +528,34 @@ impl App {
         Some(action)
     }
 
+    /// A save with no package to go to: the picker asks, headed with what
+    /// waits, and the save runs once one is chosen. The Log keeps the
+    /// question as information; the agent API's own refusal is `NO_TARGET`.
     pub(super) fn hold_target_save(&mut self, action: Action) {
+        let why = save_question(save_what(&action));
         self.edits.held_save = Some(HeldSave::Document(action));
-        self.edits.open_picker();
-        self.error(NO_TARGET);
+        self.edits.ask_for_save(why.clone());
+        self.info(why);
+    }
+
+    /// The Pending edits list's Save all (`row` `None`) or one row's Save
+    /// waits on a package for `what`: the picker asks, and the save runs
+    /// again with the package picked. Cancel leaves the list as it was.
+    pub(super) fn hold_list_save(&mut self, row: Option<super::pending_edits::PendingEdit>, what: &str) {
+        let why = save_question(what);
+        self.edits.held_save = Some(HeldSave::List(row));
+        self.edits.ask_for_save(why.clone());
+        self.info(why);
+    }
+
+    /// Whether Save asked for Export map... (it left edits a package
+    /// cannot hold); asking clears it, so the window opens it once.
+    pub fn take_export_offer(&mut self) -> bool {
+        std::mem::take(&mut self.edits.export_offer)
+    }
+
+    pub(super) fn offer_export(&mut self) {
+        self.edits.export_offer = true;
     }
 
     pub(super) fn hold_prompt_save(&mut self) {
@@ -169,6 +566,11 @@ impl App {
     /// [`Action::ChooseEditTarget`].
     pub(super) fn choose_edit_target(&mut self, choice: EditChoice) {
         let data = self.data_root();
+        // A failed Create keeps the name as typed, and says why under it.
+        let typed = match &choice {
+            EditChoice::New(name) | EditChoice::NewAs(name, _) => name.clone(),
+            _ => String::new(),
+        };
         let picked = match choice {
             EditChoice::Cancel => {
                 self.edits.picker = None;
@@ -182,6 +584,7 @@ impl App {
                 let id = slug_of(&name);
                 package_doc::new(&data, &id, name.trim()).map(|_| id)
             }
+            EditChoice::NewAs(name, id) => package_doc::new(&data, &id, name.trim()).map(|_| id),
         };
         let set = picked.and_then(|id| package_doc::edit_target(&data, Some(id.as_str()), false).map(|_| id));
         match set {
@@ -192,7 +595,8 @@ impl App {
                 if let Some(save) = self.edits.held_save.take() {
                     match save {
                         HeldSave::Document(action) => self.run(action),
-                        HeldSave::Prompt => self.resolve(super::Answer::Save),
+                        HeldSave::Prompt | HeldSave::List(None) => self.resolve(super::Answer::Save),
+                        HeldSave::List(Some(row)) => self.save_pending_row(&row),
                     }
                     return;
                 }
@@ -205,14 +609,17 @@ impl App {
                 }
             }
             Err(e) => {
-                self.edits.open_picker();
+                let why = self.edits.picker.take().and_then(|p| p.why);
+                self.edits.picker = Some(Picker { new_name: typed, why, error: Some(e.to_string()), focus: true });
                 self.error(e.to_string());
             }
         }
     }
 
-    /// Write the open map's changes to the edit target as patches. Does
-    /// nothing with no target, or with edits not going to it.
+
+    /// Write the open map's draft to its recovery file (module docs): the
+    /// unsaved lines, or no file when there are none. Does nothing for a
+    /// document whose edits go to no package (a test's).
     pub(super) fn sync_edit_lines(&mut self) {
         if !self.tags.is_open() || !self.edits.armed {
             return;
@@ -220,65 +627,572 @@ impl App {
         let Some(map) = self.session.map_name().map(str::to_owned) else {
             return;
         };
-        let id = self.patch_package(None);
-        let now = self.doc_lines();
-        let mut list = match self.patches_read(&id) {
-            Ok(list) => list,
-            Err(e) => {
-                return self.error(format!(
-                    "{id}'s patches do not read, so no edit was written: {e}"
-                ));
+        let lines = self.doc_lines(None);
+        let path = draft_file(&self.data_root(), &map);
+        let r = if lines.edits.is_empty() && self.edits_checkpoint_names().is_empty() {
+            match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+                _ => Ok(()),
             }
+        } else {
+            ::workspace::edits_text(&lines.edits).and_then(|text| {
+                // The checkpoints are named in comments: the lines stay a
+                // patch's lines.
+                let mut head = String::new();
+                for name in self.edits_checkpoint_names() {
+                    head.push_str(&format!("# checkpoint: {name}\n"));
+                }
+                if let Some(dir) = path.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                }
+                content::store::write_atomic(&path, format!("{head}{text}").as_bytes()).map_err(|e| e.to_string())
+            })
         };
+        if let Err(e) = r {
+            self.error(format!("the draft's recovery file {}: {e}", path.display()));
+        }
+    }
+
+    fn edits_checkpoint_names(&self) -> Vec<String> {
+        self.checkpoints().iter().map(|c| format!("{} ({})", c.name, c.tag_ref)).collect()
+    }
+
+    /// The draft's lines (of tag `only`, or of every tag), each change a
+    /// line cannot say named in the log once, as a notice: the change itself
+    /// is done, and the command that made it is answered as done.
+    pub(crate) fn doc_lines(&mut self, only: Option<TagId>) -> Lines {
+        self.doc_lines_of(TagsOf::Open, only)
+    }
+
+    /// [`Self::doc_lines`] of document `of`.
+    pub(crate) fn doc_lines_of(&mut self, of: TagsOf, only: Option<TagId>) -> Lines {
+        let of = self.resolve_of(of);
+        let for_rev = self.tags_of(of).for_rev;
+        let notes = self.notes_of(of);
+        if notes.rev != for_rev {
+            notes.rev = for_rev;
+            notes.said.clear();
+            notes.left.clear();
+            notes.receipt = None;
+        }
+        let doc = self.tags_of(of);
+        let now = match only {
+            Some(tag) => edit_lines::of_one(doc, tag),
+            None => edit_lines::of_doc(doc),
+        };
+        for why in &now.skipped {
+            if self.notes_of(of).said.insert(why.clone()) {
+                self.notice(format!("needs Export map (no edit line says it): {why}"));
+            }
+        }
+        now
+    }
+
+    /// The `(tag, line path)` of every `set` line the local packages other
+    /// than `pkg` give the open map, as the build applies them.
+    fn held_elsewhere(&mut self, pkg: &str, map: &str) -> BTreeSet<(String, String)> {
+        let mut out = BTreeSet::new();
+        for other in self.stack_packages() {
+            if other == pkg {
+                continue;
+            }
+            let Ok((list, receipt)) = self.patches_receipt(&other) else {
+                continue;
+            };
+            let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(map)).map(|(_, r)| r);
+            for p in &list {
+                if verdict(&list, on_map, &p.id, map).is_none() {
+                    out.extend(p.set.iter().map(|l| (p.tag.clone(), l.path.clone())));
+                }
+            }
+        }
+        out
+    }
+
+    /// The local packages that are on, in load order, with the write
+    /// target (or `scratch`) when it is there and not listed.
+    pub(crate) fn stack_packages(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .package_set()
+            .listed
+            .iter()
+            .filter(|l| l.on && l.dir.is_some())
+            .map(|l| l.id.clone())
+            .collect();
+        let target = self.patch_package(None);
+        if !out.contains(&target) && package_doc::read(&self.data_root(), &target).is_ok() {
+            out.push(target);
+        }
+        out
+    }
+
+    /// Save the draft of document `of`'s tags, or of tag `only`, to package
+    /// `pkg` (module docs). New patches reach `reach`, else the bench's
+    /// maps (`App::default_maps`), or for a browsed map that map alone.
+    /// Answers the receipt, verified from the package's build receipt for
+    /// the document's map; an `Err` is a package that does not read
+    /// (nothing was written).
+    pub(crate) fn save_tags(
+        &mut self,
+        of: TagsOf,
+        pkg: &str,
+        only: Option<TagId>,
+        reach: Option<Maps>,
+    ) -> Result<SaveReceipt, String> {
+        let of = self.resolve_of(of);
+        let map = self.map_of(of).ok_or("open a map first")?;
+        let lines = self.doc_lines_of(of, only);
+        let mut list = self
+            .patches_read(pkg)
+            .map_err(|e| format!("{pkg}'s patches do not read, so nothing was saved: {e}"))?;
         let class = self.map_classes().ok().and_then(|c| c.get(&map).copied());
         let reaches = |m: &Maps| match m {
             Maps::Scope(MapScope::All) => true,
             Maps::Scope(s) => class.is_none_or(|c| c == *s),
             Maps::Names(n) => n.iter().any(|x| x.eq_ignore_ascii_case(&map)),
         };
-        let defaults: BTreeMap<String, Maps> = now
-            .iter()
-            .map(|e| (e.tag.clone(), self.default_maps(&e.tag)))
-            .collect();
-        let maps_for = |tag: &str| {
-            defaults
-                .get(tag)
-                .cloned()
-                .unwrap_or_else(|| Maps::Names(vec![map.clone()]))
+        // A field the draft took back to the disc's value comes out of the
+        // package; when another package gives it, a line saying the disc's
+        // value goes in instead.
+        let elsewhere = if lines.items.iter().any(|i| i.reset) {
+            self.held_elsewhere(pkg, &map)
+        } else {
+            BTreeSet::new()
         };
-        let changed = ::workspace::patches::journal(
-            &mut list,
-            &self.edits.touched,
-            &now,
-            &reaches,
-            &maps_for,
-        );
-        if changed && let Err(e) = self.patches_write(&id, &list) {
-            self.error(format!("writing the patches to {id}: {e}"));
+        let mut edits = lines.edits.clone();
+        let mut resets = Vec::new();
+        for it in lines.items.iter().filter(|i| i.reset && i.kind == LineKind::Set) {
+            if elsewhere.contains(&(it.tag_ref.clone(), it.line.clone())) {
+                continue;
+            }
+            resets.push((it.tag_ref.clone(), it.line.clone()));
+            for e in edits.iter_mut().filter(|e| e.tag == it.tag_ref) {
+                e.set.retain(|l| l.path != it.line);
+            }
+        }
+        edits.retain(|e| !e.set.is_empty() || !e.block.is_empty());
+        let scope: BTreeMap<String, Maps> = edits
+            .iter()
+            .map(|e| {
+                let maps = reach.clone().unwrap_or_else(|| match of {
+                    // A browsed map's edit is that map's: the bench's
+                    // scope is the open map's.
+                    TagsOf::Browsed => Maps::Names(vec![map.clone()]),
+                    TagsOf::Open => self.default_maps(&e.tag),
+                });
+                (e.tag.clone(), maps)
+            })
+            .collect();
+        let maps_for = |tag: &str| scope.get(tag).cloned().unwrap_or_else(|| Maps::Names(vec![map.clone()]));
+        let mut out = SaveReceipt {
+            package: pkg.to_owned(),
+            reach: scope
+                .values()
+                .next()
+                .map_or_else(|| maps_words(&maps_for("")), maps_words),
+            ..SaveReceipt::default()
+        };
+        let mut left: BTreeMap<(String, String), State> = BTreeMap::new();
+        for i in &lines.items {
+            if let Some(why) = &i.needs_export {
+                out.needs_export.push(format!("{} {}: {why}", i.tag_ref, i.addr.path));
+                left.insert((i.tag_ref.clone(), i.addr.path.as_str().to_owned()), State::NeedsExport(why.clone()));
+            }
+        }
+        let filed = ::workspace::patches::file_draft(&mut list, &edits, &resets, &reaches, &maps_for);
+        let mut settled: BTreeSet<String> = edits.iter().map(|e| e.tag.clone()).collect();
+        settled.extend(resets.iter().map(|(t, _)| t.clone()));
+        if !(filed.sets.is_empty() && filed.blocks.is_empty() && filed.reset.is_empty()) {
+            match self.patches_write(pkg, &list) {
+                Ok(receipt) => {
+                    let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(&map)).map(|(_, r)| r);
+                    for (tag, id) in &filed.blocks {
+                        let n = edits.iter().filter(|e| e.tag == *tag).map(|e| e.block.len()).sum::<usize>();
+                        match verdict(&list, on_map, id, &map) {
+                            None => out.applied += n,
+                            Some(why) => {
+                                out.skipped.push(format!("{id} (the lists of {tag}): {why}"));
+                                settled.remove(tag);
+                                for e in edits.iter().filter(|e| e.tag == *tag) {
+                                    for b in &e.block {
+                                        left.insert((tag.clone(), b.path.clone()), State::Skipped(why.clone()));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    for (tag, path, id) in &filed.sets {
+                        match verdict(&list, on_map, id, &map) {
+                            None => out.applied += 1,
+                            Some(why) => {
+                                out.skipped.push(format!("{id} ({path} of {tag}): {why}"));
+                                settled.remove(tag);
+                                left.insert((tag.clone(), path.clone()), State::Skipped(why));
+                            }
+                        }
+                    }
+                    out.applied += filed.reset.len();
+                }
+                Err(e) => {
+                    out.failed.push(format!("writing {pkg}: {e}"));
+                    for (tag, path, _) in &filed.sets {
+                        left.insert((tag.clone(), path.clone()), State::Failed(e.clone()));
+                    }
+                    settled.clear();
+                }
+            }
+        }
+        // A tag is Saved only when the build applies all of it.
+        for i in &lines.items {
+            if i.needs_export.is_some() {
+                settled.remove(&i.tag_ref);
+            }
+        }
+        for tag in &settled {
+            let doc = self.tags_of_mut(of);
+            if let Some(id) = tag_by_ref(doc, tag) {
+                doc.settle_tag(id);
+            }
+        }
+        // Saved changes of these tags that another package holds.
+        let mut also: BTreeMap<String, usize> = BTreeMap::new();
+        if !settled.is_empty() {
+            for other in self.stack_packages() {
+                if other == pkg {
+                    continue;
+                }
+                let n = self
+                    .patches_read(&other)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|p| p.on && settled.contains(&p.tag))
+                    .map(|p| p.set.len() + p.block.len())
+                    .sum::<usize>();
+                if n > 0 {
+                    also.insert(other, n);
+                }
+            }
+        }
+        out.elsewhere = also.into_iter().map(|(p, n)| format!("also changed by {p} ({n})")).collect();
+        let notes = self.notes_of(of);
+        notes.left.retain(|(t, _), _| !settled.contains(t));
+        notes.left.extend(left);
+        notes.receipt = Some(out.clone());
+        if of == TagsOf::Open {
+            self.sync_edit_lines();
+        }
+        Ok(out)
+    }
+
+    /// Fold what the enabled local packages give the open map into its
+    /// Saved layer (module docs): their patches, in load order, as the
+    /// build's receipt applies them. Done on open; never undo steps. A
+    /// change of the session's map from it is not an unsaved one.
+    pub(crate) fn apply_saved_baseline(&mut self) {
+        if !self.edits.armed || !self.tags.is_open() {
+            return;
+        }
+        let Some(map) = self.session.map_name().map(str::to_owned) else {
+            return;
+        };
+        // First, before this document writes its own (empty) draft.
+        self.set_aside_draft(&map);
+        let was_dirty = self.session.is_dirty();
+        let mut doc = std::mem::take(&mut self.tags);
+        let failed = self.fold_saved(&mut doc, &map);
+        self.tags = doc;
+        self.push_tag_patches();
+        if !was_dirty {
+            self.session.mark_saved();
+        }
+        for why in failed {
+            self.notice(format!("not in Saved: {why}"));
         }
     }
 
-    /// The document's changes and what to say of them: the touched tags
-    /// grow, and each change a line cannot say is named once.
-    fn doc_lines(&mut self) -> Vec<TagEdit> {
-        if self.edits.rev != self.tags.for_rev {
-            self.edits.rev = self.tags.for_rev;
-            self.edits.touched.clear();
+    /// Apply every patch the enabled local packages give `map`, in load
+    /// order as the build's receipt applies them, to `doc`, and fold the
+    /// result into its Saved layer: the open map's on open, a browsed map's
+    /// as it is browsed (`App::open_browse`). Answers what did not apply.
+    /// A document whose edits go to no package (a test's) is left alone.
+    pub(super) fn fold_saved(&mut self, doc: &mut TagDoc, map: &str) -> Vec<String> {
+        if !self.edits.armed {
+            return Vec::new();
         }
-        let now = edit_lines::of_doc(&self.tags);
-        self.edits.touched.extend(now.changed.iter().cloned());
-        for why in now.skipped {
-            if self.edits.said.insert(why.clone()) {
-                self.error(format!("not recorded as an edit line: {why}"));
+        let mut failed = Vec::new();
+        for pkg in self.stack_packages() {
+            if self.patches_read(&pkg).map_or(true, |l| l.is_empty()) {
+                continue;
+            }
+            let Ok((list, receipt)) = self.patches_receipt(&pkg) else {
+                continue;
+            };
+            let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(map)).map(|(_, r)| r.clone());
+            for p in &list {
+                if verdict(&list, on_map.as_ref(), &p.id, map).is_some() {
+                    continue;
+                }
+                let e = TagEdit { tag: p.tag.clone(), was: None, block: p.block.clone(), set: p.set.clone() };
+                failed.extend(apply_edit(doc, &e).into_iter().map(|w| format!("{pkg} {}: {w}", p.id)));
             }
         }
-        now.edits
+        doc.fold_base();
+        failed
+    }
+
+    /// A recovery file a run left for `map` (it did not end): set aside
+    /// under `<data>/drafts/recovered/`, for [`Self::restore_draft`] or
+    /// [`Self::discard_draft`].
+    fn set_aside_draft(&mut self, map: &str) {
+        let path = draft_file(&self.data_root(), map);
+        if !path.is_file() {
+            return;
+        }
+        let dir = self.data_root().join("drafts/recovered");
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let to = dir.join(format!("{map}-{secs}.yaml"));
+        let r = std::fs::create_dir_all(&dir).and_then(|_| std::fs::rename(&path, &to));
+        match r {
+            Ok(()) => {
+                self.notice(format!("{map} has an unsaved draft from a run that did not end: Restore or Discard it"));
+                self.edits.recovered = Some(to);
+            }
+            Err(e) => self.error(format!("setting aside {}: {e}", path.display())),
+        }
+    }
+
+    /// The draft a run left for the open map, set aside on open.
+    pub fn recovered_draft(&self) -> Option<&Path> {
+        self.edits.recovered.as_deref()
+    }
+
+    /// Apply the set-aside draft to the open map's draft, one step a line;
+    /// answers the lines applied. What does not apply is named, and the
+    /// file goes either way.
+    pub fn restore_draft(&mut self) -> Result<usize, String> {
+        let path = self.edits.recovered.take().ok_or("there is no draft to restore")?;
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let edits = ::workspace::parse_edits(&text).map_err(|e| format!("{}: {}", path.display(), e.why))?;
+        let mut n = 0;
+        let mut failed = Vec::new();
+        for (e, _) in &edits {
+            let lost = apply_edit(&mut self.tags, e);
+            n += e.block.len() + e.set.len() - lost.len().min(e.block.len() + e.set.len());
+            failed.extend(lost);
+        }
+        let _ = std::fs::remove_file(&path);
+        self.push_tag_patches();
+        if !failed.is_empty() {
+            self.error(format!("restored {n} lines; not restored: {}", failed.join("; ")));
+        }
+        Ok(n)
+    }
+
+    /// Drop the set-aside draft.
+    pub fn discard_draft(&mut self) {
+        if let Some(path) = self.edits.recovered.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    /// The Changes account (`app/tag_changes.rs`) of tag `only`, or of
+    /// every tag of the document the Tags tool shows: each unsaved change
+    /// of the draft, then, with `saved`, each line the local packages give
+    /// its map.
+    pub fn tag_records(&mut self, only: Option<TagId>, saved: bool) -> Vec<Record> {
+        let of = self.shown_of();
+        let lines = self.doc_lines_of(of, only);
+        let target = self.patch_package(None);
+        let left = self.notes_of(of).left.clone();
+        let doc = self.tags_of(of);
+        let mut out: Vec<Record> = lines
+            .items
+            .iter()
+            .map(|i| {
+                let key = (i.tag_ref.clone(), if i.kind == LineKind::Set { i.line.clone() } else { i.addr.path.as_str().to_owned() });
+                let state = match &i.needs_export {
+                    Some(why) => State::NeedsExport(why.clone()),
+                    None => left.get(&key).cloned().unwrap_or(State::Unsaved),
+                };
+                Record {
+                    addr: i.addr.clone(),
+                    disc: i.disc.clone(),
+                    saved: i.saved.clone(),
+                    draft: i.draft.clone(),
+                    state,
+                    package: Some(target.clone()),
+                    patch: None,
+                    owners: doc.owners(i.addr.tag, i.addr.at, i.addr.len).tags,
+                }
+            })
+            .collect();
+        if !saved {
+            return out;
+        }
+        let Some(map) = self.map_of(of) else {
+            return out;
+        };
+        for pkg in self.stack_packages() {
+            let Ok((list, receipt)) = self.patches_receipt(&pkg) else {
+                continue;
+            };
+            let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(&map)).map(|(_, r)| r.clone());
+            let doc = self.tags_of(of);
+            for p in &list {
+                let Some(tag) = tag_by_ref(doc, &p.tag) else {
+                    continue;
+                };
+                if only.is_some_and(|o| o != tag) {
+                    continue;
+                }
+                let state = match verdict(&list, on_map.as_ref(), &p.id, &map) {
+                    None => State::Saved,
+                    Some(_) if !p.on => State::Off,
+                    Some(why) => State::Skipped(why),
+                };
+                for l in &p.set {
+                    let Ok(addr) = tag_api::addr(doc, tag, &l.path) else {
+                        continue;
+                    };
+                    // A field the draft changes again is its unsaved record.
+                    if out.iter().any(|r| r.addr.tag == tag && r.addr.path == addr.path) {
+                        continue;
+                    }
+                    let read = |b: Option<Vec<u8>>| b.map_or(serde_json::Value::Null, |b| serde_json::json!(::workspace::hex_text(&b)));
+                    let disc = read(doc.read_disc(tag, addr.at, addr.len));
+                    let now = read(doc.read(tag, addr.at, addr.len));
+                    out.push(Record {
+                        owners: doc.owners(tag, addr.at, addr.len).tags,
+                        addr,
+                        disc,
+                        saved: serde_json::to_value(&l.value).unwrap_or_default(),
+                        draft: now,
+                        state: state.clone(),
+                        package: Some(pkg.clone()),
+                        patch: Some(p.id.clone()),
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// Copy the Saved lines of tag `tag` (`<group>:<path>`) from package
+    /// `from` to package `to`, then verify them in `to`'s receipt for the
+    /// open map. Answers the receipt; `from` keeps its lines.
+    pub fn copy_changes(&mut self, tag: &str, from: &str, to: &str) -> Result<SaveReceipt, String> {
+        self.copy_changes_as(tag, from, to, |_| ::workspace::journal::Note::default())
+    }
+
+    /// [`Self::copy_changes`] with the note `to`'s journal records, made
+    /// from the number of rows the copy writes (`App::move_changes`).
+    pub(crate) fn copy_changes_as(
+        &mut self,
+        tag: &str,
+        from: &str,
+        to: &str,
+        note: impl FnOnce(usize) -> ::workspace::journal::Note,
+    ) -> Result<SaveReceipt, String> {
+        if from == to {
+            return Err("from and to are the same package".into());
+        }
+        let map = self.session.map_name().ok_or("open a map first")?.to_owned();
+        let theirs: Vec<Patch> = self.patches_read(from)?.into_iter().filter(|p| p.tag == tag && p.on).collect();
+        if theirs.is_empty() {
+            return Err(format!("{from} has no change of {tag}"));
+        }
+        let mut list = self.patches_read(to)?;
+        let mut out = SaveReceipt { package: to.to_owned(), ..SaveReceipt::default() };
+        let mut ids = Vec::new();
+        for p in theirs {
+            let e = TagEdit { tag: p.tag.clone(), was: None, block: p.block.clone(), set: p.set.clone() };
+            let maps = p.maps.clone();
+            out.reach = maps_words(&maps);
+            let filed = ::workspace::patches::file_draft(&mut list, &[e], &[], &|_| false, &|_| maps.clone());
+            ids.extend(filed.blocks.into_iter().map(|(_, id)| id));
+            ids.extend(filed.sets.into_iter().map(|(_, _, id)| id));
+        }
+        ids.sort();
+        ids.dedup();
+        let n = super::package_journal::rows_between(&self.patches_read(to)?, &list);
+        let receipt = self.patches_write_as(to, &list, note(n), Vec::new())?;
+        let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(&map)).map(|(_, r)| r);
+        for id in &ids {
+            let n = list.iter().find(|p| p.id == *id).map_or(0, |p| p.set.len() + p.block.len());
+            match verdict(&list, on_map, id, &map) {
+                None => out.applied += n,
+                Some(why) => out.skipped.push(format!("{id}: {why}")),
+            }
+        }
+        Ok(out)
+    }
+
+    /// The last Save's receipt for the document the Tags tool shows.
+    pub fn save_receipt(&self) -> Option<&SaveReceipt> {
+        match &self.tag_browse {
+            Some(b) => b.notes.receipt.as_ref(),
+            None => self.edits.open.receipt.as_ref(),
+        }
+    }
+
+    /// The open map's last Save receipt, as a Save that wrote `r` leaves
+    /// it: the headless shots draw the receipt band from it.
+    #[cfg(test)]
+    pub(crate) fn set_save_receipt(&mut self, r: SaveReceipt) {
+        self.edits.open.rev = self.tags.for_rev;
+        self.edits.open.receipt = Some(r);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::slug_of;
+    use super::{EditChoice, NewPackage, maps_words, new_package, slug_of};
+    use crate::app::{Action, package_doc};
+
+    #[test]
+    fn a_new_name_says_its_id_and_a_taken_one_offers_the_package_and_a_free_id() {
+        fn known(rows: &[(&str, &str, bool)]) -> Vec<(String, String, bool)> {
+            rows.iter().map(|(i, n, l)| (i.to_string(), n.to_string(), *l)).collect()
+        }
+        assert_eq!(new_package("  ", &[]), NewPackage::Empty);
+        assert_eq!(new_package("  ", &[]).refusal().as_deref(), Some("Enter a package name"));
+        assert_eq!(new_package("My day", &[]), NewPackage::Free("my-day".into()));
+        let taken = new_package("Review", &known(&[("review", "Review", true), ("review-2", "Other", true)]));
+        assert_eq!(
+            taken,
+            NewPackage::Taken { id: "review".into(), name: "Review".into(), local: true, free: "review-3".into() }
+        );
+        assert_eq!(taken.refusal().as_deref(), Some("Package ID review already exists"));
+        // Studio's own ids are taken though no listed package has them.
+        assert!(matches!(new_package("Core", &[]), NewPackage::Taken { local: false, .. }));
+        // Two long names that cap to the same id: the free one still fits.
+        let long = format!("{}One", "1".repeat(40));
+        let id = slug_of(&long);
+        let NewPackage::Taken { free, .. } = new_package(&long, &known(&[(id.as_str(), "First", true)])) else {
+            panic!("the capped id is taken");
+        };
+        assert!(free.len() <= 40 && free.ends_with("-2") && content::package::valid_slug(&free), "{free}");
+    }
+
+    #[test]
+    fn a_create_that_fails_keeps_the_typed_name_and_says_why() {
+        let t = crate::app::map_cards_tests::Temp::new("edit-target-dup");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        package_doc::new(&app.data_root(), "review", "Review").unwrap();
+        app.edits.open_picker();
+        app.dispatch(Action::ChooseEditTarget(EditChoice::New("Review".into())));
+        let picker = app.edits.picker.as_ref().expect("the picker stays open");
+        assert_eq!(picker.new_name, "Review");
+        assert!(picker.error.as_deref().is_some_and(|e| e.contains("review")), "{picker:?}");
+        assert!(picker.focus, "the name takes the keyboard again");
+
+        app.dispatch(Action::ChooseEditTarget(EditChoice::NewAs("Review".into(), "review-2".into())));
+        assert!(app.edits.picker.is_none());
+        assert_eq!(app.edit_target().as_deref(), Some("review-2"));
+    }
 
     #[test]
     fn a_name_becomes_a_package_id() {
@@ -286,5 +1200,13 @@ mod tests {
         assert_eq!(slug_of("  "), "my-edits");
         assert_eq!(slug_of("Pogo 2"), "pogo-2");
         assert!(content::package::valid_slug(&slug_of("A very long name ".repeat(10).as_str())));
+    }
+
+    #[test]
+    fn a_reach_reads_in_words() {
+        use content::package::{MapScope, Maps};
+        assert_eq!(maps_words(&Maps::Scope(MapScope::All)), "every map");
+        assert_eq!(maps_words(&Maps::Names(vec!["ascension".into()])), "ascension only");
+        assert_eq!(maps_words(&Maps::Names(vec!["a".into(), "b".into()])), "a, b");
     }
 }

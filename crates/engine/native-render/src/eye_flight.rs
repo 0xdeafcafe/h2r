@@ -58,7 +58,7 @@ impl InFlight {
     /// A place for one more frame, or `None` with the cap's frames out.
     pub fn try_begin(&self) -> Option<Ticket> {
         self.count
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < self.cap).then_some(n + 1))
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < self.cap).then_some(n + 1))
             .ok()
             .map(|_| Ticket { count: self.count.clone(), taken: Instant::now() })
     }

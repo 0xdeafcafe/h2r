@@ -381,7 +381,7 @@ mod object_shadows {
         fn shadow_parts(&self, _: &[u16], _: &[u16], _: &SunCaster) -> Vec<ReceiverMesh> {
             vec![ReceiverMesh { key: ReceiverKey::World(Owner::Cluster(0), 0), mesh: Arc::clone(&self.0), centre: [4.0, 0.0, -1.0], radius: 3.0 }]
         }
-        fn part(&self, _: Owner, _: u8) -> Option<WorldPart> {
+        fn part(&self, _: Owner, _: u32) -> Option<WorldPart> {
             None
         }
     }
@@ -1129,9 +1129,9 @@ mod lakes {
         }
     }
 
-    /// The camera 10 units above water at z 0, looking down at it, with
-    /// water drawn by stage `name` of `water_layer` and no other stage of
-    /// that layer.
+    /// The camera 10 units above a lake at z 0, looking down at it, with the
+    /// water drawn by the stage `name` of `layer`
+    /// (a pool's layer 15) and no other stage of that layer.
     fn water_frame(seen: &Arc<Mutex<Vec<Seen>>>, name: &'static str, water_layer: u8) -> Frame {
         let camera = RenderCamera {
             position: [0.0, 0.0, 10.0],

@@ -2555,6 +2555,52 @@
     }
   },
   {
+    "type": "preset_about",
+    "named": true,
+    "fields": {
+      "text": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "preset_declaration",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "preset_about",
+          "named": true
+        },
+        {
+          "type": "setting",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "quick_declaration",
     "named": true,
     "fields": {
@@ -3062,6 +3108,10 @@
         },
         {
           "type": "points_declaration",
+          "named": true
+        },
+        {
+          "type": "preset_declaration",
           "named": true
         },
         {
@@ -3974,6 +4024,10 @@
   },
   {
     "type": "points",
+    "named": false
+  },
+  {
+    "type": "preset",
     "named": false
   },
   {

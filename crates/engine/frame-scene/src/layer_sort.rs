@@ -101,6 +101,26 @@ pub fn view_depth(position: [f32; 3], camera: [f32; 3], forward: [f32; 3], radiu
     (0.0 - ((z * forward[2] + y * forward[1]) + x * forward[0])) - radius
 }
 
+/// The class of an effect's entry: `0x0001e4e0` keys a particle system's
+/// location (`0x001748cc`, handler `0x00173c90`), and `0x0001e5e0` a
+/// contrail's polygon, with class 3 and the depth of its position, no
+/// radius (`render_bridge::native_scene_lists::transparents`).
+pub const EFFECT_CLASS: i32 = 3;
+
+/// The effects' place in `order` (the list's order of `keys`,
+/// [`transparent_order`]), as an index into `order`: before the first
+/// entry whose class does not sort before [`EFFECT_CLASS`], so every
+/// entry of a lower class draws before the effects, as the comparator's
+/// class word puts it. The guest interleaves its class-3 geometry with
+/// each effect entry by depth; the frame graph draws the view's effects
+/// as one stage, at the head of that class.
+pub fn effects_place(order: &[usize], keys: &[SortKey]) -> usize {
+    order
+        .iter()
+        .position(|&i| EFFECT_CLASS.wrapping_sub(keys[i].class) <= 0)
+        .unwrap_or(order.len())
+}
+
 /// The order `TRANSPARENT_SORT` (`0x0013df80`) with the comparator
 /// `0x0001e700` leaves `keys` in, given in the list's order: indices into
 /// `keys`, first drawn first.
@@ -137,6 +157,23 @@ mod tests {
         assert_eq!(geometry_class(1), 1);
         assert_eq!(geometry_class(2), 2);
         assert_eq!(geometry_class(3), 0);
+    }
+
+    /// The effects follow every entry of a lower class, whatever its
+    /// depth, and lead the effects' own class: a near class-2 glass panel
+    /// still draws before them, a far class-3 part after them.
+    #[test]
+    fn the_effects_go_after_the_lower_classes() {
+        // A glass panel reaching under the camera (class 2, near), a far
+        // class-0 part, and class-3 parts far and near.
+        let keys = [key(2, -0.5), key(3, -40.0), key(0, -60.0), key(3, -2.0)];
+        let order = transparent_order(&keys, [0.0; 3]);
+        assert_eq!(order, [2, 0, 1, 3]);
+        assert_eq!(effects_place(&order, &keys), 2, "after the class-2 glass, before the class-3 parts");
+        let lower = [key(2, -1.0), key(1, -9.0)];
+        let order = transparent_order(&lower, [0.0; 3]);
+        assert_eq!(effects_place(&order, &lower), 2, "after the whole list");
+        assert_eq!(effects_place(&[], &[]), 0, "an empty list");
     }
 
     /// The depth is the position along the view, negated, less the

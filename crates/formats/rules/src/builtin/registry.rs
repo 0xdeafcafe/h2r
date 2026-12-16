@@ -27,7 +27,9 @@ pub enum Role {
     Rules,
 }
 
-/// One item's script, before it is compiled: the file's stem names it.
+/// One item's script, before it is compiled: the file's stem names it. A
+/// key that is a [`PresetRef`] names a preset of an earlier source, and its
+/// text is not read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
     pub key: String,
@@ -46,7 +48,37 @@ pub struct Script {
     pub engine: u8,
     /// Whether it `uses` a type's built-in game: a settings script.
     pub settings: bool,
+    /// The game type's source: for a preset entry, the source of the game
+    /// type it is a preset of.
     pub source: String,
+    /// For an entry its key names as a preset ([`PresetRef`]): the preset's
+    /// name. Its record is the preset's (`variants::game_type::record_for_preset`).
+    pub preset: Option<String>,
+}
+
+/// A preset of a game type, written `<game type>/<preset name>`
+/// (`slayer/SWAT`): the game type is its file's stem (a key of the set), the
+/// preset one of its `preset` blocks by name (docs/formats/rules/rules-presets.md,
+/// "Preset references"). A package's `variant` item and a playlist entry
+/// name one; so does a [`MATCHMAKING`] key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PresetRef<'a> {
+    pub game_type: &'a str,
+    pub preset: &'a str,
+}
+
+impl<'a> PresetRef<'a> {
+    /// The reference `text` writes, if it is one: a stem, `/`, and a name.
+    pub fn parse(text: &'a str) -> Option<PresetRef<'a>> {
+        let (game_type, preset) = text.split_once('/')?;
+        (!game_type.is_empty() && !preset.trim().is_empty()).then_some(PresetRef { game_type, preset })
+    }
+}
+
+impl std::fmt::Display for PresetRef<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}/{}", self.game_type, self.preset)
+    }
 }
 
 /// The keys `examples()` names.
@@ -78,6 +110,13 @@ impl Registry {
     pub fn from_sources(sources: impl IntoIterator<Item = Source>) -> Registry {
         let mut out = Registry::default();
         for s in sources {
+            if let Some(r) = PresetRef::parse(&s.key) {
+                match out.preset_entry(r, s.role) {
+                    Ok(script) => out.put(script),
+                    Err(why) => out.problems.push(format!("{}: {why}", s.key)),
+                }
+                continue;
+            }
             let ir = match crate::lang::compile(&s.text) {
                 Ok(ir) => ir,
                 Err(e) => {
@@ -104,6 +143,7 @@ impl Registry {
                 engine: ir.header.engine(),
                 settings: ir.header.uses.is_some(),
                 source: s.text,
+                preset: None,
             };
             if script.role == Role::Retail
                 && (script.settings
@@ -116,16 +156,47 @@ impl Registry {
                 ));
                 continue;
             }
-            match out
-                .scripts
-                .iter()
-                .position(|o| o.key == script.key && o.role == script.role)
-            {
-                Some(at) => out.scripts[at] = script,
-                None => out.scripts.push(script),
-            }
+            out.put(script);
         }
         out
+    }
+
+    /// Adds `script`, or replaces the one with its key and role in place.
+    fn put(&mut self, script: Script) {
+        match self
+            .scripts
+            .iter()
+            .position(|o| o.key == script.key && o.role == script.role)
+        {
+            Some(at) => self.scripts[at] = script,
+            None => self.scripts.push(script),
+        }
+    }
+
+    /// The entry `r` names: the preset of a game type an earlier source of
+    /// the set holds (a retail type's script or a scripted game type, not a
+    /// settings script or another preset), named by the preset, on the
+    /// game type's engine, with the game type's source.
+    fn preset_entry(&self, r: PresetRef<'_>, role: Role) -> Result<Script, String> {
+        let ty = self
+            .scripts
+            .iter()
+            .find(|o| o.key == r.game_type && o.preset.is_none() && !o.settings)
+            .ok_or_else(|| format!("no game type {:?} in the set", r.game_type))?;
+        let presets = crate::lang::diagnose(&ty.source).presets;
+        let p = presets
+            .iter()
+            .find(|p| p.name == r.preset)
+            .ok_or_else(|| format!("{} has no preset {:?}", ty.name, r.preset))?;
+        Ok(Script {
+            key: r.to_string(),
+            role,
+            name: p.name.clone(),
+            engine: ty.engine,
+            settings: false,
+            source: ty.source.clone(),
+            preset: Some(p.name.clone()),
+        })
     }
 
     /// What the first-party packages hold, in their order: the constants of
@@ -205,12 +276,12 @@ impl Registry {
         self.scripts.iter().filter(|s| s.role == Role::Variant)
     }
 
-    /// The settings scripts a default hopper's entries name by key, in the
-    /// set's order.
+    /// The settings scripts and presets a default hopper's entries name by
+    /// key, in the set's order.
     pub fn matchmaking(&self) -> impl Iterator<Item = &Script> {
         self.scripts
             .iter()
-            .filter(|s| s.role == Role::Rules && s.settings)
+            .filter(|s| s.role == Role::Rules && (s.settings || s.preset.is_some()))
     }
 
     /// The example scripts, in [`EXAMPLE_KEYS`]' order: those the set has.
@@ -231,7 +302,8 @@ impl Registry {
 /// order, with a line for each that cannot be read. An item's text is its
 /// source then its `inputs`, joined (CTF and Assault are a header over the
 /// shared body); its key is the source's file name up to the first `.`. A
-/// `rules` item of `core` is [`Role::Retail`].
+/// `rules` item of `core` is [`Role::Retail`]. An item that names
+/// a `preset` is keyed by the reference, with no text, and never retail.
 pub fn package_sources(
     manifest: &Manifest,
     file: impl Fn(&str) -> Option<Vec<u8>>,
@@ -260,6 +332,13 @@ pub fn package_sources(
             Kind::Variant => Role::Variant,
             _ => continue,
         };
+        // A preset of a game type the set holds: resolved against the
+        // set's earlier sources (`Registry::from_sources`).
+        if let Some(preset) = &item.preset {
+            let role = if role == Role::Variant { Role::Variant } else { Role::Rules };
+            sources.push(Source { key: preset.clone(), role, text: String::new() });
+            continue;
+        }
         let Some(source) = item.source.as_deref() else {
             problems.push(format!(
                 "{}: a {:?} item has no source",
@@ -294,16 +373,17 @@ pub fn package_sources(
     (sources, problems)
 }
 
-/// [`LISTED`]'s scripts by the stem of the file each is, in list order.
+/// [`LISTED`]'s entries by key, in list order: the stem of the file each
+/// is, or a preset's reference ([`PresetRef`]) with its game type's source.
 pub const LISTED_FILES: &[(&str, &str)] = &[
     ("zombies", ZOMBIES),
     ("hide_and_seek", HIDE_AND_SEEK),
     ("jousting", JOUSTING),
-    ("swat", SWAT),
-    ("duel", DUEL),
+    ("slayer/SWAT", SLAYER),
+    ("slayer/Duel", SLAYER),
     ("clint_eastwood", CLINT_EASTWOOD),
     ("sun_king", SUN_KING),
-    ("tower_of_power", TOWER_OF_POWER),
+    ("slayer/Tower of Power", SLAYER),
     ("wheeeeee", WHEEEEEE),
     ("cops_and_robbers", COPS_AND_ROBBERS),
     ("bounce_practice", BOUNCE_PRACTICE),
@@ -315,6 +395,7 @@ pub const LISTED_FILES: &[(&str, &str)] = &[
     ("race", RACE),
     ("vip", VIP),
     ("headhunter", HEADHUNTER),
+    ("incursion", INCURSION),
 ];
 
 #[cfg(test)]
@@ -409,19 +490,43 @@ mod tests {
         let r = Registry::from_sources([
             src("slayer", Role::Retail, SLAYER),
             src("also_slayer", Role::Retail, SLAYER),
-            src("zombies", Role::Variant, ZOMBIES),
-            src("swat", Role::Variant, SWAT),
-            src("zombies", Role::Variant, DUEL),
+            src("hide_and_seek", Role::Variant, HIDE_AND_SEEK),
+            src("sun_king", Role::Variant, SUN_KING),
+            src("hide_and_seek", Role::Variant, CLINT_EASTWOOD),
         ]);
         assert_eq!(r.retail_scripts().count(), 1);
         assert_eq!(r.problems.len(), 1);
         let names: Vec<_> = r.listed().map(|s| s.name.as_str()).collect();
-        assert_eq!(names, ["Duel", "SWAT"]);
+        assert_eq!(names, ["Clint Eastwood", "Sun King"]);
+    }
+
+    #[test]
+    fn a_preset_reference_is_an_entry_of_its_game_types_preset() {
+        // A retail type's game must score, so the preset joins Slayer's own.
+        let ty = format!("{SLAYER}\npreset \"Pro\" {{\n    score_limit = 50\n}}\n");
+        let ty = ty.as_str();
+        let r = Registry::from_sources([
+            src("slayer", Role::Retail, ty),
+            src("slayer/Pro", Role::Variant, ""),
+            src("slayer/Team Pro", Role::Variant, ""),
+            src("oddball/Pro", Role::Rules, ""),
+            src("slayer/Pro", Role::Rules, ""),
+        ]);
+        let listed: Vec<_> = r.listed().map(|s| (s.key.as_str(), s.name.as_str(), s.engine, s.preset.as_deref())).collect();
+        assert_eq!(listed, [("slayer/Pro", "Pro", 2, Some("Pro"))]);
+        assert_eq!(r.listed().next().unwrap().source, ty);
+        assert_eq!(r.matchmaking().map(|s| s.key.as_str()).collect::<Vec<_>>(), ["slayer/Pro"]);
+        assert_eq!(
+            r.problems,
+            ["slayer/Team Pro: Slayer has no preset \"Team Pro\"", "oddball/Pro: no game type \"oddball\" in the set"]
+        );
+        assert_eq!(PresetRef::parse("slayer/Team Slayer").map(|p| p.to_string()).as_deref(), Some("slayer/Team Slayer"));
+        assert_eq!(PresetRef::parse("team_slayer"), None);
     }
 
     #[test]
     fn a_variant_that_is_not_a_retail_game_is_not_retail() {
-        let r = Registry::from_sources([src("zombies", Role::Retail, ZOMBIES)]);
+        let r = Registry::from_sources([src("hide_and_seek", Role::Retail, HIDE_AND_SEEK)]);
         assert_eq!(r.retail_scripts().count(), 0);
         assert_eq!(r.problems.len(), 1);
     }

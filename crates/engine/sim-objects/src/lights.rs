@@ -25,8 +25,34 @@ use std::future::Future;
 
 use crate::table::{ImportError, ObjectTable};
 
-/// Slots in retail's lights array.
-pub const LIGHT_CAPACITY: u32 = 0x80;
+/// The most lights the array holds (docs/engine/sim-effects/effects-parts.md,
+/// "Pool limits").
+///
+/// [`LightLimits::RETAIL`] is retail's initialiser `0xbffa0` (`mov ebx, 0x15e`
+/// at `0xbffc9`). The running game makes the guest array at
+/// `sim_bridge::sim_pool_setup::LIMITS` ([`setup`]); an imported table takes
+/// its capacity from the guest's array header. [`LightTable::with_limits`] sizes a
+/// table Rust makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LightLimits {
+    /// Lights (`[0x4e030c]`, `0x110` bytes each).
+    pub lights: u32,
+}
+
+impl LightLimits {
+    /// Retail's array: 350.
+    pub const RETAIL: Self = Self { lights: 0x15e };
+    /// Sixteen times retail's, for a table no guest array bounds. A handle
+    /// carries a 16-bit slot, so it may not pass `0x10000`.
+    pub const RAISED: Self = Self { lights: 0x15e0 };
+}
+
+impl Default for LightLimits {
+    fn default() -> Self {
+        Self::RETAIL
+    }
+}
+
 /// Bytes per element.
 pub const STRIDE: u32 = 0x110;
 /// The section kind this table is saved under.
@@ -110,6 +136,9 @@ pub struct LightTable {
     /// The write watch's drain the table last agreed with the guest at
     /// (`sim_bridge::object_writes::vouches`), `None` when no watch read it.
     read_at: Option<u64>,
+    /// Allocations refused because every slot was live. Not state: never
+    /// saved, and a decoded or imported table starts at 0.
+    dropped: u64,
 }
 
 /// The guest's lights array as an import found it: the header, the
@@ -134,7 +163,7 @@ impl Place {
 
 impl Default for LightTable {
     fn default() -> Self {
-        Self::new(LIGHT_CAPACITY, 0)
+        Self::with_limits(LightLimits::RETAIL, 0)
     }
 }
 
@@ -146,7 +175,12 @@ impl LightTable {
     /// array header's name string (the first two bytes, as
     /// `data_initialize` ORs them into `next_salt`).
     pub fn new(capacity: u32, name: u16) -> Self {
-        Self { pool: Pool::new(capacity, name), name, graves: RefCell::default(), place: None, read_at: None }
+        Self { pool: Pool::new(capacity, name), name, graves: RefCell::default(), place: None, read_at: None, dropped: 0 }
+    }
+
+    /// An empty table of `limits.lights` slots ([`Self::new`]).
+    pub fn with_limits(limits: LightLimits, name: u16) -> Self {
+        Self::new(limits.lights, name)
     }
 
     pub fn capacity(&self) -> u32 {
@@ -181,9 +215,18 @@ impl LightTable {
         self.pool.next_salt()
     }
 
-    /// `datum_new`.
+    /// `datum_new`: `None` when every slot is live, counted in
+    /// [`Self::dropped`].
     pub fn alloc(&mut self, record: LightRecord) -> Option<Handle> {
-        self.pool.alloc(record)
+        let made = self.pool.alloc(record);
+        if made.is_none() {
+            self.dropped += 1;
+        }
+        made
+    }
+    /// The allocations this table refused because it was full.
+    pub fn dropped(&self) -> u64 {
+        self.dropped
     }
     /// `datum_delete` (`16ba40`).
     pub fn delete(&mut self, h: Handle) -> Result<LightRecord, StaleHandle> {
@@ -232,6 +275,7 @@ impl LightTable {
             graves: RefCell::default(),
             place: None,
             read_at: None,
+            dropped: 0,
         })
     }
 
@@ -263,7 +307,7 @@ impl LightTable {
         })?;
         let pool = Pool::from_parts(capacity, next_salt, scan, parts).map_err(ImportError::Corrupt)?;
         let place = Place { header: addr, data, bitmap, capacity };
-        Ok(Some(Self { pool, name, graves: RefCell::default(), place: Some(place), read_at: None }))
+        Ok(Some(Self { pool, name, graves: RefCell::default(), place: Some(place), read_at: None, dropped: 0 }))
     }
 
     /// The write watch's drain the table last agreed with the guest at.
@@ -520,6 +564,7 @@ fn is_post<O: ObjectAccess>(objects: &O, handle: u32) -> bool {
 
 pub mod colour;
 pub mod record;
+pub mod setup;
 
 /// Runs a future that never waits (the tests' hosts answer at once).
 #[cfg(test)]

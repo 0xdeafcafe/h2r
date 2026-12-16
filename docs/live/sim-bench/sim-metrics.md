@@ -112,7 +112,8 @@ the same block:
 | `phantom_call_minor_faults_per_tick` | process minor faults during each executor call, including failed calls. Setup, undo and direct Rust input work lie outside these windows |
 | `phantom_declines_per_tick` | Rust seat segments that run the original from the same point |
 | `phantom_inline_returns_per_tick` | calls from Rust seats that return in place |
-| `phantom_handoffs_per_tick` | calls from Rust seats left to the runner, including the search stack probe |
+| `phantom_handoffs_per_tick` | calls from Rust seats left to the runner; with `-impl.sim.seat-probe`, the target search's stack probe too |
+| `phantom_handoffs_by_reason` | `phantom_handoffs_per_tick` by `runtime::Fallback` name (`busy`, `handed`, `not_live`, ...); reasons with none are left out |
 | `phantom_revert_ns_per_tick` | nanoseconds closing successful aliases or resetting the view between seats |
 | `phantom_read_ns_per_tick` | nanoseconds reading the action and history back |
 | `phantom_pages_written_per_seat` | mean physical pages restored per completed alias or reverted view. The final view of a tick is discarded without a revert. Absent without samples |
@@ -169,10 +170,25 @@ bytes read and kept. Store timings inside a callout sample one crossing
 in 16. Counts include every crossing. The counters are process-wide
 deltas, so shared entries can also include work between ticks.
 
+With `H2_SIM_NEST=1`, `tick_phases.nest` splits each tick row and the
+phantom build (`phantom_build`) by call target. Each of `nest.rows`, largest
+first, has `ms_per_tick` (inclusive), `self_ms_per_tick` (the row's own
+time), `guest_ms_per_tick` and `rust_ms_per_tick` (the exclusive times of its
+guest calls and its Rust entries; the four add up), and `targets`: `kind`
+(`guest` or `rust`), `target` (hex address), `system` and `name` from
+`engine::guest_owner`, `calls_per_tick`, `ms_per_tick` (inclusive) and
+`self_ms_per_tick` (exclusive), largest exclusive first, the 40 largest by
+name and the rest summed as `rest`. `nest.lost` counts frames that closed out
+of order. See
+[sim-attribution.md](sim-attribution.md#nested-timing-by-call-target).
+
 `tick_phases.outside` measures each complete gap from the return of
 `sim_tick::run_rows` to the next call (`timeline::sim_loop`, started by
 boot on the machine thread). Its `rows` are exclusive ms per gap and
-sum to `ms_per_gap`. Add the signed `boundary_ms_per_tick` to reconcile
+sum to `ms_per_gap`. `named_ms_per_gap` is every row but `guest` and
+`host`, `unnamed_ms_per_gap` is those two, and `named_pct_of_gap` is the
+named share of `loop_ms_per_tick - tick_ms_per_tick` (the aim is 95 or more;
+the rest is the `guest` slice, which `impl.sim.loop-items` splits). Add the signed `boundary_ms_per_tick` to reconcile
 with `loop_ms_per_tick - tick_ms_per_tick`. The entry spans include the
 first sampled body where the tick totals include the last, and the two
 clocks bracket the driver a few instructions apart.
@@ -184,6 +200,8 @@ clocks bracket the driver a few instructions apart.
 | `bots`, `phantom` | Only pad sampling and action builds outside the driver. The corresponding `wall` totals include gathers inside the driver too |
 | `scheduler`, `pacer`, `other_threads`, `xapi`, `audio_clock`, `host` | Machine and DPC work, pacing, other guest threads, input, DirectSound and remaining host work. `slices` counts guest slices starting in a gap and `preemptions` counts those reported in a gap |
 | `sound_service` | Frame sound service, including listener refreshes and clock updates |
+| `film`, `voice_link`, `slice_hooks`, `agent`, `snapshots`, `between_slices` | Host work between machine slices: film recording, voice link, harness and coverage hooks, agent `after_slice`, state saves and bounce forks, and the embedder callback (network and session pumping) |
+| `verify_wait`, `verify_handoff` | Verification worker: the game thread waiting for the previous sample, and handing the next one over |
 | `frame_wait`, `guest` | Skipped frame wait checks and the remaining game thread slice, including guest dispatch and hooks |
 
 The [verification worker](sim-determinism.md#post-tick-state-hashes)

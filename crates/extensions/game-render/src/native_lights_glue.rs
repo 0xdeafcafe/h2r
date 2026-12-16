@@ -359,7 +359,7 @@ impl Host for Glue {
     }
 }
 
-type ClusterParts = HashMap<(Owner, u8), (TagId, WorldDraw)>;
+type ClusterParts = HashMap<(Owner, u32), (TagId, WorldDraw)>;
 
 /// The `matg` tag block of rasterizer data: its count at `+0x108`, the
 /// elements' address at `+0x10c`. `0x00022590` reads the globals tag
@@ -553,7 +553,7 @@ pub fn install(state: State) {
     });
     render_bridge::native_lights::set_host(Arc::clone(&glue) as Arc<dyn Host>);
     // The glowing objects' lights (docs/engine/native-render/lighting/glow-lights.md), drawn by this host.
-    crate::native_glow_lights::install();
+    crate::native_glow_lights::install(Arc::clone(&glue.state));
     render_bridge::map_load::register(glue);
 }
 
@@ -1547,7 +1547,7 @@ enum Draws {
     /// frames whose Lighting emits glow alone draw it.
     Host,
     /// The retail program a spot replaces: every frame but Dynamic's
-    /// (`Stage::evolved_replaced`).
+    /// (`Stage::campaign_evolved_replaced`).
     Replaced,
 }
 
@@ -1593,7 +1593,7 @@ impl Stage for RunPass {
         self.draws.beyond_the_game()
     }
 
-    fn evolved_replaced(&self) -> bool {
+    fn campaign_evolved_replaced(&self) -> bool {
         self.draws == Draws::Replaced
     }
 

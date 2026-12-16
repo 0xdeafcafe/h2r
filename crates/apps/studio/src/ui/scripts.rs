@@ -262,15 +262,10 @@ fn definitions(
             .map(|(n, _)| (item, *n, true));
         actions.push(Action::Script(ScriptAction::Select(item)));
     }
-    if hits.is_empty() {
-        states::empty(
-            ui,
-            if l.entries.is_empty() {
-                "This scenario has no scripts or globals"
-            } else {
-                "Nothing matches the search"
-            },
-        );
+    // A scenario with none says so in the source pane, the large one;
+    // the list says only that a search hides every row.
+    if hits.is_empty() && !l.entries.is_empty() {
+        states::empty(ui, "Nothing matches the search");
     }
     let ordered = st.filter.trim().is_empty();
     let mut section = None;
@@ -294,9 +289,20 @@ fn definitions(
             format!("{} · {}", e.kind, e.type_name)
         };
         let dot = if unsaved { "\u{2022} " } else { "" };
-        let label = format!("{dot}{}  {meta}##script-{:?}", e.source.name, h.item);
+        let name = format!("{dot}{}", e.source.name);
         let on = selected == Some(h.item);
-        let clicked = ui.selectable_config(label).selected(on).build();
+        let clicked = ui.selectable_config(format!("{name}##script-{:?}", h.item)).selected(on).build();
+        // The type is secondary: right-aligned in the row, in a quieter
+        // colour, apart from the name.
+        {
+            let ([x0, y0], [x1, y1]) = (ui.item_rect_min(), ui.item_rect_max());
+            let room = x1 - x0 - ui.calc_text_size(&name)[0] - 16.0;
+            if room > 24.0 {
+                let meta = theme::fit(ui, &meta, room);
+                let at = [x1 - ui.calc_text_size(&meta)[0] - 4.0, y0 + ((y1 - y0 - ui.text_line_height()) * 0.5).round()];
+                ui.get_window_draw_list().add_text(at, theme::FAINT, &meta);
+            }
+        }
         if unsaved && ui.is_item_hovered() {
             ui.tooltip_text("It has an unsaved draft");
         }
@@ -420,7 +426,16 @@ fn play_row(ui: &Ui, app: &App, r: &crate::app::recordings::Row, actions: &mut V
         .published
         .as_ref()
         .is_some_and(|s| s["state"] == "connected");
-    let disabled = ui.begin_disabled_with_cond(!paired || r.decoded.is_err());
+    let disabled = theme::off(
+        ui,
+        if !paired {
+            Some("Needs a paired game running")
+        } else if r.decoded.is_err() {
+            Some("This recording did not decode")
+        } else {
+            None
+        },
+    );
     if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Play on unit##recording-play", icon::RUN)) {
         actions.push(Action::Script(ScriptAction::PlayRecording {
             name: r.recorded.name.clone(),
@@ -468,7 +483,16 @@ fn eval_row(ui: &Ui, app: &App, st: &mut ScriptsUi, actions: &mut Vec<Action>) {
     ui.input_text("##scripts-eval", &mut st.expression)
         .hint(format!("{} An expression, such as (+ 1 2)", icon::RUN))
         .build();
-    let disabled = ui.begin_disabled_with_cond(!paired || st.expression.trim().is_empty());
+    let disabled = theme::off(
+        ui,
+        if !paired {
+            Some("Needs a paired game running")
+        } else if st.expression.trim().is_empty() {
+            Some("Type an expression first")
+        } else {
+            None
+        },
+    );
     if crate::theme::ButtonKind::Secondary.draw(ui, "Evaluate in game##scripts-eval-run") {
         actions.push(Action::Script(ScriptAction::Eval {
             expression: st.expression.trim().to_owned(),
@@ -514,7 +538,7 @@ fn external_row(ui: &Ui, app: &App, l: &Loaded, actions: &mut Vec<Action>) {
         ui,
         "scripts-external",
         "The working copy opens at the script shown. The extension checks it against this \
-         map's builtins and names, and asks Studio where a name is used; install it with \
+         map's builtins and names, and asks ick where a name is used; install it with \
          h2 rules editors install. Each save there comes back here, and Compile working copy \
          writes what it changed into the map.",
     );
@@ -527,7 +551,7 @@ fn external_row(ui: &Ui, app: &App, l: &Loaded, actions: &mut Vec<Action>) {
     if w.stale {
         ui.text_colored(
             theme::WARN,
-            "The map's scripts changed since the working copy was written; Studio left your edits in it.",
+            "The map's scripts changed since the working copy was written; ick left your edits in it.",
         );
     }
     let nothing = (w.changes.changed.is_empty() && w.changes.added.is_empty())
@@ -675,7 +699,7 @@ fn doc_row(ui: &Ui, app: &App, l: Option<&Loaded>, dialogs: bool, actions: &mut 
         }
         None => {}
     }
-    let pick = ui.begin_disabled_with_cond(!dialogs);
+    let pick = theme::off_if(ui, !dialogs, "File dialogs are not available here");
     if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Choose…##scripts-doc", icon::FOLDER_OPEN))
         && let Some(p) = rfd::FileDialog::new()
             .set_title("Script documentation (hs_doc)")
@@ -710,6 +734,10 @@ pub fn source(
         }
     };
     sync(app, st, l);
+    if l.entries.is_empty() {
+        states::empty(ui, "This scenario has no scripts or globals. Its level runs with no script of its own");
+        return;
+    }
     let Some(e) = app.scripts.selected.and_then(|i| l.entry(i)) else {
         states::panel(ui, app, Panel::Inspector);
         return;
@@ -912,7 +940,7 @@ fn editor(
     key: &DraftKey,
     d: &mut Draft,
 ) -> bool {
-    let code_font = ui.push_font(fonts.code);
+    let code_font = ui.push_font_with_size(Some(fonts.code), theme::EDITOR_CODE_SIZE);
     let lh = ui.text_line_height();
     let pad = ui.clone_style().frame_padding();
     let lines = d.text.split('\n').count().max(1);
@@ -1098,10 +1126,10 @@ fn insert_picker(
     const POPUP: &str = "##script-insert";
     if controls::picker(ui, "Insert", "script-insert") {
         *pick = InsertPick { focus: true, ..InsertPick::default() };
-        ui.open_popup(POPUP);
+        crate::ui::controls::open_popup_below(ui, POPUP);
     }
     ui.set_item_tooltip("Search scripts, globals, builtins and names, and put one in at the cursor");
-    let Some(_popup) = ui.begin_popup(POPUP) else {
+    let Some(_popup) = crate::ui::controls::begin_popup_below(ui, POPUP) else {
         return;
     };
     let width = 460.0f32.min(ui.main_viewport().work_size()[0] * 0.8);

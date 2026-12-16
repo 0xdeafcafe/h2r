@@ -181,7 +181,7 @@ Speaker is on; otherwise the routed sounds play on the main output only.
 
 | Setting (`settings.toml`) | Row (Settings > Controls) | Variable | Values |
 |---|---|---|---|
-| `steam_pad.speaker` | Steam Pad Speaker | `H2_STEAM_SPEAKER` | on (default), off |
+| `steam_pad.speaker` | Steam Pad Speaker | `H2_STEAM_SPEAKER` | on, off (default) |
 | `steam_pad.sensitivity` | Trackpad Aim | `H2_STEAM_SENSITIVITY` | 1 to 10, default 5 |
 | `steam_pad.left_pad` | Left Trackpad | `H2_STEAM_LEFT_PAD` | `dpad` (default), `stick` |
 
@@ -215,9 +215,10 @@ Checks on hardware that no test makes:
    and walk with it.
 5. Take damage or fire for rumble: the left pad should buzz low, the right
    pad higher.
-6. With no DualSense attached and Controller Speaker on, the routed sounds
-   (shield, reload, pickups) should buzz the pads as tones, and still play
-   on the speakers. Turn Steam Pad Speaker off and the buzz should stop.
+6. With no DualSense attached, Controller Speaker on and Steam Pad Speaker
+   turned on (it is off by default), the routed sounds (shield, reload,
+   pickups) should buzz the pads as tones, and still play on the speakers.
+   Turn Steam Pad Speaker off and the buzz should stop.
 7. Repeat 1 and 3 through the wireless dongle, then over Bluetooth (BLE
    firmware).
 8. The 2026 controller: wired, puck and Bluetooth. Also check its d-pad and

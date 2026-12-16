@@ -130,6 +130,7 @@ pub fn item_kind(item: &Item) -> &'static str {
         ItemKind::MaterialLook => "Materials",
         ItemKind::Lightmap => "Lighting",
         ItemKind::Water => "Water",
+        ItemKind::Cinematic => "Cinematics",
         ItemKind::MapVariant => super::forge_variants::VARIANTS_KIND,
         _ => "Other",
     }
@@ -902,6 +903,7 @@ fn write_tag_item(
         replaces: None,
         was: None,
         like: None,
+        preset: None,
     };
     if check_source {
         let builder = ::workspace::builder(ItemKind::Tag).expect("registered tag builder");
@@ -992,7 +994,7 @@ impl App {
     pub(super) fn open_fields(&mut self, asset: &str, map: Option<&str>) {
         let key = match AssetId::parse(asset) {
             Ok(AssetId::Tag(key)) => key,
-            Ok(_) => return self.error(format!("{asset}: Open as fields is for a tag")),
+            Ok(_) => return self.error(format!("{asset}: Open as Tag data is for a tag")),
             Err(e) => return self.error(e),
         };
         if kinds::kind(key.group).editor == Editor::Scenario {
@@ -1010,6 +1012,9 @@ impl App {
         if self.find_doc(&self.doc_id(Doc::Tag(id))) == Some(Doc::Tag(id)) {
             self.fields_only.insert(id);
             self.focus_doc(Doc::Tag(id));
+            // The field panel in the work area and the header, under the
+            // selected tab, whatever lens the tag's link remembered.
+            self.bench_follows(Doc::Tag(id));
         }
     }
 
@@ -1045,7 +1050,7 @@ impl App {
             return self.open_doc(Doc::Map);
         }
         if self.browsing().is_some() {
-            return self.error("a browsed map's tags are read-only: open the map to open its tags");
+            return self.error("a browsed map's tags open in place in the Tags tool, not as tabs (tabs are the open map's tags): open the map to open its tags in tabs");
         }
         self.sync_tags();
         let text = format!("{}:{}", fourcc_text(key.group), key.path);
@@ -1057,8 +1062,20 @@ impl App {
                 // Open shows the tag in its group's editor again.
                 self.fields_only.remove(&id);
                 self.open_doc(Doc::Tag(id));
+                // The tab, the header and the work area name this tag.
+                self.bench_follows(Doc::Tag(id));
             }
             None => self.error(format!("{text} is not in the open scenario")),
+        }
+    }
+
+    /// An item with no editor of its own (a playlist fragment, a wave
+    /// set, a screen or HUD item): Open shows its package, where it is
+    /// listed, and says why, by the item's file rather than its key.
+    fn open_item_package(&mut self, package: &str, source: &str, why: &str) {
+        self.open_package_document(package);
+        if self.package_document.id() == Some(package) {
+            self.info(format!("{source}: {why}; its package {package} shows it"));
         }
     }
 
@@ -1068,9 +1085,10 @@ impl App {
     /// editor, a `variant` in the variant's settings, a `map-variant` as
     /// the Forge variant document, a `tag`, `bitmap`,
     /// `model`, `animation` or `sound` item the tag it adds, an `edits`
-    /// item the first tag its file names. A `playlist` item's fragment has
-    /// no editor (the Playlists tool opens a `multiplayer_hopper.dat`) and
-    /// is refused by name. Script and variant tabs carry the item's id.
+    /// item the first tag its file names. An item with no editor of its own (a
+    /// `playlist` item's fragment: the Playlists tool opens a
+    /// `multiplayer_hopper.dat`) opens its package and says why
+    /// ([`Self::open_item_package`]). Script and variant tabs carry the item's id.
     /// Items that open in a tag editor use `map` when supplied.
     fn open_item(&mut self, asset: &str, package: &str, n: usize, map: Option<&str>) {
         let set = read_set(&self.data_root());
@@ -1118,13 +1136,19 @@ impl App {
                     return self.error(format!("{asset}: the item names no source file"));
                 };
                 if source.ends_with(".firefight.json") {
-                    return self.error(format!(
-                        "{asset}: a wave set builds into the map and has no editor"
-                    ));
+                    return self.open_item_package(package, source, "a wave set builds into the map and has no editor of its own");
                 }
                 let file = std::path::PathBuf::from(dir).join(source);
-                if let Err(e) = self.rules.open_path(&file) {
-                    return self.error(format!("{asset}: {e}"));
+                // The script editor's one dirty check: a changed script
+                // waits on Save, Discard or Cancel, in front, before this
+                // one replaces it.
+                match self.rules_replace(super::rules_edit::Replacement::Path(file.clone())) {
+                    Err(e) => return self.error(format!("{asset}: {e}")),
+                    Ok(false) => {
+                        self.focus_doc(Doc::Rules);
+                        return self.info(format!("{asset}: waits on Save, Discard or Cancel for the open script"));
+                    }
+                    Ok(true) => {}
                 }
                 // `focus_doc` syncs the tabs (the script's tab opens),
                 // then the tab takes the item's id, which `doc_id`
@@ -1145,10 +1169,12 @@ impl App {
                 self.open_forge_item(&item_id, source, bytes.as_deref(), path);
             }
             ItemKind::Playlist => {
-                self.error(format!(
-                    "{asset}: a playlist item's fragment has no editor (the Playlists tool \
-                     opens a multiplayer_hopper.dat)"
-                ));
+                let source = item.source.clone().unwrap_or_else(|| item_id.clone());
+                self.open_item_package(
+                    package,
+                    &source,
+                    "a playlist fragment has no editor of its own (the Playlists tool opens a multiplayer_hopper.dat)",
+                );
             }
             ItemKind::Edits => {
                 let Some(source) = item.source.as_deref() else {
@@ -1188,7 +1214,8 @@ impl App {
                         .ok()
                         .and_then(|v| v.as_str().map(str::to_owned))
                         .unwrap_or_else(|| format!("{:?}", item.kind));
-                    self.error(format!("{asset}: a {kind} item has no editor yet"))
+                    let source = item.source.clone().unwrap_or_else(|| item_id.clone());
+                    self.open_item_package(package, &source, &format!("a {kind} item has no editor yet"))
                 }
             },
         }
@@ -1196,6 +1223,7 @@ impl App {
 }
 
 mod browse;
+pub mod camera_track;
 mod creation;
 mod drop;
 mod forge;
@@ -1206,4 +1234,4 @@ pub use forge::forge_items;
 pub use thumbs::{THUMB_EDGE, has_thumb, shrink};
 pub use browse::{Browse, BrowseMode, BrowseRow, BrowseView};
 pub use creation::CreateAsset;
-pub(crate) use creation::{NewTagDraft, NewTagScope, SourceAsset, SourceView, new_tag_path};
+pub(crate) use creation::{NewTagContext, NewTagDraft, NewTagScope, NewTagWritten, SourceAsset, SourceView, new_tag_offers, new_tag_path};

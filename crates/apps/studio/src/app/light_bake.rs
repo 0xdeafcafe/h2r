@@ -9,6 +9,7 @@
 //!       │                                        │ stdout/stderr lines (the job's log)
 //!       └─ BakeRun {job, map, ...}  <── parse ───┘ "baking at", "phases, memory", "baked in"
 //! success ──> reload outbox ──> Play: lighting.reload on the paired game ──> reload state
+//!             (the baked map only)            on another map: skipped (`LightBake::reload_refusal`)
 //!                                                      └─ answered: the run's `applied_ms`
 //! ```
 //!
@@ -23,6 +24,7 @@
 //! [`App::light_recipe_write`] refuse them, whoever asks.
 use std::path::PathBuf;
 
+use agent_proto::discover::MapMatch;
 use serde_json::{Value, json};
 
 use super::App;
@@ -89,6 +91,107 @@ pub struct BakeRun {
     /// When the paired game took the bundle (unix ms), once it answered
     /// the swap (`lighting.reload`); none with no game paired.
     pub applied_ms: Option<u64>,
+    /// Why its swap was not asked of the paired game: the game plays
+    /// another map, or none known (`Play::send_lighting_reload`).
+    pub reload_skipped: Option<String>,
+}
+
+/// How far a finished bake's lightmaps have got: on disk, on their way to
+/// the paired game, or in it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Landing {
+    /// The bundle is written; no game has it (none paired, or no answer).
+    Written,
+    /// Written; the paired game has been asked, or will be, and has not answered.
+    Waiting,
+    /// The paired game swapped the bundle in.
+    Applied,
+    /// Written; the paired game plays another map, and why.
+    Skipped(String),
+}
+
+/// Whether `a` and `b` name one map (case, path and `.map` ignored).
+pub fn same_map(a: &str, b: &str) -> bool {
+    MapMatch::of(Some(a), Some(b)) == MapMatch::Same
+}
+
+/// The Bake pane's progress line for a bake of `bake_map`, seen from the
+/// open map `open`: the bake's own progress when it is `open`'s, else it
+/// says which map bakes (`B is not baking · A is baking: Baking BSP 0 ...`).
+pub fn progress_line(open: &str, bake_map: &str, progress: &str) -> String {
+    if same_map(open, bake_map) {
+        progress.to_owned()
+    } else {
+        format!("{open} is not baking \u{b7} {bake_map} is baking: {progress}")
+    }
+}
+
+/// The Cancel button's text: it stops the bake of `bake_map` (a queue's
+/// whole queue), and names that map when it is not the open one.
+pub fn cancel_label(open: &str, bake_map: &str, queued: bool) -> String {
+    match (same_map(open, bake_map), queued) {
+        (true, false) => "Cancel".to_owned(),
+        (true, true) => "Cancel queue".to_owned(),
+        (false, false) => format!("Cancel {bake_map}'s bake"),
+        (false, true) => format!("Cancel queue ({bake_map} is baking)"),
+    }
+}
+
+/// Why Bake of `open` is off: its own bake runs, another map's does
+/// (`other`), or a queue has the GPU. `None` when it may start.
+pub fn bake_off_reason(open: &str, own_running: bool, other: Option<&str>, queued: bool) -> Option<String> {
+    if let Some(other) = other {
+        Some(format!("{other} is baking: cancel it or wait, then bake {open}"))
+    } else if queued {
+        Some("A bake queue is running".to_owned())
+    } else if own_running {
+        Some(format!("{open} is baking"))
+    } else {
+        None
+    }
+}
+
+/// The head line of a finished bake of `map`: the outcome with the map's
+/// name, and for a success where its lightmaps are (`landing`).
+pub fn result_head(map: &str, state: &str, error: Option<&str>, seconds: f64, landing: &Landing) -> String {
+    match (state, error) {
+        ("success", _) => {
+            let end = match landing {
+                Landing::Applied => "live in the game".to_owned(),
+                Landing::Waiting => "written, waiting for the game to reload".to_owned(),
+                Landing::Skipped(why) => format!("written, not live: {why}"),
+                Landing::Written => "written".to_owned(),
+            };
+            format!("Baked {map} in {seconds:.1} s \u{b7} {end}")
+        }
+        ("stopped", _) => format!("Cancelled {map} after {seconds:.1} s"),
+        (_, Some(e)) => format!("{map} failed: {e}"),
+        _ => format!("{map} failed (see Jobs)"),
+    }
+}
+
+impl BakeRun {
+    /// Where this bake's lightmaps are, once it has succeeded; `pending`
+    /// when the paired game's reload of it is queued or in flight.
+    pub fn landing(&self, pending: bool) -> Landing {
+        match (self.applied_ms, &self.reload_skipped) {
+            (Some(_), _) => Landing::Applied,
+            (None, Some(why)) => Landing::Skipped(why.clone()),
+            _ if pending || !self.settled => Landing::Waiting,
+            _ => Landing::Written,
+        }
+    }
+
+    /// The reload phase: `applied`, `skipped` (another map), `waiting`
+    /// (the bake runs) or `not_applied` (no game, or no answer yet).
+    pub fn reload_json(&self) -> Value {
+        match (self.applied_ms, &self.reload_skipped) {
+            (Some(at), _) => json!({"state": "applied", "at_ms": at}),
+            (None, Some(why)) => json!({"state": "skipped", "why": why}),
+            _ if !self.settled => json!({"state": "waiting"}),
+            _ => json!({"state": "not_applied"}),
+        }
+    }
 }
 
 /// Where the last `lighting.reload` of the paired game stands.
@@ -214,6 +317,17 @@ impl LightBake {
         self.runs.iter().find(|r| r.job == job)
     }
 
+    /// The newest bake of `map` (any map name form [`same_map`] equates).
+    pub fn run_for(&self, map: &str) -> Option<&BakeRun> {
+        self.runs.iter().rev().find(|r| same_map(&r.ask.map, map))
+    }
+
+    /// Where bake `job`'s lightmaps are (see [`Landing`]).
+    pub fn landing(&self, job: u64) -> Option<Landing> {
+        let pending = (self.reload_outbox && self.reload_for == Some(job)) || self.reload_inflight == Some(job);
+        self.run(job).map(|r| r.landing(pending))
+    }
+
     /// Recipe writes so far.
     pub fn recipe_saves(&self) -> u64 {
         self.recipe_saves
@@ -228,6 +342,27 @@ impl LightBake {
     pub fn recipe_saved(&mut self) {
         self.recipe_saves += 1;
         self.rebake_needed = true;
+    }
+
+    /// Why the paired game is not asked to reload bake `job`, or `None`
+    /// when it may be: a reload only applies to its own map. `game` is the
+    /// paired game's map; a reload not tied to a bake (`job` none) is sent.
+    pub fn reload_refusal(&self, job: Option<u64>, game: Option<&str>) -> Option<String> {
+        let map = self.run(job?)?.ask.map.as_str();
+        match (MapMatch::of(Some(map), game), game) {
+            (MapMatch::Same, _) => None,
+            (_, Some(game)) if !game.is_empty() => {
+                Some(format!("the bake is of {map}; the paired game plays {game}"))
+            }
+            _ => Some(format!("the bake is of {map}; the paired game's map is not known")),
+        }
+    }
+
+    /// Records that bake `job`'s reload was not asked, and why.
+    pub fn skip_reload(&mut self, job: u64, why: String) {
+        if let Some(run) = self.runs.iter_mut().find(|r| r.job == job) {
+            run.reload_skipped = Some(why);
+        }
     }
 }
 
@@ -388,6 +523,67 @@ pub fn parse_log<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<BspOutcome
     out
 }
 
+/// A bake's life as separate phases, read from its job's log
+/// (docs/apps/studio/light-bake-background.md, "A bake's phases"). Each
+/// is kept apart so a failure says where it happened: a bake that never
+/// started, one that panicked, one cleaned up after a stop, one that wrote
+/// its bundles, and the game's reload of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Phases {
+    /// The bake process started (unix ms): the job's `<label> started, pid
+    /// N` line (`jobs::task::ChildJob`).
+    pub started_ms: Option<u64>,
+    /// The first panic on stderr (unix ms, the panic line and its message).
+    /// Later stderr lines are the unwind's, not the cause.
+    pub panic: Option<(u64, String)>,
+    /// The job ended and its process was reaped (unix ms) and how:
+    /// `success`, `failed` or `stopped`.
+    pub cleanup: Option<(u64, String)>,
+    /// The bundles written.
+    pub output: Vec<PathBuf>,
+}
+
+/// The marker `jobs::task::ChildJob` logs once its process runs.
+pub const STARTED: &str = " started, pid ";
+
+impl Phases {
+    /// The phases of a job's log lines (`{at, stream, text}`) and its BSPs.
+    pub fn read(lines: &[Value], bsps: &[BspOutcome]) -> Phases {
+        let at = |l: &Value| l["at"].as_u64().unwrap_or(0);
+        let text = |l: &Value| l["text"].as_str().unwrap_or_default().to_owned();
+        let system = |l: &&Value| l["stream"] == "system";
+        let started_ms = lines.iter().filter(system).find(|l| text(l).contains(STARTED)).map(at);
+        let stderr: Vec<&Value> = lines.iter().filter(|l| l["stream"] == "stderr").collect();
+        let panic = stderr.iter().position(|l| text(l).contains("panicked at")).map(|i| {
+            let line = text(stderr[i]);
+            // Rust writes the message on the next line when the location
+            // ends with a colon.
+            let message = match stderr.get(i + 1) {
+                Some(next) if line.trim_end().ends_with(':') => format!("{} {}", line.trim_end(), text(next)),
+                _ => line,
+            };
+            (at(stderr[i]), message)
+        });
+        let cleanup = lines
+            .iter()
+            .filter(system)
+            .rfind(|l| matches!(l["text"].as_str(), Some("success" | "failed" | "stopped")))
+            .map(|l| (at(l), text(l)));
+        let output = bsps.iter().filter_map(|b| b.bundle.clone()).collect();
+        Phases { started_ms, panic, cleanup, output }
+    }
+
+    pub fn json(&self, run: &BakeRun) -> Value {
+        json!({
+            "started_ms": self.started_ms,
+            "panic": self.panic.as_ref().map(|(at, text)| json!({"at_ms": at, "text": text})),
+            "cleanup": self.cleanup.as_ref().map(|(at, how)| json!({"at_ms": at, "how": how})),
+            "output": self.output,
+            "reload": run.reload_json(),
+        })
+    }
+}
+
 /// A bake's job as `lighting.bake.result` reads it.
 #[derive(Clone, Debug)]
 pub struct BakeStatus {
@@ -401,6 +597,8 @@ pub struct BakeStatus {
     /// Why it failed: the job's error line, else its last stderr line.
     pub error: Option<String>,
     pub log_path: Option<String>,
+    /// Start, first panic, cleanup and output, apart.
+    pub phases: Phases,
 }
 
 impl BakeStatus {
@@ -429,6 +627,7 @@ impl BakeStatus {
             "reload": reload.json(),
             "applied": run.applied_ms.is_some(),
             "applied_at_ms": run.applied_ms,
+            "lifecycle": self.phases.json(run),
         })
     }
 
@@ -509,8 +708,16 @@ impl App {
         }
         let job = self.start_job(BAKE_LIGHTMAPS, &params)?;
         let recipe_saves = self.light_bake.recipe_saves;
-        self.light_bake.runs.push(BakeRun { job, ask, recipe_saves, settled: false, applied_ms: None });
+        self.light_bake.runs.push(BakeRun { job, ask, recipe_saves, settled: false, applied_ms: None, reload_skipped: None });
         Ok(job)
+    }
+
+    /// The bake in flight, of whichever map: the map it bakes and its
+    /// status. `None` when none runs (a queue between two maps has none).
+    pub fn light_bake_active(&self) -> Option<(String, BakeStatus)> {
+        let run = self.light_bake.running_job().and_then(|job| self.light_bake.run(job))?;
+        let status = self.light_bake_status(run.job).ok().filter(|s| !s.done)?;
+        Some((run.ask.map.clone(), status))
     }
 
     /// The user's Cancel: stops bake `job`'s process (`job.stop`) and
@@ -571,14 +778,19 @@ impl App {
             }
         }
         let failed = matches!(state.as_str(), "failed" | "stopped") || bsps.iter().any(|b| b.state == "failed");
+        let phases = Phases::read(&lines, &bsps);
         let error = failed.then(|| {
+            // The first panic is the cause; stderr after it is the unwind's.
+            if let Some((_, panic)) = &phases.panic {
+                return panic.clone();
+            }
             let system = lines
                 .iter()
                 .filter(|l| l["stream"] == "system")
                 .filter_map(|l| l["text"].as_str())
                 .filter_map(|t| t.strip_prefix("error: "))
-                .last();
-            let stderr = lines.iter().filter(|l| l["stream"] == "stderr").filter_map(|l| l["text"].as_str()).last();
+                .next_back();
+            let stderr = lines.iter().filter(|l| l["stream"] == "stderr").filter_map(|l| l["text"].as_str()).next_back();
             match (stderr, system) {
                 (Some(e), _) if !e.trim().is_empty() => e.to_owned(),
                 (_, Some(e)) => e.to_owned(),
@@ -594,6 +806,7 @@ impl App {
             seconds: end.saturating_sub(started) as f64 / 1000.0,
             bsps,
             error,
+            phases,
             log_path: summary["log_path"].as_str().map(str::to_owned),
         })
     }
@@ -646,7 +859,8 @@ impl App {
             }
             self.light_bake.reload_outbox = true;
             self.light_bake.reload_for = Some(job);
-            studio_retake = true;
+            // A bake of another map leaves the open level's World as it is.
+            studio_retake |= MapMatch::of(Some(map.as_str()), self.loaded_map()) == MapMatch::Same;
         }
         // Studio's own World view takes the new bundle too, as the game's
         // world reload does (docs/apps/studio/frame.md, "One World").

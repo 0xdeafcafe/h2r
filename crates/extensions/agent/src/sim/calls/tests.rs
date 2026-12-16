@@ -210,8 +210,135 @@ fn a_teleport_the_placement_refuses_is_an_error_and_nothing_turns() {
         },
         |_, _| al(0),
     );
-    assert!(out.unwrap_err().message.contains("0x14e970"));
+    let why = out.unwrap_err().message;
+    assert!(why.contains("0x14e970") && why.contains("kept the unit"), "{why}");
     assert_eq!(calls.len(), 1, "no turn after a refused placement");
+}
+
+#[test]
+fn a_refused_placement_that_took_the_unit_gives_it_back_where_it_stood() {
+    const GLOBALS: u32 = 0x8050_0000;
+    let mut w = world();
+    let global = guest_layout::global::PLAYER_GLOBALS.base;
+    w.g.map(global, 4).put_u32(global, GLOBALS);
+    w.g.map(GLOBALS, 0x100)
+        .put_u8(GLOBALS + 4, 0)
+        .put_u8(GLOBALS + 5, 1)
+        .put_u32(GLOBALS + 0xac, u32::MAX);
+    let p = guest_layout::view::players::array(&w.g)
+        .unwrap()
+        .unwrap()
+        .get(&w.g, guest_layout::handle::DatumHandle(w.player))
+        .unwrap()
+        .unwrap();
+    w.g.put_u32(p.addr + 0x30, u32::MAX);
+    Body::at(UNIT_BODY).set_position(&mut w.g, [1.0, 2.0, 3.0]).unwrap();
+    let (player, unit) = (w.player, w.unit);
+    let (out, calls, g) = one(
+        w,
+        Call::Teleport {
+            player,
+            pos: Some([50.0, 60.0, 70.0]),
+            facing: Some([0.0, 1.0, 0.0]),
+            exact: false,
+        },
+        |c, m| {
+            match c.target {
+                // 0x14e200 moved the unit, then refused and 0x14ee20 took
+                // it from the player for the next spawn.
+                addr::PLAYER_PLACE_NEAR => {
+                    Body::at(UNIT_BODY).set_position(m, [50.0, 60.0, 70.0]).unwrap();
+                    p.set_unit(m, None).unwrap();
+                    m.set_u32(p.addr + 0x30, unit).unwrap();
+                    m.set_u32(GLOBALS + 0xac, unit).unwrap();
+                    m.set_u8(GLOBALS + 5, 0).unwrap();
+                    return al(0);
+                }
+                addr::OBJECT_SET_POSITION => {
+                    let at = vec3(m, c.eax.unwrap());
+                    Body::at(UNIT_BODY).set_position(m, at).unwrap();
+                }
+                addr::PLAYER_SET_UNIT => {
+                    p.set_unit(m, guest_layout::handle::DatumHandle::from_raw(c.ebx.unwrap()))
+                        .unwrap();
+                }
+                _ => {}
+            }
+            Regs::default()
+        },
+    );
+    let why = out.unwrap_err().message;
+    assert!(why.contains("no room") && why.contains("back where it was"), "{why}");
+    let targets: Vec<u32> = calls.iter().map(|c| c.target).collect();
+    assert_eq!(
+        targets,
+        [
+            addr::PLAYER_PLACE_NEAR,
+            addr::OBJECT_SET_POSITION,
+            place_near::OBJECT_SET_HIDDEN,
+            place_near::OBJECT_ACTIVATE,
+            addr::PLAYER_SET_UNIT,
+        ],
+        "the spawn's give-back, and no turn"
+    );
+    // Its own position, forward and up, as the spawn passes them.
+    assert_eq!(vec3(&g, calls[1].ecx.unwrap()), [1.0, 0.0, 0.0]);
+    assert_eq!(calls[1].args, vec![unit, 0, 0]);
+    assert_eq!((calls[2].eax, calls[2].args.clone()), (Some(unit), vec![0]), "shown");
+    assert_eq!(calls[3].edi, Some(unit));
+    assert_eq!((calls[4].ebx, calls[4].args.clone()), (Some(unit), vec![player]));
+    assert_eq!(Body::at(UNIT_BODY).position(&g).unwrap(), [1.0, 2.0, 3.0]);
+    assert_eq!(p.unit(&g).unwrap().map(|h| h.raw()), Some(unit));
+    assert_eq!(g.u32(p.addr + 0x30).unwrap(), u32::MAX);
+    assert_eq!(g.u32(GLOBALS + 0xac).unwrap(), u32::MAX);
+    assert_eq!(g.u8(GLOBALS + 5).unwrap(), 1);
+}
+
+#[test]
+fn a_point_in_a_switch_volume_out_of_the_loaded_bsp_is_refused_before_any_call() {
+    const SCENARIO: u32 = 0x8060_0000;
+    const VOLUMES: u32 = 0x8061_0000;
+    const SWITCHES: u32 = 0x8062_0000;
+    let scenario_world = |loaded: u16| {
+        let mut w = world();
+        w.g.put_u32(guest_layout::points::SCENARIO.base, SCENARIO)
+            .put_u32(SCENARIO + 0x108, 1)
+            .put_u32(SCENARIO + 0x10c, VOLUMES)
+            .put_u32(SCENARIO + 0x130, 1)
+            .put_u32(SCENARIO + 0x134, SWITCHES)
+            .put(VOLUMES, &[0; 0x44])
+            .put_u16(VOLUMES + 4, 0xffff)
+            // Switch 0: volume 0, BSP 0 to BSP 1.
+            .put_u16(SWITCHES, 0)
+            .put_u16(SWITCHES + 2, 0)
+            .put_u16(SWITCHES + 4, 1)
+            .put_u16(addr::LOADED_STRUCTURE_BSP, loaded);
+        for (at, v) in [(0xc, [1.0, 0.0, 0.0]), (0x18, [0.0, 0.0, 1.0]), (0x30, [10.0; 3])] {
+            for (k, c) in v.into_iter().enumerate() {
+                w.g.put_f32(VOLUMES + at + 4 * k as u32, c);
+            }
+        }
+        w
+    };
+    let teleport = |w: &World| Call::Teleport {
+        player: w.player,
+        pos: Some([5.0, 5.0, 5.0]),
+        facing: None,
+        exact: false,
+    };
+    let w = scenario_world(0);
+    let call = teleport(&w);
+    let (out, calls, _) = one(w, call, |_, _| al(1));
+    let why = out.unwrap_err().message;
+    assert!(why.contains("trigger volume") && why.contains("BSP 0 to BSP 1"), "{why}");
+    assert!(why.contains("sim.bsp.switch {\"bsp\":1}") && why.contains("not moved"), "{why}");
+    assert!(calls.is_empty(), "nothing changed");
+    // With BSP 1 loaded the switch leaves another BSP: the game places.
+    let w = scenario_world(1);
+    let call = teleport(&w);
+    let (out, calls, _) = one(w, call, |_, _| al(1));
+    assert!(out.is_ok());
+    assert_eq!(calls[0].target, addr::PLAYER_PLACE_NEAR);
 }
 
 #[test]
@@ -1020,6 +1147,37 @@ fn a_reload_preflights_the_whole_pending_destination_before_reserving() {
 }
 
 #[test]
+fn local_start_rechecks_the_lobby_and_owns_the_map_until_its_ticket_drops() {
+    for (pending, same_lobby) in [(0, true), (1, true), (0, false)] {
+        let (mut world, options) = reload_world();
+        let q = shared();
+        lock(&q).arm();
+        let Call::QueueGame { steps } = replay_options(options.clone()) else { unreachable!() };
+        let request = queue_local_game(&q, steps, move |_| {
+            assert_eq!(pending, 0, "a pending transition must reject before checking the lobby");
+            same_lobby.then_some(()).ok_or("selection changed".into())
+        }).unwrap();
+        world.g.put_u8(OPTIONS_PENDING, pending);
+        assert!(submit(&q, replay_options(options.clone())).is_err());
+        assert!(queue_reload(&q, options.clone(), None).is_err());
+        let (cx, mut future) = queued_future(&q, world.g, SCRATCH, &Arc::new(AtomicBool::new(false)));
+        let accepted = pending == 0 && same_lobby;
+        if accepted {
+            expect_guest_call(&mut future, &cx, guest_layout::points::OPTIONS_QUEUE.base);
+            guest_layout::entry::resume(&cx, Regs::default());
+        }
+        expect_guest_call(&mut future, &cx, guest_layout::points::GAME_TICK.base);
+        assert_eq!(request.outcome().unwrap().is_ok(), accepted);
+        assert!(lock(&q).live().is_some(), "the DVD source is still mounted");
+        assert!(submit(&q, replay_options(options.clone())).is_err());
+        assert!(submit(&q, Call::QueueGame { steps: vec![] }).is_ok(), "menu calls stay usable");
+        drop(request);
+        assert!(lock(&q).live().is_none());
+        assert!(submit(&q, replay_options(options)).is_ok());
+    }
+}
+
+#[test]
 fn ordinary_game_queues_keep_retails_pending_transition_rules() {
     let (mut world, options) = reload_world();
     world.g.put_u8(OPTIONS_PENDING, 1);
@@ -1800,6 +1958,73 @@ fn a_sound_is_started_at_the_units_head_marker_as_a_dialogue_line_is() {
         calls[0].args[1..],
         [u32::MAX, 0xe400_0040, 1.0f32.to_bits(), 0]
     );
+}
+
+/// A vehicle body in the world's objects array.
+fn push_vehicle(w: &mut World) -> DatumHandle {
+    const VEHICLE_BODY: u32 = 0x8030_0000;
+    let objects = objects::array(&w.g).unwrap().unwrap();
+    let (vehicle, header) = fake::push(&mut w.g, &objects);
+    header.set_kind(&mut w.g, objects::VEHICLE).unwrap();
+    header.set_body(&mut w.g, VEHICLE_BODY).unwrap();
+    w.g.map(VEHICLE_BODY, 0x400);
+    vehicle
+}
+
+#[test]
+fn a_unit_is_seated_by_the_seat_entry_with_the_vehicle_in_ebx_and_the_seat_label() {
+    const LABEL: u32 = 0x0800_0123;
+    for accept in [false, true] {
+        let mut w = world();
+        let vehicle = push_vehicle(&mut w);
+        let unit = w.unit;
+        let (out, calls, _) = one(
+            w,
+            Call::UnitEnter { unit, vehicle: vehicle.raw(), seat: Some(LABEL) },
+            |c, m| {
+                assert_eq!(c.target, guest_layout::points::UNIT_ENTER_VEHICLE.base);
+                if accept {
+                    body_of(m, unit).unwrap().set_parent(m, Some(vehicle)).unwrap();
+                }
+                Regs::default()
+            },
+        );
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].ebx, Some(vehicle.raw()));
+        assert_eq!(calls[0].args, [unit, LABEL]);
+        if accept {
+            let seated = out.unwrap();
+            assert_eq!(seated["seat"], hex(LABEL));
+            assert_eq!(seated["vehicle"], hex(vehicle.raw()));
+        } else {
+            // The routine says nothing when it seats no one: the parent does.
+            assert!(out.unwrap_err().message.contains("seated no one"));
+        }
+    }
+}
+
+#[test]
+fn a_seat_entry_for_a_gone_unit_or_vehicle_or_a_seatless_vehicle_makes_no_guest_call() {
+    let mut w = world();
+    let vehicle = push_vehicle(&mut w);
+    let unit = w.unit;
+    // No seat asked, and the vehicle's tag has no seats block to read one from.
+    let (out, calls, _) = one(
+        w,
+        Call::UnitEnter { unit, vehicle: vehicle.raw(), seat: None },
+        |_, _| Regs::default(),
+    );
+    assert!(out.unwrap_err().message.contains("no seats"));
+    assert!(calls.is_empty());
+    let w = world();
+    let unit = w.unit;
+    let (out, calls, _) = one(
+        w,
+        Call::UnitEnter { unit, vehicle: 0x1234_5678, seat: Some(1) },
+        |_, _| Regs::default(),
+    );
+    assert!(out.unwrap_err().message.contains("vehicle is gone"));
+    assert!(calls.is_empty());
 }
 
 #[test]

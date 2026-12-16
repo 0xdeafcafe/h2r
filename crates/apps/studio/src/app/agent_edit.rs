@@ -224,7 +224,7 @@ pub struct RequestView {
 pub fn stale_reason(asked: &EditContext, map: Option<&str>, package: Option<&str>) -> Option<String> {
     if map != Some(asked.map.as_str()) {
         return Some(format!(
-            "Studio has {} open now; the request is about map {}",
+            "ick has {} open now; the request is about map {}",
             map.map_or_else(|| "no map".to_owned(), |m| format!("map {m}")),
             asked.map
         ));
@@ -232,7 +232,7 @@ pub fn stale_reason(asked: &EditContext, map: Option<&str>, package: Option<&str
     if package != asked.package.as_deref() {
         let name = |p: Option<&str>| p.map_or_else(|| "no package".to_owned(), |p| format!("package {p}"));
         return Some(format!(
-            "Studio edits {} now; the request is for {}",
+            "ick edits {} now; the request is for {}",
             name(package),
             name(asked.package.as_deref())
         ));
@@ -246,10 +246,12 @@ fn inspection(method: &str) -> bool {
     matches!(method,
         m::STATUS | m::METHODS | m::LOG | m::SHELL_TABS | m::SHELL_STATE | m::SHELL_FRONT
         | m::PROJECT_READ | m::PACKAGE_LIST | m::PACKAGE_READ | m::PACKAGE_DIFF | m::PACKAGE_STACK
-        | m::PATCHES_LIST | m::DOC_LIST | m::DOC_DIFF | m::TAG_READ | m::TAG_FIELDS
+        | m::CHANGE_LIST | m::CHANGE_READ
+        | m::PATCHES_LIST | m::DOC_LIST | m::DOC_DIFF | m::TAG_READ | m::TAG_DATA
         | m::TAG_FIND | m::TAG_LIST | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
         | m::TAG_BYTES | m::TAG_ELEMENTS | m::TAG_TREE | m::TAG_REFS | m::TAG_KINDS
-        | m::TAG_USES | m::TAG_REFERENCE | m::TAG_RESOURCES | m::TAG_COLOURS
+        | m::TAG_USES | m::TAG_REFERENCE | m::TAG_RESOURCES | m::TAG_COLOURS | m::TAG_TABLE
+        | m::TAG_CHANGES | m::TAG_OWNERS | m::TAG_CHECKPOINT_LIST
         | m::FUNCTION_READ | m::FUNCTION_SAMPLE | m::FX_READ | m::SHADER_READ | m::SOUND_READ
         | m::SCENARIO_LIST | m::SCENARIO_BLOCKS | m::SCENARIO_GET | m::CHECK_RUN
         | m::ENCOUNTERS_LIST | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_SELECT
@@ -268,6 +270,8 @@ fn is_edit(method: &str) -> bool {
             | m::TAG_BLOCK_INSERT
             | m::TAG_BLOCK_CLEAR
             | m::TAG_BLOCK_MOVE
+            | m::TAG_CHECKPOINT_ADD
+            | m::TAG_CHECKPOINT_RESTORE
             | m::ENCOUNTERS_EDIT
 
     )
@@ -276,7 +280,7 @@ fn is_edit(method: &str) -> bool {
 /// The methods that write the map or package to disk: the owner's while a
 /// request waits for review.
 fn is_save(method: &str) -> bool {
-    matches!(method, m::DOC_SAVE | m::DOC_SAVE_AS)
+    matches!(method, m::DOC_SAVE | m::DOC_SAVE_AS | m::TAG_SAVE | m::TAG_COPY_CHANGES)
 }
 
 /// Whether a call stays inside `subject`; why not. A tag named by an id is
@@ -603,7 +607,7 @@ impl App {
             // The call's steps are the newest: take exactly them back.
             self.tags.rollback(steps.len() - new.len());
             self.push_tag_patches();
-            let message = format!("{method} changed a tag outside the request; Studio undid it");
+            let message = format!("{method} changed a tag outside the request; ick undid it");
             if let Some(req) = self.agent_edits.get_mut(w.request) {
                 req.refused.push(message.clone());
             }
@@ -672,7 +676,7 @@ impl App {
     pub fn agent_group(&mut self, id: u64) -> Result<String, String> {
         let req = self.agent_edits.get(id).ok_or_else(|| format!("no agent request #{id}"))?;
         if req.tag.is_none() {
-            return Err("a squad's edits are steps of the map's own undo: Studio does not group them".to_owned());
+            return Err("a squad's edits are steps of the map's own undo: ick does not group them".to_owned());
         }
         self.agent_fresh(&req.scope, req.tag)?;
         let label = format!("Agent #{id}: {}", short(&Value::String(req.request.clone())));

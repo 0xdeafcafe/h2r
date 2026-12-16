@@ -1,5 +1,5 @@
 //! The field registry: every byte of every group's root and block elements
-//! as a labelled, typed field, for editors (`h2-editor`'s tag editor).
+//! as a labelled, typed field, for editors (`h2studio`'s tag editor).
 //!
 //! Two sources merge here:
 //!
@@ -93,6 +93,9 @@ pub struct Field {
     pub axes: Vec<String>,
     /// The definition's `view=`: how a rich editor shows the field.
     pub view: Option<FieldView>,
+    /// The definition's `min=`, `max=`, `step=`, in the unit the field is
+    /// shown in (degrees for an angle).
+    pub range: Option<defs::Range>,
 }
 
 impl Field {
@@ -666,6 +669,7 @@ fn merge(
                 reserved: f.reserved,
                 axes: f.axes.clone(),
                 view: f.view,
+                range: f.range,
             });
         }
     }
@@ -711,6 +715,7 @@ fn merge(
                 reserved: false,
                 axes: Vec::new(),
                 view: None,
+                range: None,
             },
         );
     }
@@ -790,6 +795,7 @@ fn fill(out: &mut Vec<Field>, mut lo: u32, hi: u32) {
             reserved: false,
             axes: Vec::new(),
             view: None,
+            range: None,
         });
         lo += len;
     }

@@ -26,7 +26,7 @@ use crate::viewport::Gpu;
 mod checks;
 mod edit;
 mod pose;
-mod skeleton;
+pub(crate) mod skeleton;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Clip {
@@ -94,6 +94,11 @@ pub struct AnimUi {
     checks: checks::Checks,
     /// The selected model's rest pose for this graph, by graph and model.
     rest: Option<(GraphKey, usize, RestPose)>,
+    /// The Animations element the navigation last named (`animations[n]`)
+    /// and the clip last sent to it: each side follows a change on the
+    /// other once and never fights it.
+    nav_clip: Option<usize>,
+    sent_clip: Option<usize>,
 }
 
 type RestPose = Result<Option<(String, Vec<NodeDefault>)>, AnimError>;
@@ -121,6 +126,8 @@ impl Default for AnimUi {
             inspector: Default::default(),
             checks: Default::default(),
             rest: None,
+            nav_clip: None,
+            sent_clip: None,
         }
     }
 }
@@ -158,7 +165,7 @@ pub fn window(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi) {
         .then(|| app.shown_tags().selected)
         .flatten()
         .and_then(|id| {
-            // A tab opened as fields shows the field panel alone.
+            // A tab opened as Tag data shows the field panel alone.
             if app.as_fields(id) {
                 return None;
             }
@@ -198,6 +205,9 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
         st.model = 0;
         st.clip_query.clear();
         st.read = None;
+        st.nav_clip = None;
+        // The clip a graph opens on is not a pick: it names no element.
+        st.sent_clip = Some(0);
     }
     let info = match st.info.as_ref().map(|i| &i.1) {
         Some(Ok(info)) => info.clone(),
@@ -210,7 +220,30 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, id: TagId) {
         }
         None => return,
     };
+    // The Animations table's element is the clip, both ways: an element
+    // the navigation names picks its clip, and a clip picked here names
+    // its element.
+    let location = app.nav_location();
+    let named = location.path.as_deref().and_then(clip_of_path).filter(|_| location.tag() == Some(id));
+    if named != st.nav_clip {
+        st.nav_clip = named;
+        if let Some(i) = named
+            && let Some(a) = info.animations.get(i)
+            && st.clip != Clip::Retail(i)
+        {
+            st.pick(Clip::Retail(i), a.kind == "overlay", &info);
+            st.sent_clip = Some(i);
+        }
+    }
     picker(ui, app, st, id, &info);
+    if let Clip::Retail(i) = st.clip
+        && st.sent_clip != Some(i)
+        && st.nav_clip != Some(i)
+    {
+        st.sent_clip = Some(i);
+        st.nav_clip = Some(i);
+        app.dispatch(crate::app::Action::Navigate(crate::app::NavAction::Go { tag: id, path: Some(clip_path(i)), element: None }));
+    }
     let (doc, source) = match st.clip {
         Clip::Draft(doc) => (Some(doc), None),
         Clip::Retail(index) => {
@@ -546,6 +579,11 @@ fn shortcuts(ui: &Ui, st: &mut AnimUi, clip: &mut AnimDoc, cx: &pose::Context, c
 }
 
 fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) {
+    // Review in the unsaved-edits list: the draft it named, picked.
+    if let Some((id, retail)) = app.anim_take_review(tag) {
+        let overlay = app.anim_doc_info(id).is_ok_and(|row| row.kind == "overlay");
+        st.pick(retail.map_or(Clip::Draft(id), Clip::Retail), overlay, info);
+    }
     let drafts = app.anim_docs(tag);
     let title = match st.clip {
         Clip::Retail(index) => info.animations.get(index).map(|row| row.name.as_str()),
@@ -634,14 +672,16 @@ fn create_clip(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimI
         made = Some(app.anim_new(tag, &st.name, st.new_frames.max(0) as usize));
     }
     ui.same_line();
-    let duplicate_enabled = match st.clip {
-        Clip::Draft(_) => true,
-        Clip::Retail(index) => info
-            .animations
-            .get(index)
-            .is_some_and(|a| !a.aim_grid && a.error.is_none()),
+    let duplicate_why = match st.clip {
+        Clip::Draft(_) => None,
+        Clip::Retail(index) => match info.animations.get(index) {
+            Some(a) if a.aim_grid => Some("An aim grid cannot be duplicated"),
+            Some(a) if a.error.is_some() => Some("This animation has an error, so it cannot be duplicated"),
+            Some(_) => None,
+            None => Some("Pick an animation first"),
+        },
     };
-    let disabled = ui.begin_disabled_with_cond(!duplicate_enabled);
+    let disabled = theme::off(ui, duplicate_why);
     if controls::action(ui, "Duplicate", "anim-duplicate") {
         made = Some(match st.clip {
             Clip::Draft(id) => app.anim_duplicate_doc(id, &st.name),
@@ -653,9 +693,9 @@ fn create_clip(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimI
     drop(disabled);
     ui.same_line();
     if controls::action(ui, "Retarget from…", "anim-retarget") {
-        ui.open_popup("##anim-retarget-from");
+        crate::ui::controls::open_popup_below(ui, "##anim-retarget-from");
     }
-    if let Some(_popup) = ui.begin_popup("##anim-retarget-from") {
+    if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "##anim-retarget-from") {
         made = retarget_picker(ui, app, st, tag, info).or(made);
     }
     match made {
@@ -775,31 +815,11 @@ fn step_button(ui: &Ui, id: &str, glyph: &str, tip: &str) -> bool {
     theme::icon_button(ui, glyph, id, tip, false)
 }
 
-/// The scrub bar: a 4 pt `INPUT` track, the played part `ACCENT`, a 10 pt
-/// round `TEXT` grab. Returns the frame dragged to.
+/// The scrub bar (`controls::scrub_bar`), a tick a frame: the frame
+/// dragged to.
 fn scrub_bar(ui: &Ui, id: &str, at: f32, last: f32, width: f32) -> Option<f32> {
-    let h = theme::control_h();
-    ui.invisible_button(id, [width.max(40.0), h]);
-    // The knob is 5 pt out from its centre: the track stops 5 pt short of
-    // each side so the knob stays inside the item.
-    let [x, y] = ui.item_rect_min();
-    let (x, w) = (x + 5.0, (ui.item_rect_size()[0] - 10.0).max(1.0));
-    let cy = y + h * 0.5;
-    let frac = if last > 0.0 { (at / last).clamp(0.0, 1.0) } else { 0.0 };
-    let dl = ui.get_window_draw_list();
-    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::INPUT)
-        .rounding(2.0)
-        .filled(true)
-        .build();
-    dl.add_rect([x, cy - 2.0], [x + w * frac, cy + 2.0], theme::ACCENT)
-        .rounding(2.0)
-        .filled(true)
-        .build();
-    dl.add_circle([x + w * frac, cy], 5.0, theme::TEXT).filled(true).build();
-    (ui.is_item_active() && last > 0.0).then(|| {
-        let f = ((ui.io().mouse_pos()[0] - x) / w).clamp(0.0, 1.0);
-        (f * last).round()
-    })
+    let s = controls::Scrub { length: last, position: at, ticks: Some(1.0), ..Default::default() };
+    controls::scrub_bar(ui, id, s, width).map(f32::round)
 }
 
 fn transport(ui: &Ui, st: &mut AnimUi, frames: usize, aim_grid: bool) {
@@ -852,7 +872,7 @@ fn transport(ui: &Ui, st: &mut AnimUi, frames: usize, aim_grid: bool) {
     let spacing = ui.clone_style().item_spacing()[0];
     if let Some(f) = scrub_bar(
         ui,
-        "##anim-scrub",
+        "anim-scrub",
         st.transport.frame,
         frames.saturating_sub(1) as f32,
         ui.content_region_avail()[0] - caption_w - spacing,
@@ -1103,7 +1123,7 @@ fn gizmo(
 
 /// The world matrix has only rigid transforms and uniform scale. Invert the
 /// parent basis directly so a gizmo edits the child in its own local space.
-fn parent_local(world: [f32; 16], parent: Option<Mat4>) -> Result<[f32; 16], String> {
+pub(crate) fn parent_local(world: [f32; 16], parent: Option<Mat4>) -> Result<[f32; 16], String> {
     let Some(parent) = parent else {
         return Ok(world);
     };
@@ -1192,12 +1212,37 @@ pub(crate) fn key_gizmo(
     doc.set_key_during_gesture(node, kind, frame, value, None, gesture)
 }
 
+/// The Animations element a field path is in: `animations[12]` and
+/// `animations[12].name` are clip 12.
+fn clip_of_path(path: &str) -> Option<usize> {
+    let rest = path.strip_prefix("animations[")?;
+    let (n, _) = rest.split_once(']')?;
+    n.parse().ok()
+}
+
+/// The Animations element of clip `i`.
+fn clip_path(i: usize) -> String {
+    format!("animations[{i}]")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use anim_edit::{Node, angles_to_rotation};
     use tags::anim_keys::distance;
     use tags::anim_sample::NodeTransform;
+
+    /// The Motion lens's clip and the Animations table's element name
+    /// each other: a path in element n is clip n, and clip n is that element.
+    #[test]
+    fn a_clip_and_its_animations_element_name_each_other() {
+        assert_eq!(clip_of_path("animations[12]"), Some(12));
+        assert_eq!(clip_of_path("animations[892].weight"), Some(892));
+        assert_eq!(clip_of_path(&clip_path(7)), Some(7));
+        assert_eq!(clip_of_path("modes[0].classes[1]"), None);
+        assert_eq!(clip_of_path("animations"), None);
+        assert_eq!(clip_of_path("animations[x]"), None);
+    }
 
     #[test]
     fn rig_reserves_the_timeline_and_shares_the_side_on_laptops() {

@@ -6,7 +6,7 @@
 //! `game.status` and `game.snapshot` look at it; `game.status` answers the
 //! one session (`play::session`). `game.start` and `game.stop` start and
 //! end the game Studio launched (`h2 play --editor`) as a request the
-//! window or `h2-editor --serve` takes once a frame; `game.stop` is refused
+//! window or `h2studio --serve` takes once a frame; `game.stop` is refused
 //! for a game Studio did not start. `game.camera` places the launched
 //! game's camera (`play::camera`). The link half (list, connect, play, edit,
 //! control, settings) is [`super::game_link`].
@@ -33,17 +33,17 @@ use crate::play::picture::State;
 #[derive(Default)]
 pub struct Game;
 
-const METHODS_DEFS: [(&str, &str, &str, &str, &str); 7] = [
+const METHODS_DEFS: [(&str, &str, &str, &str, &str); 9] = [
     (
         m::GAME_STATUS,
-        "The one game session: instance, origin (launched by Studio, or connected), lifecycle rights, access (edit or view), endpoint, map, tick and placement, with the link's state, edit permissions and issues, the picture's state, size, rate, age, dropped frames and tick lag, and how the own game last exited with the restarts after it. Reading it takes the newest frame. Needs the window or --serve for the link fields",
+        "The one game session: instance, origin (launched by ick, or connected), lifecycle rights, access (edit or view), endpoint, map, tick and placement, with the link's state, edit permissions and issues, the picture's state, size, rate, age, dropped frames and tick lag, and how the own game last exited with the restarts after it, and what the World draws over itself (recovery: starting, restarting, reconnecting, lost, crashed or failed). Reading it takes the newest frame. Needs the window or --serve for the link fields",
         "{}",
-        r#"{"session":"{instance,origin:launched|connected,endpoint,pid,rights:{stop,replace_map,edit_at_start},access:edit|view,state,map,tick,placement}|null","state":"off|connecting|reconnecting|connected|lost","why":"string|null","socket":"string|null","map":"string|null","phase":"string|null","paused":"boolean|null","tick":"integer|null","matches":"same|different|unknown","open_map":"string|null","live_edits":"boolean","edits_blocked":"string|null","games":"integer","ask":"send|load|null","prompt":"integer|null","playtest_busy":"boolean","link":"{state,text,why,issues,unavailable?,elapsed_ms?}|null","camera":"player|free|editor","placement":"docked|window","launched":"{state,map?,socket?,editor?,forge?,walkthrough?}","h2":"{path,skipped:[string]}|null (the h2 Studio runs for jobs, and the dangling h2 links it passed over)","picture":"{state,why?,transport:surface|ring,fell_back,size,asked_fps,frames,dropped,dropped_per_s,measuring,fps,age_ms,tick,tick_lag,events,stream}|null","exited":"{code,signal,why,log,restarts}|null (how Studio's own game last ended when Studio did not end it)","restarts":"integer (times in a row the game at rest was started again on its own)"}"#,
+        r#"{"session":"{instance,origin:launched|connected,endpoint,pid,rights:{stop,replace_map,edit_at_start},access:edit|view,state,map,tick,placement}|null","state":"off|connecting|reconnecting|connected|lost","why":"string|null","socket":"string|null","map":"string|null","phase":"string|null","paused":"boolean|null","tick":"integer|null","matches":"same|different|unknown","open_map":"string|null","live_edits":"boolean","edits_blocked":"string|null","games":"integer","ask":"send|load|null","prompt":"integer|null","playtest_busy":"boolean","link":"{state,text,why,issues,unavailable?,elapsed_ms?}|null","camera":"player|free|editor","placement":"docked|window","launched":"{state,map?,socket?,editor?,forge?,walkthrough?}","h2":"{path,skipped:[string]}|null (the h2 ick runs for jobs, and the dangling h2 links it passed over)","picture":"{state,why?,transport:surface|ring,fell_back,size,asked_fps,frames,dropped,dropped_per_s,measuring,fps,age_ms,tick,tick_lag,events,stream,input_to_frame_ms,hitches,hitch_max_ms,gap_ms}|null","live":"{camera:{connection:own|placing|reopening|link,sent?,superseded?,refused?,timeouts?,rtt_ms?,rtt_max_ms?,failed?,predicted_draws},link:{waiting,answer_age_ms,reconnects,waits,given_up,picture_reopens}} (the editor camera's own connection and the link's timing: docs/apps/studio/game-view.md, Live camera and latency)","exited":"{code,signal,why,log,restarts,pid,report:{path,frames,exception}|null}|null (how ick's own game last ended when ick did not end it)","restarts":"integer (times in a row the game at rest was started again on its own)","recovery":"{state:none|starting|retrying|restarting|reconnecting|waiting|lost|crashed|failed|load_failed|stopped,...} (what the World draws over itself: starting {level,step,steps,elapsed_ms,slow,load}; retrying {why,elapsed_ms,slow}; restarting {why,restarts,max_restarts,backoff_ms,due_in_ms}; reconnecting {why,elapsed_ms,gives_up_in_ms}; waiting {why,elapsed_ms,load}; lost, failed and load_failed {why}; stopped {}; crashed {why,code,signal,restarts,max_restarts,gave_up,log,tail,report})","world":"{phase:idle|starting|stalled|waiting_for_map|live|reconnecting|lost|exited|load_failed|retry_due|stopped,map,attempt,host,reason,stopped,run:{id,host,pid,build,map,log,attempt}|null,first_failure:{run,why,tail,log}|null} (the World as separate facts of process, link and picture: a dropped link is reconnecting, never exited; a deliberate stop stays stopped; the first failure and its log tail are kept across retries)"}"#,
         "null",
     ),
     (
         m::GAME_POGO,
-        "Inspect the paired game's Pogo rider, camera and tricks. While running, give a trick id to preview it on Studio's own local rider without awarding a bounce. Use game.control to step and game.snapshot to inspect the corresponding frames.",
+        "Inspect the paired game's Pogo rider, camera and tricks. While running, give a trick id to preview it on ick's own local rider without awarding a bounce. Use game.control to step and game.snapshot to inspect the corresponding frames.",
         r#"{"trick?":"id from tricks"}"#,
         r#"{"at":"object","active?":"boolean","riders?":"[rider]","camera?":"object","tricks?":"[string]","player?":"integer","trick?":"string","name?":"string"}"#,
         "{}",
@@ -57,7 +57,7 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 7] = [
     ),
     (
         m::GAME_START,
-        "Start the editor's own game on the open document: h2 play --editor, no window, no menu, the session shown in the Game panel. Replaces the game this editor started before; refused while Studio is connected to a game it did not start (game.disconnect first). With no params it starts in the mode the Game panel's picker holds for the document (the game's default until one is chosen). variant (a .h2variant file path), script (a built-in script's key such as siege, a game type's key such as slayer, or a .rules file path) or mode (default or firefight; forge and bots are not built and are refused) start in that mode instead, and the document keeps it: give one of them, or none. Refused with no map open, with no h2 or disc to start, with a script or variant that does not build, and in a window-less editor with no game link. The game is up once game.status says launched.state running",
+        "Start the editor's own game on the open document: h2 play --editor, no window, no menu, the session shown in the Game panel. Replaces the game this editor started before; refused while ick is connected to a game it did not start (game.disconnect first). With no params it starts in the mode the Game panel's picker holds for the document (the game's default until one is chosen). variant (a .h2variant file path), script (a built-in script's key such as siege, a game type's key such as slayer, or a .rules file path) or mode (default or firefight; forge and bots are not built and are refused) start in that mode instead, and the document keeps it: give one of them, or none. Refused with no map open, with no h2 or disc to start, with a script or variant that does not build, and in a window-less editor with no game link. The game is up once game.status says launched.state running",
         r#"{"variant?":"path of a .h2variant file","script?":"script key, game type key or .rules path","mode?":"default|firefight|forge|bots","forge?":"boolean","walkthrough?":"boolean"}"#,
         r#"{"requested":"boolean"}"#,
         r#"{"script":"siege"}"#,
@@ -70,18 +70,32 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 7] = [
         "null",
     ),
     (
+        m::GAME_DEBUG_DROP_LINK,
+        "A fault for gate tests: end the link to the connected game as if its socket broke, leaving the game running. ick reconnects on its own; game.status shows world.phase reconnecting and then live (or lost when the game is gone). Refused with no connected link. Needs the window or --serve",
+        "{}",
+        r#"{"requested":"boolean"}"#,
+        "null",
+    ),
+    (
         m::GAME_CAMERA,
-        "The launched game's camera in the Game panel: player (the game's own first-person view, render.view reset), free (a private world view placed once, at the viewport's eye or at eye with yaw and pitch, then left) or editor (the free view driven by the viewport's eye, sent when it changes, at most once a frame). Refused while the session is not a game Studio launched",
+        "The launched game's camera in the Game panel: player (the game's own first-person view, render.view reset), free (a private world view placed once, at the viewport's eye or at eye with yaw and pitch, then left) or editor (the free view driven by the viewport's eye, sent when it changes, at most once a frame). Refused while the session is not a game ick launched",
         r#"{"mode":"player|free|editor","eye?":"[x, y, z], free only","yaw?":"radians","pitch?":"radians"}"#,
         r#"{"mode":"player|free|editor"}"#,
         r#"{"mode":"player"}"#,
     ),
     (
         m::GAME_PLACEMENT,
-        "Where the Game panel's picture shows: docked in the level's surface, or popped out into Studio's Game window (its own OS window: the picture, Snap back, camera, pause and Take control). The window does the move at its next frame and game.status's placement reports it; the session, camera, pause, picture subscription and input capture stay as they are. Closing the window snaps back. Refused in a window-less editor (h2-editor --serve), which has no window to pop out into",
+        "Where the Game panel's picture shows: docked in the level's surface, or popped out into ick's Game window (its own OS window: the picture, Snap back, camera, pause and Take control). The window does the move at its next frame and game.status's placement reports it; the session, camera, pause, picture subscription and input capture stay as they are. Closing the window snaps back. Refused in a window-less editor (h2studio --serve), which has no window to pop out into",
         r#"{"to":"docked|window"}"#,
         r#"{"placement":"docked|window","requested":"docked|window"}"#,
         r#"{"to":"window"}"#,
+    ),
+    (
+        m::GAME_WAIT_FRAME,
+        "With level true wait for the open scenario past its loading frames. Wait for the game picture's first frame, or with after_frames (frames of an earlier answer) for a frame taken after that many; with min_tick, one the game drew at that tick or later. From the socket the call is held and answered between frames (each settle shows and polls the picture), so the window and --serve stay live; a direct call answers at once. ready is false when timeout_ms (at most 120000) passes first. frames counts the frames taken from this picture: a new picture (a new session, a reopened picture) counts from 0 again",
+        r#"{"timeout_ms":"integer, at most 120000","after_frames?":"integer (exclusive)","min_tick?":"integer","level?":"boolean"}"#,
+        r#"{"ready":"boolean","frames":"integer","frame":"integer|null, game.snapshot frame number","present":"integer|null, game present count","tick":"integer|null","state":"none|connecting|open|stalled|closed|failed","elapsed_ms":"integer"}"#,
+        r#"{"timeout_ms":0}"#,
     ),
 ];
 
@@ -100,8 +114,10 @@ impl Provider for Game {
             m::GAME_SNAPSHOT => Some(snapshot(app, &P(params))),
             m::GAME_START => Some(start(app, &P(params))),
             m::GAME_STOP => Some(stop(app)),
+            m::GAME_DEBUG_DROP_LINK => Some(drop_link(app)),
             m::GAME_CAMERA => Some(camera(app, &P(params))),
             m::GAME_PLACEMENT => Some(placement(app, &P(params))),
+            m::GAME_WAIT_FRAME => Some(super::game_wait::ask(&P(params)).map(|ask| ask.answer(app, std::time::Duration::ZERO))),
             _ => None,
         }
     }
@@ -141,10 +157,26 @@ fn start(app: &mut App, p: &P) -> Reply {
     Ok(reply)
 }
 
+/// `game.debug.drop_link`: the link breaks, the game runs on
+/// (`Play::drop_link`, taken once a frame).
+fn drop_link(app: &mut App) -> Reply {
+    let connected = app.pairing.published.as_ref().is_some_and(|v| v["state"] == "connected");
+    if !connected {
+        return Err(err(code::REFUSED, "no connected game link to drop"));
+    }
+    app.pairing.run.drop_link = true;
+    Ok(json!({ "requested": true }))
+}
+
 /// `game.stop`: ends the game Studio launched; a connected game is not
 /// Studio's to stop.
 fn stop(app: &mut App) -> Reply {
-    app.pairing.resolver.may_stop().map_err(|why| err(code::REFUSED, why))?;
+    // A child can fail before its agent socket establishes a session. The
+    // window still owns that process and publishes can_stop from its handle.
+    // An established foreign session retains its independent lifecycle guard.
+    if app.pairing.resolver.current().is_some() {
+        app.pairing.resolver.may_stop().map_err(|why| err(code::REFUSED, why))?;
+    }
     super::game_link::enqueue(app, Request::EndGame)
 }
 
@@ -178,6 +210,13 @@ fn status(app: &mut App) -> Value {
             "tick_lag": game_tick.zip(s.tick).map(|(game, frame)| game.saturating_sub(frame)),
             "events": s.events,
             "stream": picture.stream(),
+            // The newest camera or input send to the first frame drawn
+            // after it (`play::picture`, docs/apps/studio/game-view.md,
+            // "Live camera and latency").
+            "input_to_frame_ms": s.input_to_photon_ms,
+            "hitches": s.hitches,
+            "hitch_max_ms": s.hitch_max_ms,
+            "gap_ms": s.gap_ms,
         })
     });
     let mut out = super::game_link::link_status(app).unwrap_or_else(|_| json!({"session": null}));
@@ -189,9 +228,35 @@ fn status(app: &mut App) -> Value {
         None => Value::Null,
     };
     out["picture"] = json!(picture);
+    out["live"] = live(app, now);
     out["exited"] = app.pairing.exited.as_ref().map_or(Value::Null, |e| e.json(app.pairing.restarts));
     out["restarts"] = json!(app.pairing.restarts);
+    out["recovery"] = app.pairing.recovery.json();
+    out["world"] = crate::play::recovery::world_json(
+        app.pairing.phase,
+        &app.pairing.recovery,
+        &app.pairing.run,
+        app.session.map_name(),
+    );
+    out["world"]["busy"] = app.pairing.busy.as_ref().map_or(Value::Null, crate::play::recovery::Busy::json);
     out
+}
+
+/// `game.status`' `live`: the editor camera's own connection and the link's
+/// answers, reconnects and waits (`play::camera_link`, `play::link_watch`).
+fn live(app: &App, now: Instant) -> Value {
+    let l = &app.pairing.live_link;
+    json!({
+        "camera": app.pairing.live_camera.json(),
+        "link": {
+            "waiting": app.pairing.link.as_deref().is_some_and(|v| v.state.name() == "waiting"),
+            "answer_age_ms": l.answered.map(|t| now.saturating_duration_since(t).as_millis() as u64),
+            "reconnects": l.reconnects,
+            "waits": l.waits,
+            "given_up": l.given_up,
+            "picture_reopens": l.picture_reopens,
+        },
+    })
 }
 
 /// `game.placement`: pop the picture out into the Game window or snap it
@@ -238,7 +303,7 @@ fn camera(app: &mut App, p: &P) -> Reply {
     if app.pairing.link.as_deref().is_none_or(|l| l.own.is_none()) {
         return Err(err(
             code::REFUSED,
-            "the session is not a game Studio launched: game.start starts one",
+            "the session is not a game ick launched: game.start starts one",
         ));
     }
     let place = eye.map(|eye| {
@@ -263,7 +328,7 @@ fn pogo(app: &mut App, p: &P) -> Reply {
         if !app.pairing.resolver.current().is_some_and(|s|
             s.origin == crate::play::session::Origin::Launched && s.endpoint == endpoint
         ) {
-            return Err(err(code::REFUSED, "preview tricks only in a game Studio started"));
+            return Err(err(code::REFUSED, "preview tricks only in a game ick started"));
         }
         if paused {
             return Err(err(code::REFUSED, "resume the game before previewing a trick"));

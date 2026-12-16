@@ -21,15 +21,21 @@
 //!
 //! A leg index of 0 makes retail write the record before the legs buffer, which is the last slot of `270930`'s
 //! smoothed-waypoint buffer, filled before it is read: those writes are dropped here. A negative leg index is a
-//! named panic.
+//! named gap: the record makes no leg and the legs are incomplete.
+//!
+//! The counts of the smoothing and the route search come from the store's [`crate::Limits`]
+//! (`path_nodes`, `path_open`, `path_waypoints`, `path_reach`). The search's nodes and open list are Rust
+//! values, so any count holds; the waypoints are written to the answer block, which holds
+//! [`ANSWER_WAYPOINTS`], and a limit past that is a named gap held at 4.
 
 use super::gm::{actor_at, copy, r8, r16, r32, rf, rv3, w8, w16, w32, wf};
 use super::region::{NetData, Region, context_of, request_of};
-use super::route::{Route, Waypoint, plan};
+use super::route::{Context, Route, RouteLimits, Waypoint, plan};
 use super::smooth::{SmoothLimits, SmoothRequest, Smoothed, World, smooth};
 use crate::cx::AiCx;
 use super::refs::{Located, f210970};
 use crate::fp;
+use super::state::{self as st, NONE};
 use crate::x::{self, path as xp};
 
 /// `[0x45dc5c]`: `0.2`.
@@ -42,11 +48,17 @@ const TWO: f32 = 2.0;
 const EDGE_SCALE: f32 = 1.2;
 /// `[0x45e370]`: `1600.0`, the squared distance past which the legs are cut short.
 const FAR_SQUARED: f32 = 1600.0;
-/// The size of a record of the state's list, from `+0xb0`.
-const RECORD: i32 = 0x44;
+/// The waypoints the answer block holds: four of 28 bytes at `+0x30`, up to the blocker's tag at `+0xa0`, their
+/// count the byte `+0x2d`.
+pub const ANSWER_WAYPOINTS: usize = 4;
 
-fn record_at(b: u32, index: i16) -> u32 {
-    b.wrapping_add(0xb0).wrapping_add((i32::from(index) * RECORD) as u32)
+/// The store's limits with the waypoints held to what the answer block holds (a named gap past it).
+fn answer_limits(l: &crate::Limits) -> crate::Limits {
+    if l.path_waypoints > ANSWER_WAYPOINTS {
+        crate::gap!((), "path waypoints past the answer block's 4", 0x270930u32);
+        return crate::Limits { path_waypoints: ANSWER_WAYPOINTS, ..*l };
+    }
+    *l
 }
 
 /// A waypoint as retail's 28 bytes (the two pad words zero).
@@ -256,7 +268,7 @@ pub struct Legs {
 /// legs are walked once more: each leg's edge (a link of the pathfinding element) is projected to put its waypoint at the
 /// point of the edge nearest the actor, and a leg further than 40 units from the actor's start ends the list there.
 pub async fn f270d90(cx: &mut AiCx<'_>, b: u32, handle: u32, r: u32, first: i16, cap: i16, max_pairs: i16) -> Legs {
-    let first_leg = r16(cx, record_at(b, first) + 0x3e) as i16;
+    let first_leg = st::r16_of(cx, b, st::index_of_word(first as u16), 0x3e) as i16;
     let count = (i32::from(first_leg) + 1).min(i32::from(cap)) as i16;
     let slots = cap.max(0) as usize;
     let fresh = Waypoint { flags: -1, kind: 0, extra: -1, ..Waypoint::default() };
@@ -270,12 +282,12 @@ pub async fn f270d90(cx: &mut AiCx<'_>, b: u32, handle: u32, r: u32, first: i16,
         let mut cur = first;
         let (mut prev_index, mut prev_rec) = (-1i16, 0u32);
         loop {
-            let rec = record_at(b, cur);
-            let kind = r16(cx, rec + 0x10);
+            let rec = st::index_of_word(cur as u16);
+            let kind = st::r16_of(cx, b, rec, 0x10);
             if (pairs.len() as i16) < max_pairs {
                 // A record of kind -1 is a link: it is kept when the link's byte `+4` has its top bit.
                 let push = if kind == 0xffff {
-                    let link = r32(cx, rec + 0x14) as i32;
+                    let link = st::r32_of(cx, b, rec, 0x14) as i32;
                     link >= 0 && link < r32(cx, net + 8) as i32 && {
                         let links = r32(cx, net + 0xc);
                         r8(cx, links.wrapping_add((link as u32) << 4) + 4) >> 7 & 1 != 0
@@ -284,26 +296,34 @@ pub async fn f270d90(cx: &mut AiCx<'_>, b: u32, handle: u32, r: u32, first: i16,
                     true
                 };
                 if push {
-                    pairs.push([r32(cx, rec + 0x10), r32(cx, rec + 0x14)]);
+                    let pair = [st::r32_of(cx, b, rec, 0x10), st::r32_of(cx, b, rec, 0x14)];
+                    pairs.push(pair);
                 }
             }
-            let leg = r16(cx, rec + 0x3e) as i16;
+            let leg = st::r16_of(cx, b, rec, 0x3e) as i16;
             if leg >= cap {
+                complete = false;
+            } else if leg < 0 {
+                // Retail writes the record before the legs buffer: a named gap, the record skipped.
+                crate::gap!((), "path record names a negative leg", 0x270d90u32);
                 complete = false;
             } else {
                 if n == 0 {
                     n = leg.wrapping_add(1);
                 }
-                assert!(leg >= 0, "sim-ai: path record {cur} names the negative leg {leg}");
                 let leg = leg as usize;
-                w[leg].tag = r32(cx, rec + 8);
-                let source = if prev_index == -1 { r + 4 } else { prev_rec + 0x18 };
-                w[leg].point = rv3(cx, source);
-                w[leg].sector = r16(cx, source + 0xc) as i16;
-                if prev_index != -1 && r16(cx, prev_rec + 0x10) == 0xffff {
-                    v[leg] = r32(cx, prev_rec + 0x14) as i32;
+                w[leg].tag = st::r32_of(cx, b, rec, 8);
+                if prev_index == -1 {
+                    w[leg].point = rv3(cx, r + 4);
+                    w[leg].sector = r16(cx, r + 0x10) as i16;
+                } else {
+                    w[leg].point = st::rv3_of(cx, b, prev_rec, 0x18);
+                    w[leg].sector = st::r16_of(cx, b, prev_rec, 0x24) as i16;
                 }
-                let index = r32(cx, rec + 0x14);
+                if prev_index != -1 && st::r16_of(cx, b, prev_rec, 0x10) == 0xffff {
+                    v[leg] = st::r32_of(cx, b, prev_rec, 0x14) as i32;
+                }
+                let index = st::r32_of(cx, b, rec, 0x14);
                 // The flag byte the link test sets is cleared before it is read again, so only a kind-2 hint
                 // whose word `+0xa` is clear asks for the corner without being of a kind that does.
                 let hint_is_open = kind == 2 && {
@@ -318,20 +338,24 @@ pub async fn f270d90(cx: &mut AiCx<'_>, b: u32, handle: u32, r: u32, first: i16,
                         w[leg - 1].extra = index as u16 as i16;
                     }
                     if asks {
-                        let next = r16(cx, rec + 2) as i16;
-                        let rec2 = record_at(b, next);
-                        let tag = r32(cx, rec2 + 8);
+                        let next = st::parent(cx, b, rec);
+                        let tag = st::r32_of(cx, b, next, 8);
+                        // `26f3f0` writes the record's point and the next one's tag through their addresses, and passes them
+                        // on to the guest: the guest's records, or wide records lent to the block's first two slots.
+                        let (at_rec, at_next) = (st::stage(cx, b, rec, 0), st::stage(cx, b, next, 1));
                         let call = HintCall {
                             net,
                             hint: index,
-                            a: rec + 0x18,
+                            a: at_rec + 0x18,
                             handle,
                             state: b,
-                            at: rec2 + 0x18,
+                            at: at_next + 0x18,
                             tag,
-                            tag_at: rec2 + 8,
+                            tag_at: at_next + 8,
                         };
                         let out = f26f3f0(cx, &call).await;
+                        st::unstage(cx, b, rec, 0);
+                        st::unstage(cx, b, next, 1);
                         if let (Some(out), true) = (out, leg > 0) {
                             let slot = &mut w[leg - 1];
                             slot.point = out.point.map(f32::from_bits);
@@ -341,11 +365,11 @@ pub async fn f270d90(cx: &mut AiCx<'_>, b: u32, handle: u32, r: u32, first: i16,
                     }
                 }
             }
-            let next = r16(cx, rec + 2);
+            let next = st::parent(cx, b, rec);
             prev_index = cur;
             prev_rec = rec;
-            cur = next as i16;
-            if next == 0xffff {
+            cur = st::word_of_index(next) as i16;
+            if next == NONE {
                 break;
             }
         }
@@ -438,8 +462,8 @@ pub async fn f270930(cx: &mut AiCx<'_>, b: u32, handle: u32, out: u32) -> bool {
         return done(cx);
     }
     let key = r32(cx, b + 0x68);
-    let found_record = xp::f272700(cx, b, key).await;
-    let first = if found_record != 0xffff {
+    let found_record = st::find(cx, b, key);
+    let first = if found_record != NONE {
         copy(cx, out + 4, b + 0x58, 24);
         wf(cx, out + 0x18, 0.0);
         found_record
@@ -447,19 +471,18 @@ pub async fn f270930(cx: &mut AiCx<'_>, b: u32, handle: u32, out: u32) -> bool {
         if !(rf(cx, b + 0x6c) > rf(cx, b + 0x94)) {
             return done(cx);
         }
-        let first = r16(cx, b + 0x90);
+        let first = st::index_of_word(r16(cx, b + 0x90));
         copy(cx, out + 4, b + 0x9c, 16);
-        let record = record_at(b, first as i16);
-        let tag = r32(cx, record + 8);
+        let tag = st::r32_of(cx, b, first, 8);
         w32(cx, out + 0x14, tag);
         let cost = r32(cx, b + 0x94);
         w32(cx, out + 0x18, cost);
         first
     };
-    if first == 0xffff {
+    if first == NONE {
         return done(cx);
     }
-    let legs = f270d90(cx, b, handle, out, first as i16, 0x28, 10).await;
+    let legs = f270d90(cx, b, handle, out, st::word_of_index(first) as i16, 0x28, 10).await;
     let segments: Vec<Waypoint> = legs.waypoints.iter().take(legs.count.max(0) as usize).copied().collect();
     let mut reached = legs.complete;
     let mut found = true;
@@ -469,7 +492,9 @@ pub async fn f270930(cx: &mut AiCx<'_>, b: u32, handle: u32, out: u32) -> bool {
     let element = (r32(cx, bsp + 0xc4) as i32 > 0).then(|| r32(cx, bsp + 0xc8)).filter(|&p| p != 0);
     let data = element.map(|p| NetData::read(cx, p));
     let world = element.zip(data.as_ref()).map(|(handle, d)| World { handle, net: d.net() });
-    let filter = r32(cx, b + 0x70);
+    // `2c2060` hands its sweeps and traces the address of the state's refused edges (`mov edx, [ebp+8]; add edx, 0x70`),
+    // which `26c590` passes to `270600` as the set: the address, not the words there.
+    let filter = b + 0x70;
     let request = SmoothRequest {
         clearance: rf(cx, b),
         start: rv3(cx, b + 0x14),
@@ -478,15 +503,16 @@ pub async fn f270930(cx: &mut AiCx<'_>, b: u32, handle: u32, out: u32) -> bool {
     };
     let mut smoothed = Smoothed { waypoints: Vec::new(), reached };
     let net = element.unwrap_or(0);
+    let limits = answer_limits(&cx.ai.limits);
     {
         let mut region = Region { cx: &mut *cx, net };
-        smooth(&mut region, world.as_ref(), &request, &segments, &SmoothLimits::RETAIL, &mut smoothed).await;
+        smooth(&mut region, world.as_ref(), &request, &segments, &SmoothLimits::of(&limits), &mut smoothed).await;
     }
     reached = smoothed.reached;
     let mut waypoints = smoothed.waypoints.clone();
     let actor_flag = actor.map(|a| r8(cx, a + 0x478)).unwrap_or(0);
     if actor.is_some() && actor_flag != 0 {
-        waypoints.truncate(4);
+        waypoints.truncate(ANSWER_WAYPOINTS);
     } else {
         let mut by_link = r8(cx, b + 0xac) != 0;
         let counter = r16(cx, out + 0xa8) as i16;
@@ -500,7 +526,7 @@ pub async fn f270930(cx: &mut AiCx<'_>, b: u32, handle: u32, out: u32) -> bool {
             by_link = remainder == 1;
         }
         let mut req = request_of(cx, b);
-        let ctx = context_of(cx, handle, by_link);
+        let ctx = Context { limits: RouteLimits::of(&limits), ..context_of(cx, handle, by_link) };
         let mut route = Route {
             waypoints: Vec::new(),
             keep: reached,

@@ -66,7 +66,8 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     h.screenshot(app, 6, &dir.join(format!("{name}.png"))).unwrap();
     assert!(rect(h, "studio-bar").is_some(), "{name}: no global bar");
     assert!(rect(h, "studio-chain").is_none(), "{name}: the chain row is part of the bar");
-    for id in ["drawer-row"] {
+    {
+        let id = "drawer-row";
         assert_eq!(rect(h, id).is_some(), !app.frame.home, "{name}: {id}");
     }
     // Every control is one of the kinds and looks like it ("Controls").
@@ -77,13 +78,20 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     found.extend(crate::ui::controls::check_overlay(&h.overlay, rect(h, "viewport")));
     found.extend(crate::ui::controls::check_empty_kinds(&h.scene.items, h.studio.outline_empty));
     found.extend(crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
+    // Nothing overlaps, is cut, out of reach, outside its panel or squeezed
+    // under the minimum width (docs/apps/studio/ui-quality-gate.md).
+    let size = h.size;
+    let geometry = crate::layout_check::check(&h.scene.items, &h.scene.windows, size)
+        .into_iter()
+        .chain(crate::layout_check::check_items(&h.scene.items, &h.scene.windows));
+    found.extend(geometry.map(|f| f.line()));
     assert!(found.is_empty(), "{name}: {found:#?}");
 }
 
 #[test]
 fn the_frame_screens_render_with_one_shape() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -121,14 +129,11 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.scenario_link(), Some(0));
     assert!(rect(&h, "bench-scenario").is_some(), "the scenario's own lens");
     assert!(rect(&h, "viewport").is_some(), "Here is the map");
-    // Follow the tools rail. The drawer and pinned Imports can add
-    // ancestors without changing the width or position of this panel.
-    let mut rails = h.scene.windows.iter().filter_map(|w| w.name.strip_prefix("##dock-rail-"));
-    let path = rails.next().expect("the scenario tools rail").to_owned();
-    assert!(rails.next().is_none(), "the map tools share one rail");
-    let strip_name = format!("dock-strip-{path}");
+    // Follow the side panel's rail of tools: one rail, beside the tool's head.
+    let rails = h.scene.windows.iter().filter(|w| w.name.contains("##side-rail")).count();
+    assert_eq!(rails, 1, "the map tools share one rail");
     let panel_w = |h: &Headless| {
-        let strip = rect(h, &strip_name).expect("the strip above the tools");
+        let strip = rect(h, "side-head").expect("the tool's name above it");
         // The head over the tool, and the rail beside it.
         strip[2] - strip[0] + crate::ui::frame::docking::RAIL_W + crate::app::dock::GAP
     };
@@ -140,21 +145,21 @@ fn the_frame_screens_render_with_one_shape() {
     // The Map home has its tools in one place of the dock, Map tags and
     // Environment among them, and no row of views in its panel.
     shot(&mut h, &mut app, &dir, "0-map-tools-row");
-    use crate::app::dock::Panel;
-    assert!(app.frame.docks[1].neighbours(Panel::Outliner).contains(&Panel::Tags), "the map's tags are a tool of the Scenario home");
-    assert!(app.frame.docks[1].neighbours(Panel::Outliner).contains(&Panel::Environment), "Environment is a tool");
+    use crate::app::dock::{Panel, Region};
+    assert_eq!(Panel::Tags.region(), Region::Side, "the map's tags are a tool of the Scenario home");
+    assert_eq!(Panel::Environment.region(), Region::Side, "Environment is a tool");
     assert!(rect(&h, "scenario-view").is_none(), "one place of tools");
     // The place's rail lists its tools, and a click brings one to the front.
     for job in jobs {
         let label = format!("###level-tab-{}", job.label());
         assert!(h.controls.iter().any(|d| d.label.ends_with(&label)), "{} is on the rail", job.label());
     }
-    assert!(rect(&h, &format!("dock-rail-{path}")).is_some(), "the rail is beside the place's panel");
+    assert!(rect(&h, "side-rail").is_some(), "the rail is beside the side panel's body");
     h.step(&mut app, &click("###level-tab-Environment")).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert_eq!(app.level_tab(), Some(LevelTab::Environment), "a click on the rail picks the tool");
-    let group = app.frame.docks[1].group_of(Panel::Environment).expect("docked");
-    assert_eq!(group.panels[group.active], Panel::Environment, "and brings it to the front of its place");
+    let side = app.frame.dock_seen.iter().find(|(p, _)| p.region() == Region::Side).map(|(p, _)| *p);
+    assert_eq!(side, Some(Panel::Environment), "and brings it to the front of the side panel");
     app.choose_level_tab(LevelTab::Outliner);
     h.frames(&mut app, 3).unwrap();
     app.choose_level_tab(LevelTab::Environment);
@@ -176,7 +181,6 @@ fn the_frame_screens_render_with_one_shape() {
     let w = panel_w(&h);
     assert!((w - 360.0).abs() <= 2.0, "the divider choice holds: {w}");
     assert!(h.scene.items.iter().any(|i| i.label == "Bomb spawn###NetgameFlags-0"));
-    assert!(app.frame.docks[1].neighbours(Panel::Outliner).contains(&Panel::Cinematics), "the last tool is in the place");
     app.filter = "blaster".into();
     h.frames(&mut app, 4).unwrap();
     assert!(h.scene.items.iter().any(|i| i.label == "nm###Weapons-0"));
@@ -191,6 +195,7 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Outliner => "bench-scenario",
             LevelTab::Tags => "level-map-tags",
             LevelTab::Environment => "level-light",
+            LevelTab::Lighting => "level-lighting",
             LevelTab::Geometry => "level-geometry",
             LevelTab::Encounters => "level-encounters",
             LevelTab::Firefight => "level-firefight",
@@ -226,7 +231,7 @@ fn the_frame_screens_render_with_one_shape() {
 
     crate::app::bench_share::set_user(&mut app, Split::Half);
     h.frames(&mut app, 4).unwrap();
-    assert!(jobs.iter().all(|job| app.frame.docks[1].is_docked(Panel::of_tool(*job))));
+    assert!(jobs.iter().all(|job| Panel::of_tool(*job).region() == Region::Side));
     crate::app::bench_share::reset(&mut app);
     h.frames(&mut app, 4).unwrap();
     // Opened, the World is framed on the level (`Session::frame_play`: low
@@ -379,7 +384,15 @@ fn the_frame_screens_render_with_one_shape() {
         // The placement picker lists all three pieces under their bridge group.
         app.filter = "bridge".into();
         h.step(&mut app, &Step::Click("###find-placements".into(), Button::Left)).unwrap();
-        assert!(!labels(&h, "bridge-1  (3)").is_empty(), "the bridge is a group node in the picker");
+        // A fold row's label is its title and key (`tree::Line::label`);
+        // the count is the row's faint meta, not in the label.
+        assert!(
+            !labels(&h, "bridge-1###block-group-bridge-1").is_empty(),
+            "the bridge is a group node in the picker: {:?}",
+            labels(&h, "block-group-")
+        );
+        let members = app.blockout.doc().map_or(0, |d| d.brushes.iter().filter(|b| b.group.as_deref() == Some("bridge-1")).count());
+        assert_eq!(members, 3, "the bridge's deck and two rails are its group");
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         app.filter.clear();
 
@@ -398,38 +411,52 @@ fn the_frame_screens_render_with_one_shape() {
         crate::app::places::places("example", s).into_iter().next().expect("a placement")
     };
     app.dispatch(Action::Select(Some((first.kind, first.index))));
-    // The map stays full height until the placement picker opens.
+    // The map stays full height until the placement picker opens: no
+    // Scene panel (`###outliner`) under it. The Outliner tool's own panes
+    // (`##outliner-properties`) sit in the side panel.
     app.filter = "blaster".into();
     h.frames(&mut app, 2).unwrap();
-    assert!(rect(&h, "outliner").is_none());
+    assert!(rect(&h, "###outliner").is_none());
     h.step(&mut app, &Step::Click("###find-placements".into(), Button::Left)).unwrap();
     shot(&mut h, &mut app, &dir, "2-placing-here-75");
-    assert!(
-        h.scene.items.iter().any(|i| i.label.contains("blaster \u{d7}2")),
-        "the two blasters fold: {:?}",
-        h.scene.items.iter().filter(|i| i.window.contains("viewport-placement-picker")).map(|i| &i.label).collect::<Vec<_>>()
-    );
+    // The picker's own tree (the popup over the side panel's). Only
+    // unnamed placements of one tag fold (frame.md, "Folds"; 4c720d44c7):
+    // the fixture's object names call both blasters "nm", so each keeps its
+    // row, `{title}###{Kind}-{i}` (`tree::Line::label`).
+    let picker: Vec<(&str, &str)> = h
+        .scene
+        .items
+        .iter()
+        .filter(|i| i.window.contains("viewport-placement-picker") && i.label.contains("Weapons"))
+        .map(|i| (i.label.as_str(), i.window.as_str()))
+        .collect();
+    for row in ["nm###Weapons-0", "nm###Weapons-1"] {
+        assert!(picker.iter().any(|(l, _)| *l == row), "the named blaster {row} keeps its row: {picker:?}");
+    }
+    assert!(!picker.iter().any(|(l, _)| l.contains("###fold-Weapons-")), "named blasters do not fold: {picker:?}");
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
     app.filter.clear();
     let link = app.frame.chain.current().expect("the placement's link");
     assert_eq!(link.address, first.address());
     assert_eq!(app.frame.chain.cursor, Some(1), "after the scenario");
-    let share = here_share(&h, "viewport", &strip_name);
+    let share = here_share(&h, "viewport", "side-head");
     assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
 
-    // A tag parks the World by default. Asking for it beside the form
-    // brings it back at the form's 50 / 50 share.
-    hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "primary", Scope::Level("example".into()));
+    // A tag keeps the World beside it, at the form's 50 / 50 share, so an
+    // edit is seen in the game as it is made. World beside off parks it.
+    hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "data", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
     assert_eq!(app.frame.chain.links.len(), 3);
-    assert!(rect(&h, "viewport").is_none(), "the tag parks the World");
-    app.frame.world_beside = Some(true);
+    assert!(rect(&h, "viewport").is_some(), "the tag keeps the World beside it");
+    app.frame.world_beside = Some(false);
     h.frames(&mut app, 3).unwrap();
-    // The Bench holds the Map tags column and the tag's sheet.
-    let column = rect(&h, "bench-map-tags").expect("the Scenario tags column beside the tag");
+    assert!(rect(&h, "viewport").is_none(), "World beside off parks the World");
+    app.frame.world_beside = None;
+    h.frames(&mut app, 3).unwrap();
+    // The Bench holds the tag's page alone: no Scenario tags column.
+    assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
     let (here, head) = (rect(&h, "viewport").unwrap(), rect(&h, "bench-head").unwrap());
-    assert!(column[2] <= head[0] + 1.0, "the column is left of the sheet: {column:?} {head:?}");
-    let bench = head[2] - column[0];
+    let bench = head[2] - head[0];
     let share = (here[2] - here[0]) / (here[2] - here[0] + bench);
     assert!((0.4..0.6).contains(&share), "a Form is 50 / 50: {share}");
 
@@ -463,8 +490,8 @@ fn the_frame_screens_render_with_one_shape() {
         .map(|d| crate::ui::controls::visible(&d.label).to_owned())
         .collect();
     assert!(
-        footer.iter().all(|label| ["Console", "Problems", "Jobs", "Pending edits", "Imports"].iter().any(|tab| label.starts_with(tab))),
-        "the footer is the console, problems, jobs and imports: {footer:?}"
+        footer.iter().all(|label| ["Console", "Problems", "Jobs", "Pending edits", "Review"].iter().any(|tab| label.starts_with(tab))),
+        "the footer is the console, problems, jobs, pending edits and review: {footer:?}"
     );
     app.frame.repository = false;
     app.frame.chain.restore(kept);
@@ -475,6 +502,9 @@ fn the_frame_screens_render_with_one_shape() {
     hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "7-packages");
     assert!(rect(&h, "bench-packages").is_some());
+    // The kit's header is the page's one title, with its commands.
+    assert!(h.scene.find("Import\u{2026}###packages-import").is_ok());
+    assert!(h.scene.find("New package\u{2026}###packages-new").is_ok());
 
     // Game types are global: the bar's Content menu opens their workspace
     // over whatever level is open (the menu also shows the floating
@@ -491,14 +521,17 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.front_doc(), Some(crate::app::Doc::Rules));
     app.dispatch(Action::SetTool(crate::app::ToolKind::Scenario));
 
-    // The game: a paired game, the Engine bench.
+    // The game: a paired game, the Engine Session page.
     let game = fake::Game::start("frame-shots", "example", SessionKind::Local);
+    // The Session page reads the players by world.query (be8609a9c8).
+    game.allow_world_query();
     fake::pair_for_view(&mut h.studio.play.play, &mut app, &game);
     app.frame.drawer = Some(Drawer::Console);
     app.frame.chain.restore(None);
     hop(&mut app, Address::Other { kind: "game".into(), rest: "session".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "8-engine");
-    assert!(rect(&h, "bench").is_some());
+    // An Engine page draws its own page, not the bench (9cb94ebf53).
+    assert!(rect(&h, "page-body-session").is_some());
 
     // The Pending edits drawer, at Here on the level: the edits waiting for the
     // game take it whole; the generation pane stands beside them only
@@ -546,7 +579,7 @@ fn the_frame_screens_render_with_one_shape() {
 fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
     use scenario_edit::BlockKind::{self, *};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -606,7 +639,7 @@ fn the_selected_flag_shows_the_gizmo_and_a_clear_label() {
     use crate::viewport::{GizmoOp, gizmo_look};
     use scenario_edit::BlockKind::{NetgameFlags, Weapons};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -648,7 +681,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     use crate::app::map_cards::Kind::{Campaign, Multiplayer};
     use crate::script::{Button, Step};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -719,7 +752,8 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         assert!(i.rect[1] >= picker.rect[1], "{}: above {:?}", i.label, picker.rect);
     }
     // Hovering a shared name raises no duplicate-ID count.
-    for id in ["h2-beavercreek"] {
+    {
+        let id = "h2-beavercreek";
         h.step(&mut app, &Step::Move(format!("###here-{id}"))).unwrap();
     }
     let found = crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts));
@@ -779,7 +813,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
 fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     use crate::script::{Button, Step};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -816,7 +850,7 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     // Closing the last document returns to Home. Open the existing repository there.
     app.dispatch(Action::CloseDoc(crate::app::Doc::Map));
     h.frames(&mut app, 4).unwrap();
-    h.step(&mut app, &Step::Click("Tags###home-repository".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("Tag library###home-repository".into(), Button::Left)).unwrap();
     // Nothing is selected: the tree, and one line where the fields go.
     shot(&mut h, &mut app, &dir, "12-repository-empty");
     assert!(rect(&h, "viewport").is_none(), "the Repository has no World");
@@ -845,8 +879,14 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     let head = rect(&h, "bench-head").expect("the form's header");
     assert!(tree[2] <= head[0] + 1.0, "the tree is left of the fields: {tree:?} {head:?}");
     assert!(rect(&h, "bench-links").is_none());
-    // One Links section with its chips, and the path row's copy button.
-    h.scene.find("###tag-links-all").expect("the Links section is in the tag form");
+    // Links is an aside part (tag-editing.md): beside the form where the page
+    // has an aside, else behind its drawer button on the tab row. One
+    // Links section with its chips, and the path row's copy button.
+    if h.scene.find("tag-drawer-links").is_ok() {
+        h.step(&mut app, &Step::Click("tag-drawer-links".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+    }
+    h.scene.find("###tag-links-all").expect("the Links part is in the aside or the drawer");
     h.scene.find("##tag-path-copy").expect("the path row has a copy button");
     assert!(h.scene.find("###tag-links-References").is_err(), "no References fold beside Links");
     drop(turn);
@@ -854,13 +894,14 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
 
 /// The Map home's Map tags tool (frame.md, "Map tags"): the map's tags by
 /// type with the scenario's among them, the chips and the path filter, a
-/// selected placement's tag, Find uses and a click that opens the tag.
+/// selected placement's tag, Find uses and a click that edits the tag
+/// beside the World.
 #[test]
 fn the_map_home_lists_the_maps_tags_by_type() {
     use crate::app::level_tab::LevelTab;
     use scenario_edit::BlockKind;
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -931,34 +972,48 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     app.dispatch(Action::Select(None));
     h.frames(&mut app, 3).unwrap();
 
-    // A click opens the tag on the chain.
+    // A click edits the tag under the list, beside the World: no tab
+    // opens and the page in front stays.
     app.frame.map_tags.text = "blaster".into();
     h.frames(&mut app, 2).unwrap();
+    let before = app.front_doc();
     h.step(&mut app, &click(&row)).unwrap();
-    let link = app.frame.chain.current().expect("the tag's link");
-    assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
-
-    // The click previews the tag in a tab, its fields editable at once,
-    // the map's tags in a column beside it and the scope chip in the head.
-    app.frame.map_tags.text.clear();
     h.frames(&mut app, 3).unwrap();
     let weap = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
-    assert_eq!(app.front_doc(), Some(weap));
-    assert!(app.tabs().iter().any(|t| t.doc == weap && t.preview), "a single click previews");
-    assert!(rect(&h, "bench-map-tags").is_some(), "the Scenario tags column stands beside the tag");
-    h.scene.find("This scenario###tag-scope").expect("the scope chip says where edits go");
-    shot(&mut h, &mut app, &dir, "0i-level-tag-beside-map-tags");
+    assert_eq!(app.front_doc(), before, "a click changes no page");
+    assert!(!app.tabs().iter().any(|t| t.doc == weap), "a click opens no tab");
+    assert_eq!(app.level_tab(), Some(LevelTab::Tags));
+    assert_eq!(app.tags.selected, Some(crate::app::tag_tests::weap_id()));
+    assert!(h.scene.find("##sidebar-tag-edit-close").is_ok(), "the tag's editor is under the list");
+    assert!(h.scene.find("win:##map-tags-form").is_ok(), "its fields scroll on their own");
+    shot(&mut h, &mut app, &dir, "0i-level-tag-edit");
 
-    // Another tag clicked in the column takes the preview tab (the words
-    // open its group).
-    app.frame.map_tags.text = "kit".into();
-    h.frames(&mut app, 2).unwrap();
-    let kit = crate::app::shell_tests::kit_id();
-    h.step(&mut app, &click(&format!("###map-tags-column-tag-{:08x}", kit.0))).unwrap();
+    // Open in a tab gives the tag its whole editor in a kept tab, the
+    // write chip in its head, its edits for this map only.
+    app.frame.map_tags.text.clear();
+    h.step(&mut app, &click("##sidebar-tag-edit-tab")).unwrap();
     h.frames(&mut app, 3).unwrap();
-    assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
-    assert!(!app.tabs().iter().any(|t| t.doc == weap), "the kit took the weapon's preview tab");
-    shot(&mut h, &mut app, &dir, "0j-level-tag-preview-replaced");
+    assert_eq!(app.front_doc(), Some(weap));
+    assert!(app.tabs().iter().any(|t| t.doc == weap && !t.preview), "the tab is kept");
+    let link = app.frame.chain.current().expect("the tag's link");
+    assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
+    assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
+    let (_, words) = h.studio.tags.drawn.chip.clone().expect("the write chip says where edits go");
+    assert!(words.ends_with(" only"), "edits reach this map only: {words}");
+    shot(&mut h, &mut app, &dir, "0j-level-tag-tab");
+
+    // Back at the level, another tag picked takes the editor's place, and
+    // still no tab opens for it (the words open its group).
+    app.frame.chain.restore(app.scenario_link());
+    app.choose_level_tab(LevelTab::Tags);
+    app.frame.map_tags.text = "kit".into();
+    h.frames(&mut app, 3).unwrap();
+    let kit = crate::app::shell_tests::kit_id();
+    h.step(&mut app, &click(&format!("###sidebar-tag-{:08x}", kit.0))).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.tags.selected, Some(kit));
+    assert!(!app.tabs().iter().any(|t| t.doc == crate::app::Doc::Tag(kit)), "the kit is edited beside the World");
+    shot(&mut h, &mut app, &dir, "0k-level-tag-edit-replaced");
 }
 
 /// The World through a level's life: a source open with no level picked
@@ -971,7 +1026,7 @@ fn the_map_home_lists_the_maps_tags_by_type() {
 #[test]
 fn the_world_draws_through_a_load_in_flight() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let t = crate::play::testing::Temp::new("world-load-in-flight");
@@ -1008,7 +1063,7 @@ fn the_world_draws_through_a_load_in_flight() {
 fn a_cursor_set_last_in_a_window_is_settled_on_an_item() {
     use dear_imgui_rs::{Condition, WindowFlags};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([640.0, 480.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([640.0, 480.0], 1.0) else {
         return;
     };
     let mut seen = Vec::new();
@@ -1032,6 +1087,37 @@ fn a_cursor_set_last_in_a_window_is_settled_on_an_item() {
         .unwrap();
     }
     assert_eq!(seen, [(true, false), (true, false)]);
+    drop(turn);
+}
+
+/// A window that ends on a cursor set past its content, the error behind
+/// the `__assert_rtn` abort in `ImGui::End()` under `dock_panel`, is
+/// recovered: the process goes on, and the headless frame fails naming
+/// the window (`imgui_errors`), with the frame after it clean.
+#[test]
+fn a_recoverable_imgui_error_fails_the_frame_naming_the_window() {
+    use dear_imgui_rs::{Condition, WindowFlags};
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([640.0, 480.0], 1.0) else {
+        return;
+    };
+    let window = |ui: &dear_imgui_rs::Ui, settled: bool| {
+        ui.window("Unsettled###unsettled")
+            .size([240.0, 200.0], Condition::Always)
+            .position([20.0, 20.0], Condition::Always)
+            .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SAVED_SETTINGS)
+            .build(|| {
+                ui.button("Strip");
+                ui.set_cursor_pos([0.0, 400.0]);
+                if settled {
+                    ui.dummy([0.0, 0.0]);
+                }
+            });
+    };
+    let error = h.draw(|ui| window(ui, false)).expect_err("the cursor past the content is an error").to_string();
+    assert!(error.contains("in window 'Unsettled###unsettled'"), "{error}");
+    assert!(error.contains("SetCursorPos"), "{error}");
+    h.draw(|ui| window(ui, true)).expect("an item after the cursor move settles it");
     drop(turn);
 }
 
@@ -1069,7 +1155,7 @@ fn films_and_screenshots_render_the_browser_player_and_viewer() {
     use std::time::Instant;
 
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1600.0, 1000.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1600.0, 1000.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -1400,7 +1486,7 @@ fn the_vr_workspace_shots() {
     use serde_json::json;
 
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1600.0, 1000.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1600.0, 1000.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -1539,7 +1625,7 @@ fn the_vr_workspace_shots() {
 fn the_command_bar_previews_the_selected_row_with_its_actions() {
     use dear_imgui_rs::Key;
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
@@ -1594,6 +1680,268 @@ fn the_command_bar_previews_the_selected_row_with_its_actions() {
     // A command: its description, and Run.
     open(&mut h, &mut app, ">redo");
     shot(&mut h, &mut app, &dir, "palette-5-command");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    drop(turn);
+}
+
+/// A fake Rush for the one bar's shots: Claude signed in or not, a
+/// session it starts and lists, a transcript that grows with each send,
+/// and sends that go through, hold until released, or fail.
+mod fake_rush {
+    use std::sync::atomic::{AtomicU8, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use serde_json::{Value, json};
+
+    use crate::app::rush_run::{Invocation, Runner};
+
+    pub const OK: u8 = 0;
+    pub const HOLD: u8 = 1;
+    pub const FAIL: u8 = 2;
+
+    #[derive(Clone)]
+    pub struct Fake {
+        pub signed: Arc<AtomicU8>,
+        pub send: Arc<AtomicU8>,
+        session: Arc<Mutex<Option<String>>>,
+        entries: Arc<Mutex<Vec<Value>>>,
+        cwd: String,
+    }
+
+    /// The agent's answer to `message`, as a short transcript would read.
+    fn reply(message: &str) -> Vec<Value> {
+        vec![
+            json!({"who": "tool", "tool": "studio", "text": "encounters.list {\"squad\": \"bridge_grunts\"}"}),
+            json!({"who": "tool", "tool": "studio", "text": "encounters.edit set aggression 0.4 -> 0.8"}),
+            json!({"who": "agent", "text": format!(
+                "Done for \u{201c}{}\u{201d}: I staged the change and put it up as review 12. Accept it in the Review panel when it looks right.",
+                message.chars().take(60).collect::<String>()
+            )}),
+        ]
+    }
+
+    impl Fake {
+        pub fn new(cwd: &std::path::Path, signed: bool) -> Self {
+            Self {
+                signed: Arc::new(AtomicU8::new(signed as u8)),
+                send: Arc::new(AtomicU8::new(OK)),
+                session: Arc::default(),
+                entries: Arc::default(),
+                cwd: cwd.display().to_string(),
+            }
+        }
+
+        pub fn runner(&self) -> Runner {
+            let me = self.clone();
+            Arc::new(move |inv: &Invocation| {
+                let a: Vec<&str> = inv.args.iter().map(String::as_str).collect();
+                Ok(match a.as_slice() {
+                    ["--version"] => (true, "rush 0.1.0-beta.41 (57b303767b01)".into()),
+                    ["spawn", "claude", ..] => (true, format!("{{\"loggedIn\": {}}}", me.signed.load(Ordering::SeqCst) == 1)),
+                    ["spawn", "codex", ..] => (false, "Not logged in".into()),
+                    ["session", "info", ..] => (false, String::new()),
+                    ["session", "start", rest @ ..] => {
+                        let id = rest.windows(2).find(|w| w[0] == "--session-id").map(|w| w[1].to_owned());
+                        *me.session.lock().unwrap() = id;
+                        (true, "{}".into())
+                    }
+                    ["session", "list", ..] => {
+                        let rows: Vec<Value> = me.session.lock().unwrap().iter().map(|id| json!({
+                            "id": crate::app::chat_session::short_id(id), "sessionId": id,
+                            "meta": {"studio": "chat"}, "cwd": me.cwd, "kind": "claude", "name": "Studio",
+                            "state": "idle", "updatedAt": "2026-12-15T10:42:00Z",
+                        })).collect();
+                        (true, json!(rows).to_string())
+                    }
+                    ["session", "read", ..] => (true, json!({"agent": "claude", "entries": *me.entries.lock().unwrap()}).to_string()),
+                    ["session", "send", ..] => {
+                        while me.send.load(Ordering::SeqCst) == HOLD {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        if me.send.load(Ordering::SeqCst) == FAIL {
+                            return Ok((false, "rush: session 0f1e2d3c is not running (exit 1)".into()));
+                        }
+                        let message = inv.input.clone().unwrap_or_default();
+                        let mut entries = me.entries.lock().unwrap();
+                        entries.push(json!({"who": "you", "text": message}));
+                        entries.extend(reply(&message));
+                        (true, String::new())
+                    }
+                    _ => (true, String::new()),
+                })
+            })
+        }
+    }
+}
+
+/// The one bar (docs/apps/studio/studio-chat.md, "One bar"): the command
+/// bar with a command that matches, with a sentence nothing matches (the
+/// Ask row first), while it sends, and the Agent panel with the reply and
+/// the bar as its input; at 1440 by 900, 900 and 720 wide; signed out, a
+/// failed send and a long message. Rush is a fake: nothing reaches a real
+/// session. The PNGs go to `<temp>/studio-one-bar-shots/`.
+#[test]
+fn the_one_bar_sends_what_matches_nothing_to_the_agent() {
+    use crate::app::chat_session::SendState;
+    use dear_imgui_rs::Key;
+    use fake_rush::{FAIL, Fake, HOLD, OK};
+    use std::sync::atomic::Ordering;
+    use std::time::{Duration, Instant};
+
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let dir = std::env::temp_dir().join("studio-one-bar-shots");
+    let _ = std::fs::create_dir_all(&dir);
+    let t = crate::app::shell_tests::Temp::new("one-bar-shots");
+    super::tests::browser_tree(&t.0.join("data"));
+    let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
+        &t.0,
+        crate::app::tag_tests::map(),
+        crate::app::shell_tests::registry(),
+    );
+    app.start_index();
+    app.wait_index();
+    let rush = PathBuf::from("/opt/homebrew/bin/rush");
+    let fake = Fake::new(&app.chat_cwd(), true);
+    h.studio.fake_chat(fake.runner(), rush.clone());
+
+    let open = |h: &mut Headless, app: &mut App, query: &str| {
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
+        h.step(app, &Step::Key(Key::K, 1)).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
+        h.frames(app, 2).unwrap();
+        h.step(app, &Step::Type(query.into())).unwrap();
+        h.frames(app, 30).unwrap();
+    };
+    // Frames in real time until `done`, the fake's threads answering.
+    let until = |h: &mut Headless, app: &mut App, what: &str, done: &dyn Fn(&App) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done(app) {
+            assert!(Instant::now() < deadline, "{what}");
+            h.frames(app, 1).unwrap();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let settle = |h: &mut Headless, app: &mut App| {
+        for _ in 0..40 {
+            h.frames(app, 1).unwrap();
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    };
+    let bar_open = |h: &Headless| h.scene.find("win:###palette").is_ok();
+    let has = |h: &Headless, label: &str| h.scene.items.iter().any(|i| i.label.contains(label));
+    let state = |app: &App| app.chat_sent.as_ref().map(|s| s.state.clone());
+
+    // No session yet: the Agent panel's start, with the bar as its input.
+    h.studio.open_chat();
+    settle(&mut h, &mut app);
+    shot(&mut h, &mut app, &dir, "00-no-session-panel-1440");
+    assert!(has(&h, "Ask in the command bar###agent-bar"), "the start view has the bar's button");
+    assert!(!has(&h, "##agent-draft"), "no text box of its own");
+
+    let sentence = "make the grunts on the bridge more aggressive";
+    for (size, tag) in [([1440.0, 900.0], "1440"), ([900.0, 700.0], "900")] {
+        h.resize(size);
+        // A command that matches: it runs on Enter, the Ask row under it.
+        open(&mut h, &mut app, "scene outliner");
+        shot(&mut h, &mut app, &dir, &format!("01-command-match-{tag}"));
+        assert!(has(&h, "##palette-ask-"), "the Ask row is offered");
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        // A sentence nothing matches: the Ask row first.
+        open(&mut h, &mut app, sentence);
+        shot(&mut h, &mut app, &dir, &format!("02-no-match-{tag}"));
+        // Enter sends; the bar says so while Rush has it.
+        fake.send.store(HOLD, Ordering::SeqCst);
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        until(&mut h, &mut app, "the send starts", &|a| state(a) == Some(SendState::Sending));
+        h.frames(&mut app, 3).unwrap();
+        shot(&mut h, &mut app, &dir, &format!("03-sending-{tag}"));
+        assert!(bar_open(&h), "the bar stays while it sends");
+        // Rush takes it: the bar closes on the Agent panel and its reply.
+        fake.send.store(OK, Ordering::SeqCst);
+        until(&mut h, &mut app, "the send ends", &|a| state(a) == Some(SendState::Sent));
+        settle(&mut h, &mut app);
+        assert!(!bar_open(&h), "the bar closes once Rush has it");
+        shot(&mut h, &mut app, &dir, &format!("04-agent-reply-{tag}"));
+        assert!(has(&h, "##agent-bar") && !has(&h, "##agent-draft"));
+    }
+
+    // A long message, at 900: the row cuts it, the preview and card wrap it.
+    let long = "Go through every squad on the bridge and in the hangar, make the grunts more aggressive and the elites \
+        more careful, give the jackals on the upper walkway beam rifles, move the second wave's spawn behind the crates so \
+        they do not drop in front of the player, and then check the encounter and put the whole change up for review \
+        with one line per squad saying what changed and why";
+    open(&mut h, &mut app, long);
+    shot(&mut h, &mut app, &dir, "05-long-text-bar-900");
+    fake.send.store(HOLD, Ordering::SeqCst);
+    h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+    until(&mut h, &mut app, "the long send starts", &|a| state(a) == Some(SendState::Sending));
+    h.frames(&mut app, 3).unwrap();
+    shot(&mut h, &mut app, &dir, "06-long-text-sending-900");
+    fake.send.store(OK, Ordering::SeqCst);
+    until(&mut h, &mut app, "the long send ends", &|a| state(a) == Some(SendState::Sent));
+    settle(&mut h, &mut app);
+    shot(&mut h, &mut app, &dir, "07-long-text-reply-900");
+
+    // A send Rush refuses: the card says so and keeps the message.
+    fake.send.store(FAIL, Ordering::SeqCst);
+    open(&mut h, &mut app, "rename the blaster to plasma rifle");
+    h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+    until(&mut h, &mut app, "the send fails", &|a| matches!(state(a), Some(SendState::Failed(_))));
+    h.frames(&mut app, 3).unwrap();
+    shot(&mut h, &mut app, &dir, "08-send-failed-900");
+    assert!(bar_open(&h), "a failed send stays on screen");
+    assert!(app.has_chat_messages(), "and the message is kept");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    settle(&mut h, &mut app);
+    shot(&mut h, &mut app, &dir, "09-send-failed-panel-900");
+    // The panel's Try again sends the kept message.
+    fake.send.store(OK, Ordering::SeqCst);
+    let again = h.scene.items.iter().find(|i| i.label.starts_with("Try again")).expect("Try again").label.clone();
+    h.step(&mut app, &Step::Click(again, Button::Left)).unwrap();
+    until(&mut h, &mut app, "the kept message goes", &|a| state(a) == Some(SendState::Sent));
+    settle(&mut h, &mut app);
+
+    // Narrow: 720 wide.
+    h.resize([720.0, 640.0]);
+    open(&mut h, &mut app, "why is the warthog so slow on this map");
+    shot(&mut h, &mut app, &dir, "10-narrow-no-match-720");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    settle(&mut h, &mut app);
+    shot(&mut h, &mut app, &dir, "11-narrow-panel-720");
+
+    // Signed out, with no session: the panel's card, then the bar warns
+    // and its send waits for the sign-in.
+    h.resize([1440.0, 900.0]);
+    while app.next_chat_message().is_some() {}
+    app.set_chat_session(None);
+    app.chat_sent = None;
+    let out = Fake::new(&app.chat_cwd(), false);
+    h.studio.fake_chat(out.runner(), rush);
+    h.studio.open_chat();
+        settle(&mut h, &mut app);
+    shot(&mut h, &mut app, &dir, "12-signed-out-no-session-panel-1440");
+    open(&mut h, &mut app, sentence);
+    shot(&mut h, &mut app, &dir, "13-signed-out-bar-1440");
+    h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+    until(&mut h, &mut app, "the sign-in card after a send", &|a| a.chat_link == crate::app::chat_session::ChatLink::SignedOut);
+    h.frames(&mut app, 3).unwrap();
+    shot(&mut h, &mut app, &dir, "14-signed-out-waiting-1440");
+    assert!(bar_open(&h) && app.has_chat_messages(), "it waits for the sign-in");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    settle(&mut h, &mut app);
+    shot(&mut h, &mut app, &dir, "15-signed-out-panel-1440");
+    // Now the bar knows: its Ask row says the message waits for a sign-in.
+    open(&mut h, &mut app, "and add a second wave");
+    shot(&mut h, &mut app, &dir, "16-signed-out-bar-known-1440");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+    // A message some API methods hold every word of: they wait behind
+    // one "Show N API methods" row under the Ask row.
+    open(&mut h, &mut app, "open the map");
+    shot(&mut h, &mut app, &dir, "17-ask-first-methods-hidden-1440");
     h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
     drop(turn);
 }

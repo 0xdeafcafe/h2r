@@ -80,6 +80,25 @@ pub fn point_to_leaf(
     Ok(Some(finish(c, target, 0)))
 }
 
+/// Entry A as a Rust call, for a Rust caller of `0x14a280` with `eax` 0
+/// (the decal store's `0x17d350`): the leaf of the point at `point` in the
+/// BSP at `bsp_addr`, walked from the root under the guest's `mxcsr`;
+/// [`NONE`] for the solid sentinel. A BSP the installed wide level names
+/// answers from the wide BSP ([`CollisionWorld::bsp`]). Counted as entry
+/// A's answer or bail; no register, flag or stack byte is written.
+pub fn leaf_at(
+    g: &mut impl CollisionMemory,
+    world: &CollisionWorld,
+    bsp_addr: u32,
+    point: u32,
+    mxcsr: u32,
+) -> Result<u32, Bail> {
+    let c = CpuAbi { edx: point, mxcsr, ..CpuAbi::default() };
+    let r = walk(g, &c, world, None::<&Outputs<0>>, bsp_addr, 0).map(|(p, _, _)| p.leaf);
+    world.record(Entry::PointToLeaf, &r);
+    r
+}
+
 struct Cluster {
     structure: u32,
     leaves: u32,

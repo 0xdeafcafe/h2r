@@ -10,7 +10,7 @@
 use crate::types::Type;
 
 mod registry;
-pub use registry::{EXAMPLE_KEYS, LISTED_FILES, Registry, Role, Script, Source, package_sources};
+pub use registry::{EXAMPLE_KEYS, LISTED_FILES, PresetRef, Registry, Role, Script, Source, package_sources};
 
 /// Slayer (engine index 2): kill, suicide and betrayal scoring.
 pub const SLAYER: &str = include_str!("../../../../../content/core/rules/slayer.rules");
@@ -64,6 +64,8 @@ pub const GUN_GAME: &str = include_str!("../../../../../content/modes/rules/gun_
 pub const VIP: &str = include_str!("../../../../../content/modes/rules/vip.rules");
 /// Headhunter: a death drops skulls, banked in a moving drop zone.
 pub const HEADHUNTER: &str = include_str!("../../../../../content/modes/rules/headhunter.rules");
+/// Incursion's private expedition settings and unprepared-host fallback.
+pub const INCURSION: &str = include_str!("../../../../../content/modes/rules/incursion.rules");
 /// Siege: the phased attack-and-defend mode.
 pub const SIEGE: &str = include_str!("../../../../../content/modes/rules/siege.rules");
 /// Race: numbered checkpoints, a point a lap.
@@ -74,26 +76,21 @@ pub const BOUNCE_HUNT: &str = include_str!("../../../../../content/modes/rules/b
 /// a kill scores nothing. Its settings block is the listed variant's.
 pub const SUPERBOUNCE: &str = include_str!("../../../../../content/modes/rules/superbounce.rules");
 
-// The listed variants, the community's classics: each a settings script
-// (`uses`) except Superbounce. See `LISTED`.
+// The listed variants, the community's classics, that are not Slayer's
+// presets: the party games and the other types' settings scripts
+// (`uses`). See `LISTED`.
 /// Zombies: honour rules, in `about`.
 pub const ZOMBIES: &str = include_str!("../../../../../content/modes/rules/zombies.rules");
 /// Hide and Seek.
 pub const HIDE_AND_SEEK: &str = include_str!("../../../../../content/modes/rules/hide_and_seek.rules");
-/// Jousting.
-pub const JOUSTING: &str = include_str!("../../../../../content/modes/rules/jousting.rules");
-/// SWAT.
-pub const SWAT: &str = include_str!("../../../../../content/modes/rules/swat.rules");
-/// Duel.
-pub const DUEL: &str = include_str!("../../../../../content/modes/rules/duel.rules");
 /// Clint Eastwood.
 pub const CLINT_EASTWOOD: &str = include_str!("../../../../../content/modes/rules/clint_eastwood.rules");
 /// Sun King.
 pub const SUN_KING: &str = include_str!("../../../../../content/modes/rules/sun_king.rules");
-/// Tower of Power.
-pub const TOWER_OF_POWER: &str = include_str!("../../../../../content/modes/rules/tower_of_power.rules");
 /// Wheeeeee!
 pub const WHEEEEEE: &str = include_str!("../../../../../content/modes/rules/wheeeeee.rules");
+/// Jousting.
+pub const JOUSTING: &str = include_str!("../../../../../content/modes/rules/jousting.rules");
 /// Cops and Robbers.
 pub const COPS_AND_ROBBERS: &str = include_str!("../../../../../content/modes/rules/cops_and_robbers.rules");
 /// Bounce Practice: settings only, no score.
@@ -103,41 +100,50 @@ pub const GLITCH_HUNT: &str = include_str!("../../../../../content/modes/rules/g
 /// Bumper Cars.
 pub const BUMPER_CARS: &str = include_str!("../../../../../content/modes/rules/bumper_cars.rules");
 
-/// The built-in scripts of the default Live lineup, in lineup order: each a
-/// settings script that `uses` its type's built-in game, which scores it. A hopper entry's variant is the record of one
-/// (`variants::portable::record_for`), which is mode 2 and names the script
-/// by its hash. `key` is the name Live's admin API gives the variant
-/// (`live_proto::hopper::defaults::builtin_variants`).
+/// The variants of the default Live lineup, in lineup order: Slayer's
+/// presets, keyed by reference (`slayer/Team Slayer`), then settings
+/// scripts that `use` their type's built-in game, which scores them, keyed
+/// by stem. A hopper entry's variant is the record of one
+/// (`variants::game_type::entry`), which is mode 2 and names the script it
+/// plays (a preset's, Slayer's) by its hash. `key` is the name Live's admin
+/// API gives the variant (`live_proto::hopper::defaults::builtin_variants`).
 pub const MATCHMAKING: &[Matchmaking] = &[
-    Matchmaking { key: "rumble_slayer", engine: 2, source: include_str!("../../../../../content/modes/rules/matchmaking/rumble_slayer.rules") },
-    Matchmaking { key: "team_slayer", engine: 2, source: include_str!("../../../../../content/modes/rules/matchmaking/team_slayer.rules") },
-    Matchmaking { key: "team_snipers", engine: 2, source: include_str!("../../../../../content/modes/rules/matchmaking/team_snipers.rules") },
-    Matchmaking { key: "team_heavies", engine: 2, source: include_str!("../../../../../content/modes/rules/matchmaking/team_heavies.rules") },
-    Matchmaking { key: "oddball", engine: 3, source: include_str!("../../../../../content/modes/rules/matchmaking/oddball.rules") },
-    Matchmaking { key: "teamball", engine: 3, source: include_str!("../../../../../content/modes/rules/matchmaking/teamball.rules") },
-    Matchmaking { key: "king_of_the_hill", engine: 4, source: include_str!("../../../../../content/modes/rules/matchmaking/king_of_the_hill.rules") },
-    Matchmaking { key: "team_king", engine: 4, source: include_str!("../../../../../content/modes/rules/matchmaking/team_king.rules") },
-    Matchmaking { key: "classic_ctf", engine: 1, source: include_str!("../../../../../content/modes/rules/matchmaking/classic_ctf.rules") },
-    Matchmaking { key: "assault", engine: 9, source: include_str!("../../../../../content/modes/rules/matchmaking/assault.rules") },
-    Matchmaking { key: "territories", engine: 8, source: include_str!("../../../../../content/modes/rules/matchmaking/territories.rules") },
+    Matchmaking { key: "slayer/Rumble Slayer", engine: 2, source: SLAYER, preset: Some("Rumble Slayer") },
+    Matchmaking { key: "slayer/Team Slayer", engine: 2, source: SLAYER, preset: Some("Team Slayer") },
+    Matchmaking { key: "slayer/Team Snipers", engine: 2, source: SLAYER, preset: Some("Team Snipers") },
+    Matchmaking { key: "slayer/Team Heavies", engine: 2, source: SLAYER, preset: Some("Team Heavies") },
+    Matchmaking { key: "oddball", engine: 3, source: include_str!("../../../../../content/modes/rules/matchmaking/oddball.rules"), preset: None },
+    Matchmaking { key: "teamball", engine: 3, source: include_str!("../../../../../content/modes/rules/matchmaking/teamball.rules"), preset: None },
+    Matchmaking { key: "king_of_the_hill", engine: 4, source: include_str!("../../../../../content/modes/rules/matchmaking/king_of_the_hill.rules"), preset: None },
+    Matchmaking { key: "team_king", engine: 4, source: include_str!("../../../../../content/modes/rules/matchmaking/team_king.rules"), preset: None },
+    Matchmaking { key: "classic_ctf", engine: 1, source: include_str!("../../../../../content/modes/rules/matchmaking/classic_ctf.rules"), preset: None },
+    Matchmaking { key: "assault", engine: 9, source: include_str!("../../../../../content/modes/rules/matchmaking/assault.rules"), preset: None },
+    Matchmaking { key: "territories", engine: 8, source: include_str!("../../../../../content/modes/rules/matchmaking/territories.rules"), preset: None },
 ];
 
-/// One script of [`MATCHMAKING`].
+/// One entry of [`MATCHMAKING`]: a settings script, keyed by its file's
+/// stem, or a preset, keyed by its reference ([`PresetRef`], `slayer/Team
+/// Slayer`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Matchmaking {
     pub key: &'static str,
     /// The engine index its record is on (`ir::Header::engine`).
     pub engine: u8,
+    /// The script's source; for a preset, its game type's.
     pub source: &'static str,
+    /// For a preset, its name in `source`.
+    pub preset: Option<&'static str>,
 }
 
-/// A built-in script: its name, the engine index its record is on
-/// (`ir::Header::engine`) and its source.
+/// A built-in script or preset: its name, the engine index its record is
+/// on (`ir::Header::engine`), its source (a preset's game type's) and, for a
+/// preset, the preset's name in that source.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Builtin {
     pub name: &'static str,
     pub engine: u8,
     pub source: &'static str,
+    pub preset: Option<&'static str>,
 }
 
 /// A built-in map layout: the labels a script reads on one map, as a
@@ -188,41 +194,43 @@ pub const RETAIL_OPTIONS: &[(&str, &str)] = &[
 
 /// Every built-in script, by engine index.
 pub const ALL: &[Builtin] = &[
-    Builtin { name: "Capture the Flag", engine: 1, source: CTF },
-    Builtin { name: "Slayer", engine: 2, source: SLAYER },
-    Builtin { name: "Oddball", engine: 3, source: ODDBALL },
-    Builtin { name: "King of the Hill", engine: 4, source: KING },
-    Builtin { name: "Juggernaut", engine: 7, source: JUGGERNAUT },
-    Builtin { name: "Territories", engine: 8, source: TERRITORIES },
-    Builtin { name: "Assault", engine: 9, source: ASSAULT },
+    Builtin { name: "Capture the Flag", engine: 1, source: CTF, preset: None },
+    Builtin { name: "Slayer", engine: 2, source: SLAYER, preset: None },
+    Builtin { name: "Oddball", engine: 3, source: ODDBALL, preset: None },
+    Builtin { name: "King of the Hill", engine: 4, source: KING, preset: None },
+    Builtin { name: "Juggernaut", engine: 7, source: JUGGERNAUT, preset: None },
+    Builtin { name: "Territories", engine: 8, source: TERRITORIES, preset: None },
+    Builtin { name: "Assault", engine: 9, source: ASSAULT, preset: None },
 ];
 
 /// The scripts that are built-in variants, in list order: the entries the
 /// game's variant list gets at load (`docs/formats/variants/rules-variants.md`,
-/// "Built-in list entries"). `engine` is its record's engine index. The
+/// "Built-in list entries"). `engine` is its record's engine index. A
+/// Slayer variant is a preset of [`SLAYER`]. The
 /// scripted modes after the settings scripts (Superbounce, Siege, Gun Game, Race, VIP,
 /// Headhunter) are
 /// examples too, so `examples()` names them by key.
 pub const LISTED: &[Builtin] = &[
-    Builtin { name: "Zombies", engine: 2, source: ZOMBIES },
-    Builtin { name: "Hide and Seek", engine: 7, source: HIDE_AND_SEEK },
-    Builtin { name: "Jousting", engine: 2, source: JOUSTING },
-    Builtin { name: "SWAT", engine: 2, source: SWAT },
-    Builtin { name: "Duel", engine: 2, source: DUEL },
-    Builtin { name: "Clint Eastwood", engine: 7, source: CLINT_EASTWOOD },
-    Builtin { name: "Sun King", engine: 4, source: SUN_KING },
-    Builtin { name: "Tower of Power", engine: 2, source: TOWER_OF_POWER },
-    Builtin { name: "Wheeeeee!", engine: 3, source: WHEEEEEE },
-    Builtin { name: "Cops and Robbers", engine: 2, source: COPS_AND_ROBBERS },
-    Builtin { name: "Bounce Practice", engine: 2, source: BOUNCE_PRACTICE },
-    Builtin { name: "Glitch Hunt", engine: 2, source: GLITCH_HUNT },
-    Builtin { name: "Bumper Cars", engine: 2, source: BUMPER_CARS },
-    Builtin { name: "Superbounce", engine: 2, source: SUPERBOUNCE },
-    Builtin { name: "Siege", engine: 2, source: SIEGE },
-    Builtin { name: "Gun Game", engine: 2, source: GUN_GAME },
-    Builtin { name: "Race", engine: 2, source: RACE },
-    Builtin { name: "VIP", engine: 2, source: VIP },
-    Builtin { name: "Headhunter", engine: 2, source: HEADHUNTER },
+    Builtin { name: "Zombies", engine: 2, source: ZOMBIES, preset: None },
+    Builtin { name: "Hide and Seek", engine: 7, source: HIDE_AND_SEEK, preset: None },
+    Builtin { name: "Jousting", engine: 2, source: JOUSTING, preset: None },
+    Builtin { name: "SWAT", engine: 2, source: SLAYER, preset: Some("SWAT") },
+    Builtin { name: "Duel", engine: 2, source: SLAYER, preset: Some("Duel") },
+    Builtin { name: "Clint Eastwood", engine: 7, source: CLINT_EASTWOOD, preset: None },
+    Builtin { name: "Sun King", engine: 4, source: SUN_KING, preset: None },
+    Builtin { name: "Tower of Power", engine: 2, source: SLAYER, preset: Some("Tower of Power") },
+    Builtin { name: "Wheeeeee!", engine: 3, source: WHEEEEEE, preset: None },
+    Builtin { name: "Cops and Robbers", engine: 2, source: COPS_AND_ROBBERS, preset: None },
+    Builtin { name: "Bounce Practice", engine: 2, source: BOUNCE_PRACTICE, preset: None },
+    Builtin { name: "Glitch Hunt", engine: 2, source: GLITCH_HUNT, preset: None },
+    Builtin { name: "Bumper Cars", engine: 2, source: BUMPER_CARS, preset: None },
+    Builtin { name: "Superbounce", engine: 2, source: SUPERBOUNCE, preset: None },
+    Builtin { name: "Siege", engine: 2, source: SIEGE, preset: None },
+    Builtin { name: "Gun Game", engine: 2, source: GUN_GAME, preset: None },
+    Builtin { name: "Race", engine: 2, source: RACE, preset: None },
+    Builtin { name: "VIP", engine: 2, source: VIP, preset: None },
+    Builtin { name: "Headhunter", engine: 2, source: HEADHUNTER, preset: None },
+    Builtin { name: "Incursion", engine: 2, source: INCURSION, preset: None },
 ];
 
 /// The built-in script source for a retail engine index, for the engines
@@ -304,19 +312,33 @@ mod tests {
     }
 
     #[test]
-    fn every_matchmaking_script_is_a_settings_script_of_its_type() {
+    fn every_matchmaking_variant_is_a_settings_script_or_a_preset_of_its_type() {
         for m in MATCHMAKING {
             let ir = crate::lang::compile(m.source).unwrap_or_else(|e| panic!("{}: {e}", m.key));
             assert_eq!(ir.header.engine(), m.engine, "{}", m.key);
-            assert_eq!(ir.header.uses, Some(ir.header.game_type), "{}", m.key);
             assert!(crate::verify::verify(&ir).unwrap().fits(), "{}", m.key);
-            // The key is the name's snake case.
-            assert_eq!(ir.header.name.to_lowercase().replace(' ', "_"), m.key);
+            let settings = match m.preset {
+                // A preset of a retail type's script, keyed by reference.
+                Some(name) => {
+                    assert_eq!(Some(m.source), builtin(m.engine), "{}", m.key);
+                    let r = PresetRef::parse(m.key).unwrap_or_else(|| panic!("{} is no reference", m.key));
+                    assert_eq!((r.game_type, r.preset), ("slayer", name));
+                    let presets = crate::lang::diagnose(m.source).presets;
+                    let p = presets.iter().find(|p| p.name == name).unwrap_or_else(|| panic!("{}: no preset", m.key));
+                    p.settings_over(&ir.settings)
+                }
+                // A settings script, keyed by its name's snake case.
+                None => {
+                    assert_eq!(ir.header.uses, Some(ir.header.game_type), "{}", m.key);
+                    assert_eq!(ir.header.name.to_lowercase().replace(' ', "_"), m.key);
+                    ir.settings.clone()
+                }
+            };
             // Every one clears the hopper defaults writer's three settings.
             for name in ["setting_twelve", "setting_thirteen", "join_in_progress"] {
                 let (at, _) = crate::settings::named(name).unwrap();
                 assert!(
-                    ir.settings.iter().any(|s| s.index == at && s.value == 0),
+                    settings.iter().any(|s| s.index == at && s.value == 0),
                     "{}: {name}",
                     m.key
                 );
@@ -324,11 +346,13 @@ mod tests {
         }
         let mut hashes: Vec<_> = MATCHMAKING
             .iter()
+            .filter(|m| m.preset.is_none())
             .map(|m| crate::lang::compile(m.source).unwrap().id().0)
             .collect();
+        let scripts = hashes.len();
         hashes.sort();
         hashes.dedup();
-        assert_eq!(hashes.len(), MATCHMAKING.len(), "two scripts are one blob");
+        assert_eq!(hashes.len(), scripts, "two scripts are one blob");
     }
 
     #[test]
@@ -340,8 +364,8 @@ mod tests {
         let ty = |src: &str| crate::lang::compile(src).unwrap().header.game_type;
         assert_eq!(ty(SIEGE), Type::Siege);
         assert_eq!(ty(SUPERBOUNCE), Type::Party);
+        assert_eq!(ty(SUN_KING), Type::Koth);
         assert_eq!(ty(ZOMBIES), Type::Party);
-        assert_eq!(ty(SWAT), Type::Slayer);
         let race = crate::lang::compile(RACE).unwrap();
         assert_eq!(race.header.points, "Laps");
         assert_eq!(crate::lang::compile(CTF).unwrap().header.points, "Captures");
@@ -386,7 +410,7 @@ mod tests {
             counted,
             [(1, 20, 0), (2, 5, 0), (3, 8, 3), (4, 9, 0), (7, 5, 6), (8, 8, 0), (9, 20, 0)]
         );
-        for b in LISTED.iter().chain(&[Builtin { name: "Infection", engine: 2, source: INFECTION }]) {
+        for b in LISTED.iter().chain(&[Builtin { name: "Infection", engine: 2, source: INFECTION, preset: None }]) {
             let ir = crate::lang::compile(b.source).unwrap();
             assert!(option_bits(&ir) <= crate::ir::OPTION_BITS, "{}", b.name);
         }

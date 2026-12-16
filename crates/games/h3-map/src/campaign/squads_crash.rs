@@ -7,7 +7,7 @@ use crate::campaign::{scripts::ZoneAction, transition::Switch};
 mod return_waves;
 pub use return_waves::{REINFORCEMENT, VOLUME};
 
-/// Scenario object names participating in the crash and handoff.
+/// Crash objects in `lockc02_start`: beam machines, tower glass, crater shield, sky scenery and the citadel door.
 pub const NAMES: [&str; 9] = [
     "beam_diag_right",
     "beam_vert_right",
@@ -19,26 +19,26 @@ pub const NAMES: [&str; 9] = [
     "cov_capital_ship",
     "citadel_entry_door01",
 ];
-/// Flood squad names placed during the crash return.
+/// The Flood squads the crash places, in script order.
 pub const WAVES: [&str; 3] = ["lock_c03_flood01", "lock_c03_flood02", "lock_c04_flood01"];
-/// Editor folder containing the crash's Flood debris objects.
+/// The editor folder of debris scenery both crash branches create.
 pub const FOLDER: &str = "flood_chunks";
-/// Zone-set trigger name for leaving the third tower.
+/// Zone trigger name that commits `set_cell_c_exit`.
 pub const EXIT: &str = "zone_set:set_cell_c_exit";
 
-/// Crash actors, scene objects and independently gated return switch.
+/// The third tower crash in `lockc02_start` and the return waves after it.
 pub struct Crash<'a> {
-    /// Resolved crash and return squads with their group hierarchy.
+    /// The crash and return Flood squads.
     pub actors: Allies,
-    /// Scenario object-name indices in `NAMES` order.
+    /// Indices of [NAMES] in the scenario's object names.
     pub objects: [usize; 9],
-    /// Scenario object-name indices of the Flood debris chunks.
+    /// Scenery rows in the `flood_chunks` editor folder.
     pub chunks: Vec<usize>,
-    /// Automatic zone transition out of the third tower.
+    /// The automatic switch from `set_cell_c_int02` to `set_cell_c_exit`.
     pub exit: Switch,
-    /// Trigger-volume index dispatching the exterior encounter.
+    /// Trigger volume row of `vol_lock_c04_exit`.
     pub exterior: usize,
-    /// Source cinematic-to-gameplay handoff expression.
+    /// Body of the `cinematic_fade_to_gameplay` script.
     pub handoff: &'a Expr,
 }
 
@@ -325,7 +325,7 @@ fn waves<R: Read + Seek>(
     Ok(actors)
 }
 
-/// Validate the third tower crash, debris, defenders and return transition.
+/// Reads and checks the crash, its objects, waves and exit switch.
 pub fn read<'a, R: Read + Seek>(map: &H3Map<R>, m: &Mission, p: &'a Program) -> Result<Crash<'a>> {
     let root = |name: &str| -> Result<&'a Expr> { Ok(&p.scripts[p.script(name, "static")?].root) };
     let upper = &p.scripts[p.script("lockc02_start", "dormant")?].root;

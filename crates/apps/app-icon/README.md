@@ -1,14 +1,17 @@
 # app-icon
 
-The app icon for the unbundled Mac windows (`h2 play`, `h2-editor`), built from the art in `content/app-icon`. It is a one-file crate so both apps share one icon, since bare executables have no `.icns` for macOS to show.
+`h2 play` uses the game's plated icon from `content/app-icon`. The unbundled
+`h2studio` Dock tile, About window and `ick.app` bundle share the Cortana
+portrait in `assets/ick.png`. A personal or checkout `logo.png` overrides it.
 
 ## Where it sits
 
-`apps`. No workspace dependencies. Used by `app` and `studio`.
+`apps`. Uses `host-dirs` for personal artwork. Used by `app`, `studio` and `cli`.
 
 ## Layout
 
-- `src/lib.rs`: the embedded PNG (`DOCK_PNG`), `decode`, and `set_dock_icon`, which gives the running app the plated Mac icon.
+- `src/lib.rs`: the embedded PNG (`DOCK_PNG`), `decode`, `encode`, `set_dock_icon` (the plated game icon) and `set_dock_icon_png` (any PNG).
+- `src/ick.rs` resolves the logo overrides, scales the embedded portrait and draws a fallback if decoding fails.
 
 ## Tests
 
@@ -17,3 +20,4 @@ The app icon for the unbundled Mac windows (`h2 play`, `h2-editor`), built from 
 ## Docs
 
 - [app.md](../../../docs/apps/app/app.md)
+- [native-menu.md](../../../docs/apps/studio/native-menu.md#icks-mark), ick's mark and the logo slot

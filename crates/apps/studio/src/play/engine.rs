@@ -19,6 +19,8 @@ use super::Play;
 use super::link::Purpose;
 use crate::app::App;
 
+pub mod live;
+
 /// `profile.capture`'s window, in game ticks (a second at 30 Hz).
 pub const WINDOW_TICKS: u64 = 30;
 
@@ -533,6 +535,14 @@ impl Play {
     /// passes go to it, and the passes and timing are read again when the
     /// bench was read (`wanted`) and the last read is old.
     pub fn engine_pump(&mut self, app: &mut App, now: Instant) {
+        // The Engine pages read the session the link is connected to, on a
+        // connection of their own (`live`); a new process is a new nonce.
+        let session = self
+            .is_paired()
+            .then(|| app.pairing.resolver.current())
+            .flatten()
+            .map(|s| (s.nonce, s.endpoint.clone()));
+        app.pairing.engine_live.pump(session, now);
         app.pairing.engine.refresh(now);
         app.pairing.engine.pump_sun(now);
         crate::app::environment::sync_world(app);
@@ -609,7 +619,15 @@ impl Play {
     /// and a multiplayer map's vehicles and weapons wait for a first tick it
     /// never runs), so the World's picture shows them and the object edits
     /// reach them. Play mounts the same game and finds them there.
+    ///
+    /// It waits for the World's cut to the level (`world_cut`): the fill
+    /// holds the link's one connection for as long as the game takes to
+    /// stand every object, and the `session.status` that makes the cut
+    /// cannot go out behind it.
     fn fill_pump(&mut self, app: &mut App) {
+        if self.world_cut.waiting() {
+            return;
+        }
         let own = self.child.is_some() && self.is_paired() && self.endpoint() == self.child_endpoint.as_ref();
         let wanted = fill_wanted(
             own,

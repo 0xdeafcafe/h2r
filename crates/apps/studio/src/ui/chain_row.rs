@@ -2,7 +2,7 @@
 //! Following a link restores its bench, and hovering it offers a peek.
 //! The bar's level menu also returns to the scenario or Content.
 
-use dear_imgui_rs::{Condition, Ui, WindowFlags};
+use dear_imgui_rs::{Ui, WindowFlags};
 
 use crate::app::App;
 use crate::app::crumbs::{self, Crumb};
@@ -11,7 +11,7 @@ use crate::app::level_catalog::{Entry, OpenWith, What};
 use super::controls::{self, MenuItem};
 use super::map_list::MapListUi;
 use crate::viewport::Gpu;
-use crate::theme;
+use crate::theme::{self, icon};
 
 /// The chain links shown beside the global controls.
 pub(super) fn links(app: &App) -> Vec<Crumb> {
@@ -83,8 +83,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, crumbs: &[Crumb], edge: f32) {
                 }
                 // Closing a link drops it and the links hopped to from it.
                 let mut close = ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Middle);
-                if let Some(_popup) = ui.begin_popup_context_item()
-                    && ui.menu_item("Close")
+                if let Some(_popup) = controls::context_menu(ui, &format!("chain-{i}"))
+                    && theme::MenuEntry::new("Close").icon(icon::CLOSE).show(ui)
                 {
                     close = true;
                 }
@@ -111,6 +111,11 @@ pub(super) const MAPS_POPUP: &str = "##bar-maps-list";
 /// game's key or Content; the open level's game when none is chosen).
 #[derive(Default)]
 pub struct LevelPicker {
+    /// The path typed in the empty state's source setup: kept until the
+    /// source opens.
+    source: String,
+    /// Why the typed or chosen source did not open, said under the path.
+    source_error: Option<String>,
     query: String,
     tab: Option<String>,
 }
@@ -136,7 +141,22 @@ pub(super) fn maps_popup(
             ui.close_current_popup();
             return None;
         }
-        picker_body(ui, app, state, pictures, gpu, Use::Open)
+        let pick = picker_body(ui, app, state, pictures, gpu, Use::Open);
+        // A source opens here, so one that does not keeps the picker and
+        // its path (`settle_source`). One held by the unsaved-changes
+        // prompt closes the picker for the prompt and keeps the path.
+        if let Some(Pick::Source(path)) = pick {
+            app.dispatch(crate::app::Action::OpenSource(path));
+            let close = match app.take_source_outcome() {
+                Some(opened) => settle_source(state, opened),
+                None => true,
+            };
+            if close {
+                ui.close_current_popup();
+            }
+            return None;
+        }
+        pick
     });
     match picked {
         Some(Pick::Content) => {
@@ -162,8 +182,9 @@ pub(super) fn maps_popup(
             Ok(_) => app.open_after_install(open),
             Err(e) => app.error(format!("install: {e}")),
         },
-        // Only the scene use returns a scene.
-        Some(Pick::Scene(_)) | None => {}
+        // Only the scene use returns a scene; a source is opened in the
+        // popup, which stays while it does not open.
+        Some(Pick::Scene(_) | Pick::Source(_)) | None => {}
     }
 }
 
@@ -234,8 +255,101 @@ enum Pick {
     ImportOpen(String, OpenWith),
     /// A package under `<data>/maps`, by its key.
     Package(String),
+    /// A disc image, map or folder to open, from the empty state.
+    Source(std::path::PathBuf),
     /// A level's file stem, in the scene use.
     Scene(String),
+}
+
+/// The empty picker's source setup: a path to open, or **Choose disc or
+/// map…** and **Choose maps folder…** side by side, and the disc folder
+/// Studio looks in. A first start reaches a level from here without tags or
+/// packages (docs/apps/studio/home.md, "Get Started"). The path is checked
+/// before anything closes: one that is not there, or not a disc image or
+/// map, is said under it and stays to be corrected ([`source_problem`]).
+fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
+    if let Some(folder) = app.content_folder() {
+        ui.text_disabled(format!("Disc folder \u{b7} {}", folder.display()));
+    }
+    let mut pick = None;
+    let open_w = controls::button_width(ui, "Open");
+    ui.set_next_item_width((ui.content_region_avail()[0] - open_w - ui.clone_style().item_spacing()[0]).max(64.0));
+    let before = state.source.clone();
+    let enter = ui
+        .input_text("##here-source-path", &mut state.source)
+        .hint("Path to a disc image, map or maps folder")
+        .enter_returns_true(true)
+        .build();
+    if state.source != before {
+        state.source_error = None;
+    }
+    ui.same_line();
+    let path = state.source.trim();
+    if (controls::action_off(ui, "Open", "here-source-open", path.is_empty().then_some("Enter a path")) || enter)
+        && !path.is_empty()
+    {
+        let path = std::path::PathBuf::from(path);
+        match source_problem(&path) {
+            Some(why) => state.source_error = Some(why),
+            None => pick = Some(Pick::Source(path)),
+        }
+    }
+    if let Some(why) = &state.source_error {
+        controls::note(ui, why, Some(theme::ERROR));
+    }
+    // With no levels the source is the way on: Choose disc or map takes the
+    // focus as the picker opens (`picker_body` leaves the search alone).
+    if ui.is_window_appearing() {
+        ui.set_keyboard_focus_here();
+    }
+    if controls::picker(ui, "Choose disc or map", "here-source-choose")
+        && let Some(p) = rfd::FileDialog::new()
+            .set_title("Open a disc image or map")
+            .add_filter("Disc image or map", &["iso", "xiso", "map"])
+            .pick_file()
+    {
+        pick = Some(Pick::Source(p));
+    }
+    ui.same_line();
+    if controls::picker(ui, "Choose maps folder", "here-source-folder")
+        && let Some(p) = rfd::FileDialog::new().set_title("Open a folder of maps").pick_folder()
+    {
+        pick = Some(Pick::Source(p));
+    }
+    pick
+}
+
+/// Why `path` cannot be a source, before it is opened: nothing there, or a
+/// file that is not a disc image or a map. A folder is for the open to
+/// read (`App::open_source`).
+fn source_problem(path: &std::path::Path) -> Option<String> {
+    if !path.exists() {
+        return Some(format!("File not found: {}", path.display()));
+    }
+    let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
+    if path.is_file() && !matches!(ext.as_deref(), Some("iso" | "xiso" | "map")) {
+        return Some(format!(
+            "{} is not a disc image or a map (.iso, .xiso or .map)",
+            path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+        ));
+    }
+    None
+}
+
+/// What the picker does with a source's open: it closes once the source is
+/// open, and otherwise keeps the path and says why under it.
+fn settle_source(state: &mut LevelPicker, opened: Result<(), String>) -> bool {
+    match opened {
+        Ok(()) => {
+            state.source.clear();
+            state.source_error = None;
+            true
+        }
+        Err(why) => {
+            state.source_error = Some(why);
+            false
+        }
+    }
 }
 
 /// The picker's search, tabs and cards in the open popup.
@@ -246,7 +360,9 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
     let mut pick = None;
     // The top row: the search, the tabs, and Close level at the right.
     let full = ui.content_region_avail()[0];
-    if ui.is_window_appearing() {
+    // The search takes the focus as the picker opens, unless there are no
+    // levels to search: then Choose disc or map has it (`source_setup`).
+    if ui.is_window_appearing() && (scene || !state.query.trim().is_empty() || !app.level_catalog("").tabs.is_empty()) {
         ui.set_keyboard_focus_here();
     }
     theme::search(ui, "here-search", "Search levels", &mut state.query, 220.0);
@@ -292,11 +408,17 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
     let Some(tab) = catalog.tabs.get(at) else {
         ui.dummy([0.0, 8.0]);
         if query.is_empty() {
-            theme::empty_state(ui, theme::icon::DISC, "No levels yet", "Put a disc or a folder of maps in the disc folder, or open one");
+            theme::empty_state(ui, theme::icon::DISC, "No levels yet", "Open a disc image, a map or a folder of maps, or put them in the disc folder");
+            if !scene {
+                if let Some(p) = source_setup(ui, app, state) {
+                    pick = Some(p);
+                }
+            }
         } else {
             theme::empty_state(ui, theme::icon::SEARCH, "No level matches", "Try another name or file name");
         }
-        if pick.is_some() {
+        // A source closes the picker only once it opens (`maps_popup`).
+        if pick.is_some() && !matches!(pick, Some(Pick::Source(_))) {
             ui.close_current_popup();
         }
         return pick;
@@ -327,7 +449,7 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
                 Use::Open => e.current,
                 Use::Scene { chosen } => chosen.is_some_and(|c| c.eq_ignore_ascii_case(&e.stem)),
             };
-            if let Some(p) = card(ui, e, current, scene, pictures, gpu) {
+            if let Some(p) = card(ui, &tab.key, e, current, scene, pictures, gpu) {
                 pick = Some(p);
             }
             if first.is_none() {
@@ -373,17 +495,26 @@ fn entry_pick(e: &Entry<'_>, scene: bool) -> Option<Pick> {
     }
 }
 
-/// One card of the grid; what a click on it asks for.
-fn card(ui: &Ui, e: &Entry<'_>, current: bool, scene: bool, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<Pick> {
+/// One card of the grid, in tab `game` (its game key); what a click on it
+/// asks for. A level with no picture draws its poster, the placeholder
+/// every surface shares (`theme::welcome::poster_of`).
+fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, scene: bool, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<Pick> {
     let picture = e.picture.and_then(|pic| {
         let texture = pictures.picture(gpu, &format!("level-picker-{}", e.id), pic)?;
         Some((texture, crop(pic.width, pic.height)))
     });
     let (glyph, tint) = entry_glyph(e);
-    let off = matches!(e.what, What::Locked(_) | What::Unsupported(_));
-    let _off = ui.begin_disabled_with_cond(off);
+    let why = match &e.what {
+        What::Locked(why) => Some(why.as_str()),
+        What::Unsupported(why) => Some(*why),
+        _ => None,
+    };
+    let _off = theme::off(ui, why);
+    // A source card (import it, or why not) keeps its glyph.
+    let level = !matches!(e.what, What::Import { .. } | What::Unsupported(_));
     let look = theme::MapCardLook {
         picture: picture.map(|(t, (uv0, uv1))| (t, uv0, uv1)),
+        poster: level.then(|| theme::welcome::poster_of(game, e.mode)),
         glyph: (glyph, tint),
         title: &e.title,
         line: &e.line,
@@ -421,18 +552,56 @@ pub(super) fn peek_card(ui: &Ui, app: &mut App) {
     let package = app.edit_target();
     let scope = frame::scope_for(&app.frame.chain, here.as_deref(), None);
     let peek = frame::peek(&address, index.as_deref(), &scope, package.as_deref(), here.as_deref());
-    let pos = ui.main_viewport().work_pos();
     let flags = WindowFlags::NO_DECORATION
         | WindowFlags::ALWAYS_AUTO_RESIZE
         | WindowFlags::NO_SAVED_SETTINGS
         | WindowFlags::NO_FOCUS_ON_APPEARING
         | WindowFlags::NO_NAV_FOCUS;
-    ui.window("##studio-peek")
-        .flags(flags)
-        .position([pos[0] + 10.0, pos[1] + theme::BAR + 6.0], Condition::Always)
+    controls::anchored_window(ui, "##studio-peek", controls::Host::main(ui), controls::Anchor::TopLeft, [10.0, theme::BAR + 6.0], flags)
         .build(|| {
             ui.text(frame::peek_text(&peek));
             ui.separator();
             ui.text_disabled("Space or Esc: close");
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_source_path_is_checked_before_it_opens() {
+        let t = crate::app::map_cards_tests::Temp::new("source-problem");
+        let missing = t.0.join("missing.map");
+        assert_eq!(source_problem(&missing), Some(format!("File not found: {}", missing.display())));
+        let text = t.0.join("notes.txt");
+        std::fs::write(&text, "x").unwrap();
+        assert!(source_problem(&text).is_some_and(|why| why.starts_with("notes.txt is not a disc image")));
+        let map = t.0.join("Invented.MAP");
+        std::fs::write(&map, "x").unwrap();
+        assert_eq!(source_problem(&map), None, "the open reads it");
+        assert_eq!(source_problem(&t.0), None, "a folder of maps");
+    }
+
+    #[test]
+    fn a_source_that_does_not_open_keeps_the_picker_and_its_path() {
+        let mut state = LevelPicker { source: "/discs/halo2.iso".into(), ..LevelPicker::default() };
+        assert!(!settle_source(&mut state, Err("not an Xbox image".into())));
+        assert_eq!(state.source, "/discs/halo2.iso");
+        assert_eq!(state.source_error.as_deref(), Some("not an Xbox image"));
+        assert!(settle_source(&mut state, Ok(())));
+        assert!(state.source.is_empty() && state.source_error.is_none());
+    }
+
+    #[test]
+    fn the_picker_learns_why_a_source_did_not_open() {
+        let t = crate::app::map_cards_tests::Temp::new("source-outcome");
+        let map = t.0.join("broken.map");
+        std::fs::write(&map, "not a map").unwrap();
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        app.dispatch(crate::app::Action::OpenSource(map));
+        assert!(matches!(app.take_source_outcome(), Some(Err(_))));
+        assert_eq!(app.take_source_outcome(), None, "taken once");
+    }
 }

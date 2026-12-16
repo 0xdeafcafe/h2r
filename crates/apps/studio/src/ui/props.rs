@@ -3,17 +3,51 @@
 //! with its unit, help and reset mark; axis-striped X, Y, Z bars; the
 //! facing dial; and the searchable value menu with swatches or glyphs.
 //! The words come from [`crate::app::props`]; the inspector
-//! (`ui/inspector.rs`) lays the rows out and dispatches their edits.
+//! (`ui/inspector.rs`) lays the rows out and dispatches their edits. The
+//! label column narrows with a narrow panel, as the data-view kit's does,
+//! and a label that does not fit it puts its value on the line under it
+//! rather than being cut.
 use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use crate::app::props;
 use crate::theme::{self, ValueBar, icon};
 
-/// The label column's width: label, unit and reset mark.
-pub(super) const LABEL: f32 = 104.0;
+/// The label column's widest: label, unit and reset mark.
+const LABEL: f32 = 104.0;
+/// The share of a narrow row the label column takes at most, as the
+/// data-view kit's `controls::section_column` holds it.
+const LABEL_SHARE: f32 = 0.45;
+/// The narrowest a value is beside its label; a row with less stacks.
+const VALUE_MIN: f32 = 120.0;
 /// The reset mark's slot at the label's left, kept when there is no mark
-/// so the labels never move.
-const MARK: f32 = 10.0;
+/// so the labels never move: as wide as the narrowest control
+/// (`layout_check::MIN_WIDTH`), since the mark is a button.
+const MARK: f32 = 12.0;
+/// Between a label and its unit.
+const UNIT_GAP: f32 = 6.0;
+
+/// Where a row's value goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Place {
+    /// Beside the label, this far from the row's left.
+    Beside(f32),
+    /// On the line under the label, from the mark's slot.
+    Under,
+}
+
+/// The label column of a row `avail` wide: [`LABEL`], or 45 % of a narrow
+/// row.
+fn column(avail: f32) -> f32 {
+    LABEL.min((avail * LABEL_SHARE).round().max(1.0))
+}
+
+/// Where the value of a row `avail` wide goes when its label (mark, text
+/// and unit) needs `need`: beside it while the label fits the column and
+/// the value keeps [`VALUE_MIN`], else under it. A label is never cut.
+fn place(avail: f32, need: f32) -> Place {
+    let col = column(avail);
+    if need <= col && avail - col >= VALUE_MIN { Place::Beside(col) } else { Place::Under }
+}
 
 /// One row's label.
 pub(super) struct Label<'a> {
@@ -44,15 +78,23 @@ pub(super) fn right_clicked(ui: &Ui) -> bool {
     ui.is_item_hovered() && ui.is_mouse_clicked(MouseButton::Right)
 }
 
-/// The label column of a row; the cursor is left at the value column.
+/// The label column of a row; the cursor is left at the value column, or
+/// at the start of the line under the label where the row is too narrow
+/// for both or the label too long for the column ([`place`]).
 pub(super) fn label(ui: &Ui, id: &str, l: &Label) -> LabelHit {
     let x0 = ui.cursor_pos()[0];
+    let avail = ui.content_region_avail()[0].max(1.0);
+    let unit_w = if l.unit.is_empty() { 0.0 } else { ui.calc_text_size(l.unit)[0] + UNIT_GAP };
+    let need = MARK + ui.calc_text_size(l.text)[0] + unit_w + UNIT_GAP;
+    let place = place(avail, need);
     let mut hit = LabelHit::default();
     let h = ui.frame_height();
     let [mx, my] = ui.cursor_screen_pos();
-    let clicked = ui.invisible_button(format!("##{id}-reset"), [MARK, h]);
+    // The slot is a button only while there is a mark to click; an empty
+    // slot is space, not a control.
     if let Some(shipped) = l.shipped {
-        let c = [mx + 4.0, my + h * 0.5];
+        let clicked = ui.invisible_button(format!("##{id}-reset"), [MARK, h]);
+        let c = [mx + MARK * 0.5 - 1.0, my + h * 0.5];
         let hot = ui.is_item_hovered();
         theme::paint()
             .add_rect([c[0] - 2.5, c[1] - 2.5], [c[0] + 2.5, c[1] + 2.5], if hot { theme::TEXT } else { theme::ACCENT })
@@ -60,12 +102,13 @@ pub(super) fn label(ui: &Ui, id: &str, l: &Label) -> LabelHit {
             .build();
         ui.set_item_tooltip(format!("Changed. Click to put back the map's value: {shipped}"));
         hit.reset = clicked;
+    } else {
+        ui.dummy([MARK, h]);
     }
     ui.same_line_with_spacing(0.0, 0.0);
     ui.align_text_to_frame_padding();
-    let unit_w = if l.unit.is_empty() { 0.0 } else { ui.calc_text_size(l.unit)[0] + 6.0 };
-    let room = (LABEL - MARK - unit_w - 6.0).max(1.0);
-    let text = super::controls::fit_text(ui, l.text, room);
+    // Cut only when even a line of its own is too narrow for it.
+    let text = super::controls::fit_text(ui, l.text, (avail - MARK - unit_w).max(1.0));
     if l.shipped.is_some() {
         ui.text(&text);
     } else {
@@ -75,12 +118,18 @@ pub(super) fn label(ui: &Ui, id: &str, l: &Label) -> LabelHit {
     ui.set_item_tooltip(format!("{}{mixed}", l.help));
     hit.menu = right_clicked(ui);
     if !l.unit.is_empty() {
-        ui.same_line_with_pos(x0 + LABEL - unit_w);
+        match place {
+            Place::Beside(col) => ui.same_line_with_pos(x0 + col - unit_w),
+            Place::Under => ui.same_line_with_spacing(0.0, UNIT_GAP),
+        }
         ui.text_colored(theme::FAINT, l.unit);
         ui.set_item_tooltip(unit_words(l.unit));
         hit.menu |= right_clicked(ui);
     }
-    ui.same_line_with_pos(x0 + LABEL);
+    match place {
+        Place::Beside(col) => ui.same_line_with_pos(x0 + col),
+        Place::Under => ui.set_cursor_pos([x0 + MARK, ui.cursor_pos()[1]]),
+    }
     hit
 }
 
@@ -93,11 +142,23 @@ fn unit_words(unit: &str) -> &'static str {
     }
 }
 
-/// The empty label column: the cursor at the value column of a new row.
+/// The empty label column: the cursor at the value column of a new row,
+/// or at the mark's slot where the row is too narrow for a value beside a
+/// label (as [`label`] stacks it).
 pub(super) fn indent(ui: &Ui) {
     let x0 = ui.cursor_pos()[0];
+    let at = value_x(ui.content_region_avail()[0].max(1.0));
     ui.dummy([0.0, 0.0]);
-    ui.same_line_with_pos(x0 + LABEL);
+    ui.same_line_with_pos(x0 + at);
+}
+
+/// Where a row's commands and notes start in a row `avail` wide: the
+/// value column, or the mark's slot where values stack.
+fn value_x(avail: f32) -> f32 {
+    match place(avail, 0.0) {
+        Place::Beside(col) => col,
+        Place::Under => MARK,
+    }
 }
 
 /// One axis of [`axes`]: its shown value, whether the selection differs
@@ -340,14 +401,14 @@ pub(super) fn menu(
     // (the look of `controls::field_menu`, unrecorded, as other values).
     let list = format!("##{id}-list");
     if theme::field_button(ui, id, &text, theme::Trail::Chevron, width) {
-        ui.open_popup(&list);
+        crate::ui::controls::open_popup_below(ui, &list);
     }
     if !tip.is_empty() {
         ui.set_item_tooltip(tip);
     }
     super::controls::next_popup_size([200.0, 0.0], [360.0, 420.0]);
     let style = theme::popup_style(ui);
-    let popup = ui.begin_popup(&list);
+    let popup = crate::ui::controls::begin_popup_below(ui, &list);
     drop(style);
     let mut picked = None;
     if let Some(_list) = popup {
@@ -396,6 +457,21 @@ pub(super) fn menu(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_label_keeps_its_column_in_a_wide_row_and_stacks_rather_than_cut() {
+        // A side panel at its widest: the full column.
+        assert_eq!(place(340.0, 80.0), Place::Beside(LABEL));
+        // A label longer than the column puts its value under it.
+        assert_eq!(place(340.0, LABEL + 1.0), Place::Under);
+        // A narrow row: the column is 45 % of it while the value keeps 120.
+        assert_eq!(column(220.0), 99.0);
+        assert_eq!(place(220.0, 90.0), Place::Beside(99.0));
+        assert_eq!(place(210.0, 90.0), Place::Under);
+        // Notes and commands follow the same column, or the mark's slot.
+        assert_eq!(value_x(340.0), LABEL);
+        assert_eq!(value_x(200.0), MARK);
+    }
 
     fn choice(value: i64, text: &str, group: &str) -> Choice {
         Choice { value, text: text.into(), note: value.to_string(), group: group.into(), mark: Mark::None }

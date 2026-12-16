@@ -2,7 +2,7 @@
 # docs/formats/tags/lighting.md "Atmosphere groups" (E 0x0004f010, 0x0004f061..0x0004f115).
 # Referenced by ligh +0x9c and created by the effect part switch (0x0017a8db).
 group MGS2 0x10 align 4
-  0x0 f32[2] distance_fade -- E camera-distance fade [near, far]: 0x0004f061..0x0004f115 clamp((far-d)/(far-near), 0, 1) when far > near (lighting.rs:237-241,253-260; lighting.md:154)
+  0x0 f32[2] distance_fade min=0 -- E camera-distance fade [near, far]: 0x0004f061..0x0004f115 clamp((far-d)/(far-near), 0, 1) when far > near (lighting.rs:237-241,253-260; lighting.md:154)
   0x8 block layers 0x98 align 4 -- E 0x0004f010 loops over it, stride 0x98 (lighting.rs:261-262; lighting.md:155)
     0x0 flags32 flags bits=force_linear_radius_function|force_linear_offset|force_differential_evaluation|fuzzy|not_scaled_by_event_duration|scaled_by_marker -- E 0x0004f010, 0x00179880 test bits (lighting.rs:230,265; lighting.md:156)
     0x4 tagref bitmap groups=bitm -- V class/datum (lighting.rs:231,266; lighting.md:158)
@@ -16,7 +16,7 @@ group MGS2 0x10 align 4
       0x0 data along_axis_scale_function align 4 view=function -- retail reference mapping function
       0x8 data away_from_axis_scale_function align 4 view=function -- retail reference mapping function
       0x10 f32 parallel_scale
-      0x14 f32 parallel_threshold_angle unit=degrees
+      0x14 f32 parallel_threshold_angle unit=degrees min=0
       0x18 f32 parallel_exponent
     0x40 f32 radius_fraction_minimum
     0x44 f32 deprecated_x_step_exponent

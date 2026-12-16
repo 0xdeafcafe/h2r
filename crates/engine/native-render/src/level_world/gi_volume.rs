@@ -314,6 +314,111 @@ pub struct Scene {
     pub occluders: Occluders,
     pub looks: Vec<MaterialLook>,
     pub lights: Vec<PlacedLight>,
+    /// The glowing surfaces in patches ([`emitters`]), which light a probe
+    /// directly with a shadow ray each.
+    pub emitters: Vec<Emitter>,
+}
+
+impl Scene {
+    /// The scene of `tris` (tagged by their material slot in `looks`), its
+    /// glowing triangles cut into [`emitters`].
+    pub fn new(tris: Vec<([[f32; 3]; 3], u32)>, looks: Vec<MaterialLook>, lights: Vec<PlacedLight>) -> Self {
+        let emitters = emitters(&tris, &looks);
+        Self { occluders: Occluders::tagged(tris), looks, lights, emitters }
+    }
+}
+
+/// A patch of glowing surface: pieces of one material's triangles within
+/// one [`EMITTER_PATCH`] cell, facing one way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Emitter {
+    /// A point on the patch: the piece nearest its area-weighted centre.
+    pub at: [f32; 3],
+    /// The pieces' areas times their unit normals, summed: the patch seen
+    /// along unit `d` covers `dot(area, -d) / r²` steradians.
+    pub area: [f32; 3],
+    /// The material's emitted radiance.
+    pub radiance: [f32; 3],
+}
+
+/// An emitter piece's longest edge and the cell patches gather in, world
+/// units: a probe 0.4 apart sees a strip lamp as a row of these.
+pub const EMITTER_PATCH: f32 = 0.5;
+/// The most patches a scene keeps; past it the cell widens.
+pub const MAX_EMITTERS: usize = 4096;
+/// A patch's light at a probe under this luma (radiance times solid
+/// angle) is not traced.
+const EMITTER_MIN: f32 = 1e-3;
+
+/// The glowing triangles of `tris` (a material whose look in `looks` has an
+/// emission) cut along their longest edge until no edge passes the cell,
+/// then gathered by material, cell and facing into patches. Sampling them
+/// directly, rather than counting which of a probe's rays happen to hit a
+/// small bright strip, gives a probe their light falling off smoothly
+/// with distance, and a shadow ray each keeps it behind walls.
+pub fn emitters(tris: &[([[f32; 3]; 3], u32)], looks: &[MaterialLook]) -> Vec<Emitter> {
+    let glows = |tag: u32| looks.get(tag as usize).filter(|l| l.emission.iter().any(|&e| e > 0.0)).map(|l| l.emission);
+    let mut cell = EMITTER_PATCH;
+    loop {
+        let mut pieces: Vec<([f32; 3], [f32; 3], u32)> = Vec::new();
+        for (t, tag) in tris {
+            if glows(*tag).is_none() {
+                continue;
+            }
+            let mut stack = vec![*t];
+            while let Some(t) = stack.pop() {
+                let edges = [(0, 1), (1, 2), (2, 0)].map(|(a, b)| norm(std::array::from_fn(|k| t[b][k] - t[a][k])));
+                let (long, &len) = edges.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).unwrap();
+                if len > cell && stack.len() + pieces.len() < 16 * MAX_EMITTERS {
+                    let (a, b) = (long, (long + 1) % 3);
+                    let mid: [f32; 3] = std::array::from_fn(|k| 0.5 * (t[a][k] + t[b][k]));
+                    let mut one = t;
+                    one[b] = mid;
+                    let mut two = t;
+                    two[a] = mid;
+                    stack.push(one);
+                    stack.push(two);
+                    continue;
+                }
+                let e1: [f32; 3] = std::array::from_fn(|k| t[1][k] - t[0][k]);
+                let e2: [f32; 3] = std::array::from_fn(|k| t[2][k] - t[0][k]);
+                let n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+                let area = n.map(|v| 0.5 * v);
+                if !(norm(area) > 0.0) || !area.iter().all(|v| v.is_finite()) {
+                    continue;
+                }
+                let centre: [f32; 3] = std::array::from_fn(|k| (t[0][k] + t[1][k] + t[2][k]) / 3.0);
+                pieces.push((centre, area, *tag));
+            }
+        }
+        let mut patches: std::collections::HashMap<(u32, [i32; 3], usize), Vec<([f32; 3], [f32; 3])>> = std::collections::HashMap::new();
+        for (centre, area, tag) in pieces {
+            let axis = (0..3).max_by(|&a, &b| area[a].abs().total_cmp(&area[b].abs())).unwrap();
+            let facing = 2 * axis + usize::from(area[axis] < 0.0);
+            let key = (tag, centre.map(|v| (v / cell).floor() as i32), facing);
+            patches.entry(key).or_default().push((centre, area));
+        }
+        if patches.len() > MAX_EMITTERS && cell < 64.0 {
+            cell *= 2.0;
+            continue;
+        }
+        let mut out: Vec<Emitter> = patches
+            .into_iter()
+            .filter_map(|((tag, _, _), pieces)| {
+                let area: [f32; 3] = std::array::from_fn(|k| pieces.iter().map(|p| p.1[k]).sum());
+                let weight: f32 = pieces.iter().map(|p| norm(p.1)).sum();
+                let mean: [f32; 3] = std::array::from_fn(|k| pieces.iter().map(|p| p.0[k] * norm(p.1)).sum::<f32>() / weight);
+                let at = pieces.iter().map(|p| p.0).min_by(|a, b| {
+                    let d = |q: &[f32; 3]| (0..3).map(|k| (q[k] - mean[k]).powi(2)).sum::<f32>();
+                    d(a).total_cmp(&d(b))
+                })?;
+                Some(Emitter { at, area, radiance: glows(tag)? })
+            })
+            .collect();
+        // A fixed order, so a load is repeatable.
+        out.sort_by(|a, b| a.at.iter().zip(&b.at).map(|(x, y)| x.total_cmp(y)).find(|o| o.is_ne()).unwrap_or(std::cmp::Ordering::Equal));
+        return out;
+    }
 }
 
 /// One probe's three terms.
@@ -374,9 +479,7 @@ pub fn trace_probe(scene: &Scene, p: [f32; 3], dirs: &[[f32; 3]; RAYS], sun: [f3
         let look = scene.looks.get(hit.tag as usize).copied().unwrap_or_default();
         let at: [f32; 3] = std::array::from_fn(|k| p[k] + d[k] * hit.distance + hit.normal[k] * LIFT);
         if want.statics {
-            if look.emission.iter().any(|&e| e > 0.0) {
-                out.emissive.add(*d, look.emission, w);
-            }
+            // A glowing hit's own light comes from the emitters below.
             for l in &near {
                 let to: [f32; 3] = std::array::from_fn(|k| l.position[k] - at[k]);
                 let r = norm(to);
@@ -401,6 +504,29 @@ pub fn trace_probe(scene: &Scene, p: [f32; 3], dirs: &[[f32; 3]; RAYS], sun: [f3
         }
     }
     out.valid = !(hits >= INSIDE_MIN_HITS && back as f32 > INSIDE_SHARE * hits as f32);
+    if want.statics && out.valid {
+        for e in &scene.emitters {
+            let v: [f32; 3] = std::array::from_fn(|k| e.at[k] - p[k]);
+            let r2 = dot(v, v);
+            if r2 < 1e-8 {
+                continue;
+            }
+            let r = r2.sqrt();
+            let dir = v.map(|x| x / r);
+            let seen = -dot(e.area, dir);
+            if seen <= 0.0 {
+                continue;
+            }
+            // Within a patch's own size the point stands in for the patch:
+            // its solid angle is held under one steradian or so.
+            let omega = seen / r2.max(norm(e.area));
+            let luma = 0.2126 * e.radiance[0] + 0.7152 * e.radiance[1] + 0.0722 * e.radiance[2];
+            if luma * omega < EMITTER_MIN || scene.occluders.nearest(p, dir).is_some_and(|h| h.distance < r - 2.0 * LIFT) {
+                continue;
+            }
+            out.emissive.add(dir, e.radiance, omega);
+        }
+    }
     out
 }
 
@@ -566,25 +692,56 @@ pub fn bake(scene: &Scene, layout: &Layout, sun: [f32; 3], want: Want, threads: 
 pub fn world_triangles(world: &World) -> Vec<([[f32; 3]; 3], u32)> {
     let mut out = Vec::new();
     for d in &world.draws {
-        if !matches!(d.owner, Owner::Cluster(_) | Owner::Instance(_)) || d.material == u16::MAX {
-            continue;
-        }
-        let first = d.first_index as usize;
-        let Some(idx) = world.indices.get(first..first + d.index_count as usize) else { continue };
-        for t in idx.chunks_exact(3) {
-            let Some(v) = t.iter().map(|&i| world.vertices.get(i as usize)).collect::<Option<Vec<_>>>() else { continue };
-            let mut tri = [v[0].position, v[1].position, v[2].position];
-            let vn: [f32; 3] = std::array::from_fn(|k| v[0].normal[k] + v[1].normal[k] + v[2].normal[k]);
-            let e1: [f32; 3] = std::array::from_fn(|k| tri[1][k] - tri[0][k]);
-            let e2: [f32; 3] = std::array::from_fn(|k| tri[2][k] - tri[0][k]);
-            let n = super::sky_view::cross(e1, e2);
-            if dot(n, vn) < 0.0 {
-                tri.swap(1, 2);
-            }
-            out.push((tri, u32::from(d.material)));
-        }
+        push_part(world, d.owner, d.material, d.first_index, d.index_count, &mut out);
     }
     out
+}
+
+/// The world's transparent structure triangles whose material glows in
+/// `looks` with an explicit lightmap emission strength (tagged and wound as
+/// [`world_triangles`]'): the bake's emitter input. A lamp drawn as an
+/// additive strip (Halo 1's lamps are `sotr`s with radiosity power) emits
+/// into the probes as an opaque glowing wall does. Other transparents
+/// (glass, water, decals, a glow with no strength) are left out, so they
+/// neither block nor light.
+pub fn glowing_transparents(world: &World, looks: &[MaterialLook]) -> Vec<([[f32; 3]; 3], u32)> {
+    let glows = |m: u16| looks.get(usize::from(m)).is_some_and(|l| l.bake_power > 0.0 && l.emission.iter().any(|&e| e > 0.0));
+    let mut out = Vec::new();
+    for d in world.transparents.iter().filter(|d| glows(d.material)) {
+        push_part(world, d.owner, d.material, d.first_index, d.index_count, &mut out);
+    }
+    out
+}
+
+/// The structure's and placed instances' triangles of one part, each wound
+/// so its geometric normal agrees with its vertices'. A part with no
+/// material is left out.
+fn push_part(world: &World, owner: Owner, material: u16, first: u32, count: u32, out: &mut Vec<([[f32; 3]; 3], u32)>) {
+    if !matches!(owner, Owner::Cluster(_) | Owner::Instance(_)) || material == u16::MAX {
+        return;
+    }
+    let first = first as usize;
+    let Some(idx) = world.indices.get(first..first + count as usize) else { return };
+    for t in idx.chunks_exact(3) {
+        let Some(v) = t.iter().map(|&i| world.vertices.get(i as usize)).collect::<Option<Vec<_>>>() else { continue };
+        let mut tri = [v[0].position, v[1].position, v[2].position];
+        let vn: [f32; 3] = std::array::from_fn(|k| v[0].normal[k] + v[1].normal[k] + v[2].normal[k]);
+        let e1: [f32; 3] = std::array::from_fn(|k| tri[1][k] - tri[0][k]);
+        let e2: [f32; 3] = std::array::from_fn(|k| tri[2][k] - tri[0][k]);
+        let n = super::sky_view::cross(e1, e2);
+        if dot(n, vn) < 0.0 {
+            tri.swap(1, 2);
+        }
+        out.push((tri, u32::from(material)));
+    }
+}
+
+/// What the probes trace: [`world_triangles`] and the
+/// [`glowing_transparents`].
+fn traced_triangles(world: &World, looks: &[MaterialLook]) -> Vec<([[f32; 3]; 3], u32)> {
+    let mut tris = world_triangles(world);
+    tris.extend(glowing_transparents(world, looks));
+    tris
 }
 
 /// The box around `tris`, `None` when there are none.
@@ -646,7 +803,7 @@ impl GiVolume {
     /// `lights` (any; the baked ones count), `sun` the direction towards the
     /// sun. `None` for a world with no triangle or no grid.
     pub fn build(world: &World, interiors: Vec<(u32, [f32; 6])>, looks: Vec<MaterialLook>, lights: Vec<PlacedLight>, sun: [f32; 3]) -> Option<Self> {
-        Self::from_triangles(world_triangles(world), interiors, looks, lights, sun)
+        Self::from_triangles(traced_triangles(world, &looks), interiors, looks, lights, sun)
     }
 
     /// [`Self::build`] over triangles.
@@ -662,7 +819,7 @@ impl GiVolume {
         if tris.is_empty() || layout.boxes.is_empty() {
             return None;
         }
-        let scene = Arc::new(Scene { occluders: Occluders::tagged(tris), looks, lights });
+        let scene = Arc::new(Scene::new(tris, looks, lights));
         let sun = unit(sun);
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
         let probes = bake(&scene, &layout, sun, Want { statics: true, sun: true }, threads);
@@ -681,12 +838,12 @@ impl GiVolume {
     /// takes it when it lands and [`Self::ready`] turns true. The level
     /// loads no slower for it.
     pub fn start(world: &World, interiors: Vec<(u32, [f32; 6])>, looks: Vec<MaterialLook>, lights: Vec<PlacedLight>, sun: [f32; 3]) -> Option<Self> {
-        let tris = world_triangles(world);
+        let tris = traced_triangles(world, &looks);
         let layout = Layout::plan(&interiors);
         if tris.is_empty() || layout.boxes.is_empty() {
             return None;
         }
-        let scene = Arc::new(Scene { occluders: Occluders::tagged(tris), looks, lights });
+        let scene = Arc::new(Scene::new(tris, looks, lights));
         let sun = unit(sun);
         let (tx, rx) = mpsc::channel();
         let (job_scene, job_layout) = (Arc::clone(&scene), layout.clone());
@@ -1031,7 +1188,7 @@ mod tests {
     }
 
     fn scene(tris: Vec<([[f32; 3]; 3], u32)>, looks: Vec<MaterialLook>, lights: Vec<PlacedLight>) -> Scene {
-        Scene { occluders: Occluders::tagged(tris), looks, lights }
+        Scene::new(tris, looks, lights)
     }
 
     const WANT: Want = Want { statics: true, sun: true };
@@ -1122,7 +1279,7 @@ mod tests {
         // cross((0,0,20),(0,80,20)) = (-1600, 0, 0): faces -x.
         tris.push(([[10.0, -40.0, 0.0], [10.0, -40.0, 20.0], [10.0, 40.0, 20.0]], 0));
         tris.push(([[10.0, -40.0, 0.0], [10.0, 40.0, 20.0], [10.0, 40.0, 0.0]], 0));
-        let looks = vec![MaterialLook { albedo: [0.8; 3], emission: [0.0; 3] }];
+        let looks = vec![MaterialLook { albedo: [0.8; 3], ..Default::default() }];
         let s = scene(tris, looks, vec![]);
         let dirs = sphere_directions();
         let sun = unit([-0.6, 0.0, 0.8]);
@@ -1142,8 +1299,8 @@ mod tests {
         tris.push(([[6.0, -40.0, 0.0], [6.0, -40.0, 20.0], [6.0, 40.0, 20.0]], 1));
         tris.push(([[6.0, -40.0, 0.0], [6.0, 40.0, 20.0], [6.0, 40.0, 0.0]], 1));
         let looks = vec![
-            MaterialLook { albedo: [0.5; 3], emission: [0.0; 3] },
-            MaterialLook { albedo: [0.5; 3], emission: [0.2, 0.4, 2.0] },
+            MaterialLook { albedo: [0.5; 3], ..Default::default() },
+            MaterialLook { albedo: [0.5; 3], emission: [0.2, 0.4, 2.0], bake_power: 0.0 },
         ];
         let dirs = sphere_directions();
         let off = [0.0, 0.0, 1.0];
@@ -1166,6 +1323,92 @@ mod tests {
         let sun_only = trace_probe(&glow, [4.0, 0.0, 2.0], &dirs, off, Want { statics: false, sun: true });
         assert_eq!(sun_only.emissive, Sh::default());
         assert_eq!(sun_only.sky, [0.0; 4]);
+    }
+
+    /// A small, bright strip lamp (Hang 'Em High's: radiance near 24, a
+    /// tenth of a unit wide) lights a row of probes in front of it falling
+    /// off smoothly with distance, every probe some, none from a lucky ray
+    /// alone; a wall between keeps it out, and a probe behind the strip
+    /// gets nothing.
+    #[test]
+    fn a_small_bright_strip_lights_probes_smoothly_and_not_through_a_wall() {
+        // A strip at x = 0 facing +x, 4 units long and 0.1 tall, on a floor.
+        let mut tris = quad(0.0, 40.0, true);
+        tris.push(([[0.0, -2.0, 1.0], [0.0, 2.0, 1.1], [0.0, -2.0, 1.1]], 1));
+        tris.push(([[0.0, -2.0, 1.0], [0.0, 2.0, 1.0], [0.0, 2.0, 1.1]], 1));
+        let looks = vec![
+            MaterialLook { albedo: [0.5; 3], ..Default::default() },
+            MaterialLook { albedo: [0.5; 3], emission: [15.6, 23.3, 24.5], bake_power: 50.0 },
+        ];
+        let s = scene(tris.clone(), looks.clone(), vec![]);
+        assert!(s.emitters.len() >= 8, "the strip in patches along its length: {}", s.emitters.len());
+        let dirs = sphere_directions();
+        let off = [0.0, 0.0, 1.0];
+        let lit = |s: &Scene, p: [f32; 3]| trace_probe(s, p, &dirs, off, Want { statics: true, sun: false }).emissive.lit([-1.0, 0.0, 0.0])[2];
+        let row: Vec<f32> = (1..=12).map(|k| lit(&s, [0.4 * k as f32, 0.13 * k as f32, 1.0])).collect();
+        assert!(row.iter().all(|&e| e > 0.0), "every probe in front is lit: {row:?}");
+        assert!(row.windows(2).all(|w| w[1] < w[0]), "falling off with distance: {row:?}");
+        // Neighbours differ by a smooth step, not a blotch.
+        assert!(row.windows(2).all(|w| w[0] < 3.0 * w[1]), "{row:?}");
+        assert_eq!(lit(&s, [-1.0, 0.0, 1.0]), 0.0, "behind the strip");
+        // A wall 0.2 thick from x = 1 between the strip and the probes:
+        // its near face towards -x, its far face towards +x.
+        for (x, out) in [(1.0f32, false), (1.2, true)] {
+            for t in [[[x, -40.0, 0.0], [x, 40.0, 20.0], [x, -40.0, 20.0]], [[x, -40.0, 0.0], [x, 40.0, 0.0], [x, 40.0, 20.0]]] {
+                tris.push((if out { t } else { [t[0], t[2], t[1]] }, 0));
+            }
+        }
+        let walled = scene(tris, looks, vec![]);
+        assert_eq!(lit(&walled, [2.0, 0.0, 1.0]), 0.0, "the wall keeps it out");
+        assert!(lit(&walled, [0.5, 0.0, 1.0]) > 0.0, "it still lights its side");
+    }
+
+    /// A lamp strip drawn as a transparent part (Halo 1's `sotr` lamps,
+    /// glowing through their radiosity emission) is traced and lights the
+    /// probes; a transparent that does not glow (glass) is not traced.
+    #[test]
+    fn a_glowing_transparent_strip_is_traced_and_plain_glass_is_not() {
+        use crate::world::{Aabb, TransparentDraw, WorldVertex};
+        let v = |x: f32, y: f32, z: f32| WorldVertex { position: [x, y, z], normal: [-1.0, 0.0, 0.0], ..Default::default() };
+        let mut world = World::default();
+        // Walls at x = 6, facing -x: a glowing strip (material 1), a pane of
+        // glass (2) and a glow with no lightmap emission strength (3)
+        // further along y.
+        for (y, material) in [(0.0f32, 1u16), (30.0, 2), (60.0, 3)] {
+            let base = world.vertices.len() as u32;
+            world.vertices.extend([v(6.0, y - 2.0, 0.0), v(6.0, y - 2.0, 4.0), v(6.0, y + 2.0, 4.0)]);
+            let first = world.indices.len() as u32;
+            world.indices.extend([base, base + 1, base + 2]);
+            world.transparents.push(TransparentDraw {
+                owner: Owner::Cluster(0),
+                part: 0,
+                material,
+                lightmap: None,
+                first_index: first,
+                index_count: 3,
+                bounds: Aabb { min: [6.0, y - 2.0, 0.0], max: [6.0, y + 2.0, 4.0] },
+                inputs: 0,
+            });
+        }
+        let looks = vec![
+            MaterialLook::default(),
+            MaterialLook { albedo: [0.5; 3], emission: [0.6, 0.8, 0.9], bake_power: 50.0 },
+            MaterialLook::default(),
+            MaterialLook { albedo: [0.5; 3], emission: [1.0; 3], bake_power: 0.0 },
+        ];
+        let tris = glowing_transparents(&world, &looks);
+        assert_eq!(tris.len(), 1, "the strip, not the glass nor the unpowered glow");
+        assert_eq!(tris[0].1, 1);
+        assert!(world_triangles(&world).is_empty(), "transparents are no opaque structure");
+        let n = super::super::sky_view::cross(
+            std::array::from_fn(|k| tris[0].0[1][k] - tris[0].0[0][k]),
+            std::array::from_fn(|k| tris[0].0[2][k] - tris[0].0[0][k]),
+        );
+        assert!(n[0] < 0.0, "wound to face the room");
+        let s = scene(traced_triangles(&world, &looks), looks, vec![]);
+        let dirs = sphere_directions();
+        let p = trace_probe(&s, [5.0, 0.0, 2.0], &dirs, [0.0, 0.0, 1.0], Want { statics: true, sun: false });
+        assert!(p.emissive.lit([1.0, 0.0, 0.0])[2] > 0.0, "the strip lights a probe in front of it");
     }
 
     #[test]
@@ -1302,7 +1545,7 @@ mod tests {
         // A lit floor under a sun straight up; the volume's sun term is
         // rebaked in the background once the sun is more than 3 degrees off.
         let tris = quad(0.0, 20.0, true);
-        let looks = vec![MaterialLook { albedo: [0.5; 3], emission: [0.0; 3] }];
+        let looks = vec![MaterialLook { albedo: [0.5; 3], ..Default::default() }];
         let v = GiVolume::from_triangles(tris, vec![(0, [-4.0, 4.0, -4.0, 4.0, 1.0, 3.0])], looks, vec![], [0.0, 0.0, 1.0]).unwrap();
         assert!(v.poll([0.0, 0.0, 1.0]).is_some(), "the first poll hands the texture over");
         assert!(v.poll([0.0, 0.0, 1.0]).is_none(), "nothing changed: nothing to upload");

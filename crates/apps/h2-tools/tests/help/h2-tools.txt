@@ -21,6 +21,7 @@ MAPS AND TAGS
   tags project|edits          the workspace's projects and edit files
   tag MAP NAME [GROUP]        decode one tag
   strings MAP                 a map's localized text
+  cache export|check MAP      export a map for retail Xbox, this engine or MCC
 
 INSPECT AND VALIDATE CONTENT
   sound MAP TAG               export a sound tag to WAV; --all validates every

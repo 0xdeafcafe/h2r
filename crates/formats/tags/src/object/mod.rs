@@ -377,6 +377,33 @@ impl Catalog {
     pub fn get(&self, id: TagId) -> Option<&CatalogTag> {
         self.tags.get(&id.0)
     }
+
+    /// The ordinary-metadata owner of a root identity. A zero-sized root
+    /// alias must share its exact address and class with one nonempty tag.
+    /// Interior, missing, wrong-class and ambiguous owners are refused.
+    /// The catalogue retains the alias's original location and identity.
+    pub fn root_tag(&self, id: TagId) -> Result<&CatalogTag> {
+        let tag = self.get(id).ok_or(Error::Invalid("no such tag"))?;
+        let (address, size) = tag.location.ok_or(map::Error::NoTagData)?;
+        if size != 0 {
+            return Ok(tag);
+        }
+        let mut owners = self.tags.values().filter(|candidate| {
+            candidate.group == tag.group
+                && candidate
+                    .location
+                    .is_some_and(|(other, size)| other == address && size != 0)
+        });
+        let owner = owners.next().ok_or(Error::Invalid(
+            "zero-sized object-family tag has no same-class root owner",
+        ))?;
+        if owners.next().is_some() {
+            return Err(Error::Invalid(
+                "zero-sized object-family tag has ambiguous root owners",
+            ));
+        }
+        Ok(owner)
+    }
     /// True when `class` is `want` or one of its ancestors is.
     pub fn is_a(&self, class: FourCC, want: FourCC) -> bool {
         class == want
@@ -396,7 +423,10 @@ pub struct Metadata {
 }
 impl Metadata {
     pub fn new(base: u32, bytes: Vec<u8>) -> Self {
-        Self { base, bytes: Arc::new(bytes) }
+        Self {
+            base,
+            bytes: Arc::new(bytes),
+        }
     }
 
     /// Shader pointers use the same ordinary metadata bytes.
@@ -688,7 +718,11 @@ impl Context {
     pub fn decode_with(&self, id: TagId, budget: Budget) -> Result<DecodedTag> {
         let tag = self.catalog.get(id).ok_or(Error::Invalid("no such tag"))?;
         let def = GroupDef::find(tag.group).ok_or(Error::UnsupportedGroup(tag.group))?;
-        let (address, size) = tag.location.ok_or(map::Error::NoTagData)?;
+        let (address, size) = self
+            .catalog
+            .root_tag(id)?
+            .location
+            .ok_or(map::Error::NoTagData)?;
         if size < def.root_size {
             return Err(Error::RecordSize {
                 actual: size as usize,
@@ -747,7 +781,9 @@ fn movement_pair(ctx: &Context, obje: &Record) -> Result<()> {
         // An empty block: its address word may still be set in a loaded map.
         (0, _) => Ok(()),
         (_, datum) if ctx.catalog.get(TagId(datum)).is_some() => Ok(()),
-        _ => Err(Error::Invalid("obje +0xa4 marks a movement entry that is not a tag")),
+        _ => Err(Error::Invalid(
+            "obje +0xa4 marks a movement entry that is not a tag",
+        )),
     }
 }
 

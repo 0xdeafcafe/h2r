@@ -120,8 +120,8 @@ pub fn bump(b: &mut Biped, object: u32, velocity: [f32; 3], globals: &Globals, s
 }
 
 /// `0x4b820` (**E**, stack: the handle, the depth; `ret 8`): a landing
-/// past the globals' harmful depth hurts (scaled to the whole depth, 0 to
-/// 1) unless the unit or the `bipd` is spared; with none, a biped that is
+/// past the globals' harmful depth hurts (scaled to the whole depth,
+/// 0 to 1) unless the unit or the `bipd` is spared; with none, a biped that is
 /// not flying and falls past the terminal speed takes the distance damage
 /// (not when spared or limp), and one outside the world with no player is
 /// removed.

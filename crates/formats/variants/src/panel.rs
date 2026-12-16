@@ -6,7 +6,7 @@
 //! anything the game would reject. Built-ins are read-only: as in the game,
 //! editing one starts from a named copy. Every edit can be undone.
 //!
-//! The editing operations are plain methods so `h2-editor` (menus, keyboard
+//! The editing operations are plain methods so `h2studio` (menus, keyboard
 //! shortcuts, its variant tool) and tests drive them without a frame.
 
 use std::path::PathBuf;
@@ -215,6 +215,13 @@ impl VariantEditor {
         if let Err(err) = portable::attach_builtin(v) {
             self.status = Some((true, format!("no script attached: {err}")));
         }
+    }
+
+    /// Opens `v`, a record made elsewhere (a game type's preset,
+    /// `game_type::record_for_preset`), as a new variant to edit and read
+    /// back.
+    pub fn open_record(&mut self, v: GameVariant) {
+        self.open(Origin::New, v);
     }
 
     pub fn open_builtin(&mut self, i: usize) {
@@ -1198,7 +1205,7 @@ mod tests {
             e.set_script_option(&ir, 99, 0),
             Err(EditError::ScriptOption(_))
         ));
-        let other = rules::compile(rules::builtin::SWAT).unwrap();
+        let other = rules::compile(rules::builtin::SUN_KING).unwrap();
         assert!(matches!(
             e.set_script_option(&other, 0, 0),
             Err(EditError::ScriptOption(_))

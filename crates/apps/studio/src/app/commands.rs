@@ -15,6 +15,7 @@ use scenario_edit::{BlockKind, Command, Value};
 
 mod bar;
 pub(crate) use bar::{BarEntry, BarTarget, CommandSources, command_rows, open_tag};
+pub(crate) mod catalogue;
 pub(crate) mod menu_bar;
 pub(crate) mod panels;
 mod quick_open;
@@ -23,13 +24,13 @@ pub(crate) use quick_open::QuickTags;
 use super::assets::{self, Query, Root};
 use super::{Action, App, NavAction, Selection, Surface, ToolKind};
 
-/// Commands that the menus and the palette can dispatch directly.
-#[derive(Clone, Copy)]
+/// Commands that the menus and the palette can dispatch directly. Each is
+/// a row of the command catalogue ([`catalogue::command`]), which gives
+/// its label, key and place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MenuCommand {
     Save,
     SavePlaylist,
-    NewPlaylist,
-    DefaultPlaylist,
     Undo,
     Redo,
     Check,
@@ -48,14 +49,28 @@ pub(crate) struct MenuItem {
     pub label: &'static str,
     pub shortcut: String,
     pub action: Option<Action>,
+    /// What the command would do now, when that depends on the front edit
+    /// (Undo and Redo name their owner).
+    pub detail: Option<String>,
+    /// Why there is no action now, in the editor's words.
+    pub off: Option<&'static str>,
+}
+
+impl MenuItem {
+    /// The menu's words: Undo and Redo name the editor they act on ("Undo
+    /// in ascension") while they can run, the plain label otherwise.
+    pub fn title(&self) -> String {
+        match (&self.detail, &self.action) {
+            (Some(detail), Some(_)) => detail.clone(),
+            _ => self.label.to_owned(),
+        }
+    }
 }
 
 impl MenuCommand {
-    const ALL: [Self; 16] = [
+    const ALL: [Self; 14] = [
         Self::Save,
         Self::SavePlaylist,
-        Self::NewPlaylist,
-        Self::DefaultPlaylist,
         Self::Undo,
         Self::Redo,
         Self::Check,
@@ -71,79 +86,71 @@ impl MenuCommand {
     ];
 
     pub fn item(self, app: &App) -> MenuItem {
-        use super::shortcuts::Command as K;
         let playlists = app.tool == ToolKind::Playlists;
         let open = app.session.is_open();
         let selected = app.session.selected().is_some();
-        let (label, shortcut, action, enabled) = match self {
+        const SCENARIO: &str = "Open a scenario first";
+        const PLAYLISTS: &str = "Switch to Playlists";
+        // The keys' own check (`ui.rs` `clip_command`): World in front,
+        // its viewport or Outliner holding the keys, a placement selected.
+        let selection = app.placement_edit_refusal(true);
+        // The action, or why there is none.
+        let (action, off) = match self {
             Self::Save => {
+                let def = catalogue::command(self);
+                // The page in front's own save (`App::save_action`), never
+                // a document hidden behind the page.
+                let saves = app.save_action();
                 return MenuItem {
-                    label: "Save",
-                    shortcut: super::shortcuts::text(K::Save),
-                    action: app.front_doc().and_then(|doc| app.doc_save_action(doc)),
+                    label: def.label,
+                    shortcut: def.shortcut(),
+                    off: saves.as_ref().err().copied(),
+                    action: saves.ok(),
+                    detail: None,
                 };
             }
             Self::SavePlaylist => (
-                "Save playlist file",
-                Some(K::Save),
                 Action::SaveHopper,
-                playlists && app.hoppers.path().is_some(),
+                if !playlists {
+                    Some(PLAYLISTS)
+                } else if app.hoppers.path().is_none() {
+                    Some(super::shell::NO_PLAYLIST_FILE)
+                } else {
+                    None
+                },
             ),
-            Self::NewPlaylist => ("New playlist file", None, Action::NewHopper, playlists),
-            Self::DefaultPlaylist => (
-                "New from the default lineup",
-                None,
-                Action::NewDefaultHopper,
-                playlists,
-            ),
-            Self::Undo => ("Undo", Some(K::Undo), Action::Undo, app.can_undo()),
-            Self::Redo => ("Redo", Some(K::Redo), Action::Redo, app.can_redo()),
-            Self::Check => ("Check", None, Action::RefreshProblems(None), true),
-            Self::Duplicate => (
-                "Duplicate",
-                Some(K::Duplicate),
-                Action::Duplicate,
-                app.tool == ToolKind::Scenario && selected,
-            ),
-            Self::Delete => (
-                "Delete",
-                Some(K::Delete),
-                Action::Delete,
-                app.tool == ToolKind::Scenario && selected,
-            ),
-            Self::SnapToGround => (
-                "Snap to ground",
-                Some(K::SnapToGround),
-                Action::SnapToGround { align: None },
-                app.tool == ToolKind::Scenario && selected,
-            ),
-            Self::AllowGrowth => (
-                "Allow growing full blocks",
-                None,
-                Action::SetAllowGrowth(!app.session.allow_growth()),
-                open,
-            ),
+            Self::Undo => (Action::Undo, (!app.can_undo()).then_some("Nothing to undo")),
+            Self::Redo => (Action::Redo, (!app.can_redo()).then_some("Nothing to redo")),
+            Self::Check => (Action::RefreshProblems(None), None),
+            Self::Duplicate => (Action::Duplicate, selection),
+            Self::Delete => (Action::Delete, selection),
+            Self::SnapToGround => (Action::SnapToGround { align: None }, selection),
+            Self::AllowGrowth => (Action::SetAllowGrowth(!app.session.allow_growth()), (!open).then_some(SCENARIO)),
             Self::AllowUnverifiedGeometry => (
-                "Allow unverified geometry writes",
-                None,
                 Action::SetAllowUnverifiedGeometry(!app.modeling.allow_unverified),
-                open,
+                (!open).then_some(SCENARIO),
             ),
-            Self::FrameAll => ("Frame scenario", Some(K::FrameAll), Action::FrameAll, open),
-            Self::FocusSelected => ("Focus selection", Some(K::Frame), Action::FocusSelected, selected),
+            Self::FrameAll => (Action::FrameAll, (!open).then_some(SCENARIO)),
+            Self::FocusSelected => (Action::FocusSelected, (!selected).then_some("Select a placement first")),
             Self::Overlay => (
-                "Halo 1 overlay",
-                None,
                 Action::SetOverlay(!app.overlay_shown()),
-                app.compare().is_some_and(|c| c.view.is_ok()),
+                (!app.compare().is_some_and(|c| c.view.is_ok())).then_some("Open a Halo 1 level to compare first"),
             ),
-            Self::Quit => ("Quit", Some(K::Quit), Action::Quit, true),
+            Self::Quit => (Action::Quit, None),
         };
+        let def = catalogue::command(self);
         MenuItem {
-            label,
-            // The key is the one table's (`app::shortcuts`).
-            shortcut: shortcut.map(super::shortcuts::text).unwrap_or_default(),
-            action: enabled.then_some(action),
+            label: def.label,
+            // The key is the one table's (`app::shortcuts`), through the
+            // catalogue's row.
+            shortcut: def.shortcut(),
+            action: off.is_none().then_some(action),
+            detail: match self {
+                Self::Undo => Some(app.edit_menu_text(true)),
+                Self::Redo => Some(app.edit_menu_text(false)),
+                _ => None,
+            },
+            off,
         }
     }
 }
@@ -546,6 +553,10 @@ pub(crate) fn palette_with(app: &App, query: &str, assets: &Palette) -> Palette 
     // The editors and windows the View menu opens, so every one is found
     // by name (docs/apps/studio/studio-flow.md, "One way in").
     for (surface, name) in Surface::EDITORS {
+        // Playlists are a Live admin's: no row for anyone else.
+        if surface == Surface::Playlists && !app.live_account.is_admin() {
+            continue;
+        }
         let label = format!("Open editor: {name}");
         // The scenario's editor is still found by "map".
         let detail = if surface == Surface::Scene { OPEN_SCENE_DETAIL } else { OPEN_DETAIL };
@@ -619,6 +630,10 @@ pub enum PlaylistEdit {
     Clear {
         playlist: usize,
     },
+    /// Take back a Clear before the file is saved: the playlist as it was.
+    Restore {
+        playlist: usize,
+    },
 }
 
 impl PlaylistEdit {
@@ -632,7 +647,40 @@ impl PlaylistEdit {
             | PlaylistEdit::Remove { playlist, .. }
             | PlaylistEdit::Add { playlist }
             | PlaylistEdit::Kind { playlist, .. }
-            | PlaylistEdit::Clear { playlist } => *playlist,
+            | PlaylistEdit::Clear { playlist }
+            | PlaylistEdit::Restore { playlist } => *playlist,
+        }
+    }
+
+    /// What the edit did, as its receipt says it, the playlist by name
+    /// (`title`, as the list shows it): "Rumble Pit: removed when the
+    /// file is saved".
+    pub fn receipt(&self, title: &str) -> String {
+        let what = match self {
+            PlaylistEdit::Title { .. } => "title set".to_owned(),
+            PlaylistEdit::Description { .. } => "description set".to_owned(),
+            PlaylistEdit::Weight { entry, weight, .. } => format!("entry {} weight {weight}", entry + 1),
+            PlaylistEdit::Move { entry, to, .. } => format!("entry {} moved to row {}", entry + 1, to + 1),
+            PlaylistEdit::Duplicate { entry, .. } => format!("entry {} copied", entry + 1),
+            PlaylistEdit::Remove { entry, .. } => format!("entry {} removed", entry + 1),
+            PlaylistEdit::Add { .. } => "entry added".to_owned(),
+            PlaylistEdit::Kind { .. } => "kind set".to_owned(),
+            PlaylistEdit::Clear { .. } => {
+                "removed when the file is saved (Undo removal on its page, or Edit > Undo, brings it back)".to_owned()
+            }
+            PlaylistEdit::Restore { .. } => "brought back".to_owned(),
+        };
+        format!("{title}: {what}")
+    }
+
+    /// Why the edit's text does not fit its field, before anything is
+    /// applied: a title or description longer than the file holds is
+    /// refused whole, never cut short behind the caller's back.
+    pub fn text_refusal(&self) -> Option<String> {
+        match self {
+            PlaylistEdit::Title { text, .. } => too_long("title", text, MAX_TITLE),
+            PlaylistEdit::Description { text, .. } => too_long("description", text, MAX_DESCRIPTION),
+            _ => None,
         }
     }
 
@@ -655,13 +703,16 @@ impl PlaylistEdit {
                 Err(format!("no entry {} (the playlist has {len})", e + 1))
             }
         };
+        if let Some(why) = self.text_refusal() {
+            return Err(why);
+        }
         let done = match self {
             PlaylistEdit::Title { text, .. } => {
-                h.title = model::clip(text, MAX_TITLE);
+                h.title = text.clone();
                 true
             }
             PlaylistEdit::Description { text, .. } => {
-                h.description = model::clip(text, MAX_DESCRIPTION);
+                h.description = text.clone();
                 true
             }
             PlaylistEdit::Weight { entry, weight, .. } => {
@@ -704,6 +755,12 @@ impl PlaylistEdit {
                 model::clear_playlist(h);
                 true
             }
+            PlaylistEdit::Restore { .. } => {
+                if !model::restore_playlist(h) {
+                    return Err("the playlist is not removed: there is nothing to bring back".into());
+                }
+                true
+            }
         };
         if done || matches!(self, PlaylistEdit::Move { entry, to, .. } if entry == to) {
             Ok(())
@@ -711,6 +768,20 @@ impl PlaylistEdit {
             Err("the playlist refused the edit".into())
         }
     }
+}
+
+/// Why `text` does not fit a playlist `field` of `max` UTF-8 bytes, with
+/// the text it would fit as: `None` when it fits. Bytes, not characters:
+/// an accented letter takes two, so the limit can come before `max`
+/// visible characters.
+pub fn too_long(field: &str, text: &str, max: usize) -> Option<String> {
+    (text.len() > max).then(|| {
+        format!(
+            "the {field} is {} bytes and holds {max} (UTF-8 bytes; some characters take two or more): shorten it, for example to {:?}",
+            text.len(),
+            model::clip(text, max)
+        )
+    })
 }
 
 /// Why [`App::perform`] did not do what was asked.
@@ -753,6 +824,27 @@ pub fn field_name(kind: BlockKind, field: &str) -> Result<&'static str, String> 
 }
 
 impl App {
+    /// Why the keys and the Edit menu don't edit the level's placements
+    /// now (Delete, Duplicate, Snap to ground, and Cut, Copy and Paste of
+    /// placements), `None` when they do. World must be the page in front
+    /// and its viewport or its Outliner hold the keys
+    /// (`frame.placement_keys`, which the window sets each frame); with
+    /// `needs_selection`, a placement must be selected too. Behind another
+    /// page the selection stays as it is for the return to World. The
+    /// keys (`ui.rs` `clip_command`) and the menus
+    /// ([`MenuCommand::item`]) share this check.
+    pub(crate) fn placement_edit_refusal(&self, needs_selection: bool) -> Option<&'static str> {
+        if self.tool != ToolKind::Scenario || self.front_page() != super::shell::Page::World {
+            Some("Switch to World")
+        } else if !self.frame.placement_keys {
+            Some("Click the viewport or the Outliner first")
+        } else if needs_selection && self.session.selected().is_none() {
+            Some("Select a placement first")
+        } else {
+            None
+        }
+    }
+
     pub(super) fn go_to(&mut self, selection: Selection) {
         match selection {
             Selection::Tag(tag) => {
@@ -779,11 +871,11 @@ impl App {
     /// it logged, or why it did nothing. An action that would drop unsaved
     /// edits is refused unless `discard`, never held for a prompt.
     pub fn perform(&mut self, action: Action, discard: bool) -> Result<Vec<String>, Refused> {
-        if !discard && matches!(action, Action::Quit | Action::RestartStudio) {
-            let drafts = self.unsaved_drafts();
-            if !drafts.is_empty() {
-                return Err(Refused::Failed(format!("Unsaved drafts in {}", drafts.join(", "))));
-            }
+        // Quit, Restart and a map change hold for every unsaved edit beyond
+        // the tools (`app/pending_edits.rs`); `discard` drops them.
+        let held = self.pending_beyond_tools(&action, discard);
+        if !held.is_empty() {
+            return Err(Refused::Failed(format!("Unsaved edits in {}", held.join(", "))));
         }
         if let Some(tool) = action.discards(self) {
             if !discard {
@@ -793,17 +885,41 @@ impl App {
         }
         let before = self.logged;
         self.run(action);
+        // A Save that left edits a package cannot hold says so in its
+        // refusal: the caller gets that, and the window opens no dialog.
+        self.take_export_offer();
         let new = (self.logged - before).min(self.log.len() as u64) as usize;
         let lines = &self.log[self.log.len() - new..];
         let errors: Vec<String> = lines
             .iter()
-            .filter(|l| l.status.is_error())
+            .filter(|l| l.status.is_error() && !l.notice)
             .map(|l| l.status.text().to_owned())
             .collect();
         if !errors.is_empty() {
             return Err(Refused::Failed(errors.join("; ")));
         }
         Ok(lines.iter().map(|l| l.status.text().to_owned()).collect())
+    }
+
+    /// Runs `action` and answers the lines it logged, each with whether it
+    /// is an error: what a caller that saves on someone's behalf (the
+    /// Pending edits list) says back, rather than pointing at the log.
+    pub(super) fn run_logged(&mut self, action: Action) -> Vec<(bool, String)> {
+        let before = self.logged;
+        self.run(action);
+        self.logged_since(before)
+    }
+
+    /// The lines logged since the count was `before`, each with whether it
+    /// is an error (a notice is not: the change it follows is done).
+    pub(super) fn logged_since(&self, before: u64) -> Vec<(bool, String)> {
+        let new = (self.logged - before).min(self.log.len() as u64) as usize;
+        self.log[self.log.len() - new..].iter().map(|l| (l.status.is_error() && !l.notice, l.status.text().to_owned())).collect()
+    }
+
+    /// The log's count of lines, for [`Self::logged_since`].
+    pub(super) fn log_mark(&self) -> u64 {
+        self.logged
     }
 
     /// [`Action::SetField`].
@@ -910,14 +1026,51 @@ impl App {
         if !self.hoppers.is_open() {
             return self.error("no playlist file is open");
         }
+        // The playlist by name as it was before the edit: a removal's
+        // receipt still names what it removed.
+        let title = self.hoppers.hoppers().and_then(|hs| hs.get(edit.playlist())).map(playlist_title).unwrap_or_default();
         let r = self.hoppers.edit_with(|hs, _| (edit.apply(hs), None));
         self.hoppers.seal();
         match r {
-            Some(Ok(())) => self.info(format!("playlist {}: edited", edit.playlist() + 1)),
+            Some(Ok(())) => self.info(edit.receipt(&title)),
             Some(Err(e)) => self.error(e),
             None => self.error("no playlist file is open"),
         }
     }
+}
+
+/// A playlist by name as the list shows it: its title, else its raw name,
+/// else its number.
+pub fn playlist_title(h: &EditHopper) -> String {
+    [&h.title, &h.name].into_iter().find(|t| !t.is_empty()).cloned().unwrap_or_else(|| format!("Playlist {}", h.index + 1))
+}
+
+/// What one playlist undo or redo step changed, between the working copy
+/// `before` and `after` it: the first playlist that differs and the change
+/// in words ("Description change in Rumble Pit"), for the receipt and to
+/// bring that playlist forward. `None` when no playlist differs (a step
+/// past a save).
+pub fn playlist_change(before: &[EditHopper], after: &[EditHopper]) -> Option<(usize, String)> {
+    let (i, (b, a)) = before.iter().zip(after).enumerate().find(|(_, (b, a))| b != a)?;
+    let name = if model::is_unused(a) && !a.clear { playlist_title(b) } else { playlist_title(a) };
+    let what = if b.clear != a.clear {
+        if a.clear { "removal of" } else { "return of" }
+    } else if b.template != a.template || b.hopper_type != a.hopper_type {
+        "kind change of"
+    } else if b.title != a.title {
+        "Title change in"
+    } else if b.description != a.description {
+        "Description change in"
+    } else if b.records.len() != a.records.len() {
+        if a.records.len() > b.records.len() { "entry added to" } else { "entry removed from" }
+    } else if b.records.iter().map(|r| r.key).ne(a.records.iter().map(|r| r.key)) {
+        "entry move in"
+    } else if b.records != a.records {
+        "entry change in"
+    } else {
+        "change to"
+    };
+    Some((i, format!("{what} {name}")))
 }
 
 /// An edit's refusal as the status line says it: a refusal that names

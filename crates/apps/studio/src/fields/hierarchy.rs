@@ -20,16 +20,23 @@ const STEP: &str = " \u{203a} ";
 
 /// The line from the cursor to the right edge, one control high: its
 /// selected fill and accent bar, else a faint fill under the pointer.
-/// Drawn before the line's items, so they sit on it.
+/// Drawn before the line's items, so they sit on it. The hover reaches
+/// down over the item spacing to the next line, so the pointer never falls
+/// between rows, and eases in and out (`theme::motion`).
 pub(super) fn row_backdrop(ui: &Ui, selected: bool) {
     let [x, y] = ui.cursor_screen_pos();
     let max = [x + ui.content_region_avail()[0], y + ui.frame_height()];
-    let hovered = ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], max);
+    let reach = [max[0], max[1] + theme::space().item_spacing[1]];
+    let hovered = ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], reach);
     if selected {
         fill(ui, [x, y], max, theme::SELECT_PRESS);
         accent_bar(ui, [x, y], max[1]);
-    } else if hovered {
-        fill(ui, [x, y], max, theme::HOVER);
+    } else {
+        let key = ui.get_id("##row-backdrop").raw();
+        if hovered || theme::motion::live(key) {
+            let t = theme::motion::hover_key(ui, key, hovered);
+            fill(ui, [x, y], max, theme::faded(theme::HOVER, t));
+        }
     }
 }
 
@@ -72,11 +79,6 @@ fn fill(ui: &Ui, min: [f32; 2], max: [f32; 2], colour: [f32; 4]) {
 
 fn accent_bar(ui: &Ui, top: [f32; 2], bottom: f32) {
     fill(ui, top, [top[0] + BAR, bottom], theme::ACCENT);
-}
-
-/// A section header's words: its title and how many rows it holds.
-pub(super) fn section_words(title: &str, rows: usize) -> String {
-    format!("{title}  \u{b7}  {rows}")
 }
 
 /// One step of a scope line: the list, the element's index as `parts[1]`
@@ -127,7 +129,6 @@ mod tests {
             scope_words(&steps[..1], 3),
             "Parts 1  scope  \u{b7}  3 picked"
         );
-        assert_eq!(section_words("Size class", 4), "Size class  \u{b7}  4");
     }
 
     #[test]

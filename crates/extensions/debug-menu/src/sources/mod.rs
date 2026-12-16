@@ -114,6 +114,9 @@ pub mod method {
     pub const LIGHTING_STATE: &str = "lighting.state";
     /// `{}` lists the view's debug modes; `{"name"}` draws in one.
     pub const RENDER_MODE: &str = "render.mode";
+    /// `{}` reads the live sun; `{"time"}` (clock hours, null: the map's
+    /// own) and `{"speed"}` (clock hours a game second) set its clock.
+    pub const RENDER_SUN: &str = "render.sun";
     /// `{}` reads, `{"on"}`, `{"speed"}` set: the free camera.
     pub const RENDER_FLYCAM: &str = "render.flycam";
 }

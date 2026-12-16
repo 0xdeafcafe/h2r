@@ -67,6 +67,12 @@ pub trait PadSource: Send {
         None
     }
 
+    /// What the Firefight plan last asked of the source's brain
+    /// ([`crate::firefight::State::view`]); `None` outside Firefight.
+    fn firefight_view(&self) -> Option<crate::firefight::PlanView> {
+        None
+    }
+
     /// Asks the source for a bounce route to `to` (docs/live/bots/bots.md,
     /// "Superbounce routes"); `false` when it takes no orders.
     fn order_bounce(&mut self, to: crate::brain::Vec3, mode: crate::bounce_route::Mode) -> bool {
@@ -78,6 +84,12 @@ pub trait PadSource: Send {
     /// "Bots"), or frees it (`None`); `false` when it takes no orders.
     fn order(&mut self, order: Option<crate::brain::Order>) -> bool {
         let _ = order;
+        false
+    }
+
+    /// Move under a route owner's control or resume combat on station.
+    /// Only brains that support both modes accept this order.
+    fn direct(&mut self, _order: crate::brain::Order, _engage: bool) -> bool {
         false
     }
 

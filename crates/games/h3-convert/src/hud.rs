@@ -142,10 +142,15 @@ pub struct Widget {
     pub sequence: u8,
     /// The path of the animation it plays while active, if it names one.
     pub active_animation: Option<String>,
+    /// The path of the animation it plays while its flash state is on
+    /// (`non_weapon_flash`, `weapon_flash`), if it names one.
+    pub flashing_animation: Option<String>,
     /// The path of its base animation, if it names one.
     pub animation: Option<String>,
     /// The text's input string (`chud_out_a`, ...).
     pub string: Option<String>,
+    /// A text's font, by name (`f_06_conduit_18`, `text_widgets +0x3e`).
+    pub font: Option<String>,
     /// Its first render element's colours and scalars.
     pub render: Render,
     /// The bitmap widget flags `mirror_horizontal` and `mirror_vertical`
@@ -219,8 +224,10 @@ fn widget<R: Read + Seek>(m: &H3Map<R>, w: &h3_map::tag::Struct, text: bool) -> 
         bitmap: w.tag_ref("bitmap").filter(|r| !r.datum.is_none()).map(|r| r.datum),
         sequence: w.int("sequence_index").unwrap_or(0).clamp(0, 255) as u8,
         active_animation: named("active_animation"),
+        flashing_animation: named("flashing_animation"),
         animation: named("animation"),
         string: if text { w.int("input_string").and_then(|v| m.string_id(v as u32)).map(str::to_owned) } else { None },
+        font: if text { w.enum_name("font").map(str::to_owned) } else { None },
         render: render.map(render_of).unwrap_or_default(),
         mirror: if text {
             [false; 2]
@@ -359,6 +366,10 @@ pub enum Role {
     /// and placement, the retail widget's inputs, special type, shader,
     /// state words and string ([`Retail`], [`plan_scoreboard`]).
     Retail(&'static Retail),
+    /// The glow around an empty shield (Halo 3's `flahsy`): the sprite's
+    /// alpha in the glow's colour, shown and pulsed by the walk while the
+    /// shield is empty ([`GLOW_SPECIAL`], [`glow`]).
+    Glow,
 }
 
 impl Role {
@@ -372,6 +383,12 @@ impl Role {
     pub fn text(&self) -> bool {
         matches!(self, Role::Count(_) | Role::Retail(Retail { kind: RetailKind::Text(..), .. }))
     }
+
+    /// Whether the piece is a score row's backing, drawn from a bitmap of
+    /// Halo 3's unfilled meter ([`backing_texels`], [`nhdt`]'s `ramp`).
+    pub fn backing(&self) -> bool {
+        matches!(self, Role::Retail(Retail { kind: RetailKind::Backing, .. }))
+    }
 }
 
 /// What a [`Retail`] widget is.
@@ -381,6 +398,10 @@ pub enum RetailKind {
     Sprite,
     /// A meter: a ramp bitmap's blue against `hud_input1`.
     Meter,
+    /// What Halo 3's `meter_single_color` draws of a row on its unfilled
+    /// side: the sprite at the alpha [`backing_texels`] bakes, in the
+    /// row's colour.
+    Backing,
     /// A text: its string id and text flags (`+0x1e`).
     Text(&'static str, u16),
 }
@@ -454,6 +475,15 @@ pub mod retail {
         state: words([1, 0, 0, 0x130], [0x400, 0, 0, 0x200]),
         kind: RetailKind::Meter,
     };
+    /// The shader a row's backing draws through: the texel's alpha in the
+    /// widget's first colour (V: its pass, `c0.rgb`, alpha `t0.a * c0.a`;
+    /// retail's team icon `player_emblem_teams` draws through it).
+    const BACKING: &str = "ui\\hud\\shaders\\widget_simple_custom";
+    /// The viewer's row under its fill ([`RetailKind::Backing`]): the
+    /// meter's inputs, colour (special 3) and words.
+    pub const PLAYER_SCORE_BACKING: Retail = Retail { shader: BACKING, kind: RetailKind::Backing, ..PLAYER_SCORE };
+    /// The other row under its fill: special 4, the other row's words.
+    pub const OTHER_PLAYER_SCORE_BACKING: Retail = Retail { shader: BACKING, kind: RetailKind::Backing, ..OTHER_PLAYER_SCORE };
     /// The viewer's score.
     pub const PLAYER_SCORE_TEXT: Retail = Retail {
         name: "player_score",
@@ -543,6 +573,57 @@ pub struct Piece {
     pub shader: String,
     pub input_a: String,
     pub render: Render,
+    /// A text's font and scale, from the font Halo 3 authored; none for a
+    /// sprite, or a text whose font does not read (drawn at Halo 2's size).
+    pub style: Option<TextStyle>,
+    /// For a crosshair half drawn while dual wielding ([`plan_weapon`]), the
+    /// side of the aim it keeps: its bitmap is the sprite baked with the
+    /// other side clear ([`half_texels`]). None for a whole sprite.
+    pub half: Option<Half>,
+}
+
+/// How a converted text draws: in Halo 2's Conduit, sized as Halo 3
+/// authored it. The `nhdt` carries both on the text widget
+/// ([`h1hud::text::FONTS`], [`h1hud::text::SCALES`]) and the native overlay
+/// scales the glyphs and their advance by the scale
+/// (docs/engine/native-render/ui/native-hud-overlay.md, "Text scale").
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextStyle {
+    /// Halo 2's font byte: [`h1hud::TEXT_FONT`], its Conduit.
+    pub font: u8,
+    /// Halo 3's nominal size times the widget's scale times [`SCALE`],
+    /// over Halo 2's font's ([`h1hud::TEXT_FONT_SIZE`]).
+    pub scale: f32,
+}
+
+/// A Halo 3 font's family and nominal size, from its name
+/// (`f_06_conduit_18`: `conduit`, 18; the `text_widgets +0x3e` enum).
+pub fn font_size(name: &str) -> Option<(&str, f32)> {
+    let (rest, size) = name.rsplit_once('_')?;
+    let size = size.parse::<f32>().ok().filter(|s| s.is_finite() && *s > 0.0)?;
+    let family = rest.splitn(3, '_').nth(2)?;
+    Some((family, size))
+}
+
+/// The style of a text of Halo 3 font `font` at widget scale `scale`
+/// (the placements' product, y).
+pub fn text_style(font: &str, scale: f32) -> Option<TextStyle> {
+    let (_, size) = font_size(font)?;
+    Some(TextStyle { font: h1hud::TEXT_FONT, scale: size * scale.abs() * SCALE / h1hud::TEXT_FONT_SIZE })
+}
+
+/// Rows from a text's rectangle top (where Halo 2 puts its point) to the
+/// point `registration` of the way down its digits' ink, at `scale`: Halo
+/// 2's font's ink rows ([`h1hud::TEXT_DIGIT_INK`]) scaled as the overlay
+/// scales its glyphs.
+pub fn ink_rows(registration: f32, scale: f32) -> f32 {
+    let (top, bottom) = h1hud::TEXT_DIGIT_INK;
+    (f32::from(top) + registration * f32::from(bottom - top)) * scale
+}
+
+/// [`ink_rows`] in whole rows, as an offset moves.
+pub fn text_ink(registration: f32, scale: f32) -> i16 {
+    ink_rows(registration, scale).round() as i16
 }
 
 /// What the plan draws and what it leaves out.
@@ -552,6 +633,9 @@ pub struct Plan {
     pub pieces: Vec<Piece>,
     /// Each widget left out, with why.
     pub losses: Vec<String>,
+    /// The HUD draws Halo 3's directional damage glow: [`nhdt`] adds its
+    /// marker ([`DAMAGE_GLOW_SPECIAL`]). A unit's HUD only.
+    pub damage_glow: bool,
 }
 
 /// A Halo 3 anchor as Halo 2's corner and the offset it adds, in virtual
@@ -633,14 +717,15 @@ fn piece(c: &Collection, w: &Widget, role: Role, state: [u8; 20]) -> std::result
         offset.0 = offset.0.saturating_add(2);
         offset.1 = offset.1.saturating_add(2);
     }
+    // A text is drawn in Halo 2's Conduit at Halo 3's size ([`TextStyle`]).
+    let style = if role.text() { w.font.as_deref().and_then(|f| text_style(f, scale[1])) } else { None };
     if role.text() {
         // Halo 2 justifies the string horizontally, but its y is always
         // the top of the text rectangle (hud_kit_core::walk::text_rect).
-        // Register the ink at Halo 3's point. The target font metrics
-        // are already in Halo 2 pixels, independent of the virtual frame.
-        let (top, bottom) = h1hud::TEXT_DIGIT_INK;
-        let ink_y = f32::from(top) + registration[1] * f32::from(bottom - top);
-        offset.1 = offset.1.saturating_sub(ink_y.round() as i16);
+        // Register the ink at Halo 3's point: the font's ink rows at the
+        // scale the overlay draws the text at.
+        let s = style.map_or(1.0, |t| t.scale);
+        offset.1 = offset.1.saturating_sub(text_ink(registration[1], s));
     }
     Ok(Piece {
         name: w.name.clone(),
@@ -667,6 +752,8 @@ fn piece(c: &Collection, w: &Widget, role: Role, state: [u8; 20]) -> std::result
         shader: w.shader.clone(),
         input_a: w.input_a.clone(),
         render: w.render.clone(),
+        style,
+        half: None,
     })
 }
 
@@ -716,17 +803,16 @@ pub enum Gate {
 }
 
 /// State flags that hold whenever Halo 2 draws the HUD the plan writes
-/// them into. Weapon collections handle zoom and the weapon slot separately.
+/// them into. Weapon collections handle zoom and the weapon slot separately;
+/// every collection's wield state (`unit_armed_state`) is [`wield`]'s.
 /// Halo 3's sensor range flags pick the range's label; Halo 2's sensor has
 /// one range, Halo 3's multiplayer default 25 m. The `game_state` word
 /// lists the modes a widget draws in: a widget for any multiplayer game
 /// (`multi_ffa`, `multi_team`) draws; one for the campaign alone, a single
 /// game type (`mp_ctf`, ...) or Forge does not.
-const HOLDS: [&str; 12] = [
+const HOLDS: [&str; 10] = [
     "skin_state.spartan",
     "unit_zoom_state.unzoomed",
-    "unit_armed_state.unarmed",
-    "unit_armed_state.single_wielding",
     "unit_misc_state.motion_sensor_enabled",
     "unit_misc_state.binoculars_disabled",
     "unit_misc_state.first_person",
@@ -746,6 +832,46 @@ const OVERSHIELD_LAYERS: [&str; 3] =
 /// while an over shield stands, as the retail sheet's overshield state is
 /// input 16 at 2.0, `hud-kit`'s `retail_states`) and shows on word A `0x1000`
 /// at every level, so no state word selects a layer.
+/// The bitmap special type of the empty shield's glow
+/// (`hud_kit_core::walk::DEPLETION_GLOW`): the walk shows it only while
+/// its first input, the shield, is empty, and draws its texels' alpha in
+/// `#ff1111`, from a tenth to all of it on the warning flash, the HUD clock
+/// on its second input.
+pub const GLOW_SPECIAL: u16 = 0x0810;
+
+/// The shader the glow draws through: `widget_gradient_flash`, whose
+/// colour and alpha scale the walk sets (`hud_kit_core::walk::target_colour`;
+/// docs/engine/native-render/ui/native-hud-overlay.md, "Target reticles").
+pub const GLOW_SHADER: &str = "ui\\hud\\shaders\\widget_gradient_flash";
+
+/// The special type of the marker that makes a HUD draw the directional
+/// damage glow (`hud_kit_core::damage_glow::SPECIAL`;
+/// docs/engine/native-render/ui/native-hud-overlay.md, "The damage glow"):
+/// a bitmap widget the walk never lays out, which the HUD draw finds in the
+/// definition. The glow's values are each hit's `jpt!`'s
+/// ([`crate::arsenal::directional_flash`]).
+pub const DAMAGE_GLOW_SPECIAL: u16 = 0x0811;
+
+/// Whether `w` is the glow Halo 3 draws around an empty shield (V
+/// `ui\chud\spartan`, `elite`: `flahsy`; docs/games/h3/notes/2026-12-15-shield-empty-evidence.md):
+/// `chud_meter` on the shield, invisible while active, shown by the
+/// `shields_out` flash on `non_weapon_flash.shield_empty`.
+pub fn glow(w: &Widget) -> bool {
+    let ends = |a: &Option<String>, tail: &str| a.as_deref().is_some_and(|a| a.ends_with(tail));
+    w.shader == "meter"
+        && w.input_a == "shield_amount"
+        && w.states.contains("non_weapon_flash.shield_empty")
+        && ends(&w.active_animation, "\\invisible")
+        && ends(&w.flashing_animation, "\\shields_out")
+}
+
+/// Whether a glow's colour is the one the walk draws it in: its unfilled
+/// colour output (`chud_meter`'s c and d) is custom colour a, `#ff1111`.
+fn glow_colour_is_halo_3s(w: &Widget) -> bool {
+    let r = &w.render;
+    r.colours[2] == "custom_color_a" && r.colours[3] == "custom_color_a" && r.custom[0] == [0xff, 0x11, 0x11]
+}
+
 pub const OVERSHIELD_REASON: &str = "Halo 2's HUD draws an over shield on its one shield meter (input 16 past 1, shown on word A 0x1000 at every level), so Halo 3's stacked layer has no widget of its own";
 
 /// Fields outside the positive gates: hidden-state words (weapon zoom
@@ -796,6 +922,9 @@ pub fn gate(c: &Collection, w: &Widget) -> std::result::Result<Gate, String> {
                 slots = Some(slots.unwrap_or(PRIMARY | OFF_HAND | BACKPACK) & allowed);
                 continue;
             }
+            if field == "unit_armed_state" {
+                continue;
+            }
             // The ordinary aim point is visible even without a target. A
             // tracking-only or headshot-only overlay still needs its own gate.
             if c.class == "crosshair" && flags.contains(&"weapon_crosshair_state.normal") {
@@ -838,8 +967,145 @@ pub fn gate(c: &Collection, w: &Widget) -> std::result::Result<Gate, String> {
         Some(BACKPACK) => BACKPACK_STATE,
         Some(bits) => words([0, 0, bits, 0], [0; 4]),
     };
-    state[8..10].copy_from_slice(&(ALL_ZOOM & !zoom).to_le_bytes());
+    state[8..10].copy_from_slice(&((ALL_ZOOM & !zoom) | wield(c, w)?).to_le_bytes());
     Ok(Gate::Weapon(state))
+}
+
+/// Halo 2's word A bit for a unit holding one weapon, and for one holding
+/// two (docs/games/h1-runtime/hud-weapons.md: HUD `+0x30`, `+0x31`). An
+/// unarmed unit sets neither.
+pub const ONE_HAND: u16 = 0x10;
+pub const TWO_HANDS: u16 = 0x20;
+
+const ARMED: &str = "unit_armed_state.";
+const SINGLE: &str = "unit_armed_state.single_wielding";
+const DUAL: &str = "unit_armed_state.dual_wielding";
+const SUPPORT: &str = "unit_armed_state.support_weapon";
+
+/// The hide word A bits that keep `w` of `c` to the wield states Halo 3
+/// draws it in (`unit_armed_state`, the collection's word and the
+/// widget's): one not drawn single wielding hides on [`ONE_HAND`], one not
+/// drawn dual wielding on [`TWO_HANDS`]. Halo 2 has no bit that holds only
+/// while unarmed, so a widget drawn armed but not unarmed also draws
+/// unarmed: on a weapon's HUD that never happens (no weapon, no walk), on
+/// the unit's it is the one inexact case (**S**). Halo 2 holds a support
+/// weapon in one hand: a widget for a support weapon and not a single one
+/// is an error, as it would draw for every one-handed weapon.
+pub fn wield(c: &Collection, w: &Widget) -> std::result::Result<u16, String> {
+    let mut hide = 0;
+    for set in [&c.states, &w.states] {
+        let flags: Vec<&str> = set.iter().map(String::as_str).filter(|f| f.starts_with(ARMED)).collect();
+        if flags.is_empty() {
+            continue;
+        }
+        if flags.contains(&SUPPORT) && !flags.contains(&SINGLE) {
+            return Err(format!(
+                "gated by {}, which Halo 2's HUD has no state for: it holds a support weapon in one hand",
+                flags.join("|")
+            ));
+        }
+        if !flags.contains(&SINGLE) {
+            hide |= ONE_HAND;
+        }
+        if !flags.contains(&DUAL) {
+            hide |= TWO_HANDS;
+        }
+    }
+    Ok(hide)
+}
+
+/// Whether Halo 3 gates `w` of `c` to dual wielding: its own dual
+/// crosshair, which [`plan_weapon`] keeps instead of splitting the single one.
+fn dual_gated(c: &Collection, w: &Widget) -> bool {
+    c.states.contains(DUAL) || w.states.contains(DUAL)
+}
+
+/// Sets hide word A bits `bits` in `state`.
+fn hide_a(mut state: [u8; 20], bits: u16) -> [u8; 20] {
+    let a = u16::from_le_bytes([state[8], state[9]]) | bits;
+    state[8..10].copy_from_slice(&a.to_le_bytes());
+    state
+}
+
+/// Which side of the aim point a crosshair half keeps, on screen
+/// ([`plan_weapon`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Half {
+    /// The left of the aim: the off hand's weapon's.
+    Left,
+    /// The right of the aim: the primary weapon's.
+    Right,
+}
+
+impl Half {
+    /// The hand whose weapon draws the half: Halo 2 walks each held
+    /// weapon's HUD with its own word C bit (`h1hud::weapon_word_c`), as
+    /// Halo 1's converted reticles split (`h1hud/weapon.rs`).
+    pub fn hand(self) -> u16 {
+        use h1hud::weapon_word_c::{OFF_HAND, PRIMARY};
+        match self {
+            Half::Left => OFF_HAND,
+            Half::Right => PRIMARY,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Half::Left => "left",
+            Half::Right => "right",
+        }
+    }
+}
+
+/// The state words of crosshair half `half` of a sprite whose single
+/// state is `state`: shown only on [`TWO_HANDS`], in the walk of the
+/// half's hand's weapon, at the zoom `state` allows.
+pub fn half_state(state: [u8; 20], half: Half) -> [u8; 20] {
+    use h1hud::weapon_word_c::{BACKPACK, OFF_HAND, PRIMARY};
+    let mut s = state;
+    s[..8].fill(0);
+    s[0] = TWO_HANDS as u8;
+    let a = u16::from_le_bytes([s[8], s[9]]) & !TWO_HANDS;
+    s[8..10].copy_from_slice(&a.to_le_bytes());
+    s[12..14].copy_from_slice(&((PRIMARY | OFF_HAND | BACKPACK) & !half.hand()).to_le_bytes());
+    s
+}
+
+/// The column of sprite `p`, `width` texels wide, the aim point falls on,
+/// as a fraction of the bitmap's width from its left: the crosshair anchor
+/// is the aim, the registration is placed `p.offset` from it, and a
+/// mirrored piece (widget flag bit 0) draws the bitmap flipped.
+pub fn aim_column(p: &Piece, width: u32) -> f32 {
+    let drawn = width as f32 * p.scale[0];
+    let on_screen = if drawn > 0.0 { p.registration[0] - f32::from(p.offset.0) / drawn } else { 0.5 };
+    if p.flags & 1 != 0 { 1.0 - on_screen } else { on_screen }
+}
+
+/// `rgba` (`width` texels a row) with the alpha of every texel on the
+/// other side of the aim from half `p.half` cleared ([`aim_column`]). A
+/// whole piece is returned as it is.
+pub fn half_texels(rgba: &[u8], width: u32, p: &Piece) -> Vec<u8> {
+    let mut out = rgba.to_vec();
+    let Some(half) = p.half else { return out };
+    let cut = aim_column(p, width) * width as f32;
+    // On screen the right half is the bitmap's right unless mirrored.
+    let keep_right = (half == Half::Right) != (p.flags & 1 != 0);
+    for (i, px) in out.chunks_exact_mut(4).enumerate() {
+        let centre = (i as u32 % width.max(1)) as f32 + 0.5;
+        if (centre >= cut) != keep_right {
+            px[3] = 0;
+        }
+    }
+    out
+}
+
+/// The name a baked half takes after its tint's: the bitmap's side it keeps
+/// and the column it is cut at, so pieces of one sprite cut alike share it.
+pub fn half_name(p: &Piece, width: u32) -> Option<String> {
+    let half = p.half?;
+    let cut = (aim_column(p, width) * width as f32).round().clamp(-1.0, width as f32 + 1.0) as i32;
+    let side = if (half == Half::Right) != (p.flags & 1 != 0) { Half::Right } else { Half::Left };
+    Some(format!("_{}{cut}", side.word()))
 }
 
 // Word A, as in h1hud::ZOOM_LEVEL_STATES (Halo 2 0x0013a0df..0x0013a127).
@@ -897,7 +1163,17 @@ pub fn mirrored(p: Piece, mirror: [bool; 2]) -> Vec<Piece> {
 
 fn push(plan: &mut Plan, c: &Collection, w: &Widget, role: Role, state: [u8; 20]) {
     match piece(c, w, role, state) {
-        Ok(p) => plan.pieces.extend(mirrored(p, w.mirror)),
+        Ok(p) => {
+            // Halo 2 has Conduit alone: another face is drawn in it, at its size.
+            if let Some(f) = w.font.as_deref().filter(|_| p.role.text()) {
+                match font_size(f) {
+                    Some(("conduit", _)) => {}
+                    Some(_) => lose(plan, c, w, format_args!("font {f}: drawn in Halo 2's Conduit at its size")),
+                    None => lose(plan, c, w, format_args!("font {f} has no size: drawn at Halo 2's")),
+                }
+            }
+            plan.pieces.extend(mirrored(p, w.mirror));
+        }
         Err(why) => lose(plan, c, w, why),
     }
 }
@@ -909,14 +1185,17 @@ fn in_view(c: &Collection, w: &Widget) -> bool {
 }
 
 /// The unit HUD's pieces from `chud` (the player's: `spartan`): the shield
-/// meter and its border, the motion tracker's frame and range label, and
-/// all four grenade types with their counts, each
-/// type at its own anchor and its highlight shown while it is selected.
+/// meter, its border and the glow around it while it is empty
+/// ([`glow`]), the motion tracker's frame and range label, and all four
+/// grenade types with their counts, each type at its own anchor and its
+/// highlight shown while it is selected.
 /// The shield's overshield layers, the helmet frame, messages,
 /// widgets gated by states Halo 2 has no word for and the other views are
 /// losses.
 pub fn plan_unit(chud: &Chud) -> Plan {
-    let mut plan = Plan::default();
+    // Halo 3 draws its hit glow in the HUD pass of the unit's HUD (no
+    // `chdt` widget holds it; docs/games/h3/hud.md, "Damage glow").
+    let mut plan = Plan { damage_glow: true, ..Plan::default() };
     for c in &chud.collections {
         let shield = c.class == "shield";
         let ring = c.class == "undefined_use_parent" && (c.name == "in_helmet_top" || c.name == "in_helmet_bottom");
@@ -967,6 +1246,13 @@ pub fn plan_unit(chud: &Chud) -> Plan {
                     continue;
                 }
             };
+            let state = match wield(c, w) {
+                Ok(bits) => hide_a(state, bits),
+                Err(why) => {
+                    lose(&mut plan, c, w, why);
+                    continue;
+                }
+            };
             if w.text {
                 match count_input(w, grenade) {
                     Ok(i) if grenade.is_some() => push(&mut plan, c, w, Role::Count(i), state),
@@ -977,6 +1263,13 @@ pub fn plan_unit(chud: &Chud) -> Plan {
             }
             if shield && !w.states.contains("unit_misc_state.shield_available") {
                 lose(&mut plan, c, w, format_args!("an overshield layer: {OVERSHIELD_REASON}"));
+                continue;
+            }
+            if shield && glow(w) {
+                if !glow_colour_is_halo_3s(w) {
+                    lose(&mut plan, c, w, format_args!("its colour {:?}: drawn in #ff1111, the Spartan's", w.render.colours[2]));
+                }
+                push(&mut plan, c, w, Role::Glow, state);
                 continue;
             }
             if w.active_animation.as_deref().is_some_and(|a| a.ends_with("\\invisible")) {
@@ -1010,8 +1303,23 @@ pub fn plan_unit(chud: &Chud) -> Plan {
 /// the stowed weapon's icon, scopes and the crosshair. Warning flashes,
 /// widgets gated by states Halo 2 has no word for (crosshair targets,
 /// pickups) and the other views are losses.
+/// Each widget keeps to the wield states Halo 3 draws it in ([`wield`]).
+/// While two weapons are held Halo 2 walks both weapons' HUDs; a weapon
+/// with no crosshair of its own for that (none gated to `dual_wielding`)
+/// has each sprite of its single crosshair, unzoomed, hidden on
+/// [`TWO_HANDS`] and drawn as two halves instead, the right of the aim
+/// in the primary weapon's walk and the left in the off hand's
+/// ([`Half`], [`half_state`]), as Halo 1's converted reticles split
+/// (`h1-objects` `h1hud/weapon.rs`).
 pub fn plan_weapon(chud: &Chud) -> Plan {
     let mut plan = Plan::default();
+    // A weapon that gates a crosshair to dual wielding draws its own; one
+    // that does not has its single crosshair split.
+    let own_dual = chud
+        .collections
+        .iter()
+        .filter(|c| c.class == "crosshair")
+        .any(|c| c.widgets.iter().any(|w| in_view(c, w) && dual_gated(c, w)));
     for c in &chud.collections {
         if !matches!(c.class.as_str(), "weapon_stats" | "crosshair") {
             continue;
@@ -1060,7 +1368,24 @@ pub fn plan_weapon(chud: &Chud) -> Plan {
                     continue;
                 }
             };
-            push(&mut plan, c, w, role, state);
+            let word = |s: &[u8; 20], at: usize| u16::from_le_bytes([s[at], s[at + 1]]);
+            let split = c.class == "crosshair"
+                && !own_dual
+                && role == Role::Static
+                && word(&state, 8) & (UNZOOMED | ONE_HAND) == 0;
+            if !split {
+                push(&mut plan, c, w, role, state);
+                continue;
+            }
+            // The whole sprite while one weapon is held; each hand's half of
+            // it while two are, in that weapon's walk.
+            push(&mut plan, c, w, role, hide_a(state, TWO_HANDS));
+            for half in [Half::Right, Half::Left] {
+                match piece(c, w, role, half_state(state, half)) {
+                    Ok(p) => plan.pieces.extend(mirrored(Piece { half: Some(half), ..p }, w.mirror)),
+                    Err(why) => lose(&mut plan, c, w, why),
+                }
+            }
         }
     }
     plan
@@ -1094,15 +1419,105 @@ fn counterpart(c: &Collection, w: &Widget) -> std::result::Result<&'static Retai
     })
 }
 
+/// What one of Halo 3's game engine states (`state_data` `game_engine_state`)
+/// asks of Halo 2's state word D.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EngineNeed {
+    /// It holds in every multiplayer game.
+    Always,
+    /// Bit `.0` of word D, and the bit that holds when it does not, if
+    /// Halo 2 has one.
+    Bit(u16, Option<u16>),
+}
+
+/// The Halo 2 state behind Halo 3's game engine state `flag`; none for a
+/// state Halo 2 has no word for (possession, the round's start, the
+/// variant's own flags).
+fn engine_need(flag: &str) -> Option<EngineNeed> {
+    Some(match flag {
+        // Halo 2 shows the viewer's row in every multiplayer game (D 0x30).
+        "game_engine_state.friendly_score_available" => EngineNeed::Always,
+        // Halo 2 shows its variant's name in every multiplayer game (D
+        // 0x30), and every multiplayer game has a variant: the name is
+        // there whenever Halo 3 asks for it.
+        "game_engine_state.variant_name_available" => EngineNeed::Always,
+        // Another row to show (record +0x1d0): D 0x100, or 0x200.
+        "game_engine_state.enemy_score_available" => EngineNeed::Bit(0x100, Some(0x200)),
+        // A time limit (record +0x174): D 0x40, or 0x80.
+        "game_engine_state.time_left_available" => EngineNeed::Bit(0x40, Some(0x80)),
+        // The bomb arming (record +0x21c): D 0x400.
+        "game_engine_state.arming_meter_available" => EngineNeed::Bit(0x400, None),
+        // A player talking (record +0x224): D 0x800.
+        "game_engine_state.talking_player_available" => EngineNeed::Bit(0x800, None),
+        _ => return None,
+    })
+}
+
+const ENGINE_STATE: &str = "game_engine_state.";
+
+/// The Halo 2 state words of scoreboard widget `w` of `c`, fed as `r`:
+/// `r`'s words (when Halo 2 has the data to show the piece) narrowed by
+/// Halo 3's own gates. A game engine state Halo 2 has a bit for adds that
+/// bit's complement to hide word D, or, with no complement, makes the bit
+/// the one show word of a piece otherwise shown in every multiplayer game.
+/// Any other state word is read as [`gate`] and [`wield`] read a unit's. A gate Halo 2
+/// cannot ask is an error naming it: the piece is a loss, not shown all
+/// game.
+pub fn scoreboard_state(c: &Collection, w: &Widget, r: &Retail) -> std::result::Result<[u8; 20], String> {
+    let others = |s: &BTreeSet<String>| s.iter().filter(|f| !f.starts_with(ENGINE_STATE)).cloned().collect::<BTreeSet<_>>();
+    let rest = Collection { states: others(&c.states), widgets: Vec::new(), ..c.clone() };
+    match gate(&rest, &Widget { states: others(&w.states), ..w.clone() })? {
+        Gate::Always => {}
+        g => return Err(format!("{g:?} on the scoreboard")),
+    }
+    let word = |s: &[u8; 20], at: usize| u16::from_le_bytes([s[at], s[at + 1]]);
+    let mut state = hide_a(r.state, wield(&rest, w)?);
+    for set in [&c.states, &w.states] {
+        let flags: Vec<&str> = set.iter().map(String::as_str).filter(|f| f.starts_with(ENGINE_STATE)).collect();
+        if flags.is_empty() {
+            continue;
+        }
+        let needs: Vec<Option<EngineNeed>> = flags.iter().map(|f| engine_need(f)).collect();
+        // One flag of a word passing is enough.
+        if needs.contains(&Some(EngineNeed::Always)) {
+            continue;
+        }
+        if needs.contains(&None) {
+            return Err(format!("gated by {}, which Halo 2's HUD has no state for", flags.join("|")));
+        }
+        let &[Some(EngineNeed::Bit(bit, not))] = &needs[..] else {
+            return Err(format!("gated by {}: Halo 2's state words cannot ask for either", flags.join("|")));
+        };
+        match not {
+            Some(not) => {
+                let hidden = word(&state, 14) | not;
+                state[14..16].copy_from_slice(&hidden.to_le_bytes())
+            }
+            None => {
+                let show = [0, 2, 4, 6].map(|at| word(&state, at));
+                if show == [0, 0, 0, bit] {
+                    continue;
+                }
+                // Word A's 0x1 and word D's 0x30 hold in every multiplayer game.
+                if show[0] & 1 == 0 && show[3] & 0x30 != 0x30 {
+                    return Err(format!("gated by {}: Halo 2's show words cannot ask for it with {show:x?}", flags.join("|")));
+                }
+                state[0..8].copy_from_slice(&words([0, 0, 0, bit], [0; 4])[0..8]);
+            }
+        }
+    }
+    Ok(state)
+}
+
 /// The scoreboard's pieces from `chud` (the `chgd`'s
 /// `mini_scoreboard_reference`, `ui\chud\scoreboard`): each row's meter
 /// and score, the variant's name, the time left, the talking player's
 /// name and the bomb's arming meter, each in Halo 3's art and place, fed
 /// as its Halo 2 counterpart ([`retail`]): Halo 2's inputs, colours
 /// (special 3 and 4, the player's and the other row's), shaders, state
-/// words and strings. Halo 3's own gates for these are the same game
-/// engine states the counterpart's words stand for, so they are not
-/// read again ([`gate`] has no word for them). The possession icons, the
+/// words and strings, narrowed by Halo 3's own gates
+/// ([`scoreboard_state`]): a piece Halo 3 gates on a state Halo 2 has no
+/// word for is a loss, never shown all game. The possession icons, the
 /// viewer's marker (they follow the score's drawn width), the radio
 /// indicators, the latency readout and widgets with no render data
 /// (Halo 3 draws nothing of them) are losses.
@@ -1117,8 +1532,17 @@ pub fn plan_scoreboard(chud: &Chud) -> Plan {
                 lose(&mut plan, c, w, "no render data: Halo 3 draws nothing of it");
                 continue;
             }
-            match counterpart(c, w) {
-                Ok(r) => push(&mut plan, c, w, Role::Retail(r), r.state),
+            match counterpart(c, w).and_then(|r| Ok((r, scoreboard_state(c, w, r)?))) {
+                Ok((r, state)) => {
+                    // A row's backing draws first, the fill over it.
+                    if let Some(b) = backing_of(r) {
+                        match unfilled_alpha(&w.render).and_then(|_| scoreboard_state(c, w, b)) {
+                            Ok(s) => push(&mut plan, c, w, Role::Retail(b), s),
+                            Err(why) => lose(&mut plan, c, w, format_args!("its backing: {why}")),
+                        }
+                    }
+                    push(&mut plan, c, w, Role::Retail(r), state)
+                }
                 Err(why) => lose(&mut plan, c, w, why),
             }
         }
@@ -1126,21 +1550,65 @@ pub fn plan_scoreboard(chud: &Chud) -> Plan {
     plan
 }
 
-/// Centre each score's Halo 2 digit ink alongside its own scaled ramp.
-/// The source text's +4 vertical offset registers Halo 3's font box.
-/// Applying that offset to the bottom of Halo 2's ink puts the score
-/// below its row. Keep the authored placement if that meter is absent.
+/// The backing drawn under row meter `r`, if `r` is one.
+fn backing_of(r: &Retail) -> Option<&'static Retail> {
+    if *r == retail::PLAYER_SCORE {
+        Some(&retail::PLAYER_SCORE_BACKING)
+    } else if *r == retail::OTHER_PLAYER_SCORE {
+        Some(&retail::OTHER_PLAYER_SCORE_BACKING)
+    } else {
+        None
+    }
+}
+
+/// The alpha Halo 3's `meter_single_color` keeps of an unfilled texel that
+/// fades (blue 1): the widget's `scalar_output_d` (`sd`), when it names a
+/// custom scalar. E: `rasterizer\shaders\chud_meter_single_color`
+/// (`lockout.map`): a texel is unfilled where `sb * t > sa` (`t` across
+/// `chud_texture_bounds`), and its alpha is then `A * (1 - B + B * sd)`;
+/// the scoreboard's rows take 0.4 and 0.5 (`custom_scalar_b`).
+pub fn unfilled_alpha(render: &Render) -> std::result::Result<f32, String> {
+    let at = match render.scalars[3].as_str() {
+        "custom_scalar_a" => 0,
+        "custom_scalar_b" => 1,
+        "custom_scalar_c" => 2,
+        "custom_scalar_d" => 3,
+        other => return Err(format!("scalar_output_d is {other:?}, no fixed value")),
+    };
+    Ok(render.custom_scalars[at].clamp(0.0, 1.0))
+}
+
+/// The RGBA8 texels of a row's backing from the Halo 3 sprite's
+/// (`texels`, RGBA8): white, at the alpha Halo 3's `meter_single_color`
+/// gives an unfilled texel, `A * (1 - B + B * unfilled)`: the frame
+/// (blue 0) keeps its alpha, the rest fades to `unfilled` of it. The
+/// shader shades its colour by green (`cA^2` at 0, `2 cA` at 1); a flat
+/// colour carries the darkening alone, as alpha (`min(2 G, 1)`).
+pub fn backing_texels(texels: &[u8], unfilled: f32) -> Vec<u8> {
+    let mut out = Vec::with_capacity(texels.len());
+    for t in texels.chunks_exact(4) {
+        let [g, b, a] = [t[1], t[2], t[3]].map(|v| f32::from(v) / 255.0);
+        let alpha = a * (1.0 - b + b * unfilled) * (2.0 * g).min(1.0);
+        out.extend_from_slice(&[255, 255, 255, (alpha * 255.0).round().clamp(0.0, 255.0) as u8]);
+    }
+    out
+}
+
+/// Centre each score's digit ink on its own scaled ramp, from the font's
+/// ink rows at the score's drawn scale ([`ink_rows`]). The source text's
+/// +4 vertical offset registers Halo 3's font box; applied to the bottom
+/// of Halo 2's ink it puts the score below its row. Keep the authored
+/// placement if that meter is absent.
 pub fn align_score_rows(plan: &mut Plan, height: impl Fn(&Piece) -> Option<u32>) {
     use retail::{OTHER_PLAYER_SCORE, OTHER_PLAYER_SCORE_TEXT, PLAYER_SCORE, PLAYER_SCORE_TEXT};
 
-    let (top, bottom) = h1hud::TEXT_DIGIT_INK;
-    let ink_centre = (f32::from(top) + f32::from(bottom)) * 0.5;
     for (bar, text) in [(&PLAYER_SCORE, &PLAYER_SCORE_TEXT), (&OTHER_PLAYER_SCORE, &OTHER_PLAYER_SCORE_TEXT)] {
         let Some(meter) = plan.pieces.iter().find(|p| p.role == Role::Retail(bar)) else { continue };
         let Some(h) = height(meter).filter(|&h| h > 0) else { continue };
         let centre = f32::from(meter.offset.1) + (0.5 - meter.registration[1]) * h as f32 * meter.scale[1];
         let anchor = meter.anchor;
         for score in plan.pieces.iter_mut().filter(|p| p.role == Role::Retail(text) && p.anchor == anchor) {
+            let ink_centre = ink_rows(0.5, score.style.map_or(1.0, |t| t.scale));
             score.offset.1 = (centre - ink_centre).round() as i16;
         }
     }
@@ -1366,7 +1834,10 @@ impl Default for Shaders {
 /// Halo 3 art's key: a Halo 2 `bitm` whose blue channel is the fill order,
 /// which the legacy meter shader compares with the input
 /// (`h3_assets::ramp`). A meter it gives none for is left out and named in
-/// the second result. For a static piece it gives the art baked in the
+/// the second result. For a row's backing it gives the art at Halo 3's
+/// unfilled alpha ([`backing_texels`]); one it gives none for is left
+/// out and named too. For the empty shield's glow it gives a copy of the
+/// sprite; none draws the art. For a static piece it gives the art baked in the
 /// piece's Halo 3 colours ([`tinted`]), drawn through [`Shaders::tinted`]
 /// as the bitmap's one image; none draws the art through the plain
 /// shader.
@@ -1393,8 +1864,8 @@ pub fn nhdt<R: Read + Seek>(
                 _ => 2,
             };
             // Undo the text rectangle adjustment. Sprites have their own ink registration.
-            let (top, bottom) = h1hud::TEXT_DIGIT_INK;
-            let offset = (p.offset.0, p.offset.1.saturating_add((top + bottom) / 2));
+            let ink = text_ink(p.registration[1], p.style.map_or(1.0, |t| t.scale));
+            let offset = (p.offset.0, p.offset.1.saturating_add(ink));
             for place in 0..cells {
                 widgets.push(h1hud::Widget {
                     name: p.name.clone(),
@@ -1432,6 +1903,8 @@ pub fn nhdt<R: Read + Seek>(
                 string,
                 justification: p.justify,
                 offset: p.offset,
+                font: p.style.map_or(h1hud::TEXT_FONT, |t| t.font),
+                scale: p.style.map(|t| t.scale),
             });
             continue;
         }
@@ -1443,6 +1916,11 @@ pub fn nhdt<R: Read + Seek>(
                 Some(t) => {
                     sequence = 0;
                     ([0; 4], tinted_shader, t)
+                }
+                // The converted bitmap would draw the whole sprite for a half.
+                None if p.half.is_some() => {
+                    skipped.push(format!("{}: no baked {} half of the crosshair for dual wielding", p.name, p.half.map_or("", Half::word)));
+                    continue;
                 }
                 None => ([0; 4], plain, own),
             },
@@ -1463,9 +1941,35 @@ pub fn nhdt<R: Read + Seek>(
                     _ => unreachable!(),
                 }
             }
+            // A row's backing: the derived bitmap of Halo 3's unfilled
+            // meter ([`backing_texels`]), one image.
+            Role::Retail(x) if x.kind == RetailKind::Backing => {
+                let Some(b) = ramp(p, &own) else {
+                    skipped.push(format!("{}: no backing bitmap for the row", p.name));
+                    continue;
+                };
+                sequence = 0;
+                special = x.special;
+                (x.inputs, refs.id(&retail_shader(x)), b)
+            }
             Role::Retail(x) => {
                 special = x.special;
                 (x.inputs, refs.id(&retail_shader(x)), own)
+            }
+            // The empty shield's glow: Halo 3's art as it is (its alpha is
+            // the glow), coloured and shown by the walk ([`GLOW_SPECIAL`]);
+            // the sprite's own copy when `ramp` gives one, else the art.
+            Role::Glow => {
+                special = GLOW_SPECIAL;
+                let shader = refs.id(&TagKey::new(FourCC(*b"shad"), GLOW_SHADER.to_owned()));
+                let art = match ramp(p, &own) {
+                    Some(copy) => {
+                        sequence = 0;
+                        copy
+                    }
+                    None => own,
+                };
+                ([input::SHIELD, h1_convert::health_hud::INPUT_CLOCK, 0, 0], shader, art)
             }
         };
         widgets.push(h1hud::Widget {
@@ -1481,6 +1985,27 @@ pub fn nhdt<R: Read + Seek>(
             registration: p.registration,
             special,
             scale: p.scale,
+        });
+    }
+    // The damage glow's marker: never laid out (the walk hides its
+    // special type), so its bitmap and shader are the first widget's.
+    if plan.damage_glow
+        && let Some(first) = widgets.first()
+    {
+        let (bitmap, shader) = (first.bitmap, first.shader);
+        widgets.push(h1hud::Widget {
+            name: "damage_glow".to_owned(),
+            inputs: [0; 4],
+            state: h1hud::STATE,
+            anchor: Anchor::TopLeft,
+            flags: 0,
+            bitmap,
+            shader,
+            sequence: 0,
+            offset: (0, 0),
+            registration: [0.0; 2],
+            special: DAMAGE_GLOW_SPECIAL,
+            scale: [1.0; 2],
         });
     }
     let root: Block = h1hud::nhdt(&widgets, &texts);

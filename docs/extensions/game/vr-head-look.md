@@ -294,7 +294,7 @@ decision, with no headset or app
 `--range` plays the weapon range map: the `range` template
 (`content/new-map/range.yaml`) built by `starter_map::build`, the code
 Studio's `map.new {template: "range"}` runs, over the disc's
-`coagulation`. `h2 vr` builds it with no Studio (`vr_cmd/range_map.rs`):
+`coagulation`. `h2 vr` builds it with no Studio (`starter_serve.rs`):
 the base and the shared caches are read from the disc (the first
 argument, else `H2_DISC`), and the map is saved as
 `<data>/range-map/coagulation.map` with a stamp (the build version, the
@@ -1811,7 +1811,7 @@ rotation channels and one translation. Frames 25 to 44 hold the pose: the `l_mid
 at 76 to 78 degrees and their `_mid` bones at 80, the thumb at 73 and 57.
 The battle rifle, needler, plasma rifle, shotgun, sniper rifle and rocket
 launcher graphs each have a `sprint` overlay too; they were not read.
-Reproduce: `bash -c 'H2_ISO=disc/halo2.iso python3 -I scripts/fp-rig/sprint_pose.py ascension "smg\smg" first_person:dual:sprint:var0 30'`.
+Reproduce: `H2_ISO=disc/halo2.iso cargo xtask probe fp-sprint-pose ascension 'smg\smg' first_person:dual:sprint:var0 30`.
 
 The headset app posts `pad.touch` (bit 0 the left index on its trigger, 1 the
 left thumb on a control, 2 and 3 the right's) beside the analog values

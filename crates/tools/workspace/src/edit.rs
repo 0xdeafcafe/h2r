@@ -9,16 +9,26 @@
 //!   block:                              # applied first, so `set` can reach what they add
 //!     - {path: player_responses, op: add, like: 0}
 //!     - {path: player_responses, op: remove, index: 1}
+//!     - {path: player_responses, op: move, index: 0, to: 2}
 //!   set:
 //!     - {path: damage_lower_bound, value: 12.5}
 //!     - {path: "player_responses[0].duration", value: 0.5}
+//!     - {path: "player_responses[0].+0x14", from: "00000000", value: "0000803f"}
+//!     - {path: "functions[0].default_function#data", from: <SHA-256 of the bytes>, value: "0108..."}
 //! ```
 //!
 //! Paths are `tags::defs` field paths (`a.b[2].c`), the ones `tag.set` takes.
+//! Two more forms say what no field value can: a last step `+0x<offset>`
+//! is the raw bytes at that offset of the element (a field the definition
+//! has no name for), its `value` and `from` hex; a path ending `#data` is
+//! a data reference's payload (a curve, a blob) at any length, its `value`
+//! the bytes as hex and its `from` the SHA-256 of the bytes it replaces.
 //! The tag is read through its group's definition
 //! ([`tags::defs::from_built`]), changed as a [`Record`] and written back
 //! ([`tags::defs::to_built`]); a tag the base map pinned is laid out anew
-//! first ([`Unpin`](crate::Unpin)). A line that does not resolve stops the
+//! first ([`Unpin`](crate::Unpin)). Shader edits copy any arrays the cache
+//! shares with other tags so the edit reaches only the shader named by the
+//! entry. A line that does not resolve stops the
 //! build with its tag and the entry's line; nothing is dropped quietly.
 //!
 //! A line's `from` is the value it replaces, checked against one field
@@ -64,10 +74,13 @@ pub struct SetLine {
 pub enum Op {
     Add,
     Remove,
+    /// Element `index` takes slot `to`; the elements between shift one.
+    Move,
 }
 
 /// One `block` line: add an element (a copy of element `like`, or the
-/// definition's defaults) or remove element `index`.
+/// definition's defaults), remove element `index`, or move element
+/// `index` to slot `to`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BlockLine {
@@ -77,6 +90,8 @@ pub struct BlockLine {
     pub like: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<usize>,
 }
 
 /// One entry of an edit file.
@@ -239,7 +254,7 @@ pub fn check(job: &Job<'_>) -> Result<(), Failure> {
             check_block_line(def, b).map_err(at)?;
         }
         for s in &e.set {
-            field_of(def, &s.path).map_err(at)?;
+            check_set_path(def, &s.path).map_err(at)?;
         }
     }
     Ok(())
@@ -271,6 +286,9 @@ pub(crate) fn check_block_line(def: &StructDef, b: &BlockLine) -> Result<(), Str
         .filter(|_| matches!(field_of(def, &b.path).map(|f| &f.kind), Ok(Fk::Block(_))))
         .ok_or_else(|| format!("{:?} is not a block", b.path))?;
     match b.op {
+        _ if b.op != Op::Move && b.to.is_some() => Err("only a move line takes `to`".into()),
+        Op::Move if b.index.is_none() || b.to.is_none() => Err("a move line needs `index` and `to`".into()),
+        Op::Move if b.like.is_some() => Err("a move line takes `index` and `to`, not `like`".into()),
         Op::Add if b.index.is_some() => Err("an add line takes `like`, not `index`".into()),
         Op::Remove if b.index.is_none() => Err("a remove line needs `index`".into()),
         Op::Remove if b.like.is_some() => Err("a remove line takes `index`, not `like`".into()),
@@ -299,7 +317,13 @@ fn edit_one(cx: &mut Cx<'_>, e: &TagEdit) -> Result<(), String> {
         return Ok(());
     }
     let def = def_of(group)?;
-    let block = cx.read_block(id)?;
+    // Retail shaders share compiled parameter arrays across tag payloads.
+    // Give the edited shader its own copy so its fields can be set by path.
+    let block = if group.0 == *b"shad" {
+        cx.read_owned_block(id)?
+    } else {
+        cx.read_block(id)?
+    };
     // Nothing has changed the tag since the build found it, as a rule:
     // these are the bytes a later package's `from` lines check.
     if !over_override {
@@ -360,6 +384,10 @@ pub(crate) fn from_mismatch(
     let Some(from) = &s.from else {
         return Ok(None);
     };
+    if let Some(special) = Special::of(&s.path) {
+        let now = special.guard(def, base, from).map_err(|why| format!("set {:?}: {why}", s.path))?;
+        return Ok(now.map(|now| format!("is {}, but the field is {now}", yaml(from))));
+    }
     let field = field_of(def, &s.path).map_err(|why| format!("set {:?}: {why}", s.path))?;
     let cur = base
         .at(&s.path)
@@ -390,6 +418,9 @@ pub(crate) fn guard_value(
     let Some(from) = &s.from else {
         return Ok(None);
     };
+    if let Some(special) = Special::of(&s.path) {
+        return special.guard(def, base, from).map_err(|why| format!("set {:?}: {why}", s.path));
+    }
     let field = field_of(def, &s.path).map_err(|why| format!("set {:?}: {why}", s.path))?;
     let cur = base
         .at(&s.path)
@@ -463,6 +494,12 @@ pub(crate) fn change(
         block_op(def, rec, b).map_err(|why| format!("block {:?}: {why}", b.path))?;
     }
     for (path, value) in sets {
+        if let Some(special) = Special::of(path) {
+            special
+                .set(def, rec, value)
+                .map_err(|why| format!("set {path:?}: {why}"))?;
+            continue;
+        }
         let field = field_of(def, path).map_err(|why| format!("set {path:?}: {why}"))?;
         let cur = rec
             .at(path)
@@ -471,6 +508,160 @@ pub(crate) fn change(
         *rec.at_mut(path).expect("found above") = new;
     }
     Ok(())
+}
+
+/// A `set` path no field value says (module docs): a data reference's
+/// payload (`...#data`) or raw bytes at an offset of an element
+/// (`...+0x14`).
+enum Special<'p> {
+    /// The data field's path.
+    Data(&'p str),
+    /// The element's path (empty: the root) and the offset in it.
+    Offset(&'p str, u32),
+}
+
+/// The suffix of a `set` path that names a data reference's payload.
+pub const DATA: &str = "#data";
+
+impl<'p> Special<'p> {
+    fn of(path: &'p str) -> Option<Self> {
+        if let Some(field) = path.strip_suffix(DATA) {
+            return Some(Self::Data(field));
+        }
+        let (elem, last) = match path.rsplit_once('.') {
+            Some((e, l)) => (e, l),
+            None => ("", path),
+        };
+        let off = u32::from_str_radix(last.strip_prefix("+0x")?, 16).ok()?;
+        Some(Self::Offset(elem, off))
+    }
+
+    /// The path in the element as [`Record::set`] and [`Record::bytes`]
+    /// address bytes: through the embedded structs the offset lies in,
+    /// then `@0x<offset in the struct>`.
+    fn record_path(def: &StructDef, elem: &str, off: u32) -> Result<String, String> {
+        let mut cur = if elem.is_empty() {
+            def
+        } else {
+            def.child(&plain(elem))
+                .ok_or_else(|| format!("{elem:?} is not a block element"))?
+        };
+        let mut steps: Vec<String> = if elem.is_empty() { Vec::new() } else { vec![elem.to_owned()] };
+        let mut at = off;
+        loop {
+            let f = cur
+                .fields
+                .iter()
+                .find(|f| f.offset <= at && at < f.offset + f.kind.width().max(1))
+                .ok_or_else(|| format!("+{off:#x} is past the element's {} bytes", cur.size))?;
+            match &f.kind {
+                Fk::Struct(s) => {
+                    steps.push(f.name.clone());
+                    at -= f.offset;
+                    cur = s;
+                }
+                _ => {
+                    steps.push(format!("@{at:#x}"));
+                    return Ok(steps.join("."));
+                }
+            }
+        }
+    }
+
+    /// Check the path against the definition.
+    fn check(&self, def: &StructDef) -> Result<(), String> {
+        match *self {
+            Self::Data(field) => match &field_of(def, field)?.kind {
+                Fk::Data { .. } => Ok(()),
+                _ => Err(format!("{field:?} is not a data reference")),
+            },
+            Self::Offset(elem, off) => Self::record_path(def, elem, off).map(drop),
+        }
+    }
+
+    fn set(&self, def: &StructDef, rec: &mut Record, value: &Value) -> Result<(), String> {
+        self.check(def)?;
+        let bytes = hex_bytes(value)?;
+        match *self {
+            Self::Data(field) => match rec.at_mut(field) {
+                Some(v @ Val::Data(_)) => {
+                    *v = Val::Data(bytes);
+                    Ok(())
+                }
+                Some(_) => Err("the tag keeps this data in bytes it does not lay out".into()),
+                None => Err("no such element".into()),
+            },
+            Self::Offset(elem, off) => {
+                let path = Self::record_path(def, elem, off)?;
+                rec.set(&path, Val::Bytes(bytes)).map_err(|e| e.to_string())
+            }
+        }
+    }
+
+    /// What the field holds now, in the form a `from` names it: the
+    /// payload's SHA-256, or the bytes as hex (as many as `from` has).
+    fn current(&self, def: &StructDef, base: &Record, from: &Value) -> Result<String, String> {
+        self.check(def)?;
+        match *self {
+            Self::Data(field) => match base.at(field) {
+                Some(Val::Data(d)) => Ok(Sha256::of(d).to_string()),
+                Some(_) => Err("the tag keeps this data in bytes it does not lay out".into()),
+                None => Err("no such element".into()),
+            },
+            Self::Offset(elem, off) => {
+                let len = hex_bytes(from)?.len();
+                let path = Self::record_path(def, elem, off)?;
+                base.bytes(&path, len)
+                    .map(|b| hex_text(&b))
+                    .ok_or_else(|| format!("{len} bytes at +{off:#x} are not plain bytes of the element"))
+            }
+        }
+    }
+
+    /// Whether `from` names what the field holds: `Ok(None)` when it does,
+    /// `Ok(Some(now))` with what it holds when not.
+    fn guard(&self, def: &StructDef, base: &Record, from: &Value) -> Result<Option<String>, String> {
+        let now = self.current(def, base, from)?;
+        let want = match from {
+            Value::String(s) => s.trim().to_ascii_lowercase(),
+            _ => return Ok(Some(now)),
+        };
+        Ok((want != now).then_some(now))
+    }
+}
+
+/// Check a `set` path: a field of the definition, a `#data` payload of a
+/// data reference, or bytes at an offset of an element.
+pub(crate) fn check_set_path(def: &StructDef, path: &str) -> Result<(), String> {
+    match Special::of(path) {
+        Some(s) => s.check(def),
+        None => field_of(def, path).map(drop),
+    }
+}
+
+/// Bytes from hex text (`"0a1b"`; spaces allowed, empty for none).
+pub fn hex_bytes(value: &Value) -> Result<Vec<u8>, String> {
+    let Value::String(s) = value else {
+        return Err("bytes are hex text".into());
+    };
+    let digits: Vec<u8> = s.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    if digits.len() % 2 != 0 {
+        return Err("hex text has an odd number of digits".into());
+    }
+    digits
+        .chunks(2)
+        .map(|p| {
+            std::str::from_utf8(p)
+                .ok()
+                .and_then(|t| u8::from_str_radix(t, 16).ok())
+                .ok_or_else(|| format!("{:?} is not hex", String::from_utf8_lossy(p)))
+        })
+        .collect()
+}
+
+/// Bytes as lowercase hex text.
+pub fn hex_text(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn block_op(def: &StructDef, rec: &mut Record, b: &BlockLine) -> Result<(), String> {
@@ -499,6 +690,15 @@ fn block_op(def: &StructDef, rec: &mut Record, b: &BlockLine) -> Result<(), Stri
                 return Err(format!("index {i}: the block has {} elements", elems.len()));
             }
             elems.remove(i);
+        }
+        Op::Move => {
+            let (i, to) = (b.index.expect("checked"), b.to.expect("checked"));
+            let n = elems.len();
+            if i >= n || to >= n {
+                return Err(format!("move {i} to {to}: the block has {n} elements"));
+            }
+            let e = elems.remove(i);
+            elems.insert(to, e);
         }
     }
     Ok(())
@@ -532,11 +732,19 @@ fn to_val(kind: &Fk, cur: &Val, value: &Value) -> Result<Val, String> {
             Ok(Val::Enum(small(n, *bytes)?))
         }
         (Fk::Flags { bytes, bits }, Val::Flags(_)) => {
+            // A bit with no name is `bit<N>`, as Studio shows and writes it
+            // (`app/tag_api.rs`): the same raw bit, so a line's `from` and
+            // value in that form guard and apply as the field holds them.
             let one = |v: &Value| -> Result<u32, String> {
                 match v {
                     Value::String(s) => bits
                         .iter()
                         .position(|b| b == s)
+                        .or_else(|| {
+                            s.strip_prefix("bit")
+                                .and_then(|n| n.parse::<usize>().ok())
+                                .filter(|&n| n < 8 * usize::from(*bytes))
+                        })
                         .map(|p| 1u32 << p)
                         .ok_or_else(|| format!("{s:?} is not a flag: {}", bits.join(", "))),
                     v => Ok(int_in(v, *bytes, false)? as u32),

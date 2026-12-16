@@ -1059,6 +1059,46 @@ impl Scenario {
             || self.encounters.is_modified()
     }
 
+    /// The kinds of edit the map holds that an edit target cannot store, by
+    /// name. A local package holds the tag editor's changes as edit lines
+    /// and the Modeling tool's geometry as a map patch; the rest (this
+    /// tool's placements, the areas, and the recordings, scripts,
+    /// cinematics, bitmaps and sounds written into the map) saves only with
+    /// the whole map: Export map, or a map package.
+    pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
+        let writes = |g: &GeometryChanges| {
+            !(g.patches.is_empty()
+                && g.bsp_patches.is_empty()
+                && g.raw_patches.is_empty()
+                && g.raw_appends.is_empty()
+                && g.grown.is_empty()
+                && g.moved.is_empty())
+        };
+        let mut out = Vec::new();
+        if self.is_modified() {
+            out.push("placements");
+        }
+        if self.area_record().unwrap_or_default() != self.areas_loaded {
+            out.push("areas");
+        }
+        if !self.recording_patches.is_empty() || !self.recording_grown.is_empty() {
+            out.push("recordings");
+        }
+        if !self.script_patches.is_empty() || !self.script_grown.is_empty() {
+            out.push("scripts");
+        }
+        if !self.cinematic_patches.is_empty() {
+            out.push("cinematics");
+        }
+        if writes(&self.bitmap) {
+            out.push("bitmaps");
+        }
+        if writes(&self.sound) {
+            out.push("sounds");
+        }
+        out
+    }
+
     /// What a save must write: the minimal fixed-size patches for blocks
     /// that fit their source space (one per contiguous run of changed
     /// bytes, plus the root count when it changed), and a full copy of each

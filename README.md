@@ -2,9 +2,11 @@
 
 Halo 2. The original Xbox one, from 2004. Recompiled to run natively on macOS and Linux. Bring your own disc.
 
+On top of that: bots, the original multiplayer back online, a rewritten lighting and simulation engine with dynamic bounce lighting, VR, and [ick](#studio), a whole new editing suite built so agents can drive it as well as you can.
+
 I wrote a static recompiler that takes `default.xbe` off your Halo 2 disc, lifts all 18,700-odd functions to C and gets Clang to compile the lot into a native library. A Rust runtime stands in for the Xbox underneath it, with a [wgpu renderer](docs/engine/native-render/native-renderer.md). No emulator in sight.
 
-You can also play Blood Gulch from Halo 1, with Halo 2's vehicles, in VR. Or play Slayer on Guardian from Halo 3 with Halo 1's health bar. It's all running in Halo 2.
+You can also play Blood Gulch from Halo 1, with Halo 2's vehicles, in VR. Or play Slayer on Guardian from Halo 3 with Halo 1's health bar. Any level from any of the three games, with any game's weapons, vehicles, enemies, HUD and physics. It's all running in Halo 2.
 
 [Play](#run-it) · [Browser](#in-the-browser) · [Platforms](#platforms) · [Halo 1 and Halo 3](#halo-1-and-halo-3-in-halo-2) · [Studio](#studio) · [Lighting](#dynamic-lighting-and-day-night-cycles) · [VR](#halo-2-in-vr) · [Live](https://live.forbes.red) · [Docs](docs/README.md)
 
@@ -53,12 +55,14 @@ cargo h2 play disc/halo2.iso
 
 The first run compiles the game from your disc. You only pay for that once per build. WASD to move, mouse to look, Enter for A, Escape for Start and Cmd+F for fullscreen.
 
-If you'd like `h2` on your `PATH`, install it and the offline tools from the checkout.
+If you'd like `h2` and Studio on your `PATH`, install them and the offline tools from the checkout. `cargo h2 update` builds `h2` and `h2studio` in the checkout's own target, copies both into `~/.cargo/bin` and builds the game from your disc.
 
 ```sh
-cargo install --locked --path crates/apps/cli
+cargo h2 update
 cargo install --locked --path crates/apps/h2-tools
 ```
+
+After a pull, `h2 update --pull` rebuilds only what changed, updates the game image only when the recompiler or its inputs changed, and reinstalls both (`--dry-run` says what would rebuild). See [Fast update](docs/apps/cli/building.md#fast-update).
 
 | To start | Command |
 |---|---|
@@ -138,11 +142,12 @@ Got the other discs? Stick the images next to `disc/halo2.iso`. The next time yo
 |---|---|
 | `mappack.iso` | The [Halo 2 Multiplayer Map Pack](docs/formats/content/map-pack.md). |
 | `halo1.iso` | [Halo: Combat Evolved](docs/games/h1/README.md) for Xbox. All 13 multiplayer maps and ten campaign levels convert, including Blood Gulch and The Silent Cartographer. |
-| `halo3.iso` | [Halo 3 multiplayer maps](docs/games/h3/import.md) from the Xbox 360 disc, including Guardian and Construct. |
+| `halo3.iso` | [Halo 3](docs/games/h3/import.md) from the Xbox 360 disc. Includes 11 multiplayer maps and experimental imports of the nine campaign missions. |
+| `h3x/` | A folder of loose Halo 3 Xbox 360 `.map` files, such as DLC maps. They [import with `halo3.iso`](docs/games/h3/import.md#loose-maps), which has the shared maps they need. |
 
 I've only recompiled Halo 2. The importers take the maps, textures, models, sounds and so on from the other discs and turn them into Halo 2 **tags** (Halo's name for the bits of data that describe everything from a bitmap to a Warthog). Halo 2 runs the game. [Conversion and playthroughs are tracked separately](docs/features.md).
 
-### Switch sandboxes
+### Mix and match
 
 Say you want to play Blood Gulch. Which Warthog do you get? That depends on the sandbox.
 
@@ -152,6 +157,38 @@ h2 play disc/halo2.iso --level bloodgulch --set game.sandbox=halo2
 ```
 
 The first one's Halo 1's. Quit and run the second command and you've got Halo 2's Warthog, on exactly the same map.
+
+That's the whole lot at once. You can also pick each part on its own. Take a level from any game, then say where each of these comes from: **Halo 1**, **Halo 2**, **Halo 3** or **Native** (whatever the level came with).
+
+| Pick | What it swaps | Setting |
+|---|---|---|
+| Level | Any multiplayer map or campaign mission from any disc you've imported | `--level` |
+| HUD | The HUD, its alarms and the announcer | `game.sandbox.hud` |
+| Weapons | Guns, grenades, equipment and your first-person arms | `game.sandbox.weapons` |
+| Vehicles | Warthogs, Ghosts, Banshees and the rest | `game.sandbox.vehicles` |
+| Player | Who you play as, falling damage, the sounds you make in water | `game.sandbox.bipeds` |
+| Enemies | The campaign's Grunts, Elites, Jackals and Flood. They keep the level's AI and get the other game's bodies | `game.sandbox.characters` |
+| Physics | Movement, vehicle handling, damage and health. Halo 1 gets you health packs and a health bar. Halo 2 and 3 recharge | `game.sandbox.gameplay` |
+
+The campaign has its own copy of each (`game.sandbox.campaign.hud`, `.weapons`, `.vehicles`, `.bipeds`, `.gameplay`), so missions and custom games can play differently. A few to try:
+
+```sh
+# Old Mombasa from Halo 2, played as Halo 1: the pistol, the health bar, Halo 1's Warthog
+h2 play disc/halo2.iso --level 03a_oldmombasa --set game.sandbox=halo1
+
+# The Silent Cartographer from Halo 1, with Halo 2's Covenant and Halo 3's guns
+h2 play disc/halo2.iso --level b30 --set game.sandbox.characters=halo2 --set game.sandbox.campaign.weapons=halo3
+
+# Guardian from Halo 3, with Halo 1's HUD and Halo 1's physics
+h2 play disc/halo2.iso --level halo3_guardian --set game.sandbox.hud=halo1 --set game.sandbox.gameplay=halo1
+
+# Coagulation from Halo 2, with Halo 3's vehicles and Halo 1's weapons
+h2 play disc/halo2.iso --level coagulation --set game.sandbox.vehicles=halo3 --set game.sandbox.weapons=halo1
+```
+
+Only the games you've imported show up. If a game has nothing to swap in for something, the level keeps its own or leaves it out. The [sandbox table](docs/games/h1/asset-store.md#mixed-sandboxes) has the details.
+
+The same picks are in the menus:
 
 - **Custom games** → **Game Setup** → **Sandbox**. Choose **Native** to follow the map, pick **Halo 1**, **Halo 2** or **Halo 3**, or select **Custom** to mix the HUD, weapons, vehicles, characters and gameplay [independently](docs/games/h1/asset-store.md#settings).
 - **Campaign** → **Skulls**. Choose the campaign sandbox and gameplay rules separately from multiplayer.
@@ -169,15 +206,19 @@ A game type can turn the clock on with `day_night = true` in its [settings block
 
 ## Studio
 
-[Studio](docs/README.md#studio) is the editor. It's a native Rust app (`h2-editor`, built with Dear ImGui) and the level you're looking at in **World** is the actual game.
+[Studio](docs/README.md#studio) is ick (the binary is `h2studio`, launched with `h2 studio`), the editor. It's a native Rust app built with Dear ImGui, and the level you're looking at in **World** is the actual game.
 
 Open Outskirts, pick a Warthog and have a poke around. From the vehicle you can get to its model, from there to the shader on the tyres and from there to the bitmap. Turn on **World beside** and you can see what your edit looks like on the Warthog, in the level, as you make it. Press **P** to [play from the camera](docs/apps/studio/editor-play.md#edit-and-play). Press it again to go back to editing.
 
-With both programs installed together, run `h2 studio`. From a checkout, build and launch them together.
+Run `h2 studio`. From a checkout, `cargo h2 studio` builds the editor beside `h2` and opens it on `disc/halo2.iso` (or `$H2_DISC`); `--disc` picks another image.
 
 ```sh
-cargo run --release -p cli --bin h2 -- studio --disc disc/halo2.iso
+cargo h2 studio
 ```
+
+To install both into `~/.cargo/bin`, run `just update` once in the checkout (`cargo h2 update` works too, but compiles the shared crates twice). After that, `h2 update --pull` keeps both current, building them in one go so the crates they share compile once. With [just](https://github.com/casey/just): `just update` (the same), `just install-studio` (a full release build of both) or `just install` (`h2` alone).
+
+On a Mac the update also writes `~/Applications/ick.app`, which runs the installed `h2 studio`, so Studio can stay in the Dock. Add it to the Dock once with `h2 update --app-only --dock` (or `just mac-studio-dock`); later updates replace the app in place and keep the tile ([ick in the Dock](docs/apps/cli/building.md#ick-in-the-dock)).
 
 ![Studio’s Motion editor showing the Warthog from Outskirts, its suspension rig and the scenario’s tags](docs/images/readme/studio.png)
 

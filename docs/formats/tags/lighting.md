@@ -108,7 +108,8 @@ Evaluation is the coefficient/basis dot product for each channel, without
 clamping or normalisation. `0x00023ca0` also contracts nine-term arrays to
 per-vertex RGB. This does not recover all precomputed-transfer, visibility,
 probe selection or material-shading behaviour. `0x00022cf0` selects nearby
-probes and interpolates; reproducing its full selection algorithm is deferred.
+probes and interpolates; its port is `engine::render::prt` (`probe::sample`,
+[native-objects-prt.md](../../engine/native-render/objects/native-objects-prt.md)).
 
 The preliminary disc scan found 147 probes in 26 groups; all stored rotations
 were zero. The final Rust finite-value and bounds checks pass for all 147 probes.
@@ -164,6 +165,7 @@ editing API that automatically patches the retained bytes.
 | `sky +80` | rotation angle | E `0x0003ebd0`/`0x0003eec0`: sine/cosine |
 | Sky light `+0c/+10` | yaw/pitch angles | E `0x0003eec0`, `0x000d1a30`: spherical direction construction |
 | Sky light `+2c` | Parameter block, stride `28`. The census reports the first parameter’s raw flags at `+00`, or absence for an empty block. | V; the bit meanings are unknown |
+| Sky light parameter `+04/+10/+14` | RGB, power, falloff distance | E `0x000d1a30` reads the RGB and weight. V falloff includes 50, 60 and 80. |
 | Sky light `+14` | lens-flare reference | E `0x0003eec0` tests datum `+18` before flare submission; V `lens` class |
 | `fog +38/+40/+50/+58` | `lsnd`, `snde`, `snd!`, `snd!` references | V recognizable class words and datums; sound use not traced |
 | `fpch +14` | `bitm` reference | V recognizable class word/datum; reference resolution checked across all maps; optical formula unreviewed |

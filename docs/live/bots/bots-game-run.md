@@ -479,17 +479,32 @@ non-zero on a failure).
   focused list with `ui.audit` (`rows_from_audit`), and the driver finds
   the Game Setup row (dialog `0x17`) in the lobby's list, then Change Map
   in Game Setup's, by their text, pressing DOWN or UP from the focused row
-  and A. Then A on a category, DOWN to the map's row and A. The game names each Select Map list's rows in order
+  (RIGHT or LEFT between the lobby's START GAME and GAME SETUP, which sit
+  side by side: the audit's `axis` `across`) and A. Then A on a category, DOWN to the map's row and A. The game names each Select Map list's rows in order
   (`map select: rows: ...`, `map_select::row_names`) and says
   `map select: picked NAME`, so the driver counts its presses off those
   lines and a category without the map is backed out of for the next. A
   screen that does not come stops the drive and names it. The gameplay
   check then confirms the map played.
-- The Clankers fill runs twice in a log: first as host-made bots
-  (`clankers: no roster yet: this console hosts no Xbox Live session`), then
-  again once the lobby is hosted, when Live's roster replaces them (the
-  first set logs `off`, the rostered set `(phantom, rostered)`). Peers 1 to
-  15 are reused. Only the second set is the game's.
+- The Clankers fill runs once a lobby. Signed in to Live, the driver holds
+  the first seating (`clankers: signed in to Live: no bot is seated until
+  Live answers the roster (at most 10 s)`) until the lobby is hosted and
+  Live answers, then seats the rostered set (`(phantom, rostered)`). The
+  hold is `clankers::ROSTER_WAIT`, the Live account calls' request timeout
+  (`live_hle::account_setup::TIMEOUT`).
+
+  | Live's answer | Log | Bots |
+  |---|---|---|
+  | a roster | `Live rostered bots for session S` | the roster's, seated once |
+  | refused | `no roster from Live (...): host-made bots`, then `Live refused the roster: host-made bots, seated once for this lobby` | host-made, seated once |
+  | none in 10 s | `no roster from Live for session S in 10 s: host-made bots, ...` (no session hosted: `no Xbox Live session hosted in 10 s`) | host-made, seated once |
+  | a roster after that | `Live answered for session S after the host-made bots were seated: dropped (the bots stay)` | unchanged |
+
+  Host-made bots stay host-made while the page's bots are seated: no session
+  change asks again. Clankers off and on again is a new seating. System Link
+  and Split Screen signed in hold the same way and seat host-made bots when
+  the wait runs out. Not signed in, host-made bots sit at once (`clankers: no
+  roster yet: this console hosts no Xbox Live session`).
 - The phantoms join the pregame lobby (§5.1, "Phantoms in the pregame
   lobby"). Step 8 counts the most filled slots and the most joined
   players, the server saw over the whole run. Retail Halo 2 fills no slots (0 in run

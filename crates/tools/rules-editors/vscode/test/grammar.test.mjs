@@ -58,6 +58,15 @@ const source = [
   /* 26 */ '}',
   /* 27 */ 'points "Laps"',
   /* 28 */ 'use "waves.rules"',
+  /* 29 */ 'preset "Pro" {',
+  /* 30 */ '    about "Fifty kills."',
+  /* 31 */ '    score_limit = 50; pace = fast',
+  /* 32 */ '    setting_15 = 1 // by number',
+  /* 33 */ '}',
+  /* 34 */ 'preset "Quick" { about "Short."; time_limit = 300s }',
+  /* 35 */ 'on tick {',
+  /* 36 */ '    let preset = about',
+  /* 37 */ '}',
 ];
 
 const lines = [];
@@ -246,6 +255,32 @@ test('the settings block', () => {
   hasScope(21, 'the rifle', 'comment.line.double-slash.rules');
   exact(22, '}', 'punctuation.section.braces.end.rules');
   lacksScope(23, 'on', 'meta.settings.rules');
+});
+
+test('a preset block', () => {
+  exact(29, 'preset', 'keyword.other.declaration.rules');
+  exact(29, 'Pro', 'entity.name.preset.rules');
+  hasScope(29, 'Pro', 'string.quoted.double.rules');
+  exact(29, '{', 'punctuation.section.braces.begin.rules');
+  exact(30, 'about', 'keyword.other.declaration.rules');
+  hasScope(30, 'Fifty kills.', 'string.quoted.double.rules');
+  exact(31, 'score_limit', 'variable.other.property.setting.rules');
+  hasScope(31, 'score_limit', 'meta.preset.rules');
+  exact(31, '50', 'constant.numeric.integer.rules');
+  exact(31, 'pace', 'variable.other.property.setting.rules');
+  exact(31, 'fast', 'variable.other.enummember.rules');
+  exact(32, 'setting_15', 'variable.other.property.setting.rules');
+  hasScope(32, 'by number', 'comment.line.double-slash.rules');
+  exact(33, '}', 'punctuation.section.braces.end.rules');
+  // On one line, `;` between the lines.
+  exact(34, 'about', 'keyword.other.declaration.rules');
+  exact(34, 'time_limit', 'variable.other.property.setting.rules');
+  exact(34, '300s', 'constant.numeric.time.rules');
+  exact(34, '}', 'punctuation.section.braces.end.rules');
+  lacksScope(35, 'on', 'meta.preset.rules');
+  // In a handler `preset` and `about` are names.
+  lacksScope(36, 'preset', 'keyword.other.declaration.rules');
+  lacksScope(36, 'about', 'keyword.other.declaration.rules');
 });
 
 test('the four header words are names in a handler', () => {

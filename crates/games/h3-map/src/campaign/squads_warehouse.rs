@@ -7,9 +7,9 @@ use Condition::{Always, HeroicOrHigher};
 /// The first placement thread through its first task-dependent wait.
 #[derive(Debug)]
 pub struct WarehouseRoom {
-    /// Resolved Room A squads and their source group hierarchy.
+    /// The first room's squads, in placement order.
     pub actors: Allies,
-    /// Pauses between the initial placements, in ticks and source order.
+    /// Ticks of the three sleeps between the room's placements, in script order.
     pub pauses: [i16; 3],
 }
 

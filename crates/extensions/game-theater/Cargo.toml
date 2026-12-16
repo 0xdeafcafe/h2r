@@ -6,6 +6,7 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+game-registry.workspace = true
 # The core every Theater module reads (docs/dev/crate-structure.md); its modules answer to `crate::x` here through a private glob.
 # `rules`: every mode runs on the rules engine, and game-core does not
 # build without it, so `-p game-theater` alone asks for it too.

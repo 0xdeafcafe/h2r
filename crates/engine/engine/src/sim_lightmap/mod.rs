@@ -13,7 +13,10 @@
 //! - [`store`]: every geometry block of the active structure and its
 //!   lightmap, and the lightmap bitmaps' pixels, read from the map file
 //!   at the first sample after a map load or a structure switch, as the
-//!   clip store holds the clips;
+//!   clip store holds the clips; on a wide map, each cluster's and
+//!   instanced definition's block is its `wgeo` section's in the guest's
+//!   layout ([`install_wide`], docs/engine/wide-geometry.md, "Lightmap leaf
+//!   runs");
 //! - [`view`]: guest memory with the store over a token window, and the
 //!   three residency seams;
 //! - [`sample`]: `0x000d1e10` and its callees in Rust over a [`View`];
@@ -22,6 +25,9 @@
 //!   (`0x001697c0`, natively), its structure hit `0x0014ac60` and its
 //!   hit on an object whose render model has lighting blocks
 //!   `0x0014a8e0`, the sky `0x000d1a30`;
+//! - [`decal`]: the decal shade `0x000d47d0` over the store, through
+//!   [`object`]'s structure hit and the sample `0x000d16d0`
+//!   ([`sample::lightmap_sample`]);
 //! - [`answer`]: the `0x000d1e10` hook's body, for every caller;
 //! - [`record_call`]: the `0x0003ddd0` hook's body, for every caller
 //!   ([`crate::render::object_lighting::record`]);
@@ -42,6 +48,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 pub mod bundle;
+pub mod decal;
 pub mod object;
 pub mod sample;
 pub mod store;
@@ -167,16 +174,46 @@ fn tag_address(g: &impl Memory, datum: u32) -> Result<u32, GuestFault> {
 /// (`ltmp`), and the pixels of every image of the lightmap groups'
 /// bitmaps, read through `read` (raw pointer, size). A block info with
 /// no raw block (`+0` -1) is not held: its section is in the tag
-/// ([`View::section`] reads it there).
+/// ([`View::section`] reads it there). On a wide map whose sections are
+/// installed for `bsp` ([`install_wide`]), each cluster's and instanced
+/// definition's block is its wide section's, not the part table the
+/// `sbsp` keeps.
 pub fn load(
     g: &impl Memory,
     bsp: u32,
     ltmp: u32,
-    mut read: impl FnMut(u32, u32) -> Result<Vec<u8>, String>,
+    read: impl FnMut(u32, u32) -> Result<Vec<u8>, String>,
 ) -> Result<Store, String> {
+    let wide = wide_sections(bsp);
+    load_with(g, bsp, ltmp, read, wide.as_deref())
+}
+
+/// [`load`] with the wide sections `wide` given: one per owner, clusters
+/// then instanced definitions; an owner with none, or past them, is held
+/// with no section ([`Builder::absent`](store::Builder::absent)).
+pub fn load_with(
+    g: &impl Memory,
+    bsp: u32,
+    ltmp: u32,
+    mut read: impl FnMut(u32, u32) -> Result<Vec<u8>, String>,
+    wide: Option<&[Option<WideBlock>]>,
+) -> Result<Store, String> {
+    let mut b = Store::builder();
     let mut infos = Vec::new();
-    for owner in elements(g, bsp, CLUSTERS)?.into_iter().chain(elements(g, bsp, DEFINITIONS)?) {
-        infos.push(owner.wrapping_add(GEOMETRY_INFO));
+    for (i, owner) in elements(g, bsp, CLUSTERS)?.into_iter().chain(elements(g, bsp, DEFINITIONS)?).enumerate() {
+        let info = owner.wrapping_add(GEOMETRY_INFO);
+        match wide.map(|w| w.get(i)) {
+            Some(Some(Some(block))) => {
+                if !b.contains(info) {
+                    b.add_block(info, block.info, &block.resources, &block.bytes)
+                        .map_err(|e| format!("wide section {i}: {e}"))?;
+                }
+            }
+            // An owner the wide sections leave without geometry, or past
+            // them: held with no section, so its part table is never read.
+            Some(_) => b.absent(info),
+            None => infos.push(info),
+        }
     }
     let groups = elements(g, ltmp, GROUPS)?;
     for &group in &groups {
@@ -184,7 +221,6 @@ pub fn load(
             infos.push(bucket.wrapping_add(BUCKET_INFO));
         }
     }
-    let mut b = Store::builder();
     for info in infos {
         if b.contains(info) {
             continue;
@@ -417,6 +453,47 @@ pub fn ensure(g: &runtime::Guest) -> Result<Arc<Store>, Gap> {
     }
 }
 
+/// One wide section as the store takes it: the retail raw block a wide
+/// map's section encodes to (`level_geo::render::WideSection::to_retail_block`),
+/// its block info's sizes and its resource entries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WideBlock {
+    pub info: Info,
+    pub resources: Vec<Resource>,
+    pub bytes: Vec<u8>,
+}
+
+/// The wide sections of the structure at guest pointer `.0` (`[0x4e0348]`),
+/// one per owner in the `wgeo` render block's order: the clusters, then
+/// the instanced definitions; none for an owner with no section.
+type WideSections = (u32, Arc<[Option<WideBlock>]>);
+
+static WIDE: RwLock<Option<WideSections>> = RwLock::new(None);
+
+/// A wide map's structure loaded (docs/engine/wide-geometry.md, "Lightmap
+/// leaf runs"): its `sbsp` keeps each owner's part table only, so the
+/// store takes each cluster's and instanced definition's block from
+/// `sections` (one per owner, clusters then definitions) while `structure`
+/// is the active one. The store loads again.
+pub fn install_wide(structure: u32, sections: Vec<Option<WideBlock>>) {
+    *WIDE.write().unwrap_or_else(|e| e.into_inner()) = Some((structure, sections.into()));
+    invalidate();
+}
+
+/// The wide structure unloaded: the store reads the `sbsp`'s blocks again.
+pub fn uninstall_wide() {
+    if WIDE.write().unwrap_or_else(|e| e.into_inner()).take().is_some() {
+        invalidate();
+    }
+}
+
+fn wide_sections(bsp: u32) -> Option<Arc<[Option<WideBlock>]>> {
+    match &*WIDE.read().unwrap_or_else(|e| e.into_inner()) {
+        Some((structure, sections)) if *structure == bsp => Some(Arc::clone(sections)),
+        _ => None,
+    }
+}
+
 /// Install `store` for the structure `g` has active (a test fixture).
 pub fn install(g: &impl Memory, store: Store) -> Result<Arc<Store>, GuestFault> {
     let k = key(g)?.unwrap_or(Key { index: 0, bsp: 0, ltmp: 0, checksum: 0 });
@@ -558,8 +635,9 @@ pub fn tick_sample(c: &CpuAbi, g: &mut runtime::Guest, entry: u32, fill: Fill) -
 }
 
 /// The three visit epochs of entry J, their active bytes and their mark
-/// arrays: the object visit's (`0x004de2f8..0x004e0300`) and the cluster
-/// flood's and instance walk's (`0x004e7411..` to the players globals).
+/// arrays: the object visit's (its in-use byte and generation, then the
+/// installed marks, `sim_objects::marks`) and the cluster flood's and
+/// instance walk's (`0x004e7411..` to the players globals).
 /// The retail tick takes no sample here (`0x0003dfe0` is the frame step's,
 /// docs/engine/sim-bridge/sim-render-split.md, "6. Render scratch and
 /// stamps"), so the ray's marks and epoch bumps are the render's: the tick's
@@ -567,14 +645,18 @@ pub fn tick_sample(c: &CpuAbi, g: &mut runtime::Guest, entry: u32, fill: Fill) -
 struct VisitMarks(Vec<(u32, Vec<u8>)>);
 
 impl VisitMarks {
-    const SPANS: [(u32, u32); 2] = [
-        (0x004d_e2f8, 0x004e_0300),
-        (0x004e_7411, guest_layout::points::PLAYER_GLOBALS.base),
-    ];
+    /// The cluster flood's and the instance walk's, which do not move.
+    const FLOODS: (u32, u32) = (0x004e_7411, guest_layout::points::PLAYER_GLOBALS.base);
+
+    fn spans() -> [(u32, u32); 3] {
+        let [(active, words), (base, bytes)] = ::sim_objects::marks::current().spans();
+        [(active, active + words), (base, base + bytes), Self::FLOODS]
+    }
 
     fn take(g: &impl Memory) -> Result<Self, GuestFault> {
-        let mut spans = Vec::with_capacity(Self::SPANS.len());
-        for (from, to) in Self::SPANS {
+        let spans_at = Self::spans();
+        let mut spans = Vec::with_capacity(spans_at.len());
+        for (from, to) in spans_at {
             let mut bytes = vec![0u8; (to - from) as usize];
             g.read_bytes(from, &mut bytes, 1)?;
             spans.push((from, bytes));

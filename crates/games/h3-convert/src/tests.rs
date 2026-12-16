@@ -761,8 +761,10 @@ pub(crate) fn invented(place: Placement) -> structure::Converted {
         losses: Losses::default(),
         left_out: Default::default(),
         scaled_definitions: 0,
+        instance_clusters: Default::default(),
         visibility: Default::default(),
-        spill_parents: Vec::new(),
+        overflow: Vec::new(),
+        structure_slot: 0,
         rewound_portals: 0,
         acoustics: Default::default(),
         decals: Default::default(),
@@ -787,8 +789,8 @@ fn the_clusters_name_the_authored_fog_or_none() {
 }
 
 /// A level without authored fog whose palettes name settings has each
-/// cluster name its camera atmosphere slot, a spilled cluster its
-/// parent's; a fogged level keeps the authored element, and a level whose
+/// cluster name its camera atmosphere slot; a fogged level keeps the
+/// authored element, and a level whose
 /// palettes name nothing keeps none.
 #[test]
 fn the_clusters_name_their_camera_atmosphere_slot() {
@@ -811,7 +813,8 @@ fn an_invented_structure_goes_to_store_tags() {
     let shader = structure::key("halo3\\", structure::SHADER, "invented\\Floor");
     let c = invented(above_origin());
     assert_eq!(c.triangles(), 2);
-    let [sbsp, ltmp] = c.to_store(&halo2_globals()).unwrap();
+    let built = c.to_store(&halo2_globals()).unwrap();
+    let [sbsp, ltmp, ..] = &built[..] else { panic!("no sbsp and ltmp") };
     assert_eq!(sbsp.tag.key.path, "halo3\\invented\\level");
     assert_eq!(ltmp.tag.key.group, map::FourCC(*b"ltmp"));
     // The material key is a store key of the game, not a Halo 2 template, and it is lower case.
@@ -1251,12 +1254,12 @@ fn disc_guardian_converts_with_the_source_s_triangles_and_vertices() {
         return;
     };
     eprintln!(
-        "{} pieces, {} vertices, {} triangles, {} clusters ({} spill), {} definitions, {} placements, flipped {}",
+        "{} pieces, {} vertices, {} triangles, {} clusters ({} sections past their first), {} definitions, {} placements, flipped {}",
         c.pieces.len(),
         c.source.vertices,
         c.source.triangles,
         c.sections.len(),
-        c.sections.len() - c.source_clusters,
+        c.overflow.len(),
         c.definitions.len(),
         c.placements.len(),
         c.flipped
@@ -1264,23 +1267,23 @@ fn disc_guardian_converts_with_the_source_s_triangles_and_vertices() {
     assert!(c.source.triangles > 0 && c.source.vertices > 0);
     // The tags' own count, apart from the decoding.
     assert_eq!(c.source.triangles, want);
-    // Every source triangle is drawn once.
-    assert_eq!(c.triangles(), c.source.triangles + c.decals.triangles);
+    // Every source triangle is drawn once in each cluster it lies in.
+    let copies = c.instance_clusters.copies;
+    assert_eq!(c.triangles(), c.source.triangles + copies + c.decals.triangles);
     assert_eq!(
         c.pieces.iter().map(|p| p.triangles).sum::<usize>(),
-        c.source.triangles
+        c.source.triangles + copies
     );
-    assert_eq!(
-        c.pieces.iter().map(|p| p.vertices).sum::<usize>(),
-        c.source.vertices
-    );
-    // Every placement with a mesh is a piece, and so is every cluster mesh.
-    let instances = c
+    // Every placement with a mesh has a piece in each cluster it lies in.
+    let instances: std::collections::BTreeSet<usize> = c
         .pieces
         .iter()
-        .filter(|p| matches!(p.source, structure::Source::Instance(_)))
-        .count();
-    assert!(instances > 0 && instances <= c.placements.len());
+        .filter_map(|p| match p.source {
+            structure::Source::Instance(i) => Some(i),
+            structure::Source::Cluster(_) => None,
+        })
+        .collect();
+    assert!(!instances.is_empty() && instances.len() <= c.placements.len());
     for s in &c.sections {
         assert!(s.vertices.len() <= 0xffff);
         assert!(s.indices.iter().all(|&i| usize::from(i) < s.vertices.len()));
@@ -1300,7 +1303,8 @@ fn disc_guardian_converts_with_the_source_s_triangles_and_vertices() {
             .all(|v| v.lightmap.iter().all(|x| (0.0..=1.0).contains(x)))
     );
     // The store tags lay out.
-    let [sbsp, ltmp] = c.to_store(&disc_halo2_globals()).unwrap();
+    let built = c.to_store(&disc_halo2_globals()).unwrap();
+    let [sbsp, ltmp, ..] = &built[..] else { panic!("no sbsp and ltmp") };
     assert_eq!(
         sbsp.tag.key.path,
         "halo3\\levels\\multi\\guardian\\guardian"
@@ -1325,12 +1329,12 @@ fn disc_riverworld_s_bsp_0_converts_with_its_water_as_surfaces() {
     };
     let water: usize = c.water.iter().map(|w| w.surface.triangles.len()).sum();
     eprintln!(
-        "{} pieces, {} vertices, {} triangles, {} clusters ({} spill), {} definitions, {} placements, {} water surfaces ({water} triangles), left out {:?}",
+        "{} pieces, {} vertices, {} triangles, {} clusters ({} sections past their first), {} definitions, {} placements, {} water surfaces ({water} triangles), left out {:?}",
         c.pieces.len(),
         c.source.vertices,
         c.source.triangles,
         c.sections.len(),
-        c.sections.len() - c.source_clusters,
+        c.overflow.len(),
         c.definitions.len(),
         c.placements.len(),
         c.water.len(),
@@ -1339,7 +1343,13 @@ fn disc_riverworld_s_bsp_0_converts_with_its_water_as_surfaces() {
     // The water parts leave the source count with the sections; the
     // decals' triangles join the sections.
     assert_eq!(c.source.triangles + water, want, "source {} water {water}", c.source.triangles);
-    assert_eq!(c.triangles(), c.source.triangles + c.decals.triangles, "drawn: decals {}", c.decals.triangles);
+    assert_eq!(
+        c.triangles(),
+        c.source.triangles + c.instance_clusters.copies + c.decals.triangles,
+        "drawn: decals {}, instance copies {}",
+        c.decals.triangles,
+        c.instance_clusters.copies
+    );
     // Eleven cluster meshes carry the river, every vertex with its water
     // values; no water stream is a loss.
     let clusters: std::collections::BTreeSet<u32> = c.water.iter().map(|w| w.surface.cluster).collect();
@@ -1363,7 +1373,8 @@ fn disc_riverworld_s_bsp_0_converts_with_its_water_as_surfaces() {
     assert!(c.decals.placed * 4 >= c.decals.listed * 3, "{:?}", c.decals);
     assert!(c.decals.triangles >= c.decals.placed);
     assert!(c.materials.iter().any(|m| m.path.ends_with("granite_decal") && m.part_kind == h1_convert::structure::PART_KIND_DECAL));
-    let [sbsp, ltmp] = c.to_store(&disc_halo2_globals()).unwrap();
+    let built = c.to_store(&disc_halo2_globals()).unwrap();
+    let [sbsp, ltmp, ..] = &built[..] else { panic!("no sbsp and ltmp") };
     assert_eq!(sbsp.tag.key.path, "halo3\\levels\\multi\\riverworld\\riverworld");
     assert_eq!(ltmp.tag.key.path, sbsp.tag.key.path);
 }

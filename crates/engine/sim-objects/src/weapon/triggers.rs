@@ -221,6 +221,19 @@ impl<H: WeaponHost> Tr<'_, H> {
                 if (self.down() || self.held()) && self.begin(t.first).await {
                     self.or_bits(0x20);
                 } else {
+                    // A held tick between shots sets the request again.
+                    // Stock fire consumes it at the next period even after
+                    // release. Some imported triggers sample the hold each
+                    // tick instead. Cancel only a repeat after a real shot.
+                    if !self.down() && !self.held() && self.bits() & 0x20 != 0 && t.first < 2 {
+                        let mark = barrel_mark(t.first);
+                        if self.body.b8(mark - 3) == 1 && self.body.b16(mark + 2) != 0 {
+                            let tag = self.body.field(ObjectCore::DEFINITION);
+                            if self.host.weapon_steps().cancels_repeat(crate::bridge::home(self.host.format_of(tag.raw()))) {
+                                self.body.put8(mark, self.body.b8(mark) & !1);
+                            }
+                        }
+                    }
                     self.clear_bits(0x20);
                 }
                 if self.down() && !self.held() {

@@ -17,6 +17,7 @@ pub mod clusters;
 pub mod gi_volume;
 pub mod materials;
 pub mod sky_view;
+pub mod wall_light;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -245,9 +246,26 @@ pub fn encoded_world(
     scissor: gfx::ScissorRect,
     sun: Option<SunFrame>,
     multiview: Option<std::num::NonZeroU32>,
+    live: Option<(RenderCamera, &[Arc<crate::bodies::InstanceGroup>])>,
 ) -> gfx::external::ExternalEncoded {
     let on = On { uploads: &t.uploads, device: &t.device, queue: &t.queue, color: &t.color, depth: &t.depth, depth_format: t.depth_format, size: t.size };
-    world_commands(&on, draws, late, dispatch, scissor, sun, multiview)
+    let geometry = live.filter(|(_, groups)| !groups.is_empty()).map(|(camera, groups)| {
+        assert!(multiview.is_none(), "live geometry takes each eye's lens");
+        let batches = groups.iter().enumerate().filter_map(|(i, group)| {
+            match crate::frame_graph::bodies::Batch::new(t, &group.set, Some((i, group))) {
+                Ok(batch) => Some(batch),
+                Err(why) => logging::gap!(None, "world: live group {i}: {why}"),
+            }
+        }).collect();
+        LiveGeometry { camera, batches, format: t.color_format }
+    });
+    world_commands(&on, draws, late, dispatch, scissor, sun, multiview, geometry)
+}
+
+struct LiveGeometry {
+    camera: RenderCamera,
+    batches: Vec<crate::frame_graph::bodies::Batch>,
+    format: wgpu::TextureFormat,
 }
 
 /// The attachments and upload arena a world's commands are made for.
@@ -263,7 +281,7 @@ pub struct On<'a> {
 
 /// [`encoded_world`] on any attachments: a host that owns its encoder
 /// runs the commands at once.
-pub fn world_commands(
+fn world_commands(
     t: &On<'_>,
     draws: gfx::external::ExternalDraws,
     late: Vec<gfx::RecordedDraw>,
@@ -271,6 +289,7 @@ pub fn world_commands(
     scissor: gfx::ScissorRect,
     sun: Option<SunFrame>,
     multiview: Option<std::num::NonZeroU32>,
+    geometry: Option<LiveGeometry>,
 ) -> gfx::external::ExternalEncoded {
     let writes: Vec<_> = draws
         .writes
@@ -280,13 +299,20 @@ pub fn world_commands(
     let (color, depth) = (t.color.clone(), t.depth.clone());
     let has_stencil = t.depth_format.has_stencil_aspect();
     let size = t.size;
-    let ranges = draws.ranges;
+    let extra: usize = geometry.iter().flat_map(|g| &g.batches).map(|b| b.len()).sum();
+    let ranges = draws.ranges + extra;
     let clipped = |packets: Vec<gfx::RecordedDraw>| packets.into_iter().map(|p| p.with_scissor(scissor, size)).collect::<Vec<_>>();
     let packets = clipped(draws.packets);
     let late = dispatch.as_ref().is_some_and(crate::cull_gpu::GuestDispatch::has_late).then(|| clipped(late));
-    let count = packets.len() + late.as_ref().map_or(0, Vec::len) + sun.as_ref().map_or(0, SunFrame::draws);
+    let count = extra + packets.len() + late.as_ref().map_or(0, Vec::len) + sun.as_ref().map_or(0, SunFrame::draws);
     let passes = 1 + usize::from(late.is_some()) + sun.as_ref().map_or(0, SunFrame::passes);
-    let draw = move |encoder: &mut wgpu::CommandEncoder, packets: &[gfx::RecordedDraw]| {
+    let live = geometry.map(|g| (g, t.device.clone(), t.queue.clone(), t.uploads.clone(), t.depth_format));
+    let draw = move |encoder: &mut wgpu::CommandEncoder, packets: &[gfx::RecordedDraw], early: bool| {
+        // Upload before opening the pass. Each group owns a distinct slot.
+        let groups = live.as_ref().filter(|_| early).map(|(g, device, queue, arena, depth)| {
+            let held: Vec<_> = g.batches.iter().map(|b| b.prepare(device, queue, arena, encoder, &g.camera)).collect();
+            (held, device, g.format, *depth)
+        });
         fn keep<T>() -> wgpu::Operations<T> {
             wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
         }
@@ -306,6 +332,15 @@ pub fn world_commands(
         // Checked when the packets were made: every pipeline bound, none
         // counted.
         let _ = gfx::renderer::encode_in_pass(&mut pass, packets);
+        if let Some((groups, device, format, depth)) = groups {
+            // Replace the last BSP packet's scissor with the whole view.
+            pass.set_scissor_rect(scissor.x, scissor.y, scissor.width, scissor.height);
+            let viewport = crate::gpu::PassViewport { x: scissor.x as f32, y: scissor.y as f32,
+                width: scissor.width as f32, height: scissor.height as f32 };
+            for mut group in groups {
+                group.gpu.encode_in_pass(device, &mut pass, format, depth, viewport);
+            }
+        }
     };
     let commands = move |encoder: &mut wgpu::CommandEncoder| {
         for ((src, at), dst, offset, len) in &writes {
@@ -317,10 +352,10 @@ pub fn world_commands(
         if let Some(dispatch) = &dispatch {
             dispatch.record(encoder);
         }
-        draw(encoder, &packets);
+        draw(encoder, &packets, true);
         if let (Some(late), Some(dispatch)) = (&late, &dispatch) {
             dispatch.record_late(encoder);
-            draw(encoder, late);
+            draw(encoder, late, false);
         }
     };
     gfx::external::ExternalEncoded { ranges, draws: count, passes, commands: Box::new(commands) }
@@ -417,7 +452,7 @@ pub struct GameWorld {
     /// Why a material or part does not draw, with how many.
     pub refused: BTreeMap<String, usize>,
     /// The parts that draw, in world order.
-    pub parts: Vec<(Owner, u8)>,
+    pub parts: Vec<(Owner, u32)>,
     /// The alpha tests the cascades draw the structure's parts with when
     /// no bake of ours binds (`crate::cutouts::world_cutouts`); a bundle's
     /// sun map keeps the parts solid, as in the game.
@@ -425,6 +460,9 @@ pub struct GameWorld {
     /// The alpha tests the debug views' fixed pass keeps the holes of
     /// (`crate::cutouts::world_layer3_cutouts`), as the game's view does.
     pub layer3_cutouts: HashMap<u16, Arc<crate::sun_casters::Cutout>>,
+    /// The tag name of each drawn material's shader, which names a
+    /// material in `refused` (a Dynamic gap names its shader).
+    pub shader_names: HashMap<u16, String>,
 }
 
 impl std::fmt::Debug for GameWorld {
@@ -535,7 +573,8 @@ impl GameWorld {
                 programs.insert(m, p);
             }
         }
-        let world = crate::world::keep_draws(world, &|d| parts.contains(&(d.owner, d.part)));
+        let mut world = crate::world::keep_draws(world, &|d| parts.contains(&(d.owner, d.part)));
+        program::split_lighting_clusters(&mut world, |m| programs.contains_key(&m));
         let parts = world.draws.iter().map(|d| (d.owner, d.part)).collect();
         let sky_sun = sky_sun(map, index);
         let name = map.header().name.clone();
@@ -555,7 +594,20 @@ impl GameWorld {
         let (lights, interiors) = (set.lights(), set.interiors(gi_volume::INTERIOR_OPENNESS));
         let to_sun = sky_sun.as_ref().map_or(crate::sky_visibility::STAND_IN_SUN, |s| s.to_sun);
         let volume = gi_volume::for_level(map, files, &world, &layer3.shaders, interiors, lights, to_sun, true).map(Arc::new);
-        Self { world, programs, images, layered, pages, sky_sun, clusters, volume, refused, parts, cutouts, layer3_cutouts }
+        // The lit surfaces Dynamic cannot reach, each named: a per-vertex lit
+        // placement's pass reads its baked vertex colour, with no arm
+        // (dynamic-cluster-light.md, "Gaps").
+        let mut shader_names = HashMap::new();
+        for &m in programs.keys() {
+            if let Some(name) = layer3.shaders.get(usize::from(m)).and_then(|&s| map.tag(s).ok().and_then(|t| t.name.clone())) {
+                shader_names.insert(m, name);
+            }
+        }
+        for m in vertex_lit_materials(&layer3.implementations, programs.keys().copied()) {
+            let name = shader_names.get(&m).cloned().unwrap_or_else(|| format!("material {m}"));
+            refused.insert(format!("Dynamic gap: {name} (a per-vertex lit placement reads its baked vertex colour; no Dynamic arm)"), 1);
+        }
+        Self { world, programs, images, layered, pages, sky_sun, clusters, volume, refused, parts, cutouts, layer3_cutouts, shader_names }
     }
 
     /// Uploads the world as the game's load does: the programs as a
@@ -608,7 +660,8 @@ impl GameWorld {
             let light = install_light(&mut set, device, queue, &self.world, bake, unread.as_deref(), || self.sky_sun);
             let mut day = self.clusters.day;
             day.light = light.cluster_sun(bake);
-            let records = crate::cluster_light::ClusterSet::new(&self.clusters.clusters);
+            let mut records = crate::cluster_light::ClusterSet::new(&self.clusters.clusters);
+            wall_light::install(&mut records, &self.world, &self.pages);
             set.install_clusters(device, Arc::new(std::sync::Mutex::new(records)), day);
             if let Some(volume) = &self.volume {
                 set.install_volume(device, queue, Arc::clone(volume));
@@ -618,8 +671,12 @@ impl GameWorld {
             }
             match light.sky {
                 None | Some(Ok(0)) => {}
-                Some(Ok(missing)) => {
-                    refused.insert("lightmap batches that cannot draw the live sky term (no arm or animated frames)".into(), missing);
+                Some(Ok(_)) => {
+                    // Each lit surface off Dynamic, by its shader's name.
+                    for (m, why) in set.sky_gaps() {
+                        let name = self.shader_names.get(&m).cloned().unwrap_or_else(|| format!("material {m}"));
+                        refused.insert(format!("Dynamic gap: {name} ({why}); retail's page draws"), 1);
+                    }
                 }
                 Some(Err(why)) => {
                     refused.insert(format!("Dynamic: {why}"), 1);
@@ -685,6 +742,18 @@ impl LightInstalled {
     }
 }
 
+/// The drawn materials (`drawn`) whose layer-3 pass is the per-vertex lit
+/// implementation (`layers_load::Layer3Materials`, implementation 1): they
+/// read the placement's baked vertex colour, not a lightmap stage, so
+/// Dynamic's arm has nothing to replace and they are its gaps
+/// (dynamic-cluster-light.md, "Gaps"). Ascending.
+pub fn vertex_lit_materials(implementations: &[usize], drawn: impl IntoIterator<Item = u16>) -> Vec<u16> {
+    let mut out: Vec<u16> = drawn.into_iter().filter(|&m| implementations.get(usize::from(m)) == Some(&1)).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// Binds a world's light as the game's world load does, for every host:
 /// our `bake` (`ProgramSet::install_bundle` with its first sun; refused
 /// while `unread_pages` says pages did not decode), else the no-bake
@@ -721,7 +790,7 @@ pub fn install_light(
 /// and keeping the attachments. `accumulation` is the layer-1 target the
 /// texture-accumulating passes sample.
 pub struct GameWorldDraw<'a> {
-    pub parts: &'a [(Owner, u8)],
+    pub parts: &'a [(Owner, u32)],
     pub camera: &'a RenderCamera,
     pub stencil: PassStencil,
     pub time: Option<f64>,
@@ -802,6 +871,6 @@ impl GameWorldDraw<'_> {
             draws.writes.extend(sun.writes.iter().cloned());
         }
         let scissor = gfx::ScissorRect { x: 0, y: 0, width: on.size.0, height: on.size.1 };
-        Ok(GameWorldEncoded { encoded: world_commands(on, draws, Vec::new(), None, scissor, sun, None), dropped })
+        Ok(GameWorldEncoded { encoded: world_commands(on, draws, Vec::new(), None, scissor, sun, None, None), dropped })
     }
 }

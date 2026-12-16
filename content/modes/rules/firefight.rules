@@ -135,6 +135,9 @@ global var load_0: int = 0
 global var load_1: int = 0
 global var chosen_slot: object? = none
 global var chosen_zone: int = -1
+// The kit authors no drop zone (the open kit): the director places no
+// squad, and a wave is the squads the operator places at points.
+global var zoneless: bool = false
 global var candidate_count: int = 0
 global var near_count: int = 0
 global var winner: team? = none
@@ -334,6 +337,14 @@ fn observe_squads(tick: int) {
     chosen_slot = none
     for each ff_slots s {
         let observed = squad_alive(squad(s.slot_index))
+        // With no zones the operator places the squads: a slot that shows
+        // more actors than the director counts is the wave's, as seen.
+        if zoneless and s.squad_state != draining and observed > s.squad_remaining {
+            s.squad_state = reported
+            s.squad_remaining = observed
+            s.squad_ally = 0
+            s.squad_side = 0
+        }
         if active(s) {
             let remaining = min(observed, s.squad_remaining)
             if s.squad_state == reported or remaining > 0 {
@@ -890,6 +901,7 @@ on tick {
         let tick = ticks(now())
         pods_taken = 0
         flood_taken = 0
+        zoneless = count(ff_drop) == 0
         observe_squads(tick)
         ship_step(tick)
         let here_0 = count(players p where p.side == 0) > 0
@@ -917,6 +929,10 @@ on tick {
             let roster = clamp(count(players), 1, largest_roster)
             place_ally(tick, roster, actor_caps[roster - 1].actors)
         }
+        // With no zones the wave is fought from the first squad seen, and
+        // is as large as the most actors it has shown.
+        if zoneless and (phase == spawning or phase == fighting) and live_count > wave_actors { wave_actors = live_count }
+        if zoneless and phase == spawning and live_count > 0 { phase = fighting }
         if phase == spawning or phase == bonus_round {
             let size = clamp(count(players), 1, largest_roster)
             let cap = actor_caps[size - 1].actors

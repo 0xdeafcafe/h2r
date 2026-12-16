@@ -71,6 +71,7 @@ thread_local! {
 /// `off` as its tooltip, without one.
 pub(super) fn button(
     ui: &Ui,
+    label: &str,
     id: &str,
     subject: Option<AskScope>,
     view: Option<RequestView>,
@@ -80,7 +81,7 @@ pub(super) fn button(
 ) {
     let popup = format!("Ask Agent###{id}-box");
     let why = subject.is_none().then_some(off);
-    let mut open = controls::action_off(ui, &super::ask_label(), id, why);
+    let mut open = controls::action_off(ui, label, id, why);
     if !open && why.is_none() && ui.is_item_hovered() {
         ui.tooltip_text("Ask the Chat for a change to this. It runs on your Rush account");
     }
@@ -114,9 +115,9 @@ pub(super) fn button(
             }
             draft.subject = subject.clone();
         });
-        ui.open_popup(&popup);
+        crate::ui::controls::open_popup_below(ui, &popup);
     }
-    let Some(_box) = ui.begin_popup(&popup) else {
+    let Some(_box) = crate::ui::controls::begin_popup_below(ui, &popup) else {
         return;
     };
     if let Some(view) = &view {

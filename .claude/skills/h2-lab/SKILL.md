@@ -27,19 +27,28 @@ in and awake. Substitute a Bonjour name for the example `lab-mac`.
 h2 lab host install --name lab-mac   # or target/release/h2-lab host install ...
 ```
 
-On the driving Mac, use the single-use code printed by install. If it
-expires, issue another on the host with `h2 lab host pair-code`.
-A new pairing replaces the previous driver.
+Install checks the paths the LaunchAgent names, repairs a broken install
+(boots out a job launchd gave up on and loads it again) and prints the
+code only once the host serves. On the driving Mac, use the single-use
+code printed by install. If it expires, issue another on the host with
+`h2 lab host pair-code`; it refuses while the host is down. A new pairing
+replaces the previous driver.
 
 ```sh
 h2 lab pair lab-mac 'PAIRING_CODE'
 h2 lab status --host lab-mac
 ```
 
+When install or `pair-code` exits nonzero, read its diagnosis (launchd's
+state and last exit, the likely cause, the stderr tail) and fix that
+cause; `h2 lab host status` shows the same fields. Rerun install rather
+than calling `launchctl` by hand.
+
 Use `--host NAME` explicitly when choosing a remote host. The default
 comes from `H2_LAB_HOST` when set. On the playing Mac, `--host local`
 uses the private socket. `h2 lab host status` instead checks the local
-LaunchAgent's installation and process state.
+LaunchAgent: installed, loaded, running, serving, its LAN addresses,
+launchd's state and last exit, and the stderr tail when it does not serve.
 
 ## Check the shared host
 
@@ -130,14 +139,17 @@ h2 lab run --name "Live inspection" --host "$lab_host" --current --level "$lab_m
   --note 'Live frame inspection'
 ```
 
-Set `lab_id` to the returned ID. Check status and call the API once the
-job is running. The relay uses the run's own socket and CLI. Full RPC
+Set `lab_id` to the returned ID. `h2 lab wait --until running` blocks
+until the game answers on its agent socket (exit 0), the job ends first
+(1) or `--timeout` passes (3). An agent call on a run that is still
+queued or building waits for it to run, so never poll `status` for this.
+The relay uses the run's own socket and CLI. Full RPC
 names, shortcuts and stdin scripts work here too. Give `--timeout` in
 seconds enough room for the RPC timeout, which is in milliseconds.
 
 ```sh
 lab_id=0007
-h2 lab status --host "$lab_host"
+h2 lab wait --host "$lab_host" "$lab_id" --until running --timeout 1800
 h2 lab agent --host "$lab_host" "$lab_id" session.methods
 h2 lab agent --host "$lab_host" "$lab_id" when \
   '{"phase":"gameplay","map_ticks":30}' 120000 --timeout 130
@@ -236,6 +248,27 @@ The fetched `buildtime.tsv` has one row per timed build (`label`, `case`,
 `profile`, `seconds`, `exit`, `load1`, `crates`), and each build's Cargo
 timing report is `<label>-<case>-<profile>.html`. Quote rows with a high
 `load1` with care, and report the job ID and the revisions.
+
+## Run Rust tests on the host
+
+`h2 lab test` runs `cargo xtask test` on the host's checkout at a commit.
+Use it for suites that need the retail XBE or ISO (`--disc` gives the
+runner the host's disc) and to keep test builds off the driving Mac.
+GitHub runners have no disc. Packages are literal names (`-p`, 1 to 32),
+and `-E` takes one nextest filter expression. The job waits for player
+consent like a build. See
+[Test runs](../../../docs/apps/cli/lab-runs.md#test-runs).
+
+```sh
+h2 lab test --host "$lab_host" --name "engine disc" --branch my-work \
+  -p engine -p lift --disc --wait --to "$lab_results"
+```
+
+`--wait` prints the job, then the summary (`tests: N passed, N failed, N
+ignored` and each failed test with its panic lines), then the fetched
+folder, and exits 1 when a test failed. `test.log` there has the full
+output, and `meta.json`'s `tests` has every failure. Check the job's
+`commit` against the one you meant to test, and report the job ID.
 
 ## Read the results
 

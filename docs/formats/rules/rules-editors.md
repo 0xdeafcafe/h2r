@@ -22,7 +22,7 @@ A game type script (a `.rules` file in the
 [rules language](rules-engine.md#the-language)) is written in VS
 Code or Zed. Both start our language server, `h2 rules lsp`, which answers
 every request from `rules::ide`, the same module Studio's script window and
-Live's `POST /v1/rules/ide` use. Each extension also highlights on its own,
+Live's `POST /v1/game-types/ide` use. Each extension also highlights on its own,
 so a file reads well before the server starts. Studio's **Open in VS
 Code** and **Open in Zed** open the script there, each save comes back
 into Studio and the paired game, and Studio's edits go to the file
@@ -83,13 +83,29 @@ describes each feature):
 The server syncs incrementally (`TextDocumentSyncKind` 2) in UTF-16
 positions, as `initialize` declares (`positionEncoding: "utf-16"`).
 
+The `settings` block and a preset block (`preset "Pro" { ... }`,
+[rules-presets.md](rules-presets.md)) read alike
+(`ide/model.rs`, `declare`; `ide/complete.rs`, `settings_block`):
+
+| | `settings { }` | `preset "Name" { }` |
+|---|---|---|
+| Completion where a line starts | the rows the script's type takes, less those set | `about`, the script's options, then the rows, less those set |
+| Completion after `=` | the row's values | the row's values, or the option's (an enum's names, `true`/`false`, a number) |
+| Hover on a line's name | the row: label, kind, the games it applies to, the values | the row; an option's `option` line (label, range); `setting_<n>` as a record setting by number |
+| Definition, references, rename | a `quick` mark goes to its line; a setting has no rename | an option's line goes to its `option` and renames with it; a row the `settings` block sets goes to that line; `pace = fast` goes to the enum's `fast` |
+| Outline | none | an entry from `preset` to `}`, its about as the detail |
+| Tokens | `settings` a keyword | `preset` and the block's `about` keywords, the name a string |
+| Folding, inlay hints, fixes | the block folds; the row's label after a value; remove a repeated or wrong-game line | the same |
+| Format | one line a line, indented once | the same; the formatter also refuses a change to the checked presets, which are not in the blob |
+
 On their own:
 
 - **VS Code** (`crates/tools/rules-editors/vscode/`): the `rules` language for `*.rules`; a
   TextMate grammar (`syntaxes/rules.tmLanguage.json`) for every keyword,
   the types and set words, strings with `{hole}` templates and escapes,
   numbers, time literals (`5s`, `300t`, `1.5s`), comments, operators,
-  labels after `label` and `is`, handlers after `on`, and capabilities;
+  labels after `label` and `is`, handlers after `on`, capabilities, and
+  the `settings` and preset blocks;
   `semanticTokenScopes` mapping each legend name, `api`, `label` and
   `capability` included, to a TextMate scope so any theme colours them;
   `language-configuration.json` (`//` comments, brackets, auto-closing
@@ -201,7 +217,7 @@ scenario is offered for each `<script name>*.json` beside the script.
 ## CI
 
 `.github/workflows/editors.yml` runs on pushes to master and on pull
-requests that touch `editors/**` or the workflow. The language servers
+requests that touch `crates/tools/rules-editors/**` or the workflow. The language servers
 and the `ide` modules (`rules::ide`, `hs::ide`, and the `rules_`,
 `hs_lsp` and `studio_link` tests of the `h2-tools` binary) are tested
 with the workspace, in `ci.yml`.

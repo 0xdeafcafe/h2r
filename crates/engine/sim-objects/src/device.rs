@@ -34,6 +34,8 @@
 
 use std::future::Future;
 
+pub mod import;
+
 /// The device flag bits of [`DeviceBody::flags`].
 pub mod flags {
     /// The position moves toward its own target (`107cc0`).

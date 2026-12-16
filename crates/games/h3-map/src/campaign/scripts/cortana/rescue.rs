@@ -7,49 +7,49 @@ use crate::campaign::{fields, reference};
 pub mod escape;
 pub mod reactor;
 
-/// Rescue, title, objective-clear and reactor-return script names.
+/// The rescue, title, objective-clear and reactor-return scripts, in that order.
 pub const SCRIPTS: [&str; 4] = [
     "110_highcharity_cortana",
     "110_title2",
     "objective_1_clear",
     "enc_reactor_return",
 ];
-/// Boolean globals for the destroyed stasis field and completed rescue.
+/// Booleans the rescue sets: the stasis field is down, then Cortana is rescued.
 pub const STATE: [&str; 2] = ["g_stasis_field_destroyed", "g_cortana_rescued"];
-/// Trigger volume dispatching the reactor return.
+/// The volume the mission waits on before waking `enc_reactor_return`.
 pub const RETURN: &str = "tv_enc_reactor_return";
-/// Scenario object name of Cortana's prison.
+/// The stasis field scenery whose shield gates the rescue.
 pub const PRISON: &str = "cortana_prison";
-/// Scenario object name of the rescue control.
+/// The invisible switch the rescue destroys once the shield is down.
 pub const CONTROL: &str = "cortana_switch";
-/// Scenario object name of the reactor pylon control.
+/// The invisible switch `enc_reactor_return` powers on.
 pub const PYLON: &str = "pylon_switch_01";
 
 /// The three object names and eight cutscene flags are scenario indices.
 /// The mission owns the return wait independently of the rescue thread.
 #[derive(Debug)]
 pub struct Rescue {
-    /// Prison's index in the scenario object names.
+    /// Index of `cortana_prison` in the scenario's object names.
     pub prison: usize,
-    /// Rescue control's index in the scenario object names.
+    /// Index of `cortana_switch` in the scenario's object names.
     pub control: usize,
-    /// Pylon control's index in the scenario object names.
+    /// Index of `pylon_switch_01` in the scenario's object names.
     pub pylon: usize,
-    /// Cutscene flag indices for the four players before and after the rescue.
+    /// Cutscene flag indices the four players teleport to: the rescue flags, then the return flags.
     pub flags: [[usize; 4]; 2],
-    /// Rescue gate polling interval, in ticks.
+    /// Polling interval of the wait for the prison shield to drop.
     pub interval: i16,
-    /// Authored rescue pause, in ticks.
+    /// Ticks the rescue sleeps after marking the stasis field destroyed.
     pub delay: i16,
-    /// Independent mission-thread wait for the return encounter.
+    /// The mission's wait on `tv_enc_reactor_return` after the rescue.
     pub enter: Wait,
-    /// Reactor controls, replacement targets and destruction gate.
+    /// The `enc_reactor_return` pylon sequence.
     pub reactor: reactor::Reactor,
-    /// Escape continuation when the mission contains its full return route.
+    /// The escape and Pelican boarding, when read.
     pub escape: Option<escape::Escape>,
 }
 
-/// Cutscene flag name for a player in the pre-rescue or return group.
+/// Name of player `player`'s cutscene flag in `group` (0: rescue, 1: return).
 pub fn flag_name(group: usize, player: usize) -> String {
     if group == 0 {
         format!("stash_rescue_cortana_{:02}", player + 1)
@@ -122,7 +122,7 @@ fn mark(p: &Program, e: &Expr, name: &str) -> Result<usize> {
     Err(invalid(format!("expected Cortana boolean {name}")))
 }
 
-/// Validate the insertion-zero rescue, reactor and optional escape bindings.
+/// Reads and checks the rescue, its return wait and the reactor sequence.
 pub fn read<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Program) -> Result<Rescue> {
     let bad = || invalid("unexpected Cortana rescue or return");
     let [rescue, title, clear, back] = SCRIPTS;
@@ -274,11 +274,11 @@ pub fn read<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Program) -> R
     })
 }
 
-/// Script enabling the return zone-set trigger pairs.
+/// The static script that toggles the outbound and return zone triggers.
 pub const RETURN_SCRIPT: &str = "gs_return_zone_sets";
-/// Scenario trigger-volume index for the return bridge crossing.
+/// Trigger volume row that commits `set_bridge_return`.
 pub const BRIDGE_VOLUME: usize = 13;
-/// Zone-set trigger name for the return bridge crossing.
+/// Zone trigger name of the bridge return commit.
 pub const BRIDGE_GATE: &str = "zone_set:set_bridge_return";
 
 /// Both return sets are initially disabled. At the prison the rescue

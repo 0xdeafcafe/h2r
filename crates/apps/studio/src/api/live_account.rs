@@ -15,9 +15,9 @@ pub struct LiveAccount;
 
 const STATUS: MethodDef = def(
     m::LIVE_STATUS,
-    "Whether Studio is signed in to Live, and as which gamertag and on which server; the sign-in key is never shown",
+    "Whether ick is signed in to Live, as which gamertag, on which server and whether the account is a Live admin; the sign-in key is never shown",
     "{}",
-    r#"{"signed_in":"boolean","gamertag?":"string","xuid?":"string","server?":"string","busy":"boolean"}"#,
+    r#"{"signed_in":"boolean","gamertag?":"string","xuid?":"string","server?":"string","admin":"boolean (one of Live's admins: the Live menu's Playlists... and playlist.*)","busy":"boolean"}"#,
     "{}",
 );
 
@@ -25,7 +25,7 @@ const SIGN_IN: MethodDef = def(
     m::LIVE_SIGN_IN,
     "Sign in to Live with a gamertag and its current sign-in code (the dashboard's sign-in): this machine becomes a device of the account and keeps its key in the macOS Keychain, never in a file or a log. REFUSED with the reason (a wrong code, no such gamertag, Live unreachable)",
     r#"{"gamertag":"string","code":"string (6 digits, 123456 or 123-456)","server?":"string (default the h2 Live service)"}"#,
-    r#"{"signed_in":"boolean","gamertag":"string","xuid":"string","server":"string","busy":"boolean"}"#,
+    r#"{"signed_in":"boolean","gamertag":"string","xuid":"string","server":"string","admin":"boolean","busy":"boolean"}"#,
     r#"{"gamertag":"Maker","code":"123456"}"#,
 );
 

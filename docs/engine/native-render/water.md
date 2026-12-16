@@ -26,7 +26,7 @@ flowchart LR
 | Part | Holds |
 |---|---|
 | header | magic `H2WP`, version, the BSP's structure checksum, look, surface and underwater setting counts |
-| look | name; `Options` (global shape none/paint/depth, foam none/auto/paint/both, reflection, refraction, bank alpha, colour map, dynamic lights, cube reflection); 96 `f32` by `param::*` (version 4 has 87 without the slope bias or reflection ramp, version 3 has 59 without the slope layers either); seven maps (`map::*`: texture pack key, `Layout`, layers, clamp) |
+| look | name; `Options` (global shape none/paint/depth, foam none/auto/paint/both, reflection, refraction, bank alpha, colour map, dynamic lights, cube reflection); 98 `f32` by `param::*` (version 5 has 96 without the displacement scroll, version 4 has 87 without the slope bias or reflection ramp either, version 3 has 59 without the slope layers either); seven maps (`map::*`: texture pack key, `Layout`, layers, clamp) |
 | surface | look index, lightmap page (-1 none), cluster, vertices (25 `f32`: position, uv, normal, tangent, binormal, lightmap uv, the nine water values), triangles (`u32` x3) |
 | underwater setting | name (`water_physicsNN`), murkiness, fog colour (linear, unexposed): a `skya` `underwater_settings` element, in the sky's order (`h3_convert::water::underwater_settings`) |
 | ripples | a flag byte, then when 1: the pattern map (the `water_ripples` array's texture pack key), the `rwrd` definitions (path, flags word, one entry of eight `f32` named `unknown_0` to `unknown_7`: the first eight floats of the tag's 0x4c-byte root; a definition that does not read leaves its size out and is logged, the water and the other sizes stay) and the liquid global materials' three definition indices (small, medium, large) |
@@ -39,7 +39,7 @@ A look's arrays and cube are pack textures with their square slices stacked down
 
 `water::ACCEPTED` lists the picks the decode covers; another refuses the look by name and its surfaces are left out, named. `watercolor` `pure` draws the flat `water_color_pure` in place of the colour map and `bankalpha` `paint` takes the bank from the colour map's alpha ([notes/2026-12-06-water-shader-evidence.md](../../games/h3/notes/2026-12-06-water-shader-evidence.md), "Options of the other maps").
 
-The importer reads only the constants selected by each water option. Painted foam reads the global shape map's blue channel even when depth controls wave height. Each foam texture has its own transform and scroll.
+The importer reads only the constants selected by each water option. Painted foam reads the global shape map's blue channel even when depth controls wave height. Each foam texture has its own transform and scroll. The displacement array's translation (animated types 5 and 6) scrolls the main wave (`DISPLACEMENT_SCROLL`), the slope array's the aux wave (`SLOPE_SCROLL`); `look_block` and the simulation's `WaveLook::main_xform` move the main wave alike.
 
 A missing shape texture leaves height and choppiness at one and paints no foam. Only `auto` and `both` require `foam_height` and `foam_pow`. The `bankalpha` choice `none` leaves the bank factor at one and requires no depth constant.
 
@@ -69,7 +69,7 @@ The parts leave the old path where the water has them: the sorted layer 15 skips
 
 Halo 2's refraction is `Options::refraction` 2, not Halo 3's 1. Retail's pass is a bump-environment fetch (`texbem` on stages 1 and 2): the screen position moved by the bump's texel through the matrix the structure's parameter block sets (`structure_parameters`: the view-turned rotation times the block's `+0x68`, `-(+0x6c)`, `+0x70`), with no term for the water's thickness or the distance. Option 2 in `water.wgsl` takes `refraction_texcoord_shift * slope` as the offset with no `saturate(3 thickness)` or `saturate(2 / distance)` (Halo 3's two terms, which stretch the ground along depth contours over a shallow pool: the shift ramps from none to full across the first 0.3 units of depth) and no extinction (the pass shows the scene whole); the fallback to the unmoved pixel where the moved one is in front stays.
 
-The Fresnel weight is retail's ramp alpha, 0 looking straight down and 0.72 at grazing (the pool stage's figures, [graphics-options.md](post/graphics-options.md)), `0.72 (1 - n.v)`, and `n` is the surface's own normal: retail indexes the ramp by the view vector's horizontal part alone (`oT3.xy`), so the bump never moves it. Under Halo 3's rule the bumped normal and a head-on weight of 0.05 let the bump's tilt push the weight to 1 along its contours, which drew the pale rims at the shoreline; Reflections Full's art-directed Fresnel also reads the surface's normal here. Halo 3's look (`refraction` 1) is unchanged.
+The Fresnel weight is retail's ramp alpha, 0 looking straight down and 0.72 at grazing (the pool stage's figures, [graphics-options.md](post/graphics-options.md)), `0.72 (1 - n.v)`, and `n` is the surface's own normal: retail indexes the ramp by the view vector's horizontal part alone (`oT3.xy`), so the bump never moves it. Under Halo 3's rule the bumped normal and a head-on weight of 0.05 let the bump's tilt push the weight to 1 along its contours, which drew the pale rims at the shoreline. The ramp holds under every Reflections value: Full's art-directed curve, which reaches 1 at grazing and would make a Halo 2 pool a still mirror, is Halo 3's alone (`water.wgsl`, `halo_2_water_keeps_its_ramp_under_full`). Halo 3's look (`refraction` 1) is unchanged.
 
 Approximated (**S**): the bump's strength (`SLOPE_RANGE`), its scroll (`SLOPE_SCROLL`, a Halo 2 pool's; a Halo 1 water's is read, below), the slope's damping, the offset's size (`REFRACTION_SHIFT`: retail's is the block's `+0x68` word, a value the adapter does not read, and its matrix turns with the view's heading, which the offset does not), the Fresnel ramp's shape between its 0 and 0.72 ends (linear; the ramp bitmap is not read), and a `P8` bump's palette read as biased `V8U8`. Not read (**G**): the shader's animated ripple functions, the Fresnel ramp bitmap, dynamic lights, a flat reflection image as a picture (only its mean colour; under Reflections Planar and Full the frame's mirrors replace the cube anyway).
 
@@ -214,15 +214,23 @@ The glint threshold uses the surface irradiance with an unoccluded ray at the li
 
 The stage leaves local lamps, the refracted scene, the bank background, live probes, mirrors and screen hits in their existing lighting. The atmosphere adapter applies inscatter once, including in a held view without cascades. The underside and the fullscreen underwater pass share the same fog colour from `atmosphere::fog_colour`.
 
+Lake mirrors and live probes draw the painted sky after their opaque surfaces. When the sun moves, `frame_graph::sky_stage::replay_places` applies the sky tint and sun disc once after the last sky draw, even on maps with no 3D bodies. The pass uses the reflection's rays and tests its depth, so the shore and other surfaces keep their own lighting. At the authored sun the original sky needs only its painted parts.
+
 ### Reflections
 
 | Reflections | The water reflects | Fresnel |
 |---|---|---|
 | Retail | the look's cube, as retail | `fresnel_coefficient`, 2.5 |
 | Planar | the lake mirror where the fragment is within 0.5 units of a mirror's height (`MIRROR_REACH`), read filtered (below); else the cube's sky, the cube's sun spot on top | `fresnel_coefficient`, 2.5 |
-| Full | the lake mirror where the fragment is within `MIRROR_REACH` of one, alone; elsewhere the march, then the live probe (campaign) or the cube's sky, the sun spot on top at the weight the march missed | `WATER_F0` 0.04, `WATER_K` 2 (`shaders::psh::water_fresnel`) |
+| Full | the lake mirror where the fragment is within `MIRROR_REACH` of one, alone; elsewhere the march, then the live probe (campaign) or the cube's sky, the sun spot on top at the weight the march missed | Halo 3: `WATER_F0` 0.04, `WATER_K` 2 (`shaders::psh::water_fresnel`); Halo 2: its ramp, as at Retail |
 
-A fragment at a mirror's height reads the mirror through `xps_ssr_water_mirror` (`psh::ssr::WGSL_WATER_MIRROR`): the mirror is at the view's own pixels, so the lookup, moved by the bump's lean, is a bilinear tap (four loads), with no march over it and no Glamour glass boost (`1 + glass * F`, which belongs to glass and would count the water's Fresnel twice), and the cube's sun spot is not added to it (the mirror already holds the lit scene). The reflection is the screen colour taken back to the exposed value (`water_from_screen`, within 0..1), weighed by Fresnel at most 1, so it is never brighter than what it reflects. Cost: three more mirror loads and a few multiplies per water fragment at a mirror's height, and one march fewer there.
+A fragment at a mirror's height reads the mirror through `xps_ssr_water_mirror` (`psh::ssr::WGSL_WATER_MIRROR`). The shader scales the scene pixel, the bump displacement and the viewport bounds to the mirror's dimensions. Each tap stays inside the view.
+
+For a single filtered water stage using the whole viewport, `water::mirror` bounds the mirror texels the shader can read. It projects groups of water triangles, including sloped stretches close to the mirror height, and allows for wave displacement, live ripples, the reflected direction and all four filter taps.
+
+The frame graph intersects each replay draw packet's scissor with this rectangle. If no group can read a mirror, the frame graph clears that target and skips the replay. Other readers and split views retain the full mirror.
+
+Four bilinear taps coincide up close. From 6 to 36 world units, they spread smoothly to at most 1.5 mirror texels per axis and the reflection takes up to 1.7 times the remaining ripple displacement. This softens distant reflections without another pass. The water applies Fresnel once, skips the march and glass boost and omits the extra sun spot because the mirror contains the lit scene.
 
 The stage reports its flat stretches as mirror planes (`water::planes`: triangles flat within `WATER_FLAT`, grouped within `lake::SAME_HEIGHT`; none for a cube-reflecting look, [Halo 1](#halo-1)), so `frame_graph::lake` plans the mirrors before it and the reflection copy is taken there ([graphics-options.md](post/graphics-options.md), "Reflections"). A sloped stretch (a river's run downhill) has no mirror; under Full the march still answers there. The row reaches the stage through `options::reflections()`.
 
@@ -311,7 +319,9 @@ The waves carry buoyancy, so they are simulation state every peer shares: a func
 Registration consumes the body through `WaveBody::indexed`. Large sheets
 keep an XY grid of candidate triangles in source order (`sim-core/src/water/grid.rs`).
 A cell excludes a triangle only when a barycentric weight cannot meet the
-query's edge tolerance anywhere in the cell. The centre and each normal tap
+query's edge tolerance anywhere in the cell.
+
+The centre and each normal tap
 look up their own cell. Small sheets, heavily overlapping sheets and queries
 outside the index range use the full walk.
 

@@ -2,7 +2,7 @@
 //! a slim bar over it (Snap back, the camera, Pause, Take control)
 //! (docs/apps/studio/game-view.md, "Pop out").
 //!
-//! `h2-editor` draws it in the Game window's own Dear ImGui context
+//! `h2studio` draws it in the Game window's own Dear ImGui context
 //! (`main.rs`, `GameWin`), right after the main window's frame, so it uses
 //! plain widgets only: the theme's helpers push the main context's fonts.
 //! The picture is the one subscription the dock reads (`Bridge.picture`),
@@ -39,13 +39,11 @@ impl GameWindowUi {
             | WindowFlags::NO_SAVED_SETTINGS
             | WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS
             | WindowFlags::NO_SCROLL_WITH_MOUSE;
-        ui.window("##game-window")
-            .flags(flags)
-            .position([0.0, 0.0], Condition::Always)
+        crate::ui::controls::anchored_window(ui, "##game-window", crate::ui::controls::Host { pos: [0.0, 0.0], size }, crate::ui::controls::Anchor::TopLeft, [0.0, 0.0], flags)
             .size(size, Condition::Always)
             .build(|| {
                 bar(ui, app, studio);
-                self.show(ui, app, gpu);
+                self.show(ui, app, gpu, &studio.play.play);
             });
         // F5 plays and Shift+F5 stops from here too, unless the game holds
         // the keys.
@@ -54,8 +52,9 @@ impl GameWindowUi {
         }
     }
 
-    fn show(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
+    fn show(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, play: &crate::play::Play) {
         let now = Instant::now();
+        let still = game_view::intentionally_still(app, play);
         self.picture.retain_feed(app.pairing.picture.as_ref(), gpu);
         let Some(picture) = app.pairing.picture.as_mut() else {
             ui.text_disabled("Start a game to see its picture (F5).");
@@ -77,10 +76,7 @@ impl GameWindowUi {
         }
         let texture = self.picture.upload(picture, gpu);
         let frame = picture.frame().map(|f| (f.width, f.height));
-        // Warm, or at rest (no input, no tick): no frames are meant to
-        // come, so no rate and no drops are shown.
-        let still = app.pairing.play_state == crate::play::warm::PlayState::Warm || picture.at_rest(now);
-        let line = game_view::line(&stats, still);
+        let (line, _) = self.picture.frame_line(picture.serial(), &stats, still, play.game_load(), now);
         let (Some(texture), Some((w, h))) = (texture, frame) else {
             ui.text_disabled("Waiting for the game's first frame...");
             return;
@@ -117,17 +113,17 @@ fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
     if crate::theme::ButtonKind::Secondary.draw(ui, "Snap back") {
         let _ = app.game_window.request(Placement::Docked);
     }
-    ui.set_item_tooltip("Back into Studio's level view; closing this window does the same");
+    ui.set_item_tooltip("Back into ick's level view; closing this window does the same");
     let view = studio.play.play.displayed_link(app);
     let captured = app.pairing.input.captured();
     if view.own.is_some() {
         let mode = app.pairing.view.mode();
         // Play's cameras only: outside Play the editor camera is the one.
         if super::toolbar::in_play(app) {
-            let _off = ui.begin_disabled_with_cond(captured);
+            let _off = crate::theme::off_if(ui, captured, "Release the keyboard first: the game has it");
             for choice in Mode::PLAY {
                 ui.same_line();
-                let _picked = ui.begin_disabled_with_cond(choice == mode);
+                let _picked = crate::theme::off_if(ui, choice == mode, "This camera is already in use");
                 if crate::theme::ButtonKind::Secondary.draw(ui, format!("{}##game-window-camera-{}", choice.label(), choice.name())) {
                     app.pairing.view.choose(choice, None);
                 }
@@ -138,7 +134,7 @@ fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
             if crate::theme::ButtonKind::Secondary.draw(ui, "Release##game-window-capture") {
                 app.pairing.input.request_release();
             }
-            ui.set_item_tooltip("Escape also releases the keyboard, mouse and gamepad to Studio");
+            ui.set_item_tooltip("Escape also releases the keyboard, mouse and gamepad to ick");
         } else {
             if crate::theme::ButtonKind::Secondary.draw(ui, "Take control##game-window-capture") {
                 app.pairing.input.request_capture();
@@ -149,7 +145,8 @@ fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
     if view.paired {
         ui.same_line();
         let paused = view.paused;
-        let _off = ui.begin_disabled_with_cond(!view.controls.can_toggle_pause(paused));
+        let why = if paused { view.controls.resume } else { view.controls.pause };
+        let _off = crate::theme::off(ui, why);
         if crate::theme::ButtonKind::Secondary.draw(ui, if paused { "Resume##game-window-pause" } else { "Pause##game-window-pause" }) {
             studio.play.play.request(if paused { Request::Resume } else { Request::Pause });
         }

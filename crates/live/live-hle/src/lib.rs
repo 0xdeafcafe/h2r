@@ -297,7 +297,14 @@ pub struct Hle {
     /// Asked before the title registers a co-op session's key, which is
     /// the retail join ([`Hle::set_join_gate`]).
     join_gate: Mutex<Option<JoinGate>>,
+    /// Run each time a player logon completes ([`Hle::on_sign_in`]).
+    sign_in_hooks: Mutex<Vec<SignInHook>>,
 }
+/// Run when a player's logon to the Live server completes, after the
+/// HLE lets go of its state and of guest memory: it may call any [`Hle`]
+/// read. It runs on the game thread, so it should hand long work to a
+/// thread of its own.
+pub type SignInHook = Arc<dyn Fn() + Send + Sync>;
 /// Decides whether this console may join the co-op session `session` (hex
 /// id) whose host advertised the campaign level: `Err` refuses the join
 /// before the title's lobby admits this console. It runs with guest
@@ -307,16 +314,17 @@ pub type JoinGate =
 /// What `XNetRegisterKey` answers for a join [`JoinGate`] refused
 /// (`WSAEACCES`).
 const JOIN_REFUSED: u32 = 10013;
-/// What [`Hle::joined`], [`Hle::fetch_rules_ir`], [`Hle::my_game_variants`]
-/// and [`Hle::players_lacking`] asked the worker and have no answer to yet
-/// (the browser, [`client::Waits::Poll`]), by what they asked.
+/// What [`Hle::joined`], [`Hle::my_game_types`],
+/// [`Hle::fetch_preset_variant`] and [`Hle::players_lacking`] asked the
+/// worker and have no answer to yet (the browser,
+/// [`client::Waits::Poll`]), by what they asked.
 #[derive(Default)]
 struct Asks {
     /// The session id refreshed.
     joined: client::Asked<String>,
-    /// The blob's hash.
-    rules_ir: client::Asked<String>,
-    game_variants: client::Asked<()>,
+    game_types: client::Asked<()>,
+    /// The game type's hash and the preset's name (none: its own variant).
+    preset_variant: client::Asked<(String, Option<String>)>,
     map_variants: client::Asked<()>,
     /// The document's id.
     map_variant_doc: client::Asked<String>,
@@ -343,6 +351,24 @@ impl Hle {
     /// read, or that is not co-op, is not asked about.
     pub fn set_join_gate(&self, gate: Option<JoinGate>) {
         *self.join_gate.lock().unwrap_or_else(|e| e.into_inner()) = gate;
+    }
+
+    /// Runs `hook` each time a player's logon to the Live server
+    /// completes (`XOnlineLogon`'s task answers connected; a machine logon
+    /// is not a player's): the moment the reads that need a signed-in
+    /// player (`my_game_types`, `my_map_variants`) can answer. Halo 2
+    /// signs in from the main menu and signs out before it loads the menu
+    /// again, so a read made at a menu load never finds a player.
+    pub fn on_sign_in(&self, hook: SignInHook) {
+        self.sign_in_hooks.lock().unwrap_or_else(|e| e.into_inner()).push(hook);
+    }
+
+    /// Runs the sign-in hooks; the state and guest memory are not held.
+    fn signed_in(&self) {
+        let hooks = self.sign_in_hooks.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        for hook in hooks {
+            hook();
+        }
     }
 
     /// The refusal of joining the session `kid`, when a gate is set and
@@ -470,6 +496,7 @@ impl Hle {
             tape: std::sync::OnceLock::new(),
             asks: Asks::default(),
             join_gate: Mutex::new(None),
+            sign_in_hooks: Mutex::new(Vec::new()),
         }))
     }
     /// Once a frame, from a host whose Live worker has no thread of its
@@ -859,43 +886,48 @@ impl Hle {
             },
         }
     }
-    /// A rules IR blob by its full SHA-256 (64 lowercase hex digits), from
-    /// `GET /v1/rules/{hash}/ir` as the first account signed in. Waits at
-    /// most `wait` for the server; call with no guest memory held, it never
-    /// takes guest memory. The blob is as the server sent it: the caller
-    /// checks its hash and verifies it (docs/formats/rules/rules-engine.md, "The
-    /// host runtime"). In the browser it never waits: `Timeout` until a
-    /// later call takes the answer ([`client::Waits::Poll`]).
-    pub fn fetch_rules_ir(
+    /// The first signed-in account's Live game types with their presets'
+    /// names, newest first, from `GET /v1/game-types?author=<xuid>` (its
+    /// unlisted ones too: the token names the author). Waits at most
+    /// `wait`; never takes guest memory, so call it off the game thread. In
+    /// the browser it never waits: `Timeout` until a later call takes the
+    /// answer ([`client::Waits::Poll`]).
+    pub fn my_game_types(
+        &self,
+        wait: std::time::Duration,
+    ) -> Result<Vec<live_proto::rules::ScriptSummary>, game_variants::FetchError> {
+        use game_variants::FetchError;
+        let answer = self.asks.game_types.answer((), wait, || self.lock().game_types())?;
+        match answer {
+            Some(Ok(client::Reply::GameTypes(v))) => Ok(v),
+            Some(Ok(_)) => Err(FetchError::Server("not a game type list".into())),
+            Some(Err(code)) => Err(FetchError::Server(format!("{code:#010x}"))),
+            None => Err(FetchError::Timeout(wait.as_millis())),
+        }
+    }
+    /// Preset `name` of game type `hash` as a whole `.h2variant` file, from
+    /// `GET /v1/game-types/{hash}/presets/{name}/h2variant`, or with no name
+    /// the game type's own variant (`GET /v1/game-types/{hash}/h2variant`),
+    /// as the server sent it: the caller reads and checks it. `NotFound`
+    /// when the game type or the preset is gone. Waits as [`Hle::my_game_types`] does.
+    pub fn fetch_preset_variant(
         &self,
         hash: &str,
+        name: Option<&str>,
         wait: std::time::Duration,
     ) -> Result<Vec<u8>, game_variants::FetchError> {
         use game_variants::FetchError;
         if !game_variants::valid_hash(hash) {
             return Err(FetchError::BadHash(hash.to_owned()));
         }
-        let answer = self.asks.rules_ir.answer(hash.to_owned(), wait, || self.lock().rules_ir(hash))?;
+        let key = (hash.to_owned(), name.map(str::to_owned));
+        let answer = self
+            .asks
+            .preset_variant
+            .answer(key, wait, || self.lock().preset_variant(hash, name))?;
         match answer {
-            Some(Ok(client::Reply::RulesIr(r))) => r,
-            Some(Ok(_)) => Err(FetchError::Server("not a rules blob".into())),
-            Some(Err(code)) => Err(FetchError::Server(format!("{code:#010x}"))),
-            None => Err(FetchError::Timeout(wait.as_millis())),
-        }
-    }
-    /// The first signed-in account's Live game variants, from
-    /// `GET /v1/variants?author=<xuid>`. Waits at most `wait`; never takes
-    /// guest memory, so call it off the game thread. In the browser it
-    /// never waits, as [`Hle::fetch_rules_ir`].
-    pub fn my_game_variants(
-        &self,
-        wait: std::time::Duration,
-    ) -> Result<Vec<game_variants::LiveVariant>, game_variants::FetchError> {
-        use game_variants::FetchError;
-        let answer = self.asks.game_variants.answer((), wait, || self.lock().game_variants())?;
-        match answer {
-            Some(Ok(client::Reply::GameVariants(v))) => Ok(v),
-            Some(Ok(_)) => Err(FetchError::Server("not a variant list".into())),
+            Some(Ok(client::Reply::PresetVariant(r))) => r,
+            Some(Ok(_)) => Err(FetchError::Server("not a preset file".into())),
             Some(Err(code)) => Err(FetchError::Server(format!("{code:#010x}"))),
             None => Err(FetchError::Timeout(wait.as_millis())),
         }
@@ -903,7 +935,7 @@ impl Hle {
     /// The first signed-in account's Live map variants, from
     /// `GET /v1/accounts/{xuid}/map-variants`. Waits at most `wait`; never
     /// takes guest memory. In the browser it never waits, as
-    /// [`Hle::my_game_variants`].
+    /// [`Hle::my_game_types`].
     pub fn my_map_variants(
         &self,
         wait: std::time::Duration,
@@ -1657,7 +1689,7 @@ fn perform(
     let guest_now = (e.operation == Operation::AcceptedInvite)
         .then(|| ctx.runtime().guest_time())
         .flatten();
-    let (result, cleanup, captured) = {
+    let (result, cleanup, captured, signed_in) = {
         let mut m = ctx.memory();
         let mut state = hle.state.lock().unwrap_or_else(|e| e.into_inner());
         state.set_guest_now(guest_now);
@@ -1678,9 +1710,13 @@ fn perform(
         } else {
             None
         };
-        (result, cleanup, captured)
+        let signed_in = state.take_signed_in();
+        (result, cleanup, captured, signed_in)
     };
     drop(cleanup); // Socket wakeups and QoS responder join run without locks.
+    if signed_in {
+        hle.signed_in();
+    }
     let outputs = captured.map(|c| Outputs {
         zeroed: c
             .zeroed

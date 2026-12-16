@@ -39,21 +39,7 @@ pub(super) fn bind(
         };
         check_placement(root, id, NAMES[i], kind, matches!(i, 5..=7))?;
     }
-    let stride = OBJECT_NAME_STRIDE as usize;
-    let names = table(root, OBJECT_NAMES, stride)?;
-    let mut debris = Vec::new();
-    for i in &plan.chunks {
-        let name = format!("flood_chunks_{i}");
-        let mut hits = names
-            .chunks_exact(stride)
-            .enumerate()
-            .filter(|(_, n)| n.starts_with(name.as_bytes()) && n[name.len()] == 0);
-        let (Some((id, _)), None) = (hits.next(), hits.next()) else {
-            return Err(invalid(format!("missing or ambiguous crash debris {name}")));
-        };
-        check_placement(root, id, &name, BlockKind::Scenery, true)?;
-        debris.push((id, name));
-    }
+    let debris = plan.chunks.iter().map(|&i| bind_chunk(root, i)).collect::<Result<_>>()?;
     let handoff = fade::handoff(&lower_body(plan.handoff, &[]))?;
     Ok(Link {
         waves,
@@ -63,6 +49,49 @@ pub(super) fn bind(
         debris,
         handoff,
     })
+}
+
+fn bind_chunk(root: &Block, index: usize) -> Result<(usize, String)> {
+    let name = format!("flood_chunks_{index}");
+    let stride = OBJECT_NAME_STRIDE as usize;
+    let mut hits = table(root, OBJECT_NAMES, stride)?
+        .chunks_exact(stride)
+        .enumerate()
+        .filter(|(_, n)| n.starts_with(name.as_bytes()) && n[name.len()] == 0);
+    let (Some((id, row)), None) = (hits.next(), hits.next()) else {
+        return Err(invalid(format!("missing or ambiguous crash debris {name}")));
+    };
+    // The source folder holds scenery. A chunk with a dynamic body
+    // converts to a crate. object_create addresses either by name.
+    let kind = if word(row, 0x20) == u16::from(object_type::CRATE) {
+        BlockKind::Crates
+    } else {
+        BlockKind::Scenery
+    };
+    check_placement(root, id, &name, kind, true)?;
+    Ok((id, name))
+}
+
+#[test]
+fn flood_chunks_bind_to_their_scripted_scenery_or_crate_placement() {
+    let bind = |kind, back, flags| {
+        let layout = block(kind);
+        let mut names = Block::zeroed(OBJECT_NAME_STRIDE as usize);
+        name32(&mut names, 0, "flood_chunks_133").unwrap();
+        names.put_u16(0x20, layout.object_type.unwrap() as u16);
+        let mut row = Block::zeroed(layout.stride as usize);
+        row.put_u16(placement::NAME, back).put_u16(placement::FLAGS, flags);
+        let mut root = Block::zeroed(0x400);
+        root.block(OBJECT_NAMES, 1, names).block(layout.offset, 1, row);
+        bind_chunk(&root, 133)
+    };
+    for kind in [BlockKind::Scenery, BlockKind::Crates] {
+        assert_eq!(bind(kind, 0, 1).unwrap(), (0, "flood_chunks_133".into()));
+        assert!(bind(kind, 1, 1).is_err());
+        assert!(bind(kind, 0, 0).is_err());
+        assert!(bind(kind, 0, 0x41).is_err());
+    }
+    assert!(bind(BlockKind::Machines, 0, 1).is_err());
 }
 
 fn protect(t: &mut Thread<'_>, on: bool) {

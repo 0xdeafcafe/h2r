@@ -15,8 +15,13 @@ h1-map = { path = "../h1-map" }
 h1-store = { path = "../h1-store" }
 # The structure's lightmap pages, converted to a Halo 2 bitmap.
 h1-assets = { path = "../h1-assets" }
+# The menu map pictures as PNGs (`ui::menu_preview_png`); maps' bitmaps decoded
+# against the base's in tests/disc_maps.rs.
+assets.workspace = true
 # Its cloud layer as a `sky-clouds` document (sky_clouds.rs).
 sky-clouds = { path = "../../platform/sky-clouds" }
+# Its world, what the day cycle moves its sun by (sky_world.rs).
+sky-light = { path = "../../platform/sky-light" }
 serde.workspace = true
 serde_yaml_ng.workspace = true
 # Map list, sky and sound gestalt writers for a fresh map.
@@ -32,6 +37,12 @@ mopp = { path = "../../formats/mopp" }
 tags.workspace = true
 tags-material.workspace = true
 thiserror.workspace = true
+# The wide render path: a cluster past one section's u16 indices goes into the level's
+# `wgeo` render block through the neutral entry (`level_geo::entry`, structure_wide.rs).
+level-geo = { path = "../../engine/level-geo" }
+# A collision BSP past a u16 field goes into the `wgeo` collision block through the
+# neutral writer (`sim_collision_bridge::wide_twin::Writer`, collision_wide.rs).
+sim-collision-bridge = { path = "../../engine/sim-collision-bridge" }
 # Writing placements into the base scenario. Without its egui panel.
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false }
 
@@ -44,8 +55,6 @@ variants = { path = "../../formats/variants" }
 [dev-dependencies]
 tag-repo-build.workspace = true
 tag-defs-data.workspace = true
-# Converted maps' bitmaps decoded against the base's (tests/disc_maps.rs).
-assets.workspace = true
 xiso.workspace = true
 tempfile = "3"
 # The player representation reader, checked in the retail XBE (tests/h2_globals.rs).

@@ -1,6 +1,10 @@
 //! `playlist.*`: the open playlist file (`multiplayer_hopper.dat`), edited
 //! through [`PlaylistEdit`]s, the same edits as the playlist table's row
 //! buttons and weights. Opening is `doc.open {"playlists": ...}`.
+//!
+//! Playlists are a Live admin's tool: each method refuses with
+//! `data: {scope: "live", why: "not_admin", method}` unless the signed-in
+//! Live account is one of Live's admins (`app/live_account.rs`).
 
 use agent_proto::RpcError;
 use hopper_edit::model;
@@ -38,7 +42,25 @@ fn entries(app: &App, i: usize) -> usize {
     app.hoppers.hoppers().map_or(0, |h| h[i].records.len())
 }
 
+/// The refusal of a `playlist.*` call by an account that is not a Live
+/// admin, or by no account.
+pub(crate) fn not_admin(method: &str) -> RpcError {
+    let mut e = err(
+        code::REFUSED,
+        format!("{method} is a Live admin's: sign in to Live as an admin (the Live menu)"),
+    );
+    e.data = Some(json!({"scope": "live", "why": "not_admin", "method": method}));
+    e
+}
+
 pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
+    let known = matches!(
+        method,
+        m::PLAYLIST_LIST | m::PLAYLIST_GET | m::PLAYLIST_SET | m::PLAYLIST_ENTRY | m::PLAYLIST_ENTRY_VARIANT
+    );
+    if known && !app.live_account.admin_now() {
+        return Err(not_admin(method));
+    }
     match method {
         m::PLAYLIST_LIST => {
             let Some(hs) = app.hoppers.hoppers() else {
@@ -109,11 +131,20 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if p.get("clear").is_some() && p.bool("clear")? {
                 edits = vec![PlaylistEdit::Clear { playlist }];
             }
+            // Undo removal: a cleared playlist back as it was, before Save.
+            if p.get("restore").is_some() && p.bool("restore")? {
+                edits = vec![PlaylistEdit::Restore { playlist }];
+            }
             if edits.is_empty() {
                 return Err(err(
                     code::INVALID_PARAMS,
-                    "playlist.set takes title, description, template (a playlist.list template) or clear",
+                    "playlist.set takes title, description, template (a playlist.list template), clear or restore",
                 ));
+            }
+            // Text too long for its field refuses the whole call, before
+            // any of it applies.
+            if let Some(why) = edits.iter().find_map(PlaylistEdit::text_refusal) {
+                return Err(err(code::REFUSED, why));
             }
             for e in edits {
                 run(app, Action::EditPlaylist(e))?;

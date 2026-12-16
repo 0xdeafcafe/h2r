@@ -6,48 +6,69 @@ use crate::subpart_map::TriangleMap;
 use frame_scene::{LightStream, Topology};
 use std::{collections::BTreeMap, ops::Range};
 #[cfg(feature = "gpu")]
-use tags::geometry::{Section, list_triangles};
+use tags::geometry::{Section, list_triangles, list_triangles_of};
+#[cfg(feature = "gpu")]
+use level_geo::WideSection;
 
 #[derive(Clone, Debug)]
 pub struct SourceSection {
-    section: u16,
+    section: u32,
     parts: Vec<SourcePart>,
 }
 
 #[derive(Clone, Debug)]
 struct SourcePart {
-    first: u16,
-    count: u16,
+    first: u32,
+    count: u32,
     topology: Topology,
     // A strip with more than three indices can produce different triangles
     // when the gather clears the record's strip bit.
-    as_list: Option<Vec<[u16; 3]>>,
+    as_list: Option<Vec<[u32; 3]>>,
     /// The part's source indices, for its visible subparts' ranges.
-    raw: Vec<u16>,
+    raw: Vec<u32>,
 }
 
 impl SourceSection {
     #[cfg(feature = "gpu")]
-    pub(crate) fn from_section(section: u16, source: &Section) -> Self {
+    pub(crate) fn from_section(section: u32, source: &Section) -> Self {
         let parts = source.parts.iter().map(|part| {
             let list = part.is_triangle_list();
+            SourcePart {
+                first: u32::from(part.first_index),
+                count: u32::from(part.index_count),
+                topology: if list { Topology::List } else { Topology::Strip },
+                as_list: (!list && part.is_drawn() && part.index_count > 3)
+                    .then(|| list_triangles(source.part_indices(part)).into_iter().map(|t| t.map(u32::from)).collect()),
+                raw: source.part_indices(part).iter().map(|&i| u32::from(i)).collect(),
+            }
+        }).collect();
+        Self { section, parts }
+    }
+
+    /// [`Self::from_section`] for a widened section (`level_geo::WideSection`):
+    /// its ranges and indices as they are. A part whose range is past the
+    /// indices has none.
+    #[cfg(feature = "gpu")]
+    pub fn from_wide(section: u32, source: &WideSection) -> Self {
+        let parts = source.parts.iter().map(|part| {
+            let list = part.is_triangle_list();
+            let raw = source.part_indices(part).unwrap_or_default();
             SourcePart {
                 first: part.first_index,
                 count: part.index_count,
                 topology: if list { Topology::List } else { Topology::Strip },
-                as_list: (!list && part.is_drawn() && part.index_count > 3)
-                    .then(|| list_triangles(source.part_indices(part))),
-                raw: source.part_indices(part).to_vec(),
+                as_list: (!list && part.is_drawn() && part.index_count > 3).then(|| list_triangles_of(raw)),
+                raw: raw.to_vec(),
             }
         }).collect();
         Self { section, parts }
     }
 
     pub(super) fn append(
-        &self, index: u8, indices: &mut Vec<u32>, native: Range<u32>,
+        &self, index: u32, indices: &mut Vec<u32>, native: Range<u32>,
         vertices: usize, base: u32, material: u16, inputs: u16,
     ) -> Option<ResidentRanges> {
-        let source = self.parts.get(usize::from(index))?;
+        let source = self.parts.get(index as usize)?;
         let as_list = if let Some(alt) = &source.as_list {
             let (list, _) = part_indices(alt, vertices, base);
             if &indices[native.start as usize..native.end as usize] == list.as_slice() {
@@ -69,13 +90,13 @@ impl SourceSection {
     }
 }
 
-pub type Ranges = BTreeMap<(Owner, u8), ResidentRanges>;
+pub type Ranges = BTreeMap<(Owner, u32), ResidentRanges>;
 
 #[derive(Clone, Debug)]
 pub struct ResidentRanges {
-    section: u16,
-    first: u16,
-    count: u16,
+    section: u32,
+    first: u32,
+    count: u32,
     topology: Topology,
     native: Range<u32>,
     as_list: Range<u32>,
@@ -92,8 +113,8 @@ impl ResidentRanges {
 
     /// The uploaded triangles for this exact part and the record's topology.
     pub fn draw(&self, stream: &LightStream, draw: WorldDraw) -> Result<WorldDraw, &'static str> {
-        if stream.section != self.section || stream.first_index != u32::from(self.first)
-            || stream.index_count != u32::from(self.count) {
+        if u32::from(stream.section) != self.section || stream.first_index != self.first
+            || stream.index_count != self.count {
             return Err("gathered structure section or source index range changed");
         }
         let range = match stream.topology {
@@ -129,7 +150,7 @@ impl ResidentRanges {
         };
         let ranges = map
             .ok_or("structure part's triangles do not map its subparts")?
-            .wound_ranges(u32::from(self.first), start, spans)
+            .wound_ranges(self.first, start, spans)
             .ok_or("a visible subpart span off its part's triangles")?;
         Ok(ranges
             .into_iter()
@@ -139,20 +160,20 @@ impl ResidentRanges {
 
     /// A live section edit can keep these ranges if it changes only vertex values.
     pub(super) fn unchanged(
-        &self, part: u8, input: &SectionInput, indices: &[u32], base: u32, inputs: u16,
+        &self, part: u32, input: &SectionInput, indices: &[u32], base: u32, inputs: u16,
     ) -> bool {
         let Some(section) = &input.source else { return false };
-        let Some(next) = section.parts.get(usize::from(part)) else { return false };
-        let Some(draw) = input.parts.get(usize::from(part)) else { return false };
-        let equal = |range: &Range<u32>, triangles: &[[u16; 3]]| {
-            let (new, _) = part_indices(triangles, input.positions.len(), base);
+        let Some(next) = section.parts.get(part as usize) else { return false };
+        let Some(draw) = input.parts.get(part as usize) else { return false };
+        let n = input.positions.len();
+        let equal = |range: &Range<u32>, new: Vec<u32>| {
             indices.get(range.start as usize..range.end as usize) == Some(new.as_slice())
         };
         self.section == section.section && self.first == next.first && self.count == next.count
             && self.topology == next.topology && self.material == draw.material && self.inputs == inputs
-            && equal(&self.native, &draw.triangles)
-            && next.as_list.as_ref().is_none_or(|list| equal(&self.as_list, list))
-            && self.maps(next, input.positions.len()) == (self.strip_map.clone(), self.list_map.clone())
+            && equal(&self.native, part_indices(&draw.triangles, n, base).0)
+            && next.as_list.as_ref().is_none_or(|list| equal(&self.as_list, part_indices(list, n, base).0))
+            && self.maps(next, n) == (self.strip_map.clone(), self.list_map.clone())
     }
 
     /// The subpart maps of `source` over these ranges, each only where it
@@ -173,7 +194,7 @@ mod tests {
     use crate::world::{PartInput, Placement, WorldBuilder};
 
     #[test]
-    fn structure_part_ids_use_all_eight_bits_without_wrapping() {
+    fn structure_part_ids_keep_light_ranges_past_eight_bits() {
         let owner = Owner::Cluster(0);
         let part = PartInput { material: 0, transparent: false, triangles: vec![[0, 1, 2]] };
         let source = SourcePart { first: 0, count: 3, topology: Topology::List, as_list: None, raw: vec![0, 1, 2] };
@@ -188,12 +209,38 @@ mod tests {
         let mut b = WorldBuilder::new();
         b.add_section(owner, &input, &Placement::IDENTITY, None);
         let world = b.finish();
-        assert_eq!(world.draws.len(), 255);
+        // Every opaque part draws, part 256 too (a wide section's parts
+        // past a byte draw); part 255 is transparent.
+        assert_eq!(world.draws.len(), 256);
+        assert!(world.draws.iter().any(|d| d.part == 256 && d.material == 1));
         assert_eq!(world.transparents[0].part, 255);
-        assert_eq!(world.light_parts.len(), 256);
+        assert_eq!(world.light_parts.len(), 257);
         assert_eq!(world.light_parts[&(owner, 0)].material, 0);
         assert_eq!(world.light_parts[&(owner, 16)].native, 48..51);
         assert_eq!(world.light_parts[&(owner, 255)].native, 765..768);
+        assert_eq!(world.light_parts[&(owner, 256)].material, 1);
+    }
+
+    #[test]
+    fn a_section_with_300_parts_keeps_ranges_for_part_299() {
+        let owner = Owner::Cluster(1);
+        let part = PartInput { material: 0, transparent: false, triangles: vec![[0, 1, 2]] };
+        let parts = (0..300u32)
+            .map(|i| SourcePart { first: 3 * i, count: 3, topology: Topology::List, as_list: None, raw: vec![0, 1, 2] })
+            .collect();
+        let input = SectionInput {
+            positions: vec![[0.; 3]; 3],
+            parts: vec![part; 300],
+            source: Some(SourceSection { section: 70_000, parts }),
+            ..Default::default()
+        };
+        let mut b = WorldBuilder::new();
+        b.add_section(owner, &input, &Placement::IDENTITY, None);
+        let world = b.finish();
+        assert_eq!(world.light_parts.len(), 300);
+        let last = &world.light_parts[&(owner, 299)];
+        assert_eq!((last.section, last.first, last.count), (70_000, 897, 3));
+        assert_eq!(last.native, 897..900);
     }
 
     #[test]
@@ -242,10 +289,11 @@ mod tests {
         let raw: Vec<u16> = vec![0, 1, 2, 3, 3, 4, 4, 5, 6, 6, 7, 8, 9, 10, 11];
         let section = SectionInput {
             positions: vec![[0.; 3]; 11],
-            parts: vec![PartInput { material: 0, transparent: false, triangles: strip_triangles(&raw) }],
+            parts: vec![PartInput { material: 0, transparent: false, triangles: strip_triangles(&raw).into_iter().map(|t| t.map(u32::from)).collect() }],
             source: Some(SourceSection { section: 3, parts: vec![SourcePart {
-                first: 40, count: raw.len() as u16, topology: Topology::Strip,
-                as_list: Some(list_triangles(&raw)), raw: raw.clone(),
+                first: 40, count: raw.len() as u32, topology: Topology::Strip,
+                as_list: Some(list_triangles(&raw).into_iter().map(|t| t.map(u32::from)).collect()),
+                raw: raw.iter().map(|&i| u32::from(i)).collect(),
             }] }),
             ..Default::default()
         };

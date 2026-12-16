@@ -118,7 +118,11 @@ impl MapMemory {
     }
 
     /// Try safe portals first, then relax danger, then the stuck blacklist.
-    /// Even a carrier can take the sole way home.
+    /// Even a carrier can take the sole way home. A goal `reach` shows out
+    /// of reach of the start fails at once: every one of the three
+    /// searches takes a subset of the plain search's edges, so none can
+    /// find what that search, run out, did not (`nav::Reach`).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn path(
         &self,
         nav: &NavMesh,
@@ -127,7 +131,11 @@ impl MapMemory {
         tick: u32,
         stuck: &Stuck,
         caution: f32,
+        reach: &mut crate::nav::Reach,
     ) -> Option<Vec<Waypoint>> {
+        if nav.ruled_out(reach, at, goal) {
+            return None;
+        }
         let blocked = |e: &Edge| {
             if e.kind.traversal() {
                 stuck.blocked(e.a, tick) || stuck.blocked(e.b, tick)
@@ -160,7 +168,7 @@ impl MapMemory {
             }
         }
         nav.path_avoiding(at, goal, &blocked)
-            .or_else(|| nav.path(at, goal))
+            .or_else(|| nav.path_noting(at, goal, reach))
     }
 
     /// Preserve the roam scores within each group. A dangerous goal is

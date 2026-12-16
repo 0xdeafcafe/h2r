@@ -174,8 +174,14 @@ macro_rules! boxed {
     };
 }
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[GUEST_CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(GUEST_CALLS);
     b.raw().implement_async(&points::WEAPON_BARREL_MARK_4, LABEL, boxed!(barrel_mark_4)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_BARREL_MARK_20, LABEL, boxed!(barrel_mark_20)).replaces_guest();
     b.raw().implement_async(&points::WEAPON_MAGAZINE_START, LABEL, boxed!(magazine_start)).replaces_guest();

@@ -94,9 +94,8 @@ fn serve_levels(
     let levels = levels.on_served(std::sync::Arc::new(|name, entry| {
         let built = entry.map(|e| game::sandbox::Built {
             sandbox: e.sandbox.clone(),
-            halo1_health: e.health == "halo1",
-            halo1_hud: e.hud == "halo1",
-            halo3_hud: e.hud == "halo3",
+            health: e.health.clone(),
+            hud: e.hud.clone(),
             movement: e.movement.clone(),
             game: game::sandbox::store_game_of(name),
             formats: e.format_table().unwrap_or_else(|why| {
@@ -113,8 +112,10 @@ fn serve_levels(
     }));
     #[cfg(feature = "test-maps")]
     let builds = kits::shared(levels, store.clone());
+    // A level that converts after boot is not served until it is
+    // converted (game::level_imports, docs/games/h3/import.md "After boot").
     #[cfg(not(feature = "test-maps"))]
-    let builds = levels.shared();
+    let builds = after_imports(levels, game::level_imports::imports());
     // A co-op host and guest compare the store's build identity of an
     // imported level (`game::coop_live`): never waiting on a build.
     let ids = builds.clone();
@@ -129,6 +130,89 @@ fn serve_levels(
         paths: game::sandbox::level_paths(),
         preview: None,
     })
+}
+
+/// The games whose levels may convert after boot (`game::level_imports`).
+const LATER_GAMES: [&str; 1] = ["halo3"];
+
+/// `inner`'s levels, except that a level that converts after boot
+/// (`imports`) is served only once it is converted: opening it waits for
+/// its conversion, which goes first in the queue, with a line every
+/// `level_imports::TICK`; a level whose conversion failed is refused with
+/// why. Never the level as it stood before the converter changed.
+pub fn after_imports<L: vfs::level_map::LevelBuilds + 'static>(
+    inner: L,
+    imports: &'static game::level_imports::Imports,
+) -> vfs::level_map::SharedBuilds {
+    vfs::level_map::SharedBuilds(std::sync::Arc::new(std::sync::Mutex::new(AfterImports { inner, imports })))
+}
+
+struct AfterImports<L> {
+    inner: L,
+    imports: &'static game::level_imports::Imports,
+}
+
+/// Wait until `level` is converted when it converts after boot.
+fn wait_for_import(imports: &game::level_imports::Imports, level: &str) -> Result<(), String> {
+    for game in LATER_GAMES {
+        let Some(l) = imports.not_done(game, level) else { continue };
+        eprintln!(
+            "level maps: {game} level {} is still converting for the new converter; loading waits for it",
+            l.level
+        );
+        let waited = imports.wait_for(game, level, &mut |time, l| {
+            eprintln!(
+                "level maps: waiting {}s for {game} level {}: {}",
+                time.as_secs(),
+                l.level,
+                l.line.as_deref().unwrap_or("queued")
+            );
+        });
+        match &waited {
+            Ok(()) => eprintln!("level maps: {game} level {} converted; loading it", l.level),
+            Err(why) => eprintln!("level maps: {why}; it is not loaded"),
+        }
+        return waited;
+    }
+    Ok(())
+}
+
+impl<L: vfs::level_map::LevelBuilds> vfs::level_map::LevelBuilds for AfterImports<L> {
+    fn id(&mut self, level: &str, sandbox: &str) -> Result<Option<String>, String> {
+        self.inner.id(level, sandbox)
+    }
+
+    fn image(&mut self, level: &str, sandbox: &str) -> Result<Option<vfs::store_map::LevelImage>, String> {
+        wait_for_import(self.imports, level)?;
+        self.inner.image(level, sandbox)
+    }
+
+    fn build_job(&mut self, level: &str, sandbox: &str) -> Result<Option<vfs::level_map::BuildJob>, String> {
+        let job = self.inner.build_job(level, sandbox)?;
+        if LATER_GAMES.iter().all(|g| self.imports.not_done(g, level).is_none()) {
+            return Ok(job);
+        }
+        let (imports, level) = (self.imports, level.to_owned());
+        Ok(job.map(|job| -> vfs::level_map::BuildJob {
+            Box::new(move || {
+                wait_for_import(imports, &level)?;
+                job()
+            })
+        }))
+    }
+
+    /// The inner image job, after the level's import (as [`Self::image`]),
+    /// all of it off the backend's lock.
+    fn image_job(&mut self, level: &str, sandbox: &str) -> Result<Option<vfs::level_map::ImageJob>, String> {
+        let job = self.inner.image_job(level, sandbox)?;
+        let (imports, level) = (self.imports, level.to_owned());
+        Ok(job.map(|job| -> vfs::level_map::ImageJob {
+            Box::new(move || {
+                wait_for_import(imports, &level)?;
+                job()
+            })
+        }))
+    }
 }
 
 /// Open an imported level for the foreground nav worker using the sim's
@@ -251,13 +335,27 @@ pub fn serve_from_store(
     Ok(true)
 }
 
-/// Register `store.status` (read, no params).
+/// Register `store.status` and `store.imports` (read, no params).
 pub fn install(agent: &Agent, data_root: &Path, served: bool) {
     let root = root(data_root);
     let images = workspace::level::images_dir(data_root);
     agent.add_method(method::STORE_STATUS, Access::Read, move |_| {
         Ok(report(&root, &images, served))
     });
+    agent.add_method(method::STORE_IMPORTS, Access::Read, |_| {
+        Ok(imports_report(&game::level_imports::imports().levels()))
+    });
+}
+
+/// `store.imports`' reply: each level that converts after boot, in queue
+/// order, with its state (`waiting`, `converting`, `done`, `failed` and
+/// `why`), whether a load waits for it and its conversion's last line, and
+/// how many are not converted yet.
+pub fn imports_report(levels: &[game::level_imports::Level]) -> Value {
+    json!({
+        "levels": levels,
+        "pending": levels.iter().filter(|l| l.state.pending()).count(),
+    })
 }
 
 /// The reply: the store's root, whether it is a tag repository, whether
@@ -378,5 +476,45 @@ mod tests {
         assert_eq!(v["served"], false);
         assert_eq!(v["maps"], json!([]));
         assert_eq!(v["images"], json!([]));
+    }
+
+    /// The builds the game's VFS holds: counts the images asked for.
+    struct Counting(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+    impl vfs::level_map::LevelBuilds for Counting {
+        fn id(&mut self, _: &str, _: &str) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn image(&mut self, _: &str, _: &str) -> Result<Option<vfs::store_map::LevelImage>, String> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(None)
+        }
+    }
+
+    /// A level that converts after boot is never built as it stood: a
+    /// failed one is refused with why, a done one and any other map build.
+    #[test]
+    fn a_level_left_for_after_boot_is_served_only_once_converted() {
+        use game::level_imports::{Imports, State};
+        let q: &'static Imports = Box::leak(Box::new(Imports::new()));
+        q.start("halo3", &["010_jungle".to_owned(), "020_base".to_owned()]);
+        let built = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let builds = after_imports(Counting(built.clone()), q);
+        let image = |name: &str| builds.0.lock().unwrap().image(name, "native");
+        assert_eq!(image("halo3_guardian"), Ok(None), "not queued: built at once");
+        assert_eq!(built.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(q.next().unwrap().1, "010_jungle");
+        q.finished("halo3", "010_jungle", Ok(()));
+        assert_eq!(image("halo3_010_jungle"), Ok(None));
+        assert_eq!(built.load(std::sync::atomic::Ordering::SeqCst), 2);
+        q.abandon("no Halo 3 disc");
+        let e = image("halo3_020_base").unwrap_err();
+        assert!(e.contains("020_base") && e.contains("no Halo 3 disc"), "{e}");
+        assert_eq!(built.load(std::sync::atomic::Ordering::SeqCst), 2, "never built as it stood");
+        let v = imports_report(&q.levels());
+        assert_eq!(v["pending"], 0);
+        assert_eq!(v["levels"][0]["state"], "done");
+        assert_eq!(v["levels"][1]["state"], "failed");
+        assert!(matches!(q.levels()[1].state, State::Failed(_)));
     }
 }

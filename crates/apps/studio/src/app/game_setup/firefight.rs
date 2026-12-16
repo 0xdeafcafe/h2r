@@ -612,7 +612,7 @@ impl App {
             waves: Some(t.waves.clone()),
         };
         let title = variant_doc::title("Firefight", &map);
-        variant_doc::compose(&map, sha256, &title, "Set up in Studio's Firefight tool.", &parts)
+        variant_doc::compose(&map, sha256, &title, "Set up in ick's Firefight tool.", &parts)
     }
 
     /// **Test my waves**: boot the open map as a Forge session holding the

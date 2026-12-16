@@ -550,6 +550,12 @@ impl Phantoms {
         self.source(handle).is_some_and(|s| lock_source(&s).order(order))
     }
 
+    /// Gives a particular phantom a movement order with explicit engagement
+    /// policy. A missing or busy seat cannot redirect a different player.
+    pub fn direct(&self, handle: PhantomHandle, order: crate::brain::Order, engage: bool) -> bool {
+        self.source(handle).is_some_and(|s| lock_source(&s).direct(order, engage))
+    }
+
     /// Holds phantom `handle`'s pad at `pad` (`None` lets go); `false` for
     /// a source that cannot be held or a seat not there.
     pub fn hold_pad(&self, handle: PhantomHandle, pad: Option<input::host::HostPadState>) -> bool {
@@ -675,7 +681,8 @@ impl Phantoms {
     /// gathers actions (`slot_action`). Removed phantoms' peers come out. When
     /// this console hosts no session any more, every phantom's peer comes
     /// out and the phantom waits for the next. Returns lines for the log.
-    pub fn tick(&self, m: &mut dyn GuestMemory, _frame: u64) -> Result<Vec<String>, MemFault> {
+    pub fn tick(&self, m: &mut dyn GuestMemory, frame: u64) -> Result<Vec<String>, MemFault> {
+        let _span = crate::timing::span_at(crate::timing::Stage::Maintenance, frame);
         let start = timeline::host_clock::Instant::now();
         let mut wrote = false;
         let mut result = self.maintain(m, &mut wrote);

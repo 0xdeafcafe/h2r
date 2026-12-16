@@ -1,5 +1,5 @@
 //! `codex.*`: Studio's link to the user's Codex account
-//! (docs/apps/studio/codex-link.md; the window's Content > New picture > Codex). Whether
+//! (docs/apps/studio/codex-link.md; the window's File > New picture > Codex). Whether
 //! the CLI is installed and who is signed in, the model, sign-in and
 //! sign-out, and a test picture. Studio never reads Codex's credentials:
 //! it asks the CLI. `codex.sign_in` and `codex.sign_out` change the
@@ -29,14 +29,14 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         "codex.model",
-        "Choose the Codex model that drives the picture tool, saved in Studio's settings (<data>/studio/codex.json) over `H2_IMAGEGEN_CODEX_MODEL`; an empty string is Codex's own default. Without `model` it only reads. Answers codex.status",
+        "Choose the Codex model that drives the picture tool, saved in ick's settings (<data>/studio/codex.json) over `H2_IMAGEGEN_CODEX_MODEL`; an empty string is Codex's own default. Without `model` it only reads. Answers codex.status",
         r#"{"model?":"string (letters, digits, - . _ : /; empty for Codex's default)"}"#,
         STATUS_SHAPE,
         r#"{"model":"gpt-6.2-astra"}"#,
     ),
     def(
         "codex.sign_in",
-        "The owner's sign-in (refused to the Chat): runs `codex login`, which opens the browser for ChatGPT's sign-in and ends when the user finishes there. Studio notices (codex.status `signing_in`, then `signed_in`). `cancel` stops one that is open. Refused with codex.missing when the CLI is not installed, codex.busy when a sign-in is already open",
+        "The owner's sign-in (refused to the Chat): runs `codex login`, which opens the browser for ChatGPT's sign-in and ends when the user finishes there. ick notices (codex.status `signing_in`, then `signed_in`). `cancel` stops one that is open. Refused with codex.missing when the CLI is not installed, codex.busy when a sign-in is already open",
         r#"{"cancel?":"boolean"}"#,
         r#"{"started":"boolean","cancelled":"boolean","note":"string"}"#,
         "{}",

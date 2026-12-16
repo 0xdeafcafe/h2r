@@ -48,8 +48,56 @@ mod tests;
 /// shader flags, the material type at [`MATERIAL_TYPE`] and the shader type
 /// word at [`TYPE_WORD`]. A group's own fields follow it.
 pub const HEADER_LEN: usize = 0x28;
+/// The radiosity properties at the head of [`HEADER_LEN`]: flags `u16` at
+/// `+0x00`, detail level `u16` at `+0x02`, power `f32` at
+/// [`RADIOSITY_POWER`], the emitted light's colour (RGB `f32`) at
+/// [`RADIOSITY_COLOUR`] and the colour of light through the surface (RGB
+/// `f32`) at [`RADIOSITY_TINT`].
+pub const RADIOSITY_POWER: usize = 0x04;
+/// The emitted light's colour, three `f32`.
+pub const RADIOSITY_COLOUR: usize = 0x08;
+/// The tint of light passing through, three `f32`.
+pub const RADIOSITY_TINT: usize = 0x14;
 /// The material type (`u16`, an index into Halo 1's 33 material types).
 pub const MATERIAL_TYPE: usize = 0x22;
+
+/// A shader's radiosity properties: what Halo 1's lightmap bake read. A
+/// surface with a positive power is an area emitter in that bake (Halo 1's
+/// lamps).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Radiosity {
+    pub flags: u16,
+    pub detail_level: u16,
+    pub power: f32,
+    pub colour: [f32; 3],
+    pub tint: [f32; 3],
+}
+
+impl Radiosity {
+    /// The properties at the head of a shader's root, `None` when the root
+    /// is shorter than [`HEADER_LEN`].
+    pub fn read(root: &[u8]) -> Option<Self> {
+        if root.len() < HEADER_LEN {
+            return None;
+        }
+        let u = |at: usize| u16::from_le_bytes([root[at], root[at + 1]]);
+        let f = |at: usize| f32::from_le_bytes(root[at..at + 4].try_into().expect("four bytes"));
+        let rgb = |at: usize| [f(at), f(at + 4), f(at + 8)];
+        Some(Self {
+            flags: u(0),
+            detail_level: u(2),
+            power: f(RADIOSITY_POWER),
+            colour: rgb(RADIOSITY_COLOUR),
+            tint: rgb(RADIOSITY_TINT),
+        })
+    }
+
+    /// Whether the bake took the surface as an emitter: a finite power
+    /// above zero.
+    pub fn emits(&self) -> bool {
+        self.power.is_finite() && self.power > 0.0
+    }
+}
 /// The shader type word (`u16`): differs between Xbox and Custom Edition and
 /// is read by nothing, so a stored tag zeroes it.
 pub const TYPE_WORD: usize = 0x24;

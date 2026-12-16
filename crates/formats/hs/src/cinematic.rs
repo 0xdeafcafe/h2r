@@ -7,9 +7,19 @@
 //! takes the camera (`camera_control`, `camera_set`), frames the screen
 //! (`cinematic_start`, `cinematic_show_letterbox`, `fade_in`), shows a
 //! title (`cinematic_set_title`) and waits (`sleep`). [`timeline`] walks
-//! the source in order, adds each literal `sleep` to a clock, and gives
-//! every call of [`CALLS`] the clock's tick. What the walk cannot time
-//! (`sleep_until`, a `sleep` of an expression, a branch) is counted in
+//! the source in order, adds each `sleep` it can count to a clock, and
+//! gives every call of [`CALLS`] the clock's tick.
+//!
+//! Halo 2's own cutscenes put the camera on an animation
+//! (`camera_set_animation_relative graph animation unit flag`), play the
+//! actors' animations at the same anchor (`custom_animation_relative`,
+//! `scenery_animation_start_relative`) and sleep on what is left of the
+//! camera's move (`(sleep (- (camera_time) sound_offset))`). With a
+//! [`Lookup`] that knows the map's animation lengths and constant
+//! globals ([`timeline_in`]), each animation lasts its frame count (one a
+//! tick, [`animation_ticks`]) and such a sleep is counted ([`value`]).
+//! What the walk still cannot time (`sleep_until`, a `sleep` of an
+//! expression it cannot work out, a branch) is counted in
 //! [`Timeline::open`]: the ticks after it are a lower bound.
 //!
 //! The game and the editor both read cinematics through this module, so
@@ -241,6 +251,185 @@ fn lookup(name: &str) -> Option<&'static Known> {
     CALLS.iter().find(|k| k.name.eq_ignore_ascii_case(name))
 }
 
+/// The calls that move the camera to a new place: what `camera_time`
+/// counts down is the last of these to run.
+pub const CAMERA_MOVES: &[&str] = &[
+    "camera_set",
+    "camera_set_relative",
+    "camera_set_animation",
+    "camera_set_animation_relative",
+];
+
+/// One call that plays an animation of a graph: the argument (from 0)
+/// that names the graph tag (the animation's name is the next), and the
+/// argument that gives the frame it starts at, for the calls that take
+/// one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Plays {
+    pub name: &'static str,
+    pub graph_arg: usize,
+    pub start_arg: Option<usize>,
+}
+
+const fn plays(name: &'static str, graph_arg: usize, start_arg: Option<usize>) -> Plays {
+    Plays {
+        name,
+        graph_arg,
+        start_arg,
+    }
+}
+
+/// The calls whose length is their animation's frame count, with the
+/// argument order the maps' decompiled sources use. The looping calls
+/// have no end and are not here.
+pub const ANIMATIONS: &[Plays] = &[
+    plays("camera_set_animation", 0, None),
+    plays("camera_set_animation_relative", 0, None),
+    plays("custom_animation", 1, None),
+    plays("custom_animation_relative", 1, None),
+    plays("scenery_animation_start", 1, None),
+    plays("scenery_animation_start_relative", 1, None),
+    plays("scenery_animation_start_at_frame", 1, Some(3)),
+    plays("unit_custom_animation_at_frame", 1, Some(4)),
+];
+
+fn no_frames(_: &str, _: &str) -> Option<u32> {
+    None
+}
+
+fn no_global(_: &str) -> Option<f64> {
+    None
+}
+
+/// What the walk reads from the map besides the script's source.
+#[derive(Clone, Copy)]
+pub struct Lookup<'a> {
+    /// Whether a call's name is another script of the map.
+    pub is_script: &'a dyn Fn(&str) -> bool,
+    /// How many frames animation `animation` (the second argument) of
+    /// graph tag `graph` (the first, its path as the source spells it)
+    /// has. One frame plays a tick.
+    pub frames: &'a dyn Fn(&str, &str) -> Option<u32>,
+    /// The value of a global no script changes ([`constants`]).
+    pub global: &'a dyn Fn(&str) -> Option<f64>,
+}
+
+impl<'a> Lookup<'a> {
+    /// Scripts only: no animation has a length and no global a value.
+    pub fn scripts(is_script: &'a dyn Fn(&str) -> bool) -> Self {
+        Self {
+            is_script,
+            frames: &no_frames,
+            global: &no_global,
+        }
+    }
+}
+
+/// How many ticks call `name` with `args` plays an animation for: its
+/// animation's frame count from `lookup`, less the frame it starts at.
+/// `None` for a call that is not one of [`ANIMATIONS`], or an animation
+/// the lookup does not know.
+pub fn animation_ticks(name: &str, args: &[Form], lookup: &Lookup) -> Option<u32> {
+    let p = ANIMATIONS
+        .iter()
+        .find(|p| p.name.eq_ignore_ascii_case(name))?;
+    let graph = args.get(p.graph_arg)?.atom()?;
+    let animation = args.get(p.graph_arg + 1)?.atom()?;
+    let frames = (lookup.frames)(graph, animation)?;
+    let start = p
+        .start_arg
+        .and_then(|i| args.get(i))
+        .and_then(ticks_of)
+        .unwrap_or(0);
+    Some(frames.saturating_sub(start))
+}
+
+/// The value of expression `form` at tick `now`, when the walk can work
+/// it out: a number, a global the lookup knows, `(camera_time)` (the
+/// ticks left until `camera`, the end of the camera's last move), and
+/// `+`, `-`, `*`, `min` and `max` of those.
+pub fn value(form: &Form, now: u32, camera: Option<u32>, lookup: &Lookup) -> Option<f64> {
+    if let Some(a) = form.atom() {
+        return match a.parse::<f64>() {
+            Ok(v) => v.is_finite().then_some(v),
+            Err(_) => (lookup.global)(a).filter(|v| v.is_finite()),
+        };
+    }
+    let (head, args) = form.call()?;
+    let all = || {
+        args.iter()
+            .map(|a| value(a, now, camera, lookup))
+            .collect::<Option<Vec<f64>>>()
+    };
+    match head.to_ascii_lowercase().as_str() {
+        "camera_time" if args.is_empty() => Some(f64::from(camera?.saturating_sub(now))),
+        "+" => Some(all()?.iter().sum()),
+        "*" => Some(all()?.iter().product()),
+        "-" => match all()?.as_slice() {
+            [x] => Some(-x),
+            [x, rest @ ..] => Some(x - rest.iter().sum::<f64>()),
+            [] => None,
+        },
+        "min" => all()?.into_iter().reduce(f64::min),
+        "max" => all()?.into_iter().reduce(f64::max),
+        _ => None,
+    }
+}
+
+/// The ticks `(sleep arg)` waits at tick `now`: [`value`] of its one
+/// argument, rounded. An expression below 0 waits none (a sleep on
+/// `camera_time` the camera has already passed ends at once); a written
+/// number below 0 is not counted. `None` when the walk cannot work it
+/// out, or the sleep names a script (it puts that one to sleep).
+pub fn sleep_ticks(args: &[Form], now: u32, camera: Option<u32>, lookup: &Lookup) -> Option<u32> {
+    let [arg] = args else {
+        return None;
+    };
+    let v = value(arg, now, camera, lookup)?;
+    if v > 1.0e6 || (v < 0.0 && arg.atom().is_some()) {
+        return None;
+    }
+    Some(v.max(0.0).round() as u32)
+}
+
+/// The globals of `sources` (each a script or global's decompiled
+/// source) whose value is known wherever a script reads it: those
+/// declared with a number (`(global short sound_offset 15)`) that no
+/// source `set`s. Keyed by the name in lower case.
+pub fn constants<'a>(sources: impl IntoIterator<Item = &'a str>) -> std::collections::BTreeMap<String, f64> {
+    fn sets(forms: &[Form], out: &mut Vec<String>) {
+        for f in forms {
+            if let Form::List { items, .. } = f {
+                if let Some(("set", [name, ..])) = f.call()
+                    && let Some(n) = name.atom()
+                {
+                    out.push(n.to_ascii_lowercase());
+                }
+                sets(items, out);
+            }
+        }
+    }
+    let (mut declared, mut set) = (std::collections::BTreeMap::new(), Vec::new());
+    for source in sources {
+        let Ok(forms) = parse(source) else {
+            continue;
+        };
+        for f in &forms {
+            if let Some(("global", [_, name, init])) = f.call()
+                && let (Some(n), Some(Ok(v))) = (name.atom(), init.atom().map(str::parse::<f64>))
+                && v.is_finite()
+            {
+                declared.insert(n.to_ascii_lowercase(), v);
+            }
+        }
+        sets(&forms, &mut set);
+    }
+    for n in set {
+        declared.remove(&n);
+    }
+    declared
+}
+
 /// One call on the timeline.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Event {
@@ -251,8 +440,9 @@ pub struct Event {
     pub call: String,
     /// Each argument's source text.
     pub args: Vec<String>,
-    /// How long the call's effect takes, when an argument says: the ticks
-    /// a camera takes to reach its point, a fade's length.
+    /// How long the call's effect takes, when an argument or the map
+    /// says: the ticks a camera takes to reach its point, a fade's length,
+    /// a camera animation's frames ([`animation_ticks`]).
     pub ticks: Option<u32>,
     /// The call's byte span in the source.
     pub span: (usize, usize),
@@ -272,7 +462,7 @@ impl Event {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Timeline {
     pub events: Vec<Event>,
-    /// Ticks the literal sleeps add up to, with the longest effect that
+    /// Ticks the counted sleeps add up to, with the longest effect that
     /// outlasts them.
     pub ticks: u32,
     /// Waits and branches the walk could not time.
@@ -339,10 +529,13 @@ fn ticks_of(form: &Form) -> Option<u32> {
 
 struct Walk<'a> {
     source: &'a str,
-    is_script: &'a dyn Fn(&str) -> bool,
+    lookup: &'a Lookup<'a>,
     out: Timeline,
     tick: u32,
     reach: u32,
+    /// The tick the camera's last move ends at, when the walk knows it:
+    /// what `(camera_time)` counts down to.
+    camera: Option<u32>,
 }
 
 impl Walk<'_> {
@@ -379,12 +572,12 @@ impl Walk<'_> {
     /// clock or in the length.
     /// Whether any of them moved the clock or the length (a sleep inside).
     fn inside(&mut self, args: &[Form]) -> bool {
-        let (at, reach) = (self.tick, self.reach);
+        let (at, reach, camera) = (self.tick, self.reach, self.camera);
         let mut moved = false;
         for a in args {
             self.form(a);
             moved |= (self.tick, self.reach) != (at, reach);
-            (self.tick, self.reach) = (at, reach);
+            (self.tick, self.reach, self.camera) = (at, reach, camera);
         }
         moved
     }
@@ -395,14 +588,14 @@ impl Walk<'_> {
         };
         match name.to_ascii_lowercase().as_str() {
             "begin" => self.sequence(args),
-            "sleep" => match args.first().and_then(ticks_of) {
-                // `sleep` with a script argument puts that script to
-                // sleep, not this one.
-                Some(n) if args.len() == 1 => {
+            // `sleep` with a script argument puts that script to sleep,
+            // not this one.
+            "sleep" if args.len() > 1 => {}
+            "sleep" => match sleep_ticks(args, self.tick, self.camera, self.lookup) {
+                Some(n) => {
                     self.tick = self.tick.saturating_add(n);
                     self.reach = self.reach.max(self.tick);
                 }
-                Some(_) => {}
                 None => {
                     self.out.open += 1;
                     self.event(form, name, args, Track::Wait, None);
@@ -427,9 +620,16 @@ impl Walk<'_> {
             }
             _ => {
                 if let Some(k) = lookup(name) {
-                    let ticks = k.ticks_arg.and_then(|i| args.get(i)).and_then(ticks_of);
+                    let ticks = k
+                        .ticks_arg
+                        .and_then(|i| args.get(i))
+                        .and_then(ticks_of)
+                        .or_else(|| animation_ticks(name, args, self.lookup));
+                    if CAMERA_MOVES.iter().any(|c| c.eq_ignore_ascii_case(name)) {
+                        self.camera = ticks.map(|t| self.tick.saturating_add(t));
+                    }
                     self.event(form, name, args, k.track, ticks);
-                } else if (self.is_script)(name) {
+                } else if (self.lookup.is_script)(name) {
                     self.event(form, name, args, Track::Script, None);
                 }
                 self.inside(args);
@@ -440,12 +640,20 @@ impl Walk<'_> {
 
 /// The timeline of script `name` from its decompiled `source`
 /// (`(script <kind> [<type>] <name> <body>...)`). `is_script` says whether
-/// a call's name is another script of the map.
+/// a call's name is another script of the map. No animation has a length
+/// here; [`timeline_in`] reads them from the map.
 pub fn timeline(
     source: &str,
     name: &str,
     is_script: &dyn Fn(&str) -> bool,
 ) -> Result<Timeline, String> {
+    timeline_in(source, name, &Lookup::scripts(is_script))
+}
+
+/// The timeline of script `name`, with what `lookup` knows of the map:
+/// each camera animation lasts its frame count, and a sleep on
+/// `(camera_time)` or a constant global is counted.
+pub fn timeline_in(source: &str, name: &str, lookup: &Lookup) -> Result<Timeline, String> {
     let forms = parse(source)?;
     let script = forms
         .iter()
@@ -460,10 +668,11 @@ pub fn timeline(
     };
     let mut walk = Walk {
         source,
-        is_script,
+        lookup,
         out: Timeline::default(),
         tick: 0,
         reach: 0,
+        camera: None,
     };
     walk.sequence(body);
     walk.out.ticks = walk.reach.max(walk.tick);
@@ -795,6 +1004,114 @@ mod tests {
             (camera_set cam_b 0)))\n";
         let t = timeline(src, "s", &|_| false).unwrap();
         assert_eq!((t.open, t.events.iter().any(|e| e.after_open)), (0, false));
+    }
+
+    /// A Halo 2 cutscene as `01b_spacestation`'s scripts write one: the
+    /// camera and an actor on animations at an anchor, then sleeps on
+    /// what is left of the camera's.
+    const SCENE: &str = r#"(script static void scene_06
+  (begin
+    (scene_06_setup)
+    (camera_set_animation_relative "objects\\characters\\cinematic_camera\\scene\\scene" scene_06 none anchor_flag)
+    (custom_animation_relative chief "objects\\characters\\masterchief\\scene\\scene" chief_06 false anchor)
+    (sleep
+      (-
+        (camera_time) sound_offset))
+    (sound_impulse_predict "sound\\scene_fol")
+    (sleep
+      (camera_time))
+    (cinematic_stop)))
+"#;
+
+    fn scene_frames(graph: &str, animation: &str) -> Option<u32> {
+        match (graph, animation) {
+            (r"objects\characters\cinematic_camera\scene\scene", "scene_06") => Some(60),
+            (r"objects\characters\masterchief\scene\scene", "chief_06") => Some(58),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_camera_animation_lasts_its_frames_and_camera_time_counts_down_to_its_end() {
+        let is_script = |n: &str| n == "scene_06_setup";
+        let global = |n: &str| (n == "sound_offset").then_some(15.0);
+        let lookup = Lookup {
+            is_script: &is_script,
+            frames: &scene_frames,
+            global: &global,
+        };
+        let t = timeline_in(SCENE, "scene_06", &lookup).unwrap();
+        assert_eq!((t.ticks, t.open), (60, 0));
+        let rows: Vec<_> = t
+            .events
+            .iter()
+            .map(|e| (e.tick, e.call.as_str(), e.ticks, e.after_open))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (0, "scene_06_setup", None, false),
+                (0, "camera_set_animation_relative", Some(60), false),
+                (60, "cinematic_stop", None, false),
+            ]
+        );
+        // The actor's animation is timed by the same lookup.
+        let forms = parse("(custom_animation_relative chief \"objects\\\\characters\\\\masterchief\\\\scene\\\\scene\" chief_06 false anchor)").unwrap();
+        let (name, args) = forms[0].call().unwrap();
+        assert_eq!(animation_ticks(name, args, &lookup), Some(58));
+
+        // Without the map the animation has no length and both sleeps
+        // are open, as before.
+        let t = timeline(SCENE, "scene_06", &is_script).unwrap();
+        assert_eq!((t.ticks, t.open), (0, 2));
+        assert_eq!(t.events[1].ticks, None);
+        assert!(t.events.last().unwrap().after_open);
+    }
+
+    #[test]
+    fn a_sleep_past_the_camera_end_waits_none_and_an_unknown_global_stays_open() {
+        let frames = |_: &str, _: &str| -> Option<u32> { Some(30) };
+        let global = |_: &str| -> Option<f64> { None };
+        let lookup = Lookup {
+            is_script: &|_| false,
+            frames: &frames,
+            global: &global,
+        };
+        let src = "(script static void s\n  (begin\n    \
+            (camera_set_animation \"cam\" a)\n    (sleep 40)\n    (sleep (- (camera_time) 15.0))\n    \
+            (cinematic_stop)\n    (sleep (- (camera_time) offset))\n    (cinematic_start)))\n";
+        let t = timeline_in(src, "s", &lookup).unwrap();
+        let rows: Vec<_> = t
+            .events
+            .iter()
+            .map(|e| (e.call.as_str(), e.tick, e.after_open))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("camera_set_animation", 0, false),
+                ("cinematic_stop", 40, false),
+                ("sleep", 40, true),
+                ("cinematic_start", 40, true),
+            ]
+        );
+        assert_eq!((t.ticks, t.open), (40, 1));
+    }
+
+    #[test]
+    fn constants_are_the_number_globals_no_script_sets() {
+        let sources = [
+            "(global short sound_offset\n  15)",
+            "(global short prediction_offset 45)",
+            "(global real moved 1.5)",
+            "(global boolean flag false)",
+            "(script static void s (begin (set moved 2.0) (sleep moved)))",
+        ];
+        let c = constants(sources);
+        assert_eq!(
+            c.into_iter().collect::<Vec<_>>(),
+            [("prediction_offset".to_owned(), 45.0), ("sound_offset".to_owned(), 15.0)]
+        );
     }
 
     #[test]

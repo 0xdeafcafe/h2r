@@ -4,7 +4,7 @@
     "description": "The header: name, version, game type and teams.",
     "body": [
       "rules \"${1:Name}\" ${2:1}",
-      "type ${3|slayer,ctf,assault,oddball,koth,juggernaut,territories,party,firefight,siege|}",
+      "type ${3|slayer,ctf,assault,oddball,koth,juggernaut,territories,party,firefight,siege,incursion|}",
       "teams ${4:2}",
       "$0"
     ]
@@ -50,6 +50,17 @@
     "body": [
       "settings {",
       "\t${1:score_limit} = ${2:50}",
+      "\t$0",
+      "}"
+    ]
+  },
+  "preset": {
+    "prefix": "preset",
+    "description": "A named variant of the game type: settings and options over the script's own.",
+    "body": [
+      "preset \"${1:Name}\" {",
+      "\tabout \"${2:Description}\"",
+      "\t${3:score_limit} = ${4:50}",
       "\t$0",
       "}"
     ]

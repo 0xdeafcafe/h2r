@@ -18,7 +18,7 @@ use super::live::Class;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Editor {
     /// The field panel, typed by `tags::defs`, with names and units.
-    FieldPanel,
+    TagDataPanel,
     /// The Scenario tool: blocks, volumes, the gizmo.
     Scenario,
     /// The Modeling tool on the mesh kernel.
@@ -41,7 +41,7 @@ pub enum Editor {
 impl Editor {
     pub fn id(self) -> &'static str {
         match self {
-            Self::FieldPanel => "field_panel",
+            Self::TagDataPanel => "tag_data_panel",
             Self::Scenario => "scenario",
             Self::Modeling => "modeling",
             Self::Textures => "textures",
@@ -144,7 +144,7 @@ const ALL_CLASSES: &[Class] = &[Class::Field, Class::Raw, Class::Shape, Class::H
 pub const DEFAULT: KindRow = KindRow {
     label: "Any tag",
     groups: &[],
-    editor: Editor::FieldPanel,
+    editor: Editor::TagDataPanel,
     preview: Preview::None,
     subject: Subject::None,
     classes: FIELD_SHAPE,
@@ -183,7 +183,7 @@ pub const KINDS: &[KindRow] = &[
     KindRow {
         label: "Objects",
         groups: &[b"hlmt", b"weap", b"vehi", b"bipd", b"scen", b"eqip", b"proj"],
-        editor: Editor::FieldPanel,
+        editor: Editor::TagDataPanel,
         preview: Preview::ModelRender,
         subject: Subject::Placement,
         classes: FIELD_SHAPE,
@@ -201,7 +201,7 @@ pub const KINDS: &[KindRow] = &[
     KindRow {
         label: "Shaders",
         groups: &[b"shad", b"stem", b"spas"],
-        editor: Editor::FieldPanel,
+        editor: Editor::TagDataPanel,
         preview: Preview::None,
         subject: Subject::Swatch,
         classes: FIELD_SHAPE_HOST,
@@ -210,7 +210,7 @@ pub const KINDS: &[KindRow] = &[
     KindRow {
         label: "Effects, particles, contrails, lights, lens flares, decals",
         groups: &[b"effe", b"prt3", b"cont", b"ligh", b"lens", b"deca"],
-        editor: Editor::FieldPanel,
+        editor: Editor::TagDataPanel,
         preview: Preview::None,
         subject: Subject::Loop,
         classes: FIELD_SHAPE,
@@ -219,7 +219,7 @@ pub const KINDS: &[KindRow] = &[
     KindRow {
         label: "Sky, fog, clouds and world",
         groups: &[b"sky ", b"fog ", b"clds", b"wrld"],
-        editor: Editor::FieldPanel,
+        editor: Editor::TagDataPanel,
         preview: Preview::Viewport,
         subject: Subject::Level,
         classes: FIELD_SHAPE,
@@ -264,7 +264,7 @@ pub const KINDS: &[KindRow] = &[
     KindRow {
         label: "Strings",
         groups: &[b"unic"],
-        editor: Editor::FieldPanel,
+        editor: Editor::TagDataPanel,
         preview: Preview::None,
         subject: Subject::None,
         classes: FIELD_SHAPE,
@@ -369,6 +369,7 @@ pub fn extension_known(group: FourCC) -> Option<&'static str> {
         b"wgit" => "user_interface_shared_globals_definition",
         b"wgtz" => "user_interface_globals_definition",
         b"wigl" => "user_interface_list_skin_definition",
+        b"wgeo" => "wide_geometry",
         b"wrld" => "world",
         b"<fx>" => "effect_collection",
         _ => return None,
@@ -415,6 +416,7 @@ pub fn group_word(group: FourCC) -> Option<&'static str> {
         b"ltmp" => "Lightmap",
         b"sky " => "Sky",
         b"clds" => "Clouds",
+        b"wgeo" => "Wide geometry",
         b"wrld" => "World",
         b"shad" => "Shader",
         b"snd!" => "Sound",
@@ -509,7 +511,7 @@ mod tests {
             if k.is_default() {
                 defaulted += 1;
                 assert_eq!(k.classes, &[Class::Field, Class::Shape]);
-                assert_eq!((k.editor, k.preview), (Editor::FieldPanel, Preview::None));
+                assert_eq!((k.editor, k.preview), (Editor::TagDataPanel, Preview::None));
             } else {
                 assert!(k.groups.iter().any(|x| **x == *g));
             }
@@ -523,7 +525,7 @@ mod tests {
     fn a_groups_line_names_its_editor_preview_and_classes() {
         let weap = group_json(FourCC(*b"weap"));
         assert_eq!(weap["kind"], "Objects");
-        assert_eq!((weap["editor"].clone(), weap["preview"].clone()), (json!("field_panel"), json!("model_render")));
+        assert_eq!((weap["editor"].clone(), weap["preview"].clone()), (json!("tag_data_panel"), json!("model_render")));
         assert_eq!(weap["classes"], json!(["field", "shape"]));
         let sky = group_json(FourCC(*b"sky "));
         assert_eq!(sky["group"], "sky");

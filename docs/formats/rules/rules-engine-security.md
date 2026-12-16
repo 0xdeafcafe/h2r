@@ -48,8 +48,9 @@ Tooling:
   the costliest handler, slots, IR bytes, capabilities). It reloads the
   script into the paired game ("Reloading a running script"). The blob
   carries an optional line table for messages; the VM ignores it.
-- **Command line**: `h2 rules` is pure over its inputs and needs no
-  disc (`crates/apps/h2-tools/src/rules_cmd.rs`).
+- **Command line**: `h2 rules` needs no disc, and all but `publish` and
+  `unpublish` are pure over their inputs
+  (`crates/apps/h2-tools/src/rules_cmd.rs`).
   - `h2 rules check <file.rules>` compiles and verifies. Every error
     `rules::diagnose` finds prints as `file:line:col: message [code]`,
     and the exit status is 1; warnings print the same way with
@@ -100,9 +101,30 @@ Tooling:
     installed and whether `h2 rules lsp` starts
     (`crates/apps/h2-tools/src/rules_editors.rs`;
     [rules-editors.md](rules-editors.md)).
+  - `h2 rules publish <file.rules> [--unlisted] [--server URL] [--as
+    GAMERTAG]` and `h2 rules unpublish <hash>` are the two that talk to
+    a Live server, so they run in `h2`, not `h2-tools`
+    (`crates/apps/cmd-live/src/live_rules.rs`). `publish` compiles the
+    script with the files beside it that it `use`s, as `build` reads
+    them, and refuses one `check` refuses. It then posts the source and
+    exactly those modules to `POST /v1/game-types`
+    ([live-api-rules.md](../../live/live-server/api/live-api-rules.md#game-types))
+    with a `content.write` token signed by the local account
+    (`h2 live account create`, `--as` when several are on the server).
+    `--unlisted` publishes it unlisted. It prints the hash, the name,
+    the visibility, whether the server's copy is `new`, `updated` or
+    `unchanged`, the presets and the modules sent. `unpublish` is
+    `DELETE /v1/game-types/{hash}` as the same account. A refusal is a
+    named `RulesPublishError`: `Check` (the check's lines), `NoAccount`,
+    or `Refused` with the server's status and message.
+
+    | Command | Route | Prints |
+    |---|---|---|
+    | `h2 rules publish FILE [--unlisted]` | `POST /v1/game-types` | `published <hash>  "<name>"  on <server> (public\|unlisted, new\|updated\|unchanged)`, `presets: ...`, `modules: ...` |
+    | `h2 rules unpublish HASH` | `DELETE /v1/game-types/{hash}` | `unpublished <hash> from <server>` |
 - **Language intelligence**: `rules::ide` (`crates/formats/rules/src/ide/`)
   is pure over source text, and the language server, Live's
-  `POST /v1/rules/ide`, the web editor and Studio share it. Positions are LSP's:
+  `POST /v1/game-types/ide`, the web editor and Studio share it. Positions are LSP's:
   a 0-based line and a UTF-16 `character`. The lexer and the parser
   recover (`lex::lex_tolerant`, `parse::parse_recovering`): a bad
   character is skipped, a bad statement is skipped to the end of its
@@ -169,6 +191,16 @@ Tooling:
     token.
   - `symbols` is the outline: the header, then each declaration and
     handler, with an enum's variants and a table's columns as children.
+  - `inlay_hints` over a range of lines (`ide/hints.rs`): the parameter
+    name at each argument of a call to a `fn` or to an API entry of two
+    or more parameters (none where the argument is called what its
+    parameter is), and after a `settings { }` value its row read out
+    (`Respawn Time: 3 s`, a choice's name, `on`/`off`). `code_lenses`:
+    **Check** and **Run in game** on the `rules` header (commands the
+    host owns, `lens_command`), and on each top-level `on` handler its
+    worst-case ops against the tick budget (`verify`), while the script
+    builds. Studio's script editor draws both after their lines; the
+    language server (`h2 rules lsp`) does not offer them.
   - `format` lays a script that parses out canonically: four-space
     indents by bracket depth, one statement per line (a block's braces
     and `;` break lines), one space around operators and after commas

@@ -128,13 +128,13 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
         (Claim::Lacks, Some(step)) if model != MovementModel::Halo2 => host.step_match_movement(&|f| step.claims(f)),
         _ => None,
     };
-    let data = Data { claim, globals: table.is_some() };
+    let data = Data { claim, globals: table.is_some(), native: false };
     // A registered step replaces the movement step and mode moves. The
     // input and vectors also drive the animation request, so both paths
     // need them (docs/games/h1/physics.md, "Biped step").
     let registered = match route(model, Kind::Biped, data) {
         Route::Registered(model) => Some(model),
-        Route::Halo2 => None,
+        Route::Halo2 | Route::Native(_) => None,
         // A campaign can retain actors from another game alongside a
         // replacement player. Only an actual actor with no player may
         // use its definition's step when the match has no numbers for it.

@@ -69,6 +69,13 @@ impl SmoothLimits {
         reach_squared: 400.0,
         ring: 50,
     };
+
+    /// The smoothing's counts of the store's limits: `path_waypoints`, and `path_reach` squared (20
+    /// gives retail's `400.0` exactly). The ring stays retail's 50.
+    pub fn of(l: &crate::Limits) -> Self {
+        let reach = l.path_reach as f32;
+        Self { waypoints: l.path_waypoints, reach_squared: reach * reach, ring: Self::RETAIL.ring }
+    }
 }
 
 /// The structure BSP's pathfinding element: its address (what the sweeps and traces are handed,
@@ -88,8 +95,9 @@ pub struct SmoothRequest {
     pub start: [f32; 3],
     /// `+0x20`: the start's sector, -1 for none.
     pub start_sector: i16,
-    /// The value `request + 0x70` is: handed to every sweep and trace as their last word, where
-    /// `270600` reads the record it names (0 in the route search).
+    /// The address `request + 0x70` (the path state's refused edges: a mask word, a count word and
+    /// 8-byte entries; `2c2060`: `add edx, 0x70`): handed to every sweep and trace as their last
+    /// word, where `270600` reads the set it names (0 in the route search).
     pub filter: u32,
 }
 
@@ -852,6 +860,13 @@ mod tests {
             start_sector: 0,
             filter: 0,
         }
+    }
+
+    #[test]
+    fn the_store_limits_give_the_smoothing_retails_counts() {
+        assert_eq!(SmoothLimits::of(&crate::Limits::RETAIL), SmoothLimits::RETAIL);
+        assert_eq!(SmoothLimits::of(&crate::Limits::GAME), SmoothLimits::RETAIL);
+        assert_eq!(SmoothLimits::of(&crate::Limits { path_reach: 30, ..crate::Limits::RETAIL }).reach_squared, 900.0);
     }
 
     #[test]

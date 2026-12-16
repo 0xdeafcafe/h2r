@@ -25,11 +25,49 @@ pub(crate) struct EmptyAction<'a> {
 /// No invisible hit target covers the button.
 pub(crate) fn empty_view(
     ui: &Ui,
+    size: [f32; 2],
+    glyph: &str,
+    title: &str,
+    hint: &str,
+    action: Option<EmptyAction<'_>>,
+) -> bool {
+    empty_view_in(ui, size, glyph, title, hint, action, false)
+}
+
+thread_local! {
+    /// The last [`empty_card`] drawn, by frame: what marks drawn under it
+    /// keep their labels clear of ([`card_keep_out`]).
+    static CARD: std::cell::Cell<Option<(usize, [f32; 4])>> = const { std::cell::Cell::new(None) };
+}
+
+/// Where an [`empty_card`] stood this frame or the last (`[x0, y0, x1,
+/// y1]`): labels drawn under it are left out there, not half hidden.
+pub(crate) fn card_keep_out(ui: &Ui) -> Option<[f32; 4]> {
+    CARD.with(|c| c.get()).filter(|(f, _)| ui.frame_count().saturating_sub(*f) <= 1).map(|(_, r)| r)
+}
+
+/// [`empty_view`] on a solid card of its own: over a picture or marks
+/// that would show through its text (the World and the cinematic stage
+/// with no live view).
+pub(crate) fn empty_card(
+    ui: &Ui,
+    size: [f32; 2],
+    glyph: &str,
+    title: &str,
+    hint: &str,
+    action: Option<EmptyAction<'_>>,
+) -> bool {
+    empty_view_in(ui, size, glyph, title, hint, action, true)
+}
+
+fn empty_view_in(
+    ui: &Ui,
     [w, h]: [f32; 2],
     glyph: &str,
     title: &str,
     hint: &str,
     action: Option<EmptyAction<'_>>,
+    card: bool,
 ) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let cx = x + w * 0.5;
@@ -66,7 +104,22 @@ pub(crate) fn empty_view(
     let icon_h = if !glyph.is_empty() && room >= text_h + 42.0 { 42.0 } else { 0.0 };
     let total = icon_h + text_h + if text_h > 0.0 { gap } else { 0.0 } + button;
     let mut top = y + ((h - total) * 0.5).round();
-    let draw = |s: &str, at: f32, colour: [f32; 4]| {
+    if card && total > 0.0 {
+        // As wide as its widest line, title, hint row or button.
+        let title_w = {
+            let _title = ui.push_font_with_size(None, heading);
+            ui.calc_text_size(theme::fit(ui, title, width))[0]
+        };
+        let button_w = action.as_ref().map_or(0.0, |c| theme::action_width(ui, c.label, theme::ButtonKind::Primary));
+        let used = rows.iter().map(|r| ui.calc_text_size(r)[0]).fold(title_w.max(button_w), f32::max).max(icon_h);
+        let (pad_x, pad_y) = (20.0, 16.0);
+        let a = [(cx - used * 0.5 - pad_x).max(x).round(), (top - pad_y).max(y).round()];
+        let b = [(cx + used * 0.5 + pad_x).min(x + w).round(), (top + total + pad_y).min(y + h).round()];
+        theme::paint().add_rect(a, b, theme::CANVAS).filled(true).rounding(8.0).build();
+        theme::paint().add_rect(a, b, theme::RULE).rounding(8.0).thickness(1.0).build();
+        CARD.with(|c| c.set(Some((ui.frame_count(), [a[0], a[1], b[0], b[1]]))));
+    }
+    let draw =|s: &str, at: f32, colour: [f32; 4]| {
         let size = ui.calc_text_size(s);
         let pos = [(cx - size[0] * 0.5).round(), at];
         theme::paint().add_text(pos, colour, s);
@@ -184,10 +237,10 @@ fn hint(ui: &Ui, active: bool, text: &str) {
 fn exact(ui: &Ui, id: &str, v: &mut f32, lo: f32, hi: f32) -> bool {
     let popup = format!("##{id}-exact");
     if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
-        ui.open_popup(&popup);
+        crate::ui::controls::open_popup_below(ui, &popup);
     }
     let style = theme::popup_style(ui);
-    let open = ui.begin_popup(&popup);
+    let open = crate::ui::controls::begin_popup_below(ui, &popup);
     drop(style);
     let Some(_open) = open else {
         return false;
@@ -217,32 +270,24 @@ pub fn icon_tool(ui: &Ui, item: &ToolItem) -> bool {
     let h = theme::control_h();
     let label = format!("###{}", item.id);
     let clicked = {
-        let _grey = ui.begin_disabled_with_cond(item.off.is_some());
+        let _off = theme::off(ui, item.off.as_deref());
         let (clicked, hovered, held) = theme::press_box(ui, &label, [h, h]);
         let [x, y] = ui.item_rect_min();
         let colour = if item.on || hovered || held { theme::TEXT } else { theme::DIM };
         let dl = theme::paint();
         theme::paint_face(&dl, [x, y], [x + h, y + h], Face::Bare, Press { selected: item.on, hovered, held });
         paint_mark(ui, &dl, item.mark, [x + h * 0.5, y + h * 0.5], ink(ui, colour));
-        drop(dl);
         theme::nav_ring(ui);
         clicked
     };
     record(Kind::Tool, &label);
-    match &item.off {
-        Some(why) => {
-            if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-                ui.set_item_tooltip(why);
-            }
-            false
-        }
-        None => {
-            if !item.tip.is_empty() {
-                ui.set_item_tooltip(&item.tip);
-            }
-            clicked
-        }
+    if item.off.is_some() {
+        return false;
     }
+    if !item.tip.is_empty() {
+        ui.set_item_tooltip(&item.tip);
+    }
+    clicked
 }
 
 /// Tools as icons in groups, a hairline between groups, wrapping to the
@@ -331,7 +376,6 @@ pub fn icon_modes(ui: &Ui, items: &[ToolItem]) -> Option<usize> {
         }
         let colour = if on || hovered || held { theme::TEXT } else { theme::DIM };
         paint_mark(ui, &dl, item.mark, [ix + h * 0.5, iy + h * 0.5], ink(ui, colour));
-        drop(dl);
         theme::nav_ring(ui);
         record(Kind::Tool, &label);
         if !item.tip.is_empty() {
@@ -360,21 +404,23 @@ pub fn icon_tabs(ui: &Ui, id: &str, tabs: &[(Mark, &str)], selected: usize) -> O
         if i > 0 && ui.item_rect_max()[0] + theme::SEGMENT_GAP + w <= right {
             ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
         }
-        let label = format!("{name}###{id}-{i}");
+        // A tab drawn as its mark alone hides its name (`##`), so the label
+        // says what is drawn; `###` keeps one id either way.
+        let named = on || all_named;
+        let label = if named { format!("{name}###{id}-{i}") } else { format!("##{name}###{id}-{i}") };
         let (clicked, hovered, held) = theme::press_box(ui, &label, [w, h]);
         let [x, y] = ui.item_rect_min();
         let dl = theme::paint();
         theme::paint_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected: on, hovered, held });
         let colour = if on || hovered || held { theme::TEXT } else { theme::DIM };
         paint_mark(ui, &dl, *mark, [x + h * 0.5, y + h * 0.5], ink(ui, colour));
-        if on || all_named {
+        if named {
             let ty = y + ((h - ui.text_line_height()) * 0.5).round();
             dl.add_text([x + h, ty], ink(ui, colour), name);
         }
         if on {
             dl.add_rect([x + 4.0, y + h - 2.0], [x + w - 4.0, y + h], ink(ui, theme::ACCENT)).filled(true).build();
         }
-        drop(dl);
         theme::nav_ring(ui);
         record(Kind::Tool, &label);
         if !on {
@@ -388,8 +434,9 @@ pub fn icon_tabs(ui: &Ui, id: &str, tabs: &[(Mark, &str)], selected: usize) -> O
 }
 
 /// A value set by dragging its bar (`theme::value_bar`): the fill is the
-/// value, the label sits inside, the number shows on hover or drag, and a
-/// double-click types one.
+/// value, the label sits inside, the number shows in the text colour in its
+/// own well at the right (the fill never runs under it), and a double-click
+/// types one.
 pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) -> bool {
     theme::value_bar(ui, id, v, width, bar)
 }
@@ -436,21 +483,47 @@ pub fn swatch(ui: &Ui, id: &str, colour: &mut [f32; 3], tip: &str) -> bool {
         .build();
     let border = if hovered || held { theme::BOX_HOVER } else { theme::CONTROL_BORDER };
     dl.add_rect([x + 1.5, y + 1.5], [x + h - 1.5, y + h - 1.5], ink(ui, border)).rounding(theme::CONTROL_R).build();
-    drop(dl);
     theme::nav_ring(ui);
     if !tip.is_empty() {
         ui.set_item_tooltip(tip);
     }
     if clicked {
-        ui.open_popup(&popup);
+        crate::ui::controls::open_popup_below(ui, &popup);
     }
     let style = theme::popup_style(ui);
-    let open = ui.begin_popup(&popup);
+    let open = crate::ui::controls::begin_popup_below(ui, &popup);
     drop(style);
     let Some(_open) = open else {
         return false;
     };
     ui.color_picker3("##picker", colour)
+}
+
+/// A colour chip, a [`swatch`]'s size: a click picks `colour` (true). The
+/// chip `on` wears the accent's ring.
+pub fn colour_chip(ui: &Ui, id: &str, colour: [f32; 3], on: bool, tip: &str) -> bool {
+    let h = theme::control_h();
+    let (clicked, hovered, held) = theme::press_box(ui, &format!("##{id}"), [h, h]);
+    let [x, y] = ui.item_rect_min();
+    let dl = theme::paint();
+    let [r, g, b] = colour;
+    dl.add_rect([x + 3.0, y + 3.0], [x + h - 3.0, y + h - 3.0], ink(ui, [r, g, b, 1.0]))
+        .rounding(theme::CONTROL_R - 1.0)
+        .filled(true)
+        .build();
+    let (ring, thick) = if on {
+        (theme::ACCENT, 2.0)
+    } else if hovered || held {
+        (theme::BOX_HOVER, 1.0)
+    } else {
+        (theme::CONTROL_BORDER, 1.0)
+    };
+    dl.add_rect([x + 1.0, y + 1.0], [x + h - 1.0, y + h - 1.0], ink(ui, ring)).rounding(theme::CONTROL_R).thickness(thick).build();
+    theme::nav_ring(ui);
+    if !tip.is_empty() {
+        ui.set_item_tooltip(tip);
+    }
+    clicked
 }
 
 /// A [`dial`]'s face.
@@ -547,7 +620,6 @@ pub fn dial(ui: &Ui, id: &str, v: &mut f32, d: Dial<'_>) -> bool {
         let at = [(x + (w - label_w) * 0.5).round(), y + DIAL + 2.0];
         theme::caption_text(ui, &dl, at, ink(ui, if hovered || active { theme::TEXT } else { theme::DIM }), d.label);
     }
-    drop(dl);
     theme::nav_ring(ui);
     if active {
         ui.tooltip_text(theme::hint_number(*v, d.decimals, d.unit));
@@ -619,7 +691,6 @@ pub fn direction_ball(ui: &Ui, id: &str, yaw: &mut f32, pitch: &mut f32, size: f
     } else {
         dl.add_circle(at, if hovered || active { 5.5 } else { 4.5 }, ink(ui, light)).build();
     }
-    drop(dl);
     theme::nav_ring(ui);
     if hovered || active {
         hint(ui, active, &format!("{:.0}\u{b0} round \u{b7} {:.0}\u{b0} up", *yaw, *pitch));
@@ -678,7 +749,6 @@ pub fn range_bar(ui: &Ui, id: &str, lo: &mut f32, hi: &mut f32, bounds: [f32; 2]
         let colour = if held { theme::ACCENT } else if hovered { theme::TEXT } else { theme::DIM };
         dl.add_rect([to_x(v) - 2.0, y + 2.0], [to_x(v) + 2.0, y + h - 2.0], ink(ui, colour)).rounding(2.0).filled(true).build();
     }
-    drop(dl);
     theme::nav_ring(ui);
     if hovered || active {
         ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
@@ -714,7 +784,6 @@ pub fn mini_curve(ui: &Ui, id: &str, values: &[f32], size: [f32; 2], marker: Opt
         let mx = x + 3.0 + (size[0] - 6.0) * m.clamp(0.0, 1.0);
         dl.add_line([mx, y + 2.0], [mx, y + size[1] - 2.0], ink(ui, if active { theme::ACCENT } else { theme::WARN })).thickness(1.5).build();
     }
-    drop(dl);
     theme::nav_ring(ui);
     active.then(|| ((ui.io().mouse_pos()[0] - x - 3.0) / (size[0] - 6.0).max(1.0)).clamp(0.0, 1.0))
 }
@@ -777,7 +846,6 @@ pub(crate) fn thumbnail_grid(
         let tw = theme::caption_width(ui, &text);
         let colour = if on || hovered { theme::TEXT } else { theme::DIM };
         theme::caption_text(ui, &dl, [(x + (size[0] - tw) * 0.5).round(), y + size[1] + 2.0], ink(ui, colour), &text);
-        drop(dl);
         theme::nav_ring(ui);
         record(Kind::Tool, &label);
         if !tile.tip.is_empty() {
@@ -878,7 +946,6 @@ pub fn sky_bar(ui: &Ui, id: &str, time: &mut f32, size: [f32; 2]) -> bool {
     }
     let border = if active { theme::ACCENT } else if hovered { theme::BOX_HOVER } else { theme::CONTROL_BORDER };
     dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(ui, border)).rounding(theme::CONTROL_R).build();
-    drop(dl);
     theme::nav_ring(ui);
     if hovered || active {
         ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
@@ -929,15 +996,14 @@ pub fn size_cell(ui: &Ui, id: &str, text: &str, share: f32, selected: bool, fain
     };
     let tw = theme::caption_width(ui, text);
     theme::caption_text(ui, &dl, [(x + (w - tw) * 0.5).round(), y + 4.0], ink(ui, colour), text);
-    let (bx, by) = (x + 5.0, y + h - 8.0);
+    let (bx, by) = (x + 5.0, y + h - 9.0);
     let span = w - 10.0;
-    dl.add_rect([bx, by], [bx + span, by + 3.0], ink(ui, theme::RULE)).rounding(1.5).filled(true).build();
+    dl.add_rect([bx, by], [bx + span, by + 4.0], ink(ui, theme::RULE)).rounding(2.0).filled(true).build();
     let fill = span * share.clamp(0.0, 1.0);
     if fill > 0.0 {
         let bar = if selected { theme::ACCENT } else if faint { theme::FAINT } else { theme::DIM };
-        dl.add_rect([bx, by], [bx + fill.max(2.0), by + 3.0], ink(ui, bar)).rounding(1.5).filled(true).build();
+        dl.add_rect([bx, by], [bx + fill.max(2.0), by + 4.0], ink(ui, bar)).rounding(2.0).filled(true).build();
     }
-    drop(dl);
     theme::nav_ring(ui);
     record(Kind::Tool, &label);
     CellPress { clicked, hovered }
@@ -959,6 +1025,33 @@ pub fn mark_badge(ui: &Ui, mark: Mark, text: &str, colour: [f32; 4]) {
         &dl,
         [x + 6.0 + 16.0 + 3.0, y + ((h - theme::CAPTION_SIZE) * 0.5).round() - 1.0],
         ink(ui, theme::geo::BADGE_INK),
+        text,
+    );
+    record(Kind::Readout, text);
+}
+
+/// The width a [`count_badge`] of `text` takes.
+pub fn count_badge_width(ui: &Ui, text: &str) -> f32 {
+    6.0 + 16.0 + 3.0 + theme::caption_width(ui, text) + 7.0
+}
+
+/// A passive count or fact (`39 built-in`): `mark` and `text` in the dim
+/// ink inside a hairline outline, no fill, so it never outweighs a control
+/// beside it. A solid [`mark_badge`] is for a selection or an exceptional
+/// state. Not a control.
+pub fn count_badge(ui: &Ui, mark: Mark, text: &str) {
+    let h = theme::CONTROL_H_COMPACT;
+    let w = count_badge_width(ui, text);
+    let [x, y] = ui.cursor_screen_pos();
+    ui.dummy([w, h]);
+    let dl = theme::paint();
+    dl.add_rect([x + 0.5, y + 1.5], [x + w - 0.5, y + h - 1.5], ink(ui, theme::RULE_STRONG)).rounding(theme::CONTROL_R).build();
+    paint_mark(ui, &dl, mark, [x + 6.0 + 8.0, y + h * 0.5], ink(ui, theme::FAINT));
+    theme::caption_text(
+        ui,
+        &dl,
+        [x + 6.0 + 16.0 + 3.0, y + ((h - theme::CAPTION_SIZE) * 0.5).round() - 1.0],
+        ink(ui, theme::DIM),
         text,
     );
     drop(dl);
@@ -1006,7 +1099,6 @@ pub fn last_op_head(ui: &Ui, mark: Mark, title: &str, note: Option<&str>) {
     ui.dummy([16.0, line.max(16.0)]);
     let dl = theme::paint();
     paint_mark(ui, &dl, mark, [x + 8.0, y + line.max(16.0) * 0.5], ink(ui, theme::DIM));
-    drop(dl);
     ui.same_line_with_spacing(0.0, 6.0);
     ui.text_colored(theme::TEXT, title);
     record(Kind::Readout, title);

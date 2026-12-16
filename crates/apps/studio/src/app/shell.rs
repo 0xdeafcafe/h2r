@@ -21,7 +21,7 @@
 //! Undo and Redo buttons, and the Cmd+Z of the window, run the same two
 //! (docs/apps/studio/studio-flow.md, "Shared patterns").
 //!
-//! One strip holds every open document. **Workspace → Home** shows Home
+//! One strip holds every open document. **Go → Get Started** shows Home
 //! while keeping them open ([`App::home_front`], [`App::show_home`],
 //! `shell.front`). The tab in front picks the window's layout through
 //! [`Scope`], a private mapping from the front tab to a dock layout:
@@ -41,6 +41,11 @@ use serde_json::{Value, json};
 use super::kinds::{self, Editor};
 use super::textures::BitmapAction;
 use super::{Action, App, Pick, TagAction, ToolKind};
+
+mod tool_pages;
+mod view;
+pub use tool_pages::TOOL_PAGES;
+pub use view::{Body, Dest, LinkPage, Mismatch, Page};
 
 /// The stacks a tag document's steps are kept in: the map's tag document
 /// (writes of the tag's bytes), and the editor of the tag's kind whose
@@ -103,9 +108,15 @@ pub enum Doc {
     Voice,
     /// The Forge map variant open as a document (`app::forge_variants`).
     Forge,
-    /// Game setup's Skulls and Campaigns pages (`app::game_setup`,
-    /// docs/apps/studio/game-setup.md).
-    GameSetup,
+    /// The skull sets (`app::game_setup::skulls`): a tab of its own, open
+    /// with no set in it until one is picked (docs/apps/studio/game-setup.md).
+    Skulls,
+    /// The campaigns (`app::game_setup::campaign`), a tab of its own.
+    Campaigns,
+    /// Game content (`app::game_setup::game_content`): the game types, one
+    /// `.rules` file each, a tab of its own while `game_setup.hub` holds
+    /// it.
+    GameContent,
     /// The focused package manifest and its items.
     Package,
     /// A tag of the open map, in the editor its group gets.
@@ -295,15 +306,21 @@ impl Default for Scopes {
     }
 }
 
+/// Why the Playlists page's Save (File > Save, File > Save playlist file)
+/// is off with no playlist file open.
+pub const NO_PLAYLIST_FILE: &str = "Open a playlist file first";
+
 /// The tools' documents, in the order their tabs are first given.
-pub const TOOL_DOCS: [Doc; 9] = [
+pub const TOOL_DOCS: [Doc; 11] = [
     Doc::Map,
     Doc::Playlists,
     Doc::Ui,
     Doc::Hud,
     Doc::Rules,
     Doc::Voice,
-    Doc::GameSetup,
+    Doc::Skulls,
+    Doc::Campaigns,
+    Doc::GameContent,
     Doc::Forge,
     Doc::Package,
 ];
@@ -322,8 +339,8 @@ impl Doc {
             // The voice document draws over the field panel's surface,
             // as the sound editor does (`ui::voices::window`).
             Doc::Voice => ToolKind::Tags,
-            // Its pages draw over the Engine bench, as the script does.
-            Doc::GameSetup => ToolKind::Playlists,
+            // Game setup's tabs draw over the Engine bench, as the script does.
+            Doc::Skulls | Doc::Campaigns | Doc::GameContent => ToolKind::Playlists,
             // The variant's window draws over the same surface.
             Doc::Forge => ToolKind::Tags,
             Doc::Package => ToolKind::Package,
@@ -340,7 +357,9 @@ impl Doc {
             Doc::Hud => "hud",
             Doc::Rules => "rules",
             Doc::Voice => "voice",
-            Doc::GameSetup => "game-setup",
+            Doc::Skulls => "skulls",
+            Doc::Campaigns => "campaigns",
+            Doc::GameContent => super::game_setup::game_content::KIND,
             Doc::Forge => "forge",
             Doc::SourceAsset(_) => "item",
             Doc::Package => "package",
@@ -382,7 +401,7 @@ pub fn tool_for(editor: Editor) -> ToolKind {
     match editor {
         Editor::Scenario => ToolKind::Scenario,
         Editor::Textures => ToolKind::Textures,
-        Editor::FieldPanel
+        Editor::TagDataPanel
         | Editor::Modeling
         | Editor::Audition
         | Editor::Hud
@@ -412,12 +431,44 @@ pub struct Tab {
     pub preview: bool,
 }
 
-/// The open tabs, in order, and the one in front.
+/// A tab menu's batch close ([`App::batch_close`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseBatch {
+    Others,
+    Right,
+    Saved,
+}
+
+/// The open tabs, in order, the one in front, and the order they were
+/// last in front (docs/apps/studio/frame.md, "Pages and focus").
 #[derive(Clone, Debug, Default)]
 pub struct Tabs {
     open: Vec<Tab>,
     front: Option<Doc>,
+    /// Every open tab that has been in front, least recently first. A tab
+    /// is in it once; closing it takes it out.
+    history: Vec<Doc>,
     scopes: Scopes,
+    /// The body each frame should draw against the one it drew
+    /// ([`App::check_body`]).
+    check: view::BodyCheck,
+    /// The link pages open in the strip, in the order they opened, each
+    /// with the link it was last on ([`App::sync_pages`]).
+    links: Vec<(LinkPage, super::frame::Link)>,
+    /// Each tool page's switch and tab as last synced
+    /// ([`App::sync_tool_pages`]).
+    tools: tool_pages::Seen,
+    /// The level open in flight (its load generation) and the page in
+    /// front once it started: landing, the map's tab comes to the front
+    /// only while that page still is ([`App::sync_tool_tabs`]).
+    opening: Option<(u64, Page)>,
+    /// The tool documents whose tab stays open with nothing in it: UI and
+    /// HUD opened from the Engine menu with no screen or HUD picked
+    /// ([`Self::hold`]). Closing the tab lets go.
+    held: Vec<Doc>,
+    /// The tag tabs closed, the latest last: **Reopen closed tab** takes
+    /// the latest that is still a tag of the map.
+    closed: Vec<map::TagId>,
 }
 
 impl Tabs {
@@ -429,6 +480,38 @@ impl Tabs {
     }
     pub fn has(&self, doc: Doc) -> bool {
         self.open.iter().any(|t| t.doc == doc)
+    }
+    /// The open tabs that have been in front, least recently first.
+    pub fn history(&self) -> &[Doc] {
+        &self.history
+    }
+    /// Bring `doc` to the front (none: no tab in front). The tab becomes
+    /// the most recently used.
+    fn set_front(&mut self, doc: Option<Doc>) {
+        self.front = doc;
+        if let Some(doc) = doc {
+            self.history.retain(|&d| d != doc);
+            self.history.push(doc);
+        }
+    }
+    /// Where the front goes when its tab closes: the most recently used
+    /// tab still open, then World (the map's tab). None with neither.
+    fn recent(&self) -> Option<Doc> {
+        self.history
+            .iter()
+            .rev()
+            .copied()
+            .find(|&d| self.has(d))
+            .or_else(|| self.has(Doc::Map).then_some(Doc::Map))
+    }
+    /// Keep `doc`'s tab open with nothing in it, until it is closed.
+    pub(crate) fn hold(&mut self, doc: Doc) {
+        if !self.held.contains(&doc) {
+            self.held.push(doc);
+        }
+    }
+    fn held(&self, doc: Doc) -> bool {
+        self.held.contains(&doc)
     }
     fn add(&mut self, tab: Tab) {
         if !self.has(tab.doc) {
@@ -444,7 +527,11 @@ impl Tabs {
             return;
         }
         match self.open.iter().position(|t| t.preview).filter(|_| tab.preview) {
-            Some(i) => self.open[i] = tab,
+            Some(i) => {
+                let replaced = self.open[i].doc;
+                self.history.retain(|&d| d != replaced);
+                self.open[i] = tab;
+            }
             None => self.open.push(tab),
         }
     }
@@ -463,19 +550,18 @@ impl Tabs {
             .find(|t| t.doc == doc)
             .and_then(|t| t.item.as_deref())
     }
-    /// Drop `doc`'s tab. The front moves to its left neighbour, else its
-    /// right one; returns the new front when it moved.
+    /// Drop `doc`'s tab. The front moves to the most recently used tab
+    /// left, then World ([`Self::recent`]); returns the new front when it
+    /// moved.
     fn remove(&mut self, doc: Doc) -> Option<Doc> {
         let i = self.open.iter().position(|t| t.doc == doc)?;
         self.open.remove(i);
+        self.held.retain(|&d| d != doc);
+        self.history.retain(|&d| d != doc);
         if self.front != Some(doc) {
             return None;
         }
-        self.front = self
-            .open
-            .get(i.saturating_sub(1))
-            .or_else(|| self.open.get(i))
-            .map(|t| t.doc);
+        self.front = self.recent();
         self.front
     }
 }
@@ -495,6 +581,35 @@ impl App {
         self.tabs.front()
     }
 
+    /// Every tab's name as the document strip shows it, in its order: the
+    /// title (a HUD's after `HUD ·`), told apart from a twin by its key
+    /// ([`told_apart`]), with `* ` while it has unsaved edits
+    /// (docs/apps/studio/studio-redesign.md, "The document strip").
+    pub fn tab_names(&self) -> Vec<(Doc, String)> {
+        let docs = self.tabs.list();
+        let titles: Vec<_> = docs
+            .iter()
+            .map(|tab| {
+                let title = self.doc_title(tab.doc);
+                if tab.doc == Doc::Hud && title != "HUD" { format!("HUD · {title}") } else { title }
+            })
+            .collect();
+        let keys: Vec<_> = docs.iter().map(|tab| self.doc_key(tab.doc)).collect();
+        told_apart(&titles, &keys)
+            .into_iter()
+            .zip(docs)
+            .map(|(title, tab)| (tab.doc, if self.doc_dirty(tab.doc) { format!("* {title}") } else { title }))
+            .collect()
+    }
+
+    /// The front document's tab name, as the strip shows it: the window
+    /// title's (`brand::title`). The open level's when no other tab is in
+    /// front; none with nothing open.
+    pub fn front_tab_name(&self) -> Option<String> {
+        let front = self.front_doc().or_else(|| self.tabs.has(Doc::Map).then_some(Doc::Map))?;
+        self.tab_names().into_iter().find(|(doc, _)| *doc == front).map(|(_, name)| name)
+    }
+
     /// The editor a tab's document opens in: a tool's for a tool document,
     /// the kind registry's for a tag.
     pub fn doc_tool(&self, doc: Doc) -> ToolKind {
@@ -506,14 +621,14 @@ impl App {
 
     fn tag_editor(&self, id: TagId) -> Editor {
         if self.fields_only.contains(&id) {
-            return Editor::FieldPanel;
+            return Editor::TagDataPanel;
         }
         self.tags
             .tag(id)
-            .map_or(Editor::FieldPanel, |t| kinds::kind(t.group).editor)
+            .map_or(Editor::TagDataPanel, |t| kinds::kind(t.group).editor)
     }
 
-    /// The tag's tab is open as fields ([`super::Action::OpenFields`]): the
+    /// The tag's tab is open as Tag data ([`super::Action::OpenFields`]): the
     /// field panel shows it, and its group's own editor (the sound editor,
     /// the animation window, the Textures canvas) stays away.
     pub fn as_fields(&self, id: TagId) -> bool {
@@ -531,7 +646,6 @@ impl App {
             },
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.id.clone()).unwrap_or_default(),
             Doc::Voice => format!("voice:{}", self.voices.doc.as_deref().unwrap_or_default()),
-            Doc::GameSetup => format!("game-setup:{}", self.game_setup.page.slug()),
             Doc::Forge => self
                 .forge_variants
                 .open
@@ -547,12 +661,8 @@ impl App {
     /// The open tab `id` names: [`Self::doc_id`], the tool document's own
     /// name when its tab was opened from an item, or a tag's `0x...` id.
     pub fn find_doc(&self, id: &str) -> Option<Doc> {
-        // A page's id as its title spells it (`game-setup:game variants`)
-        // names it too.
-        let page = |text: &str| text.to_lowercase().replace([' ', '_', '-'], "");
         self.tabs.list().iter().map(|t| t.doc).find(|&d| {
             self.doc_id(d) == id
-                || d == Doc::GameSetup && page(id) == page(&format!("game-setup:{}", self.game_setup.page.label()))
                 || matches!(d, Doc::Tag(t) if format!("{:#010x}", t.0).eq_ignore_ascii_case(id))
                 || d.tool_id().is_some_and(|t| t == id)
         })
@@ -563,22 +673,42 @@ impl App {
         match doc {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             Doc::Map => self.loaded_map().or_else(|| self.loaded_halo1()).unwrap_or("map").to_owned(),
+            // The page's name until a file is open: no document yet.
+            Doc::Playlists if !self.hoppers.is_open() => "Playlists".to_owned(),
             Doc::Playlists => self.hoppers.path().and_then(|p| p.file_name()).map_or_else(
                 || "untitled playlists".to_owned(),
                 |n| n.to_string_lossy().into_owned(),
             ),
-            Doc::Ui => match &self.ui_screens.pick {
-                Some(Pick::Native { screen, state }) => format!("{screen} / {state}"),
-                Some(Pick::Retail { tag, .. }) => tag.clone(),
-                None => "screen".to_owned(),
-            },
+            // The tab's mark is every screen's edits: the title names the
+            // edited screens other than the one shown.
+            Doc::Ui => {
+                let (shown, screen) = match &self.ui_screens.pick {
+                    Some(Pick::Native { screen, state }) => (format!("{screen} / {state}"), Some(screen.as_str())),
+                    Some(Pick::Retail { tag, .. }) => (tag.clone(), None),
+                    None => ("UI".to_owned(), None),
+                };
+                let others: Vec<String> = self
+                    .ui_screens
+                    .edit
+                    .dirty_screens()
+                    .into_iter()
+                    .filter(|s| Some(s.as_str()) != screen)
+                    .collect();
+                match others.as_slice() {
+                    [] => shown,
+                    [one] => format!("{shown} · {one} changed"),
+                    more => format!("{shown} · {} screens changed", more.len()),
+                }
+            }
             Doc::Hud => self
                 .hud
                 .session
                 .as_ref()
                 .map_or_else(|| "HUD".to_owned(), |s| s.name.clone()),
-            Doc::Rules => self.rules.title.clone(),
-            Doc::GameSetup => self.game_setup.page.label().to_owned(),
+            Doc::Rules => self.rules.display_name(),
+            Doc::Skulls => "Skulls".to_owned(),
+            Doc::Campaigns => "Campaigns".to_owned(),
+            Doc::GameContent => "Game content".to_owned(),
             Doc::Package => self.package_document.name().unwrap_or("Package").to_owned(),
             Doc::Voice => self
                 .voices
@@ -607,20 +737,84 @@ impl App {
     pub fn doc_dirty(&self, doc: Doc) -> bool {
         match doc {
             Doc::Tag(id) => self.tool_dirty(ToolKind::Scenario) && self.tags.is_changed(id),
-            Doc::Rules => self.rules.dirty(),
+            // The game type page: its script, its variant and its map setup.
+            Doc::Rules => super::game_setup::game_type::Lens::ALL.iter().any(|&lens| self.game_type_dirty(lens)),
             Doc::SourceAsset(_) => self.vr_grip(doc).is_some_and(|grip| grip.dirty()),
             // Lines that are said and not kept are the batch's, not a
             // document's edits: nothing to ask about on close.
             Doc::Voice => false,
-            // The tab shows one page, and its mark is that page's.
-            Doc::GameSetup => match self.game_setup.page {
-                super::game_setup::SetupPage::Skulls => self.game_setup.skulls.dirty(),
-                super::game_setup::SetupPage::Campaigns => self.game_setup.campaign.dirty(),
-                super::game_setup::SetupPage::Variants => self.game_setup.variants.dirty(),
-            },
+            // Each tab's mark is its own: the sets, the campaign, the
+            // variant, whichever tab is in front.
+            Doc::Skulls => self.game_setup.skulls.dirty(),
+            Doc::Campaigns => self.game_setup.campaign.dirty(),
+            // Game content edits nothing of its own: its rows open their editors.
+            Doc::GameContent => false,
             Doc::Forge => self.forge_variants.open.as_ref().is_some_and(|open| open.dirty()),
             Doc::Map => self.tool_dirty(ToolKind::Scenario) || self.tool_dirty(ToolKind::Textures),
             other => self.tool_dirty(other.holder().expect("a tool document")),
+        }
+    }
+
+    /// What closing `doc`'s tab asks about first (Save, Discard or Cancel,
+    /// `app::pending_edits`, [`super::pending_edits::Scope::Doc`]): only
+    /// the drafts the close leaves with no editor. A skull set's or a
+    /// campaign's unsaved edits; on the game type page its file's (the
+    /// rules and the presets, one file, asked about as its Rules). A map
+    /// setup's are the open map's, asked about with it. Other tabs close as
+    /// they always do.
+    pub fn doc_edits(&self, doc: Doc) -> Vec<super::game_setup::game_type::Lens> {
+        use super::game_setup::game_type::Lens;
+        let own = match doc {
+            Doc::Skulls | Doc::Campaigns => self.doc_dirty(doc),
+            Doc::Rules => self.game_type_dirty(Lens::Presets),
+            _ => return Vec::new(),
+        };
+        if own { vec![Lens::Rules] } else { Vec::new() }
+    }
+
+    /// Save the edits closing `doc` asks about ([`Self::doc_edits`]), each
+    /// to its own place. A save that fails keeps the tab and says why.
+    pub(super) fn save_doc_edits(&mut self, doc: Doc) -> Result<(), String> {
+        if doc == Doc::Rules {
+            for lens in self.doc_edits(doc) {
+                self.game_type_save(lens)?;
+            }
+            return Ok(());
+        }
+        let action = self.doc_save_action(doc).ok_or_else(|| format!("{} has nothing to save", self.doc_title(doc)))?;
+        // The save's own reason, as every caller says it (Close page,
+        // Quit, the Pending edits list), never a pointer to the log.
+        let lines = self.run_logged(action);
+        if self.doc_dirty(doc) { Err(super::pending_edits::save_failure(&lines)) } else { Ok(()) }
+    }
+
+    /// Drop the edits closing `doc` asks about: the set, campaign or
+    /// variant goes back to what was last opened or saved; on the game
+    /// type page, the script's text and the variant.
+    pub(super) fn discard_doc_edits(&mut self, doc: Doc) {
+        let setup = &mut self.game_setup;
+        match doc {
+            Doc::Skulls => {
+                setup.skulls.set = setup.skulls.saved.clone();
+                setup.skulls.steps = Default::default();
+            }
+            Doc::Campaigns => match setup.campaign.saved.clone() {
+                Some((info, missions)) => {
+                    setup.campaign.info = info;
+                    setup.campaign.missions = missions;
+                    setup.campaign.steps = Default::default();
+                }
+                None => setup.campaign = Default::default(),
+            },
+            // The typed numbers go too: the closed tab leaves nothing
+            // unsaved behind.
+            Doc::Rules => {
+                if self.rules.dirty() {
+                    self.rules.revert();
+                }
+                self.presets_discard();
+            }
+            _ => {}
         }
     }
 
@@ -649,11 +843,28 @@ impl App {
                 (g.can_undo(), g.can_redo())
             }
             Doc::Map => (self.session.can_undo(), self.session.can_redo()),
-            // The text widget keeps the script's own undo.
+            // The Presets lens has its own history (one step a form change);
+            // the Rules lens's text widget keeps the text's own undo.
+            Doc::Rules if self.game_setup.game_type.lens == super::game_setup::game_type::Lens::Presets => {
+                self.game_setup.presets.can(&self.rules.text)
+            }
             Doc::Rules => (false, false),
-            Doc::SourceAsset(_) => self.vr_grip(doc).map_or((false, false), |grip| grip.can()),
+            // A camera track's is its editor's (`app::assets::camera_track`).
+            Doc::SourceAsset(_) => match self.camera_track_tab(doc) {
+                Some(asset) => self.camera_track_can(&asset),
+                None => self.vr_grip(doc).map_or((false, false), |grip| grip.can()),
+            },
+            // The skull set's and the campaign's own histories.
+            Doc::Skulls => {
+                let s = &self.game_setup.skulls.steps;
+                (s.can_undo(), s.can_redo())
+            }
+            Doc::Campaigns => {
+                let s = &self.game_setup.campaign.steps;
+                (s.can_undo(), s.can_redo())
+            }
             // A voice's lines are rows: Remove takes one away.
-            Doc::Voice | Doc::Package | Doc::GameSetup => (false, false),
+            Doc::Voice | Doc::Package | Doc::GameContent => (false, false),
             // Each field edit is a step of the variant's own stack.
             Doc::Forge => self
                 .forge_variants
@@ -674,12 +885,15 @@ impl App {
     fn tool_doc_open(&self, doc: Doc) -> bool {
         match doc {
             Doc::Map => self.session.is_open() || self.loaded_halo1().is_some(),
-            Doc::Playlists => self.hoppers.is_open(),
-            Doc::Ui => self.ui_screens.pick.is_some(),
-            Doc::Hud => self.hud.session.is_some(),
+            Doc::Playlists => self.hoppers.is_open() || self.tabs.held(doc),
+            Doc::Ui => self.ui_screens.pick.is_some() || self.tabs.held(doc),
+            Doc::Hud => self.hud.session.is_some() || self.tabs.held(doc),
             Doc::Rules => self.rules.opened,
             Doc::Voice => self.voices.doc.is_some(),
-            Doc::GameSetup => self.game_setup.opened,
+            // Open from their page key until closed; what they edit stays
+            // in `game_setup` either way.
+            Doc::Skulls | Doc::Campaigns => self.tabs.held(doc),
+            Doc::GameContent => self.game_setup.hub,
             Doc::Forge => self.forge_variants.open.is_some(),
             Doc::Package => self.package_document.id().is_some(),
             Doc::Tag(_) => false,
@@ -697,6 +911,11 @@ impl App {
     }
 
     pub(crate) fn sync_tool_tabs(&mut self, focus_new: bool) {
+        // A level that lands late does not take the front: the map's new
+        // tab comes forward only while the page in front is the one in
+        // front when its open started (docs/apps/studio/frame.md, "Pages
+        // and focus").
+        let late = self.tabs.opening.is_some_and(|(_, page)| page != self.front_page());
         for doc in TOOL_DOCS {
             let open = self.tool_doc_open(doc);
             if open && !self.tabs.has(doc) {
@@ -711,8 +930,8 @@ impl App {
                 // A map opened to show one of its tags (Open in a map, the
                 // edit line's map pick) leaves that tag's tab in front.
                 let for_tag = doc == Doc::Map && matches!(self.tabs.front, Some(Doc::Tag(_)));
-                if focus_new && !for_tag {
-                    self.tabs.front = Some(doc);
+                if focus_new && !for_tag && !(doc == Doc::Map && late) {
+                    self.tabs.set_front(Some(doc));
                     if doc == Doc::Rules {
                         self.set_tool(ToolKind::Playlists);
                     }
@@ -753,7 +972,7 @@ impl App {
             self.tabs.remove(doc);
         }
         if self.tabs.front.is_some_and(|f| !self.tabs.has(f)) {
-            self.tabs.front = self.tabs.list().last().map(|t| t.doc);
+            self.tabs.front = self.tabs.recent();
         }
         // A tag id means another tag on another map: the mark goes with
         // its tab.
@@ -767,6 +986,16 @@ impl App {
             }
         }
         self.sync_scope();
+        // The page in front once a level's open is under way (Home and the
+        // Tags home have given way to it by then); forgotten when it ends.
+        if self.loads.busy() {
+            let generation = self.loads.generation();
+            if self.tabs.opening.is_none_or(|(started, _)| started != generation) {
+                self.tabs.opening = Some((generation, self.front_page()));
+            }
+        } else {
+            self.tabs.opening = None;
+        }
     }
 
     /// Keep a preview tab open: the next preview no longer replaces it
@@ -774,6 +1003,73 @@ impl App {
     pub fn pin_doc(&mut self, doc: Doc) {
         if let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == doc) {
             tab.preview = false;
+        }
+    }
+
+    /// Make a kept tab a preview tab again: the next preview replaces it
+    /// (the tab menu's **Unpin**).
+    pub fn unpin_doc(&mut self, doc: Doc) {
+        if let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == doc && t.doc != Doc::Map) {
+            tab.preview = true;
+        }
+    }
+
+    /// The documents a tab menu's batch close takes (docs/apps/studio/frame.md,
+    /// "Pages and focus"): only saved ones, never the map's tab, so no
+    /// close asks about edits. `Others` are every other tab's, `Right` the
+    /// tabs' after `doc`, `Saved` every tab's, `doc` included.
+    pub fn batch_close(&self, doc: Doc, batch: CloseBatch) -> Vec<Doc> {
+        let open = self.tabs.list();
+        let at = open.iter().position(|t| t.doc == doc);
+        open.iter()
+            .enumerate()
+            .filter(|&(i, t)| match batch {
+                CloseBatch::Others => t.doc != doc,
+                CloseBatch::Right => at.is_some_and(|at| i > at),
+                CloseBatch::Saved => true,
+            })
+            .map(|(_, t)| t.doc)
+            .filter(|&d| d != Doc::Map && !self.doc_dirty(d))
+            .collect()
+    }
+
+    /// Why a tab menu's batch close has nothing to close, if it has not.
+    pub fn batch_close_off(&self, doc: Doc, batch: CloseBatch) -> Option<&'static str> {
+        if !self.batch_close(doc, batch).is_empty() {
+            return None;
+        }
+        Some(match batch {
+            CloseBatch::Others => "No other saved document is open",
+            CloseBatch::Right => "No saved document to the right",
+            CloseBatch::Saved => "No saved document is open: save first",
+        })
+    }
+
+    /// The tag tab **Reopen closed tab** brings back: the latest closed
+    /// that is a tag of the open map and not open again.
+    pub fn reopenable(&self) -> Option<TagId> {
+        self.tabs
+            .closed
+            .iter()
+            .rev()
+            .copied()
+            .find(|&id| self.tags.tag(id).is_some() && !self.tabs.has(Doc::Tag(id)))
+    }
+
+    /// Why **Reopen closed tab** cannot run now.
+    pub fn reopen_off(&self) -> Option<&'static str> {
+        self.reopenable().is_none().then_some("No closed tag tab to reopen")
+    }
+
+    /// **Reopen closed tab** (Shift+Cmd+T): the latest closed tag tab, in
+    /// front.
+    pub fn reopen_closed(&mut self) {
+        let Some(id) = self.reopenable() else {
+            return self.info("No closed tag tab to reopen");
+        };
+        self.tabs.closed.retain(|&c| c != id);
+        if self.open_tag_beside(id) {
+            self.focus_tab(Doc::Tag(id));
         }
     }
 
@@ -842,7 +1138,6 @@ impl App {
     /// [`super::Action::ShowHome`]: bring the Home tab forward. The
     /// documents stay open and keep what they had in front.
     pub(super) fn show_home(&mut self) {
-        self.frame.devices = false;
         self.set_scope(Scope::Project);
     }
 
@@ -862,7 +1157,7 @@ impl App {
     /// their windows draw over.
     pub fn doc_scope(&self, doc: Doc) -> Scope {
         match doc {
-            Doc::Voice | Doc::GameSetup => Scope::Engine,
+            Doc::Voice | Doc::Skulls | Doc::Campaigns | Doc::GameContent => Scope::Engine,
             Doc::Forge => Scope::Level,
             other => Scope::of_tool(self.doc_tool(other)),
         }
@@ -963,7 +1258,7 @@ impl App {
             ToolKind::Scenario | ToolKind::Tags | ToolKind::Scripts | ToolKind::Textures
         );
         let map = (map_view && self.tabs.has(Doc::Map)).then_some(Doc::Map);
-        self.tabs.front = own.or(map);
+        self.tabs.set_front(own.or(map));
     }
 
     /// The script editor draws over the Playlists tool's surface, so a
@@ -972,7 +1267,7 @@ impl App {
     /// when no playlist file is open) and leaves the script's tab open.
     pub(super) fn leave_script_for(&mut self, tool: ToolKind) {
         if tool == ToolKind::Playlists && self.tabs.front == Some(Doc::Rules) {
-            self.tabs.front = self.tabs.has(Doc::Playlists).then_some(Doc::Playlists);
+            self.tabs.set_front(self.tabs.has(Doc::Playlists).then_some(Doc::Playlists));
             self.tabs.scopes.seen = (self.tool, self.tabs.front);
         }
     }
@@ -991,9 +1286,10 @@ impl App {
     /// editable map can own the field panel's header and undo target.
     pub(super) fn show_disc_inspector(&mut self, editable: Option<TagId>) {
         self.set_tool(ToolKind::Tags);
-        self.tabs.front = editable.map(Doc::Tag).filter(|&doc| {
+        let front = editable.map(Doc::Tag).filter(|&doc| {
             self.tabs.has(doc) && self.shows(doc, ToolKind::Tags)
         });
+        self.tabs.set_front(front);
         self.tabs.scopes.shown = Scope::Disc;
         self.tabs.scopes.seen = (self.tool, self.tabs.front);
         self.sync_scope();
@@ -1020,7 +1316,7 @@ impl App {
             Doc::Tag(id) => {
                 if self.browsing().is_some() {
                     return self.error(
-                        "a browsed map's tags are read-only: open the map to open its tags",
+                        "a browsed map's tags open in place in the Tags tool, not as tabs (tabs are the open map's tags): open the map to open its tags in tabs",
                     );
                 }
                 self.sync_tags();
@@ -1087,7 +1383,7 @@ impl App {
             self.frame.home = false;
             self.frame.repository = false;
             if matches!(doc, Doc::Tag(_) | Doc::Map) {
-                self.tag_browse = None;
+                self.set_browse(None);
             }
         }
         self.focus_doc(doc);
@@ -1116,7 +1412,7 @@ impl App {
                 self.run(Action::Tag(TagAction::Select(id)));
             }
         }
-        self.tabs.front = Some(doc);
+        self.tabs.set_front(Some(doc));
         self.doc_trail.visit(doc);
         // The window follows the document to its scope, also when it was
         // in front already (a focus from Project).
@@ -1126,16 +1422,20 @@ impl App {
 
     /// [`super::Action::CloseDoc`]: close a tool's document (the guard has
     /// asked about its edits), or a tag's tab (its edits stay the map's).
-    /// Closing the front tab shows the nearest one left open, to its left
-    /// first; a level or a package that closes with no tab left shows
-    /// Project. A tab already gone does nothing.
+    /// Closing the front tab shows the most recently used tab left open,
+    /// then World (the map's tab); with neither, Project. Closing a tab
+    /// behind the front one, or any tab while Home is in front, leaves the
+    /// front alone. A tab already gone does nothing.
     pub(super) fn close_doc(&mut self, doc: Doc) {
         // Not synced first: the unsaved-changes guard may have closed the
         // tool's document already, and its tab still says where it was.
-        let before: Vec<Doc> = self.tabs.list().iter().map(|t| t.doc).collect();
-        let Some(i) = before.iter().position(|&d| d == doc) else {
+        if !self.tabs.has(doc) {
             return;
-        };
+        }
+        // Home in front is `frame.home`; Home's layout alone (left by a
+        // jump to an editor that did not move the front tab) is not.
+        let project = self.home_front();
+        let home = self.frame.home;
         if doc == Doc::Forge && self.doc_dirty(doc) {
             return self.error(
                 "the map variant has unsaved edits: save it, or undo them, before closing",
@@ -1148,6 +1448,8 @@ impl App {
         match doc {
             Doc::Tag(id) => {
                 self.fields_only.remove(&id);
+                self.tabs.closed.retain(|&c| c != id);
+                self.tabs.closed.push(id);
             }
             Doc::SourceAsset(index) => self.source_assets[index] = None,
             Doc::Map => {
@@ -1162,8 +1464,13 @@ impl App {
             Doc::Rules => self.rules.opened = false,
             // The batch keeps its rows for the next open.
             Doc::Voice => self.voices.doc = None,
-            // The sets and the campaign stay for the next open.
-            Doc::GameSetup => self.game_setup.opened = false,
+            // The sets, the campaign and the variant stay for the next
+            // open; the tab lets go of its hold below.
+            Doc::Skulls | Doc::Campaigns => {}
+            Doc::GameContent => {
+                self.game_setup.hub = false;
+                self.game_setup.hub_focus = None;
+            }
             Doc::Forge => {
                 self.forge_variants.open = None;
                 self.forge_variants.picker = false;
@@ -1176,31 +1483,32 @@ impl App {
         }
         self.tabs.remove(doc);
         self.sync_tabs();
-        // Closing a background map can also close the tag in front.
-        if previous_front.is_some_and(|front| self.tabs.has(front)) {
+        // Home stays in front, whatever tab the strip now has in front.
+        if home {
+            if project {
+                self.tabs.scopes.shown = Scope::Project;
+                self.tabs.scopes.seen = (self.tool, self.tabs.front);
+            }
             return;
         }
-        let next = before[..i]
-            .iter()
-            .rev()
-            .chain(&before[i + 1..])
-            .copied()
-            .find(|&d| self.tabs.has(d));
-        match next {
+        // Closing a background map can also close the tag in front: the
+        // front moves only when its own tab is gone.
+        if previous_front.is_none_or(|front| self.tabs.has(front)) {
+            return;
+        }
+        match self.tabs.recent() {
             Some(next) => self.focus_tab(next),
             None => {
-                self.tabs.front = None;
+                self.tabs.set_front(None);
                 self.frame.chain.restore(None);
                 if doc == Doc::Package {
                     self.set_tool(ToolKind::Scenario);
                 }
-                // The level or the package closed and no tab is left:
-                // Project, where the next one is picked.
-                if matches!(doc, Doc::Map | Doc::Package) {
-                    self.frame.home = true;
-                    self.tabs.scopes.shown = Scope::Project;
-                    self.tabs.scopes.seen = (self.tool, self.tabs.front);
-                }
+                // No tab used before and no level open: Project, where
+                // the next one is picked.
+                self.frame.home = true;
+                self.tabs.scopes.shown = Scope::Project;
+                self.tabs.scopes.seen = (self.tool, self.tabs.front);
             }
         }
     }
@@ -1237,6 +1545,18 @@ impl App {
             })
             .min_by_key(|(serial, _)| *serial)
             .map(|(_, stack)| stack)
+    }
+
+    /// The number of the step Undo (`undo`) or Redo of tag `id`'s document
+    /// takes next, whichever stack holds it: for a stack that names its
+    /// own steps (the pose's) to tell whether the step is its.
+    pub(super) fn doc_next_serial(&self, id: TagId, undo: bool) -> Option<u64> {
+        let top = self.doc_top(id).map(|(_, serial)| serial);
+        if undo {
+            return top;
+        }
+        let floor = top.unwrap_or(0);
+        self.doc_stacks(id).filter_map(|stack| self.stack_redo(stack, id, floor).filter(|s| *s > floor)).min()
     }
 
     /// The number of the newest step of tag `id` not undone in `stack`.
@@ -1293,7 +1613,21 @@ impl App {
     /// the tab's own undo stack.
     pub(super) fn undo_redo_doc(&mut self, doc: Doc, undo: bool) {
         if doc == Doc::Rules {
+            // The Presets lens's history: the same step as its Undo and Redo.
+            if self.game_setup.game_type.lens == super::game_setup::game_type::Lens::Presets {
+                if !self.presets_step(undo) {
+                    self.edit_nothing(undo);
+                }
+                return;
+            }
             return self.info("the script editor keeps its own undo: use it in the text");
+        }
+        if let Some(asset) = self.camera_track_tab(doc) {
+            // The same step as the editor's own Undo and Redo buttons.
+            return match self.camera_track_opened() {
+                Some(open) if open == asset => self.camera_track_step(undo),
+                _ => self.edit_nothing(undo),
+            };
         }
         if matches!(doc, Doc::SourceAsset(_)) {
             if let Some(grip) = self.vr_grip_mut(doc) {
@@ -1301,8 +1635,16 @@ impl App {
             }
             return;
         }
-        if doc == Doc::GameSetup {
-            return self.info("game setup edits have no undo: change the value back");
+        if matches!(doc, Doc::Skulls | Doc::Campaigns) {
+            let setup = &mut self.game_setup;
+            let done = if doc == Doc::Skulls { setup.skulls.step(undo) } else { setup.campaign.step(undo) };
+            if !done {
+                self.edit_nothing(undo);
+            }
+            return;
+        }
+        if doc == Doc::GameContent {
+            return self.info("Game content edits nothing of its own: its rows open their editors");
         }
         if doc == Doc::Voice {
             return self.info("a voice's lines are rows: Remove takes one away");
@@ -1326,21 +1668,26 @@ impl App {
                 let verb = if undo { "undid" } else { "redid" };
                 self.info(format!("{verb} {what} in {}", self.doc_title(doc)));
             }
-            Ok(None) => self.info(if undo {
-                "nothing to undo"
-            } else {
-                "nothing to redo"
-            }),
+            Ok(None) => self.edit_nothing(undo),
             Err(why) => self.error(why),
         }
     }
 
-    /// The document whose undo stack Undo and Redo take: the tag tab in
-    /// front while the Tags tool shows it, or the bitmap on the Textures
-    /// canvas (its tab or not); else none (the tool's own).
+    /// The document whose undo stack Undo and Redo take: the tab in front
+    /// while the Tags tool shows it (a camera track's: its editor's), the
+    /// bitmap on the Textures canvas (its tab or not), or a tab drawn over
+    /// the Engine bench in front (Game variants: the open variant's; Skulls
+    /// and Campaigns: their own histories); else none (the tool's own).
     pub(super) fn undo_target(&self) -> Option<Doc> {
         match self.tool {
             ToolKind::Tags => self.tabs.front().filter(|&d| self.shows(d, ToolKind::Tags)),
+            // A document drawn over the Engine bench (Skulls, Campaigns,
+            // Game variants, the game type page, Game content) is its own
+            // stack, never the playlist's behind it.
+            ToolKind::Playlists => self
+                .tabs
+                .front()
+                .filter(|&d| d != Doc::Playlists && d.holder() == Some(ToolKind::Playlists)),
             ToolKind::Textures => self.textures.selected.map(Doc::Tag),
             _ => None,
         }
@@ -1361,6 +1708,7 @@ impl App {
         let (can_undo, can_redo) = self.doc_can(doc);
         let mut v = json!({
             "doc": self.doc_id(doc),
+            "key": self.doc_key(doc),
             "kind": match doc {
                 Doc::Tag(_) => "tag",
                 other => other.tool_id().expect("a tool document"),
@@ -1384,6 +1732,7 @@ impl App {
                 super::assets::SourceView::Sound { .. } => "audition",
                 super::assets::SourceView::Model(_) => "modeling",
                 super::assets::SourceView::VrGrip(_) => "vr_grip",
+                super::assets::SourceView::CampaignEvolved { .. } => "campaign_evolved_source",
             });
         }
         if let Some(item) = &tab.item {
@@ -1391,7 +1740,10 @@ impl App {
         }
         if let Doc::Tag(id) = doc {
             v["editor"] = json!(self.tag_editor(id).id());
-            v["fields"] = json!(self.as_fields(id));
+            // The tab it opens on: Tag data when it was opened as Tag data,
+            // else its kind tab (`frame::default_tab`).
+            let kind = self.tags.tag(id).and_then(|t| super::frame::kind_tab(t.group));
+            v["tab"] = json!(if self.as_fields(id) { "data" } else { kind.map_or("data", |k| k.id) });
             v["id"] = json!(format!("{:#010x}", id.0));
             v["map"] = json!(tab.map);
             v["preview"] = json!(tab.preview);
@@ -1409,9 +1761,9 @@ mod front_tests {
     use super::*;
     use crate::app::shell_tests::{Temp, app, kit_id};
 
-    /// **Edit only in <map>** on a tag's sheet opens that map for the tag:
+    /// A tag opened with its map (`Action::OpenFields`) opens that map for it:
     /// the map's tab, new on the strip, leaves the tag's tab in front and
-    /// open as fields (the pick used to end on the scenario).
+    /// open as Tag data (the pick used to end on the scenario).
     #[test]
     fn a_map_opened_for_a_tag_leaves_the_tags_tab_in_front() {
         let t = Temp::new("edit-only-in-map");
@@ -1430,4 +1782,37 @@ mod front_tests {
         assert_eq!(app.front_doc(), Some(Doc::Tag(kit_id())));
         assert!(app.as_fields(kit_id()));
     }
+}
+
+/// Tab names told apart: a name two tabs share gains the nearest part of
+/// its key that differs from the others' (`kit · test` beside
+/// `kit · other`), so two tags of one name, or one tag of two groups,
+/// read apart. A name no other tab shares stays as it is.
+pub fn told_apart(names: &[String], keys: &[String]) -> Vec<String> {
+    let parts = |key: &str| key.split([':', '\\', '/']).filter(|p| !p.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let parts: Vec<_> = keys.iter().map(|k| parts(k)).collect();
+    names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let twins: Vec<_> = (0..names.len()).filter(|&j| j != i && names[j] == *name).collect();
+            if twins.is_empty() {
+                return name.clone();
+            }
+            let mine = &parts[i];
+            // The part nearest the end, counted from the end, where every
+            // twin's key differs from this one, else where one of them does.
+            let differ = |j: usize, back: usize| {
+                let theirs = &parts[j];
+                theirs.len() < back || theirs[theirs.len() - back] != mine[mine.len() - back]
+            };
+            let differs = (1..=mine.len())
+                .find(|&back| twins.iter().all(|&j| differ(j, back)))
+                .or_else(|| (1..=mine.len()).find(|&back| twins.iter().any(|&j| differ(j, back))));
+            match differs.map(|back| &mine[mine.len() - back]) {
+                Some(part) if part != name => format!("{name} \u{b7} {part}"),
+                _ => name.clone(),
+            }
+        })
+        .collect()
 }

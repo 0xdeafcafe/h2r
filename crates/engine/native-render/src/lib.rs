@@ -169,6 +169,14 @@ pub fn object_pass_memo_counters() -> Vec<(&'static str, u64)> {
     #[cfg(not(feature = "gpu"))]
     Vec::new()
 }
+/// The object load's stage texture counters (`native_object_stage_texture_prepared`,
+/// `native_object_stage_texture_shared`); none without the `gpu` feature.
+pub fn object_stage_texture_counters() -> Vec<(&'static str, u64)> {
+    #[cfg(feature = "gpu")]
+    return object_program_gpu::stage_texture_counters().collect();
+    #[cfg(not(feature = "gpu"))]
+    Vec::new()
+}
 #[cfg(feature = "gpu")]
 pub mod object_program_gpu;
 #[cfg(feature = "gpu")]
@@ -195,6 +203,9 @@ pub mod particle_mirror;
 #[cfg(feature = "gpu")]
 pub mod particle_set;
 pub mod sprite_stack;
+// The transparent surfaces' depth the soft particles read.
+#[cfg(feature = "gpu")]
+pub mod surface_depth;
 #[cfg(feature = "gpu")]
 pub mod particle_ranges;
 #[cfg(feature = "gpu")]

@@ -63,7 +63,16 @@ impl HudSession {
         let mut map = source.open().with_context(|| format!("open {name}"))?;
         let huds = model::list(&mut map)?;
         let files = scenario_edit::scene::resource_files(&source);
-        let fonts = Fonts::find(&source.path, source.region.is_some());
+        let fonts = Fonts::find(&source.path, source.region.is_some()).or_else(|| {
+            let shared = source.shared.as_ref()?;
+            if shared.is_dir() {
+                // Fonts::find reads the sibling fonts/ folder; the shared map
+                // itself need not be opened a second time for that lookup.
+                Fonts::find(&shared.join("shared.map"), false)
+            } else {
+                Fonts::find(shared, true)
+            }
+        });
         Ok(HudSession {
             name: name.to_owned(),
             map,

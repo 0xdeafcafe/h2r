@@ -372,17 +372,17 @@ pub fn install(store: &std::sync::Arc<settings::Store>) {
 }
 
 /// What a served level's image was built for: its entry's sandbox and the
-/// two things a sandbox changes beside its tags.
+/// model words a sandbox picks beside its tags, each resolved through the
+/// games the engine registers (`game_registry`), never read as a game.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Built {
     /// The sandbox id.
     pub sandbox: String,
-    /// Its `health` is Halo 1's.
-    pub halo1_health: bool,
-    /// Its `hud` is Halo 1's.
-    pub halo1_hud: bool,
-    /// Its `hud` is Halo 3's (docs/games/h3/hud.md).
-    pub halo3_hud: bool,
+    /// Its `health` model word: the model the match runs
+    /// ([`crate::health::model_of`]).
+    pub health: String,
+    /// Its `hud` model word: the HUD the match shows ([`crate::hud::style_of`]).
+    pub hud: String,
     /// The sandbox's movement model word (`halo1`, `halo2`, `halo3`;
     /// `sim_objects::movement`), empty for Halo 2's.
     /// [`crate::loaded_map::republish`] starts the match with it.
@@ -412,15 +412,15 @@ pub fn record(name: &str, built: Option<Built>) {
 }
 
 /// The game the loaded level `name` is of, as the word a sky preset routes by
-/// (`content::package::SKY_GAMES`): Halo 3's or Halo 1's by the movement and
-/// health model of the sandbox its image was built for ([`loaded`]); a level
-/// served from its own file is Halo 2's.
-pub fn game_word(name: &str) -> &'static str {
-    match loaded(name) {
-        Some(b) if b.movement == "halo3" => "h3",
-        Some(b) if b.movement == "halo1" || b.halo1_health => "h1",
-        _ => "h2",
-    }
+/// (`content::package::SKY_GAMES`, `game_registry::Game::level_word`): the
+/// game of the movement model of the sandbox its image was built for
+/// ([`loaded`]), else of its health model, when either is not the host's
+/// (`game_registry::of_models`); a level served from its own file is the
+/// host's. `None` with no game registered.
+pub fn game_word(name: &str) -> Option<&'static str> {
+    let built = loaded(name);
+    let (movement, health) = built.as_ref().map_or(("", ""), |b| (b.movement.as_str(), b.health.as_str()));
+    game_registry::of_models(movement, health).map(|g| g.level_word())
 }
 
 /// The folder of the imported game the map file `name` is a level of
@@ -457,6 +457,16 @@ pub fn loaded(name: &str) -> Option<Built> {
 pub fn level_clouds(data_root: &Path, name: &str) -> Option<std::path::PathBuf> {
     loaded(name)?;
     level_store::clouds_path(&content::store::tags_root(data_root), name.trim())
+}
+
+/// The world file the import wrote for the map `name` when it is served
+/// from a store level's built image, as [`level_clouds`]:
+/// `<data>/tags/<game>/levels/<stem>/world.yaml` (`level_store::world_path`;
+/// docs/engine/native-render/lighting/day-night.md, "Other games"). The
+/// file may be absent: the default planet.
+pub fn level_world(data_root: &Path, name: &str) -> Option<std::path::PathBuf> {
+    loaded(name)?;
+    level_store::world_path(&content::store::tags_root(data_root), name.trim())
 }
 
 /// A level of the store (`<data>/tags/<game>/levels/<stem>.toml`).
@@ -525,15 +535,40 @@ fn store_level(game: level_store::key::Game, e: level_store::LevelEntry) -> Stor
     }
 }
 
-/// The store's levels, by stem: every entry `h2 import halo1` and
-/// `h2 import halo3` wrote. A level of each game is its own
+/// Hands the level store the store place of every registered game
+/// (`game_registry::Store`, `level_store::key::Game::register`), so the
+/// store's list of games is the registry's. A store game the level store
+/// already holds must agree with its manifest: folder, key prefix, map
+/// names and format. Call it after the games register; idempotent.
+///
+/// Panics on a manifest that disagrees, or names a format no tag has: a
+/// bug in that game's crate, found at the first start.
+pub fn register_stores() {
+    for (game, s) in game_registry::stores() {
+        let format = tags::repo::TagFormat::from_word(s.format)
+            .unwrap_or_else(|| panic!("game {}: store format {:?} is no tag format", game.key(), s.format));
+        match level_store::key::Game::from_dir(s.dir) {
+            Some(held) => assert!(
+                held.prefix() == s.key_prefix
+                    && held.format() == format
+                    && held.map_name("") == s.map_prefix,
+                "game {}: its store place {s:?} disagrees with the level store's {held:?}",
+                game.key(),
+            ),
+            None => level_store::key::Game::register(level_store::key::Game::new(s.dir, s.key_prefix, format, game.label())),
+        }
+    }
+}
+
+/// The store's levels, by stem, across all registered folders.
+/// A level of each game is its own
 /// ([`StoreLevel::map`] has the game in it, campaign or multiplayer); a
 /// bare stem two games hold is found as the first's
-/// (`level_store::key::Game::ALL`) by `level_store::LevelEntry::read`.
+/// (`level_store::key::Game::all()`) by `level_store::LevelEntry::read`.
 pub fn store_levels(data_root: &Path) -> Vec<StoreLevel> {
     let root = content::store::tags_root(data_root);
     let mut out: Vec<StoreLevel> = Vec::new();
-    for game in level_store::key::Game::ALL {
+    for game in level_store::key::Game::all() {
         for e in level_store::LevelEntry::list_in(game, &root) {
             let level = store_level(game, e);
             if out.iter().any(|l| l.map() == level.map()) {
@@ -546,7 +581,7 @@ pub fn store_levels(data_root: &Path) -> Vec<StoreLevel> {
     out
 }
 
-/// The levels of one game's store folder (`halo1`, `halo3`), by stem, with
+/// The levels of one game's store folder, by stem, with
 /// no other game's entry hiding one of the same stem.
 pub fn game_levels(data_root: &Path, game: level_store::key::Game) -> Vec<StoreLevel> {
     let root = content::store::tags_root(data_root);
@@ -561,13 +596,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_loaded_level_is_its_guest_games_and_the_store_takes_the_registrys_places() {
+        let _held = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::register_games();
+        register_stores();
+        register_stores();
+        assert_eq!(level_store::key::Game::from_dir("halo1").map(|g| g.map_name("a10")), Some("halo1_a10".into()));
+        let built = |health: &str, movement: &str| Built {
+            sandbox: "x".into(),
+            health: health.into(),
+            hud: "halo2".into(),
+            movement: movement.into(),
+            game: String::new(),
+            formats: Default::default(),
+        };
+        for (name, health, movement, word) in [
+            ("t_h3", "halo2", "halo3", "h3"),
+            ("t_h1", "halo1", "halo2", "h1"),
+            ("t_h1m", "halo2", "halo1", "h1"),
+            ("t_h2", "halo2", "halo2", "h2"),
+        ] {
+            record(name, Some(built(health, movement)));
+            assert_eq!(game_word(name), Some(word), "{name}");
+            record(name, None);
+        }
+        assert_eq!(game_word("never_loaded"), Some("h2"), "a level from its own file is the host's");
+    }
+
+    #[test]
     fn the_active_slot_selects_the_sandbox_for_a_shared_header_name() {
         let mut served = Served::default();
         let built = |id: &str| Built {
             sandbox: id.into(),
-            halo1_health: false,
-            halo1_hud: false,
-            halo3_hud: id == "halo3",
+            health: "halo2".into(),
+            hud: id.into(),
             movement: id.into(),
             game: if id == "halo3" { "halo3".into() } else { String::new() },
             formats: Default::default(),
@@ -594,9 +656,8 @@ mod tests {
         set(NATIVE);
         let b = Built {
             sandbox: "halo1".into(),
-            halo1_health: true,
-            halo1_hud: true,
-            halo3_hud: false,
+            health: "halo1".into(),
+            hud: "halo1".into(),
             movement: String::new(),
             game: "halo1".into(),
             formats: Default::default(),

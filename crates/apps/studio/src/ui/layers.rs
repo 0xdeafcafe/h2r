@@ -115,7 +115,6 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 
     let solo = layers.solo();
     let rows: Vec<(LayerId, MenuItem<LayerId>)> = LayerId::all()
-        .into_iter()
         .map(|id| {
             let (glyph, colour) = layer_glyph(id);
             let count = app.layer_count(id);
@@ -202,7 +201,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if let Some(grid) = grid {
         let popup = {
             let _style = theme::popup_style(ui);
-            ui.begin_popup("##view-grid")
+            crate::ui::controls::begin_popup_below(ui, "##view-grid")
         };
         if let Some(_popup) = popup {
             let steps: Vec<MenuRow<u16>> = forge_shapes::units::GRIDS
@@ -236,11 +235,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             |p, t| app.drop_check(p, t),
         ));
         if id.solo_kind().is_some() {
-            let menu = {
-                let _style = theme::popup_style(ui);
-                ui.begin_popup_context_item()
-            };
-            if let Some(_menu) = menu {
+            if let Some(_menu) = controls::context_menu(ui, &format!("solo-{}", id.id())) {
                 let active = layers.solo() == Some(id);
                 let (title, explain) = if active {
                     ("Exit Solo", "Show the layers that were on before")

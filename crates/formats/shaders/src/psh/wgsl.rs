@@ -193,11 +193,24 @@ pub struct PixelOptions {
     /// byte, and is left out of persisted keys.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ssr_probe: bool,
-    /// Stages (bit `i` for stage `i`) whose fetch is the water's planar
-    /// mirror, weighed over the pass's own colour by Schlick's Fresnel
-    /// term of the angle the fragment is seen at ([`super::water_fresnel`],
-    /// Reflections Full): the first marked stage with a texture. The
-    /// module then reads [`super::water_fresnel::BINDING`] in group 0.
+    /// The pass is a world surface's (a structure part that is not water)
+    /// in the marched layer, which may lie on the view's floor mirror: with
+    /// [`Self::ssr_probe`], its marked cube reflections fall back, where
+    /// the march misses, to the view's floor mirror where the fragment lies
+    /// on its plane ([`super::ssr::Floor`]), then the probe, then the cube
+    /// ([`super::ssr::WGSL_FLOOR`]). The module then also declares the
+    /// mirrors ([`super::ssr::LAKE_BINDINGS`]) and the floor row. Without
+    /// [`Self::ssr_probe`] it is no bit. `false` (the default) is the
+    /// program without it, byte for byte, and is left out of persisted
+    /// keys.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ssr_floor: bool,
+    /// Stages (bit `i` for stage `i`) whose fetch is the ocean's planar
+    /// mirror drawn from the view's own camera (Reflections Planar and
+    /// Full, [`super::water_fresnel`]): the first marked stage with a
+    /// texture reads it at the fragment's pixel moved by the bump, and the
+    /// pass's combiners weigh and fog it as they do retail's. The module
+    /// then reads [`super::water_fresnel::BINDING`] in group 0.
     /// Zero (the default) is the program without it, byte for byte, and
     /// is left out of persisted keys.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -241,7 +254,8 @@ pub struct PixelOptions {
     /// With [`Self::lightmap_arm`], the arm program also holds Dynamic's own
     /// stage ([`DYNAMIC_LIGHT_WGSL`]) as a branch: where the draw block's
     /// `w` ([`DYNAMIC_BRANCH_BINDINGS`]) is 1 the stage is the cluster's
-    /// light on the bumped normal; where it is 0 the bundle's arm is, as
+    /// light on the bumped normal with the map's daylight detail where a
+    /// page is present; where it is 0 the bundle's arm is, as
     /// without the option. One program draws every Lighting value, so the
     /// page, its layers and the cluster constants are all bound. `false`
     /// (the default) is left out of persisted keys.
@@ -709,11 +723,26 @@ fn dynamic_bump(
 /// the cluster's light on the geometric normal, turned by the bump stage's
 /// texel where there is one (a fragment entry; a compute entry has no
 /// derivatives and lights the geometric normal).
-fn dynamic_stage_code(i: usize, bump: Option<(usize, bool)>, explicit_lod: bool) -> String {
+fn dynamic_stage_code(i: usize, bump: Option<(usize, bool)>, explicit_lod: bool, page: Option<String>) -> String {
     let normal = if explicit_lod { "vec3f(0.0)" } else { "cross(dpdx(wpos), dpdy(wpos))" };
     // The face's shadow, its terminator following the smooth shading
     // (xps_sun_lit_soft) where there is a smooth normal.
-    let lit = "select(xps_sun_lit(xps_frag, dl_g), xps_sun_lit_soft(xps_frag, dl_g, dl_n, dl_eye), dot(xps_n, xps_n) > 0.25)";
+    let shade = if let Some(sample) = page {
+        format!(r#"let dl_soft = dot(xps_n, xps_n) > 0.25;
+        let dl_lift = select(0.0, xps_sun_lift(dl_g, dl_n, dl_eye), dl_soft);
+        let dl_shadow = xps_sun_pair(1.0 / xps_frag.w, wpos, dl_g, select(1.5, 2.5, dl_soft), dl_lift);
+        let dl_live = xps_dl_stage(wpos, dl_b, dl_shadow.x);
+        let dl_page = {sample};
+        let dl_mix = xps_dl_daylight(dl_page.rgb, dl_b, dl_shadow.y);
+        dl_detail = dl_mix.w;
+        // The page's share hides the live term, the probes' emissive with
+        // it; a glowing surface the bake lit less than the trace keeps the
+        // trace's light (Dynamic's probe volume, "Emissive past the page").
+        let dl_em = xps_dl_emissive_stage(wpos, dl_b);
+        t{i} = vec4f(max(mix(dl_live, dl_mix.rgb, dl_detail), dl_em), dl_page.a);"#)
+    } else {
+        format!("let dl_lit = select(xps_sun_lit(xps_frag, dl_g), xps_sun_lit_soft(xps_frag, dl_g, dl_n, dl_eye), dot(xps_n, xps_n) > 0.25);\n        t{i} = vec4f(xps_dl_stage(wpos, dl_b, dl_lit), 1.0);")
+    };
     let turned = match bump {
         Some((b, signed)) if !explicit_lod => {
             let raw = if signed { format!("t{b}.xyz") } else { format!("t{b}.xyz * 2.0 - 1.0") };
@@ -724,7 +753,7 @@ fn dynamic_stage_code(i: usize, bump: Option<(usize, bool)>, explicit_lod: bool)
         _ => "        let dl_b = dl_n;\n".to_string(),
     };
     format!(
-        "{{\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let dl_eye = xps_sun_world(xps_frag, 0.0) - wpos;\n        let dl_g = {normal};\n        let dl_n = xps_dl_smooth(dl_g, xps_n, dl_eye);\n{turned}        let dl_lit = {lit};\n        t{i} = vec4f(xps_dl_stage(wpos, dl_b, dl_lit), 1.0);\n    }}"
+        "{{\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let dl_eye = xps_sun_world(xps_frag, 0.0) - wpos;\n        let dl_g = {normal};\n        let dl_n = xps_dl_smooth(dl_g, xps_n, dl_eye);\n{turned}        {shade}\n    }}"
     )
 }
 
@@ -778,11 +807,12 @@ pub const DYNAMIC_GI_HEADER: usize = 512;
 pub const DYNAMIC_LIGHT_WGSL: &str = r#"
 struct XpsDynDraw {
     // x: the cluster's index into xps_dl_clusters; y: 1 where the light
-    // is drawn to the power 1 / 2.2 (a Gamma22 page's units).
+    // is drawn to the power 1 / 2.2 (a Gamma22 page's units);
+    // z: 1 for a missing page; w: 1 to draw Dynamic.
     c: vec4f,
 }
 struct XpsDynCluster {
-    // rgb: the hemisphere's upper colour (linear, page units).
+    // rgb: the hemisphere's upper colour (linear, page units); w: openness.
     upper: vec4f,
     // rgb: the hemisphere's lower colour.
     ground: vec4f,
@@ -887,6 +917,27 @@ fn xps_gi_lit(c0: vec3f, c1: vec3f, c2: vec3f, c3: vec3f, n: vec3f) -> vec3f {
     return max(c0 * 0.2820948 + (2.0 / 3.0) * 0.4886025 * (c1 * n.x + c2 * n.y + c3 * n.z), vec3f(0.0));
 }
 
+// The emissive term of the cluster's probe grid at p on unit normal n,
+// times its gain: the light the level's glowing surfaces give p past the
+// opaque world (traced, so no wall passes it). Zero where the cluster has
+// no grid or `dynamic.gi` is off.
+fn xps_dl_emissive(cluster: u32, p: vec3f, n: vec3f) -> vec3f {
+    let total = arrayLength(&xps_dl_clusters);
+    let k = xps_dl_clusters[min(cluster, total - 1u)];
+    if total <= 512u || k.box1.x <= 0.5 {
+        return vec3f(0.0);
+    }
+    let h = xps_dl_clusters[512u];
+    if h.upper.w <= 0.5 || h.ground.w <= 0.5 {
+        return vec3f(0.0);
+    }
+    let dims = k.box1.xyz;
+    let zoff = k.box1.w;
+    let atlas = h.upper.xyz;
+    let g = (p + n * (0.5 * k.box0.w) - k.box0.xyz) / k.box0.w;
+    return h.ground.y * xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 5.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 6.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 7.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 8.0).rgb, n);
+}
+
 // The cluster's light at world point p on unit normal n, the sun's lit
 // fraction `lit`. Where the cluster has a probe grid the hemisphere and
 // bounce give way to it: the sky's visibility times the open sky's colour,
@@ -897,7 +948,10 @@ fn xps_dl_light(cluster: u32, p: vec3f, n: vec3f, lit: f32) -> vec3f {
     let total = arrayLength(&xps_dl_clusters);
     let k = xps_dl_clusters[min(cluster, total - 1u)];
     var e = mix(k.ground.rgb, k.upper.rgb, 0.5 + 0.5 * n.z);
-    e += k.bounce.rgb * max(0.5 - 0.5 * n.z, 0.0);
+    // This warm fill is reflected sunlight, stored at the authored sun's
+    // power. Let it fade and cool with the same light as the probe bounce.
+    let sun_scale = xps_dl_sun_scale();
+    e += k.bounce.rgb * sun_scale * max(0.5 - 0.5 * n.z, 0.0);
     if total > 512u && k.box1.x > 0.5 {
         let h = xps_dl_clusters[512u];
         if h.upper.w > 0.5 && h.ground.w > 0.5 {
@@ -908,14 +962,13 @@ fn xps_dl_light(cluster: u32, p: vec3f, n: vec3f, lit: f32) -> vec3f {
             let s = xps_gi_slot(g, dims, zoff, atlas, 0.0);
             let vis = clamp(max(s.x * 0.2820948 + (2.0 / 3.0) * 0.4886025 * (s.y * n.x + s.z * n.y + s.w * n.z), 0.0), 0.0, 1.0);
             let outdoor = xps_dl_clusters[511u];
-            let sun = k.sun.rgb * xps_dl_sun_scale();
+            let sun = k.sun.rgb * sun_scale;
             let b = xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 1.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 2.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 3.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 4.0).rgb, n);
-            let em = xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 5.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 6.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 7.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 8.0).rgb, n);
             // The volume never darkens a cluster under half its own ambient
             // (`XPS_GI_FLOOR`): that record already has its floor and the shut
             // share of the sky, which the fill share alone would cut to a
             // quarter of again, and a room lit by no probe term goes black.
-            let probed = e * (h.ground.z * (1.0 - vis)) + vis * outdoor.upper.rgb + h.ground.x * b * sun + h.ground.y * em;
+            let probed = e * (h.ground.z * (1.0 - vis)) + vis * outdoor.upper.rgb + h.ground.x * b * sun + xps_dl_emissive(cluster, p, n);
             e = max(probed, e * XPS_GI_FLOOR);
         }
     }
@@ -928,7 +981,7 @@ fn xps_dl_light(cluster: u32, p: vec3f, n: vec3f, lit: f32) -> vec3f {
         let a = clamp(1.0 - r / max(pos.w, 1e-3), 0.0, 1.0);
         e += col.rgb * (a * a) * max(dot(n, d / r), 0.0);
     }
-    e += k.sun.rgb * xps_dl_sun_scale() * max(dot(n, xps_sun.light.xyz), 0.0) * lit;
+    e += k.sun.rgb * sun_scale * max(dot(n, xps_sun.light.xyz), 0.0) * lit;
     return e;
 }
 
@@ -936,6 +989,45 @@ fn xps_dl_light(cluster: u32, p: vec3f, n: vec3f, lit: f32) -> vec3f {
 fn xps_dl_stage(p: vec3f, n: vec3f, lit: f32) -> vec3f {
     let e = xps_dl_expose(xps_dl_light(u32(max(xps_dl.c.x, 0.0)), p, n, lit));
     return select(e, pow(max(e, vec3f(0.0)), vec3f(1.0 / 2.2)), xps_dl.c.y > 0.5);
+}
+
+// The probe grid's emissive term alone, exposed, in the page's units: the
+// least light the page-mixed stage keeps where the bake holds less of the
+// level's glowing surfaces than the trace does.
+fn xps_dl_emissive_stage(p: vec3f, n: vec3f) -> vec3f {
+    let e = xps_dl_expose(xps_dl_emissive(u32(max(xps_dl.c.x, 0.0)), p, n));
+    return select(e, pow(max(e, vec3f(0.0)), vec3f(1.0 / 2.2)), xps_dl.c.y > 0.5);
+}
+"#;
+
+// Only the branch shader has a page. Its values are already exposed.
+const DYNAMIC_DAYLIGHT_WGSL: &str = r#"
+fn xps_dl_daylight(page: vec3f, n: vec3f, moving: f32) -> vec4f {
+    if xps_dl.c.z > 0.5 || arrayLength(&xps_dl_clusters) <= 512u {
+        return vec4f(0.0);
+    }
+    let h = xps_dl_clusters[512u];
+    let k = xps_dl_clusters[min(u32(xps_dl.c.x), 511u)];
+    let open = k.upper.w;
+    // The map already includes static occlusion. Only subtract additional
+    // shade from moving casters on the part that can see the sun.
+    let direct = k.sun.rgb * xps_dl_sun_scale() * max(dot(n, xps_sun.light.xyz), 0.0);
+    let fraction = direct / max(direct + k.upper.rgb, vec3f(0.001));
+    let shadow = vec3f(1.0) - moving * fraction;
+    // A lamp can light a room white. The share of sky visible from the
+    // cluster distinguishes covered rooms from outdoor daylight even
+    // when the page contains no colour cue. Keep a stronger coloured
+    // spill where the texel provides one.
+    let gamma = xps_dl.c.y > 0.5;
+    let linear = select(page, pow(max(page, vec3f(0.0)), vec3f(2.2)), gamma);
+    let chroma = max(linear.r, max(linear.g, linear.b)) - min(linear.r, min(linear.g, linear.b));
+    let spill = (1.0 - open) * smoothstep(0.08, 0.35, chroma);
+    let sheltered = 0.8 * (1.0 - smoothstep(0.0, 0.3, open));
+    let local = max(spill, sheltered);
+    let change = mix(h.bounce.rgb, vec3f(1.0), local) * shadow;
+    let scale = select(change, pow(max(change, vec3f(0.0)), vec3f(1.0 / 2.2)), gamma);
+    let share = h.sun.y * (1.0 - open * h.sun.x);
+    return vec4f(page * scale, share);
 }
 "#;
 
@@ -1160,7 +1252,7 @@ pub const SUN_RECEIVE_BINDINGS: [u32; 3] = [0, 1, 2];
 /// plus direct, and only the direct part takes the shadow. A negative
 /// share means the fitted key already includes the live strength.
 #[cfg(test)]
-fn sun_receive_factor(share: f32, facing: f32, lit: f32, strength: f32) -> f32 {
+pub fn sun_receive_factor(share: f32, facing: f32, lit: f32, strength: f32) -> f32 {
     if share == 0.0 {
         return 1.0;
     }
@@ -1182,7 +1274,7 @@ fn sun_receive_factor(share: f32, facing: f32, lit: f32, strength: f32) -> f32 {
 /// is the sun's to shadow: `share` is scaled by how much the face turns to
 /// the sun (the geometric normal, toward the eye, against the sun), so a
 /// face the sun does not reach keeps its whole diffuse, its ambient
-/// (the tests' `sun_receive_factor` uses the same arithmetic on the CPU). The
+/// (`sun_receive_factor` is the same arithmetic on the CPU). The
 /// derivatives are taken before the early return, so the call may sit in
 /// uniform control flow whatever `share` is.
 pub fn sun_receive_wgsl() -> String {
@@ -1331,6 +1423,13 @@ const XPS_SUN_EDGE_FADE: f32 = 0.2;
 // map is in. The depth bias is a texel of depth plus the receiver's slope.
 // 1 outside the map.
 fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: f32, lift: f32) -> f32 {
+    let tap = xps_sun_map_sample(k, layer, at, n, slope, offset, lift);
+    return mix(1.0, tap.x, tap.y);
+}
+
+// Keep visibility and edge coverage separate. Built terrain fades to its
+// own ray visibility outside the moving map, while other surfaces fade to 1.
+fn xps_sun_map_sample(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: f32, lift: f32) -> vec2f {
     let texel = xps_sun.info[k].x;
     let bias = xps_sun.info[k].y;
     // World units per unit of the map's depth.
@@ -1340,7 +1439,7 @@ fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: 
     let y = dot(xps_sun.cascade[4 * k + 1], q);
     let reach = max(abs(x), abs(y));
     if reach >= 1.0 {
-        return 1.0;
+        return vec2f(1.0, 0.0);
     }
     let z = clamp(dot(xps_sun.cascade[4 * k + 2], q) - bias * (1.0 + 1.5 * slope) - lift / per_depth, 0.0, 1.0);
     var scale = 1.0;
@@ -1354,7 +1453,7 @@ fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: 
     lit += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2f(o, -o), layer, z);
     lit += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2f(-o, o), layer, z);
     lit += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2f(o, o), layer, z);
-    return mix(1.0, lit * 0.25, clamp((1.0 - reach) / XPS_SUN_EDGE_FADE, 0.0, 1.0));
+    return vec2f(lit * 0.25, clamp((1.0 - reach) / XPS_SUN_EDGE_FADE, 0.0, 1.0));
 }
 
 // The lit fraction at world point `at`, `w` its clip w, with geometric
@@ -1363,9 +1462,11 @@ fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: 
 // end (`split.y`). `offset` is how many texels the lookup is moved along
 // the normal and `lift` how many world units towards the sun.
 fn xps_sun_shadow_at(w: f32, at: vec3f, n: vec3f, offset: f32, lift: f32) -> f32 {
-    if xps_sun.off.w == 0.0 || w >= xps_sun.split.y {
-        return 1.0;
-    }
+    return xps_sun_pair(w, at, n, offset, lift).x;
+}
+
+// Sun-facing normal and the receiver's slope in texels.
+fn xps_sun_receiver(n: vec3f) -> vec4f {
     let l = xps_sun.light.xyz;
     let nl = length(n);
     var unit = vec3f(0.0);
@@ -1378,10 +1479,21 @@ fn xps_sun_shadow_at(w: f32, at: vec3f, n: vec3f, offset: f32, lift: f32) -> f32
         let c = clamp(dot(unit, l), 0.0, 1.0);
         slope = clamp(sqrt(1.0 - c * c) / max(c, 0.2), 0.0, 4.0);
     }
-    var lit = xps_sun_map_lit(0, i32(xps_sun.split.z), at, unit, slope, offset, lift);
-    lit = min(lit, xps_sun_map_lit(1, 2, at, unit, slope, offset, lift));
+    return vec4f(unit, slope);
+}
+
+// Combined visibility and the additional shade cast by moving objects.
+fn xps_sun_pair(w: f32, at: vec3f, n: vec3f, offset: f32, lift: f32) -> vec2f {
+    if xps_sun.off.w == 0.0 || w >= xps_sun.split.y {
+        return vec2f(1.0, 0.0);
+    }
+    let receiver = xps_sun_receiver(n);
+    let unit = receiver.xyz;
+    let slope = receiver.w;
+    let fixed_lit = xps_sun_map_lit(0, i32(xps_sun.split.z), at, unit, slope, offset, lift);
+    let lit = min(fixed_lit, xps_sun_map_lit(1, 2, at, unit, slope, offset, lift));
     let fade = smoothstep(xps_sun.split.x, xps_sun.split.y, w);
-    return mix(lit, 1.0, fade);
+    return vec2f(mix(lit, 1.0, fade), (fixed_lit - lit) * (1.0 - fade));
 }
 
 // The lit fraction at fragment `p` (`@builtin(position)`), `n` its
@@ -1410,6 +1522,10 @@ fn xps_sun_lit(p: vec4f, n: vec3f) -> f32 {
 // lookup is lifted XPS_SUN_TERMINATOR world units towards the sun there,
 // so the terminator follows the smooth shading and not the triangles.
 fn xps_sun_lit_soft(p: vec4f, n: vec3f, shade_n: vec3f, to_eye: vec3f) -> f32 {
+    return xps_sun_shadow(p, n, 2.5, 1.5, xps_sun_lift(n, shade_n, to_eye));
+}
+
+fn xps_sun_lift(n: vec3f, shade_n: vec3f, to_eye: vec3f) -> f32 {
     var lift = 0.0;
     let l = xps_sun.light.xyz;
     if length(n) > 1e-12 && length(shade_n) > 1e-12 {
@@ -1421,7 +1537,7 @@ fn xps_sun_lit_soft(p: vec4f, n: vec3f, shade_n: vec3f, to_eye: vec3f) -> f32 {
             lift = XPS_SUN_TERMINATOR * (1.0 - smoothstep(0.0, 0.25, dot(g, l)));
         }
     }
-    return xps_sun_shadow(p, n, 2.5, 1.5, lift);
+    return lift;
 }
 "#;
 
@@ -2160,6 +2276,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         } else if arm.is_some() {
             if options.dynamic_branch {
                 s.push_str(&DYNAMIC_LIGHT_WGSL.replace("@group(1) @binding(22) var<uniform> xps_dl", "@group(1) @binding(29) var<uniform> xps_dl"));
+                s.push_str(DYNAMIC_DAYLIGHT_WGSL);
             }
             s.push_str(LIGHTMAP_WGSL);
             s.push_str(LIGHTMAP_ARM_WGSL);
@@ -2279,11 +2396,15 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     // An object's marked cube falls back to the live environment probe;
     // a water pass keeps its own mirror.
     let ssr_probe = ssr_used && ssr_planar.is_none() && !ssr_lake && pool.is_none() && options.ssr_probe;
+    // A world surface's also reads the view's floor mirror first.
+    let ssr_floor = ssr_probe && options.ssr_floor;
     // The module reads the march's group: a marked cube or a pool stage.
     let ssr_group = ssr_used || pool.is_some();
     if ssr_group {
         if ssr_lake || pool.is_some() {
             s.push_str(&super::ssr::wgsl_lake());
+        } else if ssr_floor {
+            s.push_str(&super::ssr::wgsl_floor());
         } else if ssr_probe {
             s.push_str(&super::ssr::wgsl_probe());
         } else {
@@ -2299,14 +2420,13 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             s.push_str(super::ssr::WGSL_POOL_CUBE);
         }
     }
-    // The water's mirror weighed by the angle it is seen at: the first
-    // marked stage with a texture.
+    // The ocean's projected mirror: the first marked stage with a texture.
     let fresnel = (0..4).find(|&i| options.water_fresnel & (1 << i) != 0 && textures[i].is_some());
     if fresnel.is_some() {
         s.push_str(super::water_fresnel::WGSL);
     }
     // The fragment's position, which the sun lookup, the march and the
-    // water's Fresnel read.
+    // ocean's mirror read.
     if ssr_group || sun_frag || fresnel.is_some() {
         s.push_str("var<private> xps_frag: vec4f;\n");
     }
@@ -2318,6 +2438,9 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     }
 
     s.push_str("\nfn xps_program(i: XpsInputs) -> XpsResult {\n    var kill = false;\n");
+    if options.dynamic_branch {
+        s.push_str("    var dl_detail = 0.0;\n");
+    }
     let mut kills = false;
     if options.two_sided_lighting {
         s.push_str("    var v0 = clamp(select(i.b0, i.d0, i.front), vec4f(0.0), vec4f(1.0));\n");
@@ -2415,7 +2538,8 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 } else {
                     format!("textureSampleBias(xps_ssr_probe, xps_ssr_probe_samp, {at}, 0.0)")
                 };
-                format!("xps_ssr_fetch_probe({cube}, {probe}, {r})")
+                let fetch = if ssr_floor { "xps_ssr_fetch_floor" } else { "xps_ssr_fetch_probe" };
+                format!("{fetch}({cube}, {probe}, {r})")
             }
             (true, None) => format!("xps_ssr_fetch({cube}, {r})"),
             // The mirror's fetch as its own stage makes it: a miss shows
@@ -2513,7 +2637,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                     TextureDim::D2 if options.dynamic_light && arm_stage == Some(i) && mode == TexMode::Project2d => {
                         // Dynamic's own light where the page's colour was:
                         // no fetch, no page (DYNAMIC_LIGHT_WGSL).
-                        dynamic_stage_code(i, dynamic_bump(&options, arm, i, &textures), options.explicit_lod)
+                        dynamic_stage_code(i, dynamic_bump(options, arm, i, &textures), options.explicit_lod, None)
                     }
                     TextureDim::D2 if arm_stage == Some(i) && mode == TexMode::Project2d => {
                         // Our bundle's light where the page's colour was:
@@ -2561,7 +2685,8 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                             layer("xps_lm_sun"),
                         );
                         if options.dynamic_branch {
-                            let dynamic = dynamic_stage_code(i, dynamic_bump(&options, arm, i, &textures), options.explicit_lod);
+                            let page = sample2(&format!("{tc}.xy / {tc}.w"));
+                            let dynamic = dynamic_stage_code(i, dynamic_bump(options, arm, i, &textures), options.explicit_lod, Some(page));
                             format!("if xps_dl.c.w > 0.5 {dynamic} else {existing}")
                         } else {
                             existing
@@ -2765,12 +2890,6 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 let _ = writeln!(s, "    t{i} = vec4f(t{i}.rgb * {}, t{i}.a);", Shine::factor(shine.reflection));
             }
         }
-        if fresnel == Some(i) {
-            let _ = writeln!(s, "    xps_mirror_refl = t{i};");
-            if matches!(mode, TexMode::BumpEnvMap | TexMode::BumpEnvMapLum) {
-                let _ = writeln!(s, "    xps_mirror_bump = {src}.rg;");
-            }
-        }
         if options.alpha_kill[i] && textures[i].is_some() {
             let _ = writeln!(s, "    kill = kill || (t{i}.a == 0.0);");
             kills = true;
@@ -2839,12 +2958,20 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                     "clamp({}, {t}(-1.0), {t}(1.0))",
                     out_map(&format!("{p}_{which}"), o.map)
                 );
-                match arm_dot {
-                    Some(d) if d.offset && which == "s" => val = format!("select({val}, 0.0, xps_lm.k.w > 0.5)"),
-                    Some(d) if !d.offset && which == if d.cd { "cd" } else { "ab" } => {
-                        val = format!("select({val}, vec3f(1.0), xps_lm.k.w > 0.5)");
-                    }
-                    _ => {}
+                let neutral = match arm_dot {
+                    Some(d) if d.offset && which == "s" => Some("0.0"),
+                    Some(d) if !d.offset && which == if d.cd { "cd" } else { "ab" } => Some("vec3f(1.0)"),
+                    _ => None,
+                };
+                if let Some(neutral) = neutral {
+                    // The analytic stage already turned its normal. Restore
+                    // the combiner's own bump only for the page's share.
+                    let active = if options.dynamic_branch {
+                        format!("mix({neutral}, {val}, dl_detail)")
+                    } else {
+                        neutral.to_owned()
+                    };
+                    val = format!("select({val}, {active}, xps_lm.k.w > 0.5)");
                 }
                 if alpha {
                     let _ = writeln!(writes, "        {dst}.a = {val};");
@@ -2938,11 +3065,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         }
         None => {}
     }
-    if fresnel.is_some() {
-        s.push_str("    return XpsResult(xps_mirror_blend(color, xps_frag.xy), kill);\n}\n");
-    } else {
-        s.push_str("    return XpsResult(color, kill);\n}\n");
-    }
+    s.push_str("    return XpsResult(color, kill);\n}\n");
 
     if options.w_buffer {
         // position.w is 1/w interpolated linearly in screen space, so its

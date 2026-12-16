@@ -293,11 +293,12 @@ pub fn played(lobby: lobby_start::Mode, record: Option<&variants::GameVariant>) 
     Played::Other
 }
 
-/// Whether the map has Siege's objectives, as far as this machine can tell.
+/// Whether the map has Siege's objectives, as far as this machine has told
+/// so far: never a census here, on the game thread (`rules_gate::siege`).
 fn siege_in_game(map: &Map) -> bool {
     #[cfg(feature = "rules")]
     {
-        crate::rules_gate::siege_supports(map.id).unwrap_or(false)
+        crate::rules_gate::siege_supports(map).unwrap_or(false)
     }
     #[cfg(not(feature = "rules"))]
     {
@@ -314,7 +315,7 @@ fn variants_in_game(data: &std::path::Path, map: &Map) -> Vec<Variant> {
         .into_iter()
         .map(|v| {
             #[cfg(feature = "rules")]
-            let siege = crate::rules_gate::siege_supports_variant(map.id, &v.file, &format!("{:?}", v.id))
+            let siege = crate::rules_gate::siege_supports_variant(map, &v.file, &format!("{:?}", v.id))
                 .unwrap_or(false);
             #[cfg(not(feature = "rules"))]
             let siege = false;
@@ -323,8 +324,9 @@ fn variants_in_game(data: &std::path::Path, map: &Map) -> Vec<Variant> {
         .collect()
 }
 
-/// [`analyse`] over the game's data: Siege's objectives from the map
-/// files, the variants from the saved map variants under `data`.
+/// [`analyse`] over the game's data: Siege's objectives as told off the game
+/// thread (`rules_gate::siege`; a map not told yet is not Siege for this
+/// open), the variants from the saved map variants under `data`.
 pub fn in_game(cat: &Catalogue, played: Played, wave: Option<[u8; 8]>, data: &std::path::Path) -> View {
     analyse(cat, played, wave, &siege_in_game, &|m| variants_in_game(data, m))
 }

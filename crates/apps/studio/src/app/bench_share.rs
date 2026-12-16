@@ -21,8 +21,8 @@ pub enum BenchClass {
     /// The viewport is the editor: Here, a placement, the level's scenario
     /// or structure, a brush, a cinematic.
     World,
-    /// A form: a tag with no editor of its own, text, the Fields, Bytes,
-    /// Live and Patches lenses of any tag.
+    /// A form: a tag with no editor of its own, text, the Tag data, Bytes,
+    /// Live and Changes tabs of any tag.
     Form,
     /// The bench has its own picture: bitmap, material, model, sound,
     /// animation, HUD, screen, a package, the game.
@@ -53,12 +53,12 @@ impl BenchClass {
         let tag = matches!(link.address, Address::Tag { .. });
         // A level in a tag lens is a form; in any other (its own view, a
         // tool's name) the viewport is the editor.
-        let form_lens = super::frame::TAG_LENSES.contains(&link.lens.as_str());
+        let form_lens = super::frame::TAG_TABS.contains(&link.lens.as_str());
         if t == NodeType::LEVEL || t == NodeType::PLACEMENT || t == NodeType::CINEMATIC || t == NodeType::BRUSH {
             return if tag && form_lens { BenchClass::Form } else { BenchClass::World };
         }
-        // The Fields, Bytes, Live and Patches lenses of any tag are a form.
-        if tag && matches!(link.lens.as_str(), "fields" | "bytes" | "live" | "patches") {
+        // The Tag data, Bytes, Live and Changes lenses of any tag are a form.
+        if tag && matches!(link.lens.as_str(), "data" | "bytes" | "live" | "changes") {
             return BenchClass::Form;
         }
         if let Address::Tag { key, .. } = &link.address
@@ -149,9 +149,9 @@ pub fn by(app: &App) -> &'static str {
 pub fn set_user(app: &mut App, split: Split) {
     let class = class(app);
     app.bench_share.user[class.index()] = Some(split);
-    // A share asked for shows the World beside a tag again.
+    // A share asked for shows the World beside a tag again (the switch unset).
     app.frame.world_beside = None;
-    // The dock's main split follows the window again.
+    // The side panel's width follows the window again.
     app.frame.docks.iter_mut().for_each(crate::app::dock::Dock::follow_window);
     // A share asked for takes the Map home's tool panel off its dragged width.
     if class == BenchClass::World {
@@ -160,7 +160,7 @@ pub fn set_user(app: &mut App, split: Split) {
     }
 }
 
-/// Workspace → Reset layout: every class follows what is in front again.
+/// View → Layout → Reset layout: every class follows what is in front again.
 pub fn reset(app: &mut App) {
     app.bench_share = BenchShare::default();
 }
@@ -193,7 +193,7 @@ mod tests {
         assert_eq!(BenchClass::of(None), World);
         for (address, lens, class) in [
             ("tag:scnr:levels\\a\\a", "primary", World),
-            ("tag:scnr:levels\\a\\a", "fields", Form),
+            ("tag:scnr:levels\\a\\a", "data", Form),
             ("tag:scnr:levels\\a\\a", "light", World),
             ("tag:scnr:levels\\a\\a", "playtest", World),
             ("tag:sbsp:levels\\a\\a", "primary", World),

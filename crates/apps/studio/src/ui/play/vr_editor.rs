@@ -379,7 +379,14 @@ impl super::PlayUi {
         }
         let mut speed = self.play.bench.speed as f32;
         let bar = ValueBar { label: "", lo: 0.25, hi: 2.0, decimals: 2, unit: "x" };
-        let _speed_off = ui.begin_disabled_with_cond(!paired || self.play.bench.playing);
+        let speed_why = if !paired {
+            Some("Start a VR test first")
+        } else if self.play.bench.playing {
+            Some("Stop the replay first")
+        } else {
+            None
+        };
+        let _speed_off = theme::off(ui, speed_why);
         if controls::value_row(ui, "vr-rec-speed", "Speed", &mut speed, bar, 80.0) {
             self.play.request(R::Bench(BenchOp::Source { mode: SourceMode::Replay, file: None, speed: Some(f64::from(speed)) }));
         }
@@ -672,8 +679,8 @@ impl super::PlayUi {
         }
         let stream = self.play.editor.stream;
         let line = match view {
-            View::Headset => format!("Centre crop of the left eye · Studio preview target {:.0} fps", stream.fps),
-            View::LeftEye => format!("Whole left eye, lens edges included · Studio preview target {:.0} fps", stream.fps),
+            View::Headset => format!("Centre crop of the left eye · ick preview target {:.0} fps", stream.fps),
+            View::LeftEye => format!("Whole left eye, lens edges included · ick preview target {:.0} fps", stream.fps),
             View::Body => {
                 let o = self.play.bench.orbit;
                 format!(

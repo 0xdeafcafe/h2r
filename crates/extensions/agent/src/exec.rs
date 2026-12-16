@@ -167,6 +167,19 @@ pub const DEFER_TICKS_MAX: u64 = 300;
 const DEFER_WALL: Duration = Duration::from_secs(60);
 
 impl GameCtx<'_> {
+    /// The edit.map epoch at this boundary, including snapshot restores.
+    pub fn edit_epoch(&self) -> u64 {
+        self.epoch
+    }
+
+    /// A read-only check for hooks that outlive this tick and must stop
+    /// acting on the game after a new map or a snapshot restore.
+    pub fn edit_epoch_guard(&mut self) -> impl Fn() -> bool + Send + Sync + 'static + use<> {
+        let epoch = self.edit_epoch();
+        let lifetime = self.edit_lifetime();
+        move || lifetime.load(Ordering::Acquire) == epoch
+    }
+
     pub(crate) fn edit_lifetime(&mut self) -> Arc<AtomicU64> {
         let epoch = self.epoch;
         self.map_lifetime.get_or_insert_with(|| Arc::new(AtomicU64::new(epoch))).clone()
@@ -332,6 +345,9 @@ struct Shared {
     /// Told of every structure collision commit
     /// ([`Agent::on_structure_collision`]).
     structure_listeners: crate::hot::collision::StructureListeners,
+    /// The guest calls that wake objects near changed live hulls
+    /// ([`Agent::set_instance_wake`]).
+    instance_wake: crate::hot::instances::Waker,
     editor_calls: OnceLock<crate::sim::calls::Shared>,
     mount: Arc<MountFlag>,
     state: Mutex<State>,
@@ -434,6 +450,9 @@ struct State {
     snapshots: Option<Box<dyn Snapshots>>,
     /// Saves and loads waiting for a quiescent slice boundary.
     snap_jobs: VecDeque<snap::Job>,
+    /// When an unmounted simulation last passed its frame gate
+    /// ([`Agent::at_rest_gate`]): the boundary its snapshots wait for.
+    rest_gate: Option<Instant>,
     /// Game methods' answers still coming ([`GameCtx::defer`]).
     deferred: Vec<Deferred>,
     /// Work run at every tick ([`Agent::add_ticker`]), by name.
@@ -651,7 +670,7 @@ impl Agent {
                         code::LOADING,
                         format!("the game is loading its level ({}); ask again once it has loaded", load.describe()),
                     );
-                    e.data = Some(to_value(&load));
+                    e.data = Some(to_value(load));
                     s.send(conn, Response::err(id, e));
                 }
                 return;
@@ -803,6 +822,17 @@ impl Agent {
         self.shared.collision_activation.clone()
     }
 
+    pub(crate) fn instance_waker(&self) -> crate::hot::instances::Waker {
+        self.shared.instance_wake.clone()
+    }
+
+    /// The guest calls `world.instance.set`, `.remove` and `.clear` queue a
+    /// wake on (docs/extensions/agent/agent-api-edit.md, "Live instances").
+    /// Without them the edits wake nothing.
+    pub fn set_instance_wake(&self, calls: crate::sim::calls::Shared) {
+        *self.shared.instance_wake.lock().unwrap_or_else(|e| e.into_inner()) = Some(calls);
+    }
+
     /// The BSP activation a collision commit with `activate` or `mode:
     /// rebuild` runs (docs/apps/studio/realtime-edits.md, "Collision"). Without
     /// one those commits are refused.
@@ -867,6 +897,7 @@ impl Agent {
         s.advance_live_epoch();
         s.map_epoch = s.live_epoch;
         crate::hot::instances::at_epoch(s.map_epoch);
+        crate::hot::patches::at_epoch(s.map_epoch);
         input::lock(&s.input).clear_routes("checkpoint_restored");
     }
 
@@ -910,6 +941,7 @@ impl Agent {
         s.advance_live_epoch();
         s.map_epoch = s.live_epoch;
         crate::hot::instances::at_epoch(s.map_epoch);
+        crate::hot::patches::at_epoch(s.map_epoch);
         input::lock(&s.input).clear_routes("snapshot_loaded");
         Ok(())
     }
@@ -930,6 +962,8 @@ impl Agent {
         s.live.close_all();
         // Ring files go with the game.
         s.pictures.retain_conns(|_| false);
+        // A recording ends with the game: its encoder closes.
+        s.pictures.stop_recording();
         s.fail_snapshots();
         s.shutdown = true;
         s.paused = None;
@@ -1386,6 +1420,7 @@ impl State {
             if map_changed || rewound {
                 self.map_epoch = self.live_epoch;
                 crate::hot::instances::at_epoch(self.map_epoch);
+                crate::hot::patches::at_epoch(self.map_epoch);
             }
         }
         if map_changed {
@@ -2492,7 +2527,7 @@ mod tick_count_tests {
         l.add(Step::TickSound, 500_000);
         l.add(Step::TickPoses, 500_000);
         l.add(Step::DrawView, 5_000_000);
-        l.begin_frame(t0 + std::time::Duration::from_millis(33));
+        l.begin_frame(t0.checked_add(std::time::Duration::from_millis(33)).unwrap());
         let c = super::frame_counts(&l.rows());
         assert_eq!(c["sim_frame_ns"], 33_000_000.0);
         assert_eq!(c["sim_frame_draw_view_ns"], 5_000_000.0);

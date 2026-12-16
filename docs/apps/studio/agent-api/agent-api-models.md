@@ -51,6 +51,18 @@ several tags is `INVALID_PARAMS` with the candidates.
   the node count; the render model's markers (`mode +0x58`, name and
   node); the object's change-colour count; and for a `weap` its
   `first_person` entries with their `model` and `animations` and paths.
+- `model.parts {tag}`: every drawn part of the object's render model (or
+  of a `mode` named directly), each region's every permutation at its
+  highest-detail section: `region`, `permutation`, `section`, `part`, the
+  part's `kind` (4 is transparent), `indices`, `material`, the material's
+  `shader` and `shader_name`, the shader's `template` (its `stem` path),
+  `first_pass` (`alpha_blend`, `src`, `dst` of the first pass of LOD 0,
+  blends by `D3DBLEND` name, or `null` when the material does not
+  resolve, with `error`), and `preview`: `opaque` (model.render draws it
+  solid), `transparent` (the geometry's own transparent part, left out) or
+  `see_through` (a shader that blends its first pass or has a transparent
+  template, left out). It names the part a preview draws as a slab
+  (`preview::parts`, `ShaderFacts` in `native_view/preview.rs`).
 - `model.collision_from_render {render, target?, materials?}`: replace
   a collision BSP with polygons made from the current mesh of a render
   section. Open both with `geometry.open` and pass their target ids
@@ -150,11 +162,18 @@ several tags is `INVALID_PARAMS` with the candidates.
   for the weapon's class and type, or the weapon names no class;
   `data.label` is the label asked for) and `pose_fails` (the clip does not
   pose the biped).
+
   When no bitmap name identifies a material's base map, the preview takes
   the diffuse texture bound at stage zero of the shader's first LOD, with
   its image index, skipping engine default bitmaps and palettised bump
   maps (`bound_base_map` in `native_view/preview.rs`). A material with no
-  base map the renderer decodes is drawn grey (`untextured` in the piece). The answer gives `covered`, how many
+  base map the renderer decodes is drawn grey (`untextured` in the piece).
+  A part whose shader blends its surface over what is behind it (the first
+  pass of its first LOD additive or alpha blended: a shield, a glow), or
+  whose template is filed under `shaders\shader_templates\transparent\`
+  (a plasma shield), is left out like the geometry's own transparent
+  parts, rather than drawn solid; a model of only such parts draws them (`ShaderFacts::see_through` in
+  `native_view/preview.rs`). The answer gives `covered`, how many
   pixels differ from the background, and `notes`; a first-person picture
   with nothing in view says so.
 - `model.check {tag, variant?}`: the content's findings. A standalone
@@ -182,6 +201,24 @@ several tags is `INVALID_PARAMS` with the candidates.
   honor an existing region's [hidden permutation](../../../formats/tags/objects.md).
   Named choices still require a section.
 
+  Canonical world and first-person render models also require at most
+  `tags::model::NATIVE_OBJECT_REGION_LIMIT` regions (16), the capacity of
+  the native object's permutation state. `native_region_limit` is an error
+  even when the larger model is structurally valid and the inspector can
+  render it. The model decoder and inspector retain their decoding budgets;
+  world model node counts retain their dynamic pose storage.
+
+  Models referenced by weapon `first_person` entries or player-representation
+  hands require at most `tags::model::NATIVE_FIRST_PERSON_NODE_LIMIT` nodes
+  (64), the capacity of the native first-person matrix and pose banks.
+  The check follows root aliases and recognizes standalone models used in
+  those roles. A 122-node world body remains valid; a 65-node first-person
+  rig produces `native_first_person_node_limit` with `path: nodes`.
+
+  Selected first-person animation graphs have the same limit: a 64-node model with a
+  65-node `jmad` still overflows the pose banks and produces the error on
+  the graph. Body/world animation graphs retain their dynamic node storage.
+
   | Code | Severity | Finding |
   |---|---|---|
   | `no_first_person` | error | the `weap` has no `first_person` entry (`path: first_person`): the first-person view has no weapon model |
@@ -195,6 +232,8 @@ several tags is `INVALID_PARAMS` with the candidates.
   | `variant_missing` | error | the variant asked for, or the object's `default_variant`, is not in the `hlmt` |
   | `no_sections` | error, warning | a permutation the variant picks has no section in the render model (`path` on the `hlmt`), or a render-model region has none at all |
   | `node_count_mismatch` | error | the `hlmt` and its `mode` disagree on the node count |
+  | `native_region_limit` | error | a standalone, world or first-person `mode` exceeds the native object's 16-region permutation state (`path: regions`); `check.run` prefixes the code with `model.` |
+  | `native_first_person_node_limit` | error | a weapon first-person/player-hands `mode` or selected first-person `jmad` exceeds the 64-node first-person matrix/pose banks (`path: nodes`); world model poses use dynamic storage |
   | `missing_marker` | error, warning | a barrel's `optional_barrel_marker_name` the weapon's model lacks; a player unit's `right_hand_node` its model lacks |
   | `untextured` | warning | materials with no decodable base map |
   | `model_fails`, `render_model_unreadable`, `model_invalid`, `unreadable` | error | the model, its geometry or the tag does not read |

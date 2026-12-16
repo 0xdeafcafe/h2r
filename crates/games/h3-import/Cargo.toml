@@ -23,6 +23,8 @@ xiso.workspace = true
 timeline = { path = "../../runtime/timeline" }
 workspace = { path = "../../tools/workspace" }
 sky-clouds = { path = "../../platform/sky-clouds" }
+# A Halo 3 level's authored world (`[world]`, h3_store_level.rs).
+sky-light = { path = "../../platform/sky-light" }
 h1-assets = { path = "../h1-assets" }
 h1-import = { path = "../h1-import" }
 h1-objects = { path = "../h1-objects" }
@@ -31,13 +33,18 @@ h3-map = { path = "../h3-map" }
 h3-tags.workspace = true
 h3-assets = { path = "../h3-assets" }
 h3-convert = { path = "../h3-convert" }
+tag-writers.workspace = true
 
 [dev-dependencies]
 h1-convert = { path = "../h1-convert" }
 h1-map = { path = "../h1-map" }
 h1-campaign = { path = "../h1-campaign" }
 tag-defs-data.workspace = true
+h1-game.workspace = true
+h2-game.workspace = true
+h3-game.workspace = true
 tempfile = "3"
+content-hash.workspace = true
 
 [lints]
 workspace = true

@@ -78,7 +78,7 @@ pub fn bsp<R: Read + Seek>(
         palettes: lightmap_palettes,
         failed_sections,
         ..
-    } = load::load_world(map, &mut raw, index).map_err(|e| e.to_string())?;
+    } = load::load_world(map, &mut raw, index, None).map_err(|e| e.to_string())?;
     files = raw.0;
 
     let mut lightmaps = HashMap::new();
@@ -183,7 +183,7 @@ pub fn bsp<R: Read + Seek>(
 
     // The fog layer, over the draws as they were before the layer-3 filter.
     let fog = crate::native_fog_glue::load(map, &mut files, &shaders, &stage_world, &lightmaps, &mut stage_images, &mut decoder);
-    let drawn: HashSet<(Owner, u8)> = fog.parts.iter().map(|(k, _)| *k).collect();
+    let drawn: HashSet<(Owner, u32)> = fog.parts.iter().map(|(k, _)| *k).collect();
     for d in &stage_world.draws {
         if drawn.contains(&(d.owner, d.part)) {
             continue;

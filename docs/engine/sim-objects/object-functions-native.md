@@ -37,18 +37,22 @@ sequenceDiagram
 | Decode | `Export::read` hands a marked export's whole data (at most `MAX_DATA`) to `Natives::decode`; the first decoder that claims the bytes by content returns an `Arc<dyn NativeFunction>` | once per definition per map |
 | Evaluate | `Eval::value_at` calls `native_export` for an export whose `native` is `Some` | one `Option` test per export for everything else |
 | Host | `NativeCall`: `tick` (`game_time +8`), `import(i)` (export `i`'s `+4` name through `0x00108d90`, 0 for an unknown name), `export(i)` (export `i` evaluated, inside the depth guard), `state`/`set_state` (one `native::State` per handle in `Library.states`) | per call |
+| Every tick | a function whose `every_tick` is true is remembered by handle once it answers (`Library.ticking`); `Library::tick`, called by `engine::sim_objects::functions::library::tick` from the tick driver's close (`sim_bridge::tick::WorldSeam::enter`, row `RECORD_AFTER`), evaluates those objects; one that no longer answers leaves the set | one empty-set test a tick; one pass a tick per such object |
 
 An export's import (`+4`) and turn-off name go through the type handlers
 only (`0x00108d90`, from `0x000ba8c0` and `0x000baac7`), so a Halo
 2-shaped function cannot read another export as its input. A carried
 function reads an ordinary input export through `import(i)` and a vehicle
 input export, which another native function answers, through `export(i)`.
-| Every tick | a function whose `every_tick` is true is remembered by handle once it answers (`Library.ticking`); `Library::tick`, called by `engine::sim_objects::functions::arm::tick` from the tick driver's close (`sim_bridge::tick::WorldSeam::enter`, row `RECORD_AFTER`), evaluates those objects; one that no longer answers leaves the set | one empty-set test a tick; one pass a tick per such object |
 
-The shadow arm (`engine::sim_objects::functions::arm`) answers a call the
-native evaluator routed through a native export (`Library::native_answered`)
-and never audits it: the lifted body reads bits 0 to 3 of the flags only and
-evaluates the header's unknown type to 0.
+In play the typed `bab40` (`sim_objects::functions::values::value`, entry
+`sim_bridge::sim_function_values`) walks the exports itself. For an export
+with flag bit 31 it asks the library (`NativeExports`,
+`engine::sim_objects::functions::library::native_export`) in place of the
+guest call of `0x000ba8c0`, whose Halo 2 header would evaluate to 0. A
+native export the library declines (a float environment off the game's, a
+fault, a recursion past 16) is a gap that logs once, and `ba8c0` answers it
+from the header.
 
 ## Halo 1
 

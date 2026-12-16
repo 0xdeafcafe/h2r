@@ -181,7 +181,7 @@ fn current() -> Option<Arc<Shared>> {
 }
 
 /// The feature. `hle`: the Live client, for the session's `rules` field;
-/// `scripts`: the game-variant store and the Live fetch behind the runtime.
+/// `scripts`: the game-variant store behind the runtime.
 pub struct Rules {
     pub shared: Arc<Shared>,
     pub hle: Option<Arc<live_hle::Hle>>,
@@ -189,19 +189,6 @@ pub struct Rules {
     /// The VFS the loaded map's sound tags are read through
     /// ([`super::world::audio::activate`]).
     pub vfs: Option<Arc<std::sync::Mutex<vfs::Vfs>>>,
-}
-
-/// The record's script prefix when its blob is neither built in nor on
-/// this machine: the one a host's start must fetch first.
-pub fn to_fetch(m: &dyn GuestMemory, scripts: &crate::game_variants::GameScripts) -> Option<[u8; 8]> {
-    let block = super::guest::block(m).ok().flatten()?;
-    let script = variants::ext::Ext::in_effect(&block).script;
-    if script.mode != variants::ext::Mode::Rules {
-        return None;
-    }
-    let p = script.prefix;
-    let built = runtime::compiled_in(p).is_some();
-    (!built && scripts.local(p).is_none()).then_some(p)
 }
 
 fn manifest() -> hooks::Manifest {
@@ -270,7 +257,6 @@ impl hooks::Feature for Rules {
         )?;
         let s = Arc::clone(&self.shared);
         let hle = self.hle.clone();
-        let scripts = Arc::clone(&self.scripts);
         let vfs = self.vfs.clone();
         b.game().on_start("start the game's rules script", move |o| {
             runtimes().active = Arc::downgrade(&s);
@@ -280,26 +266,6 @@ impl hooks::Feature for Rules {
             if let Some(vfs) = &vfs {
                 let loaded = super::world::audio::loaded(&o.guest());
                 super::world::audio::activate(vfs, loaded);
-            }
-            // A host (or a game alone) whose record names a script that is
-            // not on this machine fetches it from Live first, with no guest
-            // memory held and a bounded wait; the start below then finds it
-            // in the store or refuses with the fetch's reason.
-            let fetch = {
-                let mem = o.guest();
-                let m: &dyn GuestMemory = &*mem;
-                let read = ReadGm(m);
-                let session = crate::coop_probe::read_session(&read);
-                let class = session
-                    .as_ref()
-                    .and_then(|s| read.u32(s.addr.wrapping_add(variant_ext::SESSION_NETWORK_CLASS)));
-                let part = variant_ext::part(session.as_ref().zip(class));
-                matches!(part, Part::Alone | Part::LiveHost)
-                    .then(|| to_fetch(m, &scripts))
-                    .flatten()
-            };
-            if let Some(p) = fetch {
-                scripts.prefetch(p, crate::game_variants::START_WAIT);
             }
             let mem = o.guest();
             let m: &dyn GuestMemory = &*mem;
@@ -599,7 +565,7 @@ pub fn install(
     seed: crate::match_seed::MatchSeed,
     vfs: Option<Arc<std::sync::Mutex<vfs::Vfs>>>,
 ) -> anyhow::Result<bool> {
-    let scripts = Arc::new(crate::game_variants::GameScripts::in_game(hle.clone()));
+    let scripts = Arc::new(crate::game_variants::GameScripts::in_game());
     let shared = Arc::new(Shared::new(
         Runtime::in_game(Arc::clone(&scripts)).with_film(film).with_seed(seed),
     ));
@@ -657,6 +623,13 @@ pub fn bounces(
         }
         rt.physics(m, physics);
         rt.bounces(m, awards);
+    }
+}
+
+/// The private expedition awards Merit through the normal authority queue.
+pub fn bank_merit(player: u8, delta: i32) {
+    if let Some(shared) = current() {
+        shared.lock().bank_merit(player, delta);
     }
 }
 
@@ -775,7 +748,7 @@ impl agent::rules::Source for AgentSource {
 #[test]
 fn planning_registry_does_not_claim_the_running_rules() {
     let instance = || {
-        let scripts = Arc::new(crate::game_variants::GameScripts::in_game(None));
+        let scripts = Arc::new(crate::game_variants::GameScripts::in_game());
         Arc::new(Shared::new(Runtime::in_game(scripts)))
     };
     let mut runs = Runtimes::new();

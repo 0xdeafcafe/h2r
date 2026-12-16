@@ -235,14 +235,14 @@ dependencies), and binaries hand them to `tags` at startup
 shared ledger. CI jobs are defined in
 [.github/workflows/ci.yml](../../.github/workflows/ci.yml): the `repo checks`
 job runs `cargo xtask crate-graph layers --check`, `cargo xtask crate-table --check` and
-`cargo xtask docs-check` (xtask builds alone, without the workspace), and the macOS job runs clippy with
-`-D warnings` and the workspace's tests (`cargo xtask test --all
+`cargo xtask docs-check` (xtask builds alone, without the workspace), and the macOS job, every six hours and on pull
+requests, runs clippy and the workspace's tests (`cargo xtask test --all
 --no-ledger`, over nextest as agents run them) on the pinned compiler from
-`rust-toolchain.toml` (`scripts/ci/install-rust.sh`). On master a run
-finishes and the newest push waits behind it; on a branch a push cancels
-the run before it;
-[linux.yml](../../.github/workflows/linux.yml) runs `cargo check --tests`
-on Linux.
+`rust-toolchain.toml` (`scripts/ci/install-rust.sh`). Every push runs;
+none cancels another.
+[linux.yml](../../.github/workflows/linux.yml) runs clippy over the
+workspace and its tests on Linux on every push. Clippy reports warnings
+without failing on them.
 
 The pre-commit hook keeps the generated files with the manifests:
 

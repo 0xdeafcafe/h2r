@@ -1,0 +1,15 @@
+[package]
+format = 1
+id = "campaign-evolved"
+name = "Campaign Evolved — weapons and player"
+description = "Campaign Evolved assault rifle, magnum, shotgun, sniper, player and hands imported from your installation into the shared tag repository. Source geometry, diffuse textures and Blam animation graphs use the host renderer. Weapon mechanics, Unreal shader effects, collision, damage, audio and HUD retain declared host or unconverted routes. Vehicles and enemies are not included."
+
+[credit]
+authors = ["Alexander Forbes-Reed"]
+
+# The sandbox is offered after its player tags have been imported into the
+# store. Import reads the owner's installation; this package carries no game
+# assets and declares no automatic conversion recipe.
+[[item]]
+kind = "sandbox"
+source = "sandboxes/campaign-evolved.sandbox.yaml"

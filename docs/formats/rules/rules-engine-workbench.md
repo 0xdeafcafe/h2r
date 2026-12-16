@@ -11,13 +11,13 @@ Code and evidence labels are those of the parent page and [docs-style.md](../../
 its pure half in `web/src/lib/rules.ts`) is where a script is written,
 checked, tested and saved on the web (Studio's Game type script window
 is the desktop editor, over the same `rules::ide` and workbench). The browser runs
-no compiler: Live's [Rules scripts](../../live/live-server/api/live-api-content.md#rules-scripts)
+no compiler: Live's [game type routes](../../live/live-server/api/live-api-rules.md#game-types)
 routes call `rules::workbench` in both homes.
 
 The **Workbench** tab is one screen. The editor is on the left with the
-check beside it (Problems, What a map needs, Budget, Capabilities); under them the test
+check beside it (Problems, What a map needs, Budget, Settings, Presets, Capabilities); under them the test
 (generated matches and their summary) sits beside one match's results.
-Under 1100 px the parts stack in that order. The page's other tabs are **My Scripts** and **My
+Under 1100 px the parts stack in that order. The page's other tab is **My
 Game Types**. The layout, its states and its copy are described in
 [web-app.md, "Game type scripts"](../../live/web/web-app-pages.md#game-type-scripts).
 
@@ -49,10 +49,10 @@ Game Types**. The layout, its states and its copy are described in
   (Ctrl/Cmd+Shift+O), semantic tokens, Format Document (Shift+Alt+F),
   quick fixes (Ctrl/Cmd+., the `actions` op over the selection) and
   rename (F2, the `rename` op; a refused name shows the server's reason)
-  ask Live's `POST /v1/rules/ide` (`{source, op, line, character}`,
+  ask Live's `POST /v1/game-types/ide` (`{source, op, line, character}`,
   0-based line, UTF-16 character, with `end_line` and `end_character`
   for `actions` and `new_name` for `rename`; LSP field names back) and
-  `GET /v1/rules/ide/legend`; each op waits for typing to pause, a newer
+  `GET /v1/game-types/ide/legend`; each op waits for typing to pause, a newer
   request cancels the older one, and answers are kept per model version
   (a rename is never kept; `web/src/lib/rulesIde.ts`, the pure half). A built-in opens read-only
   until **Use as start**. The **Insert** buttons above the editor open a
@@ -147,29 +147,35 @@ Game Types**. The layout, its states and its copy are described in
   after the checked script's hash or the setup changes; a match opened
   with **Edit this match** runs through `workbench::run` when it
   changes.
-- **Editor.** `POST /v1/rules/ide` answers one editor request (complete,
+- **Editor.** `POST /v1/game-types/ide` answers one editor request (complete,
   hover, signature, definition, references, tokens, symbols, format or
   diagnostics) from `rules::ide`, in LSP's field names, so the page's
   editor needs no language server of its own ("Language intelligence"
   under "Tooling").
-- **Save.** A signed-in account saves a script that checks clean (it
-  verifies and fits the tick budget and the IR cap); Live keeps its
-  source under the IR hash and compiles it again to serve the blob.
-- **Game variants.** **Make a game variant** turns the current script
-  into a game variant: a name, a description, a visibility and a value
-  for each option the script declares (the check report lists them),
-  over the stock record of the script's type
-  (`hopper::variant::VariantRecord::stock`). The record's block gets mode
-  2, the IR's hash prefix and the options packed in declaration order
-  (`game_variants::pack_options`). **Download** asks Live's
-  `POST /v1/variants/bundle` for the `.h2variant` file and works signed
-  out; **Publish** posts it to the account's game variants
-  ([live-api.md](../../live/live-server/api/live-api-content.md#game-variants)). The **My Game
-  Types** tab lists them beside My Scripts, and a player's page lists
-  their public ones; each has a page (`statsPath("/variants/:id")`) with
-  its settings, its script (opened read-only here) and the file.
+- **Save.** A signed-in account publishes a script that checks clean (it
+  verifies and fits the tick budget and the IR cap) as a game type,
+  public or unlisted: `POST /v1/game-types`. Live keeps its source under
+  the IR hash and compiles it again to serve the blob. The IR leaves the
+  presets out, so its author saving it again with other presets or
+  another visibility publishes that under the same hash
+  ([live-api-rules.md](../../live/live-server/api/live-api-rules.md#game-types)).
+- **Presets.** A game type's variants are its `preset` blocks
+  ([rules-presets.md](rules-presets.md)). **Add a preset** names one,
+  gives it an about and a value for each option the script declares
+  (the check report lists them), and writes its block into the source
+  (`web/src/lib/gameTypes.ts`: `renderPreset` and `splicePreset`, as
+  `rules::preset::render` and `splice` do); the check then reads it.
+  The Presets panel lists the file's presets, each with its
+  `.h2variant`: the published game type's
+  `/v1/game-types/{hash}/presets/{name}/h2variant` while the editor
+  holds what was published, else `POST /v1/game-types/h2variant` of the
+  source, which works signed out. The **My Game Types** tab lists the
+  account's game types (unlisted ones too) with their presets, and a
+  player's page lists their public ones; each has a page
+  (`statsPath("/game-types/:hash")`) with each preset's settings and
+  file, and its script (opened read-only here).
 - **Drafts.** The page keeps the source, the generator's setup and the
   match edited by hand in `localStorage`, and starts from a blank starter, an engine port
   (`builtin::ALL`), an example (`builtin::examples`, marked "example")
-  or one of the player's saved scripts. `GET /v1/rules/builtin` lists
+  or one of the player's game types. `GET /v1/game-types/builtin` lists
   the ports and then the examples.

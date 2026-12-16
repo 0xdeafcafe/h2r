@@ -60,7 +60,7 @@ const STOP: &[&str] = &[
 
 const SEARCH: MethodDef = def(
     m::TAG_SEARCH,
-    "Find tags by plain words across every game Studio holds: the open level's tags, every mounted map's and the tags tree with its imported Halo 1 (halo1\\) and Halo 3 (halo3\\) tags and every converted level's, best first. `query` is words: game words (`halo 3`, `h3`, `halo 1`, `ce`, `halo 2`) pick the game, type words (biped, weapon, vehicle, scenery, equipment, machine, sound, bitmap, shader, model, effect) the group, and the rest must each match the tag's name or path (a plural matches its singular; numbers and words like place, some, around are ignored). `game` and `type` (a group such as bipd, or a type word) say the same as params. `placeable` keeps only tags the open level places now. Each hit: `tag` (tag:<group>:<path>, what place.scatter's item.tag, drop.apply and doc.open take), `game`, `maps` holding it (`here`: the open level does), and `palette` ({block, index}: the palette entry that places it here; null: this level cannot place it yet), `availability` (in_scenario, available: a Halo 2 map holds it and tag.take's preflight counts what it brings, check_required: a converted level holds it, blocked) with its `reason`, and `provenance` ({game, map, source, variant, converter}) of the converted levels holding it. A converted tag cannot be written into a Halo 2 package yet. Reads only",
+    "Find tags by plain words across every game ick holds: the open level's tags, every mounted map's and the tags tree with its imported Halo 1 (halo1\\) and Halo 3 (halo3\\) tags and every converted level's, best first. `query` is words: game words (`halo 3`, `h3`, `halo 1`, `ce`, `halo 2`) pick the game, type words (biped, weapon, vehicle, scenery, equipment, machine, sound, bitmap, shader, model, effect) the group, and the rest must each match the tag's name or path (a plural matches its singular; numbers and words like place, some, around are ignored). `game` and `type` (a group such as bipd, or a type word) say the same as params. `placeable` keeps only tags the open level places now. Each hit: `tag` (tag:<group>:<path>, what place.scatter's item.tag, drop.apply and doc.open take), `game`, `maps` holding it (`here`: the open level does), and `palette` ({block, index}: the palette entry that places it here; null: this level cannot place it yet), `availability` (in_scenario, available: a Halo 2 map holds it and tag.take's preflight counts what it brings, check_required: a converted level holds it, blocked) with its `reason`, and `provenance` ({game, map, source, variant, converter}) of the converted levels holding it. A converted tag cannot be written into a Halo 2 package yet. Reads only",
     r#"{"query":"string","game?":"halo1|halo2|halo3","type?":"string","placeable?":"boolean","limit?":"integer (default 10, at most 50)"}"#,
     r#"{"query":"string","game":"string|null","types":"[string]","terms":"[string]","total":"integer","hits":"[{tag,group,path,name,game,maps:[string],map_count,here,palette:{block,index}|null,availability,reason,provenance:[{game,map,source,variant,converter}],score}]","problems":"[string]"}"#,
     r#"{"query":"blaster"}"#,
@@ -83,17 +83,14 @@ impl Provider for TagSearch {
     }
 }
 
-/// The game a tag path is from: the importers keep Halo 1's and Halo 3's
-/// tags under `halo1\` and `halo3\`.
+/// The game a tag path is from: the registered game whose store keys it is
+/// under (`game_registry::Store::key_prefix`, `halo1\`; either slash), else
+/// the host's. Empty with no game registered.
 pub fn game_of(path: &str) -> &'static str {
-    let p = path.to_ascii_lowercase();
-    if p.starts_with("halo3\\") || p.starts_with("halo3/") {
-        "halo3"
-    } else if p.starts_with("halo1\\") || p.starts_with("halo1/") {
-        "halo1"
-    } else {
-        "halo2"
-    }
+    let p = path.replace('/', "\\");
+    let under = |prefix: &str| p.get(..prefix.len()).is_some_and(|h| h.eq_ignore_ascii_case(prefix));
+    let game = game_registry::stores().into_iter().find(|(_, s)| under(s.key_prefix)).map(|(g, _)| g).or_else(game_registry::host);
+    game.map_or("", |g| g.key())
 }
 
 /// A query read as words: the game, the groups and the name terms.
@@ -104,20 +101,16 @@ pub struct Wanted {
     pub terms: Vec<String>,
 }
 
+/// The registered game `word` names, by itself or with the word after it
+/// ("halo 3"; `game_registry::of_word`): its key, and whether it took the
+/// next word.
 fn game_word(word: &str, next: Option<&str>) -> Option<(&'static str, bool)> {
-    let game = |n: &str| match n {
-        "1" | "ce" => Some("halo1"),
-        "2" => Some("halo2"),
-        "3" => Some("halo3"),
-        _ => None,
-    };
-    match word {
-        "halo" => next.and_then(game).map(|g| (g, true)),
-        "halo1" | "h1" | "ce" => Some(("halo1", false)),
-        "halo2" | "h2" => Some(("halo2", false)),
-        "halo3" | "h3" => Some(("halo3", false)),
-        _ => None,
+    if let Some(n) = next
+        && let Some(g) = game_registry::of_word(&format!("{word} {n}"))
+    {
+        return Some((g.key(), true));
     }
+    game_registry::of_word(word).map(|g| (g.key(), false))
 }
 
 /// The group a type word (or its plural) means.

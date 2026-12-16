@@ -56,9 +56,10 @@ h2 agent render.parity '{"arm": true}'
 | `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, stalled, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, first_person_visibility_first_mismatch?, dump?, display_frame?, private_frame?}` |
 | `render.census` | read | `{reset?, pages?, top?}`: start again after answering; count reads per 4 KiB page from now on (`true`) or stop (`false`); at most `top` pages (default 16) | `{frames, reads, per_frame, off_thread, live_reads, rows: [{step, region, reads, bytes, per_frame}], pages_armed, pages?: [{page, region, reads}]}` |
 | `render.object` | read | `{id, view?}`: an id as `world.object` takes it, or a bare `0x` handle | `{id, handle, frame, tick, view, outcome, stopped_at?, reason?, stages}` |
-| `render.particles` | read | `{filter?, limit?}`: a case-insensitive substring of the `prt3` path; at most `limit` systems (default 50) | `{total, systems: [{index, prt3?, datum, template, blend, live, births, drawn, stage?, skipped?, invisible, size, alpha, colour, age, normalized_age, bbox, nearest?}]}` |
+| `render.particles` | read | `{filter?, limit?, sprites?}`: a case-insensitive substring of the `prt3` path; at most `limit` systems (default 50); `sprites: true` adds each system's sheet and sprite table with each window's edges | `{total, systems: [{index, prt3?, datum, template, blend, live, births, drawn, stage?, skipped?, invisible, size, alpha, colour, age, normalized_age, bbox, nearest?, origin?, behind_surface?, sheet?, flags?, sequence?, sprites?}], surface_parts?}` |
 | `render.sun_tiles` | read | `{png?}`: also write each tile's atlas region as a PNG | `{frame, atlas_edge, tiles: [{id, handle, definition, rect, sphere, towards_light, strength, redrawn, mesh?: {triangles, bounds, longest_edge, far_vertices, dropped_far_triangles}, path?}]}` |
 | `render.pick` | read | `{x, y, unit?, view?, limit?, lights?, transparents?}`: a window point, pixels or `0..1` fractions; `lights: true` also names the dynamic lights that lit it; `transparents: true` also lists the non-opaque structure parts the ray crosses | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, bary?, vertices?, shader?, parts?, id?, handle?, definition?, tested}], lights?: [{n, position, layer, contribution, rgb, source?}], transparents?: [{cluster?, instance?, part, layer, shader?, distance, point, behind_opaque, toggle}], notes?}` |
+| `world.pick` | read | `{x, y, unit?, view?, radius?}`: a window point as `render.pick` takes it; `radius` the window pixels round a light or flare that pick it (12) | `{frame, view, window, origin, direction, hit?, under, notes?}`: each a record `{id, key, kind, label, distance, point, hidden?, bsp?, cluster?, instance?, part?, triangle?, material?, shader?, transparent?, toggle?, handle?, definition?, source?, placement?, owner?, marker?, tested}` |
 | `render.lights.mask` | read | `{n}`: a light's number (`light.skip<N>`) | `{n, position, path, width, height, lit, skipped}`: a PNG, white where light `n` left colour in the next frame that walks |
 | `render.flares` | read | `{view?, lens?}`: a view `0..4`; a substring of the lens tag's name | `{on, frame, array_frame, current_view?, count, query_set, read_set, entries: [{index, view, class, owner, first_person, active, datum, lens?, lens_flags, position, byte, visibility, area, slots: [{set, ended, state, count?}], last_pass?: {frame, stopped?, visibility, own, brightness, reflections: [{index, brightness, radius, colour}], skipped, late_glow}}], passes: [{view, frame, lenses, reflections, late_glows}], dropped?, sky_sun?: {source, live_submits, tag_submits, moved_lights, direction}}`; `sky_sun` says which sun placed the sky's flares: `source` `live` when the sky lights that are the tag's sun were turned to the noted live sun for the submit, else `tag` |
 | `render.first_person` | read | none | `{seen, frame, outcome, detail?, missing?: {model, model_path?, load?}, instances: [{object, definition, definition_path?, model, model_path?, load?: {asked, tried, sends, loaded, pending, failed?, worker, phase?, tag?}, nodes, sections, parts: [{section, part, layer, shader, drawn, why?}], parts_drawn}], layers: [{layer, items}], submitted}` |
@@ -204,8 +205,8 @@ h2 agent render.parity '{"arm": true}'
   game next draws one: `host.step` for one tick, or a resume. The setup is
   pause, fly, `host.step`, `render.capture`.
 
-  Mouse look over a held game reads as unspent motion and keeps turning
-  the camera until the input layer drops it (a second at most).
+  Mouse motion over a held game is unread: it lands as one turn on the
+  game's next pad read, or is dropped once it has waited a second.
 
   Types: `FlycamParams` and `FlycamReply` in `crates/extensions/agent-proto-render/src/render.rs`; the
   method in `crates/extensions/game-render/src/agent_spawn_view.rs`, the
@@ -417,12 +418,19 @@ h2 agent render.parity '{"arm": true}'
   | `age`, `normalized_age` | `{min, max}` seconds, and over lifetime |
   | `bbox` | `[min, max]` corners around the particles' world positions |
   | `nearest` | distance from the main view's camera to the nearest particle; absent with no sealed scene |
+  | `origin` | where the system was born in the world (its effect location's emitter origin, `particle_set::System::born`): the point the draw's side test reads for all of its particles. Absent where the walk gives none (a location riding with the camera, a pogo layer) |
+  | `behind_surface` | particles the main view sees through a surface, a transparent structure part that the list draws before the effects. With an `origin` it is 0 or `live`, as the segment from the eye to the origin crosses one; without, it counts the centres whose segment does. The tested point first moves 0.05 world units towards the eye. Only the opaque depth hides those particles; the rest of `live` are hidden by the surfaces too ([native-particles.md](../../engine/native-render/objects/native-particles.md#surfaces-in-front)). This is the CPU copy of the draw's per-particle side test (`native_render::surface_depth::behind_surface`). Absent when the view gives its particles no surfaces, and for first-person systems |
+  | `surface_parts` (top level) | the transparent structure parts that the main view's particle stage last used as surfaces; absent with Soft Particles off or with no surface before the effects |
+  | `sheet`, `flags`, `sequence` | with `sprites: true`: the sheet's `[width, height]` in texels; the definition's flags in hex (`particle_system`'s `RANDOM_SEQUENCE`, `NO_BLEND`, `FIXED_WINDOW` and the rest); `[first, random pick, sequences]` |
+  | `sprites` | with `sprites: true`: the sprite table in order, each `{sequence, frame, frames, window, registration, texels, edge, edge_alpha, peak}`: its place in the table (`frames` the sequence's own count), `(u0, u1, v0, v1)` and the registration in the sheet's uv, the window in level-0 texels (inclusive), and the largest `max(r, g, b) * a` and alpha on its left, right, top and bottom edges and the largest inside (`native_render::particle_set::sprite_edges`). An edge well above 0 draws the quad's boundary as a hard line |
 
   A range with no value reads 0 to 0. The effect tag a system came from is
   not known to the renderer, so there is no effect path.
 
   ```sh
   h2 agent render.particles '{"filter": "hyperspace_ripple"}'
+  h2 agent render.particles '{"filter": "energy smoke", "sprites": true}'
+  h2 agent render.particles '{"filter": "energy smoke"}'   # behind_surface: particles seen through glass
   ```
 
 - **`render.sun_tiles`.** The object shadows' tiles in the last frame that
@@ -502,8 +510,10 @@ h2 agent render.parity '{"arm": true}'
   `pixels` or `fraction`). The window is the one the UI is drawn at
   (`render.stats`' `ui.output`). `view` is a view key; without it the
   main player view, as `render.object` chooses it. The view is taken to
-  fill the window. The ray is `RenderCamera::ray` through the point of the
-  view's camera, with the display lens the frame draws with, cast at:
+  fill the window. The ray uses `RenderCamera::ray` with the display lens.
+  When an editor moves the private eye between seals, game view zero
+  uses the live position and orientation as the display does. The lens
+  and the list of objects still come from the sealed scene.
 
   | `kind` | Tested against | Fields |
   |---|---|---|
@@ -590,6 +600,40 @@ h2 agent render.parity '{"arm": true}'
   #   "shader":"levels\a30\shaders\wall","parts":[{"layer":3,"part":2,
   #   "toggle":"structure.cluster7.part2"}], ...}
   h2 agent render.toggle '{"name": "structure.cluster7.part2", "on": false}'
+  ```
+- **`world.pick`.** The one thing seen under a point of a view and what is
+  behind it, each a pick record naming its source: what Studio's World
+  hover and click ask ([world-pick.md](../../apps/studio/world-pick.md)).
+  Types and the ordering in `crates/extensions/agent-proto-render/src/world_pick.rs`
+  (`WorldPickParams`, `WorldPick`, `PickRecord`, `PickId`, `compose_picks`);
+  the source is `crates/extensions/game-render/src/world_pick_agent.rs`,
+  registered in the game's `agent_methods.rs` (gpu builds). It reads on
+  the call, nothing per frame.
+
+  | `kind` | From | Source fields |
+  |---|---|---|
+  | `cluster`, `instance` | `render.pick` with `transparents`: a structure hit, or a non-opaque part the ray crosses (`transparent`) | `bsp`, `cluster` or `instance` (placement), `part`, `triangle`, `material`, `shader`, `toggle` |
+  | `water` | the same, for a part the water renderer draws (`render_bridge::native_world::water_parts`) | as above |
+  | `object` | `render.pick`'s sphere hit | `handle`, `definition` |
+  | `light` | an active light of the guest's array whose origin is within `radius` window pixels (`lights_agent::picked_lights`) | `handle`, `definition` (the `ligh`), `source` (`placed`, `object`, `effect`), `placement`, `owner`, `marker` |
+  | `flare` | an active lens flare entry within `radius` (`render.flares`' entries) | `definition` (the lens) |
+  | `decal` | a decal quad of the last sealed frame | `cluster`, `definition` (the bitmap) |
+  | `sky` | nothing seen | `bsp` |
+
+  `hit` is a seen light or flare when there is one (not more than 0.25
+  behind the nearest opaque surface), else the nearest record, else the
+  sky. `under` is the rest, seen ones nearest first, then the `hidden`
+  ones behind the opaque hit. `id` is the record's two-word pick ID
+  (word 0: kind code in bits 24..32, the BSP in 16..24, the part in 0..16;
+  word 1: the owner, a water placement with bit 31 set), the texel layout
+  of an `Rg32Uint` pick target; `key` is the same as
+  `kind:xxxxxxxx:xxxxxxxx`. Effects and particles are not picked.
+
+  ```sh
+  h2 agent world.pick '{"x": 0.5, "y": 0.5}'
+  # hit: {"kind":"light","label":"Light · temple_beam (placed light 3)","key":"light:05000000:e9800005",
+  #   "definition":"levels\a30\lights\temple_beam","source":"placed","placement":3, ...}
+  # under: [{"kind":"cluster","label":"Cluster 4 · bsp 0 · wall shader", ...}]
   ```
 - **`render.flares`.** The lens flare array (`0x0051f40c`,
   [d3d-visibility.md](../../graphics/d3d-visibility.md)): every in-use

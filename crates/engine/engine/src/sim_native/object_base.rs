@@ -1,8 +1,8 @@
 //! Base object function imports. StringIDs, the PRNG parameters and the
 //! normalized random scale belong to the loaded image. The constants here
 //! identify operand locations, so the public source carries no retail IDs.
-//! Never installed: `crate::sim_objects::functions::base` owns the entry;
-//! this stays a test oracle.
+//! Never installed: the typed entry `sim_bridge::sim_type_imports_a` owns
+//! the entry; this stays a test oracle.
 use super::*;
 use guest_layout::points::{OBJECTS, TAG_ENTRIES};
 use crate::function_eval::constant::ONE;

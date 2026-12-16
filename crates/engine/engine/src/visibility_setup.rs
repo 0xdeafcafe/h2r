@@ -309,6 +309,19 @@ pub fn locate(m: &dyn GuestMemory, p: [f32; 3]) -> Result<(u32, u16), Refusal> {
         return Ok((u32::MAX, u16::MAX));
     }
     let bsp = m.u32(guest::COLLISION_BSP)?;
+    // A wide BSP's guest header is empty (docs/engine/wide-geometry.md,
+    // "What reads the emptied collision"): walk the installed level's BSP,
+    // as entry A's wide arm does. A walk it bails is the guest's to run.
+    if let Some((_, wide)) = sim_collision::wide_level::named(bsp) {
+        let leaf = wide.point_to_leaf(0, p.map(f32::to_bits)).map_err(|_| Refusal::Walk)?;
+        if leaf == sim_collision::bsp::NONE {
+            return Ok((u32::MAX, u16::MAX));
+        }
+        let structure = m.u32(guest::STRUCTURE)?;
+        let leaves = m.u32(structure.wrapping_add(0x30))?;
+        let cluster = m.u16(leaves.wrapping_add(8 * leaf))?;
+        return Ok((leaf, cluster));
+    }
     let nodes = m.u32(bsp.wrapping_add(4))?;
     let planes = m.u32(bsp.wrapping_add(0xc))?;
     let mut child = 0u32;

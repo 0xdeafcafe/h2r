@@ -21,7 +21,7 @@ const LOCAL_LOD_SCALE: u32 = 0x0044_ae90;
 const OBJECT_LOD_SCALE: u32 = 0x0045_e384;
 pub(in crate::native_scene_lists) const HIGHEST_LOD: u8 = 5;
 const ABSENT: u8 = u8::MAX;
-const REGION_LIMIT: usize = 16;
+const REGION_LIMIT: usize = tags::model::NATIVE_OBJECT_REGION_LIMIT;
 
 #[derive(Default)]
 pub(super) struct Prepared {
@@ -111,7 +111,13 @@ pub(super) fn prepare_with_own_body(
         // at 4 (`0x0004be58`) and sets the record's draw flag. The frame
         // path takes the answer the sim published with the object
         // (`ObjectRecord::extra_resident`, the same lookup).
+        // The native renderer holds a mounted model's PRT stream itself
+        // (`tags::model::PrtGeometry`), so with mounted geometry the block
+        // is resident whenever the model has one: the guest's cache, which
+        // this path never fills, is not asked.
+        let mounted_prt = scene.geometry.is_some() && m.i32(at(tag(m, scene.tags, datum)?, 0x74)?)? > 0;
         let resident = match scene.published {
+            _ if mounted_prt => true,
             Some(published) => published
                 .get(handle)
                 .ok_or(Refusal::Lighting(LightingRefusal::Unpublished { object: handle }))?
@@ -238,6 +244,7 @@ pub(super) fn prepare_with_own_body(
                 index: i,
                 selector,
                 object_regions,
+                prt: prepared.effect_flags & 0x40 != 0,
             },
             &mut current,
         )? {
@@ -269,6 +276,9 @@ struct Slot {
     /// The regions take the object's permutations though the slot is a
     /// first-person row (the VR own body).
     object_regions: bool,
+    /// The record's effect bit 6: the model's PRT block is resident, and
+    /// the setup builds the object's PRT entry after its palette.
+    prt: bool,
 }
 
 fn prepare_model(
@@ -295,6 +305,7 @@ fn prepare_model(
         index,
         selector,
         object_regions,
+        prt,
     } = slot;
     let node_maps = match scene.geometry {
         Some(geometry) => Some(geometry.node_maps(model_datum).ok_or(Refusal::ObjectModel(
@@ -415,6 +426,13 @@ fn prepare_model(
             )?
         };
         palette::fill(m, model, chosen, &selected.sections, pose, offset, count, node_maps)?;
+        // `0x0004b99b`..`0x0004b9ff`: with the PRT block resident the
+        // object's PRT entry is built over the palette just filled; a pool
+        // without room for its coefficients drops the model from the view
+        // (`0x0004ba6f`), as a full palette does.
+        if prt && !first_person && !prt_entry(m, owner, model, model_datum, chosen, offset, &selected.sections, node_maps)? {
+            return Ok(None);
+        }
         // A player can change the unit's colours without a colour function
         // on the tag. The private first-person record must follow that unit,
         // including when it reuses a previously published lighting record.
@@ -1003,5 +1021,59 @@ mod tests {
         let pick = |capped| choose_lod(&mem, SceneView::Guest, BODY, HLMT, 0.0, ABSENT, LodDetail::Retail, capped).unwrap();
         assert_eq!(pick(false), 5);
         assert_eq!(pick(true), 4);
+    }
+}
+
+/// The x87 control word and MXCSR the object setup runs under.
+const SETUP_FPU: engine::light_constants::Fpu = engine::light_constants::Fpu { mxcsr: 0x1f80, x87_control: 0x027f };
+
+/// A mounted model's node maps as `0x00023600` reads the guest's: the
+/// map's entry `which` of section `index`. A map shorter than that is
+/// refused, as the guest would read past it.
+struct MountedMaps<'a>(&'a [Vec<u8>]);
+
+impl engine::render::prt::NodeMaps for MountedMaps<'_> {
+    fn node(&self, _m: &dyn GuestMemory, _section: u32, index: u8, which: u32) -> std::result::Result<Option<u8>, engine::light_constants::Error> {
+        let map = self.0.get(usize::from(index)).ok_or(engine::light_constants::Error::Data)?;
+        map.get(which as usize).copied().map(Some).ok_or(engine::light_constants::Error::Data)
+    }
+}
+
+/// `0x0004b9a4`..`0x0004b9f6`: the call of `0x00023690` (the PRT block
+/// `[model +0x78]`, the chosen detail step, the object, its node block at
+/// the palette's `offset`, the regions and their sections, the model
+/// datum), ported in `engine::render::prt::build`. False when the pool
+/// has no room for the coefficients. Without mounted node maps the
+/// guest's are read: the palette's fill has found every section resident.
+#[allow(clippy::too_many_arguments)]
+fn prt_entry(
+    m: &mut Staged<'_>, owner: u32, model: u32, model_datum: u32, step: u8, offset: u32,
+    sections: &[u8], node_maps: Option<&[Vec<u8>]>,
+) -> Result<bool> {
+    use engine::render::prt::{Built, Call, GuestMaps, NodeMaps, POOL, build};
+    let call = Call {
+        prt: m.u32(at(model, 0x78)?)?,
+        step: u32::from(step),
+        object: owner,
+        palette: POOL.wrapping_add(offset & 0x0fff_ffff),
+        regions: sections.len() as u32,
+        model: model_datum,
+    };
+    let mounted;
+    let guest;
+    let maps: &dyn NodeMaps = match node_maps {
+        Some(maps) => {
+            mounted = MountedMaps(maps);
+            &mounted
+        }
+        None => {
+            guest = GuestMaps(&|_| true);
+            &guest
+        }
+    };
+    match build(m, SETUP_FPU, &call, sections, maps) {
+        Ok(Built::Made) => Ok(true),
+        Ok(Built::PoolFull) => Ok(false),
+        Err(_) => Err(Refusal::ObjectModel(ObjectModelRefusal::Prt { object: owner, model: model_datum })),
     }
 }

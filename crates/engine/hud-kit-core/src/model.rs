@@ -819,8 +819,8 @@ pub trait Describe {
     }
     /// The split-screen modes in which the HUD draws only some of its
     /// widgets, by design: the `modes` check does not call such a block
-    /// "drawn in part" there (the Firefight block keeps its lives line and
-    /// pips in a quarter screen, one line lower).
+    /// "drawn in part" there (the Firefight block draws no round words in a
+    /// quarter screen).
     fn partial_modes(&self) -> &'static [Mode] {
         &[]
     }
@@ -830,6 +830,13 @@ pub trait Describe {
     /// cannot be clear of it; the prompt text is left-justified and short).
     fn over_prompt_modes(&self) -> &'static [Mode] {
         &[]
+    }
+    /// The HUD sits over Halo 2's score plate at the frame's bottom right
+    /// ([`crate::plate`]): the `retail` check holds its elements off the
+    /// plate's widgets, the second score row and the time left included, and
+    /// the preview draws the plate under it.
+    fn over_plate(&self) -> bool {
+        false
     }
     /// The sample poses of the HUD's world marks in the state `state`,
     /// for the preview and the checks: world units in a scene of the

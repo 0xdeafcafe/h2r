@@ -30,13 +30,16 @@ pub struct MapFacts {
 }
 
 impl App {
-    /// The open level's card: its package's when it has one, else the
-    /// source's.
+    /// The open level's card: its package's when it has one, a store
+    /// level's (a converted Halo 1 or Halo 3 level, `App::store_level_card`),
+    /// else the source's.
     pub fn level_card(&self) -> Option<&Card> {
         let name = self.loaded_map()?;
+        let store = self.store_card.as_ref().filter(|_| self.store_loaded.as_deref() == Some(name));
         self.session
             .package_dir()
             .and_then(|dir| self.pkg_cards.get(dir))
+            .or(store)
             .or_else(|| self.halo2_card(name))
     }
 
@@ -62,5 +65,137 @@ impl App {
             checksum: header.checksum,
             game_types,
         })
+    }
+}
+
+/// What the Outliner's level card counts of the open level. The BSPs and
+/// faces come from the area list the toolbar reads each frame
+/// ([`App::level_outline`]); the size, scripts and cutscenes read more, so
+/// only the open details ask for them ([`App::level_counts`]). `None` is a
+/// count not read.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LevelCounts {
+    pub bsps: usize,
+    pub faces: usize,
+    /// Width, depth and height of every BSP's bounds, world units.
+    pub size: Option<[f32; 3]>,
+    pub scripts: Option<usize>,
+    pub cinematics: Option<usize>,
+}
+
+impl App {
+    /// The BSP and face counts alone: cheap enough for the card's summary.
+    pub fn level_outline(&mut self) -> LevelCounts {
+        let groups = self.bsp_groups();
+        LevelCounts { bsps: groups.len(), faces: groups.iter().map(|g| g.faces()).sum(), ..LevelCounts::default() }
+    }
+
+    /// Every count of the level card's details. Reads every cluster's
+    /// triangles, the scripts and the cutscenes, so it is for the open
+    /// details, not every frame of the card.
+    pub fn level_counts(&mut self) -> LevelCounts {
+        self.sync_cinematics();
+        let mut counts = self.level_outline();
+        let mut bounds = scenario_edit::geometry::Bounds::EMPTY;
+        for geom in self.bsp_geoms().iter().filter(|g| !g.is_empty()) {
+            bounds.add(geom.min);
+            bounds.add(geom.max);
+        }
+        counts.size = (!bounds.is_empty()).then(|| std::array::from_fn(|i| bounds.max[i] - bounds.min[i]));
+        counts.scripts = self.scripts_loaded().ok().map(|l| l.entries.iter().filter(|e| e.kind != "global").count());
+        counts.cinematics = self.cinematics.rows.as_ref().and_then(|r| r.as_ref().ok()).map(Vec::len);
+        counts
+    }
+}
+
+impl LevelCounts {
+    /// The card's one summary line: `2 BSPs · 12,500 faces`, or that no
+    /// BSP is read.
+    pub fn summary(&self) -> String {
+        match self.bsps {
+            0 => "No BSP read yet".to_owned(),
+            n => format!("{} \u{b7} {}", count_words(Some(n), "BSP"), count_words(Some(self.faces), "face")),
+        }
+    }
+
+    /// The level's size (`320 x 210 x 45`, world units), or why there is none.
+    pub fn size_words(&self) -> String {
+        match self.size {
+            Some([x, y, z]) => format!("{x:.0} x {y:.0} x {z:.0}"),
+            None => "Not read yet: no BSP geometry loaded".to_owned(),
+        }
+    }
+
+    pub fn scripts_words(&self) -> String {
+        count_words(self.scripts, "script")
+    }
+
+    pub fn cinematics_words(&self) -> String {
+        count_words(self.cinematics, "cinematic")
+    }
+}
+
+impl MapFacts {
+    /// The map file's size in megabytes, to one place.
+    pub fn megabytes(&self) -> String {
+        format!("{:.1}", f64::from(self.size) / (1024.0 * 1024.0))
+    }
+
+    /// The checksum as the map's header holds it, eight hex digits.
+    pub fn checksum_hex(&self) -> String {
+        format!("{:08X}", self.checksum)
+    }
+}
+
+/// `n` of `noun` (`1 script`, `12 scripts`, `12,500 faces`), or that it is
+/// not read yet.
+fn count_words(n: Option<usize>, noun: &str) -> String {
+    match n {
+        Some(1) => format!("1 {noun}"),
+        Some(n) => format!("{} {noun}s", crate::theme::thousands(n)),
+        None => format!("{}s not read yet", capital(noun)),
+    }
+}
+
+fn capital(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_say_one_many_or_not_read() {
+        assert_eq!(count_words(Some(1), "script"), "1 script");
+        assert_eq!(count_words(Some(0), "script"), "0 scripts");
+        assert_eq!(count_words(Some(12_500), "face"), "12,500 faces");
+        assert_eq!(count_words(None, "cinematic"), "Cinematics not read yet");
+    }
+
+    #[test]
+    fn the_summary_names_bsps_and_faces_or_that_none_is_read() {
+        let c = |bsps, faces| LevelCounts { bsps, faces, ..LevelCounts::default() };
+        assert_eq!(c(2, 12_500).summary(), "2 BSPs \u{b7} 12,500 faces");
+        assert_eq!(c(1, 1).summary(), "1 BSP \u{b7} 1 face");
+        assert_eq!(c(0, 0).summary(), "No BSP read yet");
+    }
+
+    #[test]
+    fn sizes_round_to_whole_units_and_say_why_they_are_missing() {
+        let mut c = LevelCounts { size: Some([320.4, 210.0, 44.6]), ..LevelCounts::default() };
+        assert_eq!(c.size_words(), "320 x 210 x 45");
+        c.size = None;
+        assert!(c.size_words().starts_with("Not read yet"));
+        assert_eq!(c.scripts_words(), "Scripts not read yet");
+        let facts = MapFacts {
+            name: "a".into(),
+            scenario_path: "s".into(),
+            size: 3 * 1024 * 1024 + 104_858,
+            checksum: 0xbeef,
+            game_types: Vec::new(),
+        };
+        assert_eq!((facts.megabytes().as_str(), facts.checksum_hex().as_str()), ("3.1", "0000BEEF"));
     }
 }

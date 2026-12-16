@@ -1117,6 +1117,181 @@ fn the_settings_block_folds_and_the_header_words_are_keywords() {
     assert!(tokens.iter().filter(|t| t.line >= 3).all(|t| t.kind != TokenKind::Keyword || t.len == 3));
 }
 
+
+// ---------- presets ----------
+
+const PRESETS: &str = "rules \"Count\" 1
+type slayer
+
+option kill_points: int 1..5 = 1 \"Kill points\"
+enum Pace { slow, fast }
+option pace: Pace = Pace.slow
+
+settings {
+    score_limit = 25
+}
+
+preset \"Pro\" {
+    about \"Fifty kills.\"
+    score_limit = 50
+    shields = none
+    kill_points = 2
+    pace = fast
+    setting_15 = 1
+}
+
+on kill(victim, killer) {
+    if let k = killer {
+        score(k, kill_points)
+    }
+}
+";
+
+#[test]
+fn a_preset_script_is_clean() {
+    let bad: Vec<_> = diagnostics(PRESETS)
+        .into_iter()
+        .filter(|d| d.severity <= severity::WARNING)
+        .collect();
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn a_preset_is_in_the_outline_and_folds() {
+    let s = symbols(PRESETS);
+    let names: Vec<&str> = s.iter().map(|x| x.name.as_str()).collect();
+    assert_eq!(names, ["Count", "kill_points", "Pace", "pace", "preset \"Pro\"", "on kill"]);
+    let pro = &s[4];
+    assert_eq!(pro.kind, symbol_kind::OBJECT);
+    assert_eq!(pro.detail, "Fifty kills.");
+    assert_eq!(pro.range, Range { start: p(11, 0), end: p(18, 1) });
+    assert_eq!(pro.selection_range, Range { start: p(11, 7), end: p(11, 12) });
+    let bare = symbols("rules \"T\" 1\ntype slayer\nuses slayer\npreset \"Quick\" { time_limit = 300s }\n");
+    assert_eq!(bare[1].detail, "preset, 1 value");
+
+    let folds: Vec<(u32, u32)> = folding_ranges(PRESETS).iter().map(|f| (f.start_line, f.end_line)).collect();
+    assert!(folds.contains(&(7, 8)) && folds.contains(&(11, 17)), "{folds:?}");
+}
+
+#[test]
+fn completion_in_a_preset_offers_about_options_and_settings() {
+    let fresh = PRESETS.replace("    setting_15 = 1\n", "    setting_15 = 1\n    \n");
+    let l = complete(&fresh, p(18, 4));
+    let l = labels(&l);
+    assert!(l.contains(&"lives") && l.contains(&"time_limit"), "{l:?}");
+    for taken in ["about", "score_limit", "shields", "kill_points", "pace"] {
+        assert!(!l.contains(&taken), "{taken} is set already: {l:?}");
+    }
+    assert!(!l.contains(&"juggernaut_movement"), "{l:?}");
+
+    // An empty preset: its about, then the options, then the rows.
+    let empty = PRESETS.replace(
+        "    about \"Fifty kills.\"\n    score_limit = 50\n    shields = none\n    kill_points = 2\n    pace = fast\n    setting_15 = 1\n",
+        "    \n",
+    );
+    let items = complete(&empty, p(12, 4));
+    let l = labels(&items);
+    assert_eq!(&l[..3], ["about", "kill_points", "pace"]);
+    assert!(l.contains(&"score_limit") && l.contains(&"shields"), "{l:?}");
+    assert_eq!(items[0].insert_text, "about \"$1\"");
+    assert_eq!(items[1].kind, kind::CONSTANT);
+    assert_eq!(items[1].insert_text, "kill_points = ${1:1}");
+    assert_eq!(items[2].insert_text, "pace = ${1|slow,fast|}");
+    assert_eq!(items[2].insert_text_format, SNIPPET);
+
+    // After an `=`: an option's values, or the row's.
+    let at = |line: &str| {
+        let src = empty.replace("    \n", &format!("    {line}\n"));
+        labels(&complete(&src, p(12, 4 + line.len() as u32))).into_iter().map(String::from).collect::<Vec<_>>()
+    };
+    assert_eq!(at("pace = "), ["slow", "fast"]);
+    assert_eq!(at("shields = "), ["normal", "none", "overshields"]);
+    assert_eq!(at("kill_points = "), ["number"]);
+    // The script's options are a preset's, not the settings block's.
+    assert!(!labels(&complete(&PRESETS.replace("    score_limit = 25\n", "    \n"), p(8, 4))).contains(&"kill_points"));
+
+    // The header snippet.
+    let items = complete("rules \"T\" 1\n\n", p(1, 0));
+    let preset = items.iter().find(|i| i.label == "preset").unwrap();
+    assert!(preset.insert_text.starts_with("preset \"${1:Name}\" {"), "{}", preset.insert_text);
+    assert!(preset.documentation.value.contains("named variant"));
+}
+
+#[test]
+fn hover_on_a_preset_line_names_its_row_or_option() {
+    // A row the settings block sets, and one it does not.
+    let h = hover_text(PRESETS, 13, 6);
+    assert!(h.contains("score_limit: int") && h.contains("Score to Win"), "{h}");
+    let h = hover_text(PRESETS, 14, 6);
+    assert!(h.contains("Shields") && h.contains("`overshields` (Overshields)"), "{h}");
+    assert_eq!(hover(PRESETS, p(14, 6)).unwrap().range, Range { start: p(14, 4), end: p(14, 11) });
+    // An option: its declaration, with its label and range.
+    let h = hover_text(PRESETS, 15, 6);
+    assert!(h.contains("option kill_points: int 1..5 = 1 \"Kill points\""), "{h}");
+    // A record setting by number, and the words.
+    assert!(hover_text(PRESETS, 17, 6).contains("Record setting 15"));
+    assert!(hover_text(PRESETS, 11, 2).contains("named variant"));
+    assert!(hover_text(PRESETS, 12, 6).contains("description"));
+}
+
+#[test]
+fn a_preset_line_goes_to_its_option_and_is_renamed_with_it() {
+    let at = |l: &[Location]| -> Vec<(u32, u32)> { l.iter().map(|x| (x.range.start.line, x.range.start.character)).collect() };
+    assert_eq!(at(&definition(PRESETS, p(15, 6))), vec![(3, 7)]);
+    assert_eq!(at(&definition(PRESETS, p(16, 5))), vec![(5, 7)]);
+    assert_eq!(at(&definition(PRESETS, p(16, 11))), vec![(4, 18)], "an enum option's value");
+    assert_eq!(at(&definition(PRESETS, p(13, 6))), vec![(8, 4)], "the settings block's line");
+    assert!(at(&references(PRESETS, p(3, 9))).contains(&(15, 4)));
+    let edits = rename(PRESETS, p(15, 6), "reward").unwrap();
+    assert_eq!(apply(PRESETS, &edits), PRESETS.replace("kill_points", "reward"));
+}
+
+#[test]
+fn semantic_tokens_mark_the_preset_words() {
+    let tokens = semantic_tokens(PRESETS);
+    let kind_at = |line: u32, start: u32| tokens.iter().find(|t| t.line == line && t.start == start).map(|t| t.kind);
+    assert_eq!(kind_at(11, 0), Some(TokenKind::Keyword));
+    assert_eq!(kind_at(11, 7), Some(TokenKind::String));
+    assert_eq!(kind_at(12, 4), Some(TokenKind::Keyword), "about");
+    for line in [13, 14, 15, 16, 17] {
+        assert_eq!(kind_at(line, 4), Some(TokenKind::Variable), "line {line}");
+    }
+    assert_eq!(kind_at(16, 11), Some(TokenKind::EnumMember));
+    // In a handler `preset` and `about` are names.
+    let src = "rules \"T\" 1\ntype slayer\non tick {\n    let preset = 1\n    let about = preset\n}\n";
+    let tokens = semantic_tokens(src);
+    assert!(tokens.iter().filter(|t| t.line >= 3).all(|t| t.kind != TokenKind::Keyword || t.len == 3));
+}
+
+#[test]
+fn the_formatter_lays_out_a_preset_as_the_settings_block() {
+    let messy = PRESETS.replace(
+        "preset \"Pro\" {\n    about \"Fifty kills.\"\n    score_limit = 50\n",
+        "preset   \"Pro\"{about \"Fifty kills.\";score_limit=50\n",
+    )
+    .replace("    kill_points = 2\n", "  kill_points =2;   pace = fast\n")
+    .replace("    pace = fast\n", "");
+    let out = format(&messy).unwrap();
+    assert_eq!(out, PRESETS);
+    assert_eq!(format(&out).unwrap(), out);
+    let one = "rules \"T\" 1\ntype slayer\nuses slayer\npreset \"Quick\" { time_limit = 300s }\n";
+    assert_eq!(
+        format(one).unwrap(),
+        "rules \"T\" 1\ntype slayer\nuses slayer\npreset \"Quick\" {\n    time_limit = 300s\n}\n"
+    );
+}
+
+#[test]
+fn a_preset_line_has_its_hint_and_its_fix() {
+    let hints = inlay_hints(PRESETS, Range { start: p(11, 0), end: p(18, 0) });
+    let labels: Vec<&str> = hints.iter().map(|h| h.label.as_str()).collect();
+    assert!(labels.contains(&"Shields: None") && labels.iter().any(|l| l.starts_with("Score to Win")), "{labels:?}");
+    let head = "rules \"T\" 1\ntype slayer\nuses slayer\n";
+    let r = fixed(&format!("{head}preset \"A\" {{\n    lives = 1\n    lives = 2\n}}\n"), "setting.twice");
+    assert_eq!(r[0].0, "Remove `lives` from preset \"A\"");
+    assert_eq!(r[0].1, format!("{head}preset \"A\" {{\n    lives = 1\n}}\n"));
+}
+
 /// Every game type's word.
 fn rules_types() -> Vec<&'static str> {
     crate::types::TABLE.iter().map(|r| r.name).collect()
@@ -1167,4 +1342,42 @@ fn a_text_string_offers_nothing() {
     let src = "rules \"T\" 1\ntype slayer\non kill(victim, killer) {\n    say(victim, \"hi\")\n}\n";
     let l = complete(src, p(3, "    say(victim, \"h".len() as u32));
     assert!(l.is_empty(), "{:?}", labels(&l));
+}
+
+#[test]
+fn inlay_hints_name_parameters_and_label_settings() {
+    let src = "rules \"T\" 1\ntype slayer\nsettings {\n    respawn_time = 3s\n}\n\nfn reward(who: player, amount: int) {\n    score(who, amount)\n}\n\non kill(victim, killer) {\n    reward(killer, 5)\n    reward(killer, amount)\n}\n";
+    let all = Range { start: p(0, 0), end: p(20, 0) };
+    let hints = inlay_hints(src, all);
+    let at = |line: u32| hints.iter().filter(|h| h.position.line == line).map(|h| h.label.as_str()).collect::<Vec<_>>();
+    // `reward(killer, 5)`: both parameters are named; `reward(killer, amount)`
+    // names the first only (the second argument is called what it is).
+    assert_eq!(at(11), ["who:", "amount:"]);
+    assert_eq!(at(12), ["who:"]);
+    assert!(hints.iter().filter(|h| h.kind == Some(PARAMETER_HINT)).all(|h| h.label.ends_with(':')));
+    // The setting's value says what it is, after the value.
+    let setting = hints.iter().find(|h| h.position.line == 3).expect("a setting hint");
+    assert!(setting.label.ends_with("3 s"), "{}", setting.label);
+    assert_eq!(setting.position.character, 21);
+    assert!(setting.padding_left && setting.kind.is_none());
+    // Only the asked lines.
+    assert!(inlay_hints(src, Range { start: p(3, 0), end: p(3, 0) }).iter().all(|h| h.position.line == 3));
+}
+
+#[test]
+fn lenses_sit_over_the_header_and_each_handler() {
+    let lenses = code_lenses(SRC);
+    let titles: Vec<&str> = lenses.iter().map(|l| l.command.title.as_str()).collect();
+    assert_eq!(&titles[..2], ["Check", "Run in game"]);
+    assert_eq!(lenses[0].command.command, lens_command::CHECK);
+    assert_eq!(lenses[1].command.command, lens_command::RUN);
+    assert_eq!(lenses[0].range.start.line, 0);
+    // SRC has two handlers (`on kill`, `on timer`), each with its cost.
+    let costs: Vec<_> = lenses.iter().filter(|l| l.command.command == lens_command::NONE).collect();
+    assert_eq!(costs.len(), 2, "{titles:?}");
+    assert!(costs[0].command.title.starts_with("worst case "));
+    assert_eq!(costs[0].range.start.line, 15);
+    // A script that does not build still has its header lenses, and no costs.
+    let broken = code_lenses("rules \"T\" 1\ntype slayer\non kill(v, k) {\n    nope(\n");
+    assert_eq!(broken.len(), 2);
 }

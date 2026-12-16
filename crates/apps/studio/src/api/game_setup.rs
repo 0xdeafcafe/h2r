@@ -1,7 +1,8 @@
 //! Game setup's methods (docs/apps/studio/agent-api/agent-api-extensions.md, "Game setup"):
 //! `skulls.*` (the Skulls page), `campaign.*` (the Campaigns page), and
 //! `firefight.*` and `siege.*` beyond `siege.layout` (the Firefight and
-//! Siege tools of the open map). Each edit goes through the same functions
+//! Siege tools of the open map), `game_content.*` (Game content) and
+//! `game_type.*` (the game type page and its presets). Each edit goes through the same functions
 //! the window's controls do (`app::game_setup`), and each save writes the
 //! edit target (or `package`) as the window's Save does.
 use content::skull_set::KEYS;
@@ -45,8 +46,8 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::SKULLS_SAVE,
-        "Save the open skull set as a `data` item of `package` or the edit target: at its own path when it came from there, else skulls/<slug of its name>.skulls.toml. NO_TARGET with neither",
-        r#"{"package?":"string"}"#,
+        "Save the open skull set as a `data` item of `package` or the edit target: at its own path when it came from there, else skulls/<slug of its name>.skulls.toml. When that file holds a different set (two names can give one file), REFUSED naming it, unless `replace` chooses as the page does: true overwrites it, false saves this one as a copy under a free name (the set renamed to match). NO_TARGET with neither",
+        r#"{"package?":"string","replace?":"boolean"}"#,
         r#"{"package":"string","path":"string"}"#,
         r#"{"package":"skulls-example"}"#,
     ),
@@ -59,15 +60,15 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::CAMPAIGN_LEVELS,
-        "The levels a mission may be: every campaign level of Halo 1, 2 or 3 the sources hold, by game and map, as levels.list finds them",
+        "The levels a mission may be: every campaign level of Halo 1, 2 or 3 in the catalogue a level opens from (the scanned folder and the disc or map opened by hand), by game and map, with its state: ready, or needs import (its source is to import first)",
         "{}",
-        r#"{"levels":"[{game,map,name}]"}"#,
+        r#"{"levels":"[{game,map,name,state}]"}"#,
         "null",
     ),
     (
         m::CAMPAIGN_EDIT,
-        "Edit the open campaign, in this order: `new` starts one; `info` merges the campaign's key, name, description or order; `add` puts a mission of a level ({game: halo1|halo2|halo3, map, name?, at?}) in the order; `remove` takes mission n out; `move` drags one ({from, to}); `mission` with `set` merges that mission's fields (difficulty easy..legendary, skulls [key], coop 1..4, start a starting location index, end a trigger volume name, name, description; null clears one). A refused edit changes nothing",
-        r#"{"new?":"boolean","info?":"object","add?":"{game,map,name?,at?}","remove?":"integer","move?":"{from,to}","mission?":"integer","set?":"object"}"#,
+        "Edit the open campaign, in this order: `new` starts one; `info` merges the campaign's key, name, description or order; `add` puts a mission of a level ({game: halo1|halo2|halo3, map, name?, at?}) in the order; `remove` takes mission n out, kept whole for Undo Remove; `undo_remove` is the page's Undo Remove, the last removed mission back in its place with its settings and selection (REFUSED with none removed); `move` drags one ({from, to}); `mission` with `set` merges that mission's fields (difficulty easy..legendary, skulls [key], coop 1..4, start a starting location index, end a trigger volume name, name, description; null clears one). A refused edit changes nothing",
+        r#"{"new?":"boolean","info?":"object","add?":"{game,map,name?,at?}","remove?":"integer","undo_remove?":"boolean","move?":"{from,to}","mission?":"integer","set?":"object"}"#,
         r#"{"campaign":"object","missions":"[object]","dirty":"boolean","refusal":"string|null"}"#,
         r#"{"new":true,"info":{"key":"mixed","name":"Mixed"},"add":{"game":"halo1","map":"a10","name":"The Pillar of Autumn"},"mission":0,"set":{"difficulty":"heroic","skulls":["iron"],"coop":2}}"#,
     ),
@@ -80,14 +81,14 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::CAMPAIGN_SAVE,
-        "Save the open campaign as a `data` item of `package` or the edit target, at campaigns/<key>/campaign.toml. Refused until it has a mission and validates as a campaign manifest",
-        r#"{"package?":"string"}"#,
+        "Save the open campaign as a `data` item of `package` or the edit target, at campaigns/<key>/campaign.toml. Refused until it has a mission and validates as a campaign manifest. When a different campaign is saved under the key, REFUSED naming it, unless `replace` chooses as the page does: true overwrites it, false saves this one as a copy under a free key (<key>_2)",
+        r#"{"package?":"string","replace?":"boolean"}"#,
         r#"{"package":"string","path":"string"}"#,
         r#"{"package":"campaign-example"}"#,
     ),
     (
         m::CAMPAIGN_PLAY,
-        "Play the open campaign from mission `mission`: when that mission's level is the open document, start the editor's own game on it (game.start); otherwise open the level as the Open level picker does and answer started false, to be called again once it is open. The mission's difficulty, skulls and seats are answered, not yet sent: the game's start takes none of them from Studio",
+        "Play the open campaign from mission `mission`: when that mission's level is the open document, start the editor's own game on it (game.start); otherwise open the level as the Open level picker does and answer started false, to be called again once it is open. The mission's difficulty, skulls and seats are answered, not yet sent: the game's start takes none of them from ick",
         r#"{"mission":"integer"}"#,
         r#"{"mission":"object","opened":"boolean","started":"boolean","settings_sent":"boolean"}"#,
         r#"{"mission":0}"#,
@@ -177,53 +178,102 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
         r#"{"package":"siege-example"}"#,
     ),
     (
-        m::VARIANTS_LIST,
-        "The Game variants page: the game types a new variant can be of, the disc's built-in variants (`builtins`), the `.h2variant` files saved in the data root's game-variants folder (`files`), and the open variant: its name, game type, `dirty`, undo and redo, the `issues` the game would reject, and its settings by page, each with its `id`, title, help, `value` and the `choices` the game offers (empty without the disc: any whole number)",
+        m::GAME_CONTENT_LIST,
+        "Game content: every game type, one row per .rules file: the built-in scripts, the examples and the packages' rules items. Each row has a stable `id`, its `origin` (built-in, example or package), title, source, the names of its `presets`, its handler count, its checks (`ok` false when it does not build), `used_by` (the open playlist file's entries that name one of its presets), the game type key it opens as (a starter label or a script item's asset id), its map mode and the `actions` game_content.open takes. `search` keeps rows with every word in the title, source or preset names; `origin` keeps one origin. Answers whether the page is shown and the map mode it was opened for",
+        r#"{"search?":"string","origin?":"built-in|example|package"}"#,
+        r#"{"shown":"boolean","focus":"string|null","rows":"[{id,origin,title,source,presets,about,handlers,ok,checks,used_by,game_type,map_mode,actions}]"}"#,
+        r#"{"search":"fire"}"#,
+    ),
+    (
+        m::GAME_CONTENT_OPEN,
+        "With no `id`, show Game content. With `id` (a row of game_content.list), run `action` on it (default open): open shows its game type page on `lens` (rules, presets or map-setup; default rules), map-setup opens it on Map setup, playtest starts it (a map mode's own test, else Launch on the open level), reveal shows a package's file in the Finder. UNSAVED when it would replace a script with unsaved edits, unless `discard` is true. Answers what happened and the game type page's key and lens",
+        r#"{"id?":"string","action?":"open|playtest|map-setup|reveal","lens?":"rules|presets|map-setup","discard?":"boolean"}"#,
+        r#"{"said":"string","front":"string|null","game_type":"string|null","lens":"string"}"#,
+        r#"{"id":"firefight","action":"open","lens":"presets"}"#,
+    ),
+    (
+        m::GAME_TYPE_STATUS,
+        "The game type page: the game type of the script open in the rules editor (`key` a starter label or a script item's asset id), its retail type and map mode, the lens in front, each lens's unsaved state, why its Save would be refused and whether the page offers it (`offered`: Map setup only for Firefight and Siege), its presets (name and how many values each sets), and a replacement waiting on Save, Discard or Cancel",
         "{}",
-        r#"{"open":"{name,type,dirty,can_undo,can_redo,issues,pages:[{title,settings:[{id,title,help,value,text,choices}]}]}|null","file":"string|null","note":"string|null","types":"[{key,name}]","builtins":"[{index,name,type}]","files":"[{name,file}]"}"#,
+        r#"{"key":"string|null","title":"string","retail_type":"string|null","map_mode":"string|null","lens":"string","lenses":"[{lens,offered,dirty,save_refused}]","presets":"[{name,values}]","pending_replace":"string|null"}"#,
+        "null",
+    ),
+    (
+        m::GAME_TYPE_LENS,
+        "Show a lens of the game type page: rules (the script editor), presets (the file's preset blocks and the selected one's form) or map-setup (the open map's Firefight or Siege layout). Answers what game_type.status does",
+        r#"{"lens":"rules|presets|map-setup"}"#,
+        r#"{"key":"string|null","lens":"string"}"#,
+        r#"{"lens":"presets"}"#,
+    ),
+    (
+        m::GAME_TYPE_SAVE,
+        "Save the game type page: rules and presets are one file, saved together to `package` or the edit target as a rules item (the numbers typed in the Presets lens committed first); map-setup saves the open map's map variant to `package` or the edit target. REFUSED with the lens's reason (game_type.status's save_refused). Answers {lens, package, path}",
+        r#"{"lens":"rules|presets|map-setup","package?":"string"}"#,
+        r#"{"lens":"string","path":"string","package":"string"}"#,
+        r#"{"lens":"rules","package":"rules-example"}"#,
+    ),
+    (
+        m::GAME_TYPE_PRESET_LIST,
+        "The open game type's presets, the `preset` blocks of its .rules file in source order: each one's name, how many values it sets and its about; the one the Presets lens shows (`selected`), why the file gives none (`problem`, its first error when it does not build), whether the file has unsaved edits, and the lens's undo and redo",
+        "{}",
+        r#"{"game_type":"string","presets":"[{name,values,about}]","selected":"string|null","problem":"string|null","dirty":"boolean","can_undo":"boolean","can_redo":"boolean"}"#,
         "{}",
     ),
     (
-        m::VARIANTS_OPEN,
-        "Open a game variant on the Game variants page: `new` a game type's key (slayer, oddball, king, juggernaut, ctf, assault, territories) for a variant with its engine's built-in script; `builtin` a built-in variant's index or name, as a copy to edit; `file` a .h2variant path; or `close`. Exactly one. With `brief` true the answer keeps each setting's id, title, value and text and leaves out the help and choices (variants.list has them). Answers the open variant and its file",
-        r#"{"new?":"string","builtin?":"integer|string","file?":"string","close?":"boolean","brief?":"boolean"}"#,
-        r#"{"open":"object|null","file":"string|null"}"#,
-        r#"{"new":"slayer"}"#,
+        m::GAME_TYPE_PRESET_OPEN,
+        "Show preset `name` in the Presets lens, the page brought to that lens. Answers its form: name, about, values, the record's settings by page (each with its `id`, title, value, text, whether the preset `set`s it, the game type's own value as `default`, the text being typed and the `choices` the game offers), the script's options (index, name, label, value, text, default, set), the `issues` the game would reject, and `refused` when its values make no game variant",
+        r#"{"name":"string"}"#,
+        r#"{"name":"string","about":"string|null","values":"integer","refused":"string|null","issues":"[string]","pages":"[{title,settings:[{id,title,value,text,set,default,typed,choices}]}]","options":"[{index,name,label,value,text,default,set}]"}"#,
+        r#"{"name":"Pro"}"#,
     ),
     (
-        m::VARIANTS_SET,
-        "Edit the open game variant: `name`, and `settings` {setting: value} where a setting is its id or its title (any case) and a value a number, true or false, or the label of one of its choices. Every change or none: a setting the variant's game type does not have or a value out of range changes nothing. One undo step per setting. Answers variants.list",
-        r#"{"name?":"string","settings?":"object of setting id or title to value"}"#,
-        r#"{"open":"object","file":"string|null"}"#,
-        r#"{"name":"Quick slayer"}"#,
+        m::GAME_TYPE_PRESET_SET,
+        "Edit the shown preset (`name` shows it first): `settings` {setting: value} where a setting is its id, the name a script writes (score_limit) or its title (any case) and a value a number, true or false, or the label of one of its choices, or null for the game type's own value (the line comes out of the preset); `options` {option: value} by the script option's name; `about` its line (empty takes it out). Each change is written into the script's text as one step of the lens's history. Every change or none. Answers game_type.preset.open",
+        r#"{"name?":"string","settings?":"object of setting id, script name or title to value","options?":"object of option name to value","about?":"string"}"#,
+        r#"{"name":"string","values":"integer","pages":"array","options":"array"}"#,
+        r#"{"name":"Pro","settings":{"score_limit":30}}"#,
     ),
     (
-        m::VARIANTS_SAVE,
-        "Save the open game variant as <name>.h2variant in the data root's game-variants folder, where Custom Games, Launch and a playlist entry read it. REFUSED with no variant, no name, or a setting the game would reject (the reason names it). Answers {path, name}",
-        "{}",
-        r#"{"path":"string","name":"string"}"#,
-        "{}",
-    ),
-    (
-        m::VARIANTS_USE,
-        "Use the open game variant: `playlist` and `entry` (from 0) give that entry of the open playlist file its record, as playlist.entry_variant gives a script's; or `launch` saves it and starts it in Launch on the open level (as game.play {mode: launch, variant} does). Exactly one",
-        r#"{"playlist?":"integer","entry?":"integer","launch?":"boolean"}"#,
-        r#"{"used":"string","path?":"string"}"#,
-        r#"{"playlist":0,"entry":0}"#,
-    ),
-    (
-        m::VARIANTS_TARGET,
-        "The playlist entry the open game variant is given to (variants.use with no playlist and entry gives it there): `playlist` and `entry` (from 0) pick one of `entries`, the entries of the open playlist file's playlists in use; `clear` drops the pick. Answers `target` {playlist, entry, label} or null and `entries` [{playlist, title, entry, label, what}]. REFUSED for an entry the file does not have",
-        r#"{"playlist?":"integer","entry?":"integer","clear?":"boolean"}"#,
-        r#"{"target":"{playlist,entry,label}|null","entries":"[{playlist,title,entry,label,what}]"}"#,
+        m::GAME_TYPE_PRESET_NEW,
+        "A new preset in the open game type's file, under a free name (`name`, else \"New preset\"), with nothing set; with `duplicate` true a copy of the shown preset instead. REFUSED past 32 presets or when the script does not build. Answers game_type.preset.list",
+        r#"{"name?":"string","duplicate?":"boolean"}"#,
+        r#"{"game_type":"string","presets":"array","selected":"string|null"}"#,
         "{}",
     ),
     (
-        m::VARIANTS_PICKER,
-        "A dialog of the Game variants page: `which` builtin (Start from a built-in variant; variants.open {builtin} picks one) or entry (the playlist entry to give the variant to; variants.target picks one), `open` true shows it, false closes it. With no `open` the state. Opening the entry dialog is REFUSED with no playlist file open. Answers {builtin, entry}, each whether its dialog is up",
-        r#"{"which?":"builtin|entry","open?":"boolean"}"#,
-        r#"{"builtin":"boolean","entry":"boolean"}"#,
-        r#"{"which":"builtin","open":true}"#,
+        m::GAME_TYPE_PRESET_RENAME,
+        "Rename preset `name` to `to`. REFUSED for a name another preset has or the language refuses. Answers game_type.preset.list",
+        r#"{"name":"string","to":"string"}"#,
+        r#"{"game_type":"string","presets":"array","selected":"string|null"}"#,
+        r#"{"name":"Pro","to":"Pro Slayer"}"#,
+    ),
+    (
+        m::GAME_TYPE_PRESET_DELETE,
+        "Take preset `name` out of the open game type's file; the lens shows the next one. Undo brings it back. Answers game_type.preset.list",
+        r#"{"name":"string"}"#,
+        r#"{"game_type":"string","presets":"array","selected":"string|null"}"#,
+        r#"{"name":"Pro"}"#,
+    ),
+    (
+        m::GAME_TYPE_PRESET_EXPORT,
+        "Write preset `name` (default: the shown one) as a .h2variant file at `path`, for a playlist or Live: the record its values make, the script's source with it. Answers {path}",
+        r#"{"name?":"string","path":"string"}"#,
+        r#"{"path":"string"}"#,
+        r#"{"path":"/tmp/pro.h2variant"}"#,
+    ),
+    (
+        m::GAME_TYPE_PRESET_IMPORT,
+        "Make a preset of the open game type from the .h2variant file at `path`: its values that differ from the defaults become the preset's lines, under its name (a free one when taken). REFUSED for a variant of another game type. Answers what was imported and game_type.preset.list",
+        r#"{"path":"string"}"#,
+        r#"{"said":"string","game_type":"string","presets":"array","selected":"string|null"}"#,
+        r#"{"path":"/tmp/pro.h2variant"}"#,
+    ),
+    (
+        m::GAME_TYPE_PRESET_PLAYTEST,
+        "Start preset `name` (default: the shown one) in Launch on the open level: it is written as a .h2variant file to Studio's cache and given to the game as game.play {mode: launch, variant} gives one. REFUSED with no level open. Answers what happened",
+        r#"{"name?":"string"}"#,
+        r#"{"said":"string"}"#,
+        "{}",
     ),
 ];
 
@@ -238,12 +288,22 @@ impl Provider for GameSetup {
             m::SKULLS_LIST => Ok(skulls_list(app)),
             m::SKULLS_SET => skulls_set(app, p),
             m::SKULLS_OPEN => skulls_open(app, p),
-            m::SKULLS_SAVE => save(app, p, |app, target| app.skulls_save(target)),
+            m::SKULLS_SAVE => save_as(p).and_then(|how| {
+                save(app, p, |app, target| match how {
+                    Some(how) => app.skulls_save_as(target, how),
+                    None => app.skulls_save(target),
+                })
+            }),
             m::CAMPAIGN_STATUS => Ok(campaign_status(app)),
             m::CAMPAIGN_LEVELS => Ok(campaign_levels(app)),
             m::CAMPAIGN_EDIT => campaign_edit(app, p),
             m::CAMPAIGN_OPEN => campaign_open(app, p),
-            m::CAMPAIGN_SAVE => save(app, p, |app, target| app.campaign_save(target)),
+            m::CAMPAIGN_SAVE => save_as(p).and_then(|how| {
+                save(app, p, |app, target| match how {
+                    Some(how) => app.campaign_save_as(target, how),
+                    None => app.campaign_save(target),
+                })
+            }),
             m::CAMPAIGN_PLAY => campaign_play(app, p),
             m::FIREFIGHT_STATUS => Ok(app.firefight_json()),
             m::FIREFIGHT_PLACE => firefight_place(app, p),
@@ -260,13 +320,24 @@ impl Provider for GameSetup {
             m::SIEGE_PLAN => siege_plan(app, p),
             m::SIEGE_SET => siege_set(app, p),
             m::SIEGE_SAVE => save(app, p, |app, target| app.siege_save(target)),
-            m::VARIANTS_LIST => Ok(app.variants_json()),
-            m::VARIANTS_OPEN => variants_open(app, p),
-            m::VARIANTS_SET => variants_set(app, p),
-            m::VARIANTS_SAVE => variants_save(app),
-            m::VARIANTS_USE => variants_use(app, p),
-            m::VARIANTS_TARGET => variants_target(app, p),
-            m::VARIANTS_PICKER => variants_picker(app, p),
+            m::GAME_CONTENT_LIST => game_content_list(app, p),
+            m::GAME_CONTENT_OPEN => game_content_open(app, p),
+            m::GAME_TYPE_STATUS => Ok(app.game_type_json()),
+            m::GAME_TYPE_LENS => lens_of(p).map(|lens| {
+                app.game_type_lens(lens);
+                app.game_type_json()
+            }),
+            m::GAME_TYPE_SAVE => game_type_save(app, p),
+            m::GAME_TYPE_PRESET_LIST if !app.rules.opened => Err(refused("no game type is open: game_content.open opens one")),
+            m::GAME_TYPE_PRESET_LIST => Ok(app.presets_json()),
+            m::GAME_TYPE_PRESET_OPEN => preset_open(app, p),
+            m::GAME_TYPE_PRESET_SET => preset_set(app, p),
+            m::GAME_TYPE_PRESET_NEW => preset_new(app, p),
+            m::GAME_TYPE_PRESET_RENAME => preset_rename(app, p),
+            m::GAME_TYPE_PRESET_DELETE => preset_delete(app, p),
+            m::GAME_TYPE_PRESET_EXPORT => preset_export(app, p),
+            m::GAME_TYPE_PRESET_IMPORT => preset_import(app, p),
+            m::GAME_TYPE_PRESET_PLAYTEST => preset_playtest(app, p),
             _ => return None,
         })
     }
@@ -293,6 +364,17 @@ fn save(
     let target = super::packages::save_target(app, p.opt_str("package")?)?;
     let path = put(app, &target).map_err(super::packages::refuse)?;
     Ok(json!({"package": target, "path": path}))
+}
+
+/// The choice `replace` makes for a save over a different set or
+/// campaign, as the page's Replace and Save as a copy: none when it is
+/// left out, and the save refuses, naming the one there.
+fn save_as(p: &P) -> Result<Option<crate::app::game_setup::SaveAs>, agent_proto::RpcError> {
+    use crate::app::game_setup::SaveAs;
+    if !p.has("replace") {
+        return Ok(None);
+    }
+    Ok(Some(if p.bool("replace")? { SaveAs::Replace } else { SaveAs::Copy }))
 }
 
 fn int(v: &Value, what: &str) -> Result<usize, agent_proto::RpcError> {
@@ -360,178 +442,8 @@ fn skulls_open(app: &mut App, p: &P) -> Reply {
         let (package, path) = (p.str("package")?, p.str("path")?);
         app.skulls_open(package, path).map_err(super::packages::refuse)?;
     }
-    app.dispatch(Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Skulls)));
+    app.dispatch(Action::OpenPage("skulls".into()));
     Ok(skulls_list(app))
-}
-
-// ---- game variants ----
-
-/// Brings the page to the front, as the window's menu does, and answers the
-/// open variant (not the page's lists: variants.list has those).
-fn variants_shown(app: &mut App) -> Reply {
-    app.dispatch(Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Variants)));
-    Ok(app.variants_opened_json())
-}
-
-fn variants_open(app: &mut App, p: &P) -> Reply {
-    use crate::app::game_setup::game_variants::{VariantsEdit, type_of};
-    let asked = ["new", "builtin", "file", "close"].iter().filter(|k| p.has(k)).count();
-    if asked != 1 {
-        return Err(invalid("give one of new, builtin, file or close"));
-    }
-    let edit = if let Some(key) = p.opt_str("new")? {
-        VariantsEdit::New(type_of(key).ok_or_else(|| invalid(format!("no game type {key:?}: slayer, oddball, king, juggernaut, ctf, assault or territories")))?)
-    } else if let Some(v) = p.get("builtin") {
-        let at = match v {
-            Value::String(name) => {
-                app.variants_editor()
-                    .builtins()
-                    .iter()
-                    .position(|b| variants::panel::strip_icon(&b.name()).eq_ignore_ascii_case(name.trim()))
-                    .ok_or_else(|| invalid(format!("the disc lists no built-in variant {name:?}: variants.list's builtins")))?
-            }
-            v => int(v, "builtin")?,
-        };
-        VariantsEdit::Builtin(at)
-    } else if let Some(file) = p.opt_str("file")? {
-        VariantsEdit::File(file.into())
-    } else {
-        VariantsEdit::Close
-    };
-    app.variants_apply(edit).map_err(refused)?;
-    let mut shown = variants_shown(app)?;
-    if p.bool("brief")? {
-        shown["open"] = brief_variant(&shown["open"]);
-    }
-    Ok(shown)
-}
-
-/// An open variant as `variants.open {brief: true}` answers it: the page
-/// titles and each setting's id, title, value and text, without the help
-/// and choices that make the full answer tens of kilobytes.
-pub(crate) fn brief_variant(open: &Value) -> Value {
-    if open.is_null() {
-        return Value::Null;
-    }
-    let pages: Vec<Value> = open["pages"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|page| {
-            let settings: Vec<Value> = page["settings"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|s| json!({"id": s["id"], "title": s["title"], "value": s["value"], "text": s["text"]}))
-                .collect();
-            json!({"title": page["title"], "settings": settings})
-        })
-        .collect();
-    let mut brief = open.clone();
-    brief["pages"] = Value::Array(pages);
-    brief
-}
-
-/// The setting a key names: its id as text, or its title in any case.
-fn setting_of(schema: &variants::Schema, key: &str) -> Option<variants::SettingId> {
-    if let Ok(n) = key.trim().parse::<u32>() {
-        return schema.settings.keys().copied().find(|id| id.0 == n);
-    }
-    schema.settings.values().find(|d| d.title.eq_ignore_ascii_case(key.trim())).map(|d| d.id)
-}
-
-fn variants_set(app: &mut App, p: &P) -> Reply {
-    use crate::app::game_setup::game_variants::VariantsEdit;
-    let editor = app.variants_editor();
-    let current = editor.current().ok_or_else(|| refused("no game variant is open: variants.open"))?;
-    let ty = current.game_type();
-    // Every change or none: resolve and try each on a copy first.
-    let mut trial = current.clone();
-    let mut sets = Vec::new();
-    if let Some(settings) = p.get("settings") {
-        let settings = settings.as_object().ok_or_else(|| invalid("settings is an object of setting to value"))?;
-        for (key, v) in settings {
-            let id = setting_of(editor.schema(), key).ok_or_else(|| invalid(format!("no setting {key:?}: variants.list's pages")))?;
-            if !editor.schema().pages_for(ty).iter().any(|page| page.settings.contains(&id)) {
-                return Err(refused(format!("{key} is not a setting of {}", ty.label())));
-            }
-            let value = match v {
-                Value::Bool(b) => i32::from(*b),
-                Value::Number(n) => n.as_i64().and_then(|n| i32::try_from(n).ok()).ok_or_else(|| invalid(format!("{key} is a whole number")))?,
-                Value::String(label) => editor
-                    .schema()
-                    .settings
-                    .get(&id)
-                    .and_then(|d| d.choices.iter().find(|c| c.label.eq_ignore_ascii_case(label.trim())))
-                    .map(|c| c.value)
-                    .ok_or_else(|| invalid(format!("{label:?} is not one of the choices of {key}")))?,
-                _ => return Err(invalid(format!("{key} is a number, true or false, or a choice's label"))),
-            };
-            trial.set(id, value).map_err(|e| refused(format!("{key}: {e}")))?;
-            sets.push((id, value));
-        }
-    }
-    let name = p.opt_str("name")?;
-    if let Some(name) = name {
-        trial.set_name(name).map_err(|e| refused(e.to_string()))?;
-    }
-    if let Some(name) = name {
-        app.variants_apply(VariantsEdit::Name(name.to_owned())).map_err(refused)?;
-    }
-    for (id, value) in sets {
-        app.variants_apply(VariantsEdit::Set { id, value }).map_err(refused)?;
-    }
-    variants_shown(app)
-}
-
-fn variants_save(app: &mut App) -> Reply {
-    let path = app.variants_save().map_err(refused)?;
-    let name = app.variants_editor().current().map(|v| v.name()).unwrap_or_default();
-    Ok(json!({"path": path.display().to_string(), "name": name}))
-}
-
-fn variants_target(app: &mut App, p: &P) -> Reply {
-    use crate::app::game_setup::game_variants::VariantsEdit;
-    if p.has("clear") && p.bool("clear")? {
-        if p.has("playlist") || p.has("entry") {
-            return Err(invalid("clear and playlist/entry are alternatives"));
-        }
-        app.variants_apply(VariantsEdit::Target(None)).map_err(refused)?;
-    } else if p.has("playlist") || p.has("entry") {
-        let at = (p.usize("playlist")?, p.usize("entry")?);
-        app.variants_apply(VariantsEdit::Target(Some(at))).map_err(refused)?;
-    }
-    Ok(app.variants_target_json())
-}
-
-fn variants_picker(app: &mut App, p: &P) -> Reply {
-    use crate::app::game_setup::game_variants::{Picker, VariantsEdit};
-    if p.has("open") {
-        let which = match p.str("which")? {
-            "builtin" => Picker::Builtin,
-            "entry" => Picker::Entry,
-            other => return Err(invalid(format!("which is builtin or entry, not {other:?}"))),
-        };
-        app.variants_apply(VariantsEdit::Picker(which, p.bool("open")?)).map_err(refused)?;
-    }
-    Ok(app.variants_picker_json())
-}
-
-fn variants_use(app: &mut App, p: &P) -> Reply {
-    if p.bool("launch")? {
-        if p.has("playlist") || p.has("entry") {
-            return Err(invalid("launch and playlist/entry are alternatives"));
-        }
-        let path = app.variants_launch().map_err(refused)?;
-        return Ok(json!({"used": "launch", "path": path.display().to_string()}));
-    }
-    let (playlist, entry) = if p.has("playlist") || p.has("entry") {
-        (p.usize("playlist")?, p.usize("entry")?)
-    } else {
-        app.game_setup.variants.target.ok_or_else(|| invalid("give playlist and entry, launch, or pick an entry with variants.target"))?
-    };
-    app.variants_use(playlist, entry).map_err(refused)?;
-    Ok(json!({"used": format!("playlist {playlist} entry {entry}")}))
 }
 
 // ---- campaigns ----
@@ -550,7 +462,7 @@ fn campaign_status(app: &App) -> Value {
 
 fn campaign_levels(app: &App) -> Value {
     let levels: Vec<Value> =
-        app.campaign_levels().into_iter().map(|l| json!({"game": l.game, "map": l.map, "name": l.name})).collect();
+        app.campaign_levels().into_iter().map(|l| json!({"game": l.game, "map": l.map, "name": l.name, "state": l.state.word()})).collect();
     json!({"levels": levels})
 }
 
@@ -576,6 +488,9 @@ fn campaign_edit(app: &mut App, p: &P) -> Reply {
     if let Some(n) = p.opt_usize("remove")? {
         edits.push(CampaignEdit::Remove(n));
     }
+    if p.bool("undo_remove")? {
+        edits.push(CampaignEdit::UndoRemove);
+    }
     if let Some(mv) = p.get("move") {
         edits.push(CampaignEdit::Move { from: int(&mv["from"], "move.from")?, to: int(&mv["to"], "move.to")? });
     }
@@ -593,13 +508,13 @@ fn campaign_edit(app: &mut App, p: &P) -> Reply {
             return Err(refused(why));
         }
     }
-    app.dispatch(Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Campaigns)));
+    app.dispatch(Action::OpenPage("campaigns".into()));
     Ok(app.game_setup.campaign.json())
 }
 
 fn campaign_open(app: &mut App, p: &P) -> Reply {
     app.campaign_open(p.str("package")?, p.str("path")?).map_err(super::packages::refuse)?;
-    app.dispatch(Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Campaigns)));
+    app.dispatch(Action::OpenPage("campaigns".into()));
     Ok(app.game_setup.campaign.json())
 }
 
@@ -860,4 +775,255 @@ fn siege_set(app: &mut App, p: &P) -> Reply {
         }
     }
     Ok(app.siege_json())
+}
+
+// ---- game content and the game type page ----
+
+fn lens_of(p: &P) -> Result<crate::app::game_setup::game_type::Lens, agent_proto::RpcError> {
+    use crate::app::game_setup::game_type::Lens;
+    let word = p.str("lens")?;
+    Lens::of(word).ok_or_else(|| invalid(format!("no lens {word:?}: rules, presets or map-setup")))
+}
+
+fn game_content_list(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::game_content::Origin;
+    let origin = match p.opt_str("origin")? {
+        Some(word) => Some(Origin::of(word).ok_or_else(|| invalid(format!("no origin {word:?}: built-in, example or package")))?),
+        None => None,
+    };
+    let search = p.opt_str("search")?.unwrap_or("").to_owned();
+    Ok(app.game_content_json(&search, origin))
+}
+
+fn game_content_open(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::SetupAction;
+    use crate::app::game_setup::game_content::RowAction;
+    let Some(id) = p.opt_str("id")? else {
+        app.dispatch(Action::GameSetup(SetupAction::Hub(true)));
+        return Ok(json!({"said": "Game content is shown", "front": app.front_doc().map(|d| app.doc_id(d)), "game_type": app.game_type_key(), "lens": app.game_setup.game_type.lens.word()}));
+    };
+    let id = id.to_owned();
+    let row = app
+        .game_content_rows()
+        .into_iter()
+        .find(|r| r.id == id)
+        .ok_or_else(|| invalid(format!("no row {id:?}: game_content.list lists them")))?;
+    let act = match p.opt_str("action")? {
+        Some(word) => RowAction::of(word).ok_or_else(|| invalid(format!("no action {word:?}: open, playtest, map-setup or reveal")))?,
+        None => RowAction::Open,
+    };
+    let lens = if p.has("lens") { Some(lens_of(p)?) } else { None };
+    let discard = p.bool("discard")?;
+    if !discard && let Some(what) = app.game_content_replaces(&row, act) {
+        return Err(err(code::UNSAVED, format!("{what}: save it, or pass discard: true")));
+    }
+    let said = app.game_content_open(&id, act, lens, discard).map_err(refused)?;
+    Ok(json!({
+        "said": said,
+        "front": app.front_doc().map(|d| app.doc_id(d)),
+        "game_type": app.game_type_key(),
+        "lens": app.game_setup.game_type.lens.word(),
+    }))
+}
+
+fn game_type_save(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::MapMode;
+    use crate::app::game_setup::game_type::Lens;
+    let lens = lens_of(p)?;
+    if let Some(why) = app.game_type_save_refusal(lens) {
+        return Err(refused(why));
+    }
+    let mut out = match lens {
+        Lens::Rules | Lens::Presets => {
+            app.presets_flush().map_err(refused)?;
+            save(app, p, |app, target| app.save_rules_item(target).map(|path| path.display().to_string()))?
+        }
+        Lens::MapSetup => match app.game_type_info().map_mode {
+            Some(MapMode::Firefight) => save(app, p, |app, target| app.firefight_save(target))?,
+            Some(MapMode::Siege) => save(app, p, |app, target| app.siege_save(target))?,
+            None => unreachable!("refused above: no map setup"),
+        },
+    };
+    out["lens"] = json!(lens.word());
+    app.game_setup.rows = None;
+    Ok(out)
+}
+
+// ---- a game type's presets ----
+
+/// Runs one edit of the Presets lens, as its controls do.
+fn preset(app: &mut App, e: crate::app::game_setup::presets::PresetEdit) -> Result<String, agent_proto::RpcError> {
+    app.preset_apply(e).map_err(refused)
+}
+
+/// Shows preset `name` (when given) on the Presets lens.
+fn preset_show(app: &mut App, name: Option<&str>) -> Result<(), agent_proto::RpcError> {
+    use crate::app::game_setup::game_type::Lens;
+    use crate::app::game_setup::presets::PresetEdit;
+    if !app.rules.opened {
+        return Err(refused("no game type is open: game_content.open opens one"));
+    }
+    app.game_type_lens(Lens::Presets);
+    if let Some(name) = name
+        && app.game_setup.presets.selected.as_deref() != Some(name)
+    {
+        preset(app, PresetEdit::Select(name.to_owned()))?;
+    }
+    Ok(())
+}
+
+fn preset_open(app: &mut App, p: &P) -> Reply {
+    preset_show(app, Some(p.str("name")?))?;
+    Ok(app.preset_form_json())
+}
+
+/// The setting a `settings` key names: its id, the name a script writes
+/// (`score_limit`), or its title in any case.
+fn setting_of(app: &mut App, key: &str) -> Result<variants::record::SettingId, agent_proto::RpcError> {
+    use variants::record::SettingId;
+    let e = app.presets_editor();
+    let v = e.current().ok_or_else(|| refused("no preset is shown: game_type.preset.open shows one"))?;
+    let ids = e.schema().pages_for(v.game_type()).into_iter().flat_map(|page| page.settings.clone()).collect::<Vec<_>>();
+    if let Ok(n) = key.parse::<u32>()
+        && ids.contains(&SettingId(n))
+    {
+        return Ok(SettingId(n));
+    }
+    // The name the script writes (`score_limit`), then the form's title.
+    if let Some(n) = rules::settings::named(key).and_then(|(_, row)| row.setting(v.game_type().engine() as u8))
+        && ids.contains(&SettingId(n))
+    {
+        return Ok(SettingId(n));
+    }
+    let want = key.replace('_', " ").to_lowercase();
+    ids.into_iter()
+        .find(|id| e.schema().settings.get(id).is_some_and(|d| d.title.to_lowercase() == want || d.title.to_lowercase().replace(' ', "_") == key.to_lowercase()))
+        .ok_or_else(|| invalid(format!("{} has no setting {key:?}: game_type.preset.open lists them", v.game_type().label())))
+}
+
+/// A value for setting `id`: a number, true or false, or a choice's label.
+fn setting_value(app: &mut App, id: variants::record::SettingId, v: &Value) -> Result<i32, agent_proto::RpcError> {
+    // null: the game type's own value, which takes the line out of the preset.
+    if v.is_null() {
+        return app.preset_defaults().and_then(|d| d.get(id)).ok_or_else(|| refused("the game type has no value of its own for that setting"));
+    }
+    if let Some(b) = v.as_bool() {
+        return Ok(i32::from(b));
+    }
+    if let Some(n) = v.as_i64() {
+        return i32::try_from(n).map_err(|_| invalid(format!("{n} is out of range")));
+    }
+    let text = v.as_str().ok_or_else(|| invalid("a setting's value is a number, true or false, or a choice's label"))?;
+    let e = app.presets_editor();
+    let def = e.schema().settings.get(&id).ok_or_else(|| invalid("no such setting"))?;
+    def.choices
+        .iter()
+        .find(|c| c.label.eq_ignore_ascii_case(text))
+        .map(|c| c.value)
+        .ok_or_else(|| invalid(format!("{} has no choice {text:?}", def.title)))
+}
+
+/// A script option `name` names, and the value `v` gives it.
+fn option_of(app: &mut App, name: &str, v: &Value) -> Result<(usize, i32), agent_proto::RpcError> {
+    use variants::panel::OptionKind;
+    let ir = app.presets_parsed().ir.clone().ok_or_else(|| refused("the script does not build"))?;
+    let e = app.presets_editor();
+    let rec = e.current().ok_or_else(|| refused("no preset is shown: game_type.preset.open shows one"))?;
+    let view = variants::panel::script_view(&ir, rec);
+    let o = view
+        .options
+        .iter()
+        .find(|o| o.name.eq_ignore_ascii_case(name) || o.label.eq_ignore_ascii_case(name))
+        .ok_or_else(|| invalid(format!("the script has no option {name:?}")))?;
+    let value = match (&o.kind, v) {
+        (_, Value::Bool(b)) => i32::from(*b),
+        (OptionKind::Enum { lo, values }, Value::String(s)) => {
+            let i = values.iter().position(|x| x.eq_ignore_ascii_case(s)).ok_or_else(|| invalid(format!("{name} has no value {s:?}")))?;
+            lo + i as i32
+        }
+        (_, v) => v.as_i64().and_then(|n| i32::try_from(n).ok()).ok_or_else(|| invalid(format!("{name} takes a number")))?,
+    };
+    Ok((o.index, value))
+}
+
+fn preset_set(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::presets::PresetEdit;
+    preset_show(app, p.opt_str("name")?)?;
+    let mut edits = Vec::new();
+    if let Some(settings) = p.get("settings") {
+        let settings = settings.as_object().ok_or_else(|| invalid("settings is an object of setting to value"))?;
+        for (key, v) in settings {
+            let id = setting_of(app, key)?;
+            edits.push(PresetEdit::Set { id, value: setting_value(app, id, v)? });
+        }
+    }
+    if let Some(options) = p.get("options") {
+        let options = options.as_object().ok_or_else(|| invalid("options is an object of option name to value"))?;
+        for (name, v) in options {
+            let (index, value) = option_of(app, name, v)?;
+            edits.push(PresetEdit::Option { index, value });
+        }
+    }
+    if let Some(about) = p.opt_str("about")? {
+        edits.push(PresetEdit::About(about.to_owned()));
+    }
+    // Every change or none: a refused one puts back the text.
+    let before = app.rules.text.clone();
+    for e in edits {
+        if let Err(why) = preset(app, e) {
+            app.rules.set_text(before);
+            app.presets_sync();
+            return Err(why);
+        }
+    }
+    Ok(app.preset_form_json())
+}
+
+fn preset_new(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::presets::PresetEdit;
+    preset_show(app, None)?;
+    preset(app, if p.bool("duplicate")? { PresetEdit::Duplicate } else { PresetEdit::New })?;
+    if let Some(name) = p.opt_str("name")?
+        && app.game_setup.presets.selected.as_deref() != Some(name)
+    {
+        preset(app, PresetEdit::Rename(name.to_owned()))?;
+    }
+    Ok(app.presets_json())
+}
+
+fn preset_rename(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::presets::PresetEdit;
+    preset_show(app, Some(p.str("name")?))?;
+    preset(app, PresetEdit::Rename(p.str("to")?.to_owned()))?;
+    Ok(app.presets_json())
+}
+
+fn preset_delete(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::presets::PresetEdit;
+    preset_show(app, Some(p.str("name")?))?;
+    preset(app, PresetEdit::Delete)?;
+    Ok(app.presets_json())
+}
+
+fn preset_export(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::presets::PresetEdit;
+    preset_show(app, p.opt_str("name")?)?;
+    let path = std::path::PathBuf::from(p.str("path")?);
+    preset(app, PresetEdit::Export(path.clone()))?;
+    Ok(json!({"path": path.display().to_string()}))
+}
+
+fn preset_import(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::presets::PresetEdit;
+    preset_show(app, None)?;
+    let said = preset(app, PresetEdit::Import(p.str("path")?.into()))?;
+    let mut out = app.presets_json();
+    out["said"] = json!(said);
+    Ok(out)
+}
+
+fn preset_playtest(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::presets::PresetEdit;
+    preset_show(app, p.opt_str("name")?)?;
+    Ok(json!({"said": preset(app, PresetEdit::Playtest)?}))
 }

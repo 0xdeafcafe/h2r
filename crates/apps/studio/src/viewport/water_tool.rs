@@ -278,7 +278,7 @@ pub(crate) fn overlay(ui: &Ui, app: &mut App, camera: &Camera, origin: [f32; 2],
 /// look dialog), its height and Remove. Each is what `water.tool`
 /// `{select, picker}`, `water.set` and `water.remove` do (`app::water`).
 pub(crate) fn panel(ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2]) {
-    use dear_imgui_rs::{Condition, StyleColor, StyleVar, WindowFlags};
+    use dear_imgui_rs::{StyleColor, StyleVar, WindowFlags};
     if !app.water.on || size[0] < PANEL_WIDTH + 200.0 || size[1] < 200.0 {
         app.water.panel = None;
         return;
@@ -298,11 +298,11 @@ pub(crate) fn panel(ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2]) {
         | WindowFlags::NO_DOCKING
         | WindowFlags::NO_SAVED_SETTINGS
         | WindowFlags::NO_FOCUS_ON_APPEARING;
-    let _bg = ui.push_style_color(StyleColor::WindowBg, theme::faded(theme::PANEL, 0.94));
+    let _bg = ui.push_style_color(StyleColor::WindowBg, theme::faded(theme::CANVAS, 0.94));
     let _rounding = ui.push_style_var(StyleVar::WindowRounding(8.0));
-    ui.window("##water-panel")
-        .flags(flags)
-        .position(a, Condition::Always)
+    // Pinned to the viewport's top-right corner; it grows down and left.
+    let host = controls::Host { pos: origin, size };
+    controls::anchored_window(ui, "##water-panel", host, controls::Anchor::TopRight, [10.0, 10.0], flags)
         .size_constraints([PANEL_WIDTH, 0.0], [PANEL_WIDTH, h])
         .build(|| {
             // The pointer's no-gesture area is the panel as drawn.
@@ -463,7 +463,7 @@ pub(crate) fn looks_popup(ui: &Ui, app: &mut App) {
     }
     let popup = {
         let _style = crate::theme::popup_style(ui);
-        ui.begin_popup("water-looks")
+        crate::ui::controls::begin_popup_below(ui, "water-looks")
     };
     let Some(_popup) = popup else {
         app.water.picker = false;

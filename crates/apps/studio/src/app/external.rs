@@ -150,7 +150,7 @@ pub fn working_path(data_root: &Path, map: &str) -> PathBuf {
 /// and script as the Scripts tab shows it, a blank line between.
 pub fn working_text(l: &Loaded) -> String {
     let mut out = format!(
-        "; {}: the map's scripts, decompiled by Studio. A save comes back to Studio; the map keeps no comments or layout.\n",
+        "; {}: the map's scripts, decompiled by ick. A save comes back to ick; the map keeps no comments or layout.\n",
         l.map
     );
     for e in &l.entries {
@@ -469,7 +469,7 @@ impl super::App {
                 } else if !wc.stale {
                     wc.stale = true;
                     notes.push(format!(
-                        "the map's scripts changed while {} has edits: Studio did not write over them",
+                        "the map's scripts changed while {} has edits: ick did not write over them",
                         wc.path.display()
                     ));
                 }

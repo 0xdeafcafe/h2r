@@ -138,6 +138,78 @@ the API stubs `0x627b0` to `0x62980`.
 
 Structure parts use `world::WorldVertex`, objects `h1::object::ObjectVertex`. Bindings, formulas and layouts: [reference](notes/2026-12-05-h1-shaders-reference.md#lightmaps-model-lighting-fog-vertices).
 
+### Radiosity emitters
+
+Every Halo 1 shader starts with its radiosity properties
+(`h1_contract::shaders::Radiosity`, the first `0x28` bytes): flags `+0x00`,
+detail level `+0x02`, power `+0x04`, emitted colour `+0x08`, tint `+0x14`.
+Halo 1's bake took a surface with power above zero as an area emitter: its
+lamps. Lighting Dynamic reads no Halo 1 tag, so the converter writes the
+emitter into the Halo 2 input it already reads, the `shad +0x0c` parameter
+element:
+
+| Halo 1 | `shad` parameter | Value |
+|---|---|---|
+| emitted colour | `self_illum_color` | as authored, each channel at least 0 |
+| power | `lightmap_emission` | power times 0.5 (`RADIOSITY_PAGE_SCALE`: the converted page holds half Halo 1's light, `h1_assets::bitmaps::atlas::to_halo2_light`) |
+
+`h1_convert::shad::radiosity_emission` reads it for every shader that goes
+through `shad::bindings` (no list of maps), and `Library::record_on_stem`
+writes it (`write_emission`); the postprocess the draw reads is unchanged.
+
+Halo 1's lamps are mostly transparent strips: on the multiplayer maps
+every emitter is a `sotr` over `lights small strips` or the like, and
+Hang 'Em High has one, `levels\test\hangemhigh\shaders\hangemhigh blue
+light` (power 100, colour 0.604 0.800 0.894). The campaign adds `senv`
+panels (a10's `flourescent`, 80). `cargo xtask probe h1-emitters [map]`
+lists them off the disc.
+
+The probe volume traces the opaque structure and
+the transparent parts with an explicit `lightmap_emission`
+(`gi_volume::glowing_transparents`), so a lamp strip lights the probes and
+its light is occluded by the level's geometry. Halo 1's bake held its
+lamps faintly (Hang 'Em High's page is no brighter by its strips than
+elsewhere), so the page-mixed stage keeps the traced light where the page
+holds less ([dynamic-cluster-light.md](lighting/dynamic-cluster-light.md),
+"Emissive past the page"). The volume has grids only in
+clusters under openness 0.8, so a lamp in an open cluster lights through
+the glow lights alone, which compact patches cast (unshadowed spheres of
+at most 6 units; [glow-lights.md](lighting/glow-lights.md)).
+
+A `senv` that draws its own self-illumination map (`+0x254`, through the
+illumination program) with an on colour above zero emits too, though its
+radiosity power is 0 and Halo 1's bake took no light from it
+(`shad::self_illumination_emission`). Hang 'Em High's glowing floor
+panels, `levels\b30\shaders\metal panels generator` (map `metal panels
+generator glow`, plasma on 0.776 1 0.973), are one.
+
+| Halo 1 | `shad` parameter | Value |
+|---|---|---|
+| the three ramps' on colours (`+0x19c` primary, `+0x1d8` secondary, `+0x214` plasma; `SELF_ILLUMINATION_ON`) | `self_illum_color` | the brightest of each channel |
+| the map's lit texels (a channel at 20%, the glow patches' test) | `lightmap_emission` | their brightest channel's mean (`lit_brightness`) times 0.5, spread over the whole surface |
+
+The map's channels mask the ramps rather than colour the light, so no
+`self_illum_map` is named. A base-less `senv` (monitor glow), an
+alpha-tested one and one on the detail program draw without the
+illumination program and emit nothing. Every other shader with power 0
+writes `lightmap_emission` 0, an additive one too (retail's
+`one_add_illum` instances hold 1): it glows on screen and lights no probe.
+`probe h1-emitters --all` prints each `senv`'s self-illumination map and
+the words before it.
+
+Tests: `h1_convert::shad::tests::a_radiosity_emitter_converts_to_the_shads_lightmap_emission`,
+`a_self_illuminated_senv_emits_its_drawn_glow_where_it_draws_its_map`;
+on the disc `shad_rebuild::hangemhighs_blue_light_carries_its_radiosity_emission`,
+`shad_rebuild::hangemhighs_generator_panels_glow_as_they_draw`
+and `store::hangemhighs_lamp_shad_is_stored_with_its_emission`;
+`native_render::level_world::gi_volume::tests::a_glowing_transparent_strip_is_traced_and_plain_glass_is_not`;
+the census of converted Hang 'Em High by day and at night,
+`game_render::native_world_glue::census::tests::hangemhighs_blue_lamp_lights_its_probes`.
+
+The 0.5 is **S**: how Halo 1's bake scaled power into its pages is not read.
+Glass (`program::glass::clear_instance`) and the as-is groups (`spla`) carry
+no emitter.
+
 ## Halo 1 shader tags in the store
 
 A shader of a group in `h1_convert::h1_shaders::NATIVE_GROUPS` (now
@@ -218,6 +290,12 @@ The first stage computes `saturate(mask × (foam1 + foam2))` in RGBA.
 The second multiplies RGB by the detail texture, leaving alpha intact.
 `b30_waves_install_four_uvs_and_a_transparent_pass` checks the material and
 `waves_mask_and_foam_control_opacity_independently_of_detail` checks the combiner output.
+
+Under Dynamic lighting the masked stream, waterfall and shoreline templates
+multiply their final RGB by the live sky’s mean tint. The animated masks
+retain their opacity. `h1-render::register` identifies the templates and
+`native_render::layers_load` reserves the final combiner’s C0 for the tint.
+The authored sun and Retail lighting use a multiplier of one.
 
 ### `spla`, plasma
 

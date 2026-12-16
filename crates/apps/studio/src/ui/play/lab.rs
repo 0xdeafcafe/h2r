@@ -1,9 +1,10 @@
-//! **Pair over lab**: a game on a paired lab Mac, for the Game link popup
+//! Local games and **Pair over lab** in the Game link popup
 //! (docs/apps/studio/game-view.md, "Pair over lab").
 
 use dear_imgui_rs::Ui;
 
 use crate::app::App;
+use crate::play::{LinkState, LinkView, pair::Request};
 use crate::theme;
 use crate::ui::controls;
 
@@ -89,11 +90,11 @@ impl LabPair {
 }
 
 impl super::PlayUi {
-    /// The lab pairing fields and **Pair**, which only a click runs.
-    pub(super) fn lab_pairing(&mut self, ui: &Ui, app: &mut App) {
+    /// Only offer a new target when the session is free.
+    pub(super) fn game_pairing(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
         const WIDTH: f32 = 200.0;
-        theme::group_header(ui, "Pair over lab");
-        if self.play.is_paired() {
+        if view.paired {
+            theme::group_header(ui, if view.over_lab { "Paired over lab" } else { "Connected game" });
             if let Some(address) = self.play.endpoint() {
                 ui.text_wrapped(address.to_string());
             }
@@ -101,10 +102,18 @@ impl super::PlayUi {
                 ui.text_colored(theme::DIM, "Player · read only");
             }
             if crate::theme::ButtonKind::Secondary.draw(ui, "Disconnect game##lab-disconnect") {
-                self.play.request(crate::play::pair::Request::Unpair);
+                self.play.request(Request::Unpair);
             }
             return;
         }
+        if view.can_stop
+            || view.playtest_busy
+            || !matches!(view.state, LinkState::NoGame | LinkState::Found { .. } | LinkState::Lost { .. })
+        {
+            return;
+        }
+        self.local_games(ui);
+        theme::group_header(ui, "Pair over lab");
         let lab = &mut self.lab;
         ui.set_next_item_width(WIDTH);
         ui.input_text("##lab-host", &mut lab.host)
@@ -132,7 +141,7 @@ impl super::PlayUi {
                     lab.controls = !lab.controls;
                 }
                 ui.set_item_tooltip(
-                    "Off: read the player's game only. On: Studio may also control it",
+                    "Off: read the player's game only. On: ick may also control it",
                 );
             }
         }
@@ -144,6 +153,48 @@ impl super::PlayUi {
             lab.controls = false;
             self.play.socket_text = uri;
             self.play.pair_socket_text(app);
+        }
+    }
+
+    fn local_games(&mut self, ui: &Ui) {
+        let finder = &mut self.play.finder;
+        let reserve = controls::button_width(ui, "Rescan");
+        let x = ui.cursor_pos()[0] + ui.content_region_avail()[0] - reserve;
+        theme::group_header_reserving(ui, "Local games", reserve + 8.0);
+        ui.same_line_with_pos(x.max(ui.calc_text_size("Local games")[0] + 20.0));
+        if controls::ghost(ui, "Rescan", "local-rescan") {
+            finder.look_again();
+        }
+        let games = finder.running();
+        if games.is_empty() {
+            let note = if !finder.scanned {
+                "Looking for games on this computer…"
+            } else if finder.games.is_empty() {
+                "Start h2 on this computer. The game will appear here."
+            } else {
+                "Waiting for a local game to respond. Loading can take a moment."
+            };
+            controls::note(ui, note, None);
+            return;
+        }
+        controls::note(ui, "Connect in View mode. Edits stay in Ick.", None);
+        for game in games {
+            let id = format!("local-connect-{}", game.path.display());
+            let clicked = controls::action(ui, "Connect", &id);
+            ui.set_item_tooltip(game.path.display().to_string());
+            ui.same_line();
+            let map = game.map().unwrap_or("No map yet");
+            let identity = game.pid.map_or_else(
+                || game.path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+                |pid| format!("PID {pid}"),
+            );
+            ui.text(format!("{map} · {identity}"));
+            if clicked {
+                let endpoint = game.endpoint();
+                self.play.request(Request::Pair(endpoint));
+                ui.close_current_popup();
+                return;
+            }
         }
     }
 }

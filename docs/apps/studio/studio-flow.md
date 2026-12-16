@@ -1,6 +1,6 @@
 # Studio's flow: one way from any asset to its editors and to what it touches
 
-Status: Partly built. Voices are documents (slices FL0 and FL5, built): the command bar lists every character and the announcer, a voice opens as a document with a Setup and a Lines pane, and a sound's document has a Lines pane. The link table and `asset.links` (slice FL1) are built. The document header (slice FL2) is built: the trail across documents, the origin, Links and Open with, and an asset identity for scripts, variants, playlists and package HUDs. The command bar searches the same rows the Browser lists (slice FL3): every tag of the tree, the set's packages and their items, with no map open. Package items (FL4) open the editors of what they build. The Browser lists **Game types** and **Playlists**, and scripts and variants opened from items have `item:` tab ids. One check (slice FL6) is built: the header's **Check** counts the document's findings in Problems, `check.run {asset}` and `problems.list {asset}` answer one asset's rows, the open script's diagnostics are Problems rows that open their line, and the HUD and screen editors draw their findings with Problems' line function. One undo (slice FL8) is built: every editor's Undo and Redo buttons run `Action::UndoDoc` on their document, and the mouth curve, Modeling, Textures and Animation steps are steps of their tab. One save (FL7) uses the edit target for variants, scripts, playlists, animation clips and spoken lines. One preview (slice FL9) is built: the header and Preview menu share the target switch and **In game**, which runs `game.preview {doc?}` and brings the Game panel forward. A variant boots the own game with the open record, and a script reloads into the own game, starting it if needed. The package document (FL10) opens from the Browser or the command bar and runs package commands. New from this (FL11) creates and opens a package source tab from the Browser or the header. The Browser also imports WAV sounds and adds YAML models with their atlases, and takes a WAV, a PNG or a model YAML dropped on the window. Its **Where used** and **Show edits** views (FL13) list the link table's rows, **Open as fields** (FL15) shows a tag in the field panel, and bitmap rows draw thumbnails (FL16). Forge map variants are documents and the Forge palette is a Browser kind (FL14); a variant saves as a `map-variant` item of the edit target (FL18). Forge mode edits the open scenario as a variant (FL19). The remaining slices describe the design.
+Status: Partly built. Voices are documents (slices FL0 and FL5, built): the command bar lists every character and the announcer, a voice opens as a document with a Setup and a Lines pane, and a sound's document has a Lines pane. The link table and `asset.links` (slice FL1) are built. The document header (slice FL2) is built: the trail across documents, the origin, Links and Open with, and an asset identity for scripts, variants, playlists and package HUDs. The command bar searches the same rows the Browser lists (slice FL3): every tag of the tree, the set's packages and their items, with no map open. Package items (FL4) open the editors of what they build. The Browser lists **Game types** and **Playlists**, and scripts and variants opened from items have `item:` tab ids. One check (slice FL6) is built: the header's **Check** counts the document's findings in Problems, `check.run {asset}` and `problems.list {asset}` answer one asset's rows, the open script's diagnostics are Problems rows that open their line, and the HUD and screen editors draw their findings with Problems' line function. One undo (slice FL8) is built: every editor's Undo and Redo buttons run `Action::UndoDoc` on their document, and the mouth curve, Modeling, Textures and Animation steps are steps of their tab. One save (FL7) uses the edit target for variants, scripts, playlists, animation clips and spoken lines. One preview (slice FL9) is built: the header and Preview menu share the target switch and **In game**, which runs `game.preview {doc?}` and brings the Game panel forward. A variant boots the own game with the open record, and a script reloads into the own game, starting it if needed. The package document (FL10) opens from the Browser or the command bar and runs package commands. New from this (FL11) creates and opens a package source tab from the Browser or the header. The Browser also imports WAV sounds and adds YAML models with their atlases, and takes a WAV, a PNG or a model YAML dropped on the window. Its **Where used** and **Show edits** views (FL13) list the link table's rows, **Open as Tag data** (FL15) shows a tag in the field panel, and bitmap rows draw thumbnails (FL16). Forge map variants are documents and the Forge palette is a Browser kind (FL14); a variant saves as a `map-variant` item of the edit target (FL18). Forge mode edits the open scenario as a variant (FL19). The remaining slices describe the design.
 Code: `crates/apps/studio/src/app/links.rs` (`links`, `role_of`), `api/assets.rs` (`links`), `app/commands.rs` (`palette`, `palette_assets`), `app/voices.rs` (`open_voice`, `voice_status`, `voice_asset_list`, `sound_new_line`, `sound_lines`), `app/voice_batch.rs` (`axis_columns`), `app/assets.rs` (`AssetId::Voice`, `AssetId::Forge`), `app/assets/{browse,forge,thumbs,drop}.rs`, `app/forge_variants.rs`, `ui/forge_variant.rs`, `ui/browser.rs`, `api/forge_variants.rs`, `ui/palette.rs`, `ui/sound.rs` (the **Lines** pane), `ui/voices.rs`, `ui/voices/{setup,lines}.rs`, `api/shell.rs` (`shell.open {asset}`), `api/ui_screens.rs` (`ui.palette`); `app/shell.rs` (`Stack`, `undo_redo_doc`, `doc_can`), `app/tag_doc.rs` (`next_step`), `app/sound_mouth.rs`, `app/textures.rs`, `app/anim/document.rs`, `ui/modeling.rs`, `ui/textures.rs`, `ui/anim/edit.rs`, `ui/inspector.rs`, `ui/scripts.rs`, `crates/tools/anim-edit/src/lib.rs` (`AnimDoc::share_steps`). Tests: `api/tests/links_tests.rs`, `app/tests.rs` (`go_to_anything_finds_every_voice_and_every_editor`, `go_to_anything_finds_a_tag_a_package_an_item_and_a_command_with_no_map_open`, `go_to_anything_opens_a_tree_tag_by_opening_its_map_first`, `a_sound_starts_one_line_row_that_targets_it`); `api/voice_clone/tests.rs` (`the_voices_kind_lists_every_character_with_its_dataset_state`, `a_voice_with_no_dataset_opens_on_setup_and_a_built_one_on_lines`, `a_line_said_from_a_sounds_pane_is_a_row_whose_target_is_that_sound`), `ui/sound.rs` (`a_voice_in_front_leaves_the_sound_editor_undrawn`), `api/tests/links_tests.rs` (`a_voice_lists_the_dialogue_sounds_its_rules_pick`); `app/shell_tests.rs` (`a_mouth_redraw_and_a_field_edit_undo_in_the_order_made`, `a_sound_and_the_map_keep_two_stacks`, `every_undo_button_runs_undo_doc`), `api/tests/bitmaps_tests.rs` (`a_bitmaps_tab_undoes_its_own_steps_and_the_map_keeps_its_own`), `api/anim/read_tests.rs` (`a_graphs_tab_undoes_its_documents_steps_in_the_order_made`), `app/script_edit_tests.rs` (`the_tools_compile_action_reports_in_the_tab_and_undoes`); `api/tests/forge_tests.rs`, `api/tests/import_tests.rs` (`a_dropped_source_file_becomes_the_item_of_its_kind`), `app/assets/thumbs.rs`, `app/assets/drop.rs`.
 Switch: none.
 
@@ -39,8 +39,9 @@ A package item is the same document as the tag it builds. A `sound` item
 and the `snd!` it builds are one tab; the header says which package the
 tab writes to. A `rules`, `variant`, `sound` and `edits` item opens
 (with the other tag-building items), as a tab of its `item:` id; a
-`playlist` item's fragment, and the screens' and HUDs' items, name why
-they do not open yet.
+`playlist` item's fragment, a wave set, and the screens' and HUDs'
+items open their package, where they are listed, and the log names the
+file and why it has no editor of its own (`App::open_item_package`).
 
 ### One way in
 
@@ -60,7 +61,7 @@ they leave the same tab in front:
 4. **A Problems row** (`App::open_problem`).
 
 Package item rows open their editors from the Browser. The command bar
-also lists commands such as `Open editor: Playlists`. The HUD and the UI screens are benches, opened from a link (`nhdt`, `wgit`, `hud:`, `screen:`). Voice documents open from
+also lists commands such as `Open editor: Playlists` (a Live admin's alone). The HUD and the UI screens are benches, opened from a link (`nhdt`, `wgit`, `hud:`, `screen:`). Voice documents open from
 the Browser's **Voices** kind, the command bar or **Open with** on a
 dialogue sound.
 
@@ -150,7 +151,7 @@ tags and of the set's manifests. A link menu lists at most 20 rows per role and 
 query that lists them.
 
 **Open with** lists the editors of the front asset: its kind's own
-editor, **Fields** (the field panel, which every tag has), and the
+editor, **Tag data** (the field panel, which every tag has), and the
 editors of other kinds that work on it. For a dialogue sound that is
 **Voices**; for a variant, **Script**; for a weapon, **Model** and
 **HUD**. An editor that cannot open says why in the row (`why_not`), so
@@ -186,6 +187,95 @@ header's **Undo** and **Redo** and the editors' own buttons all run
 `Action::UndoDoc` and `Action::RedoDoc` on their document, as Cmd+Z and Shift+Cmd+Z do: no editor has an undo that its
 document's does not take.
 
+**One owner for the front edit.** Cmd/Ctrl+Z, Edit's **Undo** and
+**Redo** (and the command bar's text for them), `doc.undo` and `doc.redo`
+without a `doc`, and the unsaved-changes prompt all ask `App::edit_owner`
+(`app/edit_owner.rs`), so they cannot disagree. The owner of a direction is
+the first with a step of: the document in front (a tag tab; a camera
+track's tab, whose step is its editor's; the bitmap on the Textures
+canvas), Water, the Environment tab, then the active tool's stack (the
+plan draft, block-out document, edit-mode target or scenario session). The
+Cinematics page in front is the cinematic's history alone
+(`EditOwner::Cinematic`, "Undo in intro", [cinematics.md](cinematics.md#undo)),
+never the session behind it. The game type page's Presets lens in front is
+its own stack, whatever tool is behind: each preset change is a step of
+the script's text, the menu and Cmd+Z take one, and with none they are
+off. The Skulls and
+Campaigns pages are their own histories (`Doc::Skulls`, `Doc::Campaigns`,
+`app/game_setup/steps.rs`): every change to the set or the campaign is a
+step, a name or a dial changed in one go is one, and "Undo in Floaty"
+names the set. A document drawn over the Engine bench (those two, Game
+variants, the game type page, Game content) is its own stack, never the
+Playlists tool's behind it. A document page in front that holds unsaved
+edits it has no step for (a script's text, whose undo is the text's own)
+takes none from behind either, and the text names it ("Nothing to undo
+in Skulls"): the focused page's newest edit always comes first. When none has
+a step and some editor is dirty, the stacks the
+map's unsaved mark counts (the scenario session, tags, bitmaps, scripts)
+and the other dirty tools follow. Undo is enabled exactly when an owner
+exists, and both Edit menus (the window's and the native one) title the
+item with it ("Undo in example", `MenuItem::title`). A step taken from an
+editor behind the one in front brings that editor forward (its tab, else
+the tool) and the status line says "Undid in example", so Redo then runs
+from the owner in front (`App::edit_run`). With no step to take,
+the text says "Nothing to undo" and, while any editor is dirty, names
+those editors and that Discard drops their changes (`App::dirty_names`).
+The prompt for one tool lists the others with unsaved changes ("Also
+unsaved: ..."), since Discard drops that tool only and asks again.
+
+### Unsaved edits at every exit
+
+Quit, Restart, another map, another source, **Close** on the scenario,
+Open and another font in the Font editor all ask one list (`app/pending_edits.rs`, drawn by
+`ui/pending_edits.rs`) of what they would drop:
+
+| Row | Exit (Quit, Restart) | Map change, Close, Open | Save all and the row's Save | Discard | Review opens |
+|---|---|---|---|---|---|
+| A dirty tool (the map, bitmaps, a playlist file, the HUD, our screens) | every tool | the map and its bitmaps; closing the Playlists tab asks about the playlist file alone, by name (`Playlists · saturday.dat`), as closing that tab | the tool's save; one that needs Export map, a package or Save as says so | closes the tool's document | the tool's tab |
+| String drafts, one row a map, language and package | all | the open map's | `strings.draft.save` for the group; a group that saves in part stays with its new count, the first string that failed and why (`0x08000002: …`) | drops the group | Strings on that language, while its map is open and its package is the write target |
+| The Firefight and Siege layouts (`Firefight layout · map`), one row a map and mode | yes | the open map's | `firefight.save` or `siege.save` to the edit target; with no target, or a layout the save refuses, the row says why and the map stays open | the tool starts afresh on the next map | World on that tool, while the map is open |
+| The time of day (`Time of day · map`: it differs from the saved doc) | yes | yes | Save environment | Revert | World's Environment, on Sun |
+| A cloud or world draft (`Clouds · map · package`, `World · map · package`): an edit kept over its `content/sky` source while the open map holds no `clds` or `wrld` tag (`EnvState::cloud_draft`, `world_source_draft`), apart from the time of day | yes | yes | writes its source (`clouds::save`, `world_tag::save`); the time of day's save leaves it | the source's layer or world back, one undo step (`discard_draft`) | World's Environment, on Clouds or World |
+| A water height typed and not entered | yes | yes | enters it | drops it | the scenario |
+| The open font (`Font · name`) | yes | no; another font asks about it alone ([fonts.md](fonts.md)) | written to its output file; with none the row says so | goes with the exit or the other font | Fonts, on that font |
+| The rules script (`Rules script · title`), its rules and presets | yes | no (it outlives the map); closing the game type page asks about it in one row | the file, rules and presets together, as the game type page saves it | put back as last opened or saved, the typed numbers dropped | the game type page on its Rules lens, while the same file is open |
+| A skull set, a campaign, by name (`Skull set · Winter tour`) | yes | no | as their tab saves | goes with the exit | the tab |
+| An animation | yes | no | in its own editor: the row says so | goes with the exit | the graph's tag with that clip picked, while its map is open |
+| A Pixels draft (`Pixels · bitm:path`), one row a bitmap | yes | no | as the bench saves it, into the write target (`App::pixels_save_draft`) | goes with the exit | the bitmap's page with that draft in the bench, while the open map holds the bitmap; else the row says to open its map or Save |
+| A cutscene draft (`Cinematic draft · name · map (did not compile: why)`), a shot edit whose recompile failed (`App::cinematic_draft_rows`) | yes | the open map's | in no list: the map's scripts do not hold it; the row says so (`PendingEdit::saved_by`) | dropped (`App::cinematic_drop_draft`) | the Cinematics page on that cutscene, while its map is open |
+| A package cinematic (`Cinematic · title · map (package source, unsaved)`): it differs from what the edit target holds (`App::cinematic_authored_unsaved`) | yes | the open map's | written to the edit target as package source (`App::cinematic_save`); with no target the row says so | the package's put back, a new one dropped (`App::cinematic_authored_revert`) | the Cinematics page on it, while its map is open |
+| A Forge variant, a pose, a shader override (`Shader override · tag · pass N`, one row a pass), a HaloScript draft (`HaloScript draft name (map)`, by its map and name) | yes | no | in its own editor: the row's Review tooltip says where (`PendingEdit::saved_by`); a shader override is pushed to the paired game, not saved | goes with the exit | the Forge or pose tab; the shader tag's page, while the open map holds that tag; the Scripts tool with that script or global selected, while its map is open (`App::reveal_script_draft`); otherwise the row says which map to open |
+
+Each row has **Review**, and a row the list can save has **Save**. Review
+cancels the action and opens the row's draft where it is edited: each row
+keeps the page that edits it (`App::open_page`'s key) and which draft it
+is (`pending_edits::Draft`, the string group, the layout's map and mode).
+When the draft cannot be shown there (its map is not open, another font
+or script took its place) the list stays, the action still waits, and the
+row says why. A row's **Save** saves it alone; once nothing is left the
+action goes on. **Save all** saves what it can and is offered while any
+row can save here; a row whose save fails keeps its reason under it (the
+save's own first error, `pending_edits::save_failure`: "Playlist 1: the
+playlist needs a title", never a pointer to the log) and the action
+waits, so Studio stays open (and a map change keeps the map open). What
+the list's saves already wrote stays at its top, a receipt a row with
+where it went (`PendingList::saved`: "Saved Skull set · Winter tour:
+saved skulls/winter-tour.skulls.toml in mine"), since Cancel does not
+take a written file back; once the action goes on the receipts go to the
+Log. A row that needs a package with none chosen (the playlist file, a
+skull set, a campaign: `App::needs_package`) makes **Save all** or its
+**Save** wait on the package picker, which the list gives way to, headed
+with what waits ("Choose where to save Playlists · ..."); the same save
+goes on once a package is picked (`HeldSave::List`), and Cancel there
+returns to the list as it was. **Discard** runs only while the list is still what was shown; a
+new edit asks again. One dirty tool alone keeps that tool's own question,
+which offers Save, Export map or Save as; a UI screen or the bitmaps
+alone, whose question has no save, get the list and its row **Save**
+(`App::pending_list_for`). The map's question on an edit target names
+the edits a package cannot hold (placements first) and offers **Export
+map...** in place of Save. `App::perform` (the agent API's actions) refuses
+the same rows beyond the tools unless the call discards.
+
 **Revert** puts the document back to the edit target's saved state and
 is one undo step. **Export...** (a `.map`, a `.h2variant`, a WAV, a PNG)
 is the one way a file leaves the edit target, and is in the File menu
@@ -205,7 +295,8 @@ Voices are assets, and making a line is part of editing a sound.
   minutes of speech and whether it is fine-tuned
   (`app::voices::VoiceStatus`). Opening one (`App::open_voice`) gives the
   voice document, `Doc::Voice` (`ui/voices.rs`): **Setup** (model,
-  dataset, fine-tune, the jobs' progress: `ui/voices/setup.rs`) and
+  dataset, fine-tune, the jobs' progress: `ui/voices/setup.rs`; under
+  them the read-only Inventory, `ui/voices/inventory.rs`) and
   **Lines** (the batch of `app/voice_batch.rs`, the rows this voice says:
   `ui/voices/lines.rs`). A voice with no dataset opens on Setup, one that
   can say lines on Lines, and the voice becomes the batch's default. The
@@ -217,7 +308,7 @@ Voices are assets, and making a line is part of editing a sound.
   preview (`ui/voices/lines.rs` `sound_pane`). The pane is the batch's
   rows whose target is this sound (`App::sound_lines`) and, above them, the
   **New line** draft (`ui/voices/new_line.rs`, [voice-cloning.md](voice-cloning.md),
-  "New lines"): voice picker with states, setup progress, the scene, **Write
+  "New lines"): voice picker with states, the training view of a setup, the scene, **Write
   with Chat**, **Generate** (three takes), **Play**, **Keep**. A row with the
   sound as its target (`App::sound_new_line`, one row per sound) **Say**s; the
   said line draws its waveform under the original's on the same axis
@@ -391,18 +482,35 @@ a netgame flag with its type, and the spawn a starting point.
 Double-click a package in the Packages root, choose it in Go to
 anything, or follow a package link to open its document. The document
 shows the manifest, credit, lock and items. An item opens through the same
-`item:` route as its Browser row. Local packages can be renamed in the
-manifest and set as the edit target.
+`item:` route as its Browser row. Local packages can be renamed and set as
+the edit target.
+
+Its header is the kit's page header (`controls::page_header`): the
+package's name as the one heading, a line with `package`, its id and
+origin, and **Build**, **Play**, **Publish...**, **Export...**, **Set as
+edit target** and **Rename...** in one wrapping group, each greyed with its
+reason. **Rename...** opens with the name selected and taking the keyboard;
+Enter or **Rename** writes it, Escape or **Cancel** leaves it. It changes the
+display name only, and says that the package ID stays. Under it
+the **Map** picker (its label on the picker's centre line), **Enabled**
+and **New package...**, then **Items** as a table of aligned Name and
+Kind columns, at most 760 pt wide (`ui/package.rs`).
 
 **Check**, **Build**, **Play** and **Export...** use the corresponding
-`package.*` calls and show their replies. Build takes a map of the open
+`package.*` calls. The page and the status bar say what each did in words
+(`package_doc::receipt`: "Renamed Review to ReviewUX. Package ID stays
+ux-5."); the Log keeps the reply. The global bar's **Package ▾** names the
+edit target by its display name, its tooltip adding the ID. Build takes a map of the open
 source or all applicable maps. Play takes one map and uses the paired
 game. Export creates a folder with the manifest, lock and named files.
 **Publish...** is disabled pending the Live package service (PK14 in
 [studio-redesign.md](studio-redesign.md)).
 
 **New package...** in the Packages root or the package document creates
-a local package, makes it the edit target and opens it. **Add to package**
+a local package, makes it the edit target and opens it. Its name field has
+the keyboard and Enter creates; the ID the name makes is checked as it is
+typed (`edit_target::new_package`), and a taken one is named before
+anything closes. **Add to package**
 in the shared header adds a manifest item for a source already in the
 selected local package. A tag header supplies its tag path to the form.
 
@@ -457,7 +565,7 @@ contains the built tags.
   `forge.variant.save` and `forge.items` are the Forge kinds
   ("Forge variants and items"); `shell.open` and `asset.links` take a
   `map-variant` item's id as they take any item's.
-- `shell.open {asset, fields: true}` is **Open as fields**: the tag's tab
+- `shell.open {asset, tab: "data"}` is **Open as Tag data**: the tag's tab
   shows the field panel in place of its group's editor
   (`Action::OpenFields`, `App::as_fields`); a plain open brings the editor
   back.
@@ -506,7 +614,7 @@ headless. S denotes under 800 lines including tests and M under 2,500.
 | FL12 (built) | **The guide by task**: [editor-guide.md](guide/editor-guide.md) and [editor.md](editor.md) describe the header, links and the four patterns, with the three journeys as walkthroughs | S | FL5 to FL10 | `docs/apps/studio/guide/editor-guide.md`, `docs/apps/studio/editor.md`, `headless.rs` (the screenshots list) | `cargo xtask docs-check docs/editor` is clean; the screenshots regenerate from documents |
 | FL13 (built) | **Where used and Show edits**: the Browser's link views over FL1's table | S | FL1 | `app/assets/browse.rs` (new), `ui/browser.rs`, `ui/doc_header.rs`, `api/assets.rs` | on an invented map and package, `asset.where_used` on a model lists the weapon, and `asset.edits` on an edited tag lists the item and its lines; the Browser draws the same rows and **Clear** brings the list back |
 | FL14 (built) | **Forge variants and items**: the two kinds, `Doc::Forge`, field edits with undo, the variants that place an item | M | FL13 | `app/forge_variants.rs` (new), `app/assets/forge.rs` (new), `ui/forge_variant.rs` (new), `api/forge_variants.rs` (new), `app/links.rs`, `app/shell.rs` | an invented variant lists, opens, takes a field edit that undoes, and saves a file `forge_doc` reads back with the new value; a package's added weapon and the block-out set list as custom; a placed tag's **Where used** names the variant |
-| FL15 (built) | **Open as fields**: a tag's tab in the field panel | S | nothing | `app.rs` (`OpenFields`, `as_fields`), `app/assets.rs`, `ui/browser.rs`, `ui/doc_header.rs`, `api/shell.rs` | `shell.open {asset, fields: true}` on an invented sound leaves its tab on the field panel with `fields: true` in `shell.tabs`; a plain open brings the sound editor back |
+| FL15 (built) | **Open as Tag data**: a tag's tab in the field panel | S | nothing | `app.rs` (`OpenFields`, `as_fields`), `app/assets.rs`, `ui/browser.rs`, `ui/doc_header.rs`, `api/shell.rs` | `shell.open {asset, tab: "data"}` on an invented sound leaves its tab on the field panel with `fields: true` in `shell.tabs`; a plain open brings the sound editor back |
 | FL16 (built) | **Thumbnails**: bitmap rows draw their picture; `asset.thumb` for a bitmap tag of the open map | S | nothing | `app/assets/thumbs.rs` (new), `ui/browser.rs`, `ui/map_list.rs`, `api/assets.rs` | `asset.thumb` on an invented map's bitmap writes a PNG 64 pixels on its longer side; a bitmap no open map holds answers `not-yet` |
 | FL17 (built) | **Drop a source file**: a WAV, a PNG or a model YAML dropped on the window becomes an item of the package the Browser shows | S | FL11 | `app/assets/drop.rs` (new), `main.rs`, `ui/browser.rs`, `api/assets.rs` | `asset.drop` on an invented WAV and PNG adds a `sound` and a `bitmap` item that check clean; a map file is `INVALID_PARAMS` |
 | FL18 (built) | **Map variants as items**: the `map-variant` item kind, its builder and check, the game's store reading the set's items, and the Forge variant document saving to the edit target | M | FL14, FL7 | `crates/formats/content/src/package/manifest.rs`, `crates/tools/workspace/src/map_variants.rs` (new), `crates/extensions/forge/src/files.rs`, `crates/apps/boot/src/packages.rs`, `app/forge_variants.rs`, `app/links.rs`, `app/assets.rs`, `api/forge_variants.rs` | an invented variant item checks clean, lists and loads through the store beside a saved one, and is not renamed or deleted; in Studio it opens from its item row, saves to the same item, and a variant saved in the game saves as a new item while its file stays |

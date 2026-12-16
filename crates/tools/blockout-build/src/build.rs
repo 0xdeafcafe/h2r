@@ -21,7 +21,7 @@
 use std::collections::BTreeMap;
 
 use collision_build::{Polygon, verify};
-use content_kit::stage::brushed::{Brushed, Material};
+use content_kit::stage::brushed::{Brushed, Lighting, Material};
 use content_kit::stage::mesh::{Face, Mesh, Surface};
 use forge_shapes::Shape;
 use serde::Serialize;
@@ -415,7 +415,11 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
         mesh: Mesh { faces },
         material,
         materials: palette.materials,
+        props: Vec::new(),
+        normals: Vec::new(),
         collision: level,
+        zones: None,
+        lighting: Lighting::Quick,
     };
     Ok(Built { brushed, report, owners })
 }

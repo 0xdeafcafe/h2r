@@ -13,7 +13,7 @@
 //! file's; the window is never mapped in the guest.
 use super::view::{WINDOW, WINDOW_LEN};
 use runtime::GuestFault;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::RwLock;
 
 /// Bases are aligned to this: the cache's own alignment for a block.
@@ -47,6 +47,21 @@ pub struct Resource {
     pub size: u32,
     /// `+0xc`: offset in the resource area; -1 skips the entry.
     pub offset: u32,
+}
+
+impl Resource {
+    /// A block info's 16-byte resource entry, the fields `0x00223c70`
+    /// reads (as `sim_lightmap::load` reads one from the guest).
+    pub fn from_entry(e: &[u8; 16]) -> Self {
+        let w = |o: usize| u32::from_le_bytes([e[o], e[o + 1], e[o + 2], e[o + 3]]);
+        Self {
+            kind: e[0],
+            field: u16::from_le_bytes([e[4], e[5]]),
+            secondary: u16::from_le_bytes([e[6], e[7]]),
+            size: w(8),
+            offset: w(0xc),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,6 +100,7 @@ pub struct Builder {
     bytes: Vec<u8>,
     sections: HashMap<u32, u32>,
     images: HashMap<u32, u32>,
+    absent: HashSet<u32>,
 }
 
 fn u32_at(b: &[u8], o: usize) -> u32 {
@@ -111,9 +127,18 @@ impl Builder {
         WINDOW.wrapping_add(self.origin).wrapping_add(offset as u32)
     }
 
-    /// Whether the block info at guest `info` is held already.
+    /// Whether the block info at guest `info` is held already, as a block
+    /// or as [`Self::absent`].
     pub fn contains(&self, info: u32) -> bool {
-        self.sections.contains_key(&info)
+        self.sections.contains_key(&info) || self.absent.contains(&info)
+    }
+
+    /// Hold the block info at guest `info` as one with no section: a wide
+    /// structure's owner whose wide section is none, or does not pack into
+    /// the guest's layout. [`Store::section`] answers `None` for it and
+    /// nothing reads the block the `sbsp` keeps for it (its part table).
+    pub fn absent(&mut self, info: u32) {
+        self.absent.insert(info);
     }
 
     /// Add the block `info_addr` names: `block` is its raw bytes, `blkh`
@@ -247,6 +272,7 @@ impl Builder {
             bytes: self.bytes.into_boxed_slice(),
             sections: self.sections,
             images: self.images,
+            absent: self.absent,
         }
     }
 
@@ -268,6 +294,8 @@ struct Chunk {
     sections: HashMap<u32, u32>,
     /// Guest bitmap image record address -> its pixels' token.
     images: HashMap<u32, u32>,
+    /// Guest block info addresses held with no section ([`Builder::absent`]).
+    absent: HashSet<u32>,
 }
 
 impl Chunk {
@@ -323,6 +351,12 @@ impl Store {
         self.main.sections.get(&info).copied().or_else(|| {
             self.late().chunks.iter().find_map(|c| c.sections.get(&info).copied())
         })
+    }
+
+    /// Whether the block info at `info` is held with no section
+    /// ([`Builder::absent`]): it is never read from the map.
+    pub fn absent(&self, info: u32) -> bool {
+        self.main.absent.contains(&info)
     }
 
     /// The pixels token for the bitmap image record at `image`.

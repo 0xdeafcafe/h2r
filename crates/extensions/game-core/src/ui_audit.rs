@@ -288,6 +288,28 @@ fn rect(m: &dyn GuestMemory, widget: u32) -> Option<tags::ui::Rect> {
     (r.width() > 0 && r.height() > 0).then_some(r)
 }
 
+/// Which presses move the focus between a pane's buttons, by where they
+/// sit: `"across"` (left and right) when they share one band, as the
+/// pregame lobby's START GAME and GAME SETUP do (`[173 -274 153 -118]`
+/// and `[173 -95 153 61]` in `pregame_lobby`), `"down"` (up and down)
+/// when they share one column. `None` for fewer than two, a button not
+/// yet placed, or a grid.
+fn button_axis(rects: &[Option<tags::ui::Rect>]) -> Option<&'static str> {
+    let rects: Vec<_> = rects.iter().copied().collect::<Option<_>>()?;
+    if rects.len() < 2 {
+        return None;
+    }
+    let lowest_top = rects.iter().map(|r| r.top).min()?;
+    let highest_bottom = rects.iter().map(|r| r.bottom).max()?;
+    let leftmost_right = rects.iter().map(|r| r.right).min()?;
+    let rightmost_left = rects.iter().map(|r| r.left).max()?;
+    match (highest_bottom < lowest_top, rightmost_left < leftmost_right) {
+        (true, false) => Some("across"),
+        (false, true) => Some("down"),
+        _ => None,
+    }
+}
+
 /// Live findings for one active screen. Resolve declared content after
 /// dropping the guest guard: row models can read settings or Live state.
 #[derive(Clone, Default)]
@@ -586,6 +608,8 @@ struct Pane<'a> {
     lists: Vec<Value>,
     labels: Vec<Value>,
     buttons: Vec<Value>,
+    /// Each button's placed rectangle, in [`Pane::buttons`]' order.
+    button_rects: Vec<Option<tags::ui::Rect>>,
     issues: Vec<Value>,
 }
 
@@ -714,6 +738,7 @@ impl Pane<'_> {
                     .map(u32::from);
                 self.check_label(&l, index);
                 self.buttons.push(json!({"index":index,"address":node.at,"text":l["text"],"status":l["status"],"labels":[l]}));
+                self.button_rects.push(rect(self.m, node.at));
             }
             TEXT => {
                 let l = label(self.m, node);
@@ -778,6 +803,7 @@ fn screen(
                 lists: vec![],
                 labels: vec![],
                 buttons: vec![],
+                button_rects: vec![],
                 issues: vec![],
             };
             view.visit(pane);
@@ -795,7 +821,8 @@ fn screen(
                     .as_ref()
                     .filter(|f| f.list.is_none())
                     .and_then(|f| f.row);
-                view.lists.push(json!({"kind":"buttons","item_count":view.buttons.len(),"rows":view.buttons,"focused_row":focused}));
+                view.lists.push(json!({"kind":"buttons","item_count":view.buttons.len(),"rows":view.buttons,"focused_row":focused,
+                    "axis":button_axis(&view.button_rects)}));
             }
             if view.lists.is_empty() && view.labels.iter().all(|l| l["enabled"] != true) {
                 view.issues.push(json!({"kind":"empty_pane"}));
@@ -1097,6 +1124,41 @@ mod tests {
         let other = inspect_with_panel(&m, Some(&panel));
         assert!(other["forge_panel"].is_null());
         assert_eq!(audit["target"], other["target"]);
+    }
+
+    /// The pregame lobby's START GAME and GAME SETUP sit side by side, so
+    /// RIGHT and LEFT move between them and DOWN does nothing; a column of
+    /// buttons is moved through with DOWN.
+    #[test]
+    fn side_by_side_buttons_are_across() {
+        let r = |top, left, bottom, right| Some(tags::ui::Rect { top, left, bottom, right });
+        let lobby = [r(173, -274, 153, -118), r(173, -95, 153, 61)];
+        assert_eq!(button_axis(&lobby), Some("across"));
+        assert_eq!(button_axis(&[r(40, -100, 20, 100), r(10, -100, -10, 100)]), Some("down"));
+        assert_eq!(button_axis(&lobby[..1]), None, "one button");
+        assert_eq!(button_axis(&[lobby[0], None]), None, "a button not placed");
+        let grid = [lobby[0], lobby[1], r(100, -274, 80, -118), r(100, -95, 80, 61)];
+        assert_eq!(button_axis(&grid), None);
+
+        // The audit names it on the pane's buttons.
+        let mut m = FakeGuest::new();
+        widget(&mut m, SCREEN, 0, 0);
+        for (i, rect) in lobby.iter().enumerate() {
+            let at = 0x6000 + i as u32 * 0x800;
+            widget(&mut m, at, BUTTON, SCREEN);
+            let rect = rect.unwrap();
+            for (k, edge) in [rect.top, rect.left, rect.bottom, rect.right].into_iter().enumerate() {
+                m.put_u16(at + 0x20 + k as u32 * 2, edge as u16);
+            }
+        }
+        let value = screen(&m, 5, SCREEN, 5, 0, &mut Vec::new());
+        let buttons = value["panes"][0]["lists"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["kind"] == "buttons")
+            .unwrap();
+        assert_eq!(buttons["axis"], "across");
     }
 
     #[test]

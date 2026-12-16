@@ -104,6 +104,78 @@ fn loaded_scenario(m: &dyn GuestMemory) -> Option<u32> {
     m.u32(points::SCENARIO.base).ok().filter(|v| *v != 0)
 }
 
+/// An editor game starts in its own process. Keep the launch pose separate
+/// from the selected camera, which GAME_ACTIVATE releases on every map.
+static OPENING: std::sync::OnceLock<Opening> = std::sync::OnceLock::new();
+
+/// Studio supplies the same pose as `render.view` for the first held draw,
+/// before the agent can accept a camera request.
+pub fn set_editor_view(json: &str) -> Result<(), String> {
+    OPENING.set(Opening::parse(json)?).map_err(|_| "opening view already set".into())
+}
+
+/// A parked renderer can load the selected map while Studio still computes
+/// the camera. Do not wait on the pipe until the first loaded world draw.
+pub fn defer_editor_view(
+    read: impl FnOnce() -> Result<Option<String>, String> + Send + 'static,
+    failed: impl FnOnce(String) + Send + 'static,
+) -> Result<(), String> {
+    OPENING.set(Opening::deferred(read, failed)).map_err(|_| "opening view already set".into())
+}
+
+type OpeningEye = Box<dyn FnOnce() -> Option<ViewRequest> + Send>;
+
+struct Opening {
+    request: Mutex<Option<OpeningEye>>,
+    taken: AtomicBool,
+}
+
+impl Opening {
+    fn check(json: &str) -> Result<ViewRequest, String> {
+        let request = serde_json::from_str::<ViewParams>(json).map_err(|e| e.to_string())?.check()?;
+        if request == ViewRequest::Reset {
+            return Err("the opening view needs an eye, yaw and pitch".into());
+        }
+        Ok(request)
+    }
+
+    fn new(request: OpeningEye) -> Self {
+        Self { request: Mutex::new(Some(request)), taken: AtomicBool::new(false) }
+    }
+
+    fn parse(json: &str) -> Result<Self, String> {
+        let request = Self::check(json)?;
+        Ok(Self::new(Box::new(move || Some(request))))
+    }
+
+    fn deferred(
+        read: impl FnOnce() -> Result<Option<String>, String> + Send + 'static,
+        failed: impl FnOnce(String) + Send + 'static,
+    ) -> Self {
+        Self::new(Box::new(move || {
+            match read().and_then(|json| json.as_deref().map(Self::check).transpose()) {
+                Ok(request) => request,
+                Err(error) => {
+                    failed(error);
+                    None
+                }
+            }
+        }))
+    }
+
+    fn take(&self, loaded: bool, views: &SpawnViews, memory: impl FnOnce(ViewRequest) -> Option<View>) {
+        if !loaded || self.taken.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let read = self.request.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let Some(request) = read.and_then(|read| read()) else { return };
+        // A newer camera from the tool wins, including a live flight.
+        if views.private().is_none() && let Some(view) = memory(request) {
+            views.select(Some(Arc::new(view)));
+        }
+    }
+}
+
 /// An explicit eye in the loaded scenario.
 fn eye(m: &dyn GuestMemory, request: ViewRequest) -> Result<View, RpcError> {
     let ViewRequest::Pose {
@@ -336,6 +408,11 @@ impl SpawnViews {
             hooks::Kind::Before,
             "draw agent spawn camera",
             move |rt, records| {
+                if let Some(opening) = OPENING.get() && !opening.taken.load(Ordering::Acquire) {
+                    opening.take(crate::level_boot::loaded_at().is_some(), &views, |request| {
+                        eye(&*rt.memory(), request).ok()
+                    });
+                }
                 if views.active.load(Ordering::Acquire) || views.fly.is_on() {
                     if let Some(view) = views.private() {
                         let drawn = draw_world_view(&mut *rt.memory(), records, scratch, |m, _| {
@@ -675,6 +752,60 @@ mod tests {
         }
         .check()
         .unwrap()
+    }
+
+    #[test]
+    fn opening_eye_waits_for_a_loaded_draw_before_reading_the_pipe() {
+        let views = SpawnViews::with_flycam(Arc::new(Flycam::default()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let opening = Opening::deferred(
+            move || {
+                tx.send(()).unwrap();
+                Ok(Some(r#"{"eye":[4,5,6],"yaw":0,"pitch":0}"#.into()))
+            },
+            |error| panic!("{error}"),
+        );
+        opening.take(false, &views, |_| panic!("the menu cannot draw the editor eye"));
+        assert!(rx.try_recv().is_err());
+        views.release();
+        opening.take(true, &views, |request| eye(&scenario(), request).ok());
+        rx.try_recv().unwrap();
+        assert_eq!(views.private().unwrap().pose.position, [4., 5., 6.]);
+        views.release();
+        opening.take(true, &views, |_| panic!("the next map needs no pipe"));
+        assert!(views.private().is_none());
+    }
+
+    #[test]
+    fn opening_eye_accepts_default_and_rejects_a_bad_pipe() {
+        let views = SpawnViews::with_flycam(Arc::new(Flycam::default()));
+        let default = Opening::deferred(|| Ok(None), |error| panic!("{error}"));
+        default.take(true, &views, |_| panic!("the default keeps the normal view"));
+        for bad in [Err("early EOF".to_owned()), Ok(Some(r#"{"reset":true}"#.to_owned()))] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let opening = Opening::deferred(move || bad, move |error| tx.send(error).unwrap());
+            opening.take(true, &views, |_| panic!("an invalid eye is never selected"));
+            assert!(!rx.try_recv().unwrap().is_empty());
+        }
+        assert!(views.private().is_none());
+    }
+
+    #[test]
+    fn opening_eye_is_for_the_first_loaded_view_only() {
+        let views = SpawnViews::with_flycam(Arc::new(Flycam::default()));
+        let opening = Opening::parse(r#"{"eye":[1,2,3],"yaw":0,"pitch":0,"fov":75}"#).unwrap();
+        let m = scenario();
+        opening.take(false, &views, |_| panic!("the menu has no opening eye"));
+        views.release();
+        opening.take(true, &views, |request| eye(&m, request).ok());
+        let view = views.private().unwrap();
+        assert_eq!(view.pose.position, [1., 2., 3.]);
+        assert_eq!(view.resolve(&m).unwrap().1, Some(75.));
+        views.release();
+        opening.take(true, &views, |_| panic!("the next map gets no opening eye"));
+        assert!(views.private().is_none());
+        assert!(Opening::parse(r#"{"reset":true}"#).is_err());
+        assert!(Opening::parse(r#"{"eye":[1,2,3],"yaw":0,"pitch":2}"#).is_err());
     }
 
     #[test]

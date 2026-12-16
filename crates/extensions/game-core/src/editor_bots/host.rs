@@ -20,6 +20,7 @@
 use std::sync::{Arc, Mutex};
 
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
+use guest_layout::memory::GuestMemory;
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy, points};
 
 use super::profile;
@@ -93,10 +94,26 @@ impl EditorHost {
     }
 }
 
-/// The bots the lobby waits for before it starts: every phantom on the
-/// books, at least one.
+/// Incursion starts with one human alone. Its defenders join in play.
 fn seats() -> usize {
-    bots::phantom::list().len().max(1)
+    let minimum = usize::from(!super::requested().is_some_and(|r| r.count == 0));
+    bots::phantom::list().len().max(minimum)
+}
+
+/// A patrol leaving, including the last defender dying, must not award a
+/// forfeit to the driver. Only the boot's own private team game qualifies.
+pub(super) fn patrol_round(m: &dyn GuestMemory, owner: Option<SquadId>) -> bool {
+    use bots::phantom::session;
+    use crate::variant_ext::{SESSION_NETWORK_CLASS, SYSTEM_LINK};
+
+    let Ok(s) = session::host_session(m) else { return false };
+    owner.is_some_and(|id| id.hosted_here(m))
+        && m.u32(bots::lobby::SESSION) == Ok(s)
+        && m.u32(s + SESSION_NETWORK_CLASS) == Ok(SYSTEM_LINK)
+        && session::team_game(m, s) == Ok(true)
+        && session::solo_host(m, s) == Ok(true)
+        && crate::health::read_map_name(m, &mut [0; 32])
+            .is_ok_and(|name| name.eq_ignore_ascii_case("incursion"))
 }
 
 /// The lobby's players at the start: controller 0's and one per bot.
@@ -118,6 +135,13 @@ impl Feature for EditorHost {
         b.calls_guest_slice(crate::sim_glue::hosted::GUEST_CALLS);
         b.calls_guest_slice(crate::host_lobby::retail::GUEST_CALLS);
         b.calls_guest_slice(profile::GUEST_CALLS);
+        if super::requested().is_some_and(|r| r.count == 0) {
+            b.game().on_start("Incursion private lobby handoff", |o| {
+                if level_boot::active_mode(&*o.guest()) == Some(level_boot::MODE_MULTIPLAYER) {
+                    crate::incursion_menu::private_loaded();
+                }
+            });
+        }
         let buffer = b.guest_alloc(0x1000, runtime::guest::Permissions::RW)?;
         let live = self.state.clone();
         b.snapshot(SnapshotPolicy::forbid_while(move || {
@@ -270,6 +294,19 @@ pub fn install(
     // The host plays: the phantoms take their configurations from its
     // session, as a person's System Link lobby gives them.
     bots::phantom::global().set_playerless_host(false);
+    if request.count == 0 {
+        let state = Arc::downgrade(&host.state);
+        anyhow::ensure!(
+            engine::game_shared::update::keep_round_open_when(move |m| {
+                let Some(state) = state.upgrade() else { return false };
+                let owner = state.lock().unwrap_or_else(|e| e.into_inner()).owned_squad;
+                patrol_round(m, owner)
+            }),
+            "editor bots: a last-player policy is already installed"
+        );
+        logging::info!(target: "editor_bots", "Incursion starts on loopback, defenders join in play");
+        return Ok(());
+    }
     let seated = super::global()
         .add(request.count, request.difficulty, None)
         .map_err(|e| anyhow::anyhow!("editor bots: {e}"))?;

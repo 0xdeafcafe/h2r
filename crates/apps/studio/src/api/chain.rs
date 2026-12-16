@@ -30,7 +30,7 @@ pub(super) fn link_json(i: usize, l: &Link, ix: Option<&Index>) -> Value {
         "index": i,
         "address": l.address.to_string(),
         "chip": frame::chip(&l.address, ix),
-        "lens": l.lens,
+        "tab": l.lens,
         "selection": l.selection,
         "scope": l.scope.json(),
     })
@@ -105,12 +105,12 @@ fn open(app: &mut App, p: &P) -> Reply {
             format!("{address} is not in the tree (node.resolve says whether a node exists)"),
         ));
     }
-    let lens = p.opt_str("lens")?.unwrap_or("primary");
+    let lens = p.opt_str("tab")?.unwrap_or("primary");
     if !frame::lens_ok(&address, lens) {
         return Err(err(
             code::INVALID_PARAMS,
             format!(
-                "lens: {lens:?} is not primary, or fields, bytes, live, patches on a tag, or one of the type's own ({})",
+                "tab: {lens:?} is not primary, or data, bytes, live, changes on a tag, or one of the type's own ({})",
                 frame::own_lenses(&address).join(", ")
             ),
         ));
@@ -223,7 +223,7 @@ fn sidebar_groups_json(app: &App) -> Value {
             .collect::<std::collections::HashSet<_>>()
     });
     let label = |g: map::FourCC| crate::fields::row::kind_name(&app.tags, g);
-    let groups = map_tags::groups(tags, view, only.as_ref(), &label);
+    let groups = map_tags::groups(tags, view, only.as_ref(), label);
     let label: &dyn Fn(map::FourCC) -> String = &label;
     map_tags::json(view, Some((tags, groups.as_slice(), label)))
 }
@@ -240,6 +240,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
     }).transpose()?;
     let drawer = p.opt_str("drawer")?.map(|name| match name {
         "" => Ok(None),
+        "imports" => Err(err(code::INVALID_PARAMS, "imports is a page of the strip, not a drawer: imports.view or shell.open {page: \"imports\"} opens it")),
         _ => frame::Drawer::parse(name).map(Some).ok_or_else(||
             err(code::INVALID_PARAMS, format!("unknown drawer {name:?}"))),
     }).transpose()?;

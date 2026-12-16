@@ -12,6 +12,8 @@ pub const GROUP_ARRAY: u32 = 0x6000_0000;
 pub const GROUP_DATA: u32 = 0x6100_0000;
 pub const DEFINITION: u32 = 0x6200_0000;
 pub const DEFINITION_DATUM: u32 = 0x0007_0005;
+/// The guest word the overlay select hands the find.
+pub const SLOT: u32 = 0x6400_0000;
 
 #[derive(Default)]
 pub struct Fake {
@@ -30,6 +32,11 @@ pub struct Fake {
     pub pose: (u32, u32),
     /// The type each rigid body pointer answers.
     pub types: HashMap<u32, u32>,
+    /// What `overlay_held` answers, what `overlay_find` writes to the
+    /// slot, what `overlay_start` answers.
+    pub held: u8,
+    pub found: u32,
+    pub started: u8,
     pub log: Vec<String>,
 }
 
@@ -108,6 +115,26 @@ impl SlotHost for Fake {
     async fn overlay_b(&mut self, object: u32) {
         self.log.push(format!("overlay_b {object:#x}"));
     }
+    fn overlay_slot(&self) -> u32 {
+        SLOT
+    }
+    async fn overlay_held(&mut self, anim: u32, name: u32, record: u32) -> u8 {
+        self.log.push(format!("held {anim:#x} {name:#x} {record:#x}"));
+        self.held
+    }
+    async fn overlay_find(&mut self, name: u32, anim: u32, args: [u32; 8]) {
+        self.log.push(format!("find {name:#x} {anim:#x} {args:x?}"));
+        let found = self.found;
+        self.set_u32(SLOT, found);
+    }
+    async fn overlay_start(&mut self, record: u32, graph: u32, args: [u32; 5]) -> u8 {
+        self.log.push(format!("start {record:#x} {graph:#x} {args:x?}"));
+        self.started
+    }
+    async fn mark_chain(&mut self, object: u32) -> u32 {
+        self.log.push(format!("mark_chain {object:#x}"));
+        self.mark_answer
+    }
 }
 
 impl MachineSlotHost for Fake {
@@ -131,8 +158,8 @@ impl MachineSlotHost for Fake {
         self.log.push(format!("mark {object:#x}"));
         self.mark_answer
     }
-    async fn path_link(&mut self, object: u32) {
-        self.log.push(format!("path_link {object:#x}"));
+    async fn path_link(&mut self, object: u32, data: u32) {
+        self.log.push(format!("path_link {object:#x} {data:#x}"));
     }
     async fn pose_block(&mut self, object: u32) -> (u32, u32) {
         self.log.push(format!("pose_block {object:#x}"));

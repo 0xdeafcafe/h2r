@@ -166,6 +166,14 @@ pub struct RouteLimits {
 
 impl RouteLimits {
     pub const RETAIL: Self = Self { waypoints: 4, chain: 64, discs: 64, search: Limits::RETAIL };
+
+    /// The route search's counts of the store's limits: the waypoints are `path_waypoints`, the
+    /// search block's are [`Limits::of`], and the chain holds as many as the block (a chain is the
+    /// goal node's ancestors, so at retail's 64 it never fills). The discs stay retail's 64.
+    pub fn of(l: &crate::Limits) -> Self {
+        let search = Limits::of(l);
+        Self { waypoints: l.path_waypoints, chain: search.nodes, discs: Self::RETAIL.discs, search }
+    }
 }
 
 /// The arguments of `2c41b0` other than the request, the segments and the outputs.
@@ -822,6 +830,65 @@ mod tests {
         let scratch = req.scratch.expect("the cache is given back");
         assert_eq!((scratch.searches, scratch.slots.len()), (1, 1));
         assert!(scratch.slots[0].search.found);
+    }
+
+    impl RouteCut for super::super::block::tests::Corridor {
+        async fn project(&mut self, _sector: i16, _from: [f32; 3]) -> Option<[f32; 3]> {
+            None
+        }
+
+        async fn transform(&mut self, _sector: i16, src: [f32; 3], _dst: [f32; 3]) -> [f32; 3] {
+            src
+        }
+
+        async fn build_discs(&mut self, call: &mut BuildDiscs<'_>) {
+            call.discs.items = Self::discs(70);
+        }
+
+        async fn refine(&mut self, _discs: &mut DiscSet, _margin: f32) {}
+    }
+
+    #[test]
+    fn the_store_limits_give_the_route_its_counts() {
+        assert_eq!(RouteLimits::of(&crate::Limits::RETAIL), RouteLimits::RETAIL);
+        // The differentials' store is retail's; the game's is the raised one.
+        assert_eq!(crate::Ai::new().limits, crate::Limits::RETAIL);
+        assert_eq!(crate::Ai::default().limits, crate::Limits::GAME);
+        assert_eq!(
+            crate::Limits::GAME,
+            crate::Limits {
+                player_slots: sim_players::PLAYER_CAPACITY,
+                perception_per_tick: u32::MAX,
+                path_nodes: 512,
+                path_open: 512,
+                ..crate::Limits::RETAIL
+            }
+        );
+        let game = RouteLimits::of(&crate::Limits::GAME);
+        assert_eq!((game.waypoints, game.discs), (4, 64));
+        assert_eq!(game.chain, game.search.nodes);
+        assert!(game.search.nodes > 64 && game.search.open > 64);
+    }
+
+    #[test]
+    fn a_route_past_retails_block_fails_at_retail_and_is_found_at_the_games_limits() {
+        use super::super::block::tests::Corridor;
+        let goal = Corridor::goal(70);
+        let segments = [planned(5, [goal[0], goal[1], 0.0])];
+        let request = || Request { clearance: 0.5, ..Request::default() };
+
+        let mut r = route();
+        let c = Context { limits: RouteLimits::of(&crate::Limits::RETAIL), ..ctx() };
+        assert!(!crate::path::block_on(plan(&mut Corridor, &c, &mut request(), &segments, &mut r)));
+        assert!(r.waypoints.is_empty());
+
+        let mut r = Route { keep: true, ..route() };
+        let c = Context { limits: RouteLimits::of(&crate::Limits::GAME), ..ctx() };
+        assert!(crate::path::block_on(plan(&mut Corridor, &c, &mut request(), &segments, &mut r)));
+        // The route's first four nodes from the start; the rest is the next request's.
+        let xs: Vec<f32> = r.waypoints.iter().map(|w| w.point[0]).collect();
+        assert_eq!(xs, vec![3.0, 5.0, 7.0, 9.0]);
+        assert!(!r.keep);
     }
 
     #[test]

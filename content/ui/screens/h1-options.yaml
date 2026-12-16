@@ -12,7 +12,7 @@ settings:
   name: "This map"
   caller:
     label: "Sandbox Options"
-    help: "Choose one game for all options or mix settings from different games."
+    help: "One game for all options, or a mix of games."
 widgets:
   title:
     component: title
@@ -42,10 +42,10 @@ rows:
   row.3:
     kind: value
     text: "Weapons"
-    values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
+    values: ["Native", "Halo 1", "Halo 2", "Halo 3", "Campaign Evolved tuning"]
     help: "Weapons, equipment, grenades and arms."
     setting: game.sandbox.weapons
-    explain: "Choose weapons, equipment, grenades and first-person arms. Native uses the map's own equipment."
+    explain: "Choose weapons, equipment, grenades and arms. Native uses the map's own. Campaign Evolved tuning uses source numbers with borrowed Halo 2 assets."
   row.4:
     kind: value
     text: "Vehicles"
@@ -56,10 +56,10 @@ rows:
   row.5:
     kind: value
     text: "Player"
-    values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
+    values: ["Native", "Halo 1", "Halo 2", "Halo 3", "Campaign Evolved tuning"]
     help: "Player model and falling damage."
     setting: game.sandbox.bipeds
-    explain: "Choose the player model independently of AI characters. Native uses the map's own player model."
+    explain: "Choose the player independently of AI characters. Native uses the map's own. Campaign Evolved tuning uses source numbers with a borrowed Halo 2 body."
   row.6:
     kind: value
     text: "AI Characters"

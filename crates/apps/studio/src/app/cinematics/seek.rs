@@ -145,6 +145,18 @@ pub fn rewind_cost(checkpoints: &[Checkpoint], at: u32) -> u32 {
     at - base
 }
 
+/// The game's BSP switch (`sim.bsp.switch`), as the World's Rendered BSP
+/// sends it.
+const BSP_SWITCH: &str = agent_proto::sim::method::BSP_SWITCH;
+
+/// What a start that would not save says: what failed, that nothing
+/// changed, and what to do. A busy game names what held it.
+pub fn start_failed(why: &str) -> String {
+    format!(
+        "the game could not save its state before the seek, so nothing was changed and the playhead moves only ick's view. Seek again; if it keeps failing, Stop the scene and seek again ({why})"
+    )
+}
+
 /// Why the playhead cannot seek the game, from the one stance Studio
 /// publishes (`play::mode_switch::stance`): an owned, current, ready,
 /// writable game that is unmounted (Edit) and not session-paused.
@@ -152,7 +164,7 @@ pub fn gate(stance: Stance) -> Result<(), String> {
     match stance {
         Stance::Edit => Ok(()),
         Stance::Foreign(why) => Err(format!(
-            "seeking runs in Studio's own game: start it from the Game panel ({why})"
+            "seeking runs in ick's own game: start it from the Game panel ({why})"
         )),
         Stance::Playing => Err("the game is playing: Stop it, so the simulation is held, and seek then".into()),
         Stance::SessionPaused => {
@@ -246,6 +258,10 @@ pub struct Session {
     /// snapshot of an earlier start (an older revision) is never written
     /// over or taken for one of this start's.
     start: u32,
+    /// The structure BSP the scene plays in, when the game is in another:
+    /// switched to after the start is saved, so Stop's load puts the old
+    /// one back ([`Job::bsp`]).
+    pub bsp: Option<u16>,
     /// Set from outside to end the job running between its segments.
     cancel: Arc<AtomicBool>,
     poll: Duration,
@@ -267,6 +283,7 @@ impl Session {
             here: None,
             binding: None,
             start: 0,
+            bsp: None,
             cancel: Arc::new(AtomicBool::new(false)),
             poll: Duration::from_millis(20),
             timeout: JOB_TIMEOUT,
@@ -354,8 +371,18 @@ impl Session {
         }
         let start = self.state_name(0);
         g.call(state::SAVE, json!({"name": start, "replace": true, "max_ticks": SNAP_TICKS}))
-            .map_err(|why| format!("the game could not take the start before the seek (nothing was changed, try again): {why}"))?;
+            .map_err(|why| start_failed(&why))?;
         self.checkpoints = vec![Checkpoint { tick: 0, state: start }];
+        // The scene's own BSP, which the script that calls it switches to
+        // first: the burst's ticks take the switch, Stop's load undoes it.
+        if let Some(bsp) = self.bsp
+            && let Err(why) = g.call(BSP_SWITCH, json!({"bsp": bsp, "queue": true}))
+        {
+            self.forget(g);
+            return Err(format!(
+                "the game did not switch to the scene's BSP {bsp}, so the seek did not run (nothing was changed; seek again): {why}"
+            ));
+        }
         self.name = Some(name.to_owned());
         self.here = Some(0);
         Ok(())
@@ -449,6 +476,15 @@ impl Session {
         }
     }
 
+    /// Land `name` on `target`, then let the game run on from there in
+    /// real time: Studio's own play from the playhead. The next seek holds
+    /// it and loads, its place no longer known.
+    pub fn run_from(&mut self, g: &mut dyn Game, bind: &Binding, name: &str, target: u32) -> Result<Report, String> {
+        let landed = self.seek_in(g, bind, name, target)?;
+        let ran = self.pause(g, false)?;
+        Ok(Report { held: ran.held, ..landed })
+    }
+
     /// Hold the game (`on`) or run it in real time again.
     pub fn pause(&mut self, g: &mut dyn Game, on: bool) -> Result<Report, String> {
         let said = Self::parse(g.call(wire::PAUSE, json!({"on": on}))?)?;
@@ -523,6 +559,8 @@ impl Session {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Op {
     Seek { name: String, tick: u32 },
+    /// Seek, then run in real time from there (Studio's own play).
+    Run { name: String, tick: u32 },
     Pause(bool),
     Step(u32),
     Restore,
@@ -540,11 +578,20 @@ pub struct Job {
     /// The driver's epoch when the job was asked ([`Driver::invalidate`]);
     /// a job from an earlier one is refused.
     pub epoch: u64,
+    /// The BSP the scene plays in, when the game renders another
+    /// ([`Session::bsp`]).
+    pub bsp: Option<u16>,
 }
 
 impl Job {
     pub fn new(endpoint: Endpoint, op: Op, live: bool, rev: u64) -> Self {
-        Job { endpoint, op, live, rev, epoch: 0 }
+        Job { endpoint, op, live, rev, epoch: 0, bsp: None }
+    }
+
+    /// The job with the scene's BSP to switch to ([`Session::bsp`]).
+    pub fn with_bsp(mut self, bsp: Option<u16>) -> Self {
+        self.bsp = bsp;
+        self
     }
 
     fn binding(&self) -> Binding {
@@ -572,8 +619,10 @@ fn run_job(session: &mut Session, job: &Job) -> Outcome {
     if !methods.as_array().is_some_and(|l| l.iter().any(|m| m == wire::SEEK)) {
         return Err("the game does not list cinematic.seek (a build before it)".into());
     }
+    session.bsp = job.bsp;
     match &job.op {
         Op::Seek { name, tick } => session.seek_in(&mut link, &job.binding(), name, *tick),
+        Op::Run { name, tick } => session.run_from(&mut link, &job.binding(), name, *tick),
         Op::Pause(on) => session.pause(&mut link, *on),
         Op::Step(n) => session.step(&mut link, *n),
         Op::Restore => session.restore_in(&mut link, &job.binding()),
@@ -599,6 +648,8 @@ pub struct Driver {
     in_flight: bool,
     queued: Option<Job>,
     last: Option<Instant>,
+    /// The last job handed to the thread: its op and BSP ([`Self::sent`]).
+    sent: Option<(Op, Option<u16>)>,
     epoch: Arc<AtomicU64>,
     cancel: Arc<AtomicBool>,
 }
@@ -637,8 +688,15 @@ impl Driver {
         self.rx = Some(rx);
     }
 
+    /// The last job handed to the game's thread, by its op and the BSP it
+    /// switches to: what the playhead last asked of the game.
+    pub fn sent(&self) -> Option<&(Op, Option<u16>)> {
+        self.sent.as_ref()
+    }
+
     fn send(&mut self, job: Job, now: Instant) {
         self.ensure();
+        self.sent = Some((job.op.clone(), job.bsp));
         if self.tx.as_ref().is_some_and(|tx| tx.send(job).is_ok()) {
             self.in_flight = true;
             self.last = Some(now);
@@ -753,7 +811,7 @@ impl crate::app::App {
         let published = self.pairing.published.as_ref();
         // The scrub also needs the link to be on the game Studio started.
         if !self.cinematic_can_look() {
-            return Err(gate(Stance::Foreign("not the game Studio started")).unwrap_err());
+            return Err(gate(Stance::Foreign("not the game ick started")).unwrap_err());
         }
         let stance = match published.and_then(|p| p["stance"].as_str()) {
             Some("edit") => Stance::Edit,
@@ -761,8 +819,8 @@ impl crate::app::App {
             Some("session_paused") => Stance::SessionPaused,
             _ => {
                 // The game's published reason, as gate words a foreign stance.
-                let why = published.and_then(|p| p["stance_why"].as_str()).unwrap_or("not the game Studio started");
-                return Err(format!("seeking runs in Studio's own game: start it from the Game panel ({why})"));
+                let why = published.and_then(|p| p["stance_why"].as_str()).unwrap_or("not the game ick started");
+                return Err(format!("seeking runs in ick's own game: start it from the Game panel ({why})"));
             }
         };
         gate(stance)?;
@@ -780,19 +838,96 @@ impl crate::app::App {
     /// is the last word. Without an own game of Studio's the scrub stays
     /// Studio's own, as it was, and nothing is said.
     pub fn cinematic_seek_follow(&mut self, live: bool) {
-        if !self.cinematic_can_look() || self.cinematics.restoring {
+        self.cinematic_seek_to(self.cinematics.playhead, live);
+    }
+
+    /// Have the own game show `tick` of the shown cutscene: the playhead's
+    /// follow, and a skim's. `live` holds it to the drag's rate.
+    pub fn cinematic_seek_to(&mut self, tick: u32, live: bool) {
+        self.cinematic_seek_op(|name| Op::Seek { name, tick }, live);
+    }
+
+    /// Studio's own play started at `tick`: the own game lands there and
+    /// runs on in real time with it. A pause or the end lands it on the
+    /// playhead again ([`Self::cinematic_seek_follow`]).
+    pub fn cinematic_seek_play(&mut self, tick: u32) {
+        self.cinematic_seek_op(|name| Op::Run { name, tick }, false);
+    }
+
+    /// Ask the own game for `op` on the shown cutscene, or say why not:
+    /// on the page and in the status bar, once a cause
+    /// ([`Self::cinematic_say`]). A playhead with no game paired at all is
+    /// Studio's alone, as it always was, and says so once. A put back under
+    /// way takes the game first: nothing else is asked meanwhile.
+    fn cinematic_seek_op(&mut self, op: impl FnOnce(String) -> Op, live: bool) {
+        if self.cinematics.restoring {
             return;
         }
-        let Some(name) = self.cinematics.selected.clone() else { return };
+        let paired = self.pairing.published.as_ref().is_some_and(|s| s["state"] == "connected");
+        if !paired && !self.cinematic_can_look() {
+            self.cinematic_note_once("The playhead moves ick's view only: no game is running. Start game plays and seeks the scene in it");
+            return;
+        }
+        let Some(name) = self.cinematics.selected.clone() else {
+            self.cinematic_say(Err("the game was not seeked: no cutscene is shown".into()));
+            return;
+        };
         match self.cinematic_seek_gate() {
             Ok(endpoint) => {
-                let tick = self.cinematics.playhead;
-                let job = Job::new(endpoint, Op::Seek { name, tick }, live, self.cinematic_seek_rev());
+                let bsp = self.cinematic_game_bsp();
+                let job = Job::new(endpoint, op(name), live, self.cinematic_seek_rev()).with_bsp(bsp);
                 self.cinematics.scrubbing = true;
                 self.cinematics.seek.request(job, Instant::now());
             }
-            Err(why) if !live => self.cinematics.game = Some(Err(why)),
-            Err(_) => {}
+            Err(why) => self.cinematic_say(Err(format!("the game did not follow the playhead: {why}"))),
+        }
+    }
+
+    /// What the game said, on the page (`cinematics.game`). A failure also
+    /// goes to the status bar and the Log, once a cause: the same text
+    /// again (a drag, every frame of a held refusal) is not said again
+    /// until something else was.
+    pub fn cinematic_say(&mut self, said: Result<String, String>) {
+        match &said {
+            Ok(_) => self.cinematics.said = None,
+            Err(why) => {
+                if self.cinematics.said.as_deref() != Some(why.as_str()) {
+                    self.cinematics.said = Some(why.clone());
+                    self.error(format!("Cinematics: {}", super::words::sentence(why)));
+                }
+            }
+        }
+        self.cinematics.game = Some(said);
+    }
+
+    /// A line for the status bar, said once a cause.
+    fn cinematic_note_once(&mut self, line: &str) {
+        if self.cinematics.said.as_deref() != Some(line) {
+            self.cinematics.said = Some(line.to_owned());
+            self.info(format!("Cinematics: {line}"));
+        }
+    }
+
+    /// The pointer skims the timeline at `tick`, or left it (`None`): the
+    /// viewport and the stage show that instant
+    /// ([`super::CinematicsTool::shown_tick`]); the playhead does not move.
+    /// Only with **Skim the game** on (`skim_game`) does the own game seek
+    /// to it, at the drag's rate, and land back on the playhead after.
+    pub fn cinematic_skim(&mut self, tick: Option<u32>) {
+        let ticks = self.cinematics.length().max(self.cinematics.observed_end);
+        let tick = tick.map(|t| t.min(ticks));
+        let was = std::mem::replace(&mut self.cinematics.skim, tick);
+        if was == tick {
+            return;
+        }
+        self.cinematic_show();
+        if !self.cinematics.skim_game {
+            return;
+        }
+        match tick {
+            Some(t) => self.cinematic_seek_to(t, true),
+            None if self.cinematics.scrubbing => self.cinematic_seek_follow(false),
+            None => {}
         }
     }
 
@@ -813,10 +948,10 @@ impl crate::app::App {
                     Ok(report) => {
                         self.cinematics.scrubbing = false;
                         self.cinematics.playing = None;
-                        self.cinematics.game = Some(Ok(report.line()));
+                        self.cinematic_say(Ok(report.line()));
                     }
                     // The start is kept: Stop again retries.
-                    Err(why) => self.cinematics.game = Some(Err(format!("the game was not put back (Stop again to retry): {why}"))),
+                    Err(why) => self.cinematic_say(Err(format!("the game was not put back (Stop again to retry): {why}"))),
                 }
             } else if !self.cinematics.restoring {
                 if let Ok(report) = &out {
@@ -824,7 +959,7 @@ impl crate::app::App {
                     // length as far as it is known.
                     self.cinematics.observed_end = self.cinematics.observed_end.max(report.tick);
                 }
-                self.cinematics.game = Some(out.map(|r| r.line()));
+                self.cinematic_say(out.map(|r| r.line()));
             }
         }
         any
@@ -834,7 +969,7 @@ impl crate::app::App {
     /// job, so it does not go on changing the game after the caller gave up.
     pub fn cinematic_seek_call(&mut self, op: Op) -> Result<Report, String> {
         let endpoint = self.cinematic_seek_gate()?;
-        if matches!(op, Op::Seek { .. }) {
+        if matches!(op, Op::Seek { .. } | Op::Run { .. }) {
             self.cinematics.scrubbing = true;
         }
         let job = Job::new(endpoint, op.clone(), false, self.cinematic_seek_rev());

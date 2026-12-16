@@ -78,6 +78,25 @@ impl Visual {
         slot: &str,
         height: f32,
     ) {
+        // The picture follows the draft but for a list grown since the last
+        // save: a Stale band says so over it.
+        let doc = app.shown_tags();
+        let behind = tag_api::find_tag(doc, &::workspace::edits::key_text(key))
+            .filter(|&id| doc.is_changed(id))
+            .and_then(|id| doc.tag(id))
+            .is_some_and(|t| {
+                let grown: Vec<u32> = doc.grown().iter().map(|g| g.root).collect();
+                behind_draft(&grown, t.address, t.size)
+            });
+        if behind {
+            crate::ui::controls::view_state(
+                ui,
+                crate::ui::controls::ViewState::Stale,
+                "Behind the draft",
+                "A list grown since the last save is drawn once it is saved.",
+                None,
+            );
+        }
         self.well = Some(height);
         let edge = ui.content_region_avail()[0];
         let scale = ui.io().display_framebuffer_scale();
@@ -108,6 +127,17 @@ impl Visual {
         let size = ui.calc_text_size(text);
         ui.set_cursor_screen_pos([origin[0] + (width - size[0]) * 0.5, origin[1] + (height - size[1]) * 0.5]);
         ui.text_disabled(text);
+        ui.set_cursor_screen_pos([origin[0], origin[1] + height]);
+        ui.dummy([width, 0.0]);
+    }
+
+    /// The well with no picture: its title and the reason in it.
+    fn unavailable(ui: &Ui, height: f32, title: &str, hint: &str) {
+        let width = ui.content_region_avail()[0];
+        let origin = ui.cursor_screen_pos();
+        Self::well_box(ui, origin, width, height);
+        ui.set_cursor_screen_pos([origin[0], origin[1] + (height * 0.25).round()]);
+        crate::theme::empty_inline(ui, crate::theme::icon::PACKAGE, title, hint, None);
         ui.set_cursor_screen_pos([origin[0], origin[1] + height]);
         ui.dummy([width, 0.0]);
     }
@@ -148,6 +178,56 @@ impl Visual {
         ui.dummy([width, 0.0]);
     }
 
+    /// Read the picture for `key` (rendered at `size` pixels) unless it is
+    /// the one held. A render takes a moment: the frame it runs in stalls.
+    fn prepare(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, size: [u32; 2]) {
+        let cache_key = preview_key(app, key);
+        if self.current.as_ref().is_none_or(|(old, _)| old != &cache_key) {
+            if let Some((_, Ok(Media::Model { id, .. }))) = self.current.take() {
+                let _ = gpu.renderer.unregister_external_texture(id);
+            }
+            pictures.forget(gpu, slot);
+            self.resize = None;
+            let bitmap = key.group.0 == *b"bitm";
+            self.current = Some((cache_key, read(app, key, bitmap, gpu, size)));
+        }
+    }
+
+    /// The held picture fitted and centred in `a`..`b` at `alpha` (a
+    /// [`theme::preview_slot`]'s fill); a failed one says why there.
+    fn paint_into(&self, ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, a: [f32; 2], b: [f32; 2], alpha: f32) {
+        let dl = ui.get_window_draw_list();
+        let fitted = |w: f32, h: f32| {
+            let fit = ((b[0] - a[0]) / w.max(1.0)).min((b[1] - a[1]) / h.max(1.0)).min(1.0);
+            let (sw, sh) = (w * fit, h * fit);
+            let p0 = [(a[0] + (b[0] - a[0] - sw) * 0.5).round(), (a[1] + (b[1] - a[1] - sh) * 0.5).round()];
+            (p0, [p0[0] + sw, p0[1] + sh])
+        };
+        let tint = theme::faded(theme::IMAGE, alpha);
+        match self.current.as_ref().map(|(_, value)| value) {
+            Some(Ok(Media::Image(pic))) => {
+                if let Some(tex) = pictures.picture(gpu, slot, pic) {
+                    let (p0, p1) = fitted(pic.width as f32, pic.height as f32);
+                    dl.add_image(tex, p0, p1, [0.0, 0.0], [1.0, 1.0], tint);
+                }
+            }
+            Some(Ok(Media::Model { id, size, .. })) => {
+                let (p0, p1) = fitted(size[0] as f32, size[1] as f32);
+                dl.add_image(id.texture_id(), p0, p1, [0.0, 0.0], [1.0, 1.0], tint);
+            }
+            Some(Err(message)) => {
+                let (title, hint) = no_preview(message);
+                dl.add_rect(a, b, theme::faded(theme::INPUT, alpha)).rounding(theme::CONTROL_R).filled(true).build();
+                let line = ui.text_line_height();
+                let mid = ((a[1] + b[1]) * 0.5 - line).round();
+                let room = b[0] - a[0] - 16.0;
+                dl.add_text([a[0] + 8.0, mid], theme::faded(theme::DIM, alpha), title);
+                dl.add_text([a[0] + 8.0, mid + line + 2.0], theme::faded(theme::FAINT, alpha), theme::fit(ui, &hint, room));
+            }
+            None => {}
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(in crate::ui) fn draw(
         &mut self,
@@ -167,20 +247,7 @@ impl Visual {
         {
             return;
         }
-        let cache_key = preview_key(app, key);
-        if self
-            .current
-            .as_ref()
-            .is_none_or(|(old, _)| old != &cache_key)
-        {
-            if let Some((_, Ok(Media::Model { id, .. }))) = self.current.take() {
-                let _ = gpu.renderer.unregister_external_texture(id);
-            }
-            pictures.forget(gpu, slot);
-            self.resize = None;
-            let size = self.wanted.unwrap_or(HOVER_SIZE);
-            self.current = Some((cache_key, read(app, key, bitmap, gpu, size)));
-        }
+        self.prepare(app, key, gpu, pictures, slot, self.wanted.unwrap_or(HOVER_SIZE));
         // The well changed size: once it holds still, the picture is drawn
         // again at the new pixel size.
         if let (Some(wanted), Some((_, Ok(Media::Model { size, .. })))) = (self.wanted, self.current.as_ref()) {
@@ -203,11 +270,14 @@ impl Visual {
                 }
             }
         }
+        // What the picture draws and what it does not, under it in a well.
+        let covers = coverage(key.group, pixel_doc(app, key).is_some());
         match self.current.as_ref().map(|(_, value)| value) {
             Some(Ok(Media::Image(pic))) => {
                 if let Some(tex) = pictures.picture(gpu, slot, pic) {
                     if let Some(height) = self.well {
                         Self::well_frame(ui, height, [pic.width as f32, pic.height as f32], |size| ui.image(tex, size));
+                        crate::ui::controls::note(ui, covers, None);
                         return;
                     }
                     let scale = edge.min(ui.content_region_avail()[0])
@@ -219,26 +289,70 @@ impl Visual {
             Some(Ok(Media::Model { id, size: picture, .. })) => {
                 if let Some(height) = self.well {
                     Self::well_frame(ui, height, [picture[0] as f32, picture[1] as f32], |size| ui.image(id.texture_id(), size));
+                    crate::ui::controls::note(ui, covers, None);
                     return;
                 }
                 let width = edge.min(ui.content_region_avail()[0]);
                 ui.image(id.texture_id(), [width, width * 0.75]);
             }
-            // A preview that failed is a well with a reason, not a bare line.
+            // A preview that failed says why where the picture goes, never
+            // an empty box; the inspection under it stays.
             Some(Err(message)) => {
-                let hint = message.as_str();
+                let (title, hint) = no_preview(message);
                 match self.well {
-                    // No picture, no box: a dim line with the reason.
-                    Some(_) => {
-                        ui.text_disabled("No preview");
-                        ui.set_item_tooltip(hint);
-                    }
-                    None => crate::theme::empty_state(ui, crate::theme::icon::PACKAGE, "No preview", hint),
+                    Some(height) => Self::unavailable(ui, height, title, &hint),
+                    None => crate::theme::empty_state(ui, crate::theme::icon::PACKAGE, title, &hint),
                 }
             }
             None => {}
         }
     }
+}
+
+/// What a preview of a `group` tag draws and what it does not: the line
+/// under the picture (docs/apps/studio/editor-tags.md, "The side").
+/// `draft` is a bitmap shown from its Pixels draft.
+pub(crate) fn coverage(group: map::FourCC, draft: bool) -> &'static str {
+    match &group.0 {
+        b"bitm" if draft => "Shows the draft's first image, its layers flattened. Mips and the other images are in Pixels.",
+        b"bitm" => "Shows the first image at its top mip. Mips and the other images are in Pixels.",
+        b"mode" => "Shows the render model's default permutations. No shader animation.",
+        b"hlmt" => "Shows the model, default variant. No shader animation.",
+        _ => "Shows the object's model, default variant. No shader animation.",
+    }
+}
+
+/// A count of what draws a tag with its scope named, so it is never read
+/// as another count (placed, referenced): `Drawn by 3 objects in
+/// ascension`, `Drawn by no object in ascension`. `noun` is the singular
+/// and the plural.
+pub(crate) fn drawn_by(n: usize, (one, many): (&str, &str), map: Option<&str>) -> String {
+    let scope = map.map_or_else(|| "this map".to_owned(), str::to_owned);
+    match n {
+        0 => format!("Drawn by no {one} in {scope}"),
+        1 => format!("Drawn by 1 {one} in {scope}"),
+        n => format!("Drawn by {n} {many} in {scope}"),
+    }
+}
+
+/// Whether a preview is behind the draft: it reads the map with the
+/// draft's edits laid over (`App::open_shown_map_edited`), all but a list
+/// grown since the last save, which has no place in the file yet. `grown`
+/// are the grown lists' pairs; the tag spans `address` for `size` bytes.
+pub(crate) fn behind_draft(grown: &[u32], address: u32, size: u32) -> bool {
+    grown.iter().any(|&pair| pair >= address && pair - address < size)
+}
+
+/// An unavailable preview's title and its reason as a sentence: a reason
+/// always, never an empty well.
+pub(crate) fn no_preview(reason: &str) -> (&'static str, String) {
+    let r = reason.trim().trim_end_matches('.');
+    let mut c = r.chars();
+    let hint = match c.next() {
+        None => "The preview could not be drawn.".to_owned(),
+        Some(first) => format!("{}{}.", first.to_uppercase(), c.as_str()),
+    };
+    ("No preview", hint)
 }
 
 fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32; 2]) -> Result<Media, String> {
@@ -369,7 +483,33 @@ impl Sound {
         }
     }
 
+    /// The player with its waveform (the command bar's preview).
     pub(crate) fn draw(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
+        self.draw_with(ui, app, id, looping, true);
+    }
+
+    /// The player alone: the play toggle and the length, no waveform (the
+    /// tag page's aside, beside the Wave tab that draws it whole).
+    pub(crate) fn draw_compact(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
+        self.draw_with(ui, app, id, looping, false);
+    }
+
+    fn draw_with(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool, wave: bool) {
+        // The read runs on a worker (`App::sound_read`), shared with the
+        // Wave tab: while it runs this says so rather than wait on it.
+        if !looping && self.is_cold(app, id) {
+            match app.sound_read(id) {
+                crate::app::audition::SoundRead::Reading { .. } => {
+                    crate::ui::states::loading_step(ui, "Reading the sound");
+                    return;
+                }
+                crate::app::audition::SoundRead::Failed(e) => {
+                    ui.text_wrapped(e.to_string());
+                    return;
+                }
+                crate::app::audition::SoundRead::Ready { .. } => {}
+            }
+        }
         self.load(app, id, looping);
         let Some((_, current)) = self.current.as_ref() else {
             return;
@@ -398,22 +538,36 @@ impl Sound {
         ui.same_line();
         ui.align_text_to_frame_padding();
         ui.text_disabled(seconds(audio.duration));
-        waveform(ui, &audio.waveform, ui.content_region_avail()[0].clamp(1.0, 480.0), 96.0);
+        if wave {
+            waveform(ui, &audio.waveform, ui.content_region_avail()[0].clamp(1.0, 480.0), 96.0);
+        }
     }
 
-    /// The waveform and length with no button: the hover card takes no clicks.
-    fn still(&self, ui: &Ui, width: f32, playing: bool) {
-        match self.current.as_ref().map(|(_, value)| value) {
-            Some(Ok(audio)) => {
-                waveform(ui, &audio.waveform, width, 56.0);
-                let state = if ui.io().want_text_input() {
-                    "Leave search to use Space"
-                } else if playing { "Playing · Space stops" } else { "Silent · Space plays" };
-                ui.text_disabled(format!("{}  {state}", seconds(audio.duration)));
+    /// The waveform and length with no button: the hover card takes no
+    /// clicks. The band is laid out at its final height before the sound
+    /// is read (a skeleton with `glyph` faint), the waveform fades in over
+    /// it, and the caption line is there from the first frame.
+    fn still(&self, ui: &Ui, id: TagId, app: &App, width: f32, playing: bool, glyph: (&str, [f32; 4])) {
+        let read = !self.is_cold(app, id);
+        let current = self.current.as_ref().map(|(_, value)| value).filter(|_| read);
+        theme::preview_slot(ui, "##peek-wave", [width, WAVE_H], glyph, current.is_some(), |a, b, alpha| match current {
+            Some(Ok(audio)) => wave_at(&ui.get_window_draw_list(), &audio.waveform, a, [b[0] - a[0], b[1] - a[1]], alpha),
+            Some(Err(message)) => {
+                let dl = ui.get_window_draw_list();
+                dl.add_rect(a, b, theme::faded(theme::INPUT, alpha)).rounding(6.0).filled(true).build();
+                let ty = ((a[1] + b[1] - ui.text_line_height()) * 0.5).round();
+                dl.add_text([a[0] + 8.0, ty], theme::faded(theme::DIM, alpha), theme::fit(ui, message, width - 16.0));
             }
-            Some(Err(message)) => ui.text_disabled(message),
             None => {}
-        }
+        });
+        let state = if ui.io().want_text_input() {
+            "Leave search to use Space"
+        } else if playing { "Playing · Space stops" } else { "Silent · Space plays" };
+        let length = match current {
+            Some(Ok(audio)) => seconds(audio.duration),
+            _ => "\u{2013}.\u{2013}\u{2013} s".to_owned(),
+        };
+        ui.text_disabled(format!("{length}  {state}"));
     }
 }
 
@@ -424,19 +578,23 @@ fn seconds(ms: u64) -> String {
 fn waveform(ui: &Ui, peaks: &[[i16; 2]], width: f32, height: f32) {
     let origin = ui.cursor_screen_pos();
     ui.dummy([width, height]);
-    let dl = ui.get_window_draw_list();
+    wave_at(&ui.get_window_draw_list(), peaks, origin, [width, height], 1.0);
+}
+
+/// A waveform's band at `origin`, `width` by `height`, at `alpha`.
+fn wave_at(dl: &dear_imgui_rs::DrawListMut<'_>, peaks: &[[i16; 2]], origin: [f32; 2], [width, height]: [f32; 2], alpha: f32) {
     let mid = origin[1] + height * 0.5;
     let step = width / peaks.len().max(1) as f32;
-    dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::INPUT)
+    dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::faded(theme::INPUT, alpha))
         .rounding(6.0)
         .filled(true)
         .build();
-    dl.add_line([origin[0], mid.round() + 0.5], [origin[0] + width, mid.round() + 0.5], theme::RULE).build();
+    dl.add_line([origin[0], mid.round() + 0.5], [origin[0] + width, mid.round() + 0.5], theme::faded(theme::RULE, alpha)).build();
     for (i, [lo, hi]) in peaks.iter().enumerate() {
         let x = origin[0] + i as f32 * step;
         let top = mid - f32::from(*hi) / 32768.0 * height * 0.5;
         let bottom = mid - f32::from(*lo) / 32768.0 * height * 0.5;
-        dl.add_rect([x, top], [x + step, bottom.max(top + 1.0)], theme::DIM)
+        dl.add_rect([x, top], [x + step, bottom.max(top + 1.0)], theme::faded(theme::DIM, alpha))
             .filled(true)
             .build();
     }
@@ -483,6 +641,11 @@ fn audio(app: &mut App, id: TagId, looping: bool) -> Result<Audio, String> {
 pub(crate) const PEEK_DELAY: f32 = 0.27;
 /// The card's content width.
 const CARD_W: f32 = 320.0;
+/// The card's picture slot: the card's width at the 4:3 the model renders
+/// take ([`HOVER_SIZE`]); a bitmap is fitted and centred in it.
+const CARD_SLOT: [f32; 2] = [CARD_W, CARD_W * 0.75];
+/// The card's waveform band.
+const WAVE_H: f32 = 56.0;
 /// The most tags walked, and hops, to find the bitmap an effect or decal uses.
 const TEXTURE_BUDGET: usize = 48;
 const TEXTURE_DEPTH: usize = 3;
@@ -708,17 +871,24 @@ impl Card {
                 ui.text_disabled(&offer.note);
             }
         }
-        if held >= PEEK_DELAY {
-            self.media(ui, app, &offer.key, kind, gpu, pictures);
-        } else if kind != PeekKind::Info {
+        // The picture's or waveform's place is laid out from the first
+        // frame at its final size, a skeleton in it until it is read, so the
+        // card never changes shape when it arrives (`theme::preview_slot`).
+        let ready = held >= PEEK_DELAY;
+        if !ready && kind != PeekKind::Info {
             crate::perf::keep_drawing("tag hover delay");
         }
+        self.media(ui, app, &offer.key, kind, gpu, pictures, ready);
         self.height = ui.window_size()[1];
     }
 
-    fn media(&mut self, ui: &Ui, app: &mut App, key: &TagKey, kind: PeekKind, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
+    /// The card's media under its identity. `ready`: the peek delay has
+    /// passed, so the picture or sound may be read.
+    #[allow(clippy::too_many_arguments)]
+    fn media(&mut self, ui: &Ui, app: &mut App, key: &TagKey, kind: PeekKind, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, ready: bool) {
         let picture = match kind {
             PeekKind::Picture => key.clone(),
+            PeekKind::Stage if !ready => return,
             PeekKind::Stage => {
                 match tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(key)) {
                     Some(id) => self.fx.hover(ui, app, id, gpu, pictures, CARD_W),
@@ -741,8 +911,17 @@ impl Card {
             PeekKind::Sound { looping } => {
                 match tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(key)) {
                     Some(id) => {
-                        self.sound.load(app, id, looping);
-                        self.sound.still(ui, CARD_W, self.auditioning.as_ref() == Some(key) && app.audition.state().playing);
+                        if ready && self.sound.is_cold(app, id) {
+                            // The read stalls its frame: the skeleton shows a frame first.
+                            if self.loading.as_ref() == Some(key) {
+                                self.sound.load(app, id, looping);
+                            } else {
+                                self.loading = Some(key.clone());
+                                crate::perf::keep_drawing("tag preview loading");
+                            }
+                        }
+                        let playing = self.auditioning.as_ref() == Some(key) && app.audition.state().playing;
+                        self.sound.still(ui, id, app, CARD_W, playing, theme::type_glyph::tag(key.group));
                     }
                     None => ui.text_disabled("Open a scenario that holds it to hear it"),
                 }
@@ -750,14 +929,21 @@ impl Card {
             }
             PeekKind::Info => return,
         };
-        // A render takes a moment: one frame says so before it.
-        if self.visual.is_cold(app, &picture) && self.loading.as_ref() != Some(&picture) {
-            self.loading = Some(picture);
-            crate::perf::keep_drawing("tag preview loading");
-            ui.text_disabled("Loading preview\u{2026}");
-            return;
+        // A render stalls the frame it runs in: the skeleton shows a frame
+        // first, then the picture fades in over it in the same rectangle.
+        if ready && self.visual.is_cold(app, &picture) {
+            if self.loading.as_ref() == Some(&picture) {
+                self.visual.prepare(app, &picture, gpu, pictures, "tag-peek-card", HOVER_SIZE);
+            } else {
+                self.loading = Some(picture.clone());
+                crate::perf::keep_drawing("tag preview loading");
+            }
         }
-        self.visual.draw(ui, app, &picture, gpu, pictures, "tag-peek-card", CARD_W);
+        let shown = !self.visual.is_cold(app, &picture);
+        let visual = &self.visual;
+        theme::preview_slot(ui, "##peek-picture", CARD_SLOT, theme::type_glyph::tag(picture.group), shown, |a, b, alpha| {
+            visual.paint_into(ui, gpu, pictures, "tag-peek-card", a, b, alpha);
+        });
     }
 
     /// Space on an offered sound: play it, or stop it.
@@ -823,5 +1009,33 @@ mod tests {
         let refs = |n: usize| if n == 0 { (1..=TEXTURE_BUDGET).collect() } else { vec![] };
         assert_eq!(first_reached(0, refs, |n| n == TEXTURE_BUDGET - 1), Some(TEXTURE_BUDGET - 1));
         assert_eq!(first_reached(0, refs, |n| n == TEXTURE_BUDGET), None);
+    }
+
+    /// Every preview says what it draws and what it does not, and a
+    /// failed one says why: a reason always, as a sentence.
+    #[test]
+    fn a_preview_says_what_it_covers_and_why_it_failed() {
+        let g = |s: &[u8; 4]| map::FourCC(*s);
+        for group in [b"bitm", b"mode", b"hlmt", b"weap"] {
+            let line = coverage(g(group), false);
+            assert!(line.starts_with("Shows ") && line.contains(". "), "{line}");
+        }
+        assert_ne!(coverage(g(b"bitm"), true), coverage(g(b"bitm"), false), "a draft says so");
+        assert_eq!(no_preview("this model has no visible bounds"), ("No preview", "This model has no visible bounds.".to_owned()));
+        assert_eq!(no_preview("Layer 3 uses object animation.").1, "Layer 3 uses object animation.");
+        assert_eq!(no_preview("  ").1, "The preview could not be drawn.");
+    }
+
+    /// A count names its scope, and a preview is behind the draft only
+    /// for a list grown in its own tag.
+    #[test]
+    fn a_count_names_its_scope_and_a_grown_list_makes_the_preview_stale() {
+        let objects = ("object", "objects");
+        assert_eq!(drawn_by(3, objects, Some("ascension")), "Drawn by 3 objects in ascension");
+        assert_eq!(drawn_by(1, objects, Some("ascension")), "Drawn by 1 object in ascension");
+        assert_eq!(drawn_by(0, objects, None), "Drawn by no object in this map");
+        assert!(behind_draft(&[0x1010], 0x1000, 0x40));
+        assert!(!behind_draft(&[0x1040], 0x1000, 0x40), "the next tag's");
+        assert!(!behind_draft(&[], 0x1000, 0x40));
     }
 }

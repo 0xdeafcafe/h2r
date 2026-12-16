@@ -2,11 +2,11 @@
 
 Status: Built; the live check is pending (see "Not verified").
 Code: `crates/engine/engine/src/light_passes.rs` (`takes_spot`, `spot_implementation`), `crates/extensions/game-render/src/native_lights_glue/host.rs` (the two stages), `crates/extensions/game-render/src/native_lights_glue/host/first_person.rs` (`wanted`), `crates/engine/native-render/src/glow_lights.rs` (`skips_replaced`, the switch). Tests: `engine/tests/light_passes.rs` (`a_gelled_first_person_light_takes_the_gel_implementation_as_a_spot`), `game_render::native_lights_glue::host::first_person::tests::a_spot_lights_the_objects_with_the_gel_program`, `native_render::glow_lights::tests`.
-Switch: `render.param flashlight.spot` (1), in [inspect.md](../../../apps/studio/inspect.md) "Values"; no environment variable.
+The [live controls](../../../apps/studio/inspect.md) are `flashlight.spot` and `flashlight.focus`.
 
 Retail's first-person flashlight lights every surface its volume reaches,
 inside its cone or not. Under Lighting Dynamic it draws as a
-spot: the light reaches only the cone the `ligh` tag describes, with the
+spot inside the cone the `ligh` tag describes, with the
 gel's soft edge, the distance falloff, the bump's N·L and nothing behind
 the lamp. Retail frames draw retail's program unchanged.
 
@@ -39,14 +39,43 @@ flowchart LR
 | Step | Rule | Code |
 |---|---|---|
 | Which light | definition bit 5, a gel bitmap bound (`LightConstants::gel`, `engine::light_passes::gel`), neither the context-zero nor the shadow flag | `light_passes::takes_spot`, `Sphere::takes_spot` |
-| Retail stage | the light's passes as before, implementation 4; drawn where the frame does not emit glow | `Draws::Replaced`, `Stage::evolved_replaced`, `glow_lights::skips_replaced` |
+| Retail stage | the light's passes as before, implementation 4; drawn where the frame does not emit glow | `Draws::Replaced`, `Stage::campaign_evolved_replaced`, `glow_lights::skips_replaced` |
 | Spot stage | layer 12 takes implementation 3 (`SPOT_IMPLEMENTATION`) over the structure, placements and the open view's objects; layer 13 is retail's (none for this light) | `light_passes::spot_implementation`, `host::parts`, `first_person::wanted` |
-| Cone and angles | the gel projected through the frame rows `0x000497a0` builds from the tag's field of view, near width and height stretch (`c[33]`, `c[34]`) | the guest program, translated |
+| Cone and angles | The tag supplies the field of view, near width and height stretch. Focus magnifies the transverse components of the two gel rows (`c[33]`, `c[34]`) in a copy for the spot stage. | `native_lights_glue::host::focused_spot` |
 | Soft edge | the gel's own falloff; outside the frustum the stage reads its border colour (`border_scope`), behind the lamp too (`behind_scope`) | [native-lights.md](native-lights.md), "Behind the light" |
 | Distance | the fog word `c[35]` the frame block holds from the falloff and cutoff distances | the guest program |
 | Bump | the material's bump stage dotted with the normalisation cube's light vector | the guest program |
 | Shadow | the guest's shadowed path draws it, its layer 12 multiplied by layer 11's marks, which carry the gel | `native_lights_glue/host/shadow.rs` |
 | Switch | `flashlight.spot` 0 draws the one retail stage under every Lighting | `glow_lights::spot_enabled`; the host makes the spot only while `glow_lights::spot_active` (the last walk drew Dynamic) |
+
+## Focus
+
+At the default focus of 1.2, the illuminated circle on a wall is about
+five sixths of the authored diameter. The gel keeps its soft edge. The
+projection along the lamp axis, colour, sway, distance falloff and cutoff
+stay fixed.
+
+A focus of 1 preserves the original projection. The range is
+1 to 2 to keep the beam inside the geometry selected for the light.
+
+[Halo 3 surfaces](../../../games/h3/dynamic-lighting.md#the-response-dynamic_light)
+use a cone exponent for focus. Both paths use the existing light pass.
+
+## Incursion surfaces
+
+The generated terrain and quick instances draw outside the BSP light
+lists. At frame start, `game-render/src/instance_draw/lamp.rs` reads
+the local biped's ramped integrated light level. The beam follows
+the drawn camera within one world unit of the biped. In a vehicle the
+beam instead follows the live Warthog headlight marker and intensity,
+matched by the parent datum and light definition.
+
+`native-render/src/models.wgsl` applies a soft analytic cone and diffuse
+facing term to these surfaces. Both beams end at six units. The flashlight
+starts fading at two units and the headlights at three.
+
+This pass has no
+gel texture or separate shadow map. Draft instances stay flat.
 
 ## Rules and limits
 

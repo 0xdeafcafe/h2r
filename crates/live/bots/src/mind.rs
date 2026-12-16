@@ -22,6 +22,7 @@ use crate::tactics::{self, Shot, Style, Tactics};
 
 mod errand;
 pub(crate) mod feel;
+pub mod live;
 mod look;
 mod order;
 pub(crate) mod pad;
@@ -305,6 +306,9 @@ pub struct Mind {
     damage_tick: Option<u32>,
     foot_plan: crate::work::PlanSchedule,
     foot_refresh: bool,
+    /// What the last foot search that ran out could reach (`nav::Reach`).
+    reach: crate::nav::Reach,
+    live_route: live::Route,
     last_seen: Option<(u32, Vec3, u32)>,
     /// The nearest dot the last glance at the tracker read, if the glance
     /// was taken.
@@ -507,6 +511,8 @@ impl Mind {
             damage_tick: None,
             foot_plan: Default::default(),
             foot_refresh: false,
+            reach: Default::default(),
+            live_route: Default::default(),
             last_seen: None,
             radar: None,
             tracker: Default::default(),
@@ -599,6 +605,7 @@ impl Mind {
                 let to = sub(part, eye);
                 (len(to) < NOTICE_NEAR || angle_between(to, me.aim) < NOTICE_CONE)
                     && (observed.is_some() || map.is_none_or(|m| m.walls.clear(eye, part)))
+                    && live::clear(eye, part, false)
             })
         }));
     }
@@ -610,10 +617,12 @@ impl Mind {
     }
 
     pub(crate) fn invalidate_routes(&mut self) {
+        self.live_route = Default::default();
         self.follower = None;
         self.goal = None;
         self.foot_plan = Default::default();
         self.foot_refresh = false;
+        self.reach.clear();
         self.vehicles.clear_route();
     }
 
@@ -924,7 +933,9 @@ impl Mind {
         let alert = self
             .alert_until
             .is_some_and(|until| !reached(p.tick, until));
+        let deciding = crate::timing::span(crate::timing::Stage::ThinkDecide);
         let (goal, mut intent) = self.decide(p, me, seen, map);
+        drop(deciding);
         // The warm-up (mind::warmup): no target, so no shot, throw or
         // melee, until it is over or the bot is hurt.
         let warm_ticks = warmup::warmup_ticks(self.name_profile.map_or(self.seed, |n| n.seed));
@@ -980,6 +991,7 @@ impl Mind {
 
         // Weapons (section 3.6): only with arms read.
         let enemy_dist = chosen.map(|(o, _)| len(sub(up(o.position, CHEST), eye)));
+        let arming = crate::timing::span(crate::timing::Stage::ThinkArms);
         self.kit = match me.arms {
             Some(a) => {
                 let (st, errands, tick) = (&self.stuck, &self.errands, p.tick);
@@ -1023,6 +1035,7 @@ impl Mind {
             }
             None => Kit::Fine,
         };
+        drop(arming);
         // The objective (section 3.7). Carrying, nothing else counts: no
         // reload or switch (a switch drops the flag, the ball or the bomb),
         // no detour for a gun.
@@ -1061,14 +1074,20 @@ impl Mind {
 
         // In a vehicle (bots.md, Vehicles; mind::ride): it drives or
         // shoots from its seat, and that is the whole pad.
-        if let Some(pad) = self.ride(p, map, &me, chosen, seen, goal, dt) {
+        let riding = crate::timing::span(crate::timing::Stage::ThinkVehicle);
+        let rode = self.ride(p, map, &me, chosen, seen, goal, dt);
+        drop(riding);
+        if let Some(pad) = rode {
             self.last_pad = pad;
             return pad;
         }
+        let choosing = crate::timing::span(crate::timing::Stage::ThinkActivity);
         self.choose_activity(p, me, goal, &intent, calm, map);
+        drop(choosing);
         // A vehicle to take or board (bots.md, Vehicles): boarding in a
         // fight too, taking only when calm; never carrying.
-        if let Some(id) = self.mount_plan(
+        let mounting = crate::timing::span(crate::timing::Stage::ThinkVehicle);
+        let mount = self.mount_plan(
             p,
             map,
             &me,
@@ -1076,7 +1095,9 @@ impl Mind {
             calm,
             goal,
             bodies,
-        ) {
+        );
+        drop(mounting);
+        if let Some(id) = mount {
             self.doing = Doing::Mount(id);
         }
         bodies.clear();
@@ -1093,6 +1114,7 @@ impl Mind {
             self.stunt = None;
         }
 
+        let _acting = crate::timing::span(crate::timing::Stage::ThinkAct);
         // Where to look and where to go.
         bodies.extend(
             p.others
@@ -1627,6 +1649,14 @@ impl Mind {
                 // never gets closer (the stuck machine's repath loop).
                 let there = dist_xy(me.position, to) <= near_enough.max(crate::nav::REACHED)
                     && (me.position[2] - to[2]).abs() <= near_enough.max(objective::TAKE_HEIGHT);
+                // Hunting a Firefight actor close by: face where it is, so
+                // the notice cone finds it.
+                if let Goal::Hunt(id, at) = g
+                    && crate::firefight::is_actor(id)
+                    && len(sub(at, me.position)) < crate::firefight::HUNT_FACE
+                {
+                    look = Some(up(at, CHEST));
+                }
                 let precise = matches!(g, Goal::Go(_))
                     && self.decisions.order() == Some(crate::brain::Order::GoUntilCleared(to));
                 if precise || !there {
@@ -2036,6 +2066,16 @@ impl Mind {
         bodies: &[Vec3],
     ) -> Option<Walk> {
         self.navigated = true;
+        // Orders on freshly published terrain can lie far outside the
+        // map's baked mesh. Never substitute a straight walk on failure.
+        if let Some(crate::brain::Order::GoUntilCleared(_) | crate::brain::Order::Hold(..)) =
+            self.decisions.order()
+            && let Some(direction) = self.live_route.steer(at, goal, bodies)
+        {
+            self.follower = None;
+            self.stuck.reset();
+            return Some(Walk::straight(direction));
+        }
         let (dir, waypoint, pace, follower_jump) = match map {
             None => {
                 let d = [goal[0] - at[0], goal[1] - at[1]];
@@ -2076,6 +2116,7 @@ impl Mind {
                         tick,
                         &self.stuck,
                         self.decisions.personality.caution,
+                        &mut self.reach,
                     );
                     // Kept with the goal asked for: a goal off the mesh ends
                     // the path at the nearest point on it, and that is not
@@ -2388,12 +2429,15 @@ impl Mind {
         self.roam.visit(at, tick);
         let here = m.nav.poly_near(at);
         let st = &self.stuck;
-        let ok = |c: Vec3| {
+        // One search that runs out answers the other candidates from the
+        // same polygon (nav::Reach): the answers a corridor search gives.
+        let reach = &mut self.reach;
+        let mut ok = |c: Vec3| {
             !st.blocked(c, tick)
                 && here.is_some_and(|h| {
                     m.nav
                         .poly_near(c)
-                        .is_some_and(|i| i == h || m.nav.corridor(h, i).is_some())
+                        .is_some_and(|i| i == h || m.nav.reaches(h, i, reach))
                 })
         };
         let mut places =

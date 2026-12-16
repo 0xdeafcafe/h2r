@@ -2,23 +2,23 @@
 //! docs/games/h3/bipeds.md, "Shields and damage"): Halo 2's damage instance
 //! (`damage::instance`) takes every hit with Halo 2's own shield and body
 //! damage (`d9110`, `d8cb0`) on the numbers the converter wrote, and a game
-//! other than Halo 2 adds what a hit leaves on its own bipeds that Halo 2 has
-//! no code for, through a [`DamageStep`] it registers at startup. The instance
-//! asks the registry for a biped by the match's [`MovementModel`] and the
-//! victim's format claim. The engine names no game here: a step says which
-//! model it serves and claims a definition by the format the loaded map's
-//! table records for it, as [`crate::steps::MovementStep`] does.
+//! adds what a hit leaves on its own bipeds that Halo 2 has no code for,
+//! through a [`DamageStep`] it registers at startup. A game with nothing
+//! after the hit (Halo 1's, Halo 2's) registers [`Entry::Off`]. The instance
+//! routes a biped victim through the shared router ([`crate::bridge`],
+//! `unit.hit_aftermath`) by the match's [`MovementModel`] and the model word
+//! of the victim's definition: no game arm.
 //!
 //! The shield and body maths, the recharge and the amount are Halo 2's for
 //! every game: a game's numbers reach them as Halo 2's fields, never as a
 //! second copy of the maths.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use sim_tags::TagBytes;
-use sim_tags::formats::TagFormat;
 
-use crate::movement::{Claim, Kind, MovementModel};
+use crate::bridge::{Entry, Global, Registry};
+use crate::movement::{Kind, MovementModel};
 
 /// Why a step did not run: a named gap the host logs.
 pub type Unported = &'static str;
@@ -54,89 +54,48 @@ pub trait AftermathHost {
     fn set_seed(&mut self, seed: u32);
 }
 
-/// What a game adds to a hit on the victims whose definitions it claims.
+/// What a game adds to a hit on the victims whose definitions carry its data.
 pub trait DamageStep: Send + Sync {
-    /// The sandbox key this step runs under ([`MovementModel::word`]).
+    /// The model word this step is registered under ([`MovementModel::word`]).
     fn model(&self) -> MovementModel;
     /// Whether the step follows hits on objects of `kind`; a kind it does
     /// not serve takes Halo 2's damage with nothing after it.
     fn serves(&self, kind: Kind) -> bool;
-    /// Whether a definition in `format` carries this game's data.
-    fn claims(&self, format: TagFormat) -> bool;
     /// What the hit leaves behind once Halo 2's shield and body damage have
     /// taken it.
     fn aftermath(&self, tags: &dyn TagBytes, hit: &Aftermath, host: &mut dyn AftermathHost) -> Result<(), Unported>;
 }
 
-/// The registered steps, one per model key.
-#[derive(Clone, Default)]
-pub struct DamageSteps(Vec<Arc<dyn DamageStep>>);
+/// The registered entries, one per model word ([`crate::bridge::Registry`]).
+pub type DamageSteps = Registry<dyn DamageStep>;
 
-impl DamageSteps {
-    /// Registers `step`, replacing an earlier step for the same model.
+impl Registry<dyn DamageStep> {
+    /// Registers `step` under its model word, replacing an earlier entry.
     pub fn register(&mut self, step: Arc<dyn DamageStep>) {
-        self.0.retain(|s| s.model() != step.model());
-        self.0.push(step);
-    }
-
-    /// The step `model` runs under, if one is registered.
-    pub fn for_model(&self, model: MovementModel) -> Option<&dyn DamageStep> {
-        self.0.iter().find(|s| s.model() == model).map(|s| &**s)
-    }
-
-    /// What the registry says about a definition in `format`.
-    pub fn claim(&self, model: MovementModel, kind: Kind, format: TagFormat) -> Claim {
-        match self.for_model(model) {
-            None => Claim::NoStep,
-            Some(s) if !s.serves(kind) => Claim::NotServed,
-            Some(s) if s.claims(format) => Claim::Has,
-            Some(_) => Claim::Lacks,
-        }
+        self.insert(step.model(), Entry::Step(step));
     }
 }
 
-static REGISTERED: Mutex<Option<Arc<DamageSteps>>> = Mutex::new(None);
+static REGISTERED: Global<dyn DamageStep> = Global::new();
 
 /// The process's registry, which the composition root fills at startup
-/// ([`register`]); the hosts' default.
+/// ([`register`], [`register_entry`]); the hosts' default.
 pub fn registered() -> Arc<DamageSteps> {
-    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+    REGISTERED.get()
 }
 
 /// Registers `step` in the process's registry.
 pub fn register(step: Arc<dyn DamageStep>) {
-    let mut g = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut steps = g.as_deref().cloned().unwrap_or_default();
-    steps.register(step);
-    *g = Some(Arc::new(steps));
+    REGISTERED.insert(step.model(), Entry::Step(step));
 }
 
-/// What follows a victim's hit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Branch {
-    /// Nothing: Halo 2's damage alone.
-    Halo2,
-    /// The model's registered step's aftermath.
-    Step(MovementModel),
-    /// The victim lacks the model's data: a named gap
-    /// ([`crate::movement::note_gap`]), and nothing follows.
-    Gap(MovementModel),
+/// Registers `model`'s entry other than a step ([`Entry::Off`]: nothing
+/// after the hit) in the process's registry.
+pub fn register_entry(model: MovementModel, entry: Entry<dyn DamageStep>) {
+    REGISTERED.insert(model, entry);
 }
 
-/// The dispatch: Halo 1 and Halo 2 matches add nothing; any other model runs
-/// its step for a claimed victim, and notes a gap for a victim of a kind it
-/// serves that lacks its data.
-pub fn branch(model: MovementModel, claim: Claim) -> Branch {
-    match (model, claim) {
-        (MovementModel::Halo1 | MovementModel::Halo2, _) => Branch::Halo2,
-        (model, Claim::Has) => Branch::Step(model),
-        (_, Claim::NotServed) => Branch::Halo2,
-        (model, Claim::Lacks | Claim::NoStep) => Branch::Gap(model),
-    }
-}
-
-/// A step that claims Halo 3's bipeds and leaves nothing, for the dispatch
-/// tests.
+/// A step that serves bipeds and leaves nothing, for the dispatch tests.
 #[cfg(test)]
 pub(crate) mod fake {
     use super::*;
@@ -152,9 +111,6 @@ pub(crate) mod fake {
         fn serves(&self, kind: Kind) -> bool {
             kind == Kind::Biped
         }
-        fn claims(&self, format: TagFormat) -> bool {
-            format == TagFormat::Halo3
-        }
         fn aftermath(&self, _: &dyn TagBytes, _: &Aftermath, _: &mut dyn AftermathHost) -> Result<(), Unported> {
             Ok(())
         }
@@ -165,29 +121,29 @@ pub(crate) mod fake {
 mod tests {
     use super::fake::Fake;
     use super::*;
+    use crate::bridge::{Capability, Route};
 
     #[test]
-    fn the_registry_claims_by_model_kind_and_format() {
-        let mut steps = DamageSteps::default();
-        let m = MovementModel::Halo3;
-        assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo3), Claim::NoStep);
-        steps.register(Arc::new(Fake { model: m }));
-        assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo3), Claim::Has);
-        assert_eq!(steps.claim(m, Kind::Biped, TagFormat::Halo2), Claim::Lacks);
-        assert_eq!(steps.claim(m, Kind::Vehicle, TagFormat::Halo3), Claim::NotServed);
-        assert_eq!(steps.claim(MovementModel::Halo1, Kind::Biped, TagFormat::Halo3), Claim::NoStep);
+    fn the_hit_aftermath_routes_by_the_shared_table() {
+        crate::bridge::check_table::<dyn DamageStep>(Capability::UnitHitAftermath, || {
+            Arc::new(Fake { model: MovementModel::Halo1 })
+        });
     }
 
     #[test]
-    fn the_branch_follows_the_model_and_the_claim() {
-        let m = MovementModel::Halo3;
-        for claim in [Claim::NoStep, Claim::NotServed, Claim::Lacks, Claim::Has] {
-            assert_eq!(branch(MovementModel::Halo2, claim), Branch::Halo2);
-            assert_eq!(branch(MovementModel::Halo1, claim), Branch::Halo2);
+    fn a_game_with_nothing_after_the_hit_answers_off() {
+        let mut steps = DamageSteps::default();
+        steps.insert(MovementModel::Halo2, Entry::Off);
+        steps.insert(MovementModel::Halo1, Entry::Off);
+        steps.register(Arc::new(Fake { model: MovementModel::Halo3 }));
+        let (h1, h2, h3) = (MovementModel::Halo1, MovementModel::Halo2, MovementModel::Halo3);
+        for (want, data) in [(h2, h2), (h1, h1), (h1, h2), (h2, h1)] {
+            assert!(matches!(steps.route(want, data), Route::Off), "{want} {data}");
         }
-        assert_eq!(branch(m, Claim::Has), Branch::Step(m));
-        assert_eq!(branch(m, Claim::NotServed), Branch::Halo2);
-        assert_eq!(branch(m, Claim::Lacks), Branch::Gap(m));
-        assert_eq!(branch(m, Claim::NoStep), Branch::Gap(m));
+        assert!(matches!(steps.route(h3, h3), Route::Step(m, _) if m == h3));
+        // Halo 3's victim under Halo 2's match is a gap; Halo 2's victim
+        // under Halo 3's has nothing after the hit.
+        assert!(matches!(steps.route(h2, h3), Route::Gap(_)));
+        assert!(matches!(steps.route(h3, h2), Route::Off));
     }
 }

@@ -1,20 +1,35 @@
-# h2-editor
+# h2studio
 
 Status: Built.
 Code: `crates/apps/studio/src/main.rs`, `crates/apps/studio/src/update.rs`, `crates/apps/studio/src/ui.rs`, `crates/apps/studio/src/app.rs`.
 Switch: none.
 
-Studio is the native Rust editor for maps, tags, voices, scripts,
+ick (the binary is `h2studio`, launched with `h2 studio`) is the native Rust editor for maps, tags, voices, scripts,
 playlists, screens and HUDs. Dear ImGui supplies the docked
 windows. The front document determines which editor the window draws.
 Follow the [editor guide](guide/editor-guide.md) for the weapon, voice and
 game type walkthroughs.
 
+The name lives in one place, `crates/apps/studio/src/brand.rs`: `PRODUCT`
+is the window title (`<front tab> — ick · <commit>`, the front tab named as the
+strip shows it, `App::front_tab_name`, `brand::title`; the desktop window
+adds the build's short commit, `window_title` in `crates/apps/studio/src/main.rs`), the macOS app
+menu, the About window, the process name, the browser tab, Get Started's
+wordmark (`theme::wordmark`) and `h2 studio --help`. The docs call it
+Studio.
+
+**About.** The app menu's About ick opens ick's own About window on every
+host: ick's icon (its holographic mascot, or the owner's logo; the icon
+`ick.app` and the Dock tile carry), what ick is, the build's version,
+commit and date with **Copy version info**, the H2EK homage, where
+things are, the credits, and a photo card after the Halo 2 Editing Kit's
+".ASS Error!" Error Report, captioned "Not this .ASS again" ([native-menu.md](native-menu.md#about)).
+
 The editor reads game data from your own disc at run time.
 
 Agents drive the editor through its agent API, [agent-api.md](agent-api/agent-api.md):
 every edit the window makes as a JSON method on a local socket, answered
-by the open window (the user sees the edits land) or by `h2-editor
+by the open window (the user sees the edits land) or by `h2studio
 --serve` with no window. Use `h2 studio <method>` as the client.
 
 ## Pages
@@ -28,15 +43,18 @@ by the open window (the user sees the edits land) or by `h2-editor
 
 ## Running it
 
-[Open Studio and prepare the game](editor-play.md#launching-studio) with `h2 studio`, or run the editor directly:
+[Open Studio and prepare the game](editor-play.md#launching-studio) with `h2 studio` (from a checkout, `cargo h2 studio`). Editor flags go after `launch`:
 ```
-cargo run --release -p studio -- [--disc <iso> | --map <file.map> | --folder <maps dir>] [--halo1 <iso|maps dir>] [--mappack <iso|folder>] [--hopper <file>|default] [--data <dir>]
+cargo h2 studio launch [--disc <iso> | --map <file.map> | --folder <maps dir>] [--halo1 <iso|maps dir>] [--mappack <iso|folder>] [--hopper <file>|default] [--data <dir>]
 ```
 
-The package is `studio`; its binary is `h2-editor`. With no source it
+`cargo h2-all --release` builds `h2` and `h2studio` in one invocation;
+install them by copying both into one directory.
+
+The package is `studio`; its binary is `h2studio`. With no source it
 opens `H2_DISC`, else `disc/halo2.iso` when it exists
 (`editor_core::default_disc`); with none, it starts empty and **File >
-Open disc or scenario...** opens one later. A disc image lists every
+Open disc or map...** opens one later. A disc image lists every
 `/maps/*.map`; a loose `.map` lists itself, and its directory's
 `mainmenu.map`, `shared.map` and `single_player_shared.map` serve as the
 shared caches. The source is read-only.
@@ -70,7 +88,7 @@ the Halo 2 disc too for their textures and geometry.
 the runtime's, `~/Library/Application Support/h2recomp/data` (`content::store::default_data_root`).
 Map packages (`maps/`) go there, so a run
 with the same `--data` finds them. The dock layout persists in
-`<default data root>/h2-editor.ini`, whatever `--data` says (View > Reset
+`<default data root>/h2studio.ini`, whatever `--data` says (View > Reset
 layout restores the default). The file's `[Studio][Tags]` section, after
 Dear ImGui's own, keeps the field panel's **Show unnamed fields** and
 **Show as** choices (`fields::Settings`, written on quit by `main.rs`).
@@ -100,9 +118,11 @@ no menu bar of its own: the menus are the system's
 - **Command bar** (Cmd/Ctrl+K, `ui/palette.rs`) searches the open tag's
   fields by name and value, then tags (`group:weap in:lockout` narrows
   them), packages, items, voices, maps, placements and commands.
+  Text that none of them names goes to the agent's conversation in the
+  Agent panel ([studio-chat.md](studio-chat.md#one-bar)).
   Cmd/Ctrl+P opens it in navigation mode. Keys: [studio-redesign.md](studio-redesign.md#the-shell),
   "Command bar".
-- **Workspace → Home** opens the start page. The strip below the global bar
+- **Go → Get Started** (Cmd+1) opens the start page. The strip below the global bar
   switches between the open level, tags and other documents. The level menu on
   the bar, named for the open level, opens the level picker.
 - **The game link** shows the paired session and whether it accepts edits.
@@ -115,22 +135,23 @@ no menu bar of its own: the menus are the system's
   tags by kind and path, with **Open on map** and **Where used** on each tag.
   Point at a result for its details and available thumbnail. Click once to keep
   that preview in view. **Open** names the editor and map it will use.
-- **Tag sheet** shows the tag's name with its type chip, its path row, the edit line (where edits go, with the scope chip) and its fields, editable at once, with the preview, Links and History beside them ([tag-editing.md](tag-editing.md#the-tag-sheet)). A tag of the open level has the Scenario tags column at its left ([frame.md](frame.md#map-tags-column)).
+- **Tag sheet** shows the tag's name with its type mark and path, the write chip (where edits go), the toolbar with the one search, its filters and Compare, and its fields, editable at once, with the path bar over them and the outline, the preview, Links and History beside them ([tag-editing.md](tag-editing.md#the-tag-sheet)). The page lays out by width: the outline, the form and the aside side by side from 1100 points, a drawer under that.
   The overview names the current map and save destination. Field edits saved
   to a package apply only to that map (`app/edit_target.rs`).
-- **Scene** (`ui/outliner.rs`): the placement blocks as
-  a tree, a filter (every word must match the block, the tag name or
-  `#<index>`; blocks with no match hide, the rest open, with "x of y"
-  counts), Duplicate and Delete. Click selects one entry, Cmd/Ctrl+click
+- **Scene** (`ui/outliner.rs`, `ui/outliner/tree.rs`): the placement
+  blocks as a tree of drawer rows ([frame.md](frame.md#the-outliner)), a
+  filter (every word must match the block, the tag name or `#<index>`;
+  blocks with no match hide, the rest open, with "x of y" counts and the
+  matched words marked), Duplicate and Delete in Find placements. Click selects one entry, Cmd/Ctrl+click
   adds or removes one, Shift+click takes the shown run from the selected
   entry. Right-click an entry for Duplicate, Delete, Add and "Place a
   copy with the mouse"; right-click a block for Add and "Place new with
   the mouse" (the next click in the viewport puts it where the cursor
   meets the level). A button is disabled, with the reason as its
   tooltip, when the editor refuses (scenario-editor.md §6). Double-click
-  an entry to frame the camera on it. The filter and the Duplicate and
-  Delete row stay pinned at the top; the tree scrolls in one body
-  (`theme::panel_body`).
+  an entry in Find placements to frame the camera on it; in the Outliner
+  one click selects and frames. The arrow keys walk the tree. The filter
+  stays pinned at the top; the tree scrolls in one pane.
 - **Panels on short windows.** A panel scrolls as a whole: its lists
   and trees draw into the one body, and two lists in a panel are two
   folding headers. Only a panel with rows pinned above its list (the
@@ -139,10 +160,12 @@ no menu bar of its own: the menus are the system's
   `theme::panel_body` gives it the height left under them, never less
   than four lines. A list inside a dialog or popup, the command palette's
   results, has a height from its rows, at most seven, and never over half
-  the viewport (`theme::bounded_list`). The helpers are the only callers
-  of `child_window` in `ui.rs` and `ui/`, apart from `ui/tags.rs` and
-  `fields.rs` (the check is `child_windows_come_from_the_panel_helpers` in
-  `headless.rs`); `every_panel_scrolls_as_a_whole_on_a_short_window` draws
+  the viewport (`theme::bounded_list`). A canvas, column or rail of its
+  own (the HUD and UI screen pictures, the bytes panes, a dock's rail) is
+  `theme::scroll_region`, which keeps the padding and background its
+  caller set. `theme` is the only caller of `child_window`: no call in
+  `ui.rs`, `ui/`, `fields.rs` or `fields/` (the check is
+  `child_windows_come_from_the_panel_helpers` in `headless.rs`); `every_panel_scrolls_as_a_whole_on_a_short_window` draws
   each tool at 1000 by 420 and lists the child windows it finds. The
   design is in [tag-editing.md](tag-editing.md), "Panels on short
   windows".
@@ -193,13 +216,20 @@ no menu bar of its own: the menus are the system's
 - **Game** and **Log** (bottom). Game shows the session, player and
   advanced pairing controls. Log shows every action's result, with
   errors in red.
-- **Status bar**: the latest message, a hint for the viewport or toolbar
-  control under the pointer, and the frame rate.
+- **Status bar**: the latest message while it is still the front
+  document's state (`App::status_bar`; past events stay in the Log), a
+  hint for the viewport or toolbar control under the pointer, and the
+  frame rate.
 - **Unsaved changes**: anything that would drop a tool's unsaved edits
-  asks first, naming the tool: another source or map (scenario), another
+  asks first, naming the tool and listing the other editors with unsaved
+  changes (`App::dirty_names`): another source or map (scenario), another
   or new playlist file (playlists). Save (Save as...
   for an untitled playlist file), Discard or Cancel.
-  Quitting asks about each tool with unsaved edits in turn.
+  Quit, Restart, another map, Close scenario and Open ask one list of
+  every edit they would drop: dirty tools, string drafts, the
+  environment, a typed water height, variants, scripts and other drafts,
+  with Review per row, then Cancel, Discard and Save all (Enter)
+  ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit").
 
 Shortcuts include Cmd/Ctrl+O to open, Cmd/Ctrl+S to save, Shift+Cmd/Ctrl+S
 to export a map or save a playlist to a chosen path, Cmd/Ctrl+P to open Go to
@@ -207,7 +237,8 @@ anything, Cmd/Ctrl+Z to undo and Shift+Cmd/Ctrl+Z or
 Cmd/Ctrl+Y redo (in the front document), F5 Play, Shift+F5 stop the
 game the editor started, and Cmd/Ctrl+Q quit. In the scenario tool,
 Cmd/Ctrl+D duplicate and Delete or Backspace delete (the whole
-selection), F frame the selection, Home frame all, W/E/R gizmo mode, X
+selection, with World in front and its viewport or Scene list holding
+the keys), F frame the selection, Home frame all, W/E/R gizmo mode, X
 local or world axes, and T (over the viewport, paired) teleport the player
 to the cursor.
 Dropping a disc image, map or folder on the window
@@ -240,7 +271,7 @@ the links, editor choices and read problems over the socket.
 |---|---|---|
 | **Preview** | The strip's **In game** button and the **Preview** menu share one action. `game.preview {doc?}` runs the document's route. Supported tags use the session's game, and scripts compile and reload into Studio's game. | `ui/preview_switch.rs`, `app/preview_switch.rs`, `api/preview.rs` |
 | **Check** | Edit's **Check** counts the front asset's findings and refreshes Problems; Go to anything runs it too. `check.run {asset}` returns the requested asset's rows from a refresh, and `problems.list {asset}` filters the list. Script findings can open the affected line. | `ui/doc_header.rs`, `app/problems.rs`, `api/checks.rs` |
-| **Apply** | Edits act on the working document. File's **Save** and Cmd/Ctrl+S share `App::doc_save_action`. Scripts, playlist files, selected animation clips and generated voice lines save through the edit target. Without a target, a package save opens the picker. Map saves follow `App::save_target`, and export controls write standalone files. | `app/doc_save.rs`, `app/edit_target.rs`, `app.rs` |
+| **Apply** | Edits act on the working document. File's **Save** and Cmd/Ctrl+S share `App::doc_save_action`. Scripts, playlist files, selected animation clips and generated voice lines save through the edit target. Without a target, a package save opens the picker, headed with what waits ("Choose where to save this playlist file: ..."); the Log keeps that as information, not an error, and the agent API answers `NO_TARGET`. Map saves follow `App::save_target`, and export controls write standalone files. | `app/doc_save.rs`, `app/edit_target.rs`, `app.rs` |
 | **Undo** | Edit's **Undo** and **Redo** (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z) run `Action::Undo` and `Action::Redo`, which go to the front document. The tag document's step counter orders field edits with specialized steps such as mouth curves, bitmap edits and animation edits. The map routes its history to the active modeling or map script context when applicable. | `app/shell.rs`, `app/tag_doc.rs` |
 
 **Revert** is disabled. **Copy into package…** writes a tag recipe and
@@ -371,15 +402,22 @@ UI; `ui/ui_screens.rs` draws it.
   is the topmost whose rectangle holds it (`UiScreens::widget_at`); the
   inspector shows its entry of `View::json`.
 - **The pad** sends `Action::UiPress(Input)` to the `Live` page; the
-  effect goes to the log. List screens step their real `ListClass`
+  effect goes to the log. Above it the screen's title, then the focused
+  row (`Focus · row n` faint, then its label). The keys keep the
+  controller's rows (Up Y Back, Left Right X B, Down A Start) while four fit
+  across the inspector, else five rows of two (`ui::ui_screens::pad_layout`). List screens step their real `ListClass`
   over an in-memory profile store, so nothing is written.
 - **Export** (`Action::UiExport(dir)`): the PNG, the JSON and
   `preview::write_sheet`'s files, refused inside a Git checkout (any
   folder with `.git` at or above it).
 - **Editing** (`Action::UiEdit`, `app/ui_screens/edit.rs`): select,
   drag, resize, nudge and retype widgets on the picture
-  (`ui/ui_screens/edit.rs`), with a **Selected** section and an
-  **Elements** table in the inspector ([main-menu.md](main-menu.md)). Our screens' edits change their
+  (`ui/ui_screens/edit.rs`), with a **Selected** section (its edges two a
+  row while each field shows a signed five-digit value beside its steppers,
+  else one a row: `rect_fields`) and an
+  **Elements** table in the inspector ([main-menu.md](main-menu.md)):
+  two-line rows, the element's ID (cut in the middle, whole on hover)
+  over its top left, and its text over its bitmap. Our screens' edits change their
   `content/ui/screens/<name>.yaml` docs (`edit::ours`, saved into the
   checkout and reloaded when the files change on disk); a retail
   screen's are tag writes on the open `mainmenu` map (`edit::retail`,
@@ -439,7 +477,7 @@ and hands its writes to the map's save; `ui/modeling.rs` draws the map
 inspector's Modeling section; `api/geometry.rs` is `geometry.*` and
 `mesh.*`. The viewport redraws open structure targets through
 `Viewport::set_native_section`. A model section in edit mode also opens
-the model editor window (`ui/model_edit.rs`, [model-editor.md](model-editor.md)).
+the model editor page (`ui/model_edit.rs`, [model-editor.md](model-editor.md)).
 The logic lives in `crates/tools/geometry-edit` over `crates/tools/mesh-edit`.
 
 ## Code
@@ -455,6 +493,7 @@ studio crate only draws them and turns input into actions.
   `packages` (the packages under a data root, Halo 1 origins),
   and `tag_bundle` (the tag bundle format, [Tag bundles](#tag-bundles)).
   Halo 1 maps shown read-only are `crates/games/h1-view`.
+  Campaign Evolved containers shown read-only are `crates/games/campaign-evolved-view`.
 - `crates/tools/geometry-edit`: the Modeling tool's targets
   (`Target`, `list`), `GeometrySession` (meshes, undo, op log, write
   classes, `changes`, `previews`) and the in-place section rewrite.
@@ -468,7 +507,7 @@ studio crate only draws them and turns input into actions.
   and yaw/pitch/roll).
 - `crates/formats/variants`: the variant record, schema, saves and
   `VariantEditor` (state and commands; Studio reads the record for
-  playlist entries and `h2 variants port`).
+  playlist entries and `h2 variants port` imports it as a preset).
 - `crates/tools/hud-edit`: the HUD tool's logic (the `nhdt` layout and field
   tables, placement, the preview, checks, `HudSession`;
   [hud-editor.md](../../tools/hud-edit/hud-editor.md)).
@@ -515,85 +554,4 @@ studio crate only draws them and turns input into actions.
 
 ## Headless screenshots
 
-```
-cargo run --release -p studio -- --disc <iso> --pick <map> --screenshot out.png [--size 1600x1000] [--scale 2]
-```
-
-renders six frames of the real UI offscreen (no window) and writes the
-last. With `H2_STUDIO_SHOT_DIR=<dir>` set, every frame a headless test
-captures (`Headless::capture`, `crates/apps/studio/src/headless.rs`) is also
-written there as `<test>-<n>.png`, named by the test's thread:
-
-```sh
-H2_STUDIO_SHOT_DIR=shots cargo xtask test -p studio -E 'test(/headless/)'
-```
-
-The flags that set the scene up:
-
-| Flag | Effect |
-| --- | --- |
-| `--pick <map>` | open this map in the scenario tool |
-| `--tool tags --tag <group>:<path>` | focus the Map tool's Tags tab and show a tag of the open map |
-| `--tags-map <map>` | browse another map of the source in the Tags tool (`shared`, `single_player_shared`); `--tag` then picks one of its tags |
-| `--halo1 <iso\|dir>` | open a Halo 1 source (else `$H1_ISO`, `$H1_MAP_DIR`, `disc/halo1.iso`) |
-| `--mappack <iso\|dir>` | open the Map Pack (else `$H2_MAPPACK_ISO`, `mappack.iso` beside the disc, `disc/mappack.iso`) |
-| `--halo1-map <map>` | show a map of it, read-only |
-| `--package <dir>[#H1\|#H2]` | open a package from the Maps list (a converted map's variant by its sandbox) |
-| `--overlay on\|off` | switch the Halo 1 overlay |
-| `--select <block>:<index>` | select a placement (`vehicles:0`, `netgameequipment:3`) |
-| `--focus` | frame the camera on the selection (F) |
-| `--camera <yaw>,<pitch>,<distance>` | orbit the camera (degrees, world units), after `--focus` |
-| `--tool scenario\|scripts\|playlists\|ui-screens\|hud` | show that tool (`scenario` selects Map; `scripts` its Scripts tab) |
-| `--hs-doc <file>` | name builtins in the Scripts tab from this script documentation listing ([rich-editors.md](rich-editors.md#scripts)) |
-| `--hud-map <map>`, `--hud-package <key>` | open a map of the source (or a package) in the HUD tool |
-| `--hud <nhdt>` | show that HUD (its full name, or its last part: `masterchief`) |
-| `--hud-widget <name>` | select that widget |
-| `--ui-screen <screen>/<state>` | show a screen of ours in the UI Screens tool |
-| `--ui-press <inputs>` | then press these on it (`up,right,a`) |
-| `--hopper <file>\|default --playlist <1..16>` | open a playlist file (or the default lineup) at a playlist |
-| `--preset <n>` | pick historical preset `n` for that playlist |
-| `--dialog edit-target\|unsaved` | open the first-edit picker (the edit target), or nudge the selection and ask to quit (the unsaved-changes window) |
-| `--nudge <x>,<y>,<z>` | move the selection by that much, as an edit |
-| `--no-disc` | open no disc and no Halo 1 source (the first run) |
-
-Then, to show a state the flags can't set up, scripted input runs over
-the settled frames, and the written frame can be cropped and annotated:
-
-| Flag | Effect |
-| --- | --- |
-| `--do '<step>; <step>...'` | `hover`, `click`, `rclick`, `dclick` or `move` a target; `down`, `up` (the left button, for drags); `type <text>`; `key <name>[*n]`; `wait <frames>`; `sleep <ms>` (wall time, for background work such as a conversion); `wheel <dy>` |
-| `--crop <target>` (repeatable) | write only the union of these targets' rectangles |
-| `--pad <points>` | grow the crop by this much (default 8) |
-| `--crop-height <points>` | make the crop this tall from its top |
-| `--callout <target>=<badge>` (repeatable) | draw an orange box round the target with the badge (a number) on it |
-
-A target (`studio::script`) is a point `x,y`, a window `win:<name>`
-(`win:###inspector`, `win:##Menu`, `win:##Tooltip`, `win:##Combo`,
-`win:##Popup`), or a widget by label, `[<window>>]<label>[#n]` (`View`,
-`Rotate (E)`, `##setting-2`, `###playlists-entries>###playlist-entry-edit#0`), each optionally
-`@dx,dy` from its top left rather than its centre.
-
-Widgets are found by label through Dear ImGui's test-engine hooks (`studio::probe`; the
-`test-engine` feature of `dear-imgui-rs`): `ItemAdd` gives each item's
-rectangle and window, `ItemInfo` its label. Combos never report a label,
-so the labels a script names are also hashed on each item's window ID
-stack and matched by ID. The hooks only record in headless renders. Set
-`H2_EDITOR_PROBE=1` to print every window and widget the last frame drew,
-to write a script against. A scripted click on the former Scenario row
-selects **Map**.
-
-```
-h2-editor --disc disc/halo2.iso --pick ascension --select netgameequipment:0 \
-  --do 'click View; hover Rotate gizmo' --crop View --crop 'win:##Menu' --screenshot menu-view.png
-```
-
-![The View menu open with Rotate gizmo highlighted, cropped to the menu](../../images/editor/menu-view.png)
-
-*What that command writes: the View menu opened and an item hovered by
-the script, cropped to the menu.*
-
-`scripts/editor-screenshots.sh` renders the user guide's pictures this way
-from your disc, into `docs/images/editor/` (editor-guide.md §12).
-`headless::tests::renders_the_studio_offscreen` does the same over the
-scenario crate's invented test map, and skips when the machine has no
-wgpu adapter.
+Studio's offscreen rendering, scripted input, crops and screenshot flags are documented in [Headless screenshots](editor/headless-screenshots.md).

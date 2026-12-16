@@ -12,12 +12,12 @@ group effe 0x30 align 4
   0x0 u32 flags -- V values only; meaning unknown
   0x4 i16 loop_start_event -- V -1, 0 or 1; name D (an event index or none)
   0x6 i16 local_location_index reserved=1 -- V cached local location slot
-  0x8 f32 damage_radius
+  0x8 f32 damage_radius min=0
   0xc block locations 0x4 align 4 -- E 0x0017a380 checks a part's location against this count
     0x0 string marker -- V: a marker name of the object the effect plays on; name D
   0x14 block events 0x38 align 4 -- E 0x0017a380 and 0x00178eb0 step 0x38
     0x0 u32 attachment_population -- H1PC effects only, see h1_tags::attachment
-    0x4 f32 skip_fraction -- V range 0..1; name D
+    0x4 f32 skip_fraction min=0 max=1 -- V range 0..1; name D
     0x8 f32[2] delay_bounds -- V seconds; name D
     0x10 f32[2] duration_bounds -- V 1/30 on most; name D
     0x18 block parts 0x38 align 4 -- E 0x0017a380 reads the count at +0x18 and the array at +0x1c
@@ -81,5 +81,5 @@ group effe 0x30 align 4
   0x1c tagref looping_sound groups=lsnd -- V class
   0x24 i16 location_index
   0x26 pad 0x2
-  0x28 f32 always_play_distance
-  0x2c f32 never_play_distance
+  0x28 f32 always_play_distance min=0
+  0x2c f32 never_play_distance min=0

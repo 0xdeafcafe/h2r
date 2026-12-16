@@ -94,3 +94,33 @@ fn base64_decodes() {
     assert_eq!(base64("aGVsbG8=").unwrap(), b"hello");
     assert!(base64("a*").is_none());
 }
+
+/// glTF lets a rotation's keys be normalized shorts (the extractor writes
+/// them so): they read as the same quarter turn.
+#[test]
+fn a_rotation_in_normalized_shorts_reads_as_floats() {
+    let half = (std::f32::consts::FRAC_1_SQRT_2 * 32767.0).round() as i16;
+    let mut bin = floats(&[0.0, 0.1]);
+    bin.extend([0i16, 0, 0, 32767, 0, half, 0, half].iter().flat_map(|v| v.to_le_bytes()));
+    let accessors = |output: &str| {
+        format!(
+            r#"{{"asset":{{"version":"2.0"}},"nodes":{CHAIN},
+            "buffers":[{{"byteLength":24}}],
+            "bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":8}},{{"buffer":0,"byteOffset":8,"byteLength":16}}],
+            "accessors":[{{"bufferView":0,"componentType":5126,"count":2,"type":"SCALAR"}},
+                         {{"bufferView":1,{output},"count":2,"type":"VEC4"}}],
+            "animations":[{{"name":"wave","samplers":[{{"input":0,"output":1}}],
+                "channels":[{{"sampler":0,"target":{{"node":1,"path":"rotation"}}}}]}}]}}"#
+        )
+    };
+    let shorts = glb(&accessors(r#""componentType":5122,"normalized":true"#), &bin);
+    let clip = read_gltf_bytes(&shorts, None, 0).unwrap().clip;
+    let key = clip.key(1, Kind::Rotation, 3).expect("a key at frame 3");
+    let want = std::f32::consts::FRAC_1_SQRT_2;
+    for (got, want) in key.value.iter().zip([0.0, 0.0, want, want]) {
+        assert!((got - want).abs() < 1e-4, "{:?}", key.value);
+    }
+    // Shorts that are not normalized are not a rotation glTF allows.
+    let raw = glb(&accessors(r#""componentType":5122"#), &bin);
+    assert!(read_gltf_bytes(&raw, None, 0).unwrap_err().contains("normalized"));
+}

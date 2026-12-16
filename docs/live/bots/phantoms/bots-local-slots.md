@@ -329,8 +329,9 @@ state a bot was in; whether it was the cause is the game run's question.
 For that, a Start press (A or Start from a controller with a profile, on
 `PREGAME_LOBBY_INPUT`; or A on the lobby's Start Game row, which the
 list's row handler takes before the screen sees it: `LOBBY_ROW_PRESS`,
-`0x250fb3`, registered at `0x24fb40`, `ecx` the screen, stack 0 the event
-record whose `+4` is the controller, stack 1 a pointer to the row word,
+`0x250fb3`, registered at `0x24fb40`, `ecx` the screen, stack 0 a pointer
+to the list item whose `+0` points to the event, controller at event `+4`,
+stack 1 a pointer to the row word,
 0 for Start Game, which calls `0x19a2ce` at `0x251051`; `ret 8`) while
 bots are in logs, before the next
 `SOUND_UPDATE`, the game's own start state (a guest call to

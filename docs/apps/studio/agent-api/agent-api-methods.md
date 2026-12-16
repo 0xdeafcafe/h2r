@@ -30,6 +30,8 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `scenario` | `blocks`, `list {block}`, `get` (with `shipped`: the map's own values, null for an added placement), `group {block: netgame_flags, index, select?}` (the flags sharing its type and identifier, what the identifier means, the next free one; `select` selects them: the Properties panel's Select all and Next free), `set {block, index, field, value}`, `add {block, like, position}` (or `add {block: "label", label, position, facing?, team?, phase?}`: a ground label, [AI ground](agent-api-extensions.md#ai-ground)), `move {block, index, position, ypr}`, `delete`, `duplicate`, `select` |
 | `clipboard` | `get`, `copy {what, placements?, tag?, path?, names?, text?}` (`what: fields` copies `names` of the element at `path`), `cut {what, ...}`, `paste {to?, at?, tag?, path?, text?, review?}` (`to: fields` pastes copied fields onto the element at `path`; `review` edits nothing and returns the changes and skips), `duplicate {what, ...}`, `clear`: the one clipboard of placements, list elements, lists, field values, tag paths and text ([Interaction](../studio-redesign.md#interaction)) |
 | `drop` | `check {payload, target}`, `apply {payload, target, discard?}`: a drag let go, a tag on a reference field, a list or the viewport, files on the window, a list element or a Scene row on another, placements on a layer; `check` answers what it would do or why it is refused ([Interaction](../studio-redesign.md#interaction)) |
+| `director.incursion` | [Adaptive Incursion](../director.md#incursion-api) supports status, offline `check` (`all?, preferences?`, [train and rank](../incursion-scorer.md) with `all: true`), owner `compose` (`seed, signals`), `geometry` (`index, design?, model?`), `start` (`source, seed?, observe_only?, traversal?, population?`) and `stop`. [Neural play](../incursion-neural.md) requires a seed and accepts `population: "native"` on a prepared host. `director.incursion.obs {run}` reads visit evidence and encounter progress. `director.incursion.act` queues a plan with optional `sequence`, a warned redirect or a wait from the owner or match session. |
+| `director` | `expedition {action?}` ([Falls Road](../director.md#falls-road) on Incursion, `check`, `status` (default), `start` and `stop` for the owner only), `status`, `plans`, `start {source, agent?, model?, effort?, plan?, max_turns?, cadence_s?, dry_run?, replies?}` (owner only), `stop`, `obs`, `decisions {since?, limit?}`, `act {run?, actions, why?}` (owner, and the Director's own socket), `rate {run?, good, feel?, note?}` (owner only), `runs {limit?}`, `replay {trace, out, video?, frames?, video_start_tick?, video_fps?}` (writes the replay page for a trace to `out`), `places {map?}` (the map's place bank; also the Director's own socket), `templates {id?, check?}` (the bank of place templates, whole places in local coordinates; read only, also the Director's own socket), `template {id, cell, z?, prefix?, apply?}` (owner only; stamps a template on the map), `terrain {spec, prefix?, apply?}` (owner, and the Director's own socket, where `apply` meets the place checks) and `site {spec, prefix?, apply?}` (owner, and the Director's own socket; live structures from a small spec): watch the paired Firefight game and nudge it, with `source: rush` through a Rush session on the owner's Codex or Claude; `status` carries `account` and `meter`, and the Director's session may call `act`, `obs`, `terrain`, `site`, `places` and `templates` only ([The Director](../director.md)) |
 | `shortcut` | `list {context?}`: the one shortcut table, its contexts and its clashes (none) ([Interaction](../studio-redesign.md#interaction)) |
 | `volume` | `list {kind?}` (short form `volumes [kind]`), `select {index?, focus?}`, `set {index, origin?, center?, forward?, up?, size?}`, `add {kill?, center?, origin?, forward?, up?, size?}`, `remove {kind?, index}` |
 | `tool` | `options {nudge?, angle_nudge?, max_slope?, gravity?, snap_markers?, snap_normal?, ground_align?, slide?, random?, readout?, seed?}`: reads the viewport's tool options, and sets any given ([Tool options](../../../tools/scenario-edit/scenario-editor.md#tool-options)) |
@@ -43,9 +45,9 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `markers` | `list {kind?, layer?}`, `render {kind?, team?, area?, view?, size?, out?}`, `area.set {id, area}`, `area.convert {id}`: the game type markers of the open map, their areas, and the marker shapes drawn on a grid ([Game type markers](agent-api-extensions.md#game-type-markers)) |
 | `nav` | `status`, `back`, `forward`, `go` (the inspector's history); `pathfinding {bsp?, offset?, limit?}`, `bots {wait?, polys?, links?, spots?, offset?, limit?}`, `pick {origin, dir}` or `pick {point, within?}` (with `layer?`, `shown?`, `select?`) or `pick {kind, index, focus?}` (the Navigation layers) |
 | `ground` | `status {offset?, limit?}`, `build {wait?, offset?, limit?}`: the open map's AI ground ([AI ground](agent-api-extensions.md#ai-ground)) |
-| `map` | `new {name, kind?, replace?}`: File > New map, a starter map built and opened ([New maps](agent-api-extensions.md#new-maps)); short form `new-map <name> [multiplayer\|campaign]` |
+| `map` | `new {name, kind?, replace?}`: File > New scenario, a starter map built and opened ([New maps](agent-api-extensions.md#new-maps)); short form `new-map <name> [multiplayer\|campaign]` |
 | `playtest` | `static {wait?}`: the open map's static checks and each built-in game type's readiness ([playtest.md](../playtest.md#static-checks)); `run {preset?, game_types?, seeds?, minutes?, bots?, compare_to?}`, `status {run?}`, `result {run?, game_type?, measure?}`, `compare {a?, b?, game_type?}`, `cancel {run?}`: headless bot matches on the open map and their measures ([playtest.md](../playtest.md#what-a-run-is)) |
-| `playlist` | `list` (with `unused` per playlist and the `templates`), `get {playlist}`, `set {playlist, title, description, template, clear}` (`template`: make the slot a playlist of that kind, or give a playlist another kind; `clear: true`: make it unused; [live-matchmaking.md §6.10](../../../live/live-hle/live-matchmaking.md)), `entry {playlist, op, entry, to, weight}`, `entry_variant {playlist, entry, script}` (the entry takes the variant record of a rules script: `open` for the script in the script editor, or a starter's name) |
+| `playlist` | A Live admin's: each is `REFUSED` with `data: {scope: "live", why: "not_admin", method}` unless the signed-in Live account is one of Live's admins (`live.status` `admin`; [Live account](agent-api.md#live-account)). `list` (with `unused` per playlist and the `templates`), `get {playlist}`, `set {playlist, title, description, template, clear, restore}` (a title or description past the file's room in UTF-8 bytes, 15 and 127, is `REFUSED` whole with the text it would fit as, never cut short; `template`: make the slot a playlist of that kind, or give a playlist another kind; `clear: true`: make it unused when the file is saved; `restore: true`: take back a clear before Save, the playlist as it was; [live-matchmaking.md §6.10](../../../live/live-hle/live-matchmaking.md)), `entry {playlist, op, entry, to, weight}`, `entry_variant {playlist, entry, script}` (the entry takes the variant record of a rules script: `open` for the script in the script editor, or a starter's name) |
 | `ui` | `palette {query, run?}`, `screens`, `pick {screen, state \| retail}`, `press {input}`, `widgets`, `render {out}`, `select_folder {folder \| root}`, `sheet {folder?, root?, states?, columns?, out?}`; the shown screen's edits, of our screens or a retail one: `select {id?}`, `move {id, dx, dy}`, `set_rect {id, rect}`, `set_text {id, text}`, `revert {id?}`, `undo`, `redo`, `edits`, `save`, `animate {phase, frames?, out?}` ([ui-builder.md](../../../extensions/game/ui-builder.md#editing-in-the-editor)); `check {screen?, state?, aspect?}` ([Content checks](agent-api-media.md#content-checks)) |
 | `play` | `state`: `idle`, `booting`, `playing` or `warm` ([Play and the warm game](../game-view.md#play-and-the-warm-game)) |
 | `game` | `status`, `list`, `connect {socket?}`, `disconnect {leave?}`, `start {variant?, script?, mode?, forge?}`, `stop`, `play {confirm?, prompt?}`, `edit {enabled}`, `control {action, ticks?}`, `settings {spawn?, pause_while_editing?, keep_game_loaded?, live_world?, game_audio?}`, `camera {mode, ...}`, `snapshot {out?}`, `preview {what, target?, ...}`, `audio {seconds?, every_ms?, call?}`, `result {id?}` ([The editor's agent API: the game session](agent-api-pairing.md)) |
@@ -68,6 +70,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `reference` | `list {faction?, kind?, state?, use?, dir?}`, `read {id, dir?}`, `check {id?, dir?}`, `capture {id, only?, dir?}`, `sample {path, regions?, palette?, picks?}`, `measure {id, key, value, unit, source, method, capture?, region?, note?, dir?}`, `brief {for, cards?, plan?, budget?, allow_proposed?, faction?, index?, freeze?, dir?}`, `sources {query?, file?}` ([Reference cards](agent-api-media.md#reference-cards)) |
 | `model` | `list {group?}`, `read {tag, variant?}`, `render {tag, view?, variant?, character?, biped?, pose?, hands?, size?, camera?, out?}`, `check {tag, variant?}`, each with `map?` and `pogo?` ([Models and customisation](agent-api-models.md#models-and-customisation)); `setup.read {tag}`, `setup.set {tag, ...}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)); `colors`, `emblem` (planned) |
 | `anim` | `list {tag}`, `pose {tag, animation, frame?, overlay?, model?, size?, out?}`, `read`, `new`, `duplicate`, `key`, `nodes {doc, query?, filter?}`, `key_pose {doc, frame, nodes?, channels?, model?}`, `keys {doc, op, from, to?, by?, at?}`, `check`, `save`, `retarget`, `import` ([Model poses](agent-api-models.md#model-poses)); `play {tag, animation?, frame?, ...}`, `sample {tag, ...}`, `port {from, to, animations, map?, labels?, save?}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)) |
+| `pose` | `open {character?}`, `get`, `set {node, rotation?, angles?, translation?, select?}`, `reset {node?}`, `mirror {node?}`, `undo {redo?}`, `presets`, `preset.save {name}`, `preset.apply {name}`, `mouth {weight}`, `lipsync {sound, at_ms}`, `render {path?, size?, view?, background?, light?, renderer?}`, `lights`, `light {preset?, ..., save_as?}`, `background {kind?, colour?, floor?, wall?, floor_shown?, shadow?, sky?, reset?}`, `skies {query?}` ([The Pose page](agent-api-pose.md)) |
 | `custom` (planned) | `list`, `set` |
 
 `view.camera` returns the pose (`yaw`, `pitch`, `distance`, `target`)
@@ -204,14 +207,18 @@ Notes on some:
   `tag.read`, `tag.set` and `tag.block.*` are the Tags tool's
   (`api/tag_fields.rs` over `app::tag_api`, the registry
   `tags::registry`): every field by its label, paths from the root
-  (`parts[1].speed`, `+0x14` for an unnamed field), values as `tag.read`
+  (`parts[1].speed`, `+0x14` for an unnamed field, and for each of two
+  fields of one element that share a name, such as a weapon's Object and
+  Item `flags`: the bare name is refused with both offsets, and
+  `tag.read` keys and every row's path use the offset, `tag_api::step_name`),
+  values as `tag.read`
   shows them (`"group:name"` for references), each edit one undo step on
   the `tags` document and a patch the map save writes. A `tag` may also be
   `group:name` as the Tags tool writes it. `tag.read {"raw": true}` gives
   the schema's structural view instead. The scenario tag's edits stay with
   the Scenario tool: `tag.set` paths `netgame_flags[0].position` and
   `tag.block.*` on `netgame_flags` run as the matching `scenario.*` calls.
-- **Field rows.** `tag.fields {tag, path?, unnamed?}` returns `{fields:
+- **Field rows.** `tag.data {tag, path?, unnamed?}` returns `{fields:
   [...]}` for the root or a block element such as `parts[1]`. Offsets
   such as `+0x8[1]` also select a block element. The rows are the field
   panel's (`fields::rows`, [tag-editing.md](../tag-editing.md)), in its
@@ -293,7 +300,10 @@ Notes on some:
   read), `read_only` and the bindings that did not read (`refusals`).
   `shader.set {tag, slot: {kind, index}, value}` writes one slot: the
   `tag.set` at the slot's path with the same value, one undo step,
-  refused as `tag.set` refuses; a slot past the shader's is
+  refused as `tag.set` refuses. Both methods return `REFUSED` when the
+  slot's bytes lie outside the shader's own payload. Use
+  [`asset.fork`](agent-api-workspace.md) with the slot's `path` to give the
+  shader an independent, map-scoped edit. A slot past the shader's is
   `INVALID_PARAMS`. `shader.preview {tag, shape?, object?, rig?, tile?, size?, time?, out?}`
   draws the shader alone on a sphere (the default), a flat square
   (`quad`) or an object tag's model, unlit, to a PNG outside Git; it
@@ -436,31 +446,51 @@ Notes on some:
   default 16) rows of `{at, colour}` over the input 0 to 1. The blob
   does not say it is a colour, so the caller picks the field.
 - **The field panel.** `tag.view {tag?, path?, field?, search?,
-  changed?, unnamed?, show_as?}` drives the Tags tool's panel and
+  changed?, unnamed?, show_as?, tab?, view?, compare?, aside_folded?}` drives the Tags tool's panel and
   returns what it shows. `tag` selects a tag in the Tags tool. `path`,
   a list element (`parts[1]`, or by offset `+0x8[1]`), shows that
   element as the whole panel, as its **Open alone** does; empty shows
   the root. `field`, a `tag.set` path, focuses that field through the
   navigation (as `nav.go`), which opens its lists and its Unnamed
   fields group; on its own it is shown from the root, and it clears the
-  filters. `search` sets the filter row's **Search fields** (empty
-  clears it) and `changed` sets **Changed only**; with either on, the
+  filters. `search` sets the toolbar's **Find a field** (empty
+  clears it) and `changed` sets the **Changed** chip; with either on, the
   hit list replaces the rows, as `tag.find` describes. `unnamed` sets
-  **Show unnamed fields**. `show_as: {path, as}` sets how an unnamed
+  the **Unnamed** chip. `compare` (`off`, `saved`, `disc`) sets the
+  toolbar's **Compare**: a row whose value differs from that layer shows
+  it after the unit, with a Revert. `show_as: {path, as}` sets how an unnamed
   value is shown (`decimal`, `whole_number`, `hex`, or null for the
   guess from its bits), kept for that field of every tag of the group
-  and saved with the layout. With no params it only reads. The result
-  is `{tag, tabs, tab, path, breadcrumbs, field, search, changed,
-  unnamed, rows, unnamed_hidden, header}`: `tabs` is `[{id, label}]`,
-  **Fields** first then the tag views of its group
-  (`fields::rich::TAG_VIEWS`), and `tab` the one shown; the `tab` param
-  shows one (`fields`, or a view of the group), refused by name when the
-  group has none; `path` is the element shown (by field
+  and saved with the layout. `aside_folded` folds the tag page's side
+  panel to its 28 pt rail, the body taking its width, or opens it: the
+  user's setting for every tag, saved with the layout, as the panel's
+  fold, its rail and Alt+Cmd+0 set it
+  ([design-standards.md](../design-standards.md#the-tag-document-grid)).
+  With no params it only reads. The result
+  is `{tag, tabs, tab, view, default_tab, scope, state, read_only, path,
+  breadcrumbs, field, search, changed, unnamed, rows, unnamed_hidden,
+  header, aside_folded, compare, location}`: `tabs` is the page's tabs in order,
+  `[{id, label, mark}]`, the kind tab first (`wave`, `shader`, `weapon`;
+  none on a kind without one), then `data`, `bytes`, `live` and `changes`
+  ([tag-editing.md](../tag-editing.md#tabs)); `mark` is
+  `{kind: "unsaved", count}` on Changes while the draft holds unsaved
+  changes, `{kind: "live"}` (or `"sending"`) on Live while a game takes
+  the edits, else null. `tab` and `view` are the tab shown and the view
+  inside it (a weapon's `overview`, `vr_poses`), `default_tab` the one the
+  tag opens on. The `tab` param shows a tab and `view` a view of the kind
+  tab (a view alone is the kind tab's), each refused naming the ones the
+  tag has; the page in front takes the tab when it is the tag's, and the
+  field sheet shows the kind tab's tag view or the form. `scope` is the
+  head's scope chip, `{package, label, reach, maps}` (`reach` its words,
+  `every map (4)`, `maps` null while the index is not ready); `state` is
+  `ready`, `missing` or `no_definition` (no layout: Bytes shows it);
+  `read_only` the reason nothing here can be changed, null when it can.
+  `path` is the element shown (by field
   names, empty for the root), `breadcrumbs` its crumbs as drawn
   (`weap: objects\test\blaster`, then `Parts 1 scope` per list step),
-  `rows` the element's `tag.fields` rows the panel shows - with a
+  `rows` the element's `tag.data` rows the panel shows - with a
   search or **Changed only** on, the hit list's rows, each a
-  `tag.fields` row of the field it found - `unnamed_hidden` the
+  `tag.data` row of the field it found - `unnamed_hidden` the
   unnamed rows in a folded group (`unnamed: true` adds them to `rows`;
   0 with a filter on), `field` the focused path, `search` the panel's
   search text (empty when none) and `changed` its **Changed only**, and
@@ -469,6 +499,28 @@ Notes on some:
   and read-only notes, how a change reaches the game (`Changes are
   saved with the map.` with no game), and the search budget's sentence
   last when the walk stopped. The datum and address are not in it.
+  `location` is the tab's view of the tag (`app/tag_view.rs`), null for
+  a tag no tab has shown: `{address, tab, selected, path_bar, top_row,
+  scroll, class, own_first, drawer, widths, panes}`, `selected` the
+  selected row's address `{tag, path, at, len}`, `path_bar` the path
+  bar's crumbs as drawn (the kind name alone while nothing is selected),
+  `top_row` the path of the form's topmost visible row, `scroll` each pane's (`form`, `outline`,
+  `aside`), `class` the width class (`narrow`, `medium`, `wide`), and
+  `panes` each pane's rectangle as last drawn (`path_bar`, `outline`,
+  `form`, `aside`, `rail` while folded, `second`, `drawer`)
+  ([tag-editing.md](../tag-editing.md#one-view-per-tab)).
+- **The outline.** `tag.outline {tag?, at?, own_first?}` answers one
+  level of the tag page's outline (`ui/tags/outline.rs`): with no `at`
+  the sections, the type's own first while `own_first` (the tab's
+  switch by default); with `at`, a node's `key` (`s:item`, `b:parts`,
+  `el:parts`), its children: a section's blocks and its folded
+  `Empty lists` and `Unnamed` nodes, a block's shown element, an
+  element's own blocks. The result is `{tag, own_first, at, nodes}`,
+  each node `{key, depth, kind, label, count, open, marked, path}`:
+  `kind` one of `section`, `block`, `element`, `unnamed`, `empty`;
+  `count` the fields of a section or the elements of a block; `marked`
+  unsaved changes inside; `path` where a click takes the form. It only
+  reads; a key not in the outline is refused.
 - **Field search.** `tag.find {tag, query?, path?, changed?, unnamed?,
   ranked?, limit?}` returns the fields the panel's filter row finds
   (`fields::find`): `{hits: [{path, breadcrumbs, label, type, value,
@@ -492,7 +544,14 @@ Notes on some:
   (with `query`, both must hold). `unnamed` leaves the unnamed rows
   out; `limit` cuts the hits and sets `truncated`, with `why` only for
   the budget. A `path` that names no element is refused with
-  `INVALID_PARAMS`.
+  `INVALID_PARAMS`. `mode` asks as the tag page's search does
+  ([tag-editing.md](../tag-editing.md#finding-a-field)): `names` adds
+  `fields: [{label, pattern, path, lists, elements, on}]`, each field of
+  the schema once with how many elements hold it; `values` (or `refs`,
+  references only) walks `budget` list elements (default 5,000) from
+  `from` (default 0) and adds `searched`, `total` and `next` (the `from`
+  that continues, null past the last element); `changed` adds
+  `changes: [{path, words, draft, state, why}]` from the change records.
 - **Names.** `tag.names {group?}` returns `{groups: [{group, title,
   named, unnamed, reserved, described, with_unit, with_effect}]}`, one line per tag
   group (`api/tag_names.rs`): the fields the definitions name, the typed
@@ -528,13 +587,46 @@ Notes on some:
   | `tag.block.clear` | `{tag, path}` | `{count, removed}`: every element removed in one undo step |
   | `tag.block.move` | `{tag, path, from, to}` | `{count, index}`: element `from` takes slot `to`, the ones between moved one slot towards where it was; one undo step |
   | `tag.reference` | `{tag, path, clear?}` | `{target: {id, group, name}\|null, missing, text, kinds, buttons: {pick, open, import, clear}, cleared?}` |
-  | `tag.form` | `{tag, path?, open?, close?, all?, element?}` | `{tag, path, in_project, chip, blocks, notes}` |
+  | `tag.form` | `{tag, path?, open?, close?, all?, element?}` | `{tag, path, in_project, blocks, notes}` |
+  | `tag.table` | `{tag, path, columns?, filter?, changed?, sort?, from?, count?, at?, compare?}` | `{count, capacity, matched, opens, columns, rows, head, destination, full, commands, index_fields, compare?}` |
 
   `tag.block.insert`, `tag.block.clear` and `tag.block.move` are refused
   with the reason (`REFUSED`) on a full block while growth is off, past
   the count, on an empty block, where a moved element already is, and on
   the scenario's placement lists, which `scenario.add` and
-  `scenario.delete` change.
+  `scenario.delete` change. A refused call changes nothing (a step made
+  before the refusal is taken back, `App::roll_back_tags`). A list's adds,
+  moves and removes are the tag's `block` lines at Save; a change no edit
+  line can say is done and answered as done, and the log's notice says it
+  needs Export map (`App::notice`).
+
+  `tag.block.add`, `.insert`, `.duplicate`, `.clear`, `.move` and
+  `.remove` with `index` run as one list command
+  (`app::tag_structure`): one undo step, the same refusals as the
+  form's list commands. Duplicate copies the element's nested lists and data
+  as new storage; the reply's `copied` is `{lists, elements, data}`
+  when it copied any. A delete, insert or move renumbers the fields
+  whose definition note says `index into <list>`; `renumbered` lists
+  their paths when any changed.
+
+  `tag.table` reads a page of the element table
+  ([editor-tags.md](../editor-tags.md), "The form") without drawing
+  it. `filter` matches the row words, or `=value` a cell's value;
+  `changed: true` keeps the changed elements; `columns` are field names
+  of the element (default: its first four scalars); `sort` is `index`,
+  `title` or a column name, `-` first for descending, and rows keep
+  their real `index`; `from` and `count` (default 50) page the matched
+  rows. Each row is `{index, title, changed, cells}`. `opens` is
+  `empty`, `element`, `chips` or `table` by the count; `head` is the
+  count line ("893 elements · 0–892 of 2,048"); `destination` is
+  `package` or `export_map`; `full` is whether the list is at its
+  capacity with no room to grow; `commands` is each list command's
+  refusal or null (`{add, insert, duplicate, delete}`, the last three
+  on element `at`, 0 by default); `index_fields` is `[{path, value}]`,
+  the fields that index this list. `compare: [a, b]` adds `{differing, rows}` for
+  those two elements, each row `{field, label, left, right, differs}`.
+  A bad column, sort or index is `INVALID_PARAMS`. `tag.form`'s blocks
+  carry `opens` too.
 
   The element menu's clipboard commands are
   `clipboard.copy` and `clipboard.cut` with `what: element` (`path:
@@ -560,6 +652,31 @@ Notes on some:
   brought the tag into the project and `chip` the chip the page shows
   for it. A path that is not a list of the element, or an index past
   the list, is `INVALID_PARAMS`.
+- **Draft and Save.** Tag edits are the map's draft until Save
+  ([editor-tags.md](../editor-tags.md), "The document"; `api/tag_draft.rs`
+  over `app/edit_target.rs` and `app/tag_checkpoint.rs`). `tag.set` takes
+  `<field>#data` for a data reference's payload (hex, any length) and
+  `shared: "both"`, the tab's answer **Edit both**, for a write into data
+  another tag holds (refused naming it otherwise).
+
+  | Method | Params | Result |
+  |---|---|---|
+  | `tag.changes` | `{tag?, state?, saved?}` | `{changes: [{tag, path, words, at, len, disc, saved, draft, state, why, package, patch, owners}], counts: {unsaved, saved, skipped, needs_export, off, failed}, unsaved}`: the draft's changes against Saved, then (`saved`, default true) the lines the enabled local packages give the map; `unsaved` is the write chip's count |
+  | `tag.owners` | `{tag, path}` | `{path, at, len, owners, shared, world, read_only, edit_both}`: the tags whose bytes the field's are |
+  | `tag.save` | `{tag, package?, reach?}` | `{package, reach, applied, skipped, needs_export, failed, elsewhere, clean, line, change}`: one tag's draft filed in `package` (else the write target, else `scratch`), checked in the package's build receipt for the map; `reach` is `"all"` or a list of maps (else the bench's); `change` is `{package, id, name}` of the change the Save recorded in the package's journal (`change.read`), null when it wrote nothing |
+  | `tag.copy_changes` | `{tag, from, to}` | the receipt `tag.save` answers, for the tag's saved patches written to `to` and checked there; `from` keeps them |
+  | `tag.checkpoint.add` | `{tag, name}` | `{name, tag, at, changed}`: the tag's draft named |
+  | `tag.checkpoint.list` | `{tag?}` | `{checkpoints: [{name, tag, at, changed}]}`, oldest first |
+  | `tag.checkpoint.restore` | `{tag, name}` | `{changed}`: the draft put back to the checkpoint, one undo step |
+
+  A value of a payload in `tag.changes` is `{length, sha256}`; a list
+  element's is `{element: "added"|"removed"}` or `{index}` for a move.
+  States: `unsaved` (the draft differs from Saved), `saved`, `skipped`
+  (the build skips the line on the map: why), `needs_export` (no line can
+  say it), `off` (its patch is off) and `failed` (Save could not write
+  it). `tag.save` and `tag.copy_changes` write packages: the owner's while
+  a request waits for review.
+
 - **Pick lists.** `tag.choices {tag, path, query?, kind?, limit?}`
   returns what the field panel's pick dialog lists for the field at
   `path` (`fields::picker`). A choice gives `{values: [{value, name}]}`,
@@ -579,7 +696,7 @@ Notes on some:
   `{text, value}` when `tag.set` would add it, or `{text, refused}` with
   why it cannot (docs/apps/studio/string-ids.md). Any
   other field is refused with `INVALID_PARAMS`.
-- **Bytes and reset.** `tag.bytes {tag, path?, offset?, len?, fields?,
+- **Bytes and reset.** `tag.bytes {tag, path?, offset?, len?, structure?,
   at?, big?, find?, find_as?}` returns the bytes of an element (the root
   by default, or a block element such as `parts[1]`), of one field, or of
   a range from the tag's start (`offset`, `len`; to the tag's end by
@@ -589,7 +706,7 @@ Notes on some:
   tag's start. `hex` is the bytes now and `file_hex` the loaded file's,
   null when the file has none; `changed` is the runs that differ. The
   spans are the element's fields at offsets from `address` and tile it,
-  or the one field; a range has none. `fields: true` adds `fields:
+  or the one field; a range has none. `structure: true` adds `fields:
   [{offset, len, path, tone, type, value, target?, tag?}]`, the fields
   over the bytes as the Bytes lens tints them (`tone` one of `number`,
   `choice`, `string_id`, `reference`, `pointer`, `payload`, `pad`,
@@ -605,8 +722,10 @@ Notes on some:
   `INVALID_PARAMS` ([bytes-lens.md](../bytes-lens.md)).
   `tag.reset {tag, path}` puts a field back to its value in the loaded
   file, as **Reset to file value** does: one undo step, and none when it
-  already has that value. It returns `{value}`. Lists and data are
-  refused with `INVALID_PARAMS`, and the scenario's fields and a browsed
+  already has that value. The value is the one the field's own element
+  had in the file, wherever list inserts and removals since moved it
+  (`TagDoc::element_origin`). It returns `{value}`. Lists, data and a
+  field of an element the edits made are refused with `INVALID_PARAMS`, and the scenario's fields and a browsed
   map's are refused with `REFUSED`.
 - **Scenario tree.** `tag.tree {"root":"scenario","depth":2}` reads the
   open scenario and returns `{root, unreachable, incomplete, truncated}`.
@@ -625,7 +744,7 @@ Notes on some:
   ([live-editors.md](../live-editors.md), "The registry";
   `app::kinds::KINDS`). It returns `{kinds, default, groups, target}`:
   `kinds` has one row per kind with `label`, `groups`, `editor`
-  (`field_panel`, `scenario`, `modeling`, `textures`, `audition`,
+  (`tag_data_panel`, `scenario`, `modeling`, `textures`, `audition`,
   `hud`, `ui_screens`, `scripts`, `animation`), `preview` (`none`, `viewport`,
   `model_render`, `thumbnails`, `waveform`, `tool`, `reports`),
   `subject` (`none`, `level`, `placement`, `swatch`, `loop`, `play`),
@@ -638,7 +757,7 @@ Notes on some:
   `group` (up to four characters, as `tag.list` writes it) the reply is
   that group's line alone; a group no row names gets the default. It
   needs no open map.
-- **Subject.** `tag.open {tag, bay?, pad?, yaw?}` opens the tag in the editor its kind
+- **Subject.** `tag.open {tag, bay?, pad?, yaw?, tab?, view?}` opens the tag in the editor its kind
   gets (as `shell.open` does) and makes it the subject
   ([live-editors.md](../live-editors.md), "The subject"). On the content
   stage `bay` (`flat`, `day`, `dark`: the lighting), `pad` (0 the subject
@@ -646,8 +765,12 @@ Notes on some:
   the player's spawn) say where it stands; a bay or pad the layout lacks
   is `INVALID_PARAMS`, and an object already standing is taken off and
   made again where asked. A `tag.open` without them clears the choice
-  ([content-stage.md](../content-stage.md), "Looking at one object"). It returns `tag`,
-  `group`, `name`, `kind`, `editor`, `preview`, `front` and `subject`,
+  ([content-stage.md](../content-stage.md), "Looking at one object"). `tab` opens the
+  page on one of its tabs and `view` on a view of its kind tab, as
+  `tag.view` takes them; without them the page opens where its last visit
+  left it, else on its kind tab. It returns `tag`, `group`, `name`,
+  `kind`, `editor`, `preview`, `front`, `tab`, `view` (the tab shown) and
+  `subject`,
   the place the subject has in the scene Studio's play last saw:
   `{rule, show, scene, at, yaw, note}`. `scene` is `level` (an own game
   runs the open level; `at` is the viewport camera's focus), `stage` (the
@@ -728,10 +851,14 @@ Notes on some:
   known incoming links. `disc.favourite` pins or unpins a tag, and
   `disc.saved` lists favourites and recent visits. [Tag browsing](../editor-tags.md)
 - **Other maps and tag bundles.** `tag.browse {"map": "shared"}` shows
-  another map of the source in the Tags tool, read-only (`shared`,
+  another map of the source in the Tags tool (`shared`,
   `single_player_shared`, `mainmenu`, any level); `tag.browse {}` goes
-  back to the open map. `tag.list`, `tag.read`, `tag.set` (refused),
-  `tag.resources` and `tag.export` then work on the browsed map;
+  back to the open map. `tag.list`, `tag.read`, `tag.set`, `tag.reset`,
+  `tag.block.*`, `tag.reference {clear}`, `tag.changes`, `tag.save`,
+  `tag.resources` and `tag.export` then work on the browsed map: its
+  edits are a draft of its own, and `doc.save` (File > Save) files them
+  in the edit target (else `scratch`) as patches over that map alone,
+  never into its file ([editor-tags.md](../editor-tags.md#browsing-other-maps-and-where-tags-live));
   `tag.tree`, `tag.refs` and `tag.read {"raw": true}` use the open map.
   `tag.list` searches the inspected map (`query`: words each in
   `group:name`; `path`: a folder) and marks each tag with `elsewhere`

@@ -413,6 +413,11 @@ impl Converter<'_> {
                         // Halo 1's 1 as "air only").
                         let mut effect = state.as_effect_particle(ty.initial_count, *location);
                         effect.environment = *create_in;
+                        // The type's creation physics (explosion or jet,
+                        // `0x0010f2d0`, `0x0010f150`) scatters the burst
+                        // as the attached systems' does; without it every
+                        // particle is made still at the part's location
+                        // (particles.rs, "Particle creation physics").
                         systems.push((particles::particle_system_scaled(
                             &effect,
                             &state.as_particle(),
@@ -420,6 +425,7 @@ impl Converter<'_> {
                             d,
                             movement,
                             ty.size_scale(),
+                            ty.initial_birth,
                         )?, 0));
                     }
                 }
@@ -524,7 +530,11 @@ impl Converter<'_> {
                 .filter(|s| s.lasts() && s.draws())
             {
                 let name = format!("{}\\{}\\{}", tag.name, ty.name, st.name);
-                if let Some(id) = self.particle_of(tag, &name, &st.as_particle(), PartLook::default())? {
+                // The state shows in its window of the particle's state
+                // sequence (docs/games/h1/objects/rebuild-effects.md, "Particle
+                // state sequence").
+                let look = PartLook { fade: st.window.and_then(|w| w.fade()), ..PartLook::default() };
+                if let Some(id) = self.particle_of(tag, &name, &st.as_particle(), look)? {
                     states.push((id, st));
                 }
             }

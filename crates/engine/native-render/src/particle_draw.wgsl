@@ -17,6 +17,12 @@ struct View {
     depth: vec4<f32>,
     // The eye's world position (c[7]).
     eye: vec4<f32>,
+    // The viewport in target texels (x, y, width, height): where a soft
+    // draw finds a particle centre's pixel (`surface_side`).
+    viewport: vec4<f32>,
+    // The system's origin in xyz, w 1 when it has one: the point
+    // `surface_side` tests for all its particles.
+    origin: vec4<f32>,
 }
 
 @group(0) @binding(0) var<storage, read> particles: array<Particle>;
@@ -41,7 +47,18 @@ struct Out {
     // The world position, which the lit draws take the sun at
     // (particle_light.rs).
     @location(5) world: vec3<f32>,
+    // The soft draw's fade depth in W-buffer units (`soft_k`): a share
+    // of the particle's radius. 0 for a strip.
+    @location(6) soft: f32,
+    // 1 where the particle's centre is on the camera's side of the
+    // transparent surfaces at its pixel (`surface_side`): its fragments
+    // are hidden by them as by the opaque scene. 0 otherwise.
+    @location(7) @interpolate(flat) surface: f32,
 }
+
+// The share of a particle's radius over which a soft fragment fades in
+// from the surface behind it (native-particles.md, "Soft particles").
+const SOFT_SHARE: f32 = 0.5;
 
 // The D3D diagonal: (0,1,2), (0,2,3).
 const CORNERS = array<vec2<f32>, 6>(
@@ -121,6 +138,10 @@ fn particle_vertex(v: u32, i: u32) -> Out {
     out.blend = p.blend;
     out.w = dot(view.w_row, vec4<f32>(world, 1.0));
     out.world = world;
+    // The radius: the corners' farthest reach, times the size; the W row's
+    // length turns world units along the view into W units.
+    let reach = max(max(abs(p.corners.x), abs(p.corners.z)), max(abs(p.corners.y), abs(p.corners.w))) * abs(p.size);
+    out.soft = SOFT_SHARE * reach * length(view.w_row.xyz);
     return out;
 }
 
@@ -138,6 +159,10 @@ fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
 // clip range cull the whole quad by sending every vertex outside.
 @vertex
 fn vs_early(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
+    return early_vertex(v, i);
+}
+
+fn early_vertex(v: u32, i: u32) -> Out {
     var out = particle_vertex(v, i);
     let d = w_depth(out.w);
     if (d.y == 0.0 || out.clip.z < 0.0 || out.clip.z > out.clip.w) {
@@ -374,6 +399,7 @@ fn strip_out(position: vec3<f32>, uv: vec2<f32>, colour: vec4<f32>) -> Out {
     out.blend = 0.0;
     out.w = dot(view.w_row, vec4<f32>(position, 1.0));
     out.world = position;
+    out.soft = 0.0;
     return out;
 }
 
@@ -577,6 +603,9 @@ struct ParticleLight {
 @group(0) @binding(15) var smoke_through: texture_2d<f32>;
 @group(0) @binding(16) var smoke_near: texture_2d<f32>;
 @group(0) @binding(17) var scene_depth: texture_depth_2d;
+// The transparent surfaces' depth (surface_depth.rs), read by the soft
+// draws where the view drew one (`View.depth.w` has SURFACES).
+@group(0) @binding(18) var surface_depth: texture_depth_2d;
 
 // particle_light::EDGE
 const SMOKE_EDGE: f32 = 1024.0;
@@ -713,6 +742,163 @@ fn fs_lit_tint_tested(in: Out) -> @location(0) vec4<f32> {
 @fragment
 fn fs_w_lit_tint_tested(in: Out) -> Stored {
     return w_stored(in, alpha_tested(particle_lit(tint_mixed(in, 0.0), in.world)));
+}
+
+// Soft particles (docs/engine/native-render/objects/native-particles.md,
+// "Soft particles"; the Soft Particles row). The pass holds the scene's
+// depth read-only (`scene_depth`, the depth attachment's own texture, no
+// copy), so a fragment reads the W-buffer value of the surface behind it.
+// The draw's W-buffer value is its own as `w_depth` makes it: out of the
+// clip range it is dropped, as the hard draw drops it. The fragment's
+// contribution is scaled by `soft_k`: 0 at or behind the surface (the hard
+// test's discard), rising to 1 over `in.soft` W units in front of it.
+// Halo 2 had no such fade: Off draws `fs_w_*` and its hard test.
+//
+// Each `*_soft` entry is the non-W entry of the same name with the fade
+// last, drawn by `vs_soft` or `vs_early_soft`; the pipeline tests depth on
+// the attachment only for a camera-facing quad (`vs_early_soft`, its W in
+// the clip z), and otherwise tests nothing and leaves it to the fade
+// (particle_compute.rs `ParticleDraw::build`).
+
+// The fade at the fragment: 0 behind the scene's surface, 1 at `soft` W
+// units in front of it, smooth between; 0 or 1 alone where `soft` is 0.
+// A particle on the camera's side of the transparent surfaces
+// (`in.surface`) takes the nearer of the opaque scene and the surfaces
+// as what hides it, for the cut and the fade alike.
+fn soft_k(in: Out) -> f32 {
+    let d = w_depth(in.w);
+    if (d.y == 0.0) {
+        discard;
+    }
+    let at = vec2<i32>(in.clip.xy);
+    var scene = textureLoad(scene_depth, at, 0);
+    if (in.surface > 0.5) {
+        scene = min(scene, textureLoad(surface_depth, at, 0));
+    }
+    let gap = (scene - d.x) * view.depth.x;
+    if (gap < 0.0) {
+        discard;
+    }
+    if (in.soft <= 0.0) {
+        return 1.0;
+    }
+    return smoothstep(0.0, 1.0, clamp(gap / in.soft, 0.0, 1.0));
+}
+
+// particle_system.rs `depth::SURFACES`.
+const SURFACES: u32 = 4u;
+// particle_system.rs `depth::SURFACE_BIAS`: world units the tested point
+// moves towards the eye, so an effect born on the glass is in front.
+const SURFACE_BIAS: f32 = 0.05;
+
+// The side of the transparent surfaces a system's particles are on, one
+// answer for the whole particle (a per-pixel compare cannot tell: a floor
+// is nearer than the centre at the bottom of the screen). The tested point
+// is the system's origin (`view.origin`, `w` 1: where its effect or emitter
+// was born, the same for all its particles, so a detonation that scatters
+// its centres below a glass floor is still on the camera's side), else the
+// particle's centre, either moved `SURFACE_BIAS` towards the eye. 1 where
+// that point is nearer than the surfaces' depth at its own pixel, with no
+// surface there, or off screen; 0 where it is behind a surface (an
+// explosion seen through a window, which the opaque scene alone hides),
+// and 0 where the view drew no surfaces.
+fn surface_side(centre: vec3<f32>) -> f32 {
+    if ((u32(view.depth.w) & SURFACES) == 0u) {
+        return 0.0;
+    }
+    let born = select(centre, view.origin.xyz, view.origin.w > 0.5);
+    let to_eye = view.eye.xyz - born;
+    let reach = length(to_eye);
+    let position = born + to_eye * (min(SURFACE_BIAS, reach) / max(reach, 1e-6));
+    let c = view.clip_from_world * vec4<f32>(position, 1.0);
+    let d = w_depth(dot(view.w_row, vec4<f32>(position, 1.0)));
+    if (c.w <= 0.0 || d.y == 0.0) {
+        return 1.0;
+    }
+    let ndc = c.xy / c.w;
+    if (abs(ndc.x) > 1.0 || abs(ndc.y) > 1.0) {
+        return 1.0;
+    }
+    let pixel = view.viewport.xy + vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * view.viewport.zw;
+    let size = vec2<i32>(textureDimensions(surface_depth));
+    let at = clamp(vec2<i32>(floor(pixel)), vec2<i32>(0, 0), size - vec2<i32>(1, 1));
+    return select(0.0, 1.0, d.x < textureLoad(surface_depth, at, 0));
+}
+
+// The soft draws' vertices: `vs` and `vs_early` with the particle's side
+// of the surfaces.
+@vertex
+fn vs_soft(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
+    var out = particle_vertex(v, i);
+    out.surface = surface_side(particles[i].position);
+    return out;
+}
+
+@vertex
+fn vs_early_soft(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
+    var out = early_vertex(v, i);
+    out.surface = surface_side(particles[i].position);
+    return out;
+}
+
+// A blend that weighs the colour by its alpha (SRCALPHA): the alpha fades.
+fn soft_alpha(in: Out, c: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(c.rgb, c.a * soft_k(in));
+}
+
+// A blend that adds the colour as it is (ONE, INVSRCALPHA): all of it fades.
+fn soft_whole(in: Out, c: vec4<f32>) -> vec4<f32> {
+    return c * soft_k(in);
+}
+
+@fragment
+fn fs_soft(in: Out) -> @location(0) vec4<f32> {
+    return soft_alpha(in, shaded(in, 0u));
+}
+
+@fragment
+fn fs_tested_soft(in: Out) -> @location(0) vec4<f32> {
+    return soft_alpha(in, alpha_tested(shaded(in, 0u)));
+}
+
+@fragment
+fn fs_colour_alpha_tested_soft(in: Out) -> @location(0) vec4<f32> {
+    return soft_whole(in, alpha_tested(shaded(in, 1u)));
+}
+
+@fragment
+fn fs_own_alpha_soft(in: Out) -> @location(0) vec4<f32> {
+    return soft_whole(in, shaded(in, 2u));
+}
+
+@fragment
+fn fs_additive_tint_soft(in: Out) -> @location(0) vec4<f32> {
+    return soft_alpha(in, tint_mixed(in, definition.look.tint_mix));
+}
+
+@fragment
+fn fs_tint_tested_soft(in: Out) -> @location(0) vec4<f32> {
+    return soft_alpha(in, alpha_tested(tint_mixed(in, 0.0)));
+}
+
+@fragment
+fn fs_distortion_soft(in: Out) -> @location(0) vec4<f32> {
+    return soft_alpha(in, alpha_tested_zero(distorted(in)));
+}
+
+@fragment
+fn fs_lit_tested_soft(in: Out) -> @location(0) vec4<f32> {
+    return soft_alpha(in, alpha_tested(particle_lit(shaded(in, 0u), in.world)));
+}
+
+@fragment
+fn fs_lit_colour_alpha_tested_soft(in: Out) -> @location(0) vec4<f32> {
+    return soft_whole(in, alpha_tested(particle_lit(shaded(in, 1u), in.world)));
+}
+
+@fragment
+fn fs_lit_tint_tested_soft(in: Out) -> @location(0) vec4<f32> {
+    return soft_alpha(in, alpha_tested(particle_lit(tint_mixed(in, 0.0), in.world)));
 }
 
 struct SmokeOut {

@@ -772,6 +772,10 @@ mod enabled {
         if let Some(vfs) = k.vfs() {
             game::hot_glue::install_lightmap_files(vfs);
         }
+        // The games and their health and HUD models, which the served
+        // level's words resolve through, as boot registers them
+        // (docs/dev/game-capabilities.md, "Health and HUD models").
+        crate::content::register_games();
         let game = game::plan::register_game(
             &mut features,
             game::plan::Host {
@@ -1322,6 +1326,7 @@ mod enabled {
         // documents before registration asks for the first screen.
         fn page_registry() -> hooks::Registry {
             tags::defs::install(tag_defs_data::FILES);
+            crate::content::register_games();
             let switches = page_switches();
             let _ = crate::content::set(&|name| switches.feature(name, true));
             hooks::Registry::new(switches)

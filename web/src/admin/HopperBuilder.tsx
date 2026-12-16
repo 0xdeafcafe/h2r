@@ -209,7 +209,7 @@ export default function HopperBuilder() {
     const h = current();
     if (!h || !canAddMap()) return;
     const source = h.records[groupSlot ?? h.records.length - 1];
-    const defaultKey = h.type >= 3 ? "team_slayer" : "rumble_slayer";
+    const defaultKey = h.type >= 3 ? "slayer/Team Slayer" : "slayer/Rumble Slayer";
     const scripted = builtins().filter((b) => b.scripted !== false);
     const variant = scripted.find((b) => b.key === defaultKey) ?? scripted.find((b) => b.team === (h.type >= 3)) ?? scripted[0];
     // The last entry is copied only when it runs a script: a hopper plays

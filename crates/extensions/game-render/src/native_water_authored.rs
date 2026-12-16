@@ -19,6 +19,7 @@
 mod reflection_tests;
 mod styles;
 mod surfaces;
+pub(crate) mod inlets;
 
 pub(crate) use surfaces::water_maps;
 use std::sync::Mutex;

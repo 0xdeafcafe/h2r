@@ -30,6 +30,7 @@ mod bases;
 pub mod builtin;
 pub mod ground;
 mod nav;
+pub mod open;
 pub mod retail;
 pub mod ship;
 pub mod sky;
@@ -53,11 +54,21 @@ pub const KIT_VERSION: u32 = firefight::KIT_VERSION;
 /// tree (`EliteRows::from_tree`, `ai::character::ELITE_TAG`).
 pub use ai::character::EliteRows;
 
+/// What a build makes: the kit, the probe (two Elites and a startup
+/// script), or the open kit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     Kit,
     Probe,
+    /// The kit with no zones, for a map whose squads are placed at points
+    /// at run time: the classes, the slot and class squads, the palette,
+    /// the pathfinding of every in-map sector, and the ships and the pod
+    /// pools parked at the park, the mean of the multiplayer starting
+    /// locations. No drop zones, base zones, orders, ship paths or zone
+    /// falls; the bases are both the park ([`Source::Park`]) and the
+    /// starting locations keep their teams.
+    Open,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -435,8 +446,8 @@ fn fit_within(
     // The ship is cut before any class: it is tried with every class, then
     // without, and only then do classes go.
     // A probe is two Elites and a startup script: no ship.
-    let asked = config.dropship != Dropship::None && mode == Mode::Kit;
-    let asked_pods = !config.no_pods && mode == Mode::Kit;
+    let asked = config.dropship != Dropship::None && mode != Mode::Probe;
+    let asked_pods = !config.no_pods && mode != Mode::Probe;
     // Pods go right after the ship, before any class.
     // The Pelican goes before the Phantom (`retail::KEEP_ORDER`): a ship
     // count is how many of the kinds are tried, in `ShipKind::ALL` order.
@@ -551,7 +562,11 @@ fn assemble(
     );
     let base_memory = map.header().meta_size;
     let scenario = map.scenario().context("missing scenario")?.id;
-    let nav = nav::prepare(&mut map, config, labels, Fit::lean(fit))?;
+    let open = mode == Mode::Open;
+    let nav = nav::prepare_with(&mut map, config, labels, Fit::lean(fit), open)?;
+    // An open kit's park: where its ships and pods wait and its squads
+    // start (`nav::Navigation::park`).
+    let park = nav.park;
     ensure!(
         nav.refused.is_empty(),
         "Firefight layout{}: {}",
@@ -612,12 +627,15 @@ fn assemble(
     }
     let mut picks: Vec<(ShipKind, ship::Pick)> = Vec::new();
     let mut ship_runs: Vec<(ShipKind, ship::Dims, Vec<Option<ship::Run>>)> = Vec::new();
+    // An open kit plans no runs: its ships are kept with none, parked at
+    // the park.
+    let run_walls = nav.ship_walls.as_ref().filter(|_| !open);
     for (kind, pick, dims) in asked {
-        let runs = match &nav.ship_walls {
+        let runs = match run_walls {
             Some(walls) => ship::plan(walls, &nav.zones, dims.radius, dims.hover),
             None => vec![None; nav.zones.len()],
         };
-        if runs.iter().any(Option::is_some) {
+        if open || runs.iter().any(Option::is_some) {
             picks.push((kind, pick));
             ship_runs.push((kind, dims, runs));
         } else {
@@ -635,7 +653,7 @@ fn assemble(
     // The one path a zone is the widest kept ship's; every kind is checked
     // on it at its own hover and reach, and a kind it blocks everywhere is cut.
     let mut valid: Vec<(ShipKind, Vec<bool>)> = Vec::new();
-    while let (Some(walls), false) = (&nav.ship_walls, ship_runs.is_empty()) {
+    while let (Some(walls), false) = (run_walls, ship_runs.is_empty()) {
         let shared = shared_runs(&ship_runs);
         valid = ship_runs
             .iter()
@@ -660,12 +678,12 @@ fn assemble(
             _ => None,
         })
         .collect();
-    // The drop pods, when a zone or a start has an open column.
+    // The drop pods, when a zone, the park or a start has an open column.
     let falls = nav.falls;
     let mut pod_report = None;
     let pod_pick = if !pod {
         None
-    } else if falls.zone_count() + falls.start_count() == 0 {
+    } else if falls.zone_count() + usize::from(falls.park.is_some()) + falls.start_count() == 0 {
         pod_report = Some(PodReport::cut("no zone or start has a clear column to the sky"));
         None
     } else {
@@ -704,11 +722,12 @@ fn assemble(
             }
         }
     }
-    // A kit with Flood classes and falls over its zones drops its squads in
-    // the Flood pod: a tag of our own, built into the map.
+    // A kit with Flood classes and falls over its zones (or its park)
+    // drops its squads in the Flood pod: a tag of our own, built into the
+    // map.
     let flood_pod = if copy_pod.is_some() || pod_pick.is_some() {
         let flood = added.factions.contains(&firefight::Faction::Flood)
-            && falls.zone_count() > 0;
+            && (falls.zone_count() > 0 || falls.park.is_some());
         if flood {
             let refused = |e: anyhow::Error| {
                 anyhow::Error::from(transplant::PodRefused(format!("Flood pod: {e:#}")))
@@ -743,6 +762,7 @@ fn assemble(
         &named,
         mode == Mode::Probe,
         &labels.stands,
+        park,
     )
     .map_err(anyhow::Error::msg)?;
     // One path a zone, cleared for the widest ship kept.
@@ -757,7 +777,17 @@ fn assemble(
         .collect();
     let authored = {
         let tags: Vec<(ShipKind, TagId)> = ship_tags.iter().map(|(k, t, _)| (*k, *t)).collect();
-        ship::author(&mut map, &tags, &shared_runs, ship_bsp, &kept_sizes)?
+        match park {
+            // Incursion launches each pass from the edge of the live region.
+            // Keep the tags without placing any ships over the player spawn.
+            Some(_) if body.incursion => (!tags.is_empty()).then_some(ship::Authored {
+                fields: Vec::new(),
+                paths: 0,
+            }),
+            // An open kit parks its ships over the park, with no paths.
+            Some(ground) => ship::park(&mut map, &tags, ground)?,
+            None => ship::author(&mut map, &tags, &shared_runs, ship_bsp, &kept_sizes)?,
+        }
     };
     let ship_kept = authored.as_ref().map(|a| a.paths);
     let mut ship_fields = authored.map(|a| a.fields).unwrap_or_default();
@@ -970,7 +1000,8 @@ fn install(
     manifest.package.name = base_name.to_owned();
     manifest.package.mode = Some(
         match mode {
-            Mode::Kit => content::manifest::MODE_FIREFIGHT,
+            // The open kit is Firefight too: the game sets it up as one.
+            Mode::Kit | Mode::Open => content::manifest::MODE_FIREFIGHT,
             Mode::Probe => content::manifest::MODE_FIREFIGHT_PROBE,
         }
         .to_owned(),
@@ -1020,7 +1051,7 @@ pub fn build_builtin_with_unit(
         &target.config,
         &Labels::default(),
         None,
-        ai::Elite { rows: &rows, unit_path },
+        ai::Elite { rows: &rows, unit_path, incursion: false },
     )?;
     Ok(built.bytes)
 }

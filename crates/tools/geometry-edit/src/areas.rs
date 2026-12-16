@@ -6,6 +6,7 @@
 
 use std::io::{Read, Seek};
 
+use level_geo::store::StructureSections;
 use map::{FourCC, Map, TagId};
 use tags::geometry::RawSource;
 use tags::structure::StructureRender;
@@ -268,8 +269,14 @@ pub fn read_areas<R: Read + Seek>(map: &mut Map<R>, raw: &mut dyn RawSource) -> 
         let Ok(render) = StructureRender::read(map, bsp) else {
             continue;
         };
+        // A wide twin's sections are in its `wgeo` tag
+        // (docs/engine/wide-geometry.md, "What the guest keeps").
+        let Ok(sections) = StructureSections::read(map, raw, bsp) else {
+            continue;
+        };
         for (i, c) in render.clusters.iter().enumerate() {
-            let Ok(Some(section)) = c.geometry.load(raw, Some(render.material_count as usize)) else {
+            let materials = Some(render.material_count as usize);
+            let Ok(Some(section)) = sections.cluster(i, &c.geometry, raw, materials) else {
                 continue;
             };
             let Ok(v) = section.vertices(None) else {

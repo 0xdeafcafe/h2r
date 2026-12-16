@@ -11,16 +11,14 @@ The scalar SSE path handles exceptional operands, out-of-range
 intermediates and float environments outside the packed path’s proof.
 
 Each is **C** for its control flow and accesses: read at its address
-with `h2 disasm`, and compared with the lifted original by
-`tests/sim_objects_differential.rs` (the four roots below, and the type
-dispatchers and walks, which reach `c6b30` through the unit types' `+40`
-slot). Field names are ours and **L**. `unit.rs`'s header records each
+with `h2 disasm`, and compared with the lifted original by the typed entries' tests
+(`sim_bridge::lifted_diff`). Field names are ours and **L**. `unit.rs`'s header records each
 body's frame and the registers it keeps across calls.
 
 **Transfers.** The eight integer registers, the `xmm` registers, MXCSR
 and the x87 state are retail's at every call and return. Flags are left
 undefined at every transfer of `cba50` and `c85c0`: no caller
-and no callee reads them before writing them (`scripts/sim-liveness.py`).
+and no callee reads them before writing them (`cargo xtask probe sim-liveness`).
 `c6b30` and `c7840` reproduce them, as the ports they come from do. x87
 sequences (the `_ftol2` arguments, the six "moved" tests, the clamp's
 `fpatan`, `fsqrt`, `fsin` and `fcos`) run through `x87::abi` on the
@@ -161,7 +159,7 @@ a body.
 - Callee `ret` sizes are read from the pushes at each call site and the
   callee's first `ret`.
 - The register-liveness tables below do not cover this body's sites
-  (`scripts/sim-liveness.py` lists slices 1 to 5); the body keeps all
+  (`cargo xtask probe sim-liveness` lists slices 1 to 5); the body keeps all
   eight registers exact, so it does not rely on them.
 
 ## Slice 10 body
@@ -264,12 +262,13 @@ word that is none of these is a named panic. `f2360` is a typed kernel
 (`sim_objects::vehicle_physics::f2360`, nine blocks over named values on
 `sim_objects::sse::Sse` and `Fpu`, the frame in guest memory for the
 callees; `Xmm` only across the root velocity call; the slide `2053c0` as `vehicle_leaves::slide`, the
-orientation leaves `141590`, `142a60`, `141f60` and `11d790` and the
-solver `2056e0` as callouts, checked by `sim_vehicle::physics_tests`).
+orientation leaves `141590`, `142a60`, `141f60` and `11d790` as callouts,
+the solver called as its kernel; checked by `sim_vehicle::physics_tests`).
 `f3010` is a typed kernel too (`sim_objects::vehicle_physics::f3010`, the
 integer flags in `sim_objects::x86::Fl`; the normaliser `2b400` and the clamp
 `a75d0` are `vehicle_physics::leaves`; the root velocity `ba1d0`, `d1210`,
-`30bf0` and the solver stay callouts; checked by `sim_vehicle::type_tests`).
+`30bf0` stay callouts and the solver is called as its kernel; checked by
+`sim_vehicle::type_tests`).
 `f4800` is a typed kernel too (`sim_objects::vehicle_physics::f4800`, over its
 guest callees; `sim_vehicle::type_tests`). Its first sixteen blocks (the attach
 counter and timer, the heading and tilt, the unit scale, the root velocity, the
@@ -278,19 +277,46 @@ push, the cell flips, the attach ramp, the speed blend; `0xf4800` to `0xf51ad`) 
 named values on `sim_objects::sse::Sse` and `Fpu` like `f2360`, with `Xmm` only
 across the calls that leave `xmm3..xmm7` live. From `0xf51ad` (the lean forces
 and the contact solver's push) the body is still one arm per basic block over the
-registers. `f1cd0`, `f1f80` and `2056e0` stay
-callouts, so the Halo 1 drive model's hooks on them run as before.
+registers.
 
-**Not ported.** The rest of the tree stays guest: the type physics
-`f1cd0`, `f1f80`,
-`2056e0`. The contact gather `205be0` (`vehicle_gather`), the contact
+`f1cd0`, `f1f80` and `2056e0` are typed kernels too
+(`sim_objects::vehicle_physics::{f1cd0, f1f80, solve}`, named values on `Sse`
+and `Fpu` in retail's operand order, each frame at retail's address because
+the callees take pointers into it) and typed entries marked `replaces_guest`
+(`sim_bridge::sim_vehicle`: `tread_entry`, `wheel_entry`, `solve_entry`). The
+host and every type kernel call the solver kernel directly at the `ESP`
+retail's call gives it (`a - 0x18` in `f1cd0`, `f1f80` and `f2360`, the entry
+less `0x9c` in `f3010` and `0x100` in `f4800`), so no guest call to the three
+is left. Their guest callees: `f1740`, `f1950` (the engine), `f14f0` (the gear
+power), `f5e00` (the fraction), `f1c80`, `f5ee0` and the CRT `fmod` `373b6a`
+(an x87 call: `sim-objects` has no `fmod` of its own) in both types; `f5bf0`,
+the steering matrix `141e10` and `142a60` in the wheels; the root velocity
+`ba1d0`, the rigid body's transform virtual (`[vtable + 34h]`), `142eb0`,
+`142b80` and the impulse `b77d0` in the solver.
+
+The solver's head, the contact forces `206090`, is a typed kernel as well
+(`sim_objects::vehicle_physics::forces`, split by phase into `antigravity`,
+`friction` and `hold`; typed entry `sim_bridge::sim_vehicle_forces`), entered
+by the solver at the `ESP` retail's call gives it. Its contact setup `207ab0`
+is a Rust leaf. Its guest callees: the root velocity `ba1d0`, the ripple
+noise `17c900`, the anti-gravity probe `182800`, the contact records `1821d0`,
+the rigid body's motion type virtual (`[vtable + 18h]`), the push `1d1010`,
+and the holds: feed `2078f0`, release `2079f0`, lookup `227990`, run `2294a0`
+and end `22a4b0`.
+
+`sim_vehicle::solve_tests` and `sim_vehicle::forces_tests` check each against
+its lifted body under `lifted_diff::check_balanced` (the x87 stack and `MXCSR`
+come back as they went in).
+
+The contact gather `205be0` (`vehicle_gather`), the contact
 effects `f6060`, `f62f0` (`vehicle_effects`) and the contact sound `f6670`
 (`vehicle_contact_sound`, over the `1dceb0` iterator, `b8d30`, `11f470`,
 `189060`, `182800`, `168f40`) are typed kernels over the retail frames, each
-checked against the lifted body by a differential in `sim_vehicle`. Also guest:
-`d7b80` (the child
-damage apply, 530 instructions). `VEHICLE_UPDATE` stays an entry whose
-`replaces_guest` holds, but those callees are still guest code.
+checked against the lifted body by a differential in `sim_vehicle`.
+
+**Not ported.** `d7b80` (the child damage apply, 530 instructions) stays
+guest. `VEHICLE_UPDATE` stays an entry whose `replaces_guest` holds, but that
+callee is still guest code.
 
 ### Vehicle contact effects
 
@@ -306,6 +332,29 @@ retail frame in guest memory, with the guest callees as callouts.
 `vehicle_gather::gather` (`205be0`) collects the contact rows into the
 caller's buffer, through `ba1d0`, `1d0b20`, `1d0bb0`, `ba160`, `30bf0`,
 `b8d30`, `1cfac0` and `1cfb90`.
+
+### The vehicle body a definition needs
+
+Halo 2's update drives a vehicle on what its `vehi` holds beside the
+drive words. `sim_objects::vehicle_body::Halo2Body` reads those counts
+from the definition and `complete` says whether they are enough; the
+vehicle update (`MovementSteps::vehicle_model`), Halo 1's contact filter
+and the agent API's `drive.body` all ask it.
+
+| Halo 2 reads | Where (E) | Without it |
+|---|---|---|
+| the wheel phantom, one sphere per friction point, sphere `i` for point `i` | physics creation builds it from `phantom_shapes[0]` (`+0x38` sets of `+0x60 + 0x90 n`, each `+0xc` spheres, up to eight; `0x1d5776..0x1d5808`) at the component's `+0x98`; the loader `0x205550` fills the shape headers from `+0x38`; the friction loop casts it once (`0x1821d0`, called at `0x2067b8`) and reads result `i` for point `i` (`0x2067dd`, `0x207ab0`: compression = radius less the sphere's ground distance) | every result stays "no contact" (`0x182229`): no point touches the ground, no spring and no grip, and the body rests on its hull |
+| the lift box, for anti-gravity points | `0x205510` copies `phantom_shapes[0]`'s box (`+0x48..+0x5c`) when flags bit 0 is set; `0x1d58ff` builds the phantom at the component's `+0x9c` | the hover loop skips each point's lift (`0x2063e6`) |
+| a powered seat (`unit +0x1b8`) | the unit update raises the driver's power at body `+0x25c` (`0xc5f85`); the hover type scales thrust and lift by it (`0xf3055`, `0xf401e`, `0xf40ea`), the fighter its thrust (`0xf51cf`, `0xf5a91`) | the power stays 0 |
+| at most 16 friction points | the loop's result buffer holds 16 (`0x206786..0x20679b`) | the cast writes past it |
+
+`complete`: a tread or wheeled vehicle (0, 1) has friction points and a
+sphere for each; a boat, plane, hover vehicle or flier (2 to 5) has a
+powered seat, a sphere for each friction point and, with anti-gravity
+points, the box; a turret has no drive and never is. Retail's warthog
+(four points, one set of four, flags 3), scorpion (twelve, sets of eight
+and four), ghost (three lift points, flags 1) and banshee (no points)
+each are. Tests: `vehicle_body::tests`.
 
 ### Biped impact
 
@@ -393,10 +442,8 @@ Approximations, until a kernel replaces them:
 ## Slice 6c bodies
 
 Each is **C** for its control flow and accesses: read at its address
-with `h2 disasm`, and compared with the lifted original by
-`tests/sim_objects_differential.rs` (a root per body over the unit
-dressing, the shell `c6b30` fusing its five slice 6c children, and the
-vehicle roots, which reach `111650`). Field names are ours and **L**.
+with `h2 disasm`, and compared with the lifted original by the typed entries' tests
+(`sim_bridge::lifted_diff`). Field names are ours and **L**.
 The seat iterator, idle test, direction clamp and import fraction are
 typed entries (`sim_bridge::sim_units::leaves`). The header of
 `unit_anim.rs` records its body's frame, the registers it keeps across calls and the order of its calls;
@@ -406,7 +453,7 @@ this section records what a caller or a later lane relies on.
 and the x87 state are retail's at every call and return, and every
 store retail makes is made, stack slots included. Flags are left
 undefined at every transfer: no entry and no call site of these bodies
-reads them (`python3 -I scripts/sim-liveness.py 0xc6740 0x114c60 0xc6990
+reads them (`cargo xtask probe sim-liveness 0xc6740 0x114c60 0xc6990
 0xd0620 0xd0690 0xc6810 0xc50a0 0x111650`). Scalar SSE runs through
 `sse.rs` on the guest's registers. The x87 work is three `fld`/`fistp`
 pairs (`114cce`, `c5214`, `c5281`) under the guest's control word, with
@@ -541,12 +588,8 @@ actions. The high byte of saved ECX records whether any callback
 returned nonzero, and AL returns that result.
 
 **C** for the control flow and accesses: read at each entry with
-`h2 disasm`, and compared with the lifted original by
-`tests/sim_objects_differential.rs` (a root per body over the slice 11
-dressing plus a biped's fields, a parent of each type reached directly
-or through a link flagged bit 26, and the counters, flags and animation
-names the tests read; and the type update dispatcher over a biped), which
-compare the float state at every callout like every root. Field names
+`h2 disasm`, and compared with the lifted original by the typed entries' tests
+(`sim_bridge::lifted_diff`). Field names
 are ours and **L**. The biped update `dd360` is typed
 (`sim_objects::biped::update` over `BipedHost`, entered through
 `sim_bridge::sim_biped::update`): the biped's body is an `ObjectRecord` the
@@ -554,6 +597,13 @@ host holds in an `ObjectTable` (typed through `BipedPart`, the unit part and
 the core); its module doc records the order of the calls and the record and
 out block it keeps in a guest frame at retail's offsets, and `sim-bridge/tests/unit_differential.rs`
 (`the_biped_update_matches_lifted`) compares it with the lifted original.
+
+The test host in `sim-bridge/tests/unit_differential/biped_update.rs`
+gives both sides the same seeded responses at the facing, movement input,
+movement step, state 3 step and fall impact calls. It compares the impact
+slot, object, kind and weight. The four movement differentials below and
+`sim_biped::impact_tests` compare the bodies of those calls separately.
+
 The bodies below are the leaves the register-level trees still fuse
 (`sim_objects::biped`); each body's doc comment records its own.
 
@@ -574,8 +624,8 @@ marker is found the values are whatever earlier frames left there, and
 the bodies make every stack store retail makes so they match.
 
 **Callees** of the typed update that stay host callouts (`BipedHost`), with
-the bytes `ret` pops: `e3700`, `113e40`, `30bf0` (0); `e3380` (4); `e01d0`, `dc5c0`, `b58c0`, `111650`,
-`10f340` (8); `e4d90` (`c`); `e3910` (0: the state 3 turn); the notice's `1cd070` (`14`),
+the bytes `ret` pops: `30bf0` (0); `e01d0`, `dc5c0`, `b58c0`, `111650`,
+`10f340` (8); `e4d90` (`c`); the notice's `1cd070` (`14`),
 `113740` (0), `1cc0a0` (0), `ba350` (4), `113410` (4); `1e54d0` (4: the
 movement state change) and the shared `1e5af0` (4), `b8d30` (`c`); the
 action handlers (8, called through the descriptor table). `bba20`,
@@ -601,8 +651,9 @@ node's vector, flipped above the horizon, then `[[468778]]`) and the
 walking move `e4450` (`walk::walk_move`: the landing's phase and ticks,
 the impact `e4d90` kind 5, and the animation name through `10f340`), the
 animation notice `10f430` (`notice::notice`: the flags the block's names
-set, the request's two probes, the speed `1137b0` as `notice::speed`, and
-the five callouts above) the airborne move `e40d0` with the channel name `10f8f0`
+set, the request's two probes, the speed `1137b0` as `notice::speed`, its flag the change byte retail
+writes over `a1`, and the five callouts above; the unit notice
+`unit_update::anim_notice` runs the same over a callout host) the airborne move `e40d0` with the channel name `10f8f0`
 (`airborne::airborne_move`: the image's generator, the strength and the
 angle's cosine and sine on the x87 model at 53 bits, the cross vector
 normalised through `30bf0`), and the state 3 move `e3c90`
@@ -615,12 +666,39 @@ third clamp step, for a function start (`h2 analyze --explain de336`:
 the lifter marks those jumps as tail calls. The body runs it as its own
 block; the harness's lifted side steps on through it (`SPLITS`).
 
-**Movement.** The seat updates `e3380` and `e3700` and seat aim `df380`
-remain guest calls. The facing update `e01d0` is `biped::facing_update`,
+**Movement.** The seat aim `df380` remains a guest call. The seat update
+`e3380`, the fall test `e3700` (`biped::seat`), the state 3 turn `e3910`
+(`biped::turn`) and the post state `113e40` (`biped::queries`) are kernels
+the live host runs in place of its `BipedHost` callouts, over the retail
+frame; their entries (`sim_bridge::sim_biped::callees`) answer the unit and
+vehicle ports' guest calls. The facing update `e01d0` is `biped::facing_update`,
 the movement input `dc5c0` is `biped::movement_input` and the movement
 step `e24f0` is `biped::movement_step`. They use the retail frame. The
-input's six movement states select five finishes, with states 4 and 5
+input runs the crouch gate `dfa60` and vectors `e59e0`, and the step the
+crouch walk `e0c70` and state record `e2e90`, as kernels
+(`biped::movement_callees`) at retail's `ESP` for each call, handing them
+its SSE registers; the state 3 step `e0ef0` runs the animation start
+`e16b0`, periodic `e1a80` and tick `e0e00` (`biped::state1`) the same way.
+
+The input's six movement states select five finishes, with states 4 and 5
 sharing a finish. An out-of-range state is a named gap.
+
+#### The movement block
+
+The input builds its out block in Rust (`biped::movement_block`): the prepare
+`1e5bb0` and the finishers `1e6120`, `1e6360`, `1e67a0`, `1e67f0` and
+`1e6850`. The one guest callee under them is the animation's root motion
+`1cd6c0`, asked by the prepare when the animation part plays and, under the
+debug byte `46fcc4`, by `1e6360`. When its yaw rate is at least `[45dbdc]`
+the prepare turns the velocity `+f4` about the up vector `+100` by the rate
+times the tick, on the x87 model's `fsin` and `fcos`; a turn across the
+body's `+150` takes `+150` itself and sets flag `20` at `+14`. The kernels
+leave `xmm3..xmm7` as retail does. The creature update calls the same guest
+functions as lifted code.
+
+`unit_differential`'s `movement_block` runs the typed input against the
+lifted `dc5c0` with these builders lifted, and compares all of RAM but the
+dead stack.
 
 The movement kernels read the live body for forced crouch `e0dc0`
 (`post::crouch_at`) and the landing test `e4050` (`post::landing_at`).
@@ -629,6 +707,7 @@ The crouch walk receives all three shifted flag bits. The held test
 throttle length squared at 53-bit precision and landing test. The step
 classifies the original request word with `biped_leaves::animation_kind`
 (`dd300`), using the image operands read by the outer update.
+
 `sim_biped::movement_input_tests`, `sim_biped::movement_step_tests` and
 `sim_biped::state3_step_tests` run the corresponding lifted checks as
 part of their reference bodies. `sim_biped::facing_update_tests` covers
@@ -643,6 +722,7 @@ The state 3 step `e0ef0` is `biped::state3_step`, a typed kernel over the
 retail frame. The state byte `+34b` selects the entry, periodic or fallback
 path. The entry uses `post::landing_at` and the random range `259d0`
 returns its answer in `st(0)`.
+
 The fall impact `e4d90` and its effect spawner `188180` are
 `biped::impact`, a typed kernel over the retail frames (the spawns go
 through `1883e0`, `1765e0`, `188dd0` and `189400`). Each other body is a later
@@ -665,16 +745,10 @@ lane's; the segments keep every frame slot and register they read.
 ## Slice 7b bodies
 
 **C** for the control flow and accesses: read at each entry with
-`h2 disasm`, and compared with the lifted original by
-`tests/sim_objects_differential.rs` (a root per body over the slice 7a
-dressing plus the post-update's fields: the state `+3dc`, the parent,
-the crouch, jump, probe and contact counters and flags, a physics
-component whose contact records (`+88`, `48` bytes each, `+8c` of them)
-take every kind the switch reads, the structure's surfaces and a contact
-object's model; and the type post-update dispatcher over a biped), which
-compare the float state at every callout like every root. Field and
-point names are ours and **L**. The module header
-(`engine::sim_objects::biped::post`) records `dd990`'s frame, the
+`h2 disasm`, and compared with the lifted original by the typed entries' tests
+(`sim_bridge::lifted_diff`). Field and
+point names are ours and **L**. The module doc
+(`sim_objects::biped::post`) records `dd990`'s frame, the
 registers kept across calls and the order of the calls; each body's doc
 comment records its own.
 

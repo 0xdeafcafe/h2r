@@ -153,22 +153,21 @@ fn entries_are_built_from_the_listed_scripts() {
     assert!(lines.is_empty(), "{lines:?}");
     assert_eq!(ours.len(), listed().len());
     for (i, (e, b)) in ours.iter().zip(LISTED).enumerate() {
-        let ir = ::rules::compile(b.source).unwrap();
-        // The name: the script's, a space and the icon, at our id.
+        // The script's own variant, or the preset's.
+        let entry = variants::game_type::entry(b.source, b.preset).unwrap();
+        let (ir, record, about) = (&entry.ir, &entry.record, entry.about.as_str());
+        // The name: the script's or the preset's, a space and the icon, at
+        // our id.
         assert_eq!(e.name_id, name_id(i));
-        assert_eq!(
-            text(e.name_id),
-            Some(format!("{} \u{e006}", ir.header.name))
-        );
+        assert_eq!(text(e.name_id), Some(format!("{} \u{e006}", b.name)));
         // The game type: the list type of the record's engine.
         let ty = GameType::from_list_index(e.list_type).unwrap();
         assert_eq!(ty, listed()[i].as_ref().unwrap().record.game_type().menu_template(), "{}", b.name);
-        // The pairs: the record of the script, every setting the editor
-        // offers, not only the script's.
-        let record = variants::portable::record_for(&ir, &[]).unwrap();
+        // The pairs: the record of the script or preset, every setting the
+        // editor offers, not only the script's.
         assert_eq!(
             e.pairs,
-            inject::pairs(&record, &offer).unwrap(),
+            inject::pairs(record, &offer).unwrap(),
             "{}",
             b.name
         );
@@ -184,14 +183,11 @@ fn entries_are_built_from_the_listed_scripts() {
         // The description: `about`, at its number.
         assert_eq!(e.description, DESCRIPTION_BASE + i as u32);
         assert_eq!(description_for(e.description), Some(description_id(i)));
-        assert_eq!(
-            text(description_id(i)).as_deref(),
-            Some(ir.header.about.as_str())
-        );
-        assert!(!ir.header.about.is_empty(), "{}", b.name);
-        assert!(ir.header.about.encode_utf16().count() < 0xff, "{}", b.name);
+        assert_eq!(text(description_id(i)).as_deref(), Some(about));
+        assert!(!about.is_empty(), "{}", b.name);
+        assert!(about.encode_utf16().count() < 0xff, "{}", b.name);
     }
-    // The script's own values reach the entry: SWAT's no shields, team
+    // The preset's own values reach the entry: SWAT's no shields, team
     // play and 50 points; Hide and Seek is a Juggernaut entry.
     let swat = &ours[position("SWAT")];
     for pair in [(19, 1), (91, 1), (2, 50)] {
@@ -385,10 +381,11 @@ fn the_party_games_row_holds_the_party_and_practice_scripts() {
             "Gun Game",
             "Race",
             "VIP",
-            "Headhunter"
+            "Headhunter",
         ]
     );
     assert_eq!(under(Row::Siege), ["Siege"]);
+    assert_eq!(under(Row::Incursion), ["Incursion"]);
 }
 
 /// A built-in variant record at `at` named `name`, of type `ty`, with no

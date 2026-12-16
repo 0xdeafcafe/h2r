@@ -14,8 +14,38 @@ use guest_layout::{DatumArray, Fault, Mem, MemMut, Off, RecordImage};
 use sim_objects::{AnyWritten, Unwritten};
 use sim_world::{Fnv64, Handle, Pool, Record, RestoreError, StaleHandle, Store, Writer, kind};
 
-/// Slots in retail's effects array.
-pub const EFFECT_CAPACITY: u32 = 0x100;
+/// The most effects and effect locations the arrays hold
+/// (docs/engine/sim-effects/effects-parts.md, "Pool limits").
+///
+/// [`EffectLimits::RETAIL`] is retail's initialiser `0x175b50` (`mov ebx,
+/// 0x100` at `0x175b78`, `mov ebx, 0x200` at `0x175bb1`). The running game
+/// makes the guest arrays at `sim_bridge::sim_pool_setup::LIMITS`
+/// ([`crate::setup`]); an imported table takes its capacity from the
+/// guest's array header.
+/// [`EffectTable::with_limits`] sizes a table Rust makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EffectLimits {
+    /// Effects (`[0x4ea93c]`, `0x190` bytes each).
+    pub effects: u32,
+    /// Effect locations (`[0x4ea938]`, `0x3c` bytes each), the chains an
+    /// effect's [`Effect::LOCATION_SLOTS`] heads name.
+    pub locations: u32,
+}
+
+impl EffectLimits {
+    /// Retail's arrays.
+    pub const RETAIL: Self = Self { effects: 0x100, locations: 0x200 };
+    /// Sixteen times retail's, for a table no guest array bounds. A handle
+    /// carries a 16-bit slot, so neither may pass `0x10000`.
+    pub const RAISED: Self = Self { effects: 0x1000, locations: 0x2000 };
+}
+
+impl Default for EffectLimits {
+    fn default() -> Self {
+        Self::RETAIL
+    }
+}
+
 /// Bytes per element.
 pub const STRIDE: u32 = 0x190;
 /// The section kind this table is saved under.
@@ -94,20 +124,23 @@ guest_layout::record! {
 impl Effect {
     /// The effect's location chain heads: `LOCATION_SLOTS` words from
     /// `+7c` up to the event list head `+fc`, each a handle into the effect
-    /// locations' array (`[4ea938]`) or -1.
+    /// locations' array (`[4ea938]`) or -1. The count is the element's
+    /// layout, which the lifted readers (`0x178360`, `0x179fb0`) index by
+    /// offset: no limit raises it.
     pub const LOCATION_HEADS: usize = 0x7c;
     pub const LOCATION_SLOTS: usize = 32;
 
-    /// Chain head number `slot`. A slot past the block panics by name: the
-    /// words after it are other fields, which retail would read as heads
-    /// from a definition that names more chains than the effect holds.
+    /// Chain head number `slot`. A slot past the block is a gap that answers
+    /// none: the words after it are other fields, which retail would read as
+    /// heads from a definition that names more chains than the effect holds.
     pub fn location_head(&self, slot: usize) -> u32 {
-        let at = Self::location_head_at(slot);
+        let Some(at) = Self::location_head_at(slot) else { return NONE };
         u32::from_le_bytes(self.bytes[at..at + 4].try_into().expect("four bytes"))
     }
 
+    /// A slot past the block is the same gap; the write is dropped.
     pub fn set_location_head(&mut self, slot: usize, v: u32) {
-        let at = Self::location_head_at(slot);
+        let Some(at) = Self::location_head_at(slot) else { return };
         self.bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
     }
 
@@ -131,9 +164,11 @@ impl Effect {
         self.bytes[at..at + 4].copy_from_slice(&v.to_le_bytes());
     }
 
-    fn location_head_at(slot: usize) -> usize {
-        assert!(slot < Self::LOCATION_SLOTS, "effects: location chain {slot} is past the effect's {} heads", Self::LOCATION_SLOTS);
-        Self::LOCATION_HEADS + slot * 4
+    fn location_head_at(slot: usize) -> Option<usize> {
+        if slot >= Self::LOCATION_SLOTS {
+            return logging::gap!(None, "effects: a location chain past the effect's {} heads (retail reads the fields after them); it reads none and a write is dropped", Self::LOCATION_SLOTS);
+        }
+        Some(Self::LOCATION_HEADS + slot * 4)
     }
 }
 
@@ -174,6 +209,9 @@ pub struct EffectTable {
     /// (`(watch, drain)`), `None` when no watch read it. Derived, never
     /// saved: a decoded or imported table starts with `None`.
     read_at: Option<u64>,
+    /// Allocations refused because every slot was live. Not state: never
+    /// saved, and a decoded or imported table starts at 0.
+    dropped: u64,
 }
 
 /// [`EffectTable::resync_in_place`]'s buffers.
@@ -190,7 +228,7 @@ struct ReadBufs {
 
 impl Default for EffectTable {
     fn default() -> Self {
-        Self::new(EFFECT_CAPACITY, 0)
+        Self::with_limits(EffectLimits::RETAIL, 0)
     }
 }
 
@@ -211,7 +249,13 @@ impl EffectTable {
             graves: Mutex::new(Vec::new()),
             bufs: ReadBufs::default(),
             read_at: None,
+            dropped: 0,
         }
+    }
+
+    /// An empty table of `limits.effects` slots ([`Self::new`]).
+    pub fn with_limits(limits: EffectLimits, name: u16) -> Self {
+        Self::new(limits.effects, name)
     }
 
     pub fn capacity(&self) -> u32 {
@@ -272,9 +316,18 @@ impl EffectTable {
         self.data.wrapping_add(slot.wrapping_mul(STRIDE))
     }
 
-    /// `datum_new`.
+    /// `datum_new`: `None` when every slot is live, counted in
+    /// [`Self::dropped`].
     pub fn alloc(&mut self, record: Effect) -> Option<Handle> {
-        self.pool.alloc(record)
+        let made = self.pool.alloc(record);
+        if made.is_none() {
+            self.dropped += 1;
+        }
+        made
+    }
+    /// The allocations this table refused because it was full.
+    pub fn dropped(&self) -> u64 {
+        self.dropped
     }
     /// `datum_delete` (`16ba40`).
     pub fn delete(&mut self, h: Handle) -> Result<Effect, StaleHandle> {
@@ -305,12 +358,13 @@ impl EffectTable {
 
     /// An effect's delete releases its attachment: the effect's `+8` goes
     /// to -1 and the attachment record's released bit is set at the next
-    /// scatter. Panics when `slot` is not live.
+    /// scatter. A slot that is not live is a gap: retail writes the dead
+    /// datum, which nothing reads, and the attachment is still released.
     pub fn detach(&mut self, slot: u16, attachment: u32) {
-        let Some(h) = self.handle_at(slot) else {
-            panic!("effects: detach of slot {slot}, which is not live");
-        };
-        self.get_mut(h).expect("a live handle").set_attachment(NONE);
+        match self.handle_at(slot) {
+            Some(h) => self.get_mut(h).expect("a live handle").set_attachment(NONE),
+            None => logging::gap!((), "effects: detach of an effect slot that is not live (retail writes the dead datum); the attachment is released"),
+        }
         self.released.lock().unwrap_or_else(|e| e.into_inner()).push(attachment);
     }
 
@@ -335,6 +389,7 @@ impl EffectTable {
             graves: Mutex::new(Vec::new()),
             bufs: ReadBufs::default(),
             read_at: None,
+            dropped: 0,
         })
     }
 
@@ -374,6 +429,7 @@ impl EffectTable {
             graves: Mutex::new(Vec::new()),
             bufs: ReadBufs::default(),
             read_at: None,
+            dropped: 0,
         }))
     }
 
@@ -711,7 +767,7 @@ pub fn import_with(m: &(impl Mem + ?Sized), held: &mut EffectTable, unwritten: &
     *held = match EffectTable::import(m) {
         Ok(Some(t)) => t,
         Ok(None) | Err(ImportError::Fault(_)) => EffectTable::default(),
-        Err(e) => panic!("effects: the guest's effects array is corrupt: {e:?}"),
+        Err(e) => logging::gap!(EffectTable::default(), "effects: the guest's effects array is corrupt ({e:?}); the held table is empty"),
     };
     true
 }

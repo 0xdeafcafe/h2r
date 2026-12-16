@@ -9,7 +9,7 @@
 //!
 //! | Part | What it holds |
 //! |---|---|
-//! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `hud_role`, `no_zoom_hud`, `variant`, `also`), or `none` |
+//! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `hud_role`, `no_zoom_hud`, `hud_icon`, `variant`, `also`), or `none` |
 //! | `characters` | role name to a biped and optional matching `char`, `keep` for the mission’s cast, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
 //! | `weapon_ports` | prefer a generated weapon or another sandbox's installed role over a local alias |
@@ -22,8 +22,9 @@
 //! | `player_globals` | (optionally) the globals sheet (`matg`) whose engine extension a build copies into its globals and marks as that game's ([`crate::sandbox_globals::copy_extension`]); the sandbox is not offered while the store lacks it |
 //! | `homes` | (optionally) per facet of the catalogue, the models this sandbox's objects carry that facet for, when more than the sandbox's own ([`crate::facets`]) |
 //! | `zoom_donors` | (optionally) weapon roles, most preferred first, whose HUD gives the zoom pieces a zooming weapon of another game lacks, among those that fit its zoom equally ([`crate::sandbox_zoom_hud`]); a role's row may say `no_zoom_hud: true` |
+//! | `weapon_icon` | (optionally) `widgets`: the text in the names of the HUD's bitmap widgets that draw the weapon's picture; a weapon of another game gets a picture drawn from its model in their bitmaps ([`crate::sandbox_weapon_icon`]); a row may say `hud_icon: donor` |
 //! | `zoom_labels` | (optionally) per weapon HUD tag path, the magnifications its baked zoom label widgets (`2x`, `5x`, `10x`) show, in zoom order; a foreign weapon whose own magnifications differ gets a copy of the HUD whose labels are a text widget drawing the held weapon's magnification ([`crate::sandbox_zoom_hud`]) |
-//! | `donors` | (optionally) per kind (`unit`, `weapon`), the role whose object fills a facet the ladder finds no role or alias for ([`crate::facets`], rung 4) |
+//! | `donors` | (optionally) per kind (`unit`, `weapon`), the role whose object fills a facet the ladder finds no role or alias for ([`crate::facets`], rung 4); per vehicle type (`vehicle.type1`, wheeled), the role whose drive a vehicle of that type with no role or alias takes (`vehicle.drive`, `sandbox_source::vehicle_drive`), or `none`: the sandbox has no vehicle to tune that type from, and such a vehicle is left with that named gap |
 //!
 //! [`Resolved::compose`] builds a sandbox from the parts of several by axis
 //! (docs/games/h1/asset-store.md, "Mixed sandboxes").
@@ -47,23 +48,71 @@ pub const SUFFIX: &str = ".sandbox.yaml";
 /// What a `keep` entry may be: placement kinds the swap leaves alone.
 pub const KEEP: &[&str] = &["scripted"];
 
-/// A game, for the health model and the HUD of a build.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Game {
-    Halo1,
-    Halo2,
-    Halo3,
-}
+/// A `donors.vehicle.type<N>` row's word for a type the sandbox has no
+/// vehicle to tune from: a vehicle of that type is left with that named
+/// gap rather than failing the build.
+pub const NO_DONOR: &str = "none";
+
+/// A registered game a sandbox file names by its key (`halo1`,
+/// `game_registry::Game::key`), for the health model, the HUD, the movement
+/// and a facet's homes of a build. What the word means is the registered
+/// game's: no code here names one. A word no registered game holds does
+/// not parse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Game(&'static str);
 
 impl Game {
+    /// The registered game whose key is `word`.
+    pub fn named(word: &str) -> Option<Game> {
+        // This crate's tests register the games as the composition roots do.
+        #[cfg(test)]
+        crate::register_games();
+        game_registry::find(word.trim()).map(|g| Game(g.key()))
+    }
+
+    /// The host (`game_registry::host`): the movement of a sandbox that
+    /// names none.
+    pub fn host() -> Option<Game> {
+        #[cfg(test)]
+        crate::register_games();
+        game_registry::host().map(|g| Game(g.key()))
+    }
+
     /// The model word a sandbox file writes for it.
     pub fn word(self) -> &'static str {
-        match self {
-            Game::Halo1 => "halo1",
-            Game::Halo2 => "halo2",
-            Game::Halo3 => "halo3",
-        }
+        self.0
+    }
+
+    /// The registered game. A `Game` is only made from a registered key,
+    /// and the registry never forgets one.
+    pub fn registered(self) -> &'static dyn game_registry::Game {
+        game_registry::find(self.0).expect("a sandbox Game is a registered key")
+    }
+
+    /// Whether it is the host: its HUD and its rules are the engine's own.
+    pub fn is_host(self) -> bool {
+        self.registered().hosts()
+    }
+
+    /// Whether a build under this health model fits a health meter to the
+    /// player's HUD: its body does not heal (`game_registry::Health`,
+    /// `hud.health`). A game with no health model of its own runs the
+    /// host's, which needs none.
+    pub fn needs_health_meter(self) -> bool {
+        self.registered().health().is_some_and(|h| !h.body_heals)
+    }
+}
+
+impl<'de> Deserialize<'de> for Game {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let word = String::deserialize(d)?;
+        Game::named(&word).ok_or_else(|| {
+            let known: Vec<&str> = game_registry::games().iter().map(|g| g.key()).collect();
+            serde::de::Error::custom(format!(
+                "{word:?} names no registered game (registered: {}; the composition root registers them, boot::register_level_build)",
+                if known.is_empty() { "none".to_owned() } else { known.join(", ") }
+            ))
+        })
     }
 }
 
@@ -130,6 +179,8 @@ struct Doc {
     #[serde(default)]
     zoom_donors: Vec<String>,
     #[serde(default)]
+    weapon_icon: Option<WeaponIconDoc>,
+    #[serde(default)]
     zoom_labels: BTreeMap<String, Vec<u32>>,
     #[serde(default)]
     roles: IndexMap<String, RowDoc>,
@@ -188,6 +239,12 @@ enum EliteHudDoc {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct WeaponIconDoc {
+    widgets: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct AlarmsDoc {
     multiplayer: PickDoc,
     campaign: PickDoc,
@@ -206,6 +263,10 @@ struct PickDoc {
     /// be given ([`Pick::no_zoom_hud`]).
     #[serde(default)]
     no_zoom_hud: bool,
+    /// `donor`: the weapon draws the HUD donor's own weapon picture, not
+    /// one drawn from its model ([`Pick::donor_icon`]).
+    #[serde(default)]
+    hud_icon: Option<String>,
     #[serde(default)]
     variant: Option<String>,
     #[serde(default)]
@@ -258,6 +319,11 @@ pub struct Pick {
     /// The weapon zooms and its sandbox accepts a HUD with no zoom pieces:
     /// the build does not fail for it ([`crate::sandbox_zoom_hud`]).
     pub no_zoom_hud: bool,
+    /// The weapon keeps the HUD donor's own weapon picture (`hud_icon:
+    /// donor`) instead of one drawn from its model
+    /// ([`crate::sandbox_weapon_icon`]). For a weapon of the same kind as
+    /// the donor's (a Halo 1 pistol under the magnum's panel).
+    pub donor_icon: bool,
     /// The variant name the placed object takes.
     pub variant: Option<String>,
     /// Other tags of this game that are this role when met as a source.
@@ -439,6 +505,11 @@ pub struct Sandbox {
     /// zooming weapon whose own HUD has none, when several fit its zoom
     /// equally ([`crate::sandbox_zoom_hud`]).
     pub zoom_donors: Vec<String>,
+    /// How this HUD draws a weapon's picture: the text in the names of the
+    /// bitmap widgets whose bitmap carries it ([`crate::sandbox_weapon_icon`]).
+    /// A weapon of another game under this HUD gets a picture drawn from its
+    /// model in those bitmaps; a HUD with none leaves the donor's.
+    pub weapon_icon: Option<String>,
     /// Per weapon HUD tag path (`ui\hud\sniper_rifle`), the magnifications
     /// its baked zoom label widgets show, in zoom order
     /// ([`crate::sandbox_zoom_hud::labels`]).
@@ -483,6 +554,11 @@ impl Sandbox {
             why,
         };
         let doc: Doc = serde_yaml_ng::from_str(text).map_err(|e| parse(e.to_string()))?;
+        let movement = match doc.movement {
+            Some(m) => m,
+            None => Game::host()
+                .ok_or_else(|| parse("no movement, and no host game is registered to take it from (game_registry)".into()))?,
+        };
         let prefix = path_of(&doc.prefix);
         let row_err = |row: &str, why: String| Error::Row {
             file: file.into(),
@@ -526,6 +602,11 @@ impl Sandbox {
                 precision,
                 hud_role: p.hud_role.clone(),
                 no_zoom_hud: p.no_zoom_hud,
+                donor_icon: match p.hud_icon.as_deref() {
+                    None => false,
+                    Some("donor") => true,
+                    Some(other) => return Err(row_err(row, format!("hud_icon {other:?}: expected `donor`"))),
+                },
                 variant: p.variant.clone(),
                 also,
             })
@@ -677,7 +758,7 @@ impl Sandbox {
                     under(&row, &key)?;
                     roles.insert(role.clone(), Row::Tag(Pick {
                         key, precision: None, hud_role: doc.aliases.get(role).cloned(),
-                        no_zoom_hud: false, variant: None, also: Vec::new(),
+                        no_zoom_hud: false, donor_icon: false, variant: None, also: Vec::new(),
                     }));
                 }
             }
@@ -710,11 +791,17 @@ impl Sandbox {
         }
         for (kind, role) in &doc.donors {
             let row = format!("donors.{kind}");
-            if !crate::facets::catalogue().kinds.contains(kind) {
+            // A kind (`unit`), or a kind and a type of it (`vehicle.type1`:
+            // the donor of a wheeled vehicle's drive, `vehicle_drive`).
+            let base = kind.split_once('.').map_or(kind.as_str(), |(k, _)| k);
+            if !crate::facets::catalogue().kinds.iter().any(|k| k == base) {
                 return Err(row_err(&row, "not a kind of the catalogue".into()));
             }
             let named = match role.as_str() {
                 "player.multiplayer" | "player.campaign" => true,
+                // A vehicle type the sandbox has no donor for, said so
+                // (`vehicle_drive::NO_TYPE_DONOR`).
+                NO_DONOR => kind.starts_with("vehicle.type"),
                 "player.elite" => doc.player.elite.is_some(),
                 r => matches!(roles.get(r), Some(Row::Tag(_))),
             };
@@ -745,7 +832,7 @@ impl Sandbox {
             prefix,
             health: doc.health,
             hud: doc.hud,
-            movement: doc.movement.unwrap_or(Game::Halo2),
+            movement,
             player_multiplayer: player_mp.key,
             player_campaign: player_camp.key,
             campaign_seats: doc.player.campaign_seats,
@@ -769,6 +856,13 @@ impl Sandbox {
             homes: doc.homes,
             donors: doc.donors,
             zoom_donors: doc.zoom_donors,
+            weapon_icon: match doc.weapon_icon {
+                Some(w) if w.widgets.trim().is_empty() => {
+                    return Err(row_err("weapon_icon", "widgets: expected the text of the widget names".into()));
+                }
+                Some(w) => Some(w.widgets),
+                None => None,
+            },
             zoom_labels: doc.zoom_labels,
             axes: None,
         })
@@ -833,14 +927,12 @@ impl Sandbox {
         out
     }
 
-    /// The store game the tags under this sandbox's prefix come from: `None`
-    /// for Halo 2's own (no prefix), Halo 3 for `halo3\`, else Halo 1.
+    /// The store game whose key prefix this sandbox's prefix is
+    /// (`level_store::key::Game::prefix`, as each game's manifest names it,
+    /// `game_registry::Store`): `None` for the host's own (no prefix) and for
+    /// a prefix no store game holds.
     pub fn store_game(&self) -> Option<level_store::key::Game> {
-        match self.prefix.as_str() {
-            "" => None,
-            "halo3\\" => Some(level_store::key::Game::Halo3),
-            _ => Some(level_store::key::Game::Halo1),
-        }
+        level_store::key::Game::all().into_iter().find(|g| !self.prefix.is_empty() && g.prefix().eq_ignore_ascii_case(&self.prefix))
     }
 
     /// The row a role has here: its own, else its alias's; `None` when the
@@ -1303,6 +1395,7 @@ impl Resolved {
             homes: BTreeMap::new(),
             donors: BTreeMap::new(),
             zoom_donors: Vec::new(),
+            weapon_icon: None,
             zoom_labels: BTreeMap::new(),
             axes: Some(mix.clone()),
         })

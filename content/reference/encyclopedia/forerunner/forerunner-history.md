@@ -44,5 +44,5 @@ This is a history article, but artists can use it for set-dressing rules.
 
 - Props that imply the war: containment cells, sealed doors with the heavy side facing inward, locks that face the outside corridor.
 - Props that imply preservation: gardens inside vaults, cradle-like pods, archive rooms with rows of niches.
-- Palette stays that of [[forerunner-materials]]; the narrative colour is warm gold for "preserved" and cold cyan for "contained."
+- Keep the muted palette of [[forerunner-materials]]. Distinguish a sealed vault by its depth and mass. Leave dormant locks dark.
 - Avoid: skeletons or bodies of the builders, statues of a face, any text that spells out the story.

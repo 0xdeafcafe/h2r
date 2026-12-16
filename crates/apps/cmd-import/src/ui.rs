@@ -31,8 +31,8 @@ impl Game {
     pub fn of(kind: Kind) -> Game {
         match kind {
             Kind::Halo1Xbox | Kind::Halo1Pc | Kind::Halo1Ce => Game::Halo1,
-            Kind::Halo2Xbox | Kind::MapPack | Kind::Halo2XboxDlc | Kind::Halo2Pc => Game::Halo2,
-            Kind::Halo3Xbox => Game::Halo3,
+            Kind::Halo2Xbox | Kind::MapPack | Kind::Halo2XboxDlc | Kind::Halo2Vista => Game::Halo2,
+            Kind::Halo3Xbox | Kind::Halo3XboxDlc => Game::Halo3,
         }
     }
 

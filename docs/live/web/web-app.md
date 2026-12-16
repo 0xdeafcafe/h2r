@@ -64,7 +64,7 @@ waypoints, kills, scores, endings and new games.
 - `H2_MOCK_ACTION=0`: leave out the stances, speeds, actions and hits that every game's frames otherwise carry (`mock/action.ts`: players jump, crouch, throw grenades, swing, reload, and hit who they fire at), like a sender from before they existed.
 - `H2_MOCK_FURNITURE=0`: leave out each arena's furniture (`mock/fixtures.ts`): a lift platform that rides up and down and a walking thing with no node in the glb (both in the frames' `machines`), two pairs of teleporters with their links and a gravity lift (in the glb's extras).
 - `H2_MOCK_ADMIN=1`: make every account signed up in the browser an admin, so the dashboard's server screen shows "your server" and its invites, accounts and import screens, and the stats site shows the Halo admin area (`mock/admin.ts`).
-- `H2_MOCK_RULES=0`: answer every `/v1/rules` route with the 404 of a server from before the script tools, so the Game Types page shows its "no script tools" state (`mock/rules.ts`).
+- `H2_MOCK_RULES=0`: answer every `/v1/game-types` route with the 404 of a server from before the script tools, so the Game Types page shows its "no script tools" state (`mock/rules.ts`).
 - `H2_MOCK_HOPPER=1`: serve a stand-in playlist file (invented playlists, plain numbers) so the Halo admin's playlist builder has something to edit; without it that tab says nothing has been imported yet.
 - `H2_MOCK_CUSTOM_MAPS=0`, `H2_MOCK_STATS_ARCHIVE=0`, `H2_GAME_ART_URL`: described under "Custom maps" and "Server stats" below and "Game art" in [web-viewer.md](web-viewer.md).
 
@@ -223,9 +223,9 @@ Moved to [Web app: the pages](web-app-pages.md#custom-maps).
 
 Moved to [Web app: the pages](web-app-pages.md#mods).
 
-### Game variants
+### Game types
 
-Moved to [Web app: the pages](web-app-pages.md#game-variants).
+Moved to [Web app: the pages](web-app-pages.md#game-types).
 
 ### Game type scripts
 

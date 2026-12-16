@@ -214,7 +214,7 @@ pub static DISPLAY_HELP: [(&str, &str); 7] = [
 /// What each Graphics row says under the list, by its setting's key: what
 /// the values the page offers do and cost (docs/engine/native-render/post/graphics-options.md,
 /// "The rows"; the costs are that page's estimates).
-pub static GRAPHICS_HELP: [(&str, &str); 11] = [
+pub static GRAPHICS_HELP: [(&str, &str); 12] = [
     (
         "graphics.preset",
         "Retail is the game as it shipped. Enhanced sharpens it. Custom shows when a row below was changed.",
@@ -254,6 +254,10 @@ pub static GRAPHICS_HELP: [(&str, &str); 11] = [
     (
         "graphics.sharpen",
         "Off leaves the picture as it is. On sharpens fine detail a little with Glamour, 0.1 ms.",
+    ),
+    (
+        "graphics.soft_particles",
+        "Off cuts smoke hard where it meets a wall, as the game did. On fades it there, 0.1 ms.",
     ),
     (
         "graphics.vr_resolution",
@@ -786,7 +790,7 @@ mod tests {
         }
         assert_eq!(
             drawn(&m, List::Controls, 8),
-            s("Steam Pad Speaker", "0x2000181")
+            s("Steam Pad Speaker", "0x3000182")
         );
         assert_eq!(drawn(&m, List::Controls, 9), s("Trackpad Aim", "5"));
         assert_eq!(drawn(&m, List::Controls, 10), s("Left Trackpad", "D-Pad"));
@@ -1192,7 +1196,7 @@ mod tests {
         // The Steam Controller's rows step and save like the speaker's.
         assert_eq!(
             press(&m, List::Controls, 8),
-            Chosen::Stepped("steam_pad.speaker: false".into())
+            Chosen::Stepped("steam_pad.speaker: true".into())
         );
         assert_eq!(drawn(&m, List::Controls, 9), s("Trackpad Aim", "5"));
         press(&m, List::Controls, 9);
@@ -1241,7 +1245,7 @@ mod tests {
         assert!(t["graphics"].get("lighting").is_none());
         assert_eq!(t["pad_speaker"]["enabled"].as_bool(), Some(true));
         assert_eq!(t["voice"]["mute_button"].as_bool(), Some(false));
-        assert_eq!(t["steam_pad"]["speaker"].as_bool(), Some(false));
+        assert_eq!(t["steam_pad"]["speaker"].as_bool(), Some(true));
         assert_eq!(t["steam_pad"]["sensitivity"].as_integer(), Some(6));
         assert_eq!(t["steam_pad"]["left_pad"].as_str(), Some("stick"));
         let next = Store::load(ALL, Some(&path), &|_| None, &[]).0;

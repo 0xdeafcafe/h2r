@@ -1,7 +1,7 @@
 # The Havok collide phase
 
-Status: The phase, the island collide, the island's broadphase pass, the agent pass, both pair passes, the two listener walks, the pending pass and the two removal passes are Rust inside the shell (`engine::havok_shell`, `engine::havok_passes`); the integrate phase, the world passes' one lifted caller, is Rust too. The pair manager's update, new sphere contact commits and several agent classes still call the guest. The three world passes' frame replays (`sim_physics/world_passes.rs`) have no caller left.
-Code: `crates/engine/engine/src/havok_passes.rs` (the four island passes), `crates/engine/engine/src/sim_physics/world_passes.rs`, `crates/engine/engine/src/havok_shell.rs` (the phase), `crates/hooking/guest-layout/src/points.rs` (the points below). Tests: `havok_shell_matches_lifted` (the phase, against the lifted `0x30fcb0`); `havok_world_passes` (`crates/engine/engine/tests/sim_physics_differential.rs`).
+Status: The phase, the island collide, the island's broadphase pass, the agent pass, both pair passes, the two listener walks, the pending pass and the two removal passes are Rust inside the shell (`engine::havok_shell`, `engine::havok_passes`); the integrate phase, the world passes' one lifted caller, is Rust too. The pair manager's update, new sphere contact commits, the convex calls the model declines and several agent classes still call the guest. The three world passes' frame replays (`sim_physics/world_passes.rs`) have no caller left.
+Code: `crates/engine/engine/src/havok_passes.rs` (the four island passes), `crates/engine/engine/src/sim_physics/weld.rs` and `weld_leaves.rs` (the weld pass and its leaves), `crates/engine/engine/src/sim_physics/world_passes.rs`, `crates/engine/engine/src/havok_shell.rs` (the phase), `crates/hooking/guest-layout/src/points.rs` (the points below). Tests: `havok_shell_matches_lifted` (the phase, against the lifted `0x30fcb0`); `weld_differential.rs`, `weld_leaves_differential.rs` (the weld pass and its leaves); `havok_world_passes` (`crates/engine/engine/tests/sim_physics_differential.rs`).
 Always installed: the physics entries have no switch.
 
 The first of the world step's two phases. The step tree, the censuses
@@ -36,9 +36,8 @@ control; the crate models that.
 
 Registers at the return: ebx, ebp, esi and edi as on entry, ecx the slot
 the entry pushed (the world), eax `[0x00480158]`, the flags from the last
-monitor compare. The port's entry condition holds the monitor stream off;
-a callee that turns it on inside the phase panics by name, since its
-records carry `rdtsc`. Test: `havok_shell_matches_lifted`
+monitor compare. With the monitor stream open the port writes retail's
+timer records ([havok-step.md](havok-step.md#timer-stream)). Test: `havok_shell_matches_lifted`
 (`sim_havok_differential.rs`, against the lifted phase with seeded callees
 that change the island count, the pending count and the removal counts).
 
@@ -66,8 +65,8 @@ row 11). The added and removed arrays sit in the shell's block
 
 Registers at the return are retail's: eax and edx as the last destructor
 leaves them, ecx the saved exception record, the flags from `add esp,
-0x4c`. As in the phase, the monitor stream turning on inside panics by
-name. Test: `havok_shell_matches_lifted` (`sim_havok_differential.rs`): the
+0x4c`. With the monitor stream open the stage writes retail's records
+([havok-step.md](havok-step.md#timer-stream)). Test: `havok_shell_matches_lifted` (`sim_havok_differential.rs`): the
 lifted pass runs for real with its callees stubbed, and the stage makes the
 same calls, with the same registers and arguments, and leaves the same RAM.
 
@@ -113,11 +112,12 @@ collision across calls.
 | `0x002e6690` | Unwrap A's shape at `+0x0c`, preserving the key and motion in a child linked to A. |
 | Reversed methods in [the agent table](havok-step.md#collision-agents) | Exchange A and B. After the direct agent finishes, XOR the sign bits of all four normal lanes of the points it appended. Read the collector again in case it grew. |
 | `0x002ed7f0` | The phantom and empty methods return immediately. |
-| `0x002eeb40` | `sim_havok::convex::cached_separation` projects the separating axis. The pass stores the projected bound for a still separated pair with no manifold. The closest-feature and retirement paths use the convex call with the original bound. |
+| `0x002eeb40` | `engine::havok_agent::convex_pair` runs the whole call, `sim_havok::convex::process_full`, on a journal at the call's own stack pointer: the separated path, the closest-feature query, the manifold's add and refresh, and the manager's add (`0x00318c10`) and removal (`0x00318e60`) through `halo::calls::Halo`. Stores below that stack pointer are dropped, as the arm drops them. A decline writes nothing and makes the guest call, whose arm runs the same model and counts the reason. |
 | `0x002efe60` | `sim_havok::sphere` compares the squared distance to the squared sum of the tolerance and both radii. It appends the contact, reuses its cached ID or asks the manager's slot 1 for a new ID. A refusal decrements the array count. Separation retires the ID through `halo::removal`. |
+| `0x002ea410` | The BV-tree agent ([havok-level-agents.md](havok-level-agents.md#the-bv-tree-agent)): its child-list update `0x002e96a0` is a `havok_agent_collide` call (its own entry answers it), then each child: the container's `vt[+0x34](key, buffer)` as a `havok_shape_aabb` call, whose eax is the shape, then the child's agent dispatched as any, on the collidable `{shape, key, B's motion, B}` in a frame below the tree's. |
 
-The ordinary and welded trees, biped agent and other shape methods still
-run through `havok_agent_collide`. The tick holds a single store seam
+The welded trees, biped agent, other shape methods and a
+declined convex call run through `havok_agent_collide`. The tick holds a single store seam
 around successive child calls through that slot. Each child keeps its own
 count and time.
 
@@ -142,7 +142,7 @@ if needed. The shell's `Stage::Wake` activates the island (`0x0030ccd0`)
 and runs its listeners before the impulse reads the motion again.
 Other contact listeners take the five-word event through `havok_listener`.
 
-`contact_process_matches_lifted`, `sphere_agent_matches_lifted` and
+`contact_process_matches_lifted`, `sphere_agent_matches_lifted`, `convex_pair_pass_matches_lifted` and
 `list_pair_pass_matches_lifted` in `engine/tests/sim_havok_differential.rs`
 compare the stores against retail.
 
@@ -197,6 +197,81 @@ with every call inside a guest call. **E**
 
 After either listener walk the null slots a listener left are dropped,
 last first, the rest shifted down and the count reduced.
+
+## The weld pass
+
+The welding agents' process call `0x002fa2f0` collects one candidate
+record per child of the tree, sorts them by distance, removes the ones a
+closer welded candidate hides, and hands the rest to the add-point call or
+the manifold refresh. The pass is a structural port (`sim_physics/weld.rs`,
+the typed entry `HAVOK_WELD_CONTACTS`) and its leaves are Rust kernels with
+typed entries (`sim_physics/weld_leaves.rs`); all their lifted bodies are
+pruned. **E**
+
+| Step | Retail | In the port |
+|---|---|---|
+| Child list update | `0x002e96a0(a, &T, input, 0x002e90f0)` | guest call |
+| Candidate array | `0x002f9c10` on `S+0x6c`, one `0x100`-byte key buffer per child | guest call (a typed entry) |
+| Per child with a live agent | shape `[vt+0x34]`, two types `[vt+0x14]`, accept byte `[0x00461f0c]`, then `[vt+0x10]` (rejected) or `[vt+0x20]` and `0x002f9e80` | guest calls; the record filled and the normal rotated (`0x002da730`) in Rust |
+| Sort and weld | selection by distance; an accepted record welds the later ones (`0x002fa0d0`) | Rust |
+| Existing points | each candidate's child points (`+0x18`, from `+0x40`) weld the candidates | Rust |
+| Emit | add-point `0x00302c70` for an accepted record in the welded count; refresh `0x00302eb0` for each | guest calls |
+| Release | `0x002f9ca0`, then `[vt+0x14]` for an owned buffer | guest calls |
+
+`S` is esp after the prologue, `((entry − 4) & ~15) − 0x330`. The port
+writes retail's frame: every local, saved register, the SEH record and
+the return address of each inline call (`0x00301a40`, `0x002da730`,
+`0x002fa0d0`), and leaves every register, flag, x87 and XMM value retail
+has at each guest call. While the monitor stream is on it appends
+retail's two records, the counter read outside the memory lock. The
+manifold refresh stays a guest call: `sim_havok::manifold::refresh`
+declines a non-finite floor, which a candidate's stale distance can give.
+`weld_differential.rs` compares the pass with the lifted call at every
+guest call and the return, all RAM included.
+
+| Leaf | Point | Does | Guest calls |
+|---|---|---|---|
+| `0x002da730` | `HAVOK_ROTATE` | `out = M0·v.x + M1·v.y + M2·v.z`, packed, lane 3 carried | none |
+| `0x002f97e0` | `HAVOK_WELD_TEST` | out of reach: distance `+0x0c` not below `[0x00412f58]`, normal dot not below `T+0x10`, or offset along the query's normal past `T+0x0c` | none |
+| `0x002f9b40` | `HAVOK_WELD_ASSIGN` | one `0x80`-byte record copied field by field | none |
+| `0x002f9c10` | `HAVOK_WELD_ARRAY_NEW` | array header over a LIFO block of `n·0x100` bytes | `[vt+0x24]` when the LIFO is short |
+| `0x002f9ca0` | `HAVOK_WELD_ARRAY_FREE` | the block back, then an owned buffer | `[vt+0x28]`, `[vt+0x14]` |
+| `0x002f9e80` | `HAVOK_WELD_PUSH` | one record appended, copied from an uninitialised local | `0x002d91d0` when full |
+| `0x002fa0d0` | `HAVOK_WELD` | each later candidate with flag `+0x7c` = 1 that the test keeps in reach swapped with the last and dropped | none |
+
+The candidate record, `0x80` bytes: `+0x00` and `+0x10` two vectors of
+the closest-feature result, `+0x20` the distance, `+0x24` a second
+float, `+0x30` the contact point, `+0x40` its normal in the child's frame,
+`+0x50` the point again with the distance in lane 3, `+0x60` the normal
+rotated by B's transform,
+`+0x70` the child agent, `+0x74` the shape, `+0x78` the key, `+0x7c` 1
+for a vertex or edge feature, `+0x7d` 1 for an accepted candidate.
+
+Each kernel leaves what the function leaves: registers, arithmetic flags,
+the x87 state with its last instruction and operand, MXCSR, the XMM
+registers, and every store, its frame and SEH record included. A guest call
+is made at retail's esp with retail's ecx and arguments, the return token
+where retail has its return address. `weld_leaves_differential.rs`
+compares each leaf with its lifted body at every guest call and at the
+return, all RAM included.
+
+### Stale candidate bytes
+
+`0x002f9e80` copies a local record into the new slot. Retail writes only
+its two flag bytes (`+0x7c`, `+0x7d`, zeroed); the other `0x7e` bytes are
+the stack below the caller, `[A − 0x80, A)` for `A = (esp − 4) & ~15` at
+the push's entry. They hold whatever the frames that ran there left. The
+kernel copies the same guest bytes, so the slot is retail's for the same
+stack. The caller overwrites every field of an accepted candidate (flag
+`+0x7d` 1) but `+0x28..+0x2f` and `+0x7e..+0x7f`, which nothing reads.
+A rejected candidate keeps its stale `+0x00..+0x6f`: its stale distance
+`+0x20` takes part in the sort, so it moves accepted candidates, and the
+manifold refresh reads it. The bytes depend on what ran below, which is
+why the frames the Rust callers write matter: a Rust frame writes no
+retail locals, and a guest call's return token sits where retail's return
+address was. The pass's own guest calls leave none of their return slots
+in the bytes a record keeps: only the closest-feature call's, at the
+record's `+0x78`, falls inside, and the key overwrites it.
 
 ## Related
 

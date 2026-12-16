@@ -17,14 +17,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bitmap_edit::LayerId;
-use dear_imgui_rs::{StyleColor, TextureId, Ui, WindowFlags};
+use dear_imgui_rs::{TextureId, Ui, WindowFlags};
 use map::TagId;
 
 use super::image_gen::{picture, sample};
 use super::map_list::MapListUi;
 use crate::app::map_pack::Picture;
 use crate::app::review::{Item, Kind, ReviewAction, State, Target};
+use crate::app::frame::Drawer;
 use crate::app::{Action, App, Pick};
+use crate::ui::controls::drawer;
 use crate::theme::{self, icon};
 use crate::viewport::Gpu;
 
@@ -87,7 +89,9 @@ fn kind_label(k: Kind) -> &'static str {
     }
 }
 
-/// Draw the panel.
+/// Draw the panel: the drawer's head (the mark, what waits, the state
+/// filter), the items as rows and the open item beside them
+/// (docs/apps/studio/design-standards.md, "Drawer panels").
 pub fn draw(
     ui: &Ui,
     app: &mut App,
@@ -102,27 +106,26 @@ pub fn draw(
     }
     st.age = (st.age + 1) % SYNC_FRAMES;
     st.shown.clear();
+    let mark = drawer::mark(app, Drawer::Review);
     let list = &app.reviews;
-    ui.text(format!(
-        "{} pending, {} with changes asked",
-        list.count(State::Pending),
-        list.count(State::ChangesAsked)
-    ));
-    for (i, (value, text)) in std::iter::once((None, "All"))
-        .chain(State::ALL.into_iter().map(|s| (Some(s), s.label())))
-        .enumerate()
-    {
-        ui.same_line();
-        if ui
-            .selectable_config(format!("{text}##review-state-{i}"))
-            .selected(st.filter == value)
-            .size([ui.calc_text_size(text)[0] + 12.0, 0.0])
-            .build()
-        {
-            st.filter = value;
-        }
+    let mut head = drawer::head(ui, "Review", Some(&mark));
+    let asked = list.count(State::ChangesAsked);
+    if asked > 0 {
+        head.summary(&[(format!("{asked} with changes asked"), theme::WARN)]);
     }
-    ui.separator();
+    let states: Vec<Option<State>> = std::iter::once(None).chain(State::ALL.map(Some)).collect();
+    let options: Vec<drawer::Segment<'_>> = states
+        .iter()
+        .map(|s| match s {
+            None => ("All", Some(list.items().len())),
+            Some(s) => (s.label(), Some(list.count(*s))),
+        })
+        .collect();
+    let on = states.iter().position(|s| *s == st.filter).unwrap_or(0);
+    if let Some(i) = head.filter("State", "review-state", &options, on) {
+        st.filter = states[i];
+    }
+    head.end();
     let rows: Vec<Item> = list
         .items()
         .iter()
@@ -131,42 +134,42 @@ pub fn draw(
         .cloned()
         .collect();
     let selected = list.selected.and_then(|id| list.get(id)).cloned();
+    // One empty state for the page, across the body: with no rows nothing
+    // asks for a pick.
+    if rows.is_empty() && selected.is_none() {
+        if st.filter.is_some() && drawer::empty(ui, icon::SEARCH, "No items in this state", "Pick another state above, or All.", Some(("Show all", "review-show-all"))) {
+            st.filter = None;
+        } else if st.filter.is_none() {
+            drawer::empty(ui, icon::INBOX, "Nothing to review", "Agents add their work here with review.add.", None);
+        }
+        return;
+    }
     let width = (ui.content_region_avail()[0] * 0.34).clamp(220.0, 420.0);
     theme::panel_pane(ui, "##review-rows", width, WindowFlags::empty(), || {
-        if rows.is_empty() {
-            ui.text_disabled(if st.filter.is_some() {
-                "No items in this state."
-            } else {
-                "Nothing to review: agents add their work with review.add."
-            });
-        }
         for item in &rows {
             st.shown.push(item.id);
             let (color, glyph) = tone(item.state);
-            let colored = ui.push_style_color(StyleColor::Text, color);
-            let clicked = ui
-                .selectable_config(format!("{glyph}  {}##review-{}", item.title, item.id))
+            let id = format!("{}##review-{}", item.title, item.id);
+            let tip = match &item.target {
+                Some(t) => format!("{}: {}\n{}", kind_label(item.kind), item.state.label(), t.label()),
+                None => format!("{}: {}", kind_label(item.kind), item.state.label()),
+            };
+            let hit = drawer::Row::new(&id, &item.title)
+                .glyph(glyph, color)
+                .meta(kind_label(item.kind), theme::FAINT)
                 .selected(selected.as_ref().is_some_and(|s| s.id == item.id))
-                .build();
-            drop(colored);
-            if clicked {
+                .tip(&tip)
+                .draw(ui);
+            if hit.clicked {
                 actions.push(Action::Review(ReviewAction::Open(item.id)));
-            }
-            if ui.is_item_hovered() {
-                ui.tooltip(|| {
-                    ui.text(format!("{}: {}", kind_label(item.kind), item.state.label()));
-                    if let Some(t) = &item.target {
-                        ui.text_disabled(t.label());
-                    }
-                });
             }
         }
     });
-    ui.same_line();
-    theme::panel_pane(ui, "##review-item", 0.0, WindowFlags::empty(), || {
-        match &selected {
-            Some(item) => detail(ui, app, st, item, actions, gpu),
-            None => ui.text_disabled("Pick an item on the left: its target opens beside it."),
+    drawer::beside(ui);
+    theme::panel_pane(ui, "##review-item", 0.0, WindowFlags::empty(), || match &selected {
+        Some(item) => detail(ui, app, st, item, actions, gpu),
+        None => {
+            drawer::empty(ui, icon::INBOX, "No item open", "Pick an item on the left: its target opens beside it.", None);
         }
     });
 }
@@ -275,7 +278,7 @@ fn detail(
             comment,
         })
     };
-    let d = ui.begin_disabled_with_cond(!ready);
+    let d = theme::off_if(ui, !ready, "The picture or draft is not ready: see the note above");
     if crate::theme::ButtonKind::Primary.draw(ui, format!("{} Accept##review-accept", icon::CHECK)) {
         actions.push(resolve(State::Accepted, None));
     }
@@ -299,7 +302,7 @@ fn detail(
     theme::section(ui, "Comment");
     ui.input_text_multiline("##review-comment", &mut st.comment, [-1.0, 48.0])
         .build();
-    let d = ui.begin_disabled_with_cond(st.comment.trim().is_empty());
+    let d = theme::off_if(ui, st.comment.trim().is_empty(), "Write a comment first");
     if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Comment##review-comment-send", icon::ALERT)) {
         actions.push(resolve(
             State::ChangesAsked,
@@ -314,7 +317,16 @@ fn detail(
         ui.input_text_multiline("##review-prompt", &mut st.prompt, [-1.0, 64.0])
             .build();
         let busy = app.imagegen.busy();
-        let d = ui.begin_disabled_with_cond(busy || st.prompt.trim().is_empty());
+        let d = theme::off(
+            ui,
+            if busy {
+                Some("Wait for the image being generated")
+            } else if st.prompt.trim().is_empty() {
+                Some("Write a prompt first")
+            } else {
+                None
+            },
+        );
         if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Regenerate##review-regenerate", icon::ZAP)) {
             actions.push(Action::Review(ReviewAction::Regenerate {
                 id: item.id,
@@ -351,7 +363,7 @@ fn candidate(
         match c.job.and_then(|id| app.imagegen.job(id)) {
             Some(job) => match job.error() {
                 Some(e) => {
-                    crate::ui::message::line(ui, "review-1", &icon::ALERT, theme::ERROR);
+                    crate::ui::message::line(ui, "review-1", icon::ALERT, theme::ERROR);
                     ui.same_line();
                     ui.text_wrapped(format!("The candidate failed: {}", e.message()));
                 }

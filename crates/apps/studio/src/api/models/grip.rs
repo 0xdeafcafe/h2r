@@ -13,11 +13,11 @@
 use std::path::PathBuf;
 
 use agent_proto::RpcError;
-use vr_grip::VrGripDoc;
 use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::preview::{self, Matrix, Piece};
 use serde_json::{Value, json};
 use studio_proto::code;
+use vr_grip::VrGripDoc;
 
 use super::{BACKGROUND, Models, P, camera_json, err, failed, find_tag, piece_json, reason, size};
 use crate::app::grip_draft::{Draft, Points};
@@ -45,16 +45,20 @@ fn project(camera: &Camera, [w, h]: [u32; 2], left: f32, p: [f32; 3]) -> [f32; 2
 /// the top view looks down with x to the right and y up.
 fn cameras(bounds: ([f32; 3], [f32; 3])) -> [Camera; 2] {
     let yaw = -std::f32::consts::FRAC_PI_2;
-    [preview::framing(bounds, yaw, 0.0), preview::framing(bounds, yaw, 1.45)]
+    [
+        preview::framing(bounds, yaw, 0.0),
+        preview::framing(bounds, yaw, 1.45),
+    ]
 }
 
 impl Models {
     pub(super) fn grip_draft(&mut self, p: &P) -> Result<Value, RpcError> {
-        let grip: VrGripDoc = serde_json::from_value(
-            p.get("grip")
-                .cloned()
-                .ok_or_else(|| err(code::INVALID_PARAMS, "grip is required: the VR grip document"))?,
-        )
+        let grip: VrGripDoc = serde_json::from_value(p.get("grip").cloned().ok_or_else(|| {
+            err(
+                code::INVALID_PARAMS,
+                "grip is required: the VR grip document",
+            )
+        })?)
         .map_err(|e| err(code::INVALID_PARAMS, format!("grip: {e}")))?;
         let scene_view = match p.opt_str("scene")?.unwrap_or("first_person") {
             v @ ("first_person" | "third_person") => v,
@@ -92,8 +96,13 @@ impl Models {
         };
         let points = Points::of(&grip);
         let placed: Vec<(&Piece, _)> = scene.pieces.iter().map(|(pc, at)| (pc, *at)).collect();
-        let (mut lo, mut hi) = preview::placed_bounds(&placed)
-            .ok_or_else(|| reason(code::REFUSED, "model_empty", "the weapon's model has no extent to frame"))?;
+        let (mut lo, mut hi) = preview::placed_bounds(&placed).ok_or_else(|| {
+            reason(
+                code::REFUSED,
+                "model_empty",
+                "the weapon's model has no extent to frame",
+            )
+        })?;
         for pt in points.all() {
             let q = root.point(pt);
             for k in 0..3 {
@@ -112,8 +121,17 @@ impl Models {
         };
         let mut rows: Vec<Vec<u8>> = Vec::new();
         for camera in &cams {
-            let texture = preview::render(&gpu.device, &gpu.queue, &placed, camera, view_size, BACKGROUND);
-            rows.push(crate::headless::read_texture(&gpu.device, &gpu.queue, &texture).map_err(failed)?);
+            let texture = preview::render(
+                &gpu.device,
+                &gpu.queue,
+                &placed,
+                camera,
+                view_size,
+                BACKGROUND,
+            );
+            rows.push(
+                crate::headless::read_texture(&gpu.device, &gpu.queue, &texture).map_err(failed)?,
+            );
         }
         // The two pictures side by side.
         let mut rgba = Vec::with_capacity(rows.iter().map(Vec::len).sum());
@@ -122,20 +140,32 @@ impl Models {
                 rgba.extend_from_slice(&view[y * w as usize * 4..(y + 1) * w as usize * 4]);
             }
         }
-        let model_pixels = rows.iter().map(|r| preview::covered(r, BACKGROUND)).sum::<usize>();
+        let model_pixels = rows
+            .iter()
+            .map(|r| preview::covered(r, BACKGROUND))
+            .sum::<usize>();
         let total = [w * 2, h];
         let marks = Draft::over(&grip, &|view, pt| {
-            project(&cams[view.min(1)], view_size, view as f32 * w as f32, root.point(pt))
+            project(
+                &cams[view.min(1)],
+                view_size,
+                view as f32 * w as f32,
+                root.point(pt),
+            )
         })
         .ok_or_else(|| {
             err(
                 code::INVALID_PARAMS,
-                format!("the grip has no Draft: {}", grip.check().err().unwrap_or_default()),
+                format!(
+                    "the grip has no Draft: {}",
+                    grip.check().err().unwrap_or_default()
+                ),
             )
         })?;
         marks.paint(&mut rgba, total);
         if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
-            std::fs::create_dir_all(dir).map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
+            std::fs::create_dir_all(dir)
+                .map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
         }
         crate::headless::write_png(&out, &rgba, total[0], total[1]).map_err(failed)?;
         let mut notes = scene.notes;
@@ -159,5 +189,9 @@ impl Models {
 
 /// A file stem for the weapon's tag path.
 fn grip_stem(weapon: &str) -> String {
-    weapon.rsplit(['\\', '/']).next().unwrap_or("weapon").to_owned()
+    weapon
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or("weapon")
+        .to_owned()
 }

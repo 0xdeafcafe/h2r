@@ -439,7 +439,9 @@ pub fn entry(cx: Cx) -> EntryFuture {
         let mut bracket = Bracket::new(block);
         let mut eax = 0;
         loop {
-            match cx.write(|m| bracket.advance(m, eax))? {
+            let next = cx.write(|m| bracket.advance(m, eax));
+            crate::havok_timer::stamp(&cx)?;
+            match next? {
                 BracketNext::Done => return Ok(Ret::new(0, 0)),
                 BracketNext::Call(call) => eax = cx.call(call.guest_call(FRAME)).await?.eax,
                 BracketNext::Step(want) => {

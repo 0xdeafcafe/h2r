@@ -54,6 +54,7 @@ pub fn parse_recovering(tokens: &[Token]) -> (Script, Vec<CompileError>) {
                 about: None,
                 quick: None,
                 settings: None,
+                presets: Vec::new(),
                 requires: Vec::new(),
                 modules: Vec::new(),
                 huds: Vec::new(),
@@ -108,9 +109,10 @@ impl<'a> Parser<'a> {
             "rules" | "carrier" | "teams" | "list" | "requires" | "option" | "palette" | "enum" | "table" | "fn" | "label" | "const" | "on"))
     }
 
-    /// `settings`, `quick`, `type`, `uses`, `scoring`, `points`, `about` or `use`
-    /// where it starts a header line: followed by `{`, a name (`quick`,
-    /// `type`, `uses`, `scoring`) or a string (`points`, `about`). They are
+    /// `settings`, `preset`, `quick`, `type`, `uses`, `scoring`, `points`, `about`
+    /// or `use` where it starts a header line: followed by `{`, a name
+    /// (`quick`, `type`, `uses`, `scoring`) or a string (`preset`, `points`,
+    /// `about`). They are
     /// not keywords, so a handler may still use them as names.
     fn header_word(&self) -> Option<&'static str> {
         let Tok::Ident(s) = &self.peek().tok else {
@@ -119,6 +121,7 @@ impl<'a> Parser<'a> {
         let next = &self.peek2().tok;
         match s.as_str() {
             "settings" if matches!(next, Tok::Punct("{")) => Some("settings"),
+            "preset" if matches!(next, Tok::Str(_)) => Some("preset"),
             "quick" if matches!(next, Tok::Ident(_)) => Some("quick"),
             "type" if matches!(next, Tok::Ident(_)) => Some("type"),
             "uses" if matches!(next, Tok::Ident(_)) => Some("uses"),
@@ -434,6 +437,7 @@ impl<'a> Parser<'a> {
             about: None,
             quick: None,
             settings: None,
+            presets: Vec::new(),
             requires: Vec::new(),
             modules: Vec::new(),
             huds: Vec::new(),
@@ -588,6 +592,10 @@ impl<'a> Parser<'a> {
                 return Err(CompileError::at(pos, "the settings block is given twice"));
             }
             script.settings = Some(self.settings_block(pos)?);
+        } else if header == Some("preset") {
+            self.bump();
+            let preset = self.preset(pos)?;
+            script.presets.push(preset);
         } else if self.eat_word("option") {
             script.items.push(Item::Option(self.option(pos)?));
         } else if self.eat_word("palette") {
@@ -786,6 +794,42 @@ impl<'a> Parser<'a> {
             lines.push(SettingLine { name, value, pos: at });
         }
         Ok(SettingsBlock { lines, pos })
+    }
+
+    /// `preset "Pro" { ... }`, past `preset`: an `about "..."` line and
+    /// `name = value` lines, one a line or `;` between them, as in the
+    /// `settings` block.
+    fn preset(&mut self, pos: Pos) -> R<PresetDecl> {
+        let name = self.string()?;
+        self.expect_punct("{")?;
+        let mut about = None;
+        let mut lines = Vec::new();
+        loop {
+            while self.eat_punct(";") {}
+            let end = self.pos();
+            if self.eat_punct("}") {
+                return Ok(PresetDecl { name, about, lines, pos, end });
+            }
+            if self.at_eof() {
+                return Err(self.unexpected("`}`"));
+            }
+            let at = self.pos();
+            if self.is_word("about") && matches!(self.peek2().tok, Tok::Str(_)) {
+                self.bump();
+                if about.is_some() {
+                    return Err(CompileError::at(at, "the preset's about is given twice"));
+                }
+                about = Some((self.string()?, at));
+            } else {
+                let name = self.word()?;
+                self.expect_punct("=")?;
+                let value = self.expr()?;
+                lines.push(SettingLine { name, value, pos: at });
+            }
+            if !(self.eat_punct(";") || self.peek().nl || self.is_punct("}")) {
+                return Err(self.unexpected("the end of the line"));
+            }
+        }
     }
 
     fn table(&mut self, pos: Pos) -> R<Item> {

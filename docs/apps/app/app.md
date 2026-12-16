@@ -227,9 +227,10 @@ the window only shows its outcome. A second signal exits at once, and 20 s
 after the first the process exits regardless. (A job started with a shell's `&` has SIGINT ignored; use SIGTERM.)
 
 Where the input pump runs: after every slice, not once per guest frame. Mouse
-motion is held until the game's `XInputGetState` has read it and is scaled by
-the read interval, so mouse look does not depend on the slice rate or the
-game's frame rate (docs/platform/input/input.md, "Keyboard and mouse"). A manager
+motion is held until the game's `XInputGetState` has read it, and that read
+carries it as a turn of a fixed angle per count, so mouse look does not
+depend on the slice rate or the game's frame rate
+(docs/platform/input/input.md, "Mouse look"). A manager
 with no backend, no gate and no pad (a sim's playerless host) has nothing to
 pull: its sync only counts in the host report (`InputManager::is_idle`), and
 `xapi::service_input` locks XAPI a second time only when a signal is owed.
@@ -300,8 +301,8 @@ surface, clearing the rest to black.
   no redraw; a publish, a resize and `Occluded(false)` still redraw, and
   the first redraw that acquires lifts it. Each turn asks once at most,
   however many of its checks (debug menu, banner, watermark, editor
-  plate, Theater, display grid) want a redraw. The game runs on.
-  Measurements: [play-memory-cpu.md](notes/play-memory-cpu.md).
+  plate, Theater, display grid) want a redraw. The game runs on: `hold_awake`
+  keeps App Nap off it. Measurements: [play-memory-cpu.md](notes/play-memory-cpu.md).
 - **Vsync**: `AutoVsync` (Fifo) by default, `AutoNoVsync` with
   `vsync: false`. This only affects the window; guest pacing is separate.
 - **Display rate** (`AppConfig::fps`, `H2_FPS=30|60|120|uncapped`, `h2 play
@@ -328,7 +329,9 @@ A normal gameplay frame spans two vblanks, about 33.3 ms.
 The shell's `Pacer` compares elapsed kernel time with elapsed wall time
 after each scheduler slice and each audio-only idle advance. A lead over
 2 ms makes the guest thread sleep for the difference. A lag over 100 ms
-or a pause rebases the clocks. All four Frame Rate choices use the same
+rebases the clocks to a 50 ms lag (`pacing::rebase_keep`), so the idle
+jumps to the next vblank never read as a lead while the guest is behind;
+a pause rebases them to none. All four Frame Rate choices use the same
 policy. The explicit benchmark option `--unpaced` selects
 `PacePolicy::Unpaced` and skips these sleeps.
 
@@ -492,7 +495,8 @@ the window thread's own work.
   degenerate sizes.
 - `pacing.rs`: tick conversions, NTSC/60/50 Hz vblank arithmetic and round
   trips, sleep on lead, lead allowance, rebase on lag, reset, a simulated
-  10 s 60 Hz loop staying within the allowance, the rate meter, and the
+  10 s 60 Hz loop staying within the allowance, a 30 Hz frame loop slower
+  than real time never sleeping and one faster sleeping its remainder, the rate meter, and the
   windowed rate (a 1.4 fps producer reads 1.4; old bursts age out).
 - `fps.rs`: `H2_FPS` parsing and default, 30 never self-scheduled, 60 and
   120 redraws a second on the fake display clock, late redraws skip slots,

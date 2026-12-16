@@ -1098,6 +1098,12 @@ pub fn resolve(
         if config.time_limit_s.is_none() {
             config.time_limit_s = Some(0);
         }
+        // Slayer's score to win would end the match at the first points
+        // the director credits; only Firefight's own rules end it.
+        if config.score_limit.is_some_and(|s| s > 0) {
+            problems.push("score_limit: not in a Firefight match (its own rules end it)".into());
+        }
+        config.score_limit = Some(0);
         let others = [
             ("superbounce", superbounce),
             ("drill", config.drill.is_some()),

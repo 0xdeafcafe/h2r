@@ -81,7 +81,7 @@ end = "tv_end"                # optional: a trigger volume name, up to 31 bytes
 
 Studio's Campaigns page writes and validates the optional `game`,
 `difficulty`, `skulls`, `coop`, `start` and `end` fields
-([game-setup.md](../../apps/studio/game-setup.md#campaigns)). The picker
+([game-campaigns.md](../../apps/studio/game-campaigns.md)). The picker
 uses `game` for the source. The other optional launch settings are parsed only.
 
 `campaign_list::HALO1` is Halo 1's ten levels (a10, a30, a50, b30, b40, c10,
@@ -154,7 +154,7 @@ Locked rows hide the mission art until confirmation.
 | When | What |
 |---|---|
 | import | `h2 import halo1` renders each level's card at 880x828 (`h2 h1 cards`, [level-cards.md](../h1/level-cards.md)) into `<data>/campaigns/halo1/cards/<level>.png` |
-| boot | `game::campaign_cards::read_cards` reads each level picture. Boot passes the cards, datum table and `game::campaign_cards::register_large` callback to `workspace::kits::Cards` |
+| boot, except an editor's into a level ([Menu work at launch](../../apps/studio/game-view.md#menu-work-at-launch)) | `game::campaign_cards::read_cards` reads each level picture. Boot passes the cards, datum table and `game::campaign_cards::register_large` callback to `workspace::kits::Cards` |
 | first VFS serve of `maps\mainmenu.map` | the `campaign-cards` kit of the `halo1` package (`content/halo1/`) adds one `bitm` per card (`campaign_cards::add_cards`) inside `workspace::PackageRewrite`, before the set's other mainmenu items. A mainmenu that holds every card's tag is served as it is. The result is cached in `<data>/packages/cache` under `workspace::kits::cards_key` |
 
 Each card is scaled to cover 220x207, framed from `campaign0`'s alpha, added as a `bitm` by the `campaign-cards` kit inside `workspace::PackageRewrite` (tag memory grows one page), and kept at 880x828 in `game::hires` for the native overlay's 4x draw; if the rewrite fails, mainmenu is served as it is and levels keep their pictures. The rewrite steps, the frame-in-the-pixels evidence and the draw-size substitute: [reference](notes/2026-12-05-campaign-picker-reference.md#pictures-campaign_cards).
@@ -253,7 +253,8 @@ Laid out as the level select is (`skulls_menu::LIST_LAYOUT`, `FRAME`,
   centre); with no Cairo Station it uses its first level's. Other campaigns use
   their first level's. A row with no picture clears the area.
 - Boot writes the pictures to `<data>/campaigns/game-picker/{halo1,halo2}.png`
-  and logs missing or unreadable sources. The mainmenu rewrite adds their
+  and logs missing or unreadable sources. An editor boot into a level makes no
+  pictures ([Menu work at launch](../../apps/studio/game-view.md#menu-work-at-launch)). The mainmenu rewrite adds their
   framed bitmaps and `PickerRows::picture` selects one.
 - **Progress** below the five visible list rows shows installed missions
   and the hardest difficulty cleared on any mission. The caption identifies

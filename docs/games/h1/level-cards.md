@@ -1,29 +1,41 @@
 # Halo 1 level cards
 
 Status: The Silent Cartographer camera frames the landing beach and bridge. Studio renders it from the imported level. Other cameras await review.
-Code: `crates/tools/workspace/src/card.rs` (`CardCamera`, `default_camera`, `destinations`, `build_native`), `crates/apps/studio/src/api/card.rs` (`card.list`, `card.render`), `crates/apps/cmd-h1/src/h1_cards.rs` (`h2 h1 cards`). Tests: `crates/tools/workspace/src/card_tests.rs`, `h1_cards.rs` (`mod tests`), `crates/apps/studio/src/api/tests.rs` (`card_render_one_level_from_the_store`, ignored).
+Code: `crates/games/h1-convert/src/ui.rs` (`menu_preview`), `crates/games/h1-import/src/import.rs` (`write_menu_picture`), `crates/tools/workspace/src/card.rs` (`CardCamera`, `default_camera`, `destinations`, `build_native`), `crates/apps/studio/src/api/card.rs` (`card.list`, `card.render`), `crates/apps/cmd-h1/src/h1_cards.rs` (`h2 h1 cards`). Tests: `crates/tools/workspace/src/card_tests.rs`, `h1_cards.rs` (`mod tests`), `crates/apps/studio/src/api/tests.rs` (`card_render_one_level_from_the_store`, ignored).
 Switch: none. The ignored render test reads `H2_CARD_LEVEL`, listed in [switches.md](../../runtime/switches.md).
 
-Each Halo 1 level's menu picture (the campaign level select's card and a
-multiplayer package's `preview.png`) is rendered from the level itself: the
-level built from the tag store under its native sandbox, drawn by Studio's
-offscreen renderer from a camera kept as content. Studio reports a card
-render error if it has no GPU adapter.
+Each Halo 1 level's picture is the one Halo 1's own menu shows, read from
+the disc's `ui.map`. A level the menu has no picture for (Halo PC's own
+maps, Custom Edition maps) gets a card rendered from the level itself:
+the level built from the tag store under its native sandbox, drawn by
+Studio's offscreen renderer from a camera kept as content. Studio reports
+a card render error if it has no GPU adapter.
 
-The Xbox disc also supplies the names, descriptions and campaign thumbnails
-for automatic imports. `h1_convert::ui::campaign_preview` reads the visible
-139×113 corner of each mission image in `ui.map`'s `sp_levels` sequence.
-The last image is the lock icon. `h1_import::import::menu_cards` fills missing
-`<data>/tags/halo1/levels/<map>/preview.png` files without replacing existing
-previews. A Studio campaign card takes precedence. A PC-only map with no
-disc name uses its stem.
+| Menu | Bitmap in `ui.map` | Images |
+|---|---|---|
+| Multiplayer map select | `ui\shell\bitmaps\mp_map_grafix` | 14: the 13 maps in `h1_convert::ui::MP_ORDER`, then a question mark |
+| Campaign level select | `ui\shell\bitmaps\sp_levels` | 11: the 10 levels in `CAMPAIGN_ORDER`, then a padlock |
+
+Each image is 256x128 DXT1; the picture is its visible 139x113 top-left
+corner (`h1_convert::ui::PREVIEW_SIZE`, `menu_preview`). The import
+(`h1_import::import::menu_cards`, every `h2 import halo1` with the Xbox
+disc) writes it as `<data>/tags/halo1/levels/<map>/menu.png`
+(`level_store::MENU_PICTURE`), replacing an older one, and the disc's
+names and descriptions beside it. A PC-only map with no disc name uses its
+stem.
+
+| Reader | Order |
+|---|---|
+| Select Map (`game_core::new_maps::store_packages`, `level_store::preview_path`) | `menu.png`, then the rendered `preview.png` |
+| The campaign level select (`game_core::campaign_cards::read_cards`) | `menu.png`, then the rendered `<data>/campaigns/halo1/cards/<level>.png`, then `preview.png` |
+| Studio (docs/apps/studio/editor-scenario.md, "The Maps list's cards") | the disc's `ui.map` itself, then `menu.png`, then the rendered card |
 
 ## How it works
 
 ```text
 content/halo1/cards/<stem>.card.yaml   (kind = "card" items of the halo1 package)
         |
-h2 h1 cards ── spawns h2-editor --serve ── card.list ── card.render {level}
+h2 h1 cards ── spawns h2studio --serve ── card.list ── card.render {level}
                                                            |
               workspace::card::build_native: the set's sandbox tables,
               resolved against <data>/tags, level_ref, target_of(native),
@@ -35,13 +47,13 @@ h2 h1 cards ── spawns h2-editor --serve ── card.list ── card.render 
 h2 h1 cards copies it to workspace::card::destinations(<data>, stem, kind)
 ```
 
-1. `h2 h1 cards` (`h1_cards::render`) starts `h2-editor --serve` on a socket
+1. `h2 h1 cards` (`h1_cards::render`) starts `h2studio --serve` on a socket
    of its own (beside `h2`, else on `PATH`), or talks to a running editor
    with `--socket`.
 2. `card.list` reads the game's set (`app::assets::read_set`), its `card`
    items (`workspace::card::cards_of`), and for each card whether the store
    has the Halo 1 level and its kind (`workspace::card::store_kind`). An
-   entry the store has that does not read here (an `h2-editor` built
+   entry the store has that does not read here (an `h2studio` built
    before the import's store format, a missing Halo 2 base manifest) is
    answered in `store_error`, and `h2 h1 cards` stops naming it rather than
    calling the level missing.
@@ -98,7 +110,9 @@ scenario's player starting locations and each BSP's world bounds), through
 The shipped cards (10 campaign levels, 13 disc multiplayer maps, 6 Custom
 Edition maps) were made this way from the disc and the Custom Edition maps.
 
-## Where the pictures go
+## Where the rendered cards go
+
+The rendered cards stand in where a level has no `menu.png`.
 
 | Level | Destination | Read by |
 |---|---|---|
@@ -124,7 +138,7 @@ draws a 4x substitute kept from the 880x828 source in its place
 ## Rules and limits
 
 - No GPU adapter: `card.render` answers `NO_GPU` and `h2 h1 cards` fails naming it, as it does when the editor is lost.
-- A level whose card does not render (its build fails, its BSPs do not load, its entry does not read) is said by name with why, and the run goes on to the next card. `h2 h1 cards` then exits non-zero naming the levels; `h2 import halo1` prints them and finishes (the levels are in place). A card build over a file size limit names the `h2-editor` binary that built it: a Halo 1 campaign level builds under the store campaign slot's limit (`0x2800_0000`, [asset-store.md](asset-store.md), "Build on load"), and an editor older than that rule refuses `a10` (312 MiB) at retail's `0x1180_0000`.
+- A level whose card does not render (its build fails, its BSPs do not load, its entry does not read) is said by name with why, and the run goes on to the next card. `h2 h1 cards` then exits non-zero naming the levels; `h2 import halo1` prints them and finishes (the levels are in place). A card build over a file size limit names the `h2studio` binary that built it: a Halo 1 campaign level builds under the store campaign slot's limit (`0x2800_0000`, [asset-store.md](asset-store.md), "Build on load"), and an editor older than that rule refuses `a10` (312 MiB) at retail's `0x1180_0000`.
 - A level the store lacks is skipped and said, or an error when `--only` names it.
 - `card.render` replaces Studio's open source; over unsaved edits it is refused unless `discard` (`h2 h1 cards` passes it only to the editor it started).
 

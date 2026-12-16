@@ -372,7 +372,7 @@ fn own_death_changes_the_carriers_corridor_until_the_zone_cools() {
         m.decisions.map.new_route_threat(threat);
         m.decisions
             .map
-            .path(&nav, start, home, t, &Stuck::new(), 1.0)
+            .path(&nav, start, home, t, &Stuck::new(), 1.0, &mut Default::default())
             .unwrap()
     };
     let north = |e: &Edge| e.from == 0 && e.to == 2;

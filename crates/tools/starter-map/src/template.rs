@@ -3,12 +3,13 @@
 //! what each mode needs. [`Template::parse`] checks everything that needs
 //! no map.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use forge_shapes::{PieceDef, Shape};
 use map::scenario_layout::ITEM_GROUPS;
 use serde::{Deserialize, Serialize};
 use content_kit::stage::{Layout, Player};
+use tags::repo::TagKey;
 
 use crate::coverage::Census;
 use crate::{Error, Result};
@@ -222,18 +223,129 @@ impl Item {
     }
 }
 
+/// The play volume (`volume` in the YAML): a box in world units the
+/// structure's world box reaches (`content_kit::stage::kit::world_box`),
+/// for a map whose ground is laid far from its built faces (live terrain
+/// patches). Without one the world box is the faces'.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Volume {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+}
+
+impl Volume {
+    /// `[x min, x max, y min, y max, z min, z max]`, as the structure's
+    /// world box is written.
+    pub fn bounds(&self) -> [f32; 6] {
+        [self.min[0], self.max[0], self.min[1], self.max[1], self.min[2], self.max[2]]
+    }
+
+    /// Whether `p` is inside the box, its faces included.
+    pub fn holds(&self, p: [f32; 3]) -> bool {
+        (0..3).all(|a| p[a] >= self.min[a] && p[a] <= self.max[a])
+    }
+
+    fn check(&self) -> Result<()> {
+        finite("volume: min", &self.min)?;
+        finite("volume: max", &self.max)?;
+        if let Some(a) = (0..3).find(|&a| self.min[a] >= self.max[a]) {
+            return Err(Error::Template(format!(
+                "volume: min {} is not under max {} on {}",
+                self.min[a],
+                self.max[a],
+                ['x', 'y', 'z'][a]
+            )));
+        }
+        Ok(())
+    }
+}
+
 /// A multiplayer map: 16 spawns over two teams, the flags of every mode
 /// it claims, a weapon and a vehicle.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Multiplayer {
     pub base: String,
+    /// Sky path on this base when the structure has no sky of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky: Option<String>,
     pub biped: String,
     pub scenario: String,
     pub modes: Vec<Mode>,
     pub spawns: Vec<Spawn>,
     pub flags: Vec<Flag>,
+    /// Add a starting-equipment entry that leaves the loadout to the variant.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub variant_loadout: bool,
     pub items: Vec<Item>,
+    /// Tags of the base kept in the map though nothing is placed from
+    /// them, each `<group>:<path>` with what it reaches: a vehicle a game
+    /// type spawns, a sky. A tag the base lacks stops the build by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keep: Vec<String>,
+    /// Ground material roles (`ground.grass`, `cliff.rock`) to the `shad`
+    /// of the base each one draws with, by tag path; every one is kept in
+    /// the map like `keep`. A role with no entry is one the base has no
+    /// shader for.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub roles: BTreeMap<String, String>,
+}
+
+/// The tag `<group>:<path>` names: a group of one to four characters,
+/// padded with spaces (`sky:` is `sky `).
+pub fn tag_key(what: &str, s: &str) -> Result<TagKey> {
+    let bad = || Error::Template(format!("{what} {s:?}: <group>:<path>"));
+    let (group, path) = s.split_once(':').ok_or_else(bad)?;
+    if group.is_empty() || group.len() > 4 || !group.is_ascii() {
+        return Err(bad());
+    }
+    let mut code = [b' '; 4];
+    code[..group.len()].copy_from_slice(group.as_bytes());
+    tag_path(what, path)?;
+    Ok(TagKey::new(map::FourCC(code), path.to_owned()))
+}
+
+/// A role's name: lower-case words joined by dots (`ground.grass`).
+fn role_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 31
+        && s.split('.').all(|w| {
+            !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        })
+}
+
+impl Multiplayer {
+    /// The tags [`Multiplayer::keep`] and [`Multiplayer::roles`] name, the
+    /// kept ones first, each once.
+    pub fn kept(&self) -> Result<Vec<TagKey>> {
+        let mut out: Vec<TagKey> = Vec::new();
+        for s in &self.keep {
+            let key = tag_key("multiplayer: keep", s)?;
+            if out.contains(&key) {
+                return Err(Error::Template(format!("multiplayer: keep names {s:?} twice")));
+            }
+            out.push(key);
+        }
+        for (role, path) in &self.roles {
+            if !role_name(role) {
+                return Err(Error::Template(format!(
+                    "multiplayer: role {role:?}: lower-case words joined by dots, at most 31 characters"
+                )));
+            }
+            tag_path(&format!("multiplayer: role {role}"), path)?;
+            let key = TagKey::new(map::FourCC(*b"shad"), path.clone());
+            if !out.contains(&key) {
+                out.push(key);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The `shad` a role draws with, by tag path.
+    pub fn role(&self, role: &str) -> Option<&str> {
+        self.roles.get(role).map(String::as_str)
+    }
 }
 
 /// A root block of the base's scenario to empty.
@@ -318,9 +430,16 @@ pub struct Template {
     /// a `piece` brush is a crate like those of `pieces`.
     #[serde(default)]
     pub structure: Option<blockout_build::Document>,
+    /// Keep the base's sky and scenery palette, without its placements.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub base_environment: bool,
     /// Crates beside the structure: pieces a Forge session can move.
     #[serde(default)]
     pub pieces: Vec<Piece>,
+    /// The play volume, for a map whose ground is laid outside its built
+    /// faces; every point the template places is inside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<Volume>,
     pub multiplayer: Multiplayer,
     pub campaign: Campaign,
 }
@@ -449,6 +568,16 @@ impl Template {
         Some(tags::repo::TagKey::new(map::FourCC(*b"sky "), path.to_owned()))
     }
 
+    /// An authored mood takes priority over the multiplayer base's sky.
+    pub fn sky_for(&self, kind: Kind) -> Option<TagKey> {
+        self.sky().or_else(|| match kind {
+            Kind::Multiplayer => self.multiplayer.sky.as_ref().map(|path| {
+                TagKey::new(map::FourCC(*b"sky "), path.clone())
+            }),
+            Kind::Campaign => None,
+        })
+    }
+
     pub fn common(&self, kind: Kind) -> Common<'_> {
         match kind {
             Kind::Multiplayer => Common {
@@ -562,11 +691,44 @@ impl Template {
             tag_path(&format!("{}: scenario", kind.name()), &c.scenario_path("x"))?;
         }
         self.check_multiplayer()?;
-        self.check_campaign()
+        self.check_campaign()?;
+        self.check_volume()
+    }
+
+    /// The volume is a box, and holds every point the template places.
+    fn check_volume(&self) -> Result<()> {
+        let Some(v) = &self.volume else {
+            return Ok(());
+        };
+        v.check()?;
+        let mp = &self.multiplayer;
+        let mut points: Vec<(String, [f32; 3])> = Vec::new();
+        points.extend(mp.spawns.iter().enumerate().map(|(i, s)| (format!("multiplayer spawn {i}"), s.at)));
+        points.extend(mp.flags.iter().enumerate().map(|(i, f)| (format!("multiplayer flag {i}"), f.at)));
+        points.extend(mp.items.iter().enumerate().map(|(i, it)| (format!("multiplayer item {i}"), it.at)));
+        points.push(("campaign start".to_owned(), self.campaign.start.at));
+        points.push(("campaign squad".to_owned(), self.campaign.ai.squad.at));
+        points.extend(self.crates().iter().map(|p| (format!("piece {}", p.name), p.at)));
+        match points.iter().find(|(_, p)| !v.holds(*p)) {
+            Some((what, p)) => Err(Error::Template(format!("volume: {what} at {p:?} is outside it"))),
+            None => Ok(()),
+        }
+    }
+
+    /// The base's tags kept in a map of `kind` beside what it places
+    /// ([`Multiplayer::kept`]); a campaign map keeps none.
+    pub fn kept(&self, kind: Kind) -> Result<Vec<TagKey>> {
+        match kind {
+            Kind::Multiplayer => self.multiplayer.kept(),
+            Kind::Campaign => Ok(Vec::new()),
+        }
     }
 
     fn check_multiplayer(&self) -> Result<()> {
         let mp = &self.multiplayer;
+        if let Some(path) = &mp.sky {
+            tag_path("multiplayer: sky", path)?;
+        }
         if mp.spawns.is_empty() {
             return Err(Error::Template("multiplayer: no spawns".into()));
         }
@@ -601,6 +763,7 @@ impl Template {
         if modes.len() != mp.modes.len() {
             return Err(Error::Template("multiplayer: a mode is named twice".into()));
         }
+        mp.kept()?;
         Census::of_template(mp)?.covers(&mp.modes).map_err(Error::Template)
     }
 

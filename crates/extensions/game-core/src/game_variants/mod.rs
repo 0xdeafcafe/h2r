@@ -3,7 +3,7 @@
 //! docs/formats/variants/community-gametypes.md, "The merged block"):
 //!
 //! - [`store`]: the local store of bundles (imported `.h2variant` files, the
-//!   signed-in player's Live variants, ported saves) and the scripts they
+//!   signed-in player's Live game types' presets, ported saves) and the scripts they
 //!   name, by full hash with a prefix index;
 //! - [`inject`]: the store's variants in the game's variant list, beside the
 //!   retail and community built-ins, and their block put on the game at its
@@ -12,13 +12,15 @@
 //! - [`suggest`]: the map variants on this machine a bundle may suggest,
 //!   written by [`store::Store::set_maps`];
 //! - [`GameScripts`]: what the rules runtime asks for a blob the binary does
-//!   not have: the store first, then Live by full hash.
+//!   not have: the store's, by hash prefix.
 //!
 //! [`install`] opens the store at boot, ports the saves off the game thread
 //! and adds the start hook ([`FEATURE`]). [`refresh_live`] (from the
-//! variant list's load) asks Live for the player's variants and their
-//! scripts on a thread of its own (in the browser, a [`Refresh`] stepped
-//! between frames); the next load lists them. With no data root the store
+//! variant list's load) asks Live for the player's game types and
+//! their presets' files on a thread of its own (in the browser, a
+//! [`Refresh`] stepped between frames). The next load lists them, and
+//! what lands after a load is appended in place at the next screen
+//! request (`community_variants::plan_append`). With no data root the store
 //! is in memory and nothing is ported.
 
 pub mod bundle;
@@ -33,7 +35,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use content_hash::Sha256;
-use live_hle::game_variants::{FetchError, LiveVariant};
+use live_hle::game_variants::FetchError;
+use live_proto::rules::ScriptSummary;
 
 pub use store::Store;
 
@@ -44,13 +47,10 @@ pub const PAIRS_BASE: u32 = 0xa0fd_8000;
 pub const PAIRS_SIZE: u32 = 0x4000;
 /// The feature id of the start hook.
 pub const FEATURE: &str = "game-variants";
-/// How long the list of the player's Live variants may take.
+/// How long the list of the player's Live game types may take.
 pub const LIST_WAIT: Duration = Duration::from_secs(5);
-/// How long a script fetch at menu load may take.
-pub const PREFETCH_WAIT: Duration = Duration::from_secs(5);
-/// How long a host's game start waits for a script from Live (as a guest's
-/// start waits for its host's options, `variant_ext::HOST_WAIT`).
-pub const START_WAIT: Duration = Duration::from_millis(1500);
+/// How long one preset's file from Live may take.
+pub const FILE_WAIT: Duration = Duration::from_secs(5);
 
 static STORE: OnceLock<Arc<Mutex<Store>>> = OnceLock::new();
 static LIVE: OnceLock<Arc<live_hle::Hle>> = OnceLock::new();
@@ -82,6 +82,14 @@ pub fn install(registry: &mut hooks::Registry, boot: Boot) -> anyhow::Result<boo
     }
     // The Live map variants are fetched into the same data root.
     crate::map_variants_live::install(&boot.data_root, boot.live.as_ref());
+    // Halo 2 signs in to Live from the main menu and signs out before it
+    // loads the menu again, so the refresh at the variant list's load
+    // never finds a player: each player sign-in refreshes too, and the
+    // next screen request appends what it fetched to the built-ins
+    // (`community_variants::plan_append`).
+    if let Some(h) = &boot.live {
+        h.on_sign_in(Arc::new(on_sign_in));
+    }
     // A host with no data root (the browser) keeps the store in memory and
     // has no saves to port.
     if boot.data_root.as_os_str().is_empty() {
@@ -115,9 +123,19 @@ pub fn install(registry: &mut hooks::Registry, boot: Boot) -> anyhow::Result<boo
         .map_err(|e| anyhow::anyhow!("{FEATURE}: {e}"))
 }
 
-/// Asks Live for the signed-in player's variants and the scripts they name
-/// that the store lacks, on a thread of its own; one at a time. Offline or
-/// signed out it logs why and the store keeps what it had.
+/// What a player's Live sign-in starts ([`live_hle::Hle::on_sign_in`]):
+/// the game types' refresh and the map variants', each on a thread of its
+/// own, so the store holds them for the variant list's next load.
+pub fn on_sign_in() {
+    logging::info!(target: "game_variants", "signed in to Live: fetching the player's game types and map variants");
+    refresh_live();
+    crate::map_variants_live::refresh_live();
+}
+
+/// Asks Live for the signed-in player's game types and the presets of each
+/// the store does not hold as last published, on a thread of its own; one
+/// at a time. Offline or signed out it logs why and the store keeps what it
+/// had.
 pub fn refresh_live() {
     let Some(hle) = LIVE.get().cloned() else {
         return;
@@ -137,8 +155,8 @@ fn start_refresh(hle: Arc<live_hle::Hle>, to: Arc<Mutex<Store>>) {
         .spawn(move || {
             refresh_from(
                 &to,
-                |w| hle.my_game_variants(w),
-                |h, w| hle.fetch_rules_ir(h, w),
+                |w| hle.my_game_types(w),
+                |h, name, w| hle.fetch_preset_variant(h, name, w),
             );
             REFRESHING.store(false, Ordering::SeqCst);
         });
@@ -157,8 +175,8 @@ fn start_refresh(hle: Arc<live_hle::Hle>, to: Arc<Mutex<Store>>) {
     let started = background::every("h2-game-variants-live", POLL_EVERY, move || {
         let done = refresh.step(
             &to,
-            |w| hle.my_game_variants(w),
-            |h, w| hle.fetch_rules_ir(h, w),
+            |w| hle.my_game_types(w),
+            |h, name, w| hle.fetch_preset_variant(h, name, w),
         );
         if done {
             REFRESHING.store(false, Ordering::SeqCst);
@@ -176,47 +194,61 @@ fn start_refresh(hle: Arc<live_hle::Hle>, to: Arc<Mutex<Store>>) {
 #[cfg_attr(not(all(target_arch = "wasm32", target_os = "unknown")), allow(dead_code))]
 const POLL_EVERY: Duration = Duration::from_millis(100);
 
-/// [`refresh_live`]'s body over any list and fetch (tests pass fakes).
-/// Never holds the store over a network wait.
+/// [`refresh_live`]'s body over any list and fetch (tests pass fakes):
+/// `list` is the player's game types (`Hle::my_game_types`), `fetch` a
+/// preset's `.h2variant` file by game type hash and preset name, or with
+/// no name the game type's own variant (`Hle::fetch_preset_variant`): a
+/// game type with no presets lists as its own variant, named by its
+/// script. Each read waits its budget
+/// ([`LIST_WAIT`], [`FILE_WAIT`]). Never holds the store over a network
+/// wait.
+///
+/// Once the list is in, the game types it no longer names leave the store
+/// ([`Store::keep_live`]). A game type whose `position` is the one the
+/// store's copy was fetched at is not fetched again; another has each of
+/// its presets (or its own variant) fetched and is put whole
+/// ([`Store::put_live`]). A file Live no longer has (`NotFound`) or whose file does not hold to the
+/// format is left out; any other failure leaves the game type as the store
+/// had it, for the next refresh to fetch.
 pub fn refresh_from(
     to: &Mutex<Store>,
-    list: impl Fn(Duration) -> Result<Vec<LiveVariant>, FetchError>,
-    fetch: impl Fn(&str, Duration) -> Result<Vec<u8>, FetchError>,
+    list: impl Fn(Duration) -> Result<Vec<ScriptSummary>, FetchError>,
+    fetch: impl Fn(&str, Option<&str>, Duration) -> Result<Vec<u8>, FetchError>,
 ) {
-    let variants = match list(LIST_WAIT) {
-        Ok(v) => v,
-        Err(why) => {
-            logging::info!(target: "game_variants", "no Live variants this time: {why}");
-            return;
-        }
+    let mut r = Refresh {
+        blocking: true,
+        ..Default::default()
     };
-    let mut added = 0;
-    for v in &variants {
-        // The script first, so the bundle is saved with its IR.
-        if let Some((h, hash)) = missing_script(to, v) {
-            keep_script(to, v, h, hash, fetch(h, PREFETCH_WAIT));
-        }
-        added += usize::from(put_live(to, v));
-    }
-    log_refreshed(variants.len(), added);
+    let done = r.run(to, list, fetch);
+    debug_assert!(done, "a blocking refresh ends in one run");
 }
 
 /// [`refresh_from`] a step at a time, for a host whose Live reads never
 /// wait (the browser, `live_hle::client::Waits::Poll`): each
 /// [`Refresh::step`] reads with no wait, and a read the server has not
 /// answered yet ([`FetchError::Timeout`]) is asked again at the next step,
-/// until [`LIST_WAIT`] (the list) or [`PREFETCH_WAIT`] (a script) has
+/// until [`LIST_WAIT`] (the list) or [`FILE_WAIT`] (a preset's file) has
 /// passed since it was first asked. The store gets what [`refresh_from`]
 /// would put in it.
 #[derive(Default)]
 pub struct Refresh {
-    /// The list, once Live answered it.
-    variants: Option<Vec<LiveVariant>>,
-    /// The next variant to put in the store.
+    /// The game types to fetch, once Live answered the list.
+    types: Option<Vec<(Sha256, ScriptSummary)>>,
+    /// How many game types the list named, and how many presets left the
+    /// store for the ones it did not.
+    listed: usize,
+    removed: usize,
+    /// The next game type to fetch, the next of its presets, and its
+    /// presets fetched so far.
     next: usize,
+    preset: usize,
+    got: Vec<bundle::Bundle>,
+    /// How many presets the store did not have.
     added: usize,
     /// When the read in flight was first asked.
     asked: Option<timeline::host_clock::Instant>,
+    /// Whether each read waits its budget ([`refresh_from`]).
+    blocking: bool,
 }
 
 impl Refresh {
@@ -224,46 +256,124 @@ impl Refresh {
     pub fn step(
         &mut self,
         to: &Mutex<Store>,
-        list: impl Fn(Duration) -> Result<Vec<LiveVariant>, FetchError>,
-        fetch: impl Fn(&str, Duration) -> Result<Vec<u8>, FetchError>,
+        list: impl Fn(Duration) -> Result<Vec<ScriptSummary>, FetchError>,
+        fetch: impl Fn(&str, Option<&str>, Duration) -> Result<Vec<u8>, FetchError>,
     ) -> bool {
-        let variants = match &self.variants {
-            Some(v) => v.clone(),
-            None => match list(Duration::ZERO) {
-                Ok(v) => {
+        self.run(to, list, fetch)
+    }
+
+    fn run(
+        &mut self,
+        to: &Mutex<Store>,
+        list: impl Fn(Duration) -> Result<Vec<ScriptSummary>, FetchError>,
+        fetch: impl Fn(&str, Option<&str>, Duration) -> Result<Vec<u8>, FetchError>,
+    ) -> bool {
+        if self.types.is_none() {
+            match list(self.wait(LIST_WAIT)) {
+                Ok(listed) => {
                     self.asked = None;
-                    self.variants = Some(v.clone());
-                    v
+                    self.types = Some(self.to_fetch(to, listed));
                 }
                 Err(FetchError::Timeout(_)) if self.waiting(LIST_WAIT) => return false,
                 Err(why) => {
                     let why = self.given_up(why, LIST_WAIT);
-                    logging::info!(target: "game_variants", "no Live variants this time: {why}");
+                    logging::info!(target: "game_variants", "no Live game types this time: {why}");
                     return true;
                 }
-            },
-        };
-        while let Some(v) = variants.get(self.next) {
-            if let Some((h, hash)) = missing_script(to, v) {
-                match fetch(h, Duration::ZERO) {
-                    Err(FetchError::Timeout(_)) if self.waiting(PREFETCH_WAIT) => return false,
+            }
+        }
+        while let Some((h, t)) = self.types.as_ref().and_then(|ts| ts.get(self.next)).cloned() {
+            let mut whole = true;
+            // Each preset, or the game type's own variant when it has none.
+            let names: Vec<Option<String>> = if t.presets.is_empty() {
+                vec![None]
+            } else {
+                t.presets.iter().cloned().map(Some).collect()
+            };
+            while let Some(name) = names.get(self.preset) {
+                let label = match name {
+                    Some(n) => format!("preset {n:?}"),
+                    None => "own variant".to_string(),
+                };
+                match fetch(&t.hash, name.as_deref(), self.wait(FILE_WAIT)) {
+                    Err(FetchError::Timeout(_)) if self.waiting(FILE_WAIT) => return false,
                     got => {
-                        let got = got.map_err(|why| self.given_up(why, PREFETCH_WAIT));
-                        keep_script(to, v, h, hash, got);
+                        let got = got.map_err(|why| self.given_up(why, FILE_WAIT));
+                        self.asked = None;
+                        match got {
+                            Ok(bytes) => match preset_bundle(&bytes, &h) {
+                                Ok(b) => self.got.push(b),
+                                Err(why) => logging::info!(
+                                    target: "game_variants", "{} {label} left out: {why}", t.name
+                                ),
+                            },
+                            Err(FetchError::NotFound) => logging::info!(
+                                target: "game_variants", "{} {label} is gone from Live", t.name
+                            ),
+                            Err(why) => {
+                                logging::info!(
+                                    target: "game_variants",
+                                    "{} {label}: {why}; the game type is fetched again next time",
+                                    t.name
+                                );
+                                whole = false;
+                                break;
+                            }
+                        }
                     }
                 }
+                self.preset += 1;
             }
-            self.asked = None;
-            self.added += usize::from(put_live(to, v));
+            let got = std::mem::take(&mut self.got);
+            if whole {
+                match to.lock().unwrap_or_else(|e| e.into_inner()).put_live(h, t.position, got) {
+                    Ok(added) => self.added += added,
+                    Err(why) => logging::warn!(target: "game_variants", "Live game type {} left out: {why}", t.name),
+                }
+            }
+            self.preset = 0;
             self.next += 1;
         }
-        log_refreshed(variants.len(), self.added);
+        let fetched = self.types.as_ref().map_or(0, Vec::len);
+        logging::info!(
+            target: "game_variants",
+            "{} Live game types of this player, {fetched} fetched: {} presets new in the store, {} gone",
+            self.listed, self.added, self.removed
+        );
         true
     }
 
+    /// The listed game types the store does not hold as listed, after the
+    /// ones not listed left it.
+    fn to_fetch(&mut self, to: &Mutex<Store>, listed: Vec<ScriptSummary>) -> Vec<(Sha256, ScriptSummary)> {
+        self.listed = listed.len();
+        let mut named = Vec::new();
+        for t in listed {
+            match t.hash.parse::<Sha256>() {
+                Ok(h) if live_hle::game_variants::valid_hash(&t.hash) => named.push((h, t)),
+                _ => logging::info!(
+                    target: "game_variants", "Live game type {} left out: {:?} is not a 64-digit hash", t.name, t.hash
+                ),
+            }
+        }
+        let mut s = to.lock().unwrap_or_else(|e| e.into_inner());
+        self.removed = s.keep_live(&named.iter().map(|(h, _)| *h).collect());
+        named.retain(|(h, t)| s.live_position(h) != Some(t.position));
+        named
+    }
+
+    /// What a read waits: its budget for [`refresh_from`], none for a step.
+    fn wait(&self, budget: Duration) -> Duration {
+        if self.blocking { budget } else { Duration::ZERO }
+    }
+
     /// Whether the read in flight may still be waited for, `budget` from
-    /// when it was first asked.
+    /// when it was first asked; never for [`refresh_from`], whose read
+    /// waited its budget.
     fn waiting(&mut self, budget: Duration) -> bool {
+        if self.blocking {
+            return false;
+        }
         let asked = *self.asked.get_or_insert_with(timeline::host_clock::Instant::now);
         asked.elapsed() < budget
     }
@@ -278,89 +388,34 @@ impl Refresh {
     }
 }
 
-/// The script `v` names by full hash, when the store lacks its blob.
-fn missing_script<'v>(to: &Mutex<Store>, v: &'v LiveVariant) -> Option<(&'v str, Sha256)> {
-    let h = v.script_hash.as_deref()?;
-    let hash = h.parse::<Sha256>().ok()?;
-    let mut p = [0; 8];
-    p.copy_from_slice(&hash.0[..8]);
-    let missing = to.lock().unwrap_or_else(|e| e.into_inner()).script(p).is_none();
-    missing.then_some((h, hash))
-}
-
-/// Keeps a fetched script that hashes to `hash`; says why another is not.
-fn keep_script(to: &Mutex<Store>, v: &LiveVariant, h: &str, hash: Sha256, got: Result<Vec<u8>, FetchError>) {
-    match got {
-        Ok(blob) if Sha256::of(&blob) == hash => {
-            if let Err(why) = to.lock().unwrap_or_else(|e| e.into_inner()).save_script(blob) {
-                logging::info!(target: "game_variants", "script {h} not kept: {why}");
-            }
-        }
-        Ok(blob) => logging::info!(
-            target: "game_variants", "Live sent script {h} hashing to {}; not kept",
-            Sha256::of(&blob)
-        ),
-        Err(why) => logging::info!(target: "game_variants", "script {h} of {}: {why}", v.name),
+/// A preset's file as a bundle: a whole format 2 file
+/// (`Bundle::integrity`) carrying game type `h`'s IR.
+fn preset_bundle(bytes: &[u8], h: &Sha256) -> Result<bundle::Bundle, String> {
+    let text = std::str::from_utf8(bytes).map_err(|_| "the file is not UTF-8".to_string())?;
+    let b = variants::portable::read(text).map_err(|e| e.to_string())?;
+    b.integrity().map_err(|e| e.to_string())?;
+    match bundle::script_hash(&b) {
+        Some(got) if got == *h => Ok(b),
+        got => Err(format!("it carries script {got:?}, not the game type's")),
     }
-}
-
-/// Puts `v` in the store; whether it was new.
-fn put_live(to: &Mutex<Store>, v: &LiveVariant) -> bool {
-    match to.lock().unwrap_or_else(|e| e.into_inner()).put_live(v) {
-        Ok(added) => added,
-        Err(why) => {
-            logging::warn!(target: "game_variants", "Live variant {} left out: {why}", v.name);
-            false
-        }
-    }
-}
-
-fn log_refreshed(listed: usize, added: usize) {
-    logging::info!(
-        target: "game_variants", "{listed} Live variants of this player, {added} new in the store"
-    );
 }
 
 /// The blobs the rules runtime can have that are not built in: the
-/// store's, then Live's by the full hash the store names for the record's
-/// prefix (a Live variant's bundle names it). The Live fetch is made with
-/// no guest memory held ([`GameScripts::prefetch`], from the start hook
-/// before the runtime starts); the runtime only reads its outcome
-/// ([`GameScripts::fetched`]), so its start never waits on the network.
+/// store's, by the record's hash prefix. A game variant carries its
+/// script (an imported file, a Live preset, a ported save), so the store
+/// holds the blob of every variant it lists; nothing is fetched by hash.
 pub struct GameScripts {
     pub store: Arc<Mutex<Store>>,
-    pub hle: Option<Arc<live_hle::Hle>>,
-    /// The last prefetch: its prefix and why it has no blob.
-    last: Mutex<Option<([u8; 8], String)>>,
-    /// The fetch (tests pass a fake).
-    fetch: Box<dyn Fn(&str, Duration) -> Result<Vec<u8>, String> + Send + Sync>,
 }
 
 impl GameScripts {
-    /// Over the run's store and Live client.
-    pub fn in_game(hle: Option<Arc<live_hle::Hle>>) -> Self {
-        let h = hle.clone();
-        Self::new(
-            store(),
-            hle,
-            Box::new(move |hash: &str, wait: Duration| match &h {
-                Some(h) => h.fetch_rules_ir(hash, wait).map_err(|e| e.to_string()),
-                None => Err("this machine has no Live client".into()),
-            }),
-        )
+    /// Over the run's store.
+    pub fn in_game() -> Self {
+        Self::new(store())
     }
 
-    pub fn new(
-        store: Arc<Mutex<Store>>,
-        hle: Option<Arc<live_hle::Hle>>,
-        fetch: Box<dyn Fn(&str, Duration) -> Result<Vec<u8>, String> + Send + Sync>,
-    ) -> Self {
-        Self {
-            store,
-            hle,
-            last: Mutex::new(None),
-            fetch,
-        }
+    pub fn new(store: Arc<Mutex<Store>>) -> Self {
+        Self { store }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Store> {
@@ -372,54 +427,15 @@ impl GameScripts {
         self.lock().script(prefix).map(<[u8]>::to_vec)
     }
 
-    /// Fetches the blob for `prefix` from Live into the store, waiting at
-    /// most `wait`, unless the store has it. Call with no guest memory
-    /// held. A failure is kept, by name, for [`GameScripts::fetched`].
-    pub fn prefetch(&self, prefix: [u8; 8], wait: Duration) {
-        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        if self.local(prefix).is_some() {
-            return;
-        }
-        let why = match self.fetch_into_store(prefix, wait) {
-            Ok(()) => return,
-            Err(why) => why,
-        };
-        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some((prefix, why));
-    }
-
-    fn fetch_into_store(&self, prefix: [u8; 8], wait: Duration) -> Result<(), String> {
-        let hash = self.lock().full_hash(prefix).ok_or_else(|| {
+    /// The runtime's fetch: the store's blob, else why there is none.
+    /// Never waits.
+    pub fn fetched(&self, prefix: [u8; 8]) -> Result<Vec<u8>, String> {
+        self.local(prefix).ok_or_else(|| {
             format!(
-                "no built-in script and no game variant on this machine has hash prefix {}, so its full hash is not known",
+                "no built-in script and no game variant on this machine has hash prefix {}",
                 hex(&prefix)
             )
-        })?;
-        let h = hash.to_string();
-        let blob =
-            (self.fetch)(&h, wait).map_err(|e| format!("fetching script {h} from Live: {e}"))?;
-        let got = Sha256::of(&blob);
-        if got != hash {
-            return Err(format!("the blob Live sent for script {h} hashes to {got}"));
-        }
-        self.lock()
-            .save_script(blob)
-            .map(|_| ())
-            .map_err(|e| format!("keeping script {h}: {e}"))
-    }
-
-    /// The runtime's fetch: the store's blob after a prefetch, else the
-    /// prefetch's refusal. Never waits.
-    pub fn fetched(&self, prefix: [u8; 8]) -> Result<Vec<u8>, String> {
-        if let Some(blob) = self.local(prefix) {
-            return Ok(blob);
-        }
-        match &*self.last.lock().unwrap_or_else(|e| e.into_inner()) {
-            Some((p, why)) if *p == prefix => Err(why.clone()),
-            _ => Err(format!(
-                "no built-in script and no game variant on this machine has hash prefix {}, and this machine did not fetch it (a guest does not)",
-                hex(&prefix)
-            )),
-        }
+        })
     }
 }
 
@@ -463,7 +479,7 @@ impl hooks::Feature for StartHook {
             // either order is right; this one names it.
             .after_feature("h1-scope-zoom");
         // The listing the guest's list entries name goes with the guest
-        // memory. The store is files on disk and the Live refresh adds to
+        // memory. The store is files on disk and the Live refresh changes
         // it; neither is the machine's, and a load does not rewind them.
         b.snapshot(hooks::SnapshotPolicy::section(inject::save_listed, |bytes, _| {
             inject::load_listed(bytes)

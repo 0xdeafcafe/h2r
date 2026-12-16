@@ -1083,7 +1083,7 @@ fn h3_draws(
             }
         };
         let group = usize::from(aux_for(native.flags, view).is_some());
-        out[group].1.push(h3_render::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours, functions: native.functions, scene_rows: Some(native.scene_rows) });
+        out[group].1.push(h3_render::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours, functions: native.functions, scene_rows: Some(native.scene_rows), sphere: None });
         admissions.push(Admission::Submitted);
     }
     note_admissions("halo3", &admissions);
@@ -1118,7 +1118,7 @@ impl FirstPersonPass {
         }
         let view = ViewInputs { size: target.size, ..*request };
         let accumulation = crate::native_objects_glue::texaccum_level(target, self.texaccum)?;
-        let draws = lit.draws(
+        let draws = lit.draws_with_view(
             &target.device,
             &target.queue,
             &target.uploads,
@@ -1129,6 +1129,7 @@ impl FirstPersonPass {
             crate::native_world_glue::projection_factor(),
             &self.draws,
             accumulation,
+            None, None, None, native_render::surface_fog::first_person(target.lighting), None, false,
         )?;
         Ok(draws)
     }

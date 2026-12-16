@@ -72,6 +72,11 @@ pub fn display_name(name: &str) -> String {
 
 /// The same filing rule as the lobby's Change Rules list.
 pub fn listed(variant: GameVariant) -> Option<Listed> {
+    // Pause schedules a new round on the current host. Incursion needs
+    // the pregame lobby's private host handoff instead.
+    if crate::incursion_menu::is_incursion(&variant) {
+        return None;
+    }
     let name = variant.name();
     let ty = community_variants::filed_type(&name, variant.ext_block(), variant.game_type())?;
     let group = match Row::of_type(ty) {

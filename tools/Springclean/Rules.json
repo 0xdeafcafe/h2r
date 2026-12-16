@@ -1,0 +1,56 @@
+{
+  "thresholds": { "entries": 1000, "bytes": 1000000000, "staleBytes": 100000000, "staleDays": 30 },
+  "signals": {
+    "directories": { "cache":"Cache", "caches":"Cache", "code cache":"Code cache", "gpucache":"Graphics cache", "scratch":"Scratch files", "tmp":"Temporary files", "temp":"Temporary files", "previews":"Previews" },
+    "files": { "History":"Browser history", "History.db":"Browser history", "places.sqlite":"Browser history and bookmarks" }
+  },
+  "settings": [
+    { "file": "$GOENV", "keys": ["GOCACHE","GOMODCACHE","GOPATH","GOTMPDIR"] }
+  ],
+  "defaults": [
+    ["GOENV","~/Library/Application Support/go/env"],
+    ["GOPATH","~/go"], ["GOCACHE","~/Library/Caches/go-build"], ["GOMODCACHE","$GOPATH/pkg/mod"],
+    ["CARGO_HOME","~/.cargo"], ["RUSTUP_HOME","~/.rustup"]
+  ],
+  "outputConfig": {
+    "home": "$CARGO_HOME", "directory": ".cargo", "files": ["config","config.toml"],
+    "section": "build", "key": "target-dir", "marker": ".rustc_info.json"
+  },
+  "roots": [
+    { "paths":["$CARGO_TARGET_DIR","$CARGO_BUILD_TARGET_DIR"], "area":"Workspaces", "kind":"Build output", "markers":[".rustc_info.json"] },
+    { "paths":["$SCCACHE_DIR","$KACHE_DIR","$builds/kache"], "area":"Caches" },
+    { "paths":["$builds/targets"], "area":"Workspaces", "mode":"buckets", "kind":"Build output", "markers":[".rustc_info.json","CACHEDIR.TAG"] },
+    { "paths":["$GOCACHE","$GOMODCACHE","$GOPATH/pkg/sumdb"], "area":"Caches", "kind":"Cache", "suffixes":["/go-build","/pkg/mod","/pkg/sumdb"] },
+    { "paths":["$GOTMPDIR","$temp","$sharedTemp"], "area":"Temporary files", "mode":"children" },
+    { "paths":["$CARGO_HOME/registry","$CARGO_HOME/git","$RUSTUP_HOME/downloads","$RUSTUP_HOME/tmp"], "area":"Caches", "mode":"children", "kind":"Cache" },
+    { "paths":["$RUSTUP_HOME/toolchains","$CARGO_HOME","$RUSTUP_HOME"], "area":"Hidden files", "mode":"children" },
+    { "paths":["~/.config/rush","~/.rush","~/.claude","~/.codex","~/.cursor","~/.ollama","~/.lmstudio","~/.gemini","~/.aider","~/.copilot","~/.continue","~/.windsurf","~/.opencode","~/.local/share/claude","~/.local/share/opencode"], "area":"Hidden files", "mode":"children", "exclude":[".quotas-*","signin-*"] },
+    { "paths":["~/Library/Caches","~/.cache","~/Library/Logs"], "area":"Caches", "mode":"children", "kind":"Cache" },
+    { "paths":["~/Library/Application Support"], "area":"Application Support", "mode":"children" },
+    { "paths":["~/Library/Developer/Xcode/DerivedData"], "area":"Workspaces", "mode":"children", "kind":"Build output" },
+    { "paths":["~/Library/Developer/Xcode/Archives","~/Library/Developer/Xcode","~/Library/Developer","~/Library/Containers","~/Library/Group Containers","~/Library/HTTPStorages","~/Library/WebKit","~/Library/Saved Application State"], "area":"Library", "mode":"children" },
+    { "paths":["~/Library"], "area":"Library", "mode":"children", "exclude":["Mail","Messages","Keychains","Mobile Documents","CloudStorage","Calendars","Accounts","Cookies","Address Book","Photos","PersonalizationPortrait","Suggestions","Metadata","Daemon Containers"] },
+    { "paths":["~/.config","~/.local/share","~/.local"], "area":"Hidden files", "mode":"children" },
+    { "paths":["~/.Trash"], "area":"Trash", "label":"Trash" },
+    { "paths":["~"], "area":"Hidden files", "mode":"children", "only":[".*"], "exclude":[".ssh",".gnupg",".aws",".netrc",".git-credentials",".Trash"] },
+    { "paths":["~"], "area":"Home folders", "mode":"children", "exclude":[".*","Applications","Library","Public","go","iCloud Drive"] }
+  ],
+  "matches": [
+    { "paths":["*/.codex/cache","*/.claude/cache","*/.cursor/cache","*/.claude/paste-cache"], "area":"Caches", "kind":"Cache" },
+    { "names":["kache","sccache","cargo","rustup","*ollama*","*huggingface*"], "protect":true },
+    { "names":["*Photoshop*","*Lightroom*","Adobe"], "label":"Photo and design data", "protect":true },
+    { "paths":["*/Application Support/Firefox","*/Application Support/*Chrom*","*/Application Support/*Brave*","*/Application Support/*Edge","*/Library/Safari"], "label":"Browser data", "protect":true },
+    { "names":["rush","*com.rush.*"], "protect":true },
+    { "paths":["*/rush/tmp","*/rush/systmp"], "label":"Session scratch", "protect":true },
+    { "paths":["*/rush/keep"], "label":"Saved results", "protect":true }
+  ],
+  "workspaceRoots":["Source","Sources","Projects","Developer","Code","Workspace","Workspaces","Repos","src","dev","go/src","Documents/GitHub"],
+  "skip":[".git",".svn",".hg",".Trash",".idea","vendor",".venv"],
+  "outputs":[
+    { "names":["target"], "kind":"Build output", "markers":[".rustc_info.json","../Cargo.toml"] },
+    { "names":["node_modules",".build",".next",".turbo",".parcel-cache","go-build"], "kind":"Build output" },
+    { "names":["dist","build",".gradle"], "kind":"Inspect only" },
+    { "names":["worktrees"], "parents":[".claude",".codex",".cursor"], "kind":"Inspect only", "split":true }
+  ],
+  "protectedTrees": { ".cargo":["registry","git"], ".rustup":["downloads","tmp"] }
+}

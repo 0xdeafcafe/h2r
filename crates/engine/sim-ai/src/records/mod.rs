@@ -43,7 +43,7 @@ pub use flock::Flock;
 pub use flock_globals::FlockGlobals;
 pub use joint::Joint;
 pub use path_refs::PathRefs;
-pub use player_slots::{PlayerSlot, PlayerSlots, SLOTS as PLAYER_SLOTS};
+pub use player_slots::{PlayerSlot, PlayerSlots, SLOTS as GUEST_PLAYER_SLOTS};
 pub use prop::Prop;
 pub use prop_ref::PropRef;
 pub use recorded_animation::RecordedAnimation;

@@ -83,7 +83,7 @@ tag points into stay at their old addresses in unowned metadata.
 The builder interns string names through `FixupKind::StringId` and
 preserves the map's existing string indices.
 
-**Choose Rules** (`game_engine_category_listing.yaml`, `game_engine_category_listing_lobby.yaml`). The game type lists of Settings, Game Variants (screen 60) and Game Setup's Change Rules (screen 207) show ten rows, not the disc's nine: retail's seven game types and ours ([community-gametypes.md](../../formats/variants/community-gametypes.md#tweakers)), so none is off the bottom.
+**Choose Rules** (`game_engine_category_listing.yaml`, `game_engine_category_listing_lobby.yaml`). The game type lists of Settings, Game Variants (screen 60) and Game Setup's Change Rules (screen 207) show eleven rows: retail's seven game types and ours ([community-gametypes.md](../../formats/variants/community-gametypes.md#tweakers)), so none is off the bottom.
 
 **The lobby's mode prompt** (`pregame_lobby.yaml`). On pane 0 of the pregame lobby, a copy of text block 10 becomes block 48 at `[95, -260, 75, 70]`, block 0 moves to `[135, -258, 95, 45]`, and block 48's string is `lobby_mode_change`. The lobby code finds block 48 by its place and index and fills it with the X glyph and "Change Game Mode" for the party leader ([party-lobby.md](party-lobby.md)).
 

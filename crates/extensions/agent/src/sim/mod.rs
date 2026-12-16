@@ -256,6 +256,7 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
     add(method::MAP_CACHE, Access::Read, Sim::map_cache);
     add(method::AUDIO_PLAY, Access::Act, Sim::audio_play);
     add(method::OBJECT_ANIMATE, Access::Act, Sim::object_animate);
+    add(method::UNIT_ENTER, Access::Act, Sim::unit_enter);
     add(method::RECORDING_PLAY, Access::Act, Sim::recording_play);
     add(method::OBJECTS, Access::Read, Sim::objects_method);
     add(method::EVENTS, Access::Read, Sim::events_method);
@@ -664,15 +665,16 @@ impl Sim {
         ctx.with_guest(|m| map_cache::read(m))
     }
 
-    /// `sim.bsps {}`: the loaded and active structure BSP and how many the
-    /// scenario has.
+    /// `sim.bsps {}`: the loaded and active structure BSP, how many the
+    /// scenario has, and the BSP of a switch the game has not serviced yet.
     fn bsps(&mut self, _v: Value, ctx: &mut GameCtx<'_>) -> R {
         let now = ctx.with_guest(|m| bsp::read(m))?;
-        Ok(json!({ "loaded": now.loaded, "active": now.active, "count": now.count }))
+        Ok(json!({ "loaded": now.loaded, "active": now.active, "count": now.count, "pending": now.pending }))
     }
 
-    /// `sim.bsp.switch {bsp}`: HaloScript's `switch_bsp`, by the script's
-    /// own request ([`bsp`]). Answered once the game has switched.
+    /// `sim.bsp.switch {bsp, queue?}`: HaloScript's `switch_bsp`, by the
+    /// script's own request ([`bsp`]). Answered once the game has switched,
+    /// or with `queue` as soon as the request is stored.
     fn bsp_switch(&mut self, v: Value, ctx: &mut GameCtx<'_>) -> R {
         let p: BspSwitchParams = params(v)?;
         let session = self.host_write(ctx)?;
@@ -688,6 +690,11 @@ impl Sim {
         let session = serde_json::to_value(session).expect("serialises");
         if from == to as i16 {
             return Ok(json!({ "from": from, "to": to, "session": session }));
+        }
+        if p.queue {
+            // Answered now, so the caller's link is not held through the
+            // load: `sim.bsps` says when the game has switched.
+            return Ok(json!({ "from": from, "to": to, "queued": true, "session": session }));
         }
         ctx.defer(
             SWITCH_TICKS,
@@ -824,6 +831,45 @@ impl Sim {
                     made["object"] = json!(id.to_string());
                     made["session"] = session.clone();
                     made
+                }))
+            }),
+        );
+        Ok(Value::Null)
+    }
+
+    /// `sim.unit.enter`: queue the guest's seat entry for a unit and a
+    /// vehicle. Host only: the unit's parent is simulation state.
+    fn unit_enter(&mut self, v: Value, ctx: &mut GameCtx<'_>) -> R {
+        let p: wire::UnitEnterParams = params(v)?;
+        let vehicle = edits::object_id(&p.vehicle)?;
+        if vehicle.kind != agent_proto::Kind::Vehicle {
+            return Err(invalid(format!("{}: a vehicle.<8 hex digits>", p.vehicle)));
+        }
+        let unit_id = ObjectId::parse(&p.unit)
+            .ok_or_else(|| invalid("unit must be player.<n> or <kind>.<8 hex digits>"))?;
+        let session = self.host_write(ctx)?;
+        let q = self.calls()?;
+        let seat = match &p.seat {
+            Some(name) => Some(self.tags.as_mut().and_then(|tags| tags.string_id(name)).ok_or_else(
+                || invalid(format!("loaded map has no unique string ID for {name:?}")),
+            )?),
+            None => None,
+        };
+        let unit = if unit_id.kind == agent_proto::Kind::Player {
+            ctx.with_guest(|m| state::unit_handle(m, unit_id.key))?
+        } else {
+            unit_id.key
+        };
+        let ticket = calls::submit(&q, Call::UnitEnter { unit, vehicle: vehicle.key, seat })
+            .map_err(unavailable)?;
+        let session = serde_json::to_value(session).expect("serialises");
+        ctx.defer(
+            CALL_TICKS,
+            Box::new(move |_: &mut GameCtx<'_>| {
+                let out = ticket.outcome()?;
+                Some(out.map(|mut seated| {
+                    seated["session"] = session.clone();
+                    seated
                 }))
             }),
         );

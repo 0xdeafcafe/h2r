@@ -364,7 +364,13 @@ pub fn sun_on_spin(bodies: &[Placed], tag: [f32; 3], hours: f32) -> Option<[f32;
     spin_of(bodies).map(|s| {
         let angle = spin_angle(Some(hours));
         let noon = noon_sun(&s, tag);
-        let turned = unit(rotate(noon, s.axis, angle));
+        // The day turns about the axis taken on the tag sun's side, as
+        // `day_cycle::World::ring` turns about its axis at the tag's yaw: a
+        // band's axis has no sign of its own, and one read pointing away from
+        // the tag turned this sun backwards, against the world's, the two
+        // passing each other at noon.
+        let axis = if dot(tag, s.axis) < 0.0 { scale(s.axis, -1.0) } else { s.axis };
+        let turned = unit(rotate(noon, axis, angle));
         let tag = unit(tag);
         let k = cross(noon, tag);
         let sin = dot(k, k).sqrt();
@@ -913,9 +919,10 @@ pub fn names_stars(shader: &str) -> bool {
 /// once the dome has given way to the air (`SkyTint::dome` 0, the sun well
 /// under the horizon): the air's own in-scatter is the glow round the sun,
 /// and the painted one would stay a faint halo at the tag sun's heading
-/// all night.
+/// all night. Read by the sky's planning, so by its tint
+/// ([`crate::sky_compose::plan_tint`]), not the walk's notes alone.
 pub fn painted_sun_off() -> bool {
-    crate::day_cycle::sky_3d() && crate::atmosphere::noted_tint().is_some_and(|t| t.dome <= 0.0)
+    crate::day_cycle::sky_3d() && crate::sky_compose::plan_tint().is_some_and(|t| t.dome <= 0.0)
 }
 
 /// Each body in force's kind and source part (its shader's tag name), in
@@ -1210,6 +1217,8 @@ mod tests {
     /// wide, the planet and moon at their true radii and as far as their
     /// painted sizes put them.
     #[test]
+    // The expected width (0.318), kept as written, not 1/pi.
+    #[allow(clippy::approx_constant)]
     fn the_bodies_are_placed_to_scale() {
         let r = ring();
         assert_eq!((r.radius, r.centre), (5.0, [0.0, 0.0, 5.0]));
@@ -1316,6 +1325,27 @@ mod tests {
         assert!(angle(ten, rotate(flat, bodies[0].axis, spin_angle(Some(10.5)))) > 0.05, "pulled between");
         // Midnight: the sun under the floor, straight through the ring's centre.
         assert!(sun_on_spin(&bodies, tag, 0.0).unwrap()[2] < -0.9);
+    }
+
+    /// The day turns the sun the world's way whichever way the ring's axis was
+    /// read: a band's axis pointing away from the tag's sun turned the 3D sky's
+    /// sun backwards against `day_cycle::World::sun_at`, the two passing each
+    /// other at noon.
+    #[test]
+    fn the_spin_turns_the_worlds_way_whichever_way_the_rings_axis_points() {
+        let off = sky_light::sky3d::SUN_OFF_PLANE_DEGREES;
+        let tag = unit([0.2, 0.0, 1.0]);
+        let world = crate::day_cycle::World { axis: Some(0.0), tilt: Some(off), ..crate::day_cycle::World::of_kind(crate::day_cycle::Kind::Ring) };
+        let read = ring();
+        let flipped = Placed { axis: scale(read.axis, -1.0), ..read };
+        assert!(dot(tag, flipped.axis) < 0.0, "the flipped band's axis points away from the tag's sun");
+        for h in [6.5f32, 9.0, 15.0, 17.5] {
+            let (want, _) = world.sun_at(tag, h);
+            for bodies in [vec![read], vec![flipped]] {
+                let sun = sun_on_spin(&bodies, tag, h).unwrap();
+                assert!(angle(sun, want) < 0.05, "{h}: {sun:?} the world's {want:?} (axis {:?})", bodies[0].axis);
+            }
+        }
     }
 
     /// The sun's orbit: whatever the tag's sun and however the ring lies,
@@ -1855,7 +1885,7 @@ mod tests {
         // Across the planet near that point: a band of shade, lit both sides.
         let to_band = |d: [f32; 3]| -> Option<bool> {
             let (i, t, lit) = seen(&bodies, d, to_sun)?;
-            (i == 1).then_some(lit == 0.0).map(|dark| {
+            (i == 1).then_some(lit == 0.0).inspect(|&dark| {
                 // f64: the sun ray from the seen point against the band.
                 let p: [f64; 3] = scale(d, t).map(f64::from);
                 let s: [f64; 3] = to_sun.map(f64::from);
@@ -1865,7 +1895,6 @@ mod tests {
                 let through = disc >= 0.0
                     && [(-bq - disc.sqrt()) / a, (-bq + disc.sqrt()) / a].iter().any(|&t| t > 0.01 && (p[0] + t * s[0]).abs() < 0.159);
                 assert_eq!(dark, through, "sample {d:?}: shader mirror {dark}, f64 {through}");
-                dark
             })
         };
         let aim = unit(x);

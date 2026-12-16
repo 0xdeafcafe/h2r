@@ -1,4 +1,5 @@
-//! The New picture window (docs/apps/studio/new-asset.md): Content > New
+//! The New picture page (docs/apps/studio/new-asset.md; a page of the
+//! strip, docs/apps/studio/frame.md, "Tool pages"): Content > New
 //! picture..., File and the command bar open it. Pick what to make, say what it shows, choose a size, an
 //! art brief and the package, press **Make picture**; the picture is
 //! previewed (a texture tiled twice over, to see its seams), **Keep** puts
@@ -33,7 +34,6 @@ const ROWS: usize = 12;
 /// How often the briefs are listed again.
 const LIST_EVERY: Duration = Duration::from_secs(2);
 
-const POPUP: &str = "New picture###new-asset";
 const BRIEF_POPUP: &str = "Art brief###new-asset-brief-dialog";
 
 /// What the window holds besides the app's fields: the preview on the GPU,
@@ -94,14 +94,13 @@ impl Pictures {
     }
 }
 
-pub fn window(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
-    let mut open = app.new_asset.form.open;
-    controls::dialog(ui, POPUP, &mut open, [492.0, 560.0], [620.0, 820.0], || {
-        app.imagegen.poll();
-        body(ui, app, st, gpu);
-        !app.new_asset.form.open
-    });
-    app.new_asset.form.open = open;
+/// The New picture page's body (`LinkPage::NewPicture`,
+/// docs/apps/studio/frame.md, "Tool pages"), open while
+/// `app.new_asset.form.open` is (the agent's `asset.new.open` sets it too).
+/// Cancel and Keep turn the switch off, which closes the page.
+pub fn page(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
+    app.imagegen.poll();
+    body(ui, app, st, gpu);
 }
 
 /// The fields' width in this window.
@@ -137,7 +136,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
             super::codex_menu::section(ui, app);
         }
     } else if provider == "claude" {
-        ui.text_wrapped("Claude draws vector shapes. Studio renders them to PNG.");
+        ui.text_wrapped("Claude draws vector shapes. ick renders them to PNG.");
     }
 
     theme::section(ui, "What to make");
@@ -322,7 +321,7 @@ fn result(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>, off: Opt
     match r["state"].as_str() {
         Some("running") => {
             let seconds = r["seconds"].as_u64().unwrap_or(0);
-            let source = r["source"].as_str().unwrap_or("Studio");
+            let source = r["source"].as_str().unwrap_or("ick");
             controls::readout(ui, &format!("Drawing with {source} · {seconds} s"), None);
         }
         Some("failed") => {

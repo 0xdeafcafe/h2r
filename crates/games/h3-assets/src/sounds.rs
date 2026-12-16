@@ -24,7 +24,7 @@ use h1_assets::sounds::looping::{Detail, Looping, SNDE_LEN, Track};
 use h1_store::key::Game;
 use h1_store::{Built, Inputs, InputsHash, Outcome, Refs};
 use h3_map::resource::{MapSet, Play, Zone};
-use h3_map::sound::{Gestalt, Permutation, Sound, XMA2, samples};
+use h3_map::sound::{Chunk, Gestalt, Permutation, Sound, XMA2, available_samples};
 use h3_map::tag::{Struct, Tag, TagRef};
 use h3_map::{FourCc, H3Map, TagId};
 use map::FourCC;
@@ -37,6 +37,14 @@ use crate::{Error, Result};
 /// ADPCM frames per block: a permutation whose length is not a multiple
 /// is padded to one by the encoder.
 pub const BLOCK_FRAMES: usize = 64;
+
+/// Raised when a converted sound's bytes change for the same source sound:
+/// this module's conversion, the XMA2 decoder (`xma`), the ADPCM encoder
+/// (`audio::adpcm`), the payload (`h1_assets::sounds`) or the tag layout
+/// (`h1_store::Built`). The import's sound memo keys on it, not on the
+/// import's converter version, so a sound met again is not decoded again
+/// (docs/games/h3/import.md, "Sound and bitmap memos").
+pub const OUTPUT_VERSION: u32 = 1;
 
 const SND: FourCC = FourCC(*b"snd!");
 const LSND: FourCC = FourCC(*b"lsnd");
@@ -278,6 +286,24 @@ pub fn convert(
     s: &Sound,
     mut bytes_of: impl FnMut(&Permutation) -> Result<Vec<u8>>,
 ) -> Result<SoundOut> {
+    // The campaign Grunt jump has a segment, but every permutation
+    // explicitly names a null chunk. There are no take boundaries to
+    // read. Do not infer them from the segment or skip a partial table.
+    if s.codec.compression == 1
+        && s.max_play_time == 0
+        && !s.ranges.is_empty()
+        && s.ranges.iter().all(|r| {
+            !r.permutations.is_empty()
+                && r.permutations.iter().all(|p| {
+                    p.sample_size == 0
+                        && matches!(p.chunks.as_slice(), [Chunk {
+                            offset: u32::MAX, size: 0, flags: 0, buffer_start: 0, buffer_end: 0,
+                        }])
+                })
+        })
+    {
+        return Err(Error::EmptySound("all Xbox ADPCM takes have null chunks and zero samples".into()));
+    }
     if s.codec.compression != XMA2 {
         return Err(Error::Unsupported(format!(
             "{}: compression {} (only XMA2, 7, decodes)",
@@ -788,8 +814,12 @@ impl SoundSource {
         let key = key(SND, &name)?;
         let tag = set.main.read_typed(id)?;
         let sound = gestalt.sound(&set.main, &tag, &name)?;
-        let resource = samples(set, zone, play, id, &sound)
-            .map_err(|e| Error::Invalid(format!("{name}: its samples: {e}")))?;
+        let resource = available_samples(set, zone, play, id, &sound)
+            .map_err(|e| Error::Invalid(format!("{name}: its samples: {e}")))?
+            .ok_or_else(|| Error::EmptySound(format!(
+                "empty resource {}, no populated entry in the disc index",
+                sound.resource & 0xffff
+            )))?;
         Ok(Self { key, sound, resource })
     }
 
@@ -833,7 +863,13 @@ impl PreparedSound {
     /// The output identity used by `Store::put_built`, including the
     /// payload's digest. A memo hit can repeat its normal store decision.
     pub fn stored_inputs(&self, converter: u32) -> InputsHash {
-        Inputs::new(converter).source(&tags::repo::format::encode(&self.built.tag)).finish()
+        Inputs::new(converter).source(&self.encoded()).finish()
+    }
+
+    /// The tag's bytes as the store keeps them (what [`Self::stored_inputs`]
+    /// hashes).
+    pub fn encoded(&self) -> Vec<u8> {
+        tags::repo::format::encode(&self.built.tag)
     }
 
     /// Put the tag and report the sink's actual outcome, including variants.

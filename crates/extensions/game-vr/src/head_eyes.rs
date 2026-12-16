@@ -31,7 +31,7 @@
 //! logged line, `head eyes: direct VideoToolbox unavailable`.
 
 pub mod hud_tiles;
-#[cfg(any(feature = "head-eyes", test))]
+#[cfg(any(all(feature = "head-eyes", target_os = "macos"), test))]
 mod hevc_units;
 #[cfg(feature = "head-eyes")]
 mod packet_pipe;
@@ -197,7 +197,10 @@ pub fn landing(ten_bit: bool) -> Option<(Box<dyn gfx::readback::RowSink>, Slot)>
         Some((Box::new(Landing { lender, slot: slot.clone(), ten_bit, lent: None }), slot))
     }
     #[cfg(not(all(feature = "head-eyes", target_os = "macos")))]
-    None
+    {
+        let _ = ten_bit;
+        None
+    }
 }
 
 /// Whether the next frame's readback should ask for NV12: the
@@ -301,7 +304,6 @@ static LTR_ACKS: Mutex<Vec<i64>> = Mutex::new(Vec::new());
 static LTR_ON: AtomicBool = AtomicBool::new(false);
 /// Frame ids of the frames submitted as a refresh, oldest first: their
 /// units carry `refresh`.
-#[cfg(any(feature = "head-eyes", test))]
 static REFRESH_IDS: Mutex<VecDeque<u64>> = Mutex::new(VecDeque::new());
 
 /// The headset decoded the unit that carried `token`.
@@ -322,7 +324,6 @@ pub fn ltr_on() -> bool {
 
 /// The ring's ceiling, in encoded bytes. A client slower than the
 /// encoder loses the front: a live stream is worth fresh over whole.
-#[cfg(any(feature = "head-eyes", test))]
 const CAP: usize = 8 * 1024 * 1024;
 
 /// The most units the ring holds for a client before it jumps to the
@@ -331,7 +332,6 @@ const CAP: usize = 8 * 1024 * 1024;
 /// frames before it are superseded; without B-frames nothing after the
 /// key refers to them). A ring with no key unit in it keeps everything,
 /// since dropping a delta frame breaks the picture until the next key.
-#[cfg(any(feature = "head-eyes", test))]
 const BACKLOG: usize = 6;
 
 /// The ring, and how many encoded bytes it holds. The newest key access
@@ -351,7 +351,6 @@ static RING: Mutex<Ring> = Mutex::new(Ring {
 });
 static RING_ADDED: Condvar = Condvar::new();
 /// The next entry's `seq`.
-#[cfg(any(feature = "head-eyes", test))]
 static SEQ: AtomicU64 = AtomicU64::new(1);
 /// The `/eyes` connections on the stream.
 static CLIENTS: AtomicUsize = AtomicUsize::new(0);
@@ -489,7 +488,7 @@ fn register_probes() {
 /// Counts one `/eyes` connection out; stops at zero, so an extra
 /// detach for a connection that never attached does not go negative.
 pub fn detach() {
-    let before = CLIENTS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
+    let before = CLIENTS.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1));
     // The last client gone: the encoder thread ends its sidecar and
     // session, which would otherwise hold the pool's pictures, the
     // sidecar's process and its pipes until the process ends.
@@ -505,7 +504,6 @@ pub fn detach() {
 /// unit are bounded this way: a unit the encoder drops or a session that
 /// fails never answers its entry, and without a bound the queue grew a
 /// frame at a time for the rest of the stream. Returns how many it dropped.
-#[cfg(any(feature = "head-eyes", test))]
 fn push_capped<T>(queue: &mut VecDeque<T>, item: T, cap: usize) -> usize {
     let mut dropped = 0;
     while queue.len() >= cap.max(1) {
@@ -776,7 +774,6 @@ pub fn profile() -> Profile {
 /// A feed gap that ends the sidecar: the next frame starts a fresh
 /// one, whose first access unit is an IDR, so a decoder that lost
 /// frames across the gap recovers at once.
-#[cfg(feature = "head-eyes")]
 const GAP: Duration = Duration::from_millis(250);
 
 static FRAME_ID: AtomicU64 = AtomicU64::new(1);
@@ -857,7 +854,6 @@ fn take_hud() -> Option<Vec<u8>> {
 #[derive(Default)]
 struct HudStream {
     held: VecDeque<(u64, Vec<u8>)>,
-    #[cfg(any(feature = "head-eyes", test))]
     tiles: hud_tiles::Tiles,
 }
 
@@ -876,7 +872,6 @@ impl HudStream {
 
     /// The HUD SEI payload for the unit of `record`'s frame, if it has one
     /// to send; a frame with no HUD layer resets the stream's tiles.
-    #[cfg(any(feature = "head-eyes", test))]
     fn payload(&mut self, record: &crate::render_record::RenderRecord, key: bool) -> Option<Vec<u8>> {
         if !record.hud {
             self.tiles.forget();
@@ -897,7 +892,6 @@ impl HudStream {
 
 static HUD: Mutex<HudStream> = Mutex::new(HudStream {
     held: VecDeque::new(),
-    #[cfg(any(feature = "head-eyes", test))]
     tiles: hud_tiles::Tiles::new(),
 });
 
@@ -1078,7 +1072,6 @@ mod latency {
     const DONE_KEPT: usize = 512;
 
     /// Frames in flight now.
-    #[cfg(feature = "head-eyes")]
     pub fn stages() -> usize {
         STAGES.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
@@ -1154,7 +1147,6 @@ mod latency {
     }
 
     /// The last window's timing, aged to now; empty before the first.
-    #[cfg(feature = "head-eyes")]
     pub fn timing() -> VrStreamTiming {
         match TIMING.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             Some((at, timing)) => VrStreamTiming { window_age_ms: Some(at.elapsed().as_millis() as u64), ..timing.clone() },
@@ -1193,7 +1185,8 @@ mod latency {
     /// The encoder thread is about to hand the frame to the encoder:
     /// `fed` to here is the wait in the inbox and behind the thread's
     /// previous frame, here to `encoded` the encoder's own work.
-    #[cfg(feature = "head-eyes")]
+    // Called by the macOS VideoToolbox session only.
+    #[cfg_attr(not(all(feature = "head-eyes", target_os = "macos")), allow(dead_code))]
     pub fn submitted(frame: u64) {
         let now = Instant::now();
         let mut stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
@@ -1203,7 +1196,6 @@ mod latency {
     }
 
     /// The frame's unit left the encoder.
-    #[cfg(any(feature = "head-eyes", test))]
     pub fn encoded(frame: u64) {
         let now = Instant::now();
         let mut stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
@@ -1521,13 +1513,11 @@ pub fn selftest() -> String {
 /// pinned one, and a ring holding more than [`BACKLOG`] units jumps to
 /// its newest key unit: a client that cannot keep up gets the live edge
 /// whole rather than the old frames first.
-#[cfg(any(feature = "head-eyes", test))]
 fn push_as(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64) {
     push_unit(bytes, codec, encoder_epoch, UnitMeta::default());
 }
 
 /// [`push_as`] with what the in-process session knows of the unit.
-#[cfg(any(feature = "head-eyes", test))]
 fn push_unit(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64, meta: UnitMeta) {
     if bytes.is_empty() {
         return;
@@ -1592,14 +1582,12 @@ fn push_unit(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64, meta: UnitMeta) {
 /// Whether Annex-B bytes carry a random access point: a sequence
 /// parameter set (H.264 7, HEVC the VPS and SPS 32, 33) or an IDR slice
 /// behind a start code.
-#[cfg(any(feature = "head-eyes", test))]
 fn carries_key(bytes: &[u8], codec: Codec) -> bool {
     picture_kind(bytes, codec).0
 }
 
 /// Random access marker and actual IDR picture, respectively. Accept
 /// both three- and four-byte Annex-B start codes.
-#[cfg(any(feature = "head-eyes", test))]
 fn picture_kind(bytes: &[u8], codec: Codec) -> (bool, bool) {
     let mut key = false;
     for header in bytes.windows(4).filter(|w| w[..3] == [0, 0, 1]) {
@@ -1627,7 +1615,7 @@ fn has_slice(bytes: &[u8], codec: Codec) -> bool {
 /// A stand-in for the encoder thread, for the stream's tests: one HEVC unit
 /// a call, a key (VPS and IDR) when a key was requested or the epoch moved
 /// since its last unit, a delta otherwise, tagged with the epoch in force.
-#[cfg(test)]
+#[cfg(all(test, feature = "head-eyes", target_os = "macos"))]
 pub(crate) fn fake_encode(session_epoch: &mut Option<u64>) {
     let epoch = IMMERSIVE_SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).epoch;
     let key = KEY.take() || *session_epoch != Some(epoch);
@@ -1697,7 +1685,6 @@ fn wait_for_ring(timeout: Duration) -> std::sync::MutexGuard<'static, Ring> {
 }
 
 /// The long form of the Annex-B start code.
-#[cfg(any(feature = "head-eyes", test))]
 const START_CODE: [u8; 4] = [0, 0, 0, 1];
 
 /// Splits Annex-B bytes into access units at their delimiters: a unit
@@ -1707,7 +1694,6 @@ const START_CODE: [u8; 4] = [0, 0, 0, 1];
 /// every ring entry ends a whole frame and a client joining the stream
 /// at any entry has the parameter sets ahead of the frame that needs
 /// them. What is left over is the start of a unit still arriving.
-#[cfg(any(feature = "head-eyes", test))]
 fn split_units(bytes: &[u8], codec: Codec) -> (Vec<Vec<u8>>, &[u8]) {
     let mut units = Vec::new();
     let mut start = 0usize;

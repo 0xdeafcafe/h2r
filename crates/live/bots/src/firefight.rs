@@ -46,6 +46,12 @@ pub const FALLBACK_RADIUS: f32 = 2.5;
 /// A point this near a drop zone outside the hold radius is the drop
 /// zone's.
 pub const DROP_NEAR: f32 = 8.0;
+/// Fighting, with no enemy in sight for this many ticks (4 s), a bot goes
+/// out to hunt the nearest actor, one near home that it cannot see included.
+pub const HUNT_AFTER: u32 = 120;
+/// Within this far of the actor it hunts (world units), the bot turns to
+/// face it, so the notice cone picks it up.
+pub const HUNT_FACE: f32 = 12.0;
 /// A teammate this near is company: the bot is not alone.
 pub const COMPANY: f32 = 5.0;
 
@@ -177,6 +183,19 @@ pub fn read_actors(m: &dyn GuestMemory, out: &mut Vec<Seen>) -> Result<(), MemFa
     Ok(())
 }
 
+/// [`read_actors`] read once a tick for every bot (crate::tick_reads):
+/// what that read found is appended, and its fault returned.
+pub(crate) fn read_actors_shared(m: &dyn GuestMemory, out: &mut Vec<Seen>) -> Result<(), MemFault> {
+    crate::tick_reads::with(
+        |r| &mut r.actors,
+        |old| crate::tick_reads::actors(old, |found| read_actors(m, found)),
+        |a| {
+            out.extend_from_slice(&a.found);
+            a.result.clone()
+        },
+    )
+}
+
 /// Puts a guest-read perception in Firefight's terms before the sight
 /// filter: a team game; with one player team every player is a teammate
 /// whatever team byte the engine gave it; and actors carry
@@ -259,12 +278,42 @@ pub struct State {
     /// Walking back inside the hold radius: between waves it is not free
     /// again until there.
     returning: bool,
+    /// The tick the bot last had nothing to defend against: no enemy in
+    /// sight.
+    quiet_since: Option<u32>,
+    /// The actor it is hunting and the tick it was picked.
+    hunted: Option<(u32, u32)>,
+    /// What [`State::plan`] last asked ([`State::view`]).
+    asked: Option<Goal>,
+}
+
+/// What the Firefight plan last asked of a bot, for a diagnostic read
+/// (`player.bot`'s `firefight`; docs/extensions/agent/agent-api-sim.md).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+pub struct PlanView {
+    /// `hunt` (walk to an actor), `hold` (stay within `radius` of `at`)
+    /// or `free` (nothing asked).
+    pub goal: &'static str,
+    /// Where: the hunted actor's position, or home.
+    pub at: Option<Vec3>,
+    /// The hold radius.
+    pub radius: Option<f32>,
+    /// The hunted actor's datum index.
+    pub actor: Option<u32>,
+    /// The tick the hunted actor was picked.
+    pub hunting_since: Option<u32>,
+    /// The tick since which no enemy has been in sight, while fighting.
+    pub quiet_since: Option<u32>,
+    /// Walking back inside the hold radius.
+    pub returning: bool,
 }
 
 impl State {
     pub fn set(&mut self, ctx: Option<Arc<Context>>) {
         if ctx.is_none() {
             self.returning = false;
+            self.stand_down();
+            self.asked = None;
         }
         self.ctx = ctx;
     }
@@ -275,6 +324,64 @@ impl State {
 
     pub(crate) fn release(&mut self) {
         self.returning = false;
+        self.stand_down();
+        self.asked = None;
+    }
+
+    /// What [`State::plan`] last asked; `None` outside Firefight.
+    pub fn view(&self) -> Option<PlanView> {
+        self.ctx.as_ref()?;
+        let (goal, at, radius, actor) = match self.asked {
+            Some(Goal::Hunt(id, at)) => {
+                ("hunt", Some(at), None, Some(id.wrapping_sub(ACTOR_ID_BASE)))
+            }
+            Some(Goal::Hold(at, r)) => ("hold", Some(at), Some(r), None),
+            _ => ("free", None, None, None),
+        };
+        Some(PlanView {
+            goal,
+            at,
+            radius,
+            actor,
+            hunting_since: self.hunted.map(|(_, t)| t),
+            quiet_since: self.quiet_since,
+            returning: self.returning,
+        })
+    }
+
+    fn stand_down(&mut self) {
+        self.quiet_since = None;
+        self.hunted = None;
+    }
+
+    /// While fighting, the hunt: `None` to hold as usual (an enemy in
+    /// `seen`, or not yet [`HUNT_AFTER`] ticks of quiet), otherwise
+    /// [`Goal::Hunt`] for the nearest living actor, kept while it lives. An
+    /// actor near home that stays out of sight (behind a wall of the base)
+    /// is hunted like any other, so the bot walks round to it.
+    fn hunt(&mut self, p: &Perception, me: &Me, seen: &[Seen]) -> Option<Goal> {
+        // The sight filter has dropped the actors out of view from
+        // `others` (`crate::perceive::observe_for_brain`): the hunt goes by
+        // the unfiltered list.
+        let actors = || p.quarry.iter().filter(|o| is_actor(o.id));
+        if !seen.is_empty() {
+            self.stand_down();
+            return None;
+        }
+        let since = *self.quiet_since.get_or_insert(p.tick);
+        if p.tick.wrapping_sub(since) < HUNT_AFTER {
+            return None;
+        }
+        let kept = self
+            .hunted
+            .and_then(|(id, _)| actors().find(|o| o.id == id));
+        let prey = kept.or_else(|| {
+            actors().min_by(|a, b| dist(a.position, me.position).total_cmp(&dist(b.position, me.position)))
+        })?;
+        if kept.is_none() {
+            self.hunted = Some((prey.id, p.tick));
+        }
+        Some(Goal::Hunt(prey.id, prey.position))
     }
 
     /// The bot's team's home and Firefight team, when it is on a player
@@ -315,8 +422,21 @@ impl State {
     /// - otherwise hold within [`Traits::hold`] of home. Once outside the
     ///   free area it walks back inside the hold radius before it is free
     ///   again.
-    pub fn plan(&mut self, p: &Perception, me: &Me, weights: Option<Weights>) -> Option<Goal> {
-        let (ctx, t, home) = self.home(me)?;
+    /// - fighting, with no enemy in `seen` for [`HUNT_AFTER`] ticks: hunt
+    ///   the nearest living actor ([`Goal::Hunt`]), the one it picked while
+    ///   it lives; with an enemy in sight it holds as below;
+    pub fn plan(&mut self, p: &Perception, me: &Me, weights: Option<Weights>, seen: &[Seen]) -> Option<Goal> {
+        let goal = self.ask(p, me, weights, seen);
+        self.asked = goal;
+        goal
+    }
+
+    fn ask(&mut self, p: &Perception, me: &Me, weights: Option<Weights>, seen: &[Seen]) -> Option<Goal> {
+        // Its own handle on the context: the hunt below changes `self`.
+        let ctx = self.ctx.clone()?;
+        let ctx = &*ctx;
+        let t = ctx.team_index(me.team)?;
+        let home = *ctx.bases.get(t)?;
         let traits = Traits::of(weights);
         let living = 1 + p
             .others
@@ -330,10 +450,19 @@ impl State {
             .flatten()
             .is_some_and(|n| usize::from(n) <= living)
         {
+            self.stand_down();
             return Some(Goal::Hold(home, REGROUP_RADIUS));
         }
         if me.shield.min(1.0) + me.health < traits.hurt {
+            self.stand_down();
             return Some(Goal::Hold(home, FALLBACK_RADIUS));
+        }
+        if ctx.phase == Phase::Fighting {
+            if let Some(goal) = self.hunt(p, me, seen) {
+                return Some(goal);
+            }
+        } else {
+            self.stand_down();
         }
         let d = dist(me.position, home);
         let between = ctx.phase == Phase::Between;

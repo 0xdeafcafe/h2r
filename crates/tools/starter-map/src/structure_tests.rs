@@ -17,8 +17,9 @@ fn the_templates_are_named_and_start_the_modes_they_claim() {
         let t = Template::named(name).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(t.name, name);
         assert!(t.structure.is_some(), "{name} has a structure");
-        // The range claims Slayer alone; the others, every retail mode.
-        let modes = if name == "range" { vec![Mode::Slayer] } else { Mode::ALL.to_vec() };
+        // The range and Incursion claim Slayer alone; the others, every
+        // retail mode.
+        let modes = if matches!(name, "range" | "incursion") { vec![Mode::Slayer] } else { Mode::ALL.to_vec() };
         assert_eq!(t.multiplayer.modes, modes, "{name}");
         Census::of_template(&t.multiplayer)
             .unwrap()
@@ -83,6 +84,16 @@ fn a_structures_piece_brushes_are_crates_beside_the_template_pieces() {
     let r = build::recipe(&t, &req).unwrap();
     let crates = r.place.iter().filter(|p| p.block == "crates").count();
     assert_eq!(crates, before + 1);
+}
+
+#[test]
+fn retaining_the_base_environment_is_explicit_in_the_build_key() {
+    let mut t = Template::named("empty").unwrap();
+    assert!(!t.base_environment);
+    assert!(!serde_json::to_string(&t).unwrap().contains("base_environment"));
+    t.base_environment = true;
+    let saved = serde_json::to_string(&t).unwrap();
+    assert!(serde_json::from_str::<Template>(&saved).unwrap().base_environment);
 }
 
 /// A structure with no mood lays out and keys its build exactly as before

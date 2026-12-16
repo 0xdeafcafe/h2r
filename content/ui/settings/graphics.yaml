@@ -15,7 +15,7 @@ settings:
     default: 0
     options:
       - { value: 0, label: "Retail" }
-      - { value: 1, label: "Enhanced" }  # writes Lighting Dynamic, Reflections Retail, Edge, 16x, Glamour On, Sun Glare On, Lightmap Bicubic, Sharpen On; Clouds Off
+      - { value: 1, label: "Enhanced" }  # writes Lighting Dynamic, Reflections Retail, Edge, 16x, Glamour On, Sun Glare On, Lightmap Bicubic, Sharpen On, Soft Particles On; Clouds Off
       - { value: 2, label: "Custom" }
   - key: lighting
     number: 4608
@@ -101,6 +101,15 @@ settings:
     options:
       - { value: 0, label: "Off" }
       - { value: 1, label: "On" }  # luma-only sharpen in the glamour composite; +0.1 ms
+  - key: soft_particles
+    number: 4621
+    feed: store.graphics.soft_particles
+    title: Soft Particles
+    help: Off is the game's own hard cut where smoke and sparks meet the floor or a wall. On fades them out there instead, about 0.1 ms.
+    default: 1
+    options:
+      - { value: 0, label: "Off" }  # retail: the particle's depth test alone
+      - { value: 1, label: "On" }  # fade over half the particle's radius by the scene's depth; +0.1 ms
   - key: vr_resolution
     number: 4617
     feed: store.graphics.vr_resolution

@@ -269,7 +269,7 @@ impl Frame {
         let mem = ReadMemory(g);
         let objects = objects::array(g)
             .ok()??
-            .live(g, bots::vehicle::read::OBJECT_LIMIT)
+            .live_all(g)
             .ok()?
             .into_iter()
             .filter_map(|(h, _)| native_render::objects::read_object(&mem, h.raw()))
@@ -377,7 +377,7 @@ impl Scene {
             return Err("loaded BSP address differs from the scenario".into());
         }
         let mut raw = Raw(files);
-        let loaded = load::load_world(&mut map, &mut raw, index)?;
+        let loaded = load::load_world(&mut map, &mut raw, index, None)?;
         let mut base = textures(
             &mut map,
             &mut raw,

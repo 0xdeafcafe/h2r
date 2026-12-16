@@ -345,7 +345,7 @@ fn sub_popup(tool: Tool) -> Option<&'static str> {
 /// A list a row opened, in the popups' look.
 fn begin_sub<'ui>(ui: &'ui Ui, id: &str) -> Option<dear_imgui_rs::PopupToken<'ui>> {
     let _style = theme::popup_style(ui);
-    ui.begin_popup(id)
+    crate::ui::controls::begin_popup_below(ui, id)
 }
 
 /// The groups More lists, in order, and the tools under each.
@@ -432,12 +432,11 @@ fn tool_off(app: &App, tool: Tool) -> Option<&'static str> {
     })
 }
 
-/// The reason a tool is off, as the status hint and a tooltip over it.
+/// The reason a tool is off, as the status hint (the tooltip is `theme::off`'s).
 fn disabled_hint(ui: &Ui, hint: &mut Option<String>, why: Option<&str>) {
     let Some(why) = why else { return };
     if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         *hint = Some(why.to_owned());
-        ui.tooltip_text(why);
     }
 }
 
@@ -704,7 +703,7 @@ fn draw_tool(
     tool: Tool,
 ) {
     let why = tool_off(app, tool);
-    let guard = ui.begin_disabled_with_cond(why.is_some());
+    let guard = theme::off(ui, why);
     draw_tool_base(ui, app, viewport, actions, hint, tool);
     drop(guard);
     disabled_hint(ui, hint, why);
@@ -796,7 +795,7 @@ fn draw_tool_base(
             let refusal = app
                 .session
                 .volume_add_refusal(scenario_edit::volumes::VolumeKind::Trigger);
-            let off = ui.begin_disabled_with_cond(refusal.is_some());
+            let off = theme::off(ui, refusal.as_deref());
             let name = "Draw trigger volume";
             if button(ui, hint, icon::BOX, name, name, viewport.drawing_volume) {
                 if viewport.drawing_volume {
@@ -810,14 +809,14 @@ fn draw_tool_base(
         Tool::Delete => {
             let any =
                 !app.session.selection().is_empty() || app.session.selected_volume().is_some();
-            let off = ui.begin_disabled_with_cond(!any);
+            let off = theme::off_if(ui, !any, "Select an object or volume first");
             if button(ui, hint, icon::TRASH, "Delete (Del)", "Delete (Del)", false) {
                 actions.push(Action::Delete);
             }
             drop(off);
         }
         Tool::Duplicate => {
-            let off = ui.begin_disabled_with_cond(app.session.selection().is_empty());
+            let off = theme::off_if(ui, app.session.selection().is_empty(), "Select an object first");
             let name = "Duplicate (Ctrl+D)";
             if button(ui, hint, icon::COPY, name, name, false) {
                 actions.push(Action::Duplicate);
@@ -886,7 +885,7 @@ fn snap(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<A
     );
     // The space keeps the glyph out of Dear ImGui's `###`.
     if list_button(ui, hint, "# ", "Snap", &tip, snap.grid || snap.angle) {
-        ui.open_popup("##toolbar-snap");
+        crate::ui::controls::open_popup_below(ui, "##toolbar-snap");
     }
     if let Some(_popup) = begin_sub(ui, "##toolbar-snap") {
         snap_body(ui, app, viewport, actions, hint);
@@ -949,7 +948,7 @@ fn step_row(ui: &Ui, width: f32) {
 /// The Add placement button: its list arms placing a new entry of a block (a
 /// spawn point, a netgame flag, an object from its palette) at the next
 /// click on the level. Its tooltip names the armed placement.
-fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<String>) {
+fn place(ui: &Ui, app: &mut App, viewport: &mut ViewportView, hint: &mut Option<String>) {
     let armed = viewport.placing.map(|(kind, _)| kind);
     let tip = PLACEABLE
         .iter()
@@ -959,7 +958,7 @@ fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<Stri
             |(_, name)| format!("Placing {name}: click on the level"),
         );
     if list_button(ui, hint, icon::PLUS, "#viewport-place", &tip, armed.is_some()) {
-        ui.open_popup("##toolbar-place");
+        crate::ui::controls::open_popup_below(ui, "##toolbar-place");
     }
     if let Some(_popup) = begin_sub(ui, "##toolbar-place") {
         place_body(ui, app, viewport);
@@ -985,7 +984,7 @@ pub(super) fn place_explain(kind: scenario_edit::BlockKind) -> &'static str {
 
 /// The placeable blocks as icon tiles, each its type glyph in its colour;
 /// a pick arms it for the next click on the level.
-fn place_body(ui: &Ui, app: &App, viewport: &mut ViewportView) {
+fn place_body(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
     let armed = viewport.placing.map(|(kind, _)| kind);
     let tiles: Vec<MenuItem<scenario_edit::BlockKind>> = PLACEABLE
         .iter()
@@ -1001,6 +1000,9 @@ fn place_body(ui: &Ui, app: &App, viewport: &mut ViewportView) {
     if let Some(kind) = controls::rich_tiles(ui, &tiles, 3) {
         viewport.arm_place(kind, None);
     }
+    // Scatter and Launcher place many, or aim one: the Place tool's own
+    // sections (docs/apps/studio/editor-scenario.md, "Scatter").
+    super::place_tools::section(ui, app);
 }
 
 /// Whether Play runs in Studio's own game: the simulation mounted, the
@@ -1096,7 +1098,7 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let mode = app.pairing.view.mode();
         let options: Vec<&str> = Mode::PLAY.iter().map(|m| m.label()).collect();
         let at = Mode::PLAY.iter().position(|m| *m == mode).unwrap_or(1);
-        let off = ui.begin_disabled_with_cond(app.pairing.input.captured());
+        let off = theme::off_if(ui, app.pairing.input.captured(), "The game has the mouse and keys: release them first");
         if let Some(i) = controls::segmented(ui, &options, "camera-play", at) {
             app.pairing.view.choose(Mode::PLAY[i], None);
         }

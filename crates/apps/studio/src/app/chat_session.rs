@@ -192,7 +192,7 @@ pub fn start_prompt() -> String {
         .trim();
     let owner_only = crate::api::scope::OWNER_ONLY.join(", ");
     format!(
-        "You are Studio's Chat: the owner talks to you inside Studio (h2-editor), the Halo 2 map and \
+        "You are Studio's Chat: the owner talks to you inside Studio (h2studio), the Halo 2 map and \
 content workbench, and you drive the whole app for them through its agent API.\n\
 \n\
 - $H2_STUDIO is this window's Chat socket. Call it with `h2 studio <method> '<json>'`, or \
@@ -240,24 +240,17 @@ pub fn start_args(
     agent: Option<Harness>,
     prompt: Option<&Path>,
 ) -> Vec<String> {
-    let mut args: Vec<String> = ["session", "start", "--cwd"].map(str::to_owned).into();
-    args.push(cwd.display().to_string());
-    if let Some(agent) = agent {
-        args.extend(["--agent".to_owned(), agent.id().to_owned()]);
+    super::rush_run::SessionSpec {
+        id: id.to_owned(),
+        cwd: cwd.to_owned(),
+        agent,
+        name: NAME.to_owned(),
+        prompt: prompt.map(Path::to_owned),
+        meta: vec![META.to_owned(), format!("studioBinding={}", binding_key(env))],
+        env: env.to_vec(),
+        ..Default::default()
     }
-    args.extend(["--session-id".to_owned(), id.to_owned()]);
-    args.extend(["--name".to_owned(), NAME.to_owned()]);
-    if let Some(prompt) = prompt {
-        args.extend(["--prompt-file".to_owned(), prompt.display().to_string()]);
-    }
-    args.extend(["--meta".to_owned(), META.to_owned()]);
-    args.extend(["--meta".to_owned(), format!("studioBinding={}", binding_key(env))]);
-    for (k, v) in env {
-        args.push("--env".to_owned());
-        args.push(format!("{k}={v}"));
-    }
-    args.push("--json".to_owned());
-    args
+    .args()
 }
 
 /// `rush session info`: whether Rush knows the session (exit 0) or not.
@@ -375,7 +368,7 @@ It is undoable and writes nothing to disk. If a field refuses, say why and stop.
         where_ = context.lines(),
         json = json_text(key),
         read = m::TAG_READ,
-        fields = m::TAG_FIELDS,
+        fields = m::TAG_DATA,
         set = m::TAG_SET,
         diff = context.diff(),
         check = m::CHECK_RUN,
@@ -453,6 +446,52 @@ pub fn new_session_id() -> String {
     format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
 }
 
+/// Where the Chat stands, as its pane last saw it (`ui/console/chat.rs`
+/// writes it each frame it draws): what the command bar's Ask row and its
+/// sending card say about where a message goes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ChatLink {
+    /// The pane has not looked yet.
+    #[default]
+    Unknown,
+    /// Checking the sign-in and the session.
+    Checking,
+    /// No `rush` found: why.
+    NoRush(String),
+    /// Neither Claude nor Codex is signed in to Rush.
+    SignedOut,
+    /// The session runs.
+    Ready,
+    /// The session runs and waits on the owner in Rush view (a question,
+    /// an approval): nothing is sent until they answer there.
+    NeedsYou,
+    /// The pane did not open: why.
+    Failed(String),
+}
+
+/// How a message to the Chat went (`App::send_to_agent`, then the
+/// Chat's `pump`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SendState {
+    /// In the outbox, waiting for the session.
+    Queued,
+    /// `rush session send` runs.
+    Sending,
+    /// Rush took it.
+    Sent,
+    /// Rush did not take it: why. The message stays queued.
+    Failed(String),
+}
+
+/// The last message the owner sent to the Chat and how it went.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatSend {
+    pub text: String,
+    /// The session it goes to.
+    pub session: String,
+    pub state: SendState,
+}
+
 /// A UUID in its 8-4-4-4-12 hex form.
 pub fn is_uuid(s: &str) -> bool {
     let parts: Vec<&str> = s.split('-').collect();
@@ -474,6 +513,32 @@ impl App {
         self.command_panel = Some("chat".to_owned());
     }
 
+    /// The command bar's send (`shell.command`, its Ask row): `text` to
+    /// the Chat's session, as [`Self::ask_chat`] queues it, the session
+    /// named first when there is none yet, so the answer can say where it
+    /// goes. The Chat starts a session it does not know under that id.
+    /// Answers the session and whether it is a new one.
+    pub fn send_to_agent(&mut self, text: &str) -> (String, bool) {
+        let fresh = self.chat_session.is_none();
+        let session = self.chat_session.get_or_insert_with(new_session_id).clone();
+        self.ask_chat(text.to_owned());
+        self.chat_sent = Some(ChatSend { text: text.to_owned(), session: session.clone(), state: SendState::Queued });
+        (session, fresh)
+    }
+
+    /// The Chat's `pump` on `message`: how its send went, kept for the
+    /// command bar when it is the last message sent.
+    pub fn chat_send_state(&mut self, message: &str, state: SendState) {
+        if let Some(sent) = self.chat_sent.as_mut().filter(|s| s.text == message) {
+            sent.state = state;
+        }
+    }
+
+    /// The messages waiting for the Chat's session.
+    pub fn chat_queued(&self) -> usize {
+        self.chat_outbox.len()
+    }
+
     /// The map, package and scope an Agent request is about; `scope` is the
     /// tag tab's, when the request is about a tag. `None` with no level open.
     pub fn edit_context(&self, scope: Option<super::frame::Scope>) -> Option<EditContext> {
@@ -488,7 +553,8 @@ impl App {
 
     /// The tag the owner is looking at, as `<group>:<path>`, with its
     /// context: the front tag tab, else the Tags tool's selection. `None`
-    /// with no editable tag (a browsed map's tags are read-only).
+    /// with no tag of the open map (the chat's edits are steps of the open
+    /// map's document, `app/agent_edit.rs`; a browsed map's are not).
     pub fn active_tag_context(&self) -> Option<(String, EditContext)> {
         if self.browsing().is_some() {
             return None;
@@ -563,7 +629,7 @@ mod tests {
             source: Some("/maps/disc.iso".into()),
             map: Some("ascension".into()),
             package: None,
-            editor: Some("/Apps/h2-editor".into()),
+            editor: Some("/Apps/h2studio".into()),
         }
     }
 
@@ -578,7 +644,7 @@ mod tests {
             "--meta", &format!("studioBinding={}", binding_key(&env)),
             "--env", "H2_STUDIO=/tmp/me/studio-chat.sock", "--env", "H2_DATA=/data",
             "--env", "H2_STUDIO_SOURCE=/maps/disc.iso", "--env", "H2_STUDIO_MAP=ascension",
-            "--env", "H2_STUDIO_EDITOR=/Apps/h2-editor", "--env", "H2_STUDIO_CHAT=full", "--json",
+            "--env", "H2_STUDIO_EDITOR=/Apps/h2studio", "--env", "H2_STUDIO_CHAT=full", "--json",
         ]
         .map(str::to_owned)
         .into();
@@ -753,6 +819,7 @@ mod tests {
         let mut next = App::new();
         next.set_data_root(data.path().to_owned());
         next.load_session_snapshot();
+        next.continue_session().unwrap();
         assert_eq!(next.chat_session(), Some(ID));
 
         // A value that is not a UUID is not opened.

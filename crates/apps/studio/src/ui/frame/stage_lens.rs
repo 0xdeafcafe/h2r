@@ -34,7 +34,7 @@ const LABELS: [&str; 3] = ["Draft", "Game", "Diff"];
 /// the capture is of (a change of it drops the capture).
 fn strip(ui: &Ui, app: &mut App, key: &str, paired: bool) -> StageView {
     let on = VIEWS.iter().position(|v| *v == app.bench_stage.view).unwrap_or(0);
-    let none = (!paired).then_some("Needs a paired game: Draft is Studio's own render.");
+    let none = (!paired).then_some("Needs a paired game: Draft is ick's own render.");
     let picked = if ui.content_region_avail()[0] >= NARROW_STRIP {
         controls::segmented_off(ui, &LABELS, &[None, none, none], "stage-view", on)
     } else {
@@ -43,12 +43,9 @@ fn strip(ui: &Ui, app: &mut App, key: &str, paired: bool) -> StageView {
         if let Some(_m) = controls::menu(ui, LABELS[on], "stage-view-menu", "Draft, Game or Diff") {
             for (i, label) in LABELS.iter().enumerate() {
                 let off = [None, none, none][i];
-                let _off = ui.begin_disabled_with_cond(off.is_some());
+                let _off = theme::off(ui, off);
                 if controls::option_row(ui, format!("{label}###stage-view-{i}"), i == on) {
                     picked = Some(i);
-                }
-                if let Some(why) = off {
-                    ui.set_item_tooltip(why);
                 }
             }
         }
@@ -293,7 +290,7 @@ impl Studio {
         if show_fields
             && let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
         {
-            link.lens = "fields".into();
+            link.lens = "data".into();
         }
 
         let Some(rail) = rail else { return };

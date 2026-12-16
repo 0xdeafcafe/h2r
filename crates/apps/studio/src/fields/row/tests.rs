@@ -218,9 +218,9 @@ fn a_changed_row_has_its_file_value_and_chips_need_a_game() {
         &context(Link::Viewing),
     );
     let chips: Vec<_> = viewing.iter().map(|r| r.chip).collect();
-    // Viewing, a changed field waits in Pending; an unchanged one of
-    // unknown effect has no chip; a list applies after reload.
-    assert_eq!(chips, [Some("Waiting"), None, None, Some("After reload")]);
+    // Viewing, a changed field waits in Pending; an unchanged field or
+    // list has no chip, whatever its effect.
+    assert_eq!(chips, [Some("Waiting"), None, None, None]);
     assert_eq!(viewing[0].sending, Some(Sending::Waiting));
     let editing = rows(
         &app.tags,
@@ -240,7 +240,8 @@ fn a_changed_row_has_its_file_value_and_chips_need_a_game() {
         None,
         "read-only"
     );
-    assert_eq!(chip(Link::Editing, Effect::Now, false, false), Some("Now"));
+    assert_eq!(chip(Link::Editing, Effect::Now, false, false), None, "unchanged: no chip on every row");
+    assert_eq!(chip(Link::Editing, Effect::Now, true, false), Some("Now"));
 }
 
 #[test]
@@ -267,6 +268,7 @@ fn field(offset: u32, kind: Kind) -> Field {
         reserved: false,
         axes: Vec::new(),
         view: None,
+        range: None,
     }
 }
 
@@ -287,6 +289,7 @@ fn bare(f: &Field) -> Row<'_> {
         summary: None,
         list: None,
         sending: None,
+        saved_edited: false,
     }
 }
 
@@ -519,4 +522,160 @@ fn reserved_storage_is_readable_but_refuses_edits_and_reset() {
     assert!(set_field(&app.tags, id, "handle", &serde_json::json!(0)).is_err_and(|e| e.contains(why)));
     assert!(crate::app::tag_api::reset(&app.tags, id, "handle").is_err_and(|e| e.contains(why)));
     assert!(set_field(&app.tags, id, "speed", &serde_json::json!(2.0)).is_ok());
+}
+
+/// An angle's row and `tag.data` agree (finding 15): the row's box
+/// shows the stored radians in degrees, `tag.data` answers the same
+/// degrees with the radians as `raw`, and `tag.set` takes degrees back to
+/// the same radians.
+#[test]
+fn an_angle_row_and_tag_fields_agree_in_degrees() {
+    use serde_json::json;
+    static REGISTRY: std::sync::OnceLock<tags::registry::Registry> = std::sync::OnceLock::new();
+    let registry = REGISTRY.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group weap 0x10 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into("test", "group weap 0x10\n  0x0 f32 speed\n  0x4 f32 turn_angle\n  0x8 pad 8\n").unwrap();
+        tags::registry::Registry::build(&schema, &defs)
+    });
+    let t = crate::play::testing::Temp::new("angle-row");
+    let (mut app, _, _) = tag_tests::app_with_registry(&t.0, tag_tests::map(), registry);
+    let id = tag_tests::weap_id();
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let edit = set_field(&app.tags, id, "turn_angle", &json!(quarter)).unwrap();
+    app.dispatch(Action::Tag(edit));
+    let layout = app.tags.layout(id).unwrap().clone();
+    let all = rows(&app.tags, id, tag_tests::WEAP, &layout, &context(Link::Off));
+    let angle = all.iter().find(|r| r.path == "turn_angle").unwrap();
+    assert!(is_angle(angle.field));
+    let row = angle.json(&app.tags, id, tag_tests::WEAP);
+    assert_eq!(row["value"], json!(90.0));
+    assert_eq!(row["raw_unit"], "radians");
+    assert!((row["raw"].as_f64().unwrap() - f64::from(quarter)).abs() < 1e-6, "{row}");
+    // The row's box: the stored radians in degrees, to two places.
+    assert_eq!(format!("{:.2}", quarter.to_degrees()), format!("{:.2}", row["value"].as_f64().unwrap()));
+    assert_eq!(value_text(&app.tags, id, tag_tests::WEAP, angle.field), "90.0");
+    let back = radians_json(&json!(90.0)).as_f64().unwrap();
+    assert!((back - f64::from(quarter)).abs() < 1e-6, "{back}");
+    assert_eq!(degrees_json(&json!([quarter, 0.0])), json!([90.0, 0.0]));
+    // Speed is no angle: its value is as stored, with no raw.
+    let speed = all.iter().find(|r| r.path == "speed").unwrap().json(&app.tags, id, tag_tests::WEAP);
+    assert!(speed.get("raw").is_none() && speed.get("raw_unit").is_none(), "{speed}");
+}
+
+/// A row's change bar: Unsaved over everything (Save changes it), then an
+/// unnamed choice, then Edited (a package changes it); `tag.data` names
+/// the same mark.
+#[test]
+fn a_rows_mark_puts_unsaved_first_then_an_unknown_choice() {
+    assert_eq!(mark_of(false, false, false), Mark::None);
+    assert_eq!(mark_of(false, true, false), Mark::Edited);
+    assert_eq!(mark_of(false, true, true), Mark::Unknown);
+    assert_eq!(mark_of(true, true, true), Mark::Unsaved);
+    assert_eq!(unnamed_choice("Value 7 (not named)"), Some("7"));
+    assert_eq!(unnamed_choice("Auto"), None);
+
+    let f = field(0, Kind::Enum { bytes: 2, values: vec!["off".into(), "on".into()] });
+    let mut r = bare(&f);
+    r.summary = Some("Value 7 (not named)".into());
+    assert_eq!(mark(&r), Mark::Unknown);
+    r.edited = true;
+    assert_eq!(mark(&r), Mark::Unsaved);
+    r.summary = Some("On".into());
+    r.edited = false;
+    assert_eq!(mark(&r), Mark::None);
+    r.saved_edited = true;
+    assert_eq!(mark(&r), Mark::Edited);
+    // An integer whose summary happens to read so is no choice.
+    let int = field(0, Kind::Int { bytes: 4, signed: false, count: 1 });
+    let mut r = bare(&int);
+    r.summary = Some("Value 7 (not named)".into());
+    assert_eq!(mark(&r), Mark::None);
+}
+
+/// Saved is the loaded file today (lane A's records fill the seam): an
+/// unchanged field's Disc and Saved are one, and a draft edit shows as
+/// the Draft only.
+#[test]
+fn a_fields_three_values_are_disc_saved_and_draft() {
+    let t = crate::play::testing::Temp::new("field-values");
+    let (mut app, _, _) = tag_tests::app(&t.0);
+    let weap = tag_tests::weap_id();
+    let layout = app.tags.layout(weap).unwrap().clone();
+    let speed = layout.fields.iter().find(|f| f.name == "speed").unwrap().clone();
+    let v = values(&app.tags, weap, tag_tests::WEAP, &speed).unwrap();
+    assert_eq!((v.disc.as_deref(), v.saved.as_deref(), v.draft.as_deref()), (Some("2.5"), Some("2.5"), Some("2.5")));
+    let edit = set_field(&app.tags, weap, "speed", &serde_json::json!(3.0)).unwrap();
+    app.dispatch(Action::Tag(edit));
+    let v = values(&app.tags, weap, tag_tests::WEAP, &speed).unwrap();
+    assert_eq!((v.disc.as_deref(), v.saved.as_deref(), v.draft.as_deref()), (Some("2.5"), Some("2.5"), Some("3.0")));
+    assert!(!saved_differs(&app.tags, weap, tag_tests::WEAP, &speed));
+    let parts = layout.fields.iter().find(|f| f.name == "parts").unwrap();
+    assert_eq!(values(&app.tags, weap, tag_tests::WEAP, parts), None, "a list has no one value");
+
+    // A change folded into the base (a package's, applied on open) is
+    // Saved: Disc stays the map as shipped, read through `read_disc`, so
+    // the two differ and Reset to disc has something to put back.
+    app.tags.fold_base();
+    let v = values(&app.tags, weap, tag_tests::WEAP, &speed).unwrap();
+    assert_eq!((v.disc.as_deref(), v.saved.as_deref(), v.draft.as_deref()), (Some("2.5"), Some("3.0"), Some("3.0")));
+    assert!(saved_differs(&app.tags, weap, tag_tests::WEAP, &speed));
+    assert_eq!(disc_bytes(&app.tags, weap, tag_tests::WEAP, &speed), Some(2.5f32.to_le_bytes().to_vec()));
+}
+
+/// The switches well's words: named switches on of how many, which, and
+/// the unnamed bits on apart; with no names, every bit counts.
+#[test]
+fn a_flags_well_says_how_many_are_on_and_which() {
+    let bits: Vec<String> = ["loud", "quiet", "_", "hidden"].iter().map(|s| s.to_string()).collect();
+    assert_eq!(flags_well_text(&bits, 0, 16), "0 of 3 on");
+    let text = flags_well_text(&bits, 0b1001, 16);
+    assert!(text.starts_with("2 of 3 on: "), "{text}");
+    assert!(!text.contains("unnamed"), "{text}");
+    let text = flags_well_text(&bits, 0b1_0000_0001, 16);
+    assert!(text.starts_with("1 of 3 on: ") && text.ends_with(" +1 unnamed"), "{text}");
+    assert_eq!(flags_well_text(&[], 0, 8), "0 of 8 on");
+    assert!(flags_well_text(&[], 0b100, 8).starts_with("1 of 8 on: "));
+}
+
+/// The `?` popover's storage line and an integer's range come from the
+/// storage type.
+#[test]
+fn storage_words_and_integer_ranges_follow_the_storage() {
+    let int = |bytes, signed| Kind::Int { bytes, signed, count: 1 };
+    assert_eq!(int_range(&int(1, false)), Some((0, 255)));
+    assert_eq!(int_range(&int(2, true)), Some((-32768, 32767)));
+    assert_eq!(int_range(&int(4, false)), Some((0, 0xffff_ffff)));
+    assert_eq!(int_range(&Kind::StringId), None);
+    assert_eq!(storage_words(&Kind::Int { bytes: 2, signed: true, count: 3 }), "2-byte signed integer ×3");
+    assert_eq!(storage_words(&Kind::Float { count: 1, hint: Hint::Plain }), "4-byte float");
+    assert_eq!(storage_words(&Kind::TagRef { groups: Vec::new() }), "group word and datum, 8 bytes");
+}
+
+/// The preview reads an object's model reference and a model's render
+/// model (the `?` popover's eye); nothing else.
+#[test]
+fn the_preview_feeds_on_an_objects_model_and_a_models_render_model() {
+    use map::FourCC;
+    let mut model = field(0, Kind::TagRef { groups: vec![FourCC(*b"hlmt")] });
+    model.name = "model".into();
+    assert!(fed_by(Some(FourCC(*b"weap")), &model));
+    assert!(!fed_by(Some(FourCC(*b"bitm")), &model));
+    assert!(!fed_by(None, &model));
+    let render = field(0, Kind::TagRef { groups: vec![FourCC(*b"mode")] });
+    assert!(fed_by(Some(FourCC(*b"hlmt")), &render));
+    let speed = field(0, Kind::Float { count: 1, hint: Hint::Plain });
+    assert!(!fed_by(Some(FourCC(*b"weap")), &speed));
+}
+
+/// `tag.set` refuses a fraction on a whole number field, as the row's box
+/// does (`sheet::integer`): `2.75` is never stored as `2`.
+#[test]
+fn a_fraction_is_refused_on_a_whole_number_field() {
+    let t = crate::play::testing::Temp::new("whole-number");
+    let (app, _, _) = tag_tests::app(&t.0);
+    let weap = tag_tests::weap_id();
+    let refused = set_field(&app.tags, weap, "parts[0].value", &serde_json::json!(2.75));
+    assert!(refused.is_err_and(|e| e.contains("2.75 is not a whole number")));
+    assert!(set_field(&app.tags, weap, "parts[0].value", &serde_json::json!(3.0)).is_ok());
 }

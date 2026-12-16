@@ -213,7 +213,7 @@ pub fn register(b: &mut Builder<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use engine::campaign_squad_pool;
+    use engine::ai_pools::squads as campaign_squad_pool;
     use guest_layout::datum::layout;
     use guest_layout::tags;
     use guest_layout::testing::FakeGuest;
@@ -250,14 +250,19 @@ mod tests {
         let squad_storage = 0x10000;
         let group = squad_storage + campaign_squad_pool::SQUAD_BYTES;
         let mut guest = FakeGuest::new();
+        // The arrays as `ai_pools` makes them with the campaign reservation.
+        guest.map(engine::ai_pools::TEST_RECORD, engine::ai_pools::RECORD_BYTES);
+        engine::ai_pools::assume_made(&mut guest, 335, campaign_squad_pool::LIMIT as u32, campaign_squad_pool::ACTOR_STATE_SIZE).unwrap();
         guest
             .put_u32(points::GAME_TIME.base, 0x31_0000)
             .put_u16(0x31_0000 + 2, 30)
             .put_u32(0x31_0000 + 8, 600)
             .put_u32(0x51e9d8, squad_storage)
             .put_u32(0x51e9dc, group)
-            .map(group, campaign_squad_pool::GROUP_ALLOCATION_BYTES)
+            .map(group, campaign_squad_pool::group_allocation_bytes(256))
             .put_u32(actors::ACTORS, ACTOR_ARRAY)
+            .put_u32(ACTOR_ARRAY + layout::MAXIMUM_COUNT, 256)
+            .put_u32(ACTOR_ARRAY + layout::SIGNATURE, guest_layout::datum::SIGNATURE)
             .put_u32(ACTOR_ARRAY + layout::ELEMENT_SIZE, 0x100)
             .put_u32(ACTOR_ARRAY + layout::HIGH_WATER, 3)
             .put_u32(ACTOR_ARRAY + layout::DATA, ACTOR_ROWS)

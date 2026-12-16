@@ -90,7 +90,7 @@ pub const VEHICLES: &[(&str, &str)] = &[
     ),
     ("objects\\weapons\\turret\\machinegun_turret\\machinegun_turret", "objects\\vehicles\\h_turret_ap\\h_turret_ap"),
     ("objects\\vehicles\\shade\\shade", "objects\\vehicles\\c_turret_ap\\c_turret_ap"),
-    // The Prowler (`mauler`, a scout type block, scripts/h3-sandbox-inventory.py)
+    // The Prowler (`mauler`, a scout type block, cargo xtask probe h3-sandbox-inventory)
     // on the Ghost; its gunner's turret on the Wraith's.
     ("objects\\vehicles\\mauler\\mauler", "objects\\vehicles\\ghost\\ghost"),
     (
@@ -301,9 +301,9 @@ pub fn seat_flag_unrun(name: &str) -> Option<&'static str> {
         "melee instant killable" | "blocks headshots" | "disallow AI shooting" | "prevents weapon stowing" => return None,
         "leader preference" => "the AI picks a vehicle seat in Halo 2's guest code (the vehicle entry, `0x274a50`), which has no seam to rank seats",
         "allows exit and detach" => {
-            "it gates the turret detach (a seat without it exits as a tap), but not a plain exit: Halo 2's seat exit (`e3700`, the exit action `e68c0`) runs in guest code"
+            "it gates the turret detach (a seat without it exits as a tap), but not a plain exit: Halo 2's exit action (`e68c0`) and fall test (`e3700`, `sim_objects::biped::seat`) have no seam for it"
         }
-        "exits to ground" => "the rider's landing is placed by Halo 2's seat exit (`e3700`), which runs in guest code and has no seam to pick the ground",
+        "exits to ground" => "the rider's landing is placed by Halo 2's exit action and fall test (`e68c0`, `e3700`), which have no seam to pick the ground",
         "closes early opens late" | "closes early opens early" | "closes late opens late" => {
             "Halo 2's seat has no door timing: the entry and exit animations decide when it opens and closes"
         }
@@ -609,9 +609,10 @@ pub const SCOUT_HOVERCRAFT: i64 = 4;
 
 /// The scout update's drag on a speed `v` (`0x823714e8`, after the thrust):
 /// the velocity is normalised (`0x8209b308` returns the length and scales
-/// the vector to one) and its opposite scaled by `(drag v)^2 + clamp(constant
-/// - (drag v)^2, 0, ticks v)`: an acceleration, the same for every mass, whose
-/// clamp is the speed one tick would take off whole.
+/// the vector to one) and its opposite scaled by
+/// `(drag v)^2 + clamp(constant - (drag v)^2, 0, ticks v)`: an acceleration,
+/// the same for every mass, whose clamp is the speed one tick would take off
+/// whole.
 pub fn scout_drag(v: f32, drag: f32, constant: f32) -> f32 {
     let quad = (drag * v) * (drag * v);
     quad + (constant - quad).clamp(0.0, H3_TICK_RATE * v)
@@ -1011,19 +1012,28 @@ const SPEED_WORDS: &[&str] = &[
     "slide_deceleration",
 ];
 
-/// The phantom's box and sphere fields of Halo 2's `phantom_shapes`
-/// element and Halo 3's (same names): the box `0x205510` copies to build
-/// the phantom, and the multisphere's first set. Halo 2's other three
-/// sphere sets, its header words and its shape indices are the shape's own
-/// bookkeeping; nothing reads them to build the phantom.
-fn phantom_pairs() -> Vec<String> {
-    let mut v: Vec<String> = ["x0", "x1", "y0", "y1", "z0", "z1", "multisphere_count", "number_of_spheres"]
+/// The phantom's box and sphere fields, Halo 3's name then Halo 2's: the
+/// box `0x205510` copies to build the phantom, the set count and all four
+/// sphere sets. Physics creation builds the wheel phantom from the sets
+/// and the friction loop reads point `i`'s contact from sphere `i`
+/// (`sim_objects::vehicle_body`), so a vehicle of more than eight friction
+/// points needs the second set. Halo 2's set headers and shape indices are
+/// the loader's (`0x205550` fills them from `multisphere_count`).
+fn phantom_pairs() -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = ["x0", "x1", "y0", "y1", "z0", "z1", "multisphere_count", "number_of_spheres"]
         .iter()
-        .map(|n| (*n).to_owned())
+        .map(|n| ((*n).to_owned(), (*n).to_owned()))
         .collect();
     for k in 0..8 {
-        v.push(format!("sphere_{k}"));
-        v.push(format!("w_sphere_{k}"));
+        v.push((format!("sphere_{k}"), format!("sphere_{k}")));
+        v.push((format!("w_sphere_{k}"), format!("w_sphere_{k}")));
+    }
+    for n in 1..4 {
+        v.push((format!("sphere_representation_{n}_number_of_spheres"), format!("multisphere_{n}.number_of_spheres")));
+        for k in 0..8 {
+            v.push((format!("four_vectors_{n}_sphere_{k}"), format!("multisphere_{n}.sphere_{k}")));
+            v.push((format!("four_vectors_{n}_w_sphere_{k}"), format!("multisphere_{n}.sphere_radius_{k}")));
+        }
     }
     v
 }
@@ -1031,7 +1041,7 @@ fn phantom_pairs() -> Vec<String> {
 /// Writes Halo 3's phantom element `ph` over element 0 of the record's
 /// `phantom_shapes` (made when the template has none): flags bits 0 and 1
 /// (the box is valid; bit 1 forces the phantom, `0x1d5837`), the box and
-/// the first sphere set.
+/// the sphere sets.
 pub fn write_phantom(r: &mut Record, d: &defs::StructDef, ph: &Fields) -> Result<()> {
     let pd = d.child("phantom_shapes").expect("vehi phantom shapes");
     let mut block = match r.at("phantom_shapes") {
@@ -1043,10 +1053,9 @@ pub fn write_phantom(r: &mut Record, d: &defs::StructDef, ph: &Fields) -> Result
     }
     let flags = int_of(ph, "flags") & 0x3;
     arsenal::put(&mut block[0], "flags", Num::Int(flags)).map_err(|e| invalid(format!("vehi phantom_shapes: {e}")))?;
-    for name in phantom_pairs() {
-        if let Some(H3Val::Num(n)) = ph.get(&name) {
-            arsenal::put(&mut block[0], &name, n.clone())
-                .map_err(|e| invalid(format!("vehi phantom_shapes {name}: {e}")))?;
+    for (h3, h2) in phantom_pairs() {
+        if let Some(H3Val::Num(n)) = ph.get(&h3) {
+            arsenal::put(&mut block[0], &h2, n.clone()).map_err(|e| invalid(format!("vehi phantom_shapes {h2}: {e}")))?;
         }
     }
     set(r, "phantom_shapes", Val::Block(block))
@@ -1559,7 +1568,8 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
     }
     set(&mut r, "anti_gravity_points", Val::Block(hover))?;
 
-    for (path, name) in [("unit.camera_marker_name", "camera_marker_name")] {
+    {
+        let (path, name) = ("unit.camera_marker_name", "camera_marker_name");
         let m = text(&src.root, name);
         if !m.is_empty() && !src.markers.iter().any(|x| x == m) {
             losses.push(format!("{path}: the model has no marker {m}"));
@@ -2190,7 +2200,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
 
     /// [`arsenal::convert_refs`] of `refs`, its tags and losses taken in.
     fn convert(&mut self, owner: &TagKey, refs: &[(FourCc, H3Id)]) -> Vec<Option<TagKey>> {
-        let sounds = self.sounds.as_mut().map(|s| &mut **s);
+        let sounds = self.sounds.as_deref_mut();
         let c = arsenal::convert_refs(self.set, self.prefix, self.halo2, sounds, owner, refs, self.particles);
         for t in c.tags {
             if !self.tags.iter().any(|x| x.key == t.key) {
@@ -2379,7 +2389,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let mut graph_modes = Vec::new();
         let mut overlay_functions = Vec::new();
         let graph = match refs3.animation {
-            Some(g) => match graph_out_modes(self.set, g, prefix, self.sounds.as_mut().map(|s| &mut **s)) {
+            Some(g) => match graph_out_modes(self.set, g, prefix, self.sounds.as_deref_mut()) {
                 Ok((out, lost, modes, functions)) => {
                     graph_modes = modes;
                     overlay_functions = functions;
@@ -2436,7 +2446,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
                     let converted = match self.state_effects.get(&effect.0) {
                         Some(k) => k.clone(),
                         None => {
-                            let sounds = self.sounds.as_mut().map(|s| &mut **s);
+                            let sounds = self.sounds.as_deref_mut();
                             let group = h3_map::FourCc::new("effe").expect("fourcc");
                             let c = arsenal::convert_refs(self.set, prefix, self.halo2, sounds, &hlmt_key, &[(group, effect)], self.particles);
                             for t in c.tags {
@@ -2501,7 +2511,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
                 weapons.push(None);
                 continue;
             };
-            let sounds = self.sounds.as_mut().map(|s| &mut **s);
+            let sounds = self.sounds.as_deref_mut();
             match arsenal::convert_item_with_particles(self.set, *w, prefix, self.halo2, ItemKind::UnitWeapon, sounds, self.particles) {
                 Ok(o) => {
                     weapons.push(Some(o.key.clone()));
@@ -2539,7 +2549,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let mut foot = None;
         match arsenal::reference(s, "material_effects", "foot") {
             Ok(Some(f)) => {
-                let sounds = self.sounds.as_mut().map(|s| &mut **s);
+                let sounds = self.sounds.as_deref_mut();
                 let c = arsenal::convert_refs(self.set, prefix, self.halo2, sounds, &key, &[(h3_map::FourCc::new("foot").expect("fourcc"), f)], self.particles);
                 for t in c.tags {
                     if !self.tags.iter().any(|x| x.key == t.key) {

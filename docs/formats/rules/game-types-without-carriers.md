@@ -73,7 +73,7 @@ teams 2
   the post-game. It is display only.
 - **`uses <type>`** replaces `scoring carrier`: a script with settings
   and no handlers plays that retail type's built-in rules under its own
-  record (SWAT `uses slayer`; `runtime::used_builtin`).
+  record (Sun King `uses koth`; `runtime::used_builtin`).
 - `carrier`, `list` and `scoring` lines are refused (`header.retired`)
   with the line to write instead. The IR header holds the type byte, the
   `uses` byte and the `points` label (`ir::Header`).
@@ -442,7 +442,9 @@ target as a `map` item with a **ground file**: `maps/<name>/map.toml` (an
 `onto` map over the open map, served as `<name>`, default `<map>-ai`) and
 `maps/<name>/ground.yaml`, the labels with the home team
 (`workspace::GroundFile`; `ff_drop` and `ff_cover` a `facing`, `ff_base` and
-`siege_line` a `team`, `siege_line` a `phase`). The target's `edits` items
+`siege_line` a `team`, `siege_line` a `phase`). A file with `mode: open` builds the open kit, which has
+no drop zone or base and refuses those labels
+([firefight.md](../firefight/firefight.md), "The open kit"). The target's `edits` items
 for the open map take the new map's name too, so the new map is the open one
 as edited. The built ground is never saved: the game builds it when it
 prepares its maps (`workspace::build_maps` asks the composition root's

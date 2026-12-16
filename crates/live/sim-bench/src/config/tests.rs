@@ -1069,6 +1069,11 @@ skulls = false
     assert!(m.team_play);
     assert!(m.variant.contains(&(TIME_LIMIT_SETTING, 0)));
     assert!(m.variant.contains(&(TEAM_PLAY_SETTING, 1)));
+    // No score to win either: Slayer's limit would end the match at the
+    // first points the director credits.
+    assert!(m.variant.contains(&(GameType::Slayer.score_setting(), 0)));
+    let e = firefight("map = 'x'\ngame_type = 'firefight'\nscore_limit = 50\n[[bot]]\n").unwrap_err();
+    assert!(e.contains("score_limit"), "{e}");
     let f = m.firefight.unwrap();
     assert_eq!(f.set, crate::firefight::Set::LastStand);
     assert_eq!((f.teams, f.lives, f.skulls), (1, Some(5), false));

@@ -290,10 +290,11 @@ impl Store for SimExtStore {
     }
 }
 
-/// Fetches a blob that is neither built in nor on this machine, by the
-/// hash prefix the record carries. In the game it is
-/// [`crate::game_variants::GameScripts::fetched`]: the outcome of the Live
-/// fetch the start hook made with no guest memory held, so it never waits.
+/// The last word on a blob that is not built in, by the hash prefix the
+/// record carries. In the game it is
+/// [`crate::game_variants::GameScripts::fetched`]: the store's blob, else
+/// why this machine has none (a game variant carries its script, so
+/// nothing is fetched by hash). It never waits.
 pub type Fetch = dyn Fn([u8; 8]) -> Result<Vec<u8>, String> + Send + Sync;
 
 /// The blob on this machine (the game-variant store) whose SHA-256 starts
@@ -1005,6 +1006,15 @@ impl Runtime {
             self.errors.pop_front();
         }
         self.errors.push_back(row);
+    }
+
+    pub(super) fn bank_merit(&mut self, player: u8, delta: i32) {
+        if let Status::Running(r) = &mut self.status
+            && r.game_type == Type::Incursion
+            && delta > 0 && player < 16 && !self.film
+        {
+            r.pending.push(Call::Score { player, delta });
+        }
     }
 
     pub fn running(&self) -> Option<&Running> {

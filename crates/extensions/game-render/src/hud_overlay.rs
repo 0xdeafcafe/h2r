@@ -14,6 +14,8 @@ pub(crate) mod menu_text;
 pub(crate) mod widen;
 
 pub(crate) mod forge;
+mod canvas;
+pub(crate) mod incursion;
 mod pogo_icon;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -659,6 +661,9 @@ pub fn place_menu(
     mem: &mut dyn GuestMemory,
     part: &Arc<Overlay>,
 ) -> bool {
+    if crate::incursion_menu::private_loading() {
+        incursion::observe_menu(mem, is_loading(part));
+    }
     let map = slot(mem);
     let assets = if part.textures().any(|t| matches!(t, OverlayTexture::Bitmap { .. })) {
         // A draw gap, not a stop: the pass is not placed and the cause is
@@ -1015,7 +1020,7 @@ mod tests {
     /// An invented font: a blank record every unit maps to, with a glyph
     /// of its own for each `(unit, width, height, alpha over 15)`, in the
     /// font's ascent of 12.
-    fn invented_font(glyphs: &[(u16, u16, u16, u16)]) -> Vec<u8> {
+    pub(super) fn invented_font(glyphs: &[(u16, u16, u16, u16)]) -> Vec<u8> {
         let mut base = vec![0; font::RECORDS_OFFSET + font::RECORD_LEN];
         let mut put = |at: usize, bytes: &[u8]| base[at..at + bytes.len()].copy_from_slice(bytes);
         put(font::HEADER_OFFSET, &font::MAGIC.to_le_bytes());

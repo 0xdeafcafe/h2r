@@ -144,6 +144,13 @@ rolls each with `collection_select`. Shown, not editable. Four game-type
 slots at `+0x04` go to the same matcher (`0x0019ef8a`); the first entry
 that matches is used (E). They are not typed here.
 
+The spawn pass checks the game variant's loadout only after finding a
+matching entry. Incursion sets `multiplayer.variant_loadout` in
+`content/new-map/incursion.yaml`. After clearing the base placements,
+`starter_map::build::place` writes one all-games entry with null collection
+references. The variant supplies starting equipment to players and late
+joins independently of the pad's netgame equipment.
+
 ### Scenario tag inspection
 
 The Tags panel reads the `0x3e0`-byte root through
@@ -251,7 +258,7 @@ after the old end of the metadata.
 ## 4. The session
 
 `scenario_edit::Session` holds the editor's state and every command, with
-no UI; `h2-editor`'s scenario tool (`crates/apps/studio`,
+no UI; `h2studio`'s scenario tool (`crates/apps/studio`,
 [editor.md](../../apps/studio/editor.md)) draws it:
 
 ```rust
@@ -336,7 +343,7 @@ from `tags::object` (editor.md, "What the viewport shows").
 
 ### Tool options
 
-Open **Placement tool** in the **Scenario** tab beside the map, or **Options** on its toolbar. One set, held by the
+Open **Options** on the World toolbar. One set, held by the
 app (`App::tool_options`, `viewport/placing.rs`), is read by the pointer
 (`viewport/tools.rs`), the nudge keys (`ui/tool_options.rs`) and the
 `tool.*` methods ([agent API](../../apps/studio/agent-api/agent-api-methods.md)), and the Game panel's
@@ -371,7 +378,7 @@ A nudge or a placement with an option that turns it is one undo step.
 Every change to a base map is an edit line in the edit target, a local
 package under `<data>/packages/` (`app::edit_target`,
 [studio-redesign.md](../../apps/studio/studio-redesign.md), "Editing a disc asset"), where
-`<data>` is the runtime's data root (`h2-editor --data`, default
+`<data>` is the runtime's data root (`h2studio --data`, default
 `~/Library/Application Support/h2recomp/data`, as `h2 play`). **Save**
 writes the package's files. The first edit asks which package takes it;
 there is no package form. A map package ([maps.md](../../formats/content/maps.md) §1,
@@ -458,11 +465,12 @@ Read in the XBE (**E**) unless marked:
   not placement indices (`0x0011c380`, `0x0029fd80`, `0x0020a130`).
 - The placement's object ID (`+0x28`) is matched by value
   (`0x000bf760`), not by index.
-- Runtime objects keep their placement index (`+0x1a`); the BSP-switch
-  re-create pass `0x000d5640` rebuilds its bitmask from them each load.
-  Network object creation sends a placement index (`0x000a73b0`), bounds
-  checked against the client's own count. Both are fine when every peer
-  loads the same map.
+- Runtime objects keep their placement index (`+0x1a`) and the
+  placement's object ID (type `+0xaa`, source `+0xab`); the re-create pass
+  `0x000d5640` rebuilds its mask from them each time it runs (see "Object
+  placement limits" below). Network object creation sends a placement
+  index (`0x000a73b0`), bounds checked against the client's own count.
+  Both are fine when every peer loads the same map.
 - Player starting locations (`0x0014ef90`, `0x0014bcb0`), netgame flags
   (`0x0019ec40`, results cached per game at `[0x4e9ae8]+0xafc`), netgame
   equipment (`0x0015aad0`, `0x0015ae70`) and starting equipment
@@ -497,33 +505,90 @@ metadata (`MapEditor::append_metadata`, [map-format.md](../../formats/map/map-fo
 "Growing the metadata") and points the root `(count, address)` at it.
 The old elements stay where they were, unreferenced.
 
-Entry limits, enforced on add: object placements use the per-type maximums
-at `0x0044074c` (scenery 2000, vehicles 256, equipment 256, weapons 128,
-machines 400, sound scenery 256, crates 1024). `0x000d5640` sums them into
-one bitmask without checking the index, so more entries would spill into
-the next type's bits. Netgame equipment allows `map::limits::Limits::ENGINE`
-(255): retail's runtime array is cleared for 100 entries (`0x0015acf4`)
-and its loops do not check, and this engine sizes the array by the limit
+Entry limits, enforced on add, are `map::limits::Limits::ENGINE`
+(`BlockDef::max_count`): object placements per object type (see "Object
+placement limits"), and netgame equipment 255: retail's runtime array is
+cleared for 100 entries (`0x0015acf4`) and its loops do not check, and
+this engine sizes the array by the limit
 ([netgame-equipment.md](../../engine/engine/netgame-equipment.md)). No
 limit was found for starting locations, netgame flags or starting
 equipment.
 
 `Scenario::add` refuses an entry past the limit naming the
 block and the limit (`refused: the Netgame equipment block is at the
-engine's entry limit (255 entries)`).
+engine's entry limit (255 entries)`). Studio's place tools, the agent's
+`world.placement.edit`, Forge's budgets and the Halo 3 converter read the
+same `max_count`. An Xbox export refuses a count past
+`Limits::RETAIL` (`tags::cache_export`).
+
+### Object placement limits
+
+| Type | Retail (`0x0044074c`) | This engine (`Limits::ENGINE`) | What holds the engine's |
+|---|---:|---:|---|
+| biped | 128 | 8,192 | 13-bit network index |
+| vehicle | 256 | 8,192 | 13-bit network index |
+| weapon | 128 | 32,767 | signed-word index |
+| equipment | 256 | 32,767 | signed-word index |
+| scenery | 2,000 | 32,767 | signed-word index |
+| machine | 400 | 8,192 | 13-bit network index |
+| control | 100 | 32,767 | signed-word index |
+| light fixture | 500 | 32,767 | signed-word index |
+| sound scenery | 256 | 32,767 | signed-word index |
+| crate | 1,024 | 8,192 | 13-bit network index |
+| creature | 128 | 8,192 | 13-bit network index |
+
+Garbage and projectiles have no placement block (their descriptors at
+`0x00468630` hold -1 at `+0xa`). The editor's blocks are seven of these
+(scenery, vehicles, equipment, weapons, machines, sound scenery, crates).
+
+**Retail's mask (E).** `0x000d5640` (called at the game's start
+`0x0006af26`, the round reset `0x0015a084` and `0x000d4e51`) gives each
+type with a block the table's count of bits in one mask on its stack
+(`0xa2` dwords, 5,176 bits used): bipeds from bit 0, vehicles 128, weapons
+384, equipment 512, scenery 768, machines 2768, controls 3168, light
+fixtures 3268, sound scenery 3768, crates 4024, creatures 5048. Every live
+object whose source byte (`+0xab`) is 0 or 1 sets bit `first[+0xaa] +
+(i16)[+0x1a]`, unchecked; the pass then makes each unnamed placement
+whose bit is clear. A block past its count spills into the next type's
+bits (vehicle 280 hides weapon 24), and past the mask into the frame.
+`0x000d5060` writes the index into the object only for bipeds, vehicles,
+machines, crates and creatures (`0x1883`); a placed object of another
+type has -1 there and marks the last slot of the type before its own.
+
+**This engine.** `OBJECT_PLACEMENTS_RESPAWN` is a typed entry
+(`sim_bridge::sim_placement_respawn` over
+`sim_objects::placement_respawn`): each type gets `Limits::RETAIL`'s
+count of bits or its block's count, whichever is more, so a map within
+retail's limits gets retail's layout bit for bit, -1 marks included, and
+a larger block keeps its own bits. A bit outside the mask (an index of -1
+on a biped, which retail writes into the creatures' first bit) is
+dropped. The mask lives in the call; no other function, global or
+checkpoint reads it.
+
+**What caps a type.** The placement index is a signed word everywhere it
+is kept: the object's `+0x1a`, a scenario object name's `+0x22`, and the
+create pass `0x000d5560`, which counts placements in a word (`movsx
+ebx,ax` at `0x000d5617`) and would turn negative at 32,768. For the
+`0x1883` types the network object creation (`0x0009d280` copies
+`+0x1a`) writes the index in 13 bits (`0x000a66e0`, a log past `0x2000`
+at `0x000a66bc`) and the client reads 13 (`0x000a6862`), so placement
+8,192 would arrive as placement 0. Readers of the index besides the
+pass: `0x000d4e60` (through `0x000d5260`, bounded by the block's count)
+and `0x0009d280`.
 
 **Tag memory.** The loader (`0x1228f0`) places the metadata at
 `base + (+0x1c) - (+0x18)`, so growing both by the same amount keeps every
 tag where it was. It allocates `+0x1c` from the low end of the physical
-arena (`0x50e4000` bytes at `0x61000`, retail's `0x12b400` arena grown by
-32 MiB, [map-format.md](../../formats/map/map-format.md#the-tag-arena)) and
+arena (retail's `0x12b400` arena of `0x30e4000` bytes at `0x61000`, grown by
+`map::arena::GROWTH`, 32 MiB, [map-format.md](../../formats/map/map-format.md#the-tag-arena)) and
 fails only when that crosses the arena's high cursor (`0x12296c`). After the
 load, `0x12c1e0` gives every page still free to one pool (handed to
 `0x13d8b0`, probably the texture and geometry cache, S). Growth comes out of
-that pool, so the arena's 32 MiB growth (`map::arena::GROWTH`) is the
-headroom: `map::writer::max_metadata_size(cache_type)` is the largest `+0x1c`
-any retail map of the type has plus those 32 MiB, which keeps the pool at
-least retail's worst case. The runtime reserves the grown arena, so a map
+that pool, so the arena's growth (`map::arena::GROWTH`) is the headroom:
+`map::writer::max_metadata_size(cache_type)` is the largest `+0x1c` any
+retail map of the type has plus that growth, which keeps the pool at least
+retail's worst case. The budget follows the setting: raising `GROWTH` raises
+`TagMemory::limit` with it. The runtime reserves the grown arena, so a map
 whose `+0x1c` is under that bound loads without a reload step.
 
 The session holds that budget ([`Session::tag_memory`], [`TagMemory`]): the
@@ -576,7 +641,7 @@ grow in guest memory after the load.
   engine's readers (§2, "Trigger volumes, kill triggers and BSP
   switches").
 - Whether the pool `0x13d8b0` runs well when a map uses all of the
-  growth headroom (§6, "Tag memory"). Measuring
-  `[0x4e6440] - [0x4e642c]` after a load in the runtime would settle it.
+  growth headroom (§6, "Tag memory"). `memory.tags`' `pool` (`refused`,
+  `peak_resident_pages`) on a map at the bound would settle it.
 - A campaign checkpoint saved before an edit holds runtime placement
   indices that a removal invalidates; only fresh loads are safe.

@@ -5,7 +5,7 @@ Switch: none.
 
 `crates/formats/variants` is the game variant editor of the editor suite: the
 0x130-byte variant record, the settings schema, saved-variant files and the
-editor's state and commands (`VariantEditor`, drawn by `h2-editor`). No
+editor's state and commands (`VariantEditor`, drawn by `h2studio`). No
 game data is in the repository: the schema and the built-in variants are
 read from the user's disc at run time, tests use synthetic bytes, and the
 checks against the retail XBE and disc are `#[ignore]` tests that read
@@ -155,7 +155,7 @@ creates it with `0x2ad020` → XCreateSaveGame, CREATE_NEW and flags 0 (no
 `<data root>/disk/Partition1/UDATA/4D530064/`. The editor's default data
 root is the one `h2 play` and `h2 run` use without `--data`,
 `~/Library/Application Support/h2recomp/data` (`content::store::default_data_root`), so variants
-saved in the editor are the ones the game finds; `h2-editor --data <dir>`
+saved in the editor are the ones the game finds; `h2studio --data <dir>`
 matches a run with `--data <dir>`. (`vfs::Config::for_title` names
 `~/Library/Application Support/h2recomp`, which no run uses today.)
 
@@ -301,17 +301,28 @@ file, so it carries no signature.
   version. `portable::port_with_options` also packs option values by
   name against the attached script (`rules::Ir::pack_options`), and
   `Bundle::check` refuses a script over the tick budget or the IR cap
-  (`rules::fits`). `h2 variants port <input>... [--script
-  builtin|FILE] [--name NAME] [--description TEXT] [--option
-  KEY=VALUE]... [-o DIR]` (`crates/apps/h2-tools/src/variants_cmd.rs`) writes
-  one file per input, named by the variant (`portable::file_name`), and
-  prints each id. `--name` and `--description` take one input; each
-  `--option` is an int, `true` or `false`, or an enum value's name, and
-  an option the script does not declare or a value out of range is
-  refused. `--all-builtins [disc]` ports every retail built-in, read from the
-  disc's `goof` tag (`Schema::build`), and refuses without a disc. The
-  community variants are built by the game at boot and are not ported by
-  the tool.
+  (`rules::fits`). `h2 variants port <input>... [--name NAME]
+  [--description TEXT] [-o DIR]` (`crates/apps/h2-tools/src/variants_cmd.rs`)
+  is the import from Halo 2: each input becomes a preset of its game
+  type's `.rules` file (`variants::game_type::import`,
+  [rules-presets.md](../rules/rules-presets.md#import)). A record that
+  names a script joins that script's file (the bundle's own source, else
+  a built-in or example by hash prefix); a retail record with no script
+  joins a `uses <type>` file. A game type's file is
+  `<script name snake_case>.rules` in the output directory; its presets
+  join the file there, a file that does not compile is never rewritten,
+  and a preset the file holds already with the same values is reported
+  `(already there)`. It prints `<file>: preset "<name>"` per input and a
+  warning naming each setting the preset cannot carry. `--name` and
+  `--description` give one input's preset name and about. There is no
+  `--script` or `--option`: the record names its script, and its option
+  bits are the preset's options. `--all-builtins [disc]` imports every
+  retail built-in, read from the disc's `goof` tag (`Schema::build`), and
+  refuses without a disc. `h2 variants migrate DIR [-o DIR]` imports
+  every `.h2variant` of a `game-variants` folder the same way and lists
+  each file it could not import with why; it only reads the inputs. The
+  community variants are built by the game at boot and are not imported
+  by the tool.
 - **A script's own variant.** `portable::record_for(ir, options)` is the
   one builder of a variant from a rules script
   ([rules-variants.md](rules-variants.md#the-record-of-a-script)):
@@ -335,9 +346,10 @@ file, so it carries no signature.
   the record cannot store. `portable::from_script(ir, source, options)`
   makes the bundle: that record, the script's name and `about` as the
   bundle's name and description, and the script part. `h2 variants
-  from-script <file.rules> [--option KEY=VALUE]... [-o DIR]` writes it
-  and prints its id and path; the same script and options give the same
-  id. `h2 rules settings <file.rules>` prints the generated record's
+  from-script <file.rules> [--preset NAME | --option KEY=VALUE...] [-o DIR]`
+  writes it, or with `--preset` the variant of that preset
+  (`variants::game_type::from_preset`), and prints its id and path; the
+  same script and options give the same id. `h2 rules settings <file.rules>` prints the generated record's
   engine and each available setting with its value and `script` or
   `stock`, then the record fields no script setting names.
 

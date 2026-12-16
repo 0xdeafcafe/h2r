@@ -144,6 +144,13 @@ fn methods() -> Vec<MethodDef> {
                     r#"{"tag":"pogo_unsc","map":"court"}"#,
                 ),
                 def(
+                    m::MODEL_PARTS,
+                    "Every drawn part of an object's (or a standalone render model's) render model, each region's every permutation at its highest-detail section: the part's kind, its material's shader tag and path, the shader's template, the first pass's blend (ALPHABLENDENABLE, SRCBLEND, DESTBLEND by D3DBLEND name), and how model.render's preview draws it: opaque (solid), transparent (the geometry's own transparent part, left out) or see_through (a shader that blends its first pass or has a transparent template, left out). Says which part draws a slab the game does not",
+                    with_map(r#""tag":"string (an object or a mode)""#),
+                    r#"{"tag":"string","name":"string","render_model":"string","parts":"[{region,permutation,section,part,kind,indices,material,shader,shader_name,template,first_pass:{alpha_blend,src,dst}|null,error?,preview:opaque|transparent|see_through}]"}"#,
+                    r#"{"tag":"pogo_unsc","map":"court"}"#,
+                ),
+                def(
                     m::MODEL_RENDER,
                     "Draw an object or standalone render model offscreen with the viewport's renderer to a PNG (default: the cache directory's studio/model/; never into a Git checkout). `view`: ground (the world model, orbited), third_person (on a player biped, at its right-hand marker; pose: hold poses the biped with its idle for the weapon's class and type) or first_person (the weap's first-person model and the player's hands, from the first-person camera; animation and frame sample its weapon graph, camera.yaw or pitch orbits the posed model). A view that cannot be drawn is REFUSED with data.reason (no_first_person, first_person_no_model, no_player_biped, hand_marker_missing, ...)",
                     with_map(r#""tag":"string","view?":"ground|third_person|first_person","variant?":"string","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","pose?":"rest|hold (third_person: rest, the default, or the biped at frame 0 of its graph's combat idle for the weapon's class and type, the weapon at the posed hand)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
@@ -177,7 +184,7 @@ impl Provider for Models {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         if !matches!(
             method,
-            m::MODEL_LIST | m::MODEL_READ | m::MODEL_RENDER | m::MODEL_GRIP_DRAFT | m::MODEL_CHECK
+            m::MODEL_LIST | m::MODEL_READ | m::MODEL_PARTS | m::MODEL_RENDER | m::MODEL_GRIP_DRAFT | m::MODEL_CHECK
         ) {
             return None;
         }
@@ -203,6 +210,7 @@ impl Models {
         match method {
             m::MODEL_LIST => self.list(p),
             m::MODEL_READ => self.read(p),
+            m::MODEL_PARTS => self.parts(p),
             m::MODEL_RENDER => self.render(p),
             m::MODEL_GRIP_DRAFT => self.grip_draft(p),
             m::MODEL_CHECK => self.check(p),
@@ -420,6 +428,63 @@ impl Models {
             out["paths"]["first_person"] = json!("first_person");
         }
         Ok(out)
+    }
+
+    /// Every drawn part of the render model, with its shader and how the
+    /// preview draws it (`preview::parts`).
+    fn parts(&self, p: &P) -> Reply {
+        let o = self.open();
+        let ctx = &o.ctx;
+        let object = find_tag(ctx, p.str("tag")?)?;
+        let name = |id: TagId| ctx.catalog.get(id).and_then(|t| t.name.clone());
+        let mode = if is_mode(ctx, object) {
+            object
+        } else {
+            let (_, resolved) = scenario_edit::object_collision::resolve(ctx, object).map_err(failed)?;
+            resolved
+                .and_then(|r| r.render_model.map(|l| l.id))
+                .ok_or_else(|| reason(code::REFUSED, "no_render_model", "the object names no render model"))?
+        };
+        let mut map = o.source.open().map_err(failed)?;
+        let mut files = scenario_edit::scene::resource_files(&o.source);
+        let rows = preview::parts(&mut map, &mut files, mode).map_err(|e| reason(code::REFUSED, "model_fails", e))?;
+        let blend = |v: Option<u32>| match v {
+            Some(v) => json!(preview::blend_name(v).map_or_else(|| format!("{v:#x}"), str::to_owned)),
+            None => Value::Null,
+        };
+        let parts: Vec<Value> = rows
+            .iter()
+            .map(|r| {
+                let mut v = json!({
+                    "region": r.region,
+                    "permutation": r.permutation,
+                    "section": r.section,
+                    "part": r.part,
+                    "kind": r.kind,
+                    "indices": r.index_count,
+                    "material": r.material,
+                    "shader": r.shader.map(tag_id),
+                    "shader_name": r.shader_name,
+                    "template": r.facts.template,
+                    "first_pass": r.facts.first_pass.map(|f| json!({
+                        "alpha_blend": f.alpha_blend,
+                        "src": blend(f.src),
+                        "dst": blend(f.dst),
+                    })),
+                    "preview": r.view.name(),
+                });
+                if let Some(e) = &r.facts.error {
+                    v["error"] = json!(e);
+                }
+                v
+            })
+            .collect();
+        Ok(json!({
+            "tag": tag_id(object),
+            "name": name(object),
+            "render_model": name(mode),
+            "parts": parts,
+        }))
     }
 
     fn render(&mut self, p: &P) -> Reply {
@@ -1469,6 +1534,85 @@ mod checks {
             .unwrap_or_else(|| tag_id(id))
     }
 
+    fn canonical_model_header(ctx: &Context, mode: TagId) -> Option<tags::records::ModeGeometryHeader> {
+        use tags::{records::ModeGeometryHeader, wire::BinaryRecord};
+        let tag = ctx.catalog.root_tag(mode).ok()?;
+        if tag.group != FourCC(*b"mode") { return None; }
+        let (address, size) = tag.location?;
+        if (size as usize) < ModeGeometryHeader::SIZE { return None; }
+        ModeGeometryHeader::decode(ctx.meta.slice(address, ModeGeometryHeader::SIZE as u64).ok()?).ok()
+    }
+
+    /// Validate native permutation-state capacity without redecoding geometry.
+    /// Structurally valid oversized models remain available for inspection.
+    fn native_region_findings(ctx: &Context, mode: TagId, out: &mut Vec<Finding>) {
+        let Some(header) = canonical_model_header(ctx, mode) else { return; };
+        let limit = tags::model::NATIVE_OBJECT_REGION_LIMIT;
+        if header.regions.count as usize <= limit { return; }
+        let target = tag_text(ctx, mode);
+        if out.iter().any(|finding| finding.code == "native_region_limit"
+            && finding.tag.as_deref() == Some(target.as_str())) { return; }
+        out.push(Finding::new(
+            "native_region_limit", "error",
+            format!("{} has {} render regions; canonical native object state supports {limit}. Losslessly batch regions before using this model in the game; the inspector can still render it", name(ctx, mode), header.regions.count),
+        ).at(ctx, mode, "regions"));
+    }
+
+    fn native_first_person_node_findings(ctx: &Context, mode: TagId, out: &mut Vec<Finding>) {
+        let Some(header) = canonical_model_header(ctx, mode) else { return; };
+        let limit = tags::model::NATIVE_FIRST_PERSON_NODE_LIMIT;
+        if header.nodes.count as usize <= limit { return; }
+        let target = tag_text(ctx, mode);
+        if out.iter().any(|finding| finding.code == "native_first_person_node_limit"
+            && finding.tag.as_deref() == Some(target.as_str())) { return; }
+        out.push(Finding::new(
+            "native_first_person_node_limit", "error",
+            format!("{} has {} first-person nodes; the native first-person matrix and pose banks support {limit}. Compact the first-person rig losslessly before using it in the game; world model poses use dynamic storage", name(ctx, mode), header.nodes.count),
+        ).at(ctx, mode, "nodes"));
+    }
+
+    fn native_first_person_graph_findings(ctx: &Context, graph: TagId, out: &mut Vec<Finding>) {
+        let Some(tag) = ctx.catalog.root_tag(graph).ok().filter(|tag| tag.group == FourCC(*b"jmad")) else { return; };
+        let Some((address,size)) = tag.location else { return; };
+        let end = tags::anim::hdr::NODES + 8;
+        if (size as usize) < end { return; }
+        let Some(count) = ctx.meta.slice(address,end as u64).ok().and_then(|bytes| word(bytes,tags::anim::hdr::NODES)) else { return; };
+        let limit = tags::model::NATIVE_FIRST_PERSON_NODE_LIMIT;
+        if count as usize <= limit { return; }
+        let target = tag_text(ctx,graph);
+        if out.iter().any(|finding| finding.code == "native_first_person_node_limit" && finding.tag.as_deref() == Some(target.as_str())) { return; }
+        out.push(Finding::new(
+            "native_first_person_node_limit", "error",
+            format!("{} has {count} first-person animation graph nodes; the native first-person matrix and pose banks support {limit}, even when the render model has fewer nodes. Compact and remap the first-person graph and rig together",name(ctx,graph)),
+        ).at(ctx,graph,"nodes"));
+    }
+
+    fn first_person_graphs_for_model(ctx: &Context, mode: TagId, out: &mut Vec<Finding>) {
+        let Ok(owner) = ctx.catalog.root_tag(mode) else { return; };
+        for weapon in ctx.catalog.tags.values().filter(|tag| tag.group == FourCC(*b"weap")) {
+            if let Some(data) = tag_data(ctx,weapon.id) {
+                for row in elements(ctx,data,WEAP_FIRST_PERSON,FIRST_PERSON_SIZE) {
+                    let same = tag_ref(row,0).and_then(|id|ctx.catalog.root_tag(id).ok()).is_some_and(|tag|tag.id==owner.id);
+                    if same && let Some(graph) = tag_ref(row,8) { native_first_person_graph_findings(ctx,graph,out); }
+                }
+            }
+        }
+    }
+
+    fn first_person_models(ctx: &Context) -> HashSet<TagId> {
+        let mut models: HashSet<_> = (0..player_count(ctx)).filter_map(|character| player_hands(ctx, character)).collect();
+        for weapon in ctx.catalog.tags.values().filter(|tag| tag.group == FourCC(*b"weap")) {
+            if let Some(data) = tag_data(ctx, weapon.id) {
+                models.extend(elements(ctx, data, WEAP_FIRST_PERSON, FIRST_PERSON_SIZE).into_iter().filter_map(|row| tag_ref(row, 0)));
+            }
+        }
+        models.into_iter().filter_map(|id| ctx.catalog.root_tag(id).ok().map(|tag| tag.id)).collect()
+    }
+
+    fn is_first_person_model(ctx: &Context, mode: TagId) -> bool {
+        ctx.catalog.root_tag(mode).is_ok_and(|tag| first_person_models(ctx).contains(&tag.id))
+    }
+
     /// Every finding for object `object` (a definition, not a collection).
     pub fn run(
         ctx: &Context,
@@ -1479,7 +1623,15 @@ mod checks {
         components: &HashSet<TagId>,
     ) -> Vec<Finding> {
         let mut out = Vec::new();
+        for hands in (0..player_count(ctx)).filter_map(|character| player_hands(ctx, character)) {
+            native_first_person_node_findings(ctx, hands, &mut out);
+        }
         if is_mode(ctx, object) {
+            native_region_findings(ctx, object, &mut out);
+            if is_first_person_model(ctx, object) {
+                native_first_person_node_findings(ctx, object, &mut out);
+                first_person_graphs_for_model(ctx, object, &mut out);
+            }
             match preview::render_model(map, files, object) {
                 Err(e) => out.push(Finding::new("model_fails", "error", e).on(ctx, object)),
                 Ok(piece) => {
@@ -1652,6 +1804,11 @@ mod checks {
             }
             return;
         };
+        native_region_findings(ctx, mode, out);
+        if is_first_person_model(ctx, mode) {
+            native_first_person_node_findings(ctx, mode, out);
+            first_person_graphs_for_model(ctx, mode, out);
+        }
         match preview::markers(ctx, mode) {
             Ok(m) => markers.extend(m.into_iter().map(|mk| mk.name)),
             Err(e) => out.push(Finding::new("unreadable", "warning", format!("{} markers: {e}", name(ctx, mode))).on(ctx, mode)),
@@ -1830,6 +1987,8 @@ mod checks {
                         .at(ctx, weap, model_path),
                     ),
                     Some(_) => {
+                        native_region_findings(ctx, id, out);
+                        native_first_person_node_findings(ctx, id, out);
                         if let Err(err) = preview::render_model(map, files, id) {
                             out.push(
                                 Finding::new("first_person_model_fails", "error", format!("{model_path} ({}) does not load: {err}", name(ctx, id)))
@@ -1853,7 +2012,7 @@ mod checks {
                     Finding::new("unresolved_link", "error", format!("{anim_path} names {}, which the map does not have", tag_id(id)))
                         .at(ctx, weap, anim_path),
                 ),
-                Some(_) => {}
+                Some(id) => native_first_person_graph_findings(ctx, id, out),
             }
         }
         // Each player biped attaches a held weapon at its hand marker.
@@ -1913,3 +2072,39 @@ mod grip;
 mod hold;
 #[cfg(test)]
 pub(crate) mod tests;
+
+/// A `model.parts` answer as text, a line per part (where it is, how the
+/// preview draws it, its template, first-pass blend and shader), for a
+/// disc test to leave where whoever runs it can read it.
+#[cfg(test)]
+pub(crate) fn parts_table(r: &Value) -> String {
+    let s = |v: &Value| v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+    let mut out = format!("{} (render model {})\n", s(&r["name"]), s(&r["render_model"]));
+    out += "region/permutation section.part kind indices preview template first_pass shader\n";
+    for p in r["parts"].as_array().into_iter().flatten() {
+        let pass = &p["first_pass"];
+        let pass = if pass.is_null() {
+            "-".to_owned()
+        } else {
+            format!("blend={} {}/{}", pass["alpha_blend"], s(&pass["src"]), s(&pass["dst"]))
+        };
+        out += &format!(
+            "{}/{} {}.{} {} {} {} {} {} {}",
+            s(&p["region"]),
+            s(&p["permutation"]),
+            p["section"],
+            p["part"],
+            p["kind"],
+            p["indices"],
+            s(&p["preview"]),
+            s(&p["template"]),
+            pass,
+            s(&p["shader_name"]),
+        );
+        if let Some(e) = p["error"].as_str() {
+            out += &format!(" error={e}");
+        }
+        out.push('\n');
+    }
+    out
+}

@@ -1,5 +1,8 @@
 //! Editor map overrides and map identity through
 //! the VFS. Installed mods use their own content paths.
+mod incursion;
+pub use incursion::{IncursionLease, IncursionMount, PreparedIncursion};
+
 use std::{
     ffi::OsString,
     path::{Path, PathBuf},
@@ -107,6 +110,21 @@ pub fn lobby_map_id(
     vfs.map_id(&crate::map_select::selected_path(id)?)
 }
 
+/// The starter occupies this DVD slot even before the copier reports a path.
+/// A stock Coagulation map is never evidence of an Incursion launch.
+pub(crate) fn incursion_base(name: &str) -> Option<String> {
+    name.eq_ignore_ascii_case("incursion")
+        .then(|| format!("{}\\maps\\coagulation.map", vfs::CDROM_DEVICE))
+}
+
+fn incursion_source(vfs: &mut vfs::Vfs, name: &str) -> Option<vfs::FileSource> {
+    let path = incursion_base(name)?;
+    let source = vfs.file_source(&path).or_else(|| vfs.host_file(&path).map(vfs::FileSource::Host))?;
+    source_header_name(&source)
+        .is_some_and(|header| header.eq_ignore_ascii_case(name))
+        .then_some(source)
+}
+
 /// The host file for a loaded map. A streamed overlay has no contiguous
 /// host file, even though the VFS can read its bytes.
 pub fn map_file(vfs: &mut vfs::Vfs, name: &str) -> Option<vfs::HostFile> {
@@ -123,6 +141,14 @@ pub fn map_file(vfs: &mut vfs::Vfs, name: &str) -> Option<vfs::HostFile> {
     // could substitute another map that happens to share this header.
     if vfs.query_path(&path).is_ok() {
         return None;
+    }
+    // Enumerating the override directory stats each sandbox map. Check
+    // the starter's single known alias before paying for that search.
+    if let Some(source) = incursion_source(vfs, name) {
+        return match source {
+            vfs::FileSource::Host(file) => Some(file),
+            _ => None,
+        };
     }
     disc_map_paths(vfs, &dir)
         .into_iter()
@@ -216,10 +242,19 @@ pub fn active_map_source(
     if name.is_empty() {
         return None;
     }
-    let slot = binding
-        .filter(|b| b.has_ever_bound())
-        .and_then(|_| crate::map_slots::active_file(guest));
-    match map_source(vfs, &name, slot.as_deref())? {
+    let source = if binding.is_some_and(vfs::MapRebind::has_ever_bound) {
+        map_source(vfs, &name, crate::map_slots::active_file(guest).as_deref())
+    } else if name.eq_ignore_ascii_case("incursion") {
+        // A startup override has no reload binding. A slot can still be
+        // from the previous level during handover, so verify its header.
+        crate::map_slots::active_file(guest)
+            .and_then(|path| vfs.file_source(&path))
+            .filter(|file| source_header_name(file).is_some_and(|n| n.eq_ignore_ascii_case(&name)))
+            .or_else(|| map_source(vfs, &name, None))
+    } else {
+        map_source(vfs, &name, None)
+    };
+    match source? {
         vfs::FileSource::Host(file) => Some(telemetry_file(file)),
         vfs::FileSource::Memory(bytes) => Some(crate::telemetry::MapFile::memory(
             format!("{name}.map (rewritten in memory)"),
@@ -262,7 +297,7 @@ pub fn map_source(vfs: &mut vfs::Vfs, name: &str, slot: Option<&str>) -> Option<
         .chain(vfs.content_map_path(name))
         .chain([format!("{dir}\\{name}.map")])
         .find_map(|path| rewritten(vfs, &path));
-    named.or_else(|| {
+    named.or_else(|| incursion_source(vfs, name)).or_else(|| {
         disc_map_paths(vfs, &dir).into_iter().find_map(|path| {
             let source = rewritten(vfs, &path)?;
             source_header_name(&source)
@@ -688,6 +723,73 @@ pub mod tests {
         set.globals = set.add_tag(globals, "globals", TagPayload::Built(Block::zeroed(4))).unwrap();
         set.scenario = set.add_tag(scenario, "test", TagPayload::Built(Block::zeroed(0x218))).unwrap();
         set.build().unwrap().0
+    }
+
+    #[test]
+    fn incursion_uses_verified_slots_without_listing_other_overrides() {
+        use crate::map_slots::{CURRENT, HEADER, PATH, RECORDS, STRIDE};
+        let t = Temp::new();
+        let overrides = t.0.join("override");
+        std::fs::create_dir(&overrides).unwrap();
+        for (file, header) in [
+            ("coagulation", "incursion"), ("active", "incursion"),
+            ("stale", "mainmenu"), ("unrelated", "other"),
+        ] {
+            std::fs::write(t.0.join(format!("maps/{file}.map")), named_map(file)).unwrap();
+            std::fs::write(overrides.join(format!("{file}.map")), named_map(header)).unwrap();
+        }
+        let disc = vfs::DirDiscBackend::open(&t.0).unwrap();
+        let mut v = vfs::Vfs::new();
+        let dvd = vfs::MapOverrideBackend::with_notice(disc, &overrides, Box::new(|line| {
+            assert!(!line.contains("unrelated.map"), "unexpected DVD sweep: {line}");
+        }));
+        v.mount(vfs::CDROM_DEVICE, dvd).unwrap();
+        let mut guest = runtime::Guest::new();
+        let name = crate::health::CACHE_MAP_NAME;
+        guest.map_zeroed(name & !0xfff, 0x1000, runtime::guest::Permissions::RW).unwrap();
+        guest.write_bytes(name, b"incursion\0", 1).unwrap();
+        guest.map_zeroed(RECORDS & !0xfff, 0x3000, runtime::guest::Permissions::RW).unwrap();
+        guest.map_zeroed(CURRENT & !0xfff, 0x1000, runtime::guest::Permissions::RW).unwrap();
+        guest.write_bytes(CURRENT, &3u32.to_le_bytes(), 1).unwrap();
+        for (slot, expected) in [("active", "active.map"), ("stale", "coagulation.map")] {
+            let path = format!("d:\\maps\\{slot}.map\0");
+            guest.write_bytes(RECORDS + 3 * STRIDE + HEADER + PATH, path.as_bytes(), 1).unwrap();
+            assert!(active_map_source(&mut v, &guest, None).unwrap().path.ends_with(expected));
+        }
+        assert!(map_file(&mut v, "Incursion").unwrap().path.ends_with("coagulation.map"));
+        #[cfg(feature = "gpu")]
+        crate::native_map::open_from_vfs(&std::sync::Mutex::new(v), "incursion").unwrap();
+    }
+
+    #[test]
+    fn rewritten_incursion_needs_no_directory_scan_or_host_file() {
+        let t = Temp::new();
+        let overrides = t.0.join("override");
+        std::fs::create_dir(&overrides).unwrap();
+        for file in ["coagulation", "unrelated"] {
+            std::fs::write(t.0.join(format!("maps/{file}.map")), named_map(file)).unwrap();
+            std::fs::write(overrides.join(format!("{file}.map")), named_map("incursion")).unwrap();
+        }
+        let disc = vfs::DirDiscBackend::open(&t.0).unwrap();
+        let dvd = vfs::MapOverrideBackend::with_notice(disc, &overrides, Box::new(|line| {
+            assert!(!line.contains("unrelated.map"), "unexpected DVD sweep: {line}");
+        }));
+        let mut v = vfs::Vfs::new();
+        v.mount(vfs::CDROM_DEVICE, vfs::RewriteBackend::new(dvd, Spliced)).unwrap();
+        assert!(map_file(&mut v, "incursion").is_none());
+        let source = map_source(&mut v, "incursion", None).unwrap();
+        assert!(matches!(source, vfs::FileSource::Spliced(_)));
+        assert_eq!(source_header_name(&source).as_deref(), Some("incursion"));
+    }
+
+    #[test]
+    fn stock_coagulation_is_not_incursion() {
+        let t = Temp::new();
+        std::fs::write(t.0.join("maps/coagulation.map"), named_map("coagulation")).unwrap();
+        let mut v = vfs::Vfs::new();
+        v.mount(vfs::CDROM_DEVICE, vfs::DirDiscBackend::open(&t.0).unwrap()).unwrap();
+        assert!(map_source(&mut v, "incursion", None).is_none());
+        assert!(incursion_base("level").is_none());
     }
 
     #[test]

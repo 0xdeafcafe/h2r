@@ -97,7 +97,7 @@ touches.
 
 | Step | What it does |
 |---|---|
-| open | finds `h2` (`play::launch::find_h2`) and the disc (the open source, else `H2_DISC`); refused when either is missing |
+| open | finds `h2` (`play::launch::find_h2`) and the disc (`App::play_disc`: the open source, retained Halo 2 source, then configured disc discovery); refused when either is missing |
 | `prepare` | reads the open map's name; refused while the document has unsaved edits, because the child plays the saved map by name from the disc and the data root |
 | `build` | the build key is the map's name |
 | `nav` | nothing: the sim makes the bots' mesh for the map when a match starts (`bots_nav::ensure`) |
@@ -195,7 +195,7 @@ polygons, so a bin off the mesh still draws at its mean place.
 
 ### Map Review
 
-Open **Engine → Map Review** or **Playtest → Map Review** before a long simulation. The review runs
+Open **Playtest → Map Review** before a long simulation. The review runs
 without starting a game, writing a map or baking lightmaps. Choose **Go to**
 on a finding to frame it in World. When several checks have findings,
 filter by **Starts**, **BSP**, **Light** or **Nav**.
@@ -292,7 +292,7 @@ result on show, the **Playtests and Simulations** tab is the level check, in pla
 
 | Part | What it shows |
 |---|---|
-| Summary | game types ready out of all built-in ones, and how many findings; when the check ran, and **Check again** |
+| Summary | game types ready out of all built-in ones, and how many findings; when the check ran, and **Check again**. Before the first answer: the accent spinner of pending work and `Checking the level…`, with no time (`ui::playtest::summary_line`); the triangle is only for a returned warning |
 | Card, one per built-in game type | **Can't run**: a need the start gate refuses, or an objective a match cannot be won without. **Needs work**: only the bots' needs (the walkable floor, two spawns on it). **Ready**: nothing missing. Can't run cards come first |
 | Play | a **Play** button on each **Ready** card launches the level in that game type (`game.play {mode: "launch", variant}`, `App::launch_game_type`), as the Play bar's Launch does; a refusal is logged. The line over the summary says how to play: Walk here or F5 |
 | A need | a line in plain words; its technical text (the gate's, the script's error) on hover; a button when one placement fixes it |
@@ -390,6 +390,58 @@ same game reports the same map. A disconnect, timeout or replacement
 ends the pending work. Studio checks the game instance and map before
 sending a request or applying a reply because another game can reuse
 the same job number.
+
+### Where a run died
+
+A crash names where it happened. Both kinds of playtest keep a record that
+outlives the failure.
+
+| Playtest | Record | Where |
+|---|---|---|
+| Live simulation | `Trail` (`app/simulation.rs`), rewritten by each `superbounce.verify_status` reply and by `fail` | `playtest.simulation` result `trail` |
+| Batch match | `Died` (`app/playtest.rs`), one per failed match, built by `SimSource::poll` (`app/playtest_sim.rs`) | `playtest.status` `failed[].died` |
+
+The live `trail` is `{job, trial, tick, phase, done, total, outcome,
+seen_s}`:
+
+- `job` is the game's job number, `trial` the newest trial any seat ran.
+- `tick` is the last tick of the `trace` trial when the game sent one, else
+  null; `phase` is the phase (`in`, `release`, `fall`, ...) of the seat that
+  `trial` names, or the trial's `current`.
+- `outcome` is the game's state (`running`, `done`, `cancelled`) or
+  `failed: <why>` once Studio gives up on the run: the game lost, the map
+  changed, `LOST` unreadable or failed polls. The trail then still holds the
+  last job, trial and phase seen, with `seen_s` the seconds into the run.
+- Run starts with an empty trail.
+
+A batch `died` is `{run, trial, tick, phase, outcome, wall_s}`: `run` is the
+sim's run directory, `trial` the match (`slayer s3`, `slayer s3 swapped`),
+`tick` the last event of its `spatial.bin` when one was written, `phase` how
+far it got (`not started`, `playing`, `writing`, `report`, `bounce block`) and
+`outcome` the child's exit status or the file error. The log tail stays in
+`why`.
+
+The trail's `trial` and `phase` come from one seat: the seat on the newest
+trial (the first of equals), with that seat's phase (`Trail::position` in
+`app/simulation.rs`). When that seat has no phase, the report's `current`
+stands in, then the phase last seen on the same trial; another seat's phase
+is never borrowed. `tick` belongs to the `trace` trial, which the run asks
+for apart from the seats.
+
+#### Failure details
+
+Both panels keep the short error visible and put the record under a
+**Failure details** disclosure, closed by default. A field the record does
+not know is left out.
+
+| Panel | Short error | Under **Failure details** | Code |
+|---|---|---|---|
+| Superbounce simulation (a failed live run) | The status line; the seat rows go away | Kind, job, trial, phase, tick, trials done of planned, seconds into the run | `failure_details` (`ui/simulation.rs`) |
+| Headless practice (failed matches) | `Seed 3 failed · <game type> · swapped leg · <why>` | Per match, named `slayer s3` or `slayer s3 swapped`: phase, tick, outcome, run directory, seconds from the batch's start | `failure_details`, `failures` (`ui/playtest.rs`) |
+
+The practice rows name the game type and the swapped leg, so two failed legs
+of one seed read apart. A phase of `ended` (a source that said only why) and
+an outcome that repeats `why` are left out.
 
 ### How an edit gets in
 
@@ -501,7 +553,7 @@ and the stuck-spot measure to be tested against.
 |---|---|---|---|
 | `playtest.static` (**Code**) | read | `{wait?}` | `{ok, nav, problems: [{kind, text, target, at, plain}], ready: [{game_type, engine, ok, verdict, missing, needs: [{text, blocks, fix}]}]}`; `verdict` is `ready`, `needs_work` or `cant_run`; a `fix` is `{add: netgame_flag, type, team}` or `{add: starting_location, team}`; a placement `target` goes to `nav.go`, a polygon's to `nav.pick`. It checks the open map; a project param comes with the workspace's projects |
 | `playtest.run` (**Code**) | act | `{preset?, game_types?, seeds?, minutes?, bots?, compare_to?}` | `{run, build, matches, parallel, cached}` at once |
-| `playtest.status` (**Code**) | read | `{run?}` | `{run, state, preset, build, done, total, speedup, stale, coarse, failed: [{game_type, seed, swapped, why}]}` |
+| `playtest.status` (**Code**) | read | `{run?}` | `{run, state, preset, build, done, total, speedup, stale, coarse, failed: [{game_type, seed, swapped, why, died}]}`; `died` is [Where a run died](#where-a-run-died) |
 | `playtest.result` (**Code**) | read | `{run?, game_type?, measure?}` | the run's build, match file and seeds, and the measures each `ok` or refused; or one in full with its bins |
 | `playtest.compare` (**Code**) | read | `{a?, b?, game_type?}`: `a` is the run's `compare_to`, else `baseline`; `b` the newest run | `{compared, a, b, game_type, measures: [{name, a, b, spread, n_a, n_b, changed}], changed, traces, layers: {layer: {marks, top, refused?}}, static: {gained, lost}}`; `{compared: false, why}` with nothing to compare |
 | `playtest.cancel` (**Code**) | act | `{run?}` | `{cancelled}` |

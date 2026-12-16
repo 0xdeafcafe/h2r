@@ -56,7 +56,7 @@ impl Area {
 pub struct FaceAddr {
     pub bsp: u16,
     pub area: Area,
-    pub part: u8,
+    pub part: u32,
     pub triangle: u32,
 }
 
@@ -139,7 +139,7 @@ pub fn hit_address(hit: &Value) -> Option<Address> {
                 FaceAddr {
                     bsp: u16::try_from(hit["bsp"].as_u64()?).ok()?,
                     area,
-                    part: u8::try_from(hit["part"].as_u64()?).ok()?,
+                    part: u32::try_from(hit["part"].as_u64()?).ok()?,
                     triangle: u32::try_from(hit["triangle"].as_u64()?).ok()?,
                 }
                 .address(),
@@ -220,7 +220,7 @@ impl LevelSoup {
         }
         span.triangles
             .clone()
-            .filter(|&t| soup.part(t) == u16::from(f.part))
+            .filter(|&t| u32::from(soup.part(t)) == f.part)
             .nth(f.triangle as usize)
     }
 
@@ -230,7 +230,7 @@ impl LevelSoup {
         let soup = self.soup();
         let part = soup.part(t);
         let nth = (span.triangles.start..t).filter(|&u| soup.part(u) == part).count();
-        Some(FaceAddr { bsp, area: span.area, part: u8::try_from(part).ok()?, triangle: nth as u32 })
+        Some(FaceAddr { bsp, area: span.area, part: u32::from(part), triangle: nth as u32 })
     }
 
     /// Where a finding is in the level, as a face address.
@@ -397,13 +397,7 @@ impl App {
         state.hits.extend(landed.hits);
         state.landed = Some(landed.hop.clone());
         state.note = None;
-        self.hop_to(landed.hop);
-    }
-
-    /// One hop along the chain from the bench in front.
-    pub fn hop_to(&mut self, address: Address) {
-        let scope = super::frame::scope_for(&self.frame.chain, self.loaded_map(), None);
-        self.frame.chain.hop(super::frame::Link { address, lens: "primary".into(), selection: None, scope });
+        self.hop_to(landed.hop, "primary");
     }
 
     /// The soup of BSP `bsp`'s clusters, or of the definition a placement

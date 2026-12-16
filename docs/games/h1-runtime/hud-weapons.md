@@ -35,6 +35,8 @@ Halo 2 reads the right and left inventory slots at unit `+0x212` and `+0x213`. W
 
 A single weapon draws its complete aim sprite. In dual wield, each weapon supplies its own half of the reticle at the same aim point. The bitmap special type at `+0x60` selects the left (`0x400`) or right (`0x401`) half. `h1_hud_text::weapon::select_sprite` splits the selected sprite's horizontal texture bounds after target acquisition, or the whole image for a direct overlay. Registration X of 1 on the left and 0 on the right keeps both inner edges at the authored centre through scaling and split screen.
 
+The aim crosshair and the zoomed reticle (`h1_crosshair`, `h1_scope`) turn red on an aim target: the build gives them HUD input 4 `0x12` (autoaimed) and, but for the dual halves, special `0x0803`, and the walk draws them in `#f60606` over Halo 1's colour while the input is 1 (`workspace::sandbox_reticle`, [native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md#target-reticles)).
+
 ### Elements
 
 Halo 1's `wphi` layout (E `0x000db5d0`..): child `+0x00`, anchor `+0x3c`, static elements `+0x60` (`0xb4` each), meters `+0x6c` (`0xb4`), numbers `+0x78` (`0xa0`), crosshairs `+0x84` (`0x68`, overlays `+0x34`, `0x6c`), overlay elements `+0x90`. An entry's head: weapon state `+0`, flags `+2` (bit 0 not drawn), screen type `+4`; the element at `+0x24`. See `h1hud::wphi`.

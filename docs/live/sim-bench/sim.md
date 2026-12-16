@@ -302,10 +302,10 @@ What a sim run's result depends on, and what breaks reproducibility:
 | Input | Each phantom observes guest state on the game thread during the simulation tick’s input gather |
 | Same-tick bot overlap (`impl.sim.bot-overlap`) | The first slot builds its action while other seats think. The gather joins and publishes in slot order before validating the action. Each pad still belongs to the tick it observed ([phantom gathers](../bots/phantoms/bots-phantom-runtime.md#55-brains-off-the-game-thread)). |
 | Bot thinking threads (`H2_BOT_THREADS`, `H2_BOT_PIPELINE`) | the guest is read on the game thread only and the thinks are independent, so pads do not depend on the thread count. Batched equals serial. Pipelining is reproducible with pads delivered a tick later, crediting that tick toward any configured wire delay ([bots.md §5.5](../bots/bots.md)) |
-| Spawn locations | `0x14ef00` mixes the player index and spawn count with two game-options words that the session fills anew for each game, not the shared seed. Sim writes them from the match seed ahead of the first spawn (`crates/extensions/game-core/src/sim_glue.rs`); without that, two runs start their players in different places |
+| Spawn locations | `0x14ef00` mixes the player index and spawn count with two game-options words that `OPTIONS_NEW` draws anew for each game, not the shared seed. Sim writes them from the match seed into the options `GAME_ACTIVATE` takes, and into the globals' copy ahead of the first spawn (`crates/extensions/game-core/src/sim_glue.rs`); without that, two runs start their players in different places and their arenas differ ([below](#same-seed-same-arena)) |
 | The bots' randomness | SplitMix64 of the match seed and logical seat drives individual choices (`sim::config::bot_seed`). The gamertag fixes the profile |
 | `HashMap` iteration in the bots (`mind.rs` tracks, `los`, `nav`) | lookups and `retain` only, as read (**S**: worth a check in review) |
-| The nav mesh | built in the background on a thread at the wall clock's mercy (`bots_nav_auto`): **off in sim mode** (`H2_BOTS_NAV_AUTO=0`). So a run with bots makes its map's nav mesh and visibility grid in its own `--data` before it starts (`cli::bots_nav::ensure`, the worker `h2 bots nav` runs, in the foreground): a current file there is kept, a finished build in the shared cache (`bots::autonav::shared_cache_dir`, keyed by map file and generator version) is copied, anything else is built; a `firefight-<base>` map uses its base map's. A build that fails stops the run with an error naming the map. A map whose mesh still did not load is reported (`"nav": "missing"`). A built mesh is read on the game thread in sim mode (`H2_BOTS_MAP_INLINE=1`): read on a worker, the bots of a loaded host acted without it for their first ticks, and two runs split soon after the opening hold |
+| The nav mesh | built in the background on a thread at the wall clock's mercy (`bots_nav_auto`): **off in sim mode** (`H2_BOTS_NAV_AUTO=0`). So a run with bots makes its map's nav mesh and visibility grid in its own `--data` before it starts (`cli::bots_nav::ensure`, the worker `h2 bots nav` runs, in the foreground): a current file there is kept, a finished build in the shared cache (`bots::autonav::shared_cache_dir`, keyed by map file and generator version) is copied, anything else is built; a `firefight-<base>` map uses its base map's, which the game reads under the base name, not under the alias the staged kit is opened as (`new_maps::kit_base`); a kit whose base has no mesh logs the miss naming the base. A build that fails stops the run with an error naming the map. A map whose mesh still did not load is reported (`"nav": "missing"`). A built mesh is read on the game thread in sim mode (`H2_BOTS_MAP_INLINE=1`): read on a worker, the bots of a loaded host acted without it for their first ticks, and two runs split soon after the opening hold |
 | Wall-clock limits (`max_wall_s`) | can end a match at a different tick on a slower host: the report says `"end": "wall_limit"`. Use `max_ticks` for reproducible ends |
 | Our own observers | read-only; the agent's tick observer adds dispatch transfers, the same in every run that has it |
 
@@ -314,6 +314,27 @@ bot params give the same match, tick for tick: that is the claim, and
 `H2_LOCKSTEP` checks it (two runs, `h2 lockstep A B`). Changing a bot's
 tuning changes its pads and so the match from the first tick it differs.
 A sim run never matches a rendered run of the same match (the seed).
+
+### Same seed, same arena
+
+With `impl.sim.arena-hash`, two runs of one match hash the same
+checkpoint arena on every tick. The arena keeps a copy of the game's
+options, so every options byte a game draws per run has to come from the
+match seed:
+
+```text
+OPTIONS_NEW 0x138110 ── 0x7ad80 ──► options +0x8..+0x10   (XNetRandom, or rand from the clock)
+GAME_ACTIVATE(options in EAX)    ◄── sim: spawn_words(seed) written here
+  new_map 0x137ca0 ── 0x137dd0 ──► globals [0x4e6948] +0x10..+0x18
+  game_state row 0x123c20 ───────► arena header +0x130 + 8 = arena +0x138..+0x140  (arena.00)
+```
+
+The words are game state (`0x14ef00` reads them for spawns), so sim
+writes them at the source, the options `GAME_ACTIVATE` takes
+(`sim_glue::write_option_spawn_words`, `OPTIONS_SPAWN_WORDS`), and no
+arena byte is masked. Before that write, `arena.00` differed on every
+tick between same-seed runs, at those 8 bytes alone
+([note](notes/sim-mode.md#2026-12-14-arena00-differs-between-same-seed-runs)).
 
 ## 9. Agent API
 
@@ -358,9 +379,29 @@ Each new sim report records `state_hashes_v1` in guest tick order. Detail: [Sim 
 
 ### Finding the first differing state
 
-`h2 sim diff <a.json> <b.json>` says which state differs first, not only that a digest does. Detail: [Sim mode: state hashes and bot navigation cost](sim-determinism.md).
+`h2 sim diff <a.json> <b.json>` says which state differs first, not only that a digest does. It exits non-zero on any difference, on rolling digests over different tick counts and on reports it cannot compare (`Verdict::agrees`). Detail: [Sim mode: state hashes and bot navigation cost](sim-determinism.md).
 
 `h2 sim blind [--ticks N] [--no-arena] <arm=file>...` holds every arm's hash series (a report, or a `sim.hashes` reply) against the first and names the first differing tick and arm: the comparison of the render-blind gate ([sim-render-split.md](../../engine/sim-bridge/sim-render-split.md), "Running the gate").
+
+### Golden series
+
+Each fixture and seed needs a pinned file from a clean run of the image under test.
+For example, [tune-bots-match.toml](../../runtime/sim-examples/tune-bots-match.toml) at seed 0 uses `tune-bots-match-s0.json`.
+A missing file fails the check.
+
+A golden is the committed digest series of one fixed match: `state_hashes_v1` (gameplay and arena, every tick) and `state_components_v1` with each value reduced to 32 bits, one text row per tick, no report data (`crates/live/sim-bench/src/golden.rs`). Files live in [sim-examples/goldens/](../../runtime/sim-examples/goldens/), named `<fixture>-s<seed>.json`, with the fixture's map, seed, tick count and end pinned in the file. Pin the fixture `tune-bots-match.toml` for seeds 0-7 on the maps the lab A/B uses.
+
+- `h2 sim golden check GOLDEN [NAME=]REPORT...` holds each report against the golden and exits non-zero when any differs. It stops at the first differing tick, names the field (`gameplay`, `arena` or `components`) and lists the components that differ there, with the golden's and the report's digest. A lab A/B runs it once per arm, so an arm is held against the stored series and not only against its own reference arm.
+- A report that cannot be compared completely is not a pass: another map, seed, tick count or end, a tick missing or extra, no arena hash where the golden has one, no or truncated components where the golden has them. The message says which.
+- The check builds on the same report fields as `h2 sim diff` and does not change its exit code.
+
+Re-pin only when the owner accepts a state change (an intended port, a new image or content pin), never to make a check pass:
+
+1. Run the fixture on the clang tier with `detail` at its default (component series on) and `impl.sim.arena-hash` on, for the seed: `h2 sim run docs/runtime/sim-examples/tune-bots-match.toml` with the seed set.
+2. `h2 sim golden pin REPORT.json --fixture tune-bots-match --out docs/runtime/sim-examples/goldens/tune-bots-match-s<seed>.json --pin image=<commit> --pin content=<id>` (repeat `--pin` for nav, config and roster). `--no-components` pins hashes only (the check then cannot name a component).
+3. Run the same build again and `h2 sim golden check` it against the new file (an A/A), then commit the file with the reason in the message.
+
+`pin` refuses a report with no hashes, a repeated tick or, with components, a truncated or missing series.
 
 #### Bot thinking across cores
 

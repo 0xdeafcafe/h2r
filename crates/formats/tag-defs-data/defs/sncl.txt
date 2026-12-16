@@ -10,7 +10,7 @@ group sncl 0x8 align 4
     0xe enum16 cache_miss_mode values=discard|postpone
     0x10 f32 reverb_gain
     0x14 f32 override_speaker_gain
-    0x18 f32[2] distance_bounds axes=min|max
+    0x18 f32[2] distance_bounds axes=min|max min=0
     0x20 f32[2] gain_bounds axes=min|max
     0x28 f32 cutscene_ducking
     0x2c f32 cutscene_ducking_fade_in_time

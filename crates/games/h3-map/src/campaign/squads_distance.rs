@@ -4,16 +4,16 @@
 use super::*;
 use crate::tag::Value;
 
-/// Timing, population threshold and spawn count for the distance reinforcement.
+/// The `sc_wt_distance` reinforcement: its pause, its wait on the Flood gate task and the extra placement.
 #[derive(Debug)]
 pub struct Distance {
-    /// Pause before the reinforcement gate, in ticks.
+    /// Ticks the script sleeps after the first placements.
     pub delay: i16,
-    /// Population gate polling interval, in ticks.
+    /// Polling interval of the wait on `obj_wt_flood/distance_gate`.
     pub period: i16,
-    /// Population threshold used by the distance gate.
+    /// Task count at or below which `obj_wt_flood/distance_gate` releases the wait.
     pub limit: i16,
-    /// Flood actor count passed to the conditional placement.
+    /// How many `sq_wt_distance_flood` actors the script places while the Marines live.
     pub count: i16,
 }
 

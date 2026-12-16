@@ -2,8 +2,10 @@
 //! scripts"): a `.rules` file in a text widget coloured by the language's
 //! semantic tokens, with completion as you type, hover, signature help,
 //! underlined problems and their quick fixes, rename, go to definition,
-//! the uses of the name at the cursor, the check report, and the reload
-//! into the paired game. **Symbols** (Cmd+Shift+O) searches the outline and
+//! the uses of the name at the cursor, the hints and lenses after a line
+//! (parameter names, settings values read out, Check and Run in game on
+//! the header, each handler's worst-case ops), the check report, and the
+//! reload into the paired game. **Symbols** (Cmd+Shift+O) searches the outline and
 //! jumps, **Back** returns from a jump, F8 and Shift+F8 step through the
 //! problems, and the line under the toolbar says what is saved and
 //! reloaded where. "Open in VS Code", "Open in Zed" and "Open in
@@ -29,14 +31,16 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use dear_imgui_rs::{
-    Condition, FocusedFlags, InputTextCallback, InputTextCallbackHandler, InputTextMultilineFlags,
+    FocusedFlags, InputTextCallback, InputTextCallbackHandler, InputTextMultilineFlags,
     Key, MouseButton, StyleColor, TextCallbackData, Ui, WindowFlags, sys,
 };
 
 use agent_proto::rules::ReloadMode;
 
-use crate::app::App;
-use crate::app::rules_edit::{self, Edit, HoverBlock, Mark, MenuKind, Pane, RulesEditor, Span, outline};
+use crate::app::game_setup::SetupAction;
+use crate::app::game_setup::game_type::Lens;
+use crate::app::rules_edit::{self, Edit, HoverBlock, Mark, MenuKind, Pane, Replacement, Resolve, RulesEditor, Span, outline};
+use crate::app::{Action, App};
 use crate::theme::{self, Fonts, icon};
 
 /// The most rows the list at the caret shows before it scrolls.
@@ -127,6 +131,156 @@ fn take(data: &mut TextCallbackData<'_>, edit: &Edit) {
     }
 }
 
+/// The game type page (docs/apps/studio/game-setup.md, "Game type page"):
+/// the lens switch, then the Rules lens (this file's [`window`]), the
+/// Presets lens or the Map setup lens. Rules and Presets are one file and
+/// save together; Map setup saves the map's own. The switch marks a lens
+/// with unsaved edits. The question a replacement of a changed script
+/// waits on is drawn here, over whichever lens shows.
+pub fn game_type_page(
+    ui: &Ui,
+    app: &mut App,
+    fonts: &Fonts,
+    dialogs: bool,
+    st: &mut crate::ui::game_setup::GameSetupUi,
+    actions: &mut Vec<Action>,
+) {
+    replace_dialog(ui, app);
+    let lens = app.game_setup.game_type.lens;
+    head(ui, app, lens, actions);
+    match lens {
+        Lens::Rules => window(ui, app, fonts, dialogs),
+        Lens::Presets => {
+            app.rules.show = false;
+            crate::ui::game_presets::lens(ui, app, fonts, &mut st.presets, dialogs, actions);
+        }
+        Lens::MapSetup => {
+            app.rules.show = false;
+            crate::ui::game_setup::map_setup_lens(ui, app, st, actions);
+        }
+    }
+}
+
+/// A starter's label as its title and the kind it is: `Slayer (built in)`
+/// is **Slayer**, a built-in game type.
+fn title_and_kind(name: &str) -> (&str, &'static str) {
+    if let Some(t) = name.strip_suffix(" (built in)") {
+        (t, "Built-in game type")
+    } else if let Some(t) = name.strip_suffix(" (example)") {
+        (t, "Example game type")
+    } else {
+        (name, "Game type")
+    }
+}
+
+/// The lenses the page offers: all three on every view, so the tabs never
+/// move; a game type with no map setup says so on Map setup, with the way
+/// to Forge.
+fn lenses() -> Vec<Lens> {
+    Lens::ALL.to_vec()
+}
+
+/// The page head: the game type's name and kind, the lenses and Save at
+/// its right; then, under it, one quiet line for every lens: whether it
+/// has unsaved changes and where Save writes (the one place
+/// `App::save_rules_item` writes). A clean file says no state of its own. Rules and Presets are one file and save
+/// together; Map setup saves the map's own.
+fn head(ui: &Ui, app: &mut App, lens: Lens, actions: &mut Vec<Action>) {
+    use controls::drawer::{Act, Segment};
+    use controls::page_head::{GAP, acts_width, filter_width};
+    let file = matches!(lens, Lens::Rules | Lens::Presets);
+    let save = if file && app.rules.is_starter() { "Save a copy" } else { "Save" };
+    let save = format!("{} {save}", icon::SAVE);
+    let refusal = app.game_type_save_refusal(lens);
+    let tip = match lens {
+        Lens::Rules | Lens::Presets if app.rules.is_starter() => {
+            "Save your own copy of this built-in game type, its rules and presets together (Cmd+S)"
+        }
+        Lens::Rules | Lens::Presets => "Save the game type: its rules and presets together (Cmd+S)",
+        Lens::MapSetup => "Save the map setup with the open map (Cmd+S)",
+    };
+    // The primary face only while there is something to save.
+    let kind = if app.game_type_dirty(lens) { theme::ButtonKind::Primary } else { theme::ButtonKind::Secondary };
+    let acts = [Act::button(&save, "game-type-save", kind).off(refusal.as_deref()).tip(tip)];
+    let shown = lenses();
+    let options: Vec<Segment<'_>> = shown.iter().map(|l| (l.label(), None)).collect();
+    let at = shown.iter().position(|l| *l == lens).unwrap_or(0);
+    let right = filter_width(ui, &options) + GAP + acts_width(ui, &acts);
+    let name = app.rules.display_name();
+    let (title, kind) = title_and_kind(&name);
+    let mut band = controls::page_head(ui, (icon::SWORDS, theme::DIM), title, kind, right);
+    let picked = band.filter("game-type-lens", &options, at);
+    let pressed = band.acts(&acts);
+    band.end();
+    if let Some(i) = picked {
+        actions.push(Action::GameSetup(SetupAction::Lens(shown[i])));
+    }
+    if pressed == Some(0) {
+        actions.push(match lens {
+            Lens::Rules | Lens::Presets => Action::SaveRules,
+            Lens::MapSetup => Action::GameSetup(SetupAction::SaveLens(Lens::MapSetup)),
+        });
+    }
+    let mut parts = Vec::new();
+    match lens {
+        // A game type with no map setup has nothing to say here.
+        Lens::MapSetup if app.game_type_info().map_mode.is_none() => {}
+        Lens::MapSetup if app.game_type_dirty(Lens::MapSetup) => parts.push(("Map setup has unsaved changes".to_owned(), theme::WARN)),
+        Lens::MapSetup => {}
+        _ if app.game_type_dirty(Lens::Presets) => parts.push(("Unsaved changes".to_owned(), theme::WARN)),
+        _ => {}
+    }
+    if file {
+        let place = match app.rules_save_place() {
+            Some(p) if p.copy => format!("Saves a copy to {} in {}", p.file, crate::app::patch_store::package_label(&p.package)),
+            Some(p) => format!("Saves to {} in {}", p.file, crate::app::patch_store::package_label(&p.package)),
+            None => "Save asks which package to keep it in".to_owned(),
+        };
+        parts.push((place, theme::DIM));
+    }
+    controls::stat_line(ui, &parts);
+}
+
+const REPLACE_POPUP: &str = "Unsaved script###rules-replace";
+
+/// The question New, Open, a starter pick or Game content waits on when
+/// the script has unsaved edits ([`App::rules_replace`]): Save, Discard or
+/// Cancel. Closing it is Cancel; a failed Save keeps the script and asks
+/// again.
+fn replace_dialog(ui: &Ui, app: &mut App) {
+    let mut want = app.rules.replacing.is_some();
+    if !want && !ui.is_popup_open(REPLACE_POPUP) {
+        return;
+    }
+    let next = app.rules.replacing.as_ref().map(Replacement::label).unwrap_or_default();
+    let title = app.rules.title.clone();
+    let mut answer = None;
+    controls::dialog(ui, REPLACE_POPUP, &mut want, [400.0, 140.0], [560.0, 280.0], || {
+        ui.text_wrapped(format!("{title} has unsaved changes. Save them to the edit target before opening {next}?"));
+        ui.spacing();
+        controls::action_group(ui, |row| {
+            if row.button("Save###rules-replace-save", theme::ButtonKind::Primary) {
+                answer = Some(Resolve::Save);
+            }
+            if row.button("Discard###rules-replace-discard", theme::ButtonKind::Danger) {
+                answer = Some(Resolve::Discard);
+            }
+            if row.button("Cancel###rules-replace-cancel", theme::ButtonKind::Secondary) {
+                answer = Some(Resolve::Cancel);
+            }
+        });
+        answer.is_some()
+    });
+    if answer.is_none() && !want && app.rules.replacing.is_some() {
+        answer = Some(Resolve::Cancel);
+    }
+    if let Some(answer) = answer
+        && let Err(why) = app.rules_resolve(answer)
+    {
+        app.error(why);
+    }
+}
+
 /// The window's body: the toolbar, the text with its line numbers, the
 /// pane under it (Problems, Check, Settings) and the status row.
 pub fn window(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
@@ -140,16 +294,30 @@ pub fn window(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
     }
     sync_tags(app);
     toolbar(ui, app, fonts, dialogs);
-    target_row(ui, app);
     conflict_row(ui, app);
     rename_row(ui, app);
     let status = ui.frame_height_with_spacing();
-    let pane_h = (ui.content_region_avail()[1] * 0.3).clamp(ui.text_line_height_with_spacing() * 7.0, 320.0);
+    // A clean script shows its issues as the status row's one line: the
+    // pane keeps its tabs (Check stays a click away) and the code takes
+    // the rest.
+    let pane_h = if clean_issues(&app.rules) {
+        ui.frame_height_with_spacing() + 2.0
+    } else {
+        (ui.content_region_avail()[1] * 0.3).clamp(ui.text_line_height_with_spacing() * 7.0, 320.0)
+    };
     let mut notes = Vec::new();
+    let mut clicked = None;
     let body = (ui.content_region_avail()[1] - pane_h - status).max(ui.text_line_height_with_spacing() * 4.0);
     crate::theme::code_pane(ui, "##rules-body", body, || {
-        notes.extend(editor(ui, &mut app.rules, fonts));
+        let (said, lens) = editor(ui, &mut app.rules, fonts);
+        notes.extend(said);
+        clicked = lens;
     });
+    match clicked {
+        Some(rules_edit::LensAction::Check) => app.rules.pane = Pane::Check,
+        Some(rules_edit::LensAction::Run) => reload(app),
+        None => {}
+    }
     pane(ui, app, fonts, pane_h);
     status_row(ui, app);
     for note in notes {
@@ -199,7 +367,7 @@ const OBJECT_GROUPS: &[&str] = &["weap", "vehi", "eqip", "scen", "bloc", "mach",
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
 fn spike(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let save = {
-        let _disabled = ui.begin_disabled_with_cond(!app.rules_view.model_ready());
+        let _disabled = theme::off_if(ui, !app.rules_view.model_ready(), "The script model is not ready yet");
         crate::theme::ButtonKind::Primary.draw(ui, "Save")
     };
     if save {
@@ -246,13 +414,29 @@ fn spike(ui: &Ui, app: &mut App, fonts: &Fonts) {
     }
 }
 
-/// The controls in groups: the file (New, Open, Save), the text (Symbols,
+/// The controls in groups: the file (New, Open; Save is the page head's), the text (Symbols,
 /// Back, Format, Rename), where it goes (Export, Open in) and the game (the
-/// reload mode, Reload in game, Reload on save). A narrow window puts
-/// Format, Rename, Export and Open in under **More**, and the game group
-/// takes the next line when it does not fit beside the rest.
+/// reload mode, Reload in game, Reload on save). The toolbar keeps to one line: a window too narrow for every verb
+/// beside the game group puts Format, Rename, Export and Open in under
+/// **More**, and only a window too narrow even then puts the game group on
+/// the next line.
 fn toolbar(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
-    let narrow = ui.content_region_avail()[0] < NARROW;
+    const MODES: [ReloadMode; 3] = [ReloadMode::Auto, ReloadMode::InPlace, ReloadMode::Restart];
+    let labels = MODES.map(mode_label);
+    let go = format!("{} Reload in game", icon::PLAY);
+    let spacing = ui.clone_style().item_spacing()[0];
+    let modes_w: f32 = labels.iter().map(|l| controls::button_width(ui, l)).sum::<f32>();
+    let group = modes_w + controls::button_width(ui, &go) + controls::switch_width(ui, "Reload on save") + 2.0 * spacing;
+    // What each verb takes, its menu chevron with it.
+    let verb = |label: &str, chevron: bool| theme::action_width(ui, label, theme::ButtonKind::Ghost) + spacing + if chevron { 16.0 } else { 0.0 };
+    let rule = controls::strip_rule_width() + spacing;
+    let common = verb(&format!("{} New\u{2026}", icon::PLUS), false)
+        + verb(&format!("{} Open\u{2026}", icon::FOLDER_OPEN), false)
+        + rule
+        + verb("Symbols\u{2026}", false)
+        + if app.rules.can_jump_back() { verb("Back", false) } else { 0.0 };
+    let every = verb("Format", false) + verb("Rename", false) + rule + verb("Export", true) + verb("Open in", true);
+    let narrow = common + every + group + rule > ui.content_region_avail()[0];
     new_picker(ui, app, fonts);
     ui.same_line();
     if controls::picker(ui, &format!("{} Open", icon::FOLDER_OPEN), "rules-open")
@@ -261,11 +445,8 @@ fn toolbar(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
         open(app, &path);
     }
     ui.set_item_tooltip("Open a .rules file");
-    ui.same_line();
-    if controls::ghost(ui, &format!("{} Save", icon::SAVE), "rules-save") {
-        app.dispatch(crate::app::Action::SaveRules);
-    }
-    ui.set_item_tooltip(if app.rules.reload_on_save { "Save the script and reload it into the game (Cmd+S)" } else { "Save the script (Cmd+S)" });
+    // Save is the page head's: a built-in or example script, untouched or
+    // not, is no file of the user's, and its Save writes a copy.
 
     controls::strip_rule(ui);
     symbols_picker(ui, app);
@@ -298,12 +479,6 @@ fn toolbar(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
     }
 
     // The game group, right-aligned when it fits.
-    const MODES: [ReloadMode; 3] = [ReloadMode::Auto, ReloadMode::InPlace, ReloadMode::Restart];
-    let labels = MODES.map(mode_label);
-    let go = format!("{} Reload in game", icon::PLAY);
-    let spacing = ui.clone_style().item_spacing()[0];
-    let modes_w: f32 = labels.iter().map(|l| controls::button_width(ui, l)).sum::<f32>();
-    let group = modes_w + controls::button_width(ui, &go) + controls::switch_width(ui, "Reload on save") + 2.0 * spacing;
     ui.same_line();
     let x = ui.cursor_pos()[0];
     let right = x + ui.content_region_avail()[0];
@@ -326,7 +501,7 @@ fn toolbar(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
         reload(app);
     }
     if off.is_none() {
-        ui.set_item_tooltip("Compile the script and reload it into Studio's game");
+        ui.set_item_tooltip("Compile the script and reload it into ick's game");
     }
     ui.same_line();
     controls::toggle(ui, "Reload on save", "rules-reload-on-save", &mut app.rules.reload_on_save);
@@ -345,9 +520,6 @@ fn toolbar(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
         step_problem(app, io.key_shift());
     }
 }
-
-/// Under this window width the toolbar keeps its rarer verbs under More.
-const NARROW: f32 = 760.0;
 
 fn format_script(app: &mut App) {
     if let Err(why) = app.rules.format() {
@@ -416,9 +588,9 @@ fn symbols_picker(ui: &Ui, app: &mut App) {
         SYMBOL_PICK.with_borrow_mut(|p| {
             *p = SymbolPick { focus: true, ..SymbolPick::default() };
         });
-        ui.open_popup(SYMBOLS);
+        crate::ui::controls::open_popup_below(ui, SYMBOLS);
     }
-    let Some(_popup) = ui.begin_popup(SYMBOLS) else {
+    let Some(_popup) = crate::ui::controls::begin_popup_below(ui, SYMBOLS) else {
         return;
     };
     let items = &app.rules.analysis.outline;
@@ -475,26 +647,6 @@ fn symbols_picker(ui: &Ui, app: &mut App) {
     if let Some(at) = go {
         app.rules.jump(at);
         ui.close_current_popup();
-    }
-}
-
-/// What the buffer is, where Save writes it and where a reload goes.
-fn target_row(ui: &Ui, app: &App) {
-    let r = &app.rules;
-    let (file, state) = match &r.path {
-        Some(p) => (p.display().to_string(), if r.dirty() { "Unsaved draft" } else { "Saved" }),
-        None => ("no file yet".to_owned(), if r.dirty() { "Unsaved draft" } else { "Not saved" }),
-    };
-    let colour = if r.dirty() { theme::WARN } else { theme::DIM };
-    ui.text_colored(colour, format!("{} \u{b7} {state}", r.title));
-    let line = format!("Save: {file}  \u{b7}  Reload: Studio's game");
-    ui.same_line();
-    if ui.calc_text_size(&line)[0] > ui.content_region_avail()[0] {
-        ui.new_line();
-    }
-    ui.text_disabled(&line);
-    if ui.is_item_hovered() {
-        ui.set_item_tooltip(&line);
     }
 }
 
@@ -610,19 +762,12 @@ fn new_picker(ui: &Ui, app: &mut App, fonts: &Fonts) {
     if controls::primary_action_off(ui, "Create", "rules-new-create", None) {
         create = Some(NEW_PICK.with_borrow(|p| p.pick.clone()));
     }
+    // The editor's one dirty check: a changed script waits on Save,
+    // Discard or Cancel ([`replace_dialog`]).
     if let Some(pick) = create {
-        if app.rules.dirty() || app.rules.conflict.is_some() {
-            app.error("Save or resolve the open script before creating another.".to_owned());
-            ui.close_current_popup();
-            return;
-        }
-        match pick {
-            None => app.rules.new_blank(),
-            Some(label) => {
-                if let Err(why) = app.rules.open_starter(&label) {
-                    app.error(why);
-                }
-            }
+        let next = pick.map_or(Replacement::Blank, Replacement::Starter);
+        if let Err(why) = app.rules_replace(next) {
+            app.error(why);
         }
         ui.close_current_popup();
     }
@@ -735,7 +880,7 @@ fn open_in_editor(app: &mut App, only: Option<&'static str>) {
                 app.info(format!("Opening {}", path.display()));
             } else {
                 app.info(format!(
-                    "Opening {}. For checks, completion and the Studio commands there, run h2 rules editors install",
+                    "Opening {}. For checks, completion and the ick commands there, run h2 rules editors install",
                     path.display()
                 ));
             }
@@ -789,9 +934,12 @@ fn mode_label(m: ReloadMode) -> &'static str {
     }
 }
 
+/// Open: through the editor's one dirty check, keeping the script until
+/// the file reads.
 fn open(app: &mut App, path: &std::path::Path) {
-    match app.rules.open_path(path) {
-        Ok(()) => app.info(format!("Opened {}", path.display())),
+    match app.rules_replace(Replacement::Path(path.to_path_buf())) {
+        Ok(false) => {}
+        Ok(true) => app.info(format!("Opened {}", path.display())),
         Err(why) => app.error(why),
     }
 }
@@ -851,20 +999,25 @@ fn save_dialog(dialogs: bool, r: &RulesEditor) -> Option<PathBuf> {
 
 /// The text widget, what is drawn under it, its shortcuts, its hover and
 /// the list at the caret. Returns notes for the status line (no quick
-/// fix here, no declaration found).
-fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
+/// fix here, no declaration found) and the lens link clicked.
+fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> (Vec<String>, Option<rules_edit::LensAction>) {
     let mut notes = Vec::new();
     // The text, its measures and the hit tests are in the code font; the
     // popups (the list, the hover) are drawn after it is popped.
-    let code_font = ui.push_font(fonts.code);
+    let code_font = ui.push_font_with_size(Some(fonts.code), theme::EDITOR_CODE_SIZE);
     let lh = ui.text_line_height();
     let pad = ui.clone_style().frame_padding();
     let lines = r.text.split('\n').count().max(1);
-    let widest = r
-        .text
-        .split('\n')
-        .map(|l| ui.calc_text_size(l)[0])
-        .fold(0.0f32, f32::max);
+    // The widest line, with its note after it (last frame's analysis: the
+    // width is wanted before the text is read again).
+    let widest = {
+        let rows: Vec<&str> = r.text.split('\n').collect();
+        let noted = rules_edit::line_notes(&r.analysis.hints, &r.analysis.lenses)
+            .iter()
+            .filter_map(|n| Some(ui.calc_text_size(rows.get(n.line)?)[0] + note_width(ui, n)))
+            .fold(0.0f32, f32::max);
+        rows.iter().map(|l| ui.calc_text_size(l)[0]).fold(noted, f32::max)
+    };
     let gutter = gutter_width(ui, lines, pad[0]);
     let width = code_width(ui, gutter, widest, pad[0]);
     // At least the panel's height, and one line more than the text, so the
@@ -1011,6 +1164,8 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
         })
         .collect();
     underline(ui, &r.text, &under_lines, origin, lh);
+    let notes_now = rules_edit::line_notes(&r.analysis.hints, &r.analysis.lenses);
+    let lens = draw_notes(ui, &r.text, &notes_now, origin, lh, hovered);
 
     // Keep the cursor in view when it moves (the panel scrolls, not the
     // widget).
@@ -1038,7 +1193,7 @@ fn editor(ui: &Ui, r: &mut RulesEditor, fonts: &Fonts) -> Vec<String> {
     } else if let Some(byte) = under {
         hover(ui, r, fonts, byte);
     }
-    notes
+    (notes, lens)
 }
 
 /// The width of the line numbers' column: the last line's digits (two at
@@ -1231,6 +1386,66 @@ pub(super) fn underline(ui: &Ui, text: &str, problems: &[(usize, usize, &str)], 
     }
 }
 
+/// The room between a line's text and its note, and between a note's parts.
+const NOTE_GAP: &str = "  ";
+const LINK_GAP: &str = "  \u{b7}  ";
+
+/// How wide a line's note is, its gap before it included.
+fn note_width(ui: &Ui, note: &rules_edit::LineNote) -> f32 {
+    let w = |s: &str| ui.calc_text_size(s)[0];
+    let mut width = w(NOTE_GAP) + w(&note.text);
+    for (i, (title, _)) in note.links.iter().enumerate() {
+        if i > 0 || !note.text.is_empty() {
+            width += w(LINK_GAP);
+        }
+        width += w(title);
+    }
+    width
+}
+
+/// Each line's note after its text (`rules_edit::line_notes`): the hints
+/// and facts faint, then the lens links in the accent, brighter under the
+/// pointer while the text widget (`hovered`) is. Only the lines in view are
+/// drawn. The link clicked.
+fn draw_notes(ui: &Ui, text: &str, notes: &[rules_edit::LineNote], origin: [f32; 2], lh: f32, hovered: bool) -> Option<rules_edit::LensAction> {
+    let list = ui.get_window_draw_list();
+    let rows: Vec<&str> = text.split('\n').collect();
+    let top = ui.window_pos()[1];
+    let bottom = top + ui.window_size()[1];
+    let mouse = ui.io().mouse_pos();
+    let over_window = hovered;
+    let mut clicked = None;
+    for note in notes {
+        let Some(row) = rows.get(note.line) else { continue };
+        let y = origin[1] + note.line as f32 * lh;
+        if y + lh < top || y > bottom {
+            continue;
+        }
+        let mut x = origin[0] + ui.calc_text_size(row)[0] + ui.calc_text_size(NOTE_GAP)[0];
+        if !note.text.is_empty() {
+            list.add_text([x, y], theme::FAINT, &note.text);
+            x += ui.calc_text_size(&note.text)[0];
+        }
+        for (i, (title, action)) in note.links.iter().enumerate() {
+            if i > 0 || !note.text.is_empty() {
+                list.add_text([x, y], theme::FAINT, LINK_GAP);
+                x += ui.calc_text_size(LINK_GAP)[0];
+            }
+            let w = ui.calc_text_size(title)[0];
+            let over = over_window && mouse[0] >= x && mouse[0] < x + w && mouse[1] >= y && mouse[1] < y + lh;
+            list.add_text([x, y], if over { theme::TEXT } else { theme::ACCENT }, title);
+            if over {
+                ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::Hand));
+                if ui.is_mouse_clicked(MouseButton::Left) {
+                    clicked = Some(*action);
+                }
+            }
+            x += w;
+        }
+    }
+    clicked
+}
+
 /// The byte of the text under a screen point.
 pub(super) fn byte_under(ui: &Ui, text: &str, origin: [f32; 2], lh: f32, at: [f32; 2]) -> usize {
     let line = ((at[1] - origin[1]) / lh).floor().max(0.0) as usize;
@@ -1293,9 +1508,7 @@ pub(super) fn caret_menu(
         | WindowFlags::NO_NAV
         | WindowFlags::ALWAYS_AUTO_RESIZE;
     let mut chosen = None;
-    ui.window(id)
-        .flags(flags)
-        .position(at, Condition::Always)
+    controls::anchored_window(ui, id, controls::Host::point(at), controls::Anchor::TopLeft, [0.0, 0.0], flags)
         .build(|| {
             // In front of the script's window, which a click on the text
             // brings forward.
@@ -1422,12 +1635,21 @@ fn pane(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32) {
     if let Some(i) = controls::segmented(ui, &labels, "rules-pane", at) {
         r.pane = panes[i].0;
     }
+    if clean_issues(r) {
+        return;
+    }
     let body = (height - ui.frame_height_with_spacing() - 2.0).max(ui.text_line_height_with_spacing() * 3.0);
     theme::fixed_pane(ui, "##rules-pane", [0.0, body], || match r.pane {
         Pane::Problems => problems(ui, r),
         Pane::Check => report(ui, fonts, r),
         Pane::Settings => settings(ui, section.as_ref()),
     });
+}
+
+/// Whether the pane shows Issues and there are none: it folds to its tabs,
+/// and the status row's **No problems** says it once.
+fn clean_issues(r: &RulesEditor) -> bool {
+    r.pane == Pane::Problems && r.analysis.diagnostics.is_empty()
 }
 
 /// One row under everything: where the cursor is and in what, the problem
@@ -1601,13 +1823,13 @@ fn report(ui: &Ui, fonts: &Fonts, r: &RulesEditor) {
         ui.text_colored(theme::ERROR, format!("{} Does not ship", icon::ALERT));
     }
     for e in check.errors.iter().filter(|e| e.line == 0) {
-        crate::ui::message::line(ui, "game_script-3", &&e.message, theme::ERROR);
+        crate::ui::message::line(ui, "game_script-3", &e.message, theme::ERROR);
     }
     let Some(rep) = &check.report else {
         return;
     };
     ui.dummy([0.0, 4.0]);
-    meter(ui, "Worst tick", rep.worst_tick_ops as u64, rep.budget as u64, "ops");
+    meter(ui, "Worst tick", rep.worst_tick_ops, rep.budget, "ops");
     if let Some(h) = &rep.costliest {
         ui.same_line();
         ui.text_disabled(format!("most in {h}"));

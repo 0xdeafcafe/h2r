@@ -1,31 +1,21 @@
 # Simulation rewrite, phase 3: the object and unit update
 
-Status: design, 2026-11-20. Slices 0 to 11 are built: the
-dispatcher and the switch (default off), the views and `sim-state`,
-slice 1's bodies (the walks, the per-object updates, the type
-dispatchers, the wake leaves and the early-mover wake), slice 3's
-(function values, the export evaluator, the import dispatcher, the seven
-type import handlers and change colours, all segments), slice 5's
-(the light walk, the light record update and its phase step, and the
-light-list link, unlink and expire; the lists stay guest), slice 8's (the
-damage update, and the `Damage` and `Kill` events), slice 4's (the
-bounds, attachment refresh, node-matrix notify and component transform,
-the transform setters and getters, and `bd090` as the phase 1 port run
-as a body, whose skeleton walk is phase 1b's `build_matrices`), slice 6a's (the unit update's shell, movement, direction clamp, idle
-test and aim update), slice 6b's (the unit update's control, state,
-powered seats and control refresh), slice 6c's (the unit update's timers, dialogue
-update, team with its seat iterator, active camouflage and integrated
-light, and the unit animation state `111650`), slice 7a's (the biped update `dd360` with its
-leaves, timer, fall, animation state and look updates; the movement and
-animation steps below it stay callouts), slice 7b's (the biped
-post-physics update `dd990` with its crouch, ground probe, jump, physics
-input, landing and contact steps; the AI hooks, the damage packet and the
-physics step stay callouts), slice 9's (the weapon update `fdfb0`), slice
-10's (the vehicle update `efde0`, with the type physics and the rest of
-its tree left as callouts), and slice 11's (the small type updates and
-the projectile step `f8eb0`). The differential
-harness compares MXCSR, the XMM registers and the x87 state at every callout of
-every root, except the roots in its `FLOAT_OPT_OUT`. The contracts they keep are in
+Status: design, 2026-11-20. Slices 0 to 11 are built, every function
+they cover a typed entry over a kernel in `crates/engine/sim-objects` or a
+kernel a typed entry runs: the walks (the tick's object rows), the
+per-object updates and type dispatchers, the wake leaves and the
+early-mover wake (slice 1); function values, the export evaluator, the
+import dispatcher, the type import handlers and change colours (3); the
+post-update shell and the transform setters and getters (4); the light
+walk, record update, phase step and list link, unlink and expire (5); the
+damage update with the `Damage` and `Kill` events (8); the unit update
+(6a to 6c; its aim update `c7840` is the animation subsystem's hook); the
+biped update and post-physics update (7a, 7b); the weapon (9) and
+vehicle (10) updates; the small type updates and the projectile step
+(11). Sections 3 and 5 describe the register-level bodies, the body
+table and the local dispatcher the slices were first written as; none of
+those bodies remains, and each typed entry is tested against the lifted
+function it replaces (`sim_bridge::lifted_diff`). The contracts they keep are in
 [object-update.md](object-update.md). It details phase 3 of
 [sim-rewrite.md](../sim-rewrite.md) (the plan; its section 8 decisions bind this
 page). Phase 1 (animation and pose, `crates/engine/sim-anim`) and phase 2 (collision
@@ -321,18 +311,14 @@ crates/engine/sim-objects/      no `runtime` dependency
 crates/engine/sim-state/                 read-only API (section 8)
 crates/hooking/guest-layout/src/object.rs  every offset in section 2: header and
                                   physics flag bits, body fields, ObjectDefinition
-crates/engine/engine/src/sim_objects/    the guest boundary (needs `runtime`)
-  mod.rs                          BODIES table, local dispatcher, supported()
-  frame.rs                        retail frame helpers (push, pop, slots)
-  walks.rs                        b6f10, b7060, b7150
-  object.rs                       bc470, bc820, dispatchers 108c60/108cd0/109050/1090d0
-  wake.rs                         the wake leaves' bodies over src/wake.rs; 109580
-  damage.rs                       d5de0; the Damage and Kill recorders
-  functions/                      bab40, ba8c0, 108d90, bcc20, be8e0 and the import handlers (segments)
-  item.rs, scenery.rs, ...        the slice 11 type updates; sse.rs, alu.rs their SSE and flag idioms
-  projectile_tests.rs             the typed projectile kernels against projectile.rs and projectile_step.rs
-  ...                             one file per ported segment body
-crates/engine/sim-bridge/src/sim_objects.rs installer (called by `sim_native`)
+crates/engine/engine/src/sim_objects/    what is left of the guest boundary (needs `runtime`)
+  mod.rs                          small local dispatcher (Table, drive), supported()
+  frame.rs, sse.rs, alu.rs        retail frame, SSE and flag helpers other ports use
+  damage.rs                       the Damage and Kill recorders
+  functions/                      library.rs (the map's function library), parity.rs (the curve arm)
+crates/engine/engine/src/tick_phases/object_walks/  the tick's object rows; the walks' ABI entries
+crates/engine/sim-bridge/src/sim_objects.rs installer of the typed rows (called by `sim_native`)
+crates/engine/sim-bridge/src/typed_entries.rs the typed entry rows, one per module
 docs/engine/sim-objects/object-update.md      the contract page (engine README format)
 ```
 
@@ -620,7 +606,7 @@ and stores only the bytes a port changed
 | `ObjectTable::is_current` | `sim-objects/src/table.rs` | the read that is not made: the table has no write of its own, the array is the one it read (data address, capacity), its allocation state and the pool's are the table's (`agrees_with`), and the source vouches for each of the table's parts on its own: the headers, the bitmap, the bodies' extent, the pool's region and its blocks (from the list of pages written when the source lists them). A write to a page between the parts (another array in the watched span) is no write to the table. `ObjectReads` asks it whenever the watch vouches for the table; when it holds, no slot, bitmap word or block is read and the crossing counts `skipped` |
 | `HeaderShadow` | same | the guest's headers and bitmap words as the table last agreed with them: set by a whole read, kept by a listed read for the slots it visits and by `scatter_slots_at` for the slots it puts (a whole scatter or a failed read drops it). A listed read compares each listed page's headers and bitmap words with it in one read a page and visits only the slots whose header or bit changed, those whose body lies on a listed page, and live slots with no body read yet; without a shadow of the array, every slot on the page |
 | `EntryObjects` | same | the tables the AI's entries hold between calls (`run_entry`), and the entries' `ObjectReads`, which their callouts' reads share (`take_stores`, `object_writes::sync`) |
-| `import_object_table_watched` | `sim-bridge/src/world.rs` | the world table after a callout (`import_callout`, under `Callouts::call` and `call_shared`), over the world's own `ObjectReads` |
+| `import_object_table_watched` | `sim-bridge/src/world.rs` | the world table after a callout (`import_callout`, under `Callouts::call` and `call_shared`), at the row seams (`import_stores`), at the frame's import and before the players rows 1 and 18 (`import_world_objects_watched`), over the world's own `ObjectReads` |
 | `ObjectTable::scatter_dirty_at` | `sim-objects/src/table.rs` | the write side: the dirty slots and block headers only (`scatter_slots_at`): the allocation state in one store, each live slot's guest header in one read, a block header in one store and the pool header in two, where the memory allows plain spans. A header or bitmap word already in the arena, and a body the merge would leave as the guest has it, is not stored (see below). The general scatter of a shared table goes through it (`store::scatter_objects_at`, `world::scatter_object_table`, the players seam) |
 
 ```
@@ -714,8 +700,9 @@ their memory mutably (`Seam::call_after`, `Seam::after`) so they can drain
 the watch.
 
 The row seams' reads (`import_stores`, the tick's first read of
-`TICK_ENTRY` among them) go over the same watch as the callout's
-(`import_object_table_watched`). A debug
+`TICK_ENTRY` among them) and the players rows' reads before rows 1 and 18
+(`import_world_objects_watched`, passed to `players_seam::enter_with`) go
+over the same watch as the callout's (`import_object_table_watched`). A debug
 build and `H2_OBJECTS_COMPARE` check each in-place read against a whole
 import. A scattered body keeps each word the guest changed after the table
 read it and the record did not (`ObjectTable::write_body`, while the slot's guest header still names the
@@ -768,10 +755,9 @@ the proposed pure pose interface. The [animation manager](../sim-anim/animation-
 handles the channel and graph calls. In that interface, `UnitPoseEffects` lists the guest effects besides the output
 (resource requests through `1dd9d0` and `1236f0`, any RNG draw through
 `1dd630`), so the caller issues them in retail order on the game thread.
-`bd090` is the register-level port `sim_physics/node_matrices.rs`, adopted
-into `BODIES` unchanged; its skeleton walk calls `build_matrices` (the
-root in `out[0]`, the stack mask as `keep`), with the per-node inline
-leaves as the fallback ([skeleton-walk.md](../engine/skeleton-walk.md)).
+`bd090` is a typed entry over `sim_objects::post_pose`
+(`sim_bridge::sim_post_pose`); its skeleton walk is one call of
+`engine::sim_anim::skeleton::walk` ([skeleton-walk.md](../engine/skeleton-walk.md)).
 
 Attached objects compose with the parent's node matrix (`b8bd0`, `ba160`).
 The walks visit a parent before its children, so the parent's matrices in
@@ -994,21 +980,15 @@ The plan's ladder, with these specifics.
    `bdef0`); `Spec` with 1, 2 and 8 workers giving identical bytes; `Spec`
    with every input class perturbed between `prepare` and `take`; `Spec`
    never prepared.
-2. **Segment differential tests** (`crates/engine/engine/tests/sim_objects_differential.rs`,
-   `differential` feature). The existing harness model: run the owner's XBE
-   on the IR interpreter to the next call or return and compare with the
-   Rust segment. Compared: all memory at and above `ESP`, all memory outside
-   the stack, eight integer registers, defined flags, the XMM registers,
-   the x87 state, transfer target.
-   Masked: the dead stack below `ESP`. Seeded callee answers exercise
-   register clobbers and changes to the live set (create, delete, relink,
-   pool compaction that moves the body) between segments. Add two things the
-   current harness lacks:
-   - **fused transcripts**: run a whole root (for example `b6f10`) with the
-     dispatcher fusing native bodies, and require the sequence of true
-     callouts (target, registers, memory) to equal the lifted sequence;
-   - **mixed frames**: enter with the lifted code, switch to the Rust body
-     at each site in turn, and the reverse.
+2. **Lifted differential tests** (`sim_bridge::lifted_diff`, in each typed
+   entry's module `tests`). Each run seeds one image, runs the lifted
+   function on the IR interpreter and the typed entry over the same memory,
+   every callee answered by the same stub on both sides, and compares the
+   callee log (target, registers, stack arguments), `eax`, the bytes popped,
+   the watched memory and the x87 stack. Seeded callee answers exercise
+   register clobbers and changes to the live set (create, delete, relink).
+   The walks and the per-object updates, which the tick runs as Rust with
+   no installed entry, are compared through their ABI entries.
 3. **Oracles.** The ports in `sim_physics` (`objects.rs`, `object_update.rs`,
    `colors.rs`, `light.rs`, `unit_aim.rs`) and `sim_native` (`object.rs`,
    `object_base.rs`, `unit.rs`, `marker.rs`) stay as test oracles: each new
@@ -1072,9 +1052,9 @@ are independent of each other once their dependencies are in, and are
 ordered here by Waterworks samples; the campaign census may reorder 8 to 11.
 
 Files each lane owns: its own modules under `crates/engine/sim-objects/src` and
-`crates/engine/engine/src/sim_objects`, one row block in `BODIES`, its section of
-the contract page, and its test file section. Shared edits (`BODIES`,
-`points.rs`, the installer) are append-only.
+its typed entries' module in `crates/engine/sim-bridge/src`, one row in
+`typed_entries::ALL`, its section of the contract page, and its tests.
+Shared edits (`typed_entries::ALL`, `points.rs`, the installer) are append-only.
 
 ## 13. Risks, and what this design could not resolve
 

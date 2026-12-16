@@ -7,11 +7,10 @@ use std::sync::Arc;
 
 use sim_objects::grenade_steps::{
     Begin, Dropped, GrenadeStep, GrenadeStepHost, GrenadeSteps, Held, Loadout, MODE_THROW, MODE_THROW_DUAL, NoHost,
-    PICKUP_FLAG, Refused, Route, SLOTS, STATE_THROW_FALLBACK, Slots, ThrowCtx,
+    PICKUP_FLAG, Refused, SLOTS, STATE_THROW_FALLBACK, Slots, ThrowCtx,
 };
 use sim_objects::grenade_steps;
 use sim_objects::movement::MovementModel;
-use sim_tags::formats::TagFormat;
 use sim_tags::grenade::{GrenadeSlot, Grenades};
 use sim_tags::{AnyGroup, TagRef};
 use sim_world::Store;
@@ -319,7 +318,6 @@ fn a_unit_picks_up_throws_and_runs_out_through_the_step_and_its_store() {
     let mut host = host();
     let step = Halo3Grenade;
     assert_eq!(step.model(), MovementModel::Halo3);
-    assert!(step.claims(TagFormat::Halo3) && !step.claims(TagFormat::Halo2) && !step.claims(TagFormat::Halo1));
 
     // Creation: the biped carries one spike grenade.
     let made = step.loadout(UNIT, Loadout { kind: 2, count: 1, variant: None }, Held::NONE, &mut host).unwrap();
@@ -477,9 +475,12 @@ fn the_step_is_unported_without_a_table_or_a_store() {
 fn the_registry_holds_the_grenade_step_under_halo_3() {
     let mut steps = GrenadeSteps::default();
     crate::seam::register_grenades_in(&mut steps);
-    assert_eq!(steps.route(MovementModel::Halo3, TagFormat::Halo3), Route::Registered(MovementModel::Halo3));
-    assert_eq!(steps.route(MovementModel::Halo2, TagFormat::Halo3), Route::Gap(MovementModel::Halo2));
-    assert_eq!(steps.route(MovementModel::Halo3, TagFormat::Halo2), Route::Halo2);
+    // The shared router (`sim_objects::bridge`): Halo 3's data under Halo
+    // 3's model runs the step; any other pair is a gap here (no Halo 2 entry).
+    let route = |want, data| format!("{:?}", steps.route(want, data));
+    assert_eq!(route(MovementModel::Halo3, MovementModel::Halo3), "Step(halo3)");
+    assert!(route(MovementModel::Halo2, MovementModel::Halo3).starts_with("Gap"));
+    assert!(route(MovementModel::Halo3, MovementModel::Halo2).starts_with("Gap"));
 }
 
 // The saved state.

@@ -293,6 +293,7 @@ mod tests {
     /// the pass draws passes what a white Halo 3 part shows, which the
     /// tone curve keeps at or under 1.
     #[test]
+    #[allow(clippy::approx_constant)] // 0.7071 is a hand-written test normal, not the constant
     fn the_drawn_light_never_passes_white() {
         for exposure in [0.25, 1.0, 4.0, 64.0] {
             let l = of_probe(&from_above(), exposure);

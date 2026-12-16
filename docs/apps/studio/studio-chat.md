@@ -1,7 +1,7 @@
 # Studio Chat
 
 Status: Built. Studio draws native conversations with Claude and Codex. Rush keeps the history. Each agent uses the Studio Chat socket, which reserves review decisions for the owner.
-Code: `crates/apps/studio/src/ui/console/chat.rs` (`Chat`, the sign-in card, `pump`), `crates/apps/studio/src/app/chat_session.rs` (command lines, sign-in state, binding, first message, session id, `script_edit_message`, the outbox), `crates/apps/studio/src/ui/script_ai.rs` (Ask AI), `crates/apps/studio/src/ui/console/ask.rs` (Ask Agent's box and request card), `crates/apps/studio/src/app/agent_edit.rs` (Agent requests: gate, attribution, comparison, grouping, rollback), `crates/apps/studio/src/api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`, `chat_refusal`), `api/server.rs` (`Listener::chat`). Tests: the `chat_` tests in `ui/console/chat.rs` and `app/chat_session.rs`, `app/agent_edit_tests.rs`, the tests in `ui/console/ask.rs`, and `crates/apps/studio/src/api/tests/chat_scope_tests.rs`.
+Code: `crates/apps/studio/src/ui/console/chat.rs` (`Chat`, the sign-in card, `pump`, `link`), `crates/apps/studio/src/ui/console/chat/native.rs` (the transcript, history and the bar's row), `crates/apps/studio/src/ui/palette.rs` (the command bar's Ask row and sending card), `crates/apps/studio/src/api/command.rs` (`route`, `names`, `shell.command`), `crates/apps/studio/src/app/chat_session.rs` (command lines, sign-in state, binding, first message, session id, `script_edit_message`, the outbox, `send_to_agent`, `ChatLink`, `ChatSend`), `crates/apps/studio/src/ui/script_ai.rs` (Ask AI), `crates/apps/studio/src/ui/console/ask.rs` (Ask Agent's box and request card), `crates/apps/studio/src/app/agent_edit.rs` (Agent requests: gate, attribution, comparison, grouping, rollback), `crates/apps/studio/src/api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`, `chat_refusal`), `api/server.rs` (`Listener::chat`). Tests: the `chat_` tests in `ui/console/chat.rs` and `app/chat_session.rs`, `shell_command_runs_a_match_and_sends_anything_else_to_the_agent` (`api/tests/shell_tests.rs`), `the_bar_runs_a_row_that_names_the_text_and_sends_the_rest` (`api/command.rs`), the Ask row tests in `ui/palette.rs`, `several_words_each_start_a_word_of_the_row` (`app/commands/bar.rs`), `chat_command_run_of_an_owners_verdict_is_refused` (`api/tests/chat_scope_tests.rs`), the captures of `the_one_bar_sends_what_matches_nothing_to_the_agent` (`headless/frame_shots.rs`), `app/agent_edit_tests.rs`, the tests in `ui/console/ask.rs`, and `crates/apps/studio/src/api/tests/chat_scope_tests.rs`.
 Switch: none. The environment Studio gives the session is under Interfaces; Studio reads none of it.
 
 Open **Console → Agent** and choose Claude or Codex for a new conversation,
@@ -13,7 +13,7 @@ the view leaves the Rush host running.
 |---|---|
 | History | Reopen a session for this checkout, data directory and Chat socket. Each entry shows the provider, state, time and short id. |
 | New chat | Pick Claude or Codex. Finish a draft, send or active edit request before switching. |
-| Send or Enter | Send the message through Rush. The native transcript shows the last 80 entries, including tool failures. |
+| The bar's button | **Ask in the command bar** (a button with the bar's key beside it) opens the command bar, the one place to type ([One bar](#one-bar)); what it does not run goes to this conversation through Rush. The native transcript shows the last 80 entries, including tool failures, and the reply. |
 | Rush view | Answer questions and permissions, inspect subagents or read the complete conversation. **Messages** returns to the native transcript. |
 | History → Close chat | Return to Terminal. The Rush session remains available. |
 
@@ -22,6 +22,76 @@ is visible. Studio filters Rush sessions by the checkout and a digest of
 the tool socket and data directory. A response for a previous session
 cannot populate another session's view. Studio stores no transcript or
 provider key.
+
+## One bar
+
+There is one place to type: the command bar (`ui/palette.rs`). The Agent
+panel has no text box of its own: the button at its foot, **Ask in the
+command bar** with the bar's key beside it (`native::bar_button`,
+`App::open_bar_for_agent`), opens the bar on it, and so does the same
+button on the start view.
+
+```text
++--------------------------------------------------------------------+
+| make the grunts on the bridge more aggressive                      |
++--------------------------------------------------------------------+
+| Agent                                    | * Ask the agent         |
+| > * Ask the agent  "make the grunts..."  |   make the grunts ...   |
+|                                  [Agent] |   Goes to the agent     |
+|                                          |   session 0f1e2d3c in   |
+|                                          |   the Agent panel ...   |
+| Enter ask the agent   Esc close                                    |
++--------------------------------------------------------------------+
+```
+
+| The text | Enter |
+|---|---|
+| The first row names it: each word is in that row's label or shortcut, a destination's place (a tag's path) or a field's crumbs and value (`api::command::names`) | runs that row as it always has; the **Ask the agent** row sits under the results |
+| It starts with `>` `#` `@` `:` or `=` | runs the first row of that kind |
+| Anything else: no row, or a first row that holds the words only in a command's description | the Ask row comes first, so Enter sends the text to the agent; the results still list beneath it |
+| The bar was opened from the Agent panel (`shell.dialog` mode `agent`) | the Ask row comes first whatever matches |
+
+Several words are a phrase, not letters to scatter: with more than one
+word, a row (fields and tags keep their own matching) is listed only
+when each word starts a word of its label, detail or shortcut
+(`app::commands::bar::starts_words`); one word still
+matches by letters (`brfl` finds `battle_rifle`). With the Ask row first,
+the API's methods wait behind one **Show N API methods** row, and the
+list's "first 200 results" line is not drawn under the Ask row. The Ask
+row's preview reads its heading, the text, where it goes, then
+**Send to agent** at its foot.
+
+`api::command::route` decides, for the bar and for `shell.command`
+alike; the first row is the first that is not an API method, as the bar
+lists those last. Go to (Cmd/Ctrl+P) has no Ask row.
+
+**Sending.** The Ask row calls `App::send_to_agent`: it names a session
+when there is none (a new UUID the Chat starts under, as for a forgotten
+one), queues the text as `ask_chat` does and opens the Agent panel. The
+bar then shows the message and how its send stands, from `App::chat_sent`
+(written by `Chat::pump`) and `App::chat_link` (written by the pane each
+frame it draws):
+
+| State | The bar says |
+|---|---|
+| Queued while the session starts | Starting agent session `<short id>`… |
+| `rush session send` runs | Sending to session `<short id>`… |
+| Rush took it | nothing: the bar closes on the Agent panel, where the reply opens |
+| Signed out, or no `rush` | Waiting: sign in (or install Rush) in the Agent panel, and the message goes |
+| The panel stopped on an error | the error; the message waits for the panel's Try again |
+| The send failed | Not sent, in Rush's words; the message is kept and the panel's Try again sends it |
+
+**Open Agent panel** and **Close** leave the card; Esc closes it and the
+message still goes. The Ask row is off while the session waits on a
+question or an approval in Rush view (`ChatLink::NeedsYou`).
+
+`shell.command {text}` is the bar's Enter for a client of the socket
+([agent-api.md](agent-api/agent-api.md#go-to-anything)): it answers
+`{ran, label, kind, result}` or `{sent: {session, short, new, queued,
+panel}}`. The Chat's own socket is refused it (`why: owner_bar`): its
+text would come back to the same session, and a row would run past an
+Agent request's gate. The owner's gates do not move: Agent requests,
+`OWNER_ONLY`, `chat_refusal` and review verdicts stay as below.
 
 ## Ask Agent
 
@@ -146,7 +216,7 @@ The edit lands in the open map, so the editor's draft is replaced by the map's n
 The session drives the whole app: every method the owner's ordinary socket answers, but the owner's verdicts.
 
 ```text
-Rush session ── h2 studio / h2-editor call ──► studio-chat.sock (Listener::chat)
+Rush session ── h2 studio / h2studio call ──► studio-chat.sock (Listener::chat)
                                                       │ Actor::Chat
                                                       ▼
                                  Api::take: on OWNER_ONLY? ── yes ──► REFUSED owner_only
@@ -164,8 +234,9 @@ Rush session ── h2 studio / h2-editor call ──► studio-chat.sock (Liste
 | Part | Rule |
 |---|---|
 | Socket | `chat_session::chat_socket`: `studio-chat.sock` beside the ordinary socket (`studio.sock` gives `studio-chat.sock`), mode 0600, on the ordinary socket's queue. The window opens it with the ordinary one (`main.rs`); `--no-listen` and `--serve` open neither. |
-| Owner's verdicts | `scope::OWNER_ONLY`: `plan.accept`, `look.accept`, `concept.settle`, `review.resolve`, `image.accept`, `image.apply`, `make.like.keep`, `make.code.keep`, `asset.new.keep`, `codex.sign_in`, `codex.sign_out`, `package.enable`, `package.export`. Refused before the handler with `REFUSED`, `data: {scope: "chat", why: "owner_only", method}`. Key, picks, Keep and spend confirmations are the Review panel's and the handlers' own refusals ([studio-agent.md](studio-agent.md), [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md)). |
+| Owner's verdicts | `scope::OWNER_ONLY`: `plan.accept`, `look.accept`, `concept.settle`, `review.resolve`, `image.accept`, `image.apply`, `make.like.keep`, `make.code.keep`, `asset.new.keep`, `codex.sign_in`, `codex.sign_out`, `package.enable`, `package.export`, `director.start`, `director.act`, `director.incursion.act`, `director.terrain`, `director.site`, `director.template`, `director.rate`. `scope::chat_call_refusal` reserves `start` and `stop` for the owner on both `director.incursion` and `director.expedition`. Only the owner may call [Incursion](director.md#incursion-api) actions `compose` and `geometry`. Chat may read `status` and run the offline `check`. Refused before the handler with `REFUSED`, `data: {scope: "chat", why: "owner_only", method}`. Key, picks, Keep and spend confirmations are the Review panel's and the handlers' own refusals ([studio-agent.md](studio-agent.md), [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md)). |
 | Agent request | While one is open, its gate and attribution ([Agent requests](#agent-requests)). |
+| The owner's bar | `shell.command` is refused (`scope::chat_call_refusal`, `REFUSED`, `data: {scope: "chat", why: "owner_bar", method}`): the Chat calls `command.run` or the method itself ([One bar](#one-bar)). The method a `command.run` row runs passes the same check as the Chat's own call of it (`CommandBar::chat`, set by `Api::take`), so `command.run` of an owner's verdict answers `owner_only` too. |
 | Everything else | Runs as the owner's call: edits, builds, renders, checks, play and paid generation with each handler's own refusals and confirmations. |
 | Refused and held calls | The agent's tool call shows the `REFUSED` answer in the conversation, and the first message asks it to say each refusal and each pending review id in its reply. A `review.wait` parks until the owner's verdict in the Review panel. |
 
@@ -178,21 +249,23 @@ The socket is the fence for the session Studio starts. It is not a fence against
 | `rush spawn claude auth status --json`, `rush spawn codex login status` | `Harness::status_args` |
 | `rush spawn claude auth login`, `rush spawn codex login` (in the PTY) | `Harness::sign_in_args` |
 | `rush session info <short id> --json` | `chat_session::info_args` |
-| `rush session start --cwd <dir> [--agent claude\|codex] --session-id <uuid> --name Studio --prompt-file <data>/studio/chat/start.md --meta studio=chat --meta studioBinding=<digest> --env K=V ... --json` | `chat_session::start_args` |
-| `rush session list --meta studio=chat --json` | `chat::native::read` |
+| `rush session start --cwd <dir> [--agent claude\|codex] --session-id <uuid> --name Studio --prompt-file <data>/studio/chat/start.md --meta studio=chat --meta studioBinding=<digest> --env K=V ... --json` | `chat_session::start_args`, through `rush_run::SessionSpec::args` |
+| `rush session list --meta studio=chat --json` | `chat::native::read` (`rush_run::list_args` builds the same line) |
 | `rush session read <short id> --last 80 --json` | `chat::native::read` |
 | `rush open <short id> --hosted --bare` | `chat_session::open_args` |
 | `rush session send <short id>` (message on stdin) | `chat_session::send_args` |
 
 | Session `--env` | Value |
 |---|---|
-| `H2_STUDIO` | This window's Chat socket (`App::chat_binding`), so the agent's `h2 studio` and `h2-editor call` reach this editor through the Chat's scope. Absent with `--no-listen`. |
+| `H2_STUDIO` | This window's Chat socket (`App::chat_binding`), so the agent's `h2 studio` and `h2studio call` reach this editor through the Chat's scope. Absent with `--no-listen`. |
 | `H2_DATA` | Studio's data root. |
 | `H2_STUDIO_SOURCE`, `H2_STUDIO_MAP`, `H2_STUDIO_PACKAGE` | The source, level and package open when the session started, each only when open. |
 | `H2_STUDIO_EDITOR` | This Studio's executable, whose `call` reaches the socket when no `h2` is on PATH. |
 | `H2_STUDIO_CHAT` | `full`: the whole API but the owner's verdicts. |
 
 The first message (`chat_session::start_prompt`) says what the session is, the socket and the owner's verdicts, asks it to report refusals and pending reviews, and carries the [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md) (compiled in with `include_str!`, frontmatter dropped). It asks for one line naming the open map and package, then a wait for the owner. The working folder is the checkout Studio was built from (`App::project_roots`), else Studio's working directory, so a session there also finds the repo's other skills.
+
+The `rush` plumbing is shared with the Director in `crates/apps/studio/src/app/rush_run.rs`: `find_rush`, `path_env`, `Invocation`, `Runner` and `system_runner` (which runs a command), `check_version`, `accounts`, `probe`, `SessionSpec` and the `wait_args`, `needs_args`, `answer_args`, `interrupt_args`, `stop_args`, `list_args` and `read_args` builders. The Chat uses everything up to `check_version` and `accounts`, plus `SessionSpec`; it builds none of `stop_args`.
 
 The `rush` children get PATH with `rush`'s folder first, and never an agent's own `RUSH_*` or `CLAUDE*` variables (`chat_session::inherited_agent_env`).
 
@@ -221,6 +294,9 @@ The id is stored as `chat` in `<data>/studio/session.json` (`App::restore_snapsh
 | **Test**. The gate: stale map or package, scope of a tag and of a squad, saves, an empty review. | `a_request_is_stale_once_another_map_or_package_is_open`, `a_tag_request_admits_only_its_tag`, `a_squad_request_admits_only_edits_of_its_squad`, `a_stale_request_refuses_the_chats_edit` |
 | **Test**. A Chat edit is compared, grouped at `review.add` and rolled back with its review discarded; an edit of another tag is undone; the owner's later edit holds the rollback back. | `a_chat_edit_is_compared_grouped_and_rolled_back_with_its_review`, `an_edit_of_another_tag_is_refused_before_the_write`, `the_owners_later_edit_holds_back_the_rollback` (`app/agent_edit_tests.rs`) |
 | **Test**. The Chat's own rename keeps a squad request; the owner's makes it stale; the squad is not removed. | `the_chats_own_rename_keeps_the_squad_request`, `the_owners_rename_of_the_squad_still_makes_the_request_stale`, `the_chat_cannot_remove_the_requested_squad`, `a_squad_request_may_remove_its_spawns_but_not_the_squad` (`app/agent_edit_tests.rs`) |
+| **Test**. The bar runs a row that names the text and sends the rest; `shell.command` answers which, and the Chat's socket may not call it. | `the_bar_runs_a_row_that_names_the_text_and_sends_the_rest` (`api/command.rs`), `shell_command_runs_a_match_and_sends_anything_else_to_the_agent` (`api/tests/shell_tests.rs`) |
+| **Test**. Where the Ask row sits and what the sending card says. | `the_ask_row_comes_first_unless_the_first_row_names_the_text`, `the_sending_card_says_where_the_message_stands` (`ui/palette.rs`) |
+| **Capture**. The bar with a match, with none, while sending, failed, signed out, long and narrow, and the Agent panel with the reply under the bar's row. | `the_one_bar_sends_what_matches_nothing_to_the_agent` (`headless/frame_shots.rs`, PNGs in `<temp>/studio-one-bar-shots/`) |
 | **Code**. The Rush host starts in its own process session. | Rush's `rush-host` client (`setsid` before exec) |
 
 ## Not verified

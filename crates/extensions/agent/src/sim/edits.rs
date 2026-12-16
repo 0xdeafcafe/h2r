@@ -291,6 +291,7 @@ pub(super) fn valid_axes(forward: [f32; 3], up: [f32; 3]) -> bool {
 #[derive(PartialEq)]
 struct EditIdentity {
     name: [u8; 32],
+    active_name: String,
     checksum: u32,
     scenario: u32,
     simulation: u32,
@@ -305,10 +306,13 @@ impl EditIdentity {
         };
         let mut name = [0; 32];
         m.read(global::CACHE_MAP_NAME.base, &mut name).map_err(fault)?;
+        let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
+        let active_name = live_telemetry::qualified_map_name(m, String::from_utf8_lossy(&name[..end]).into_owned());
         let scenario = global::SCENARIO.pointer(m).map_err(fault)?
             .ok_or_else(|| refused("no loaded scenario"))?;
         Ok(Self {
             name,
+            active_name,
             checksum: cache_checksum(m).map_err(fault)?,
             scenario,
             simulation: m.u32(global::SIM_GLOBALS.base).map_err(fault)?,
@@ -334,10 +338,7 @@ impl Sim {
     ) -> Result<calls::EditCheck, RpcError> {
         crate::hot::permit(session.clone(), params, ctx.epoch)?;
         let identity = ctx.with_guest(|m| EditIdentity::read(m))?;
-        let name_len = identity.name.iter().position(|&b| b == 0).unwrap_or(identity.name.len());
-        if !ctx.at.map.as_ref().is_some_and(|name| {
-            name.as_bytes().eq_ignore_ascii_case(&identity.name[..name_len])
-        }) {
+        if !ctx.at.map.as_ref().is_some_and(|name| name.eq_ignore_ascii_case(&identity.active_name)) {
             return Err(refused("the active map changed before the edit"));
         }
         let lifetime = ctx.edit_lifetime();
@@ -695,6 +696,29 @@ pub(super) fn replay_options(bytes: Vec<u8>) -> Call {
 mod tests {
     use super::*;
     use crate::sim::bots::FakeBots;
+
+    #[test]
+    fn edit_identity_tracks_the_active_file_even_when_the_cache_name_is_unchanged() {
+        use guest_layout::{global, testing::FakeGuest};
+        use live_telemetry::layout::{SLOT_CURRENT, SLOT_PATHS, SLOT_STRIDE};
+
+        let mut mem = FakeGuest::new();
+        mem.put(global::CACHE_MAP_NAME.base, b"garden\0");
+        mem.put_u32(global::SCENARIO.base, 0x8110_0000);
+        mem.put_u32(global::SIM_GLOBALS.base, 0x8120_0000);
+        mem.put_u32(global::SQUAD_SESSION.base, 0x8130_0000);
+        mem.put_u32(SLOT_CURRENT, 3);
+        let path = SLOT_PATHS + 3 * SLOT_STRIDE;
+        mem.put(path, b"d:\\maps\\one_garden.map\0");
+        let first = EditIdentity::read(&mem).unwrap();
+        assert_eq!(first.active_name, "one_garden");
+        mem.put(path, b"d:\\maps\\two_garden.map\0");
+        let second = EditIdentity::read(&mem).unwrap();
+        assert_eq!(second.active_name, "two_garden");
+        assert!(first != second);
+        mem.put(path, b"d:\\maps\\two_meadow.map\0");
+        assert_eq!(EditIdentity::read(&mem).unwrap().active_name, "garden");
+    }
 
     fn sim(joined: u32) -> Sim {
         let bots = FakeBots::default();

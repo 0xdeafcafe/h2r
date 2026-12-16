@@ -1,35 +1,37 @@
-//! Commands shared by the native menus and the command bar. Commands
-//! submitted over the socket are serviced on the window thread.
-use dear_imgui_rs::Ui;
-
-use super::{Studio, hud, palette, playlists, textures};
+//! The window's own commands ([`WindowItem`]): what each needs to run
+//! now, whether it is checked, and running it. The menu bar
+//! (`native_menu`), the bar's popovers and `shell.menu` reach them through
+//! the command catalogue (`app::commands::catalogue`); requests from the
+//! socket are serviced on the window thread.
+use super::{Studio, frame, hud, interact, palette, playlists, textures};
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
-use crate::app::{Action, App, Surface};
+use crate::app::{Action, App, Doc, Surface};
 use crate::play::pair::Request;
-use crate::theme::icon;
 use crate::viewport::GizmoOp;
 
 impl Studio {
-    pub(super) fn item_enabled(&self, item: WindowItem, app: &App) -> bool {
-        self.item_off(item, app).is_none()
-    }
-
     /// The same preconditions drive drawing, socket requests and the
     /// second check when a queued command reaches the window thread.
-    fn item_off(&self, item: WindowItem, app: &App) -> Option<&'static str> {
+    pub(super) fn item_off(&self, item: WindowItem, app: &App) -> Option<&'static str> {
         match item {
-            OpenSource | OpenFolder | ExportMap | ExportHud | ImportPng | ExportPng | OpenPlaylist | ExportPlaylist
-                if !self.dialogs => Some("Open a Studio window to choose files"),
+            OpenSource | OpenFolder | ExportMap | ExportHud | ImportPng | ExportPng | ExportPlaylist
+            | ImportMesh | ReplaceStructure | ExportStructure
+                if !self.dialogs => Some("Open an ick window to choose files"),
             OpenSource | OpenFolder => None,
-            ExportMap | OpenPackage => (!app.session.is_open()).then_some("Open a scenario first"),
+            ExportMap => (!app.session.is_open()).then_some("Open a scenario first"),
+            // Local packages open with no scenario; its own are listed when one is.
+            OpenPackage => None,
+            CloseScenario => (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then_some("Open a scenario first"),
+            ImportMesh => app.import_mesh_off(),
+            ReplaceStructure => app.replace_structure_off(),
+            ExportStructure => app.export_structure_off(),
             ExportHud if app.surface() != Surface::Hud => Some("Switch to the HUD editor"),
             ExportHud => (!app.hud.session.as_ref().is_some_and(|s| !s.edited().is_empty()))
                 .then_some("Edit a HUD widget before exporting"),
             ImportPng | ExportPng if app.surface() != Surface::Textures => Some("Switch to Textures"),
             ImportPng | ExportPng => app.textures.layer().is_none().then_some("Select a bitmap layer"),
-            OpenPlaylist | ExportPlaylist if app.surface() != Surface::Playlists => Some("Switch to Playlists"),
-            OpenPlaylist => None,
+            ExportPlaylist if app.surface() != Surface::Playlists => Some("Switch to Playlists"),
             ExportPlaylist => (!app.hoppers.is_open()).then_some("Open a playlist first"),
             AimSelect => (!crate::play::Play::can_aim_select(app)).then_some("Wait for a live view of the open scenario"),
             Play => Request::Play.refusal(&self.play.play.displayed_link(app)),
@@ -47,8 +49,21 @@ impl Studio {
             // The held editor game can step without a session pause.
             Step => self.play.play.step_route(app, app.pairing.inspect.step_ticks()).refusal(),
             LightLens => (!app.surface().is_map()).then_some("Switch to World"),
+            // The layout is the panels' of the page in front: Home and the
+            // full-width editors have none.
+            LockLayout | SidePanel | DockSide | ResetLayout
+                if app.frame.home || frame::full_width_editor(app) =>
+            {
+                Some("The page in front has no panels to lay out")
+            }
+            LockLayout => None,
+            SidePanel | DockSide | ResetLayout => app.frame.panels
+                [frame::panel_index(app)]
+            .locked
+            .then_some("The layout is locked: unlock it first"),
+            About => None,
             NewMap | NewAsset | DeviceBuilds | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
-            | SnapAngles | SlideGround | PauseEditing | GameAudio => None,
+            | SnapAngles | SlideGround | PauseEditing | GameAudio | Review | Chat | CheatSheet | Back | Forward => None,
         }
     }
 
@@ -65,49 +80,20 @@ impl Studio {
             GameAudio => app.pairing.game_audio,
             AimSelect => app.pairing.selection.enabled,
             Edit => self.play.play.live_edits,
+            Review => !app.frame.home && app.frame.drawer == Some(crate::app::frame::Drawer::Review),
+            Chat => self.console.chat_open(),
+            LockLayout => !app.frame.home && app.frame.panels[frame::panel_index(app)].locked,
+            SidePanel => !app.frame.home && app.frame.docks[frame::panel_index(app)].side_open(),
             _ => false,
-        }
-    }
-
-    pub(super) fn window_menu_item(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        item: WindowItem,
-        actions: &mut Vec<Action>,
-    ) {
-        let (_, _, label, _) = item.info();
-        let icon = match item {
-            NewMap => Some(icon::PLUS),
-            NewAsset => Some(icon::IMAGE),
-            OpenFolder => Some(icon::FOLDER),
-            OpenSource | OpenPlaylist | ImportPng => Some(icon::FOLDER_OPEN),
-            OpenPackage => Some(icon::PACKAGE_OPEN),
-            DeviceBuilds => Some(icon::PACKAGE),
-            ExportPng | ExportHud => Some(icon::SAVE),
-            Move => Some(icon::MOVE),
-            Rotate => Some(icon::ROTATE),
-            Scale => Some(icon::MAXIMIZE),
-            _ => None,
-        };
-        let label = icon.map_or_else(|| label.to_owned(), |icon| format!("{icon} {label}"));
-        let off = self.item_off(item, app);
-        if ui.menu_item_enabled_selected_with_shortcut(
-            label,
-            item.shortcut(app),
-            self.item_checked(item, app),
-            off.is_none(),
-        ) {
-            self.run_window_item(item, app, actions);
-        } else if let Some(why) = off
-            && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-        {
-            ui.tooltip_text(why);
         }
     }
 
     pub(super) fn run_window_item(&mut self, item: WindowItem, app: &mut App, actions: &mut Vec<Action>) {
         match item {
+            // ick's own About window (`ui::about`), on every host.
+            About => {
+                let _ = app.dialog_set("about", true, &serde_json::Value::Null, true);
+            }
             NewMap => {
                 app.dialogs.new_map = Some(Default::default());
             }
@@ -115,14 +101,16 @@ impl Studio {
             OpenSource => self.open_source_dialog(actions),
             OpenFolder => self.open_folder_dialog(actions),
             ExportMap => self.save_map_dialog(app, actions),
+            // The scenario closes here, not from the strip: World is pinned
+            // (docs/apps/studio/frame.md, "Pages and focus"). Its edits are
+            // asked about first.
+            CloseScenario => actions.push(Action::CloseDoc(Doc::Map)),
             OpenPackage => self.show_open_package = true,
             DeviceBuilds => self.workspace.device_builds(app),
             ExportHud => actions.extend(hud::save_dialog(self.dialogs, app).map(Action::HudSaveAs)),
+            ImportMesh | ReplaceStructure | ExportStructure => structure_command(app, self.dialogs, item),
             ImportPng | ExportPng => {
                 textures::file_command(app, self.dialogs, item == ImportPng, actions)
-            }
-            OpenPlaylist => {
-                actions.extend(playlists::open_dialog(self.dialogs).map(Action::OpenHopper))
             }
             ExportPlaylist => actions
                 .extend(playlists::save_dialog(self.dialogs, app).map(Action::ExportPlaylist)),
@@ -153,13 +141,40 @@ impl Studio {
                 .play
                 .play
                 .request(Request::Edit(!self.play.play.live_edits)),
+            Review => {
+                let open = !app.frame.home && app.frame.drawer == Some(crate::app::frame::Drawer::Review);
+                app.frame.home = false;
+                app.frame.drawer = (!open).then_some(crate::app::frame::Drawer::Review);
+            }
+            Chat => self.toggle_chat(),
+            CheatSheet => interact::toggle_sheet(app),
+            // The chain's own hops (Cmd+[ and Cmd+]); nothing behind or
+            // ahead leaves it where it is.
+            Back => frame::step(app, false),
+            Forward => frame::step(app, true),
+            LockLayout => {
+                let index = frame::panel_index(app);
+                app.frame.panels[index].locked = !app.frame.panels[index].locked;
+            }
+            // The fixed regions (`app::dock::Dock`), as `layout.set` sets
+            // them: `side_open`, `side`, and back to the start.
+            SidePanel => {
+                let index = frame::panel_index(app);
+                let dock = &mut app.frame.docks[index];
+                dock.side_hidden = !dock.side_hidden;
+            }
+            DockSide => {
+                let index = frame::panel_index(app);
+                app.frame.docks[index].mirror_main();
+            }
+            ResetLayout => app.reset_layout(),
         }
     }
 
     pub(super) fn service_window_menu(&mut self, app: &mut App, actions: &mut Vec<Action>) {
         for item in std::mem::take(&mut app.window_menus.queued) {
             if let Some(why) = self.item_off(item, app) {
-                app.error(format!("{} — {why}", item.info().2));
+                app.error(format!("{} — {why}", item.label()));
             } else {
                 self.run_window_item(item, app, actions);
             }
@@ -178,26 +193,61 @@ impl Studio {
         app.window_menus.disabled = disabled;
         app.window_menus.enabled = enabled;
     }
+}
 
-    pub(super) fn game_menu(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        let Some(_menu) = ui.begin_menu("Game") else {
-            return;
-        };
-        let pause = if self.play.play.displayed_link(app).paused {
-            Resume
-        } else {
-            Pause
-        };
-        for group in [
-            &[Play, Stop][..],
-            &[PauseEditing, GameAudio, AimSelect, pause, Step, Edit],
-        ] {
-            if group[0] != Play {
-                ui.separator();
-            }
-            for &item in group {
-                self.window_menu_item(ui, app, item, actions);
+/// File > New map from mesh, Replace structure from mesh and Export
+/// structure as GLB (docs/apps/studio/structure-import.md, "In the
+/// window"): a file dialog, then the same `App` method the `structure.*`
+/// call runs. The build does not block the window; `poll_new_map` finishes
+/// it. Results and errors go to the status line.
+fn structure_command(app: &mut App, dialogs: bool, item: WindowItem) {
+    if !dialogs {
+        return;
+    }
+    match item {
+        ImportMesh | ReplaceStructure => {
+            let Some(file) = rfd::FileDialog::new()
+                .set_title("Choose a mesh")
+                .add_filter("Mesh", &["glb", "gltf", "obj"])
+                .pick_file()
+            else {
+                return;
+            };
+            if item == ImportMesh {
+                app.run_import_mesh(&file);
+            } else {
+                // Replace overwrites the level's edits: ask first
+                // (ui/mesh_ask.rs).
+                app.mesh_ask = Some(crate::app::structure::MeshAsk { file, new_map: false });
             }
         }
+        ExportStructure => {
+            let name = app
+                .opened_package()
+                .map(str::to_owned)
+                .unwrap_or_else(|| "structure".to_owned());
+            let Some(mut file) = rfd::FileDialog::new()
+                .set_title("Export the structure as GLB")
+                .set_file_name(format!("{name}.glb"))
+                .add_filter("GLB", &["glb"])
+                .save_file()
+            else {
+                return;
+            };
+            if file.extension().is_none() {
+                file.set_extension("glb");
+            }
+            match app.export_structure(&file, 0, &structure_import::level::ExportOptions::default()) {
+                Ok(out) => app.info(format!(
+                    "wrote {}: {} meshes, {} triangles, {} materials",
+                    out.file.display(),
+                    out.meshes,
+                    out.triangles,
+                    out.materials
+                )),
+                Err(why) => app.error(why.to_string()),
+            }
+        }
+        _ => {}
     }
 }

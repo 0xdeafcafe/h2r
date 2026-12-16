@@ -138,7 +138,8 @@ pub fn tick_edges() -> Vec<(u32, u32)> {
             out.insert((tick, row.entry));
         }
         for c in row.callees() {
-            if c.entry != row.entry {
+            // A dynamic callee (entry 0, a type slot) has no fixed address.
+            if c.entry != row.entry && c.entry != 0 {
                 out.insert((row.entry, c.entry));
             }
         }

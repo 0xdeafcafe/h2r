@@ -32,10 +32,10 @@ impl super::PlayUi {
     fn bench_weapon(&mut self, ui: &Ui) {
         let label = self.play.bench.equipped.as_ref().map_or("Weapon".to_owned(), |w| w.name.clone());
         if controls::picker(ui, &label, "vr-bench-weapon") {
-            ui.open_popup("vr-bench-weapons");
+            crate::ui::controls::open_popup_below(ui, "vr-bench-weapons");
         }
         ui.set_item_tooltip("Give the player a weapon from content/vr/grips");
-        if let Some(_popup) = ui.begin_popup("vr-bench-weapons") {
+        if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "vr-bench-weapons") {
             if self.play.bench.weapons.is_empty() {
                 controls::readout(ui, "No grips found in content/vr", None);
             }
@@ -65,9 +65,9 @@ impl super::PlayUi {
         let file = self.play.bench.file.clone().or_else(|| self.play.vr.picked.clone());
         if controls::picker(ui, file.as_deref().unwrap_or("Recording"), "vr-bench-recording") {
             self.play.request(R::Vr(VrOp::Recordings));
-            ui.open_popup("vr-bench-recordings");
+            crate::ui::controls::open_popup_below(ui, "vr-bench-recordings");
         }
-        if let Some(_popup) = ui.begin_popup("vr-bench-recordings") {
+        if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "vr-bench-recordings") {
             if self.play.vr.recordings.is_empty() {
                 controls::readout(ui, "No recordings yet", None);
             }

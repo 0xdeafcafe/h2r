@@ -139,7 +139,7 @@ impl Finder {
         let (tx, rx) = mpsc::channel();
         let scan = Arc::clone(&self.scan);
         let spawned = std::thread::Builder::new()
-            .name("h2-editor-find".into())
+            .name("h2studio-find".into())
             .spawn(move || {
                 let _ = tx.send(scan());
             });
@@ -199,9 +199,9 @@ pub fn notice(games: &[&Found], app: &crate::App) -> Option<Notice> {
                 MapMatch::Unknown => format!("Halo 2 is running ({shown})."),
             };
             let (short, tone) = match (m, map) {
-                (MapMatch::Different, Some(map)) => (format!("Engine on {map}"), LinkTone::Warn),
-                (MapMatch::Same, _) => ("Engine running".to_owned(), LinkTone::Live),
-                _ => ("Engine running".to_owned(), LinkTone::Idle),
+                (MapMatch::Different, Some(map)) => (format!("Engine on {map} \u{b7} unpaired"), LinkTone::Warn),
+                (MapMatch::Same, _) => ("Engine found \u{b7} unpaired".to_owned(), LinkTone::Live),
+                _ => ("Engine found \u{b7} unpaired".to_owned(), LinkTone::Idle),
             };
             Some(Notice {
                 short,
@@ -213,7 +213,7 @@ pub fn notice(games: &[&Found], app: &crate::App) -> Option<Notice> {
             })
         }
         many => Some(Notice {
-            short: format!("{} engines running", many.len()),
+            short: format!("{} engines found \u{b7} unpaired", many.len()),
             tone: LinkTone::Idle,
             text: format!("{} Halo 2 games are running.", many.len()),
             socket: None,
@@ -342,7 +342,7 @@ impl Request {
     pub fn refusal(&self, link: &LinkView) -> Option<&'static str> {
         match self {
             Self::Play | Self::PlayAnswer(..) | Self::StartVrScene(_)
-                if matches!(link.state, LinkState::Connecting | LinkState::Reconnecting { .. }) => {
+                if matches!(link.state, LinkState::Connecting | LinkState::Reconnecting { .. } | LinkState::Waiting { .. }) => {
                 Some("wait for the game link to connect or cancel it")
             }
             Self::Play | Self::PlayAnswer(..) | Self::StartPackage(_) | Self::StartVrScene(_) if link.playtest_busy => {
@@ -413,6 +413,8 @@ pub struct Bridge {
     /// What `Play` last published: `None` until a window has drawn a
     /// frame (headless, there is no pairing).
     pub published: Option<Value>,
+    /// The World's frame boundary for the currently paired game.
+    pub(crate) cut: super::world_cut::Cut,
     /// The same game-link state the bar and Game panel read.
     pub link: Option<Arc<LinkView>>,
     /// Where Studio's own game is around Play (`play::warm`): `play.state`.
@@ -457,6 +459,19 @@ pub struct Bridge {
     /// How the own game last ended when Studio did not end it
     /// (`play::exit`): `game.status` and `view.stats` give it.
     pub exited: Option<super::exit::Exited>,
+    /// What the World draws over itself while the game starts, is lost,
+    /// restarts or is gone (`play::recovery`), set once a frame by
+    /// `Play::publish`; `game.status` gives it as `recovery`.
+    pub recovery: super::recovery::Recovery,
+    /// The game has left a request unanswered for a while: what it is
+    /// doing, drawn over the World's picture (`recovery::busy`); set once
+    /// a frame by `Play::publish`, `game.status` gives it as `world.busy`.
+    pub busy: Option<super::recovery::Busy>,
+    /// The own game's runs, the first failure kept before any retry and
+    /// the deliberate stop (`play::run`); `game.status` gives it as `world`.
+    pub run: super::run::Record,
+    /// The World's phase (`recovery::Phase`), set once a frame by `Play::publish`.
+    pub phase: super::recovery::Phase,
     /// How many times in a row the game at rest was started again on its
     /// own after an exit.
     pub restarts: u32,
@@ -472,6 +487,10 @@ pub struct Bridge {
     pub picture: Option<super::picture::Picture>,
     /// The own game's camera (`game.camera`, `play::camera`).
     pub view: super::camera::Sync,
+    /// The editor camera's own connection to the game (`play::camera_link`).
+    pub live_camera: super::camera_link::LiveCamera,
+    /// The link's answers and reconnects (`play::link_watch`).
+    pub live_link: super::link_watch::Counts,
     /// The mode the own game starts in, per document (`play::mode`).
     pub modes: super::mode::Modes,
     /// The own game's overlays (`play::overlays`).
@@ -524,6 +543,9 @@ pub struct Bridge {
     pub stand: Option<crate::app::subject::Scene>,
     /// The Engine bench's passes and timing (`play::engine`).
     pub engine: super::engine::Engine,
+    /// The Engine pages' live reads of the paired game: Session, Rendering
+    /// and Objects (`play::engine::live`).
+    pub engine_live: super::engine::live::Live,
     pub(crate) possession: super::possession::State,
     /// Inspect's pick, speed and step (`play::inspect`).
     pub inspect: super::inspect::Inspect,
@@ -532,6 +554,9 @@ pub struct Bridge {
     pub light_tools: crate::app::light_sets::LightTools,
     /// The Environment tool's time of day (`app::environment`).
     pub environment: crate::app::environment::EnvState,
+    /// The World's pick of anything drawn: the hover, the click and the
+    /// call between (`app::world_pick`, `play::world_pick`).
+    pub world_pick: crate::app::world_pick::WorldPicks,
 }
 
 impl Default for Bridge {
@@ -547,6 +572,7 @@ impl Default for Bridge {
             peer_confirmation: None,
             requests: Vec::new(),
             published: None,
+            cut: Default::default(),
             link: None,
             play_state: Default::default(),
             keep_game_loaded: true,
@@ -563,6 +589,10 @@ impl Default for Bridge {
             game_audio: false,
             start_failure: None,
             exited: None,
+            recovery: Default::default(),
+            busy: None,
+            run: Default::default(),
+            phase: Default::default(),
             restarts: 0,
             flight: None,
             pending: Default::default(),
@@ -571,6 +601,8 @@ impl Default for Bridge {
             mirror: None,
             picture: None,
             view: Default::default(),
+            live_camera: Default::default(),
+            live_link: Default::default(),
             modes: Default::default(),
             overlays: Default::default(),
             gizmo: Default::default(),
@@ -597,10 +629,12 @@ impl Default for Bridge {
             opened: None,
             stand: None,
             engine: Default::default(),
+            engine_live: Default::default(),
             possession: Default::default(),
             inspect: Default::default(),
             light_tools: Default::default(),
             environment: Default::default(),
+            world_pick: Default::default(),
         }
     }
 }

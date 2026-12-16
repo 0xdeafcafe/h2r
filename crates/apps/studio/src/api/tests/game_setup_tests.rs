@@ -4,6 +4,8 @@
 //! "Game setup").
 
 use super::*;
+use crate::app::game_setup::SetupAction;
+use crate::app::game_setup::game_content::RowAction;
 
 /// What a game setup method's example needs (the `setup` of
 /// `every_method_in_methods_has_a_test`).
@@ -42,11 +44,16 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             call(api, app, m::SIEGE_PLAN, json!({"per_side": 1}));
             package(api, app, "siege-example");
         }
-        // A variant to edit, and for the playlist route a playlist file.
-        m::VARIANTS_SET | m::VARIANTS_SAVE | m::VARIANTS_USE => {
-            call(api, app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
-            if name == m::VARIANTS_USE {
-                call(api, app, m::DOC_OPEN, json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}));
+        // A game type with a preset, and for the save a package.
+        m::GAME_TYPE_SAVE => {
+            slayer_with_pro(app);
+            package(api, app, "rules-example");
+        }
+        // The import's example reads the file the export's writes.
+        n if n.starts_with("game_type.preset.") => {
+            slayer_with_pro(app);
+            if n == m::GAME_TYPE_PRESET_IMPORT {
+                call(api, app, m::GAME_TYPE_PRESET_EXPORT, json!({"path": "/tmp/pro.h2variant"}));
             }
         }
         _ => {}
@@ -110,6 +117,82 @@ fn a_campaign_mixes_games_reorders_and_saves() {
     // A mission whose level no source holds is refused by name.
     let r = api.call(&mut app, m::CAMPAIGN_PLAY, json!({"mission": 1}));
     assert_eq!(code_of(r), code::REFUSED);
+}
+
+/// skulls.save and campaign.save over a different set or campaign: left
+/// out, `replace` refuses naming the one there, which stays; false saves a
+/// copy under a free name; true overwrites it, as the page's Replace.
+#[test]
+fn a_save_over_a_different_set_or_campaign_takes_the_pages_choice() {
+    let t = Temp::new("save-replace");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::PACKAGE_NEW, json!({"id": "r", "name": "r"}));
+    let set_name = |api: &mut Api, app: &mut App, name: &str, skull: &str| {
+        call(api, app, m::SKULLS_OPEN, json!({"new": true}));
+        call(api, app, m::SKULLS_SET, json!({"name": name, "skull": skull, "on": true}));
+    };
+    set_name(&mut api, &mut app, "Winter Storm", "iron");
+    let first = call(&mut api, &mut app, m::SKULLS_SAVE, json!({"package": "r"}))["path"].as_str().unwrap().to_owned();
+    set_name(&mut api, &mut app, "Winter-Storm", "low_gravity");
+    let r = api.call(&mut app, m::SKULLS_SAVE, json!({"package": "r"}));
+    match r {
+        Err(e) => assert!(e.code == code::REFUSED && e.message.contains("Winter Storm"), "{}", e.message),
+        Ok(v) => panic!("saved over Winter Storm: {v}"),
+    }
+    let copy = call(&mut api, &mut app, m::SKULLS_SAVE, json!({"package": "r", "replace": false}));
+    assert_ne!(copy["path"].as_str(), Some(first.as_str()), "a copy beside it");
+    assert_eq!(call(&mut api, &mut app, m::SKULLS_LIST, json!({}))["name"], "Winter-Storm 2");
+    let kept = call(&mut api, &mut app, m::SKULLS_OPEN, json!({"package": "r", "path": first}));
+    assert_eq!(kept["on"], json!(["iron"]), "Winter Storm is kept");
+    set_name(&mut api, &mut app, "Winter-Storm", "low_gravity");
+    let replaced = call(&mut api, &mut app, m::SKULLS_SAVE, json!({"package": "r", "replace": true}));
+    assert_eq!(replaced["path"].as_str(), Some(first.as_str()));
+    let now = call(&mut api, &mut app, m::SKULLS_OPEN, json!({"package": "r", "path": first}));
+    assert_eq!(now["on"], json!(["low_gravity"]), "replaced, as chosen");
+
+    let tour = |api: &mut Api, app: &mut App, name: &str| {
+        call(api, app, m::CAMPAIGN_EDIT, json!({"new": true, "info": {"key": "tour", "name": name}, "add": {"game": "halo1", "map": "a10"}}));
+    };
+    tour(&mut api, &mut app, "Winter tour");
+    call(&mut api, &mut app, m::CAMPAIGN_SAVE, json!({"package": "r"}));
+    tour(&mut api, &mut app, "Summer tour");
+    assert_eq!(code_of(api.call(&mut app, m::CAMPAIGN_SAVE, json!({"package": "r"}))), code::REFUSED);
+    let copy = call(&mut api, &mut app, m::CAMPAIGN_SAVE, json!({"package": "r", "replace": false}));
+    assert_eq!(copy["path"], "campaigns/tour_2/campaign.toml");
+    tour(&mut api, &mut app, "Autumn tour");
+    let replaced = call(&mut api, &mut app, m::CAMPAIGN_SAVE, json!({"package": "r", "replace": true}));
+    assert_eq!(replaced["path"], "campaigns/tour/campaign.toml");
+    let name_at = |api: &mut Api, app: &mut App, path: &str| {
+        call(api, app, m::CAMPAIGN_OPEN, json!({"package": "r", "path": path}))["campaign"]["name"].clone()
+    };
+    assert_eq!(name_at(&mut api, &mut app, "campaigns/tour/campaign.toml"), "Autumn tour", "replaced, as chosen");
+    assert_eq!(name_at(&mut api, &mut app, "campaigns/tour_2/campaign.toml"), "Summer tour");
+}
+
+/// campaign.edit's `undo_remove` is the page's Undo Remove: the removed
+/// mission back in its place with its settings; with none removed it is
+/// refused and changes nothing.
+#[test]
+fn campaign_edit_undoes_a_remove() {
+    let t = Temp::new("campaign-undo");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    for map in ["a10", "b30", "c10"] {
+        call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"add": {"game": "halo1", "map": map}}));
+    }
+    call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"mission": 1, "set": {"difficulty": "heroic", "coop": 2}}));
+    let before = call(&mut api, &mut app, m::CAMPAIGN_STATUS, json!({}))["missions"].clone();
+    let r = call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"remove": 1}));
+    assert_eq!(r["missions"].as_array().unwrap().len(), 2);
+    assert_eq!(r["removed"], json!({"map": "b30", "at": 1}));
+    let r = call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"undo_remove": true}));
+    assert_eq!(r["missions"], before, "back in its place with its settings");
+    assert_eq!(r["removed"], Value::Null);
+    let r = api.call(&mut app, m::CAMPAIGN_EDIT, json!({"move": {"from": 0, "to": 2}, "undo_remove": true}));
+    assert_eq!(code_of(r), code::REFUSED);
+    let s = call(&mut api, &mut app, m::CAMPAIGN_STATUS, json!({}));
+    assert_eq!(s["missions"], before, "a refused call changes nothing");
 }
 
 #[test]
@@ -199,115 +282,16 @@ fn siege_plans_edits_the_timeline_and_saves_a_variant() {
     assert!(!doc.ops.is_empty());
 }
 
-/// The first setting of the open variant's pages: its id, title and value.
-fn first_setting(open: &Value) -> (u64, String, i64) {
-    let s = open["open"]["pages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .flat_map(|p| p["settings"].as_array().unwrap().iter())
-        .next()
-        .expect("a page with a setting");
-    (s["id"].as_u64().unwrap(), s["title"].as_str().unwrap().to_owned(), s["value"].as_i64().unwrap())
-}
-
-#[test]
-fn a_game_variant_is_made_edited_saved_opened_again_and_given_to_a_playlist_entry() {
-    let t = Temp::new("variants");
-    let mut app = app(&t);
-    let mut api = Api::new();
-    let list = call(&mut api, &mut app, m::VARIANTS_LIST, json!({}));
-    assert!(list["open"].is_null());
-    assert!(list["types"].as_array().unwrap().iter().any(|t| t["key"] == "slayer"), "{list}");
-    // With nothing open, an edit and a save are refused, and a bad type is invalid.
-    assert_eq!(code_of(api.call(&mut app, m::VARIANTS_SET, json!({"name": "x"}))), code::REFUSED);
-    assert_eq!(code_of(api.call(&mut app, m::VARIANTS_SAVE, json!({}))), code::REFUSED);
-    assert_eq!(code_of(api.call(&mut app, m::VARIANTS_OPEN, json!({"new": "golf"}))), code::INVALID_PARAMS);
-    assert_eq!(code_of(api.call(&mut app, m::VARIANTS_OPEN, json!({}))), code::INVALID_PARAMS);
-
-    let open = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
-    // A new Slayer runs the built-in slayer rules script: its record is a
-    // script variant (`variants::panel::VariantEditor::new_variant`).
-    assert_eq!(open["open"]["type"], "script");
-    assert_eq!(open["open"]["dirty"], false, "a new variant nobody has changed has no edits");
-    assert!(open["open"]["script"]["label"].as_str().unwrap().ends_with("rules script"), "{open}");
-    assert!(open.get("builtins").is_none() && open.get("types").is_none(), "variants.open answers the variant, not the page's lists");
-    let (id, title, value) = first_setting(&open);
-
-    // Every change or none: a setting that is not there changes nothing.
-    let bad = api.call(&mut app, m::VARIANTS_SET, json!({"name": "Half", "settings": {id.to_string(): value, "no such setting": 1}}));
-    assert_eq!(code_of(bad), code::INVALID_PARAMS);
-    let now = call(&mut api, &mut app, m::VARIANTS_LIST, json!({}));
-    assert_eq!(now["open"]["name"], open["open"]["name"]);
-
-    // The first value the setting takes is set, by its title.
-    let mut set = None;
-    for candidate in [value + 1, value - 1, 0, 1, 2, 5] {
-        if candidate == value {
-            continue;
-        }
-        let r = api.call(&mut app, m::VARIANTS_SET, json!({"name": "My slayer", "settings": {title.clone(): candidate}}));
-        if let Ok(v) = r {
-            set = Some((candidate, v));
-            break;
-        }
-    }
-    let (candidate, after) = set.expect("one value is taken");
-    assert_eq!(after["open"]["name"], "My slayer");
-    assert_eq!(after["open"]["dirty"], true);
-    assert_eq!(first_setting(&after).2, candidate);
-
-    let saved = call(&mut api, &mut app, m::VARIANTS_SAVE, json!({}));
-    let path = std::path::PathBuf::from(saved["path"].as_str().unwrap());
-    assert_eq!(path, t.path("data").join("game-variants").join("My slayer.h2variant"));
-    assert!(path.is_file());
-    let listed = call(&mut api, &mut app, m::VARIANTS_LIST, json!({}));
-    assert_eq!(listed["open"]["dirty"], false);
-    assert_eq!(listed["files"][0]["name"], "My slayer");
-
-    // Closed, and opened again from the file: the same record.
-    call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"close": true}));
-    let back = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"file": path.display().to_string()}));
-    assert_eq!(back["open"]["name"], "My slayer");
-    assert_eq!(first_setting(&back).2, candidate);
-
-    // A playlist entry takes the record; nothing says which when none is named.
-    call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}));
-    let used = call(&mut api, &mut app, m::VARIANTS_USE, json!({"playlist": 0, "entry": 0}));
-    assert_eq!(used["used"], "playlist 0 entry 0");
-    assert_eq!(code_of(api.call(&mut app, m::VARIANTS_USE, json!({}))), code::INVALID_PARAMS);
-}
-
-#[test]
-fn the_game_variants_dialogs_and_the_entry_pick_are_methods_too() {
-    let t = Temp::new("variants-pickers");
-    let mut app = app(&t);
-    let mut api = Api::new();
-    // The built-in dialog opens and closes.
-    let up = call(&mut api, &mut app, m::VARIANTS_PICKER, json!({"which": "builtin", "open": true}));
-    assert_eq!((up["builtin"].as_bool(), up["entry"].as_bool()), (Some(true), Some(false)));
-    let down = call(&mut api, &mut app, m::VARIANTS_PICKER, json!({"which": "builtin", "open": false}));
-    assert_eq!(down["builtin"], false);
-    // The entry dialog needs a playlist file; with none the dialog is refused and nothing is picked.
-    assert_eq!(code_of(api.call(&mut app, m::VARIANTS_PICKER, json!({"which": "entry", "open": true}))), code::REFUSED);
-    assert_eq!(code_of(api.call(&mut app, m::VARIANTS_TARGET, json!({"playlist": 0, "entry": 0}))), code::REFUSED);
-    assert!(call(&mut api, &mut app, m::VARIANTS_TARGET, json!({}))["entries"].as_array().unwrap().is_empty());
-
-    call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}));
-    let entries = call(&mut api, &mut app, m::VARIANTS_TARGET, json!({}));
-    let first = entries["entries"][0].clone();
-    let (playlist, entry) = (first["playlist"].as_u64().unwrap(), first["entry"].as_u64().unwrap());
-    let up = call(&mut api, &mut app, m::VARIANTS_PICKER, json!({"which": "entry", "open": true}));
-    assert_eq!(up["entry"], true);
-    // The pick is the page's, and variants.use with no numbers gives the variant there.
-    let picked = call(&mut api, &mut app, m::VARIANTS_TARGET, json!({"playlist": playlist, "entry": entry}));
-    assert_eq!(picked["target"]["playlist"], playlist);
-    call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
-    let used = call(&mut api, &mut app, m::VARIANTS_USE, json!({}));
-    assert_eq!(used["used"], format!("playlist {playlist} entry {entry}"));
-    let cleared = call(&mut api, &mut app, m::VARIANTS_TARGET, json!({"clear": true}));
-    assert!(cleared["target"].is_null());
-    assert_eq!(code_of(api.call(&mut app, m::VARIANTS_USE, json!({}))), code::INVALID_PARAMS);
+/// Slayer's built-in script with the preset "Pro" added, open on the
+/// Presets lens: what the `game_type.preset.*` examples act on.
+pub(super) fn slayer_with_pro(app: &mut App) {
+    use crate::app::game_setup::game_type::Lens;
+    assert!(app.game_type_open("Slayer (built in)", None, Lens::Presets, true).unwrap());
+    let text = format!("{}\npreset \"Pro\" {{\n    about \"Fifty kills.\"\n    score_limit = 50\n}}\n", app.rules.text.trim_end());
+    app.rules.set_text(text);
+    // Slayer has presets of its own: open the one added.
+    app.game_setup.presets.selected = Some("Pro".into());
+    app.presets_sync();
 }
 
 #[test]
@@ -326,25 +310,220 @@ fn content_forge_turns_the_mode_on_with_the_variant_in_front() {
 }
 
 #[test]
-fn the_content_menu_lists_forge_and_rules_lists_game_variants() {
+fn the_content_menu_lists_forge_and_game_content() {
     let rows = crate::app::commands::menu_bar::entries(&App::new());
-    for (id, label, menu) in [("menu:forge", "Forge", "Content"), ("menu:game-variants", "Game variants", "Rules")] {
+    for (id, label, place) in [("menu:forge", "Forge", "Content › Scenario · "), ("menu:game-content", "Game content", "Content › Game content · ")] {
         let row = rows.iter().find(|r| r.id == id).unwrap_or_else(|| panic!("{id} is in the command bar"));
-        assert_eq!((row.label.as_str(), row.detail.as_str()), (label, menu));
+        assert_eq!(row.label, label);
+        assert!(row.detail.starts_with(place), "{id}: {}", row.detail);
     }
 }
 
+/// Game content lists every game type, a package's `.rules` file among
+/// them with its presets' names; the origin filter keeps one origin, and
+/// a row opens on the lens asked for.
 #[test]
-fn variants_open_brief_leaves_out_help_and_choices() {
-    let t = Temp::new("variants-brief");
+fn game_content_lists_each_game_type_with_its_presets() {
+    let t = Temp::new("game-content");
     let mut app = app(&t);
     let mut api = Api::new();
-    let brief = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer", "brief": true}));
-    assert_eq!(brief["open"]["type"], "script");
-    let setting = &brief["open"]["pages"][0]["settings"][0];
-    assert!(setting["id"].is_number() && setting["title"].is_string(), "{setting}");
-    assert!(setting.get("help").is_none() && setting.get("choices").is_none(), "{setting}");
-    let full = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
-    assert!(full["open"]["pages"][0]["settings"][0].get("choices").is_some());
-    assert!(brief.to_string().len() < full.to_string().len());
+    call(&mut api, &mut app, m::PACKAGE_NEW, json!({"id": "rules-example", "name": "rules-example"}));
+    let source = "rules \"Invented\" 1\ntype slayer\nuses slayer\n\npreset \"Short\" {\n    score_limit = 10\n}\n";
+    call(&mut api, &mut app, m::RULES_OPEN, json!({"source": source}));
+    // A game type made from source is named by its `rules` line: its tab,
+    // and the file its first Save writes.
+    assert_eq!(app.doc_title(crate::app::Doc::Rules), "Invented");
+    let saved = call(&mut api, &mut app, m::GAME_TYPE_SAVE, json!({"lens": "rules", "package": "rules-example"}));
+    assert_eq!(saved["lens"], "rules");
+    assert!(saved["path"].as_str().unwrap().ends_with("invented.rules"), "{saved}");
+    assert_eq!(app.doc_title(crate::app::Doc::Rules), "Invented");
+    assert!(std::fs::read_to_string(saved["path"].as_str().unwrap()).unwrap().contains("preset \"Short\""));
+
+    let list = call(&mut api, &mut app, m::GAME_CONTENT_LIST, json!({}));
+    let rows = list["rows"].as_array().unwrap();
+    assert!(rows.iter().any(|r| r["origin"] == "built-in" && r["title"] == "Slayer"), "{list}");
+    let mine = rows.iter().find(|r| r["origin"] == "package").expect("the package's game type is listed");
+    assert_eq!(mine["source"], "Package rules-example");
+    assert_eq!(mine["presets"], json!(["Short"]));
+    assert_eq!(mine["ok"], true, "{mine}");
+    assert_eq!(mine["game_type"], mine["id"]);
+    assert!(mine["actions"].as_array().unwrap().contains(&json!("reveal")));
+    let only = call(&mut api, &mut app, m::GAME_CONTENT_LIST, json!({"origin": "package"}));
+    assert!(only["rows"].as_array().unwrap().iter().all(|r| r["origin"] == "package"));
+    let found = call(&mut api, &mut app, m::GAME_CONTENT_LIST, json!({"search": "short"}));
+    assert_eq!(found["rows"].as_array().unwrap().len(), 1, "a preset's name finds its game type");
+    assert_eq!(code_of(api.call(&mut app, m::GAME_CONTENT_LIST, json!({"origin": "variant"}))), code::INVALID_PARAMS);
+
+    let opened = call(&mut api, &mut app, m::GAME_CONTENT_OPEN, json!({"id": mine["id"], "lens": "presets"}));
+    assert_eq!((opened["lens"].as_str(), opened["game_type"].clone()), (Some("presets"), mine["id"].clone()));
+    let status = call(&mut api, &mut app, m::GAME_TYPE_STATUS, json!({}));
+    assert_eq!(status["presets"], json!([{"name": "Short", "values": 1}]));
+    assert!(status["lenses"][2]["save_refused"].is_string(), "an invented script has no map setup: {status}");
+    assert_eq!(code_of(api.call(&mut app, m::GAME_TYPE_SAVE, json!({"lens": "map-setup"}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::GAME_TYPE_LENS, json!({"lens": "variants"}))), code::INVALID_PARAMS);
+}
+
+/// Opening another game type over a changed script is UNSAVED unless
+/// `discard`; the page's own route waits on Save, Discard or Cancel.
+#[test]
+fn game_content_never_drops_a_changed_script() {
+    let t = Temp::new("game-content-unsaved");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::GAME_CONTENT_OPEN, json!({"id": "firefight"}));
+    assert_eq!(app.game_type_key().as_deref(), Some("Firefight (built in)"));
+    app.rules.set_text(format!("{}\n// mine\n", app.rules.text));
+    let other = crate::play::mode::Mode::catalogue()
+        .into_iter()
+        .find(|e| e.mode != crate::play::mode::Mode::Default && e.mode != crate::play::mode::Mode::Firefight && e.mode.starter().is_some())
+        .unwrap()
+        .mode
+        .id();
+    let r = api.call(&mut app, m::GAME_CONTENT_OPEN, json!({"id": other, "action": "open"}));
+    assert_eq!(code_of(r), code::UNSAVED);
+    assert!(app.rules.text.ends_with("// mine\n"));
+    // The page asks instead.
+    app.dispatch(Action::GameSetup(SetupAction::ContentOpen { id: other.clone(), act: RowAction::Open }));
+    assert!(app.rules.replacing.is_some());
+    assert!(app.rules.text.ends_with("// mine\n"));
+    app.rules_resolve(crate::app::rules_edit::Resolve::Cancel).unwrap();
+    assert!(app.rules.text.ends_with("// mine\n"));
+    call(&mut api, &mut app, m::GAME_CONTENT_OPEN, json!({"id": other, "discard": true}));
+    assert!(!app.rules.text.ends_with("// mine\n"));
+}
+
+/// The form says which values the preset sets and the game type's own
+/// value of each; null puts that back, which takes the line out of the
+/// preset. The page offers Map setup to Firefight and Siege alone.
+#[test]
+fn a_preset_value_says_it_is_set_and_null_puts_back_the_game_types_own() {
+    let t = Temp::new("presets-api-default");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    slayer_with_pro(&mut app);
+    let setting = |form: &serde_json::Value, title: &str| -> serde_json::Value {
+        form["pages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|p| p["settings"].as_array().unwrap().iter())
+            .find(|s| s["title"].as_str().is_some_and(|t| t.to_lowercase().starts_with(&title.to_lowercase())))
+            .cloned()
+            .unwrap_or_else(|| panic!("{title} is on the form: {}", form["pages"]))
+    };
+    let form = call(&mut api, &mut app, m::GAME_TYPE_PRESET_OPEN, json!({"name": "Pro"}));
+    let score = setting(&form, "Score to win");
+    assert_eq!((score["value"].clone(), score["set"].clone()), (json!(50), json!(true)), "{score}");
+    let own = score["default"].as_i64().expect("the game type has its own score to win");
+    let time = setting(&form, "Time limit");
+    assert_eq!(time["set"], false, "{time}");
+    assert_eq!(time["value"], time["default"], "a value the preset leaves is the game type's own: {time}");
+
+    let form = call(&mut api, &mut app, m::GAME_TYPE_PRESET_SET, json!({"settings": {"score_limit": null}}));
+    let score = setting(&form, "Score to win");
+    assert_eq!((score["value"].as_i64(), score["set"].clone()), (Some(own), json!(false)), "{score}");
+    let pro = &app.rules.text[app.rules.text.find("preset \"Pro\"").expect("Pro is in the file")..];
+    assert!(!pro.contains("score_limit"), "the line is out of the preset: {pro}");
+    assert_eq!(form["values"], 0, "{form}");
+
+    let status = call(&mut api, &mut app, m::GAME_TYPE_STATUS, json!({}));
+    let offered: Vec<&str> = status["lenses"].as_array().unwrap().iter().filter(|l| l["offered"] == true).filter_map(|l| l["lens"].as_str()).collect();
+    assert_eq!(offered, ["rules", "presets"], "Slayer has no map setup: {status}");
+}
+
+/// A preset through the API: made, set by a setting's name and a choice's
+/// label, renamed, exported, imported back and deleted; each change is the
+/// script's text, and a refused change leaves it as it was.
+#[test]
+fn a_preset_is_made_set_renamed_exported_imported_and_deleted() {
+    let t = Temp::new("presets-api");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    assert_eq!(code_of(api.call(&mut app, m::GAME_TYPE_PRESET_LIST, json!({}))), code::REFUSED, "no game type open");
+    slayer_with_pro(&mut app);
+    // Slayer's own presets come first, in the file's order, then Pro.
+    let own: Vec<String> = rules::lang::diagnose(rules::builtin::SLAYER).presets.into_iter().map(|p| p.name).collect();
+    assert!(!own.is_empty() && !own.iter().any(|n| n == "Pro"), "{own:?}");
+    let names_of = |v: &serde_json::Value| -> Vec<String> {
+        v["presets"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str().map(str::to_owned)).collect()
+    };
+    let with = |more: &[&str]| -> Vec<String> { own.iter().cloned().chain(more.iter().map(|s| s.to_string())).collect() };
+    let list = call(&mut api, &mut app, m::GAME_TYPE_PRESET_LIST, json!({}));
+    assert_eq!(names_of(&list), with(&["Pro"]), "{list}");
+    assert_eq!(list["presets"].as_array().unwrap().last(), Some(&json!({"name": "Pro", "values": 1, "about": "Fifty kills."})), "{list}");
+    assert_eq!(list["selected"], "Pro");
+
+    let form = call(&mut api, &mut app, m::GAME_TYPE_PRESET_SET, json!({"name": "Pro", "settings": {"score_limit": 30}}));
+    let tail = |t: &str| t[t.find("preset \"").unwrap_or(0)..].to_owned();
+    assert!(app.rules.text.contains("score_limit = 30"), "{}\n{form}", tail(&app.rules.text));
+    let score = form["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|p| p["settings"].as_array().unwrap().iter())
+        .find(|s| s["title"].as_str().is_some_and(|t| t == "Score to win"))
+        .cloned()
+        .expect("the score to win is on the form");
+    assert_eq!(score["value"], 30);
+    let before = app.rules.text.clone();
+    let r = api.call(&mut app, m::GAME_TYPE_PRESET_SET, json!({"settings": {"score_limit": 35, "no such setting": 1}}));
+    assert_eq!(code_of(r), code::INVALID_PARAMS);
+    assert_eq!(app.rules.text, before, "every change or none");
+
+    let made = call(&mut api, &mut app, m::GAME_TYPE_PRESET_NEW, json!({"name": "Quick"}));
+    assert_eq!(made["selected"], "Quick");
+    let renamed = call(&mut api, &mut app, m::GAME_TYPE_PRESET_RENAME, json!({"name": "Quick", "to": "Quicker"}));
+    assert_eq!(names_of(&renamed), with(&["Pro", "Quicker"]));
+    assert_eq!(code_of(api.call(&mut app, m::GAME_TYPE_PRESET_RENAME, json!({"name": "Quicker", "to": "pro"}))), code::REFUSED);
+
+    let file = t.path("out/Pro.h2variant");
+    call(&mut api, &mut app, m::GAME_TYPE_PRESET_EXPORT, json!({"name": "Pro", "path": file.display().to_string()}));
+    let bundle = variants::portable::read(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    assert_eq!(bundle.name, "Pro");
+    let deleted = call(&mut api, &mut app, m::GAME_TYPE_PRESET_DELETE, json!({"name": "Pro"}));
+    assert_eq!(names_of(&deleted), with(&["Quicker"]));
+    let imported = call(&mut api, &mut app, m::GAME_TYPE_PRESET_IMPORT, json!({"path": file.display().to_string()}));
+    assert_eq!(imported["said"], "imported Pro", "{imported}");
+    assert!(app.rules.text.contains("score_limit = 30"), "the values came back: {}", app.rules.text);
+    assert!(rules::lang::diagnose(&app.rules.text).ir.is_some(), "the file still builds");
+    assert_eq!(app.game_setup.game_type.lens.word(), "presets");
+}
+
+/// Undo in the Edit menu takes the Presets lens's step while it is in
+/// front: the script's text before the change.
+#[test]
+fn undo_in_the_edit_menu_takes_the_presets_lens_step() {
+    let t = Temp::new("presets-undo");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    slayer_with_pro(&mut app);
+    let before = app.rules.text.clone();
+    call(&mut api, &mut app, m::GAME_TYPE_PRESET_SET, json!({"about": "Shorter."}));
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::Rules));
+    let v = call(&mut api, &mut app, m::DOC_UNDO, json!({}));
+    assert_eq!(v["done"], true, "{v}");
+    assert_eq!(app.rules.text, before);
+    call(&mut api, &mut app, m::DOC_REDO, json!({}));
+    assert!(app.rules.text.contains("about \"Shorter.\""));
+}
+
+/// Closing the game type page with a changed preset asks once, about its
+/// file: Discard puts the text back and drops the numbers being typed.
+#[test]
+fn closing_the_game_type_asks_about_its_file_once() {
+    use crate::app::pending_edits::{Draft, Item, PendingEdit};
+    use crate::app::{Answer, Doc};
+    let t = Temp::new("game-type-close");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    slayer_with_pro(&mut app);
+    app.sync_tabs();
+    call(&mut api, &mut app, m::GAME_TYPE_PRESET_SET, json!({"about": "Changed."}));
+    app.dispatch(Action::CloseDoc(Doc::Rules));
+    let held = app.pending_list().map(|l| l.edits.clone()).unwrap_or_default();
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert!(matches!(&held[0], PendingEdit::Draft(Draft { item: Item::Rules { .. }, .. })), "{held:?}");
+    app.resolve(Answer::Discard);
+    assert!(!app.tabs().iter().any(|t| t.doc == Doc::Rules));
+    assert!(!app.rules.dirty() && app.game_setup.presets.drafts.is_empty());
 }

@@ -39,7 +39,12 @@ fn opened() -> (Vec<u8>, GeometrySession) {
 }
 
 fn lift(s: &mut GeometrySession, at: [f32; 3], dz: f32) -> Vec<MeshOp> {
-    let mesh = s.mesh(cluster()).unwrap();
+    lift_on(s, cluster(), at, dz)
+}
+
+/// [`lift`] on `target`.
+fn lift_on(s: &mut GeometrySession, target: Target, at: [f32; 3], dz: f32) -> Vec<MeshOp> {
+    let mesh = s.mesh(target).unwrap();
     let v = mesh.vert_ids().find(|&v| mesh.position(v) == at).unwrap();
     let ops = vec![
         MeshOp::Select {
@@ -55,7 +60,7 @@ fn lift(s: &mut GeometrySession, at: [f32; 3], dz: f32) -> Vec<MeshOp> {
             pivot: None,
         },
     ];
-    s.apply(cluster(), &ops, None).unwrap();
+    s.apply(target, &ops, None).unwrap();
     ops
 }
 
@@ -97,8 +102,8 @@ fn saved(source: &[u8], p: &Patches) -> Vec<u8> {
 #[test]
 fn listing_names_the_cluster_with_its_counts() {
     let bytes = fixture::fixture_with_textured_bsp();
-    let mut map = Map::from_reader(Cursor::new(bytes)).unwrap();
-    let all = crate::list(&mut map);
+    let mut map = Map::from_reader(Cursor::new(bytes.clone())).unwrap();
+    let all = crate::list(&mut map, &mut Local(bytes));
     let c = all.iter().find(|t| t.target == cluster()).unwrap();
     assert_eq!((c.vertices, c.triangles, c.parts, c.local), (4, 2, 1, true));
 }
@@ -339,11 +344,15 @@ fn a_bucket_lit_cluster_keeps_its_counts() {
     fixture::put(&mut source, file(group) + 0x60, 1);
     fixture::put(&mut source, file(group) + 0x64, addr(reference));
     let mut s = opened_on(&source);
-    s.apply(cluster(), &extrude(), None).unwrap();
-    let why = s.check(None)[0].refused.clone().unwrap();
-    assert!(why.contains("lightmap bucket"), "{why}");
-    let e = s.changes().unwrap_err().to_string();
-    assert!(e.contains(&cluster().id()), "{e}");
+    // A selection exports what the untouched mesh does: nothing to refuse.
+    s.apply(cluster(), &[MeshOp::SelectAll], None).unwrap();
+    let check = &s.check(None)[0];
+    assert_eq!((check.class, check.refused.clone()), (WriteClass::Unchanged, None));
+    assert_eq!(s.changes().unwrap(), Patches::default());
+    // A count change is refused when it is made, and leaves nothing behind.
+    let e = s.apply(cluster(), &extrude(), None).unwrap_err().to_string();
+    assert!(e.contains("lightmap bucket"), "{e}");
+    assert!(s.check(None)[0].refused.is_none());
     // A moved vertex is still in place.
     assert!(s.undo());
     lift(&mut s, [4.0, 4.0, 0.0], 1.0);
@@ -457,4 +466,38 @@ fn a_meshs_class_is_worked_out_once_and_again_after_an_edit() {
     // cache holds the latest mesh of each target only).
     s.undo();
     assert_eq!(s.class(cluster()), Some(WriteClass::Unchanged));
+}
+
+#[test]
+fn a_wide_twin_lists_and_opens_its_sections_from_the_wgeo_tag_and_refuses_a_save() {
+    // The twin writer decomposes its source (`map::build::TagSet::from_map`),
+    // which takes a retail-layout map only: the floor built by `TagSet`.
+    let (bytes, bsp) = fixture::fixture_with_textured_bsp_retail();
+    let wide = Target::new(TargetKind::Cluster, bsp, 0);
+    let mut source = Map::from_reader(Cursor::new(bytes.clone())).unwrap();
+    let twin = level_geo::twin::write(&mut source, None).expect("the fixture twins").bytes;
+    let counts = |b: &[u8]| {
+        let mut map = Map::from_reader(Cursor::new(b.to_vec())).unwrap();
+        let all = crate::list(&mut map, &mut Local(b.to_vec()));
+        let c = all.iter().find(|t| t.target == wide).unwrap();
+        (c.vertices, c.triangles, c.parts, c.local)
+    };
+    assert_eq!(counts(&twin), counts(&bytes));
+    assert_eq!(counts(&twin), (4, 2, 1, true));
+
+    let mut map = Map::from_reader(Cursor::new(twin.clone())).unwrap();
+    let mut s = GeometrySession::new();
+    let info = s.open(&mut map, &mut Local(twin.clone()), wide).unwrap();
+    assert_eq!((info.verts, info.faces), (4, 2));
+    let (_, mut retail) = opened();
+    assert_eq!(s.mesh(wide).unwrap().export().positions, retail.mesh(cluster()).unwrap().export().positions);
+
+    // A moved vertex is refused at the check and the save, not written.
+    lift_on(&mut s, wide, [4.0, 4.0, 0.0], 1.0);
+    let check = &s.check(Some(wide))[0];
+    assert_eq!(check.refused.as_deref(), Some(level_geo::store::WIDE_WRITE_REFUSAL));
+    let e = s.changes().unwrap_err();
+    assert_eq!(e.to_string(), format!("{}: {}", wide.id(), level_geo::store::WIDE_WRITE_REFUSAL));
+    lift(&mut retail, [4.0, 4.0, 0.0], 1.0);
+    assert!(retail.changes().is_ok());
 }

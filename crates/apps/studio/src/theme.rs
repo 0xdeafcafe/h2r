@@ -1,4 +1,6 @@
-//! Studio uses neutral grey surfaces and one blue interaction accent.
+//! Forerunner steel, Covenant light: blue-slate surfaces in real steps,
+//! one violet accent for what the user selects and commits, plasma cyan
+//! for what the machine is doing.
 //! Studio bundles Inter for text, a Lucide subset for icons, JetBrains Mono
 //! for code and the terminal, and a Symbols Nerd Font cut for the
 //! terminal's private-use glyphs (`assets/fonts`, OFL, ISC and MIT
@@ -13,12 +15,12 @@
 //! there.
 #![cfg_attr(not(feature = "native"), allow(dead_code))]
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::CString;
 
 use dear_imgui_rs::{
     ChildFlags, ComboBoxOptions, ComboBoxPreviewMode, ComboBoxToken, Context, Drag, DrawListMut,
-    FontConfig, FontId, FontSource, MouseCursor, NumericFormat, StbTrueTypeFontData, Style,
+    FontConfig, FontId, FontSource, ItemHoveredFlags, MouseCursor, NumericFormat, StbTrueTypeFontData, Style,
     StyleColor, TableFlags, TableOptions, TableSizingPolicy, TreeNodeFlags,
     TreeNodeToken, Ui, WindowFlags,
 };
@@ -29,14 +31,23 @@ use crate::play::LinkTone;
 /// Text size in logical points. Dear ImGui 1.92 rasterises at the
 /// framebuffer scale, so this stays crisp on HiDPI displays.
 /// docs/apps/studio/frame.md, "Surfaces and controls": caption, body (and
-/// body strong, Medium), title and hero.
+/// body strong, Medium), micro, pane title, title and hero.
 pub const CAPTION_SIZE: f32 = 12.0;
 pub const FONT_SIZE: f32 = 13.0;
-pub const TITLE_SIZE: f32 = 16.0;
+/// A page's or a document's title: one per region.
+pub const TITLE_SIZE: f32 = 18.0;
+/// A pane's title (`Tags`, `Imports`, a dialog's), SemiBold.
+pub const PANE_TITLE_SIZE: f32 = 15.0;
+/// Chip and badge text and key caps, Medium.
+pub const MICRO_SIZE: f32 = 11.0;
 /// Home's greeting and the Agent's setup only: one per screen.
 pub const HERO_SIZE: f32 = 22.0;
 /// Code (JetBrains Mono): hex, digests, paths in a well.
 pub const CODE_SIZE: f32 = 12.0;
+/// Code being edited (the rules and scripts editors): the body size, so
+/// the source never reads smaller than the toolbar over it; its line
+/// interval is about 17 points.
+pub const EDITOR_CODE_SIZE: f32 = 13.0;
 /// The terminal (JetBrains Mono with the symbol cut): the Console's shell
 /// and the Agent's conversation.
 pub const TERMINAL_SIZE: f32 = 13.0;
@@ -69,7 +80,12 @@ pub struct Fonts {
     /// Inter SemiBold with the icons, for headings.
     pub bold: FontId,
     pub caption: FontId,
+    /// Inter SemiBold at [`TITLE_SIZE`]: a page's or a document's title.
     pub title: FontId,
+    /// Inter SemiBold at [`PANE_TITLE_SIZE`]: a pane's title.
+    pub pane_title: FontId,
+    /// Inter Medium at [`MICRO_SIZE`]: chip and badge text, key caps.
+    pub micro: FontId,
     /// Inter SemiBold at [`HERO_SIZE`]: Home's greeting, the Agent's setup.
     pub hero: FontId,
     /// The Lucide icons on their own (Inter merged in after them), for
@@ -114,9 +130,22 @@ pub(crate) const DIALOG_HEADER_H: f32 = 40.0;
 
 /// The 16-bit codepoints outside [`TERMINAL_SYMBOLS`], as inclusive ranges.
 pub fn terminal_symbol_excludes() -> Vec<(u32, u32)> {
+    excludes_outside(TERMINAL_SYMBOLS)
+}
+
+/// The symbols the text fonts take from JetBrains Mono: the arrows (U+2190
+/// to U+21FF: the `→` of a value change, `8.0 → 10.0`, and `⇧` `↩`) and
+/// Miscellaneous Technical (U+2300 to U+23FF: the key marks `⌘` `⌥` `⌃`
+/// `⌫` `⏎` of a shortcut). The bundled Inter has none of them, and Dear
+/// ImGui would draw "?" in their place.
+pub const TEXT_SYMBOLS: &[(u32, u32)] = &[(0x2190, 0x21FF), (0x2300, 0x23FF)];
+
+/// The 16-bit codepoints outside `keep` (sorted, disjoint), as inclusive
+/// ranges: what a merged font is told to leave out.
+fn excludes_outside(keep: &[(u32, u32)]) -> Vec<(u32, u32)> {
     let mut out = Vec::new();
     let mut next = 1u32;
-    for &(lo, hi) in TERMINAL_SYMBOLS {
+    for &(lo, hi) in keep {
         if lo > next {
             out.push((next, lo - 1));
         }
@@ -159,6 +188,11 @@ fn icon_font(size: f32) -> [FontSource<'static>; 2] {
     [source(LUCIDE, size), text]
 }
 
+/// JetBrains Mono merged into a text font for [`TEXT_SYMBOLS`] alone.
+fn arrows(size: f32) -> FontSource<'static> {
+    source(MONO, size).with_config(FontConfig::new().merge_mode(true).glyph_exclude_ranges(&excludes_outside(TEXT_SYMBOLS)))
+}
+
 fn icons(size: f32) -> FontSource<'static> {
     // Icons sit a touch low against Inter's x-height; nudge them up and
     // give them a fixed advance so toolbars line up.
@@ -170,7 +204,7 @@ fn icons(size: f32) -> FontSource<'static> {
     )
 }
 
-/// The glyph order comes from assets/fonts/device-marks.py. Each code
+/// The glyph order comes from scripts/device-marks (Go). Each code
 /// belongs to this face alone, so draw the mark with its font selected.
 #[derive(Clone, Copy)]
 #[repr(u32)]
@@ -200,9 +234,11 @@ pub fn missing_glyphs(text: &str) -> Vec<char> {
     use ab_glyph::{Font, FontRef};
     let inter = FontRef::try_from_slice(INTER_REGULAR).expect("bundled Inter font");
     let icons = FontRef::try_from_slice(LUCIDE).expect("bundled icon font");
+    let mono = FontRef::try_from_slice(MONO).expect("bundled JetBrains Mono");
+    let arrow = |c: char| TEXT_SYMBOLS.iter().any(|&(lo, hi)| (lo..=hi).contains(&(c as u32))) && mono.glyph_id(c).0 != 0;
     let mut out: Vec<char> = text
         .chars()
-        .filter(|c| !c.is_control() && inter.glyph_id(*c).0 == 0 && icons.glyph_id(*c).0 == 0)
+        .filter(|c| !c.is_control() && inter.glyph_id(*c).0 == 0 && icons.glyph_id(*c).0 == 0 && !arrow(*c))
         .collect();
     out.dedup();
     out
@@ -212,18 +248,21 @@ pub fn missing_glyphs(text: &str) -> Vec<char> {
 /// [`load_fonts`] also sets this thread's bold and caption fonts, which
 /// must stay the main context's.
 pub fn load_body_font(ctx: &mut Context) -> FontId {
-    ctx.font_atlas().add_font(&[source(INTER_REGULAR, FONT_SIZE), icons(FONT_SIZE)])
+    ctx.font_atlas().add_font(&[source(INTER_REGULAR, FONT_SIZE), icons(FONT_SIZE), arrows(FONT_SIZE)])
 }
 
 /// Add the fonts to the context's atlas. The first is the default.
 pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let atlas = ctx.font_atlas();
-    let regular = atlas.add_font(&[source(INTER_REGULAR, FONT_SIZE), icons(FONT_SIZE)]);
-    let medium = atlas.add_font(&[source(INTER_MEDIUM, FONT_SIZE), icons(FONT_SIZE)]);
-    let bold = atlas.add_font(&[source(INTER_SEMIBOLD, FONT_SIZE), icons(FONT_SIZE)]);
-    let caption = atlas.add_font(&[source(INTER_REGULAR, CAPTION_SIZE), icons(CAPTION_SIZE)]);
-    let title = atlas.add_font(&[source(INTER_SEMIBOLD, TITLE_SIZE), icons(TITLE_SIZE)]);
-    let hero = atlas.add_font(&[source(INTER_SEMIBOLD, HERO_SIZE), icons(HERO_SIZE)]);
+    let regular = atlas.add_font(&[source(INTER_REGULAR, FONT_SIZE), icons(FONT_SIZE), arrows(FONT_SIZE)]);
+    let medium = atlas.add_font(&[source(INTER_MEDIUM, FONT_SIZE), icons(FONT_SIZE), arrows(FONT_SIZE)]);
+    let bold = atlas.add_font(&[source(INTER_SEMIBOLD, FONT_SIZE), icons(FONT_SIZE), arrows(FONT_SIZE)]);
+    let caption = atlas.add_font(&[source(INTER_REGULAR, CAPTION_SIZE), icons(CAPTION_SIZE), arrows(CAPTION_SIZE)]);
+    let title = atlas.add_font(&[source(INTER_SEMIBOLD, TITLE_SIZE), icons(TITLE_SIZE), arrows(TITLE_SIZE)]);
+    let pane_title =
+        atlas.add_font(&[source(INTER_SEMIBOLD, PANE_TITLE_SIZE), icons(PANE_TITLE_SIZE), arrows(PANE_TITLE_SIZE)]);
+    let micro = atlas.add_font(&[source(INTER_MEDIUM, MICRO_SIZE), icons(MICRO_SIZE), arrows(MICRO_SIZE)]);
+    let hero = atlas.add_font(&[source(INTER_SEMIBOLD, HERO_SIZE), icons(HERO_SIZE), arrows(HERO_SIZE)]);
     let icons = atlas.add_font(&icon_font(FONT_SIZE));
     let device_marks = atlas.add_font(&[source(DEVICE_MARKS, 18.0)]);
     let code = atlas.add_font(&[source(MONO, CODE_SIZE)]);
@@ -233,6 +272,7 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     MEDIUM_FONT.with(|f| f.set(Some(medium)));
     BOLD_FONT.with(|f| f.set(Some(bold)));
     CAPTION_FONT.with(|f| f.set(Some(caption)));
+    TITLE_FONT.with(|f| f.set(Some(title)));
     ICON_FONT.with(|f| f.set(Some(icons)));
     Fonts {
         terminal,
@@ -241,6 +281,8 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
         bold,
         caption,
         title,
+        pane_title,
+        micro,
         hero,
         device_marks,
         icons,
@@ -258,6 +300,8 @@ thread_local! {
     static BOLD_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The caption font the row notes and key caps draw in.
     static CAPTION_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
+    /// The SemiBold 18 font of a page header's title, set by [`load_fonts`].
+    static TITLE_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The screen x the next [`tree_node`] labels are cut at
     /// ([`tree_label_clip`]).
     static TREE_CLIP: Cell<Option<f32>> = const { Cell::new(None) };
@@ -278,25 +322,34 @@ pub(crate) const fn illustration_ink(packed: u32) -> [f32; 4] {
     rgb(r, g, b)
 }
 
-const fn grey(value: u8) -> [f32; 4] {
-    rgb(value, value, value)
-}
 const fn rgba(r: u8, g: u8, b: u8, a: f32) -> [f32; 4] {
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a]
 }
 
-// Surfaces, dark to light: BG (the canvas: the clear, the bars and the
-// gutter between panes) < INPUT (wells, only ever inside a pane) < PANEL
-// (work) < POPUP < RAISED (things to press). Cool chrome frames neutral working surfaces.
-// docs/apps/studio/frame.md, "Surfaces and controls".
+// Surfaces get lighter toward the content: BG (the clear, the empty dock)
+// < WELL (cut back below everything) < CHROME (bars) < SIDEBAR = HEADER <
+// CANVAS (a document's body) < CARD < OVERLAY < CONTROL (things to press).
+// Blue-slate steel in real steps; two regions differ by a step and a 1 pt
+// line. docs/apps/studio/frame.md, "Surfaces and controls".
 
-/// The canvas: the swapchain clear, the empty dock space, the menu bar,
-/// the bar, the chain row, the drawer row and the gutter between panes.
-pub const BG: [f32; 4] = rgb(18, 21, 26);
-/// The menu bar, the bar, the chain row and the drawer row: the canvas.
-pub const CHROME: [f32; 4] = BG;
+/// The swapchain clear and the empty dock space.
+pub const BG: [f32; 4] = rgb(8, 10, 14);
+/// The bars: the menu bar, the global bar, the home strip, the drawer's
+/// tab row and the status row.
+pub const CHROME: [f32; 4] = rgb(16, 20, 26);
+/// A sidebar: the tag tree, the outliner, an inspector, the drawer's body.
+pub const SIDEBAR: [f32; 4] = rgb(22, 27, 35);
+/// A document's title band and its lens tab bar: the sidebar's fill.
+pub const HEADER: [f32; 4] = SIDEBAR;
+/// The content canvas: a document's body, a page (`WindowBg`).
+pub const CANVAS: [f32; 4] = rgb(29, 35, 45);
+/// A raised card on the canvas, its 30 pt head band, and the 1 pt light
+/// along its top edge inside the border.
+pub const CARD: [f32; 4] = rgb(39, 47, 59);
+pub const CARD_HEAD: [f32; 4] = rgb(45, 54, 67);
+pub const CARD_LIGHT: [f32; 4] = rgb(49, 59, 74);
 /// Where a film or screenshot is shown: near black, as a player's.
-pub const STAGE: [f32; 4] = [0.055, 0.055, 0.06, 1.0];
+pub const STAGE: [f32; 4] = rgb(8, 10, 14);
 /// White at `alpha`: a mark, a hairline or a wash over a picture.
 pub const fn white(alpha: f32) -> [f32; 4] {
     [1.0, 1.0, 1.0, alpha]
@@ -312,59 +365,181 @@ pub const PICTURE_CARD: [f32; 4] = [0.07, 0.07, 0.08, 0.86];
 pub const PICTURE_TIP: [f32; 4] = [0.05, 0.05, 0.06, 0.92];
 /// A picture drawn dimmed (a poster's still behind its play mark).
 pub const PICTURE_DIM: [f32; 4] = [0.35, 0.35, 0.35, 1.0];
-/// Every pane (a card on the canvas).
-pub const PANEL: [f32; 4] = grey(35);
-/// Wells: text inputs, number fields, search, a checkbox's box, a preview
-/// well, the terminal, the code editor.
-pub const INPUT: [f32; 4] = grey(29);
-/// A secondary button, a combo, a field button or a card on a pane.
-pub const RAISED: [f32; 4] = grey(50);
-pub const RAISED_HOVER: [f32; 4] = grey(60);
+/// Wells: text inputs, number fields, search, a checkbox's box, a
+/// waveform, the hex dump, the terminal, the code editor, a picture stage.
+pub const INPUT: [f32; 4] = rgb(13, 16, 21);
+pub const WELL: [f32; 4] = INPUT;
+/// A well under the pointer.
+pub const WELL_HOVER: [f32; 4] = rgb(17, 21, 27);
+/// A secondary button, a combo, a field button: a raised control.
+pub const RAISED: [f32; 4] = rgb(48, 58, 73);
+pub const RAISED_HOVER: [f32; 4] = rgb(58, 70, 88);
 /// A raised control while it is held: darker than at rest, pressed in.
-pub const RAISED_PRESS: [f32; 4] = grey(42);
-/// The pane's primary verb ([`ButtonKind::Primary`]): a brighter raised
-/// face, its hover and its press.
-pub const PRIMARY: [f32; 4] = rgb(43, 94, 148);
-pub const PRIMARY_HOVER: [f32; 4] = rgb(49, 105, 165);
-pub const PRIMARY_PRESS: [f32; 4] = rgb(35, 77, 123);
-/// Popups, menu lists, tooltips, toasts and the palette.
-pub const POPUP: [f32; 4] = rgb(39, 44, 52);
-/// Section lines inside a pane, table lines.
-pub const RULE: [f32; 4] = grey(52);
-/// A popup's border, the scrollbar grab at rest.
-pub const RULE_STRONG: [f32; 4] = grey(69);
-/// A checkbox's or a switch's border under the pointer.
-pub const BOX_HOVER: [f32; 4] = grey(105);
+pub const RAISED_PRESS: [f32; 4] = rgb(40, 49, 64);
+pub const CONTROL: [f32; 4] = RAISED;
+pub const CONTROL_HOVER: [f32; 4] = RAISED_HOVER;
+pub const CONTROL_PRESS: [f32; 4] = RAISED_PRESS;
+/// The pane's primary verb ([`ButtonKind::Primary`]), a switch or a
+/// checkbox on, a slider's fill: Covenant violet, its hover and its press.
+pub const PRIMARY: [f32; 4] = rgb(98, 80, 224);
+pub const PRIMARY_HOVER: [f32; 4] = rgb(111, 92, 235);
+pub const PRIMARY_PRESS: [f32; 4] = rgb(84, 67, 196);
+/// A primary button's label: white, 5.6:1 on [`PRIMARY`], 4.8:1 on its hover.
+pub const PRIMARY_INK: [f32; 4] = rgb(255, 255, 255);
+/// Overlays: popups, menu lists, combo lists, tooltips, toasts, the
+/// palette, dialogs; and a row under the pointer on one.
+pub const POPUP: [f32; 4] = rgb(43, 52, 66);
+pub const OVERLAY: [f32; 4] = POPUP;
+pub const POPUP_HOVER: [f32; 4] = rgb(54, 65, 83);
+/// Row separators, a waveform's centre line, table cell lines. Never on a
+/// card ([`RULE`] there).
+pub const LINE_SOFT: [f32; 4] = rgb(42, 50, 63);
+/// Pane edges, splitters at rest, section rules, the rule under a bar.
+pub const RULE: [f32; 4] = rgb(56, 67, 84);
+pub const LINE: [f32; 4] = RULE;
+/// Card borders, control and well borders, badge outlines, the scrollbar
+/// grab at rest.
+pub const RULE_STRONG: [f32; 4] = rgb(77, 91, 114);
+pub const LINE_STRONG: [f32; 4] = RULE_STRONG;
 /// The 1 pt border of wells and raised controls at rest. Bare commands
 /// have none.
-pub const CONTROL_BORDER: [f32; 4] = grey(65);
-/// That border under the pointer, while held, and on an open combo.
-pub const CONTROL_BORDER_HOVER: [f32; 4] = grey(88);
+pub const CONTROL_BORDER: [f32; 4] = RULE_STRONG;
+/// A control's border under the pointer, while held and on an open combo;
+/// an overlay's border; a hot splitter.
+pub const CONTROL_BORDER_HOVER: [f32; 4] = rgb(111, 128, 153);
+pub const LINE_HOVER: [f32; 4] = CONTROL_BORDER_HOVER;
+/// A checkbox's or a switch's border under the pointer.
+pub const BOX_HOVER: [f32; 4] = CONTROL_BORDER_HOVER;
 /// The 1 pt border of a control over [`INPUT`] or [`RAISED`].
 pub const CONTROL_BORDER_RAISED: [f32; 4] = CONTROL_BORDER;
-pub const TEXT: [f32; 4] = grey(236);
-/// Placeholders, disabled text, counts, units. Never a sentence.
-pub const FAINT: [f32; 4] = grey(144);
-/// A low-chroma blue separates persistent selection from neutral hover.
-pub const SELECT: [f32; 4] = rgb(40, 55, 72);
+/// What the user reads or edits. 13.4:1 on [`CANVAS`], 10.7:1 on [`POPUP`].
+pub const TEXT: [f32; 4] = rgb(232, 237, 244);
+/// Placeholders, counts, units, meta. Never a sentence. 4.5:1 or more on
+/// every surface but an overlay (4.45:1) and a raised control (4.1:1),
+/// where meta takes [`DIM`].
+pub const FAINT: [f32; 4] = rgb(142, 155, 174);
+/// Text that is permanently unavailable (exempt from AA).
+pub const DISABLED: [f32; 4] = rgb(94, 105, 121);
+/// Selection, the same on every surface: a violet the type glyphs and the
+/// state colours never use. A 2 pt [`ACCENT`] bar marks a selected row.
+pub const SELECT: [f32; 4] = rgb(46, 45, 85);
 /// A selected row under the pointer. Opaque, so hover and selection never
 /// stack.
-pub const SELECT_HOVER: [f32; 4] = rgb(49, 65, 83);
+pub const SELECT_HOVER: [f32; 4] = rgb(56, 54, 106);
 /// A selected tool or tab while it is held.
-pub const SELECT_PRESS: [f32; 4] = rgb(35, 48, 63);
-/// A hovered row, a ghost button under the pointer.
-pub const HOVER: [f32; 4] = grey(45);
+pub const SELECT_PRESS: [f32; 4] = rgb(39, 38, 73);
+/// A hovered row, a ghost button under the pointer, where no [`surface`]
+/// guard says otherwise: [`Surface::Canvas`]'s.
+pub const HOVER: [f32; 4] = Surface::Canvas.hover();
 /// A pressed row or ghost button: a step darker than its hover.
-pub const PRESS: [f32; 4] = grey(39);
-/// The scenario and model viewports' clear (sRGB).
-pub const VIEWPORT_BG: [f32; 4] = grey(30);
+pub const PRESS: [f32; 4] = Surface::Canvas.press();
+/// The words a filter matched, behind a row's title (the Outliner).
+pub const FILTER_MARK: [f32; 4] = rgb(77, 71, 126);
+/// The scenario and model viewports' clear (sRGB): a well.
+pub const VIEWPORT_BG: [f32; 4] = rgb(13, 16, 21);
 /// The plate under text on the viewport.
-pub const SCRIM: [f32; 4] = rgba(16, 16, 16, 0.60);
+pub const SCRIM: [f32; 4] = rgba(8, 10, 14, 0.66);
 /// The dim behind a modal (`ModalWindowDimBg`).
-pub const MODAL_DIM: [f32; 4] = rgba(16, 16, 16, 0.45);
+pub const MODAL_DIM: [f32; 4] = rgba(8, 10, 14, 0.55);
 /// The colour of a floating thing's shadow rings (each ring sets its own
-/// alpha, [`float_shadows`]) and of a raised control's 1 pt drop edge.
-pub const SHADOW: [f32; 4] = grey(11);
+/// alpha, [`float_shadows`]), of a card's or a raised control's 1 pt drop
+/// edge and of a well's inner top shade.
+pub const SHADOW: [f32; 4] = rgb(3, 4, 6);
+
+/// The surface a pane or a region is drawn on, so a bare control, a row
+/// and a stripe take the hover, press and stripe fills that read on it
+/// ([`surface`]). Selection is the same on every surface.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Surface {
+    /// The bars ([`CHROME`]).
+    Chrome,
+    /// Sidebars, inspectors, the drawer's body and a document's header
+    /// ([`SIDEBAR`], [`HEADER`]).
+    Sidebar,
+    /// A document's body, a page ([`CANVAS`]).
+    #[default]
+    Canvas,
+    /// A card on the canvas ([`CARD`]).
+    Card,
+    /// A popup, a menu, a tooltip, a dialog ([`OVERLAY`]).
+    Overlay,
+}
+
+impl Surface {
+    /// The surface's own fill.
+    pub const fn fill(self) -> [f32; 4] {
+        match self {
+            Surface::Chrome => CHROME,
+            Surface::Sidebar => SIDEBAR,
+            Surface::Canvas => CANVAS,
+            Surface::Card => CARD,
+            Surface::Overlay => OVERLAY,
+        }
+    }
+
+    /// A row's or a bare control's fill under the pointer.
+    pub const fn hover(self) -> [f32; 4] {
+        match self {
+            Surface::Chrome => rgb(26, 32, 41),
+            Surface::Sidebar => rgb(31, 38, 49),
+            Surface::Canvas => rgb(38, 46, 58),
+            Surface::Card => rgb(49, 59, 74),
+            Surface::Overlay => POPUP_HOVER,
+        }
+    }
+
+    /// That fill while held: between the surface and its hover.
+    pub const fn press(self) -> [f32; 4] {
+        match self {
+            Surface::Chrome => rgb(21, 26, 34),
+            Surface::Sidebar => rgb(26, 32, 41),
+            Surface::Canvas => rgb(33, 40, 51),
+            Surface::Card => rgb(44, 53, 66),
+            Surface::Overlay => rgb(48, 58, 73),
+        }
+    }
+
+    /// An odd row's fill in a table or a `kv` list. Bars and overlays have
+    /// no stripes: their own fill.
+    pub const fn stripe(self) -> [f32; 4] {
+        match self {
+            Surface::Sidebar => rgb(26, 32, 41),
+            Surface::Canvas => rgb(35, 42, 53),
+            Surface::Card => rgb(43, 51, 64),
+            Surface::Chrome | Surface::Overlay => self.fill(),
+        }
+    }
+}
+
+thread_local! {
+    /// The surface being drawn on ([`surface`]).
+    static SURFACE: Cell<Surface> = const { Cell::new(Surface::Canvas) };
+}
+
+/// The surface being drawn on: [`Surface::Canvas`] unless a [`surface`]
+/// guard says otherwise.
+pub fn current_surface() -> Surface {
+    SURFACE.with(Cell::get)
+}
+
+/// Restores the surface on drop ([`surface`]).
+pub struct SurfaceGuard {
+    prev: Surface,
+}
+
+impl Drop for SurfaceGuard {
+    fn drop(&mut self) {
+        SURFACE.with(|c| c.set(self.prev));
+    }
+}
+
+/// Draw on `s` while the guard lives: [`control_fill`], [`tree_row`] and
+/// the tables read its hover, press and stripe. A pane pushes it once, as
+/// it pushes its [`density`].
+pub fn surface(ui: &Ui, s: Surface) -> SurfaceGuard {
+    let _ = ui;
+    SurfaceGuard { prev: SURFACE.with(|c| c.replace(s)) }
+}
 
 /// [`BG`] as a swapchain clear colour. Dear ImGui's wgpu renderer runs in
 /// `GammaMode::Srgb` on an sRGB target (the exact sRGB curve), so the
@@ -387,10 +562,21 @@ pub fn clear_colour(srgb_target: bool) -> [f64; 4] {
 
 /// An image drawn as it is: no tint.
 pub const IMAGE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+/// Under a warped game picture, where the warp leaves the frame uncovered:
+/// the game's own black.
+pub const PICTURE_BACKING: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+/// A colour swatch with no colour to show.
+pub const SWATCH_NONE: [f32; 4] = [0.3, 0.3, 0.3, 1.0];
+/// The controls catalogue's sample tint, `#3366ff`.
+pub const SAMPLE_TINT: [f32; 4] = [0.2, 0.4, 1.0, 1.0];
+/// A cinematic frame's burn-in chips, over the picture.
+pub const BURN_IN_CHIP: [f32; 4] = [0.0, 0.0, 0.0, 0.55];
+/// A cinematic frame's step-out switch at rest, over the picture.
+pub const OVER_PICTURE_SWITCH: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
 pub const HUD_WIDGET: [f32; 4] = [0.35, 0.8, 1.0, 0.45];
 pub const SCREEN_WIDGET: [f32; 4] = [0.35, 0.8, 1.0, 0.55];
 pub const WIDGET_FOCUS: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
-pub const WIDGET_ERROR: [f32; 4] = [1.0, 0.3, 0.25, 1.0];
+pub const WIDGET_ERROR: [f32; 4] = ERROR;
 pub const SAFE_FRAME: [f32; 4] = [0.4, 1.0, 0.45, 0.8];
 pub const HIDDEN_WIDGET: [f32; 4] = [0.6, 0.6, 0.6, 0.5];
 pub const OTHER_HUD: [f32; 4] = [1.0, 0.75, 0.2, 0.5];
@@ -588,34 +774,52 @@ pub fn volume_color(kind: scenario_edit::volumes::VolumeKind) -> [f32; 3] {
 /// The edges of the selected volume.
 pub const VOLUME_SELECTED: [f32; 3] = [1.0, 1.0, 1.0];
 
-/// Interaction accent for documents, selected tree rows, focus and the status strip.
-pub const ACCENT: [f32; 4] = rgb(150, 188, 242);
+/// Covenant violet: what is the user's. Underlines, focus rings, selected
+/// bars, edited marks, links, accent glyphs, a waveform's ink.
+pub const ACCENT: [f32; 4] = rgb(155, 138, 255);
+/// Accent text on [`OVERLAY`], [`CONTROL`] and [`SELECT`]; a link under
+/// the pointer; a primary button's border under the pointer.
+pub const ACCENT_BRIGHT: [f32; 4] = rgb(174, 162, 255);
+/// An accent chip's fill, an edited row's wash.
+pub const ACCENT_SOFT: [f32; 4] = rgb(47, 49, 79);
 /// An active element's bar in a field list (`fields::block_bar`).
-pub const ACTIVE_CONTROL: [f32; 4] = grey(72);
+pub const ACTIVE_CONTROL: [f32; 4] = RULE_STRONG;
 /// Labels, secondary text, unselected tabs, icons at rest.
-pub const DIM: [f32; 4] = grey(184);
+pub const DIM: [f32; 4] = rgb(170, 180, 195);
 /// Failed, refused, danger text. Only for something that failed or will
 /// destroy work.
-pub const ERROR: [f32; 4] = rgb(242, 132, 120);
-/// Done, connected, kept.
-pub const OK: [f32; 4] = rgb(132, 204, 158);
-/// Needs attention, unsaved outside, spend over a limit.
-pub const WARN: [f32; 4] = rgb(236, 194, 116);
-/// A neutral notice, running, the agent is working; a refusal that
-/// protects the owner.
-pub const INFO: [f32; 4] = rgb(142, 184, 232);
+pub const ERROR: [f32; 4] = rgb(255, 107, 94);
+/// Done, connected, kept, saved.
+pub const OK: [f32; 4] = rgb(61, 214, 140);
+/// Needs attention, unsaved, spend over a limit.
+pub const WARN: [f32; 4] = rgb(245, 185, 66);
+/// A neutral notice, read-only, a refusal that protects the owner. Not
+/// "running": that is [`ACTIVITY`].
+pub const INFO: [f32; 4] = rgb(90, 169, 255);
+/// Plasma cyan: what the machine is doing. Progress, a spinner, training,
+/// generating, the agent working, a job in flight.
+pub const ACTIVITY: [f32; 4] = rgb(45, 212, 232);
 /// The VR Performance tab's record stage segment, between the draw's blue
 /// and the GPU's accent.
 pub const STAGE_RECORD: [f32; 4] = [0.45, 0.72, 0.72, 1.0];
 /// The VR Performance tab's read-back stage segment, between the GPU's
 /// accent and the copy's grey.
 pub const STAGE_READBACK: [f32; 4] = [0.62, 0.55, 0.86, 1.0];
-/// A banner's or chip's fill on [`PANEL`]: the state colour at 14 %,
-/// pre-mixed. Text on it is [`TEXT`]; only the glyph takes the state colour.
-pub const OK_SOFT: [f32; 4] = rgb(50, 59, 50);
-pub const WARN_SOFT: [f32; 4] = rgb(65, 57, 45);
-pub const ERROR_SOFT: [f32; 4] = rgb(66, 49, 45);
-pub const INFO_SOFT: [f32; 4] = rgb(52, 56, 61);
+/// A banner's or chip's fill: the state colour at 16 % on [`CANVAS`],
+/// pre-mixed. Text on it is [`TEXT`]; only the glyph or dot takes the
+/// state colour.
+pub const OK_SOFT: [f32; 4] = rgb(34, 64, 60);
+pub const WARN_SOFT: [f32; 4] = rgb(64, 59, 48);
+pub const ERROR_SOFT: [f32; 4] = rgb(65, 47, 53);
+pub const INFO_SOFT: [f32; 4] = rgb(39, 56, 79);
+pub const ACTIVITY_SOFT: [f32; 4] = rgb(32, 63, 75);
+/// The filled face of a destructive dialog's Enter target, its hover and
+/// its press; its label is white.
+pub const DANGER_FILL: [f32; 4] = rgb(201, 59, 48);
+pub const DANGER_FILL_HOVER: [f32; 4] = rgb(207, 65, 54);
+pub const DANGER_FILL_PRESS: [f32; 4] = rgb(168, 47, 38);
+/// A danger button held: under its [`ERROR_SOFT`] hover.
+pub const DANGER_PRESS: [f32; 4] = rgb(53, 36, 41);
 /// The bar row under the menu (the global bar and the chain row).
 pub const BAR: f32 = 32.0;
 pub const SEARCH_SCOPE: &str = "Search tags, maps, fields and commands";
@@ -637,7 +841,7 @@ pub const ROW_H: f32 = 26.0;
 pub const ROW_H_COMPACT: f32 = 22.0;
 /// The viewport's tool strip and the bench's head rows.
 pub const STRIP_H: f32 = 34.0;
-/// The gap between two panes: the hairline the frame's rule shows through.
+/// The gap between two panes: a 1 pt hairline.
 pub const PANE_GAP: f32 = 1.0;
 /// Insets on a one-row viewport strip, in logical points.
 pub const STRIP_INSET_X: f32 = 8.0;
@@ -648,26 +852,81 @@ pub const SEGMENT_GAP: f32 = 2.0;
 // ---- Shape (docs/apps/studio/frame.md, "Surfaces and controls") ----
 
 /// A control's radius: buttons of every kind, icon buttons, field
-/// buttons, chips, inputs, combos, number fields, tabs and the focus ring.
+/// buttons, inputs, combos, number fields, tabs and the focus ring.
 /// Panes and full-width list rows stay square.
-pub const CONTROL_R: f32 = 4.0;
+pub const CONTROL_R: f32 = 5.0;
 /// A check box's radius.
-pub const CHECK_R: f32 = 3.0;
-/// A child well's radius (`panel_body`, a well inside a pane).
-pub const CHILD_R: f32 = 4.0;
-/// A popup's, a menu's, a combo list's and a tooltip's radius.
-pub const POPUP_R: f32 = 6.0;
+pub const CHECK_R: f32 = 4.0;
+/// A child well's radius (`panel_body`, a well inside a pane; a waveform,
+/// hex or code block).
+pub const CHILD_R: f32 = 6.0;
+/// A card's radius on the canvas.
+pub const CARD_R: f32 = 8.0;
+/// A popup's, a menu's, a combo list's, a dialog's and a toast's radius.
+pub const POPUP_R: f32 = 8.0;
+/// A tooltip's radius.
+pub const TOOLTIP_R: f32 = 6.0;
+/// A chip's and a badge's radius: a pill, half its 18 pt height.
+pub const BADGE_R: f32 = 9.0;
 /// The scrollbar (a pill, half its 10 pt width), its grab and a slider's grab.
 pub const SCROLLBAR_R: f32 = 5.0;
 pub const GRAB_R: f32 = 3.0;
-/// Keyboard focus is a 1 pt accent outline inside the hit area.
-pub const FOCUS_RING_W: f32 = 1.0;
+/// Keyboard focus is a 2 pt accent ring inside the hit area, in place of
+/// the control's border.
+pub const FOCUS_RING_W: f32 = 2.0;
+/// The space between two cards on the canvas.
+pub const CARD_GAP: f32 = 12.0;
+/// A card's head band, comfortable and compact.
+pub const CARD_HEAD_H: f32 = 30.0;
+pub const CARD_HEAD_H_COMPACT: f32 = 26.0;
+/// A card body's padding, comfortable and compact.
+pub const CARD_PAD: [f32; 2] = [12.0, 10.0];
+pub const CARD_PAD_COMPACT: [f32; 2] = [10.0, 8.0];
+/// A disabled block's opacity (`disabled_alpha`).
+pub const DISABLED_ALPHA: f32 = 0.5;
+
+// ---- Motion (docs/apps/studio/design-standards.md, "Motion") ----
+//
+// Seconds. A frame is drawn only while something changes: an animation
+// asks for frames while it runs and stops when it ends, and nothing loops
+// at rest. With the system's Reduce Motion on every duration is 0.
+
+/// A hover fill fading in, and out (rows, ghost buttons, tabs).
+pub const ANIM_HOVER_IN: f32 = 0.08;
+pub const ANIM_HOVER_OUT: f32 = 0.14;
+/// Something sliding to a new place: a tab's underline, a segmented pill.
+pub const ANIM_MOVE: f32 = 0.16;
+/// A switch's thumb sliding and its track's colour cross-fading.
+pub const ANIM_SWITCH: f32 = 0.12;
+/// A fold's chevron turning (its body appears at once).
+pub const ANIM_FOLD: f32 = 0.10;
+/// A popup, a menu or a tooltip fading in and rising 4 pt; it closes at once.
+pub const ANIM_POPUP: f32 = 0.09;
+pub const ANIM_POPUP_RISE: f32 = 4.0;
+/// A keyboard focus ring fading in.
+pub const ANIM_FOCUS: f32 = 0.08;
+/// A toast sliding 12 pt in and fading, and fading out.
+pub const ANIM_TOAST_IN: f32 = 0.16;
+pub const ANIM_TOAST_OUT: f32 = 0.20;
+pub const ANIM_TOAST_SLIDE: f32 = 12.0;
+/// A determinate bar's fill easing to each new value.
+pub const ANIM_PROGRESS: f32 = 0.12;
+/// An indeterminate bar's pass, a spinner's turn and a live dot's period:
+/// the three looping forms, run only while what they report runs.
+pub const ANIM_SWEEP: f32 = 1.2;
+pub const ANIM_SPIN: f32 = 0.9;
+pub const ANIM_PULSE: f32 = 1.6;
+/// A finished job's fill held at [`OK`], then faded.
+pub const ANIM_DONE_HOLD: f32 = 0.6;
+pub const ANIM_DONE_FADE: f32 = 0.2;
+/// A preview's picture fading in over its skeleton ([`preview_slot`]).
+pub const ANIM_PREVIEW: f32 = 0.12;
 
 // ---- Space: two densities, chosen by the surface ----
 
 /// How tight a surface is. Comfortable is the default: chrome, lists,
 /// panels, popups, dialogs, settings. Compact is for data only: the field
-/// sheet (Fields, Bytes, Live and Patches lenses), tables, the outliner and
+/// sheet (Tag data, Bytes, Live and Changes lenses), tables, the outliner and
 /// tag trees, the hex and terminal views, the Problems list. Compact is the
 /// same look at another size, not a second look.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -811,7 +1070,7 @@ pub const CURSOR_INK_DARK: [f32; 4] = rgba(0, 0, 0, 1.0);
 pub const CURSOR_INK_LIGHT: [f32; 4] = rgba(255, 255, 255, 1.0);
 
 /// The script editor's frame, drawn under the text widget.
-pub const SCRIPT_FRAME: [f32; 4] = RAISED;
+pub const SCRIPT_FRAME: [f32; 4] = CARD;
 
 /// The script editor's highlight on each use of the name at the cursor.
 pub const SCRIPT_MARK: [f32; 4] = rgba(255, 255, 255, 0.08);
@@ -856,7 +1115,7 @@ pub fn severity_colour(severity: &str) -> [f32; 4] {
 pub fn reload_colour(tone: crate::app::rules_edit::Tone) -> [f32; 4] {
     use crate::app::rules_edit::Tone;
     match tone {
-        Tone::Busy => DIM,
+        Tone::Busy => ACTIVITY,
         Tone::Good => OK,
         Tone::Notice => link_colour(LinkTone::View),
         Tone::Bad => ERROR,
@@ -878,6 +1137,14 @@ pub(crate) fn caption_width(ui: &Ui, text: &str) -> f32 {
     }
 }
 
+/// `text` cut in the middle to `max` points as the caption font measures
+/// it ([`fit_middle`] in [`caption_text`]'s font), so a chip measured with
+/// [`caption_width`] keeps its words whole in that width.
+pub(crate) fn caption_fit_middle(ui: &Ui, text: &str, max: f32) -> String {
+    let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
+    fit_middle(ui, text, max)
+}
+
 /// Caption-font text on a draw list.
 pub(crate) fn caption_text(ui: &Ui, dl: &Paint, at: [f32; 2], colour: [f32; 4], text: &str) {
     let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
@@ -894,7 +1161,6 @@ pub fn chip(ui: &Ui, (shape, colour): (&str, [f32; 4]), text: &str, id: &str) ->
     paint_face(&dl, [x, y], [x + width, y + BADGE_H], Face::Well, Press { selected: false, hovered, held });
     dl.add_text([x + BADGE_PAD, text_top(ui, y, BADGE_H)], ink(colour), shape);
     caption_text(ui, &dl, [x + BADGE_PAD + glyph_width, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(TEXT), text);
-    drop(dl);
     nav_ring(ui);
     clicked
 }
@@ -913,7 +1179,43 @@ pub fn filter_chip(ui: &Ui, glyph: Option<(&str, [f32; 4])>, text: &str, id: &st
     }
     let text_ink = if on { TEXT } else { DIM };
     caption_text(ui, &dl, [x + BADGE_PAD + glyph_width, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(text_ink), text);
-    drop(dl);
+    nav_ring(ui);
+    clicked
+}
+
+/// The inset of a [`toggle_button`]'s glyph and label from its edges.
+const TOGGLE_PAD: f32 = 8.0;
+
+/// The width of a [`toggle_button`] with `glyph` (or none) and `text`.
+pub fn toggle_button_width(ui: &Ui, glyph: Option<&str>, text: &str) -> f32 {
+    let glyph_w = glyph.map_or(0.0, |g| {
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE - 2.0);
+        ui.calc_text_size(g)[0] + 6.0
+    });
+    2.0 * TOGGLE_PAD + glyph_w + ui.calc_text_size(text)[0]
+}
+
+/// A setting as a button whose label is inside it, `control_h` high: the
+/// bordered well with the label dim at rest; while `on` the selected fill,
+/// the label bright and the glyph in the accent, so the pressed state is
+/// the label lit. One control, one word: no switch sits between two
+/// labels. Whether it was clicked.
+pub fn toggle_button(ui: &Ui, glyph: Option<&str>, text: &str, id: &str, on: bool) -> bool {
+    let w = toggle_button_width(ui, glyph, text);
+    let h = control_h();
+    let (clicked, hovered, held) = press_box(ui, &format!("{text}###{id}"), [w, h]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + w, y + h], Face::Well, Press { selected: on, hovered, held });
+    let mut tx = x + TOGGLE_PAD;
+    if let Some(g) = glyph {
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE - 2.0);
+        let colour = if on { ACCENT } else { eased_ink(DIM, TEXT, hovered, held) };
+        dl.add_text([tx, text_top(ui, y, h)], ink(colour), g);
+        tx += ui.calc_text_size(g)[0] + 6.0;
+    }
+    let colour = if on { TEXT } else { eased_ink(DIM, TEXT, hovered, held) };
+    dl.add_text([tx, text_top(ui, y, h)], ink(colour), text);
     nav_ring(ui);
     clicked
 }
@@ -927,17 +1229,20 @@ pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
     badge(ui, ink, text);
 }
 
-/// A badge at the cursor: h 18, caption text on the neutral well. It takes its place in the layout as a dummy.
+/// A badge at the cursor: h 18, caption text inside a hairline outline
+/// with no fill, so a passive fact (a type, a source) reads quieter than
+/// the controls beside it and the same as the write chip's outline. It
+/// takes its place in the layout as a dummy.
 pub fn badge(ui: &Ui, colour: [f32; 4], text: &str) {
-    let [x, y] = ui.cursor_screen_pos();
+    let [x, line_top] = ui.cursor_screen_pos();
+    // On a line of controls, centred on their text line rather than hung
+    // from the line's top.
+    let base = line_text_offset();
+    let y = if base > 0.0 { line_top + (base + ui.text_line_height() * 0.5 - BADGE_H * 0.5).round().max(0.0) } else { line_top };
     let size = [caption_width(ui, text) + 2.0 * BADGE_PAD, BADGE_H];
     let dl = paint();
-    dl.add_rect([x, y], [x + size[0], y + size[1]], ink(INPUT))
-        .rounding(CONTROL_R)
-        .filled(true)
-        .build();
+    badge_outline(&dl, [x, y], [x + size[0], y + size[1]]);
     caption_text(ui, &dl, [x + BADGE_PAD, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
-    drop(dl);
     ui.dummy(size);
 }
 
@@ -947,9 +1252,14 @@ pub fn badge(ui: &Ui, colour: [f32; 4], text: &str) {
 pub(crate) fn pill_at(ui: &Ui, at: [f32; 2], colour: [f32; 4], text: &str) -> f32 {
     let w = caption_width(ui, text) + 2.0 * BADGE_PAD;
     let dl = paint();
-    dl.add_rect(at, [at[0] + w, at[1] + BADGE_H], ink(INPUT)).rounding(CONTROL_R).filled(true).build();
+    badge_outline(&dl, at, [at[0] + w, at[1] + BADGE_H]);
     caption_text(ui, &dl, [at[0] + BADGE_PAD, at[1] + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
     w
+}
+
+/// A badge's or pill's hairline outline from `a` to `b`.
+fn badge_outline(dl: &Paint, a: [f32; 2], b: [f32; 2]) {
+    dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(RULE_STRONG)).rounding(CONTROL_R).build();
 }
 
 /// The height of a badge or pill.
@@ -959,18 +1269,24 @@ pub(crate) const fn pill_h() -> f32 {
 
 /// Apply the theme to a style.
 pub fn apply(style: &mut Style) {
-    // Field descriptions and reference paths open on a deliberate hover.
-    // Moving to another row restarts the wait for its details.
+    // A tooltip opens 0.4 s into a hover (docs/apps/studio/design-standards.md,
+    // "Motion"). The wait is shared: moving on to a neighbour with a
+    // tooltip shows its tip at once, as macOS does (`fade_floating`
+    // swaps it in with no second fade).
     use dear_imgui_rs::TooltipHoveredFlags as Hover;
     // No window menu button: the "▼" on every docked panel's tab bar.
     style.set_window_menu_button_position(dear_imgui_rs::Direction::None);
-    style.set_hover_delay_normal(0.7);
-    style.set_hover_flags_for_tooltip_mouse(Hover::STATIONARY | Hover::DELAY_NORMAL | Hover::NO_SHARED_DELAY);
+    style.set_hover_delay_normal(TOOLTIP_DELAY);
+    // A disabled control's tooltip shows too: it says why it is off
+    // (`theme::off`); Dear ImGui hides every tooltip of a disabled item
+    // otherwise.
+    style.set_hover_flags_for_tooltip_mouse(Hover::DELAY_NORMAL | Hover::ALLOW_WHEN_DISABLED);
 
     // Shape and spacing (docs/apps/studio/frame.md, "Surfaces and
     // controls"). Panes take their hairlines from the frame, so windows
-    // have no border and no rounding. Wells (inputs, combos, number
-    // fields) have a 1 pt border; the button primitives draw none.
+    // have no border and no rounding. Every control keeps a 1 pt border:
+    // ImGui's own frames, popups and bordered child windows draw theirs
+    // in `Border`; the button primitives paint their own.
     style.set_window_rounding(0.0);
     style.set_child_rounding(CHILD_R);
     style.set_frame_rounding(CONTROL_R);
@@ -979,9 +1295,14 @@ pub fn apply(style: &mut Style) {
     style.set_grab_rounding(GRAB_R);
     style.set_tab_rounding(CONTROL_R);
     style.set_window_border_size(0.0);
+    style.set_child_border_size(1.0);
     style.set_frame_border_size(1.0);
     style.set_popup_border_size(1.0);
     style.set_tab_border_size(0.0);
+    // A tab bar's 1 pt line under its tabs; the selected tab's accent bar
+    // is 2 pt.
+    style.set_tab_bar_border_size(1.0);
+    style.set_tab_bar_overline_size(2.0);
     // The comfortable density; data surfaces push the compact one
     // (`density`). 13 pt text in a 26 pt control (CONTROL_H).
     let sp = Density::Comfortable.space();
@@ -998,7 +1319,7 @@ pub fn apply(style: &mut Style) {
     style.set_separator_text_border_size(1.0);
     style.set_separator_text_align([0.0, 0.5]);
     style.set_separator_text_padding([0.0, 6.0]);
-    style.set_disabled_alpha(0.45);
+    style.set_disabled_alpha(DISABLED_ALPHA);
     style.set_docking_separator_size(1.0);
 
     for (c, v) in style_colours() {
@@ -1010,31 +1331,30 @@ pub fn apply(style: &mut Style) {
 /// lands on) but the clear ones and the modal dim: the renderer blends in
 /// linear light.
 fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
-    let input_hover = grey(33);
-    let (grab, grab_hover, grab_active) = (grey(63), grey(81), grey(98));
-    let row_alt = grey(40);
     let clear = rgba(0, 0, 0, 0.0);
     use StyleColor as C;
     vec![
         (C::Text, TEXT),
         (C::TextDisabled, FAINT),
-        (C::WindowBg, PANEL),
-        (C::ChildBg, rgba(0, 0, 0, 0.0)),
+        (C::WindowBg, CANVAS),
+        (C::ChildBg, clear),
         (C::PopupBg, POPUP),
-        (C::Border, CONTROL_BORDER),
-        (C::BorderShadow, rgba(0, 0, 0, 0.0)),
+        (C::Border, RULE_STRONG),
+        (C::BorderShadow, clear),
         (C::FrameBg, INPUT),
-        (C::FrameBgHovered, input_hover),
-        (C::FrameBgActive, input_hover),
+        (C::FrameBgHovered, WELL_HOVER),
+        (C::FrameBgActive, WELL_HOVER),
         (C::TitleBg, CHROME),
         (C::TitleBgActive, CHROME),
         (C::TitleBgCollapsed, CHROME),
         (C::MenuBarBg, CHROME),
         (C::ScrollbarBg, clear),
-        (C::ScrollbarGrab, grab),
-        (C::ScrollbarGrabHovered, grab_hover),
-        (C::ScrollbarGrabActive, grab_active),
-        (C::CheckMark, TEXT),
+        (C::ScrollbarGrab, RULE_STRONG),
+        (C::ScrollbarGrabHovered, CONTROL_BORDER_HOVER),
+        (C::ScrollbarGrabActive, FAINT),
+        // White on a violet box (a native checkbox on).
+        (C::CheckMark, rgb(255, 255, 255)),
+        // A native slider's value stays readable where it crosses the thumb.
         (C::SliderGrab, DIM),
         (C::SliderGrabActive, TEXT),
         (C::Button, RAISED),
@@ -1044,25 +1364,27 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         (C::HeaderHovered, HOVER),
         (C::HeaderActive, PRESS),
         (C::Separator, RULE),
-        (C::SeparatorHovered, BOX_HOVER),
-        (C::SeparatorActive, TEXT),
-        (C::ResizeGrip, rgba(0, 0, 0, 0.0)),
-        (C::ResizeGripHovered, BOX_HOVER),
-        (C::ResizeGripActive, TEXT),
+        (C::SeparatorHovered, CONTROL_BORDER_HOVER),
+        (C::SeparatorActive, ACCENT),
+        (C::ResizeGrip, clear),
+        (C::ResizeGripHovered, CONTROL_BORDER_HOVER),
+        (C::ResizeGripActive, ACCENT),
+        // Underline tabs: no face, the surface's hover under the pointer and
+        // a 2 pt accent bar on the selected one.
         (C::Tab, clear),
-        (C::TabHovered, RAISED_HOVER),
-        (C::TabSelected, SELECT),
-        (C::TabSelectedOverline, DIM),
+        (C::TabHovered, Surface::Chrome.hover()),
+        (C::TabSelected, clear),
+        (C::TabSelectedOverline, ACCENT),
         (C::TabDimmed, clear),
-        (C::TabDimmedSelected, PANEL),
-        (C::TabDimmedSelectedOverline, rgba(0, 0, 0, 0.0)),
+        (C::TabDimmedSelected, clear),
+        (C::TabDimmedSelectedOverline, clear),
         (C::DockingPreview, SELECT_HOVER),
         (C::DockingEmptyBg, BG),
         (C::TableHeaderBg, CHROME),
         (C::TableBorderStrong, RULE),
-        (C::TableBorderLight, RULE),
-        (C::TableRowBg, rgba(0, 0, 0, 0.0)),
-        (C::TableRowBgAlt, row_alt),
+        (C::TableBorderLight, LINE_SOFT),
+        (C::TableRowBg, clear),
+        (C::TableRowBgAlt, Surface::Canvas.stripe()),
         (C::TextSelectedBg, SELECT_HOVER),
         (C::NavCursor, ACCENT),
         (C::ModalWindowDimBg, MODAL_DIM),
@@ -1075,11 +1397,14 @@ pub fn faded(colour: [f32; 4], alpha: f32) -> [f32; 4] {
     [r, g, b, a * alpha.clamp(0.0, 1.0)]
 }
 
-/// A read-only scope: the widgets drawn while it lives take no input, and
-/// keep the input fill (a disabled block would fade it into the panel);
-/// the value text reads [`DIM`].
+/// A read-only scope (docs/apps/studio/design-standards.md, "Control
+/// states"): the widgets drawn while it lives take no input and look it.
+/// Their text reads [`FAINT`], they draw no frame and no hover, and the
+/// pointer over them is the not-allowed cursor, so a value that cannot
+/// change never looks like an input. Number boxes lose their scrub handle
+/// and field buttons their face ([`read_only_now`]).
 pub struct ReadOnly<'ui> {
-    on: bool,
+    on: Option<(&'ui Ui, [f32; 2])>,
     _off: Option<dear_imgui_rs::DisabledToken<'ui>>,
 }
 
@@ -1090,22 +1415,303 @@ impl ReadOnly<'_> {
 
 impl Drop for ReadOnly<'_> {
     fn drop(&mut self) {
-        if self.on {
-            pop_colours(1);
-            pop_vars(1);
+        let Some((ui, start)) = self.on else { return };
+        pop_colours(3);
+        pop_vars(2);
+        READ_ONLY.with(|d| d.set(d.get().saturating_sub(1)));
+        // The not-allowed cursor over what the scope drew.
+        let end = ui.item_rect_max();
+        let lo = [start[0].min(ui.item_rect_min()[0]), start[1]];
+        if ui.is_window_hovered() && ui.is_mouse_hovering_rect(lo, end) {
+            ui.set_mouse_cursor(Some(MouseCursor::NotAllowed));
         }
     }
+}
+
+thread_local! {
+    /// How many [`ReadOnly`] scopes are open.
+    static READ_ONLY: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Whether a [`ReadOnly`] scope is open: a control drawn now draws its
+/// read-only look.
+pub fn read_only_now() -> bool {
+    READ_ONLY.with(Cell::get) > 0
+}
+
+thread_local! {
+    /// How many [`quiet_fields`] scopes are open.
+    static QUIET: Cell<u32> = const { Cell::new(0) };
+}
+
+/// Restores the frames on drop ([`quiet_fields`]).
+pub struct QuietFields;
+
+impl Drop for QuietFields {
+    fn drop(&mut self) {
+        pop_vars(1);
+        QUIET.with(|q| q.set(q.get().saturating_sub(1)));
+    }
+}
+
+/// Draw a data view's values quietly while the guard lives (the tag
+/// form's rows): an input or a field button keeps the input fill and loses
+/// its border at rest, which comes back under the pointer ([`Face::Field`]),
+/// so a column of values reads as values, not a stack of boxes.
+pub fn quiet_fields(ui: &Ui) -> QuietFields {
+    let _ = ui;
+    // SAFETY: pushed on the UI thread, popped by the guard in the same frame.
+    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, 0.0) };
+    QUIET.with(|q| q.set(q.get() + 1));
+    QuietFields
+}
+
+/// The face a field button draws: [`Face::Field`] in a [`quiet_fields`]
+/// scope, else [`Face::Raised`].
+fn field_face() -> Face {
+    if QUIET.with(Cell::get) > 0 { Face::Field } else { Face::Raised }
+}
+
+// ---- Off: a control that cannot be used now, and why ----
+
+thread_local! {
+    /// The reasons of the [`Off`] scopes open, innermost last.
+    static OFF_WHY: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// A reason a shared control inside an [`Off`] scope asked to show:
+    /// shown once the scope has ended, so the tooltip is not greyed too.
+    static OFF_TIP: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// A control or a block of them that cannot be used now, and why
+/// (docs/apps/studio/design-standards.md, "Control states"). Greyed and
+/// unclickable while `why` is `Some`; the reason is the tooltip of what the
+/// scope drew, hovered even while disabled: of each shared control
+/// ([`press_box`]), of the last item, and of the block's rows. With `None`
+/// it does nothing. Every disabled control in the window goes through
+/// here, so a disabled control always says why
+/// (`theme::off_tests::every_disabled_site_says_why`).
+pub fn off<'ui>(ui: &'ui Ui, why: Option<&str>) -> Off<'ui> {
+    let Some(why) = why else {
+        return Off { ui, token: None, why: None, start: [0.0; 2] };
+    };
+    OFF_WHY.with(|w| w.borrow_mut().push(why.to_owned()));
+    let start = ui.cursor_screen_pos();
+    Off { ui, token: Some(ui.begin_disabled_with_cond(true)), why: Some(why.to_owned()), start }
+}
+
+/// [`off`] for a condition with one reason: off with `why` while `cond`.
+pub fn off_if<'ui>(ui: &'ui Ui, cond: bool, why: &str) -> Off<'ui> {
+    off(ui, cond.then_some(why))
+}
+
+/// An open [`off`] scope: ends the disabled block and shows its reason on
+/// drop (or [`Off::end`]).
+pub struct Off<'ui> {
+    ui: &'ui Ui,
+    token: Option<dear_imgui_rs::DisabledToken<'ui>>,
+    why: Option<String>,
+    /// Where the scope began drawing, for the block's hover rect.
+    start: [f32; 2],
+}
+
+impl Off<'_> {
+    /// End the scope here (the same as dropping it).
+    pub fn end(self) {}
+}
+
+impl Drop for Off<'_> {
+    fn drop(&mut self) {
+        let Some(why) = self.why.take() else { return };
+        OFF_WHY.with(|w| w.borrow_mut().pop());
+        // The block ends first: a tooltip begun inside it would be greyed.
+        drop(self.token.take());
+        let ui = self.ui;
+        let asked = OFF_TIP.with(|t| t.borrow_mut().take());
+        if let Some(asked) = asked {
+            ui.tooltip_text(asked);
+            return;
+        }
+        if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED | ItemHoveredFlags::FOR_TOOLTIP) {
+            ui.tooltip_text(&why);
+            return;
+        }
+        // A block of rows: the rect from where it began to its last item,
+        // the window's width wide once it runs past one line. One item,
+        // however tall (a menu row with its explainer), is its own rect:
+        // widened, a row in a menu's first column would answer for the
+        // columns beside it.
+        let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+        let lo = [self.start[0].min(min[0]), self.start[1].min(min[1])];
+        let mut hi = max;
+        let rows = min[1] > self.start[1] + 0.5;
+        if rows && max[1] > self.start[1] + ui.frame_height_with_spacing() {
+            hi[0] = hi[0].max(ui.window_pos()[0] + ui.window_size()[0]);
+        }
+        if ui.is_window_hovered() && ui.is_mouse_hovering_rect(lo, hi) {
+            ui.tooltip_text(&why);
+        }
+    }
+}
+
+/// Inside an [`off`] scope, the reason the last item shows when it is
+/// hovered: [`press_box`] asks for it, the scope shows it as it ends.
+fn off_tip(ui: &Ui) {
+    let Some(why) = OFF_WHY.with(|w| w.borrow().last().cloned()) else { return };
+    if ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED | ItemHoveredFlags::FOR_TOOLTIP) {
+        OFF_TIP.with(|t| *t.borrow_mut() = Some(why));
+    }
+}
+
+/// One row of a menu (docs/apps/studio/design-standards.md, "Menus"): the
+/// shared look of every menu item, a context menu's, a ⋯ menu's and the
+/// shell's alike. An icon slot, the title, the key chord right-aligned and
+/// dim, a check, a submenu chevron, the danger ink for a destructive
+/// command, and the off state with its reason as the tooltip
+/// ([`off`]). Built with [`MenuEntry::new`], drawn with [`MenuEntry::show`].
+#[derive(Clone, Copy, Default)]
+pub struct MenuEntry<'a> {
+    /// The title, with a `##id` after it when two rows share one.
+    pub label: &'a str,
+    pub icon: &'a str,
+    /// The chord as the shortcut table writes it (`app::shortcuts::text`),
+    /// "" for none; drawn in the Mac's key glyphs.
+    pub key: &'a str,
+    pub why: Option<&'a str>,
+    pub checked: bool,
+    pub danger: bool,
+}
+
+impl<'a> MenuEntry<'a> {
+    pub fn new(label: &'a str) -> Self {
+        Self { label, ..Self::default() }
+    }
+
+    pub fn icon(mut self, icon: &'a str) -> Self {
+        self.icon = icon;
+        self
+    }
+
+    pub fn key(mut self, key: &'a str) -> Self {
+        self.key = key;
+        self
+    }
+
+    pub fn why(mut self, why: Option<&'a str>) -> Self {
+        self.why = why;
+        self
+    }
+
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = checked;
+        self
+    }
+
+    pub fn danger(mut self) -> Self {
+        self.danger = true;
+        self
+    }
+
+    /// The title it shows and its icon: a label written `"{icon} Title"`
+    /// gives its glyph to the icon slot.
+    fn parts(&self) -> (&'a str, &'a str) {
+        let title = self.label.split("##").next().unwrap_or(self.label);
+        let mut chars = title.chars();
+        match chars.next() {
+            Some(c) if (0xe000..=0xf8ff).contains(&u32::from(c)) && self.icon.is_empty() => {
+                let glyph = &title[..c.len_utf8()];
+                (title[c.len_utf8()..].trim_start(), glyph)
+            }
+            _ => (title, self.icon),
+        }
+    }
+
+    /// The row at the cursor, as wide as the menu: whether it was picked
+    /// (never while off). A pick closes the menu.
+    pub fn show(&self, ui: &Ui) -> bool {
+        let (title, glyph) = self.parts();
+        let natural = 2.0 * MENU_PAD_X
+            + MENU_ICON_COL
+            + ui.calc_text_size(title)[0]
+            + menu_row_trail(ui, self.key, self.checked, false);
+        let width = natural.max(ui.content_region_avail()[0]).max(MENU_MIN_ROW_W).ceil();
+        let look = MenuRowLook {
+            icon: glyph,
+            title,
+            explain: "",
+            shortcut: self.key,
+            current: false,
+            checked: self.checked,
+            colour: None,
+            switch: None,
+            value: "",
+            danger: self.danger,
+            submenu: false,
+        };
+        let id = format!("{}###menu-{}", title, self.label);
+        let clicked = {
+            let _off = off(ui, self.why);
+            menu_row(ui, &id, width, &look).0
+        };
+        let picked = clicked && self.why.is_none();
+        if picked {
+            ui.close_current_popup();
+        }
+        picked
+    }
+}
+
+/// A menu item that may be off ([`MenuEntry`]): `shortcut` the chord as
+/// the shortcut table writes it, `selected` its check, `why` the reason it
+/// is off. Whether it was picked. Every menu item goes through here or
+/// [`MenuEntry`] (`every_disabled_site_says_why`).
+pub fn menu_item(ui: &Ui, label: impl AsRef<str>, shortcut: Option<&str>, selected: bool, why: Option<&str>) -> bool {
+    MenuEntry::new(label.as_ref()).key(shortcut.unwrap_or("")).checked(selected).why(why).show(ui)
+}
+
+/// A chord as the menus draw it: the Mac's key glyphs (`⌃⌥⇧⌘`, `⌫`, `⎋`,
+/// `⏎`) for `Cmd+Shift+Z` and the like on macOS, the words elsewhere.
+pub fn key_glyphs(chord: &str) -> String {
+    if !cfg!(target_os = "macos") || chord.is_empty() {
+        return chord.to_owned();
+    }
+    // `Chord::label` writes the modifiers Ctrl, Alt, Shift, Cmd: the
+    // Mac's glyph order, ⌃⌥⇧⌘.
+    let (mut keys, mut key) = (String::new(), chord);
+    for (word, glyph) in [("Ctrl+", "\u{2303}"), ("Alt+", "\u{2325}"), ("Shift+", "\u{21e7}"), ("Cmd+", "\u{2318}")] {
+        if let Some(rest) = key.strip_prefix(word) {
+            key = rest;
+            keys.push_str(glyph);
+        }
+    }
+    keys.push_str(match key {
+        "Del" | "Delete" | "Backspace" => "\u{232b}",
+        "Esc" | "Escape" => "\u{238b}",
+        "Enter" | "Return" => "\u{23ce}",
+        "Tab" => "\u{21e5}",
+        k => k,
+    });
+    keys
+}
+
+/// The reason of the innermost open [`off`] scope, if any.
+pub fn off_now() -> Option<String> {
+    OFF_WHY.with(|w| w.borrow().last().cloned())
 }
 
 /// Open a [`ReadOnly`] scope when `on`.
 pub fn read_only(ui: &Ui, on: bool) -> ReadOnly<'_> {
     if !on {
-        return ReadOnly { on, _off: None };
+        return ReadOnly { on: None, _off: None };
     }
     // SAFETY: pushed on the UI thread, popped by the guard in the same frame.
-    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_DisabledAlpha as i32, 1.0) };
-    push_colour(StyleColor::Text, DIM);
-    ReadOnly { on, _off: Some(ui.begin_disabled_with_cond(true)) }
+    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_DisabledAlpha, 1.0) };
+    // SAFETY: as above.
+    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, 0.0) };
+    push_colour(StyleColor::Text, FAINT);
+    push_colour(StyleColor::FrameBg, rgba(0, 0, 0, 0.0));
+    push_colour(StyleColor::FrameBgHovered, rgba(0, 0, 0, 0.0));
+    READ_ONLY.with(|d| d.set(d.get() + 1));
+    ReadOnly { on: Some((ui, ui.cursor_screen_pos())), _off: Some(ui.begin_disabled_with_cond(true)) }
 }
 
 /// The section gap of the current density (`Space::section_gap`) above
@@ -1201,6 +1807,25 @@ pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl 
 fn panel_height(ui: &Ui, reserve: f32) -> f32 {
     let four_lines = ui.text_line_height_with_spacing() * 4.0;
     (ui.content_region_avail()[1] - reserve).max(four_lines + 2.0 * space().window_padding[1])
+}
+
+/// A region of its own beside a panel's body: a canvas, a column, a rail
+/// or a list that scrolls alone. `size` (0 takes the rest of the row or
+/// column), window `flags` and child `child_flags`; the padding and
+/// background the caller pushed hold, so a flush canvas stays flush.
+/// `_why` says what needs the region, for the reader. Under `ui/` and
+/// `fields/` a child window comes from here or the panel helpers above
+/// (`child_windows_come_from_the_panel_helpers`).
+pub fn scroll_region(
+    ui: &Ui,
+    id: &str,
+    size: [f32; 2],
+    flags: WindowFlags,
+    child_flags: ChildFlags,
+    _why: &str,
+    body: impl FnOnce(),
+) {
+    ui.child_window(id).size(size).flags(flags).child_flags(child_flags).build(ui, body);
 }
 
 /// A child that takes `flags` and no size of its own (a popover that fits
@@ -1354,11 +1979,17 @@ pub(crate) struct PaintCircle<'a> {
     radius: f32,
     colour: [f32; 4],
     filled: bool,
+    thickness: f32,
 }
 
 impl PaintCircle<'_> {
     pub(crate) fn filled(mut self, filled: bool) -> Self {
         self.filled = filled;
+        self
+    }
+    /// An outline's width (with `filled(false)`).
+    pub(crate) fn thickness(mut self, t: f32) -> Self {
+        self.thickness = t;
         self
     }
     pub(crate) fn build(self) {
@@ -1369,7 +2000,7 @@ impl PaintCircle<'_> {
             if self.filled {
                 dear_imgui_rs::sys::ImDrawList_AddCircleFilled(self.on.0, centre, self.radius, col, 0);
             } else {
-                dear_imgui_rs::sys::ImDrawList_AddCircle(self.on.0, centre, self.radius, col, 0, 1.0, 0);
+                dear_imgui_rs::sys::ImDrawList_AddCircle(self.on.0, centre, self.radius, col, 0, self.thickness, 0);
             }
         }
     }
@@ -1386,7 +2017,7 @@ impl Paint {
         PaintLine { on: self, points, colour, thickness: 1.0 }
     }
     pub(crate) fn add_circle(&self, centre: [f32; 2], radius: f32, colour: [f32; 4]) -> PaintCircle<'_> {
-        PaintCircle { on: self, centre, radius, colour, filled: true }
+        PaintCircle { on: self, centre, radius, colour, filled: true, thickness: 1.0 }
     }
     /// Text in the current font at its current size.
     pub(crate) fn add_text(&self, at: [f32; 2], colour: [f32; 4], text: impl AsRef<str>) {
@@ -1398,6 +2029,42 @@ impl Paint {
             dear_imgui_rs::sys::ImDrawList_AddText_Vec2(self.0, v2(at), u32_colour(colour), begin, begin.add(text.len()));
         }
     }
+    /// A rectangle filled from `left` at its left edge to `right` at its
+    /// right (a progress bar's fill).
+    pub(crate) fn add_rect_across(&self, a: [f32; 2], b: [f32; 2], left: [f32; 4], right: [f32; 4]) {
+        let (l, r) = (u32_colour(left), u32_colour(right));
+        // SAFETY: draws on the frame's live draw list.
+        unsafe { dear_imgui_rs::sys::ImDrawList_AddRectFilledMultiColor(self.0, v2(a), v2(b), l, r, r, l) };
+    }
+    /// A rectangle filled from `top` at its top edge to `bottom` at its
+    /// foot (a card's wash).
+    pub(crate) fn add_rect_down(&self, a: [f32; 2], b: [f32; 2], top: [f32; 4], bottom: [f32; 4]) {
+        let (t, f) = (u32_colour(top), u32_colour(bottom));
+        // SAFETY: draws on the frame's live draw list.
+        unsafe { dear_imgui_rs::sys::ImDrawList_AddRectFilledMultiColor(self.0, v2(a), v2(b), t, t, f, f) };
+    }
+}
+
+/// Draws `body`, then `under` beneath it on the window's draw list with
+/// the rectangle the body took: a card's fill that fits what it holds,
+/// drawn behind it. The body must draw no table and split no channels
+/// itself (its popups and tooltips are windows of their own).
+pub(crate) fn beneath<T>(ui: &Ui, body: impl FnOnce() -> T, under: impl FnOnce([f32; 2], [f32; 2])) -> T {
+    let dl = paint();
+    // SAFETY: the window's live draw list on the UI thread; split, drawn
+    // and merged inside this call.
+    unsafe {
+        dear_imgui_rs::sys::ImDrawList_ChannelsSplit(dl.0, 2);
+        dear_imgui_rs::sys::ImDrawList_ChannelsSetCurrent(dl.0, 1);
+    }
+    let out = ui.group(body);
+    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+    // SAFETY: as above.
+    unsafe { dear_imgui_rs::sys::ImDrawList_ChannelsSetCurrent(dl.0, 0) };
+    under(min, max);
+    // SAFETY: as above.
+    unsafe { dear_imgui_rs::sys::ImDrawList_ChannelsMerge(dl.0) };
+    out
 }
 
 /// The points of a [`chevron`].
@@ -1480,14 +2147,73 @@ fn pop_vars(n: i32) {
 
 /// An invisible button of `size` under `label` (its `##` rules hold):
 /// whether it was clicked, is hovered and is held.
+/// The current line's text baseline offset: 0 at a line's start or beside
+/// plain text, the controls' text line beside a control
+/// ([`control_baseline`], `align_text_to_frame_padding`).
+fn line_text_offset() -> f32 {
+    // SAFETY: reads the current window on the UI thread; null outside one.
+    unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindow();
+        if window.is_null() { 0.0 } else { (*window).DC.CurrLineTextBaseOffset }
+    }
+}
+
+/// The tallest control whose line [`control_baseline`] sets: a control,
+/// not a card or a tile.
+const BASELINE_MAX_H: f32 = CONTROL_H + 2.0;
+
+/// A painted control `h` high gives its line the text baseline a framed
+/// widget gives (its label's [`text_top`]), so plain text after it on the
+/// same line sits on the control's text line instead of at its top
+/// (design-standards.md, "Geometry", Baseline). An invisible button sets
+/// none of its own. Taller items (cards, tiles) leave the line as it is.
+fn control_baseline(ui: &Ui, h: f32) {
+    if h > BASELINE_MAX_H {
+        return;
+    }
+    let offset = ((h - ui.text_line_height()) * 0.5).round().max(0.0);
+    // SAFETY: the current window on the UI thread inside a frame (`ui`
+    // borrows it); null outside a window. Writes the line state the item
+    // just submitted left for a `same_line` after it.
+    unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindow();
+        if !window.is_null() {
+            let dc = &mut (*window).DC;
+            dc.PrevLineTextBaseOffset = dc.PrevLineTextBaseOffset.max(offset);
+        }
+    }
+}
+
 pub(crate) fn press_box(ui: &Ui, label: &str, size: [f32; 2]) -> (bool, bool, bool) {
-    let clicked = ui.invisible_button_flags(
-        label,
-        [size[0].max(1.0), size[1].max(1.0)],
-        dear_imgui_rs::ButtonFlags::ENABLE_NAV,
-    );
+    press_box_reaching(ui, label, size, 0.0)
+}
+
+/// [`press_box`] for one row of a stack (a tree row, a menu row): its hit
+/// box reaches down over the item spacing to the next row, so rows tile
+/// with no dead pixels and the hover never drops out between them. The
+/// rows keep their pitch (`size[1]` plus the spacing) and their baseline.
+pub(crate) fn row_press_box(ui: &Ui, label: &str, size: [f32; 2]) -> (bool, bool, bool) {
+    // SAFETY: reads the current context's style on the UI thread.
+    let gap = unsafe { (*dear_imgui_rs::sys::igGetStyle()).ItemSpacing.y }.max(0.0);
+    press_box_reaching(ui, label, size, gap)
+}
+
+fn press_box_reaching(ui: &Ui, label: &str, size: [f32; 2], below: f32) -> (bool, bool, bool) {
+    let box_size = [size[0].max(1.0), (size[1] + below).max(1.0)];
+    if below > 0.0 {
+        // SAFETY: reads the current context's style on the UI thread.
+        let x = unsafe { (*dear_imgui_rs::sys::igGetStyle()).ItemSpacing.x };
+        push_padding(dear_imgui_rs::sys::ImGuiStyleVar_ItemSpacing, [x, 0.0]);
+    }
+    let clicked = ui.invisible_button_flags(label, box_size, dear_imgui_rs::ButtonFlags::ENABLE_NAV);
+    if below > 0.0 {
+        pop_vars(1);
+    }
     #[cfg(feature = "native")]
     crate::probe::label_last_item(label);
+    control_baseline(ui, size[1]);
+    // Inside an `off` scope the reason is this control's tooltip.
+    off_tip(ui);
     let hovered = ui.is_item_hovered();
     // A disabled control is never hovered, so it keeps the arrow.
     if hovered {
@@ -1512,6 +2238,9 @@ pub(crate) enum Face {
     Primary,
     /// A chip on the input well, bordered.
     Well,
+    /// A value in a data view's rows ([`quiet_fields`]): the input fill
+    /// and no border at rest, the border under the pointer.
+    Field,
 }
 
 /// One control's interaction state this frame.
@@ -1537,7 +2266,12 @@ pub(crate) fn face_colours(face: Face, s: Press) -> (Option<[f32; 4]>, Option<[f
         }
         Face::Primary => {
             let fill = if s.held { PRIMARY_PRESS } else if s.hovered { PRIMARY_HOVER } else { PRIMARY };
-            (Some(fill), Some(if s.hovered || s.held { ACCENT } else { rgb(74, 131, 187) }))
+            // PRIMARY is 2.8:1 on the canvas, so its border carries the edge.
+            (Some(fill), Some(if s.hovered || s.held { ACCENT_BRIGHT } else { ACCENT }))
+        }
+        Face::Field => {
+            let fill = if s.held { PRESS } else if s.hovered { HOVER } else { INPUT };
+            (Some(fill), (s.hovered || s.held).then_some(border))
         }
         Face::Well => {
             let fill = match (s.held, s.selected, s.hovered) {
@@ -1555,10 +2289,15 @@ pub(crate) fn face_colours(face: Face, s: Press) -> (Option<[f32; 4]>, Option<[f
 /// Paint a control's surface over `a`..`b` on `dl`: its fill, its border
 /// and, for a raised face at rest, the drop edge 1 pt under it. Every
 /// corner is [`CONTROL_R`]; the style alpha fades it in a disabled block.
+/// The hover and press eases from rest to hovered to held (`motion`,
+/// keyed by the last item), so a fill and border slide between their
+/// states rather than flip.
 pub(crate) fn paint_face(dl: &Paint, a: [f32; 2], b: [f32; 2], face: Face, s: Press) {
-    let (fill, border) = face_colours(face, s);
-    if matches!(face, Face::Raised | Face::Primary) && !s.held {
-        dl.add_line([a[0] + CONTROL_R, b[1] + 0.5], [b[0] - CONTROL_R, b[1] + 0.5], ink(faded(SHADOW, 0.6))).build();
+    let (h, p) = motion::item_states(s.hovered, s.held);
+    let (fill, border) = eased_face(face, s.selected, h, p);
+    if matches!(face, Face::Raised | Face::Primary) && p < 1.0 {
+        let edge = faded(SHADOW, 0.6 * (1.0 - p));
+        dl.add_line([a[0] + CONTROL_R, b[1] + 0.5], [b[0] - CONTROL_R, b[1] + 0.5], ink(edge)).build();
     }
     if let Some(fill) = fill {
         dl.add_rect(a, b, ink(fill)).rounding(CONTROL_R).filled(true).build();
@@ -1566,6 +2305,98 @@ pub(crate) fn paint_face(dl: &Paint, a: [f32; 2], b: [f32; 2], face: Face, s: Pr
     if let Some(border) = border {
         dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(border)).rounding(CONTROL_R).build();
     }
+}
+
+/// [`face_colours`] between its states: rest to hovered by `h`, then to
+/// held by `p` (each 0..=1, from [`motion::item_states`]).
+pub(crate) fn eased_face(face: Face, selected: bool, h: f32, p: f32) -> (Option<[f32; 4]>, Option<[f32; 4]>) {
+    let pick = |hovered, held| face_colours(face, Press { selected, hovered, held });
+    let ((rf, rb), (hf, hb), (pf, pb)) = (pick(false, false), pick(true, false), pick(true, true));
+    let mix = |r: Option<[f32; 4]>, hv: Option<[f32; 4]>, pr: Option<[f32; 4]>| {
+        let c = |o: Option<[f32; 4]>| o.unwrap_or(FLAT_BUTTON);
+        let v = motion::blend(motion::blend(c(r), c(hv), h), c(pr), p);
+        (v[3] > 0.0).then_some(v)
+    };
+    (mix(rf, hf, pf), mix(rb, hb, pb))
+}
+
+/// A fill eased between `rest`, `hover` and `press` (None: clear) by the
+/// last item's hover and press, for a control with its own fills (the
+/// drawer's rows, tabs and segments).
+pub(crate) fn eased_fill(
+    rest: Option<[f32; 4]>,
+    hover: Option<[f32; 4]>,
+    press: Option<[f32; 4]>,
+    hovered: bool,
+    held: bool,
+) -> Option<[f32; 4]> {
+    let (h, p) = motion::item_states(hovered, held);
+    let c = |o: Option<[f32; 4]>| o.unwrap_or(FLAT_BUTTON);
+    let v = motion::blend(motion::blend(c(rest), c(hover), h), c(press), p);
+    (v[3] > 0.0).then_some(v)
+}
+
+/// `left`..`right` slid on `key` (`ANIM_MOVE`, ease-out) from where the
+/// span was: a strip's underline or pill moving to the new pick. In window
+/// coordinates, so a window drag or a scroll carries it.
+pub(crate) fn slid_span(ui: &Ui, key: u32, left: f32, right: f32) -> (f32, f32) {
+    let origin = ui.window_pos()[0] - ui.scroll_x();
+    let l = origin + motion::slide_ui(ui, key, left - origin, ANIM_MOVE);
+    let r = origin + motion::slide_ui(ui, motion::salted(key, 2), right - origin, ANIM_MOVE);
+    (l, r)
+}
+
+/// The window's draw list split in two while it lives, for a strip whose
+/// fills move under its labels (a sliding pill): [`Layers::fills`] draws
+/// under, [`Layers::labels`] over, and drop merges them. Its own splitter,
+/// so it nests inside a table or a [`beneath`] (the draw list's built-in
+/// channels do not nest).
+pub(crate) struct Layers {
+    dl: Paint,
+    split: *mut dear_imgui_rs::sys::ImDrawListSplitter,
+}
+
+impl Layers {
+    pub(crate) fn split() -> Self {
+        use dear_imgui_rs::sys;
+        let dl = paint();
+        // SAFETY: a new splitter on the window's live draw list, on the UI
+        // thread; merged and freed on drop.
+        let split = unsafe {
+            let split = sys::ImDrawListSplitter_ImDrawListSplitter();
+            sys::ImDrawListSplitter_Split(split, dl.0, 2);
+            split
+        };
+        let layers = Self { dl, split };
+        layers.labels();
+        layers
+    }
+
+    pub(crate) fn fills(&self) {
+        // SAFETY: split in `split` on this draw list, on the UI thread.
+        unsafe { dear_imgui_rs::sys::ImDrawListSplitter_SetCurrentChannel(self.split, self.dl.0, 0) };
+    }
+
+    pub(crate) fn labels(&self) {
+        // SAFETY: as above.
+        unsafe { dear_imgui_rs::sys::ImDrawListSplitter_SetCurrentChannel(self.split, self.dl.0, 1) };
+    }
+}
+
+impl Drop for Layers {
+    fn drop(&mut self) {
+        // SAFETY: split in `split` on this draw list, this frame; freed once.
+        unsafe {
+            dear_imgui_rs::sys::ImDrawListSplitter_Merge(self.split, self.dl.0);
+            dear_imgui_rs::sys::ImDrawListSplitter_destroy(self.split);
+        }
+    }
+}
+
+/// An ink between `rest` and `hot` by the last item's eased hover (a
+/// glyph or label that brightens under the pointer).
+pub(crate) fn eased_ink(rest: [f32; 4], hot: [f32; 4], hovered: bool, held: bool) -> [f32; 4] {
+    motion::blend(rest, hot, motion::item_states(hovered, held).0)
 }
 
 /// Where text of the current font sits vertically in a box `y`..`y + h`.
@@ -1683,7 +2514,11 @@ impl ButtonKind {
         let disabled = style_alpha() < 1.0;
         let face = if disabled && self == Self::Primary { Face::Raised } else { button_face(self) };
         paint_face(&dl, [x, y], [x + w, y + h], face, Press { selected: false, hovered, held });
-        let colour = if disabled { ink(DIM) } else { ink(button_ink(self, hovered, held)) };
+        let colour = if disabled {
+            ink(DIM)
+        } else {
+            ink(eased_ink(button_ink(self, false, false), button_ink(self, true, held), hovered, held))
+        };
         if width > 0.0 {
             let fitted = fit(ui, text, (w - pad * 2.0).max(1.0));
             let left = x + ((w - ui.calc_text_size(&fitted)[0]) * 0.5).round();
@@ -1694,8 +2529,13 @@ impl ButtonKind {
         } else {
             dl.add_text([x + pad, text_top(ui, y, h)], colour, text);
         }
-        drop(dl);
-        nav_ring(ui);
+        if self == Self::Primary {
+            if keyboard_focus(ui) {
+                focus_ring_ink(ui, TEXT);
+            }
+        } else {
+            nav_ring(ui);
+        }
         clicked
     }
 }
@@ -1715,19 +2555,22 @@ fn button_ink(kind: ButtonKind, hovered: bool, held: bool) -> [f32; 4] {
     match kind {
         ButtonKind::Ghost if !hovered && !held => DIM,
         ButtonKind::Danger => ERROR,
+        ButtonKind::Primary => PRIMARY_INK,
         _ => TEXT,
     }
 }
 
 /// A bare control's one surface for the current interaction (clear at
-/// rest).
+/// rest): the [`current_surface`]'s hover and press, the selection fills
+/// on every surface.
 fn control_fill(selected: bool, hovered: bool, held: bool) -> [f32; 4] {
+    let on = current_surface();
     match (selected, hovered, held) {
         (true, _, true) => SELECT_PRESS,
         (true, true, false) => SELECT_HOVER,
         (true, false, false) => SELECT,
-        (false, _, true) => PRESS,
-        (false, true, false) => HOVER,
+        (false, _, true) => on.press(),
+        (false, true, false) => on.hover(),
         (false, false, false) => FLAT_BUTTON,
     }
 }
@@ -1736,20 +2579,46 @@ fn control_fill(selected: bool, hovered: bool, held: bool) -> [f32; 4] {
 /// when `on` a neutral selected fill with a bright glyph. `tip` is
 /// its tooltip ("" when the caller sets its own).
 pub fn icon_button(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool) -> bool {
+    icon_button_sized(ui, glyph, id, tip, on, control_h())
+}
+
+/// [`icon_button`] `size` square, for a row shorter than a control (a
+/// table row's copy button). The glyph keeps 3 pt clear of each edge.
+pub fn icon_button_sized(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool, size: f32) -> bool {
     let label = format!("{glyph}##{id}");
-    let (clicked, hovered, held) = press_box(ui, &label, [control_h(), control_h()]);
-    let colour = if on || hovered || held { TEXT } else { DIM };
+    let (clicked, hovered, held) = press_box(ui, &label, [size, size]);
+    let colour = if on { TEXT } else { eased_ink(DIM, TEXT, hovered, held) };
     let [x, y] = ui.item_rect_min();
-    let h = control_h();
+    let h = size;
     let dl = paint();
     paint_face(&dl, [x, y], [x + h, y + h], Face::Bare, Press { selected: on, hovered, held });
     {
         // The glyph at 16 in the icons font, centred in the square.
-        let _icon = icon_size(ui, ICON_BUTTON_SIZE);
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE.min(h - 6.0));
         let w = ui.calc_text_size(glyph)[0];
         dl.add_text([x + ((h - w) * 0.5).round(), text_top(ui, y, h)], ink(colour), glyph);
     }
-    drop(dl);
+    nav_ring(ui);
+    if !tip.is_empty() {
+        ui.set_item_tooltip(tip);
+    }
+    clicked
+}
+
+/// An [`icon_button_sized`] whose glyph is three dots: the button that
+/// opens a row's menu of its other commands.
+pub fn more_button(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
+    let label = format!("{ELLIPSIS}##{id}");
+    let (clicked, hovered, held) = press_box(ui, &label, [size, size]);
+    let open = ui.is_popup_open(&format!("##{id}-menu"));
+    let colour = if open { TEXT } else { eased_ink(DIM, TEXT, hovered, held) };
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + size, y + size], Face::Bare, Press { selected: open, hovered, held });
+    let (cx, cy) = (x + size * 0.5, y + size * 0.5);
+    for dx in [-5.0, 0.0, 5.0] {
+        dl.add_circle([(cx + dx).round(), cy.round()], 1.6, ink(colour)).build();
+    }
     nav_ring(ui);
     if !tip.is_empty() {
         ui.set_item_tooltip(tip);
@@ -1758,7 +2627,7 @@ pub fn icon_button(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool) -> bool 
 }
 
 /// One icon of a vertical rail (the Map home's tools): a `size` square
-/// under `label` (its words before `###` are the tooltip's, not drawn),
+/// under `label` (`<glyph>###<id>`: the glyph drawn is all it shows),
 /// the glyph in its own colour, and a 2 pt accent bar at the left edge
 /// while it is the one shown.
 pub(crate) fn rail_tab(ui: &Ui, label: &str, (glyph, colour): (&'static str, [f32; 4]), size: f32, selected: bool) -> bool {
@@ -1769,13 +2638,12 @@ pub(crate) fn rail_tab(ui: &Ui, label: &str, (glyph, colour): (&'static str, [f3
     {
         let _icon = icon_size(ui, ICON_BUTTON_SIZE);
         let w = ui.calc_text_size(glyph)[0];
-        let ink_colour = if selected || hovered || held { colour } else { DIM };
+        let ink_colour = if selected { colour } else { eased_ink(DIM, colour, hovered, held) };
         dl.add_text([x + ((size - w) * 0.5).round(), text_top(ui, y, size)], ink(ink_colour), glyph);
     }
     if selected {
         dl.add_rect([x, y + 4.0], [x + 2.0, y + size - 4.0], ink(ACCENT)).filled(true).build();
     }
-    drop(dl);
     nav_ring(ui);
     clicked
 }
@@ -1809,7 +2677,7 @@ pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
     let wide = w >= minimum + ui.calc_text_size("Search")[0] + 12.0;
     let h = control_h();
     let (clicked, hovered, held) = press_box(ui, &format!("{}##{id}", icon::SEARCH), [w, h]);
-    let colour = if hovered || held { TEXT } else { DIM };
+    let colour = eased_ink(DIM, TEXT, hovered, held);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
     paint_face(&dl, [x, y], [x + w, y + h], if wide { Face::Well } else { Face::Bare }, Press { selected: false, hovered, held });
@@ -1821,7 +2689,7 @@ pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
     let cx = x + w - cap - 4.0;
     if wide {
         let start = x + 8.0 + glyph_w + 6.0;
-        let hint = [SEARCH_SCOPE, "Search Studio", "Search"]
+        let hint = [SEARCH_SCOPE, "Search ick", "Search"]
             .into_iter()
             .find(|text| ui.calc_text_size(text)[0] <= cx - start - 6.0)
             .unwrap_or("");
@@ -1836,7 +2704,6 @@ pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
         let _icon = icon_size(ui, CAPTION_SIZE);
         dl.add_text([cx + 5.0, top + ((BADGE_H - ui.text_line_height()) * 0.5).round()], ink(colour), SEARCH_KEY);
     }
-    drop(dl);
     nav_ring(ui);
     if !tip.is_empty() {
         ui.set_item_tooltip(tip);
@@ -1861,12 +2728,11 @@ pub fn chevron_button(ui: &Ui, id: &str, tip: &str, dir: Chevron) -> bool {
 /// centre in the ink of its state. Whether it was clicked.
 fn bare_square(ui: &Ui, id: &str, tip: &str, size: f32, mark: impl FnOnce(&Paint, [f32; 2], [f32; 4])) -> bool {
     let (clicked, hovered, held) = press_box(ui, &hidden(id), [size, size]);
-    let colour = if hovered || held { TEXT } else { DIM };
+    let colour = eased_ink(DIM, TEXT, hovered, held);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
     paint_face(&dl, [x, y], [x + size, y + size], Face::Bare, Press { selected: false, hovered, held });
     mark(&dl, [x + size * 0.5, y + size * 0.5], colour);
-    drop(dl);
     nav_ring(ui);
     if !tip.is_empty() {
         ui.set_item_tooltip(tip);
@@ -1891,6 +2757,7 @@ pub fn segmented(ui: &Ui, id: &str, items: &[&str], on: &mut usize) -> bool {
         return false;
     }
     let mut changed = false;
+    let before = STRIP.with(|s| s.replace(Some(ui.get_id(&format!("##segments-{id}")).raw())));
     ui.group(|| {
         for (i, text) in items.iter().enumerate() {
             if i > 0 {
@@ -1902,6 +2769,7 @@ pub fn segmented(ui: &Ui, id: &str, items: &[&str], on: &mut usize) -> bool {
             }
         }
     });
+    STRIP.with(|s| s.set(before));
     changed
 }
 
@@ -1912,12 +2780,28 @@ pub(crate) fn tool_label(ui: &Ui, label: &str, on: bool) -> bool {
     let pad = space().bar_control_pad;
     let width = ui.calc_text_size(text)[0] + 2.0 * pad;
     let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
-    let colour = if on || hovered || held { TEXT } else { DIM };
+    let colour = if on { TEXT } else { eased_ink(DIM, TEXT, hovered, held) };
     let [x, y] = ui.item_rect_min();
     let dl = paint();
     paint_face(&dl, [x, y], [x + width, y + control_h()], Face::Bare, Press { selected: on, hovered, held });
     dl.add_text([x + pad, text_top(ui, y, control_h())], ink(colour), text);
-    drop(dl);
+    nav_ring(ui);
+    clicked
+}
+
+/// The crumb a path ends on: a [`nav_tab`]'s box and hover fill, its text
+/// in the Medium font at full ink, and no underline (a crumb is a place,
+/// not a chosen tab).
+pub(crate) fn crumb_here(ui: &Ui, label: &str) -> bool {
+    let _medium = push_medium(ui);
+    let text = shown(label);
+    let pad = space().bar_control_pad;
+    let width = ui.calc_text_size(text)[0] + 2.0 * pad;
+    let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + width, y + control_h()], Face::Bare, Press { selected: false, hovered, held });
+    dl.add_text([x + pad, text_top(ui, y, control_h())], ink(TEXT), text);
     nav_ring(ui);
     clicked
 }
@@ -1927,28 +2811,38 @@ pub(crate) fn nav_tab(ui: &Ui, label: &str, selected: bool) -> bool {
     tab_button(ui, label, selected, false, None)
 }
 
-fn tab_ink(selected: bool, hovered: bool, held: bool) -> [f32; 4] {
-    if selected || hovered || held { TEXT } else { DIM }
+thread_local! {
+    /// The key a strip's underline slides on ([`tab_underline`]): set by
+    /// [`segmented`] for its own strip, else the ID scope's.
+    static STRIP: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
 /// Navigation has one persistent mark. Filled selection belongs to tools
-/// and list rows, where the hit area itself is the selected item.
+/// and list rows, where the hit area itself is the selected item. The
+/// hover fill and the label ink ease with the pointer; the underline
+/// slides from the tab picked before ([`tab_underline`]).
 pub(crate) fn tab_face(ui: &Ui, selected: bool, hovered: bool, held: bool) -> [f32; 4] {
     let [x, y] = ui.item_rect_min();
     let [right, bottom] = ui.item_rect_max();
     let dl = paint();
-    if hovered || held {
-        dl.add_rect([x, y], [right, bottom], ink(control_fill(false, hovered, held)))
-            .rounding(CONTROL_R)
-            .filled(true)
-            .build();
+    let (h, p) = motion::item_states(hovered, held);
+    if let (Some(fill), _) = eased_face(Face::Bare, false, h, p) {
+        dl.add_rect([x, y], [right, bottom], ink(fill)).rounding(CONTROL_R).filled(true).build();
     }
     if selected {
-        dl.add_rect([x + 2.0, bottom - 2.0], [right - 2.0, bottom], ink(ACCENT))
-            .filled(true)
-            .build();
+        tab_underline(ui, &dl, x + 2.0, right - 2.0, bottom);
     }
-    tab_ink(selected, hovered, held)
+    if selected { TEXT } else { motion::blend(DIM, TEXT, h) }
+}
+
+/// The selected tab's 2 pt accent underline over `left`..`right`. One key
+/// per strip, so when the pick moves the underline slides across
+/// (`ANIM_MOVE`, ease-out) from where it was, in window coordinates so a
+/// window drag or a scroll carries it rather than trailing it.
+fn tab_underline(ui: &Ui, dl: &Paint, left: f32, right: f32, bottom: f32) {
+    let key = STRIP.with(Cell::get).unwrap_or_else(|| ui.get_id("##tab-underline").raw());
+    let (l, r) = slid_span(ui, key, left, right);
+    dl.add_rect([l, bottom - 2.0], [r, bottom], ink(ACCENT)).filled(true).build();
 }
 
 pub(crate) fn tab_button(ui: &Ui, label: &str, selected: bool, document: bool, glyph: Option<(&str, [f32; 4])>) -> bool {
@@ -2012,7 +2906,7 @@ pub(crate) fn document_tab_marked(
     let mut at = x + space().bar_control_pad;
     if let Some((shape, ink_colour)) = glyph {
         dl.add_text([at, text_top(ui, y, control_h())], ink(ink_colour), shape);
-        at += ui.calc_text_size(shape)[0] + 4.0;
+        at += ui.calc_text_size(shape)[0] + glyph_gap(text);
     }
     let _medium = selected.then(|| MEDIUM_FONT.with(Cell::get)).flatten().map(|f| ui.push_font(f));
     dl.add_text([at, text_top(ui, y, control_h())], ink(colour), text);
@@ -2044,9 +2938,15 @@ pub(crate) fn document_tab_marked(
     clicked
 }
 
+/// The gap between a document tab's glyph and its name: none for a glyph
+/// alone, so a strip of glyphs packs as tight as its padding.
+fn glyph_gap(text: &str) -> f32 {
+    if text.is_empty() { 0.0 } else { 4.0 }
+}
+
 /// The width [`document_tab_marked`] takes, without the spacing after it.
 pub(crate) fn document_tab_marked_width(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>, chip: Option<&str>) -> f32 {
-    let glyph_w = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + 4.0);
+    let glyph_w = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + glyph_gap(text));
     let chip_w = chip.map_or(0.0, |c| caption_width(ui, c) + 8.0 + 6.0);
     // Measured in the selected face, so a tab keeps its width when picked.
     let _medium = MEDIUM_FONT.with(Cell::get).map(|f| ui.push_font(f));
@@ -2072,13 +2972,81 @@ pub fn fit_middle(ui: &Ui, text: &str, max: f32) -> String {
     let (mut lo, mut hi) = (0, chars.len());
     while lo < hi {
         let mid = (lo + hi).div_ceil(2);
-        if ui.calc_text_size(&cut(mid))[0] <= max {
+        if ui.calc_text_size(cut(mid))[0] <= max {
             lo = mid;
         } else {
             hi = mid - 1;
         }
     }
     cut(lo)
+}
+
+/// [`fit_middle`] at word edges: the first words and the last words that
+/// fit `max` with an ellipsis between, as many as fit and as even as can
+/// be (`A name that is long…to be cut`), so no word is split. A text of
+/// one word, or whose first and last words alone do not fit, is cut as
+/// [`fit_middle`] cuts it.
+pub fn fit_middle_words(ui: &Ui, text: &str, max: f32) -> String {
+    if ui.calc_text_size(text)[0] <= max {
+        return text.to_owned();
+    }
+    let words: Vec<&str> = text.split(' ').collect();
+    let n = words.len();
+    let mut best: Option<(usize, usize, String)> = None;
+    for head in 1..n {
+        for tail in 1..n - head + 1 {
+            if head + tail >= n {
+                break;
+            }
+            let shown = head + tail;
+            let even = head.abs_diff(tail);
+            if best.as_ref().is_some_and(|(s, e, _)| shown < *s || (shown == *s && even >= *e)) {
+                continue;
+            }
+            let cut = format!("{}{ELLIPSIS}{}", words[..head].join(" "), words[n - tail..].join(" "));
+            if ui.calc_text_size(&cut)[0] <= max {
+                best = Some((shown, even, cut));
+            }
+        }
+    }
+    best.map_or_else(|| fit_middle(ui, text, max), |(_, _, cut)| cut)
+}
+
+/// A key or id (`ge_territories_territory_3`, `ui.menu.back`) cut to fit
+/// `max` points: its last component after `_`, `.`, `/` or `:` stays whole
+/// and the cut falls before it, so keys that differ only at their end
+/// still differ when cut. [`fit_middle`] when even the last component and
+/// an ellipsis do not fit.
+pub fn fit_key(ui: &Ui, text: &str, max: f32) -> String {
+    if ui.calc_text_size(text)[0] <= max {
+        return text.to_owned();
+    }
+    let Some(tail_at) = key_tail(text) else {
+        return fit_middle(ui, text, max);
+    };
+    let (head, tail) = text.split_at(tail_at);
+    let tail_w = ui.calc_text_size(format!("{ELLIPSIS}{tail}"))[0];
+    if tail_w > max {
+        return fit_middle(ui, text, max);
+    }
+    let head: Vec<char> = head.chars().collect();
+    let (mut lo, mut hi) = (0, head.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        let cut: String = head[..mid].iter().collect::<String>() + ELLIPSIS + tail;
+        if ui.calc_text_size(&cut)[0] <= max {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    head[..lo].iter().collect::<String>() + ELLIPSIS + tail
+}
+
+/// Where a key's last component starts, separator included: `None` for a
+/// key with no separator past its first character.
+fn key_tail(text: &str) -> Option<usize> {
+    text.rfind(['_', '.', '/', ':']).filter(|&i| i > 0)
 }
 
 /// The room a menu's chevron takes after its text: the gap and the mark.
@@ -2117,12 +3085,11 @@ pub(crate) fn menu_button_with_dot(ui: &Ui, label: &str, open: bool, dot: Option
         dl.add_circle([tx + 3.0, y + h * 0.5], 3.0, ink(DIM)).filled(filled).build();
         tx += MENU_MARK;
     }
-    let colour = if open || hovered || held { TEXT } else { DIM };
+    let colour = eased_ink(DIM, TEXT, hovered, held || open);
     let ty = y + ((h - ui.calc_text_size(text)[1]) * 0.5).round();
     dl.add_text([tx, ty], ink(colour), text);
     let cx = if text.is_empty() { x + width * 0.5 } else { x + width - pad - 3.0 };
     chevron_on(&dl, [cx, y + h * 0.5], Chevron::Down, 6.0, colour);
-    drop(dl);
     nav_ring(ui);
     clicked
 }
@@ -2161,6 +3128,8 @@ pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<Co
     push_padding(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, POPUP_PADDING);
     let dl = paint();
     let options = ComboBoxOptions::new().preview_mode(ComboBoxPreviewMode::PreviewNoArrowButton);
+    // Keyed before the list opens: inside it the ID scope is the list's.
+    let key = ui.get_id(&hidden(id)).raw();
     let token = ui.begin_combo_with_flags(hidden(id), preview, options);
     // Popped inside the list when it is open: Dear ImGui only refuses a
     // pop past the whole stack, and the list's rows take the plain style.
@@ -2172,11 +3141,12 @@ pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<Co
     if hovered {
         ui.set_mouse_cursor(Some(MouseCursor::Hand));
     }
-    if hovered || token.is_some() {
-        dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(CONTROL_BORDER_HOVER)).rounding(CONTROL_R).build();
+    let t = motion::hover_key(ui, key, hovered || token.is_some());
+    if t > 0.0 {
+        let border = faded(CONTROL_BORDER_HOVER, t);
+        dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(CONTROL_R).build();
     }
-    chevron_on(&dl, [x + w - 12.0, y + h * 0.5], Chevron::Down, 6.0, if hovered || token.is_some() { TEXT } else { DIM });
-    drop(dl);
+    chevron_on(&dl, [x + w - 12.0, y + h * 0.5], Chevron::Down, 6.0, motion::blend(DIM, TEXT, t));
     token
 }
 
@@ -2228,7 +3198,13 @@ fn field_button_inked(
     let room = if trail == Trail::None { 16.0 } else { 32.0 } + reserve + lead;
     let shown_text = fit(ui, text, w - room);
     let dl = paint();
-    paint_face(&dl, [x, y], [x + w, y + control_h()], Face::Raised, Press { selected: false, hovered, held });
+    // Read only: no face and no trail, the text faint (`ReadOnly`).
+    let locked = read_only_now();
+    let trail = if locked { Trail::None } else { trail };
+    if !locked {
+        paint_face(&dl, [x, y], [x + w, y + control_h()], field_face(), Press { selected: false, hovered, held });
+    }
+    let faint = faint || locked;
     let ty = text_top(ui, y, control_h());
     if let Some((glyph, colour)) = glyph {
         dl.add_text([x + 8.0, ty], ink(colour), glyph);
@@ -2251,7 +3227,6 @@ fn field_button_inked(
             dl.add_text([x + w - 8.0 - ew, ty], ink(DIM), ELLIPSIS);
         }
     }
-    drop(dl);
     nav_ring(ui);
     clicked
 }
@@ -2273,8 +3248,7 @@ pub fn inset_dots(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
 /// changed `on`.
 pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
     let text = shown(label);
-    let tw = ui.calc_text_size(text)[0];
-    let width = if text.is_empty() { 16.0 } else { 24.0 + tw };
+    let width = checkbox_width(ui, label);
     let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
     if clicked {
         *on = !*on;
@@ -2282,36 +3256,76 @@ pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
     let [x, y] = ui.item_rect_min();
     let top = y + (control_h() - 16.0) * 0.5;
     let dl = paint();
+    let (h, p) = motion::item_states(hovered, held);
     if *on {
         // Brighter under the pointer, darker while held.
-        let fill = if held { FAINT } else if hovered { TEXT } else { DIM };
+        let fill = motion::blend(motion::blend(DIM, TEXT, h), FAINT, p);
         dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CHECK_R).filled(true).build();
         let tick: Vec<[f32; 2]> = [(4.0, 8.5), (7.0, 11.5), (12.0, 5.0)].iter().map(|&(dx, dy)| [x + dx, top + dy]).collect();
         dl.add_polyline(tick, ink(BG)).thickness(1.75).build();
     } else {
-        let fill = if held { PRESS } else if hovered { HOVER } else { INPUT };
-        let border = if hovered || held { BOX_HOVER } else { CONTROL_BORDER };
+        let fill = motion::blend(motion::blend(INPUT, HOVER, h), PRESS, p);
+        let border = motion::blend(CONTROL_BORDER, BOX_HOVER, h);
         dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CHECK_R).filled(true).build();
         dl.add_rect([x + 0.5, top + 0.5], [x + 15.5, top + 15.5], ink(border)).rounding(CHECK_R).build();
     }
     if !text.is_empty() {
         dl.add_text([x + 24.0, text_top(ui, y, control_h())], ink(TEXT), text);
     }
-    drop(dl);
     nav_ring(ui);
     clicked
 }
 
+/// The width a [`checkbox`] labelled `label` takes: the box, and its text
+/// 8 pt after it.
+pub fn checkbox_width(ui: &Ui, label: &str) -> f32 {
+    let text = shown(label);
+    if text.is_empty() { 16.0 } else { 24.0 + ui.calc_text_size(text)[0] }
+}
+
+/// A [`checkbox`]'s 16 pt box at `at`, painted on `dl` for a box whose hit
+/// area is its caller's (a card's on box): `hover` and `held` from it.
+pub(crate) fn paint_tick(dl: &Paint, at: [f32; 2], on: bool, hovered: bool, held: bool) {
+    let [x, top] = at;
+    let h = if hovered { 1.0 } else { 0.0 };
+    let p = if held { 1.0 } else { 0.0 };
+    if on {
+        let fill = motion::blend(motion::blend(ACCENT, TEXT, h * 0.3), FAINT, p);
+        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CHECK_R).filled(true).build();
+        let tick: Vec<[f32; 2]> = [(4.0, 8.5), (7.0, 11.5), (12.0, 5.0)].iter().map(|&(dx, dy)| [x + dx, top + dy]).collect();
+        dl.add_polyline(tick, ink(BG)).thickness(1.75).build();
+    } else {
+        let fill = motion::blend(motion::blend(INPUT, HOVER, h), PRESS, p);
+        let border = motion::blend(CONTROL_BORDER, BOX_HOVER, h);
+        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CHECK_R).filled(true).build();
+        dl.add_rect([x + 0.5, top + 0.5], [x + 15.5, top + 15.5], ink(border)).rounding(CHECK_R).build();
+    }
+}
+
+
 /// Draw the focus stroke inside the hit area so it fits tight rows.
 fn focus_ring(ui: &Ui) {
+    focus_ring_ink(ui, ACCENT);
+}
+
+/// [`focus_ring`] in `colour`: a primary button's is [`TEXT`], as violet
+/// on violet would vanish.
+fn focus_ring_ink(ui: &Ui, colour: [f32; 4]) {
     let [x0, y0] = ui.item_rect_min();
     let [x1, y1] = ui.item_rect_max();
     let inset = FOCUS_RING_W * 0.5;
     paint()
-        .add_rect([x0 + inset, y0 + inset], [x1 - inset, y1 - inset], ink(ACCENT))
+        .add_rect([x0 + inset, y0 + inset], [x1 - inset, y1 - inset], ink(colour))
         .rounding(CONTROL_R)
         .thickness(FOCUS_RING_W)
         .build();
+}
+
+/// A dialog's Enter target: the focus stroke on the button Enter runs
+/// (`ui::controls::enter_pressed`), so the key's target is seen before it
+/// is pressed.
+pub(crate) fn enter_ring(ui: &Ui) {
+    focus_ring(ui);
 }
 
 /// Keyboard navigation shows the same stroke on the focused control.
@@ -2354,6 +3368,13 @@ fn keyboard_focus(ui: &Ui) -> bool {
 /// from x 26, and a ghost x at the right that clears it while it has
 /// text. Whether the text changed.
 pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) -> bool {
+    search_focus(ui, id, hint, text, width, false)
+}
+
+/// [`search`], taking the keyboard when `focus` (Cmd+F asked,
+/// `ui::interact::find_asked`): the input itself, not the clear button
+/// drawn before it.
+pub fn search_focus(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32, focus: bool) -> bool {
     let w = width.max(60.0);
     let [x, y] = ui.cursor_screen_pos();
     let clear_at = [x + w - 20.0, y + (control_h() - 16.0) * 0.5];
@@ -2376,6 +3397,9 @@ pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) -> b
     push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [26.0, (control_h() - FONT_SIZE) * 0.5]);
     push_colour(StyleColor::TextDisabled, FAINT);
     ui.set_next_item_width(w);
+    if focus {
+        ui.set_keyboard_focus_here();
+    }
     let changed = ui.input_text(hidden(id).into_owned(), text).hint(hint).build();
     pop_colours(1);
     pop_vars(1);
@@ -2399,49 +3423,240 @@ pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) -> b
     changed || cleared
 }
 
-/// The core of a number field: `drag` builds the Dear ImGui drag under the
-/// label it is given with its text hidden; `value` is the text painted
-/// left at x 8 over it. While the field is a text input (Ctrl+click or a
-/// double-click) its own text shows instead.
-fn number_field(ui: &Ui, id: &str, width: f32, drag: impl FnOnce(&str) -> bool, value: impl FnOnce() -> String) -> bool {
+/// How far a press on a number box moves before it is a scrub, not a
+/// click that types.
+pub const SCRUB_SLOP: f32 = 3.0;
+
+thread_local! {
+    /// The number box being typed in: its item id and its text so far.
+    static NUMBER_EDIT: std::cell::RefCell<Option<(u32, String)>> = const { std::cell::RefCell::new(None) };
+    /// The press in progress on a box at rest: its id, the value it
+    /// started from, the pointer's travel since, and whether it is a scrub
+    /// (it moved past [`SCRUB_SLOP`]) or was cancelled with Escape.
+    static NUMBER_SCRUB: Cell<Option<(u32, f64, f32, Scrub)>> = const { Cell::new(None) };
+    /// A scrub that changed its value ended this frame: the caller closes
+    /// the undo step ([`number_settled`]).
+    static NUMBER_SETTLED: Cell<bool> = const { Cell::new(false) };
+    /// The box an arrow key stepped: it takes the keys back next frame.
+    static NUMBER_REFOCUS: Cell<Option<u32>> = const { Cell::new(None) };
+}
+
+/// Whether a number box holds the keys, what is typed in it (tests).
+#[cfg(test)]
+pub(crate) fn number_typing() -> Option<String> {
+    NUMBER_EDIT.with(|e| e.borrow().as_ref().map(|(_, t)| t.clone()))
+}
+
+/// What a press on a number box at rest has become.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scrub {
+    /// Not yet past [`SCRUB_SLOP`]: a release types.
+    Press,
+    /// Moving the value.
+    Moving,
+    /// Escape put the value back; the press ends with the release.
+    Cancelled,
+}
+
+/// Whether a number box's scrub that changed its value ended this frame,
+/// taken once: the caller closes its undo step, as it does when a typed
+/// value is committed (`is_item_deactivated_after_edit`).
+pub fn number_settled() -> bool {
+    NUMBER_SETTLED.with(|s| s.replace(false))
+}
+
+/// The step an Up or Down press makes: 1, or 10 with Shift.
+pub fn number_step(up: bool, shift: bool) -> f64 {
+    let n = if shift { 10.0 } else { 1.0 };
+    if up { n } else { -n }
+}
+
+/// What a scrub of `travel` points from `start` sets at `speed` a point:
+/// whole numbers in whole steps.
+pub fn scrub_value(start: f64, travel: f32, speed: f32, whole: bool) -> f64 {
+    let v = start + f64::from(travel) * f64::from(speed);
+    if whole { v.round() } else { v }
+}
+
+/// What a number box edits: its value as a number (for a scrub and a
+/// step), the text it shows at rest, the drag speed a point, and whether
+/// it steps in whole numbers.
+struct NumberBox<'a> {
+    value: f64,
+    rest: String,
+    speed: f32,
+    whole: bool,
+    /// The number typed text reads as, for a step from it.
+    parse: &'a dyn Fn(&str) -> Option<f64>,
+    /// Store typed text; whether the value changed.
+    typed: &'a dyn Fn(&str) -> bool,
+    /// Store a value a scrub or a step reached (clamped by the caller);
+    /// whether it changed.
+    set: &'a dyn Fn(f64) -> bool,
+}
+
+/// A number field (docs/apps/studio/frame.md, "Surfaces and controls"): a click puts the caret in it with the
+/// value selected, ready to type; a press dragged sideways past
+/// [`SCRUB_SLOP`] scrubs the value instead (Shift ten times faster, Alt a
+/// tenth), Escape during the drag putting back the value it started
+/// from. Enter, Tab or a click away commits what was typed; Escape puts
+/// the value back. Up and Down step it by one (Shift: ten). The wheel
+/// does nothing to it. `letter` names a run's component faint inside the
+/// box's left (`X`, `min`). Whether the value changed.
+fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<'_>) -> bool {
+    use dear_imgui_rs::Key;
     let label = hidden(id).into_owned();
+    let w = width.max(1.0);
+    let h = control_h();
+    let [x, y] = ui.cursor_screen_pos();
+    let mut changed = false;
     let cid = CString::new(label.as_str()).unwrap_or_default();
     // SAFETY: hashes the label on the current window's ID stack, as the
-    // drag does, and reads whether that item is a text input.
-    let typing = unsafe { dear_imgui_rs::sys::igTempInputIsActive(dear_imgui_rs::sys::igGetID_Str(cid.as_ptr())) };
-    ui.set_next_item_width(width.max(1.0));
-    if !typing {
-        push_colour(StyleColor::Text, rgba(0, 0, 0, 0.0));
-    }
-    let changed = drag(&label);
-    if !typing {
-        pop_colours(1);
-    }
-    // SAFETY: as above.
-    let typing = unsafe { dear_imgui_rs::sys::igTempInputIsActive(dear_imgui_rs::sys::igGetID_Str(cid.as_ptr())) };
-    if !typing {
-        let [x0, y0] = ui.item_rect_min();
-        let [x1, y1] = ui.item_rect_max();
-        let text = fit(ui, &value(), (x1 - x0 - 16.0).max(0.0));
-        paint().add_text([x0 + 8.0, text_top(ui, y0, y1 - y0)], ink(TEXT), text);
-        if ui.is_item_hovered() {
-            ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+    // input below does.
+    let item = unsafe { dear_imgui_rs::sys::igGetID_Str(cid.as_ptr()) };
+    // While the box is typed in, the text box takes the pointer (the caret,
+    // a selection). At rest a press over the whole box is ours first: a
+    // release where it was pressed types, a drag scrubs.
+    let typing = NUMBER_REFOCUS.with(Cell::get) == Some(item)
+        || NUMBER_EDIT.with(|e| e.borrow().as_ref().is_some_and(|(at, _)| *at == item));
+    if !typing && !read_only_now() {
+        ui.invisible_button(format!("{label}-press"), [w, h]);
+        let press = ui.item_id().raw();
+        let (hot, held) = (ui.is_item_hovered(), ui.is_item_active());
+        let mut state = NUMBER_SCRUB.with(Cell::get).filter(|s| s.0 == press);
+        if ui.is_item_activated() {
+            state = Some((press, n.value, 0.0, Scrub::Press));
         }
+        if held && let Some((at, start, travel, mode)) = state {
+            let io = ui.io();
+            let rate = if io.key_shift() { 10.0 } else if io.key_alt() { 0.1 } else { 1.0 };
+            let travel = travel + io.mouse_delta()[0] * rate;
+            let mode = match mode {
+                Scrub::Press if travel.abs() > SCRUB_SLOP => Scrub::Moving,
+                m => m,
+            };
+            let mode = if mode == Scrub::Moving && ui.is_key_pressed(Key::Escape) {
+                changed |= (n.set)(start);
+                Scrub::Cancelled
+            } else {
+                mode
+            };
+            if mode == Scrub::Moving {
+                let v = scrub_value(start, travel, n.speed, n.whole);
+                if v != n.value {
+                    changed |= (n.set)(v);
+                }
+            }
+            state = Some((at, start, travel, mode));
+        }
+        if ui.is_item_deactivated() {
+            match state.map(|s| s.3) {
+                // A click: the text box takes the keys, the value selected.
+                Some(Scrub::Press) => NUMBER_REFOCUS.with(|r| r.set(Some(item))),
+                Some(Scrub::Moving) => NUMBER_SETTLED.with(|s| s.set(true)),
+                _ => {}
+            }
+            state = None;
+        }
+        if held && state.is_some_and(|s| s.3 == Scrub::Moving) {
+            ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+        } else if hot || held {
+            ui.set_mouse_cursor(Some(MouseCursor::TextInput));
+        }
+        match state {
+            Some(s) => NUMBER_SCRUB.with(|c| c.set(Some(s))),
+            None => NUMBER_SCRUB.with(|c| {
+                if c.get().is_some_and(|s| s.0 == press) {
+                    c.set(None);
+                }
+            }),
+        }
+        ui.set_cursor_screen_pos([x, y]);
     }
-    if typing || ui.is_item_active() {
+    if NUMBER_REFOCUS.with(Cell::get) == Some(item) {
+        NUMBER_REFOCUS.with(|r| r.set(None));
+        ui.set_keyboard_focus_here();
+    }
+    let mut text = NUMBER_EDIT
+        .with(|e| e.borrow().as_ref().filter(|(at, _)| *at == item).map(|(_, t)| t.clone()))
+        .unwrap_or_else(|| n.rest.clone());
+    let inset = match letter {
+        Some(l) if !l.is_empty() => ui.calc_text_size(l)[0] + 4.0,
+        _ => 0.0,
+    };
+    let pad_y = ui.clone_style().frame_padding()[1];
+    push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [8.0 + inset, pad_y]);
+    ui.set_next_item_width(w);
+    ui.input_text(&label, &mut text).auto_select_all(true).build();
+    pop_vars(1);
+    if let Some(l) = letter.filter(|l| !l.is_empty()) {
+        let [x0, y0] = ui.item_rect_min();
+        paint().add_text([x0 + 6.0, text_top(ui, y0, h)], ink(FAINT), l);
+    }
+    let active = ui.is_item_active();
+    if active {
+        let shift = ui.io().key_shift();
+        let step = [(Key::UpArrow, true), (Key::DownArrow, false)]
+            .into_iter()
+            .find(|(k, _)| ui.is_key_pressed(*k))
+            .map(|(_, up)| number_step(up, shift));
+        if ui.is_key_pressed(Key::Tab) {
+            // Tab commits what is typed as it moves on, whether or not the
+            // focus has left the box by the time it is read.
+            if text.trim() != n.rest.trim() {
+                changed |= (n.typed)(&text);
+            }
+            NUMBER_EDIT.with(|e| *e.borrow_mut() = None);
+        } else if let Some(step) = step {
+            // Step from what is typed, then take the keys back next frame
+            // with the stepped value selected.
+            let from = (n.parse)(&text).unwrap_or(n.value);
+            changed |= (n.set)(from + step);
+            NUMBER_EDIT.with(|e| *e.borrow_mut() = None);
+            NUMBER_REFOCUS.with(|r| r.set(Some(item)));
+            // SAFETY: on the UI thread; lets go of the box this frame.
+            unsafe { dear_imgui_rs::sys::igClearActiveID() };
+        } else {
+            NUMBER_EDIT.with(|e| *e.borrow_mut() = Some((item, text.clone())));
+        }
         focus_ring(ui);
+    } else {
+        // Escape puts the value back (Dear ImGui reverts the text); any
+        // other way out commits what was typed.
+        let escaped = ui.is_key_pressed(Key::Escape);
+        let deactivated = ui.is_item_deactivated();
+        if escaped || deactivated {
+            NUMBER_EDIT.with(|e| {
+                let mut e = e.borrow_mut();
+                if e.as_ref().is_some_and(|(at, _)| *at == item) {
+                    *e = None;
+                }
+            });
+        }
+        if deactivated && !escaped && text.trim() != n.rest.trim() {
+            changed |= (n.typed)(&text);
+        }
     }
     changed
 }
 
-/// A float field: drag to change by `speed` a point, or type; the value
-/// left-aligned with `decimals` places.
+/// A number as typed: decimal, or hexadecimal after `0x`.
+fn parse_number(text: &str) -> Option<f64> {
+    let t = text.trim();
+    match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        Some(hex) => u64::from_str_radix(hex, 16).ok().map(|v| v as f64),
+        None => t.parse::<f64>().ok().filter(|v| v.is_finite()),
+    }
+}
+
+/// A float field: type, step or scrub by `speed` a point; the value with
+/// `decimals` places ([`number_box`]).
 pub fn number_f32(ui: &Ui, id: &str, v: &mut f32, width: f32, speed: f32, decimals: usize) -> bool {
     number_f32_shown(ui, id, v, width, speed, decimals, None)
 }
 
 /// [`number_f32`] that shows `shown` at rest in place of the number (a
-/// multi-selection's "Mixed"); typing or dragging edits the number.
+/// multi-selection's "Mixed"); typing, stepping or scrubbing edits it.
 pub fn number_f32_shown(
     ui: &Ui,
     id: &str,
@@ -2451,63 +3666,163 @@ pub fn number_f32_shown(
     decimals: usize,
     shown: Option<&str>,
 ) -> bool {
-    let format = format!("%.{decimals}f");
-    let cell = std::cell::RefCell::new(v);
-    number_field(
+    number_f32_box(ui, id, v, width, speed, decimals, None, shown)
+}
+
+/// [`number_f32`] with its component `letter` faint inside the box's
+/// left (a vector's `X`, a range's `min`).
+#[allow(clippy::too_many_arguments)]
+pub fn number_f32_lettered(ui: &Ui, id: &str, v: &mut f32, width: f32, speed: f32, decimals: usize, letter: Option<&str>) -> bool {
+    number_f32_box(ui, id, v, width, speed, decimals, letter, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn number_f32_box(
+    ui: &Ui,
+    id: &str,
+    v: &mut f32,
+    width: f32,
+    speed: f32,
+    decimals: usize,
+    letter: Option<&str>,
+    shown: Option<&str>,
+) -> bool {
+    let cell = Cell::new(*v);
+    let put = |x: f64| {
+        let x = x as f32;
+        let changed = x.is_finite() && x != cell.get();
+        if changed {
+            cell.set(x);
+        }
+        changed
+    };
+    let changed = number_box(
         ui,
         id,
         width,
-        |label| {
-            let mut v = cell.borrow_mut();
-            let drag = Drag::<f32, _>::new(label).speed(speed);
-            match NumericFormat::new(format.as_str()) {
-                Ok(f) => drag.display_format(f).build(ui, &mut **v),
-                Err(_) => drag.build(ui, &mut **v),
-            }
+        letter,
+        NumberBox {
+            value: f64::from(*v),
+            rest: shown.map_or_else(|| format!("{:.*}", decimals, *v), str::to_owned),
+            speed,
+            whole: false,
+            parse: &parse_number,
+            typed: &|s| parse_number(s).is_some_and(put),
+            set: &put,
         },
-        || shown.map_or_else(|| format!("{:.*}", decimals, **cell.borrow()), str::to_owned),
-    )
+    );
+    *v = cell.get();
+    changed
 }
 
-/// An integer field between `lo` and `hi`.
+/// An integer field between `lo` and `hi`: what is typed, stepped or
+/// scrubbed is rounded and held in the range.
 pub fn number_i64(ui: &Ui, id: &str, v: &mut i64, width: f32, speed: f32, lo: i64, hi: i64) -> bool {
-    let cell = std::cell::RefCell::new(v);
-    number_field(
+    let cell = Cell::new(*v);
+    let put = |x: f64| {
+        let n = (x.round() as i64).clamp(lo, hi);
+        let changed = n != cell.get();
+        cell.set(n);
+        changed
+    };
+    let changed = number_box(
         ui,
         id,
         width,
-        |label| {
-            let mut v = cell.borrow_mut();
-            let drag = Drag::<i64, _>::new(label).speed(speed).range(lo, hi);
-            match NumericFormat::new("%lld") {
-                Ok(f) => drag.display_format(f).build(ui, &mut **v),
-                Err(_) => drag.build(ui, &mut **v),
-            }
+        None,
+        NumberBox {
+            value: *v as f64,
+            rest: v.to_string(),
+            speed,
+            whole: true,
+            parse: &parse_number,
+            typed: &|s| parse_number(s).is_some_and(put),
+            set: &put,
         },
-        || cell.borrow().to_string(),
-    )
+    );
+    *v = cell.get();
+    changed
 }
 
-/// A hex field of `bytes` bytes (1 to 8), shown `0x` and two digits a byte.
+/// A whole-number field that keeps what is typed as typed: `2.75` stays
+/// `2.75` (an integer field would cut it to `2`), so the caller refuses a
+/// fraction or a value outside `lo` to `hi` with its reason
+/// (`ui::controls::sheet::integer`). Steps and scrubs move in whole
+/// numbers inside the range. `letter` names a run's component inside the
+/// box.
+#[allow(clippy::too_many_arguments)]
+pub fn number_whole(ui: &Ui, id: &str, v: &mut f64, width: f32, speed: f32, lo: f64, hi: f64, letter: Option<&str>) -> bool {
+    let cell = Cell::new(*v);
+    let typed = |s: &str| match parse_number(s) {
+        Some(x) => {
+            cell.set(x);
+            true
+        }
+        None => false,
+    };
+    let set = |x: f64| {
+        let x = x.round().clamp(lo, hi);
+        let changed = x != cell.get();
+        cell.set(x);
+        changed
+    };
+    let changed = number_box(
+        ui,
+        id,
+        width,
+        letter,
+        NumberBox {
+            value: *v,
+            rest: format!("{:.0}", *v),
+            speed,
+            whole: true,
+            parse: &parse_number,
+            typed: &typed,
+            set: &set,
+        },
+    );
+    *v = cell.get();
+    changed
+}
+
+/// A hex field of `bytes` bytes (1 to 8), shown `0x` and two digits a
+/// byte. Typed hex (`0x1F`) or decimal is held to the field's bytes.
 pub fn number_hex(ui: &Ui, id: &str, v: &mut u64, width: f32, bytes: usize) -> bool {
     let bytes = bytes.clamp(1, 8);
     let max = if bytes == 8 { u64::MAX } else { (1u64 << (8 * bytes)) - 1 };
-    let format = format!("0x%0{}llX", 2 * bytes);
-    let cell = std::cell::RefCell::new(v);
-    number_field(
+    let cell = Cell::new(*v);
+    let store = |n: u64| {
+        let n = n.min(max);
+        let changed = n != cell.get();
+        cell.set(n);
+        changed
+    };
+    let typed = |s: &str| {
+        let t = s.trim();
+        let n = match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+            Some(hex) => u64::from_str_radix(hex, 16).ok(),
+            None => t.parse::<u64>().ok(),
+        };
+        n.is_some_and(store)
+    };
+    let set = |x: f64| store(x.round().clamp(0.0, max as f64) as u64);
+    let changed = number_box(
         ui,
         id,
         width,
-        |label| {
-            let mut v = cell.borrow_mut();
-            let drag = Drag::<u64, _>::new(label).range(0, max);
-            match NumericFormat::new(format.as_str()) {
-                Ok(f) => drag.display_format(f).build(ui, &mut **v),
-                Err(_) => drag.build(ui, &mut **v),
-            }
+        None,
+        NumberBox {
+            value: *v as f64,
+            rest: format!("0x{:0w$X}", *v, w = 2 * bytes),
+            speed: 1.0,
+            whole: true,
+            parse: &parse_number,
+            typed: &typed,
+            set: &set,
         },
-        || format!("0x{:0w$X}", **cell.borrow(), w = 2 * bytes),
-    )
+    );
+    *v = cell.get();
+    changed
 }
 
 /// The stripe colours of a vector's X, Y, Z and W fields.
@@ -2604,7 +3919,7 @@ struct Foldable;
 impl Foldable {
     fn push() -> Self {
         // SAFETY: on the UI thread's context; popped on drop in the same frame.
-        unsafe { dear_imgui_rs::sys::igPushItemFlag(dear_imgui_rs::sys::ImGuiItemFlags_Disabled as i32, false) };
+        unsafe { dear_imgui_rs::sys::igPushItemFlag(dear_imgui_rs::sys::ImGuiItemFlags_Disabled, false) };
         Foldable
     }
 }
@@ -2631,17 +3946,29 @@ pub(crate) fn tree_node_with_glyph<'ui>(
 ) -> Option<TreeNodeToken<'ui>> {
     let x = ui.cursor_screen_pos()[0];
     let right = x + ui.content_region_avail()[0];
-    // The stock arrow and label draw in the text colour: hidden here.
+    // The stock arrow and label draw in the text colour: hidden here. The
+    // fills are painted below, eased.
     push_colour(StyleColor::Text, rgba(0, 0, 0, 0.0));
+    push_colour(StyleColor::Header, rgba(0, 0, 0, 0.0));
+    push_colour(StyleColor::HeaderHovered, rgba(0, 0, 0, 0.0));
+    push_colour(StyleColor::HeaderActive, rgba(0, 0, 0, 0.0));
     let node = {
         let _fold = Foldable::push();
         with_tree_flags(ui.tree_node_config(id).label(label), flags).push()
     };
-    pop_colours(1);
-    let [_, y0] = ui.item_rect_min();
-    let y1 = ui.item_rect_max()[1];
+    pop_colours(4);
+    let [x0, y0] = ui.item_rect_min();
+    let [x1, y1] = ui.item_rect_max();
     let cy = (y0 + y1) * 0.5;
     let dl = paint();
+    // The hover holds over the item spacing under the row too, so it does
+    // not drop out as the pointer crosses to the next row.
+    let gap = space().item_spacing[1];
+    let hovered = ui.is_item_hovered() || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x0, y1], [x1, y1 + gap]));
+    let (h, p) = motion::item_states(hovered, ui.is_item_active());
+    if let (Some(fill), _) = eased_face(Face::Bare, flags.contains(TreeNodeFlags::SELECTED), h, p) {
+        dl.add_rect([x0, y0], [x1, y1], ink(fill)).filled(true).build();
+    }
     if flags.contains(TreeNodeFlags::SELECTED) {
         dl.add_rect([x, y0], [x + 2.0, y1], ink(ACCENT)).filled(true).build();
     }
@@ -2657,8 +3984,12 @@ pub(crate) fn tree_node_with_glyph<'ui>(
         left += ui.calc_text_size(shape)[0] + 4.0;
     }
     let text = fit(ui, label, (right - left - 4.0).max(0.0));
+    // The probe measures what the row shows, not the whole name.
+    #[cfg(feature = "native")]
+    if text != label {
+        crate::probe::shown_last_item(&text);
+    }
     dl.add_text([left, top], ink(TREE_INK.with(Cell::get).unwrap_or(TEXT)), text);
-    drop(dl);
     node
 }
 
@@ -2687,20 +4018,10 @@ pub struct TreeRow<'a> {
 pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(1.0);
-    let (clicked, hovered, held) = press_box(ui, &hidden(id), [w, row_h()]);
+    let (clicked, hovered, held) = row_press_box(ui, &hidden(id), [w, row_h()]);
     let dl = paint();
-    let fill = if held {
-        Some(PRESS)
-    } else if row.selected && hovered {
-        Some(SELECT_HOVER)
-    } else if row.selected {
-        Some(SELECT)
-    } else if hovered {
-        Some(HOVER)
-    } else {
-        None
-    };
-    if let Some(fill) = fill {
+    let (h, p) = motion::item_states(hovered, held);
+    if let (Some(fill), _) = eased_face(Face::Bare, row.selected, h, p) {
         dl.add_rect([x, y], [x + w, y + row_h()], ink(fill)).filled(true).build();
     }
     if row.selected {
@@ -2727,19 +4048,29 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     }
     let left = gutter + 20.0;
     let room = (right - left).max(0.0);
+    // The label keeps its words: the note goes first, then the label is
+    // cut at its end; what was cut or dropped is the row's tooltip.
     let note_w = row.note.map_or(0.0, |n| caption_width(ui, n) + 6.0);
-    let label_room = if note_w > 0.0 && room - note_w >= room * 0.6 { room - note_w } else { room };
-    let lw = {
+    let (lw, cut) = {
         // A selected row's label is Medium.
         let _medium = row.selected.then(|| MEDIUM_FONT.with(Cell::get)).flatten().map(|f| ui.push_font(f));
-        let label = fit(ui, row.label, label_room);
+        let label = fit(ui, row.label, room);
         dl.add_text([left, ty], ink(TREE_INK.with(Cell::get).unwrap_or(TEXT)), &label);
-        ui.calc_text_size(&label)[0]
+        (ui.calc_text_size(&label)[0], label != row.label)
     };
-    if let Some(note) = row.note
-        && left + lw + note_w <= right
-    {
-        caption_text(ui, &dl, [left + lw + 6.0, y + (row_h() - CAPTION_SIZE) * 0.5 + 1.0], ink(FAINT), note);
+    let mut dropped = false;
+    if let Some(note) = row.note {
+        if !cut && left + lw + note_w <= right {
+            caption_text(ui, &dl, [left + lw + 6.0, y + (row_h() - CAPTION_SIZE) * 0.5 + 1.0], ink(FAINT), note);
+        } else {
+            dropped = true;
+        }
+    }
+    if hovered && (cut || dropped) {
+        match row.note {
+            Some(note) => ui.tooltip_text(format!("{}  {note}", row.label)),
+            None => ui.tooltip_text(row.label),
+        }
     }
     clicked
 }
@@ -2770,15 +4101,19 @@ pub fn fold_count(ui: &Ui, label: &str, count: usize, default_open: bool) -> boo
 
 fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> bool {
     let x = ui.cursor_screen_pos()[0];
+    let right = x + ui.content_region_avail()[0];
+    let count_text = count.map(thousands);
+    let count_w = count_text.as_deref().map_or(0.0, |n| ui.calc_text_size(n)[0] + 6.0);
     push_colour(StyleColor::Text, rgba(0, 0, 0, 0.0));
     push_colour(StyleColor::Header, rgba(0, 0, 0, 0.0));
-    push_colour(StyleColor::HeaderHovered, HOVER);
-    push_colour(StyleColor::HeaderActive, PRESS);
+    // The hover and press fills are painted after the item, eased.
+    push_colour(StyleColor::HeaderHovered, rgba(0, 0, 0, 0.0));
+    push_colour(StyleColor::HeaderActive, rgba(0, 0, 0, 0.0));
     let bold = BOLD_FONT.with(Cell::get).map(|font| ui.push_font(font));
     let flags = if default_open { TreeNodeFlags::DEFAULT_OPEN } else { TreeNodeFlags::NONE };
     // No box: a header picks up the style's frame border otherwise.
     // SAFETY: on the UI thread's context; popped below in the same frame.
-    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize as i32, 0.0) };
+    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, 0.0) };
     let open = {
         let _fold = Foldable::push();
         ui.collapsing_header(label, flags)
@@ -2787,23 +4122,33 @@ fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> 
     pop_colours(4);
     let [_, y0] = ui.item_rect_min();
     let y1 = ui.item_rect_max()[1];
-    let text = shown(label);
+    let whole = shown(label);
+    // A title too long for the row is cut, its count kept, and whole on hover.
+    let text = fit(ui, whole, (right - x - 20.0 - count_w).max(1.0));
+    if text != whole {
+        ui.set_item_tooltip(whole);
+    }
     let ty = text_top(ui, y0, y1 - y0);
-    let tw = ui.calc_text_size(text)[0];
+    let tw = ui.calc_text_size(&text)[0];
     {
         let dl = paint();
+        let (h, p) = motion::item_states(ui.is_item_hovered(), ui.is_item_active());
+        if let (Some(fill), _) = eased_face(Face::Bare, false, h, p) {
+            let (left, edge) = (ui.item_rect_min()[0], ui.item_rect_max()[0]);
+            dl.add_rect([left, y0], [edge, y1], ink(fill)).rounding(CONTROL_R).filled(true).build();
+        }
         chevron_on(&dl, [x + 8.0, (y0 + y1) * 0.5], if open { Chevron::Down } else { Chevron::Right }, 6.0, DIM);
-        dl.add_text([x + 20.0, ty], ink(TEXT), text);
+        dl.add_text([x + 20.0, ty], ink(TEXT), &text);
     }
     drop(bold);
-    if let Some(n) = count {
-        paint().add_text([x + 20.0 + tw + 6.0, ty], ink(FAINT), thousands(n));
+    if let Some(n) = count_text {
+        paint().add_text([x + 20.0 + tw + 6.0, ty], ink(FAINT), n);
     }
     open
 }
 
-/// A form's section header: Medium text with the section gap above it, then a 1 pt
-/// rule from the text's end + 8 to the right edge.
+/// A sub-group's rule label: Medium [`DIM`] text with the section gap
+/// above it, then a 1 pt [`RULE`] from the text's end + 8 to the right edge.
 pub fn group_header(ui: &Ui, label: &str) {
     group_header_reserving(ui, label, 0.0);
 }
@@ -2816,7 +4161,7 @@ pub fn group_header_reserving(ui: &Ui, label: &str, reserve: f32) {
     let right = x + ui.content_region_avail()[0] - reserve;
     {
         let _medium = MEDIUM_FONT.with(Cell::get).map(|font| ui.push_font(font));
-        ui.text(label);
+        ui.text_colored(DIM, label);
     }
     let end = ui.item_rect_max()[0] + 8.0;
     if end < right {
@@ -2826,15 +4171,12 @@ pub fn group_header_reserving(ui: &Ui, label: &str, reserve: f32) {
 }
 
 /// A 1 pt pane rule that brightens and widens to 2 pt under the pointer.
+/// The change eases with the pointer, keyed by the last item (the
+/// splitter's grip).
 pub fn splitter_line(dl: &DrawListMut<'_>, a: [f32; 2], b: [f32; 2], hot: bool, active: bool) {
-    let (colour, thickness) = if active {
-        (DIM, 2.0)
-    } else if hot {
-        (BOX_HOVER, 2.0)
-    } else {
-        (RULE, 1.0)
-    };
-    dl.add_line(a, b, ink(colour)).thickness(thickness).build();
+    let (h, p) = motion::item_states(hot, active);
+    let colour = motion::blend(motion::blend(RULE, CONTROL_BORDER_HOVER, h), ACCENT, p);
+    dl.add_line(a, b, ink(colour)).thickness(1.0 + h).build();
 }
 
 /// The empty state's widest hint line.
@@ -2852,6 +4194,39 @@ pub fn empty_state(ui: &Ui, icon: &str, title: &str, hint: &str) {
 /// pressed.
 pub fn empty_state_action(ui: &Ui, icon: &str, title: &str, hint: &str, action: &str) -> bool {
     empty_block(ui, icon, title, hint, Some(action), Some(ui.content_region_avail()[1]), None)
+}
+
+/// [`empty_state_action`] with several commands side by side under it,
+/// the row centred; centred down `centre_height` when given. Which was
+/// pressed.
+pub(crate) fn empty_state_actions(
+    ui: &Ui,
+    icon: &str,
+    title: &str,
+    hint: &str,
+    actions: &[&str],
+    centre_height: Option<f32>,
+) -> Option<usize> {
+    let gap = ui.clone_style().item_spacing()[0];
+    let row = actions.iter().map(|a| ui.calc_text_size(shown(a))[0] + 20.0).sum::<f32>()
+        + gap * actions.len().saturating_sub(1) as f32;
+    let wrap = (ui.content_region_avail()[0] - 24.0).clamp(40.0, EMPTY_WRAP);
+    let mut pressed = None;
+    let contents = || {
+        // The group starts at the wrap's left edge: the row is centred in it.
+        let [gx, gy] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([gx + ((wrap - row) * 0.5).max(0.0).round(), gy]);
+        for (i, a) in actions.iter().enumerate() {
+            if i > 0 {
+                ui.same_line_with_spacing(0.0, gap);
+            }
+            if button(ui, a, ButtonKind::Secondary) {
+                pressed = Some(i);
+            }
+        }
+    };
+    empty_block(ui, icon, title, hint, None, centre_height, Some(Box::new(contents)));
+    pressed
 }
 
 /// An empty state drawn where the cursor is (centred
@@ -3036,6 +4411,11 @@ pub(crate) struct MenuRowLook<'a> {
     pub switch: Option<bool>,
     /// An option's value at the right, before a chevron ("" for none).
     pub value: &'a str,
+    /// A destructive command (Delete, Close without saving): its title and
+    /// icon in the error ink.
+    pub danger: bool,
+    /// A row that opens a submenu: the chevron at its right.
+    pub submenu: bool,
 }
 
 /// The line height of the caption font.
@@ -3055,7 +4435,7 @@ pub(crate) fn fit_caption(ui: &Ui, text: &str, max: f32) -> String {
 pub(crate) fn menu_row_trail(ui: &Ui, shortcut: &str, checked: bool, switch: bool) -> f32 {
     let mut w = 0.0;
     if !shortcut.is_empty() {
-        w += caption_width(ui, shortcut);
+        w += ui.calc_text_size(key_glyphs(shortcut))[0];
     }
     if switch {
         w += MENU_SWITCH_W + if shortcut.is_empty() { 0.0 } else { 8.0 };
@@ -3073,22 +4453,27 @@ pub(crate) fn menu_row_trail(ui: &Ui, shortcut: &str, checked: bool, switch: boo
 /// the title or explainer was cut to fit.
 pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) -> (bool, bool) {
     let h = if row.explain.is_empty() { MENU_ROW_H_BARE } else { MENU_ROW_H };
-    let (clicked, hovered, held) = press_box(ui, label, [width, h]);
+    let (clicked, hovered, held) = row_press_box(ui, label, [width, h]);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
     paint_face(&dl, [x, y], [x + width, y + h], Face::Bare, Press { selected: row.current, hovered, held });
     if row.current {
         dl.add_rect([x, y + 8.0], [x + 2.0, y + h - 8.0], ink(ACCENT)).rounding(1.0).filled(true).build();
     }
-    let strong = row.current || hovered;
     {
         let _icon = icon_size(ui, MENU_ICON_SIZE);
         let top = y + ((h - MENU_ICON_SIZE) * 0.5).round();
-        let colour = row.colour.unwrap_or(if strong { TEXT } else { DIM });
+        let colour = if row.danger {
+            ERROR
+        } else {
+            row.colour.unwrap_or(if row.current { TEXT } else { eased_ink(DIM, TEXT, hovered, held) })
+        };
         dl.add_text([x + MENU_PAD_X, top], ink(colour), row.icon);
     }
     let left = x + MENU_PAD_X + MENU_ICON_COL;
-    let trail = if row.value.is_empty() {
+    let trail = if row.submenu {
+        MENU_GAP + 10.0
+    } else if row.value.is_empty() {
         menu_row_trail(ui, row.shortcut, row.checked, row.switch.is_some())
     } else {
         ui.calc_text_size(row.value)[0] + 18.0 + MENU_GAP
@@ -3102,12 +4487,15 @@ pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) 
         y + ((h - line - 2.0 - cap) * 0.5).round()
     };
     let title = fit(ui, row.title, (room - trail).max(0.0));
-    dl.add_text([left, title_y], ink(TEXT), &title);
+    dl.add_text([left, title_y], ink(if row.danger { ERROR } else { TEXT }), &title);
     let mut cut = title != row.title;
     if !row.explain.is_empty() {
         let explain = fit_caption(ui, row.explain, room);
         cut |= explain != row.explain;
-        caption_text(ui, &dl, [left, title_y + line + 2.0], ink(DIM), &explain);
+        // A row that is off says why in place of its explainer: the fade
+        // stays on the command, the reason keeps readable ink.
+        let why = if style_alpha() < 1.0 { FAINT } else { ink(DIM) };
+        caption_text(ui, &dl, [left, title_y + line + 2.0], why, &explain);
     }
     let mut right = x + width - MENU_PAD_X;
     if row.checked {
@@ -3121,23 +4509,28 @@ pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) 
         let top = y + ((h - MENU_SWITCH_H) * 0.5).round();
         let (a, b) = ([right, top], [right + MENU_SWITCH_W, top + MENU_SWITCH_H]);
         let r = MENU_SWITCH_H * 0.5;
-        dl.add_rect(a, b, ink(if on { SELECT_HOVER } else { INPUT })).rounding(r).filled(true).build();
-        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(if hovered { BOX_HOVER } else { RULE_STRONG }))
-            .rounding(r)
-            .build();
-        let knob = [if on { b[0] - r } else { a[0] + r }, a[1] + r];
-        dl.add_circle(knob, r - 3.0, ink(if on { TEXT } else { DIM })).filled(true).build();
+        // The knob slides across and the track fills over ANIM_SWITCH.
+        let t = motion::slide_ui(ui, motion::salted(ui.item_id().raw(), 3), if on { 1.0 } else { 0.0 }, ANIM_SWITCH);
+        dl.add_rect(a, b, ink(motion::blend(INPUT, SELECT_HOVER, t))).rounding(r).filled(true).build();
+        let edge = eased_ink(RULE_STRONG, BOX_HOVER, hovered, held);
+        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(edge)).rounding(r).build();
+        let knob = [a[0] + r + (b[0] - a[0] - 2.0 * r) * t, a[1] + r];
+        dl.add_circle(knob, r - 3.0, ink(motion::blend(DIM, TEXT, t))).filled(true).build();
         right -= 8.0;
     }
-    if !row.value.is_empty() {
+    if row.submenu {
+        chevron_on(&dl, [right - 4.0, title_y + line * 0.5], Chevron::Right, 8.0, DIM);
+    } else if !row.value.is_empty() {
         let w = ui.calc_text_size(row.value)[0];
         chevron_on(&dl, [right - 5.0, text_top(ui, y, h) + line * 0.5], Chevron::Down, 8.0, DIM);
         dl.add_text([right - 18.0 - w, text_top(ui, y, h)], ink(TEXT), row.value);
     } else if !row.shortcut.is_empty() {
-        let w = caption_width(ui, row.shortcut);
-        caption_text(ui, &dl, [right - w, title_y + ((line - cap) * 0.5).round()], ink(FAINT), row.shortcut);
+        // The chord in the text size and dim ink, as the bar's ⌘K reads:
+        // the key glyphs are too small to read in the caption font.
+        let keys = key_glyphs(row.shortcut);
+        let w = ui.calc_text_size(&keys)[0];
+        dl.add_text([right - w, title_y], ink(DIM), &keys);
     }
-    drop(dl);
     nav_ring(ui);
     (clicked, cut)
 }
@@ -3167,6 +4560,56 @@ pub(crate) const MAP_CARD_W: f32 = 168.0;
 pub(crate) const MAP_CARD_THUMB_H: f32 = 84.0;
 pub(crate) const MAP_CARD_GAP: f32 = 8.0;
 
+/// A preview's skeleton over `a`..`b`: the input well with the kind's
+/// `glyph` in its middle, faint while `pending` (the picture is on its
+/// way), in its own colour when the glyph is all there is.
+pub(crate) fn preview_skeleton(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], glyph: (&str, [f32; 4]), pending: bool) {
+    dl.add_rect(a, b, ink(INPUT)).rounding(CONTROL_R).filled(true).build();
+    let _icon = icon_size(ui, 28.0);
+    let size = ui.calc_text_size(glyph.0);
+    let at = [((a[0] + b[0] - size[0]) * 0.5).round(), ((a[1] + b[1] - size[1]) * 0.5).round()];
+    let colour = if pending { faded(glyph.1, 0.3) } else { glyph.1 };
+    dl.add_text(at, ink(colour), glyph.0);
+}
+
+/// The alpha a preview's picture draws at on `key`: 0 until it is
+/// `ready`, then up to 1 over [`ANIM_PREVIEW`]. A picture ready the first
+/// time its slot is drawn (a card scrolled back into view, a cached
+/// picture) shows at once.
+pub(crate) fn preview_alpha(ui: &Ui, key: u32, ready: bool) -> f32 {
+    if ready && !motion::known(key) {
+        return motion::fade_ui(ui, key, true, 0.0, 0.0);
+    }
+    motion::fade_ui(ui, key, ready, ANIM_PREVIEW, 0.0)
+}
+
+/// A preview's place, `size` at the cursor, laid out at its final size
+/// from the first frame so the card or row around it never changes shape
+/// (docs/apps/studio/design-standards.md, "Motion"): the skeleton
+/// ([`preview_skeleton`], the glyph faint) until `ready`, then `draw`
+/// paints the picture into the rectangle at the alpha it is given,
+/// fading in over [`ANIM_PREVIEW`] with no change of size. `id` keys the
+/// fade in the current ID scope.
+pub(crate) fn preview_slot(
+    ui: &Ui,
+    id: &str,
+    size: [f32; 2],
+    glyph: (&str, [f32; 4]),
+    ready: bool,
+    draw: impl FnOnce([f32; 2], [f32; 2], f32),
+) {
+    let a = ui.cursor_screen_pos();
+    let b = [a[0] + size[0], a[1] + size[1]];
+    ui.dummy(size);
+    let alpha = preview_alpha(ui, ui.get_id(id).raw(), ready);
+    if alpha < 1.0 {
+        preview_skeleton(ui, &paint(), a, b, glyph, true);
+    }
+    if ready {
+        draw(a, b, alpha);
+    }
+}
+
 /// A level kind's tint, on its card's glyph when it has no picture.
 pub(crate) fn level_tint(campaign: bool, multiplayer: bool) -> [f32; 4] {
     match (campaign, multiplayer) {
@@ -3182,10 +4625,14 @@ pub(crate) fn map_card_h(ui: &Ui) -> f32 {
 }
 
 /// What a level card shows: its picture (a texture and the UVs that crop
-/// it to the thumbnail) or a tinted glyph, its name, the small line and
-/// whether it is the level open.
+/// it to the thumbnail), else a level's poster (`poster`, the one
+/// placeholder of a level with no picture, `welcome::poster`), else a
+/// tinted glyph; its name, the small line and whether it is the level open.
 pub(crate) struct MapCardLook<'a> {
     pub picture: Option<(dear_imgui_rs::TextureId, [f32; 2], [f32; 2])>,
+    /// The placeholder's tone when the card is a level's (`welcome::poster_of`);
+    /// `None` draws the glyph on a plain well (a tag, a source to import).
+    pub poster: Option<welcome::Poster>,
     pub glyph: (&'a str, [f32; 4]),
     pub title: &'a str,
     pub line: &'a str,
@@ -3201,17 +4648,17 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     let dl = paint();
     paint_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected: card.current, hovered, held });
     let (a, b) = ([x + 4.0, y + 4.0], [x + w - 4.0, y + MAP_CARD_THUMB_H]);
-    match card.picture {
-        Some((texture, uv0, uv1)) => {
-            ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, ink(IMAGE));
+    // A thumbnail that arrives while the card is on screen fades in over
+    // its glyph, in the same rectangle.
+    let alpha = preview_alpha(ui, motion::salted(ui.item_id().raw(), 4), card.picture.is_some());
+    if card.picture.is_none() || alpha < 1.0 {
+        match card.poster {
+            Some(p) => welcome::poster(ui, &dl, a, b, p, card.glyph.0, 0.0),
+            None => preview_skeleton(ui, &dl, a, b, card.glyph, false),
         }
-        None => {
-            dl.add_rect(a, b, ink(INPUT)).rounding(CONTROL_R).filled(true).build();
-            let _icon = icon_size(ui, 28.0);
-            let size = ui.calc_text_size(card.glyph.0);
-            let at = [((a[0] + b[0] - size[0]) * 0.5).round(), ((a[1] + b[1] - size[1]) * 0.5).round()];
-            dl.add_text(at, ink(card.glyph.1), card.glyph.0);
-        }
+    }
+    if let Some((texture, uv0, uv1)) = card.picture {
+        ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, ink(faded(IMAGE, alpha)));
     }
     let border = if card.current { ACCENT } else if hovered { CONTROL_BORDER_HOVER } else { CONTROL_BORDER };
     dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(CONTROL_R).build();
@@ -3220,10 +4667,13 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     let top = y + MAP_CARD_THUMB_H + 6.0;
     dl.add_text([left, top], ink(TEXT), fit(ui, card.title, room));
     caption_text(ui, &dl, [left, top + ui.text_line_height() + 1.0], ink(DIM), &fit_caption(ui, card.line, room));
-    drop(dl);
     nav_ring(ui);
     clicked
 }
+
+// ---- Get Started (docs/apps/studio/design-standards.md, "Get Started") ----
+
+pub mod welcome;
 
 /// An icon tile of a tile menu (`ui::controls::rich_tiles`): its size.
 pub(crate) const MENU_TILE_W: f32 = 104.0;
@@ -3253,7 +4703,6 @@ pub(crate) fn menu_tile(ui: &Ui, label: &str, glyph: (&str, [f32; 4]), title: &s
     let shown = fit(ui, title, w - 12.0);
     let tw = ui.calc_text_size(&shown)[0];
     dl.add_text([(x + (w - tw) * 0.5).round(), y + h - 12.0 - ui.text_line_height()], ink(TEXT), &shown);
-    drop(dl);
     nav_ring(ui);
     (clicked, shown != title)
 }
@@ -3262,6 +4711,15 @@ pub(crate) fn menu_tile(ui: &Ui, label: &str, glyph: (&str, [f32; 4]), title: &s
 pub fn title(ui: &Ui, fonts: &Fonts, text: &str) {
     let _font = ui.push_font(fonts.title);
     ui.text(text);
+}
+
+/// Left-aligned ick wordmark, centred on the heading's midline. Returns
+/// the right edge so the kit name can follow it at any font scale.
+pub fn wordmark(ui: &Ui, [x, mid]: [f32; 2]) -> f32 {
+    let _font = push_title_at(ui, 36.0);
+    let name = crate::brand::PRODUCT;
+    paint().add_text([x, (mid - ui.text_line_height() * 0.5).round()], ink(TEXT), name);
+    x + ui.calc_text_size(name)[0]
 }
 
 /// A caption: 12 pt, dim unless `colour` is given.
@@ -3281,6 +4739,34 @@ pub fn hero(ui: &Ui, fonts: &Fonts, text: &str) {
 /// lives: a glyph at 16 in an icon button or a toast. Before [`load_fonts`] has run it scales the current font.
 pub fn icon_size(ui: &Ui, size: f32) -> dear_imgui_rs::FontStackToken<'_> {
     ui.push_font_with_size(ICON_FONT.with(Cell::get), size)
+}
+
+/// Push the title font (SemiBold 16) while the token lives: a page
+/// header's title. `None`, and the current font, before [`load_fonts`].
+pub(crate) fn push_title(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
+    TITLE_FONT.with(Cell::get).map(|f| ui.push_font(f))
+}
+
+/// [`push_title`]'s SemiBold at `size`: the About photo's caption strip
+/// (`ui::about`), which scales with the frame.
+pub(crate) fn push_title_at(ui: &Ui, size: f32) -> dear_imgui_rs::FontStackToken<'_> {
+    ui.push_font_with_size(TITLE_FONT.with(Cell::get), size)
+}
+
+/// Push the Medium font while the token lives: an active tab's label, as
+/// the document tabs'. `None`, and the current font, before [`load_fonts`].
+pub(crate) fn push_medium(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
+    MEDIUM_FONT.with(Cell::get).map(|f| ui.push_font(f))
+}
+
+/// Push the bold font (SemiBold 13) while the token lives.
+pub(crate) fn push_bold(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
+    BOLD_FONT.with(Cell::get).map(|f| ui.push_font(f))
+}
+
+/// Push the caption font (12) while the token lives.
+pub(crate) fn push_caption(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
+    CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f))
 }
 
 /// [`panel_body_above`] for a list of rows `row_h` apart: its height is
@@ -3359,15 +4845,21 @@ pub(crate) fn dialog_surface<'ui>(
     // ImGui reads window rounding and border (not the popup settings)
     // for modals. The title uses frame padding and the font at Begin.
     let regular = ui.current_font();
-    let _title = ui.push_font_with_size(BOLD_FONT.with(Cell::get), TITLE_SIZE);
+    let _title = ui.push_font_with_size(BOLD_FONT.with(Cell::get), PANE_TITLE_SIZE);
     let _bar = ui.push_style_color(StyleColor::TitleBg, CHROME);
     let _active = ui.push_style_color(StyleColor::TitleBgActive, CHROME);
     let _edge = ui.push_style_color(StyleColor::Border, RULE_STRONG);
     let _radius = ui.push_style_var(StyleVar::WindowRounding(POPUP_R));
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(1.0));
     let _inset = ui.push_style_var(StyleVar::WindowPadding(DIALOG_PADDING));
-    let _header = ui.push_style_var(StyleVar::FramePadding([DIALOG_PADDING[0], (DIALOG_HEADER_H - TITLE_SIZE) * 0.5]));
-    let popup = ui.begin_modal_popup_config(id).flags(flags | WindowFlags::NO_SAVED_SETTINGS);
+    let _header = ui.push_style_var(StyleVar::FramePadding([DIALOG_PADDING[0], (DIALOG_HEADER_H - PANE_TITLE_SIZE) * 0.5]));
+    // Centred on the main window every frame and never dragged
+    // (docs/apps/studio/design-standards.md, "Views are anchored").
+    if ui.is_popup_open(id) {
+        #[cfg(feature = "native")]
+        crate::ui::controls::anchored::centre_next_dialog(ui);
+    }
+    let popup = ui.begin_modal_popup_config(id).flags(flags | WindowFlags::NO_SAVED_SETTINGS | WindowFlags::NO_MOVE);
     let _modal = match open {
         Some(open) => popup.opened(open),
         None => popup,
@@ -3384,13 +4876,13 @@ pub(crate) fn dialog_surface<'ui>(
     })
 }
 
-/// The popup look pushed while it lives: the popup fill, the strong
-/// border, rounding `POPUP_R` and the popup padding. Push it around a popup's
+/// The popup look pushed while it lives: the overlay fill, the overlay
+/// border ([`CONTROL_BORDER_HOVER`]), rounding `POPUP_R` and the popup padding. Push it around a popup's
 /// or a tooltip's Begin (the border colour is the controls' too, so not
 /// around their rows).
 pub fn popup_style(ui: &Ui) -> impl Drop + '_ {
     push_colour(StyleColor::PopupBg, POPUP);
-    push_colour(StyleColor::Border, RULE_STRONG);
+    push_colour(StyleColor::Border, CONTROL_BORDER_HOVER);
     push_padding(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, POPUP_PADDING);
     // SAFETY: on the UI thread's context; popped by `PopupStyle`'s drop.
     unsafe {
@@ -3410,8 +4902,53 @@ pub fn popup_padding(ui: &Ui) -> impl Drop + '_ {
 
 /// How many 1 pt rings a floating surface's shadow has, and the first
 /// ring's opacity (each further ring fades).
-const SHADOW_RINGS: usize = 6;
-const SHADOW_ALPHA: f32 = 0.22;
+const SHADOW_RINGS: usize = 10;
+const SHADOW_ALPHA: f32 = 0.30;
+
+/// The focus stroke of the text field being typed in, in whichever window
+/// holds it: every `input_text` gets the search box's outline
+/// ([`focus_ring`]) for as long as it has the keys, steady between the
+/// caret's blinks and painted inside its frame, so focus moves neither its
+/// width nor its text. Call once after the frame's last window has ended
+/// (`ui::Studio::frame`), as [`float_shadows`].
+pub fn active_field_ring() {
+    use dear_imgui_rs::sys;
+    // SAFETY: as `float_shadows`: reads the UI thread's context after every
+    // window of the frame has ended and appends to the live draw list of
+    // the active field's window before the frame is rendered; the clip
+    // push is popped in turn.
+    unsafe {
+        let ctx = sys::igGetCurrentContext();
+        if ctx.is_null() {
+            return;
+        }
+        let g = &*ctx;
+        let w = g.ActiveIdWindow;
+        // A text field has the keys: the active item is the one the text
+        // state edits, and activating it made it the nav item, whose rect
+        // (kept each frame) is its frame.
+        if g.ActiveId == 0 || g.InputTextState.ID != g.ActiveId || g.NavId != g.ActiveId {
+            return;
+        }
+        if w.is_null() || !(*w).Active || (*w).Hidden || (*w).DrawList.is_null() {
+            return;
+        }
+        let layer = g.NavLayer.clamp(0, 1) as usize;
+        let (r, off) = ((*w).NavRectRel[layer], (*w).DC.CursorStartPos);
+        let inset = FOCUS_RING_W * 0.5;
+        let a = [r.Min.x + off.x + inset, r.Min.y + off.y + inset];
+        let b = [r.Max.x + off.x - inset, r.Max.y + off.y - inset];
+        if b[0] <= a[0] || b[1] <= a[1] {
+            return;
+        }
+        // The menu bar's layer lies outside the inner clip.
+        let clip = if layer == 0 { (*w).InnerClipRect } else { (*w).OuterRectClipped };
+        let dl = Paint((*w).DrawList);
+        sys::ImDrawList_PushClipRect(dl.0, clip.Min, clip.Max, false);
+        dl.add_rect(a, b, ACCENT).rounding(CONTROL_R).thickness(FOCUS_RING_W).build();
+        sys::ImDrawList_PopClipRect(dl.0);
+    }
+}
 
 /// Draw a soft shadow round every popup, menu, combo list, context menu
 /// and tooltip shown this frame, so each reads as a surface floating over
@@ -3450,11 +4987,89 @@ pub fn float_shadows() {
             for ring in 1..=SHADOW_RINGS {
                 let r = ring as f32;
                 let alpha = SHADOW_ALPHA * (1.0 - (r - 1.0) / SHADOW_RINGS as f32);
-                dl.add_rect([a[0] - r + 0.5, a[1] - r * 0.5 + 0.5], [b[0] + r - 0.5, b[1] + r * 1.5 - 0.5], faded(SHADOW, alpha))
+                dl.add_rect([a[0] - r + 0.5, a[1] - r * 0.5 + 0.5], [b[0] + r - 0.5, b[1] + r * 2.0 - 0.5], faded(SHADOW, alpha))
                     .rounding(rounding + r)
                     .build();
             }
             sys::ImDrawList_PopClipRect(dl.0);
+        }
+    }
+}
+
+/// A tooltip shown again this soon after the last one went (seconds)
+/// swaps in at once: moving along a row of tools reads each one's tip with
+/// no second wait and no second fade.
+pub const TOOLTIP_SWAP: f64 = 0.3;
+
+/// How long a hover waits before its tooltip opens (seconds).
+pub const TOOLTIP_DELAY: f32 = 0.4;
+
+thread_local! {
+    /// The ImGui time a tooltip was last on screen ([`fade_floating`]).
+    static TIP_SHOWN: Cell<Option<f64>> = const { Cell::new(None) };
+}
+
+/// Fade every popup and tooltip in as it opens: its vertices' alpha from 0
+/// to 1 over [`ANIM_POPUP`], a popup (not a tooltip) also rising the last
+/// [`ANIM_POPUP_RISE`] points into place. Keyed by the window's id, from
+/// its first shown frame (an auto-sized popup's hidden measuring frame is
+/// not drawn, so the fade starts where it lands). A tooltip within
+/// [`TOOLTIP_SWAP`] of the last shows at once. Called after
+/// [`float_shadows`], so the shadow fades with its surface.
+pub fn fade_floating() {
+    use dear_imgui_rs::sys;
+    let floating = sys::ImGuiWindowFlags_Tooltip | sys::ImGuiWindowFlags_Popup;
+    // SAFETY: reads the UI thread's context after every window of the
+    // frame has ended, and rewrites the alpha and height of vertices and
+    // clip rects already in those windows' draw lists, before the frame is
+    // rendered; nothing is added or removed.
+    unsafe {
+        let ctx = sys::igGetCurrentContext();
+        if ctx.is_null() {
+            return;
+        }
+        let now = (*ctx).Time;
+        let recent = TIP_SHOWN.with(Cell::get).is_some_and(|at| now - at < TOOLTIP_SWAP);
+        let list = &(*ctx).Windows;
+        let mut tip_up = false;
+        for i in 0..list.Size.max(0) as usize {
+            let w = *list.Data.add(i);
+            if w.is_null() || !(*w).Active || (*w).Hidden || (*w).DrawList.is_null() {
+                continue;
+            }
+            let flags = (*w).Flags;
+            let child = flags & sys::ImGuiWindowFlags_ChildWindow != 0 && flags & sys::ImGuiWindowFlags_ChildMenu == 0;
+            if flags & floating == 0 || child {
+                continue;
+            }
+            let tooltip = flags & sys::ImGuiWindowFlags_Tooltip != 0;
+            tip_up |= tooltip;
+            let rise = if tooltip && recent { 0.0 } else { ANIM_POPUP };
+            let t = motion::fade_ui_current((*w).ID, rise);
+            if t >= 1.0 {
+                continue;
+            }
+            let ease = 1.0 - (1.0 - t).powi(3);
+            let dy = if tooltip { 0.0 } else { (ANIM_POPUP_RISE * (1.0 - ease)).round() };
+            let dl = (*w).DrawList;
+            let vtx = &mut (*dl).VtxBuffer;
+            for k in 0..vtx.Size.max(0) as usize {
+                let v = &mut *vtx.Data.add(k);
+                let a = ((v.col >> 24) as f32 * t).round() as u32;
+                v.col = (v.col & 0x00FF_FFFF) | (a.min(255) << 24);
+                v.pos.y += dy;
+            }
+            if dy != 0.0 {
+                let cmds = &mut (*dl).CmdBuffer;
+                for k in 0..cmds.Size.max(0) as usize {
+                    let c = &mut *cmds.Data.add(k);
+                    c.ClipRect.y += dy;
+                    c.ClipRect.w += dy;
+                }
+            }
+        }
+        if tip_up {
+            TIP_SHOWN.with(|c| c.set(Some(now)));
         }
     }
 }
@@ -3469,6 +5084,7 @@ impl Drop for PopupStyle<'_> {
     }
 }
 
+pub mod motion;
 #[cfg(feature = "native")]
 pub mod type_glyph;
 
@@ -3540,9 +5156,24 @@ pub mod icon {
     pub const POINTER: &str = "\u{e1c3}";
     pub const BINARY: &str = "\u{e1f2}";
     pub const DIFF: &str = "\u{e30c}";
+    pub const BOOKMARK: &str = "\u{e060}";
+    /// Lucide's bookmark-plus: mark the selection.
+    pub const BOOKMARK_PLUS: &str = "\u{e27d}";
     pub const SCROLL: &str = "\u{e2ed}";
     pub const TERMINAL: &str = "\u{e181}";
-
+    // The destinations of the document strip and the World rail, one
+    // silhouette each (docs/apps/studio/design-standards.md, the Homes row).
+    pub const CLAPPERBOARD: &str = "\u{e29b}";
+    pub const GLASSES: &str = "\u{e20d}";
+    /// Lucide's gamepad-2.
+    pub const GAMEPAD: &str = "\u{e0df}";
+    pub const GAUGE: &str = "\u{e1bf}";
+    pub const BOXES: &str = "\u{e2d0}";
+    pub const MONITOR_SMARTPHONE: &str = "\u{e3a2}";
+    pub const FILM: &str = "\u{e0d0}";
+    pub const LANGUAGES: &str = "\u{e0fe}";
+    /// Lucide's type (a letterform).
+    pub const TYPE: &str = "\u{e198}";
 
 }
 
@@ -3571,6 +5202,24 @@ mod tests {
     use super::*;
     use scenario_edit::{BlockKind, layers::LayerId};
 
+    /// A number box reads what is typed (decimal, or hex after `0x`),
+    /// steps by one or ten with Shift, and scrubs from where the drag
+    /// began, in whole steps for a whole number.
+    #[test]
+    fn a_number_box_types_steps_and_scrubs() {
+        assert_eq!(parse_number(" 2.75 "), Some(2.75));
+        assert_eq!(parse_number("-3"), Some(-3.0));
+        assert_eq!(parse_number("0x1F"), Some(31.0));
+        assert_eq!(parse_number("Mixed"), None);
+        assert_eq!(parse_number("inf"), None);
+        assert_eq!((number_step(true, false), number_step(false, false)), (1.0, -1.0));
+        assert_eq!((number_step(true, true), number_step(false, true)), (10.0, -10.0));
+        assert_eq!(scrub_value(5.0, 12.0, 0.2, true), 7.0);
+        assert_eq!(scrub_value(5.0, -12.0, 0.2, true), 3.0);
+        // The speed is an f32 (Dear ImGui's drag speed): 0.01 is f32-near.
+        assert!((scrub_value(1.0, 10.0, 0.01, false) - 1.1).abs() < 1e-6);
+    }
+
     #[test]
     fn counts_over_9999_are_grouped_and_ids_are_hidden() {
         assert_eq!(thousands(0), "0");
@@ -3586,10 +5235,16 @@ mod tests {
     fn the_clear_matches_the_panes_bg() {
         let [r, _, _, a] = clear_colour(false);
         assert!((r - f64::from(BG[0])).abs() < 1e-6 && a == 1.0);
-        // On an sRGB target the exact sRGB decode the renderer uses.
-        let [r, ..] = clear_colour(true);
-        let v = f64::from(BG[0]);
-        assert!((r - ((v + 0.055) / 1.055).powf(2.4)).abs() < 1e-9);
+        // On an sRGB target the exact sRGB decode the renderer uses: its
+        // linear segment at or below 0.04045, where the dark background
+        // sits (8 / 255), and the power curve above it.
+        let decode = |v: f64| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        let [r, g, b, _] = clear_colour(true);
+        for (got, v) in [(r, BG[0]), (g, BG[1]), (b, BG[2])] {
+            assert!((got - decode(f64::from(v))).abs() < 1e-9, "{got} for {v}");
+        }
+        assert!(f64::from(BG[0]) <= 0.04045, "the background is in the linear segment");
+        assert!((decode(0.5) - 0.214_041).abs() < 1e-6, "the power curve");
     }
 
     /// Dear ImGui's renderer blends in linear light, so a translucent
@@ -3600,30 +5255,67 @@ mod tests {
         let fills = [
             ("SELECT", SELECT), ("HOVER", HOVER), ("PRESS", PRESS),
             ("CONTROL_BORDER", CONTROL_BORDER), ("CONTROL_BORDER_RAISED", CONTROL_BORDER_RAISED),
-            ("BOX_HOVER", BOX_HOVER), ("RULE", RULE),
+            ("BOX_HOVER", BOX_HOVER), ("RULE", RULE), ("LINE_SOFT", LINE_SOFT),
             ("RULE_STRONG", RULE_STRONG), ("FOLD_HOVER", FOLD_HOVER), ("SELECT_HOVER", SELECT_HOVER),
+            ("FILTER_MARK", FILTER_MARK), ("ACCENT_SOFT", ACCENT_SOFT),
             ("OK_SOFT", OK_SOFT), ("WARN_SOFT", WARN_SOFT), ("ERROR_SOFT", ERROR_SOFT),
-            ("INFO_SOFT", INFO_SOFT),
+            ("INFO_SOFT", INFO_SOFT), ("ACTIVITY_SOFT", ACTIVITY_SOFT),
+            ("CARD_HEAD", CARD_HEAD), ("CARD_LIGHT", CARD_LIGHT), ("WELL_HOVER", WELL_HOVER),
+            ("BYTES_NUMBER cell", bytes_cell(BYTES_NUMBER)),
         ];
         for (name, c) in fills {
             assert_eq!(c[3], 1.0, "{name} is translucent");
+        }
+        for s in [Surface::Chrome, Surface::Sidebar, Surface::Canvas, Surface::Card, Surface::Overlay] {
+            for c in [s.fill(), s.hover(), s.press(), s.stripe()] {
+                assert_eq!(c[3], 1.0, "{s:?}");
+            }
         }
         for (c, v) in style_colours() {
             assert!(v[3] == 1.0 || v[3] == 0.0 || c == StyleColor::ModalWindowDimBg, "{c:?} has alpha {}", v[3]);
         }
     }
 
-    /// The canvas is one surface with the bars; wells sit between it and
-    /// the pane in value but are only drawn inside a pane.
+    /// Surfaces get lighter toward the content, bars darkest and raised
+    /// controls lightest; wells cut back down below everything but the clear.
     #[test]
     fn surfaces_step_from_dark_to_light() {
         let lum = |c: [f32; 4]| c[0] + c[1] + c[2];
-        assert_eq!(CHROME, BG);
-        assert_eq!(BAR_BG, BG);
-        let order = [BG, INPUT, PANEL, POPUP, RAISED, RAISED_HOVER];
+        assert_eq!(BAR_BG, CHROME);
+        assert_eq!(HEADER, SIDEBAR);
+        let order = [BG, WELL, CHROME, SIDEBAR, CANVAS, CARD, OVERLAY, CONTROL, CONTROL_HOVER];
         for pair in order.windows(2) {
             assert!(lum(pair[0]) < lum(pair[1]), "{pair:?}");
         }
+        // Each step tells two regions apart before their line does.
+        for (a, b, min) in [(CHROME, SIDEBAR, 1.06), (SIDEBAR, CANVAS, 1.08), (CANVAS, CARD, 1.15), (WELL, CANVAS, 1.2)] {
+            assert!(contrast(a, b) >= min, "{a:?} to {b:?}: {:.2}", contrast(a, b));
+        }
+        // Lines step up in strength.
+        for pair in [LINE_SOFT, RULE, RULE_STRONG, CONTROL_BORDER_HOVER].windows(2) {
+            assert!(lum(pair[0]) < lum(pair[1]), "{pair:?}");
+        }
+    }
+
+    /// On every surface a row is lighter under the pointer than at rest and
+    /// a press sits between the two; the guard sets the surface and puts it
+    /// back.
+    #[test]
+    fn each_surface_has_its_hover_press_and_stripe() {
+        let lum = |c: [f32; 4]| c[0] + c[1] + c[2];
+        for s in [Surface::Chrome, Surface::Sidebar, Surface::Canvas, Surface::Card, Surface::Overlay] {
+            assert!(lum(s.fill()) < lum(s.press()) && lum(s.press()) < lum(s.hover()), "{s:?}");
+            assert!(lum(s.stripe()) >= lum(s.fill()) && lum(s.stripe()) < lum(s.hover()), "{s:?}");
+        }
+        assert_eq!((HOVER, PRESS), (Surface::Canvas.hover(), Surface::Canvas.press()));
+        assert_eq!(bytes(Surface::Card.hover()), bytes(CARD_LIGHT));
+        assert_eq!(current_surface(), Surface::Canvas);
+        // The guard needs no frame: it only swaps the thread-local.
+        let restore = SurfaceGuard { prev: SURFACE.with(|c| c.replace(Surface::Sidebar)) };
+        assert_eq!(control_fill(false, true, false), Surface::Sidebar.hover());
+        assert_eq!(control_fill(true, true, false), SELECT_HOVER, "selection is the same everywhere");
+        drop(restore);
+        assert_eq!(current_surface(), Surface::Canvas);
     }
 
     /// Every control is lighter under the pointer than at rest and darker
@@ -3631,7 +5323,7 @@ mod tests {
     #[test]
     fn a_press_is_darker_than_its_hover() {
         let lum = |c: [f32; 4]| c[0] + c[1] + c[2];
-        for face in [Face::Bare, Face::Raised, Face::Primary, Face::Well] {
+        for face in [Face::Bare, Face::Raised, Face::Primary, Face::Well, Face::Field] {
             for selected in [false, true] {
                 let fill = |hovered, held| face_colours(face, Press { selected, hovered, held }).0.unwrap_or(FLAT_BUTTON);
                 let (rest, hover, held) = (fill(false, false), fill(true, false), fill(true, true));
@@ -3645,6 +5337,9 @@ mod tests {
             assert!(lum(border(false)) < lum(border(true)), "{face:?}");
         }
         assert_eq!(face_colours(Face::Bare, Press::default()), (None, None));
+        // A quiet value: the fill alone at rest, its border under the pointer.
+        assert_eq!(face_colours(Face::Field, Press::default()), (Some(INPUT), None));
+        assert!(face_colours(Face::Field, Press { hovered: true, ..Press::default() }).1.is_some());
     }
 
     fn bytes(c: [f32; 4]) -> [i32; 3] {
@@ -3664,74 +5359,135 @@ mod tests {
         (x.max(y) + 0.05) / (x.min(y) + 0.05)
     }
 
-    /// Small labels and the interaction accent stay readable as the surface lifts.
+    /// Text and the state colours stay AA where they are read
+    /// (docs/apps/studio/design-standards.md, "Colour").
     #[test]
     fn palette_contrast() {
-        for (name, c, min) in [("TEXT", TEXT, 12.0), ("DIM", DIM, 6.0), ("FAINT", FAINT, 3.5)] {
-            let r = contrast(c, PANEL);
-            assert!(r >= min, "{name} is {r:.2} on PANEL, under {min}");
-        }
-        for (name, c) in [("ACCENT", ACCENT), ("OK", OK), ("WARN", WARN), ("ERROR", ERROR), ("INFO", INFO)] {
-            for (surface, s) in [("PANEL", PANEL), ("POPUP", POPUP)] {
+        let surfaces = [CHROME, SIDEBAR, CANVAS, CARD, WELL];
+        for (name, c, min) in [("TEXT", TEXT, 11.0), ("DIM", DIM, 6.0), ("FAINT", FAINT, 4.5)] {
+            for s in surfaces {
                 let r = contrast(c, s);
-                assert!(r >= 5.0, "{name} is {r:.2} on {surface}, under 5");
+                assert!(r >= min, "{name} is {r:.2} on {s:?}, under {min}");
             }
         }
-        for colour in [DIM, TEXT, ACCENT] {
-            for fill in [BG, PANEL, HOVER, PRESS, SELECT, SELECT_HOVER, SELECT_PRESS, RAISED_PRESS, RAISED_HOVER] {
+        // Meta on an overlay or a raised control is DIM, FAINT being under 4.5 there.
+        for s in [OVERLAY, CONTROL, CONTROL_HOVER] {
+            assert!(contrast(DIM, s) >= 4.5, "DIM on {s:?}");
+        }
+        for (name, c) in [("ACCENT", ACCENT), ("OK", OK), ("WARN", WARN), ("ERROR", ERROR), ("INFO", INFO), ("ACTIVITY", ACTIVITY)] {
+            for s in [CHROME, SIDEBAR, CANVAS, CARD] {
+                let r = contrast(c, s);
+                assert!(r >= 4.5, "{name} is {r:.2} on {s:?}");
+            }
+        }
+        // Accent text on an overlay and on selection is the bright one.
+        for s in [OVERLAY, SELECT, SELECT_PRESS] {
+            assert!(contrast(ACCENT_BRIGHT, s) >= 5.0, "ACCENT_BRIGHT on {s:?}");
+        }
+        for colour in [DIM, TEXT] {
+            for fill in [BG, CANVAS, HOVER, PRESS, SELECT, SELECT_HOVER, SELECT_PRESS, RAISED_PRESS, RAISED_HOVER, POPUP_HOVER] {
                 assert!(contrast(colour, fill) >= 4.5, "{colour:?} on {fill:?}");
             }
         }
+        // Text on any soft fill is TEXT.
+        for soft in [OK_SOFT, WARN_SOFT, ERROR_SOFT, INFO_SOFT, ACTIVITY_SOFT, ACCENT_SOFT] {
+            assert!(contrast(TEXT, soft) >= 9.0, "{soft:?}");
+        }
+        // The bytes inks are AA on the well, their cells keep TEXT digits.
+        for ink in [BYTES_NUMBER, BYTES_CHOICE, BYTES_TEXT, BYTES_REFERENCE, BYTES_POINTER, BYTES_PAYLOAD, BYTES_PAD, BYTES_UNKNOWN] {
+            assert!(contrast(ink, WELL) >= 4.5, "{ink:?} on WELL");
+            assert!(contrast(TEXT, bytes_cell(ink)) >= 7.0, "TEXT on {ink:?}'s cell");
+        }
     }
 
+    /// The pre-mixed tints are the spec's (display sRGB, 32 % on the well).
     #[test]
-    fn working_surfaces_and_secondary_controls_stay_neutral() {
-        let neutrals = [
-            ("PANEL", PANEL), ("INPUT", INPUT), ("RAISED", RAISED),
-            ("RAISED_HOVER", RAISED_HOVER), ("RAISED_PRESS", RAISED_PRESS),
-            ("RULE", RULE), ("RULE_STRONG", RULE_STRONG), ("CONTROL_BORDER", CONTROL_BORDER),
-            ("BOX_HOVER", BOX_HOVER), ("TEXT", TEXT), ("DIM", DIM), ("FAINT", FAINT),
-            ("HOVER", HOVER), ("PRESS", PRESS), ("CONTROL_BORDER_HOVER", CONTROL_BORDER_HOVER),
-            ("VIEWPORT_BG", VIEWPORT_BG), ("SHADOW", SHADOW),
-            ("SCRIM", SCRIM), ("MODAL_DIM", MODAL_DIM),
-        ];
-        for (name, c) in neutrals {
+    fn a_bytes_cell_is_its_ink_on_the_well() {
+        for (ink, cell) in [
+            (BYTES_NUMBER, [38, 57, 84]),
+            (BYTES_CHOICE, [59, 48, 84]),
+            (BYTES_TEXT, [37, 70, 57]),
+            (BYTES_REFERENCE, [82, 58, 39]),
+            (BYTES_POINTER, [78, 44, 53]),
+            (BYTES_PAYLOAD, [48, 68, 75]),
+            (BYTES_PAD, [46, 50, 57]),
+            (BYTES_UNKNOWN, [70, 70, 43]),
+        ] {
+            let got = bytes(bytes_cell(ink));
+            for i in 0..3 {
+                assert!((got[i] - cell[i]).abs() <= 1, "{ink:?}: {got:?} not {cell:?}");
+            }
+        }
+    }
+
+    /// Surfaces are blue slate: blue the strongest channel, red the weakest.
+    #[test]
+    fn surfaces_and_lines_are_blue_slate() {
+        for (name, c) in [
+            ("BG", BG), ("CHROME", CHROME), ("SIDEBAR", SIDEBAR), ("CANVAS", CANVAS), ("CARD", CARD),
+            ("CARD_HEAD", CARD_HEAD), ("WELL", WELL), ("OVERLAY", OVERLAY), ("CONTROL", CONTROL),
+            ("LINE_SOFT", LINE_SOFT), ("RULE", RULE), ("RULE_STRONG", RULE_STRONG),
+            ("CONTROL_BORDER_HOVER", CONTROL_BORDER_HOVER), ("TEXT", TEXT), ("DIM", DIM), ("FAINT", FAINT),
+            ("HOVER", HOVER), ("PRESS", PRESS), ("VIEWPORT_BG", VIEWPORT_BG),
+        ] {
             let [r, g, b] = bytes(c);
-            assert_eq!([r, g, b], [r; 3], "{name} must be neutral");
+            assert!(r < g && g < b, "{name} {:?} is not blue slate", [r, g, b]);
         }
     }
 
     #[test]
-    fn primary_actions_are_distinct_and_legible_on_every_surface() {
+    fn primary_actions_are_violet_and_legible() {
         for fill in [PRIMARY, PRIMARY_HOVER, PRIMARY_PRESS] {
-            assert!(contrast(TEXT, fill) >= 4.5);
+            assert!(contrast(button_ink(ButtonKind::Primary, false, false), fill) >= 4.5);
             let [r, g, b] = bytes(fill);
-            assert!(r < g && g < b && b - r > 64);
+            assert!(g < r && r < b && b - g > 100, "{fill:?} is not violet");
         }
-        assert!(contrast(PRIMARY, PANEL) > 2.0);
+        // PRIMARY is under 3:1 on the canvas, so its ACCENT border carries the edge.
+        assert!(contrast(PRIMARY, CANVAS) > 2.5);
+        assert!(contrast(ACCENT, CANVAS) >= 5.0);
+        assert_eq!(face_colours(Face::Primary, Press::default()).1, Some(ACCENT));
         assert!(contrast(POPUP, CHROME) > 1.25);
     }
 
     #[test]
-    fn persistent_selection_is_distinct_from_neutral_hover() {
+    fn persistent_selection_is_violet_and_apart_from_hover() {
         for fill in [SELECT, SELECT_HOVER, SELECT_PRESS] {
             let [r, g, b] = bytes(fill);
-            assert!(r < g && g < b && b - r >= 24);
-            assert!(contrast(ACCENT, fill) >= 4.5);
+            assert!(g <= r && r < b && b - r >= 30, "{fill:?}");
+            // The 2 pt bar is a line: 3:1.
+            assert!(contrast(ACCENT, fill) >= 3.0);
         }
     }
 
+    /// The eased faces land on each state's own colours at the ends of
+    /// their eases: rest, hovered, held.
     #[test]
-    fn tab_titles_brighten_on_selection_hover_or_press() {
-        assert_eq!(tab_ink(false, false, false), DIM);
-        assert_eq!(tab_ink(true, false, false), TEXT);
-        assert_eq!(tab_ink(false, true, false), TEXT);
-        assert_eq!(tab_ink(false, false, true), TEXT);
+    fn eased_faces_meet_their_states_at_the_ends() {
+        let near = |a: Option<[f32; 4]>, b: Option<[f32; 4]>| match (a, b) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5),
+            _ => false,
+        };
+        for face in [Face::Bare, Face::Raised, Face::Primary, Face::Well, Face::Field] {
+            for selected in [false, true] {
+                for (h, p, hovered, held) in [(0.0, 0.0, false, false), (1.0, 0.0, true, false), (1.0, 1.0, true, true)] {
+                    let (fill, border) = eased_face(face, selected, h, p);
+                    let (want_fill, want_border) = face_colours(face, Press { selected, hovered, held });
+                    assert!(near(fill, want_fill), "{face:?} selected {selected} h {h} p {p}: {fill:?} vs {want_fill:?}");
+                    assert!(near(border, want_border), "{face:?} border at h {h} p {p}");
+                }
+            }
+        }
+        // Half way from a clear rest the hover fill is the hover colour at
+        // half alpha, not a darker colour.
+        let (fill, _) = eased_face(Face::Bare, false, 0.5, 0.0);
+        let hover = face_colours(Face::Bare, Press { hovered: true, ..Press::default() }).0.unwrap();
+        assert!(near(fill, Some([hover[0], hover[1], hover[2], hover[3] * 0.5])));
     }
 
     #[test]
-    fn command_surfaces_stay_neutral_until_selected() {
-        assert_eq!(bytes(ACCENT), [150, 188, 242]);
+    fn command_surfaces_stay_clear_until_selected() {
+        assert_eq!(bytes(ACCENT), [155, 138, 255]);
         assert!(contrast(BG, ACCENT) >= 7.0);
         for (hovered, held, normal, selected) in [
             (false, false, FLAT_BUTTON, SELECT),
@@ -3739,7 +5495,7 @@ mod tests {
             (true, true, PRESS, SELECT_PRESS),
         ] {
             assert_eq!(control_fill(false, hovered, held), normal);
-            assert_eq!(button_ink(ButtonKind::Primary, hovered, held), TEXT);
+            assert_eq!(button_ink(ButtonKind::Primary, hovered, held), PRIMARY_INK);
             assert_eq!(control_fill(true, hovered, held), selected);
         }
     }
@@ -3759,12 +5515,11 @@ mod tests {
         assert_eq!(STRIP_INSET_Y, 4.0);
     }
 
-    /// Pane boundaries remain visible on the canvas.
+    /// The canvas stands off the clear by more than a pane's own step.
     #[test]
     fn pane_stands_off_the_canvas() {
-        let ([pr, pg, pb], [br, bg, bb]) = (bytes(PANEL), bytes(BG));
-        // The canvas has a cool tint, the content surface is neutral.
-        assert_eq!([pr - br, pg - bg, pb - bb], [17, 14, 9]);
+        let ([pr, pg, pb], [br, bg, bb]) = (bytes(CANVAS), bytes(BG));
+        assert_eq!([pr - br, pg - bg, pb - bb], [21, 25, 31]);
     }
 
     /// Every primitive draws in a real frame without a draw-list or scope
@@ -3976,10 +5731,17 @@ mod icon_glyph_tests {
             "UI screens", "New from this", "No scenario open", "Saving to scratch", "No game running",
             "Reading the disc", "3 of 30 maps", "11 unnamed fields", "15,021 triangles",
             "Check for problems", "Open a scenario\u{2026}", "This package\u{2019}s file is missing",
-            "Find it\u{2026}", "Welcome to Studio", "My maps \u{b7} block-out", "Dec 4",
+            "Find it\u{2026}", "Welcome to ick", "My maps \u{b7} block-out", "Dec 4",
             "Try \u{201c}Block out a courtyard and play it\u{201d}.", "Building Courtyard 42%",
+            // The key marks of a shortcut (Cmd, Option, Shift, Control, Return).
+            "\u{2318}F finds a field", "\u{2325}\u{21e7}\u{2303}\u{21a9}\u{232b}\u{23ce}",
         ] {
             assert!(missing_glyphs(label).is_empty(), "{label}: {:?}", missing_glyphs(label));
+        }
+        // Every key the tag page writes (`ui::tags::keys`), on its words.
+        for key in crate::ui::tags::keys::TAG_PAGE {
+            let tip = crate::ui::tags::keys::tip(key.words, key.id);
+            assert!(missing_glyphs(&tip).is_empty(), "{tip}: {:?}", missing_glyphs(&tip));
         }
     }
 }
@@ -4130,8 +5892,8 @@ pub mod model_canvas {
 }
 
 /// The texture editor's transparency checker (`ui::textures`).
-pub const CHECKER_DARK: [f32; 4] = [0.16, 0.16, 0.16, 1.0];
-pub const CHECKER_LIGHT: [f32; 4] = [0.24, 0.24, 0.24, 1.0];
+pub const CHECKER_DARK: [f32; 4] = CANVAS;
+pub const CHECKER_LIGHT: [f32; 4] = CARD_HEAD;
 /// The texture editor's pixel grid (`ui::textures`).
 pub const PIXEL_GRID: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
 /// The texture editor's tiled-view seams (`ui::textures`).
@@ -4142,9 +5904,9 @@ pub const TILE_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.35];
 pub mod tool_glyph;
 
 /// A value bar's fill at rest, under the pointer and while dragged.
-pub const VALUE_FILL: [f32; 4] = grey(62);
-pub const VALUE_FILL_HOVER: [f32; 4] = grey(74);
-pub const VALUE_FILL_DRAG: [f32; 4] = rgba(150, 188, 242, 0.42);
+pub const VALUE_FILL: [f32; 4] = PRIMARY;
+pub const VALUE_FILL_HOVER: [f32; 4] = PRIMARY_HOVER;
+pub const VALUE_FILL_DRAG: [f32; 4] = ACCENT;
 
 /// Geometry kinds: one look each wherever geometry is hovered, selected
 /// or edited (the outline, the face highlight, the badge and the label).
@@ -4269,11 +6031,81 @@ pub fn hint_number(v: f32, decimals: usize, unit: &str) -> String {
     if unit.is_empty() { format!("{v:.decimals$}") } else { format!("{v:.decimals$} {unit}") }
 }
 
+/// Where a value control's track ends and its number's well begins, in a
+/// control spanning `x0`..`x1`: the well is as wide as the widest number
+/// `bar` can show (its ends and the `number_w` shown now), so the track
+/// does not jitter as the value moves. The track keeps at least half the
+/// control.
+fn value_well_left(ui: &Ui, x0: f32, x1: f32, number_w: f32, bar: Option<&ValueBar<'_>>) -> f32 {
+    let widest = bar.map_or(number_w, |b| {
+        [b.lo, b.hi].iter().map(|&e| ui.calc_text_size(hint_number(e, b.decimals, b.unit))[0]).fold(number_w, f32::max)
+    });
+    value_track_end(x0, x1, widest)
+}
+
+/// The end of a value control's track before a well for a number
+/// `widest` points wide, padded 6 points each side; at least half way.
+fn value_track_end(x0: f32, x1: f32, widest: f32) -> f32 {
+    (x1 - widest - 12.0).max(x0 + (x1 - x0) * 0.5).round()
+}
+
+/// A slider `width` wide with its value beside the track rather than on
+/// it: the track and thumb carry no text, the value sits in the text
+/// colour in a fixed well at the right (as wide as `lo` or `hi` shown to
+/// `decimals` places), and the label's visible part follows the well.
+/// A ctrl-click types an exact value. Whether the value changed.
+pub fn slider_f32(ui: &Ui, label: &str, v: &mut f32, lo: f32, hi: f32, decimals: usize, width: f32) -> bool {
+    let id = format!("##{label}");
+    let cid = CString::new(id.as_str()).unwrap_or_default();
+    // SAFETY: hashes the id on the current window's ID stack, as the
+    // slider does, and reads whether that item is a text input.
+    let typing = unsafe { dear_imgui_rs::sys::igTempInputIsActive(dear_imgui_rs::sys::igGetID_Str(cid.as_ptr())) };
+    let widest = [lo, hi, *v].iter().map(|&e| ui.calc_text_size(format!("{e:.decimals$}"))[0]).fold(0.0, f32::max);
+    let gap = space().item_spacing[0];
+    let well_w = widest + 12.0;
+    let track_w = (width - well_w - gap).max(width * 0.5).max(24.0);
+    let format = format!("%.{decimals}f");
+    ui.set_next_item_width(track_w);
+    if !typing {
+        push_colour(StyleColor::Text, HIDDEN_TEXT);
+    }
+    let changed = {
+        let slider = ui.slider_config(id.as_str(), lo, hi);
+        match NumericFormat::new(format.as_str()) {
+            Ok(f) => slider.display_format(f).build(v),
+            Err(_) => slider.build(v),
+        }
+    };
+    if !typing {
+        pop_colours(1);
+    }
+    let [_, y0] = ui.item_rect_min();
+    let h = ui.item_rect_size()[1];
+    ui.same_line_with_spacing(0.0, gap);
+    let [x, _] = ui.cursor_screen_pos();
+    let number = format!("{:.decimals$}", *v);
+    let number_w = ui.calc_text_size(&number)[0];
+    {
+        let dl = paint();
+        dl.add_rect([x, y0], [x + well_w, y0 + h], ink(INPUT)).rounding(CONTROL_R).filled(true).build();
+        dl.add_text([x + well_w - 6.0 - number_w, text_top(ui, y0, h)], ink(TEXT), number);
+    }
+    ui.dummy([well_w, h]);
+    let visible = shown(label);
+    if !visible.is_empty() {
+        ui.same_line_with_spacing(0.0, gap);
+        ui.align_text_to_frame_padding();
+        ui.text(visible);
+    }
+    changed
+}
+
 /// A value set by dragging (design-standards.md, "Visual tools", rule 1):
 /// a bar `width` wide whose fill is the value between `lo` and `hi`, its
 /// short label inside. Drag along it to change the value; the number
-/// shows at the right, faint at rest;
-/// a double-click types an exact value. Whether the value changed.
+/// shows in the text colour in its own well at the right, which the fill
+/// never runs under; a double-click types an exact value. Whether the
+/// value changed.
 pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) -> bool {
     value_bar_shown(ui, id, v, width, bar, None)
 }
@@ -4319,30 +6151,30 @@ pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar
     let [x1, y1] = ui.item_rect_max();
     let dl = paint();
     let fill = if active { VALUE_FILL_DRAG } else if hovered { VALUE_FILL_HOVER } else { VALUE_FILL };
+    // The value is always there: a slider is its label and its number.
+    let number = shown.map_or_else(|| hint_number(*v, bar.decimals, bar.unit), str::to_owned);
+    let number_w = ui.calc_text_size(&number)[0];
+    let track_x1 = value_well_left(ui, x0, x1, number_w, if shown.is_some() { None } else { Some(&bar) });
     let frac = bar_fraction(*v, bar.lo, bar.hi);
-    let right = x0 + 1.0 + (x1 - x0 - 2.0) * frac;
+    let right = x0 + 1.0 + (track_x1 - x0 - 1.0) * frac;
     if right > x0 + 1.5 {
         let _clip = dl.clip([x0, y0], [right, y1]);
         dl.add_rect([x0 + 1.0, y0 + 1.0], [x1 - 1.0, y1 - 1.0], ink(fill)).rounding(CONTROL_R - 1.0).filled(true).build();
+    }
+    if track_x1 < x1 - 1.0 {
+        dl.add_line([track_x1 + 0.5, y0 + 3.0], [track_x1 + 0.5, y1 - 3.0], ink(RULE)).build();
     }
     if active || hovered {
         // The handle: where a drag takes hold.
         dl.add_line([right, y0 + 3.0], [right, y1 - 3.0], ink(if active { ACCENT } else { DIM })).thickness(2.0).build();
     }
     let top = text_top(ui, y0, y1 - y0);
-    let number = shown.map_or_else(|| hint_number(*v, bar.decimals, bar.unit), str::to_owned);
-    let number_w = ui.calc_text_size(&number)[0];
-    let room = x1 - x0 - 12.0;
-    // The value is always there: a slider is its label and its number.
-    let show_number = true;
-    let label_room = if show_number { room - number_w - 6.0 } else { room };
+    let label_room = track_x1 - x0 - 12.0;
     if !bar.label.is_empty() && label_room > 12.0 {
         let text = fit(ui, bar.label, label_room);
         dl.add_text([x0 + 6.0, top], ink(if active || hovered { TEXT } else { DIM }), text);
     }
-    if show_number {
-        dl.add_text([x1 - 6.0 - number_w, top], ink(if active { TEXT } else { FAINT }), number);
-    }
+    dl.add_text([x1 - 6.0 - number_w, top], ink(TEXT), number);
     drop(dl);
     if hovered {
         ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
@@ -4371,7 +6203,7 @@ pub const AXIS_Z: [f32; 4] = [0.4, 0.55, 0.95, 1.0];
 /// The flare editor's dome picture and its schematic stage, and the
 /// light's centre (a point of light, or the image drawn at full colour).
 pub const DOME_SKY: [f32; 4] = [0.03, 0.04, 0.07, 1.0];
-pub const STAGE_BG: [f32; 4] = [0.05, 0.05, 0.06, 1.0];
+pub const STAGE_BG: [f32; 4] = STAGE;
 pub const LIGHT_POINT: [f32; 4] = [1.0, 1.0, 0.9, 1.0];
 pub const IMAGE_FULL: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 
@@ -4381,16 +6213,38 @@ pub const TIMELINE_VIOLET: [f32; 4] = [0.70, 0.60, 0.95, 1.0];
 pub const TIMELINE_TEAL: [f32; 4] = [0.45, 0.82, 0.82, 1.0];
 pub const TIMELINE_LIVE: [f32; 4] = [0.95, 0.30, 0.30, 1.0];
 pub const TIMELINE_INK: [f32; 4] = [0.08, 0.08, 0.09, 1.0];
+/// The cinematic timeline's markers.
+pub const TIMELINE_MARKER: [f32; 4] = [0.96, 0.64, 0.30, 1.0];
 
-/// The bytes view's tone bands behind the bytes, and their legend swatches.
-pub const BYTES_NUMBER: [f32; 4] = [0.36, 0.56, 0.86, 1.0];
-pub const BYTES_CHOICE: [f32; 4] = [0.62, 0.45, 0.85, 1.0];
-pub const BYTES_TEXT: [f32; 4] = [0.35, 0.72, 0.52, 1.0];
-pub const BYTES_REFERENCE: [f32; 4] = [0.90, 0.58, 0.30, 1.0];
-pub const BYTES_POINTER: [f32; 4] = [0.85, 0.40, 0.48, 1.0];
-pub const BYTES_PAYLOAD: [f32; 4] = [0.48, 0.70, 0.74, 1.0];
-pub const BYTES_PAD: [f32; 4] = [0.45, 0.45, 0.45, 1.0];
-pub const BYTES_UNKNOWN: [f32; 4] = [0.75, 0.72, 0.35, 1.0];
+/// The bytes view's eight roles: the legend swatch and a selected cell in
+/// the ink, a cell of the role in [`bytes_cell`] of it. Each ink is 4.5:1 or
+/// more on [`WELL`].
+pub const BYTES_NUMBER: [f32; 4] = rgb(92, 143, 219);
+pub const BYTES_CHOICE: [f32; 4] = rgb(158, 115, 217);
+pub const BYTES_TEXT: [f32; 4] = rgb(89, 184, 133);
+pub const BYTES_REFERENCE: [f32; 4] = rgb(230, 148, 77);
+pub const BYTES_POINTER: [f32; 4] = rgb(217, 102, 121);
+pub const BYTES_PAYLOAD: [f32; 4] = rgb(122, 179, 189);
+pub const BYTES_PAD: [f32; 4] = rgb(116, 124, 136);
+pub const BYTES_UNKNOWN: [f32; 4] = rgb(191, 184, 89);
+
+/// `over` at `alpha` on the opaque `under`, pre-mixed in display sRGB as
+/// the spec's tints are (the renderer would blend a translucent one in
+/// linear light, three times heavier).
+pub const fn premix(over: [f32; 4], under: [f32; 4], alpha: f32) -> [f32; 4] {
+    [
+        under[0] + (over[0] - under[0]) * alpha,
+        under[1] + (over[1] - under[1]) * alpha,
+        under[2] + (over[2] - under[2]) * alpha,
+        1.0,
+    ]
+}
+
+/// A hex cell's tint for a role's ink: the ink at 32 % on [`WELL`], with
+/// [`TEXT`] digits on it.
+pub const fn bytes_cell(ink: [f32; 4]) -> [f32; 4] {
+    premix(ink, WELL, 0.32)
+}
 
 // ---- Canvas colours of the texture and physics editors ----
 
@@ -4435,6 +6289,23 @@ mod visual_tool_tests {
     }
 
     #[test]
+    fn a_key_is_cut_before_its_last_component() {
+        assert_eq!(key_tail("ge_territories_territory_3"), Some(24));
+        assert_eq!(&"ge_territories_territory_3"[24..], "_3");
+        assert_eq!(key_tail("ui.menu.back").map(|i| &"ui.menu.back"[i..]), Some(".back"));
+        assert_eq!(key_tail("name"), None);
+        assert_eq!(key_tail("_lead"), None);
+    }
+
+    #[test]
+    fn a_value_keeps_its_own_well_beside_the_track() {
+        // A 40-point number in a 200-point bar: the track ends 52 short.
+        assert_eq!(value_track_end(0.0, 200.0, 40.0), 148.0);
+        // A narrow bar keeps half its width for the track.
+        assert_eq!(value_track_end(0.0, 60.0, 40.0), 30.0);
+    }
+
+    #[test]
     fn the_sky_runs_night_dawn_noon_dusk_night() {
         assert_eq!(sky::at(0.0), sky::NIGHT);
         assert_eq!(sky::at(0.25), sky::DAWN);
@@ -4450,3 +6321,145 @@ mod visual_tool_tests {
 pub const SKULL_GOLD: [f32; 4] = [0.93, 0.76, 0.32, 1.0];
 /// A silver skull's tier colour.
 pub const SKULL_SILVER: [f32; 4] = [0.78, 0.81, 0.86, 1.0];
+
+// The rule that a disabled control says why, held over the sources.
+#[cfg(test)]
+mod off_tests {
+    use std::path::{Path, PathBuf};
+
+    fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// The code of a line: what comes before a `//` comment.
+    fn code(line: &str) -> &str {
+        line.split("//").next().unwrap_or("")
+    }
+
+    /// The last argument of the call whose `(` ends `head` in `text`.
+    fn last_arg(text: &str) -> String {
+        let (mut depth, mut arg, mut last, mut quoted) = (1usize, String::new(), String::new(), false);
+        let mut chars = text.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' if quoted => {
+                    chars.next();
+                    continue;
+                }
+                '"' => quoted = !quoted,
+                '(' | '[' | '{' if !quoted => depth += 1,
+                ')' | ']' | '}' if !quoted => {
+                    depth -= 1;
+                    if depth == 0 {
+                        let arg = arg.trim();
+                        return if arg.is_empty() { last } else { arg.to_owned() };
+                    }
+                }
+                ',' if !quoted && depth == 1 => {
+                    last = arg.trim().to_owned();
+                    arg.clear();
+                    continue;
+                }
+                _ => {}
+            }
+            arg.push(c);
+        }
+        last
+    }
+
+    /// No control is greyed without a reason: outside `theme.rs`, which
+    /// holds [`super::off`], [`super::menu_item`] and the read-only scope,
+    /// nothing opens a disabled block or draws a menu item that may be
+    /// off, so each goes through the calls that take a `why`.
+    #[test]
+    fn every_disabled_site_says_why() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        sources(&root, &mut files);
+        assert!(files.len() > 100, "the crate's sources are found");
+        let mut bare = Vec::new();
+        for path in files {
+            let rel = path.strip_prefix(&root).unwrap().display().to_string();
+            if rel == "theme.rs" {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let lines: Vec<&str> = text.lines().map(code).collect();
+            let joined = lines.join("\n");
+            for (n, line) in lines.iter().enumerate() {
+                if line.contains("begin_disabled") || line.contains("igBeginDisabled") {
+                    bare.push(format!("{rel}:{}: a disabled block with no reason: use theme::off", n + 1));
+                }
+            }
+            for head in ["menu_item_enabled_selected_no_shortcut(", "menu_item_enabled_selected_with_shortcut("] {
+                for (at, _) in joined.match_indices(head) {
+                    let enabled = last_arg(&joined[at + head.len()..]);
+                    if enabled != "true" {
+                        let n = joined[..at].matches('\n').count() + 1;
+                        bare.push(format!("{rel}:{n}: a menu item off by `{enabled}` with no reason: use theme::menu_item"));
+                    }
+                }
+            }
+        }
+        assert!(bare.is_empty(), "every disabled control says why:\n{}", bare.join("\n"));
+    }
+
+    /// Every menu row is the shared one ([`super::MenuEntry`]: icon, title,
+    /// the table's chord, the off reason) and every right-click menu opens
+    /// beside its item (`controls::context_menu`): nothing outside
+    /// `theme.rs` draws Dear ImGui's own menu items or context popups.
+    #[test]
+    fn every_menu_row_is_the_shared_one() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        sources(&root, &mut files);
+        let mut raw = Vec::new();
+        for path in files {
+            let rel = path.strip_prefix(&root).unwrap().display().to_string();
+            if rel == "theme.rs" {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (n, line) in text.lines().map(code).enumerate() {
+                for call in [
+                    ".menu_item(",
+                    "menu_item_with_shortcut(",
+                    "menu_item_enabled_selected",
+                    "menu_item_toggle(",
+                    "menu_item_config(",
+                    "begin_popup_context_item",
+                ] {
+                    if line.contains(call) {
+                        raw.push(format!("{rel}:{}: {call}: use theme::MenuEntry / controls::context_menu", n + 1));
+                    }
+                }
+            }
+        }
+        assert!(raw.is_empty(), "menus draw the shared row:\n{}", raw.join("\n"));
+    }
+
+    /// The menus write a chord in the Mac's glyphs, modifiers in its order.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn chords_read_as_the_macs_glyphs() {
+        assert_eq!(super::key_glyphs("Cmd+W"), "\u{2318}W");
+        assert_eq!(super::key_glyphs("Alt+Cmd+W"), "\u{2325}\u{2318}W");
+        assert_eq!(super::key_glyphs("Shift+Cmd+T"), "\u{21e7}\u{2318}T");
+        assert_eq!(super::key_glyphs("Del"), "\u{232b}");
+        assert_eq!(super::key_glyphs(""), "");
+    }
+
+    #[test]
+    fn the_scan_reads_a_calls_last_argument() {
+        assert_eq!(last_arg("\"a, (b)\", false, on) {"), "on");
+        assert_eq!(last_arg("label,\n    selected,\n    !a && f(b),\n) {"), "!a && f(b)");
+        assert_eq!(last_arg("x, true)"), "true");
+    }
+}

@@ -884,9 +884,9 @@ fn halo1_pctl_structure_survey() {
 /// becomes, after the event's particles, one particle system per lasting
 /// particle state of each type that draws a sprite: on that state's converted `prt3`, at the
 /// part's location, its type's initial count over the event, the state's
-/// duration plus transition as lifespan, half its scale times its longest
-/// sprite side as size; the part
-/// itself is no longer left out.
+/// window's end in its type's state sequence as lifespan, half its scale times its longest
+/// sprite side as size, its type's creation physics in the initial speed;
+/// the part itself is no longer left out.
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
 fn every_pctl_part_becomes_particle_systems() {
@@ -941,12 +941,12 @@ fn every_pctl_part_becomes_particle_systems() {
                         // state's multiplier ("Particle systems' scale").
                         let scales: Vec<_> = types
                             .iter()
-                            .flat_map(|t| t.states.iter().filter(|s| s.lasts() && s.draws()).map(move |_| t.size_scale()))
+                            .flat_map(|t| t.states.iter().filter(|s| s.lasts() && s.draws()).map(move |_| (t.size_scale(), t.initial_birth)))
                             .collect();
                         assert_eq!(conv.len(), scales.len(), "{name}: {}", pt.name);
-                        for ((prt3, st, n), scale) in conv.into_iter().zip(scales) {
+                        for ((prt3, st, n), (scale, birth)) in conv.into_iter().zip(scales) {
                             *blends.entry(st.blend).or_default() += 1;
-                            states.push((prt3, st, n, p.location, scale, p.create_in));
+                            states.push((prt3, st, n, p.location, scale, p.create_in, birth));
                         }
                     }
                     want.push((*dur, first, states));
@@ -959,17 +959,34 @@ fn every_pctl_part_becomes_particle_systems() {
                     let copies = view_count(on_markers, 0);
                     assert_eq!(ps.len(), first + copies * states.len(), "{name}: systems");
                     let dm = mid(*dur).max(TICK);
-                    for (s, (prt3, st, n, loc, scale, create_in)) in ps[*first..].iter().step_by(copies).zip(states) {
+                    for (s, (prt3, st, n, loc, scale, create_in, birth)) in ps[*first..].iter().step_by(copies).zip(states) {
                         let Some(Val::Ref { target: Target::Id(pid), .. }) = s.at("particle") else { panic!() };
                         assert_eq!(pid, prt3, "{name}");
                         assert_eq!(c.tree.tags[pid.0 as usize & 0xffff].1.group, map::FourCC(*b"prt3"));
                         assert_eq!(s.at("location"), Some(&Val::Int((*loc).into())), "{name}");
                         let em = &blk(s, "emitters")[0];
                         assert!(close(constant(em, "spawn_rate") * 30.0 * dm, f32::from(*n)), "{name}: count");
-                        assert!(close(constant(em, "lifespan"), mid(st.duration) + mid(st.transition)), "{name}: lifespan");
+                        // To the end of its window in the state sequence.
+                        let life = st.window.map_or(mid(st.duration) + mid(st.transition), |w| w.fade_out[1]);
+                        assert!(close(constant(em, "lifespan"), life), "{name}: lifespan");
                         assert!(close(constant(em, "particle_size"), mid(st.radius()) * scale.scale), "{name}: size");
                         assert_eq!(s.at("environment"), Some(&Val::Int((*create_in).into())), "{name}: environment");
-                        assert_eq!(constant(em, "initial_speed"), 0.0, "{name}: still");
+                        // The type's creation physics as the birth hook's
+                        // words ("Particle creation physics"); still with 0.
+                        let Some(Val::Data(b)) = em.at("initial_speed.function") else { panic!("{name}: speed") };
+                        let word = |k: usize| u32::from_le_bytes(b[12 + 4 * k..16 + 4 * k].try_into().unwrap());
+                        match birth.kind {
+                            1 | 2 => {
+                                let magic = if birth.kind == 1 {
+                                    h1_tags::attachment::RADIAL_BIRTH
+                                } else {
+                                    h1_tags::attachment::DIRECTIONAL_BIRTH
+                                };
+                                assert_eq!(word(0), magic, "{name}: creation physics");
+                                assert_eq!([word(1), word(2), word(3)], birth.constants.map(f32::to_bits), "{name}: constants");
+                            }
+                            _ => assert_eq!(constant(em, "initial_speed"), 0.0, "{name}: still"),
+                        }
                         systems += 1;
                     }
                 }

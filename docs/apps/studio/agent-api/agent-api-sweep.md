@@ -27,7 +27,7 @@ check.sweep {kind, subject, over?, tier, views?, out?, workers?, size?, map?, po
 
 - **The runner** (`api/sweep.rs`) is on Studio's own thread: Studio draws
   with its one renderer. A sweep draws `workers` items (1 to 16, default 1)
-  each turn of the window's loop between frames, or of `h2-editor
+  each turn of the window's loop between frames, or of `h2studio
   --serve`'s loop (`Api::settle_waits`), and as many as fit while a
   `check.sweep.result` call waits. More workers finish sooner and slow the
   window more. While a sweep has items left the window draws at full rate

@@ -18,6 +18,9 @@ impl crate::app::App {
     /// Give shot `shot` of cutscene `name` `travel` ticks of travel.
     pub fn cinematic_set_travel(&mut self, name: &str, shot: usize, travel: u32) -> Result<Landed, Refusal> {
         self.sync_cinematics();
+        if self.cinematics.authored.doc(name).is_some() {
+            return self.cinematic_authored_travel(name, shot, travel);
+        }
         let source = self.cinematic_source(name)?;
         let piece = self.cinematic_piece(name)?;
         if piece.shots.get(shot).is_some_and(|s| s.travel == Some(travel)) {
@@ -32,6 +35,12 @@ impl crate::app::App {
         self.sync_cinematics();
         let source = self.cinematic_source(name)?;
         let piece = self.cinematic_piece(name)?;
+        if self.cinematics.authored.doc(name).is_some() {
+            // A package cinematic's style is its shot's travel in the document.
+            let s = piece.shots.get(shot).ok_or_else(|| Refusal::Params(format!("no shot {shot} in {name}")))?;
+            let travel = style.travel(s.ticks, s.travel).ok_or_else(|| Refusal::Params("a shot's style is cut, ease or travel".into()))?;
+            return self.cinematic_authored_travel(name, shot, travel);
+        }
         let new = edit::set_style(&source, &piece, shot, style).map_err(Refusal::Params)?;
         if new == source {
             return Err(Refusal::Params(format!("shot {shot} is already {}", style.name())));
@@ -42,12 +51,18 @@ impl crate::app::App {
     /// Move the call at `span` of cutscene `name` to `tick`.
     pub fn cinematic_move_call(&mut self, name: &str, span: (usize, usize), tick: u32) -> Result<Landed, Refusal> {
         self.sync_cinematics();
+        if self.cinematics.authored.doc(name).is_some() {
+            return Err(Refusal::Refused(format!(
+                "{name} is a package cinematic: its calls follow its shots (cine.set {{shot, ticks}}) and titles (cinematic.title.set {{tick}})"
+            )));
+        }
         let source = self.cinematic_source(name)?;
         let piece = self.cinematic_piece(name)?;
         let scripts = self.script_names();
         let is_script = |n: &str| scripts.iter().any(|s| s.eq_ignore_ascii_case(n));
         let script = piece.name.clone();
-        let reread = |s: &str| super::set_piece::read(s, &script, &is_script);
+        let facts = &self.cinematics.facts;
+        let reread = |s: &str| facts.with(&is_script, |l| super::set_piece::read_in(s, &script, l));
         let new = edit::move_call(&source, &piece, span, tick, &reread).map_err(Refusal::Params)?;
         if new == source {
             return Err(Refusal::Params(format!("the call is already at {tick}")));
@@ -162,22 +177,31 @@ impl crate::app::App {
     pub fn cinematic_preview(&mut self, on: bool) -> Result<(), Refusal> {
         self.sync_cinematics();
         if !on {
-            self.cinematics.preview = None;
+            // A pause lands the own game on the playhead, held.
+            if self.cinematics.preview.take().is_some() {
+                self.cinematic_seek_follow(false);
+            }
             return Ok(());
         }
-        let ticks = self
-            .cinematics
-            .row()
-            .ok_or_else(|| Refusal::Refused("no cutscene is shown".into()))?
-            .timeline
-            .ticks;
-        let from = if self.cinematics.playhead >= ticks { 0 } else { self.cinematics.playhead };
+        if self.cinematics.row().is_none() {
+            return Err(Refusal::Refused("no cutscene is shown".into()));
+        }
+        let ticks = self.cinematics.length();
+        // Inside the in and out range when the ruler has one.
+        let from = super::timeline::play_from(self.cinematics.playhead, self.cinematics.view.range, ticks);
         self.cinematics.preview = Some((Instant::now(), from));
+        if from != self.cinematics.playhead {
+            let _ = self.cinematic_scrub(from);
+        }
+        // The own game lands on the play's start and runs on with it.
+        self.cinematic_seek_play(from);
         Ok(())
     }
 
     /// Move a playing preview's playhead to now. A continuous script
-    /// (the main menu's flythrough), or any with Loop on, loops; any other stops at its end.
+    /// (the main menu's flythrough), or any with Loop on, loops; any other
+    /// stops at its end. With an in and out range on the ruler, play keeps
+    /// to it (`timeline::play_at`).
     /// The panel calls it each frame.
     pub fn cinematic_preview_tick(&mut self, now: Instant) {
         let Some((started, from)) = self.cinematics.preview else {
@@ -188,21 +212,24 @@ impl crate::app::App {
             return;
         };
         let (ticks, looping) = (
-            row.timeline.ticks.max(1),
+            self.cinematics.length().max(1),
             row.kind == "continuous" || self.cinematics.loop_play,
         );
-        let elapsed = now.saturating_duration_since(started).as_secs_f64();
-        let at = from as f64 + elapsed * f64::from(hs::cinematic::TICKS_PER_SECOND);
-        let tick = if looping {
-            (at as u64 % u64::from(ticks)) as u32
-        } else if at >= f64::from(ticks) {
+        let elapsed = now.saturating_duration_since(started).as_secs_f64() * f64::from(hs::cinematic::TICKS_PER_SECOND);
+        let (tick, on) = super::timeline::play_at(from, elapsed, self.cinematics.view.range, ticks, looping);
+        if !on {
             self.cinematics.preview = None;
-            ticks
-        } else {
-            at as u32
-        };
+        }
+        // Round again (Loop, a continuous script): the game starts over too.
+        let wrapped = on && tick < self.cinematics.playhead;
         if tick != self.cinematics.playhead {
             let _ = self.cinematic_scrub(tick);
+        }
+        if !on {
+            // The end: the game lands there, held.
+            self.cinematic_seek_follow(false);
+        } else if wrapped {
+            self.cinematic_seek_play(tick);
         }
     }
 

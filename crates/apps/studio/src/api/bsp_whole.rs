@@ -83,7 +83,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BSP_WHOLE_OP,
-        "One op on the selection of every cluster as ONE undo step, the level collision rebuilt once: `move` by `translate`, `extrude` by `distance` along the selected faces' mean normal (or `offset`), `delete`, `merge`, `dissolve`, `flip`, `subdivide` (`cuts`, edge mode), `set_material` (`material`: an index of the BSP's materials, or `shader`: a shader's tag name or id among them, bsp.whole.materials), or `ops`, a list of MeshOps as mesh.apply takes them. A transform with no pivot turns about the whole selection's centre. An edit the collision compiler or a portal refuses is REFUSED with the reason and changes nothing",
+        "One op on the selection of every cluster as ONE undo step, the level collision rebuilt once: `move` by `translate`, `extrude` by `distance` along the selected faces' mean normal (or `offset`), `delete`, `merge`, `dissolve`, `flip`, `subdivide` (`cuts`, edge mode), `set_material` (`material`: an index of the BSP's materials, or `shader`: a shader's tag name or id; one the BSP lacks is added to its materials in the same call, bsp.whole.materials), or `ops`, a list of MeshOps as mesh.apply takes them. A transform with no pivot turns about the whole selection's centre. An edit the collision compiler or a portal refuses is REFUSED with the reason and changes nothing",
         r#"{"op?":"move|extrude|delete|merge|dissolve|flip|subdivide|set_material","translate?":"[x,y,z]","distance?":"number","offset?":"[x,y,z]","what?":"faces|edges|verts|only_faces","cuts?":"integer","material?":"integer","shader?":"string","ops?":"[MeshOp]","merge?":"integer"}"#,
         STATE,
         r#"{"op":"move","translate":[0,0,0.25]}"#,
@@ -242,6 +242,17 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             Ok(state(app))
         }
         m::BSP_WHOLE_OP => {
+            // A shader the BSP lacks gets a slot in the same call.
+            if p.opt_str("op")? == Some("set_material")
+                && !p.has("ops")
+                && let Some(shader) = p.opt_str("shader")?
+                && app.bsp.whole.is_some()
+                && !app.whole_has_shader(shader)
+            {
+                let merge = p.opt_u64("merge")?;
+                app.whole_op_new_slot(shader, merge).map_err(|why| err(code::REFUSED, why))?;
+                return Ok(state(app));
+            }
             let (ops, merge) = ops(app, p)?;
             run(app, WholeAction::Op { ops, merge })?;
             Ok(state(app))
@@ -505,7 +516,7 @@ fn material_of(app: &App, p: &P) -> Result<u16, RpcError> {
             .ok_or_else(|| {
                 err(
                     code::REFUSED,
-                    format!("{name:?} is not one of this BSP's {} materials (bsp.whole.materials); a shader the BSP lacks is added with tag.block.add on its materials block", list.len()),
+                    format!("{name:?} is not one of this BSP's {} materials (bsp.whole.materials)", list.len()),
                 )
             });
     }

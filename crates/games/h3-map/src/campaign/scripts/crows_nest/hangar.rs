@@ -3,41 +3,41 @@
 use super::*;
 use crate::campaign::{Struct, fields};
 
-/// Dormant Hangar A encounter script name.
+/// The dormant Hangar A encounter script.
 pub const HANGAR: &str = "020_04_hangar_a";
-/// Mission dispatch trigger volume for Hangar A.
+/// The volume the mission waits on before waking `020_04_hangar_a`.
 pub const HANGAR_START: &str = "hangar_a_start_trig";
-/// Hangar entrance trigger used by the regroup wait.
+/// The Hangar A entrance volume; players outside it teleport to the regroup flag.
 pub const ENTRANCE: &str = "hangar_a_entrance_trig";
-/// Cutscene flag used to regroup players inside the hangar.
+/// The cutscene flag players not inside the entrance teleport to.
 pub const REGROUP: &str = "hangar_a_coop_flag";
-/// Hall door object name closed after entry.
+/// The hallway door Hangar A closes and the Phantom battle opens.
 pub const HALL_DOOR: &str = "020_03_d2";
-/// Global tracking the player's Hangar A progression.
+/// The short global Hangar A sets to 1, 2 and 3 as players advance.
 pub const POSITION: &str = "var_hangar_a_pos";
-/// Trigger volumes advancing the three Hangar A positions.
+/// The volumes that set `var_hangar_a_pos` to 1, 2 and 3.
 pub const POSITION_VOLUMES: [&str; 3] = ["hangar_a_door_entrance_trig", "hangar_a_var02", "hangar_a_var03"];
 
-/// Hangar A activation, regroup and player progression bindings.
+/// The `020_04_hangar_a` encounter: its zone switch, gates and position sequence.
 #[derive(Debug)]
 pub struct Hangar {
-    /// Automatic zone transition into Hangar A.
+    /// The automatic switch into `020_01_03_encounter`.
     pub switch: Switch,
-    /// Mission wait dispatching the hangar encounter.
+    /// The mission's wait on `hangar_a_start_trig`.
     pub start: Wait,
-    /// Active-zone polling interval, in ticks.
+    /// Polling interval of the wait for the new zone set to be fully active.
     pub section_poll: i16,
-    /// Mission control value assigned by the encounter.
+    /// Value the encounter assigns to `base_obj_control`.
     pub control: i16,
-    /// Pause before the encounter setup continues, in ticks.
+    /// Ticks the encounter sleeps after setting the control.
     pub setup_delay: i16,
-    /// Wait for a player at the hangar entrance.
+    /// The wait on `hangar_a_entrance_trig`.
     pub entrance: Wait,
-    /// Regroup cutscene flag index.
+    /// Index of `hangar_a_coop_flag` in the scenario's cutscene flags.
     pub flag: usize,
-    /// Hall door's index in the scenario object names.
+    /// Index of `020_03_d2` in the scenario's object names.
     pub door: usize,
-    /// Waits advancing the three player position values.
+    /// The waits on [POSITION_VOLUMES] that set `var_hangar_a_pos`.
     pub positions: [Wait; 3],
     /// Disabled return crossing and the checkpoint beyond the battle.
     pub return_path: ReturnPath,

@@ -1,8 +1,10 @@
 //! The field panel's pick dialog: one modal for a choice (an enum's named
 //! values and **Enter a number...**), a tag reference (**No tag**, then
-//! every tag of the allowed kinds, with a `Kind` row when several are
-//! allowed) and an unnamed value's `Show as`. A search box narrows the
-//! list by words; the list is never capped (it is clipped as it scrolls).
+//! every tag of the allowed kinds, with a chip per kind when several are
+//! allowed and a **Recent** row of the tags last picked) and an unnamed
+//! value's `Show as`. A search box narrows the list by words (a tag's
+//! group, path and kind name); the list is never capped (it is clipped as
+//! it scrolls).
 //!
 //! The lists come from the functions here, which `tag.choices` returns
 //! too, so the agent API sees the dialog's list.
@@ -13,7 +15,7 @@ use map::{FourCC, TagId};
 
 use super::{PanelState, View, le, row, write_action};
 use crate::app::tag_doc::TagEntry;
-use crate::app::{Action, TagAction, TagDoc, tag_tree};
+use crate::app::{Action, TagAction, TagDoc};
 use crate::theme;
 
 /// What the dialog picks.
@@ -23,8 +25,6 @@ pub enum What {
     Choice,
     /// A tag reference's tag.
     Reference,
-    /// The kind a reference's list shows (the second picker).
-    Kind,
     /// How an unnamed value is shown.
     ShowAs,
 }
@@ -147,19 +147,71 @@ pub fn kinds(doc: &TagDoc, groups: &[FourCC]) -> Vec<FourCC> {
 }
 
 /// The map's tags a reference allowing `groups` takes, of `kind` when one
-/// is given, matching `query` by words of `group:name`, in the map's
-/// order. Every one: the list has no cap.
+/// is given, matching `query` by words of the tag's group, path and kind
+/// name (`weap:objects\weapons\rifle\battle_rifle Weapon`). Every one: the
+/// list has no cap. With a query, tags whose name (the path's last part)
+/// starts with its first word come first, then those whose name holds a
+/// word, then the rest; each band in the map's order.
 pub fn tags<'d>(
     doc: &'d TagDoc,
     groups: &[FourCC],
     kind: Option<FourCC>,
     query: &str,
 ) -> Vec<&'d TagEntry> {
-    doc.tags()
+    let words: Vec<String> = query.split_whitespace().map(str::to_ascii_lowercase).collect();
+    // Each kind's words once, not once a tag.
+    let mut kind_words: Vec<(FourCC, String)> = Vec::new();
+    let mut out: Vec<(u8, &TagEntry)> = Vec::new();
+    for t in doc.tags() {
+        if !doc.fits(t.group, groups) || kind.is_some_and(|k| t.group != k) {
+            continue;
+        }
+        if words.is_empty() {
+            out.push((0, t));
+            continue;
+        }
+        let at = match kind_words.iter().position(|(g, _)| *g == t.group) {
+            Some(at) => at,
+            None => {
+                kind_words.push((t.group, row::kind_name(doc, t.group).to_ascii_lowercase()));
+                kind_words.len() - 1
+            }
+        };
+        let hay = format!("{}:{} {}", ::tags::defs::fourcc_text(t.group), t.name, kind_words[at].1).to_ascii_lowercase();
+        if !words.iter().all(|w| hay.contains(w.as_str())) {
+            continue;
+        }
+        out.push((rank(&t.name, &words), t));
+    }
+    out.sort_by_key(|(band, _)| *band);
+    out.into_iter().map(|(_, t)| t).collect()
+}
+
+/// A search hit's band ([`tags`]): 0 when the tag's name starts with the
+/// first word, 1 when it holds any word, 2 for a hit on its folders or kind.
+fn rank(name: &str, words: &[String]) -> u8 {
+    let leaf = name.rsplit(['\\', '/']).next().unwrap_or(name).to_ascii_lowercase();
+    if words.first().is_some_and(|w| leaf.starts_with(w.as_str())) {
+        0
+    } else if words.iter().any(|w| leaf.contains(w.as_str())) {
+        1
+    } else {
+        2
+    }
+}
+
+/// Tags the pick dialog's **Recent** row shows at most.
+pub const RECENT: usize = 8;
+
+/// Of the tags visited last (`recent`, newest first: the map's recent
+/// tags, `App::saved_tags`), those a reference allowing `groups` takes, of
+/// `kind` when one is given, at most [`RECENT`]: the dialog's **Recent** row.
+pub fn recent<'d>(doc: &'d TagDoc, recent: &[TagId], groups: &[FourCC], kind: Option<FourCC>) -> Vec<&'d TagEntry> {
+    recent
         .iter()
-        .filter(|t| doc.fits(t.group, groups))
-        .filter(|t| kind.is_none_or(|k| t.group == k))
-        .filter(|t| tag_tree::matches(t, query))
+        .filter_map(|id| doc.tag(*id))
+        .filter(|t| doc.fits(t.group, groups) && kind.is_none_or(|k| t.group == k))
+        .take(RECENT)
         .collect()
 }
 
@@ -237,34 +289,6 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
         }
         (What::Reference, Kind::TagRef { groups } | Kind::Datum { groups }) => {
             done |= reference(ui, doc, &mut open, &groups, &now, st, actions, opening);
-        }
-        (What::Kind, Kind::TagRef { groups } | Kind::Datum { groups }) => {
-            let all = kinds(doc, &groups);
-            st.listed = all.iter().map(|g| row::kind_words(doc, *g)).collect();
-            if ui
-                .selectable_config("All kinds##kind-all")
-                .selected(open.kind.is_none())
-                .build()
-            {
-                open.kind = None;
-                open.what = What::Reference;
-            }
-            for (i, g) in all.iter().enumerate() {
-                let label = format!("{}##kind-{i}", st.listed[i]);
-                if ui
-                    .selectable_config(label)
-                    .selected(open.kind == Some(*g))
-                    .build()
-                {
-                    open.kind = Some(*g);
-                    open.cursor = None;
-                    open.what = What::Reference;
-                }
-            }
-            ui.separator();
-            if theme::button(ui, "Cancel##kind-cancel", theme::ButtonKind::Ghost) {
-                open.what = What::Reference;
-            }
         }
         (What::ShowAs, Kind::Unknown { len }) => {
             let v = le(&now, 0, now.len().min(4)) as u32;
@@ -464,35 +488,68 @@ fn reference(
         (false, 4..) => (u32::MAX, le(now, 0, 4) as u32),
         _ => (u32::MAX, u32::MAX),
     };
-    let all = kinds(doc, groups);
-    if all.len() > 1 {
-        ui.align_text_to_frame_padding();
-        ui.text("Kind");
-        ui.same_line_with_pos(80.0);
-        ui.text(
-            open.kind
-                .map_or_else(|| "All kinds".to_owned(), |g| row::kind_words(doc, g)),
-        );
-        ui.same_line();
-        if controls::ghost(ui, "Change...", "kind") {
-            open.what = What::Kind;
-        }
-    }
     let width = reference_width(ui);
+    // What the field holds now, on one line over the search.
     let current_name = doc.tag(TagId(current))
         .map(reference_name).unwrap_or_else(|| doc.tag_label(current));
-    {
-        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-        ui.text_disabled(format!("Current  {current_name}"));
+    ui.align_text_to_frame_padding();
+    theme::caption_label(ui, "Now");
+    ui.same_line();
+    ui.text(controls::fit_text(ui, &current_name, (width - ui.cursor_pos()[0]).max(40.0)));
+    // The kinds the field takes, in place: tabs while they fit, else a
+    // menu; never a second dialog.
+    let all = kinds(doc, groups);
+    if all.len() > 1 {
+        let words: Vec<String> = all.iter().map(|g| row::kind_words(doc, *g)).collect();
+        let options: Vec<&str> = std::iter::once("All kinds").chain(words.iter().map(String::as_str)).collect();
+        let selected = open.kind.and_then(|k| all.iter().position(|g| *g == k)).map_or(0, |i| i + 1);
+        if let Some(i) = controls::choice(ui, "Kind", &options, "pick-kind", selected, width) {
+            open.kind = i.checked_sub(1).map(|i| all[i]);
+            open.cursor = None;
+        }
     }
     let keys = search(ui, open, opening);
+    // The tags visited last that this field takes: one click each.
+    let others: Vec<TagId> = st.recent.iter().copied().filter(|id| *id != open.tag).collect();
+    let recents = if open.query.is_empty() {
+        recent(doc, &others, groups, open.kind)
+    } else {
+        Vec::new()
+    };
+    let mut chosen: Option<(Option<FourCC>, u32)> = None;
+    if !recents.is_empty() {
+        controls::action_group(ui, |row| {
+            row.item(ui.calc_text_size("Recent")[0], |ui| {
+                ui.align_text_to_frame_padding();
+                theme::caption_label(ui, "Recent");
+            });
+            for (i, t) in recents.iter().enumerate() {
+                let leaf = t.name.rsplit(['\\', '/']).next().unwrap_or(&t.name);
+                let glyph = theme::type_glyph::tag(t.group);
+                let w = controls::filter_chip_width(ui, Some(glyph.0), leaf);
+                let on = t.id.0 == current;
+                if row.item(w, |ui| controls::filter_chip(ui, Some(glyph), leaf, &format!("pick-recent-{i}"), on)) {
+                    chosen = Some((Some(t.group), t.id.0));
+                }
+                if ui.is_item_hovered() {
+                    ui.set_item_tooltip(reference_name(t));
+                }
+            }
+        });
+    }
     let list = tags(doc, groups, open.kind, &open.query);
     st.listed = list.iter().map(|t| t.name.clone()).collect();
-    let mut chosen = keys.step(&mut open.cursor, list.len()).map(|i| (Some(list[i].group), list[i].id.0));
+    if let Some(i) = keys.step(&mut open.cursor, list.len()) {
+        chosen = Some((Some(list[i].group), list[i].id.0));
+    }
     let height = theme::row_h();
     let mut pointed = open.cursor.map(|i| reference_name(list[i]));
     theme::bounded_list(ui, "##pick-list", width, height, list.len() + 1, ROWS, || {
         keys.reveal(ui, open.cursor, 1);
+        // The dialog opens scrolled to the tag the field holds.
+        if opening && let Some(at) = list.iter().position(|t| t.id.0 == current) {
+            ui.set_scroll_y((((at + 1) as f32) * height - ui.window_size()[1] * 0.4).max(0.0));
+        }
         if controls::list_row(ui, "No tag##pick-none", open.cursor.is_none() && current == u32::MAX) {
             chosen = Some((None, u32::MAX));
         }
@@ -512,7 +569,7 @@ fn reference(
             }
             if ui.is_item_hovered() {
                 pointed = Some(full);
-                crate::ui::tags::preview::offer(ui, &::tags::repo::TagKey::new(t.group, &t.name), "Select this reference");
+                crate::ui::tags::preview::offer(ui, &::tags::repo::TagKey::new(t.group, &t.name), "Click to choose · Enter chooses the highlighted one");
             }
         }
     });
@@ -526,9 +583,24 @@ fn reference(
         }
     });
     ui.separator();
-    let cancel = theme::button(ui, "Cancel##pick-cancel", theme::ButtonKind::Ghost);
+    // **Open**: the highlighted tag, else the one the field holds, in a
+    // tab beside; the reference is left as it is.
+    let target = open.cursor.and_then(|i| list.get(i)).map(|t| t.id)
+        .or_else(|| doc.tag(TagId(current)).map(|t| t.id));
+    let mut done = false;
+    if controls::action_off(ui, "Open in tab", "pick-open", target.is_none().then_some("Highlight a tag to open it"))
+        && let Some(id) = target
+    {
+        actions.push(Action::OpenTagBeside(id));
+        done = true;
+    }
+    if ui.is_item_hovered() && target.is_some() {
+        ui.set_item_tooltip("Open the highlighted tag (else the field's) in a tab beside; the field keeps its tag");
+    }
+    ui.same_line();
+    done |= theme::button(ui, "Cancel##pick-cancel", theme::ButtonKind::Ghost);
     let Some((g, id)) = chosen else {
-        return cancel;
+        return done;
     };
     let bytes = if tagref {
         // No tag keeps the group the field had.

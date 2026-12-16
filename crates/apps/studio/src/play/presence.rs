@@ -223,6 +223,11 @@ pub(super) struct Presence {
     placements_held: Option<u64>,
     /// The geometry the placements entry stands for.
     placed: Option<std::sync::Arc<placements::Placed>>,
+    /// The last revision whose geometry was measured against the game's
+    /// request line limit, and its line's bytes when over it: then the
+    /// panel draws the markers and the set goes without them
+    /// ([`Presence::fit_placements`]).
+    placements_over: Option<(u64, Option<usize>)>,
 }
 
 impl Presence {
@@ -238,6 +243,52 @@ impl Presence {
                 _ => target.mark(),
             })
             .collect()
+    }
+
+    /// Leaves the placements' entry out of the set when the set with its
+    /// geometry is a request line over the game's limit
+    /// (`agent_proto::MAX_REQUEST_LINE`): the game reads 1 MiB, closes the
+    /// connection, and the link drops with `Broken pipe` while the set is
+    /// still being written, then again on every reconnect, as the new link
+    /// sends the geometry again. The panel draws the markers instead. Each
+    /// revision is measured once; one that fits goes to the game again.
+    fn fit_placements(&mut self) {
+        let Some(rev) = self.desired.iter().find_map(|t| match t {
+            Target::Placements(rev) => Some(*rev),
+            _ => None,
+        }) else {
+            return;
+        };
+        // A held revision goes alone, with no geometry.
+        if self.placements_held == Some(rev) || self.placed.as_ref().is_none_or(|p| p.rev != rev) {
+            return;
+        }
+        let over = match self.placements_over {
+            Some((measured, over)) if measured == rev => over,
+            _ => {
+                let params = json!({"marks": self.wire_marks(), "ttl_ms": editor::LINK_TTL_MS});
+                let bytes = agent_proto::request_line_len(editor::method::MARKS, &params);
+                let over = (bytes > agent_proto::MAX_REQUEST_LINE).then_some(bytes);
+                self.placements_over = Some((rev, over));
+                over
+            }
+        };
+        if over.is_some() {
+            self.desired.retain(|t| !t.is_placements());
+        }
+    }
+
+    /// Why the panel draws the placements' markers when the game could:
+    /// their geometry is too large for one request.
+    fn placements_too_large(&self) -> Option<String> {
+        let (rev, Some(bytes)) = self.placements_over? else { return None };
+        self.placed.as_ref().filter(|p| p.rev == rev)?;
+        Some(format!(
+            "{}: the placements' markers are {:.1} MiB, over the game's {} MiB request limit: Studio draws them over the picture",
+            editor::method::MARKS,
+            bytes as f64 / f64::from(1u32 << 20),
+            agent_proto::MAX_REQUEST_LINE >> 20,
+        ))
     }
 
     pub(super) fn reasons(&self) -> impl Iterator<Item = &str> {
@@ -265,6 +316,10 @@ impl Presence {
             .chain(&self.marks_refused);
         for why in refusals {
             let (line, tip) = plain(why);
+            out.push(Note { kind: NoteKind::Refused, line, tip });
+        }
+        if let Some(why) = self.placements_too_large() {
+            let (line, tip) = plain(&why);
             out.push(Note { kind: NoteKind::Refused, line, tip });
         }
     }
@@ -335,7 +390,7 @@ impl Play {
             let text = app.pairing.link.as_ref().and_then(|link| link.issue_summary())
                 .or_else(|| app.pairing.selection.enabled.then(|| "Aim select".into()));
             let params = json!(editor::LinkParams {
-                editor: Some("h2-editor".into()),
+                editor: Some("h2studio".into()),
                 mode: Some(mode),
                 text,
                 ttl_ms: Some(editor::LINK_TTL_MS),
@@ -423,6 +478,7 @@ impl Play {
         } else {
             self.presence.desired.clear();
         }
+        self.presence.fit_placements();
         // Markers the game is not sent (the Selection overlay is off, or
         // the game is not on this level) are ones the panel draws.
         if inputs.placements.is_some() && !self.presence.desired.iter().any(Target::is_placements) {
@@ -948,6 +1004,49 @@ mod tests {
         play.update_presence(&app, later);
         assert_eq!(play.presence.sent.last(), Some(&Target::Placements(2)));
         assert!(sent_placements(&mut play).get("geometry").is_some());
+    }
+
+    /// Placements' geometry whose set is a request line over the game's
+    /// 1 MiB limit is not sent: the game would close the link while the set
+    /// is written (`Broken pipe`) and again on every reconnect. The panel
+    /// draws the markers, the pill menu says why, and a revision that fits
+    /// goes to the game again.
+    #[test]
+    fn placements_over_the_games_line_limit_stay_the_panels_and_the_link_is_kept() {
+        let (_temp, mut app, mut play, now) = placements_rig("presence-placements-too-large");
+        // Thousands of marker triangles: well over 1 MiB of JSON.
+        let vertex = [1234.5677, -2345.6787, 12.345678, 1234.5677, -2345.6787, 12.345678, 0.47058824, 0.7058824, 0.9411765, 0.35];
+        let huge = std::sync::Arc::new(placements::Placed {
+            rev: 1,
+            geometry: editor::PlacementGeometry { fills: vec![vertex; 30_000], ..Default::default() },
+        });
+        app.pairing.placements.set_drawn_by_game(true);
+        app.pairing.placements.show(&huge, now);
+        play.update_presence(&app, now);
+        assert!(!play.presence.sent.is_empty(), "the selection's own marks still go");
+        assert!(!play.presence.sent.iter().any(Target::is_placements), "no line over the limit is sent");
+        let line = agent_proto::request_line_len(
+            editor::method::MARKS,
+            &json!({"marks": play.presence.sent.iter().map(Target::mark).collect::<Vec<_>>(), "ttl_ms": editor::LINK_TTL_MS}),
+        );
+        assert!(line <= agent_proto::MAX_REQUEST_LINE);
+        assert!(!app.pairing.placements.drawn_by_game(), "the panel draws them");
+        assert!(play.presence.placements_too_large().is_some_and(|why| why.contains("request limit")));
+
+        // The same revision is not measured or sent again.
+        play.presence_answer(&mut app, Purpose::Marks, Ok(json!({"held": 1, "drawn": true, "refused": []})));
+        let later = now + Duration::from_secs(2);
+        app.pairing.placements.show(&huge, later);
+        play.update_presence(&app, later);
+        assert!(!play.presence.sent.iter().any(Target::is_placements));
+
+        // A smaller revision (another selection) fits, and the game draws it.
+        play.presence_answer(&mut app, Purpose::Marks, Ok(json!({"held": 1, "drawn": true, "refused": []})));
+        app.pairing.placements.show(&made(2), later);
+        play.update_presence(&app, later);
+        assert_eq!(play.presence.sent.last(), Some(&Target::Placements(2)));
+        assert!(sent_placements(&mut play).get("geometry").is_some());
+        assert!(play.presence.placements_too_large().is_none());
     }
 
     #[test]

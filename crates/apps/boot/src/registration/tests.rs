@@ -91,7 +91,7 @@ fn a_desktop_player_registers_only_the_films_render_groups() {
             &[
                 "h1-particle-physics", "h1-flag", "h1-glow", "h1-lightning",
                 "h1-sound-promotion", "h1-conversations", "h1-command-atoms",
-                "campaign-squad-pools", "hs-runtime", "h1-health", "h1-ai-control",
+                "campaign-squad-pools", "ai-pools", "hs-runtime", "h1-health", "h1-ai-control",
                 "h1-script-builtins", "data-salts",
             ],
             &["h1-hud", "h1-hud-text"],
@@ -1776,11 +1776,14 @@ fn the_replacing_features_are_replaced_in_every_profile() {
     for entry in [0x001c_83c0, 0x0020_9310, 0x0017_6e40, 0x0015_ca10, 0x0016_5dc1, 0x0016_f200] {
         assert!(replaced.contains_key(&entry), "{entry:#x}");
     }
-    // Runner continuations allow these ports to be pruned in every profile.
+    // Pruned in every profile: the object walks are the tick driver's rows
+    // (`replaces_guest_at`), the node matrices and function value typed
+    // entries, the rest ports that finish in runner continuations.
     use guest_layout::points as p;
     for point in [
         &p::OBJECTS_PRE_PHYSICS,
         &p::OBJECTS_POST_PHYSICS,
+        &p::OBJECTS_FINALIZE,
         &p::OBJECT_NODE_MATRICES,
         &p::OBJECT_FUNCTION_VALUE,
         &p::UNIT_CLAMP_DIRECTION,
@@ -1788,12 +1791,18 @@ fn the_replacing_features_are_replaced_in_every_profile() {
         &p::FIRST_PERSON_POSE_UPDATE,
         &p::FIRST_PERSON_FILTER_UPDATE,
         &p::PARTICLE_SYSTEM_UPDATE,
+        // The page pool (`sim_bridge::sim_page_pool`): Rust and render-bridge
+        // still call these as guest calls, which the entries answer.
+        &p::PAGE_POOL_NEW,
+        &p::PAGE_POOL_RENUMBER,
+        &p::PAGE_POOL_RELEASE_ALL,
+        &p::PAGE_POOL_ALLOCATE,
+        &p::PAGE_POOL_RELEASE,
+        &p::PAGE_POOL_RESIZE,
     ] {
         assert_eq!(replaced.get(&point.base).map(|p| p.name), Some(point.name));
     }
     for (entry, name) in [
-        (0x17cc60, "DECAL_UPDATE_ROOT"),
-        (0x17ccd0, "DECAL_UPDATE_LIFETIME"),
         (0x17c880, "CONTRAIL_RELEASE_CHAINS"),
         (0x247950, "PARTICLE_BIRTH"),
         (0x1792b0, "effect_step_events"),

@@ -20,16 +20,16 @@ pub enum WorkertownWaves {
 pub enum Wave {
     /// Poll the objective global until it reaches this value.
     Control {
-        /// Minimum objective counter value that releases the wait.
+        /// The `g_wt_obj_control` value the wait needs.
         value: i16,
-        /// Polling interval, in ticks.
+        /// Polling interval of the wait.
         period: i16,
     },
     /// Poll b_wt_spawn_a, including the authored upper bound.
     Spawn {
-        /// Polling interval, in ticks.
+        /// Polling interval of the wait.
         period: i16,
-        /// Maximum wait duration, in ticks.
+        /// Ticks before the wait gives up.
         timeout: i32,
     },
     /// A pause in just this placement thread.
@@ -39,7 +39,7 @@ pub enum Wave {
     Place {
         /// Index into `Workertown.actors.squads`.
         slot: usize,
-        /// Explicit actor count below Heroic, or the default placement count.
+        /// The count passed to `ai_place` below Heroic, if any.
         below_heroic: Option<i16>,
     },
 }

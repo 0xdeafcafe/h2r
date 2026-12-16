@@ -1,6 +1,7 @@
 //! `h2 rules check|build|run|sim|settings|caps|builtin|lsp|editors`: the rules language's tooling
 //! (docs/formats/rules/rules-engine.md, "Security and usability"). Every command is pure over its
-//! inputs: no game, no disc. The `*_text` functions build what a command
+//! inputs: no game, no disc. `publish` and `unpublish` sign with the local
+//! accounts file, so they run in `h2` (cmd_live::live_rules). The `*_text` functions build what a command
 //! prints, so tests read it without a process.
 
 use std::fmt::Write as _;
@@ -27,6 +28,8 @@ pub(crate) static HELP: Help = Help {
         "h2 rules builtin [NAME]",
         "h2 rules lsp",
         "h2 rules editors [status|install [vscode|zed] [--build]]",
+        "h2 rules publish FILE.rules [--unlisted] [--server URL] [--as GAMERTAG]",
+        "h2 rules unpublish HASH [--server URL] [--as GAMERTAG]",
     ],
     summary: "Check, build, run and simulate game type scripts (.rules), and serve them to editors.",
     commands: &[
@@ -39,6 +42,8 @@ pub(crate) static HELP: Help = Help {
         ("builtin [NAME]", "list the built-in and example scripts, or print one by name, index or key"),
         ("lsp", "serve the Language Server Protocol on stdin and stdout"),
         ("editors", "install the VS Code extension and print the Zed steps (see h2 rules editors --help)"),
+        ("publish FILE", "publish the script with its modules and presets to a Live server (see h2 rules publish --help)"),
+        ("unpublish HASH", "take a game type you published off a Live server"),
     ],
     options: &[
         ("-o, --out <PATH>", "build: the .rir to write (required); sim: write the match as a scenario"),
@@ -88,6 +93,9 @@ pub fn run(words: Vec<String>) -> Result<()> {
         "settings" => settings(&rest),
         "lsp" => crate::rules_lsp::run(),
         "editors" => crate::rules_editors::run(&rest),
+        // They sign with the local accounts file, so `h2` runs them
+        // (cmd_live::live_rules); h2-tools reached directly says so.
+        "publish" | "unpublish" => bail!("`h2 rules {sub}` runs in h2, not h2-tools: run `h2 rules {sub}`"),
         "caps" => {
             print!("{}", caps_text());
             Ok(())
@@ -628,7 +636,8 @@ pub fn check_text(label: &str, src: &str) -> Result<String, String> {
             let _ = writeln!(s, "  {} ({})", caps::spelled(e), unhostable_words(e));
         }
     }
-    for d in rules::diagnose_files(&root_name(label), src, &module_reader(label)).warnings() {
+    let full = rules::diagnose_files(&root_name(label), src, &module_reader(label));
+    for d in full.warnings() {
         let _ = writeln!(s, "{}", diagnostic_line(label, d));
     }
     // Over the budget or the IR cap: the report, then the refusal.
@@ -647,7 +656,34 @@ pub fn check_text(label: &str, src: &str) -> Result<String, String> {
             return Err(s);
         }
     }
+    // Each preset's variant (docs/formats/rules/rules-presets.md): the
+    // record a playlist or Live makes of it.
+    for p in &full.presets {
+        match variants::game_type::record_for_preset(&ir, p) {
+            Ok(record) => {
+                let ty = record.game_type();
+                let _ = writeln!(
+                    s,
+                    "preset \"{}\": {}, {}, record engine {} ({})",
+                    p.name,
+                    counted(p.settings.len() + p.raw.len(), "setting"),
+                    counted(p.options.len(), "option"),
+                    ty.engine(),
+                    ty.label()
+                );
+            }
+            Err(e) => {
+                let _ = writeln!(s, "{label}: refused: preset \"{}\": {e}", p.name);
+                return Err(s);
+            }
+        }
+    }
     Ok(s)
+}
+
+/// `1 option`, `3 options`.
+fn counted(n: usize, word: &str) -> String {
+    if n == 1 { format!("1 {word}") } else { format!("{n} {word}s") }
 }
 
 /// What `h2 rules settings` prints: the record of the script's own
@@ -1163,6 +1199,35 @@ settings {
         let err = settings_text("x.rules", "rules \"A\" 1\ntype slayer\nuses slayer\nsettings { nope = 1 }\n")
             .unwrap_err();
         assert!(err.starts_with("x.rules:4:"), "{err}");
+    }
+
+    #[test]
+    fn check_prints_each_preset_and_refuses_one_the_game_would_not_keep() {
+        let src = "rules \"Count\" 1\ntype slayer\noption kill_points: int 1..5 = 1\n\
+                   on kill(victim, killer) {\n    if let k = killer {\n        score(k, kill_points)\n    }\n}\n\
+                   preset \"Pro\" {\n    score_limit = 50\n    motion_sensor = false\n    setting_15 = 1\n    kill_points = 2\n}\n\
+                   preset \"Plain\" {\n    score_limit = 10\n}\n";
+        let text = check_text("c.rules", src).unwrap();
+        let record = text.lines().position(|l| l.starts_with("record engine: ")).unwrap_or_else(|| panic!("{text}"));
+        let engine = text.lines().nth(record).unwrap().trim_start_matches("record engine: ").to_string();
+        let lines: Vec<&str> = text.lines().skip(record + 1).collect();
+        assert_eq!(
+            lines,
+            [
+                format!("preset \"Pro\": 3 settings, 1 option, record engine {engine}"),
+                format!("preset \"Plain\": 1 setting, 0 options, record engine {engine}"),
+            ],
+            "{text}"
+        );
+        // A preset whose record the game would not keep is refused, named.
+        let jugg = "rules \"J\" 1\ntype juggernaut\nuses juggernaut\npreset \"Teams\" {\n    team_play = true\n}\n";
+        let err = check_text("j.rules", jugg).unwrap_err();
+        assert!(
+            err.ends_with(
+                "j.rules: refused: preset \"Teams\": the game would not keep the record: Juggernaut is never team play\n"
+            ),
+            "{err}"
+        );
     }
 
     #[test]

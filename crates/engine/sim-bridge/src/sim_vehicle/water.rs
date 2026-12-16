@@ -36,8 +36,9 @@ fn candidates(sources: &FloaterSources) -> Vec<(u32, ObjectKind)> {
         .filter_map(|(handle, record)| {
             let kind = ObjectKind::of_header(record.kind).or_else(|| {
                 let kind = ObjectKind::of_header_opt_in(record.kind)?;
-                let format = sim_tags::formats::of(record.field(ObjectCore::DEFINITION).raw());
-                sources.claiming(format)?.kinds().contains(&kind).then_some(kind)
+                let datum = record.field(ObjectCore::DEFINITION).raw();
+                let data = sim_objects::bridge::model_of(sim_objects::bridge::Capability::Floating, datum);
+                sources.claiming(data, datum)?.kinds().contains(&kind).then_some(kind)
             })?;
             if record.body_addr == 0 {
                 return None;

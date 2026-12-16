@@ -343,7 +343,7 @@ pub fn object_layer_pass_in(
     let march = layer == crate::frame_graph::reflections::LAYER;
     let mut compiled = object_pass_with(pass, imp, properties, microcode, provided, fetch, false, true, march, prt, shape)?;
     // Layer membership is per use, outside the shared translation memo.
-    compiled.surface_fog = crate::surface_fog::object_layer(layer);
+    compiled.surface_fog = crate::surface_fog::uses_transfer(layer, &compiled);
     Ok(compiled)
 }
 
@@ -391,7 +391,7 @@ struct PassInputs<'a> {
     /// The pass is layer 5's variant over the PRT stream, whose constants
     /// the draw sets from `c[68]` ([`object_layer_pass_in`]).
     prt: bool,
-    /// The stages weighed as the water's mirror
+    /// The stages read from the ocean's projected mirror
     /// ([`crate::program::water_fresnel_scope`]).
     fresnel: u8,
     /// A model whose cubes read the live probe ([`live_cubes_scope`]).
@@ -1267,6 +1267,7 @@ fn compile_with_layer_constants(
         signed: t.signed,
         vertex,
         pixel: t.pixel,
+        sky_modulated: false,
         inputs: t.inputs,
         def: t.def,
         pixel_options: t.pixel_options,
@@ -1994,6 +1995,12 @@ pub(crate) mod tests {
         assert_eq!(vertex.constants[50], [0.625; 4]);
         assert!((pixel.eye[3] + 0.75).abs() < 1e-6);
         assert!(pixel.c0[0][0] > 0.0);
+        // The surface transfer must also recognise a fitted, ambient-only
+        // probe at night. Its sky term has already been dimmed once.
+        let mut ambient = light;
+        ambient.words[12..15].fill(0);
+        bind_live_light(&imp, ShaderValues::default(), &ambient, &mut vertex, &mut pixel).unwrap();
+        assert_eq!(pixel.eye[3].to_bits(), (-0.0f32).to_bits());
         imp.vector_bindings.retain(|b| b.source == 40);
         imp.scalar_bindings.clear();
         assert!(!reads_body_light(&imp));

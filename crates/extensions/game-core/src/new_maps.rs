@@ -102,6 +102,39 @@ pub fn mounted_packages() -> vfs::ContentMaps {
     MAPS.get_or_init(vfs::ContentMaps::default).clone()
 }
 
+/// The base map a Firefight kit plays on, when `name` (the name the game
+/// opened the map under: a kit staged beside its base gets an alias) is a
+/// mounted Firefight kit. The bots read their nav mesh, visibility grid
+/// and spots under this name, the base map's (`h2 bots nav <base>`;
+/// docs/live/bots/bots-vehicles-firefight.md).
+pub fn kit_base(name: &str) -> Option<String> {
+    kit_base_in(&mounted_packages(), name)
+}
+
+/// The base map whose nav files a Firefight kit opened as `name` reads,
+/// when it reads another map's at all. With the nav worker running
+/// (`bots::autonav::handle`) it does not: the worker builds and publishes
+/// a map under the name its file's header carries, the kit's alias, and a
+/// load asked for under any other name is never answered (lab job 0157:
+/// asked for as `coagulation`, the mesh stayed `loading` for the whole
+/// match; job 0156 loaded it under the alias). With no worker (a headless
+/// host, a sim) the base map's files are the only ones there can be
+/// (`h2 bots nav <base>`).
+pub fn kit_nav_base(name: &str) -> Option<String> {
+    if bots::autonav::handle().is_some() {
+        return None;
+    }
+    kit_base(name)
+}
+
+fn kit_base_in(maps: &vfs::ContentMaps, name: &str) -> Option<String> {
+    use content::manifest::{MODE_FIREFIGHT, MODE_FIREFIGHT_PROBE};
+    let map = maps.by_name(name)?;
+    let manifest = &map.package.manifest;
+    matches!(manifest.package.mode.as_deref(), Some(MODE_FIREFIGHT | MODE_FIREFIGHT_PROBE))
+        .then(|| manifest.base.map.clone())
+}
+
 /// The list length the last [`install_at_boot`] needs ([`Report::list_slots`]).
 static LIST_SLOTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -215,8 +248,9 @@ fn alias(id: u32, package: MapId) -> String {
 /// The list shows what the level's entry says of it
 /// (`level_store::LevelInfo`: name, description by language), else the stem; its
 /// picture is the one its map carries (`level_store::picture`, a bitmap tag the
-/// build adds), else the level's `preview.png` or `preview.jpg`
-/// (`level_store::preview_path`).
+/// build adds), else the level's first of `level_store::PREVIEW_FILES`
+/// (`level_store::preview_path`): its game's own menu picture (`menu.png`),
+/// then a rendered card (`preview.png`) or a Halo 3 disc's `preview.jpg`.
 fn store_packages(data_root: &Path) -> Vec<(Package, crate::sandbox::StoreLevel)> {
     crate::sandbox::store_levels(data_root)
         .into_iter()
@@ -238,8 +272,8 @@ fn store_packages(data_root: &Path) -> Vec<(Package, crate::sandbox::StoreLevel)
                     ..Default::default()
                 });
             }
-            // The level's picture: its card (`h2 h1 cards`,
-            // docs/games/h1/level-cards.md) or the one its game keeps.
+            // The level's picture: its game's own menu picture, else its
+            // rendered card (docs/games/h1/level-cards.md).
             if let Some(picture) = level_store::preview_path(&game_dir, &l.stem) {
                 manifest.package.image = picture.file_name().and_then(|n| n.to_str()).map(str::to_owned);
             }

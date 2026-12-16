@@ -1,22 +1,27 @@
-//! The Make window (docs/apps/studio/asset-makers.md): "Make one like
-//! this" and "Make with code" for the image the Image editor has open. Both
-//! keep into the one destination the window shows, checked before Keep.
-//! State lives in [`crate::asset_maker::MakeUi`]; the work is `App::make_*`,
-//! the same calls `make.*` runs. Keep is the owner's click here.
+//! The Make page (docs/apps/studio/asset-makers.md): the capability
+//! table of each kind by its Classic and AI maker, then the maker chosen
+//! in it. Nothing generates before a maker is chosen and asked; Keep comes
+//! after the preview. The bitmap's two makers are built: "Make one like
+//! this" (AI) and "Make with code" (Classic), both keeping into the one
+//! destination the window shows, checked before Keep. State lives in
+//! [`crate::asset_maker::MakeUi`]; the work is `App::make_*`, the same
+//! calls `make.*` runs. Keep is the owner's click here.
 
 use std::path::PathBuf;
 
-use dear_imgui_rs::{Condition, Ui};
+use dear_imgui_rs::{Ui};
 use serde_json::Value;
 
-use super::controls;
+use super::controls::{self, ViewState};
 use crate::app::App;
-use crate::app::asset_maker::check_code_name;
+use crate::app::asset_maker::{MakeKind, MakeRoute, MakerCell, SOURCE, check_code_name, made_word, recipe_dir};
+use crate::app::assets::{NewTagContext, NewTagScope};
 use crate::app::new_asset::{Made, keep_words};
 use crate::theme;
 
-pub fn window(ui: &Ui, app: &mut App) {
-    // A run finished or an edited script seen, even with the window shut.
+/// A run finished or an edited script seen, even with the page shut: run
+/// every frame.
+pub fn tick(app: &mut App) {
     if let Some(id) = app.make_code_tick() {
         if let Some(run) = app.maker.runs.last()
             && run.script == std::path::Path::new(&app.maker.ui.script)
@@ -26,18 +31,13 @@ pub fn window(ui: &Ui, app: &mut App) {
         }
         app.maker.ui.line = format!("the script changed: run {id} started");
     }
-    if !app.maker.ui.open {
-        return;
-    }
+}
+
+/// The Make page's body (`LinkPage::Make`, docs/apps/studio/frame.md,
+/// "Tool pages"). `dialogs`: file pickers may open (off under test).
+pub fn page(ui: &Ui, app: &mut App, dialogs: bool) {
     app.imagegen.poll();
-    let mut open = true;
-    let view = ui.main_viewport().work_size();
-    let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding(theme::space().window_padding));
-    ui.window("Make###asset-make")
-        .size([520.0_f32.min(view[0] * 0.9), 640.0_f32.min(view[1] * 0.9)], Condition::FirstUseEver)
-        .opened(&mut open)
-        .build(|| body(ui, app));
-    app.maker.ui.open = open;
+    body(ui, app, dialogs);
 }
 
 /// A field across the window, `hint` shown while it is empty.
@@ -46,15 +46,221 @@ fn text(ui: &Ui, id: &str, hint: &str, buf: &mut String) {
     ui.input_text(id, buf).hint(hint).build();
 }
 
-fn body(ui: &Ui, app: &mut App) {
+fn body(ui: &Ui, app: &mut App, dialogs: bool) {
+    // Make asks Codex who is signed in as it opens, on a thread of its own:
+    // the table and the AI makers read that answer, not an empty or stale
+    // cache another surface may have left.
+    if app.imagegen.source_name() == "codex" {
+        app.codex_settings();
+        app.codex.refresh_if_stale();
+    }
+    let cells = app.make_capabilities(false);
+    table(ui, app, &cells);
+    let Some((kind, route)) = app.maker.ui.chosen else {
+        controls::view_state(
+            ui,
+            ViewState::Empty,
+            "Choose a maker",
+            "Pick a kind's Classic or AI maker above. Nothing is made until you choose one and ask it to.",
+            None,
+        );
+        return;
+    };
+    let Some(cell) = cells.iter().find(|c| c.kind == kind && c.route == route) else {
+        return;
+    };
+    theme::section(ui, &format!("{} by {}", kind.label(), route.label()));
+    let missing = cell.missing();
+    // The image source says its own state (checking, signed out, the check
+    // failed) with its way on; the rest are listed.
+    let source_off = cell.source_missing().then(|| codex_state(ui, app));
+    let others: Vec<&str> = missing.iter().copied().filter(|m| *m != SOURCE).collect();
+    if !others.is_empty() {
+        controls::view_state(ui, ViewState::NoSource, "It cannot run yet", &format!("It needs {}.", others.join(", ")), None);
+    }
+    let off = source_off.or((!others.is_empty()).then_some("It cannot run yet"));
+    if let Some(source) = cell.source {
+        controls::note(ui, &format!("Generates with {source}. Words and measured traits only: no retail picture is sent."), None);
+    }
     let like = app.maker.ui.like.clone();
-    theme::section(ui, "Make one like this");
-    match &like {
-        None => ui.text_disabled("Open an image in the Image editor, then Make one like this."),
+    // Every route ends in a control that does its work here, or opens the
+    // place that does; the methods behind it are technical help.
+    match (kind, route) {
+        (MakeKind::Bitmap, MakeRoute::Ai) => {
+            like_this(ui, app, like.as_ref(), off);
+            target(ui, app);
+            like_set(ui, app);
+        }
+        (MakeKind::Bitmap | MakeKind::Sound, MakeRoute::Classic) => {
+            controls::note(ui, cell.input, None);
+            target(ui, app);
+            let label = if kind == MakeKind::Sound { "Import WAV\u{2026}" } else { "Import PNG\u{2026}" };
+            import_file(ui, app, kind, label, dialogs, off);
+            theme::section(ui, "Or make it with code");
+            code_source(ui, app, like.as_ref());
+            code_run(ui, app, if kind == MakeKind::Sound { Made::Sound } else { Made::Bitmap });
+        }
+        (MakeKind::Model, MakeRoute::Classic) => {
+            controls::note(ui, cell.input, None);
+            target(ui, app);
+            import_file(ui, app, kind, "Choose model source\u{2026}", dialogs, off);
+        }
+        (MakeKind::Material, MakeRoute::Classic) => {
+            controls::note(ui, cell.input, None);
+            if controls::primary_action_off(ui, "Open block-out materials", "make-blockout-materials", off) {
+                app.maker.ui.line = app.make_open_blockout_materials().unwrap_or_else(|why| why);
+            }
+        }
+        (MakeKind::Material, MakeRoute::Ai) => {
+            controls::note(ui, cell.input, None);
+            // The board is read and chosen in the Review panel whatever the
+            // source's state; only painting it needs the source.
+            if controls::primary_action_off(ui, "Open concepts", "make-open-concepts", None) {
+                app.maker.ui.line = app.make_open_concepts();
+            }
+        }
+        (MakeKind::Shader | MakeKind::Effect, MakeRoute::Classic) => {
+            let group = if kind == MakeKind::Shader { *b"shad" } else { *b"effe" };
+            if controls::action_off(ui, &format!("New {} tag", kind.label().to_lowercase()), "make-new-tag", off) {
+                let context = NewTagContext { group: Some(map::FourCC(group)), ..Default::default() };
+                super::new_tag::open_with(app, NewTagScope::Repository, context);
+            }
+        }
+        // `make_choose` refuses a route Studio has no maker for.
+        _ => controls::note(ui, cell.input, None),
+    }
+    technical_help(ui, cell);
+    if !app.maker.ui.line.is_empty() {
+        ui.separator();
+        ui.text_wrapped(&app.maker.ui.line);
+    }
+}
+
+/// The chosen route's import: a file picked here into the window's package
+/// and tag (`App::make_import`), as the Browser's import does.
+fn import_file(ui: &Ui, app: &mut App, kind: MakeKind, label: &str, dialogs: bool, off: Option<&str>) {
+    if !controls::primary_action_off(ui, label, &format!("make-import-{}", kind.id()), off) {
+        return;
+    }
+    let (title, name, exts): (&str, &str, &[&str]) = match kind {
+        MakeKind::Sound => ("Import a WAV", "WAV", &["wav"]),
+        MakeKind::Model => ("Choose a model source", "Model source", &["yaml", "yml"]),
+        _ => ("Import a PNG", "PNG", &["png"]),
+    };
+    let Some(file) = dialogs.then(|| rfd::FileDialog::new().set_title(title).add_filter(name, exts).pick_file()).flatten() else {
+        return;
+    };
+    let (package, tag) = (app.maker.ui.package.clone(), app.maker.ui.tag.clone());
+    app.maker.ui.line = app.make_import(kind, &file, &package, &tag).unwrap_or_else(|why| why);
+    app.maker.ui.check.clear();
+}
+
+/// The methods a route runs, folded away: for the agent API and the docs,
+/// not for choosing.
+fn technical_help(ui: &Ui, cell: &MakerCell) {
+    if cell.methods.is_empty() || !controls::page_section(ui, "make-tech", "Technical help", None, false) {
+        return;
+    }
+    controls::note(ui, &format!("Runs {} (docs/apps/studio/asset-makers.md).", cell.methods.join(", ")), Some(theme::FAINT));
+}
+
+/// The capability table: each kind's Classic and AI maker, bitmap first.
+/// A row is a choice; one Studio does not have is off, with why.
+fn table(ui: &Ui, app: &mut App, cells: &[MakerCell]) {
+    if !controls::page_section(ui, "make-kinds", "What each kind is made with", None, app.maker.ui.chosen.is_none()) {
+        return;
+    }
+    for kind in MakeKind::ALL {
+        ui.text_disabled(kind.label());
+        for cell in cells.iter().filter(|c| c.kind == kind) {
+            let chosen = app.maker.ui.chosen == Some((cell.kind, cell.route));
+            // A route that cannot run yet says so before it is chosen.
+            let label = format!(
+                "{}: {}{}###make-{}-{}",
+                cell.route.label(),
+                if cell.maker.is_empty() { "none" } else { cell.maker },
+                if cell.state() == "needs" { " \u{b7} not ready" } else { "" },
+                kind.id(),
+                cell.route.id()
+            );
+            let picked = {
+                let _off = theme::off(ui, cell.none);
+                controls::list_row(ui, &label, chosen)
+            };
+            ui.set_item_tooltip(cell_tip(cell));
+            if picked && let Err(why) = app.make_choose(cell.kind, cell.route) {
+                app.maker.ui.line = why;
+            }
+        }
+    }
+}
+
+/// A cell's tooltip: why there is none, or its state and each need.
+fn cell_tip(cell: &MakerCell) -> String {
+    if let Some(why) = cell.none {
+        return why.to_owned();
+    }
+    let mut lines = vec![match cell.state() {
+        "ready" => "Ready".to_owned(),
+        _ => format!("Needs {}", cell.missing().join(", ")),
+    }];
+    lines.extend(cell.needs.iter().map(|n| {
+        let mark = if n.met { "met" } else if n.required { "missing" } else { "optional, missing" };
+        format!("{}: {mark}", n.what)
+    }));
+    lines.join("\n")
+}
+
+/// Codex's state where an AI maker needs it and it is not ready: still
+/// checking, signed out (with **Sign in**) or the check failed (with
+/// **Check again**). Why the maker is off.
+fn codex_state(ui: &Ui, app: &mut App) -> &'static str {
+    let Some((st, _)) = app.codex.status_cached() else {
+        crate::ui::states::loading_step(ui, "Checking the Codex sign-in");
+        return "Checking the Codex sign-in";
+    };
+    if app.codex.checking() {
+        crate::ui::states::loading_step(ui, "Checking the Codex sign-in again");
+        return "Checking the Codex sign-in";
+    }
+    let off = if st.problem.is_some() || !st.installed {
+        let what = if st.problem.is_some() { "The Codex check failed" } else { "Codex is not installed" };
+        crate::ui::states::failed(ui, what, st.fix().unwrap_or_default());
+        what
+    } else if app.codex.signing_in() {
+        controls::readout(ui, "Finish signing in to Codex, in your browser", Some(theme::WARN));
+        "Codex is signing in"
+    } else {
+        controls::readout(ui, "Codex is signed out", Some(theme::WARN));
+        if let Some(note) = app.codex.login_note() {
+            controls::note(ui, &note, None);
+        }
+        if controls::primary_action_off(ui, "Sign in", "make-codex-sign-in", None) {
+            app.maker.ui.line = match app.codex.sign_in() {
+                Ok(line) => line,
+                Err(e) => e.message,
+            };
+        }
+        ui.set_item_tooltip("Runs `codex login`: your browser opens for ChatGPT's sign-in");
+        controls::same_line_if_fits(ui, "Check again");
+        "Codex is signed out: Sign in"
+    };
+    if controls::action(ui, "Check again", "make-codex-check") {
+        app.codex.refresh();
+    }
+    off
+}
+
+/// "Make one like this" for the image the Image editor has open: the
+/// explicit ask that starts the candidates. `off`: why it cannot run (an
+/// unmet prerequisite).
+fn like_this(ui: &Ui, app: &mut App, like: Option<&(String, usize)>, off: Option<&str>) {
+    match like {
+        None => ui.text_disabled("Open an image in the Image editor, then Make one like this. New picture makes one from words alone."),
         Some((bitmap, image)) => {
             controls::readout(ui, &format!("Like {bitmap} image {image}"), None);
             text(ui, "##make-notes", "what it shows (optional)", &mut app.maker.ui.notes);
-            let off = app.imagegen.busy().then_some("A picture is being made");
+            let off = off.or_else(|| app.imagegen.busy().then_some("A picture is being made"));
             if controls::action_off(ui, "Make three like it", "make-like-go", off) {
                 let notes = Some(app.maker.ui.notes.clone()).filter(|n| !n.trim().is_empty());
                 app.maker.ui.line = match app.make_like_quick(bitmap, *image, notes) {
@@ -63,18 +269,6 @@ fn body(ui: &Ui, app: &mut App) {
                 };
             }
         }
-    }
-
-    theme::section(ui, "Make with code");
-    code_source(ui, app, like.as_ref());
-
-    target(ui, app);
-
-    like_set(ui, app);
-    code_run(ui, app);
-    if !app.maker.ui.line.is_empty() {
-        ui.separator();
-        ui.text_wrapped(&app.maker.ui.line);
     }
 }
 
@@ -88,9 +282,10 @@ fn target(ui: &Ui, app: &mut App) {
     text(ui, "##make-tag", "tag path, such as ui\\icons\\badge", &mut app.maker.ui.tag);
 }
 
-/// What Keep would write for `made`, under the result it belongs to. `Some`
-/// is why Keep is off.
-fn keep_off(ui: &Ui, app: &mut App, made: Made) -> Option<String> {
+/// What Keep would write for `made`, under the result it belongs to, with
+/// the script's recipe folder when `recipe` (Make with code). `Some` is why
+/// Keep is off.
+fn keep_off(ui: &Ui, app: &mut App, made: Made, recipe: bool) -> Option<String> {
     if let Some(reason) = app.maker.ui.destination.blocked(&app.maker.ui.package) {
         return Some(reason.to_owned());
     }
@@ -100,36 +295,76 @@ fn keep_off(ui: &Ui, app: &mut App, made: Made) -> Option<String> {
     }
     let data = app.data_root();
     let m = &mut app.maker.ui;
-    match m.check.get(&data, &m.package, made, &m.tag) {
-        Ok(t) => {
-            controls::note(ui, &format!("Keep adds {} and {}", t.tag, t.file), None);
-            None
-        }
+    let t = match m.check.get(&data, &m.package, made, &m.tag) {
+        Ok(t) => t,
         Err(why) => {
             crate::ui::states::failed(ui, "It cannot be kept: change the tag or the package", &why);
-            Some(why)
+            return Some(why);
         }
+    };
+    if !recipe {
+        controls::note(ui, &format!("Keep adds {} and {}", t.tag, t.file), None);
+        return None;
     }
+    // Each asset's script, values and record go in a folder of its own.
+    let dir = recipe_dir(&t.dir, &t.file);
+    let rel = dir.strip_prefix(&t.dir).unwrap_or(&dir).to_string_lossy().replace('\\', "/");
+    controls::note(ui, &format!("Keep adds {} and {}, and the script, its values and its record in {rel}/", t.tag, t.file), None);
+    if !dir.exists() {
+        m.replace_recipe = false;
+        return None;
+    }
+    controls::readout(ui, &format!("{rel}/ holds a recipe already, from another asset"), Some(theme::WARN));
+    theme::checkbox(ui, "Replace that recipe##make-replace-recipe", &mut m.replace_recipe);
+    (!m.replace_recipe).then(|| "Choose another tag, or replace the recipe there".to_owned())
 }
 
+/// The candidates made like the image the window is on: never another
+/// image's set. Keep waits for the comparison sheet.
 fn like_set(ui: &Ui, app: &mut App) {
-    let Ok(r) = app.make_like_report(None, 1) else {
+    let Some((bitmap, image)) = app.maker.ui.like.clone() else {
+        return;
+    };
+    let Some(id) = app.make_like_latest(&bitmap, image) else {
+        return;
+    };
+    let Ok(r) = app.make_like_report(Some(id), 1) else {
         return;
     };
     theme::section(ui, "Candidates");
-    ui.text(format!("Set {}: {}", r["set"], r["state"].as_str().unwrap_or("")));
+    ui.text(format!("Set {id} like {bitmap} image {image}: {}", r["state"].as_str().unwrap_or("")));
     ui.text_wrapped(r["cite"].as_str().unwrap_or(""));
     ui.text_disabled(r["source"]["note"].as_str().unwrap_or(""));
-    if let Some(sheet) = r["sheet"].as_str()
-        && controls::ghost(ui, "Open the original beside the candidates", "make-sheet")
-    {
-        let _ = std::process::Command::new("open").arg(sheet).spawn();
-    }
+    // The comparison sheet: the original beside the candidates. Nothing is
+    // kept before it is there to look at.
+    let sheet_off = match r["sheet_state"].as_str().unwrap_or("") {
+        "ready" => {
+            if let Some(sheet) = r["sheet"].as_str()
+                && controls::ghost(ui, "Open comparison", "make-sheet")
+            {
+                let _ = std::process::Command::new("open").arg(sheet).spawn();
+            }
+            ui.set_item_tooltip("The original beside the candidates, at game size");
+            None
+        }
+        "failed" => {
+            crate::ui::states::failed(ui, "The comparison sheet was not made", r["sheet_error"].as_str().unwrap_or(""));
+            if controls::action(ui, "Retry preview", "make-sheet-retry") {
+                app.make_like_retry_sheet(id);
+            }
+            Some("The comparison sheet failed: Retry preview")
+        }
+        "none" => Some("No candidate was made"),
+        _ => {
+            crate::ui::states::loading_step(ui, "Comparison pending: it is made once every candidate has finished");
+            Some("Wait for the comparison sheet")
+        }
+    };
     if let Some(tag) = r["kept"]["tag"].as_str() {
         kept(ui, tag, r["kept"]["package"].as_str().unwrap_or(""));
     }
-    let off = keep_off(ui, app, Made::Bitmap);
-    let set = r["set"].as_u64().unwrap_or(0);
+    let off = keep_off(ui, app, Made::Bitmap, false);
+    let off = sheet_off.map(str::to_owned).or(off);
     for c in r["candidates"].as_array().into_iter().flatten() {
         let i = c["index"].as_u64().unwrap_or(0) as usize;
         ui.text(format!("Candidate {i}: {}", c["state"].as_str().unwrap_or("")));
@@ -140,12 +375,13 @@ fn like_set(ui: &Ui, app: &mut App) {
             ui.same_line();
             if controls::action_off(ui, "Keep", &format!("make-keep-{i}"), off.as_deref()) {
                 let (p, t) = (app.maker.ui.package.clone(), app.maker.ui.tag.clone());
-                app.maker.ui.line = match app.make_like_keep(set, i, &p, &t) {
+                app.maker.ui.line = match app.make_like_keep_for((bitmap.as_str(), image), id, i, &p, &t) {
                     Ok(_) => String::new(),
                     Err(e) => keep_words(&e),
                 };
                 app.maker.ui.check.clear();
             }
+            ui.set_item_tooltip(format!("Keeps candidate {i} of set {id} as a bitmap, made like {bitmap} image {image}"));
         }
     }
 }
@@ -158,7 +394,7 @@ fn kept(ui: &Ui, tag: &str, package: &str) {
 /// The script's name and path, and the two ways on.
 fn code_source(ui: &Ui, app: &mut App, like: Option<&(String, usize)>) {
     text(ui, "##make-name", "name (lowercase, digits, - and _)", &mut app.maker.ui.name);
-    text(ui, "##make-script", "path of the script (.py)", &mut app.maker.ui.script);
+    text(ui, "##make-script", "path of the script (.go)", &mut app.maker.ui.script);
     if ui.is_item_edited() {
         app.maker.ui.values.clear();
         app.maker.ui.pending_run = false;
@@ -177,9 +413,8 @@ fn code_source(ui: &Ui, app: &mut App, like: Option<&(String, usize)>) {
         };
     }
     controls::same_line_if_fits(ui, "Run");
-    let running = app.maker.runs.last().is_some_and(|r| {
-        r.script == std::path::Path::new(&app.maker.ui.script) && r.state_name() == "running"
-    });
+    let latest = app.make_code_latest(std::path::Path::new(&app.maker.ui.script));
+    let running = latest.and_then(|id| app.maker.run(id)).is_some_and(|r| r.state_name() == "running");
     if controls::action_off(ui, "Run", "make-run", ask_off.or(running.then_some("This script is running"))) {
         app.maker.ui.pending_run = false;
         let script = PathBuf::from(&app.maker.ui.script);
@@ -192,16 +427,18 @@ fn code_source(ui: &Ui, app: &mut App, like: Option<&(String, usize)>) {
     }
 }
 
-/// The newest run: its output, a control for each param and Keep.
-fn code_run(ui: &Ui, app: &mut App) {
-    let Ok(run) = app.make_code_report(None) else {
+/// The newest run of the script in the field: its output, a control for
+/// each param and Keep, for the kind the chosen maker makes only.
+fn code_run(ui: &Ui, app: &mut App, want: Made) {
+    let Some(id) = app.make_code_latest(std::path::Path::new(&app.maker.ui.script)) else {
         return;
     };
-    if run["script"].as_str() != Some(app.maker.ui.script.as_str()) {
+    let Ok(run) = app.make_code_report(Some(id)) else {
         return;
-    }
+    };
+    let makes = if run["output_kind"] == "wav" { Made::Sound } else { Made::Bitmap };
     theme::section(ui, "Script output");
-    ui.text(format!("Run {}: {}", run["id"], run["state"].as_str().unwrap_or("")));
+    ui.text(format!("Run {id} makes a {}: {}", made_word(makes), run["state"].as_str().unwrap_or("")));
     if let Some(out) = run["output"]["path"].as_str() {
         ui.text_wrapped(out);
         if controls::ghost(ui, "Open the output", "make-out") {
@@ -273,25 +510,51 @@ fn code_run(ui: &Ui, app: &mut App) {
     if app.maker.ui.values.iter().any(|(k, v)| &run["values"][k] != v) {
         return;
     }
-    let id = run["id"].as_u64().unwrap_or(0);
     if let Some(tag) = run["kept"]["tag"].as_str() {
         kept(ui, tag, run["kept"]["package"].as_str().unwrap_or(""));
     }
-    if run["state"] == "done" {
-        let made = if run["output_kind"] == "wav" { Made::Sound } else { Made::Bitmap };
-        let off = keep_off(ui, app, made);
-        if controls::primary_action_off(ui, "Keep the script and its output", "make-code-keep", off.as_deref()) {
-            let (p, t) = (app.maker.ui.package.clone(), app.maker.ui.tag.clone());
-            app.maker.ui.line = match app.make_code_keep(id, &p, &t) {
-                Ok(_) => String::new(),
-                Err(e) => keep_words(&e),
-            };
-            app.maker.ui.check.clear();
-        }
+    if run["state"] != "done" {
+        return;
+    }
+    // Keep writes the run's own name and script: either changed since, and
+    // the output is not theirs until it runs again.
+    if run["name"].as_str() != Some(app.maker.ui.name.as_str()) {
+        controls::readout(ui, &format!("The name changed since run {id}: Run again to keep it"), Some(theme::WARN));
+        return;
+    }
+    if run["script_current"] == false {
+        controls::readout(ui, &format!("The script changed since run {id}: it runs again"), Some(theme::WARN));
+        return;
+    }
+    // A bitmap maker keeps a bitmap and a sound maker a sound.
+    if makes != want {
+        controls::readout(
+            ui,
+            &format!(
+                "This script makes a {}: choose {} by Classic to keep it",
+                made_word(makes),
+                if makes == Made::Sound { "Sound" } else { "Bitmap" }
+            ),
+            Some(theme::WARN),
+        );
+        return;
+    }
+    let off = keep_off(ui, app, makes, true);
+    if controls::primary_action_off(ui, &format!("Keep the script and its {}", made_word(makes)), "make-code-keep", off.as_deref()) {
+        let (p, t, replace) = (app.maker.ui.package.clone(), app.maker.ui.tag.clone(), app.maker.ui.replace_recipe);
+        app.maker.ui.line = match app.make_code_keep_as(want, id, &p, &t, replace) {
+            Ok(_) => String::new(),
+            Err(e) => keep_words(&e),
+        };
+        app.maker.ui.replace_recipe = false;
+        app.maker.ui.check.clear();
     }
 }
 
 fn ask(app: &mut App, name: &str, script: &std::path::Path, like: Option<(String, usize)>) -> Result<(), String> {
+    // A sound script makes a WAV: no image traits go with it.
+    let sound = app.maker.ui.chosen.is_some_and(|(k, _)| k == MakeKind::Sound);
+    let like = like.filter(|_| !sound);
     let (game, brief) = match &like {
         Some((b, _)) => {
             let n = app.make_bitmap_name(b)?;
@@ -302,7 +565,7 @@ fn ask(app: &mut App, name: &str, script: &std::path::Path, like: Option<(String
         None => (String::new(), None),
     };
     let l = like.as_ref().map(|(b, i)| (b.as_str(), *i, game.as_str(), brief));
-    let (text, _) = app.make_code_ask(name, "bitmap", script, l, None)?;
+    let (text, _) = app.make_code_ask(name, if sound { "sound" } else { "bitmap" }, script, l, None)?;
     app.make_code_send_to_chat(&text)
 }
 

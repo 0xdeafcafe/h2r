@@ -33,6 +33,9 @@ mod field_patch;
 pub(crate) use field_patch::put_field_patch;
 
 pub(crate) mod archive;
+mod map_fork;
+pub(crate) use map_fork::fork_map;
+pub(crate) mod scenery;
 
 /// The edit target's file under `<data>/packages/`: the package id and a
 /// newline.
@@ -480,6 +483,36 @@ pub(super) fn put_document(
     put_source(data, id, kind, origin, suggested, None, bytes).map(|(path, _)| path)
 }
 
+/// Where [`put_document`] would write in package `id`, read and not
+/// written: the source of the item `origin` is, and true; else the free
+/// path it would add, and false. What an editor shows as its Save
+/// destination, so the two never disagree.
+pub(super) fn document_place(data: &Path, id: &str, kind: Kind, origin: Option<&Path>, suggested: &str) -> Res<(String, bool)> {
+    let k = known(data);
+    let (loaded, dir) = k.local(id)?;
+    let own = loaded.package.manifest.items.iter().find(|i| {
+        i.kind == kind && i.source.as_ref().is_some_and(|p| origin.is_some_and(|path| path == dir.join(p)))
+    });
+    match own {
+        Some(item) => item.source.clone().map(|s| (s, true)).ok_or_else(|| Refused("the item has no source".into())),
+        None => Ok((free_source(loaded, &dir, suggested), false)),
+    }
+}
+
+/// `suggested`, or the first `<stem>-<n>.<ext>` no file of the package
+/// holds.
+fn free_source(loaded: &Loaded, dir: &Path, suggested: &str) -> String {
+    let used = |s: &str| loaded.files.contains_key(s) || dir.join(s).symlink_metadata().is_ok();
+    let mut source = suggested.to_owned();
+    let (stem, extension) = suggested.rsplit_once('.').expect("editor sources have extensions");
+    let mut suffix = 2;
+    while used(&source) {
+        source = format!("{stem}-{suffix}.{extension}");
+        suffix += 1;
+    }
+    source
+}
+
 /// Save a grip in its package, checking that the item the editor opened
 /// still points to the same source and that its bytes were unchanged.
 pub(super) fn put_grip(
@@ -563,14 +596,7 @@ fn put_source(
         if kind == Kind::Sound && used(suggested) {
             return Err(Refused(format!("{suggested} already exists")));
         }
-        let mut source = suggested.to_owned();
-        let (stem, extension) = suggested.rsplit_once('.').expect("editor sources have extensions");
-        let mut suffix = 2;
-        while used(&source) {
-            source = format!("{stem}-{suffix}.{extension}");
-            suffix += 1;
-        }
-        source
+        free_source(loaded, &dir, suggested)
     };
     if !safe_path(&source) || bytes.len() as u64 > ::workspace::MAX_FILE_BYTES {
         return Err(Refused(format!("invalid package source {source:?}")));
@@ -592,12 +618,14 @@ fn put_source(
             Err(e) => return Err(Failed(format!("{}: {e}", entry.display()))),
         }
     }
-    if existing.is_none() {
-        manifest.items.push(Item {
-            kind, source: Some(source.clone()), inputs: Vec::new(), tag,
-            maps: maps.unwrap_or_default(), replaces: None, was: None, like: None,
-        });
+    let added = existing.is_none().then(|| Item {
+        kind, source: Some(source.clone()), inputs: Vec::new(), tag,
+        maps: maps.unwrap_or_default(), replaces: None, was: None, like: None, preset: None,
+    });
+    if let Some(item) = &added {
+        manifest.items.push(item.clone());
     }
+    let old = loaded.files.get(&source).cloned();
     let write = |bytes: &[u8]| content::store::write_atomic(&path, bytes);
     write(bytes).map_err(|e| Failed(format!("{}: {e}", path.display())))?;
     if let Err(why) = commit(data, &dir, &manifest) {
@@ -610,7 +638,70 @@ fn put_source(
             Err(e) => Failed(format!("{why}. Could not restore {}: {e}", path.display())),
         });
     }
+    journal_file(id, &dir, &source, added, old.as_deref(), Some(bytes))?;
     Ok((path, at.unwrap_or(manifest.items.len() - 1)))
+}
+
+/// One change in package `id`'s journal (`app::package_journal`): file
+/// `rel` from `before` to `after`, with the manifest entry `item` the
+/// write added or took out.
+fn journal_file(id: &str, dir: &Path, rel: &str, item: Option<Item>, before: Option<&[u8]>, after: Option<&[u8]>) -> Res<()> {
+    use ::workspace::journal;
+    let row = journal::file_row(dir, rel, item, before, after).map_err(Failed)?;
+    super::package_journal::record(id, dir, journal::Note::default(), row.into_iter().collect())
+        .map(drop)
+        .map_err(Failed)
+}
+
+/// The folder of local package `id`.
+pub fn local_dir(data: &Path, id: &str) -> Res<PathBuf> {
+    known(data).local(id).map(|(_, d)| d)
+}
+
+/// A revert's file (`App::change_revert`): put `bytes` in `rel` and add the
+/// manifest entry `item` when the package has none for it, or with no
+/// bytes take the file and `item` out; then lock. The journal records the
+/// revert, not this write.
+pub fn restore_file(data: &Path, id: &str, rel: &str, item: Option<&Item>, bytes: Option<&[u8]>) -> Res<()> {
+    if !safe_path(rel) {
+        return Err(Refused(format!("{rel:?} is not a path inside the package")));
+    }
+    let k = known(data);
+    let (loaded, dir) = k.local(id)?;
+    let mut manifest = loaded.package.manifest.clone();
+    let names = |i: &Item, it: &Item| i.kind == it.kind && i.source == it.source;
+    let path = dir.join(rel);
+    let fail = |e: std::io::Error| Failed(format!("{}: {e}", path.display()));
+    match bytes {
+        Some(b) => {
+            if let Some(it) = item
+                && !manifest.items.iter().any(|i| names(i, it))
+            {
+                manifest.items.push(it.clone());
+            }
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(fail)?;
+            }
+            content::store::write_atomic(&path, b).map_err(fail)?;
+            commit(data, &dir, &manifest)?;
+        }
+        None => {
+            if let Some(it) = item {
+                manifest.items.retain(|i| !names(i, it));
+            }
+            commit(data, &dir, &manifest)?;
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(fail(e)),
+            }
+            let lock = dir.join(LOCK_FILE);
+            let l = Loaded::from_dir(&dir).map_err(|e| Refused(e.to_string()))?;
+            content::store::write_atomic(&lock, l.package.lock.to_toml().as_bytes())
+                .map_err(|e| Failed(format!("{}: {e}", lock.display())))?;
+        }
+    }
+    Ok(())
 }
 
 fn changed(id: &str, loaded: &Loaded) -> Value {
@@ -828,6 +919,7 @@ pub fn ensure_items(data: &Path, id: &str, items: &[(Kind, String, Option<String
             replaces: None,
             was: None,
             like: None,
+            preset: None,
         });
         added = true;
     }
@@ -933,7 +1025,8 @@ pub fn put_item_file(
             return Ok(false);
         };
         let mut manifest = loaded.package.manifest.clone();
-        manifest.items.remove(at);
+        let item = manifest.items.remove(at);
+        let old = loaded.files.get(rel).cloned();
         commit(data, &dir, &manifest)?;
         match std::fs::remove_file(&path) {
             Ok(()) => {}
@@ -941,6 +1034,7 @@ pub fn put_item_file(
             Err(e) => return Err(Failed(format!("{}: {e}", path.display()))),
         }
         relock(&dir)?;
+        journal_file(id, &dir, rel, Some(item), old.as_deref(), None)?;
         return Ok(true);
     }
     if at.is_some() && std::fs::read_to_string(&path).is_ok_and(|t| t == text) {
@@ -950,13 +1044,15 @@ pub fn put_item_file(
         std::fs::create_dir_all(parent)
             .map_err(|e| Failed(format!("{}: {e}", parent.display())))?;
     }
+    let old = std::fs::read(&path).ok();
     std::fs::write(&path, text).map_err(|e| Failed(format!("{}: {e}", path.display())))?;
     if at.is_some() {
         relock(&dir)?;
+        journal_file(id, &dir, rel, None, old.as_deref(), Some(text.as_bytes()))?;
         return Ok(true);
     }
     let mut manifest = loaded.package.manifest.clone();
-    manifest.items.push(Item {
+    let item = Item {
         kind,
         source: Some(rel.to_owned()),
         inputs: Vec::new(),
@@ -965,11 +1061,14 @@ pub fn put_item_file(
         replaces: None,
         was: None,
         like: None,
-    });
+        preset: None,
+    };
+    manifest.items.push(item.clone());
     if let Err(e) = commit(data, &dir, &manifest) {
         let _ = std::fs::remove_file(&path);
         return Err(e);
     }
+    journal_file(id, &dir, rel, Some(item), old.as_deref(), Some(text.as_bytes()))?;
     Ok(true)
 }
 
@@ -1118,6 +1217,7 @@ pub fn put_map_ground(
             replaces: None,
             was: None,
             like: None,
+            preset: None,
         });
     }
     // The loader reads only the files items name: the ground file is the map item's input.
@@ -1221,6 +1321,7 @@ pub fn put_map_patch(data: &Path, id: &str, map: &str, base: content_hash::Sha25
             replaces: None,
             was: None,
             like: None,
+            preset: None,
         });
     } else if let Some(i) = existing {
         manifest.items[i].inputs = vec![base_file.clone()];
@@ -1576,6 +1677,9 @@ pub(crate) fn export(data: &Path, store: &Path, id: &str, out: &Path) -> Res {
 pub(crate) struct Document {
     pub read: Option<Value>,
     pub result: Option<(&'static str, Result<Value, String>)>,
+    /// What the last command did, in words ([`receipt`]); the page shows it
+    /// in place of the reply.
+    pub receipt: Option<String>,
     pub revision: u64,
 }
 
@@ -1617,6 +1721,8 @@ impl super::App {
         use crate::api::{P, packages};
         use studio_proto::method as m;
 
+        // The name before a rename, for the receipt.
+        let before = self.package_document.name().map(str::to_owned);
         let answer = packages::call(self, method, &P(&params)).and_then(|reply| {
             if let Some(id) = reply["id"].as_str() {
                 if method == m::PACKAGE_NEW {
@@ -1628,10 +1734,69 @@ impl super::App {
             }
             Ok(reply)
         });
+        // The page and the status bar say what was done in words; the Log
+        // keeps the reply.
+        self.package_document.receipt = None;
         match &answer {
-            Ok(reply) => self.info(format!("{method} {reply}")),
+            Ok(reply) => {
+                self.log_only(format!("{method} {reply}"));
+                let said = receipt(method, &params, before.as_deref(), reply);
+                self.info(said.clone());
+                self.package_document.receipt = Some(said);
+            }
             Err(e) => self.error(e.message.clone()),
         }
         self.package_document.result = Some((method, answer.map_err(|e| e.message)));
+    }
+}
+
+/// What a package command did, in words: the package page and the status
+/// bar say it, and the Log keeps the reply. `before` is the package's name
+/// before the command.
+pub(crate) fn receipt(method: &str, params: &Value, before: Option<&str>, reply: &Value) -> String {
+    use studio_proto::method as m;
+    let id = reply["id"].as_str().or(params["id"].as_str()).unwrap_or("the package");
+    match method {
+        m::PACKAGE_SET if params["path"] == "name" => {
+            let new = params["value"].as_str().unwrap_or_default();
+            match before {
+                Some(old) if old != new => format!("Renamed {old} to {new}. Package ID stays {id}."),
+                _ => format!("Named {new}. Package ID stays {id}."),
+            }
+        }
+        m::PACKAGE_SET => format!("Set {} of {id}.", params["path"].as_str().unwrap_or("a field")),
+        m::PACKAGE_NEW => format!("Made {} ({id}). Edits go to it.", params["name"].as_str().unwrap_or(id)),
+        m::PACKAGE_TARGET => format!("Edits go to {id}."),
+        m::PACKAGE_ENABLE if params["on"] == true => format!("{id} is on."),
+        m::PACKAGE_ENABLE => format!("{id} is off."),
+        m::PACKAGE_EXPORT => match reply["out"].as_str() {
+            Some(out) => format!("Exported {id} to {out}."),
+            None => format!("Exported {id}."),
+        },
+        _ => format!("{method} done for {id}. The Log has its reply."),
+    }
+}
+
+#[cfg(test)]
+mod receipt_tests {
+    use super::receipt;
+    use serde_json::json;
+    use studio_proto::method as m;
+
+    #[test]
+    fn a_rename_says_the_old_and_new_names_and_that_the_id_stays() {
+        let params = json!({"id": "ux-5", "path": "name", "value": "ReviewUX"});
+        let reply = json!({"id": "ux-5", "items": 0, "hash": "0123456789abcdef", "path": "name", "value": "ReviewUX"});
+        assert_eq!(
+            receipt(m::PACKAGE_SET, &params, Some("Review"), &reply),
+            "Renamed Review to ReviewUX. Package ID stays ux-5."
+        );
+        assert_eq!(
+            receipt(m::PACKAGE_ENABLE, &json!({"id": "ux-5", "on": false}), None, &json!({})),
+            "ux-5 is off."
+        );
+        // No command's receipt is its reply.
+        let other = receipt(m::PACKAGE_CHECK, &json!({"id": "ux-5"}), None, &reply);
+        assert!(!other.contains("0123456789abcdef"), "{other}");
     }
 }

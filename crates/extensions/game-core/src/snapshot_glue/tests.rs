@@ -285,7 +285,7 @@ fn a_deferred_after_hooks_continuation_names_its_point() {
 }
 
 #[test]
-fn a_v4_kernel_keyframe_is_refused_before_the_live_and_guest_parts_run() {
+fn a_newer_kernel_keyframe_is_refused_before_the_live_and_guest_parts_run() {
     const STACK: u32 = 0x10000;
     const SIZE: u32 = 0x10000;
     let mut guest = runtime::Guest::new();
@@ -321,12 +321,14 @@ fn a_v4_kernel_keyframe_is_refused_before_the_live_and_guest_parts_run() {
     });
     out.section(Tag::new("guest"), 1, Codec::Stored, 99u64.to_le_bytes().to_vec())
         .unwrap();
-    out.section(kernel::snapshot::KCORE, 5, Codec::Zstd, vec![0; 32])
+    // A kcore past the one this build reads.
+    let newer = kernel::snapshot::KCORE_VERSION + 1;
+    out.section(kernel::snapshot::KCORE, newer, Codec::Zstd, vec![0; 32])
         .unwrap();
     let bytes = out.finish().unwrap();
     let snap = Snapshot::open(&bytes, w.shelf.build()).unwrap();
     let error = load_parts_with_base(&mut parts, &snap, None, None).unwrap_err();
-    assert!(error.contains("kcore has version 5"), "{error}");
+    assert!(error.contains(&format!("kcore has version {newer}")), "{error}");
     assert!(w.take_log().is_empty());
     assert_eq!(w.value("guest").get(), 0);
 }

@@ -7,21 +7,33 @@
 //!   and property (`0x0031be80`, the island's sizes `0x00315f60`, the ID
 //!   map `0x0031be20`), both bodies' point velocities (`0x003198b0`), the
 //!   separating speed, friction and restitution, and the event on the
-//!   frame. It makes no call out the model does not port.
-//! - [`add`]: the whole call. The world's listener walk (`0x00318320`)
-//!   and each body's (`0x00315d20`), a rejected contact's removal, then
-//!   the impulse seed. The listeners (Halo's contact callback among
-//!   them), the removal, the world add a first point needs (`0x0030d2b0`)
-//!   and the array growth (`0x002d9160`, `0x002d91d0`) go through
-//!   [`Calls`].
+//!   frame. A first point's world add goes through [`Calls::world_add`].
+//! - [`Commit`]: the whole call as a walk that stops at each guest call it
+//!   does not answer ([`Step`]). A first point's world add (`0x0030d2b0`,
+//!   [`WorldAdd`]) with its island's activation (`0x0030ccd0`,
+//!   [`Activation`]) and both listener walks, the world's contact listener
+//!   walk (`0x00318320`) and each body's (`0x00315d20`), a rejected
+//!   contact's removal, then the impulse seed. Contact listeners and the
+//!   removal go through [`Calls`] when it answers them; the activation and
+//!   constraint listeners are always guest calls ([`Callout`]). A contact
+//!   listener or the removal answered in Rust may itself stop at a guest
+//!   call it does not port ([`Calls::listener_resumable`],
+//!   [`Calls::remove_resumable`], [`Step::Guest`]): the walk resumes it
+//!   after the guest's call by replaying it ([`Resume`]).
+//! - [`add`]: [`Commit`] on one journal, a guest call a decline.
+//!
+//! The array growth (`0x002d9160`, `0x002d91d0`) runs the memory system's
+//! dispatcher on the journal, the overflow pool included ([`grow_array`]).
 //!
 //! Exact: SSE under the entry's MXCSR, the x87 under its control word,
 //! memory read and written in the guest's order. A float the x87 code
 //! loads must be finite.
 use crate::fp::Exact;
 use crate::jacobian::{Fpu, Fx, Sse, put_vector, shuf, vector};
-use crate::mem::Journal;
+use crate::layout;
+use crate::mem::{self, Journal, System};
 use crate::solver::{finite, load};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use x87::{F80, Mode};
 
@@ -106,26 +118,32 @@ pub mod event {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fallback {
     /// A word the call reads is unmapped or unaligned, a vector is not
-    /// 16-byte aligned, or a store is not plain writable memory.
+    /// 16-byte aligned, a store is not plain writable memory, or a
+    /// collidable chain or listener array is longer than the game builds.
+    /// Not on valid state.
     Memory,
-    /// The constraint holds more than [`MAX_PROPERTIES`] properties.
+    /// The constraint holds more than [`MAX_PROPERTIES`] properties: the
+    /// head arm's count for the entry's own exit (`eax | 0xffff`), which
+    /// [`head`] and [`Commit`] answer as [`Committed::Full`].
     Full,
-    /// The constraint's first point, whose world add (`0x0030d2b0`,
-    /// [`world_add`]) the model does not cover: a constraint class other
-    /// than the contact manager's ([`CONSTRAINT_VTABLE`]), or a listener
-    /// array the add would call into (the world's constraint listeners
-    /// `+0x60`, its activation listeners `+0x78`, or a body's `+0x70`) that
-    /// is not empty. Also a listener, removal or callee of Halo's contact
-    /// callback that `halo::calls::Halo` does not transcribe.
+    /// A guest call on one journal: a constraint class whose sizes are not
+    /// in [`CLASS_SIZES`], a listener [`add`] or [`world_add`] would call
+    /// (activation, constraint, or a contact listener [`Calls`] does not
+    /// answer), or a callee of Halo's contact callback that
+    /// `halo::calls::Halo` does not transcribe.
     First,
-    /// The point, property or ID array is at its capacity.
+    /// The memory system's dispatcher is not the one transcribed, every
+    /// pool answers null, or the overflow pool is not built yet.
     Grow,
-    /// A motion's `vt[+0x58]` is not [`POINT_VELOCITY`].
+    /// A motion's `vt[+0x58]` is not [`POINT_VELOCITY`]. Every motion
+    /// class in the image has it: not on valid state.
     Motion,
-    /// The island's `vt[+0x08]` is not [`ISLAND_SIZES`].
+    /// The island's `vt[+0x08]` is not [`ISLAND_SIZES`]. The image has one
+    /// island class: not on valid state.
     Island,
     /// An unmasked float exception, an x87 stack not empty at the entry,
-    /// or a non-finite float the x87 code would load.
+    /// or a non-finite float the x87 code would load (a NaN or infinite
+    /// friction, restitution, distance or mass in the guest's data).
     Float,
     /// The guest answered an audited call whose listener walk was not
     /// reached, so it went uncompared.
@@ -162,16 +180,122 @@ pub fn fallbacks() -> [(&'static str, u64); 8] {
     Fallback::ALL.map(|f| (f.name(), FALLBACKS[f as usize].load(Ordering::Relaxed)))
 }
 
-/// `0x002d9160` and `0x002d91d0` through the allocator model
-/// (`array::reserve`, `array::expand`), for a [`Calls`] that answers the
-/// growth: the stores on the journal, or [`Fallback::Grow`] when the
-/// allocator takes a route the model does not cover.
-pub fn grow_array(j: &mut Journal, array: u32, capacity: Option<u32>, bytes: u32) -> Result<(), Fallback> {
-    let block = match capacity {
-        Some(capacity) => crate::array::reserve(j, array, capacity, bytes),
-        None => crate::array::expand(j, array, bytes),
+/// The memory system's two slots `0x002d9160` and `0x002d91d0` call
+/// (`[[0x00480118]]` `+0x10` and `+0x14`) and the bodies transcribed.
+const DISPATCH_ALLOCATE: u32 = 0x0014_72c0;
+const DISPATCH_FREE: u32 = 0x0014_7320;
+
+/// `0x001472c0`, class `0x12`: mode 1 is the directory pool alone;
+/// otherwise the class pool, then the borrowed directory pool, then the
+/// overflow pool `0x00146e30` returns (`[0x004798a0]`, a directory pool).
+/// `None`: every pool answered null, the overflow pool is not built yet
+/// (`0x00146e30` builds it from the kernel's allocator), or a pool's
+/// vtable is not the one transcribed.
+fn allocate(j: &mut Journal, size: u32) -> Option<u32> {
+    let sys = System::read(j)?;
+    let block = if sys.mode == 1 {
+        mem::directory_allocate(j, sys.directory, size)?
+    } else {
+        match mem::class_allocate(j, sys.classes, size)? {
+            0 => match mem::directory_allocate(j, sys.borrowed, size)? {
+                0 => {
+                    let overflow = j.get(layout::OVERFLOW_POOL)?;
+                    if overflow == 0 {
+                        return None;
+                    }
+                    mem::directory_allocate(j, overflow, size)?
+                }
+                block => block,
+            },
+            block => block,
+        }
     };
-    block.map(|_| ()).ok_or(Fallback::Grow)
+    (block != 0).then_some(block)
+}
+
+/// `0x00147320`: the pool whose range holds `ptr` takes it back (signed
+/// compares): the class pool, the directory pool, the borrowed one, and
+/// past every range the overflow pool.
+fn release(j: &mut Journal, ptr: u32, size: u32) -> Option<()> {
+    if ptr == 0 {
+        return Some(());
+    }
+    let sys = System::read(j)?;
+    let at = ptr as i32;
+    let classes = sys.classes as i32;
+    if classes.wrapping_add(layout::CLASS_PAGES as i32) <= at && at <= classes.wrapping_add(layout::CLASS_PAGE_COUNT as i32) {
+        return mem::class_free(j, sys.classes, ptr, size);
+    }
+    let directory = sys.directory as i32;
+    if directory.wrapping_add(0x30) <= at && at <= directory.wrapping_add(0x15030) {
+        return mem::directory_free(j, sys.directory, ptr).map(|_| ());
+    }
+    let base = j.get(sys.borrowed.wrapping_add(layout::DIR_BASE))? as i32;
+    let bytes = j.get(sys.borrowed.wrapping_add(layout::DIR_BYTES))? as i32;
+    if base <= at && at <= base.wrapping_add(bytes) {
+        return mem::directory_free(j, sys.borrowed, ptr).map(|_| ());
+    }
+    let overflow = j.get(layout::OVERFLOW_POOL)?;
+    if overflow == 0 {
+        return None;
+    }
+    mem::directory_free(j, overflow, ptr).map(|_| ())
+}
+
+/// `rep movsd` then `rep movsb` (`0x002d8db0`), forward.
+fn copy(j: &mut Journal, from: u32, to: u32, bytes: u32) -> Option<()> {
+    let words = bytes / 4;
+    for i in 0..words {
+        let w = j.get(from.wrapping_add(4 * i))?;
+        j.put(to.wrapping_add(4 * i), w)?;
+    }
+    for i in 4 * words..bytes {
+        let b = j.byte(from.wrapping_add(i))?;
+        j.put_byte(to.wrapping_add(i), b)?;
+    }
+    Some(())
+}
+
+fn grow(j: &mut Journal, array: u32, capacity: Option<u32>, bytes: u32) -> Option<()> {
+    let h = crate::array::Header { data: j.get(array)?, count: j.get(array.wrapping_add(4))?, capacity: j.get(array.wrapping_add(8))? };
+    let g = match capacity {
+        Some(capacity) => h.reserve(capacity, bytes),
+        None => h.grow(bytes),
+    };
+    let table = j.get(j.get(layout::MEMORY_SYSTEM)?)?;
+    if j.get(table.wrapping_add(0x10))? != DISPATCH_ALLOCATE || j.get(table.wrapping_add(0x14))? != DISPATCH_FREE {
+        return None;
+    }
+    let block = allocate(j, g.allocate)?;
+    copy(j, h.data, block, g.copy)?;
+    if let Some((old, size)) = g.free {
+        release(j, old, size)?;
+    }
+    j.put(array, block)?;
+    j.put(array.wrapping_add(8), g.capacity)
+}
+
+/// `0x002d9160` (`capacity` given) and `0x002d91d0` (twice the count, one
+/// when empty) on the journal: allocate, copy the count's elements, free
+/// the old block when the array owns it, then the data and capacity.
+/// [`Fallback::Grow`] when the memory system's dispatcher is not the one
+/// transcribed, every pool answers null, or the overflow pool is not
+/// built yet.
+pub fn grow_array(j: &mut Journal, array: u32, capacity: Option<u32>, bytes: u32) -> Result<(), Fallback> {
+    grow(j, array, capacity, bytes).ok_or(Fallback::Grow)
+}
+
+/// A constraint's `vt[+0x28]`, its solver sizes: the contact constraint's
+/// `0x0031bd90` ([`contact_sizes`]), or one of the two Halo classes that
+/// wrap it and add rows to `s[2]`: the event constraint's `0x00315720`
+/// (`+0x88`) and the scaled one's `0x003155f0` (`+0x28`).
+pub const CLASS_SIZES: [(u32, u32); 3] = [(0x0031_bd90, 0), (0x0031_5720, 0x88), (0x0031_55f0, 0x28)];
+
+/// The rows a constraint's class adds to [`contact_sizes`]: [`Fallback::First`]
+/// for a class whose sizes are not in [`CLASS_SIZES`].
+fn class_rows(j: &Journal, k: u32) -> Result<u32, Fallback> {
+    let sizes = j.get(k).and_then(|vt| j.get(vt.wrapping_add(0x28))).ok_or(Fallback::First)?;
+    CLASS_SIZES.iter().find(|c| c.0 == sizes).map(|c| c.1).ok_or(Fallback::First)
 }
 
 /// `0x0031bd90`: the contact constraint's solver sizes for `n` properties,
@@ -195,8 +319,9 @@ fn grown_capacity(capacity: u32, want: u32) -> u32 {
 
 /// `0x00316cf0`, thiscall on the island, `(constraint)`, `ret 4`: the
 /// constraint appended to the island's constraint array (`+0x58`), its
-/// sizes added to the island, its reference count and island set.
-fn island_add(j: &mut Journal, island: u32, k: u32) -> Result<(), Fallback> {
+/// class's sizes (`rows` from [`class_rows`]) added to the island, its
+/// reference count and island set.
+fn island_add(j: &mut Journal, island: u32, k: u32, rows: u32) -> Result<(), Fallback> {
     let array = island.wrapping_add(0x58);
     let capacity = word(j, island.wrapping_add(0x60))? & 0x7fff_ffff;
     if word(j, island.wrapping_add(0x5c))? == capacity {
@@ -208,7 +333,9 @@ fn island_add(j: &mut Journal, island: u32, k: u32) -> Result<(), Fallback> {
     let count = word(j, array.wrapping_add(4))?.wrapping_add(1);
     put_word(j, array.wrapping_add(4), count)?;
     let n = word(j, k.wrapping_add(constraint::PROPERTIES + 4))?;
-    island_sizes(j, island, contact_sizes(n))?;
+    let mut sizes = contact_sizes(n);
+    sizes[2] = sizes[2].wrapping_add(rows);
+    island_sizes(j, island, sizes)?;
     let references = half(j, k.wrapping_add(6))?.wrapping_add(1);
     put_half(j, k.wrapping_add(6), references)?;
     put_word(j, k.wrapping_add(0x14), island)
@@ -232,99 +359,297 @@ fn queue_merge(j: &mut Journal, world: u32, a: u32, b: u32) -> Result<(), Fallba
     put_word(j, data.wrapping_add(count.wrapping_mul(8)).wrapping_sub(4), b)
 }
 
-/// The listener arrays `0x00318540` walks for an island that becomes
-/// active are empty: the world's `+0x78` (count `+0x7c`) and each body's
-/// `+0x70` (count `+0x74`). Walking an empty array writes nothing.
-fn activation_listeners_empty(j: &Journal, world: u32, island: u32) -> Result<(), Fallback> {
-    if word(j, world.wrapping_add(0x7c))? != 0 {
-        return Err(Fallback::First);
-    }
-    let count = word(j, island.wrapping_add(0x40))?;
-    for i in 0..count.min(1 << 16) {
-        let entities = word(j, island.wrapping_add(0x3c))?;
-        let entity = word(j, entities.wrapping_add(4 * i))?;
-        if word(j, entity.wrapping_add(0x74))? != 0 {
-            return Err(Fallback::First);
-        }
-    }
-    if count > 1 << 16 {
-        return Err(Fallback::Memory);
-    }
-    Ok(())
+/// A listener walk longer than this is not one the game builds.
+const MAX_LISTENERS: u32 = 1 << 16;
+
+/// One listener array walked the way `0x00318240`, `0x00318320`,
+/// `0x00315d20` and `0x00318540` walk theirs: the count read once, each
+/// entry from the last to the first, a null one skipped, then
+/// [`Listeners::compact`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Listeners {
+    /// The array's header: the data, then the count.
+    array: u32,
+    next: i32,
 }
 
-/// `0x0030ccd0`, thiscall on the world, `(island)`, `ret 4`: the island
-/// moved from the inactive list (`+0x14`, count `+0x18`) to the active one
-/// (`+0x08`, count `+0x0c`), flagged active, its two timers cleared, then
-/// the activation walk `0x00318540`.
+impl Listeners {
+    fn begin(j: &Journal, array: u32) -> Result<Self, Fallback> {
+        let count = word(j, array.wrapping_add(4))?;
+        if count as i32 > MAX_LISTENERS as i32 {
+            return Err(Fallback::Memory);
+        }
+        Ok(Self { array, next: (count as i32).wrapping_sub(1) })
+    }
+
+    /// The next listener that is not null, or `None` at the end.
+    fn next(&mut self, j: &Journal) -> Result<Option<u32>, Fallback> {
+        while self.next >= 0 {
+            let data = word(j, self.array)?;
+            let listener = word(j, data.wrapping_add(4 * self.next as u32))?;
+            self.next -= 1;
+            if listener != 0 {
+                return Ok(Some(listener));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The null entries removed from the last to the first, the later
+    /// ones moved down one each time.
+    fn compact(&self, j: &mut Journal) -> Result<(), Fallback> {
+        let data = self.array;
+        let size = data.wrapping_add(4);
+        let count = word(j, size)?;
+        if count as i32 > MAX_LISTENERS as i32 {
+            return Err(Fallback::Memory);
+        }
+        let mut i = (count as i32).wrapping_sub(1);
+        while i >= 0 {
+            if word(j, word(j, data)?.wrapping_add(4 * i as u32))? == 0 {
+                let left = word(j, size)?.wrapping_sub(1);
+                put_word(j, size, left)?;
+                let mut at = i;
+                if at < left as i32 {
+                    loop {
+                        let base = word(j, data)?;
+                        let next = word(j, base.wrapping_add(4 * at as u32 + 4))?;
+                        put_word(j, base.wrapping_add(4 * at as u32), next)?;
+                        at += 1;
+                        if at >= word(j, size)? as i32 {
+                            break;
+                        }
+                    }
+                }
+            }
+            i -= 1;
+        }
+        Ok(())
+    }
+}
+
+/// A guest call the commit makes and resumes after: thiscall `target` on
+/// `this` with one stack argument, `ret 4`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Callout {
+    /// The function: `vt[slot]` of `this`.
+    pub target: u32,
+    /// ecx.
+    pub this: u32,
+    pub arg: u32,
+    /// esp at the entry: the return address at `esp`, `arg` at `esp + 4`.
+    pub esp: u32,
+    /// The return address, in the walk that makes the call.
+    pub ret: u32,
+}
+
+impl Callout {
+    fn new(j: &Journal, this: u32, slot: u32, arg: u32, esp: u32, ret: u32) -> Result<Self, Fallback> {
+        let target = word(j, word(j, this)?.wrapping_add(slot))?;
+        Ok(Self { target, this, arg, esp, ret })
+    }
+
+    /// The argument and the return address on the guest's stack, as the
+    /// call leaves them.
+    fn push(&self, j: &mut Journal) -> Result<(), Fallback> {
+        put_word(j, self.esp.wrapping_add(4), self.arg)?;
+        put_word(j, self.esp, self.ret)
+    }
+}
+
+/// The return sites of the listener calls in `0x00318540` (the world's
+/// `vt[+0x04]`, a body's `vt[+0x08]`), `0x00318240` (`vt[+0x08]`),
+/// `0x00318320` and `0x00315d20` (`vt[+0x00]`), and of the commit's call
+/// to the manager's removal `vt[+0x08]`.
+pub mod site {
+    pub const ACTIVATION_WORLD: u32 = 0x0031_8562;
+    pub const ACTIVATION_BODY: u32 = 0x0031_85d5;
+    pub const CONSTRAINT: u32 = 0x0031_8261;
+    pub const CONTACT_WORLD: u32 = 0x0031_8352;
+    pub const CONTACT_BODY: u32 = 0x0031_5d43;
+    pub const REMOVE: u32 = 0x0031_8de5;
+}
+
+/// `0x0030ccd0`, thiscall on the world, `(island)`, `ret 4`, as a walk
+/// that stops at each listener it calls: the island moved from the
+/// inactive list (`+0x14`, count `+0x18`) to the active one (`+0x08`,
+/// count `+0x0c`), flagged active, its two timers cleared; then
+/// `0x00318540`: the world's activation listeners (`+0x78`, count
+/// `+0x7c`, `vt[+0x04](island)`), then each body's of the island (`+0x3c`,
+/// count `+0x40` read after each body; `+0x70`, count `+0x74`,
+/// `vt[+0x08](body)`), each list compacted after its calls; then the
+/// island's `+0x30` byte cleared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Activation {
+    island: u32,
+    /// esp at `0x00318540`'s entry.
+    walk_esp: u32,
+    /// `None` the world's listeners, `Some(i)` the island's body `i`.
+    body: Option<u32>,
+    list: Listeners,
+}
+
+impl Activation {
+    /// `0x0030ccd0` up to its walk, `esp` at its entry.
+    pub fn begin(j: &mut Journal, world: u32, island: u32, esp: u32) -> Result<Self, Fallback> {
+        let array = world.wrapping_add(8);
+        let capacity = word(j, world.wrapping_add(0x10))? & 0x7fff_ffff;
+        if word(j, world.wrapping_add(0x0c))? == capacity {
+            grow_array(j, array, None, 4)?;
+        }
+        let count = word(j, array.wrapping_add(4))?;
+        let data = word(j, array)?;
+        put_word(j, data.wrapping_add(count.wrapping_mul(4)), island)?;
+        let count = word(j, array.wrapping_add(4))?.wrapping_add(1);
+        put_word(j, array.wrapping_add(4), count)?;
+        let inactive = word(j, world.wrapping_add(0x14))?;
+        let last = word(j, world.wrapping_add(0x18))?;
+        let moved = word(j, inactive.wrapping_add(last.wrapping_mul(4)).wrapping_sub(4))?;
+        let slot = word(j, island.wrapping_add(0x24))?;
+        put_word(j, inactive.wrapping_add(slot.wrapping_mul(4)), moved)?;
+        let inactive = word(j, world.wrapping_add(0x14))?;
+        let slot = word(j, island.wrapping_add(0x24))?;
+        let moved = word(j, inactive.wrapping_add(slot.wrapping_mul(4)))?;
+        put_word(j, moved.wrapping_add(0x24), slot)?;
+        let last = word(j, world.wrapping_add(0x18))?.wrapping_sub(1);
+        put_word(j, world.wrapping_add(0x18), last)?;
+        let active = word(j, world.wrapping_add(0x0c))?.wrapping_sub(1);
+        put_word(j, island.wrapping_add(0x24), active)?;
+        put_byte(j, island.wrapping_add(0x29), 1)?;
+        put_word(j, island.wrapping_add(0x34), 0)?;
+        put_word(j, island.wrapping_add(0x38), 0)?;
+        // Three pushes, the two arguments and the return address.
+        let walk_esp = esp.wrapping_sub(24);
+        Ok(Self { island, walk_esp, body: None, list: Listeners::begin(j, world.wrapping_add(0x78))? })
+    }
+
+    /// The walk to its next listener, which the caller runs in the guest
+    /// before advancing again, or `None` at the end (the island's byte
+    /// cleared).
+    pub fn advance(&mut self, j: &mut Journal) -> Result<Option<Callout>, Fallback> {
+        // Four pushes, the argument and the return address.
+        let esp = self.walk_esp.wrapping_sub(24);
+        let island = self.island;
+        loop {
+            if let Some(listener) = self.list.next(j)? {
+                return match self.body {
+                    None => Callout::new(j, listener, 4, island, esp, site::ACTIVATION_WORLD).map(Some),
+                    Some(i) => {
+                        let body = word(j, word(j, island.wrapping_add(0x3c))?.wrapping_add(4 * i))?;
+                        Callout::new(j, listener, 8, body, esp, site::ACTIVATION_BODY).map(Some)
+                    }
+                };
+            }
+            self.list.compact(j)?;
+            let i = self.body.map_or(0, |i| i.wrapping_add(1));
+            if i as i32 >= word(j, island.wrapping_add(0x40))? as i32 {
+                put_byte(j, island.wrapping_add(0x30), 0)?;
+                return Ok(None);
+            }
+            if i > MAX_LISTENERS {
+                return Err(Fallback::Memory);
+            }
+            let body = word(j, word(j, island.wrapping_add(0x3c))?.wrapping_add(4 * i))?;
+            self.body = Some(i);
+            self.list = Listeners::begin(j, body.wrapping_add(0x70))?;
+        }
+    }
+}
+
+/// [`Activation`] whole, its listeners refused: [`Fallback::First`] when
+/// one would be called. Null entries are compacted.
 pub fn activate(j: &mut Journal, world: u32, island: u32) -> Result<(), Fallback> {
-    let array = world.wrapping_add(8);
-    let capacity = word(j, world.wrapping_add(0x10))? & 0x7fff_ffff;
-    if word(j, world.wrapping_add(0x0c))? == capacity {
-        grow_array(j, array, None, 4)?;
+    let mut walk = Activation::begin(j, world, island, 0)?;
+    match walk.advance(j)? {
+        None => Ok(()),
+        Some(_) => Err(Fallback::First),
     }
-    let count = word(j, array.wrapping_add(4))?;
-    let data = word(j, array)?;
-    put_word(j, data.wrapping_add(count.wrapping_mul(4)), island)?;
-    let count = word(j, array.wrapping_add(4))?.wrapping_add(1);
-    put_word(j, array.wrapping_add(4), count)?;
-    let inactive = word(j, world.wrapping_add(0x14))?;
-    let last = word(j, world.wrapping_add(0x18))?;
-    let moved = word(j, inactive.wrapping_add(last.wrapping_mul(4)).wrapping_sub(4))?;
-    let slot = word(j, island.wrapping_add(0x24))?;
-    put_word(j, inactive.wrapping_add(slot.wrapping_mul(4)), moved)?;
-    let inactive = word(j, world.wrapping_add(0x14))?;
-    let slot = word(j, island.wrapping_add(0x24))?;
-    let moved = word(j, inactive.wrapping_add(slot.wrapping_mul(4)))?;
-    put_word(j, moved.wrapping_add(0x24), slot)?;
-    let last = word(j, world.wrapping_add(0x18))?.wrapping_sub(1);
-    put_word(j, world.wrapping_add(0x18), last)?;
-    let active = word(j, world.wrapping_add(0x0c))?.wrapping_sub(1);
-    put_word(j, island.wrapping_add(0x24), active)?;
-    put_byte(j, island.wrapping_add(0x29), 1)?;
-    put_word(j, island.wrapping_add(0x34), 0)?;
-    put_word(j, island.wrapping_add(0x38), 0)?;
-    activation_listeners_empty(j, world, island)?;
-    put_byte(j, island.wrapping_add(0x30), 0)
 }
 
-/// `0x0030d2b0`, thiscall on the world, `(constraint)`, `ret 4`: a
-/// contact constraint's first add. It goes to its second body's island
-/// when the first body's is the world's fixed island, else to the first's,
-/// the two bodies queued for a merge unless the second's island is the
-/// fixed one or the same. An inactive island is activated. The world's
-/// constraint listeners (`+0x60`, `0x00318240`) must be empty.
-pub fn world_add(j: &mut Journal, world: u32, k: u32) -> Result<(), Fallback> {
-    if word(j, k)? != CONSTRAINT_VTABLE {
-        return Err(Fallback::First);
+/// `0x0030d2b0`, thiscall on the world, `(constraint)`, `ret 4`, as a walk
+/// that stops at each listener it calls. The constraint's class first
+/// ([`class_rows`]). It goes to its second body's island when the first
+/// body's is the world's fixed island, else to the first's, the two bodies
+/// queued for a merge (`0x0030d160`) unless the second's island is the
+/// fixed one or the same. An inactive island is activated
+/// ([`Activation`]). Then `0x00318240`: the world's constraint listeners
+/// (`+0x60`, count `+0x64`, `vt[+0x08](constraint)`), compacted after.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorldAdd {
+    k: u32,
+    world: u32,
+    /// esp at the entry.
+    esp: u32,
+    activation: Option<Activation>,
+    /// The constraint walk, once the activation is done.
+    list: Option<Listeners>,
+}
+
+impl WorldAdd {
+    pub fn begin(j: &mut Journal, world: u32, k: u32, esp: u32) -> Result<Self, Fallback> {
+        let rows = class_rows(j, k)?;
+        let entity_b = word(j, k.wrapping_add(0x10))?;
+        let island_b = word(j, entity_b.wrapping_add(0x44))?;
+        let entity_a = word(j, k.wrapping_add(0x0c))?;
+        let island_a = word(j, entity_a.wrapping_add(0x44))?;
+        let fixed = word(j, world.wrapping_add(0x2c))?;
+        let home = if island_a == fixed {
+            island_b
+        } else {
+            if island_b != fixed && island_a != island_b {
+                queue_merge(j, world, entity_a, entity_b)?;
+            }
+            island_a
+        };
+        island_add(j, home, k, rows)?;
+        // Four pushes, the argument and the return address.
+        let activation =
+            if byte(j, home.wrapping_add(0x29))? == 0 { Some(Activation::begin(j, world, home, esp.wrapping_sub(24))?) } else { None };
+        Ok(Self { k, world, esp, activation, list: None })
     }
-    let entity_b = word(j, k.wrapping_add(0x10))?;
-    let island_b = word(j, entity_b.wrapping_add(0x44))?;
-    let entity_a = word(j, k.wrapping_add(0x0c))?;
-    let island_a = word(j, entity_a.wrapping_add(0x44))?;
-    let fixed = word(j, world.wrapping_add(0x2c))?;
-    let home = if island_a == fixed {
-        island_b
-    } else {
-        if island_b != fixed && island_a != island_b {
-            queue_merge(j, world, entity_a, entity_b)?;
+
+    /// The add to its next listener, which the caller runs in the guest
+    /// before advancing again, or `None` at the end.
+    pub fn advance(&mut self, j: &mut Journal) -> Result<Option<Callout>, Fallback> {
+        if let Some(walk) = self.activation.as_mut() {
+            if let Some(call) = walk.advance(j)? {
+                return Ok(Some(call));
+            }
+            self.activation = None;
         }
-        island_a
-    };
-    island_add(j, home, k)?;
-    if byte(j, home.wrapping_add(0x29))? == 0 {
-        activate(j, world, home)?;
+        let mut list = match self.list {
+            Some(list) => list,
+            None => Listeners::begin(j, self.world.wrapping_add(0x60))?,
+        };
+        let next = list.next(j)?;
+        self.list = Some(list);
+        match next {
+            // Four pushes, two arguments and the return address to the
+            // walk, then three pushes, the argument and the return address.
+            Some(listener) => Callout::new(j, listener, 8, self.k, self.esp.wrapping_sub(48), site::CONSTRAINT).map(Some),
+            None => {
+                list.compact(j)?;
+                Ok(None)
+            }
+        }
     }
-    if word(j, world.wrapping_add(0x64))? != 0 {
-        return Err(Fallback::First);
+}
+
+/// [`WorldAdd`] whole, its listeners refused: [`Fallback::First`] when one
+/// would be called.
+pub fn world_add(j: &mut Journal, world: u32, k: u32) -> Result<(), Fallback> {
+    let mut add = WorldAdd::begin(j, world, k, 0)?;
+    match add.advance(j)? {
+        None => Ok(()),
+        Some(_) => Err(Fallback::First),
     }
-    Ok(())
 }
 
 /// The calls the commit makes out. `esp` is the stack pointer at the
 /// call's entry (at the return address).
 pub trait Calls {
-    /// `0x0030d2b0`, thiscall on the world, `(constraint)`, `ret 4`.
+    /// `0x0030d2b0`, thiscall on the world, `(constraint)`, `ret 4`, for
+    /// [`head`]; [`Commit`] walks it itself ([`WorldAdd`]).
     fn world_add(&mut self, j: &mut Journal, world: u32, constraint: u32, esp: u32) -> Result<(), Fallback>;
     /// `0x002d9160`, cdecl `(array, capacity, element bytes)`.
     fn reserve(&mut self, j: &mut Journal, array: u32, capacity: u32, bytes: u32, esp: u32) -> Result<(), Fallback>;
@@ -334,6 +659,79 @@ pub trait Calls {
     fn listener(&mut self, j: &mut Journal, listener: u32, event: u32, esp: u32) -> Result<(), Fallback>;
     /// The manager's `vt[+0x08]`, thiscall `(id)`, `ret 4`: its eax.
     fn remove(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<u32, Fallback>;
+    /// [`Calls::listener`] answers this contact listener in Rust; one it
+    /// does not is a [`Callout`] from [`Commit`].
+    fn answers(&mut self, _j: &Journal, _listener: u32) -> bool {
+        true
+    }
+    /// [`Calls::remove`] answers this manager's removal in Rust; one it
+    /// does not is a [`Step::Remove`] from [`Commit`].
+    fn answers_removal(&mut self, _j: &Journal, _manager: u32) -> bool {
+        true
+    }
+    /// [`Calls::listener`] as a walk that may stop at a guest call inside
+    /// the listener: `Some` is that call, its stack (return address and
+    /// arguments) and the memory it reads written to `j`; the listener has
+    /// not finished. [`Commit`] keeps `resume` across the call, adds the
+    /// call's eax to it ([`Commit::returned`]) and calls this again for the
+    /// same listener, which replays what ran before ([`Resume`]). The
+    /// default answers the whole listener at once.
+    fn listener_resumable(&mut self, j: &mut Journal, listener: u32, event: u32, esp: u32, resume: &mut Resume) -> Result<Option<GuestCall>, Fallback> {
+        let _ = resume;
+        self.listener(j, listener, event, esp).map(|()| None)
+    }
+    /// [`Calls::remove`] as a walk that may stop at a guest call inside the
+    /// removal (a listener it does not transcribe, a contact's effect code,
+    /// a constraint's destructor), kept across the call in `resume` as
+    /// [`Calls::listener_resumable`] keeps a listener. The default answers
+    /// the whole removal at once.
+    fn remove_resumable(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32, resume: &mut Resume) -> Result<Removed, Fallback> {
+        let _ = resume;
+        self.remove(j, manager, id, esp).map(Removed::Done)
+    }
+}
+
+/// What [`Calls::remove_resumable`] got to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Removed {
+    /// The removal returned this eax.
+    Done(u32),
+    /// The removal stopped at this guest call.
+    Guest(GuestCall),
+}
+
+/// A call a Rust listener makes into guest code it does not port: the
+/// guest runs `target` from `esp` (the return address `ret` and the stack
+/// arguments above it already stored) with these registers until it
+/// returns to `ret` with `esp + 4 + pop`. Registers not named by the
+/// callee's convention are retail's where the port knows them and zero
+/// otherwise; the callees read only their own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GuestCall {
+    pub target: u32,
+    pub esp: u32,
+    pub ret: u32,
+    /// The stack bytes the callee pops besides the return address.
+    pub pop: u32,
+    pub eax: u32,
+    pub ecx: u32,
+    pub edx: u32,
+    pub ebx: u32,
+    pub esi: u32,
+    pub edi: u32,
+    /// `xmm0`'s low lane.
+    pub xmm0: u32,
+}
+
+/// What a resumable listener needs to replay up to its next guest call:
+/// for each guest call already made, the guest words the listener read
+/// before it (the memory as it was then; the listener's own writes are in
+/// the guest already) and the call's eax. Replaying is exact because the
+/// listener is a function of those reads and answers.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Resume {
+    pub segments: Vec<BTreeMap<u32, u32>>,
+    pub answers: Vec<u32>,
 }
 
 /// [`ADD`]'s arguments: thiscall on `manager`, `(A, B, input, contact)`,
@@ -610,15 +1008,23 @@ fn add_point(j: &mut Journal, k: u32, esp: u32, calls: &mut dyn Calls) -> Result
     Ok((id, point, property))
 }
 
-/// [`ADD`] to its listener walk: the frame, the constraint's new point
-/// and property, the event. `Ok(Err(eax))`: past [`MAX_PROPERTIES`], the
+/// [`ADD`] up to its world add: the frame, the property count, the
+/// constraint, the world and the first body's entity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Open {
+    frame: u32,
+    n: u32,
+    k: u32,
+    world: u32,
+    entity_a: u32,
+}
+
+/// [`ADD`] to its world add. `Ok(Err(_))`: past [`MAX_PROPERTIES`], the
 /// call returns at once.
-pub fn head(j: &mut Journal, a: &Args, fpu: Fpu, calls: &mut dyn Calls) -> Result<Result<Head, Committed>, Fallback> {
+fn open(j: &mut Journal, a: &Args, fpu: Fpu) -> Result<Result<Open, Committed>, Fallback> {
     if !fpu.masked() {
         return Err(Fallback::Float);
     }
-    let x = Fx { mode: Mode::from_cw(fpu.control) };
-    let mut sse = Sse { e: Exact::new(fpu.mxcsr) };
     let m = a.manager;
     // `push ebp; mov ebp,esp; and esp,-16; sub esp,0x74`, then three pushes.
     let ebp = a.esp.wrapping_sub(4);
@@ -638,10 +1044,14 @@ pub fn head(j: &mut Journal, a: &Args, fpu: Fpu, calls: &mut dyn Calls) -> Resul
     put_word(j, f.wrapping_add(0x1c), entity_b)?;
     let k = m.wrapping_add(manager::CONSTRAINT);
     let world = word(j, m.wrapping_add(manager::WORLD))?;
-    if n == 0 {
-        // One push and the return address.
-        calls.world_add(j, world, k, f.wrapping_sub(8))?;
-    }
+    Ok(Ok(Open { frame: f, n, k, world, entity_a }))
+}
+
+/// [`ADD`] from its world add (or past it) to its listener walk.
+fn point(j: &mut Journal, a: &Args, o: &Open, fpu: Fpu, calls: &mut dyn Calls) -> Result<Head, Fallback> {
+    let x = Fx { mode: Mode::from_cw(fpu.control) };
+    let mut sse = Sse { e: Exact::new(fpu.mxcsr) };
+    let (m, f, k, entity_a) = (a.manager, o.frame, o.k, o.entity_a);
     // Two pushes and the return address.
     let at = f.wrapping_sub(12);
     put_word(j, at.wrapping_add(4), f.wrapping_add(0x24))?;
@@ -649,7 +1059,8 @@ pub fn head(j: &mut Journal, a: &Args, fpu: Fpu, calls: &mut dyn Calls) -> Resul
     let (id, point, property) = add_point(j, k, at, calls)?;
     let motion_a = word(j, entity_a.wrapping_add(entity::MOTION))?;
     point_velocity(j, &mut sse, motion_a, a.contact, f.wrapping_add(0x30))?;
-    let motion_b = word(j, word(j, f.wrapping_add(0x1c))?.wrapping_add(entity::MOTION))?;
+    let entity_b = word(j, f.wrapping_add(0x1c))?;
+    let motion_b = word(j, entity_b.wrapping_add(entity::MOTION))?;
     point_velocity(j, &mut sse, motion_b, a.contact, f.wrapping_add(0x40))?;
     let va = vec(j, f.wrapping_add(0x30))?;
     let vb = vec(j, f.wrapping_add(0x40))?;
@@ -696,83 +1107,233 @@ pub fn head(j: &mut Journal, a: &Args, fpu: Fpu, calls: &mut dyn Calls) -> Resul
     put_word(j, f.wrapping_sub(8), world)?;
     put_word(j, f.wrapping_add(0x60), m)?;
     put_word(j, f.wrapping_sub(12), WALK_SITE)?;
-    Ok(Ok(Head { frame: f, id, world, entity_a, entity_b, point, property }))
+    Ok(Head { frame: f, id, world, entity_a, entity_b, point, property })
 }
 
-/// `0x00318320` (`array` [`WORLD_LISTENERS`], owner `0`) or `0x00315d20`
-/// (`array` [`entity::LISTENERS`], owner the entity), cdecl `(object,
-/// event)`, `esp` at the entry: the owner to the event, each listener from
-/// the last to the first (a null one skipped), then the null entries
-/// removed from the last to the first.
-fn walk(j: &mut Journal, object: u32, array: u32, owner: u32, ev: u32, esp: u32, calls: &mut dyn Calls) -> Result<(), Fallback> {
-    put_word(j, ev.wrapping_add(event::OWNER), owner)?;
-    // Three pushes, then the listener's argument and the return address.
-    let call_esp = esp.wrapping_sub(20);
-    let data = object.wrapping_add(array);
-    let size = data.wrapping_add(4);
-    let mut i = word(j, size)?.wrapping_sub(1) as i32;
-    while i >= 0 {
-        let listener = word(j, word(j, data)?.wrapping_add(4 * i as u32))?;
-        if listener != 0 {
-            calls.listener(j, listener, ev, call_esp)?;
-        }
-        i -= 1;
+/// [`ADD`] to its listener walk: the frame, the constraint's new point
+/// and property, the event. A first point's world add goes through
+/// [`Calls::world_add`]. `Ok(Err(_))`: past [`MAX_PROPERTIES`], the call
+/// returns at once.
+pub fn head(j: &mut Journal, a: &Args, fpu: Fpu, calls: &mut dyn Calls) -> Result<Result<Head, Committed>, Fallback> {
+    let o = match open(j, a, fpu)? {
+        Ok(o) => o,
+        Err(full) => return Ok(Err(full)),
+    };
+    if o.n == 0 {
+        // One push and the return address.
+        calls.world_add(j, o.world, o.k, o.frame.wrapping_sub(8))?;
     }
-    let mut i = word(j, size)?.wrapping_sub(1) as i32;
-    while i >= 0 {
-        if word(j, word(j, data)?.wrapping_add(4 * i as u32))? == 0 {
-            let left = word(j, size)?.wrapping_sub(1);
-            put_word(j, size, left)?;
-            let mut at = i;
-            if at < left as i32 {
-                loop {
-                    let base = word(j, data)?;
-                    let next = word(j, base.wrapping_add(4 * at as u32 + 4))?;
-                    put_word(j, base.wrapping_add(4 * at as u32), next)?;
-                    at += 1;
-                    if at >= word(j, size)? as i32 {
+    point(j, a, &o, fpu, calls).map(Ok)
+}
+
+/// What [`Commit::advance`] stopped at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// A guest call inside a Rust listener ([`GuestCall`]) for the guest to
+    /// run, then [`Commit::returned`] with its eax and [`Commit::advance`]
+    /// again.
+    Guest(GuestCall),
+    /// A listener for the guest to run (its argument and return address
+    /// stored), then [`Commit::advance`] again.
+    Call(Callout),
+    /// The manager's removal `vt[+0x08]` for the guest to run, then
+    /// [`Commit::removed`] with its eax.
+    Remove(Callout),
+    /// The call returns.
+    Done(Committed),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stage {
+    Start,
+    /// The first point's world add.
+    Adding(Open, WorldAdd),
+    Point(Open),
+    /// The contact walks from `0` (the world's), `1` (A's) or `2` (B's).
+    Walks(Head, u8),
+    /// Walk `n`'s listeners.
+    Walk(Head, u8, Listeners),
+    /// Walk `n`'s listener `listener` (the walk past it) stopped at a
+    /// guest call ([`Step::Guest`]).
+    Listening(Head, u8, Listeners, u32),
+    Settle(Head),
+    /// The removal of manager `m`, answered in Rust, stopped at a guest
+    /// call ([`Step::Guest`]).
+    Unlinking(Head, u32),
+    Removing,
+    Done,
+}
+
+/// [`ADD`] whole, as a walk that stops at each call it does not answer in
+/// Rust: the activation and constraint listeners of a first point's world
+/// add ([`WorldAdd`]), a contact listener [`Calls::answers`] refuses, and
+/// a removal [`Calls::answers_removal`] refuses, and a guest call inside a
+/// contact listener or the removal answered in Rust
+/// ([`Calls::listener_resumable`], [`Calls::remove_resumable`]).
+/// State is plain values; each advance may use a new journal over the
+/// guest's memory as the call out left it. A decline after a call out is
+/// the caller's to handle: the guest's call has run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Commit {
+    args: Args,
+    stage: Stage,
+    /// The listener stopped at a guest call: what it replays.
+    resume: Resume,
+    /// A [`Step::Guest`] waits for [`Commit::returned`].
+    awaiting: bool,
+}
+
+impl Commit {
+    pub fn new(args: Args) -> Self {
+        Self { args, stage: Stage::Start, resume: Resume::default(), awaiting: false }
+    }
+
+    /// [`ADD`] from its listener walk, after [`head`].
+    pub fn after(args: Args, head: Head) -> Self {
+        Self { args, stage: Stage::Walks(head, 0), resume: Resume::default(), awaiting: false }
+    }
+
+    /// The eax of the guest call after [`Step::Guest`].
+    pub fn returned(&mut self, eax: u32) {
+        self.resume.answers.push(eax);
+        self.awaiting = false;
+    }
+
+    /// The removal's eax after [`Step::Remove`]: the call returns.
+    pub fn removed(&mut self, eax: u32) -> Committed {
+        self.stage = Stage::Done;
+        Committed::Rejected { eax: eax | 0xffff }
+    }
+
+    pub fn advance(&mut self, j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls) -> Result<Step, Fallback> {
+        if !fpu.masked() {
+            return Err(Fallback::Float);
+        }
+        if self.awaiting {
+            return Err(Fallback::Unobserved);
+        }
+        let a = self.args;
+        loop {
+            match self.stage {
+                Stage::Start => match open(j, &a, fpu)? {
+                    Err(full) => {
+                        self.stage = Stage::Done;
+                        return Ok(Step::Done(full));
+                    }
+                    // One push and the return address.
+                    Ok(o) if o.n == 0 => self.stage = Stage::Adding(o, WorldAdd::begin(j, o.world, o.k, o.frame.wrapping_sub(8))?),
+                    Ok(o) => self.stage = Stage::Point(o),
+                },
+                Stage::Adding(o, mut add) => {
+                    let next = add.advance(j)?;
+                    self.stage = Stage::Adding(o, add);
+                    if let Some(call) = next {
+                        call.push(j)?;
+                        return Ok(Step::Call(call));
+                    }
+                    self.stage = Stage::Point(o);
+                }
+                Stage::Point(o) => {
+                    let h = point(j, &a, &o, fpu, calls)?;
+                    self.stage = Stage::Walks(h, 0);
+                }
+                Stage::Walks(h, from) => {
+                    self.stage = Stage::Settle(h);
+                    for n in from..3 {
+                        let ev = h.event();
+                        // 0x00318d9b, 0x00318db7: each body's walk only
+                        // when it has listeners.
+                        let (owner, array) = match n {
+                            0 => (0, h.world.wrapping_add(WORLD_LISTENERS)),
+                            _ => {
+                                let e = word(j, h.frame.wrapping_add(if n == 1 { 0x2c } else { 0x1c }))?;
+                                if word(j, e.wrapping_add(entity::LISTENERS + 4))? == 0 {
+                                    continue;
+                                }
+                                (e, e.wrapping_add(entity::LISTENERS))
+                            }
+                        };
+                        put_word(j, ev.wrapping_add(event::OWNER), owner)?;
+                        self.stage = Stage::Walk(h, n, Listeners::begin(j, array)?);
                         break;
                     }
                 }
+                Stage::Walk(h, n, mut list) => {
+                    let ev = h.event();
+                    // Three pushes, then the argument and the return address.
+                    let esp = h.walk_esp().wrapping_sub(20);
+                    while let Some(listener) = list.next(j)? {
+                        if !calls.answers(j, listener) {
+                            self.stage = Stage::Walk(h, n, list);
+                            let ret = if n == 0 { site::CONTACT_WORLD } else { site::CONTACT_BODY };
+                            let call = Callout::new(j, listener, 0, ev, esp, ret)?;
+                            call.push(j)?;
+                            return Ok(Step::Call(call));
+                        }
+                        if let Some(call) = calls.listener_resumable(j, listener, ev, esp, &mut self.resume)? {
+                            self.stage = Stage::Listening(h, n, list, listener);
+                            self.awaiting = true;
+                            return Ok(Step::Guest(call));
+                        }
+                    }
+                    list.compact(j)?;
+                    self.stage = Stage::Walks(h, n + 1);
+                }
+                Stage::Listening(h, n, list, listener) => {
+                    let esp = h.walk_esp().wrapping_sub(20);
+                    if let Some(call) = calls.listener_resumable(j, listener, h.event(), esp, &mut self.resume)? {
+                        self.awaiting = true;
+                        return Ok(Step::Guest(call));
+                    }
+                    self.resume = Resume::default();
+                    self.stage = Stage::Walk(h, n, list);
+                }
+                Stage::Settle(h) => {
+                    let f = h.frame;
+                    if word(j, f.wrapping_add(0x7c))? == 1 {
+                        let m = word(j, f.wrapping_add(0x28))?;
+                        // One push and the return address.
+                        let esp = f.wrapping_sub(8);
+                        if calls.answers_removal(j, m) {
+                            self.stage = Stage::Unlinking(h, m);
+                            continue;
+                        }
+                        let call = Callout::new(j, m, 8, h.id, esp, site::REMOVE)?;
+                        call.push(j)?;
+                        self.stage = Stage::Removing;
+                        return Ok(Step::Remove(call));
+                    }
+                    let done = seed(j, &a, &h, fpu)?;
+                    self.stage = Stage::Done;
+                    return Ok(Step::Done(done));
+                }
+                Stage::Unlinking(h, m) => {
+                    // One push and the return address.
+                    let esp = h.frame.wrapping_sub(8);
+                    match calls.remove_resumable(j, m, h.id, esp, &mut self.resume)? {
+                        Removed::Done(eax) => {
+                            self.resume = Resume::default();
+                            return Ok(Step::Done(self.removed(eax)));
+                        }
+                        Removed::Guest(call) => {
+                            self.awaiting = true;
+                            return Ok(Step::Guest(call));
+                        }
+                    }
+                }
+                Stage::Removing | Stage::Done => return Err(Fallback::Unobserved),
             }
         }
-        i -= 1;
     }
-    Ok(())
 }
 
-/// [`ADD`] whole: [`head`], the world's listener walk, each body's when
-/// it has listeners, then a rejected contact's removal or the property's
-/// approach speed, its target and the impulse seed.
-pub fn add(j: &mut Journal, a: &Args, fpu: Fpu, calls: &mut dyn Calls) -> Result<Committed, Fallback> {
-    let h = match head(j, a, fpu, calls)? {
-        Ok(h) => h,
-        Err(full) => return Ok(full),
-    };
-    tail(j, a, &h, fpu, calls)
-}
-
-/// [`ADD`] from its listener walk to the return, after [`head`].
-pub fn tail(j: &mut Journal, a: &Args, h: &Head, fpu: Fpu, calls: &mut dyn Calls) -> Result<Committed, Fallback> {
+/// 0x00318df2: the property's approach speed and target, then the impulse
+/// seed, on the x87.
+fn seed(j: &mut Journal, a: &Args, h: &Head, fpu: Fpu) -> Result<Committed, Fallback> {
     let x = Fx { mode: Mode::from_cw(fpu.control) };
     let f = h.frame;
-    let ev = h.event();
-    walk(j, h.world, WORLD_LISTENERS, 0, ev, h.walk_esp(), calls)?;
     let ea = word(j, f.wrapping_add(0x2c))?;
-    if word(j, ea.wrapping_add(entity::LISTENERS + 4))? != 0 {
-        walk(j, ea, entity::LISTENERS, ea, ev, h.walk_esp(), calls)?;
-    }
     let eb = word(j, f.wrapping_add(0x1c))?;
-    if word(j, eb.wrapping_add(entity::LISTENERS + 4))? != 0 {
-        walk(j, eb, entity::LISTENERS, eb, ev, h.walk_esp(), calls)?;
-    }
-    if word(j, f.wrapping_add(0x7c))? == 1 {
-        let m = word(j, f.wrapping_add(0x28))?;
-        // One push and the return address.
-        let eax = calls.remove(j, m, h.id, f.wrapping_sub(8))?;
-        return Ok(Committed::Rejected { eax: eax | 0xffff });
-    }
-    // 0x00318df2: the approach speed and the target, on the x87.
     let prop = word(j, f.wrapping_add(0x18))?;
     let speed = x87_word(j, f.wrapping_add(0x20))?;
     let t = x.mul(x87_word(j, prop.wrapping_add(0x0c))?, x87_word(j, a.input.wrapping_add(INPUT_RESTITUTION))?);
@@ -795,6 +1356,26 @@ pub fn tail(j: &mut Journal, a: &Args, h: &Head, fpu: Fpu, calls: &mut dyn Calls
     let seed = x.mul(seed, x87_word(j, SEED)?);
     put_word(j, prop, x.st(seed))?;
     Ok(Committed::Added { eax: (prop & 0xffff_0000) | (h.id & 0xffff), ecx: motion_b, edx: motion_a })
+}
+
+/// [`Commit`] whole on one journal: a call out it would make is
+/// [`Fallback::First`].
+fn run(mut c: Commit, j: &mut Journal, fpu: Fpu, calls: &mut dyn Calls) -> Result<Committed, Fallback> {
+    match c.advance(j, fpu, calls)? {
+        Step::Done(done) => Ok(done),
+        Step::Call(_) | Step::Remove(_) | Step::Guest(_) => Err(Fallback::First),
+    }
+}
+
+/// [`ADD`] whole: [`Commit`] with every listener and the removal answered
+/// by `calls`.
+pub fn add(j: &mut Journal, a: &Args, fpu: Fpu, calls: &mut dyn Calls) -> Result<Committed, Fallback> {
+    run(Commit::new(*a), j, fpu, calls)
+}
+
+/// [`ADD`] from its listener walk to the return, after [`head`].
+pub fn tail(j: &mut Journal, a: &Args, h: &Head, fpu: Fpu, calls: &mut dyn Calls) -> Result<Committed, Fallback> {
+    run(Commit::after(*a, *h), j, fpu, calls)
 }
 
 #[cfg(test)]
@@ -832,33 +1413,10 @@ mod tests {
         assert_eq!(put_half(&mut j, 0x101, 0), Err(Fallback::Memory));
     }
 
-    /// The world's walk removes the null entries a listener left, the
+    /// A listener walk removes the null entries a listener left, the
     /// later ones moving down, and calls the others last to first.
     #[test]
     fn the_walk_calls_last_to_first_and_drops_nulls() {
-        struct Log(Vec<u32>);
-        impl Calls for Log {
-            fn world_add(&mut self, _: &mut Journal, _: u32, _: u32, _: u32) -> Result<(), Fallback> {
-                unreachable!()
-            }
-            fn reserve(&mut self, _: &mut Journal, _: u32, _: u32, _: u32, _: u32) -> Result<(), Fallback> {
-                unreachable!()
-            }
-            fn expand(&mut self, _: &mut Journal, _: u32, _: u32, _: u32) -> Result<(), Fallback> {
-                unreachable!()
-            }
-            fn listener(&mut self, j: &mut Journal, listener: u32, _: u32, _: u32) -> Result<(), Fallback> {
-                self.0.push(listener);
-                // The second listener clears its own entry.
-                if listener == 0x22 {
-                    j.put(0x1004, 0).unwrap();
-                }
-                Ok(())
-            }
-            fn remove(&mut self, _: &mut Journal, _: u32, _: u32, _: u32) -> Result<u32, Fallback> {
-                unreachable!()
-            }
-        }
         let world = 0x2000;
         let mem = Mem(BTreeMap::from([
             (world + WORLD_LISTENERS, 0x1000),
@@ -867,14 +1425,42 @@ mod tests {
             (0x1004, 0x22),
             (0x1008, 0),
             (0x100c, 0x44),
-            (0x3010, 0x99),
         ]));
         let mut j = Journal::new(&mem);
-        let mut log = Log(Vec::new());
-        walk(&mut j, world, WORLD_LISTENERS, 0, 0x3000, 0x8000, &mut log).unwrap();
-        assert_eq!(log.0, [0x44, 0x22, 0x11]);
+        let mut list = Listeners::begin(&j, world + WORLD_LISTENERS).unwrap();
+        let mut log = Vec::new();
+        while let Some(listener) = list.next(&j).unwrap() {
+            log.push(listener);
+            // The second listener clears its own entry.
+            if listener == 0x22 {
+                j.put(0x1004, 0).unwrap();
+            }
+        }
+        list.compact(&mut j).unwrap();
+        assert_eq!(log, [0x44, 0x22, 0x11]);
         assert_eq!(j.get(world + WORLD_LISTENERS + 4), Some(2));
         assert_eq!((j.get(0x1000), j.get(0x1004)), (Some(0x11), Some(0x44)));
-        assert_eq!(j.get(0x3010), Some(0), "the owner");
+    }
+
+    /// Each Halo constraint class adds its rows to the contact
+    /// constraint's sizes; any other class is the commit's `first`.
+    #[test]
+    fn the_constraint_classes_add_their_rows() {
+        let mem = Mem(BTreeMap::from([
+            (0x100, 0x400),
+            (0x428, 0x0031_5720),
+            (0x200, 0x500),
+            (0x528, 0x0031_55f0),
+            (0x300, 0x600),
+            (0x628, 0x0031_bd90),
+            (0x700, 0x800),
+            (0x828, 0x1234),
+        ]));
+        let j = Journal::new(&mem);
+        assert_eq!(class_rows(&j, 0x100), Ok(0x88));
+        assert_eq!(class_rows(&j, 0x200), Ok(0x28));
+        assert_eq!(class_rows(&j, 0x300), Ok(0));
+        assert_eq!(class_rows(&j, 0x700), Err(Fallback::First));
+        assert_eq!(class_rows(&j, 0x900), Err(Fallback::First), "an unmapped vtable");
     }
 }

@@ -24,7 +24,6 @@ use sim_objects::grenade_steps::{
     ThrowStart, Unported,
 };
 use sim_objects::movement::MovementModel;
-use sim_tags::formats::TagFormat;
 
 use crate::H3Store;
 
@@ -74,10 +73,6 @@ fn parts(host: &mut dyn GrenadeStepHost) -> Result<(Table, &mut H3Store), Unport
 impl GrenadeStep for Halo3Grenade {
     fn model(&self) -> MovementModel {
         MovementModel::Halo3
-    }
-
-    fn claims(&self, format: TagFormat) -> bool {
-        crate::lookup::has_data(format)
     }
 
     fn pick(&self, unit: u32, want: i16, third: i16, held: Held, host: &mut dyn GrenadeStepHost) -> Result<u16, Unported> {

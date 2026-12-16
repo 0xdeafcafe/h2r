@@ -450,7 +450,10 @@ pub fn build_with(
             &output,
             &doc.base.map,
             &labels,
-            &ground::recipe(&recipe),
+            &ground::recipe(
+                &recipe,
+                doc.ground_mode()? == Some(forge_doc::GroundMode::Open),
+            ),
             classes.as_ref(),
             &elite,
         )

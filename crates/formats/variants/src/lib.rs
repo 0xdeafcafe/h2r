@@ -3,11 +3,12 @@
 //! ([`schema`]), saved-variant files and the save store ([`save`]), a
 //! portable sharing format ([`portable`]), the record's wire codec
 //! ([`wire`]) and the editor
-//! ([`VariantEditor`]: UI-free state and commands, drawn by `h2-editor`). docs/formats/variants/variants.md has the format and the evidence.
+//! ([`VariantEditor`]: UI-free state and commands, drawn by `h2studio`). docs/formats/variants/variants.md has the format and the evidence.
 
 pub mod ext;
 pub mod ext_weapons;
 pub mod extra;
+pub mod game_type;
 pub mod panel;
 pub mod portable;
 pub mod record;

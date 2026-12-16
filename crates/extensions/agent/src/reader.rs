@@ -5,7 +5,8 @@
 
 use std::ops::DerefMut;
 
-use agent_proto::{Device, Kind, Object, ObjectId, Physics};
+use agent_proto::{Device, Drive, DriveBody, Kind, Object, ObjectId, Physics, Tyre};
+use guest_layout::{DatumHandle, GuestMemory, MemFault, tags::GroupTag, view::{Tags, objects}};
 use live_telemetry::{
     ActorState, MachineState, Motion, ObjectState, PlayerState, ThingState, VehicleState, layout,
 };
@@ -163,7 +164,12 @@ where
         }
         let world = live_telemetry::world(&g).map_err(|e| format!("world: {e:?}"))?;
         out.extend(world.actors.iter().map(|a| actor_object(Kind::Actor, a)));
-        out.extend(world.vehicles.iter().map(vehicle_object));
+        out.extend(world.vehicles.iter().map(|v| {
+            let mut o = vehicle_object(v);
+            // A fault leaves the drive out, not the vehicle.
+            o.drive = vehicle_drive(&*g, v.datum).ok().flatten();
+            o
+        }));
         out.extend(world.machines.iter().map(machine_object));
         out.extend(world.bodies.iter().map(|a| actor_object(Kind::Body, a)));
         // Scenery, items, controls, crates and creatures: their own pass.
@@ -301,6 +307,98 @@ pub fn vehicle_object(v: &VehicleState) -> Object {
     };
     angles(&mut o);
     o
+}
+
+/// The vehicle body's drive words (docs/extensions/agent/agent-api-world.md,
+/// `drive`); `None` when `datum` is not a live vehicle.
+pub fn vehicle_drive(m: &dyn GuestMemory, datum: u32) -> Result<Option<Drive>, MemFault> {
+    let Some((objects::VEHICLE, body)) = objects::get(m, DatumHandle(datum))? else {
+        return Ok(None);
+    };
+    let definition = m.u32(body.addr + layout::BODY_DEFINITION)?;
+    let def = match definition {
+        u32::MAX => None,
+        d => Tags.get(m, DatumHandle(d), GroupTag::from_chars(*b"vehi"))?,
+    };
+    drive(m, body.addr, def, sim_objects::vehicle::mover(datum)).map(Some)
+}
+
+/// Body offsets of the drive words (`sim_objects::vehicle::VehiclePart`).
+mod drive_at {
+    pub const SPEED: u32 = 0x354;
+    pub const SLIDE: u32 = 0x358;
+    pub const TURN: u32 = 0x35c;
+    pub const TYRES: [u32; 2] = [0x360, 0x364];
+    pub const TREADS: [u32; 2] = [0x368, 0x36c];
+    pub const HOVER: u32 = 0x370;
+    pub const THRUST: u32 = 0x374;
+    pub const ENGINE: u32 = 0x378;
+    pub const GEAR: u32 = 0x38b;
+    pub const SUSPENSION: u32 = 0x398;
+    /// Definition `+20c`: the wheel circumference.
+    pub const CIRCUMFERENCE: u32 = 0x20c;
+    /// Definition `+264`: the engine's top angular velocity.
+    pub const ENGINE_TOP: u32 = 0x264;
+}
+
+/// [`vehicle_drive`] from the body at `body`, its definition's address
+/// `def` and the engine that last moved it.
+pub fn drive(
+    m: &dyn GuestMemory,
+    body: u32,
+    def: Option<u32>,
+    mover: Option<(u32, sim_objects::movement::MovementModel)>,
+) -> Result<Drive, MemFault> {
+    use drive_at as at;
+    let f = |a: u32| m.f32(a).map(f64::from);
+    let positive = |v: f64| (v.is_finite() && v > 0.0).then_some(v);
+    let circumference = match def {
+        Some(d) => positive(f(d + at::CIRCUMFERENCE)?),
+        None => None,
+    };
+    let top = match def {
+        Some(d) => positive(f(d + at::ENGINE_TOP)?),
+        None => None,
+    };
+    let engine = f(body + at::ENGINE)?;
+    let tyre = |a: u32| -> Result<Tyre, MemFault> {
+        let travel = f(body + a)?;
+        Ok(Tyre { travel, spin: circumference.map(|c| travel / c) })
+    };
+    let mut suspension = [0u8; 8];
+    m.read(body + at::SUSPENSION, &mut suspension)?;
+    let gear = m.u8(body + at::GEAR)?;
+    Ok(Drive {
+        speed: f(body + at::SPEED)?,
+        slide: f(body + at::SLIDE)?,
+        turn: f(body + at::TURN)?,
+        engine,
+        engine_ratio: top.map(|t| engine / t),
+        gear: (gear < 0xfe).then_some(gear),
+        hover: f(body + at::HOVER)?,
+        thrust: f(body + at::THRUST)?,
+        tyres: [tyre(at::TYRES[0])?, tyre(at::TYRES[1])?],
+        treads: [f(body + at::TREADS[0])?, f(body + at::TREADS[1])?],
+        circumference,
+        suspension,
+        moved_by: mover.map(|(_, model)| model.word().to_owned()),
+        moved_tick: mover.map(|(tick, _)| tick),
+        body: def.and_then(|d| drive_body(m, d)),
+    })
+}
+
+/// The definition at `def`'s Halo 2 vehicle body
+/// (`sim_objects::vehicle_body::Halo2Body`); `None` when a read fails.
+fn drive_body(m: &dyn GuestMemory, def: u32) -> Option<DriveBody> {
+    let b = sim_objects::vehicle_body::Halo2Body::read(|a| m.u32(a).ok(), def)?;
+    Some(DriveBody {
+        friction_points: b.friction_points,
+        anti_gravity_points: b.anti_gravity_points,
+        phantom_spheres: b.phantom_spheres,
+        phantom_box: b.phantom_box,
+        powered_seats: b.powered_seats,
+        complete: b.complete(),
+    })
 }
 
 pub fn machine_object(m: &MachineState) -> Object {
@@ -552,6 +650,61 @@ mod tests {
             ("vehicle.e2000003", Some(true))
         );
         assert_eq!(v.tag.as_deref(), Some("00000007"));
+    }
+
+    #[test]
+    fn a_vehicles_drive_reads_its_words_and_divides_by_its_definition() {
+        use guest_layout::testing::FakeGuest;
+        use sim_objects::movement::MovementModel;
+        const BODY: u32 = 0x8030_0000;
+        const DEF: u32 = 0x8040_0000;
+        let mut g = FakeGuest::new();
+        g.map(BODY, 0x400).map(DEF, 0x300);
+        g.put_f32(BODY + 0x354, 0.5)
+            .put_f32(BODY + 0x358, 0.25)
+            .put_f32(BODY + 0x35c, -0.75)
+            .put_f32(BODY + 0x360, 1.0)
+            .put_f32(BODY + 0x364, 3.0)
+            .put_f32(BODY + 0x368, 0.5)
+            .put_f32(BODY + 0x36c, 1.5)
+            .put_f32(BODY + 0x370, 0.125)
+            .put_f32(BODY + 0x374, 0.375)
+            .put_f32(BODY + 0x378, 30.0)
+            .put_u8(BODY + 0x38b, 2)
+            .put(BODY + 0x398, &[0xff, 0x80, 0, 0, 0, 0, 0, 0x10])
+            .put_f32(DEF + 0x20c, 4.0)
+            .put_f32(DEF + 0x264, 120.0);
+        let d = drive(&g, BODY, Some(DEF), Some((77, MovementModel::Halo1))).unwrap();
+        assert_eq!((d.speed, d.slide, d.turn), (0.5, 0.25, -0.75));
+        assert_eq!((d.engine, d.engine_ratio, d.gear), (30.0, Some(0.25), Some(2)));
+        assert_eq!((d.hover, d.thrust, d.treads), (0.125, 0.375, [0.5, 1.5]));
+        assert_eq!(
+            d.tyres,
+            [Tyre { travel: 1.0, spin: Some(0.25) }, Tyre { travel: 3.0, spin: Some(0.75) }]
+        );
+        assert_eq!(d.suspension, [0xff, 0x80, 0, 0, 0, 0, 0, 0x10]);
+        assert_eq!((d.moved_by.as_deref(), d.moved_tick), (Some("halo1"), Some(77)));
+        // A definition with no points and no phantom: an incomplete body.
+        assert_eq!(d.body, Some(DriveBody::default()));
+        // A ghost's: three lift points, a powered seat, the box.
+        const ELEMENT: u32 = 0x8050_0000;
+        g.map(ELEMENT, 0x2a0);
+        g.put_u32(DEF + 0x1f0, 4)
+            .put_u32(DEF + 0x1b8, 1)
+            .put_u32(DEF + 0x2e8, 3)
+            .put_u32(DEF + 0x2f8, 1)
+            .put_u32(DEF + 0x2fc, ELEMENT)
+            .put_u32(ELEMENT + 0x3c, 1);
+        let ghost = drive(&g, BODY, Some(DEF), None).unwrap().body.unwrap();
+        assert_eq!(
+            ghost,
+            DriveBody { anti_gravity_points: 3, phantom_box: true, powered_seats: 1, complete: true, ..Default::default() }
+        );
+        // No gear (`ff`), no definition: no ratio, no spin, no body.
+        g.put_u8(BODY + 0x38b, 0xff);
+        let bare = drive(&g, BODY, None, None).unwrap();
+        assert_eq!((bare.gear, bare.engine_ratio, bare.circumference), (None, None, None));
+        assert_eq!((bare.tyres[0].spin, bare.moved_by, bare.body), (None, None, None));
     }
 
     fn thing(object_type: u8, parent: Option<u32>) -> ThingState {

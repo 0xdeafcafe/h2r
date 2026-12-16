@@ -11,17 +11,26 @@ pub fn disc_maps(path: &Path) -> Result<Vec<String>> {
     h3_import::h3_store_import::disc_maps(&DiscRef::Path(path.to_owned()))
 }
 
+/// The playable maps of the disc at `path` and of the loose maps `loose`,
+/// in import order (docs/games/h3/import.md, "Loose maps").
+pub fn disc_and_loose_maps(path: &Path, loose: &[PathBuf]) -> Result<Vec<String>> {
+    let disc = DiscRef::Path(path.to_owned());
+    h3_import::h3_store_import::source_maps(h3_import::h3_store_maps::Maps { disc: &disc, loose })
+}
+
 static HELP: Help = Help {
     name: "h2 import halo3",
     usage: &["h2 import halo3 [HALO3_ISO] [OPTIONS]"],
     summary: "Import Halo 3 levels into the tag store, converted to Halo 2 tags.",
     commands: &[],
     options: &[
-        ("--map <NAME>", "select a multiplayer map or a campaign mission (experimental opening), repeatable. Default is all multiplayer maps"),
+        ("--map <NAME>", "select a multiplayer map or a campaign mission (experimental opening), repeatable. Default is all multiplayer maps and the nine gameplay missions"),
         ("--data <DIR>", "the data root, as for `h2 play`"),
+        ("--h3x <DIR>", "also import the loose Halo 3 maps in DIR and its subfolders, repeatable. Default is the ones in the disc's folder and its subfolders"),
+        ("--no-h3x", "leave out the loose Halo 3 maps"),
         ("--force", "convert maps again, even one already imported"),
         ("--dry-run", "say what would be imported; write nothing"),
-        ("--verbose", "print every conversion loss and every detail line of every map, repeats included (default: one line per map and each loss once; the detail is in <data>/tags/halo3/import.log, the losses in losses.txt)"),
+        ("--verbose", "also print per-tag notes, conversion losses and phase timings (saved in <data>/tags/halo3/import.log and losses.txt)"),
         ("--lightmaps-only", "write only each BSP's lightmap bundles; no tag, store or pack is touched"),
     ],
     sections: &[
@@ -31,7 +40,7 @@ static HELP: Help = Help {
             &[
                 ("Halo 2 first", "extract Halo 2 into the store first (`h2 tags extract`)"),
                 ("errors", "unresolved conversions return a nonzero exit status, including cached and shared errors. See tags/halo3/errors.txt"),
-                ("skipped", "a map whose SHA-256 is recorded under this converter"),
+                ("skipped", "a map whose SHA-256 is recorded and whose parts are all current; one whose HUD or strings part alone changed runs that step alone"),
             ],
         ),
         ("EXIT STATUS", &[("0", "no map failed and no named conversion errors remain"), ("1", "a map failed or a conversion error remains")]),
@@ -47,7 +56,7 @@ pub struct Args {
     pub iso: Option<PathBuf>,
     /// The data root.
     pub data: Option<PathBuf>,
-    /// The maps (`--map`); none is every multiplayer map ([`disc_maps`]).
+    /// The maps (`--map`); none selects every playable map ([`disc_maps`]).
     pub maps: Vec<String>,
     /// `--force`.
     pub force: bool,
@@ -57,12 +66,16 @@ pub struct Args {
     pub lightmaps_only: bool,
     /// `--verbose`.
     pub verbose: bool,
+    /// `--h3x`: folders of loose maps (none: the disc's folder).
+    pub h3x: Vec<PathBuf>,
+    /// `--no-h3x`.
+    pub no_h3x: bool,
 }
 
 /// Parses the arguments after `h2 import halo3`.
 pub fn parse(args: &[String]) -> Result<Args, String> {
     let mut a =
-        Args { iso: None, data: None, maps: Vec::new(), force: false, dry_run: false, lightmaps_only: false, verbose: false };
+        Args { iso: None, data: None, maps: Vec::new(), force: false, dry_run: false, lightmaps_only: false, verbose: false, h3x: Vec::new(), no_h3x: false };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -72,6 +85,8 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--verbose" => a.verbose = true,
             "--map" => a.maps.push(it.next().ok_or("--map needs a map name")?.to_ascii_lowercase()),
             "--data" => a.data = Some(it.next().ok_or("--data needs a folder")?.into()),
+            "--h3x" => a.h3x.push(it.next().ok_or("--h3x needs a folder of maps")?.into()),
+            "--no-h3x" => a.no_h3x = true,
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ if a.iso.is_none() => a.iso = Some(arg.into()),
             _ => return Err(format!("unexpected argument {arg}")),
@@ -89,10 +104,12 @@ pub fn run(args: &[String]) -> Result<()> {
     let iso = a.iso.unwrap_or_else(|| crate::repo_root().join("disc").join("halo3.iso"));
     crate::safe_out::protect(&iso);
     let data = a.data.unwrap_or_else(content::store::default_data_root);
-    let maps: Vec<String> = if a.maps.is_empty() { disc_maps(&iso)? } else { a.maps };
+    let loose = loose_of(&iso, &a.h3x, a.no_h3x)?;
+    let maps: Vec<String> = if a.maps.is_empty() { disc_and_loose_maps(&iso, &loose)? } else { a.maps };
     let content_dir = crate::repo_root().join("content");
     let req = Request {
         iso: &DiscRef::Path(iso),
+        loose: &loose,
         data: &data,
         maps: &maps,
         content: &content_dir,
@@ -121,6 +138,28 @@ pub fn run(args: &[String]) -> Result<()> {
         content::store::tags_root(&data).display()
     );
     sum.check_complete()
+}
+
+/// The loose maps of `h3x` (each folder and its subfolders), else of the
+/// disc's folder; none with `--no-h3x`. A named folder with no Halo 3 map
+/// is an error.
+fn loose_of(iso: &Path, h3x: &[PathBuf], no_h3x: bool) -> Result<Vec<PathBuf>> {
+    if no_h3x {
+        return Ok(Vec::new());
+    }
+    if h3x.is_empty() {
+        let dir = iso.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        return Ok(h3_import::h3_store_maps::loose_maps(dir));
+    }
+    let mut out = Vec::new();
+    for dir in h3x {
+        let found = h3_import::h3_store_maps::loose_maps(dir);
+        if found.is_empty() {
+            return Err(anyhow!("--h3x {}: no Halo 3 map there", dir.display()));
+        }
+        out.extend(found);
+    }
+    Ok(out)
 }
 
 #[path = "h3_import_package.rs"]
@@ -156,6 +195,18 @@ mod arguments {
         assert!(parse(&s(&["--map"])).is_err());
         assert!(parse(&s(&["--bogus"])).is_err());
         assert!(parse(&s(&["a.iso", "b.iso"])).is_err());
+    }
+
+    #[test]
+    fn h3x_names_folders_of_loose_maps_and_no_h3x_leaves_them_out() {
+        let a = parse(&s(&["--h3x", "a", "--h3x", "b"])).unwrap();
+        assert_eq!(a.h3x, [PathBuf::from("a"), PathBuf::from("b")]);
+        assert!(!a.no_h3x);
+        assert!(parse(&s(&["--no-h3x"])).unwrap().no_h3x);
+        assert!(parse(&s(&["--h3x"])).is_err());
+        assert!(loose_of(Path::new("x.iso"), &[PathBuf::from("a")], true).unwrap().is_empty());
+        let e = loose_of(Path::new("x.iso"), &[PathBuf::from("/nonexistent/h3x")], false).unwrap_err();
+        assert!(e.to_string().contains("no Halo 3 map"), "{e}");
     }
 
     #[test]

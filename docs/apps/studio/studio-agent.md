@@ -8,7 +8,7 @@ Switch: none.
 Agent panel        Rush conversation        Claude Code or Codex
      │                     └──────────────────────┘
      │                                      command policy
-     │                               h2-editor call / h2 studio
+     │                               h2studio call / h2 studio
      │                                             │
      └── owner decisions ──► Studio ◄── bind then call on agent socket
                                │
@@ -39,7 +39,7 @@ Agent docks on the right, opens from View or the toolbar and can move to a docum
 
 | Surface | Behaviour |
 |---|---|
-| Conversation | Reuse the Console PTY and painter for Rush's hosted bare view, including its input box and questions: the [Chat](studio-chat.md) is that view, and the built-in model chat with its tool and approval route is gone. Keep the Console shell. |
+| Conversation | Reuse the Console PTY and painter for Rush's hosted bare view, including its questions: the [Chat](studio-chat.md) is that view, and the built-in model chat with its tool and approval route is gone. Keep the Console shell. Studio's one place to type is the command bar: what it does not run goes to the conversation ([One bar](studio-chat.md#one-bar), `shell.command`); the native panel draws no input of its own. |
 | Needs you | Show the affected map or package, proposed effect, reason and expiry. A Studio permission has Allow once and Deny. A review opens the native Review panel. A Rush question opens the conversation. A dot on the tab marks outstanding items. |
 | Changes | Show admitted edits by document and turn, including committed partial work after Stop. A click selects the object. Builds, created files, game activity and provider charges have their own outcome. |
 | Renders and refusals | Show session-owned pictures from Studio's journal. A refused call shows the same reason as the CLI. Keep denied, expired and failed requests distinguishable from completed work. |
@@ -48,7 +48,7 @@ Agent docks on the right, opens from View or the toolbar and can move to a docum
 
 | Evidence | What exists |
 |---|---|
-| `ui/console/chat.rs` and `app/chat_session.rs` | `check` reads the Claude and Codex sign-ins through `rush spawn`, then `prepare` uses Rush info/start, then the PTY opens a hosted conversation; with no sign-in a card runs Rush's sign-in in the PTY. The saved `chat` UUID lives in the workspace snapshot. The binding points at the window's Chat socket, which refuses the owner's verdicts and answers the rest as the owner. Closing the tab drops the view child. [Studio Chat](studio-chat.md) |
+| `ui/console/chat.rs` and `app/chat_session.rs` | `check` reads the Claude and Codex sign-ins through `rush spawn`, then `prepare` uses Rush info/start, then the PTY opens a hosted conversation; with no sign-in a card runs Rush's sign-in in the PTY. The saved `chat` UUID lives in the workspace snapshot. The command bar's Ask row and `shell.command` queue a message for that session (`App::send_to_agent`), naming one first when there is none. The binding points at the window's Chat socket, which refuses the owner's verdicts and answers the rest as the owner. Closing the tab drops the view child. [Studio Chat](studio-chat.md) |
 | `crates/apps/studio/src/main.rs`, `crates/apps/cli/src/main.rs` | Both CLI spellings call `studio_proto::cli::run`. One invocation opens a local connection. The client also supports short forms, a stdin script and socket/timeout overrides. It has no bind handshake. |
 | `api/server.rs::serve`, `api/mod.rs` | The socket thread answers `memory_serve` directly. Other requests queue as `Incoming {request, reply}`. The app pumps the queue, parks unresolved `review.wait` requests and calls providers or built-ins. Notifications can invoke methods. There is no connection actor. |
 | `Api::methods`, `Api::call`, `api/seams.rs` | Registered providers replace definitions or add methods. `session.methods` reports ready/planned. A planned method returns `NOT_YET`. Readiness says nothing about permission or a particular map, GPU or game. [Editor API](agent-api/agent-api.md) |
@@ -78,6 +78,8 @@ Rush's `crates/rush/src/session.rs`, `rush-claude/src/{conn.rs,headless/mod.rs}`
 | Harness command rules | Admit only the two Studio CLI forms. These rules control shell, file and other tool access. A harness failure can expose the user's files, other sockets, processes or network. |
 | Studio grant | On the agent listener, every operation starts with a valid scoped binding. Studio controls the effects it performs even if a caller sends arbitrary RPC there. |
 | Chat socket | `studio-chat.sock` (`server::Listener::chat`): the Chat's session gets the ordinary API as `Actor::Chat`, and `Api::take` refuses `scope::OWNER_ONLY` before any handler ([studio-chat.md](studio-chat.md#scope)). No grant, no project fence. |
+| Director socket | `studio-director.sock` (`server::Listener::director`): the Director's session is `Actor::Director`, and `Api::take` refuses every method but `scope::DIRECTOR_ADMITTED` (`director.act`, `director.obs`, `director.terrain`, `director.site`, `director.places`, `director.templates`) with `scope: "director"`, before any handler. The Chat's `agent_gate` and `agent_watch` steps do not run for it. No grant, no project fence. |
+| Incursion socket | A fresh listener for each [Rush match](director.md#incursion-session-isolation) admits only `director.incursion.obs` and `director.incursion.act`. The listener binds the run. Both requests must identify that same active run. [Neural traversal](incursion-neural.md) opens no match listener. |
 | Ordinary Studio socket | Outside agents and existing clients retain the ordinary API's full socket authority without a binding token, subject to the handlers' own refusals. A same-user process able to reach it can omit the grant. File mode 0600, hiding its path and a second listener do not isolate that process. |
 
 The Studio guarantee covers the scoped endpoint. A system-wide promise about an arbitrary same-user shell also requires OS isolation from owner files, processes and ordinary listeners. The panel makes the narrower guarantee even when both harness checks pass.
@@ -85,7 +87,7 @@ The Studio guarantee covers the scoped endpoint. A system-wide promise about an 
 ### Fence 2: the harness
 
 ```sh
-h2-editor call session.methods '{}'
+h2studio call session.methods '{}'
 h2 studio blockout.add '{"kind":"box","at":[1,1,0]}'
 ```
 
@@ -93,9 +95,9 @@ The two accepted shapes are a literal executable, its fixed subcommand, a dotted
 
 | Layer | Policy |
 |---|---|
-| Claude Code | In the session's trusted settings, allow `Bash(h2-editor call *)` and `Bash(h2 studio *)`. Explicitly deny file tools, other interpreters, web, delegation and foreign tool servers. A blanket `deny Bash` would also deny the two permitted forms. A catch-all `PreToolUse` hook parses the complete shell request and explicitly denies every other operation. |
+| Claude Code | In the session's trusted settings, allow `Bash(h2studio call *)` and `Bash(h2 studio *)`. Explicitly deny file tools, other interpreters, web, delegation and foreign tool servers. A blanket `deny Bash` would also deny the two permitted forms. A catch-all `PreToolUse` hook parses the complete shell request and explicitly denies every other operation. |
 | Claude mode and trust | `bypassPermissions` can be the configured default. Rush forwards the requested `--permission-mode default` to headless Claude. Permission rules decide matching tools. A loaded pre-tool hook can independently deny a call. A skipped prompt, a deny rule or a `SessionStart` greeting is insufficient evidence of the other checks. Confirm the effective mode and hook behaviour on start and resume. [Permissions](https://code.claude.com/docs/en/permissions), [hooks](https://code.claude.com/docs/en/hooks) |
-| Codex | Rush's `read-only` preset sends `approvalPolicy: on-request` and a read-only sandbox to its app server. `full-access` pairs `never` with unrestricted access. Use a trusted Studio config layer, with `prefix_rule` allows for the argv prefixes `["h2-editor","call"]` and `["h2","studio"]`. Rules govern execution outside the sandbox. An unmatched command can still run inside it. Give the CLI access only to the scoped socket and explicitly pass the binding environment under Codex's shell environment policy. |
+| Codex | Rush's `read-only` preset sends `approvalPolicy: on-request` and a read-only sandbox to its app server. `full-access` pairs `never` with unrestricted access. Use a trusted Studio config layer, with `prefix_rule` allows for the argv prefixes `["h2studio","call"]` and `["h2","studio"]`. Rules govern execution outside the sandbox. An unmatched command can still run inside it. Give the CLI access only to the scoped socket and explicitly pass the binding environment under Codex's shell environment policy. |
 | Codex tool policy | Use a trusted catch-all `PreToolUse` hook for the same validator. Unified exec matches `Bash`. Disable hosted search, file edits, interactive stdin, extra tools and delegation. Rush can install an allow for `rush`, add trusted MCP and dynamic tools, and remember approvals. Forbid that command and exclude those tools and cached grants from the effective Studio session. Never offer approval escalation or a persistent rule amendment as a way to use another command. [Rules](https://developers.openai.com/codex/rules/), [hook coverage and trust](https://developers.openai.com/codex/hooks/) |
 | Command validation | Parse a single simple command before shell expansion. Check exact word count, method syntax and decoded JSON. Accept quoted JSON punctuation as data. Reject pipelines, lists, multiple lines, redirection, substitutions, expansions, wrappers, env assignments/unsets, alternative binary paths, CLI switches, short forms and stdin scripts. Reject tool options that alter the shell, cwd, environment, startup mode, TTY or sandbox. |
 | Effective policy | Use a Studio-supplied restricted shell for the two CLI forms when a hook failure can permit execution. It accepts the same grammar, rebuilds argv and a fixed environment, then execs only the pinned client. No general shell fallback. The proposed integration must also remove tool paths the hook cannot see. If the hosted adapter cannot do this, setup names that blocker before the first user prompt. |
@@ -141,7 +143,7 @@ agent CLI      ── agent socket ── bind ───► actor + project + mo
 The first slice of fence 3, in `crates/apps/studio/src/api/scope.rs`.
 
 ```text
-h2 studio / h2-editor call ─ H2_STUDIO_AGENT? ─ no ──► ordinary socket ──► Api::call (owner)
+h2 studio / h2studio call ─ H2_STUDIO_AGENT? ─ no ──► ordinary socket ──► Api::call (owner)
                                    │ yes
                                    ▼
              agent socket ($H2_STUDIO only) ─► scope::gate (connection thread)
@@ -225,7 +227,7 @@ The middle column describes the **ordinary API in this checkout**. The scoped CL
 
 | Skill under `.claude/skills/` | Scope |
 |---|---|
-| `h2-studio-agent` (proposed) | Find the intended running Studio, attach to its window or `h2-editor --serve`, check identity and `session.methods`, call one method with JSON, interpret readiness, refusals, held calls and review status. Explain bound and ordinary sockets. |
+| `h2-studio-agent` (proposed) | Find the intended running Studio, attach to its window or `h2studio --serve`, check identity and `session.methods`, call one method with JSON, interpret readiness, refusals, held calls and review status. Explain bound and ordinary sockets. |
 | `h2-blockout` (proposed in [Block-out](blockout.md#the-agent-skill)) | Committed sketch → underlay → calibrated read → staged plan → `review.add` for the read → owner's approval → generated proposal and checks → owner's Accept. Report geometry, spawns and the map build. |
 | `h2-concepts-look` (proposed) | Prepare the board and estimate, generate candidates and offer a typed review. The owner selects the key, picks and kept set. Measure and suggest materials, stage the look, show the proposal and wait for Accept. Distinguish mood guidance from editable look fields. |
 | `h2-studio-content` (existing) | Model, sound, UI and HUD content. Render, check and preview through Studio, then attach the evidence. |
@@ -253,7 +255,7 @@ Setup compares a manifest of paths and content digests and atomically refreshes 
 
 | # | Owner choice | Consequence |
 |---|---|---|
-| 1 | CLI through the shell, exactly `h2-editor call` and `h2 studio`, with the binding token in the session environment | Common client binds on every connection. A one-line warning explains the harness boundary. |
+| 1 | CLI through the shell, exactly `h2studio call` and `h2 studio`, with the binding token in the session environment | Common client binds on every connection. A one-line warning explains the harness boundary. |
 | 2a | Edit by default | In-project edits run immediately. Games and access outside the project wait for the owner. |
 | 3a | Remove both previous chats | Agent owns the hosted conversation and native rail. Without Rush the panel shows setup. |
 | 4 | People track their own spend | No agent session spend limit or approval row for raising one. Existing monthly caps, ledger and provider confirmations keep their semantics. |

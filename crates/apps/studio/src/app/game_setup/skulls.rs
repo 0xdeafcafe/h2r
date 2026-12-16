@@ -16,6 +16,9 @@ use serde_json::{Value, json};
 use super::super::App;
 use super::super::edit_target::slug_of;
 use super::super::package_doc::{self, Refusal};
+use super::Replace;
+use super::SaveAs;
+use super::steps::Steps;
 
 /// Where an open set was read from or last saved to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,13 +36,36 @@ pub struct SkullsPage {
     pub source: Option<Source>,
     /// The card the inspector shows: a skull's index.
     pub selected: usize,
+    /// New or another saved set, asked for while this one has unsaved
+    /// edits: it waits on Save, Discard or Cancel
+    /// (`SetupAction::ResolveSkulls`).
+    pub pending: Option<Replace>,
+    /// The set before each edit since it was opened: the page's Undo and
+    /// Redo, and Edit > Undo while the page is in front.
+    pub steps: Steps<SkullSet>,
 }
 
 impl Default for SkullsPage {
     fn default() -> Self {
         let set = SkullSet::new("My skulls");
-        Self { saved: set.clone(), set, source: None, selected: 0 }
+        Self { saved: set.clone(), set, source: None, selected: 0, pending: None, steps: Steps::default() }
     }
+}
+
+/// Where Save would write the open set in a package, and what is saved
+/// there already ([`App::skulls_destination`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Destination {
+    pub package: String,
+    /// The set's own path when it was opened from or saved to this
+    /// package, else `skulls/<slug of its name>.skulls.toml`.
+    pub path: String,
+    /// The name of a different set saved at `path`: one this set was not
+    /// opened from or saved to. Save leaves it alone unless Replace is
+    /// chosen.
+    pub taken: Option<String>,
+    /// When taken: the free name a copy saves under.
+    pub copy: Option<String>,
 }
 
 /// An edit of the open set.
@@ -139,7 +165,18 @@ impl SkullsPage {
         self.set != self.saved
     }
 
+    /// Apply `edit`. A change to the set is a step of [`Self::steps`]:
+    /// the letters of a name, or one dial dragged, are one step.
     pub fn apply(&mut self, edit: SkullsEdit) -> Result<(), String> {
+        let before = self.set.clone();
+        let run = match &edit {
+            SkullsEdit::Name(_) => Some("name".to_owned()),
+            SkullsEdit::Dial { skull, key, .. } => Some(format!("dial:{skull}:{key}")),
+            _ => None,
+        };
+        if matches!(edit, SkullsEdit::Select(_)) {
+            self.steps.seal();
+        }
         match edit {
             SkullsEdit::Select(i) => {
                 if i >= KEYS.len() {
@@ -161,9 +198,21 @@ impl SkullsPage {
                 next.validate().map_err(|e| e.0)?;
                 self.set = next;
             }
-            SkullsEdit::New => *self = Self::default(),
+            SkullsEdit::New => {
+                *self = Self::default();
+                return Ok(());
+            }
         }
+        self.steps.record(before, &self.set, run);
         Ok(())
+    }
+
+    /// Take one step of the set's history back (`undo`) or forward:
+    /// false with none that way.
+    pub fn step(&mut self, undo: bool) -> bool {
+        let Some(set) = self.steps.step(self.set.clone(), undo) else { return false };
+        self.set = set;
+        true
     }
 
     /// What `skulls.list` answers.
@@ -221,20 +270,65 @@ impl App {
         page.saved = set.clone();
         page.set = set;
         page.source = Some(Source { package: package.to_owned(), path: path.to_owned() });
+        page.steps = Steps::default();
         Ok(())
     }
 
-    /// Save the open set in local package `package`: at its own path when it
-    /// was opened from or saved to that package, else at
-    /// `skulls/<slug of its name>.skulls.toml`. Answers the path.
-    pub fn skulls_save(&mut self, package: &str) -> Result<String, Refusal> {
+    /// Where Save would write the open set in local package `package`, and
+    /// the name of a different set saved there: two names can give one
+    /// file (`Winter Storm` and `Winter-Storm`).
+    pub fn skulls_destination(&self, package: &str) -> Destination {
+        let data = self.data_root();
         let page = &self.game_setup.skulls;
-        let text = page.set.to_text().map_err(|e| Refusal::Refused(e.0))?;
+        let saved_name = |rel: &str| -> Option<String> {
+            let text = package_doc::item_file(&data, package, Kind::Data, rel).ok().flatten()?;
+            Some(SkullSet::parse(&text).map_or_else(|_| rel.to_owned(), |s| s.name))
+        };
         let path = match &page.source {
             Some(s) if s.package == package => s.path.clone(),
             _ => skull_set::source_of(&slug_of(&page.set.name)),
         };
+        let own = page.source.as_ref().is_some_and(|s| s.package == package && s.path == path);
+        let taken = if own { None } else { saved_name(&path) };
+        let copy = taken.as_ref().map(|_| {
+            (2..)
+                .map(|n| format!("{} {n}", page.set.name.trim()))
+                .find(|name| saved_name(&skull_set::source_of(&slug_of(name))).is_none())
+                .expect("some number is free")
+        });
+        Destination { package: package.to_owned(), path, taken, copy }
+    }
+
+    /// Save the open set in local package `package`: at its own path when it
+    /// was opened from or saved to that package, else at
+    /// `skulls/<slug of its name>.skulls.toml`. Answers the path. Refused
+    /// when a different set is saved there ([`Self::skulls_save_as`]
+    /// chooses).
+    pub fn skulls_save(&mut self, package: &str) -> Result<String, Refusal> {
+        let dest = self.skulls_destination(package);
+        if let (Some(name), Some(copy)) = (&dest.taken, &dest.copy) {
+            return Err(Refusal::Refused(format!(
+                "{} in {package} holds the skull set {name}: save this one as a copy ({copy}) or replace it",
+                dest.path
+            )));
+        }
+        self.skulls_save_as(package, SaveAs::Replace)
+    }
+
+    /// [`Self::skulls_save`], with the choice made for a different set
+    /// saved under the file: `Copy` renames this one to the free name and
+    /// saves it beside, `Replace` overwrites it.
+    pub fn skulls_save_as(&mut self, package: &str, how: SaveAs) -> Result<String, Refusal> {
+        if how == SaveAs::Copy
+            && let Some(name) = self.skulls_destination(package).copy
+        {
+            self.game_setup.skulls.apply(SkullsEdit::Name(name)).map_err(Refusal::Refused)?;
+        }
+        let path = self.skulls_destination(package).path;
+        let page = &self.game_setup.skulls;
+        let text = page.set.to_text().map_err(|e| Refusal::Refused(e.0))?;
         package_doc::put_item_file(&self.data_root(), package, Kind::Data, &path, Maps::default(), &text)?;
+        self.game_setup.written += 1;
         let page = &mut self.game_setup.skulls;
         page.saved = page.set.clone();
         page.source = Some(Source { package: package.to_owned(), path: path.clone() });

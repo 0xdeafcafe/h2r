@@ -496,7 +496,7 @@ impl super::App {
             })
             || !matches!(self.game_at(), super::world::GameAt::Here)
         {
-            return Err("Run this scenario in Studio before applying a script to its test");
+            return Err("Run this scenario in ick before applying a script to its test");
         }
         Ok(())
     }
@@ -735,8 +735,9 @@ impl super::App {
         }) && matches!(&self.scripts.compile, Some(super::script_edit::Outcome::Done(r)) if r.applied)
     }
 
-    /// The HaloScript drafts holding text no map has, as titles.
-    pub(crate) fn unsaved_script_drafts(&self) -> Vec<String> {
+    /// The HaloScript drafts holding text no map has, by their keys (the
+    /// map, global or script, and name; [`nav::Key::title`] in words).
+    pub(crate) fn unsaved_script_drafts(&self) -> Vec<nav::Key> {
         let loaded = self.scripts_loaded().ok();
         self.scripts
             .drafts
@@ -750,8 +751,38 @@ impl super::App {
                     .map(|e| e.source.source.as_str());
                 draft.unsaved(now) && !self.script_draft_saved(draft)
             })
-            .map(|(key, _)| format!("HaloScript draft {} ({})", key.name, key.map))
+            .map(|(key, _)| key.clone())
             .collect()
+    }
+
+    /// Shows the HaloScript draft `key` in the Scripts tool: the tool in
+    /// front with that global or script selected, so its draft is the text
+    /// shown (the unsaved-edits list's Review). Refused, with what to do,
+    /// while another map is open or the definition is gone; nothing moves
+    /// then.
+    pub(crate) fn reveal_script_draft(&mut self, key: &nav::Key) -> Result<(), String> {
+        let kind = if key.global { "global" } else { "script" };
+        self.sync_scripts();
+        let find = |app: &Self| -> Result<Item, String> {
+            let l = app.scripts_loaded().map_err(|e| {
+                format!("{} is not open ({e}): open {}, then Review shows its {kind} {}", key.map, key.map, key.name)
+            })?;
+            if l.map != key.map {
+                let (open, map, name) = (&l.map, &key.map, &key.name);
+                return Err(format!("{open} is open, not {map}: open {map}, then Review shows its {kind} {name}"));
+            }
+            l.entries
+                .iter()
+                .find(|e| nav::Key::of(&l.map, e) == *key)
+                .map(|e| e.source.item)
+                .ok_or_else(|| format!("{} has no {kind} {} now: the draft is kept, and goes with the exit", key.map, key.name))
+        };
+        find(&*self)?;
+        self.bring_tool_forward(super::ToolKind::Scripts);
+        // Bringing the tool forward may read the map's scripts again.
+        let item = find(&*self)?;
+        self.scripts.selected = Some(item);
+        Ok(())
     }
 }
 

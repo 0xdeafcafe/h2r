@@ -2,32 +2,32 @@
 //! the mission replaces each one with an initially absent damage target.
 use super::*;
 
-/// Tag path of the damageable reactor pylon replacement crate.
+/// Tag path of the crate that replaces each pylon platform.
 pub const CRATE_PATH: &str =
     r"objects\levels\solo\060_floodship\reactor_pylon_crate\reactor_pylon_crate";
-/// Pylon machine names and scenario object-name indices.
+/// The pylon platform machines and their object name indices.
 pub const MACHINES: [(&str, usize); 3] = [("pylon_01", 214), ("pylon_02", 220), ("pylon_03", 222)];
-/// Damageable pylon replacement names and scenario object-name indices.
+/// The pylon damage targets created in place of each machine, with their object name indices.
 pub const TARGETS: [(&str, usize); 3] = [("pylon_01x", 20), ("pylon_02x", 22), ("pylon_03x", 2)];
-/// Reactor blockage names and scenario object-name indices.
+/// The blockages the reactor return creates, with their object name indices.
 pub const BLOCKAGES: [(&str, usize); 2] = [("blockage_01", 4), ("blockage_02", 9)];
-/// Reactor escape door name and scenario object-name index.
+/// The reactor escape door and its object name index.
 pub const DOOR: (&str, usize) = ("door_reactor_escape", 219);
-/// Higher difficulty names and their authored pylon shield values.
+/// Pylon target shield values set on Heroic and Legendary.
 pub const HIGHER: [(&str, u16); 2] = [("heroic", 120), ("legendary", 180)];
-/// Boolean global recording reactor destruction.
+/// The boolean set once all three pylon targets are destroyed.
 pub const BLOWN: &str = "reactor_blown";
-/// Shared pylon position device-group name.
+/// The device group the script waits on to reach 1.
 pub const GROUP: &str = "pylons";
 
-/// Validated pylon device group and replacement-object allocation.
+/// The `enc_reactor_return` pylon sequence.
 #[derive(Debug)]
 pub struct Reactor {
-    /// Encoded source device-group operand for the pylons.
+    /// String id of the `pylons` device group.
     pub group: u32,
-    /// Existing object-name count before replacement names are allocated.
+    /// Row count of the scenario's object names.
     pub names: usize,
-    /// Authored reactor sequence pause, in ticks.
+    /// Ticks the script sleeps after setting `reactor_blown`.
     pub delay: i16,
 }
 

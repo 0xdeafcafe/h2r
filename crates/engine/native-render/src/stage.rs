@@ -328,7 +328,7 @@ pub trait Stage: Send {
     /// first-person flashlight's retail program, which those frames replace
     /// with its spot): drawn in frames that do not emit glow alone
     /// (`crate::glow_lights::skips_replaced`).
-    fn evolved_replaced(&self) -> bool {
+    fn campaign_evolved_replaced(&self) -> bool {
         false
     }
 
@@ -393,6 +393,29 @@ pub trait Stage: Send {
         Vec::new()
     }
 
+    /// Whether every water plane from this stage samples the mirror
+    /// through the resolution-aware bilinear water shader. Pixel-addressed
+    /// lake and pool passes need the full-size target.
+    fn filtered_water_mirrors(&self) -> bool {
+        false
+    }
+
+    /// A conservative rectangle of all mirror texels this stage can read
+    /// at the selected height. None keeps the whole target.
+    fn water_mirror_scissor(&self, _camera: &frame_scene::RenderCamera, _height: f32, _size: (u32, u32)) -> Option<gfx::ScissorRect> {
+        None
+    }
+
+    /// The reflective floors this stage draws this frame: a structure
+    /// layer 8's flat parts of materials that are not water and reflect
+    /// ([`crate::layers_load::LayerData::floors`]), of which the frame
+    /// graph gives the view's dominant plane one shared mirror
+    /// (`crate::frame_graph::lake`, "The floor mirror"). None for any other
+    /// stage.
+    fn reflective_planes(&self) -> Vec<crate::world::WaterPlane> {
+        Vec::new()
+    }
+
     /// Whether the stage's draws march the view's copies when the frame
     /// has them (`ExternalAttachments::reflections`): its stage timing is
     /// then reported as `reflection_march`.
@@ -409,6 +432,25 @@ pub trait Stage: Send {
     /// and objects do, and the sky in a lake's, with
     /// [`Stage::record_mirrored`].
     fn mirrors(&self) -> bool {
+        false
+    }
+
+    /// An opaque world material in this view reads the live probe. The
+    /// frame graph shares a scheduled cube or budgets one face per frame.
+    fn live_probe(&self) -> bool {
+        false
+    }
+
+    /// The material family owns probe selection. A shared conversion
+    /// format can mark its lightmaps for a different reflection path.
+    fn material_probes_only(&self) -> bool {
+        false
+    }
+
+    /// This view's opaque objects can draw into a Full world-material
+    /// probe. Implementations must exclude the player's body and first
+    /// person and cull to the face with [`crate::frame_graph::probe::ObjectCull`].
+    fn probe_objects(&self) -> bool {
         false
     }
 
@@ -439,6 +481,28 @@ pub trait Stage: Send {
     /// colour or light is touched.
     fn far_layer(&self) -> bool {
         false
+    }
+
+    /// Whether the stage is its view's place of the effects in the sorted
+    /// list ([`crate::frame_graph::EffectsPlace`]): the view's particle and
+    /// ribbon stages follow it in place of its last stage before the
+    /// sorted transparents.
+    fn effects_place(&self) -> bool {
+        false
+    }
+
+    /// On a view's effects place: the structure's transparent surfaces
+    /// drawn before it, whose depth hides the soft particles on the
+    /// camera's side of them ([`crate::surface_depth`]). `None` elsewhere.
+    fn surfaces(&self) -> Option<std::sync::Arc<dyn crate::surface_depth::SurfaceSource>> {
+        None
+    }
+
+    /// A mirror replay restricted to a rectangle in attachment pixels.
+    /// A world stage can reject geometry outside it before making packets.
+    /// The frame graph also intersects the returned draws with the scissor.
+    fn record_mirrored_in(&mut self, t: &ExternalAttachments, view: &ViewInputs, _rect: gfx::ScissorRect) -> StageWork {
+        self.record_mirrored(t, view)
     }
 
     /// The stage's work for the mirror: [`Stage::record`] under the

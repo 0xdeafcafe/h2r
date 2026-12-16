@@ -126,10 +126,11 @@ fn the_catalogue_parses_and_names_each_facet_by_its_kind() {
     let c = catalogue();
     assert!(c.facets.len() >= 20, "{}", c.facets.len());
     let ladder: Vec<&str> = c.facets.iter().filter(|f| f.ladder).map(|f| f.name.as_str()).collect();
-    assert_eq!(ladder, ["unit.hud", "weapon.hud", "vehicle.prompts"]);
+    assert_eq!(ladder, ["unit.hud", "weapon.hud", "vehicle.drive", "vehicle.prompts"]);
     let hud = facet("unit.hud").unwrap();
     assert_eq!((hud.kind.as_str(), hud.axis.as_str(), hud.fit), ("unit", "hud", Fit::Portable));
-    assert_eq!(facet("vehicle.drive").unwrap().fit, Fit::Bound);
+    let drive = facet("vehicle.drive").unwrap();
+    assert_eq!((drive.axis.as_str(), drive.fit, drive.refit), ("gameplay", Fit::Bound, true));
     for (bad, why) in [
         ("kinds: [unit]\naxes: [hud]\nfacets:\n  - { name: unit.hud, kind: weapon, axis: hud, fit: portable, holds: x }\n", "kind"),
         ("kinds: [unit]\naxes: [hud]\nfacets:\n  - { name: unit.hud, kind: unit, axis: bipeds, fit: portable, holds: x }\n", "axis"),
@@ -150,7 +151,7 @@ fn the_catalogue_parses_and_names_each_facet_by_its_kind() {
 #[test]
 fn homes_and_donors_are_checked_when_a_sandbox_is_read() {
     let ok = Sandbox::parse("bb.sandbox.yaml", BB).unwrap();
-    assert_eq!(ok.homes.get("unit.hud"), Some(&vec![crate::sandbox::Game::Halo1, crate::sandbox::Game::Halo2]));
+    assert_eq!(ok.homes.get("unit.hud"), Some(&vec![crate::sandbox::Game::named("halo1").unwrap(), crate::sandbox::Game::named("halo2").unwrap()]));
     assert_eq!(ok.donors.get("unit").map(String::as_str), Some("player.multiplayer"));
     for (from, to, row) in [
         ("  unit.hud: [halo1, halo2]", "  unit.jetpack: [halo1]", "homes.unit.jetpack"),
@@ -287,6 +288,7 @@ fn rung_5_keeps_a_bound_facet() {
         axis: "hud".into(),
         fit: Fit::Bound,
         ladder: true,
+        refit: false,
         holds: String::new(),
     };
     let subject = Subject {

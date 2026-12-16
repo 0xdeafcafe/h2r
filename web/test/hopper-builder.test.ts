@@ -27,8 +27,8 @@ import {
 } from "../src/admin/validate";
 
 const BUILTINS: BuiltinVariant[] = [
-  { key: "rumble_slayer", name: "Rumble Slayer", engine: 2, team: false },
-  { key: "team_slayer", name: "Team Slayer", engine: 2, team: true },
+  { key: "slayer/Rumble Slayer", name: "Rumble Slayer", engine: 2, team: false },
+  { key: "slayer/Team Slayer", name: "Team Slayer", engine: 2, team: true },
   { key: "classic_ctf", name: "Classic CTF", engine: 1, team: true },
 ];
 
@@ -41,7 +41,7 @@ const TEAM_SLAYER: PlaylistTemplate = {
   max_players: 8,
   ranges: [2, 3, 4],
   dwords: Array(18).fill(7),
-  entry: { id: 50, variant: "team_slayer" },
+  entry: { id: 50, variant: "slayer/Team Slayer" },
 };
 
 /** Two playlists, then unused slots, as the default set leaves 12..16. */
@@ -57,7 +57,7 @@ function file(): HopperView[] {
     ranges: [2, 3, 4],
     dwords: Array(18).fill(1),
     records: [
-      { id: 50, string: "", flags: 1, dwords: [10, 0], variant: { name: "Team Slayer", engine: 2, team: true, scripted: true }, builtin: "team_slayer" },
+      { id: 50, string: "", flags: 1, dwords: [10, 0], variant: { name: "Team Slayer", engine: 2, team: true, scripted: true }, builtin: "slayer/Team Slayer" },
       { id: 20, string: "", flags: 3, dwords: [4, 9], variant: { name: "Team Hardcore", engine: 2, team: true, scripted: true } },
     ],
   });
@@ -109,7 +109,7 @@ describe("a new playlist", () => {
     expect(isUnused(h)).toBe(false);
     expect(h).toMatchObject({ template: 2, type: 4, status: 0, title: "Team Slayer", ranges: [2, 3, 4] });
     expect(h.records).toHaveLength(1);
-    expect(h.records[0]).toMatchObject({ id: 50, pick: "team_slayer", src: null, dwords: [1, 0] });
+    expect(h.records[0]).toMatchObject({ id: 50, pick: "slayer/Team Slayer", src: null, dwords: [1, 0] });
     expect([...editErrors(original, edited)]).toEqual([]);
     edited[2]!.title = "Modtacular";
     const patch = buildPatch(original, edited);
@@ -117,7 +117,7 @@ describe("a new playlist", () => {
     const p = patch.hoppers[0] as PatchHopper;
     expect(p).toMatchObject({ index: 2, template: 2, type: 4, title: "Modtacular", record_count: 1, dwords: TEAM_SLAYER.dwords });
     // A built-in pick is built by the server: a key, no source slot.
-    expect(p.records[0]).toEqual({ id: 50, string: "", flags: 0, dwords: [1, 0], variant: "team_slayer" });
+    expect(p.records[0]).toEqual({ id: 50, string: "", flags: 0, dwords: [1, 0], variant: "slayer/Team Slayer" });
   });
 
   test("an emptied new playlist is caught at the playlist", () => {
@@ -158,17 +158,17 @@ describe("an entry's game variant", () => {
       toEditable(raw),
       ENGINES,
     );
-    expect(c.map((x) => x.key)).toEqual(["b:rumble_slayer", "b:team_slayer", "b:classic_ctf", "f:0:1"]);
+    expect(c.map((x) => x.key)).toEqual(["b:slayer/Rumble Slayer", "b:slayer/Team Slayer", "b:classic_ctf", "f:0:1"]);
     expect(() => builtinEntry(10, { key: "plain", name: "Plain", engine: 2, team: false, scripted: false })).toThrow(/scripted/);
   });
 
   test("choices: the built-ins, then each other variant in the file once", () => {
     const original = toEditable(file());
     const c = variantChoices(BUILTINS, original, ENGINES);
-    expect(c.map((x) => x.key)).toEqual(["b:rumble_slayer", "b:team_slayer", "b:classic_ctf", "f:0:1"]);
+    expect(c.map((x) => x.key)).toEqual(["b:slayer/Rumble Slayer", "b:slayer/Team Slayer", "b:classic_ctf", "f:0:1"]);
     expect(c[1]!.label).toBe("Team Slayer · Slayer · teams");
     expect(c[3]!.label).toBe("Team Hardcore · Slayer · teams");
-    expect(choiceKey(original[0]!.records[0]!, 0)).toBe("b:team_slayer");
+    expect(choiceKey(original[0]!.records[0]!, 0)).toBe("b:slayer/Team Slayer");
     expect(choiceKey(original[1]!.records[1]!, 1)).toBe("f:1:1");
   });
 

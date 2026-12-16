@@ -18,3 +18,12 @@ opaque = 380.0
 # The sky's fallback colour (`sky +0x34`), authored: a bright tropical blue.
 [sky]
 fallback_color = [0.58, 0.70, 0.86]
+
+# The level's world, what the day cycle moves its sun by (a `wrld`
+# document's fields, docs/engine/native-render/lighting/day-night.md, "Other
+# games"): Earth, the east African coast, about 6 degrees south, as Halo 2's
+# Zanzibar. North is set from the sky's sun's side, so the noon sun keeps
+# its heading.
+[world]
+kind = "planet"
+latitude = -6.2

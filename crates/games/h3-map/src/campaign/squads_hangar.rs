@@ -6,11 +6,11 @@ use crate::campaign::scripts::{
     crows_nest::{HANGAR, Hangar, POSITION, POSITION_VOLUMES},
 };
 
-/// Dormant script orchestrating the Hangar A Phantom attack.
+/// The dormant Phantom attack script woken by Hangar A.
 pub const ATTACK: &str = "020_04_covenant_phantom_attack";
-/// Command script holding a Phantom idle.
+/// The idle command script (`sleep_forever`) that holds the first two pilots.
 pub const WAIT: &str = "peaceful_flyer";
-/// Phantom command script names in aircraft order.
+/// The flight command scripts of the five Phantoms, in [PILOTS] order.
 pub const PATH: [&str; 5] = [
     "020_04_phantominitpath",
     "020_04_phantom01path",
@@ -18,23 +18,23 @@ pub const PATH: [&str; 5] = [
     "020_04_phantom02path",
     "020_04_phantom03path",
 ];
-/// Scenario point-set names for inbound and outbound Phantom paths.
+/// The two point sets the Phantoms fly through.
 pub const SET: [&str; 2] = ["hangar_a_phantom_path_a", "hangar_a_phantom_path_b"];
-/// Boolean global signaling that a Phantom has completed its approach.
+/// The boolean a pilot sets as it departs, which the attack waits on.
 pub const READY: &str = "phantom_ready";
-/// Boolean global releasing the held Phantom.
+/// The boolean the `020_04_phantom01_5path` pilot sets and the `020_04_phantom01path` pilot holds on.
 pub const RELEASE: &str = "hangar_a_perf_hack";
-/// Squad group used by the assault living-count gate.
+/// The squad group whose living count gates the `020_04_phantom01path` and `020_04_phantom01_5path` runs.
 pub const ASSAULT: &str = "hangar_a_cov_assaulting";
-/// Boolean global signaling the Covenant losing branch.
+/// The boolean the `020_04_phantom02path` pilot sets as it leaves.
 pub const LOSING: &str = "covenant_losing";
-/// Boolean global signaling completion of the hangar battle.
+/// The boolean the attack sets when the battle ends.
 pub const DONE: &str = "hangar_a_done";
-/// Squad group owning the Phantom reinforcement troops.
+/// The squad group whose living count gates the `020_04_phantom02path` run.
 pub const REINFORCEMENTS: &str = "hangar_a_cov_reinforcements";
-/// Parent squad group for the Hangar A Covenant.
+/// The Hangar A Covenant group whose living count ends the battle.
 pub const COVENANT: &str = "hangar_a_cov";
-/// Phantom pilot squad indices and names in aircraft order.
+/// Squad index and name of each Phantom pilot's squad, in [PATH] order.
 pub const PILOTS: [(usize, &str); 5] = [
     (1, "hangar_a_cov_init_phantom"),
     (7, "hangar_a_cov_phantom01"),
@@ -42,7 +42,7 @@ pub const PILOTS: [(usize, &str); 5] = [
     (146, "hangar_a_cov_phantom02"),
     (168, "hangar_a_cov_phantom03"),
 ];
-/// Troop squad indices and names in Phantom drop order.
+/// Squad index and name of each squad the Phantoms drop.
 pub const RIDERS: [(usize, &str); 10] = [
     (8, "hangar_a_cov_phantom01_drop_a"),
     (9, "hangar_a_cov_phantom01_drop_b"),
@@ -63,13 +63,13 @@ const GROUND: [(usize, &str); 5] = [
     (5, "hangar_a_cov_init_bottom_left"),
 ];
 
-/// Validated Hangar A actors, flight points and aircraft commands.
+/// The `020_04_covenant_phantom_attack` battle: its squads, flight points and each Phantom's commands.
 pub struct Attack {
-    /// Resolved defenders, pilots and dropped troops with their group hierarchy.
+    /// The pilots, riders and ground squads the battle places.
     pub actors: Allies,
-    /// Flight points in the inbound and outbound point sets.
+    /// The points of [SET], in the same order.
     pub points: [Vec<CommandPoint>; 2],
-    /// Command sequence for each Phantom in `PILOTS` order.
+    /// Each Phantom's flight commands, in [PATH] order.
     pub commands: [Vec<Cue>; 5],
 }
 
@@ -77,35 +77,35 @@ pub struct Attack {
 /// literals from the corresponding source calls, including explicit zeroes.
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Cue {
-    /// Enable the pathfinding failsafe.
+    /// `cs_enable_pathfinding_failsafe` on.
     Enable,
-    /// Set the authored vehicle speed scale.
+    /// `cs_vehicle_speed` with this scale.
     Speed(f32),
-    /// Fly to a point: point-set index, point index and optional radius.
+    /// `cs_fly_to` a point (set, point, optional tolerance).
     To(usize, usize, Option<f32>),
-    /// Fly by a point: point-set index, point index and optional radius.
+    /// `cs_fly_by` a point (set, point, optional tolerance).
     By(usize, usize, Option<f32>),
-    /// Fly to and face points: point-set index, destination and facing point.
+    /// `cs_fly_to_and_face` (set, point to fly to, point to face).
     Face(usize, usize, usize),
-    /// Set Phantom power on or off.
+    /// `object_set_phantom_power` on the pilot's Phantom.
     Power(bool),
-    /// Pause this aircraft command thread for a number of ticks.
+    /// `sleep` for this many ticks.
     Delay(i16),
-    /// Unload the indexed troop squad with the dump helper.
+    /// `ai_dump_via_phantom` of the [RIDERS] squad at this index.
     Dump(usize),
-    /// Unload the indexed troop squad with the trickle helper.
+    /// `ai_trickle_via_phantom` of the [RIDERS] squad at this index.
     Trickle(usize),
-    /// Run the difficulty-dependent troop drops.
+    /// The difficulty-dependent drops of `020_04_phantom02path`.
     DifficultyDrops,
-    /// Set the Covenant losing signal.
+    /// Sets [LOSING].
     Losing,
-    /// Wait for the held Phantom's release signal.
+    /// Waits for [RELEASE].
     Hold,
-    /// Set the held Phantom's release signal.
+    /// Sets [RELEASE].
     Release,
-    /// Set the Phantom ready signal.
+    /// Sets [READY].
     Ready,
-    /// Erase this Phantom's pilot squad.
+    /// `ai_erase` of the pilot's squad.
     Erase,
 }
 

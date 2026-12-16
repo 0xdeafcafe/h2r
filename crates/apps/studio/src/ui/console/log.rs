@@ -7,7 +7,7 @@ use dear_imgui_rs::{ListClipper, Ui, WindowFlags};
 use serde_json::Value;
 
 use crate::app::App;
-use crate::theme::{self, Fonts};
+use crate::theme::{self, Fonts, icon};
 use crate::ui::controls;
 
 /// A log row's height and the time column's width, points.
@@ -48,17 +48,24 @@ impl Pick {
     }
 
     /// Row `row` was drawn as the item just before: take a click or a drag
-    /// over it.
+    /// over it. A plain click on the one row picked lets it go.
     pub fn touch(&mut self, ui: &Ui, row: usize) {
         if ui.is_item_clicked() {
             if ui.io().key_shift() && self.anchor.is_some() {
                 self.end = row;
+            } else if self.range() == Some((row, row)) {
+                self.clear();
+                return;
             } else {
                 self.anchor = Some(row);
                 self.end = row;
             }
             self.dragging = true;
-        } else if self.dragging && ui.is_item_hovered() {
+        } else if self.dragging
+            // The row the drag began on holds the mouse: the others are
+            // hovered only past it.
+            && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM)
+        {
             self.end = row;
         }
         if !ui.is_mouse_down(dear_imgui_rs::MouseButton::Left) {
@@ -67,12 +74,29 @@ impl Pick {
     }
 
     /// Whether Cmd+C (or Ctrl+C) was pressed with the pointer over the
-    /// window drawing the log.
+    /// window drawing the log; once a press, not again while held.
     pub fn copy_pressed(ui: &Ui) -> bool {
         let io = ui.io();
         (io.key_super() || io.key_ctrl())
             && ui.is_window_hovered_with_flags(dear_imgui_rs::WindowHoveredFlags::CHILD_WINDOWS)
-            && ui.is_key_pressed(dear_imgui_rs::Key::C)
+            && ui.is_key_pressed_with_repeat(dear_imgui_rs::Key::C, false)
+    }
+
+    /// Whether Escape was pressed with the pointer over the log: the pick
+    /// goes.
+    pub fn clear_pressed(ui: &Ui) -> bool {
+        ui.is_window_hovered_with_flags(dear_imgui_rs::WindowHoveredFlags::CHILD_WINDOWS)
+            && ui.is_key_pressed_with_repeat(dear_imgui_rs::Key::Escape, false)
+    }
+}
+
+/// The words of a log's one Copy button: `Copy 3 lines` while lines are
+/// picked, else `all` (`Copy all`, `Copy output`).
+pub(crate) fn copy_label(picked: Option<usize>, all: &str) -> String {
+    match picked {
+        Some(1) => "Copy line".to_owned(),
+        Some(n) => format!("Copy {n} lines"),
+        None => all.to_owned(),
     }
 }
 
@@ -156,49 +180,66 @@ impl Stream {
             }
         }
 
-        // Both history layouts already name the selected task and its status.
+        // The output's head: the job, its state and time, its log file and
+        // its commands, in the drawer's shape.
         let state = job["state"].as_str().unwrap_or_default();
-        if let Some(why) = job["reason"].as_str().filter(|_| state == "failed") {
-            crate::ui::message::line(ui, &format!("job-{id}"), why, theme::ERROR);
+        let (tone, _, _) = super::jobs::look(state);
+        let label = job["label"].as_str().unwrap_or_default();
+        let mut head = controls::drawer::head(ui, label, None);
+        head.summary(&[(super::jobs::state_line(job), tone)]);
+        if let Some(path) = job["log_path"].as_str() {
+            let width = controls::menu_width(ui, "Log file") - ui.clone_style().item_spacing()[0];
+            head.item(width, |ui| {
+                if let Some(_menu) = controls::menu(ui, "Log file", "job-log-file", path) {
+                    if theme::MenuEntry::new("Reveal in Finder").icon(icon::FOLDER_OPEN).show(ui) {
+                        app.dispatch(crate::app::Action::RevealPath(path.to_owned()));
+                    }
+                    if theme::MenuEntry::new("Copy path").icon(icon::COPY).show(ui) {
+                        copy_text(ui, path);
+                    }
+                }
+            });
         }
+        // One Copy: the lines picked, or every line shown with none picked.
+        // Its right edge stays put as its words change.
+        let picked = picked_rows(&self.pick, self.saved.as_deref().unwrap_or(&self.lines)).map(<[Value]>::len);
+        let copy = copy_label(picked, "Copy output");
+        let tip = if picked.is_some() { "Copy the lines picked (Cmd+C)" } else { "Copy every line shown (Cmd+C)" };
+        let mut acts = Vec::new();
+        let mut which = Vec::new();
+        if state == "running" {
+            acts.push(controls::drawer::Act::button("Stop", "stop", theme::ButtonKind::Secondary));
+            which.push(0);
+        }
+        if self.saved.is_some() {
+            acts.push(controls::drawer::Act::button("Show recent output", "show-recent-output", theme::ButtonKind::Secondary));
+            which.push(1);
+        }
+        acts.push(controls::drawer::Act::button(&copy, "copy-all", theme::ButtonKind::Secondary).tip(tip));
+        which.push(2);
         let mut resume = false;
-        controls::action_group(ui, |row| {
-            if state == "running" && row.action_off("Stop", "stop", None)
-                && let Err(why) = app.jobs.stop(id)
-            {
-                self.error = Some(why);
+        match head.actions(&acts).map(|i| which[i]) {
+            Some(0) => {
+                if let Err(why) = app.jobs.stop(id) {
+                    self.error = Some(why);
+                }
             }
-            if self.saved.is_some() && row.action_off("Show recent output", "show-recent-output", None) {
+            Some(1) => {
                 self.saved = None;
                 self.highlight = None;
                 self.pick.clear();
                 resume = true;
             }
-            let displayed = self.saved.as_deref().unwrap_or(&self.lines);
-            let picked = picked_rows(&self.pick, displayed);
-            if let Some(lines) = picked
-                && row.action_off("Copy selected lines", "copy-selected", None)
-            {
-                copy_lines(ui, lines);
+            Some(2) => {
+                let shown = self.saved.as_deref().unwrap_or(&self.lines);
+                copy_lines(ui, picked_rows(&self.pick, shown).unwrap_or(shown));
             }
-            if row.action_off("Copy output", "copy-all", None) {
-                copy_lines(ui, displayed);
-            }
-            ui.set_item_tooltip("Copy every line shown");
-            if let Some(path) = job["log_path"].as_str() {
-                let width = controls::menu_width(ui, "Log file") - ui.clone_style().item_spacing()[0];
-                row.item(width, |ui| {
-                    if let Some(_menu) = controls::menu(ui, "Log file", "job-log-file", path) {
-                        if ui.menu_item("Reveal in Finder") {
-                            app.dispatch(crate::app::Action::RevealPath(path.to_owned()));
-                        }
-                        if ui.menu_item("Copy path") {
-                            copy_text(ui, path);
-                        }
-                    }
-                });
-            }
-        });
+            _ => {}
+        }
+        head.end();
+        if let Some(why) = job["reason"].as_str().filter(|_| state == "failed") {
+            crate::ui::message::line(ui, &format!("job-{id}"), why, theme::ERROR);
+        }
         let displayed = self.saved.as_deref().unwrap_or(&self.lines);
         if let Some(why) = &self.error {
             crate::ui::states::failed(ui, "Job output unavailable", why);
@@ -206,9 +247,13 @@ impl Stream {
         if Pick::copy_pressed(ui) {
             copy_lines(ui, picked_rows(&self.pick, displayed).unwrap_or(displayed));
         }
-        ui.spacing();
+        if Pick::clear_pressed(ui) {
+            self.pick.clear();
+        }
         let _font = ui.push_font(fonts.code);
         theme::panel_pane(ui, "##job-lines", 0.0, WindowFlags::HORIZONTAL_SCROLLBAR, || {
+                // Rows touch: a picked run is one band, not stripes.
+                let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0, 0.0]));
                 let follow = self.saved.is_none()
                     && changed
                     && (switched || ui.scroll_y() >= ui.scroll_max_y() - 1.0);
@@ -219,7 +264,7 @@ impl Stream {
                 } else {
                     index
                 };
-                let mut clipper = ListClipper::new(displayed.len()).items_height(ROW + ui.clone_style().item_spacing()[1]).begin(ui);
+                let mut clipper = ListClipper::new(displayed.len()).items_height(ROW).begin(ui);
                 if let Some(i) = scroll_to {
                     clipper.include_item_by_index(i);
                 }
@@ -290,13 +335,18 @@ pub(crate) fn short_paths(text: &str) -> String {
         .join(" ")
 }
 
-/// One row of the app log: the time right-aligned in 44 pt (code font,
-/// `FAINT`), the text at 56 in the severity's colour, paths as file names and the
-/// whole line as the tooltip when it was cut or shortened.
-pub(crate) fn app_row(ui: &Ui, fonts: &Fonts, pick: &mut Pick, row: usize, at: f64, tone: [f32; 4], text: &str) {
+/// One row of the app log: the time right-aligned in 44 pt (the text's
+/// face in `FAINT`, the drawer's meta style), the text at 56 in the
+/// severity's colour, paths as file names and the whole line as the
+/// tooltip when it was cut or shortened.
+pub(crate) fn app_row(ui: &Ui, pick: &mut Pick, row: usize, at: f64, tone: [f32; 4], text: &str) {
     let width = ui.content_region_avail()[0].max(1.0);
     let origin = ui.cursor_screen_pos();
-    ui.invisible_button(format!("##app-line-{row}"), [width, ROW]);
+    {
+        // Rows touch: a picked run is one band, not stripes.
+        let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0, 0.0]));
+        ui.invisible_button(format!("##app-line-{row}"), [width, ROW]);
+    }
     let hovered = ui.is_item_hovered();
     pick.touch(ui, row);
     if pick.has(row) {
@@ -307,10 +357,8 @@ pub(crate) fn app_row(ui: &Ui, fonts: &Fonts, pick: &mut Pick, row: usize, at: f
     let time = format!("{at:.2}");
     let dl = ui.get_window_draw_list();
     let y = origin[1] + (ROW - ui.text_line_height()) * 0.5;
-    {
-        let _code = ui.push_font(fonts.code);
-        dl.add_text([origin[0] + TIME - ui.calc_text_size(&time)[0], y], theme::FAINT, &time);
-    }
+    // The time in the kit's meta style: the text's own face, faint.
+    dl.add_text([origin[0] + TIME - ui.calc_text_size(&time)[0], y], theme::FAINT, &time);
     let ink = if tone == theme::ERROR { theme::ERROR } else { theme::TEXT };
     dl.add_text([origin[0] + TEXT_AT, y], ink, &shown);
     if hovered && shown != text {

@@ -10,8 +10,8 @@
 //! script (docs/formats/rules/rules-engine.md, "Carrying a script"); the file
 //! carries the blob that prefix names, so it plays with no server.
 //! [`Bundle::canonical`] is the file's one byte form and [`Bundle::id`]
-//! its SHA-256, so the same variant is the same id everywhere (Live's
-//! `/v1/variants/{id}`).
+//! its SHA-256, so the same variant is the same id everywhere (the `id`
+//! Live's `POST /v1/game-types/h2variant` answers).
 //!
 //! Version 1 (name, game type and record only) is still read: [`read`]
 //! takes it as a version-2 bundle with no description and no script.
@@ -278,6 +278,23 @@ impl Bundle {
         description: &str,
         script: Option<Attach>,
     ) -> Result<Bundle, PortableError> {
+        Bundle::build(v, name, description, script, false)
+    }
+
+    /// [`Bundle::new`] keeping `v`'s extras: a preset's record, whose
+    /// extras are the script's settings with the preset's laid over them
+    /// (`crate::game_type::record_for_preset`).
+    pub fn of_preset(v: &GameVariant, name: &str, description: &str, script: Attach) -> Result<Bundle, PortableError> {
+        Bundle::build(v, name, description, Some(script), true)
+    }
+
+    fn build(
+        v: &GameVariant,
+        name: &str,
+        description: &str,
+        script: Option<Attach>,
+        keep_extras: bool,
+    ) -> Result<Bundle, PortableError> {
         check_name(name)?;
         check_description(description)?;
         let mut v = v.clone();
@@ -295,7 +312,7 @@ impl Bundle {
                 // The script's settings are the only source of the block's
                 // extras: the input record's own are not kept.
                 game_type = ir.header.game_type.row().label.to_owned();
-                let mut e = attached_settings(&ir, &v)?.ext();
+                let mut e = if keep_extras { attached_settings(&ir, &v)?; v.ext() } else { attached_settings(&ir, &v)?.ext() };
                 e.script = ext::Script {
                     mode: Mode::Rules,
                     prefix: id.0[..8].try_into().unwrap(),
@@ -650,9 +667,9 @@ pub fn record_for(
 }
 
 /// [`record_for`] with the variant named `name` in place of the script's
-/// name: Live's `from-script` names the variant from its request, so a
-/// script whose own name is longer than a record's 31 characters still
-/// makes a variant there.
+/// name: a caller that names the variant itself (Studio's playlists, the
+/// variant panel, a converter), so a script whose own name is longer than
+/// a record's 31 characters still makes a variant.
 pub fn record_for_named(
     ir: &rules::Ir,
     name: &str,
@@ -1852,17 +1869,23 @@ settings {
     /// Every built-in list entry the lobby can hold builds its rows: one
     /// that plays teams is on its carrier's retail index (Slayer's for a
     /// type of ours), never on the script index, with team play on; the
-    /// matchmaking scripts the same. Siege, VIP and the team Slayer
-    /// variants are among them.
+    /// matchmaking variants the same. Siege, VIP and the team Slayer
+    /// presets are among them.
     #[test]
     fn no_built_in_team_script_is_on_the_script_index_in_the_lobby() {
-        let listed = rules::builtin::LISTED.iter().map(|b| (b.name, b.source));
-        let matchmaking = rules::builtin::MATCHMAKING.iter().map(|m| (m.key, m.source));
+        let listed = rules::builtin::LISTED.iter().map(|b| (b.name, b.source, b.preset));
+        let matchmaking = rules::builtin::MATCHMAKING.iter().map(|m| (m.key, m.source, m.preset));
         let mut teams = Vec::new();
-        for (name, source) in listed.chain(matchmaking) {
-            let ir = compiled(source);
-            let v = record_for(&ir, &[]).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-            if !plays_teams(&ir) {
+        for (name, source, preset) in listed.chain(matchmaking) {
+            let e = crate::game_type::entry(source, preset).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let (ir, v) = (e.ir, e.record);
+            // A preset's settings over the game type's decide its teams.
+            let mut merged = ir.clone();
+            if let Some(p) = preset {
+                let presets = rules::lang::diagnose(source).presets;
+                merged.settings = presets.iter().find(|x| x.name == p).unwrap().settings_over(&ir.settings);
+            }
+            if !plays_teams(&merged) {
                 continue;
             }
             let carrier = GameType::from_engine(i32::from(ir.header.engine()));
@@ -1872,7 +1895,7 @@ settings {
             assert_eq!(v.ext().script.prefix[..], ir.id().0[..8], "{name}");
             teams.push(name);
         }
-        for name in ["Siege", "VIP", "SWAT", "Zombies", "Tower of Power", "Cops and Robbers"] {
+        for name in ["Siege", "VIP", "SWAT", "Zombies", "Tower of Power", "Cops and Robbers", "slayer/Team Slayer"] {
             assert!(teams.contains(&name), "{name} plays teams: {teams:?}");
         }
     }

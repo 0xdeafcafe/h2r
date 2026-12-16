@@ -291,6 +291,7 @@ pub fn into_package(
         replaces: None,
         was: None,
         like: None,
+        preset: None,
     });
     if let Some((path, text)) = &imported.sidecar {
         put(&mut written, dir.join(path), text.as_bytes())
@@ -304,6 +305,7 @@ pub fn into_package(
             replaces: None,
             was: None,
             like: None,
+            preset: None,
         });
     }
     manifest

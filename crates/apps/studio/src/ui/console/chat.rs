@@ -14,10 +14,7 @@
 
 mod native;
 
-use std::io;
-use std::path::{Path, PathBuf};
-use std::process::Stdio;
-use std::sync::Arc;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use dear_imgui_rs::Ui;
@@ -25,46 +22,8 @@ use dear_imgui_rs::Ui;
 use super::terminal::{Program, Terminal};
 use crate::app::chat_session::{self, Accounts, Harness};
 use crate::app::App;
+use crate::app::rush_run::{self, Invocation, Runner, system_runner};
 use crate::theme::{self, ButtonKind, Fonts};
-
-/// One `rush` run before the view opens.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Invocation {
-    pub program: PathBuf,
-    pub args: Vec<String>,
-    pub env: Vec<(String, String)>,
-    /// Text for the program's stdin (`rush session send`).
-    pub input: Option<String>,
-}
-
-/// Runs an invocation: whether it exited 0, and what it printed.
-pub(super) type Runner = Arc<dyn Fn(&Invocation) -> io::Result<(bool, String)> + Send + Sync>;
-
-fn system_runner() -> Runner {
-    Arc::new(|inv: &Invocation| {
-        let mut cmd = std::process::Command::new(&inv.program);
-        for k in chat_session::inherited_agent_env() {
-            cmd.env_remove(k);
-        }
-        cmd.args(&inv.args)
-            .envs(inv.env.iter().map(|(k, v)| (k, v)))
-            .stdin(if inv.input.is_some() { Stdio::piped() } else { Stdio::null() })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut child = cmd.spawn()?;
-        if let (Some(text), Some(mut stdin)) = (&inv.input, child.stdin.take()) {
-            use std::io::Write;
-            stdin.write_all(text.as_bytes())?;
-        }
-        let out = child.wait_with_output()?;
-        let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
-        // Successful JSON is stdout only. Diagnostics go to stderr.
-        if !out.status.success() || text.is_empty() {
-            text.push_str(&String::from_utf8_lossy(&out.stderr));
-        }
-        Ok((out.status.success(), text.trim().to_owned()))
-    })
-}
 
 /// What opening the chat does: the session, where it works, its binding.
 #[derive(Clone, Debug, PartialEq)]
@@ -105,19 +64,6 @@ impl Plan {
     fn command(&self, args: Vec<String>) -> Program {
         Program::Command { program: self.rush.clone(), args, env: self.env.clone(), cwd: self.cwd.clone() }
     }
-}
-
-/// Which agents Rush has signed in, one `rush spawn ... status` each.
-pub(super) fn accounts(run: &Runner, plan: &Plan) -> Accounts {
-    let mut accounts = Accounts::default();
-    for h in Harness::ALL {
-        let signed = match run(&plan.invocation(h.status_args())) {
-            Ok((ok, out)) => h.signed_in(ok, &out),
-            Err(_) => false,
-        };
-        accounts.set(h, signed);
-    }
-    accounts
 }
 
 /// Make sure Rush has the session: a stored one Rush knows is opened as it
@@ -163,14 +109,10 @@ pub(super) fn check(run: &Runner, plan: &Plan) -> Outcome {
 
 fn check_for(run: &Runner, plan: &Plan, agent: Option<Harness>) -> Outcome {
     // `--bare` needs a recent Rush: say so, never pass the flag to an old one.
-    let version = match run(&plan.invocation(vec!["--version".into()])) {
-        Ok((ok, out)) => crate::app::rush_bin::check_output(&plan.rush, ok, &out),
-        Err(e) => Err(format!("{}: {e}", plan.rush.display())),
-    };
-    if let Err(e) = version {
+    if let Err(e) = rush_run::check_version(run, &plan.rush, &plan.env) {
         return Outcome::Failed(e);
     }
-    let accounts = accounts(run, plan);
+    let accounts = rush_run::accounts(run, &plan.rush, &plan.env);
     if !accounts.any() || matches!(agent, Some(Harness::Claude) if !accounts.claude)
         || matches!(agent, Some(Harness::Codex) if !accounts.codex) {
         return Outcome::SignIn(accounts);
@@ -178,35 +120,6 @@ fn check_for(run: &Runner, plan: &Plan, agent: Option<Harness>) -> Outcome {
     match prepare(run, plan, agent.or_else(|| accounts.agent())) {
         Ok(()) => Outcome::Ready(plan.view()),
         Err(e) => Outcome::Failed(e),
-    }
-}
-
-/// The `rush` executable, searched in `rush_bin::search_dirs` order: the
-/// one a shell on this Mac runs, not whichever install the app's PATH lists
-/// first (a Studio opened from Finder has a short PATH).
-pub(crate) fn find_rush() -> Result<PathBuf, String> {
-    let name = format!("rush{}", std::env::consts::EXE_SUFFIX);
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    crate::app::rush_bin::search_dirs(&path, home.as_deref())
-        .into_iter()
-        .map(|d| d.join(&name))
-        .find(|p| p.is_file())
-        .ok_or_else(|| "no rush in /opt/homebrew/bin, ~/.local/bin, PATH, /usr/local/bin or ~/.cargo/bin".to_owned())
-}
-
-/// PATH with rush's folder first, so rush finds its agents as the shell would.
-fn path_env(rush: &Path) -> Vec<(String, String)> {
-    let mut dirs: Vec<PathBuf> =
-        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
-    if let Some(dir) = rush.parent()
-        && !dirs.iter().any(|d| d == dir)
-    {
-        dirs.insert(0, dir.to_owned());
-    }
-    match std::env::join_paths(dirs) {
-        Ok(path) => vec![("PATH".to_owned(), path.to_string_lossy().into_owned())],
-        Err(_) => Vec::new(),
     }
 }
 
@@ -238,6 +151,9 @@ pub(super) struct Chat {
     run: Runner,
     /// A `rush session send` on its thread: the message, and what it said.
     sending: Option<(String, Receiver<Result<(), String>>)>,
+    /// The `rush` to run in place of the one found on disk: the tests' and
+    /// captures' fake sessions.
+    rush: Option<PathBuf>,
 }
 
 impl Default for Chat {
@@ -248,7 +164,14 @@ impl Default for Chat {
 
 impl Chat {
     pub(super) fn with_runner(run: Runner) -> Self {
-        Self { open: false, fresh: false, phase: Phase::Idle, run, sending: None, agent: None, native: Default::default() }
+        Self { open: false, fresh: false, phase: Phase::Idle, run, sending: None, agent: None, native: Default::default(), rush: None }
+    }
+
+    /// A Chat that runs `rush` through `run` at the path `rush`, never
+    /// looking for one on disk.
+    #[cfg(test)]
+    pub(crate) fn with_runner_at(run: Runner, rush: PathBuf) -> Self {
+        Self { rush: Some(rush), ..Self::with_runner(run) }
     }
 
     pub fn is_open(&self) -> bool {
@@ -264,7 +187,6 @@ impl Chat {
     pub fn close(&mut self) {
         self.open = false;
         self.fresh = false;
-        self.native.focused = false;
         self.phase = Phase::Idle;
     }
 
@@ -281,7 +203,8 @@ impl Chat {
 
     pub fn focused(&self) -> bool {
         match &self.phase {
-            Phase::Running(_, _) if !self.native.hosted => self.native.focused,
+            // The native view has no text box: its typing is the command bar's.
+            Phase::Running(_, _) if !self.native.hosted => false,
             Phase::Running(t, _) | Phase::SigningIn(t, _) => t.focused(),
             _ => false,
         }
@@ -294,7 +217,10 @@ impl Chat {
     }
 
     fn plan(&mut self, app: &mut App) -> Result<Plan, String> {
-        let rush = find_rush()?;
+        let rush = match &self.rush {
+            Some(rush) => rush.clone(),
+            None => rush_run::find_rush()?,
+        };
         let id = match app.chat_session() {
             Some(id) => id.to_owned(),
             None if !app.has_chat_messages() => String::new(),
@@ -305,7 +231,7 @@ impl Chat {
                 id
             }
         };
-        let env = path_env(&rush);
+        let env = rush_run::path_env(&rush);
         Ok(Plan {
             rush,
             id,
@@ -370,7 +296,7 @@ impl Chat {
                 if app.has_chat_messages() {
                     next = Some(Phase::Idle);
                 } else {
-                    switch = self.native.choose(ui, plan, &self.run);
+                    switch = self.native.choose(ui, app, plan, &self.run);
                 }
             }
             Phase::Checking(..) => crate::ui::states::loading_step(ui, "Checking your Rush sign-in"),
@@ -388,8 +314,7 @@ impl Chat {
                 ui.text(format!("Signing in to {} in Rush.", h.label()));
                 ui.same_line();
                 let done = crate::ui::controls::ghost(ui, "Done", "console-chat-signed-in");
-                let _font = ui.push_font(fonts.terminal);
-                terminal.draw(ui, app);
+                terminal.draw(ui, app, fonts);
                 // The sign-in ended, or the user is done: check again.
                 if done || terminal.exited() {
                     next = Some(Phase::Idle);
@@ -398,14 +323,15 @@ impl Chat {
             Phase::Running(terminal, plan) => {
                 switch = self.native.draw(ui, app, plan, &self.run, self.sending.is_some());
                 if self.native.hosted {
-                    let _font = ui.push_font(fonts.terminal);
-                    terminal.draw(ui, app);
+                    terminal.draw(ui, app, fonts);
                 } else {
                     terminal.blur();
                 }
             }
             Phase::Failed(e) => {
-                let failure = crate::app::panel_state::Failure::new("The Chat did not open", e);
+                // A send Rush refused (`pump`) is not a Chat that did not open.
+                let title = if e.starts_with("rush session send:") { "The Chat did not take the message" } else { "The Chat did not open" };
+                let failure = crate::app::panel_state::Failure::new(title, e);
                 if crate::ui::states::error_action(ui, &failure, "Try again") {
                     next = Some(Phase::Idle);
                 }
@@ -414,6 +340,7 @@ impl Chat {
         if let Some(phase) = next {
             self.phase = phase;
         }
+        app.chat_link = self.link();
         match switch {
             Some(native::Switch::Close) => self.close(),
             Some(native::Switch::New(agent)) => {
@@ -432,6 +359,20 @@ impl Chat {
         self.pump(app);
     }
 
+    /// Where the pane stands, for the command bar.
+    fn link(&self) -> chat_session::ChatLink {
+        use chat_session::ChatLink;
+        match &self.phase {
+            Phase::Idle | Phase::Choose(_) => ChatLink::Unknown,
+            Phase::Checking(..) => ChatLink::Checking,
+            Phase::NoRush(why) => ChatLink::NoRush(why.clone()),
+            Phase::SignIn(..) | Phase::SigningIn(..) => ChatLink::SignedOut,
+            Phase::Running(_, plan) if self.native.waiting(plan) => ChatLink::NeedsYou,
+            Phase::Running(..) => ChatLink::Ready,
+            Phase::Failed(why) => ChatLink::Failed(why.clone()),
+        }
+    }
+
     /// Send what Ask AI and the like queued (`App::ask_chat`) once the
     /// session runs, one `rush session send` at a time on a thread. A
     /// failed send is said in the log and the message is kept for the next
@@ -439,10 +380,15 @@ impl Chat {
     pub(super) fn pump(&mut self, app: &mut App) {
         if let Some((message, rx)) = &self.sending {
             match rx.try_recv() {
-                Ok(Ok(())) => { self.sending = None; self.native.refresh(); }
+                Ok(Ok(())) => {
+                    app.chat_send_state(message, chat_session::SendState::Sent);
+                    self.sending = None;
+                    self.native.refresh();
+                }
                 Ok(Err(e)) => {
                     app.error(format!("The Chat did not take the message: {e}"));
                     let message = message.clone();
+                    app.chat_send_state(&message, chat_session::SendState::Failed(e.clone()));
                     self.sending = None;
                     app.requeue_chat_message(message);
                     // Not again until the Chat is opened again.
@@ -470,9 +416,13 @@ impl Chat {
             });
         });
         match spawned {
-            Ok(_) => self.sending = Some((message, rx)),
+            Ok(_) => {
+                app.chat_send_state(&message, chat_session::SendState::Sending);
+                self.sending = Some((message, rx));
+            }
             Err(e) => {
                 app.error(format!("The Chat did not take the message: {e}"));
+                app.chat_send_state(&message, chat_session::SendState::Failed(e.to_string()));
                 app.requeue_chat_message(message);
             }
         }
@@ -551,7 +501,8 @@ fn no_rush_card(ui: &Ui, fonts: &Fonts, why: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
+    use std::path::Path;
+    use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
     const ID: &str = "0f1e2d3c-4b5a-4697-8877-665544332211";

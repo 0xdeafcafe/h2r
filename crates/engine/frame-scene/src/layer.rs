@@ -81,7 +81,10 @@ pub struct PrtStream {
     pub stride: u8,
     /// Where the item's section's vertices begin in the stream at the
     /// object's detail level: a guest address (the contiguous mapping of
-    /// the vertex buffer's data, plus the offset `0x00024490` writes).
+    /// the vertex buffer's data, plus the offset `0x00024490` writes) when
+    /// read from the guest (`scene_extract::layout::prt::read`); the byte
+    /// offset into the model's mounted PRT stream (`tags::model::PrtGeometry`)
+    /// when one_frame takes it (`native_objects_glue/frame.rs`).
     pub data: u32,
     /// The vertex constants from [`PRT_FIRST_CONSTANT`] on: the object's
     /// entry's vector, the fixed vector of `c[69]`, then the object's

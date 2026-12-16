@@ -1,6 +1,6 @@
 # mesh-edit
 
-The modeling kernel of `h2-editor`: an editable radial-edge mesh in index arenas (an edge may have three or more faces, shells may be open, faces are n-gons), its selection, the operations as serialisable `MeshOp` values, and import from and stable export to an indexed triangle list.
+The modeling kernel of `h2studio`: an editable radial-edge mesh in index arenas (an edge may have three or more faces, shells may be open, faces are n-gons), its selection, the operations as serialisable `MeshOp` values, and import from and stable export to an indexed triangle list.
 
 ## Where it sits
 

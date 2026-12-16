@@ -24,8 +24,7 @@
 //! - [`readback`]: a written `sbsp`'s sections read back through the
 //!   game's section reader, and collision surfaces as triangles, for the
 //!   render geometry checks.
-//! - [`visibility`]: the structure's portals as Halo 2's, with link
-//!   portals to the extra clusters a full cluster spills into.
+//! - [`visibility`]: the structure's portals as Halo 2's.
 //! - [`model`]: a render model (`mode`) as a Halo 2 `mode`, skinned
 //!   meshes included.
 //! - [`animation`]: an animation graph (`jmad`), every animation decoded,
@@ -129,6 +128,9 @@ pub enum Error {
     /// conversion has no reading for.
     #[error("unsupported: {0}")]
     Unsupported(String),
+    /// The library found a charged pickup where only an inert body can be exported.
+    #[error("{0}: pickup needs an equipment role")]
+    EquipmentRoleRequired(String),
     /// A Halo 1 conversion step the structure writer shares failed.
     #[error(transparent)]
     Convert(#[from] h1_convert::Error),

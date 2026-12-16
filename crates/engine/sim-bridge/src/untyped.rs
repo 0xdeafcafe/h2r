@@ -6,6 +6,10 @@ use guest_layout::RecordImage;
 use sim_effects::Effect;
 use sim_objects::damage_update::{ActorRecord, DamageBody, DamageInfo, DamageSection, SectionDefinition};
 use sim_objects::device::{DeviceAnimation, DeviceBody, DeviceDefinition};
+use sim_objects::kinds::parts::{
+    ControlPart, CratePart, CreaturePart, EquipmentPart, GarbagePart, LightFixturePart, MachinePart, SceneryPart,
+    SoundSceneryPart,
+};
 use sim_objects::machine::{MachineDefinition, MachineDoor, MachineState};
 use sim_objects::mover_record::{MoverBody, MoverComponent, MoverRecord, MoverRigid, MoverState};
 use sim_objects::scenery::AnimationBlock;
@@ -42,6 +46,15 @@ const RECORDS: &[(&str, usize)] = &[
     (SectionDefinition::NAME, SectionDefinition::UNTYPED),
     (Player::NAME, Player::UNTYPED),
     (PlayerGlobals::NAME, PlayerGlobals::UNTYPED),
+    (EquipmentPart::NAME, EquipmentPart::UNTYPED),
+    (GarbagePart::NAME, GarbagePart::UNTYPED),
+    (SceneryPart::NAME, SceneryPart::UNTYPED),
+    (MachinePart::NAME, MachinePart::UNTYPED),
+    (ControlPart::NAME, ControlPart::UNTYPED),
+    (LightFixturePart::NAME, LightFixturePart::UNTYPED),
+    (SoundSceneryPart::NAME, SoundSceneryPart::UNTYPED),
+    (CratePart::NAME, CratePart::UNTYPED),
+    (CreaturePart::NAME, CreaturePart::UNTYPED),
 ];
 
 /// The `[records]` table of `untyped-bytes.toml`, as `(name, allowed)`.

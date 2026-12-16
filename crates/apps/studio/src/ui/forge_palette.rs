@@ -169,9 +169,16 @@ impl Palette {
             let category = (!self.category.is_empty()).then_some(self.category.as_str());
             self.matches = library.matching(category, &self.query);
         }
-        if let Some(problems) = library.problems.as_array() {
-            for problem in problems.iter().filter_map(serde_json::Value::as_str) {
-                ui.text_wrapped(problem);
+        // One plain line over the items; the paths and the system's words
+        // wait behind Details.
+        let problems: Vec<&str> =
+            library.problems.as_array().into_iter().flatten().filter_map(serde_json::Value::as_str).collect();
+        if !problems.is_empty() {
+            controls::note(ui, problem_summary(&problems), Some(theme::WARN));
+            if theme::fold(ui, "Details###forge-palette-problems", false) {
+                for problem in &problems {
+                    ui.text_wrapped(problem);
+                }
             }
         }
         let rows = &self.matches;
@@ -190,7 +197,7 @@ impl Palette {
                 let blocked = row["group"] == "ctrl";
                 let selected = app.forge_variants.armed.as_ref().is_some_and(|(a, r)| a == &asset && r == row);
                 let id = format!("{name}##{}", row["asset"].as_str().unwrap_or(""));
-                let _disabled = ui.begin_disabled_with_cond(blocked);
+                let _disabled = theme::off_if(ui, blocked, "Controls cannot be placed from here");
                 let picked = {
                     // Keep the full accessible label while painting it beside the thumbnail.
                     let _text = ui.push_style_color(dear_imgui_rs::StyleColor::Text, [0.; 4]);
@@ -256,9 +263,25 @@ impl Palette {
     }
 }
 
+/// What the palette's read problems come to, in one plain line.
+fn problem_summary(problems: &[&str]) -> &'static str {
+    if problems.iter().any(|p| p.contains("no tags tree")) {
+        "Only the package's items are listed: the disc's tags are not extracted yet"
+    } else {
+        "Part of the palette could not be read"
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn palette_problems_come_to_one_plain_line() {
+        let missing = "no tags tree at /tmp/x/tags: not a tag repository (workspace.extract builds it)";
+        assert!(problem_summary(&[missing]).contains("not extracted"));
+        assert!(!problem_summary(&["bad item"]).contains('/'));
+    }
 
     #[test]
     fn every_palette_category_has_a_visible_chip() {

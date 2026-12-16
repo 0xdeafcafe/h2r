@@ -1,9 +1,13 @@
 //! The tag tree (docs/apps/studio/frame.md, "Content"): every tag of the
 //! repository by path, the folders of its path as a file tree with the count
 //! of the tags under each, the tag's type a dim suffix. Only the rows of the
-//! open folders are drawn, through a list clipper. Searching ranks matches
-//! by name, type and path, counts them against the tags searched and moves a
-//! cursor with Up and Down. A result can be revealed in the unfiltered tree.
+//! open folders are drawn, through a list clipper. Words typed in folder
+//! order (View by Folders) keep the tree to the tags they match by name, type
+//! and path: every folder on a match's path open, the folders with none gone.
+//! A folder can still be shut, and clearing the words gives back the folders
+//! that were open (`tag_tree::Folds`). View by Type lists the matches ranked
+//! instead, counts them against the tags searched and moves a cursor with Up
+//! and Down; a result can be revealed in the unfiltered tree.
 //! Enter or a double-click opens the tag's editor, Alt its fields; rows offer
 //! the shared hover card (`tags::preview::offer`).
 //! The Repository (no level open) draws it as the left of three columns: a
@@ -11,7 +15,7 @@
 //! fields. In the drawer a click selects, and Enter or a
 //! double-click opens the tag from Here. The tree follows the chain: the tag
 //! in front is the one selected, its folders open.
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use dear_imgui_rs::{Key, ListClipper, MouseButton, StyleVar, Ui};
@@ -42,7 +46,9 @@ const ORIGINS: [(&str, &str); 3] = [("", "All origins"), ("disc", "Disc"), ("map
 
 
 enum View {
-    Tree(Tree),
+    /// The tree, and while words filter it in folder order, how many tags
+    /// they were matched against: it holds the matches only.
+    Tree(Tree, Option<usize>),
     Search {
         tags: Vec<Tag>,
         /// How many tags the words were matched against.
@@ -64,8 +70,9 @@ pub struct LibraryUi {
     level_rev: Option<u64>,
     /// The repository marks track the same immutable snapshot as package history.
     package_marks: Option<(Arc<::workspace::GameSet>, BTreeMap<String, &'static str>)>,
-    /// The folders that are open, by path.
-    open: HashSet<String>,
+    /// The folders that are open, by path, and while words filter the
+    /// tree in folder order, the ones shut.
+    folds: tag_tree::Folds,
     selected: Option<String>,
     /// The tag in front of the chain last frame; a change selects it.
     front_seen: Option<String>,
@@ -76,6 +83,9 @@ pub struct LibraryUi {
     keyboard: bool,
     /// The Art bible list shows in place of the tags.
     bible: bool,
+    /// The repository's sidebar drew the Art bible list last frame (the
+    /// mode can be on while the list is not offered).
+    bible_shown: bool,
     bible_state: super::reference::BibleUi,
 }
 
@@ -86,7 +96,7 @@ impl LibraryUi {
             return self.converted.shown();
         }
         match &self.read {
-            Some((_, Ok(View::Tree(tree)))) => tree.addresses(),
+            Some((_, Ok(View::Tree(tree, _)))) => tree.addresses(),
             Some((_, Ok(View::Search { tags, .. }))) => tags.iter().map(|t| t.address.clone()).collect(),
             _ => Vec::new(),
         }
@@ -96,11 +106,31 @@ impl LibraryUi {
     /// filters applied): `(name, group, address)`.
     pub fn tags_under(&self, path: &str) -> Vec<(String, String, String)> {
         match &self.read {
-            Some((_, Ok(View::Tree(tree)))) => {
+            Some((_, Ok(View::Tree(tree, _)))) => {
                 tree.under(path).into_iter().map(|(n, g, a)| (n.to_owned(), g.to_owned(), a.to_owned())).collect()
             }
             _ => Vec::new(),
         }
+    }
+
+    /// Whether the sidebar shows the art bible's list in place of the
+    /// tags, so the empty bench asks for a card, not a tag.
+    pub(super) fn showing_bible(&self) -> bool {
+        self.bible_shown
+    }
+
+    /// Why the art bible list beside shows no row, if it shows none.
+    pub(super) fn bible_empty(&self) -> Option<&'static str> {
+        self.bible_state.empty
+    }
+
+    /// The tag library as the list finds it: listed, missing, building or
+    /// failed (`app::tags_side::Library`).
+    pub(super) fn library(&self) -> crate::app::tags_side::Library<'_> {
+        crate::app::tags_side::Library::of(match &self.read {
+            Some((_, Err(e))) => Some(e.as_str()),
+            _ => None,
+        })
     }
 
     /// Select a tag (a click on its gallery card).
@@ -113,9 +143,9 @@ impl LibraryUi {
         self.selected.as_deref()
     }
 
-    /// Whether the folder at `path` is open.
+    /// Whether the folder at `path` is open as the tree draws it.
     pub fn is_open(&self, path: &str) -> bool {
-        self.open.contains(path)
+        self.folds.is_open(path)
     }
 
     fn query(&self, home: &TagsHome) -> Value {
@@ -158,7 +188,7 @@ impl LibraryUi {
     pub fn select(&mut self, a: &Address) {
         let address = a.to_string();
         if let Address::Tag { key, .. } = a {
-            self.open.extend(tag_tree::folders_of(&key.path));
+            self.folds.reveal(tag_tree::folders_of(&key.path));
         }
         self.front_seen = Some(address.clone());
         self.reveal = Some(address.clone());
@@ -223,6 +253,17 @@ fn without_h2(query: &str) -> Vec<&str> {
 /// Whether a tag's group is the one a `bipd:` token names.
 fn has_group(tag_group: &str, wanted: &str) -> bool {
     tag_group.trim().eq_ignore_ascii_case(wanted.trim())
+}
+
+/// What New tag opens with from the tree: the selected tag's folder and
+/// type, else the type a `bipd:` search token names. The package is the
+/// page in front's ([`super::new_tag::open_with`]).
+fn new_tag_context(selected: Option<&str>, group: Option<&str>) -> crate::app::assets::NewTagContext {
+    let mut context = selected.map(crate::app::assets::NewTagContext::of_tag).unwrap_or_default();
+    if context.group.is_none() {
+        context.group = group.and_then(tags::defs::parse_fourcc);
+    }
+    context
 }
 
 /// The Map filter: `shared` keeps a tag every picked map holds, otherwise
@@ -333,7 +374,7 @@ pub fn draw(
     repo: bool,
     _gpu: &mut Gpu<'_>,
     _pictures: &mut MapListUi,
-    _actions: &mut Vec<Action>,
+    actions: &mut Vec<Action>,
 ) {
     st.follow(app);
     if id != "map-tags" && std::mem::take(&mut app.frame.tags_show_all) {
@@ -371,6 +412,8 @@ pub fn draw(
     let package_mark = |address: &str| marks.and_then(|m| m.get(address).copied());
     let home = if map.is_none() { app.frame.tags_home.clone() } else { TagsHome::default() };
     let tk = tokens(&st.text);
+    // Words filter the tree in folder order; View by Type lists ranked hits.
+    st.folds.set_filter(if home.by_type { "" } else { tk.text.as_str() });
     let by_maps = !home.maps.is_empty() || !tk.maps.is_empty();
     let index = app.index_now();
     let mut query = st.query(&home);
@@ -423,12 +466,17 @@ pub fn draw(
         });
         let answer = tags.map(|tags| {
             match query["text"].as_str() {
+                // In folder order the words keep the matches in the tree.
+                Some(text) if !home.by_type => {
+                    let total = tags.len();
+                    View::Tree(Tree::build(&ranked(tags, text, |_| false)), Some(total))
+                }
                 Some(text) => {
                     let total = tags.len();
                     View::Search { tags: ranked(tags, text, |a| st.level_tags.contains_key(a)), total }
                 }
-                None if home.by_type => View::Tree(Tree::build(&by_type(&tags))),
-                None => View::Tree(Tree::build(&tags)),
+                None if home.by_type => View::Tree(Tree::build(&by_type(&tags)), None),
+                None => View::Tree(Tree::build(&tags), None),
             }
         });
         st.read = Some((query, answer));
@@ -444,8 +492,11 @@ pub fn draw(
     let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
     let picker_w = ui.calc_text_size(format!("New tag{}", super::controls::ELLIPSIS))[0]
         + 2.0 * ui.clone_style().frame_padding()[0];
-    if let Some((_, Ok(View::Tree(tree)))) = &st.read {
-        let count = format!("{} tags", grouped(tree.total));
+    if let Some((_, Ok(View::Tree(tree, searched)))) = &st.read {
+        let count = match searched {
+            Some(of) => format!("{} of {} tags", grouped(tree.total), grouped(*of)),
+            None => format!("{} tags", grouped(tree.total)),
+        };
         let w = ui.calc_text_size(&count)[0];
         let x = right - picker_w - ui.clone_style().item_spacing()[0] - w;
         if x > ui.item_rect_max()[0] - ui.window_pos()[0] + 8.0 {
@@ -457,21 +508,24 @@ pub fn draw(
     // The ghost's text, not its padding, ends at the content edge.
     ui.same_line_with_pos((right - picker_w + ui.clone_style().frame_padding()[0]).max(0.0));
     if super::controls::picker_text(ui, "New tag", new_id) {
-        match &map {
-            Some(map) => super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map.clone())),
-            None => super::new_tag::open(app, crate::app::assets::NewTagScope::Repository),
-        }
+        use crate::app::assets::NewTagScope;
+        let scope = map.clone().map_or(NewTagScope::Repository, NewTagScope::Map);
+        super::new_tag::open_with(app, scope, new_tag_context(st.selected.as_deref(), tk.group.as_deref()));
     }
     // The art bible's cards, beside the tags, where cards or notes exist.
-    if map.is_none() && super::reference::ready(app) {
+    let bible_offered = map.is_none() && super::reference::ready(app);
+    if bible_offered {
         let mode = super::controls::segmented(ui, &["Tag list", "Art bible"], &format!("library-mode-{id}"), usize::from(st.bible));
         if let Some(i) = mode {
             st.bible = i == 1;
         }
-        if st.bible {
-            super::reference::library(ui, app, &mut st.bible_state, &mut st.text, id, repo);
-            return;
-        }
+    }
+    if map.is_none() {
+        st.bible_shown = bible_offered && st.bible;
+    }
+    if bible_offered && st.bible {
+        super::reference::library(ui, app, &mut st.bible_state, &mut st.text, id, repo);
+        return;
     }
     // One row: the search takes what the combos leave, at least 160 pt.
     // Under that the combos take a row of their own, each half the width.
@@ -578,19 +632,48 @@ pub fn draw(
     let view = match answer {
         Ok(view) => view,
         Err(e) => {
-            // An index that is still building says how far, wrapped to the pane.
-            let building = e.contains("is building");
-            let title = if building { "Building the tag index" } else { "Tags are unavailable" };
-            let hint = if building {
-                e.split_once(": ").map_or(e.as_str(), |(_, rest)| rest.split(" (").next().unwrap_or(rest))
-            } else {
-                e.as_str()
-            };
-            // Nothing counted yet: the disc is still being read.
-            let hint = if building && hint.starts_with("0 of 0") { "Reading the disc\u{2026}" } else { hint };
-            // From the top left, as the tree is, not a block in the middle.
-            theme::section(ui, title);
-            ui.text_wrapped(hint);
+            // With no tag open the centre draws the tab's one state
+            // (`Studio::bench_body`, `app::tags_side::TagsEmpty`) and the
+            // list stays quiet, so the two never disagree. With a tag open
+            // the list says it here, from the top left as the tree is.
+            let level = (id != "map-tags" && app.session.is_open())
+                .then(|| app.loaded_map().map(|m| (m.to_owned(), app.shown_tags().tags().len())))
+                .flatten();
+            let state = crate::app::tags_side::TagsEmpty::of(
+                level.as_ref().map(|(m, n)| (m.as_str(), *n)),
+                crate::app::tags_side::Library::of(Some(e.as_str())),
+            );
+            if super::frame::bench_is_empty(app) && state.list_quiet() {
+                return;
+            }
+            theme::section(ui, state.title());
+            ui.text_wrapped(state.hint(false));
+            for (k, (label, act)) in state.actions().into_iter().enumerate() {
+                if k > 0 {
+                    super::controls::same_line_if_fits(ui, label.split("###").next().unwrap_or(&label));
+                }
+                let (text, sid) = label.split_once("###").unwrap_or((label.as_str(), "tags-empty"));
+                // The first is the primary action; the rest are links.
+                let pressed = if k == 0 {
+                    super::controls::action(ui, text, sid)
+                } else {
+                    super::controls::ghost(ui, text, sid)
+                };
+                if pressed {
+                    match act {
+                        crate::app::tags_side::EmptyAction::SetUpLibrary => {
+                            app.frame.home_extract = true;
+                            actions.push(Action::ShowHome);
+                        }
+                        crate::app::tags_side::EmptyAction::BrowseLevel => {
+                            actions.push(Action::Row(crate::ui::content_rows::Row::MapTags));
+                        }
+                        crate::app::tags_side::EmptyAction::OpenLevel => {
+                            actions.push(Action::ShowHome);
+                        }
+                    }
+                }
+            }
             return;
         }
     };
@@ -626,8 +709,10 @@ pub fn draw(
             if crate::ui::controls::ghost(ui, "Reveal in tree", "reveal-in-tree")
                 && let Ok(address) = Address::parse(address)
             {
+                // The tree by folder, where its folders are.
                 st.text.clear();
                 st.select(&address);
+                app.frame.tags_home.by_type = false;
                 return;
             }
         }
@@ -692,7 +777,7 @@ pub fn draw(
             }
         });
         drop(dense);
-        ui.text_disabled("Up/Down move \u{b7} Enter opens \u{b7} Alt+Enter opens Fields");
+        ui.text_disabled("Up/Down move \u{b7} Enter opens \u{b7} Alt+Enter opens Tag data");
         if ui.is_window_focused() && ui.is_key_pressed(Key::Enter) {
             open_tag = open_tag.or_else(|| selected.cloned()).or_else(|| tags.first().map(|t| t.address.clone()));
         }
@@ -718,8 +803,8 @@ pub fn draw(
         }
         return;
     }
-    let View::Tree(tree) = view else { return };
-    let rows = tree.rows(&st.open);
+    let View::Tree(tree, _) = view else { return };
+    let rows = st.folds.rows(tree);
     let footer = ui.frame_height_with_spacing();
     let mut open_tag = None;
     let mut toggle = None;
@@ -738,6 +823,9 @@ pub fn draw(
         {
             ui.set_scroll_y((at as f32 * theme::row_h() - ui.window_size()[1] * 0.4).max(0.0));
         }
+        if rows.is_empty() && st.folds.filtering() {
+            ui.text_disabled("No tags match");
+        }
         let hint = TYPES[st.ty].0;
         for i in ListClipper::new(rows.len()).begin(ui).iter() {
             let row = rows[i];
@@ -749,7 +837,7 @@ pub fn draw(
                         &format!("##lib-{id}-dir-{path}"),
                         theme::TreeRow {
                             depth: row.depth,
-                            open: Some(st.open.contains(path)),
+                            open: Some(st.folds.is_open(path)),
                             selected: folder_on.as_deref() == Some(path.as_str()),
                             icon: None,
                             label: name,
@@ -797,10 +885,8 @@ pub fn draw(
         }
     });
     drop(dense);
-    if let Some(path) = toggle
-        && !st.open.remove(&path)
-    {
-        st.open.insert(path);
+    if let Some(path) = toggle {
+        st.folds.toggle(&path);
     }
     if repo && let Some(path) = folder_picked {
         app.frame.side.pick_folder(&path, front.as_deref());
@@ -824,9 +910,9 @@ pub fn draw(
         }
     }
     ui.text_disabled(if app.session.is_open() {
-        "Click a tag to open it \u{b7} Alt-click for Fields \u{b7} drag one onto the Scenario tab to use it"
+        "Click a tag to open it \u{b7} Alt-click for Tag data \u{b7} drag one onto the Scenario tab to use it"
     } else {
-        "Click a tag to open it \u{b7} Alt-click for Fields"
+        "Click a tag to open it \u{b7} Alt-click for Tag data"
     });
     if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
         open_tag = open_tag.or_else(|| st.selected.clone());
@@ -891,7 +977,7 @@ fn keyboard_peek(ui: &Ui, raw: &str) {
 }
 
 pub(super) fn open_fields(app: &mut App, address: &str, map: Option<&str>) {
-    open_lens(app, address, map, "fields");
+    open_lens(app, address, map, "data");
 }
 
 /// The tag in its own editor (the bench's primary lens), which is the field
@@ -905,7 +991,7 @@ pub(super) fn open_editor(app: &mut App, address: &str, map: Option<&str>) {
 /// beside already, so picking its tag shows its fields.
 pub(super) fn editor_lens(address: &Address) -> &'static str {
     match address {
-        Address::Tag { key, .. } if key.group.0 == *b"scnr" => "fields",
+        Address::Tag { key, .. } if key.group.0 == *b"scnr" => "data",
         _ => "primary",
     }
 }
@@ -928,6 +1014,20 @@ mod tests {
 
     fn bitmap(path: &str) -> Tag {
         Tag { path: path.into(), group: "bitm".into(), address: format!("tag:bitm:{path}") }
+    }
+
+    #[test]
+    fn new_tag_starts_beside_the_selected_tag_else_on_the_searched_type() {
+        let rifle = new_tag_context(Some("tag:weap:objects\\weapons\\rifle"), Some("ligh"));
+        assert_eq!(rifle.folder.as_deref(), Some("objects\\weapons\\"));
+        assert_eq!(rifle.group, Some(map::FourCC(*b"weap")));
+        assert_eq!(rifle.package, None);
+        let searched = new_tag_context(None, Some("ligh"));
+        assert_eq!((searched.folder, searched.group), (None, Some(map::FourCC(*b"ligh"))));
+        // A tag at the root has no folder; a token too short is no type.
+        let root = new_tag_context(Some("tag:weap:rifle"), Some("bip"));
+        assert_eq!((root.folder, root.group), (None, Some(map::FourCC(*b"weap"))));
+        assert_eq!(new_tag_context(None, Some("bip")), Default::default());
     }
 
     #[test]
@@ -1040,6 +1140,6 @@ mod tests {
     fn a_tag_list_opens_the_editor_except_on_the_scenario() {
         let lens = |a: &str| editor_lens(&Address::parse(a).unwrap());
         assert_eq!(lens("tag:bitm:a\\b"), "primary");
-        assert_eq!(lens("tag:scnr:a\\b"), "fields");
+        assert_eq!(lens("tag:scnr:a\\b"), "data");
     }
 }

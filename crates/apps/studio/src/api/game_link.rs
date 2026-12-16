@@ -50,21 +50,21 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_CONNECT,
-        "Connect to a game in View mode: the socket given (a path, tcp://HOST:PORT, lab://HOST/JOB or lab://HOST/player[/PID][?act=1]), else the one game running. Studio holds one session: refused while another is live (game.disconnect, or game.stop for Studio's own) and for a batch playtest worker. Answers at once; poll game.status for connected. Needs the window or --serve",
+        "Connect to a game in View mode: the socket given (a path, tcp://HOST:PORT, lab://HOST/JOB or lab://HOST/player[/PID][?act=1]), else the one game running. ick holds one session: refused while another is live (game.disconnect, or game.stop for ick's own) and for a batch playtest worker. Answers at once; poll game.status for connected. Needs the window or --serve",
         r#"{"socket?":"string"}"#,
         r#"{"requested":"string"}"#,
         r#"{"socket":"/tmp/h2-pair-example.sock"}"#,
     ),
     def(
         m::GAME_DISCONNECT,
-        "End the session's link, leaving the game running (game.stop ends a game Studio launched). Choose keep or restore, or open the leave prompt",
+        "End the session's link, leaving the game running (game.stop ends a game ick launched). Choose keep or restore, or open the leave prompt",
         r#"{"leave?":"keep|restore"}"#,
         r#"{"requested":"boolean"}"#,
         "null",
     ),
     def(
         m::GAME_PLAY,
-        "Play the open level. mode walk is Walk here: the Spartan in the game at rest at at (default the camera's ground point), facing the camera, the simulation mounted; superbounce true turns the Superbounce mode on there (assist, readout, guide), false off, default as the Play bar's Superbounce switch is; Stop returns to the editor camera behind him. mode launch is Launch: a fresh start of the level as a normal game, a campaign mission from its start, any other level in variant (a game type's or script's key or a .h2variant path, superbounce for the Superbounce game type; default the last chosen, else Slayer). With no mode: F5, focus or resume the session, or start this document's game; a confirmation answers the current playtest prompt. Needs the window or --serve",
+        "Play the open level. mode walk is Walk here: the Spartan in the game at rest at at (default the camera's position), facing the camera, the simulation mounted; superbounce true turns the Superbounce mode on there (assist, readout, guide), false off, default as the Play bar's Superbounce switch is; Stop returns to the editor camera behind him. mode launch is Launch: a fresh start of the level as a normal game, a campaign mission from its start, any other level in variant (a game type's or script's key or a .h2variant path, superbounce for the Superbounce game type; default the last chosen, else Slayer). With no mode: F5, focus or resume the session, or start this document's game; a confirmation answers the current playtest prompt. Needs the window or --serve",
         r#"{"mode?":"walk|launch","at?":"[x,y,z] (walk)","superbounce?":"boolean (walk)","variant?":"string (launch)","confirm?":"send|cancel|load|open","prompt?":"integer"}"#,
         r#"{"mode?":"walk|launch","at?":"[x,y,z]|null","superbounce?":"boolean (walk)","variant?":"string|null (the mode id launched)","requested?":"boolean","step?":"launch|pair|resume|reload|ask","ask?":"send|load","prompt?":"integer","place?":"{pos,yaw,pitch}","why?":"string","answer?":"cancel|open"}"#,
         "null",
@@ -78,7 +78,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PLAY_STATE,
-        "Where Studio's own game is around Play: idle (none), booting (starting on the open level), playing (its picture fills the World) or warm (kept loaded and paused after Stop; the World shows Studio's own render and the next Play unpauses it). A game Studio did not start is always idle. Works without a window",
+        "Where ick's own game is around Play: idle (none), booting (starting on the open level), playing (its picture fills the World) or warm (kept loaded and paused after Stop; the World shows ick's own render and the next Play unpauses it). A game ick did not start is always idle. Works without a window",
         "{}",
         r#"{"state":"idle|booting|playing|warm","keep_game_loaded":"boolean","paused":"boolean","figure":"{tick,unit,definition,position,forward,up,scale,animation:{graph,index,frame}|null,weapon}|null (the Spartan Stop or Pause left standing)"}"#,
         "null",
@@ -106,7 +106,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_PAUSE,
-        "Pause while playing (the Play bar's Pause, P): the own game's simulation freezes in place (no ticks, the picture held live), the Spartan stays where he stands, and the World's camera leaves his head for the free editor camera. game.resume carries on from the same tick; play.state and game.status report paused. Refused unless the game Studio started is playing. Needs the window or --serve",
+        "Pause while playing (the Play bar's Pause, P): the own game's simulation freezes in place (no ticks, the picture held live), the Spartan stays where he stands, and the World's camera leaves his head for the free editor camera. game.resume carries on from the same tick; play.state and game.status report paused. Refused unless the game ick started is playing. Needs the window or --serve",
         "{}",
         r#"{"requested":"boolean"}"#,
         "null",
@@ -120,14 +120,14 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_MODE,
-        "The Edit/Play switch (the Play bar's button, P). `edit` freezes the Spartan in place (the pause path: simulation unmounted, free editor camera); `play` carries on from the same tick when he is frozen, else stands him at the camera's ground point (Walk here). `here: true` is Spartan to camera: Walk here again, replacing him. With play, free_camera runs the held level at its current tick and keeps the editor camera. It excludes here. Answers the mode asked for. game.stop still ends the game. Refused with no game of Studio's at rest or playing. Needs the window or --serve",
+        "The Edit/Play switch (the Play bar's button, P). `edit` freezes the Spartan in place (the pause path: simulation unmounted, free editor camera); `play` carries on from the same tick when he is frozen, else stands him at the camera's ground point (Walk here). `here: true` is Spartan to camera: Walk here again, replacing him. With play, free_camera runs the held level at its current tick and keeps the editor camera. It excludes here. Answers the mode asked for. game.stop still ends the game. Refused with no game of ick's at rest or playing. Needs the window or --serve",
         r#"{"mode":"edit|play","here?":"boolean","free_camera?":"boolean"}"#,
         r#"{"mode":"edit|play","requested":"boolean"}"#,
         r#"{"mode":"play"}"#,
     ),
     def(
         m::GAME_POSSESSION,
-        "World > Possess. refresh asks the running level for nearby AI units and the current body's abilities. status reads Studio's answer without contacting the game. possess takes a listed unit by its eight-digit hex handle, release restores the original player, and ability uses a listed id. Actions require Play in Studio's own solo game. Wait for busy to clear and check error after each request",
+        "World > Possess. refresh asks the running level for nearby AI units and the current body's abilities. status reads ick's answer without contacting the game. possess takes a listed unit by its eight-digit hex handle, release restores the original player, and ability uses a listed id. Actions require Play in ick's own solo game. Wait for busy to clear and check error after each request",
         r#"{"op":"status|refresh|possess|release|ability","unit?":"string (possess)","id?":"string (ability)"}"#,
         r#"{"busy":"boolean","error":"string|null","snapshot":"{targets:[{unit,name,team,distance,abilities}],possessed:{player,unit,own,actor?}|null,abilities:[{id,label}]}|null"}"#,
         r#"{"op":"status"}"#,
@@ -158,7 +158,7 @@ pub(super) fn need_window(app: &App) -> Result<(&Value, &LinkView), RpcError> {
     app.pairing.published.as_ref().zip(app.pairing.link.as_deref()).ok_or_else(|| {
         err(
             code::REFUSED,
-            "pairing runs in the editor window or h2-editor --serve: this editor has neither (or has not run its game link yet)",
+            "pairing runs in the editor window or h2studio --serve: this editor has neither (or has not run its game link yet)",
         )
     })
 }
@@ -240,7 +240,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             need_window(app)?;
             let paused = app.pairing.published.as_ref().is_some_and(|v| v["paused"] == true);
             if app.pairing.play_state != crate::play::warm::PlayState::Playing {
-                return Err(err(code::REFUSED, "no game of Studio's is playing"));
+                return Err(err(code::REFUSED, "no game of ick's is playing"));
             }
             if pause == paused {
                 return Err(err(code::REFUSED, if pause { "the game is already paused" } else { "the game is not paused" }));
@@ -280,7 +280,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     return Err(err(code::REFUSED, "wait until the live view of the level is ready"));
                 }
                 if stance == Some("foreign") && view.is_some_and(|v| v["state"] == "connected") {
-                    let why = view.and_then(|v| v["stance_why"].as_str()).unwrap_or("not Studio's own game");
+                    let why = view.and_then(|v| v["stance_why"].as_str()).unwrap_or("not ick's own game");
                     return Err(err(code::REFUSED, why));
                 }
             }
@@ -531,7 +531,7 @@ pub(super) fn link_status(app: &App) -> Result<Value, RpcError> {
     let mut status = app.pairing.published.clone().ok_or_else(|| {
         err(
             code::REFUSED,
-            "the session runs in the editor window or h2-editor --serve: this editor has neither (or has not run its game link yet)",
+            "the session runs in the editor window or h2studio --serve: this editor has neither (or has not run its game link yet)",
         )
     })?;
     let prompt = app.pairing.playtest.as_ref()
@@ -550,7 +550,7 @@ pub(super) fn link_status(app: &App) -> Result<Value, RpcError> {
     if !link.unavailable.is_empty() {
         status["link"]["unavailable"] = json!(link.unavailable);
     }
-    if let crate::play::LinkState::Reconnecting { since } = &link.state {
+    if let crate::play::LinkState::Reconnecting { since } | crate::play::LinkState::Waiting { since } = &link.state {
         status["link"]["elapsed_ms"] = json!(since.elapsed().as_millis());
     }
     Ok(status)

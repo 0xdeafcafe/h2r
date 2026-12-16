@@ -1,113 +1,140 @@
-# The Firefight HUD (docs/formats/firefight/firefight.md, "The HUD"): the block at the
-# bottom right above Halo 2's score plate, in the HUD font. Offsets are from
-# the frame's bottom right corner, up from the plate's top edge (44) in 14
-# pixel lines. What it shows is Halo 3: ODST's Firefight HUD (lives, the
-# set's numeral, a circle a round, a bar a wave, the skulls on, a centred
-# line), in Halo 2's pieces and pictures of ours. The quarter screen draws
-# the lives and progress lines and the pips alone, one line lower. Elements
-# in draw order.
+# The Firefight HUD (docs/formats/firefight/firefight.md, "The HUD"): a block over
+# Halo 2's score plate at the frame's bottom right, in the plate's own font,
+# ending where the plate's own text ends, 6 short of the corner. What it
+# shows and in what order is Halo 3: ODST's Firefight HUD, in Halo 2's HUD
+# colour and pictures of ours (font::skulls):
+#
+#                         [s][s][s]    the skulls on, packed from the right
+#           Set 2  o o o  / / / / /    the set, a circle a round, a bar a wave
+#                Enemies 12    4 [l]   the enemies left, the lives and their mark
+#
+# Offsets are from the frame's bottom right corner: a text's is its line's
+# right end and top, a picture's its top left. The plate's highest line is
+# the time left at -70 (hud_kit_core::plate), so the lower line's top is one
+# line of the font (21) above it at -91, the upper line's one more at -112
+# and the skull row's, 20 high, at -132. A quarter screen has its time left
+# at -56: the rows are at -77, -98 and -118, and it has no round's words.
+# A picture's ink is a pixel inside its cell, so a cell ends at -5. A pip
+# (10 high) sits 6 down its line and the lives' mark (12 high) 5 down, on the
+# rows of the font's capitals. Elements in draw order.
 name: firefight
 elements:
-  - id: ff.score
-    kind: text
-    font: hud
-    justify: end
-    longest: "RED 9999999 BLUE 9999999"
-    at: {anchor: bottom-right, full: [0, -58], half: [0, -58]}
+  # The lives: their count, then their mark at the line's end, as the
+  # plate's score rows are a number then an emblem.
   - id: ff.lives
     kind: text
     font: hud
     justify: end
-    longest: "LIVES 999"
-    at: {anchor: bottom-right, full: [0, -72], half: [0, -72], quarter: [0, -58]}
-  - id: ff.progress
+    longest: "999"
+    at: {anchor: bottom-right, full: [-19, -91], half: [-19, -91], quarter: [-19, -77]}
+  # Two pictures: hollow with no lives left, filled (U+E62E, U+E62F).
+  - id: ff.lives.icon
+    kind: gauge
+    glyphs: {first: 58926, steps: 1, size: [12, 12]}
+    at: {anchor: bottom-right, full: [-17, -86], half: [-17, -86], quarter: [-17, -72]}
+  # Left of the lives: their count's room is 27 wide, and 10 between.
+  - id: ff.enemies
     kind: text
     font: hud
     justify: end
-    longest: "ROUND 12 OF 12"
-    at: {anchor: bottom-right, full: [0, -86], half: [0, -86], quarter: [0, -72]}
-  # The enemies meter: the battery strip (92 by 8), right-justified.
-  - id: ff.enemies
-    kind: meter
-    art: {type: strip-meter}
-    at: {anchor: bottom-right, full: [0, -94], half: [0, -94], registration: [1.0, 0.0]}
-  # Seven fixed skull slots, right to left, over the pips: Ghost, Catch,
-  # Black Eye, Thunderstorm, Famine, Mythic, Iron. Each is two pictures (off,
-  # on) of the skulls' strokes (game::skull_glyphs), 14 pixels square, from
-  # U+E600 two a slot. 18 pixels apart at full size, 14 at half.
+    longest: "Enemies 999"
+    at: {anchor: bottom-right, full: [-56, -91], half: [-56, -91], quarter: [-56, -77]}
+  # The wave and the round as words, in the pips' place, for what the pips
+  # cannot show: more rounds than three, more waves than five, and a bonus
+  # round's clock. Never shown with the pips or the set.
+  - id: ff.wave
+    kind: text
+    font: hud
+    justify: end
+    longest: "Wave 16 of 16"
+    at: {anchor: bottom-right, full: [-6, -112], half: [-6, -112], quarter: [-6, -98]}
+  # Left of the wave: its widest words are 92 wide, and 10 between.
+  - id: ff.round
+    kind: text
+    font: hud
+    justify: end
+    longest: "Set 256  Round 12 of 12"
+    at: {anchor: bottom-right, full: [-108, -112], half: [-108, -112]}
+  # The set, left of the three round pips and 6 between.
+  - id: ff.set
+    kind: text
+    font: hud
+    justify: end
+    longest: "Set 256"
+    at: {anchor: bottom-right, full: [-87, -112], half: [-87, -112], quarter: [-87, -98]}
+  # A circle a round, 10 wide, from the right: place 0 is the set's last
+  # round. Three pictures: still to come, done, the one that is on (U+E628).
+  # The rounds end 6 left of the waves.
+  - id: ff.round.pip.0
+    kind: gauge
+    glyphs: {first: 58920, steps: 2, size: [10, 10]}
+    at: {anchor: bottom-right, full: [-61, -106], half: [-61, -106], quarter: [-61, -92]}
+  - id: ff.round.pip.1
+    kind: gauge
+    glyphs: {first: 58920, steps: 2, size: [10, 10]}
+    at: {anchor: bottom-right, full: [-71, -106], half: [-71, -106], quarter: [-71, -92]}
+  - id: ff.round.pip.2
+    kind: gauge
+    glyphs: {first: 58920, steps: 2, size: [10, 10]}
+    at: {anchor: bottom-right, full: [-81, -106], half: [-81, -106], quarter: [-81, -92]}
+  # A slanted bar a wave, 8 wide, from the right: place 0 is the round's
+  # last wave (U+E62B).
+  - id: ff.wave.pip.0
+    kind: gauge
+    glyphs: {first: 58923, steps: 2, size: [8, 10]}
+    at: {anchor: bottom-right, full: [-13, -106], half: [-13, -106], quarter: [-13, -92]}
+  - id: ff.wave.pip.1
+    kind: gauge
+    glyphs: {first: 58923, steps: 2, size: [8, 10]}
+    at: {anchor: bottom-right, full: [-21, -106], half: [-21, -106], quarter: [-21, -92]}
+  - id: ff.wave.pip.2
+    kind: gauge
+    glyphs: {first: 58923, steps: 2, size: [8, 10]}
+    at: {anchor: bottom-right, full: [-29, -106], half: [-29, -106], quarter: [-29, -92]}
+  - id: ff.wave.pip.3
+    kind: gauge
+    glyphs: {first: 58923, steps: 2, size: [8, 10]}
+    at: {anchor: bottom-right, full: [-37, -106], half: [-37, -106], quarter: [-37, -92]}
+  - id: ff.wave.pip.4
+    kind: gauge
+    glyphs: {first: 58923, steps: 2, size: [8, 10]}
+    at: {anchor: bottom-right, full: [-45, -106], half: [-45, -106], quarter: [-45, -92]}
+  # The skull row: seven places, 20 wide, from the right. A place shows the
+  # plate alone (U+E620, never drawn) or one of the seven skulls on it
+  # (game::skull_glyphs' strokes): place k shows the kth skull on, in the
+  # order Ghost, Catch, Black Eye, Thunderstorm, Famine, Mythic, Iron, so
+  # the row has no gap.
   - id: ff.skull.0
     kind: gauge
-    glyphs: {first: 58880, steps: 1, size: [14, 14]}
-    at: {anchor: bottom-right, full: [-15, -125], half: [-14, -124]}
+    glyphs: {first: 58912, steps: 7, size: [20, 20]}
+    at: {anchor: bottom-right, full: [-25, -132], half: [-25, -132], quarter: [-25, -118]}
   - id: ff.skull.1
     kind: gauge
-    glyphs: {first: 58882, steps: 1, size: [14, 14]}
-    at: {anchor: bottom-right, full: [-33, -125], half: [-28, -124]}
+    glyphs: {first: 58912, steps: 7, size: [20, 20]}
+    at: {anchor: bottom-right, full: [-45, -132], half: [-45, -132], quarter: [-45, -118]}
   - id: ff.skull.2
     kind: gauge
-    glyphs: {first: 58884, steps: 1, size: [14, 14]}
-    at: {anchor: bottom-right, full: [-51, -125], half: [-42, -124]}
+    glyphs: {first: 58912, steps: 7, size: [20, 20]}
+    at: {anchor: bottom-right, full: [-65, -132], half: [-65, -132], quarter: [-65, -118]}
   - id: ff.skull.3
     kind: gauge
-    glyphs: {first: 58886, steps: 1, size: [14, 14]}
-    at: {anchor: bottom-right, full: [-69, -125], half: [-56, -124]}
+    glyphs: {first: 58912, steps: 7, size: [20, 20]}
+    at: {anchor: bottom-right, full: [-85, -132], half: [-85, -132], quarter: [-85, -118]}
   - id: ff.skull.4
     kind: gauge
-    glyphs: {first: 58888, steps: 1, size: [14, 14]}
-    at: {anchor: bottom-right, full: [-87, -125], half: [-70, -124]}
+    glyphs: {first: 58912, steps: 7, size: [20, 20]}
+    at: {anchor: bottom-right, full: [-105, -132], half: [-105, -132], quarter: [-105, -118]}
   - id: ff.skull.5
     kind: gauge
-    glyphs: {first: 58890, steps: 1, size: [14, 14]}
-    at: {anchor: bottom-right, full: [-105, -125], half: [-84, -124]}
+    glyphs: {first: 58912, steps: 7, size: [20, 20]}
+    at: {anchor: bottom-right, full: [-125, -132], half: [-125, -132], quarter: [-125, -118]}
   - id: ff.skull.6
     kind: gauge
-    glyphs: {first: 58892, steps: 1, size: [14, 14]}
-    at: {anchor: bottom-right, full: [-123, -125], half: [-98, -124]}
+    glyphs: {first: 58912, steps: 7, size: [20, 20]}
+    at: {anchor: bottom-right, full: [-145, -132], half: [-145, -132], quarter: [-145, -118]}
   # The banner is the game's own timed centred line (the one the respawn
   # timer sits under): the game places, draws and fades it. None in a quarter.
   - id: ff.banner
     kind: banner
     longest: "BONUS OVER 99 LIVES"
     at: {anchor: top-left, full: [0, 0], half: [0, 0]}
-  # The set's numeral, then the pips between the meter and the skulls: a
-  # circle a round (8 by 10 on a 9 pixel pitch), a gap of 6, a slanted bar a
-  # wave (6 by 10 on 7), each two pictures, faint and lit, from U+E60E
-  # (font::skulls::Pip). The last wave's bar is at the frame's right edge.
-  - id: ff.set
-    kind: text
-    font: hud
-    justify: end
-    longest: "256"
-    at: {anchor: bottom-right, full: [-72, -110], half: [-72, -110], quarter: [-72, -86]}
-  - id: ff.round.0
-    kind: gauge
-    glyphs: {first: 58894, steps: 1, size: [8, 10]}
-    at: {anchor: bottom-right, full: [-66, -108], half: [-66, -108], quarter: [-66, -84]}
-  - id: ff.round.1
-    kind: gauge
-    glyphs: {first: 58894, steps: 1, size: [8, 10]}
-    at: {anchor: bottom-right, full: [-57, -108], half: [-57, -108], quarter: [-57, -84]}
-  - id: ff.round.2
-    kind: gauge
-    glyphs: {first: 58894, steps: 1, size: [8, 10]}
-    at: {anchor: bottom-right, full: [-48, -108], half: [-48, -108], quarter: [-48, -84]}
-  - id: ff.wave.0
-    kind: gauge
-    glyphs: {first: 58896, steps: 1, size: [6, 10]}
-    at: {anchor: bottom-right, full: [-34, -108], half: [-34, -108], quarter: [-34, -84]}
-  - id: ff.wave.1
-    kind: gauge
-    glyphs: {first: 58896, steps: 1, size: [6, 10]}
-    at: {anchor: bottom-right, full: [-27, -108], half: [-27, -108], quarter: [-27, -84]}
-  - id: ff.wave.2
-    kind: gauge
-    glyphs: {first: 58896, steps: 1, size: [6, 10]}
-    at: {anchor: bottom-right, full: [-20, -108], half: [-20, -108], quarter: [-20, -84]}
-  - id: ff.wave.3
-    kind: gauge
-    glyphs: {first: 58896, steps: 1, size: [6, 10]}
-    at: {anchor: bottom-right, full: [-13, -108], half: [-13, -108], quarter: [-13, -84]}
-  - id: ff.wave.4
-    kind: gauge
-    glyphs: {first: 58896, steps: 1, size: [6, 10]}
-    at: {anchor: bottom-right, full: [-6, -108], half: [-6, -108], quarter: [-6, -84]}

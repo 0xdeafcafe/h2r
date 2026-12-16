@@ -9,7 +9,7 @@
 //! semantics, stable IDs and probe records to the widgets.
 use std::cell::RefCell;
 
-use dear_imgui_rs::{PopupToken, Ui};
+use dear_imgui_rs::{Key, PopupToken, Ui};
 
 use crate::theme;
 
@@ -20,6 +20,7 @@ mod list;
 pub use list::*;
 mod form;
 pub use form::*;
+pub mod sheet;
 mod ribbon;
 pub use ribbon::ribbon;
 mod menu_bar;
@@ -28,6 +29,22 @@ mod visual;
 pub use visual::*;
 mod pane;
 pub use pane::*;
+pub mod drawer;
+mod page;
+pub use page::*;
+pub mod popup_anchor;
+pub use popup_anchor::{begin_popup_below, open_popup_below, open_popup_from};
+pub mod page_head;
+pub use page_head::{page_head, stat_line};
+pub mod card;
+pub use card::{CardHead, card, card_filling, card_filling_above};
+pub mod dock;
+pub mod scrub;
+pub use scrub::{Scrub, Transport, scrub_bar, transport};
+pub mod anchored;
+pub use anchored::{Anchor, Host, anchored_window, toast_window};
+mod framing;
+pub use framing::{Framing, centred, framing_flags, framing_items, picture_room};
 
 /// The mark that ends a menu's label. It is recorded in [`Drawn::shown`] and
 /// drawn as a stroke (`theme::chevron`), never as text, so the fonts need
@@ -64,6 +81,10 @@ pub struct Drawn {
     /// Whether what it shows is a label [`fit_text`] cut, so its … is the
     /// cut mark and not a picker's.
     pub cut: bool,
+    /// A form field's control: the field it edits, which names it in place
+    /// of the value it shows ([`field_menu_w`]), so two fields showing one
+    /// value are not one name.
+    pub field: Option<String>,
 }
 
 /// A chip a row of a list drew, with the type its group stands for.
@@ -239,6 +260,7 @@ fn record_shown(kind: Kind, label: &str, shown: &str) {
                 shown: shown.to_owned(),
                 window: crate::probe::current_window(),
                 cut,
+                field: None,
             });
         }
     });
@@ -266,10 +288,12 @@ pub fn tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
 }
 
 /// A tool of the Map home, one icon of its rail: the accent bar marks
-/// the tool shown, and the tooltip names it.
+/// the tool shown, and the tooltip names it. Its label is the glyph it
+/// draws, so the probe's text checks measure the icon, not the name.
 pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, size: f32, selected: bool, tip: &str) -> bool {
-    let label = format!("{}###level-tab-{}", tab.short_label(), tab.label());
-    let clicked = theme::rail_tab(ui, &label, theme::type_glyph::level_tab(tab), size, selected);
+    let glyph = theme::type_glyph::level_tab(tab);
+    let label = format!("{}###level-tab-{}", glyph.0, tab.label());
+    let clicked = theme::rail_tab(ui, &label, glyph, size, selected);
     record(Kind::Tab, &label);
     ui.set_item_tooltip(tip);
     clicked
@@ -303,6 +327,16 @@ pub(super) fn document_tab_marked(
 /// A named object in the navigation path, with the current one underlined.
 pub(super) fn breadcrumb(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
     navigation(ui, text, id, selected, Kind::Breadcrumb)
+}
+
+/// The crumb where a path ends (the place shown): its text in the Medium
+/// font at full ink, the hover fill, no underline; a tab marks a choice,
+/// and a crumb is a place, not a choice.
+pub(super) fn crumb_here(ui: &Ui, text: &str, id: &str) -> bool {
+    let label = format!("{text}###{id}");
+    let clicked = theme::crumb_here(ui, &label);
+    record(Kind::Breadcrumb, &label);
+    clicked
 }
 
 pub(super) fn type_crumb(ui: &Ui, glyph: theme::type_glyph::Glyph, text: &str, id: &str, selected: bool) -> bool {
@@ -388,14 +422,9 @@ pub fn segmented_off(
         }
         let why = reason(off, i);
         let clicked = {
-            let _grey = ui.begin_disabled_with_cond(why.is_some());
+            let _off = theme::off(ui, why);
             tab(ui, o, &format!("{id}-{i}"), i == selected)
         };
-        if let Some(why) = why {
-            if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-                ui.set_item_tooltip(why);
-            }
-        }
         if pickable(clicked, why) {
             picked = Some(i);
         }
@@ -408,6 +437,26 @@ pub fn segmented_off(
 pub fn segmented_width(ui: &Ui, options: &[String]) -> f32 {
     let tabs: f32 = options.iter().map(|o| theme::tab_width(ui, o, None)).sum();
     tabs + theme::SEGMENT_GAP * options.len().saturating_sub(1) as f32
+}
+
+/// One of `options` in `width`: the [`segmented`] tabs while they fit,
+/// else a compact menu that names `label` and the current option and
+/// lists every option, so none is cut at the pane's edge. The tabs keep
+/// their `{id}-{i}` IDs, as do the menu's rows; the menu is `id`. The
+/// index picked.
+pub fn choice(ui: &Ui, label: &str, options: &[&str], id: &str, selected: usize, width: f32) -> Option<usize> {
+    let owned: Vec<String> = options.iter().map(|o| (*o).to_owned()).collect();
+    if segmented_width(ui, &owned) <= width {
+        return segmented(ui, options, id, selected);
+    }
+    let current = options.get(selected).copied().unwrap_or("\u{2014}");
+    rich_menu(ui, &format!("{label}: {current}"), id, label, || {
+        options
+            .iter()
+            .enumerate()
+            .map(|(i, o)| MenuItem::new(i, format!("{id}-{i}"), "", *o, "").current(i == selected).row())
+            .collect()
+    })
 }
 
 /// Whether `n` options are a choice: a segmented control of one is not drawn.
@@ -438,15 +487,10 @@ pub(crate) fn label_action(ui: &Ui, label: &str, off: Option<&str>) -> bool {
 
 fn command(ui: &Ui, label: &str, kind: theme::ButtonKind, off: Option<&str>) -> bool {
     let clicked = {
-        let _disabled = ui.begin_disabled_with_cond(off.is_some());
+        let _off = theme::off(ui, off);
         theme::button(ui, label, kind)
     };
     record(if visible(label).ends_with(ELLIPSIS) { Kind::Picker } else { Kind::Action }, label);
-    if let Some(why) = off
-        && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-    {
-        ui.set_item_tooltip(why);
-    }
     clicked
 }
 
@@ -490,6 +534,20 @@ pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> O
     dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]), || false, || {})
 }
 
+/// [`field_menu`] `width` wide, for a form whose fields share one width,
+/// named by `field`, the label of the row it edits: two rows may show one
+/// value ("Map Default").
+pub(super) fn field_menu_w<'ui>(ui: &'ui Ui, field: &str, text: &str, id: &str, tip: &str, width: f32) -> Option<PopupToken<'ui>> {
+    let list = dropdown(ui, text, id, tip, Some(width.min(ui.content_region_avail()[0])), || false, || {});
+    // The menu's own record is the last one drawn: the list's rows come after.
+    DRAWN.with(|d| {
+        if let Some(last) = d.borrow_mut().as_mut().and_then(|v| v.last_mut()) {
+            last.field = Some(field.to_owned());
+        }
+    });
+    list
+}
+
 fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool, prepare: impl FnOnce()) -> Option<PopupToken<'ui>> {
     let label = format!("{text}###{id}");
     let list = format!("##{id}-list");
@@ -497,6 +555,8 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
         Some(width) => theme::field_button(ui, id, text, theme::Trail::Chevron, width),
         None => theme::menu_button(ui, &label, ui.is_popup_open(&list)),
     };
+    // The list always opens from this button, however it was opened.
+    let anchor = popup_anchor::last_item_rect(ui);
     let bar_open = field_width.is_none() && menu_bar::visit(ui, &list, menu_bar::hovered(ui), ui.is_popup_open(&list));
     if clicked || bar_open || (!ui.is_popup_open(&list) && drag_over()) {
         ui.open_popup(&list);
@@ -509,38 +569,37 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
     if ui.is_popup_open(&list) {
         prepare();
     }
+    popup_anchor::place_next_popup_against(ui, &list, anchor);
     // The list's look and padding, pushed for its Begin only: a bar draws
     // with no vertical padding of its own, and the list's rows keep the
     // controls' border.
-    if field_width.is_none()
-        && ui.is_popup_open(&list)
-        && matches!(crate::probe::current_window().as_str(), "##studio-bar" | super::document_tabs::WINDOW)
-    {
-        anchor_below(ui);
-    }
     let style = theme::popup_style(ui);
     let popup = ui.begin_popup(&list);
     drop(style);
     popup
 }
 
-/// Put the next popup under the last item, left edges level. Dear ImGui
-/// opens a popup at the mouse, where it can cover neighbouring menus in
-/// the bar or strip. Both rows have room below and x is kept clear of
-/// the window's right edge.
-fn anchor_below(ui: &Ui) {
-    let [x, _] = ui.item_rect_min();
-    let [_, y] = ui.item_rect_max();
-    let wide = NEXT_POPUP_W.with(|w| w.take()).max(420.0);
-    let room = ui.io().display_size()[0] - wide;
-    // SAFETY: sets the next window's position on the UI thread's context.
-    unsafe {
-        dear_imgui_rs::sys::igSetNextWindowPos(
-            dear_imgui_rs::sys::ImVec2_c { x: x.min(room).max(0.0), y: y + 2.0 },
-            dear_imgui_rs::sys::ImGuiCond_Always as i32,
-            dear_imgui_rs::sys::ImVec2_c { x: 0.0, y: 0.0 },
-        );
+/// The right-click menu of the last item (a tab, a row, a tree item, a
+/// field): opened against that item, never over it
+/// ([`popup_anchor::place`]), with the menus' look and padding. Its rows
+/// are [`theme::MenuEntry`]s. `id` names the menu, one per item.
+pub fn context_menu<'ui>(ui: &'ui Ui, id: &str) -> Option<PopupToken<'ui>> {
+    let list = format!("##{id}-context");
+    if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
+        popup_anchor::open_popup_below(ui, &list);
     }
+    popup_anchor::place_next_popup(ui, &list);
+    let style = theme::popup_style(ui);
+    let popup = ui.begin_popup(&list);
+    drop(style);
+    popup
+}
+
+/// Put the next popup against the last item, its button
+/// ([`popup_anchor::place`]): Dear ImGui opens a popup at the mouse, on
+/// top of the button it came from.
+fn anchor_below(ui: &Ui, id: &str) {
+    popup_anchor::place_next_popup_against(ui, id, popup_anchor::last_item_rect(ui));
 }
 
 /// Put the next popup at `at` (screen), its x kept inside the window as
@@ -553,8 +612,22 @@ pub fn next_popup_at(at: [f32; 2], ui: &Ui) {
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowPos(
             dear_imgui_rs::sys::ImVec2_c { x: at[0].min(room).max(0.0), y: at[1] },
-            dear_imgui_rs::sys::ImGuiCond_Always as i32,
+            dear_imgui_rs::sys::ImGuiCond_Always,
             dear_imgui_rs::sys::ImVec2_c { x: 0.0, y: 0.0 },
+        );
+    }
+}
+
+/// Put the next popup's top right corner at `at` (screen): for a menu
+/// whose trigger ends a row, so the list opens under it instead of over
+/// it at the mouse. Dear ImGui keeps the popup inside the display.
+pub fn next_popup_under_right(at: [f32; 2]) {
+    // SAFETY: sets the next window's position on the UI thread's context.
+    unsafe {
+        dear_imgui_rs::sys::igSetNextWindowPos(
+            dear_imgui_rs::sys::ImVec2_c { x: at[0], y: at[1] },
+            dear_imgui_rs::sys::ImGuiCond_Always,
+            dear_imgui_rs::sys::ImVec2_c { x: 1.0, y: 0.0 },
         );
     }
 }
@@ -796,12 +869,16 @@ pub fn rich_row<K>(ui: &Ui, item: &MenuItem<K>, width: f32) -> bool {
         colour: item.colour,
         switch: switch_of(item),
         value: &item.value,
+        danger: false,
+        submenu: false,
     };
+    // An item that is off says why as its tooltip; one whose text is cut
+    // shows it whole.
     let (clicked, cut) = {
-        let _off = ui.begin_disabled_with_cond(item.off.is_some());
+        let _off = theme::off(ui, item.off.as_deref());
         theme::menu_row(ui, &item.label(), width, &look)
     };
-    if cut && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+    if item.off.is_none() && cut && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::FOR_TOOLTIP) {
         ui.tooltip_text(tooltip(&format!("{}: {}", item.title, item.line())));
     }
     clicked && item.off.is_none()
@@ -820,10 +897,10 @@ pub fn rich_tiles<K: Clone>(ui: &Ui, items: &[MenuItem<K>], columns: usize) -> O
         }
         let colour = item.colour.unwrap_or(theme::DIM);
         let (clicked, _cut) = {
-            let _off = ui.begin_disabled_with_cond(item.off.is_some());
+            let _off = theme::off(ui, item.off.as_deref());
             theme::menu_tile(ui, &item.label(), (item.icon, colour), &item.title, item.mark == MenuMark::Current)
         };
-        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        if item.off.is_none() && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::FOR_TOOLTIP) {
             ui.tooltip_text(tooltip(&format!("{}: {}", item.title, item.line())));
         }
         if clicked && item.off.is_none() && picked.is_none() {
@@ -860,6 +937,23 @@ pub fn tooltip(text: &str) -> String {
     }
     let cut: String = line.chars().take(TOOLTIP_MAX - 1).collect();
     format!("{}{ELLIPSIS}", cut.trim_end())
+}
+
+/// The item's tooltip as data, one value a line (a path, then what it
+/// holds), not prose. The one tooltip that breaks lines:
+/// `tooltips_are_one_plain_line` checks prose tooltips and leaves this
+/// one alone by its name. Empty lines are left out.
+pub fn tooltip_data<S: AsRef<str>>(ui: &Ui, lines: &[S]) {
+    ui.set_item_tooltip(data_lines(lines));
+}
+
+/// [`tooltip_data`] shown now, for a hover the caller tested itself.
+pub fn tooltip_data_now<S: AsRef<str>>(ui: &Ui, lines: &[S]) {
+    ui.tooltip_text(data_lines(lines));
+}
+
+fn data_lines<S: AsRef<str>>(lines: &[S]) -> String {
+    lines.iter().map(AsRef::as_ref).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
 }
 
 /// The width of a [`menu`] labelled `text`, with the spacing after it.
@@ -943,6 +1037,19 @@ pub fn toggle(ui: &Ui, text: &str, id: &str, on: &mut bool) -> bool {
     changed
 }
 
+/// A setting as a [`theme::toggle_button`]: the label inside the control,
+/// lit while `on`; a click flips `on`. Prefer it to a [`switch`] in a
+/// toolbar, where a switch would sit between two words. Whether it was
+/// clicked.
+pub fn toggle_button(ui: &Ui, glyph: Option<&str>, text: &str, id: &str, on: &mut bool) -> bool {
+    let clicked = theme::toggle_button(ui, glyph, text, id, *on);
+    record(Kind::Toggle, &format!("{text}###{id}"));
+    if clicked {
+        *on = !*on;
+    }
+    clicked
+}
+
 /// A filter chip of a chip row (a type to list): a setting, so it records
 /// as a toggle. `on` draws it selected; whether it was clicked.
 pub fn filter_chip(ui: &Ui, glyph: Option<(&str, [f32; 4])>, text: &str, id: &str, on: bool) -> bool {
@@ -956,17 +1063,30 @@ pub fn filter_chip_width(ui: &Ui, glyph: Option<&str>, text: &str) -> f32 {
     theme::caption_width(ui, text) + 2.0 * theme::BADGE_PAD + glyph.map_or(0.0, |g| ui.calc_text_size(g)[0] + 4.0)
 }
 
-/// The width of a [`switch`] labelled `text`.
+/// The width of a [`switch`] labelled `text`: the track, the label tight
+/// after it and the clear space it keeps after the label.
 pub fn switch_width(ui: &Ui, text: &str) -> f32 {
-    SWITCH_W + 8.0 + ui.calc_text_size(text)[0]
+    if text.is_empty() {
+        return SWITCH_W;
+    }
+    SWITCH_W + SWITCH_LABEL_GAP + ui.calc_text_size(text)[0] + SWITCH_TRAIL
 }
 
 /// A switch's track.
 const SWITCH_W: f32 = 28.0;
 const SWITCH_H: f32 = 16.0;
+/// From the track to its label: tighter than any gap between controls,
+/// so a label reads with its own switch.
+const SWITCH_LABEL_GAP: f32 = 5.0;
+/// The clear space a labelled switch keeps after its label (part of its
+/// hit area), so the next control on the line stands well apart from
+/// the label: with the item spacing after it, at least 14 pt against the
+/// label's 5.
+const SWITCH_TRAIL: f32 = 8.0;
 
-/// A setting switch with a neutral track and a thumb indicating the state.
-/// Returns activation so the caller can apply the change.
+/// A setting switch with a neutral track and a thumb indicating the state,
+/// its label just after the track. Returns activation so the caller can
+/// apply the change.
 pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     let label = format!("{text}###{id}");
     let h = theme::control_h();
@@ -992,8 +1112,7 @@ pub fn switch(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
     let knob = [x + if on { 20.0 } else { 8.0 }, top + SWITCH_H * 0.5];
     dl.add_circle(knob, 5.0, ink(if on { theme::TEXT } else { theme::DIM })).filled(true).build();
     let ty = y0 + ((h - ui.text_line_height()) * 0.5).round();
-    dl.add_text([x + SWITCH_W + 8.0, ty], ink(theme::TEXT), text);
-    drop(dl);
+    dl.add_text([x + SWITCH_W + SWITCH_LABEL_GAP, ty], ink(theme::TEXT), text);
     theme::nav_ring(ui);
     record(Kind::Toggle, &label);
     clicked
@@ -1025,12 +1144,12 @@ pub(super) fn named_tool(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
 
 /// The windows whose every labelled widget must be one of the kinds: the
 /// global bar and its breadcrumbs, the document strip and its level menu,
-/// the Bench header and the drawer row.
+/// the Bench header, the Map home's rail of tools and the drawer row.
 pub const CHROME: [&str; 5] = [
     "##studio-bar",
     super::document_tabs::WINDOW,
     "##bench-head",
-    "##level-tabs",
+    "##side-rail",
     "##drawer-row",
 ];
 
@@ -1089,12 +1208,14 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
     for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool | Kind::Breadcrumb)
         && !(d.window == super::document_tabs::WINDOW && d.kind == Kind::Tab)
         // The Open level picker's game tabs are the games' names, which differ by a number.
-        && !d.label.contains("###here-tabs-")) {
-        let n = name(&d.shown);
+        && !d.label.contains("###here-tabs-")
+        // So are the Imports page's: Halo 1 and Halo 3.
+        && !d.label.contains("###imports-game-")) {
+        let n = d.field.as_deref().map_or_else(|| name(&d.shown), name);
         if n.is_empty() {
             continue;
         }
-        match seen.iter().find(|(m, e)| *m == n && e.label != d.label && !same_panel(&e.label, &d.label)) {
+        match seen.iter().find(|(m, e)| *m == n && e.label != d.label) {
             Some((_, e)) => out.push(format!(
                 "{:?} and {:?} share the name {n:?} ({:?} {} in {}, {:?} {} in {})",
                 e.shown, d.shown, e.kind, e.label, e.window, d.kind, d.label, d.window
@@ -1103,15 +1224,6 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         }
     }
     out
-}
-
-/// A drawer panel's tab in the drawer row (`###drawer-console`) and its tab
-/// in the dock place that holds it (`###dock-tab-console`) are one panel
-/// (docs/apps/studio/frame.md, "Drawer"), not two controls with one name.
-fn same_panel(a: &str, b: &str) -> bool {
-    let id = |l: &str, prefix: &str| l.rsplit_once("###").and_then(|(_, id)| id.strip_prefix(prefix)).map(str::to_owned);
-    let pair = |x: &str, y: &str| id(x, "drawer-").is_some_and(|p| id(y, "dock-tab-").as_ref() == Some(&p));
-    pair(a, b) || pair(b, a)
 }
 
 /// The labels of a drawn frame (the items the probe saw and the controls
@@ -1164,7 +1276,13 @@ pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], 
     let up = ui.is_popup_open(id);
     if *want && !up {
         ui.open_popup(id);
-    } else if !*want && !up {
+    } else if !*want {
+        // Dismissed elsewhere (a pick an agent made, a caller's reset):
+        // the popup closes before its window begins, so the frame shows
+        // no empty box and the body runs none of its actions.
+        if up {
+            close_popup_unshown(id);
+        }
         return;
     }
     place_dialog(ui, min, max);
@@ -1173,12 +1291,43 @@ pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], 
         *want = false;
         return;
     };
-    let close = !*want || ui.is_key_pressed(dear_imgui_rs::Key::Escape) || body();
+    let picked = body();
+    let close = ui.is_key_pressed(dear_imgui_rs::Key::Escape) || picked;
     if close {
         ui.close_current_popup();
     }
     drop(modal);
     *want = open && !close;
+}
+
+/// Close the popup `id` names in the current window (and any opened over
+/// it) without beginning it: Dear ImGui's `ClosePopupToLevel` at its place
+/// in the open-popup stack.
+fn close_popup_unshown(id: &str) {
+    use dear_imgui_rs::sys;
+    let Ok(name) = std::ffi::CString::new(id) else { return };
+    // SAFETY: reads and edits the UI thread's own context; the stack is
+    // only walked up to its size.
+    unsafe {
+        let popup = sys::igGetID_Str(name.as_ptr());
+        let stack = &(*sys::igGetCurrentContext()).OpenPopupStack;
+        let level = (0..stack.Size).find(|&n| (*stack.Data.add(n as usize)).PopupId == popup);
+        if let Some(level) = level {
+            sys::igClosePopupToLevel(level, true);
+        }
+    }
+}
+
+/// Enter (the main key or the keypad's), alone, while no text field has
+/// the keys: a dialog's default action, the button
+/// [`theme::enter_ring`] marks. Escape stays Cancel.
+pub fn enter_pressed(ui: &Ui) -> bool {
+    let io = ui.io();
+    !io.want_text_input()
+        && !io.key_super()
+        && !io.key_ctrl()
+        && !io.key_alt()
+        && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter))
 }
 
 /// A content-sized dialog whose caller owns its popup and close logic.
@@ -1189,22 +1338,27 @@ pub(crate) fn auto_dialog<'ui>(ui: &'ui Ui, id: &'ui str, open: Option<&'ui mut 
     if !ui.is_popup_open(id) {
         return None;
     }
+    // Centred every frame: its first frames measure wrapped text at a
+    // narrow width, and the size it settles to stays centred.
     place_dialog(ui, [0.0; 2], [f32::MAX; 2]);
     theme::dialog_surface(ui, id, open, WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::HORIZONTAL_SCROLLBAR)
 }
 
+/// The next window, a dialog, centred on the main window's work area
+/// every frame and bounded by `min` and `max` within it.
 fn place_dialog(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
     let viewport = ui.main_viewport();
     let [x, y] = viewport.work_pos();
     let [w, h] = viewport.work_size();
     let (min, max) = dialog_bounds([w, h], min, max);
     next_window_bounds(min, max);
-    // Centre on open. Leave the title draggable while the dialog is up.
+    // Centred every frame, so a resized window re-centres it; dialogs
+    // are not dragged (docs/apps/studio/design-standards.md, "Views are anchored").
     // SAFETY: sets only the next window on the UI thread's context.
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowPos(
             dear_imgui_rs::sys::ImVec2_c { x: x + w * 0.5, y: y + h * 0.5 },
-            dear_imgui_rs::sys::ImGuiCond_Appearing as i32,
+            dear_imgui_rs::sys::ImGuiCond_Always,
             dear_imgui_rs::sys::ImVec2_c { x: 0.5, y: 0.5 },
         );
     }
@@ -1322,7 +1476,7 @@ mod tests {
     }
 
     fn d(kind: Kind, label: &str, window: &str) -> Drawn {
-        Drawn { kind, label: label.into(), shown: visible(label).into(), window: window.into(), cut: false }
+        Drawn { kind, label: label.into(), shown: visible(label).into(), window: window.into(), cut: false, field: None }
     }
 
     fn item(label: &str, window: &str) -> crate::probe::Item {
@@ -1400,15 +1554,14 @@ mod tests {
     fn a_frame_in_the_grammar_has_no_findings() {
         let drawn = [
             d(Kind::Tool, "\u{e151}##bar-studio", "##studio-bar"),
-            d(Kind::Menu, "Workspace \u{25be}###bar-workspace", "##studio-bar"),
             d(Kind::Menu, "Content \u{25be}###bar-content", "##studio-bar"),
             d(Kind::Menu, "Engine \u{25be}###bar-engine", "##studio-bar"),
             d(Kind::Menu, "Unsaved content package \u{25be}###bar-writes", "##studio-bar"),
             d(Kind::Menu, "Example level \u{25be}###link-pill", "##studio-bar"),
             d(Kind::Tab, "example###document-Map", "##document-tabs"),
-            d(Kind::Tab, "Fields###lens-primary", "##bench-head"),
+            d(Kind::Tab, "Tag data###lens-primary", "##bench-head"),
             d(Kind::Tab, "Jobs (0)###drawer-jobs", "##drawer-row"),
-            d(Kind::Tab, "Patches###lens-patches", "##bench-head"),
+            d(Kind::Tab, "Changes###lens-changes", "##bench-head"),
             d(Kind::Readout, "EDITS GO TO scratch", "##bench-head"),
         ];
         let items: Vec<_> = drawn.iter().filter(|x| x.kind != Kind::Readout).map(|x| item(&x.label, &x.window)).collect();
@@ -1440,19 +1593,4 @@ mod tests {
         assert!(!has("##hidden"), "{found:?}");
     }
 
-    #[test]
-    fn a_drawer_panel_in_the_row_and_in_its_dock_place_is_one_name() {
-        let drawn = [
-            d(Kind::Tab, "Console###drawer-console", "##drawer-row"),
-            d(Kind::Tab, "Console###dock-tab-console", "##dock-strip-1"),
-        ];
-        let items: Vec<_> = drawn.iter().map(|x| item(&x.label, &x.window)).collect();
-        assert_eq!(check(&items, &drawn), Vec::<String>::new());
-        let other = [
-            d(Kind::Tab, "Console###drawer-console", "##drawer-row"),
-            d(Kind::Tab, "Console###dock-tab-problems", "##dock-strip-1"),
-        ];
-        let items: Vec<_> = other.iter().map(|x| item(&x.label, &x.window)).collect();
-        assert_eq!(check(&items, &other).len(), 1, "a different panel by the same name is still found");
-    }
 }

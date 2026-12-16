@@ -52,8 +52,13 @@ impl<'a, M: Memory> View<'a, M> {
     ///   docs/formats/tags/structure-bsp.md): the guest's pointer, which
     ///   points into the tag and so is always resident (`0x0012de7b`
     ///   returns true at once for it);
+    /// - a wide structure's owner the store holds with no section
+    ///   ([`Store::absent`]): `None`;
     /// - otherwise `None`, the guest's false for a block it cannot have.
     pub fn section(&self, info: u32) -> Result<Option<u32>, GuestFault> {
+        if self.store.absent(info) {
+            return Ok(None);
+        }
         if let Some(token) = self.store.section(info) {
             return Ok(Some(token));
         }

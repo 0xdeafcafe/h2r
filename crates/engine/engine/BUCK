@@ -45,6 +45,7 @@ workspace_library(
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//crates/engine/level-geo:level-geo",
         "//crates/engine/sim-ai:sim-ai",
         "//crates/engine/sim-anim:sim-anim",
         "//crates/engine/sim-collision-bridge:sim-collision-bridge",
@@ -84,6 +85,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/engine/level-geo:level-geo",
         "//crates/engine/sim-ai:sim-ai",
         "//crates/engine/sim-anim:sim-anim",
         "//crates/engine/sim-bridge:sim-bridge",
@@ -105,6 +107,7 @@ workspace_test(
         "//crates/formats/rules:rules",
         "//crates/formats/xbe:xbe",
         "//crates/hooking/guest-layout:guest-layout",
+        "//crates/recompiler/ir:ir",
         "//crates/recompiler/simd:simd",
         "//crates/recompiler/x87:x87",
         "//crates/runtime/lifted:lifted",
@@ -127,6 +130,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/engine/level-geo:level-geo",
         "//crates/engine/sim-ai:sim-ai",
         "//crates/engine/sim-anim:sim-anim",
         "//crates/engine/sim-bridge:sim-bridge",
@@ -148,6 +152,7 @@ workspace_test(
         "//crates/formats/rules:rules",
         "//crates/formats/xbe:xbe",
         "//crates/hooking/guest-layout:guest-layout",
+        "//crates/recompiler/ir:ir",
         "//crates/recompiler/simd:simd",
         "//crates/recompiler/x87:x87",
         "//crates/runtime/lifted:lifted",
@@ -171,6 +176,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/engine/level-geo:level-geo",
         "//crates/engine/sim-ai:sim-ai",
         "//crates/engine/sim-anim:sim-anim",
         "//crates/engine/sim-bridge:sim-bridge",
@@ -192,6 +198,7 @@ workspace_test(
         "//crates/formats/rules:rules",
         "//crates/formats/xbe:xbe",
         "//crates/hooking/guest-layout:guest-layout",
+        "//crates/recompiler/ir:ir",
         "//crates/recompiler/simd:simd",
         "//crates/recompiler/x87:x87",
         "//crates/runtime/lifted:lifted",

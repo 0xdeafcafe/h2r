@@ -705,7 +705,7 @@ fn a_still_casters_tile_is_not_redrawn_and_a_moved_one_is() {
 /// the same plate shades both.
 #[test]
 fn a_cutout_casters_hole_lets_the_light_through() {
-    use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress, CutoutRange};
+    use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress, CutoutMap, CutoutRange};
     use std::sync::Arc;
     let Some(ctx) = test_gpu() else { return };
     let floor = Geometry::ground();
@@ -713,12 +713,15 @@ fn a_cutout_casters_hole_lets_the_light_through() {
     plate.quad([[-2.0, -1.0, 0.5], [2.0, -1.0, 0.5], [2.0, 1.0, 0.5], [-2.0, 1.0, 0.5]], [0.0, 0.0, 1.0]);
     let uvs: Vec<[f32; 2]> = plate.p.iter().map(|p| [(p[0] + 2.0) / 4.0, (p[1] + 1.0) / 2.0]).collect();
     let cutout = Arc::new(Cutout {
-        width: 2,
-        height: 1,
-        alpha: vec![0, 255],
-        transform: [1.0, 1.0, 0.0, 0.0],
-        address: [CutoutAddress::Clamp, CutoutAddress::Clamp],
-        linear: false,
+        map: CutoutMap {
+            width: 2,
+            height: 1,
+            alpha: vec![0, 255],
+            transform: [1.0, 1.0, 0.0, 0.0],
+            address: [CutoutAddress::Clamp, CutoutAddress::Clamp],
+            linear: false,
+        },
+        multiply: None,
         compare: AlphaCompare::Greater,
         reference: 127,
     });
@@ -737,6 +740,22 @@ fn a_cutout_casters_hole_lets_the_light_through() {
     assert_eq!(px(&cut, 24, 28), GREY, "the ground under the hole is lit");
     assert!(px(&cut, 40, 28)[0] <= 3, "the ground under the kept half is shaded: {:?}", px(&cut, 40, 28));
     assert_eq!(px(&cut, 56, 28), GREY, "the ground beside the plate is lit");
+    // Each map passes everywhere on its own. The reversed and shifted
+    // coordinates both land on 160 on the left, so the product fails.
+    let map = CutoutMap {
+        width: 2,
+        height: 1,
+        alpha: vec![255, 160],
+        transform: [-1.0, 1.0, 1.0, 0.0],
+        address: [CutoutAddress::Repeat; 2],
+        linear: true,
+    };
+    let other = CutoutMap { transform: [1.0, 1.0, 0.5, 0.0], ..map.clone() };
+    let product = Arc::new(Cutout { map, multiply: Some(other), compare: AlphaCompare::Greater, reference: 127 });
+    let runs = [CutoutRange { first: 0, count: plate.i.len() as u32, cutout: product }];
+    let both = draw(&plate.mesh(&ctx).with_cutouts(&ctx.device, &uvs, &runs).unwrap());
+    assert_eq!(px(&both, 24, 28), GREY, "the product lets light through");
+    assert!(px(&both, 40, 28)[0] <= 3, "the two opaque texels cast a shadow");
     let solid = draw(&solid_mesh);
     assert!(px(&solid, 24, 28)[0] <= 3, "drawn solid, the hole shades: {:?}", px(&solid, 24, 28));
     assert!(px(&solid, 40, 28)[0] <= 3, "drawn solid, the rest shades: {:?}", px(&solid, 40, 28));

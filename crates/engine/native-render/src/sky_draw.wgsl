@@ -17,13 +17,13 @@ struct SkyBlock {
     forward: vec4f,
     proj: vec4f,     // xs, ys, dx, dy
     rect: vec4f,     // the view's rectangle in the scene's texels: x, y, w, h
-    sky_depth: vec4f, // x: a stored depth from which a pixel is sky
+    sky_depth: vec4f, // x: a stored depth from which a pixel is sky, yzw: horizon tint floor
     // The painted sky's tint (atmosphere::SkyTint, sky_draw.rs SkyBlock::sky):
     sky_zenith: vec4f,             // rgb the zenith's
     sky_toward: array<vec4f, 3>,   // rgb the horizon's rows towards the sun, at TINT_Z; [0].w 1 when the sky has a stars part, [1].w the star cut (0 with none)
     sky_away: array<vec4f, 3>,     // rgb the same away from it
     sky_glow: vec4f,               // rgb round the sun
-    sky_floor: vec4f,              // rgb the night's floor; w 1 when the tint is drawn
+    sky_floor: vec4f,              // rgb the night's floor overhead; w 1 when the tint is drawn
     sky_sun: vec4f,                // xyz towards the sun; w the repaint's share
     sky_disc: vec4f,               // rgb the sun's disc at its core; w its radius, radians
     // The 3D sky's bodies (sky_bodies::rows): [0] w the count (x the noon
@@ -188,7 +188,9 @@ fn sky_tint(d: vec3f) -> vec3f {
         colour = t / l;
     }
     let k = clamp(block.sky_sun.w, 0.0, 1.0);
-    return max(mix(vec3f(1.0), colour, k) * l, block.sky_floor.rgb);
+    // Keep the painted detail. The floor limits the multiplier, not the pixel.
+    let lower = mix(block.sky_depth.yzw, block.sky_floor.rgb, smoothstep(0.0, 1.0, z));
+    return max(mix(vec3f(1.0), colour, k) * l, lower);
 }
 
 // The painted dome's multiplier (sky_compose::dome_k): the tint by day and
@@ -339,7 +341,8 @@ fn fs_sun_disc(@builtin(position) frag: vec4f) -> @location(0) vec4f {
         + block.up.xyz * ((ndc.y + block.proj.w) / block.proj.y);
     let d = normalize(ray);
     let radius = block.sky_disc.w;
-    let x2 = 2.0 * (1.0 - dot(d, block.sky_sun.xyz)) / (radius * radius);
+    // Kept off below 0: a unit d at the sun rounds its dot past 1.
+    let x2 = max(2.0 * (1.0 - dot(d, block.sky_sun.xyz)) / (radius * radius), 0.0);
     if x2 >= 1.0 {
         return vec4f(0.0);
     }

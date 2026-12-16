@@ -21,7 +21,7 @@ use snapshot::codec::{Reader, Writer};
 use snapshot::{Codec, Snapshot, SnapshotWriter, Tag};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
-use vfs::{FileReference, SavedFile, VfsState};
+use vfs::{FileReference, SavedFile, SavedView, VfsState};
 
 pub use snapshot::Error as CodecError;
 
@@ -32,7 +32,8 @@ pub const MACHINE: Tag = Tag::new("machine");
 /// contents.
 /// 4: a file open for writing past `vfs::MAX_CARRIED_BYTES` carries a
 /// reference (length, write generation, fingerprint) instead.
-const KCORE_VERSION: u32 = 4;
+/// 5: the VFS carries its slot views (`vfs::SavedView`).
+pub const KCORE_VERSION: u32 = 5;
 const MACHINE_VERSION: u32 = 1;
 
 #[derive(Debug, thiserror::Error)]
@@ -294,10 +295,20 @@ persist_struct!(FileReference {
     length,
     fingerprint,
 });
+persist_struct!(SavedView {
+    device,
+    path,
+    source_device,
+    source_path,
+    identity,
+    capacity,
+    header,
+});
 persist_struct!(VfsState {
     next_handle,
     handles,
     objects,
+    views,
 });
 
 impl Persist for Value {

@@ -2,16 +2,18 @@
 //! that opens and closes them (docs/apps/studio/agent-api/agent-api.md,
 //! "Dialogs"). The window's buttons and `shell.dialog` run the same
 //! switches, so an agent sees what a click sees. A dialog whose state the
-//! app holds (New map, New asset, Generate lightmaps, Imports, New tag) is
-//! switched here at once; a popup only the window draws (the Scenarios
-//! picker, Open package) is queued for its next frame, and the window
-//! reports what it shows.
+//! app holds (New map, Imports, New tag) is switched here at once; a popup
+//! only the window draws (the Scenarios picker, Open package, About) is
+//! queued for its next frame, and the window reports what it shows. A tool
+//! (New picture, Make, the image editor, the model editor, History, Clouds,
+//! the keyboard shortcuts) is a page, not a dialog: its id opens and closes
+//! its tab ([`App::open_tool_page`]).
 
 use serde_json::{Value, json};
 use starter_map::Kind;
 
 use super::App;
-use super::assets::{NewTagDraft, NewTagScope};
+use super::assets::NewTagScope;
 
 /// One dialog an agent can open and close.
 pub struct DialogInfo {
@@ -26,16 +28,24 @@ pub struct DialogInfo {
 pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "play-setup", label: "Play setup", about: "Choose the level's sandbox and starting loadout", window: false },
     DialogInfo { id: "command-bar", label: "Command bar", about: "Search commands and destinations without running a result", window: false },
-    DialogInfo { id: "new-map", label: "New map", about: "Name a map, pick a starter and build it", window: false },
-    DialogInfo { id: "new-asset", label: "New asset", about: "Make a picture with Codex and keep it in a package", window: false },
-    DialogInfo { id: "lightmaps", label: "Lightmaps", about: "Each BSP's lightmap, the shading views and Bake", window: false },
-    DialogInfo { id: "imports", label: "Imports", about: "Halo 1 and 3 conversions: state, failures and gaps", window: false },
+    DialogInfo { id: "new-map", label: "New scenario", about: "Name a scenario, pick a starter and build it", window: false },
+    DialogInfo { id: "new-asset", label: "New asset", about: "The New picture page: make a picture with Codex and keep it in a package", window: false },
+    DialogInfo { id: "imports", label: "Imports", about: "The Imports page: Halo 1, Halo 3 and Campaign Evolved conversions, failures and gaps", window: false },
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
+    // The tools: each opens its page of the strip (docs/apps/studio/frame.md, "Tool pages").
+    DialogInfo { id: "make", label: "Make", about: "The Make page: each kind's Classic and AI makers", window: false },
+    DialogInfo { id: "image-editor", label: "Image editor", about: "The image editor page, on the bitmap slot last picked", window: false },
+    DialogInfo { id: "model-editor", label: "Model editor", about: "The model editor page, on the model section in edit mode", window: false },
+    DialogInfo { id: "history", label: "History", about: "The History page: the project's commits, branches and restores", window: false },
+    DialogInfo { id: "clouds", label: "Clouds", about: "The Clouds editor page", window: false },
+    DialogInfo { id: "shortcuts", label: "Keyboard shortcuts", about: "The keyboard shortcuts page", window: false },
+    DialogInfo { id: "generate-lightmaps", label: "Generate lightmaps", about: "The Generate lightmaps page: bake maps one after another and follow the queue", window: false },
     DialogInfo { id: "scenarios", label: "Scenarios", about: "The picker that opens a scenario", window: true },
-    DialogInfo { id: "open-package", label: "Open package", about: "The packages made for the open scenario", window: true },
+    DialogInfo { id: "open-package", label: "Open package", about: "A local package, or one made for the open scenario", window: true },
+    DialogInfo { id: "about", label: concat!("About ", crate::product!()), about: "ick's mark, the version, the credits and the .ASS Error photo", window: true },
 ];
 
-/// The New map dialog's fields.
+/// The New scenario dialog's fields.
 #[derive(Clone, Debug)]
 pub struct NewMapForm {
     pub title: String,
@@ -58,8 +68,11 @@ impl Default for NewMapForm {
 pub struct Dialogs {
     /// Initial text and whether to restrict the bar to destinations.
     pub command_query: Option<(String, bool)>,
+    /// The bar was opened from the Agent panel (mode `agent`): its Ask
+    /// row comes first, so Enter sends the text to the agent.
+    pub command_agent: bool,
     pub new_map: Option<NewMapForm>,
-    /// The build running was asked for by the dialog (or File > New map):
+    /// The build running was asked for by the dialog (or File > New scenario):
     /// the new map opens in block-out ([`App::land_new_map`]).
     pub land: bool,
     /// Popups the window draws: `(id, open)`, in the order asked.
@@ -119,10 +132,9 @@ impl App {
     pub fn dialog_open(&self, id: &str) -> bool {
         match id {
             "new-map" => self.dialogs.new_map.is_some(),
-            "new-asset" => self.new_asset.form.open,
-            "lightmaps" => self.lightmaps_view.open,
             "imports" => self.imports_visible(),
             "new-tag" => self.edits.new_tag.is_some(),
+            _ if tool_page(id).is_some() => tool_page(id).is_some_and(|page| self.link_page_open(page)),
             _ => self.dialogs.wanted(id).unwrap_or_else(|| self.dialogs.shown.contains(&id)),
         }
     }
@@ -138,6 +150,13 @@ impl App {
     /// Opens or closes dialog `id` (`shell.dialog`). `fields` presets the
     /// New map dialog (`name`, `kind`, `starter`). `window` is whether a
     /// Studio window draws. The dialog's id is answered.
+    /// The Agent panel's row: the command bar, empty, its Ask row first.
+    pub fn open_bar_for_agent(&mut self) {
+        self.dialogs.command_query = Some((String::new(), false));
+        self.dialogs.command_agent = true;
+        self.dialogs.queue("command-bar", true);
+    }
+
     pub fn dialog_set(&mut self, id: &str, open: bool, fields: &Value, window: bool) -> Result<&'static str, DialogError> {
         let info = DIALOGS.iter().find(|d| d.id == id || d.label.eq_ignore_ascii_case(id)).ok_or_else(|| {
             let ids: Vec<&str> = DIALOGS.iter().map(|d| d.id).collect();
@@ -147,7 +166,7 @@ impl App {
             return Err(DialogError::Invalid(format!("the {} dialog takes no fields", info.label)));
         }
         if info.window && !window {
-            return Err(DialogError::Refused(format!("{} is drawn by the Studio window", info.label)));
+            return Err(DialogError::Refused(format!("{} is drawn by the ick window", info.label)));
         }
         match (info.id, open) {
             ("play-setup", true) if self.session.map_name().is_none() => {
@@ -156,18 +175,21 @@ impl App {
             ("command-bar", _) => {
                 let mut query = String::new();
                 let mut destinations = false;
+                let mut agent = false;
                 if !fields.is_null() {
                     let object = fields.as_object().ok_or_else(|| DialogError::Invalid("command-bar fields must be an object".into()))?;
                     for (key, value) in object {
                         match (key.as_str(), value.as_str()) {
                             ("query", Some(q)) if !q.contains('\0') => query = q.to_owned(),
                             ("mode", Some("open")) => destinations = true,
+                            ("mode", Some("agent")) => agent = true,
                             ("mode", Some("all")) => {}
-                            _ => return Err(DialogError::Invalid("command-bar accepts a text query and mode all or open".into())),
+                            _ => return Err(DialogError::Invalid("command-bar accepts a text query and mode all, open or agent".into())),
                         }
                     }
                 }
                 self.dialogs.command_query = open.then_some((query, destinations));
+                self.dialogs.command_agent = open && agent;
                 self.dialogs.queue(info.id, open);
             }
             ("new-map", true) => {
@@ -177,25 +199,27 @@ impl App {
                 self.dialogs.new_map = Some(form);
             }
             ("new-map", false) => self.dialogs.new_map = None,
-            ("new-asset", _) => self.new_asset.form.open = open,
-            ("lightmaps", _) => self.lightmaps_view.open = open,
             ("imports", _) => self.imports_show(open, None),
-            ("new-tag", true) => {
-                self.edits.new_tag.get_or_insert(NewTagDraft {
-                    scope: NewTagScope::Repository,
-                    group: map::FourCC(*b"ligh"),
-                    path: String::new(),
-                    package: String::new(),
-                    destination: Default::default(),
-                    query: String::new(),
-                    checked: None,
-                });
+            (id, open) if tool_page(id).is_some() => match tool_page(id) {
+                Some(page) if open => self.open_tool_page(page),
+                Some(page) => self.close_tool_page(page),
+                None => {}
+            },
+            // The one New tag flow, prefilled from the page in front.
+            ("new-tag", true) if self.edits.new_tag.is_none() => {
+                self.open_new_tag(NewTagScope::Repository, self.new_tag_context());
             }
-            ("new-tag", false) => self.edits.new_tag = None,
+            ("new-tag", true) => {}
+            ("new-tag", false) => self.cancel_new_tag(),
             (_, open) => self.dialogs.queue(info.id, open),
         }
         Ok(info.id)
     }
+}
+
+/// The tool page dialog `id` opens, if it is a tool's.
+fn tool_page(id: &str) -> Option<super::shell::LinkPage> {
+    super::shell::LinkPage::from_key(id).filter(|p| p.is_tool())
 }
 
 /// `name`, `kind` and `starter` of a `shell.dialog {id: "new-map"}`.
@@ -215,7 +239,7 @@ fn preset_new_map(form: &mut NewMapForm, fields: &Value) -> Result<(), DialogErr
                     .find(|name| *name == text)
                     .ok_or_else(|| DialogError::Invalid(format!("no starter {text:?} (map.templates lists them)")))?;
             }
-            other => return Err(DialogError::Invalid(format!("the New map dialog takes name, kind and starter, not {other}"))),
+            other => return Err(DialogError::Invalid(format!("the New scenario dialog takes name, kind and starter, not {other}"))),
         }
     }
     Ok(())
@@ -233,7 +257,7 @@ mod tests {
         let form = app.dialogs.new_map.clone().unwrap();
         assert_eq!((form.title.as_str(), form.template, form.kind), ("Hill", "empty", Kind::Campaign));
         assert!(app.dialog_open("new-map"));
-        app.dialog_set("New map", false, &Value::Null, false).ok().unwrap();
+        app.dialog_set("New scenario", false, &Value::Null, false).ok().unwrap();
         assert!(!app.dialog_open("new-map"));
     }
 
@@ -260,7 +284,7 @@ mod tests {
     #[test]
     fn the_state_dialogs_switch_their_own_flags() {
         let mut app = App::new();
-        for id in ["new-asset", "lightmaps", "imports", "new-tag"] {
+        for id in ["new-asset", "imports", "new-tag"] {
             app.dialog_set(id, true, &Value::Null, false).ok().unwrap();
             assert!(app.dialog_open(id), "{id}");
             app.dialog_set(id, false, &Value::Null, false).ok().unwrap();

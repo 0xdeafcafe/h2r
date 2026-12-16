@@ -260,6 +260,7 @@ pub(crate) fn collect(
     }
     let mut marks = Marks::default();
     super::cinematics::world(app, &mut marks);
+    super::camera_track::world(app, &mut marks);
     super::decals::world(app, &mut marks);
     super::readiness::world(app, &mut marks);
     super::spots_overlay::world(app, &mut marks);

@@ -2,7 +2,8 @@
 //! mission thread can still dispatch the dam before this thread finishes.
 use super::*;
 
-/// Brute Ambush entrance, objective gates and Transition B continuation.
+/// The `enc_brute_ambush` encounter: its entrance, five volume gates and
+/// the transition to the dam.
 #[derive(Debug)]
 pub struct Ambush {
     /// Insertion seven in mission_jungle, independent of Path B's control.

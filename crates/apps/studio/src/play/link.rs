@@ -2,7 +2,8 @@
 //! the UI never waits on the game.
 //!
 //! The thread connects (retrying while a launched game starts), then runs
-//! the calls it is sent in order and, when idle, polls `session.status`.
+//! the calls it is sent in order and polls `session.status` every
+//! [`POLL`], between calls when they queue.
 //! The binary mirror has its own connection. Control replies come back as
 //! [`Event`]s that the UI drains once a frame ([`Link::drain`]).
 
@@ -18,6 +19,21 @@ use super::{presence::PlayerMove, stream::Stream};
 
 #[cfg(unix)]
 mod lab;
+
+/// The relay child a lab connection (`lab://HOST/ID`) runs through. Dropping
+/// it ends the connection.
+#[cfg(unix)]
+pub(crate) struct LabHold(#[allow(dead_code)] lab::Relay);
+
+/// Connects to a lab endpoint through the `h2-lab studio` relay, for a reader
+/// outside the link (the Director's own connection).
+#[cfg(unix)]
+pub(crate) fn lab_client(
+    ep: &Endpoint,
+    timeout: Duration,
+) -> Result<(agent_proto::Client, LabHold), String> {
+    lab::connect(ep, timeout).map(|(client, relay)| (client, LabHold(relay)))
+}
 mod object;
 pub(super) use object::ObjectDispatch;
 
@@ -55,7 +71,7 @@ pub enum Purpose {
     Subject(u64),
     Control(&'static str),
     /// The Spartan read before an unmount (`play::figure`).
-    Figure(super::figure::Then),
+    Figure(u64),
     /// The script editor's `rules.reload`.
     Rules,
     /// The Environment tool's `lighting.reload` after a bake (`play::light_reload`).
@@ -64,6 +80,8 @@ pub enum Purpose {
     WaterReload,
     /// The Water tool's `water.state`: the looks the level's water has.
     WaterState,
+    /// The rendered BSP's `sim.bsp.switch` to this index (`play::rendered_bsp`).
+    RenderBsp(u16),
     WaterPick(u64, u64, Option<f32>),
     /// The Shader tab's `render.reload` for one program's override.
     ShaderOverride(u64),
@@ -90,6 +108,8 @@ pub enum Purpose {
     Inspect,
     /// The Environment tool inspector's `sim.lights` and `render.pick` (`play::light_tools`).
     LightTools,
+    /// The World's hover or click `world.pick` (`play::world_pick`), by its serial.
+    WorldPick(u64),
     /// One call of a physics inspector cycle (`play::physics_lab`).
     PhysicsLab(u64),
     /// The film player's `theater.*` calls (`play::film`); the method's
@@ -182,10 +202,33 @@ pub struct Link {
     events: Receiver<Event>,
     stop: Sender<Close>,
     latest: Latest,
+    busy: Busy,
 }
 
 /// Calls where the newest of each kind replaces the one waiting.
 type Latest = Arc<std::sync::Mutex<Vec<Call>>>;
+
+/// The request the link's thread waits in the socket for, and since when.
+/// A game that leaves it unanswered is busy (a level load, a structure
+/// activation), which the World says (docs/apps/studio/game-view.md, "A
+/// slow game is waited for").
+type Busy = Arc<std::sync::Mutex<Option<(String, Instant)>>>;
+
+/// Marks the request `method` in the socket until dropped.
+struct InCall<'a>(&'a Busy);
+
+impl<'a> InCall<'a> {
+    fn enter(busy: &'a Busy, method: &str) -> Self {
+        *busy.lock().unwrap_or_else(|e| e.into_inner()) = Some((method.to_owned(), Instant::now()));
+        InCall(busy)
+    }
+}
+
+impl Drop for InCall<'_> {
+    fn drop(&mut self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
 
 #[derive(Debug, Default)]
 struct Close {
@@ -214,16 +257,29 @@ impl Link {
         let ep = endpoint.clone();
         let latest = Latest::default();
         let slots = Arc::clone(&latest);
+        let busy = Busy::default();
+        let in_call = Arc::clone(&busy);
         let _ = thread::Builder::new()
-            .name("h2-editor-agent".into())
-            .spawn(move || run(ep, options, call_rx, event_tx, stop_rx, slots));
+            .name("h2studio-agent".into())
+            .spawn(move || run(ep, options, call_rx, event_tx, stop_rx, slots, in_call));
         Link {
             endpoint,
             calls,
             events,
             stop,
             latest,
+            busy,
         }
+    }
+
+    /// The request the game has not answered yet and how long it has
+    /// waited, while one is in the socket.
+    pub fn unanswered(&self) -> Option<(String, Duration)> {
+        self.busy
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(|(method, since)| (method.clone(), since.elapsed()))
     }
 
     /// Like [`Link::call`], but the newest call of this `method` and
@@ -352,6 +408,7 @@ fn run(
     events: Sender<Event>,
     stop: Receiver<Close>,
     latest: Latest,
+    busy: Busy,
 ) {
     #[cfg(unix)]
     let mut relay = None;
@@ -381,12 +438,23 @@ fn run(
         error.to_string()
     };
     let _ = c.set_timeout(Some(options.call_timeout));
+    // A line over the game's limit would close the connection mid-write
+    // (`Broken pipe`): such a call fails alone, unsent.
+    c.limit_lines(agent_proto::MAX_REQUEST_LINE);
     let _ = events.send(Event::Connected);
     let mut next_poll = Instant::now();
+    let mut just_polled = false;
     loop {
         let wait = next_poll.saturating_duration_since(Instant::now());
-        match next_work(&stop, || calls.recv_timeout(wait)) {
+        // A due poll goes before the queued calls: a stream of them (the
+        // fill, edit reads, camera moves) must not hold back the status
+        // that makes the World's cut to the level (`world_cut`).
+        // Even a status request slower than POLL must leave a turn for
+        // an already queued command, especially Play.
+        let due = wait.is_zero() && !just_polled;
+        match next_work(&stop, || if due { Err(RecvTimeoutError::Timeout) } else { calls.recv_timeout(wait) }) {
             Work::Call(queued) => {
+                just_polled = false;
                 let checked = queued.check_player();
                 // Reading the exact sample can overlap an unpair. Give its
                 // close request priority again before entering the socket.
@@ -418,6 +486,7 @@ fn run(
                     }
                 };
                 let result = checked.and_then(|()| {
+                    let _in_call = InCall::enter(&busy, &call.method);
                     #[cfg(unix)]
                     if relay.is_some() && call.method == agent_proto_vr::method::VR_CAPTURE {
                         return lab::capture(&mut c, call.params);
@@ -459,8 +528,12 @@ fn run(
                 return;
             }
             Work::Poll => {
+                just_polled = true;
                 next_poll = Instant::now() + options.poll;
-                match c.call(method::STATUS, Value::Null) {
+                match {
+                    let _in_call = InCall::enter(&busy, method::STATUS);
+                    c.call(method::STATUS, Value::Null)
+                } {
                     Ok(status) => {
                         let _ = events.send(Event::Poll(status));
                     }

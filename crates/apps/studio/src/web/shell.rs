@@ -7,7 +7,7 @@
 //!
 //! The document and its methods are `h2_web`'s (`WebDoc`, `api`), the
 //! subset of Studio's tag document the browser has; the panels call the
-//! agent API's functions by their Studio names (`tag.fields`, `tag.set`,
+//! agent API's functions by their Studio names (`tag.data`, `tag.set`,
 //! `tag.elements`, `doc.undo`).
 
 use std::collections::HashMap;
@@ -114,7 +114,7 @@ pub enum Request {
 pub fn too_big(file: &str, held: u64) -> Option<String> {
     (held > MAX_HELD_BYTES).then(|| {
         format!(
-            "{file}: its tags take {} MiB; Studio in the browser holds up to {} MiB of a map (its memory is fixed at 256 MiB).",
+            "{file}: its tags take {} MiB; ick in the browser holds up to {} MiB of a map (its memory is fixed at 256 MiB).",
             held >> 20,
             MAX_HELD_BYTES >> 20
         )
@@ -180,7 +180,7 @@ impl Keys {
         Self {
             maps: key("web-maps", icon::DISC, "Maps"),
             tags: key("web-tags", icon::TREE, "Tags"),
-            fields: key("web-fields", icon::SLIDERS, "Fields"),
+            fields: key("web-fields", icon::SLIDERS, "Tag data"),
             viewport: key("web-viewport", icon::EYE, "Viewport"),
             log: key("web-log", icon::LOG, "Log"),
             gated: key("web-gated", icon::INFO, "Not in the browser"),
@@ -225,10 +225,10 @@ pub struct WebStudio {
     /// ask.
     switch_to: Option<String>,
     open: Option<Opened>,
-    /// The tag the Fields panel shows, and the element in it.
+    /// The tag the Tag data panel shows, and the element in it.
     selected: Option<TagId>,
     element: String,
-    /// The Fields panel's rows (`tag.fields`), until something changes.
+    /// The Tag data panel's rows (`tag.data`), until something changes.
     rows: Option<Result<Vec<Value>, String>>,
     /// Text being typed into a field, by its path.
     edits: HashMap<String, String>,
@@ -275,7 +275,7 @@ impl WebStudio {
         };
         s.say(
             Tone::Info,
-            "Studio in the browser. File > Open disc image or Open game folder, or drop one on the window. \
+            "ick in the browser. File > Open disc image or Open game folder, or drop one on the window. \
              The disc stays on your machine: it is read where it is, a few kilobytes at a time, and nothing is uploaded.",
         );
         s
@@ -363,12 +363,12 @@ impl WebStudio {
         self.open.as_ref().map(|o| o.file.as_str())
     }
 
-    /// The window's title: the map, with a dot while it has edits.
+    /// The window's title: the map, after `* ` while it has edits.
     pub fn title(&self) -> String {
         match &self.open {
-            None => "h2r Studio".to_owned(),
-            Some(o) if o.doc.can_undo() => format!("{} \u{2022} h2r Studio", o.file),
-            Some(o) => format!("{} - h2r Studio", o.file),
+            None => crate::brand::title(None),
+            Some(o) if o.doc.can_undo() => crate::brand::title(Some(&format!("* {}", o.file))),
+            Some(o) => crate::brand::title(Some(&o.file)),
         }
     }
 
@@ -504,35 +504,31 @@ impl WebStudio {
         };
         let open = self.open.is_some();
         if let Some(_m) = ui.begin_menu("File") {
-            if ui.menu_item_with_shortcut(format!("{} Open disc image...", icon::DISC), "Ctrl+O") {
+            if theme::MenuEntry::new("Open disc image...").icon(icon::DISC).key("Ctrl+O").show(ui) {
                 self.requests.push(Request::PickDisc);
             }
-            if ui.menu_item_with_shortcut(format!("{} Open game folder...", icon::FOLDER_OPEN), "Ctrl+Shift+O") {
+            if theme::MenuEntry::new("Open game folder...").icon(icon::FOLDER_OPEN).key("Ctrl+Shift+O").show(ui) {
                 self.requests.push(Request::PickFolder);
             }
-            if ui.menu_item("Open map files...") {
+            if theme::MenuEntry::new("Open map files...").icon(icon::MAP).show(ui) {
                 self.requests.push(Request::PickMap);
             }
             if let Some(name) = self.remembered.clone()
-                && ui.menu_item(format!("Continue with {name}"))
+                && theme::MenuEntry::new(&format!("Continue with {name}")).show(ui)
             {
                 self.requests.push(Request::ContinueLast);
             }
             ui.separator();
-            if ui.menu_item_enabled_selected_with_shortcut(
-                format!("{} Save patched copy", icon::SAVE),
-                "Ctrl+S",
-                false,
-                open,
-            ) {
+            let no_map = (!open).then_some("Open a map first");
+            if theme::menu_item(ui, format!("{} Save patched copy", icon::SAVE), Some("Ctrl+S"), false, no_map) {
                 self.save();
             }
-            if ui.menu_item_enabled_selected_no_shortcut("Close map", false, open) {
+            if theme::menu_item(ui, "Close map", None, false, no_map) {
                 self.close();
             }
             gated_item(ui, "Open package or project...", "Packages and projects");
             ui.separator();
-            if ui.menu_item("Back to h2r") {
+            if theme::MenuEntry::new("Back to h2r").show(ui) {
                 self.requests.push(Request::Navigate("../".to_owned()));
             }
         }
@@ -541,16 +537,10 @@ impl WebStudio {
                 .open
                 .as_ref()
                 .map_or((false, false), |o| (o.doc.can_undo(), o.doc.can_redo()));
-            if ui.menu_item_enabled_selected_with_shortcut(format!("{} Undo", icon::UNDO), "Ctrl+Z", false, can_undo)
-            {
+            if theme::menu_item(ui, format!("{} Undo", icon::UNDO), Some("Ctrl+Z"), false, (!can_undo).then_some("Nothing to undo")) {
                 self.undo();
             }
-            if ui.menu_item_enabled_selected_with_shortcut(
-                format!("{} Redo", icon::REDO),
-                "Ctrl+Shift+Z",
-                false,
-                can_redo,
-            ) {
+            if theme::menu_item(ui, format!("{} Redo", icon::REDO), Some("Ctrl+Shift+Z"), false, (!can_redo).then_some("Nothing to redo")) {
                 self.redo();
             }
         }
@@ -559,28 +549,28 @@ impl WebStudio {
             for (label, flag) in [
                 ("Maps", &mut s.maps),
                 ("Tags", &mut s.tags),
-                ("Fields", &mut s.fields),
+                ("Tag data", &mut s.fields),
                 ("Viewport", &mut s.viewport),
                 ("Log", &mut s.log),
                 ("Not in the browser", &mut s.gated),
             ] {
-                if ui.menu_item_enabled_selected_no_shortcut(label, *flag, true) {
+                if theme::MenuEntry::new(label).checked(*flag).show(ui) {
                     *flag = !*flag;
                 }
             }
             ui.separator();
-            if ui.menu_item_enabled_selected_no_shortcut("Unnamed fields", self.show_unnamed, true) {
+            if theme::MenuEntry::new("Unnamed fields").checked(self.show_unnamed).show(ui) {
                 self.show_unnamed = !self.show_unnamed;
                 self.changed();
             }
             ui.separator();
-            if ui.menu_item("Reset layout") {
+            if theme::MenuEntry::new("Reset layout").icon(icon::LAYERS).show(ui) {
                 self.shown = Shown { maps: true, tags: true, fields: true, viewport: true, log: true, gated: true };
                 self.apply = DockLayoutApply::Replace;
             }
         }
         if let Some(_m) = ui.begin_menu("Tools") {
-            ui.menu_item_enabled_selected_no_shortcut(format!("{} Tags", icon::BOX), true, true);
+            theme::MenuEntry::new("Tags").icon(icon::BOX).checked(true).show(ui);
             ui.separator();
             gated_item(ui, &format!("{} Scenario", icon::MAP), "Scenario viewport");
             gated_item(ui, "HUD", "HUD editor");
@@ -592,7 +582,7 @@ impl WebStudio {
             gated_item(ui, "Console", "Console");
         }
         if let Some(_m) = ui.begin_menu("Help") {
-            if ui.menu_item("What is not in the browser") {
+            if theme::MenuEntry::new("What is not in the browser").icon(icon::INFO).show(ui) {
                 self.shown.gated = true;
             }
             ui.text_disabled("Your disc stays on your machine; nothing is uploaded.");
@@ -807,10 +797,11 @@ impl WebStudio {
 
 /// A menu item for a part the browser leaves out: greyed, with why.
 fn gated_item(ui: &Ui, label: &str, name: &str) {
-    ui.menu_item_enabled_selected_no_shortcut(label, false, false);
-    if let Some(g) = gated::find(name) {
-        ui.set_item_tooltip(format!("Not in the browser: {}", g.why));
-    }
+    let why = match gated::find(name) {
+        Some(g) => format!("Not in the browser: {}", g.why),
+        None => "Not in the browser".to_owned(),
+    };
+    theme::menu_item(ui, label, None, false, Some(&why));
 }
 
 /// A folder of the tag tree: its subfolders, then its tags.
@@ -946,7 +937,7 @@ fn value_cell(ui: &Ui, row: &Value, edits: &mut HashMap<String, String>, actions
     }
     if let Some(choices) = row["choices"].as_array() {
         let current = show(value);
-        if let Some(_combo) = theme::combo(ui, "##enum", &current.as_str(), ui.content_region_avail()[0]) {
+        if let Some(_combo) = theme::combo(ui, "##enum", current.as_str(), ui.content_region_avail()[0]) {
             for c in choices {
                 let name = c["name"].as_str().unwrap_or_default();
                 if ui.selectable_config(name).selected(name == current).build() && name != current {
@@ -966,7 +957,7 @@ fn value_cell(ui: &Ui, row: &Value, edits: &mut HashMap<String, String>, actions
             for b in bits {
                 let name = b["name"].as_str().unwrap_or_default();
                 let mut on = set.iter().any(|s| s == name);
-                if theme::checkbox(ui, &name, &mut on) {
+                if theme::checkbox(ui, name, &mut on) {
                     let mut next: Vec<Value> =
                         set.iter().filter(|s| s.as_str() != name).map(|s| Value::String(s.clone())).collect();
                     if on {
@@ -1014,7 +1005,7 @@ fn viewport_panel(ui: &Ui) {
 
 /// Every part the browser build leaves out, and what stands in for it.
 fn gated_panel(ui: &Ui) {
-    ui.text_wrapped("Studio in the browser is the native editor's shell, its tag tree and its tag fields. These parts stay in h2-editor for now:");
+    ui.text_wrapped("ick in the browser is the native editor's shell, its tag tree and its tag fields. These parts stay in h2studio for now:");
     ui.spacing();
     let flags = TableFlags::BORDERS_INNER_V | TableFlags::ROW_BG | TableFlags::RESIZABLE;
     let Some(_t) = ui.begin_table_with_flags("##gated", 2, flags) else {

@@ -76,6 +76,16 @@
 #[cfg(test)]
 tag_defs_data::install_for_tests!();
 
+/// The games this crate's tests resolve sandbox words, store folders and
+/// campaign levels through (`game_registry`), registered as the composition
+/// roots register them (`boot::register_level_build`). Idempotent.
+#[cfg(test)]
+pub(crate) fn register_games() {
+    h2_game::register();
+    h1_game::register();
+    h3_game::register();
+}
+
 mod animation;
 pub mod assets;
 pub mod base;
@@ -112,6 +122,7 @@ mod modes;
 mod onto;
 pub mod h2pkg;
 pub mod patches;
+pub mod journal;
 pub mod pixels;
 pub mod reach;
 pub mod pogo_kit;
@@ -123,6 +134,7 @@ pub mod material_look;
 pub mod lightmap;
 pub mod water;
 pub mod sky_preset;
+pub mod cinematic;
 pub mod project;
 pub mod project_build;
 mod recipe;
@@ -130,8 +142,11 @@ pub mod facets;
 pub mod sandbox;
 pub mod sandbox_globals;
 mod sandbox_health;
+mod sandbox_reticle;
 mod sandbox_zoom_hud;
-mod sandbox_health_strip;
+mod sandbox_health_band;
+mod sandbox_health_meter;
+mod sandbox_weapon_icon;
 pub mod sandbox_source;
 pub mod level_sandbox;
 mod rewrite;
@@ -147,6 +162,8 @@ mod unpin;
 
 #[cfg(test)]
 mod cache_tests;
+#[cfg(test)]
+mod journal_tests;
 #[cfg(test)]
 mod convert_tests;
 #[cfg(test)]
@@ -182,15 +199,25 @@ mod recipe_tests;
 #[cfg(test)]
 mod sandbox_health_tests;
 #[cfg(test)]
-mod sandbox_health_strip_tests;
+mod sandbox_reticle_tests;
+#[cfg(test)]
+mod sandbox_health_meter_tests;
 #[cfg(test)]
 mod sandbox_tests;
+#[cfg(test)]
+mod sandbox_evolved_installed_tests;
 #[cfg(test)]
 mod sandbox_weapon_hud_tests;
 #[cfg(test)]
 mod sandbox_zoom_hud_tests;
 #[cfg(test)]
+mod sandbox_weapon_icon_tests;
+#[cfg(test)]
 mod sandbox_vehicle_prompts_tests;
+#[cfg(test)]
+mod sandbox_vehicle_drive_tests;
+#[cfg(test)]
+mod sandbox_dual_wield_tests;
 #[cfg(test)]
 mod sandbox_unit_hud_tests;
 #[cfg(test)]
@@ -221,13 +248,13 @@ pub use convert::{
     STAMPS_DIR, Skipped, Stamp, Unit, UnitFailed, convert, inputs_off, pending, stamp_path, unit_key,
 };
 pub use delta::{image, unimage};
-pub use edit::{BlockLine, Op, SetLine, TagEdit, edits_text, parse_edits};
+pub use edit::{BlockLine, Op, SetLine, TagEdit, edits_text, hex_bytes, hex_text, parse_edits};
 pub use firefight_sets::sets as wave_sets;
 pub use game::{
     CACHE_DIR, Entry, GameSet, Listed, LoosePackage, Off, Origin, PACKAGES_DIR, baked, loose,
     read_loose,
 };
-pub use ground::{GroundFile, GroundLabel, LabelName, Side};
+pub use ground::{GroundFile, GroundLabel, GroundMode, LabelName, Side};
 pub use hash::tag_hash;
 pub use hud::huds;
 pub use map_variants::{MapVariant, map_variants, read as read_map_variant, stem_of_source as map_variant_stem};

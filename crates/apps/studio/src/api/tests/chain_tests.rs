@@ -29,19 +29,19 @@ fn the_chain_starts_at_here_and_grows_one_hop_at_a_time() {
     let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": RIFLE}));
     assert_eq!((v["hopped"].clone(), v["cursor"].clone()), (json!(true), json!(0)));
     assert_eq!(v["link"]["chip"]["mark"], "T");
-    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "lens": "bytes", "selection": "image/0", "follow": true}));
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "tab": "bytes", "selection": "image/0", "follow": true}));
 
     let v = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
     assert_eq!(v["links"].as_array().unwrap().len(), 2);
     assert_eq!(v["cursor"], 1);
     assert_eq!(v["bench"]["address"], PIXELS);
-    assert_eq!(v["bench"]["lens"], "bytes");
+    assert_eq!(v["bench"]["tab"], "bytes");
     assert_eq!(v["bench"]["chip"]["text"], "[B] pixels > Pixels  3 maps  disc  changed by: none");
     assert_eq!(v["bench"]["edit_strip"]["of"], 3);
     assert_eq!((v["can_back"].clone(), v["can_forward"].clone()), (json!(true), json!(false)));
 
     // The same address again updates the bench and adds no link.
-    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "lens": "fields", "follow": true}));
+    let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "tab": "data", "follow": true}));
     assert_eq!((v["hopped"].clone(), v["cursor"].clone()), (json!(false), json!(1)));
 
     // Refusals: not in the tree, no such lens, a lens a tag-less node lacks.
@@ -50,11 +50,11 @@ fn the_chain_starts_at_here_and_grows_one_hop_at_a_time() {
         code::REFUSED
     );
     assert_eq!(
-        code_of(api.call(&mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "lens": "x"}))),
+        code_of(api.call(&mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "tab": "x"}))),
         code::INVALID_PARAMS
     );
     assert_eq!(
-        code_of(api.call(&mut app, m::CHAIN_OPEN, json!({"address": "map:alpha", "lens": "bytes"}))),
+        code_of(api.call(&mut app, m::CHAIN_OPEN, json!({"address": "map:alpha", "tab": "bytes"}))),
         code::INVALID_PARAMS
     );
 }
@@ -71,22 +71,22 @@ fn chain_open_takes_each_kind_of_address_with_its_type_and_lens() {
         ("screen:my-hud/lobby", "primary", "U", "Screen"),
         ("pkg:my-hud", "primary", "K", "Packages"),
         ("map:alpha", "light", "L", "World"),
-        (PIXELS, "patches", "B", "Pixels"),
-        (RIFLE, "fields", "T", "Fields"),
+        (PIXELS, "changes", "B", "Pixels"),
+        (RIFLE, "data", "T", "Tag data"),
     ] {
-        let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": address, "lens": lens}));
+        let v = call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": address, "tab": lens}));
         assert_eq!(v["link"]["chip"]["mark"], mark, "{address}");
         assert_eq!(v["link"]["chip"]["destination"], destination, "{address}");
         let g = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
-        assert_eq!((g["bench"]["address"].clone(), g["bench"]["lens"].clone()), (json!(address), json!(lens)));
+        assert_eq!((g["bench"]["address"].clone(), g["bench"]["tab"].clone()), (json!(address), json!(lens)));
     }
     // A lens of another type is refused, naming the type's own.
     assert_eq!(
-        code_of(api.call(&mut app, m::CHAIN_OPEN, json!({"address": "hud:my-hud/trooper", "lens": "mouth"}))),
+        code_of(api.call(&mut app, m::CHAIN_OPEN, json!({"address": "hud:my-hud/trooper", "tab": "mouth"}))),
         code::INVALID_PARAMS
     );
     assert_eq!(
-        code_of(api.call(&mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "lens": "rig"}))),
+        code_of(api.call(&mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "tab": "rig"}))),
         code::INVALID_PARAMS
     );
 }
@@ -95,13 +95,13 @@ fn chain_open_takes_each_kind_of_address_with_its_type_and_lens() {
 fn back_restores_the_link_as_it_was_left_and_forward_returns() {
     let t = GraphTemp::new("chain-back");
     let (mut app, mut api) = ready(&t);
-    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": RIFLE, "lens": "fields", "selection": "magazine"}));
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": RIFLE, "tab": "data", "selection": "magazine"}));
     call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "follow": true}));
 
     let v = call(&mut api, &mut app, m::CHAIN_BACK, json!({}));
     assert_eq!(v["cursor"], 0);
     assert_eq!(v["bench"]["address"], RIFLE);
-    assert_eq!((v["bench"]["lens"].clone(), v["bench"]["selection"].clone()), (json!("fields"), json!("magazine")));
+    assert_eq!((v["bench"]["tab"].clone(), v["bench"]["selection"].clone()), (json!("data"), json!("magazine")));
     // Nothing closed.
     let g = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
     assert_eq!(g["links"].as_array().unwrap().len(), 2);
@@ -253,12 +253,13 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
     let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"home": "map"}));
     assert_eq!((v["home"].clone(), v["level_tab"].clone()), (json!("map"), json!("tags")));
     assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"home": "library"}))), code::INVALID_PARAMS);
-    for drawer in ["console", "problems", "jobs", "patches", "imports"] {
+    for drawer in ["console", "problems", "jobs", "patches", "review"] {
         app.frame.home = true;
         assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": drawer}))["drawer"], drawer);
         assert!(!app.frame.home);
     }
-    for gone in ["library", "map-tags", "generate"] {
+    // Imports is a page of the strip (imports.view), not a drawer tab.
+    for gone in ["library", "map-tags", "generate", "imports"] {
         assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"drawer": gone}))), code::INVALID_PARAMS, "{gone}");
     }
     call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": "", "level_tab": "cinematics"}));

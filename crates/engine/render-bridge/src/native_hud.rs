@@ -4,6 +4,7 @@
 //! walk keeps the game's order, state setup and layout callbacks.
 
 pub mod charge;
+pub mod damage_glow;
 pub mod definitions;
 pub mod fade;
 pub mod grenades;
@@ -208,6 +209,12 @@ pub trait Host: Send + Sync {
         false
     }
 
+    /// A full-frame HUD piece Rust made (the directional damage glow,
+    /// [`damage_glow`]): true when the host placed it on the HUD pass.
+    fn hud_piece(&self, _mem: &mut dyn GuestMemory, _piece: frame_scene::Overlay) -> bool {
+        false
+    }
+
     fn inline_ui_quad(&self, _mem: &mut dyn GuestMemory, _primitive: u32, _bytes: Vec<u8>) -> bool {
         false
     }
@@ -246,6 +253,10 @@ pub trait Host: Send + Sync {
     fn ui_custom_widget(&self, _mem: &dyn GuestMemory, _widget: u32) -> bool {
         false
     }
+
+    /// Adjust a plain bitmap widget before batching it with its neighbours.
+    /// The host can keep the guest's placement and fade with a different image.
+    fn ui_bitmap(&self, _mem: &dyn GuestMemory, _widget: u32, _part: &mut frame_scene::Overlay) {}
 
     /// The loaded map's menu font layout and shared overlay glyph pages.
     fn ui_text(&self, _mem: &dyn GuestMemory) -> Option<Box<dyn ui_overlay::UiText>> {
@@ -578,6 +589,15 @@ pub(crate) fn walk_definitions(mem: &mut dyn GuestMemory, record: u32, user: u32
         unimplemented!("hud definitions: {what} did not read for the record at {record:#x}");
     }
     let weapon = host().and_then(|host| host.weapon_hud(user));
+    // The damage glow, under the widgets, for a HUD whose definitions hold
+    // its marker.
+    if let Some(piece) = damage_glow::overlay(&*mem, user, &walks) {
+        let placed = host().is_some_and(|host| host.hud_piece(&mut *mem, piece));
+        damage_glow::placed(user, placed);
+        if !placed {
+            crate::gap::once("hud: the damage glow has no host");
+        }
+    }
     for w in &walks {
         let binding = weapon.filter(|hud| hud.matches(w.datum, w.slot));
         let walked = walk::enter(&*mem, w.datum, user, record, w.slot, binding);

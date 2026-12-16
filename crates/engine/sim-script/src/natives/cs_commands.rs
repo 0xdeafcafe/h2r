@@ -1,6 +1,6 @@
 //! The `cs_` builtins that give the running command script its next command
 //! (`cs_go_to`, `cs_fly_to`, `cs_look`, `cs_face`, `cs_play_line`, ...):
-//! the ones the generator refused (`scripts/hs-gen.py`, "hand-port"), because
+//! the ones the generator refused (`cargo xtask gen hs-gen`, "hand-port"), because
 //! they branch on the script being current, on their arguments, or make
 //! several writes. Each body is read against its evaluator's disassembly
 //! (`h2 disasm`); `a[i]` are the cells `0x209d50` hands back.

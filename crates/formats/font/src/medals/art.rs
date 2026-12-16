@@ -1,8 +1,8 @@
 //! The superbounce medal glyphs' pictures (docs/tools/hud-kit/hud-kit.md, "The
 //! medals"): 24 by 24, ARGB 4444, row-major, top row first. Written by
-//! `scripts/superbounce-medals.py`, but for the part after the marker line
-//! near the end (Incel), which `scripts/live-medals.py --font-art` writes;
-//! each script keeps the other's part. New art is a new file of the same
+//! `cargo xtask gen medals superbounce`, but for the part after the marker line
+//! near the end (Incel), which `cargo xtask gen medals live --font-art` writes;
+//! each generator keeps the other's part. New art is a new file of the same
 //! shape. Do not edit the rows by hand unless the art is meant to change.
 
 /// Width and height of each picture.
@@ -240,7 +240,7 @@ pub const MONSTER_BOUNCE: [u16; 576] = [
     0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000,
 ];
 
-// ---- Live's medals with a glyph: written by scripts/live-medals.py --font-art ----
+// ---- Live's medals with a glyph: written by cargo xtask gen medals live --font-art ----
 
 /// U+E2A7, `Incel!` Incel: a whole game, no teabag given or taken.
 #[rustfmt::skip]

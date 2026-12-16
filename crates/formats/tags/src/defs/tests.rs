@@ -445,11 +445,11 @@ const ATTRS: &str = r#"struct shared 0x8 title="Shared kind" applies=use
   0x4 f32 flat applies=creation
 group test 0x44 title="Test thing" applies=frame
   0x0 struct inner shared
-  0x8 f32 delay unit=seconds label="Wait \"time\""
+  0x8 f32 delay unit=seconds min=0 step=0.5 label="Wait \"time\""
   0xc f32[3] offset axes=x|y|z unit=world_units
-  0x18 i16 level unit=index
+  0x18 i16 level unit=index min=-1
   0x1a i16 spare
-  0x1c u32 percent_full unit=percent
+  0x1c u32 percent_full unit=percent min=0 max=100 step=1
   0x20 f32[2] span axes=lo|hi
   0x28 f32 turn unit=degrees_per_second
   0x2c block parts 0x8 align 4 title=name applies=use
@@ -1292,10 +1292,10 @@ fn the_sidecar_blocks_round_trip_in_a_halo3_tag() {
     assert!(encode_as(matg, key, &r, Region::Metadata, TagFormat::Halo2).is_err());
 }
 
-/// `jpt!`'s Halo 3 extension, `0xc8..0xdc` (Halo 1's follows it).
+/// `jpt!`'s Halo 3 extension, `0xc8..0x114` (Halo 1's follows it).
 #[test]
 fn the_jpt_extension_is_past_every_retail_byte() {
-    check_h3_extension(b"jpt!", 0xc8, 0xe8, ("cutoff_scale", Val::Float(0.75)), ("h3_area_of_effect_spike_radius", Val::Float(0.15)));
+    check_h3_extension(b"jpt!", 0xc8, 0x120, ("cutoff_scale", Val::Float(0.75)), ("h3_area_of_effect_spike_radius", Val::Float(0.15)));
 }
 
 /// `jpt!` has Halo 1's and Halo 3's extensions side by side: a Halo 1 tag
@@ -1306,15 +1306,15 @@ fn the_jpt_extension_is_past_every_retail_byte() {
 #[test]
 fn jpt_extensions_are_per_format() {
     let def = Defs::builtin().group(FourCC(*b"jpt!")).unwrap();
-    assert_eq!((def.retail, def.h1, def.size), (Some(0xc8), Some(0xdc), 0xe8));
-    assert_eq!(def.extension_area(TagFormat::Halo3), Some((0xc8, 0xdc)));
-    assert_eq!(def.extension_area(TagFormat::Halo1), Some((0xdc, 0xe8)));
+    assert_eq!((def.retail, def.h1, def.size), (Some(0xc8), Some(0x114), 0x120));
+    assert_eq!(def.extension_area(TagFormat::Halo3), Some((0xc8, 0x114)));
+    assert_eq!(def.extension_area(TagFormat::Halo1), Some((0x114, 0x120)));
     assert_eq!(def.extension_area(TagFormat::Halo2), None);
     assert_eq!(def.field("stun").unwrap().offset, 0x34);
     assert_eq!(def.field("maximum_stun").unwrap().offset, 0x38);
-    assert_eq!(def.field("h1_damage_category").unwrap().offset, 0xe0);
-    assert_eq!(def.field("h1_death_impulse").unwrap().offset, 0xe4);
-    for f in def.fields.iter().filter(|f| f.offset >= 0xdc) {
+    assert_eq!(def.field("h1_damage_category").unwrap().offset, 0x118);
+    assert_eq!(def.field("h1_death_impulse").unwrap().offset, 0x11c);
+    for f in def.fields.iter().filter(|f| f.offset >= 0x114) {
         if f.name == H1_EXTENSION_SIGNATURE_FIELD {
             continue;
         }
@@ -1332,10 +1332,10 @@ fn jpt_extensions_are_per_format() {
     let t = encode_as(def, key.clone(), &h1, Region::Metadata, TagFormat::Halo1).unwrap();
     let tree = t.tree().unwrap();
     assert_eq!(tree.format, TagFormat::Halo1);
-    assert_eq!(tree.nodes[0].size, 0xe8);
+    assert_eq!(tree.nodes[0].size, 0x120);
     assert!(def.extension_present(TagFormat::Halo1, &tree.nodes[0].bytes));
     assert_eq!(tree.nodes[0].bytes[0xc8..0xcc], [0; 4], "Halo 3's signature is not in a Halo 1 tag");
-    assert_eq!(tree.nodes[0].bytes[0xdc..0xe0], EXTENSION_SIGNATURE.to_le_bytes());
+    assert_eq!(tree.nodes[0].bytes[0x114..0x118], EXTENSION_SIGNATURE.to_le_bytes());
     let back = decode(def, &t).unwrap();
     assert_eq!(back.at("h1_damage_category"), Some(&Val::Int(0x4831_0005)));
     assert_eq!(back.at("h1_death_impulse"), Some(&Val::Float(2.5)));
@@ -1352,7 +1352,7 @@ fn jpt_extensions_are_per_format() {
     h3.set("h3_flags", Val::Flags(0x4)).unwrap();
     let t = encode_as(def, key.clone(), &h3, Region::Metadata, TagFormat::Halo3).unwrap();
     let tree = t.tree().unwrap();
-    assert_eq!(tree.nodes[0].size, 0xdc);
+    assert_eq!(tree.nodes[0].size, 0x114);
     assert!(def.extension_present(TagFormat::Halo3, &tree.nodes[0].bytes));
     assert!(!def.extension_present(TagFormat::Halo1, &tree.nodes[0].bytes));
     assert_eq!(tree.nodes[0].bytes[0xc8..0xcc], EXTENSION_SIGNATURE.to_le_bytes());
@@ -1367,16 +1367,16 @@ fn jpt_extensions_are_per_format() {
     let t = encode(def, key.clone(), &r, Region::Metadata).unwrap();
     assert_eq!(t.tree().unwrap().nodes[0].size, 0xc8);
     assert_eq!(decode(def, &t).unwrap(), r);
-    assert!(!def.extension_present(TagFormat::Halo2, &[0; 0xe8]));
+    assert!(!def.extension_present(TagFormat::Halo2, &[0; 0x120]));
     // The built root of each format ends where its area does.
     let none = &mut |_: &TagKey| None;
-    assert_eq!(to_built_as(def, &r, TagFormat::Halo1, none).unwrap().bytes.len(), 0xe8);
-    assert_eq!(to_built_as(def, &r, TagFormat::Halo3, none).unwrap().bytes.len(), 0xdc);
+    assert_eq!(to_built_as(def, &r, TagFormat::Halo1, none).unwrap().bytes.len(), 0x120);
+    assert_eq!(to_built_as(def, &r, TagFormat::Halo3, none).unwrap().bytes.len(), 0x114);
     assert_eq!(to_built_as(def, &r, TagFormat::Halo2, none).unwrap().bytes.len(), 0xc8);
     let built = to_built_as(def, &h1, TagFormat::Halo1, none).unwrap();
     assert_eq!(from_built(def, &built).unwrap().at("h1_damage_category"), Some(&Val::Int(0x4831_0005)));
     let mut short = built.clone();
-    short.bytes.truncate(0xdc);
+    short.bytes.truncate(0x114);
     assert_eq!(from_built(def, &short).unwrap().at("h1_damage_category"), Some(&Val::Int(0)));
 }
 
@@ -1445,5 +1445,53 @@ fn reserved_storage_survives_a_definition_round_trip() {
     for invalid in ["u32 value reserved=2", "datum owner reserved=1", "u32 tint view=argb8 reserved=1"] {
         let text = format!("group test 0x4\n  0x0 {invalid}\n");
         assert!(Defs::default().parse_into("test", &text).unwrap_err().to_string().contains("reserved"));
+    }
+}
+
+#[test]
+fn ranges_parse_print_back_and_name_what_is_out_of_them() {
+    let d = attr_defs();
+    let g = d.group(FourCC(*b"test")).unwrap();
+    let delay = g.field("delay").unwrap().range.unwrap();
+    assert_eq!(delay, Range { min: Some(0.0), max: None, step: Some(0.5) });
+    let level = g.field("level").unwrap().range.unwrap();
+    assert_eq!((level.min, level.max), (Some(-1.0), None));
+    let full = g.field("percent_full").unwrap().range.unwrap();
+    assert_eq!((full.min, full.max, full.step), (Some(0.0), Some(100.0), Some(1.0)));
+    assert_eq!(g.field("spare").unwrap().range, None);
+    let text = text_of(&d, FourCC(*b"test"));
+    assert!(text.contains("min=0 max=100 step=1"), "{text}");
+    assert!(text.contains("unit=index min=-1"), "{text}");
+    // Out of range: below min or above max; a step is not checked.
+    assert!(full.outside(101.0) && full.outside(-1.0) && !full.outside(50.5));
+    assert!(level.outside(-2.0) && !level.outside(30000.0));
+    assert_eq!(full.words(Some(Unit::Percent)), "0 to 100 percent");
+    assert_eq!(level.words(None), "at least -1");
+    assert_eq!(Range { min: None, max: Some(90.0), step: None }.words(Some(Unit::Degrees)), "at most 90 degrees");
+    // The registry carries it to the editors.
+    let reg = crate::registry::Registry::build(&crate::schema::Schema::default(), &d);
+    let layout = reg.group(FourCC(*b"test")).unwrap();
+    let f = layout.fields.iter().find(|f| f.name == "percent_full").unwrap();
+    assert_eq!(f.range, Some(full));
+}
+
+#[test]
+fn wrong_ranges_are_refused_with_the_line() {
+    let cases: &[(&str, &str)] = &[
+        ("0x0 f32 a min=low", "min=low: a number"),
+        ("0x0 f32 a max=inf", "a finite number"),
+        ("0x0 f32 a min=2 max=1", "above max"),
+        ("0x0 f32 a step=0", "step needs a number above 0"),
+        ("0x0 i16 a min=0.5", "whole numbers"),
+        ("0x0 u8 a max=300", "outside the field's storage"),
+        ("0x0 u16 a min=-1", "outside the field's storage"),
+        ("0x0 enum8 a values=x|y max=1", "numeric"),
+        ("0x0 string a min=0", "numeric"),
+    ];
+    for (line, why) in cases {
+        let text = format!("group test 0x8\n  {line}\n  0x4 u32 tail");
+        let error = Defs::default().parse_into("invented", &text).expect_err(line);
+        assert!(error.why.contains(why), "{line}: {error}");
+        assert_eq!(error.line, 2, "{line}");
     }
 }

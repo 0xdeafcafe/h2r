@@ -197,18 +197,18 @@ A row of `measures.json`:
 ## Capturing a card
 
 Every capture is a call on Studio's socket
-([agent-api.md](agent-api/agent-api.md)), run with `h2-editor --serve`
+([agent-api.md](agent-api/agent-api.md)), run with `h2studio --serve`
 so `shell.capture` is allowed. Outputs default to the cache directory
 and are refused inside a Git checkout (**Code**: `agent-api.md`, "Renders").
 
 | Need | Method (built) | Use |
 |---|---|---|
-| Find the map | `source.maps`, `doc.open`, `tag.browse {map}` | open a level, or read another map's tags read-only |
+| Find the map | `source.maps`, `doc.open`, `tag.browse {map}` | open a level, or read (and edit) another map's tags |
 | Find the tags | `disc.search`, `tag.list {query}`, `tag.uses {tag}`, `tag.refs` | resolve a `local` evidence entry to exact tags; where a shader is used |
 | Context frame | `view.camera`, `view.lighting {mode: "game"}`, `view.snapshot {out, size, camera}` | the thing in its level |
 | Surface without light | `view.lighting {mode: "flat"}`, then `view.snapshot` | the game renderer's `flat` view: base colour alone; `lightmap` shows the lightmap term alone; the Draft and the game's picture both draw them |
 | Swatch | `shader.preview {tag, shape: "quad" \| "sphere", size, out}` | answers `png`, `covered`, `passes_drawn`, `refusals`, `unresolved` |
-| Shader values | `shader.read {tag}`, `tag.colours {tag}`, `tag.fields {tag, path?}` | bitmaps, colours, vectors, scales: `measured` |
+| Shader values | `shader.read {tag}`, `tag.colours {tag}`, `tag.data {tag, path?}` | bitmaps, colours, vectors, scales: `measured` |
 | Pixels of a bitmap | `bitmap.read`, `bitmap.pixels {bitmap, image?, rect}` (at most 65,536 pixels) | palette of a base map, sampled in tiles |
 | Isolated object | `model.list {group}`, `model.read {tag}`, `model.render {tag, view: "ground", camera, size, out}` | scenery, machines, crates, weapons on a plain ground |
 | Structure dimensions | `geometry.list`, `geometry.read`, `collision.at`, `blockout.measure {from, to}`, `blockout.gauges` | heights, widths, spacing in world units and gauge words |
@@ -350,7 +350,7 @@ kept, `discarded` to `retired`. Only the owner's verdict moves a card to
 
 | Where | Shows | Code |
 |---|---|---|
-| Library, **Art bible** (beside **Tag list**, when cards or notes exist) | cards by faction, each with a state mark (approved, proposed, draft, stale, retired), then **Sources** (the cards' published evidence and `content/reference/sources.md`) and **Retro notes** (its bullets under a heading with "retro") | `ui/reference.rs` `library`, `lines` |
+| Library, **Art bible** (beside **Tag list**, when cards or notes exist) | cards by faction, each with a state mark (approved, proposed, draft, stale, retired), then **Sources** (the cards' published evidence and `content/reference/sources.md`, titles shown as plain words without Markdown marks) and **Retro notes** (its bullets under a heading with "retro"). While it shows, the empty bench beside it asks for a card (**No card open**), not a tag | `ui/reference.rs` `library`, `lines`; `ui/frame.rs` `bench_body` |
 | Card page, `reference:<id>` opened as a tag is (`chain.open`, a click) | head (name, faction, kind, uses, state), **Evidence** (the local captures, drawn from `<data>/reference/<disc digest>/<id>/captures/`), **Measured values** (`~` for an estimate, `<key>` for a measure not here), **Rules** (do, avoid), **Sources**, **Applications** | `ui/reference.rs` `CardUi`, `api/reference/page.rs` |
 | Library, **Art bible**, **Encyclopedia** section | the articles by faction then kind, each a row with its summary; the search field narrows cards and articles together | `ui/reference.rs` `article_lines`, `app/reference.rs` `Reference::articles` |
 | Article page, `article:<slug>` opened as a card is | the title, faction and kind, the summary, the body drawn as text (headings, lists, tables, bold, italic) with each `[[link]]` clickable (a broken one marked), **See also**, **Linked from**, **Cards** (each opening its card) and **Sources** (title, author, date; the URL as a tooltip) | `ui/reference/article.rs` `ArticleUi`, `words`, `wrap` |

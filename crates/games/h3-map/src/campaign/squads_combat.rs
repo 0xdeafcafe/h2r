@@ -4,7 +4,7 @@ use super::*;
 
 /// Script order: the five Factory squads, then three Lakebed squads.
 pub struct CombatWaves {
-    /// Resolved Factory and Lakebed combat squads in placement order.
+    /// The Factory and Lakebed combat squads, in script order.
     pub actors: Allies,
     /// Installed combat squads affected by the objective assignment, before
     /// splitting fireteams. Includes Factory waves that can arrive late.

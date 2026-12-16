@@ -25,7 +25,7 @@ One game session per Studio instance, launched or connected locally or through a
   `game.connect` is `REFUSED` while another session is live (disconnect it,
   or `game.stop` Studio's own, first), for a batch playtest worker, and
   with none or several games running when no `socket` is given.
-  The window runs it each frame and `h2-editor --serve` between requests
+  The window runs it each frame and `h2studio --serve` between requests
   (`Api::serve_once`); an `Api` with neither answers REFUSED.
   `game.connect` answers before the editor has connected: poll
   `game.status` for `state: "connected"`.
@@ -42,8 +42,10 @@ One game session per Studio instance, launched or connected locally or through a
   connected to a game it did not start.
   The `link` object in `game.status` contains `state`, the pill's
   `text` and its `why` tooltip (string or null). Its states are
-  `no_game`, `found`, `connecting`, `reconnecting`, `viewing`, `editing`, `blocked`,
-  `other_map` and `lost`. The top-level `state` continues to report the
+  `no_game`, `found`, `connecting`, `reconnecting`, `waiting` (the link
+  dropped and the new one answers while the game is busy: never given up
+  while it answers, [game-view.md](../game-view.md#a-slow-game-is-waited-for)),
+  `viewing`, `editing`, `blocked`, `other_map` and `lost`. The top-level `state` continues to report the
   socket connection. When a game omits an optional method, `link.unavailable`
   lists the affected features and methods. `link.issues` is an array of
   `{kind,text,target}` rows. The kinds are `waiting`, `reload`,
@@ -65,7 +67,7 @@ One game session per Studio instance, launched or connected locally or through a
 - **Walk here and Launch.** `game.play {mode: "walk", at?: [x,y,z],
   superbounce?: bool}` is
   **Walk here**: the Spartan in the game at rest at `at` (default the
-  camera's ground point), facing the camera, the simulation mounted.
+  camera's position), facing the camera, the simulation mounted.
   `superbounce: true` forces the game's Superbounce mode on there
   (`superbounce.set`: its assist, readout and guide), `false` leaves it to
   the game type; absent, the Play bar's **Superbounce** switch decides,
@@ -130,7 +132,7 @@ One game session per Studio instance, launched or connected locally or through a
   Play bar's Edit/Play button and `P`, over the same pause and resume path
   (same tick, same Spartan, no relaunch). `edit` freezes the Spartan in place.
   `play` resumes a frozen Spartan or the game's own session pause (which
-  moves nothing), else stands him at the camera's ground point (Walk here, so
+  moves nothing), else stands him at the camera's position (Walk here, so
   the game at rest must be ready; `here: true` asks for it explicitly and
   replaces him). A Walk is checked whole before the camera, the mount or the
   view change: the pairing, the session's writes (co-op and client refuse),
@@ -141,7 +143,10 @@ One game session per Studio instance, launched or connected locally or through a
   switch. `play.state` reports the result. `game.stop` ends the game; the Play
   bar has no Stop.
 - **Game controls.** `game.play` queues the same action as F5. `game.stop` stops
-  the game this editor launched. `game.control` accepts `pause`, `resume` or
+  the game this editor launched, including a tracked child still starting
+  or lost before its agent socket connects. It cancels automatic restarts
+  until the next start or Retry. A foreign connected game remains refused.
+  `game.control` accepts `pause`, `resume` or
   `step` as `action`. Step accepts 1 to 600 `ticks` (default 1).
   It returns `via` as `cinematic.step` in Studio's held game or
   `session.step` for a game paused through the session.
@@ -331,16 +336,40 @@ One game session per Studio instance, launched or connected locally or through a
   the World's line is empty until it clears), `fps` over the last
   second, `age_ms`, the frame's game `tick`, `tick_lag` (the game's tick at
   the link's last poll minus the frame's), `events` (the `picture`
-  events the game sent) and `stream` (the game's id for the
-  subscription; it stays the same when the panel pops out or snaps back). Reading it takes the newest frame, so the numbers
+  events the game sent), `stream` (the game's id for the
+  subscription; it stays the same when the panel pops out or snaps back),
+  `input_to_frame_ms`, `hitches`, `hitch_max_ms` and `gap_ms` (the
+  latency counters, [game-view.md](../game-view.md#live-camera-and-latency)).
+  `live` is `{camera, link}`: the editor camera's own connection (moves
+  sent, superseded, refused, round trip, frames drawn predicted) and the
+  link's answers, reconnects and waits (same section). Reading it takes the newest frame, so the numbers
   are those of a reader that polls once per call.
   `game.snapshot {out?}` takes the newest frame and writes it as a PNG at
   the size the game published (default under the output directory,
   `game/<map>.png`), answering `{path, width, height, frame, tick}`. It is
   `REFUSED` with no picture, with no frame yet, after a failed or closed
   picture, and for a path inside a Git checkout. The picture is opened when
-  the session learns the game offers `render.picture.open`, and again when
-  the game closed it; it ends with the session.
+  the session learns the game offers `render.picture.open`, and again a
+  second after it closed or failed while the link is up; it ends with the
+  session.
+  `game.wait_frame {timeout_ms, level?, after_frames?, min_tick?}` waits for a
+  real picture without polling: the first frame (frames taken past 0),
+  with `after_frames` (the `frames` of an earlier answer, exclusive) a
+  frame taken after that many, and with `min_tick` one the game drew at
+  that tick or later (a playing picture). With `level: true` the frame must also pass the World pane’s check for the open scenario, excluding load and menu frames. It answers `{ready, frames,
+  frame, present, tick, state, elapsed_ms}`. Compare `frame` with
+  `game.snapshot` to check that the capture shows the same frame.
+  `present` counts game presents. Both are null before a picture arrives.
+  `ready` is false when `timeout_ms` (at most
+  120000, `game_wait::MAX_WAIT_MS`) passes first, and `state` is the
+  picture's (`none` with no session). From the socket the call is held as
+  `review.wait` is (`api::game_wait::Parked`, `Api::settle_waits`): each
+  settle, between the window's frames and each turn of `h2studio
+  --serve`, marks the picture shown and polls it, so the frame is the one
+  the game published whether or not the panel is on screen, and other
+  calls go on on another connection. A direct call answers at once.
+  `frames` belongs to one picture: a new session or a reopened picture
+  counts from 0 again. Agent sessions are not admitted to it.
 - **Pogo animation.** `game.pogo {}` reads the paired game's `pogo.state`
   including the current tick, riders, supported tricks and chase camera.
   In Studio's own Superbounce game, equip the stick. While it runs, send
@@ -360,7 +389,7 @@ One game session per Studio instance, launched or connected locally or through a
   The procedural pose and stick contacts
   are in the game picture. [Pogo Stick](../../../live/superbounce/pogo-stick.md)
   describes the rider and chase camera.
-- **Starting a game.** `game.start` leaves a request for the window (or `h2-editor --serve`) to
+- **Starting a game.** `game.start` leaves a request for the window (or `h2studio --serve`) to
   start the editor's own game on the open document, as `h2 play --editor`,
   and answers `{requested: true}`; it replaces a game this editor started
   before and is `REFUSED` while Studio is connected to another one. It is `REFUSED` with
@@ -395,7 +424,7 @@ One game session per Studio instance, launched or connected locally or through a
   frame; `game.status.placement` reports the result. The session, camera,
   pause, picture subscription and input capture stay as they are; closing
   the window snaps back. A wrong `to` is `INVALID_PARAMS`; `window` is
-  `REFUSED` in `h2-editor --serve`, which has no window. Example:
+  `REFUSED` in `h2studio --serve`, which has no window. Example:
   `{"to": "window"}`.
 - **Live mirror.** The paired editor reads the game's `objects`,
   `players` and `camera` stream. `mirror.status.stream.refused.camera`
@@ -482,7 +511,7 @@ One game session per Studio instance, launched or connected locally or through a
   `{"solo":"flags"}` to isolate a placement or volume kind, or
   `{"solo":null}` to restore the previous switches. Solo keeps the scene
   models and the layer counts. Switching preset clears Solo.
-  The Placement tool’s `transparent_geometry` boolean defaults to true.
+  The tool options' `transparent_geometry` boolean defaults to true.
   Turning it off hides blended scene geometry and preserves cut-out surfaces
   and structure picking. `all_labels` enables near captions. `filter` sets the outliner filter; the placements it matches draw in the filtered look.
   The Gameplay rows are `spawn_points`, `flags` and `netgame_items`. Their
@@ -810,10 +839,20 @@ One game session per Studio instance, launched or connected locally or through a
   Reading it takes the newest frame, as `game.status` does. `world` is
   the World's `source` (`draft` outside Play and when the game asked
   for in Play failed or exited; `game` in Play), `why` no
-  new game frame comes, and `exited {code, signal, why, log, restarts}`
-  (null until the own game exits without Studio ending it) with
+  new game frame comes, and `exited {code, signal, why, log, restarts, pid,
+  report}` (null until the own game exits without Studio ending it) with
   `restarts`, as `game.status` gives them
-  ([game-view.md](../game-view.md#when-the-game-exits)). `picture` is the
+  ([game-view.md](../game-view.md#when-the-game-exits)). `game.status`
+  also gives `recovery`, the World's loading and recovery screen
+  ([game-view.md](../game-view.md#the-worlds-loading-and-recovery-screen)),
+  and `world {phase, map, attempt, host, reason, stopped, run,
+  first_failure}`, the World's phase read from the process, the link and
+  the picture, with the current run and the first failure kept before any
+  retry ([game-view.md](../game-view.md#the-worlds-phases)).
+  `game.debug.drop_link` is a fault for gate tests: it ends the link to the
+  connected game as if its socket broke and leaves the game running;
+  `world.phase` goes `reconnecting` and back to `live`. It is refused with
+  no connected link. `picture` is the
   World's picture as last drawn, in pixels: the `pane`, the `frame` drawn
   in it (Studio's own target outside Play, the game's frame in Play), the
   `shown` part of the frame, `pane_aspect`, `frame_aspect` and `cropped`

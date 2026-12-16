@@ -1,5 +1,5 @@
 //! The Campaigns page of the Game setup document
-//! (docs/apps/studio/game-setup.md, "Campaigns"): a campaign is its missions
+//! (docs/apps/studio/game-campaigns.md): a campaign is its missions
 //! in play order, each a level of any game the store holds (Halo 1, 2 or
 //! 3), with the difficulty it starts on, its skulls, its co-op seats and
 //! where it starts and ends. It is the campaign manifest the game's picker
@@ -12,9 +12,19 @@ use serde_json::{Value, json};
 
 use super::super::App;
 use super::super::package_doc::{self, Refusal};
+use super::Replace;
+use super::SaveAs;
+use super::steps::Steps;
 
 /// The folder of a package campaigns are saved in.
 pub const DIR: &str = "campaigns";
+
+/// Whether `map` is one of `missions` already: a level is in a campaign
+/// once, by its map name whatever game it is from. Add refuses it and
+/// Add mission's picker does not offer it.
+pub fn mission_taken(missions: &[LevelInfo], map: &str) -> bool {
+    missions.iter().any(|m| m.map == map)
+}
 
 /// Where campaign `key` saves in a package.
 pub fn source_of(key: &str) -> String {
@@ -31,6 +41,35 @@ pub struct CampaignEditor {
     pub source: Option<(String, String)>,
     /// The mission the inspector shows.
     pub selected: Option<usize>,
+    /// The missions Remove took, newest last: Undo Remove puts the newest
+    /// back where it was, with its settings and the selection it had.
+    pub removed: Vec<Removed>,
+    /// New or another saved campaign, asked for while this one has
+    /// unsaved edits: it waits on Save, Discard or Cancel
+    /// (`SetupAction::ResolveCampaign`).
+    pub pending: Option<Replace>,
+    /// The campaign before each edit since it was opened: Edit > Undo and
+    /// Redo while the page is in front.
+    pub steps: Steps<Snapshot>,
+}
+
+/// What a step of [`CampaignEditor::steps`] puts back: the campaign, its
+/// missions, the selection and the missions Undo Remove can still return.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Snapshot {
+    info: CampaignInfo,
+    missions: Vec<LevelInfo>,
+    selected: Option<usize>,
+    removed: Vec<Removed>,
+}
+
+/// A mission Remove took: where it was, the whole mission and the
+/// selection before it went.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Removed {
+    pub at: usize,
+    pub mission: LevelInfo,
+    pub selected: Option<usize>,
 }
 
 impl Default for CampaignEditor {
@@ -41,8 +80,26 @@ impl Default for CampaignEditor {
             saved: None,
             source: None,
             selected: None,
+            removed: Vec::new(),
+            pending: None,
+            steps: Steps::default(),
         }
     }
+}
+
+/// Where Save would write the open campaign in a package, and what is
+/// saved there already ([`App::campaign_destination`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Destination {
+    pub package: String,
+    /// `campaigns/<key>/campaign.toml`.
+    pub path: String,
+    /// The name of a different campaign saved at `path`: one that was not
+    /// opened from or saved to it here. Save leaves it alone unless
+    /// Replace is chosen.
+    pub taken: Option<String>,
+    /// When taken: the free key a copy saves under.
+    pub copy: Option<String>,
 }
 
 /// An edit of the open campaign.
@@ -54,6 +111,8 @@ pub enum CampaignEdit {
     /// A mission of `game`'s level `map`, at `at` (the end when `None`).
     Add { game: String, map: String, name: String, at: Option<usize> },
     Remove(usize),
+    /// Put back the mission Remove took last, where it was.
+    UndoRemove,
     /// Drag a mission to another place in the order.
     Move { from: usize, to: usize },
     /// Merge `set` (a level's fields as the manifest spells them) onto
@@ -68,8 +127,16 @@ impl CampaignEditor {
         CampaignManifest { format: FORMAT, campaign: self.info.clone(), levels: self.missions.clone() }
     }
 
+    /// It differs from what was last opened or saved; a new campaign
+    /// nobody has touched has nothing to save.
     pub fn dirty(&self) -> bool {
-        self.saved.as_ref() != Some(&(self.info.clone(), self.missions.clone()))
+        match &self.saved {
+            Some((info, missions)) => (info, missions) != (&self.info, &self.missions),
+            None => {
+                let blank = Self::default();
+                (&blank.info, &blank.missions) != (&self.info, &self.missions)
+            }
+        }
     }
 
     /// Why the campaign cannot be saved, or `None`.
@@ -80,8 +147,36 @@ impl CampaignEditor {
         self.manifest().validate().err().map(|e| e.0)
     }
 
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            info: self.info.clone(),
+            missions: self.missions.clone(),
+            selected: self.selected,
+            removed: self.removed.clone(),
+        }
+    }
+
+    /// Take one step of the campaign's history back (`undo`) or forward:
+    /// false with none that way.
+    pub fn step(&mut self, undo: bool) -> bool {
+        let Some(s) = self.steps.step(self.snapshot(), undo) else { return false };
+        (self.info, self.missions, self.selected, self.removed) = (s.info, s.missions, s.selected, s.removed);
+        true
+    }
+
+    /// Apply `edit`. A change to the campaign is a step of
+    /// [`Self::steps`]: the letters typed into one field are one step.
     pub fn apply(&mut self, edit: CampaignEdit) -> Result<(), String> {
         let mut next = self.clone();
+        let run = match &edit {
+            CampaignEdit::Info(set) => text_run(set).map(|k| format!("info:{k}")),
+            CampaignEdit::Set { index, set } => text_run(set).map(|k| format!("set:{index}:{k}")),
+            _ => None,
+        };
+        let fresh = matches!(edit, CampaignEdit::New);
+        if matches!(edit, CampaignEdit::Select(_)) {
+            next.steps.seal();
+        }
         match edit {
             CampaignEdit::Info(set) => {
                 let mut v = serde_json::to_value(&next.info).map_err(|e| e.to_string())?;
@@ -92,7 +187,7 @@ impl CampaignEditor {
                 if next.missions.len() >= MAX_LEVELS {
                     return Err(format!("a campaign has {MAX_LEVELS} missions at most"));
                 }
-                if next.missions.iter().any(|m| m.map == map) {
+                if mission_taken(&next.missions, &map) {
                     return Err(format!("{map} is a mission already: a level is in a campaign once"));
                 }
                 let mut level = LevelInfo::new(map, name);
@@ -105,8 +200,21 @@ impl CampaignEditor {
                 if i >= next.missions.len() {
                     return Err(format!("no mission {}", i + 1));
                 }
-                next.missions.remove(i);
+                let mission = next.missions.remove(i);
+                next.removed.push(Removed { at: i, mission, selected: next.selected });
                 next.selected = None;
+            }
+            CampaignEdit::UndoRemove => {
+                let r = next.removed.pop().ok_or("no removed mission to put back")?;
+                if next.missions.iter().any(|m| m.map == r.mission.map) {
+                    return Err(format!("{} is a mission again: remove it first to put the old one back", r.mission.map));
+                }
+                if next.missions.len() >= MAX_LEVELS {
+                    return Err(format!("a campaign has {MAX_LEVELS} missions at most"));
+                }
+                let at = r.at.min(next.missions.len());
+                next.missions.insert(at, r.mission);
+                next.selected = r.selected.filter(|s| *s < next.missions.len());
             }
             CampaignEdit::Move { from, to } => {
                 if from >= next.missions.len() || to >= next.missions.len() {
@@ -132,6 +240,14 @@ impl CampaignEditor {
         for m in &next.missions {
             m.check_setup().map_err(|why| format!("{}: {why}", m.map))?;
         }
+        if !fresh {
+            // Selection alone is no step: the snapshot's selection rides
+            // with the edit it came with.
+            let (before, after) = (self.snapshot(), next.snapshot());
+            if (&before.info, &before.missions) != (&after.info, &after.missions) {
+                next.steps.record(before, &after, run);
+            }
+        }
         *self = next;
         Ok(())
     }
@@ -149,8 +265,22 @@ impl CampaignEditor {
             "source": self.source.as_ref().map(|(p, r)| json!({"package": p, "path": r})),
             "refusal": self.refusal(),
             "selected": self.selected,
+            "removed": self.removed.last().map(|r| json!({"map": r.mission.map, "at": r.at})),
         })
     }
+}
+
+/// The text fields `set` names, sorted and joined: the run of typing an
+/// edit of them belongs to. A pick (a number, a list, a choice) is a step
+/// of its own.
+fn text_run(set: &Value) -> Option<String> {
+    let obj = set.as_object()?;
+    if obj.is_empty() || !obj.values().all(Value::is_string) {
+        return None;
+    }
+    let mut keys: Vec<&str> = obj.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    Some(keys.join(","))
 }
 
 /// Merge `set`'s keys onto object `v`; `null` removes a key.
@@ -168,13 +298,45 @@ fn merge(v: &mut Value, set: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// A level a mission may be: its game, map and name, from the levels
-/// Studio can open (`levels.list`'s cards).
+/// A level a mission may be: its game, map and name, from the catalogue
+/// a level opens from, and whether it opens now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pickable {
     pub game: String,
     pub map: String,
     pub name: String,
+    pub state: LevelState,
+}
+
+/// Whether a mission's level opens: the catalogue holds it ready, holds
+/// it in a source not imported yet, or does not hold it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LevelState {
+    Ready,
+    /// Its source is to import first (the Imports page).
+    NeedsImport,
+    /// No source Studio has holds it (open a disc or map).
+    Missing,
+}
+
+impl LevelState {
+    /// Its word in `campaign.levels` and on the page.
+    pub fn word(self) -> &'static str {
+        match self {
+            LevelState::Ready => "ready",
+            LevelState::NeedsImport => "needs import",
+            LevelState::Missing => "missing",
+        }
+    }
+}
+
+/// Mission `m`'s level among `levels` ([`App::campaign_levels`]).
+pub fn mission_state(levels: &[Pickable], m: &LevelInfo) -> LevelState {
+    let game = m.game.as_deref().unwrap_or("halo2");
+    levels
+        .iter()
+        .find(|l| l.game == game && l.map.eq_ignore_ascii_case(&m.map))
+        .map_or(LevelState::Missing, |l| l.state)
 }
 
 /// What [`App::campaign_play`] did.
@@ -184,22 +346,49 @@ pub struct Played {
     pub started: bool,
 }
 
+/// What a mission's play button leaves out: the game's start takes none
+/// of the mission's own settings from Studio.
+pub const MISSION_SETTINGS_NOT_SENT: &str =
+    "The mission's difficulty, skulls, co-op seats, start and end are not sent: the game uses the level's own defaults";
+
 impl App {
+    /// Mission level `map` is the open document, so its play button asks
+    /// the game to start it rather than opening it.
+    pub fn campaign_mission_open(&self, map: &str) -> bool {
+        self.session.map_name().is_some_and(|m| m.eq_ignore_ascii_case(map))
+            || self.loaded_halo1().is_some_and(|m| m.eq_ignore_ascii_case(map))
+    }
+
     /// The levels a mission may be: every campaign level of Halo 1, 2 or
-    /// 3 the sources hold (`levels.list`'s rows), each once.
+    /// 3 in the catalogue a level opens from (`level_catalog`, what Open
+    /// level and [`Self::campaign_play`] use: the scanned folder and the
+    /// disc or map opened by hand), each once, with whether it opens now
+    /// or needs importing first.
     pub fn campaign_levels(&self) -> Vec<Pickable> {
-        let levels = self.levels_json();
+        use super::super::level_catalog::What;
+        use level_sources::Mode;
+        let catalog = self.level_catalog("");
         let mut out: Vec<Pickable> = Vec::new();
-        for l in levels["levels"].as_array().into_iter().flatten() {
-            let (Some(game), Some(map)) = (l["game"].as_str(), l["map"].as_str()) else { continue };
-            if !content::campaign_list::GAMES.contains(&game) || l["mode"].as_str() != Some("campaign") {
-                continue;
+        for tab in catalog.tabs.iter().filter(|t| content::campaign_list::GAMES.contains(&t.key.as_str())) {
+            for e in tab.groups.iter().flat_map(|g| &g.entries) {
+                if e.mode != Mode::Campaign || e.stem.is_empty() {
+                    continue;
+                }
+                let state = match &e.what {
+                    What::Open(_) => LevelState::Ready,
+                    What::Import { .. } | What::ImportOpen { .. } | What::Locked(_) => LevelState::NeedsImport,
+                    What::Unsupported(_) | What::Package(_) => continue,
+                };
+                match out.iter_mut().find(|p| p.game == tab.key && p.map.eq_ignore_ascii_case(&e.stem)) {
+                    // Its best source decides: one that opens now.
+                    Some(p) => {
+                        if state == LevelState::Ready {
+                            p.state = state;
+                        }
+                    }
+                    None => out.push(Pickable { game: tab.key.clone(), map: e.stem.clone(), name: e.title.clone(), state }),
+                }
             }
-            if out.iter().any(|p| p.game == game && p.map == map) {
-                continue;
-            }
-            let name = l["label"].as_str().unwrap_or(map);
-            out.push(Pickable { game: game.to_owned(), map: map.to_owned(), name: name.to_owned() });
         }
         out
     }
@@ -215,20 +404,65 @@ impl App {
         e.saved = Some((e.info.clone(), e.missions.clone()));
         e.source = Some((package.to_owned(), path.to_owned()));
         e.selected = None;
+        e.removed.clear();
+        e.steps = Steps::default();
         Ok(())
+    }
+
+    /// Where Save would write the open campaign in local package
+    /// `package`, and the name of a different campaign saved there: one
+    /// this campaign was not opened from or saved to.
+    pub fn campaign_destination(&self, package: &str) -> Destination {
+        let data = self.data_root();
+        let e = &self.game_setup.campaign;
+        let saved_name = |rel: &str| -> Option<String> {
+            let text = package_doc::item_file(&data, package, Kind::Data, rel).ok().flatten()?;
+            Some(CampaignManifest::parse(&text).map_or_else(|_| rel.to_owned(), |m| m.campaign.name))
+        };
+        let path = source_of(&e.info.key);
+        let own = e.source.as_ref().is_some_and(|(p, r)| p == package && *r == path);
+        let taken = if own { None } else { saved_name(&path) };
+        let copy = taken.as_ref().map(|_| {
+            (2..)
+                .map(|n| format!("{}_{n}", e.info.key))
+                .find(|key| saved_name(&source_of(key)).is_none())
+                .expect("some number is free")
+        });
+        Destination { package: package.to_owned(), path, taken, copy }
     }
 
     /// Save the open campaign in local package `package`, at
     /// `campaigns/<key>/campaign.toml`. A key changed since the last save
-    /// saves beside the old file, which stays.
+    /// saves beside the old file, which stays. Refused when a different
+    /// campaign is saved there ([`Self::campaign_save_as`] chooses).
     pub fn campaign_save(&mut self, package: &str) -> Result<String, Refusal> {
-        let e = &self.game_setup.campaign;
-        if let Some(why) = e.refusal() {
+        let dest = self.campaign_destination(package);
+        if let (Some(name), Some(copy)) = (&dest.taken, &dest.copy) {
+            return Err(Refusal::Refused(format!(
+                "{} in {package} holds the campaign {name}: save this one as a copy ({copy}) or replace it",
+                dest.path
+            )));
+        }
+        self.campaign_save_as(package, SaveAs::Replace)
+    }
+
+    /// [`Self::campaign_save`], with the choice made for a different
+    /// campaign saved under the key: `Copy` saves this one under the free
+    /// key beside it, `Replace` overwrites it.
+    pub fn campaign_save_as(&mut self, package: &str, how: SaveAs) -> Result<String, Refusal> {
+        if let Some(why) = self.game_setup.campaign.refusal() {
             return Err(Refusal::Refused(why));
         }
+        if how == SaveAs::Copy
+            && let Some(key) = self.campaign_destination(package).copy
+        {
+            self.game_setup.campaign.apply(CampaignEdit::Info(json!({"key": key}))).map_err(Refusal::Refused)?;
+        }
+        let e = &self.game_setup.campaign;
         let text = e.manifest().to_text().map_err(|err| Refusal::Refused(err.0))?;
         let rel = source_of(&e.info.key);
         package_doc::put_item_file(&self.data_root(), package, Kind::Data, &rel, Maps::default(), &text)?;
+        self.game_setup.written += 1;
         let e = &mut self.game_setup.campaign;
         e.saved = Some((e.info.clone(), e.missions.clone()));
         e.source = Some((package.to_owned(), rel.clone()));
@@ -239,16 +473,16 @@ impl App {
     /// document, ask for the editor's own game on it (`started` true);
     /// else open the level as the Open level picker does, to be played
     /// once it is open. The mission's difficulty, skulls and seats are not
-    /// sent: the game's start takes none of them from Studio.
+    /// sent: the game's start takes none of them from Studio, so the
+    /// page's button says Open level or Start level with defaults
+    /// ([`MISSION_SETTINGS_NOT_SENT`]).
     pub fn campaign_play(&mut self, n: usize) -> Result<Played, String> {
         use super::super::level_catalog::{OpenWith, What};
         let mission = self.game_setup.campaign.missions.get(n).cloned().ok_or_else(|| format!("no mission {n}"))?;
-        let open = self.session.map_name().is_some_and(|m| m.eq_ignore_ascii_case(&mission.map))
-            || self.loaded_halo1().is_some_and(|m| m.eq_ignore_ascii_case(&mission.map));
-        if open {
+        if self.campaign_mission_open(&mission.map) {
             let req = crate::play::pair::Request::StartOwn;
             let (Some(_), Some(link)) = (self.pairing.published.as_ref(), self.pairing.link.as_deref()) else {
-                return Err("the game starts from the editor window or h2-editor --serve: this editor has neither".into());
+                return Err("the game starts from the editor window or h2studio --serve: this editor has neither".into());
             };
             if let Some(why) = req.refusal(link) {
                 return Err(why.to_string());
@@ -276,7 +510,7 @@ impl App {
                 })
         };
         let action =
-            action.ok_or_else(|| format!("{game} {}: no source Studio can open holds it (levels.list)", mission.map))?;
+            action.ok_or_else(|| format!("{game} {}: no source ick can open holds it (levels.list)", mission.map))?;
         self.dispatch(action);
         Ok(Played { mission, started: false })
     }

@@ -6,7 +6,7 @@
 //! [`commit::Calls`] and [`manifold::PointCalls`]; a listener or class the
 //! ports do not transcribe is a decline, with the slot's value in the
 //! [`Fallback::Virtual`] the port returned.
-use super::{Fallback, Fpu, callback, removal, word};
+use super::{Fallback, Fpu, callback, removal, resume, word};
 use crate::commit::{self, Calls, Committed};
 use crate::convex;
 use crate::manifold::{self, PointCalls};
@@ -68,15 +68,49 @@ impl Calls for Halo {
         callback::listener(j, self.fpu, listener, event, esp).map_err(commit_decline)
     }
 
+    /// Halo's listener with the holds' effect calls as guest calls
+    /// ([`resume::listener`]): each stops the walk at retail's stack and
+    /// the listener replays past it on the next advance.
+    fn listener_resumable(&mut self, j: &mut Journal, listener: u32, event: u32, esp: u32, state: &mut commit::Resume) -> Result<Option<commit::GuestCall>, commit::Fallback> {
+        let vt = word(j, listener).map_err(commit_decline)?;
+        if word(j, vt).map_err(commit_decline)? != CONTACT_LISTENER {
+            return Err(commit::Fallback::First);
+        }
+        resume::listener(j, self.fpu, listener, event, esp, state).map_err(commit_decline)
+    }
+
     fn remove(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32) -> Result<u32, commit::Fallback> {
         removal::remove(j, self.fpu, manager, id, esp).map(|(eax, _)| eax).map_err(commit_decline)
+    }
+
+    /// The removal with its calls out as guest calls
+    /// ([`resume::removal`]): an untranscribed listener, a constraint's
+    /// destructor and a contact release's effect code each stop the walk
+    /// at retail's stack, and the removal replays past it on the next
+    /// advance.
+    fn remove_resumable(&mut self, j: &mut Journal, manager: u32, id: u32, esp: u32, state: &mut commit::Resume) -> Result<commit::Removed, commit::Fallback> {
+        resume::removal(j, self.fpu, manager, id, esp, state).map_err(commit_decline)
+    }
+
+    /// Halo's contact listener ([`CONTACT_LISTENER`]) runs in Rust; any
+    /// other is the guest's.
+    fn answers(&mut self, j: &Journal, listener: u32) -> bool {
+        j.get(listener).and_then(|vt| j.get(vt)) == Some(CONTACT_LISTENER)
+    }
+
+    /// The contact manager's removal ([`removal::MANAGER_REMOVE`]) runs in
+    /// Rust; any other is the guest's.
+    fn answers_removal(&mut self, j: &Journal, manager: u32) -> bool {
+        j.get(manager).and_then(|vt| j.get(vt.wrapping_add(8))) == Some(removal::MANAGER_REMOVE)
     }
 }
 
 impl PointCalls for Halo {
     /// The manager's `vt[+4]` is the commit ([`commit::ADD`]) with the
     /// registers the caller does not own as zero: the words it saves are
-    /// below the caller's stack pointer.
+    /// below the caller's stack pointer. eax at the call is B (`0x00302c70`
+    /// loads it for its push), which a full manager's exit returns with
+    /// `0xffff` in the low half.
     fn add(&mut self, j: &mut Journal, manager: u32, args: [u32; 4], esp: u32) -> Result<u32, convex::Fallback> {
         self.called = true;
         let vt = word(j, manager).map_err(point_decline)?;
@@ -90,16 +124,15 @@ impl PointCalls for Halo {
             input: args[2],
             contact: args[3],
             esp,
-            eax: 0,
+            eax: args[1],
             ebx: 0,
             ebp: 0,
             esi: 0,
             edi: 0,
         };
         match commit::add(j, &a, self.fpu, self) {
-            Ok(Committed::Added { eax, .. }) | Ok(Committed::Rejected { eax }) => Ok(eax),
-            // The entry's full exit leaves ecx and edx the caller reads.
-            Ok(Committed::Full { .. }) => Err(convex::Fallback::Memory),
+            // The caller reads only eax: the full exit's ecx and edx go unread.
+            Ok(Committed::Added { eax, .. } | Committed::Rejected { eax } | Committed::Full { eax, .. }) => Ok(eax),
             Err(commit::Fallback::Float) => Err(convex::Fallback::Float),
             Err(_) => Err(convex::Fallback::Memory),
         }

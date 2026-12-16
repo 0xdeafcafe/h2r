@@ -391,7 +391,7 @@ fn sources(ui: &Ui, a: &Article) {
         let by = [s.author.as_str(), s.date.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", ");
         theme::kv(ui, &s.title, &by);
         if ui.is_item_hovered() && !s.url.is_empty() {
-            ui.set_item_tooltip(&theme::fit(ui, &s.url, 520.0));
+            ui.set_item_tooltip(theme::fit(ui, &s.url, 520.0));
         }
     }
 }
@@ -439,7 +439,8 @@ mod tests {
         // aaaa bbbb = 90; Prophets (80) breaks to the next line, and the comma stays with it.
         assert_eq!(lines, [0..2, 2..4, 4..5]);
         let one = wrap(&w, 1000.0, 10.0, &measure);
-        assert_eq!(one, [0..5]);
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0], 0..5);
         assert!(wrap(&[], 100.0, 10.0, &measure).is_empty());
     }
 

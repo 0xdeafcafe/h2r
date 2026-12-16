@@ -39,9 +39,31 @@ player's graphics settings.
 | Cycle | Saved start and period | Same |
 | Scripted | Script controls the sun | Same |
 
-The first BSP load passes the active variant's decision from
+Private Incursion uses a shorter day when **Day-night cycle** is **On**
+and the map has no saved hour, sun direction or schedule. It starts at
+14:00, reaches 18:00 after two game minutes, midnight after five and
+06:00 after eight. A full day takes twelve game minutes.
+
+Solo Split Screen reads the lobby's Day-night choice from
+`game_core::incursion_menu::local_day_night` when the first Incursion
+BSP loads, before the player roster is ready. The private loopback host
+reads the active variant. The lobby choice has no effect on other maps.
+
+In private Incursion the Warthog's front lamps and projected beam follow
+driver power once the sky reaches 55% night. Below 35% night, or when
+the clock stops controlling the sun, the original flashlight setting
+applies again. The gap keeps the lights steady through twilight.
+The host changes only the Warthog's headlight function in
+`crates/extensions/game/src/agent_methods/incursion/headlights.rs`.
+
+Pausing holds the clock. Each new destination shares the same clock.
+**Map default** keeps the original sun or the saved environment. A saved fixed hour,
+dragged sun, cycle or script takes precedence in Incursion even with
+the option on.
+
+The first BSP load passes the match clock choice from
 `game_render::sky_light_package::ensure` to
-`level_light::sky_light_package::ensure_for_match`. Its `match_start`
+`level_light::sky_light_package::ensure_for_level`. Its `match_start`
 sets the clock once per map load and preserves sky bodies, sun strength
 and clouds. Crossing a BSP boundary keeps the same clock. Worlds with
 a fixed sun keep their direction.
@@ -80,9 +102,11 @@ Studio's `environment` (`the_icon_the_bar_the_preview_the_game_and_the_cascades_
 `day_cycle::World`) says what it stands on: its kind, and each value its
 `own_` flag bit sets ([clouds.md](../post/clouds.md), "The cloud tag",
 has the layout). The game takes the map's first `wrld` tag at the map's
-first BSP (`game_core::sky_tag_store::find`). A map with none is a planet whose
-noon sun is the sky tag's. `content/sky` writes one at `sky\world` from
-`tags/<name>.wrld.yaml` for the maps below.
+first BSP (`game_core::sky_tag_store::find`). A map with none takes its
+store level's `world.yaml` when it is a converted level ("Other games"),
+else is a planet whose noon sun is the sky tag's. `content/sky` writes one
+at `sky\world` from `tags/<name>.wrld.yaml` for every Halo 2 level
+([clouds.md](../post/clouds.md), "Every level's world and sky light").
 
 **Live edits.** An edit of the `wrld` tag on a running game (Studio's
 Environment tool World rows or `env.set {world}`, or `edit.set` or
@@ -97,9 +121,9 @@ that fails `SkyWorld::check` leaves the last good world in force and
 
 | Kind | Path | Defaults | Maps |
 |---|---|---|---|
-| `planet` | the standard solar position: declination `-tilt cos(2 pi (day + 10) / 365.25)`, hour angle `2 pi (h / 24 - 1/2)`, elevation and azimuth by `latitude`; north at `axis` | tilt 23.44, day 79 (the equinox), 24 h a day; no latitude: the one whose noon sun stands at the tag's pitch; no axis: north turned so the noon sun keeps the tag's heading | Mombasa (-4), Zanzibar (-6.2), Headlong, Terminal, Turf; Halo 3's Valhalla (`riverworld`, 40) |
-| `ring` | a Halo installation's spin about its axis `A` (level): `S = cos b (cos h U - sin h E) + sin b A`, `b` the star's angle off the spin plane, so the sun stays on one circle; it rises and sets at the floor. `ring_shadow` adds the far arch's eclipse, `atan(w / 4 sin e)` wide either side of the spin plane (`w` the width over the radius, 0.064) | `b` 90 less the tag's pitch and `A` the tag's yaw, so the noon sun is the tag's; 1.25 h a day (one turn for 1 g at 5,000 km); no eclipse | Delta Halo (Coagulation, 05a, 05b, 06a, 06b, 08a, 08b); Alpha Halo (Halo 1's outdoor levels, Blood Gulch as `bloodgulch` and `h1_bloodgulch`) |
-| `fixed` | none: the tag's sun at every hour; a time set is said once in the log | | Cairo, the gas mine, High Charity, Halo 1's ships and the Library |
+| `planet` | the standard solar position: declination `-tilt cos(2 pi (day + 10) / 365.25)`, hour angle `2 pi (h / 24 - 1/2)`, elevation and azimuth by `latitude`; north at `axis` | tilt 23.44, day 79 (the equinox), 24 h a day; no latitude: the one whose noon sun stands at the tag's pitch; no axis: north turned so the noon sun keeps the tag's heading | Mombasa (-4), Zanzibar (-6.2), Headlong, Terminal, Turf; the planets the game does not name (Ascension, Burial Mounds, Ivory Tower, Relic, Foundation, Waterworks, Warlock, Tombstone); Halo 3's levels but the Ark's (Valhalla 40, The Pit -3.4, Last Resort -6.2) |
+| `ring` | a Halo installation's spin about its axis `A` (level): `S = cos b (cos h U - sin h E) + sin b A`, `b` the star's angle off the spin plane, so the sun stays on one circle; it rises and sets at the floor. `ring_shadow` adds the far arch's eclipse, `atan(w / 4 sin e)` wide either side of the spin plane (`w` the width over the radius, 0.064) | `b` 90 less the tag's pitch and `A` the tag's yaw, so the noon sun is the tag's; 1.25 h a day (one turn for 1 g at 5,000 km); no eclipse | Delta Halo (Coagulation, Beaver Creek, Containment, Sanctuary, Backwash, Desolation, 05a, 05b, 06a, 06b, 08a, 08b); Alpha Halo (Halo 1's outdoor levels) |
+| `fixed` | none: the tag's sun at every hour; a time set is said once in the log | | Cairo, space, Midship, the gas mine (04a, 04b, Colossus), High Charity (07a, 07b, Gemini), Lockout (its tag's sun stands under the horizon), Halo 1's ships, interiors and the Library, Halo 3's Ark (Narrows, Sandtrap) |
 
 **Below the horizon.** The pitch runs from -90 to 90 (`sun_live::sun_direction`).
 The direct sun fades out over its disc's width (`disc_fade`, a smoothstep
@@ -126,6 +150,11 @@ by `sun.scale`. The weight follows the sun's disc fade or the moon's
 share of sunlight. `SunBlock::tinted` carries the light's colour.
 `day_cycle::night_light` supplies the night hemisphere and moonlight
 to [cluster lighting](dynamic-cluster-light.md).
+Built ground (the live terrain patches and instances) takes the same
+strength, tint and exposure from the sun block where it reads the live sun
+(`model_gpu::receive_source`), and bakes its sun shares again when the
+light that casts has moved 2 degrees (`game-render` `built_light`,
+[terrain-patches.md](../../sim-collision/terrain-patches.md), "Draw").
 
 | Time on Coagulation (ring) | Strength on the arm |
 |---|---|
@@ -141,8 +170,10 @@ the moon.
 | Sky light | the model at the live sun (Hillaire, "Sky light"), with the night's floor added to its even term: the open sky never falls under `night.floor` times the authored sky's luminance, tinted the moon's colour | `atmosphere::sky_shape` |
 | Painted sky | sky pixels times `SkyTint::at(d)`: the model's radiance at the live sun over the authored one at the zenith, at three rows (1.5, 6 and 16 degrees up) towards and away from the sun and round the sun ("Sunrise and sunset"), blended by direction; brightness whole, colour at `sky.repaint`'s share by day and whole through the blue hour (`SkyTint::colour_share`: the larger of the repaint and `twilight_blue_share`, so a map's own dusk paint gives way to the blue sky from -2 to -12 degrees), at most 2 (the glow 3; scaled whole, keeping the hue), never under the floor. A ratio under 0.3 is lifted by the eye's adaptation (`twilight_lift`, `0.3 (r / 0.3)^p`, `p` 0.3 from -10 degrees up, 1 under -18), so the sky stays blue and dims smoothly through civil and nautical twilight and keeps the model's own ratio, and the night's floor, at full night. The zenith's tint, and the top row's away from the sun, take a blue hour's hue at the same luminance (`blue_zenith`, `TWILIGHT_BLUE`, whole from -2 degrees down, none from 4 up): the tint multiplies the painted dome, and the model's per-channel ratio of the live zenith over the noon one stays red-heavy (0.13, 0.10, 0.09 at -4), which over a grey-mauve painted zenith (Coagulation's) shows as mauve. One full-screen sky pass (`fs_sky_tint`, blend `dst * src`); none at the authored sun. Under the 3D sky the tint is the dome's share `SkyTint::dome` (1 by day, 0.90 at -4 degrees, 0.10 at -10, 0 from -12: `sky_compose::twilight_dome`, or the model's zenith share if larger): as the sun goes under, the dome's own texels at a gain through the air, the air's in-scatter added (`fs_sky_air`) and the night's floor take over ([notes/2026-12-07-3d-sky.md](../notes/2026-12-07-3d-sky.md), "3e. The air") | `atmosphere::sky_tint`, `sky_draw.wgsl` |
 | Stars (3D sky, night) | the sky's `stars` part alone, its texels under the star cut (`STAR_CUT` 0.35, live as `sky.star_cut`) taken to black so only the bright points stay, at `STAR_GAIN / (1 - cut)` (a full star keeps `STAR_GAIN`) through `T_view`, scintillating (a sky with no `stars` part, Zanzibar's, keeps its dome at `DOME_GAIN` with no twinkle; `sky_bodies::stars`, `sky_compose::night_gain`): each star (keyed on its sky-direction lattice cell, the eight cells round a direction blended smoothly so no cell edge shows) varies by up to `TWINKLE_AMP` times the air's optical depth along the view (none in space, mild overhead, more at the horizon), two sines of 0.4 s and 0.6 s on the game clock, a slight colour shimmer, mean the steady brightness | `sky_compose::twinkle`, `twinkle_smooth`, `night_gain`, `star_cut`, `sky_draw.wgsl` `star_twinkle`, `sky_k`, `fs_sky_star_cut` (a reverse-subtract pass of `(1 - w) * cut` right before the tint, on sky pixels only, alpha kept; `sky_draw.rs` `SkyPass::StarCut`, `star_cut_laid`; the cut and the stars flag ride in `block.sky_toward[1].w` and `[0].w`) |
+| The night sky's floor (original sky) | The paint is in display space. From sunset to 6 degrees below the horizon, the minimum tint eases toward the square root of the linear moon-coloured floor. The horizon uses three times the light and the zenith half to approximate the longer path through glowing air near the horizon. A smoothstep in the view's elevation sine blends the two multipliers. Dark features of the painting stay dark. Fog and world lighting keep their linear floor. | `sky_draw::painted_floor`, `sky_draw.wgsl` `sky_tint` |
 | The night sky's floor (3D sky) | after the air, a max with the night's floor colour (`Night::floor_colour`'s hue) at `NIGHT_FLOOR` (about 12 of 255) by the share the dome gave up: a night that shows only the air's floor (Sanctuary's) reads blue-black, a brighter sky (stars, ringshine, a lit dome) is left as it is | `sky_compose::night_floor`, `floored`, `sky_draw.wgsl` `fs_sky_floor`, `sky_draw` `SkyPass::Floor` |
 | Fog colour | times the low sky's tint (`SkyTint::haze`: `at` over 16 headings at 1.5 and 6 degrees, so the glow's in-scattering towards the sun is in it); under the 3D sky it takes the model's low-sky hue at that brightness as the dome gives way, never the day's brown | `atmosphere::fog_colour`, `SkyTint::fog`, `native_fog_glue::fog_of` |
+| Screen fog (original sky) | Between sunset and 6 degrees below the horizon, the added colour fades to the square root of the low sky's relative brightness. The depth ramp and opacity keep the map's values. | `atmosphere::screen_fog_gain`, `fog_quad::faded_constant` |
 | Aerial haze | the LUTs at the true sun; the moon lights no haze | `AtmoBlock` |
 | Clouds | the layer's sun times its light through the air at the layer's base (`cloud_sun`), from under the base after the ground's sunset, then the moon's; its ambient times the tint's mean, its sky light times the mean's luminance | `frame_graph::lit_clouds` |
 
@@ -226,7 +257,16 @@ pixel to its full-screen pass; the clouds get two 40-step
 transmittances a view on the CPU and no GPU work (no extra march).
 
 **Other games.** A converted level goes through the same seams; nothing
-in the engine names its game.
+in the engine names its game. Its image is built without the content
+packages, so its world is a file the import writes beside the level's
+entry, `<data>/tags/<game>/levels/<stem>/world.yaml` (`h1_store::WORLD_FILE`,
+`SkyWorld` as YAML): Halo 1's from the level's lore
+(`h1_convert::sky_world::WORLDS`: the outdoor levels `ring`, the ships,
+interiors and the Library `fixed`), Halo 3's from the level's `[world]` in
+`content/halo3/levels/<stem>.toml`. The map load takes it when the map has
+no `wrld` tag that reads (`game_core::sandbox::level_world`,
+`game_render::sky_tags::level_world`); `render.clouds` reports it as
+`world.source` `level`. A level with none is the default planet.
 
 | Level | Its tag sun | What follows the day |
 |---|---|---|

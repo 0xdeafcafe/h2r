@@ -4,18 +4,23 @@
 //! No UI and no map: [`read`] takes the source text, and [`retime`] and
 //! [`add_shot`] give the source with one shot changed.
 //!
-//! The clock is `hs::cinematic::timeline`'s: a literal `(sleep N)` on the
-//! script's own sequence moves it `N` ticks, a wait it cannot count is
-//! open, and a branch's calls show at the branch's tick. The walk here
+//! The clock is `hs::cinematic::timeline_in`'s: a literal `(sleep N)` on
+//! the script's own sequence moves it `N` ticks, a sleep on what is left
+//! of the camera's animation (`(sleep (camera_time))`) moves it to the
+//! animation's end, a wait it cannot count is open, and a branch's calls
+//! show at the branch's tick. Each camera and actor animation lasts its
+//! frame count, from the map ([`hs::cinematic::Lookup`]). The walk here
 //! mirrors that one, and keeps what it drops: where each literal sleep is
-//! (so a shot can be retimed by rewriting it) and the calls outside the
-//! timeline's tracks (actors, lines and the rest).
+//! (so a shot can be retimed by rewriting it), each counted sleep of an
+//! expression (track [`COUNTED`]: not rewritten, so no edit lands after
+//! it) and the calls outside the timeline's tracks (actors, lines and the
+//! rest).
 //!
 //! What is read, and how sure it is:
 //!
 //! | Piece | From | Label |
 //! |---|---|---|
-//! | Shot | each `camera_set`, `camera_set_relative`, `camera_set_animation(_relative)` to the next | Code: the timeline's clock |
+//! | Shot | each `camera_set`, `camera_set_relative`, `camera_set_animation(_relative)` to the next, or to its animation's end | Code: the timeline's clock and the animation's frame count |
 //! | Actor | the first argument of a recording, custom animation, teleport, create or `ai_place` call ([`ACTOR_CALLS`]) | Code: the call names; argument order is the builtins' as the maps' decompiled sources use them, not checked against the executable's parameter table |
 //! | Line | `sound_impulse_*`, `sound_looping_start`, `ai_play_line*` and the title calls ([`LINE_CALLS`]) | as Actor |
 //!
@@ -25,7 +30,11 @@
 
 pub mod edit;
 
-use hs::cinematic::{self, CALLS, Form, Track};
+use hs::cinematic::{self, CALLS, Form, Lookup, Track};
+
+/// The track of a counted sleep of an expression (`(sleep (camera_time))`):
+/// it moves the clock, but Studio does not rewrite it.
+pub const COUNTED: &str = "sleep";
 
 /// Calls that start a shot: the camera goes somewhere new.
 pub const SHOT_CALLS: &[&str] = &[
@@ -132,6 +141,9 @@ pub struct Call {
     pub track: &'static str,
     pub call: String,
     pub args: Vec<String>,
+    /// How long its effect takes, when an argument or the map says: a
+    /// travel, a fade, an animation's frames.
+    pub ticks: Option<u32>,
     pub span: (usize, usize),
     /// An untimed wait or a branch precedes it: its tick is a lower bound.
     pub after_open: bool,
@@ -139,7 +151,9 @@ pub struct Call {
     pub top: bool,
 }
 
-/// One shot: from a camera call to the next.
+/// One shot: from a camera call to the next, or to the end of its
+/// animation when that comes first (the camera holds its last frame
+/// after it).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Shot {
     pub index: usize,
@@ -168,8 +182,9 @@ pub struct Cue {
     pub call: String,
     /// The recording, the `graph animation`, or the flag it is put at.
     pub source: Option<String>,
-    /// How long it plays, when the map says (a recording's own length);
-    /// filled by the editor ([`SetPiece::time_recordings`]).
+    /// How long it plays, when the map says: an animation's frames, or a
+    /// recording's own length (filled by the editor,
+    /// [`SetPiece::time_recordings`]).
     pub ticks: Option<u32>,
     pub after_open: bool,
 }
@@ -314,10 +329,13 @@ const FLOW: &[&str] = &["begin", "if", "cond", "begin_random", "sleep", "sleep_u
 
 struct Walk<'a> {
     source: &'a str,
-    is_script: &'a dyn Fn(&str) -> bool,
+    lookup: &'a Lookup<'a>,
     tick: u32,
     reach: u32,
     open: u32,
+    /// The tick the camera's last move ends at, when known: what
+    /// `(camera_time)` counts down to.
+    camera: Option<u32>,
     sleeps: Vec<Sleep>,
     calls: Vec<Call>,
 }
@@ -328,13 +346,14 @@ impl Walk<'_> {
         self.source[a..b].to_owned()
     }
 
-    fn call(&mut self, form: &Form, name: &str, args: &[Form], track: &'static str, top: bool) {
+    fn call(&mut self, form: &Form, name: &str, args: &[Form], track: &'static str, top: bool, ticks: Option<u32>) {
         let args = args.iter().map(|a| self.text(a)).collect();
         self.calls.push(Call {
             tick: self.tick,
             track,
             call: name.to_owned(),
             args,
+            ticks,
             span: form.span(),
             after_open: self.open > 0,
             top,
@@ -350,12 +369,12 @@ impl Walk<'_> {
     /// Each of `args` from the same tick, as `hs::cinematic`'s walk does.
     /// Whether any of them moved the clock or the length (a sleep inside).
     fn inside(&mut self, args: &[Form], stmt: bool) -> bool {
-        let (at, reach) = (self.tick, self.reach);
+        let (at, reach, camera) = (self.tick, self.reach, self.camera);
         let mut moved = false;
         for a in args {
             self.form(a, false, stmt);
             moved |= (self.tick, self.reach) != (at, reach);
-            (self.tick, self.reach) = (at, reach);
+            (self.tick, self.reach, self.camera) = (at, reach, camera);
         }
         moved
     }
@@ -380,16 +399,25 @@ impl Walk<'_> {
                     self.tick = self.tick.saturating_add(n);
                     self.reach = self.reach.max(self.tick);
                 }
-                Some(_) => {}
-                None => {
-                    self.open += 1;
-                    self.call(form, name, args, Track::Wait.name(), top);
-                    self.inside(args, false);
-                }
+                // `sleep` with a script argument puts that script to
+                // sleep, not this one.
+                _ if args.len() > 1 => {}
+                _ => match cinematic::sleep_ticks(args, self.tick, self.camera, self.lookup) {
+                    Some(n) => {
+                        self.call(form, name, args, COUNTED, top, Some(n));
+                        self.tick = self.tick.saturating_add(n);
+                        self.reach = self.reach.max(self.tick);
+                    }
+                    None => {
+                        self.open += 1;
+                        self.call(form, name, args, Track::Wait.name(), top, None);
+                        self.inside(args, false);
+                    }
+                },
             },
             "sleep_until" | "sleep_forever" => {
                 self.open += 1;
-                self.call(form, name, args, Track::Wait.name(), top);
+                self.call(form, name, args, Track::Wait.name(), top, None);
                 self.inside(args, false);
             }
             "if" | "cond" | "begin_random" => {
@@ -410,20 +438,24 @@ impl Walk<'_> {
                 }
             }
             _ => {
+                let animation = cinematic::animation_ticks(name, args, self.lookup);
                 if let Some(k) = known(name) {
-                    let ticks = k.ticks_arg.and_then(|i| args.get(i)).and_then(ticks_of);
+                    let ticks = k.ticks_arg.and_then(|i| args.get(i)).and_then(ticks_of).or(animation);
                     if let Some(t) = ticks {
                         self.reach = self.reach.max(self.tick.saturating_add(t));
                     }
-                    self.call(form, name, args, k.track.name(), top);
+                    if cinematic::CAMERA_MOVES.iter().any(|c| c.eq_ignore_ascii_case(name)) {
+                        self.camera = ticks.map(|t| self.tick.saturating_add(t));
+                    }
+                    self.call(form, name, args, k.track.name(), top, ticks);
                 } else if actor_kind(name).is_some() {
-                    self.call(form, name, args, "actor", top);
+                    self.call(form, name, args, "actor", top, animation);
                 } else if line_arg(name).is_some() {
-                    self.call(form, name, args, "line", top);
-                } else if (self.is_script)(name) {
-                    self.call(form, name, args, Track::Script.name(), top);
+                    self.call(form, name, args, "line", top, None);
+                } else if (self.lookup.is_script)(name) {
+                    self.call(form, name, args, Track::Script.name(), top, None);
                 } else if stmt && !FLOW.contains(&lower.as_str()) {
-                    self.call(form, name, args, "call", top);
+                    self.call(form, name, args, "call", top, None);
                 }
                 self.inside(args, false);
             }
@@ -447,16 +479,24 @@ fn body<'a>(forms: &'a [Form], name: &str) -> Result<&'a [Form], String> {
 
 /// Read script `name`'s source as a set piece. `is_script` says which
 /// names are the map's other scripts (their calls go on the `script`
-/// track).
+/// track). No animation has a length here; [`read_in`] reads them from
+/// the map.
 pub fn read(source: &str, name: &str, is_script: &dyn Fn(&str) -> bool) -> Result<SetPiece, String> {
+    read_in(source, name, &Lookup::scripts(is_script))
+}
+
+/// Read script `name`'s source as a set piece, with what `lookup` knows
+/// of the map: the animations' lengths and the constant globals.
+pub fn read_in(source: &str, name: &str, lookup: &Lookup) -> Result<SetPiece, String> {
     let forms = cinematic::parse(source)?;
     let body = body(&forms, name)?;
     let mut w = Walk {
         source,
-        is_script,
+        lookup,
         tick: 0,
         reach: 0,
         open: 0,
+        camera: None,
         sleeps: Vec::new(),
         calls: Vec::new(),
     };
@@ -505,16 +545,27 @@ fn shots(calls: &[Call], sleeps: &[Sleep], ticks: u32) -> Vec<Shot> {
         .enumerate()
         .map(|(i, c)| {
             let next = cams.get(i + 1);
-            let end = next.map_or(ticks, |n| n.tick).max(c.tick);
+            let is_set = c.call.eq_ignore_ascii_case("camera_set")
+                || c.call.eq_ignore_ascii_case("camera_set_relative");
+            // An animation the map gives a length ends the shot when it
+            // comes first: its length is the animation's, not a sleep's.
+            let animation = c.ticks.filter(|_| !is_set);
+            let mut end = next.map_or(ticks, |n| n.tick);
+            if let Some(t) = animation {
+                end = end.min(c.tick.saturating_add(t));
+            }
+            let end = end.max(c.tick);
             // What lies between this camera call and the next, in the text.
             let until = next.map_or(usize::MAX, |n| n.span.0);
             let between = |span: (usize, usize)| span.0 >= c.span.1 && span.1 <= until;
             let waits = calls
                 .iter()
                 .any(|w| w.track == Track::Wait.name() && between(w.span));
-            let sleep = sleeps.iter().rfind(|s| s.top && between(s.span)).cloned();
-            let is_set = c.call.eq_ignore_ascii_case("camera_set")
-                || c.call.eq_ignore_ascii_case("camera_set_relative");
+            let sleep = sleeps
+                .iter()
+                .rfind(|s| s.top && between(s.span))
+                .filter(|_| animation.is_none())
+                .cloned();
             Shot {
                 index: i,
                 call: c.call.clone(),
@@ -534,13 +585,15 @@ fn shots(calls: &[Call], sleeps: &[Sleep], ticks: u32) -> Vec<Shot> {
         .collect()
 }
 
-/// A string argument's text without its quotes.
+/// A string argument's text without its quotes, its escapes read: a tag
+/// path has one backslash between its parts, as the map holds it.
 fn unquote(arg: &str) -> String {
     let t = arg.trim();
-    t.strip_prefix('"')
-        .and_then(|t| t.strip_suffix('"'))
-        .unwrap_or(t)
-        .to_owned()
+    let inner = t.strip_prefix('"').and_then(|t| t.strip_suffix('"'));
+    match inner {
+        Some(s) => super::words::unescape(s),
+        None => t.to_owned(),
+    }
 }
 
 fn actors(calls: &[Call]) -> Vec<Actor> {
@@ -568,7 +621,8 @@ fn actors(calls: &[Call]) -> Vec<Actor> {
             tick: c.tick,
             call: c.call.clone(),
             source,
-            ticks: None,
+            // An animation's frames; a recording's length is the editor's.
+            ticks: c.ticks.filter(|_| kind == ActorKind::Animation),
             after_open: c.after_open,
         };
         match out.iter_mut().find(|a| a.name.eq_ignore_ascii_case(name)) {

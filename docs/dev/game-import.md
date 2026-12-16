@@ -171,10 +171,10 @@ stays, with the reason, **gone** = deleted.
 | 21 | Clouds `levels/<stem>/clouds.yaml` | `Store::put_level_clouds`; `game_core::sandbox::level_clouds` | import; first BSP load | tag: attachment `clouds` |
 | 22 | Halo 1 weapon glyphs patched into every font file | `h1_store_import::WeaponGlyphs`; `workspace::kits::glyphs` | import; font serve | tag, one per weapon unique, and a glyph seam in `font` |
 | 23 | Menu pictures, `campaign.toml` | `h2 h1 cards`, `h1campaign::manifest` | after import | kept: menu content, not the level. A picture is keyed by export id |
-| 24 | "Is a converted Halo 1 campaign" by map name | `game_core::health::HALO1_LEVELS`; `game-h1` AI control, script builtins, conversation; `campaign_cache::is_h1_level` | each hook | seam: a marker the scenario converter writes; hooks ask it |
+| 24 | "Is a converted Halo 1 campaign" by map name | Halo 1's manifest lists its campaign levels (`h1_game::CAMPAIGN_LEVELS`, `game_registry::Game::campaign_levels`); `game_registry::of_campaign_level` in `campaign_cache::is_campaign_level`, `workspace::onto` and the film metadata; `h1_game::is_campaign_level` in `h1-runtime`'s AI control, script builtins, conversation and passengers | each hook | seam: a marker the scenario converter writes; hooks ask it |
 | 25 | Countdown digit string ids for `d40` | `h1_script_builtins/countdown.rs` | game start | tag: the converter records the ids |
 | 26 | HUD swap and precision item swap written into loaded tags | `game_core::hud_swap::apply`, `precision::apply` | game activation | row: applied at build |
-| 27 | Motion-sensor centre written to the executable's table | `hud_swap::Sensor::activate`, `HALO3_SENSOR` | game activation | seam: the value in the stored HUD, one engine write |
+| 27 | Motion-sensor centre written to the executable's table | `hud_swap::Sensor::activate`, the HUD model's `SensorCentre` | game activation | seam: the value in the stored HUD, one engine write |
 | 28 | Format table installed by map name | `game_core::loaded_map::install_formats` | game start | kept: read from the image served, not looked up by name |
 | 29 | Sky drawn unfogged by key prefix `halo1\`, `halo3\` | `native_objects_glue/sky.rs` | map open | tag: a flag the sky converter writes |
 
@@ -229,7 +229,7 @@ folds into it when a slice rewrites it ([multi-game.md](multi-game.md)
 | `game-import` (new, `tools`) | `ImportGame`, `Converter` | `cmd-h1/src/{h1_store_import,h3_store_import,h3_store_level}.rs`, `h1store::key::Game` |
 | `tags` (`repo::build`) | `Placer`: packs a stored payload into per-image tables | `workspace/src/level_sandbox.rs` (`settle`) |
 | `workspace` | `SandboxPart`: a game's named sheet fields | `sandbox_globals.rs` (`halo1_lines`), `sandbox_health.rs`, `sandbox_source.rs` (`resolve_elite`) |
-| `game-core` | `LevelPolicy`: health model, HUD style, converted-level marker | `health.rs` (`HALO1_LEVELS`), `hud.rs`, `campaign_cache.rs` |
+| `game-core` | `LevelPolicy`: health model, HUD style, converted-level marker | `health.rs`, `hud.rs`, `campaign_cache.rs` (`game_registry::of_campaign_level`) |
 | `game-render` | `Attachment`: a reader per attachment group | `native_world_glue.rs` (`halo3_bundle`, `halo3_textures`, `halo3_water`), `sky_clouds_package.rs` |
 | `sim-objects` | `MovementStep`: a game's movement step (`crates/games/h3-sim` registers it; boot calls `register`) | `sim_bridge::tag_store::start_movement` |
 | `font` | glyph sets from stored tags | `formats/font/src/h1_weapons`, `workspace/src/kits.rs` (`glyphs`) |
@@ -279,7 +279,7 @@ Each is one lane. The old import stays the default until slice 4 lands.
 | 3 | Convert once | phase 3 driver over uniques, parallel, one commit; files by (key, output hash); main file, `DiscWins` and `disc_copy` deleted; the census rule for official sources | The multiplayer maps import in any source order to byte-identical stores. Live files per key drop and the count is printed against the [census note](notes/2026-12-06-game-import-store-census.md) |
 | 4 | Export | the manifest with `[tags]` and `export`; image id from the export id; native and preset images built; `--export` | With the source maps moved away, `--export` writes every multiplayer level and each loads (`h2 agent`, one round per preset). Importing one more map changes no other level's image id. Parity cases pass (`scripts/h1-parity.sh`) |
 | 5 | Build-side injections, Halo 1 | rows 2, 5, 6, 8, 9, 26 of the table: `Placer`, `SandboxPart`, stored Elite and HUDs, the level's sky | `workspace` names no `h1_assets` function. An image built twice is byte-identical. Blood Gulch under `halo1` and `halo2` matches its capture before the slice |
-| 6 | Run-time gates, Halo 1 | rows 11, 21, 22, 24, 25, 27, 28, 29: the scenario marker, `LevelPolicy`, attachments for clouds and glyphs | `HALO1_LEVELS` has no reader. A Halo 1 campaign level renamed on disk plays the same (parity case a30) |
+| 6 | Run-time gates, Halo 1 | rows 11, 21, 22, 24, 25, 27, 28, 29: the scenario marker, `LevelPolicy`, attachments for clouds and glyphs | No reader asks a manifest's campaign levels (`game_registry::of_campaign_level`). A Halo 1 campaign level renamed on disk plays the same (parity case a30) |
 | 7 | Halo 3 on the pipeline | `h3-convert` registers; per-converter versions replace `CONVERTER`; rows 3, 16 to 20; `h2 import halo3` through the same driver | Guardian exports with its maps moved away and plays under each preset. No file is written under `<data>/lightmaps` or `<data>/materials`. A second Halo 3 map reuses the shared uniques and the count is printed |
 | 8 | Old path out | `cmd-h1`'s three drivers and `h1store` deleted; [asset-store.md](../games/h1/asset-store.md) and [h3/import.md](../games/h3/import.md) rewritten to this page | `cargo xtask crate-graph layers --check` passes with `game-import` in `tools` and both convert crates in `games` |
 

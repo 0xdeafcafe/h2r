@@ -190,6 +190,30 @@ pub fn label_last_item(label: &str) {
     }
 }
 
+/// Tells the probe the last item shows `shown`, its label cut to fit (a
+/// tree row's name ending in …): its recorded label becomes
+/// `<shown>##<label>`, so the text checks measure what is drawn and a find
+/// by the whole label still matches its part. Idle while nothing records.
+pub fn shown_last_item(shown: &str) {
+    // SAFETY: reads the current context on the UI thread.
+    let id = unsafe {
+        let ctx = sys::igGetCurrentContext();
+        if ctx.is_null() || !(*ctx).TestEngineHookItems {
+            return;
+        }
+        (*ctx).LastItemData.ID
+    };
+    FRAME.with(|f| {
+        let mut f = f.borrow_mut();
+        let Some((rect, window)) = f.added.get(&id).cloned() else { return };
+        if let Some(item) = f.items.iter_mut().rev().find(|i| i.rect == rect && i.window == window) {
+            if !item.label.starts_with(&format!("{shown}##")) {
+                item.label = format!("{shown}##{}", item.label);
+            }
+        }
+    });
+}
+
 /// Starts recording the frame Dear ImGui is building (call after
 /// `NewFrame`, which switches the hooks off).
 pub fn begin() {

@@ -16,9 +16,15 @@
 pub mod auto;
 mod blockout_live;
 pub mod camera;
+pub mod camera_link;
+pub mod latest;
+pub mod link_watch;
+pub mod predict;
 pub(crate) mod display;
+pub mod crash_report;
 pub mod exit;
 pub mod figure;
+pub mod h2_settings;
 pub mod fly_out;
 pub mod input;
 pub mod issues;
@@ -36,6 +42,8 @@ pub mod picture;
 pub mod session;
 pub mod playtest;
 pub mod recording_path;
+pub mod recovery;
+pub mod run;
 pub(crate) mod presence;
 pub(crate) mod collision_sync;
 pub(crate) mod raw_sync;
@@ -45,6 +53,7 @@ pub mod sync;
 pub mod tag_sync;
 pub mod warm;
 mod warm_copy;
+pub(crate) use warm_copy::Pending as PlayCopy;
 pub mod world_cut;
 mod capabilities;
 pub mod notes;
@@ -67,6 +76,7 @@ pub mod look;
 pub mod sun;
 pub mod inspect;
 pub mod light_tools;
+mod world_pick;
 pub mod stage;
 pub mod stage_act;
 mod subject;
@@ -75,6 +85,7 @@ pub mod step;
 pub mod mode_switch;
 mod light_reload;
 mod water;
+mod rendered_bsp;
 mod physics_lab;
 pub use edits::Apply;
 #[cfg(test)]
@@ -187,6 +198,10 @@ pub enum LinkState {
     },
     Connecting,
     Reconnecting { since: Instant },
+    /// The link broke and the new one answers, but the game is busy (a
+    /// level load, a world reload): waited for, never given up while it
+    /// answers (`play::link_watch`).
+    Waiting { since: Instant },
     Viewing {
         map: Option<String>,
         phase: Option<Phase>,
@@ -217,6 +232,7 @@ impl LinkState {
             Self::Found { .. } => "found",
             Self::Connecting => "connecting",
             Self::Reconnecting { .. } => "reconnecting",
+            Self::Waiting { .. } => "waiting",
             Self::Viewing { .. } => "viewing",
             Self::Editing { .. } => "editing",
             Self::Blocked { .. } => "blocked",
@@ -349,6 +365,13 @@ pub struct Play {
     presence: presence::Presence,
     objects: objects::State,
     reload_copy: Option<edits::ReloadCopy>,
+    /// A reload Studio asked for and not yet seen in the World: what the
+    /// edit changed that needs it, and when it was asked
+    /// (`edits::reload_what`; the World's card, `play::recovery`).
+    reload_why: Option<(String, Instant)>,
+    /// The request the game has not answered yet, read once a frame from
+    /// the link (`Link::unanswered`).
+    unanswered: Option<(String, Duration)>,
     launch_baseline: Option<(Baseline, tag_sync::TagBaseline, raw_sync::RawBaseline)>,
     /// Blocks with entries added or removed since the baseline.
     pub reload: Vec<BlockKind>,
@@ -362,6 +385,8 @@ pub struct Play {
     rest_step: step::RestStep,
     /// The Spartan is being read before an unmount (`play::figure`).
     figure_wait: Option<figure::Then>,
+    /// Distinguish consecutive Stop reads if Play overtakes the first.
+    figure_serial: u64,
     /// The launched game, its log, and the spawn it waits for.
     child: Option<launch::OwnedChild>,
     child_endpoint: Option<Endpoint>,
@@ -371,6 +396,8 @@ pub struct Play {
     /// When the game last refused a `render.view`: the view is sent again
     /// after [`camera::RETRY`], not every frame.
     camera_refused: Option<Instant>,
+    /// When a dead picture is opened again (`Play::drive_picture`).
+    picture_retry: Option<Instant>,
     /// The launched game's level and whether it runs in editor mode.
     own_game: Option<(String, bool)>,
     /// The open document's name the own game was started for (a document
@@ -379,6 +406,8 @@ pub struct Play {
     /// The map whose game at rest was last asked for (`drive_rest`).
     rest_tried: Option<String>,
     rest_copy: Option<warm_copy::Pending>,
+    opening: Option<warm_copy::Opening>,
+    opening_attempt: Option<u64>,
     /// When the game at rest that exited is started again (`play::exit`).
     rest_due: Option<Instant>,
     /// The Spartan's eye while the World shows it (`play::fly_out`): the
@@ -387,6 +416,12 @@ pub struct Play {
     /// When the launched game was spawned: one that ran [`exit::STEADY`]
     /// has its restart owed again.
     spawned_at: Option<Instant>,
+    /// When the own game that a signal stopped exited, and when its crash
+    /// report is next looked for (`play::crash_report`).
+    crash_look: Option<(Instant, Instant)>,
+    /// While the own game's link is down: when its log is next read for a
+    /// game that stopped inside a window left open (`exit::guest_stopped`).
+    guest_look: Option<Instant>,
     /// "Halo 2 running on {level}" has been printed for the launched game.
     own_announced: bool,
     /// The launched game boots in Forge (`h2 play --forge`).
@@ -401,6 +436,10 @@ pub struct Play {
     /// `start_failure` is this launch's "never reached its level", cleared
     /// if the level comes up after all.
     menu_failure: bool,
+    /// Retry asked and no game spawned for it yet: the last attempt's
+    /// reason, kept on the World until the new start begins or fails
+    /// (`recovery::Recovery::Retrying`), and when it was asked.
+    retrying: Option<(String, Instant)>,
     /// Keeps the built package override available while its child runs.
     package_preview: Option<launch::PackageMap>,
     script_preview: Option<ScriptPreview>,
@@ -435,7 +474,7 @@ pub struct Play {
     /// The Game panel's Bots: Clankers the own game starts with (`h2 play
     /// --editor --bots N`, docs/apps/studio/game-view.md, "Bots"). None: no bots.
     pub bots: Option<boot::editor_bots::Request>,
-    /// The World view's size in points, as the UI last drew it: an editor
+    /// The World picture's size in pixels, as the UI last drew it: an editor
     /// launch opens its hidden window at this size (`--editor-size`).
     pub world_size: Option<[u32; 2]>,
     /// The socket typed in the panel.
@@ -497,6 +536,8 @@ impl Play {
             presence: Default::default(),
             objects: objects::State::default(),
             reload_copy: None,
+            reload_why: None,
+            unanswered: None,
             launch_baseline: None,
             reload: Vec::new(),
             controller: false,
@@ -504,16 +545,19 @@ impl Play {
             sim_paused: false,
             rest_step: step::RestStep::default(),
             figure_wait: None,
+            figure_serial: 0,
             child: None,
             child_endpoint: None,
             launched_h2: None,
             camera_refused: None,
+            picture_retry: None,
             own_game: None,
             own_document: None,
             own_announced: false,
             own_reached: false,
             own_lobby: false,
             menu_failure: false,
+            retrying: None,
             own_forge: false,
             package_preview: None,
             script_preview: None,
@@ -537,9 +581,13 @@ impl Play {
             launches: 0,
             rest_tried: None,
             rest_copy: None,
+            opening: None,
+            opening_attempt: None,
             rest_due: None,
             spartan: None,
             spawned_at: None,
+            crash_look: None,
+            guest_look: None,
             h2_path: String::new(),
             bots: None,
             world_size: None,
@@ -621,9 +669,17 @@ impl Play {
         // so, in step with the status line, until the link is paired.
         // That is the child process and its level, whatever the load does to
         // `waiting` (a world-rev bump while the level loads cancels a reload).
+        let failure = app.pairing.start_failure.as_deref().filter(|_| !paired);
+        // The World says "Preparing the live view of <level>…" from the
+        // moment it is asked for (`ui::play::render_wait_line`): the pill
+        // says the same, not "No live view".
+        let asked = failure.is_none()
+            && !paired
+            && (app.pairing.live_world || app.pairing.play_state != warm::PlayState::Idle);
         let starting = (self.child.is_some() && !paired)
             .then(|| self.own_game.as_ref().map(|(level, _)| preparing(level)))
-            .flatten();
+            .flatten()
+            .or_else(|| asked.then(|| app.session.map_name().map(preparing)).flatten());
         let (state, tone, text, why) = match &self.conn {
             Conn::Off if starting.is_some() => (
                 State::NoGame,
@@ -636,6 +692,13 @@ impl Play {
                 Tone::Idle,
                 starting.clone().unwrap_or_default(),
                 None,
+            ),
+            // The World says the start failed: the pill too, with why.
+            Conn::Off if failure.is_some() => (
+                State::NoGame,
+                Tone::Error,
+                "Live view couldn't start".into(),
+                failure.map(str::to_owned),
             ),
             Conn::Off => match self.notice(app) {
                 Some(n) => (
@@ -654,6 +717,12 @@ impl Play {
                 Tone::Idle,
                 "Connecting…".into(),
                 None,
+            ),
+            Conn::Reconnecting { backoff, .. } if link_watch::waiting(backoff.since, app.pairing.live_link.answered) => (
+                State::Waiting { since: backoff.since },
+                Tone::Idle,
+                "Waiting for the game…".into(),
+                Some("The game answers but is busy (a level load or a world reload); the live view resumes by itself.".into()),
             ),
             Conn::Reconnecting { backoff, why } => (
                 State::Reconnecting { since: backoff.since },
@@ -917,6 +986,7 @@ impl Play {
         self.status_activation = None;
         // A new game: the World keeps Studio's frame until it is in its level.
         self.world_cut.reset();
+        self.camera_refused = None;
         self.next_live_status = Instant::now();
         self.scenario_tag = None;
 
@@ -1006,7 +1076,7 @@ impl Play {
         variant: Option<&str>,
         package: Option<&launch::PackageMap>,
     ) -> Result<launch::Launch, String> {
-        self.prepare_with_copy(app, variant, package, None)
+        self.prepare_with_copy(app, variant, package, None, None)
     }
 
     fn prepare_with_copy(
@@ -1015,16 +1085,15 @@ impl Play {
         variant: Option<&str>,
         package: Option<&launch::PackageMap>,
         ready: Option<warm_copy::Ready>,
+        opening: Option<&warm_copy::Opening>,
     ) -> Result<launch::Launch, String> {
+        let opening_dir = opening.map(warm_copy::Opening::directory);
         if package.is_none() && app.session.map_name().is_none() {
             return Err("open a scenario first".into());
         }
         let h2 = launch::find_h2(Some(PathBuf::from(self.h2_path.trim())).as_deref())
-            .ok_or("no h2 binary: build it beside the editor (cargo build --release -p cli --bin h2), install it (cargo install --path crates/apps/cli), or name it under Advanced in the Game panel")?;
-        let disc = app
-            .source()
-            .and_then(launch::source_disc)
-            .or_else(|| editor_core::default_disc(None))
+            .ok_or(launch::NO_H2)?;
+        let disc = app.play_disc()
             .ok_or("h2 play needs the disc: open its image or its extracted maps folder, or set H2_DISC")?;
         let setup = if package.is_none() { setup::current(app) } else { setup::Setup::default() };
         if setup.loadout != Default::default() && !setup::multiplayer(app) {
@@ -1043,14 +1112,19 @@ impl Play {
             // reload contract. It contains no map bytes or host paths.
             let root = launch::scratch();
             std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-            let dir = tempfile::Builder::new().prefix("store-").tempdir_in(root)
-                .map_err(|e| format!("Preparing the store launch: {e}"))?;
-            preview.write(dir.path()).map_err(|e| format!("Preparing {}: {e}", preview.stem))?;
-            (app.data_root(), dir.keep(), preview.stem, false)
+            let dir = match opening_dir {
+                Some(dir) => dir.to_owned(),
+                None => tempfile::Builder::new().prefix("store-").tempdir_in(root)
+                    .map_err(|e| format!("Preparing the store launch: {e}"))?.keep(),
+            };
+            if opening.and_then(warm_copy::Opening::selected).is_none() {
+                preview.write(&dir).map_err(|e| format!("Preparing {}: {e}", preview.stem))?;
+            }
+            (app.data_root(), dir, preview.stem, false)
         } else {
             let session = &app.session;
             let data = session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
-            let map_dir = launch::scratch().join("maps");
+            let map_dir = opening_dir.map_or_else(|| launch::scratch().join("maps"), PathBuf::from);
             let (level, from_store) = launch::prepare_map(session, &disc, &data, &map_dir, variant, setup.sandbox, ready)?;
             if from_store {
                 setup::check_store_edits(app)?;
@@ -1090,7 +1164,10 @@ impl Play {
         if let Some(d) = socket.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        let _ = std::fs::remove_file(&socket);
+        // A selected store map can already have its agent listening.
+        if opening.and_then(warm_copy::Opening::selected).is_none() {
+            let _ = std::fs::remove_file(&socket);
+        }
         let variant_file = variant
             .map(|text| launch::write_variant(&launch::scratch(), text))
             .transpose()?;
@@ -1114,6 +1191,7 @@ impl Play {
             map_variant_file: None,
             size: self.world_size,
             hold: std::mem::take(&mut app.pairing.hold_next),
+            editor_view: None,
             walkthrough: false,
             audio: app.pairing.game_audio,
             film: None,
@@ -1125,6 +1203,16 @@ impl Play {
     }
 
     fn run_preview(&mut self, app: &mut App, l: launch::Launch, package: Option<launch::PackageMap>) -> Result<(), String> {
+        self.run_prepared(app, l, package, None)
+    }
+
+    fn run_prepared(
+        &mut self,
+        app: &mut App,
+        l: launch::Launch,
+        package: Option<launch::PackageMap>,
+        opening: Option<warm_copy::Opening>,
+    ) -> Result<(), String> {
         // A launch replaces the game Studio started; it never replaces a
         // game someone else started that Studio is connected to.
         app.pairing
@@ -1136,10 +1224,12 @@ impl Play {
         // A game booted at rest (held) has no player to place: its launch
         // is done when the level is up, not when a Spartan reaches a spawn
         // (which a held or H3 level may never give). Play places him.
-        let spawn = if document && !l.hold && l.map_dir.is_some() { self.play_destination(app) } else { None };
+        // The main menu has no player either: its menu is the level.
+        let menu = launch::is_main_menu(&l.level);
+        let spawn = if document && !menu && !l.hold && l.map_dir.is_some() { self.play_destination(app) } else { None };
         std::fs::create_dir_all(launch::scratch()).map_err(|e| format!("creating the launch log directory: {e}"))?;
         self.stop_game(app);
-        if document && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
+        if document && !menu && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
             app.error(format!(
                 "Play: no {} to spawn at; the level's spawn is used",
                 self.spawn_choice(app).label().to_lowercase()
@@ -1147,10 +1237,15 @@ impl Play {
         }
         let log = launch::scratch().join(format!("play-{}.log", self.launches));
         let line = l.shell_line();
-        match l.spawn(&log) {
-            Ok(child) => {
+        match warm_copy::launch_or_resume(opening, &l, &log) {
+            Ok((child, started)) => {
+                app.pairing.run.begin(run::Run::new(u64::from(self.launches), &l.level, Some(child.id()), &l.h2, &log));
+                for set in l.dropped_sets() {
+                    let key = set.split('=').next().unwrap_or(&set);
+                    app.info(format!("{} It starts without {set}; rebuild h2 to have it.", h2_settings::older(key)));
+                }
                 self.child = Some(child);
-                self.spawned_at = Some(Instant::now());
+                self.spawned_at = Some(started);
                 self.log_path = Some(log.clone());
                 self.last_command = Some(line.clone());
                 let endpoint = Endpoint::Unix(l.socket.clone());
@@ -1163,11 +1258,13 @@ impl Play {
                 }
                 self.own_document = if document { app.session.map_name().map(str::to_owned) } else { None };
                 self.own_reached = false;
+                self.world_cut.expect_menu(menu);
                 self.own_lobby = l.bots.is_some();
                 app.pairing.bots_seated = l.bots.is_some();
                 app.pairing.sim_speed = l.sim_speed;
                 self.menu_failure = false;
                 app.pairing.held = l.hold;
+                self.retrying = None;
                 app.pairing.walkthrough = l.walkthrough;
                 self.own_forge = l.forge;
                 self.package_preview = package;
@@ -1233,7 +1330,7 @@ impl Play {
             return;
         }
         let Some(at) = self.status.as_ref().map(|s| &s.at) else { return };
-        if world_cut::in_level(at) {
+        if self.world_cut.reached(at) {
             self.own_reached = true;
             if std::mem::take(&mut self.menu_failure) {
                 app.pairing.start_failure = None;
@@ -1309,6 +1406,7 @@ impl Play {
             // Play replaces the Spartan left standing.
             app.pairing.figure = None;
             self.sim_paused = false;
+            self.overtake_figure_read();
         }
         self.call(SIM_MOUNT, json!({"mounted": on}), Purpose::Control("mount"));
         if !on {
@@ -1358,10 +1456,18 @@ impl Play {
     /// another map; a connected game, a game of Studio's already running or
     /// booting, or `live_world` off starts nothing.
     fn drive_rest(&mut self, app: &mut App, now: Instant) {
+        // A new failure replaces the reason a retry kept.
+        if app.pairing.start_failure.is_some() || app.pairing.exited.is_some() {
+            self.retrying = None;
+        }
         if !app.pairing.live_world || self.child.is_some() || self.link_open() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
             return;
         }
         let Some(map) = app.session.map_name().map(str::to_owned) else { return };
+        // A World stopped on purpose stays stopped until Retry.
+        if app.pairing.run.is_stopped(Some(map.as_str())) {
+            return;
+        }
         if self.rest_due.is_some_and(|due| now < due) || self.rest_tried.as_deref() == Some(map.as_str()) {
             return;
         }
@@ -1386,6 +1492,14 @@ impl Play {
             app.error(head);
         }
         for line in lines {
+            app.log_only(line);
+        }
+        // The first failure and the log's tail are kept before any retry
+        // overwrites the exit (`play::run`).
+        if app.pairing.run.fail(&exited.why, &exited.tail, exited.log.as_deref())
+            && let Some(run) = &app.pairing.run.current
+        {
+            let line = format!("first failure of this start: {}", run.line());
             app.log_only(line);
         }
         let at_rest = app.pairing.held && app.pairing.play_state != PlayState::Playing;
@@ -1415,6 +1529,77 @@ impl Play {
         Self::back_to_map(app);
     }
 
+    /// The own game's process, if it has ended: its exit (status, the
+    /// log's last lines and the log's path) is taken in, and the World
+    /// shows it. True when it had.
+    fn reap_child(&mut self, app: &mut App, now: Instant) -> bool {
+        let Some(c) = &mut self.child else { return false };
+        let Ok(Some(status)) = c.try_wait() else { return false };
+        let mut exited = exit::Exited::of(&status, self.log_path.as_deref());
+        exited.pid = Some(c.id());
+        exited.since = self.spawned_at.and_then(|t| std::time::SystemTime::now().checked_sub(now.saturating_duration_since(t)));
+        self.crash_look = exited.signal.is_some().then_some((now, now));
+        self.child_exited(app, exited, now);
+        true
+    }
+
+    /// While the own game's link is down, every [`exit::GUEST_LOOK_EVERY`]:
+    /// a game that stopped inside its window (the window stays open with
+    /// "The game crashed", so its process runs on and answers nothing) is
+    /// an exit, not a game "still running". Its process is ended and the
+    /// World shows the stop as it shows an exit: the reason, the log's last
+    /// lines and its path. True when it had stopped.
+    fn look_for_guest_stop(&mut self, app: &mut App, now: Instant) -> bool {
+        if self.child.is_none() || self.guest_look.is_some_and(|next| now < next) {
+            return false;
+        }
+        self.guest_look = Some(now + exit::GUEST_LOOK_EVERY);
+        let Some(log) = self.log_path.clone() else { return false };
+        let text = exit::log_end(&log);
+        let Some(reason) = exit::guest_stopped(&text) else { return false };
+        let Some(mut c) = self.child.take() else { return false };
+        let pid = c.id();
+        // Dropping it ends and reaps the process (`launch::OwnedChild`).
+        let _ = c.kill();
+        let _ = c.wait();
+        drop(c);
+        let mut exited = exit::Exited::new(None, None, &text, Some(&log));
+        exited.why = format!("The game stopped inside its window ({reason}); Studio ended its process");
+        exited.pid = Some(pid);
+        app.log_only(format!("the live view's game stopped inside its window: {reason}"));
+        // `child_exited` reads the child as gone.
+        self.child = None;
+        self.child_exited(app, exited, now);
+        true
+    }
+
+    /// Once a frame after the own game was stopped by a signal: its macOS
+    /// crash report is looked for every [`crash_report::LOOK_EVERY`] for
+    /// [`crash_report::LOOK_FOR`] (ReportCrash writes it a moment after
+    /// the exit), and kept on the exit for the World and `game.status`.
+    fn look_for_crash_report(&mut self, app: &mut App, now: Instant) {
+        let Some((exited_at, next)) = self.crash_look else { return };
+        if now < next {
+            return;
+        }
+        let Some(exited) = app.pairing.exited.as_mut().filter(|e| e.report.is_none()) else {
+            self.crash_look = None;
+            return;
+        };
+        let since = exited.since.unwrap_or_else(std::time::SystemTime::now);
+        let found = crash_report::reports_dir().and_then(|dir| crash_report::find(&dir, exited.pid, since));
+        if let Some(report) = found {
+            let line = format!("the game's crash report: {}", report.path.display());
+            exited.report = Some(report);
+            self.crash_look = None;
+            app.log_only(line);
+        } else if now.saturating_duration_since(exited_at) >= crash_report::LOOK_FOR {
+            self.crash_look = None;
+        } else {
+            self.crash_look = Some((exited_at, now + crash_report::LOOK_EVERY));
+        }
+    }
+
     /// Once a frame: while the World shows the Spartan's view (the game's
     /// picture on Player) his eye is kept; the frame it stops (Stop,
     /// Free or Editor picked) the editor camera is put in his
@@ -1442,13 +1627,146 @@ impl Play {
         self.rest_due.is_some()
     }
 
-    /// The World's Restart: boot the open map's game again.
+    /// The World's Restart: boot the open map's game again. The last
+    /// attempt's reason moves to [`Self::retrying`], so the World keeps
+    /// saying it until the new start spawns a game or fails in turn.
     pub fn retry_rest(&mut self, app: &mut App) {
+        app.pairing.run.resume();
         self.rest_tried = None;
         self.rest_due = None;
         app.pairing.restarts = 0;
+        // Try again on a stalled retry keeps that retry's reason, with a
+        // fresh clock.
+        let why = app.pairing.start_failure.take().or_else(|| app.pairing.exited.take().map(|e| e.why)).or_else(|| self.retrying.take().map(|(why, _)| why));
+        app.pairing.exited = None;
+        self.retrying = why.map(|why| (why, Instant::now()));
+    }
+
+    /// The status screen's Retry. A link that is reconnecting or lost is
+    /// opened again now, as Reconnect does: the game runs on and no second
+    /// game starts. Otherwise the open map's game boots again
+    /// ([`Self::retry_rest`]).
+    pub fn retry_world(&mut self, app: &mut App, now: Instant) {
+        app.pairing.live_world = true;
+        self.retry_rest(app);
+        if matches!(app.pairing.phase, recovery::Phase::Reconnecting | recovery::Phase::Lost) {
+            self.reconnect_now(app, now);
+        }
+    }
+
+    /// The status screen's **Reload level** (and **Restart game** on a
+    /// lost link): Studio's own game, alive on its menu after the level
+    /// failed to load or behind a link that will not answer, is ended with
+    /// its link, and the open level starts again at rest. The automatic
+    /// start refuses while that game or link is up, so Retry alone could
+    /// not (docs/apps/studio/game-view.md, "The World's loading and
+    /// recovery screen").
+    pub fn reload_world(&mut self, app: &mut App, now: Instant) {
+        let paired_own = self.is_paired() && self.child_endpoint.is_some() && self.endpoint() == self.child_endpoint.as_ref();
+        let own = self.child.is_some();
+        if own {
+            self.release_game(app, WarmEvent::Release);
+        }
+        if paired_own || (own && !matches!(self.conn, Conn::Off)) || matches!(self.conn, Conn::Reconnecting { .. } | Conn::Lost(_)) {
+            self.link = None;
+            self.disconnect(app);
+        }
+        self.own_game = None;
+        self.own_document = None;
+        self.child_endpoint = None;
+        self.menu_failure = false;
+        app.pairing.live_world = true;
+        self.retry_rest(app);
+        if self.retrying.is_none() {
+            let level = app.session.map_name().unwrap_or("the level").to_owned();
+            self.retrying = Some((format!("Reloading {level}"), now));
+        }
+        Self::back_to_map(app);
+    }
+
+    /// The status screen's Stop: the own game ends and is not started again
+    /// on its own, and a link being retried is given up. The World stays
+    /// stopped until Retry, a new start or another map
+    /// (`run::Record::is_stopped`).
+    pub fn stop_world(&mut self, app: &mut App) {
+        let map = app.session.map_name().unwrap_or_default().to_owned();
+        app.pairing.run.stop(&map);
+        self.rest_due = None;
+        self.rest_tried = Some(map);
+        self.release_game(app, WarmEvent::Release);
+        if self.is_paired() || !matches!(self.conn, Conn::Off) {
+            self.link = None;
+            self.disconnect(app);
+        }
+        self.own_game = None;
+        self.own_document = None;
+        self.child_endpoint = None;
         app.pairing.exited = None;
         app.pairing.start_failure = None;
+        app.pairing.restarts = 0;
+        self.retrying = None;
+        self.menu_failure = false;
+        Self::back_to_map(app);
+    }
+
+    /// The status screen's Reconnect: open the link to the game again now,
+    /// with a fresh clock, without touching the game's process.
+    pub fn reconnect_now(&mut self, app: &mut App, now: Instant) {
+        match &self.conn {
+            Conn::Reconnecting { why, .. } => {
+                let why = why.clone();
+                self.link = None;
+                self.conn = Conn::Reconnecting { backoff: auto::Backoff::new(now), why };
+            }
+            Conn::Lost(_) => {
+                if let Some(endpoint) = self.retry.clone() {
+                    self.conn = Conn::Off;
+                    self.pair(app, endpoint);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A picture that died while the link is up (a busy game left its open
+    /// unanswered, or closed it in a world reload) is opened again by itself,
+    /// [`picture::REOPEN`] after it died, once the game is out of any load.
+    /// The World waits on it rather than showing the failure for good.
+    fn drive_picture(&mut self, app: &mut App, now: Instant) {
+        let local = matches!(self.endpoint(), Some(Endpoint::Unix(_)));
+        if !self.is_paired() || !local || !self.has_method(agent_proto::picture::OPEN) || self.game_load().is_some() {
+            return;
+        }
+        let Some(shown) = app.pairing.picture.as_ref() else { return };
+        if !shown.dead() {
+            self.picture_retry = None;
+            return;
+        }
+        let due = *self.picture_retry.get_or_insert(now + picture::REOPEN);
+        if now < due {
+            return;
+        }
+        self.picture_retry = None;
+        app.pairing.picture = self.endpoint().cloned().map(picture::Picture::open);
+        app.pairing.live_link.picture_reopens += 1;
+    }
+
+    /// `game.debug.drop_link`: the link ends as if the socket broke while
+    /// the game runs on; Studio reconnects (`Event::Lost`).
+    fn drop_link(&mut self, app: &mut App) {
+        if self.link.is_some() && matches!(self.conn, Conn::Connected) {
+            self.on_event(app, Event::Lost("the link was dropped by game.debug.drop_link".into()));
+        }
+    }
+
+    /// A mirror worker that panicked ends the link as a broken socket
+    /// would (`stream::Stream::died`): the World says Reconnecting, and the
+    /// new link opens a new mirror.
+    fn mirror_died(&mut self, app: &mut App) {
+        let Some(why) = app.pairing.mirror.as_ref().and_then(|m| m.died()) else { return };
+        if self.link.is_some() && matches!(self.conn, Conn::Connected) {
+            self.on_event(app, Event::Lost(why));
+        }
     }
 
     /// Stop: the World returns to the map at once. A game Studio started
@@ -1528,7 +1846,8 @@ impl Play {
             return;
         }
         let Some(started_for) = self.own_document.as_deref() else { return };
-        let Some(here) = app.session.map_name() else { return };
+        let opening = app.loads.opening_target();
+        let Some(here) = app.session.map_name().or_else(|| opening.as_ref().map(|(name, _)| name.as_str())) else { return };
         if here.eq_ignore_ascii_case(started_for) {
             return;
         }
@@ -1551,6 +1870,8 @@ impl Play {
         self.warm_placed = false;
         self.rest_tried = None;
         self.rest_due = None;
+        // The next level's game is a first start, not the old one's reload.
+        self.reload_why = None;
     }
 
     /// A warm game's upkeep, once a frame: it goes when the map changes, the
@@ -1600,6 +1921,7 @@ impl Play {
 
     /// End the game this editor started.
     pub fn stop_game(&mut self, app: &mut App) {
+        self.opening = None;
         self.rest_copy = None;
         if let Some(mut c) = self.child.take() {
             if matches!(c.try_wait(), Ok(None)) {
@@ -1702,12 +2024,17 @@ impl Play {
         {
             app.update.set_game_stale(true);
         }
-        if let Some(c) = &mut self.child
-            && let Ok(Some(status)) = c.try_wait()
-        {
-            let exited = exit::Exited::of(&status, self.log_path.as_deref());
-            self.child_exited(app, exited, now);
+        self.reap_child(app, now);
+        if matches!(self.conn, Conn::Reconnecting { .. } | Conn::Lost(_)) {
+            self.look_for_guest_stop(app, now);
+        } else {
+            self.guest_look = None;
         }
+        self.look_for_crash_report(app, now);
+        if std::mem::take(&mut app.pairing.run.drop_link) {
+            self.drop_link(app);
+        }
+        self.mirror_died(app);
         self.announce_own_game(app);
         self.follow_document(app);
         self.warm_upkeep(app, now);
@@ -1716,6 +2043,7 @@ impl Play {
         for e in events {
             self.on_event(app, e);
         }
+        self.drive_picture(app, now);
         self.follow_open_map(app);
         self.forge_pool_tick(app, now);
         self.film_tick(app, now);
@@ -1744,6 +2072,7 @@ impl Play {
             }
         }
         // Revalidate queued controls against the newest map, session and local unit.
+        self.prepare_opening(app);
         self.take_requests(app, now);
         self.observe_possession(app);
         self.poll_rest_copy(app);
@@ -1752,6 +2081,7 @@ impl Play {
         app.light_bake_auto_tick(crate::app::light_bake_auto::now_ms());
         self.send_lighting_reload(app);
         self.send_water(app);
+        self.pump_rendered_bsp(app, now);
         self.send_maps_rescan(app);
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
@@ -1774,6 +2104,7 @@ impl Play {
         // Before Inspect's pump: an armed light pick reads its click.
         self.light_tools_pump(app, now);
         self.inspect_pump(app);
+        self.world_pick_pump(app, now);
         self.physics_lab_pump(app, now);
         self.vr_tick(now);
         self.bench_tick(app, now);
@@ -1810,6 +2141,11 @@ impl Play {
         Self::update_shared_camera(app);
         self.update_objects(app, now);
         self.expire_move_feedback(app, now);
+        self.unanswered = self.link.as_ref().and_then(Link::unanswered);
+        // The reload is over once its level shows again.
+        if self.reload_why.is_some() && self.reload_copy.is_none() && self.picture_shown(app) {
+            self.reload_why = None;
+        }
         self.publish(app);
         self.update_presence(app, now);
     }
@@ -1818,6 +2154,21 @@ impl Play {
     fn take_requests(&mut self, app: &mut App, now: Instant) {
         let mut reqs = std::mem::take(&mut self.queue);
         reqs.append(&mut app.pairing.requests);
+        if self.edits.opening_walk.is_some() {
+            if !app.pairing.held || !self.rests() || self.edits.world != Some(app.session.world_rev())
+                || reqs.iter().any(|r| matches!(r, Request::Stop | Request::EndGame | Request::Mode { .. }
+                    | Request::Play | Request::WalkHere(_) | Request::Launch(_) | Request::SetupChanged(_)
+                    | Request::Unpair | Request::Simulate | Request::PlayHere | Request::Pause
+                    | Request::Pair(_) | Request::PairSocket(_) | Request::StartOwn | Request::StartPackage(_)
+                    | Request::StartOwnVariant(_) | Request::GameAudio(_) | Request::Edit(_)))
+            {
+                self.edits.opening_walk = None;
+            } else if self.edits.journal_ready && let Some(pos) = self.edits.opening_walk.take() {
+                // Repeat the whole preflight, including journal, peer and
+                // checksum checks. A nonempty journal still refuses Play.
+                reqs.push(Request::WalkHere(Some(pos)));
+            }
+        }
         // A setup edit and Play can arrive in one frame. Retire the old
         // game before a Play, Walk or Launch request can resume it.
         if reqs.iter().any(|r| matches!(r, Request::SetupChanged(_))) {
@@ -1862,8 +2213,17 @@ impl Play {
                 }
                 Request::Stop => self.stop_request(app),
                 Request::EndGame => {
-                    self.release_game(app, WarmEvent::Release);
-                    Self::back_to_map(app);
+                    // Recheck lifecycle rights after queueing: a foreign
+                    // connection established meanwhile is not ours to stop.
+                    if app.pairing.resolver.current().is_some()
+                        && let Err(why) = app.pairing.resolver.may_stop()
+                    {
+                        app.error(why);
+                        continue;
+                    }
+                    // Includes an owned child that never published a socket.
+                    // A deliberate end also cancels automatic warm restarts.
+                    self.stop_world(app);
                 }
                 Request::StartPackage(preview) => {
                     let launch = self.prepare_launch(app, None, Some(&preview));
@@ -2041,7 +2401,10 @@ impl Play {
             return;
         }
         let Conn::Reconnecting { backoff, why } = &mut self.conn else { return };
-        if backoff.expired(now) {
+        // A game that answers is waited for however long it is busy; one
+        // that answers nothing is given up (`play::link_watch`).
+        if link_watch::gives_up(backoff.since, app.pairing.live_link.answered, now) {
+            app.pairing.live_link.given_up += 1;
             self.link = None;
             app.error(format!("game link: {why}"));
             app.pairing.resolver.end();
@@ -2053,8 +2416,70 @@ impl Play {
         }
     }
 
+    /// What the World draws over itself now (`play::recovery`): the start
+    /// under way, the link lost or retried, the restart due or the game
+    /// that ended.
+    #[cfg(test)]
+    fn recovery(&self, app: &App) -> recovery::Recovery {
+        recovery::state(&self.recovery_inputs(app))
+    }
+
+    fn recovery_inputs<'a>(&'a self, app: &'a App) -> recovery::Inputs<'a> {
+        let now = Instant::now();
+        let link = match &self.conn {
+            Conn::Off => recovery::LinkPhase::Off,
+            Conn::Connecting => recovery::LinkPhase::Connecting,
+            Conn::Connected => recovery::LinkPhase::Connected,
+            Conn::Reconnecting { backoff, why } if link_watch::waiting(backoff.since, app.pairing.live_link.answered) => recovery::LinkPhase::Waiting {
+                why: why.clone(),
+                elapsed: now.saturating_duration_since(backoff.since),
+            },
+            Conn::Reconnecting { backoff, why } => recovery::LinkPhase::Reconnecting {
+                why: why.clone(),
+                elapsed: now.saturating_duration_since(backoff.since),
+            },
+            Conn::Lost(why) => recovery::LinkPhase::Lost(why.clone()),
+        };
+        let shown = self.picture_shown(app);
+        recovery::Inputs {
+            level: self.own_game.as_ref().map(|(level, _)| level.as_str()),
+            exited: app.pairing.exited.as_ref(),
+            restarts: app.pairing.restarts,
+            restart_in: self.rest_due.map(|due| due.saturating_duration_since(now)),
+            start_failure: app.pairing.start_failure.as_deref(),
+            link,
+            child: self.child.is_some(),
+            since_spawn: self.spawned_at.map(|t| now.saturating_duration_since(t)),
+            paired: self.is_paired(),
+            load: self.game_load().map(|load| load.describe()),
+            shown,
+            stopped: app.pairing.run.is_stopped(app.session.map_name()),
+            retrying: self.retrying.as_ref().map(|(why, at)| (why.as_str(), now.saturating_duration_since(*at))),
+            reloading: self.reload_why.as_ref().map(|(what, at)| (what.as_str(), now.saturating_duration_since(*at))),
+            unanswered: self.unanswered.as_ref().map(|(method, waited)| (method.as_str(), *waited)),
+        }
+    }
+
+    /// Whether the World shows the game's newest frame of its level.
+    fn picture_shown(&self, app: &App) -> bool {
+        app.pairing
+            .picture
+            .as_ref()
+            .and_then(|p| p.frame())
+            .is_some_and(|f| self.world_cut.shows(f.present))
+    }
+
     /// What `game.status` and `game.list` answer, read each frame.
     fn publish(&self, app: &mut App) {
+        let inputs = self.recovery_inputs(app);
+        let screen = recovery::state(&inputs);
+        let phase = recovery::phase(&inputs, &screen);
+        app.pairing.busy = recovery::busy(&inputs);
+        app.pairing.recovery = screen;
+        app.pairing.phase = phase;
+        if phase == recovery::Phase::Live {
+            app.pairing.run.live();
+        }
         let (state, why) = match &self.conn {
             Conn::Off => ("off", None),
             Conn::Connecting => ("connecting", None),
@@ -2132,6 +2557,9 @@ impl Play {
             "vr_editor": self.editor.view(),
         });
         app.pairing.published = Some(published);
+        if app.pairing.cut != self.world_cut {
+            app.pairing.cut.clone_from(&self.world_cut);
+        }
         app.pairing.link = Some(link.into());
     }
 
@@ -2143,6 +2571,16 @@ impl Play {
 
     fn on_event(&mut self, app: &mut App, e: Event) {
         let reconnecting = matches!(self.conn, Conn::Reconnecting { .. });
+        // Anything but a loss is the game answering: a reconnect that
+        // hears from it waits for it (`play::link_watch`).
+        if !matches!(e, Event::Lost(_)) {
+            if let Conn::Reconnecting { backoff, .. } = &self.conn
+                && !link_watch::waiting(backoff.since, app.pairing.live_link.answered)
+            {
+                app.pairing.live_link.waits += 1;
+            }
+            app.pairing.live_link.answered = Some(Instant::now());
+        }
         match e {
             Event::ObjectSkipped(ticket) => self.objects.skipped(ticket, self.live_edits),
             Event::Connected if reconnecting && !self.same_process(app) => {
@@ -2163,9 +2601,12 @@ impl Play {
                 self.call(method::METHODS, Value::Null, Purpose::Capabilities);
             }
             Event::Lost(why) => {
-                if self.is_paired() {
-                    self.feedback.toast(format!("The live view stopped answering: {why}"), true, Instant::now());
-                }
+                // No toast: the World's recovery screen says it is lost,
+                // why, and how long it is retried (`play::recovery`). The
+                // link's loss is not the game's death, and the picture of
+                // the game before it is not shown after it: the cut
+                // starts over with the first level status of the new link.
+                self.world_cut.reset();
                 app.pairing.possession.clear();
                 self.objects.transport_lost();
                 if matches!(self.waiting, Waiting::Spawn(_)) {
@@ -2183,12 +2624,19 @@ impl Play {
                     // Its reply may have been lost after the host queued the reload.
                     // The reopened socket only reads the identity of the loaded copy.
                     copy.check_identity = true;
-                } else if self.waiting != Waiting::Launch || self.pending_spawn.is_none() {
+                } else if self.waiting != Waiting::Launch
+                    || (self.pending_spawn.is_none()
+                        && !(self.child.is_some() && self.own_game()
+                            && app.pairing.play_state == PlayState::Booting))
+                {
                     // Once a move is dispatched its outcome is unknown on a drop.
                     self.waiting = Waiting::Idle;
                     self.pending_spawn = None;
                     self.spawn_deadline = None;
                 }
+                // An owned boot also waits for capabilities/status when the
+                // level supplies its spawn. No editor move is pending in that
+                // case; an early socket retry must not lose launch completion.
                 self.methods = None;
                 app.pairing.prompt = None;
                 app.pairing.drop_stream();
@@ -2205,10 +2653,24 @@ impl Play {
                 }
                 self.next_push = None;
                 self.edits.transport_lost();
-                if let Conn::Reconnecting { why: last, .. } = &mut self.conn {
+                // The loss may be the game's end: its process is asked now,
+                // not at the next frame, so an exit shows as one (its status,
+                // the log's last lines and its path), never as a game "still
+                // running" with a link to reconnect.
+                let now = Instant::now();
+                if self.reap_child(app, now) || self.look_for_guest_stop(app, now) {
+                    return;
+                }
+                if let Conn::Reconnecting { why: last, backoff } = &mut self.conn {
+                    // The new link answered, then broke too: a fresh drop,
+                    // retried from now.
+                    if link_watch::waiting(backoff.since, app.pairing.live_link.answered) {
+                        *backoff = auto::Backoff::new(Instant::now());
+                    }
                     *last = why;
                 } else if self.reconnectable() {
-                    app.info(format!("The live view stopped answering: {why}"));
+                    app.pairing.live_link.reconnects += 1;
+                    app.log_only(format!("The live view stopped answering: {why}"));
                     self.conn = Conn::Reconnecting {
                         backoff: auto::Backoff::new(Instant::now()),
                         why,
@@ -2229,14 +2691,26 @@ impl Play {
                         app.pairing.possession.clear();
                     }
                     self.status_activation = activation;
+                    let was_waiting = self.world_cut.waiting();
                     self.world_cut.observe(&s.at, self.reload_copy.is_some());
+                    // The reloaded level is up: place the editor's eye in it
+                    // again (the load released the view), and the World cuts
+                    // to it once the placement answers (`world_cut::Cut::reload`).
+                    if was_waiting && self.world_cut.wants_eye() {
+                        app.pairing.view.forget();
+                    }
                     self.paused = s.at.paused;
                     self.controller = s.controller;
                     self.status = Some(s);
                     // The tag index is asked for once the level has loaded.
+                    // A held launch can already name its map and return
+                    // no load progress before activation finishes. Do not
+                    // settle its edit lease on that provisional index.
                     if self.has_method(agent_proto::hot::method::EDIT_MAP)
                         && !self.edits.map_requested
                         && self.game_load().is_none()
+                        && !(app.pairing.held && self.edits.own_start
+                            && self.reload_copy.is_none() && self.world_cut.waiting())
                     {
                         self.edits.map_requested = true;
                         self.call(
@@ -2255,8 +2729,7 @@ impl Play {
         }
         self.revalidate_object_dispatch(app);
         if reconnecting && self.is_paired() {
-            self.feedback.toast("The live view is back".into(), false, Instant::now());
-            app.info("The live view is back");
+            app.log_only("The live view is back");
         }
     }
 
@@ -2310,7 +2783,7 @@ impl Play {
             (Purpose::Control(what @ (step::SENT | step::READ | step::DROP)), result) => {
                 self.step_answer(app, what, result);
             }
-            (Purpose::Control(what), Ok(_)) => {
+            (Purpose::Control(what), Ok(reply)) => {
                 match what {
                     "pause" => self.paused = true,
                     "resume" => self.paused = false,
@@ -2319,6 +2792,12 @@ impl Play {
                     // Once a frame while the viewport moves: not a line each.
                     "camera" => {
                         self.camera_refused = None;
+                        // The view is placed: its moves go on the camera's own
+                        // connection from now on (`play::camera_link`).
+                        if method == agent_proto_render::method::RENDER_VIEW && reply.get("reset").is_none() {
+                            app.pairing.live_camera.placed.store(true, std::sync::atomic::Ordering::Relaxed);
+                            self.world_cut.eye_placed();
+                        }
                         return;
                     }
                     _ if quiet_control(what) => return,
@@ -2326,11 +2805,12 @@ impl Play {
                 }
                 app.info(format!("game: {what}"));
             }
-            (Purpose::Figure(then), result) => self.figure_answer(app, then, result),
+            (Purpose::Figure(serial), result) => self.figure_answer(app, serial, result),
             (Purpose::Rules, result) => self.rules_answer(app, result),
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
             (Purpose::WaterState, result) => self.water_state_answer(app, result),
+            (Purpose::RenderBsp(to), result) => self.rendered_bsp_answer(app, to, result),
             (Purpose::WaterPick(world, serial, limit), result) => self.water_pick_answer(app, world, serial, limit, result),
             (Purpose::ShaderOverride(program), result) => {
                 let result = result.map_err(|e| e.message);
@@ -2353,6 +2833,7 @@ impl Play {
             (Purpose::Engine, result) => self.engine_answer(app, method, result),
             (Purpose::Inspect, result) => self.inspect_answer(app, method, result),
             (Purpose::LightTools, result) => self.light_tools_answer(app, method, result),
+            (Purpose::WorldPick(serial), result) => self.world_pick_answer(app, serial, result),
             (Purpose::PhysicsLab(id), result) => self.physics_lab_answer(app, id, method, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
@@ -2394,10 +2875,10 @@ impl Play {
         now: Instant,
     ) -> Result<(), String> {
         if self.child_endpoint.is_none() {
-            let carrier = carrier.ok_or("Studio's game stopped before the preview. Try In game again.")?;
+            let carrier = carrier.ok_or("ick's game stopped before the preview. Try In game again.")?;
             self.start_own_variant(app, Some(carrier))?;
         }
-        let endpoint = self.child_endpoint.clone().ok_or("Studio's game has no socket")?;
+        let endpoint = self.child_endpoint.clone().ok_or("ick's game has no socket")?;
         self.script_preview = Some(ScriptPreview {
             endpoint,
             params,
@@ -2415,15 +2896,15 @@ impl Play {
         let failure = if self.child_endpoint.as_ref() != Some(&preview.endpoint)
             || self.endpoint() != Some(&preview.endpoint)
         {
-            Some("Studio's game stopped or the pairing changed")
+            Some("ick's game stopped or the pairing changed")
         } else if matches!(self.conn, Conn::Lost(_)) {
-            Some("the link to Studio's game closed before the script reload")
+            Some("the link to ick's game closed before the script reload")
         } else if now >= preview.deadline {
-            Some("Studio's game did not become ready for a script reload")
+            Some("ick's game did not become ready for a script reload")
         } else if !self.is_paired() || self.methods.is_none() {
             return;
         } else if !self.has_method(agent_proto::rules::method::RELOAD) {
-            Some("Studio's game has no rules.reload")
+            Some("ick's game has no rules.reload")
         } else if let Some(status) = &self.status
             && status.at.phase == Phase::Gameplay
         {
@@ -2682,8 +3163,8 @@ impl Play {
     }
 
     /// **Walk here**: the game at rest mounts its simulation in place and
-    /// the Spartan stands at `at` (else the ground under the camera's
-    /// focus), facing the camera's heading; the World shows his view. Stop
+    /// the Spartan stands at `at` (else at the camera's own position),
+    /// facing the camera's heading; the World shows his view. Stop
     /// unmounts it and the editor camera flies out of his head where he
     /// stands (`play::fly_out`).
     pub fn walk_here(&mut self, app: &mut App, at: Option<Vec3>) {
@@ -2693,7 +3174,14 @@ impl Play {
             }
             return;
         }
-        let pos = at.unwrap_or_else(|| ground(app, app.session.camera().target));
+        let pos = at.unwrap_or_else(|| app.session.camera().eye());
+        if app.pairing.held && self.rests() && self.edits.own_start
+            && self.edits.journal_requested && !self.edits.journal_ready
+            && self.map_refusal(app).is_none() && self.waiting == Waiting::Idle
+        {
+            self.edits.opening_walk = Some(pos);
+            return;
+        }
         // The first local unit can be created by a simulation tick. A
         // preview held at tick zero cannot supply that unit until Play.
         // Use the same guarded spawn handoff as a fresh launch, preserving
@@ -2777,6 +3265,7 @@ impl Play {
         // A game at rest runs once its simulation is mounted again.
         if self.has_method(SIM_MOUNT) && self.own_game() {
             self.end_step("the game resumed before the step ended", true);
+            self.overtake_figure_read();
             self.call(SIM_MOUNT, json!({"mounted": true}), Purpose::Control("mount"));
         }
         if self.controls().resume.is_some() {
@@ -2848,8 +3337,6 @@ pub(crate) fn quiet_control(what: &str) -> bool {
 }
 
 /// The World's one quiet line until the game's first frame of the level.
-pub const STARTING: &str = "Starting the game\u{2026}";
-
 pub fn preparing(level: &str) -> String {
     format!("Preparing the live view of {level}\u{2026}")
 }

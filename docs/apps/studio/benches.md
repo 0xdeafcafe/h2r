@@ -21,7 +21,7 @@ Mockups use invented names, counts and values.
 ```text
 +----------------------------+-----------------------------------------------------------------+
 | HERE                       | BENCH  header: type, name, reach, origin, the edit strip        |
-| the level, in the game:    |        lenses: its own, then Fields, Bytes, Live, Patches       |
+| the level, in the game:    |        lenses: its own, then Tag data, Bytes, Live, Changes     |
 | the same asset where the   +--------------------------------------------+--------------------+
 | level uses it              | STAGE  the asset alone                     | RAIL  its parts,   |
 |                            |        Draft | Game | Diff                 | then the picked    |
@@ -79,7 +79,7 @@ elements in one picture and never offers a blank element.
 +------------------------+--------------------------------------------------------+------------------------+
 | WORLD  (o) Game        | [U] HUD  trooper (nhdt)    12 maps    disc             | WIDGETS                |
 | the game's frame, the  | EDITS GO TO [my-hud v] [Every map v]  12 of 12         | v bitmap               |
-| HUD drawn at the       | [HUD]  Fields  Bytes  Live  Patches                    |     shield_meter       |
+| HUD drawn at the       | [HUD]  Tag data  Bytes  Live  Changes                  |     shield_meter       |
 | bench's state          | (o) Draft ( ) Game ( ) Diff   Full | Split 2 | Split 4 |     tracker_rim        |
 |                        | +------------ 640 x 480, the HUD frame ------------+   | v text                 |
 | [Send state]           | | [shield =======   ]                  [ ammo 36 ] |   |     ammo_count         |
@@ -146,7 +146,7 @@ patch, and its checks hold the other two.
 +------------------------+--------------------------------------------------------+------------------------+
 | WORLD  (o) Game        | [U] SCREEN  video_settings    ui package    ours       | WIDGETS                |
 | the game on this       | EDITS GO TO [ui v]    global: the menu's maps          | v pane 0               |
-| screen, opened by      | [Screen]  Fields  Bytes  Live  Patches                 |     title              |
+| screen, opened by      | [Screen]  Tag data  Bytes  Live  Changes               |     title              |
 | ui.open                | (o) Draft ( ) Game ( ) Diff          state [pick...]   |   v list, 3 rows       |
 |                        | +--------------------------------------------------+   |       Resolution       |
 | PAD (A) (B) (X) (Y)    | |  VIDEO                                           |   |       Field of view    |
@@ -219,7 +219,7 @@ boards, kept in the package.
 +------------------------+--------------------------------------------------------+------------------------+
 | WORLD  (o) Game        | [C] CUTSCENE  intro    level-local: example            | TRACKS                 |
 | through the shot's     | EDITS GO TO [my-cine v]    This level only             |   Camera               |
-| camera; on Stage,      | [Plan] Stage Timeline Light Record   Fields  Patches   |   Units, recordings    |
+| camera; on Stage,      | [Plan] Stage Timeline Light Record   Tag data  Changes |   Units, recordings    |
 | top-down: points with  | SHOTS                                 2 of 3 boarded   |   Animation            |
 | their frusta, flags,   | +----------+  +----------+  +----------+               |   Dialogue             |
 | unit paths             | | board    |  | capture  |  | no board |               |   Titles, fades        |
@@ -257,31 +257,29 @@ cuts; a shot after a wait the walk cannot count is `open`. Record has three kind
 
 | Kind | How | Method |
 |---|---|---|
-| Performance | drive a unit in the own game; its control each tick becomes a recording | the game's `recording.capture` (rich-editors K4), `recording.write` |
-| Camera | fly the game's free camera; a key drops a point at `render.view.current` | `cinematic.point.add` |
+| Performance | drive a unit in the own game; its control each tick becomes a recording | the game's `unit.possess` and `unit.capture.*`, `recording.write` |
+| Camera | fly the game's free camera; a key drops a point at `render.view.current` | not built: Studio does not grow the camera point block |
 | Picture | play a shot and keep its frames; the first is the board | `render.capture_clip`, at most 300 ticks a clip |
 
 | AI tool | Does | Through |
 |---|---|---|
 | Board | a card for a shot with nothing built, from its text and a Draft render of its camera | `image.generate` |
 | Shot list | names and notes for each shot of an existing script; writes the shots file only | Chat over `cinematic.read` |
-| Blocking | "wide, over the shoulder, close on the speaker": points framed on named placements, shown on Stage as pending | `cinematic.point.add`, `world.query` |
+| Blocking | "wide, over the shoulder, close on the speaker": points framed on named placements, shown on Stage as pending | not built (it needs points added) |
 | Lines | a new line in a character's voice with its mouth curve | bench 5 |
 
 | API | Methods |
 |---|---|
-| Have | `cinematic.list`, `cinematic.read`, `cinematic.play`, `cinematic.stop`, `cinematic.scrub`, `cinematic.point.set`, `bench.timeline`, `recording.*`, `script.*`; the game's `cinematic.*`, `recording.play`, `hs.eval`, `render.view`, `render.view.current`, `render.capture_clip` |
-| Add to Studio | `cinematic.new`, `cinematic.point.add`, `cinematic.point.remove`, `cinematic.flag.set`, `cinematic.title.set`, `cinematic.call.set`, `cinematic.light.set`, `cinematic.shots`, `cinematic.shot.capture`, `cinematic.record` |
-| Add to the game | `cinematic.seek`, `cinematic.step`, `cinematic.restore`, `recording.capture` |
+| Have | `cinematic.list`, `cinematic.read`, `cinematic.play`, `cinematic.stop`, `cinematic.scrub`, `cinematic.point.set`, `cinematic.undo`, `cine.read`, `cine.set`, `cine.new`, `cine.save`, `cine.shot.import`, `cinematic.point.add`, `cinematic.point.remove`, `cinematic.flag.*`, `cinematic.title.*`, `bench.timeline`, `recording.*`, `script.*`; the game's `cinematic.*` (with `seek`, `pause`, `step`, `restore`), `unit.possess`, `unit.capture.*`, `recording.play`, `hs.eval`, `render.view`, `render.view.current`, `render.capture_clip` |
 
 | Slice | What | Proof |
 |---|---|---|
-| C1 | The panel is the `cine:` bench with Timeline and Stage; a point edit is a level-local `set` patch | a moved point is one patch on that level; `bench.timeline` equals `cinematic.read` |
+| C1 | The panel is the Cinematics page (a `cine:` address opens it) with Timeline and Stage; a point edit is a level-local `set` patch | a moved point is one patch on that level; `bench.timeline` equals `cinematic.read` |
 | C2 | Plan: the shots file, **Split into shots**, a board from a capture | an invented script: one shot per cut, an open wait stays open; a capture writes `boards/<id>.png` |
 | C3 | Points, flags and titles added and removed (cinematics.md slice 4) | the block grows as a `block` patch; removing a point a script names is refused |
 | C4 | Seek, step and restore in the game (slice 5) | on a game: play from a shot's tick lands on it; stop puts the camera and letterbox back |
 | C5 | The script edited from the timeline (slice 3); new cutscene | an unedited script compiles to the same tables; a longer `sleep` moves the later bars |
-| C6 | Light | `cinematic.light.set` writes the calls; a capture with the key turned differs on the lit unit only |
+| C6 | Light | the shot's light calls are written; a capture with the key turned differs on the lit unit only |
 | C7 | Record: camera, picture, then performance | a dropped point equals `render.view.current`; a captured stream replayed from the same start ends in the same place |
 | C8 | Boards and blocking | fake provider: nothing is applied before Accept |
 
@@ -297,7 +295,7 @@ bodies and the first-person grip, on the model the graph poses.
 +------------------------+--------------------------------------------------------+------------------------+
 | WORLD  (o) Game        | [A] MOTION  trooper (jmad)    9 maps    disc           | CLIP  [pick...]        |
 | the object in the      | EDITS GO TO [my-anims v] [This level: example v]       | combat > rifle > idle  |
-| level, held on the     | [Animate] Rig Grip    Fields  Bytes  Live  Patches     | over   [pick base]     |
+| level, held on the     | [Animate] Rig Grip    Tag data  Bytes  Live  Changes   | over   [pick base]     |
 | bench's frame          | +--------------------------------------------------+   | ---------------------- |
 |                        | |   the posed model: bones, markers, ground;       |   | NODE r_forearm         |
 | [Spawn here]           | |   on Rig, the picked node's weights as heat      |   | rot    12, -4, 0       |
@@ -396,7 +394,7 @@ speaker beside it.
 +------------------------+--------------------------------------------------------+------------------------+
 | WORLD  (o) Game        | [S] SOUND  hello_01 (snd!)    3 maps    disc           | LINES  [pick who...]   |
 | the speaker in the     | EDITS GO TO [my-lines v] [Every map v]  3 of 3         |   hello_01   edited    |
-| level, the camera on   | Wave  [Mouth]  Fields  Bytes  Live  Patches            |   hello_02   ok        |
+| level, the camera on   | Wave  [Mouth]  Tag data  Bytes  Live  Changes          |   hello_02   ok        |
 | the head, saying the   | text   "Hello there, trooper."     [pick subtitle]     |   warn_01    no curve  |
 | line                   | wave   ~~^^~~~^^^~~~~-----~~~^^~~------       1.9 s    |   warn_02    check     |
 |                        | words  | hello | there |     | trooper |               | ---------------------- |
@@ -461,7 +459,7 @@ an effect; `effect.play` is the first thing this bench needs.
 +------------------------+--------------------------------------------------------+------------------------+
 | WORLD  (o) Game        | [F] EFFECT  spark_burst (effe)    14 maps    disc      | PARTS                  |
 | the effect where the   | EDITS GO TO [my-fx v] [Every map v]  14 of 14          | v event 0, at 0 s      |
-| level fires it: a      | [Effect]  Fields  Bytes  Live  Patches                 |     sound              |
+| level fires it: a      | [Effect]  Tag data  Bytes  Live  Changes               |     sound              |
 | placement's marker, a  | +--------------------------------------------------+   |     decal  scorch      |
 | material hit, a script | |   the game's picture of the effect on the stage  |   |   v particles          |
 |                        | |   pad: a private camera, orbit and zoom          |   |       sparks           |

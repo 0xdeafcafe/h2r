@@ -237,7 +237,7 @@ impl MaterialGpu {
     /// a caller that keeps the textures, not the pixels, shares them
     /// between materials.
     pub fn new_staged(
-        device: &wgpu::Device, _queue: &wgpu::Queue, program: DecoratorProgram, buffers: &DecoratorBuffers,
+        device: &wgpu::Device, program: DecoratorProgram, buffers: &DecoratorBuffers,
         stage: &mut StageViews, decal: bool,
     ) -> Result<Self, &'static str> {
         Self::upload(device, program, buffers, stage, !decal)

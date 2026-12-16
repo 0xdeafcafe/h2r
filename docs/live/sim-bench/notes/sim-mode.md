@@ -68,3 +68,29 @@ off runs soon after tick 56.
 Reproduce: for each match, `h2 sim run <match.toml> --report <arm>.json`
 per arm with its `H2_FEATURES`, separate `--data` directories, then
 `h2 sim diff`.
+
+## 2026-12-14: arena.00 differs between same-seed runs
+
+Three `h2 sim run`s of one match (same seed, same image,
+`impl.sim.arena-hash`, lab reports `hash-r1..r3`, base `a010276bf6`) had
+equal gameplay digests and a different `arena.00` on every tick. The
+`state_components_v1.arena_probe` grids at tick 1 differed in row 1 and
+columns 56 to 63 alone: arena `+0x138..+0x140`, 8 bytes, constant within
+a run.
+
+Read from the lifted C: `game_state_arena_initialize` (`0x123b30`) puts a
+`0x1288`-byte header first (`[0x4e6094]`); its new-map row `0x123c20`
+copies the globals' options (`[0x4e6948]+8`, `0x1118` bytes) to header
+`+0x130`, so arena `+0x138` is options `+0x8`. `OPTIONS_NEW` (`0x138110`)
+fills those 8 bytes through `0x7ad80`: `XNetRandom` (`0x3cd0c0`) when
+`[0x4cf790]` is set, else `rand` seeded from the clock. They are the
+spawn words of the 2026-11-21 entry: sim rewrote the globals' copy at the
+first spawn, after the header had kept the drawn ones.
+
+Fix: sim writes the words into the options `GAME_ACTIVATE` takes
+(`sim_glue::write_option_spawn_words`), ahead of both copies; no arena
+bytes are masked.
+
+Reproduce: run one match three times with `impl.sim.arena-hash`
+(separate `--data`), then `h2 sim diff` each pair; it exits non-zero on
+any difference.

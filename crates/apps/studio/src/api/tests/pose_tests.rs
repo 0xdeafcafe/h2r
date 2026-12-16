@@ -1,0 +1,293 @@
+//! `pose.*` on the invented stickman (`api::anim::tests::anim_map`: a
+//! `bipd` whose model has `body` at the root and `arm` one unit along x,
+//! no talk overlay, no jaw and no sound).
+
+use super::*;
+
+const BIPED: &str = r"bipd:invented\stickman";
+
+fn open(test: &str) -> (Temp, App, Api) {
+    let t = Temp::new(test);
+    let mut app = app(&t);
+    let map = t.path("pose.map");
+    std::fs::write(&map, crate::api::anim::tests::anim_map(true)).unwrap();
+    app.dispatch(Action::OpenSource(map));
+    (t, app, Api::new())
+}
+
+fn bone<'a>(got: &'a Value, name: &str) -> &'a Value {
+    got["bones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["name"] == name)
+        .unwrap_or_else(|| panic!("no {name}: {got}"))
+}
+
+fn close(a: &Value, b: &[f64]) -> bool {
+    let a = a.as_array().unwrap();
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x.as_f64().unwrap() - y).abs() < 1e-3)
+}
+
+#[test]
+fn pose_open_lists_the_characters_and_brings_the_page_forward() {
+    let (_t, mut app, mut api) = open("pose-open");
+    let listed = call(&mut api, &mut app, m::POSE_OPEN, json!({}));
+    let characters = listed["characters"].as_array().unwrap();
+    assert!(characters.iter().any(|c| c["tag"] == BIPED && c["group"] == "bipd"), "{listed}");
+    assert_eq!(listed["character"], Value::Null, "nothing opened without a character");
+
+    let opened = call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    assert_eq!(opened["character"]["tag"], BIPED, "{opened}");
+    assert_eq!(opened["character"]["bones"], 2, "{opened}");
+    let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
+    assert_eq!(tabs["frame"]["front"], "pose", "{tabs}");
+
+    let e = api.call(&mut app, m::POSE_OPEN, json!({"character": r"jmad:invented\stickman"})).unwrap_err();
+    assert!(e.code == code::REFUSED || e.code == code::INVALID_PARAMS, "{e}");
+}
+
+#[test]
+fn pose_get_answers_the_stickman_at_rest_and_refuses_with_no_character() {
+    let (_t, mut app, mut api) = open("pose-get");
+    let e = api.call(&mut app, m::POSE_GET, json!({})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    let arm = bone(&got, "arm");
+    assert_eq!(arm["parent"], 0, "{arm}");
+    assert_eq!(arm["depth"], 1, "{arm}");
+    assert_eq!(arm["opposite"], Value::Null, "the stickman has no sides");
+    assert_eq!(arm["posed"], json!({"rotation": false, "translation": false}));
+    assert!(close(&arm["rotation"], &[0.0, 0.0, 0.0, 1.0]), "{arm}");
+    assert!(close(&arm["translation"], &[1.0, 0.0, 0.0]), "{arm}");
+    assert_eq!(got["can_undo"], false, "{got}");
+    assert_eq!(got["mouth"]["drive"], "none", "{got}");
+}
+
+#[test]
+fn pose_set_turns_a_bone_as_one_step_and_pose_undo_takes_it_back() {
+    let (_t, mut app, mut api) = open("pose-set");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": "arm", "angles": [90.0, 0.0, 0.0], "select": true}));
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    let arm = bone(&got, "arm");
+    assert_eq!(arm["posed"]["rotation"], true, "{arm}");
+    assert!((arm["angles"][0].as_f64().unwrap() - 90.0).abs() < 1e-2, "{arm}");
+    assert_eq!(got["selected"], 1, "{got}");
+    assert_eq!(got["can_undo"], true, "{got}");
+
+    // By index, a translation.
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": 1, "translation": [1.0, 0.5, 0.0]}));
+    let undone = call(&mut api, &mut app, m::POSE_UNDO, json!({}));
+    assert_eq!(undone["moved"], true, "{undone}");
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert_eq!(bone(&got, "arm")["posed"], json!({"rotation": true, "translation": false}));
+    let redone = call(&mut api, &mut app, m::POSE_UNDO, json!({"redo": true}));
+    assert_eq!((redone["moved"].clone(), redone["can_redo"].clone()), (json!(true), json!(false)));
+
+    let e = api.call(&mut app, m::POSE_SET, json!({"node": "tail", "angles": [1.0, 0.0, 0.0]})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+    let e = api.call(&mut app, m::POSE_SET, json!({"node": "arm"})).unwrap_err();
+    assert!(e.code == code::REFUSED || e.code == code::INVALID_PARAMS, "{e}");
+    let e = api.call(&mut app, m::POSE_SET, json!({"node": "arm", "angles": [1.0, 2.0]})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+}
+
+#[test]
+fn pose_reset_puts_one_bone_or_the_whole_pose_back_at_rest() {
+    let (_t, mut app, mut api) = open("pose-reset");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": "body", "angles": [10.0, 0.0, 0.0]}));
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": "arm", "angles": [30.0, 0.0, 0.0]}));
+    call(&mut api, &mut app, m::POSE_RESET, json!({"node": "arm"}));
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert_eq!(bone(&got, "arm")["posed"]["rotation"], false, "{got}");
+    assert_eq!(bone(&got, "body")["posed"]["rotation"], true, "{got}");
+    call(&mut api, &mut app, m::POSE_RESET, json!({}));
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert_eq!(bone(&got, "body")["posed"]["rotation"], false, "{got}");
+}
+
+#[test]
+fn pose_mirror_refuses_a_bone_with_no_side_and_reflects_the_whole_pose() {
+    let (_t, mut app, mut api) = open("pose-mirror");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": "arm", "angles": [45.0, 0.0, 0.0]}));
+    let e = api.call(&mut app, m::POSE_MIRROR, json!({"node": "arm"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+    assert!(e.message.contains("other side"), "{e}");
+    let mirrored = call(&mut api, &mut app, m::POSE_MIRROR, json!({}));
+    assert_eq!(mirrored["wrote"], json!(["body", "arm"]), "{mirrored}");
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    let yaw = bone(&got, "arm")["angles"][0].as_f64().unwrap();
+    assert!((yaw + 45.0).abs() < 1e-2, "a turn about z reflects to its opposite: {got}");
+}
+
+#[test]
+fn pose_presets_save_list_and_apply_by_bone_name() {
+    let (t, mut app, mut api) = open("pose-presets");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let e = api.call(&mut app, m::POSE_PRESET_SAVE, json!({"name": "rest"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "nothing posed: {e}");
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": "arm", "angles": [0.0, 60.0, 0.0]}));
+    let saved = call(&mut api, &mut app, m::POSE_PRESET_SAVE, json!({"name": "wave"}));
+    assert_eq!(saved["bones"], 1, "{saved}");
+    assert!(saved["path"].as_str().unwrap().starts_with(&t.path("data").display().to_string()), "{saved}");
+    let listed = call(&mut api, &mut app, m::POSE_PRESETS, json!({}));
+    assert_eq!(listed["presets"], json!([{"name": "wave", "from": r"invented\stickman", "bones": ["arm"]}]), "{listed}");
+
+    call(&mut api, &mut app, m::POSE_RESET, json!({}));
+    let applied = call(&mut api, &mut app, m::POSE_PRESET_APPLY, json!({"name": "Wave"}));
+    assert_eq!(applied, json!({"bones": 1, "missing": []}));
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert!((bone(&got, "arm")["angles"][1].as_f64().unwrap() - 60.0).abs() < 1e-2, "{got}");
+    let e = api.call(&mut app, m::POSE_PRESET_APPLY, json!({"name": "no such"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+}
+
+#[test]
+fn pose_mouth_takes_a_weight_and_the_stickman_has_nothing_to_move() {
+    let (_t, mut app, mut api) = open("pose-mouth");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let got = call(&mut api, &mut app, m::POSE_MOUTH, json!({"weight": 0.5}));
+    assert_eq!(got["drive"], "none", "{got}");
+    let e = api.call(&mut app, m::POSE_MOUTH, json!({"weight": 1.5})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    // A tag that is no sound.
+    let e = api.call(&mut app, m::POSE_LIPSYNC, json!({"sound": BIPED, "at_ms": 0})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+}
+
+#[test]
+fn pose_render_draws_the_stickman_or_says_why_not() {
+    let (t, mut app, mut api) = open("pose-render");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let out = t.path("out/front.png");
+    let got = call(
+        &mut api,
+        &mut app,
+        m::POSE_RENDER,
+        json!({"path": out.display().to_string(), "view": "front", "size": [160, 120]}),
+    );
+    match got["png"].as_str() {
+        Some(png) => {
+            assert!(std::path::Path::new(png).is_file(), "{got}");
+            assert_eq!((got["width"].clone(), got["height"].clone()), (json!(160), json!(120)));
+            assert!(got["covered"].as_u64().unwrap() > 0, "the stickman covers some of it: {got}");
+            // The invented map has no default.xbe: the game's renderer cannot
+            // load the stickman, and the preview draws it, saying why.
+            assert_eq!(got["quality"], "preview", "{got}");
+            assert!(got["notes"].to_string().contains("shown in preview quality"), "{got}");
+        }
+        None => assert!(got["notes"].to_string().contains("renderer"), "{got}"),
+    }
+    let e = api.call(&mut app, m::POSE_RENDER, json!({"view": "top"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+}
+
+#[test]
+fn pose_light_picks_edits_saves_and_resets_the_stage_rig() {
+    let (t, mut app, mut api) = open("pose-light");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let listed = call(&mut api, &mut app, m::POSE_LIGHTS, json!({}));
+    assert_eq!(listed["presets"].as_array().map(Vec::len), Some(10), "{listed}");
+    assert_eq!(listed["current"]["name"], "Studio", "the stage starts on Studio: {listed}");
+    assert_eq!(listed["saved"], json!([]), "{listed}");
+
+    let dusk = call(&mut api, &mut app, m::POSE_LIGHT, json!({"preset": "dusk"}));
+    assert_eq!((dusk["name"].clone(), dusk["preset"].clone()), (json!("Dusk"), json!("dusk")), "{dusk}");
+    let edited = call(&mut api, &mut app, m::POSE_LIGHT, json!({"fill": {"strength": 5.0, "colour": [0.2, 0.4, 0.6]}, "exposure": -9.0}));
+    assert_eq!(edited["name"], "Dusk (changed)", "{edited}");
+    assert_eq!(edited["preset"], Value::Null, "{edited}");
+    assert_eq!(edited["rig"]["fill"]["strength"], 2.0, "the fill clamps to 2: {edited}");
+    assert_eq!(edited["rig"]["exposure"], -3.0, "the exposure clamps to -3: {edited}");
+
+    let saved = call(&mut api, &mut app, m::POSE_LIGHT, json!({"save_as": "Blue dusk"}));
+    assert_eq!(saved["name"], "Blue dusk", "{saved}");
+    let file = t.path("data").join(crate::app::stage_light::LIGHTS_FILE);
+    assert_eq!(saved["saved"].as_str().map(std::path::PathBuf::from), Some(file.clone()), "the rig is saved under the test's data root: {saved}");
+    assert!(file.is_file(), "{}", file.display());
+    let listed = call(&mut api, &mut app, m::POSE_LIGHTS, json!({}));
+    assert_eq!(listed["saved"][0]["name"], "Blue dusk", "{listed}");
+
+    let reset = call(&mut api, &mut app, m::POSE_LIGHT, json!({"preset": "studio", "key": {"yaw": 10.0}, "reset": true}));
+    assert_eq!(reset["name"], "Studio (changed)", "reset comes before the fields: {reset}");
+    let back = call(&mut api, &mut app, m::POSE_LIGHT, json!({"reset": true}));
+    assert_eq!(back["name"], "Studio", "{back}");
+    let again = call(&mut api, &mut app, m::POSE_LIGHT, json!({"preset": "blue dusk"}));
+    assert_eq!(again["name"], "Blue dusk", "a saved rig by name in any case: {again}");
+
+    for bad in [json!({"save_as": "Flat"}), json!({"preset": "disco"}), json!({"key": {"hue": 1.0}})] {
+        let e = api.call(&mut app, m::POSE_LIGHT, bad.clone()).unwrap_err();
+        assert!(e.code == code::REFUSED || e.code == code::INVALID_PARAMS, "{bad}: {e}");
+    }
+    let e = api.call(&mut app, m::POSE_RENDER, json!({"light": "disco"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+}
+
+#[test]
+fn pose_background_sets_each_kind_and_keeps_the_others_settings() {
+    let (_t, mut app, mut api) = open("pose-background");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let first = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({}));
+    assert_eq!(first["kind"], "studio", "the stage starts on the studio sweep: {first}");
+    assert_eq!(first["floor_shown"], true, "{first}");
+    assert_eq!(first["chip"], "stage", "the Colour starts on the stage's own: {first}");
+
+    let green = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"kind": "colour", "colour": "green"}));
+    assert_eq!((green["kind"].as_str(), green["chip"].as_str()), (Some("colour"), Some("green")), "{green}");
+    let own = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"colour": [0.2, 0.3, 0.4]}));
+    assert_eq!(own["chip"], Value::Null, "a colour of its own is no chip: {own}");
+    let sweep = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"kind": "Studio", "shadow": 3.0, "floor_shown": false, "wall": [0.5, 0.5, 0.5]}));
+    assert_eq!(sweep["kind"], "studio", "a kind by its label: {sweep}");
+    assert_eq!(sweep["shadow"], 1.0, "the shadow clamps to 1: {sweep}");
+    assert_eq!(sweep["floor_shown"], false, "{sweep}");
+    let colour = sweep["colour"].as_array().map(|c| c.iter().filter_map(Value::as_f64).map(|v| (v * 10.0).round() / 10.0).collect::<Vec<_>>());
+    assert_eq!(colour, Some(vec![0.2, 0.3, 0.4]), "the Colour kind keeps its colour while the sweep shows: {sweep}");
+    let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
+    assert_eq!(got["view"]["background"]["kind"], "studio", "{got}");
+    let back = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"reset": true}));
+    assert_eq!(back, first, "reset is the stage's own");
+
+    for bad in [json!({"kind": "level"}), json!({"colour": "teal"}), json!({"floor": [1.0]}), json!({"floor_shown": 1})] {
+        let e = api.call(&mut app, m::POSE_BACKGROUND, bad.clone()).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{bad}: {e}");
+    }
+    let e = api.call(&mut app, m::POSE_RENDER, json!({"background": "level"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+}
+
+#[test]
+fn pose_skies_list_the_source_s_maps_and_the_sky_is_the_character_s_until_one_is_picked() {
+    let (_t, mut app, mut api) = open("pose-skies");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let skies = call(&mut api, &mut app, m::POSE_SKIES, json!({}));
+    assert!(skies["groups"].is_array(), "{skies}");
+    let first = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"kind": "sky"}));
+    assert_eq!(first["kind"], "sky", "{first}");
+    assert_eq!(first["sky_picked"], false, "the character's own map's sky: {first}");
+    assert_eq!(first["sky"], skies["current"], "{first} {skies}");
+    let e = api.call(&mut app, m::POSE_BACKGROUND, json!({"sky": "nowhere"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    let e = api.call(&mut app, m::POSE_BACKGROUND, json!({"sky": 3})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    if let Some(map) = app.maps().first().cloned() {
+        let picked = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"sky": map.to_uppercase()}));
+        assert_eq!((picked["sky"].as_str(), picked["sky_picked"].as_bool()), (Some(map.as_str()), Some(true)), "a map by name in any case: {picked}");
+        let back = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"sky": null}));
+        assert_eq!(back["sky_picked"], false, "{back}");
+    }
+    // The sky's turn: degrees, wrapped to -180..180; null leaves it to the sky.
+    let turned = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"turn": 400.0}));
+    assert_eq!(turned["sky_turn"], 40.0, "{turned}");
+    let own = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"turn": null}));
+    assert_eq!(own["sky_turn"], Value::Null, "{own}");
+    let e = api.call(&mut app, m::POSE_BACKGROUND, json!({"turn": "left"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"turn": -90.0}));
+    let reset = call(&mut api, &mut app, m::POSE_BACKGROUND, json!({"reset": true}));
+    assert_eq!((reset["kind"].as_str(), reset["sky_picked"].as_bool()), (Some("studio"), Some(false)), "{reset}");
+    assert_eq!(reset["sky_turn"], Value::Null, "reset leaves the turn to the sky: {reset}");
+}

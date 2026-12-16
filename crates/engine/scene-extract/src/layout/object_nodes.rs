@@ -138,11 +138,19 @@ pub fn section_node(mem: &dyn GuestRead, datum: u32, section: u32) -> Result<i16
 pub fn node_rows(mem: &dyn GuestRead, record: u32) -> Result<Vec<Row>, String> {
     let matrix = word(mem, record.wrapping_add(RECORD_MATRIX))?;
     if matrix != 0 {
-        let f = |o: u32| float(mem, matrix.wrapping_add(o));
+        // The twelve words after the matrix's scale in one read; an
+        // unaligned matrix, or one that does not read whole, is read word
+        // by word in the draw's order, so the fault named is the first
+        // word's that faults.
+        let mut bytes = [0u8; 48];
+        let whole = matrix % 4 == 0 && mem.read_bytes(matrix.wrapping_add(4), &mut bytes).is_some();
+        let f = |i: u32| match whole {
+            true => Ok(f32::from_le_bytes(bytes[4 * i as usize..][..4].try_into().expect("a word"))),
+            false => float(mem, matrix.wrapping_add(4 + 4 * i)),
+        };
         let mut rows = Vec::with_capacity(3);
         for axis in 0..3 {
-            let a = 4 + 4 * axis;
-            rows.push([f(a)?, f(a + 0xc)?, f(a + 0x18)?, f(a + 0x24)?]);
+            rows.push([f(axis)?, f(axis + 3)?, f(axis + 6)?, f(axis + 9)?]);
         }
         return Ok(rows);
     }
@@ -160,6 +168,14 @@ pub fn node_rows(mem: &dyn GuestRead, record: u32) -> Result<Vec<Row>, String> {
     let (first, count) = (entry as u16 as i16, (entry >> 16) as u16);
     let matrices = |first: i32, count: usize| -> Result<Vec<Row>, String> {
         let base = block.wrapping_add(BLOCK_MATRICES).wrapping_add((first as u32).wrapping_mul(MATRIX_STRIDE));
+        // The rows in one read; an unaligned block, or one that does not
+        // read whole, is read word by word, so the fault named is the
+        // first word's that faults.
+        let mut bytes = vec![0u8; 48 * count];
+        if base % 4 == 0 && mem.read_bytes(base, &mut bytes).is_some() {
+            let f = |at: usize| f32::from_le_bytes(bytes[at..at + 4].try_into().expect("a word"));
+            return Ok((0..3 * count).map(|r| [f(16 * r), f(16 * r + 4), f(16 * r + 8), f(16 * r + 12)]).collect());
+        }
         (0..3 * count)
             .map(|r| -> Result<Row, String> {
                 let at = base.wrapping_add(16 * r as u32);
@@ -299,6 +315,56 @@ mod tests {
         m.w(sections + SECTION_STRIDE * 2 + SECTION_NODE, 0xffff);
         record(&mut m, 0, 0x80, key, 0xe000_0005);
         assert_eq!(node_rows(&m, RECORD).unwrap(), [rows_of(1), rows_of(2), rows_of(3)].concat());
+    }
+
+    /// A memory with a bulk read, counting its calls and the words read.
+    struct Bulk<'a>(&'a Mem, std::cell::Cell<(u32, u32)>);
+
+    impl GuestRead for Bulk<'_> {
+        fn read_u32(&self, addr: u32) -> Option<u32> {
+            let (bulk, words) = self.1.get();
+            self.1.set((bulk, words + 1));
+            self.0.read_u32(addr)
+        }
+
+        fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Option<()> {
+            let (bulk, words) = self.1.get();
+            self.1.set((bulk + 1, words));
+            crate::read_words(self.0, addr, buf)
+        }
+    }
+
+    /// A palette and a single matrix are each one bulk read, the same rows
+    /// as word by word; a palette that does not read whole names the
+    /// first word that faults, as the word reads did.
+    #[test]
+    fn a_palette_is_one_read_and_a_short_one_names_its_first_missing_word() {
+        let mut m = Mem::default();
+        block(&mut m, 0x40, &[(0, 1), (2, 3)], 6);
+        record(&mut m, 0, 0x40, 1, u32::MAX);
+        let bulk = Bulk(&m, Default::default());
+        assert_eq!(node_rows(&bulk, RECORD).unwrap(), node_rows(&m, RECORD).unwrap());
+        assert_eq!(bulk.1.get().0, 1, "one bulk read of the palette");
+        m.f(MATRIX, 9.0);
+        for i in 0..12 {
+            m.f(MATRIX + 4 + 4 * i, (i + 1) as f32);
+        }
+        record(&mut m, MATRIX, u32::MAX, 0, u32::MAX);
+        let bulk = Bulk(&m, Default::default());
+        assert_eq!(node_rows(&bulk, RECORD).unwrap(), node_rows(&m, RECORD).unwrap());
+        assert_eq!(bulk.1.get().0, 1, "one bulk read of the matrix");
+        // Part 1 runs to matrix 4; only matrices 0..4 are there.
+        let b = block(&mut m, 0x40, &[(0, 1), (2, 3)], 4);
+        record(&mut m, 0, 0x40, 1, u32::MAX);
+        let missing = b + BLOCK_MATRICES + MATRIX_STRIDE * 4;
+        for n in 4..6 {
+            for i in 0..12 {
+                m.0.remove(&(b + BLOCK_MATRICES + MATRIX_STRIDE * n + 4 * i));
+            }
+        }
+        let bulk = Bulk(&m, Default::default());
+        assert_eq!(node_rows(&bulk, RECORD).unwrap_err(), format!("{missing:#010x} does not read"));
+        assert_eq!(node_rows(&m, RECORD).unwrap_err(), format!("{missing:#010x} does not read"));
     }
 
     #[test]

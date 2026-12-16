@@ -49,7 +49,7 @@ const CHECK: MethodDef = def(
 
 const LIVE: MethodDef = def(
     m::ENCOUNTERS_LIVE,
-    "The paired game's AI as the Encounters tab's Live view shows it: each actor's squad (index and name), team, behaviour, combat status, position, the object its attention is on and where that is, and its pathfinding sector, read from the game's world.ai and world.query twice a second on a thread of Studio's own. on true starts the reads (REFUSED with no paired game: Play first), on false stops them; with no on it answers the last read. squads counts the living actors of each squad the read names",
+    "The paired game's AI as the Encounters tab's Live view shows it: each actor's squad (index and name), team, behaviour, combat status, position, the object its attention is on and where that is, and its pathfinding sector, read from the game's world.ai and world.query twice a second on a thread of ick's own. on true starts the reads (REFUSED with no paired game: Play first), on false stops them; with no on it answers the last read. squads counts the living actors of each squad the read names",
     r#"{"on?":"boolean"}"#,
     r#"{"on":"boolean","age_ms":"integer|null","at":"object|null","globals":"{on,initialised}|null","error":"string|null","actors":"[{datum,unit,squad,squad_name,team,behavior,combat_status,position,focus,focus_position,sector}]","squads":"[{squad,name,alive}]"}"#,
     "{}",
@@ -431,10 +431,7 @@ fn edit(app: &mut App, p: &P) -> Reply {
         "unsaved": state(app)?.is_modified(),
     });
     if let (Some(n), Some(Target::Position(z, _))) = (before, made) {
-        let run = state(app)?.now.zones[z].area_positions(match p.usize("area") {
-            Ok(a) => a,
-            Err(_) => 0,
-        });
+        let run = state(app)?.now.zones[z].area_positions(p.usize("area").unwrap_or_default());
         out["added"] = json!(run[n.min(run.len())..].iter().map(|&k| target_json(Target::Position(z, k))).collect::<Vec<_>>());
     }
     Ok(out)

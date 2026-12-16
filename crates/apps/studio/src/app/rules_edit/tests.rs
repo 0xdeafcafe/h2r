@@ -136,12 +136,15 @@ fn starters_open_by_name_and_files_save_and_open() {
     ed.open_starter("slayer").unwrap();
     assert_eq!(ed.text, rules::builtin::SLAYER);
     assert_eq!(ed.title, "Slayer (built in)");
-    assert!(ed.path.is_none() && ed.dirty());
+    // An untouched starter is clean: Save writes a copy.
+    assert!(ed.path.is_none() && !ed.dirty() && ed.is_starter());
+    ed.text.push_str("\n");
+    assert!(ed.dirty() && ed.is_starter());
     ed.open_starter("Infection (example)").unwrap();
     assert!(ed.text.contains("Infection"));
     assert!(ed.open_starter("no such").unwrap_err().contains("Slayer (built in)"));
 
-    let dir = std::env::temp_dir().join(format!("h2-editor-rules-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("h2studio-rules-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("mine.rules");
     assert!(ed.save(None).is_err(), "no file yet");
@@ -549,7 +552,7 @@ fn the_watch_checks_once_a_second_and_sees_new_times() {
 
 #[test]
 fn open_in_editor_writes_the_script_and_watches_its_file() {
-    let root = std::env::temp_dir().join(format!("h2-editor-rules-ext-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("h2studio-rules-ext-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let mut ed = RulesEditor::default();
     ed.open_starter("slayer").unwrap();
@@ -584,7 +587,7 @@ fn the_script_section_lists_marks() {
     // A script that marks settings: one line per mark, in its order, and
     // one per setting the block names.
     let mut ed = RulesEditor::default();
-    ed.open_starter("SWAT").unwrap();
+    ed.open_starter("Sun King").unwrap();
     let check = ed.refresh().check.clone().unwrap();
     assert!(check.ok, "{:?}", check.errors);
     let rep = check.report.as_ref().unwrap();
@@ -592,7 +595,7 @@ fn the_script_section_lists_marks() {
     assert_eq!(section.settings.len(), rep.settings.len());
     assert!(!section.settings.is_empty());
     assert_eq!(section.quick.len(), rep.quick.len());
-    assert_eq!(section.quick.len(), 5, "swat's quick line has five names");
+    assert_eq!(section.quick.len(), 5, "sun king's quick line has five names");
     for (i, (line, q)) in section.quick.iter().zip(&rep.quick).enumerate() {
         assert!(line.starts_with(&format!("{}. {}", i + 1, q.label)), "{line}");
         assert!(line.ends_with("(setting)"), "{line}");
@@ -620,15 +623,15 @@ fn the_script_section_lists_marks() {
 
 #[test]
 fn a_script_saves_as_its_own_game_variant() {
-    let src = rules::builtin::SWAT;
+    let src = rules::builtin::SUN_KING;
     let (name, text) = game_variant_file(src).unwrap();
-    assert_eq!(name, "SWAT.h2variant");
+    assert_eq!(name, "Sun King.h2variant");
     // The file is what `from_script` makes, source attached.
     let ir = rules::compile(src).unwrap();
     let want = variants::portable::from_script(&ir, Some(src), &[]).unwrap();
     let got = variants::portable::read(&text).unwrap();
     assert_eq!(got.id(), want.id());
-    assert_eq!(got.name, "SWAT");
+    assert_eq!(got.name, "Sun King");
 
     let ed = RulesEditor { text: src.to_string(), ..Default::default() };
     let dir = std::env::temp_dir().join(format!("h2-script-variant-{}", std::process::id()));
@@ -646,7 +649,7 @@ fn a_script_saves_as_its_own_game_variant() {
 #[test]
 fn a_script_is_found_by_its_hash_prefix() {
     let ed = RulesEditor::default();
-    let ir = rules::compile(rules::builtin::SWAT).unwrap();
+    let ir = rules::compile(rules::builtin::SUN_KING).unwrap();
     let prefix: [u8; 8] = ir.id().0[..8].try_into().unwrap();
     assert_eq!(find_script(prefix, &ed).unwrap().id(), ir.id());
     assert!(find_script([9; 8], &ed).is_none());
@@ -717,7 +720,7 @@ fn vs_code_and_zed_open_the_file_at_the_line() {
 
 #[test]
 fn edits_here_reach_the_watched_file_once_typing_pauses() {
-    let root = std::env::temp_dir().join(format!("h2-editor-rules-sync-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("h2studio-rules-sync-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let mut ed = RulesEditor::default();
     ed.open_starter("slayer").unwrap();
@@ -768,7 +771,7 @@ fn edits_here_reach_the_watched_file_once_typing_pauses() {
 
 #[test]
 fn open_in_vs_code_opens_at_the_cursor_or_the_line_asked() {
-    let root = std::env::temp_dir().join(format!("h2-editor-rules-at-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("h2studio-rules-at-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let mut ed = RulesEditor::default();
     ed.open_starter("slayer").unwrap();
@@ -820,4 +823,68 @@ fn a_tag_path_replaces_the_string_up_to_the_cursor() {
     let choices = completion_choices(text, cursor, &items);
     let br = choices.iter().find(|c| c.label.ends_with("battle_rifle")).expect("battle rifle offered");
     assert!(br.edit.text.contains("set_loadout(p, \"objects/weapons/rifle/battle_rifle/battle_rifle\", none)"), "{}", br.edit.text);
+}
+
+/// New, Open and a starter pick share one dirty check: a script with
+/// unsaved edits waits on Save, Discard or Cancel; Cancel keeps it, a file
+/// that does not read keeps it, and a failed Save keeps both the script
+/// and the question.
+#[test]
+fn a_replacement_of_a_changed_script_waits_and_never_drops_it() {
+    let mut app = crate::app::App::new();
+    app.rules.new_blank();
+    assert!(!app.rules.busy());
+    let edited = format!("{}\n// mine\n", app.rules.text);
+    app.rules.set_text(edited.clone());
+    assert!(app.rules.busy());
+    let missing = std::env::temp_dir().join("h2-no-such-script-b11.rules");
+    for next in [Replacement::Blank, Replacement::Starter("Firefight".into()), Replacement::Path(missing.clone())] {
+        assert_eq!(app.rules_replace(next.clone()), Ok(false), "{next:?}");
+        assert_eq!(app.rules.text, edited, "{next:?} replaced the script before the choice");
+        assert_eq!(app.rules.replacing, Some(next));
+        app.rules_resolve(Resolve::Cancel).unwrap();
+        assert!(app.rules.replacing.is_none());
+        assert_eq!(app.rules.text, edited);
+    }
+    // Discard of a file that does not read leaves the script.
+    app.rules_replace(Replacement::Path(missing)).unwrap();
+    assert!(app.rules_resolve(Resolve::Discard).is_err());
+    assert_eq!(app.rules.text, edited);
+    // Save with nowhere to save keeps the script and the question.
+    app.rules_replace(Replacement::Blank).unwrap();
+    if app.edit_target().is_none() {
+        assert!(app.rules_resolve(Resolve::Save).is_err());
+        assert_eq!(app.rules.text, edited);
+        assert_eq!(app.rules.replacing, Some(Replacement::Blank));
+    }
+    app.rules_resolve(Resolve::Discard).unwrap();
+    assert_eq!(app.rules.text, BLANK);
+    assert!(!app.rules.busy());
+    // A clean script is replaced at once.
+    assert_eq!(app.rules_replace(Replacement::Starter("Firefight".into())), Ok(true));
+    assert_eq!(app.rules.title, "Firefight (built in)");
+}
+
+#[test]
+fn a_lines_hints_and_lenses_read_as_one_note_after_it() {
+    let mut r = RulesEditor::default();
+    r.text = "rules \"T\" 1\ntype slayer\nsettings {\n    respawn_time = 3s\n}\n\nfn reward(who: player, amount: int) {\n    score(who, amount)\n}\n\non kill(victim, killer) {\n    if killer != none { reward(killer, 5) }\n}\n".to_string();
+    // The script checks (`killer` may be none, so the call is guarded):
+    // the cost lens is only drawn for a script that verifies.
+    let a = r.refresh().clone();
+    let notes = line_notes(&a.hints, &a.lenses);
+    let at = |line: usize| notes.iter().find(|n| n.line == line).unwrap_or_else(|| panic!("no note on {line}: {notes:?}"));
+    // The header: Check and Run in game, as links.
+    let head = at(0);
+    assert!(head.text.is_empty(), "{head:?}");
+    assert_eq!(
+        head.links,
+        [("Check".to_string(), LensAction::Check), ("Run in game".to_string(), LensAction::Run)]
+    );
+    // A setting reads its value out; a call names its parameters.
+    assert!(at(3).text.ends_with("3 s"), "{:?}", at(3));
+    assert_eq!(at(11).text, "(who, amount)");
+    // A handler states its worst case.
+    assert!(at(10).text.starts_with("worst case "), "{:?}", at(10));
+    assert!(at(10).links.is_empty());
 }

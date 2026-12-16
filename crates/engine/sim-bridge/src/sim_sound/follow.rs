@@ -10,7 +10,7 @@
 //! |---|---|
 //! | 3 to 5, position | the payload's position through the object's marker node (`0xb8bd0`, `0x142570`) |
 //! | 6, forward | the payload's forward turned by the node, packed 11 bits an axis (`0x188dd0`) |
-//! | 7 to 9, velocity | the object's root velocity (`0xba1d0`, a guest call) |
+//! | 7 to 9, velocity | the object's root velocity (`0xba1d0`, `sim_objects::transforms::root_velocity`) |
 //! | 10, 11, BSP location | the root object's location; a unit with a custom animation, or a machine's cell, re-find it |
 //! | 0, byte 3 low nibble | the space (`0x18d4b0`): world 1 becomes 0 for a local player's own unit |
 //!
@@ -21,9 +21,10 @@
 //! turned about its axis (`0x18c284` on), for a script line with no
 //! object as well.
 //!
-//! Left as guest calls: the root velocity `0xba1d0`, the BSP location
-//! `0x11bed0` (itself a Rust hook), and the machine's cell lookups
-//! `0x125360`, `0x249e20`, `0x249e60`. The arithmetic is `f32` in retail's
+//! Left as guest calls: the root velocity's rigid body velocity
+//! `0x1d09d0` (the physics world's), the BSP location `0x11bed0` (itself a
+//! Rust hook), and the machine's cell lookups `0x125360`, `0x249e20`,
+//! `0x249e60`. The arithmetic is `f32` in retail's
 //! order; the sine and cosine run on [`X87`].
 //!
 //! The update runs before the table's step ([`run`] per sound, from the
@@ -44,13 +45,15 @@ use super::units::object_of_types;
 
 const NONE: u32 = u32::MAX;
 
-const ROOT_VELOCITY: u32 = 0x000b_a1d0;
 const BSP_LOCATION: u32 = 0x0011_bed0;
 const LISTENER_ROW: u32 = 0x0012_5360;
 const MACHINE_CELL: u32 = 0x0024_9e20;
 const MACHINE_LINK: u32 = 0x0024_9e60;
 
-pub const GUEST_CALLS: &[u32] = &[ROOT_VELOCITY, BSP_LOCATION, LISTENER_ROW, MACHINE_CELL, MACHINE_LINK];
+/// With the root velocity's rigid body callees (`0x1d09d0`; `0x1d0ad0` is
+/// never asked, the angular output being null).
+pub const GUEST_CALLS: &[u32] =
+    &[sim_objects::transforms::addr::RIGID_LINEAR, BSP_LOCATION, LISTENER_ROW, MACHINE_CELL, MACHINE_LINK];
 
 /// Scratch below the entry `ESP`: the velocity, the location and the point.
 const FRAME: u32 = 0x40;
@@ -357,7 +360,7 @@ pub async fn run(cx: &Cx, job: &Job) -> Result<Placed, EntryError> {
                 m.set_u32(location, found.location[0])?;
                 m.set_u32(location.wrapping_add(4), found.location[1])
             })?;
-            cx.call(GuestCall::new(ROOT_VELOCITY).eax(object).ecx(velocity).args([0]).reserve(FRAME)).await?;
+            crate::sim_transforms::root_velocity_at(cx, FRAME, object, velocity, 0).await;
             let unit = (1u32 << (found.kind & 31)) & 3 != 0 && cx.read(|m| custom_state(m, object))?;
             if unit {
                 cx.call(GuestCall::new(BSP_LOCATION).edx(point).esi(location).reserve(FRAME)).await?;

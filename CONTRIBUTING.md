@@ -19,10 +19,14 @@ something is derived from the disc, leave it out.
 
 The project includes the web menu's presentation assets in Git LFS: the room (`room.glb`, `xbox.glb`, `env.webp`, `cover.webp`, `xbox-boot.mp4` and the sounds under `sound/`) under `web/public/halo2/room/`. What's whose is listed in `THIRD_PARTIES.md`.
 
+The finished ick app icon at `crates/apps/app-icon/assets/ick.png` and its
+Get Started portrait at `crates/apps/studio/assets/about/cortana.png` are
+also presentation media. Keep source captures and game data out of Git.
+
 Scripted documentation screenshots and gameplay footage are also permitted.
 Render them from your own disc with a script in `scripts/` and commit the
-finished media under `docs/images/`. Every image in the repository
-(`.png`, `.jpg`, `.webp`, `.gif`) goes through Git LFS by `.gitattributes`.
+finished media under `docs/images/`. Images go through Git LFS by default.
+`.gitattributes` keeps ick's embedded icon, portrait and About photo in regular Git.
 Run `git lfs install` once.
 Keep raw frame sequences, one-off screenshots, debug frames and test captures
 out of Git.
@@ -40,7 +44,7 @@ and `--dest` to preview the results outside the checkout.
 
 ```sh
 scripts/readme-screenshots.sh --out-image "$IMAGE_DIR" --only coagulation,zanzibar,midship --settle 1
-scripts/readme-screenshots.sh --only studio --editor target/release/h2-editor
+scripts/readme-screenshots.sh --only studio --editor target/release/h2studio
 ```
 
 `scripts/readme-video.sh` captures a six-second clip per level from an

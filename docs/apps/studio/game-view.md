@@ -1,7 +1,7 @@
 # The game view: the game's picture inside Studio
 
 Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel (GV2: the ring's picture of the session's game, `game.status`, `game.snapshot`), the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, F5 through `game.play`), the one session resolver ("The one session"), the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) and the editor-mode overlays (`debug.view` and the selection's `editor.marks`, below) are built; input is not. F5 and `game.start` start the editor-mode game and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded. Editing in the panel is built (PM5: click to select, the gizmo over the picture; "Editing in the panel"). Input capture is built (GV4: Play captures keyboard, mouse and gamepad as `input.pad`; Escape releases; "Input"). Bots are built (PM3: `--bots N`, `bots.add`, `bots.remove`; "Bots"). Pop out is built: the panel moves into Studio's Game window and snaps back (`game.placement`; "Pop out").
-Code: built in `crates/extensions/agent/src/picture.rs`, `crates/extensions/agent-proto/src/picture.rs` and `picture_surface.rs` (the frame feed, `render.picture`, and its shared surfaces), `crates/apps/app/src/picture.rs` and `crates/platform/gfx/src/surface.rs` (the game's surface copy, `SharedSurface`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the surface and ring reader), `src/viewport/picture_marks.rs` (the captions over the picture), `src/app/game_window.rs`, `src/ui/game_window.rs` and `src/main.rs` (`GameWin`: the Game window), `src/ui/game_view.rs` (the panel's texture), `src/play/session.rs` (the session resolver), `src/api/game.rs` (`game.status`, `game.snapshot`, `game.start`, `game.stop`, `game.camera`) and `src/api/game_link.rs` (`game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.edit`, `game.control`, `game.settings`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `OwnGame`) and `play/pair.rs` (`Request::StartOwn`); for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for the overlays, Studio's `play/overlays.rs` (`Sync`; `Play::drive_overlays`, once a frame), the panel's overlay menu in `ui/play.rs`, and the game's views in `crates/extensions/agent/src/debug_views/debug_static.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::session::tests` (the resolver), `studio::play::tests::a_second_game_never_replaces_the_live_session`, `studio::play::tests::a_reconnect_to_another_process_ends_the_session_and_its_pending_writes`, `studio::play::tests::the_one_running_game_is_offered_and_never_connected_on_its_own`, `studio::api::tests::game_tests` (session status, stop refused when not owned, start and stop), `studio::play::camera::tests`, `studio::play::overlays::tests`, `agent::debug_views::debug_static::tests` (spawn points, netgame flags, nav), `cli::play_cmd::editor::tests` (the Start gate), `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests` (with `find_h2_follows_a_symlinked_editor_to_its_build` and `a_level_that_fell_back_to_the_menu_is_said_in_the_editors_words`), `studio::play::tests::a_held_launch_finishes_without_resuming_the_engine`, `game_render::render_agent::picture::tests`, `studio::play::picture::tests`, `headless::tests::the_game_panel_shows_the_picture_and_its_stall`; for Pop out, `studio::app::game_window::tests` (the placement, close as snap back, session.json, the focused surface), `studio::api::tests::game_tests::placement_is_refused_without_a_window` and `studio::api::tests::game_tests::placement_moves_the_picture_and_keeps_its_one_subscription`; editing in the panel in `ui/game_view.rs` (`edit`, the World's backdrop) and `viewport.rs` (`ViewportView::draw`, `pick_click`, `gizmo_action`).
+Code: built in `crates/extensions/agent/src/picture.rs`, `crates/extensions/agent-proto/src/picture.rs` and `picture_surface.rs` (the frame feed, `render.picture`, and its shared surfaces), `crates/apps/app/src/picture.rs` and `crates/platform/gfx/src/surface.rs` (the game's surface copy, `SharedSurface`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the surface and ring reader), `src/viewport/picture_marks.rs` (the captions over the picture), `src/app/game_window.rs`, `src/ui/game_window.rs` and `src/main.rs` (`GameWin`: the Game window), `src/ui/game_view.rs` (the panel's texture), `src/play/recovery.rs`, `src/play/run.rs`, `src/play/crash_report.rs` and `src/ui/play/recovery.rs` (the World's loading and recovery screen), `src/play/session.rs` (the session resolver), `src/api/game.rs` (`game.status`, `game.snapshot`, `game.start`, `game.stop`, `game.camera`) and `src/api/game_link.rs` (`game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.edit`, `game.control`, `game.settings`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `OwnGame`) and `play/pair.rs` (`Request::StartOwn`); for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for the overlays, Studio's `play/overlays.rs` (`Sync`; `Play::drive_overlays`, once a frame), the panel's overlay menu in `ui/play.rs`, and the game's views in `crates/extensions/agent/src/debug_views/debug_static.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::session::tests` (the resolver), `studio::play::tests::a_second_game_never_replaces_the_live_session`, `studio::play::tests::a_reconnect_to_another_process_ends_the_session_and_its_pending_writes`, `studio::play::tests::the_one_running_game_is_offered_and_never_connected_on_its_own`, `studio::api::tests::game_tests` (session status, stop refused when not owned, start and stop), `studio::play::camera::tests`, `studio::play::overlays::tests`, `agent::debug_views::debug_static::tests` (spawn points, netgame flags, nav), `cli::play_cmd::editor::tests` (the Start gate), `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests` (with `find_h2_follows_a_symlinked_editor_to_its_build` and `a_level_that_fell_back_to_the_menu_is_said_in_the_editors_words`), `studio::play::tests::a_held_launch_finishes_without_resuming_the_engine`, `game_render::render_agent::picture::tests`, `studio::play::picture::tests`, `headless::tests::the_game_panel_shows_the_picture_and_its_stall`; for Pop out, `studio::app::game_window::tests` (the placement, close as snap back, session.json, the focused surface), `studio::api::tests::game_tests::placement_is_refused_without_a_window` and `studio::api::tests::game_tests::placement_moves_the_picture_and_keeps_its_one_subscription`; editing in the panel in `ui/game_view.rs` (`edit`, the World's backdrop) and `viewport.rs` (`ViewportView::draw`, `pick_click`, `gizmo_action`).
 Switch: none.
 
 Studio has a **Game** panel that shows a running game's own frames, live.
@@ -35,10 +35,38 @@ the host.
 | Access | a launched game opens in Edit; a connected game opens read-only (View). `game.edit {enabled: true}` grants the solo edit lease once; the document can change locally in View and nothing is sent. Edit starts with the selected draft operation and never drains unrelated pending edits ([realtime-edits.md](realtime-edits.md)) |
 | Batch workers | a `playtest.*` worker (`h2 sim batch`) is never the interactive game: `Resolver::mark_worker` names its pid or socket and the finder, `game.list`, F5's pairing step and `game.connect` skip it |
 | One picture | the Game panel, `game.snapshot` and the Game window read one `render.picture` ring subscription (`Bridge.picture`). Moving the panel between the dock and the Game window keeps the session, its camera, pause, stream and input capture; only the surface changes ("Pop out") |
+| Preview refusals | **Preview in game** says why it cannot run in the window's words, naming the controls a person sees (`App::in_game_off`: Play, the game link menu, Resume, Save and launch); `game.preview` keeps the method names (`App::in_game_available`). Each document kind has its own reason (`App::game_preview`) |
+
+Play, warm previews and simulation resolve the game disc through
+`App::play_disc` in `app/halo2_disc.rs`: the visible source's image or
+extracted disc, the Halo 2 source retained when opening a loose derived
+map, then configured disc discovery. The retained source supplies game
+resources; the derived document keeps its own map and launch copy.
+
+World readiness, Play controls and `game.wait_frame {level: true}` use the
+same map identity comparison as `game.status.matches`: the document name
+or its source cache header name. A renamed loose file can therefore show
+the native level it actually contains. Document labels and placement/edit
+addresses keep the file identity; `world.get.game.map` keeps the game's
+reported identity. Live edit and sample checks still require their source
+checksum checks.
 
 `game.status` returns the session with its origin, rights, access, endpoint,
 map, tick and placement beside the link and the picture
 ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
+
+### Local games
+
+Open the game link menu at the right of the bar. **Local games** lists
+games that answered on this computer, with their map and process ID
+or socket name. Start `h2` if the list is empty. The finder checks every
+second in the background. **Rescan** requests another check.
+
+Click **Connect** beside a game to open it in View mode. **Send edits
+to game** is off. **Disconnect game** leaves the game running. The
+picker stays hidden while a session is active, starting or reconnecting.
+The menu uses `play::pair::Finder` and queues `Request::Pair` only on a
+click (`ui::play::lab`).
 
 ### Pair over lab
 
@@ -251,9 +279,11 @@ window.
   live, so the World moves at the display rate with the simulation
   unmounted and while it plays. The game's tick (30 Hz) and vblank are
   untouched. The camera reaches the render thread as `render.view.live`
-  (answered on the connection, never waiting for a guest frame); the
-  first pose of a game and a pose after a refusal go by `render.view`
-  (`play::camera::Sync::step`). The frame-scene design is
+  (answered on the connection, never waiting for a guest frame), on a
+  connection of its own; the first pose of a game and a pose after a
+  refusal go by `render.view` on the pairing's link
+  (`play::camera::Sync::step`,
+  [Live camera and latency](#live-camera-and-latency)). The frame-scene design is
   [frame-scene.md](../../engine/frame-scene/frame-scene.md), section 7,
   "The live camera".
 - **Local on a Mac: shared GPU surfaces.** Studio asks first for
@@ -299,8 +329,9 @@ window.
   turn while a surface picture is open: `Picture::releases_pending`,
   `main.rs`). The third surface is the game's, so it writes a frame at
   every present and never over a frame Studio has not taken (it overwrites
-  the unread newest only when the other two are held). A frame taken but
-  replaced before any GPU submission drew it (a covered window, a hidden
+  the unread newest only when the other two are held).
+
+  A frame taken but replaced before any GPU submission drew it (a covered window, a hidden
   pane) is released at once (`Surfaces::show`); a drawn slot no GPU
   submission released (a headless run) after 100 ms (`play::picture`,
   `RELEASE_AFTER`). A covered window takes frames every 4 ms while its pane
@@ -342,15 +373,15 @@ sealed scene at a tick, not whatever was last presented.
 |---|---|
 | Flag | `h2 play --editor [--window]` needs `--level` and refuses the Live flags, `--film` (and `H2_FILM_OUT`) and `--input-timeline`, before the disc is read (`play_cmd/editor.rs`). Only `h2 play` has it; `h2 serve` takes no level |
 | Start | the level boot straight into `--level`, a disc level or an installed package, with one default player; no attract film, no main menu, no sign-in ([level-boot.md](../app/level-boot.md)) |
-| Dock | none: `AppConfig::tool_owned` sets the macOS activation policy before the event loop starts (`shell::owned_policy`): Prohibited for a hidden window, Accessory with `--window`. The game never shows in the Dock or the app switcher, has no menu bar, sets no Dock icon and does not activate itself on launch; a `--window` game still takes focus when Studio asks (`editor.focus`). That needs an `h2` built with it: `launch::find_h2` takes the `h2` beside the file a symlinked editor points to before the one beside the link, so `~/.cargo/bin/h2-editor` into a checkout runs that checkout's `h2`, not a dangling link's fallback (an older lab copy, which shows in the Dock) |
+| Dock | none: `AppConfig::tool_owned` sets the macOS activation policy before the event loop starts (`shell::owned_policy`): Prohibited for a hidden window, Accessory with `--window`. The game never shows in the Dock or the app switcher, has no menu bar, sets no Dock icon and does not activate itself on launch; a `--window` game still takes focus when Studio asks (`editor.focus`). That needs an `h2` built with it: `launch::find_h2` takes the `h2` beside the file a symlinked editor points to before the one beside the link, so `~/.cargo/bin/h2studio` into a checkout runs that checkout's `h2`, not a dangling link's fallback (an older lab copy, which shows in the Dock) |
 | Owner | the game is Studio's. Studio passes its pid as `H2_EDITOR_PID` (`Launch::command`); the game checks every 500 ms that Studio is still its parent (or, run by hand, still alive) and ends itself as on SIGTERM once it is gone (`play_cmd/editor.rs`, `watch_parent`). Studio holds the child as `launch::OwnedChild`, which kills and reaps it when dropped; a new launch stops the old game first (`Play::run_preview` calls `stop_game`), and a reconnect only opens a new link to the same socket, never a second game |
 | Window | none by default: `AppConfig::hidden` creates the window invisible and the picture goes to the ring. `--window` shows it as well. A hidden window, not `h2 serve --level` (which takes no level) or a window-less GPU target (not built), because the ring reads the frame handoff the guest fills, which the guest's own pacer drives whether or not the window is drawn ([agent-api.md](../../extensions/agent/agent-api-render.md#picture-feed-renderpicture)) |
 | Session | a local game; Live, System Link, film and input recording are off, so every edit method is allowed. With `--bots N`, a System Link lobby on loopback XNet that only this Mac's phantoms join ([Bots](#bots)) |
 | Edits | the pairing starts in Edit, as a game Studio launches does |
 | Socket | the private socket Studio names (`H2_AGENT=<cache>/editor-<pid>-<n>.sock`), which other clients do not discover as the shared game |
-| Light | an editor launch passes `--no-audio` (no output device; the meters still read) unless the Game menu's **Game audio** is on (`Bridge::game_audio`, off by default, saved in the layout's `[Studio][Game]` section; `game.settings {game_audio}`): the device is opened at boot, so changing it ends a game at rest and starts it again, and a game being played keeps its sound until its next start and `--editor-size WxH`, the World view's size in points, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
+| Light | an editor launch passes `--no-audio` (no output device; the meters still read) unless the Game menu's **Game audio** is on (`Bridge::game_audio`, off by default, saved in the layout's `[Studio][Game]` section; `game.settings {game_audio}`): the device is opened at boot, so changing it ends a game at rest and starts it again, and a game being played keeps its sound until its next start and `--editor-size WxH`, the World picture area in physical pixels after removing the strip and footer, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
 | Loading screen | none, and Studio shows none of the load ([No loading screens](#no-loading-screens)) |
-| During the load | the game's status says it is loading, with the stage (`session.status`'s `load`, [agent-api-session.md](../../extensions/agent/agent-api-session.md#during-a-map-load)). The canvas reads the one quiet line `Preparing the live view of <level>…`, with no stage or percentage ([design-standards.md](design-standards.md#editor-words)). Studio sends no `render.view`, `editor.link`, `editor.marks` or `edit.map` while `load` is set (`Play::game_load`), keeps quiet about `LOADING` refusals and the timeout of a call queued as the load began (`Play::quiet_refusal`), and sends the camera, the presence and the tag-index read once a status has no `load`. The camera waits for the game to name its map too; a refused `render.view` is sent again at most once a second (`camera::RETRY`), with one console line for a run of refusals |
+| During the load | the game's status says it is loading, with the stage (`session.status`'s `load`, [agent-api-session.md](../../extensions/agent/agent-api-session.md#during-a-map-load)). The canvas shows the current stage and percentage from the game. Studio sends no `render.view`, `editor.link`, `editor.marks` or `edit.map` while `load` is set (`Play::game_load`), keeps quiet about `LOADING` refusals and the timeout of a call queued as the load began (`Play::quiet_refusal`), and sends the camera, the presence and the tag-index read once a status has no `load`. The camera waits for the game to name its map too; a refused `render.view` is sent again at most once a second (`camera::RETRY`), with one console line for a run of refusals |
 | Hold | `--editor-hold` (editor only): the level's load unmounts the simulation (`game_core::sim_mount`, set by `boot` as `level_boot::set_holder`) instead of pausing the game. The frame runs and draws every frame at the game's rate; only the tick count is answered 0 (a before-hook on `GAME_UPDATE_TICKS`, ordered last, as Theater's pause answers it), so no AI, physics, script or clock moves. The agent is told (`Agent::set_unmounted`): it serves game methods between frames as it does paused, and reports no load. `sim.mount {mounted: true}` runs the sim; `sim.mount {mounted: false}` puts it at rest again ([The game at rest](#the-game-at-rest)) |
 | Frame rate | For this launch, `launch::editor_fps` selects 60 on displays up to 60 Hz and 120 for faster displays or an unknown rate. The player's saved setting stays intact. |
 | Pause | paused when Studio says so (or held, above); never by a focus change of its own |
@@ -359,23 +390,31 @@ sealed scene at a tick, not whatever was last presented.
 
 #### Held until Full
 
-Studio starts no game to show the open map: the World draws it with Studio's
-own render (Draft) from the moment a map opens, and opening a map or changing
-tabs queues no start. A game starts only on an explicit action: **Walk
-here**, **Launch**, bots, a package preview, `game.start`,
-or the **Live view (starts a game)** toggle in the World's bar (`world.source`
-`game` asks the same). **Launch** starts the game
-unheld (`Request::Launch`) and the level plays at once.
+With Live World on, the Studio window keeps a [warm game](loading.md#the-world-while-a-level-loads)
+ready before map selection. Opening a supported level gives that process
+the map and leaves it at rest (`Play::drive_rest`, `--editor-hold`).
 
-The toggle starts the game held with `--editor-hold`: `App::world_live_wanted`
-queues that launch once per level, and the host records whether it is held.
-The viewport keeps drawing its own frame (the game's renderer, no game) while a matching game frame is
-prepared. **Walk here** on a held game resumes it (`Play::walk_here`); nothing
-else does. The launch's own finish
+The World shows one quiet line after the read until the game presents the
+level. With Live World off, the World offers to enable it.
+
+**Walk here** resumes a held game (`Play::walk_here`). **Launch** starts the game
+unheld (`Request::Launch`). The launch's own finish
 (`Play::finish_playtest`) resumes only a launch that is not held: a held
 multiplayer level resumed there played its round to the end, and the engine
-went to its main menu. View and lighting changes leave it held. Active
-tests keep running while a script or another editor is in front.
+went to its main menu.
+
+An initial socket retry preserves an owned launch's readiness wait even
+when the level provides its spawn and no editor placement is pending.
+The link still needs fresh capabilities and status to finish the launch;
+an interrupted dispatched move is not replayed.
+
+View and lighting changes leave it held. Active tests keep running while
+a script or another editor is in front.
+
+The held game draws its first level frame from the launch pose. Studio
+waits for an in-level status before sending the latest camera over
+`render.view`. The game can report its map name before activation clears
+private views. A new connection starts with no camera retry delay.
 
 #### Follow the open map
 
@@ -386,8 +425,9 @@ main menu (`phase` `menu`) is handled at the status poll that shows it
 | Before the menu | What Studio does |
 |---|---|
 | It had been in its level (a round that ended, a test that finished) | starts the live view of the open map again, held (`App::world_live_restart`; only a live view the owner switched on), once; that start must reach its level before another follow |
-| It never reached its level | the start failed: `<level> did not open in the live view: <reason>`, the reason read from the engine's log (`launch::menu_reason`, the level boot's `not the requested level` line, [level-boot.md](../app/level-boot.md#what-a-run-says)), and **Start again**. A level that comes up after all clears it |
+| It never reached its level | the start failed: `<level> did not open in the live view: <reason>`, the reason read from the engine's log (`launch::menu_reason`, the level boot's `not the requested level` line, [level-boot.md](../app/level-boot.md#what-a-run-says)). The engine is alive on its menu, so the World says `The level didn't load` (phase `load_failed`, not `exited`) with **Reload level** and **Stop** on ([the status screen](#the-worlds-loading-and-recovery-screen)). A level that comes up after all clears it |
 | A `--bots` start (its lobby is on the main menu) | waits: the menu before the level is the lobby |
+| A start on `mainmenu` (`launch::is_main_menu`, the menu's flythrough) | nothing: its menu is its level (`world_cut::Cut::reached`, `world_cut::on_main_menu`), the World cuts to it, and no player is placed |
 
 The live view follows the open **document** too: a game Studio started for
 a document ends, in any state, when another document opens
@@ -399,8 +439,8 @@ A game booted at rest (held) waits for
 no spawn: its launch is done when the level is up. A spawn wait that times
 out leaves the game running and its boot over, never `booting`.
 
-No failure starts the live view again on its own; **Start again** is the
-owner's ([design-standards.md](design-standards.md#editor-words)). A start
+No failure starts the live view again on its own; **Reload level** or
+**Restart game** is the owner's ([design-standards.md](design-standards.md#editor-words)). A start
 that dies before its link says `The live view closed before it showed
 <level> (<exit>)`; the command line and the log path are in the Log.
 
@@ -417,7 +457,9 @@ scenario) starts from its tags as they are (`launch::tags_launch`): the
 play copy, unsaved edits included, is written under the document's own name
 in the map override folder, and the game resolves that name from the copy's
 header (`level_boot::tags_request`, which also resolves a map of the tag
-store by its manifest). No package is made and no build step is asked for;
+store by its manifest).
+
+No package is made and no build step is asked for;
 the panel shows "Preparing the live view of <level>…" while the level loads, and never again once the live picture is up on that level (`play::world_cut`). The level boots
 straight in (no main menu, attract or sign-in, above). The game's agent
 `game.load` resolves names the same way.
@@ -531,14 +573,13 @@ mode nothing waits in Pending for a click.
 
 #### No loading screens
 
-A Studio start goes from Studio's own frame of the level straight to the
-game's render, in every mode: the toggle's held start (fly cam), Player, **Walk
-here**, **Launch**, a script mode, Forge, bots,
-a package preview and a map reload. No Halo 2 menu, movie or loading
-screen is drawn in the World.
+The World waits for a frame of the level on every launch and reload.
+It skips menus, movies and the game's loading screens; until the frame
+it shows Studio's one quiet line ([loading.md](loading.md), "The World
+while a level loads").
 
 ```text
-World:  Studio's frame + "Preparing the live view of <level>…" ──► the game's render
+World:  one quiet line                                        ──► the game's render
 Game:   boot ─► load (map named) ─► level up at present N ─► frame N+1
                                                            ▲ the cut
 ```
@@ -555,7 +596,7 @@ other kind), and the game skips each screen on its side:
 | The bots path's lobby and its load | `editor_bots::host`, a System Link lobby on the main-menu map | drawn by the game, never shown: the World waits for the level (below) |
 | A level's own opening fade or cutscene | the level's scripts | kept: it is the level's render |
 
-On Studio's side the World keeps its own frame until the game's first
+On Studio's side the World shows its line until the game's first
 frame in the level (`play::world_cut::Cut`). A game names its level's map
 as soon as the cache is read, before the level is drawn, so the map alone
 is not the cut.
@@ -569,10 +610,49 @@ reload Studio asked for (`reload_copy`) starts the wait over; so does
 every new pairing. While it waits, the canvas shows a spinner and the launch or connection
 status at the bottom left (`PlayUi::world_note`, `toasts::loading`).
 
+A reload keeps the editor's view. The load releases the game's
+`render.view`, so the reloaded level's first frames are drawn from the
+game's own camera. When Studio places the view (the editor or free
+camera, `Play::places_view`), a reload's cut (`Cut::reload`) also waits
+for the eye:
+
+```text
+reload asked ─► level up (status) ─► render.view placed again ─► its answer ─► next status N ─► frame N+1
+                 view.forget()         (the editor camera)         Cut::eye_placed                ▲ the cut
+```
+
+A placement that never answers holds the picture `EYE_WAIT_FRAMES` (90)
+frames past the level's first at most. Playing as the Spartan, the
+level's first frame shows. The selection and the editor camera are
+Studio's, and a reload leaves both as they were. Tests:
+`studio::play::world_cut::tests::a_reload_is_first_seen_from_the_editor_camera`,
+`studio::play::tests::a_reload_names_its_edit_and_comes_back_at_the_editor_camera`.
+
+### Menu work at launch
+
+An editor boot into a level still has a main menu to go to (a round ends, or
+the pause menu quits), and the level and the session use much of what the menu
+does. It skips the campaign level pictures alone
+(`crates/apps/boot/src/menu_work.rs`, `campaign_pictures`):
+
+| Launch step | Editor boot into a level | Why |
+|---|---|---|
+| Campaign level pictures: reading the cards, the game picker's art, `campaign-cards` on mainmenu and their 4x copies | skipped | only the level select draws them. A menu reached from such a game is served mainmenu without them |
+| Map list install (`new_maps::install_at_boot`) | runs | registers the paths of store and package levels, Halo 1 and Halo 3 ones too, and mounts packages |
+| Map select (`map_select::prepare_at_boot`) | runs | `game.load` of a Firefight kit, `maps.list` and the publishing of packages written while the game runs read its catalogue |
+| Campaign records (`campaigns::boot_state`) | runs | a campaign level loads with them |
+| Map list growth, button icons and weapon glyphs (`workspace::KitInputs`) | runs | the fonts draw the HUD |
+
+A boot with no level, `--bots N` (its lobby is on the main menu) and every
+player's boot make the pictures. An editor boot does not set
+`Host::levels_only`, which also drops the map select and every kit input.
+
 ### The game at rest
 
 Opening a map starts its game in the background, once per map, with the
-simulation unmounted (`Play::drive_rest`, `Request::StartAtRest`,
+simulation unmounted. Direct disc and store opens can overlap renderer
+startup with [the scenario read](loading.md#the-world-while-a-level-loads).
+Studio pairs the game after installing the document (`Play::drive_rest`, `Request::StartAtRest`,
 `--editor-hold`). The game draws the World through the editor camera.
 `Play::live_pump` sends Environment and Lighting changes as they happen.
 
@@ -583,12 +663,13 @@ also waits for Play to receive edits.
 | Step | What happens |
 |---|---|
 | Open a map | The game starts at rest and draws the World |
-| Live World is off | **Enable Live World** turns on the same setting as `game.settings {live_world: true}` and starts the open level at rest |
-| The game cannot start | The empty World shows the reason and **Restart** (`Play::retry_rest`) |
-| The game exits at rest | started again once after 2 s; a second exit in a row stops with the reason and **Restart** ([When the game exits](#when-the-game-exits)) |
+| Live World is off | **Enable Live World** turns on the same setting as `game.settings {live_world: true}` and starts the open level at rest. The note is a solid card over the World (`controls::empty_card`), so the marks under it never show through its text |
+| The game cannot start | The empty World shows the reason and **Restart game** (`Play::retry_rest`) |
+| The level falls back to the game's menu | The game is alive: the World says `The level didn't load` with **Reload level** (`Play::reload_world`, which ends that game and its link and starts the level again) and **Stop** |
+| The game exits at rest | started again once after 2 s; a second exit in a row stops with the reason and **Restart game** ([When the game exits](#when-the-game-exits)) |
 | **Play** | `sim.mount {mounted: true}` and the player at the editor camera, in the same game: no second boot; the World shows the game's picture |
-| **Play** with no Spartan | the first row: Walk here at the camera's ground point |
-| **Edit** (P, the bar's Edit button, `game.mode {mode: "edit"}`) | the Spartan is read (`sim.objects`), then `sim.mount {mounted: false}`; the picture stays live on the free editor camera, flown out of his head; **Play** (P again) mounts it from the same tick with the same Spartan; Shift+P or Shift+click is Spartan to camera, a Walk here that replaces him ([editor-play.md](editor-play.md), "Edit and Play") |
+| **Play** with no Spartan | the first row: Walk here at the camera's position |
+| **Edit** (P, the bar's Edit button, `game.mode {mode: "edit"}`) | the Spartan is read (`sim.objects`), then `sim.mount {mounted: false}`; the picture stays live on the free editor camera, flown out of his head; **Play** (P again) mounts it from the same tick with the same Spartan; Shift+Alt+P or Shift+click is Spartan to camera, a Walk here that replaces him ([editor-play.md](editor-play.md), "Edit and Play") |
 | **Stop** (Shift+F5, the session menu's End) | the Spartan is read the same way and stays in the game in his pose; `sim.mount {mounted: false}`, and the state is `warm` |
 
 The start is short because the held game does only what a held game
@@ -642,16 +723,211 @@ An own game that exits without Studio ending it (`Play::child_exited`,
 ```
 exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
   at rest, not restarted yet ─> started again after 2 s (restarts = 1)
-  at rest, restarted already  ─> stop: the reason and Restart
-  playing (simulation mounted) ─> stop: the reason and Restart
+  at rest, restarted already  ─> stop: the reason and Restart game
+  playing (simulation mounted) ─> stop: the reason and Restart game
 ```
 
 | Part | What |
 |---|---|
-| The Log | an error line, `The game was stopped by signal 11 (SIGSEGV): <last log line>` or `The game exited with code <n>: ...`, then the game log's last 20 lines and its path. `session.log` reads the same lines |
-| The World | The reason while a restart is due, or a centred explanation with **Restart** after a failure (`PlayUi::world_note`, [frame.md](frame.md#one-world)) |
-| The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart** clears the count |
-| The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts}` and `restarts` |
+| The Log | an error line, `The game was stopped by signal 11 (SIGSEGV): <last log line>` or `The game exited with code <n>: ...`, then the game log's last 20 lines and its path. `session.log` reads the same lines. A crash report found later adds `the game's crash report: <path>` |
+| The World | the loading and recovery screen ([below](#the-worlds-loading-and-recovery-screen)): the restart due with its count and backoff, then the crash with its log, its crash report and **Restart game** |
+| The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart game** clears the count |
+| The crash report | for a game stopped by a signal, the newest `~/Library/Logs/DiagnosticReports/h2-*.ips` written since it started, of its pid (never Studio's `h2studio-*`), looked for once a second for 20 s after the exit (ReportCrash writes it a moment later; `play/crash_report.rs`, `Play::look_for_crash_report`). Its crashed thread's top 12 frames and exception are kept |
+| The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts, pid, report}` and `restarts`; `game.status` gives `recovery` |
+
+### A link lost to a game that ended
+
+A broken link (`Broken pipe`, a closed socket) is checked against the own
+game before the World says it reconnects (`Play::on_event`, `Event::Lost`):
+
+| The own game | What the World shows |
+|---|---|
+| its process has exited (`Play::reap_child`, asked on the loss, not at the next frame) | the exit, as [above](#when-the-game-exits): its code or signal, the log's last lines and its path |
+| its process runs, and its log says the game in it stopped (`app: guest thread exited: …`, the window kept open with `The game crashed`; `exit::guest_stopped` over the log's last 64 KiB) | the same exit, `The game stopped inside its window (<how>); Studio ended its process`: Studio ends the process, whose game answers nothing. Read on the loss and once a second while the link is down (`Play::look_for_guest_stop`, `exit::GUEST_LOOK_EVERY`); an F5 start again after the line (`play: starting the game again`) is a running game |
+| it runs | `reconnecting`, `Studio's game is still running` |
+
+### The World's loading and recovery screen
+
+(Also the World's status screen: [Phases](#the-worlds-phases), [Runs and the first failure](#runs-and-the-first-failure).)
+
+While the World asks for the game and has no picture of the level, it
+draws one screen over itself for the state the game is in
+(`play/recovery.rs`, `recovery::state`, a pure function of what `Play`
+holds; `Play::publish` keeps it in `app.pairing.recovery` once a frame,
+`ui/play/recovery.rs` draws it from `PlayUi::world_note`). No toast says
+the link was lost or is back: the screen does, and the Log keeps one line
+of each.
+
+```
+stopped on purpose, no game     ─> stopped
+restart due (rest_due)          ─> restarting
+exited, no game, not paired     ─> crashed
+start failed, own game still up ─> load_failed (the level fell back to the menu)
+start failed, no game           ─> failed
+link retried                    ─> reconnecting
+link given up                   ─> lost
+retry asked, no game spawned    ─> retrying
+own game up, no picture yet     ─> starting
+otherwise                       ─> none (the picture, or the idle card)
+```
+
+| State | The screen |
+|---|---|
+| starting | `Starting the live view of <level>`, the time so far and the steps (Start the game, Connect to the game, Load the level with the game's load line, First picture), done, under way or to come. After 8 s (`recovery::SLOW`): `This is taking longer than usual: waiting for <what the step waits on>`. A reload Studio asked for (`Play::reload_why`) is titled `Reloading because you changed <what>…` (`Reloading the level…` with nothing pending), counts from the ask, and carries the not-answering line when the game holds a request ([A slow game is waited for](#a-slow-game-is-waited-for)) |
+| restarting | `The game stopped. Restarting…`, why it ended, `Restart <n> of <exit::MAX_RESTARTS>, <exit::BACKOFF> after the exit; starting in <t>` |
+| reconnecting | `The link to the game dropped`, why (`Broken pipe`), what is known of the game (`Studio's game is still running` with its own process up and its game not stopped, else `The game may still be running`; the process is asked on the loss itself, [below](#a-link-lost-to-a-game-that-ended)), how long the link has been retried and when Studio gives up (30 s with no answer, `link_watch::gives_up`) |
+| waiting | `Waiting for the gameâ¦`, why the link dropped, the game's load line when it loads, how long it has waited and `the live view resumes by itself`: the new link answers, the game is busy ([A slow game is waited for](#a-slow-game-is-waited-for)) |
+| lost | `The live view was lost`, why, and what is known of the game |
+| stopped | `The live view is stopped`; it stays stopped until **Start live view** |
+| crashed | `The game crashed` (a signal) or `The game stopped` (a code), the reason with the exit's own words taken off (`crash_reason`), then `Stopped by signal 11 (SIGSEGV)` or `Exited with code 101` and the restarts spent on one dim line |
+| failed | `Live World couldn't start` and why |
+| load_failed | `The level didn't load`, why, and that the game is still running on its menu |
+| retrying | `Starting the live view again…` and `Last attempt: <the last reason>` until a game is spawned (`Play::retrying`, cleared by the spawn or a new failure); after 8 s with nothing started, `Nothing has started after <t>` and **Try again** |
+| any, the reason an `h2` older than Studio ([below](#an-h2-older-than-studio)) | `Live World couldn't start`, the one sentence (`This h2 is older than ick: it doesn't know the setting game.sandbox.`) and how to rebuild it (`h2_settings::REBUILD`) |
+
+The screen is one card, drawn once, centred in the World (`recovery::body`, `card`): a 1 pt border, 6 pt corners and a dialog body's 16 × 14 pt inset (8 × 6 in a short pane), a little above the middle (`card_top`), as wide as the column (`column`, at most 620 pt).
+
+```
+╭──────────────────────────────────────────────╮
+│ The game stopped                    (title)  │
+│ the reason: one line, cut at 200 characters  │
+│ Exited with code 1 · restarted 1 of 1 times  │
+│ [ primary action ]  [ Stop ]  [ More ▾ ]     │
+│ Exited · b20_the_occupation · attempt 2 · mac│
+│ ▸ Technical details                          │
+╰──────────────────────────────────────────────╯
+```
+
+The reason shows its first line, cut at a word before 200 characters (`clip_reason`). Under the actions one dim line says the phase, the map, the attempt and the host (`context_line`: `Waiting for the map · ascension · attempt 2 · mac`). **Technical details**, folded, holds the rest: the whole reason when the card cut it, the first failure when it is not the reason shown (`First failure (run 1): ...`), the log's last 10 lines (the crash's, else the first failure's), the crash report's name, exception and top 8 frames, and where the log is. A start under way has none.
+
+The card sits in a pane of exactly the World's rectangle that scrolls when the card is taller (`recovery::draw`), so no action or diagnostic is drawn outside the World at any size, from the smallest floating World (240 × 160) up. The actions come straight after the title and reason, before any detail, and wrap at the card's edge (`controls::action_group`). Every line wraps at the card's edge too. Below 260 points of height the card starts near the top, the reason is one line (all of it on hover) and a start shows only its step under way and the time so far.
+
+```
+[ primary action ]  [ Stop ]  [ More ▾ ]
+                               ├ the other way out (a dropped link: Restart game)
+                               ├ Copy details
+                               ├ Open log · Copy log path
+                               └ Open crash report · Copy crash report path
+```
+
+Each phase has one primary action (`primary`), **Stop** while something runs, and **More** for the rest (`alternatives`):
+
+| Phase | Primary | Does |
+|---|---|---|
+| reconnecting, link lost | **Reconnect now** | `Play::reconnect_now`: opens the link again with a fresh clock; the game process is left alone. With Studio's own game up, More offers **Restart game** (`Play::reload_world`) |
+| load_failed | **Reload level** | `Play::reload_world`: ends Studio's own game, alive on its menu, and its link, then starts the open level at rest. The automatic start refuses while that game or link is up, so a plain retry could not leave this state. Off while the session may not replace the map |
+| exited | **Restart game** | `Play::retry_world`: clears the count and the exit (`Play::retry_rest`) and starts the open level at rest. `retry_off` turns it off while the session may not start or replace the map |
+| retry due | **Restart now** | the same, without waiting for the backoff |
+| stopped, no game | **Start live view** | the same, and ends a stop |
+| stalled (a retry that spawned no game after 8 s) | **Try again** | the same, once more, keeping the last reason with a fresh clock. A stall is no start under way: nothing runs, so it is on unless `retry_off` refuses the start. The title reads "The live view didn't start" |
+| starting, waiting for the map | none | **Stop** is beside the steps |
+| exited, retry due, stopped or stalled, the reason no `h2` binary (`launch::NO_H2`, `names_no_h2`) or an `h2` older than Studio (`h2_settings::OLDER_MARK`, `names_older_h2`) | **Locate h2…** | picks the `h2` binary with the file chooser into the Game panel's h2 path (Advanced), then `Play::retry_world`. A retry would run the same `h2` |
+
+| Button | On in | Does |
+|---|---|---|
+| **Stop** | starting, stalled, waiting for the map, load_failed, reconnecting, link lost, retry due | `Play::stop_world`: ends the own game and the link, cancels a due restart, and stays stopped |
+| More → **Copy details** | always | the phase line, the reason, the run, its log path, the first failure with its tail and, for a crash, the log's tail and report frames (`console::copy_text`) |
+| More → **Open log** | a run has a log, on macOS | the run's or the crash's log, with the opener's answer awaited (`open`, `opener_answer`) |
+| More → **Open crash report** | a crash with a report, on macOS | the `.ips` file, the same way |
+| More → **Copy log path**, **Copy crash report path** | the file is known, on any platform | its path on the clipboard |
+| More → **Copy build command**, **Copy install command** | the reason no `h2` binary, or an `h2` older than Studio | the whole command (`launch::H2_BUILD`, `launch::H2_INSTALL`) on the clipboard: the reason itself is one plain sentence (`launch::NO_H2`) |
+
+An open that fails (the file gone since the menu drew, an opener that does not run, or one that refuses) says why under the actions while that file is the one the screen shows: `Could not open <path>: <why>`, with **Copy file path** and **Dismiss** (`open_failed`). An open that works drops it.
+
+A retry keeps the last attempt's reason: `Play::retry_rest` moves `start_failure` (else the exit's reason) to `Play::retrying`, the screen reads `retrying` with it until `run_prepared` spawns a game, and a new failure replaces it (`drive_rest` drops `retrying` when one arrives).
+
+A deliberate **Stop** is held in `run::Record::stopped` for that map: `drive_rest` starts nothing while it holds, and the screen reads `stopped` whatever an earlier exit or failure said. **Start live view**, a new start (`game.start`, Play) or another map ends it. The screen replaces the picture until the level's own frame shows (`world_cut`, which also starts over when the link drops), so no frame of an earlier map or game is drawn behind it.
+
+`game.status`' `recovery` is the same state:
+`{state: none|starting|retrying|restarting|reconnecting|waiting|lost|crashed|failed|load_failed|stopped, ...}`
+with `starting {level, step, steps, elapsed_ms, slow, load, reload}` (`reload`: what a reload is for, `null` for a first start), `retrying {why,
+elapsed_ms, slow}`, `restarting {why, restarts, max_restarts, backoff_ms,
+due_in_ms}`, `reconnecting {why, elapsed_ms, gives_up_in_ms}`, `waiting {why, elapsed_ms, load}`, `lost`,
+`failed` and `load_failed` `{why}`, `crashed {why, code, signal, restarts,
+max_restarts, gave_up, log, tail, report}`. Tests:
+`studio::play::recovery::tests`, `studio::play::crash_report::tests`,
+`studio::ui::play::recovery::tests` (each phase's actions, `a_stalled_retry_with_no_game_draws_try_again_enabled` clicking the drawn Try again, and
+`the_actions_stay_inside_the_world_with_a_long_error` at 240 × 160,
+380 × 480 and 1440 × 900, `a_failure_draws_one_card_centred_in_the_world`),
+`studio::play::warm_tests::a_failed_level_load_is_reloaded_and_keeps_its_reason_until_the_new_start`,
+`studio::play::warm_tests::stop_ends_a_game_whose_level_failed_to_load`,
+`studio::api::tests::game_tests::status_reports_the_worlds_recovery_screen`,
+`studio::play::feedback::tests::link_loss_and_return_raise_no_toast_and_the_world_says_it_is_reconnecting`.
+
+### An h2 older than Studio
+
+Studio starts its game with `--set` for settings of its own (`launch::Launch::command`: `game.sandbox`, `graphics.fps`). An `h2` built before one of them refuses the start with `Error: no setting "game.sandbox"; there are <every setting>` and exits with code 1. Studio handles it in two places (`play/h2_settings.rs`):
+
+```text
+spawn ─> known(h2)   h2 settings list --all, once per binary (path, size, mtime), on its own thread
+       ─> fit(args)  a --set it doesn't know:
+                       optional (graphics.fps, game.sandbox=native) ─> left out; the start goes on
+                       else (another game's sandbox)                ─> refused: older(key)
+exit  ─> older_reason(the log's last line) ─> the one sentence, not the list
+```
+
+| Where | What happens |
+|---|---|
+| Before the start (`Launch::spawn_inner`) | waits at most 1.5 s (`PROBE_WAIT`) for the probe. A `--set` the `h2` doesn't know is left out when the start can go without it: the play log's first line and the Log say `This h2 is older than ick: it doesn't know the setting game.sandbox. It starts without game.sandbox=native; rebuild h2 to have it.` One it needs is refused with the sentence. A probe that has not answered, or an `h2` with no `settings list`, leaves the arguments as they are |
+| After an exit (`exit::Exited::new`) | the refusal as the log's last line becomes the reason `This h2 is older than ick: it doesn't know the setting game.sandbox.`; the raw line stays in the tail, under **Technical details** and in Copy details |
+| On the World | `Live World couldn't start`, the sentence, that it can be rebuilt or reinstalled (`h2_settings::REBUILD`) and **Locate h2…** as the one action (`names_older_h2`); More copies the build and install commands. The idle card with a start failure offers the same |
+
+The game at rest restarts once after an exit (`exit::after`); by then the probe has answered, so an `h2` that only lacks an optional setting starts on the second attempt. Tests: `studio::play::h2_settings::tests`, `studio::ui::play::recovery::tests::an_old_h2_reads_as_one_sentence_with_locate_h2`.
+
+### The World's phases
+
+The World's phase is read from three separate facts, not from one
+flag: the game process (`Play::child`), the link (`Conn`) and the
+picture (`world_cut`). `recovery::phase` derives it (`play/recovery.rs`;
+`Play::publish` keeps it in `app.pairing.phase`).
+
+| Phase | Facts |
+|---|---|
+| `idle` | no game, none asked for |
+| `starting` | the process runs; its agent socket does not answer yet |
+| `stalled` | a retry was asked and after 8 s no process has started for it; Try again is on |
+| `waiting_for_map` | connected; the level's first frame has not come |
+| `live` | connected and the level's own frame shows |
+| `reconnecting` | the link dropped; the game may still run; Studio retries while the game answers, and for 30 s after its last answer (a waiting link is this phase too) |
+| `lost` | the link was given up |
+| `exited` | the process ended, or the start failed with no game left |
+| `load_failed` | the start failed while the game runs on: the level fell back to its menu |
+| `retry_due` | the process ended at rest and its one restart is due |
+| `stopped` | the World was stopped on purpose |
+
+`Broken pipe` is link loss: the phase is `reconnecting`, never `exited`,
+while the game runs, with one
+Log line when it starts and one when the link is back (`The live view is
+back`) and no toast. `game.debug.drop_link` drops the link without
+touching the game, so a gate test can walk `live`, `reconnecting`, `live`.
+A mirror worker that panics (`play/stream.rs`) is link loss too: its lock
+is recovered, its panic becomes the stream's error, and `Play::mirror_died`
+ends the link, so the World says `reconnecting` and the new link opens a
+new mirror.
+`game.status`' `world` gives `{phase, map, attempt, host, reason, stopped,
+run, first_failure, busy}` (`busy`: `{method, elapsed_ms, why}` while the
+game holds a request, [A slow game is waited for](#a-slow-game-is-waited-for)).
+
+### Runs and the first failure
+
+Every launch of the own game is a run (`play/run.rs`): `{id, host, pid,
+build, map, log, attempt}`. `id` numbers the launch and names its log
+(`play-<id>.log`), `host` is this Mac, `build` the `h2` that was started and
+when it was built, `attempt` counts the starts since the game was last
+live or the map changed. `run::Record` (`app.pairing.run`) keeps the
+current run, the first failure `{run, why, tail, log}` and the stop.
+
+The first failure of an episode is kept with the log's tail from that
+moment: a retry, the game's own restart and a second crash leave it, and
+the Log prints `first failure of this start: <run>`. A live game or another
+map forgets it. `game.status`' `world.run` and `world.first_failure` report
+both.
+
+Tests: `studio::play::run::tests`, `studio::play::recovery::tests`,
+`studio::ui::play::recovery::tests` and `studio::play::feedback::tests`
+(`the_drop_link_fault_is_reconnecting_not_exited_and_comes_back_without_a_toast`,
+`a_mirror_worker_that_panicked_is_a_lost_link_not_a_crash`,
+`a_deliberate_stop_stays_stopped_and_retry_ends_it`). Studio Gate 1 runs the whole path as API calls in `studio::api::tests::gate1_tests`: a tool opened from the World, a string draft, `game.debug.drop_link`, the return to the same scenario, tabs and draft with no crash notice and no start queued, the draft saved; and a Stop that nothing restarts.
 
 ### Play and the warm game
 
@@ -725,15 +1001,20 @@ own asks for the shared surfaces, else the ring ([Frames](#frames)). The
 panel polls once a frame while it is drawn, takes the newest frame, draws
 its surface or uploads it to a texture (`ui::game_view`), above the
 session controls, under the game's map, phase and the link plate's state.
+
 Under it, the size, rate, dropped frames and the frame's tick; a picture
 that has published nothing for two seconds says how long, and keeps the
 last frame. A hidden panel does
 not read, and the game stops copying frames a second after the newest one
 went unread; a shown one is read every event-loop turn (`Picture::pump`),
-so it never idles out. See [Snappy World](notes/2026-12-08-snappy-world.md). A game over `tcp://` has no ring and the panel says why
+so it never idles out.
+
+See [Snappy World](notes/2026-12-08-snappy-world.md). A game over `tcp://` has no ring and the panel says why
 (the stream's JPEG frames are not decoded yet). The picture ends with the
-session and is opened again after the game closed it. An independently
-launched game keeps its own window and its own input. Studio does not load
+session and is opened again after the game closed it.
+
+An independently launched game keeps its own window and its own input.
+Studio does not load
 maps into it; what F5 may do to a foreign game is unchanged
 ([editor.md](editor.md#play-and-pair)).
 
@@ -754,12 +1035,154 @@ fills the pane with its centre cut to the pane's aspect
 | Studio's frame | the pane's pixels, every frame (`viewport::target_px`) | the editor's vertical lens kept, wider panes show more at the sides (`level_frame::fit_aspect`) |
 | The game's frame (Play) | the pane's pixels once they have held 300 ms: `Play::drive_pane_size` sends `host.window.resize {width, height}` (clamped to 64..16384) once per size and game (`Pairing.pane`, `play::pane_size::Fit`); until a frame of the new size arrives the old one fills the pane cropped | the game is Hor+ at 4:3 and wider (the same vertical lens), and keeps the horizontal lens in a narrower pane (`canvas_fit::Lens::for_window`); `Pose::of` sends the lens that draws the viewport's vertical field at the frame's aspect |
 
+Studio measures below the toolbar and above the footer for both launch
+and resize. The game takes the initial size in physical pixels. If the
+first frame already fits, Studio skips the initial resize request.
+
 `view.stats`' `picture` gives the pane's pixels against the frame's
 (`pane`, `frame`, `shown` (the part of the frame on show), both aspects
 and `cropped`;
-`pane_size::Drawn`). A paused game, or one kept warm, shows its last frame
-with no line under it: no size, no rate, no "no new frame"
-(`ui::game_view::line`, `still`).
+`pane_size::Drawn`). Both windows keep the picture quiet while the game
+is held, paused or warm. The two-second stall timer excludes that time.
+
+While the game reports a map load, the line gives its stage and percentage.
+If load updates stop for two seconds the pane can warn again. The transport
+age in `game.status` always measures the actual frame age
+(`ui::game_view::FrameWait`).
+
+### Live camera and latency
+
+The editor camera feels local: Studio moves the view at once, the game's
+picture catches up, and a slow game makes frames late but never piles up
+input.
+
+```
+ Studio (UI thread)                        game
+ fly input â> session camera ââ¬â Sync::step â latest slot â> camera thread
+                              â                (newest wins)   render.view.live
+                              â                                (connection read,
+                              â                                 answered at once)
+                              ââ World draw: newest frame, warped from the
+                                 frame's camera to the camera now
+                                 (play::predict)  <ââ surface/ring <ââ present
+```
+
+| Piece | Rule | Code |
+|---|---|---|
+| Camera moves | `render.view.live` goes on a connection of its own, one move in flight; a move not yet sent is replaced by the newer, never queued (`play::latest::Latest`). The placement (`render.view`) stays on the pairing's link, and the moves wait on the link until the game has answered it (`LiveCamera::placed`), so a move never reaches a game before its view. A refused move (no placed view: a map change released it) places the view again. A broken connection is opened again after 1 s. | `play/camera_link.rs` |
+| Pad | `input.pad` by `Link::call_latest`: one waiting, the newest | `play/input.rs` |
+| Frames | the newest published frame, always (`take_newest`); frames skipped are counted, never queued | `play/picture.rs` |
+| Prediction | until the game's frame of the new pose comes, the newest frame is redrawn as seen from the camera now: a 12 Ã 12 grid over the pane, each point sampled along the new camera's ray at an assumed depth of 16 wu in the frame that was drawn (`PictureCamera` in every frame). A turn is exact; a move is right at that depth. Not guessed: Spartan, captured input, a frame with no camera, a move over 8 wu or a turn over 1.2 rad. The lens stays the frame's (a lens change waits for the game's frame). The overlays and the tools draw and pick with the camera now. | `play/predict.rs`, `ui/game_view.rs` `draw_picture` |
+
+The viewport reads mouse navigation after the regular Play update.
+It sends a changed pose before submitting that UI frame. The next
+update skips a pose already sent. Camera motion and timing reads
+leave the package cache intact so the footer can reuse its patch count.
+
+
+`game.status` reads the timing:
+
+| Field | Says |
+|---|---|
+| `picture.input_to_frame_ms` | the newest camera or input send to the first frame taken that the game drew after it |
+| `picture.hitches`, `picture.hitch_max_ms` | gaps of 250 ms or more between frames taken while the camera or input was being sent (`picture::HITCH`), since the pane came back on screen, and the longest |
+| `picture.gap_ms` | the gap before the newest frame taken |
+| `live.camera` | `connection` (`own`, `placing` until the placement is answered, `reopening`, `link` with no own game), `sent`, `superseded` (moves replaced before they went), `refused`, `timeouts` (no answer in 2 s), `rtt_ms`, `rtt_max_ms`, `failed`, `predicted_draws` (World frames drawn warped) |
+| `live.link` | `waiting`, `answer_age_ms` (since the link last answered), `reconnects`, `waits`, `given_up`, `picture_reopens` |
+
+`view.stats`' `render_view` has the same `hitches`, `hitch_max_ms` and
+`gap_ms`. Tests: `studio::play::latest::tests`,
+`studio::play::camera_link::tests`, `studio::play::predict::tests`.
+
+#### Measure a moving World
+
+On macOS, with a matching `h2` and clang image, run this from the checkout.
+The test checks for another game, disables discovery and lets headless
+Studio launch its own hidden Lockout editor game. It closes the game after
+the sweep.
+
+```sh
+export H2_DISC=/path/to/halo2.iso H2_BIN="$(command -v h2)"
+export H2_IMAGE=/Volumes/Builds/h2recomp/image H2_TIER=clang H2_OPT=2
+export H2_OBJ_CACHE="$HOME/Library/Caches/h2recomp/obj"
+export CARGO_INCREMENTAL=0 RUST_MIN_STACK=33554432
+export H2_BENCH_WORLD="$(mktemp -d "$TMPDIR/world.XXXXXX")"
+scripts/agent-build cargo xtask test -p studio -E 'test(world_camera_latency)'
+cat "$H2_BENCH_WORLD/timings.txt"
+```
+
+`headless/world_latency.rs` draws a 1280 × 800 Studio at up to 120 Hz.
+After 180 warm frames, 360 `view.camera` calls turn the eye at up to
+1.2 rad/s (200 points/s at `camera::LOOK`). `moving.png` is the submitted
+Studio frame during the turn. `status.json` holds the final `game.status`.
+The clip count tests the projected grid before clamping. One point
+outside the source counts the draw once. The test records changes of
+frame size and the mean source pixel count weighted by Studio draws.
+
+| Interval in `timings.txt` | Endpoints |
+|---|---|
+| send | Start of the camera action to Studio queuing the pose |
+| game | Queue to the picture worker starting its copy of a frame with that forward vector, including transport, scheduling and render submission |
+| publish | Copy start to Studio's receipt of the picture event, including queued GPU work and event delivery |
+| take | Event receipt to Studio taking the same frame |
+| draw | Take to submission of the Studio UI |
+| total | Action to submission, counting the first displayed match per pose. Skipped poses have no sample |
+| game_and_publish | Queue to event receipt, entirely on Studio's clock |
+
+The worker's clock starts when it sends the open reply. The test uses
+receipt as its estimate of that instant. The event follows publication
+and can reach the reader after the surface does. The middle three
+intervals are estimates and can include a negative take.
+
+Total uses Studio's clock throughout and excludes scanout. Camera RPC round trip
+overlaps the game interval. The `input_to_frame` counter is based on
+frame numbers, so it can include a different pose.
+
+### A slow game is waited for
+
+A world reload or a level load can hold the game for many seconds. The
+link survives it (`play/link_watch.rs`):
+
+| Event | The link |
+|---|---|
+| one call with no answer in 10 s | that call fails alone; the connection stays (`link::CALL_TIMEOUT`) |
+| a map reload with no answer | the link reconnects to check the map's identity |
+| reconnecting, the new link answers (its status, a refusal while it loads) | `waiting`: `Waiting for the gameâ¦`, never given up while it answers; paired again by itself once the load ends and `edit.map` answers |
+| reconnecting, no answer for 30 s | given up: `lost` (`link_watch::gives_up`, from the later of the drop and the last answer) |
+| the picture's open unanswered (10 s), refused while loading, or the picture closed | opened again 1 s after it died while the link is up and the game is out of its load, surface first (`Play::drive_picture`); a timeout is not a refusal of the surface |
+
+The link's `state` is `waiting` (`LinkState::Waiting`) and the World's
+`recovery` is `waiting {why, elapsed_ms, load}`. Tests:
+`studio::play::link_watch::tests`.
+
+**A game that stops answering says so.** The link's thread makes one
+request at a time, its status polls included, so a game that holds one
+(a level load, a structure activation for a collision commit, an edit
+waiting for a tick) leaves the World's picture still. The request in the
+socket and its start are `Link::unanswered`. Held for 2 s
+(`recovery::UNANSWERED`), the World says so (`recovery::busy`):
+
+| Where | What it shows |
+|---|---|
+| over the live picture | one line along its top, `The game hasn't answered for 4 s: <why>` (`ui::play::recovery::busy`) |
+| on the reload card | `The game hasn't answered for 4 s` under the steps, the title already saying why (`Busy::short`, `Screen::busy`) |
+| `game.status` | `world.busy {method, elapsed_ms, why}` |
+
+| The game is doing | `why` |
+|---|---|
+| a reload Studio asked for | `it is reloading the level because you changed <what>` |
+| a level load (its status said so) | `it is loading the level (<load line>)` |
+| `map.reload` | `it is reloading the level` |
+| `edit.collision.commit` | `it is rebuilding the level's collision for your edit (a structure activation)` |
+| `edit.batch`, `world.placement.edit` | `its game thread has not reached a tick to apply your edit (<method>)` |
+| `session.status` | `it does not answer its status: its game thread may be stalled` |
+| any other | `it is still working on <method>` |
+
+Tests: `studio::play::link::tests::a_request_the_game_holds_is_unanswered_until_it_answers`,
+`studio::play::recovery::tests::a_request_left_unanswered_says_the_game_is_busy_and_why`,
+`studio::ui::play::recovery::tests::the_reload_card_and_the_busy_line_fit_the_world`
+(1440 × 900 and 1100 × 760; with `H2_STUDIO_SHOT_DIR` set it writes each
+as a PNG through `Headless::shot`).
 
 ### Input
 
@@ -784,7 +1207,8 @@ Input goes to a launched game only, and only while the panel holds it.
   are digital) adds to the keyboard: the buttons together, the larger
   stick and pull. A changed state is sent as `input.pad` (one step, held
   until the next) at most once per game tick (30 Hz); an unchanged one is
-  not sent ([agent-api.md](../../extensions/agent/agent-api-input.md#input-act-like-a-player)).
+  not sent, and one not yet sent is replaced by the newer
+  (`Link::call_latest`: a busy game never gets a backlog of held keys) ([agent-api.md](../../extensions/agent/agent-api-input.md#input-act-like-a-player)).
   The click that captures is not a shot: mouse buttons count once all
   have been up.
 - Release sends one neutral pad, so no key is left held in the game.
@@ -990,6 +1414,7 @@ The overlay above is the panel's again when:
 | the host has no window, or draws no marks | the reply is `drawn: false` with a reason other than waiting |
 | the native renderer is off | the frame graph does not run: the game's window draws them over the picture with no depth (the reply is still drawn), so they show through the level |
 | the game refuses the set (an older game that does not know `placements`) | `placements_off`: no markers are sent again to this game, and the set goes again without them |
+| the set with this revision's geometry is a request line over the game's 1 MiB (`agent_proto::MAX_REQUEST_LINE`, measured once a revision by `agent_proto::request_line_len`; `Presence::fit_placements`) | the set goes without them, and the pill menu says how large they are. The game would read 1 MiB, close the connection and drop the link with `Broken pipe` while the set was still being written, then again on each reconnect, which sends the geometry again. A later revision that fits goes to the game |
 
 The game draws the whole level's markers at their full look, so the far
 tiers of the Draft (the counted clusters and dots) are the overlay's only. A
@@ -997,8 +1422,9 @@ wire is a screen-space quad at its `width` (pixels at 1080p; crosses,
 frustums, links and wires 2, the selected one 3 in
 `viewport/world_marks.rs`), scaled by the view's height over 1080 (never
 below 1) and anti-aliased over one pixel at its edge. It fades to a quarter
-of its alpha behind the level; faces and glyphs are hidden by it. Glyphs and
-wires meet the depth a little towards the eye (`markers::EDITOR_DEPTH_BIAS`).
+of its alpha behind the level; faces and glyphs are hidden by it.
+
+Glyphs and wires meet the depth a little towards the eye (`markers::EDITOR_DEPTH_BIAS`).
 The gizmo stays over everything.
 
 **Depth.** The fallback's: the level's own triangles (the Structure layer, `Session::world`)
@@ -1057,7 +1483,7 @@ window to return the picture to World. The agent equivalents are
 | Frames | the Game window draws right after the main window's frame, so the capture fed there is sent at the next frame's `Play::drive_input`. While the main window draws nothing (minimised or covered) for 250 ms, the Game window's own redraw runs the game link first and draws alone (`Win::redraw_game_alone`) |
 | F5 and Play | go to the surface showing the picture: popped out, each Play request (`Play::take_requests`) and `PlayUi::focus_level_game` raise the Game window, and the dock keeps its viewport. F5 in the Game window plays and Shift+F5 stops, unless the game holds the keys |
 | Remembered | the window's last frame (logical position and size) and the placement go in `session.json` (`game_window`). Studio closed with the window open opens it again at start |
-| Headless | `h2-editor --serve` and the headless frames host no window: `game.placement {to: "window"}` is `REFUSED` (`game_window::NO_WINDOW`) and the command is gone.
+| Headless | `h2studio --serve` and the headless frames host no window: `game.placement {to: "window"}` is `REFUSED` (`game_window::NO_WINDOW`) and the command is gone.
 
 ### Render passes
 
@@ -1098,8 +1524,9 @@ The choice starts as the game's own (`Engine::lighting` is `None`, shown as
 Retail), so a fresh game is sent no lighting. A choice is the session's
 (`Engine::choose_lighting`) and applies to each game Studio starts: the pump sends a live choice once per
 launch (`Play::engine_pump`, `engine::lighting_params`), Dynamic included. A change that needs the live sun
-(the time of day, the sun, a Dynamic term view) chooses Dynamic. A game
-Studio did not start is sent nothing until the next own start. With no
+(the time of day, the sun, a Dynamic term view) chooses Dynamic.
+
+A game Studio did not start is sent nothing until the next own start. With no
 game the choice waits too. `world.lighting {mode?}` does the same for agents
 ([agent API](agent-api/agent-api-workspace.md), "One World"); it is not
 `view.lighting`, the Draft's own view.
@@ -1175,12 +1602,13 @@ Studio ([agent-api.md](agent-api/agent-api.md)):
 | `forge.variant.place`, `forge.variant.move`, `forge.variant.delete` | act | a Forge document edit, sent to the launched game in Forge as `forge.propose` ([agent-api-workspace.md](agent-api/agent-api-workspace.md)) (built) |
 | `game.camera {mode: player \| free \| editor, eye?, yaw?, pitch?}` | act | the launched game's camera; `eye` (with optional `yaw`, `pitch`) places a free view; refused unless the session is a launched game (built) |
 | `game.snapshot {out}` | act | the panel's newest frame as a PNG, refused in a Git checkout (built) |
+| `game.wait_frame {timeout_ms, level?, after_frames?, min_tick?}` | read | wait for the first frame or a later frame at the requested tick or beyond |
 
 `game.play` and F5 start the launched game as `game.start` does (`Play::start_own`) when there is no session.
 
 ## Rules and limits
 
-- One session per Studio. A headless Studio (`h2-editor --serve`) has
+- One session per Studio. A headless Studio (`h2studio --serve`) has
   one too, with no panel: `stage.*` and `game.snapshot` use it.
 - Studio's tools and agents load maps only into a launched game. The
   shared `h2 serve` a user started is never taken over, stopped or given
@@ -1213,8 +1641,8 @@ Studio ([agent-api.md](agent-api/agent-api.md)):
   stall, over an invented ring (**Code**,
   `crates/apps/studio/src/play/picture/tests.rs`,
   `crates/apps/studio/src/api/tests/game_tests.rs`, `headless.rs`).
-- The readback's cost at 60 Hz, and the panel's latency, are not
-  measured; [the note](notes/game-view.md) says how.
+- [Measure a moving World](#measure-a-moving-world) covers camera latency
+  over shared surfaces. [The note](notes/game-view.md) covers ring readback.
 
 ## Not verified
 
@@ -1239,8 +1667,9 @@ Studio ([agent-api.md](agent-api/agent-api.md)):
 | GV5 | Cameras: free and editor-synced, on `render.view` | `studio/src/play/camera.rs`, the panel's toolbar, `game.camera` | the viewport's eye reaches the game each frame it changes and not otherwise; switching to Player resets the view (built, `play::camera::tests`) | the viewport and the panel show the same eye |
 | GV6 | Own-game edits without Pending: structural changes build and reload on their own | `studio/src/play/{sync.rs, playtest.rs}` | on the fake game: a structural edit queues one build and one reload, debounced, and restores the place | a placement added in Studio is in the panel seconds later with no click |
 
-GV1 needs nothing. GV2 and GV3 need GV1. GV4 needs GV3. GV5 needs GV3
-and the stage's S4. GV6 needs GV3 and the workspace's W5.
+GV1 needs nothing. GV2 and GV3 need GV1. GV4 needs GV3.
+
+GV5 needs GV3 and the stage's S4. GV6 needs GV3 and the workspace's W5.
 
 ## Related
 

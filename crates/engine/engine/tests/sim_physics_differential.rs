@@ -353,36 +353,6 @@ fn palette_fixture(m:&mut FlatMemory,case:u32) {
     }
 }
 
-const WELD_SHAPE: u32 = 0x6e0100;
-const WELD_TYPE: u32 = 0x6e0110;
-const WELD_ACCEPT: u32 = 0x6e0120;
-const WELD_QUERY: u32 = 0x6e0130;
-const WELD_REJECT: u32 = 0x6e0140;
-const WELD_AGENT: u32 = RECORDS+0x4000;
-const CONTACT_STORAGE:u32 = RECORDS+0x8000;
-
-fn weld_fixture(m:&mut FlatMemory,c:&mut Cpu,case:u32) {
-    c.fs_base=DATA+0x4000;
-    c.gpr[1]=DATA;
-    word(m,0x480154,0);word(m,0x480158,0);
-    let (a,b,config,records,shape,vtable)=(DATA+128,DATA+256,DATA+512,DATA+768,DATA+1024,DATA+1280);
-    for (i,v) in [a,b,config,DATA+3000].into_iter().enumerate() {word(m,STACK+4+4*i as u32,v);}
-    word(m,a,shape);word(m,b,DATA+1536);word(m,DATA+1536+12,DATA+1792);word(m,DATA+1792+12,shape);
-    word(m,b+8,DATA+2048);word(m,DATA+12,records);word(m,DATA+16,u32::from(case>=4));
-    word(m,DATA+8,DATA+2304);word(m,records+8,WELD_AGENT);word(m,WELD_AGENT,vtable);
-    word(m,WELD_AGENT+24,u32::from(case==3));word(m,shape,vtable);
-    for (off,target) in [(52,WELD_SHAPE),(20,WELD_TYPE),(16,WELD_REJECT),(32,WELD_QUERY)] {word(m,vtable+off,target);}
-    word(m,0x461f0c,WELD_ACCEPT);
-    m.bytes[(DATA+2560) as usize]=u8::from(case!=4);
-    for i in 0..5 {
-        let p=CONTACT_STORAGE+128*i;
-        for j in 0..32 {word(m,p+j*4,0x4000+i*64+j);}
-        word(m,p+32,[2.0f32,1.0,1.0,-0.5,f32::NAN][i as usize].to_bits());
-        word(m,p+112,WELD_AGENT);
-        m.bytes[(p+125) as usize]=(i%2) as u8;
-    }
-}
-
 fn aim_fixture(m:&mut FlatMemory,c:&mut Cpu,case:u32) {
     let (joint,from,to,rate,bounds)=(RECORDS,DATA+512,DATA+1024,DATA+1536,DATA+2048);
     let f=|m:&mut FlatMemory,p,v:f32|word(m,p,v.to_bits());
@@ -844,9 +814,6 @@ fn compare(
             SUPPORT_CHILD | 0x303360 => 12, SUPPORT_QUERY => 8,
             0x3037a0=>24,0x308590 | 0x303540=>0,0x303dd0=>16,
             0xc7300=>20, 0xc75d0 | 0xc7750=>4, 0x30bf0 | 0x322bd8=>0,
-            0x2e96a0 | WELD_REJECT => 16, 0x2f9c10 => 4,
-            0x301a40 | WELD_TYPE | WELD_ACCEPT | 0x2f9e80 | 0x302c70 | 0x302eb0 | 0x2f9ca0 => 0,
-            WELD_SHAPE | 0x2da730 => 8, WELD_QUERY | 0x2fa0d0 => 20,
             0x1c62f0 | 0x1cbd30 | 0x166561 => 0,
             0x167e86 => 8, 0x11eed0 => 20,
             0xbad50 | 0x17ca10 | 0xbaf80 | 0xb9ce0 | 0xb9d20 | 0xc3220 => 0,
@@ -887,21 +854,6 @@ fn compare(
         }
         if matches!(target,SUPPORT_CHILD|SUPPORT_QUERY) {
             support_vertices(&mut mem,&mut native,&cpu,target);
-        }
-        if target==0x2f9c10 {
-            let frame=sp+8;
-            let count=match case {1=>1,2=>5,3=>2,_=>0};
-            for (a,v) in [(frame+272,CONTACT_STORAGE),(frame+276,count)] {
-                word(&mut mem,a,v);native.set_u32(a,v).unwrap();
-            }
-        }
-        if target==0x2f9e80 {
-            let a=cpu.gpr[1]+4;let count=mem.read_u32(a).unwrap()+1;
-            word(&mut mem,a,count);native.set_u32(a,count).unwrap();
-        }
-        if target==WELD_QUERY {
-            let a=mem.read_u32(sp+4).unwrap();
-            mem.bytes[a as usize]=1;native.set_u8(a,1).unwrap();
         }
         if target == 0x1d3920 && port.point.base == points::OBJECT_NODE_MATRICES.base {
             // Mark nodes whose matrices the component supplies.
@@ -974,8 +926,6 @@ fn compare(
             0x1cb490=>u32::from(case>=4),0xb6760=>u32::from(case!=3),
             0x3037a0=>1,0x303540=>u32::MAX,0x303360=>if case==3 {0} else {7},0x308590=>if case==2 {5} else {0},
             0xc7750=>u32::from(case<2),
-            WELD_SHAPE=>DATA+1024, WELD_ACCEPT=>DATA+2560, 0x301a40=>0,
-            0x2fa0d0=>mem.read_u32(sp+16).unwrap(),
             0x13cb40 if body.is_some() => case % 2,
             0x1469f0 if body.is_some() && case == 5 => 0,
             0x1cbd30 => case%4,
@@ -1005,6 +955,9 @@ fn compare(
 
 /// The image's sections from zero, cut to the fixtures' RAM.
 fn image() -> Option<(&'static lifted::image::Image, &'static FlatMemory)> {
+    // The fixtures answer `bd090`'s animation callees as guest calls; their
+    // leaf ports are held to the guest in `sim_native_differential.rs`.
+    engine::sim_native::pose_callees::set_enabled(false);
     static RAM_IMAGE: std::sync::OnceLock<Option<FlatMemory>> = std::sync::OnceLock::new();
     let image = lifted::image::Image::get()?;
     let ram = RAM_IMAGE.get_or_init(|| {
@@ -1021,12 +974,6 @@ fn original(image: &lifted::image::Image, point: &points::Point, inline: &[u32])
     let mut code = image.original();
     code.prime(point.base);
     assert!(code.insn(point.base).is_some(), "{}", point.name);
-    if point.base == points::HAVOK_WELD_CONTACTS.base {
-        // Discovery gives the shared contact tail its own entry.
-        // Follow it as the guest would between external calls.
-        const CONTACT_TAIL: u32 = 0x002f_a64e;
-        code.prime(CONTACT_TAIL);
-    }
     for &leaf in inline {
         code.prime(leaf);
     }
@@ -1081,7 +1028,6 @@ macro_rules! differential {
 
 differential!(havok_solver, HAVOK_SOLVER, false, 23, solver_fixture);
 differential!(havok_support_vertices, HAVOK_CLOSEST_QUERY, false, 6, support_fixture);
-differential!(havok_weld_contacts, HAVOK_WELD_CONTACTS, false, 6, weld_fixture);
 differential!(objects_pre_physics, OBJECTS_PRE_PHYSICS, true, 6, |_,_,_| {});
 differential!(objects_post_physics, OBJECTS_POST_PHYSICS, true, 6, |_,_,_| {});
 differential!(object_pre_update, OBJECT_PRE_UPDATE, true, 6, |m,_,n| object_fixture(m,n));

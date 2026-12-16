@@ -33,6 +33,14 @@ pub struct Fit {
 }
 
 impl Fit {
+    /// An own game can already be drawing at the requested size. Only
+    /// seed the first request. An old frame cannot cancel a resize in flight.
+    fn initial_frame(&mut self, pairing: u64, frame: [u32; 2]) {
+        if self.wanted == Some(frame) && self.sent.is_none_or(|(id, _)| id != pairing) {
+            self.sent = Some((pairing, frame));
+        }
+    }
+
     /// The pane's size in pixels this frame, or `None` while no picture is
     /// drawn. A size outside what the window takes is clamped.
     pub fn want(&mut self, px: Option<[u32; 2]>, now: Instant) {
@@ -160,6 +168,9 @@ impl Play {
         if !up {
             app.pairing.pane.forget();
             return;
+        }
+        if let Some(f) = app.pairing.picture.as_ref().and_then(|p| p.frame()) {
+            app.pairing.pane.initial_frame(self.pairing_id, [f.width, f.height]);
         }
         if let Err(why) = app.pairing.pane.step(&mut Queued(self), self.pairing_id, Instant::now()) {
             app.error(why);

@@ -58,13 +58,14 @@ pub trait Records {
     fn set_word(&mut self, m: &mut dyn GuestMemory, slot: u16, at: usize, v: u32) -> Result<(), MemFault>;
 }
 
-/// The store's records. A slot the store does not hold panics by name: a
-/// system naming a freed effect would have retail write a dead datum.
+/// The store's records. A slot the store does not hold is a gap: a system
+/// naming a freed effect has retail read and write a dead datum, which
+/// nothing live reads; the read answers 0 and the write is dropped.
 impl Records for EffectTable {
     fn word(&mut self, _: &dyn GuestMemory, slot: u16, at: usize) -> Result<u32, MemFault> {
         match self.handle_at(slot).and_then(|h| self.get(h)) {
             Some(e) => Ok(e.raw_u32(at)),
-            None => panic!("effects: particle systems: word {at:#x} of effect slot {slot}, which is not live"),
+            None => logging::gap!(Ok(0), "effects: particle systems read a word of an effect slot that is not live (retail reads the dead datum); it reads 0"),
         }
     }
 
@@ -74,7 +75,7 @@ impl Records for EffectTable {
                 self.get_mut(h).expect("a live handle").set_raw_u32(at, v);
                 Ok(())
             }
-            None => panic!("effects: particle systems: word {at:#x} of effect slot {slot}, which is not live"),
+            None => logging::gap!(Ok(()), "effects: particle systems write a word of an effect slot that is not live (retail writes the dead datum); the write is dropped"),
         }
     }
 }
@@ -359,8 +360,9 @@ pub const FULL_NOTED: u32 = 0x0047_ff88;
 /// None is made when the entry's flag byte `+16` has bit 3, its tag `+4`
 /// is -1, the tag has no interface ([`interface`], which sets it), its
 /// count `+30` is not above 0, the owner is not -1 and has no free pair
-/// ([`has_free_pair`]), or the systems array is full (then, at most once a
-/// minute of ticks, the tick is noted at `0x47ff88`). A new system's flags
+/// ([`has_free_pair`]), or the systems array is full (counted,
+/// [`crate::drops`]; then, at most once a minute of ticks, the tick is
+/// noted at `0x47ff88`). A new system's flags
 /// `+c` are 9 with bit 4 from the entry's bit 0, bit 5 from bit 1 and bit
 /// 6 from bit 2; `+28` and `+2c` are two draws from the stream's word 4
 /// (`fild`, `fmul [45dc50]`, `fstp`: exact before the store's one
@@ -388,6 +390,7 @@ pub fn create(r: &mut dyn Records, m: &mut dyn GuestMemory, entry: u32, owner: u
     }
     let header = m.u32(SYSTEMS)?;
     let Some(handle) = DatumArray::at(header).new_datum(m)? else {
+        crate::drops::note(crate::drops::Pool::ParticleSystem);
         let time = m.u32(GAME_TIME)?;
         let minute = i32::from(m.u16(time.wrapping_add(2))? as i16).wrapping_mul(0x3c);
         let tick = m.u32(time.wrapping_add(8))?;
@@ -568,6 +571,20 @@ mod tests {
             g.put_u32(fx + 0x114 + pair * 8, 0x8000_0000 | i);
         }
         g
+    }
+
+    #[test]
+    fn a_word_of_a_free_effect_slot_reads_0_and_drops_the_write() {
+        let mut g = world();
+        let mut t = EffectTable::new(4, 0x6566);
+        let read = logging::gap::probe(|| Records::word(&mut t, &g, 3, 0x10).unwrap());
+        if let Some(v) = read {
+            assert_eq!(v, 0);
+        }
+        let wrote = logging::gap::probe(|| Records::set_word(&mut t, &mut g, 3, 0x10, 7).unwrap());
+        if wrote.is_some() {
+            assert!(t.handle_at(3).is_none());
+        }
     }
 
     #[test]

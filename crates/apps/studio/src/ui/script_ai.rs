@@ -31,12 +31,12 @@ impl DraftAi {
     pub(super) fn draw(&mut self, ui: &Ui, app: &App, entry: &Entry, edit: &Draft, actions: &mut Vec<Action>) {
         if crate::theme::ButtonKind::Secondary.draw(ui, "Ask AI…##script-ai") {
             self.error = None;
-            ui.open_popup(ASK);
+            crate::ui::controls::open_popup_below(ui, ASK);
         }
         if ui.is_item_hovered() {
             ui.tooltip_text("Ask the Chat to edit this definition. It runs on your Rush account");
         }
-        if let Some(_popup) = ui.begin_popup(ASK) {
+        if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, ASK) {
             ui.text("Send this definition to Chat using your Rush account");
             ui.set_next_item_width(390.0f32.min(ui.main_viewport().work_size()[0] * 0.8));
             if ui.input_text("##script-ai-change", &mut self.request)
@@ -44,7 +44,7 @@ impl DraftAi {
                 .build() {
                 self.error = None;
             }
-            let _off = ui.begin_disabled_with_cond(self.request.trim().is_empty());
+            let _off = theme::off_if(ui, self.request.trim().is_empty(), "Describe the change first");
             if crate::theme::ButtonKind::Primary.draw(ui, "Send to Chat") {
                 match message(app, entry, edit, &self.request) {
                     Ok(message) => {
@@ -56,7 +56,7 @@ impl DraftAi {
                 }
             }
             if let Some(error) = &self.error {
-                crate::ui::message::line(ui, "script_ai-1", &error, theme::ERROR);
+                crate::ui::message::line(ui, "script_ai-1", error, theme::ERROR);
             }
         }
     }

@@ -45,8 +45,6 @@ pub const SEAT_DRIVER: u32 = 1 << 2;
 pub const SEAT_GUNNER: u32 = 1 << 3;
 /// Seats looked at per vehicle, at most.
 pub const MAX_SEATS: i32 = 16;
-/// Vehicles looked at, at most (the objects array's slots).
-pub const OBJECT_LIMIT: i32 = 2048;
 
 const VEHI: GroupTag = GroupTag::from_chars(*b"vehi");
 
@@ -443,6 +441,26 @@ fn sight_into(
     headers: Option<&[VehicleHeader]>,
     buffers: &mut SeatBuffers,
 ) -> R<()> {
+    let mut riding = None;
+    let result = sight_all(m, out, headers, buffers, |seat, rider| {
+        if rider == machine {
+            riding = Some(seat);
+        }
+    });
+    out.riding = riding;
+    result
+}
+
+/// [`sight_into`] for no machine in particular: every rider's seat and
+/// machine go to `rider` in the order the walk finds them, and the last
+/// one of a machine is its seat.
+fn sight_all(
+    m: &dyn GuestMemory,
+    out: &mut Sight,
+    headers: Option<&[VehicleHeader]>,
+    buffers: &mut SeatBuffers,
+    mut rider: impl FnMut(Riding, [u8; 6]),
+) -> R<()> {
     buffers.clear_sight(out);
     let mut read_vehicle = |h: DatumHandle, header: objects::Header| -> R<()> {
         if header.body(m)? == 0 {
@@ -509,7 +527,7 @@ fn sight_into(
             read_vehicle(h, header)?;
         }
     } else if let Some(array) = objects::array(m)? {
-        for record in array.live_iter(m, OBJECT_LIMIT)? {
+        for record in array.live_iter_all(m)? {
             let (h, header) = record?;
             if header.kind(m)? == objects::VEHICLE {
                 read_vehicle(h, header)?;
@@ -548,13 +566,14 @@ fn sight_into(
             player: u32::from(handle.index()),
             team: i16::from(p.team(m)?),
         });
-        if crate::guest::is(m, &p, machine)? {
-            out.riding = Some(Riding {
+        rider(
+            Riding {
                 vehicle: v.id,
                 seat: seat as u16,
                 role: s.role,
-            });
-        }
+            },
+            crate::guest::player_machine(m, p.addr)?,
+        );
     }
     Ok(())
 }
@@ -581,8 +600,83 @@ pub(crate) fn sight_in_game_into(
         .filter(|&g| g != 0)
         .and_then(|g| m.u32(g + crate::guest::OPTIONS).ok())
         == Some(crate::guest::MODE_MULTIPLAYER);
-    if !multiplayer || sight_into(m, machine, out, headers, buffers).is_err() {
+    if !multiplayer {
         buffers.clear_sight(out);
+        return;
+    }
+    match headers {
+        // The tick's vehicles from the shared walk: read once for every
+        // bot (crate::tick_reads), each taking a copy and its own seat.
+        Some(headers) => crate::tick_reads::with(
+            |r| &mut r.sight,
+            |old| SharedSight::read(m, headers, old),
+            |shared| shared.copy_into(machine, out, buffers),
+        ),
+        None => {
+            if sight_into(m, machine, out, None, buffers).is_err() {
+                buffers.clear_sight(out);
+            }
+        }
+    }
+}
+
+/// The vehicles of a tick as every bot reads them, but for its own seat
+/// (crate::tick_reads).
+#[derive(Default)]
+pub(crate) struct SharedSight {
+    sight: Sight,
+    /// Each rider's seat and machine, in the walk's order.
+    riders: Vec<(Riding, [u8; 6])>,
+    /// A fault leaves every bot on foot, as it left each.
+    failed: bool,
+    buffers: SeatBuffers,
+}
+
+impl SharedSight {
+    fn read(m: &dyn GuestMemory, headers: &[VehicleHeader], old: Option<SharedSight>) -> Self {
+        let mut s = old.unwrap_or_default();
+        s.riders.clear();
+        let riders = &mut s.riders;
+        s.failed = sight_all(
+            m,
+            &mut s.sight,
+            Some(headers),
+            &mut s.buffers,
+            |seat, machine| riders.push((seat, machine)),
+        )
+        .is_err();
+        s
+    }
+
+    /// What [`sight_in_game_into`] would have read for `machine`.
+    fn copy_into(&self, machine: [u8; 6], out: &mut Sight, buffers: &mut SeatBuffers) {
+        buffers.clear_sight(out);
+        if self.failed {
+            return;
+        }
+        for v in &self.sight.vehicles {
+            let mut seats = buffers.take(v.seats.len());
+            seats.clone_from_slice(&v.seats);
+            out.vehicles.push(Vehicle {
+                id: v.id,
+                class: v.class,
+                position: v.position,
+                forward: v.forward,
+                up: v.up,
+                health: v.health,
+                alternate_fire: v.alternate_fire,
+                hull: v.hull,
+                gun: v.gun,
+                on: v.on,
+                seats,
+            });
+        }
+        out.riding = self
+            .riders
+            .iter()
+            .rev()
+            .find(|(_, rider)| *rider == machine)
+            .map(|&(seat, _)| seat);
     }
 }
 

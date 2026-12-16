@@ -108,7 +108,7 @@ larger cap pays for names and strings.
 
 A new script variant uses index 6 when its retail settings layout is
 Slayer and none of its settings write the type area. This includes a
-variant that `uses slayer`. Other variants retain their layout's retail
+variant that `uses slayer` and a preset of Slayer. Other variants retain their layout's retail
 index. These four retail paths need a native answer for index 6:
 
 | Path | What it does with an unknown index | Evidence |

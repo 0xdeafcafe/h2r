@@ -184,6 +184,24 @@ impl Locales {
         unic_range(start, ids.len())
     }
 
+    /// Appends rows `start..start + count` again (their IDs and blob
+    /// offsets: no text is copied). Returns the first new row.
+    pub fn repeat(&mut self, start: usize, count: usize) -> Result<usize> {
+        let end = start
+            .checked_add(count)
+            .filter(|end| *end <= self.rows.len())
+            .ok_or_else(|| {
+                Error::Invalid(format!(
+                    "rows {start}..{} are past the table's {} rows",
+                    start.saturating_add(count),
+                    self.rows.len()
+                ))
+            })?;
+        let first = self.rows.len();
+        self.rows.extend_from_within(start..end);
+        Ok(first)
+    }
+
     /// The global row index: `(string ID, blob offset)` pairs, 8 bytes each.
     pub fn index(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.rows.len() * 8);
@@ -260,12 +278,30 @@ pub fn unic_range(start: usize, count: usize) -> Result<Converted> {
     })
 }
 
+/// A rows payload's version: the rows are the list ([`rows_payload`]).
+const ROWS_LIST: u32 = 1;
+/// A rows payload's version: the rows follow the list's own English range
+/// ([`appended_payload`]).
+const ROWS_APPENDED: u32 = 2;
+/// A `unic`'s English range: `english_start`, `english_count` (`i16` each).
+const ENGLISH_RANGE: usize = 0x10;
+
 /// The rows of a string list as the payload of its stored `unic`: `H1TX`,
 /// a version `u32`, the row count `u32`, then per row its name and text,
 /// each a `u32` length and UTF-8 bytes. Little-endian.
 pub fn rows_payload(rows: &[(String, String)]) -> Vec<u8> {
+    payload(ROWS_LIST, rows)
+}
+
+/// The rows a served `unic` gains after the rows of its own English range,
+/// in the form of [`rows_payload`] with version 2 ([`place_appended`]).
+pub fn appended_payload(rows: &[(String, String)]) -> Vec<u8> {
+    payload(ROWS_APPENDED, rows)
+}
+
+fn payload(version: u32, rows: &[(String, String)]) -> Vec<u8> {
     let mut out = b"H1TX".to_vec();
-    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&version.to_le_bytes());
     out.extend_from_slice(&(rows.len() as u32).to_le_bytes());
     for (name, text) in rows {
         for s in [name, text] {
@@ -278,10 +314,19 @@ pub fn rows_payload(rows: &[(String, String)]) -> Vec<u8> {
 
 /// The rows of a [`rows_payload`], `None` if it is not one.
 pub fn rows_of(payload: &[u8]) -> Option<Vec<(String, String)>> {
+    parse(payload, ROWS_LIST)
+}
+
+/// The rows of an [`appended_payload`], `None` if it is not one.
+pub fn appended_rows_of(payload: &[u8]) -> Option<Vec<(String, String)>> {
+    parse(payload, ROWS_APPENDED)
+}
+
+fn parse(payload: &[u8], version: u32) -> Option<Vec<(String, String)>> {
     let word = |at: usize| -> Option<usize> {
         Some(u32::from_le_bytes(payload.get(at..at + 4)?.try_into().ok()?) as usize)
     };
-    if payload.get(..4)? != b"H1TX" || word(4)? != 1 {
+    if payload.get(..4)? != b"H1TX" || word(4)? != version as usize {
         return None;
     }
     let mut at = 12;
@@ -323,4 +368,47 @@ pub fn place(
     }
     unic.bytes[..n].copy_from_slice(&c.root.bytes[..n]);
     Ok(())
+}
+
+/// Places the rows a served `unic` gains ([`appended_rows_of`]): the rows
+/// of its own English range are repeated at the end of `locales` (the same
+/// IDs and text), each of `rows` is minted after them, and the English range
+/// moves to the run, so the list holds its own rows and the new ones in one
+/// range (a range past the table keeps no rows of its own). The other
+/// languages' ranges stay. Returns the rows placed.
+pub fn place_appended(
+    rows: &[(String, String)],
+    locales: &mut Locales,
+    set: &mut map::build::TagSet,
+    unic: &mut map::build::Block,
+) -> Result<usize> {
+    if unic.bytes.len() < UNIC_SIZE {
+        return Err(Error::Invalid(
+            "a stored unic is shorter than its tag".into(),
+        ));
+    }
+    let half = |at: usize| i16::from_le_bytes([unic.bytes[at], unic.bytes[at + 1]]);
+    let (start, count) = (half(ENGLISH_RANGE), half(ENGLISH_RANGE + 2));
+    // A range the table does not hold (a level whose globals carry no
+    // English table) has no rows to keep.
+    let start = usize::try_from(start).ok();
+    let count = usize::try_from(count)
+        .ok()
+        .filter(|n| start.is_some_and(|s| s + n <= locales.len()))
+        .unwrap_or(0);
+    let first = match start {
+        Some(start) if count > 0 => locales.repeat(start, count)?,
+        _ => locales.len(),
+    };
+    for (name, text) in rows {
+        locales.add(set, name, text)?;
+    }
+    let total = count + rows.len();
+    let first = i16::try_from(first)
+        .map_err(|_| Error::Invalid("too many locale rows for a unic range".into()))?;
+    let total16 = i16::try_from(total)
+        .map_err(|_| Error::Invalid("too many strings for a unic range".into()))?;
+    unic.bytes[ENGLISH_RANGE..ENGLISH_RANGE + 2].copy_from_slice(&first.to_le_bytes());
+    unic.bytes[ENGLISH_RANGE + 2..ENGLISH_RANGE + 4].copy_from_slice(&total16.to_le_bytes());
+    Ok(total)
 }

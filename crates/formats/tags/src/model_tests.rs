@@ -205,6 +205,84 @@ fn read(m: Vec<u8>, raw: Vec<u8>) -> Result<RenderModelGeometry> {
     let mut map = Map::from_reader(std::io::Cursor::new(m))?;
     RenderModelGeometry::read(&mut map, TagId(0xa0000000), &mut Mem(raw))
 }
+
+const ROOT_ALIAS_TAGS: usize = 0x1038;
+
+fn root_alias_fixture() -> (Vec<u8>, Vec<u8>, TagId) {
+    let (mut bytes, raw) = fixture();
+    let alias = TagId(0xa0000001);
+    let owner = bytes[0x102c..0x103c].to_vec();
+    // Keep the group table's virtual base fixed: it anchors index translation.
+    // A second declared class moves the tag entries, not that base.
+    put(&mut bytes, 0x1004, 2);
+    put(&mut bytes, 0x1008, 0x80000038);
+    put(&mut bytes, 0x102c, FourCC(*b"hlmt").as_u32());
+    put(&mut bytes, 0x1030, u32::MAX);
+    put(&mut bytes, 0x1034, u32::MAX);
+    bytes[ROOT_ALIAS_TAGS..ROOT_ALIAS_TAGS + 16].copy_from_slice(&owner);
+    put(&mut bytes, 0x1018, 2);
+    for (offset, value) in [
+        (0, FourCC(*b"mode").as_u32()),
+        (4, alias.0),
+        (8, VA),
+        (12, 0),
+    ] {
+        put(&mut bytes, ROOT_ALIAS_TAGS + 16 + offset, value);
+    }
+    (bytes, raw, alias)
+}
+
+#[test]
+fn model_root_alias_reads_shared_geometry_and_keeps_canonical_resource_owner() {
+    let (bytes, raw, alias) = root_alias_fixture();
+    let mut map = Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
+    let owner = TagId(0xa0000000);
+    assert_eq!(
+        map.tag(alias).unwrap().index_size,
+        0,
+        "the alias does not allocate another payload"
+    );
+    assert_eq!(
+        map.tag(alias).unwrap().index_address,
+        map.tag(owner).unwrap().index_address
+    );
+    let canonical = RenderModelGeometry::read(&mut map, owner, &mut Mem(raw.clone())).unwrap();
+    let aliased = RenderModelGeometry::read(&mut map, alias, &mut Mem(raw)).unwrap();
+    assert_eq!(
+        aliased.id, alias,
+        "the requested identity stays distinct from raw-resource ownership"
+    );
+    assert_eq!(
+        aliased.sections[0].vertices.positions,
+        canonical.sections[0].vertices.positions
+    );
+    assert_eq!(
+        material_shaders(&mut map, alias, None).unwrap(),
+        material_shaders(&mut map, owner, None).unwrap()
+    );
+}
+
+#[test]
+fn model_root_alias_refuses_missing_wrong_class_and_interior_owners() {
+    for change in 0..3 {
+        let (mut bytes, raw, alias) = root_alias_fixture();
+        match change {
+            0 => put(&mut bytes, ROOT_ALIAS_TAGS + 12, 0),
+            1 => put(&mut bytes, ROOT_ALIAS_TAGS, FourCC(*b"hlmt").as_u32()),
+            2 => put(&mut bytes, ROOT_ALIAS_TAGS + 16 + 8, VA + 4),
+            _ => unreachable!(),
+        }
+        let mut map = Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
+        let error = RenderModelGeometry::read(&mut map, alias, &mut Mem(raw)).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                Error::Invalid("zero-sized render model has no same-class root owner")
+            ),
+            "{error:?}"
+        );
+    }
+}
 /// The message of the section error `r` must fail with.
 fn section_error(r: Result<RenderModelGeometry>) -> &'static str {
     match r {
@@ -603,7 +681,10 @@ fn blocks_outside_the_tags_payload_are_read_from_the_whole_metadata() {
     assert_eq!(g.sections.len(), whole.sections.len());
     assert_eq!(g.regions.len(), 1);
     assert_eq!(g.default_sections(), whole.default_sections());
-    assert_eq!(g.sections[0].vertices.positions, whole.sections[0].vertices.positions);
+    assert_eq!(
+        g.sections[0].vertices.positions,
+        whole.sections[0].vertices.positions
+    );
     // The same with the metadata already read.
     let meta = crate::object::Metadata::read(&mut map).unwrap();
     let h = RenderModelGeometry::read_in(&mut map, id, &mut Mem(raw), Some(&meta)).unwrap();

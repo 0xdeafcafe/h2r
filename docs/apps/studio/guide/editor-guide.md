@@ -74,7 +74,8 @@ full resolution so their text reads. Section 13 says how they are made.
   its asset or location. [Code](../../../../crates/apps/studio/src/app/problems.rs)
 - **Apply.** Make edits in the document, then use **File > Save** (Cmd/Ctrl+S)
   to keep them. Package saves ask for a local package when the edit target
-  is unset. Pick one or enter a name and click **Create package**.
+  is unset. Pick one, or type a name and press Enter or click **Create and
+  use package**.
   Scripts, variants, playlist files, selected animation clips and
   generated lines save as package items. Use the editor's export
   control when you want a standalone file.
@@ -117,8 +118,9 @@ full resolution so their text reads. Section 13 says how they are made.
    draft takes the voice matched by its path (change it in the picker). For a sound without a voice match, open a character in
    **Voices** and use the **Replaces** picker in that voice's **Lines** pane to
    select a dialogue sound from the open map. [Code](../../../../crates/apps/studio/src/app/voices.rs)
-2. If the voice is **not trained**, click **Set up** in the pane: the one-time
-   setup shows its progress on this Mac. Type the line (or **Write with
+2. If the voice is **not trained**, click **Train <name>'s voice** in the pane: the
+   one-time setup shows its steps and live progress on this Mac, and ends
+   on **Voice ready** with a first line to **Play**. Type the line (or **Write with
    Chat** from a scene), click **Generate**, compare the three takes'
    waveforms and use **Play** to hear them.
    [Code](../../../../crates/apps/studio/src/ui/voices/new_line.rs)
@@ -166,12 +168,13 @@ World shows the running game. You can browse tags and edit files offline.
 
 ## 2. Starting the editor
 
-Run `h2 studio` with `h2` and `h2-editor` installed together. The launcher
+Run `h2 studio` with `h2` and `h2studio` installed together. The launcher
 [prepares the game](../editor-play.md#launching-studio) and opens Studio.
-From the repository, build and launch both with one command.
+From the repository, build and launch both with one command. It opens
+`disc/halo2.iso` (or `$H2_DISC`); `--disc` picks another image.
 
 ```sh
-cargo run --release -p cli --bin h2 -- studio --disc disc/halo2.iso
+cargo h2 studio
 ```
 
 To start without a disc, run `h2 studio --no-disc`.
@@ -196,7 +199,7 @@ Options:
 | `--folder <dir>` | Open a folder of `.map` files. |
 | `--halo1 <file.iso or dir>` | A Halo 1 disc image or folder of Halo 1 maps, to look at (section 4). Without it, the editor uses `H1_ISO`, then `H1_MAP_DIR`, then `disc/halo1.iso`. |
 | `--mappack <file.iso or dir>` | The Halo 2 Multiplayer Map Pack disc, to add its nine maps. Without it, the editor uses `H2_MAPPACK_ISO`, then a `mappack.iso` next to the Halo 2 disc, then `disc/mappack.iso`. |
-| `--hopper <file>` | Open this `multiplayer_hopper.dat` in the Playlists tool at startup. |
+| `--hopper <file>` | Open this `multiplayer_hopper.dat` in the Playlists tool at startup; signed in as a Live admin only, else it prints why and opens nothing. |
 | `--data <dir>` | The game's data folder: where saved variants and map packages go. It defaults to the same folder `h2 play` uses (`~/Library/Application Support/h2recomp/data`). |
 
 If you start the game with `h2 play --data <dir>`, give the editor the
@@ -243,7 +246,8 @@ The window is made of panels that dock together:
 
 - **The document strip** sits below the global bar. Click a tab to show the
   open level, tag or tool document. A `*` marks unsaved changes. Right-click
-  a tab for **Close document**, or middle-click it. **Documents ▾** lists
+  a tab for **Close page**, or middle-click it. World stays: **File > Close
+  scenario** closes the scenario. **Documents ▾** lists
   every open document when the strip overflows. Open a document from the
   Browser, command bar, a link or a Problems row. The **game session** menu
   is at the right of the global bar.
@@ -251,7 +255,7 @@ The window is made of panels that dock together:
   as available.
 - **Left dock**: the **Browser** lists every tag by path, with the
   packages and Live as their own roots, and **Scene** and **Tags** share
-  the column with it. Its **...** menu has **Open disc or scenario...** and
+  the column with it. Its **...** menu has **Open disc or map...** and
   **Open folder of maps...**; the source path is the menu's tooltip.
   Double-click a row to open it in its editor; a scenario row opens the
   map. A badge marks a tag an edit line touches. **Problems** lists what
@@ -268,7 +272,7 @@ The window is made of panels that dock together:
   while one runs; the Browser does not repeat it), an icon whose tooltip
   names the agent API's socket, and the frame rate.
 
-The **File** menu holds **Save**, **Export map...**, open, packages and quit.
+The **File** menu holds **Save**, **Export map...**, open, packages and quit, and the three mesh items ([structure-import.md](../structure-import.md#in-the-window)).
 **Edit** holds **Command bar...**, **Quick open...**, **Undo**, **Redo**, **Duplicate**,
 **Delete**, **Allow growing full blocks** and **Allow unverified geometry
 writes**. **View** holds **Frame scenario**, **Focus selection**, the gizmo mode
@@ -325,7 +329,7 @@ Keyboard shortcuts (Cmd on macOS, Ctrl elsewhere):
 | Cmd+Z | Undo in the front document: the tool's, or the tag's tab in front |
 | Cmd+Shift+Z or Cmd+Y | Redo |
 | Cmd+C, Cmd+X, Cmd+V | Copy, cut and paste: placements in a level (pasted at the cursor), a field or a list element in a field panel (Cmd-click and Shift-click rows to copy several fields, then a review before they paste), the selected tag's path in the Browser |
-| Cmd+F | Search the focused panel |
+| Cmd+F | Search the focused panel, else the page's search |
 | Cmd+/ | Show every shortcut |
 | Cmd+Q | Quit |
 
@@ -480,7 +484,9 @@ curve, a bitmap's paint, an animation graph's keys. The **Undo** and
 edit** and the Sound, Textures and Animation windows' **Undo** each step
 back through the tag's whole history, even if you edited another tag
 since. In Modeling, Undo steps through the geometry while the target is
-in edit mode; in the Scripts tab, through the compiles. Closing a tag's
+in edit mode; in the Scripts tab, through the compiles; on a camera
+track's tab, through the track editor's edits; on a game type's
+Presets lens, through its preset changes. Closing a tag's
 tab keeps its edits; they save with the map.
 
 - One drag of the gizmo is one step. Typing into one field, or dragging
@@ -508,13 +514,13 @@ uses, `~/Library/Application Support/h2recomp/data`.
 | Edited `.map` files | Wherever you save them (never inside the game's installed content) | With `H2_MAP_DIR=<that folder> h2 play`; the file must have the disc's map name. |
 | The Map Pack (read only) | `<data>/disk/Partition1/TDATA/4D530064/$c/<offer ID>/` | Installed by `h2 play` or `h2 import-mappack`. |
 | Saved game variants | `<data>/disk/Partition1/UDATA/4D530064/` (the game's saved data) | Listed in the game with its own saved variants. |
-| Exported variants | Wherever you save the `.h2variant` | Not directly: port it to a script with `h2 variants port`, or load it into a playlist entry's picker. |
+| Exported variants | Wherever you save the `.h2variant` | Not directly: import it as a preset of its game type's `.rules` file with `h2 variants port`, or load it into a playlist entry's picker. |
 | Scripts opened in VS Code or Zed | `<data>/scripts/<name>.rules` (a game type script with no file of its own); `<data>/scripts/<map>/<map>.hsc` and `h2hs.json` (a map's scripts) | Not directly: a game type script reloads into the paired game; a map's scripts are read back into the Scripts tab only. [Scripts in VS Code and Zed](#scripts-in-vs-code-and-zed) |
 | Exported tags (tag bundles) | Wherever you save the `.h2tag` (never inside a Git checkout); `<data>/tag-bundles/` when an agent gives no path | Not directly: import it in the Tags tool and save the map. |
 | Playlists | Wherever you save the `.dat` | Through your Live server (`h2 live hopper import`). |
 | Announcer lines | `<data>/announcer/` (`cache/`, `lines/`, `clips/`) | Not directly: copy one into `content/announcer/` of a checkout from the announcer's **Lines** pane or `voice.commit`, then build. |
 | Character voices | `<data>/voices/<character>/` (`dataset/`, `manifest.jsonl`, `model/`, `cache/`, `lines/`, `clips/`); the model's install in Studio's caches (`voice-clone/`) | Not directly: they are built from your disc and stay on your Mac. A line with a clip id copies into a checkout like an announcer line. |
-| The window layout | `~/Library/Application Support/h2recomp/data/h2-editor.ini` | (The editor's own.) |
+| The window layout | `~/Library/Application Support/h2recomp/data/h2studio.ini` | (The editor's own.) |
 
 Your disc image is only ever read.
 
@@ -532,7 +538,7 @@ scripts/editor-screenshots.sh            # every shot, from disc/halo2.iso
 scripts/editor-screenshots.sh --disc <iso> --only scenario-weapon
 ```
 
-It builds `h2-editor`, renders each shot with its `--screenshot` flags at
+It builds `h2studio`, renders each shot with its `--screenshot` flags at
 1600x1000 points at scale 2, and writes them to `docs/images/editor/`:
 whole windows and 3D views as JPEGs at most 1600 pixels wide (macOS
 `sips` does the scaling), close-ups of panels, menus and tooltips as PNGs

@@ -1,9 +1,14 @@
 //! The viewport's sky and fog follow the `sky ` tag in the tag document
-//! (docs/apps/studio/live-editors.md, "Sky and fog"). [`live_atmosphere`]
-//! reads the first of the scenario's skies from the document's bytes,
-//! edits applied. `app::environment` uses it for the environment controls;
-//! the paired game's engine reads its sky from the same bytes the Field
-//! route writes.
+//! (docs/apps/studio/live-editors.md, "Sky and fog"). A sun direction, a
+//! light's colour or the fog's density written to the sky is drawn on
+//! the next frame: [`live_atmosphere`] reads the first of the scenario's
+//! skies from the document's bytes, edits applied, and
+//! `app::environment::tag_sun` takes the sun from it.
+//!
+//! The fan-out has no delivery into this view: `tag_sun` reads it again
+//! whenever the document's revision moves, so every write path
+//! (field writes, undo, redo) is covered. The own game's sky is read by the engine from
+//! the same bytes the Field route writes.
 use map::FourCC;
 use scenario_edit::scene::{self, Atmosphere};
 

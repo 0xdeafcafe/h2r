@@ -879,7 +879,7 @@ fn resolve(base: &str, api: &str) -> String {
 #[derive(Debug)]
 pub struct HttpStatus {
     pub code: u16,
-    detail: String,
+    pub detail: String,
 }
 
 impl std::fmt::Display for HttpStatus {
@@ -904,12 +904,18 @@ pub fn status_of(e: &anyhow::Error) -> Option<u16> {
 /// One request; a non-2xx answer becomes an [`HttpStatus`] error with the
 /// service's message.
 pub fn call(req: ureq::Request, body: Option<&[u8]>) -> Result<String> {
+    call_status(req, body).map(|(_, text)| text)
+}
+
+/// [`call`], with the 2xx status the service answered (201 for a new
+/// thing, 200 for one it already had).
+pub fn call_status(req: ureq::Request, body: Option<&[u8]>) -> Result<(u16, String)> {
     let result = match body {
         Some(b) => req.send_bytes(b),
         None => req.call(),
     };
     match result {
-        Ok(resp) => Ok(resp.into_string()?),
+        Ok(resp) => Ok((resp.status(), resp.into_string()?)),
         Err(ureq::Error::Status(code, resp)) => {
             let text = resp.into_string().unwrap_or_default();
             let detail = serde_json::from_str::<ErrorBody>(&text)

@@ -8,7 +8,7 @@ use agent_proto::superbounce::VERIFY_MAX_CHAIN;
 use dear_imgui_rs::{MouseButton, TableColumnFlags, TableColumnWidth, TableFlags, Ui};
 use scenario_edit::Session;
 
-use crate::app::simulation::{Kind, MAX_SEATS, Mark, Phase, Row, Scope, Sim};
+use crate::app::simulation::{Kind, MAX_SEATS, Mark, Phase, Row, Scope, Sim, Trail};
 use crate::theme::{self, ButtonKind};
 
 /// What a click in the section asks for, run once the body is drawn.
@@ -230,7 +230,7 @@ pub fn section(ui: &Ui, sim: &mut Sim, session: &Session, clicks: &mut Vec<SimCl
     theme::group_header(ui, "Superbounce simulation");
     let busy = sim.busy();
     let count = {
-        let _off = ui.begin_disabled_with_cond(busy);
+        let _off = theme::off_if(ui, busy, "Wait for the run to finish");
         settings(ui, sim);
         batch(ui, sim, session)
     };
@@ -240,7 +240,16 @@ pub fn section(ui: &Ui, sim: &mut Sim, session: &Session, clicks: &mut Vec<SimCl
         }
         ui.set_item_tooltip("Stop and release the Spartans without saving");
     } else {
-        let _off = ui.begin_disabled_with_cond(busy || count == 0);
+        let _off = theme::off(
+            ui,
+            if busy {
+                Some("Wait for the run to finish")
+            } else if count == 0 {
+                Some("No spots on this page to run")
+            } else {
+                None
+            },
+        );
         if theme::button(ui, "Run##sim-run", ButtonKind::Primary) {
             clicks.push(SimClick::Run);
         }
@@ -250,7 +259,16 @@ pub fn section(ui: &Ui, sim: &mut Sim, session: &Session, clicks: &mut Vec<SimCl
     }
     if sim.phase == Phase::Done {
         ui.same_line();
-        let _off = ui.begin_disabled_with_cond(busy || !sim.can_save());
+        let _off = theme::off(
+            ui,
+            if busy {
+                Some("Wait for the run to finish")
+            } else if !sim.can_save() {
+                Some("Nothing to save: no run has finished with results")
+            } else {
+                None
+            },
+        );
         let label = if sim.saved.is_some() {
             "Saved"
         } else if busy {
@@ -270,6 +288,9 @@ pub fn section(ui: &Ui, sim: &mut Sim, session: &Session, clicks: &mut Vec<SimCl
             _ => theme::TEXT,
         };
         status_line(ui, colour, sim.phase == Phase::Failed, &sim.status);
+        if sim.phase == Phase::Failed {
+            failure_section(ui, sim.run_kind, &sim.trail);
+        }
     }
     if sim.phase.active() && sim.total > 0 {
         ui.progress_bar((sim.done as f32 / sim.total as f32).min(1.0))
@@ -289,6 +310,43 @@ pub fn section(ui: &Ui, sim: &mut Sim, session: &Session, clicks: &mut Vec<SimCl
     replay(ui, sim);
     if !sim.rows.is_empty() {
         table(ui, sim, clicks);
+    }
+}
+
+/// What is known of where a failed live run was, as labelled rows
+/// (docs/apps/studio/playtest.md, "Where a run died"): the kind, the game's
+/// job, and the last trial, phase and tick seen, with how far the run got.
+/// Trial and phase come from one seat (`Trail::position`). A field the trail
+/// does not know is left out.
+pub fn failure_details(kind: Kind, trail: &Trail) -> Vec<(&'static str, String)> {
+    let mut rows = vec![("Kind", kind.label().to_owned())];
+    if let Some(job) = trail.job {
+        rows.push(("Job", job.to_string()));
+    }
+    if let Some(trial) = trail.trial {
+        rows.push(("Trial", trial.to_string()));
+    }
+    if let Some(phase) = trail.phase.as_deref().filter(|p| !p.is_empty()) {
+        rows.push(("Phase", phase.to_owned()));
+    }
+    if let Some(tick) = trail.tick {
+        rows.push(("Tick", tick.to_string()));
+    }
+    if trail.total > 0 {
+        rows.push(("Trials", format!("{} of {} done", trail.done, trail.total)));
+    }
+    if let Some(seen) = trail.seen_s {
+        rows.push(("Seen", format!("{seen:.1} s into the run")));
+    }
+    rows
+}
+
+/// A **Failure details** disclosure under a failed run's message.
+fn failure_section(ui: &Ui, kind: Kind, trail: &Trail) {
+    if theme::fold(ui, "Failure details##sim-failure-details", false) {
+        for (label, value) in failure_details(kind, trail) {
+            ui.text_disabled(format!("{label}  ·  {value}"));
+        }
     }
 }
 
@@ -457,7 +515,7 @@ fn replay(ui: &Ui, sim: &mut Sim) {
     }
     let room = ui.content_region_avail()[0];
     {
-        let _off = ui.begin_disabled_with_cond(last == 0.0);
+        let _off = theme::off_if(ui, last == 0.0, "Nothing recorded to replay");
         let label = if *playing {
             "Pause"
         } else if *cursor >= last || *cursor == 0.0 {
@@ -660,6 +718,49 @@ mod tests {
     fn a_row_reads_its_place_and_its_tries() {
         assert_eq!(spot_label(&row()), "(1.0, -2.3, 0.5)");
         assert_eq!(tries_text(&row()), "4 of 15");
+    }
+
+    /// A failed live run names its kind, job, trial, phase and tick, how
+    /// many trials were done and when it was last seen.
+    #[test]
+    fn a_failed_live_run_shows_its_whole_trail() {
+        let trail = Trail {
+            job: Some(7),
+            trial: Some(9),
+            tick: Some(210),
+            phase: Some("fall".into()),
+            done: 30,
+            total: 60,
+            outcome: "failed: the game was lost".into(),
+            seen_s: Some(42.26),
+        };
+        assert_eq!(
+            failure_details(Kind::Chain, &trail),
+            [
+                ("Kind", "Chains".to_owned()),
+                ("Job", "7".to_owned()),
+                ("Trial", "9".to_owned()),
+                ("Phase", "fall".to_owned()),
+                ("Tick", "210".to_owned()),
+                ("Trials", "30 of 60 done".to_owned()),
+                ("Seen", "42.3 s into the run".to_owned()),
+            ]
+        );
+    }
+
+    /// A trail that never heard from the game shows only what is known.
+    #[test]
+    fn unknown_trail_fields_are_omitted() {
+        let trail = Trail {
+            trial: Some(0),
+            phase: Some(String::new()),
+            outcome: "failed: no reply".into(),
+            ..Trail::default()
+        };
+        assert_eq!(
+            failure_details(Kind::Crouch, &trail),
+            [("Kind", "Crouch".to_owned()), ("Trial", "0".to_owned())]
+        );
     }
 
     /// The status never runs past the card or the message area's maximum.

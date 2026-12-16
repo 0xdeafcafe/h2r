@@ -5,7 +5,11 @@
 //! results (`tests/hardware.rs`). The semantics are written up in
 //! `docs/recompiler/simd/simd.md`.
 //!
-//! Everything is integer soft-float: no host floating point is involved.
+//! The reference is integer soft-float. Add, subtract, multiply and divide
+//! first try the host's IEEE binary32 arithmetic where it provably gives the
+//! same bits and flags (round to nearest, normal operands and results; see
+//! "host fast paths" below) and fall back to the soft-float code otherwise.
+//! The C side is soft-float only.
 //!
 //! # Conventions
 //!
@@ -194,9 +198,137 @@ fn rc_down(mx: u32) -> bool {
     (mx >> RC_SHIFT) & 3 == 1
 }
 
+// ---- host fast paths ---------------------------------------------------------
+//
+// `add1`, `mul1` and `div1` first try the host's IEEE 754 binary32
+// arithmetic, which Rust defines as correctly rounded, round to nearest even,
+// with gradual underflow. The fast path answers only where the soft-float
+// path below would give the same bits and the same flags; everywhere else it
+// returns `None` and the soft-float path runs.
+//
+// Conditions: MXCSR rounding control is nearest (RC = 0); both operands are
+// normal or (add only) zero; the host result is normal (add) or at least
+// 2^-125 (mul, div), or (add) an exact cancellation to zero.
+//
+// Why the bits are equal: with RC = 0 the soft-float path rounds the exact
+// result to 24 bits, nearest even, which is IEEE round to nearest wherever
+// the result is neither tiny nor overflowing (the crate's hardware and oracle
+// tests hold it to SSE). A host result that is finite rules out overflow: both
+// overflow when the exact value rounds, at 24 bits, to 2^128 or more. A host
+// result of at least 2^-125 means the exact value is above 2^-126, so it is
+// not tiny either before or after rounding. For add a normal host result is
+// enough: a sum of normals and zeros is a multiple of 2^-149, so a sum below
+// 2^-126 is exact and the host returns it as a denormal, never a normal.
+//
+// Why the flags are equal: with normal (or zero) operands the soft-float path
+// raises no DE; with no tininess and no overflow, `round_pack` raises no UE
+// or OE, ignores FTZ and the UE/OE masks, and raises PE exactly when the
+// result is inexact (its round bits carry a sticky bit). So the flags are PE
+// when inexact and 0 otherwise, whatever the exception masks, and DAZ is
+// ignored on both paths. Inexactness is computed exactly:
+//
+// * add: Fast2Sum (Dekker). With |x| >= |y| and s = fl(x + y) finite,
+//   s - x is computed exactly, so x + y = s exactly iff fl(s - x) == y.
+// * mul: the f64 product of two binary32 normals is exact (48 significant
+//   bits, exponent within -252..256); its f64 -> f32 conversion rounds to
+//   nearest even once, so it is fl(a * b), inexact iff it differs from the
+//   exact product.
+// * div: q = fl(a / b); q * b in f64 is exact as above, and q is the exact
+//   quotient iff q * b == a.
+//
+// An exact zero sum: the soft-float path gives +0 under RC = 0 for x + -x
+// (flags 0), and a when a == b or +0 for two zeros (flags 0); IEEE gives the
+// same signed zeros. Zero is taken only when |a| == |b|, so a host that
+// flushes denormal results to zero cannot pass a non-zero sum off as zero.
+// The other host checks hold under host FTZ/DAZ too: the operands and
+// results they accept are normal, and Fast2Sum's `s - x` is only compared
+// against `y`, which a flushed denormal can never equal.
+//
+// sqrt has no fast path: `f32::sqrt` is not in `core`.
+
+const RC_MASK: u32 = 3 << RC_SHIFT;
+
+fn exp_field(a: u32) -> u32 {
+    (a >> 23) & 0xFF
+}
+/// Normal: exponent field 1..=0xFE.
+fn is_normal(a: u32) -> bool {
+    exp_field(a).wrapping_sub(1) < 0xFE
+}
+/// At least 2^-125 in magnitude and finite: exponent field 2..=0xFE.
+fn is_safe_result(r: u32) -> bool {
+    exp_field(r).wrapping_sub(2) < 0xFD
+}
+fn pe_if(inexact: bool) -> u32 {
+    if inexact { PE } else { 0 }
+}
+
+/// `a + b` (`b` already negated for a subtract) on the host, or `None`.
+#[inline]
+fn add_fast(mx: u32, a: u32, b: u32) -> Option<(u32, u32)> {
+    let plain = |x: u32| is_normal(x) || is_zero(x);
+    if mx & RC_MASK != 0 || !plain(a) || !plain(b) {
+        return None;
+    }
+    let (x, y) = (f32::from_bits(a), f32::from_bits(b));
+    let s = x + y;
+    let r = s.to_bits();
+    if is_normal(r) {
+        let (big, small) = if a & 0x7FFF_FFFF >= b & 0x7FFF_FFFF {
+            (x, y)
+        } else {
+            (y, x)
+        };
+        return Some((r, pe_if(s - big != small)));
+    }
+    if is_zero(r) && (a ^ b) & 0x7FFF_FFFF == 0 {
+        return Some((r, 0));
+    }
+    None
+}
+
+/// `a * b` on the host, or `None`.
+#[inline]
+fn mul_fast(mx: u32, a: u32, b: u32) -> Option<(u32, u32)> {
+    if mx & RC_MASK != 0 || !is_normal(a) || !is_normal(b) {
+        return None;
+    }
+    let p = f32::from_bits(a) as f64 * f32::from_bits(b) as f64;
+    let q = p as f32;
+    let r = q.to_bits();
+    if !is_safe_result(r) {
+        return None;
+    }
+    Some((r, pe_if(q as f64 != p)))
+}
+
+/// `a / b` on the host, or `None`.
+#[inline]
+fn div_fast(mx: u32, a: u32, b: u32) -> Option<(u32, u32)> {
+    if mx & RC_MASK != 0 || !is_normal(a) || !is_normal(b) {
+        return None;
+    }
+    let (x, y) = (f32::from_bits(a), f32::from_bits(b));
+    let q = x / y;
+    let r = q.to_bits();
+    if !is_safe_result(r) {
+        return None;
+    }
+    Some((r, pe_if(q as f64 * y as f64 != x as f64)))
+}
+
 // ---- per-element operations: (masked-response result, flags) -------------
 
+#[inline]
 fn add1(mx: u32, a: u32, b_in: u32, negate: bool) -> (u32, u32) {
+    let b = if negate { b_in ^ 0x8000_0000 } else { b_in };
+    match add_fast(mx, a, b) {
+        Some(r) => r,
+        None => add1_soft(mx, a, b_in, negate),
+    }
+}
+
+fn add1_soft(mx: u32, a: u32, b_in: u32, negate: bool) -> (u32, u32) {
     if is_nan(a) || is_nan(b_in) {
         return nan2(a, b_in);
     }
@@ -253,7 +385,15 @@ fn add1(mx: u32, a: u32, b_in: u32, negate: bool) -> (u32, u32) {
     (r, flags | f)
 }
 
+#[inline]
 fn mul1(mx: u32, a: u32, b: u32) -> (u32, u32) {
+    match mul_fast(mx, a, b) {
+        Some(r) => r,
+        None => mul1_soft(mx, a, b),
+    }
+}
+
+fn mul1_soft(mx: u32, a: u32, b: u32) -> (u32, u32) {
     if is_nan(a) || is_nan(b) {
         return nan2(a, b);
     }
@@ -274,7 +414,15 @@ fn mul1(mx: u32, a: u32, b: u32) -> (u32, u32) {
     (r, flags | f)
 }
 
+#[inline]
 fn div1(mx: u32, a: u32, b: u32) -> (u32, u32) {
+    match div_fast(mx, a, b) {
+        Some(r) => r,
+        None => div1_soft(mx, a, b),
+    }
+}
+
+fn div1_soft(mx: u32, a: u32, b: u32) -> (u32, u32) {
     if is_nan(a) || is_nan(b) {
         return nan2(a, b);
     }

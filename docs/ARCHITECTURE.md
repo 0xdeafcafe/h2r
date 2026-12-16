@@ -41,7 +41,7 @@ flowchart LR
 
   subgraph Tools["Tools"]
     HAgent["h2 agent<br/>and tests"]
-    Studio["Studio<br/>h2-editor"]
+    Studio["Studio<br/>h2studio"]
     Lab["h2 lab<br/>driving Mac"]
     LabHost["lab host<br/>second Mac"]
   end
@@ -159,6 +159,7 @@ the workspace checks are in
 | `host-log` | formats | Canonical hash-chained command entries for Forge and Firefight |  |  |
 | `hostfs` | formats | The file system the data root lives on: std::fs natively, an in-memory one in the browser (docs/formats/hostfs/hostfs.md) | [hostfs.md](formats/hostfs/hostfs.md) |  |
 | `hs` | formats | HaloScript scenario tables, builtin catalogue, typed expression API, and a native VM | [haloscript.md](formats/hs/haloscript.md), [hs_vm.md](formats/hs/hs_vm.md) | decoding done, VM checks supported campaign script executions against the guest |
+| `jma` | formats | JMA, the Halo animation source text: per-frame node transforms, and a camera's frames as trak control points | [camera-tracks.md](apps/studio/camera-tracks.md) |  |
 | `level-packs` | formats | The per-level files our bakes write: the .h2lm lightmap bundle, the texture and water packs and the relight pages | [gpu-lightmaps.md](engine/native-render/lighting/gpu-lightmaps.md), [materials.md](games/h3/materials.md) |  |
 | `level-store` | formats | Shared level entries, tag variants, pictures and revisions for imported levels | [asset-store.md](games/h1/asset-store.md) |  |
 | `map` | formats | Reader for retail cache v8 `.map` files, with no game data ([map-format.md](formats/map/map-format.md)) † | [map-format.md](formats/map/map-format.md) | done |
@@ -178,6 +179,8 @@ the workspace checks are in
 | `tags-material` | formats | Materials resolved from `shad` tags into ordered, ready-to-draw passes | [shader-instances.md](formats/tags/shader-instances.md) | done |
 | `ui-raster` | formats | The software canvas the UI preview draws on: fills, blending, bitmap images, text runs and the dialog backdrop's blur | [ui-screens.md](extensions/game/ui-screens.md) | done |
 | `variants` | formats | Halo 2 game variants: the 0x130-byte record, the settings schema, saved-variant files and the editor panel (docs/formats/variants/variants.md) | [variants.md](formats/variants/variants.md) | in progress |
+| `vista-mcc-map` | formats | Halo 2 Vista and MCC cache containers: Vista (cache v8) and The Master Chief Collection (cache v13), reader, checksum and compression (docs/formats/map/vista-mcc-container.md) | [vista-mcc-container.md](formats/map/vista-mcc-container.md) |  |
+| `vista-mcc-tags` | formats | Halo 2 Vista and MCC tag layouts as an edit table over the Xbox layouts, and element conversion either way (docs/formats/tags/vista-mcc-layouts.md) | [vista-mcc-layouts.md](formats/tags/vista-mcc-layouts.md) |  |
 | `vr-grip` | formats | The VR grip document (the `vr-grip` content item) and the vr.grip calls' wire types | [vr-head-look.md](extensions/game/vr-head-look.md), [agent-api-input.md](extensions/agent/agent-api-input.md) |  |
 | `xbe` | formats | Parses the XBE: header, certificate, sections, libraries, kernel thunks † |  | done |
 | `xenos-ucode` | formats | *(no description)* † |  |  |
@@ -233,8 +236,10 @@ the workspace checks are in
 | `hooks` | hooking | The feature registry: named points, ordered hook chains, conflicts at plan time, switches, a guest arena, and the frame and game bridges (docs/hooking/hooks/feature-engine.md) | [feature-engine.md](hooking/hooks/feature-engine.md) | in progress |
 | `engine` | engine | Hand-written Rust replacements for Halo 2 engine functions, over guest memory | [engine/README.md](engine/engine/README.md) | in progress; the game installs the leaves through the `engine-leaves` feature (locale group on by default) |
 | `frame-scene` | engine | FrameScene: the owned, typed snapshot of one rendered frame that the native renderer reads; no guest addresses, no GPU (docs/engine/frame-scene/frame-scene.md) | [frame-scene.md](engine/frame-scene/frame-scene.md) |  |
+| `game-registry` | engine | The games the engine hosts and each one's answer to every capability (docs/dev/game-capabilities.md) | [game-capabilities.md](dev/game-capabilities.md) | in progress |
 | `hud-kit-core` | engine | The HUD kit's shared core: the element model, the templates and their resolution from a map, the compiler to nhdt widget records and the HUDs of ours, for the offline preview and the game's runtime alike (docs/tools/hud-kit/hud-kit.md) | [hud-kit.md](tools/hud-kit/hud-kit.md) | in progress |
 | `level-frame` | engine | The level frame builder with no guest: fills a FrameScene and its FrameOps from a map document's typed data and draws them through native_render::Renderer, in the game's pass order (docs/engine/native-render/notes/2026-12-07-level-frame-spike.md) | [2026-12-07-level-frame-spike.md](engine/native-render/notes/2026-12-07-level-frame-spike.md) |  |
+| `level-geo` | engine | Level geometry with no guest and no GPU: typed 32-bit ids, the retail limits and the widened render sections a structure holds (docs/engine/wide-geometry.md); the renderer and the sim crates both read it | [wide-geometry.md](engine/wide-geometry.md) |  |
 | `level-light` | engine | Level lighting with no guest: the lightmap bundle pick and state hash, the sky and material look packages, Studio's bake progress and the map's sky tags put in force (docs/dev/crate-structure.md); the game and Studio both read it | [crate-structure.md](dev/crate-structure.md) |  |
 | `native-render` | engine | Native GPU renderer: the static world (structure BSP) loaded once from the map's tags, culled and drawn with indirect draws (docs/engine/native-render/native-renderer.md) | [native-renderer.md](engine/native-render/native-renderer.md) |  |
 | `render-bridge` | engine | The guest side of the native renderer: the frame step, its stage hooks, the guest D3D entries and the frame wait (docs/engine/frame-scene/frame-scene.md) | [native-renderer.md](engine/native-render/native-renderer.md), [frame-scene.md](engine/frame-scene/frame-scene.md) | in progress |
@@ -245,7 +250,7 @@ the workspace checks are in
 | `sim-collision` | engine | The native collision world: BSPs decoded once, queries as single Rust calls (docs/engine/sim-collision/sim-rewrite-collision.md) | [sim-rewrite-collision.md](engine/sim-collision/sim-rewrite-collision.md) |  |
 | `sim-collision-bridge` | engine | Guest ABI adapters, memory watches and write-back for the collision kernels | [collision-queries.md](engine/sim-collision/collision-queries.md) |  |
 | `sim-core` | engine | Shared math, exact SSE-order lanes and float rules for the native simulation subsystems |  |  |
-| `sim-effects` | engine | The effects phase of the native simulation: the effect walk, the damage, object and sound part arms and the renderer's part events | [effects-parts.md](engine/sim-effects/effects-parts.md), [sim-rewrite.md](engine/sim-rewrite.md) | in progress |
+| `sim-effects` | engine | The effects phase of the native simulation: the effect walk, the damage, object and sound part arms and the renderer's part events | [effects-parts.md](engine/sim-effects/effects-parts.md), [sim-rewrite.md](engine/sim-rewrite.md), [wide-geometry.md](engine/wide-geometry.md), [decal-builder-port.md](engine/sim-effects/decal-builder-port.md) | in progress |
 | `sim-game` | engine | The game state's small tick phases as systems over typed World stores (docs/engine/sim-world/sim-world.md) | [sim-world.md](engine/sim-world/sim-world.md), [sim-rewrite.md](engine/sim-rewrite.md) | in progress |
 | `sim-havok` | engine | Ordered Havok simulation kernels over transient, Rust-owned data |  |  |
 | `sim-net` | engine | Native network replication: retail's relevance, priority, rates and views as a sim-world slice, with NetTuning::RETAIL and an envelope that carries ticks, inputs and acknowledgements | [netcode-options.md](live/netcode-options.md) | in progress |
@@ -292,11 +297,11 @@ the workspace checks are in
 | `hot-tags` | extensions | Live edits of the running game's tags in guest memory, by field path from the tag definitions, with a journal to list and revert them (docs/platform/hot-render/hot-iteration.md) | [hot-iteration.md](platform/hot-render/hot-iteration.md) |  |
 | `lockstep` | extensions | Determinism harness: per-tick guest-RAM hashes, run traces and their comparison (docs/extensions/game/high-framerate.md) | [high-framerate.md](extensions/game/high-framerate.md) | done |
 | `anim-edit` | tools | *(no description)* † |  |  |
-| `bitmap-edit` | tools | The Textures tool's canvas of h2-editor: tiled RGBA8 layers with shared-tile undo snapshots, brush, fill and adjust tools, resampling, PNG in and out and dirty-rectangle tracking (docs/tools/mesh-edit/modeling.md) | [modeling.md](tools/mesh-edit/modeling.md) | in progress |
+| `bitmap-edit` | tools | The Textures tool's canvas of h2studio: tiled RGBA8 layers with shared-tile undo snapshots, brush, fill and adjust tools, resampling, PNG in and out and dirty-rectangle tracking (docs/tools/mesh-edit/modeling.md) | [modeling.md](tools/mesh-edit/modeling.md) | in progress |
 | `blockout-build` | tools | Block-out: the gauges read from a base map's tags, the blockout.yaml document, and its build to a brushed structure (render faces, materials, collision) for the content stage's fresh build | [blockout.md](apps/studio/blockout.md) | in progress |
 | `collision-build` | tools | Compiles convex polygons to a Halo 2 collision BSP (planes, 3D and 2D trees, leaves, surfaces, winged edges, vertices), opens coll BSPs as editable meshes, rebuilds their BSP physics slots, makes collision from render faces, and adds solids to a structure's level collision with its per-leaf block and MOPP (docs/tools/mesh-edit/modeling.md) | [modeling.md](tools/mesh-edit/modeling.md), [modeling-targets.md](tools/mesh-edit/modeling-targets.md) | in progress |
-| `content-kit` | tools | The content kit: one tool that builds an item's content/<item>/ (parametric YAML sources, atlases, a kit.yaml manifest) into tags; the Pogo Stick, the Flood pod, the content stage and the Forge block-out pieces are its items | [content-stage.md](apps/studio/content-stage.md), [forge-blockout.md](extensions/forge/forge-blockout.md) | in progress |
-| `editor-core` | tools | UI-free parts of h2-editor shared by its tools: map sources, the snapshot undo stack, status messages, where game variants come from | [editor.md](apps/studio/editor.md) | in progress |
+| `content-kit` (bin `content-gen`) | tools | The content kit: one tool that builds an item's content/<item>/ (parametric YAML sources, atlases, a kit.yaml manifest) into tags; the Pogo Stick, the Flood pod, the content stage and the Forge block-out pieces are its items | [content-stage.md](apps/studio/content-stage.md), [forge-blockout.md](extensions/forge/forge-blockout.md) | in progress |
+| `editor-core` | tools | UI-free parts of h2studio shared by its tools: map sources, the snapshot undo stack, status messages, where game variants come from | [editor.md](apps/studio/editor.md) | in progress |
 | `firefight-kit` | tools | Offline Firefight map kit |  |  |
 | `forge-build` | tools | Deterministic local Forge map materialisation over the user's Halo 2 maps |  |  |
 | `forge-nav` | tools | Generate nav for a Forge map: the bots' nav mesh over the structure BSP with the map's solid objects merged in, the teleporters linked, and its problems (docs/extensions/forge/forge-design.md, F9) | [forge-nav.md](tools/forge-nav/forge-nav.md) | in progress |
@@ -306,7 +311,7 @@ the workspace checks are in
 | `hud-kit` | tools | HUD elements of ours drawn by Halo 2's own HUD: the element model, the compiler to nhdt widget records, the offline preview over the retail player HUD and its checks (docs/tools/hud-kit/hud-kit.md) | [hud-kit.md](tools/hud-kit/hud-kit.md) | in progress |
 | `level-sources` | tools | Where the levels Studio can open come from: the registry seam each game crate registers its finder with (docs/dev/multi-game.md) | [multi-game.md](dev/multi-game.md) |  |
 | `light-bake` | tools | The light bake's core: the BVH, the GPU ray tracer with alpha tests, offline light transport, solve and cache (docs/engine/native-render/lighting/gpu-lightmaps.md) | [gpu-lightmaps.md](engine/native-render/lighting/gpu-lightmaps.md), [bake-cutouts.md](engine/native-render/lighting/bake-cutouts.md), [gpu-paths.md](engine/native-render/lighting/gpu-paths.md), [live-gi.md](engine/native-render/lighting/live-gi.md) | in progress |
-| `mesh-edit` | tools | The modeling kernel of h2-editor: a radial-edge mesh in index arenas, selection, MeshOp operations as values, import and stable export (docs/tools/mesh-edit/modeling.md) | [modeling.md](tools/mesh-edit/modeling.md) | in progress |
+| `mesh-edit` | tools | The modeling kernel of h2studio: a radial-edge mesh in index arenas, selection, MeshOp operations as values, import and stable export (docs/tools/mesh-edit/modeling.md) | [modeling.md](tools/mesh-edit/modeling.md) | in progress |
 | `path-array` | tools | The curve tool's maths: cubic bezier paths, an arc-length table, rotation-minimising frames and piece fitting into placements (docs/tools/path-array/studio-path-tool.md) | [studio-path-tool.md](tools/path-array/studio-path-tool.md) | in progress |
 | `perf` | tools | Performance tooling: guest-aware sampling profiler, timeline capture, benchmark harness | [profiling.md](tools/perf/profiling.md) | done |
 | `perf-cli` | tools | Command handling and reports for h2 profile and h2 bench | [profiling.md](tools/perf/profiling.md) | done |
@@ -315,13 +320,21 @@ the workspace checks are in
 | `scenario-edit` | tools | Sapien-style scenario placement editor: typed scnr placement blocks, undoable edits written as patched .map files, a UI-free session and an offscreen wgpu viewport | [scenario-editor.md](tools/scenario-edit/scenario-editor.md) | in progress |
 | `sound-edit` | tools | Waveform edits as a list: trim, fades, gain, normalise, silence, and a sound's permutations as files (docs/apps/studio/studio-redesign.md, "The sound editor") | [studio-redesign.md](apps/studio/studio-redesign.md) | in progress |
 | `starter-map` | tools | File > New map: a playable starter map built from a template (content/new-map), block-out pieces and the content stage's fresh build | [editor.md](apps/studio/editor.md) | in progress |
+| `structure-import` | tools | Structure import and export: reads a mesh file (glTF, OBJ) with its materials into a neutral scene, builds the scene into a brushed structure (render faces, materials, collision) for the content stage's fresh build, and writes a scene back out as a GLB (docs/apps/studio/structure-import.md) | [structure-import.md](apps/studio/structure-import.md) | in progress |
 | `weapon-glyph` | tools | Pickup glyphs drawn from a weapon's own model, for any game: orientation from its markers, one scale clamped to retail's range, line work, the glyph set file and its font patch (docs/platform/input/button-icons.md) | [button-icons.md](platform/input/button-icons.md) |  |
 | `workspace` | tools | The package build: the builder registry, Layered tag sources and the build of a package set onto a map's TagSet (docs/apps/studio/studio-redesign.md, "Packages") | [studio-redesign.md](apps/studio/studio-redesign.md), [tag-workspace.md](tools/workspace/tag-workspace.md) | in progress |
 | `xtask` (bin `xtask`) | tools | The workspace's test and check runner, `cargo xtask`: a branch's affected crates in one nextest run, their doctests, the disc tier, the web tests and the pre-merge checks (docs/dev/build-speed.md) | [build-speed.md](dev/build-speed.md), [crate-structure.md](dev/crate-structure.md) |  |
+| `campaign-evolved-convert` | games | Campaign Evolved scenario conversion inputs |  |  |
+| `campaign-evolved-game` | games | Halo: Campaign Evolved's manifest: its answer to every engine capability (docs/dev/game-capabilities.md) | [game-capabilities.md](dev/game-capabilities.md) | in progress |
+| `campaign-evolved-import` | games | Campaign Evolved levels into the playable tag store |  |  |
+| `campaign-evolved-map` | games | Halo: Campaign Evolved (UE5) container reader: the IoStore .utoc/.ucas pairs and legacy .paks (docs/games/campaign-evolved/containers.md) | [containers.md](games/campaign-evolved/containers.md) |  |
+| `campaign-evolved-tags` | games | Campaign Evolved tag definitions loaded at run time, and the typed trees their payloads decode to (docs/games/campaign-evolved/tags.md) | [tags.md](games/campaign-evolved/tags.md) |  |
+| `campaign-evolved-view` | games | What Studio shows of a Campaign Evolved level, read-only from its UE5 containers |  |  |
 | `h1-assets` | games | Halo 1 assets as Halo 2 tags: bitmaps, models, sounds, skies and text, read from Xbox cache files (docs/games/h1/README.md) | [README.md](games/h1/README.md) |  |
 | `h1-campaign` | games | Halo 1 campaign levels converted to Halo 2 v8 maps (docs/games/h1/campaign/campaign.md) | [campaign.md](games/h1/campaign/campaign.md) |  |
 | `h1-contract` | games | The names both Halo 1 halves share: what the converters write and the game's Halo 1 hooks read (tag layouts, markers, script slots, function names) | [text.md](games/h1/campaign/text.md), [script-builtins.md](games/h1-runtime/script-builtins.md), [crate-structure.md](dev/crate-structure.md) |  |
 | `h1-convert` | games | Halo 1 multiplayer maps converted to Halo 2 tags: collision, shaders, objects ([multiplayer.md](games/h1/multiplayer/multiplayer.md)) † | [multiplayer.md](games/h1/multiplayer/multiplayer.md) | in progress: all 13 disc maps convert |
+| `h1-game` | games | Halo: Combat Evolved's manifest: its answer to every engine capability (docs/dev/game-capabilities.md) | [game-capabilities.md](dev/game-capabilities.md) | in progress |
 | `h1-import` | games | The Halo 1 import into the tag store, for the h2 CLI and the browser (docs/games/h1/asset-store.md, "Import CLI") | [asset-store.md](games/h1/asset-store.md) |  |
 | `h1-map` | games | Halo 1 Xbox cache (v5) reader ([map-format.md](games/h1/assets/map-format.md)) † | [map-format.md](games/h1/assets/map-format.md) | done |
 | `h1-objects` | games | Halo 1 sandbox objects converted to Halo 2 tags |  |  |
@@ -331,15 +344,17 @@ the workspace checks are in
 | `h1-store` | games | *(no description)* † |  |  |
 | `h1-tags` | games | Halo 1's tag layouts and script slots as the converter writes and the runtime reads them | [multi-game.md](dev/multi-game.md) | in progress |
 | `h1-view` | games | What Studio shows of a Halo 1 map, read-only: a disc image or a folder of Halo 1 maps as a source, a map's structure BSP triangles, multiplayer placements, base maps and lightmap pages | [editor.md](apps/studio/editor.md) | in progress |
+| `h2-game` | games | Halo 2's manifest: its answer to every engine capability (docs/dev/game-capabilities.md) | [game-capabilities.md](dev/game-capabilities.md) | in progress |
 | `h3-assets` | games | Halo 3 assets as Halo 2 tags: bitmaps and sounds read from Xbox 360 cache files (docs/games/h3/bitmaps.md, docs/games/h3/sound.md) | [bitmaps.md](games/h3/bitmaps.md), [sound.md](games/h3/sound.md) |  |
 | `h3-convert` | games | Halo 3 (Xbox 360) tags converted to Halo 2 tags for the tag store: the structure BSP's render geometry and collision, its lighting as a lightmap bundle, and the multiplayer scenario |  |  |
+| `h3-game` | games | Halo 3's manifest: its answer to every engine capability (docs/dev/game-capabilities.md) | [game-capabilities.md](dev/game-capabilities.md) | in progress |
 | `h3-import` | games | Halo 3 disc conversion for the CLI and browser |  |  |
 | `h3-map` | games | *(no description)* † |  |  |
 | `h3-render` | games | Halo 3's side of the engine's render seams: its material families (world, objects, probes, lights, water) and its luminance-driven exposure as a frame stage (docs/games/h3/materials.md) | [materials.md](games/h3/materials.md) | in progress |
 | `h3-sim` | games | Halo 3 biped movement as a native sim system, beside Halo 2's shields and damage (docs/games/h3/bipeds.md) | [bipeds.md](games/h3/bipeds.md) | in progress |
 | `h3-tags` | games | Halo 3's tag layouts as the store and a built map hold them | [materials.md](games/h3/materials.md) | in progress |
 | `app` (bin `h2-app-demo`) | apps | Host shell for h2recomp: window, presentation, live input, audio device and guest-thread lifecycle (macOS first) | [app.md](apps/app/app.md) | done; `h2 play` runs the game in it |
-| `app-icon` | apps | The app icon for the unbundled Mac windows (h2 play, h2-editor) from content/app-icon |  |  |
+| `app-icon` | apps | The app icons: the game's for the unbundled Mac windows (content/app-icon) and ick's mark |  |  |
 | `ark-install` | apps | Install discovered sources into the local store for h2 import and Studio (docs/apps/cli/import.md) | [import.md](apps/cli/import.md) |  |
 | `boot` | apps | The composition root: a built module run on the runtime with the kernel HLE, the hooks and every feature attached | [BOOT.md](runtime/boot.md) | done |
 | `cli` (bin `h2`) | apps | `h2` binary: `build`, `run`, `play`, `info`, `ls`, `extract`, `analyze`, `symbols`, `lift`, `emit`, the tag decoders and more (`cargo h2` lists them) † |  | done |
@@ -361,7 +376,7 @@ the workspace checks are in
 | `live-mirror` | apps | The editor's live object and player stream, sample store and interpolation |  |  |
 | `map-pack` (bin `device-mappack`) | apps | Convert the Multiplayer Map Pack disc into individual content offers for desktop and device installs |  |  |
 | `quest-host` (cdylib `quest_host`) | apps | Quest NativeActivity bridge to the embedded game and Touch controllers |  |  |
-| `studio` (bin `h2-editor`) | apps | h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists | [editor.md](apps/studio/editor.md) | in progress |
+| `studio` (bin `h2studio`) | apps | h2studio: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists | [editor.md](apps/studio/editor.md) | in progress |
 | `studio-proto` | apps | The studio agent API's names, short forms and client: JSON-RPC 2.0 over a local Unix socket, as the game's agent API (docs/apps/studio/agent-api/agent-api.md) | [agent-api.md](apps/studio/agent-api/agent-api.md) |  |
 | `studio-web` (cdylib `studio_web`) | apps | Studio in the browser: the wasm32-unknown-unknown module of the editor at /editor/ (docs/apps/studio-web/web-editor.md) | [web-editor.md](apps/studio-web/web-editor.md) | in progress |
 | `uwp-host` (bin `h2uwp`) | apps | The Xbox (UWP, Dev Mode) app: a CoreApplication view that runs the game into a composition swap chain, and the Mac-side packaging helpers (AppxManifest, package identity, the app-container API check) | [xbox.md](apps/uwp-host/xbox.md) | in progress: boots on a Series X (DX12, audio); out of memory in App mode |

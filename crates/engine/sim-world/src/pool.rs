@@ -325,6 +325,13 @@ impl<T> Pool<T> {
         self.slots[self.live(h)?].value.get()
     }
 
+    /// The record in slot `index` as the source holds it now, live or free and whatever the
+    /// high water: what retail's unchecked datum read finds at `data + index * size`. `None` for
+    /// a pool without a source.
+    pub fn load_slot(&self, index: u16) -> Option<T> {
+        self.source.as_ref().map(|s| s.load(index))
+    }
+
     /// The live slots whose records the pool holds.
     pub fn loaded_count(&self) -> usize {
         self.slots.iter().filter(|s| s.salt != 0 && s.value.get().is_some()).count()

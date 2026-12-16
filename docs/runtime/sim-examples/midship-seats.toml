@@ -1,4 +1,4 @@
-map = "midship"
+map = "halo2/midship"
 game_type = "slayer"
 team_play = true
 time_limit_s = 300

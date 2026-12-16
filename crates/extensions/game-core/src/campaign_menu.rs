@@ -801,6 +801,9 @@ pub mod tests {
     #[test]
     fn the_hooks_are_on_the_plan() {
         let mut r = hooks::Registry::new(hooks::Switches::defaults());
+        // The store variants' append sits outside the picker's hook
+        // (`community_variants::on_screen_request`).
+        r.add(&crate::community_variants::GuestCalls).unwrap();
         let picker: Arc<dyn Fn() -> u32 + Send + Sync> = Arc::new(|| 0);
         r.add(&Campaigns {
             state: Arc::new(state()),
@@ -822,7 +825,7 @@ pub mod tests {
             "0x0023643f CAMPAIGN_START: before [campaigns:the level's campaign] -> original",
             "0x0019043f PROGRESS_RAISE: before [campaigns:our campaign's progress] -> original",
             "0x0019040d LAST_LEVEL_SET: before [campaigns:our campaign's last level] -> original",
-            "0x00149f49 SCREEN_REQUEST: before [campaigns:the campaign picker first] -> original",
+            "0x00149f49 SCREEN_REQUEST: before [community-variant-calls:store variants that came after the load, campaigns:the campaign picker first] -> original",
             "0x00190565 PROGRESS_MAX: original -> after [campaigns:show all installed missions]",
             "0x0019c1f0 CAMPAIGN_LEVEL_UI: before [campaigns:mask unreached mission details] -> original",
             "0x002c509c LEVEL_SELECT_CHOSEN: before [campaigns:confirm an unreached mission] -> original",

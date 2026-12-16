@@ -26,13 +26,14 @@ use crate::api::Api;
 use super::controls;
 use crate::app::graph::Address;
 use crate::app::{Action, App};
+use crate::app::chat_session::{ChatLink, SendState};
 use crate::theme::{self, icon};
 use crate::viewport::Gpu;
 use map::FourCC;
 use tags::repo::TagKey;
 
 mod identity;
-mod keys;
+pub(super) mod keys;
 use keys::{Filter, Shortcut};
 
 const POPUP: &str = "Command bar###palette";
@@ -49,6 +50,8 @@ const ROWS: usize = 15;
 /// The panel's widest and tallest, in points (capped by the viewport).
 const PANEL_W: f32 = 980.0;
 const PANEL_H: f32 = 540.0;
+/// The sending card's line on where the reply opens.
+const REPLY_LINE: &str = "The reply opens in the Agent panel, in the Console below.";
 /// The list's share of the panel's width; the preview takes the rest.
 const LIST_SHARE: f32 = 0.58;
 /// How long the selection holds still before its preview is read, so
@@ -82,6 +85,28 @@ enum Item {
     Entry(usize),
     /// The rows a capped section leaves out; Enter or a click shows them.
     More { section: Section, hidden: usize },
+    /// Send the query to the agent (docs/apps/studio/studio-chat.md,
+    /// "One bar").
+    Ask,
+}
+
+/// Where the Ask row sits: first (Enter sends) or after the results.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AskAt {
+    First,
+    Last,
+}
+
+/// The Ask row's place for `query` over `entries` in `mode`: none for an
+/// empty query or in Go to; first when the bar was opened from the Agent
+/// panel (`agent`) or the routing sends the text to the agent
+/// ([`crate::api::command::route`]), else last.
+fn ask_at(mode: Mode, query: &str, entries: &[Value], agent: bool) -> Option<AskAt> {
+    use crate::api::command::{Route, route};
+    if matches!(mode, Mode::Open) || query.trim().is_empty() {
+        return None;
+    }
+    Some(if agent || route(query, entries) == Route::Ask { AskAt::First } else { AskAt::Last })
 }
 
 impl Item {
@@ -95,18 +120,24 @@ impl Item {
 enum Section {
     Fields,
     Commands,
+    /// The API's callable methods (`doc.save_as`): advanced, after the
+    /// menus' commands.
+    Methods,
     Tags,
     Open,
     Panels,
     Objects,
     Other,
+    /// The Ask row's: the agent.
+    Agent,
 }
 
 impl Section {
     fn of(kind: &str) -> Section {
         match kind {
             "field" => Section::Fields,
-            "command" | "method" => Section::Commands,
+            "command" => Section::Commands,
+            "method" => Section::Methods,
             "tag" => Section::Tags,
             "level" | "project" | "recent" | "package" | "item" | "voice" | "map" => Section::Open,
             "panel" | "tab" | "scope" => Section::Panels,
@@ -119,20 +150,24 @@ impl Section {
         match self {
             Section::Fields => "Fields",
             Section::Commands => "Commands",
+            Section::Methods => "API methods (advanced)",
             Section::Tags => "Tags",
             Section::Open => "Levels and projects",
             Section::Panels => "Places",
             Section::Objects => "Objects",
             Section::Other => "Other",
+            Section::Agent => "Agent",
         }
     }
 }
 
 /// The list for `entries` (in `command.list`'s order): the fields
-/// section first, then each section in the order its best row comes. A
+/// section first, then each section in the order its best row comes, the
+/// API's methods last. A
 /// section shares the list capped ([`FIELD_CAP`], [`SECTION_CAP`]) with
-/// a `More` row unless `expanded` holds it; a section alone is whole.
-fn layout(entries: &[Value], expanded: &HashSet<Section>) -> Vec<Item> {
+/// a `More` row unless `expanded` holds it; a section alone is whole. The
+/// Ask row, under its own header, goes where `ask` puts it.
+fn layout(entries: &[Value], expanded: &HashSet<Section>, ask: Option<AskAt>) -> Vec<Item> {
     let mut order: Vec<Section> = Vec::new();
     for e in entries {
         let s = Section::of(text(e, "kind"));
@@ -140,9 +175,14 @@ fn layout(entries: &[Value], expanded: &HashSet<Section>) -> Vec<Item> {
             order.push(s);
         }
     }
-    order.sort_by_key(|s| *s != Section::Fields);
+    // Fields first; the API's methods last, an advanced section.
+    order.sort_by_key(|s| (*s != Section::Fields, *s == Section::Methods));
     let alone = order.len() == 1;
     let mut items = Vec::new();
+    let agent = [Item::Header { section: Section::Agent, count: 1 }, Item::Ask];
+    if ask == Some(AskAt::First) {
+        items.extend(agent);
+    }
     for section in order {
         let rows: Vec<usize> = entries
             .iter()
@@ -150,6 +190,12 @@ fn layout(entries: &[Value], expanded: &HashSet<Section>) -> Vec<Item> {
             .filter(|(_, e)| Section::of(text(e, "kind")) == section)
             .map(|(i, _)| i)
             .collect();
+        // With the Ask row first the text is a message: the API's methods
+        // wait behind one "Show N API methods" row.
+        if section == Section::Methods && ask == Some(AskAt::First) && !expanded.contains(&section) {
+            items.push(Item::More { section, hidden: rows.len() });
+            continue;
+        }
         items.push(Item::Header { section, count: rows.len() });
         let cap = match section {
             _ if alone || expanded.contains(&section) => usize::MAX,
@@ -160,6 +206,9 @@ fn layout(entries: &[Value], expanded: &HashSet<Section>) -> Vec<Item> {
         if rows.len() > cap {
             items.push(Item::More { section, hidden: rows.len() - cap });
         }
+    }
+    if ask == Some(AskAt::Last) {
+        items.extend(agent);
     }
     items
 }
@@ -314,6 +363,39 @@ fn tag_parts(id: &str) -> Option<(&str, FourCC, &str)> {
     Some((map, group, path))
 }
 
+/// A row's type glyph and its ink, the same in the list, the preview and
+/// the document's tab: a tag's by its group, a level's the scenario's; a
+/// recent document's is its document's (`recent:<doc id>:<title>`, a
+/// tag's doc id `<group>:<path>`, the level's `map`), so **Recent** only
+/// says when it was open.
+fn row_glyph(kind: &str, id: &str) -> theme::type_glyph::Glyph {
+    use theme::type_glyph::tag;
+    if let Some((_, group, _)) = tag_parts(id) {
+        return tag(group);
+    }
+    if let Some(doc) = id.strip_prefix("recent:") {
+        let head = doc.split_once(':').map_or(doc, |(head, _)| head);
+        if head == "map" {
+            return tag(FourCC(*b"scnr"));
+        }
+        let group = (head.len() <= 4).then(|| tags::defs::parse_fourcc(&format!("{head:4}"))).flatten();
+        if let Some(glyph) = group.map(tag).filter(|g| g.0 != icon::FILE) {
+            return glyph;
+        }
+    }
+    match kind {
+        "level" | "map" => tag(FourCC(*b"scnr")),
+        "field" => (icon::SLIDERS, theme::DIM),
+        "placement" | "object" => (icon::CROSSHAIR, theme::DIM),
+        "scope" | "panel" | "tab" => (icon::LAYERS, theme::DIM),
+        "package" => (icon::PACKAGE, theme::DIM),
+        "voice" => (icon::SOUND, theme::DIM),
+        "project" => (icon::FOLDER, theme::DIM),
+        "command" | "method" | "item" => (icon::ZAP, theme::DIM),
+        _ => (icon::FILE, theme::DIM),
+    }
+}
+
 /// The word a non-tag row's chip shows.
 fn kind_word(kind: &str) -> Option<&'static str> {
     Some(match kind {
@@ -330,10 +412,10 @@ fn kind_word(kind: &str) -> Option<&'static str> {
     })
 }
 
-/// A section's row count, marked when `command.list` cut the answer at
-/// [`LIMIT`] rows and there may be more.
-fn count_text(count: usize, rows: usize) -> String {
-    if rows >= LIMIT { format!("{count}+") } else { count.to_string() }
+/// The line under a list `command.list` cut at [`LIMIT`] rows: said once,
+/// so no section's count claims more than it lists.
+fn cut_note(rows: usize) -> Option<String> {
+    (rows >= LIMIT).then(|| format!("The first {LIMIT} results: type more to narrow them"))
 }
 
 /// Why a tag of another level cannot open beside the front tab.
@@ -418,6 +500,15 @@ pub(super) struct PaletteUi {
     reveal: Option<Address>,
     /// The row whose path was just copied.
     copied: String,
+    /// Where the Ask row sits in [`Self::items`], if it is there.
+    ask: Option<AskAt>,
+    /// Opened from the Agent panel: the Ask row comes first.
+    agent: bool,
+    /// The text the Ask row sent: the bar shows how its send goes until
+    /// Rush takes it, then closes.
+    sent: Option<String>,
+    /// Where the Chat stands (`App::chat_link`), read each frame.
+    link: ChatLink,
 }
 
 /// A button of the preview pane's action row.
@@ -432,6 +523,8 @@ enum Quick {
     Copy(String),
     /// Play the previewed sound, or stop it.
     Sound,
+    /// Send the query to the agent.
+    Ask,
     /// A key that was refused: the error says why.
     Stay,
 }
@@ -454,7 +547,7 @@ impl PaletteUi {
     }
 
     fn relayout(&mut self) {
-        self.items = layout(&self.entries, &self.expanded);
+        self.items = layout(&self.entries, &self.expanded, self.ask);
     }
 
     fn close(&mut self, ui: &Ui, api: &mut Api) {
@@ -472,9 +565,11 @@ impl PaletteUi {
         self.card.draw(ui, app, gpu, pictures);
         let request = app.dialogs.take_want("command-bar");
         let mut query = String::new();
+        let mut agent = false;
         if request == Some(true) {
             let (text, destinations) = app.dialogs.command_query.take().unwrap_or_default();
             query = text;
+            agent = std::mem::take(&mut app.dialogs.command_agent);
             self.open(if destinations { Mode::Open } else { Mode::All });
         } else if request == Some(false) {
             self.opening = None;
@@ -485,6 +580,7 @@ impl PaletteUi {
                 mode,
                 focus: Focus { want: true, caret_end: !query.is_empty() },
                 query,
+                agent,
                 // The picture cache outlives one opening.
                 visual: std::mem::take(&mut self.visual),
                 stage: std::mem::take(&mut self.stage),
@@ -503,12 +599,17 @@ impl PaletteUi {
         let [vw, vh] = ui.main_viewport().work_size();
         let [vx, vy] = ui.main_viewport().work_pos();
         // Short forms need only their title, the arguments and the action row.
-        let height = self.form.as_ref().map_or(PANEL_H, |inputs| {
+        let width = PANEL_W.min(vw * 0.92);
+        let height = if let Some(text) = self.sent.as_deref() {
+            sending_height(ui, width, text, app.chat_sent.as_ref(), &app.chat_link)
+        } else {
+            self.form.as_ref().map_or(PANEL_H, |inputs| {
             let space = theme::Density::Comfortable.space();
             let row = space.control_h + ui.text_line_height() + 2.0 * space.item_spacing[1];
             (row * inputs.len() as f32 + 128.0).min(PANEL_H)
-        });
-        let size = [PANEL_W.min(vw * 0.92), height.min(vh * 0.8)];
+            })
+        };
+        let size = [width, height.min(vh * 0.8)];
         // SAFETY: plain next-window requests on the UI thread, read by the
         // modal begun next (condition 1 is Always).
         unsafe {
@@ -531,6 +632,7 @@ impl PaletteUi {
             return self.close(ui, api);
         }
         app.dialogs.show("command-bar", true);
+        self.link = app.chat_link.clone();
         let io = ui.io();
         let pressed = Pressed {
             escape: ui.is_key_pressed_with_repeat(Key::Escape, false),
@@ -546,6 +648,9 @@ impl PaletteUi {
             Verdict::Close => return self.close(ui, api),
             Verdict::Back => return self.back_to_results(),
             Verdict::Stay => {}
+        }
+        if let Some(text) = self.sent.clone() {
+            return self.sending(ui, app, api, &text);
         }
 
         let width = ui.content_region_avail()[0];
@@ -642,7 +747,8 @@ impl PaletteUi {
             ui.input_text(query_id, &mut self.query)
                 .hint(match self.mode {
                     Mode::Open => "Open a level, project, tag or object…",
-                    Mode::All => crate::theme::SEARCH_SCOPE,
+                    Mode::All if self.agent => "Message the agent, or run a command…",
+                    Mode::All => "Search tags, maps, fields and commands, or ask the agent",
                 })
                 .callback(keys::CaretEnd(&mut self.focus.caret_end))
                 .callback_flags(InputTextCallback::ALWAYS)
@@ -650,8 +756,21 @@ impl PaletteUi {
         };
         self.focus.seen(ui.is_item_active());
         let h = ui.item_rect_size()[1];
-        ui.get_window_draw_list()
-            .add_text([x + 10.0, y + (h - ui.text_line_height()) * 0.5], theme::DIM, icon::SEARCH);
+        let draw = ui.get_window_draw_list();
+        // A long query (a message for the agent) scrolls the field, and its
+        // text would run under the glyph: the glyph's well is painted over it.
+        {
+            use dear_imgui_rs::StyleColor;
+            let face = match (ui.is_item_active(), ui.is_item_hovered()) {
+                (true, _) => StyleColor::FrameBgActive,
+                (_, true) => StyleColor::FrameBgHovered,
+                _ => StyleColor::FrameBg,
+            };
+            for colour in [ui.style_color(StyleColor::PopupBg), ui.style_color(face)] {
+                draw.add_rect([x + 2.0, y + 2.0], [x + 28.0, y + h - 2.0], colour).filled(true).build();
+            }
+        }
+        draw.add_text([x + 10.0, y + (h - ui.text_line_height()) * 0.5], theme::DIM, icon::SEARCH);
         let stale = std::mem::take(&mut self.stale);
         if opening || changed || stale {
             self.error = None;
@@ -669,6 +788,7 @@ impl PaletteUi {
                 }
                 Err(error) => self.error = Some(error.message),
             }
+            self.ask = ask_at(self.mode, &self.query, &self.entries, self.agent);
             self.relayout();
             self.cursor = step(&self.items, 0, 0);
         }
@@ -737,6 +857,7 @@ impl PaletteUi {
     /// entry with arguments opens their form; any other runs.
     fn activate(&mut self, ui: &Ui, app: &mut App, api: &mut Api) {
         match self.items.get(self.cursor).copied() {
+            Some(Item::Ask) => self.send_ask(app),
             Some(Item::More { section, .. }) => {
                 self.expanded.insert(section);
                 self.relayout();
@@ -794,6 +915,8 @@ impl PaletteUi {
         theme::inset_pane(ui, "##palette-preview", [width - list_w - spacing, height], || {
             // Give wrapped actions their actual height, including optional
             // sound and clipboard controls. The preview scrolls below them.
+            // The Ask row's preview reads heading, text, then its verb at the
+            // foot ([`Self::ask_preview`]).
             self.quick = self.actions(ui, app, settled);
             if self.selected().is_some() {
                 ui.separator();
@@ -879,6 +1002,7 @@ impl PaletteUi {
                 }
             }
             Quick::Sound => self.sound.toggle(app),
+            Quick::Ask => self.send_ask(app),
             Quick::Stay => {}
         }
     }
@@ -889,6 +1013,7 @@ impl PaletteUi {
     }
 
     fn list(&mut self, ui: &Ui, open_map: Option<&str>, width: f32, height: f32, reveal: bool) -> bool {
+        let app_link = self.link.clone();
         let words = marks(&self.query);
         let open_map = open_map.map(str::to_owned);
         let mut activated = false;
@@ -906,11 +1031,21 @@ impl PaletteUi {
                 let selected = self.cursor == i;
                 let hit = match item {
                     Item::Header { section, count } => {
-                        header(ui, &self.entries, section, &count_text(count, self.entries.len()));
+                        // The Ask row is one action, not a count of results.
+                        let count = if section == Section::Agent { String::new() } else { count.to_string() };
+                        header(ui, &self.entries, section, &count);
                         false
                     }
                     Item::Entry(e) => entry_row(ui, &self.entries[e], i, selected, &words, open_map.as_deref()),
-                    Item::More { hidden, .. } => more_row(ui, i, selected, hidden),
+                    Item::More { section, hidden } => {
+                        let label = if section == Section::Methods && self.ask == Some(AskAt::First) {
+                            format!("Show {hidden} API methods")
+                        } else {
+                            format!("{hidden} more")
+                        };
+                        more_row(ui, i, selected, &label)
+                    }
+                    Item::Ask => ask_row(ui, i, selected, &self.query, &app_link),
                 };
                 if hit {
                     self.cursor = i;
@@ -923,6 +1058,10 @@ impl PaletteUi {
                     ui.set_scroll_here_y(0.5);
                 }
             }
+            // Under the Ask row the note would read as the agent's.
+            if let Some(note) = cut_note(self.entries.len()).filter(|_| self.ask.is_none()) {
+                ui.text_disabled(note);
+            }
         });
         activated
     }
@@ -933,6 +1072,7 @@ impl PaletteUi {
         ui.separator();
         let command = keys::COMMAND;
         let verb = match self.selected().map(|i| text(&self.entries[i], "kind")) {
+            None if self.on_ask() => "ask the agent",
             Some("command" | "method") => "run",
             Some("object" | "placement" | "field") => "go to",
             None => "show more",
@@ -970,6 +1110,9 @@ impl PaletteUi {
     /// The selected result: type, path, size and users for a tag with its
     /// picture or sound; a level's thumbnail; a command's description.
     fn preview(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, settled: bool) {
+        if self.on_ask() {
+            return self.ask_preview(ui, app);
+        }
         let Some(at) = self.selected() else {
             ui.text_disabled("Select a result to preview it");
             return;
@@ -1119,7 +1262,8 @@ impl PaletteUi {
             return;
         }
         // Commands and the rest: the name, its description, its key.
-        ui.text_colored(theme::DIM, icon::ZAP);
+        let (shape, colour) = row_glyph(kind, id);
+        ui.text_colored(colour, shape);
         ui.same_line();
         ui.text(text(entry, "label"));
         if let Some(word) = kind_word(kind) {
@@ -1130,6 +1274,117 @@ impl PaletteUi {
         if !shortcut.is_empty() {
             ui.spacing();
             theme::key_hint(ui, shortcut, "shortcut");
+        }
+    }
+
+    /// The cursor is on the Ask row.
+    fn on_ask(&self) -> bool {
+        self.items.get(self.cursor) == Some(&Item::Ask)
+    }
+
+    /// The Ask row's Enter: the query to the agent (`App::send_to_agent`),
+    /// the bar then showing how the send goes ([`Self::sending`]).
+    fn send_ask(&mut self, app: &mut App) {
+        let text = self.query.trim().to_owned();
+        if text.is_empty() || ask_off(&self.link).is_some() {
+            return;
+        }
+        app.send_to_agent(&text);
+        self.sent = Some(text);
+        self.error = None;
+    }
+
+    /// The Ask row's action row: its one verb.
+    fn ask_actions(&mut self, ui: &Ui) -> Option<Quick> {
+        let mut quick = None;
+        let off = ask_off(&self.link);
+        controls::action_group(ui, |row| {
+            if row.primary_action_off("Send to agent", "palette-ask", off) {
+                quick = Some(Quick::Ask);
+            }
+        });
+        quick
+    }
+
+    /// The Ask row's preview: the heading, the text, where it goes and
+    /// where the reply shows, what stands in its way, and its verb at the foot.
+    fn ask_preview(&mut self, ui: &Ui, app: &App) {
+        ui.text_colored(theme::ACCENT, icon::SPARKLES);
+        ui.same_line();
+        ui.text("Ask the agent");
+        ui.spacing();
+        ui.text_wrapped(self.query.trim());
+        ui.spacing();
+        dim_wrapped(ui, &destination(app.chat_session()));
+        if let Some((tone, note)) = ask_note(&self.link) {
+            let _color = ui.push_style_color(dear_imgui_rs::StyleColor::Text, tone);
+            ui.text_wrapped(note);
+        }
+        if !self.entries.is_empty() {
+            ui.spacing();
+            dim_wrapped(ui, match self.ask {
+                Some(AskAt::First) => "The results below it run as they always do: pick one to run it instead.",
+                _ => "Enter runs the first result, which names the text: pick this row to send it instead.",
+            });
+        }
+        ui.spacing();
+        self.quick = self.ask_actions(ui);
+    }
+
+    /// The bar after the Ask row sent `text`: how the send goes, where the
+    /// reply opens, and the way there. It closes itself once Rush takes the
+    /// message, the Agent panel open beneath it.
+    fn sending(&mut self, ui: &Ui, app: &mut App, api: &mut Api, text: &str) {
+        let sent = app.chat_sent.as_ref().filter(|s| s.text == text);
+        if sent.is_some_and(|s| s.state == SendState::Sent) {
+            return self.close(ui, api);
+        }
+        crate::perf::keep_drawing("command bar sending");
+        let (tone, line) = send_line(sent, &self.link);
+        let width = ui.content_region_avail()[0];
+        let head = match tone {
+            Tone::Failed => "Not sent to the agent",
+            Tone::Waiting => "Waiting to send to the agent",
+            Tone::Busy => "Sending to the agent",
+        };
+        ui.align_text_to_frame_padding();
+        ui.text_colored(if tone == Tone::Failed { theme::ERROR } else { theme::ACCENT }, icon::SPARKLES);
+        ui.same_line();
+        ui.text(head);
+        ui.same_line_with_pos(width - theme::control_h());
+        if theme::icon_button(ui, icon::CLOSE, "palette-close", "Close (Esc): the message still goes", false) {
+            return self.close(ui, api);
+        }
+        ui.separator();
+        dim_wrapped(ui, &format!("\u{201c}{}\u{201d}", clip(text, QUOTE_BYTES)));
+        ui.spacing();
+        match tone {
+            Tone::Busy => crate::ui::states::loading_step(ui, &line),
+            Tone::Waiting => {
+                let _color = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::WARN);
+                ui.text_wrapped(&line);
+            }
+            Tone::Failed => {
+                let _color = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::ERROR);
+                ui.text_wrapped(&line);
+            }
+        }
+        // A failed send's line says where to try again instead.
+        if tone != Tone::Failed {
+            dim_wrapped(ui, REPLY_LINE);
+        }
+        ui.spacing();
+        let mut open = false;
+        let mut close = false;
+        controls::action_group(ui, |row| {
+            open = row.primary_action_off("Open Agent panel", "palette-agent", None);
+            close = row.action_off("Close", "palette-done", None);
+        });
+        if open {
+            app.command_panel = Some("chat".to_owned());
+        }
+        if open || close {
+            self.close(ui, api);
         }
     }
 
@@ -1245,18 +1500,7 @@ fn entry_row(
 ) -> bool {
     let kind = text(entry, "kind");
     let tag = tag_parts(text(entry, "id"));
-    let (glyph, glyph_colour) = match (kind, &tag) {
-        (_, Some((_, group, _))) => theme::type_glyph::tag(*group),
-        ("level" | "map", _) => theme::type_glyph::tag(FourCC(*b"scnr")),
-        ("field", _) => (icon::SLIDERS, theme::DIM),
-        ("placement" | "object", _) => (icon::CROSSHAIR, theme::DIM),
-        ("scope" | "panel" | "tab", _) => (icon::LAYERS, theme::DIM),
-        ("package", _) => (icon::PACKAGE, theme::DIM),
-        ("voice", _) => (icon::SOUND, theme::DIM),
-        ("project", _) => (icon::FOLDER, theme::DIM),
-        ("command" | "method", _) => (icon::ZAP, theme::DIM),
-        _ => (icon::FILE, theme::DIM),
-    };
+    let (glyph, glyph_colour) = row_glyph(kind, text(entry, "id"));
     let [x, y] = ui.cursor_screen_pos();
     let right = x + ui.content_region_avail_width();
     let height = theme::row_h();
@@ -1286,7 +1530,7 @@ fn entry_row(
         draw.add_text([kind_x, ty], theme::DIM, &kind_text);
         let value = text(field, "value");
         let value_max = span * 0.32;
-        let value_w = ui.calc_text_size(&fit_text(ui, value, value_max))[0];
+        let value_w = ui.calc_text_size(fit_text(ui, value, value_max))[0];
         let value_x = kind_x - 12.0 - value_w;
         marked(ui, &draw, value_x, ty, value, words, color, value_max);
         let crumbs: Vec<&str> = field["crumbs"]
@@ -1331,8 +1575,8 @@ fn entry_row(
     clicked
 }
 
-/// A capped section's `N more` row.
-fn more_row(ui: &Ui, i: usize, selected: bool, hidden: usize) -> bool {
+/// A capped section's `N more` row (or `Show N API methods`).
+fn more_row(ui: &Ui, i: usize, selected: bool, label: &str) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let height = theme::row_h();
     let clicked = controls::ListRow::new(&format!("##palette-more-{i}"), selected)
@@ -1341,8 +1585,121 @@ fn more_row(ui: &Ui, i: usize, selected: bool, hidden: usize) -> bool {
     if ui.is_item_visible() {
         let ty = y + ((height - ui.text_line_height()) * 0.5).round();
         ui.get_window_draw_list()
-            .add_text([x + theme::space().window_padding[0] + 20.0, ty], theme::DIM, format!("{hidden} more"));
+            .add_text([x + theme::space().window_padding[0] + 20.0, ty], theme::DIM, label);
     }
+    clicked
+}
+
+/// How much of a long message the sending card quotes.
+const QUOTE_BYTES: usize = 280;
+
+/// `text` cut to at most `max` bytes at a character boundary, `…` after.
+fn clip(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_owned();
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\u{2026}", text[..end].trim_end())
+}
+
+/// Why the Ask row cannot send now: the session waits on the owner.
+fn ask_off(link: &ChatLink) -> Option<&'static str> {
+    (*link == ChatLink::NeedsYou).then_some("Answer the agent's pending question in Rush view first")
+}
+
+/// Where the Ask row's text goes and where its reply shows.
+fn destination(session: Option<&str>) -> String {
+    match session {
+        Some(id) => format!(
+            "Goes to the agent session {} in the Agent panel, where the reply opens.",
+            crate::app::chat_session::short_id(id)
+        ),
+        None => "Starts a new agent session in the Agent panel, where the reply opens.".to_owned(),
+    }
+}
+
+/// What stands between the Ask row and a sent message, in its colour.
+fn ask_note(link: &ChatLink) -> Option<([f32; 4], String)> {
+    Some(match link {
+        ChatLink::SignedOut => (theme::WARN, "Not signed in: the Agent panel asks you to sign in to Claude or Codex in Rush, and the message waits until then.".to_owned()),
+        ChatLink::NoRush(_) => (theme::WARN, "Rush is not installed: the Agent panel says how to get it, and the message waits.".to_owned()),
+        ChatLink::Failed(why) => (theme::WARN, format!("The Agent panel stopped on an error ({}): the message waits for its Try again.", clip(why, 120))),
+        ChatLink::NeedsYou => (theme::WARN, "The agent waits on a question or an approval: answer it in Rush view first.".to_owned()),
+        ChatLink::Unknown | ChatLink::Checking | ChatLink::Ready => return None,
+    })
+}
+
+/// How a sent message stands, as the sending card says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tone {
+    Busy,
+    /// Held until the owner acts (a sign-in, an install).
+    Waiting,
+    Failed,
+}
+
+/// The sending card's line for the message (`sent`, the last sent) and
+/// the Chat's `link`.
+fn send_line(sent: Option<&crate::app::chat_session::ChatSend>, link: &ChatLink) -> (Tone, String) {
+    let short = sent.map(|s| crate::app::chat_session::short_id(&s.session)).unwrap_or_default();
+    match sent.map(|s| &s.state) {
+        Some(SendState::Failed(why)) => (
+            Tone::Failed,
+            format!("Rush did not take it: {}. The message is kept: Try again in the Agent panel sends it.", clip(why.trim(), 200)),
+        ),
+        Some(SendState::Sending) => (Tone::Busy, format!("Sending to session {short}")),
+        _ => match link {
+            ChatLink::SignedOut => (Tone::Waiting, "Waiting for a sign-in: sign in to Claude or Codex in the Agent panel and it goes.".to_owned()),
+            ChatLink::NoRush(_) => (Tone::Waiting, "Rush is not installed: the Agent panel says how to get it. The message waits.".to_owned()),
+            ChatLink::Failed(why) => (Tone::Failed, format!("The Agent panel stopped on an error: {}. The message waits for its Try again.", clip(why.trim(), 200))),
+            ChatLink::Ready | ChatLink::NeedsYou => (Tone::Busy, format!("Sending to session {short}")),
+            ChatLink::Unknown | ChatLink::Checking => (Tone::Busy, format!("Starting agent session {short}")),
+        },
+    }
+}
+
+/// The sending card's height at `width`: its head, the quote, the
+/// state's line, where the reply opens and the buttons, each as wrapped.
+fn sending_height(ui: &Ui, width: f32, text: &str, sent: Option<&crate::app::chat_session::ChatSend>, link: &ChatLink) -> f32 {
+    let space = theme::space();
+    let inner = (width - 2.0 * space.window_padding[0]).max(1.0);
+    let wrapped = |s: &str| ui.calc_text_size_with_opts(s, false, inner)[1];
+    let (tone, line) = send_line(sent.filter(|s| s.text == text), link);
+    let state = wrapped(&line).max(theme::control_h());
+    let reply = if tone == Tone::Failed { 0.0 } else { wrapped(REPLY_LINE) };
+    let quote = wrapped(&format!("\u{201c}{}\u{201d}", clip(text, QUOTE_BYTES)));
+    let gap = space.item_spacing[1];
+    2.0 * space.window_padding[1] + 2.0 * theme::control_h() + quote + state + reply + 8.0 * gap + 16.0
+}
+
+/// The Ask row: the agent's glyph, **Ask the agent**, the query dim after
+/// it, and an `Agent` chip at the right (`Needs you` while it waits).
+fn ask_row(ui: &Ui, i: usize, selected: bool, query: &str, link: &ChatLink) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    let right = x + ui.content_region_avail_width();
+    let height = theme::row_h();
+    let clicked = controls::ListRow::new(&format!("##palette-ask-{i}"), selected)
+        .keep_open()
+        .double_click()
+        .draw(ui);
+    if !ui.is_item_visible() {
+        return clicked;
+    }
+    let off = ask_off(link).is_some();
+    let ty = y + ((height - ui.text_line_height()) * 0.5).round();
+    let draw = ui.get_window_draw_list();
+    let pad = theme::space().window_padding[0];
+    draw.add_text([x + pad, ty], if off { theme::DIM } else { theme::ACCENT }, icon::SPARKLES);
+    let left = x + pad + 20.0;
+    let (chip, ink) = if off { ("Needs you", theme::WARN) } else { ("Agent", theme::DIM) };
+    let limit = chip_at(ui, &draw, right - pad, y, height, chip, theme::INPUT, ink) - 8.0;
+    let label = "Ask the agent";
+    let cx = marked(ui, &draw, left, ty, label, &[], if off { theme::DIM } else { theme::TEXT }, limit - left);
+    let line = query.trim().lines().next().unwrap_or("");
+    marked(ui, &draw, cx + 12.0, ty, &format!("\u{201c}{line}\u{201d}"), &[], theme::DIM, limit - cx - 24.0);
     clicked
 }
 
@@ -1464,9 +1821,19 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_answer_counts_as_at_least_that_many() {
-        assert_eq!(count_text(5, 12), "5");
-        assert_eq!(count_text(5, LIMIT), "5+");
+    fn a_recent_document_keeps_its_type_glyph() {
+        let scnr = theme::type_glyph::tag(FourCC(*b"scnr"));
+        assert_eq!(row_glyph("recent", "recent:map:Ascension"), scnr);
+        assert_eq!(row_glyph("level", "level:h2:ascension"), scnr);
+        let vehi = theme::type_glyph::tag(FourCC(*b"vehi"));
+        assert_eq!(row_glyph("recent", "recent:vehi:objects\\vehicles\\banshee\\banshee:banshee"), vehi);
+        assert_eq!(row_glyph("recent", "recent:playlists:Playlists").0, icon::FILE);
+    }
+
+    #[test]
+    fn a_cut_answer_says_so_once_under_the_list() {
+        assert_eq!(cut_note(12), None);
+        assert!(cut_note(LIMIT).is_some_and(|n| n.contains(&LIMIT.to_string())));
     }
 
     #[test]
@@ -1496,7 +1863,7 @@ mod tests {
         kinds.extend(std::iter::repeat_n("field", 10));
         kinds.push("command");
         let entries = rows(&kinds);
-        let items = layout(&entries, &HashSet::new());
+        let items = layout(&entries, &HashSet::new(), None);
         assert_eq!(items[0], Item::Header { section: Section::Fields, count: 10 });
         assert_eq!(items[1], Item::Entry(2));
         assert_eq!(items[1 + FIELD_CAP], Item::More { section: Section::Fields, hidden: 2 });
@@ -1505,18 +1872,75 @@ mod tests {
         assert_eq!(items[3 + FIELD_CAP..5 + FIELD_CAP], [Item::Entry(0), Item::Entry(12)]);
         assert_eq!(items[5 + FIELD_CAP], Item::Header { section: Section::Tags, count: 1 });
         // Expanded, the fields are whole.
-        let open = layout(&entries, &HashSet::from([Section::Fields]));
+        let open = layout(&entries, &HashSet::from([Section::Fields]), None);
         assert!(!open.iter().any(|i| matches!(i, Item::More { .. })));
         assert_eq!(open.len(), items.len() + 1);
         // A section alone is never capped.
-        let alone = layout(&rows(&["tag"; 30]), &HashSet::new());
+        let alone = layout(&rows(&["tag"; 30]), &HashSet::new(), None);
         assert_eq!(alone.len(), 31);
+    }
+
+    #[test]
+    fn the_ask_row_comes_first_unless_the_first_row_names_the_text() {
+        let redo = vec![json!({"id": "menu:redo", "kind": "command", "label": "Redo", "detail": "Make the grunts redo the last edit"})];
+        // A sentence nothing names goes to the agent: its row first.
+        assert_eq!(ask_at(Mode::All, "make the grunts more aggressive", &[], false), Some(AskAt::First));
+        assert_eq!(ask_at(Mode::All, "make the grunts redo", &redo, false), Some(AskAt::First), "a description is prose");
+        // A row that names the text runs; the Ask row waits under the results.
+        assert_eq!(ask_at(Mode::All, "redo", &redo, false), Some(AskAt::Last));
+        // From the Agent panel it comes first anyway; never in Go to or for nothing typed.
+        assert_eq!(ask_at(Mode::All, "redo", &redo, true), Some(AskAt::First));
+        assert_eq!(ask_at(Mode::Open, "make it red", &[], false), None);
+        assert_eq!(ask_at(Mode::All, "   ", &[], true), None);
+        let first = layout(&redo, &HashSet::new(), Some(AskAt::First));
+        assert_eq!(first[..2], [Item::Header { section: Section::Agent, count: 1 }, Item::Ask]);
+        assert_eq!(first[step(&first, 0, 0)], Item::Ask, "Enter sends");
+        let last = layout(&redo, &HashSet::new(), Some(AskAt::Last));
+        assert_eq!(last.last(), Some(&Item::Ask));
+        assert_eq!(last[step(&last, 0, 0)], Item::Entry(0), "Enter runs Redo");
+        // The Ask row's header leaves a section alone whole.
+        let tags = rows(&["tag"; 30]);
+        assert_eq!(layout(&tags, &HashSet::new(), Some(AskAt::First)).len(), 33);
+        // With the Ask row first, the API's methods wait behind one row;
+        // after the results they list as a capped section.
+        let methods = rows(&["method"; 12]);
+        let first = layout(&methods, &HashSet::new(), Some(AskAt::First));
+        assert_eq!(first[2..], [Item::More { section: Section::Methods, hidden: 12 }]);
+        let shown = layout(&methods, &HashSet::from([Section::Methods]), Some(AskAt::First));
+        assert_eq!(shown.len(), 2 + 1 + 12);
+        let last = layout(&methods, &HashSet::new(), Some(AskAt::Last));
+        assert_eq!(last[0], Item::Header { section: Section::Methods, count: 12 });
+    }
+
+    #[test]
+    fn the_sending_card_says_where_the_message_stands() {
+        use crate::app::chat_session::ChatSend;
+        let id = "0f1e2d3c-4b5a-4697-8877-665544332211";
+        let sent = |state| ChatSend { text: "hi".into(), session: id.into(), state };
+        let queued = sent(SendState::Queued);
+        let (tone, line) = send_line(Some(&queued), &ChatLink::Checking);
+        assert_eq!((tone, line.as_str()), (Tone::Busy, "Starting agent session 0f1e2d3c"));
+        assert_eq!(send_line(Some(&queued), &ChatLink::SignedOut).0, Tone::Waiting);
+        assert_eq!(send_line(Some(&queued), &ChatLink::NoRush("none".into())).0, Tone::Waiting);
+        assert_eq!(send_line(Some(&queued), &ChatLink::Failed("boom".into())).0, Tone::Failed);
+        let (tone, line) = send_line(Some(&sent(SendState::Sending)), &ChatLink::Ready);
+        assert_eq!((tone, line.as_str()), (Tone::Busy, "Sending to session 0f1e2d3c"));
+        let (tone, line) = send_line(Some(&sent(SendState::Failed("no such session".into()))), &ChatLink::Ready);
+        assert_eq!(tone, Tone::Failed);
+        assert!(line.contains("no such session") && line.contains("Try again"), "{line}");
+        // The row is off only while the agent waits on the owner.
+        assert!(ask_off(&ChatLink::NeedsYou).is_some());
+        assert!(ask_off(&ChatLink::SignedOut).is_none());
+        assert_eq!(clip("abcdef", 3), "abc\u{2026}");
+        assert_eq!(clip("ab", 3), "ab");
+        assert!(destination(None).starts_with("Starts a new agent session"));
+        assert!(destination(Some(id)).contains("0f1e2d3c"));
     }
 
     #[test]
     fn keys_skip_headers_and_tab_jumps_sections() {
         let entries = rows(&["field", "field", "command", "command", "tag"]);
-        let items = layout(&entries, &HashSet::new());
+        let items = layout(&entries, &HashSet::new(), None);
         // Header, 2 fields, header, 2 commands, header, 1 tag.
         let first = step(&items, 0, 0);
         assert_eq!(first, 1);

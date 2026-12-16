@@ -96,7 +96,5 @@ mod teams;
 mod tunnel;
 #[path = "usage.rs"]
 mod usage;
-#[path = "variants.rs"]
-mod variants;
 
 include!("../../../../scripts/it_guard.rs");

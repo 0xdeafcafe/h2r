@@ -23,6 +23,15 @@ the game, **D** assumed here.
 
 ## Code
 
+Studio opens HUD maps through the scenario tool's source resolver. A loose
+inspection map or generated package keeps its local data and save path,
+with shared caches supplied by the open source or the configured Halo 2
+fallback. HUD sessions look for fonts beside the local map first, then in
+the shared-cache source's fonts folder or disc image.
+Opening a Halo 2 disc or shared-map folder retains it as the fallback when
+a loose derived map replaces the visible source, including the startup
+`--disc` followed by `source.open` flow.
+
 - `crates/tools/hud-edit` (no UI):
   - `layout`: the `nhdt` root (`+0x08` bitmap widgets, `0x64` each;
     `+0x10` text widgets, `0x54` each; E `0x13a532`) and every widget

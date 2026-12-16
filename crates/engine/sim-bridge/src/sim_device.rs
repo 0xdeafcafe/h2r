@@ -1,6 +1,5 @@
 //! The device update `106790` as typed Rust over typed guest callouts
-//! (docs/engine/sim-objects/object-update.md, "Typed guest callouts"), replacing the
-//! register-level body that was `engine::sim_objects::device`.
+//! (docs/engine/sim-objects/object-update.md, "Typed guest callouts").
 //!
 //! The kernel is `sim_objects::device::update`, `async` over
 //! [`DeviceHost`]. [`DeviceCalls`] is the live host: it reads the body, the
@@ -146,7 +145,7 @@ impl DeviceCalls {
                     .ebx(trigger)
                     .edx(object)
                     .args([object, NONE, 1.0f32.to_bits()]);
-                call(&self.cx, "device trigger sound 189060", g).await.eax
+                call(&self.cx, "device trigger sound 189060", g.reserve(depth)).await.eax
             }
             device::TriggerKind::Nothing => body,
         }
@@ -360,7 +359,7 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 4))
 }
 
-/// The points whose register-level bodies this replaces.
+/// The points this replaces.
 pub const REPLACED: [&points::Point; 1] = [&points::DEVICE_UPDATE];
 
 /// The guest functions the entry calls out to, and the callback it hands
@@ -378,8 +377,14 @@ pub const GUEST_CALLS: &[u32] = &[
     MACHINE_WAKE_PATH,
 ];
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[GUEST_CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(GUEST_CALLS);
     b.raw().implement_async(&points::DEVICE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update_entry(cx)) }).replaces_guest();
 }
 

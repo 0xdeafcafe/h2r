@@ -1,4 +1,4 @@
-//! h2-editor: the editor suite on Dear ImGui (docking branch, through
+//! h2studio: the editor suite on Dear ImGui (docking branch, through
 //! `dear-imgui-rs`), rendered with wgpu and windowed with winit, over the
 //! UI-free crates (`editor-core`, `scenario-edit`'s `Session`, `variants`,
 //! `hopper-edit`).
@@ -25,23 +25,36 @@
 //! - [`perf`]: frame timing (`studio.perf`, View > Performance) and when
 //!   the window redraws.
 //! - [`api`]: the agent API: every edit as a JSON method on a local
-//!   socket, answered by the window or by `h2-editor --serve`
+//!   socket, answered by the window or by `h2studio --serve`
 //!   (docs/apps/studio/agent-api/agent-api.md).
 //! - [`web`] (feature `web`): Studio in the browser, the shell, tag tree
 //!   and tag fields over a map the page hands in (docs/apps/studio-web/web-editor.md).
 //!
 //! The modules above `theme` and `web` are the `native` feature (on by
-//! default): `h2-editor` and everything it reaches. The web build is
+//! default): `h2studio` and everything it reaches. The web build is
 //! `--no-default-features --features web` through `crates/apps/studio-web`.
 //!
 //! Nothing here contains game data: maps come from the user's own disc.
 
-// The tag definitions for this crate's tests (`tags::defs::install`).
-#[cfg(test)]
+// The tag definitions for this crate's tests (`tags::defs::install`), and
+// the games as the window registers them (`boot::register_level_build`):
+// what a tag path, a search word or an import tab names is the registry's.
+#[cfg(all(test, feature = "native"))]
+fn install_for_tests(files: tags::defs::Files) {
+    tags::defs::install(files);
+    boot::register_level_build();
+}
+#[cfg(all(test, feature = "native"))]
+tag_defs_data::install_for_tests!(crate::install_for_tests);
+#[cfg(all(test, not(feature = "native")))]
 tag_defs_data::install_for_tests!();
+
+pub mod brand;
 
 #[cfg(feature = "native")]
 pub mod ai;
+#[cfg(feature = "native")]
+pub mod director;
 #[cfg(feature = "native")]
 pub mod api;
 #[cfg(feature = "native")]
@@ -52,6 +65,8 @@ pub mod camera;
 pub mod concepts;
 #[cfg(feature = "native")]
 pub mod device_build;
+#[cfg(feature = "native")]
+pub mod device_discovery;
 #[cfg(feature = "native")]
 pub mod look;
 #[cfg(feature = "native")]
@@ -66,6 +81,7 @@ pub mod asset_maker;
 pub mod codex_link;
 #[cfg(feature = "native")]
 pub mod imagegen;
+pub mod imgui_errors;
 #[cfg(feature = "native")]
 pub mod perf;
 #[cfg(feature = "native")]
@@ -126,8 +142,12 @@ pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
     // the web build passes `None` and starts from its default layout.
     #[cfg(not(target_arch = "wasm32"))]
     {
-        if let Some(path) = ini {
-            let _ = ctx.load_ini_settings_from_disk(path);
+        if let Some(text) = ini.and_then(|path| std::fs::read_to_string(path).ok()) {
+            // Native windows are anchored; the web shell retains its docked
+            // layout (docs/apps/studio/design-standards.md, "Views are anchored").
+            #[cfg(feature = "native")]
+            let text = ui::controls::anchored::without_window_places(&text);
+            ctx.load_ini_settings(&text);
         }
     }
     #[cfg(target_arch = "wasm32")]
@@ -136,13 +156,14 @@ pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
     let mut flags = io.config_flags();
     flags.insert(ConfigFlags::DOCKING_ENABLE);
     io.set_config_flags(flags);
+    install_clipboard(&mut ctx);
     settle(&mut ctx);
     let fonts = theme::load_fonts(&mut ctx);
     theme::apply(ctx.style_mut());
     (ctx, fonts)
 }
 
-/// The Game window's own context (`h2-editor`'s `GameWin`,
+/// The Game window's own context (`h2studio`'s `GameWin`,
 /// docs/apps/studio/game-view.md, "Pop out"), set up the studio's way but
 /// apart from the window's: no saved layout, the body font only
 /// ([`theme::load_body_font`]: the window's font ids belong to its own
@@ -150,18 +171,38 @@ pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
 pub fn game_window_context(ctx: &mut Context) {
     ctx.set_ini_filename(None::<std::path::PathBuf>)
         .expect("no ini path");
+    install_clipboard(ctx);
     settle(ctx);
     theme::load_body_font(ctx);
     theme::apply(ctx.style_mut());
 }
 
+/// The system clipboard behind every copy button: without a platform
+/// backend Dear ImGui keeps copied text in its own buffer, so the toast says
+/// "Copied" and the pasteboard never changes. Left as ImGui's default when
+/// the desktop clipboard cannot be opened (and in the browser build).
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+fn install_clipboard(ctx: &mut Context) {
+    match dear_imgui_rs::SystemClipboard::new() {
+        Ok(clipboard) => ctx.set_clipboard_backend(clipboard),
+        Err(err) => eprintln!("studio: no system clipboard: {err}"),
+    }
+}
+
+#[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+fn install_clipboard(_ctx: &mut Context) {}
+
 /// What every Studio context shares: windows move by their title bars only
 /// (so dragging in a picture never drags the window), and no ID-conflict
 /// highlight for players: the headless frames' gate
 /// (`Headless::id_conflicts`, `ui::controls::check_id_conflicts`) fails a
-/// duplicate ID instead.
+/// duplicate ID instead. Dear ImGui's recoverable errors are recovered and
+/// kept, never asserted (an assert once aborted the whole app from
+/// `ImGui::End()` under `dock_panel`) nor shown in ImGui's tooltip
+/// ([`imgui_errors`]).
 fn settle(ctx: &mut Context) {
     let io = ctx.io_mut();
     io.set_config_windows_move_from_title_bar_only(true);
     io.set_config_debug_highlight_id_conflicts(false);
+    imgui_errors::install(io);
 }

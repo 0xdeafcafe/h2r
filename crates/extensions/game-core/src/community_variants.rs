@@ -1,5 +1,6 @@
 //! Community game variants: classics the Halo 2 community played in custom
-//! games (Zombies, SWAT, Jousting, Hide and Seek and so on), added to the
+//! games (Zombies, SWAT, Jousting, Hide and Seek and so on; SWAT, Duel and
+//! Tower of Power presets of Slayer), added to the
 //! game's own list of built-in variants and marked with the "two players"
 //! icon (U+E006) where the retail ones carry the padlock (U+E008).
 //!
@@ -20,9 +21,9 @@
 //! 4. maps our description numbers to those ids where the variant list asks
 //!    `0x19fd00` for a description.
 //!
-//! Each entry is built from a script in `rules::builtin::LISTED`
+//! Each entry is built from a script or a preset in `rules::builtin::LISTED`
 //! ([`Listed`]): its name, game type, `about` and `list` row, and the
-//! record `variants::portable::record_for` makes of it. The entry carries
+//! record `variants::game_type::entry` makes of it. The entry carries
 //! the record's value of every setting the editor offers
 //! (`crate::game_variants::inject::pairs`, the store's rule); a script
 //! with a value the editor does not offer is left out by name. Retail
@@ -104,10 +105,11 @@ pub enum Row {
     PartyGames,
     Firefight,
     Siege,
+    Incursion,
 }
 
 impl Row {
-    pub const ALL: [Row; 3] = [Row::PartyGames, Row::Firefight, Row::Siege];
+    pub const ALL: [Row; 4] = [Row::PartyGames, Row::Firefight, Row::Siege, Row::Incursion];
 
     /// The custom row of this script type. Retail types use the existing rows.
     pub fn of_type(ty: Type) -> Option<Row> {
@@ -119,6 +121,7 @@ impl Row {
             Row::PartyGames => Type::Party,
             Row::Firefight => Type::Firefight,
             Row::Siege => Type::Siege,
+            Row::Incursion => Type::Incursion,
         }
     }
 
@@ -128,6 +131,7 @@ impl Row {
             Row::PartyGames => 1,
             Row::Firefight => 2,
             Row::Siege => 3,
+            Row::Incursion => 4,
         }
     }
 
@@ -147,6 +151,7 @@ impl Row {
             Row::PartyGames => "PARTY GAMES",
             Row::Firefight => "FIREFIGHT",
             Row::Siege => "SIEGE",
+            Row::Incursion => "INCURSION",
         }
     }
 
@@ -154,6 +159,7 @@ impl Row {
         match self {
             Row::Firefight => "Fight waves of AI enemies.",
             Row::Siege => "Capture the sites and break through the defenders' line.",
+            Row::Incursion => "Solo expedition. The Director generates its own map as you explore.",
             Row::PartyGames => {
                 "Zombies, jousting, superbounce practice: the party games and tricks the community made up for custom games."
             }
@@ -165,6 +171,7 @@ impl Row {
             Row::PartyGames => 0x7d,
             Row::Firefight => 0x74,
             Row::Siege => 0x77,
+            Row::Incursion => 0x7a,
         }
     }
     pub fn label_id(self) -> u32 {
@@ -199,9 +206,9 @@ impl Row {
 /// (docs/formats/variants/rules-variants.md, "Built-in list entries").
 #[derive(Clone, Debug)]
 pub struct Listed {
-    /// `header.name`.
+    /// `header.name`, or the preset's name.
     pub name: String,
-    /// `header.about`: the entry's description.
+    /// `header.about`, or the preset's `about`: the entry's description.
     pub about: String,
     /// The retail loader template's index in `GameType::ALL`. A script-index
     /// record loads through the Slayer template.
@@ -209,24 +216,23 @@ pub struct Listed {
     /// The category selected by the script, independent of its loader template.
     pub game_type: Type,
     /// The record of the script (`variants::portable::record_for`, the
-    /// default options): its settings, and the `hx` block that names it.
+    /// default options) or of the preset (`record_for_preset`): its
+    /// settings, and the `hx` block that names the script.
     pub record: GameVariant,
 }
 
 impl Listed {
-    fn of(source: &str) -> Result<Listed, String> {
-        let ir = ::rules::compile(source).map_err(|e| format!("its script does not compile: {e}"))?;
-        let record = variants::portable::record_for(&ir, &[])
-            .map_err(|e| format!("its script makes no record: {e}"))?;
-        let ty = record.game_type();
+    fn of(script: &::rules::builtin::Script) -> Result<Listed, String> {
+        let e = variants::game_type::entry(&script.source, script.preset.as_deref())?;
+        let ty = e.record.game_type();
         let list_type = goof_type(ty)
             .ok_or_else(|| format!("engine {} has no list type", ty.engine()))?;
         Ok(Listed {
-            name: ir.header.name.clone(),
-            about: ir.header.about.clone(),
+            name: e.name,
+            about: e.about,
             list_type,
-            game_type: ir.header.game_type,
-            record,
+            game_type: e.ir.header.game_type,
+            record: e.record,
         })
     }
 
@@ -312,6 +318,12 @@ pub fn scripts() -> &'static [::rules::builtin::Script] {
     })
 }
 
+/// The game variant record that plays the built-in wave set `wave`: what
+/// its list entry carries (`game.load` starts a Firefight match with it).
+pub fn firefight_record(wave: &::firefight::builtin::Variant) -> Result<GameVariant, String> {
+    GameVariant::firefight(&wave.def.name, wave.def.teams, wave.prefix).map_err(|e| e.to_string())
+}
+
 /// Every listed script, by its index in [`scripts`]: the entry's parts, or
 /// why it has none (named in the log at each load).
 pub fn listed() -> &'static [Result<Listed, String>] {
@@ -319,8 +331,7 @@ pub fn listed() -> &'static [Result<Listed, String>] {
     LISTED.get_or_init(|| {
         let waves = ::firefight::builtin::variants().iter().map(|wave| {
             let def = &wave.def;
-            let record = GameVariant::firefight(&def.name, def.teams, wave.prefix)
-                .map_err(|e| e.to_string())?;
+            let record = firefight_record(wave)?;
             Ok(Listed {
                 about: format!("Fight the {} wave set.", def.name),
                 name: def.name.clone(),
@@ -344,7 +355,7 @@ pub fn listed() -> &'static [Result<Listed, String>] {
                 record,
             })
         });
-        scripts().iter().map(|b| Listed::of(&b.source)).chain(waves).chain(own).collect()
+        scripts().iter().map(Listed::of).chain(waves).chain(own).collect()
     })
 }
 
@@ -790,6 +801,133 @@ pub fn finish_record(
     raw[ext::AT..ext::AT + ext::LEN].copy_from_slice(block);
 }
 
+// ---- after sign-in: the store's new variants appended in place ----
+
+/// The `goof` tag the last load extended, for [`plan_append`]; 0 before
+/// the first load.
+static LOADED_GOOF: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The page an append is staged in: the new entries' pairs from its start,
+/// then their entries, then the stand-in `goof` header the loader reads
+/// (docs/formats/variants/community-gametypes.md, "After sign-in"). Each
+/// append writes it afresh: the loader reads it only while it runs.
+pub const APPEND_BASE: u32 = 0xa0fd_c000;
+pub const APPEND_SIZE: u32 = 0x4000;
+/// The `goof` header the loader reads: up to the built-ins' address at
+/// `+0x2c` (its names' `unic` reference at `+0x20`).
+const GOOF_HEAD: u32 = 0x30;
+
+/// An append [`plan_append`] staged: the stand-in `goof` to hand the
+/// loader, and the listing to commit once it has run.
+pub struct Append {
+    pub goof: u32,
+    pub entries: usize,
+    pub listed: Vec<crate::game_variants::inject::Listed>,
+    pub lines: Vec<String>,
+}
+
+/// Stages the store's variants that the last load did not list, to file
+/// them as built-ins now: their pairs and entries in [`APPEND_BASE`], and
+/// a copy of the loaded `goof` header whose built-ins are just them.
+/// `merged_at` is where the load put the merged block.
+/// `None` when there is nothing to add, no load has extended `goof` (its
+/// built-ins are not our merged block), the content list is full, or a
+/// read or write fails.
+pub fn plan_append<M: Mem>(
+    m: &mut M,
+    goof: u32,
+    merged_at: u32,
+    store: &crate::game_variants::store::Store,
+    offered: &HashMap<u32, Vec<i32>>,
+) -> Option<Append> {
+    if goof == 0 || m.u32(goof + GOOF_BUILTINS + 4)? != merged_at {
+        return None;
+    }
+    let list = m.u32(crate::tweakers::BUILTIN_LIST)?;
+    if list == 0 {
+        return None;
+    }
+    let room = MAX_BUILTINS.saturating_sub(m.u32(list)?) as usize;
+    let (entries, listed, lines) = crate::game_variants::inject::more_entries(store, offered, room);
+    if entries.is_empty() {
+        return None;
+    }
+    let mut at = APPEND_BASE;
+    let mut block = Vec::new();
+    for e in &entries {
+        let pairs: Vec<u8> = e
+            .pairs
+            .iter()
+            .flat_map(|(s, v)| s.to_le_bytes().into_iter().chain(v.to_le_bytes()))
+            .collect();
+        block.extend_from_slice(&e.encode(at));
+        if !m.wr(at, &pairs) {
+            return None;
+        }
+        at += pairs.len() as u32;
+    }
+    let block_at = at;
+    let head_at = (block_at + block.len() as u32 + 0xf) & !0xf;
+    if head_at + GOOF_HEAD > APPEND_BASE + APPEND_SIZE {
+        return None;
+    }
+    let mut head = [0; GOOF_HEAD as usize];
+    if !m.rd(goof, &mut head) || !m.wr(block_at, &block) {
+        return None;
+    }
+    let off = GOOF_BUILTINS as usize;
+    head[off..off + 4].copy_from_slice(&(entries.len() as u32).to_le_bytes());
+    head[off + 4..off + 8].copy_from_slice(&block_at.to_le_bytes());
+    m.wr(head_at, &head).then_some(Append { goof: head_at, entries: entries.len(), listed, lines })
+}
+
+/// The hook on every screen request (`SCREEN_REQUEST`, outermost): when
+/// the store holds variants the last load did not list (a sign-in's Live
+/// fetch landed after the menu loaded), the loader files them as
+/// built-ins first, so the list the request opens shows them; then the
+/// request goes on, through the whole chain, with its own return address.
+fn on_screen_request(c: &mut hooks::Call<'_>) -> Result<hooks::Flow, runtime::GuestFault> {
+    let goof = LOADED_GOOF.load(Ordering::SeqCst);
+    if goof == 0 || IN_ORIGINAL.load(Ordering::SeqCst) {
+        return Ok(hooks::Flow::Continue);
+    }
+    let Some(offered) = last_offered() else {
+        return Ok(hooks::Flow::Continue);
+    };
+    let plan = {
+        let store = crate::game_variants::store();
+        let store = store.lock().unwrap_or_else(|e| e.into_inner());
+        let rt = Arc::clone(c.ctx.runtime());
+        let mut mem = rt.memory();
+        plan_append(&mut *mem, goof, ENTRIES_AT, &store, &offered)
+    };
+    let Some(plan) = plan else {
+        return Ok(hooks::Flow::Continue);
+    };
+    for line in &plan.lines {
+        eprintln!("{line}");
+    }
+    // Listed now: the loader asks the strings for their names.
+    let n = plan.entries;
+    crate::game_variants::inject::commit_more(plan.listed);
+    let fake = plan.goof;
+    c.answer_async(move |cx| -> guest_layout::entry::EntryFuture {
+        Box::pin(async move {
+            let entry = cx.entry();
+            IN_ORIGINAL.store(true, Ordering::SeqCst);
+            let called = cx.call(guest_layout::entry::GuestCall::new(BUILTINS_LOAD).args([fake])).await;
+            IN_ORIGINAL.store(false, Ordering::SeqCst);
+            called?;
+            match cx.write(|m| write_blocks(m)) {
+                Ok(_) => logging::info!(target: "community_variants", "game variants: {n} added to the built-in list after the menu loaded"),
+                _ => logging::warn!(target: "community_variants", "game variants: {n} added after the menu loaded; their records name no script"),
+            }
+            // The request itself, as if nothing came first.
+            Ok(guest_layout::entry::Ret::tail(entry.eax, guest_layout::points::SCREEN_REQUEST.base).with_ecx(entry.ecx))
+        })
+    })
+}
+
 // ---- hooks ----
 
 /// Set while the wrapper's own call of `0x149f88` is on its way: that
@@ -859,6 +997,14 @@ impl hooks::Feature for GuestCalls {
 
     fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
         b.calls_guest_slice(GUEST_CALLS);
+        // Outermost, so the hooks inside it see the request with its own
+        // return address when it goes on ([`on_screen_request`]).
+        b.raw()
+            .before(&guest_layout::points::SCREEN_REQUEST, "store variants that came after the load", on_screen_request)
+            .first();
+        // The listing the appended records name goes with the guest memory
+        // (`game_variants::inject::save_listed`); the loaded `goof` is
+        // checked against guest memory before each use.
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())
     }
@@ -885,6 +1031,7 @@ pub fn install_with_live(
         crate::variant_options::SIZE,
         Permissions::RW,
     )?;
+    rt.memory().map_zeroed(APPEND_BASE, APPEND_SIZE, Permissions::RW)?;
     // Resolve the originals first: `resolve_original` takes the dispatch
     // read lock, which `edit_dispatch` holds for writing.
     let (load, strings, numbers) = (
@@ -940,6 +1087,7 @@ pub fn install_with_live(
                     // page (docs/formats/variants/community-gametypes.md, "The merged block").
                     let offer = offer.unwrap_or_default();
                     remember_offered(&offer);
+                    LOADED_GOOF.store(goof, Ordering::SeqCst);
                     let retail = mem.u32(goof + GOOF_BUILTINS).unwrap_or(0);
                     let room = (MAX_BUILTINS.saturating_sub(retail) as usize).saturating_sub(ours.len());
                     let (stored, lines) = {

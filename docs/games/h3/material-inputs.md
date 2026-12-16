@@ -90,11 +90,17 @@ out  += glow * g_alt_exposure.x                                                 
 | `from_diffuse` | none | `self_illum_color`, `self_illum_intensity` | the albedo entry point's colour (base times detail times `albedo_color`) times the colour and the intensity, times `g_alt_exposure.x` (static_per_pixel of Chill's `sun_ring`: `mul c100`, `c235.x`, `c12.x` after the albedo's `mul c98`; `h3::reference::from_diffuse`); `illum.z` 8 |
 | `meter` | `meter_map` (layer 1's base slot, read raw) | `meter_color_on`, `meter_color_off`, `meter_value` | no lighting: `(tex.r >= 0.5) * (meter_value >= tex.a ? on : off) * g_alt_exposure.x` (`sge`, `sge`, `cndgt` of static_per_pixel); the Covenant weapons' gauges (`plasma_rifle_gauge`, `carbine_display`, `carbine_switch`, `plasma_pistol_display`), `illum.z` 7 |
 
+Plasma masks use the source bitmap format. The texture pack expands Y8 and R8 to opaque grey, so the converter sets `glow_p.w` to 1 to read coverage from red. Other masks use their alpha. A mask shared with the albedo keeps its original base colour and alpha.
+
+Additive plasma on structure geometry fades as the eye crosses the luminous sheet. `plasma_visibility.wgsl` uses perpendicular distance to the surface, fading the entire RGB contribution from zero at 0.02 world units to full strength at 0.12. This is a camera clipping adjustment. Object materials keep their authored colour.
+
 Their colours move by their functions ("Colour functions"); a meter's colour overlays, value and the compass's image follow the object and the view ("Meters", "Map frames"). The maps' scrolling and the intensity move ("Animated parameters"). A plasma with `albedo=two_detail_overlay` or `three_detail_blend` is refused (`family`): both want the third map's slot. The halogram also draws `edge_fade=none`.
 
 ### Animated parameters
 
-A material's `parameters[].animated_parameters` that move are drawn for the self-illumination: the self-illumination map's translation x and y (the plasma's noise maps in the same two slots, `noise_map_a` then `noise_map_b`) and `self_illum_intensity`. Guardian's and salvation's `rmhg` panels scroll a `multilayer_additive` map this way. The converter reads the function blob (`h3_convert::shader::ramp_of`): kind 8 is a linear map of its input onto the first and second value (the same blob the frame-index overlay's `08 34 00 00`, 0.0, 10.0 is), kind 1 a constant. A function that moves, with a `time_period` above 0, is stored as a ramp (from, to, period; `Halo3Shader::self_illum.animation`, root `0x350`).
+The standard and sky colour shaders apply translation ramps to the detail, second and third texture slots with `h3_scroll_xform`. The converter matches parameters to the bound slots, including sky cloud layers and waterfalls. Static slots keep their original transform.
+
+The self-illumination also uses `parameters[].animated_parameters` for the self-illumination map's translation x and y (the plasma's noise maps in the same two slots, `noise_map_a` then `noise_map_b`) and `self_illum_intensity`. Guardian's and salvation's `rmhg` panels scroll a `multilayer_additive` map this way. The converter reads the function blob (`h3_convert::shader::ramp_of`): kind 8 is a linear map of its input onto the first and second value (the same blob the frame-index overlay's `08 34 00 00`, 0.0, 10.0 is), kind 1 a constant. A function that moves, with a `time_period` above 0, is stored as a ramp (from, to, period; `Halo3Shader::self_illum.animation`, root `0x350`).
 
 ```text
 value = from + (to - from) * fract(t / period)        h3::reference::ramp, standard.wgsl h3_ramp
@@ -112,7 +118,7 @@ Other transition shapes and scalar waves stay at their first values. For animate
 
 ### Colour functions
 
-The colour parameters of a self-illumination (`self_illum_color`; a plasma's `color_medium`, `color_wide`, `color_sharp`; a 3-channel's `channel_a`, `channel_b`, `channel_c`; a meter's `meter_color_on`, `meter_color_off`) move by their `animated_parameters` of type 1 (colour). The converter reads each function blob (`h3_convert::shader::colour_fn`, big-endian, `0x34` bytes, `0x20` for a constant) as chill's retail blobs have it (`scripts/h3-render-method-dump.py` prints each animated parameter's `func=` bytes: `metal_blown_open`'s channels and its plasmas):
+The colour parameters of a self-illumination (`self_illum_color`; a plasma's `color_medium`, `color_wide`, `color_sharp`; a 3-channel's `channel_a`, `channel_b`, `channel_c`; a meter's `meter_color_on`, `meter_color_off`) move by their `animated_parameters` of type 1 (colour). The converter reads each function blob (`h3_convert::shader::colour_fn`, big-endian, `0x34` bytes, `0x20` for a constant) as chill's retail blobs have it (`cargo xtask probe h3-render-method` prints each animated parameter's `func=` bytes: `metal_blown_open`'s channels and its plasmas):
 
 ```text
 +0x00  type: 1 constant, 2 transition, 3 periodic, 8 multi-spline         +0x01 flags (0x30, 0x34, 0x14)
@@ -155,7 +161,7 @@ An object function's value comes from the object a part belongs to: a `ColourFn:
 
 ### Detail bump and parallax
 
-Both are in the albedo entry point of the sets that pick them, read from chill's `metal_blown_open` (`bump_mapping=detail`, `parallax=simple`) and snowbound's `icicles` (`parallax=interpolated`) on the disc (`H3_EP=1 scripts/h3-render-method-dump.py ... --ucode`). Registers: `r1` the normal, `r2` the binormal, `r3` the tangent and `r4` the vector to the eye, as the halogram's.
+Both are in the albedo entry point of the sets that pick them, read from chill's `metal_blown_open` (`bump_mapping=detail`, `parallax=simple`) and snowbound's `icicles` (`parallax=interpolated`) on the disc (`H3_EP=1 cargo xtask probe h3-render-method ... --ucode`). Registers: `r1` the normal, `r2` the binormal, `r3` the tangent and `r4` the vector to the eye, as the halogram's.
 
 ```text
 bump_mapping=detail                                   standard.wgsl h3_detail_normal, h3::reference::detail_bump_normal

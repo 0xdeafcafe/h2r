@@ -18,7 +18,7 @@ fn image() -> (Vec<u8>, u64, u64) {
 }
 
 fn fields(doc: &mut WebDoc) -> serde_json::Value {
-    api::call(Some(doc), method::TAG_FIELDS, &json!({ "tag": THING })).unwrap()
+    api::call(Some(doc), method::TAG_DATA, &json!({ "tag": THING })).unwrap()
 }
 
 #[test]

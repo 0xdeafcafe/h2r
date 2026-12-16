@@ -142,13 +142,46 @@ impl App {
         Ok(graph.tag)
     }
 
-    /// A new or duplicated clip also needs saving before its first key edit.
-    pub(crate) fn unsaved_animations(&self) -> impl Iterator<Item = &str> {
-        self.anim.docs.iter().enumerate().filter_map(|(i, doc)| {
-            let status = self.anim_doc_status(i as u64 + 1).ok()?;
-            (status.edited || (!status.source_clip && status.saved.is_none()))
-                .then_some(doc.summary.name.as_str())
-        })
+    /// The documents with unsaved edits, for the unsaved-edits list: each
+    /// one's id, its name, the map its graph is on, and the page its graph
+    /// opens on (`tag:jmad:<path>`) while the Tags tool shows that map. A
+    /// new or duplicated clip also needs saving before its first key edit.
+    pub(crate) fn unsaved_animation_docs(&self) -> Vec<(u64, String, Option<String>, Option<String>)> {
+        self.anim
+            .docs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, doc)| {
+                let id = i as u64 + 1;
+                if self.anim.posing.contains(&id) {
+                    return None;
+                }
+                let status = self.anim_doc_status(id).ok()?;
+                if !(status.edited || (!status.source_clip && status.saved.is_none())) {
+                    return None;
+                }
+                let page = (self.anim_graph_key(doc.graph.tag) == doc.graph)
+                    .then(|| self.shown_tags().tag(doc.graph.tag))
+                    .flatten()
+                    .map(|t| format!("tag:{}:{}", ::tags::defs::fourcc_text(t.group), t.name));
+                Some((id, doc.summary.name.clone(), doc.graph.map.clone(), page))
+            })
+            .collect()
+    }
+
+    /// The clip Review in the unsaved-edits list asked the editor of graph
+    /// `tag` to show ([`super::Anim::review`]), taken once that graph's
+    /// editor draws: the document, and the retail clip it replaces when it
+    /// is a canonical one.
+    pub(crate) fn anim_take_review(&mut self, tag: TagId) -> Option<(u64, Option<usize>)> {
+        let id = self.anim.review?;
+        let doc = self.anim.docs.get(doc_index(id).ok()?)?;
+        let retail = doc.retail_index;
+        if doc.graph != self.anim_graph_key(tag) {
+            return None;
+        }
+        self.anim.review = None;
+        Some((id, retail))
     }
 
     /// Authored documents for this graph, in creation order.
@@ -159,6 +192,7 @@ impl App {
             .iter()
             .enumerate()
             .filter(|(_, doc)| doc.graph == graph && doc.retail_index.is_none())
+            .filter(|(i, _)| !self.anim.posing.contains(&(*i as u64 + 1)))
             .map(|(i, _)| i as u64 + 1)
             .collect()
     }
@@ -234,6 +268,16 @@ impl App {
             retail_index: None,
             clip,
         }))
+    }
+
+    /// Start the Pose page's one-frame base document on the graph's
+    /// skeleton: the page keys its bones at frame 0, and undo is this
+    /// document's. It is the page's alone, so it is not one of the graph's
+    /// drafts nor an unsaved edit ([`super::Anim::posing`]).
+    pub fn anim_new_pose(&mut self, id: TagId, name: &str) -> Result<u64, AnimError> {
+        let doc = self.anim_new(id, name, 1)?;
+        self.anim.posing.insert(doc);
+        Ok(doc)
     }
 
     /// Start a separate document from the decoded retail animation.
@@ -337,6 +381,7 @@ impl App {
             .iter()
             .enumerate()
             .filter(|(_, d)| d.retail_index.is_none())
+            .filter(|(i, _)| !self.anim.posing.contains(&(*i as u64 + 1)))
             .map(|(i, d)| {
                 (
                     i as u64 + 1,

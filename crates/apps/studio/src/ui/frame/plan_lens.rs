@@ -110,7 +110,7 @@ fn status_colour(s: Status) -> [f32; 4] {
 /// The tip picker's dialog: the vocabulary of `section`, each with what
 /// the generator does with it. The tip picked.
 fn tip_dialog(ui: &Ui, id: &str, section: Section, current: &str) -> Option<String> {
-    let _popup = ui.begin_popup(id)?;
+    let _popup = crate::ui::controls::begin_popup_below(ui, id)?;
     let mut picked = None;
     ui.text_disabled(format!("Tips of a {}", plan_marks::kind_name(section)));
     for tip in section.vocabulary() {
@@ -164,7 +164,7 @@ fn body(ui: &Ui, b: &Bench, fonts: &Fonts, dialogs: bool) -> Option<Edit> {
     if let Some(kind) = b.tool.kind {
         let tip = b.tool.tip(kind);
         if controls::picker(ui, &format!("New {} \u{b7} {tip}", plan_marks::kind_name(kind)), "plan-new-tip") {
-            ui.open_popup("plan-new-tips");
+            crate::ui::controls::open_popup_below(ui, "plan-new-tips");
         }
         ui.set_item_tooltip("The tip the next mark takes");
         if let Some(t) = tip_dialog(ui, "plan-new-tips", kind, tip) {
@@ -192,7 +192,7 @@ fn body(ui: &Ui, b: &Bench, fonts: &Fonts, dialogs: bool) -> Option<Edit> {
     let picked = b.tool.picked.as_ref().and_then(|id| b.rows.iter().find(|r| &r.id == id));
     if let Some(row) = picked {
         if controls::picker(ui, &format!("Tip \u{b7} {}", row.tip), "plan-mark-tip") {
-            ui.open_popup("plan-mark-tips");
+            crate::ui::controls::open_popup_below(ui, "plan-mark-tips");
         }
         ui.set_item_tooltip("Set the picked mark's tip");
         if let Some(t) = tip_dialog(ui, "plan-mark-tips", row.section, &row.tip) {
@@ -213,7 +213,7 @@ fn body(ui: &Ui, b: &Bench, fonts: &Fonts, dialogs: bool) -> Option<Edit> {
         None => wrapped(ui, "No sketch: import a PNG or JPEG to draw over", None),
     }
     {
-        let _off = ui.begin_disabled_with_cond(!dialogs);
+        let _off = theme::off_if(ui, !dialogs, "File dialogs are not available here");
         if controls::picker(ui, "Import sketch", "plan-import") && dialogs {
             let file = rfd::FileDialog::new()
                 .set_title("Choose a sketch")

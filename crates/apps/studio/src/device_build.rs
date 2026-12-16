@@ -3,14 +3,14 @@
 //! See docs/apps/studio/agent-api/agent-api-workspace.md.
 pub mod signing;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use crate::app::jobs::ChildJob;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Target {
     #[default]
     Ios,
@@ -54,9 +54,17 @@ impl Target {
             Action::Setup | Action::Run | Action::Debug | Action::Reload => false,
         }
     }
+
+    /// Whether `action`'s recipe can address a simulator. None can: the
+    /// Apple recipes build for `iphoneos`/`appletvos` and `h2_device`
+    /// (scripts/just.sh) skips `reality == "simulated"` devices, so a
+    /// simulator is listed but never offered as a destination.
+    pub fn takes_simulator(self, _action: Action) -> bool {
+        false
+    }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
     Setup,
     Build,
@@ -113,6 +121,12 @@ pub struct Options {
     pub mappack: String,
     pub halo1: String,
     pub halo3: String,
+    /// Custom map package names under `custom_data`/maps (the recipe's
+    /// `custom=`), checked against the last look by
+    /// `device_discovery::custom_picks`.
+    pub custom: Vec<String>,
+    /// The absolute data root the custom maps are under (`customdata=`).
+    pub custom_data: String,
     pub team: String,
     pub signing_dir: String,
     pub external: bool,
@@ -176,6 +190,18 @@ impl Options {
                     }
                     option(key, path)?;
                 }
+                if !self.custom.is_empty() {
+                    if let Some(bad) = self.custom.iter().find(|n| {
+                        n.as_str() == content::CACHE_DIR || !content::manifest::is_map_name(n)
+                    }) {
+                        return Err(format!("{bad} is not a custom map package name."));
+                    }
+                    if !Path::new(self.custom_data.trim()).is_absolute() {
+                        return Err("Custom maps need the absolute data root that holds them.".into());
+                    }
+                    option("custom", &self.custom.join(","))?;
+                    option("customdata", &self.custom_data)?;
+                }
             }
         }
         if matches!(action, Action::Build | Action::Install) {
@@ -208,6 +234,56 @@ impl Options {
     pub fn preview(&self, action: Action) -> Result<String, String> {
         Ok(display(&self.arguments(action)?))
     }
+
+    /// The carry step: fill the Halo 1 and Halo 3 disc fields from levels
+    /// already imported on this Mac, so the recipe's pack step
+    /// (ship/platform/pack-content.sh) imports them again for the device.
+    /// The device seed is always a fresh import (crates/apps/h2host/src/maps/imports.rs
+    /// refuses a desktop store), so the step names each store's source
+    /// image rather than copying the store. A field already holding a path
+    /// is kept. Returns what each carry did, in words.
+    pub fn carry(&mut self, action: Action, imports: &[Carry]) -> Result<Vec<String>, String> {
+        if !self.target.takes_iso(action) {
+            return Err("This recipe does not take disc images.".into());
+        }
+        if self.target.apple() && self.external && action != Action::Data {
+            return Err(
+                "A Separate ISO build carries no levels. Use Bundled, or Data after installing."
+                    .into(),
+            );
+        }
+        let mut done = Vec::new();
+        for carry in imports {
+            let (field, game) = match carry.game {
+                CarryGame::Halo1 => (&mut self.halo1, "Halo 1"),
+                CarryGame::Halo3 => (&mut self.halo3, "Halo 3"),
+            };
+            let path = carry.iso.display().to_string();
+            if field.trim().is_empty() {
+                *field = path.clone();
+                done.push(format!("{game}: {} imported levels from {path}", carry.levels));
+            } else if field.trim() != path {
+                done.push(format!("{game}: kept {}", field.trim()));
+            }
+        }
+        Ok(done)
+    }
+}
+
+/// Which disc field a carry fills.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CarryGame {
+    Halo1,
+    Halo3,
+}
+
+/// Imported levels the recipe can carry: the source disc image the tag
+/// store's `sources.txt` names, found in the disc folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Carry {
+    pub game: CarryGame,
+    pub iso: PathBuf,
+    pub levels: usize,
 }
 
 /// The first line of a reload names the screen from the YAML filename.
@@ -265,8 +341,22 @@ pub fn checkout() -> Result<PathBuf, String> {
         })
         .map(Path::to_path_buf)
         .ok_or_else(|| {
-            "Open Studio from the h2recomp checkout containing the root justfile.".into()
+            "Open ick from the h2recomp checkout containing the root justfile.".into()
         })
+}
+
+/// The checkout's last commit: its short hash and commit time, read with
+/// `git log -1`. `None` where git does not answer (no git, not a repo).
+/// The Devices page compares builds and installs against it.
+pub fn head(root: &Path) -> Option<(String, std::time::SystemTime)> {
+    let out = Command::new("git").arg("-C").arg(root).args(["log", "-1", "--format=%h %ct"]).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(out.stdout).ok()?;
+    let (hash, time) = text.trim().split_once(' ')?;
+    let secs = time.parse::<u64>().ok()?;
+    Some((hash.to_owned(), std::time::UNIX_EPOCH + Duration::from_secs(secs)))
 }
 
 fn recipe(root: &Path) -> Command {
@@ -311,6 +401,104 @@ fn recipe(root: &Path) -> Command {
     cmd
 }
 
+/// How an installed Apple app carries its game content. Data stages files
+/// in the app's Incoming folder (ship/platform/apple/data.sh), which only
+/// an external build reads: a Bundled app reads its own bundle and skips
+/// Incoming (crates/apps/h2host/src/layout.rs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContentMode {
+    Bundled,
+    External,
+}
+
+impl ContentMode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Bundled => "bundled",
+            Self::External => "external",
+        }
+    }
+}
+
+/// The external content mode in the words the page shows for `target`.
+pub fn external_words(target: Target) -> &'static str {
+    if target == Target::Ios { "ISO in Files" } else { "Separate ISO" }
+}
+
+/// Why Data cannot reach an app whose content mode is `mode` (`None`: not
+/// known), or `None` when it can. A transfer to a Bundled app copies files
+/// the app never reads, so it is refused, not reported as a success.
+pub fn data_refusal(target: Target, mode: Option<ContentMode>) -> Option<String> {
+    let external = external_words(target);
+    match mode {
+        Some(ContentMode::External) => None,
+        Some(ContentMode::Bundled) => Some(format!(
+            "A Bundled app reads only its own bundle and ignores transferred files. Install again with the maps selected, or install an {external} build first."
+        )),
+        None => Some(format!(
+            "Choose how the installed app was built. Data reaches only an {external} build."
+        )),
+    }
+}
+
+/// One part of what Data sends, with its size when it is known on this Mac.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub label: String,
+    pub bytes: Option<u64>,
+}
+
+/// What an Apple Data transfer stages on the device: the Halo 2 image
+/// (`iso`, else the recipe's `disc/halo2.iso` under `root`), then the maps
+/// the pack step adds. `custom_bytes` is the picked custom maps' size from
+/// the last look.
+pub fn payload(options: &Options, root: Option<&Path>, custom_bytes: u64) -> Vec<Part> {
+    let size = |path: &str| {
+        let path = Path::new(path.trim());
+        let path = match root {
+            Some(root) if path.is_relative() => root.join(path),
+            _ => path.to_owned(),
+        };
+        std::fs::metadata(path).ok().filter(|m| m.is_file()).map(|m| m.len())
+    };
+    let iso = if options.iso.trim().is_empty() { "disc/halo2.iso" } else { options.iso.as_str() };
+    let mut parts = vec![Part { label: "Halo 2 disc".into(), bytes: size(iso) }];
+    match options.mappack.trim() {
+        "off" | "false" | "no" | "0" => {}
+        "" => parts.push(Part { label: "Map Pack, if found".into(), bytes: None }),
+        path => parts.push(Part { label: "Map Pack".into(), bytes: size(path) }),
+    }
+    for (label, path) in [("Halo 1 levels", &options.halo1), ("Halo 3 levels", &options.halo3)] {
+        if !path.trim().is_empty() {
+            parts.push(Part { label: label.into(), bytes: None });
+        }
+    }
+    match options.custom.len() {
+        0 => {}
+        n => parts.push(Part {
+            label: if n == 1 { "1 custom map".into() } else { format!("{n} custom maps") },
+            bytes: Some(custom_bytes),
+        }),
+    }
+    parts
+}
+
+/// The known total of `parts`, and whether every part was known.
+pub fn payload_total(parts: &[Part]) -> (u64, bool) {
+    let known = parts.iter().filter_map(|p| p.bytes).sum();
+    (known, parts.iter().all(|p| p.bytes.is_some()))
+}
+
+/// A job that succeeded this session: when it ended, the checkout's commit
+/// when it started and the destination it went to. The Devices page reads
+/// it for what is on each device (installed, current or behind).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Done {
+    pub at: std::time::SystemTime,
+    pub commit: Option<String>,
+    pub device: String,
+}
+
 #[derive(Default)]
 pub struct DeviceBuild {
     pub open_target: Option<Target>,
@@ -320,6 +508,17 @@ pub struct DeviceBuild {
     pub state: State,
     pub command: String,
     pub log: VecDeque<String>,
+    /// Devices and content to pick from, looked up on a worker.
+    pub scan: crate::device_discovery::Scan,
+    /// How each Apple app this Studio installed carries its game content,
+    /// by target and device: what Data checks before it stages files.
+    installed: HashMap<(Target, String), ContentMode>,
+    /// The install running now, recorded in `installed` when it succeeds.
+    installing: Option<((Target, String), ContentMode)>,
+    /// The last success of each action on each target, this session.
+    done: HashMap<(Target, Action), Done>,
+    /// The running job's commit and destination, for `done`.
+    running: Option<(Option<String>, String)>,
     child: Option<ChildJob>,
     // Drop the child before removing the Device Portal cookie jar and netrc.
     portal: Option<tempfile::TempDir>,
@@ -332,6 +531,27 @@ pub struct DeviceBuild {
 impl DeviceBuild {
     pub fn busy(&self) -> bool {
         self.child.is_some()
+    }
+
+    /// How the app this Studio last installed on `device` carries its
+    /// content; `None` when no install from here succeeded on it.
+    pub fn installed_mode(&self, target: Target, device: &str) -> Option<ContentMode> {
+        self.installed.get(&(target, device.trim().to_owned())).copied()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn record_install(&mut self, target: Target, device: &str, mode: ContentMode) {
+        self.installed.insert((target, device.trim().to_owned()), mode);
+    }
+
+    /// The last time `action` succeeded on `target` this session.
+    pub fn done(&self, target: Target, action: Action) -> Option<&Done> {
+        self.done.get(&(target, action))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn record_done(&mut self, target: Target, action: Action, done: Done) {
+        self.done.insert((target, action), done);
     }
 
     pub fn elapsed_s(&self) -> f64 {
@@ -378,6 +598,11 @@ impl DeviceBuild {
         let job = ChildJob::spawn_command(cmd, "just").map_err(|e| {
             format!("Could not start the device recipe. Check that just is installed. {e}")
         })?;
+        self.installing = (action == Action::Install && options.target.apple()).then(|| {
+            let mode = if options.external { ContentMode::External } else { ContentMode::Bundled };
+            ((options.target, options.device.trim().to_owned()), mode)
+        });
+        self.running = Some((head(&root).map(|(hash, _)| hash), options.device.trim().to_owned()));
         self.id += 1;
         self.target = options.target;
         self.action = Some(action);
@@ -418,6 +643,17 @@ impl DeviceBuild {
                 State::Failed
             }
         };
+        if let Some((key, mode)) = self.installing.take()
+            && self.state == State::Succeeded
+        {
+            self.installed.insert(key, mode);
+        }
+        if let (Some((commit, device)), Some(action)) = (self.running.take(), self.action)
+            && self.state == State::Succeeded
+        {
+            let done = Done { at: std::time::SystemTime::now(), commit, device };
+            self.done.insert((self.target, action), done);
+        }
         self.elapsed = self.started.take().unwrap().elapsed();
         self.child = None;
         self.portal = None;
@@ -489,6 +725,75 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn carry_fills_empty_disc_fields_from_imported_levels_and_keeps_typed_ones() {
+        let imports = [
+            Carry { game: CarryGame::Halo1, iso: "/disc/halo1.iso".into(), levels: 10 },
+            Carry { game: CarryGame::Halo3, iso: "/disc/halo3.iso".into(), levels: 4 },
+        ];
+        let mut opts = Options {
+            target: Target::Xbox,
+            halo3: "/other/halo3.iso".into(),
+            ..Default::default()
+        };
+        let done = opts.carry(Action::Install, &imports).unwrap();
+        assert_eq!(opts.halo1, "/disc/halo1.iso");
+        assert_eq!(opts.halo3, "/other/halo3.iso");
+        assert_eq!(done.len(), 2);
+        assert_eq!(
+            opts.preview(Action::Install).unwrap(),
+            "just xbox-install halo1=/disc/halo1.iso halo3=/other/halo3.iso"
+        );
+        // Carrying again changes nothing and says nothing new for Halo 1.
+        assert_eq!(opts.carry(Action::Install, &imports).unwrap().len(), 1);
+        assert!(opts.carry(Action::Run, &imports).is_err());
+        let mut apple = Options { target: Target::Ios, external: true, ..Default::default() };
+        assert!(apple.carry(Action::Build, &imports).is_err());
+        assert!(apple.carry(Action::Data, &imports).is_ok());
+        assert_eq!(apple.halo3, "/disc/halo3.iso");
+        assert!(!Target::Ios.takes_simulator(Action::Install));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn custom_maps_go_as_names_and_their_data_root_alone_or_beside_discs() {
+        let mut opts = Options {
+            target: Target::Ios,
+            device: "UDID-A".into(),
+            custom: vec!["courtyard".into()],
+            custom_data: "/Users/me/h2 data".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            opts.preview(Action::Install).unwrap(),
+            "just ios-install device=UDID-A custom=courtyard 'customdata=/Users/me/h2 data'"
+        );
+        // Beside retail content: the discs first, then the maps.
+        opts.custom.push("arena_2".into());
+        opts.mappack = "/discs/mappack.iso".into();
+        opts.halo1 = "/discs/halo1.iso".into();
+        assert_eq!(
+            opts.preview(Action::Data).unwrap(),
+            "just ios-data device=UDID-A mappack=/discs/mappack.iso halo1=/discs/halo1.iso 'custom=courtyard,arena_2' 'customdata=/Users/me/h2 data'"
+        );
+        opts.target = Target::Xbox;
+        assert_eq!(
+            opts.preview(Action::Build).unwrap(),
+            "just xbox mappack=/discs/mappack.iso halo1=/discs/halo1.iso 'custom=courtyard,arena_2' 'customdata=/Users/me/h2 data'"
+        );
+        // A recipe that takes no content leaves them out.
+        assert_eq!(opts.preview(Action::Run).unwrap(), "just xbox-run ip=UDID-A");
+        // Names the recipe refuses, and a data root it cannot find.
+        for bad in ["cache", "../courtyard", "a,b", ""] {
+            opts.custom = vec![bad.into()];
+            assert!(opts.preview(Action::Build).is_err(), "{bad:?}");
+        }
+        opts.custom = vec!["courtyard".into()];
+        opts.custom_data = "relative/data".into();
+        assert!(opts.preview(Action::Build).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn device_build_cancel_cleans_up_portal_files_when_a_script_cannot() {
         use std::os::unix::fs::PermissionsExt;
         let fixture = tempfile::tempdir().unwrap();
@@ -527,6 +832,75 @@ mod tests {
         }
         assert_eq!(job.state, State::Cancelled);
         assert!(!path.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_successful_apple_install_records_its_content_mode_for_data() {
+        let run = |external: bool, program: &str| {
+            let mut job = DeviceBuild { program: Some(program.into()), ..Default::default() };
+            let options = Options { target: Target::Ios, device: "UDID-1".into(), external, ..Default::default() };
+            job.start(options, Action::Install).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while job.busy() {
+                job.poll();
+                assert!(Instant::now() < deadline);
+                std::thread::yield_now();
+            }
+            job
+        };
+        let job = run(true, "/usr/bin/true");
+        assert_eq!(job.state, State::Succeeded);
+        assert_eq!(job.installed_mode(Target::Ios, "UDID-1"), Some(ContentMode::External));
+        assert_eq!(job.installed_mode(Target::Tvos, "UDID-1"), None);
+        assert_eq!(job.installed_mode(Target::Ios, "other"), None);
+        assert!(data_refusal(Target::Ios, job.installed_mode(Target::Ios, "UDID-1")).is_none());
+        let job = run(false, "/usr/bin/true");
+        assert_eq!(job.installed_mode(Target::Ios, "UDID-1"), Some(ContentMode::Bundled));
+        // A failed install says nothing of what is on the device.
+        let job = run(true, "/usr/bin/false");
+        assert_eq!(job.state, State::Failed);
+        assert_eq!(job.installed_mode(Target::Ios, "UDID-1"), None);
+    }
+
+    #[test]
+    fn data_is_refused_for_a_bundled_or_unknown_app_and_names_the_mode() {
+        assert!(data_refusal(Target::Ios, Some(ContentMode::External)).is_none());
+        let bundled = data_refusal(Target::Ios, Some(ContentMode::Bundled)).unwrap();
+        assert!(bundled.contains("ignores transferred files"), "{bundled}");
+        assert!(bundled.contains("Install again with the maps selected"), "{bundled}");
+        let unknown = data_refusal(Target::Tvos, None).unwrap();
+        assert!(unknown.contains("Separate ISO"), "{unknown}");
+        assert!(data_refusal(Target::Ios, None).unwrap().contains("ISO in Files"));
+    }
+
+    #[test]
+    fn the_data_payload_sizes_the_disc_and_custom_maps_and_marks_unknown_parts() {
+        let dir = std::env::temp_dir().join(format!("h2s-payload-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("disc")).unwrap();
+        std::fs::write(dir.join("disc/halo2.iso"), vec![0u8; 3000]).unwrap();
+        std::fs::write(dir.join("pack.iso"), vec![0u8; 500]).unwrap();
+        // The default disc, under the checkout, and the pack switched off.
+        let mut options = Options { target: Target::Ios, mappack: "off".into(), ..Default::default() };
+        let parts = payload(&options, Some(&dir), 0);
+        assert_eq!(parts, [Part { label: "Halo 2 disc".into(), bytes: Some(3000) }]);
+        assert_eq!(payload_total(&parts), (3000, true));
+        // A named pack and two custom maps add their sizes; an auto-detected
+        // pack or a level import has no size until the pack step runs.
+        options.mappack = dir.join("pack.iso").display().to_string();
+        options.custom = vec!["a".into(), "b".into()];
+        let parts = payload(&options, Some(&dir), 700);
+        assert_eq!(payload_total(&parts), (4200, true));
+        assert_eq!(parts[2].label, "2 custom maps");
+        options.mappack.clear();
+        options.halo1 = "/h1.iso".into();
+        let parts = payload(&options, Some(&dir), 700);
+        assert_eq!(payload_total(&parts), (3700, false));
+        // A disc that is not there is unknown, not zero.
+        options.iso = "missing.iso".into();
+        assert_eq!(payload(&options, Some(&dir), 0)[0].bytes, None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -29,7 +29,7 @@ use scenario_edit::native_view::code::{PassCode, ProgramCode};
 use scenario_edit::native_view::preview::{self as material, Shape};
 use serde_json::{Value, json};
 
-use super::rich::{FIELDS_TAB, ViewCx};
+use super::rich::{DATA_TAB, ViewCx};
 use super::{PanelState, colour, curve, picker};
 use crate::App;
 use crate::app::map_pack::Picture;
@@ -134,7 +134,7 @@ pub fn draw(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actions: &m
         Some(Ok(r)) => r.clone(),
         Some(Err(e)) => {
             ui.text_colored(theme::WARN, format!("{} {e}", icon::ALERT));
-            ui.text_disabled("The Fields tab shows every field of this tag.");
+            ui.text_disabled("Tag data shows every field of this tag.");
             return;
         }
         None => return,
@@ -553,7 +553,12 @@ fn preview(
                 ui.text_colored(theme::WARN, format!("{} {s}", icon::ALERT));
             }
         }
-        Some(Err(e)) => ui.text_colored(theme::WARN, format!("{} No preview: {e}", icon::ALERT)),
+        // A failed render draws its reason where the picture goes, never an
+        // empty well; the textures, colours and vectors below stay.
+        Some(Err(e)) => {
+            let (title, hint) = crate::ui::tags::preview::no_preview(e);
+            crate::ui::controls::view_state(ui, crate::ui::controls::ViewState::Failed, title, &hint, None);
+        }
         None => {}
     }
 }
@@ -579,14 +584,12 @@ fn in_use_row(ui: &Ui, app: &App, shader: TagId, st: &mut ShaderUi) {
     };
     match users {
         Err(e) => ui.text_disabled(format!("In use \u{b7} not read: {e}")),
-        Ok(u) if u.is_empty() => ui.text_disabled("In use \u{b7} no object of this map draws it"),
+        Ok(u) if u.is_empty() => {
+            ui.text_disabled(crate::ui::tags::preview::drawn_by(0, ("object", "objects"), app.shown_map_name()));
+        }
         Ok(u) => {
             let first = &u[0];
-            ui.text(format!(
-                "In use \u{b7} {} {}",
-                u.len(),
-                if u.len() == 1 { "object" } else { "objects" }
-            ));
+            ui.text(crate::ui::tags::preview::drawn_by(u.len(), ("object", "objects"), app.shown_map_name()));
             if !u.iter().any(|x| st.shape == Shape::Object(x.object)) {
                 ui.same_line();
                 if crate::ui::controls::ghost(ui, &format!("Show on {}", first.label()), "shader-in-use-first") {
@@ -726,7 +729,7 @@ fn bitmap_row(
             }
             ui.same_line();
         }
-        let _off = ui.begin_disabled_with_cond(read.read_only.is_some());
+        let _off = theme::off(ui, read.read_only.as_deref());
         if crate::ui::controls::ghost(ui, "Change...", "change") {
             st.pick = Some(Pick {
                 slot: s.index,
@@ -771,8 +774,8 @@ fn colour_row(ui: &Ui, doc: &TagDoc, read: &ShaderRead, s: &Slot, panel: &mut Pa
     used_by(ui, s);
 }
 
-/// A vector slot: its four numbers, and **Edit in Fields**, which shows
-/// the field focused in the Fields tab.
+/// A vector slot: its four numbers, and **Edit in Tag data**, which shows
+/// the field focused in the Tag data tab.
 fn vector_row(
     ui: &Ui,
     read: &ShaderRead,
@@ -788,9 +791,9 @@ fn vector_row(
     ui.text(s.label());
     ui.text(format!("    {} {} {} {}", v[0], v[1], v[2], v[3]));
     ui.same_line();
-    if crate::ui::controls::ghost(ui, "Edit in Fields", "edit-in-fields") {
+    if crate::ui::controls::ghost(ui, "Edit in Tag data", "edit-in-tag-data") {
         let mut settings = panel.settings.clone();
-        settings.tab = FIELDS_TAB.to_owned();
+        settings.tab = DATA_TAB.to_owned();
         panel.set_settings(settings);
         actions.push(Action::Navigate(NavAction::Go {
             tag: read.tag,

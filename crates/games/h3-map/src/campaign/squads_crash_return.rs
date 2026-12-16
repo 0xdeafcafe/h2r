@@ -2,9 +2,9 @@
 //! The exterior encounter is a different thread, selected by volume 48.
 use super::*;
 
-/// Dormant script placing the recurring return Flood squad.
+/// The dormant script that keeps placing Flood at the fourth lock.
 pub const REINFORCEMENT: &str = "lock_c04_flood_respawn";
-/// Trigger volume dispatching the exterior encounter.
+/// The exit volume the mission waits on before placing `lock_c04_flood03`.
 pub const VOLUME: &str = "vol_lock_c04_exit";
 
 fn gate<R: Read + Seek>(map: &H3Map<R>, m: &Mission, cmp: &Expr, i: usize) -> Result<()> {

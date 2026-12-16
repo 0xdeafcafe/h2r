@@ -259,27 +259,19 @@ fn visible_skies(mission: &Mission, zone: usize, route_mask: u32) -> Result<Vec<
     Ok(indices)
 }
 
-/// Apply after composing the zone. All its slots retain the original
-/// cluster order followed by spill clusters, regardless of collision homes.
+/// Apply after composing the zone: one sky a cluster, in the composed
+/// cluster order, regardless of collision homes.
 pub fn apply_zone_skies(
     mission: &Mission,
     zone: usize,
     route_mask: u32,
     c: &mut crate::structure::Converted,
 ) -> Result<()> {
-    let mut skies = visible_skies(mission, zone, route_mask)?;
-    if skies.len() != c.source_clusters
-        || skies.len() + c.spill_parents.len() != c.visibility.clusters.len()
-    {
+    let skies = visible_skies(mission, zone, route_mask)?;
+    if skies.len() != c.source_clusters || skies.len() != c.visibility.clusters.len() {
         return Err(invalid(format!(
             "zone {zone} sky PVS does not match composed clusters"
         )));
-    }
-    for &parent in &c.spill_parents {
-        let sky = *skies[..c.source_clusters]
-            .get(parent as usize)
-            .ok_or_else(|| invalid("sky spill parent is not a source cluster"))?;
-        skies.push(sky);
     }
     c.visibility.skies = skies;
     Ok(())

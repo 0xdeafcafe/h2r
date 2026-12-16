@@ -355,6 +355,33 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// One private encounter, sampled by the screen overlay at frame seal.
+/// The camera moves independently of the encounter's simulation ticks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IncursionObjective {
+    pub merit: Option<i32>,
+    pub text: &'static str,
+    pub targets: [Option<IncursionTarget>; 2],
+    pub capture: Option<f32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IncursionTarget {
+    pub label: &'static str,
+    pub at: [f32; 3],
+    pub metres: Option<u16>,
+}
+
+static INCURSION: Mutex<Option<IncursionObjective>> = Mutex::new(None);
+
+pub fn set_incursion(objective: Option<IncursionObjective>) {
+    *lock(&INCURSION) = objective;
+}
+
+pub fn incursion() -> Option<IncursionObjective> {
+    *lock(&INCURSION)
+}
+
 /// A registered HUD.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Handle(usize);
@@ -1791,6 +1818,9 @@ pub fn install_methods(agent: &agent::Agent) {
         out.map_err(|why| RpcError::new(code::UNAVAILABLE, why))
     });
     crate::hud_inputs_set::install(agent);
+    // The glow is the native HUD's, which a headless host does not build.
+    #[cfg(feature = "desktop-runtime")]
+    crate::hud_damage::install(agent);
 }
 
 fn tick(mem: &mut dyn GuestMemory, points_region: (u32, u32)) -> Result<(), MemFault> {

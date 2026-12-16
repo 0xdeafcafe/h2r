@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use cli_help::Help;
-use map::{FourCC, Map, ResourceFile};
+use map::{FourCC, Map};
 use tag_repo_build::catalogue::{self, Variants};
 use tag_repo_build::extract::MapWork;
 use tags::repo::store::{EXTRACT_FILE, PutReport};
@@ -419,7 +419,7 @@ fn extract(args: &[String]) -> Result<()> {
     let mut on_plan = |plan: &tag_repo_build::Plan| {
         if plan.reset {
             println!(
-                "{}: no record under extractor {EXTRACT_VERSION} and this tag file format; emptying the tree (raw resources kept)",
+                "{}: no record under extractor {EXTRACT_VERSION} and this tag file format; emptying the tree (raw resources kept; those the new tree does not name go at the end)",
                 out.display()
             );
         }
@@ -511,6 +511,15 @@ fn extract(args: &[String]) -> Result<()> {
         out.join("conflicts.txt").display(),
         out.join(EXTRACT_FILE).display()
     );
+    match &done.pruned {
+        Some(Ok(p)) => println!(
+            "{} raw resources the new tree no longer names removed ({} MB)",
+            p.removed.len(),
+            p.bytes >> 20
+        ),
+        Some(Err(why)) => println!("raw resources kept: the prune did not run: {why}"),
+        None => {}
+    }
     Ok(())
 }
 
@@ -569,6 +578,18 @@ fn build_sandbox(
         built.skies,
         started.elapsed()
     );
+    for m in &a.seat_modes {
+        println!("  seat {:?}: {} shares its mode {:?}", m.seat, m.graph, m.mode);
+    }
+    for g in &a.seat_gaps {
+        println!("  seat gap: {} has no mode for {}'s seat {:?}", g.graph, g.vehicle, g.seat);
+    }
+    for g in &a.health_gaps {
+        println!("  health gap: {}: {}", g.hud, g.why);
+    }
+    for gap in &a.prompt_gaps {
+        println!("  gap: {gap}");
+    }
     Ok(())
 }
 

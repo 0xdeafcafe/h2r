@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use serde_json::{Value, json};
 
 use super::{
-    Action, App, MenuCommand, Palette, QuickTags, Selection, assets, levels, other_assets,
+    Action, App, Palette, QuickTags, Selection, assets, levels, other_assets,
 };
 use crate::app::disc_search::Query;
 
@@ -110,7 +110,7 @@ impl Mode {
                 kind,
                 "level" | "project" | "tag" | "object" | "recent" | "package" | "item" | "voice"
             ),
-            Self::Commands => matches!(kind, "command" | "tab"),
+            Self::Commands => matches!(kind, "command" | "method" | "tab"),
             Self::Tags => kind == "tag",
             Self::Objects => kind == "object",
             Self::Shell => matches!(kind, "tab" | "panel"),
@@ -187,17 +187,37 @@ fn objects(app: &App) -> Vec<BarEntry> {
     rows
 }
 
+/// The panels of the dock, each by name. Get Started and the menus'
+/// commands are the catalogue's rows ([`super::menu_bar::entries`]).
+/// `Switch BSP… bsp_03`: one row per structure BSP of a level of several,
+/// switching the BSP the paired game renders (`AreaAction::Render`,
+/// docs/apps/studio/bsp-editing.md, "The rendered BSP"). The list is the
+/// one the World's toolbar last read.
+fn add_rendered_bsps(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
+    let rendered = &app.areas.rendered;
+    let Some(list) = rendered.cached().filter(|l| l.len() > 1) else {
+        return;
+    };
+    for b in list.iter() {
+        let detail = if rendered.shown() == Some(b.index) {
+            "Rendered BSP: the game renders it"
+        } else {
+            "Rendered BSP: the game loads it, then the camera frames it"
+        };
+        let action = Action::Area(crate::app::bsp_areas::AreaAction::Render(b.index));
+        add(
+            BarEntry::new(format!("render-bsp:{}", b.index), "command", format!("Switch BSP\u{2026} {}", b.name), detail, BarTarget::Action(action)),
+            0,
+        );
+    }
+}
+
 fn add_shell(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
-    let mut row = BarEntry::new(
-        "tab:home".to_owned(),
-        "tab",
-        "Home",
-        "Show the levels and the packages",
-        method("shell.front", json!({"tab":"home"})),
-    );
-    row.shortcut = crate::app::shortcuts::text(crate::app::shortcuts::Command::Home);
-    add(row, 0);
     for panel in super::panels::PANELS {
+        // Playlists are a Live admin's: no row for anyone else.
+        if panel.playlists() && !app.live_account.is_admin() {
+            continue;
+        }
         // An editor opens on its main panel. Keep the View editor names
         // searchable without showing a second destination for the same panel.
         let detail = match panel.id {
@@ -221,18 +241,19 @@ fn add_shell(app: &App, add: &mut impl FnMut(BarEntry, i32)) {
             0,
         );
     }
-    for command in MenuCommand::ALL {
-        let item = command.item(app);
-        let mut row = BarEntry::new(
-            format!("menu:{}", item.label),
-            "command",
-            item.label,
-            "Menu command",
-            item.action.map_or(BarTarget::Disabled, BarTarget::Action),
-        );
-        row.shortcut = item.shortcut.to_owned();
-        add(row, 0);
+}
+
+/// The score of a menu command Go to lists by its exact name: above every
+/// fuzzy match.
+const EXACT: i32 = 10_000;
+
+/// The menus' commands (not the API's methods) whose name is `text`.
+fn exact_commands(rows: Vec<BarEntry>, text: &str) -> Vec<BarEntry> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Vec::new();
     }
+    rows.into_iter().filter(|e| e.kind == "command" && e.label.eq_ignore_ascii_case(text)).collect()
 }
 
 fn priority(kind: &str) -> u8 {
@@ -349,6 +370,18 @@ pub(crate) fn field_rows(app: &App, text: &str, values: bool, limit: usize) -> V
         .collect()
 }
 
+/// Whether each of `terms` (lower case) starts a word of `hay`: at its
+/// start or after a character that is not a letter or digit, so "save as"
+/// finds "Save as" and "doc.save_as" but a sentence finds no row by
+/// letters scattered through its description.
+fn starts_words(terms: &[String], hay: &str) -> bool {
+    let hay = hay.to_lowercase();
+    terms.iter().all(|term| {
+        hay.match_indices(term.as_str())
+            .any(|(at, _)| hay[..at].chars().next_back().is_none_or(|c| !c.is_alphanumeric()))
+    })
+}
+
 /// The bar's rows for `text`: with a tag open, its fields first
 /// ([`field_rows`], at most `limit`), then the other kinds ranked
 /// together, at most `limit`.
@@ -373,10 +406,27 @@ pub(crate) fn command_rows(
     if mode == Mode::Values {
         return fields;
     }
+    // Go to leaves commands out, but a menu command named exactly comes
+    // first: "Save" finds File > Save above files that merely contain the
+    // word.
+    let (commands, exact) = if mode.includes("command") {
+        (commands(), Vec::new())
+    } else if mode == Mode::Open {
+        (Vec::new(), exact_commands(commands(), text))
+    } else {
+        (Vec::new(), Vec::new())
+    };
     let query = Query::parse(text, false);
-    let mut ranked = Vec::new();
+    let mut ranked: Vec<(i32, BarEntry)> = exact.into_iter().map(|entry| (EXACT, entry)).collect();
     let score = |entry: &BarEntry, base: i32| -> Option<i32> {
         if !mode.includes(entry.kind) {
+            return None;
+        }
+        // Several words are a phrase, not letters to scatter: each must
+        // start a word of the row ([`starts_words`]).
+        if query.terms().len() > 1
+            && !starts_words(query.terms(), &format!("{} {} {}", entry.label, entry.detail, entry.shortcut))
+        {
             return None;
         }
         let relevance = if entry.shortcut.is_empty() {
@@ -401,13 +451,14 @@ pub(crate) fn command_rows(
         }
     };
 
-    if mode.includes("command") {
-        for entry in commands() {
-            add(entry, 0);
-        }
+    for entry in commands {
+        add(entry, 0);
     }
     if mode.includes("tab") || mode.includes("command") {
         add_shell(app, &mut add);
+    }
+    if mode.includes("command") {
+        add_rendered_bsps(app, &mut add);
     }
     if mode.includes("level") {
         levels(app, |id, name, detail, action| {
@@ -564,6 +615,34 @@ mod tests {
         assert_eq!(rows[0].id, "b");
     }
 
+    /// Blind-5 ux #30: Go to lists a menu command typed by its exact name
+    /// first, and only that one; the API's methods are a section of their
+    /// own in Commands mode.
+    #[test]
+    fn go_to_lists_an_exact_command_name_first() {
+        let app = App::new();
+        let rows = || {
+            vec![
+                BarEntry::new("menu:save".into(), "command", "Save", "File", BarTarget::Disabled),
+                BarEntry::new("menu:save-as".into(), "command", "Save as", "File", BarTarget::Disabled),
+                BarEntry::new("method:doc.save".into(), "method", "save", "", BarTarget::Disabled),
+            ]
+        };
+        let list = |q: &str, open| {
+            command_rows(&app, q, open, rows, &[], 20, &mut CommandSources::default())
+                .into_iter()
+                .filter(|r| matches!(r.kind, "command" | "method"))
+                .map(|r| r.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(list("save", true), ["menu:save"], "the exact menu name, no method");
+        assert_eq!(list(" SAVE ", true), ["menu:save"]);
+        assert!(list("sav", true).is_empty(), "Go to lists no partial command");
+        assert_eq!(list(">save", true), ["menu:save", "method:doc.save", "menu:save-as"]);
+        let first = command_rows(&app, "save", true, rows, &[], 20, &mut CommandSources::default());
+        assert_eq!(first[0].id, "menu:save", "above every file and tag");
+    }
+
     #[test]
     fn tags_keep_the_map_filter_and_apply_recency_before_the_row_limit() {
         use crate::{app::tag_tests, play::testing::Temp};
@@ -611,5 +690,45 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["Rifle", "Rifle case", "Rifle barrel", "Battle rifle"]
         );
+    }
+}
+
+#[cfg(test)]
+mod phrase_tests {
+    use super::*;
+
+    /// Several words find a row only when each starts one of its words:
+    /// a sentence for the agent lists no method by scattered letters.
+    #[test]
+    fn several_words_each_start_a_word_of_the_row() {
+        let terms = |q: &str| q.split_whitespace().map(str::to_lowercase).collect::<Vec<_>>();
+        assert!(starts_words(&terms("save as"), "Save as File"));
+        assert!(starts_words(&terms("doc save"), "doc.save_as"));
+        assert!(starts_words(&terms("scene out"), "Scene outliner Open editor"));
+        assert!(!starts_words(&terms("scene outliner"), "cine.set Edit a cutscene's set piece"));
+        let app = App::new();
+        let rows = || {
+            vec![
+                BarEntry::new("menu:save-as".into(), "command", "Save as", "File", BarTarget::Disabled),
+                BarEntry::new(
+                    "method:make.code.keep".into(),
+                    "method",
+                    "make.code.keep",
+                    "The owner's Keep (refused to the Chat): a finished run's output imported as a tag",
+                    BarTarget::Disabled,
+                ),
+            ]
+        };
+        let list = |q: &str| {
+            command_rows(&app, q, false, rows, &[], 20, &mut CommandSources::default())
+                .into_iter()
+                .filter(|r| matches!(r.kind, "command" | "method"))
+                .map(|r| r.id)
+                .collect::<Vec<_>>()
+        };
+        assert!(list("make the grunts on the bridge more aggressive").is_empty());
+        assert_eq!(list("save as"), ["menu:save-as"]);
+        // One word still matches by letters ("brfl" finds "battle_rifle").
+        assert_eq!(list("mck"), ["method:make.code.keep"]);
     }
 }

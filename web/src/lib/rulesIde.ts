@@ -1,6 +1,6 @@
 // The workbench editor's pure half (docs/formats/rules/rules-engine.md, "Workbench"):
 // the `h2rules` language's word lists and Monarch grammar, the IDE route's
-// answers (`POST /v1/rules/ide`, LSP field names) read defensively, the
+// answers (`POST /v1/game-types/ide`, LSP field names) read defensively, the
 // position and range conversions between LSP (0-based, UTF-16) and Monaco
 // (1-based), check errors (1-based, byte columns) as marker ranges, the
 // semantic token delta encoding, quick fixes (the `actions` op) and rename
@@ -474,7 +474,7 @@ export function parseTokens(body: unknown): IdeTokens | null {
   return { legend, data };
 }
 
-/** `GET /v1/rules/ide/legend`: a list, or `{legend}`, or `{tokenTypes}`. */
+/** `GET /v1/game-types/ide/legend`: a list, or `{legend}`, or `{tokenTypes}`. */
 export function parseLegend(body: unknown): string[] | null {
   const b = obj(body);
   const list = Array.isArray(body) ? body : Array.isArray(b.legend) ? b.legend : Array.isArray(b.tokenTypes) ? b.tokenTypes : null;
@@ -635,7 +635,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<boolean> {
   });
 }
 
-/** Asks `POST /v1/rules/ide`. A newer request of an op cancels the older
+/** Asks `POST /v1/game-types/ide`. A newer request of an op cancels the older
  *  one, each waits its op's delay first, and answers are kept per model
  *  version (document ops by version alone, the rest by position too, and
  *  `actions` by its range's end; a rename is never kept). An abandoned,
@@ -669,7 +669,7 @@ export class IdeClient {
       if (!(await sleep(this.delays[op], ctl.signal))) return null;
       const body = ideBody(op, source, pos, extra);
       const f = this.fetchFn; // called unbound: fetch refuses another `this`
-      const r = await f(`${this.api()}/rules/ide`, {
+      const r = await f(`${this.api()}/game-types/ide`, {
         method: "POST", signal: ctl.signal, headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify(body),
       });
       if (!r.ok) {
@@ -698,7 +698,7 @@ export class IdeClient {
 
 export async function fetchLegend(api: string, fetchFn: typeof fetch = fetch): Promise<string[] | null> {
   try {
-    const r = await fetchFn(`${api}/rules/ide/legend`, { headers: { accept: "application/json" } });
+    const r = await fetchFn(`${api}/game-types/ide/legend`, { headers: { accept: "application/json" } });
     return r.ok ? parseLegend(await r.json()) : null;
   } catch {
     return null;
@@ -924,9 +924,9 @@ export function insertMenus(
 /** Where the menus ask the completion route: a blank top-level line, a
  *  blank statement inside a handler, and the name of a new `label` line. */
 export const MENU_PROBES: ReadonlyArray<{ which: "top" | "body" | "label"; source: string; line: number; character: number }> = [
-  { which: "top", source: "rules \"Menu\" 1\ncarrier slayer\n\n", line: 2, character: 0 },
-  { which: "body", source: "rules \"Menu\" 1\ncarrier slayer\n\non tick {\n    \n}\n", line: 4, character: 4 },
-  { which: "label", source: "rules \"Menu\" 1\ncarrier slayer\n\nlabel \n", line: 3, character: 6 },
+  { which: "top", source: "rules \"Menu\" 1\ntype slayer\n\n", line: 2, character: 0 },
+  { which: "body", source: "rules \"Menu\" 1\ntype slayer\n\non tick {\n    \n}\n", line: 4, character: 4 },
+  { which: "label", source: "rules \"Menu\" 1\ntype slayer\n\nlabel \n", line: 3, character: 6 },
 ];
 
 export interface MenuCompletions { top: IdeCompletion[] | null; body: IdeCompletion[] | null; label: IdeCompletion[] | null }
@@ -935,7 +935,7 @@ export async function fetchMenuCompletions(api: string, fetchFn: typeof fetch = 
   const ask = async (p: (typeof MENU_PROBES)[number]): Promise<IdeCompletion[] | null> => {
     try {
       const req: IdeRequest = { source: p.source, op: "complete", line: p.line, character: p.character };
-      const r = await fetchFn(`${api}/rules/ide`, { method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify(req) });
+      const r = await fetchFn(`${api}/game-types/ide`, { method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify(req) });
       if (!r.ok) return null;
       const items = parseCompletions(await r.json());
       return items.length ? items : null;

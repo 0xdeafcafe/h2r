@@ -1,0 +1,239 @@
+//! Dear ImGui's recoverable errors across the window
+//! (docs/apps/studio/ui-quality-gate.md, "Dear ImGui errors"): every
+//! workspace, level tab (the Cinematics document among them), document,
+//! link page (Pose, the tools) and Home, a tag on each of its tabs, and
+//! every menu of the bar with its submenus, at a wide and a narrow window.
+//! On each page every menu and picker it draws is opened in turn. A frame
+//! with an error fails (`Headless::build`), and the test names the page,
+//! the control opened and the window ImGui was in.
+//!
+//! `every_page_menu_and_popup_draws_with_no_imgui_error` runs on the
+//! invented map; `disc_every_tag_kind_and_tab_draws_with_no_imgui_error`
+//! on a real one (lockout from `disc/halo2.iso` or `$H2_DISC`), and passes
+//! without a look when there is no disc.
+use super::*;
+use crate::app::level_tab::LevelTab;
+use crate::app::shell::LinkPage;
+use crate::app::{Action, App, Doc, ToolKind};
+use crate::script::{Button, Step};
+use crate::ui::controls::Kind;
+
+/// The windows each page is drawn at.
+const SIZES: [[f32; 2]; 2] = [[1440.0, 900.0], [900.0, 640.0]];
+
+/// The most menus and pickers opened on one page.
+const MAX_OPENED: usize = 48;
+
+/// The menus and pickers opened so far at this size (`window>label`): one
+/// in the chrome every page draws is opened once, not on every page.
+type Opened = std::collections::BTreeSet<String>;
+
+/// The tabs of a tag's page, as its link's lens.
+const LENSES: [&str; 5] = ["primary", "data", "bytes", "live", "changes"];
+
+/// The documents of the strip besides the map and its tags.
+const DOCS: [Doc; 10] = [
+    Doc::Playlists,
+    Doc::Ui,
+    Doc::Hud,
+    Doc::Rules,
+    Doc::Voice,
+    Doc::Forge,
+    Doc::Skulls,
+    Doc::Campaigns,
+    Doc::GameContent,
+    Doc::Package,
+];
+
+fn is_imgui(e: &anyhow::Error) -> bool {
+    e.to_string().starts_with("Dear ImGui error")
+}
+
+/// `n` frames of `page`; an ImGui error fails the test, naming the page.
+fn frames(h: &mut Headless, app: &mut App, page: &str, n: usize) {
+    if let Err(e) = h.frames(app, n) {
+        panic!("{page}: {e}");
+    }
+}
+
+/// One step on `page` while `what` is open; an ImGui error fails the test,
+/// a target not drawn (the page changed under it) is skipped.
+fn step(h: &mut Headless, app: &mut App, page: &str, what: &str, s: Step) -> bool {
+    match h.step(app, &s) {
+        Ok(()) => true,
+        Err(e) if is_imgui(&e) => panic!("{page}, with {what} open: {e}"),
+        Err(_) => false,
+    }
+}
+
+/// Every popup closed: Escape a few times, then frames.
+fn close_all(h: &mut Headless, app: &mut App, page: &str, what: &str) {
+    step(h, app, page, what, Step::Key(dear_imgui_rs::Key::Escape, 3));
+    frames(h, app, page, 2);
+}
+
+/// `page` drawn, then each menu and picker it draws opened and closed.
+fn visit(h: &mut Headless, app: &mut App, opened: &mut Opened, page: &str) {
+    frames(h, app, page, 6);
+    let targets: Vec<String> = h
+        .controls
+        .iter()
+        .filter(|c| matches!(c.kind, Kind::Menu | Kind::Picker))
+        .map(|c| format!("{}>{}", c.window, c.label))
+        .collect();
+    let fresh: Vec<String> = targets.into_iter().filter(|t| opened.insert(t.clone())).take(MAX_OPENED).collect();
+    for target in fresh {
+        if step(h, app, page, &target, Step::Click(target.clone(), Button::Left)) {
+            frames(h, app, &format!("{page}, {target} open"), 3);
+        }
+        close_all(h, app, page, &target);
+    }
+}
+
+/// Every menu of the bar, and each submenu shown under the pointer.
+fn menus(h: &mut Headless, app: &mut App, page: &str) {
+    for (title, subs) in crate::ui::native_menu::titles(app) {
+        let what = format!("the {title} menu");
+        close_all(h, app, page, &what);
+        if !step(h, app, page, &what, Step::Click(format!("##MainMenuBar>{title}"), Button::Left)) {
+            eprintln!("{page}: no {title} menu drawn in the window's bar");
+            continue;
+        }
+        frames(h, app, &format!("{page}, {what}"), 3);
+        for sub in subs {
+            let what = format!("{title} > {sub}");
+            step(h, app, page, &what, Step::Move(format!("##Menu_>{sub}")));
+            frames(h, app, &format!("{page}, {what}"), 3);
+        }
+        close_all(h, app, page, &what);
+    }
+}
+
+/// A tag's page in front on each of its tabs.
+fn tag_tabs(h: &mut Headless, app: &mut App, opened: &mut Opened, group: &[u8; 4], name: &str, id: map::TagId) {
+    let key = ::tags::repo::TagKey::new(map::FourCC(*group), name);
+    app.frame.chain.restore(None);
+    app.frame.chain.hop(crate::app::frame::Link {
+        address: crate::app::graph::Address::tag(&key),
+        lens: "data".into(),
+        selection: None,
+        scope: crate::app::frame::Scope::Everywhere,
+    });
+    frames(h, app, name, 2);
+    if app.front_doc() != Some(Doc::Tag(id)) {
+        app.dispatch(Action::OpenDoc(Doc::Tag(id)));
+    }
+    for lens in LENSES {
+        let Some(c) = app.frame.chain.cursor else { break };
+        app.frame.chain.links[c].lens = lens.into();
+        visit(h, app, opened, &format!("{} {name} on {lens}", String::from_utf8_lossy(group)));
+    }
+}
+
+/// Every page of the app, at the current size.
+fn every_page(h: &mut Headless, app: &mut App, opened: &mut Opened) {
+    visit(h, app, opened, "the opened level");
+    menus(h, app, "the opened level");
+    for tool in ToolKind::ALL {
+        app.dispatch(Action::SetTool(tool));
+        visit(h, app, opened, &format!("the {tool:?} workspace"));
+    }
+    app.dispatch(Action::SetTool(ToolKind::Scenario));
+    for tab in LevelTab::ALL {
+        if app.choose_level_tab(tab) {
+            visit(h, app, opened, &format!("the level's {} tab", tab.label()));
+        }
+    }
+    for doc in DOCS {
+        app.dispatch(Action::OpenDoc(doc));
+        visit(h, app, opened, &format!("the {doc:?} document"));
+    }
+    for page in LinkPage::ALL {
+        app.open_link_page(page);
+        visit(h, app, opened, &format!("the {page:?} page"));
+    }
+    app.dispatch(Action::ShowHome);
+    visit(h, app, opened, "Home");
+    menus(h, app, "Home");
+}
+
+#[test]
+fn every_page_menu_and_popup_draws_with_no_imgui_error() {
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let t = crate::app::shell_tests::Temp::new(&format!("imgui-clean-{}", size[0]));
+        super::tests::browser_tree(&t.0.join("data"));
+        let (mut app, _, _) =
+            crate::app::tag_tests::opened_with_registry(&t.0, crate::app::tag_tests::map(), crate::app::shell_tests::registry());
+        app.frame.world_beside = Some(false);
+        let mut opened = Opened::new();
+        every_page(&mut h, &mut app, &mut opened);
+        let weapon = crate::app::tag_tests::weap_id();
+        tag_tabs(&mut h, &mut app, &mut opened, b"weap", "objects\\test\\blaster", weapon);
+    }
+    drop(turn);
+}
+
+/// The disc image the disc tests read.
+fn disc() -> Option<std::path::PathBuf> {
+    let iso = std::env::var_os("H2_DISC")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"));
+    iso.exists().then_some(iso)
+}
+
+/// `lockout.map` and the shared maps, copied into `dir` from the disc.
+fn extract(iso: &std::path::Path, dir: &std::path::Path) -> std::path::PathBuf {
+    let mut disc = xiso::Xiso::open(std::io::BufReader::new(std::fs::File::open(iso).unwrap())).unwrap();
+    for name in ["shared", "single_player_shared", "lockout"] {
+        if let Ok(e) = disc.find(&format!("maps/{name}.map")) {
+            std::fs::write(dir.join(format!("{name}.map")), disc.read(&e).unwrap()).unwrap();
+        }
+    }
+    dir.join("lockout.map")
+}
+
+/// The kinds whose pages differ: each has a tab of its own, or none.
+const KINDS: [&[u8; 4]; 21] = [
+    b"snd!", b"lsnd", b"udlg", b"bitm", b"hlmt", b"shad", b"jmad", b"scnr", b"sbsp", b"weap", b"vehi", b"bipd", b"effe",
+    b"prt3", b"sky ", b"nhdt", b"wgit", b"unic", b"proj", b"coll", b"itmc",
+];
+
+#[test]
+fn disc_every_tag_kind_and_tab_draws_with_no_imgui_error() {
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(iso) = disc() else { return };
+    let t = crate::app::shell_tests::Temp::new("imgui-clean-disc");
+    let map = extract(&iso, &t.0);
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let mut app = App::new();
+        app.set_data_root(t.0.join(format!("data-{}", size[0])));
+        app.session.build_scenes = false;
+        app.dispatch(Action::OpenSource(map.clone()));
+        app.frame.world_beside = Some(false);
+        frames(&mut h, &mut app, "lockout opening", 4);
+        // A real map reads on a worker: frames until its tags are in.
+        for _ in 0..600 {
+            if app.tags.tags().iter().any(|t| t.group == map::FourCC(*b"scnr")) {
+                break;
+            }
+            frames(&mut h, &mut app, "lockout reading", 1);
+        }
+        let mut opened = Opened::new();
+        every_page(&mut h, &mut app, &mut opened);
+        for group in KINDS {
+            let Some((id, name)) = app.tags.tags().iter().find(|t| t.group == map::FourCC(*group)).map(|t| (t.id, t.name.clone())) else {
+                eprintln!("lockout has no {} tag", String::from_utf8_lossy(group));
+                continue;
+            };
+            tag_tabs(&mut h, &mut app, &mut opened, group, &name, id);
+        }
+    }
+    drop(turn);
+}

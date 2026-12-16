@@ -34,7 +34,7 @@ use tags::anim_sample::{NodeTransform, Pose};
 use tags::object::Context;
 use tags::sound::MOUTH_HZ;
 
-use super::{AnimError, PoseAnswer, Raw, id_text};
+use super::{AnimError, Loaded, PoseAnswer, Raw, id_text};
 use crate::app::App;
 use crate::app::audition::SoundError;
 
@@ -426,6 +426,75 @@ impl App {
         Ok(self
             .sound_mouth(id, range, permutation)?
             .map(|curve| mouth_weight(&curve, ms)))
+    }
+}
+
+impl Loaded {
+    /// What moves the mouth of a character posed by hand (the Pose page):
+    /// frame zero of the graph's own `talk` overlay at the preview's lookup
+    /// (module docs), else the schematic jaw turn, else nothing. A `talk`
+    /// in an inherited graph is not followed here: the mouth stays still
+    /// and the label says why.
+    fn mouth(&mut self, reader: &mut dyn tags::sound::ResourceReader) -> Result<(Option<Pose>, String, Drive), AnimError> {
+        match find(&self.tree, LOOKUP, TALK, true).cloned() {
+            Some(e) if e.graph_index == -1 => {
+                let index = usize::try_from(e.animation)
+                    .ok()
+                    .filter(|&i| i < self.graph.animations.len())
+                    .ok_or_else(|| {
+                        AnimError::Failed(format!(
+                            "{}: {} names animation {}, past the graph's {}",
+                            self.name,
+                            e.path(),
+                            e.animation,
+                            self.graph.animations.len()
+                        ))
+                    })?;
+                Ok((Some(self.sample_clip(index, 0.0, reader)?), e.path(), Drive::Talk))
+            }
+            Some(e) => Ok((
+                None,
+                format!("{} is in inherited graph {}, which the Pose page does not follow", e.path(), e.graph_index),
+                Drive::None,
+            )),
+            None => match jaw_node(&self.node_names) {
+                Some(j) => {
+                    let name = self.node_names[j].clone().unwrap_or_default();
+                    Ok((Some(jaw_overlay(self.graph.nodes.len(), j)), format!("node {name} (schematic)"), Drive::Jaw(name)))
+                }
+                None => Ok((None, format!("no {TALK} overlay and no jaw node"), Drive::None)),
+            },
+        }
+    }
+}
+
+impl App {
+    /// Base document `doc` posed on `object` (a user of its graph) with the
+    /// mouth open by `weight` (0 to 1) over it: the Pose page's picture.
+    /// The mouth is [`Loaded::mouth`]'s; with none the pose is the
+    /// document's alone and a note says the mouth does not move.
+    pub fn anim_doc_pose_mouth(&mut self, doc: u64, object: TagId, weight: f32) -> Result<FacePose, AnimError> {
+        let id = self.anim_doc_tag(doc)?;
+        self.ensure_anim(id)?;
+        let sample = self.anim_doc(doc)?.sample(0.0);
+        let summary = self.anim_doc_info(doc)?.clone();
+        let mut files = self
+            .shown_raw_files()
+            .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;
+        let loaded = self.anim.loaded.as_mut().expect("loaded");
+        let (overlay, talk, drive) = loaded.mouth(&mut Raw(&mut files))?;
+        let weight = if weight.is_finite() { weight.clamp(0.0, 1.0) } else { 0.0 };
+        let mut pose = loaded.pose(
+            summary,
+            0.0,
+            sample,
+            overlay.as_ref().map(|o| (o, weight)),
+            Some(&id_text(object)),
+        )?;
+        if drive == Drive::None {
+            pose.notes.push(format!("{talk}: the mouth does not move"));
+        }
+        Ok(FacePose { drive, talk, base: None, weight, pose })
     }
 }
 

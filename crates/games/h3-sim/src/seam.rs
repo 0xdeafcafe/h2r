@@ -1,6 +1,8 @@
 //! The movement, damage, weapon and vehicle behaviour seams (docs/dev/multi-game.md, "Seams"): the
-//! steps `sim-objects` dispatches to under the `halo3` movement key, claimed
-//! by the definition's format ([`crate::lookup`]). The composition root
+//! steps `sim-objects` dispatches to under the `halo3` model word: the
+//! movement step and the vehicle behaviour claim a definition by its format
+//! ([`crate::lookup`]); the other seams route through the shared router
+//! (`sim_objects::bridge`) by the definition's model word. The composition root
 //! calls [`register`] once at startup.
 
 use std::sync::Arc;
@@ -9,6 +11,7 @@ use crate::hit::Halo3Hit;
 
 use sim_objects::damage_steps::{self, DamageSteps};
 use sim_objects::detach_rules::{self, Ammo, Detach, DetachRule};
+use sim_objects::bridge::Entry;
 use sim_objects::buoyancy::Floater;
 use sim_objects::equipment_steps::{self, EquipmentSteps};
 use sim_objects::grenade_steps::{self, GrenadeSteps};
@@ -19,8 +22,9 @@ use sim_objects::movement::{Kind, MovementModel};
 use sim_objects::steps::{self, MovementStep, MovementSteps, Step, StepHost};
 use sim_tags::formats::TagFormat;
 
-/// Halo 3's movement: bipeds only; Halo 3's vehicles run Halo 2's update
-/// (docs/games/h3/vehicles.md).
+/// Halo 3's movement: bipeds only; Halo 3's vehicles are in Halo 2's form
+/// (`host` for `vehicle.drive`), so Halo 2's step drives them
+/// (`MovementSteps::vehicle_claim`, docs/games/h3/vehicles.md).
 pub struct Halo3Movement;
 
 impl MovementStep for Halo3Movement {
@@ -116,12 +120,8 @@ impl VehicleBehaviour for Halo3Vehicle {
 pub struct Halo3Floats;
 
 impl FloaterSource for Halo3Floats {
-    fn id(&self) -> &'static str {
-        "halo3"
-    }
-
-    fn claims(&self, format: TagFormat) -> bool {
-        format == TagFormat::Halo3
+    fn model(&self) -> MovementModel {
+        MovementModel::Halo3
     }
 
     fn floater(&self, kind: ObjectKind, def: &Definition<'_>) -> Option<Floater> {
@@ -152,10 +152,6 @@ pub struct Halo3Detach;
 impl DetachRule for Halo3Detach {
     fn model(&self) -> MovementModel {
         MovementModel::Halo3
-    }
-
-    fn claims(&self, format: TagFormat) -> bool {
-        crate::lookup::has_data(format)
     }
 
     fn hold_ticks(&self) -> u16 {
@@ -192,6 +188,11 @@ pub fn register() {
     vehicle_behaviour::register(Arc::new(Halo3Vehicle));
     object_floats::register(Arc::new(Halo3Floats));
     detach_rules::register(Arc::new(Halo3Detach));
+    // Halo 3's answers with no step of its own (`h3-game`'s manifest): its
+    // objects fall at the world's gravity and its grenades leave by Halo
+    // 2's release.
+    sim_objects::gravity::register_entry(MovementModel::Halo3, Entry::Host);
+    grenade_steps::register_launch_entry(MovementModel::Halo3, Entry::Host);
     crate::coop_roster::register();
 }
 

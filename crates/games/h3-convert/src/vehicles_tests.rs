@@ -445,6 +445,7 @@ fn a_written_permutation_carries_its_states() {
 // ---- the Hornet and the Chopper ---------------------------------------------------
 
 /// Riverworld's Hornet `vtol_type` (docs/games/h3/notes/2026-12-06-hornet-chopper-research.md).
+#[allow(clippy::approx_constant)] // Riverworld's Hornet tag values (1.0472, 6.2832), kept as stored
 fn hornet_drive() -> Fields {
     let floats = |a: f32, b: f32| H3Val::Num(Num::Floats(vec![a, b]));
     let vtol = DRIVE_FIELDS.iter().find(|(b, _)| *b == "vtol_type").unwrap().1;
@@ -605,6 +606,7 @@ fn the_hornet_maps_its_vtol_fields_onto_type_3_and_the_extension() {
 /// cycle in Halo 2's boost words, and magic turning, bank, wheel
 /// acceleration, gyroscope and boost push in the extension.
 #[test]
+#[allow(clippy::approx_constant)] // the Chopper tag's own values (6.2832, 3.1416), kept as stored
 fn the_chopper_is_a_jeep_with_its_boost_and_the_extension() {
     let mut src = source();
     src.type_block = "chopper_type".into();
@@ -1599,10 +1601,11 @@ fn the_vehicle_flags_carry_the_ai_bits_and_keep_the_templates_others() {
     assert!(lost.is_empty());
 }
 
-/// Halo 3's phantom box and first sphere set land on the template's
-/// element; its flags keep bits 0 and 1.
+/// Halo 3's phantom box and sphere sets land on the template's element (a
+/// later set under Halo 2's `multisphere_<n>` names); its flags keep bits 0
+/// and 1.
 #[test]
-fn a_phantom_carries_the_box_and_the_first_sphere_set() {
+fn a_phantom_carries_the_box_and_the_sphere_sets() {
     let d = vehi_def();
     let ph: Fields = [
         ("flags", int(0x3 | 1 << 5)),
@@ -1612,12 +1615,15 @@ fn a_phantom_carries_the_box_and_the_first_sphere_set() {
         ("y1", num(0.75)),
         ("z0", num(-0.25)),
         ("z1", num(0.5)),
-        ("multisphere_count", int(1)),
+        ("multisphere_count", int(2)),
         ("number_of_spheres", int(2)),
         ("sphere_0", H3Val::Num(Num::Floats(vec![0.1, 0.2, 0.3]))),
         ("w_sphere_0", num(0.4)),
         ("sphere_1", H3Val::Num(Num::Floats(vec![1.0, 2.0, 3.0]))),
         ("w_sphere_1", num(0.5)),
+        ("sphere_representation_1_number_of_spheres", int(1)),
+        ("four_vectors_1_sphere_0", H3Val::Num(Num::Floats(vec![4.0, 5.0, 6.0]))),
+        ("four_vectors_1_w_sphere_0", num(0.6)),
     ]
     .into_iter()
     .map(|(n, v)| (n.to_owned(), v))
@@ -1630,6 +1636,10 @@ fn a_phantom_carries_the_box_and_the_first_sphere_set() {
     assert_eq!(float(&r, "phantom_shapes[0].z0"), -0.25);
     assert_eq!(r.at("phantom_shapes[0].sphere_1"), Some(&Val::floats(&[1.0, 2.0, 3.0])));
     assert_eq!(float(&r, "phantom_shapes[0].w_sphere_0"), 0.4);
+    assert_eq!(r.at("phantom_shapes[0].multisphere_count"), Some(&Val::Int(2)));
+    assert_eq!(r.at("phantom_shapes[0].multisphere_1.number_of_spheres"), Some(&Val::Int(1)));
+    assert_eq!(r.at("phantom_shapes[0].multisphere_1.sphere_0"), Some(&Val::floats(&[4.0, 5.0, 6.0])));
+    assert_eq!(float(&r, "phantom_shapes[0].multisphere_1.sphere_radius_0"), 0.6);
 }
 
 /// A camera track is Halo 2's `trak` with the same points.

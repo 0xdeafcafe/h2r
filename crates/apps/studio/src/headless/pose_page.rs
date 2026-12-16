@@ -1,0 +1,689 @@
+//! The Pose page on real characters (the disc's lockout Master Chief, a
+//! vehicle, the longest-named object), drawn headless at 1440x900,
+//! 1100x760 and 900x640 (docs/apps/studio/pose-studio.md): the first open
+//! picking Master Chief, the tools (Rotate, the IK handle and its pole,
+//! Look), the empty Bone tab, the folded right column, the left drawer
+//! under 760, the key map, the states (no source, the catalogue reading,
+//! the picker, no match, another map) and Cmd+Z on the page taking back a
+//! turned arm (a step of the graph's document). PNGs in `<temp>/studio-frame-shots/pose/`.
+use std::path::{Path, PathBuf};
+
+use dear_imgui_rs::Key;
+
+use super::*;
+use crate::ToolKind;
+use crate::app::pose::{RightTab, Tool};
+use crate::app::shell::{LinkPage, Page};
+use crate::app::{Action, App};
+
+/// A turn of `degrees` about `axis` (unit).
+fn turn(axis: [f32; 3], degrees: f32) -> [f32; 4] {
+    let (s, c) = (degrees.to_radians() * 0.5).sin_cos();
+    [axis[0] * s, axis[1] * s, axis[2] * s, c]
+}
+
+/// Press `key` with Cmd (Ctrl in the headless frame, as the keys resolve
+/// either), and Shift when `shift`.
+fn chord(h: &mut Headless, app: &mut App, key: Key, shift: bool) {
+    h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
+    if shift {
+        h.ctx.io_mut().add_key_event(Key::ModShift, true);
+    }
+    h.step(app, &Step::Key(key, 1)).unwrap();
+    if shift {
+        h.ctx.io_mut().add_key_event(Key::ModShift, false);
+    }
+    h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
+    h.frames(app, 2).unwrap();
+}
+
+/// The disc the shots read.
+fn disc() -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    std::env::var_os("H2_DISC").map_or_else(|| root.join("disc/halo2.iso"), PathBuf::from)
+}
+
+/// An app on the disc with lockout shown in the Tags tool, settled.
+fn on_lockout(t: &crate::app::shell_tests::Temp, h: &mut Headless, open: bool) -> App {
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.session.build_scenes = false;
+    if open {
+        app.dispatch(Action::OpenSource(disc()));
+        app.dispatch(Action::SelectMap("lockout".into()));
+        app.dispatch(Action::SetTool(ToolKind::Tags));
+    }
+    // The map settles (its World page comes forward) before Pose opens,
+    // as when a person opens it.
+    h.frames(&mut app, 6).unwrap();
+    app.open_link_page(LinkPage::Pose);
+    app
+}
+
+/// Draw until `done`, up to a minute.
+fn until(h: &mut Headless, app: &mut App, what: &str, done: impl Fn(&mut App) -> bool) {
+    for _ in 0..3000 {
+        if done(app) {
+            return;
+        }
+        h.frames(app, 1).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("{what} did not happen in a minute");
+}
+
+/// The first bone whose name has every one of `words`.
+fn bone(app: &App, words: &[&str]) -> usize {
+    let nodes = app.pose_nodes().unwrap();
+    let named = |n: &anim_edit::Node| n.name.as_deref().unwrap_or("").to_ascii_lowercase();
+    nodes
+        .iter()
+        .position(|n| {
+            let name = named(n);
+            let parts: Vec<&str> = name.split(|c: char| !c.is_ascii_alphanumeric()).collect();
+            words.iter().all(|w| parts.contains(w))
+        })
+        .unwrap_or_else(|| panic!("no bone {words:?} among {:?}", nodes.iter().map(named).collect::<Vec<_>>()))
+}
+
+/// The stage's rectangle, `[x0, y0, x1, y1]`.
+fn stage_rect(h: &Headless) -> [f32; 4] {
+    h.scene.windows.iter().find(|w| w.name.contains("##pose-stage")).map(|w| w.rect).expect("the stage is drawn")
+}
+
+/// Write the frame as `pose/<name>.png`.
+fn shot(h: &mut Headless, app: &mut App, name: &str) {
+    let dir = super::frame_shots::out_dir().join("pose");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("{name}.png"));
+    h.screenshot(app, 8, &path).unwrap();
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Pose), "{name}: Pose stays in front");
+    eprintln!("pose shot: {}", path.display());
+}
+
+/// The left column holds what it shows: it does not scroll (so no ⌄ cue at
+/// its foot), and when it does, the widgets past its foot are named.
+fn left_column_fits(h: &Headless, name: &str) {
+    // A child window is named `<parent>/<name>_<id>`.
+    let column = h.scene.windows.iter().find(|w| w.name.contains("/##pose-left_")).expect("the left column").clone();
+    let below: Vec<String> = h
+        .scene
+        .items
+        .iter()
+        .filter(|i| (i.window == column.name || i.window.starts_with(&format!("{}/", column.name))) && i.rect[3] > column.inner[3] + 0.5)
+        .map(|i| format!("{} in {} to {}", i.label, i.window, i.rect[3]))
+        .collect();
+    let deeper: Vec<String> = h
+        .scene
+        .windows
+        .iter()
+        .filter(|w| w.name.starts_with(&format!("{}/", column.name)) && w.rect[3] > column.inner[3] + 0.5)
+        .map(|w| format!("{} to {}", w.name, w.rect[3]))
+        .collect();
+    assert!(
+        column.scroll_max[1] <= 1.0,
+        "{name}: the left column scrolls {} past its foot ({}): widgets {below:?}, windows {deeper:?}",
+        column.scroll_max[1],
+        column.inner[3]
+    );
+}
+
+fn close(a: [f32; 3], b: [f32; 3], within: f32) -> bool {
+    (0..3).all(|k| (a[k] - b[k]).abs() <= within)
+}
+
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn disc_pose_page_tools_layouts_and_cmd_z_on_master_chief() {
+    let turn_lock = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("pose-page");
+    let mut app: Option<App> = None;
+    for size in [[1440.0, 900.0], [1100.0, 760.0], [900.0, 640.0]] {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let w = size[0] as u32;
+        let app = app.get_or_insert_with(|| on_lockout(&t, &mut h, true));
+        // The first open picks Master Chief by itself.
+        until(&mut h, app, "the first open's pick", |a| a.pose.character.is_some());
+        let c = app.pose.character.clone().unwrap();
+        assert!(c.name.contains("masterchief"), "the first open picked {}", c.name);
+        app.pose_reset(None).unwrap();
+        app.pose.panels = Default::default();
+
+        // Rotate on the left forearm.
+        let forearm = bone(app, &["l", "forearm"]);
+        app.pose.tool = Tool::Rotate;
+        app.pose.selected = Some(forearm);
+        app.pose_set(forearm, Some(turn([0.0, 0.0, 1.0], 40.0)), None).unwrap();
+        shot(&mut h, app, &format!("pose-chief-bones-{w}"));
+
+        // The IK handle on the right hand: one step, the hand where it was
+        // sent, the picture's hand where the IK's is.
+        let hand = bone(app, &["r", "hand"]);
+        app.pose.tool = Tool::Move;
+        app.pose.selected = Some(hand);
+        // In reach: three quarters of the arm's length from the shoulder,
+        // forward and up.
+        let limb = app.pose_limb(hand).expect("the right hand ends an arm");
+        let world = app.pose_world().unwrap();
+        let (a, b, c) = (world[limb.upper].1, world[limb.lower].1, world[limb.end].1);
+        let length = |p: [f32; 3], q: [f32; 3]| ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt();
+        let reach = 0.75 * (length(a, b) + length(b, c));
+        let (fx, fz) = (0.8f32, 0.6f32);
+        let target = [a[0] + fx * reach, a[1], a[2] + fz * reach];
+        app.pose_ik(hand, target, None, None).unwrap();
+        assert_eq!(app.edit_menu_text(true), format!("Undo Move {} (IK)", app.pose_bone_name(hand)));
+        let now = app.pose_world().unwrap()[hand].1;
+        assert!(close(now, target, 0.02), "the hand reached {now:?}, not {target:?}");
+        let drawn = app.pose_picture().unwrap().pose.nodes[hand].world.unwrap()[3];
+        assert!(close([drawn[0], drawn[1], drawn[2]], now, 0.01), "the picture's hand {drawn:?} is the IK's {now:?}");
+        shot(&mut h, app, &format!("pose-chief-ik-{w}"));
+        // The tree brought the hand to view, its top row whole: no row the
+        // list shows starts above the list's top.
+        {
+            let list = h.scene.windows.iter().find(|l| l.name.contains("##anim-skeleton")).expect("the Skeleton tree").clone();
+            // A row's hit box reaches over the item spacing to the next row
+            // (`theme::row_press_box`), which it draws nothing in: the row
+            // above the top one may keep that much in view, unseen.
+            let reach = crate::theme::Density::Compact.space().item_spacing[1];
+            let shown: Vec<[f32; 4]> = h
+                .scene
+                .items
+                .iter()
+                .filter(|i| i.window == list.name && i.label.contains("anim-node-") && i.rect[3] - reach > list.inner[1] + 0.5)
+                .map(|i| i.rect)
+                .collect();
+            let first = shown.iter().map(|r| r[1]).fold(f32::INFINITY, f32::min);
+            eprintln!(
+                "{w}: the Skeleton list from {} to {}, furthest scroll {}, {} rows shown, the first from {first}",
+                list.inner[1],
+                list.inner[3],
+                list.scroll_max[1],
+                shown.len()
+            );
+            assert!(!shown.is_empty(), "{w}: the tree shows rows");
+            assert!(first >= list.inner[1] - 0.5, "{w}: the tree's top row is cut: it starts at {first}, the list at {}", list.inner[1]);
+        }
+
+        // Look: the head and neck turn to a point off to the side.
+        let (head, _) = crate::app::pose_ik::head_and_neck(app.pose_nodes().unwrap()).expect("Master Chief has a head");
+        app.pose.tool = Tool::Look;
+        app.pose.selected = Some(head);
+        let from = app.pose_look_point().unwrap();
+        app.pose_look([from[0], from[1] + 0.3, from[2] + 0.1], None).unwrap();
+        shot(&mut h, app, &format!("pose-chief-look-{w}"));
+
+        // Nothing selected: the Bone tab's empty state.
+        app.pose.tool = Tool::Rotate;
+        app.pose.selected = None;
+        app.pose.panels.right = RightTab::Bone;
+        shot(&mut h, app, &format!("pose-no-selection-{w}"));
+
+        // The right column folded to its rail.
+        app.pose.panels.right_folded = true;
+        shot(&mut h, app, &format!("pose-right-rail-{w}"));
+        app.pose.panels.right_folded = false;
+
+        if w == 1440 {
+            wide_only(&mut h, app, forearm);
+        }
+    }
+    // Under 760 the left column is a rail; its tab opens as a drawer.
+    let app = app.as_mut().unwrap();
+    let Some(mut h) = super::gate::renderer([760.0, 640.0], 1.0) else {
+        return;
+    };
+    h.frames(app, 4).unwrap();
+    app.pose.panels.drawer = Some(crate::app::pose::LeftTab::Bones);
+    app.pose.selected = Some(bone(app, &["l", "forearm"]));
+    shot(&mut h, app, "pose-left-drawer-760");
+    drop(turn_lock);
+}
+
+/// The 1440 captures of one kind: Cmd+Z, the key map, the renderer's chip,
+/// the picker, a vehicle, the longest name and another map.
+fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
+    // Cmd+Z takes a turned bone back; Shift+Cmd+Z turns it again.
+    app.pose_reset(None).unwrap();
+    app.pose.selected = Some(forearm);
+    app.pose_set(forearm, Some(turn([0.0, 0.0, 1.0], 75.0)), None).unwrap();
+    assert_eq!(app.edit_menu_text(true), format!("Undo Rotate {}", app.pose_bone_name(forearm)));
+    chord(h, app, Key::Z, false);
+    assert_eq!(app.pose_keyed(forearm).unwrap(), [false, false], "Cmd+Z took the turn back");
+    assert_eq!(app.edit_menu_text(false), format!("Redo Rotate {}", app.pose_bone_name(forearm)));
+    chord(h, app, Key::Z, true);
+    assert_eq!(app.pose_keyed(forearm).unwrap(), [true, false], "Shift+Cmd+Z turned it again");
+
+    // The key map: ? with the pointer on the stage.
+    let r = stage_rect(h);
+    h.mouse([(r[0] + r[2]) * 0.5, (r[1] + r[3]) * 0.5], false);
+    h.frames(app, 2).unwrap();
+    h.ctx.io_mut().add_key_event(Key::ModShift, true);
+    h.step(app, &Step::Key(Key::Slash, 1)).unwrap();
+    h.ctx.io_mut().add_key_event(Key::ModShift, false);
+    shot(h, app, "pose-key-map");
+    h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+
+    // The renderer's chip, its tooltip shown.
+    h.mouse([r[0] + 40.0, r[3] - 20.0], false);
+    h.frames(app, 45).unwrap();
+    shot(h, app, "pose-preview-quality-band");
+    h.mouse([r[0] + 4.0, r[1] + 120.0], false);
+
+    // The picker, once every map is read; then a search with no match.
+    until(h, app, "the catalogue", |a| !a.pose_catalog().reading());
+    app.pose_open_picker();
+    shot(h, app, "pose-picker");
+    app.pose.characters.query = "zzqx".into();
+    shot(h, app, "pose-picker-no-match");
+    app.pose.characters.query.clear();
+    app.pose.characters.open = false;
+
+    // A vehicle: no limbs, no head.
+    let (rows, longest) = {
+        let cat = app.pose_catalog();
+        let rows: Vec<(String, crate::app::pose::CharacterRow)> = cat
+            .maps
+            .iter()
+            .flat_map(|m| m.rows.iter().flatten().map(|r| (m.map.clone(), r.clone())))
+            .collect();
+        let longest = rows.iter().max_by_key(|(_, r)| r.name.len()).cloned().expect("the disc has characters");
+        (rows, longest)
+    };
+    let warthog = rows
+        .iter()
+        .find(|(_, r)| r.group == "vehi" && r.name.contains("warthog"))
+        .or_else(|| rows.iter().find(|(_, r)| r.group == "vehi"))
+        .cloned()
+        .expect("a vehicle on the disc");
+    app.pose_pick(&warthog.0, warthog.1.object).unwrap();
+    shot(h, app, "pose-warthog");
+
+    // The longest name: the head's subtitle and the Character card cut it.
+    app.pose_pick(&longest.0, longest.1.object).unwrap();
+    eprintln!("the longest name: {} on {}", longest.1.name, longest.0);
+    shot(h, app, "pose-long-name");
+    left_column_fits(h, "pose-long-name");
+
+    // Master Chief again, then another map shown in the Tags tool.
+    let chief = rows.iter().find(|(m, r)| m == "lockout" && r.group == "bipd" && r.name.contains("masterchief")).cloned().unwrap();
+    app.pose_pick("lockout", chief.1.object).unwrap();
+    let other = rows.iter().map(|(m, _)| m.clone()).find(|m| m != "lockout").expect("another map");
+    app.browse_tags(Some(&other));
+    shot(h, app, "pose-other-map");
+    app.pose_pick("lockout", chief.1.object).unwrap();
+
+    // What the long-name stage drew, part by part (`model.parts`), for
+    // whoever reads the shot: the runner swallows what a passing test
+    // prints. Last, as the call opens the character's map.
+    let params = serde_json::json!({"tag": longest.1.name, "map": longest.0});
+    let parts = crate::api::Api::new().call(app, studio_proto::method::MODEL_PARTS, params).expect("model.parts");
+    let out = std::env::temp_dir().join("model-parts-pose-long-name.txt");
+    std::fs::write(&out, crate::api::models::parts_table(&parts)).unwrap();
+    eprintln!("wrote {}", out.display());
+}
+
+/// The page with no source, and with the catalogue still reading (the
+/// picker opened after the first pick, while the other maps are read).
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn disc_pose_page_no_source_and_the_catalogue_reading() {
+    let turn_lock = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("pose-states");
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let mut app = on_lockout(&t, &mut h, false);
+    assert!(app.source().is_none());
+    shot(&mut h, &mut app, "pose-no-source");
+
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data2"));
+    app.session.build_scenes = false;
+    app.dispatch(Action::OpenSource(disc()));
+    app.open_link_page(LinkPage::Pose);
+    // The first open picks a character (and a pick closes the picker), so
+    // the picker opens after it, as a person opens it: the page laid out,
+    // the catalogue of the other maps still reading.
+    until(&mut h, &mut app, "the first open's pick", |a| a.pose.character.is_some());
+    h.frames(&mut app, 4).unwrap();
+    app.pose_open_picker();
+    let dir = super::frame_shots::out_dir().join("pose");
+    std::fs::create_dir_all(&dir).unwrap();
+    // A new dialog measures itself on its first frame and shows on the next.
+    h.screenshot(&mut app, 3, &dir.join("pose-catalogue-loading.png")).unwrap();
+    let cat = app.pose_catalog();
+    eprintln!("catalogue at the shot: {} of {} read, reading {}", cat.maps.len(), cat.total, cat.reading());
+    assert!(app.pose.characters.open, "the picker stays up while the catalogue reads");
+    let in_dialog = |what: &str| {
+        h.scene.items.iter().any(|i| i.window.contains("pose-characters") && i.label.contains(what))
+    };
+    assert!(in_dialog("pose-character-search"), "the picker draws its search while the catalogue reads");
+    let tree = h.scene.windows.iter().find(|w| w.name.contains("##anim-skeleton")).map(|w| w.inner);
+    assert!(tree.is_some_and(|r| r[3] - r[1] > 40.0), "the left column draws the Skeleton tree under the picker: {tree:?}");
+    drop(turn_lock);
+}
+
+/// Draw until the stage is drawn by the game's renderer (`app::pose_stage`),
+/// up to three minutes: the character loads and its pipelines compile off
+/// the frame. Its gaps.
+fn until_game(h: &mut Headless, app: &mut App, what: &str) -> Vec<String> {
+    use crate::app::pose_stage::Shown;
+    for _ in 0..9000 {
+        if let Shown::Game(gaps) = &app.pose.shown {
+            return gaps.clone();
+        }
+        if let Shown::Preview(why) = &app.pose.shown {
+            panic!("{what}: the stage fell back to the preview: {why}");
+        }
+        h.frames(app, 1).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("{what}: the game's renderer did not draw the stage in three minutes ({:?})", app.pose.shown);
+}
+
+/// `pose.render` of the page's pose to `pose/<name>.png` by `renderer`
+/// over the stage's flat colour (what [`tone`] measures against): its
+/// answer.
+fn render(app: &mut App, api: &mut crate::api::Api, name: &str, renderer: &str) -> serde_json::Value {
+    render_over(app, api, name, renderer, "colour")
+}
+
+/// [`render`] over `background` (a `pose.render` background kind).
+fn render_over(app: &mut App, api: &mut crate::api::Api, name: &str, renderer: &str, background: &str) -> serde_json::Value {
+    let path = super::frame_shots::out_dir().join("pose").join(format!("{name}.png"));
+    let params = serde_json::json!({"path": path.display().to_string(), "size": [640, 640], "view": "three_quarter", "renderer": renderer, "background": background});
+    let got = api.call(app, studio_proto::method::POSE_RENDER, params).expect("pose.render");
+    eprintln!("pose.render {name}: {got}");
+    got
+}
+
+/// A character's tone in an RGBA picture: over the pixels that differ from
+/// the top-left one (the backdrop) by more than 8 in a channel, the mean
+/// luma (0 to 1) and the share that are near white (every channel 220 or
+/// more).
+fn tone(rgba: &[u8]) -> (f32, f32) {
+    let backdrop = [rgba[0], rgba[1], rgba[2]];
+    let (mut n, mut sum, mut white) = (0usize, 0.0f32, 0usize);
+    for p in rgba.chunks_exact(4) {
+        if p[..3].iter().zip(&backdrop).all(|(a, b)| a.abs_diff(*b) <= 8) {
+            continue;
+        }
+        n += 1;
+        sum += (0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2])) / 255.0;
+        white += usize::from(p[..3].iter().all(|&c| c >= 220));
+    }
+    if n == 0 {
+        return (0.0, 0.0);
+    }
+    (sum / n as f32, white as f32 / n as f32)
+}
+
+/// The share of near-white pixels (every channel 220 or more) in the top
+/// eighth of a character's rows (its helmet and visor) in an RGBA picture
+/// `width` pixels wide, the character being the pixels that differ from
+/// the top-left one.
+fn head_white(rgba: &[u8], width: u32) -> f32 {
+    let backdrop = [rgba[0], rgba[1], rgba[2]];
+    let on = |p: &[u8]| !p[..3].iter().zip(&backdrop).all(|(a, b)| a.abs_diff(*b) <= 8);
+    let rows: Vec<usize> = rgba.chunks_exact(width as usize * 4).enumerate().filter(|(_, r)| r.chunks_exact(4).any(on)).map(|(y, _)| y).collect();
+    let (Some(&top), Some(&bottom)) = (rows.first(), rows.last()) else { return 0.0 };
+    let band = top..=top + (bottom - top) / 8;
+    let (mut n, mut white) = (0usize, 0usize);
+    for row in rgba.chunks_exact(width as usize * 4).skip(*band.start()).take(band.count()) {
+        for p in row.chunks_exact(4).filter(|p| on(p)) {
+            n += 1;
+            white += usize::from(p[..3].iter().all(|&c| c >= 220));
+        }
+    }
+    if n == 0 { 0.0 } else { white as f32 / n as f32 }
+}
+
+/// The pixels of two same-sized pictures that differ by more than 8 in a
+/// channel.
+fn differing(a: &[u8], b: &[u8]) -> usize {
+    a.chunks_exact(4).zip(b.chunks_exact(4)).filter(|(p, q)| p.iter().zip(*q).any(|(x, y)| x.abs_diff(*y) > 8)).count()
+}
+
+/// The stage by the game's renderer (docs/apps/studio/pose-studio.md,
+/// "Renderer"): lockout's Master Chief with his emblem (a layer-2 part) and his
+/// change colours drawn and nothing of him left out; a turned arm moving the mesh in the
+/// game's picture; 04b_floodlab's containment door drawn by the game (its
+/// frame no black slab); and Chief by the game beside the preview
+/// (`pose-chief-vs-preview.png`). Shots and renders in
+/// `<temp>/studio-frame-shots/pose/`.
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn disc_pose_stage_by_the_game_renderer() {
+    use crate::app::pose_stage::Shown;
+    let turn_lock = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("pose-game");
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let mut app = on_lockout(&t, &mut h, true);
+    let app = &mut app;
+    until(&mut h, app, "the first open's pick", |a| a.pose.character.is_some());
+    assert!(app.pose.character.as_ref().unwrap().name.contains("masterchief"));
+    app.pose_reset(None).unwrap();
+    // The page over the flat colour pose.render draws over here, so the
+    // two tones compare against one backdrop.
+    app.pose.background.kind = crate::app::pose_background::Kind::Colour;
+    let gaps = until_game(&mut h, app, "Master Chief");
+    // The pictures first, so a failing run still leaves them.
+    shot(&mut h, app, "pose-chief-game");
+    let mut api = crate::api::Api::new();
+    let rest = render(app, &mut api, "chief-game", "game");
+    let preview = render(app, &mut api, "chief-preview", "preview");
+    // Side by side: the game's picture, then the preview's.
+    let read = |v: &serde_json::Value| crate::play::vr::read_png(v["png"].as_str().unwrap()).unwrap();
+    let (([w, hh], game), (_, prev)) = (read(&rest), read(&preview));
+    let mut both = vec![0u8; (w * 2 * hh * 4) as usize];
+    for y in 0..hh as usize {
+        let row = w as usize * 4;
+        both[y * row * 2..y * row * 2 + row].copy_from_slice(&game[y * row..(y + 1) * row]);
+        both[y * row * 2 + row..(y + 1) * row * 2].copy_from_slice(&prev[y * row..(y + 1) * row]);
+    }
+    let side = super::frame_shots::out_dir().join("pose").join("pose-chief-vs-preview.png");
+    crate::headless::write_png(&side, &both, w * 2, hh).unwrap();
+    eprintln!("pose shot: {}", side.display());
+    // The page's own picture by the game's renderer, as the page shows it.
+    let (page, pw, ph) = h.studio.pose_game_picture(&h.gfx).expect("the page's game picture");
+    let page_path = super::frame_shots::out_dir().join("pose").join("chief-page-game.png");
+    crate::headless::write_png(&page_path, &page, pw, ph).unwrap();
+    eprintln!("pose shot: {}", page_path.display());
+    // Both pictures are opaque: the game keeps its own data in the colour's
+    // alpha (Chief's pixels under 1, some 0), which a viewer flattening
+    // onto white shows washed out and the page's panel would show through.
+    let translucent = |rgba: &[u8]| rgba.chunks_exact(4).filter(|p| p[3] != 255).count();
+    assert_eq!(translucent(&game), 0, "pose.render's picture is opaque");
+    assert_eq!(translucent(&page), 0, "the page's picture is opaque");
+    // pose.render draws what the page draws: Chief's pixels have the
+    // page's tone (olive armour, a dark undersuit), and his helmet's band
+    // (the visor) holds no white.
+    let ((page_luma, page_white), (luma, white)) = (tone(&page), tone(&game));
+    let (page_head, head) = (head_white(&page, pw), head_white(&game, w));
+    eprintln!(
+        "tone: page luma {page_luma:.3} white {page_white:.3} head white {page_head:.3}; pose.render luma {luma:.3} white {white:.3} head white {head:.3}; {}",
+        rest["parts"]
+    );
+    assert!(
+        (luma - page_luma).abs() < 0.1 && white < page_white + 0.05,
+        "pose.render's picture has the page's tone: page luma {page_luma:.3}, white {page_white:.3}; pose.render luma {luma:.3}, white {white:.3}"
+    );
+    assert!(luma < 0.4 && white < 0.05, "Chief is olive with a dark undersuit, not pale: luma {luma:.3}, white {white:.3}");
+    assert!(head < 0.02 && page_head < 0.02, "the visor is not white: pose.render {head:.3}, the page {page_head:.3}");
+    assert!(gaps.is_empty(), "nothing of Chief is left out: {gaps:?}");
+    assert_eq!(rest["quality"], "game", "{rest}");
+    // Chief's emblem (`mc_emblem`) is a layer-2 shader, drawn after the
+    // lights; its properties read the emblem names.
+    assert!(rest["parts"]["overlay"].as_u64().unwrap() > 0, "the emblem (layer 2) draws: {rest}");
+    assert!(!rest["parts"]["colours"].is_null(), "Chief draws with his change colours: {rest}");
+    assert!(rest["gaps"].as_array().unwrap().is_empty(), "{rest}");
+    assert_eq!(preview["quality"], "preview", "{preview}");
+
+    // A turned arm moves the mesh in the game's picture.
+    let forearm = bone(app, &["l", "forearm"]);
+    app.pose.selected = Some(forearm);
+    app.pose_set(forearm, Some(turn([0.0, 0.0, 1.0], 75.0)), None).unwrap();
+    h.frames(app, 2).unwrap();
+    until_game(&mut h, app, "the posed arm");
+    shot(&mut h, app, "pose-chief-posed-arm-game");
+    let posed = render(app, &mut api, "chief-posed-arm-game", "game");
+    assert_eq!(posed["quality"], "game", "{posed}");
+    let (_, moved) = read(&posed);
+    let n = differing(&game, &moved);
+    assert!(n > 640 * 640 / 200, "the turned arm moved the game's mesh: {n} pixels differ");
+    app.pose_reset(None).unwrap();
+
+    // The containment door, by the game's object shaders.
+    until(&mut h, app, "the catalogue", |a| !a.pose_catalog().reading());
+    let door = {
+        let cat = app.pose_catalog();
+        cat.maps
+            .iter()
+            .flat_map(|m| m.rows.iter().flatten().map(|r| (m.map.clone(), r.clone())))
+            .find(|(m, r)| m == "04b_floodlab" && r.name.contains("containment_shield"))
+            .expect("04b_floodlab's containment door")
+    };
+    app.pose_pick(&door.0, door.1.object).unwrap();
+    h.frames(app, 2).unwrap();
+    let gaps = until_game(&mut h, app, "the containment door");
+    eprintln!("the door's gaps: {gaps:?}");
+    shot(&mut h, app, "pose-door-containment-game");
+    let drawn = render(app, &mut api, "door-containment-game", "game");
+    assert_eq!(drawn["quality"], "game", "{drawn}");
+    render(app, &mut api, "door-containment-preview", "preview");
+    assert!(matches!(app.pose.shown, Shown::Game(_)));
+    drop(turn_lock);
+}
+
+/// The kit's card in its states (`controls::card`): open, folded, with a
+/// count and commands, a body that fills, and the same at the compact
+/// density, on a sidebar. `card-states.png` in the shots folder.
+#[test]
+fn card_states_shot() {
+    use crate::theme::{self, ButtonKind, Density};
+    use crate::ui::controls::{self, CardHead, drawer::Act};
+    let turn_lock = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([760.0, 520.0], 1.0) else {
+        return;
+    };
+    let dir = super::frame_shots::out_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    // The Face card shows folded: its body hidden.
+    let mut folded = false;
+    let mut pressed = None;
+    let column = |ui: &dear_imgui_rs::Ui, id: &str, x: f32, density: Density, folded: &mut bool, pressed: &mut Option<usize>| {
+        let _density = theme::density(ui, density);
+        let _bg = ui.push_style_color(dear_imgui_rs::StyleColor::WindowBg, theme::SIDEBAR);
+        ui.window(id)
+            .position([x, 0.0], dear_imgui_rs::Condition::Always)
+            .size([360.0, 520.0], dear_imgui_rs::Condition::Always)
+            .flags(dear_imgui_rs::WindowFlags::NO_DECORATION)
+            .build(|| {
+                controls::card(ui, "##open", CardHead::new("Bone"), || {
+                    controls::readout(ui, "l_forearm under l_upperarm", Some(theme::TEXT));
+                    let mut v = 0.4;
+                    let bar = theme::ValueBar { label: "X", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
+                    theme::value_bar(ui, "##x", &mut v, ui.content_region_avail()[0], bar);
+                });
+                controls::card(ui, "##folded", CardHead::new("Face").count(2).fold(folded), || {
+                    controls::readout(ui, "hidden while folded", None);
+                });
+                let acts = [Act::button("Reset", "card-reset", ButtonKind::Ghost), Act::button("Save", "card-save", ButtonKind::Ghost)];
+                if let Some(i) = controls::card(ui, "##acts", CardHead::new("Presets with a long title that cuts").count(12).acts(&acts), || {
+                    for name in ["salute", "wave", "crouch"] {
+                        controls::list_row(ui, name, name == "wave");
+                    }
+                }) {
+                    *pressed = Some(i);
+                }
+                controls::card_filling(ui, "##fill", CardHead::new("Fills the rest"), || {
+                    controls::readout(ui, "A body ending in a list that scrolls", None);
+                });
+            });
+    };
+    for _ in 0..4 {
+        h.draw(|ui| {
+            column(ui, "##cards-comfortable", 0.0, Density::Comfortable, &mut folded, &mut pressed);
+            column(ui, "##cards-compact", 380.0, Density::Compact, &mut folded, &mut pressed);
+        })
+        .unwrap();
+    }
+    let [w, hh] = Headless::pixels(h.size, h.scale);
+    write_png(&dir.join("card-states.png"), &h.read(&h.target).unwrap(), w, hh).unwrap();
+    assert!(!folded, "nothing clicked the fold open");
+    assert_eq!(pressed, None);
+    drop(turn_lock);
+}
+
+/// Draw `body` in a sidebar window `size` for four frames and write it to
+/// `name` in the shots folder.
+fn kit_shot(name: &str, size: [f32; 2], body: impl Fn(&dear_imgui_rs::Ui)) {
+    let turn_lock = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer(size, 1.0) else {
+        return;
+    };
+    let dir = super::frame_shots::out_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    for _ in 0..4 {
+        h.draw(|ui| {
+            let _bg = ui.push_style_color(dear_imgui_rs::StyleColor::WindowBg, crate::theme::SIDEBAR);
+            let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([12.0, 12.0]));
+            ui.window(name)
+                .position([0.0, 0.0], dear_imgui_rs::Condition::Always)
+                .size(size, dear_imgui_rs::Condition::Always)
+                .flags(dear_imgui_rs::WindowFlags::NO_DECORATION)
+                .build(|| body(ui));
+        })
+        .unwrap();
+    }
+    let [w, hh] = Headless::pixels(h.size, h.scale);
+    write_png(&dir.join(format!("{name}.png")), &h.read(&h.target).unwrap(), w, hh).unwrap();
+    drop(turn_lock);
+}
+
+/// The kit's scrub bar and transport (`controls::scrub_bar`): frame
+/// ticks, a waveform, a lit range with marks, and a transport playing.
+/// `scrub-bar-states.png` in the shots folder.
+#[test]
+fn scrub_bar_states_shot() {
+    use crate::ui::controls::{self, Scrub, Transport};
+    let wave: Vec<f32> = (0..240).map(|i| ((i as f32 * 0.21).sin() * (i as f32 * 0.037).cos()).abs() * 0.9 + 0.05).collect();
+    kit_shot("scrub-bar-states", [640.0, 300.0], |ui| {
+        controls::note(ui, "Frames: a tick a frame, every fifth taller", None);
+        controls::scrub_bar(ui, "frames", Scrub { length: 30.0, position: 12.0, ticks: Some(1.0), ..Default::default() }, 600.0);
+        controls::note(ui, "A line's waveform, the played part brighter", None);
+        controls::scrub_bar(ui, "wave", Scrub { length: 3.4, position: 1.2, wave: Some(&wave), ..Default::default() }, 600.0);
+        controls::note(ui, "A range lit, two marks", None);
+        controls::scrub_bar(ui, "range", Scrub { length: 100.0, position: 64.0, range: Some((40.0, 80.0)), marks: &[20.0, 90.0], ticks: Some(5.0), ..Default::default() }, 600.0);
+        controls::note(ui, "The transport, playing", None);
+        let t = Transport { playing: true, looping: true, readout: "0:01.2 / 0:03.4", speed: 1.0, speeds: &[0.25, 0.5, 1.0, 2.0] };
+        controls::transport(ui, "transport", t, Scrub { length: 3.4, position: 1.2, wave: Some(&wave), ..Default::default() });
+    });
+}
+
+/// The kit's thumb row (`controls::thumb_row`): a picture's glyph, chips,
+/// a trailing command, selected, and a long title cut. `thumb-row-states.png`
+/// in the shots folder.
+#[test]
+fn thumb_row_states_shot() {
+    use crate::theme::{self, icon};
+    use crate::ui::controls::{self, RowThumb, ThumbRow};
+    kit_shot("thumb-row-states", [420.0, 300.0], |ui| {
+        let rows = [
+            ThumbRow { thumb: Some(RowThumb::Glyph(icon::RUN, theme::ACCENT)), title: "Master Chief", meta: "biped \u{b7} lockout", chips: &["51 bones"], trailing: Some((icon::PLAY, "Play")), selected: false },
+            ThumbRow { thumb: Some(RowThumb::Glyph(icon::SOUND, theme::DIM)), title: "\"I need a weapon.\"", meta: "see_foe \u{b7} 0:03.4", chips: &["lip sync"], trailing: Some((icon::PLAY, "Play")), selected: true },
+            ThumbRow { thumb: None, title: "No picture: the title and meta from the inset", meta: "a meta line that is long enough to be cut at the row's edge", chips: &[], trailing: None, selected: false },
+            ThumbRow { thumb: Some(RowThumb::Glyph(icon::CAR, theme::DIM)), title: "objects\\vehicles\\warthog\\warthog_with_a_very_long_name", meta: "vehicle \u{b7} zanzibar", chips: &["no voice", "no limbs"], trailing: None, selected: false },
+        ];
+        for (i, r) in rows.iter().enumerate() {
+            controls::thumb_row(ui, &format!("row-{i}"), *r);
+        }
+    });
+}
+
+mod background;
+mod lights;

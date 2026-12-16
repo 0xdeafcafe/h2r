@@ -9,7 +9,7 @@ Sections 5 and 6 of the editor guide: game type scripts and the matchmaking play
 A game type is a script: its rules, options and settings are written in
 the rules language, and the game runs the script on top of the engine.
 Studio's workspace for it opens from the bar's **Game types** menu
-(**Rules script**, **Playlists**), from **Game Types** on Home, or from a script item in the
+(**Rules script**), from **Game Types** on Home, or from a script item in the
 Browser's **Game types** kind. A level only picks the mode its game
 starts in: **Launch**'s game type, or the start mode in the Jobs
 drawer's **Game** fold.
@@ -25,7 +25,9 @@ text for the next open.
 
 - **New** starts a blank script, or one of the built-in game types or
   examples to change. **Open** reads a `.rules` file and brings its
-  tab forward. The header's **Save** writes to the edit target, and
+  tab forward. Either one over a script with unsaved edits asks
+  **Save**, **Discard** or **Cancel** first and keeps the script until
+  the next one loads. The header's **Save** writes to the edit target, and
   **Export script...** writes a standalone file. **Format**
   (**Shift+Alt+F**) lays the script out the standard way; it refuses a
   script that does not parse.
@@ -81,13 +83,30 @@ text for the next open.
   a problem has a dot in its severity's colour, and the cursor's line
   has a faint band. Long lines scroll sideways, and the view follows the
   cursor.
+- **Hints and lenses.** After a line's text, faint, the editor reads out
+  what the line does without changing it (`rules::ide::inlay_hints`,
+  `code_lenses`; `rules_edit::line_notes`, `draw_notes` in
+  `ui/game_script.rs`):
+
+  | Line | Note after it |
+  |---|---|
+  | The `rules` header | **Check** (opens the Check pane) and **Run in game** (as **Reload in game**), as links |
+  | A call to a `fn`, or to an API entry of two or more parameters | the parameter names in brackets, `(who, amount)`; an argument already called what its parameter is gets none |
+  | A `settings { }` value | its row read out: `Respawn Time: 3 s`, a choice's name, `on` or `off` |
+  | An `on` handler | `worst case 12 ops, 0.0% of the 100000 op tick budget`, while the script builds |
+
+  The notes sit at the line's end rather than between its words, so the
+  text stays where the cursor puts it.
 - Under the text, a segmented control switches the pane: **Issues** (the
   script's own problems; the drawer's **Problems** is the workspace's),
   **Check** and, when the script names settings or Quick Options,
-  **Settings**. The status row under it shows the cursor's line and
-  column, the problem count (a press goes to the next problem), the
-  names the cursor is inside, and the call's parameters while typing
-  (else the last reload).
+  **Settings**. With no problems the Issues pane folds to its tabs and
+  the code takes the room; the status row's **No problems** says it once.
+  The status row shows the cursor's line and column, the problem count
+  (a press goes to the next problem), the names the cursor is inside,
+  and the call's parameters while typing (else the last reload). The
+  source is in 13 pt mono (`theme::EDITOR_CODE_SIZE`), the size of the
+  toolbar over it.
 - The line under the toolbar names the script, says whether it is a
   draft, and where it goes: the file **Save** writes and the game
   **Reload** goes to.
@@ -119,7 +138,8 @@ text for the next open.
   defaults, and the script with its source
   (`variants::portable::from_script`, as `h2 variants from-script`
   does). The script has to build and fit its budget. A `.h2variant`
-  you were given ports to a script with `h2 variants port`.
+  you were given imports as a preset of its game type's `.rules` file
+  with `h2 variants port`.
 
 The toolbar groups the file (**New…**, **Open…**, **Save**), the text
 (**Symbols…**, **Back**, **Format**, **Rename**) and where it goes
@@ -246,12 +266,18 @@ variant pairs it picks from, with how often each comes up.
 
 This only matters if you run a Live server (see
 [live-admin.md](../../../live/live-server/admin/live-admin.md)). The game doesn't read the file
-from your computer: you publish it to your server.
+from your computer: you publish it to your server. So the tool is for
+Live admins: sign in to Live as an admin account in the bar's **Live**
+menu, and the menu shows **Playlists...**. Signed out, or signed in as an
+account that isn't an admin, there is no such row and no
+`Open editor: Playlists` in the command bar, `--hopper` opens nothing,
+and agents get `not_admin` from every `playlist.*` call and from opening
+the page.
 
 ### Open a file
 
-Open the tool from the command bar (`Open editor: Playlists`), then
-**Open...** above the list and pick
+Open the tool with **Live > Playlists...**, then **Open...** above the
+list and pick
 a `multiplayer_hopper.dat`. Both forms work: the raw file the console
 keeps, and the compressed download a Live server publishes. The editor
 saves it back in the same form. With no file at hand, click **New** for
@@ -261,14 +287,14 @@ serves before anything is published.
 ![The Playlists tool with the default lineup's Team Slayer playlist: the 16 playlists on the left, its entries in the middle, presets and variant sources on the right](../../../images/editor/hopper-playlist.jpg)
 
 - **Playlists** (left): **New**, **Default lineup**, **Open...**,
-  the file's path and form, then the 16
+  the file's path (hover it for how the file is stored), then the 16
   playlists. Hover over one for its type and number of entries; one that
   wouldn't save has a warning mark.
 
   ![The Playlists panel: New, Default lineup, Open..., Save, Save as..., not saved yet (download envelope), then playlists 1 Rumble Pit, 2 Team Slayer (selected), 3 Team Skirmish and on to 16 (untitled)](../../../images/editor/hopper-list.png)
   
   *The default lineup's 16 playlists, Team Slayer selected.*
-- **Entries** (middle): the playlist's **Title** (at most 15 characters)
+- **Entries** (middle): the playlist's **Title** (at most 15 bytes, shown beside it)
   and **Description** (at most 127), then one row per entry: its **Map**,
   its **Game variant**, its **Weight** and the
   resulting **Chance**, then buttons to move it up or down, duplicate it
@@ -287,7 +313,8 @@ serves before anything is published.
   ***Advanced: raw fields**, opened.*
 
 Map names come from your disc. Without a disc, maps show as numbers
-(`map id 3`) and presets can't be used.
+(`map id 3`) and presets can't fill a playlist: the Inspector says so under
+the preset list, with **Open a disc or scenario...**.
 
 ### Edit a playlist
 
@@ -303,7 +330,8 @@ Map names come from your disc. Without a disc, maps show as numbers
 4. Reorder entries with the arrows, copy one, or remove one. A playlist
    has between 1 and 100 entries.
 5. Click **Save** (Cmd+S) in the document header to write a playlist
-   item. Use **File > Export playlist file...** for a standalone copy.
+   item. Use the command bar's **Export playlist file...** for a standalone
+   copy.
 
 If something isn't valid (an empty title, say), it's listed in red under
 the entries, and saving is refused until it's fixed.

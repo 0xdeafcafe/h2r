@@ -18,6 +18,7 @@
 pub mod bundles;
 pub mod camera_atmosphere;
 pub mod colour_fns;
+pub mod damage_glow;
 #[cfg(test)]
 mod cook_torrance_tests;
 pub mod day;
@@ -28,6 +29,7 @@ pub mod object_light;
 pub mod objects;
 pub mod probe;
 pub mod reference;
+pub mod sky_sun;
 pub mod water;
 pub mod world;
 
@@ -35,7 +37,9 @@ pub mod world;
 /// with supported object reflections ([`reference::cook_torrance`]).
 /// Its vertex stage runs the atmosphere routine ([`ATMOSPHERE`]).
 pub const STANDARD: &str = concat!(
-    include_str!("atmosphere.wgsl"), "\n", include_str!("cook_torrance.wgsl"), "\n", include_str!("two_lobe_phong.wgsl"), "\n", include_str!("standard.wgsl")
+    include_str!("atmosphere.wgsl"), "\n", include_str!("cook_torrance.wgsl"), "\n", include_str!("two_lobe_phong.wgsl"), "\n",
+    include_str!("terrain_specular.wgsl"), "\n", include_str!("plasma_visibility.wgsl"), "\n",
+    include_str!("standard.wgsl")
 );
 
 /// Halo 3's atmosphere (`atmosphere.wgsl`): its constants and `h3_scatter`,
@@ -72,12 +76,13 @@ impl native_render::cluster_light::ClusterSource for ImportedClusters {
 }
 
 /// Registers Halo 3's render seams: its probes as the Halo 2 object passes' light on a Halo 3
-/// level ([`object_light`]). The app calls it at startup; a later call (a
+/// level ([`object_light`]), and its HUD's default damage glow ([`damage_glow`]). The app calls it at startup; a later call (a
 /// second boot in one process) registers nothing more.
 pub fn register() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         engine::render::level_light::register(Box::new(object_light::ProbeLight));
         native_render::cluster_light::register(Box::new(ImportedClusters));
+        hud_kit_core::damage_glow::register_default(Box::new(damage_glow::Halo3Glow));
     });
 }

@@ -64,6 +64,12 @@ impl Version {
         })
     }
 
+    /// The first Rush whose `session wait`, `needs` and `answer` the
+    /// Director drives (0.1.0-beta.47, the version its commands were read from).
+    pub fn min_director() -> Self {
+        Self { major: 0, minor: 1, patch: 0, pre: Some(("beta".into(), 47)) }
+    }
+
     /// Takes `open --bare`.
     pub fn is_current(&self) -> bool {
         self.compare(&Self::min()) != Ordering::Less
@@ -107,12 +113,12 @@ pub fn check_output(path: &Path, ok: bool, output: &str) -> Result<(), String> {
     match (ok, Version::parse(output)) {
         (true, Some(v)) if v.is_current() => Ok(()),
         (true, Some(v)) => Err(format!(
-            "The Chat needs Rush {min} or later (its view takes --bare). Studio found Rush {} at {}. Update it with: {UPDATE}",
+            "The Chat needs Rush {min} or later (its view takes --bare). ick found Rush {} at {}. Update it with: {UPDATE}",
             v.show(),
             path.display()
         )),
         _ => Err(format!(
-            "Studio could not read the version of the Rush at {} (`rush --version` said: {}). The Chat needs Rush {min} or later. Update it with: {UPDATE}",
+            "ick could not read the version of the Rush at {} (`rush --version` said: {}). The Chat needs Rush {min} or later. Update it with: {UPDATE}",
             path.display(),
             output.trim()
         )),

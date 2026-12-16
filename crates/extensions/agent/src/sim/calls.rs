@@ -23,7 +23,10 @@
 //!   of a vehicle (`0xe68c0` action `0x1e`) and places it through
 //!   `0x14e200` a little above the point (`[0x4687b0]`, the up vector,
 //!   times `[0x47f05c]`, 0.0328),
-//!   so its physics hear of the move. A write of the body's position alone
+//!   so its physics hear of the move. A refusal takes the unit from the
+//!   player (`0x14ee20`); `place_near` runs the refusal's BSP switch
+//!   volume test first and gives the unit back after any other refusal.
+//!   A write of the body's position alone
 //!   (`+0x64`) is undone by the biped's physics at the next tick. The
 //!   facing: the unit's desired facing, aiming and looking vectors (`+0x150`,
 //!   `+0x15c`, `+0x180`, as `0x2a019e..0x2a01d9` writes them), a local
@@ -108,6 +111,9 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 
+mod incursion;
+pub use incursion::{IncursionCall, IncursionRegion, incursion_commit, submit_incursion};
+
 use super::edits::{PreparedMapReload, ReservedMapReload, active_options, refused, replay_options};
 use agent_proto::{ObjectId, RpcError, code};
 use guest_layout::{GuestMemory, MemFault};
@@ -174,6 +180,8 @@ pub fn at_rest() -> bool {
     AT_REST.load(Ordering::SeqCst)
 }
 
+pub const INCURSION_TEAM_TEST: u32 = 0x001d_f560;
+
 pub const GUEST_CALLS: &[u32] = &[
     addr::PLACEMENT_NEW,
     addr::OBJECT_NEW,
@@ -195,6 +203,9 @@ pub const GUEST_CALLS: &[u32] = &[
     guest_layout::points::GAME_TICK.base,
     guest_layout::points::AI_SQUAD_PLACE.base,
     guest_layout::points::AI_SET_TEAM.base,
+    guest_layout::points::AI_ERASE.base,
+    INCURSION_TEAM_TEST,
+    guest_layout::points::SIM_COLLISION_QUERY.base,
     // GameStep::Call targets supplied by the game transition producers.
     guest_layout::points::OPTIONS_NEW.base,
     guest_layout::points::OPTIONS_QUEUE.base,
@@ -213,6 +224,8 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("agent::sim::calls::placement::definition", placement::definition::GUEST_CALLS),
     ("agent::sim::calls::placement::edit", placement::edit::GUEST_CALLS),
     ("agent::sim::calls::placement::fill", placement::fill::GUEST_CALLS),
+    ("agent::sim::calls::place_near", place_near::GUEST_CALLS),
+    ("agent::sim::calls::wake", wake::GUEST_CALLS),
 ];
 
 /// Scratch layout: the placement, then three vectors, then a game options
@@ -402,6 +415,7 @@ fn forge_axes(frame: &::forge::Frame) -> ([f32; 3], [f32; 3]) {
 /// One piece of work for the game.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Call {
+    Incursion(IncursionCall),
     /// Move a player's unit and/or turn it and the player's view.
     Teleport {
         /// The player's salted handle.
@@ -437,6 +451,9 @@ pub enum Call {
     /// Start the animation `name` (a string ID) of the object's own graph
     /// on its first channel (`world.object.animate`).
     Animate { id: ObjectId, name: u32 },
+    /// Seat `unit` in `vehicle`'s seat labelled `seat` (a string ID; none
+    /// is the vehicle's first seat) by `UNIT_ENTER_VEHICLE` (`sim.unit.enter`).
+    UnitEnter { unit: u32, vehicle: u32, seat: Option<u32> },
     /// Start the `snd!` tag `sound` at `unit`'s head marker
     /// (`audio.play`).
     Sound { unit: u32, sound: u32 },
@@ -493,6 +510,10 @@ pub enum Call {
     /// game system rebuilds its per-BSP state over the BSP's tag data as
     /// it is now (module doc, "Reactivate the structure").
     ReactivateStructure,
+    /// Wake the objects whose bounding spheres touch any box, and their
+    /// physics components, so resting bodies re-test their ground after
+    /// live collision hulls change (`wake`; `world.instance.*`).
+    WakeNear { boxes: Vec<wake::Aabb> },
 }
 
 /// What came of a call: the answer's fields, or why not.
@@ -520,6 +541,9 @@ pub struct Queue {
     arena: Option<hot_tags::arena::Link>,
     active_scenario: Option<(String, u32)>,
     game_ticket: Option<u64>,
+    /// The local caller retains its ticket until it has restored the DVD
+    /// source. A menu request remains available during that interval.
+    local_game: Option<u64>,
     reload: Option<Reload>,
     handoff: Option<ReloadHandoff>,
     transition: Option<activation::Transition>,
@@ -629,6 +653,9 @@ impl PendingCall {
 impl Drop for PendingCall {
     fn drop(&mut self) {
         let mut q = lock(&self.queue);
+        if q.local_game == Some(self.ticket) {
+            q.local_game = None;
+        }
         if self.preparing {
             q.waiting.remove(&self.ticket);
             q.release_game(self.ticket);
@@ -648,6 +675,29 @@ impl Drop for PendingCall {
 /// Queue a guest call and keep its result for the deferred caller.
 pub fn submit(queue: &Shared, call: Call) -> Result<PendingCall, String> {
     lock(queue).submit(queue, call, None)
+}
+
+/// Claim the next game transition and recheck its lobby at dispatch, before
+/// any options calls run. Retain the ticket until the local source is
+/// released, including after consuming its outcome.
+pub fn queue_local_game(
+    queue: &Shared,
+    steps: Vec<GameStep>,
+    check: impl FnOnce(&dyn GuestMemory) -> Result<(), String> + Send + 'static,
+) -> Result<PendingCall, String> {
+    let mut q = lock(queue);
+    if q.reload_transition_pending() || q.waiting.values().any(|c| c.queues_game) {
+        return Err("another game transition is already queued".into());
+    }
+    let check = Box::new(move |m: &dyn GuestMemory| {
+        if m.u8(OPTIONS_PENDING).ok() != Some(0) {
+            return Err(refused("the game already has a pending map transition"));
+        }
+        check(m).map_err(refused)
+    });
+    let ticket = q.submit(queue, Call::QueueGame { steps }, Some(check))?;
+    q.local_game = Some(ticket.ticket);
+    Ok(ticket)
 }
 
 pub(super) fn queue_edit(
@@ -814,6 +864,9 @@ impl Queue {
         if game && self.game_ticket.is_some() {
             return Err("an editor reload already owns the pending transition".into());
         }
+        if game && self.local_game.is_some() {
+            return Err("return to the main menu to release the local map first".into());
+        }
         self.next += 1;
         let ticket = self.next;
         let (answer, rx) = mpsc::channel();
@@ -867,6 +920,9 @@ impl Queue {
 
     /// Why a machine snapshot would lose or repeat pending work.
     pub fn live(&self) -> Option<String> {
+        if self.local_game.is_some() {
+            return Some("a local game owns a temporary map source".into());
+        }
         if self.reload_transition_pending() {
             return Some("an editor reload is waiting for its map to start".into());
         }
@@ -1034,9 +1090,9 @@ async fn prepare_spawn(
     Ok(())
 }
 
-/// `sim.spawn` and Forge make an ownerless object the same way: the
+/// `sim.spawn`, Incursion and Forge make an ownerless object the same way: the
 /// placement [`prepare_spawn`] fills, then `object_new`.
-async fn spawn(
+pub async fn spawn(
     cx: &Cx,
     scratch: u32,
     tag: u32,
@@ -1697,6 +1753,7 @@ async fn run_call(
     ticket: Option<u64>,
 ) -> Result<Outcome, EntryError> {
     match *call {
+        Call::Incursion(ref task) => Ok(task.run(cx.clone(), scratch).await),
         Call::Animation { unit, path, overlay } => {
             crate::probe::animation::lookup(cx, scratch, unit, path, overlay).await
         }
@@ -1706,6 +1763,31 @@ async fn run_call(
                 Err(e) => return Ok(Err(e)),
             };
             Ok(cx.write(|m| crate::probe::animation::start(m, body.addr, name)))
+        }
+        Call::UnitEnter { unit, vehicle, seat } => {
+            if cx.read(|m| body_of(m, unit)).is_none() {
+                return Ok(Err(unavailable("the unit is gone (it died?)")));
+            }
+            if cx.read(|m| body_of(m, vehicle)).is_none() {
+                return Ok(Err(unavailable("the vehicle is gone")));
+            }
+            let Some(label) = seat.or_else(|| cx.read(|m| objects::first_seat_label(m, vehicle)))
+            else {
+                return Ok(Err(unavailable("the vehicle's tag has no seats")));
+            };
+            cx.call(
+                GuestCall::new(guest_layout::points::UNIT_ENTER_VEHICLE.base)
+                    .ebx(vehicle)
+                    .args([unit, label]),
+            )
+            .await?;
+            // The routine answers nothing: only the unit's parent says it sat.
+            if cx.read(|m| body_of(m, unit)?.parent(m).ok()?) != Some(DatumHandle(vehicle)) {
+                return Ok(Err(unavailable(format!(
+                    "the game seated no one (UNIT_ENTER_VEHICLE, 0x11ade0, left the unit out of seat {label:#010x}: the vehicle has no seat with that label, the seat is taken, or the unit's animation graph has no mode for it)"
+                ))));
+            }
+            Ok(Ok(json!({ "unit": hex(unit), "vehicle": hex(vehicle), "seat": hex(label) })))
         }
         Call::Projectile { tag, target, node, from, to, shield } => {
             let line = cx.read(|m| crate::probe::line(m, target, node, from, to))?;
@@ -1752,6 +1834,16 @@ async fn run_call(
                 )
                 .await?;
             } else if let Some(p) = pos {
+                // A refusal takes the unit from the player (`place_near`):
+                // the switch volume test first, what it changes kept.
+                let ahead = cx.read(|m| place_near::switch_at(m, place_near::centre_after(m, body, p)));
+                if let Some(s) = ahead {
+                    return Ok(Err(unavailable(format!(
+                        "{}; the unit was not moved",
+                        s.sentence()
+                    ))));
+                }
+                let kept = cx.read(|m| place_near::keep(m, player, body))?;
                 cx.write(|m| put_vec(m, scratch + SCRATCH_POS, p))?;
                 let r = cx
                     .call(
@@ -1762,10 +1854,20 @@ async fn run_call(
                     )
                     .await?;
                 if r.eax & 0xff == 0 {
-                    return Ok(Err(unavailable(
-                        "the game's placement (PLAYER_PLACE_NEAR 0x14e970) refused: no unit, or no \
-                         room for it there",
-                    )));
+                    let landed =
+                        cx.read(|m| place_near::centre(m, body).and_then(|c| place_near::switch_at(m, c)));
+                    let cause = match landed {
+                        Some(s) => s.sentence(),
+                        None => "no room for the unit there (0xc5460 found none)".into(),
+                    };
+                    let back = match place_near::undo(cx, scratch, player, unit, &kept).await? {
+                        Ok(true) => "the unit is back where it was".to_string(),
+                        Ok(false) => "the player kept the unit".to_string(),
+                        Err(e) => format!("the unit could not be given back: {e}"),
+                    };
+                    return Ok(Err(unavailable(format!(
+                        "the game's placement (PLAYER_PLACE_NEAR 0x14e970) refused: {cause}; {back}"
+                    ))));
                 }
             }
             if let Some(f) = facing {
@@ -2048,6 +2150,7 @@ async fn run_call(
             step,
         } => run_body(cx, scratch, guard, player, step).await,
         Call::ReactivateStructure => reactivate_structure(cx).await,
+        Call::WakeNear { ref boxes } => wake::run(cx, boxes).await,
         Call::UnitAbility { unit, actor, power } => {
             cx.call(power.call(unit, actor)).await?;
             Ok(Ok(json!({ "unit": hex(unit), "id": power.info().id })))
@@ -2260,7 +2363,9 @@ async fn run_batch(
             .get_mut(&ticket)
             .filter(|w| w.answer.is_some())
             .map(|w| w.check.take());
-        let editor_reload = matches!(&check, Some(Some(_))) && matches!(&call, Call::QueueGame { .. });
+        let editor_reload = matches!(&check, Some(Some(_)))
+            && matches!(&call, Call::QueueGame { .. })
+            && lock(&queue).local_game != Some(ticket);
         let authorized = match check {
             Some(Some(check)) => cx.read(check),
             Some(None) => Ok(()),
@@ -2430,6 +2535,7 @@ pub(crate) fn variant_name_lookup_faults(m: &dyn GuestMemory) -> bool {
 }
 
 mod activation;
+pub mod wake;
 pub use activation::reload_hook_points;
 pub(crate) use activation::install_reload_recovery;
 
@@ -2493,6 +2599,7 @@ impl hooks::Feature for CallsFeature {
     }
 }
 
+mod place_near;
 mod placement;
 
 #[cfg(test)]

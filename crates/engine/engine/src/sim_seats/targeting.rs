@@ -5,6 +5,8 @@ use crate::sim_native::{Memory, plan::segment};
 use crate::sim_physics::{ARITH, arithmetic, byte, logic, pop, push, spatial::fp_error};
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 use sim_players::seats::aim::{CandidateStep, scan_candidate};
+use super::kernels::{self, Kernel};
+use super::probe;
 
 pub(crate) mod follow;
 mod rank;
@@ -50,27 +52,37 @@ fn test_visibility(c: &mut CpuAbi, g: &mut impl Memory, cursor: u32) -> Transfer
     g.call(c, 0x1a67f0, 0x1a5432)
 }
 
+/// `1a537a`, the probe's return: the registers saved, the BSP leaf of the
+/// point asked.
+fn after_probe(c: &mut CpuAbi, g: &mut impl Memory) -> Transfer {
+    push(c, g, c.ebx)?;
+    push(c, g, c.ebp)?;
+    c.ebp = g.u32(at(c.esp, 0x1814))?;
+    push(c, g, c.edi)?;
+    c.edi = c.ecx;
+    c.ecx = g.u32(0x4e033c)?;
+    c.ebx = byte(c.ebx, 0);
+    c.edx = c.edi;
+    c.eax = 0;
+    logic(c, 0, 1 << 31);
+    g.set_u8(at(c.esp, 15), 0)?;
+    g.call(c, 0x14a280, 0x1a539b)
+}
+
 fn select(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Transfer {
     let sp = c.esp;
     match pc {
         0x1a5370 => {
             c.eax = SEARCH_FRAME;
-            g.call(c, 0x320560, 0x1a537a) // page-probe and allocate the candidate frame
+            // Page-probe and allocate the candidate frame: in place, or the
+            // guest's probe through the runner with the kernel off.
+            if !kernels::on(Kernel::StackProbe) {
+                return g.call(c, probe::ENTRY, 0x1a537a);
+            }
+            probe::call(c, g, 0x1a537a)?;
+            after_probe(c, g)
         }
-        0x1a537a => {
-            push(c, g, c.ebx)?;
-            push(c, g, c.ebp)?;
-            c.ebp = g.u32(at(c.esp, 0x1814))?;
-            push(c, g, c.edi)?;
-            c.edi = c.ecx;
-            c.ecx = g.u32(0x4e033c)?;
-            c.ebx = byte(c.ebx, 0);
-            c.edx = c.edi;
-            c.eax = 0;
-            logic(c, 0, 1 << 31);
-            g.set_u8(at(c.esp, 15), 0)?;
-            g.call(c, 0x14a280, 0x1a539b)
-        }
+        0x1a537a => after_probe(c, g),
         0x1a539b => {
             if c.eax != u32::MAX {
                 c.ecx = g.u32(0x4e0348)?;

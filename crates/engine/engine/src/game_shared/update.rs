@@ -13,6 +13,8 @@
 //! | 9 | `0x15ebd0`, the entity refresh `0x15ece0`, the flags `0x15ed60` | |
 //! | 10 | the idle counter `G+0xfa`; each local user's fade `G+0xe4+4*user` | [`fade_locals`] |
 
+use std::sync::OnceLock;
+
 use guest_layout::entry::{Cx, EntryError};
 use guest_layout::memory::{GuestMemory, MemFault};
 
@@ -27,6 +29,20 @@ pub const PENDING_NETGAME: u32 = 0x0015_ae70;
 pub const PENDING_PLAYER_FLAGS: u32 = 0x0019_cd10;
 /// `0x15ba20`: the round's last-player test.
 pub const PENDING_LAST_PLAYER: u32 = 0x0015_ba20;
+
+/// A host which deploys opponents in waves can opt out of the automatic
+/// forfeit. Retail's 0x158d20 compares the original field with the current
+/// one, so removing the last opponent after a contested round ends it
+/// even with unlimited time, score and lives. Check the live session each
+/// tick. Explicit ends, scoring, the clock and standings stay independent.
+type KeepRound = dyn Fn(&dyn GuestMemory) -> bool + Send + Sync;
+static KEEP_ROUND: OnceLock<Box<KeepRound>> = OnceLock::new();
+
+/// Register the host's last-player exception once at game boot.
+pub fn keep_round_open_when(test: impl Fn(&dyn GuestMemory) -> bool + Send + Sync + 'static) -> bool {
+    KEEP_ROUND.set(Box::new(test)).is_ok()
+}
+
 /// `0x23f6e0`: the standings refresh.
 pub const PENDING_STANDINGS: u32 = 0x0023_f6e0;
 /// `0x15ebd0`: the local users' announcer refresh.
@@ -94,7 +110,9 @@ pub async fn update(rt: Rt<'_>) -> R<()> {
     rt.vcall(0x48, &[]).await?;
     if m.mode()? != 4 {
         timers::speeds(rt).await?;
-        cx.call(rt.call(PENDING_LAST_PLAYER)).await?;
+        if !KEEP_ROUND.get().is_some_and(|test| cx.read(|m| test(m))) {
+            cx.call(rt.call(PENDING_LAST_PLAYER)).await?;
+        }
         cx.call(rt.call(PENDING_STANDINGS)).await?;
     }
     cx.call(rt.call(PENDING_LOCAL_ANNOUNCE)).await?;

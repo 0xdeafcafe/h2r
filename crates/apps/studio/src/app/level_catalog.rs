@@ -44,6 +44,8 @@ pub enum OpenWith {
     Select(String),
     /// A map of the Halo 1 source the user opened.
     SelectHalo1(String),
+    /// A Campaign Evolved IoStore level, shown read-only from its source.
+    Evolved { path: PathBuf, map: String },
 }
 
 /// What a card does.
@@ -158,12 +160,14 @@ pub fn judge<K: Eq + Hash>(items: &[(K, u8)]) -> Vec<Verdict> {
 
 impl OpenWith {
     /// The game and lower-case file stem this opens: one level whichever
-    /// source it comes from.
+    /// source it comes from. A Campaign Evolved level is named by its
+    /// container and its level.
     pub fn identity(&self) -> (Game, String) {
         match self {
             Self::Content { kind, map, .. } => (kind.game(), map.to_ascii_lowercase()),
             Self::Select(stem) => (Game::Halo2, stem.to_ascii_lowercase()),
             Self::SelectHalo1(stem) => (Game::Halo1, stem.to_ascii_lowercase()),
+            Self::Evolved { path, map } => (Game::CampaignEvolved, format!("{}:{map}", path.display()).to_ascii_lowercase()),
         }
     }
 
@@ -172,6 +176,7 @@ impl OpenWith {
         match self {
             Self::Content { kind, path, map } => super::Action::OpenContent { kind, path, map },
             Self::SelectHalo1(stem) => super::Action::SelectHalo1Map(stem),
+            Self::Evolved { path, map } => super::Action::SelectEvolvedMap { path, map },
             Self::Select(stem) => super::Action::SelectMap(stem),
         }
     }
@@ -299,8 +304,15 @@ impl App {
     }
 
     /// A level's name and card when its source is the open one, else its
-    /// file name.
+    /// file name; a menu or shared map that no level list names goes by
+    /// its own name (`mainmenu` is **Main menu**, `map_cards::shared_map_name`).
     fn level_name(&self, kind: Kind, path: &std::path::Path, stem: &str) -> (String, Option<&Card>) {
+        let (name, card) = self.listed_name(kind, path, stem);
+        (own_name(stem, name), card)
+    }
+
+    /// [`Self::level_name`] as the source's level lists give it.
+    fn listed_name(&self, kind: Kind, path: &std::path::Path, stem: &str) -> (String, Option<&Card>) {
         fn find<'a>(entries: Vec<MapEntry<'a>>, stem: &str) -> Option<(String, Option<&'a Card>)> {
             entries.into_iter().find(|e| e.stem.eq_ignore_ascii_case(stem)).map(|e| (e.label.to_owned(), e.card))
         }
@@ -332,6 +344,16 @@ impl App {
     }
 }
 
+/// A level's name as shown: `name`, unless it is only the file stem of a
+/// menu or shared map, which goes by its own name (`mainmenu` is **Main
+/// menu**, `map_cards::shared_map_name`).
+fn own_name(stem: &str, name: String) -> String {
+    match super::map_cards::shared_map_name(stem) {
+        Some(own) if name.eq_ignore_ascii_case(stem) => own.to_owned(),
+        _ => name,
+    }
+}
+
 fn sorted(entries: &mut [Entry<'_>], mode: Mode) {
     // Campaigns in play order (the stems sort that way), the rest by title.
     if mode == Mode::Campaign {
@@ -358,6 +380,32 @@ impl App {
         let mut covered_h2 = false;
         let mut covered_h1 = false;
         for f in found {
+            if f.game == campaign_evolved_view::GAME {
+                let Some(tab) = tabs.iter_mut().find(|t| t.key == f.game) else { continue };
+                for mode in MODES {
+                    let mut entries: Vec<_> = f.levels.iter().filter(|l| l.mode == mode).map(|l| Entry {
+                        id: format!("here-evolved-{}", l.stem),
+                        title: l.stem.clone(),
+                        stem: l.stem.clone(),
+                        line: format!("{} · read only", f.edition),
+                        mode,
+                        what: What::Open(OpenWith::Evolved { path: f.path.clone(), map: l.stem.clone() }),
+                        current: self.loaded_evolved() == Some((f.path.as_path(), l.stem.as_str())),
+                        card: None,
+                        picture: None,
+                        package_dir: None,
+                        tip: Some("Campaign Evolved IoStore level inventory".to_owned()),
+                        edition: f.edition.to_owned(),
+                        rank: 0,
+                        also: Vec::new(),
+                    }).filter(|e| looks(e, "")).collect();
+                    if !entries.is_empty() {
+                        sorted(&mut entries, mode);
+                        tab.groups.push(Group { label: format!("{} · {}", f.edition, mode.label()), entries });
+                    }
+                }
+                continue;
+            }
             let Some(kind) = Kind::from_slug(f.slug) else { continue };
             let Some(tab) = tabs.iter_mut().find(|t| t.key == f.game) else { continue };
             let id = kind.source_id(&f.path);
@@ -443,9 +491,12 @@ impl App {
                         };
                         Entry {
                             id: format!("here-{}-{tag}-{}", f.slug, l.stem),
+                            // The group's heading names the mode: the line
+                            // keeps the map's file (a 168 pt card cut the
+                            // repeated mode).
                             line: match note {
                                 Some(note) => format!("{}.map \u{b7} {note}", l.stem),
-                                None => format!("{}.map \u{b7} {}", l.stem, mode.label()),
+                                None => format!("{}.map", l.stem),
                             },
                             title,
                             stem: l.stem.clone(),
@@ -453,7 +504,13 @@ impl App {
                             what,
                             current: self.level_is_current(kind, &f.path, &l.stem),
                             card,
-                            picture: self.level_picture(&f.path, &l.stem).or(card.and_then(|c| c.picture.as_ref())),
+                            // Its game's own picture: read from the source's
+                            // files (`level_picture`), the open source's card,
+                            // or the installed Map Pack record.
+                            picture: self
+                                .level_picture(&f.path, &l.stem)
+                                .or(card.and_then(|c| c.picture.as_ref()))
+                                .or_else(|| self.pack_map_named(&l.stem).filter(|_| kind == Kind::MapPack)?.picture.as_ref()),
                             package_dir: None,
                             tip,
                             edition: f.edition.to_owned(),
@@ -482,9 +539,9 @@ impl App {
                     .filter(|m| mode_of_group(m.group) == mode)
                     .map(|m| Entry {
                         id: format!("here-{}-{}", if halo1 { "h1" } else { "h2" }, m.stem),
-                        title: m.label.to_owned(),
+                        title: own_name(m.stem, m.label.to_owned()),
                         stem: m.stem.to_owned(),
-                        line: format!("{}.map \u{b7} {}", m.stem, mode.label()),
+                        line: format!("{}.map", m.stem),
                         mode,
                         what: What::Open(if halo1 { OpenWith::SelectHalo1(m.stem.to_owned()) } else { OpenWith::Select(m.stem.to_owned()) }),
                         current: if halo1 {
@@ -566,8 +623,10 @@ impl App {
         for f in found {
             let kind = Kind::from_slug(f.slug);
             let id = kind.map(|k| k.source_id(&f.path));
-            let state = kind.map_or("unsupported", |k| self.content_state_of(k, id.as_deref().unwrap_or_default()));
-            let opens_now = kind.is_some_and(|k| opens(k).is_ok());
+            let evolved = f.game == campaign_evolved_view::GAME;
+            let state = if evolved { "available" } else { kind.map_or("unsupported", |k| self.content_state_of(k, id.as_deref().unwrap_or_default())) };
+            let opens_now = evolved || kind.is_some_and(|k| opens(k).is_ok());
+            let id = id.or_else(|| evolved.then(|| format!("{}:{}", f.slug, f.path.display())));
             let game = self.game_label(&games, f.game);
             sources.push(json!({
                 "id": id, "game": f.game, "game_label": game, "source": f.slug, "edition": f.edition,
@@ -584,5 +643,100 @@ impl App {
             }
         }
         json!({ "sources": sources, "levels": levels })
+    }
+}
+
+/// Where the install stands, as Get Started says it
+/// (docs/apps/studio/home.md, "Get Started").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartState {
+    /// The disc folder has not been looked at yet.
+    Looking,
+    /// Nothing to open and nothing found to import: no disc, no maps, no
+    /// packages and no source open.
+    Empty,
+    /// An install is running.
+    Installing,
+    /// Sources found that are not imported, or out of date.
+    MissingContent,
+    /// Levels to open.
+    Ready,
+}
+
+impl StartState {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Looking => "looking",
+            Self::Empty => "empty",
+            Self::Installing => "installing",
+            Self::MissingContent => "missing_content",
+            Self::Ready => "ready",
+        }
+    }
+}
+
+/// What the install holds, counted from the level catalog.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ContentSummary {
+    /// The disc folder has been looked at.
+    pub scanned: bool,
+    /// Levels and packages Studio opens now.
+    pub levels: usize,
+    /// Sources to import or update (`Import`, `Update`, `Retry` cards).
+    pub to_import: usize,
+    /// The install running: its source id and last line.
+    pub installing: Option<(String, String)>,
+    /// A source is open (a disc, a folder or a map opened by hand).
+    pub source_open: bool,
+}
+
+impl ContentSummary {
+    /// The one state Get Started leads with: an install first, then what
+    /// is missing, then whether anything opens.
+    pub fn state(&self) -> StartState {
+        if self.installing.is_some() {
+            StartState::Installing
+        } else if self.to_import > 0 {
+            StartState::MissingContent
+        } else if self.levels > 0 || self.source_open {
+            StartState::Ready
+        } else if !self.scanned {
+            StartState::Looking
+        } else {
+            StartState::Empty
+        }
+    }
+
+    pub fn json(&self) -> Value {
+        json!({
+            "state": self.state().key(),
+            "scanned": self.scanned,
+            "levels": self.levels,
+            "to_import": self.to_import,
+            "installing": self.installing.as_ref().map(|(id, line)| json!({"source": id, "line": line})),
+            "source_open": self.source_open,
+        })
+    }
+}
+
+impl App {
+    /// Get Started's count of the install: the catalog's cards that open
+    /// and those that import, and the install in flight.
+    pub fn content_summary(&self) -> ContentSummary {
+        let catalog = self.level_catalog("");
+        let mut summary = ContentSummary {
+            scanned: self.content().is_some(),
+            installing: self.content_progress().map(|p| (p.source, p.line)),
+            source_open: self.source().is_some() || self.halo1_source().is_some(),
+            ..ContentSummary::default()
+        };
+        for entry in catalog.tabs.iter().flat_map(|t| &t.groups).flat_map(|g| &g.entries) {
+            match entry.what {
+                What::Open(_) | What::Package(_) => summary.levels += 1,
+                What::Import { .. } => summary.to_import += 1,
+                What::ImportOpen { .. } | What::Locked(_) | What::Unsupported(_) => {}
+            }
+        }
+        summary
     }
 }

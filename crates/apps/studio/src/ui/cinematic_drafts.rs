@@ -1,15 +1,19 @@
 //! Draft a cutscene and inspect its cues before compiling it into a scenario.
+//! The cue in hand is written before Compile, another cue or another draft
+//! (`App::cinematic_cue_apply`), and Compile is offered once the open map
+//! takes the draft (`App::cinematic_draft_fit`), else why not, up front.
 
 use dear_imgui_rs::Ui;
 
-use crate::app::{Action, App, ScriptAction};
+use crate::app::{Action, App};
 use crate::theme;
 
-pub(super) fn draw(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    if super::controls::action(ui, "New cinematic", "create-cinematic-draft") {
+pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
+    if super::controls::action(ui, "New draft", "create-cinematic-draft") {
         app.new_cinematic_draft();
     }
     ui.same_line();
+    let mut open = None;
     if let Some(_menu) = super::controls::menu(
         ui,
         "Open draft",
@@ -20,93 +24,103 @@ pub(super) fn draw(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             Ok(drafts) if drafts.is_empty() => ui.text_disabled("No saved drafts"),
             Ok(drafts) => {
                 for draft in drafts {
-                    if ui.menu_item(format!("{}###draft-{}", draft.title, draft.id)) {
-                        app.cinematic_drafts.active = Some(draft);
-                        app.cinematic_drafts.cue = None;
-                        app.cinematic_drafts.issue = None;
+                    if theme::MenuEntry::new(&format!("{}###draft-{}", draft.title, draft.id)).show(ui) {
+                        open = Some(draft);
                     }
                 }
             }
             Err(why) => ui.text_wrapped(why.to_string()),
         }
     }
+    if let Some(draft) = open {
+        // A cue that cannot be written keeps this draft open, with why.
+        let _ = app.cinematic_draft_switch(draft);
+    }
     let scenario = app.session.map_name().map(str::to_owned);
-    let Some(draft) = &mut app.cinematic_drafts.active else {
+    let Some(id) = app.cinematic_drafts.active.as_ref().map(|d| d.id) else {
+        said(ui, app);
         return;
     };
     ui.spacing();
-    ui.set_next_item_width(-1.0);
-    let title_changed = ui
-        .input_text("##cinematic-draft-title", &mut draft.title)
-        .build();
+    let mut title_changed = false;
+    if let Some(draft) = app.cinematic_drafts.active.as_mut() {
+        ui.set_next_item_width(-1.0);
+        title_changed = ui.input_text("##cinematic-draft-title", &mut draft.title).build();
+    }
     theme::section(ui, "Timeline");
-    match hs::cinematic::timeline(&draft.source, &format!("shot_{}", draft.id), &|_| false) {
+    let source = app.cinematic_drafts.active.as_ref().map(|d| d.source.clone()).unwrap_or_default();
+    let mut pick = None;
+    match hs::cinematic::timeline(&source, &format!("shot_{id}"), &|_| false) {
         Ok(timeline) => {
             for event in timeline.events {
-                let (start, end) = event.span;
-                if ui
-                    .selectable_config(format!(
-                        "{}   {} {}###cue-{start}",
-                        super::cinematics::clock(event.tick),
-                        event.call,
-                        event.args.join(" ")
-                    ))
-                    .build()
-                    && let Some(source) = draft.source.get(start..end)
-                {
-                    app.cinematic_drafts.cue = Some(crate::app::cinematic_drafts::CueEdit {
-                        draft: draft.id,
-                        span: event.span,
-                        before: source.to_owned(),
-                        text: source.to_owned(),
-                    });
+                let (start, _) = event.span;
+                let label = format!(
+                    "{}   {} {}###cue-{start}",
+                    super::cinematics::clock(event.tick),
+                    event.call,
+                    event.args.join(" ")
+                );
+                if ui.selectable_config(label).build() {
+                    pick = Some(event.span);
                 }
             }
         }
         Err(why) => ui.text_wrapped(why),
     }
-    let mut cue_changed = false;
-    if let Some(cue) = &mut app.cinematic_drafts.cue {
-        let (start, end) = cue.span;
-        if cue.draft == draft.id && draft.source.get(start..end) == Some(cue.before.as_str()) {
-            ui.set_next_item_width(-1.0);
-            ui.input_text("##cinematic-cue", &mut cue.text)
-                .hint("Cue source")
-                .build();
-            if super::controls::action(ui, "Update cue", "update-cinematic-cue") {
-                draft.source.replace_range(start..end, cue.text.trim());
-                cue_changed = true;
-            }
+    if let Some(span) = pick {
+        let _ = app.cinematic_cue_pick(span);
+    }
+    let mut apply = false;
+    if let Some(cue) = app.cinematic_drafts.cue.as_mut().filter(|c| c.draft == id) {
+        ui.set_next_item_width(-1.0);
+        ui.input_text("##cinematic-cue", &mut cue.text).hint("Cue source").build();
+        apply = super::controls::action(ui, "Update cue", "update-cinematic-cue");
+        if cue.edited() {
+            ui.text_disabled("Compile, another cue or another draft writes this cue first");
         }
     }
-    let source_changed = theme::fold(ui, "Cinematic source", false)
-        && ui
+    if apply {
+        let _ = app.cinematic_cue_apply();
+    }
+    let mut source_changed = false;
+    if theme::fold(ui, "Cinematic source", false)
+        && let Some(draft) = app.cinematic_drafts.active.as_mut()
+    {
+        source_changed = ui
             .input_text_multiline("##cinematic-draft-source", &mut draft.source, [-1.0, 160.0])
             .build();
-    if source_changed || cue_changed {
+    }
+    // A cue nobody typed in follows the source; a typed one is kept, and
+    // its write says so if the source moved under it.
+    if source_changed && app.cinematic_drafts.cue.as_ref().is_some_and(|c| !c.edited()) {
         app.cinematic_drafts.cue = None;
     }
+    if title_changed || source_changed {
+        app.save_cinematic_draft();
+    }
     if let Some(map) = scenario {
-        if super::controls::action(
-            ui,
-            &format!("Compile into {map}"),
-            "install-cinematic-draft",
-        ) {
-            actions.push(Action::Script(ScriptAction::Compile {
-                source: draft.source.clone(),
-                apply: true,
-            }));
+        let fit = app.cinematic_draft_fit();
+        let off = fit.as_ref().err().map(String::as_str);
+        if super::controls::action_off(ui, &format!("Compile into {map}"), "install-cinematic-draft", off) {
+            let _ = app.cinematic_draft_compile();
         }
-        if let Some(crate::app::script_edit::Outcome::Failed(why)) = &app.scripts.compile {
-            ui.text_wrapped(why.line());
+        if let Err(why) = &fit {
+            ui.text_colored(theme::WARN, why);
         }
     } else {
         ui.text_disabled(
             "Open a scenario when you’re ready to compile the draft and preview it in the map.",
         );
     }
-    if title_changed || source_changed || cue_changed {
-        app.save_cinematic_draft();
+    said(ui, app);
+}
+
+/// The last cue write's or compile's line, and why the file did not save.
+fn said(ui: &Ui, app: &App) {
+    match &app.cinematic_drafts.said {
+        Some(Ok(line)) => ui.text_disabled(line),
+        Some(Err(why)) => ui.text_colored(theme::WARN, why),
+        None => {}
     }
     if let Some(why) = &app.cinematic_drafts.issue {
         super::states::failed(ui, "Couldn’t save cinematic draft", why);

@@ -40,14 +40,16 @@ the right grip. Every look has the same five markers at the same places
 (`grip_right`, `grip_left`, `peg_right`, `peg_left`, `foot`), so a rider is
 posed the same on each. A look stays under 2000 triangles.
 
-The atlases are painted by `scripts/pogo-atlas.py`, which uses the Python
-standard library, reads nothing and paints the same bytes every run:
+The atlases are painted by `cargo run -p content-kit --bin content-gen -- pogo-atlas`
+(`crates/tools/content-kit/src/generate/pogo_atlas.rs`), which reads nothing
+and paints the same pixels every run:
 
 ```sh
-python3 -I scripts/pogo-atlas.py
+cargo run -p content-kit --bin content-gen -- pogo-atlas
 ```
 
-`--check` exits 1 when a PNG differs from what the script paints.
+`--check` exits 1 when a PNG's pixels differ from what the generator paints.
+A write leaves a PNG alone when its pixels already match.
 
 ## The atlas
 
@@ -77,14 +79,15 @@ The PNGs are stored in Git LFS (`.gitattributes`).
 `compress.wav`, `spring.wav` and `settle.wav`: the piston going in on a
 touchdown, springing out on a bounce, and easing out after a landing with
 no bounce (docs/live/superbounce/pogo-stick.md, "Sounds"). Each is 44.1 kHz mono 16-bit
-PCM, synthesised by `scripts/pogo-sounds.py` from sine partials and
+PCM, synthesised by `content-gen pogo-sounds`
+(`crates/tools/content-kit/src/generate/pogo_sounds.rs`) from sine partials and
 filtered noise: no recording or sample goes in.
 
 ```sh
-python3 -I scripts/pogo-sounds.py
+cargo run -p content-kit --bin content-gen -- pogo-sounds
 ```
 
-`--check` exits 1 when a WAV differs from what the script writes. The WAVs
+`--check` exits 1 when a WAV differs from what the generator writes. The WAVs
 are stored in Git LFS (`.gitattributes`).
 
 ## Poses

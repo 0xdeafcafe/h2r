@@ -17,6 +17,7 @@ use scenario_edit::{BlockKind, Scenario, TagRef, Value};
 use super::{InspectorState, axis_component, degrees, field_problem, flag_bits, is_flags, issues, merge_key, section};
 use crate::app::interact::{Clip, ClipAction, Source};
 use crate::app::props as words;
+use crate::app::shortcuts::{self, Command as K};
 use crate::app::{Action, App, NavAction, tag_api};
 use crate::play::pair::Request;
 use crate::theme::{self, icon};
@@ -100,7 +101,7 @@ pub(super) fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut Ins
             continue;
         }
         let _id = ui.push_id(f.name);
-        let disabled = ui.begin_disabled_with_cond(!f.editable);
+        let disabled = theme::off_if(ui, !f.editable, "This field is read only");
         row(ui, &ctx, f, first, &values, state, &mut out);
         disabled.end();
         for &(k, i) in &selection {
@@ -179,19 +180,27 @@ fn header(
             format!("{}: the fields they share, edited together", names.join(", ")),
         )
     };
-    {
+    // The name is the object's identity: it wraps rather than cuts. When
+    // it does not fit beside the tools, the tools take their own line
+    // under it, right-aligned.
+    let beside = {
         let _title = ui.push_font(fonts.title);
         ui.align_text_to_frame_padding();
         theme::type_glyph::lead(ui, glyph);
-        let room = (right - tools_w - 8.0 - ui.cursor_pos()[0]).max(1.0);
-        ui.text(controls::fit_text(ui, &name, room));
-        ui.set_item_tooltip(&name);
+        let beside = ui.cursor_pos()[0] + ui.calc_text_size(&name)[0] <= right - tools_w - 8.0;
+        let _wrap = ui.push_text_wrap_pos(if beside { 0.0 } else { right });
+        ui.text(&name);
+        beside
+    };
+    if beside {
+        ui.same_line_with_pos(right - tools_w);
+    } else {
+        ui.set_cursor_pos([right - tools_w, ui.cursor_pos()[1]]);
     }
-    ui.same_line_with_pos(right - tools_w);
     let blocks = scenario.block(kind).len();
     if single {
         let around = words::neighbours(blocks, index);
-        let off = ui.begin_disabled_with_cond(around.is_none());
+        let off = theme::off_if(ui, around.is_none(), "No other placement of this kind");
         let noun = scenario.block(kind).def.label;
         if theme::chevron_button(ui, "props-previous", &format!("Previous of {noun}"), theme::Chevron::Left)
             && let Some((prev, _)) = around
@@ -219,14 +228,18 @@ fn header(
     }
     ui.set_item_tooltip("Copy the placement (Cmd+C). Paste puts a copy at the pointer (Cmd+V)");
 
-    // Where it sits: one faint line, cut to fit, whole on hover.
-    let room = ui.content_region_avail()[0];
-    theme::caption_label(ui, &controls::fit_text(ui, &detail, room));
-    ui.set_item_tooltip(&detail);
+    // Where it sits, ending in the block and index (`Netgame flags #0`):
+    // faint, wrapped so the index is never cut away.
+    {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        theme::caption_label(ui, &detail);
+    }
     let named: usize = selection.iter().map(|&(k, i)| scenario.names_of(k, i).len()).sum();
     if named > 0 {
-        ui.text_colored(theme::WARN, format!("{} Named by {named} scenario object name{}", icon::ALERT, if named == 1 { "" } else { "s" }));
-        ui.set_item_tooltip("Deleting it leaves its script name unassigned");
+        // Worth knowing, not a problem: said in blue, with what it means.
+        let names = if named == 1 { "a scenario object name".to_owned() } else { format!("{named} scenario object names") };
+        controls::note(ui, &format!("{}  Scripts reach it by {names}", icon::INFO), Some(theme::INFO));
+        ui.set_item_tooltip("Scripts find it by this name; delete it and a script that uses it fails");
     }
     // Creation fields reach a running game on its next spawn: said only
     // while a game is linked, where it matters.
@@ -519,14 +532,14 @@ fn row(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, values: &[Value],
             ui.text_colored(theme::FAINT, &says);
             ui.set_item_tooltip(format!("The flags with this {} and type: {:?}", text.to_lowercase(), group));
             props::indent(ui);
-            let off = ui.begin_disabled_with_cond(group.len() <= 1);
+            let off = theme::off_if(ui, group.len() <= 1, "No other flag shares this type");
             if controls::ghost(ui, &format!("Select all {}", group.len()), "props-group") {
                 out.actions.push(Action::SelectMany(group.iter().map(|&i| (ctx.kind, i)).collect()));
             }
             off.end();
             ui.set_item_tooltip("Select every flag of the group, this one first");
             ui.same_line_with_spacing(0.0, 4.0);
-            let off = ui.begin_disabled_with_cond(next == x && !mixed);
+            let off = theme::off_if(ui, next == x && !mixed, "Already the first free number");
             if controls::ghost(ui, &format!("Next free: {next}"), "props-next-free") {
                 out.edits.push((f.name, FieldEdit::Set(Value::Int(next))));
                 out.done = true;
@@ -633,14 +646,14 @@ fn flag_type_choices(game: Option<variants::GameType>) -> Vec<Choice> {
 /// Open and Clear after a reference's menu, as icons.
 fn reference_tools(ui: &Ui, f: &'static FieldDef, target: Option<map::TagId>, empty: bool, clear: Value, out: &mut Out) {
     ui.same_line_with_spacing(0.0, 2.0);
-    let off = ui.begin_disabled_with_cond(target.is_none());
+    let off = theme::off_if(ui, target.is_none(), "Nothing to open: no tag is set");
     if controls::tool(ui, icon::FOLDER_OPEN, &format!("open-{}", f.name), false, false) {
         out.jump = target;
     }
     off.end();
     ui.set_item_tooltip("Open the tag it names");
     ui.same_line_with_spacing(0.0, 2.0);
-    let off = ui.begin_disabled_with_cond(!f.editable || empty);
+    let off = theme::off(ui, if !f.editable { Some("This field is read only") } else if empty { Some("Nothing to clear") } else { None });
     if controls::tool(ui, icon::CLOSE, &format!("clear-{}", f.name), false, false) {
         out.edits.push((f.name, FieldEdit::Set(clear)));
         out.done = true;
@@ -649,91 +662,95 @@ fn reference_tools(ui: &Ui, f: &'static FieldDef, target: Option<map::TagId>, em
     ui.set_item_tooltip("Clear it");
 }
 
+/// A menu row of the right-click menu, with its icon.
+fn entry<'a>(label: &'a str, glyph: &'a str) -> theme::MenuEntry<'a> {
+    theme::MenuEntry::new(label).icon(glyph)
+}
+
 /// The row's right-click menu: copy and paste a vector, quick values,
 /// the Transform commands, and Reset.
 #[allow(clippy::too_many_arguments)]
 fn row_menu(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, edited: bool, id: &str, out: &mut Out) {
-    let Some(_menu) = ui.begin_popup(id) else {
+    let Some(_menu) = crate::ui::controls::begin_popup_below(ui, id) else {
         return;
     };
     let copy = |text: String| Action::Clipboard(ClipAction::Copy(Source::Text(text)));
     match (f.role, first) {
         (Role::Position, Value::Vec3(v)) => {
-            if ui.menu_item("Copy position") {
+            if entry("Copy position", icon::COPY).show(ui) {
                 out.actions.push(copy(words::vector_text(v)));
             }
-            let off = ui.begin_disabled_with_cond(ctx.pasted.is_none() || !f.editable);
-            if ui.menu_item("Paste position")
+            let why = if !f.editable { Some("This field is read only") } else if ctx.pasted.is_none() { Some("Copy a position first") } else { None };
+            if entry("Paste position", icon::PLUS).why(why).show(ui)
                 && let Some(p) = ctx.pasted
             {
                 out.edits.push((f.name, FieldEdit::Set(Value::Vec3(p))));
                 out.done = true;
             }
-            off.end();
-            if ui.menu_item_with_shortcut("Snap to ground", "End") {
+            let snap = shortcuts::text(K::SnapToGround);
+            if entry("Snap to ground", icon::CROSSHAIR).key(&snap).show(ui) {
                 out.actions.push(Action::SnapToGround { align: None });
             }
         }
         (Role::Rotation, Value::Vec3(r)) => {
             let shown = [degrees(r[2]), degrees(-r[1]), degrees(r[0])];
-            if ui.menu_item("Copy turn") {
+            if entry("Copy turn", icon::COPY).show(ui) {
                 out.actions.push(copy(words::vector_text(shown)));
             }
-            let off = ui.begin_disabled_with_cond(ctx.pasted.is_none() || !f.editable);
-            if ui.menu_item("Paste turn")
+            let why = if !f.editable { Some("This field is read only") } else if ctx.pasted.is_none() { Some("Copy a turn first") } else { None };
+            if entry("Paste turn", icon::PLUS).why(why).show(ui)
                 && let Some([x, y, z]) = ctx.pasted
             {
                 let stored = [z.to_radians(), -y.to_radians(), x.to_radians()];
                 out.edits.push((f.name, FieldEdit::Set(Value::Vec3(stored))));
                 out.done = true;
             }
-            off.end();
-            if ui.menu_item("Level it (pitch and roll 0)") {
+            if entry("Level it (pitch and roll 0)", icon::ROTATE).show(ui) {
                 out.edits.push((f.name, FieldEdit::Component(1, 0.0)));
                 out.edits.push((f.name, FieldEdit::Component(2, 0.0)));
                 out.done = true;
             }
-            if ui.menu_item("Face camera") {
+            if entry("Face camera", icon::EYE).show(ui) {
                 out.actions.push(Action::FacePoint(None));
             }
         }
         (Role::Facing, _) => {
             for (name, deg) in [("Face +X (0°)", 0.0f32), ("Face +Y (90°)", 90.0), ("Face −X (180°)", 180.0), ("Face −Y (−90°)", -90.0)] {
-                if ui.menu_item(name) {
+                if entry(name, icon::ROTATE).show(ui) {
                     out.edits.push((f.name, FieldEdit::Set(Value::Float(deg.to_radians()))));
                     out.done = true;
                 }
             }
-            if ui.menu_item(format!("Turn {}° left", ctx.angle)) {
+            let left = format!("Turn {}° left", ctx.angle);
+            if entry(&left, icon::ROTATE).show(ui) {
                 out.edits.push((f.name, FieldEdit::Set(Value::Float(turned(first, ctx.angle)))));
                 out.done = true;
             }
-            if ui.menu_item(format!("Turn {}° right", ctx.angle)) {
+            let right = format!("Turn {}° right", ctx.angle);
+            if entry(&right, icon::ROTATE).show(ui) {
                 out.edits.push((f.name, FieldEdit::Set(Value::Float(turned(first, -ctx.angle)))));
                 out.done = true;
             }
-            if ui.menu_item("Face camera") {
+            if entry("Face camera", icon::EYE).show(ui) {
                 out.actions.push(Action::FacePoint(None));
             }
         }
         (_, Value::Int(x)) => {
-            if ui.menu_item(format!("Copy {x}")) {
+            let label = format!("Copy {x}");
+            if entry(&label, icon::COPY).show(ui) {
                 out.actions.push(copy(x.to_string()));
             }
         }
-        (_, Value::Float(x)) => {
-            if ui.menu_item(format!("Copy {x}")) {
-                out.actions.push(copy(x.to_string()));
-            }
+        (_, Value::Float(x)) if entry(&format!("Copy {x}"), icon::COPY).show(ui) => {
+            out.actions.push(copy(x.to_string()));
         }
         _ => {}
     }
     ui.separator();
-    let off = ui.begin_disabled_with_cond(!edited || !f.editable);
-    if ui.menu_item("Reset to the map's value") {
+    let why = if !f.editable { Some("This field is read only") } else if !edited { Some("Already the map's value") } else { None };
+    if entry("Reset to the map's value", icon::UNDO).why(why).danger().show(ui) {
         reset(ctx, f, out);
     }
-    off.end();
 }
 
 /// A facing value turned by `deg` degrees, in radians.

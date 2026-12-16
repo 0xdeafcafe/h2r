@@ -19,27 +19,69 @@ pub(super) fn strip(ui: &Ui, app: &mut App, tag: &str) {
     if super::controls::action(ui, "New from this", "bring-copy") {
         let path = tag.split_once(':').map_or(tag, |(_, p)| p);
         app.patch_state.bring = Some(BringOpen::new(tag, true, format!("{path}_copy")));
-        ui.open_popup(POPOVER);
+        crate::ui::controls::open_popup_below(ui, POPOVER);
     }
     ui.set_item_tooltip("Copy this tag to a new path in the write target…");
     ui.same_line();
     if super::controls::action(ui, "Bring into", "bring-take") {
         app.patch_state.bring = Some(BringOpen::new(tag, false, String::new()));
-        ui.open_popup(POPOVER);
+        crate::ui::controls::open_popup_below(ui, POPOVER);
     }
     ui.set_item_tooltip("Bring this tag into the open scenario from a map that has it…");
     let open = app.patch_state.bring.clone().filter(|b| b.tag == tag);
-    let Some(_popover) = ui.begin_popup(POPOVER) else {
+    let Some(_popover) = crate::ui::controls::begin_popup_below(ui, POPOVER) else {
         // Closed by a click outside or Escape: nothing is left asking.
         if open.is_some() {
             app.patch_state.bring = None;
         }
         return;
     };
-    let Some(mut b) = open else {
+    let Some(b) = open else {
         ui.close_current_popup();
         return;
     };
+    body(ui, app, b);
+}
+
+/// The dialog of the head's **New from this…** and **Bring into…** (Tag
+/// actions, `frame::tag_header`): its title, and its ID after `###`.
+const DIALOG: &str = "Copy a tag###bring-dialog";
+
+/// Ask for tag `tag` (`<group>:<path>`): a copy to a new path (`copy`), or
+/// bringing it into the open scenario. The dialog opens on the next
+/// [`dialog`].
+pub(super) fn open(app: &mut App, tag: &str, copy: bool) {
+    let path = tag.split_once(':').map_or(tag, |(_, p)| p);
+    let text = if copy { format!("{path}_copy") } else { String::new() };
+    app.patch_state.bring = Some(BringOpen::new(tag, copy, text));
+    WANT.with(|o| o.set(true));
+}
+
+thread_local! {
+    /// The dialog is up (`controls::dialog`'s `want`).
+    static WANT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The centred dialog [`open`] asked for, while it is open.
+pub(super) fn dialog(ui: &Ui, app: &mut App) {
+    if !WANT.with(std::cell::Cell::get) {
+        return;
+    }
+    let mut want = app.patch_state.bring.is_some();
+    super::controls::dialog(ui, DIALOG, &mut want, [380.0, 0.0], [480.0, 400.0], || {
+        let Some(b) = app.patch_state.bring.clone() else { return true };
+        theme::section(ui, if b.copy { "New from this" } else { "Bring into" });
+        body(ui, app, b)
+    });
+    if !want {
+        WANT.with(|o| o.set(false));
+        app.patch_state.bring = None;
+    }
+}
+
+/// The popover's or the dialog's rows for `b`. Whether it is done: cancelled,
+/// or written.
+fn body(ui: &Ui, app: &mut App, mut b: BringOpen) -> bool {
     ui.text(if b.copy { "New tag path" } else { "Bring into map from" });
     ui.set_next_item_width(320.0);
     let hint = if b.copy { "" } else { "the first map that has it" };
@@ -79,6 +121,7 @@ pub(super) fn strip(ui: &Ui, app: &mut App, tag: &str) {
     if cancel {
         app.patch_state.bring = None;
         ui.close_current_popup();
+        return true;
     } else if count {
         app.bring_count();
     } else if write {
@@ -86,8 +129,10 @@ pub(super) fn strip(ui: &Ui, app: &mut App, tag: &str) {
             Ok(()) => {
                 app.info(format!("Wrote {tag_name} to {}", app.patch_package(None)));
                 ui.close_current_popup();
+                return true;
             }
             Err(e) => app.error(e),
         }
     }
+    false
 }

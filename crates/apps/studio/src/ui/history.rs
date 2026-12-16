@@ -1,4 +1,4 @@
-//! The History window (docs/apps/studio/project-history.md): local branches
+//! The History page (docs/apps/studio/project-history.md): local branches
 //! and the project's recent commits on the left; the changed paths, the
 //! selected path's working or staged diff, stage and unstage, commit and a
 //! confirmed restore on the right. Unsaved Studio drafts show apart: they
@@ -6,14 +6,14 @@
 //! (`api::history`) that passes the status's `state`, so an edit made from
 //! a view gone stale is refused rather than acting on something unseen.
 
-use dear_imgui_rs::{Condition, Ui};
+use dear_imgui_rs::{Ui};
 use serde_json::{Value, json};
 use studio_proto::method as m;
 use workspace::history::{Branch, Change, Status};
 
 use super::controls;
 use crate::app::{Action, App};
-use crate::theme;
+use crate::theme::{self, icon};
 
 const RESTORE: &str = "Restore from the last commit###history-restore";
 
@@ -99,7 +99,7 @@ fn switch_block(status: &Status, to: &Branch, drafts: &[String]) -> Option<Strin
     }
     if !drafts.is_empty() {
         return Some(format!(
-            "Unsaved Studio drafts ({}): save or close them first",
+            "Unsaved ick drafts ({}): save or close them first",
             drafts.join(", ")
         ));
     }
@@ -115,18 +115,10 @@ fn fork_from(pick: Option<&Pick>) -> (Option<String>, String) {
     }
 }
 
-pub(super) fn window(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<Action>) {
-    if !app.history.shown {
-        return;
-    }
-    let mut open = true;
-    ui.window("History###history")
-        .size([860.0, 640.0], Condition::FirstUseEver)
-        .opened(&mut open)
-        .build(|| body(ui, app, st, actions));
-    if !open {
-        actions.push(Action::HistoryWindow(false));
-    }
+/// The History page's body (`LinkPage::History`, docs/apps/studio/frame.md,
+/// "Tool pages").
+pub(super) fn page(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<Action>) {
+    body(ui, app, st, actions);
 }
 
 fn body(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<Action>) {
@@ -154,7 +146,7 @@ fn body(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<Action>) {
         ui.text_colored(
             theme::WARN,
             format!(
-                "Unsaved in Studio, not files yet: {}. Save them to see them here.",
+                "Unsaved in ick, not files yet: {}. Save them to see them here.",
                 drafts.join(", ")
             ),
         );
@@ -173,13 +165,13 @@ fn body(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<Action>) {
 
 fn start(ui: &Ui, st: &mut HistoryUi, actions: &mut Vec<Action>) {
     ui.text_wrapped(
-        "Keep a project's history in Git: a folder of its own (never the data root). Studio writes the ignore rules for built maps and the LFS attributes for art. No account or remote is needed.",
+        "Keep a project's history in Git: a folder of its own (never the data root). ick writes the ignore rules for built maps and the LFS attributes for art. No account or remote is needed.",
     );
     ui.input_text("Folder", &mut st.folder)
         .hint("/path/to/project")
         .build();
     let folder = st.folder.trim().to_owned();
-    let _disabled = ui.begin_disabled_with_cond(folder.is_empty());
+    let _disabled = theme::off_if(ui, folder.is_empty(), "Enter a folder first");
     if crate::theme::ButtonKind::Secondary.draw(ui, "Start history here") {
         command(actions, m::HISTORY_START, json!({"root": folder}));
     }
@@ -232,7 +224,7 @@ fn refs(
     theme::checkbox(ui, "Switch to it", &mut st.fork_switch);
     let name = st.fork_name.trim().to_owned();
     {
-        let _off = ui.begin_disabled_with_cond(name.is_empty() || status.head.is_none());
+        let _off = theme::off(ui, if name.is_empty() { Some("Name the new branch first") } else if status.head.is_none() { Some("Commit once before forking a branch") } else { None });
         if controls::action(ui, "Fork", "history-fork") {
             let mut p = json!({"name": name, "switch": st.fork_switch});
             if let Some(from) = &from {
@@ -253,7 +245,7 @@ fn refs(
         let why = switch_block(status, to, drafts);
         ui.same_line();
         {
-            let _off = ui.begin_disabled_with_cond(why.is_some());
+            let _off = theme::off(ui, why.as_deref());
             if controls::action(ui, &format!("Switch to {}", to.name), "history-switch") {
                 edit(actions, status, m::HISTORY_SWITCH, json!({"name": to.name}));
             }
@@ -272,14 +264,14 @@ fn changes(ui: &Ui, app: &App, status: &Status, st: &mut HistoryUi, actions: &mu
     ui.text_disabled(format!("Changes  ·  {staged} staged, {unstaged} not"));
     ui.same_line();
     {
-        let _off = ui.begin_disabled_with_cond(unstaged == 0);
+        let _off = theme::off_if(ui, unstaged == 0, "Nothing unstaged");
         if controls::ghost(ui, "Stage all", "history-stage-all") {
             edit(actions, status, m::HISTORY_STAGE, json!({}));
         }
     }
     ui.same_line();
     {
-        let _off = ui.begin_disabled_with_cond(staged == 0);
+        let _off = theme::off_if(ui, staged == 0, "Nothing staged");
         if controls::ghost(ui, "Unstage all", "history-unstage-all") {
             edit(actions, status, m::HISTORY_UNSTAGE, json!({}));
         }
@@ -318,18 +310,18 @@ fn changes(ui: &Ui, app: &App, status: &Status, st: &mut HistoryUi, actions: &mu
                 json!({"path": e.path, "staged": e.unstaged.is_none()}),
             );
         }
-        if let Some(_menu) = ui.begin_popup_context_item() {
-            if e.unstaged.is_some() && ui.menu_item("Stage") {
+        if let Some(_menu) = controls::context_menu(ui, &format!("history-path-{}", e.path)) {
+            if e.unstaged.is_some() && theme::MenuEntry::new("Stage").icon(icon::PLUS).show(ui) {
                 edit(actions, status, m::HISTORY_STAGE, json!({"paths": [e.path]}));
             }
-            if e.staged.is_some() && ui.menu_item("Unstage") {
+            if e.staged.is_some() && theme::MenuEntry::new("Unstage").icon(icon::UNDO).show(ui) {
                 edit(actions, status, m::HISTORY_UNSTAGE, json!({"paths": [e.path]}));
             }
-            if ui.menu_item("History of this asset") {
+            if theme::MenuEntry::new("History of this asset").icon(icon::LOG).show(ui) {
                 command(actions, m::HISTORY_LOG, json!({"path": e.path}));
             }
             let restorable = !(e.unstaged == Some(Change::Untracked) && e.staged.is_none());
-            if restorable && ui.menu_item("Restore from the last commit...") {
+            if restorable && theme::MenuEntry::new("Restore from the last commit...").icon(icon::UNDO).danger().show(ui) {
                 st.restore_state = status.state.clone();
                 st.restore = vec![e.path.clone()];
                 st.restore_up = true;
@@ -342,7 +334,7 @@ fn changes(ui: &Ui, app: &App, status: &Status, st: &mut HistoryUi, actions: &mu
         .hint("What changed")
         .build();
     {
-        let _off = ui.begin_disabled_with_cond(staged == 0 || st.message.trim().is_empty());
+        let _off = theme::off(ui, if staged == 0 { Some("Stage a change first") } else if st.message.trim().is_empty() { Some("Write what changed first") } else { None });
         let label = format!("Commit {staged} staged");
         if controls::action(ui, &label, "history-commit") {
             edit(
@@ -415,21 +407,21 @@ fn restore_dialog(ui: &Ui, status: &Status, drafts: &[String], st: &mut HistoryU
     let HistoryUi { restore, restore_state, restore_up, .. } = st;
     controls::dialog(ui, RESTORE, restore_up, [360.0, 0.0], [560.0, 400.0], || {
         ui.text_wrapped(format!(
-            "Put {} back as the last commit has it? The working and staged changes are discarded; Studio cannot undo this. A file added since the last commit is only unstaged.",
+            "Put {} back as the last commit has it? The working and staged changes are discarded; ick cannot undo this. A file added since the last commit is only unstaged.",
             restore.join(", ")
         ));
         let stale = *restore_state != status.state;
         if stale {
             ui.text_wrapped("The files changed. Cancel and review the changes again.");
         } else if !drafts.is_empty() {
-            ui.text_wrapped("Save or close unsaved Studio drafts first.");
+            ui.text_wrapped("Save or close unsaved ick drafts first.");
         }
         let mut close = false;
         if controls::ghost(ui, "Cancel", "history-restore-cancel") {
             close = true;
         }
         ui.same_line();
-        let _off = ui.begin_disabled_with_cond(stale || !drafts.is_empty());
+        let _off = theme::off(ui, if stale { Some("The files changed: cancel and review the changes again") } else if !drafts.is_empty() { Some("Save or close unsaved drafts first") } else { None });
         if controls::action(ui, "Restore", "history-restore-ok") {
             edit(actions, status, m::HISTORY_RESTORE, json!({"paths": restore.clone()}));
             close = true;

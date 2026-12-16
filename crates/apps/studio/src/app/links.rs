@@ -180,7 +180,7 @@ fn editor(e: Editor, label: &'static str) -> EditorRow {
 
 fn editor_label(e: Editor) -> &'static str {
     match e {
-        Editor::FieldPanel => "Fields",
+        Editor::TagDataPanel => "Tag data",
         Editor::Scenario => "Scenario",
         Editor::Modeling => "Model",
         Editor::Textures => "Textures",
@@ -192,14 +192,14 @@ fn editor_label(e: Editor) -> &'static str {
     }
 }
 
-/// The editors of a tag: its kind's own, **Fields** (every tag has it)
+/// The editors of a tag: its kind's own, **Tag data** (every tag has it)
 /// and the editors of other kinds that work on it.
 fn tag_editors(key: &TagKey) -> Vec<EditorRow> {
     let group = fourcc_text(key.group);
     let own = kinds::kind(key.group).editor;
     let mut out = vec![editor(own, editor_label(own))];
-    if own != Editor::FieldPanel {
-        out.push(editor(Editor::FieldPanel, "Fields"));
+    if own != Editor::TagDataPanel {
+        out.push(editor(Editor::TagDataPanel, "Tag data"));
     }
     if kind_of(&group) == "Objects" {
         out.push(editor(Editor::Modeling, "Model"));
@@ -278,6 +278,15 @@ fn script_key(source: &str) -> &str {
     stem.split('.').next().unwrap_or(stem)
 }
 
+/// The script an item is or plays: its source's stem, or the game type of
+/// the preset it names (`slayer/SWAT` plays `slayer`).
+fn item_key(item: &content::package::Item) -> Option<&str> {
+    match &item.preset {
+        Some(p) => rules::builtin::PresetRef::parse(p).map(|r| r.game_type),
+        None => item.source.as_deref().map(script_key),
+    }
+}
+
 fn item_links(set: &GameSet, package: &str, n: usize) -> Result<Links, String> {
     let entry = set
         .on
@@ -299,8 +308,11 @@ fn item_links(set: &GameSet, package: &str, n: usize) -> Result<Links, String> {
     });
     match item.kind {
         ItemKind::Rules | ItemKind::Variant => {
-            let key = item.source.as_deref().map(script_key).unwrap_or_default();
-            let (other, role, editors) = if item.kind == ItemKind::Variant {
+            let key = item_key(item).unwrap_or_default();
+            // A variant and a preset use their script; a script is used by
+            // its variants and presets.
+            let uses = item.kind == ItemKind::Variant || item.preset.is_some();
+            let (other, role, editors) = if uses {
                 (
                     ItemKind::Rules,
                     "Script",
@@ -332,17 +344,19 @@ fn item_links(set: &GameSet, package: &str, n: usize) -> Result<Links, String> {
             for e in &set.on {
                 let id = e.loaded.package.name();
                 for (i, it) in e.loaded.package.manifest.items.iter().enumerate() {
-                    let same = it.kind == other
-                        && it.source.as_deref().map(script_key) == Some(key)
-                        && !(id == package && i == n);
+                    let kind = if uses {
+                        it.kind == other && it.preset.is_none()
+                    } else {
+                        it.kind == other || it.preset.is_some()
+                    };
+                    let same = kind && item_key(it) == Some(key) && !(id == package && i == n);
                     if same {
                         let link = Link {
                             asset: format!("item:{id}:{i}"),
                             role,
                             via: format!("script {key}"),
                         };
-                        // A variant uses its script; a script is used by its variants.
-                        if item.kind == ItemKind::Variant {
+                        if uses {
                             out.uses.push(link);
                         } else {
                             out.used_by.push(link);
@@ -353,8 +367,8 @@ fn item_links(set: &GameSet, package: &str, n: usize) -> Result<Links, String> {
         }
         ItemKind::Edits => {
             out.editors = vec![EditorRow {
-                id: Editor::FieldPanel.id(),
-                label: "Fields",
+                id: Editor::TagDataPanel.id(),
+                label: "Tag data",
                 why_not: None,
             }];
             let text = item
@@ -586,7 +600,7 @@ impl super::App {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.asset()),
             Doc::Package => self.package_document.id().map(|id| format!("package:{id}")),
             Doc::Voice => self.voices.doc.as_ref().map(|v| format!("voice:{v}")),
-            Doc::GameSetup => None,
+            Doc::Skulls | Doc::Campaigns | Doc::GameContent => None,
             Doc::Forge => self.forge_variants.open.as_ref().map(|open| open.asset()),
             Doc::Tag(id) => tag(id),
             Doc::Map => self.session.scenario().and_then(|s| tag(s.tag)),

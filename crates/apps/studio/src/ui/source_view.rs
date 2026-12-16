@@ -18,11 +18,34 @@ pub(super) fn draw(
 ) {
     use assets::SourceView;
     let Some(source) = app.source_asset(doc) else { return };
+    if let SourceView::CampaignEvolved { scan, container, name, metadata } = &source.view {
+        let (id, container, name, metadata) = (*scan, container.clone(), name.clone(), metadata.clone());
+        if let Some(scan) = app.campaign_evolved_scan().filter(|s| s.id() == id).cloned() {
+            let asset = scan.asset_result(&container, &name).unwrap_or(metadata);
+            super::campaign_evolved_scan::inspector(ui, app, &scan, &asset);
+        } else {
+            theme::group_header(ui, &name);
+            ui.text_wrapped("This source was replaced. Reopen its container to inspect the asset again.");
+        }
+        return;
+    }
+    // A camera track opens in its editor (docs/apps/studio/camera-tracks.md).
+    if let SourceView::Tag(yaml) = &source.view
+        && source.key.as_ref().is_some_and(|k| k.group == assets::camera_track::TRAK)
+    {
+        let (id, yaml) = (source.id.clone(), yaml.clone());
+        super::camera_track::draw(ui, app, &id);
+        if theme::fold(ui, "Source##ct-source", false) {
+            ui.text_wrapped(&yaml);
+        }
+        return;
+    }
     match &source.view {
         SourceView::Tag(yaml) => ui.text_wrapped(yaml),
         SourceView::Sound { .. } => super::sound::source(ui, app, doc),
         SourceView::Model(mesh) => model_view(ui, mesh),
         SourceView::VrGrip(_) => super::vr_grip::draw(ui, app, doc, actions, play, grip),
+        SourceView::CampaignEvolved { .. } => {}
     }
 }
 

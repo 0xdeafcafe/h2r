@@ -577,7 +577,7 @@ impl Anim {
 
 #[cfg(test)]
 #[path = "anim/tests.rs"]
-pub(super) mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 #[path = "anim/read_tests.rs"]
 pub(super) mod read_tests;

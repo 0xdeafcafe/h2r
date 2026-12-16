@@ -173,7 +173,8 @@ MENU. **Game Setup** opens a list of ours with the lobby's own rows:
   Change Map ([map-select.md](../../extensions/game/map-select.md)). A Forge or Firefight
   lobby opens its own category's maps, and a single category opens its
   maps directly. The maps are a value picker; picking one closes the
-  picker and the categories.
+  picker and the categories. Game Setup hides Change Map when the selected
+  variant is Incursion, which generates its own level.
 - **Change Rules** offers the game types and their variants the lobby's
   Change Rules lists, including Party Games, Firefight, Siege,
   the community variants and the game-variant store's (Live, imported

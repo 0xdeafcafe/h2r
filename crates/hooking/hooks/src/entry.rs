@@ -37,6 +37,10 @@ impl Mem for RtMem {
     fn process(&self) -> Option<Arc<dyn Mem>> {
         Some(Arc::new(RtMem(Arc::clone(&self.0))))
     }
+    /// The counter generated code's `rdtsc` reads (`h2shim_v1_rdtsc`).
+    fn tsc(&self) -> Option<u64> {
+        Some(self.0.read_tsc())
+    }
 }
 
 // A guest call unwinds out of the poll before the executor starts it.
@@ -116,6 +120,10 @@ struct Running {
     entry: Regs,
     render: bool,
     setter: Option<RegisterSetter>,
+    /// The body's frame in a tick row's nested timing (`timeline::nest`):
+    /// open from its start until the body returns, its guest calls below it.
+    /// A render entry has none: it can move between threads.
+    _nest: Option<timeline::nest::Frame>,
 }
 
 fn regs(cpu: &CpuAbi) -> Regs {
@@ -206,9 +214,10 @@ pub fn start_with(
     make: impl FnOnce(Cx) -> EntryFuture,
 ) -> Result<TransferAbi, GuestFault> {
     let entry = regs(cpu);
-    let cx = Cx::new(RtMem(Arc::clone(ctx.runtime())), entry);
+    let cx = Cx::with_fpu(RtMem(Arc::clone(ctx.runtime())), entry, cpu.mxcsr, cpu.x87.control);
+    let nest = timeline::nest::enter(timeline::nest::Kind::Rust, at);
     let fut = make(cx.clone());
-    drive(cpu, ctx, Running { cx, fut, entry, render: false, setter: None }, at)
+    drive(cpu, ctx, Running { cx, fut, entry, render: false, setter: None, _nest: nest }, at)
 }
 
 /// Like [`start_with`], for an owned render operation which may migrate
@@ -231,12 +240,12 @@ pub(crate) fn start_render_with(
     make: impl FnOnce(Cx) -> EntryFuture,
 ) -> Result<TransferAbi, GuestFault> {
     let entry = regs(cpu);
-    let cx = Cx::new(RenderMem, entry);
+    let cx = Cx::with_fpu(RenderMem, entry, cpu.mxcsr, cpu.x87.control);
     let rt = Arc::clone(ctx.runtime());
     let generation = setter_generation(&setter, ctx);
     let mut mem = rt.memory();
     let fut = with_render_memory(&mut *mem, || make(cx.clone()));
-    let mut r = Running { cx, fut, entry, render: true, setter };
+    let mut r = Running { cx, fut, entry, render: true, setter, _nest: None };
     let step = poll_render(&mut r, cpu, &rt, &mut mem, generation);
     transfer(cpu, ctx, &mut mem, r, at, step)
 }
@@ -330,8 +339,23 @@ fn transfer(
             let e = r.entry;
             (cpu.eax, cpu.ebx, cpu.esi, cpu.edi, cpu.ebp, cpu.esp) =
                 (ret.eax, e.ebx, ret.esi.unwrap_or(e.esi), e.edi, e.ebp, e.esp);
+            if let Some(x) = ret.ecx {
+                cpu.ecx = x;
+            }
             if let Some(x) = ret.xmm0 {
                 cpu.xmm[0] = u128::from(x).to_le_bytes();
+            }
+            // The body's own float instructions' flags and condition codes.
+            if let Some((and, or)) = ret.mxcsr {
+                cpu.mxcsr = (cpu.mxcsr & and) | or;
+            }
+            if let Some((and, or)) = ret.x87_status {
+                cpu.x87.status = (cpu.x87.status & and) | or;
+            }
+            if let Some(t) = ret.tail {
+                // Retail's `jmp` after its epilogue: `ESP` is the entry's, the
+                // caller's return address on top, and `t` returns through it.
+                return Ok(TransferAbi::jump(t));
             }
             mem.ret(cpu, u32::from(ret.pop))
         }
@@ -376,12 +400,19 @@ fn transfer(
             if let Some((and, or)) = c.mxcsr {
                 cpu.mxcsr = (cpu.mxcsr & and) | or;
             }
+            if let Some((and, or)) = c.x87_status {
+                cpu.x87.status = (cpu.x87.status & and) | or;
+            }
             let before = x87_top(cpu);
             for v in &c.x87 {
                 x87_load(cpu, *v);
             }
             let render = r.render;
+            // The callee's frame closes as its registers come back, before
+            // the body runs again.
+            let call = (!render).then(|| timeline::nest::enter(timeline::nest::Kind::Guest, c.target)).flatten();
             let resume = move |cpu: &mut CpuAbi, ctx: &mut ExecCtx| {
+                drop(call);
                 let st0 = x87_result(cpu, before);
                 entry::resume(&r.cx, Regs { st0, ..regs(cpu) });
                 // Whatever the callee popped, the stack is ours again.

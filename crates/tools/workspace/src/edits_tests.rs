@@ -310,3 +310,88 @@ fn edit_file_names_are_checked() {
     assert!(edits::git_path(&ws, "assets/other/pogo.yaml").is_err());
     assert!(edits::git_path(&ws, "assets/tag-edits/../x.yaml").is_err());
 }
+
+/// Studio names a flag bit the definition leaves unnamed `bit<N>`: a
+/// line's `from` and value in that form are the field's raw bits, so the
+/// guard on a tag holding bit 2 holds, and the line is one the field takes.
+#[test]
+fn an_unnamed_flag_bit_guards_and_sets_as_its_raw_bit() {
+    use crate::SetLine;
+    let mut rec = default_record(jpt());
+    let raw = SetLine::from_json("flags", &serde_json::json!(4)).unwrap();
+    crate::edit::change(jpt(), &mut rec, &[], &[("flags", &raw.value)]).unwrap();
+    let held = encode(jpt(), key(A), &rec, Region::Metadata).unwrap();
+    let mut line = SetLine::from_json(
+        "flags",
+        &serde_json::json!(["bit2", "don_t_scale_damage_by_distance"]),
+    )
+    .unwrap();
+    line.from = Some(SetLine::from_json("flags", &serde_json::json!(["bit2"])).unwrap().value);
+    assert_eq!(edits::guard(&held, &line).unwrap(), None);
+    // Another bit set is not the same value.
+    line.from = Some(SetLine::from_json("flags", &serde_json::json!(["bit3"])).unwrap().value);
+    assert_eq!(edits::guard(&held, &line).unwrap().as_deref(), Some("4"));
+    let ok = edits::checked_line(&format!("jpt!:{A}"), "flags", &serde_json::json!(["bit2"]));
+    assert!(ok.is_ok(), "{ok:?}");
+    // Past the field's width is no bit.
+    assert!(edits::checked_line(&format!("jpt!:{A}"), "flags", &serde_json::json!(["bit32"])).is_err());
+}
+
+/// What no field value says goes in a package all the same: a data
+/// reference's payload (`#data`, guarded by the SHA-256 of what it
+/// replaces), raw bytes at an offset of an element (`+0x<offset>`, guarded
+/// by the bytes), and a `move` of a list element.
+#[test]
+fn a_payload_raw_bytes_and_a_move_are_edit_lines() {
+    use crate::SetLine;
+    use crate::edit::{BlockLine, Op, change, guard_value};
+    use content_hash::Sha256;
+    use serde_yaml_ng::Value as Y;
+    let def = jpt();
+    let mut rec = default_record(def);
+    let add = BlockLine { path: "player_responses".into(), op: Op::Add, like: None, index: None, to: None };
+    change(def, &mut rec, &[add.clone(), add.clone(), add], &[]).unwrap();
+    let curve = "player_responses[1].low_frequency_vibration_function";
+    let data = SetLine::from_json(&format!("{curve}#data"), &serde_json::json!("0102030405")).unwrap();
+    let raw = SetLine::from_json("+0x7a", &serde_json::json!("abcd")).unwrap();
+    change(def, &mut rec, &[], &[(&data.path, &data.value), (&raw.path, &raw.value)]).unwrap();
+    assert_eq!(rec.at(curve), Some(&Val::Data(vec![1, 2, 3, 4, 5])));
+    assert_eq!(rec.bytes("@0x7a", 2), Some(vec![0xab, 0xcd]));
+
+    // The guards: the payload's hash, the bytes as hex.
+    let mut g = data.clone();
+    g.from = Some(Y::String(Sha256::of(&[1, 2, 3, 4, 5]).to_string()));
+    assert_eq!(guard_value(def, &rec, &g).unwrap(), None);
+    g.from = Some(Y::String(Sha256::of(&[]).to_string()));
+    assert_eq!(guard_value(def, &rec, &g).unwrap(), Some(Sha256::of(&[1, 2, 3, 4, 5]).to_string()));
+    let mut r = raw.clone();
+    r.from = Some(Y::String("ABCD".into()));
+    assert_eq!(guard_value(def, &rec, &r).unwrap(), None);
+    r.from = Some(Y::String("0000".into()));
+    assert_eq!(guard_value(def, &rec, &r).unwrap(), Some("abcd".into()));
+
+    // A move takes the element with the payload to the front.
+    let mv = BlockLine { path: "player_responses".into(), op: Op::Move, like: None, index: Some(1), to: Some(0) };
+    change(def, &mut rec, &[mv.clone()], &[]).unwrap();
+    assert_eq!(
+        rec.at("player_responses[0].low_frequency_vibration_function"),
+        Some(&Val::Data(vec![1, 2, 3, 4, 5]))
+    );
+    // A move needs both ends, in range; a payload path needs a data field.
+    let mut half = mv.clone();
+    half.to = None;
+    assert!(change(def, &mut rec, &[half], &[]).is_err());
+    let mut far = mv;
+    far.to = Some(9);
+    assert!(change(def, &mut rec, &[far], &[]).is_err());
+    let wrong = SetLine::from_json("damage_lower_bound#data", &serde_json::json!("00")).unwrap();
+    assert!(change(def, &mut rec, &[], &[(&wrong.path, &wrong.value)]).is_err());
+
+    // The lines read back from an edit file.
+    let text = format!(
+        "- tag: 'jpt!:{A}'\n  block:\n    - {{path: player_responses, op: move, index: 0, to: 1}}\n  set:\n    - {{path: \"{curve}#data\", value: \"01\"}}\n    - {{path: \"+0x7a\", value: \"abcd\"}}\n"
+    );
+    let parsed = crate::parse_edits(&text).unwrap();
+    assert_eq!(parsed[0].0.block[0].op, Op::Move);
+    assert_eq!(parsed[0].0.block[0].to, Some(1));
+}

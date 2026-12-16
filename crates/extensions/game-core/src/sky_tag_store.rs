@@ -9,7 +9,8 @@
 //! layers with `sky_clouds::set_painted`, the world with
 //! `native_render::day_cycle::set_world`. A map with no `clds` tag has no
 //! clouds from a tag (a converted store level's own layer may stand in,
-//! `game_render::sky_tags`); one with no `wrld` tag is a planet whose noon
+//! `game_render::sky_tags`); one with no `wrld` tag takes its store level's
+//! own world (`world.yaml`) when it has one, else is a planet whose noon
 //! sun is the sky tag's.
 //!
 //! **Live.** An edit that writes either tag (Studio's field panel or Clouds

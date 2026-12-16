@@ -5,7 +5,7 @@ use crate::app::frame::Scope;
 
 /// The mark a tag's tab carries after its name. A tag edited for this
 /// scenario carries none: the tag head under the strip already says
-/// **Editable for <map> only**. A shared tag keeps its warning, since an
+/// **<map> only** on its write chip. A shared tag keeps its warning, since an
 /// edit to it reaches every map that uses it.
 pub(super) fn chip(scope: Option<&Scope>) -> Option<&'static str> {
     match scope {
@@ -42,9 +42,11 @@ pub(super) fn menu_explain(scope: Option<&Scope>, title: &str, dirty: bool) -> S
     if dirty { format!("Unsaved \u{b7} {what}") } else { what }
 }
 
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::app::shell::told_apart;
 
     #[test]
     fn a_tag_for_this_scenario_carries_no_chip_and_a_shared_one_warns() {
@@ -68,5 +70,20 @@ mod tests {
     fn the_overflow_row_says_where_edits_land_else_the_title() {
         assert_eq!(menu_explain(None, "Scripts", false), "Scripts");
         assert_eq!(menu_explain(Some(&Scope::Everywhere), "warthog", true), "Unsaved \u{b7} Shared: edits apply to every map that uses this tag");
+    }
+
+    #[test]
+    fn tabs_of_one_name_are_told_apart_by_their_keys() {
+        let s = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let names = s(&["kit", "kit", "kit", "Rules"]);
+        let keys = s(&[
+            "tag:alpha:itmc:objects\\test\\kit",
+            "tag:alpha:itmc:objects\\other\\kit",
+            "tag:alpha:weap:objects\\test\\kit",
+            "rules",
+        ]);
+        assert_eq!(told_apart(&names, &keys), s(&["kit \u{b7} test", "kit \u{b7} other", "kit \u{b7} weap", "Rules"]));
+        // No part differs: the name stays.
+        assert_eq!(told_apart(&s(&["a", "a"]), &s(&["x:a", "x:a"])), s(&["a", "a"]));
     }
 }

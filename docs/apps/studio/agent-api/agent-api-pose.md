@@ -1,0 +1,190 @@
+# The editor's agent API: the Pose page
+
+Status: Built. The page's gaps are in [pose-studio.md](../pose-studio.md#rules-and-limits).
+Code: `crates/apps/studio/src/api/pose/mod.rs` (`PoseApi`), `crates/apps/studio/src/api/pose/controls.rs` (the stage's controls), `crates/apps/studio/src/api/pose/lights.rs` (the light). Tests: `crates/apps/studio/src/api/tests/pose_tests.rs`, `crates/apps/studio/src/app/pose_tests.rs`.
+Switch: none.
+
+`pose.*` drives the Pose page ([pose-studio.md](../pose-studio.md)) through
+the `app::pose` functions its controls call, on the same state, so what a
+call sets the window shows. The index is [agent-api.md](agent-api.md).
+
+## Methods
+
+A character is an object tag of the map the Tags tool shows whose model
+names a graph it uses; its pose is a one-frame document on the graph's
+skeleton, so each edit is one undo step. `node` is a bone's name (any
+case) or index.
+
+| Method | Params | Reply |
+|---|---|---|
+| `pose.open` | `{character?}` | `{characters: [{tag, name, group, graph}], character: {tag, name, group, graph, bones} or null}` |
+| `pose.characters` | `{query?}` | `{reading, read, total, maps: [{map, characters: [{object, name, group}]}]}` |
+| `pose.get` | `{}` | `{character, bones, selected, mouth, can_undo, can_redo, undo_step, panels, view, stage, notes}` |
+| `pose.set` | `{node, rotation?, angles?, translation?, select?}` | `{node, changed, bone}` |
+| `pose.ik` | `{node, target?, pole?, pin?}` | `{node, upper, lower, end, pole, pinned}` |
+| `pose.look` | `{to?}` | `{point, head, neck}` |
+| `pose.select` | `{node?, step?}` | `{selected, name}` |
+| `pose.reset` | `{node?}` | `{removed}` |
+| `pose.mirror` | `{node?}` | `{wrote: [bone]}` |
+| `pose.undo` | `{redo?}` | `{moved, can_undo, can_redo, undo_step, redo_step}`: the newest step of the graph's document, as Cmd+Z takes it; `undo_step` and `redo_step` name a pose step, null for another document's |
+| `pose.camera` | `{view?, frame?, zoom?, orbit?, reset?}` | `{yaw, pitch, zoom, pan}` |
+| `pose.panel` | `{left?, right?, right_folded?, drawer?, tool?, space?, bones_hidden?}` | `{left, right, right_folded, drawer, tool, space, bones_hidden}` |
+| `pose.presets` | `{}` | `{presets: [{name, from, bones}]}` |
+| `pose.preset.save` | `{name}` | `{name, bones, path}` |
+| `pose.preset.apply` | `{name}` | `{bones, missing}` |
+| `pose.mouth` | `{weight}` | `{weight, drive, talk}` |
+| `pose.lipsync` | `{sound, at_ms}` | `{weight, voiced, tick, ticks, byte, drive}` |
+| `pose.render` | `{path?, size?, view?, background?, light?, renderer?}` | `{png, width, height, covered, quality, gaps, parts, sky, notes}` |
+| `pose.lights` | `{}` | `{presets: [{id, label, tip, rig}], saved: [{name, rig}], current: {name, preset, changed, rig, record}}` |
+| `pose.light` | `{preset?, key?, fill?, rim?, ambient?, follow_camera?, exposure?, reset?, save_as?}` | `pose.lights`' `current`, and `saved` (the file) after `save_as` |
+| `pose.background` | `{kind?, colour?, floor?, wall?, floor_shown?, shadow?, sky?, turn?, reset?}` | `{kind, colour, chip, floor, wall, floor_shown, shadow, sky_turn, sky, sky_title, sky_picked}` |
+| `pose.skies` | `{query?}` | `{groups: [{group, maps: [{map, title}]}], current}` |
+
+- `pose.open` with `character` opens it and brings the page forward;
+  opening it again finds the pose as it was left. Without it only the
+  picker's list answers. An object whose model names no graph is
+  `REFUSED`.
+- `pose.get`: each bone is `{index, name, parent, depth, opposite,
+  posed: {rotation, translation}, rotation, angles, translation, world}`
+  in tree order; `rotation` is `[x, y, z, w]` and `angles` `[yaw, pitch,
+  roll]` degrees, both local to the parent; `posed` says which channels
+  are keyed (the rest are the model's rest); `world` is the posed
+  model-space matrix. `mouth` is `{weight, drive, talk, sound, at_ms,
+  ticks, byte}`; `drive` is `talk`, `jaw` or `none`.
+  `stage` is what drew the page's stage last, as its renderer's chip says:
+  `{quality, gaps, why}`, `quality` `game` or `preview` (null before the
+  page drew it), `gaps` the parts not as in the game, `why` the preview's
+  reason.
+- `pose.characters` lists every map's posable objects as the picker
+  does, the shown map first; while the catalogue is read on its worker
+  `reading` is true and `read` is below `total`.
+- `pose.get`'s `undo_step` names the step Edit > Undo takes (`Rotate
+  l_forearm`); `panels` is `pose.panel`'s reply.
+- `pose.set` takes `rotation` or `angles` (not both) and/or
+  `translation`. A bone the skeleton lacks and nothing to set are
+  `REFUSED`.
+- `pose.ik` reaches the arm or leg `node` (a hand or a foot) ends to
+  `target` (model space, as `world`), the elbow or knee toward `pole`,
+  one step (`Undo Move r_hand (IK)`); `pin` holds the end in place while
+  the bones above it turn. A bone that ends no limb is `REFUSED`.
+- `pose.look` turns the head (70 %) and neck (30 %) from the Look point
+  to `to`, one step; a skeleton with no head bone is `REFUSED`.
+- `pose.select` selects `node` (null for none) or takes a `step` from
+  the selection (`parent`, `child`, `previous`, `next`, `opposite`).
+- `pose.camera` and `pose.panel` move the camera and set the page's
+  tabs, rail, drawer, tool, axes and bones as the stage's keys do; none
+  of them is on the undo stack.
+- `pose.reset` puts one bone, or with no `node` every bone, back at rest
+  in one step.
+- `pose.mirror {node}` copies the bone onto its opposite (the name with
+  the side word swapped); a bone with none is `REFUSED`. With no `node`
+  the whole pose swaps sides and each centre bone reflects onto itself.
+  The rule is in [pose-studio.md](../pose-studio.md#mirror).
+- Presets live in `<data root>/studio/pose-presets.json`. Saving keeps
+  the posed bones (`REFUSED` with none); applying starts from rest and
+  sets each preset bone by name, one step; `missing` names those the
+  skeleton lacks. An unknown preset is `REFUSED`.
+- `pose.mouth`: `weight` is 0 (closed) to 1 (open); outside that is
+  `INVALID_PARAMS`. `pose.lipsync` takes the weight from `sound`'s
+  lip-sync curve at `at_ms` (`sound.face`'s weight); a tag that is no
+  sound is `REFUSED`.
+- `pose.render` draws the stage's picture to a PNG outside Git (default
+  `<out>/pose/<name>.png`) as the stage does: through the game's renderer
+  once the character's pipelines are made, else through the native preview
+  with a note giving the reason (docs/apps/studio/pose-studio.md,
+  "Renderer"). `quality` is `game` or `preview`; `gaps` names the parts the
+  game's renderer left out; `parts` is `{opaque, first, overlay, sorted, sections,
+  colours, frames, frame}`: the layer-3, layer-1, layer-2 and layer-15 parts
+  it drew, each drawn section's parts by layer, the change colours it drew
+  with (null: the default colour), the frames it drew for the picture, and
+  the last frame's `{stages, draws, passes}`. The picture is opaque (the game keeps
+  its own data in the frame's alpha), but over Transparent, where alpha 0
+  is the background. `covered` counts the pixels the character covers, on
+  the frame as drawn, the background left out. `parts` is null for the preview. `renderer: "preview"`
+  draws the preview alone, for a side-by-side.
+  `view` is `front`, `side`, `three_quarter` or `back`, framed on the character;
+  `background` is `studio`, `colour`, `sky` or `transparent`, drawn with
+  the stage's settings for that kind (`pose.background`; a sky that does
+  not load is a note); `light` is a light
+  preset's id or a saved rig's name (`pose.lights`). Each defaults to the
+  stage's own. Under a sky drawn by the game's renderer, `sky` is
+  `{model, scale, camera_share, angle, extent, offset, horizon, turn,
+  turn_auto, near, far, eye, forward, survey, drawn, pixels, sections}`:
+  the sky tag's placement, its model's extent and the executable's node
+  offset, its horizon colour (the fill of a hole away from the horizon band), the turn
+  its view took and the one left to the sky (degrees), the view of the sky's
+  own frame, `survey` where the drawn parts' corners stand for that view
+  (`HostSky::survey`: their world box, how many lie in the frustum, how
+  many by 45-degree way around the eye, the first ahead, turning left, and
+  by height: below -10 degrees, to 20, above), how many of its `pixels`
+  the sky drew, and the parts its layer-15 pass draws (each
+  section's `{part, shader}`); null otherwise. With no renderer `png` is null and a note says why.
+- `pose.lights` and `pose.light` are the Look tab's Lighting card
+  ([pose-studio.md](../pose-studio.md#lighting)). A rig is `{key, fill,
+  rim, ambient, follow_camera, exposure}`: each lamp `{yaw, pitch,
+  colour, strength}` (degrees; yaw 0 from the right, 90 from behind the
+  character, 180 from the left, 270 from the camera), the ambient `{sky,
+  ground, strength}`, the exposure in stops. The presets are `studio`,
+  `soft_front`, `rim`, `top_down`, `noon`, `dusk`, `night`, `covenant`,
+  `forerunner` and `flat`. `current.name` is the preset or saved rig the
+  rig came from, `(changed)` after it once edited; `preset` is the fixed
+  preset it still is (null once changed); `record` is the lighting record
+  the game's object shaders take at the stage's camera (`{ambient,
+  primary, primary_direction, secondary, secondary_direction}`, null with
+  no character drawn).
+- `pose.light` applies `preset` (a preset's id or label, or a saved
+  rig's name) first, then `reset`, then the fields given over the rig,
+  each clamped to its range; a field the rig has not is
+  `INVALID_PARAMS`. `save_as` keeps the rig in
+  `<data root>/studio/pose-lights.json`; a fixed preset's name is
+  `REFUSED`. The light is not on the undo stack.
+- `pose.background` is the Look tab's Background card
+  ([pose-studio.md](../pose-studio.md#background)). `kind` is `studio`
+  (a floor curving into a backdrop, the character's contact shadow on the
+  floor, cast away from the key light), `colour`, `sky` (a map's own sky
+  model around the character, by the game's sky stage) or `transparent`
+  (a checker on the stage, alpha 0 in `pose.render`), by name or label.
+  `colour` is `[r,g,b]` 0..1 (gamma) or a chip: `stage`, `grey`,
+  `white`, `green`, `blue`; `chip` answers the chip it is, null for a
+  colour of its own. `floor` and `wall` are the sweep's colours,
+  `floor_shown` false leaves the backdrop's colour alone, `shadow` is 0
+  to 1. Values clamp; an unknown kind or chip, or a malformed colour, is
+  `INVALID_PARAMS`. `sky` is the map whose sky the Sky kind draws, a map
+  of the source by file name in any case (null: the character's own map);
+  `sky_title` is its title (as `pose.skies` gives it); `sky_picked` says
+  whether one was picked. `turn` is the sky's turn about up in degrees,
+  wrapped to -180..180, added to the camera's way for the sky's level
+  view; null (the default) leaves it to the sky, the way that sees most
+  of it (`pose.render`'s `sky.turn_auto`). `sky_turn` answers it. `reset` is the stage's own (studio, the
+  character's sky) before the fields.
+  Each kind keeps its settings while another shows; not on the undo
+  stack. `pose.get`'s `view.background` is this reply.
+- `pose.skies` lists the maps the Sky kind offers as its picker does:
+  `Campaign` (a name led by its mission's number), `Multiplayer` and
+  `Other` (the main menu), each in the source's order as `map` (its file
+  name, what `sky` takes) and `title` (the name the level lists give it,
+  as the Open level picker shows it; a menu's own name; else the file
+  name), the shared resource maps left out, empty groups dropped; `query`
+  keeps the maps whose title or file name holds all its words. `current` is pose.background's `sky`.
+
+## Tests
+
+`pose.*` runs its examples in `every_method_in_methods_has_a_test` on the
+invented stickman (`api::anim::tests::anim_map`), opened on the page first;
+`pose.lipsync`'s, `pose.ik`'s and `pose.look`'s examples are refused there, as the
+map has no sound and the stickman no hand, foot or head (`app/pose_ik.rs`
+checks IK and Look on an invented arm and neck).
+`api/tests/pose_tests.rs` checks the picker's list and the page in front,
+the rest pose read back, a turn as one undo step and its redo, a bone and
+the whole pose reset, the mirror refused for a bone with no side and the
+whole mirror reflecting a turn about z, a preset saved under the data root,
+listed and applied by name in any case, the mouth's weight and its
+refusals, the background set by kind, chip and colour and its refusals, the skies listed and a sky picked by name, and a render (the PNG only where there is a GPU). The side
+pairing and the mirror's maths are checked on an invented biped skeleton
+in `app/pose_tests.rs`.
+
+## Related
+
+- [pose-studio.md](../pose-studio.md): the page.
+- [agent-api-models.md](agent-api-models.md#model-poses): `anim.*`, the
+  animation documents the pose is one of.

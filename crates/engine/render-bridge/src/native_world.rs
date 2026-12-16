@@ -28,7 +28,7 @@ pub const ACTIVE_BSP: u32 = 0x004e_0348;
 /// The world parts the native world draws, by owner (cluster or
 /// placement) and part index in its section, each with its material's
 /// shader by tag index (the low word of the datum an item's `+8` holds).
-pub type PartSet = HashMap<(Owner, u8), u32>;
+pub type PartSet = HashMap<(Owner, u32), u32>;
 
 /// One part of the world a ray met (`render.pick`): the nearest hit in it,
 /// its shader and the same owner's other parts of the same material.
@@ -39,7 +39,7 @@ pub struct StructureHit {
     pub shader: Option<u32>,
     /// The owner's native draw parts of this material as `(layer, part)`:
     /// layer 3 for an opaque part, 15 for a transparent one.
-    pub same_material: Vec<(u8, u8)>,
+    pub same_material: Vec<(u8, u32)>,
 }
 
 /// What a ray met in the active BSP's world, nearest first.
@@ -76,16 +76,22 @@ pub trait Host: Send + Sync {
         _origin: [f32; 3],
         _dir: [f32; 3],
         _max: f32,
-        _extra: &[(Owner, u8)],
+        _extra: &[(Owner, u32)],
     ) -> Result<Vec<StructureHit>, String> {
         Err("this world host holds no resident world".into())
+    }
+
+    /// The parts of the resident world the water renderer draws instead
+    /// of the layers (`world.pick` names them water); none without a world.
+    fn water_parts(&self, _mem: &dyn GuestMemory) -> Vec<(Owner, u32)> {
+        Vec::new()
     }
 
     /// Release the displaced BSP before any stage asks for new resources.
     fn retire_bsp(&self) {}
 
     /// Publish completed worker resources before the frame draws its views.
-    fn begin_frame(&self) {}
+    fn begin_frame(&self, _mem: &dyn GuestMemory) {}
 
     /// Starts the shared BSP load once the scene binds its world palettes.
     fn load_bsp(&self, _mem: &dyn GuestMemory, _bsp: u32) -> bool {
@@ -145,11 +151,17 @@ pub fn pick_parts(
     origin: [f32; 3],
     dir: [f32; 3],
     max: f32,
-    extra: &[(Owner, u8)],
+    extra: &[(Owner, u32)],
 ) -> Result<Vec<StructureHit>, String> {
     let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
     host.ok_or_else(|| "no native world host is installed (headless run: nothing is drawn)".to_owned())?
         .pick_parts(mem, origin, dir, max, extra)
+}
+
+/// The resident world's water parts (`world.pick`): none with no host.
+pub fn water_parts(mem: &dyn GuestMemory) -> Vec<(Owner, u32)> {
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    host.map(|h| h.water_parts(mem)).unwrap_or_default()
 }
 
 /// Detach the renderer.
@@ -164,6 +176,17 @@ impl GuestRead for Mem<'_> {
     fn read_u32(&self, addr: u32) -> Option<u32> {
         self.0.u32(addr).ok()
     }
+
+    /// One read of the whole range (a node matrix, a palette): through a
+    /// setup's overlay over the sim's view that is one walk of each,
+    /// where word by word it was one a word. A range the one read does
+    /// not answer is read word by word, as the words would answer it.
+    fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Option<()> {
+        if self.0.read(addr, buf).is_ok() {
+            return Some(());
+        }
+        scene_extract::read_words(self, addr, buf)
+    }
 }
 
 impl GuestWrite for Mem<'_> {
@@ -177,9 +200,9 @@ pub(crate) fn retire_bsp() {
     if let Some(host) = host { host.retire_bsp(); }
 }
 
-pub(crate) fn begin_frame() {
+pub(crate) fn begin_frame(mem: &dyn GuestMemory) {
     let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    if let Some(host) = host { host.begin_frame(); }
+    if let Some(host) = host { host.begin_frame(mem); }
 }
 
 /// Both a scene base layer and the dynamic light pass can be the first

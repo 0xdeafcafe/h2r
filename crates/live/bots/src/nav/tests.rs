@@ -125,6 +125,49 @@ fn floors_sharing_an_edge_are_walked_both_ways() {
     );
 }
 
+/// An upright quad on the plane `x`, from `y0` to `y1`, `z0` to `z1`.
+fn upright_ring(x: f32, y0: f32, y1: f32, z0: f32, z1: f32) -> Vec<[f32; 3]> {
+    vec![[x, y0, z0], [x, y1, z0], [x, y1, z1], [x, y0, z1]]
+}
+
+fn built_with(quads: &[(f32, f32, f32, f32, f32)], obstacles: &[Vec<[f32; 3]>]) -> crate::cache::MapData {
+    let bsp = floors_bsp(quads);
+    crate::cache::build_with(&bsp, obstacles, crate::vis::Threads::foreground()).unwrap()
+}
+
+#[test]
+fn an_obstacle_ring_across_a_shared_edge_cuts_the_walk_and_the_sight() {
+    let quads = [(0.0, 0.0, 2.0, 2.0, 0.0), (2.0, 0.0, 4.0, 2.0, 0.0)];
+    let eye = ([0.5, 1.0, 0.4], [3.5, 1.0, 0.4]);
+    let open = built_with(&quads, &[]);
+    assert_eq!(kinds(&open.nav, 0, 1), vec![Kind::Walk]);
+    assert!(open.walls.clear(eye.0, eye.1));
+
+    let wall = upright_ring(2.0, 0.0, 2.0, 0.0, 1.0);
+    let walled = built_with(&quads, &[wall]);
+    assert_eq!(walled.nav.polys.len(), 2);
+    assert!(kinds(&walled.nav, 0, 1).is_empty(), "no Walk edge across the obstacle");
+    assert!(kinds(&walled.nav, 1, 0).is_empty());
+    assert!(!walled.walls.clear(eye.0, eye.1), "the obstacle blocks the line of sight");
+}
+
+#[test]
+fn a_floor_under_a_low_obstacle_is_not_standing() {
+    let quads = [(0.0, 0.0, 2.0, 2.0, 0.0), (2.0, 0.0, 4.0, 2.0, 0.0)];
+    // A roof 0.4 over the second floor only: less than a standing body.
+    let roof = vec![[1.9, -1.0, 0.4], [5.0, -1.0, 0.4], [5.0, 3.0, 0.4], [1.9, 3.0, 0.4]];
+    let open = built_with(&quads, &[]);
+    let roofed = built_with(&quads, &[roof]);
+    let under = |d: &crate::cache::MapData| {
+        d.nav.polys.iter().position(|p| p.center[0] > 2.0).unwrap()
+    };
+    assert!(stands_on(&open.walls, &open.nav.polys[under(&open)]));
+    let u = under(&roofed);
+    assert!(!stands_on(&roofed.walls, &roofed.nav.polys[u]));
+    assert!(roofed.nav.out(u as u32).next().is_none(), "no link leaves a floor nobody stands on");
+    assert!(roofed.nav.edges.iter().all(|e| e.to as usize != u));
+}
+
 #[test]
 fn nested_corridor_filters_and_smaller_meshes_reuse_search_safely() {
     let m = floors(&[
@@ -489,7 +532,7 @@ fn generator_output_is_pinned() {
         (6.6, 0.0, 8.0, 2.0, 1.2),
         (9.5, 0.0, 11.0, 2.0, 1.2),
     ]);
-    let d = crate::cache::build(&bsp).unwrap();
+    let d = crate::cache::build(&bsp, &[]).unwrap();
     let mut s = Vec::new();
     let mm = |v: &[f32; 3], s: &mut Vec<u8>| {
         for f in v {
@@ -549,7 +592,7 @@ fn generator_output_is_pinned() {
     let got = (crate::cache::GENERATOR, crate::autonav::fingerprint(&s));
     assert_eq!(
         got,
-        (7, 0x8603e7037fa1cfc0),
+        (8, 0x8603e7037fa1cfc0),
         "the nav output changed: bump cache::GENERATOR and record the new pair"
     );
 }
@@ -755,7 +798,7 @@ fn short_traversals_win_over_a_longer_walking_route() {
 fn high_ledge_builds_a_crouch_jump_and_waits_for_takeoff_before_crouching() {
     // Over the standing reach (0.6), within the crouched one (0.825).
     let bsp = floors_bsp(&[(0.0, 0.0, 2.0, 2.0, 0.0), (2.0, 0.0, 4.0, 2.0, 0.72)]);
-    let m = crate::cache::build(&bsp).unwrap();
+    let m = crate::cache::build(&bsp, &[]).unwrap();
     let edge = m
         .nav
         .edges
@@ -875,7 +918,7 @@ fn parallel_nav_and_places_match_serial_cache_bytes() {
     let stamp = crate::cache::Stamp::now(1);
     let build = |count| {
         let threads = Threads { count, background: false };
-        let mut data = crate::cache::build_with(&bsp, threads).unwrap();
+        let mut data = crate::cache::build_with(&bsp, &[], threads).unwrap();
         assert!(data.nav.edges.iter().any(|e| e.kind == Kind::Jump));
         data.places = crate::places::Places::build_with(&data.nav, &data.walls, &[], threads);
         data.to_bytes(stamp)
@@ -925,7 +968,7 @@ fn tiled_floor_nav_cache_bytes_match_the_expected_mesh_and_walls() {
         places: Default::default(),
     };
     let threads = Threads { count: 4, background: false };
-    let actual = crate::cache::build_with(&floors_bsp(&quads), threads).unwrap();
+    let actual = crate::cache::build_with(&floors_bsp(&quads), &[], threads).unwrap();
     let stamp = Stamp::now(1);
     assert_eq!(actual.to_bytes(stamp), expected.to_bytes(stamp));
 }
@@ -937,7 +980,7 @@ fn nav_build_timing() {
     for threads in [Threads { count: 1, background: false }, Threads::foreground()] {
         for attempt in 1..=3 {
             let start = timeline::host_clock::Instant::now();
-            let data = crate::cache::build_with(std::hint::black_box(&bsp), threads).unwrap();
+            let data = crate::cache::build_with(std::hint::black_box(&bsp), &[], threads).unwrap();
             let nav = start.elapsed();
             let places = crate::places::Places::build_with(&data.nav, &data.walls, &[], threads);
             let elapsed = start.elapsed();
@@ -1538,4 +1581,78 @@ fn a_wide_vehicle_is_refused_a_narrow_passage_a_narrow_one_takes() {
     // through the gap.
     assert_eq!(path(wide).unwrap(), [[2.0, 4.0, 0.0], [8.0, 4.0, 0.0], end]);
     assert_ne!(path(narrow), path(wide));
+}
+
+/// A `side` × `side` grid of 2-unit floors, and one island floor far off.
+fn grid_and_island(side: usize) -> NavMesh {
+    let mut quads = Vec::new();
+    for i in 0..side {
+        for j in 0..side {
+            let (x, y) = (2.0 * i as f32, 2.0 * j as f32);
+            quads.push((x, y, x + 2.0, y + 2.0, 0.0));
+        }
+    }
+    quads.push((100.0, 100.0, 102.0, 102.0, 0.0));
+    floors(&quads)
+}
+
+/// The memo of a search that ran out (`Reach`) gives the answers the
+/// searches give, and a timing of the plan it saves: the micro bench for
+/// docs/live/bots/notes (a failed foot plan re-asked every tick).
+#[test]
+fn a_reach_memo_answers_as_the_searches_do() {
+    let m = grid_and_island(16);
+    let island = [101.0, 101.0, 0.0];
+    let start = [1.0, 1.0, 0.0];
+    let far = [31.0, 31.0, 0.0];
+    let mut reach = Reach::default();
+    assert!(!m.ruled_out(&reach, start, island), "nothing noted yet");
+    assert_eq!(m.path_noting(start, island, &mut reach), None);
+    assert!(m.ruled_out(&reach, start, island));
+    // A reachable goal is not ruled out, and its path is the plain one.
+    assert!(!m.ruled_out(&reach, start, far));
+    assert_eq!(m.path_noting(start, far, &mut reach), m.path(start, far));
+    // From another start the memo says nothing.
+    assert!(!m.ruled_out(&reach, [5.0, 5.0, 0.0], island));
+    // Every polygon, answered from the memo, as a corridor search answers.
+    let s = m.locate(start, 1.0).unwrap();
+    for i in 0..m.polys.len() as u32 {
+        assert_eq!(m.reaches(s, i, &mut reach), m.corridor(s, i).is_some(), "poly {i}");
+    }
+    // Another mesh with the same start index is not this one's.
+    let other = grid_and_island(16);
+    assert!(!other.ruled_out(&reach, start, island));
+    reach.clear();
+    assert!(!m.ruled_out(&reach, start, island));
+
+    // The bench: the same failed plan, searched and ruled out.
+    let n = 200;
+    let t = std::time::Instant::now();
+    for _ in 0..n {
+        assert_eq!(m.path(start, island), None);
+    }
+    let searched = t.elapsed();
+    assert_eq!(m.path_noting(start, island, &mut reach), None);
+    let t = std::time::Instant::now();
+    for _ in 0..n {
+        assert!(m.ruled_out(&reach, start, island));
+    }
+    let ruled = t.elapsed();
+    eprintln!(
+        "bench: a failed plan over {} polygons: searched {:.1} µs, ruled out {:.2} µs",
+        m.polys.len(),
+        searched.as_secs_f64() * 1e6 / n as f64,
+        ruled.as_secs_f64() * 1e6 / n as f64,
+    );
+}
+
+#[test]
+fn the_in_map_count_counts_the_flags() {
+    let mut m = grid_and_island(3);
+    let n = m.polys.len();
+    assert_eq!((m.in_map_count(), m.out_of_map_count()), (n, 0));
+    let flags: Vec<bool> = (0..n).map(|i| i % 3 == 0).collect();
+    let out = flags.iter().filter(|&&o| o).count();
+    m.set_out_of_map(flags);
+    assert_eq!((m.in_map_count(), m.out_of_map_count()), (n - out, out));
 }

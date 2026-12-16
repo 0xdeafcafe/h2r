@@ -14,7 +14,7 @@
 //! displayed frame instead.
 
 use std::collections::BTreeSet;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 use input::bindings::MouseButton as PadMouse;
@@ -49,6 +49,7 @@ struct SurfaceTextures {
 /// The picture's UI-only state.
 #[derive(Default)]
 pub struct GameViewUi {
+    wait: FrameWait,
     texture: Option<Texture>,
     surface: Option<SurfaceTextures>,
     /// The line under the picture, as last drawn.
@@ -57,6 +58,19 @@ pub struct GameViewUi {
     pub uploaded: Option<(u64, [u32; 2])>,
     /// The VR section's eye capture (`play::vr::Shot`).
     vr: Option<Texture>,
+}
+
+/// One measurement for both the launch and later resize requests.
+pub(super) fn pane(ui: &Ui, app: &App) -> ([f32; 2], [u32; 2]) {
+    let footer = if super::frame::cinematics_in_front(app) {
+        0.0
+    } else {
+        ui.text_line_height_with_spacing() + super::tool_options::footer_height(app)
+    };
+    let avail = ui.content_region_avail();
+    let room = [avail[0].max(1.0), (avail[1] - footer).max(1.0)];
+    let scale = ui.io().display_framebuffer_scale();
+    (room, std::array::from_fn(|i| (room[i] * scale[i]).round() as u32))
 }
 
 impl GameViewUi {
@@ -91,7 +105,7 @@ impl GameViewUi {
         app: &mut App,
         gpu: &mut Gpu<'_>,
         viewport: &mut ViewportView,
-        still: bool,
+        play: &crate::play::Play,
         cancel: bool,
         actions: &mut Vec<crate::app::Action>,
     ) {
@@ -104,14 +118,14 @@ impl GameViewUi {
             return;
         }
         let cinema = super::frame::cinematics_in_front(app);
-        let info_height = if cinema { 0.0 } else {
-            ui.text_line_height_with_spacing() + super::tool_options::footer_height(app)
-        };
+        let (room, pane_px) = pane(ui, app);
+        let still = intentionally_still(app, play);
         let Some(picture) = app.pairing.picture.as_mut() else { return };
         picture.show(now);
         picture.poll(now);
         let stats = picture.stats(now);
-        self.line = line(&stats, still);
+        let (line, warning) = self.frame_line(picture.serial(), &stats, still, play.game_load(), now);
+        self.line = line;
         match &stats.state {
             State::Failed(why) => {
                 crate::ui::states::failed(ui, "The game's picture did not open", why);
@@ -127,21 +141,30 @@ impl GameViewUi {
         if let Some(texture) = texture {
             let frame = picture.frame().expect("uploaded frame");
             let (w, h) = (frame.width, frame.height);
-            let avail = ui.content_region_avail();
-            let room = [avail[0].max(1.0), (avail[1] - info_height).max(1.0)];
+            // What drew the frame: copied out, so the frame's borrow of the
+            // picture ends here.
+            let drawn_cam = frame.camera;
             // The game renders at the pane's pixels and fills the pane;
             // until a frame of that size arrives the old one fills it
             // cropped to the pane's shape: square pixels, no bars, never
             // stretched (`pane_size::cover`).
-            let scale = ui.io().display_framebuffer_scale();
-            let pane_px = [(room[0] * scale[0]) as u32, (room[1] * scale[1]) as u32];
             app.pairing.pane.want(Some(pane_px), now);
             app.frame.world.drawn = Some(crate::play::pane_size::Drawn::of(pane_px, [w, h]));
             let size = room;
             let aspect = size[0] / size[1];
             let uv = crate::play::pane_size::cover(room, [w, h]);
             let origin = ui.cursor_screen_pos();
-            draw_picture(ui, texture, origin, size, uv);
+            // The editor camera moves in Studio at once: until the game's
+            // frame of the new pose comes, the newest frame is redrawn as
+            // seen from it (`play::predict`).
+            let prediction = predicted(app, drawn_cam, [w, h]);
+            let warp = prediction
+                .as_ref()
+                .and_then(|(drawn, now, _, _)| crate::play::predict::warp(drawn, now, w as f32 / h.max(1) as f32, uv));
+            if warp.is_some() {
+                app.pairing.live_camera.predicted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            draw_picture(ui, texture, origin, size, uv, warp.as_deref());
             let hovered = ui.is_item_hovered();
             let mouse = ui.io().mouse_pos();
             let uv = if hovered {
@@ -149,19 +172,26 @@ impl GameViewUi {
             } else {
                 [0.5, 0.5]
             };
-            let camera = app.pairing.view.drawn().map(|pose| {
-                picture_camera(pose, frame.camera, [w, h], size)
-            });
+            // A warped frame is seen from the camera now: the overlays and
+            // the tools draw and pick with it.
+            let camera = match (&warp, &prediction) {
+                (Some(_), Some((_, _, pose, seen))) => Some(picture_camera(*pose, Some(*seen), [w, h], size)),
+                _ => app.pairing.view.drawn().map(|pose| picture_camera(pose, drawn_cam, [w, h], size)),
+            };
             let pointer = camera.map(|camera| Pointer::at(camera, uv, aspect))
                 .or_else(|| sampled_pointer(app, stats.tick, uv, aspect).ok());
             app.tool_options.shown = Some(crate::viewport::placing::ViewportSample {
-                pixels: [(size[0] * scale[0]).round() as u32, (size[1] * scale[1]).round() as u32],
+                pixels: pane_px,
                 eye: pointer.map(|p| p.camera.eye()),
                 hit: pointer.filter(|_| hovered && app.tool_options.readout)
                     .and_then(|p| app.session.surface_hit(&p.ray)),
             });
+            let before = *app.session.camera();
             let drew = !play_input(ui, app, hovered, origin, size)
                 && edit(ui, app, gpu, viewport, origin, size, hovered, stats.tick, camera, cancel, actions);
+            if drew && before != *app.session.camera() && (viewport.steering() || ui.io().mouse_wheel() != 0.) {
+                play.camera_moved(app);
+            }
             if !drew {
                 viewport.hide_surface();
             }
@@ -171,10 +201,7 @@ impl GameViewUi {
                 crate::ui::states::loading_step(ui, "Waiting for the game's first frame");
             }
         }
-        let colour = match stats.state {
-            State::Open => theme::OK,
-            _ => theme::WARN,
-        };
+        let colour = if warning { theme::WARN } else { theme::OK };
         if !cinema && !self.line.is_empty() {
             ui.text_colored(colour, &self.line);
         }
@@ -374,12 +401,59 @@ fn surface_textures(_: &SurfacePair, _: &wgpu::Device) -> Result<[wgpu::Texture;
     Err("shared surfaces are macOS only".into())
 }
 
+/// The frame drawn from the game's camera and the editor camera now, when
+/// the World shows a pose Studio sent (Free cam, no captured input) and the
+/// frame says what drew it: what `play::predict` warps between, with the
+/// pose now and the camera now in the frame's terms. The lens is the
+/// frame's: only the eye and the view are predicted (a lens change waits
+/// for the game's frame), so a frame of the pose now is drawn as it is.
+fn predicted(
+    app: &App,
+    drawn: Option<agent_proto::picture::PictureCamera>,
+    frame: [u32; 2],
+) -> Option<(crate::play::predict::View, crate::play::predict::View, crate::play::camera::Pose, agent_proto::picture::PictureCamera)> {
+    use crate::play::predict::View;
+    let live = app.pairing.view.mode() == Mode::Editor && app.pairing.view.drawn().is_some() && !app.pairing.input.captured();
+    if !live {
+        return None;
+    }
+    let aspect = frame[0].max(1) as f32 / frame[1].max(1) as f32;
+    let pose = crate::play::camera::Pose::of(app.session.camera(), aspect)?;
+    let now = pose.camera(aspect);
+    let exact = now.exact?;
+    let drawn = drawn?;
+    let seen = agent_proto::picture::PictureCamera { position: exact.eye, forward: exact.forward, up: exact.up, ..drawn };
+    Some((View::of_picture(&drawn)?, View::of_picture(&seen)?, pose, seen))
+}
+
 /// The game's picture filling `size` at `origin`: the frame's part `uv`
-/// (`pane_size::cover`), as one item the pointer hovers.
-fn draw_picture(ui: &Ui, texture: TextureId, origin: [f32; 2], size: [f32; 2], uv: [f32; 4]) {
+/// (`pane_size::cover`), as one item the pointer hovers. With a `warp`
+/// (`play::predict::warp`) the pane is drawn as a grid of cells, each
+/// sampling the frame where the camera now sees it; a cell the frame
+/// cannot show is left dark.
+fn draw_picture(ui: &Ui, texture: TextureId, origin: [f32; 2], size: [f32; 2], uv: [f32; 4], warp: Option<&[Option<[f32; 2]>]>) {
+    use crate::play::predict::GRID;
     ui.invisible_button("##game-view-picture", size);
     let end = [origin[0] + size[0], origin[1] + size[1]];
-    ui.get_window_draw_list().add_image(texture, origin, end, [uv[0], uv[1]], [uv[2], uv[3]], theme::IMAGE);
+    let list = ui.get_window_draw_list();
+    let Some(grid) = warp.filter(|g| g.len() == (GRID + 1) * (GRID + 1)) else {
+        list.add_image(texture, origin, end, [uv[0], uv[1]], [uv[2], uv[3]], theme::IMAGE);
+        return;
+    };
+    list.add_rect(origin, end, theme::PICTURE_BACKING).filled(true).build();
+    let _clip = list.push_clip_rect(origin, end, true);
+    let at = |i: usize, j: usize| [origin[0] + size[0] * i as f32 / GRID as f32, origin[1] + size[1] * j as f32 / GRID as f32];
+    for j in 0..GRID {
+        for i in 0..GRID {
+            let corner = |x: usize, y: usize| grid[y * (GRID + 1) + x];
+            let (Some(a), Some(b), Some(c), Some(d)) = (corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1)) else {
+                continue;
+            };
+            // Past the frame's edge its edge is stretched, never wrapped.
+            let [a, b, c, d] = [a, b, c, d].map(|p| [p[0].clamp(0.0, 1.0), p[1].clamp(0.0, 1.0)]);
+            list.add_image_quad(texture, at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1), a, b, c, d, theme::IMAGE);
+        }
+    }
 }
 
 /// The keys the captured panel reads, by the W3C `code` the game's bindings
@@ -561,8 +635,7 @@ fn edit(
         size,
         camera,
         // The Free cam flies, orbits and pans over the game's picture:
-        // the moved eye goes to the game at the next frame
-        // (`Play::drive_camera`).
+        // the moved eye goes to the game before this frame is submitted.
         steer: app.pairing.view.mode() == Mode::Editor,
         cancel,
     };
@@ -631,19 +704,85 @@ fn press_pointer(app: &mut App, viewport: &mut ViewportView, pointer: &Pointer, 
     super::dispatch_actions(app, actions);
 }
 
-/// The line under the picture: its size and rate, or how long it has been
-/// still. A game that is `still` (paused, or kept warm) shows its last frame
-/// and says nothing: no frames are meant to come.
-pub fn line(stats: &Stats, still: bool) -> String {
-    if still && matches!(stats.state, State::Open | State::Stalled) {
-        return String::new();
+pub(super) fn intentionally_still(app: &App, play: &crate::play::Play) -> bool {
+    app.pairing.held
+        || app.pairing.play_state == crate::play::warm::PlayState::Warm
+        || play.displayed_link(app).paused
+        || play.status.as_ref().is_some_and(|s| s.at.paused)
+}
+
+/// The transport measures the age of the image even when the game was
+/// deliberately held. Only count time when the pane expected a new frame.
+#[derive(Default)]
+struct FrameWait {
+    serial: Option<u64>,
+    quiet_until: Option<Instant>,
+    load_sample: Option<(u64, Instant)>,
+}
+
+pub(super) fn load_progress(load: &agent_proto::LoadState) -> String {
+    let stage = match load.stage.as_str() {
+        "copy" => "Copying map",
+        "activate" => "Opening level",
+        "sets" => "Preparing graphics",
+        _ => "Loading level",
+    };
+    format!("{stage} · {:.0}%", load.fraction.clamp(0.0, 1.0) * 100.0)
+}
+
+impl FrameWait {
+    fn observe(&mut self, serial: u64, still: bool, load: Option<&agent_proto::LoadState>, now: Instant) -> Option<String> {
+        if self.serial != Some(serial) {
+            *self = Self { serial: Some(serial), ..Self::default() };
+        }
+        if let Some(load) = load {
+            // The last status can outlive the connection. Only a game
+            // still reporting its load gets the progress indicator.
+            let sample = self.load_sample.get_or_insert((load.elapsed_ms, now));
+            if sample.0 != load.elapsed_ms {
+                *sample = (load.elapsed_ms, now);
+            }
+            if now.saturating_duration_since(sample.1) <= crate::play::picture::STALL {
+                self.quiet_until = Some(sample.1);
+                return Some(load_progress(load));
+            }
+        } else {
+            self.load_sample = None;
+            if still {
+                self.quiet_until = Some(now);
+                return Some(String::new());
+            }
+        }
+        None
     }
+
+    fn age(&self, raw: Duration, now: Instant) -> Duration {
+        self.quiet_until.map_or(raw, |t| raw.min(now.saturating_duration_since(t)))
+    }
+}
+
+impl GameViewUi {
+    pub(super) fn frame_line(&mut self, serial: u64, stats: &Stats, still: bool, load: Option<&agent_proto::LoadState>, now: Instant) -> (String, bool) {
+        if matches!(stats.state, State::Open | State::Stalled)
+            && let Some(line) = self.wait.observe(serial, still, load, now)
+        {
+            return (line, false);
+        }
+        let age = self.wait.age(stats.age.unwrap_or_default(), now);
+        if stats.state == State::Stalled && age <= crate::play::picture::STALL {
+            return (String::new(), false);
+        }
+        (line(stats, age), !matches!(stats.state, State::Open))
+    }
+}
+
+fn line(stats: &Stats, age: Duration) -> String {
     // The picture's size is in the World's foot line, once.
     let size = "";
     match &stats.state {
         State::Stalled => format!(
             "{size}no new frame for {:.1} s",
-            stats.age.map_or(0.0, |a| a.as_secs_f64())
+            age.as_secs_f64()
         ),
         State::Closed => "the game closed its picture".to_owned(),
         State::Failed(why) => why.clone(),

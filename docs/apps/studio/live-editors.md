@@ -100,7 +100,7 @@ delivery or one Pending row:
 | Class | Own game | Attached, in Edit | Attached, in View |
 |---|---|---|---|
 | Field, Raw | one send of what the documents hold, with no click | the same | a Pending row |
-| Shape | that send, then one play-copy reload (`map.reload`) when a row of class `shape` stays After reload | a Pending row | a Pending row |
+| Shape | that send, then one play-copy reload (`map.reload`) when a row of class `shape` stays After reload; the World says what it is for (`Reloading because you changed <what>…`, [game-view.md](game-view.md#the-worlds-loading-and-recovery-screen)) | a Pending row | a Pending row |
 | Host | the source's reload method | the same | a Pending row, sent when Edit turns on |
 
 A Field or Raw send goes on the frame of the change, one send in flight

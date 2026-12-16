@@ -11,7 +11,7 @@ pub struct SummitGate {
     pub counts: Vec<(usize, bool, i16)>,
     /// Source polling period and maximum wait, in ticks.
     pub interval: i16,
-    /// Maximum wait duration, in ticks.
+    /// Maximum wait in ticks, the second half of the pair above.
     pub timeout: u32,
 }
 

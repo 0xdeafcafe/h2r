@@ -1,9 +1,9 @@
 //! The UI quality gate (docs/apps/studio/ui-quality-gate.md): every panel
 //! declares what it shows in four fixtures (empty, loaded, error, lost
 //! session), every workspace is drawn with each fixture at a compact and a
-//! normal size, at 1x and 2x, and the geometry checks of
+//! normal size, at 1x and 2x, and the geometry and item checks of
 //! [`layout_check`] must find nothing but what [`KNOWN`] lists with its
-//! reason.
+//! reason. A gate that cannot draw fails ([`renderer`]).
 use std::collections::BTreeMap;
 
 use super::*;
@@ -16,9 +16,35 @@ use crate::play::testing::{Temp, fake};
 use crate::ui::states::window_id;
 use agent_proto::sim::SessionKind;
 
+/// Set on a machine with no GPU adapter to let the gate stop without
+/// drawing; it then prints that it did not run. Unset, a gate that cannot
+/// draw fails (docs/apps/studio/ui-quality-gate.md, "No renderer").
+const NO_RENDERER: &str = "H2_STUDIO_NO_GPU";
+
+/// The headless window the gate and the frame's screens draw in. With no
+/// renderer the test fails, unless [`NO_RENDERER`] says this machine has
+/// none: a gate that returns early passes without having looked.
+pub(super) fn renderer(size: [f32; 2], scale: f32) -> Option<Headless> {
+    match Headless::new(size, scale) {
+        Ok(h) => Some(h),
+        Err(e) if std::env::var_os(NO_RENDERER).is_some() => {
+            eprintln!(
+                "UI QUALITY GATE NOT RUN: no renderer at {}x{} @{scale}x ({e}); {NO_RENDERER} is set",
+                size[0], size[1]
+            );
+            None
+        }
+        Err(e) => panic!(
+            "the UI quality gate cannot draw at {}x{} @{scale}x: {e}. \
+             On a machine with no GPU adapter set {NO_RENDERER}=1 to record that it did not run",
+            size[0], size[1]
+        ),
+    }
+}
+
 fn headless() -> Option<(std::sync::MutexGuard<'static, ()>, Headless)> {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    Headless::new([1280.0, 800.0], 1.0).ok().map(|h| (turn, h))
+    renderer([1280.0, 800.0], 1.0).map(|h| (turn, h))
 }
 
 /// A map file named past every column, so the document tab has to fit it.
@@ -162,7 +188,13 @@ fn unreachable_fixes(app: &App, h: &Headless) -> Vec<String> {
     let scope = app.scope();
     let mut out = Vec::new();
     for panel in app.panels_shown() {
-        let Some(fix) = app.panel_state(panel).fix() else {
+        let state = app.panel_state(panel);
+        // A quiet panel leaves the asking to the one beside it
+        // (`State::quiet`): its fix is drawn there, not here.
+        if matches!(&state, crate::app::panel_state::State::Empty(e) if e.quiet) {
+            continue;
+        }
+        let Some(fix) = state.fix() else {
             continue;
         };
         let id = panel.window_id(scope);
@@ -245,25 +277,53 @@ fn every_declared_fixture_is_the_state_the_panel_shows() {
     );
 }
 
-/// The Map home's rail: every tool an icon, top down in order, inside the
-/// rail and clear of the one above.
+/// The Map home's rail (`##side-rail`, `ui::frame::docking`): every tool an
+/// icon, top down in order, inside the rail and clear of the one above.
 fn check_level_tabs(h: &Headless, at: &str) {
     use crate::app::level_tab::LevelTab;
-    let Some(rail) = h.scene.windows.iter().find(|w| w.name == "##level-tabs") else {
+    let Some(rail) = h.scene.windows.iter().find(|w| w.name == "##side-rail") else {
         return;
     };
     let controls: Vec<_> = h.controls.iter().filter(|d| d.window == rail.name).collect();
-    let jobs = LevelTab::ALL.map(|job| job.short_label());
-    let shown: Vec<_> = controls.iter().map(|d| d.shown.as_str()).collect();
-    assert_eq!(shown, jobs, "{at}: rail tools");
+    // A map's rail has the tools its game has, in the order of
+    // `LevelTab::ALL`.
+    let places: Vec<Option<usize>> = controls
+        .iter()
+        .map(|d| LevelTab::ALL.iter().position(|t| d.label.ends_with(&format!("###level-tab-{}", t.label()))))
+        .collect();
+    let labels: Vec<_> = controls.iter().map(|d| d.label.as_str()).collect();
+    assert!(!controls.is_empty() && places.iter().all(Option::is_some), "{at}: rail tools {labels:?}");
+    assert!(places.windows(2).all(|p| p[0] < p[1]), "{at}: rail tools out of order {labels:?}");
 
-    let mut bottom = rail.rect[1];
+    // A rail too short for its icons scrolls: the first may start above it.
+    let mut bottom = f32::NEG_INFINITY;
     for control in controls {
-        let (r, _) = h.scene.find(&format!("##level-tabs>{}", control.label)).unwrap();
+        let (r, _) = h.scene.find(&format!("{}>{}", rail.name, control.label)).unwrap();
         assert!(r[0] >= rail.rect[0] - 0.5 && r[2] <= rail.rect[2] + 0.5, "{at}: outside the rail {control:?}");
         assert!(r[1] >= bottom - 0.5, "{at}: overlapping {control:?}");
         bottom = r[3];
     }
+}
+
+/// The width (points) of each shown label text among `items`, in the
+/// frame's body font: measured in a frame of its own, drawn after the
+/// frames checked so it disturbs none of them.
+pub(super) fn text_widths<'a>(
+    h: &mut Headless,
+    items: impl Iterator<Item = &'a crate::probe::Item>,
+) -> BTreeMap<String, f32> {
+    let texts: std::collections::BTreeSet<String> = items
+        .filter_map(|i| layout_check::visible_text(&i.label))
+        .map(str::to_owned)
+        .collect();
+    let mut widths = BTreeMap::new();
+    h.draw(|ui| {
+        for t in &texts {
+            widths.insert(t.clone(), ui.calc_text_size(t)[0]);
+        }
+    })
+    .unwrap();
+    widths
 }
 
 #[test]
@@ -275,9 +335,11 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
     for (size_name, size) in SIZES {
         for scale in SCALES {
             let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-            let Ok(mut h) = Headless::new(size, scale) else {
+            let Some(mut h) = renderer(size, scale) else {
                 return;
             };
+            // Each frame's widgets, for the text check after them.
+            let mut seen: Vec<(String, Vec<crate::probe::Item>)> = Vec::new();
             for scenario in SCENARIOS {
                 let (mut app, _game) = build(&mut h, &tmp, scenario);
                 for (name, tool, scope) in workspaces() {
@@ -321,6 +383,25 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
                     for k in unreachable_fixes(&app, &h) {
                         found.entry(k).or_default().push(at.clone());
                     }
+                    // Widgets a panel around their child cuts, and widgets
+                    // squeezed under the minimum width.
+                    for f in layout_check::check_items(&h.scene.items, &h.scene.windows) {
+                        found
+                            .entry(key(&f))
+                            .or_default()
+                            .push(format!("{at} {}", f.line()));
+                    }
+                    seen.push((at.clone(), h.scene.items.clone()));
+                }
+            }
+            // Labels whose text is wider than their widget.
+            let widths = text_widths(&mut h, seen.iter().flat_map(|(_, items)| items));
+            for (at, items) in &seen {
+                for f in layout_check::check_text(items, |t| widths.get(t).copied()) {
+                    found
+                        .entry(key(&f))
+                        .or_default()
+                        .push(format!("{at} {}", f.line()));
                 }
             }
             drop(turn);
@@ -344,6 +425,93 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
         new.len(),
         new.join("\n")
     );
+}
+
+/// The narrow sizes the game setup pages were reviewed at: the 900 x 640
+/// window, where a page's panes are narrowest, and 1280 x 800.
+const NARROW_SIZES: [[f32; 2]; 2] = [[900.0, 640.0], [1280.0, 800.0]];
+
+/// A game setup page in the state the narrow check draws it in.
+pub(super) fn game_setup_page(app: &mut App, page: &str) {
+    use crate::app::game_setup::SetupAction;
+    use crate::app::game_setup::campaign::CampaignEdit;
+    use crate::app::game_setup::skulls::SkullsEdit;
+    let setup = |app: &mut App, a: SetupAction| app.dispatch(Action::GameSetup(a));
+    let key = match page {
+        // The default lineup: Rumble Pit's sixteen entries, each a map and
+        // a variant picker, a weight, a chance and the row's tools.
+        "playlists" => {
+            app.dispatch(Action::NewDefaultHopper);
+            "playlists"
+        }
+        // A changed set with a long-named skull inspected.
+        "skulls" => {
+            setup(app, SetupAction::Skulls(SkullsEdit::Name("A skull set with a name long enough to wrap".into())));
+            setup(app, SetupAction::Skulls(SkullsEdit::Switch { index: 11, on: true }));
+            "skulls"
+        }
+        // Missions of three games, the first inspected.
+        "campaigns" => {
+            let missions = [("halo1", "a10", "The Pillar of Autumn"), ("halo2", "03a_oldmombasa", "Outskirts"), ("halo3", "010_jungle", "Sierra 117")];
+            setup(app, SetupAction::Campaign(CampaignEdit::Info(serde_json::json!({"key": "a_campaign_key", "name": "A campaign of every game"}))));
+            for (game, map, name) in missions {
+                setup(app, SetupAction::Campaign(CampaignEdit::Add { game: game.into(), map: map.into(), name: name.into(), at: None }));
+            }
+            setup(app, SetupAction::Campaign(CampaignEdit::Select(Some(0))));
+            "campaigns"
+        }
+        other => panic!("no game setup page {other}"),
+    };
+    app.open_page(key).unwrap();
+}
+
+/// Design review #1, #6, #9 and #11: the game setup pages at 900 x 640
+/// and 1280 x 800, each drawn in its own panes (the Playlists and game
+/// setup windows) with nothing overlapping, cut by its pane, past it,
+/// squeezed under the minimum width, or with its label wider than it.
+#[test]
+fn game_setup_pages_fit_their_panes_at_900_and_1280() {
+    let tmp = Temp::new("ui-gate-game-setup");
+    let pages = ["playlists", "skulls", "campaigns"];
+    let own = |window: &str| {
+        let id = window_id(window);
+        id.contains("playlists") || id.starts_with("game-setup")
+    };
+    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut drawn = 0;
+    for size in NARROW_SIZES {
+        let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(mut h) = renderer(size, 1.0) else {
+            return;
+        };
+        let mut seen: Vec<(String, Vec<crate::probe::Item>)> = Vec::new();
+        for page in pages {
+            h.studio.play.play = crate::play::Play::new();
+            let mut app = App::new();
+            app.set_data_root(tmp.0.join(format!("data-{page}")));
+            game_setup_page(&mut app, page);
+            h.frames(&mut app, 6).unwrap();
+            let at = format!("{page}/{}x{}", size[0], size[1]);
+            let panes = h.scene.windows.iter().filter(|w| own(&w.name)).count();
+            assert!(panes >= 3, "{at}: the page's three panes were not drawn");
+            drawn += 1;
+            let mut checks = layout_check::check(&h.scene.items, &h.scene.windows, size);
+            checks.extend(layout_check::check_items(&h.scene.items, &h.scene.windows));
+            for f in checks.into_iter().filter(|f| own(&f.window)) {
+                found.entry(key(&f)).or_default().push(format!("{at} {}", f.line()));
+            }
+            seen.push((at, h.scene.items.clone()));
+        }
+        let widths = text_widths(&mut h, seen.iter().flat_map(|(_, items)| items));
+        for (at, items) in &seen {
+            for f in layout_check::check_text(items, |t| widths.get(t).copied()).into_iter().filter(|f| own(&f.window)) {
+                found.entry(key(&f)).or_default().push(format!("{at} {}", f.line()));
+            }
+        }
+        drop(turn);
+    }
+    assert!(drawn > 0);
+    assert!(found.is_empty(), "{found:#?}");
 }
 
 /// The gate's eyes work end to end: a frame drawn with an overlap, a
@@ -389,6 +557,57 @@ fn the_geometry_checks_find_what_a_broken_frame_draws() {
         got.contains(&("unreachable", "(content past the window's edge)")),
         "{got:?}"
     );
+}
+
+/// The item checks reject what a broken panel draws, through the same
+/// probe and text measure the workspaces go through: a label wider than its
+/// button, a field squeezed under the minimum width, and a child wider than
+/// its panel with a button past the panel's edge. A tidy panel beside it
+/// has no findings, so the checks are not merely noisy.
+#[test]
+fn the_item_checks_reject_a_broken_panel() {
+    use dear_imgui_rs::{Condition, WindowFlags};
+    let Some((_turn, mut h)) = headless() else {
+        return;
+    };
+    let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE | WindowFlags::NO_SAVED_SETTINGS;
+    let frame = |ui: &dear_imgui_rs::Ui| {
+        ui.window("Broken panel###broken-panel")
+            .size([240.0, 160.0], Condition::Always)
+            .position([20.0, 20.0], Condition::Always)
+            .flags(flags)
+            .build(|| {
+                ui.button_with_size("A label far too long for its button##cut-text", [60.0, 24.0]);
+                ui.button_with_size("##squeezed", [6.0, 24.0]);
+                ui.child_window("rows").size([400.0, 60.0]).build(ui, || {
+                    ui.set_cursor_pos([200.0, 10.0]);
+                    ui.button_with_size("Apply##past-the-panel", [80.0, 24.0]);
+                });
+            });
+        ui.window("Tidy panel###tidy-panel")
+            .size([240.0, 160.0], Condition::Always)
+            .position([300.0, 20.0], Condition::Always)
+            .flags(flags)
+            .build(|| {
+                ui.button_with_size("Save##tidy-save", [80.0, 24.0]);
+                ui.child_window("rows").size([180.0, 60.0]).build(ui, || {
+                    ui.button_with_size("Apply##tidy-apply", [80.0, 24.0]);
+                });
+            });
+    };
+    // Content size is known from the frame before: draw it twice.
+    h.draw(frame).unwrap();
+    h.draw(frame).unwrap();
+    let (items, windows) = (h.scene.items.clone(), h.scene.windows.clone());
+    let widths = text_widths(&mut h, items.iter());
+    let mut found = layout_check::check_items(&items, &windows);
+    found.extend(layout_check::check_text(&items, |t| widths.get(t).copied()));
+    let got: Vec<(&str, &str)> = found.iter().map(|f| (f.kind.id(), f.item.as_str())).collect();
+    assert!(got.contains(&("text-cut", "A label far too long for its button##cut-text")), "{got:?}");
+    assert!(got.contains(&("narrow", "##squeezed")), "{got:?}");
+    assert!(got.contains(&("outside", "Apply##past-the-panel")), "{got:?}");
+    let tidy: Vec<_> = found.iter().filter(|f| f.window.contains("tidy-panel")).collect();
+    assert!(tidy.is_empty(), "{tidy:?}");
 }
 
 /// docs/apps/studio/frame.md, "Controls": in every fixture and workspace,

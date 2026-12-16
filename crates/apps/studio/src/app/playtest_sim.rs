@@ -23,7 +23,7 @@ use std::time::Instant;
 use sim_bench::bounce::BounceReport;
 use sim_bench::spatial::{self, Trace};
 
-use super::playtest::{Batch, Built, Finished, JobId, SUPERBOUNCE, Source, Versions};
+use super::playtest::{Batch, Built, Died, Finished, JobId, SUPERBOUNCE, Source, Versions};
 use crate::App;
 
 /// Most matches at once however many cores there are: each is a whole
@@ -61,10 +61,7 @@ impl SimSource {
         let h2 = crate::play::launch::find_h2(None).ok_or(
             "no h2 binary: build it beside the editor (cargo build --release -p cli --bin h2), or install it",
         )?;
-        let disc = app
-            .source()
-            .and_then(crate::play::launch::source_disc)
-            .or_else(|| editor_core::default_disc(None))
+        let disc = app.play_disc()
             .ok_or("the sim needs the disc: open its image or its extracted maps folder, or set H2_DISC")?;
         Ok(SimSource {
             h2,
@@ -127,7 +124,7 @@ enum Ended {
     /// Not yet, or a file being written.
     No,
     Yes(Box<Trace>, Option<BounceReport>),
-    Failed(String),
+    Failed(String, &'static str),
 }
 
 /// The match of `dir`: its trace and report whole, or why not.
@@ -148,8 +145,40 @@ fn read_run(dir: &Path, bounce: bool) -> Ended {
     }
     match report.get("bounce").cloned().map(serde_json::from_value) {
         Some(Ok(b)) => Ended::Yes(Box::new(trace), Some(b)),
-        Some(Err(e)) => Ended::Failed(format!("the report's bounce block: {e}")),
-        None => Ended::Failed("the match's report has no bounce block".into()),
+        Some(Err(e)) => Ended::Failed(format!("the report's bounce block: {e}"), "bounce block"),
+        None => Ended::Failed("the match's report has no bounce block".into(), "bounce block"),
+    }
+}
+
+/// How far a match got, by what its directory holds.
+fn how_far(dir: &Path) -> &'static str {
+    if !dir.is_dir() {
+        "not started"
+    } else if !dir.join(spatial::FILE_NAME).is_file() {
+        "playing"
+    } else if Trace::read(&dir.join(spatial::FILE_NAME)).is_err() {
+        "writing"
+    } else {
+        "report"
+    }
+}
+
+/// Where a match died: its directory, trial, last traced tick and how far
+/// it got.
+fn died_at(dir: &Path, job: &JobId, wall_s: f32, phase: &str, outcome: String) -> Died {
+    let tick = Trace::read(&dir.join(spatial::FILE_NAME))
+        .ok()
+        .and_then(|t| t.events.last().map(|e| e.tick()));
+    Died {
+        run: dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        trial: Died::trial_name(job),
+        tick,
+        phase: phase.to_owned(),
+        outcome,
+        wall_s,
     }
 }
 
@@ -269,9 +298,13 @@ impl Source for SimSource {
             }
             let dir = r.batch.dir.join("results").join("runs").join(run_id(&map, job));
             let wall_s = r.started.elapsed().as_secs_f32();
+            let mut died = None;
             let ended = match read_run(&dir, job.game_type == SUPERBOUNCE) {
                 Ended::Yes(t, b) => Some((Ok(*t), b)),
-                Ended::Failed(why) => Some((Err(why), None)),
+                Ended::Failed(why, phase) => {
+                    died = Some(died_at(&dir, job, wall_s, phase, why.clone()));
+                    Some((Err(why), None))
+                }
                 Ended::No => exited.map(|status| {
                     let why = format!(
                         "no result ({status}): {}",
@@ -280,6 +313,7 @@ impl Source for SimSource {
                             .find(|t| !t.is_empty())
                             .unwrap_or_default()
                     );
+                    died = Some(died_at(&dir, job, wall_s, how_far(&dir), status.to_string()));
                     (Err(why), None)
                 }),
             };
@@ -290,6 +324,7 @@ impl Source for SimSource {
                     wall_s,
                     trace,
                     bounce,
+                    died,
                 });
             }
         }
@@ -337,7 +372,7 @@ mod tests {
         Trace::default().write(&dir.join(spatial::FILE_NAME)).unwrap();
         assert!(matches!(read_run(&dir, false), Ended::Yes(_, None)));
         // A superbounce match needs its bounce block.
-        assert!(matches!(read_run(&dir, true), Ended::Failed(_)));
+        assert!(matches!(read_run(&dir, true), Ended::Failed(..)));
         std::fs::write(
             dir.join("report.json"),
             br#"{"bounce":{"format":"h2-sim-bounce/1","totals":{"attempts":3,"primes":0,"primes_read":0,"practice_bounces":0,"bounced_tries":2,"bounce_rate":0.5,"chain_bounces":2,"best_chain":1,"bounced_deaths":0},"players":[],"sites":[]}}"#,

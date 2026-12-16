@@ -1,6 +1,6 @@
 //! Both homes execute these requests against their own event store: the
-//! script view of `/v1/rules/check` and a variant made from a script
-//! (docs/formats/variants/rules-variants.md, "Copies, saves, files and Live"). The
+//! script view of `/v1/game-types/check`, and a published game type's
+//! presets as variants (docs/formats/rules/rules-presets.md). The
 //! native server runs it on SQLite, the Worker on its SQL store, and both
 //! must answer the same fields.
 use axum::{
@@ -17,9 +17,9 @@ use std::sync::Arc;
 use tower::ServiceExt;
 
 /// A script that scores through Slayer (`uses slayer`), with settings, quick marks
-/// and an `about` (a copy of the listed Duel, so the Worker's tests need
-/// no `rules` dependency).
-const DUEL: &str = r#"rules "Duel" 1
+/// and an `about`: a settings script of its own (the listed Duel is a
+/// preset of Slayer), so the Worker's tests need no `rules` dependency.
+pub const DUEL: &str = r#"rules "Duel" 1
 type slayer
 uses slayer
 about "One on one, magnum and a random weapon, nothing on the map. Winner stays on. Try Lockout or Ascension."
@@ -63,7 +63,7 @@ async fn call(
 pub async fn exercise(live: Arc<Live>) {
     // The script view: settings in words, the quick marks, who scores.
     let check = json!({"source": DUEL}).to_string().into_bytes();
-    let (status, v) = call(&live, "POST", "/v1/rules/check", None, check).await;
+    let (status, v) = call(&live, "POST", "/v1/game-types/check", None, check).await;
     assert_eq!(status, 200, "{v}");
     assert_eq!(v["ok"], true, "{v}");
     assert_eq!(v["scoring"], "carrier");
@@ -78,7 +78,8 @@ pub async fn exercise(live: Arc<Live>) {
     assert_eq!(v["quick"][0]["name"], "score_limit");
     assert_eq!(v["quick"][0]["label"], score["label"]);
 
-    // A variant made from it takes the script's description and record.
+    // Published with a preset, the preset is a variant: the script's
+    // description, its settings in words, and its file.
     let key = KeyPair::generate();
     let (status, row) = call(
         &live,
@@ -91,25 +92,32 @@ pub async fn exercise(live: Arc<Live>) {
     assert_eq!(status, 201, "{row}");
     let issuer = row["id"].as_str().unwrap();
     let bearer = issue_token(&key, issuer, "live.test", lxm::CONTENT_WRITE, now());
+    let source = format!("{DUEL}\npreset \"My Duel\" {{\n    score_limit = 10\n}}\n");
     let (status, made) = call(
         &live,
         "POST",
-        "/v1/variants/from-script",
+        "/v1/game-types",
         Some(bearer),
-        json!({"source": DUEL, "name": "My Duel", "visibility": "public"})
-            .to_string()
-            .into_bytes(),
+        json!({"source": source, "visibility": "public"}).to_string().into_bytes(),
     )
     .await;
     assert_eq!(status, 201, "{made}");
-    assert_eq!(made["description"], v["about"]);
-    assert_eq!(made["game_type"], "Script");
-    assert_eq!(made["script_name"], "Duel");
-    assert!(!made["settings"].as_array().unwrap().is_empty());
+    let hash = made["script"]["hash"].as_str().unwrap().to_string();
+    assert_eq!(hash, v["hash"]);
+    assert_eq!(made["script"]["presets"], json!(["My Duel"]));
     // The same fields on a read.
-    let id = made["id"].as_str().unwrap();
-    let (status, read) = call(&live, "GET", &format!("/v1/variants/{id}"), None, vec![]).await;
+    let (status, read) = call(&live, "GET", &format!("/v1/game-types/{hash}"), None, vec![]).await;
     assert_eq!(status, 200, "{read}");
-    assert_eq!(read["record_hex"], made["record_hex"]);
-    assert_eq!(read["description"], made["description"]);
+    let duel = &read["variants"][0];
+    assert_eq!(duel["name"], "My Duel");
+    assert_eq!(duel["description"], v["about"]);
+    assert!(duel["settings"].as_array().unwrap().iter().any(|s| s["value"] == "10"), "{read}");
+    assert_eq!(read["eligible"], made["script"]["eligible"]);
+    let url = duel["bundle_url"].as_str().unwrap();
+    assert_eq!(url, format!("/v1/game-types/{hash}/presets/My%20Duel/h2variant"));
+    let (status, file) = call(&live, "GET", url, None, vec![]).await;
+    assert_eq!(status, 200, "{file}");
+    assert_eq!(file["name"], "My Duel");
+    assert_eq!(file["description"], v["about"]);
+    assert_eq!(file["author"]["gamertag"], "Maker");
 }

@@ -12,24 +12,24 @@ mod combat;
 pub use combat::{CombatWaves, read_floodgate_combat};
 pub use pure::{PureStep, PureWaves, read_lakebed_pure};
 
-/// Floodgate placement sequences selected by encounter progression.
+/// One of Floodgate's direct Flood placements, in route order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FloodWave {
-    /// Warehouse Room B placements.
+    /// Warehouse Room B (`sc_wh_ai_placement_room_b`).
     RoomB,
-    /// Transition A placements in the Warehouse thread.
+    /// Transition A, placed inline in the Warehouse thread.
     Transition,
-    /// Lakebed B combat placements.
+    /// Lakebed B (`ai_lb_combat_spawn`).
     LakeB,
-    /// Factory Arm B placements.
+    /// The Factory (`sc_fb_spawn`).
     Factory,
-    /// Lakebed A Flood placements.
+    /// Lakebed A (`sc_la_flood_spawn`).
     LakeA,
 }
 use FloodWave::*;
 
 impl FloodWave {
-    /// Every supported placement sequence.
+    /// Every wave, in route order.
     pub const ALL: [Self; 5] = [RoomB, Transition, LakeB, Factory, LakeA];
 
     /// First installed section containing this wave's starting locations.

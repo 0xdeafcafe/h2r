@@ -1,8 +1,11 @@
-//! Edits go to the edit target (docs/apps/studio/studio-redesign.md, "Editing a
-//! disc asset"): the window's field row and `tag.set` write the same patch
-//! (`patches.yaml`, scoped to the open level), an undo takes it out after a
-//! save, and a field can be packaged from a draft. Over the Tags tool's
-//! invented weapon, no game data.
+//! Edits go to the edit target at Save (docs/apps/studio/editor-tags.md, "The
+//! document"): the window's field row and `tag.set` save the same patch
+//! (`patches.yaml`, scoped to the open level); until Save a change is the
+//! draft's, kept in a recovery file; Save is verified by the build's
+//! receipt; a fresh open reads Saved (the packages' patches). A curve, a
+//! flag with an unnamed bit, bytes no field names and a list's adds, moves
+//! and removes save and open again. Over the Tags tool's invented weapon,
+//! no game data.
 
 use std::path::{Path, PathBuf};
 
@@ -57,6 +60,28 @@ fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
 
+
+/// Save, as File > Save on the map does.
+fn save(app: &mut App) {
+    app.dispatch(Action::Save);
+}
+
+/// Close the map's tags and open them again: the disc, with what the
+/// enabled packages give the map folded into Saved.
+fn reopen(app: &mut App) {
+    app.tags.for_rev = None;
+    app.sync_tags();
+}
+
+/// The unsaved changes the Changes account counts.
+fn unsaved(app: &mut App) -> usize {
+    crate::app::tag_changes::Counts::of(&app.tag_records(None, false)).not_clean()
+}
+
+fn said(app: &App) -> String {
+    app.status().map(|s| s.text().to_owned()).unwrap_or_default()
+}
+
 #[test]
 fn a_field_set_in_the_window_and_by_tag_set_write_the_same_patch() {
     let (ta, tb) = (Temp::new("edit-window"), Temp::new("edit-api"));
@@ -64,6 +89,16 @@ fn a_field_set_in_the_window_and_by_tag_set_write_the_same_patch() {
     let mut apiapp = open(&tb, true);
     window_set_speed(&mut window, 4.0);
     api_set_speed(&mut apiapp, 4.0).unwrap();
+    // Until Save the change is the draft's: the package has none, the
+    // recovery file has the line.
+    assert!(!edits_path(&window).exists());
+    let draft = read(&crate::app::edit_target::draft_file(&window.data_root(), "example"));
+    assert!(draft.contains("speed"), "{draft}");
+    assert_eq!(unsaved(&mut window), 1);
+    save(&mut window);
+    save(&mut apiapp);
+    assert_eq!(unsaved(&mut window), 0);
+    assert!(!crate::app::edit_target::draft_file(&window.data_root(), "example").exists());
 
     let (a, b) = (read(&edits_path(&window)), read(&edits_path(&apiapp)));
     assert!(!a.is_empty(), "the window's edit wrote a patch");
@@ -79,6 +114,8 @@ fn a_field_set_in_the_window_and_by_tag_set_write_the_same_patch() {
     assert_eq!(patch.set.len(), 1);
     assert_eq!(patch.set[0].path, "speed");
     assert_eq!(patch.set[0].value.as_f64(), Some(4.0));
+    let r = window.save_receipt().unwrap();
+    assert_eq!((r.applied, r.clean()), (1, true), "{r:?}");
 
     // The package holds it as an `edits` item for the map, locked.
     let pkg = package_doc::read(&window.data_root(), "mine").unwrap();
@@ -86,26 +123,28 @@ fn a_field_set_in_the_window_and_by_tag_set_write_the_same_patch() {
     assert_eq!(pkg["items"][0]["source"], "patches/p-0001.yaml");
 }
 
+/// An undo after a Save is a change of the draft again: the field is the
+/// disc's value, so the next Save takes the patch out.
 #[test]
-fn an_undo_after_a_save_takes_the_patch_out() {
+fn an_undo_after_a_save_takes_the_patch_out_at_the_next_save() {
     let t = Temp::new("edit-undo");
     let mut app = open(&t, true);
     api_set_speed(&mut app, 9.0).unwrap();
-    app.dispatch(Action::Save);
+    save(&mut app);
     assert!(read(&edits_path(&app)).contains("speed"));
 
     app.dispatch(Action::Undo);
+    assert!(read(&edits_path(&app)).contains("speed"), "Undo changes the draft only");
+    assert_eq!(unsaved(&mut app), 1);
+    save(&mut app);
     assert!(!edits_path(&app).exists(), "the file goes with its last patch");
     assert!(!app.data_root().join("packages/mine/patches/p-0001.yaml").exists());
     let pkg = package_doc::read(&app.data_root(), "mine").unwrap();
     assert_eq!(pkg["items"].as_array().unwrap().len(), 0);
 
     app.dispatch(Action::Redo);
-    assert!(read_after(&app).contains("speed"));
-}
-
-fn read_after(app: &App) -> String {
-    read(&edits_path(app))
+    save(&mut app);
+    assert!(read(&edits_path(&app)).contains("speed"));
 }
 
 #[test]
@@ -157,24 +196,28 @@ fn field_patch_add_preserves_each_scope_without_an_edit_target() {
 }
 
 #[test]
-fn an_edit_with_no_write_target_goes_to_scratch_and_asks_nothing() {
+fn an_edit_with_no_write_target_saves_to_scratch_and_asks_nothing() {
     let t = Temp::new("scratch-target");
     let mut app = open(&t, false);
     assert!(app.edit_refusal().is_none());
     assert_eq!(app.patch_package(None), "scratch");
     window_set_speed(&mut app, 4.0);
     assert!(app.edits.picker.is_none(), "nothing was asked");
+    save(&mut app);
+    assert!(app.edits.picker.is_none(), "Save asked nothing either");
     assert!(app.edit_target().is_none());
     let scratch = app.data_root().join("packages/scratch/patches.yaml");
     let list = ::workspace::patches::parse(&read(&scratch)).unwrap();
     assert_eq!(list.len(), 1, "{list:?}");
     assert_eq!(list[0].tag, weap_ref(&app));
-    // The guard: the value the file held, so a map that holds another keeps it.
+    // The guard: the value the disc holds, so a map that holds another keeps it.
     assert!(list[0].set[0].from.is_some(), "{:?}", list[0].set[0]);
     assert_eq!(list[0].set[0].value.as_f64(), Some(4.0));
-    // The API takes the same edit without NO_TARGET.
+    // The API's edit goes the same way, into the same patch.
     api_set_speed(&mut app, 6.0).unwrap();
+    save(&mut app);
     let list = ::workspace::patches::parse(&read(&scratch)).unwrap();
+    assert_eq!(list.len(), 1, "{list:?}");
     assert_eq!(list[0].set[0].value.as_f64(), Some(6.0));
     assert!(list[0].set[0].from.is_some());
 }
@@ -193,6 +236,7 @@ fn patches_of_tags_this_session_has_not_changed_stay() {
     );
     app.patches_write("mine", &[other]).unwrap();
     api_set_speed(&mut app, 4.0).unwrap();
+    save(&mut app);
     let text = read(&edits_path(&app));
     let list = ::workspace::patches::parse(&text).unwrap();
     let tags: Vec<&str> = list.iter().map(|p| p.tag.as_str()).collect();
@@ -200,4 +244,347 @@ fn patches_of_tags_this_session_has_not_changed_stay() {
     assert!(tags.contains(&"weap:invented\\other"));
     assert!(tags.contains(&weap_ref(&app).as_str()));
     assert_eq!(list[1].id, "p-0002");
+}
+
+/// Choosing another package before Save moves nothing: the draft stays
+/// the draft (the unsaved count is the same), the switch writes no
+/// package, and Save files it in the package chosen then, beside what
+/// that package had.
+#[test]
+fn a_package_chosen_before_save_gets_the_whole_draft() {
+    use ::workspace::patches::{Patch, parse};
+    let t = Temp::new("edit-switch");
+    let mut app = open(&t, true);
+    api_set_speed(&mut app, 4.0).unwrap();
+    assert_eq!(unsaved(&mut app), 1);
+    // Package `other` already sets another field of the same tag, on
+    // another map.
+    let data = app.data_root();
+    package_doc::new(&data, "other", "Other").unwrap();
+    let mode = ::workspace::SetLine::from_json("mode", &json!("on")).unwrap();
+    let there = ::content::package::Maps::Names(vec!["lockout".into()]);
+    app.patches_write("other", &[Patch::set("p-0001", &weap_ref(&app), there, mode)]).unwrap();
+    let other = |app: &App| parse(&read(&app.data_root().join("packages/other/patches.yaml"))).unwrap();
+    let paths = |list: &[Patch]| -> Vec<String> {
+        list.iter().flat_map(|p| p.set.iter().map(|l| l.path.clone())).collect()
+    };
+
+    app.dispatch(Action::ChooseEditTarget(crate::app::EditChoice::Existing("other".into())));
+    assert_eq!(app.edit_target().as_deref(), Some("other"));
+    assert_eq!(paths(&other(&app)), ["mode"], "the switch wrote nothing");
+    assert!(!edits_path(&app).exists());
+    assert_eq!(unsaved(&mut app), 1, "the draft is the same after the switch");
+
+    save(&mut app);
+    let list = other(&app);
+    assert_eq!(paths(&list), ["mode", "speed"]);
+    assert_eq!(list[1].set[0].value.as_f64(), Some(4.0));
+    assert!(!edits_path(&app).exists(), "mine got nothing");
+    assert_eq!(unsaved(&mut app), 0);
+    let s = said(&app);
+    assert!(s.contains("saved 1 tag edit in other"), "{s}");
+}
+
+/// A Save whose package's build does not apply a line (here an earlier
+/// patch holding the field is off) names it as not saved, keeps it in the
+/// draft, and leaves the map unsaved.
+#[test]
+fn save_names_an_edit_the_package_does_not_apply() {
+    let t = Temp::new("edit-not-applied");
+    let mut app = open(&t, true);
+    let line = ::workspace::SetLine::from_json("speed", &json!(3.0)).unwrap();
+    let here = ::content::package::Maps::Names(vec!["example".into()]);
+    let mut off = ::workspace::patches::Patch::set("p-0001", &weap_ref(&app), here, line);
+    off.on = false;
+    app.patches_write("mine", &[off]).unwrap();
+    api_set_speed(&mut app, 4.0).unwrap();
+
+    save(&mut app);
+    let s = said(&app);
+    assert!(s.contains("Not saved") && s.contains("p-0001") && s.contains("off"), "{s}");
+    assert!(!s.contains("saved 1 tag edit"), "{s}");
+    assert!(app.doc_dirty(crate::app::Doc::Map));
+    let r = app.save_receipt().unwrap();
+    assert_eq!((r.applied, r.skipped.len()), (0, 1), "{r:?}");
+    let records = app.tag_records(None, false);
+    assert_eq!(records[0].state.word(), "skipped", "{records:?}");
+    assert_eq!(unsaved(&mut app), 1);
+}
+
+/// Saved is the disc with the enabled packages' patches: a fresh open of a
+/// patched field reads the package's value, unchanged and with no unsaved
+/// change; the account says which package and patch hold it.
+#[test]
+fn a_fresh_open_of_a_patched_field_reads_saved() {
+    let t = Temp::new("edit-reopen");
+    let mut app = open(&t, true);
+    api_set_speed(&mut app, 4.0).unwrap();
+    save(&mut app);
+    reopen(&mut app);
+    let at = app.tags.tag(weap_id()).unwrap().address;
+    assert_eq!(app.tags.read(weap_id(), at, 4).unwrap(), 4.0f32.to_le_bytes());
+    assert!(!app.tags.is_changed(weap_id()));
+    assert!(!app.doc_dirty(crate::app::Doc::Map), "what packages give is not an unsaved change");
+    assert_eq!(unsaved(&mut app), 0);
+    let records = app.tag_records(Some(weap_id()), true);
+    assert_eq!(records.len(), 1, "{records:?}");
+    let r = &records[0];
+    assert_eq!(r.state.word(), "saved");
+    assert_eq!((r.package.as_deref(), r.patch.as_deref()), (Some("mine"), Some("p-0001")));
+    assert_eq!(r.disc, json!(::workspace::hex_text(&2.5f32.to_le_bytes())));
+    // The disc's bytes are still under Saved: the map file's patches say
+    // the package's value.
+    assert_eq!(app.tags.read_disc(weap_id(), at, 4).unwrap(), 2.5f32.to_le_bytes());
+}
+
+/// The draft outlives a run that does not end: the next open sets its
+/// recovery file aside, and Restore puts the lines back as the draft.
+#[test]
+fn a_draft_left_by_a_run_is_restored() {
+    let t = Temp::new("edit-recover");
+    let mut app = open(&t, true);
+    api_set_speed(&mut app, 4.0).unwrap();
+    let file = crate::app::edit_target::draft_file(&app.data_root(), "example");
+    assert!(file.is_file());
+    // The run ends without Save: a new document of the map.
+    reopen(&mut app);
+    assert!(!file.exists(), "set aside");
+    assert!(app.recovered_draft().is_some());
+    let at = app.tags.tag(weap_id()).unwrap().address;
+    assert_eq!(app.tags.read(weap_id(), at, 4).unwrap(), 2.5f32.to_le_bytes());
+    assert_eq!(app.restore_draft().unwrap(), 1);
+    assert_eq!(app.tags.read(weap_id(), at, 4).unwrap(), 4.0f32.to_le_bytes());
+    assert_eq!(unsaved(&mut app), 1);
+    assert!(app.recovered_draft().is_none());
+}
+
+/// Copy changes: the Saved lines of a tag go to another package, verified
+/// there; the first keeps them.
+#[test]
+fn saved_changes_copy_to_another_package() {
+    let t = Temp::new("edit-copy");
+    let mut app = open(&t, true);
+    api_set_speed(&mut app, 4.0).unwrap();
+    save(&mut app);
+    package_doc::new(&app.data_root(), "other", "Other").unwrap();
+    let tag = weap_ref(&app);
+    let r = app.copy_changes(&tag, "mine", "other").unwrap();
+    assert_eq!((r.applied, r.clean()), (1, true), "{r:?}");
+    let other = read(&app.data_root().join("packages/other/patches.yaml"));
+    assert!(other.contains("speed"), "{other}");
+    assert!(read(&edits_path(&app)).contains("speed"), "mine keeps it");
+    assert!(app.copy_changes(&tag, "mine", "mine").is_err());
+}
+
+/// A list's adds, moves and removes are `block` lines: saved, and a
+/// fresh open has the element.
+#[test]
+fn a_list_change_saves_and_reopens() {
+    use crate::app::tag_tests::{app_with_registry, map_at_end, registry};
+    let t = Temp::new("edit-duplicate");
+    let (mut app, _, _) = app_with_registry(&t.0, map_at_end(), registry());
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.edits_to_target();
+    let data = app.data_root();
+    package_doc::new(&data, "mine", "Mine").unwrap();
+    package_doc::edit_target(&data, Some("mine"), false).unwrap();
+    let tag = weap_ref(&app);
+    let mut api = Api::new();
+
+    let v = call(&mut api, &mut app, m::TAG_BLOCK_ADD, json!({"tag": tag, "path": "parts"}));
+    assert_eq!(v["count"], 3);
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": tag, "path": "parts[2].value", "value": 5}));
+    call(&mut api, &mut app, m::TAG_BLOCK_MOVE, json!({"tag": tag, "path": "parts", "from": 2, "to": 0}));
+    call(&mut api, &mut app, m::TAG_BLOCK_REMOVE, json!({"tag": tag, "path": "parts", "index": 2}));
+    let values = |app: &mut App, api: &mut Api| -> Vec<serde_json::Value> {
+        let r = call(api, app, m::TAG_READ, json!({"tag": tag}));
+        r["fields"]["parts"].as_array().unwrap().iter().map(|e| e["value"].clone()).collect()
+    };
+    assert_eq!(values(&mut app, &mut api), [json!(5), json!(7)]);
+    save(&mut app);
+    let r = app.save_receipt().cloned().unwrap();
+    assert!(r.clean() && r.applied > 0, "{r:?}");
+    let text = read(&edits_path(&app));
+    assert!(text.contains("block") && text.contains("move"), "{text}");
+    reopen(&mut app);
+    assert_eq!(values(&mut app, &mut api), [json!(5), json!(7)]);
+    assert!(!app.tags.is_changed(weap_id()));
+}
+
+/// An edit of the weapon's `+0x6` bytes (no field names them) and a flag
+/// with no name are lines: saved, and a fresh open reads them.
+#[test]
+fn an_unnamed_field_and_an_unnamed_bit_save_and_reopen() {
+    use crate::app::tag_tests::{app_with_registry, map, partial_registry};
+    let t = Temp::new("edit-unnamed");
+    let (mut app, _, _) = app_with_registry(&t.0, map(), partial_registry());
+    app.edits_to_target();
+    let data = app.data_root();
+    package_doc::new(&data, "mine", "Mine").unwrap();
+    package_doc::edit_target(&data, Some("mine"), false).unwrap();
+    let tag = weap_ref(&app);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": tag, "path": "flags", "value": ["loud", "bit2"]}));
+    let at = app.tags.tag(weap_id()).unwrap().address;
+    app.dispatch(crate::fields::write_action(weap_id(), at + 6, vec![5, 0], "+0x6"));
+    app.dispatch(Action::Tag(crate::app::TagAction::Seal));
+    save(&mut app);
+    let r = app.save_receipt().cloned().unwrap();
+    assert_eq!((r.applied, r.clean()), (2, true), "{r:?}");
+    let text = read(&edits_path(&app));
+    assert!(text.contains("+0x6") && text.contains("bit2"), "{text}");
+    reopen(&mut app);
+    assert_eq!(app.tags.read(weap_id(), at + 4, 4).unwrap(), [0b101, 0, 5, 0]);
+    assert!(!app.tags.is_changed(weap_id()));
+}
+
+/// A curve's payload is a `#data` line: saved, and a fresh open reads it.
+#[test]
+fn a_curve_saves_and_reopens() {
+    use crate::app::tag_tests::{PARTS, app_with_registry, map};
+    let t = Temp::new("edit-data-payload");
+    let (mut app, _, _) = app_with_registry(&t.0, map(), data_registry());
+    app.edits_to_target();
+    let data = app.data_root();
+    package_doc::new(&data, "mine", "Mine").unwrap();
+    package_doc::edit_target(&data, Some("mine"), false).unwrap();
+    app.dispatch(crate::fields::write_action(weap_id(), PARTS, vec![0xaa, 0xbb], "curve"));
+    app.dispatch(Action::Tag(crate::app::TagAction::Seal));
+    assert!(app.doc_dirty(crate::app::Doc::Map));
+
+    save(&mut app);
+    let r = app.save_receipt().cloned().unwrap();
+    assert_eq!((r.applied, r.clean()), (1, true), "{r:?}");
+    assert!(!app.take_export_offer());
+    assert!(read(&edits_path(&app)).contains("curve#data"));
+    reopen(&mut app);
+    assert_eq!(app.tags.read(weap_id(), PARTS, 2).unwrap(), [0xaa, 0xbb]);
+    assert!(!app.tags.is_changed(weap_id()));
+}
+
+/// The invented weapon with a data reference `curve` where its parts list
+/// is: two bytes at the parts' place, inside the tag.
+fn data_registry() -> &'static ::tags::registry::Registry {
+    static R: std::sync::OnceLock<::tags::registry::Registry> = std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        let schema = ::tags::schema::Schema::parse(
+            "group scnr 0x10 align 4\ngroup weap 0x10 align 4\n  0x8 block 0x1 align 1\n",
+        )
+        .unwrap();
+        let mut defs = ::tags::defs::Defs::default();
+        defs.parse_into(
+            "test",
+            "\
+group weap 0x10
+  0x0 f32 speed
+  0x4 flags16 flags bits=loud|quiet
+  0x6 enum16 mode values=off|on|auto
+  0x8 data curve
+",
+        )
+        .unwrap();
+        ::tags::registry::Registry::build(&schema, &defs)
+    })
+}
+
+/// The API's account and Save of one tag: tag.changes counts what the
+/// write chip counts, tag.save answers the verified receipt, and the
+/// change is then a saved row held by the package's patch.
+#[test]
+fn tag_changes_and_tag_save_over_the_api() {
+    let t = Temp::new("edit-api-save");
+    let mut app = open(&t, true);
+    let mut api = Api::new();
+    let tag = weap_ref(&app);
+    api_set_speed(&mut app, 4.0).unwrap();
+    let v = call(&mut api, &mut app, m::TAG_CHANGES, json!({"tag": tag}));
+    assert_eq!(v["unsaved"], 1, "{v}");
+    assert_eq!(v["changes"][0]["path"], "speed");
+    assert_eq!(v["changes"][0]["state"], "unsaved");
+    let o = call(&mut api, &mut app, m::TAG_OWNERS, json!({"tag": tag, "path": "speed"}));
+    assert_eq!(o["owners"], json!([tag]));
+    assert_eq!(o["shared"], false);
+
+    let r = call(&mut api, &mut app, m::TAG_SAVE, json!({"tag": tag, "reach": "all"}));
+    assert_eq!((r["applied"].clone(), r["clean"].clone()), (json!(1), json!(true)), "{r}");
+    assert_eq!(r["package"], "mine");
+    assert_eq!(r["reach"], "every map");
+    let v = call(&mut api, &mut app, m::TAG_CHANGES, json!({"tag": tag, "state": "saved"}));
+    assert_eq!(v["unsaved"], 0, "{v}");
+    assert_eq!(v["changes"][0]["patch"], "p-0001");
+    assert_eq!(v["changes"][0]["package"], "mine");
+}
+
+/// A map browsed in the Tags tool is edited as the open map is: `tag.set`
+/// stages a pending edit of that map (the Changes account and the
+/// unsaved-edits list hold it), Save files it in the edit target as a
+/// patch over that map alone, the map file and its Disc value stay as
+/// shipped, a fresh browse reads it as Saved, and setting the disc's
+/// value back takes it out of the package.
+#[test]
+fn a_browsed_maps_edit_is_pending_then_saved_over_it_and_the_disc_is_kept() {
+    let t = Temp::new("edit-browsed");
+    let mut app = open(&t, true);
+    // A sibling of the loose map stands in for the disc's shared.map.
+    let shared = t.0.join("shared.map");
+    std::fs::write(&shared, crate::app::tag_tests::map()).unwrap();
+    let shipped = std::fs::read(&shared).unwrap();
+    let mut api = Api::new();
+    api.call(&mut app, m::TAG_BROWSE, json!({"map": "shared"})).unwrap();
+    assert_eq!(app.browsing(), Some("shared"));
+    let tag = weap_ref(&app);
+    let speed = |app: &App| crate::app::tag_api::read_tag(app.shown_tags(), weap_id()).unwrap()["fields"]["speed"].clone();
+    let disc = |app: &App| {
+        let doc = app.shown_tags();
+        let at = doc.tag(weap_id()).unwrap().address;
+        doc.read_disc(weap_id(), at, 4).unwrap()
+    };
+
+    api.call(&mut app, m::TAG_SET, json!({"tag": tag, "path": "speed", "value": 4.0})).unwrap();
+    assert_eq!(speed(&app), json!(4.0));
+    // Pending: the Changes account and the unsaved-edits list hold it, and
+    // nothing is written yet.
+    let changes = api.call(&mut app, m::TAG_CHANGES, json!({"tag": tag})).unwrap();
+    assert_eq!(changes["unsaved"], json!(1), "{changes}");
+    let row = &changes["changes"][0];
+    assert_eq!((row["state"].as_str(), row["path"].as_str()), (Some("unsaved"), Some("speed")), "{row}");
+    assert_eq!((&row["disc"], &row["draft"]), (&json!(2.5), &json!(4.0)), "{row}");
+    assert!(app.tool_dirty(crate::app::ToolKind::Tags));
+    let rows = app.unsaved_rows();
+    assert!(
+        rows.iter().any(|(e, label)| *e == crate::app::pending_edits::PendingEdit::Tool(crate::app::ToolKind::Tags) && label.contains("shared")),
+        "{rows:?}"
+    );
+    assert!(!edits_path(&app).exists());
+    // The open map has none of it.
+    assert_eq!(crate::app::tag_api::read_tag(&app.tags, weap_id()).unwrap()["fields"]["speed"], json!(2.5));
+
+    save(&mut app);
+    // Saved to the overlay: one patch, over shared alone.
+    let list = ::workspace::patches::parse(&read(&edits_path(&app))).unwrap();
+    assert_eq!(list.len(), 1, "{list:?}");
+    assert_eq!(list[0].tag, tag);
+    assert_eq!(list[0].maps, ::content::package::Maps::Names(vec!["shared".into()]));
+    assert_eq!((list[0].set[0].path.as_str(), list[0].set[0].value.as_f64()), ("speed", Some(4.0)));
+    assert_eq!(app.save_receipt().map(|r| r.applied), Some(1));
+    assert_eq!(unsaved(&mut app), 0);
+    assert!(!app.tool_dirty(crate::app::ToolKind::Tags));
+    // The disc is untouched: the map file and the Disc value.
+    assert_eq!(std::fs::read(&shared).unwrap(), shipped);
+    assert_eq!(disc(&app), 2.5f32.to_le_bytes());
+
+    // A fresh browse reads the package's edit as Saved, over the disc.
+    api.call(&mut app, m::TAG_BROWSE, json!({})).unwrap();
+    assert!(app.browse_kept.is_empty(), "a saved browse is not kept");
+    api.call(&mut app, m::TAG_BROWSE, json!({"map": "shared"})).unwrap();
+    assert_eq!(speed(&app), json!(4.0));
+    assert_eq!(disc(&app), 2.5f32.to_le_bytes());
+    assert_eq!(unsaved(&mut app), 0);
+
+    // The disc's value again: Save takes the line out of the package.
+    api.call(&mut app, m::TAG_SET, json!({"tag": tag, "path": "speed", "value": 2.5})).unwrap();
+    save(&mut app);
+    let list = ::workspace::patches::parse(&read(&edits_path(&app))).unwrap_or_default();
+    assert!(list.iter().all(|p| p.set.iter().all(|l| l.path != "speed")), "{list:?}");
+    assert_eq!(std::fs::read(&shared).unwrap(), shipped);
 }

@@ -33,9 +33,11 @@ pub struct ShaderParams {
 }
 
 impl ShaderParams {
-    /// A glowing material: a self-illumination map and a colour.
+    /// An explicit emission strength can light a uniform panel without a
+    /// mask. A colour alone is also used by non-emitting materials.
     pub fn glows(&self) -> bool {
-        self.self_illum_map.is_some() && self.colour.iter().any(|&c| c > 0.0)
+        (self.self_illum_map.is_some() || self.power > 0.0)
+            && self.colour.iter().any(|&c| c > 0.0)
     }
 
     pub fn decode(element: &[u8]) -> Option<Self> {
@@ -145,11 +147,15 @@ pub struct MaterialLook {
     pub albedo: V3,
     /// The radiance a glowing material emits (page units); 0 for most.
     pub emission: V3,
+    /// A glowing material's explicit `lightmap_emission`, 0 where unset.
+    /// A transparent part emits into the probes only with one
+    /// (`gi_volume::glowing_transparents`).
+    pub bake_power: f32,
 }
 
 impl Default for MaterialLook {
     fn default() -> Self {
-        Self { albedo: [0.5; 3], emission: [0.0; 3] }
+        Self { albedo: [0.5; 3], emission: [0.0; 3], bake_power: 0.0 }
     }
 }
 
@@ -174,6 +180,7 @@ pub fn looks<R: Read + Seek>(map: &mut Map<R>, files: &mut ResourceFiles, shader
                 };
                 let power = if p.power > 0.0 { p.power } else { 1.0 };
                 look.emission = std::array::from_fn(|k| p.colour[k] * map_mean[k] * power);
+                look.bake_power = p.power.max(0.0);
             }
             look
         })
@@ -192,9 +199,10 @@ mod tests {
         e[0x10..0x14].copy_from_slice(&1.0f32.to_le_bytes());
         let p = ShaderParams::decode(&e).unwrap();
         assert_eq!((p.base_map, p.self_illum_map), (Some(TagId(7)), None));
-        assert!(!p.glows(), "a colour with no map does not glow");
-        e[0xc..0x10].copy_from_slice(&9u32.to_le_bytes());
+        assert!(!p.glows(), "a colour alone does not glow");
         e[0x1c..0x20].copy_from_slice(&2.5f32.to_le_bytes());
+        assert!(ShaderParams::decode(&e).unwrap().glows(), "an unmasked panel with authored emission");
+        e[0xc..0x10].copy_from_slice(&9u32.to_le_bytes());
         let p = ShaderParams::decode(&e).unwrap();
         assert!(p.glows() && p.power == 2.5);
         assert!(ShaderParams::decode(&e[..0x10]).is_none());

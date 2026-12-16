@@ -33,9 +33,6 @@ pub fn bent(word: u32) -> [f32; 3] {
     [0, 8, 16].map(|s| level_packs::lightmap_bundle::snorm8_unpack(((word >> s) & 0xff) as u8 as i8))
 }
 
-/// A normal word: the unit vector `n` (world frame) as three snorm8 in the
-/// low bytes and 127 in the top one, so an `Rgba8Snorm` texel of it reads
-
 /// Luminance of linear RGB (Rec. 709).
 pub fn luminance(c: [f32; 3]) -> f32 {
     0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]

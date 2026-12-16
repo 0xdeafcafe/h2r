@@ -16,7 +16,7 @@ a result. Two tags can have the same short name.
 | Match a mouth to a line | Open a dialogue sound (`snd!`) → **Wave** and pick a take with mouth data | Find the mouth track under the waveform. Choose an actor for a face preview, then adjust a key at a syllable. [Lip sync](../rich-editors.md#lipsync) |
 | Hear a sound change | **Tags → Sounds** (`snd!`) → **Wave** | Select a take, drag across the waveform and loop the region. Use **Play draft** in a package source to hear edits. [Sound](../rich-editors.md#sounds-and-facial-animation) |
 | Reshape a level | **World → Geometry → BSP areas** | Expand the structure that contains the area. Select a face in the World and check the collision setting before moving it. [BSP editing](../bsp-editing.md) |
-| Inspect a contact | **Engine → Physics → Simulation** | Follow a body in the paired game. In Edit, step one tick and inspect its velocity and contacts. Use **Shapes** to change its physics model. [Physics](../physics-lab.md) |
+| Inspect a contact | **Playtest → Physics → Simulation** on the open level | Follow a body in the paired game. In Edit, step one tick and inspect its velocity and contacts. Use **Shapes** to change its physics model. [Physics](../physics-lab.md) |
 
 **Three different clocks.** Scrubbing Cinematics moves the scene playhead.
 Motion works in clip frames. Physics **Step** advances the game, while
@@ -49,27 +49,27 @@ Keep Simulation open to retain the sample history.
 | Edit a mesh or its UVs | Expand **Modeling** in the Outliner inspector for a model section or level cluster. Use **Geometry** for a whole structure. [Modeling](../../../tools/mesh-edit/modeling.md) |
 | Arrange squads and starting locations | **World → Encounters**. [Encounters](../encounters.md) |
 | Adjust sunlight, sky, night or exposure | **World → Environment**. Compare Retail and Dynamic in the game. See [time of day](../time-of-day.md), [local lighting](../cluster-light.md) and [clouds](../clouds-editor.md). |
-| Edit the sky or a water surface | **Content → Sky** or **Content → Water**. Pick water to choose Original or a Halo 1, 2 or 3 style. [Water](../water.md) |
+| Edit the sky or a water surface | The level's **Environment** tool: its **Sky** section, or **Place water** in its **World** section. Pick water to choose Original or a Halo 1, 2 or 3 style. [Water](../water.md) |
 | Inspect or bake lighting | **Content → Lightmaps**. Offline baking is for custom maps. Shipped levels use their original lightmaps. [Baking](../light-bake-background.md) |
-| Check the map before a long test | **Engine → Map Review**. Inspect reported starts, geometry, navigation and dark areas. Check what the scan skipped. [Map Review](../playtest.md#map-review) |
+| Check the map before a long test | **Playtest → Map Review** on the open level. Inspect reported starts, geometry, navigation and dark areas. Check what the scan skipped. [Map Review](../playtest.md#map-review) |
 
 ## Edit assets
 
-**Content → Scenario tags** searches the current level. **Content → Tags**
+The Scenario home's **Scenario tags** tool (Cmd+L) searches the current level. **Content → Tag library**
 browses the wider collection. Use **Path** to find a folder, **Related** for
 direct references and **Similar** to compare candidates. A tag document can
-offer a specialised editor alongside **Fields**, **Bytes**, **Live** and **Patches**.
+offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Changes**.
 
 | Task | Where to work |
 |---|---|
-| Change values or copy a group of fields | [Fields](../editor-tags.md). Select rows, copy, then review the changes on a tag of the same type. Use the block toolbar to insert or move list items. |
+| Change values or copy a group of fields | [Tag data](../editor-tags.md). Select rows, copy, then review the changes on a tag of the same type. Use the block toolbar to insert or move list items. |
 | Find an ID or edit displayed text | Use [String ID suggestions](../string-ids.md) in a field. Use **Content → Strings** for player-facing text and **Content → Fonts** for [glyphs](../fonts.md). |
 | Inspect a model or change its mesh | Open a model or render model. Use the [Model tab](../model-tab.md) for a preview and the [mesh editor](../model-editor.md) for geometry. |
 | Paint a texture or check a material | Open a bitmap (`bitm`) for [Pixels](../pixels.md), or a shader (`shad`) to see its [material on a model](../rich-editors.md#shaders). |
 | Inspect a burst or sprite | Open an effect (`effe`) or particle (`prt3`). Compare Rendered and Schematic. [Effects](../rich-editors.md#effects-particles-decals-and-sky) |
 | Edit looping audio or voice lines | Open a looping sound (`lsnd`) for [music](../rich-editors.md#music-looping-sounds). Search for a character or `announcer` for **Setup** and **Lines**. [Voices](editor-guide-content.md#announcer-lines) |
 | Edit menus and in-game graphics | **Engine → UI** for [screens](editor-guide-content.md), **Engine → HUD** for [meters and text](../../../tools/hud-edit/hud-editor.md). |
-| Find reference material | **Content → Tags → Art bible** when [references](../visual-bible.md) are available. Open a [concept board](../concepts.md) or material proposal from **Review**. |
+| Find reference material | **Content → Tag library → Art bible** when [references](../visual-bible.md) are available. Open a [concept board](../concepts.md) or material proposal from **Review**. |
 | Bring in a level from another game | **Content → Imports…** shows conversion status and logs for Halo 1 and Halo 3. [Imports](../imports.md) |
 
 ## Script, play and publish
@@ -77,12 +77,12 @@ offer a specialised editor alongside **Fields**, **Bytes**, **Live** and **Patch
 | Task | Where to work |
 |---|---|
 | Write level logic | **Scripts** lists the open map's [HaloScript definitions and globals](../rich-editors.md#scripts). |
-| Write multiplayer rules | **Content → Game type scripts** opens the [`.rules` editor](../rules-editor.md). **Game variants** configures a mode without changing its source. |
-| Make waves or plan an assault | **Rules → Browse rules** lists [Firefight and Siege](../game-setup.md). **Test my waves** opens Forge, where **Test waves** starts the run. **Walk phases** checks Siege logic without playing the map. |
+| Write multiplayer rules | The command bar's **Rules script editor** opens the [`.rules` editor](../rules-editor.md). A game type's **Presets** lens sets named values of it without changing its rules, each exported as a `.h2variant` for a playlist or Live. |
+| Make waves or plan an assault | **Content → Game content** lists [Firefight and Siege](../game-setup.md#game-content) with their **Map setup**; the command bar's **Firefight** and **Siege** open their editors. **Test my waves** opens Forge, where **Test waves** starts the run. **Walk phases** checks Siege logic without playing the map. |
 | Place objects in a map variant | **Content → Forge**. Check the active variant before saving or playing. [Forge](../studio-flow.md) |
-| Organise games | **Content → Playlists**, **Skulls** or **Campaigns** for rotations, modifiers or mission order. [Variants and playlists](editor-guide-variants.md) |
-| Run a map or compare setups | Use [Play setup](../editor-play.md) for sandbox and multiplayer loadout. **Engine → Playtests and Simulations** offers [readiness and runs](../playtest.md). |
-| Investigate a live problem | Under **Engine**, use **Session** for the game link, **Objects** for live entities, **Rendering** for passes, **Benchmarking** for timing and **Patches** for edits awaiting the game. [Real-time edits](../realtime-edits.md) |
+| Organise games | **Content → Skulls** or **Campaigns** for modifiers or mission order; a Live admin has **Live → Playlists...** for rotations. [Variants and playlists](editor-guide-variants.md) |
+| Run a map or compare setups | Use [Play setup](../editor-play.md) for sandbox and multiplayer loadout. The level's **Playtest** tab offers [readiness and runs](../playtest.md). |
+| Investigate a live problem | Under **Engine**, use **Session** for the game link, **Objects** for live entities, **Rendering** for passes and **Patches** for edits awaiting the game. [Real-time edits](../realtime-edits.md) |
 | Inspect a headset or a recording | **Engine → VR** for [poses and replay](../vr-editor.md). **Content → Films & Screenshots** for [recorded games](../films.md). |
 | Branch, stage or commit project files | In a tag inspector, expand **History → Open project history**. Save the drafts you want included before staging. [Project history](../project-history.md) |
 

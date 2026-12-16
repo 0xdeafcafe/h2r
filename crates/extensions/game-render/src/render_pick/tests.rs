@@ -17,6 +17,26 @@ fn camera() -> RenderCamera {
     }
 }
 
+#[test]
+fn world_camera_pick_follows_the_live_eye_between_seals() {
+    use frame_scene::{ViewKey, ViewKind};
+    let key = ViewKey { kind: ViewKind::Game, player: 0, view: 0 };
+    let sealed = camera();
+    let eye = native_render::live_view::Eye {
+        position: [1., 0., 0.],
+        forward: [0., 1., 0.],
+        up: [0., 0., 1.],
+    };
+    let live = pick_camera(key, sealed, Some(eye));
+    assert_eq!(sealed.ray([0., 0.]), ([0.; 3], [1., 0., 0.]));
+    assert_eq!(live.ray([0., 0.]), (eye.position, eye.forward));
+    // At the edge the same lens turns the ray by exactly the same yaw.
+    let (_, [x, y, z]) = sealed.ray([0.75, -0.5]);
+    assert_eq!(live.ray([0.75, -0.5]), (eye.position, [-y, x, z]));
+    assert_eq!(pick_camera(key, sealed, None), sealed);
+    assert_eq!(pick_camera(ViewKey { view: 1, ..key }, sealed, Some(eye)), sealed);
+}
+
 fn params(x: f32, y: f32) -> RenderPickParams {
     RenderPickParams {
         x,
@@ -38,11 +58,11 @@ fn pose(dir: [f32; 3]) -> Pose {
 
 fn wall_hit(
     owner: Owner,
-    part: u8,
+    part: u32,
     material: u16,
     shader: u32,
     distance: f32,
-    same: &[(u8, u8)],
+    same: &[(u8, u32)],
 ) -> StructureHit {
     StructureHit {
         hit: WorldHit {
@@ -248,7 +268,7 @@ fn a_structure_hit_names_its_cluster_material_shader_and_togglable_parts() {
         (Some(5), Some(2), Some(4))
     );
     assert_eq!(h.shader.as_deref(), Some("levels\\a30\\shaders\\wall"));
-    let parts: Vec<(u8, u8, &str)> = h
+    let parts: Vec<(u8, u32, &str)> = h
         .parts
         .iter()
         .map(|p| (p.layer, p.part, p.toggle.as_str()))
@@ -308,7 +328,7 @@ fn what_could_not_be_tested_is_said_and_deleted_objects_are_skipped() {
     );
 }
 
-fn pane_hit(owner: Owner, part: u8, material: u16, shader: u32, distance: f32, transparent: bool) -> StructureHit {
+fn pane_hit(owner: Owner, part: u32, material: u16, shader: u32, distance: f32, transparent: bool) -> StructureHit {
     let mut h = wall_hit(owner, part, material, shader, distance, &[]);
     h.hit.transparent = transparent;
     h
@@ -331,7 +351,7 @@ fn transparent_parts_in_front_of_and_behind_the_opaque_hit_are_listed_nearest_fi
         LayerPart { layer: 8, owner: Owner::Cluster(3), part: 1, shader: 0x0123 },
     ];
     let out = transparents(Some(12.0), hits, &layers, &names);
-    let rows: Vec<(u8, u8, f32, bool, &str)> = out
+    let rows: Vec<(u8, u32, f32, bool, &str)> = out
         .iter()
         .map(|t| (t.layer, t.part, t.distance, t.behind_opaque, t.toggle.as_str()))
         .collect();

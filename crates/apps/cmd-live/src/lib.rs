@@ -77,6 +77,8 @@ pub mod live_query;
 #[cfg(feature = "desktop")]
 pub mod live_recovery;
 #[cfg(feature = "desktop")]
+pub mod live_rules;
+#[cfg(feature = "desktop")]
 pub mod live_render;
 #[cfg(feature = "desktop")]
 pub mod live_scenario;

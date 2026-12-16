@@ -386,6 +386,134 @@ pub(crate) fn perception_into(
     )
 }
 
+/// The listed players of a tick as every bot reads them (crate::tick_reads):
+/// what [`perception_with`] read of each, but for the reads only a bot's
+/// own row needs (its shield, health, full shield, arms and zoom).
+pub(crate) struct Roster {
+    pub(crate) rows: Vec<RosterRow>,
+    /// The motion tracker's settings, as the players' `moving` used them.
+    sensor: Option<radar::Sensor>,
+    /// The fault that ended the walk, after the rows before it.
+    fault: Option<MemFault>,
+}
+
+/// One listed player.
+#[derive(Clone, Copy)]
+pub(crate) struct RosterRow {
+    pub(crate) id: u32,
+    team: i16,
+    machine: [u8; 6],
+    /// The player record, for the full shield.
+    addr: u32,
+    living: Option<([f32; 3], [f32; 3], objects::Body)>,
+    supply: Option<crate::decisions::supplies::Player>,
+    /// What another bot sees of it: moving on the tracker, and the contact.
+    moving: bool,
+    contact: crate::brain::Contact,
+}
+
+impl Roster {
+    /// Walks the players array as [`perception_with`] did for each bot:
+    /// the same reads in the same order, the faulting ones first in each
+    /// row; a fault ends the walk and is kept.
+    fn read(
+        m: &dyn GuestMemory,
+        array: guest_layout::view::Datums<players::Player>,
+        old: Option<Roster>,
+    ) -> Roster {
+        let mut out = old.unwrap_or(Roster {
+            rows: Vec::new(),
+            sensor: None,
+            fault: None,
+        });
+        out.rows.clear();
+        out.sensor = radar::Sensor::read(m);
+        out.fault = Self::rows(m, array, out.sensor, &mut out.rows).err();
+        out
+    }
+
+    fn rows(
+        m: &dyn GuestMemory,
+        array: guest_layout::view::Datums<players::Player>,
+        sensor: Option<radar::Sensor>,
+        rows: &mut Vec<RosterRow>,
+    ) -> R<()> {
+        for player in array.live_iter(m, 16)? {
+            let (handle, p) = player?;
+            if !p.listed(m)? {
+                continue;
+            }
+            let id = u32::from(handle.index());
+            let team = i16::from(p.team(m)?);
+            let machine = player_machine(m, p.addr)?;
+            let living = living_unit(m, &p)?;
+            let unit = match living {
+                Some(_) => p.unit(m)?,
+                None => None,
+            };
+            let mut row = RosterRow {
+                id,
+                team,
+                machine,
+                addr: p.addr,
+                living,
+                supply: None,
+                moving: false,
+                contact: crate::brain::Contact {
+                    weapon: None,
+                    id,
+                    aim: [0.0; 3],
+                    shield: None,
+                    empty_magazine: false,
+                    crouching: false,
+                },
+            };
+            // The reads below never fault.
+            if let Some((position, aim, body)) = living {
+                let hand = |offset| {
+                    let slot = u32::from(m.u8(body.addr + offset).ok()?);
+                    if slot >= crate::arms::UNIT_WEAPON_SLOTS {
+                        return None;
+                    }
+                    DatumHandle::from_raw(
+                        m.u32(body.addr + crate::arms::UNIT_WEAPONS + slot * 4)
+                            .ok()?,
+                    )
+                    .map(|h| h.raw())
+                };
+                row.supply = unit.map(|unit| crate::decisions::supplies::Player {
+                    id,
+                    unit: unit.raw(),
+                    position,
+                    overshield: body.shield(m).is_ok_and(|shield| shield > 1.0)
+                        || m.u8(body.addr + 0x10a).is_ok_and(|f| f & 0x10 != 0),
+                    camo: m.u16(p.addr + 0x198).is_ok_and(|t| (t as i16) > 0),
+                    hands: [
+                        hand(crate::arms::UNIT_WEAPON_INDEX),
+                        hand(crate::arms::UNIT_LEFT_WEAPON_INDEX),
+                    ],
+                });
+                let crouching = m
+                    .u32(body.addr + BIPED_UNIT_FLAGS)
+                    .is_ok_and(|flags| flags & BIPED_CROUCH_REQUEST != 0);
+                row.moving = sensor.is_some_and(|s| s.moving(m, body, crouching));
+                row.contact = crate::brain::Contact {
+                    weapon: intel::held_model(m, body.addr).ok().flatten(),
+                    id,
+                    aim,
+                    // Only a broken shield is a visible cue. Perception removes
+                    // this entire contact when the bot cannot see the biped.
+                    shield: body.shield(m).ok().filter(|&s| s == 0.0),
+                    empty_magazine: false,
+                    crouching,
+                };
+            }
+            rows.push(row);
+        }
+        Ok(())
+    }
+}
+
 /// [`perception_into`] with the players who fired lately (`firing`: the
 /// slot mask at a tick) given: the motion tracker shows them as it shows
 /// movement.
@@ -418,6 +546,7 @@ pub(crate) fn perception_with(
     out.observations.held_power.clear();
     out.observations.takes.clear();
     out.others.clear();
+    out.quarry.clear();
     out.pickups.clear();
     grenades.clear();
     if let Some(sites) = &mut out.observations.supplies {
@@ -442,86 +571,59 @@ pub(crate) fn perception_with(
         return Ok(());
     };
     let mut me_index = None;
-    let sensor = radar::Sensor::read(m);
     let mut unzoomed = false;
     let mut moving = 0u16;
     let mut scoreboard = [(0, 0); 16];
     let mut listed = 0;
-    for player in array.live_iter(m, 16)? {
-        let (handle, p) = player?;
-        if !p.listed(m)? {
-            continue;
-        }
-        let id = u32::from(handle.index());
-        let team = i16::from(p.team(m)?);
-        scoreboard[listed] = (id, team);
-        listed += 1;
-        let ours = is(m, &p, machine)?;
-        if ours {
-            out.observations.player = Some((id, team));
-        }
-        let Some((position, aim, body)) = living_unit(m, &p)? else {
-            continue;
-        };
-        let hand = |offset| {
-            let slot = u32::from(m.u8(body.addr + offset).ok()?);
-            if slot >= crate::arms::UNIT_WEAPON_SLOTS {
-                return None;
+    // The listed players as every bot of the tick reads them, read once
+    // (crate::tick_reads); only this bot's own row reads more.
+    let (sensor, fault) = crate::tick_reads::with(
+        |r| &mut r.roster,
+        |old| Roster::read(m, array, old),
+        |roster| -> R<_> {
+            for row in &roster.rows {
+                let (id, team) = (row.id, row.team);
+                scoreboard[listed] = (id, team);
+                listed += 1;
+                let ours = row.machine == machine;
+                if ours {
+                    out.observations.player = Some((id, team));
+                }
+                let Some((position, aim, body)) = row.living else {
+                    continue;
+                };
+                if let Some(player) = row.supply {
+                    out.observations.supply_players.push(player);
+                }
+                if ours {
+                    me_index = Some(id);
+                    unzoomed = m
+                        .u8(body.addr + radar::UNIT_ZOOM)
+                        .is_ok_and(|level| level == u8::MAX);
+                    // Ammunition is extra: a fault reading it leaves the bot
+                    // playing without it (section 3.6), not blind.
+                    out.me = Some(Me {
+                        position,
+                        aim,
+                        team,
+                        shield: body.shield(m)?,
+                        health: body.health(m)?,
+                        shield_full: full_shield(m, globals, row.addr)?,
+                        arms: crate::arms::read(m, body.addr).ok(),
+                    });
+                } else {
+                    if row.moving {
+                        moving |= crate::perceive::player_bit(id);
+                    }
+                    out.observations.contacts.push(row.contact);
+                    out.others.push(Seen { id, position, team });
+                }
             }
-            DatumHandle::from_raw(
-                m.u32(body.addr + crate::arms::UNIT_WEAPONS + slot * 4)
-                    .ok()?,
-            )
-            .map(|h| h.raw())
-        };
-        if let Some(unit) = p.unit(m)? {
-            out.observations
-                .supply_players
-                .push(crate::decisions::supplies::Player {
-                    id,
-                    unit: unit.raw(),
-                    position,
-                    overshield: body.shield(m).is_ok_and(|shield| shield > 1.0)
-                        || m.u8(body.addr + 0x10a).is_ok_and(|f| f & 0x10 != 0),
-                    camo: m.u16(p.addr + 0x198).is_ok_and(|t| (t as i16) > 0),
-                    hands: [
-                        hand(crate::arms::UNIT_WEAPON_INDEX),
-                        hand(crate::arms::UNIT_LEFT_WEAPON_INDEX),
-                    ],
-                });
-        }
-        if ours {
-            me_index = Some(id);
-            unzoomed = m.u8(body.addr + radar::UNIT_ZOOM).is_ok_and(|level| level == u8::MAX);
-            // Ammunition is extra: a fault reading it leaves the bot
-            // playing without it (section 3.6), not blind.
-            out.me = Some(Me {
-                position,
-                aim,
-                team,
-                shield: body.shield(m)?,
-                health: body.health(m)?,
-                shield_full: full_shield(m, globals, p.addr)?,
-                arms: crate::arms::read(m, body.addr).ok(),
-            });
-        } else {
-            let crouching = m.u32(body.addr + BIPED_UNIT_FLAGS)
-                .is_ok_and(|flags| flags & BIPED_CROUCH_REQUEST != 0);
-            if sensor.is_some_and(|s| s.moving(m, body, crouching)) {
-                moving |= crate::perceive::player_bit(id);
-            }
-            out.observations.contacts.push(crate::brain::Contact {
-                weapon: intel::held_model(m, body.addr).ok().flatten(),
-                id,
-                aim,
-                // Only a broken shield is a visible cue. Perception removes
-                // this entire contact when the bot cannot see the biped.
-                shield: body.shield(m).ok().filter(|&s| s == 0.0),
-                empty_magazine: false,
-                crouching,
-            });
-            out.others.push(Seen { id, position, team });
-        }
+            Ok((roster.sensor, roster.fault))
+        },
+    )?;
+    if let Some(fault) = fault {
+        return Err(fault);
     }
     out.observations.moving = moving;
     out.observations.firing = firing(out.tick);
@@ -555,7 +657,18 @@ pub(crate) fn perception_with(
         }
         // The objective is extra too: a fault leaves the bot playing as in
         // Slayer (section 3.7).
-        out.objective = crate::objective::read(m, me).ok().flatten();
+        // Read once a tick for every bot (crate::tick_reads): only `me`,
+        // the reader's own index, is the bot's.
+        out.objective = crate::tick_reads::with(
+            |r| &mut r.objective,
+            |_| crate::objective::read(m, me).ok().flatten(),
+            |o| {
+                o.clone().map(|mut o| {
+                    o.me = me;
+                    o
+                })
+            },
+        );
         // A rules script's places, which no guest memory holds: the host's
         // table (objective::script).
         out.goals = crate::objective::script::ScriptGoals {

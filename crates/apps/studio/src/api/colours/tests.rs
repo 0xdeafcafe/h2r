@@ -195,12 +195,12 @@ fn colours_lists_every_colour_row_with_its_form() {
     assert!(rows[0].get("intensity").is_none());
 }
 
-/// `tag.fields` rows of colour fields carry `colour`; others do not.
+/// `tag.data` rows of colour fields carry `colour`; others do not.
 #[test]
 fn fields_rows_carry_the_colour() {
     let t = Temp::new("fields");
     let (mut app, mut api) = open(&t);
-    let v = call(&mut api, &mut app, m::TAG_FIELDS, json!({"tag": "weap"}));
+    let v = call(&mut api, &mut app, m::TAG_DATA, json!({"tag": "weap"}));
     let row = |name: &str| {
         v["fields"]
             .as_array()

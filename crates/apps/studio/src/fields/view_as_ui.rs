@@ -1,6 +1,7 @@
-//! The field panel's **View as** menu, a viewed run's summary and the math
-//! popover (docs/apps/studio/tag-editing.md, "View as and the math
-//! popover"). The numbers and their rules are [`super::view_as`]; this
+//! The field panel's **View as** items (in a float run's row menu; never a
+//! button on the row), a viewed run's summary and the math popover
+//! (docs/apps/studio/tag-editing.md, "View as and the math popover").
+//! The numbers and their rules are [`super::view_as`]; this
 //! draws them and writes the result through the panel's own edit
 //! (`Cx::write`, then a seal), so Apply is one undo step.
 use dear_imgui_rs::{ColorPickerFlags, Ui};
@@ -32,15 +33,6 @@ impl Cx<'_, '_> {
         self.st.settings.view_as.get(&self.view_key(f)).copied().filter(|k| k.fits(count))
     }
 
-    fn view_label(chosen: Option<ViewAs>) -> &'static str {
-        chosen.map_or("View as", ViewAs::words)
-    }
-
-    /// The room the View as button keeps after the run's value.
-    pub(super) fn view_menu_width(&self, chosen: Option<ViewAs>) -> f32 {
-        crate::ui::controls::menu_width(self.ui, Self::view_label(chosen))
-    }
-
     fn set_view(&mut self, f: &Field, to: Option<ViewAs>) {
         let key = self.view_key(f);
         let changed = match to {
@@ -50,38 +42,34 @@ impl Cx<'_, '_> {
         self.st.settings_changed |= changed;
     }
 
-    /// After a run's value, on its line when it fits: the **View as**
-    /// button (a menu of the views the run fits, then **Math...**), and the
-    /// popover, which `open` asks for. `v` is the run as stored.
-    pub(super) fn view_as_menu(&mut self, a: u32, f: &Field, v: &[f32], chosen: Option<ViewAs>, mut open: bool) {
+    /// The row menu's **View as** items for a run of `count` floats at
+    /// `a`: **Numbers**, the views the run fits, then **Math...**, which the
+    /// run opens when it draws ([`Cx::view_as_popover`]). Kept for this
+    /// field of every tag of the kind.
+    pub(super) fn view_as_items(&mut self, a: u32, f: &Field, count: usize) {
         let ui = self.ui;
-        let count = v.len();
-        let label = Self::view_label(chosen);
-        let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0] - self.trailing;
-        let fits = ui.item_rect_max()[0] + crate::ui::controls::menu_width(ui, label) <= right;
-        if fits {
-            ui.same_line();
-            if let Some(_menu) = crate::ui::controls::menu(
-                ui,
-                label,
-                "view-as",
-                "Read these numbers as a vector, bounds, a colour or an angle. Kept for this field of every tag of the kind",
-            ) {
-                if crate::ui::controls::option_row(ui, "Numbers", chosen.is_none()) {
-                    self.set_view(f, None);
-                }
-                ui.separator();
-                for kind in ViewAs::options(count) {
-                    if crate::ui::controls::option_row(ui, kind.words(), chosen == Some(kind)) {
-                        self.set_view(f, Some(kind));
-                    }
-                }
-                ui.separator();
-                if ui.selectable_config("Math...").build() {
-                    open = true;
-                }
+        let chosen = self.chosen_view(f, count);
+        if crate::ui::controls::option_row(ui, "Numbers", chosen.is_none()) {
+            self.set_view(f, None);
+        }
+        ui.separator();
+        for kind in ViewAs::options(count) {
+            if crate::ui::controls::option_row(ui, kind.words(), chosen == Some(kind)) {
+                self.set_view(f, Some(kind));
             }
         }
+        ui.separator();
+        if ui.selectable_config("Math...").build() {
+            self.math_asked = Some(a);
+        }
+    }
+
+    /// After a run's value: the math popover, which `open` asks for (the
+    /// summary clicked, or **Math...** in the row menu). `v` is the run as
+    /// stored.
+    pub(super) fn view_as_popover(&mut self, a: u32, f: &Field, v: &[f32], chosen: Option<ViewAs>, open: bool) {
+        let ui = self.ui;
+        let count = v.len();
         if open {
             let kind = chosen.or_else(|| match f.kind {
                 Kind::Float { hint: Hint::Angle, .. } => Some(ViewAs::Degrees),
@@ -101,7 +89,7 @@ impl Cx<'_, '_> {
     /// the operations and Apply.
     fn math_popover(&mut self, a: u32, f: &Field) {
         let ui = self.ui;
-        let Some(_popup) = ui.begin_popup(POPOVER) else { return };
+        let Some(_popup) = crate::ui::controls::begin_popup_below(ui, POPOVER) else { return };
         let Some(mut d) = self.st.math.remove(&(self.tag, a)) else { return };
         let locked = f.reserved || self.doc.refusal(self.tag).is_some();
         let mut apply = false;
@@ -228,13 +216,17 @@ impl Cx<'_, '_> {
 
         ui.separator();
         {
-            let _off = ui.begin_disabled_with_cond(locked || !d.changed());
+            let why = if locked {
+                Some("This tag cannot be written here")
+            } else if !d.changed() {
+                Some("No expression has changed anything yet")
+            } else {
+                None
+            };
+            let _off = theme::off(ui, why);
             if crate::theme::ButtonKind::Primary.draw(ui, "Apply##math-apply") {
                 apply = true;
             }
-        }
-        if locked {
-            ui.set_item_tooltip("This tag cannot be written here");
         }
         ui.same_line();
         if crate::theme::ButtonKind::Ghost.draw(ui, "Close##math-close") {
@@ -262,7 +254,7 @@ fn draw_picture(ui: &Ui, kind: ViewAs, v: &[f32], at: [f32; 2], size: [f32; 2]) 
     let centre = [at[0] + size[0] * 0.5, at[1] + size[1] * 0.5];
     let reach = (size[0].min(size[1]) * 0.5 - pad).max(1.0);
     match kind {
-        ViewAs::Rgb | ViewAs::Rgba => return, // The picker draws its own preview.
+        ViewAs::Rgb | ViewAs::Rgba => {} // The picker draws its own preview.
         ViewAs::Vector2 | ViewAs::Vector3 | ViewAs::Vector4 | ViewAs::Quaternion => {
             let (x, y) = if kind == ViewAs::Quaternion {
                 // Where the x axis points after the rotation.

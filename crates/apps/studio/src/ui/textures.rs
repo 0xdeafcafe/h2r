@@ -1524,7 +1524,7 @@ pub fn inspector(
         return;
     };
     let editable = head(app, tag, layer).is_some_and(|h| h.locked.is_none() && h.error.is_none());
-    let tabs: Vec<(Mark, &str)> = TABS.iter().map(|(_, glyph, name)| (Mark::Font(*glyph), *name)).collect();
+    let tabs: Vec<(Mark, &str)> = TABS.iter().map(|(_, glyph, name)| (Mark::Font(glyph), *name)).collect();
     let now = TABS.iter().position(|(t, ..)| *t == st.tab).unwrap_or(0);
     if let Some(i) = controls::icon_tabs(ui, "tex-tabs", &tabs, now) {
         st.tab = TABS[i].0;
@@ -1537,7 +1537,7 @@ pub fn inspector(
     match st.tab {
         Tab::Tool => tool_tab(ui, app, tag, layer, editable, actions),
         Tab::Adjust => {
-            let d = ui.begin_disabled_with_cond(!editable);
+            let d = theme::off_if(ui, !editable, "Read only: this image can't be edited");
             adjust_section(ui, app, st, tag, layer, actions);
             d.end();
         }
@@ -1554,7 +1554,6 @@ fn head_line(ui: &Ui, glyph: Pix, title: &str) {
     ui.dummy([16.0, line]);
     let dl = theme::paint();
     paint_pix(ui, &dl, glyph, [x + 8.0, y + line * 0.5], ink(ui, theme::DIM), true);
-    drop(dl);
     ui.same_line_with_spacing(0.0, 6.0);
     ui.text_colored(theme::TEXT, title);
 }
@@ -1952,7 +1951,7 @@ fn image_tab(
     }
 
     theme::section_gap(ui);
-    let d = ui.begin_disabled_with_cond(!writable);
+    let d = theme::off_if(ui, !writable, "Read only: this image can't be saved to");
     let (_, size, format) = st.resize.as_mut().expect("just set");
     size_box(ui, "tex-resize-size", size, stored_size);
     ui.same_line();
@@ -2078,7 +2077,6 @@ fn size_box(ui: &Ui, id: &str, size: &mut [i32; 2], stored: [i32; 2]) -> bool {
     dl.add_rect([b[0] - 3.0, b[1] - 3.0], [b[0] + 3.0, b[1] + 3.0], ink(ui, handle)).rounding(1.0).filled(true).build();
     let border = if hovered || active { theme::BOX_HOVER } else { theme::CONTROL_BORDER };
     dl.add_rect([x + 0.5, y + 0.5], [x + s - 0.5, y + s - 0.5], ink(ui, border)).rounding(theme::CONTROL_R).build();
-    drop(dl);
     theme::nav_ring(ui);
     let hint = format!("{} x {} (stored {} x {})", size[0], size[1], stored[0], stored[1]);
     if active {
@@ -2089,10 +2087,10 @@ fn size_box(ui: &Ui, id: &str, size: &mut [i32; 2], stored: [i32; 2]) -> bool {
     // Typing exact sides: a double-click opens them in place.
     let popup = format!("##{id}-exact");
     if hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
-        ui.open_popup(&popup);
+        crate::ui::controls::open_popup_below(ui, &popup);
     }
     let style = theme::popup_style(ui);
-    let open = ui.begin_popup(&popup);
+    let open = crate::ui::controls::begin_popup_below(ui, &popup);
     drop(style);
     if let Some(_open) = open {
         if ui.is_window_appearing() {
@@ -2131,7 +2129,6 @@ fn cost_bars(ui: &Ui, asked: u64, stored: u64, width: f32, tip: &str) {
         dl.add_rect([x, y0], [x + width, y0 + 5.0], ink(ui, theme::INPUT)).rounding(2.0).filled(true).build();
         dl.add_rect([x, y0], [x + width * (n as f32 / top), y0 + 5.0], ink(ui, colour)).rounding(2.0).filled(true).build();
     }
-    drop(dl);
     ui.set_item_tooltip(tip);
 }
 
@@ -2202,7 +2199,7 @@ fn sequence_card(
     let Some(_node) = node else {
         return;
     };
-    let d = ui.begin_disabled_with_cond(locked);
+    let d = theme::off_if(ui, locked, "Read only: this tag's sequences can't be changed");
     let key = (tag, s.index);
     let stored = [i32::from(s.first), i32::from(s.count)];
     if st.seq_edit.as_ref().is_none_or(|(k, ..)| *k != key) {
@@ -2666,31 +2663,23 @@ fn paint_pix(ui: &Ui, dl: &Paint, g: Pix, centre: [f32; 2], colour: [f32; 4], li
 fn pix_tool(ui: &Ui, id: &str, glyph: Pix, tip: &str, on: bool, off: Option<&str>) -> bool {
     let h = theme::control_h();
     let clicked = {
-        let _grey = ui.begin_disabled_with_cond(off.is_some());
+        let _grey = theme::off(ui, off);
         let (clicked, hovered, held) = theme::press_box(ui, &format!("###{id}"), [h, h]);
         let [x, y] = ui.item_rect_min();
         let colour = if on || hovered || held { theme::TEXT } else { theme::DIM };
         let dl = theme::paint();
         theme::paint_face(&dl, [x, y], [x + h, y + h], Face::Bare, Press { selected: on, hovered, held });
         paint_pix(ui, &dl, glyph, [x + h * 0.5, y + h * 0.5], ink(ui, colour), true);
-        drop(dl);
         theme::nav_ring(ui);
         clicked
     };
-    match off {
-        Some(why) => {
-            if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-                ui.set_item_tooltip(why);
-            }
-            false
-        }
-        None => {
-            if !tip.is_empty() {
-                ui.set_item_tooltip(tip);
-            }
-            clicked
-        }
+    if off.is_some() {
+        return false;
     }
+    if !tip.is_empty() {
+        ui.set_item_tooltip(tip);
+    }
+    clicked
 }
 
 /// One segment of a [`well`].
@@ -2740,7 +2729,6 @@ fn well(ui: &Ui, segs: &[Seg]) -> Option<usize> {
         }
         let colour = if s.on || hovered || held { theme::TEXT } else { theme::DIM };
         paint_pix(ui, &dl, s.glyph, [ix + h * 0.5, iy + h * 0.5], ink(ui, colour), s.lit);
-        drop(dl);
         theme::nav_ring(ui);
         if !s.tip.is_empty() {
             ui.set_item_tooltip(&s.tip);
@@ -2813,16 +2801,15 @@ fn colour_swatch(ui: &Ui, id: &str, colour: &mut [u8; 4], size: f32, tip: &str) 
     dl.add_rect([x + 1.5, y + 1.5], [x + size - 1.5, y + size - 1.5], ink(ui, border))
         .rounding(theme::CONTROL_R)
         .build();
-    drop(dl);
     theme::nav_ring(ui);
     if !tip.is_empty() {
         ui.set_item_tooltip(tip);
     }
     if clicked {
-        ui.open_popup(&popup);
+        crate::ui::controls::open_popup_below(ui, &popup);
     }
     let style = theme::popup_style(ui);
-    let open = ui.begin_popup(&popup);
+    let open = crate::ui::controls::begin_popup_below(ui, &popup);
     drop(style);
     let Some(_open) = open else {
         return false;
@@ -2844,7 +2831,6 @@ fn colour_chip(ui: &Ui, id: &str, colour: [u8; 4], size: f32) -> bool {
     if hovered || held {
         dl.add_rect([x + 0.5, y + 0.5], [x + size - 0.5, y + size - 0.5], ink(ui, theme::BOX_HOVER)).build();
     }
-    drop(dl);
     theme::nav_ring(ui);
     clicked
 }

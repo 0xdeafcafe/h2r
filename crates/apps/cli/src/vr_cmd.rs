@@ -3,7 +3,7 @@
 //! directory, the head pose server on 8765 with the USB route to the
 //! headset, the agent socket), a check that a headset is there, and the
 //! session's motion recording saved when the run ends. `--range` plays the
-//! weapon range map ([`range_map`]: the `range` template built headless
+//! weapon range map ([`crate::starter_serve`]: the `range` template built headless
 //! and served for its base's level); on a campaign level (`--level`) it
 //! lays the level's weapons on the floor in front of the player and stands
 //! a few enemies down the range ([`range`]).
@@ -18,7 +18,8 @@ use cli_help::Help;
 use serde_json::{Value, json};
 
 mod range;
-mod range_map;
+
+use crate::starter_serve;
 
 use range::{Lying, Pose, Slot, Squad, TagRow};
 
@@ -91,11 +92,11 @@ const BENCH_EVERY: Duration = Duration::from_secs(10);
 struct Options {
     level: Option<String>,
     range: bool,
-    /// `--range` with no `--level`: the range map is played ([`range_map`]),
+    /// `--range` with no `--level`: the range map is played ([`crate::starter_serve`]),
     /// its level the base the map stands in for.
     range_map: bool,
     /// The game variant the range map plays (`--game-variant`): Slayer with
-    /// no time limit or score to win ([`range_map::write_variant`]).
+    /// no time limit or score to win ([`starter_serve::write_variant`]).
     variant: Option<PathBuf>,
     no_adb: bool,
     data: Option<PathBuf>,
@@ -160,7 +161,7 @@ fn disc_of(play: &[String]) -> Option<PathBuf> {
 fn prepare_range_map(opts: &mut Options, data: &Path) {
     let served = disc_of(&opts.play)
         .context("no disc: give one as the first argument or set H2_DISC")
-        .and_then(|disc| range_map::ensure(&disc, data));
+        .and_then(|disc| starter_serve::ensure(starter_serve::RANGE, &disc, data));
     match served {
         Ok(s) => {
             eprintln!(
@@ -175,7 +176,7 @@ fn prepare_range_map(opts: &mut Options, data: &Path) {
             opts.level = Some(s.level);
             // A variant the caller gave wins; else the round never ends.
             if !opts.play.iter().any(|a| a == "--game-variant") {
-                match range_map::write_variant(&s.dir) {
+                match starter_serve::write_variant(starter_serve::RANGE, &s.dir) {
                     Ok(file) => opts.variant = Some(file),
                     Err(e) => eprintln!(
                         "h2 vr: the range's game variant was not written ({e:#}); Slayer ends on its time limit"

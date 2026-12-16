@@ -11,7 +11,7 @@ use std::sync::Arc;
 use map::TagId;
 
 use crate::stage_images::{StageDecoder, StageImages};
-use crate::sun_casters::{AlphaCompare, Cutout, CutoutAddress};
+use crate::sun_casters::{AlphaCompare, Cutout, CutoutAddress, CutoutMap};
 use crate::world::World;
 
 /// The alpha test of each drawn BSP material that has one ([`pass_cutout`],
@@ -142,10 +142,8 @@ pub fn pass_cutout_in<R: std::io::Read + std::io::Seek>(
     if lib.group_of(shader).is_none() {
         return Ok(None);
     }
-    // A shader of another game's family (a Halo 3 `rmsh`) is not a Halo 2
-    // `shad`: its alpha test is the family's to give, and no family gives
-    // one yet. It casts solid; [`other_game_shader`] lets a caller count
-    // those and name them in one summary.
+    // Other families supply their own tests once the level's textures are
+    // available. Leave their slots alone here.
     if other_game_shader(lib, shader) {
         return Ok(None);
     }
@@ -252,12 +250,15 @@ pub fn pass_cutout_in<R: std::io::Read + std::io::Seek>(
         other => Err(format!("addressing {other}")),
     };
     Ok(Some(Cutout {
-        width: picture.width,
-        height: picture.height,
-        alpha: picture.rgba.chunks_exact(4).map(|t| remap.map_or(t[3], |r| if r[usize::from(t[3])] { 255 } else { 0 })).collect(),
-        transform,
-        address: [address(sampler.address_u)?, address(sampler.address_v)?],
-        linear: sampler.mag_filter != 1,
+        map: CutoutMap {
+            width: picture.width,
+            height: picture.height,
+            alpha: picture.rgba.chunks_exact(4).map(|t| remap.map_or(t[3], |r| if r[usize::from(t[3])] { 255 } else { 0 })).collect(),
+            transform,
+            address: [address(sampler.address_u)?, address(sampler.address_v)?],
+            linear: sampler.mag_filter != 1,
+        },
+        multiply: None,
         compare,
         reference,
     }))

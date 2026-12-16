@@ -1,9 +1,11 @@
 //! The type levels' import handlers the evaluator answers besides the
 //! base level's (docs/engine/sim-objects/object-update.md, "Slice 3
 //! bodies"): the weapon's `ff5f0` and the machine and crate levels'
-//! `11bd60` with the physics component's `1d3550`. The register-level
-//! bodies `engine::sim_objects::functions::{weapon, machine}` are the
-//! oracle; this is the same arithmetic as plain Rust calls.
+//! `11bd60` with the physics component's `1d3550`. The kernels
+//! `crate::weapon::import` and `crate::machine::import`, which the typed
+//! entries (`sim_bridge::sim_type_imports_b`) run and the lifted
+//! differential checks, are the oracle; this is the same arithmetic over
+//! Rust-owned data.
 //!
 //! Each handler answers `Some((value, active))` for a name it knows, with
 //! active "value above zero", and `None` for one it does not (retail's

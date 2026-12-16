@@ -1,59 +1,41 @@
-//! Grouped command flyout for the app bar. Groups wrap as units. A short
-//! window scrolls the flyout instead of hiding its last commands.
-use super::{MenuItem, Ui, dropdown, next_popup_size, rich_tiles, theme};
-use theme::{MENU_TILE_GAP as GAP, MENU_TILE_W as TILE};
+//! Grouped command flyout for the app bar (Content, Engine): each group a
+//! column of rich rows under its heading, every row with its one-line
+//! explanation, or why it is off in its place, and the current page
+//! marked. Columns sit side by side while they fit and wrap as units. A
+//! short window scrolls the flyout instead of hiding its last commands.
+use super::{MenuItem, Ui, dropdown, next_popup_size, rich_row, theme};
 
-const GUTTER: f32 = GAP * 2.0;
+const GUTTER: f32 = 12.0;
 const EDGE: f32 = 8.0;
 
-#[derive(Debug)]
-struct Group {
-    columns: usize,
-    width: f32,
-    beside: bool,
-}
+/// A group's column: room for a row's explanation of about 44 characters
+/// (the catalogue's test keeps Content's and Engine's within it).
+pub(crate) const COLUMN: f32 = 300.0;
 
-/// Two rows per group on the wide bar. On a narrower display, first
-/// reduce the widest group, then wrap between groups.
-fn layout(counts: &[usize], room: f32) -> (Vec<Group>, f32) {
-    let available = ((room + GAP) / (TILE + GAP)).floor().max(1.0) as usize;
-    let span = |n: usize| (TILE + GAP) * n as f32 - GAP;
-    let width = |cap: usize| {
-        counts
-            .iter()
-            .map(|n| span(n.div_ceil(2).min(cap)))
-            .sum::<f32>()
-            + GUTTER * counts.len().saturating_sub(1) as f32
-    };
-    let cap = if width(3) <= room { 3 } else { 2 }.min(available);
-    let mut line = 0.0;
+/// Whether each group sits beside the one before it, and the widest line:
+/// groups go side by side while they fit in `room`, then wrap.
+fn layout(groups: usize, room: f32) -> (Vec<bool>, f32) {
+    let mut line = 0.0_f32;
     let mut widest = 0.0_f32;
-    let groups = counts
-        .iter()
-        .map(|n| {
-            let columns = n.div_ceil(2).min(cap);
-            let width = span(columns);
-            let beside = line > 0.0 && line + GUTTER + width <= room;
-            line = if beside { line + GUTTER + width } else { width };
+    let beside = (0..groups)
+        .map(|_| {
+            let beside = line > 0.0 && line + GUTTER + COLUMN <= room;
+            line = if beside { line + GUTTER + COLUMN } else { COLUMN };
             widest = widest.max(line);
-            Group {
-                columns,
-                width,
-                beside,
-            }
+            beside
         })
         .collect();
-    (groups, widest)
+    (beside, widest)
 }
 
-/// Reuse the bar's popup, keyboard navigation and tile hit targets.
+/// Reuse the bar's popup, keyboard navigation and row hit targets.
 /// Construct items only when this menu is open or about to open.
 pub fn ribbon<K: Clone>(
     ui: &Ui,
     label: &str,
     id: &str,
     tip: &str,
-    groups: &[(&str, &[&'static str])],
+    groups: &[(&'static str, Vec<&'static str>)],
     mut command: impl FnMut(&'static str) -> MenuItem<K>,
 ) -> Option<K> {
     let mut result = None;
@@ -68,8 +50,7 @@ pub fn ribbon<K: Clone>(
             let [w, h] = ui.main_viewport().work_size();
             let padding = 2.0 * theme::POPUP_PADDING[0];
             let scroll = ui.clone_style().scrollbar_size();
-            let counts: Vec<_> = groups.iter().map(|(_, ids)| ids.len()).collect();
-            let (layout, width) = layout(&counts, w - padding - scroll - 2.0 * EDGE);
+            let (layout, width) = layout(groups.len(), w - padding - scroll - 2.0 * EDGE);
             let popup_w = width + padding + scroll;
             let height = (h - theme::BAR - 2.0 * EDGE).max(theme::MENU_TILE_H);
             next_popup_size([popup_w, 0.0], [popup_w, height]);
@@ -78,17 +59,24 @@ pub fn ribbon<K: Clone>(
     )?;
     let layout = result?;
     let mut picked = None;
-    let _gap = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([GUTTER, GAP]));
-    for (i, ((title, ids), group)) in groups.iter().zip(layout).enumerate() {
-        if group.beside {
+    let _gap = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([GUTTER, 1.0]));
+    for (i, ((title, ids), beside)) in groups.iter().zip(layout).enumerate() {
+        if beside {
             ui.same_line();
         }
         let colour = theme::RIBBON_INKS[i % theme::RIBBON_INKS.len()];
         ui.group(|| {
-            theme::menu_group(ui, title, group.width);
-            let items: Vec<_> = ids.iter().map(|id| command(id).colour(colour)).collect();
-            picked = rich_tiles(ui, &items, group.columns).or(picked.take());
+            theme::menu_group(ui, title, COLUMN);
+            for &id in ids {
+                let item = command(id).colour(colour);
+                if rich_row(ui, &item, COLUMN) && picked.is_none() {
+                    picked = Some(item.key.clone());
+                }
+            }
         });
+    }
+    if picked.is_some() {
+        ui.close_current_popup();
     }
     picked
 }
@@ -98,16 +86,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ribbon_groups_fit_the_window_and_wrap_between_commands() {
-        for counts in [&[4, 3, 5, 2][..], &[3, 4, 4], &[2, 4]] {
-            for room in [245.0, 450.0, 730.0, 880.0, 1200.0] {
-                let (groups, width) = layout(counts, room);
-                assert!(width <= room && !groups[0].beside);
-                assert!(groups.iter().all(|g| g.columns > 0 && g.width <= width));
-                if room >= 880.0 {
-                    assert!(groups.iter().skip(1).all(|g| g.beside));
-                }
+    fn ribbon_groups_fit_the_window_and_wrap_as_units() {
+        for groups in [1, 2, 4] {
+            for room in [245.0, 450.0, 730.0, 1300.0] {
+                let (beside, width) = layout(groups, room);
+                assert_eq!(beside.len(), groups);
+                assert!(!beside[0]);
+                assert!(width <= room.max(COLUMN));
+                let lines = beside.iter().filter(|b| !**b).count();
+                let per_line = ((room + GUTTER) / (COLUMN + GUTTER)).floor().max(1.0) as usize;
+                assert_eq!(lines, groups.div_ceil(per_line), "{groups} groups in {room}");
             }
         }
+        // Four groups side by side on a wide window.
+        assert_eq!(layout(4, 1300.0).0, [false, true, true, true]);
     }
 }

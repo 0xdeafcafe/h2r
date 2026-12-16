@@ -104,6 +104,15 @@ pub trait SceneLayer: Send {
     /// Pushes into the open view of `scene` (its camera `camera`) and
     /// returns the stages that draw what it pushed, each with its slot.
     fn build(&mut self, scene: &mut SceneBuilder, camera: &RenderCamera) -> Vec<(Slot, Box<dyn Stage>)>;
+
+    /// [`Self::build`] as frame ops, each with its slot, for a layer whose
+    /// stages need ops of their own around them (a target bound before a
+    /// stage and the scene's bound again after: an object's layer 1,
+    /// game-render `HostObjects::stage_sorted`). The ops of a slot keep their
+    /// order. By default, each of [`Self::build`]'s stages.
+    fn build_ops(&mut self, scene: &mut SceneBuilder, camera: &RenderCamera) -> Vec<(Slot, FrameOp)> {
+        self.build(scene, camera).into_iter().map(|(slot, stage)| (slot, FrameOp::Stage { slot: SlotAt { slot, view: 0 }, stage })).collect()
+    }
 }
 
 /// A scene layer shared between its host and the frames.
@@ -291,6 +300,136 @@ impl Look {
     }
 }
 
+/// A level frame: the camera, the layers in the order they draw and the
+/// look.
+pub struct LevelFrame {
+    pub camera: RenderCamera,
+    /// The opaque slot's layers, in order: the world, then the objects.
+    pub opaque: Vec<Shared>,
+    /// The after-lights slot's layers, in order: the world's later layers,
+    /// then the sky (the game's objects' late run, `ViewSlot::Late`, which
+    /// draws the sky where nothing nearer was drawn).
+    pub after_lights: Vec<Shared>,
+    /// The layers that fill the scene, in order; their stages draw after
+    /// the layers of the same slot.
+    pub scene: Vec<SharedScene>,
+    pub look: Look,
+}
+
+impl LevelFrame {
+    /// The sealed scene and the ops, as the game's frame step makes them:
+    /// the scene's one game view, bound and cleared scene targets, then
+    /// each layer's stage at its slot.
+    pub fn build(&self, tick: u32) -> Frame {
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId { map_epoch: 1, frame: u64::from(tick), tick });
+        b.set_clear_colour(self.look.sky).expect("a scene is open");
+        b.open_view(VIEW, self.camera).expect("a scene is open");
+        if let Some(fog) = self.look.fog {
+            b.set_view_fog(fog).expect("a view is open");
+        }
+        let mut staged: Vec<(Slot, FrameOp)> = Vec::new();
+        for layer in &self.scene {
+            staged.extend(layer.lock().unwrap_or_else(|e| e.into_inner()).build_ops(&mut b, &self.camera));
+        }
+        let scene: Arc<FrameScene> = b.seal(Stamp { ticks_run: 1, ..Default::default() }).expect("a scene");
+        // The frame clock ticks once a sealed frame, as the game's Swap
+        // ticks it (`render_bridge::frame_wait::swapped`): a pipeline the
+        // stages asked for is visible from the frame after it compiled
+        // (`gfx::compile::Pending::previous_frame`). With no game in the
+        // process nothing else ticks it, so the objects' and the sky's
+        // pipelines would stay compiling and never draw.
+        timeline::frame();
+        let mut ops = vec![
+            FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
+            FrameOp::Clear {
+                colour: TargetRef::SceneColour,
+                depth: TargetRef::SceneDepth,
+                clear: Clear { color: Some(self.look.sky), depth: Some(1.0), stencil: Some(0), color_mask: None },
+            },
+        ];
+        for (slot, layers) in [(Slot::Opaque, &self.opaque), (Slot::AfterLights, &self.after_lights)] {
+            let at = SlotAt { slot, view: 0 };
+            for layer in layers {
+                let name = layer.lock().unwrap_or_else(|e| e.into_inner()).name();
+                ops.push(FrameOp::Stage { slot: at, stage: Box::new(LayerStage { layer: Arc::clone(layer), camera: self.camera, name }) });
+            }
+            let (here, later): (Vec<_>, Vec<_>) = staged.into_iter().partition(|(s, _)| *s == slot);
+            staged = later;
+            ops.extend(here.into_iter().map(|(_, op)| op));
+        }
+        // A stage at a slot the frame has no layers for draws last.
+        ops.extend(staged.into_iter().map(|(_, op)| op));
+        Frame {
+            scene,
+            ops,
+            present: gfx::present_camera::Present::Guest { image: None, reference: false },
+            readback: None,
+            observe: None,
+            projection_factor: None,
+            particles: None,
+        }
+    }
+
+    /// Draws the frame offscreen at `size` (a multiple of the guest's
+    /// 640 by 480) in the look and reads it back.
+    pub fn capture(&self, renderer: &mut Renderer, size: (u32, u32), tick: u32) -> CapturedFrame {
+        self.look.put_in_force();
+        let mut frame = self.build(tick);
+        self.in_debug_view(|| renderer.capture_frame_with(&mut frame, size, self.look.options()))
+    }
+
+    /// Runs `draw` with the look's debug view in force for this frame only:
+    /// the world stages read it as they record (`level_world::encode_debug`),
+    /// and the process's (a running game's `render.mode`) is put back after.
+    fn in_debug_view<T>(&self, draw: impl FnOnce() -> T) -> T {
+        let before = native_render::debug_mode::current();
+        native_render::debug_mode::set(self.look.debug);
+        let out = draw();
+        native_render::debug_mode::set(before);
+        out
+    }
+
+    /// Draws the frame at `size` (any size: the graph's targets are the
+    /// guest's 640 by 480 scaled on each axis, so the camera is fitted to
+    /// the aspect, [`fit_aspect`]) and leaves it in the renderer's targets
+    /// for the host to copy or sample on the same device, with no readback.
+    pub fn draw(&self, renderer: &mut Renderer, size: (u32, u32), tick: u32) -> HostedFrame {
+        self.look.put_in_force();
+        let fitted = Self { camera: fit_aspect(self.camera, size.0 as f32 / size.1.max(1) as f32), opaque: self.opaque.clone(), after_lights: self.after_lights.clone(), scene: self.scene.clone(), look: self.look.clone() };
+        self.in_debug_view(|| renderer.draw_hosted(&mut fitted.build(tick), size, self.look.options()))
+    }
+}
+
+/// `camera` with its lens fitted to a picture `aspect` wide over high: the
+/// vertical field kept and the horizontal term made from the aspect, in
+/// place of the guest view's 4 to 3 (the graph stretches the guest view to
+/// the target).
+pub fn fit_aspect(mut camera: RenderCamera, aspect: f32) -> RenderCamera {
+    // The guest's own view: the graph reads window coordinates on it, and
+    // the target is that view scaled on each axis.
+    camera.viewport = [0, 0, 480, 640];
+    let ys = camera.projection()[1][1];
+    camera.projection_xy = Some([ys / aspect.max(1e-3), ys, 0.0, 0.0]);
+    camera
+}
+
+/// The scene camera for a viewer at `eye` looking along `forward`, on the
+/// guest's 640 by 480 view (the frame graph draws every view on it and
+/// scales it to the display).
+pub fn camera(eye: [f32; 3], forward: [f32; 3], up: [f32; 3], fov_y: f32) -> RenderCamera {
+    RenderCamera {
+        position: eye,
+        forward,
+        up,
+        fov: fov_y,
+        projection_xy: None,
+        viewport: [0, 0, 480, 640],
+        near: 0.05,
+        far: 1000.0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -412,135 +551,5 @@ mod tests {
             let (across, down) = (p[0][0] * w as f32 * 0.5, p[1][1] * h as f32 * 0.5);
             assert!((across / down - 1.0).abs() < 1e-4, "{w}x{h}: {across} x {down}");
         }
-    }
-}
-
-/// A level frame: the camera, the layers in the order they draw and the
-/// look.
-pub struct LevelFrame {
-    pub camera: RenderCamera,
-    /// The opaque slot's layers, in order: the world, then the objects.
-    pub opaque: Vec<Shared>,
-    /// The after-lights slot's layers, in order: the world's later layers,
-    /// then the sky (the game's objects' late run, `ViewSlot::Late`, which
-    /// draws the sky where nothing nearer was drawn).
-    pub after_lights: Vec<Shared>,
-    /// The layers that fill the scene, in order; their stages draw after
-    /// the layers of the same slot.
-    pub scene: Vec<SharedScene>,
-    pub look: Look,
-}
-
-impl LevelFrame {
-    /// The sealed scene and the ops, as the game's frame step makes them:
-    /// the scene's one game view, bound and cleared scene targets, then
-    /// each layer's stage at its slot.
-    pub fn build(&self, tick: u32) -> Frame {
-        let mut b = SceneBuilder::default();
-        b.begin(SceneId { map_epoch: 1, frame: u64::from(tick), tick });
-        b.set_clear_colour(self.look.sky).expect("a scene is open");
-        b.open_view(VIEW, self.camera).expect("a scene is open");
-        if let Some(fog) = self.look.fog {
-            b.set_view_fog(fog).expect("a view is open");
-        }
-        let mut staged: Vec<(Slot, Box<dyn Stage>)> = Vec::new();
-        for layer in &self.scene {
-            staged.extend(layer.lock().unwrap_or_else(|e| e.into_inner()).build(&mut b, &self.camera));
-        }
-        let scene: Arc<FrameScene> = b.seal(Stamp { ticks_run: 1, ..Default::default() }).expect("a scene");
-        // The frame clock ticks once a sealed frame, as the game's Swap
-        // ticks it (`render_bridge::frame_wait::swapped`): a pipeline the
-        // stages asked for is visible from the frame after it compiled
-        // (`gfx::compile::Pending::previous_frame`). With no game in the
-        // process nothing else ticks it, so the objects' and the sky's
-        // pipelines would stay compiling and never draw.
-        timeline::frame();
-        let mut ops = vec![
-            FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
-            FrameOp::Clear {
-                colour: TargetRef::SceneColour,
-                depth: TargetRef::SceneDepth,
-                clear: Clear { color: Some(self.look.sky), depth: Some(1.0), stencil: Some(0), color_mask: None },
-            },
-        ];
-        for (slot, layers) in [(Slot::Opaque, &self.opaque), (Slot::AfterLights, &self.after_lights)] {
-            let at = SlotAt { slot, view: 0 };
-            for layer in layers {
-                let name = layer.lock().unwrap_or_else(|e| e.into_inner()).name();
-                ops.push(FrameOp::Stage { slot: at, stage: Box::new(LayerStage { layer: Arc::clone(layer), camera: self.camera, name }) });
-            }
-            let (here, later): (Vec<_>, Vec<_>) = staged.into_iter().partition(|(s, _)| *s == slot);
-            staged = later;
-            ops.extend(here.into_iter().map(|(_, stage)| FrameOp::Stage { slot: at, stage }));
-        }
-        // A stage at a slot the frame has no layers for draws last.
-        ops.extend(staged.into_iter().map(|(slot, stage)| FrameOp::Stage { slot: SlotAt { slot, view: 0 }, stage }));
-        Frame {
-            scene,
-            ops,
-            present: gfx::present_camera::Present::Guest { image: None, reference: false },
-            readback: None,
-            observe: None,
-            projection_factor: None,
-            particles: None,
-        }
-    }
-
-    /// Draws the frame offscreen at `size` (a multiple of the guest's
-    /// 640 by 480) in the look and reads it back.
-    pub fn capture(&self, renderer: &mut Renderer, size: (u32, u32), tick: u32) -> CapturedFrame {
-        self.look.put_in_force();
-        let mut frame = self.build(tick);
-        self.in_debug_view(|| renderer.capture_frame_with(&mut frame, size, self.look.options()))
-    }
-
-    /// Runs `draw` with the look's debug view in force for this frame only:
-    /// the world stages read it as they record (`level_world::encode_debug`),
-    /// and the process's (a running game's `render.mode`) is put back after.
-    fn in_debug_view<T>(&self, draw: impl FnOnce() -> T) -> T {
-        let before = native_render::debug_mode::current();
-        native_render::debug_mode::set(self.look.debug);
-        let out = draw();
-        native_render::debug_mode::set(before);
-        out
-    }
-
-    /// Draws the frame at `size` (any size: the graph's targets are the
-    /// guest's 640 by 480 scaled on each axis, so the camera is fitted to
-    /// the aspect, [`fit_aspect`]) and leaves it in the renderer's targets
-    /// for the host to copy or sample on the same device, with no readback.
-    pub fn draw(&self, renderer: &mut Renderer, size: (u32, u32), tick: u32) -> HostedFrame {
-        self.look.put_in_force();
-        let fitted = Self { camera: fit_aspect(self.camera, size.0 as f32 / size.1.max(1) as f32), opaque: self.opaque.clone(), after_lights: self.after_lights.clone(), scene: self.scene.clone(), look: self.look.clone() };
-        self.in_debug_view(|| renderer.draw_hosted(&mut fitted.build(tick), size, self.look.options()))
-    }
-}
-
-/// `camera` with its lens fitted to a picture `aspect` wide over high: the
-/// vertical field kept and the horizontal term made from the aspect, in
-/// place of the guest view's 4 to 3 (the graph stretches the guest view to
-/// the target).
-pub fn fit_aspect(mut camera: RenderCamera, aspect: f32) -> RenderCamera {
-    // The guest's own view: the graph reads window coordinates on it, and
-    // the target is that view scaled on each axis.
-    camera.viewport = [0, 0, 480, 640];
-    let ys = camera.projection()[1][1];
-    camera.projection_xy = Some([ys / aspect.max(1e-3), ys, 0.0, 0.0]);
-    camera
-}
-
-/// The scene camera for a viewer at `eye` looking along `forward`, on the
-/// guest's 640 by 480 view (the frame graph draws every view on it and
-/// scales it to the display).
-pub fn camera(eye: [f32; 3], forward: [f32; 3], up: [f32; 3], fov_y: f32) -> RenderCamera {
-    RenderCamera {
-        position: eye,
-        forward,
-        up,
-        fov: fov_y,
-        projection_xy: None,
-        viewport: [0, 0, 480, 640],
-        near: 0.05,
-        far: 1000.0,
     }
 }

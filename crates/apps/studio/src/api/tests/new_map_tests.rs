@@ -4,6 +4,81 @@
 use super::*;
 
 #[test]
+fn map_fork_scopes_only_selected_items() {
+    let t = Temp::new("map-fork");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(
+        &mut api,
+        &mut app,
+        m::PACKAGE_NEW,
+        json!({"id": "mine", "name": "Mine"}),
+    );
+    let dir = t.path("data/packages/mine");
+    for (file, maps) in [("art.yaml", json!("all")), ("other.yaml", json!(["example"]))] {
+        std::fs::write(dir.join(file), "[]\n").unwrap();
+        call(
+            &mut api,
+            &mut app,
+            m::PACKAGE_ITEM_ADD,
+            json!({
+                "id": "mine", "item": {"kind": "edits", "source": file, "maps": maps},
+            }),
+        );
+    }
+    let applied = call(&mut api, &mut app, m::PATCHES_ADD, json!({
+        "package": "mine", "maps": ["example"], "tag": "jpt!:invented\\impact",
+        "path": "damage_lower_bound", "value": 2.0,
+    }));
+    assert_eq!(applied["patch"]["maps"], json!(["example"]));
+    let manifest = dir.join("package.toml");
+    let before = std::fs::read(&manifest).unwrap();
+    for indices in [json!([0, 9]), json!([0, 0])] {
+        assert_eq!(
+            code_of(api.call(
+                &mut app,
+                m::MAP_FORK,
+                json!({
+                    "base": "example", "name": "Orphaned", "package": "mine", "items": indices,
+                })
+            )),
+            code::INVALID_PARAMS
+        );
+    }
+    assert_eq!(std::fs::read(&manifest).unwrap(), before);
+    assert!(!dir.join("maps/orphaned.toml").exists());
+    let params = json!({"base": "example", "name": "Orphaned", "package": "mine", "items": [0, 2]});
+    let fork = call(&mut api, &mut app, m::MAP_FORK, params.clone());
+    assert_eq!(fork["project"], "mine/orphaned");
+    let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
+    let lock = ::workspace::read_lock(&dir).unwrap().unwrap();
+    assert!(::workspace::lock_findings(&lock, &loaded.package.lock).is_empty());
+    let items = &loaded.package.manifest.items;
+    assert_eq!(
+        items[0].maps,
+        ::content::package::Maps::Names(vec!["orphaned".into()])
+    );
+    assert_eq!(
+        items[1].maps,
+        ::content::package::Maps::Names(vec!["example".into()])
+    );
+    assert_eq!(items[2].maps, items[0].maps);
+    let patch = std::fs::read_to_string(dir.join("patches.yaml")).unwrap();
+    assert_eq!(::workspace::patches::parse(&patch).unwrap()[0].maps, items[0].maps);
+    let source = &loaded.files[items[3].source.as_ref().unwrap()];
+    let spec = ::workspace::MapSpec::parse(source).unwrap();
+    assert_eq!(
+        (spec.name.as_str(), spec.base.as_str()),
+        ("orphaned", "example")
+    );
+    assert!(spec.studio);
+    assert_eq!(
+        code_of(api.call(&mut app, m::MAP_FORK, params)),
+        code::REFUSED
+    );
+}
+
+#[test]
 fn map_new_names_why_it_cannot_start() {
     let t = Temp::new("map-new");
     let mut app = app(&t);
@@ -68,11 +143,24 @@ fn map_templates_lists_each_starter_and_what_it_holds() {
     let mut api = Api::new();
     let got = call(&mut api, &mut app, m::MAP_TEMPLATES, json!({}));
     let names: Vec<&str> = got["templates"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["courtyard", "empty", "range"]);
+    assert_eq!(names, ["courtyard", "empty", "range", "incursion"]);
     for t in got["templates"].as_array().unwrap() {
         assert!(!t["title"].as_str().unwrap().is_empty() && !t["description"].as_str().unwrap().is_empty());
         assert!(t["multiplayer"]["spawns"].as_u64().unwrap() >= 1, "{t}");
         assert!(!t["multiplayer"]["modes"].as_array().unwrap().is_empty(), "{t}");
         assert_eq!(t["campaign"]["start"], 1);
+    }
+    // A starter whose ground is laid live says where it may be laid, what
+    // it keeps of the base and what each ground role draws with.
+    let all = got["templates"].as_array().unwrap();
+    let incursion = all.iter().find(|t| t["name"] == "incursion").unwrap();
+    assert_eq!(incursion["volume"]["min"].as_array().unwrap().len(), 3);
+    assert_eq!(incursion["volume"]["max"].as_array().unwrap().len(), 3);
+    assert_eq!(incursion["multiplayer"]["modes"], json!(["slayer"]));
+    assert!(!incursion["multiplayer"]["keep"].as_array().unwrap().is_empty());
+    assert!(incursion["multiplayer"]["roles"]["ground.grass"].is_string());
+    for t in all.iter().filter(|t| t["name"] != "incursion") {
+        assert!(t["volume"].is_null(), "{t}");
+        assert!(t["multiplayer"]["keep"].as_array().unwrap().is_empty(), "{t}");
     }
 }

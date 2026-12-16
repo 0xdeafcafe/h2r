@@ -10,10 +10,15 @@ use boot::ui_kit::animation::{Phase, TICKS_PER_SECOND, Transition};
 use boot::ui_kit::view::View;
 
 use crate::app::UiScreens;
-use crate::theme;
+use crate::theme::{self, ValueBar};
+use crate::ui::controls;
 
 /// Ticks either side the onion skin shows.
 const ONION: u32 = 2;
+/// The transition picker's, the timeline's and the speed's widths.
+const TRANSITION_W: f32 = 96.0;
+const SCRUB_W: f32 = 160.0;
+const SPEED_W: f32 = 110.0;
 
 /// The transport's state.
 pub struct Transport {
@@ -80,64 +85,59 @@ impl Transport {
     }
 }
 
-/// The transport's row above the picture; sets the pose shown.
+/// The transport's row above the picture, wrapping before a control
+/// that would cross the pane's edge (the speed, the onion and Rest go to a
+/// line of their own first); sets the pose shown.
 pub fn bar(ui: &Ui, s: &mut UiScreens, t: &mut Transport) {
     let name = |tr: Transition| match tr {
         Transition::Open => "Open",
         Transition::Close => "Close",
     };
-    if let Some(_combo) = crate::theme::combo(ui, "##ui-transition", name(t.transition), 96.0) {
-        for tr in Transition::ALL {
-            if ui
-                .selectable_config(name(tr))
-                .selected(t.transition == tr)
-                .build()
-            {
-                t.transition = tr;
-                t.tick = 0.0;
-                t.active = true;
+    let play = if t.playing { "Pause##ui-play" } else { "Play##ui-play" };
+    let end = t.transition.ticks() as f32;
+    let time = format!("{:.2}s", Transition::seconds(t.tick as u32));
+    controls::action_group(ui, |row| {
+        let picked = row.item(TRANSITION_W, |ui| {
+            let _combo = theme::combo(ui, "##ui-transition", name(t.transition), TRANSITION_W)?;
+            let mut picked = None;
+            for tr in Transition::ALL {
+                if ui.selectable_config(name(tr)).selected(t.transition == tr).build() {
+                    picked = Some(tr);
+                }
             }
+            picked
+        });
+        if let Some(tr) = picked {
+            t.transition = tr;
+            t.tick = 0.0;
+            t.active = true;
         }
-    }
-    ui.same_line();
-    if crate::theme::ButtonKind::Secondary.draw(ui, if t.playing { "Pause##ui-play" } else { "Play##ui-play" }) {
-        if !t.playing && t.tick >= t.transition.ticks() as f32 {
+        if row.button(play, theme::ButtonKind::Secondary) {
+            if !t.playing && t.tick >= end {
+                t.tick = 0.0;
+            }
+            t.playing = !t.playing;
+            t.active = true;
+        }
+        row.item(theme::checkbox_width(row.ui(), "Loop##ui-loop"), |ui| theme::checkbox(ui, "Loop##ui-loop", &mut t.looping));
+        let tick = ValueBar { label: "Tick", lo: 0.0, hi: end, decimals: 0, unit: "" };
+        if row.item(SCRUB_W, |ui| controls::value_bar_shown(ui, "ui-scrub", &mut t.tick, SCRUB_W, tick, &time)) {
+            t.playing = false;
+            t.active = true;
+        }
+        let speed = ValueBar { label: "Speed", lo: 0.25, hi: 2.0, decimals: 2, unit: "\u{d7}" };
+        row.item(SPEED_W, |ui| controls::value_bar(ui, "ui-speed", &mut t.speed, SPEED_W, speed));
+        let active = t.active;
+        row.item(theme::checkbox_width(row.ui(), "Onion##ui-onion"), |ui| {
+            let _off = theme::off_if(ui, !active, "Play or scrub a transition to show its other poses");
+            theme::checkbox(ui, "Onion##ui-onion", &mut t.onion)
+        });
+        if row.button("Rest##ui-rest", theme::ButtonKind::Secondary) {
+            t.playing = false;
+            t.active = false;
             t.tick = 0.0;
         }
-        t.playing = !t.playing;
-        t.active = true;
-    }
-    ui.same_line();
-    crate::theme::checkbox(ui, "Loop##ui-loop", &mut t.looping);
-    ui.same_line();
-    let end = t.transition.ticks() as f32;
-    ui.set_next_item_width(160.0);
-    if ui.slider_f32("##ui-scrub", &mut t.tick, 0.0, end) {
-        t.playing = false;
-        t.active = true;
-    }
-    ui.same_line();
-    ui.text_disabled(format!(
-        "{:.2}s",
-        Transition::seconds(t.tick as u32)
-    ));
-    ui.same_line();
-    ui.set_next_item_width(90.0);
-    ui.slider_f32("Speed##ui-speed", &mut t.speed, 0.25, 2.0);
-    ui.same_line();
-    {
-        let _off = ui.begin_disabled_with_cond(!t.active);
-        crate::theme::checkbox(ui, "Onion##ui-onion", &mut t.onion);
-    }
-    if !t.active && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-        ui.set_item_tooltip("Play or scrub a transition to show its other poses");
-    }
-    ui.same_line();
-    if crate::theme::ButtonKind::Secondary.draw(ui, "Rest##ui-rest") {
-        t.playing = false;
-        t.active = false;
-        t.tick = 0.0;
-    }
+    });
     t.advance(ui.io().delta_time());
     s.set_animation(t.phase());
 }

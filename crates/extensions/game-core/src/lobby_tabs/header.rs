@@ -162,11 +162,16 @@ pub fn on_plain_map(shown: &str, map: &str) -> Option<String> {
 /// The lobby map slot's name, and the game line for it when the lobby's
 /// game has a mode of its own ([`own_mode`]).
 fn game_line(m: &dyn GuestMemory, store: Option<&Store>) -> Option<(Option<String>, String)> {
+    // Incursion keeps gametype_format. The native UI omits the separate
+    // mapname_format widget even if there is no catalogue entry.
+    let record = crate::pause_change_map::lobby_variant(m)?;
+    let lobby = crate::lobby_start::mode();
+    if crate::lobby_mode::generated_map(lobby, Some(&record)) && crate::incursion_menu::custom(m) {
+        return None;
+    }
     let id = m.u32(crate::h1_options_row::LOBBY_MAP).ok()?;
     let catalogue = crate::map_select::current()?;
     let map = catalogue.all().find(|map| map.id == id)?.name.clone();
-    let record = crate::pause_change_map::lobby_variant(m)?;
-    let lobby = crate::lobby_start::mode();
     #[cfg(feature = "rules")]
     let siege = crate::rules_gate::is_siege_record(&record);
     #[cfg(not(feature = "rules"))]
@@ -276,10 +281,10 @@ pub fn shown_now(m: &dyn GuestMemory) -> Option<Shown> {
 
 /// The lobby's place: Split Screen when not networked, else the squad
 /// session's network class (`crate::variant_ext::SESSION_NETWORK_CLASS`,
-/// `+0x18`: 2 Xbox Live, 1 System Link).
+/// `+0x18`: 2 Xbox Live, 1 System Link, 0 local Split Screen).
 pub fn place(networking: bool, class: Option<u32>) -> Option<Place> {
     match (networking, class) {
-        (false, _) => Some(Place::SplitScreen),
+        (false, _) | (true, Some(0)) => Some(Place::SplitScreen),
         (true, Some(2)) => Some(Place::XboxLive),
         (true, Some(1)) => Some(Place::SystemLink),
         (true, _) => None,
@@ -381,7 +386,7 @@ pub fn clanker_playlist(hopper: u32) -> bool {
 pub fn read(m: &dyn GuestMemory) -> Option<Reading> {
     let networking = m.u8(lobby::NETWORKING).ok()? != 0;
     let place = place_now(m)?;
-    let leader = !networking || lobby::facts(m).ok()?.leader;
+    let leader = place == Place::SplitScreen || lobby::facts(m).ok()?.leader;
     let session_type = m.u32(lobby::SESSION_TYPE).ok()?;
     let campaign = crate::coop_probe::read_session(&ReadGm(m)).is_some_and(|s| s.is_campaign());
     let retail = retail_mode(networking, session_type, squad_mode(m), campaign);

@@ -1,6 +1,6 @@
 # h2-tools
 
-The `h2-tools` binary: the offline map, tag and script tools (`rules`, `variants`, `firefight kit`, `forge build|check`, `maps`, `tags`, `tag`, `map testbuild`, `testmap`, `collision`, `superbounce`, `hud`, `object`, `strings`, `effect`, `lights`, `shader`, `hs`, `extract-shaders`). It links none of the game, so a change here relinks in seconds. `h2 <tool>` runs it with the same words ([cli-tools.md](../../../docs/apps/h2-tools/cli-tools.md)).
+The `h2-tools` binary: the offline map, tag and script tools (`rules`, `variants`, `firefight kit`, `forge build|check`, `maps`, `tags`, `tag`, `map testbuild`, `cache export|check|info`, `testmap`, `collision`, `superbounce`, `hud`, `object`, `strings`, `effect`, `lights`, `shader`, `hs`, `extract-shaders`). It links none of the game, so a change here relinks in seconds. `h2 <tool>` runs it with the same words ([cli-tools.md](../../../docs/apps/h2-tools/cli-tools.md)).
 
 ## Where it sits
 

@@ -112,14 +112,14 @@ pub fn under_surface(m: &dyn GuestMemory, location: u32, point: u32) -> Result<O
 /// particle system of `mode` is made at the point: 0 always, 1 when the
 /// point is not under the surface ([`under_surface`]), 2 when it is, 3
 /// never. Retail jumps through a four-entry table; another mode is a
-/// definition retail would read code bytes for, and panics by name.
+/// definition retail would read code bytes for: a gap, and no system is made.
 pub fn surface_allows(m: &dyn GuestMemory, mode: i16, location: u32, point: u32) -> Result<bool, MemFault> {
     Ok(match mode {
         0 => true,
         1 => under_surface(m, location, point)?.is_none(),
         2 => under_surface(m, location, point)?.is_some(),
         3 => false,
-        _ => panic!("effects: a particle system's surface mode {mode} is past 178020's table"),
+        _ => logging::gap!(false, "effects: a particle system's surface mode is past 178020's table of four (retail jumps through it); no system is made"),
     })
 }
 
@@ -141,6 +141,16 @@ mod tests {
         g.put_u16(ARRAY + 4, 7);
         g.put_u32(VISIBILITY, VIS);
         g
+    }
+
+    #[test]
+    fn a_surface_mode_past_the_table_is_a_gap_that_makes_no_system() {
+        let g = guest();
+        let got = logging::gap::probe(|| surface_allows(&g, 4, 0, 0).unwrap());
+        if let Some(allowed) = got {
+            assert!(!allowed);
+        }
+        assert!(surface_allows(&g, 0, 0, 0).unwrap());
     }
 
     #[test]

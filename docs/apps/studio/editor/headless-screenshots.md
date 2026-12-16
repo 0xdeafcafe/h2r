@@ -1,0 +1,82 @@
+# Studio headless screenshots
+
+Status: built. Code: `crates/apps/studio/src/headless.rs`, `script.rs` and `probe.rs`.
+
+Studio renders six frames offscreen (no window) and writes the last:
+
+```
+cargo run --release -p studio -- --disc <iso> --pick <map> --screenshot out.png [--size 1600x1000] [--scale 2]
+```
+
+With `H2_STUDIO_SHOT_DIR=<dir>` set, every frame a headless test captures
+(`Headless::capture`) is also written there as `<test>-<n>.png`, named by the
+test's thread:
+
+```sh
+H2_STUDIO_SHOT_DIR=shots cargo xtask test -p studio -E 'test(/headless/)'
+```
+
+The flags that set the scene up:
+
+| Flag | Effect |
+| --- | --- |
+| `--pick <map>` | open this map in the scenario tool |
+| `--tool tags --tag <group>:<path>` | focus the Map tool's Tags tab and show a tag of the open map |
+| `--tags-map <map>` | browse another map of the source in the Tags tool (`shared`, `single_player_shared`); `--tag` then picks one of its tags |
+| `--halo1 <iso\|dir>` | open a Halo 1 source (else `$H1_ISO`, `$H1_MAP_DIR`, `disc/halo1.iso`) |
+| `--mappack <iso\|dir>` | open the Map Pack (else `$H2_MAPPACK_ISO`, `mappack.iso` beside the disc, `disc/mappack.iso`) |
+| `--halo1-map <map>` | show a map of it, read-only |
+| `--package <dir>[#H1\|#H2]` | open a package from the Maps list (a converted map's variant by its sandbox) |
+| `--overlay on\|off` | switch the Halo 1 overlay |
+| `--select <block>:<index>` | select a placement (`vehicles:0`, `netgameequipment:3`) |
+| `--focus` | frame the camera on the selection (F) |
+| `--camera <yaw>,<pitch>,<distance>` | orbit the camera (degrees, world units), after `--focus` |
+| `--tool scenario\|scripts\|playlists\|ui-screens\|hud` | show that tool (`scenario` selects Map; `scripts` its Scripts tab) |
+| `--hs-doc <file>` | name builtins in the Scripts tab from this script documentation listing ([rich-editors.md](../rich-editors.md#scripts)) |
+| `--hud-map <map>`, `--hud-package <key>` | open a map of the source (or a package) in the HUD tool |
+| `--hud <nhdt>` | show that HUD (its full name, or its last part: `masterchief`) |
+| `--hud-widget <name>` | select that widget |
+| `--ui-screen <screen>/<state>` | show a screen of ours in the UI Screens tool |
+| `--ui-press <inputs>` | then press these on it (`up,right,a`) |
+| `--hopper <file>\|default --playlist <1..16>` | open a playlist file (or the default lineup) at a playlist |
+| `--preset <n>` | pick historical preset `n` for that playlist |
+| `--dialog edit-target\|unsaved` | open the first-edit picker, or nudge the selection and ask to quit |
+| `--nudge <x>,<y>,<z>` | move the selection by that much, as an edit |
+| `--no-disc` | open no disc and no Halo 1 source (the first run) |
+
+Scripted input runs over the settled frames to show states the flags cannot
+set up. The written frame can be cropped and annotated:
+
+| Flag | Effect |
+| --- | --- |
+| `--do '<step>; <step>...'` | `hover`, `click`, `rclick`, `dclick` or `move` a target; `down`, `up`; `type <text>`; `key <name>[*n]`; `wait <frames>`; `sleep <ms>`; `wheel <dy>` |
+| `--crop <target>` (repeatable) | write only the union of these targets' rectangles |
+| `--pad <points>` | grow the crop by this much (default 8) |
+| `--crop-height <points>` | make this tall from its top |
+| `--callout <target>=<badge>` (repeatable) | draw an orange box round the target with the badge on it |
+
+A target is a point `x,y`, a window `win:<name>` (`win:###inspector`,
+`win:##Menu`, `win:##Tooltip`, `win:##Combo`, `win:##Popup`), or a widget
+`[<window>>]<label>[#n]` (`View`, `Rotate (E)`, `##setting-2`), each optionally
+`@dx,dy` from its top left rather than its centre.
+
+Widgets are found by label through Dear ImGui's test-engine hooks
+(`studio::probe`; the `test-engine` feature of `dear-imgui-rs`): `ItemAdd`
+gives each item's rectangle and window, and `ItemInfo` its label. Combos do not
+report a label, so scripts' labels are also hashed on each item's window ID
+stack and matched by ID. The hooks record only headless renders. Set
+`H2_EDITOR_PROBE=1` to print every window and widget the last frame drew.
+
+```
+h2studio --disc disc/halo2.iso --pick ascension --select netgameequipment:0 \
+  --do 'click View; hover Rotate gizmo' --crop View --crop 'win:##Menu' --screenshot menu-view.png
+```
+
+![The View menu open with Rotate gizmo highlighted, cropped to the menu](../../../images/editor/menu-view.png)
+
+*The command opens the View menu, hovers an item and crops to the menu.*
+
+`scripts/editor-screenshots.sh` renders the user guide's pictures this way into
+`docs/images/editor/` (editor-guide.md §12). The
+`headless::tests::renders_the_studio_offscreen` test does the same over an
+invented scenario and skips when the machine has no wgpu adapter.

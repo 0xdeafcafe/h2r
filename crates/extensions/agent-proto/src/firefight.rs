@@ -5,7 +5,9 @@
 //!
 //! [`Command`] has the shape of the director's own command
 //! (`firefight::Command`, externally tagged, snake_case), so a call names a
-//! command the way the host log writes it.
+//! command the way the host log writes it. The one difference is
+//! [`Command::PlaceSquadAtPoint`], whose point is in world units here and in
+//! fixed point in the log.
 
 use std::collections::BTreeMap;
 
@@ -83,6 +85,9 @@ pub struct State {
     /// (each also one row in `errors`).
     #[serde(default)]
     pub placements_unseen: u32,
+    /// Hunt orders the host renewed for squads that had gone idle.
+    #[serde(default)]
+    pub hunt_renewals: u32,
     /// The players' drop pods; none until a match runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pods: Option<Pods>,
@@ -234,6 +239,20 @@ impl Arrival {
     }
 }
 
+/// A number of world units or radians in a command: an `f32` on the wire,
+/// compared by its bits so a [`Command`] stays `Eq`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Real(pub f32);
+
+impl PartialEq for Real {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.to_bits() == other.0.to_bits()
+    }
+}
+
+impl Eq for Real {}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
@@ -243,6 +262,33 @@ pub enum Command {
         count: u16,
         zone: u8,
         weapon_tier: u8,
+    },
+    /// `place_squad` with its starts around a point in place of the zone's
+    /// firing positions, each on the ground under it, live ground included.
+    /// The zone still names the squad's firing positions and orders.
+    /// `firefight.command` reads a `place_squad` that carries `at` as this
+    /// command, so a caller writes either name. The host log holds it as a
+    /// `place_squad` whose `at` is in fixed point (`firefight::Spot`).
+    PlaceSquadAtPoint {
+        slot: u8,
+        class: String,
+        count: u16,
+        /// The kit zone whose firing positions and orders the squad takes.
+        /// Absent, the squad has none (`firefight::NO_ZONE` in the log): the
+        /// only way on a kit with no zones.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        zone: Option<u8>,
+        weapon_tier: u8,
+        /// The point, in world units.
+        at: [Real; 3],
+        /// The radius the starts stay within, in world units: 0 to 32, 3
+        /// when absent.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        radius: Option<Real>,
+        /// The yaw every start faces, in radians from +x towards +y.
+        /// Absent, each start keeps the facing the kit authored.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        facing: Option<Real>,
     },
     /// `place_squad` by drop ship (up to the ship's free seats, the rest on
     /// foot), or on foot where the kit has no ship or path for the zone.
@@ -257,6 +303,34 @@ pub enum Command {
         arrival: Arrival,
         /// The kind of ship that flies it in.
         ship: ShipKind,
+    },
+    /// `drop_squad` to a point in place of a zone's fall or path: a pod falls
+    /// to the ground under the point, a ship flies a straight approach from
+    /// the play volume's edge, hovers over the point, unloads and leaves.
+    /// The squad is placed around the point as `place_squad_at_point`
+    /// places it. `firefight.command` reads a `drop_squad` that carries `at`
+    /// as this command. The host log holds a `drop_squad_at` whose `at` is
+    /// in fixed point.
+    DropSquadAtPoint {
+        slot: u8,
+        class: String,
+        count: u16,
+        /// Absent, the squad has no zone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        zone: Option<u8>,
+        weapon_tier: u8,
+        #[serde(default, skip_serializing_if = "Arrival::is_auto")]
+        arrival: Arrival,
+        /// The kind of ship that flies it in: absent, the Pelican for the
+        /// `pelican` arrival and the Phantom for any other.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ship: Option<ShipKind>,
+        /// The point, in world units.
+        at: [Real; 3],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        radius: Option<Real>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        facing: Option<Real>,
     },
     /// The drop ship's hover hold.
     ShipHover {
@@ -419,6 +493,45 @@ pub struct Kit {
     /// that predates allies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hold_orders: Vec<Option<u16>>,
+    /// The drop ships the kit parks, one a kind it carries.
+    #[serde(default)]
+    pub ships: Vec<KitShip>,
+    /// The drop pods the kit parks and the falls it authors.
+    #[serde(default)]
+    pub pods: KitPods,
+    /// The kit authors no drop zone (the open kit): squads are placed and
+    /// dropped at points (`place_squad` and `drop_squad` with `at`), and
+    /// the director places none of its own.
+    #[serde(default)]
+    pub open: bool,
+    /// The play volume, its least and greatest corner in world units (the
+    /// loaded structure's world box): a ship flies to a point inside its
+    /// sides. Absent when the box cannot be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<[[f32; 3]; 2]>,
+}
+
+/// One drop ship the kit carries (`ff_ship_<kind>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KitShip {
+    pub kind: ShipKind,
+    /// A `drop_squad` with this ship can fly: the ship is parked, and a
+    /// zone has a path cleared for it or the kit gives its `volume` (a
+    /// `drop_squad` with `at` flies to a point with no path).
+    pub ready: bool,
+    /// Drop zones whose `ff_path_NN` has a hover point for this kind.
+    pub zones_with_path: usize,
+}
+
+/// The kit's drop pods (docs/formats/firefight/firefight.md, "Drop pods").
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KitPods {
+    /// Parked squad pods: `ff_pod_NN` and the Flood's `ff_fpod_NN`.
+    pub squad: usize,
+    /// Parked player pods, `ff_ppod_NN`.
+    pub player: usize,
+    /// Drop zones with a fall, `ff_fall_NN`.
+    pub falls: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -487,6 +600,97 @@ mod tests {
     }
 
     #[test]
+    fn a_squad_at_a_point_names_it_in_world_units() {
+        let value = json!({"place_squad_at_point": {
+            "slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0,
+            "at": [12.5, -3.0, 7.25], "radius": 2.0, "facing": 1.5,
+        }});
+        let command: Command = from_value(value.clone()).unwrap();
+        assert_eq!(
+            command,
+            Command::PlaceSquadAtPoint {
+                slot: 2,
+                class: "grunt".into(),
+                count: 4,
+                zone: Some(1),
+                weapon_tier: 0,
+                at: [Real(12.5), Real(-3.0), Real(7.25)],
+                radius: Some(Real(2.0)),
+                facing: Some(Real(1.5)),
+            }
+        );
+        assert_eq!(to_value(command).unwrap(), value);
+        // The radius and the facing are optional; whole numbers are numbers.
+        let bare = json!({"place_squad_at_point": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0, "at": [12, -3, 7]}});
+        let Command::PlaceSquadAtPoint { at, radius: None, facing: None, .. } = from_value(bare).unwrap() else {
+            panic!("a place_squad_at_point");
+        };
+        assert_eq!(at, [Real(12.0), Real(-3.0), Real(7.0)]);
+        // A point is three numbers, and a plain `place_squad` takes none:
+        // `firefight.command` renames one that carries `at` first.
+        for value in [
+            json!({"place_squad_at_point": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0}}),
+            json!({"place_squad_at_point": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0, "at": [1, 2]}}),
+            json!({"place_squad_at_point": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0, "at": [1, 2, null]}}),
+            json!({"place_squad": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0, "at": [1, 2, 3]}}),
+        ] {
+            assert!(from_value::<Command>(value.clone()).is_err(), "{value}");
+        }
+        // Compared by bits: a command with a point is equal to itself.
+        assert_eq!(Real(f32::NAN), Real(f32::NAN));
+        assert_ne!(Real(0.0), Real(-0.0));
+    }
+
+    #[test]
+    fn a_placement_at_a_point_may_name_no_zone_and_a_drop_takes_a_point() {
+        // No zone: the only way on a kit with none.
+        let bare = json!({"place_squad_at_point": {"slot": 0, "class": "elite", "count": 2, "weapon_tier": 0, "at": [1, 2, 3]}});
+        let Command::PlaceSquadAtPoint { zone: None, .. } = from_value(bare.clone()).unwrap() else {
+            panic!("a place_squad_at_point with no zone");
+        };
+        assert_eq!(to_value(from_value::<Command>(bare.clone()).unwrap()).unwrap()["place_squad_at_point"].get("zone"), None);
+
+        let value = json!({"drop_squad_at_point": {
+            "slot": 3, "class": "elite", "count": 4, "weapon_tier": 1,
+            "arrival": "pod", "at": [400.5, 50.0, 3.0], "radius": 2.0,
+        }});
+        let command: Command = from_value(value.clone()).unwrap();
+        assert_eq!(
+            command,
+            Command::DropSquadAtPoint {
+                slot: 3,
+                class: "elite".into(),
+                count: 4,
+                zone: None,
+                weapon_tier: 1,
+                arrival: Arrival::Pod,
+                ship: None,
+                at: [Real(400.5), Real(50.0), Real(3.0)],
+                radius: Some(Real(2.0)),
+                facing: None,
+            }
+        );
+        assert_eq!(to_value(command).unwrap(), value);
+        // A ship, a zone and a facing may be named; the arrival is auto
+        // when absent; the point is not optional.
+        let full = json!({"drop_squad_at_point": {
+            "slot": 3, "class": "elite", "count": 4, "zone": 2, "weapon_tier": 1,
+            "ship": "pelican", "at": [1, 2, 3], "facing": 0.5,
+        }});
+        let Command::DropSquadAtPoint { zone: Some(2), arrival: Arrival::Auto, ship: Some(ShipKind::Pelican), .. } =
+            from_value(full).unwrap()
+        else {
+            panic!("a drop_squad_at_point");
+        };
+        let no_point = json!({"drop_squad_at_point": {"slot": 3, "class": "elite", "count": 4, "weapon_tier": 1}});
+        assert!(from_value::<Command>(no_point).is_err());
+        // The plain drop takes no point: `firefight.command` renames one
+        // that carries `at` first.
+        let plain = json!({"drop_squad": {"slot": 3, "class": "elite", "count": 4, "zone": 0, "weapon_tier": 1, "ship": "phantom", "at": [1, 2, 3]}});
+        assert!(from_value::<Command>(plain).is_err());
+    }
+
+    #[test]
     fn command_params_take_a_command_a_director_change_or_both() {
         let p: CommandParams =
             from_value(json!({"command": {"respawn": {"player": 0}}, "director": "hold"})).unwrap();
@@ -533,3 +737,45 @@ pub struct WavesTestReply {
 /// How many game ticks `forge.waves.test` waits for its answer: the
 /// runtime takes a start or a stop at its next tick boundary.
 pub const WAVES_TEST_WAIT_TICKS: u64 = 30;
+
+#[cfg(test)]
+mod kit_tests {
+    use super::*;
+    use serde_json::{from_value, json, to_value};
+
+    #[test]
+    fn a_kit_reports_its_ships_and_pods_and_an_older_answer_has_none() {
+        let kit = Kit {
+            kit: true,
+            ships: vec![KitShip { kind: ShipKind::Pelican, ready: false, zones_with_path: 0 }],
+            pods: KitPods { squad: 4, player: 8, falls: 5 },
+            ..Kit::default()
+        };
+        let v = to_value(&kit).unwrap();
+        assert_eq!(v["ships"], json!([{"kind": "pelican", "ready": false, "zones_with_path": 0}]));
+        assert_eq!(v["pods"], json!({"squad": 4, "player": 8, "falls": 5}));
+        assert_eq!(from_value::<Kit>(v).unwrap(), kit);
+        let old: Kit = from_value(json!({"kit": true, "characters": 1})).unwrap();
+        assert!(old.ships.is_empty());
+        assert_eq!(old.pods, KitPods::default());
+    }
+
+    #[test]
+    fn an_open_kit_says_so_and_gives_the_play_volume() {
+        let kit = Kit {
+            kit: true,
+            open: true,
+            volume: Some([[-32.0, -224.0, -32.0], [1312.0, 224.0, 160.0]]),
+            ..Kit::default()
+        };
+        let v = to_value(&kit).unwrap();
+        assert_eq!(v["open"], json!(true));
+        assert_eq!(v["zones"], json!([]));
+        assert_eq!(v["volume"], json!([[-32.0, -224.0, -32.0], [1312.0, 224.0, 160.0]]));
+        assert_eq!(from_value::<Kit>(v).unwrap(), kit);
+        // A kit with zones, and an answer with no box read.
+        let zoned: Kit = from_value(json!({"kit": true, "characters": 1})).unwrap();
+        assert!(!zoned.open);
+        assert!(to_value(&zoned).unwrap().get("volume").is_none());
+    }
+}

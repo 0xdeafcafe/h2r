@@ -32,7 +32,7 @@ const EXT: u32 = META + 0x2000;
 struct Temp(PathBuf);
 impl Temp {
     fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("h2-editor-data-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-data-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         Temp(dir)
@@ -214,4 +214,43 @@ fn redo_restores_the_grown_pair() {
     app.dispatch(Action::Redo);
     assert_eq!(app.tags.pair(weap_id(), PAIR), Some((20, EXT)));
     assert_eq!(app.tags.grown()[0].count, 20);
+}
+
+/// Where [`app_with_inner_data`] keeps the weapon's data bytes: inside
+/// the tag's own bytes, at +0x10.
+pub(crate) const INNER: u32 = WEAP + 0x10;
+
+/// The weapon with its `blob` data reference's six bytes inside the tag,
+/// so the Bytes lens can select them.
+pub(crate) fn app_with_inner_data(dir: &std::path::Path) -> App {
+    let mut b = map_at_end();
+    let pair = META_FILE + 0x1100 + 0x30;
+    put(&mut b, pair, PAYLOAD.len() as u32);
+    put(&mut b, pair + 4, INNER);
+    let at = META_FILE + 0x1100 + 0x10;
+    b[at..at + PAYLOAD.len()].copy_from_slice(&PAYLOAD);
+    app_with_registry(dir, b, registry()).0
+}
+
+/// `tag.bytes` of `blob#data` is the data's bytes, not the descriptor's;
+/// the map finds the bytes' node by the same path.
+#[test]
+fn hash_data_names_a_data_references_bytes() {
+    let t = Temp::new("hash-data");
+    let (app, _) = open(&t);
+    let q = byte_map::Query { path: "blob#data", ..Default::default() };
+    let r = byte_map::bytes_json(&app.tags, weap_id(), &q).unwrap();
+    assert_eq!((r["address"].as_u64(), r["size"].as_u64()), (Some(u64::from(DATA)), Some(6)));
+    assert_eq!(r["hex"], "010203040506");
+    let q = byte_map::Query { path: "blob", ..Default::default() };
+    let r = byte_map::bytes_json(&app.tags, weap_id(), &q).unwrap();
+    assert_eq!((r["address"].as_u64(), r["size"].as_u64()), (Some(u64::from(PAIR)), Some(8)), "the descriptor");
+    let m = byte_map::ByteMap::build(&app.tags, weap_id());
+    let data = m.by_field_path(&field_addr::FieldPath::new("blob#data")).unwrap();
+    assert_eq!((m.nodes[data].kind, m.nodes[data].address), (byte_map::NodeKind::Payload, DATA));
+    let field = m.by_path("blob").unwrap();
+    assert_eq!((m.data_pair(field), m.data_pair(data)), (Some(data), Some(field)));
+    assert_eq!(m.addr(data, field_addr::Region::Metadata).unwrap().path.as_str(), "blob#data");
+    let q = byte_map::Query { path: "speed#data", ..Default::default() };
+    assert!(byte_map::bytes_json(&app.tags, weap_id(), &q).is_err(), "no such field");
 }

@@ -128,8 +128,7 @@ pub fn set(app: &mut App, setup: Setup) -> Result<(), String> {
         // Refuse a missing or incompatible store before retiring the current game.
         let maps = app.session.maps_dir();
         let data = maps.parent().ok_or("No data root")?;
-        let disc = app.source().and_then(super::launch::source_disc)
-            .or_else(|| editor_core::default_disc(None))
+        let disc = app.play_disc()
             .ok_or("Open the game disc to choose another sandbox")?;
         let (level, _) = super::launch::document_level(&app.session, &disc, data)?
             .map_err(|why| format!("{document} needs Map native. {why}"))?;
@@ -146,41 +145,6 @@ pub fn set(app: &mut App, setup: Setup) -> Result<(), String> {
     app.pairing.prompt = None;
     app.pairing.requests.push(Request::SetupChanged(document));
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn patch_keeps_untouched_slots_and_can_restore_the_mode() {
-        let base = Setup::default()
-            .patch(&json!({"sandbox":"halo3", "loadout":{"grenades":"off"}}))
-            .unwrap();
-        let changed = base.clone().patch(&json!({"sandbox":"native"})).unwrap();
-        assert_eq!(changed.loadout, base.loadout);
-        assert_eq!(changed.sandbox, Sandbox::Native);
-        assert_eq!(
-            changed.patch(&json!({"sandbox":"native","loadout":null})).unwrap(),
-            Setup::default()
-        );
-        assert_eq!(
-            base.patch(&json!({"loadout":{"grenades":null}})).unwrap().loadout,
-            Loadout::default()
-        );
-    }
-
-    #[test]
-    fn invalid_choices_fail_before_an_edit() {
-        for bad in [
-            json!({"sandbox":"custom"}),
-            json!({"loadout":{"extra":"off"}}),
-            json!({"loadout":{"primary":"unknown"}}),
-            json!({"loadout":{"grenades":true}}),
-        ] {
-            assert!(Setup::default().patch(&bad).is_err());
-        }
-    }
 }
 
 impl super::Play {
@@ -227,5 +191,40 @@ impl super::Play {
         self.rest_tried = None;
         self.rest_due = None;
         app.pairing.start_failure = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn patch_keeps_untouched_slots_and_can_restore_the_mode() {
+        let base = Setup::default()
+            .patch(&json!({"sandbox":"halo3", "loadout":{"grenades":"off"}}))
+            .unwrap();
+        let changed = base.clone().patch(&json!({"sandbox":"native"})).unwrap();
+        assert_eq!(changed.loadout, base.loadout);
+        assert_eq!(changed.sandbox, Sandbox::Native);
+        assert_eq!(
+            changed.patch(&json!({"sandbox":"native","loadout":null})).unwrap(),
+            Setup::default()
+        );
+        assert_eq!(
+            base.patch(&json!({"loadout":{"grenades":null}})).unwrap().loadout,
+            Loadout::default()
+        );
+    }
+
+    #[test]
+    fn invalid_choices_fail_before_an_edit() {
+        for bad in [
+            json!({"sandbox":"custom"}),
+            json!({"loadout":{"extra":"off"}}),
+            json!({"loadout":{"primary":"unknown"}}),
+            json!({"loadout":{"grenades":true}}),
+        ] {
+            assert!(Setup::default().patch(&bad).is_err());
+        }
     }
 }

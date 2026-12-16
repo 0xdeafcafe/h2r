@@ -35,6 +35,7 @@ pub(super) fn viewport_tools(ui: &Ui, app: &App, viewport: &mut crate::viewport:
 }
 
 /// What the section keeps between frames.
+#[derive(Default)]
 pub struct ModelingPanel {
     /// The open map's targets (`World rev`, list), read when the section
     /// first opens on a map.
@@ -47,20 +48,6 @@ pub struct ModelingPanel {
     /// The model editor window (`ui::model_edit`), open while a model
     /// section is in edit mode.
     pub(super) model_edit: super::model_edit::ModelEditor,
-}
-
-impl Default for ModelingPanel {
-    fn default() -> Self {
-        ModelingPanel {
-            targets: None,
-            picked: 0,
-            model: None,
-            physics: physics::Panel::default(),
-            uv: Default::default(),
-            collision_source: None,
-            model_edit: Default::default(),
-        }
-    }
 }
 
 /// The section, under the inspector's fields.
@@ -80,7 +67,7 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
     let label = st.model.and_then(|id| app.tags.tag(id)).map_or("Level geometry", |tag| tag.name.as_str());
     ui.text("Geometry source");
     ui.same_line();
-    if let Some(_combo) = theme::combo(ui, "##geometry-source", &label, 160.0) {
+    if let Some(_combo) = theme::combo(ui, "##geometry-source", label, 160.0) {
         if crate::ui::controls::option_row(ui, "Level geometry", st.model.is_none()) {
             st.model = None;
             st.targets = None;
@@ -361,7 +348,7 @@ pub(crate) fn falloff_curve(falloff: Falloff, x: f32) -> f32 {
 fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
     theme::section_gap(ui);
     if kind != TargetKind::Cluster {
-        let _off = ui.begin_disabled_with_cond(true);
+        let _off = theme::off(ui, Some("Select a structure cluster to sculpt"));
         controls::toggle(ui, "Sculpt brush", "sculpt-on", &mut false);
         drop(_off);
         controls::note(ui, "Select a structure cluster to sculpt in the viewport.", None);

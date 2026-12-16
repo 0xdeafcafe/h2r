@@ -659,7 +659,7 @@ struct Clay {
 
 fn made_of(dir: &Path, bytes: &[u8], meta: &Value, clay: &Clay) -> Result<Made, GenError> {
     let (w, h, rgba) = bitmap_edit::decode_png(bytes)
-        .map_err(|e| GenError::NoImage(format!("the painting is not a PNG Studio reads: {e}")))?;
+        .map_err(|e| GenError::NoImage(format!("the painting is not a PNG ick reads: {e}")))?;
     Ok(Made {
         painting: dir.join("painting.png"),
         sha256: c::sha256_hex(bytes),
@@ -739,7 +739,7 @@ fn dispatch(
         }
         if let Some((why, kind)) = &stopped {
             release(&job);
-            let _ = tx.send(Event::NotSent(i, why.clone(), *kind));
+            let _ = tx.send(Event::NotSent(i, why.clone(), kind));
             continue;
         }
         if let Some((bytes, meta)) = cached(&job.dir) {

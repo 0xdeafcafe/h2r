@@ -205,6 +205,31 @@ fn validation_refuses_by_name() {
 }
 
 #[test]
+fn a_variant_or_rules_item_names_a_source_or_a_preset() {
+    fn preset(m: &mut Manifest, kind: Kind, source: Option<&str>, preset: &str) {
+        m.items[1].kind = kind;
+        m.items[1].source = source.map(str::to_string);
+        m.items[1].preset = Some(preset.into());
+    }
+    let mut ok = pogo();
+    preset(&mut ok, Kind::Variant, None, "slayer/Team Slayer");
+    assert_eq!(ok.validate(), Ok(()));
+    preset(&mut ok, Kind::Rules, None, "slayer/Team Slayer");
+    assert_eq!(ok.validate(), Ok(()));
+    for (kind, source, text) in [
+        (Kind::Sound, None, "slayer/SWAT"),
+        (Kind::Variant, Some("rules/swat.rules"), "slayer/SWAT"),
+        (Kind::Variant, None, "SWAT"),
+        (Kind::Variant, None, "Slayer/SWAT"),
+        (Kind::Variant, None, "slayer/ "),
+    ] {
+        let mut m = pogo();
+        preset(&mut m, kind, source, text);
+        assert_eq!(m.validate(), Err(ManifestError::BadPreset { index: 1, preset: text.into() }), "{text}");
+    }
+}
+
+#[test]
 fn a_package_never_holds_disc_bytes() {
     for (file, what) in [
         ("maps/lockout.map", "a cache map"),

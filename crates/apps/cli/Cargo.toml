@@ -30,6 +30,9 @@ map = { workspace = true, optional = true }
 xiso = { workspace = true, optional = true }
 # Halo 1 maps and disc (`h2 h1`, `h2 import halo1`).
 h1-map = { path = "../../games/h1-map", optional = true }
+campaign-evolved-map.workspace = true
+campaign-evolved-import.workspace = true
+campaign-evolved-tags.workspace = true
 # Halo 1 multiplayer levels converted (`h2 import halo1`).
 h1-convert = { path = "../../games/h1-convert", optional = true }
 # `h2 lighting split`: the solver's shadow mask uses the state tables (CPU only).
@@ -71,6 +74,9 @@ locate = { workspace = true, optional = true }
 emit = { workspace = true, optional = true }
 ir = { workspace = true, optional = true }
 anyhow.workspace = true
+# ick.app's icon: ick's mark rendered as PNGs for iconutil (src/studio_app.rs).
+app-icon = { path = "../app-icon" }
+png = { workspace = true }
 # The heap profiler behind the `dhat-heap` feature (docs/tools/perf/profiling.md).
 # Not optional, so the Buck rules always have it; unused without the feature.
 dhat = "0.3.3"
@@ -157,6 +163,9 @@ cmd-dev = { path = "../cmd-dev", default-features = false }
 # Import and conversion are desktop tools. The dedicated host consumes built content.
 cmd-import = { path = "../cmd-import", optional = true }
 ark-install = { path = "../ark-install", optional = true }
+# h2studio's tiny-skia (resvg) turns on bytemuck's aarch64_simd; h2 desktop
+# does too, for one shared feature set (docs/dev/build-speed.md, "One feature set").
+bytemuck = { version = "1", default-features = false, features = ["aarch64_simd"], optional = true }
 
 [dev-dependencies]
 tag-defs-data.workspace = true
@@ -178,11 +187,20 @@ libc = { workspace = true }
 # Enable runtime-detected ARM SHA instructions for full-image cache
 # validation. sha2-asm has no MSVC build; Windows uses the portable code.
 sha2 = { workspace = true, features = ["asm"], optional = true }
+# h2studio's `default` of rustix (tempfile's), for one shared feature set
+# (docs/dev/build-speed.md, "One feature set").
+rustix = { version = "1", optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6", optional = true }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSString"], optional = true }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSAlert", "NSResponder"], optional = true }
+# h2studio's AppKit features too (its panels, pasteboard and menu bar), so the
+# two builds resolve one feature set and share their compiles
+# (docs/dev/build-speed.md, "One feature set"; `cargo xtask features-match`).
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSString", "NSFileWrapper", "NSFormatter", "NSTextCheckingResult"], optional = true }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSAlert", "NSResponder", "block2", "NSButton", "NSControl", "NSOpenPanel", "NSPanel", "NSPasteboard", "NSPasteboardItem", "NSPopUpButton", "NSRunningApplication", "NSSavePanel", "NSTextField", "NSWindow", "objc2-core-graphics", "objc2-uniform-type-identifiers"], optional = true }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFBase"], optional = true }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["bitflags", "CGDirectDisplay", "CGEventTypes", "CGFont", "CGImage"], optional = true }
+objc2-uniform-type-identifiers = { version = "0.3", default-features = false, features = ["alloc", "std"], optional = true }
 
 [features]
 default = ["desktop"]
@@ -218,6 +236,8 @@ desktop = [
     "dep:h1-map",
     "dep:h1-convert",
     "dep:scenario-edit",
+    # h2studio's viewport preview: one feature set for both builds.
+    "scenario-edit/native-preview",
     "dep:starter-map",
     "dep:variants",
     "dep:firefight-kit",
@@ -244,6 +264,11 @@ desktop = [
     "dep:objc2",
     "dep:objc2-foundation",
     "dep:objc2-app-kit",
+    "dep:objc2-core-foundation",
+    "dep:objc2-core-graphics",
+    "dep:objc2-uniform-type-identifiers",
+    "dep:rustix",
+    "dep:bytemuck",
     "dep:debug-menu",
     "dep:lockstep",
     "dep:kernel",

@@ -156,7 +156,28 @@ pub fn cflags_for(arch: Arch) -> Result<Vec<String>, Error> {
             .map_err(|_| err(format!("H2_FLAT_STATS_OWNER={owner}: expected a hexadecimal guest owner address")))?;
         v.push(format!("-DH2_FLAT_STATS_OWNER=0x{pc:08x}u"));
     }
+    v.extend(ram_size_flag(lowering::fastmem::RAM_SIZE, FASTMEM_HEADER)?);
     Ok(pgo::for_arch(v, arch))
+}
+
+/// The fast-memory header (`c/h2fastmem.h`), for its own `H2_RAM_SIZE`.
+const FASTMEM_HEADER: &str = include_str!("../c/h2fastmem.h");
+
+/// `-DH2_RAM_SIZE=<ram>` when guest RAM (`lowering::fastmem::RAM_SIZE`,
+/// set by `map::arena::GROWTH`) is not the size `header` names, and none
+/// when it is: the generated code's RAM bound, dirty bitmap and store
+/// mirror stride then follow the arena's growth, and the flag puts the
+/// size in the build stamp, so a module built for another size is rebuilt
+/// rather than loaded. Objects built at the header's size keep their stamp.
+pub fn ram_size_flag(ram: u32, header: &str) -> Result<Option<String>, Error> {
+    const DEFINE: &str = "#define H2_RAM_SIZE UINT32_C(";
+    let named = header
+        .find(DEFINE)
+        .and_then(|at| header.get(at + DEFINE.len()..))
+        .and_then(|rest| rest.split(')').next())
+        .and_then(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok())
+        .ok_or_else(|| err("h2fastmem.h names no H2_RAM_SIZE"))?;
+    Ok((named != ram).then(|| format!("-DH2_RAM_SIZE=0x{ram:08x}u")))
 }
 
 /// [`cflags_for`] the host: what a test compiling generated C for this
@@ -1804,6 +1825,29 @@ mod tests {
             let mac = cflags_for(Arch::Arm64).unwrap();
             assert!(mac.iter().any(|f| f == "-O1") && !mac.iter().any(|f| f == "-O2"), "{mac:?}");
         }
+    }
+
+    #[test]
+    fn the_ram_size_flag_follows_the_arena_growth() {
+        let header = "#ifndef H2_RAM_SIZE\n#define H2_RAM_SIZE UINT32_C(0x06000000)\n#endif\n";
+        // At the header's size, no flag: objects keep their stamp.
+        assert_eq!(ram_size_flag(0x0600_0000, header).unwrap(), None);
+        // A raised growth (96 MiB, guest RAM 160 MiB) is passed, and so
+        // reaches the stamp.
+        assert_eq!(ram_size_flag(0x0a00_0000, header).unwrap().as_deref(), Some("-DH2_RAM_SIZE=0x0a000000u"));
+        assert!(ram_size_flag(0x0600_0000, "no define").is_err());
+        // The flags give the generated code the guest's RAM, whatever the
+        // header says.
+        let flags = cflags().unwrap();
+        let passed = flags.iter().find_map(|f| f.strip_prefix("-DH2_RAM_SIZE=0x")?.strip_suffix('u').map(str::to_owned));
+        let effective = match passed {
+            Some(hex) => u32::from_str_radix(&hex, 16).unwrap(),
+            None => {
+                assert_eq!(ram_size_flag(lowering::fastmem::RAM_SIZE, FASTMEM_HEADER).unwrap(), None);
+                lowering::fastmem::RAM_SIZE
+            }
+        };
+        assert_eq!(effective, lowering::fastmem::RAM_SIZE);
     }
 
     #[test]

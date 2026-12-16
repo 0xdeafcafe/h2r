@@ -534,11 +534,11 @@ pub async fn f25c050(cx: &mut AiCx<'_>, player: u32, actor: Handle) {
         return;
     }
     let Some(i) = crate::notices::f1c8180(cx, player) else { return };
-    let mut s = cx.ai.player_slots.slot(i);
+    let mut s = cx.ai.player_slot(i);
     s.set_near_object(parent);
     s.set_near_word(seat);
     s.set_near_timer(rate.wrapping_mul(5));
-    cx.ai.player_slots.set_slot(i, &s);
+    cx.ai.set_player_slot(i, &s);
 }
 
 /// `25c170`: the prop, prop reference and track arrays are made (`0xc4`, `0x3c` and `0x124` bytes;
@@ -1120,12 +1120,15 @@ pub fn sound_coarse(tags: &crate::tags::AiTags, a: i16, b: i16) -> u8 {
     }
     let s = tags.l2.bsp_sound(0x249ed0);
     let i = crate::tags_l2::pair_index(i32::from(a), i32::from(b), s.clusters);
-    let Some(table) = &s.coarse else {
-        panic!("sim-ai: perception (0x249ed0): the bsp has no coarse sound table, retail reads page 0");
-    };
-    match usize::try_from(i).ok().and_then(|i| table.get(i)) {
+    match s.coarse.as_ref().and_then(|t| usize::try_from(i).ok().and_then(|i| t.get(i))) {
         Some(&v) => v,
-        None => panic!("sim-ai: perception (0x249ed0): the pair index {i} is outside the coarse sound table"),
+        None => {
+            // A null table (page 0) or a pair past it: the byte at `[bsp+0xe8] + i`, as retail reads it.
+            crate::gap!((), "249ed0: a coarse sound pair outside the bsp's table, read from guest memory", 0x249ed0u32);
+            let mut b = [0u8];
+            crate::guest::guest_bytes(s.coarse_at.wrapping_add(i as u32), &mut b);
+            b[0]
+        }
     }
 }
 
@@ -1146,10 +1149,17 @@ pub fn sound_deafened(tags: &crate::tags::AiTags, a: i32, b: i32) -> bool {
         return sound_coarse(tags, a as i16, b as i16) >> 7 != 0;
     };
     let i = crate::tags_l2::pair_index(a, b, s.clusters);
-    match fine.bits.get((i >> 5) as usize) {
-        Some(w) if i >= 0 => w & (1u32 << (i & 31)) != 0,
-        _ => panic!("sim-ai: perception (0x249c20): the pair index {i} is outside the audibility bits"),
-    }
+    let word = match fine.bits.get((i >> 5) as usize) {
+        Some(&w) if i >= 0 => w,
+        _ => {
+            // `249c71`: `sar eax, 5; mov ecx, [ebx+eax*4]` reads whatever word the pair names.
+            crate::gap!((), "249c20: an audibility pair outside the bsp's bits, read from guest memory", 0x249c74u32);
+            let mut b = [0u8; 4];
+            crate::guest::guest_bytes(fine.bits_at.wrapping_add(((i >> 5) as u32).wrapping_mul(4)), &mut b);
+            u32::from_le_bytes(b)
+        }
+    };
+    word & (1u32 << (i & 31)) != 0
 }
 
 /// `249d60` (`eax` and `ecx` two clusters, `edx` the structure bsp; `xmm0`): the sound distance of
@@ -1173,7 +1183,13 @@ pub fn sound_distance(tags: &crate::tags::AiTags, a: i32, b: i32) -> f32 {
     let i = crate::tags_l2::pair_index(a, b, s.clusters);
     let byte = match usize::try_from(i).ok().and_then(|i| fine.distance.get(i)) {
         Some(&v) => v,
-        None => panic!("sim-ai: perception (0x249d60): the pair index {i} is outside the audibility distances"),
+        None => {
+            // The byte at `[element+0x28] + i`, as retail reads it.
+            crate::gap!((), "249d60: an audibility pair outside the bsp's distances, read from guest memory", 0x249d60u32);
+            let mut b = [0u8];
+            crate::guest::guest_bytes(fine.dist_at.wrapping_add(i as u32), &mut b);
+            b[0]
+        }
     };
     match byte {
         0 => 0.0,
@@ -1500,11 +1516,11 @@ pub async fn f25af70(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
         let r = l2::prop_ref(cx.ai, reference);
         (r.track(), r.prop(), r.object())
     };
-    let tb = (track != NONE).then_some(track);
-    let seen = match tb {
-        Some(t) => rd32(l2::track_block(l2::track(cx.ai, t)), 0xb0),
-        None => panic!("sim-ai: perception (0x25af70): the reference has no track, retail reads page 0"),
-    };
+    if track == NONE {
+        // `25afcd`: no track leaves the block pointer null, and every read through it is zero.
+        crate::gap!((), "25af70: a reference with no track reads its block through a null", 0x25afe2u32);
+    }
+    let seen = rd32(l2::track_block_or_null(cx.ai, track), 0xb0);
     let diff = cx.tick.tick.wrapping_sub(seen) as i32;
     if !(diff as f32 * cx.tick.dt > f32::from_bits(0x4000_0000)) {
         return;
@@ -1516,7 +1532,7 @@ pub async fn f25af70(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
     if reference != target {
         return;
     }
-    let b39 = rd8(l2::track_block(l2::track(cx.ai, track)), 0x39) as i8;
+    let b39 = rd8(l2::track_block_or_null(cx.ai, track), 0x39) as i8;
     if crate::behaviour::table::f1a6fe0(cx, actor, 0x2b) != 0xffff {
         if b39 > 2 {
             return;
@@ -1535,7 +1551,7 @@ pub async fn f25af70(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
         return;
     }
     let (b69, w70) = {
-        let b = l2::track_block(l2::track(cx.ai, track));
+        let b = l2::track_block_or_null(cx.ai, track);
         (rd8(b, 0x69), rd16(b, 0x70))
     };
     if b69 != 0 {

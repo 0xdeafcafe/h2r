@@ -1,6 +1,7 @@
 //! `e24f0` ([`sim_objects::biped::movement_step`]) against the lifted body
 //! on one memory (`crate::lifted_diff`; needs `H2_XBE`, else each test
-//! passes without running). `ddfb0`, `dd300`, `e0dc0` and `e4050` run in the lifted body.
+//! passes without running). `ddfb0`, `dd300`, `e0dc0` and `e4050` run in the lifted body;
+//! `e2e90` and `e0c70` run there too, and as kernels on the typed side.
 //! Other callees are stubs. The test compares the body, the
 //! out block, the record and the frame's locals and each
 //! callee's registers and stack arguments. A seed fills the body, the
@@ -13,6 +14,7 @@ use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, Ret};
 use guest_layout::entry::Regs;
 use guest_layout::points;
+use sim_objects::biped::movement_callees::addr as mc;
 use sim_objects::biped::movement_step::{self, FRAME_BYTES, addr as a};
 
 use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_masked, fill, put, putf};
@@ -87,6 +89,9 @@ fn check(seed: u32, state: u8) -> bool {
     put(&mut w, UNIT_TABLE + 0x44, UNITS);
     put(&mut w, UNITS + UNIT_INDEX * 160 + 4, rng.pick(&[0, 0x800, 1 << 18]));
     put(&mut w, UNITS + UNIT_INDEX * 160 + 0x70, CELLS);
+    // The unit's current record for `e0c70`.
+    w.push((UNITS + UNIT_INDEX * 160 + 0x18, vec![rng.pick(&[0, 1, 0x80]) as u8]));
+    put(&mut w, UNITS + UNIT_INDEX * 160 + 0x74, rng.pick(&[2, 0]));
     w.push((CELLS + 0x44, vec![rng.pick(&[0, 1]) as u8]));
     put(&mut w, 0x0046_87a4, rng.pick(&[0, VEC]));
     // The game mode record.
@@ -154,7 +159,7 @@ fn check(seed: u32, state: u8) -> bool {
         Stub { edx_low: true, ..Stub::new(a::SETTLE, 1, 4, 0) },
         Stub::new(a::PHYSICS, 2, 8, 0),
         Stub::new(a::MOVE_VECTORS, 1, 4, 0),
-        Stub::new(a::STATE_RECORD, 3, 12, 0),
+        Stub::new(mc::BLOCK_HAS, 0, 0, rng.pick(&[0, 1])),
         Stub::new(a::BLOCK_VECTOR, 3, 12, 0),
         Stub { effect: Some((t + 0x24, rng.pick(&[0xffff_0001, 0x0001_0002]))), ..Stub::new(a::ANIMATION_FIND, 2, 8, 0) },
         Stub::new(a::ANIMATION_START, 1, 4, 0),
@@ -164,7 +169,7 @@ fn check(seed: u32, state: u8) -> bool {
         Stub::new(a::PART_APPLY, 2, 8, 0),
         Stub::new(a::STATE4_FINISH, 0, 0, 0),
         Stub::new(a::STATE_TIMER, 0, 0, 0),
-        Stub::new(a::CROUCH_WALK, 0, 0, 0),
+        Stub::new(mc::WALK, 6, 0x18, rng.pick(&[0, 1])),
         Stub::new(a::REQUEST, 2, 8, 0),
         Stub { xmm0: rng.pick(&[0, 0.5f32.to_bits(), 1.0f32.to_bits()]), ..Stub::new(a::CROUCH_RATE, 0, 0, 0) },
         Stub::new(a::POSE_CHECK, 1, 4, 0),

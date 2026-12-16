@@ -52,7 +52,7 @@ fn in_game_reloads_the_script_on_studios_paired_game() {
 fn a_map_studio_writes_is_rescanned_by_the_paired_game() {
     let (_temp, game, mut app, mut play) = paired("maps-rescan", "example", SessionKind::Local);
     assert!(game.calls(agent_proto::method::MAPS_RESCAN).is_empty(), "nothing written yet");
-    // File > New map, a block-out build or a package saved again set it.
+    // File > New scenario, a block-out build or a package saved again set it.
     app.game_maps_stale = true;
     until(&mut play, &mut app, "maps.rescan", |_, _| {
         !game.calls(agent_proto::method::MAPS_RESCAN).is_empty()
@@ -706,6 +706,8 @@ fn pairing_accepts_the_cache_identity_of_a_renamed_document() {
     let (_t, game, mut app, mut play) = paired("cache-name", "fixture", SessionKind::Local);
     assert_eq!(app.loaded_map(), Some("example"));
     assert_eq!(play.map_match(&app), MapMatch::Same);
+    assert_eq!(app.game_at(), crate::app::world::GameAt::Here);
+    assert_eq!(crate::app::places::here_map(&app).as_deref(), Some("example"));
     until(&mut play, &mut app, "sample for the cache name", |p, a| {
         p.edit_refusal(a).is_none()
             && a.pairing.shown.as_ref().is_some_and(|s| a.pairing.matches_sample(a, s))
@@ -1089,7 +1091,7 @@ fn a_running_game_is_offered_with_its_map_and_pairs_on_request() {
     assert_eq!(n.matches, MapMatch::Same);
     assert!(n.text.contains("example"), "{}", n.text);
     assert_eq!(n.socket, Some(game.path.clone()));
-    assert_eq!(play.link_view(&app).text, "Engine running");
+    assert_eq!(play.link_view(&app).text, "Engine found \u{b7} unpaired");
     // Discovery never connects on its own: it waits for the button.
     assert_eq!(play.conn, Conn::Off);
     play.request(Request::Pair(Endpoint::Unix(game.path.clone())));
@@ -1403,6 +1405,34 @@ fn discovery_prefers_the_child_then_the_unique_matching_map() {
     until(&mut play, &mut app, "connect by hand", |p, _| p.is_paired());
     play.disconnect(&mut app);
     assert!(app.pairing.resolver.current().is_none());
+}
+
+/// The link's timeout rule (`play::link_watch`): a reconnect whose new link
+/// answers is waiting, not lost, however long the game stays busy; only an
+/// answer-less stretch of `GIVE_UP` gives it up.
+#[test]
+fn a_reconnect_that_answers_waits_past_the_give_up_limit() {
+    let (_t, game, mut app, mut play) = paired("link-waits", "example", SessionKind::Local);
+    play.finder = finder_for(&[&game]);
+    until(&mut play, &mut app, "listed game", |p, _| !p.finder.running().is_empty());
+    play.on_event(&mut app, Event::Lost("no answer in 10s".into()));
+    let t0 = Instant::now();
+    assert_eq!(play.link_view(&app).state.name(), "reconnecting");
+    // The new link connects: the game answers, and stays busy loading.
+    play.on_event(&mut app, Event::Connected);
+    let view = play.link_view(&app);
+    assert_eq!(view.state.name(), "waiting");
+    assert_eq!(view.text, "Waiting for the game…");
+    assert_eq!(play.recovery(&app).name(), "waiting");
+    assert_eq!(app.pairing.live_link.waits, 1);
+    // It answers 40 s in: still waited for 5 s later, past the old limit.
+    app.pairing.live_link.answered = Some(t0 + Duration::from_secs(40));
+    play.reconnect(&mut app, t0 + Duration::from_secs(45));
+    assert!(matches!(play.conn, Conn::Reconnecting { .. }), "given up while answering");
+    // Then nothing for GIVE_UP: given up.
+    play.reconnect(&mut app, t0 + Duration::from_secs(40) + super::link_watch::GIVE_UP);
+    assert!(matches!(play.conn, Conn::Lost(_)));
+    assert_eq!(app.pairing.live_link.given_up, 1);
 }
 
 #[test]
@@ -1890,7 +1920,7 @@ fn a_capture_draws_the_lent_link_and_leaves_its_game_alone() {
     api.lend(&mut play);
     let mut skipped = false;
     for n in 0..2 {
-        let out = t.0.join(&format!("capture-{n}.png"));
+        let out = t.0.join(format!("capture-{n}.png"));
         let params = json!({"size": [800, 600], "out": out.display().to_string()});
         match api.call(&mut app, m::SHELL_CAPTURE, params) {
             Ok(_) => {}
@@ -1995,7 +2025,7 @@ fn stop_returns_the_world_to_the_map() {
     play.request(Request::Stop);
     play.update(&mut app);
     assert_eq!(app.frame.world.asked, Source::Game, "the World stays the game's picture");
-    assert!(!app.pairing.input.captured(), "the input goes back to Studio");
+    assert!(!app.pairing.input.captured(), "the input goes back to ick");
 }
 
 /// Run mission and Start round start Studio's own game: with a game someone
@@ -2007,10 +2037,10 @@ fn run_mission_never_attaches_to_a_strangers_game() {
     let kept = app.pairing.resolver.current().cloned();
     play.request(Request::StartOwn);
     play.update(&mut app);
-    assert!(play.child.is_none(), "no game of Studio's was started");
+    assert!(play.child.is_none(), "no game of ick's was started");
     assert_eq!(play.endpoint(), Some(&stranger));
     assert_eq!(app.pairing.resolver.current(), kept.as_ref());
-    assert!(app.pairing.resolver.may_stop().is_err(), "Studio may not end a game it did not start");
+    assert!(app.pairing.resolver.may_stop().is_err(), "ick may not end a game it did not start");
 }
 
 /// The owner's report: the console filled with `game: input` every 50 ms
@@ -2029,4 +2059,117 @@ fn per_event_controls_make_no_console_line() {
     });
     let said: Vec<String> = app.log()[lines..].iter().map(|l| l.status.text().to_string()).collect();
     assert!(!said.iter().any(|l| l.starts_with("game: ") && l != "game: step"), "{said:?}");
+}
+
+/// An edit the game takes only at a load (here a weapon removed and one added, on a game
+/// without `world.placement.edit`) reloads the own game's level: the World
+/// says what changed while it reloads, and the editor camera is placed in
+/// the reloaded level again before the World shows it, so the view does
+/// not jump to the game's spawn (docs/apps/studio/game-view.md, "No
+/// loading screens", "The World's loading and recovery screen").
+#[test]
+fn a_reload_names_its_edit_and_comes_back_at_the_editor_camera() {
+    let t = Temp::new("reload-eye");
+    let mut app = editor(&t);
+    let mut play = Play::new();
+    let game = super::testing::fake::own_at_rest(&mut play, &mut app, "reload-eye");
+    let views = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = std::sync::Arc::clone(&views);
+    game.agent.add_method("render.view", agent::Access::Act, move |params| {
+        if params.get("reset").is_none() {
+            seen.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(json!({}))
+    });
+    assert!(play.places_view(&app), "at rest Studio places the view");
+    // A new slot order at the same count: the play copy saves without
+    // growing the fixture.
+    let kind = BlockKind::Weapons;
+    app.session.remove_entry(kind, 0).unwrap();
+    app.session.add_entry(kind, None).unwrap();
+    until(&mut play, &mut app, "the level reload", |_, _| {
+        !game.calls(agent_proto::sim::method::MAP_RELOAD).is_empty()
+    });
+    assert_eq!(
+        play.reload_why.as_ref().map(|(what, _)| what.as_str()),
+        Some("weapons placements"),
+        "the World's card names the edit"
+    );
+    let before = views.load(Ordering::Relaxed);
+    until(&mut play, &mut app, "the reloaded level with the editor's eye", |p, _| {
+        p.reload_copy.is_none() && !p.world_cut.waiting() && !p.world_cut.wants_eye()
+    });
+    assert!(views.load(Ordering::Relaxed) > before, "render.view placed again after the reload");
+    assert_eq!(game.calls(agent_proto::sim::method::MAP_RELOAD).len(), 1);
+}
+
+/// The own game, paired, whose link then breaks with `Broken pipe`, its
+/// process `child` and its log reading `log`.
+fn own_game_lost(tag: &str, child: std::process::Child, log: &str) -> (Temp, Game, App, Play) {
+    let (t, game, mut app, mut play) = paired(tag, "example", SessionKind::Local);
+    let path = t.0.join("play-1.log");
+    std::fs::write(&path, log).unwrap();
+    play.log_path = Some(path);
+    play.child = Some(child.into());
+    play.child_endpoint = Some(Endpoint::Unix(game.path.clone()));
+    play.own_game = Some(("example".into(), true));
+    play.finder = finder_for(&[&game]);
+    play.on_event(&mut app, Event::Lost("Broken pipe (os error 32)".into()));
+    (t, game, app, play)
+}
+
+/// A broken pipe whose game has exited is the exit, at once: its status,
+/// the log's last lines and the log's path, never "still running" with a
+/// reconnect.
+#[test]
+fn a_broken_pipe_from_a_game_that_exited_shows_the_exit_not_a_reconnect() {
+    let mut child = std::process::Command::new("/bin/sh").args(["-c", "exit 101"]).spawn().unwrap();
+    // Reaped here; `try_wait` answers the kept status.
+    child.wait().unwrap();
+    let log = "play: starting coagulation\nthread 'main' panicked at src/agent.rs:9: boom\n";
+    let (_t, _game, mut app, play) = own_game_lost("lost-exited", child, log);
+    assert!(play.child.is_none(), "the exit was taken in");
+    let exited = app.pairing.exited.clone().expect("the exit is kept");
+    assert_eq!(exited.code, Some(101));
+    assert!(exited.why.contains("panicked at src/agent.rs:9"), "{}", exited.why);
+    assert!(exited.log.as_ref().is_some_and(|l| l.ends_with("play-1.log")));
+    assert!(!matches!(play.conn, Conn::Reconnecting { .. }), "not a link to reconnect");
+    play.publish(&mut app);
+    let recovery = play.recovery(&app);
+    assert!(
+        matches!(recovery, recovery::Recovery::Restarting { .. } | recovery::Recovery::Crashed(_)),
+        "{recovery:?}"
+    );
+}
+
+/// A game that stopped inside the window it keeps open runs on as a
+/// process and answers nothing: the broken pipe is its stop, read from its
+/// log. Studio ends the process and shows the stop as an exit.
+#[test]
+fn a_broken_pipe_from_a_game_stopped_inside_its_window_is_an_exit() {
+    let child = std::process::Command::new("/bin/sh").args(["-c", "read line"]).stdin(std::process::Stdio::piped()).spawn().unwrap();
+    let pid = child.id();
+    let log = "play: starting coagulation\napp: guest thread exited: Panicked(\"index out of bounds\")\n";
+    let (_t, _game, app, play) = own_game_lost("lost-guest-stopped", child, log);
+    assert!(play.child.is_none(), "the process is ended");
+    let exited = app.pairing.exited.clone().expect("the stop is kept as an exit");
+    assert_eq!(exited.pid, Some(pid));
+    assert!(exited.why.contains("stopped inside its window"), "{}", exited.why);
+    assert!(exited.why.contains("index out of bounds"), "{}", exited.why);
+    assert!(exited.tail.iter().any(|l| l.contains("guest thread exited")));
+    assert!(!matches!(play.conn, Conn::Reconnecting { .. }));
+}
+
+/// A broken pipe from a game that still runs is a reconnect.
+#[test]
+fn a_broken_pipe_from_a_running_game_reconnects() {
+    let child = std::process::Command::new("/bin/sh").args(["-c", "read line"]).stdin(std::process::Stdio::piped()).spawn().unwrap();
+    let (_t, _game, app, mut play) = own_game_lost("lost-running", child, "play: starting coagulation\n");
+    assert!(matches!(play.conn, Conn::Reconnecting { .. }), "{:?}", play.conn);
+    assert!(app.pairing.exited.is_none());
+    assert!(play.child.is_some());
+    if let Some(mut c) = play.child.take() {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
 }

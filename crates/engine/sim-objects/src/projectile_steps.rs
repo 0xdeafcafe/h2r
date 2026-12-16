@@ -14,17 +14,20 @@
 //! | [`ProjectileStep::follow`] | each tick of a held projectile | the position, carried with the object it stuck to |
 //! | [`ProjectileStep::settle`] | each tick of a held projectile | the nose and roll of the stuck projectile |
 //!
-//! The engine names no game: a step says which [`MovementModel`] key it
-//! serves and claims a definition by its format (rule 5, by content).
+//! The engine names no game: a step is registered under its
+//! [`MovementModel`] word, Halo 2's projectile update is the native entry
+//! ([`crate::native`]), and a projectile routes through the shared router
+//! ([`crate::bridge`], `projectile.flight`) by the match's model and its
+//! definition's model word ([`step_for`]).
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use sim_tags::formats::TagFormat;
 use sim_tags::generated::Proj;
 use sim_world::Store;
 
+use crate::bridge::{self, Capability, Entry, Global, Registry};
 use crate::movement::MovementModel;
-pub use crate::weapon_steps::{Route, Unported};
+pub use crate::weapon_steps::Unported;
 
 /// A velocity, position or direction.
 pub type Vec3 = [f32; 3];
@@ -151,10 +154,10 @@ impl ProjectileStepHost for NoHost {
     }
 }
 
-/// A game's projectile behaviour for the definitions it claims.
+/// A game's projectile behaviour for the definitions that carry its data.
 pub trait ProjectileStep: Send + Sync {
+    /// The model word the step is registered under.
     fn model(&self) -> MovementModel;
-    fn claims(&self, format: TagFormat) -> bool;
     /// Drag in flight; `None` when the definition has none.
     fn drag(&self, definition: u32, flight: &Flight, host: &mut dyn ProjectileStepHost)
     -> Result<Option<Drag>, Unported>;
@@ -195,52 +198,39 @@ pub trait ProjectileStep: Send + Sync {
     }
 }
 
-/// The registered steps, one per model key.
-#[derive(Clone, Default)]
-pub struct ProjectileSteps(Vec<Arc<dyn ProjectileStep>>);
+/// The registered entries, one per model word.
+pub type ProjectileSteps = Registry<dyn ProjectileStep>;
 
-impl ProjectileSteps {
-    /// Registers `step`, replacing an earlier step for the same model.
+impl Registry<dyn ProjectileStep> {
+    /// Registers `step` under its model word, replacing an earlier entry.
     pub fn register(&mut self, step: Arc<dyn ProjectileStep>) {
-        self.0.retain(|s| s.model() != step.model());
-        self.0.push(step);
-    }
-
-    pub fn for_model(&self, model: MovementModel) -> Option<&dyn ProjectileStep> {
-        self.0.iter().find(|s| s.model() == model).map(|s| &**s)
-    }
-
-    pub fn claims_any(&self, format: TagFormat) -> bool {
-        self.0.iter().any(|s| s.claims(format))
-    }
-
-    /// What a projectile in `format` runs under `model`: the data and the
-    /// model must both be the game's; otherwise Halo 2's (a gap when the
-    /// data is the game's and the model is not).
-    pub fn route(&self, model: MovementModel, format: TagFormat) -> Route {
-        if !self.claims_any(format) {
-            return Route::Halo2;
-        }
-        match self.for_model(model) {
-            Some(s) if s.claims(format) => Route::Registered(model),
-            _ => Route::Gap(model),
-        }
+        self.insert(step.model(), Entry::Step(step));
     }
 }
 
-static REGISTERED: Mutex<Option<Arc<ProjectileSteps>>> = Mutex::new(None);
+/// The step a projectile of `definition` (its full datum) takes under the
+/// match's `model`: the data and the model must both be the game's;
+/// otherwise Halo 2's update (native, or a named gap).
+pub fn step_for(steps: &ProjectileSteps, model: MovementModel, definition: u32) -> Option<(MovementModel, &dyn ProjectileStep)> {
+    bridge::step_of(steps, Capability::Projectiles, model, definition)
+}
 
-/// The process's registry, filled at startup ([`register`]).
+static REGISTERED: Global<dyn ProjectileStep> = Global::new();
+
+/// The process's registry, filled at startup ([`register`], [`register_entry`]).
 pub fn registered() -> Arc<ProjectileSteps> {
-    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+    REGISTERED.get()
 }
 
 /// Registers `step` in the process's registry.
 pub fn register(step: Arc<dyn ProjectileStep>) {
-    let mut g = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut steps = g.as_deref().cloned().unwrap_or_default();
-    steps.register(step);
-    *g = Some(Arc::new(steps));
+    REGISTERED.insert(step.model(), Entry::Step(step));
+}
+
+/// Registers `model`'s entry other than a step ([`Entry::Native`]: the
+/// engine's projectile update; [`Entry::Host`]: the native entry's).
+pub fn register_entry(model: MovementModel, entry: Entry<dyn ProjectileStep>) {
+    REGISTERED.insert(model, entry);
 }
 
 /// A step's answer: the value when it ran; an unported step logs its gap and
@@ -265,9 +255,6 @@ mod tests {
         fn model(&self) -> MovementModel {
             MovementModel::Halo3
         }
-        fn claims(&self, format: TagFormat) -> bool {
-            format == TagFormat::Halo3
-        }
         fn drag(&self, _: u32, _: &Flight, _: &mut dyn ProjectileStepHost) -> Result<Option<Drag>, Unported> {
             Err("fake")
         }
@@ -287,18 +274,27 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_registry_is_halo_2() {
-        let steps = ProjectileSteps::default();
-        assert_eq!(steps.route(MovementModel::Halo3, TagFormat::Halo3), Route::Halo2);
+    fn projectiles_route_by_the_shared_table() {
+        bridge::check_table::<dyn ProjectileStep>(Capability::Projectiles, || Arc::new(Fake));
     }
 
     #[test]
-    fn a_claimed_format_needs_the_model_that_enables_it() {
+    fn a_projectiles_data_needs_the_model_that_enables_it() {
+        use MovementModel::{Halo1, Halo2, Halo3};
         let mut steps = ProjectileSteps::default();
+        steps.insert(Halo2, Entry::Native);
+        steps.insert(Halo1, Entry::Host);
         steps.register(Arc::new(Fake));
-        assert_eq!(steps.route(MovementModel::Halo3, TagFormat::Halo3), Route::Registered(MovementModel::Halo3));
-        assert_eq!(steps.route(MovementModel::Halo2, TagFormat::Halo3), Route::Gap(MovementModel::Halo2));
-        assert_eq!(steps.route(MovementModel::Halo3, TagFormat::Halo2), Route::Halo2);
+        let route = |want, data| match steps.route(want, data) {
+            bridge::Route::Step(m, _) => format!("step {m}"),
+            other => format!("{other:?}"),
+        };
+        assert_eq!(route(Halo3, Halo3), "step halo3");
+        assert_eq!(route(Halo2, Halo2), "Native(halo2)");
+        assert_eq!(route(Halo1, Halo1), "Native(halo2)", "Halo 1's projectiles take Halo 2's update");
+        assert_eq!(route(Halo2, Halo1), "Native(halo2)");
+        assert!(route(Halo2, Halo3).starts_with("Gap"), "Halo 3's data under Halo 2's match");
+        assert!(route(Halo3, Halo2).starts_with("Gap"), "Halo 2's data under Halo 3's match");
     }
 
     #[test]
@@ -306,8 +302,8 @@ mod tests {
         let mut steps = ProjectileSteps::default();
         steps.register(Arc::new(Fake));
         steps.register(Arc::new(Fake));
-        assert_eq!(steps.0.len(), 1);
+        assert_eq!(steps.steps().count(), 1);
         let flight = Flight { handle: 1, velocity: [0.0; 3], forward: [1.0, 0.0, 0.0], time: 0.1, ticks: 0 };
-        assert_eq!(steps.for_model(MovementModel::Halo3).unwrap().drag(1, &flight, &mut NoHost), Err("fake"));
+        assert_eq!(steps.step(MovementModel::Halo3).unwrap().drag(1, &flight, &mut NoHost), Err("fake"));
     }
 }

@@ -6,7 +6,11 @@
 //!   "Properties"): a readable header, then every field in one aligned
 //!   column, the same for every kind.
 //! - A trigger volume, a collision surface and a pathfinding pick are read
-//!   here.
+//!   here, each on the data-view kit: a page header with **Frame**, folds
+//!   of fact rows, and a volume's box as the Properties panel's bars. A
+//!   surface or bot polygon with something wrong says what, why and where,
+//!   with **Frame it** (docs/apps/studio/editor-scenario.md, "Geometry
+//!   picks").
 //! - The referenced tag chain follows, with its fields.
 //! - While the viewport has picked the sky, the clouds or the sun, their
 //!   panels (`sky.rs`) take the inspector's place.
@@ -19,7 +23,7 @@ mod area;
 mod placement;
 mod sky;
 
-use crate::ui::controls;
+use crate::ui::controls::{self, HeadAction, PageHead, WriteChip};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
@@ -39,7 +43,7 @@ use crate::play::pair::Request;
 use crate::play::{Apply, LinkTone};
 use crate::app::panel_state::Panel;
 use crate::ui::states;
-use crate::theme::{self, icon};
+use crate::theme::{self, ButtonKind, icon};
 
 /// Text typed into the searchable combos.
 #[derive(Default)]
@@ -131,6 +135,12 @@ fn tag_scope<'a>(access: &Access, elsewhere: Option<&'a str>) -> TagScope<'a> {
     }
 }
 
+/// An issue's mark for a row drawn by hand (the Outliner's tree): the
+/// words after its title and the title's ink.
+pub(super) fn issue_mark(issue: Option<&Issue>) -> Option<(&'static str, [f32; 4])> {
+    issue.and_then(|i| field_mark(i.kind)).map(|(tone, mark)| (mark, theme::link_colour(tone)))
+}
+
 pub(super) fn marked_row<T>(
     ui: &Ui,
     label: String,
@@ -180,90 +190,194 @@ pub(super) fn tag_field_marks<'a>(
     }
 }
 
-/// The selected trigger volume: its frame, size and what names it, read
-/// only.
-fn volume(ui: &Ui, fonts: &theme::Fonts, app: &mut App, index: usize) {
+/// A finding on the selected geometry: what is wrong, why it matters,
+/// where it is, and the one step that goes there (**Frame it**, which
+/// puts the selection in view). `warn` is a problem, in amber; else it is
+/// worth knowing, in blue.
+#[derive(Clone, Debug, PartialEq)]
+struct Notice {
+    warn: bool,
+    what: String,
+    why: String,
+    at: String,
+}
+
+/// Ring points farther than this from their surface's plane are
+/// reported, as Map Review's geometry check reports them
+/// (`app/map_review/geometry.rs`).
+const OFF_PLANE: f32 = 0.05;
+/// A surface with less area than this blocks nothing.
+const MIN_AREA: f32 = 1e-6;
+
+fn vector(p: [f32; 3]) -> String {
+    format!("{:.2}, {:.2}, {:.2}", p[0], p[1], p[2])
+}
+
+/// What is worth saying of a collision surface, worst first: corners
+/// that are not numbers, too few corners, no area, corners off the plane,
+/// and collision with nothing drawn over it.
+fn surface_notices(s: &scenario_edit::collision_view::CollisionSurface) -> Vec<Notice> {
+    use scenario_edit::collision_view::SurfaceClass;
+    let name = crate::viewport::surface_label(s);
+    let finite = s.plane.iter().chain(s.ring.iter().flatten()).all(|x| x.is_finite());
+    if !finite {
+        return vec![Notice {
+            warn: true,
+            what: "Its plane or corners are not numbers".into(),
+            why: "Nothing collides with it, so players and shots pass through here. Rebuilding the BSP's \
+                  collision from its geometry replaces it."
+                .into(),
+            at: name,
+        }];
+    }
+    let at = format!("{name}, centred at {}", vector(s.center()));
+    if s.ring.len() < 3 {
+        let n = s.ring.len();
+        return vec![Notice {
+            warn: true,
+            what: format!("Only {n} corner{}", if n == 1 { "" } else { "s" }),
+            why: "A surface needs three corners to block anything, so this one is a gap in the collision.".into(),
+            at,
+        }];
+    }
+    let mut out = Vec::new();
+    let n = s.normal();
+    let off = s.ring.iter().map(|p| (n[0] * p[0] + n[1] * p[1] + n[2] * p[2] - s.plane[3]).abs()).fold(0.0, f32::max);
+    if s.area() < MIN_AREA {
+        out.push(Notice {
+            warn: true,
+            what: "It has no area".into(),
+            why: "Its corners lie on one line, so it blocks nothing. Retail maps hold a few; it matters only \
+                  where a player falls through."
+                .into(),
+            at: at.clone(),
+        });
+    } else if off > OFF_PLANE {
+        out.push(Notice {
+            warn: true,
+            what: format!("Corners up to {off:.2} wu off its plane"),
+            why: "The game collides with the plane, not the corners, so a player can stand above or sink into \
+                  what is drawn here."
+                .into(),
+            at: at.clone(),
+        });
+    }
+    if matches!(s.class, SurfaceClass::CollisionOnly) {
+        out.push(Notice {
+            warn: false,
+            what: "Collision with nothing drawn over it".into(),
+            why: "Players and shots stop at a surface they cannot see. Maps use these as invisible walls; \
+                  anywhere else it marks a hole in the drawn geometry."
+                .into(),
+            at,
+        });
+    }
+    out
+}
+
+/// The notices, each its glyph and what in its tone, then why and where
+/// in dim, wrapped to the panel, then **Frame it**. Whether one was
+/// pressed.
+fn draw_notices(ui: &Ui, list: &[Notice]) -> bool {
+    let mut frame = false;
+    for (i, n) in list.iter().enumerate() {
+        let (glyph, tone) = if n.warn { (icon::ALERT_TRIANGLE, theme::WARN) } else { (icon::INFO, theme::INFO) };
+        controls::note(ui, &format!("{glyph}  {}", n.what), Some(tone));
+        controls::note(ui, &n.why, None);
+        controls::note(ui, &n.at, Some(theme::FAINT));
+        frame |= controls::ghost(ui, "Frame it", &format!("geometry-notice-{i}"));
+        ui.set_item_tooltip("Put it in the middle of the World (F)");
+        ui.spacing();
+    }
+    frame
+}
+
+/// Facts in one label column, each value wrapped in it: `(label, unit,
+/// value)`.
+fn fact_rows(ui: &Ui, rows: &[(&str, &str, String)]) {
+    let labels: Vec<(&str, &str)> = rows.iter().map(|(l, u, _)| (*l, *u)).collect();
+    let column = controls::section_column(ui, &labels);
+    for (label, unit, value) in rows {
+        controls::fact_row(ui, label, unit, value, column, None);
+    }
+}
+
+/// Why a collision surface or a navigation pick cannot be edited here.
+const PICK_READ_ONLY: &str = "Read from the map's BSP. Edit collision through the BSP's geometry tools.";
+
+/// The selected trigger volume: a header with **Frame** and **Delete**,
+/// its box as X, Y, Z bars, its frame read only, and what uses it.
+fn volume(ui: &Ui, app: &mut App, index: usize) {
     use scenario_edit::volumes::{Holder, VolumeKind};
     let Some(volumes) = app.session.volumes() else {
         return;
     };
     let v = volumes.triggers[index].clone();
-    let f = ui.push_font(fonts.title);
-    ui.text(format!("{}  {}", icon::BOX, volumes.label(index)));
-    f.pop();
+    let title = volumes.label(index);
     let kinds: Vec<&str> = volumes
         .kinds(index)
         .into_iter()
         .map(|k| scenario_edit::layers::LayerId::Volume(k).label())
         .collect();
-    ui.text_disabled(format!("Trigger volume #{index}   {}", kinds.join(", ")));
     let holders = volumes.holders(index);
+    let refusal = app.session.volume_remove_refusal(VolumeKind::Trigger, index);
+    let locked = app.session.scenario().and_then(|s| s.volume_refusal(VolumeKind::Trigger));
+    let path = if kinds.is_empty() { format!("#{index}") } else { format!("#{index} \u{b7} {}", kinds.join(", ")) };
+    let unplaced = "Its frame follows a placed object, which only a running game places";
+    let buttons = [
+        HeadAction { text: "Frame", id: "volume-frame", kind: ButtonKind::Secondary, off: (!v.in_world()).then_some(unplaced) },
+        HeadAction { text: "Delete", id: "volume-delete", kind: ButtonKind::Danger, off: refusal.as_deref() },
+    ];
     let mut actions = Vec::new();
-    if v.in_world() {
-        if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Frame", icon::FOCUS)) {
-            actions.push(Action::FocusSelected);
+    let head = PageHead { glyph: (icon::BOX, theme::DIM), title: &title, kind: "trigger volume", path: &path, write: None, actions: &buttons };
+    match controls::page_header(ui, &head) {
+        Some(0) => actions.push(Action::FocusSelected),
+        Some(1) => actions.push(Action::RemoveVolume(VolumeKind::Trigger, index)),
+        _ => {}
+    }
+    if !v.in_world() {
+        controls::note(ui, &format!("{unplaced}, so the World does not draw it."), None);
+    }
+    let (mut edited, mut done) = (None, false);
+    if controls::page_section(ui, "volume-box", "Box", None, true) {
+        let why = locked.as_deref().or_else(|| (!v.in_world()).then_some(unplaced));
+        let d = theme::off(ui, why);
+        (edited, done) = volume_box(ui, &v.frame);
+        d.end();
+        if let Some(why) = &locked {
+            controls::note(ui, why, None);
         }
-        ui.same_line();
-    } else {
-        ui.text_wrapped(
-            "Its frame is relative to a placed object, which only a running game places, \
-             so it is not drawn.",
-        );
+        let mut rows = vec![
+            ("Origin (corner)", "wu", vector(v.frame.origin)),
+            ("Forward", "", vector(v.frame.forward)),
+            ("Up", "", vector(v.frame.up)),
+        ];
+        if let Some(parent) = v.parent {
+            rows.push(("Parent object name", "", format!("#{parent}")));
+        }
+        fact_rows(ui, &rows);
     }
-    let refusal = app
-        .session
-        .volume_remove_refusal(VolumeKind::Trigger, index);
-    let d = ui.begin_disabled_with_cond(refusal.is_some());
-    if crate::theme::ButtonKind::Danger.draw(ui, format!("{} Delete", icon::TRASH)) {
-        actions.push(Action::RemoveVolume(VolumeKind::Trigger, index));
-    }
-    d.end();
-    if let Some(why) = &refusal {
-        ui.set_item_tooltip(why);
-    }
-    let locked = app
-        .session
-        .scenario()
-        .and_then(|s| s.volume_refusal(VolumeKind::Trigger));
-
-    theme::section(ui, "Box");
-    let d = ui.begin_disabled_with_cond(locked.is_some() || !v.in_world());
-    let (edited, done) = volume_box(ui, &v.frame);
-    d.end();
-    if let Some(why) = &locked {
-        ui.text_disabled(why);
-    }
-    let xyz = |p: [f32; 3]| format!("{:.3}, {:.3}, {:.3}", p[0], p[1], p[2]);
-    for (label, value) in [
-        ("Origin (corner)", xyz(v.frame.origin)),
-        ("Forward", xyz(v.frame.forward)),
-        ("Up", xyz(v.frame.up)),
-    ] {
-        ui.label_text(label, value);
-    }
-    if let Some(parent) = v.parent {
-        ui.label_text("Parent object name", parent.to_string());
-    }
-    theme::section(ui, "Uses");
-    if v.in_world() {
-        bsp_link_menu(ui, app, index, &mut actions);
-    }
-    if holders.is_empty() {
-        ui.text_disabled("No switches or kill triggers use this volume.");
-    }
-    for h in holders {
-        ui.bullet_text(match h {
-            Holder::Kill(i) => format!("Kill trigger #{i}"),
-            Holder::BspSwitch { index, from, to } => {
-                format!("BSP switch #{index}, BSP {from} to {to}")
+    if controls::page_section(ui, "volume-uses", "Uses", Some(holders.len()), true) {
+        if v.in_world() {
+            bsp_link_menu(ui, app, index, &mut actions);
+        }
+        if holders.is_empty() {
+            controls::note(ui, "No switches or kill triggers use this volume.", None);
+        }
+        for h in holders {
+            ui.bullet_text(match h {
+                Holder::Kill(i) => format!("Kill trigger #{i}"),
+                Holder::BspSwitch { index, from, to } => {
+                    format!("BSP switch #{index}, BSP {from} to {to}")
+                }
+            });
+            if let Holder::Kill(i) = h {
+                ui.same_line();
+                if controls::ghost(ui, "Remove", &format!("kill-{i}")) {
+                    actions.push(Action::RemoveVolume(VolumeKind::Kill, i));
+                }
+                ui.set_item_tooltip("Remove the kill trigger; the volume stays a plain trigger");
             }
-        });
-        if let Holder::Kill(i) = h {
-            ui.same_line();
-            if controls::ghost(ui, "Remove", &format!("kill-{i}")) {
-                actions.push(Action::RemoveVolume(VolumeKind::Kill, i));
-            }
-            ui.set_item_tooltip("Remove the kill trigger; the volume stays a plain trigger");
         }
     }
     // Through the command layer, as the agent API's edits.
@@ -300,7 +414,7 @@ fn bsp_link_menu(ui: &Ui, app: &App, volume: usize, actions: &mut Vec<Action>) {
     if let Some(_menu) = super::controls::menu(ui, "Link BSPs", "link-bsp", "Choose which BSP the player leaves and enters") {
         let block = scenario.volume_block(scenario_edit::volumes::VolumeKind::BspSwitch);
         if !app.session.allow_growth() && block.len() >= block.capacity() {
-            if ui.menu_item("Allow growing full blocks") {
+            if theme::MenuEntry::new("Allow growing full blocks").icon(icon::PLUS).show(ui) {
                 actions.push(Action::SetAllowGrowth(true));
             }
             return;
@@ -310,7 +424,7 @@ fn bsp_link_menu(ui: &Ui, app: &App, volume: usize, actions: &mut Vec<Action>) {
             if let Some(_from) = ui.begin_menu(label) {
                 ui.text_disabled("To");
                 for (to, name) in names.iter().filter(|(index, _)| index != from) {
-                    if ui.menu_item(name) {
+                    if theme::MenuEntry::new(name).show(ui) {
                         actions.push(Action::LinkBsp(scenario_edit::volumes::BspSwitch {
                             volume, from: *from, to: *to,
                         }));
@@ -321,273 +435,238 @@ fn bsp_link_menu(ui: &Ui, app: &App, volume: usize, actions: &mut Vec<Action>) {
     }
 }
 
-/// The box's centre, size and (when it stands upright) its facing, as
-/// drags: the new box when one changed, and whether a drag ended.
+/// The box's centre, size and (when it stands upright) its facing, as the
+/// Properties panel's bars: the new box when one changed, and whether a
+/// drag ended.
 fn volume_box(
     ui: &Ui,
     frame: &scenario_edit::volumes::Frame,
 ) -> (Option<scenario_edit::volumes::Frame>, bool) {
+    use super::props::{self, Axis, Label};
     use scenario_edit::volumes::Frame;
-    let (Some([forward, _, up]), Some(mut centre)) = (frame.axes(), frame.center()) else {
+    let (Some([forward, _, up]), Some(centre)) = (frame.axes(), frame.center()) else {
         return (None, false);
     };
-    let mut size = frame.size;
     let mut done = false;
-    let mut row = |name: &str, v: &mut [f32; 3]| {
-        ui.align_text_to_frame_padding();
-        ui.text_disabled(name);
-        ui.same_line_with_pos(super::props::LABEL);
-        let gap = 3.0;
-        let width = (ui.content_region_avail()[0] - ui.calc_text_size("wu")[0] - 3.0 * gap) / 3.0;
-        let mut changed = false;
-        for (k, axis) in ["X", "Y", "Z"].into_iter().enumerate() {
-            if k > 0 {
-                ui.same_line_with_spacing(0.0, gap);
-            }
-            ui.text_colored(theme::AXES[k], axis);
-            ui.same_line_with_spacing(0.0, gap);
-            let number_w = (width - ui.calc_text_size(axis)[0] - gap).max(1.0);
-            changed |= drag_fmt(ui, &format!("##volume-{name}-{k}"), number_w, 0.05, 2, &mut v[k]);
-            done |= ui.is_item_deactivated_after_edit();
-        }
-        ui.same_line_with_spacing(0.0, gap);
-        ui.text_colored(theme::FAINT, "wu");
-        changed
+    let mut row = |id: &str, text: &str, help: &str, v: [f32; 3]| {
+        props::label(ui, id, &Label { text, unit: "wu", help, mixed: false, shipped: None });
+        let letters = ["X", "Y", "Z"];
+        let axes: [Axis; 3] = std::array::from_fn(|k| Axis {
+            id: format!("##volume-{id}-{k}"),
+            value: v[k],
+            mixed: false,
+            letter: letters[k],
+            tip: "",
+        });
+        let e = props::axes(ui, &axes, 0.05, 2);
+        done |= e.done;
+        e.changed.map(|(k, x)| {
+            let mut v = v;
+            v[k] = x;
+            v
+        })
     };
     let mut out = None;
-    if row("centre", &mut centre) {
-        out = Frame::around(centre, forward, up, size);
-    }
-    if row("size", &mut size) {
-        size = size.map(|x| x.max(0.01));
+    let new_centre = row("centre", "Centre", "The middle of the box", centre);
+    let new_size = row("size", "Size", "The box's length along its forward, side and up axes", frame.size);
+    let (centre, size) = (new_centre.unwrap_or(centre), new_size.unwrap_or(frame.size).map(|x| x.max(0.01)));
+    if new_centre.is_some() || new_size.is_some() {
         out = Frame::around(centre, forward, up, size);
     }
     // An upright box turns by its facing here; any box turns with the
     // gizmo.
     if (up[2] - 1.0).abs() < 1e-4 {
-        ui.align_text_to_frame_padding();
-        ui.text_disabled("facing");
-        ui.same_line_with_pos(super::props::LABEL);
-        let mut yaw = forward[1].atan2(forward[0]).to_degrees();
-        let number_w = ui.content_region_avail()[0] - ui.calc_text_size("°")[0] - 3.0;
-        if drag_fmt(ui, "##volume-facing", number_w, 0.5, 1, &mut yaw) {
+        let yaw = forward[1].atan2(forward[0]).to_degrees();
+        props::label(ui, "volume-facing", &Label { text: "Facing", unit: "\u{b0}", help: "The box's turn about the vertical", mixed: false, shipped: None });
+        let e = props::number(ui, "##volume-facing", yaw, false, 0.0, 0.5, 1);
+        if let Some((_, yaw)) = e.changed {
             let (s, c) = yaw.to_radians().sin_cos();
             out = Frame::around(centre, [c, s, 0.0], up, size);
         }
-        done |= ui.is_item_deactivated_after_edit();
-        ui.same_line_with_spacing(0.0, 3.0);
-        ui.text_colored(theme::FAINT, "°");
+        done |= e.done;
     }
     (out, done)
 }
 
-/// The selected level collision surface, read only: its class, plane,
-/// raw flags, material and ring.
-fn surface(ui: &Ui, fonts: &theme::Fonts, app: &mut App) {
+/// The selected level collision surface, read only: a header with
+/// **Frame**, its geometry kind, what is worth saying of it (each with
+/// where it is and **Frame it**), its plane, flags and material, and its
+/// ring under a closed fold.
+fn surface(ui: &Ui, app: &mut App) {
     use scenario_edit::collision_view::SurfaceClass;
     let Some(s) = app.session.selected_surface_data().cloned() else {
         return;
     };
-    let f = ui.push_font(fonts.title);
-    ui.text(format!(
-        "{}  {}",
-        icon::BOX,
-        crate::viewport::surface_label(&s)
-    ));
-    f.pop();
+    let title = crate::viewport::surface_label(&s);
+    let buttons = [HeadAction { text: "Frame", id: "surface-frame", kind: ButtonKind::Secondary, off: None }];
+    let head = PageHead {
+        glyph: (icon::BOX, theme::DIM),
+        title: &title,
+        kind: "collision surface",
+        path: match s.class {
+            SurfaceClass::Drawn => "Drawn: a render face covers it",
+            SurfaceClass::CollisionOnly => "Collision only: nothing drawn covers it",
+        },
+        write: Some(WriteChip::ReadOnly(PICK_READ_ONLY)),
+        actions: &buttons,
+    };
+    let mut frame = controls::page_header(ui, &head) == Some(0);
     let kind = crate::app::geometry_kind::GeometryKind::Collision;
-    super::controls::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
+    controls::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
     ui.set_item_tooltip(kind.about());
-    ui.text_disabled(match s.class {
-        SurfaceClass::Drawn => "Drawn: a render face covers it",
-        SurfaceClass::CollisionOnly => "Collision only: nothing drawn covers it",
-    });
-    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Frame", icon::FOCUS)) {
+    frame |= draw_notices(ui, &surface_notices(&s));
+    if controls::page_section(ui, "surface-facts", "Surface", None, true) {
+        let p = s.plane;
+        let rows = [
+            ("Plane", "", format!("{:.3}, {:.3}, {:.3}, d {:.3}", p[0], p[1], p[2], p[3])),
+            ("Covered", "", format!("{:.0}%", s.covered * 100.0)),
+            ("Flags", "", format!("0x{:02x}", s.flags)),
+            ("Breakable surface", "", if s.breakable == 0xff { "None".to_owned() } else { s.breakable.to_string() }),
+            ("Material", "", s.material.to_string()),
+            ("Area", "wu\u{b2}", format!("{:.2}", s.area())),
+        ];
+        fact_rows(ui, &rows);
+        controls::note(ui, "Flag bit 3 marks a breakable surface; the other bits are not decoded yet.", None);
+    }
+    if controls::page_section(ui, "surface-ring", "Corners", Some(s.ring.len()), false) {
+        let rows: Vec<(String, String)> = s.ring.iter().enumerate().map(|(i, q)| (i.to_string(), vector(*q))).collect();
+        let rows: Vec<(&str, &str, String)> = rows.iter().map(|(i, q)| (i.as_str(), "", q.clone())).collect();
+        fact_rows(ui, &rows);
+    }
+    if frame {
         app.dispatch(Action::FocusSelected);
-    }
-    theme::section(ui, "Surface");
-    let p = s.plane;
-    for (label, value) in [
-        (
-            "Plane",
-            format!("{:.3}, {:.3}, {:.3}, d {:.3}", p[0], p[1], p[2], p[3]),
-        ),
-        ("Covered", format!("{:.0}%", s.covered * 100.0)),
-        ("Flags", format!("0x{:02x}", s.flags)),
-        (
-            "Breakable surface",
-            if s.breakable == 0xff {
-                "none".to_owned()
-            } else {
-                s.breakable.to_string()
-            },
-        ),
-        ("Material", s.material.to_string()),
-        ("Area", format!("{:.2}", s.area())),
-    ] {
-        ui.label_text(label, value);
-    }
-    ui.text_disabled("Bit 3 of the flags is breakable; what the others stop is not established.");
-    theme::section(ui, "Ring");
-    for (i, q) in s.ring.iter().enumerate() {
-        ui.text(format!("{i}: {:.3}, {:.3}, {:.3}", q[0], q[1], q[2]));
     }
 }
 
 /// The selected navigation thing, read only: a pathfinding sector's
-/// flags and links, a bot polygon's links, a bot link's kind and ends, or
-/// a spot's state and what the files say of it.
-fn nav_pick(ui: &Ui, fonts: &theme::Fonts, app: &mut App, pick: scenario_edit::nav_view::NavPick) {
+/// flags and links, a bot polygon's links (and a notice when it lies
+/// outside the map), a bot link's kind and ends, or a spot's state and
+/// what the files say of it.
+fn nav_pick(ui: &Ui, app: &mut App, pick: scenario_edit::nav_view::NavPick) {
     use scenario_edit::nav_view::NavPick;
-    let f = ui.push_font(fonts.title);
-    ui.text(format!(
-        "{}  {}",
-        icon::BOX,
-        crate::viewport::nav::label(app, pick)
-    ));
-    f.pop();
-    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Frame", icon::FOCUS)) {
-        app.dispatch(Action::FocusSelected);
-    }
-    let v3 = |p: [f32; 3]| format!("{:.3}, {:.3}, {:.3}", p[0], p[1], p[2]);
-    let mut rows: Vec<(&str, String)> = Vec::new();
+    let title = crate::viewport::nav::label(app, pick);
+    let kind = match pick {
+        NavPick::Sector(_) => "AI pathfinding sector",
+        NavPick::BotPoly(_) => "bot polygon",
+        NavPick::BotLink(_) => "bot link",
+        NavPick::Spot(_) => "bot spot",
+    };
+    let buttons = [HeadAction { text: "Frame", id: "nav-frame", kind: ButtonKind::Secondary, off: None }];
+    let head = PageHead {
+        glyph: (icon::BOX, theme::DIM),
+        title: &title,
+        kind,
+        path: "",
+        write: Some(WriteChip::ReadOnly(PICK_READ_ONLY)),
+        actions: &buttons,
+    };
+    let mut frame = controls::page_header(ui, &head) == Some(0);
+    let v3 = vector;
+    let mut rows: Vec<(&str, &str, String)> = Vec::new();
     let mut list: Vec<String> = Vec::new();
+    let mut notices = Vec::new();
     let session = &app.session;
     match pick {
         NavPick::Sector(i) => {
             let Some(s) = session.pathfinding().and_then(|p| p.sectors.get(i)) else {
                 return;
             };
-            ui.text_disabled("Halo 2's own AI pathfinding: what the AI walks on.");
-            rows.push(("Sector", s.sector.to_string()));
-            rows.push(("Flags", format!("0x{:04x}", s.flags)));
-            rows.push((
-                "Hint",
-                if s.hint == 0xffff {
-                    "none".into()
-                } else {
-                    s.hint.to_string()
-                },
-            ));
-            rows.push((
-                "Floor",
-                if s.floor() {
-                    "yes"
-                } else {
-                    "no (a wall or ceiling)"
-                }
-                .into(),
-            ));
-            rows.push(("Links", s.links.len().to_string()));
-            let p = session
-                .pathfinding()
-                .map(|p| p.links.as_slice())
-                .unwrap_or_default();
+            controls::note(ui, "Halo 2's own AI pathfinding: what the AI walks on.", None);
+            rows.push(("Sector", "", s.sector.to_string()));
+            rows.push(("Flags", "", format!("0x{:04x}", s.flags)));
+            rows.push(("Hint", "", if s.hint == 0xffff { "None".into() } else { s.hint.to_string() }));
+            rows.push(("Floor", "", if s.floor() { "Yes" } else { "No: a wall or ceiling" }.into()));
+            rows.push(("Links", "", s.links.len().to_string()));
+            let p = session.pathfinding().map(|p| p.links.as_slice()).unwrap_or_default();
             for &l in &s.links {
                 let other = p
                     .iter()
                     .find(|k| k.bsp == s.bsp && k.link == l)
-                    .and_then(|k| {
-                        if k.left == Some(s.sector) {
-                            k.right
-                        } else {
-                            k.left
-                        }
-                    });
+                    .and_then(|k| if k.left == Some(s.sector) { k.right } else { k.left });
                 list.push(match other {
-                    Some(o) => format!("link {l}: to sector {o}"),
-                    None => format!("link {l}: edge"),
+                    Some(o) => format!("Link {l}: to sector {o}"),
+                    None => format!("Link {l}: an open edge"),
                 });
             }
         }
         NavPick::BotPoly(i) => {
             let Some(b) = session.bot_nav() else { return };
             let Some(p) = b.polys.get(i) else { return };
-            ui.text_disabled("The bots' own nav mesh polygon.");
-            rows.push(("Polygon", p.poly.to_string()));
-            rows.push(("Centre", v3(p.center())));
-            rows.push(("Corners", p.verts.len().to_string()));
-            rows.push((
-                "In the map",
-                if p.out_of_map {
-                    "no: only a glitch reaches it"
-                } else {
-                    "yes"
-                }
-                .into(),
-            ));
+            controls::note(ui, "The bots' own nav mesh polygon.", None);
+            rows.push(("Polygon", "", p.poly.to_string()));
+            rows.push(("Centre", "wu", v3(p.center())));
+            rows.push(("Corners", "", p.verts.len().to_string()));
+            if p.out_of_map {
+                notices.push(Notice {
+                    warn: true,
+                    what: "Outside the playable map".into(),
+                    why: "Only a glitch reaches it, so bots never plan a route through it.".into(),
+                    at: format!("BSP {} bot polygon {}, centred at {}", p.bsp, p.poly, v3(p.center())),
+                });
+            }
             for l in b.links.iter().filter(|l| l.from == i || l.to == i) {
-                let (dir, other) = if l.from == i {
-                    ("to", l.to)
-                } else {
-                    ("from", l.from)
-                };
-                list.push(format!(
-                    "{} {dir} polygon {}",
-                    l.kind.name(),
-                    b.polys[other].poly
-                ));
+                let (dir, other) = if l.from == i { ("to", l.to) } else { ("from", l.from) };
+                list.push(format!("{} {dir} polygon {}", l.kind.name(), b.polys[other].poly));
             }
         }
         NavPick::BotLink(i) => {
             let Some(b) = session.bot_nav() else { return };
             let Some(l) = b.links.get(i) else { return };
-            rows.push(("Kind", l.kind.name().into()));
-            rows.push(("From polygon", b.polys[l.from].poly.to_string()));
-            rows.push(("To polygon", b.polys[l.to].poly.to_string()));
-            rows.push(("One way", if l.one_way { "yes" } else { "no" }.into()));
-            rows.push((
-                if l.kind.traversal() {
-                    "Takeoff"
-                } else {
-                    "Crossing from"
-                },
-                v3(l.a),
-            ));
-            rows.push((
-                if l.kind.traversal() {
-                    "Landing"
-                } else {
-                    "Crossing to"
-                },
-                v3(l.b),
-            ));
+            let traversal = l.kind.traversal();
+            rows.push(("Kind", "", l.kind.name().into()));
+            rows.push(("From polygon", "", b.polys[l.from].poly.to_string()));
+            rows.push(("To polygon", "", b.polys[l.to].poly.to_string()));
+            rows.push(("One way", "", if l.one_way { "Yes" } else { "No" }.into()));
+            rows.push((if traversal { "Takeoff" } else { "Crossing from" }, "wu", v3(l.a)));
+            rows.push((if traversal { "Landing" } else { "Crossing to" }, "wu", v3(l.b)));
         }
         NavPick::Spot(i) => {
             let Some(s) = session.bot_nav().and_then(|b| b.spots.get(i)) else {
                 return;
             };
-            rows.push(("Kind", s.kind().name().into()));
-            rows.push(("Source", s.source.into()));
-            rows.push(("State", s.state().name().into()));
-            rows.push(("Stand", v3(s.stand)));
-            rows.push(("Score", format!("{:.2}", s.score)));
+            rows.push(("Kind", "", s.kind().name().into()));
+            rows.push(("Source", "", s.source.into()));
+            rows.push(("State", "", s.state().name().into()));
+            rows.push(("Stand", "wu", v3(s.stand)));
+            rows.push(("Score", "", format!("{:.2}", s.score)));
             if s.kind() != scenario_edit::nav_view::SpotKind::Crouch {
-                rows.push(("Launch", format!("{:.2}", s.launch)));
-                rows.push(("Fall", format!("{:.2}", s.fall)));
+                rows.push(("Launch", "", format!("{:.2}", s.launch)));
+                rows.push(("Fall", "", format!("{:.2}", s.fall)));
             }
             if let Some(line) = s.line {
-                rows.push((
-                    "Learned",
-                    format!("{line}: {} of {} tries bounced", s.hits, s.tries),
-                ));
+                rows.push(("Learned", "", format!("{line}: {} of {} tries bounced", s.hits, s.tries)));
             }
             if s.trials > 0 {
-                rows.push(("Verified", format!("{} of {} trials", s.ok, s.trials)));
+                rows.push(("Verified", "", format!("{} of {} trials", s.ok, s.trials)));
             }
-            rows.push(("Ghost run", if s.ghost { "kept" } else { "none" }.into()));
+            rows.push(("Ghost run", "", if s.ghost { "Kept" } else { "None" }.into()));
         }
     }
-    theme::section(ui, "Navigation");
-    for (label, value) in rows {
-        ui.label_text(label, value);
+    frame |= draw_notices(ui, &notices);
+    if controls::page_section(ui, "nav-facts", "Navigation", None, true) {
+        fact_rows(ui, &rows);
     }
-    if !list.is_empty() {
-        theme::section(ui, "Links");
-        for line in list {
-            ui.text(line);
+    if !list.is_empty() && controls::page_section(ui, "nav-links", "Links", Some(list.len()), true) {
+        for line in &list {
+            controls::note(ui, line, Some(theme::TEXT));
         }
     }
+    if frame {
+        app.dispatch(Action::FocusSelected);
+    }
+}
+
+/// Whether the inspector has a scene pick to show, in [`draw`]'s order: a
+/// picked sky, clouds or sun, a trigger volume, a collision surface, a
+/// navigation pick, a placement. The Outliner draws Properties only then
+/// (`ui/outliner.rs`), so a pick on open sky or the sun shows there too.
+pub fn has_scene_pick(app: &App) -> bool {
+    app.pairing.environment.picked.is_some()
+        || app.session.selected_volume().is_some()
+        || app.session.selected_surface().is_some()
+        || app.session.selected_nav().is_some()
+        || app.session.selected().is_some()
+        || app.world_picked().is_some()
 }
 
 /// Draw the inspector for the selection and apply its edits.
@@ -597,15 +676,20 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
         return;
     }
     if let Some(index) = app.session.selected_volume() {
-        volume(ui, fonts, app, index);
+        volume(ui, app, index);
         return;
     }
     if app.session.selected_surface().is_some() {
-        surface(ui, fonts, app);
+        surface(ui, app);
         return;
     }
     if let Some(pick) = app.session.selected_nav() {
-        nav_pick(ui, fonts, app, pick);
+        nav_pick(ui, app, pick);
+        return;
+    }
+    // A pick in the World: what it is, over its tag's chain
+    // (`ui/world_pick.rs`).
+    if super::world_pick::inspector_head(ui, app) {
         return;
     }
     let location = app.nav_location();
@@ -638,7 +722,7 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
 }
 
 /// Route the field panel's commands to the open map, even when the separate
-/// Tags tool has a read-only browse open.
+/// Tags tool shows a browsed map.
 pub(crate) fn tag_action(action: Action) -> Action {
     match action {
         Action::Tag(action) => Action::InspectorTag(action),
@@ -689,6 +773,8 @@ fn tags(
     }
     let mut actions = Vec::new();
     let mut resolution = None;
+    // Edit both or Cancel on a write into shared data, answered here.
+    let mut shared_answer = None;
     let issues = issues(app);
     state.tag_panel.follow(app);
     breadcrumbs(ui, app, location, tag, &mut actions);
@@ -717,6 +803,7 @@ fn tags(
         if let Some(node) = &chain.root {
             let mut asked = Vec::new();
             collect_tags(node, &mut asked);
+            edit_notices(ui, app, &asked, &mut shared_answer);
             if let Some((_, answers)) = &mut state.changed {
                 let missing: Vec<TagId> = asked
                     .iter()
@@ -774,6 +861,49 @@ fn tags(
     for action in actions {
         app.dispatch(tag_action(action));
     }
+    if let Some(both) = shared_answer {
+        app.answer_shared(both);
+    }
+}
+
+/// **Open in Tags**: the tag's full page, asked for. Editing here never
+/// goes there by itself.
+fn open_in_tags(ui: &Ui, t: &crate::app::tag_doc::TagEntry, actions: &mut Vec<Action>) {
+    if controls::ghost(ui, "Open in Tags", &format!("inspector-open-in-tags-{:08x}", t.id.0)) {
+        let key = format!("tag:{}:{}", tags::defs::fourcc_text(t.group), t.name);
+        actions.push(Action::Go(crate::app::shell::Dest::Key(key)));
+    }
+    ui.set_item_tooltip("The tag's full page in the Tags editor; edits here need no page of their own");
+}
+
+/// What the side says about an edit to a tag it shows, in place: a write
+/// into data the map shares with other tags asks **Edit both** here, as
+/// the tag's page does (`ui/tags/receipt.rs`), and any other refusal is
+/// said whole. Neither switches the page, the tab or the selection.
+fn edit_notices(ui: &Ui, app: &App, shown: &[TagId], answer: &mut Option<bool>) {
+    for &tag in shown {
+        if let Some(ask) = app.shared_ask(tag) {
+            let names = if ask.others.is_empty() { "another tag".to_owned() } else { ask.others.join(", ") };
+            let _id = ui.push_id(tag.0 as usize);
+            ui.text_wrapped(format!(
+                "{} {} shares these bytes with {names}: an edit here changes {} too.",
+                icon::COPY,
+                tag_api::display_name(&app.tags, tag),
+                if ask.others.len() > 1 { "them" } else { "it" }
+            ));
+            if controls::action(ui, "Edit both", "inspector-shared-both") {
+                *answer = Some(true);
+            }
+            ui.set_item_tooltip("Edit the shared data for every tag that holds it, from here on; Save saves it");
+            ui.same_line();
+            if controls::ghost(ui, "Cancel", "inspector-shared-cancel") {
+                *answer = Some(false);
+            }
+        }
+        if let Some(why) = app.tag_refusal(tag) {
+            states::failed(ui, "The edit was not made", why);
+        }
+    }
 }
 
 /// One row: Back and Forward, Undo and Redo of the tag's document, then
@@ -783,7 +913,7 @@ fn breadcrumbs(ui: &Ui, app: &App, location: &NavLocation, tag: TagId, actions: 
         ("tags-back", "Back", false, theme::Chevron::Left, NavAction::Back),
         ("tags-forward", "Forward", true, theme::Chevron::Right, NavAction::Forward),
     ] {
-        let off = ui.begin_disabled_with_cond(!app.can_navigate(forward));
+        let off = theme::off_if(ui, !app.can_navigate(forward), if forward { "Nothing to go forward to" } else { "Nothing to go back to" });
         if theme::chevron_button(ui, id, tip, dir) {
             actions.push(Action::Navigate(action));
         }
@@ -798,12 +928,14 @@ fn breadcrumbs(ui: &Ui, app: &App, location: &NavLocation, tag: TagId, actions: 
         (icon::UNDO, "tags-undo", "Undo the last edit to this tag", can.0, Action::UndoDoc(Doc::Tag(tag))),
         (icon::REDO, "tags-redo", "Redo the edit to this tag", can.1, Action::RedoDoc(Doc::Tag(tag))),
     ] {
-        let off = ui.begin_disabled_with_cond(!on);
+        let off = theme::off_if(ui, !on, if glyph == icon::UNDO { "Nothing to undo" } else { "Nothing to redo" });
         if controls::tool(ui, glyph, id, false, false) {
             actions.push(action);
         }
         off.end();
-        ui.set_item_tooltip(tip);
+        if on {
+            ui.set_item_tooltip(tip);
+        }
         ui.same_line_with_spacing(0.0, 2.0);
     }
     if location.trail.is_empty() {
@@ -886,6 +1018,9 @@ fn selected_tag(
     }
     if let Some(uses) = used.get(&id) {
         ui.text_wrapped(shared_words(uses));
+    }
+    if t.elsewhere.is_none() {
+        open_in_tags(ui, t, actions);
     }
     if let Some(cache) = &t.elsewhere {
         ui.text_disabled(format!("Payload found in {cache}."));
@@ -1045,6 +1180,10 @@ fn tag_node(
         let end = trail.iter().position(|&tag| tag == id).unwrap() + 1;
         actions.push(Action::Navigate(NavAction::Open(trail[..end].to_vec())));
     }
+    if !node.via.is_empty() {
+        ui.same_line();
+    }
+    open_in_tags(ui, t, actions);
     if let Some(variant) = &node.variant {
         ui.text_disabled(format!("Variant {variant}"));
     }
@@ -1228,11 +1367,66 @@ fn flag_bits(ui: &Ui, f: &FieldDef, first: i64, values: &[Value]) -> Option<Fiel
     out
 }
 
+/// A float field with `decimals` shown, for the volume frame's rows.
+fn drag_fmt(ui: &Ui, label: &str, width: f32, speed: f32, decimals: usize, value: &mut f32) -> bool {
+    theme::number_f32(ui, label, value, width, speed, decimals)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use scenario_edit::geometry::flag_type_name;
     use scenario_edit::layout;
+
+    fn floor(ring: Vec<[f32; 3]>, class: scenario_edit::collision_view::SurfaceClass) -> scenario_edit::collision_view::CollisionSurface {
+        scenario_edit::collision_view::CollisionSurface {
+            bsp: 0,
+            surface: 7,
+            instance: None,
+            plane: [0.0, 0.0, 1.0, 0.0],
+            flags: 0,
+            breakable: 0xff,
+            material: 0,
+            ring,
+            class,
+            covered: 1.0,
+        }
+    }
+
+    #[test]
+    fn a_sound_drawn_surface_says_nothing() {
+        use scenario_edit::collision_view::SurfaceClass;
+        let square = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]];
+        assert!(surface_notices(&floor(square, SurfaceClass::Drawn)).is_empty());
+    }
+
+    #[test]
+    fn each_surface_notice_says_what_why_and_where() {
+        use scenario_edit::collision_view::SurfaceClass;
+        let square = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]];
+        // Collision with nothing over it: worth knowing, not a problem.
+        let only = surface_notices(&floor(square.clone(), SurfaceClass::CollisionOnly));
+        assert_eq!(only.len(), 1);
+        assert!(!only[0].warn);
+        assert!(only[0].why.contains("invisible walls"));
+        assert_eq!(only[0].at, "BSP 0 collision surface 7, centred at 0.50, 0.50, 0.00");
+        // A corner off the plane: a problem, by how far.
+        let mut warped = square.clone();
+        warped[2][2] = 0.3;
+        let n = surface_notices(&floor(warped, SurfaceClass::Drawn));
+        assert_eq!(n.len(), 1);
+        assert!(n[0].warn);
+        assert_eq!(n[0].what, "Corners up to 0.30 wu off its plane");
+        // A line has no area; two corners are too few; NaN is not a number.
+        let line = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]];
+        assert_eq!(surface_notices(&floor(line, SurfaceClass::Drawn))[0].what, "It has no area");
+        let two = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]];
+        assert_eq!(surface_notices(&floor(two, SurfaceClass::Drawn))[0].what, "Only 2 corners");
+        let nan = vec![[f32::NAN, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]];
+        let n = surface_notices(&floor(nan, SurfaceClass::CollisionOnly));
+        assert_eq!(n.len(), 1, "a surface that is not numbers says only that");
+        assert_eq!(n[0].at, "BSP 0 collision surface 7");
+    }
 
     #[test]
     fn conflict_buttons_follow_the_selected_placement() {
@@ -1350,9 +1544,4 @@ mod tests {
         assert_ne!(merge_key(&a, "position"), merge_key(&b, "position"));
         assert_ne!(merge_key(&a, "position"), merge_key(&a, "rotation"));
     }
-}
-
-/// A float field with `decimals` shown, for the volume frame's rows.
-fn drag_fmt(ui: &Ui, label: &str, width: f32, speed: f32, decimals: usize, value: &mut f32) -> bool {
-    theme::number_f32(ui, label, value, width, speed, decimals)
 }

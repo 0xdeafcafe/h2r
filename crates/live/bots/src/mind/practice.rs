@@ -1288,11 +1288,16 @@ impl Mind {
     /// The host's training run ([`crate::learn::current`]) on `map` (its
     /// short name), or none. A change lets go of the site it held.
     pub fn set_train(&mut self, t: Option<Train>, map: &str) {
-        let map = map.to_ascii_lowercase();
+        // Asked every tick: the held name is lowercase, so compare before
+        // allocating a lowercase copy.
         let tr = &self.practice.training;
-        if tr.run == t && tr.map == map {
+        if tr.run == t
+            && tr.map.len() == map.len()
+            && tr.map.bytes().zip(map.bytes()).all(|(a, b)| a == b.to_ascii_lowercase())
+        {
             return;
         }
+        let map = map.to_ascii_lowercase();
         self.train_let_go();
         self.practice.training = Training {
             run: t,

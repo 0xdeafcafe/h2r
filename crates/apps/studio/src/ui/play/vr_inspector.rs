@@ -174,10 +174,10 @@ impl super::PlayUi {
             }
         }
         let line = match self.play.grip.outcome() {
-            Outcome::Local(why) => format!("Kept here only: {}", plain_words(&why)),
+            Outcome::Local(why) => format!("Kept here only: {}", plain_words(why)),
             Outcome::Sent => "Sending to the game".into(),
             Outcome::Applied(_) => "The game holds this grip".into(),
-            Outcome::Refused(why) => plain_words(&why),
+            Outcome::Refused(why) => plain_words(why),
         };
         controls::readout(ui, &line, None);
     }
@@ -278,13 +278,15 @@ impl super::PlayUi {
             } else {
                 input.map_or("None".into(), |i| i.name.to_owned())
             };
-            let disabled = ui.begin_disabled_with_cond(!paired);
+            let disabled = theme::off_if(ui, !paired, "Start a VR test to listen");
             if controls::capture_cell(ui, &format!("vr-key-{}", slot.id), &text, waiting, cell_w) {
                 let op = if waiting { KeysOp::Cancel } else { KeysOp::Listen(slot.id.to_owned()) };
                 self.play.request(R::VrEditor(EditorOp::Keys(op)));
             }
             drop(disabled);
-            ui.set_item_tooltip(if !paired { "Start a VR test to listen" } else if waiting { "Press the button on the controller, or click to stop" } else { slot.does });
+            if paired {
+                ui.set_item_tooltip(if waiting { "Press the button on the controller, or click to stop" } else { slot.does });
+            }
             if changed {
                 // The dot sits in the gap before the cell, clear of the name.
                 let [_, cy] = ui.item_rect_min();
@@ -335,10 +337,10 @@ impl super::PlayUi {
             if preview {
                 let mut fps = self.play.editor.stream.fps;
                 let bar = ValueBar { label: "", lo: STREAM_FPS.0, hi: STREAM_FPS.1, decimals: 0, unit: "a second" };
-                if controls::value_row(ui, "vr-set-preview", "Studio preview", &mut fps, bar, LABEL_W) {
+                if controls::value_row(ui, "vr-set-preview", "ick preview", &mut fps, bar, LABEL_W) {
                     self.play.request(R::VrEditor(EditorOp::Stream { on: None, fps: Some(fps) }));
                 }
-                ui.set_item_tooltip("How often Studio shows the headset's eyes; the headset itself is not slowed");
+                ui.set_item_tooltip("How often ick shows the headset's eyes; the headset itself is not slowed");
             }
         }
         if rows.is_empty() {
@@ -357,7 +359,8 @@ impl super::PlayUi {
             this.play.request(R::VrEditor(EditorOp::Graphics(Some((row.key.clone(), value)))));
         };
         let name = row.label.trim_start_matches("VR ").to_owned();
-        let _off = ui.begin_disabled_with_cond(row.locked.is_some());
+        let locked = row.locked.as_ref().map(|by| format!("Set by {by} for this run"));
+        let _off = theme::off(ui, locked.as_deref());
         match &row.kind {
             RowKind::Bool => {
                 let on = row.value.as_bool().unwrap_or(false);

@@ -96,6 +96,8 @@ fn old_lightmap_states_go_beyond_the_newest_two() {
         file(&bsp.join(format!("{}.h2lb", h(c))), 1, now, 24 * H * days);
     }
     file(&bsp.join("transport.h2gi"), 1, now, 100 * 24 * H);
+    file(&bsp.join("receivers-1x.h2gi"), 1, now, 3 * 24 * H);
+    file(&bsp.join("notes.txt"), 1, now, 100 * 24 * H);
     file(&bsp.join("receivers-2x.h2gi.tmp"), 1, now, 2 * 24 * H);
     sweep(None, std::slice::from_ref(&s.0), now);
     for c in ['a', 'd'] {
@@ -104,7 +106,9 @@ fn old_lightmap_states_go_beyond_the_newest_two() {
     for c in ['b', 'c'] {
         assert!(!bsp.join(format!("{}.h2lb", h(c))).exists(), "older states go");
     }
-    assert!(bsp.join("transport.h2gi").exists(), "non-state files stay");
+    assert!(!bsp.join("transport.h2gi").exists(), "a light transport cache unused for two weeks goes");
+    assert!(bsp.join("receivers-1x.h2gi").exists(), "a recent one stays");
+    assert!(bsp.join("notes.txt").exists(), "other files stay");
     assert!(!bsp.join("receivers-2x.h2gi.tmp").exists(), "abandoned partial writes go");
 }
 
@@ -129,4 +133,53 @@ fn data_roots_are_the_children_with_game_output() {
     fs::create_dir_all(s.0.join("data-vr/lightmaps")).unwrap();
     fs::create_dir_all(s.0.join("live/db")).unwrap();
     assert_eq!(data_roots(&s.0), vec![s.0.join("data"), s.0.join("data-vr")]);
+}
+
+#[test]
+fn a_bakes_served_map_goes_with_its_process() {
+    let s = Scratch::new("levelmap");
+    let now = SystemTime::now();
+    let lm = s.0.join("lightmaps");
+    // No process has pid 4194304 or above on macOS or Linux by default.
+    let dead = lm.join("coagulation.4194399.level.map");
+    let mine = lm.join(format!("coagulation.{}.level.map", std::process::id()));
+    let old = lm.join("ascension.level.map");
+    let recent = lm.join("lockout.level.map");
+    file(&dead, 1, now, H);
+    file(&mine, 1, now, H);
+    file(&old, 1, now, 15 * 24 * H);
+    file(&recent, 1, now, H);
+    sweep(None, std::slice::from_ref(&s.0), now);
+    assert!(!dead.exists(), "its bake is gone");
+    assert!(mine.exists(), "a running bake's map stays");
+    assert!(!old.exists(), "older than two weeks");
+    assert!(recent.exists());
+}
+
+#[test]
+fn the_old_data_cache_keeps_only_what_a_writer_names() {
+    let s = Scratch::new("datacache");
+    let now = SystemTime::now();
+    let c = s.0.join("cache");
+    file(&c.join("forge-looks.json"), 1, now, 100 * 24 * H);
+    file(&c.join("forge-looks-aaaa.json"), 1, now, 2 * H);
+    file(&c.join("forge-looks-bbbb.json"), 1, now, H);
+    file(&c.join("forge-looks-cccc.json.tmp"), 1, now, H);
+    file(&c.join("forge-blockout/dev-3"), 1, now, 5 * 24 * H);
+    file(&c.join("forge-blockout/dev-2"), 1, now, 9 * 24 * H);
+    file(&c.join("forge-play/lockout.map"), 1, now, H);
+    file(&c.join("forge-play/old.map"), 1, now, 15 * 24 * H);
+    file(&c.join("maps/zanzibar.map"), 1, now, H);
+    file(&c.join("stray.bin"), 1, now, H);
+    sweep(None, std::slice::from_ref(&s.0), now);
+    assert!(c.join("forge-looks.json").exists(), "the census the game reads stays");
+    assert!(c.join("forge-looks-bbbb.json").exists(), "the newest census by key stays");
+    assert!(!c.join("forge-looks-aaaa.json").exists());
+    assert!(c.join("forge-looks-cccc.json.tmp").exists(), "a write under way is left to the tmp rule");
+    assert!(c.join("forge-blockout/dev-3").exists());
+    assert!(!c.join("forge-blockout/dev-2").exists());
+    assert!(c.join("forge-play/lockout.map").exists());
+    assert!(!c.join("forge-play/old.map").exists());
+    assert!(!c.join("maps").exists(), "no writer names it");
+    assert!(!c.join("stray.bin").exists());
 }

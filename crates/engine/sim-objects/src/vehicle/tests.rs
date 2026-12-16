@@ -179,6 +179,8 @@ fn the_drag_below_the_bottom_blends_toward_it() {
 #[derive(Default)]
 struct Fake {
     calls: Vec<String>,
+    /// The times the step's contacts were ended.
+    contacts_ended: u32,
     definition: Definition,
     structure: Structure,
     matg: Matg,
@@ -247,8 +249,10 @@ impl VehicleHost for Fake {
     fn child(&self, _: Datum) -> Child {
         self.child.expect("a child")
     }
+    /// The floats set, zero past them (a fixture with hover points and no
+    /// contacts written).
     fn contact_floats(&self, count: usize) -> Vec<f32> {
-        self.floats[..count].to_vec()
+        (0..count).map(|i| self.floats.get(i).copied().unwrap_or(0.0)).collect()
     }
     fn contacts_reset(&mut self) {
         self.log("contacts_reset");
@@ -382,13 +386,19 @@ impl VehicleHost for Fake {
         &mut self,
         _: &mut ObjectRecord,
         _: u32,
+        point: u8,
         material: Option<&'static str>,
         position: [f32; 3],
         direction: [f32; 3],
         scale: f32,
-        metal: bool,
+        wheel: Option<u8>,
+        slip: f32,
+        speed: f32,
     ) {
-        self.log(format!("step_material_effect {material:?} {position:?} {direction:?} {scale} {metal}"));
+        self.log(format!("step_material_effect {point} {material:?} {position:?} {direction:?} {scale} {wheel:?} {slip} {speed}"));
+    }
+    async fn step_contacts_end(&mut self, _: &mut ObjectRecord, _: u32) {
+        self.contacts_ended += 1;
     }
     async fn step_effect(&mut self, _: &mut ObjectRecord, _: u32, position: [f32; 3], forward: [f32; 3], normal: [f32; 3], scale: f32) {
         self.log(format!("step_effect {position:?} {forward:?} {normal:?} {scale}"));
@@ -415,8 +425,13 @@ fn run(host: &mut Fake, body: &mut ObjectRecord) -> u32 {
     block_on(update(host, body, 0x8001_0002))
 }
 
-/// A Halo 1 step for definitions in Halo 1's format alone, as `h1-sim`'s
-/// claims: it hands the body a velocity.
+/// The definitions that carry [`LiftHalo1`]'s record (an `h1mv` entry,
+/// native or made, in `h1-sim`'s): those with this bit in their datum,
+/// whatever their format.
+const RECORD: u32 = 0x0100_0000;
+
+/// A Halo 1 step for the vehicles whose definition carries its record,
+/// pinning Halo 1's format as `h1-sim`'s does: it hands the body a velocity.
 struct LiftHalo1;
 
 impl crate::steps::MovementStep for LiftHalo1 {
@@ -429,13 +444,41 @@ impl crate::steps::MovementStep for LiftHalo1 {
     fn claims(&self, format: sim_tags::formats::TagFormat) -> bool {
         format == sim_tags::formats::TagFormat::Halo1
     }
+    fn claims_vehicle(&self, definition: u32, _: &mut dyn crate::steps::StepHost) -> bool {
+        definition & RECORD != 0
+    }
+    fn pins_vehicles(&self) -> bool {
+        true
+    }
     fn step(&self, _: crate::movement::Kind, object: u32, host: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
         let Some(mut b) = host.body(object) else {
             return crate::steps::Step::Unported("no body");
         };
-        b.velocity = [1.0, 0.0, 0.0];
+        let Some(control) = host.control(object) else {
+            return crate::steps::Step::Unported("no control");
+        };
+        b.velocity = control.throttle;
         host.set_body(object, &b);
         crate::steps::Step::Ran
+    }
+}
+
+/// A Halo 3 step that moves bipeds only, as `h3-sim`'s: its vehicles are
+/// in Halo 2's form and Halo 2's step drives them.
+struct BipedsHalo3;
+
+impl crate::steps::MovementStep for BipedsHalo3 {
+    fn model(&self) -> crate::movement::MovementModel {
+        crate::movement::MovementModel::Halo3
+    }
+    fn serves(&self, kind: crate::movement::Kind) -> bool {
+        kind == crate::movement::Kind::Biped
+    }
+    fn claims(&self, format: sim_tags::formats::TagFormat) -> bool {
+        format == sim_tags::formats::TagFormat::Halo3
+    }
+    fn step(&self, _: crate::movement::Kind, _: u32, _: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
+        crate::steps::Step::Unported("bipeds only")
     }
 }
 
@@ -448,14 +491,42 @@ fn under(
     format: sim_tags::formats::TagFormat,
     datum: u32,
 ) -> (u32, Fake) {
+    under_def(model, own_game, format, datum, definition(2, 0))
+}
+
+/// [`under`] with the definition `def` (its friction points, say), with
+/// Halo 2's step, [`LiftHalo1`] and [`BipedsHalo3`] registered, as the
+/// composition root registers the games.
+fn under_def(
+    model: crate::movement::MovementModel,
+    own_game: bool,
+    format: sim_tags::formats::TagFormat,
+    datum: u32,
+    def: Definition,
+) -> (u32, Fake) {
     let mut steps = crate::steps::MovementSteps::default();
+    steps.register(std::sync::Arc::new(super::Halo2Step));
     steps.register(std::sync::Arc::new(LiftHalo1));
+    steps.register(std::sync::Arc::new(BipedsHalo3));
+    under_steps(model, own_game, format, datum, def, steps)
+}
+
+/// [`under_def`] with the registry `steps`.
+fn under_steps(
+    model: crate::movement::MovementModel,
+    own_game: bool,
+    format: sim_tags::formats::TagFormat,
+    datum: u32,
+    def: Definition,
+    steps: crate::steps::MovementSteps,
+) -> (u32, Fake) {
     let mut body = vehicle();
     body.set_field(ObjectCore::DEFINITION, Datum(datum));
     body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
     body.set_field(LATCH, 0);
+    body.set_unit_field(crate::UnitPart::THROTTLE, [0.75, -0.25, 0.0]);
     let mut host = Fake {
-        definition: definition(2, 0),
+        definition: def,
         gather: true,
         model,
         own_game,
@@ -467,8 +538,33 @@ fn under(
     (eax, host)
 }
 
+/// A definition carrying a Halo 2 drive's friction points (a refit one)
+/// with no wheel phantom: an incomplete body.
+fn refit() -> Definition {
+    Definition { blocks: vec![Block { flags: 0, id: 1 }], ..definition(2, 0) }
+}
+
+/// A refit wheeled definition with its complete Halo 2 body: four friction
+/// points and their four phantom spheres.
+fn refit_body() -> Definition {
+    let body = crate::vehicle_body::Halo2Body {
+        kind: 1,
+        friction_points: 4,
+        phantom_spheres: 4,
+        phantom_box: true,
+        powered_seats: 1,
+        ..Default::default()
+    };
+    Definition { blocks: vec![Block { flags: 0, id: 1 }; 4], body, ..definition(1, 0) }
+}
+
 fn listed(datum: u32) -> bool {
-    crate::movement::gaps().iter().any(|g| g.definition == datum && g.kind == crate::movement::Kind::Vehicle)
+    noted(datum) > 0
+}
+
+/// How many times the match lists the vehicle definition `datum` as a gap.
+fn noted(datum: u32) -> usize {
+    crate::movement::gaps().iter().filter(|g| g.definition == datum && g.kind == crate::movement::Kind::Vehicle).count()
 }
 
 #[test]
@@ -476,17 +572,18 @@ fn playback_and_hover_keep_the_placed_vehicles_physics_until_release() {
     use crate::movement::MovementModel::Halo2;
     use sim_tags::formats::TagFormat;
 
-    let datum = 0x00f1_0002;
+    let datum = RECORD | 0x00f1_0002;
     let mut body = vehicle();
     body.set_field(ObjectCore::DEFINITION, Datum(datum));
     body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
-    let (_, mut host) = under(Halo2, false, TagFormat::Halo1, datum);
-    for (flags, state, expected) in [(1 << 22, 0, true), (0, HOVER, true), (1 << 23, 0, false)] {
+    let (_, mut host) = under_def(Halo2, false, TagFormat::Halo1, datum, refit());
+    // A pinned Halo 1 vehicle runs Halo 1's step with or without them.
+    for (flags, state) in [(1 << 22, 0), (0, HOVER), (1 << 23, 0)] {
         body.set_unit_field(crate::UnitPart::FLAGS, flags);
         body.set_part_field(VehiclePart::STATE, state);
         host.handed = None;
         run(&mut host, &mut body);
-        assert_eq!(host.handed.is_some(), expected, "flags {flags:#x}, state {state}");
+        assert!(host.handed.is_some(), "flags {flags:#x}, state {state}");
     }
     // Changing the vehicle data changes which step owns the recording.
     host.format = TagFormat::Halo2;
@@ -496,10 +593,26 @@ fn playback_and_hover_keep_the_placed_vehicles_physics_until_release() {
 }
 
 #[test]
-fn gameplay_halo_2_runs_halo_2s_update_on_unscripted_vehicles() {
+fn gameplay_halo_2_keeps_halo_1_vehicles_on_halo_1s_step_and_the_rest_on_halo_2s_update() {
     use crate::movement::MovementModel::Halo2;
     use sim_tags::formats::TagFormat;
-    for (format, datum) in [(TagFormat::Halo1, 0x00f1_0001), (TagFormat::Halo2, 0x00f2_0001), (TagFormat::Halo3, 0x00f3_0001)] {
+    // A Halo 1 vehicle with no complete Halo 2 body is pinned.
+    let datum = RECORD | 0x00f1_0001;
+    let (eax, host) = under_def(Halo2, false, TagFormat::Halo1, datum, refit());
+    assert_eq!(eax, 1, "Halo 1's step ran");
+    assert!(host.handed.is_some() && host.behaviour.is_none());
+    assert_eq!(host.handed.unwrap().0, [0.75, -0.25, 0.0], "driver input reaches the step");
+    assert!(!listed(datum));
+    // With its complete body it runs Halo 2's update, no gap; under Halo
+    // 1's gameplay it keeps Halo 1's step.
+    let datum = RECORD | 0x00f1_0003;
+    let (_, host) = under_def(Halo2, false, TagFormat::Halo1, datum, refit_body());
+    assert!(host.handed.is_none());
+    assert_eq!(host.behaviour, Some(Halo2));
+    assert!(!listed(datum));
+    let (_, host) = under_def(crate::movement::MovementModel::Halo1, false, TagFormat::Halo1, datum, refit_body());
+    assert!(host.handed.is_some());
+    for (format, datum) in [(TagFormat::Halo2, 0x00f2_0001), (TagFormat::Halo3, 0x00f3_0001)] {
         let (_, host) = under(Halo2, false, format, datum);
         assert!(host.handed.is_none(), "{format:?}");
         assert_eq!(host.behaviour, Some(Halo2), "{format:?}: Halo 2's, no game's behaviour");
@@ -508,16 +621,64 @@ fn gameplay_halo_2_runs_halo_2s_update_on_unscripted_vehicles() {
 }
 
 #[test]
-fn gameplay_halo_1_runs_halo_1s_step_on_its_vehicles_and_halo_2s_quietly_on_the_rest() {
+fn a_vehicle_with_another_games_record_and_no_halo_2_drive_is_a_named_gap() {
+    use crate::movement::MovementModel::{Halo2, Halo3};
+    use sim_tags::formats::TagFormat;
+    // A vehicle of an unpinned format with another game's record reaches
+    // Halo 2's update.
+    for (model, datum) in [(Halo2, RECORD | 0x00fc_0001), (Halo3, RECORD | 0x00fc_0002)] {
+        let (_, host) = under_def(model, false, TagFormat::Halo2, datum, definition(1, 0));
+        assert!(host.handed.is_none(), "{model}: Halo 2's update runs");
+        assert_eq!(noted(datum), 1, "{model}: no friction or hover points");
+        assert!(crate::movement::gaps().iter().any(|g| g.definition == datum && g.model == Halo2));
+    }
+    // Hover points are a Halo 2 drive too.
+    let datum = RECORD | 0x00fc_0003;
+    under_def(Halo2, false, TagFormat::Halo2, datum, Definition { contacts: 2, ..definition(1, 0) });
+    assert!(!listed(datum));
+    // A type that has no points in Halo 2's own definitions (type 2) is no gap.
+    let datum = RECORD | 0x00fc_0004;
+    under(Halo2, false, TagFormat::Halo2, datum);
+    assert!(!listed(datum));
+}
+
+#[test]
+fn a_vehicle_with_no_step_for_its_game_is_a_named_gap_and_runs_halo_2s_update() {
+    use crate::movement::MovementModel::{Halo2, Halo3};
+    use sim_tags::formats::TagFormat;
+    // Halo 2's step unregistered: a Halo 2 vehicle under Halo 2's gameplay,
+    // and a Halo 3 one its game hands to Halo 2's step, have none.
+    for (model, format, datum) in [(Halo2, TagFormat::Halo2, 0x00fd_0001), (Halo3, TagFormat::Halo3, 0x00fd_0002)] {
+        let mut steps = crate::steps::MovementSteps::default();
+        steps.register(std::sync::Arc::new(LiftHalo1));
+        steps.register(std::sync::Arc::new(BipedsHalo3));
+        let (_, host) = under_steps(model, false, format, datum, definition(2, 0), steps);
+        assert!(host.handed.is_none(), "{model}: Halo 2's update runs");
+        assert_eq!(noted(datum), 1, "{model}: no step to drive it");
+        assert!(crate::movement::gaps().iter().any(|g| g.definition == datum && g.model == model));
+    }
+    // No game at all registered: every vehicle is a gap.
+    let datum = 0x00fd_0003;
+    under_steps(Halo2, false, TagFormat::Halo2, datum, definition(2, 0), crate::steps::MovementSteps::default());
+    assert_eq!(noted(datum), 1);
+}
+
+#[test]
+fn gameplay_halo_1_runs_halo_1s_step_on_every_vehicle_with_a_record_and_names_the_rest() {
     use crate::movement::MovementModel::Halo1;
     use sim_tags::formats::TagFormat;
-    let (eax, host) = under(Halo1, false, TagFormat::Halo1, 0x00f4_0001);
+    let (eax, host) = under(Halo1, false, TagFormat::Halo1, RECORD | 0x00f4_0001);
     assert_eq!(eax, 1, "Halo 1's step ran");
     assert!(host.handed.is_some() && host.behaviour.is_none(), "nothing of Halo 2's update runs");
+    // A Halo 2 vehicle whose level build made it a record.
+    let (eax, host) = under(Halo1, false, TagFormat::Halo2, RECORD | 0x00f4_0002);
+    assert_eq!(eax, 1, "Halo 1's step ran on the made record");
+    assert_eq!(host.handed.unwrap().0, [0.75, -0.25, 0.0], "driver input reaches the step");
     for (format, datum) in [(TagFormat::Halo2, 0x00f5_0001), (TagFormat::Halo3, 0x00f6_0001)] {
         let (_, host) = under(Halo1, false, format, datum);
         assert!(host.handed.is_none(), "{format:?}: Halo 2's update");
-        assert!(!listed(datum), "{format:?}: a vehicle lacking Halo 1's data is no gap");
+        under(Halo1, false, format, datum);
+        assert_eq!(noted(datum), 1, "{format:?}: a vehicle lacking the record is a gap, noted once");
     }
 }
 
@@ -525,7 +686,12 @@ fn gameplay_halo_1_runs_halo_1s_step_on_its_vehicles_and_halo_2s_quietly_on_the_
 fn gameplay_halo_3_asks_for_halo_3s_behaviours_on_halo_2s_update() {
     use crate::movement::MovementModel::Halo3;
     use sim_tags::formats::TagFormat;
-    for (format, datum) in [(TagFormat::Halo1, 0x00f7_0001), (TagFormat::Halo3, 0x00f8_0001)] {
+    let datum = RECORD | 0x00f7_0001;
+    let (eax, host) = under_def(Halo3, false, TagFormat::Halo1, datum, refit());
+    assert_eq!(eax, 1, "a Halo 1 vehicle runs Halo 1's step");
+    assert!(host.handed.is_some() && host.behaviour.is_none());
+    assert!(!listed(datum));
+    for (format, datum) in [(TagFormat::Halo3, 0x00f8_0001), (TagFormat::Halo2, 0x00f8_0002)] {
         let (_, host) = under(Halo3, false, format, datum);
         assert!(host.handed.is_none(), "{format:?}");
         // The behaviours run only on Halo 3's data (VehicleBehaviours::for_vehicle).
@@ -538,7 +704,7 @@ fn gameplay_halo_3_asks_for_halo_3s_behaviours_on_halo_2s_update() {
 fn its_own_game_runs_each_vehicle_by_its_format() {
     use crate::movement::MovementModel::{Halo1, Halo2, Halo3};
     use sim_tags::formats::TagFormat;
-    let (eax, host) = under(Halo2, true, TagFormat::Halo1, 0x00f9_0001);
+    let (eax, host) = under(Halo2, true, TagFormat::Halo1, RECORD | 0x00f9_0001);
     assert_eq!(eax, 1, "a Halo 1 vehicle runs Halo 1's step");
     assert!(host.handed.is_some());
     let (_, host) = under(Halo1, true, TagFormat::Halo3, 0x00fa_0001);
@@ -748,6 +914,9 @@ impl crate::steps::MovementStep for Lift {
     fn claims(&self, _: sim_tags::formats::TagFormat) -> bool {
         true
     }
+    fn claims_vehicle(&self, _: u32, _: &mut dyn crate::steps::StepHost) -> bool {
+        true
+    }
     fn step(&self, _: crate::movement::Kind, object: u32, host: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
         let (Some(mut b), Some(c)) = (host.body(object), host.control(object)) else {
             return crate::steps::Step::Unported("no body or control");
@@ -813,6 +982,9 @@ impl crate::steps::MovementStep for Emit {
     fn claims(&self, _: sim_tags::formats::TagFormat) -> bool {
         true
     }
+    fn claims_vehicle(&self, _: u32, _: &mut dyn crate::steps::StepHost) -> bool {
+        true
+    }
     fn step(&self, _: crate::movement::Kind, object: u32, host: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
         for e in &self.events {
             host.event(object, e);
@@ -844,11 +1016,14 @@ fn a_registered_steps_sounds_damage_and_effects_reach_the_host() {
         StepEvent::Sound { sound: StepSound::Crash, scale: 1.0 },
         StepEvent::CollisionDamage { scale: 0.5 },
         StepEvent::MaterialEffect {
+            point: 2,
             material: Some("dirt"),
             position: [1.0, 2.0, 3.0],
             direction: [0.0, 0.0, 1.0],
             scale: 0.75,
-            metal: false,
+            wheel: Some(1),
+            slip: 0.5,
+            speed: 6.0,
         },
         StepEvent::Effect { position: [4.0, 5.0, 6.0], forward: [1.0, 0.0, 0.0], normal: [-1.0, 0.0, 0.0], scale: 0.125 },
     ];
@@ -859,11 +1034,12 @@ fn a_registered_steps_sounds_damage_and_effects_reach_the_host() {
             "step_sound Suspension 0.25",
             "step_sound Crash 1",
             "step_collision_damage 0.5",
-            "step_material_effect Some(\"dirt\") [1.0, 2.0, 3.0] [0.0, 0.0, 1.0] 0.75 false",
+            "step_material_effect 2 Some(\"dirt\") [1.0, 2.0, 3.0] [0.0, 0.0, 1.0] 0.75 Some(1) 0.5 6",
             "step_effect [4.0, 5.0, 6.0] [1.0, 0.0, 0.0] [-1.0, 0.0, 0.0] 0.125",
         ],
         "in the order emitted, and nothing of Halo 2's update"
     );
+    assert_eq!(host.contacts_ended, 1, "the contacts end once, after the events");
 }
 
 #[test]
@@ -940,14 +1116,53 @@ fn a_registered_steps_animation_runs_the_updates_tail_last() {
 #[test]
 fn a_registered_steps_pose_is_the_words_the_vehicle_pose_reads() {
     let mut body = vehicle();
-    let mut host = Fake { definition: definition(2, 0), ..Default::default() };
-    let pose =
-        StepEvent::Pose { steering: 0.25, speed: 2.0, thrust: 0.5, brake: 0.125, suspension: vec![0, 0x80, 0xff] };
+    let mut host = Fake { definition: Definition { engine_top: 8.0, ..definition(2, 0) }, ..Default::default() };
+    let pose = StepEvent::Pose {
+        steering: 0.25,
+        speed: 2.0,
+        slide: -0.5,
+        thrust: 0.5,
+        brake: 0.125,
+        treads: [0.75, 1.5],
+        hover: 0.375,
+        flight: 0.625,
+        engine: 0.25,
+        gear: 0,
+        suspension: vec![0, 0x80, 0xff],
+    };
     emit(&mut host, &mut body, vec![pose], false);
     assert!(host.calls.is_empty(), "{:?}", host.calls);
     assert_eq!(body.part_field(VehiclePart::STEER), 0.25);
     assert_eq!(body.part_field(VehiclePart::SPEED), 2.0);
     assert_eq!(body.part_field(VehiclePart::THRUST), 0.5);
     assert_eq!(body.part_field(VehiclePart::BRAKE), 0.125);
+    assert_eq!(body.part_field(VehiclePart::TREADS), [0.75, 1.5]);
+    assert_eq!(body.part_field(VehiclePart::INPUT_358), -0.5);
+    assert_eq!(body.part_field(VehiclePart::INPUT_370), 0.375);
+    assert_eq!(body.part_field(VehiclePart::INPUT_374), 0.625);
+    // The engine's share of the definition's top angular velocity.
+    assert_eq!(body.part_field(VehiclePart::INPUT_378), 2.0);
+    assert_eq!(body.part_field(VehiclePart::HOLD), 0);
+    assert_eq!(&body.body[0x368..0x370], [0.75f32.to_le_bytes(), 1.5f32.to_le_bytes()].concat());
     assert_eq!(&body.body[0x398..0x39c], &[0, 0x80, 0xff, 0]);
+}
+
+#[test]
+fn the_mover_is_the_last_engine_noted_for_the_object() {
+    use crate::movement::MovementModel;
+    let object = 0xe7b2_0c41;
+    assert_eq!(mover(object), None);
+    note_mover(object, 40, MovementModel::Halo1);
+    note_mover(object, 41, MovementModel::Halo2);
+    assert_eq!(mover(object), Some((41, MovementModel::Halo2)));
+}
+
+/// A step's seat power is Halo 2's ramp for a powered seat, else whether
+/// the seat is held: an empty vehicle's is 0.
+#[test]
+fn seat_power_is_the_ramp_or_whether_the_seat_is_held() {
+    assert_eq!(seat_power([0.25, 0.5], [true, true], 2), [0.25, 0.5]);
+    assert_eq!(seat_power([0.25, 0.5], [true, true], 1), [0.25, 1.0]);
+    assert_eq!(seat_power([0.25, 0.5], [false, false], 0), [0.0, 0.0]);
+    assert_eq!(seat_power([0.0, 0.0], [true, false], 0), [1.0, 0.0]);
 }

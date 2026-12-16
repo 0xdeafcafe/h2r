@@ -1375,6 +1375,65 @@ fn compile_re_extracts_everything_from_the_store_after_a_reset() {
     assert!(prepare_run(&root, &schema, None).unwrap().0.plan.is_empty());
 }
 
+/// After a reset the extraction removes the raw files the new tree does
+/// not name, past the grace; it keeps the ones a level image beside the
+/// store names, a fresh one, and every one the maps read.
+#[test]
+fn a_reset_extraction_prunes_raws_nothing_names() {
+    let dir = TempDir::new("compile-reset-prune");
+    let schema = Schema::parse(SCHEMA).unwrap();
+    let disc = disc_on_disk(
+        &dir.0.join("disc"),
+        &[("alpha", invented_map(1)), ("beta", invented_map(2))],
+    );
+    // `<data>/tags`, with the level images at `<data>/store/images`.
+    let root = dir.0.join("tags");
+    prepare_run(&root, &schema, Some(&disc)).unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 60 * 60);
+    let put = |byte: u8, when: Option<std::time::SystemTime>| {
+        let h = hex(&[byte; 32]);
+        let d = root.join("raw").join(&h[..2]);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = std::fs::File::create(d.join(&h)).unwrap();
+        if let Some(t) = when {
+            f.set_modified(t).unwrap();
+        }
+        h
+    };
+    let orphan = put(0xe1, Some(old));
+    let fresh = put(0xe2, None);
+    let by_image = put(0xe3, Some(old));
+    let images = dir.0.join(tags::repo::prune::LEVEL_IMAGES_DIR);
+    std::fs::create_dir_all(&images).unwrap();
+    let table = skeleton::Extents {
+        file: hex(&[0; 32]),
+        len: 0,
+        extents: vec![skeleton::Extent { offset: 0, len: 0, hash: by_image.clone() }],
+    };
+    std::fs::write(images.join("level.extents"), table.to_text()).unwrap();
+
+    let repo = TagRepo::create(&root).unwrap();
+    let mut rec = repo.extract_record().unwrap().unwrap();
+    rec.extractor -= 1;
+    repo.put_extract_record(&rec).unwrap();
+    let (p, done) = prepare_run(&root, &schema, Some(&disc)).unwrap();
+    assert_eq!(done, ["alpha", "beta"]);
+    let updated = p.updated.expect("extracted");
+    assert!(updated.reset);
+    let pruned = updated.pruned.expect("a reset prunes").unwrap();
+    assert_eq!(pruned.removed, std::slice::from_ref(&orphan));
+    let at = |h: &str| root.join("raw").join(&h[..2]).join(h);
+    assert!(!at(&orphan).exists());
+    assert!(at(&fresh).exists(), "inside the grace");
+    assert!(at(&by_image).exists(), "a level image names it");
+    for (stem, tweak) in [("alpha", 1u8), ("beta", 2)] {
+        assert_eq!(reassembled(&root, stem), invented_map(tweak), "{stem}");
+    }
+    // An extraction with no reset does not prune.
+    let (p, _) = prepare_run(&root, &schema, Some(&disc)).unwrap();
+    assert!(p.updated.is_none_or(|u| u.pruned.is_none()));
+}
+
 /// A store with no skeleton for a map, and no disc, says it needs the disc
 /// and changes nothing; an empty store with no disc says so too.
 #[test]

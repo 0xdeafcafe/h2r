@@ -1077,3 +1077,101 @@ fn the_pane_is_placed_where_the_handler_reads_a_description() {
     assert_eq!(pane_bytes(&"x".repeat(1000)).len(), PANE_UNITS * 2);
     assert_eq!(pane_bytes("ab"), [b'a', 0, b'b', 0, 0, 0]);
 }
+
+/// Select Map's constructor runs on the game thread: it reads Siege
+/// answers told before and never runs a census itself. A map not told yet
+/// is not Siege for that open; the worker tells it, and the next open has
+/// it, with no census again.
+#[cfg(feature = "rules")]
+#[test]
+fn begin_picker_never_runs_a_census_on_the_calling_thread() {
+    use std::sync::Mutex;
+    let calls: Arc<Mutex<Vec<(std::thread::ThreadId, u32)>>> = Arc::default();
+    let seen = Arc::clone(&calls);
+    crate::rules_gate::siege::use_census(Box::new(move |(id, _, _)| {
+        seen.lock().unwrap().push((std::thread::current().id(), *id));
+        Some(Some(*id == 2))
+    }));
+    let root = std::env::temp_dir().join(format!("h2-map-select-siege-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let _ = SOURCES.set(Sources::new(&root, || Ok(Vec::new())));
+    let selection = Selection::new(Catalogue::new([
+        map(1, "Lockout", 1, r"d:\maps\lockout"),
+        map(2, "Midship", 2, r"d:\maps\midship"),
+    ]));
+    let siege = |s: &Selection, id| s.picker_catalogue().modes().support(id).siege;
+
+    selection.begin_picker(crate::lobby_start::Mode::Multiplayer, None);
+    assert!(!siege(&selection, 2), "not told yet: not Siege for this open");
+    assert!(crate::rules_gate::siege::game().settle(std::time::Duration::from_secs(30)));
+    let me = std::thread::current().id();
+    assert!(
+        calls.lock().unwrap().iter().all(|(thread, _)| *thread != me),
+        "a census ran on the picker's thread"
+    );
+
+    selection.begin_picker(crate::lobby_start::Mode::Multiplayer, None);
+    assert!(siege(&selection, 2), "told for the next open");
+    assert!(!siege(&selection, 1));
+    let told = calls.lock().unwrap().len();
+    assert_eq!(told, 2, "one census per map");
+    selection.begin_picker(crate::lobby_start::Mode::Multiplayer, None);
+    assert_eq!(calls.lock().unwrap().len(), told, "answers are kept");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Every multiplayer Select Map entry point (the lobby's, the Xbox Live
+/// menu's Custom Game press, which opens the same lobby and list) builds
+/// its list through `begin_picker`; the catalogue set at boot queues the
+/// listed maps. No census runs for a map until its level reads without
+/// waiting (`rules_gate::Sources::ready`, which asks the VFS level worker
+/// for it): queued maps wait, never a census, and each is told once ready.
+#[cfg(feature = "rules")]
+#[test]
+fn a_census_runs_only_once_its_map_is_ready() {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    let calls: Arc<Mutex<Vec<(std::thread::ThreadId, u32)>>> = Arc::default();
+    let ready = Arc::new(AtomicBool::new(false));
+    let probes = Arc::new(AtomicU32::new(0));
+    let seen = Arc::clone(&calls);
+    let (now, probed) = (Arc::clone(&ready), Arc::clone(&probes));
+    crate::rules_gate::siege::use_census_when(
+        Box::new(move |(id, _, _)| {
+            seen.lock().unwrap().push((std::thread::current().id(), *id));
+            Some(Some(*id == 2))
+        }),
+        Box::new(move |_| {
+            probed.fetch_add(1, Ordering::SeqCst);
+            now.load(Ordering::SeqCst)
+        }),
+    );
+    let root = std::env::temp_dir().join(format!("h2-map-select-ready-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let _ = SOURCES.set(Sources::new(&root, || Ok(Vec::new())));
+    let selection = Selection::new(Catalogue::new([
+        map(1, "Lockout", 1, r"d:\maps\lockout"),
+        map(2, "Midship", 2, r"d:\maps\midship"),
+    ]));
+    // The boot's queueing, then a list opened at once.
+    crate::rules_gate::siege::game().catalogue([(1, r"d:\maps\lockout".to_owned()), (2, r"d:\maps\midship".to_owned())]);
+    selection.begin_picker(crate::lobby_start::Mode::Multiplayer, None);
+    let siege = |s: &Selection, id| s.picker_catalogue().modes().support(id).siege;
+    assert!(!siege(&selection, 2));
+    assert!(
+        !crate::rules_gate::siege::game().settle(std::time::Duration::from_millis(1500)),
+        "maps whose levels are not ready stay queued"
+    );
+    assert!(probes.load(Ordering::SeqCst) > 0, "the worker looked");
+    assert!(calls.lock().unwrap().is_empty(), "no census before the map is ready");
+
+    ready.store(true, Ordering::SeqCst);
+    assert!(crate::rules_gate::siege::game().settle(std::time::Duration::from_secs(30)));
+    let me = std::thread::current().id();
+    let told = calls.lock().unwrap().clone();
+    assert_eq!(told.len(), 2, "one census per map once ready: {told:?}");
+    assert!(told.iter().all(|(thread, _)| *thread != me));
+    selection.begin_picker(crate::lobby_start::Mode::Multiplayer, None);
+    assert!(siege(&selection, 2), "told for the next open");
+    let _ = std::fs::remove_dir_all(&root);
+}

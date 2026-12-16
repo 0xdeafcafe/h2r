@@ -24,9 +24,10 @@
  * them ("expected the end of the line"). Enum variants may be separated
  * by spaces as well as commas and newlines.
  *
- * `settings`, `quick`, `type`, `uses`, `use`, `points` and `about` are keywords only at the
- * start of a top-level line, where the grammar can take them; in a
- * handler they are names, as in parse.rs.
+ * `settings`, `preset`, `quick`, `type`, `uses`, `use`, `points` and `about` are
+ * keywords only at the start of a top-level line (and `about` at the start
+ * of a preset's line), where the grammar can take them; in a handler they
+ * are names, as in parse.rs.
  *
  * Other places this grammar is looser than parse.rs:
  *
@@ -107,6 +108,7 @@ module.exports = grammar({
       $.about_declaration,
       $.quick_declaration,
       $.settings_declaration,
+      $.preset_declaration,
       $.requires_declaration,
       $.option_declaration,
       $.palette_declaration,
@@ -149,6 +151,20 @@ module.exports = grammar({
     ),
 
     setting: $ => seq(field('name', $.identifier), '=', field('value', $._expression)),
+
+    // `preset "Pro" { about "Fifty kills."; score_limit = 50; kill_points = 2 }`:
+    // a named variant of the game type. A line sets a setting, one of the
+    // script's options or `setting_<n>`, one a line or `;` between them.
+    preset_declaration: $ => seq(
+      'preset',
+      field('name', $.string),
+      '{',
+      repeat(choice($.preset_about, $.setting, ';')),
+      '}',
+    ),
+
+    // `about "..."` in a preset: the variant's description.
+    preset_about: $ => seq('about', field('text', $.string)),
 
     // `requires player.weapons, hud.message`.
     requires_declaration: $ => seq('requires', commaSep1(field('capability', $.capability))),

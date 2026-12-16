@@ -68,6 +68,11 @@ impl InputTap for NeutralPads {
         *status = if connected { 0 } else { input::gamepad::ERROR_DEVICE_NOT_CONNECTED };
     }
 
+    /// A film's guest turns by its recorded actions, never by a look turn.
+    fn look(&mut self, _handle: u32, turn: &mut xapi::tap::Turn) {
+        *turn = [0.0; 2];
+    }
+
     fn opened(&mut self, handle: u32, port: u32) {
         self.opened.push((handle, port));
     }

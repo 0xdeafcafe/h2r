@@ -3,8 +3,8 @@
 Status: phase 5 landing, 2026-11-25. Built, with unit tests only: the
 `sim-havok` kernels (motion, support, welding, the sweep, the solver, the
 pool, structure polygons, the accumulators) at
-`crates/engine/sim-havok`; the engine adapters - the oracle ports'
-fast paths (`sim_physics/support.rs`, `weld.rs`), the world entries and
+`crates/engine/sim-havok`; the engine adapters - the oracle port's
+fast path (`sim_physics/support.rs`), the world entries and
 capture arms, always installed
 (`crates/engine/engine/src/sim_physics/{world,broadphase,motion,parity}.rs`),
 installed by `sim-bridge/src/sim_physics.rs`; the heap digest
@@ -13,17 +13,20 @@ report's `havok.world` component); the shadow's `compare_only` arm for
 guest-authoritative candidates; the broadphase batch update's, the
 island integrate's and the deactivation test's
 answering arms (§9.5, [havok-integrate.md](havok-integrate.md)); the
-structure polygon builder's answering arm (slice 4,
+structure polygon builder whole, its lifted body pruned (slice 4,
 [havok-structure.md](havok-structure.md)); slice 5's answering arms
 ([havok-convex.md](havok-convex.md)): the convex agent's separated
 pairs, the closest-feature query whole (its shapes' virtuals, triangle
 case `303dd0` and penetration call `30a6b0` in Rust), the add-point
-call on a point that moves its slot, and the contact commit `318c10`
-to its listener walk (Halo's callback and the tail stay lifted);
+call in every way it ends, and the contact commit `318c10` whole (the
+`Commit` kernel step by step, Halo's callback and the removal in Rust,
+every other listener a guest call);
 the island
 solve entry `31c100` (slice 2). The per-function `native_havok_solver`,
 `native_havok_support_vertices`, `native_havok_weld` and `native_mopp_box`
-switches are retired; their bodies are differential oracles. The ladder
+switches are retired; the solver's and support's bodies are differential
+oracles, and the weld pass is a structural port with its leaves
+([havok-collide.md](havok-collide.md), "The weld pass"). The ladder
 beyond the differential tests (disc sweep, run parity, the behaviour
 suites) and the timing gate are open: the collide phase `30fcb0` runs as
 a Rust frame whose callees (pending operations, island updates and pair
@@ -45,9 +48,9 @@ assumed bar D.
 
 Read with [havok-runtime.md](havok-runtime.md) (layouts),
 [sim-budget.md](../../live/sim-bench/sim-budget.md) (the profile) and
-[FLOAT.md](../../recompiler/float.md) (the float contract). The three existing
+[FLOAT.md](../../recompiler/float.md) (the float contract). The two existing
 ports in `crates/engine/engine/src/sim_physics` (`havok.rs` with `solver_rows.rs`
-and `solver_pairs.rs`, `weld.rs`, `support.rs`) are oracles. They are not
+and `solver_pairs.rs`, `support.rs`) are oracles. They are not
 the architecture: they model registers and the guest stack, which this
 design drops.
 
@@ -374,12 +377,12 @@ crates/engine/sim-havok/      no runtime dependency; deps: sim-core, simd, x87
   src/support.rs                the cached support simplex transform
   src/structure.rs              a structure child's polygon and support feature
   src/weld.rs                   the weld candidate selection from captured distances
-  src/broadphase.rs             the incremental three-axis endpoint sweep
+  src/broadphase.rs             the incremental three-axis endpoint sweep and the batch update's kernel
   (planned) shape, gjk, manifold, contact, island, step, fixture
 crates/engine/engine/src/sim_physics/   the adapters and the oracle ports
   world.rs                      the step, island collide and island integrate entries
   alloc.rs                      the four memory-system entries
-  broadphase.rs                 the batch update's capture arm
+  broadphase.rs                 the batch update's adapter: register file, spans, decline counters
   motion.rs                     the two motion methods' capture arms
   parity.rs                     the arms' counters and the broadphase answering arm
   (planned)                     boundary.rs, callbacks.rs, spec.rs
@@ -513,7 +516,7 @@ with no guest call between them (A3) skip validation.
     in retail's emission order, then child agents by key.
   - `weld.rs` (`0x00412f5c`, `0x00412f7c`; spheres `0x00412fb0`,
     `0x00412fd0`): candidate collection, the selection order, welding.
-    Oracle: `sim_physics/weld.rs`.
+    Built: `sim_physics/weld.rs` (`0x002fa2f0`) and `weld_leaves.rs`.
   - `convex.rs` (`0x00412c48`) and `t17.rs` (`0x00412290`): the separating
     bound shortcut, `gjk.rs` from the cached feature ids, the manifold
     slots. Oracle: `sim_physics/support.rs`.
@@ -757,8 +760,7 @@ allocation order is covered.
   `rows_equal_on_non_finite_impulses`, where the kernel declines the
   stream and the oracle still runs it). `sim-havok`'s
   `tests/no_mul_add.rs` and its `clippy.toml` keep fused multiply-add out
-  of the kernel; `gjk.rs` against `support::vertices`; `weld.rs`
-  against `weld::contacts`. The oracles already match the lifted code.
+  of the kernel; `gjk.rs` against `support::vertices`. The oracles already match the lifted code.
 - **Seeded sweeps.** Random masses, velocities and contact sets, with
   seeded NaN, infinity, denormal and signed-zero inputs, so `Exact` and
   the guard-miss restart are exercised. Coincident bodies, zero-length
@@ -819,11 +821,10 @@ answered and declined since start.
 | `physics.mopp.box` | `300150` | compare-only |
 | `physics.island.integrate` | `316a20`, `ret 4` | answers |
 | `physics.island.deactivation` | `316b30`, `ret 8` | answers |
-| `physics.structure.polygon` | `1edd00`, `ret 0x14` | answers |
 | `physics.agent.convex` | `2eeb40`, `ret 0x10` | answers |
 | `physics.agent.query` | `3048a0`, `ret 0x14` | answers |
 | `physics.agent.point` | `302c70`, `ret` | answers |
-| `physics.contact.commit` | `318c10` to `318320`, `ret 0x10` | answers to the walk |
+| `physics.contact.commit` | `318c10`, `ret 0x10` | answers, its guest listeners as guest calls |
 
 - **Broadphase.** The broadphase arm is one `implement` at `2e0350`.
   `broadphase::capture` predicts the whole `CpuAbi` but `eip` and every
@@ -867,12 +868,12 @@ answered and declined since start.
   and esp. Its declines are counted by reason (`havok.islands`'s
   `deactivation`). The integrate phase `30fef0` is Rust stages in the
   shell; `sim_havok::integrate_phase` is its oracle.
-- **Structure polygon.** The same at `1edd00`, the builder every
-  child-shape getter of the structure's containers calls
-  ([havok-structure.md](havok-structure.md)). The prediction is the
-  shape's words with eax and ecx the shape, edx the tail, ebx, ebp, esi
-  and edi and esp; declines `memory`, `ring`, `float`, `unobserved`
-  (`havok.islands`'s `polygon`).
+- **Structure polygon.** Not an arm: `1edd00`, the builder every
+  child-shape getter of the structure's containers calls, is one
+  `replaces_guest` implement and its lifted body is pruned
+  ([havok-structure.md](havok-structure.md#the-builders-entry)). Every
+  call is answered in Rust; a call retail has no defined answer for gets
+  the empty shape and a gap.
 - **Convex agent.** The same at `2eeb40`, the convex agent's process
   call ([havok-convex.md](havok-convex.md)), on the separated-pair path
   only (a manifold with points has them removed through the manager, in
@@ -885,14 +886,17 @@ answered and declined since start.
   case and its penetration call in Rust; every store above esp with eax,
   ecx and edx the query's; declines `memory`, `shape` (a virtual with no
   port), `float`, `monitor`, `unobserved` (`havok.islands`'s `query`).
-- **Add-point.** The same at `302c70`, a point that moves the slot it
-  matches (the slot's words with eax the slot, ecx and edx the point's
-  distance and weight) or takes a new one (the manager's add run in Rust);
-  declines `memory`, `commit` (the manager refused it or the manifold was
-  cut back), `float`, `unobserved` (`havok.islands`'s `point`).
-- **Contact commit.** The same at `318c10`, the whole call: the world
-  listener walk `318320` runs Halo's contact callback in Rust
-  (`sim_havok::halo`), as does the manager's removal. Declines `memory`, `full`, `first`, `grow`,
+- **Add-point.** The same at `302c70`, every way the call ends: a point
+  that moves the slot it matches, takes a new one, is refused by the
+  manager or cuts the manifold back to four (the manager's add and
+  removal run in Rust); declines `memory`, `commit` (the manager's add or
+  removal is not the one ported, or the commit needs a guest call),
+  `float`, `unobserved` (`havok.islands`'s `point`).
+- **Contact commit.** At `318c10`, the `Commit` kernel driven step by
+  step: Halo's contact callback and the manager's removal run in Rust
+  (`sim_havok::halo`), each other listener or removal is a guest call at
+  retail's esp that resumes the kernel, and only a decline before the
+  first guest call runs the lifted entry. Declines `memory`, `full`, `first`, `grow`,
   `motion`, `island`, `float`, `unobserved` (`havok.islands`'s `commit`;
   [havok-convex.md](havok-convex.md#the-commit-arm)).
 - **Declines.** A capture that refuses the state (float environment,
@@ -1002,7 +1006,7 @@ cargo test -p agent havok
 
 ## 13. Summary
 
-1. Physics stays bit-exact: a structural port, verified against the lifted code and the three existing oracle ports.
+1. Physics stays bit-exact: a structural port, verified against the lifted code and the two existing oracle ports.
 2. Every Havok object keeps its retail layout and address in guest memory; Rust owns the step's work, static geometry and transient SoA working sets.
 3. The Havok heap is its own `0x106470`-byte allocation, not part of the checkpoint arena, so the allocator is ported exactly and a new `havok.digest` covers what the arena hash cannot.
 4. Kernels compute into Rust buffers and commit at retail's positions; scratch is never written, and a float guard miss reruns the kernel on the exact models.

@@ -248,7 +248,7 @@ fn take_file(r: &mut RulesEditor, path: &Path, discard: bool) -> Result<(), agen
             return Err(err(
                 code::UNSAVED,
                 format!(
-                    "{} changed on disk and has other unsaved edits in Studio: pick which to keep in the Game type script window",
+                    "{} changed on disk and has other unsaved edits in ick: pick which to keep in the Game type script window",
                     own.display()
                 ),
             ));
@@ -265,7 +265,7 @@ fn take_file(r: &mut RulesEditor, path: &Path, discard: bool) -> Result<(), agen
         return Err(err(
             code::UNSAVED,
             format!(
-                "{} has unsaved edits in Studio: save it, or pass discard: true to open {}",
+                "{} has unsaved edits in ick: save it, or pass discard: true to open {}",
                 r.title,
                 path.display()
             ),
@@ -480,7 +480,7 @@ mod tests {
         assert!(v["starters"].as_array().unwrap().iter().any(|s| s == "Slayer (built in)"));
 
         // The report lists the script's settings and its Quick Options marks.
-        r.open_starter("SWAT").unwrap();
+        r.open_starter("Sun King").unwrap();
         let v = state(&mut r, false);
         let report = &v["check"]["report"];
         assert!(!report["settings"].as_array().unwrap().is_empty(), "{v}");

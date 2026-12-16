@@ -91,7 +91,7 @@ pub fn turned(view: &ViewInputs) -> bool {
 pub(crate) enum Replay<'a> {
     /// A planar mirror (the ocean's, a lake's): the mirrored `words`, the
     /// water's `height`, the guest size ([`inputs`]).
-    Mirror { words: &'a [u32; 48], height: f32, guest: Option<(u32, u32)> },
+    Mirror { words: &'a [u32; 48], height: f32, guest: Option<(u32, u32)>, scissor: Option<gfx::ScissorRect> },
     /// A face of the live environment probe ([`probe_inputs`]).
     Probe { words: &'a [u32; 48], guest: (u32, u32) },
 }
@@ -100,7 +100,7 @@ impl Replay<'_> {
     /// The replay's view of `request`, the view's own inputs.
     pub(crate) fn inputs(&self, request: &ViewInputs) -> ViewInputs {
         match *self {
-            Replay::Mirror { words, height, guest } => inputs(request, words, height, guest),
+            Replay::Mirror { words, height, guest, .. } => inputs(request, words, height, guest),
             Replay::Probe { words, guest } => probe_inputs(request, words, guest),
         }
     }
@@ -133,6 +133,33 @@ pub fn frustum_of(view: &ViewInputs) -> crate::cull::Frustum {
     let add = |a: [f32; 4], b: [f32; 4]| -> [f32; 4] { std::array::from_fn(|i| a[i] + b[i]) };
     let sub = |a: [f32; 4], b: [f32; 4]| -> [f32; 4] { std::array::from_fn(|i| a[i] - b[i]) };
     crate::cull::Frustum { planes: [add(w, x), sub(w, x), add(w, y), sub(w, y), w, c[2]] }
+}
+
+/// Tighten the four side planes to the pixels a mirror can contribute.
+/// c10 and c11 map clip coordinates to the guest viewport, including
+/// split-screen offsets. Convert the attachment scissor back to that
+/// space. One guest pixel covers raster rounding and the half-pixel shift.
+pub fn frustum_in(view: &ViewInputs, size: (u32, u32), rect: gfx::ScissorRect) -> crate::cull::Frustum {
+    let mut frustum = frustum_of(view);
+    let c = &view.constants;
+    for (axis, start, length, guest, physical) in [
+        (0, rect.x, rect.width, view.guest_size.0, size.0),
+        (1, rect.y, rect.height, view.guest_size.1, size.1),
+    ] {
+        let (scale, offset) = (c[10][axis], c[11][axis]);
+        if physical == 0 || guest == 0 || !scale.is_finite() || !offset.is_finite() || scale == 0.0 {
+            continue;
+        }
+        let ratio = guest as f32 / physical as f32;
+        let a = (start as f32 * ratio - 1.0 - offset) / scale;
+        let b = (start.saturating_add(length) as f32 * ratio + 1.0 - offset) / scale;
+        // A negative viewport scale (normally Y) exchanges the two sides.
+        let lo = a.min(b).max(-1.0);
+        let hi = a.max(b).min(1.0);
+        frustum.planes[2 * axis] = std::array::from_fn(|i| c[axis][i] - lo * c[3][i]);
+        frustum.planes[2 * axis + 1] = std::array::from_fn(|i| hi * c[3][i] - c[axis][i]);
+    }
+    frustum
 }
 
 /// The reflection about the plane `z = height`, column-major.
@@ -211,6 +238,9 @@ pub fn flip_winding(winding: wgpu::FrontFace) -> wgpu::FrontFace {
 enum Kind {
     Ocean,
     Lake,
+    /// A view's reflective floor ([`super::lake::LakeMirror::floor`]),
+    /// counted with the lakes.
+    Floor,
 }
 
 /// What a mirror's replay of the world and objects drew: each stage's
@@ -222,7 +252,8 @@ struct Drew {
 
 /// Each mirror kind's last replay: 0 none yet, 1 it drew, 2 it drew
 /// nothing. A change is logged, so an empty mirror is never silent.
-static LAST: [std::sync::atomic::AtomicU8; 2] = [std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(0)];
+static LAST: [std::sync::atomic::AtomicU8; 3] =
+    [std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(0), std::sync::atomic::AtomicU8::new(0)];
 
 impl Drew {
     fn add(&mut self, stage: &'static str, draws: u64) {
@@ -251,6 +282,7 @@ impl Drew {
         let (replays, draws, empty, name) = match kind {
             Kind::Ocean => (Mirror::OceanReplays, Mirror::OceanDraws, Mirror::OceanEmpty, "ocean"),
             Kind::Lake => (Mirror::LakeReplays, Mirror::LakeDraws, Mirror::LakeEmpty, "lake"),
+            Kind::Floor => (Mirror::LakeReplays, Mirror::LakeDraws, Mirror::LakeEmpty, "floor"),
         };
         replays.count(1);
         draws.count(total);
@@ -310,7 +342,7 @@ impl super::Walk<'_, '_> {
                 continue;
             }
             let before = self.report.draws;
-            self.stage_with(*slot, &mut **stage, inputs, Some(Replay::Mirror { words, height, guest: Some(GUEST) }));
+            self.stage_with(*slot, &mut **stage, inputs, Some(Replay::Mirror { words, height, guest: Some(GUEST), scissor: None }));
             drew.add(stage.name(), self.report.draws - before);
         }
         drew.note(Kind::Ocean, height, words);
@@ -332,19 +364,36 @@ impl super::Walk<'_, '_> {
         lake: &super::lake::LakeMirror,
         clear: [f32; 4],
         inputs: &dyn Fn(frame_types::SlotAt, (u32, u32)) -> ViewInputs,
+        cameras: &super::Cameras,
+        cut: bool,
     ) {
         let size = self.targets.size();
-        let (colour, depth) = self.targets.lake(self.gpu.device, lake.slot);
-        self.clear_lake(&colour, &depth, clear);
+        let (colour, depth) = self.targets.lake(self.gpu.device, lake.slot, lake.filtered);
         let request = inputs(frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: lake.view }, size);
         let words = reflected(&request.constants, lake.height);
+        let scissor = super::lake::scissor(ops, cameras, lake, colour.size);
+        let reusable = lake.filtered && !cut && !request.eye_view && self.source == gfx::timing::Source::Display
+            && !self.watch.recording && self.tree.is_none() && !crate::target_tap::waiting();
+        let image = reusable.then_some(super::lake::Image {
+            epoch: self.report.id.map_epoch, view: lake.view, height: lake.height, words, scissor, options: self.options, clear,
+        });
+        if self.targets.reuse_lake(lake.slot, image) {
+            return;
+        }
+        self.clear_lake(&colour, &depth, clear);
+        if scissor.is_some_and(gfx::ScissorRect::is_empty) {
+            return;
+        }
+        // A floor's own parts lie in its plane: the clip is lifted above
+        // them, so they do not draw into the mirror, where the camera sees
+        // their back.
+        let clip = if lake.floor { lake.height + super::lake::FLOOR_LIFT } else { lake.height };
         self.into_target = Some((colour, depth));
         let mut drew = Drew::default();
-        // The 3D sky's own stages (the bodies, the tint for the sun, the air
-        // and the disc) replay after the sky's runs they follow, under the
-        // mirror's rays, in place of the painted parts of the bodies.
+        // Tint the painted sky under the mirror's rays. Only a replay
+        // with 3D bodies replaces painted parts of the model.
         let places = super::sky_stage::replay_places(ops, lake.view);
-        let _reflecting = (!places.is_empty()).then(crate::sky_draw::reflect_scope);
+        let _reflecting = places.iter().any(|p| p.mask != 0).then(crate::sky_draw::reflect_scope);
         for sky in [false, true] {
             for (i, op) in ops.iter_mut().enumerate() {
                 let crate::stage::FrameOp::Stage { slot, stage } = op else { continue };
@@ -355,7 +404,7 @@ impl super::Walk<'_, '_> {
                 let take = if sky { is_sky } else { slot.slot == frame_types::Slot::Opaque && !is_sky };
                 if take {
                     let before = self.report.draws;
-                    let replay = Replay::Mirror { words: &words, height: lake.height, guest: None };
+                    let replay = Replay::Mirror { words: &words, height: clip, guest: None, scissor };
                     self.stage_with(*slot, &mut **stage, inputs, Some(replay));
                     if !sky {
                         drew.add(stage.name(), self.report.draws - before);
@@ -368,7 +417,7 @@ impl super::Walk<'_, '_> {
             }
         }
         self.into_target = None;
-        drew.note(Kind::Lake, lake.height, &words);
+        drew.note(if lake.floor { Kind::Floor } else { Kind::Lake }, lake.height, &words);
     }
 
     /// Clears a lake mirror's colour to `clear` and its depth to the far
@@ -442,6 +491,27 @@ mod tests {
         constants[3] = [g, 0.0, 0.0, 0.0];
         constants[2] = constants[3];
         ViewInputs { constants, guest_size: (640, 480), size: (1280, 960), z_scale: 100.0, eye_view: false, w_clip: Some(([2.0, 90.0], false)) }
+    }
+
+    #[test]
+    fn a_filtered_mirror_culls_only_outside_the_sampled_part_of_the_view() {
+        let mut view = request(1.0);
+        view.constants[0] = [1.0, 0.0, 0.0, 0.0];
+        view.constants[1] = [0.0, 1.0, 0.0, 0.0];
+        view.constants[2] = [0.0, 0.0, 1.0, 0.0];
+        view.constants[3] = [0.0, 0.0, 0.0, 1.0];
+        // Right half of the 640 x 480 guest, at half resolution.
+        view.constants[10] = [160.0, -240.0, 0.0, 0.0];
+        view.constants[11] = [480.5, 240.5, 0.0, 0.0];
+        let rect = gfx::ScissorRect { x: 240, y: 120, width: 80, height: 120 };
+        let f = frustum_in(&view, (320, 240), rect);
+        let sees = |p| f.may_see(&crate::world::Aabb { min: p, max: p });
+        assert!(sees([0.5, -0.5, 0.5]));
+        assert!(sees([0.0, 0.0, 0.5]));
+        assert!(!sees([-0.5, -0.5, 0.5]));
+        assert!(!sees([0.5, 0.5, 0.5]));
+        assert!(!sees([0.5, -0.5, -0.5]));
+        assert_eq!(frustum_in(&view, (320, 240), gfx::ScissorRect { x: 0, y: 0, width: 320, height: 240 }), frustum_of(&view));
     }
 
     fn words(w_row: [f32; 4]) -> [u32; 48] {

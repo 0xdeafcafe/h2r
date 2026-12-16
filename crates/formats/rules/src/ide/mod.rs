@@ -4,7 +4,7 @@
 //! ranges and a formatter (whole or by range).
 //!
 //! Pure over source text, like the rest of the crate: Live's
-//! `POST /v1/rules/ide`, `h2 rules lsp` and the web editor share it.
+//! `POST /v1/game-types/ide`, `h2 rules lsp` and the web editor share it.
 //! Positions are the Language Server Protocol's: a 0-based line and a
 //! UTF-16 `character`, and the result types serialize with LSP field names.
 //! Every feature tolerates broken source: the lexer and parser recover
@@ -23,6 +23,7 @@ pub use tags::TagCatalog;
 mod fix;
 mod fold;
 mod format;
+mod hints;
 mod info;
 mod model;
 mod scan;
@@ -30,6 +31,7 @@ mod scan;
 mod tests;
 
 pub use format::{format, format_range};
+pub use hints::{CodeLens, InlayHint, LensCommand, PARAMETER_HINT, command as lens_command};
 
 /// A place in the source: a 0-based line and a UTF-16 column.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -299,6 +301,7 @@ pub mod symbol_kind {
     pub const VARIABLE: u8 = 13;
     pub const CONSTANT: u8 = 14;
     pub const ARRAY: u8 = 18;
+    pub const OBJECT: u8 = 19;
     pub const ENUM_MEMBER: u8 = 22;
     pub const STRUCT: u8 = 23;
     pub const EVENT: u8 = 24;
@@ -524,6 +527,20 @@ pub fn prepare_rename(src: &str, pos: Position) -> Result<PrepareRename, String>
     with(src, |m| fix::prepare_rename(m, m.li.offset(pos)))
 }
 
+/// The parameter names at a call's arguments and the labels of a
+/// `settings { }` or `preset` line's values, over the lines of `range`
+/// (LSP's `textDocument/inlayHint`).
+pub fn inlay_hints(src: &str, range: Range) -> Vec<InlayHint> {
+    with(src, |m| hints::inlay_hints(m, range))
+}
+
+/// The lenses on the `rules` header (Check, Run in game) and on each
+/// handler (its worst-case ops against the tick budget), when the script
+/// builds (LSP's `textDocument/codeLens`).
+pub fn code_lenses(src: &str) -> Vec<CodeLens> {
+    with(src, hints::code_lenses)
+}
+
 /// The foldable spans: each bracketed block, table or list over more
 /// than one line, each run of two or more comment lines, and each
 /// `// region` ... `// endregion` pair. Sorted by start line, one per
@@ -538,7 +555,8 @@ pub fn semantic_tokens(src: &str) -> Vec<Token> {
     with(src, info::semantic_tokens)
 }
 
-/// The document outline: the header, then each declaration and handler.
+/// The document outline: the header, then each declaration, preset and
+/// handler in source order.
 pub fn symbols(src: &str) -> Vec<Symbol> {
     with(src, info::symbols)
 }

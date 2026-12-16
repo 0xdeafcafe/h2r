@@ -27,6 +27,11 @@ render-bridge = { path = "../../engine/render-bridge", default-features = false 
 ui-prim = { path = "../../engine/ui-prim" }
 canvas-fit = { path = "../../platform/canvas-fit" }
 sim-bridge = { path = "../../engine/sim-bridge" }
+# The games the engine hosts: the health and HUD model a sandbox word names
+# (health.rs, hud.rs; docs/dev/game-capabilities.md).
+game-registry.workspace = true
+# Installs the loaded structure's wide collision BSPs (wide_collision.rs).
+sim-collision-bridge.workspace = true
 # The loop pool `audio.loops` reads (audio_loops.rs).
 sim-sound.workspace = true
 film = { path = "../../live/film" }
@@ -170,6 +175,9 @@ runtime-test-probe = { path = "../../runtime/runtime/test-probe" }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSProcessInfo"] }
 
 [lints]
 workspace = true

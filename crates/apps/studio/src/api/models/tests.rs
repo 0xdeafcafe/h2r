@@ -102,6 +102,405 @@ pub(crate) fn with_first_person() -> Vec<u8> {
     unsc_first_person(|unsc| vec![unsc.render])
 }
 
+fn region_budget_fixture(count: usize, first_person_only: bool) -> (Vec<u8>, String) {
+    let mut name = String::new();
+    let bytes = unsc_fixture(|set, unsc| {
+        let TagPayload::Built(mut root) = set.tag(unsc.render).unwrap().payload.clone() else {
+            panic!("kit model is built");
+        };
+        let region = root
+            .fixups
+            .iter_mut()
+            .find(|fixup| fixup.offset == 0x1c)
+            .unwrap();
+        let map::build::FixupKind::Block {
+            count: original,
+            child,
+        } = &mut region.kind
+        else {
+            panic!("regions block");
+        };
+        assert_eq!(*original, 1);
+        let row = child.clone();
+        let stride = row.bytes.len();
+        let mut rows = Block::zeroed(count * stride);
+        for i in 0..count {
+            let at = i * stride;
+            rows.bytes[at..at + stride].copy_from_slice(&row.bytes);
+            for mut fixup in row.fixups.clone() {
+                fixup.offset += at as u32;
+                rows.fixups.push(fixup);
+            }
+            if i != 0 {
+                rows.fixups.retain(|fixup| fixup.offset != at as u32);
+                rows.string_id(at as u32, &format!("invented-region-{i}"));
+            }
+        }
+        *original = count as u32;
+        *child = rows;
+        let mode = if first_person_only {
+            let mode = set.add_tag(
+                map::FourCC(*b"mode"),
+                "invented\\fp_regions",
+                TagPayload::Built(root),
+            )
+            .unwrap();
+            // This fixture creates a second model identity, so its copied
+            // section metadata must name that identity as resource owner.
+            fn rebind_owner(block: &mut Block, old: TagId, new: TagId) {
+                use map::build::FixupKind;
+                for fixup in &mut block.fixups {
+                    match &mut fixup.kind {
+                        FixupKind::Block { child, .. } | FixupKind::Data(child) | FixupKind::Pointer(child) => rebind_owner(child, old, new),
+                        FixupKind::TagId(id) | FixupKind::TagRef(id) if *id == old => *id = new,
+                        _ => {}
+                    }
+                }
+            }
+            let TagPayload::Built(root) = &mut set.tag_mut(mode).unwrap().payload else {
+                panic!("cloned fixture model is built");
+            };
+            rebind_owner(root, unsc.render, mode);
+            mode
+        } else {
+            set.tag_mut(unsc.render).unwrap().payload = TagPayload::Built(root);
+            unsc.render
+        };
+        name = format!("mode:{}", set.slots[mode.index()].name.as_deref().unwrap());
+        let TagPayload::Built(weapon) = &mut set.tag_mut(unsc.weapon).unwrap().payload else {
+            panic!("kit weapon is built");
+        };
+        weapon.fixups.retain(|fixup| fixup.offset != 0x2a8);
+        let mut first_person = Block::zeroed(0x10);
+        first_person.tag_ref(0, mode);
+        weapon.block(0x2a8, 1, first_person);
+    });
+    (bytes, name)
+}
+
+#[test]
+fn model_native_region_limit_checks_world_first_person_and_standalone_models() {
+    let limit = tags::model::NATIVE_OBJECT_REGION_LIMIT;
+    for (count, first_person_only) in [
+        (limit, false),
+        (limit + 1, false),
+        (limit, true),
+        (limit + 1, true),
+    ] {
+        let (bytes, mode) = region_budget_fixture(count, first_person_only);
+        let (_d, mut app, mut api) = court(&format!("regions-{count}-{first_person_only}"), &bytes);
+        for target in ["pogo_unsc", mode.as_str()] {
+            let checked = call(
+                &mut api,
+                &mut app,
+                m::MODEL_CHECK,
+                json!({"map":"court","tag":target}),
+            );
+            let budget = finding(&checked, "native_region_limit");
+            assert_eq!(budget.is_some(), count > limit, "{target}: {checked}");
+            if let Some(budget) = budget {
+                assert_eq!(budget["severity"], "error");
+                assert_eq!(budget["tag"], mode);
+                assert_eq!(budget["path"], "regions");
+            }
+            for code in [
+                "model_fails",
+                "render_model_unreadable",
+                "first_person_model_fails",
+            ] {
+                assert!(
+                    finding(&checked, code).is_none(),
+                    "a valid oversized model remains inspectable: {checked}"
+                );
+            }
+        }
+        let checked = call(
+            &mut api,
+            &mut app,
+            m::CHECK_RUN,
+            json!({"what":"models","target":mode}),
+        );
+        assert_eq!(
+            finding(&checked, "model.native_region_limit").is_some(),
+            count > limit,
+            "{checked}"
+        );
+    }
+}
+
+#[test]
+fn model_native_region_limit_checks_installed_source_snapshots() {
+    for (environment, oversized) in [
+        ("CAMPAIGN_EVOLVED_REGION_LIMIT_BAD_MAP", true),
+        ("CAMPAIGN_EVOLVED_REGION_LIMIT_GOOD_MAP", false),
+    ] {
+        let Some(path) = std::env::var_os(environment) else {
+            continue;
+        };
+        let bytes = std::fs::read(path).unwrap();
+        let (_d, mut app, mut api) = court(environment, &bytes);
+        let checked = call(
+            &mut api,
+            &mut app,
+            m::MODEL_CHECK,
+            json!({"map":"court","tag":"bipd:campaign-evolved\\objects\\characters\\spartans\\spartans"}),
+        );
+        assert_eq!(
+            finding(&checked, "native_region_limit").is_some(),
+            oversized,
+            "{environment}: {checked}"
+        );
+        for code in ["model_fails", "render_model_unreadable"] {
+            assert!(
+                finding(&checked, code).is_none(),
+                "{environment}: {checked}"
+            );
+        }
+    }
+}
+
+fn first_person_node_budget_fixture(
+    world_count: usize,
+    first_person_count: usize,
+    graph_count: Option<usize>,
+) -> (Vec<u8>, String, String) {
+    fn extend_nodes(root: &mut Block, offset: u32, count: usize) {
+        use map::build::FixupKind;
+        let fixup = root
+            .fixups
+            .iter_mut()
+            .find(|fixup| fixup.offset == offset)
+            .unwrap();
+        let FixupKind::Block {
+            count: original,
+            child,
+        } = &mut fixup.kind
+        else {
+            panic!("node block");
+        };
+        assert!(count >= *original as usize && *original >= 2);
+        let old = child.clone();
+        let stride = old.bytes.len() / *original as usize;
+        let leaf = (*original as usize - 1) * stride;
+        child.bytes.resize(count * stride, 0);
+        for i in *original as usize..count {
+            let at = i * stride;
+            child.bytes[at..at + stride].copy_from_slice(&old.bytes[leaf..leaf + stride]);
+            for mut fixup in old
+                .fixups
+                .iter()
+                .filter(|fixup| (leaf..leaf + stride).contains(&(fixup.offset as usize)))
+                .cloned()
+            {
+                fixup.offset += (at - leaf) as u32;
+                child.fixups.push(fixup);
+            }
+            child.fixups.retain(|fixup| fixup.offset != at as u32);
+            child.string_id(at as u32, &format!("invented-node-{i}"));
+        }
+        for i in 1..count {
+            let at = i * stride;
+            child.put_u16(at + 4, 0);
+            child.put_u16(at + 6, u16::MAX);
+            child.put_u16(
+                at + 8,
+                if i + 1 == count {
+                    u16::MAX
+                } else {
+                    (i + 1) as u16
+                },
+            );
+        }
+        *original = count as u32;
+    }
+    fn rebind_owner(block: &mut Block, old: TagId, new: TagId) {
+        use map::build::FixupKind;
+        for fixup in &mut block.fixups {
+            match &mut fixup.kind {
+                FixupKind::Block { child, .. }
+                | FixupKind::Data(child)
+                | FixupKind::Pointer(child) => rebind_owner(child, old, new),
+                FixupKind::TagId(id) | FixupKind::TagRef(id) if *id == old => *id = new,
+                _ => {}
+            }
+        }
+    }
+    let mut world_name = String::new();
+    let first_person_name = "mode:invented\\fp_node_budget".to_owned();
+    let bytes = unsc_fixture(|set, unsc| {
+        let TagPayload::Built(original) = set.tag(unsc.render).unwrap().payload.clone() else {
+            panic!("kit model");
+        };
+        let mut world = original.clone();
+        extend_nodes(&mut world, 0x48, world_count);
+        set.tag_mut(unsc.render).unwrap().payload = TagPayload::Built(world);
+        let TagPayload::Built(model) = &mut set.tag_mut(unsc.model).unwrap().payload else {
+            panic!("kit hlmt");
+        };
+        extend_nodes(model, 0x78, world_count);
+        world_name = format!(
+            "mode:{}",
+            set.slots[unsc.render.index()].name.as_deref().unwrap()
+        );
+
+        let mut first_person = original;
+        extend_nodes(&mut first_person, 0x48, first_person_count);
+        let first_person = set
+            .add_tag(
+                map::FourCC(*b"mode"),
+                "invented\\fp_node_budget",
+                TagPayload::Built(first_person),
+            )
+            .unwrap();
+        let TagPayload::Built(model) = &mut set.tag_mut(first_person).unwrap().payload else {
+            panic!("kit fp mode");
+        };
+        rebind_owner(model, unsc.render, first_person);
+        let graph = graph_count.map(|count| {
+            let mut root = Block::zeroed(tags::anim::HEADER_SIZE);
+            root.tag_ref(0, TagId::NULL);
+            let mut nodes = Block::zeroed(count * tags::anim::NODE_SIZE);
+            for i in 0..count {
+                let at = i * tags::anim::NODE_SIZE;
+                nodes.string_id(at as u32, &format!("invented-node-{i}"));
+                nodes.put_u16(
+                    at + 4,
+                    if i == 0 || i + 1 == count {
+                        u16::MAX
+                    } else {
+                        (i + 1) as u16
+                    },
+                );
+                nodes.put_u16(at + 6, if i == 0 && count > 1 { 1 } else { u16::MAX });
+                nodes.put_u16(at + 8, if i == 0 { u16::MAX } else { 0 });
+            }
+            root.block(tags::anim::hdr::NODES as u32, count as u32, nodes);
+            set.add_group(map::FourCC(*b"jmad"), None, None);
+            set.add_tag(
+                map::FourCC(*b"jmad"),
+                "invented\\fp_node_budget_graph",
+                TagPayload::Built(root),
+            )
+            .unwrap()
+        });
+        let TagPayload::Built(weapon) = &mut set.tag_mut(unsc.weapon).unwrap().payload else {
+            panic!("kit weapon");
+        };
+        weapon.fixups.retain(|fixup| fixup.offset != 0x2a8);
+        let mut rows = Block::zeroed(0x10);
+        rows.tag_ref(0, first_person);
+        if let Some(graph) = graph {
+            rows.tag_ref(8, graph);
+        }
+        weapon.block(0x2a8, 1, rows);
+    });
+    (bytes, world_name, first_person_name)
+}
+
+#[test]
+fn model_native_first_person_node_limit_checks_64_65_and_allows_122_world_nodes() {
+    let limit = tags::model::NATIVE_FIRST_PERSON_NODE_LIMIT;
+    for (first_person_count, graph_count) in
+        [(limit, None), (limit + 1, None), (limit, Some(limit + 1))]
+    {
+        let oversized =
+            first_person_count > limit || graph_count.is_some_and(|count| count > limit);
+        let (bytes, world, first_person) =
+            first_person_node_budget_fixture(122, first_person_count, graph_count);
+        let expected_tag = if graph_count.is_some() {
+            "jmad:invented\\fp_node_budget_graph"
+        } else {
+            first_person.as_str()
+        };
+        let (_d, mut app, mut api) = court(
+            &format!("fp-node-budget-{first_person_count}-{graph_count:?}"),
+            &bytes,
+        );
+        for target in ["pogo_unsc", first_person.as_str()] {
+            let checked = call(
+                &mut api,
+                &mut app,
+                m::MODEL_CHECK,
+                json!({"map":"court","tag":target}),
+            );
+            let budget = finding(&checked, "native_first_person_node_limit");
+            assert_eq!(budget.is_some(), oversized, "{target}: {checked}");
+            if let Some(budget) = budget {
+                assert_eq!(budget["severity"], "error");
+                assert_eq!(budget["tag"], expected_tag);
+                assert_eq!(budget["path"], "nodes");
+            }
+            for code in [
+                "model_fails",
+                "render_model_unreadable",
+                "first_person_model_fails",
+                "node_count_mismatch",
+            ] {
+                assert!(
+                    finding(&checked, code).is_none(),
+                    "valid geometry remains inspectable: {checked}"
+                );
+            }
+        }
+        let checked = call(
+            &mut api,
+            &mut app,
+            m::MODEL_CHECK,
+            json!({"map":"court","tag":world}),
+        );
+        assert!(
+            finding(&checked, "native_first_person_node_limit").is_none(),
+            "122 world nodes use dynamic storage: {checked}"
+        );
+        assert!(finding(&checked, "model_fails").is_none(), "{checked}");
+        let checked = call(
+            &mut api,
+            &mut app,
+            m::CHECK_RUN,
+            json!({"what":"models","target":first_person}),
+        );
+        assert_eq!(
+            finding(&checked, "model.native_first_person_node_limit").is_some(),
+            oversized,
+            "{checked}"
+        );
+    }
+}
+
+#[test]
+fn model_native_first_person_node_limit_checks_installed_source_snapshots() {
+    for (environment, oversized) in [
+        ("CAMPAIGN_EVOLVED_FP_NODE_LIMIT_BAD_MAP", true),
+        ("CAMPAIGN_EVOLVED_FP_NODE_LIMIT_GOOD_MAP", false),
+    ] {
+        let Some(path) = std::env::var_os(environment) else {
+            continue;
+        };
+        let bytes = std::fs::read(path).unwrap();
+        let (_d, mut app, mut api) = court(environment, &bytes);
+        let checked = call(
+            &mut api,
+            &mut app,
+            m::MODEL_CHECK,
+            json!({"map":"court","tag":"weap:campaign-evolved\\objects\\weapons\\rifle\\assault_rifle\\assault_rifle"}),
+        );
+        assert_eq!(
+            finding(&checked, "native_first_person_node_limit").is_some(),
+            oversized,
+            "{environment}: {checked}"
+        );
+        for code in [
+            "model_fails",
+            "render_model_unreadable",
+            "first_person_model_fails",
+        ] {
+            assert!(
+                finding(&checked, code).is_none(),
+                "{environment}: {checked}"
+            );
+        }
+    }
+}
 /// The UNSC look with no first-person block: the black first-person
 /// screen. (The kit itself copies the fixture pistol's view onto the
 /// stick.)
@@ -431,6 +830,26 @@ fn pogo_on_a_map_the_kit_cannot_go_into_is_refused_by_name() {
     assert_eq!(r["pogo"], Value::Null);
 }
 
+/// `model.parts` lists the stick's render model's drawn parts, each with
+/// its shader and how the preview draws it; an unknown tag is invalid.
+#[test]
+fn parts_lists_each_drawn_part_with_its_shader_and_how_the_preview_draws_it() {
+    let (_d, mut app, mut api) = court("parts", &content_kit::fixture::kitted().bytes);
+    let r = call(&mut api, &mut app, m::MODEL_PARTS, json!({"tag": "pogo_unsc", "map": "court"}));
+    assert!(r["render_model"].is_string(), "{r}");
+    let parts = r["parts"].as_array().unwrap();
+    assert!(!parts.is_empty(), "{r}");
+    for p in parts {
+        assert!(matches!(p["preview"].as_str(), Some("opaque" | "transparent" | "see_through")), "{p}");
+        assert!(p["shader"].is_string() || p.get("error").is_some(), "a shader or why not: {p}");
+        assert!(p["region"].is_string() || p["region"].is_null());
+    }
+    // The stick draws: some part of it is solid.
+    assert!(parts.iter().any(|p| p["preview"] == "opaque"), "{r}");
+    let (c, _) = refusal(api.call(&mut app, m::MODEL_PARTS, json!({"tag": "no_such_thing"})));
+    assert_eq!(c, code::INVALID_PARAMS);
+}
+
 #[test]
 fn an_unknown_tag_or_view_is_invalid() {
     let (_d, mut app, mut api) = court("bad", &content_kit::fixture::kitted().bytes);
@@ -536,4 +955,39 @@ fn standalone_mode_is_checkable_and_missing_pose_is_refused() {
 #[test]
 fn a_multiplayer_representation_draws_the_entry_the_engine_gives_it() {
     assert_eq!([0, 1, 2, 3].map(super::weapon_entry), [0, 1, 0, 1]);
+}
+
+/// `model.parts` on the disc's containment door (04b_floodlab), the one
+/// the Pose page's preview drew with a black slab: prints each part, its
+/// shader, template and first-pass blend, and holds that the shield's own
+/// shader (`...\shaders\door_tron_lg_containment_shield`) is left out of
+/// the preview, not drawn solid.
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn disc_model_parts_of_the_containment_shield() {
+    let disc = std::env::var_os("H2_DISC").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"),
+        PathBuf::from,
+    );
+    let d = Dir::new("parts-disc");
+    let mut app = App::new();
+    app.set_data_root(d.path("data"));
+    app.dispatch(Action::OpenSource(disc));
+    let mut api = Api::new();
+    let r = call(&mut api, &mut app, m::MODEL_PARTS, json!({"tag": "door_tron_lg_containment_shield", "map": "04b_floodlab"}));
+    // The runner swallows what a passing test prints: the table goes to a
+    // file too.
+    let table = super::parts_table(&r);
+    eprint!("{table}");
+    let out = std::env::temp_dir().join("model-parts-containment-shield.txt");
+    std::fs::write(&out, &table).unwrap();
+    eprintln!("wrote {}", out.display());
+    let shield: Vec<&Value> = r["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["shader_name"].as_str().is_some_and(|n| n.ends_with("shaders\\door_tron_lg_containment_shield")))
+        .collect();
+    assert!(!shield.is_empty(), "the shield's shader draws a part: {r}");
+    assert!(shield.iter().all(|p| p["preview"] != "opaque"), "the shield is left out of the preview: {shield:?}");
 }

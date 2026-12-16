@@ -39,6 +39,14 @@ pub const SLANT: f32 = 0.2;
 pub const PAGE: usize = 256;
 /// Undo steps kept.
 const UNDO: usize = 64;
+/// Why the open font cannot be saved with no output file, and where to
+/// name one: the unsaved-edits list's row and the header say it.
+pub const NO_OUTPUT: &str =
+    "it has no output file yet: Review opens the font, where Save as\u{2026} in its header or the Output field names one";
+/// The same on the Fonts page itself, where Save is off without an output
+/// file: the header's Save, File > Save and Cmd+S all give it
+/// (`App::font_save_off`), and **Save as…** stays on.
+pub const NO_OUTPUT_HERE: &str = "No output file yet: Save as\u{2026} names one, or the Output field";
 
 /// Where the fonts are read from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,7 +120,7 @@ fn with_slots(table: &[String], files: Vec<(String, u64)>) -> Vec<Listed> {
             bytes,
         })
         .collect();
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     out
 }
 
@@ -151,7 +159,7 @@ pub fn list(origin: &Origin) -> Result<Vec<Listed>, String> {
             let under = |e: &xiso::Entry| !e.is_dir && e.path.to_ascii_lowercase().starts_with(DISC_FONTS);
             let mut table = Vec::new();
             let mut files = Vec::new();
-            for e in entries.iter().filter(|e| under(*e)) {
+            for e in entries.iter().filter(|e| under(e)) {
                 let name = e.path[DISC_FONTS.len()..].to_owned();
                 if name.eq_ignore_ascii_case("font_table.txt") {
                     table = x.read(e).map(|b| table_lines(&b)).unwrap_or_default();
@@ -272,6 +280,54 @@ pub fn parse_units(text: &str, all: &[GlyphRow]) -> Result<Vec<u16>, String> {
     out.sort_unstable();
     out.dedup();
     Ok(out)
+}
+
+/// The units of `all` a glyph search names, in the grid's order: every
+/// unit for an empty query; the units a range names ([`parse_units`]:
+/// `A-Z`, `U+0041`, `0x41`, one character); else the units whose label
+/// ([`label`]) holds the query, case aside (`0041`, `u+00`).
+pub fn search_units(all: &[GlyphRow], query: &str) -> Vec<u16> {
+    let q = query.trim();
+    if q.is_empty() {
+        return all.iter().map(|r| r.unit).collect();
+    }
+    if let Ok(named) = parse_units(q, all) {
+        let hits: Vec<u16> = all.iter().map(|r| r.unit).filter(|u| named.binary_search(u).is_ok()).collect();
+        if !hits.is_empty() {
+            return hits;
+        }
+    }
+    let q = q.to_lowercase();
+    all.iter().map(|r| r.unit).filter(|u| label(*u).to_lowercase().contains(&q)).collect()
+}
+
+/// How many changes `now` holds over `was`, from comparing the two files:
+/// one for each unit whose glyph (pixels, size or metrics) differs, one for
+/// the kerning table, one for the line metrics. Bytes that differ in none
+/// of those (a stream no record reads) count one.
+pub fn count_changes(now: &[u8], was: &[u8]) -> usize {
+    if now == was {
+        return 0;
+    }
+    let (Ok(a), Ok(b)) = (font::Font::parse(now), font::Font::parse(was)) else { return 1 };
+    let shape = |r: &GlyphRow| (r.width, r.height, r.advance, r.x_offset, r.y_offset);
+    let (ra, rb) = (rows(&a), rows(&b));
+    let ma: std::collections::BTreeMap<u16, &GlyphRow> = ra.iter().map(|r| (r.unit, r)).collect();
+    let mb: std::collections::BTreeMap<u16, &GlyphRow> = rb.iter().map(|r| (r.unit, r)).collect();
+    let units: std::collections::BTreeSet<u16> = ma.keys().chain(mb.keys()).copied().collect();
+    let mut n = units
+        .into_iter()
+        .filter(|u| match (ma.get(u), mb.get(u)) {
+            (Some(x), Some(y)) => {
+                shape(x) != shape(y) || a.glyph(*u).ok().map(|g| g.pixels) != b.glyph(*u).ok().map(|g| g.pixels)
+            }
+            _ => true,
+        })
+        .count();
+    n += usize::from(a.header.kerning != b.header.kerning);
+    let line = |h: &font::Header| (h.ascent, h.descent, h.leading);
+    n += usize::from(line(&a.header) != line(&b.header));
+    n.max(1)
 }
 
 /// ARGB4444 from straight RGBA8: alpha snapped to a run level.
@@ -495,6 +551,9 @@ pub struct OpenFont {
     pub saved: Option<PathBuf>,
     /// A save need not replace the source. Keep the API’s edited flag relative to the original.
     saved_bytes: Option<Vec<u8>>,
+    /// The changes not yet written ([`count_changes`] of the bytes against
+    /// the last save, or the source before one): the write chip's count.
+    pub changes: usize,
 }
 
 impl OpenFont {
@@ -511,6 +570,7 @@ impl OpenFont {
             rows,
             saved: None,
             saved_bytes: None,
+            changes: 0,
         })
     }
 
@@ -535,6 +595,11 @@ impl OpenFont {
     fn refresh(&mut self) {
         self.rev += 1;
         self.rows = rows(&self.font());
+        self.recount();
+    }
+
+    fn recount(&mut self) {
+        self.changes = count_changes(&self.bytes, self.saved_bytes.as_deref().unwrap_or(&self.source));
     }
 
     /// Take `bytes` as the font, one undo step named `label`.
@@ -711,6 +776,7 @@ impl OpenFont {
         std::fs::write(out, &self.bytes).map_err(|e| format!("{}: {e}", out.display()))?;
         self.saved = Some(out.to_path_buf());
         self.saved_bytes = Some(self.bytes.clone());
+        self.changes = 0;
         Ok(())
     }
 }
@@ -759,10 +825,15 @@ pub struct FontEdit {
     pub range: String,
     pub slant: f32,
     pub save_path: String,
-    pub switching: Option<String>,
+    /// The glyph search over the grid ([`search_units`]).
+    pub query: String,
+    /// A metric typed or dragged in the metrics form and not yet entered:
+    /// the unit, and its advance, bearing X and bearing Y.
+    pub metrics_draft: Option<(u16, [i64; 3])>,
     pub status: Option<Result<String, String>>,
-    /// Pictures for the window, by what they show.
-    pub sheet: Option<((u64, usize), Arc<Picture>)>,
+    /// Pictures for the window, by what they show: the grid page by its
+    /// font revision, its cells across and its units.
+    pub sheet: Option<((u64, u32, Vec<u16>), Arc<Picture>)>,
     pub sample_pic: Option<((u64, String), Arc<Picture>)>,
 }
 
@@ -784,7 +855,8 @@ impl Default for FontEdit {
             range: "U+0020-U+007E".into(),
             slant: SLANT,
             save_path: String::new(),
-            switching: None,
+            query: String::new(),
+            metrics_draft: None,
             status: None,
             sheet: None,
             sample_pic: None,
@@ -821,7 +893,8 @@ impl FontEdit {
         let bytes = read(&origin, &name)?;
         self.open = Some(OpenFont::new(name, origin, bytes)?);
         self.save_path.clear();
-        self.switching = None;
+        self.query.clear();
+        self.metrics_draft = None;
         self.sheet = None;
         self.sample_pic = None;
         self.unit = None;
@@ -878,6 +951,83 @@ impl crate::App {
         if want != self.font_edit.origin {
             self.font_edit.set_origin(want);
         }
+    }
+
+    /// The open font's row in the one unsaved-edits list (`Font · name`),
+    /// while its bytes differ from its last save (or its source).
+    pub fn font_draft(&self) -> Option<String> {
+        self.font_edit.open.as_ref().filter(|f| f.unsaved()).map(|f| format!("Font · {}", f.name))
+    }
+
+    /// Whether opening font `name` would drop the open font's unsaved
+    /// edits: [`crate::app::Action::OpenFont`] then waits on the list.
+    pub fn font_switch_drops(&self, name: &str) -> bool {
+        let fe = &self.font_edit;
+        fe.open.as_ref().is_some_and(|o| {
+            o.unsaved() && (!o.name.eq_ignore_ascii_case(name) || fe.origin.as_ref() != Some(&o.origin))
+        })
+    }
+
+    /// Save the open font to its output file: the editor's output field,
+    /// else where it was last saved. The list's Save all runs this; with
+    /// neither, the refusal says where to name one ([`NO_OUTPUT`]).
+    pub fn save_font_draft(&mut self) -> Result<(), String> {
+        let fe = &mut self.font_edit;
+        let font = fe.open.as_mut().ok_or("no font is open")?;
+        let out = match fe.save_path.trim() {
+            "" => font.saved.clone().ok_or(NO_OUTPUT)?,
+            path => PathBuf::from(path),
+        };
+        font.save(&out)
+    }
+
+    /// Why Save on the Fonts page is off, if it is: the header's Save, File
+    /// > Save and Cmd+S all ask this (`Action::SaveFont`). **Save as…**
+    /// stays on: it names the output.
+    pub fn font_save_off(&self) -> Option<&'static str> {
+        let fe = &self.font_edit;
+        let Some(open) = fe.open.as_ref() else {
+            return Some("No font is open");
+        };
+        (fe.save_path.trim().is_empty() && open.saved.is_none()).then_some(NO_OUTPUT_HERE)
+    }
+
+    /// [`crate::app::Action::SaveFont`]: the header's Save, File > Save and
+    /// Cmd+S on the Fonts page. A failure shows in the page's status band;
+    /// the write chip says it is written.
+    pub(super) fn font_save(&mut self) {
+        self.font_edit.status = self.save_font_draft().err().map(Err);
+    }
+
+    /// One Undo step of the open font, or one Redo (`redo`): the header's
+    /// Undo and Redo, and Cmd+Z and Shift+Cmd+Z while Fonts is in front
+    /// (`EditOwner::Font`). The page's status line says what it did.
+    pub fn font_step(&mut self, redo: bool) {
+        let Some(o) = self.font_edit.open.as_mut() else { return };
+        let (did, verb) = if redo { ("redid", "redo") } else { ("undid", "undo") };
+        let r = o.step(redo).map(|l| format!("{did} {l}")).ok_or_else(|| format!("nothing to {verb}"));
+        self.font_edit.status = Some(r);
+    }
+
+    /// The Font editor's **Save as…**: `out` becomes the output file and
+    /// the open font is written there, as [`Self::save_font_draft`] writes
+    /// it. A refused save leaves the output field as it was.
+    pub fn save_font_draft_as(&mut self, out: &Path) -> Result<(), String> {
+        let fe = &mut self.font_edit;
+        let font = fe.open.as_mut().ok_or("no font is open")?;
+        font.save(out)?;
+        fe.save_path = out.display().to_string();
+        Ok(())
+    }
+
+    /// [`crate::app::Action::OpenFont`], run once the list is answered (or
+    /// nothing was unsaved): the open font's edits go with it.
+    pub(super) fn font_open(&mut self, name: &str) {
+        let r = self.font_edit.open_font(name, true).map(|()| format!("{name} open"));
+        if let Err(e) = &r {
+            self.error(format!("Fonts: {e}"));
+        }
+        self.font_edit.status = Some(r);
     }
 }
 

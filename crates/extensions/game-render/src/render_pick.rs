@@ -7,8 +7,6 @@
 //! native draw parts that share its material, named as `render.toggle`
 //! takes them (`structure.*`).
 
-use std::collections::HashMap;
-
 use agent_proto_render::{PickHit, PickPart, PickTransparent, RenderPick, RenderPickParams, pick_kind};
 use frame_scene::{FrameScene, LayerOwner, RenderCamera};
 use guest_layout::GuestMemory;
@@ -25,11 +23,12 @@ pub fn install() {
     crate::render_agent::set_pick_source(source);
 }
 
-fn source(m: &mut dyn GuestMemory, p: &RenderPickParams) -> Result<RenderPick, String> {
+pub(crate) fn source(m: &mut dyn GuestMemory, p: &RenderPickParams) -> Result<RenderPick, String> {
     let scene = render_bridge::scene_step::last().ok_or("no scene has sealed yet")?;
     let index = view_index(&scene, p.view.as_deref())?;
     let view = &scene.views[index];
-    let camera = display_lens(view.camera);
+    let live = game_core::level_boot::editor().then(native_render::live_view::current).flatten();
+    let camera = pick_camera(view.key, display_lens(view.camera), live);
     let [top, left, bottom, right] = view.camera.viewport;
     let window = crate::render_aspect::layout_report()
         .map(|((w, h), ..)| [w, h])
@@ -55,7 +54,7 @@ fn source(m: &mut dyn GuestMemory, p: &RenderPickParams) -> Result<RenderPick, S
         })
         .collect();
     let map = crate::health::loaded_map_name(m).ok();
-    let names = map.map(|map| tag_names(&map)).unwrap_or_default();
+    let names = map.map(|map| crate::world_pick_agent::tag_names(&map)).unwrap_or_default();
     let layers = layer_parts(&scene, index);
     let scene_id = scene.id.frame;
     let opaque = structure.as_ref().ok().and_then(|pick| {
@@ -68,7 +67,7 @@ fn source(m: &mut dyn GuestMemory, p: &RenderPickParams) -> Result<RenderPick, S
     let wanted = p.transparents.then(|| {
         // The parts the frame draws in the layers the world pass does not
         // own, besides the world's own transparents (layer 15).
-        let extra: Vec<(Owner, u8)> = layers
+        let extra: Vec<(Owner, u32)> = layers
             .iter()
             .filter(|l| !OPAQUE_LAYERS.contains(&l.layer))
             .map(|l| (l.owner, l.part))
@@ -106,12 +105,28 @@ const TRANSPARENT_LAYER: u8 = 15;
 
 /// The display lens the frame draws a view through: its projection factor
 /// widens the guest's. Under it a window point is where the pixel is.
-fn display_lens(camera: RenderCamera) -> RenderCamera {
+pub(crate) fn display_lens(camera: RenderCamera) -> RenderCamera {
     native_render::camera::display_camera(camera, crate::native_world_glue::projection_factor())
 }
 
+/// Between seals the display moves game view zero to the editor eye
+/// (`native_render::head_present::placed`). Keep its projection, including
+/// the margin, and cast from the same eye even while the game is held.
+fn pick_camera(
+    key: frame_scene::ViewKey,
+    camera: RenderCamera,
+    live: Option<native_render::live_view::Eye>,
+) -> RenderCamera {
+    if key.kind == frame_scene::ViewKind::Game && key.view == native_render::live_view::VIEW
+        && let Some(eye) = live
+    {
+        return RenderCamera { position: eye.position, forward: eye.forward, up: eye.up, ..camera };
+    }
+    camera
+}
+
 /// The scene's view `name` (a view key), or the main player view.
-fn view_index(scene: &FrameScene, name: Option<&str>) -> Result<usize, String> {
+pub(crate) fn view_index(scene: &FrameScene, name: Option<&str>) -> Result<usize, String> {
     match name {
         None => crate::render_object::main_view(scene)
             .ok_or_else(|| "the sealed scene has no game view".to_owned()),
@@ -133,17 +148,6 @@ fn view_index(scene: &FrameScene, name: Option<&str>) -> Result<usize, String> {
     }
 }
 
-/// Tag names of the loaded map by tag index (a stripped map has none).
-fn tag_names(map: &str) -> HashMap<u32, String> {
-    let Ok((map, _files)) = crate::native_map::open(map) else {
-        return HashMap::new();
-    };
-    map.tags()
-        .iter()
-        .filter_map(|t| Some((t.id.0 & 0xffff, t.name.clone()?)))
-        .collect()
-}
-
 /// The structure's items of each layer pass of the view: `(layer, owner,
 /// part, shader tag index)`, for the layers the world pass does not own.
 fn layer_parts(scene: &FrameScene, index: usize) -> Vec<LayerPart> {
@@ -161,7 +165,7 @@ fn layer_parts(scene: &FrameScene, index: usize) -> Vec<LayerPart> {
             out.push(LayerPart {
                 layer: pass.layer,
                 owner,
-                part: item.key.part,
+                part: u32::from(item.key.part),
                 shader: item.key.shader & 0xffff,
             });
         }
@@ -174,7 +178,7 @@ fn layer_parts(scene: &FrameScene, index: usize) -> Vec<LayerPart> {
 pub struct LayerPart {
     pub layer: u8,
     pub owner: Owner,
-    pub part: u8,
+    pub part: u32,
     /// The item's shader, by tag index.
     pub shader: u32,
 }
@@ -299,7 +303,7 @@ pub fn assemble(
                     Owner::Cluster(c) => (u16::try_from(c).ok(), None),
                     Owner::Instance(i) => (None, u16::try_from(i).ok()),
                 };
-                let mut parts: Vec<(u8, u8)> = h.same_material.clone();
+                let mut parts: Vec<(u8, u32)> = h.same_material.clone();
                 parts.extend(
                     layers
                         .iter()

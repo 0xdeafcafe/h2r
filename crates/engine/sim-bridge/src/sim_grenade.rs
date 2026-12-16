@@ -297,29 +297,21 @@ impl GrenadeStepHost for StepHost {
 }
 
 /// The registered step that serves this match, `None` when Halo 2's slots
-/// do: no step claims the globals, or the match's movement model does not
-/// enable the one that does (a named gap).
+/// do: the shared router (`unit.grenades`) gives the globals' model word
+/// the native entry, or the match's movement model does not enable the
+/// globals' step (a named gap).
 fn serving(cx: &Cx) -> Option<(MovementModel, Arc<GrenadeSteps>)> {
-    use grenade_steps::Route;
     let steps = grenade_steps::registered();
-    if steps.is_empty() {
+    if !steps.has_steps() {
         return None;
     }
     let at = Mem::new(cx).u32(GLOBALS);
     if at == 0 {
         return None;
     }
-    let format = sim_tags::TagBytes::format_at(&crate::tag_store::CxTags(cx.clone()), at);
-    if !steps.claims_any(format) {
-        return None;
-    }
-    match steps.route(sim_objects::movement::resolve(), format) {
-        Route::Registered(model) => Some((model, steps)),
-        Route::Gap(_) => {
-            logging::gap!(None, "grenades: the match has another game's grenade table and its movement model does not enable it")
-        }
-        Route::Halo2 => None,
-    }
+    let data = sim_objects::bridge::home(sim_tags::TagBytes::format_at(&crate::tag_store::CxTags(cx.clone()), at));
+    let (model, _) = grenade_steps::step_for(&steps, sim_objects::movement::resolve(), data)?;
+    Some((model, steps))
 }
 
 /// What the start decided, before any callout.
@@ -338,7 +330,7 @@ fn decide(cx: &Cx, unit: u32, body: u32, state: u32, key: i8) -> Started {
     let ctx = ThrowCtx::of_match(m.u16(body + WEAPON_MODE) as i16, false, false);
     let served = serving(cx);
     let mut host = StepHost::new(cx);
-    let step = served.as_ref().and_then(|(model, steps)| steps.for_model(*model).map(|s| (*model, s)));
+    let step = served.as_ref().and_then(|(model, steps)| steps.step(*model).map(|s| (*model, s)));
     match grenade_steps::begin(step, unit, ctx, held, applies, &mut host) {
         Begin::Refused => Started { refused: true, projectile: u32::MAX, mark: false },
         Begin::Made { projectile, slots } => {
@@ -450,7 +442,7 @@ fn take(cx: &Cx, unit: u32, ubody: u32, def_datum: u32) -> bool {
     let mode_blocks = m.u8(m.u32(ENGINE_MODE) + 0xc) == 4;
     let served = serving(cx);
     if let Some((model, steps)) = &served {
-        if let Some(step) = steps.for_model(*model) {
+        if let Some(step) = steps.step(*model) {
             if mode_blocks {
                 return false;
             }
@@ -542,7 +534,7 @@ async fn profile_counts(cx: &Cx, unit: u32, body: u32, row: u32, fresh: bool) {
     let m = Mem::new(cx);
     let add = [m.u8(row + PROFILE_COUNTS), m.u8(row + PROFILE_COUNTS + 1)];
     let served = serving(cx);
-    let step = served.as_ref().and_then(|(model, steps)| steps.for_model(*model).map(|s| (*model, s)));
+    let step = served.as_ref().and_then(|(model, steps)| steps.step(*model).map(|s| (*model, s)));
     if let Some((model, step)) = step {
         let mut host = StepHost::new(cx);
         let mut held = m.held(body);
@@ -636,7 +628,7 @@ pub async fn destroyed(cx: &Cx, unit: u32, held: u32) {
     crate::sim_equipment::forget_unit(cx, unit);
     let m = Mem::new(cx);
     let Some((model, steps)) = serving(cx) else { return };
-    let Some(step) = steps.for_model(model) else { return };
+    let Some(step) = steps.step(model) else { return };
     let body = m.body(unit);
     let mut host = StepHost::new(cx);
     let answer = grenade_steps::ran(step.drops(unit, m.held(body), &mut host), model);
@@ -672,7 +664,7 @@ async fn drop_item(cx: &Cx, unit: u32, body: u32, definition: u32, held: u32) {
     }
 }
 
-/// The points whose register-level bodies this replaces.
+/// The points this replaces.
 pub const REPLACED: [&points::Point; 4] = [
     &points::UNIT_GRENADE_START,
     &points::UNIT_GRENADE_PICKUP,
@@ -680,9 +672,14 @@ pub const REPLACED: [&points::Point; 4] = [
     &points::UNIT_GRENADE_RELEASE,
 ];
 
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[GUEST_CALLS, &release::CALLS],
+    install,
+};
+
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(GUEST_CALLS);
-    b.calls_guest_slice(&release::CALLS);
     b.raw()
         .implement_async(&points::UNIT_GRENADE_START, LABEL, |cx| -> EntryFuture { Box::pin(start_entry(cx)) })
         .replaces_guest();

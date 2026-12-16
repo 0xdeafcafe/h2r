@@ -2,9 +2,8 @@
 //! tool's shape of the field panel. Every list of the element shown is a
 //! bar on the page ([`super::block_bar`]) that folds, with the element it
 //! shows picked from a drop-down and the fields of that element under it,
-//! so a tag reads top to bottom on one scroll; a section whose struct has
-//! a `doc=` gets its note in a box over its fields; and a tag the first
-//! edit brought into the project shows a chip.
+//! so a tag reads top to bottom on one scroll; and a section whose struct
+//! has a `doc=` gets its note in a box over its fields.
 //!
 //! [`Shown`] is which bars are open and which element each shows. It is
 //! kept with the panel's settings ([`super::Settings::form`]), so the
@@ -19,29 +18,24 @@ use tags::registry::{Kind, Layout};
 
 use super::{Cx, row};
 use crate::app::{BlockOp, TagAction, TagDoc, TagWrite};
-use crate::play::LinkTone;
 use crate::theme;
-
-/// The chip of a tag that is in the project.
-pub const IN_PROJECT: &str = "In project";
-/// What the chip says on hover.
-pub const IN_PROJECT_WHY: &str = "This tag differs from the disc's: its changes are the project's. \
-     Undoing them all gives the disc's tag back.";
-
-/// The chip the form shows for `tag`: none for a tag as the disc ships it.
-pub fn project_chip(doc: &TagDoc, tag: TagId) -> Option<&'static str> {
-    doc.in_project(tag).then_some(IN_PROJECT)
-}
 
 /// Which bars are open and the element each shows, by tag and the list's
 /// `tag.set` path (`parts`, `parts[0].bones`). A list not in it is folded
-/// and shows its first element. Not saved with the layout.
+/// and shows its first element. Not saved with the layout: a list this view
+/// has not decided yet takes the state its kind was last left in
+/// ([`Shown::decide`], [`super::Settings::open_lists`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shown {
     open: BTreeMap<u32, BTreeSet<String>>,
+    /// The lists whose open state this view has set, by tag.
+    decided: BTreeMap<u32, BTreeSet<String>>,
     element: BTreeMap<u32, BTreeMap<String, u32>>,
     /// The index typed into a list's **Move to** box, until it is used.
     move_to: BTreeMap<(u32, String), String>,
+    /// Each list's element table and comparison, as it was left
+    /// ([`super::table::View`]); a list not in it has the defaults.
+    table: BTreeMap<(u32, String), super::table::View>,
 }
 
 impl Shown {
@@ -51,12 +45,24 @@ impl Shown {
 
     /// Open or fold the list at `path`. Whether that changed anything.
     pub fn set_open(&mut self, tag: TagId, path: &str, open: bool) -> bool {
+        self.decided.entry(tag.0).or_default().insert(path.to_owned());
         if open {
             return self.open.entry(tag.0).or_default().insert(path.to_owned());
         }
         let changed = self.open.get_mut(&tag.0).is_some_and(|s| s.remove(path));
         self.open.retain(|_, s| !s.is_empty());
         changed
+    }
+
+    /// Settle the open state of a list this view has not set yet: open
+    /// when `remembered` (its kind was last left open). Whether that
+    /// changed anything; a list already set keeps its state.
+    pub fn decide(&mut self, tag: TagId, path: &str, remembered: bool) -> bool {
+        if self.decided.get(&tag.0).is_some_and(|s| s.contains(path)) {
+            return false;
+        }
+        self.set_open(tag, path, remembered);
+        true
     }
 
     /// The element the list at `path` shows: the first unless another was
@@ -101,6 +107,22 @@ impl Shown {
             self.move_to.remove(&key);
         } else {
             self.move_to.insert(key, text);
+        }
+    }
+
+    /// The element table of the list at `path`, as it was left.
+    pub fn table(&self, tag: TagId, path: &str) -> super::table::View {
+        self.table.get(&(tag.0, path.to_owned())).cloned().unwrap_or_default()
+    }
+
+    /// Keep the element table of the list at `path`; the defaults keep
+    /// nothing.
+    pub fn set_table(&mut self, tag: TagId, path: &str, view: super::table::View) {
+        let key = (tag.0, path.to_owned());
+        if view == super::table::View::default() {
+            self.table.remove(&key);
+        } else {
+            self.table.insert(key, view);
         }
     }
 
@@ -215,12 +237,14 @@ pub fn reorder(
     }))
 }
 
-/// Where a list's shown element is in it: `1 of 2`, or `Empty`.
+/// Where a list's shown element is in it: `1 of 2`, `1 of 8,895` (grouped
+/// as the list's count is), or `Empty`.
 pub fn position(count: u32, shown: u32) -> String {
     if count == 0 {
         "Empty".to_owned()
     } else {
-        format!("{} of {count}", shown + 1)
+        let group = crate::app::tag_structure::thousands;
+        format!("{} of {}", group(shown + 1), group(count))
     }
 }
 
@@ -246,6 +270,7 @@ impl Bar {
             "label": self.label,
             "count": self.count,
             "capacity": self.capacity,
+            "opens": super::table::Opens::of(self.count).id(),
             "open": self.open,
             "element": self.element.as_ref().map(|(i, _)| *i),
             "element_text": self.element.as_ref().map(|(_, text)| text.clone()),
@@ -283,7 +308,7 @@ pub fn bars(
         let Some((count, address)) = doc.block(tag, pair, child) else {
             continue;
         };
-        let path = format!("{prefix}{}", f.name);
+        let path = format!("{prefix}{}", crate::app::tag_api::step_name(layout, f));
         let scene = doc.scene_block(tag, pair).is_some();
         let read_only = row::reason(&f.kind, scene, refusal);
         let element = (count > 0).then(|| {
@@ -353,26 +378,18 @@ pub(super) fn note_box(ui: &Ui, text: &str) {
 }
 
 impl Cx<'_, '_> {
-    /// The page's first line: the project chip. Notes the lists of the
-    /// element shown for the search row's expand and collapse buttons
+    /// Notes the lists of the element shown for the search row's expand
+    /// and collapse buttons
     /// ([`PanelState::apply_expand`]).
     pub(super) fn form_head(&mut self, layout: &Layout) {
-        let ui = self.ui;
         let lists: Vec<String> = layout
             .fields
             .iter()
             .filter(|f| matches!(f.kind, Kind::Block(_)))
-            .map(|f| format!("{}{}", self.prefix, f.name))
+            .map(|f| format!("{}{}", self.prefix, crate::app::tag_api::step_name(layout, f)))
             .collect();
         if !lists.is_empty() {
             self.st.expandable = Some((self.tag, self.prefix.clone(), lists));
-        }
-        let chip = self.prefix.is_empty().then(|| project_chip(self.doc, self.tag)).flatten();
-        if let Some(chip) = chip {
-            theme::link_badge(ui, LinkTone::View, chip);
-            if ui.is_item_hovered() {
-                ui.set_item_tooltip(IN_PROJECT_WHY);
-            }
         }
     }
 }
@@ -431,7 +448,15 @@ mod tests {
         assert_eq!(shown.element(tag(), "parts"), 3);
         assert!(shown.set_element(tag(), "parts", 0));
         assert!(shown.set_open(tag(), "parts", false));
-        assert_eq!(shown, Shown::default(), "nothing is kept for a list as it starts");
+        assert!(!shown.is_open(tag(), "parts"), "folded again");
+        assert_eq!(shown.element(tag(), "parts"), 0);
+        // Set once, a list keeps its state over what its kind was left as.
+        assert!(!shown.decide(tag(), "parts", true), "already set");
+        assert!(!shown.is_open(tag(), "parts"));
+        assert!(shown.decide(tag(), "sounds", true), "a list not set yet");
+        assert!(shown.is_open(tag(), "sounds"));
+        assert!(!shown.decide(tag(), "sounds", false));
+        assert!(shown.is_open(tag(), "sounds"));
     }
 
     #[test]
@@ -446,7 +471,7 @@ mod tests {
         assert!(!shown.is_open(tag(), "parts[1].bones"));
         assert!(!shown.is_open(tag(), "parts[1].bones[0].keys"));
         shown.fold_under(tag(), "");
-        assert_eq!(shown, Shown::default());
+        assert!(!shown.is_open(tag(), "parts") && !shown.is_open(tag(), "sounds"));
     }
 
     #[test]
@@ -469,6 +494,7 @@ mod tests {
         assert_eq!(at(&shown), (true, 0));
         assert_eq!(position(0, 0), "Empty");
         assert_eq!(position(4, 1), "2 of 4");
+        assert_eq!(position(8895, 0), "1 of 8,895");
     }
 
     /// The invented weapon's page: one bar, `parts`, full (two elements
@@ -477,7 +503,7 @@ mod tests {
     /// for its own reason.
     #[test]
     fn a_bar_says_which_of_its_commands_are_on() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-form-bars-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-form-bars-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         let weap = tag_tests::weap_id();
@@ -498,6 +524,7 @@ mod tests {
             Buttons { add: full, insert: full, duplicate: full, delete: None, delete_all: None }
         );
         assert_eq!(bar.json()["position"], "1 of 2");
+        assert_eq!(bar.json()["opens"], "chips");
         assert_eq!(bar.json()["buttons"]["delete"], Value::Null);
 
         shown.set_open(weap, "parts", true);
@@ -520,7 +547,7 @@ mod tests {
                 delete_all: Some(crate::app::tag_doc::ALREADY_EMPTY),
             }
         );
-        assert_eq!(project_chip(&app.tags, weap), Some(IN_PROJECT));
+        assert!(app.tags.in_project(weap), "the edits brought the tag into the project");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -544,7 +571,7 @@ mod tests {
 
     #[test]
     fn a_move_is_one_undo_step() {
-        let dir = std::env::temp_dir().join(format!("h2-editor-form-move-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("h2studio-form-move-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         let weap = tag_tests::weap_id();

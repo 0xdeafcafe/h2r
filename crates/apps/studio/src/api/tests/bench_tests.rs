@@ -305,7 +305,7 @@ fn the_library_lists_every_tag_with_reach_and_origin() {
     let blaster = rows.iter().find(|r| r["address"] == BLASTER).unwrap();
     assert_eq!(blaster["in_maps"], "2 maps");
     assert_eq!(blaster["origin"], "disc");
-    assert_eq!(blaster["opens_in"], "Fields");
+    assert_eq!(blaster["opens_in"], "Tag data");
     assert_eq!(blaster["changed_by"], json!([]));
     // The open level holds it and it is placeable: place, not bring.
     assert_eq!(blaster["here"], true);
@@ -403,4 +403,129 @@ fn the_tags_side_is_empty_a_folders_gallery_or_the_tag_in_front() {
     assert_eq!(v["view"], "tag");
     app.frame.chain.restore(None);
     assert_eq!(call(&mut api, &mut app, m::TAGS_SIDE, json!({}))["view"], "empty");
+}
+
+// ---- engine.live: the Engine pages ----------------------------------------
+
+mod engine_live {
+    use crate::play::engine::live::{Answer, Job, Query, Which};
+
+    use super::*;
+
+    fn ok(method: &'static str, v: Value) -> Answer {
+        Answer { method, result: Ok(v) }
+    }
+
+    /// One `world.query` page of `objects`, `total` matching.
+    fn page(total: u64, objects: Value) -> Answer {
+        ok("world.query", json!({"at": {"tick": 900}, "total": total, "offset": 0, "more": false, "objects": objects}))
+    }
+
+    fn populated() -> Vec<Answer> {
+        vec![
+            ok("world.pools", json!({"actors": 12, "decals": 300, "particles": null, "capacity": {"decals": 1024, "particles": 2048}})),
+            ok("host.memory", json!({"footprint_bytes": 2000, "peak_bytes": 3000, "soft": 4000, "hard": 0, "probes": {"agent.pending_requests": 1}})),
+            page(2, json!([
+                {"id": "weapon.e0000002", "kind": "weapon", "tag": "e1000007", "tag_name": "objects\\weapons\\rifle", "pos": [1.0, 2.0, 3.5]},
+                {"id": "scenery.e0000001", "kind": "scenery", "tag": "00001234"},
+            ])),
+        ]
+    }
+
+    #[test]
+    fn with_no_game_each_page_is_offline_and_a_bad_page_is_refused() {
+        let t = Temp::new("engine-live-offline");
+        let mut app = app(&t);
+        let mut api = Api::new();
+        for page in ["session", "rendering", "objects"] {
+            let v = call(&mut api, &mut app, m::ENGINE_LIVE, json!({"page": page}));
+            assert_eq!((v["paired"].as_bool(), v["state"].as_str()), (Some(false), Some("offline")), "{page}: {v}");
+        }
+        assert!(app.pairing.engine_live.gate(Which::Objects).wanted, "a read shows the page");
+        assert_eq!(code_of(api.call(&mut app, m::ENGINE_LIVE, json!({"page": "scenario"}))), code::INVALID_PARAMS);
+        assert_eq!(code_of(api.call(&mut app, m::ENGINE_LIVE, json!({"page": "session", "filter": "weapon"}))), code::INVALID_PARAMS);
+    }
+
+    #[test]
+    fn a_populated_game_reads_as_its_memory_pools_and_objects_not_the_scenario() {
+        let t = Temp::new("engine-live-populated");
+        let mut app = app(&t);
+        let mut api = Api::new();
+        app.pairing.engine_live.answer_for_test(1, Job::Objects(Query::default()), populated());
+        let v = call(&mut api, &mut app, m::ENGINE_LIVE, json!({"page": "objects"}));
+        assert_eq!((v["state"].as_str(), v["session"].as_u64()), (Some("ready"), Some(1)));
+        assert_eq!(v["memory"]["bound"]["of"], "soft limit");
+        assert_eq!(v["pools"]["rows"][1], json!({"name": "decals", "used": 300, "capacity": 1024}));
+        let ids: Vec<&str> = v["table"]["rows"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["weapon.e0000002", "scenery.e0000001"], "the game's objects in its order");
+        assert_eq!(v["table"]["rows"][0]["definition"], "objects\\weapons\\rifle");
+        assert_eq!((v["table"]["empty"].as_bool(), v["table"]["truncated"].as_bool()), (Some(false), Some(false)));
+
+        // The controls: the filter goes to the game, the selection is kept by id.
+        let v = call(&mut api, &mut app, m::ENGINE_LIVE, json!({"page": "objects", "filter": "weapon rifle", "select": "weapon.e0000002", "hold": true}));
+        assert_eq!(v["query"]["kinds"], json!(["weapon"]));
+        assert_eq!(v["query"]["tag"], "rifle");
+        assert_eq!(v["table"]["current"], false, "the shown page answers the old filter until the next read");
+        assert_eq!((v["selected"]["id"].as_str(), v["selected"]["state"].as_str()), (Some("weapon.e0000002"), Some("waiting")));
+        assert_eq!(v["hold"], true);
+        let v = call(&mut api, &mut app, m::ENGINE_LIVE, json!({"page": "objects", "select": null}));
+        assert!(v["selected"].is_null());
+        assert_eq!(code_of(api.call(&mut app, m::ENGINE_LIVE, json!({"page": "objects", "select": 7}))), code::INVALID_PARAMS);
+    }
+
+    #[test]
+    fn an_empty_world_is_empty_not_failed_and_a_filter_that_keeps_none_says_so() {
+        let t = Temp::new("engine-live-empty");
+        let mut app = app(&t);
+        let mut api = Api::new();
+        app.pairing.engine_live.answer_for_test(1, Job::Objects(Query::default()), vec![page(0, json!([]))]);
+        let v = call(&mut api, &mut app, m::ENGINE_LIVE, json!({"page": "objects"}));
+        assert_eq!(v["state"], "ready");
+        assert_eq!((v["table"]["empty"].as_bool(), v["table"]["no_matches"].as_bool()), (Some(true), Some(false)));
+        assert!(v["failures"].as_array().unwrap().is_empty() && v["error"].is_null());
+
+        let filtered = Query { kinds: vec!["vehicle".into()], ..Query::default() };
+        app.pairing.engine_live.answer_for_test(1, Job::Objects(filtered), vec![page(0, json!([]))]);
+        let v = call(&mut api, &mut app, m::ENGINE_LIVE, json!({"page": "objects"}));
+        assert_eq!((v["table"]["empty"].as_bool(), v["table"]["no_matches"].as_bool()), (Some(false), Some(true)));
+    }
+
+    #[test]
+    fn a_new_session_at_the_same_socket_starts_empty_and_drops_the_old_replies() {
+        let t = Temp::new("engine-live-new-session");
+        let mut app = app(&t);
+        let mut api = Api::new();
+        let live = &mut app.pairing.engine_live;
+        live.answer_for_test(1, Job::Objects(Query::default()), populated());
+        live.select(Some("weapon.e0000002".into()));
+        let late = live.in_flight_for_test(1, Which::Objects);
+        // The game restarts at the same socket: the resolver gives a new nonce.
+        live.rekey(Some(2));
+        live.accept(
+            crate::play::engine::live::Done { nonce: 1, id: late, job: Job::Objects(Query::default()), answers: populated() },
+            std::time::Instant::now(),
+        );
+        let v = call(&mut api, &mut app, m::ENGINE_LIVE, json!({"page": "objects"}));
+        assert_eq!((v["session"].as_u64(), v["state"].as_str()), (Some(2), Some("waiting")));
+        assert!(v["table"].is_null() && v["memory"].is_null() && v["selected"].is_null(), "nothing of the old process: {v}");
+    }
+
+    #[test]
+    fn the_session_page_is_the_games_process_and_level() {
+        let t = Temp::new("engine-live-session");
+        let mut app = app(&t);
+        let mut api = Api::new();
+        let answers = vec![
+            ok("session.status", json!({"at": {"map": "ascension", "mode": "multiplayer", "phase": "gameplay", "tick": 4200, "ticks": 4300, "map_ticks": 900, "present": 4000, "paused": false}, "fps": 60.0})),
+            ok("session.takeover_info", json!({"window": false, "pid": 4242})),
+            ok("host.memory", json!({"footprint_bytes": 2000, "samples": [[90000, 2000]]})),
+            Answer { method: "game.code", result: Err(crate::play::engine::live::Failed { code: Some(agent_proto::code::METHOD_NOT_FOUND), message: "game.code: no such method".into() }) },
+        ];
+        app.pairing.engine_live.answer_for_test(4, Job::Session, answers);
+        let v = call(&mut api, &mut app, m::ENGINE_LIVE, json!({"page": "session"}));
+        assert_eq!((v["view"]["map"].as_str(), v["view"]["pid"].as_u64(), v["view"]["windowed"].as_bool()), (Some("ascension"), Some(4242), Some(false)));
+        assert_eq!((v["view"]["uptime_ms"].as_u64(), v["view"]["fps"].as_f64()), (Some(90000), Some(60.0)));
+        assert_eq!(v["absent"], json!(["game.code"]), "a host without game.code is not a failure");
+        assert!(v["failures"].as_array().unwrap().is_empty());
+    }
 }

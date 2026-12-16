@@ -103,8 +103,9 @@ raw resources. The generated and imported layers, build caches and
 outputs add to it under `<data>/workspace/`. The builds volume has a
 quota, so the workspace accounts for itself: `workspace.status` gives
 the bytes of the tree, each layer, each project's cache and each
-output; `workspace.prune` removes raw resources no tag file or
-manifest names, authored layers no project's stack asks for
+output; `workspace.prune` removes raw resources no tag file, manifest or
+extent table (the store's and the level images') names
+([tag-repo.md](../../formats/tags/tag-repo.md), "Pruning raw resources"), authored layers no project's stack asks for
 (`project::wanted_layers`; when a stack does not open, every layer is
 kept and `generated_why` says why) and build caches unused for a week,
 and `cargo xtask prune` calls it. Outputs are not pruned: the map items
@@ -169,8 +170,20 @@ of the tag:
   set:
     - {path: "barrels[0].rounds_per_second.upper", value: 12.0}
     - {path: rounds_per_second, from: 8.0, value: 10.0}   # a mod's line: the value it replaces
-  block: [{path: "magazines", op: add, like: 0}]
+    - {path: "barrels[0].+0x14", from: "00000000", value: "0000803f"}   # raw bytes at an offset
+    - {path: "functions[0].default_function#data", from: <SHA-256>, value: "0108..."}   # a payload
+  block:
+    - {path: magazines, op: add, like: 0}
+    - {path: magazines, op: remove, index: 2}
+    - {path: magazines, op: move, index: 0, to: 1}
 ```
+
+| Line | Says | Guard (`from`) |
+|---|---|---|
+| `set` of a field | its value, as `tag.read` shows it | the value it replaces |
+| `set` of `<element>.+0x<offset>` | raw bytes at that offset of the element, hex: a field the definition has no name for | the bytes it replaces, hex |
+| `set` of `<field>#data` | a data reference's payload (a curve, a blob), hex, at any length | the SHA-256 of the payload it replaces |
+| `block` `add` / `remove` / `move` | a new element (a copy of `like`, else defaults), a removed one, element `index` moved to slot `to` | none |
 
 | Home | A project names it | `was` |
 |---|---|---|
@@ -186,6 +199,10 @@ edit file, so two files that set different fields of one tag both apply,
 and the later of two that set one field wins and is listed
 (`Edited::overrides`, the receipt's `overrides`). An edit keeps the tag's
 losses: it does not make a lossy tag exact.
+
+A flag field's value is a list of its bits by name; a bit the definition
+leaves unnamed is `bit<N>`, the form Studio shows, so a `from` of
+`[bit2]` guards a field holding 4 (`edit::to_val`).
 
 What stops a build, each with the file, the entry's line and the tag
 (`edits::Problem`):
@@ -208,10 +225,15 @@ and with a project records the tag's hash under its layers as `was`. An
 entry made on another hash is refused. A local file is written whole, so
 comments are for files in Git.
 
-Studio's document stays what it is, an open map with a journal and
-undo. What changes is what a save writes: the journal as patches in the
-write target's package (below). The scenario tool's placement edits are
-edit lines on the `scnr`.
+Studio's document is the open map with a draft per tag and undo. Save
+writes the draft as patches in the write target's package (below,
+`patches::file_draft`): a tag's list changes as one new `block` patch
+appended after the patches it builds on, each field as the `set` patch
+that holds it over the open map (updated) or a new one (after the tag's
+new `block` patch when it has one, since the line's index is after
+those lines), and a field taken back to the disc's value out of the
+package. The scenario tool's placement edits are edit lines on the
+`scnr`.
 
 ### Patches
 
@@ -219,7 +241,9 @@ An edit made with a package chosen is a **patch** in that package's
 `patches.yaml` (`workspace::patches`, `app/patch_store.rs`; the package
 `scratch` takes edits when none is chosen). A patch holds `id` (`p-NNNN`),
 `label`, `tag` (`group:path`), `maps`, `on` and one op: `set` (with the
-`from` it was made over, a guard), `block`, `raw`, `new` or `take`.
+`from` it was made over, a guard; fields, raw bytes at an offset and data
+payloads, as in the table above), `block` (`add`, `remove`, `move`), `raw`,
+`new` or `take`.
 
 `maps` is a class word (`all`, `multiplayer`, `campaign`, `mainmenu`,
 `shared`) or a list of map names, as a package item's `maps`. An edit made
@@ -239,6 +263,15 @@ maps`, and the maps picker shows it for each scope before one is chosen. A
 skip is decided per patch, because the builder's own refusal would turn a
 whole package off for a map. **Rescope** rewrites `maps`; **Revert**
 removes the patch; a patch that is off (`on: false`) lowers to nothing.
+
+In the Pending edits drawer (`ui/patches.rs`) a patch's row reads as words:
+the tag's type glyph and name, the field's label path and the change, the
+old value first when the patch names it (`battle_rifle · Barrels 0 ›
+Rounds per second › Upper: 8.0 → 10.0`); at its right where it applies and
+whether it is live (`spillway only · live`), **Maps…** (the picker),
+**Revert** and its switch. The id, the op and the whole tag are its
+tooltip. The section head names the package and the count, with what the
+patches reach at its right (`1 map · 2 skipped`).
 
 `patches::lower` turns the applying patches into the package's items
 (`patches/<id>.yaml`, each with its `maps` and `tag`), and `patches::receipt`
@@ -276,8 +309,10 @@ is refused and nothing is written. A raw resource that points into
 pointer, and whether a multiplayer session reads it is checked on a game.
 
 Every edit of the document is written through the same journal
-(`edit_target::sync_edit_lines`): the tag's touched lines update or create
-`set` patches, and an undo back to the original removes them. An edit is
+(`edit_target::sync_edit_lines`): the changed lines update or create `set`
+patches, and an undo back to the original removes the lines the journal
+wrote. A line already in the package stays, and choosing another write
+target writes nothing: the new target gets only the edits made after it. An edit is
 always a patch in a package; there is no project the edits go to quietly,
 and no File > Save or Export map for it.
 
@@ -326,7 +361,8 @@ Studio's `api::tests::bring_tests` and `app::cross_game::tests`.
 
 #### Packages: the stack, toggles, `.h2pkg`
 
-A package is a folder (`package.toml`, `patches.yaml`, `sources/`). The set
+A package is a folder (`package.toml`, `patches.yaml`, `sources/`, and its
+history in `journal.yaml`: [package-journal.md](package-journal.md)). The set
 (`<data>/packages/set.toml`) holds what is off and the load order; a later
 package wins a field, and two packages that set the same field over maps
 they share are listed on both patches (`package_stack::overrides`). Turning
@@ -391,6 +427,11 @@ that does not load are errors naming them; a tree build reads every
 package, so one that does not load stops it.
 `MapSpec` refuses unknown fields, a fresh map with no scenario or kits,
 an onto map with either, the base's name and an entry named twice.
+
+Studio's [`map.fork` API](../../apps/studio/agent-api/agent-api-extensions.md#new-maps)
+writes an `onto` project with `studio = true`. The fork can start with
+just its base. Its derived package appears in Custom Maps, and the
+project takes package items whose map scopes name the fork.
 
 **Shared assets.** A package's `project.toml` (`workspace::SharedSpec`)
 holds the same `edits` and `imports`, which every level applies first:

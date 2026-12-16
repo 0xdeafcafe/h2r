@@ -31,7 +31,9 @@ pub(super) fn keyed(
     forward: [f32; 3],
     token: u64,
 ) -> Option<ObjectTransparents> {
-    let parts: Vec<(Owner, u8)> = ready.h3_transparents.iter().filter(|(o, _)| owners.contains(o)).copied().collect();
+    let mut parts: Vec<(Owner, u32)> = ready.h3_transparents.iter().filter(|(o, _)| owners.contains(o)).copied().collect();
+    // These parts bypass the layer cache that filters the other structure draws.
+    native_render::structure_toggles::retain_drawn(native_render::layers_load::TRANSPARENT_LAYER, &mut parts);
     if parts.is_empty() && ready.h3_water.is_none() {
         return objects;
     }
@@ -52,7 +54,7 @@ pub(super) fn keyed(
 /// them.
 pub(crate) struct H3TransparentStage {
     pub ready: Option<Arc<Ready>>,
-    pub parts: Vec<(Owner, u8)>,
+    pub parts: Vec<(Owner, u32)>,
 }
 
 impl Stage for H3TransparentStage {
@@ -92,6 +94,7 @@ impl Stage for H3TransparentStage {
 /// lake mirrors before it (`native_render::frame_graph::lake`).
 pub(crate) struct H3WaterStage {
     pub ready: Arc<Ready>,
+    pub inlets: Option<u8>,
 }
 
 /// The water's animation clock: game time, the tick the frame noted
@@ -118,6 +121,14 @@ impl Stage for H3WaterStage {
         Some(native_render::passes::Pass::Water)
     }
 
+    fn filtered_water_mirrors(&self) -> bool {
+        true
+    }
+
+    fn water_mirror_scissor(&self, camera: &frame_scene::RenderCamera, height: f32, size: (u32, u32)) -> Option<gfx::ScissorRect> {
+        self.ready.gpu().as_ref()?.level_water()?.mirror_scissor(camera, height, size)
+    }
+
     fn water_planes(&self) -> Vec<native_render::world::WaterPlane> {
         if !native_render::passes::drawn(native_render::passes::Pass::Water) {
             return Vec::new();
@@ -142,7 +153,9 @@ impl Stage for H3WaterStage {
         let drawn = if self.ready.uses_h3_water_pack {
             h3_render::water::draw(gpu, t, view, water_time(), mode, &|_| true)
         } else {
-            crate::native_water_h2::draw(gpu, t, view, water_time(), mode, &|_| true)
+            crate::native_water_h2::draw(gpu, t, view, water_time(), mode, &|b| {
+                self.inlets.is_none_or(|mask| crate::native_water_authored::inlets::visible(mask, b))
+            })
         };
         let Some((draws, commands)) = drawn else {
             return nothing();
@@ -152,19 +165,24 @@ impl Stage for H3WaterStage {
     }
 }
 
-/// One entry of the sorted list that a family stage draws: a Halo 1
-/// object part, or a Halo 3 part of the structure.
+/// One entry of the sorted list that a stage of its own draws at its
+/// place: a Halo 1 object part, a Halo 3 part of the structure, or the
+/// effects' place (`native_render::frame_graph::EffectsPlace`, where the
+/// view's particles and ribbons draw).
 #[derive(Debug, PartialEq)]
 pub(crate) enum Family<H1, H3> {
     Halo1(H1),
     Halo3(H3),
+    Effects,
 }
 
-/// A stretch of family entries split where the family changes, in order.
+/// A stretch of family entries split where the family changes, in order;
+/// the effects' place a run of its own.
 #[derive(Debug, PartialEq)]
 pub(crate) enum FamilyRun<H1, H3> {
     Halo1(Vec<H1>),
     Halo3(Vec<H3>),
+    Effects,
 }
 
 /// `entries` as runs of one family each, in their order.
@@ -176,6 +194,7 @@ pub(crate) fn family_runs<H1, H3>(entries: Vec<Family<H1, H3>>) -> Vec<FamilyRun
             (Family::Halo3(h), Some(FamilyRun::Halo3(run))) => run.push(h),
             (Family::Halo1(h), _) => out.push(FamilyRun::Halo1(vec![h])),
             (Family::Halo3(h), _) => out.push(FamilyRun::Halo3(vec![h])),
+            (Family::Effects, _) => out.push(FamilyRun::Effects),
         }
     }
     out
@@ -204,12 +223,12 @@ mod tests {
     /// the distance), and cuts the layer's stage there.
     #[test]
     fn a_halo_3_part_sorts_between_the_structures_by_depth() {
-        let world = [(Owner::Cluster(0), 0u8), (Owner::Cluster(0), 1)];
+        let world = [(Owner::Cluster(0), 0u32), (Owner::Cluster(0), 1)];
         // Structure parts at 10 and 30 units, the glass at 20.
         let keys = [key(-10.0), key(-30.0), key(-20.0)];
         let order = transparent_order(&keys, [0.0; 3]);
         assert_eq!(order, [1, 2, 0], "farthest first");
-        let entries: Vec<Entry<(), Family<(), (Owner, u8)>>> = vec![Entry::Halo1(Family::Halo3((Owner::Cluster(4), 2)))];
+        let entries: Vec<Entry<(), Family<(), (Owner, u32)>>> = vec![Entry::Halo1(Family::Halo3((Owner::Cluster(4), 2)))];
         let pieces = pieces(sorted_runs(&order, &world, entries));
         assert_eq!(pieces.len(), 3);
         assert!(matches!(&pieces[1], Piece::Halo1(e) if e == &[Family::Halo3((Owner::Cluster(4), 2))]));

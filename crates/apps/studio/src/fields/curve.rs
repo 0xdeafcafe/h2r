@@ -1,12 +1,15 @@
 //! The curve editor of a `view=function` data field
-//! (docs/apps/studio/rich-editors.md, "Curves"): the row's small plot of the
-//! curve, and the dialog that shows it large with the type's handles.
+//! (docs/apps/studio/rich-editors.md, "Curves"): the row's sparkline and
+//! well (its type and output range), and the editor that shows it large
+//! with named axes, a cursor readout and the type's handles: a panel in the
+//! Tags page's aside, or its drawer on a narrow page ([`panel`]), never over
+//! the fields that feed it; a dialog elsewhere ([`draw`]).
 //! Both read and write the function blob through `TagDoc` alone: every
 //! write is a byte write of the same length at the data's start, except
 //! a type change, which rebuilds the blob at the new type's length with
 //! its defaults (`Function::with_kind`) and resizes the data
 //! (`TagAction::ResizeData`); either way it is one undo step, and save
-//! and `tag.fields` see it as an ordinary edit.
+//! and `tag.data` see it as an ordinary edit.
 //!
 //! The plot is `Function::evaluate` itself (the engine's evaluator,
 //! ported), sampled over the input's `[0, 1]`; the agent API's
@@ -44,6 +47,25 @@ const PLOT_COLUMNS: usize = 193;
 /// The row's plot and the dialog's, in points.
 const ROW_PLOT: [f32; 2] = [96.0, 26.0];
 const PLOT: [f32; 2] = [440.0, 190.0];
+/// The axes' names under and beside the editor's plot.
+const INPUT: &str = "input";
+const OUTPUT: &str = "output";
+
+/// The editor's plot size: the dialog's [`PLOT`]; docked in a panel
+/// `avail` wide, what the tick margin `ticks` leaves, half as high, from
+/// 96 up to the dialog's height.
+pub fn plot_size(docked: bool, avail: f32, ticks: f32) -> [f32; 2] {
+    if !docked {
+        return PLOT;
+    }
+    let w = (avail - ticks).max(120.0);
+    [w, (w * 0.5).clamp(96.0, PLOT[1])]
+}
+
+/// The cursor's readout over the plot: the input and its output.
+pub fn readout(x: f32, y: f32) -> String {
+    format!("{INPUT} {x:.3} → {OUTPUT} {y:.3}")
+}
 /// The curve types the type picker offers (the handles' list; identity
 /// has no handles and the multi types no evaluator, so none of the three
 /// is offered).
@@ -93,7 +115,7 @@ pub(super) fn not_a_function(doc: &TagDoc, tag: TagId, n: u32, start: u32) -> St
     }
 }
 
-/// The `function` key of a `tag.fields` row: `{type, ranged, range,
+/// The `function` key of a `tag.data` row: `{type, ranged, range,
 /// length}`, or null when the data is not a function blob.
 pub fn row_json(doc: &TagDoc, tag: TagId, address: u32) -> Value {
     match function(doc, tag, address) {
@@ -292,24 +314,44 @@ impl Open {
     }
 }
 
-/// The row's own widget for a function field: the small plot (the curve
-/// blended at the middle of the range input) and **Edit curve...**, which
-/// opens the dialog.
+/// The row's own control for a function field (an L control): the 96 pt
+/// sparkline (the curve blended at the middle of the range input), then
+/// the type and output range as a well; a click on either opens the
+/// editor, titled with the owning element and the field
+/// (`parts[1] › Speed`).
 pub(super) fn row(cx: &mut Cx<'_, '_>, at: u32, layout: &Arc<Layout>, r: &Row, f: Function) {
     let ui = cx.ui;
     cx.label(at, layout, r);
+    let width = cx.value_width(r);
     let origin = ui.cursor_screen_pos();
     ui.dummy(ROW_PLOT);
+    let on_plot = ui.is_item_clicked();
     let blend = if f.is_ranged() { 0.5 } else { 0.0 };
     plot(ui, origin, ROW_PLOT, &f, blend, ROW_COLUMNS);
     cx.hover(at, layout, r);
-    ui.same_line();
-    if controls::ghost(ui, "Edit curve...", "curve") {
-        cx.st.curve = Some(Open::new(cx.tag, r.address, r.field, layout, &r.label));
+    ui.same_line_with_spacing(0.0, 8.0);
+    let words = well_words(&f);
+    let well = theme::field_button(ui, "curve", &words, theme::Trail::Chevron, (width - ROW_PLOT[0] - 8.0).max(1.0));
+    ui.set_item_tooltip("Open the curve editor");
+    if well || on_plot {
+        let element = cx.prefix.trim_end_matches('.');
+        let title = if element.is_empty() { r.label.clone() } else { format!("{element} › {}", r.label) };
+        cx.st.curve = Some(Open::new(cx.tag, r.address, r.field, layout, &title));
     }
     cx.tail(r);
     if !f.kind.is_evaluated() {
         ui.text_disabled(EVALUATED_AS_ZERO);
+    }
+}
+
+/// A curve row's well: the type, and its output range unless the output
+/// is packed colour words.
+pub fn well_words(f: &Function) -> String {
+    let [lo, hi] = f.range;
+    if f.is_raw_output() {
+        type_name(f.kind)
+    } else {
+        format!("{} · {lo:.2} to {hi:.2}", type_name(f.kind))
     }
 }
 
@@ -334,10 +376,38 @@ pub(super) fn animation_plot(ui: &Ui, f: &Function, marker: Option<f32>) {
     }
 }
 
+/// Whether a curve editor is open in the panel `st`.
+pub fn is_open(st: &PanelState) -> bool {
+    st.curve.is_some()
+}
+
+/// The curve editor as a panel (the Tags page's aside, or its drawer on a
+/// narrow page), never over the fields that feed it: its title the owning
+/// element and field (`parts[1] › Speed`), **Close**, then the editor at
+/// the panel's width. The page sets [`PanelState::curve_docked`] so the
+/// form draws no dialog of it.
+pub fn panel(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec<Action>) {
+    let Some(mut open) = st.curve.take() else {
+        return;
+    };
+    open.opening = false;
+    let _id = ui.push_id("curve-panel");
+    theme::group_header(ui, &open.title);
+    if editor(ui, doc, &mut open, actions, true) {
+        return;
+    }
+    st.curve = Some(open);
+    ui.separator();
+}
+
 /// Draw the open dialog (call once per panel, after its rows, beside the
 /// pick dialog: it opens at the panel's ID level). A write is pushed as
 /// a same-length byte write at the data's start; a drag is one undo step.
 pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec<Action>) {
+    // A page that docks the editor draws it itself ([`panel`]).
+    if st.curve_docked {
+        return;
+    }
     let Some(mut open) = st.curve.take() else {
         return;
     };
@@ -350,7 +420,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
     let Some(_modal) = controls::auto_dialog(ui, &title, Some(&mut shown)) else {
         return;
     };
-    if editor(ui, doc, &mut open, actions) {
+    if editor(ui, doc, &mut open, actions, false) {
         ui.close_current_popup();
     } else {
         st.curve = Some(open);
@@ -359,7 +429,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
 
 /// The dialog's body: the curve as it stands, or the choice list a row
 /// opened. Returns true when the dialog closes.
-fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>) -> bool {
+fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, docked: bool) -> bool {
     let mut done = ui.is_key_pressed(Key::Escape);
     let Some((n, start)) = doc.pair(open.tag, open.address) else {
         ui.text_disabled("The data reference is unreadable.");
@@ -390,10 +460,9 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>) -> 
         ui.text_colored(theme::WARN, reason);
     }
 
-    // The plot, the input along the bottom, the output range at the side.
-    let origin = ui.cursor_screen_pos();
-    ui.dummy(PLOT);
-    plot(ui, origin, PLOT, &f, open.blend, PLOT_COLUMNS);
+    // The plot, its input along the bottom and its output at the side,
+    // both named; the tick margin is the labels' own width, so the plot
+    // takes what is left of a panel.
     let dl = ui.get_window_draw_list();
     let [lo, hi] = f.range;
     let (top, bottom) = if f.is_raw_output() {
@@ -401,31 +470,38 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>) -> 
     } else {
         (hi, lo)
     };
-    dl.add_text(
-        [origin[0] + PLOT[0] + 6.0, origin[1]],
-        theme::DIM,
-        format!("{top:.2}"),
-    );
-    dl.add_text(
-        [
-            origin[0] + PLOT[0] + 6.0,
-            origin[1] + PLOT[1] - ui.text_line_height(),
-        ],
-        theme::DIM,
-        format!("{bottom:.2}"),
-    );
-    dl.add_text([origin[0], origin[1] + PLOT[1] + 2.0], theme::DIM, "0");
-    dl.add_text(
-        [origin[0] + PLOT[0] - 10.0, origin[1] + PLOT[1] + 2.0],
-        theme::DIM,
-        "1",
-    );
+    let (top, bottom) = (format!("{top:.2}"), format!("{bottom:.2}"));
+    let ticks = ui.calc_text_size(&top)[0].max(ui.calc_text_size(&bottom)[0]).max(ui.calc_text_size(OUTPUT)[0]) + 8.0;
+    let size = plot_size(docked, ui.content_region_avail()[0], ticks);
+    let origin = ui.cursor_screen_pos();
+    ui.dummy(size);
+    let hovered = ui.is_item_hovered();
+    plot(ui, origin, size, &f, open.blend, PLOT_COLUMNS);
+    let line = ui.text_line_height();
+    let right = origin[0] + size[0] + 6.0;
+    dl.add_text([right, origin[1]], theme::DIM, &top);
+    dl.add_text([right, origin[1] + (size[1] - line) * 0.5], theme::FAINT, OUTPUT);
+    dl.add_text([right, origin[1] + size[1] - line], theme::DIM, &bottom);
+    let under = origin[1] + size[1] + 2.0;
+    dl.add_text([origin[0], under], theme::DIM, "0");
+    let input_w = ui.calc_text_size(INPUT)[0];
+    dl.add_text([origin[0] + (size[0] - input_w) * 0.5, under], theme::FAINT, INPUT);
+    dl.add_text([origin[0] + size[0] - ui.calc_text_size("1")[0], under], theme::DIM, "1");
+    ui.dummy([size[0], line + 4.0]);
+    // Under the pointer: the input and what the curve gives for it.
+    if hovered {
+        let x = ((ui.io().mouse_pos()[0] - origin[0]) / size[0]).clamp(0.0, 1.0);
+        let y = f.evaluate(x, open.blend);
+        let at = origin[0] + x * size[0];
+        dl.add_line([at, origin[1]], [at, origin[1] + size[1]], theme::FAINT).build();
+        ui.tooltip_text(readout(x, y));
+    }
 
     // The range input, when the two sets blend.
     if f.is_ranged() {
         ui.text_disabled("Range input");
         ui.same_line();
-        ui.set_next_item_width(PLOT[0] * 0.5);
+        ui.set_next_item_width(size[0] * 0.5);
         ui.slider_config("##blend", 0.0, 1.0)
             .display_format(dear_imgui_rs::NumericFormat::<f32>::new("%.2f").expect("a valid float format"))
             .build(&mut open.blend);
@@ -439,7 +515,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>) -> 
         open.problem = None;
     }
     ui.same_line();
-    let off = ui.begin_disabled_with_cond(read_only);
+    let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
     let mut ranged = f.is_ranged();
     if theme::checkbox(ui, "Ranged##ranged", &mut ranged) {
         let mut next = f.clone();
@@ -505,7 +581,7 @@ fn colour_controls(
     }
     for (i, word) in stops.into_iter().enumerate() {
         let mut colour = super::colour::unpack_argb(word);
-        let _off = ui.begin_disabled_with_cond(read_only);
+        let _off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
         ui.set_next_item_width(width - 105.0);
         if ui.color_edit4_config(format!("##stop{i}"), &mut colour)
             .flags(ColorEditFlags::ALPHA_BAR | ColorEditFlags::ALPHA_PREVIEW_HALF)
@@ -567,7 +643,7 @@ fn handle(
     put: &dyn Fn(&mut Set, f32),
 ) {
     let mut x = v;
-    let off = ui.begin_disabled_with_cond(read_only);
+    let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
     if theme::number_f32(ui, id, &mut x, 96.0, 0.01, 4)
     {
         let mut next = f.clone();
@@ -597,7 +673,7 @@ fn header(
     put: impl Fn(&mut Function, f32),
 ) {
     let mut x = v;
-    let off = ui.begin_disabled_with_cond(read_only);
+    let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
     if theme::number_f32(ui, id, &mut x, 96.0, 0.01, 3)
     {
         let mut next = f.clone();
@@ -816,7 +892,7 @@ fn selector(
 ) {
     ui.text_disabled(label);
     ui.same_line();
-    let off = ui.begin_disabled_with_cond(read_only);
+    let off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
     if crate::theme::ButtonKind::Secondary.draw_sized(
         ui,
         format!("{}##{label}-{set}", name(f.sub_types[set])),
@@ -897,4 +973,21 @@ fn choices(
         open.problem = None;
     }
     done
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Docked, the plot takes what the tick margin leaves of the panel,
+    /// half as high, within bounds; as a dialog it keeps its size. The
+    /// readout names both axes.
+    #[test]
+    fn a_docked_plot_fits_its_panel_and_names_its_axes() {
+        assert_eq!(plot_size(false, 320.0, 40.0), PLOT);
+        assert_eq!(plot_size(true, 320.0, 40.0), [280.0, 140.0]);
+        assert_eq!(plot_size(true, 900.0, 40.0), [860.0, PLOT[1]]);
+        assert_eq!(plot_size(true, 100.0, 40.0), [120.0, 96.0]);
+        assert_eq!(readout(0.25, 1.5), "input 0.250 → output 1.500");
+    }
 }

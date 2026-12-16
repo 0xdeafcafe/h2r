@@ -1,5 +1,5 @@
-//! Live GI's receivers, read with the split's own page and vertex readers
-//! (`input::load`): a receiver for each covered
+//! Live GI's receivers and their retail targets, read with the split's own
+//! page and vertex readers (`input::load`): a receiver for each covered
 //! texel of each bound page's level 0 and for each vertex lit per vertex.
 use super::input;
 use anyhow::Result;
@@ -22,12 +22,25 @@ pub(in crate::lighting) struct GiReceiver {
     pub geometric: [f32; 3],
     pub chart: u32,
     pub place: Place,
+    /// The retail value in stored units.
+    #[allow(dead_code)] // Kept with the receivers for the GI fit; nothing reads it yet.
+    pub retail: [f32; 3],
+    /// A halved texel whose 2 by 2 taps spread by more than half their mean
+    /// luminance (`halve`): its retail value is not one light, so the fit
+    /// and the error leave it out.
+    #[allow(dead_code)] // Kept with the receivers for the GI fit; nothing reads it yet.
+    pub noisy: bool,
 }
 
 pub(in crate::lighting) struct GiReceivers {
     pub receivers: Vec<GiReceiver>,
     /// How many pages the receivers sit on.
     pub pages: usize,
+    /// The page level the texel receivers were taken at: 0, or 1 for a BSP
+    /// over the receiver cap (each level the one above halved, rounded up).
+    /// A receiver's texel is in that level's grid.
+    #[allow(dead_code)] // Kept with the receivers for the GI fit; nothing reads it yet.
+    pub level: u32,
     pub runs: Vec<String>,
     pub warnings: Vec<String>,
 }
@@ -49,6 +62,7 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
         let mut out = GiReceivers {
             receivers: Vec::new(),
             pages: 0,
+            level,
             runs: Vec::new(),
             warnings: inputs.warnings.clone(),
         };
@@ -58,7 +72,7 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
             // A page with no mip at `level` takes its base halved
             // `level` times, each texel the mean of the 2 by 2 under it.
             let halved;
-            let (mip, _) = match page.mips.iter().find(|m| m.level == level) {
+            let (mip, noisy) = match page.mips.iter().find(|m| m.level == level) {
                 Some(m) => (m, None),
                 None => {
                     let Some(base) = page.mips.iter().find(|m| m.level == 0) else {
@@ -136,6 +150,7 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
                                     continue;
                                 }
                                 taken[y * w + x] = true;
+                                let rgb = mip.retail[y * w + x];
                                 let normal = match tri.normal {
                                     Some(vn) => match interpolate(vn, geometric, b, c) {
                                         Some(n) => n,
@@ -156,6 +171,8 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
                                         x: x as u16,
                                         y: y as u16,
                                     },
+                                    retail: rgb.map(f32::from),
+                                    noisy: noisy.is_some_and(|n| n[y * w + x]),
                                 });
                                 break;
                             }
@@ -183,6 +200,8 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
                         run: run as u32,
                         index: index as u32,
                     },
+                    retail: v.retail.map(f32::from),
+                    noisy: false,
                 });
             }
             next_chart += vertices.vertices.len() as u32 / 16 + 1;

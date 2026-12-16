@@ -75,9 +75,9 @@ pub mod bit {
     pub const RIGHT_TRIGGER: u16 = 2048;
 }
 
-/// Where a binding's value comes from: a bit of `pad.b` (a button, 0 or
-/// 1) or a grip's analog value (`lg` / `rg`, passed through to the game's
-/// trigger).
+/// Where a binding's value comes from: a bit of `pad.b` (a button, 0
+/// or 1) or a grip's analog value (`lg` / `rg`, passed through to the
+/// game's trigger).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Input {
     Bit(u16),

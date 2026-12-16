@@ -21,8 +21,8 @@ use serde_json::{Value, json};
 
 use super::assets::{AssetId, read_set};
 use super::mods::Conflict;
-use super::navigation::NavAction;
-use super::{Action, App, Doc, ToolKind, rules_edit, tag_api};
+use super::shell::Dest;
+use super::{App, Doc, ToolKind, rules_edit, tag_api};
 use crate::api::checks::{CHECKS, ContentCheck, Finding, Severity};
 
 /// Every source, in the order the panel lists them.
@@ -385,6 +385,12 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
         if wanted("build") {
             out.rows.extend(app.job_problem_rows());
             out.rows.extend(app.blockout.live.problem_rows(app.blockout.map().unwrap_or_default()));
+            // The open map's imported mesh: materials drawn with the ruler.
+            let imported = app.structure_problem_rows();
+            out.ran.push(json!({
+                "source": "build", "check": "structure.import", "findings": imported.len()
+            }));
+            out.rows.extend(imported);
             out.ran.push(json!({
                 "source": "build", "check": "packages.load", "findings": set.problems.len()
             }));
@@ -517,9 +523,11 @@ impl App {
         rows
     }
 
-    /// [`Action::OpenProblem`]: the document of row `index`, in front: a tag
+    /// [`Action::OpenProblem`](super::Action::OpenProblem): the document of row `index`, in front: a tag
     /// in its editor with the finding's field shown, a package or item in
-    /// the browser, a screen or a HUD in its tool.
+    /// the browser, a screen or a HUD in its tool. Every route goes through
+    /// the one resolver ([`App::go`]), so a row opens the tab a review or a
+    /// pick of the same asset opens.
     pub(super) fn open_problem(&mut self, index: usize) {
         let Some(p) = self.problems.rows.get(index).cloned() else {
             return self.error(format!("no problem {index} in the list"));
@@ -531,44 +539,37 @@ impl App {
             self.jobs.reveal = Some((id, seq));
             return;
         }
-        if let Some((line, col)) = p.at {
+        let gone = if let Some((line, col)) = p.at {
             // A script finding: the editor, with the cursor on the line.
-            self.dispatch(Action::FocusDoc(Doc::Rules));
+            let gone = self.go(Dest::Key("rules".into()));
             let rows = rules_edit::problems(&self.rules.text, &self.rules.analysis.diagnostics);
             if let Some(row) = rows.iter().find(|r| r.line == line && r.col == col) {
                 self.rules.want_cursor = Some(row.at);
                 self.rules.cursor = row.at;
             }
-            return;
-        }
-        if let Some(asset) = &p.asset {
-            if let Some(text) = asset.strip_prefix("tag:") {
-                self.open_asset(asset, None);
-                if let Some(field) = &p.field
-                    && let Some(tag) = tag_api::find_tag(&self.tags, text)
-                {
-                    let go = NavAction::Go {
-                        tag,
-                        path: Some(field.clone()),
-                        element: None,
-                    };
-                    if let Err(e) = self.navigate(go) {
-                        self.error(e);
-                    }
+            gone
+        } else if let Some(asset) = &p.asset {
+            if asset.starts_with("tag:") {
+                match &p.field {
+                    Some(field) => self.go(Dest::Field { asset: asset.clone(), field: field.clone() }),
+                    None => self.go(Dest::Key(asset.clone())),
                 }
             } else if asset.starts_with("package:") {
-                self.dispatch(Action::OpenAsset { asset: asset.clone(), map: None });
+                self.go(Dest::Key(asset.clone()))
             } else {
-                // The browser is a panel of the map tools.
-                if !matches!(self.tool, ToolKind::Scenario | ToolKind::Tags | ToolKind::Scripts) {
-                    self.dispatch(Action::SetTool(ToolKind::Scenario));
-                }
+                // The browser is a panel of World: it edits the level.
+                let gone = self.go(Dest::Level);
                 self.problems.reveal = Some(asset.clone());
+                gone
             }
         } else if let Some(tool) = p.tool {
-            self.dispatch(Action::SetTool(tool));
+            self.go(Dest::Tool(tool))
         } else {
             self.info(format!("{}: nothing to open", p.message));
+            Ok(())
+        };
+        if let Err(e) = gone {
+            self.error(e);
         }
     }
 }

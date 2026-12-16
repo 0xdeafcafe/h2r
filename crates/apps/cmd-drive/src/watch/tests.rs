@@ -50,7 +50,7 @@ fn the_classifier_table() {
             "content/core/rules/slayer.rules",
             BuiltinRules,
         ),
-        ("content/modes/rules/matchmaking/team_slayer.rules", BuiltinRules),
+        ("content/modes/rules/matchmaking/oddball.rules", BuiltinRules),
         ("scratch/my_mode.rules", Rules),
         // Content the game reads loose at each map load.
         ("content/vr/grips/shotgun.grip.yaml", Nothing),

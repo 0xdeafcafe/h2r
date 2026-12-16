@@ -3,9 +3,12 @@
 //! update (phase 3)"): `bab40` OBJECT_FUNCTION_VALUE, its export
 //! evaluator `ba8c0`, the import dispatcher `108d90`, the base level's
 //! import handler `bcc20`, and `13bb90`'s output range over the curve
-//! kernel [`super::curve`]. The register-level segment bodies in
-//! `engine::sim_objects::functions` are the oracle (docs/engine/sim-objects/object-update.md,
-//! "Slice 3 bodies"); this is the same arithmetic as plain Rust calls.
+//! kernel [`super::curve`] (docs/engine/sim-objects/object-update.md,
+//! "Slice 3 bodies"). The kernels in `super::values` and
+//! `crate::base_import`, which the typed entries
+//! (`sim_bridge::sim_function_values`, `sim_bridge::sim_type_imports_a`)
+//! run and the lifted differential checks, are the oracle; this is the
+//! same arithmetic over Rust-owned data.
 //!
 //! **Rust-owned data.** A [`Library`] is built once per map: the image
 //! constants ([`Constants`]), the shape and wave tables ([`Tables`]), and
@@ -484,8 +487,7 @@ impl Library {
 
     /// Whether the last [`Self::value`] or [`Self::value_scripted`] answer
     /// read a native export ([`super::native`]): the lifted body would
-    /// answer such a call from the Halo 2 header alone, so the shadow arm
-    /// answers it without an audit.
+    /// answer such a call from the Halo 2 header alone.
     pub fn native_answered(&self) -> bool {
         self.native_answered
     }
@@ -509,10 +511,57 @@ impl Library {
     /// with bit 9 at `+c0` asks the script variable table first
     /// (`Eval::scripted`, `10aac0`), and goes on to the exports when the
     /// table has no row for the object and name, as `bab40` does. The
-    /// answer's `active` byte is not retail's for a scripted export, so the
-    /// shadow arm never takes this path; the native draws read the value.
+    /// answer's `active` byte is not retail's for a scripted export, so only
+    /// the native draws read this path's value.
     pub fn value_scripted(&mut self, m: &impl Memory, env: Env, handle: u32, name: u32) -> R<Answer> {
         self.value_in(m, env, handle, name, true)
+    }
+
+    /// Export `index` of the definition at `def`, when a registered game
+    /// claimed it ([`super::native`]), evaluated on `handle` (body `body`):
+    /// its value and `al`, as `bab40` takes them in place of `ba8c0`'s
+    /// (`super::values::value`). `Ok(None)` for an export no game claimed:
+    /// `ba8c0` answers it from its Halo 2 header.
+    pub fn native_export(
+        &mut self,
+        m: &impl Memory,
+        env: Env,
+        handle: u32,
+        body: u32,
+        def: u32,
+        index: u32,
+    ) -> R<Option<(u32, u8)>> {
+        if self.natives.is_empty() {
+            return Ok(None);
+        }
+        let exports = self.exports(m, def)?;
+        let Some(export) = exports.get(index as usize) else {
+            return Ok(None);
+        };
+        let Some(native) = export.native.clone() else {
+            return Ok(None);
+        };
+        if !det::fast_env(env.mxcsr) || env.x87_control & 0xc00 != 0 || !det::host_fast_env() {
+            return Err(Decline::Float);
+        }
+        let name = export.name;
+        let mut e = Eval {
+            lib: self,
+            m,
+            env,
+            fp: Fp::new(),
+            depth: 1,
+            scripts: false,
+            import_in_xmm0: false,
+            native: false,
+        };
+        let answer = e.native_export(handle, body, name, &native, &exports);
+        let exact = e.fp.exact();
+        let answer = answer?;
+        if !exact {
+            return Err(Decline::Float);
+        }
+        Ok(Some(answer))
     }
 
     fn value_in(&mut self, m: &impl Memory, env: Env, handle: u32, name: u32, scripts: bool) -> R<Answer> {

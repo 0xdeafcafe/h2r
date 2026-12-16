@@ -1,29 +1,34 @@
-//! Guest entry registration for the typed object walks and type update.
-//! The tick invokes the same walk kernels through
-//! `engine::tick_phases::object_walks`.
+//! Guest entry registration for the typed type update `108c60`
+//! (`engine::tick_phases::object_walks::type_update_entry`). The walks
+//! themselves are the tick's object rows (`engine::tick_phases::object_walks::rows`),
+//! which the driver runs as Rust; no guest code calls their entries, so no
+//! hook answers them. The walks' ABI entries stay as the lifted
+//! differential's drivers (`tests`).
 
 use guest_layout::entry::EntryFuture;
 use guest_layout::points;
 use hooks::Builder;
 
-pub use engine::tick_phases::object_walks::{GUEST_CALLS, finalize_entry, post_entry, pre_entry, type_update_entry};
+pub use engine::tick_phases::object_walks::type_update_entry;
+#[cfg(test)]
+use engine::tick_phases::object_walks::{finalize_entry, post_entry, pre_entry};
 
-/// The label of the entries.
+/// The label of the entry.
 pub const LABEL: &str = "object walks: typed";
 
-/// The points whose register-level bodies this replaces.
-pub const REPLACED: [&points::Point; 4] = [
-    &points::OBJECTS_PRE_PHYSICS,
-    &points::OBJECTS_POST_PHYSICS,
-    &points::OBJECTS_FINALIZE,
-    &points::OBJECT_TYPE_UPDATE,
-];
+/// The points whose lifted bodies this replaces.
+pub const REPLACED: [&points::Point; 1] = [&points::OBJECT_TYPE_UPDATE];
+
+/// This module's row in the typed entry registry (`crate::typed_entries`).
+/// The type update calls only the type slots, indirect through the
+/// descriptors.
+pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::TypedEntries {
+    entries: &[(LABEL, &REPLACED)],
+    calls: &[],
+    install,
+};
 
 pub(crate) fn install(b: &mut Builder) {
-    b.calls_guest_slice(GUEST_CALLS);
-    b.raw().implement_async(&points::OBJECTS_PRE_PHYSICS, LABEL, |cx| -> EntryFuture { Box::pin(pre_entry(cx)) }).replaces_guest();
-    b.raw().implement_async(&points::OBJECTS_POST_PHYSICS, LABEL, |cx| -> EntryFuture { Box::pin(post_entry(cx)) }).replaces_guest();
-    b.raw().implement_async(&points::OBJECTS_FINALIZE, LABEL, |cx| -> EntryFuture { Box::pin(finalize_entry(cx)) }).replaces_guest();
     b.raw()
         .implement_async(&points::OBJECT_TYPE_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(type_update_entry(cx)) })
         .replaces_guest();

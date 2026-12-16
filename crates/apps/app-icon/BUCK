@@ -32,7 +32,7 @@ workspace_library(
     name = "app-icon",
     crate = "app_icon",
     crate_root = "crates/apps/app-icon/src/lib.rs",
-    description = "The app icon for the unbundled Mac windows (h2 play, h2-editor) from content/app-icon",
+    description = "The app icons: the game's for the unbundled Mac windows (content/app-icon) and ick's mark",
     features = [],
     manifest = "crates/apps/app-icon",
     package = "app-icon",
@@ -40,6 +40,7 @@ workspace_library(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:png",
+        "//crates/formats/host-dirs:host-dirs",
     ] + select({
         "config//os:macos": [
             "//build/third-party/rust:objc2",
@@ -54,7 +55,7 @@ workspace_test(
     name = "unit-tests",
     crate = "app_icon",
     crate_root = "crates/apps/app-icon/src/lib.rs",
-    description = "The app icon for the unbundled Mac windows (h2 play, h2-editor) from content/app-icon",
+    description = "The app icons: the game's for the unbundled Mac windows (content/app-icon) and ick's mark",
     features = [],
     manifest = "crates/apps/app-icon",
     package = "app-icon",
@@ -62,6 +63,7 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:png",
+        "//crates/formats/host-dirs:host-dirs",
     ] + select({
         "config//os:macos": [
             "//build/third-party/rust:objc2",

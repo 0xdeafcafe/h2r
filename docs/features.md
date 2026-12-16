@@ -53,7 +53,7 @@ works, and its page says which part. **Design**: written up, not built.
 | Halo 1 | Halo 1 campaign levels convert offline into Halo 2 maps for the Halo 2 engine, with Halo 1 assets and a Halo 2 setting | Partly built | [campaign](games/h1/campaign/campaign.md) |
 | | The 13 Halo 1 multiplayer maps convert to Halo 2 maps (collision, BSP, MOPP, objects, shaders) | Built | [h1 multiplayer](games/h1/multiplayer/multiplayer.md) |
 | | Halo 1 maps, bitmaps, models and animations read and converted to Halo 2 tags | Built | [h1 format](games/h1/assets/map-format.md), [models](games/h1/objects/models.md) |
-| Halo 3 | Xbox 360 multiplayer maps in the Halo 2 engine, including Guardian and Construct. The import guide tracks rendering and gameplay by map | Partly built | [Halo 3 import](games/h3/import.md), [materials](games/h3/materials.md) |
+| Halo 3 | All 11 Xbox 360 multiplayer maps and experimental campaign imports for nine missions. Campaign progression is incomplete. | Partly built | [Halo 3 import](games/h3/import.md), [materials](games/h3/materials.md) |
 | Sandbox | Switch between the map's native sandbox, Halo 1, Halo 2 and Halo 3. Mix HUD, weapons, vehicles, characters and gameplay in Custom | Built | [Settings](games/h1/asset-store.md#settings), [apply to a running game](extensions/agent/agent-api-sandbox.md) |
 | Input | Remappable bindings, input timelines, typing into the game's keyboard | Built | [input](platform/input/input.md) |
 | | Button icons that follow the pad (Xbox, PlayStation, keyboard); extra button layouts | Built | [icons](platform/input/button-icons.md), [layouts](platform/input/controller-layouts.md) |

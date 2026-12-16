@@ -126,6 +126,27 @@ also carry a 13-bit field at `key >> 16` that nothing on that path reads.
 
 Every structure surface is keyed exactly once on every retail BSP (V).
 
+Type 6 is not retail's: the engine's live faces (`sim_collision::live_faces`),
+appended to the box query's keys and the level ray's, never emitted by a
+MOPP program. Bit 28 clear is a live hull face (`generation << 16 | slot`,
+generation 12 bits, slot 16); bit 28 set is a terrain patch triangle (`slot
+<< 20 | generation << 13 | cell << 1 | triangle`, 8, 7, 12 and 1 bits).
+Retail's filter has no entry for type 6, but two of its readers take any
+type other than 1 for an instance's surface
+([the readers](../../retail/engine-map/physics.md#readers-of-a-level-key)):
+a live face's polygon gives them no key to decode.
+[havok-structure.md](../../engine/sim-havok/havok-structure.md#live-hull-faces)
+has the keys' life and limits.
+
+Type 7 is not retail's either: a wide structure's collidable
+(`level_geo::physics`), `7 << 29 | index`, the index 29 bits into the
+structure's collidables in their key order (the structure BSP's surfaces,
+then each placement's definition surfaces). A wide structure's program
+keys its collidables this way (`mopp::build` over the keyed polygons takes
+any `u32` key), and on a wide map the level's key pass and child getter
+answer it ([wide-geometry.md](../../engine/wide-geometry.md#physics-keys)).
+Retail's filter has no entry for it.
+
 ### Diagonals and frame floors (V)
 
 Retail programs place a surface past a diagonal plane by one unit more
@@ -286,6 +307,12 @@ BSP over 65,536 surfaces cannot be keyed (the engine masks 16 bits;
 the bytes as the block's elements and the length as its count; nothing
 else in the `sbsp` refers to the program. `mopp::build` takes any keyed
 polygons, for callers that need more.
+
+`mopp::build::build_structure_in` also accepts a play volume. Its union
+with the surface bounds determines the origin and scale. This keeps
+queries over distant live terrain inside the box interpreter's coordinate
+range even when the only permanent surface is a small pad. Only the
+permanent surfaces contribute keys.
 
 ## Open questions
 
