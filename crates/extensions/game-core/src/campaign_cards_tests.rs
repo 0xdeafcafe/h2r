@@ -452,7 +452,7 @@ fn the_menu_picture_comes_before_a_rendered_card() {
     let menu = card("a10", 3, 2);
     write(&dir.join("campaigns").join("halo1").join(CARDS_DIR).join("a10.png"), &rendered);
     let levels = [("halo1".to_owned(), "a10".to_owned())];
-    assert_eq!(read_cards(&dir, &levels), [rendered.clone()], "no menu picture: the rendered card");
+    assert_eq!(read_cards(&dir, &levels), std::slice::from_ref(&rendered), "no menu picture: the rendered card");
     let level = level_store::level_dir(&content::store::tags_root(&dir).join("halo1"), "a10");
     write(&level.join(level_store::MENU_PICTURE), &menu);
     let got = read_cards(&dir, &levels);

@@ -29,8 +29,8 @@
 //!    matrix from its default rotation (`141e10`, skeleton node record `60
 //!    * node`, the rotation at `+18`), scale 1.0 and its default
 //!    translation `+c`, composed in place with the parent's (`142a60`); the
-//!    node set in the mask; with orientations, the default rotation,
-//!    translation and scale 1.0 copied into the node's orientation.
+//!      node set in the mask; with orientations, the default rotation,
+//!      translation and scale 1.0 copied into the node's orientation.
 //!
 //! Then each child (`+a` the first, `+8` the next sibling) in turn. `eax`
 //! is -1 at the return.

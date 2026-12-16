@@ -360,10 +360,13 @@ disc (`#[ignore]`, `$H2_DISC`):
 ## Tweakers
 
 Four rows follow Territories in the lobby and Settings game type pickers.
-The list shows all eleven rows at once: `content/ui/retail-edits/game_engine_category_listing.yaml`
-and `game_engine_category_listing_lobby.yaml` set the lists of screens 60 and
-207 to eleven rows ([ui-in-maps.md](../../extensions/game/ui-in-maps.md#retail-edits-as-data)). The
-list handler embeds nine item widgets (`0x2c55f8`) and a list scrolls when it
+The [retail edits](../../extensions/game/ui-in-maps.md#retail-edits-as-data)
+in `content/ui/retail-edits/game_engine_category_listing.yaml` and
+`game_engine_category_listing_lobby.yaml` give screens 60 and 207 eleven
+visible rows at anchor (-224, 121). The first row lines up with the picture
+pane and the last clears the button legend at both 4:3 and 16:9.
+
+The list handler embeds nine item widgets (`0x2c55f8`) and a list scrolls when it
 has more rows than item widgets, so the "add items" hook (`0x24bb60`) links
 two extra widgets (`layout_glue::GAME_TYPE_VTABLE`, vtable `0x45cad8`).
 

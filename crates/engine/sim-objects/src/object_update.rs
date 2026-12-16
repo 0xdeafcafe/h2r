@@ -425,7 +425,7 @@ pub fn pre<H: UpdateHost>(h: &mut H, esp: u32, ebx: u32, edx: Option<u32>, objec
         if matches!(s.eax, 4 | 5) && h.read_u8(body.wrapping_add(REPLICATED)) & 1 != 0 {
             s.eax = object;
             let c = s.on(GuestCall::new(REPLICATED_TRANSFORM)).ebx(ebx).esi(esi).edi(object);
-            s = Scratch::after(h.call("object pre update replicated transform a9570", low, c).await);
+            h.call("object pre update replicated transform a9570", low, c).await;
         }
         let data = h.read_u32(h.read_u32(points::OBJECTS.base).wrapping_add(DATA));
         let again = h.read_u32(data.wrapping_add(esi).wrapping_add(HEADER_BODY));
@@ -523,7 +523,7 @@ pub fn post<H: UpdateHost>(h: &mut H, esp: u32, ebx: u32, object: u32) -> Boxed<
         s.eax = 1u32 << (kind & 31);
         if s.eax & 0x80 == 0 {
             let c = s.on(GuestCall::new(NODE_MATRICES)).ebx(ebx).esi(body).edi(edi).args([edi]);
-            s = Scratch::after(h.call("object post update node matrices bd090", low, c).await);
+            h.call("object post update node matrices bd090", low, c).await;
         } else {
             let component = h.read_u32(body.wrapping_add(COMPONENT));
             s.eax = component;
@@ -536,7 +536,7 @@ pub fn post<H: UpdateHost>(h: &mut H, esp: u32, ebx: u32, object: u32) -> Boxed<
                     let record = h.read_u32(components.wrapping_add(DATA)).wrapping_add((component & 0xffff).wrapping_mul(COMPONENT_BYTES));
                     s.eax = h.read_u32(record.wrapping_add(COMPONENT_FLAGS)) >> 15;
                     if s.eax & 1 != 0 {
-                        s = component_nodes(h, esp, body, record).await;
+                        component_nodes(h, esp, body, record).await;
                     }
                     edi = h.read_u32(esp.wrapping_add(4));
                 }

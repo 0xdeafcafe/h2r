@@ -91,7 +91,6 @@ pub trait Backend: Send {
     /// without waiting (a store level: `level_map`'s worker resolves it).
     /// True when that is under way; false when no backend makes it ready
     /// (a map package resolves only on use). Wrappers forward it.
-
     fn prepare(&mut self, _path: &str) -> bool {
         false
     }

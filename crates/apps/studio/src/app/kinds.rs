@@ -280,10 +280,125 @@ pub fn kind(group: FourCC) -> &'static KindRow {
         .unwrap_or(&DEFAULT)
 }
 
+/// Every tag group's word, by its lower-case four-character code (a
+/// trailing space kept). Names every group the definitions and schema
+/// know, every [`extension_known`] group and our own groups; a group
+/// outside it is named by its lower-case code ([`group_label`]).
+const GROUP_WORDS: &[([u8; 4], &str)] = &[
+    (*b"<fx>", "Effect collection"),
+    (*b"adlg", "AI dialogue globals"),
+    (*b"ant!", "Antenna"),
+    (*b"bipd", "Biped"),
+    (*b"bitm", "Bitmap"),
+    (*b"bloc", "Crate"),
+    (*b"bsdt", "Breakable surface"),
+    (*b"char", "Character"),
+    (*b"clds", "Clouds"),
+    (*b"clwd", "Cloth"),
+    (*b"coll", "Collision model"),
+    (*b"colo", "Colour table"),
+    (*b"cont", "Contrail"),
+    (*b"crea", "Creature"),
+    (*b"ctrl", "Device control"),
+    (*b"deca", "Decal"),
+    (*b"decr", "Decorator set"),
+    (*b"devi", "Device"),
+    (*b"effe", "Effect"),
+    (*b"egor", "Screen effect"),
+    (*b"eqip", "Equipment"),
+    (*b"fog ", "Planar fog"),
+    (*b"foot", "Material effects"),
+    (*b"fpch", "Patchy fog"),
+    (*b"garb", "Garbage"),
+    (*b"gldf", "Lighting globals"),
+    (*b"goof", "Variant settings"),
+    (*b"hlmt", "Model"),
+    (*b"hmt ", "HUD messages"),
+    (*b"hudg", "HUD globals"),
+    (*b"item", "Item"),
+    (*b"itmc", "Item collection"),
+    (*b"jmad", "Animation graph"),
+    (*b"jpt!", "Damage effect"),
+    (*b"lens", "Lens flare"),
+    (*b"ligh", "Light"),
+    (*b"lsnd", "Looping sound"),
+    (*b"ltmp", "Lightmap"),
+    (*b"mach", "Device machine"),
+    (*b"matg", "Globals"),
+    (*b"mdlg", "AI mission dialogue"),
+    (*b"mgs2", "Light volume"),
+    (*b"mode", "Render model"),
+    (*b"mulg", "Multiplayer globals"),
+    (*b"nhdt", "HUD"),
+    (*b"phmo", "Physics model"),
+    (*b"phys", "Physics"),
+    (*b"pixl", "Pixel shader"),
+    (*b"pmov", "Particle movement"),
+    (*b"pphy", "Point physics"),
+    (*b"proj", "Projectile"),
+    (*b"prt3", "Particle"),
+    (*b"prtm", "Particle model"),
+    (*b"sbsp", "Structure BSP"),
+    (*b"scen", "Scenery"),
+    (*b"scnr", "Scenario"),
+    (*b"sefc", "Area screen effect"),
+    (*b"sfx+", "Sound effect collection"),
+    (*b"shad", "Shader"),
+    (*b"sily", "Variant option"),
+    (*b"skin", "List skin"),
+    (*b"sky ", "Sky"),
+    (*b"sncl", "Sound classes"),
+    (*b"snd!", "Sound"),
+    (*b"snde", "Sound environment"),
+    (*b"snmx", "Sound mix"),
+    (*b"spas", "Shader pass"),
+    (*b"spk!", "Dialogue constants"),
+    (*b"ssce", "Sound scenery"),
+    (*b"stem", "Shader template"),
+    (*b"styl", "Style"),
+    (*b"tdtl", "Tag database"),
+    (*b"trak", "Camera track"),
+    (*b"udlg", "Dialogue"),
+    (*b"ugh!", "Sound cache"),
+    (*b"unic", "Unicode strings"),
+    (*b"vehc", "Vehicle collection"),
+    (*b"vehi", "Vehicle"),
+    (*b"vrtx", "Vertex shader"),
+    (*b"weap", "Weapon"),
+    (*b"weat", "Weather system"),
+    (*b"wgeo", "Wide geometry"),
+    (*b"wgit", "UI screen"),
+    (*b"wgtz", "UI globals"),
+    (*b"wigl", "Shared UI globals"),
+    (*b"wrld", "World"),
+];
+
+/// A group's code in lower case, keeping a trailing space (`BIPD` and
+/// `bipd` both give `bipd`, `sky ` keeps its space). An eight-digit hex
+/// code (`736b7920`) decodes to its four bytes first; a shorter ASCII
+/// code is padded with spaces to four, and a space past four is trimmed.
+pub fn normalise_group(group: &str) -> String {
+    let trimmed = group.trim_end();
+    if let Some(code) = tags::defs::parse_fourcc(trimmed) {
+        let mut bytes = code.0;
+        bytes.make_ascii_lowercase();
+        return String::from_utf8_lossy(&bytes).into_owned();
+    }
+    if trimmed.len() < 4 && trimmed.is_ascii() {
+        let mut bytes = [b' '; 4];
+        bytes[..trimmed.len()].copy_from_slice(trimmed.as_bytes());
+        bytes.make_ascii_lowercase();
+        return String::from_utf8_lossy(&bytes).into_owned();
+    }
+    trimmed.to_ascii_lowercase()
+}
+
 /// The extension Guerilla shows for a group (`weapon` for `weap`), when
-/// the table names it.
+/// the table names it. Case-insensitive, so `BIPD` gives `biped` too.
 pub fn extension_known(group: FourCC) -> Option<&'static str> {
-    Some(match &group.0 {
+    let mut code = group.0;
+    code.make_ascii_lowercase();
+    Some(match &code {
         b"adlg" => "ai_dialogue_globals",
         b"ant!" => "antenna",
         b"bipd" => "biped",
@@ -300,7 +415,7 @@ pub fn extension_known(group: FourCC) -> Option<&'static str> {
         b"crea" => "creature",
         b"ctrl" => "device_control",
         b"deca" => "decal",
-        b"DECR" => "decorator_set",
+        b"decr" => "decorator_set",
         b"devi" => "device",
         b"effe" => "effect",
         b"egor" => "screen_effect",
@@ -325,8 +440,8 @@ pub fn extension_known(group: FourCC) -> Option<&'static str> {
         b"mach" => "device_machine",
         b"matg" => "globals",
         b"mdlg" => "ai_mission_dialogue",
+        b"mgs2" => "light_volume",
         b"mode" => "render_model",
-        b"MGS2" => "light_volume",
         b"mulg" => "multiplayer_globals",
         b"nhdt" => "new_hud_definition",
         b"phmo" => "physics_model",
@@ -336,7 +451,7 @@ pub fn extension_known(group: FourCC) -> Option<&'static str> {
         b"pphy" => "point_physics",
         b"proj" => "projectile",
         b"prt3" => "particle",
-        b"PRTM" => "particle_model",
+        b"prtm" => "particle_model",
         b"sbsp" => "scenario_structure_bsp",
         b"scen" => "scenery",
         b"scnr" => "scenario",
@@ -393,47 +508,19 @@ pub fn group_id(group: FourCC) -> String {
     group.to_string().trim_end().to_owned()
 }
 
-/// A tag group in words, when the group's own title is not set: the
-/// kinds a form shows by name, the ones a reference list names.
+/// A tag group's word in [`GROUP_WORDS`], case-insensitively (`bipd` and
+/// `BIPD` both give `Biped`, `mgs2` and `MGS2` both give `Light volume`).
+/// `None` only for a group the table does not name.
 pub fn group_word(group: FourCC) -> Option<&'static str> {
-    Some(match &group.0 {
-        b"scnr" => "Scenario",
-        b"matg" => "Globals",
-        b"bitm" => "Bitmap",
-        b"weap" => "Weapon",
-        b"vehi" => "Vehicle",
-        b"bipd" => "Biped",
-        b"eqip" => "Equipment",
-        b"proj" => "Projectile",
-        b"scen" => "Scenery",
-        b"bloc" => "Crate",
-        b"itmc" => "Item collection",
-        b"vehc" => "Vehicle collection",
-        b"hlmt" => "Model",
-        b"mode" => "Render model",
-        b"coll" => "Collision model",
-        b"sbsp" => "Structure BSP",
-        b"ltmp" => "Lightmap",
-        b"sky " => "Sky",
-        b"clds" => "Clouds",
-        b"wgeo" => "Wide geometry",
-        b"wrld" => "World",
-        b"shad" => "Shader",
-        b"snd!" => "Sound",
-        b"lsnd" => "Looping sound",
-        b"jmad" => "Animation graph",
-        b"effe" => "Effect",
-        b"ligh" => "Light",
-        b"lens" => "Lens flare",
-        b"prt3" => "Particle",
-        b"stem" => "Shader template",
-        b"foot" => "Material effects",
-        b"phmo" => "Physics model",
-        b"mulg" => "Multiplayer globals",
-        b"nhdt" => "HUD",
-        b"unic" => "Unicode strings",
-        _ => return None,
-    })
+    let mut code = group.0;
+    code.make_ascii_lowercase();
+    GROUP_WORDS.binary_search_by_key(&code, |(k, _)| *k).ok().map(|i| GROUP_WORDS[i].1)
+}
+
+/// The one name the tag lists draw for a type: its [`group_word`], else
+/// its lower-case code without trailing spaces (`zz  ` gives `zz`).
+pub fn group_label(group: FourCC) -> String {
+    group_word(group).map_or_else(|| normalise_group(&tags::defs::fourcc_text(group)).trim_end().to_owned(), str::to_owned)
 }
 
 /// The plural of a [`group_word`] (`Bitmaps`, `Shader templates`,
@@ -549,5 +636,38 @@ mod tests {
         }
         assert_eq!(file_name("battle_rifle", FourCC(*b"weap")), "battle_rifle.weapon");
         assert_eq!(extension(FourCC(*b"zzzz")), "zzzz");
+    }
+
+    /// Every group of the definitions, every group in `extension_known`
+    /// and our own groups has a word; no two groups share a word unless
+    /// they share a code, and an unnamed group shows its lower-case code.
+    #[test]
+    fn every_known_group_has_one_unique_word() {
+        for pair in GROUP_WORDS.windows(2) {
+            assert!(pair[0].0 < pair[1].0, "the table is sorted by code: {:?}", pair[0]);
+        }
+        let mut words = BTreeSet::new();
+        for (code, word) in GROUP_WORDS {
+            assert!(!word.is_empty() && !word.contains('_'), "{code:?}: {word:?}");
+            assert!(words.insert(word.to_ascii_lowercase()), "{word} is shared");
+            assert_eq!(group_word(FourCC(*code)), Some(*word));
+            assert_eq!(group_word(FourCC(code.map(|b| b.to_ascii_uppercase()))), Some(*word));
+        }
+        // The definitions and schema (82 groups) plus the extension table's
+        // four abstract or Halo 3 groups.
+        let registry = Registry::builtin();
+        assert_eq!(registry.groups.len() + 4, GROUP_WORDS.len());
+        for g in registry.groups.keys() {
+            assert!(group_word(*g).is_some(), "{g}: no word");
+        }
+        for extra in [*b"item", *b"devi", *b"pixl", *b"sefc"] {
+            assert!(extension_known(FourCC(extra)).is_some(), "{extra:?}: no extension");
+            assert!(group_word(FourCC(extra)).is_some(), "{extra:?}: no word");
+        }
+        assert_eq!(group_word(FourCC(*b"zz  ")), None);
+        assert_eq!(group_label(FourCC(*b"zz  ")), "zz");
+        assert_eq!(normalise_group("BIPD"), "bipd");
+        assert_eq!(normalise_group("bipd "), "bipd ");
+        assert_eq!(normalise_group("736b7920"), "sky ");
     }
 }

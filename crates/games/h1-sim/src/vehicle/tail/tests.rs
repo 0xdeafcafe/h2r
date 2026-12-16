@@ -229,7 +229,7 @@ fn a_sliding_grounded_point_plays_its_materials_effect() {
     material_effects(&[slide, slide, slide], &p, still, &t, &mut events);
     material_effects(&[slow, air, air], &p, still, &t, &mut events);
     assert_eq!(events.len(), 3);
-    let StepEvent::MaterialEffect { material, position, direction, scale, wheel, point: _, .. } = events[0].clone() else {
+    let StepEvent::MaterialEffect { material, position, direction, scale, wheel, .. } = events[0].clone() else {
         panic!("a material effect: {:?}", events[0]);
     };
     assert_eq!(material, Some("hard_terrain_stone"));

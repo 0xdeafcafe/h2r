@@ -71,13 +71,13 @@ impl super::Studio {
                     _ => (None, false),
                 };
                 waiting |= drawing;
-                let kind = crate::app::kinds::group_word(code).unwrap_or(group.as_str());
+                let kind = crate::app::kinds::group_label(code);
                 let look = theme::MapCardLook {
                     picture,
                     poster: None,
                     glyph: theme::type_glyph::tag(code),
                     title: leaf,
-                    line: kind,
+                    line: &kind,
                     current: selected.as_deref() == Some(address.as_str()),
                 };
                 let clicked = theme::map_card(ui, &format!("{leaf}###tags-card-{address}"), &look);

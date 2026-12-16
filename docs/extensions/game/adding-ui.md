@@ -59,7 +59,7 @@ dependencies and load order").
 
 A retail edit names the screen tag, its map, a pane and ordered edits
 (`set_rect`, `hide`, `duplicate`, `set_string`, `set_image`,
-`set_list_rows`, `set_list_skin`;
+`set_list_rows`, `set_list_y`, `set_list_skin`, see
 [ui-in-maps.md](ui-in-maps.md), "Retail edits as data").
 
 1. Show the screen: `ui.pick {retail: "<tag>"}`.

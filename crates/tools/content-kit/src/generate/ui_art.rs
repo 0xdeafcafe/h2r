@@ -29,6 +29,12 @@ fn manifest_path() -> PathBuf {
 }
 
 fn studio(method: &str, params: Option<&Value>) -> Result<Value> {
+    studio_answer(method, params)?.map_err(|msg| anyhow::anyhow!("ui-art-generate: `h2 studio {method}` failed: {msg}"))
+}
+
+/// A call's answer, or the error the CLI prints for a refused call, so a
+/// caller can take a refusal it expects (an idle check's "no image").
+fn studio_answer(method: &str, params: Option<&Value>) -> Result<Result<Value, String>> {
     let mut cmd = Command::new("h2");
     cmd.arg("studio").arg(method);
     if let Some(p) = params {
@@ -39,12 +45,12 @@ fn studio(method: &str, params: Option<&Value>) -> Result<Value> {
     if !r.status.success() {
         let stderr = String::from_utf8_lossy(&r.stderr).into_owned();
         let msg = if stderr.is_empty() { stdout } else { stderr };
-        bail!("ui-art-generate: `h2 studio {method}` failed: {}", msg.trim());
+        return Ok(Err(msg.trim().to_owned()));
     }
     if stdout.trim().is_empty() {
-        Ok(json!({}))
+        Ok(Ok(json!({})))
     } else {
-        Ok(serde_json::from_str(&stdout)?)
+        Ok(Ok(serde_json::from_str(&stdout)?))
     }
 }
 
@@ -65,7 +71,13 @@ fn finish(job: &Value) -> Result<Value> {
 
 fn wait_idle() -> Result<()> {
     // A job already running (an earlier run's, or the owner's) goes first.
-    let r = studio("image.result", None)?;
+    // A Studio that has made no picture yet answers that there is none,
+    // which is idle too (a fresh data folder's first run).
+    let r = match studio_answer("image.result", None)? {
+        Ok(r) => r,
+        Err(msg) if msg.contains("no image has been generated") => return Ok(()),
+        Err(msg) => bail!("ui-art-generate: `h2 studio image.result` failed: {msg}"),
+    };
     if str_of(&r, "state") == "running" {
         finish(&r["id"])?;
     }

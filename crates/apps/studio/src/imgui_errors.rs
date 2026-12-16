@@ -28,6 +28,7 @@ impl ImguiError {
 
 /// The most errors kept between takes: a frame that raises one every frame
 /// with nothing taking them stays bounded.
+#[cfg(any(not(target_arch = "wasm32"), test))]
 const KEEP: usize = 64;
 
 thread_local! {
@@ -39,6 +40,7 @@ pub fn take() -> Vec<ImguiError> {
     ERRORS.with(|e| std::mem::take(&mut *e.borrow_mut()))
 }
 
+#[cfg(any(not(target_arch = "wasm32"), test))]
 fn keep(error: ImguiError) {
     ERRORS.with(|e| {
         let mut e = e.borrow_mut();

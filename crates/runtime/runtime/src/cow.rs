@@ -9,7 +9,7 @@
 //! the kernel copies a host page on the first write to it from either side,
 //! so each side keeps its own writes. Other snapshots copy all RAM bytes.
 //!
-//! **Which blocks a window can alias** ([`Ram::can_share`]): on macOS the
+//! **Which blocks a window can alias** (`Ram::can_share`): on macOS the
 //! live mapping, a snapshot and a copy-on-write file restore, since a
 //! shared `mach_vm_remap` of a copy-on-write mapping shares its shadow
 //! object, keeping the clean pages shared with the source and the writes
@@ -158,7 +158,7 @@ impl Ram {
         self.cow_copy_for(false)
     }
     /// [`Ram::cow_copy`], for a window to alias when `window` is set
-    /// ([`Ram::can_share`]): the remap on macOS is that already; on Linux
+    /// (`Ram::can_share`): the remap on macOS is that already; on Linux
     /// the copy goes into a memfd.
     pub(crate) fn cow_copy_for(&self, window: bool) -> (Self, CopyKind) {
         if let Some(copy) = self.remap() {
@@ -207,6 +207,7 @@ impl Ram {
     /// A window can alias this block shared ([`Ram::alias`]) and keep its
     /// copy-on-write identity (module docs): [`Ram::can_alias`]'s backing,
     /// and on macOS a snapshot or a copy-on-write file restore too.
+    #[cfg(any(target_os = "macos", all(target_os = "linux", target_arch = "x86_64")))]
     pub(crate) fn can_share(&self) -> bool {
         #[cfg(target_os = "macos")]
         {

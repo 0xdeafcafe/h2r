@@ -30,6 +30,7 @@ pub fn register_footprint(pattern: Footprint) {
         .push(pattern);
 }
 
+#[cfg(feature = "runtime-glue")]
 pub(crate) fn footprint(mem: &dyn GuestMemory, kind: u16) -> &'static [[f32; 3]] {
     FOOTPRINTS
         .read()

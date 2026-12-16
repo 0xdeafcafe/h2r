@@ -15,7 +15,6 @@ use super::*;
 use crate::lifted_diff::{Case, STACK, Stub, Writes, check, put};
 use guest_layout::datum::{SIGNATURE, flags, layout};
 use guest_layout::entry::{Regs, testing};
-use guest_layout::memory::GuestMemory as _;
 use guest_layout::testing::FakeGuest;
 
 const JUNK: u32 = 0xdead_beef;

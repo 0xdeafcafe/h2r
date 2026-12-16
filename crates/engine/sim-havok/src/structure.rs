@@ -560,7 +560,7 @@ mod tests {
         struct Hole(Heap);
         impl Words for Hole {
             fn get(&self, addr: u32) -> Option<u32> {
-                (addr < 0x4000 || addr >= 0x5000).then(|| self.0.get(addr)).flatten()
+                (!(0x4000..0x5000).contains(&addr)).then(|| self.0.get(addr)).flatten()
             }
         }
         let h = Hole(triangle());

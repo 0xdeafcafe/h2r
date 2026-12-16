@@ -100,7 +100,7 @@ counts from `app/changes.rs`):
 | `• <k> unsaved` | The edits Quit asks about. The tooltip says where they go at the next Save: `3 unsaved edits → Reach BR` |
 | Amber | Saves go to Unsorted and it holds changes |
 | Menu rows | The working package (marked), **Unsorted**, the five packages written last, each with `<n> changes · v<release>` |
-| **All packages…**, **Open Changes** | The [Changes page](changes-page.md) on the working package: every local package and its rows, and the stack with its switches and load order |
+| **All packages…**, **Open Changes** | The [Changes page](changes-page.md) on the working package: every local package and its rows, the shown package's History, and the stack with its switches and load order |
 | **New package…** | Names a package and makes it the working one |
 | **Save to ›** | Lists the other packages: one Save of every unsaved edit there, the working package left as it is (`App::save_all_to`). Off while nothing is unsaved |
 
@@ -798,6 +798,14 @@ It is no tab and no page: showing it never changes the page in front.
 | Pages | the sidebar stands beside Home, World, Scripts, Cinematics, a tag's tab and the link pages alike |
 | Tag with no tab | a tag opened from the library with no level and no tab shows as the `tag` page, in the strip only while in front |
 
+Both scopes name a tag type from one table (`app/kinds.rs` `GROUP_WORDS`,
+through `kinds::group_label`). A group code is normalised to lower case,
+so `bipd`, `BIPD` and `bipd ` are one type: **Biped  bipd** on a View by
+Type folder in Everything, **Bipeds  bipd  N** on a group header in This
+scenario, and **Biped** on a row or search result. A group with no word
+shows its lower-case code, and a folder's tooltip gives the code. Search
+takes the code in any case, the word or Guerilla's extension ([Tag browser](frame-content.md#tag-browser)).
+
 Keys in the sidebar (`App::library_key`, `ui/library.rs`, `ui/sidebar_tags.rs`):
 
 | Key | Does |
@@ -833,11 +841,11 @@ including the scenario tag (`ui/sidebar_tags.rs` `map_tags_tool`,
 │ This level ───────────────────────────────────  │
 │    ◆  05b_deltatowers                  1.2 MB   │
 │    ◆  05b_deltatowers_bsp0             8.4 MB   │
-│ ›  ◆  Weapons  14                      2.6 MB   │
-│ ⌄  ◆  Vehicles  6                      1.9 MB   │
+│ ›  ◆  Weapons  weap  14                2.6 MB   │
+│ ⌄  ◆  Vehicles  vehi  6                1.9 MB   │
 │           ghost                        310 KB   │
 │ All types 58 ─────────────────────────────────  │
-│ ›  ◆  Bitmaps  1,019                  42.0 MB   │
+│ ›  ◆  Bitmaps  bitm  1,019            42.0 MB   │
 └─────────────────────────────────────────────────┘
 ```
 
@@ -848,14 +856,14 @@ including the scenario tag (`ui/sidebar_tags.rs` `map_tags_tool`,
 | List | One scroll region, every line one row high, drawn by one clipper; no group scrolls on its own. Rows are the drawer kit's (`drawer::Row`): hover fill, the select fill with a 2 pt accent rule, one left edge |
 | Type, at first | With no words, chip or Find uses: **Recent** (the last five tags picked, `App::saved_tags`), **Edited** (the tags changed in this session, `TagDoc::is_changed`), **This level** (the scenario, structure and sky tags one by one, then the Weapons, Vehicles and Bipeds groups folded), then **All types**, every other group folded, in name order (`sidebar_tags.rs` `lines`) |
 | Type, narrowed | Words, a chip or Find uses list every group with a match, in name order. Words open every group with a match; one shut under them opens again when the words change. A lone group opens |
-| Group | Folded until opened. Its header has the chevron in its own glyph column, the toned-down type glyph, the plural name, the faint count and, at the right, the group's total size. A group the registry and kinds don't name is called by its file kind in words (**Planar fog**), never its raw code (`group_title`). Its rows are in by one glyph column: their names stand under the group's name and their sizes in the column of its total. The type shows in the header only |
+| Group | Folded until opened. Its header has the chevron in its own glyph column, the toned-down type glyph, the plural name, its faint group code, the faint count and, at the right, the group's total size, and its tooltip gives the code. Every group the definitions or Guerilla's extensions know has one word in `kinds::group_word` (**Planar fog**, **Light volume**, **Breakable surface**), matched whatever case the map stored; a group with no word shows its lower-case code (`group_title`). Its rows are in by one glyph column: their names stand under the group's name and their sizes in the column of its total. The type shows in the header only |
 | Mixed rows | A row of **Recent**, **Edited** or **This level** has its type glyph in the groups' glyph column, so every name in the list starts at one edge |
 | Path | The tags' folders as a collapsible tree with a count on each (`ui/tag_tree.rs`). Words keep only the matching tags: every folder on a match's path opens and a folder with no match is gone. One shut under the words opens again when they change, and clearing them gives back the folders open before (`tag_tree::Folds`).
 | Related | **Uses** and **Used by** of the anchor, direct references only, each with the field that holds it (`map_tags::neighbors::related`) |
 | Similar | Up to 100 tags of the anchor's type that share name words, folders or dependencies, best first, each with why (`neighbors::similar`). Never the anchor. A word or dependency held by most of the type is not counted |
 | Anchor | The tag Related and Similar list. Coming from Type or Path it is the active tag (in front, else on the chain, else the one being edited, else last clicked). It stays while neighbours are opened; **Centre on** the active tag, or **Show Related/Similar to this** on a row's menu, moves it |
 | Chips | One row, 6 points apart (`drawer::GAP`): **All types**, then the types the map holds, Weapon, Vehicle, Biped, Bitmap and Model first, then Shader, Equipment, Projectile, Scenery, Effect, Particle, Sound, Animation, Collision and Structure. The ones that don't fit are behind **+N**, a picker with a search box over every type; chips that are on take the row's room first, and **+N** counts any still hidden. Chips are multi-select; none on is All types |
-| Filter | Every word is in the tag's path (either slash) or names its type (group code, kind or file extension). While words filter, each group leads with exact names, then name prefixes, then name parts, then folder matches |
+| Filter | Every word is in the tag's path (either slash) or names its type (group code in any case, its word or Guerilla's file extension). While words filter, each group leads with exact names, then name prefixes, then name parts, then folder matches |
 | Count | While the list is narrowed it says how many of the map's tags show (`map_tags::count_text`) |
 | Row | The name (the path's last part) bright, then one mark in its tone: **uses it** or **used by it** (accent) against the tag hovered or being edited, else **Edited** (warning ink) for a tag changed in this session or in a package, else **This scenario only** for a tag no other map holds; the size faint at the right. A list under 400 points wide drops **This scenario only** and Path's group code, so the name has the room. A read-only tag's name is dim; an unmarked converted tag says its game (`h3`). Hover shows the [tag hover card](#tag-hover-card) with the full path, type, size and how far the tag reaches (**This scenario only**, **shared by 4 maps**) |
 | Hover | The rows that use the tag and the rows it uses are marked, and its placements are outlined in the viewport |

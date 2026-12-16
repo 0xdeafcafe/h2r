@@ -68,6 +68,7 @@ pub(crate) fn test16(c: &mut CpuAbi, v: u32) {
 }
 
 /// `jle` after a `test` or `cmp`: ZF, or SF not equal to OF.
+#[cfg(test)]
 pub(crate) fn less_or_equal(c: &CpuAbi) -> bool {
     c.eflags & 0x40 != 0 || (c.eflags & 0x80 != 0) != (c.eflags & OF != 0)
 }
@@ -81,14 +82,8 @@ pub(crate) fn rmw8(c: &mut CpuAbi, g: &mut Guest, addr: u32, f: impl FnOnce(u8) 
     Ok(v)
 }
 
-/// `test byte ptr [addr], k`.
-pub(crate) fn test8(c: &mut CpuAbi, g: &Guest, addr: u32, k: u8) -> Result<bool> {
-    let v = g.u8(addr)? & k;
-    logic(c, v.into(), 0x80);
-    Ok(v != 0)
-}
-
 /// `dec r32`: CF kept.
+#[cfg(test)]
 pub(crate) fn dec32(c: &mut CpuAbi, v: u32) -> u32 {
     let r = v.wrapping_sub(1);
     let af = u32::from(v & 15 == 0) << 4;

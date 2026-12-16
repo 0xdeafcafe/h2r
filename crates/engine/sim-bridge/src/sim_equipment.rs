@@ -604,5 +604,5 @@ pub const TYPED: crate::typed_entries::TypedEntries = crate::typed_entries::Type
 };
 
 /// Declares the guest functions the entries call to the lift.
-pub(crate) fn install(b: &mut hooks::Builder) {
+pub(crate) fn install(_b: &mut hooks::Builder) {
 }

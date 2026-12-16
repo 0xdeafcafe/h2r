@@ -141,7 +141,7 @@ pub fn convert(
     }
     if shaders.is_empty()
         || shaders.len() > i16::MAX as usize
-        || shaders.iter().any(|id| *id == TagId::NULL)
+        || shaders.contains(&TagId::NULL)
     {
         return Err("visual conversion requires resolved, non-null canonical shader IDs".into());
     }

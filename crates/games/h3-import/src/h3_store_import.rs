@@ -1946,7 +1946,7 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
     let pages = RefCell::new(Pages::default());
     let read = |id| {
         let (mut set, mut pages) = (set.borrow_mut(), pages.borrow_mut());
-        catch_unwind(AssertUnwindSafe(|| h3_assets::store::read_bitmap(&mut **set, &play, &zone, &mut *pages, id)))
+        catch_unwind(AssertUnwindSafe(|| h3_assets::store::read_bitmap(&mut **set, &play, &zone, &mut pages, id)))
     };
     let convert = |read: std::thread::Result<h3_assets::Result<ReadBitmap>>| {
         read.and_then(|r| catch_unwind(AssertUnwindSafe(|| r.and_then(ReadBitmap::convert))))

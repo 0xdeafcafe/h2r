@@ -29,6 +29,11 @@ impl Ucas {
         self.len
     }
 
+    /// Whether the backing file contains no bytes.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
     /// Reads a chunk decompressed: walks the blocks that cover the chunk's
     /// range in the block-indexed uncompressed domain.
     pub fn read_chunk(&mut self, toc: &Toc, index: usize) -> Result<Vec<u8>, Error> {

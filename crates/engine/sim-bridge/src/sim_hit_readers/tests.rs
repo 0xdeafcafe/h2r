@@ -206,7 +206,7 @@ fn pathfinding(w: &mut Writes, rng: &mut Rng) {
     };
     for s in 0..4 {
         let r = match rng.next() % 3 {
-            0 => 0x8000_0000 | rng.next() % nodes,
+            0 => 0x8000_0000 | (rng.next() % nodes),
             1 => rng.next() % 10,
             _ => NONE,
         };

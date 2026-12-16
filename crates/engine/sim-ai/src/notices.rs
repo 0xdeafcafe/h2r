@@ -453,7 +453,6 @@ pub fn slot_address(cx: &mut AiCx, slot: Option<usize>) -> u32 {
 /// [`slot_address`] with the home at `home`.
 pub fn slot_address_at(cx: &mut AiCx, slot: Option<usize>, home: u32) -> u32 {
     use crate::records::{GUEST_PLAYER_SLOTS, PlayerSlot};
-    use guest_layout::RecordImage;
     let Some(i) = slot else { return 0 };
     if i < GUEST_PLAYER_SLOTS {
         return cx.mem_u32(crate::guest::at::PLAYER_SLOTS).wrapping_add((i * PlayerSlot::SIZE) as u32);
