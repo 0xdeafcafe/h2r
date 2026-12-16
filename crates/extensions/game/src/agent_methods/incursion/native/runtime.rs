@@ -193,7 +193,7 @@ impl Job {
             let spot = ::firefight::Spot::from_world(
                 point,
                 Some(0.),
-                Some(post_yaw(i, point, approach)),
+                Some(post_yaw(i, point, approach, self.yard)),
             )
             .map_err(|e| e.to_string())?;
             let p = Placement {
@@ -290,7 +290,7 @@ impl Job {
                 } else {
                     &k.hunt_orders
                 };
-                let stores = i > LANDING_GUARDS && i <= RAMP_START;
+                let stores = i > 0 && agent::hot::region::defender_surface(i - 1) == 4;
                 let target = if stores { zone + k.zones.len() } else { zone };
                 let order = orders[target].ok_or("missing native ramp order")?;
                 Ok(Some((actor.squad, order)))

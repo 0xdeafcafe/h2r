@@ -36,6 +36,18 @@ pub const FORMATIONS: u8 = RAMP_DEPTHS.len() as u8;
 pub const MAX_DEFENDERS: usize = RAMP_START + RAMP_DEPTHS[0].len();
 pub const KIT_SLOTS: usize = 2 * (MAX_DEFENDERS + 1);
 
+// Trade two Grunt posts in the same hunt order. The first six defenders
+// then cover all three floors, even when the Director grants relief.
+fn physical_post(i: usize) -> usize {
+    const LAST_GUARD: usize = LANDING_GUARDS - 1;
+    const THIRD_SENTRY: usize = RAMP_START + 2;
+    match i {
+        LAST_GUARD => THIRD_SENTRY,
+        THIRD_SENTRY => LAST_GUARD,
+        _ => i,
+    }
+}
+
 pub fn defenders([x, y, z]: [f32; 3]) -> [[f32; 3]; MAX_DEFENDERS] {
     formation([x, y, z], 0).unwrap()
 }
@@ -43,6 +55,7 @@ pub fn defenders([x, y, z]: [f32; 3]) -> [[f32; 3]; MAX_DEFENDERS] {
 pub fn formation([x, y, z]: [f32; 3], layout: u8) -> Option<[[f32; 3]; MAX_DEFENDERS]> {
     let depths = RAMP_DEPTHS.get(usize::from(layout))?;
     Some(std::array::from_fn(|i| {
+        let i = physical_post(i);
         if i < LANDING_GUARDS {
             [x - 3. * i as f32, y, z]
         } else if i < RAMP_START {
@@ -71,6 +84,7 @@ pub fn checked_posts(landing: [f32; 3]) -> impl Iterator<Item = (usize, [f32; 3]
 }
 
 pub fn defender_surface(i: usize) -> usize {
+    let i = physical_post(i);
     if i < LANDING_GUARDS { 3 } else if i < RAMP_START { 4 } else { 2 }
 }
 
@@ -254,6 +268,7 @@ mod tests {
                 assert!(formation(anchor, FORMATIONS).is_none());
                 for layout in 0..FORMATIONS {
                     let row = formation(anchor, layout).unwrap();
+                    assert_eq!((0..6).map(defender_surface).collect::<Vec<_>>(), [3, 3, 3, 2, 4, 4]);
                     assert_eq!(row[0], anchor);
                     for other in 0..layout {
                         let previous = formation(anchor, other).unwrap();
@@ -287,7 +302,7 @@ mod tests {
                 assert_eq!(defender, [crest + 10., y as f32, 7.5]);
                 let control = q[3][1][0] - 1.;
                 let posts = defenders(defender);
-                assert_eq!(posts.map(|p| control - p[0]), [2., 5., 8., 11., 4.5, -5., 0., 24., 33., 42., 27., 36., 45.]);
+                assert_eq!(posts.map(|p| control - p[0]), [2., 5., 8., 42., 4.5, -5., 0., 24., 33., 11., 27., 36., 45.]);
                 for (i, [x, py, z]) in posts.into_iter().enumerate() {
                     let face = q[defender_surface(i)];
                     let [[a, _, lo], [b, _, hi], ..] = face;

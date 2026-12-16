@@ -78,16 +78,17 @@ on foot or 44 in a vehicle. Both distances are measured
 along the route's X axis.
 
 The host checks each post against the live floor binding, classes and teams.
-Four guards defend the landing, three occupy the stores and up to six
-cover the approach. Each group has an Elite leader. Native perception
-controls their turns after placement.
+At full strength, four guards defend the landing, three occupy the stores
+and six cover the approach. Native perception controls their turns after
+placement.
 
 The Director selects ten defenders for compact layouts and twelve for
 wide ones. A vehicle rush can add one defender and hostile traffic.
 Two successive sites cannot both escalate.
 
-A death reduces the next
-garrison to six. Finishing with the Marine alive earns support. The
+A death reduces the next garrison to three landing guards, two stores
+guards and a single Grunt watching the yard from the ramp. Finishing with the Marine
+alive earns support. The
 layout network proposes the site and rules choose the response from
 travel evidence, the previous roster and the objective receipt.
 

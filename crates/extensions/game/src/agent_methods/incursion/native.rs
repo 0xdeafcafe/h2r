@@ -76,6 +76,7 @@ impl Intent {
 struct Job {
     region: IncursionRegion,
     intent: Intent,
+    yard: Point,
     index: u8,
     defenders: u8,
     home: u8,
@@ -336,12 +337,16 @@ fn local_team(m: &dyn GuestMemory) -> Result<u8, String> {
         .ok_or_else(|| "no local Incursion team".into())
 }
 
-fn post_yaw(i: usize, [x, y, _]: Point, approach: Point) -> f32 {
-    match i {
-        0 => 0.,
-        1..=LANDING_GUARDS => std::f32::consts::PI,
+fn post_yaw(i: usize, [x, y, _]: Point, approach: Point, yard: Point) -> f32 {
+    if i == 0 {
+        return 0.;
+    }
+    match agent::hot::region::defender_surface(i - 1) {
+        3 => std::f32::consts::PI,
         // Face the two doorways toward the yard.
-        _ if i <= RAMP_START => -y.signum() * std::f32::consts::FRAC_PI_2,
+        4 => -y.signum() * std::f32::consts::FRAC_PI_2,
+        // Cover the road even if the player takes the opposite fork.
+        _ if i == LANDING_GUARDS => (yard[1] - y).atan2(yard[0] - x),
         _ => (approach[1] - y).atan2(approach[0] - x),
     }
 }
@@ -351,9 +356,14 @@ fn sentries_watch_the_arrival_fork_while_guards_face_the_crest() {
     let post = [310., 23., 6.];
     for y in [-34., 34.] {
         let approach = [280., y, 4.];
-        assert_eq!(post_yaw(0, post, approach), 0.);
-        assert_eq!(post_yaw(LANDING_GUARDS, post, approach), std::f32::consts::PI);
-        let yaw = post_yaw(RAMP_START + 1, post, approach);
+        let yard = [320., 0., 4.];
+        assert_eq!(post_yaw(0, post, approach, yard), 0.);
+        assert_eq!(post_yaw(RAMP_START + 3, post, approach, yard), std::f32::consts::PI);
+        assert_eq!(class_row(LANDING_GUARDS), 3);
+        assert_eq!(class_row(RAMP_START + 3), 3);
+        let yaw = post_yaw(RAMP_START + 1, post, approach, yard);
+        let road = post_yaw(LANDING_GUARDS, post, approach, yard);
+        assert!(road.cos() > 0. && road.sin() < 0.);
         assert!(yaw.cos() < 0.);
         assert_eq!(yaw.sin().signum(), y.signum());
     }
@@ -584,6 +594,7 @@ impl Native {
         let job = Job {
             region,
             intent,
+            yard: p.yard,
             index: p.index as u8,
             defenders: p.squad_size,
             home,

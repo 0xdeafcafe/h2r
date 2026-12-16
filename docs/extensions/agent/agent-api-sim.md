@@ -310,8 +310,13 @@ and idle wave runtime. The host checks each post's floor and refuses
 placement into a unit or crate.
 
 The Marine uses slot `14 * ((index - 1) % 2)`. Up to four guards defend
-the landing, three occupy the stores and six face the approach. Each
-group starts with an Elite followed by Grunts.
+the landing, three occupy the stores and six face the approach.
+Defenders four and ten (counting from one) take the third ramp post and
+the fourth landing post respectively. Both are Grunts with the same hunt
+order, so a six-defender roster still covers the ramp.
+
+The third ramp post faces the yard at placement. Other sentries look
+toward the player's arrival position. Perception controls subsequent turns.
 
 Incursion disables random major upgrades on
 its 28 spawn slots so each actor keeps the requested campaign character.
