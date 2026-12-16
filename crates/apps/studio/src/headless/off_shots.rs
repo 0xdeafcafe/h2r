@@ -151,8 +151,10 @@ fn the_ribbons_and_the_game_and_file_menus_open() {
             assert!(h.scene.items.iter().any(|i| i.label.ends_with(row)), "{menu}: the ribbon is not open");
             h.screenshot(&mut app, 4, &name(menu)).unwrap();
         }
-        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-        h.frames(&mut app, 2).unwrap();
+        // Escape twice, then frames, as before the click that opened File
+        // in the first version: the ribbon and any nav highlight both go.
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 2)).unwrap();
+        h.frames(&mut app, 4).unwrap();
         // The menu bar is drawn in the window here (`Studio::window_menu_bar`).
         // File opens on a click; the pointer over Game then opens Game, as
         // in a menu bar (a click on Game straight after the ribbon's Escape
@@ -163,14 +165,37 @@ fn the_ribbons_and_the_game_and_file_menus_open() {
         let file_rows = ["Save", "Games", "Imports..."];
         let game_rows = ["Play", "Pending edits", "Session", "Rendering", "Objects", "VR"];
         crate::probe::want(file_rows.iter().chain(&game_rows).map(|r| format!("###{r}")).collect());
+        // What the scene holds of the menus, for a failure's message.
+        let dump = |h: &Headless| {
+            let items = h.scene.items.iter().filter(|i| i.window.contains("Menu") || i.label.contains("Save"));
+            format!("menu items: {:?}", items.map(|i| (i.window.as_str(), i.label.as_str())).collect::<Vec<_>>())
+        };
         let drawn = |h: &Headless, rows: &[&str]| {
+            assert!(h.scene.windows.iter().any(|w| w.name.contains("##Menu_")), "no menu open; {}", dump(h));
             for row in rows {
                 let id = format!("###{row}");
-                assert!(h.scene.items.iter().any(|i| i.window.contains("##Menu_") && i.label.ends_with(&id)), "{row}: not drawn");
+                assert!(
+                    h.scene.items.iter().any(|i| i.window.contains("##Menu_") && i.label.ends_with(&id)),
+                    "{row}: not drawn; {}",
+                    dump(h)
+                );
             }
         };
+        // The pointer rests on File for a few frames before the click. While
+        // a popup still holds the focus, Dear ImGui lets no other window's
+        // item take a press: the click only closes that popup (the first
+        // version's Game shot lit the title and opened nothing, and the
+        // click after it opened File). So a click that opens no menu is
+        // followed by one more, and the menu must be open after it.
+        h.step(&mut app, &Step::Move("##MainMenuBar>File".into())).unwrap();
+        h.frames(&mut app, 3).unwrap();
         h.step(&mut app, &Step::Click("##MainMenuBar>File".into(), Button::Left)).unwrap();
-        h.frames(&mut app, 2).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        if !h.scene.windows.iter().any(|w| w.name.contains("##Menu_")) {
+            eprintln!("the first click on File opened no menu; {}", dump(&h));
+            h.step(&mut app, &Step::Click("##MainMenuBar>File".into(), Button::Left)).unwrap();
+            h.frames(&mut app, 3).unwrap();
+        }
         drawn(&h, &file_rows);
         h.screenshot(&mut app, 4, &name("file")).unwrap();
         h.step(&mut app, &Step::Move("##MainMenuBar>Game".into())).unwrap();
