@@ -70,6 +70,9 @@ pub fn install_game(
     loading_screen: bool,
     profile: film::RenderHooks,
 ) -> anyhow::Result<Installed> {
+    // The browser presents from its page callback and runs no loading worker.
+    #[cfg(target_arch = "wasm32")]
+    let _ = loading_screen;
     anyhow::ensure!(
         crate::run_plan::compiled_render_hooks().supports(profile),
         "unavailable render hook profile {profile:?}"

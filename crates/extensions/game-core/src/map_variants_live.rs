@@ -7,6 +7,7 @@
 //! had. The browser keeps no map variant files, so it fetches nothing.
 
 use std::path::PathBuf;
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -22,6 +23,7 @@ pub const DOCUMENT_WAIT: Duration = Duration::from_secs(5);
 
 static LIVE: Mutex<Option<Arc<live_hle::Hle>>> = Mutex::new(None);
 static DATA: OnceLock<PathBuf> = OnceLock::new();
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 static REFRESHING: AtomicBool = AtomicBool::new(false);
 
 /// Gives the fetch its Live client and the data root (`<data>`, whose

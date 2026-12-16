@@ -70,12 +70,12 @@ pub fn user_of_port(m: &dyn GuestMemory, port: u32) -> Option<u32> {
 
 /// Whether the game takes no look from `user` now.
 pub fn held(m: &dyn GuestMemory, user: u32) -> bool {
-    let locked = m.u8(pc::LOOK_LOCKED + pc::LOOK_LOCKED_STRIDE * user).map_or(true, |b| b != 0);
+    let locked = m.u8(pc::LOOK_LOCKED + pc::LOOK_LOCKED_STRIDE * user) != Ok(0);
     let disabled = m
         .u32(PLAYERS_GLOBALS)
         .ok()
         .filter(|&g| g != 0)
-        .map_or(true, |g| m.u8(g.wrapping_add(INPUT_DISABLED)).map_or(true, |b| b != 0));
+        .is_none_or(|g| m.u8(g.wrapping_add(INPUT_DISABLED)) != Ok(0));
     let cinematic = engine::sim_seats::input::cinematic_barrier(|a| m.u8(a), |a| m.u32(a)).unwrap_or(true);
     locked || disabled || cinematic
 }

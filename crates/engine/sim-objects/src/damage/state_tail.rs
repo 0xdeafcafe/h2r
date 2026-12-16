@@ -139,6 +139,7 @@ fn weight<H: Callout>(h: &H, list: u32, entry: u32, word: u32, i: u32) -> Option
 /// sum runs four regions a step while four remain (`x + sum`), the draw is
 /// on the x87 at 53 bits and stored as an `f32` over the information's
 /// argument slot.
+#[expect(clippy::assign_op_pattern, reason = "Retail adds each weight before the running sum; preserve floating-point operand and NaN payload order.")]
 pub fn regions<H: Callout>(h: &mut H, e: u32, info: u32, entry: u32, word: u32, mask: u32) {
     h.enter(e.wrapping_sub(REGIONS_FRAME));
     for (k, v) in [info, entry, word, mask].into_iter().enumerate() {

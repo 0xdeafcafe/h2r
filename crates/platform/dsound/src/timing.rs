@@ -26,7 +26,7 @@ thread_local! {
 
 /// Marks the calling thread as the output thread: only its host calls are
 /// timed.
-#[cfg_attr(not(feature = "playback"), allow(dead_code))]
+#[cfg(any(test, all(feature = "playback", not(all(target_arch = "wasm32", target_os = "unknown")))))]
 pub(crate) fn mark_output_thread() {
     ON_OUTPUT_THREAD.with(|c| c.set(true));
 }

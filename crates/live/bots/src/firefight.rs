@@ -191,7 +191,7 @@ pub(crate) fn read_actors_shared(m: &dyn GuestMemory, out: &mut Vec<Seen>) -> Re
         |old| crate::tick_reads::actors(old, |found| read_actors(m, found)),
         |a| {
             out.extend_from_slice(&a.found);
-            a.result.clone()
+            a.result
         },
     )
 }

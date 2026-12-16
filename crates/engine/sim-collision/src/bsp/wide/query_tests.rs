@@ -255,7 +255,7 @@ fn the_record_is_checked_before_it_is_built() {
 #[test]
 fn a_bsp_past_every_retail_cap_answers_with_its_ids() {
     let record = past_caps();
-    let block = encode_collision(&[record.clone()]);
+    let block = encode_collision(std::slice::from_ref(&record));
     assert_eq!(refusal_field(&block, &RETAIL), "surfaces");
     let decoded = decode_collision(&block, &LIMITS).unwrap();
     assert_eq!(decoded, [record]);
@@ -335,7 +335,7 @@ fn a_volume_search_past_every_retail_cap_lists_its_ids() {
     use crate::bsp::volume::{Found, Mode};
     use crate::wide_level::WideEdges;
     let record = past_caps();
-    let block = encode_collision(&[record.clone()]);
+    let block = encode_collision(std::slice::from_ref(&record));
     let mut level = WideLevel::new();
     assert_eq!(level.add_block(&block, &LIMITS, &CONSTS, &[]), Ok(0));
     let bsp = level.bsp(0).unwrap();

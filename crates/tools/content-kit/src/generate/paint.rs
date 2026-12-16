@@ -83,7 +83,6 @@ pub type Region = (&'static str, [i64; 4]);
 
 pub struct Canvas {
     pub w: i64,
-    pub h: i64,
     regions: &'static [Region],
     px: Vec<Rgb>,
 }
@@ -92,7 +91,6 @@ impl Canvas {
     pub fn new(w: i64, h: i64, regions: &'static [Region]) -> Self {
         Self {
             w,
-            h,
             regions,
             px: vec![[0.0; 3]; (w * h) as usize],
         }

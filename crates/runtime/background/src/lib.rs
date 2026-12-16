@@ -770,10 +770,12 @@ mod imp {
 
 #[cfg(not(target_vendor = "apple"))]
 mod raise_none {
-    pub type Thread = ();
-    pub type Override = ();
-    pub fn current() -> Thread {}
-    pub fn raise_to_load(_thread: Thread) -> Override {}
+    #[derive(Clone, Copy, Debug)]
+    pub struct Thread;
+    #[derive(Debug)]
+    pub struct Override;
+    pub fn current() -> Thread { Thread }
+    pub fn raise_to_load(_thread: Thread) -> Override { Override }
     pub fn end_raise(_over: &mut Override) {}
 }
 

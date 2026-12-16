@@ -269,54 +269,6 @@ impl Pak {
     }
 }
 
-#[cfg(test)]
-mod single_block_tests {
-    use super::*;
-
-    #[test]
-    fn zero_block_limit_reads_the_declared_single_payload() {
-        let path =
-            std::env::temp_dir().join(format!("evolved-pak-single-{}.bin", std::process::id()));
-        let bytes = b"invented stored Oodle block";
-        let payload = [&[0x4c, 0x06][..], bytes.as_slice()].concat();
-        std::fs::write(&path, &payload).unwrap();
-        let mut pak = Pak {
-            file: File::open(&path).unwrap(),
-            mount_point: String::new(),
-            entries: vec![PakEntry {
-                name: "single".into(),
-                offset: 0,
-                compressed: payload.len() as u64,
-                uncompressed: bytes.len() as u64,
-                method: "Oodle".into(),
-                block_size: 0,
-                entry_size: 0,
-                block_sizes: Vec::new(),
-            }],
-        };
-        assert_eq!(pak.read_entry("single").unwrap(), bytes);
-        drop(pak);
-        std::fs::remove_file(path).unwrap();
-    }
-
-    #[test]
-    fn installed_project_config_can_read_implicit_single_blocks() {
-        let Some(paks) = std::env::var_os("CAMPAIGN_EVOLVED_PAKS") else {
-            return;
-        };
-        let mut pak =
-            Pak::open(&std::path::PathBuf::from(paks).join("pakchunk0-Windows.pak")).unwrap();
-        let bytes = pak
-            .read_entry("Meteorite/Config/DefaultEngine.ini")
-            .unwrap();
-        assert!(
-            std::str::from_utf8(&bytes)
-                .unwrap()
-                .contains("GameMapsSettings")
-        );
-    }
-}
-
 /// Reads one entry from the encoded-entries blob at `at`.
 fn read_encoded(encoded: &[u8], at: usize, methods: &[String]) -> Result<PakEntry, Error> {
     if at + 4 > encoded.len() {
@@ -405,4 +357,52 @@ fn serialized_entry_size(compression: u32, block_count: u32) -> u64 {
         n += 4 + 16 * u64::from(block_count);
     }
     n + 1 + 4
+}
+
+#[cfg(test)]
+mod single_block_tests {
+    use super::*;
+
+    #[test]
+    fn zero_block_limit_reads_the_declared_single_payload() {
+        let path =
+            std::env::temp_dir().join(format!("evolved-pak-single-{}.bin", std::process::id()));
+        let bytes = b"invented stored Oodle block";
+        let payload = [&[0x4c, 0x06][..], bytes.as_slice()].concat();
+        std::fs::write(&path, &payload).unwrap();
+        let mut pak = Pak {
+            file: File::open(&path).unwrap(),
+            mount_point: String::new(),
+            entries: vec![PakEntry {
+                name: "single".into(),
+                offset: 0,
+                compressed: payload.len() as u64,
+                uncompressed: bytes.len() as u64,
+                method: "Oodle".into(),
+                block_size: 0,
+                entry_size: 0,
+                block_sizes: Vec::new(),
+            }],
+        };
+        assert_eq!(pak.read_entry("single").unwrap(), bytes);
+        drop(pak);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn installed_project_config_can_read_implicit_single_blocks() {
+        let Some(paks) = std::env::var_os("CAMPAIGN_EVOLVED_PAKS") else {
+            return;
+        };
+        let mut pak =
+            Pak::open(&std::path::PathBuf::from(paks).join("pakchunk0-Windows.pak")).unwrap();
+        let bytes = pak
+            .read_entry("Meteorite/Config/DefaultEngine.ini")
+            .unwrap();
+        assert!(
+            std::str::from_utf8(&bytes)
+                .unwrap()
+                .contains("GameMapsSettings")
+        );
+    }
 }

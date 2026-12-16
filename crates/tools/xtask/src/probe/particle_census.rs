@@ -316,7 +316,7 @@ pub fn run(args: &[String]) -> Result<bool> {
     println!("{pairs} (map, prt3) pairs, {} distinct paths", paths.len());
     println!("{:<48} {:>6} {:>6} {:>5}", "first reason", "pairs", "paths", "maps");
     let mut rows: Vec<(&String, usize)> = first_order.iter().map(|k| (k, first[k])).collect();
-    rows.sort_by(|a, b| b.1.cmp(&a.1)); // stable: ties keep first-seen order
+    rows.sort_by_key(|a| std::cmp::Reverse(a.1)); // stable: ties keep first-seen order
     for (k, n) in rows {
         let p = by_path.get(k).copied().unwrap_or(0);
         let m = maps.get(k).map_or(0, |s| s.len());

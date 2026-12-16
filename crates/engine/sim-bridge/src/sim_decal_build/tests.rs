@@ -978,8 +978,7 @@ fn store_writes(w: &mut Writes, roots: &[Root], pool_stamp: u32) {
     let mut start = 0;
     let blocks: Vec<(u32, u32, u32)> = roots
         .iter()
-        .enumerate()
-        .map(|(k, r)| {
+        .map(|r| {
             let b = (start, r.units, if r.stale { POOL_STAMP - 3 } else { POOL_STAMP });
             start += r.units;
             b

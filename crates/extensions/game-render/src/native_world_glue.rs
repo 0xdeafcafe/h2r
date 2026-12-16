@@ -817,7 +817,7 @@ fn backed_edits(
     let Some(why) = unbacked else { return (edits.to_vec(), None) };
     let (kept, skipped): (Vec<Edit>, Vec<Edit>) =
         edits.iter().copied().partition(|e| !matches!(e, Edit::Tag { .. } | Edit::Shader { .. }));
-    let skipped = (!skipped.is_empty()).then(|| (why, skipped.len()));
+    let skipped = (!skipped.is_empty()).then_some((why, skipped.len()));
     (kept, skipped)
 }
 

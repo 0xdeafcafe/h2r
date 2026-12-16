@@ -438,6 +438,18 @@ impl hooks::Feature for MapCopy {
     }
 }
 
+/// The VFS the levels are mounted on, when a level reader is
+/// (`native_map::mounted_vfs`); none without the native renderer.
+#[cfg(feature = "gpu")]
+fn mounted_vfs() -> Option<std::sync::Arc<std::sync::Mutex<vfs::Vfs>>> {
+    crate::native_map::mounted_vfs()
+}
+
+#[cfg(not(feature = "gpu"))]
+fn mounted_vfs() -> Option<std::sync::Arc<std::sync::Mutex<vfs::Vfs>>> {
+    None
+}
+
 #[cfg(all(test, feature = "gpu"))]
 mod ready_tests;
 
@@ -907,16 +919,4 @@ mod tests {
             );
         }
     }
-}
-
-/// The VFS the levels are mounted on, when a level reader is
-/// (`native_map::mounted_vfs`); none without the native renderer.
-#[cfg(feature = "gpu")]
-fn mounted_vfs() -> Option<std::sync::Arc<std::sync::Mutex<vfs::Vfs>>> {
-    crate::native_map::mounted_vfs()
-}
-
-#[cfg(not(feature = "gpu"))]
-fn mounted_vfs() -> Option<std::sync::Arc<std::sync::Mutex<vfs::Vfs>>> {
-    None
 }

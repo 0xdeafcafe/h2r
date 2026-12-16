@@ -361,7 +361,7 @@ fn decode_bsp(
     for (name, range) in &columns {
         let end = base + range.end as u64;
         if end > len {
-            return Err(refuse("bsp", *name, end));
+            return Err(refuse("bsp", name, end));
         }
     }
     let at = |i: usize| {

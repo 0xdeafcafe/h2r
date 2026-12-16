@@ -21,6 +21,7 @@ enum Bytes {
         base: Box<FilmMapSource>,
         len: u64,
         patch: Arc<content::patch::Overlay>,
+        #[cfg(unix)]
         id: MapId,
     },
     Memory(Arc<[u8]>),
@@ -104,10 +105,13 @@ impl FilmMapSource {
         patch: Arc<content::patch::Overlay>,
         id: MapId,
     ) -> Self {
+        #[cfg(not(unix))]
+        let _ = id;
         Self::new(Bytes::Overlay {
             base: Box::new(base),
             len,
             patch,
+            #[cfg(unix)]
             id,
         })
     }
@@ -128,6 +132,7 @@ impl FilmMapSource {
                 }
                 #[cfg(not(any(unix, windows)))]
                 {
+                    let _ = (file, at);
                     return Err(Error::NotSupported);
                 }
             }
