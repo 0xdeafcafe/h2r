@@ -339,7 +339,7 @@ mod tests {
             assert_eq!(path[0][1], -172. * f32::from(dir));
             let mut flights = Flights::default();
             flights.begin(8, &path, 10, TICKS).unwrap();
-            let step = flights.step(10 + TICKS / 2).steps[0].clone();
+            let step = flights.step(10 + TICKS / 2).steps[0];
             assert_eq!(step.at, [284., 0., 47.]);
             assert_eq!(step.forward, [0., f32::from(dir), 0.]);
             assert_eq!(flights.step(10 + TICKS).arrived, [8]);

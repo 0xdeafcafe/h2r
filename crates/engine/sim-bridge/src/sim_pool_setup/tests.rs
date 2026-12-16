@@ -16,7 +16,6 @@ use super::*;
 use crate::lifted_diff::{Answer, Case, STACK, Stub, Writes, check, put};
 use guest_layout::datum::{flags, layout};
 use guest_layout::entry::{Regs, testing};
-use guest_layout::memory::GuestMemory as _;
 use guest_layout::testing::FakeGuest;
 use sim_objects::pool_setup::{ALLOCATOR, Array, bytes};
 

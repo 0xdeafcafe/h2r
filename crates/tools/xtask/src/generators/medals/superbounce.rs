@@ -175,8 +175,7 @@ pub fn bounce_sample(p: &Style, x: f64, y: f64) -> Rgba {
         }
     }
     let shade = mix(p.top, BLACK, 0.4);
-    let marks: Vec<(f64, f64, f64, f64, f64)>;
-    if p.fall {
+    let marks: Vec<(f64, f64, f64, f64, f64)> = if p.fall {
         let (sy, sh, sw) = (cy + 2.4, 2.0, disc_r * 0.7);
         if dx.abs() <= sw && sy <= y && y <= sy + sh && dx.abs() >= 4.2 + (y - sy) * 0.8 {
             col = p.strip;
@@ -184,7 +183,7 @@ pub fn bounce_sample(p: &Style, x: f64, y: f64) -> Rgba {
                 col = mix(p.strip, p.bottom, 0.6);
             }
         }
-        marks = vec![(cx, cy + 7.6, 5.8, -8.0, 3.0)];
+        vec![(cx, cy + 7.6, 5.8, -8.0, 3.0)]
     } else {
         let (sy, sh, sw) = strip(disc_r);
         if dx.abs() <= sw && sy <= y && y <= sy + sh {
@@ -193,8 +192,8 @@ pub fn bounce_sample(p: &Style, x: f64, y: f64) -> Rgba {
                 col = mix(p.strip, p.bottom, 0.7);
             }
         }
-        marks = chevrons(p.rows, disc_r);
-    }
+        chevrons(p.rows, disc_r)
+    };
     for &(mx, tip, hw, h, th) in &marks {
         if chevron_dist(x - 0.6, y - 0.8, mx, tip, hw, h, th) < 0.0 {
             col = mix(col, shade, 0.25);

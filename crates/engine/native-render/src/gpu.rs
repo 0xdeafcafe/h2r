@@ -3031,6 +3031,7 @@ impl GpuWorld {
         let mut start = vec![0u32; if culled.is_some() { world.draws.len() } else { 0 }];
         let mut ranges = 0;
         let mut bound: Option<((u16, wgpu::BindGroup, Option<u32>, u32, Option<u8>), Bound)> = None;
+        #[expect(clippy::mutable_key_type, reason = "wgpu resource handles hash and compare immutable identity; backend locks do not change this complete binding key.")]
         let mut live_groups = HashMap::new();
         let mut pending: Option<std::ops::Range<u32>> = None;
         // `range`: indices, or with `culled` the slots of a run.

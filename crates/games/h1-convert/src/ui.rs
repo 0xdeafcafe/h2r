@@ -110,7 +110,6 @@ fn menu_picture(ui: &H1Map, path: &str, index: usize) -> Result<Vec<u8>> {
     let levels = bitmap
         .decode_levels(ui, index)
         .map_err(|e| Error::Ui(e.to_string()))?;
-    let [w, h] = PREVIEW_SIZE;
     let image = levels
         .first()
         .filter(|l| l.width == 256 && l.height == 128 && l.rgba.len() == 256 * 128 * 4)

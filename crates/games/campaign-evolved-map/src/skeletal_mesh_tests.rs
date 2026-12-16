@@ -178,10 +178,10 @@ fn campaign_evolved_section_bone_maps_are_checked_rather_than_assumed() {
         vertex_count: 3,
         bone_map: vec![5, 3],
     };
-    let mapped = mapped_weights(&streams, &[section.clone()], 6).unwrap();
+    let mapped = mapped_weights(&streams, std::slice::from_ref(&section), 6).unwrap();
     assert_eq!(mapped[0][0].bone, 5);
     assert_eq!(mapped[0][1].bone, 3);
-    assert!(mapped_weights(&streams, &[section.clone()], 5).is_err());
+    assert!(mapped_weights(&streams, std::slice::from_ref(&section), 5).is_err());
     assert!(mapped_weights(&streams, &[section.clone(), section.clone()], 6).is_err());
     assert!(mapped_weights(&streams, &[], 6).is_err());
     let mut bad = section;

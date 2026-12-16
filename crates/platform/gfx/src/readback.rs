@@ -965,6 +965,7 @@ mod pipelined_tests {
 /// One non-blocking `device.poll` that a panic inside wgpu cannot take the
 /// readback worker down with: it is logged (the first, then every 1000th)
 /// and the loop goes on.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 fn poll_quietly(device: &wgpu::Device) {
     static PANICS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let polled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| device.poll(wgpu::PollType::Poll)));

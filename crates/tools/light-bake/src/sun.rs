@@ -957,7 +957,7 @@ mod tests {
         for p in 1..pages {
             let dx = [12.0 * p as f32, 0.0, 0.0];
             for t in &mesh.tris {
-                let mut t = t.clone();
+                let mut t = *t;
                 t.page = p as u32;
                 for v in &mut t.v {
                     v.position = [v.position[0] + dx[0], v.position[1], v.position[2]];
@@ -965,7 +965,7 @@ mod tests {
                 all_mesh.tris.push(t);
             }
             for t in &tris[..2] {
-                let mut t = t.clone();
+                let mut t = *t;
                 for q in &mut t.p {
                     q[0] += dx[0];
                 }
@@ -1015,7 +1015,7 @@ mod tests {
             let alone = visibility(&tracer, &mesh, page, &params);
             assert_eq!(together[k], alone, "page {k}");
         }
-        assert!(together[0].iter().any(|&v| v == 0.0), "the wall shades page 0");
+        assert!(together[0].contains(&0.0), "the wall shades page 0");
         assert!(together[1].iter().all(|&v| v == 1.0), "pages past the wall are lit");
     }
 

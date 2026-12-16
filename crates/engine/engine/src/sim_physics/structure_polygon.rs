@@ -228,7 +228,7 @@ mod tests {
         }
         for i in 0..3u32 {
             // Start i, end i + 1, forward (i + 1) % 3; the surface on the left.
-            g.set_u32(edges + 12 * i, i | (i + 1) % 3 << 16).unwrap();
+            g.set_u32(edges + 12 * i, i | (((i + 1) % 3) << 16)).unwrap();
             g.set_u32(edges + 12 * i + 4, (i + 1) % 3).unwrap();
             g.set_u32(edges + 12 * i + 8, 0 | 9 << 16).unwrap();
             g.set_u32(vertices + 16 * i + 4 * i, 1f32.to_bits()).unwrap();

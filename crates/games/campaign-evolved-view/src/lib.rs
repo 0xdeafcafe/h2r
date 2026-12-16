@@ -240,6 +240,14 @@ pub fn view_configured(utoc: &Path) -> Result<EvolvedView, campaign_evolved_map:
     view_with_definitions(utoc, &defs)
 }
 
+fn tag_name_and_class(path: &str) -> Option<(&str, &str)> {
+    let stem = path
+        .strip_suffix(".uasset")
+        .or_else(|| path.strip_suffix(".ubulk"))?;
+    let (_, class) = stem.rsplit_once('-')?;
+    Some((stem, class))
+}
+
 #[cfg(test)]
 mod real_tests {
     use super::*;
@@ -271,7 +279,7 @@ mod real_tests {
     #[test]
     fn e10_decoded_scenario_and_bsp_facts_read_from_install() {
         let (Some(paks), Some(definitions)) = (std::env::var_os("CAMPAIGN_EVOLVED_PAKS"), std::env::var_os("CAMPAIGN_EVOLVED_DEFINITIONS")) else { return };
-        let defs = campaign_evolved_tags::Definitions::load_dir(&Path::new(&definitions)).unwrap();
+        let defs = campaign_evolved_tags::Definitions::load_dir(Path::new(&definitions)).unwrap();
         let v = view_with_definitions(&Path::new(&paks).join("pakchunk510-Windows.utoc"), &defs).unwrap();
         let scenario = v.scenario.unwrap();
         assert_eq!(scenario.bsps.len(), 11);
@@ -279,12 +287,4 @@ mod real_tests {
         assert_eq!(scenario.trigger_volumes, 162);
         assert!(scenario.bsps.iter().all(|b| b.clusters.is_some() && b.materials.is_some() && b.instances.is_some()));
     }
-}
-
-fn tag_name_and_class(path: &str) -> Option<(&str, &str)> {
-    let stem = path
-        .strip_suffix(".uasset")
-        .or_else(|| path.strip_suffix(".ubulk"))?;
-    let (_, class) = stem.rsplit_once('-')?;
-    Some((stem, class))
 }

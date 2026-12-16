@@ -974,7 +974,7 @@ pub fn file_draft(
         }
         for l in &e.set {
             let held = list[after..].iter_mut().find(|p| {
-                plain(&**p) && p.tag == e.tag && reaches(&p.maps) && p.set.iter().any(|x| x.path == l.path)
+                plain(p) && p.tag == e.tag && reaches(&p.maps) && p.set.iter().any(|x| x.path == l.path)
             });
             let id = match held {
                 Some(p) => {

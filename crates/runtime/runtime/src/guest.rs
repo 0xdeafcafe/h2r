@@ -1541,7 +1541,7 @@ impl Guest {
     }
     /// The runtime runs a flat-RAM module (`generated::FEATURE_FLAT_RAM`):
     /// keep RAM in a backing the window can alias
-    /// ([`crate::cow::Ram::can_share`]) and alias it, through a
+    /// (`crate::cow::Ram::can_share`) and alias it, through a
     /// copy-on-write restore ([`Guest::restore_cow`]) and a view's refresh
     /// ([`Guest::cow_refresh`]) too
     /// (docs/runtime/contract-thin-transfers-flat-ram.md, slice F5). RAM

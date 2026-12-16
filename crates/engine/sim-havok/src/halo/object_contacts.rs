@@ -1211,7 +1211,7 @@ fn bend(j: &Journal, f: &mut Flt, control: u16, record: u32, segment: u32, x: u3
     let d01 = f.add(dx, dy);
     let near = load(d01);
     if f.tiny(j, near)? {
-        return Ok(word(j, ONE)?);
+        return word(j, ONE);
     }
     if f.tiny(j, f.x.sub(near, load(d23)))? {
         return Ok(fallback);

@@ -953,6 +953,60 @@ fn attributes(
     Ok(attrs)
 }
 
+/// The x87 control word and MXCSR the object setup runs under.
+const SETUP_FPU: engine::light_constants::Fpu = engine::light_constants::Fpu { mxcsr: 0x1f80, x87_control: 0x027f };
+
+/// A mounted model's node maps as `0x00023600` reads the guest's: the
+/// map's entry `which` of section `index`. A map shorter than that is
+/// refused, as the guest would read past it.
+struct MountedMaps<'a>(&'a [Vec<u8>]);
+
+impl engine::render::prt::NodeMaps for MountedMaps<'_> {
+    fn node(&self, _m: &dyn GuestMemory, _section: u32, index: u8, which: u32) -> std::result::Result<Option<u8>, engine::light_constants::Error> {
+        let map = self.0.get(usize::from(index)).ok_or(engine::light_constants::Error::Data)?;
+        map.get(which as usize).copied().map(Some).ok_or(engine::light_constants::Error::Data)
+    }
+}
+
+/// `0x0004b9a4`..`0x0004b9f6`: the call of `0x00023690` (the PRT block
+/// `[model +0x78]`, the chosen detail step, the object, its node block at
+/// the palette's `offset`, the regions and their sections, the model
+/// datum), ported in `engine::render::prt::build`. False when the pool
+/// has no room for the coefficients. Without mounted node maps the
+/// guest's are read: the palette's fill has found every section resident.
+#[allow(clippy::too_many_arguments)]
+fn prt_entry(
+    m: &mut Staged<'_>, owner: u32, model: u32, model_datum: u32, step: u8, offset: u32,
+    sections: &[u8], node_maps: Option<&[Vec<u8>]>,
+) -> Result<bool> {
+    use engine::render::prt::{Built, Call, GuestMaps, NodeMaps, POOL, build};
+    let call = Call {
+        prt: m.u32(at(model, 0x78)?)?,
+        step: u32::from(step),
+        object: owner,
+        palette: POOL.wrapping_add(offset & 0x0fff_ffff),
+        regions: sections.len() as u32,
+        model: model_datum,
+    };
+    let mounted;
+    let guest;
+    let maps: &dyn NodeMaps = match node_maps {
+        Some(maps) => {
+            mounted = MountedMaps(maps);
+            &mounted
+        }
+        None => {
+            guest = GuestMaps(&|_| true);
+            &guest
+        }
+    };
+    match build(m, SETUP_FPU, &call, sections, maps) {
+        Ok(Built::Made) => Ok(true),
+        Ok(Built::PoolFull) => Ok(false),
+        Err(_) => Err(Refusal::ObjectModel(ObjectModelRefusal::Prt { object: owner, model: model_datum })),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1021,59 +1075,5 @@ mod tests {
         let pick = |capped| choose_lod(&mem, SceneView::Guest, BODY, HLMT, 0.0, ABSENT, LodDetail::Retail, capped).unwrap();
         assert_eq!(pick(false), 5);
         assert_eq!(pick(true), 4);
-    }
-}
-
-/// The x87 control word and MXCSR the object setup runs under.
-const SETUP_FPU: engine::light_constants::Fpu = engine::light_constants::Fpu { mxcsr: 0x1f80, x87_control: 0x027f };
-
-/// A mounted model's node maps as `0x00023600` reads the guest's: the
-/// map's entry `which` of section `index`. A map shorter than that is
-/// refused, as the guest would read past it.
-struct MountedMaps<'a>(&'a [Vec<u8>]);
-
-impl engine::render::prt::NodeMaps for MountedMaps<'_> {
-    fn node(&self, _m: &dyn GuestMemory, _section: u32, index: u8, which: u32) -> std::result::Result<Option<u8>, engine::light_constants::Error> {
-        let map = self.0.get(usize::from(index)).ok_or(engine::light_constants::Error::Data)?;
-        map.get(which as usize).copied().map(Some).ok_or(engine::light_constants::Error::Data)
-    }
-}
-
-/// `0x0004b9a4`..`0x0004b9f6`: the call of `0x00023690` (the PRT block
-/// `[model +0x78]`, the chosen detail step, the object, its node block at
-/// the palette's `offset`, the regions and their sections, the model
-/// datum), ported in `engine::render::prt::build`. False when the pool
-/// has no room for the coefficients. Without mounted node maps the
-/// guest's are read: the palette's fill has found every section resident.
-#[allow(clippy::too_many_arguments)]
-fn prt_entry(
-    m: &mut Staged<'_>, owner: u32, model: u32, model_datum: u32, step: u8, offset: u32,
-    sections: &[u8], node_maps: Option<&[Vec<u8>]>,
-) -> Result<bool> {
-    use engine::render::prt::{Built, Call, GuestMaps, NodeMaps, POOL, build};
-    let call = Call {
-        prt: m.u32(at(model, 0x78)?)?,
-        step: u32::from(step),
-        object: owner,
-        palette: POOL.wrapping_add(offset & 0x0fff_ffff),
-        regions: sections.len() as u32,
-        model: model_datum,
-    };
-    let mounted;
-    let guest;
-    let maps: &dyn NodeMaps = match node_maps {
-        Some(maps) => {
-            mounted = MountedMaps(maps);
-            &mounted
-        }
-        None => {
-            guest = GuestMaps(&|_| true);
-            &guest
-        }
-    };
-    match build(m, SETUP_FPU, &call, sections, maps) {
-        Ok(Built::Made) => Ok(true),
-        Ok(Built::PoolFull) => Ok(false),
-        Err(_) => Err(Refusal::ObjectModel(ObjectModelRefusal::Prt { object: owner, model: model_datum })),
     }
 }

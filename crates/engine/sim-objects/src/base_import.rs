@@ -250,21 +250,23 @@ async fn facing<H: Callout>(h: &mut H, x: &mut Sse, e: u32, object: u32) -> Out 
         .call("base import b8bd0", GuestCall::new(MARKER).eax(object).args([0]))
         .await
         .eax;
-    let mut fx = Fx::new();
-    fx.fld(h.f32_at(m.wrapping_add(0x0c)));
-    fx.fabs();
-    fx.fld(h.f32_at(at::FACING_LIMIT));
-    let flags = fx.fcomip(1);
-    fx.fstp_st(0);
-    if jbe(flags) {
-        return Out::Plain(h.f32_at(at::ONE));
-    }
-    fx.fld(h.f32_at(m.wrapping_add(4)));
-    let reference = h.read_u32(h.read_u32(at::FACING_BASE).wrapping_add(0x1c));
-    fx.fld(h.f32_at(m.wrapping_add(8)));
-    fx.fpatan();
-    let angle = fx.fstp_f32();
-    drop(fx);
+    let (angle, reference) = {
+        let mut fx = Fx::new();
+        fx.fld(h.f32_at(m.wrapping_add(0x0c)));
+        fx.fabs();
+        fx.fld(h.f32_at(at::FACING_LIMIT));
+        let flags = fx.fcomip(1);
+        fx.fstp_st(0);
+        if jbe(flags) {
+            return Out::Plain(h.f32_at(at::ONE));
+        }
+        fx.fld(h.f32_at(m.wrapping_add(4)));
+        let reference = h.read_u32(h.read_u32(at::FACING_BASE).wrapping_add(0x1c));
+        fx.fld(h.f32_at(m.wrapping_add(8)));
+        fx.fpatan();
+        let angle = fx.fstp_f32();
+        (angle, reference)
+    };
     h.put_f32(e.wrapping_add(8), angle);
     let r = h
         .call("base import bff60", GuestCall::new(ANGLE).xmm0(u128::from(angle.to_bits())).args([reference]))

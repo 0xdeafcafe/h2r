@@ -331,7 +331,7 @@ impl Refresh {
             match list(self.wait(LIST_WAIT)) {
                 Ok(listed) => {
                     self.asked = None;
-                    self.types = Some(self.to_fetch(to, listed));
+                    self.types = Some(self.prepare_fetch(to, listed));
                 }
                 Err(FetchError::Timeout(_)) if self.waiting(LIST_WAIT) => return false,
                 Err(why) => {
@@ -404,7 +404,7 @@ impl Refresh {
 
     /// The listed game types the store does not hold as listed, after the
     /// ones not listed left it.
-    fn to_fetch(&mut self, to: &Mutex<Store>, listed: Vec<ScriptSummary>) -> Vec<(Sha256, ScriptSummary)> {
+    fn prepare_fetch(&mut self, to: &Mutex<Store>, listed: Vec<ScriptSummary>) -> Vec<(Sha256, ScriptSummary)> {
         self.listed = listed.len();
         let mut named = Vec::new();
         for t in listed {

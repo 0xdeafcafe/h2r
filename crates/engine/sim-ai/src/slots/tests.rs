@@ -184,9 +184,15 @@ impl World {
 }
 
 macro_rules! with_cx {
-    ($w:expr, $cx:ident, $body:expr) => {{
+    ($w:expr, mut $cx:ident, $body:expr) => {
+        with_cx!(@bind $w, (mut $cx), $body)
+    };
+    ($w:expr, $cx:ident, $body:expr) => {
+        with_cx!(@bind $w, ($cx), $body)
+    };
+    (@bind $w:expr, ($($binding:tt)*), $body:expr) => {{
         let w = &mut $w;
-        let mut $cx = AiCx {
+        let $($binding)* = AiCx {
             ai: &mut w.ai,
             objects: &mut w.objects,
             players: &w.players,
@@ -215,9 +221,9 @@ fn freeing_a_freed_swarm_clears_its_stale_actors_link() {
     stale.set_actor(a.raw());
     w.ai.swarms = in_place(vec![0, 0x8001], vec![stale, swarm(NONE)]);
     if panics() {
-        assert!(panic_text(|| with_cx!(w, cx, crate::swarms::f28e200(&mut cx, Handle::from_raw(FREED)).await)).is_some());
+        assert!(panic_text(|| with_cx!(w, mut cx, crate::swarms::f28e200(&mut cx, Handle::from_raw(FREED)).await)).is_some());
     }
-    carry_on(|| with_cx!(w, cx, crate::swarms::f28e200(&mut cx, Handle::from_raw(FREED)).await));
+    carry_on(|| with_cx!(w, mut cx, crate::swarms::f28e200(&mut cx, Handle::from_raw(FREED)).await));
     assert_eq!(w.ai.actors.get(a).expect("live").other(), NONE);
     assert_eq!(w.ai.swarms.len(), 1);
     assert!(w.probe.calls.is_empty());
@@ -237,7 +243,7 @@ fn a_freed_command_scripts_style_still_answers() {
     w.ai.command_scripts = in_place(vec![0, 0x8001], vec![script, CommandScript::default()]);
     let a = w.actor();
     w.ai.actors.get_mut(a).expect("live").set_command_script(FREED);
-    let style = carry_on(|| with_cx!(w, cx, crate::orders::style_of(&mut cx, a)));
+    let style = carry_on(|| with_cx!(w, mut cx, crate::orders::style_of(&mut cx, a)));
     assert_eq!(style, Some(tag));
 }
 
@@ -248,7 +254,7 @@ fn a_freed_prop_references_track_is_its_stale_one() {
     let mut reference = PropRef::default();
     reference.set_track(0x8003_0005);
     w.ai.prop_refs = in_place(vec![0, 0x8001], vec![reference, PropRef::default()]);
-    let track = carry_on(|| with_cx!(w, cx, crate::perception::f25d700(&mut cx, FREED)));
+    let track = carry_on(|| with_cx!(w, cx, crate::perception::f25d700(&cx, FREED)));
     assert_eq!(track, Some(0x8003_0005));
 }
 
@@ -263,7 +269,7 @@ fn a_freed_object_reads_the_header_its_delete_left() {
         assert!(panic_text(|| with_cx!(w, cx, cx.obj(h.raw()).kind)).is_some());
     }
     let (kind, cluster, written) = carry_on(|| {
-        with_cx!(w, cx, {
+        with_cx!(w, mut cx, {
             let r = cx.obj(h.raw());
             let (kind, cluster) = (r.kind, r.cluster);
             cx.obj_mut(h.raw()).flags = 0x40;

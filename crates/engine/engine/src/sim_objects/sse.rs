@@ -160,6 +160,7 @@ pub(crate) fn below_or_equal(c: &CpuAbi) -> bool {
     c.eflags & 0x41 != 0
 }
 
+#[cfg(test)]
 pub(crate) fn below(c: &CpuAbi) -> bool {
     c.eflags & 0x01 != 0
 }

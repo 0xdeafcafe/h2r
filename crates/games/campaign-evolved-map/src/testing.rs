@@ -40,7 +40,7 @@ pub fn build(dir: &Path, name: &str, chunks: &[ChunkSpec], files: &[(&str, u32)]
     ordered.sort_by_key(|&(_, slot)| slot);
     blocks.resize_with(next_slot as usize, || (0, 0, 0, 0));
     for (i, slot) in &ordered {
-        let c = &chunks[*i as usize];
+        let c = &chunks[*i];
         while ucas.len() % 16 != 0 {
             ucas.push(0xCD); // padding the reader must skip
         }
@@ -86,7 +86,7 @@ pub fn build(dir: &Path, name: &str, chunks: &[ChunkSpec], files: &[(&str, u32)]
     // The chunk id table first, then the offset/length table: two separate
     // runs, not interleaved.
     for (i, slot) in &placements {
-        let c = &chunks[*i as usize];
+        let c = &chunks[*i];
         let mut id = c.id.to_le_bytes().to_vec();
         id.extend_from_slice(&0u16.to_le_bytes());
         id.push(0);
@@ -103,7 +103,7 @@ pub fn build(dir: &Path, name: &str, chunks: &[ChunkSpec], files: &[(&str, u32)]
         toc.push(v as u8);
     }
     for (i, slot) in &placements {
-        let c = &chunks[*i as usize];
+        let c = &chunks[*i];
         be5(&mut toc, u64::from(*slot) * 0x10000);
         be5(&mut toc, c.data.len() as u64);
     }

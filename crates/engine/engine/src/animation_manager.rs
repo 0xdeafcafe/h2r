@@ -270,6 +270,7 @@ pub struct Manager(pub u32);
 
 pub(crate) struct GraphBinding {
     pub table: u32,
+    #[cfg(feature = "runtime-glue")]
     pub offset: u32,
     pub graph: u32,
 }
@@ -744,6 +745,7 @@ impl GraphBinding {
         let graph = read(table.wrapping_add(offset).wrapping_add(8))?;
         Ok(GraphBinding {
             table,
+            #[cfg(feature = "runtime-glue")]
             offset,
             graph,
         })
@@ -753,7 +755,9 @@ impl GraphBinding {
 /// A graph node lookup retains the final cursor for the retail ABI adapter.
 pub(crate) struct NodeLookup {
     pub index: Option<u32>,
+    #[cfg(feature = "runtime-glue")]
     pub cursor: u32,
+    #[cfg(feature = "runtime-glue")]
     pub count: u32,
 }
 
@@ -765,14 +769,15 @@ impl GraphBinding {
         invalid_count: impl FnOnce() -> E,
     ) -> Result<NodeLookup, E> {
         let count = read(self.graph.wrapping_add(12))?;
-        let mut cursor = self.graph;
+        let mut cursor = if count as i32 > 0 { read(self.graph.wrapping_add(16))? } else { self.graph };
         if count as i32 > 0 {
-            cursor = read(self.graph.wrapping_add(16))?;
             for index in 0..count {
                 if read(cursor)? == name {
                     return Ok(NodeLookup {
                         index: Some(index),
+                        #[cfg(feature = "runtime-glue")]
                         cursor,
+                        #[cfg(feature = "runtime-glue")]
                         count,
                     });
                 }
@@ -784,7 +789,9 @@ impl GraphBinding {
         }
         Ok(NodeLookup {
             index: None,
+            #[cfg(feature = "runtime-glue")]
             cursor,
+            #[cfg(feature = "runtime-glue")]
             count,
         })
     }

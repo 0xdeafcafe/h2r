@@ -39,12 +39,14 @@ impl MapGeneration {
         check_cancelled(cancelled)?;
         let root = std::env::temp_dir();
         let names = RandomState::new();
-        let mut builder = fs::DirBuilder::new();
+        let builder = fs::DirBuilder::new();
         #[cfg(unix)]
-        {
+        let builder = {
             use std::os::unix::fs::DirBuilderExt;
+            let mut builder = builder;
             builder.mode(0o700);
-        }
+            builder
+        };
         let dir = loop {
             let seq = NEXT.fetch_add(1, Ordering::Relaxed);
             let nonce = names.hash_one(seq);

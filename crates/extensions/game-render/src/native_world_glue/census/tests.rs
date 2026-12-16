@@ -630,8 +630,8 @@ fn hangemhighs_blue_lamp_lights_its_probes() {
 }
 
 /// One distance band of [`page_against_emissive`]: the page's mean texel
-/// and the probes' mean emissive irradiance (page units, `dynamic.gi` gain
-/// 1) at the points in it, and how many points Dynamic's page-mixed stage
+/// and the probes' mean emissive irradiance (page units, `dynamic.gi`
+/// gain 1) at the points in it, and how many points Dynamic's page-mixed stage
 /// lifts to the emissive (luma above the page's).
 struct Band {
     edge: f32,
