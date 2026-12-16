@@ -1,4 +1,4 @@
-//! Engine > Session (docs/apps/studio/frame-world.md, "Engine pages"): the
+//! Game > Session (docs/apps/studio/frame-world.md, "Engine pages"): the
 //! paired game's own state, never the open scenario's. Its level (map,
 //! mode, phase, tick, a load in flight), its process (id, window, uptime,
 //! memory, frame rate), the game code it runs and its players, read about

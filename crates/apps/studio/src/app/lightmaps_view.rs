@@ -2,7 +2,7 @@
 //! "Lightmaps"): the Environment tool's Bake section shows each BSP's atlas
 //! thumbnail, read from its bundle on a thread of its own (a bundle is
 //! large, and the tool must not wait for it). `ui::light_bake` draws it;
-//! Content > Lightmaps and `lighting.view {open}` bring it forward
+//! Maps > Lightmaps and `lighting.view {open}` bring it forward
 //! ([`App::show_lightmaps`]).
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -55,7 +55,7 @@ impl LightmapsView {
 }
 
 impl App {
-    /// Content > Lightmaps and `lighting.view {open}`: the World's
+    /// Maps > Lightmaps and `lighting.view {open}`: the World's
     /// Environment tool on its lightmaps' section ([`Self::lightmaps_section`]),
     /// with the side panel shown even when the session kept it hidden. A
     /// map that is not custom keeps the lighting it shipped with: the tool

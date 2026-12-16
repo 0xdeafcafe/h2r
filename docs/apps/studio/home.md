@@ -352,7 +352,7 @@ the same job from the Studio agent API.
 tabs over one search (`app::content_library`). **Official** is the tab it
 opens on: what `h2 import` finds in the disc folder, grouped by game, and
 the Halo 1 maps converted from it. **Install** or **Update** runs the
-same installer as `h2 import`. **Content → Imports...** lists Halo 1 and
+same installer as `h2 import`. **File → Imports...** lists Halo 1 and
 Halo 3 maps with their state, errors and gaps ([imports.md](imports.md)).
 
 Opening a Campaign Evolved container folder starts a read-only background
