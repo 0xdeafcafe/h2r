@@ -56,7 +56,7 @@ const MODEL_ANIMATION: usize = 0x14;
 /// `obje.object_type` of a weapon.
 const WEAPON_TYPE: u32 = h1_objects::arsenal::WEAPON_TYPE;
 /// `weapon_flags` bit 16: no binocular zoom.
-const NO_BINOCULAR_ZOOM: i64 = 1 << 16;
+const NO_BINOCULAR_ZOOM: u32 = 1 << 16;
 
 /// The tag every look shares, by group: the manifest's `tag_path`.
 pub fn shared_path() -> String {
@@ -556,7 +556,7 @@ pub fn weapon(facts: &Facts, hlmt: TagId, hud: TagId) -> Result<Block> {
     set("item.obje.model", Val::tag(FourCC(*b"hlmt"), hlmt))?;
     set("weapon_class", Val::text(&facts.class.0))?;
     set("weapon_name", Val::text(&facts.class.1))?;
-    set("weapon_flags", Val::Int(NO_BINOCULAR_ZOOM))?;
+    set("weapon_flags", Val::Flags(NO_BINOCULAR_ZOOM))?;
     set("magnification_levels", Val::Int(0))?;
     set("hud", Val::tag(FourCC(*b"nhdt"), hud))?;
     // Held, the stick shows the first-person arms and weapon of the
