@@ -559,7 +559,8 @@ pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Act
     // sideways, so the headers never slide out under the pane's edge
     // (its content is the lane narrower than it, and a sideways wheel
     // that scrolled it anyway is undone).
-    ui.child_window("##tl-tracks").size([avail[0].max(HEAD + 120.0 + lane), body_h]).flags(flags).build(ui, || {
+    let size = [avail[0].max(HEAD + 120.0 + lane), body_h];
+    theme::placed_pane(ui, "##tl-tracks", ui.cursor_screen_pos(), size, flags, dear_imgui_rs::ChildFlags::NONE, || {
         if ui.scroll_x() != 0.0 {
             ui.set_scroll_x(0.0);
         }
@@ -725,7 +726,7 @@ fn ruler(
         actions.push(Action::Cinematic(CinematicAction::ScrubEnd));
     }
     if ui.is_item_hovered() {
-        ui.set_item_tooltip("Hover to skim, click or drag to scrub (the game follows). Shift-drag sets the work area; M adds a marker; right-click for more");
+        ui.set_item_tooltip("Drag to scrub; Shift-drag sets the work area; M adds a marker; right-click for more");
     }
     if ui.is_item_clicked_with_button(MouseButton::Right) {
         STATE.with(|s| s.borrow_mut().menu_at = Some(under()));
@@ -800,7 +801,7 @@ fn legend(ui: &Ui, at: [f32; 2], rh: f32, open: bool, teal: bool) {
         ui.invisible_button("##tl-legend-open", [40.0, rh]);
         if ui.is_item_hovered() {
             ui.set_item_tooltip(
-                "Hatched: approximate timing. An untimed wait or a branch comes before it, so its tick is a lower bound",
+                "Hatched: approximate; an untimed wait or a branch comes first: its tick is a lower bound",
             );
         }
         x += 46.0;
@@ -814,7 +815,7 @@ fn legend(ui: &Ui, at: [f32; 2], rh: f32, open: bool, teal: bool) {
         ui.set_cursor_screen_pos([x, at[1]]);
         ui.invisible_button("##tl-legend-curves", [26.0, rh]);
         if ui.is_item_hovered() {
-            ui.set_item_tooltip("Teal underline: a recording whose channels edit as curves (the arrow in its header opens them)");
+            ui.set_item_tooltip("Teal underline: a recording whose channels edit as curves (its header's arrow opens them)");
         }
     }
 }
