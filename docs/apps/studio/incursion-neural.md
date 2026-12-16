@@ -78,16 +78,17 @@ on foot or 44 in a vehicle. Both distances are measured
 along the route's X axis.
 
 The host checks each post against the live floor binding, classes and teams.
-Four guards defend the landing, three occupy the stores and up to six
-cover the approach. Each group has an Elite leader. Native perception
-controls their turns after placement.
+At full strength, four guards defend the landing, three occupy the stores
+and six cover the approach. Native perception controls their turns after
+placement.
 
 The Director selects ten defenders for compact layouts and twelve for
 wide ones. A vehicle rush can add one defender and hostile traffic.
 Two successive sites cannot both escalate.
 
-A death reduces the next
-garrison to six. Finishing with the Marine alive earns support. The
+A death reduces the next garrison to three landing guards, two stores
+guards and a single Grunt watching the yard from the ramp. Finishing with the Marine
+alive earns support. The
 layout network proposes the site and rules choose the response from
 travel evidence, the previous roster and the objective receipt.
 
@@ -112,8 +113,15 @@ The encounter's `native.actors` list identifies the roster. Studio requires
 
 The Marine starts on the flat approach and holds the first navigation
 sector. The upper ramp point remains a sightline check. The Director
-uses the chosen approach and objective to select a formation and records
-it in `reveal.formation`.
+uses the chosen approach, timing and active objective to select a formation
+and records it in `reveal.formation`.
+
+A timing byte of 96 or above on a
+switchback or 160 or above on a split moves the screen uphill. Missing
+timing defaults to 128.
+
+Single encounters always resolve on the deck. Relays start in stores.
+Only an Either encounter targeting the yard uses the forward screen.
 
 This rule varies sentry spacing and the stores
 leader's position within the same flight. Landing guards stay at the

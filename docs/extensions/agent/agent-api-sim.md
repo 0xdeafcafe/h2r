@@ -278,10 +278,10 @@ when binding the walk and checks the chosen ones again at placement.
 
 | Formation | Arrival | First three sentry depths below the crest in world units |
 |---|---|---|
-| 0 (default) | Split, deck or relay | 12, 21, 30 |
-| 1 | Split, yard | 27, 33, 21 |
-| 2 | Switchback, deck or relay | 9, 15, 21 |
-| 3 | Switchback, yard | 18, 30, 9 |
+| 0 (default) | Early, deck or relay | 12, 21, 30 |
+| 1 | Early, yard | 27, 33, 21 |
+| 2 | Late, deck or relay | 9, 15, 21 |
+| 3 | Late, yard | 18, 30, 9 |
 
 Other values are refused. Formation changes preserve the squad bank,
 class assignments and the separate orders for each floor.
@@ -310,8 +310,13 @@ and idle wave runtime. The host checks each post's floor and refuses
 placement into a unit or crate.
 
 The Marine uses slot `14 * ((index - 1) % 2)`. Up to four guards defend
-the landing, three occupy the stores and six face the approach. Each
-group starts with an Elite followed by Grunts.
+the landing, three occupy the stores and six face the approach.
+Defenders four and ten (counting from one) take the third ramp post and
+the fourth landing post respectively. Both are Grunts with the same hunt
+order, so a six-defender roster still covers the ramp.
+
+The third ramp post faces the yard at placement. Other sentries look
+toward the player's arrival position. Perception controls subsequent turns.
 
 Incursion disables random major upgrades on
 its 28 spawn slots so each actor keeps the requested campaign character.

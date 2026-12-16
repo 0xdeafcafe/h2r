@@ -907,11 +907,14 @@ fn native_crossings_size_defenders_and_require_every_identity_before_completion(
             assert_eq!(native["commit"], 23 + 10 * i);
             assert_eq!(start["to_deck"].as_array().unwrap().len(), 6);
             assert_eq!(start["to_deck"][5], start["deck"]);
-            for (endpoint, post) in [("start", "crew"), ("deck", "defender")] {
-                let point = |v: &Value| serde_json::from_value::<[f32; 3]>(v.clone()).unwrap();
-                assert_eq!(point(&native[endpoint]), point(&walk[post]));
-                assert_ne!(point(&native[endpoint]), point(&walk[endpoint]));
-            }
+            let point = |v: &Value| serde_json::from_value::<[f32; 3]>(v.clone()).unwrap();
+            assert_eq!(point(&native["start"]), point(&walk["start"]));
+            assert_ne!(point(&native["start"]), point(&walk["crew"]));
+            assert_eq!(point(&native["deck"]), point(&walk["defender"]));
+            assert_ne!(point(&native["deck"]), point(&walk["deck"]));
+            assert_eq!(native["formation"], reveal["formation"]);
+            let layout = serde_json::from_value(reveal["formation"].clone()).unwrap();
+            let posts = pathfind::incursion::formation(point(&walk["defender"]), layout).unwrap();
             let sample = rows
                 .iter()
                 .find(|r| r["kind"] == "obs" && r["obs"]["index"] == index);
@@ -930,9 +933,7 @@ fn native_crossings_size_defenders_and_require_every_identity_before_completion(
                 assert_eq!(actors[j]["opposed_to_player"], j != 0);
                 assert_eq!(actors[j]["alive"], true);
                 if j > 0 {
-                    let control = start["deck"][0].as_f64().unwrap();
-                    let post = actors[j]["position"][0].as_f64().unwrap();
-                    assert_eq!(control - post, [2., 5., 8., 11., 4.5, -5., 0., 24., 33., 42., 27., 36., 45.][j - 1]);
+                    assert_eq!(point(&actors[j]["position"]), posts[j - 1]);
                 }
             }
             assert_ne!(actors[0]["actor"], actors[1]["actor"]);
