@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 const RADIUS: f32 = 0.55;
 const HALF_WIDTH: f32 = 0.6;
-const LIFT: f32 = 0.12;
+pub(super) const LIFT: f32 = 0.12;
 const EPS: f32 = 0.002;
 
 type Quad = [Point; 4];

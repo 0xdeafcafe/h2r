@@ -1,3 +1,4 @@
+import { describe } from './valley-bsp.mjs'
 import * as T from 'three'
 import { linkedGeometry } from './architecture.mjs'
 import { byKey } from './layout.mjs'
@@ -7,6 +8,11 @@ import { byKey } from './layout.mjs'
 export function gaugeStation(scene, plan) {
   const { x, z, span, side, key, grade } = plan.gauge
   const group = new T.Group()
+  group.userData.origin = {
+    title: 'Flow gauge',
+    source: 'Generated',
+    detail: 'Landings, measuring frame and signal strips',
+  }
   group.position.set(x, 0, z)
   scene.add(group)
   const steel = new T.MeshStandardMaterial({ color: 0x70858d, metalness: 0.18, roughness: 0.7 })
@@ -50,6 +56,11 @@ export function gaugeStation(scene, plan) {
   }
   // The independent narrow walkway is also usable in a standalone file.
   const fallback = new T.Group()
+  fallback.userData.origin = {
+    title: 'Gauge walkway',
+    source: 'Generated',
+    detail: 'No matching deck linked or links disabled',
+  }
   group.add(fallback)
   const deckSteps = Math.ceil(2 * span)
   for (let i = 0; i < deckSteps; i++) {
@@ -94,6 +105,7 @@ export function gaugeStation(scene, plan) {
       fallback.visible = !doc
       if (!doc) return true
       source = linkedGeometry(doc, byKey.get(key))
+      source.userData.origin = describe(key)
       source.children[0].visible = false
       source.scale.setScalar(3.048)
       source.rotation.y = (-side * Math.PI) / 2

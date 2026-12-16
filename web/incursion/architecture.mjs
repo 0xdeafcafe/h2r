@@ -59,6 +59,8 @@ export function linkedGeometry(doc, p, seals = []) {
   const positions = new Map(doc.verts.map((v) => [v.id, v.position]))
   const vertices = [],
     colors = [],
+    faceIds = [],
+    materialIds = [],
     ids = new Set()
   const tone = new T.Color(tones[game(p) - 1])
   for (const face of doc.faces) {
@@ -78,6 +80,8 @@ export function linkedGeometry(doc, p, seals = []) {
       .lerp(tone, 0.43)
       .multiplyScalar([0.85, 0.54, 0.73, 1, 0.41, 0.69][face.material % 6] ?? 0.75)
     for (let i = 2; i < points.length; i++) {
+      faceIds.push(face.id)
+      materialIds.push(face.material)
       for (const [x, y, z] of [points[0], points[i - 1], points[i]]) {
         vertices.push(x, z, -y)
         colors.push(color.r, color.g, color.b)
@@ -116,6 +120,8 @@ export function linkedGeometry(doc, p, seals = []) {
       polygonOffsetUnits: 1,
     }),
   )
+  mesh.userData.sourceFaces = faceIds
+  mesh.userData.materialSlots = materialIds
   mesh.castShadow = true
   mesh.receiveShadow = true
   mesh.add(

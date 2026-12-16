@@ -9,8 +9,7 @@ Switch: none.
 
 On a **separately paired game**, [Studio's neural API](incursion-neural.md) defaults to traversal without actors. Request `population: "native"` for native squads on a prepared host. The [Rush pilot](#incursion-pilot) uses opposing bots. [Falls Road](#falls-road) tests a fixed route without combat.
 
-In [Firefight](#start-a-run), the Director reads the game once a second
-and compares the pace with a room plan. The game's script runs the waves.
+In [Firefight](#start-a-run), the Director reads the game once a second and compares the pace with a room plan. The game's script runs the waves.
 Studio sends any adjustments through `firefight.command`. Only runs with
 `source: "rush"` use the owner's Rush login.
 
@@ -65,6 +64,7 @@ Use `director.incursion` on the ordinary Studio socket. Only the owner may start
 | `check` | Build the canyon and default continuation offline. Returns `{canyon, fallback, plan, max_destinations, neural}` with features for the fallback. With `all: true`, check 48 fixed designs in each of four slots, including joins and capacity, then train the [environment scorer](incursion-scorer.md). Returns `{sweep, neural}`. |
 | `compose` | On the owner socket, supply an unsigned 32-bit `seed` and `signals` for a [checked route](incursion-neural.md) offline. |
 | `geometry` | Solve one place offline. Pass integer `index` 0 for the opening or 1–4 for a destination. Returns `{report, patches, instances}`. Pass the opening design from `compose` to replay it, or omit it for the fixed canyon. Destinations also return `neural` and accept optional `design` and `model` objects. |
+| `survey` | On the owner socket, compare a [valley survey](incursion-valley.md) with a solved destination and optionally build local pathfinding from its floor cells. No pairing or publication. |
 | `start` | `source: "neural"` requires an unsigned 32-bit `seed`, defaults to traversal and refuses `traversal: false` or `observe_only: true`. For native actors supply `population: "native"`, omit `traversal` and check `incursion.status.native_ready`. For `rush` and `scripted`, omit `seed` and `population`. These default to the opposing bot pilot and accept either `traversal: true` or `observe_only: true`. |
 | `status` (default) | Returns `state` and, for a run, `mode` (`native`, `traversal`, `opposing_bot_pilot` or `observe_only`), `native`, `traversal`, `run`, `source`, `trace` and any session, latest observation or errors. States are `idle`, `starting`, `observing`, `playing`, `stopping`, `stopped`, `failed` and `completed`. |
 | `stop` | Requests shutdown and reports the current state. Check `status` until `stopping` ends. Unconfirmed native retirement returns `failed` with the encounter index and original commit in `error`. |
@@ -357,7 +357,7 @@ The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `dire
 
 | Method | Owner only | Answers |
 |---|---|---|
-| `director.incursion` | compose, geometry, start and stop | Compose a route, solve geometry, check, start, inspect or stop [adaptive Incursion](#incursion-api). |
+| `director.incursion` | compose, geometry, survey, start and stop | Compose a route, solve geometry, survey a valley, check, start, inspect or stop [adaptive Incursion](#incursion-api). |
 | `director.incursion.obs` | no | Latest observation for the specified run. |
 | `director.incursion.act` | owner or match session | Queue a plan, redirect or wait against an observation. |
 | `director.expedition` | start and stop | Check, start, inspect or stop the solo [Falls Road](#falls-road) run on Incursion. Omit `action` for status. |

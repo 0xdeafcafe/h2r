@@ -1128,3 +1128,20 @@ body:has(#valley:not([hidden])) {height:100dvh;overflow:hidden}
  nav,header {gap:2px}
  #location {max-width:calc(100% - 146px)}
 }
+
+#structures,#environment {display:flex;align-items:center;width:100%;margin-top:7px;justify-content:space-between;font-size:12px}
+#deckSource {margin:0;color:var(--mint)}
+#environment button {font-size:12px}
+#scenery:not([data-linked="0"])[data-linked]::after {content:" · " attr(data-linked);color:var(--mint)}
+#inspect[aria-pressed=true] {color:var(--mint);background:#173536}
+#structureDialog {width:min(536px,94vw);padding:19px 22px}
+#structureDialog p {line-height:1.45;font-size:13px;color:var(--muted);margin:10px 0}
+#structureDialog label {margin:0;display:flex;align-items:center;gap:8px}
+#structureDialog .row {gap:12px;border-top:1px solid var(--line);padding:8px 0}
+#installations small {display:block;font:12px/1.5 system-ui;color:var(--muted);margin-top:3px}
+#installations .linked small {color:var(--mint)}
+#installations button {font-size:12px;flex-shrink:0}
+@media (max-height:820px) {#survey label {margin-top:7px} #survey .generate {margin-top:12px} #circuit {margin-top:12px;padding-top:10px} #survey {padding-top:10px;padding-bottom:10px} #survey button {min-height:28px}}
+@media (max-width:980px) {#worldShot {display:none}}
+@media (max-width:530px) {header .logo {display:none} #worldNav button,#destinations button {padding:0 4px;font-size:11px} #worldNav,header {gap:3px}}
+@media (max-width:380px) {#worldNav button,#destinations button {padding:0 3px;font-size:10px} header {padding:0 3px}}

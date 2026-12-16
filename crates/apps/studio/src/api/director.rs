@@ -68,9 +68,9 @@ pub struct DirectorApi;
 const METHODS: &[MethodDef] = &[
     def(
         m::DIRECTOR_INCURSION,
-        "Adaptive Incursion. Status is the default. Check builds offline. With all=true, rank the fixed designs in each slot using optional preferences and return neural.model and metrics. Compose offline with a seed and 1–4 signal rows (high-road share by travel along either fork road, moving vehicle share, foot exploration, yard interest, lookout or deck interest, revisits). Replay each layout with geometry using index and plan.design. The counts field gives cumulative patches and instances for compose and the latest host receipt during play. Live journey_counts includes the canyon and all gates. Geometry returns wire arrays for the canyon (0) or destinations (1–4, optional design and scorer model). Optional section sets shoulder projection, skylight position and aperture width for shaped nonterminal tunnels. Owner start requires a paired game. Source neural requires a seed. It defaults to traversal. Set population to native and omit traversal to request local native crews on a prepared host. Neither neural mode runs a Rush session. Rush (Codex) and scripted (fixture) default to the opposing bot pilot and also accept traversal or observe_only. Only the owner may stop.",
-        r#"{"action?":"status|check|compose|geometry|start|stop","all?":"boolean","preferences?":"[{id,feature,target,weight}]","model?":"neural.model","index?":"integer","design?":"{kind?,side?,approach?,scale?,exit?,environment?:gorge|island|ridge,shape?:[u8;8],section?:[u8;3]}","source?":"rush|scripted|neural","seed?":"u32","signals?":"1–4 rows of 6 numbers in [0,1]","population?":"native","observe_only?":"boolean","traversal?":"boolean"}"#,
-        r#"{"state?":"idle|starting|observing|playing|stopping|stopped|failed|completed","run?":"string","trace?":"path","source?":"rush|scripted|neural","seed?":"u32","journey?":"[{index,signals,plan,report,policy,attempt,rejections,seam_checked}]","counts?":"{patches,instances} offline or host receipt live","journey_counts?":"{patches,instances}","mode?":"observe_only|traversal|native|opposing_bot_pilot","native?":"boolean","traversal?":"boolean","session?":"string","error?":"string","brain_error?":"string","canyon?":"report","fallback?":"report","plan?":"proposal","max_destinations?":"integer","sweep?":"report","neural?":"object","report?":"object","patches?":"array","instances?":"array","encounter?":"object|null"}"#,
+        "Adaptive Incursion. Status is the default. Check builds offline. Survey projects web valley sites and routes onto a checked north gorge without publishing. Optional walk_cells generate a separate local floor connectivity report. With all=true, rank the fixed designs in each slot using optional preferences and return neural.model and metrics. Compose offline with a seed and 1–4 signal rows (high-road share by travel along either fork road, moving vehicle share, foot exploration, yard interest, lookout or deck interest, revisits). Replay each layout with geometry using index and plan.design. The counts field gives cumulative patches and instances for compose and the latest host receipt during play. Live journey_counts includes the canyon and all gates. Geometry returns wire arrays for the canyon (0) or destinations (1–4, optional design and scorer model). Optional section sets shoulder projection, skylight position and aperture width for shaped nonterminal tunnels. Owner start requires a paired game. Source neural requires a seed. It defaults to traversal. Set population to native and omit traversal to request local native crews on a prepared host. Neither neural mode runs a Rush session. Rush (Codex) and scripted (fixture) default to the opposing bot pilot and also accept traversal or observe_only. Only the owner may stop.",
+        r#"{"action?":"status|check|compose|geometry|survey|start|stop","survey?":"{format:incursion.valley/1,seed:u32,places:[{id,at};7],routes:[{to,points};6],walk_cells?:[[x,z,h00,h10,h11,h01]]}","all?":"boolean","preferences?":"[{id,feature,target,weight}]","model?":"neural.model","index?":"integer","design?":"{kind?,side?,approach?,scale?,exit?,environment?:gorge|island|ridge,shape?:[u8;8],section?:[u8;3]}","source?":"rush|scripted|neural","seed?":"u32","signals?":"1–4 rows of 6 numbers in [0,1]","population?":"native","observe_only?":"boolean","traversal?":"boolean"}"#,
+        r#"{"state?":"idle|starting|observing|playing|stopping|stopped|failed|completed","run?":"string","trace?":"path","source?":"rush|scripted|neural","seed?":"u32","scope?":"offline","index?":"integer","walk_mesh?":"{status,cells,quads,sectors?,links?,components?,supported_sites?,sites?,error?}","summary?":"{supported_sites,connected_sites,walkable_routes}","projection?":"object","sites?":"array","routes?":"array","base?":"object","limits?":"string","status?":"samples_match|conflicts","journey?":"[{index,signals,plan,report,policy,attempt,rejections,seam_checked}]","counts?":"{patches,instances} offline or host receipt live","journey_counts?":"{patches,instances}","mode?":"observe_only|traversal|native|opposing_bot_pilot","native?":"boolean","traversal?":"boolean","session?":"string","error?":"string","brain_error?":"string","canyon?":"report","fallback?":"report","plan?":"proposal","max_destinations?":"integer","sweep?":"report","neural?":"object","report?":"object","patches?":"array","instances?":"array","encounter?":"object|null"}"#,
         r#"{"action":"status"}"#,
     ),
     def(
@@ -260,6 +260,7 @@ impl Provider for DirectorApi {
 fn incursion(app: &mut App, p: &Value) -> Reply {
     use crate::director::live;
     let fields: &[&str] = match p["action"].as_str() {
+        Some("survey") => &["index", "survey"],
         Some("geometry") => &["index", "design", "model"],
         Some("check") => &["all", "preferences"],
         Some("compose") => &["seed", "signals"],
@@ -277,6 +278,7 @@ fn incursion(app: &mut App, p: &Value) -> Reply {
         Some(a) if a == "status" => return Ok(app.incursion.status()),
         Some(a) if a == "stop" => return Ok(app.incursion.stop()),
         Some(a) if a == "compose" => return live::compose(p).map_err(invalid),
+        Some(a) if a == "survey" => return live::survey(p).map_err(invalid),
         Some(a) if a == "check" => {
             let training = if opt_flag(p, "all")? {
                 Some(live::Preferences::parse(p.get("preferences")).map_err(invalid)?)
@@ -297,7 +299,7 @@ fn incursion(app: &mut App, p: &Value) -> Reply {
         Some(a) if a == "start" => {}
         _ => {
             return Err(invalid(
-                "action must be status, check, compose, geometry, start or stop",
+                "action must be status, check, compose, geometry, survey, start or stop",
             ));
         }
     }
@@ -1251,6 +1253,76 @@ mod tests {
         }
         assert!(app.director.account().is_none());
         assert!(!app.incursion.running());
+    }
+
+    fn valley_request() -> Value {
+        json!({"action":"survey","survey":{
+            "format":"incursion.valley/1","seed":42,
+            "places":[
+                {"id":"intake", "at":[-20,7,0]},
+                {"id":"relay", "at":[20,7,0]},
+                {"id":"gauge", "at":[0,5,120]},
+                {"id":"reserve", "at":[-20,7,3.048]},
+                {"id":"uplink", "at":[60,10,90]},
+                {"id":"vault", "at":[60,9,30]},
+                {"id":"ruin", "at":[-60,7,90]}
+            ],
+            "routes":[
+                {"to":"gauge", "points":[[0,7,0],[-20,7,0],[-20,7,90],[0,5,120]]},
+                {"to":"gauge", "points":[[0,7,0],[20,7,30],[20,7,90],[0,5,120]]},
+                {"to":"reserve", "points":[[-20,7,0],[-20,7,3.048]]},
+                {"to":"uplink", "points":[[20,7,90],[60,10,90]]},
+                {"to":"vault", "points":[[20,7,30],[60,9,30]]},
+                {"to":"ruin", "points":[[-20,7,90],[-60,7,90]]}
+            ],
+            "walk_cells":[[-20,0,7,7,7,7]]
+        }})
+    }
+
+    #[test]
+    fn incursion_survey_measures_reference_and_local_floors_offline() {
+        let mut app = App::new();
+        let reply = incursion(&mut app, &valley_request()).unwrap();
+        assert_eq!(reply["scope"], "offline");
+        assert_eq!(reply["index"], 1);
+        assert_eq!(reply["status"], "conflicts");
+        assert_eq!(reply["sites"][0]["world"], reply["base"]["native_corridor"]["start"]);
+        assert!(reply["sites"][0]["walk_blocker"].is_null());
+        assert!(reply["sites"][0]["native_blocker"].is_null());
+        assert!(reply["sites"][1]["native_blocker"].is_string());
+        assert_eq!(reply["sites"][3]["world"], json!([320.,48.,-4.]));
+        assert!(reply["routes"][2]["walk_blocker"].is_null());
+        assert_eq!(reply["routes"][2]["max_walk_grade_deg"], 0.);
+        assert_eq!(reply["counts"]["patches"], 96);
+        assert_eq!(reply["walk_mesh"]["status"], "missing_sites");
+        assert_eq!(reply["walk_mesh"]["supported_sites"], 1);
+        assert_eq!(app.incursion.status()["state"], "idle");
+    }
+
+    #[test]
+    fn incursion_survey_rejects_malformed_input_before_solving() {
+        let mut app = App::new();
+        for (path, value) in [
+            ("/survey/format", json!("incursion.valley/2")),
+            ("/survey/seed", json!(-1)),
+            ("/survey/places/0/id", json!("relay")),
+            ("/survey/places/1/at/0", json!(-20)),
+            ("/survey/routes/1/to", json!("alien")),
+            ("/survey/routes/2/points/0/0", json!(10)),
+            ("/survey/routes/3/points/1/1", json!(251)),
+            ("/survey/routes/3/points", json!(vec![[1,2,3];257])),
+            ("/survey/walk_cells", json!([])),
+            ("/survey/walk_cells/0", json!([0,1,2])),
+        ] {
+            let mut p = valley_request();
+            *p.pointer_mut(path).unwrap() = value;
+            assert_eq!(incursion(&mut app, &p).unwrap_err().code, code::INVALID_PARAMS, "{path}");
+        }
+        for (field, value) in [("index", json!(0)), ("design", json!({}))] {
+            let mut p = valley_request();
+            p[field] = value;
+            assert_eq!(incursion(&mut app, &p).unwrap_err().code, code::INVALID_PARAMS);
+        }
     }
 
     #[test]

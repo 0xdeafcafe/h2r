@@ -1,3 +1,8 @@
+import { createInspector } from './inspect.mjs'
+import { createScenery } from './scenery.mjs'
+import { buildLinked, disposeWorld } from './field-models.mjs'
+import { sourceKeys } from './valley-bsp.mjs'
+import { structureList } from './survey.mjs'
 import { createAtlas } from './atlas.mjs'
 import { buildSites } from './sites.mjs'
 import { localTask } from './network.mjs'
@@ -81,6 +86,7 @@ function explorer(getDocument) {
   const render = () => {
     if (!active || !tex) return
     dirty = false
+    if (tex.stream.update(camera.position)) renderer.shadowMap.needsUpdate = true
     tex.tick(elapsed)
     tex.reflect(renderer, scene, camera)
     renderer.render(scene, camera)
@@ -121,17 +127,62 @@ function explorer(getDocument) {
   }
   $('map').onclick = map
   const materials = surfaces(invalidate)
-  let attachDeck
+  const resetInspector = createInspector({ canvas, camera, scene, active: () => active })
+  const scenery = createScenery(() => buildWorld(false))
+  const listSites = structureList((id) => choose('walk', id), refreshSource)
+  let attachDeck,
+    structures,
+    baseObstacles,
+    docs = new Map(),
+    request = 0
   async function refreshSource() {
-    const current = plan
-    const doc = await getDocument(current.gauge.key)
-    if (current !== plan || !attachDeck.attach(doc)) return
-    materials.metal(terrain)
-    $('deckSource').textContent = doc
-      ? 'Gauge · Infinity ' + (plan.gauge.long ? '09' : '07') + ' linked'
-      : 'Gauge · Generated walkway'
+    const token = ++request,
+      current = plan
+    const pairs = $('useLinked').checked
+      ? await Promise.all(sourceKeys(current).map(async (key) => [key, await getDocument(key)]))
+      : []
+    if (token !== request || plan !== current) return
+    const loaded = new Map(pairs.filter(([, doc]) => doc))
+    if (loaded.size === docs.size && [...loaded].every(([key, doc]) => docs.get(key) === doc)) return
+    docs = loaded
+    buildStructures()
+  }
+  function buildStructures() {
+    resetInspector()
+    if (structures) {
+      terrain.remove(structures)
+      disposeWorld(structures)
+    }
+    structures = new T.Group()
+    structures.userData.origin = {
+      title: 'Spillway',
+      source: 'Generated',
+      detail: 'Deck, galleries, supports, machinery and circuits',
+    }
+    terrain.add(structures)
+    plan.obstacles = baseObstacles.slice()
+    const linked = buildLinked(structures, plan, docs)
+    updatePower = buildStation(structures, plan, linked)
+    attachDeck = gaugeStation(structures, plan)
+    if (docs.has(plan.gauge.key)) {
+      attachDeck.attach(docs.get(plan.gauge.key))
+      linked.set('gauge', [{ key: plan.gauge.key }])
+    }
+    changeSite = buildSites(structures, plan, tex.rock, linked)
+    materials.metal(structures)
+    updatePower(progress)
+    attachDeck.power(progress === 2)
+    for (const id of completed) changeSite(id)
+    player = walker(plan)
+    if (mode === 'walk' && !player.valid(camera.position.x, camera.position.z)) {
+      const near = plan.places.find(
+        (p) => Math.hypot(camera.position.x - p.x, camera.position.z - p.z) < 22,
+      )
+      choose('walk', near?.id ?? 'intake')
+    }
+    listSites(plan, linked)
     renderer.shadowMap.needsUpdate = true
-    render()
+    invalidate()
   }
   orbit.addEventListener('change', invalidate)
   let width, height
@@ -213,11 +264,11 @@ function explorer(getDocument) {
         pos.z += Math.min(126, (71 * host.clientHeight) / host.clientWidth - 50)
       orbit.update()
     } else if (place) {
-      const u = place.x - place.side * (place.id === 'uplink' ? 21 : 19)
+      const u = place.x - place.side * (place.id === 'uplink' ? 18 : 19)
       pos.set(u, plan.floor(u, place.z) + 1.72, place.z)
       camera.lookAt(
         place.x + place.side * 2,
-        place.y + (place.id === 'vault' ? 3.5 : place.id === 'uplink' ? 7 : 4.7),
+        place.y + (place.id === 'vault' ? 3.5 : place.id === 'uplink' ? 5.2 : 4.7),
         place.z,
       )
     } else if (sight === 'gauge') {
@@ -271,31 +322,12 @@ function explorer(getDocument) {
   function regenerate() {
     const seed = $('terrainSeed').valueAsNumber
     if (!$('terrainForm').reportValidity()) return
-    if (terrain) {
-      scene.remove(terrain)
-      terrain.traverse((o) => {
-        o.geometry?.dispose()
-        o.material?.dispose()
-        if (o.isInstancedMesh) o.dispose()
-      })
-      tex.dispose()
-    }
     plan = valleyPlan({ seed, relief: +$('relief').value, forest: +$('forest').value })
-    terrain = new T.Group()
-    scene.add(terrain)
-    tex = landscape(terrain, plan, materials)
-    updatePower = buildStation(terrain, plan)
-    attachDeck = gaugeStation(terrain, plan)
-    changeSite = buildSites(terrain, plan, tex.rock)
-    player = walker(plan)
     noticeSite = ''
     completed.clear()
-    materials.metal(terrain)
-    $('deckSource').textContent = 'Gauge · Generated walkway'
-    if (active) refreshSource()
     progress = 0
-    updatePower(0)
-    renderer.shadowMap.needsUpdate = true
+    buildWorld(true)
+    if (active) refreshSource()
     $('crossing').textContent =
       plan.site.span * 2 +
       (plan.site.truss ? ' m truss' : ' m span') +
@@ -303,6 +335,26 @@ function explorer(getDocument) {
       Math.round(plan.rise) +
       ' m falls'
     choose('orbit', 'overview')
+  }
+  function buildWorld(reset) {
+    if (terrain) {
+      scene.remove(terrain)
+      disposeWorld(terrain, tex.stream.release())
+      tex.dispose()
+    }
+    structures = null
+    plan.obstacles = []
+    terrain = new T.Group()
+    terrain.userData.origin = {
+      title: 'Ground cover',
+      source: 'Generated',
+      detail: 'Vegetation and atmospheric detail',
+    }
+    scene.add(terrain)
+    tex = landscape(terrain, plan, materials, scenery)
+    baseObstacles = plan.obstacles
+    if (reset) mode = undefined
+    buildStructures()
   }
   for (const b of all('[data-camera]')) b.onclick = () => choose(b.dataset.camera)
   for (const b of all('[data-sight]'))
@@ -473,6 +525,7 @@ function explorer(getDocument) {
   return {
     display(on) {
       active = on
+      if (!on) resetInspector()
       keys.clear()
       if (on) {
         resize()

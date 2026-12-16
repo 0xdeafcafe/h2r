@@ -24,6 +24,7 @@ use std::{
 };
 
 pub(crate) use place::neural::Preferences;
+pub(crate) use place::survey;
 
 pub(crate) fn compose(p: &Value) -> Result<Value, String> {
     creative::compose(p)

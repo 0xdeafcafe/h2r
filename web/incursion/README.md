@@ -40,12 +40,9 @@ outer bank carries the relay. Spans of 38 metres or more get extra bracing.
 and instanced vegetation. Moisture changes the vegetation and ground cover
 with distance from the river, spray and the shelter of the downstream valley.
 
-`station.mjs` builds the galleries, deck and two power circuits. Both circuits
-power the downstream gauge lights. `gauge.mjs` fits generated landings and
-instruments to a span chosen for the river reach. The gauge uses Infinity
-section 07 or 09 when its matching Studio document is linked. The source line
-under **Materials** identifies the active deck. Without that document the
-gauge uses a generated walkway. **Clear linked files** restores that walkway.
+`station.mjs` builds the crossing and two power circuits. Both circuits
+power the downstream gauge lights. `gauge.mjs` fits landings and instruments
+to a span chosen for the river reach.
 
 Start the turbines at the **Intake** and link the **Relay** across the deck.
 Read the **Flow gauge** at midspan and transmit from the **Ridge uplink**.
@@ -61,6 +58,40 @@ and animates the falls, ripples and foam. `walker.mjs` integrates acceleration,
 gravity and jumps and checks simplified footprints for galleries, trees, large
 rocks, instruments and the cave roof. Collision shapes approximate the visible
 surfaces. These are local exploration tasks with no live AI encounters.
+
+## Inspect structures and scenery
+
+Open **Structures** to see which sites use [linked documents](#link-a-facility).
+Select **Visit** beside a site. Enable **Inspect** and click a surface to see
+its source. Linked faces include the BSP face number and material index.
+Toggle **Use linked BSPs** to compare the same seed with generated structures.
+
+With the full collection, seven sections occupy five sites. Each section uses
+3.048 metres per world unit. `valley-bsp.mjs` fits the same junction from
+The Silent Cartographer to both ends of the crossing. It uses the lab's
+doorway matching to join two Death Island passages at the reserve and two
+Danger Canyon passages at the uplink. The gauge uses Infinity section 07 or
+09 as a deck. Missing assemblies use generated geometry. Supports, lights,
+consoles and both discovery sites are generated. Walk uses horizontal slices
+of linked walls and simplified floor heights.
+
+**Scenery** accepts a separate static, Y-up GLB for conifers and boulders.
+Embed the buffers and textures in each file. Choose lightweight meshes for
+repeated instances. Trees follow the forest height distribution. Rocks fit
+the existing footprint. Models stay in this tab across seeds. Clear either
+slot to restore its procedural model. `stream.mjs` allocates nearby scenery
+instance buffers and releases distant ones. The terrain, placements and site
+state stay resident.
+
+## Check walking routes
+
+**Map → Walk grid** highlights one-metre cells reachable from the crossing
+through shared edges. `walk-grid.mjs` samples grades and player clearance in
+a strip along each path. **Structures → Save survey** exports site locations,
+routes and these cells for the [Studio Director](../../docs/apps/studio/incursion-valley.md).
+The survey excludes source meshes and textures. Studio checks local floor
+connectivity separately from how the sites fit its existing gorge. Both checks
+run offline and leave the running game untouched.
 
 ## Link valley materials
 

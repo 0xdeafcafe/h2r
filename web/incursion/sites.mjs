@@ -4,7 +4,7 @@ import { sequence } from './valley-plan.mjs'
 
 // Local X runs up the service aisle, away from the river. Build each
 // footprint once for both the geometry and the walking collision index.
-export function buildSites(scene, plan, rock) {
+export function buildSites(scene, plan, rock, linked = new Map()) {
   const devices = new Map()
   const standard = (color, roughness = 0.74) => new T.MeshStandardMaterial({ color, roughness })
   const hull = standard(0x758790),
@@ -19,6 +19,7 @@ export function buildSites(scene, plan, rock) {
     let needle
     const rng = sequence(plan.seed + Math.round(x * 157))
     const root = new T.Group()
+    root.userData.origin = { title: b.name, source: 'Generated', detail: b.description }
     root.position.set(x, y, z)
     root.rotation.y = side < 0 ? Math.PI : 0
     scene.add(root)
@@ -175,38 +176,45 @@ export function buildSites(scene, plan, rock) {
         15,
         hull,
       )
-      for (const s of [-1, 1]) box(0, 0.1, s * 2.1, 18, 0.06, 0.15, lit)
+      for (const s of [-1, 1]) box(0, linked.has(id) ? 0.17 : 0.1, s * 1.32, 18, 0.045, 0.085, lit)
       if (id === 'reserve') {
-        for (const s of [-1, 1]) {
-          for (const u of [-8, 8]) {
-            folded(
-              [
-                [u - 1, -1],
-                [u + 1, -1],
-                [u + 0.7, 5],
-                [u - 0.2, 6],
-                [u - 1, 5.6],
-              ],
-              s * 5.8,
-              1.7,
-              hull,
-            )
-            block(u, s * 5.8, 2, 1.9, 6)
-            box(u - 0.99, 2.7, s * 5.8, 0.08, 4.7, 0.32, lit)
+        if (!linked.has(id)) {
+          for (const s of [-1, 1]) {
+            for (const u of [-8, 8]) {
+              folded(
+                [
+                  [u - 1, -1],
+                  [u + 1, -1],
+                  [u + 0.7, 5],
+                  [u - 0.2, 6],
+                  [u - 1, 5.6],
+                ],
+                s * 5.8,
+                1.7,
+                hull,
+              )
+              block(u, s * 5.8, 2, 1.9, 6)
+              box(u - 0.99, 2.7, s * 5.8, 0.08, 4.7, 0.32, lit)
+            }
+            box(0, 5.55, s * 5.8, 16, 0.7, 1.66, frame)
           }
-          box(0, 5.55, s * 5.8, 16, 0.7, 1.66, frame)
+          for (const u of [-8, 8]) {
+            box(u, 5.84, 0, 1.98, 0.61, 12.9, edge)
+            box(u, 5.47, 0, 1.25, 0.1, 7, lit)
+          }
+          if (layout.covered) {
+            for (const s of [-1, 1]) box(0, 6.21, s * 3.93, 17.42, 0.4, 5.3, hull)
+            for (let i = -6; i <= 6; i += 3) box(i, 6.08, 0, 0.7, 0.25, 3, frame)
+          }
         }
-        for (const u of [-8, 8]) {
-          box(u, 5.84, 0, 1.98, 0.61, 12.9, edge)
-          box(u, 5.47, 0, 1.25, 0.1, 7, lit)
-        }
-        if (layout.covered) {
-          for (const s of [-1, 1]) box(0, 6.21, s * 3.93, 17.42, 0.4, 5.3, hull)
-          for (let i = -6; i <= 6; i += 3) box(i, 6.08, 0, 0.7, 0.25, 3, frame)
-        }
+        if (linked.has(id))
+          for (const s of [-1, 1]) {
+            box(0, 0.35, s * 6.02, 16, 0.55, 2.95, frame)
+            box(0, 0.6, s * 6.02, 15.85, 0.12, 3, edge)
+          }
         for (const { offset, side: s } of layout.bays) {
           for (const sign of [-1, 1]) {
-            const v = sign * 4.85
+            const v = sign * (linked.has(id) ? 6.08 : 4.85)
             const h = sign === s ? 4.7 : 3.26
             upright(offset, v, 1.35, h, frame)
             for (let i = 0; i < 4; i++) {
@@ -248,7 +256,8 @@ export function buildSites(scene, plan, rock) {
           block(-5, s * 5.7, 9, 1.8, 1.5)
           block(3, s * 5.7, 7, 1.8, 6)
           box(-7, 1.02, s * 5.7, 4, 0.09, 1.86, lit)
-          const h = 9 + layout.bays.length * (s === layout.mirror ? 3 : 1.75)
+          const lateral = s * (linked.has(id) ? 6.05 : 4.5)
+          const h = (linked.has(id) ? 13 : 9) + layout.bays.length * (s === layout.mirror ? 3 : 1.75)
           folded(
             [
               [4.3, 0],
@@ -258,11 +267,11 @@ export function buildSites(scene, plan, rock) {
               [5, h - 3],
               [5.3, 7],
             ],
-            s * 4.5,
+            lateral,
             2.2,
             hull,
           )
-          block(6.45, s * 4.5, 4.2, 2.3, h)
+          block(6.45, lateral, 4.2, 2.3, h)
           folded(
             [
               [5, 7],
@@ -270,17 +279,38 @@ export function buildSites(scene, plan, rock) {
               [7.28, h],
               [6, 7],
             ],
-            s * 4.5,
+            lateral,
             2.35,
             frame,
           )
           for (const bay of layout.bays) {
             const t = h * 0.62 + bay.offset * 0.74
-            box(6.7, t, s * 4.5, 2.5, 0.19, 2.43, lit)
+            box(6.7, t, lateral, 2.5, 0.19, 2.43, lit)
           }
         }
-        arc(6.1, 5.1, 0.42, 0.0, Math.PI, edge)
-        arc(6.1, 4.54, 0.12, 0, Math.PI, lit)
+        if (linked.has(id)) {
+          for (const s of [-1, 1]) {
+            folded(
+              [
+                [-9.55, 0.1],
+                [-9.55, 3.8],
+                [-8.75, 4.7],
+                [-7.95, 2],
+                [-7.95, 0.1],
+              ],
+              s * 3.89,
+              1.08,
+              edge,
+            )
+            block(-8.75, s * 3.89, 1.6, 1.08, 4.7)
+            box(-9.62, 1.98, s * 3.89, 0.08, 3.4, 0.15, lit)
+          }
+          arc(6.1, 6.05, 0.42, 0, Math.PI, edge)
+          arc(6.1, 5.58, 0.12, 0, Math.PI, lit)
+        } else {
+          arc(6.1, 5.1, 0.42, 0.0, Math.PI, edge)
+          arc(6.1, 4.54, 0.12, 0, Math.PI, lit)
+        }
       }
     }
     // The interaction face looks down the aisle. Keep the centreline clear.

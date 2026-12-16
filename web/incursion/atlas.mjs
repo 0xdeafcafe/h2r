@@ -1,3 +1,4 @@
+import { walkGrid } from './walk-grid.mjs'
 import { clamp, extent, mix } from './valley-plan.mjs'
 
 const width = 2 * extent
@@ -68,6 +69,8 @@ const styles = `
 #atlas .at-tools button {background:#0b1723e6;min-height:31px;padding:0 10px;border-color:#94afbe50}
 #atlas .at-tools button:disabled {opacity:.68}
 #atlas .at-tools button:hover {color:var(--mint)}
+#atlas .at-tools button[aria-pressed=true]{color:var(--mint);border-color:var(--mint)}
+#atlas .at-floor{color:var(--mint);font-size:12px;line-height:1.6}
 #atlas .at-key {padding:10px 14px;flex-wrap:wrap;font-size:11px;gap:13px;color:#c5d6e0}
 #atlas .at-key span {display:flex;align-items:center;gap:6px}
 #atlas .at-key i {width:17px;border-top:2px solid ${mint}}
@@ -118,13 +121,13 @@ export function createAtlas(visit) {
       <button class="at-close" aria-label="Close map" autofocus>×</button></div>
     <div class="at-layout"><div>
       <div class="at-frame"><canvas aria-label="North is up. Choose a site on the map or in the sites list."></canvas>
-      <div class="at-tools"><button aria-label="Zoom out">−</button><button aria-label="Zoom in">+</button><button>Fit</button></div></div>
+      <div class="at-tools"><button aria-label="Zoom out">−</button><button aria-label="Zoom in">+</button><button>Fit</button><button aria-pressed="false" id="walkLayer">Walk grid</button></div></div>
       <div class="at-key"><span><i></i>Network</span><span><i></i>Optional</span><span><i></i>Camera</span><span>10 m contours</span></div>
     </div>
     <div class="at-info"><div class="at-stack">
       <div class="at-kicker">SITES</div><div class="at-list"></div>
       <div class="at-readout" aria-live="polite">
-        <span class="at-kicker"></span><h2></h2><span class="at-stat"></span><p></p>
+        <span class="at-kicker"></span><h2></h2><span class="at-stat"></span><p></p><div class="at-floor" hidden></div>
         <div class="at-kicker at-linked">CONNECTED TO</div><div class="at-switches"></div>
       </div>
       <button data-visit></button>
@@ -136,6 +139,25 @@ export function createAtlas(visit) {
   const [out, into, fit] = dialog.querySelectorAll('.at-tools button')
   const action = find('[data-visit]')
   let plan, camera, progress, completed, selected, tile, drag, cursor
+  let grid
+  const gridToggle = find('#walkLayer')
+  const floorInfo = find('.at-floor')
+  function gridDetails() {
+    floorInfo.hidden = !grid
+    if (grid)
+      floorInfo.textContent =
+        grid.walk_cells.length +
+        ' m² from the bridge · ' +
+        (grid.missed.includes(selected.id)
+          ? 'No connected floor at this site'
+          : 'Connected to this site')
+  }
+  gridToggle.onclick = () => {
+    grid = grid ? null : walkGrid(plan)
+    gridToggle.setAttribute('aria-pressed', String(!!grid))
+    gridDetails()
+    draw()
+  }
   let zoom = 1,
     cx = 0,
     cz = 0,
@@ -185,6 +207,7 @@ export function createAtlas(visit) {
     find('.at-linked').hidden = !links.childElementCount
     action.textContent = 'Visit ' + p.name
     action.dataset.visit = p.id
+    gridDetails()
     draw()
   }
 
@@ -215,17 +238,24 @@ export function createAtlas(visit) {
     ctx.stroke()
     ctx.lineJoin = 'round'
     ctx.lineCap = 'round'
-    for (const route of plan.routes) {
-      ctx.beginPath()
-      for (const pt of route.points) ctx.lineTo(X(pt.x), Z(pt.z))
-      ctx.setLineDash(route.optional ? [5, 5] : [])
-      ctx.strokeStyle = '#061725c4'
-      ctx.lineWidth = 4.5
-      ctx.stroke()
-      ctx.strokeStyle = color(route)
-      ctx.lineWidth = 2
-      ctx.stroke()
-    }
+    if (grid) {
+      ctx.fillStyle = '#06172570'
+      ctx.fillRect(0, 0, size, size)
+      ctx.fillStyle = mint
+      for (const [x, z] of grid.walk_cells)
+        ctx.fillRect(X(x), Z(z), scale * (scale >= 3 ? 0.88 : 1), scale * (scale >= 3 ? 0.88 : 1))
+    } else
+      for (const route of plan.routes) {
+        ctx.beginPath()
+        for (const pt of route.points) ctx.lineTo(X(pt.x), Z(pt.z))
+        ctx.setLineDash(route.optional ? [5, 5] : [])
+        ctx.strokeStyle = '#061725c4'
+        ctx.lineWidth = 4.5
+        ctx.stroke()
+        ctx.strokeStyle = color(route)
+        ctx.lineWidth = 2
+        ctx.stroke()
+      }
     ctx.setLineDash([])
     const { position, rotation } = camera
     const px = clamp(X(position.x), 10, size - 10),
@@ -421,6 +451,7 @@ export function createAtlas(visit) {
     open(next, view, phase, done) {
       if (plan !== next) tile = relief(next)
       plan = next
+      if (grid) grid = walkGrid(plan)
       camera = view
       progress = phase
       completed = done

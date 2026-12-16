@@ -1,3 +1,4 @@
+import { streamCells } from './stream.mjs'
 import * as T from 'three'
 import { riverMirror, riverLight, fallingWater } from './river.mjs'
 import { gridAxis as axis, meshHeight, clamp, mix, ramp, sequence } from './valley-plan.mjs'
@@ -136,7 +137,11 @@ function groundMesh(scene, p, stone) {
     )
     colors.setXYZ(i, c.r, c.g, c.b)
   }
-  mesh(scene, g, stone)
+  mesh(scene, g, stone).userData.origin = {
+    title: 'Valley terrain',
+    source: 'Generated height field',
+    detail: 'World-space grass, moss and stone layers',
+  }
 }
 function rockShape(rng) {
   const rings = [],
@@ -222,7 +227,7 @@ function pineShape(rng, spread) {
   }
   return geometry(points, colors)
 }
-function instances(scene, geo, material, list, shadows = true) {
+function instances(scene, geo, material, list, shadows = true, stream) {
   if (!list.length) {
     geo.dispose()
     return
@@ -236,22 +241,27 @@ function instances(scene, geo, material, list, shadows = true) {
     chunks.get(key).push(item)
   }
   for (const chunk of chunks.values()) {
-    const batch = new T.InstancedMesh(geo, material, chunk.length),
-      t = new T.Object3D()
-    chunk.forEach(([x, y, z, w, h, d, angle, c], i) => {
-      t.position.set(x, y, z)
-      t.rotation.y = angle
-      t.scale.set(w, h, d)
-      t.updateMatrix()
-      batch.setMatrixAt(i, t.matrix)
-      batch.setColorAt(i, c)
-    })
-    batch.castShadow = shadows
-    batch.receiveShadow = true
-    scene.add(batch)
+    const spawn = () => {
+      const batch = new T.InstancedMesh(geo, material, chunk.length),
+        t = new T.Object3D()
+      chunk.forEach(([x, y, z, w, h, d, angle, c], i) => {
+        t.position.set(x, y, z)
+        t.rotation.y = angle
+        t.scale.set(w, h, d)
+        t.updateMatrix()
+        batch.setMatrixAt(i, t.matrix)
+        batch.setColorAt(i, c)
+      })
+      batch.castShadow = shadows
+      batch.receiveShadow = true
+      return batch
+    }
+    const center = (i) => 80 * Math.floor(chunk[0][i] / 80) + 40
+    if (stream) stream.add(scene, center(0), center(2), shadows ? 385 : 185, geo, material, spawn)
+    else scene.add(spawn())
   }
 }
-function scatter(scene, p, stone) {
+function scatter(scene, p, stone, scenery, stream) {
   const { site, noise, ground, fallZ, rise, river, width } = p
   const rocks = [],
     trees = [],
@@ -304,7 +314,7 @@ function scatter(scene, p, stone) {
       h < -1.65 ||
       p.gaugeWeight(x, z) > 0.04 ||
       p.trail(x, z) < 3.1 ||
-      (Math.abs(z - p.gauge.z) < 6 && Math.abs(x - p.gauge.x) < p.gauge.span + 11) ||
+      (Math.abs(z - p.gauge.z) < 6 && Math.abs(x - p.gauge.x) < p.gauge.span + 21) ||
       p.gradeWeight(x, z) > 0.06 ||
       (Math.abs(x - site.x) < site.span + 16 && Math.abs(z - site.z) < 7)
     )
@@ -349,17 +359,35 @@ function scatter(scene, p, stone) {
       p.obstacles.push({ x, z, r: 0.78 * Math.min(w, d), bottom: y - 0.3 * h, top: y + h })
   }
   for (const [x, y, z, , h] of trees) p.obstacles.push({ x, z, r: 0.015 * h, bottom: y, top: y + h })
-  instances(scene, rockShape(rng), stone, placedRocks)
+  const rocksLayer = new T.Group(),
+    treesLayer = new T.Group()
+  rocksLayer.userData.origin = {
+    title: 'Rock outcrops',
+    source: 'Generated',
+    detail: 'Cliffs and scattered boulders',
+  }
+  treesLayer.userData.origin = {
+    title: 'Alpine conifers',
+    source: 'Generated',
+    detail: 'Procedural forest · Link a tree in Scenery',
+  }
+  scene.add(rocksLayer, treesLayer)
+  const shape = rockShape(rng)
+  if (scenery?.place(rocksLayer, 'rock', placedRocks, true, stream)) shape.dispose()
+  else instances(rocksLayer, shape, stone, placedRocks, true, stream)
   const leaf = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
   // Three silhouettes keep tree groups readable from the deck and the banks.
-  for (const [i, spread] of [0.143, 0.177, 0.217].entries()) {
-    instances(
-      scene,
-      pineShape(sequence(p.seed + 510 + i), spread),
-      leaf,
-      trees.filter((_, k) => k % 3 === i),
-    )
-  }
+  if (!scenery?.place(treesLayer, 'tree', trees, true, stream))
+    for (const [i, spread] of [0.143, 0.177, 0.217].entries()) {
+      instances(
+        treesLayer,
+        pineShape(sequence(p.seed + 510 + i), spread),
+        leaf,
+        trees.filter((_, k) => k % 3 === i),
+        true,
+        stream,
+      )
+    }
   const points = [],
     colors = []
   for (let i = 0; i < 17; i++) {
@@ -396,9 +424,9 @@ function scatter(scene, p, stone) {
       color(0xcece75).lerp(color(0x58ab59), p.moisture(x, z)),
     ])
   }
-  instances(scene, geometry(points, colors), leaf, herbs, false)
+  instances(scene, geometry(points, colors), leaf, herbs, false, stream)
 }
-export function landscape(scene, p, materials) {
+export function landscape(scene, p, materials, scenery) {
   const tex = grainTexture()
   const stone = textured(
     new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.94 }),
@@ -430,13 +458,21 @@ export function landscape(scene, p, materials) {
   materials.apply(stone, 'terrain')
   tex.rock(cliffs)
   groundMesh(scene, p, stone)
-  scatter(scene, p, cliffs)
+  tex.stream = streamCells()
+  scatter(scene, p, cliffs, scenery, tex.stream)
   const time = { value: 0 }
   tex.tick = (seconds) => {
     time.value = seconds
   }
-  woodland(scene, p, time)
-  water(scene, p, tex, time)
+  woodland(scene, p, time, tex.stream)
+  const waters = new T.Group()
+  waters.userData.origin = {
+    title: 'River and falls',
+    source: 'Generated',
+    detail: 'Flowing water, reflections and shore foam',
+  }
+  scene.add(waters)
+  water(waters, p, tex, time)
   return tex
 }
 function water(scene, p, tex, time) {
@@ -589,7 +625,7 @@ export function lighting(scene) {
 }
 
 // Broad leaves and low pockets of mist collect in the downstream shelter.
-function woodland(scene, p, time) {
+function woodland(scene, p, time, stream) {
   const rng = sequence(p.seed + 617),
     points = [],
     colors = [],
@@ -646,6 +682,7 @@ function woodland(scene, p, time) {
     new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }),
     plants,
     false,
+    stream,
   )
   const haze = new T.ShaderMaterial({
     uniforms: { riverTime: time },

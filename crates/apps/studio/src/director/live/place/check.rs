@@ -7,6 +7,11 @@ use crate::director::site::Hull;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod valley;
+pub(crate) use valley::survey;
+
+const INSTANCE_LIMIT: usize = 200;
+
 struct World<'a> {
     cells: BTreeMap<[i32; 2], &'a Patch>,
     solids: Vec<&'a Hull>,
@@ -49,6 +54,21 @@ impl World<'_> {
         Ok(())
     }
 
+    fn footing(&self, [x, y, z]: Point, ground: f32) -> Result<(), String> {
+        if ground > z + 0.1 {
+            return Err(format!("buried walking surface at {x},{y},{z}"));
+        }
+        if z - ground > 0.1
+            && !self
+                .solids
+                .iter()
+                .any(|h| intersects(h, [x, y, z - 0.06], 0., 0.12))
+        {
+            return Err(format!("no walking surface at {x},{y},{z}"));
+        }
+        self.clear([x, y, z], 0.55, 1.6)
+    }
+
     fn path(&self, line: &[Point], drive: bool) -> Result<f32, String> {
         let mut steepest = 0f32;
         for pair in line.windows(2) {
@@ -76,18 +96,7 @@ impl World<'_> {
                     self.clear([x, y, ground], 1.5, 2.5)?;
                     ground
                 } else {
-                    if ground > z + 0.1 {
-                        return Err(format!("buried walking surface at {x},{y},{z}"));
-                    }
-                    if z - ground > 0.1
-                        && !self
-                            .solids
-                            .iter()
-                            .any(|h| intersects(h, [x, y, z - 0.06], 0., 0.12))
-                    {
-                        return Err(format!("no walking surface at {x},{y},{z}"));
-                    }
-                    self.clear([x, y, z], 0.55, 1.6)?;
+                    self.footing([x, y, z], ground)?;
                     z
                 };
                 if let Some(old) = last {
@@ -113,6 +122,20 @@ impl World<'_> {
             .path(&reverse, false)
             .map_err(|e| format!("{back}: {e}"))?;
         Ok(forward.max(backward))
+    }
+
+    fn environment_walk(&self, line: &[Point], labels: [&str; 2]) -> Result<f32, String> {
+        let grade = self.walk_both_ways(line, labels)?;
+        for pair in line.windows(2) {
+            if self
+                .solids
+                .iter()
+                .any(|h| pathfind::incursion::blocks_walk(&h.planes, pair[0], pair[1]))
+            {
+                return Err(format!("blocked environment walk {pair:?}"));
+            }
+        }
+        Ok(grade)
     }
 
     // Clip the whole segment against each expanded solid. A thin rib or a
@@ -435,7 +458,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         gate: Vec::new(),
     };
     let mut ids = BTreeSet::new();
-    if place.patches.len() > 48 || place.instances.len() > 200 {
+    if place.patches.len() > 48 || place.instances.len() > INSTANCE_LIMIT {
         return Err("place exceeds its reservation".into());
     }
     for p in &place.patches {
@@ -596,16 +619,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
             (&route.back, ["return", "reverse return"]),
             (&route.intel, ["stores entry", "stores exit"]),
         ] {
-            grade = grade.max(world.walk_both_ways(line, labels)?);
-            for pair in line.windows(2) {
-                if world
-                    .solids
-                    .iter()
-                    .any(|h| pathfind::incursion::blocks_walk(&h.planes, pair[0], pair[1]))
-                {
-                    return Err(format!("blocked environment walk {pair:?}"));
-                }
-            }
+            grade = grade.max(world.environment_walk(line, labels)?);
         }
         if !route.drive.is_empty() {
             world.path(&route.drive, true)?;

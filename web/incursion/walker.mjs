@@ -21,11 +21,16 @@ export function collisionIndex(shapes) {
   return (x, z) => {
     const list = cells.get(cell(x) + 1024 * cell(z))
     return (
-      list?.filter((o) =>
-        o.r !== undefined
+      list?.filter((o) => {
+        if (o.edge) {
+          const [a, b, dx, dz] = o.edge
+          const t = Math.max(0, Math.min(1, ((x - a) * dx + (z - b) * dz) / (dx * dx + dz * dz)))
+          return (x - a - t * dx) ** 2 + (z - b - t * dz) ** 2 < radius ** 2
+        }
+        return o.r !== undefined
           ? (x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + radius) ** 2
-          : Math.abs(x - o.x) < o.hx + radius && Math.abs(z - o.z) < o.hz + radius,
-      ) ?? []
+          : Math.abs(x - o.x) < o.hx + radius && Math.abs(z - o.z) < o.hz + radius
+      }) ?? []
     )
   }
 }

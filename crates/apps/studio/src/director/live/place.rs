@@ -363,6 +363,7 @@ impl Layout {
 }
 
 pub(super) use check::{seam, sweep};
+pub(crate) use check::survey;
 
 #[cfg(test)]
 mod tests;

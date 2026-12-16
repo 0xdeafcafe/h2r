@@ -2,7 +2,7 @@ import * as T from 'three'
 
 // Extrude folded profiles in the longitudinal or transverse plane. One batch
 // for the structure, separate circuits so each console lights its own run.
-export function buildStation(scene, plan) {
+export function buildStation(scene, plan, linked = new Map()) {
   const { x, z, span: b, grade: y } = plan.site
   const batches = [[], [], []]
   const steel = 0x657785,
@@ -171,143 +171,151 @@ export function buildStation(scene, plan) {
         false,
         k,
       )
-    // Open service galleries. The intake feeds three penstocks from upriver.
-    for (const d of [-1, 1]) {
-      const edge = (a, h) => [a * d, h]
-      if (d === -1) {
-        // A low sill and splayed jambs keep the upstream channel visible.
-        strip(u - 7, u + 7, -2, 0.78, -5.05, -3.6, trim)
-        strip(u - 7, u + 7, 0.78, 0.9, -5.05, -3.54, face)
-        for (const dir of [-1, 1]) {
-          const v = u + dir * 6.2
-          strip(v - 0.8, v + 0.8, 0.78, 4.52, -5.1, -3.6, steel)
+    const chamber = linked.has(idx ? 'relay' : 'intake')
+    if (chamber) {
+      // A low sill encloses the upstream arm of the source junction.
+      strip(u - 3.7, u + 3.7, -2.2, 0.89, -7.48, -7.08, trim)
+      strip(u - 3.72, u + 3.72, 0.89, 0.98, -7.49, -7.07, face)
+      strip(u - 5.8, u + 5.8, 8.2, 8.53, -3.3, 1.9, steel)
+    } else {
+      // Open service galleries. The intake feeds three penstocks from upriver.
+      for (const d of [-1, 1]) {
+        const edge = (a, h) => [a * d, h]
+        if (d === -1) {
+          // A low sill and splayed jambs keep the upstream channel visible.
+          strip(u - 7, u + 7, -2, 0.78, -5.05, -3.6, trim)
+          strip(u - 7, u + 7, 0.78, 0.9, -5.05, -3.54, face)
+          for (const dir of [-1, 1]) {
+            const v = u + dir * 6.2
+            strip(v - 0.8, v + 0.8, 0.78, 4.52, -5.1, -3.6, steel)
+            profile(
+              [
+                [dir * 5.4, 4.52],
+                [dir * 3.93, 4.52],
+                [dir * 5.4, 2.4],
+              ],
+              -5.06,
+              -3.59,
+              dark,
+            )
+          }
+          strip(u - 5.6, u + 5.6, 4.32, 4.49, -4.32, -3.72, dark)
+          strip(u - 4.3, u + 4.3, 4.34, 4.4, -3.72, -3.7, 0xa0feff, n)
+          continue
+        }
+        form(
+          [
+            edge(3.55, -4),
+            edge(5.1, -4),
+            edge(5.1, 3.8),
+            edge(3.4, 5.4),
+            edge(2.6, 4.7),
+            edge(3.55, 3.25),
+          ],
+          u - 6.9,
+          u + 6.9,
+          steel,
+          true,
+        )
+        const z0 = 5.1
+        profile(
+          [
+            [-6.9, -1],
+            [-6.9, 1.8],
+            [-4, 3.8],
+            [5.3, 3.8],
+            [6.9, 2.3],
+            [6.9, -1],
+          ],
+          z0,
+          z0 + 0.18,
+          trim,
+        )
+        profile(
+          [
+            [-5.7, 1.1],
+            [-3.4, 3.45],
+            [3.6, 3.45],
+            [4.6, 2.45],
+            [2.8, 0.72],
+            [-5.7, 0.72],
+          ],
+          z0 - 0.02,
+          z0 + 0.2,
+          dark,
+        )
+        profile(
+          [
+            [-5.5, 0.87],
+            [-3.2, 3.16],
+            [3.45, 3.16],
+            [3.26, 2.99],
+            [-3.12, 2.99],
+            [-5.32, 0.87],
+          ],
+          z0 - 0.04,
+          z0 + 0.22,
+          0x59e8ef,
+          n,
+        )
+        for (const a of [-6.65, 5.45])
           profile(
             [
-              [dir * 5.4, 4.52],
-              [dir * 3.93, 4.52],
-              [dir * 5.4, 2.4],
+              [a, -2],
+              [a + 1.25, -2],
+              [a + 1.25, 4.1],
+              [a + 0.26, 5],
+              [a, 4.5],
             ],
-            -5.06,
-            -3.59,
-            dark,
+            z0 - 0.44,
+            z0 + 0.53,
+            face,
           )
-        }
-        strip(u - 5.6, u + 5.6, 4.32, 4.49, -4.32, -3.72, dark)
-        strip(u - 4.3, u + 4.3, 4.34, 4.4, -3.72, -3.7, 0xa0feff, n)
-        continue
       }
       form(
         [
-          edge(3.55, -4),
-          edge(5.1, -4),
-          edge(5.1, 3.8),
-          edge(3.4, 5.4),
-          edge(2.6, 4.7),
-          edge(3.55, 3.25),
+          [-5, 4.3],
+          [-3.25, 5.95],
+          [3.25, 5.95],
+          [5, 4.3],
+          [4, 4.05],
+          [2.7, 4.8],
+          [-2.7, 4.8],
+          [-4, 4.05],
         ],
-        u - 6.9,
-        u + 6.9,
-        steel,
+        u - 7.35,
+        u + 7.35,
+        face,
         true,
       )
-      const z0 = 5.1
-      profile(
-        [
-          [-6.9, -1],
-          [-6.9, 1.8],
-          [-4, 3.8],
-          [5.3, 3.8],
-          [6.9, 2.3],
-          [6.9, -1],
-        ],
-        z0,
-        z0 + 0.18,
-        trim,
-      )
-      profile(
-        [
-          [-5.7, 1.1],
-          [-3.4, 3.45],
-          [3.6, 3.45],
-          [4.6, 2.45],
-          [2.8, 0.72],
-          [-5.7, 0.72],
-        ],
-        z0 - 0.02,
-        z0 + 0.2,
-        dark,
-      )
-      profile(
-        [
-          [-5.5, 0.87],
-          [-3.2, 3.16],
-          [3.45, 3.16],
-          [3.26, 2.99],
-          [-3.12, 2.99],
-          [-5.32, 0.87],
-        ],
-        z0 - 0.04,
-        z0 + 0.22,
-        0x59e8ef,
-        n,
-      )
-      for (const a of [-6.65, 5.45])
+      for (const a of [-5.8, -3.7, 3.7, 5.8]) {
         profile(
           [
-            [a, -2],
-            [a + 1.25, -2],
-            [a + 1.25, 4.1],
-            [a + 0.26, 5],
-            [a, 4.5],
+            [a - 0.42, 0],
+            [a - 0.32, 3.3],
+            [a + 0.15, 3.6],
+            [a + 0.36, 3.6],
+            [a + 0.36, 0],
           ],
-          z0 - 0.44,
-          z0 + 0.53,
-          face,
+          3.27,
+          3.8,
+          trim,
         )
+        strip(u + a - 0.14, u + a + 0.14, 0.7, 3.2, 3.25, 3.26, dark)
+        strip(u + a - 0.068, u + a + 0.068, 1.05, 3, 3.24, 3.25, 0x68faff, n)
+      }
+      strip(u - 7.15, u + 7.15, 4.68, 4.83, -0.2, 0.2, 0xa0feff, n)
+      strip(u - 7, u + 7, 5.95, 6.11, -2.9, 2.9, dark)
     }
-    form(
-      [
-        [-5, 4.3],
-        [-3.25, 5.95],
-        [3.25, 5.95],
-        [5, 4.3],
-        [4, 4.05],
-        [2.7, 4.8],
-        [-2.7, 4.8],
-        [-4, 4.05],
-      ],
-      u - 7.35,
-      u + 7.35,
-      face,
-      true,
-    )
-    for (const a of [-5.8, -3.7, 3.7, 5.8]) {
-      profile(
-        [
-          [a - 0.42, 0],
-          [a - 0.32, 3.3],
-          [a + 0.15, 3.6],
-          [a + 0.36, 3.6],
-          [a + 0.36, 0],
-        ],
-        3.27,
-        3.8,
-        trim,
-      )
-      strip(u + a - 0.14, u + a + 0.14, 0.7, 3.2, 3.25, 3.26, dark)
-      strip(u + a - 0.068, u + a + 0.068, 1.05, 3, 3.24, 3.25, 0x68faff, n)
-    }
-    strip(u - 7.15, u + 7.15, 4.68, 4.83, -0.2, 0.2, 0xa0feff, n)
-    strip(u - 7, u + 7, 5.95, 6.11, -2.9, 2.9, dark)
     const high = role === 'Relay' ? Math.max(13, Math.round(plan.rise * 0.43)) : 7
     for (const d of [-1, 1]) {
       const h = high * (d === 1 ? 1 : 0.73)
       const v = d === 1 ? -2.8 : 0.95
       profile(
         [
-          [-5, 6.08],
-          [2, 6.08],
-          [5, 8],
+          [-5, chamber ? 8.5 : 6.08],
+          [2, chamber ? 8.5 : 6.08],
+          [5, chamber ? 9.8 : 8],
           [5, h + 6],
           [3.82, h + 6],
           [1.3, h + 1.7],
@@ -319,8 +327,8 @@ export function buildStation(scene, plan) {
       )
       profile(
         [
-          [-4, 6.16],
-          [1.94, 6.16],
+          [-4, chamber ? 8.6 : 6.16],
+          [1.94, chamber ? 8.6 : 6.16],
           [4.7, 8.35],
           [4.7, h + 5.4],
           [2.78, h + 2.55],

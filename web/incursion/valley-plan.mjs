@@ -150,7 +150,7 @@ export function valleyPlan({ seed = 42, relief = 100, forest = 100 } = {}) {
   }
   // The two service paths form a continuous loop via the galleries. Follow
   // both banks and keep the first turn outside the station side walls.
-  function path(side, z) {
+  function traceBank(side, z) {
     const a = clamp((z - cz) / (gauge.z - cz))
     const blend = ramp(7, 38, z - cz) * ramp(6, 39, gauge.z - z)
     const direct = mix(cx + side * (span + 19), gauge.x + side * (gauge.span + 7), a)
@@ -158,6 +158,23 @@ export function valleyPlan({ seed = 42, relief = 100, forest = 100 } = {}) {
     const x = mix(direct, line, blend)
     const plain = clamp(natural(x, z), 2.1, 6.1)
     return { x, z, y: mix(mix(grade, threshold(side), a), plain, 0.82 * blend) }
+  }
+  // Survey once at metre intervals. Cap changes of grade in both directions
+  // so a sharp bend in the noisy bank cannot disconnect the walking strip.
+  const beds = new Map()
+  for (const side of [-1, 1]) {
+    const heights = Array.from({ length: gauge.z - cz + 1 }, (_, i) => traceBank(side, cz + i).y)
+    for (let i = 1; i < heights.length; i++) heights[i] = Math.min(heights[i], heights[i - 1] + 0.32)
+    for (let i = heights.length - 2; i >= 0; i--)
+      heights[i] = Math.min(heights[i], heights[i + 1] + 0.32)
+    beds.set(side, heights)
+  }
+  function path(side, z) {
+    const p = traceBank(side, z)
+    const heights = beds.get(side)
+    const i = clamp(z - cz, 0, heights.length - 1)
+    p.y = mix(heights[Math.floor(i)], heights[Math.ceil(i)], i - Math.floor(i))
+    return p
   }
   const profiles = new Map()
   function paths(z) {
@@ -172,7 +189,7 @@ export function valleyPlan({ seed = 42, relief = 100, forest = 100 } = {}) {
   }
   function gaugeWeight(x, z) {
     const ax = Math.abs(x - gauge.x) - gauge.span
-    return ramp(-3, 0, ax) * ramp(17, 9, ax) * ramp(10, 4.8, Math.abs(z - gauge.z))
+    return ramp(-3, 0, ax) * ramp(25, 18, ax) * ramp(10, 4.8, Math.abs(z - gauge.z))
   }
   function parentGround(x, z) {
     let h = natural(x, z)
