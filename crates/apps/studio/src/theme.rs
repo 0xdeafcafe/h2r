@@ -562,6 +562,17 @@ pub fn clear_colour(srgb_target: bool) -> [f64; 4] {
 
 /// An image drawn as it is: no tint.
 pub const IMAGE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+/// Under a warped game picture, where the warp leaves the frame uncovered:
+/// the game's own black.
+pub const PICTURE_BACKING: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+/// A colour swatch with no colour to show.
+pub const SWATCH_NONE: [f32; 4] = [0.3, 0.3, 0.3, 1.0];
+/// The controls catalogue's sample tint, `#3366ff`.
+pub const SAMPLE_TINT: [f32; 4] = [0.2, 0.4, 1.0, 1.0];
+/// A cinematic frame's burn-in chips, over the picture.
+pub const BURN_IN_CHIP: [f32; 4] = [0.0, 0.0, 0.0, 0.55];
+/// A cinematic frame's step-out switch at rest, over the picture.
+pub const OVER_PICTURE_SWITCH: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
 pub const HUD_WIDGET: [f32; 4] = [0.35, 0.8, 1.0, 0.45];
 pub const SCREEN_WIDGET: [f32; 4] = [0.35, 0.8, 1.0, 0.55];
 pub const WIDGET_FOCUS: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
@@ -1602,7 +1613,7 @@ impl<'a> MenuEntry<'a> {
         let title = self.label.split("##").next().unwrap_or(self.label);
         let mut chars = title.chars();
         match chars.next() {
-            Some(c) if ('\u{e000}'..='\u{f8ff}').contains(&c) && self.icon.is_empty() => {
+            Some(c) if (0xe000..=0xf8ff).contains(&u32::from(c)) && self.icon.is_empty() => {
                 let glyph = &title[..c.len_utf8()];
                 (title[c.len_utf8()..].trim_start(), glyph)
             }

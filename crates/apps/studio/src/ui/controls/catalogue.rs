@@ -355,7 +355,7 @@ fn sheet_specimen(ui: &Ui, i: usize) {
                 .build();
         }),
         ("Tint", Mark::Edited, Size::M, Some("×2.50"), |ui, w| {
-            let _ = ui.color_button_config("##swatch", [0.2, 0.4, 1.0, 1.0]).size([36.0, 0.0]).build();
+            let _ = ui.color_button_config("##swatch", theme::SAMPLE_TINT).size([36.0, 0.0]).build();
             ui.same_line_with_spacing(0.0, 4.0);
             theme::field_button(ui, "hex", "#3366ff", theme::Trail::None, (w - 40.0).max(1.0));
         }),

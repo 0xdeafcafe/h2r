@@ -559,7 +559,7 @@ Bands under the head, each until it is answered or closed
 
 | Band | Says | Offers |
 |---|---|---|
-| Receipt | the last Save, by outcome: `✓ Saved 12 changes to tag-b · this map only`, `! 1 skipped: …`, `▲ 2 need Export map: …`, `✕ 1 failed: …`, and other packages that change the tag | **Show in Changes** (skipped), **Export map…**, **Save again** (failed), **Close** |
+| Receipt | the last Save, by outcome, each after its icon (check, alert triangle, close): `Saved 12 changes to tag-b · this map only`, `! 1 skipped: …`, `2 need Export map: …`, `1 failed: …`, and other packages that change the tag | **Show in Changes** (skipped), **Export map…**, **Save again** (failed), **Close** |
 | Recovered draft | a run that did not end left a draft of the map | **Restore 3 unsaved changes** (`App::restore_draft`), **Discard** (`App::discard_draft`) |
 | Shared data | an edit into bytes other tags share, naming them (`App::shared_ask`) | **Edit both**, remembered for the tab, then the edit is made; **Cancel**; **Open the other** |
 

@@ -62,7 +62,7 @@ pub enum Act {
 pub fn receipt_lines(r: &SaveReceipt) -> Vec<(&'static str, String, Act)> {
     let mut out = Vec::new();
     if r.applied > 0 || r.clean() {
-        out.push(("ok", format!("\u{2713} Saved {} to {} \u{b7} {}", changes(r.applied), r.package, r.reach), Act::None));
+        out.push(("ok", format!("{} Saved {} to {} \u{b7} {}", theme::icon::CHECK, changes(r.applied), r.package, r.reach), Act::None));
     }
     if !r.skipped.is_empty() {
         out.push(("warn", format!("! {} skipped: {}", r.skipped.len(), r.skipped.join("; ")), Act::Show));
@@ -70,12 +70,12 @@ pub fn receipt_lines(r: &SaveReceipt) -> Vec<(&'static str, String, Act)> {
     if !r.needs_export.is_empty() {
         out.push((
             "warn",
-            format!("\u{25b2} {} need Export map: {}", r.needs_export.len(), r.needs_export.join("; ")),
+            format!("{} {} need Export map: {}", theme::icon::ALERT_TRIANGLE, r.needs_export.len(), r.needs_export.join("; ")),
             Act::ExportMap,
         ));
     }
     if !r.failed.is_empty() {
-        out.push(("error", format!("\u{2715} {} failed: {}", r.failed.len(), r.failed.join("; ")), Act::SaveAgain));
+        out.push(("error", format!("{} {} failed: {}", theme::icon::CLOSE, r.failed.len(), r.failed.join("; ")), Act::SaveAgain));
     }
     for e in &r.elsewhere {
         out.push(("faint", e.clone(), Act::None));
@@ -137,7 +137,8 @@ fn shared(ui: &Ui, app: &mut App, t: &TagEntry, actions: &mut Vec<Action>) {
     band(ui, || {
         let names = if others.is_empty() { "another tag".to_owned() } else { others.join(", ") };
         ui.text_wrapped(format!(
-            "\u{29c9} These bytes are shared with {names}: an edit here changes {} too.",
+            "{} These bytes are shared with {names}: an edit here changes {} too.",
+            theme::icon::COPY,
             if others.len() > 1 { "them" } else { "it" }
         ));
         if controls::action(ui, "Edit both", "tag-shared-both") {
@@ -234,9 +235,9 @@ mod tests {
             elsewhere: vec!["also changed by tag-a (2)".into()],
         };
         let lines = receipt_lines(&r);
-        assert_eq!(lines[0].1, "\u{2713} Saved 12 changes to tag-b \u{b7} this map only");
+        assert_eq!(lines[0].1, format!("{} Saved 12 changes to tag-b \u{b7} this map only", theme::icon::CHECK));
         assert_eq!((lines[1].0, &lines[1].2), ("warn", &Act::Show));
-        assert!(lines[2].1.starts_with("\u{25b2} 2 need Export map"));
+        assert!(lines[2].1.starts_with(&format!("{} 2 need Export map", theme::icon::ALERT_TRIANGLE)));
         assert_eq!(lines[2].2, Act::ExportMap);
         assert_eq!(lines[3], ("faint", "also changed by tag-a (2)".to_owned(), Act::None));
         let failed = SaveReceipt { package: "p".into(), failed: vec!["writing p: disk full".into()], ..SaveReceipt::default() };

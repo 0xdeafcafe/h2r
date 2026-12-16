@@ -436,7 +436,7 @@ fn draw_picture(ui: &Ui, texture: TextureId, origin: [f32; 2], size: [f32; 2], u
         list.add_image(texture, origin, end, [uv[0], uv[1]], [uv[2], uv[3]], theme::IMAGE);
         return;
     };
-    list.add_rect(origin, end, [0.0, 0.0, 0.0, 1.0]).filled(true).build();
+    list.add_rect(origin, end, theme::PICTURE_BACKING).filled(true).build();
     let _clip = list.push_clip_rect(origin, end, true);
     let at = |i: usize, j: usize| [origin[0] + size[0] * i as f32 / GRID as f32, origin[1] + size[1] * j as f32 / GRID as f32];
     for j in 0..GRID {

@@ -206,7 +206,7 @@ fn mark(s: &State) -> [f32; 4] {
 }
 
 /// The field in words, with the other owners of shared data:
-/// `Parameters 0 › Self illum colour ⧉ banshee_oil_cab`.
+/// `Parameters 0 › Self illum colour`, the copy icon and `banshee_oil_cab`.
 fn field_words(app: &App, r: &Record) -> String {
     let mut s = r.addr.path.words();
     if s.is_empty() {
@@ -219,7 +219,7 @@ fn field_words(app: &App, r: &Record) -> String {
         .map(|t| short_name(app, *t))
         .collect();
     if !others.is_empty() {
-        s = format!("\u{29c9} {s} \u{b7} also {}", others.join(", "));
+        s = format!("{} {s} \u{b7} also {}", theme::icon::COPY, others.join(", "));
     }
     s
 }
@@ -383,7 +383,7 @@ fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record]) {
     }
 }
 
-/// The tag's checkpoints as a strip: `◆ before recoil pass · 5 min ago ·
+/// The tag's checkpoints as a strip: the bookmark icon, `before recoil pass · 5 min ago ·
 /// 3 changes · Restore`.
 fn checkpoints(ui: &Ui, app: &mut App, id: TagId) {
     let list: Vec<(String, u64, usize)> = app
@@ -401,7 +401,7 @@ fn checkpoints(ui: &Ui, app: &mut App, id: TagId) {
         let _id = ui.push_id(i as i32);
         ui.align_text_to_frame_padding();
         let bytes = if *changed == 1 { "1 byte changed".to_owned() } else { format!("{changed} bytes changed") };
-        ui.text_colored(theme::FAINT, format!("\u{25c6} {name} \u{b7} {} \u{b7} {bytes}", tags_side::opened_ago(now, *at)));
+        ui.text_colored(theme::FAINT, format!("{} {name} \u{b7} {} \u{b7} {bytes}", theme::icon::BOOKMARK, tags_side::opened_ago(now, *at)));
         ui.same_line();
         if controls::ghost(ui, "Restore", "changes-checkpoint-restore") {
             restore = Some(name.clone());

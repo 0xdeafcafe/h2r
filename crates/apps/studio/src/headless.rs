@@ -1286,6 +1286,8 @@ mod tests {
                 || name.contains("/ui/console/terminal/")
                 || name.ends_with("/ui/native_menu.rs")
                 || name.ends_with("/api/ui_rules.rs")
+                // Escapes line separators in a replay page's JSON; draws none.
+                || name.ends_with("/director/replay.rs")
             {
                 return;
             }
@@ -1329,7 +1331,14 @@ mod tests {
     fn ui_colours_come_from_the_theme() {
         const EXCEPTIONS: &[(&str, &str)] = &[
             ("theme.rs", "the tokens"),
+            ("theme/", "the tokens"),
             ("viewport.rs", "the viewport overlay"),
+            ("app/pose.rs", "a quaternion"),
+            ("api/pose/mod.rs", "a quaternion"),
+            ("app/extract/model.rs", "a matrix's rows"),
+            ("ui/pose/stage.rs", "the alpha mask's clear value"),
+            ("director/live/place/kit/human/yard.rs", "positions"),
+            ("headless/", "the shots' widths and speeds"),
             ("viewport/", "the viewport overlay"),
             ("api/blockout.rs", "block-out material colours, content"),
             ("api/ui_rules.rs", "`rgb(` in a message"),

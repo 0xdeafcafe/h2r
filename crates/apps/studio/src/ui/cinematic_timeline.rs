@@ -794,7 +794,7 @@ fn legend(ui: &Ui, at: [f32; 2], rh: f32, open: bool, teal: bool) {
             for (p, q) in hatch([x, top], [x + 22.0, top + h], 4.0) {
                 dl.add_line(p, q, theme::faded(INK, 0.6)).build();
             }
-            dl.add_text([x + 27.0, at[1] + (rh - ui.text_line_height()) * 0.5], theme::DIM, "\u{2248}");
+            dl.add_text([x + 27.0, at[1] + (rh - ui.text_line_height()) * 0.5], theme::DIM, "~");
         }
         ui.set_cursor_screen_pos([x, at[1]]);
         ui.invisible_button("##tl-legend-open", [40.0, rh]);
@@ -1048,7 +1048,7 @@ pub(super) fn actors(ui: &Ui, app: &App, tracks: &[Track], filter: &str, actions
     for t in cast {
         let (kind, possessable) = t.actor.unwrap_or(("object", false));
         let live = tool.possessed.as_ref().is_some_and(|p| p.actor.eq_ignore_ascii_case(&t.name));
-        let note = if live { "\u{25cf} live" } else { badge(kind).0 };
+        let note = if live { "\u{2022} live" } else { badge(kind).0 };
         let picked = tool.picked.as_ref() == Some(&Target::Actor(t.name.clone()));
         let hint = if possessable { format!("{kind}: pick to possess and record") } else { kind.to_owned() };
         if super::cinematics::line(ui, &format!("##doc-actor-{}", t.name), &t.name, note, picked, false, 0.0, &hint) {
