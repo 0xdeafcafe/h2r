@@ -26,7 +26,7 @@ fn an_off_menu_row_and_tool_show_why_on_hover() {
     h.frames(&mut app, 3).unwrap();
 
     // Maps > Forge and Lightmaps need a scenario: one menu, each hovered.
-    h.step(&mut app, &Step::Click("##studio-bar>###bar-maps-menu".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("##studio-bar>###bar-menu-maps".into(), Button::Left)).unwrap();
     for (id, name) in [("forge", "off-maps-forge"), ("lightmaps", "off-maps-lightmaps")] {
         let why = crate::app::commands::catalogue::off(&app, crate::app::commands::catalogue::find(id).unwrap());
         assert_eq!(why.as_deref(), Some("Open a scenario first"), "{id}");
@@ -34,8 +34,11 @@ fn an_off_menu_row_and_tool_show_why_on_hover() {
         h.screenshot(&mut app, 4, &dir.join(format!("{name}.png"))).unwrap();
         assert!(tooltips(&h) > 0, "{name}: the off row shows no tooltip");
     }
-    // The Library rows beside them are on: no reason borrowed from the
-    // off row in the column to their left.
+    // Assets' Fonts and Captures are on: no reason
+    // borrowed from the off rows of Maps (the pointer over the sibling
+    // opens it, `controls::menu_bar`).
+    h.step(&mut app, &Step::Move("##studio-bar>###bar-menu-assets".into())).unwrap();
+    h.frames(&mut app, 2).unwrap();
     for id in ["fonts", "films"] {
         h.step(&mut app, &Step::Hover(format!("###bar-{id}"))).unwrap();
         h.frames(&mut app, 4).unwrap();
@@ -139,13 +142,17 @@ fn the_ribbons_and_the_game_and_file_menus_open() {
         let _world = super::tests::world_picture(&mut h, &mut app, "ribbon-shots");
         h.frames(&mut app, 3).unwrap();
         let name = |menu: &str| dir.join(format!("menus-{menu}-{}x{}.png", size[0], size[1]));
+        // One click opens Maps; the pointer over a sibling opens that one
+        // (`controls::menu_bar`), as a player moves along the bar.
+        h.step(&mut app, &Step::Click("##studio-bar>###bar-menu-maps".into(), Button::Left)).unwrap();
         for (menu, row) in [("maps", "###bar-new-map"), ("modes", "###bar-skulls"), ("assets", "###bar-tags")] {
-            h.step(&mut app, &Step::Click(format!("##studio-bar>###bar-{menu}-menu"), Button::Left)).unwrap();
+            h.step(&mut app, &Step::Move(format!("##studio-bar>###bar-menu-{menu}"))).unwrap();
+            h.frames(&mut app, 2).unwrap();
             assert!(h.scene.items.iter().any(|i| i.label.ends_with(row)), "{menu}: the ribbon is not open");
             h.screenshot(&mut app, 4, &name(menu)).unwrap();
-            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-            h.frames(&mut app, 2).unwrap();
         }
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        h.frames(&mut app, 2).unwrap();
         // The menu bar is drawn in the window here (`Studio::window_menu_bar`).
         for menu in ["Game", "File"] {
             h.step(&mut app, &Step::Click(format!("##MainMenuBar>{menu}"), Button::Left)).unwrap();

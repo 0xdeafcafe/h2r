@@ -1038,13 +1038,13 @@ mod tests {
         let has = |h: &Headless, id: &str| h.scene.items.iter().any(|i| i.label.ends_with(id));
         let click = |t: &str| Step::Click(t.into(), Button::Left);
         // With none open, a hover shows a tooltip and opens nothing.
-        h.step(&mut app, &Step::Hover("##studio-bar>###bar-modes-menu".into())).unwrap();
+        h.step(&mut app, &Step::Hover("##studio-bar>###bar-menu-modes".into())).unwrap();
         assert!(h.scene.windows.iter().any(|w| w.name.starts_with("##Tooltip")), "no tooltip on hover");
         assert!(!has(&h, "###bar-skulls"));
         // Open one; the pointer over the next opens it and closes the first.
-        h.step(&mut app, &click("##studio-bar>###bar-maps-menu")).unwrap();
+        h.step(&mut app, &click("##studio-bar>###bar-menu-maps")).unwrap();
         assert!(has(&h, "###bar-new-map") && !has(&h, "###bar-skulls"));
-        h.step(&mut app, &Step::Move("##studio-bar>###bar-modes-menu".into())).unwrap();
+        h.step(&mut app, &Step::Move("##studio-bar>###bar-menu-modes".into())).unwrap();
         assert!(has(&h, "###bar-skulls"), "the hovered menu did not open");
         assert!(!has(&h, "###bar-new-map"), "the first menu stayed open");
         // Left and Right move to the neighbour.
@@ -2640,7 +2640,7 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         // Maps > Scenarios works from the bar before there is a map on the strip.
         assert!(h.scene.find("##document-tabs>###document-Map").is_err());
-        for target in ["##studio-bar>###bar-maps-menu", "###bar-maps", "###here-h2-02_pier"] {
+        for target in ["##studio-bar>###bar-menu-maps", "###bar-maps", "###here-h2-02_pier"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();
@@ -2942,7 +2942,7 @@ mod tests {
                 h.scene.items.iter().filter(|i| i.window == "##studio-bar" && !i.label.starts_with("##")).collect();
             bar.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
             let search = bar.iter().find(|i| i.label.ends_with("##bar-studio")).expect("command picker");
-            let content = bar.iter().find(|i| i.label.ends_with("###bar-maps-menu")).expect("maps menu");
+            let content = bar.iter().find(|i| i.label.ends_with("###bar-menu-maps")).expect("maps menu");
             assert!(
                 search.rect[0] >= content.rect[2] && search.rect[2] > search.rect[0],
                 "{:?}",
@@ -2953,7 +2953,7 @@ mod tests {
         check(&h);
         let map_tab = "##document-tabs>###document-Map";
         // The Maps menu (with Scenarios) is on the bar; the strip under it has the homes.
-        let opener = "##studio-bar>###bar-maps-menu";
+        let opener = "##studio-bar>###bar-menu-maps";
         let (bar, _) = h.scene.find("win:studio-bar").unwrap();
         assert!(h.scene.find(opener).is_ok());
         assert!(h.scene.find(map_tab).is_err());
