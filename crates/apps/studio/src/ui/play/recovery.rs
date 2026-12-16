@@ -75,8 +75,8 @@ pub(super) struct Screen<'a> {
     pub reload_off: Option<&'a str>,
     /// Studio's own game process runs (Reload and Stop have one to end).
     pub own_game: bool,
-    /// The game has left a request unanswered: the line saying for how
-    /// long and why (`play::recovery::Busy::line`).
+    /// The game has left a request unanswered: for how long, the title
+    /// already saying why (`play::recovery::Busy::short`).
     pub busy: Option<&'a str>,
 }
 
@@ -1231,11 +1231,12 @@ mod tests {
             why: "it is reloading the level because you changed sound scenery placements".into(),
         };
         let line = busy.line();
+        let short = busy.short();
         for size in [[1440.0_f32, 900.0_f32], [1100.0, 760.0]] {
             let Ok(mut h) = Headless::new(size, 1.0) else { return };
             // The World pane of a default layout: the window less its panels.
             let rect = [size[0] * 0.2, 60.0, size[0] * 0.6, size[1] - 120.0];
-            let s = Screen { recovery: &reload, phase: Phase::WaitingForMap, run: &run, map: Some("ascension"), retry_off: None, reload_off: None, own_game: true, busy: Some(&line) };
+            let s = Screen { recovery: &reload, phase: Phase::WaitingForMap, run: &run, map: Some("ascension"), retry_off: None, reload_off: None, own_game: true, busy: Some(&short) };
             for _ in 0..2 {
                 h.draw(|ui| {
                     ui.window("World###world-reload-test")

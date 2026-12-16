@@ -1123,7 +1123,7 @@ impl PlayUi {
                 link.paired || link.can_stop,
             );
             let run = app.pairing.run.clone();
-            let busy = app.pairing.busy.as_ref().map(play::recovery::Busy::line);
+            let busy = app.pairing.busy.as_ref().map(play::recovery::Busy::short);
             let screen = recovery::Screen {
                 recovery: &shown,
                 phase: app.pairing.phase,

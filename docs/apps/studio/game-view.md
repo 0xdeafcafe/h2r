@@ -1103,7 +1103,7 @@ socket and its start are `Link::unanswered`. Held for 2 s
 | Where | What it shows |
 |---|---|
 | over the live picture | one line along its top, `The game hasn't answered for 4 s: <why>` (`ui::play::recovery::busy`) |
-| on the reload card | the same line under the steps (`Screen::busy`) |
+| on the reload card | `The game hasn't answered for 4 s` under the steps, the title already saying why (`Busy::short`, `Screen::busy`) |
 | `game.status` | `world.busy {method, elapsed_ms, why}` |
 
 | The game is doing | `why` |

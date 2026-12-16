@@ -2061,7 +2061,7 @@ fn per_event_controls_make_no_console_line() {
     assert!(!said.iter().any(|l| l.starts_with("game: ") && l != "game: step"), "{said:?}");
 }
 
-/// An edit the game takes only at a load (here an added weapon, on a game
+/// An edit the game takes only at a load (here a weapon removed and one added, on a game
 /// without `world.placement.edit`) reloads the own game's level: the World
 /// says what changed while it reloads, and the editor camera is placed in
 /// the reloaded level again before the World shows it, so the view does
@@ -2082,8 +2082,10 @@ fn a_reload_names_its_edit_and_comes_back_at_the_editor_camera() {
         Ok(json!({}))
     });
     assert!(play.places_view(&app), "at rest Studio places the view");
-    app.session.set_allow_growth(true);
+    // A new slot order at the same count: the play copy saves without
+    // growing the fixture.
     let kind = BlockKind::Weapons;
+    app.session.remove_entry(kind, 0).unwrap();
     app.session.add_entry(kind, None).unwrap();
     until(&mut play, &mut app, "the level reload", |_, _| {
         !game.calls(agent_proto::sim::method::MAP_RELOAD).is_empty()

@@ -469,7 +469,13 @@ impl Busy {
     /// The line the World draws: "The game hasn't answered for 4 s: it is
     /// reloading the level because you changed Weapons".
     pub fn line(&self) -> String {
-        format!("The game hasn't answered for {}: {}", seconds(self.elapsed), self.why)
+        format!("{}: {}", self.short(), self.why)
+    }
+
+    /// The line under a card whose title already says why: "The game
+    /// hasn't answered for 4 s".
+    pub fn short(&self) -> String {
+        format!("The game hasn't answered for {}", seconds(self.elapsed))
     }
 
     pub fn json(&self) -> Value {
@@ -781,6 +787,7 @@ mod tests {
         i.unanswered = Some(("edit.collision.commit", Duration::from_secs(4)));
         let b = busy(&i).unwrap();
         assert_eq!(b.line(), "The game hasn't answered for 4 s: it is rebuilding the level's collision for your edit (a structure activation)");
+        assert_eq!(b.short(), "The game hasn't answered for 4 s", "the card's line: its title says why");
         assert_eq!(b.json()["method"], "edit.collision.commit");
         // A reload Studio asked for names the edit that needed it.
         i.reloading = Some(("Weapons", Duration::from_secs(4)));
