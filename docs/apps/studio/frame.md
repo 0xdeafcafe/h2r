@@ -760,7 +760,7 @@ never scrolls, so no two scrollbars stand side by side.
 | Pinned head | While a group's rows scroll, its head stays at the pane's top; a click closes the group (`tree::sticky`) |
 | Keys | Up and Down move along the rows and select a placement; Right opens a fold or steps in; Left closes it or goes to its head (`tree::step`) |
 | Eye | A group's eye shows or hides the kind in the World (`LayerId::Placement`, the volume layers, the block-out layer). Single placements have no eye or lock: the World hides by kind |
-| Properties | A split under the tree: the tree keeps 38 % until the grip is dragged, never under five rows; Properties keep at least 280 points (`outliner::split_height`) |
+| Properties | The tree starts at 38 % above the grip. Allow five tree rows and 280 pt for Properties where possible. In a short panel the level card folds into **Level details** first, then the tree can shrink to three rows to leave six rows under the Properties heading (`outliner::split_height`) |
 | Elsewhere | The placing options are the toolbar's **Options**; **Scatter** and **Launcher** are in the toolbar's **Add placement** list; **Modeling** is in the Place inspector and the Geometry tool |
 
 Agent-API labels: a group is `{name}###block-{Kind}` (`Volumes###block-volumes`,

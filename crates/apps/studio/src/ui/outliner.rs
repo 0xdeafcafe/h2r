@@ -21,34 +21,52 @@ use crate::viewport::Gpu;
 /// The tree's share of the room it shares with Properties, until the grip
 /// is dragged.
 const TREE_SHARE: f32 = 0.38;
-/// The least Properties keep, so its sliders and fields stay readable.
-const PROPS_MIN: f32 = 280.0;
-/// The least rows the tree keeps beside Properties.
-const TREE_MIN_ROWS: f32 = 5.0;
+/// Preferred sizes when the side panel is tall enough for both.
+const PROPS_PREFERRED: f32 = 280.0;
+const TREE_ROWS: f32 = 5.0;
+/// The heading, its rule, the body gap, six rows and the bottom inset.
+const PROPS_MIN: f32 = theme::PANE_HEAD_H + 1.0 + super::tags::grid::GAP
+    + 6.0 * theme::ROW_H_COMPACT + theme::WINDOW_PADDING[1];
+const TREE_MIN: f32 = 3.0 * theme::ROW_H_COMPACT + 2.0 * theme::WINDOW_PADDING[1];
 /// The grip between the tree and Properties.
 const GRIP: f32 = 8.0;
 /// The gap between the card, the filter and the tree.
 const GAP: f32 = 6.0;
 
-/// The tree's height in `avail` points shared with Properties: `share`
-/// of it, never under `tree_min`, and leaving Properties `props_min`
-/// where there is room for both.
-pub fn split_height(avail: f32, share: f32, tree_min: f32, props_min: f32) -> f32 {
-    let most = (avail - props_min).max(tree_min);
-    (avail * share).clamp(tree_min, most).round()
+/// The compact filter and the gaps on either side of the tree.
+const SPACING: f32 = theme::Density::Compact.space().item_spacing[1];
+const FILTER: f32 = theme::CONTROL_H_COMPACT + GAP * 0.5 + 2.0 * SPACING;
+const SPLIT: f32 = GRIP + SPACING;
+
+/// Leave this much above the drawer for the Outliner and a selection.
+pub(super) const SELECTED_MIN: f32 = theme::PANE_HEAD_H + 2.0 * theme::WINDOW_PADDING[1]
+    + FILTER + TREE_MIN + SPLIT + PROPS_MIN;
+
+/// Keep the usual five rows until they would crowd out the six field rows.
+fn split_height(avail: f32, share: f32) -> f32 {
+    let tree = (avail - PROPS_MIN).clamp(TREE_MIN, TREE_ROWS * theme::ROW_H_COMPACT);
+    let most = (avail - PROPS_PREFERRED).max(tree);
+    (avail * share).clamp(tree, most).round()
 }
 
 impl super::Studio {
     /// The Outliner keeps the same scene selection and field transactions as the viewport.
     pub(super) fn scenario_panel(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) {
         let _compact = theme::density(ui, theme::Density::Compact);
+        let selected = super::inspector::has_scene_pick(app);
+        let mut folded = false;
         if app.halo1_view().is_none() {
             if let Some(c) = app.compare() {
                 super::compare_banner(ui, c);
             }
             if app.session.scenario().is_some() {
-                self.level_card(ui, app, gpu);
-                ui.dummy([0.0, GAP]);
+                let full = THUMB_H_MAX + GAP + 2.0 * SPACING + FILTER + SPLIT
+                    + TREE_ROWS * theme::row_h() + PROPS_MIN;
+                folded = selected && ui.content_region_avail()[1] < full;
+                if !folded {
+                    self.level_card(ui, app, gpu);
+                    ui.dummy([0.0, GAP]);
+                }
             }
             if !super::states::panel(ui, app, Panel::Scene) {
                 return;
@@ -56,20 +74,16 @@ impl super::Studio {
             super::placement_filter(ui, app);
             ui.dummy([0.0, GAP * 0.5]);
         }
-        // The inspector's own check, so a sky, clouds or sun pick (which
-        // clears the placement selection) still shows its Properties.
-        let selected = super::inspector::has_scene_pick(app);
         let avail = ui.content_region_avail()[1];
-        let tree_min = TREE_MIN_ROWS * theme::row_h();
         let tree_h = if selected {
-            split_height(avail - GRIP, self.outline[1].split.unwrap_or(TREE_SHARE), tree_min, PROPS_MIN)
+            split_height(avail - SPLIT, self.outline[1].split.unwrap_or(TREE_SHARE))
         } else {
-            avail.max(tree_min)
+            avail.max(theme::row_h())
         };
         theme::inset_pane(ui, "##placement-hierarchy", [0.0, tree_h], || {
             super::interact::panel(ui, super::interact::Panel::Outliner);
             if app.halo1_view().is_none() && app.session.scenario().is_some() {
-                self.level_details_fold(ui, app, gpu);
+                self.level_details_fold(ui, app, gpu, folded);
             }
             // The World's pick and what is under it (`ui/world_pick.rs`).
             super::world_pick::outliner_rows(ui, app);
@@ -78,8 +92,8 @@ impl super::Studio {
         if !selected {
             return;
         }
-        split_grip(ui, &mut self.outline[1], avail - GRIP);
-        let height = ui.content_region_avail()[1].max(4.0 * theme::row_h());
+        split_grip(ui, &mut self.outline[1], avail - SPLIT);
+        let height = ui.content_region_avail()[1].max(1.0);
         theme::inset_pane(ui, "##outliner-properties", [0.0, height], || {
             super::interact::panel(ui, super::interact::Panel::TagData);
             drawer::head(ui, "Properties", None).end();
@@ -220,7 +234,7 @@ impl super::Studio {
     /// the card had no room for it, the whole description when the card
     /// cut it, the map's facts with their units after the values, and the
     /// file's facts (scenario path, checksum, game types) folded under them.
-    fn level_details_fold(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
+    fn level_details_fold(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, folded: bool) {
         let Some(map) = app.loaded_map().map(str::to_owned) else { return };
         let open = self.outline_details;
         let hit = {
@@ -236,6 +250,9 @@ impl super::Studio {
         }
         if !open {
             return;
+        }
+        if folded {
+            self.level_card(ui, app, gpu);
         }
         let indent = 22.0;
         ui.indent_by(indent);
@@ -504,15 +521,18 @@ mod tests {
     #[test]
     fn properties_keep_a_readable_height_and_the_tree_its_rows() {
         // The default share, with room for both.
-        assert_eq!(split_height(1000.0, 0.38, 110.0, 280.0), 380.0);
+        assert_eq!(split_height(1000.0, 0.38), 380.0);
         // Dragged down: Properties keep their least.
-        assert_eq!(split_height(1000.0, 0.9, 110.0, 280.0), 720.0);
+        assert_eq!(split_height(1000.0, 0.9), 720.0);
         // Dragged up: the tree keeps its rows.
-        assert_eq!(split_height(1000.0, 0.05, 110.0, 280.0), 110.0);
+        assert_eq!(split_height(1000.0, 0.05), 110.0);
         // A short panel: the share, short of Properties' least.
-        assert_eq!(split_height(500.0, 0.38, 110.0, 280.0), 190.0);
-        // No room for both: the tree keeps its rows, Properties the rest.
-        assert_eq!(split_height(300.0, 0.38, 110.0, 280.0), 110.0);
+        assert_eq!(split_height(500.0, 0.38), 190.0);
+        // Even a dragged grip leaves the head and six rows above the drawer.
+        for room in [TREE_MIN + PROPS_MIN, 300.0, 320.0] {
+            let tree = split_height(room, 0.9);
+            assert!(tree >= TREE_MIN && room - tree >= PROPS_MIN);
+        }
     }
 
     #[test]

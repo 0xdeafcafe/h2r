@@ -69,7 +69,9 @@ draws each kind (`11-properties-*.png`).
 The Outliner opens on the level as a card a few lines high, so the
 placement filter under it stays in reach (`ui/outliner.rs`, counts and
 words in `app/map_facts.rs`). The facts are the first row of the tree
-under the filter ([frame.md](frame.md#the-outliner)).
+under the filter ([frame.md](frame.md#the-outliner)). When a selection
+and an open drawer leave too little height, the card moves into
+**Level details** so the filter and Properties stay in reach.
 
 ```
 side panel (300 pt)                  narrow (170 pt)

@@ -58,3 +58,24 @@ fn the_outliner_shows_both_plasma_screen_placements() {
         }
     });
 }
+
+#[test]
+fn problems_leaves_six_rows_below_the_properties_heading() {
+    capture("problems", |h, found| {
+        let t = crate::play::testing::Temp::new("outliner-drawer");
+        let mut app = world(&t);
+        app.dispatch(Action::Select(Some((BlockKind::StartingLocations, 0))));
+        app.frame.drawer = Some(crate::app::frame::Drawer::Problems);
+        snap(h, &mut app, found, "outliner-problems");
+        let min = crate::theme::PANE_HEAD_H + crate::ui::tags::grid::GAP + 6.0 * crate::theme::ROW_H_COMPACT;
+        let pane = h.scene.find("win:##outliner-properties");
+        if !matches!(pane, Ok((r, _)) if r[3] - r[1] >= min) {
+            found.0.push(format!("Properties needs at least {min} pt"));
+        }
+        for target in ["win:##placement-hierarchy", "##outliner-filter", "props-copy"] {
+            if h.scene.find(target).is_err() {
+                found.0.push(format!("missing {target}"));
+            }
+        }
+    });
+}
