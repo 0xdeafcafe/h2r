@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use super::*;
 use crate::app::{Action, App, Doc};
 
+mod inspector;
+
 /// The window sizes (points) each state is drawn at.
 const SIZES: [[f32; 2]; 2] = [[1440.0, 900.0], [1100.0, 760.0]];
 

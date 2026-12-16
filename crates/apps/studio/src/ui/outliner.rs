@@ -192,7 +192,7 @@ impl super::Studio {
             let room = ui.content_region_avail()[0].max(1.0);
             {
                 let _bold = ui.push_font(self.fonts.bold);
-                let shown = controls::fit_text(ui, &name, room);
+                let shown = theme::fit_key(ui, &name, room);
                 ui.text(&shown);
                 if shown != name {
                     ui.set_item_tooltip(&name);
@@ -348,7 +348,7 @@ pub(super) fn instance_row(ui: &Ui, id: &str, name: &str, suffix: Option<&str>, 
     let width = ui.content_region_avail()[0];
     let suffix = suffix.filter(|s| theme::caption_width(ui, s) + GAP < width);
     let reserve = suffix.map_or(0.0, |s| theme::caption_width(ui, s) + GAP);
-    let text = super::controls::fit_text(ui, name, width - reserve);
+    let text = theme::fit_key(ui, name, width - reserve);
     let _dim = dim.then(|| ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM));
     let clicked = ui.selectable_config(format!("{text}###{id}"))
         .span_all_columns(true)
@@ -472,7 +472,7 @@ mod tests {
     }
 
     #[test]
-    fn a_long_tag_keeps_its_distinctive_end_when_cut() {
+    fn long_placement_and_tag_names_keep_their_distinctive_ends() {
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let (mut ctx, _fonts) = crate::context(None);
         ctx.font_atlas().try_claim_legacy_renderer().unwrap().build();
@@ -491,6 +491,12 @@ mod tests {
             // The plain cut loses the end, which is why rows do not use it.
             assert_eq!(theme::fit(ui, a, room), theme::fit(ui, b, room));
             assert_eq!(theme::fit_key(ui, "bubbles", 400.0), "bubbles");
+            for suffix in ["_lower", "_upper"] {
+                let name = format!("plasma_screen{suffix}");
+                let shown = theme::fit_key(ui, &name, 72.0);
+                assert!(shown.contains(theme::ELLIPSIS) && shown.ends_with(suffix), "{shown}");
+                assert!(ui.calc_text_size(&shown)[0] <= 72.0);
+            }
         });
         let _ = ctx.render_legacy();
     }

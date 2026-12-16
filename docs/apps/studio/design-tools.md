@@ -125,7 +125,10 @@ speed menu before it on one line, and says which was used
 `controls::thumb_row` (`ui/controls/list.rs`) is a 44 pt list row: an
 optional 36 pt picture (a texture, or a glyph on the well), the title,
 a dim meta line with chips after it, and an optional trailing icon
-button. Both lines are cut with … to the row.
+button. The meta line ends in … when space runs out. The Outliner,
+sidebar, list and thumb rows use `theme::fit_key` for names. It keeps
+the last component, as in `plasma_sc…_lower`, or cuts through the
+middle when that component alone is too wide.
 
 ## Toolbar controls
 

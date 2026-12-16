@@ -1,0 +1,60 @@
+//! Inspectors and tools at both frame sizes. Keep findings until both shots are on disk.
+use super::*;
+use scenario_edit::{BlockKind, fixture, layout};
+
+fn capture(name: &str, mut draw: impl FnMut(&mut Headless, &mut Findings)) {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut found = Findings::default();
+    for size in SIZES {
+        let Some(mut h) = crate::headless::gate::renderer(size, 1.0) else { return };
+        let before = found.0.len();
+        draw(&mut h, &mut found);
+        for issue in &mut found.0[before..] {
+            *issue = format!("{name} at {size:?}: {issue}");
+        }
+    }
+    found.done();
+}
+
+// Give the invented map two placements of the same scenery tag. Only their
+// script names distinguish them, just as in the main menu's Outliner.
+fn world(t: &crate::play::testing::Temp) -> App {
+    let mut map = fixture::fixture_with_object_collision();
+    let tag = br"objects\test\crate";
+    let at = map.windows(tag.len()).position(|w| w == tag).unwrap();
+    map[at..at + tag.len()].copy_from_slice(br"test\plasma_screen");
+    let def = layout::block(BlockKind::Scenery);
+    let stride = def.stride as usize;
+    let first = fixture::sfile(fixture::SCENERY_AT);
+    fixture::block(&mut map, def.offset as usize, 2, fixture::SCENERY_AT);
+    map.copy_within(first..first + stride, first + stride);
+    for (i, name) in ["plasma_screen_lower", "plasma_screen_upper"].iter().enumerate() {
+        let e = first + i * stride;
+        let slot = i + 1;
+        map[e + 2..e + 4].copy_from_slice(&(slot as i16).to_le_bytes());
+        let n = fixture::sfile(fixture::NAMES_AT + slot * layout::OBJECT_NAME_STRIDE as usize);
+        map[n..n + name.len()].copy_from_slice(name.as_bytes());
+        fixture::put(&mut map, n + layout::OBJECT_NAME_TYPE, 6 | ((i as u32) << 16));
+    }
+    let path = t.0.join("lockout.map");
+    std::fs::write(&path, map).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.dispatch(Action::OpenSource(path));
+    app.dispatch(Action::Select(Some((BlockKind::Scenery, 1))));
+    app
+}
+
+#[test]
+fn the_outliner_shows_both_plasma_screen_placements() {
+    capture("outliner", |h, found| {
+        let t = crate::play::testing::Temp::new("outliner-names");
+        let mut app = world(&t);
+        snap(h, &mut app, found, "outliner-names");
+        for name in ["plasma_screen_lower", "plasma_screen_upper"] {
+            if !h.scene.items.iter().any(|i| i.label.starts_with(name) && i.label.contains("###Scenery-")) {
+                found.0.push(format!("missing placement row for {name}"));
+            }
+        }
+    });
+}
