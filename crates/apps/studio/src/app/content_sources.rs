@@ -26,6 +26,9 @@ const RESCAN: Duration = Duration::from_secs(5);
 pub struct Found {
     snapshot: Arc<Snapshot>,
     states: Vec<(Kind, Install)>,
+    /// An unreadable folder and an empty folder both produce an empty
+    /// scan. Keep the worker's result so the UI can tell them apart.
+    pub(super) folder_error: Option<std::io::ErrorKind>,
 }
 
 impl std::ops::Deref for Found {
@@ -44,7 +47,7 @@ impl Found {
         snapshot.folder = folder;
         snapshot.scan = scan;
         snapshot.levels = levels;
-        Self { snapshot: Arc::new(snapshot), states: Vec::new() }
+        Self { snapshot: Arc::new(snapshot), states: Vec::new(), folder_error: None }
     }
 
     /// Set a kind's install state (tests).
@@ -150,11 +153,12 @@ fn watch(mut folder: PathBuf, data: PathBuf, ask: Receiver<Ask>, found: Sender<F
     let mut force = true;
     loop {
         let snapshot = Arc::new(Snapshot::gather(&folder, None));
-        let fp = snapshot.scan.fingerprint();
+        let folder_error = std::fs::read_dir(&folder).err().map(|e| e.kind());
+        let fp = (snapshot.scan.fingerprint(), folder_error);
         if force || last != Some(fp) {
             let ark = ark_install::Ark::from_snapshot(snapshot.clone(), data.clone());
             let states = Kind::ALL.map(|k| (k, ark.state(k))).to_vec();
-            let look = Found { snapshot, states };
+            let look = Found { snapshot, states, folder_error };
             if found.send(look).is_err() {
                 return;
             }
