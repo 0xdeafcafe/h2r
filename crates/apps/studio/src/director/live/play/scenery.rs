@@ -158,7 +158,8 @@ fn spawn(
 
 // Work directly on the committed half-unit grid. Exclude both roads,
 // the entire native ramp and stores footprint, and the port throats.
-// Search only the outer bank beside the first bend.
+// Spread small groves along the approach. Try both banks before
+// returning to the same slope. Each tree costs a live object and an RPC.
 fn clump(place: &Place, seed: usize) -> Vec<[f32; 3]> {
     let Some(first) = place.waypoints.first() else {
         return Vec::new();
@@ -167,12 +168,19 @@ fn clump(place: &Place, seed: usize) -> Vec<[f32; 3]> {
     let opening = origin == 0;
     let mut group = Vec::new();
     let preferred = if place.deck[1] > 0. { -1 } else { 1 };
-    let mut stations = [33, 49, 65, 81, 41, 73];
+    let mut trees: Vec<[f32; 3]> = Vec::new();
+    let mut stations = [33, 49, 65, 81, 41, 73, 25, 57, 89];
     let shift = seed % stations.len();
     stations.rotate_left(shift);
-    for side in [preferred, -preferred] {
-        for along in stations {
-            for across in [39, 49, 55, 27] {
+    for (i, along) in stations.into_iter().enumerate() {
+        let bank = if i % 2 == 0 { preferred } else { -preferred };
+        for side in [bank, -bank] {
+            for across in [39, 49, 55, 27, 21, 33, 45, 59] {
+                if trees.iter().any(|p| {
+                    (p[0] - (origin + along) as f32).hypot(p[1] - (side * across) as f32) < 18.
+                }) {
+                    continue;
+                }
                 group.clear();
                 for (dx, dy) in [(0, 0), (5, 2), (-3, 5), (3, -4)] {
                     let x = origin + along + dx;
@@ -184,13 +192,17 @@ fn clump(place: &Place, seed: usize) -> Vec<[f32; 3]> {
                         group.push(pos);
                     }
                 }
-                if group.len() >= 3 {
-                    return group;
+                if group.len() >= 2 {
+                    trees.extend(group.drain(..).take(10 - trees.len()));
+                    if trees.len() == 10 {
+                        return trees;
+                    }
+                    break;
                 }
             }
         }
     }
-    Vec::new()
+    trees
 }
 
 fn seat(place: &Place, x: i32, y: i32) -> Option<[f32; 3]> {
@@ -258,7 +270,12 @@ mod tests {
             p.heights.fill(0);
         }
         let trees = clump(&place, 0);
-        assert_eq!(trees.len(), 4);
+        assert_eq!(trees.len(), 10);
+        assert!(trees.iter().any(|p| p[1] < 0.));
+        assert!(trees.iter().any(|p| p[1] > 0.));
+        for (i, p) in trees.iter().enumerate() {
+            assert!(trees[..i].iter().all(|q| (q[0] - p[0]).hypot(q[1] - p[1]) >= 4.));
+        }
         assert_eq!(trees, clump(&place, 0));
         assert_ne!(trees, clump(&place, 1));
         assert!(trees.iter().all(|p| p[2] == 3.95));

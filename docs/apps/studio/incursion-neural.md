@@ -206,7 +206,8 @@ yards and cranes belong to unshaped fixtures. The opening lookout keeps
 its radio when the Director chooses the facility or terrace.
 
 The [scenery pass](../../../crates/apps/studio/src/director/live/play/scenery.rs)
-looks for dry ground off the routes for a clump of cedar and alder trees.
+searches both banks for dry ground off the routes. Groups of cedar and
+alder can occupy separate ledges, up to ten trees per place.
 It uses the starter's retained scenery and keeps acknowledged objects
 for the return trip. The trace records placement, unavailability
 and cleanup. An ambiguous spawn reply stops further planting until the
