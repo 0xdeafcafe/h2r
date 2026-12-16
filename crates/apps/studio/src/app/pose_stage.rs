@@ -51,7 +51,7 @@ use super::anim::PoseModel;
 use super::pose::Character;
 use super::pose_backdrop_gpu::{self as backdrop, Behind, Scene};
 use super::pose_background::{self as bg, Background, Kind};
-use super::pose_level::{LEVEL_FAR, PoseLevel, level_load, level_view};
+use super::pose_level::{LEVEL_FAR, PoseLevel, cut_near, level_load, level_point, level_view};
 use super::pose_spots::{Spot, SpotKind};
 use super::stage_light::Rig;
 use crate::viewport::level::{Loading, SkyLayer};
@@ -650,6 +650,10 @@ impl GameStage {
             let facing = background.level_facing.unwrap_or(spot.facing);
             let feet = model.bounds.map_or(0.0, |b| b.0[2]);
             let seen = level_view(view, spot.position, facing, feet);
+            // A wall between the eye and the character is cut away.
+            let centre = level_point(model.sphere.0, spot.position, facing, feet);
+            let between = lock(lv).between(centre, seen.position);
+            let seen = between.map_or(seen, |p| cut_near(seen, p));
             self.level_seen = Some(seen);
             let (opaque, after, sky) = {
                 let l = lock(lv);

@@ -57,6 +57,22 @@ impl PoseLevel {
         scenario_edit::geometry::surface(&self.floor, &ray).filter(|hit| p[2] + 0.25 - hit[2] <= FLOOR_REACH).unwrap_or(p)
     }
 
+    /// Where the level stands between `eye` and `centre` (the character's
+    /// middle): the point of the world nearest the character on the line
+    /// from it to the eye, when the world crosses that line. What hides
+    /// the character from the camera: the level's frame cuts away all of
+    /// the world nearer the eye than it ([`cut_near`]).
+    pub fn between(&self, centre: [f32; 3], eye: [f32; 3]) -> Option<[f32; 3]> {
+        let d = [eye[0] - centre[0], eye[1] - centre[1], eye[2] - centre[2]];
+        let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        if length < 1e-3 {
+            return None;
+        }
+        let ray = Ray { origin: centre, dir: d.map(|v| v / length) };
+        let t = self.floor.iter().filter_map(|tri| ray.triangle(&tri.p)).filter(|t| *t < length).min_by(f32::total_cmp)?;
+        Some([centre[0] + ray.dir[0] * t, centre[1] + ray.dir[1] * t, centre[2] + ray.dir[2] * t])
+    }
+
     /// The light on the floor under `p` (`NativeLoad::light_at`): the
     /// first BSP's that has one.
     pub fn light_at(&self, p: [f32; 3]) -> Option<[f32; 3]> {
@@ -121,26 +137,49 @@ pub(crate) fn level_view(view: frame_types::RenderCamera, spot: [f32; 3], facing
     }
 }
 
+/// A point `p` of the stage carried into the level as [`level_view`]
+/// carries the stage's camera.
+pub(crate) fn level_point(p: [f32; 3], spot: [f32; 3], facing: f32, feet: f32) -> [f32; 3] {
+    let (s, c) = facing.to_radians().sin_cos();
+    [c * p[0] - s * p[1] + spot[0], s * p[0] + c * p[1] + spot[1], p[2] - feet + spot[2]]
+}
+
+/// `view` (in the level) with its near plane pushed just past `between`
+/// (`PoseLevel::between`): the world between the eye and the character
+/// cut away, as an editor's camera cuts a wall it stands behind. The W
+/// depth the frame keeps does not move with the near plane.
+pub(crate) fn cut_near(view: frame_types::RenderCamera, between: [f32; 3]) -> frame_types::RenderCamera {
+    let depth: f32 = (0..3).map(|k| (between[k] - view.position[k]) * view.forward[k]).sum();
+    frame_types::RenderCamera { near: view.near.max(depth + 0.05), ..view }
+}
+
 impl Rig {
     /// The light of the level's floor under the character (`light`,
     /// `NativeLoad::light_at`) as a rig: its colour from everywhere, a
-    /// little more from above, and a soft key from above the front, as the
-    /// game lights an object from the lightmap it stands on.
+    /// little more from above, and a key from above the front, as the
+    /// game lights an object from the lightmap it stands on. The strengths
+    /// go as the square root of the floor's light: the floor's texel is
+    /// what reaches the ground, darker than what reaches a standing figure
+    /// under an overhang or by a wall, and a figure in a dim spot still
+    /// reads (Coagulation's open field, light 1.3, is lit as the root
+    /// gives; Lockout's sheltered start, 0.21, about twice the linear).
     pub fn level(light: [f32; 3]) -> Rig {
         let peak = light.iter().copied().fold(0.0f32, f32::max).max(1e-3);
         let colour = light.map(|c| (c / peak).clamp(0.0, 1.0));
-        let key = Lamp { yaw: 300.0, pitch: 55.0, colour, strength: (peak * 0.5).clamp(0.0, 2.0) };
+        let root = peak.sqrt();
+        let key = Lamp { yaw: 300.0, pitch: 55.0, colour, strength: (root * 0.6).clamp(0.0, 2.0) };
         let off = Lamp { strength: 0.0, ..key };
         Rig {
             key,
             fill: off,
             rim: off,
-            ambient: Ambient { sky: colour, ground: colour.map(|c| c * 0.6), strength: (peak * 0.6).clamp(0.2, 2.0) },
+            ambient: Ambient { sky: colour, ground: colour.map(|c| c * 0.6), strength: (root * 0.7).clamp(0.2, 2.0) },
             follow_camera: false,
             exposure: 0.0,
         }
         .clamped()
     }
+
 }
 
 #[cfg(test)]
@@ -166,6 +205,9 @@ mod tests {
         assert!(near(v.position, [10.0, 22.0, 6.5]), "{:?}", v.position);
         assert!(near(v.forward, [0.0, -1.0, 0.0]), "{:?}", v.forward);
         assert_eq!(v.far, LEVEL_FAR);
+        assert!(near(level_point(view.position, [10.0, 20.0, 5.0], 90.0, -0.5), v.position), "a point goes where the eye goes");
+        let cut = cut_near(v, [10.0, 21.0, 6.5]);
+        assert!((cut.near - 1.05).abs() < 1e-4, "the near plane just past the wall: {}", cut.near);
         let rig = Rig::level([0.4, 0.8, 0.2]);
         assert!(rig.ambient.strength > 0.0 && rig.key.colour[1] == 1.0);
     }
