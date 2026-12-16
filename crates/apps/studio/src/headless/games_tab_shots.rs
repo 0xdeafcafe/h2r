@@ -319,14 +319,7 @@ fn the_games_tab_in_each_state() {
         assert_eq!(h.studio.workspace.games.probe().3, Some(format!("source-{h1}")), "a failed source is the first that needs something");
         shot(&mut h, &mut a, &mut found, "install-failed");
 
-        // Probe failed.
-        let mut a = App::new();
-        a.set_data_root(t.0.join(format!("data-probe-{w}")));
-        let (scan, levels) = mock();
-        a.set_content_for_shot(states(Found::for_test(FOLDER.into(), scan, levels)).with_state(Kind::Halo1Xbox, Install::Failed));
-        launch(&mut h, &mut a);
-        pick(&mut h, &mut a, Kind::Halo1Xbox);
-        shot(&mut h, &mut a, &mut found, "probe-failed");
+        h.scene.find(&format!("Retry###content-install-{h1}")).expect("retry the failed install");
 
         // Search: matches from every source under their headings, the list's
         // counts, rows with none dimmed; a miss; a path that exists.
@@ -388,6 +381,58 @@ fn the_games_tab_in_each_state() {
         }
     }
     drop(turn);
+    assert!(found.0.is_empty(), "{:#?}", found.0);
+}
+
+#[test]
+fn matching_source_names_show_the_folder_and_open_its_own_maps() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("games-folders");
+    let mut found = Findings::default();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else { return };
+        let mut a = App::new();
+        a.set_data_root(t.0.join(format!("data-{}", size[0])));
+        let sources = vec![
+            source(Kind::Halo1Ce, "h1pc", &["dangercanyon"], 42),
+            source(Kind::Halo1Ce, "custom", &["timberland"], 42),
+        ];
+        let ids = sources.iter().map(source_id).collect::<Vec<_>>();
+        let scan = Scan { sources, unknown: vec![] };
+        a.set_content_for_shot(Found::for_test(FOLDER.into(), scan, vec![]));
+        launch(&mut h, &mut a);
+        for (i, (folder, map)) in [("h1pc", "dangercanyon"), ("custom", "timberland")].into_iter().enumerate() {
+            let row = format!("Custom Edition ({folder})###games-row-source-{}", ids[i]);
+            h.step(&mut a, &click(&row)).unwrap();
+            h.scene.find(&format!("{map}###content-{i}-{map}")).unwrap();
+        }
+        shot(&mut h, &mut a, &mut found, "custom-edition-folders");
+    }
+    assert!(found.0.is_empty(), "{:#?}", found.0);
+}
+
+#[test]
+fn retry_after_a_failed_check_rescans_without_installing() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("games-recheck");
+    let mut found = Findings::default();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else { return };
+        let mut a = App::new();
+        a.set_data_root(t.0.join(format!("data-{}", size[0])));
+        let (scan, levels) = mock();
+        a.set_content_for_shot(states(Found::for_test(FOLDER.into(), scan, levels)).with_state(Kind::Halo3Xbox, Install::Failed));
+        let rescanned = a.listen_for_rescan();
+        launch(&mut h, &mut a);
+        pick(&mut h, &mut a, Kind::Halo3Xbox);
+        shot(&mut h, &mut a, &mut found, "probe-failed");
+        let id = id_of(Kind::Halo3Xbox);
+        h.scene.find(&format!("Install###content-install-{id}")).expect("separate installation");
+        assert!(!rescanned());
+        h.step(&mut a, &click(&format!("Retry###games-recheck-{id}"))).unwrap();
+        assert!(rescanned() && a.content_scanning());
+        assert!(a.content_progress().is_none() && a.content_last_install().is_none());
+    }
     assert!(found.0.is_empty(), "{:#?}", found.0);
 }
 

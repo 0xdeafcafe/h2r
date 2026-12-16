@@ -580,6 +580,7 @@ pub struct Row<'a> {
     progress: Option<Option<f32>>,
     fold: Option<bool>,
     indent: u8,
+    title_fit: fn(&Ui, &str, f32) -> String,
     meta_fit: fn(&Ui, &str, f32) -> String,
     marks: &'a [(usize, usize)],
 }
@@ -612,6 +613,7 @@ impl<'a> Row<'a> {
             progress: None,
             fold: None,
             indent: 0,
+            title_fit: theme::fit,
             meta_fit: theme::fit,
             marks: &[],
         }
@@ -678,6 +680,12 @@ impl<'a> Row<'a> {
     /// A row under a folding row: in by one glyph column a level.
     pub fn indent(mut self, level: u8) -> Self {
         self.indent = level;
+        self
+    }
+
+    /// Keep a distinguishing suffix visible on long titles.
+    pub fn title_fit(mut self, fit: fn(&Ui, &str, f32) -> String) -> Self {
+        self.title_fit = fit;
         self
     }
 
@@ -755,7 +763,7 @@ impl<'a> Row<'a> {
         let title_room = (right - left - if meta_w > 0.0 { meta_w + 2.0 * GAP } else { 0.0 }).max(0.0);
         let note_w = if self.note.is_empty() { 0.0 } else { ui.calc_text_size(self.note)[0] + GAP };
         let noted = note_w > 0.0 && title_room - note_w >= title_room * 0.5;
-        let title = theme::fit(ui, self.title, if noted { title_room - note_w } else { title_room });
+        let title = (self.title_fit)(ui, self.title, if noted { title_room - note_w } else { title_room });
         mark_matches(ui, &dl, &title, self.marks, [left, y], h);
         dl.add_text([left, ty], self.title_ink, &title);
         if noted {

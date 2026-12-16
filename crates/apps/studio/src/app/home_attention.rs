@@ -6,7 +6,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use h1_store::key::Game;
 
 use super::assets::AssetId;
-use super::content_library::short;
 use super::content_sources::{opens, source_id};
 use super::game_setup::game_type::Lens;
 use super::shell::LinkPage;
@@ -23,6 +22,7 @@ pub struct Row {
 pub enum Repair {
     Imports { game: Game, map: String },
     Retry(String),
+    Recheck(String),
     Update(String),
     ChooseFolder,
     Package(String),
@@ -33,7 +33,7 @@ impl Repair {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Imports { .. } => "Open Imports",
-            Self::Retry(_) => "Retry",
+            Self::Retry(_) | Self::Recheck(_) => "Retry",
             Self::Update(_) => "Update",
             Self::ChooseFolder => "Choose folder…",
             Self::Package(_) => "Open package",
@@ -57,6 +57,11 @@ impl Repair {
                 app.imports.log = None;
                 app.imports.note = None;
                 app.imports.picked = Some(map);
+            }
+            Self::Recheck(id) => {
+                app.content.reveal = Some(id);
+                app.open_link_page(LinkPage::Games);
+                app.content_rescan();
             }
             Self::Retry(id) | Self::Update(id) => {
                 app.content.reveal = Some(id.clone());
@@ -134,19 +139,6 @@ impl App {
         rows
     }
 
-    /// Two copies of a disc can have the same kind and install state.
-    /// Include the relative path only when the game alone is ambiguous.
-    fn repair_source_name(&self, source: &cmd_import::Source) -> String {
-        let name = short(source.kind);
-        if let Some(found) = self.content()
-            && found.scan.sources.iter().any(|s| s.kind == source.kind && s.path != source.path)
-        {
-            let path = source.path.strip_prefix(&found.folder).unwrap_or(&source.path);
-            return one_line(&format!("{name} ({})", path.display()));
-        }
-        name.to_owned()
-    }
-
     fn source_issues(&mut self) -> Vec<Row> {
         let mut rows = Vec::new();
         if let Some(error) = self.content().and_then(|f| f.folder_error) {
@@ -171,7 +163,7 @@ impl App {
             for (id, issues) in by_source {
                 let failed = issues.iter().filter(|(rank, _)| *rank == 0).count();
                 let name = id.as_deref().and_then(|id| self.content_source(id).ok())
-                    .map_or_else(|| game.label().to_owned(), |s| self.repair_source_name(&s));
+                    .map_or_else(|| game.label().to_owned(), |s| self.source_display_name(&s));
                 let why = match failed {
                     0 if issues.len() == 1 => "1 map has conversion errors".into(),
                     0 => format!("{} maps have conversion errors", issues.len()),
@@ -198,13 +190,13 @@ impl App {
             let (why, action) = if failed {
                 ("installation failed", Repair::Retry(id))
             } else if state == "probe_failed" {
-                ("the installation could not be checked", Repair::Retry(id))
+                ("the installation could not be checked", Repair::Recheck(id))
             } else if state == "stale" {
                 ("the installation is out of date", Repair::Update(id))
             } else {
                 continue;
             };
-            let name = self.repair_source_name(s);
+            let name = self.source_display_name(s);
             rows.push(Row { message: format!("{name}: {why}"), action });
         }
         rows
@@ -276,6 +268,28 @@ mod tests {
         let selected = maps.iter().find(|r| Some(&r.stem) == app.imports.picked.as_ref()).unwrap();
         assert_eq!(selected.source.as_ref(), Some(&id));
         assert_eq!(selected.state, "failed");
+    }
+
+    #[test]
+    fn retrying_a_failed_check_from_home_only_rescans() {
+        let (_root, mut app) = scratch();
+        let source = cmd_import::Source {
+            kind: Kind::Halo3Xbox,
+            path: app.data_root().join("halo3.iso"),
+            maps: vec!["010_jungle".into()],
+            bytes: 42,
+            mtime: 1,
+        };
+        let id = source_id(&source);
+        let scan = Scan { sources: vec![source], unknown: vec![] };
+        app.set_content_for_shot(Found::for_test(app.data_root(), scan, vec![]).with_state(Kind::Halo3Xbox, Install::Failed));
+        let rescan = app.listen_for_rescan();
+        let row = app.home_attention().pop().unwrap();
+        assert_eq!(row.action.label(), "Retry");
+        row.action.run(&mut app);
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Games));
+        assert_eq!(app.take_games_source(), Some(id));
+        assert!(rescan() && app.content_progress().is_none());
     }
 
     #[test]
