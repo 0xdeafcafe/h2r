@@ -393,6 +393,27 @@ fn render(app: &mut App, api: &mut crate::api::Api, name: &str, renderer: &str) 
     got
 }
 
+/// A character's tone in an RGBA picture: over the pixels that differ from
+/// the top-left one (the backdrop) by more than 8 in a channel, the mean
+/// luma (0 to 1) and the share that are near white (every channel 220 or
+/// more).
+fn tone(rgba: &[u8]) -> (f32, f32) {
+    let backdrop = [rgba[0], rgba[1], rgba[2]];
+    let (mut n, mut sum, mut white) = (0usize, 0.0f32, 0usize);
+    for p in rgba.chunks_exact(4) {
+        if p[..3].iter().zip(&backdrop).all(|(a, b)| a.abs_diff(*b) <= 8) {
+            continue;
+        }
+        n += 1;
+        sum += (0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2])) / 255.0;
+        white += usize::from(p[..3].iter().all(|&c| c >= 220));
+    }
+    if n == 0 {
+        return (0.0, 0.0);
+    }
+    (sum / n as f32, white as f32 / n as f32)
+}
+
 /// The pixels of two same-sized pictures that differ by more than 8 in a
 /// channel.
 fn differing(a: &[u8], b: &[u8]) -> usize {
@@ -438,6 +459,20 @@ fn disc_pose_stage_by_the_game_renderer() {
     let side = super::frame_shots::out_dir().join("pose").join("pose-chief-vs-preview.png");
     crate::headless::write_png(&side, &both, w * 2, hh).unwrap();
     eprintln!("pose shot: {}", side.display());
+    // The page's own picture by the game's renderer, as the page shows it.
+    let (page, pw, ph) = h.studio.pose_game_picture(&h.gfx).expect("the page's game picture");
+    let page_path = super::frame_shots::out_dir().join("pose").join("chief-page-game.png");
+    crate::headless::write_png(&page_path, &page, pw, ph).unwrap();
+    eprintln!("pose shot: {}", page_path.display());
+    // pose.render draws what the page draws: Chief's pixels have the
+    // page's tone (olive armour, a dark undersuit and visor), not a pale
+    // one (a picture whose accumulation target held nothing).
+    let ((page_luma, page_white), (luma, white)) = (tone(&page), tone(&game));
+    eprintln!("tone: page luma {page_luma:.3} white {page_white:.3}; pose.render luma {luma:.3} white {white:.3}; {}", rest["parts"]);
+    assert!(
+        (luma - page_luma).abs() < 0.1 && white < page_white + 0.05,
+        "pose.render's picture has the page's tone: page luma {page_luma:.3}, white {page_white:.3}; pose.render luma {luma:.3}, white {white:.3}"
+    );
     assert!(gaps.is_empty(), "nothing of Chief is left out: {gaps:?}");
     assert_eq!(rest["quality"], "game", "{rest}");
     // Chief's emblem (`mc_emblem`) is a layer-2 shader, drawn after the

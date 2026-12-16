@@ -223,6 +223,13 @@ impl PoseUi {
         self.drawn = None;
         self.picture = None;
     }
+
+    /// The last frame the game's renderer drew for the stage, read back
+    /// as RGBA, and its size: what the page shows of it.
+    #[cfg(test)]
+    pub(crate) fn game_picture(&self, ctx: &gfx::GfxContext) -> Result<(Vec<u8>, u32, u32), String> {
+        self.game.read(ctx)
+    }
 }
 
 fn said(app: &mut App, r: Result<String, String>) {

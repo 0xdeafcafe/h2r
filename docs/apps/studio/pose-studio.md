@@ -204,6 +204,11 @@ layer (`Placed::sections`).
 A frame drawn again that holds the character is no failure: the first
 finished frame was a frame early.
 
+`pose.render` draws on past its first finished frame until two frames in
+a row agree, at most 8 more (`GameStage::capture`). The page's stage
+shows a later frame than its first: it draws each UI frame while its
+camera eases in.
+
 The fallback is the native preview (`Portrait`, the Lit debug mode): base
 maps, one key light from the light choice, no game shaders. There a part
 whose game shader is an illuminated bump and environment map draws as its
