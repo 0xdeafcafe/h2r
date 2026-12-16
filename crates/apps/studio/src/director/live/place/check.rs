@@ -935,8 +935,8 @@ mod tests {
             })
         };
         for offset in [-1., 0., 1.] {
-            assert!(visible(56., offset, 100.));
-            assert!(visible(116., offset, 76.));
+            assert!(visible(56., offset, 100.), "56 to the cleft at offset {offset}");
+            assert!(visible(116., offset, 76.), "116 to the cleft at offset {offset}");
         }
         // At the dismount the near stone hides even the centre.
         assert!(!visible(68., 0., 89.));
@@ -1015,7 +1015,7 @@ mod tests {
             assert_eq!(checks["east_return"], json!(route));
             let walk = checks["max_walk_grade_deg"].as_f64().unwrap();
             assert!((walk - (3.5_f64 / 17.).atan().to_degrees()).abs() < 0.001);
-            assert_eq!(checks["max_grade_deg"].as_f64(), Some(0.));
+            assert_eq!(checks["max_grade_deg"].as_f64(), Some(0.), "index {index} {scale:?}: {checks}");
             assert_eq!(route.first(), Some(&place.deck));
             assert_eq!(route.last(), Some(&place.yard));
             assert!(route[1][0] > place.deck[0] + 6.);

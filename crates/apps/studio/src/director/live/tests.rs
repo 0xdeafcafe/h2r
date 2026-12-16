@@ -884,7 +884,7 @@ fn native_crossings_size_defenders_and_require_every_identity_before_completion(
     for missing_defender in [false, true] {
         let fault = Fault::NativeJourney { missing_defender };
         let (game, rows, result) = trial_source(false, fault, true, Some(42));
-        assert_eq!((game.commits, game.webs, game.redirects), (5, 12, 0));
+        assert_eq!((game.commits, game.webs, game.redirects), (5, 12, 0), "{result:?}");
         assert_eq!(game.starts.len(), 4);
         assert_eq!(game.stops, [1, 2, 3, 4]);
         for (i, start) in game.starts.iter().enumerate() {
