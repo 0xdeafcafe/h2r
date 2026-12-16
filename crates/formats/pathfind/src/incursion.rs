@@ -33,7 +33,7 @@ const RAMP_DEPTHS: [[f32; 6]; 4] = [
     [18., 30., 9., 27., 12., 21.],
 ];
 pub const FORMATIONS: u8 = RAMP_DEPTHS.len() as u8;
-pub const MAX_DEFENDERS: usize = RAMP_START + RAMP_DEPTHS.len();
+pub const MAX_DEFENDERS: usize = RAMP_START + RAMP_DEPTHS[0].len();
 pub const KIT_SLOTS: usize = 2 * (MAX_DEFENDERS + 1);
 
 pub fn defenders([x, y, z]: [f32; 3]) -> [[f32; 3]; MAX_DEFENDERS] {
@@ -244,6 +244,8 @@ mod tests {
 
     #[test]
     fn every_formation_uses_separated_bound_posts_on_its_assigned_floor() {
+        assert_eq!(MAX_DEFENDERS, 13);
+        assert_eq!(KIT_SLOTS, 28);
         for index in 1..=4 {
             for y in OFFSETS {
                 let q = quads(index, y).unwrap();
