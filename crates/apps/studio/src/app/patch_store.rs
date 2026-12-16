@@ -251,6 +251,11 @@ impl App {
         &mut self,
         list: &[Patch],
     ) -> Result<Vec<(String, Resolution)>, String> {
+        // The footer needs a count even in a project with no patches.
+        // There is nothing to index or resolve in that case.
+        if list.is_empty() {
+            return Ok(Vec::new());
+        }
         let (world, tree) = self.patch_world(list);
         let mut guard = self.guard_for(tree);
         list.iter()

@@ -1475,9 +1475,12 @@ impl Api {
         if agent_proto::memory_serve::supports(method) {
             return agent_proto::memory_serve::call(method, params);
         }
-        // A call may write a package: the window's cached set is read
-        // again (`app::package_set`). The window's own reads do not.
-        if !matches!(method, m::STUDIO_PERF | m::STUDIO_THREADS | m::RULES_VIEW) && !method.starts_with("session.") {
+        // Camera motion and timing reads do not write packages. Invalidating
+        // here makes the footer resolve the patch list on every camera move.
+        if !matches!(method, m::STUDIO_PERF | m::STUDIO_THREADS | m::RULES_VIEW
+            | m::VIEW_CAMERA | m::VIEW_STATS | m::GAME_STATUS)
+            && !method.starts_with("session.")
+        {
             app.packages_changed();
         }
         for p in &mut self.providers {
