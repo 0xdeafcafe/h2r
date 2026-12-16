@@ -366,8 +366,9 @@ card's click dispatch the same action as the picker.
 #### Empty and first-run states
 
 The sidebar shows library setup and indexing messages in **Everything**
-(`ui/library.rs`, `app/tags_side.rs`). **Set up tag library** opens
-the setup form on Get Started. With a level open, **This scenario**
+(`ui/library.rs`, `app/tags_side.rs`). **No tag library yet** offers
+**Set up tag library**, which opens the setup form on Get Started.
+With a level open, **This scenario**
 can list the level's tags while the library builds.
 
 Over and in place of a tag's form:

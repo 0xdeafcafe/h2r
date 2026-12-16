@@ -309,7 +309,6 @@ fn tags_empty(ui: &Ui, app: &App, state: &crate::app::tags_side::TagsEmpty) -> O
     }
     let height = ui.content_region_avail()[1];
     theme::empty_state_actions(ui, glyph, &title, &hint, &labels, Some(height)).map(|i| match acts[i].1 {
-        EmptyAction::OpenLevel => EmptyBench::OpenScenario,
         EmptyAction::SetUpLibrary => EmptyBench::SetUpTags,
         EmptyAction::BrowseLevel => EmptyBench::BrowseLevel,
     })

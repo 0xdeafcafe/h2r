@@ -78,6 +78,10 @@ fn get_started_is_a_tab_in_each_state() {
         assert!(app.home_front());
         assert!(h.scene.find("###workspace-resume").is_err(), "Get Started alone has no editor to return to");
         assert!(h.scene.find("###home-repository").is_err(), "the library lives in the sidebar");
+        assert!(h.scene.find("###tags-open-level").is_err(), "Open level belongs to the page");
+        if !app.frame.library.narrow() {
+            h.scene.find("tag-library>###tags-setup").expect("setup in the empty sidebar");
+        }
         // The wordmark is painted directly, so check the captured pixels
         // against the first tile's content edge at both sidebar widths.
         let (rgba, [stride, _]) = h.shot().unwrap();

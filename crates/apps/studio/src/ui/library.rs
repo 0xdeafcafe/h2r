@@ -687,9 +687,6 @@ pub fn draw(
                         crate::app::tags_side::EmptyAction::BrowseLevel => {
                             actions.push(Action::Row(crate::ui::content_rows::Row::MapTags));
                         }
-                        crate::app::tags_side::EmptyAction::OpenLevel => {
-                            actions.push(Action::ShowHome);
-                        }
                     }
                 }
             }

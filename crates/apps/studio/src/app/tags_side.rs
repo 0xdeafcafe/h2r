@@ -721,9 +721,7 @@ pub fn building_progress(error: &str) -> &str {
     if rest.starts_with("0 of 0") { "Reading the disc\u{2026}" } else { rest }
 }
 
-/// The one state the Tags tab draws with no tag open, across the list and
-/// the centre, so the two never disagree. The setup task has one name
-/// everywhere: **Set up tag library**.
+/// The library's empty states and the actions available in each.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TagsEmpty {
     /// No level, no library.
@@ -741,7 +739,6 @@ pub enum TagsEmpty {
 /// What a [`TagsEmpty`] action does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EmptyAction {
-    OpenLevel,
     SetUpLibrary,
     BrowseLevel,
 }
@@ -763,7 +760,7 @@ impl TagsEmpty {
 
     pub fn title(&self) -> String {
         match self {
-            TagsEmpty::NoTags => "No tags to browse".to_owned(),
+            TagsEmpty::NoTags => "No tag library yet".to_owned(),
             TagsEmpty::LevelReady { level, .. } => format!("{level}'s tags are ready"),
             TagsEmpty::Building { .. } => "Building the tag library".to_owned(),
             TagsEmpty::Failed { .. } => "Tags are unavailable".to_owned(),
@@ -774,7 +771,7 @@ impl TagsEmpty {
     /// The hint under the title. `recent` is whether recent tags follow.
     pub fn hint(&self, recent: bool) -> String {
         match self {
-            TagsEmpty::NoTags => "Open a level, or set up the tag library to browse every map's tags.".to_owned(),
+            TagsEmpty::NoTags => "Set up the library to browse tags across maps.".to_owned(),
             TagsEmpty::LevelReady { tags, .. } => {
                 let n = grouped(*tags);
                 let what = if *tags == 1 { "tag" } else { "tags" };
@@ -796,11 +793,10 @@ impl TagsEmpty {
         let set_up = (format!("{SET_UP_LIBRARY}###tags-setup"), EmptyAction::SetUpLibrary);
         let browse = |level: &str| (format!("Browse {level}'s tags###tags-browse-level"), EmptyAction::BrowseLevel);
         match self {
-            TagsEmpty::NoTags => vec![("Open level\u{2026}###tags-open-level".to_owned(), EmptyAction::OpenLevel), set_up],
             TagsEmpty::LevelReady { level, .. } => vec![browse(level), set_up],
             TagsEmpty::Building { level: Some(level), .. } => vec![browse(level)],
             TagsEmpty::Building { level: None, .. } | TagsEmpty::PickTag => Vec::new(),
-            TagsEmpty::Failed { .. } => vec![set_up],
+            TagsEmpty::NoTags | TagsEmpty::Failed { .. } => vec![set_up],
         }
     }
 
@@ -1017,10 +1013,10 @@ mod tests {
         assert_eq!(Library::of(None), Library::Ready);
 
         let none = TagsEmpty::of(None, Library::Missing);
-        assert_eq!(none.title(), "No tags to browse");
+        assert_eq!(none.title(), "No tag library yet");
         let acts = none.actions();
-        assert_eq!(acts.iter().map(|a| a.1).collect::<Vec<_>>(), [EmptyAction::OpenLevel, EmptyAction::SetUpLibrary]);
-        assert!(acts[1].0.starts_with("Set up tag library###"));
+        assert_eq!(acts.iter().map(|a| a.1).collect::<Vec<_>>(), [EmptyAction::SetUpLibrary]);
+        assert!(acts[0].0.starts_with("Set up tag library###"));
 
         let level = TagsEmpty::of(Some(("ascension", 4505)), Library::Missing);
         assert_eq!(level.title(), "ascension's tags are ready");
