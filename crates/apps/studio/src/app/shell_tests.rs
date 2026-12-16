@@ -269,7 +269,7 @@ fn a_tag_tab_closes_keeping_its_edits_and_the_map_asks_first() {
     assert!(docs(&app).is_empty());
     app.sync_bench();
     assert!(app.frame.chain.current().is_none());
-    assert!(app.frame.home);
+    assert!(app.home_front());
     assert_eq!(app.front_doc(), None);
     assert!(
         !app.log().iter().any(|l| l.status.is_error()),
@@ -962,7 +962,7 @@ fn closing_the_front_tab_returns_to_the_last_used_tab_not_its_neighbour() {
     app.dispatch(Action::ShowHome);
     app.dispatch(Action::CloseDoc(kit));
     assert!(app.home_front());
-    assert_eq!(app.front_page(), Page::Home);
+    assert_eq!(app.front_page(), Page::Link(crate::app::shell::LinkPage::Home));
 }
 
 /// A close the unsaved-changes prompt cancels keeps the front and the
@@ -989,8 +989,8 @@ fn a_cancelled_close_keeps_the_front_and_the_history() {
     app.resolve(Answer::Discard);
     assert!(docs(&app).is_empty());
     assert!(app.tabs.history().is_empty());
-    assert!(app.frame.home);
-    assert_eq!(app.front_page(), Page::Home);
+    assert!(app.home_front());
+    assert_eq!(app.front_page(), Page::Link(crate::app::shell::LinkPage::Home));
 }
 
 /// Two packages' items of one name are two tabs with two keys, and the
@@ -1041,7 +1041,7 @@ fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
     assert_eq!(app.page_body(Page::Doc(kit)), Body::Dock);
     assert_eq!(
         app.strip_pages(),
-        [Page::World, Page::Scripts, Page::Cinematics, Page::Tags, Page::Doc(kit)]
+        [Page::World, Page::Scripts, Page::Cinematics, Page::Tags, Page::Link(crate::app::shell::LinkPage::Home), Page::Doc(kit)]
     );
 
     app.dispatch(Action::NewHopper);
@@ -1060,8 +1060,8 @@ fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
     app.frame.repository = false;
 
     app.dispatch(Action::ShowHome);
-    assert_eq!(app.front_page(), Page::Home);
-    assert_eq!(app.page_body(Page::Home), Body::Home);
+    assert_eq!(app.front_page(), Page::Link(crate::app::shell::LinkPage::Home));
+    assert_eq!(app.page_body(Page::Link(crate::app::shell::LinkPage::Home)), Body::Page(crate::app::shell::LinkPage::Home));
     let view = app.frame_view();
     assert_eq!(view["front"], "home");
     assert_eq!(view["strip"][0], json!({"key": "world", "title": "World", "pinned": true, "front": false}));
@@ -1252,7 +1252,7 @@ fn a_closed_menu_page_gives_the_front_back() {
         assert_eq!(bare.front_page(), Page::Link(link));
         assert_eq!(bare.page_body(Page::Link(link)), Body::Page(link));
         bare.close_link_page(link);
-        assert_eq!(bare.front_page(), Page::Home, "{link:?} was the last tab: Get Started");
+        assert_eq!(bare.front_page(), Page::Link(crate::app::shell::LinkPage::Home), "{link:?} was the last tab: Get Started");
     }
     // Two pages open: closing the front one brings the other forward;
     // closing that one too lands on Get Started.
@@ -1261,7 +1261,7 @@ fn a_closed_menu_page_gives_the_front_back() {
     bare.close_link_page(LinkPage::Imports);
     assert_eq!(bare.front_page(), Page::Link(LinkPage::Devices));
     bare.close_link_page(LinkPage::Devices);
-    assert_eq!(bare.front_page(), Page::Home);
+    assert_eq!(bare.front_page(), Page::Link(crate::app::shell::LinkPage::Home));
     // The UI and HUD tabs open with nothing in them, and close.
     for (key, doc) in [("ui", Doc::Ui), ("hud", Doc::Hud)] {
         bare.open_page(key).unwrap();
@@ -1273,20 +1273,21 @@ fn a_closed_menu_page_gives_the_front_back() {
     assert!(bare.open_page("world").is_err(), "World needs a level");
 }
 
-/// Home is `frame.home`. Go > Get Started shows Home; a jump from Home to
-/// the editor that leaves Home's layout behind draws the front tab's page,
-/// and the description says so.
+/// Get Started is in front while its link is. Go > Get Started shows it; a
+/// jump from it to the editor leaves it in the strip behind the front tab's
+/// page, and the description says so.
 #[test]
 fn home_is_in_front_only_while_home_is_shown() {
     let t = Temp::new("home-front");
     let mut app = level_app(&t.0);
     app.dispatch(Action::ShowHome);
-    assert_eq!((app.front_page(), app.page_body(Page::Home)), (Page::Home, Body::Home));
-    assert_eq!(strip(&app).1, Vec::<String>::new(), "no tab lit over Home");
+    assert_eq!((app.front_page(), app.page_body(Page::Link(crate::app::shell::LinkPage::Home))), (Page::Link(crate::app::shell::LinkPage::Home), Body::Page(crate::app::shell::LinkPage::Home)));
+    assert_eq!(strip(&app).1, ["home"], "Get Started is the tab lit");
 
-    // Home's Return to editor: Home's layout stays, Home does not.
-    app.frame.home = false;
-    assert!(app.home_front());
+    // Return to editor: Get Started stays in the strip, behind World.
+    app.leave_home();
+    assert!(!app.home_front());
+    assert!(strip(&app).0.contains(&"home".to_owned()));
     assert_eq!(app.front_page(), Page::World);
     assert_eq!(app.frame_view()["body"], "dock");
     assert_eq!(strip(&app).1, ["world"]);

@@ -118,6 +118,7 @@ fn destination(kind: &str, rest: &str) -> &'static str {
         ("cine", _) => icon::CLAPPERBOARD,
         ("brush", _) => icon::BOX,
         ("plan", _) => icon::MAP,
+        ("home", _) => icon::FLAG,
         ("game", "vr") => icon::GLASSES,
         ("game", "rendering") => icon::GAUGE,
         ("game", "objects") => icon::BOXES,

@@ -58,12 +58,9 @@ struct Switch {
     tip: String,
 }
 
-/// Draw the workspace switch and the documents. An empty Home has no strip.
+/// Draw the workspace switch and the documents.
 pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actions: &mut Vec<Action>) -> f32 {
     app.frame.hovered = None;
-    if app.frame.home && app.tabs().is_empty() {
-        return 0.0;
-    }
     let viewport = ui.main_viewport();
     let [x, y] = viewport.work_pos();
     let height = theme::control_h();
@@ -85,7 +82,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         // The chain's links keep the strip's right end, when it is wide
         // enough for both; the tabs overflow into the +n menu before they
         // take the links' room or leave the window.
-        let crumbs = if app.frame.home { Vec::new() } else { super::chain_row::links(app) };
+        let crumbs = if app.home_front() { Vec::new() } else { super::chain_row::links(app) };
         let chain_w = if crumbs.len() < 2 || room < CHAIN_NEEDS { 0.0 } else { (room * 0.3).clamp(120.0, 260.0).round() };
         room -= chain_w;
         let docs = app.tabs();
@@ -200,7 +197,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         let current = switches.iter().position(|s| s.on);
         // Measure in the same weight we draw. Keep the file extension and
         // the identifying tail of long store paths when the name is elided.
-        let scenario = map_name.as_ref().filter(|_| !app.frame.home).map(|name| {
+        let scenario = map_name.as_ref().filter(|_| !app.home_front()).map(|name| {
             let dirty = if app.doc_dirty(Doc::Map) { "* " } else { "" };
             format!("{dirty}{name}.scenario")
         });
@@ -412,7 +409,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         }
         match closing {
             Some(StripClose::Doc(doc)) => actions.push(Action::CloseDoc(doc)),
-            Some(StripClose::Link(link)) => app.close_link_page(link),
+            Some(StripClose::Link(link)) if app.can_close_link(link) => app.close_link_page(link),
+            Some(StripClose::Link(_)) => app.info("Get Started is the only page open"),
             None => {}
         }
     });
@@ -443,13 +441,14 @@ fn close_from_strip(page: Page) -> Option<StripClose> {
         Page::World | Page::Doc(Doc::Map) => None,
         Page::Doc(doc) => Some(StripClose::Doc(doc)),
         Page::Link(link) => Some(StripClose::Link(link)),
-        Page::Home | Page::Tags | Page::Scripts | Page::Cinematics => None,
+        Page::Tags | Page::Scripts | Page::Cinematics => None,
     }
 }
 
 /// A link page's tooltip, its word first.
 fn link_tip(link: LinkPage) -> &'static str {
     match link {
+        LinkPage::Home => "Get Started: open a level or a package, or pick up where you left off",
         LinkPage::Vr => "VR: poses and the headset view of the paired game",
         LinkPage::Session => "Session: the paired game's level, process, code and players",
         LinkPage::Rendering => "Rendering: the paired game's passes, frame timing and GPU memory",
@@ -490,7 +489,7 @@ mod tests {
     fn the_strip_never_closes_world() {
         assert_eq!(close_from_strip(Page::World), None);
         assert_eq!(close_from_strip(Page::Doc(Doc::Map)), None);
-        for fixed in [Page::Home, Page::Tags, Page::Scripts, Page::Cinematics] {
+        for fixed in [Page::Tags, Page::Scripts, Page::Cinematics] {
             assert_eq!(close_from_strip(fixed), None, "{fixed:?}");
         }
         assert_eq!(close_from_strip(Page::Doc(Doc::Playlists)), Some(StripClose::Doc(Doc::Playlists)));

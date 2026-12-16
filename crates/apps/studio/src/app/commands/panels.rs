@@ -82,7 +82,7 @@ impl Panel {
             return;
         }
         if let Some(drawer) = crate::app::frame::Drawer::parse(self.id) {
-            app.frame.home = false;
+            app.leave_home();
             app.frame.drawer = Some(drawer);
             app.command_panel = None;
             return;

@@ -6,7 +6,7 @@ Switch: `H2_DISC` names the disc folder (its folder when it names a file), else 
 
 ## Get Started
 
-Every ordinary launch opens here. A first-time user reaches a level
+Every ordinary launch opens here, in a tab of the strip (`LinkPage::Home`, key `home`) that stays when a level opens and closes like any page unless it is the only one. A first-time user reaches a level
 without knowing about tags, packages or scenarios. The page is one
 column, centred, as wide as the work area less 24 pt each side and at
 most 1400 pt (`theme::welcome::HOME_MAX_W`); everything in it is drawn by

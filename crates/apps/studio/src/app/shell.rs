@@ -472,6 +472,17 @@ pub struct Tabs {
 }
 
 impl Tabs {
+    /// The strip at the start: Get Started is open, behind whatever opens
+    /// after it.
+    pub(crate) fn starting() -> Tabs {
+        let home = super::frame::Link {
+            address: LinkPage::Home.address(""),
+            lens: "primary".into(),
+            selection: None,
+            scope: super::frame::Scope::Everywhere,
+        };
+        Tabs { links: vec![(LinkPage::Home, home)], ..Tabs::default() }
+    }
     pub fn list(&self) -> &[Tab] {
         &self.open
     }
@@ -1129,16 +1140,26 @@ impl App {
         Some(self.loaded_map().map_or(Scope::Everywhere, |m| Scope::Level(m.to_owned())))
     }
 
-    /// The Home tab is in front: the window shows the levels, and no
-    /// document tab is in front.
+    /// Get Started is the front page (`frame.strip` of `shell.tabs` names it
+    /// `home`): the chain is on its link, or nothing else is open.
     pub fn home_front(&self) -> bool {
-        self.tabs.scopes.shown == Scope::Project
+        self.front_page() == Page::Link(LinkPage::Home)
     }
 
-    /// [`super::Action::ShowHome`]: bring the Home tab forward. The
+    /// [`super::Action::ShowHome`]: bring the Get Started tab forward. The
     /// documents stay open and keep what they had in front.
-    pub(super) fn show_home(&mut self) {
+    pub(crate) fn show_home(&mut self) {
+        self.open_link_page(LinkPage::Home);
         self.set_scope(Scope::Project);
+    }
+
+    /// Something else comes forward: Get Started, if it was in front on
+    /// its link, gives way and the chain is back at Here. The tab stays in
+    /// the strip behind the page that came.
+    pub(crate) fn leave_home(&mut self) {
+        if self.frame.chain.current().is_some_and(|l| LinkPage::of(&l.address) == Some(LinkPage::Home)) {
+            self.frame.chain.restore(None);
+        }
     }
 
     /// The layout shown.
@@ -1380,7 +1401,7 @@ impl App {
             {
                 tab.bench = Some(link.clone());
             }
-            self.frame.home = false;
+            self.leave_home();
             self.frame.repository = false;
             if matches!(doc, Doc::Tag(_) | Doc::Map) {
                 self.set_browse(None);
@@ -1432,10 +1453,7 @@ impl App {
         if !self.tabs.has(doc) {
             return;
         }
-        // Home in front is `frame.home`; Home's layout alone (left by a
-        // jump to an editor that did not move the front tab) is not.
-        let project = self.home_front();
-        let home = self.frame.home;
+        let home = self.home_front();
         if doc == Doc::Forge && self.doc_dirty(doc) {
             return self.error(
                 "the map variant has unsaved edits: save it, or undo them, before closing",
@@ -1483,12 +1501,10 @@ impl App {
         }
         self.tabs.remove(doc);
         self.sync_tabs();
-        // Home stays in front, whatever tab the strip now has in front.
+        // Get Started stays in front, whatever tab the strip now has in front.
         if home {
-            if project {
-                self.tabs.scopes.shown = Scope::Project;
-                self.tabs.scopes.seen = (self.tool, self.tabs.front);
-            }
+            self.tabs.scopes.shown = Scope::Project;
+            self.tabs.scopes.seen = (self.tool, self.tabs.front);
             return;
         }
         // Closing a background map can also close the tag in front: the
@@ -1504,9 +1520,8 @@ impl App {
                 if doc == Doc::Package {
                     self.set_tool(ToolKind::Scenario);
                 }
-                // No tab used before and no level open: Project, where
+                // No tab used before and no level open: Get Started, where
                 // the next one is picked.
-                self.frame.home = true;
                 self.tabs.scopes.shown = Scope::Project;
                 self.tabs.scopes.seen = (self.tool, self.tabs.front);
             }

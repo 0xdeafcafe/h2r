@@ -607,6 +607,9 @@ mod gate;
 mod frame_shots;
 
 #[cfg(all(test, unix))]
+mod frame_sidebar_shots;
+
+#[cfg(all(test, unix))]
 mod game_type_shots;
 
 #[cfg(all(test, unix))]
@@ -2966,7 +2969,7 @@ mod tests {
         app.dispatch(Action::ShowHome);
         h.frames(&mut app, 2).unwrap();
         h.step(&mut app, &Step::Click(map_tab.into(), Button::Left)).unwrap();
-        assert!(!app.frame.home);
+        assert!(!app.home_front());
         assert_eq!(app.front_doc(), Some(crate::app::Doc::Map));
     }
 

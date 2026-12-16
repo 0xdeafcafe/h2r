@@ -1,8 +1,8 @@
 # The frame: Content, Chain, Bench
 
-Studio opens on [Get Started](home.md#get-started) at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Packages**, **Game content**, **Tag library** and **Disc and maps**.
+Studio opens on [Get Started](home.md#get-started), a tab of the strip, at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Packages**, **Game content**, **Tag library** and **Disc and maps**.
 
-**Disc and maps** shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter; **File > Games** opens Home on it (`App::frame.home_maps`). **Go → Get Started** (Cmd+1) brings Get Started forward while the map and its edits remain open.
+**Disc and maps** shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter; **File > Games** opens Get Started on it (`App::frame.home_maps`). **Go → Get Started** (Cmd+1) brings Get Started forward while the map and its edits remain open.
 
 An open workspace has a global bar, a viewport or tag browser, the **Chain**
 of links, the **Bench** for the selected item, and the **Drawer** for
@@ -128,21 +128,21 @@ app state ──► App::front_page ──► App::page_body ──► ui/frame.
 
 | # | When | Page |
 |---|---|---|
-| 1 | Home is shown (`frame.home`) | Home |
-| 2 | the chain is on a link page's link | that link page |
-| 3 | the Tags home is shown with no tab's link in front | Tags |
-| 4 | an empty editor: Home's layout, nothing open, no maps to list | Home |
-| 5 | the map's tab is in front, or none with a level open | World, or Scripts or Cinematics while the level's tools are in front on that tab |
-| 6 | no tab in front and no level open | Tags |
-| 7 | another tab is in front | that document |
+| 1 | the chain is on a link page's link | that link page, Get Started (`home`) among them |
+| 2 | the Tags home is shown with no tab's link in front | Tags |
+| 3 | the map's tab is in front, or none with a level open | World, or Scripts or Cinematics while the level's tools are in front on that tab |
+| 4 | another tab is in front | that document |
+| 5 | nothing is open | Get Started, opened into the strip |
 
-Home's layout alone (`App::home_front`, left behind by Home's **Return to
-editor**) is not Home in front. **Go → Get Started** shows Home; it is not a
-toggle.
+Get Started is a link page like Devices: `App::home_front` is "Get Started
+is the front page". It takes no window of its own: the strip, the bar and
+the drawer stay, and what it opens (a level, a package, a file) comes
+forward over it and leaves its tab in the strip behind. **Go → Get
+Started** (Cmd+1) brings the tab forward; it is not a toggle.
 
 | Page | Key | Body it draws |
 |---|---|---|
-| Home | `home` | Home's page (`first_start`) |
+| Get Started | `home` | its own page (`page:home`): `first_start`, the hero, the recent levels and the start tiles ([home.md](home.md)) |
 | World | `world` | the dock. Pinned: first in the strip while a level is open; the strip never closes it. The map's tab is this page |
 | Tags | `tags` | the dock, with the tag tree |
 | Scripts, Cinematics | `scripts:<map>`, `cinematics:<map>` (`scripts`, `cinematics` for the open level) | their own body. They are the open level's: another level's key is refused |
@@ -196,7 +196,7 @@ of each page; opening one that is open brings it forward.
 | Modes > Game types | `game-content` | Game content, every row |
 | Help > Keyboard shortcuts (Cmd+/) | `shortcuts` | the table; Cmd+/ again, Escape or Close closes it |
 
-`home`, `world`, `scripts` and `cinematics` open the same way; World,
+`world`, `scripts` and `cinematics` open the same way, as `home` does as a link page; World,
 Scripts and Cinematics need a level (refused without one). The old open
 actions are the same opens: `OpenEngineVr` is `vr`, `OpenText` `strings`,
 `OpenFonts` `fonts`.
@@ -264,11 +264,12 @@ The tab store keeps the order tabs were last in front (`Tabs::history`):
 | Event | Front |
 |---|---|
 | A tab comes to the front | it is the most recently used; a tab opened twice is one tab, in the history once |
-| An action opens a tool's document | its tab comes to the front; Home and the Tags home give way to it |
+| An action opens a tool's document | its tab comes to the front; Get Started and the Tags home give way to it |
 | A level lands after another page came to the front | its tab opens behind that page (`Tabs::opening`, the page in front once its open started) |
-| The front tab closes | the most recently used tab left open, then World; with neither, Home |
+| The front tab closes | the most recently used tab left open, then World; with neither, Get Started |
 | A tab behind the front closes | the front stays |
-| A tab closes while Home is in front | Home stays |
+| A tab closes while Get Started is in front | Get Started stays |
+| Get Started closes | refused while it is the only page ("Get Started is the only page open"); else the page under it shows |
 | The unsaved-changes prompt is cancelled | nothing changes, the history included |
 
 **Closing.** The strip closes a document's tab and a link page, with a

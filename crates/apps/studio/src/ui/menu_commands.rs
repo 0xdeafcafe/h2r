@@ -52,7 +52,7 @@ impl Studio {
             // The layout is the panels' of the page in front: Home and the
             // full-width editors have none.
             LockLayout | SidePanel | DockSide | ResetLayout
-                if app.frame.home || frame::full_width_editor(app) =>
+                if app.home_front() || frame::full_width_editor(app) =>
             {
                 Some("The page in front has no panels to lay out")
             }
@@ -80,10 +80,10 @@ impl Studio {
             GameAudio => app.pairing.game_audio,
             AimSelect => app.pairing.selection.enabled,
             Edit => self.play.play.live_edits,
-            Review => !app.frame.home && app.frame.drawer == Some(crate::app::frame::Drawer::Review),
+            Review => app.frame.drawer == Some(crate::app::frame::Drawer::Review),
             Chat => self.console.chat_open(),
-            LockLayout => !app.frame.home && app.frame.panels[frame::panel_index(app)].locked,
-            SidePanel => !app.frame.home && app.frame.docks[frame::panel_index(app)].side_open(),
+            LockLayout => !app.home_front() && app.frame.panels[frame::panel_index(app)].locked,
+            SidePanel => !app.home_front() && app.frame.docks[frame::panel_index(app)].side_open(),
             _ => false,
         }
     }
@@ -142,8 +142,8 @@ impl Studio {
                 .play
                 .request(Request::Edit(!self.play.play.live_edits)),
             Review => {
-                let open = !app.frame.home && app.frame.drawer == Some(crate::app::frame::Drawer::Review);
-                app.frame.home = false;
+                let open = app.frame.drawer == Some(crate::app::frame::Drawer::Review);
+                app.leave_home();
                 app.frame.drawer = (!open).then_some(crate::app::frame::Drawer::Review);
             }
             Chat => self.toggle_chat(),

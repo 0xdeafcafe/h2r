@@ -147,7 +147,6 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     let all = Rect::new(pos[0], pos[1] + top, size[0], size[1] - top);
     let row_h = theme::DRAWER_ROW;
     let (above, drawer_row) = all.split_y(all.size[1] - row_h - PANE_GAP);
-    let above = if app.frame.home && !app.loads.busy() { all } else { above };
     let (main, drawer) = match active_drawer(app) {
         Some(_) => {
             let h = drawer_height(app, above.size[1]);
@@ -205,9 +204,6 @@ pub(super) fn panel_index(app: &App) -> usize {
 }
 
 fn active_drawer(app: &App) -> Option<Drawer> {
-    if app.frame.home {
-        return None;
-    }
     app.frame.drawer
 }
 
@@ -335,7 +331,7 @@ pub(super) fn show_repository(app: &mut App) {
 pub(super) fn show_map(app: &mut App) {
     let tab = app.level_tab().unwrap_or_default();
     if !app.choose_level_tab(tab) {
-        app.frame.home = false;
+        app.leave_home();
         app.frame.repository = false;
         // A link page over the map gives way to it.
         if matches!(app.front_page(), Page::Link(_)) {
@@ -349,7 +345,7 @@ pub(super) fn show_map(app: &mut App) {
 /// page has no list beside it: its Back and Forward and this tool replace it.
 pub(super) fn show_map_tags(app: &mut App, toggle: bool) {
     use crate::app::level_tab::LevelTab;
-    app.frame.home = false;
+    app.leave_home();
     app.frame.repository = false;
     let next = if toggle && app.level_tab() == Some(LevelTab::Tags) { LevelTab::Outliner } else { LevelTab::Tags };
     app.choose_level_tab(next);
@@ -560,7 +556,7 @@ pub(super) fn hop(app: &mut App, a: Address) {
 /// Open `a` fresh: the chain becomes that one link (a pick in a list, Cmd+K,
 /// Go to, a Problems row).
 pub(super) fn open(app: &mut App, a: Address) {
-    app.frame.home = false;
+    app.leave_home();
     let ask = app.frame.repository.then_some("repository");
     let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), ask);
     app.frame.chain.open(frame::Link { address: a, lens: "primary".into(), selection: None, scope });
@@ -601,44 +597,7 @@ impl Studio {
             .filled(true)
             .build();
         match shown {
-            Body::Home => {
-                let _t = crate::perf::span("ui.first_start");
-                let can_resume = app.front_doc().is_some() || app.frame.repository || bench_of(app) != Bench::Empty || !app.home_front();
-                let window = pinned(ui.window("##first-start"), r.main, WindowFlags::empty());
-                let exit = window.build(|| {
-                    super::workspace::first_start(
-                        ui, app, &mut self.workspace, &self.fonts, self.dialogs, actions, can_resume,
-                        &mut self.map_list, gpu,
-                    )
-                }).flatten();
-                use super::workspace::HomeExit;
-                match exit {
-                    Some(HomeExit::NewScenario) => {
-                        use crate::app::commands::menu_bar::WindowItem;
-                        self.run_window_item(WindowItem::NewMap, app, actions);
-                    }
-                    Some(HomeExit::Repository) => {
-                        self.workspace.home();
-                        show_repository(app);
-                    }
-                    Some(HomeExit::Packages) => {
-                        self.workspace.home();
-                        app.frame.repository = false;
-                        let name = app.write_target_name();
-                        app.frame.chain.restore(None);
-                        hop(app, Address::Other { kind: "pkg".into(), rest: name });
-                    }
-                    Some(HomeExit::GameTypes) => {
-                        self.workspace.home();
-                        actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
-                    }
-                    Some(HomeExit::Editor) => {
-                        app.frame.home = false;
-                        self.workspace.home();
-                    }
-                    None => {}
-                }
-            }
+            Body::Page(LinkPage::Home) => self.get_started(ui, app, gpu, r.main, actions),
             Body::Scripts => {
                 self.sidebar_tags.release(app);
                 if app.pairing.input.captured() && !app.game_window.popped() {
@@ -661,10 +620,7 @@ impl Studio {
         }
         app.frame.body_drawn = Some(shown.id());
         app.check_body(page, shown);
-        if app.frame.home && app.loads.busy() {
-            // Returning Home during an open must leave Cancel reachable.
-            self.footer(ui, app, r.drawer_row);
-        } else if !app.frame.home {
+        {
             let _t = crate::perf::span("ui.drawer");
             // The dock draws the drawer's panels itself; a page that has no
             // dock keeps the drawer under it.
@@ -673,6 +629,49 @@ impl Studio {
             if let (Some(edge), Some(drawer)) = (edge, body) {
                 self.drawer_edge(ui, app, edge, drawer.pos[1] + drawer.size[1]);
             }
+        }
+    }
+
+    /// Get Started, the page the window opens on and falls back to
+    /// (docs/apps/studio/home.md): a link page of the strip whose body is
+    /// `first_start`. What it opens leaves it in the strip behind the page
+    /// that came.
+    fn get_started(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
+        let _t = crate::perf::span("ui.first_start");
+        let can_resume = app.front_doc().is_some() || app.frame.repository || bench_of(app) != Bench::Empty;
+        let window = pinned(ui.window("##first-start"), r, WindowFlags::empty());
+        let exit = window.build(|| {
+            super::workspace::first_start(
+                ui, app, &mut self.workspace, &self.fonts, self.dialogs, actions, can_resume,
+                &mut self.map_list, gpu,
+            )
+        }).flatten();
+        use super::workspace::HomeExit;
+        match exit {
+            Some(HomeExit::NewScenario) => {
+                use crate::app::commands::menu_bar::WindowItem;
+                self.run_window_item(WindowItem::NewMap, app, actions);
+            }
+            Some(HomeExit::Repository) => {
+                self.workspace.home();
+                show_repository(app);
+            }
+            Some(HomeExit::Packages) => {
+                self.workspace.home();
+                app.frame.repository = false;
+                let name = app.write_target_name();
+                app.frame.chain.restore(None);
+                hop(app, Address::Other { kind: "pkg".into(), rest: name });
+            }
+            Some(HomeExit::GameTypes) => {
+                self.workspace.home();
+                actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
+            }
+            Some(HomeExit::Editor) => {
+                app.leave_home();
+                self.workspace.home();
+            }
+            None => {}
         }
     }
 
@@ -719,7 +718,7 @@ impl Studio {
             crate::app::bench_share::set_user(app, next);
         }
         if cmd && ui.is_key_pressed(Key::L) {
-            app.frame.home = false;
+            app.leave_home();
             if !repository(app) && app.session.is_open() {
                 show_map_tags(app, true);
             } else {
@@ -1779,7 +1778,7 @@ mod page_tests {
             let go = crate::app::commands::catalogue::action(&app, home).expect("Get Started runs");
             app.dispatch(go);
             h.capture(&mut app, 2).unwrap();
-            assert_eq!(app.front_page(), Page::Home);
+            assert_eq!(app.front_page(), Page::Link(crate::app::shell::LinkPage::Home));
             agrees(&app, "first_start");
         }
         assert_eq!(app.frame_view()["mismatches"]["count"], 0);

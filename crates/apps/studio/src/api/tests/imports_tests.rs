@@ -226,10 +226,10 @@ fn lighting_view_shows_the_bake_section_in_the_world() {
     assert!(app.frame.docks[app.dock_index()].side_open());
     // Maps > Lightmaps is the same, and brings the World forward.
     app.choose_level_tab(crate::app::level_tab::LevelTab::Outliner);
-    app.frame.home = true;
+    app.show_home();
     app.dispatch(crate::app::Action::OpenLightmaps);
     assert!(app.lightmaps_shown());
-    assert!(!app.frame.home, "the World is in front of Home");
+    assert!(!app.home_front(), "the World is in front of Home");
     // With no level, there is nothing to show.
     let mut blank = App::new();
     assert_eq!(code_of(api.call(&mut blank, m::LIGHTING_VIEW, json!({"open": true}))), code::REFUSED);

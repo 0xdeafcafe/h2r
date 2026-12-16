@@ -58,7 +58,7 @@ pub(crate) fn run(app: &mut App, row: Row) {
         }
         // Home on its maps listing, the page the row names.
         Row::Games => {
-            app.frame.home = true;
+            app.show_home();
             app.frame.home_maps = true;
         }
         Row::All => {

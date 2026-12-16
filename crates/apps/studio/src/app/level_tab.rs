@@ -124,7 +124,7 @@ impl App {
         if self.front_doc() != Some(Doc::Map) && self.tabs().iter().any(|t| t.doc == Doc::Map) {
             self.dispatch(Action::FocusDoc(Doc::Map));
         }
-        self.frame.home = false;
+        self.leave_home();
         self.frame.repository = false;
     }
 

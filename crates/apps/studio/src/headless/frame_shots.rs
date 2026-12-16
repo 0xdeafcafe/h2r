@@ -68,7 +68,7 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     assert!(rect(h, "studio-chain").is_none(), "{name}: the chain row is part of the bar");
     {
         let id = "drawer-row";
-        assert_eq!(rect(h, id).is_some(), !app.frame.home, "{name}: {id}");
+        assert!(rect(h, id).is_some(), "{name}: {id}");
     }
     // Every control is one of the kinds and looks like it ("Controls").
     let mut found = crate::ui::controls::check(&h.scene.items, &h.controls);
@@ -1252,7 +1252,7 @@ fn films_and_screenshots_render_the_browser_player_and_viewer() {
     .unwrap();
     app.films.player.take_state(state, Instant::now());
     hop(&mut app, Address::Other { kind: films::FILM.into(), rest: film.display().to_string() }, "primary", Scope::Everywhere);
-    app.frame.home = false;
+    app.leave_home();
     shot(&mut h, &mut app, &dir, "films-2-player");
     assert_eq!(app.films.player.phase, Phase::Playing);
 

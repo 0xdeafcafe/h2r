@@ -842,7 +842,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_TABS,
-        "The document tabs in order and the one in front (null, with home true, when the Home tab is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor and `tab` (the tab it opens on: `data` as Tag data, else its kind tab) for a tag, dirty, and its own undo and redo. A tag's tab says whether it is the preview tab (`preview`) and where its edits go (`scope`: `map` for this map only, `all` for every map that uses the tag, null when the map may not write it). A pure read: it syncs nothing and starts nothing (the window's own frame keeps the tabs). `body` is the body the last frame drew under the bar (`first_start`, `scripts`, `cinematics`, `bench` or `dock`; null before any frame). `frame` is the frame's description: the front page's `key` and the `body` it draws, the last frame's body (`drawn`) and whether they `agree`, the `strip` (World pinned first), the focus `history` (tab keys, least recent first) and the `mismatches` kept. Each tab answers its stable `key`",
+        "The document tabs in order and the one in front (null, with home true, when Get Started is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor and `tab` (the tab it opens on: `data` as Tag data, else its kind tab) for a tag, dirty, and its own undo and redo. A tag's tab says whether it is the preview tab (`preview`) and where its edits go (`scope`: `map` for this map only, `all` for every map that uses the tag, null when the map may not write it). A pure read: it syncs nothing and starts nothing (the window's own frame keeps the tabs). `body` is the body the last frame drew under the bar (`page:home`, `scripts`, `cinematics`, `bench` or `dock`; null before any frame). `frame` is the frame's description: the front page's `key` and the `body` it draws, the last frame's body (`drawn`) and whether they `agree`, the `strip` (World pinned first), the focus `history` (tab keys, least recent first) and the `mismatches` kept. Each tab answers its stable `key`",
         "{}",
         r#"{"front":"string|null","home":"boolean","body":"string|null","tool":"string","scope":"string","tabs":"[{doc,key,kind,title,tool,dirty,can_undo,can_redo,front,editor?,tab?,id?,group?,map?,preview?,scope?}]","frame":"{front,body,drawn,agrees,strip:[{key,title,pinned,front}],history,mismatches:{count,kept}}"}"#,
         "null",
@@ -1979,7 +1979,7 @@ impl Api {
 fn get_started(app: &mut App, method: &str) -> Reply {
     match method {
         m::GET_STARTED_READ => Ok(json!({
-            "home": app.frame.home,
+            "home": app.home_front(),
             "content": app.content_summary().json(),
             "safe_start": app.frame.safe_start.as_ref().map(|offer| offer.json()),
             "continue": app.continue_check().map(|plan| plan.json()),
@@ -1987,7 +1987,7 @@ fn get_started(app: &mut App, method: &str) -> Reply {
         })),
         m::GET_STARTED_CONTINUE => {
             let plan = app.continue_session().map_err(|why| err(code::REFUSED, why))?;
-            Ok(json!({"continue": plan.json(), "home": app.frame.home, "tool": tool_name(app.tool)}))
+            Ok(json!({"continue": plan.json(), "home": app.home_front(), "tool": tool_name(app.tool)}))
         }
         _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
     }
@@ -2016,7 +2016,7 @@ fn safe_start(app: &mut App, p: &P) -> Reply {
         "choice": choice,
         "restored": restored,
         "tool": tool_name(app.tool),
-        "home": app.frame.home,
+        "home": app.home_front(),
     }))
 }
 

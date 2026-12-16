@@ -515,7 +515,7 @@ mod tests {
         assert_eq!(app.device_build.state, State::Idle);
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        assert_eq!(app.front_page(), Page::Home);
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Home));
         assert!(h.scene.find("Devices###home-devices").is_ok());
     }
 
@@ -587,7 +587,7 @@ mod tests {
         h.step(&mut app, &click("###home-content-tab-0")).unwrap();
         h.capture(&mut app, 2).unwrap();
         h.step(&mut app, &click("###home-level:package:my-yard")).unwrap();
-        assert!(!app.frame.home, "a card leaves Home for the editor");
+        assert!(!app.home_front(), "a card leaves Home for the editor");
     }
 
     /// Studio Home can open a map from a source without a tag repository.
@@ -645,10 +645,10 @@ mod tests {
         h.step(&mut app, &click("Open path###workspace-open-path"))
             .unwrap();
         assert!(!app.workspace_start_page());
-        assert!(app.frame.home, "the Maps page stays while opening a folder");
+        assert!(app.home_front(), "the Maps page stays while opening a folder");
         h.step(&mut app, &click("###home-level:h2:loose")).unwrap();
         assert_eq!(app.loaded_map(), Some("loose"));
-        assert!(!app.frame.home);
+        assert!(!app.home_front());
         tags::repo::TagRepo::create(app.tags_root()).unwrap();
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
@@ -694,7 +694,7 @@ mod tests {
         app.set_data_root(gone);
         app.load_session_snapshot();
         h.capture(&mut app, 4).unwrap();
-        assert!(app.frame.home);
+        assert!(app.home_front());
         assert!(h.scene.find("###get-started-continue").is_ok());
         assert_eq!(drawn(&h, "###get-started-open"), 1, "Open level is a tile while Continue leads");
         h.step(&mut app, &click("###get-started-continue")).unwrap();
@@ -787,7 +787,7 @@ mod tests {
         assert!(h.scene.find("Set up tag library###tags-setup-repository").is_err(), "the list is quiet");
         h.step(&mut app, &Step::Click("Set up tag library###tags-setup".into(), Button::Left)).unwrap();
         h.capture(&mut app, 2).unwrap();
-        assert!(app.frame.home);
+        assert!(app.home_front());
         assert!(h.scene.find("Extract every map").is_ok(), "Home's Set up tag library page");
     }
 }

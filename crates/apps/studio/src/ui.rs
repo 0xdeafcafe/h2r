@@ -662,7 +662,7 @@ impl Studio {
         interact::begin_frame(
             ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
         );
-        if app.frame.home || !matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs)) {
+        if !matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs)) {
             self.console.hidden();
         }
         self.shortcuts(ui, app, &mut actions);
@@ -695,7 +695,7 @@ impl Studio {
             self.workspace.open_target(app, target);
         }
         let tabs_height = document_tabs::draw(ui, app, &self.fonts, bar::height(), &mut actions);
-        if !app.frame.home {
+        if !app.home_front() {
             chain_row::peek_card(ui, app);
         }
         drop(bar_span);
@@ -715,7 +715,7 @@ impl Studio {
             self.show_drawer = Some(crate::app::frame::Drawer::Console);
         }
         if let Some(d) = self.show_drawer.take() {
-            app.frame.home = false;
+            app.leave_home();
             app.frame.drawer = Some(d);
         }
         if let Some(asset) = app.problems.reveal.take() {
@@ -793,7 +793,7 @@ impl Studio {
             _ => None,
         };
         if let Some(d) = drawer {
-            app.frame.home = false;
+            app.leave_home();
             app.frame.drawer = Some(d);
             return;
         }

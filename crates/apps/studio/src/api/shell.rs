@@ -229,7 +229,7 @@ fn open_page(app: &mut App, p: &P, page: &str, discard: bool) -> Reply {
         let strip: Vec<String> = app.strip_pages().into_iter().map(|p| app.page_key(p)).collect();
         return Err(err(
             code::INVALID_PARAMS,
-            format!("no page is {page:?} (the strip has: home, {})", strip.join(", ")),
+            format!("no page is {page:?} (the strip has: {})", strip.join(", ")),
         ));
     }
     let log = run(app, Action::OpenPage(key.clone()), discard)?;
@@ -321,6 +321,12 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             // A link page leaves the strip, as its Close page does; the
             // page under it shows again.
             if let Some(page) = tab_param(p)?.or(p.opt_str("page")?).and_then(LinkPage::from_key) {
+                if !app.can_close_link(page) {
+                    return Err(err(
+                        code::REFUSED,
+                        format!("{} is the only page open: open another page first", page.title()),
+                    ));
+                }
                 app.close_link_page(page);
                 app.sync_tabs();
                 let view = app.frame_view();

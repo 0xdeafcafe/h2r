@@ -507,8 +507,6 @@ impl Chain {
 pub struct Frame {
     /// Last evaluated gameplay overlay, shared by the Level view and snapshots.
     gameplay: std::cell::RefCell<gameplay::LastFrame>,
-    /// The Home page is in front of the open documents.
-    pub home: bool,
     /// The global tag browser can be in front while a map stays open.
     pub repository: bool,
     pub chain: Chain,

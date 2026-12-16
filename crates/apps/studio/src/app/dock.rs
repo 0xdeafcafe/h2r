@@ -498,7 +498,7 @@ impl super::App {
         match panel.region() {
             Region::Main => true,
             Region::Side => self.frame.docks[self.dock_index()].side_open(),
-            Region::Drawer => !self.frame.home && self.frame.drawer.is_some() && self.frame.drawer == panel.drawer(),
+            Region::Drawer => self.frame.drawer.is_some() && self.frame.drawer == panel.drawer(),
         }
     }
 
@@ -537,7 +537,7 @@ impl super::App {
                 if self.panel_open(panel) {
                     self.frame.drawer = None;
                 } else {
-                    self.frame.home = false;
+                    self.leave_home();
                     self.frame.drawer = panel.drawer();
                 }
             }

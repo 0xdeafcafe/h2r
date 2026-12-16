@@ -147,7 +147,7 @@ fn open(app: &mut App, p: &P) -> Reply {
     } else {
         app.frame.chain.open(link)
     };
-    app.frame.home = false;
+    app.leave_home();
     if let Some(tool) = tool {
         app.choose_level_tab(tool);
     }
@@ -333,7 +333,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
     match home {
         // The Tags home: the repository, the chain back at Here.
         Some(true) => {
-            app.frame.home = false;
+            app.leave_home();
             app.frame.repository = true;
             app.frame.chain.restore(None);
         }
@@ -348,7 +348,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
     }
     if let Some(drawer) = drawer {
         if drawer.is_some() {
-            app.frame.home = false;
+            app.leave_home();
         }
         app.frame.drawer = drawer;
     }

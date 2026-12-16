@@ -254,9 +254,9 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
     assert_eq!((v["home"].clone(), v["level_tab"].clone()), (json!("map"), json!("tags")));
     assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"home": "library"}))), code::INVALID_PARAMS);
     for drawer in ["console", "problems", "jobs", "patches", "review"] {
-        app.frame.home = true;
+        app.show_home();
         assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": drawer}))["drawer"], drawer);
-        assert!(!app.frame.home);
+        assert!(!app.home_front());
     }
     // Imports is a page of the strip (imports.view), not a drawer tab.
     for gone in ["library", "map-tags", "generate", "imports"] {

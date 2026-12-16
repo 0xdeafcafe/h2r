@@ -61,7 +61,7 @@ fn get(app: &App) -> Value {
         "side": dock.side.id(),
         "side_open": dock.side_open(),
         "side_width": dock.side_width,
-        "drawer": (!app.frame.home).then_some(app.frame.drawer).flatten().map(Drawer::id),
+        "drawer": app.frame.drawer.map(Drawer::id),
         "drawer_height": app.frame.widths.drawer,
         "world_mode": app.level_tab().map(LevelTab::id),
         "world_beside": app.frame.world_beside,
@@ -153,7 +153,7 @@ fn set(app: &mut App, p: &P) -> Reply {
     }
     if let Some(d) = drawer {
         if d.is_some() {
-            app.frame.home = false;
+            app.leave_home();
         }
         app.frame.drawer = d;
     }

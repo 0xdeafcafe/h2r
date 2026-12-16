@@ -526,7 +526,7 @@ fn continue_hero(
                 st.continue_note = None;
                 exit = if done.repository {
                     Some(HomeExit::Repository)
-                } else if done.opens() || !app.frame.home {
+                } else if done.opens() || !app.home_front() {
                     Some(HomeExit::Editor)
                 } else {
                     None
