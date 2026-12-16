@@ -158,6 +158,9 @@ pub struct GameSetup {
     /// Game content's search and filter.
     pub content_query: String,
     pub content_origin: Option<game_content::Origin>,
+    /// The row Game content has selected (its id): its Open and Playtest
+    /// stay shown.
+    pub content_selected: Option<String>,
     /// Game content's rows, kept between frames.
     pub rows: Option<Vec<game_content::Row>>,
     /// The mode Game content points at: the one asked for that the open
