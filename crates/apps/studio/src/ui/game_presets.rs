@@ -383,7 +383,7 @@ fn form(ui: &Ui, app: &mut App, st: &mut PresetsUi, dialogs: bool, actions: &mut
     }
     // A line wider than its field is whole on hover.
     if ui.calc_text_size(&about)[0] + 16.0 > about_w {
-        ui.set_item_tooltip(controls::tooltip(&format!("{about}\n\nOne line players see under its name")));
+        controls::tooltip_data(ui, &[about.as_str(), "One line players see under its name"]);
     } else {
         ui.set_item_tooltip("One line players see under its name");
     }
