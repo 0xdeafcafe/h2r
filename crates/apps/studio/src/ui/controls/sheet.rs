@@ -23,6 +23,8 @@ use dear_imgui_rs::Ui;
 
 use crate::theme;
 
+/// Section body insets, horizontal and vertical.
+pub const CARD_PAD: [f32; 2] = [16.0, 12.0];
 /// The lead column: the change bar and the gap after it.
 pub const LEAD: f32 = 8.0;
 /// The change bar's width.

@@ -67,6 +67,7 @@ pub fn card_gap() -> f32 {
 pub fn card_metrics() -> (f32, [f32; 2]) {
     match theme::current_density() {
         theme::Density::Comfortable => (theme::CARD_HEAD_H, theme::CARD_PAD),
+        theme::Density::Form => (theme::CARD_HEAD_H, super::sheet::CARD_PAD),
         theme::Density::Compact => (theme::CARD_HEAD_H_COMPACT, theme::CARD_PAD_COMPACT),
     }
 }

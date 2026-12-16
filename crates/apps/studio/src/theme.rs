@@ -922,17 +922,15 @@ pub const ANIM_DONE_FADE: f32 = 0.2;
 /// A preview's picture fading in over its skeleton ([`preview_slot`]).
 pub const ANIM_PREVIEW: f32 = 0.12;
 
-// ---- Space: two densities, chosen by the surface ----
+// ---- Space, chosen by the surface ----
 
-/// How tight a surface is. Comfortable is the default: chrome, lists,
-/// panels, popups, dialogs, settings. Compact is for data only: the field
-/// sheet (Tag data, Bytes, Live and Changes lenses), tables, the outliner and
-/// tag trees, the hex and terminal views, the Problems list. Compact is the
-/// same look at another size, not a second look.
+/// Comfortable for chrome, panels and dialogs, Form for Tag data,
+/// Compact for dense tables, trees and the other data lenses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Density {
     #[default]
     Comfortable,
+    Form,
     Compact,
 }
 
@@ -971,6 +969,12 @@ impl Density {
                 bar_control_pad: 8.0,
                 raised_button_pad: 10.0,
             },
+            Density::Form => Space {
+                control_h: 24.0,
+                row_h: 24.0,
+                frame_padding: [8.0, (24.0 - FONT_SIZE) * 0.5],
+                ..Density::Comfortable.space()
+            },
             Density::Compact => Space {
                 control_h: CONTROL_H_COMPACT,
                 row_h: ROW_H_COMPACT,
@@ -1003,12 +1007,12 @@ pub fn space() -> Space {
     current_density().space()
 }
 
-/// A control's height in the current density (26, or 22 compact).
+/// A control's height in the current density (26, 24 or 22).
 pub fn control_h() -> f32 {
     space().control_h
 }
 
-/// A list or tree row's height in the current density (26, or 22 compact).
+/// A list or tree row's height in the current density (26, 24 or 22).
 pub fn row_h() -> f32 {
     space().row_h
 }
@@ -5512,14 +5516,14 @@ mod tests {
     }
 
     /// Each density's frame padding makes 13 pt text its control height;
-    /// form rows are 30 and 24 apart; the bars are 32 and 34.
+    /// Tag data has a 28 pt pitch between the 30 and 24 pt pitches; the bars are 32 and 34.
     #[test]
     fn densities_size_their_controls() {
-        for (d, h, pitch) in [(Density::Comfortable, 26.0, 30.0), (Density::Compact, 22.0, 24.0)] {
+        for (d, h, pitch) in [(Density::Comfortable, 26.0, 30.0), (Density::Form, 24.0, 28.0), (Density::Compact, 22.0, 24.0)] {
             let sp = d.space();
             assert_eq!(sp.control_h, h, "{d:?}");
             assert_eq!(FONT_SIZE + 2.0 * sp.frame_padding[1], h, "{d:?}");
-            assert_eq!(sp.row_h + if d == Density::Comfortable { 4.0 } else { 2.0 }, pitch, "{d:?}");
+            assert_eq!(sp.row_h + sp.item_spacing[1], pitch, "{d:?}");
         }
         assert_eq!(current_density(), Density::Comfortable);
         assert_eq!((BAR, STRIP_H, DRAWER_ROW), (32.0, 34.0, 36.0));

@@ -908,9 +908,10 @@ fn panel_inner(
     let _id = ui.push_id(tag.0 as usize);
     if form {
         cx.form_head(&layout);
-    }
-    {
-        // Keep the existing input targets. Trim only space between rows.
+        let _density = theme::density(ui, theme::Density::Form);
+        cx.element(at, &layout);
+    } else {
+        // Embedded panels keep their own density.
         let [x, y] = crate::theme::space().item_spacing;
         let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([x, (y - 1.0).max(1.0)]));
         cx.element(at, &layout);
