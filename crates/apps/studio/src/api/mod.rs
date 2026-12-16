@@ -188,6 +188,7 @@ mod voice_inventory;
 mod nodes;
 mod chain;
 mod patches;
+mod changes;
 mod workspace;
 
 #[cfg(test)]
@@ -453,6 +454,34 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"id?":"string","map?":"string"}"#,
         r#"{"id":"string","map":"string|null","assets":"[{asset,item,item_asset,change: edit|patch|override|added,maps,forked,levels?,fields?,blocks?,was?,replaces?}]","counts":"{edit,patch,override,added,forked}","levels":"[string]","built":"boolean","conflicts":"[{map,kind: refused|override,package,why,involves,other?,tag?,path?}]","problems":"[string]"}"#,
         r#"{"id":"kit-test"}"#,
+    ),
+    def(
+        m::CHANGE_LIST,
+        "A package's history (`package`, else the package new changes join): its journal's changes, newest first, without their rows. Each has its id (`c-0001`), name, time (UTC), author (`owner`, or the socket caller: `agent`, `agent:<session>`, `chat`, `director`), the change it reverts or the package it moved rows from or to, the tags (`keys`) and files it touched and its row count. `by` keeps one author's changes (`agents`: every author but `owner`); `tag` keeps the changes that touched that tag. `total` counts every change. A package with no journal has none",
+        r#"{"package?":"string","by?":"string (an author, or agents)","tag?":"string (<group>:<path>)"}"#,
+        r#"{"package":"string","changes":"[{id,name,at,by,reverts?,moved_from?,moved_to?,keys,files,count}]","total":"integer"}"#,
+        r#"{"package":"reach-br"}"#,
+    ),
+    def(
+        m::CHANGE_READ,
+        "One change of a package's journal with its rows: `field` rows (the patch, the tag `key`, the `field`, `maps`, and its `disc`, `before` and `after` values; no `before` is a field the package did not hold, no `after` a line taken out), `patch` rows (a whole patch `add`, `replace` or `remove`, kept whole in `before` and `after`) and `file` rows (a package file `add`, `replace` or `remove`, its bytes before and after by SHA-256 with their sizes, and the manifest `item` it added or took out)",
+        r#"{"id":"string (c-0001)","package?":"string"}"#,
+        r#"{"package":"string","change":"{id,name,at,by,reverts?,moved_from?,moved_to?,keys,files,count,rows:[{kind: field|patch|file,...}]}"}"#,
+        r#"{"id":"c-0001","package":"reach-br"}"#,
+    ),
+    def(
+        m::CHANGE_RENAME,
+        "Give a change of a package's journal a name of one line (at most 200 characters). Studio names each change from its rows; this replaces it",
+        r#"{"id":"string","name":"string","package?":"string"}"#,
+        r#"{"package":"string","change":"{id,name,at,by,keys,files,count,rows}"}"#,
+        r#"{"id":"c-0001","name":"BR fires faster","package":"reach-br"}"#,
+    ),
+    def(
+        m::CHANGE_REVERT,
+        "Revert a change of a package's journal: each row's `before` goes back (a field's value, a whole patch, a file's bytes and its manifest entry), written and lowered as a Save is, and recorded as a new change `Reverted \"<name>\"` whose `reverts` names it. Refused (REFUSED, with why) when a later change wrote a place the change wrote (revert that one first), or a place no longer holds what the change left (a write outside the journal)",
+        r#"{"id":"string","package?":"string"}"#,
+        r#"{"package":"string","reverted":"string","change":"{id,name,at,by,reverts,keys,files,count,rows}"}"#,
+        r#"{"id":"c-0002","package":"reach-br"}"#,
     ),
     def(
         m::PACKAGE_LIST,
@@ -1504,6 +1533,7 @@ impl Api {
             "shell" => shell::call(app, method, &p),
             "asset" | "assets" => assets::call(app, method, &p),
             "package" => packages::call(app, method, &p),
+            "change" => changes::call(app, method, &p),
             "problems" => problems::call(app, method, &p),
             "tag" if matches!(method, m::TAG_NEW_FROM | m::TAG_TAKE) => patches::bring(app, method, &p),
             "tag" => tags::call(app, method, &p),
@@ -1801,7 +1831,11 @@ impl Api {
         if let scope::Actor::Agent(b) = &inc.actor {
             let b = b.clone();
             let id = inc.request.id.clone();
-            let r = self.call_as(app, &b, &inc.request.method, inc.request.params.clone());
+            // Its package writes are the session's in the journal.
+            let by = format!("agent:{}", b.session);
+            let r = crate::app::package_journal::as_by(&by, || {
+                self.call_as(app, &b, &inc.request.method, inc.request.params.clone())
+            });
             let Some(inc) = self.hold_for_load(app, generation, inc) else {
                 return;
             };
@@ -1840,11 +1874,21 @@ impl Api {
         if !parks || inc.request.id.is_none() {
             // `command.run` runs a row's method under the Chat's scope too.
             self.commands.chat = chat;
-            let mut r = if matches!(inc.actor, scope::Actor::Director | scope::Actor::Incursion(_)) {
-                director::as_director(|| self.handle(app, inc.request.clone()))
-            } else {
-                self.handle(app, inc.request.clone())
+            // A socket call's package writes are an agent's in the journal
+            // (`app::package_journal`); the window's own are the owner's.
+            let by = match inc.actor {
+                scope::Actor::Chat => "chat",
+                scope::Actor::Director => "director",
+                scope::Actor::Incursion(_) => "incursion",
+                _ => "agent",
             };
+            let mut r = crate::app::package_journal::as_by(by, || {
+                if matches!(inc.actor, scope::Actor::Director | scope::Actor::Incursion(_)) {
+                    director::as_director(|| self.handle(app, inc.request.clone()))
+                } else {
+                    self.handle(app, inc.request.clone())
+                }
+            });
             self.commands.chat = false;
             if let Some(w) = watch {
                 app.agent_attribute(w, &inc.request.method, &inc.request.params, &mut r);
