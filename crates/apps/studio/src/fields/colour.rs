@@ -213,8 +213,7 @@ pub fn hex(c: Colour) -> String {
 /// The alpha box of a colour row with alpha, in points.
 const ALPHA_BOX: f32 = 64.0;
 
-/// What a colour row shows on the Sheet grid (an M control, beside its
-/// swatch): the hex (`#rrggbb`, `#aarrggbb` for a form with alpha), the
+/// What a colour row shows inside the well with the swatch: the hex (`#rrggbb`, `#aarrggbb` for a form with alpha), the
 /// alpha of a form with one, in its own box, and an HDR colour's
 /// multiplier (`×2.50`) for the unit column, none at 1.
 #[derive(Clone, Debug, PartialEq)]

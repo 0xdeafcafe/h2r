@@ -1493,6 +1493,13 @@ pub(crate) fn form_well(hot: bool) -> ([f32; 4], [f32; 4]) {
     (PANE, if strong { LINE_HOVER } else { LINE })
 }
 
+/// Whether the input in this ID scope owns the current edit.
+pub(crate) fn editing_input(ui: &Ui, id: &str) -> bool {
+    // SAFETY: reads the active widget in this UI thread's current frame.
+    let active = unsafe { dear_imgui_rs::sys::igGetActiveID() };
+    active == ui.get_id(id).raw()
+}
+
 /// Scope the well to the input, leaving its popup and nearby commands alone.
 pub(crate) fn field_input<T>(ui: &Ui, id: &str, draw: impl FnOnce() -> T) -> T {
     use dear_imgui_rs::StyleVar;
@@ -1501,8 +1508,7 @@ pub(crate) fn field_input<T>(ui: &Ui, id: &str, draw: impl FnOnce() -> T) -> T {
     }
     let [x, y] = ui.cursor_screen_pos();
     let end = [x + ui.calc_item_width(), y + control_h()];
-    // SAFETY: reads the active widget in this UI thread's current frame.
-    let editing = unsafe { dear_imgui_rs::sys::igGetActiveID() } == ui.get_id(id).raw();
+    let editing = editing_input(ui, id);
     let hot = editing || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], end));
     let (fill, line) = form_well(hot);
     let _round = ui.push_style_var(StyleVar::FrameRounding(FORM_R));
@@ -3282,8 +3288,12 @@ pub(crate) fn field_segment(ui: &Ui, value: u32, name: &str, width: f32, selecte
         let pos = [x + ((width - tw) * 0.5).round(), y + ((h - ui.text_line_height()) * 0.5).round()];
         dl.add_text(pos, ink(if selected && (!unset || hover) { TEXT } else { DIM }), &text);
     }
-    if hover && name != text {
-        ui.set_item_tooltip(name);
+    if name != text {
+        #[cfg(feature = "native")]
+        crate::probe::shown_last_item(&text);
+        if hover {
+            ui.set_item_tooltip(name);
+        }
     }
     nav_ring(ui);
     pick
@@ -3366,6 +3376,10 @@ fn field_button_inked(
     }
     let faint = faint || (locked && !form);
     let ty = text_top(ui, y, control_h());
+    #[cfg(feature = "native")]
+    if form && shown_text != text {
+        crate::probe::shown_last_item(&shown_text);
+    }
     if let Some((glyph, colour)) = glyph {
         dl.add_text([x + 8.0, ty], ink(colour), glyph);
     }

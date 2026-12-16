@@ -1,6 +1,6 @@
 //! Short enumerations use segments. Longer ones open in place. A hole
 //! in a definition never renumbers the values on either control.
-use super::{Cx, Row, choice_width, picker};
+use super::{Cx, Row, choice_width, picker, row};
 use crate::app::{Action, TagAction};
 use crate::theme;
 use crate::ui::controls;
@@ -19,12 +19,14 @@ impl Cx<'_, '_> {
         default: Option<f64>,
     ) -> Option<(String, [f32; 4])> {
         let ui = self.ui;
-        let options = picker::values(names, "");
-        let known = options.iter().find(|c| c.value == current);
-        let shown = known.map_or_else(|| format!("Unknown ({current})"), |c| c.name.clone());
+        // A closed dropdown never needs a copy of every option. Count
+        // actual names so empty slots do not affect either threshold.
+        let count = names.iter().filter(|name| row::is_name(name)).count();
+        let known = names.get(current as usize).is_some_and(|name| row::is_name(name));
+        let shown = if known { row::choice_text(names, current) } else { format!("Unknown ({current})") };
         let unset = current == 0 || Some(f64::from(current)) == default || matches!(shown.as_str(), "None" | "Default");
         let mut note = None;
-        let pick = match options.len() {
+        let pick = match count {
             0 => {
                 if theme::field_button(ui, "choose-number", &shown, theme::Trail::None, room) {
                     self.open_picker(r, picker::What::Number);
@@ -32,16 +34,17 @@ impl Cx<'_, '_> {
                 None
             }
             1..=SEGMENTS => {
-                if known.is_none() {
+                if !known {
                     note = Some((shown, theme::WARN));
                 }
+                let options = picker::values(names, "");
                 self.segments(r, &options, current, unset, room)
             }
             _ => {
                 let width = choice_width(names, &shown, room, |s| ui.calc_text_size(s)[0]);
-                let tone = if known.is_none() { theme::WARN } else if unset { theme::DIM } else { theme::TEXT };
+                let tone = if !known { theme::WARN } else if unset { theme::DIM } else { theme::TEXT };
                 let _combo = theme::field_combo(ui, "enum-dropdown", &shown, width, tone)?;
-                let list = if options.len() > FILTER_AFTER {
+                let list = if count > FILTER_AFTER {
                     let filter = &mut self.st.choice_filter;
                     let opening = ui.is_window_appearing();
                     if opening {
@@ -50,7 +53,7 @@ impl Cx<'_, '_> {
                     theme::search_focus(ui, "choice-filter", "Filter choices", filter, width.max(160.0), opening);
                     picker::values(names, filter)
                 } else {
-                    options
+                    picker::values(names, "")
                 };
                 if list.is_empty() {
                     ui.text_disabled("No matching choices");

@@ -1352,6 +1352,23 @@ fn collection_map() -> Vec<u8> {
     bytes
 }
 
+/// The retail flag word that appeared as 16416 has two named switches.
+/// An undocumented bit still has a stable name for a round trip.
+#[test]
+fn tag_data_names_the_retail_weapon_flags() {
+    use crate::app::tag_tests;
+    let t = Temp::new("weapon-flags");
+    let (app, ..) = tag_tests::app(&t.0);
+    let layout = ::tags::registry::Registry::builtin().group(map::FourCC(*b"weap")).unwrap();
+    let flags = layout.field_at(0x12c).unwrap();
+    assert_eq!(flags.name, "weapon_flags");
+    let read = |word: u32| {
+        crate::app::tag_api::value_of(&app.tags, tag_tests::weap_id(), tag_tests::WEAP, flags, &word.to_le_bytes())
+    };
+    assert_eq!(read(16416), json!(["aim_assists_only_when_zoomed", "enables_integrated_night_vision"]));
+    assert_eq!(read(1 << 13), json!(["bit13"]));
+}
+
 /// Text is a string in both snapshots of a row. A refused write cannot
 /// truncate the name or consume an undo step.
 #[test]

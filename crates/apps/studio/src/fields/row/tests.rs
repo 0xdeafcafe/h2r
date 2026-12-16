@@ -66,6 +66,7 @@ fn every_kind_has_its_type_words() {
             },
             "Switches",
         ),
+        (Kind::Text { len: 32 }, "Text"),
         (Kind::StringId, "Name"),
         (
             Kind::TagRef {

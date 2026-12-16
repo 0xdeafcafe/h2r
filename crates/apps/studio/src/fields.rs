@@ -14,22 +14,15 @@
 //! in Bytes). Where the column is too narrow for an S control the control
 //! goes under its label. The selected row, list header and element share
 //! one accent ([`hierarchy`]). `tag.data` returns the same rows.
-//! Numbers drag, one undo step a drag; a whole number refuses a fraction
-//! ([`sheet::integer`]); a vector's boxes carry their axis letters; a
-//! reversed range gets a note under it; an enum shows its value's name
-//! and opens the pick dialog ([`picker`]), an unnamed value as
-//! `Unknown (n)`; switches are a well (`3 of 12 on`) that opens to their
-//! checkboxes, a filter over a long list and the unnamed bits folded; a
-//! colour shows its swatch and numbers and opens the picker ([`colour`]);
-//! angles show degrees; a string ID's box suggests the map's strings as
-//! it is typed in and adds new text only on **Add as new string ID**
-//! ([`string_id`]); a tag reference shows its kind chip and name on one
-//! line, with **Open** (the target's tab, through [`App::go`];
-//! [`reference_jump`]), **Clear** and **...** (**Choose tag...**, the dialog on
-//! every tag of the allowed kinds; **Open in new tab**; **Copy name**;
-//! **Import...**) ([`reference`]);
-//! data shows (and edits) as hex, a `view=function` data reference as its
-//! curve ([`curve`]). A section whose struct has a note shows it in a box
+//! Numbers drag, one undo step per drag. Vectors carry their axis letters
+//! and a reversed range gets a note. Fixed text occupies one box with a
+//! byte counter. Short choices use segments and longer ones a dropdown
+//! ([`choice`]). Switch grids ([`flags`]) fold and filter when long.
+//! A string ID suggests the map's strings as it is typed ([`string_id`]).
+//! A reference has a picker and inset arrow, with Clear in the row menu
+//! ([`reference`]). Colour and curve wells include their own previews
+//! ([`colour`], [`curve`]). Other data opens in Bytes or expands for hex
+//! editing. A section whose struct has a note shows it in a box
 //! ([`form::note`]). Counts, addresses
 //! and resource pointers are shown, never edited. Fields nothing names are
 //! labelled by type and offset and shown as their value suggests (a
@@ -2094,8 +2087,8 @@ impl Cx<'_, '_> {
         // A reference's Open works on a read-only tag, its Change says why
         // it does not. A read-only grid can still expand and filter.
         let is_ref = matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. });
-        let well = matches!(f.kind, Kind::Flags { .. });
-        let off = crate::theme::read_only(ui, r.read_only.is_some() && !is_ref && !well);
+        let switches = matches!(f.kind, Kind::Flags { .. });
+        let off = crate::theme::read_only(ui, r.read_only.is_some() && !is_ref && !switches);
         // A line under the control: an integer's refused input, a range
         // whose min is above its max.
         let mut note: Option<(String, [f32; 4])> = None;
@@ -2145,7 +2138,7 @@ impl Cx<'_, '_> {
             Kind::Block(_) | Kind::Data => unreachable!(),
         }
         drop(_numbers);
-        if !is_ref && !well {
+        if !is_ref && !switches {
             self.hover(at, layout, r);
         }
         off.end();
@@ -2153,7 +2146,7 @@ impl Cx<'_, '_> {
         // `?` slot (the `?` there while the row is hot), why on hover.
         if let (Some(why), Some(row)) = (r.read_only, self.row)
             && !is_ref
-            && !well
+            && !switches
         {
             let h = theme::control_h();
             if !row.hot {
@@ -2259,12 +2252,19 @@ impl Cx<'_, '_> {
         let key = (self.tag, a);
         let current = tags::registry::text(b);
         let text = self.st.text.entry(key).or_insert_with(|| current.clone());
-        ui.set_next_item_width(width.max(1.0));
+        // Keep the counter on this line. Reserve its space only while
+        // editing, leaving the full column for the value at rest.
+        let editing = theme::editing_input(ui, "##v");
+        let reserve = if editing {
+            (ui.calc_text_size(format!("{count} / {count}"))[0] + GAP).min(width * 0.5)
+        } else {
+            0.0
+        };
+        ui.set_next_item_width((width - reserve).max(1.0));
         let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::unset_ink());
         let entered = theme::field_input(ui, "##v", || ui.input_text("##v", text).hint("None").enter_returns_true(true).build());
         let active = ui.is_item_active();
         let edited = entered || ui.is_item_deactivated_after_edit();
-        let size = text.len();
         if edited && *text != current {
             match tags::registry::text_bytes(text, count) {
                 Ok(bytes) => {
@@ -2277,12 +2277,13 @@ impl Cx<'_, '_> {
                 }
             }
         } else if active {
-            // The final byte is reserved for the terminator.
-            let counter = format!("{size} / {count}");
-            return Some(match tags::registry::text_bytes(text, count) {
-                Ok(_) => (counter, theme::DIM),
-                Err(why) => (format!("{counter}  {why}"), theme::ERROR),
-            });
+            if editing {
+                let _caption = theme::push_caption(ui);
+                let counter = format!("{} / {count}", text.len());
+                ui.same_line_with_spacing(0.0, GAP);
+                ui.text_colored(theme::DIM, controls::fit_text(ui, &counter, (reserve - GAP).max(1.0)));
+            }
+            return tags::registry::text_bytes(text, count).err().map(|why| (why, theme::ERROR));
         } else {
             // Follow undo and edits made elsewhere.
             *text = current;

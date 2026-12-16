@@ -268,9 +268,15 @@ fn pick_well(
         State::None | State::Unused => theme::DIM,
         State::Missing | State::Set => theme::TEXT,
     };
-    if room >= ui.calc_text_size(theme::ELLIPSIS)[0] {
-        dl.add_text([left, ty], ink, theme::fit(ui, name, room));
+    let shown = if room >= ui.calc_text_size(theme::ELLIPSIS)[0] {
+        theme::fit(ui, name, room)
+    } else {
+        String::new()
+    };
+    if shown != name {
+        crate::probe::shown_last_item(&shown);
     }
+    dl.add_text([left, ty], ink, shown);
     theme::nav_ring(ui);
     pick
 }
@@ -307,7 +313,7 @@ impl Cx<'_, '_> {
         let target = doc.tag(TagId(id)).filter(|_| state == State::Set);
         let (name, note) = well_text(doc, id, word);
         let b = buttons(doc, r.read_only, id);
-        let room = (ui.content_region_avail()[0] - self.trailing).max(1.0);
+        let room = self.value_width(r);
         {
             let reason = match state {
                 State::Unused => Some("Reserved zero, shown only"),
