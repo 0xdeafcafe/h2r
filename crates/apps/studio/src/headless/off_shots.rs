@@ -157,8 +157,12 @@ fn the_ribbons_and_the_game_and_file_menus_open() {
         // File opens on a click; the pointer over Game then opens Game, as
         // in a menu bar (a click on Game straight after the ribbon's Escape
         // only lit its title). Each menu's rows are drawn before its shot:
-        // a row's label ends `###<its title>` (`window_rows`), in Dear
-        // ImGui's `##Menu_` windows.
+        // a row's id ends `###<its title>` (`window_rows`), in Dear ImGui's
+        // `##Menu_` windows. A row is an invisible button, which reports no
+        // label: the probe is told the ids to look for (`probe::want`).
+        let file_rows = ["Save", "Games", "Imports..."];
+        let game_rows = ["Play", "Pending edits", "Session", "Rendering", "Objects", "VR"];
+        crate::probe::want(file_rows.iter().chain(&game_rows).map(|r| format!("###{r}")).collect());
         let drawn = |h: &Headless, rows: &[&str]| {
             for row in rows {
                 let id = format!("###{row}");
@@ -167,16 +171,17 @@ fn the_ribbons_and_the_game_and_file_menus_open() {
         };
         h.step(&mut app, &Step::Click("##MainMenuBar>File".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
-        drawn(&h, &["Save", "Games", "Imports..."]);
+        drawn(&h, &file_rows);
         h.screenshot(&mut app, 4, &name("file")).unwrap();
         h.step(&mut app, &Step::Move("##MainMenuBar>Game".into())).unwrap();
         h.frames(&mut app, 2).unwrap();
         // Inspect is a section of Game between rules, not a submenu.
-        drawn(&h, &["Play", "Pending edits", "Session", "Rendering", "Objects", "VR"]);
+        drawn(&h, &game_rows);
         assert!(!h.scene.items.iter().any(|i| i.window.contains("##Menu_") && i.label.ends_with("###Games")), "File stayed open");
         h.screenshot(&mut app, 4, &name("game")).unwrap();
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 2)).unwrap();
         h.frames(&mut app, 2).unwrap();
+        crate::probe::want(Vec::new());
     }
     drop(turn);
 }
