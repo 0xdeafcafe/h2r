@@ -546,7 +546,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
     }
     // An M control: the swatch, the hex (a click opens the dialog, with its
     // RGB, HSV and hex entry) and a form's alpha; an HDR colour's
-    // multiplier sits in the unit column.
+    // multiplier uses the note space.
     let parts = row_parts(form, c);
     let gap = 4.0;
     let room = (cx.value_width(r) - SWATCH[0] - gap).max(1.0);
@@ -575,7 +575,10 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
         match cx.row {
             Some(row) => {
                 let y = (row.control_y + (theme::control_h() - ui.text_line_height()) * 0.5).round();
-                ui.get_window_draw_list().add_text([row.x + row.grid.unit_x, y], theme::FAINT, &multiplier);
+                let x = row.place.x + row.place.w + super::GAP;
+                if x + ui.calc_text_size(&multiplier)[0] <= row.grid.reset_x {
+                    ui.get_window_draw_list().add_text([row.x + x, y], theme::FAINT, &multiplier);
+                }
             }
             None => {
                 ui.same_line();

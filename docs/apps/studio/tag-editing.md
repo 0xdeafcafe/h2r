@@ -104,10 +104,15 @@ hides the extension ([tag-definitions.md](../../formats/tags/tag-definitions.md)
 | `live` | With a game connected and the field changed: sent, waiting, or refused, with why. | `play::issues::IssueIndex` |
 | `description`, `evidence` | The definition's `doc` and its meaning text. | `Field::doc`, `Field::meaning` |
 
-A row is a Sheet row ([design-standards.md](design-standards.md#the-sheet-row)):
-the change bar, the label cut to its column with `?`, the control at its
-width class, the unit in its own column, the effect or live chip, and
-`⋯`. The description, type, storage and range, path, offset and length,
+Each [Sheet row](design-standards.md#the-sheet-row) has a change bar,
+a label with `?`, a typed control and space for a note. The label column
+is 220 pt across all cards, 180 below 720 pt of form width. A form under
+480 pt puts every control below its label.
+
+Every row ends in a faint `⋯` that brightens on hover or selection.
+Changed editable rows have a reset in the slot before it.
+
+The description, type, storage and range, path, offset and length,
 the Disc and Saved values (`row::values`) and the evidence are in the `?`
 popover and the Field details pane, not on the row; a field the preview
 reads (`row::fed_by`: an object's model, a model's render model) carries
@@ -245,31 +250,24 @@ attributes"); the panel's sliders and inline errors read the same
 
 ### Unnamed fields
 
-Every element (the root and each block element) ends with one folded
-row:
+A link at the foot of each section or list element reveals its unnamed
+fields, reserved values and padding (`fields::row::split`,
+`fields::hierarchy::foot`). It counts fields and padding bytes separately.
 
 ```text
-> Unnamed fields (9)    1 tag reference, 8 values
+> 3 unnamed · 1 reserved · 5 bytes of padding
 ```
 
-It holds every field with `named == false` in offset order. The summary
-counts what is inside by type words, so a reference or a list in there is
-not a surprise. Inside, a row is labelled by type and place: `Value at
-+0x14`, `Tag reference at +0x10`, `List at +0x98`. An unnamed value has a
-`Show as` button that opens a picker (Decimal, Whole number, Hex); the
-choice is kept per group and offset in the editor's settings and is in
-`tag.view`.
+Rows appear in offset order. A value without a name shows its type and
+offset, such as `Value at +0x14`. **Show as** offers Decimal, Whole number
+and Hex. The editor keeps the choice per group and offset and reports it
+in `tag.view`.
 
-The group opens by itself when it holds the focused field
-(`PanelState::focus_field`), a changed field, a field with a Pending
-mark, or a search hit. The toolbar's **Unnamed** chip opens every group at once and is saved with the layout. The group
-sits under the named rows as a dim footer, after a rule. Reserved fields
-(cache data the editor keeps as it is) sit in the same group. Padding is no
-row at all: it holds nothing, and the Bytes tab shows it
-(`fields::row::split`).
-
-A group with no definition shows only this group, open, under a line:
-`No field of this kind of tag has a name yet.`
+Reserved fields and padding are read only. Focus, an edit, a Pending
+mark or a search hit opens the foot. The toolbar's **Unnamed** chip opens
+the storage rows of every expanded card and stays with the layout. Where no field has
+a name, unnamed values appear under `No field of this kind of tag has a
+name yet.`
 
 Raw hex is on demand, never the default view: the Field details pane
 shows the selected field's bytes, and **Show bytes** on an element's
@@ -375,8 +373,8 @@ Choose **No tag** explicitly to clear it.
   **Clear** at fixed x. Click the well for the picker, **Open** to follow
   the reference with Back, or **Clear** to set it to the format's empty
   value (`0xffffffff`, its kind word kept). A tag dragged from the tag
-  list onto the well sets it when the field takes its kind. **More**
-  (`…`, on the Tags form) holds **Choose tag...**, **Open in new tab**,
+  list onto the well sets it when the field takes its kind. The row menu on Tag data
+  (`⋯`) holds **Choose tag...**, **Open in new tab**,
   **Copy name** and **Import...** ([editor-tags.md](editor-tags.md), "The
   windows and the panel"). A reference is in one of four states (`reference::State`,
   `tag.reference`'s `state`): a tag; `None`; `Unused (0)`, a reserved zero
@@ -414,11 +412,15 @@ Choose **No tag** explicitly to clear it.
 
 ### Number runs
 
-A number is a 96 point box (`sheet::S`; a choice, a vector or a range
-takes the room up to 280, a reference up to 560), its unit 6 after it,
-typed after one click, stepped with Up and Down (Shift: ten) and
-scrubbed by a sideways drag past 3 points (design-standards.md,
-"Control states"). A whole number refuses a fraction: `2.75` stays in the box,
+A number takes a 96 pt well. Its value sits flush right in 12 pt Mono
+with a faint unit inside the right edge (`1.00 °`). Zero and default
+values use `FAINT`, other numbers use `TEXT`. At rest a decimal trims
+trailing zeros to two places, with zero and large integers shown as
+`0` and `10000`.
+
+Click to type at full precision, use Up and Down to step (Shift for
+ten) or drag sideways past 3 pt to scrub.
+A whole number refuses a fraction: `2.75` stays in the box,
 outlined in the error tone, with `2.75 is not a whole number` under the
 row, and is never stored as `2` (`sheet::integer`); `tag.set` refuses it
 too. Its range is the storage type's (`row::int_range`, shown in `?`).
@@ -619,16 +621,16 @@ reads `tag · breadcrumb · reason`, without addresses.
 The toolbar's **Compare** sets a layer the form reads each row against
 (`fields::Compare`, kept with the tab's view): **Off**, **Saved** (the
 packages' value, `TagDoc::read_origin`) or **Disc** (the map as shipped,
-`TagDoc::read_disc`). A row whose draft differs shows the other value in
-faint text after its unit, then a Revert that writes it back in one undo
-step (`Cx::compared`):
+`TagDoc::read_disc`). The other value appears in faint text
+in the room after the well. Reset writes the comparison value in
+one undo step (`Cx::compared`, `Cx::reset_button`).
 
 ```text
- Weight          [ 0.85 ] kg   was 1.2  ↶
- Zoom levels     [ 2    ]      disc 1   ↶
+ Weight          [ 0.85 kg]    was 1.2    ↺  ⋯
+ Zoom levels     [       2]    disc 1     ↺  ⋯
 ```
 
-Read-only rows and rows with no room for it show nothing.
+Read-only rows omit reset. The comparison text drops when space runs out.
 **Changed** still means changed from Saved.
 
 ### The tag sheet
@@ -639,7 +641,7 @@ toolbar, the path bar, the body and the status bar (`ui/tags.rs` `fields`,
 [design-standards.md](design-standards.md#the-tag-document-grid)). No list of
 the map's tags stands beside it: Back and Forward, the history menu and
 the Scenario tags tool (Cmd+L) find the next tag. The form's first
-editable row sits within 180 points of the page's top at every reference
+card starts within 180 points of the page's top at every reference
 window (`headless/tag_page.rs`).
 
 | Zone | Height | Holds |
@@ -655,9 +657,9 @@ The body by the page's width (the window less the rail; `ui/tags/layout.rs`):
 
 | Page width | Outline | Form | Second pane | Aside |
 |---|---|---|---|---|
-| under 1100 (a 900 window) | **Jump to** in the path bar | the whole width | none | a drawer, 320 wide, over the form's right edge |
-| 1100 to 1700 (1280) | 200, dragged 160 to 320 | the rest, at least 560 | none | 320, dragged 240 to 400 |
-| 1700 and up (1920) | 240 | 760 | what is left, when a pane holds something | 320 |
+| under 960 (a 900 window) | **Jump to** in the path bar | up to 800 | none | a drawer, 320 wide, over the form's right edge |
+| 960 to below 1700 (1280) | 200, dragged 160 to 320 | up to 800 | none | 320, dragged 240 to 400, plus spare room |
+| 1700 and up (1920) | 240 | up to 800 | at least 320 when shown | 400 plus spare room |
 
 A tag with fewer than two places to go among its sections and lists (a
 sound: one section, no list) has no outline: the form takes its column
@@ -669,18 +671,19 @@ document grid ([design-standards.md](design-standards.md#the-tag-document-grid))
        [Search][Filter]
        Sections v | Object > Flags                                              [copy]
        +---------------------------------------------------+.........drawer......+
-       | form, full width                                  :  Links (320)        :
+       | form, up to 800                                   :  Links (320)        :
 1280   +--outline--+------------------form----------------+------aside---------+
        | v Weapon 61|                                     | preview            |
        |   > Parts 2|                                     | USES 60            |
        | v Item  22 |                                     | USED BY 7          |
 ```
 
-Controls never grow with the window and the aside keeps one width: extra
-width goes to the second pane, then the form's margin.
+Tag data stays against the left edge of its space. Its cards take the
+room up to 800 pt (`grid::fit_form`). The open aside gets any surplus
+after the second pane.
 
-The aside folds to a rail 28 points wide at the right edge, and the form
-takes its width (`layout::RAIL`, `tags::aside_rail`). The fold `⟩` is on
+The folded aside leaves a rail 28 pt wide at the right edge
+(`layout::RAIL`, `tags::aside_rail`). The fold `⟩` is on
 the aside's head, on the body's top edge; the rail's `⟨` and its icons
 (the preview or a sound's player, Links, History) open it again, as
 Alt+Cmd+0 and `tag.view {aside_folded}` do. The fold is the user's for

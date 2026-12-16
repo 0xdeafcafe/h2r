@@ -643,6 +643,9 @@ mod tag_fixes_shots;
 mod history_shots;
 
 #[cfg(all(test, unix))]
+mod tagdata_1;
+
+#[cfg(all(test, unix))]
 mod tag_bsp_shots;
 
 #[cfg(all(test, unix))]

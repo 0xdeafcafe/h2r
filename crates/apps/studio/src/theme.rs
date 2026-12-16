@@ -272,6 +272,7 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     MEDIUM_FONT.with(|f| f.set(Some(medium)));
     BOLD_FONT.with(|f| f.set(Some(bold)));
     CAPTION_FONT.with(|f| f.set(Some(caption)));
+    CODE_FONT.with(|f| f.set(Some(code)));
     TITLE_FONT.with(|f| f.set(Some(title)));
     ICON_FONT.with(|f| f.set(Some(icons)));
     Fonts {
@@ -298,6 +299,8 @@ thread_local! {
     static ICON_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The bold font [`fold`] and the headers push, set by [`load_fonts`].
     static BOLD_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
+    /// The 12 pt Mono face for numbers and storage values.
+    static CODE_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The caption font the row notes and key caps draw in.
     static CAPTION_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The SemiBold 18 font of a page header's title, set by [`load_fonts`].
@@ -922,17 +925,15 @@ pub const ANIM_DONE_FADE: f32 = 0.2;
 /// A preview's picture fading in over its skeleton ([`preview_slot`]).
 pub const ANIM_PREVIEW: f32 = 0.12;
 
-// ---- Space: two densities, chosen by the surface ----
+// ---- Space, chosen by the surface ----
 
-/// How tight a surface is. Comfortable is the default: chrome, lists,
-/// panels, popups, dialogs, settings. Compact is for data only: the field
-/// sheet (Tag data, Bytes, Live and Changes lenses), tables, the outliner and
-/// tag trees, the hex and terminal views, the Problems list. Compact is the
-/// same look at another size, not a second look.
+/// Comfortable for chrome, panels and dialogs, Form for Tag data,
+/// Compact for dense tables, trees and the other data lenses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Density {
     #[default]
     Comfortable,
+    Form,
     Compact,
 }
 
@@ -971,6 +972,12 @@ impl Density {
                 bar_control_pad: 8.0,
                 raised_button_pad: 10.0,
             },
+            Density::Form => Space {
+                control_h: 24.0,
+                row_h: 24.0,
+                frame_padding: [8.0, (24.0 - FONT_SIZE) * 0.5],
+                ..Density::Comfortable.space()
+            },
             Density::Compact => Space {
                 control_h: CONTROL_H_COMPACT,
                 row_h: ROW_H_COMPACT,
@@ -1003,12 +1010,12 @@ pub fn space() -> Space {
     current_density().space()
 }
 
-/// A control's height in the current density (26, or 22 compact).
+/// A control's height in the current density (26, 24 or 22).
 pub fn control_h() -> f32 {
     space().control_h
 }
 
-/// A list or tree row's height in the current density (26, or 22 compact).
+/// A list or tree row's height in the current density (26, 24 or 22).
 pub fn row_h() -> f32 {
     space().row_h
 }
@@ -3246,7 +3253,17 @@ fn field_button_inked(
 /// dots as its glyph (the More menu; the icon font has no ellipsis): dim,
 /// the hover and press fills. Whether it was clicked.
 pub fn inset_dots(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
+    dots(ui, id, tip, size, None)
+}
+
+/// Always present in the sheet's menu column, bright on the active row.
+pub(crate) fn row_dots(ui: &Ui, id: &str, tip: &str, size: f32, hot: bool) -> bool {
+    dots(ui, id, tip, size, Some(if hot { TEXT } else { FAINT }))
+}
+
+fn dots(ui: &Ui, id: &str, tip: &str, size: f32, row: Option<[f32; 4]>) -> bool {
     bare_square(ui, id, tip, size, |dl, [cx, cy], colour| {
+        let colour = row.map_or(colour, |ink| if ui.is_item_hovered() { TEXT } else { ink });
         for dx in [-4.0, 0.0, 4.0] {
             dl.add_circle([cx + dx, cy], 1.25, ink(colour)).filled(true).build();
         }
@@ -3489,6 +3506,42 @@ pub fn scrub_value(start: f64, travel: f32, speed: f32, whole: bool) -> f64 {
     if whole { v.round() } else { v }
 }
 
+#[derive(Clone, Copy)]
+struct SheetNumbers {
+    unit: Option<&'static str>,
+    default: Option<f64>,
+}
+
+thread_local! {
+    static SHEET_NUMBERS: Cell<Option<SheetNumbers>> = const { Cell::new(None) };
+}
+
+/// Only sheet wells use the mono face and an inset unit. The input
+/// keeps the full value, so display rounding never changes an edit.
+pub(crate) fn sheet_numbers(unit: Option<&'static str>, default: Option<f64>) -> impl Drop {
+    struct Restore(Option<SheetNumbers>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SHEET_NUMBERS.set(self.0);
+        }
+    }
+    Restore(SHEET_NUMBERS.replace(Some(SheetNumbers { unit, default })))
+}
+
+fn sheet_float(v: f32) -> String {
+    if v == 0.0 {
+        return "0".into();
+    }
+    if !v.is_finite() || v.abs() >= 10000.0 || v.abs() < 0.0001 {
+        return v.to_string();
+    }
+    let mut text = format!("{v:.4}");
+    while text.ends_with('0') && text.len() > text.find('.').unwrap() + 3 {
+        text.pop();
+    }
+    text
+}
+
 /// What a number box edits: its value as a number (for a scrub and a
 /// step), the text it shows at rest, the drag speed a point, and whether
 /// it steps in whole numbers.
@@ -3591,15 +3644,41 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     let mut text = NUMBER_EDIT
         .with(|e| e.borrow().as_ref().filter(|(at, _)| *at == item).map(|(_, t)| t.clone()))
         .unwrap_or_else(|| n.rest.clone());
+    let sheet = SHEET_NUMBERS.get();
+    let _code = sheet.and_then(|_| push_code(ui));
     let inset = match letter {
         Some(l) if !l.is_empty() => ui.calc_text_size(l)[0] + 4.0,
         _ => 0.0,
     };
-    let pad_y = ui.clone_style().frame_padding()[1];
+    let pad_y = if sheet.is_some() { (h - ui.text_line_height()) * 0.5 } else { ui.clone_style().frame_padding()[1] };
     push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [8.0 + inset, pad_y]);
+    let editing = typing || NUMBER_EDIT.with(|e| e.borrow().as_ref().is_some_and(|(at, _)| *at == item));
+    let hidden_text = (sheet.is_some() && !editing).then(|| ui.push_style_color(StyleColor::Text, faded(TEXT, 0.0)));
     ui.set_next_item_width(w);
     ui.input_text(&label, &mut text).auto_select_all(true).build();
+    drop(hidden_text);
     pop_vars(1);
+    if let Some(style) = sheet && !editing {
+        let dl = paint();
+        let top = text_top(ui, y, h);
+        let mut right = x + w - 6.0;
+        let left = x + 6.0 + inset;
+        if let Some(unit) = style.unit {
+            let width = ui.calc_text_size(unit)[0];
+            if right - left >= width + 12.0 {
+                right -= width;
+                dl.add_text([right, top], ink(FAINT), unit);
+                right -= 4.0;
+            }
+        }
+        let value = if n.whole { n.rest.clone() } else { sheet_float(n.value as f32) };
+        let shown = fit(ui, &value, (right - left).max(0.0));
+        let colour = if n.value == 0.0 || style.default == Some(n.value) { FAINT } else { TEXT };
+        dl.add_text([right - ui.calc_text_size(&shown)[0], top], ink(colour), &shown);
+        if shown != value && ui.is_item_hovered() {
+            ui.set_item_tooltip(&n.rest);
+        }
+    }
     if let Some(l) = letter.filter(|l| !l.is_empty()) {
         let [x0, y0] = ui.item_rect_min();
         paint().add_text([x0 + 6.0, text_top(ui, y0, h)], ink(FAINT), l);
@@ -3714,7 +3793,9 @@ fn number_f32_box(
         letter,
         NumberBox {
             value: f64::from(*v),
-            rest: shown.map_or_else(|| format!("{:.*}", decimals, *v), str::to_owned),
+            rest: shown.map_or_else(|| {
+                if SHEET_NUMBERS.get().is_some() { v.to_string() } else { format!("{:.*}", decimals, *v) }
+            }, str::to_owned),
             speed,
             whole: false,
             parse: &parse_number,
@@ -4775,6 +4856,11 @@ pub(crate) fn push_bold(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
     BOLD_FONT.with(Cell::get).map(|f| ui.push_font(f))
 }
 
+/// JetBrains Mono for numbers and stored bytes.
+pub(crate) fn push_code(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
+    CODE_FONT.with(Cell::get).map(|f| ui.push_font(f))
+}
+
 /// Push the caption font (12) while the token lives.
 pub(crate) fn push_caption(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
     CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f))
@@ -5511,15 +5597,25 @@ mod tests {
         }
     }
 
+    /// Display precision keeps significant small fractions and two
+    /// decimals on ordinary values without a column of trailing zeros.
+    #[test]
+    fn tag_data_numbers_trim_only_display_zeros() {
+        for (v, text) in [(0.0, "0"), (-0.0, "0"), (1.0, "1.00"), (0.38, "0.38"),
+            (1.5, "1.50"), (0.001, "0.001"), (0.00001, "0.00001"), (10000.0, "10000")] {
+            assert_eq!(sheet_float(v), text);
+        }
+    }
+
     /// Each density's frame padding makes 13 pt text its control height;
-    /// form rows are 30 and 24 apart; the bars are 32 and 34.
+    /// Tag data has a 28 pt pitch between the 30 and 24 pt pitches; the bars are 32 and 34.
     #[test]
     fn densities_size_their_controls() {
-        for (d, h, pitch) in [(Density::Comfortable, 26.0, 30.0), (Density::Compact, 22.0, 24.0)] {
+        for (d, h, pitch) in [(Density::Comfortable, 26.0, 30.0), (Density::Form, 24.0, 28.0), (Density::Compact, 22.0, 24.0)] {
             let sp = d.space();
             assert_eq!(sp.control_h, h, "{d:?}");
             assert_eq!(FONT_SIZE + 2.0 * sp.frame_padding[1], h, "{d:?}");
-            assert_eq!(sp.row_h + if d == Density::Comfortable { 4.0 } else { 2.0 }, pitch, "{d:?}");
+            assert_eq!(sp.row_h + sp.item_spacing[1], pitch, "{d:?}");
         }
         assert_eq!(current_density(), Density::Comfortable);
         assert_eq!((BAR, STRIP_H, DRAWER_ROW), (32.0, 34.0, 36.0));

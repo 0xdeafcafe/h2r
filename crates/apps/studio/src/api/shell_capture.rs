@@ -90,6 +90,7 @@ pub(super) fn call(
             "{}_{}x{}@{}x.png",
             match components {
                 Some(crate::theme::Density::Compact) => "components-compact",
+                Some(crate::theme::Density::Form) => "components-form",
                 Some(crate::theme::Density::Comfortable) => "components-comfortable",
                 None => super::tool_name(app.tool),
             },
