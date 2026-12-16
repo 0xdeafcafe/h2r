@@ -890,7 +890,7 @@ fn table(app: &mut App, p: &P) -> Reply {
     let page = panel::table::page(doc, tag, l.pair, &list, &l.child, &view, from, count);
     let mut out = page.json();
     let why = |op: BlockOp| structure::refusal(doc, tag, &l, &Op::Block(op));
-    out["head"] = json!(structure::count_words(l.count, l.capacity, structure::can_grow(doc, tag, &l)));
+    out["head"] = json!(structure::count_words(l.count, l.capacity));
     out["destination"] = json!(structure::destination(doc, tag, &l, &Op::Block(BlockOp::Add)).id());
     out["full"] = json!(structure::is_full(doc, tag, &l));
     out["commands"] = json!({

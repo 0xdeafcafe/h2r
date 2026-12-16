@@ -2,7 +2,7 @@
 //! Following a link restores its bench, and hovering it offers a peek.
 //! The bar's level menu also returns to the scenario or Content.
 
-use dear_imgui_rs::{Ui, WindowFlags};
+use dear_imgui_rs::{MouseButton, Ui, WindowFlags};
 
 use crate::app::App;
 use crate::app::crumbs::{self, Crumb};
@@ -541,12 +541,19 @@ pub(super) fn crop(w: u32, h: u32) -> ([f32; 2], [f32; 2]) {
     }
 }
 
-/// The card of Space on a chip (`frame::peek_text`), under the bar. It
-/// reads the node and moves nothing; Space or Esc closes it.
+/// The card of Space on a chip or row (`frame::peek_rows`), beside the pointer:
+/// the type's glyph and the name, the path, then its facts as two columns.
+/// It reads the node and moves nothing; Space or Esc closes it, and so do
+/// any click and the pointer reaching another row (`frame::peek_stays`).
 pub(super) fn peek_card(ui: &Ui, app: &mut App) {
     let Some(address) = app.frame.peek.clone() else {
         return;
     };
+    let clicked = [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().any(|b| ui.is_mouse_clicked(b));
+    if !frame::peek_stays(&address, app.frame.hovered_before.as_ref(), clicked) {
+        app.frame.peek = None;
+        return;
+    }
     let index = app.index().ok();
     let here = app.loaded_map().map(str::to_owned);
     let package = app.edit_target();
@@ -557,11 +564,43 @@ pub(super) fn peek_card(ui: &Ui, app: &mut App) {
         | WindowFlags::NO_SAVED_SETTINGS
         | WindowFlags::NO_FOCUS_ON_APPEARING
         | WindowFlags::NO_NAV_FOCUS;
-    controls::anchored_window(ui, "##studio-peek", controls::Host::main(ui), controls::Anchor::TopLeft, [10.0, theme::BAR + 6.0], flags)
+    // Beside the pointer where Space was pressed (the row or chip peeked),
+    // opening away from the nearer edges; under the bar's left end when
+    // the pointer is not on the window.
+    let main = controls::Host::main(ui);
+    let at = app.frame.peek_at.unwrap_or_else(|| ui.io().mouse_pos());
+    let inside = (0..2).all(|i| at[i].is_finite() && at[i] >= main.pos[i] && at[i] <= main.pos[i] + main.size[i]);
+    let (host, anchor, offset) = if inside {
+        use controls::Anchor as A;
+        let anchor = match frame::peek_corner(at, main.pos, main.size) {
+            (false, false) => A::TopLeft,
+            (true, false) => A::TopRight,
+            (false, true) => A::BottomLeft,
+            (true, true) => A::BottomRight,
+        };
+        (controls::Host::point(at), anchor, [16.0, 16.0])
+    } else {
+        (main, controls::Anchor::TopLeft, [10.0, theme::BAR + 6.0])
+    };
+    controls::anchored_window(ui, "##studio-peek", host, anchor, offset, flags)
         .build(|| {
-            ui.text(frame::peek_text(&peek));
+            let (glyph, tint) = theme::type_glyph::address(&address);
+            ui.text_colored(tint, glyph);
+            ui.same_line();
+            ui.text(frame::peek_title(&peek));
+            if let Some(path) = peek["path"].as_str() {
+                ui.text_disabled(path);
+            }
+            let rows = frame::peek_rows(&peek);
+            let left = ui.cursor_pos()[0];
+            let column = rows.iter().map(|(label, _)| ui.calc_text_size(label)[0]).fold(0.0, f32::max) + 12.0;
+            for (label, value) in &rows {
+                ui.text_disabled(label);
+                ui.same_line_with_pos(left + column);
+                ui.text(value);
+            }
             ui.separator();
-            ui.text_disabled("Space or Esc: close");
+            ui.text_disabled("Space or Esc closes");
         });
 }
 

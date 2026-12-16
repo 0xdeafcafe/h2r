@@ -140,6 +140,12 @@ Type words, shown in tooltips, details and `tag.data`:
 | `Unknown` | `Unnamed value` |
 | `Pad` | `Padding` |
 
+A `u8[32]` or `u8[256]` (Halo's `string` and `long string`) that holds
+printable ASCII up to its first NUL, and only NULs after, is one text box
+(`fields::row::fixed_text`), written back NUL padded with one NUL at least
+(`fixed_text_bytes`); other runs and bytes that are not text stay a box a
+number.
+
 Numeric arrays use the definition's `axes=` labels. Two-value bounds
 default to `min` and `max`. Each label is faint inside its box's left
 (`X Y Z`, `min max`), never a coloured bar. `tag.data` returns these
@@ -257,9 +263,10 @@ choice is kept per group and offset in the editor's settings and is in
 The group opens by itself when it holds the focused field
 (`PanelState::focus_field`), a changed field, a field with a Pending
 mark, or a search hit. The toolbar's **Unnamed** chip opens every group at once and is saved with the layout. The group
-sits under the named rows as a dim footer, after a rule. Padding is in the
-same group, last, as one line per span (`Padding, 8 bytes at +0x18`); the
-`padding` checkbox goes.
+sits under the named rows as a dim footer, after a rule. Reserved fields
+(cache data the editor keeps as it is) sit in the same group. Padding is no
+row at all: it holds nothing, and the Bytes tab shows it
+(`fields::row::split`).
 
 A group with no definition shows only this group, open, under a line:
 `No field of this kind of tag has a name yet.`

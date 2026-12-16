@@ -182,10 +182,11 @@ pub fn thousands(n: u32) -> String {
 }
 
 /// The head's count words: `893 elements · 0–892   of 2,048` (the room
-/// past the count), `17 elements · full (17 of 17)` (no room and growing
-/// refused), `1 element · 0`, `No elements`. The total and the range are
+/// past the count), `1 element · 0`, `No elements`. A list with no room
+/// left says nothing of it here: its **Add** is off and says why
+/// ([`crate::app::tag_doc::GROWTH_REFUSAL`]). The total and the range are
 /// apart: the range is the indices the path, the API and the bytes use.
-pub fn count_words(count: u32, capacity: u32, can_grow: bool) -> String {
+pub fn count_words(count: u32, capacity: u32) -> String {
     if count == 0 {
         return "No elements".to_owned();
     }
@@ -196,9 +197,7 @@ pub fn count_words(count: u32, capacity: u32, can_grow: bool) -> String {
         format!("0\u{2013}{}", thousands(count - 1))
     };
     let base = format!("{} {noun} \u{b7} {range}", thousands(count));
-    if count >= capacity && !can_grow {
-        format!("{} {noun} \u{b7} full ({} of {})", thousands(count), thousands(count), thousands(capacity))
-    } else if capacity > count {
+    if capacity > count {
         format!("{base}   of {}", thousands(capacity))
     } else {
         base
@@ -694,11 +693,11 @@ mod tests {
 
     #[test]
     fn a_count_line_keeps_the_total_and_the_range_apart() {
-        assert_eq!(count_words(0, 4, true), "No elements");
-        assert_eq!(count_words(1, 1, true), "1 element \u{b7} 0");
-        assert_eq!(count_words(893, 2048, false), "893 elements \u{b7} 0\u{2013}892   of 2,048");
-        assert_eq!(count_words(17, 17, false), "17 elements \u{b7} full (17 of 17)");
-        assert_eq!(count_words(17, 17, true), "17 elements \u{b7} 0\u{2013}16");
+        assert_eq!(count_words(0, 4), "No elements");
+        assert_eq!(count_words(1, 1), "1 element \u{b7} 0");
+        assert_eq!(count_words(893, 2048), "893 elements \u{b7} 0\u{2013}892   of 2,048");
+        // A full list says no more than its count: Add says why it is off.
+        assert_eq!(count_words(17, 17), "17 elements \u{b7} 0\u{2013}16");
         assert_eq!(thousands(19365), "19,365");
         assert_eq!(thousands(999), "999");
     }

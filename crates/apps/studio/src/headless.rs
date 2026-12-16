@@ -640,6 +640,9 @@ mod tag_search;
 mod tag_head_shots;
 
 #[cfg(all(test, unix))]
+mod tag_fixes_shots;
+
+#[cfg(all(test, unix))]
 mod tag_bsp_shots;
 
 #[cfg(all(test, unix))]
@@ -3270,9 +3273,9 @@ mod tests {
 
     /// The tag tree holds the invented tree's tags on the Repository (one
     /// for a shared tag, one for a tag the maps hold differently). Words in
-    /// folder order keep the tree to the matches with their folders open,
-    /// and clearing them gives back the folders; by type they list ranked
-    /// hits. A click opens the result as fields, and Reveal in tree opens
+    /// folder order (Results: Folders) keep the tree to the matches with
+    /// their folders open, and clearing them gives back the folders; by
+    /// default, and by type, they list ranked hits flat. A click opens the result as fields, and Reveal in tree opens
     /// the result's folders in the tree by folder and selects it.
     #[test]
     fn the_library_lists_the_tree_and_a_click_hops_to_a_row() {
@@ -3296,10 +3299,21 @@ mod tests {
                 "tag:weap:objects\\weapons\\rifle",
             ]
         );
-        // In folder order a partial name keeps the tree to its match, the
-        // match's folders open; clearing it gives back the closed folders.
         let row = "##lib-here-tag:weap:objects\\weapons\\rifle";
         let result = "###library-result-tag:weap:objects\\weapons\\rifle";
+        // A search lists its matches flat by default: no folder rows.
+        h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Type("rif".into())).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(shown(&h), ["tag:weap:objects\\weapons\\rifle"]);
+        assert!(h.scene.items.iter().any(|i| i.label.contains(result)), "the flat result is drawn");
+        assert!(!h.scene.items.iter().any(|i| i.label.contains("##lib-here-dir-objects")), "no folder rows");
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Backspace, 3)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        // As a tree (Results: Folders) a partial name keeps the tree to its
+        // match, the match's folders open; clearing it gives back the
+        // closed folders.
+        app.frame.tags_home.search_tree = true;
         assert!(!h.studio.library.is_open("objects"));
         assert!(!h.scene.items.iter().any(|i| i.label.contains(row)));
         h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();

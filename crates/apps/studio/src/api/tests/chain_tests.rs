@@ -362,13 +362,14 @@ fn the_layout_sets_the_tags_home_map_filter_and_view_by() {
         &mut api,
         &mut app,
         m::CHAIN_LAYOUT,
-        json!({"tags": {"maps": ["alpha", "beta"], "mode": "shared_by", "group_by": "type"}}),
+        json!({"tags": {"maps": ["alpha", "beta"], "mode": "shared_by", "group_by": "type", "results": "tree"}}),
     );
     assert_eq!(
         (v["tags"]["maps"].clone(), v["tags"]["mode"].clone(), v["tags"]["group_by"].clone()),
         (json!(["alpha", "beta"]), json!("shared_by"), json!("type")),
     );
-    assert_eq!(app.frame.tags_home, crate::app::frame::TagsHome { maps: vec!["alpha".into(), "beta".into()], shared: true, by_type: true });
+    assert_eq!(app.frame.tags_home, crate::app::frame::TagsHome { maps: vec!["alpha".into(), "beta".into()], shared: true, by_type: true, search_tree: true });
+    assert_eq!(v["tags"]["results"], "tree");
     // One field alone leaves the others.
     let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"group_by": "folders"}}));
     assert_eq!((v["tags"]["maps"].clone(), v["tags"]["mode"].clone(), v["tags"]["group_by"].clone()), (json!(["alpha", "beta"]), json!("shared_by"), json!("folders")));

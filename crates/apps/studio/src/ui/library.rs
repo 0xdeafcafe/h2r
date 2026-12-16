@@ -1,13 +1,15 @@
 //! The tag tree (docs/apps/studio/frame.md, "Content"): every tag of the
 //! repository by path, the folders of its path as a file tree with the count
 //! of the tags under each, the tag's type a dim suffix. Only the rows of the
-//! open folders are drawn, through a list clipper. Words typed in folder
-//! order (View by Folders) keep the tree to the tags they match by name, type
-//! and path: every folder on a match's path open, the folders with none gone.
-//! A folder can still be shut, and clearing the words gives back the folders
-//! that were open (`tag_tree::Folds`). View by Type lists the matches ranked
-//! instead, counts them against the tags searched and moves a cursor with Up
-//! and Down; a result can be revealed in the unfiltered tree.
+//! open folders are drawn, through a list clipper. Words typed list the
+//! matches flat and ranked (Results: List, the default), count them against
+//! the tags searched and move a cursor with Up and Down; a result can be
+//! revealed in the unfiltered tree, and once the words hold still the top
+//! match opens unless the tag in front is a match. As a tree (Results:
+//! Folders) the words keep the tree to the tags they match by name, type and
+//! path: every folder on a match's path open, the folders with none gone. A
+//! folder can still be shut, and clearing the words gives back the folders
+//! that were open (`tag_tree::Folds`).
 //! Enter or a double-click opens the tag's editor, Alt its fields; rows offer
 //! the shared hover card (`tags::preview::offer`).
 //! The Repository (no level open) draws it as the left of three columns: a
@@ -87,7 +89,16 @@ pub struct LibraryUi {
     /// mode can be on while the list is not offered).
     bible_shown: bool,
     bible_state: super::reference::BibleUi,
+    /// The search words and when (`Ui::time`) they last changed: a search
+    /// that holds still opens its top match ([`SETTLE`]).
+    settle: Option<(String, f64)>,
+    /// The words whose top match was opened, so it opens once.
+    followed: Option<String>,
 }
+
+/// How long (s) search words hold still before the top match opens, when
+/// the tag in front is not one of the matches.
+const SETTLE: f64 = 0.4;
 
 impl LibraryUi {
     /// The addresses of the tags last read.
@@ -165,6 +176,7 @@ impl LibraryUi {
             q["shared"] = json!(home.shared);
         }
         q["by_type"] = json!(home.by_type);
+        q["search_tree"] = json!(home.search_tree);
         if self.ty > 0 {
             q["type"] = json!(TYPES[self.ty].0);
         }
@@ -412,8 +424,9 @@ pub fn draw(
     let package_mark = |address: &str| marks.and_then(|m| m.get(address).copied());
     let home = if map.is_none() { app.frame.tags_home.clone() } else { TagsHome::default() };
     let tk = tokens(&st.text);
-    // Words filter the tree in folder order; View by Type lists ranked hits.
-    st.folds.set_filter(if home.by_type { "" } else { tk.text.as_str() });
+    // Words list the ranked matches flat; as a tree (Results: Folders) they
+    // filter the tree in folder order.
+    st.folds.set_filter(if home.by_type || !home.search_tree { "" } else { tk.text.as_str() });
     let by_maps = !home.maps.is_empty() || !tk.maps.is_empty();
     let index = app.index_now();
     let mut query = st.query(&home);
@@ -466,8 +479,8 @@ pub fn draw(
         });
         let answer = tags.map(|tags| {
             match query["text"].as_str() {
-                // In folder order the words keep the matches in the tree.
-                Some(text) if !home.by_type => {
+                // As a tree the words keep the matches in folder order.
+                Some(text) if home.search_tree && !home.by_type => {
                     let total = tags.len();
                     View::Tree(Tree::build(&ranked(tags, text, |_| false)), Some(total))
                 }
@@ -581,12 +594,24 @@ pub fn draw(
         let names: Vec<String> = index.as_ref().map(|ix| ix.maps.keys().cloned().collect()).unwrap_or_default();
         let home = &mut app.frame.tags_home;
         ui.align_text_to_frame_padding();
-        ui.text_disabled("View by");
-        ui.same_line();
-        if let Some(i) =
-            super::controls::segmented(ui, &["Folders", "Type"], &format!("library-by-{id}"), usize::from(home.by_type))
-        {
-            home.by_type = i == 1;
+        // A search lists its matches flat, or in the folder tree; with no
+        // words the tree is by folder or by type.
+        if tk.text.is_empty() {
+            ui.text_disabled("View by");
+            ui.same_line();
+            if let Some(i) =
+                super::controls::segmented(ui, &["Folders", "Type"], &format!("library-by-{id}"), usize::from(home.by_type))
+            {
+                home.by_type = i == 1;
+            }
+        } else {
+            ui.text_disabled("Results");
+            ui.same_line();
+            let on = usize::from(home.search_tree && !home.by_type);
+            if let Some(i) = super::controls::segmented(ui, &["List", "Folders"], &format!("library-results-as-{id}"), on) {
+                home.search_tree = i == 1;
+                home.by_type = false;
+            }
         }
         // The picked maps as chips; a click drops one.
         let spacing = ui.clone_style().item_spacing()[0];
@@ -720,6 +745,28 @@ pub fn draw(
             }
         }
         let mut picked = None;
+        // The tag in front follows a search on the Repository: once the
+        // words hold still, the top match opens, unless the tag in front is
+        // one of the matches already.
+        if repo && !tags.is_empty() {
+            let now = ui.time();
+            if st.settle.as_ref().is_none_or(|(words, _)| *words != tk.text) {
+                st.settle = Some((tk.text.clone(), now));
+            }
+            if let Some((words, since)) = st.settle.clone()
+                && st.followed.as_ref() != Some(&words)
+            {
+                if now - since >= SETTLE {
+                    st.followed = Some(words);
+                    let front = app.frame.chain.current().map(|l| l.address.to_string());
+                    if !front.is_some_and(|f| tags.iter().any(|t| t.address == f)) {
+                        picked = Some(tags[0].address.clone());
+                    }
+                } else {
+                    crate::perf::keep_drawing("tag search settles");
+                }
+            }
+        }
         let mut open_tag = None;
         let footer = ui.frame_height_with_spacing();
         // The tag list is data: the compact density.

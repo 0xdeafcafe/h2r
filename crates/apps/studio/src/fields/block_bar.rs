@@ -154,9 +154,9 @@ impl Cx<'_, '_> {
         let cluster = cluster_width();
         // The count, the range and the room: `893 elements · 0–892   of 2,048`.
         let count = match structure::list(self.doc, tag, &r.path) {
-            Ok(l) => structure::count_words(n, l.capacity, structure::can_grow(self.doc, tag, &l)),
+            Ok(l) => structure::count_words(n, l.capacity),
             Err(_) if n == 0 => "No elements".to_owned(),
-            Err(_) => structure::count_words(n, n, true),
+            Err(_) => structure::count_words(n, n),
         };
         let opens = Opens::of(n);
         // Two to eight elements are tabs (the strip) when they fit on a

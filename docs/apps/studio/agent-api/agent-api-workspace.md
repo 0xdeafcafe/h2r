@@ -362,12 +362,13 @@ The same `tags` object sets the tag library's Map filter and View by
 | `maps` | The picked maps, by name; `[]` clears the filter. A name no map has lists nothing |
 | `mode` | `only_in` (tags the picked maps hold and no other map does) or `shared_by` (tags every picked map holds) |
 | `group_by` | `folders` or `type`: how the tag library groups its rows |
+| `results` | `list` (default) or `tree`: how a search shows its matches, flat and ranked or in the folder tree |
 
-A bad `mode` or `group_by`, or a `maps` that is not an array of names, is
+A bad `mode`, `group_by` or `results`, or a `maps` that is not an array of names, is
 `INVALID_PARAMS` and changes nothing.
 
-The answer's `tags` is `{types, text, uses, view, anchor, groups, shown, total, maps, mode, group_by}`
-(`maps`, `mode` and `group_by` always present). With a
+The answer's `tags` is `{types, text, uses, view, anchor, groups, shown, total, maps, mode, group_by, results}`
+(`maps`, `mode`, `group_by` and `results` always present). With a
 level open, `groups` lists `{group, label, count, first}` in the list's
 order, `shown` counts the listed tags and `total` the map's.
 `view` is the arrangement shown (`type`, `path`, `related` or `similar`) and

@@ -294,7 +294,7 @@ fn bare(f: &Field) -> Row<'_> {
 }
 
 #[test]
-fn the_unnamed_group_counts_what_it_holds_padding_last() {
+fn the_unnamed_group_counts_what_it_holds_and_leaves_padding_out() {
     use map::FourCC;
     let fields = [
         field(0x0, Kind::Unknown { len: 4 }),
@@ -334,11 +334,20 @@ fn the_unnamed_group_counts_what_it_holds_padding_last() {
     let (shown, group) = split(&mixed);
     assert_eq!(shown.len(), 1);
     let order: Vec<_> = group.iter().map(|r| r.field.offset).collect();
-    assert_eq!(
-        order,
-        [0x0, 0xc, 0x14, 0x4, 0x16],
-        "offset order, padding last"
-    );
+    assert_eq!(order, [0x0, 0xc, 0x14], "offset order");
+    // Padding is no row: neither the named rows nor the group hold it (the
+    // Bytes tab shows it).
+    let pad = |r: &&Row| matches!(r.field.kind, Kind::Pad { .. });
+    assert!(!group.iter().any(pad) && !shown.iter().any(pad), "padding is in neither");
+    // A reserved field, named or not, sits in the group.
+    let mut cache = field(0x1c, Kind::Unknown { len: 4 });
+    cache.named = true;
+    cache.name = "cache".into();
+    cache.reserved = true;
+    let with_cache = [bare(&speed), bare(&cache)];
+    let (named, held) = split(&with_cache);
+    assert_eq!((named.len(), held.len()), (1, 1));
+    assert_eq!(held[0].field.name, "cache");
 
     // Folded unless the toggle, no names, a change, a mark or the focus.
     assert!(!opens(&group, false, false, None));
@@ -678,4 +687,29 @@ fn a_fraction_is_refused_on_a_whole_number_field() {
     let refused = set_field(&app.tags, weap, "parts[0].value", &serde_json::json!(2.75));
     assert!(refused.is_err_and(|e| e.contains("2.75 is not a whole number")));
     assert!(set_field(&app.tags, weap, "parts[0].value", &serde_json::json!(3.0)).is_ok());
+}
+
+/// A `u8[32]` or `u8[256]` of text reads as its characters, and typed text
+/// goes back NUL padded; other runs and bytes that are not text stay
+/// numbers (the styl `name` drew 32 number boxes).
+#[test]
+fn a_fixed_text_field_reads_and_writes_as_text() {
+    let string = Kind::Int { bytes: 1, signed: false, count: 32 };
+    let mut b = b"all".to_vec();
+    b.resize(32, 0);
+    assert_eq!(fixed_text(&string, &b).as_deref(), Some("all"));
+    assert_eq!(fixed_text(&string, &[0; 32]).as_deref(), Some(""));
+    // Bytes after the NUL, a control character, another length: numbers.
+    let mut stray = b.clone();
+    stray[10] = 7;
+    assert_eq!(fixed_text(&string, &stray), None);
+    let mut control = b.clone();
+    control[1] = 9;
+    assert_eq!(fixed_text(&string, &control), None);
+    assert_eq!(fixed_text(&Kind::Int { bytes: 1, signed: false, count: 8 }, &[0; 8]), None);
+    assert_eq!(fixed_text(&Kind::Int { bytes: 2, signed: false, count: 32 }, &[0; 64]), None);
+    assert_eq!(fixed_text_bytes("all", 32).unwrap(), b);
+    assert!(fixed_text_bytes(&"x".repeat(31), 32).is_ok());
+    assert!(fixed_text_bytes(&"x".repeat(32), 32).is_err(), "one NUL at least");
+    assert!(fixed_text_bytes("caf\u{e9}", 32).is_err());
 }

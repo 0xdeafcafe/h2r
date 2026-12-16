@@ -891,11 +891,14 @@ takes no focus or clicks.
 
 | When | The card shows |
 |---|---|
-| At once | Name, type, game, literal path, whether the shown map holds the tag and how many maps do; for a picture or a sound, its slot at its final size with a skeleton in it ([Preview slots](design-standards.md#preview-slots)) |
-| After 0.27 s (`PEEK_DELAY`) | The draft bitmap or a framed model, fitted in a 320 by 240 slot, or a silent waveform in a 56 pt band, fading in over the skeleton a frame after the delay; a tinted decal or a particle render for `effe` and `prt3`. A shader or legacy particle can show a labelled source bitmap |
+| At once | Name, type, game, literal path, then where it is in one line (`tag_preview::place_line`): how many maps hold it and whether the shown map, the one the scope chip names, is one (`In 32 maps, not 00a_introduction`); for a picture or a sound, its slot at its final size with a skeleton in it ([Preview slots](design-standards.md#preview-slots)) |
+| After 0.27 s (`PEEK_DELAY`) | The draft bitmap or a framed model, fitted in a 320 by 240 slot, or the waveform in a 56 pt band (its length and `Space plays`), fading in over the skeleton a frame after the delay; a tinted decal or a particle render for `effe` and `prt3`. A shader or legacy particle can show a labelled source bitmap |
 | Space on a sound | Plays or stops it (and does not peek). Leaving the row stops it. Space typed into a search box does not audition |
 | Mouse button down, or Esc | No card |
 
+A preview needs the tag in the shown map. A tag the shown map lacks says
+`Open the tag to preview it` (`tag_preview::OPEN_TO_PREVIEW`): opening it
+shows one of its maps.
 ### Opening tags
 
 A tag of the open map opens in a document tab (`app/shell.rs`), as in
