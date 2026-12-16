@@ -421,7 +421,7 @@ that contains the level, a `raw` entry with owner `pixels`.
   textures (see "The native refresh").
 - During a stroke the editor sends mip 0's changed bytes as the stroke
   goes, one request in flight at a time, and the rebuilt mips at the stroke's end. A request line is at
-  most 1 MiB (`MAX_LINE`, `crates/extensions/agent/src/server.rs`), so
+  most 1 MiB (`agent_proto::MAX_REQUEST_LINE`, `crates/extensions/agent/src/server.rs`), so
   the editor splits a larger plan into batches of at most 256 KiB of raw
   bytes (`raw_sync::BATCH_RAW_BYTES`); each raw entry stands alone, so a
   split level shows in parts over a few frames. `edit.stage.put` is not
