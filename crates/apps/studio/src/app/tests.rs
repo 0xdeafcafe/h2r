@@ -1286,7 +1286,9 @@ fn go_to_anything_finds_every_voice_and_every_editor() {
     assert_eq!(app.voices.doc.as_deref(), Some("cortana"));
     assert_eq!(app.voices.pane, voices::Pane::Setup);
 
-    // Each editor has a command in Go to anything.
+    // Each editor has a command in Go to anything, Playlists for a Live
+    // admin only (`api::tests::playlists_tests`).
+    app.live_account = crate::app::live_account::tests::admin();
     let editors = palette(&app, "open editor:");
     assert_eq!(editors.total(Kind::Command), Surface::EDITORS.len());
     let playlists = palette(&app, "open editor playlists").entries.remove(0);
@@ -1570,7 +1572,8 @@ fn an_items_double_click_opens_the_editor_of_what_it_builds() {
     assert_eq!(app.front_doc(), Some(Doc::Rules));
     assert!(app.rules.opened);
     assert_eq!(app.doc_id(Doc::Rules), "item:items:0");
-    assert_eq!(app.doc_title(Doc::Rules), "hill.rules");
+    // The tab is named by the script's `rules "Hill"` line.
+    assert_eq!(app.doc_title(Doc::Rules), "Hill");
     assert_eq!(app.doc_tool(Doc::Rules), ToolKind::Playlists);
 
     // The `variant` item of the same script opens the script editor too,
