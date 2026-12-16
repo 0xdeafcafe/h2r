@@ -575,7 +575,7 @@ element table, as `glyph-*.png` in `<temp>/studio-frame-shots/`):
 **Rename** changes the journal entry's name. **Move…** files the rows
 written by the Save in another package and takes those rows out of the
 source package. **Show in Changes** opens the entry in
-[Changes History](changes-page.md#history).
+[the History tab](changes-page.md#the-history-tab).
 
 After a save that applied, **Applies to** shows where the tag's saves
 apply. A pick moves the tag's patches in the package to the chosen reach
@@ -699,7 +699,7 @@ every tag, kept in the layout's file (`frame::aside_ini`).
 | Second pane | A host for Compare, the Changes table or a pinned tag (`tags::SecondPane`, `tags::second_pane`); the Changes stand there while the tag has changes ([Changes](#changes)); empty, its room is the form's |
 | Preview | Under the aside's head (**Preview**, **Sound** for a sound, and the fold `⟩`): the tag's picture in a well. A tag with no picture has no well: a group with no preview draws nothing, and one whose preview failed reads a dim `No preview` line with the reason as its tooltip |
 | Links | One section: chips (**All links**, then each kind with its count, the one place the total shows) over the kinds that have rows, each under a caption naming its kind: **Uses** and **Used by** (each row names the field it is linked through, from the map's reference graph, `ui/disc.rs`; the Index's rows stand in until the graph is read), **Holds**, **Held by**, **Placements**, **Maps**. One row per destination, its fields under it (`predicted_resources[1, 5, 9]`, `tags::by_destination`), with a count (`name ×3`); a name that repeats in a kind is shortened before its field, so the field that tells the rows apart stays. A kind shows 8 rows in the aside, 4 in the drawer, then **Show all**. A click previews the target in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle click opens it in a tab beside; an incoming link opens its source at the field. A row of a tag or another node goes through `App::go` (`Dest::Hop`), the one resolver of deep links |
-| History, Resources | Folded lists under Links. **History** lists journal changes that touched this tag across local packages, newest first. Each row opens that package and change in [Changes History](changes-page.md#history). Empty lists are hidden |
+| History, Resources | Folded lists under Links. **History** lists journal changes that touched this tag across local packages, newest first. Each row opens that package and change in [the History tab](changes-page.md#the-history-tab). Empty lists are hidden |
 | Drawer | On a narrow page, **Preview** and **Links 67** open drawers on the form's right edge (`ui/tags/drawer.rs`). They use icons when the words would reach the tabs. **Preview** also holds History and Resources. The same button or Escape closes the drawer |
 | Status bar | `ui/tags/status.rs`: the selected field's place, offset and size, the problems' count, the live state in a word (**Draft**, **Live edits**, **View only**, **Pending**, **Reload needed**, **Blocked**; its sentence on hover, a click opens Live), the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
 

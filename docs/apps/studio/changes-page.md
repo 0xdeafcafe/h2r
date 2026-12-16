@@ -44,7 +44,7 @@ behind.
 `change.rows` and `change.move` do the same without the window
 ([agent-api-workspace.md](agent-api/agent-api-workspace.md#changes)).
 
-## History
+## The History tab
 
 The shown package's [journal](../../tools/workspace/package-journal.md)
 lists changes newest first. Each row gives the name, time in UTC, author,
