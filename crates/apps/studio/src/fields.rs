@@ -11,7 +11,7 @@
 //! and Saved values, an eye where the preview reads it), the control at its
 //! type's width class ([`size_of`]: S, M or L), the unit in the number well
 //! and a `⋯` row menu (copy, paste, reset to saved or disc, View as, Show
-//! in Bytes). Where the column is too narrow for an S control the control
+//! in Bytes). A control that cannot fit in the shared column
 //! goes under its label. The selected row, list header and element share
 //! one accent ([`hierarchy`]). `tag.data` returns the same rows.
 //! Numbers drag, one undo step per drag. Vectors carry their axis letters
@@ -691,11 +691,12 @@ const TEXT_BOX: f32 = sheet::M;
 const EMPTY_FOLD: usize = 3;
 /// The gap between the boxes of a run.
 const RUN_GAP: f32 = sheet::GAP;
+const RUN_MIN: f32 = 64.0;
 
 /// Keep long arrays within the value column, including fields whose
 /// bytes fail the fixed-text check. Each new line starts at the same x.
 fn run_layout(count: usize, width: f32) -> (usize, f32) {
-    let columns = ((width + RUN_GAP) / (64.0 + RUN_GAP)).floor() as usize;
+    let columns = ((width + RUN_GAP) / (RUN_MIN + RUN_GAP)).floor() as usize;
     let columns = columns.clamp(1, count.max(1));
     let each = (width - RUN_GAP * (columns - 1) as f32) / columns as f32;
     (columns, each.max(1.0))
@@ -1141,7 +1142,7 @@ impl<'a> Cx<'a, '_> {
     ) -> Option<TreeNodeToken<'a>> {
         let ui = self.ui;
         hierarchy::row_backdrop(ui, self.is_selected(r));
-        let grid = self.grid();
+        let grid = self.grid(VALUE_MIN);
         let [x, y] = ui.cursor_screen_pos();
         let hot = self.is_selected(r) || ui.is_mouse_hovering_rect([x, y], [x + grid.avail, y + theme::control_h()]);
         self.reset_button(r, [x + grid.reset_x, y]);
@@ -1397,9 +1398,9 @@ impl Cx<'_, '_> {
         }
     }
 
-    fn grid(&self) -> sheet::Grid {
+    fn grid(&self, minimum: f32) -> sheet::Grid {
         let inset = (self.ui.cursor_screen_pos()[0] - self.body_x).max(0.0);
-        sheet::Grid::inset(self.ui.content_region_avail()[0], self.form_width, inset)
+        sheet::Grid::inset(self.ui.content_region_avail()[0], self.form_width, inset, minimum)
     }
 
     fn node_lead(&self, grid: sheet::Grid, gutter: f32) -> NodeLead {
@@ -1491,7 +1492,7 @@ impl Cx<'_, '_> {
             ui.set_next_item_open(true);
         }
         let full = hierarchy::foot(group);
-        let mut lead = self.node_lead(self.grid(), 0.0);
+        let mut lead = self.node_lead(self.grid(VALUE_MIN), 0.0);
         lead.room = (ui.content_region_avail()[0] - ui.frame_height()).max(1.0);
         lead.stop = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
         let node = tree_row(ui, &lead, &format!("unnamed{at:x}"), &full, Some(theme::FAINT));
@@ -1511,6 +1512,26 @@ impl Cx<'_, '_> {
         ui.same_line_with_pos(x + DOT);
     }
 
+    /// Room to keep this control beside its label, before any live chip.
+    /// Runs need at least two or three usable boxes. Text, previews and
+    /// names share the minimum used for a node's value.
+    fn minimum(&self, f: &Field, b: &[u8]) -> f32 {
+        if let Some(form) = colour::form(f) {
+            return colour::minimum(form);
+        }
+        match &f.kind {
+            Kind::Enum { bytes, values } => choice::width(self.ui, values, le(b, 0, *bytes as usize) as u32),
+            Kind::Flags { bytes, bits } => flags::minimum(*bytes, bits, self.form_width),
+            Kind::TagRef { .. } | Kind::Datum { .. } => reference::minimum(self.ui, self.doc, &f.kind, b),
+            Kind::Int { count, .. } | Kind::Float { count, .. } if *count > 1 => {
+                let n = (*count).min(3) as f32;
+                n * RUN_MIN + (n - 1.0) * RUN_GAP
+            }
+            _ if size_of(f) == sheet::Size::S => sheet::S,
+            _ => VALUE_MIN,
+        }
+    }
+
     /// The row's lead on the Sheet grid ([`sheet::Grid`]): the label in
     /// its fixed column (a selectable: a click selects the row, a
     /// right-click opens its menu), cut to the column with its whole text
@@ -1520,22 +1541,27 @@ impl Cx<'_, '_> {
     /// item's width the control's. A control that does not fit beside the
     /// label goes under it, and the label wraps over the row rather than
     /// being cut. [`Cx::tail`] ends the row with its chip and change bar.
-    fn label(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
+    fn label(&mut self, at: u32, layout: &Arc<Layout>, r: &Row, minimum: f32) {
         let ui = self.ui;
         let selected = self.is_selected(r);
         hierarchy::row_backdrop(ui, selected);
         let [x, top] = ui.cursor_screen_pos();
         let wx = ui.cursor_pos()[0];
         let avail = ui.content_region_avail()[0];
-        let grid = self.grid();
         let size = size_of(r.field);
+        // Keep a live chip after a control that fills the column.
+        let chip = if size == sheet::Size::L {
+            r.chip.map_or(0.0, |chip| ui.calc_text_size(chip)[0] + 18.0 + GAP)
+        } else {
+            0.0
+        };
+        let grid = self.grid(minimum + chip);
         let mut place = grid.place(size);
-        // A game's chip keeps its room after a control that fills the row.
-        if size == sheet::Size::L
-            && let Some(chip) = r.chip
-        {
-            let chip_w = ui.calc_text_size(chip)[0] + 18.0 + GAP;
-            place.w = (place.w - chip_w).max(sheet::S.min(place.w));
+        if matches!(r.field.kind, Kind::Enum { .. }) {
+            place.w = place.w.min(minimum);
+        }
+        if chip > 0.0 {
+            place.w = (place.w - chip).max(sheet::S.min(place.w));
         }
         // A run of two or three numbers (bounds, a point) is that many
         // boxes up to 88 pt wide, 8 pt apart.
@@ -2070,7 +2096,7 @@ impl Cx<'_, '_> {
         // parts (a wrapped label, a control under it, a note), so no row
         // overlaps its neighbour (finding 17).
         let _row = ui.begin_group();
-        self.label(at, layout, r);
+        self.label(at, layout, r, self.minimum(f, &b));
         if let Some(why) = f.storage_refusal() {
             let hex = b.iter().take(8).map(|v| format!("{v:02X}")).collect::<Vec<_>>().join(" ");
             let more = if b.len() > 8 { " …" } else { "" };
@@ -2436,7 +2462,7 @@ impl Cx<'_, '_> {
         // The header's commands wrap at the row's right edge.
         self.ops_right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
         if n == 0 {
-            self.label(at, layout, r);
+            self.label(at, layout, r, VALUE_MIN);
             ui.text_disabled(r.summary.as_deref().unwrap_or_default());
             self.hover(at, layout, r);
             self.list_op(pair, child, n, &format!("{} Add##add", icon::PLUS), BlockOp::Add);
@@ -3030,7 +3056,7 @@ mod tests {
         }
     }
 
-    /// A long label clips before the summary. Only a stacked form or
+    /// A long label clips before the summary. Only a stacked row or
     /// lack of room moves the summary to a second line.
     #[test]
     fn a_node_rows_summary_sits_at_the_column_or_under_its_label() {
@@ -3271,7 +3297,7 @@ mod tests {
         }
 
         /// A wide form uses a fixed label width for every control. On
-        /// a 380 pt panel the value goes under its label, from the
+        /// a 320 pt panel the value goes under its label, from the
         /// label's start, and nothing runs past the window. A reference row
         /// is as wide filled as empty, at the same column.
         #[test]
@@ -3289,7 +3315,7 @@ mod tests {
             assert!((speed[0] - mode[0]).abs() < 0.5);
             inside(&h, 700.0);
 
-            draw(&mut h, &app.tags, &[], &mut st, 380.0, 0.0);
+            draw(&mut h, &app.tags, &[], &mut st, 320.0, 0.0);
             let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Off###choose-0"));
             assert!(choose[1] >= mode[3] - 0.5, "stacked: {mode:?} {choose:?}");
             // A selectable's rectangle may take half the item spacing each side.
@@ -3298,7 +3324,7 @@ mod tests {
                 choose[0] >= mode[0] - 0.5 && choose[0] <= mode[0] + half + 0.5,
                 "from the label's start: {mode:?} {choose:?}"
             );
-            inside(&h, 380.0);
+            inside(&h, 320.0);
 
             // A part's item names the kit; the second part's names no tag.
             let parts = tag_tests::WEAP + 8 - app.tags.tag(tag_tests::weap_id()).unwrap().address;
@@ -3345,10 +3371,43 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
         }
 
-        /// A short label in an inherited struct and the kind's own
-        /// choices and flags use one control x, including at the 720 pt
-        /// breakpoint. Both sections draw in the form's own window.
-        /// At 380 each control clears the label above it.
+        /// Use the exact form width, without the host window's padding.
+        fn draw_form(h: &mut Headless, doc: &TagDoc, st: &mut PanelState, width: f32) {
+            for _ in 0..5 {
+                h.draw(|ui| {
+                    let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([0.0; 2]));
+                    ui.window("Fields###fields-test")
+                        .position([0.0, 0.0], Condition::Always)
+                        .size([width, 1000.0], Condition::Always)
+                        .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
+                        .build(|| tag_panel(ui, doc, tag_tests::weap_id(), None, st, &mut Vec::new()));
+                }).unwrap();
+            }
+        }
+
+        /// The 108 pt left at 380 fits the number. The four named segments
+        /// need a full line, still clear of both action slots.
+        #[test]
+        fn a_number_fits_beside_its_label_while_a_wide_choice_stacks_at_380() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("mixed");
+            let (app, ..) = tag_tests::app_with_registry(&dir, tag_tests::kinds_source(), tag_tests::kinds_registry());
+            draw_form(&mut h, &app.tags, &mut PanelState::default(), 380.0);
+            let (label, number) = (rect(&h, "Speed##label"), rect(&h, "##v-0"));
+            assert_eq!(number[0], 208.0);
+            assert_eq!(number[2] - number[0], 96.0);
+            assert!(number[0] > label[2] && number[1] < label[3] && number[3] > label[1], "{label:?} {number:?}");
+            let mode = rect(&h, "Multiplayer weapon type##label");
+            let first = rect(&h, "None###choose-0");
+            let last = rect(&h, "###choose-4");
+            assert!(first[1] >= mode[3] && first[0] == 16.0, "{mode:?} {first:?}");
+            assert!(last[2] - first[0] > 108.0 && last[2] <= 316.0, "{first:?} {last:?}");
+            inside(&h, 380.0);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// The inherited number and the kind's short choice keep one x.
+        /// At 380 the two-column switch grid alone needs a second line.
         #[test]
         fn one_control_x_per_width_class() {
             let Some((_turn, mut h)) = headless() else { return };
@@ -3365,7 +3424,7 @@ struct item 0x4
 group weap 0x10
   0x0 struct item item
   0x4 flags16 flags bits=loud|quiet
-  0x6 enum16 mode values=off|on|auto
+  0x6 enum16 mode values=off|on
   0x8 block parts 0xc align 4
     0x0 tagref item groups=itmc
     0x8 u32 value
@@ -3377,16 +3436,7 @@ group weap 0x10
             let mut st = PanelState::default();
             st.sections.insert((tag, app.tags.tag(tag).unwrap().address, "item".into()), true);
             for width in [260.0, 380.0, 440.0, 480.0, 620.0, 719.0, 720.0, 800.0] {
-                for _ in 0..5 {
-                    h.draw(|ui| {
-                        let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([0.0; 2]));
-                        ui.window("Fields###fields-test")
-                            .position([0.0, 0.0], Condition::Always)
-                            .size([width, 1000.0], Condition::Always)
-                            .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
-                            .build(|| tag_panel(ui, &app.tags, tag, None, &mut st, &mut Vec::new()));
-                    }).unwrap();
-                }
+                draw_form(&mut h, &app.tags, &mut st, width);
                 assert_eq!(st.sections.len(), 2);
                 for item in items(&h).iter().filter(|i| i.label.ends_with("##label")) {
                     assert!(!item.window.contains('/'), "nested field row at {width}: {}", item.window);
@@ -3394,10 +3444,11 @@ group weap 0x10
                 let controls = [rect(&h, "##v-0"), rect(&h, "Off###choose-0"), rect(&h, "Loud##b0")];
                 let labels = [rect(&h, "Speed##label"), rect(&h, "Mode##label"), rect(&h, "Flags##label")];
                 let label = if width < 720.0 { 180.0 } else { 220.0 };
-                let expected = sheet::SECTION_PAD[0] + sheet::LEAD + if width < 480.0 { 0.0 } else { label + sheet::LABEL_GAP };
-                for (c, l) in controls.iter().zip(&labels) {
+                for ((c, l), at_380) in controls.iter().zip(&labels).zip([false, false, true]) {
+                    let under = width == 260.0 || (width == 380.0 && at_380);
+                    let expected = sheet::SECTION_PAD[0] + sheet::LEAD + if under { 0.0 } else { label + sheet::LABEL_GAP };
                     assert!((c[0] - expected).abs() < 0.5, "{width}: expected x {expected}: {c:?}");
-                    if width < 480.0 {
+                    if under {
                         assert!(c[1] >= l[3] - 0.5, "{width}: under: {l:?} {c:?}");
                     } else {
                         assert!(c[0] > l[2] && c[1] < l[3], "{width}: beside: {l:?} {c:?}");
@@ -3576,9 +3627,9 @@ group weap 0x10
             format!("tag:{}:{}", group_text(t.group), t.name)
         }
 
-        /// With the library and World beside the form, Speed stacks. A
-        /// drag is one undo step, Tab keeps a typed value and the edit
-        /// survives a tab trip. Parking World puts Speed beside its label.
+        /// Speed fits beside its label with the library and World present
+        /// and after parking World. A drag is one undo step, Tab keeps a
+        /// typed value and the edit survives a tab trip.
         #[test]
         fn a_number_row_drags_types_and_keeps_its_edit_over_a_tab_trip() {
             use crate::script::{Button, Step};
@@ -3594,15 +3645,14 @@ group weap 0x10
             h.step(&mut app, &Step::Click("##tag-tab-data".into(), Button::Left)).unwrap();
             h.step(&mut app, &Step::Wait(3)).unwrap();
 
-            // The breakpoint follows the form, even in a 1280 pt window.
             let form = app.tag_views.live.drawn.form.expect("the form beside World");
-            assert!(form[2] - form[0] < sheet::STACK_UNDER, "narrow form: {form:?}");
+            let narrow = form[2] - form[0];
+            assert!((368.0..480.0).contains(&narrow), "narrow form: {form:?}");
             let label = rect(&h, "Speed##label");
             let value = rect(&h, "##v-0");
-            assert!(value[1] >= label[3], "below its label: {label:?} {value:?}");
-            let half = theme::Density::Form.space().item_spacing[0] * 0.5;
-            assert!((value[0] - label[0] - half).abs() < 0.5, "aligned with the label text: {label:?} {value:?}");
             let y = (value[1] + value[3]) * 0.5;
+            assert!(value[0] > label[2] && label[1] < y && label[3] > y, "beside: {label:?} {value:?}");
+            assert_eq!(value[2] - value[0], sheet::S);
             let x = value[0] + 24.0;
             h.step(&mut app, &Step::Move(format!("{x},{y}"))).unwrap();
             h.step(&mut app, &Step::Down).unwrap();
@@ -3639,7 +3689,7 @@ group weap 0x10
             app.frame.world_beside = Some(false);
             h.step(&mut app, &Step::Wait(4)).unwrap();
             let form = app.tag_views.live.drawn.form.expect("the form with World parked");
-            assert!(form[2] - form[0] >= sheet::STACK_UNDER, "wide form: {form:?}");
+            assert!(form[2] - form[0] > narrow, "parking World widens the form: {form:?}");
             let label = rect(&h, "Speed##label");
             let value = rect(&h, "##v-0");
             let y = (label[1] + label[3]) * 0.5;

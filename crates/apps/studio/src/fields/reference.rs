@@ -225,6 +225,22 @@ fn well_text(doc: &TagDoc, id: u32, word: Option<FourCC>) -> (String, String) {
     }
 }
 
+/// Allow both words and their insets. A set value also carries a glyph
+/// and an Open square. Very long names still elide in a normal column.
+pub(super) fn minimum(ui: &dear_imgui_rs::Ui, doc: &TagDoc, kind: &Kind, bytes: &[u8]) -> f32 {
+    let id = datum(kind, bytes).unwrap_or(u32::MAX);
+    let word = matches!(kind, Kind::TagRef { .. }).then(|| FourCC::from_u32(super::le(bytes, 0, 4) as u32));
+    let (name, note) = well_text(doc, id, word);
+    let mut width = 16.0 + ui.calc_text_size(&name)[0];
+    if !note.is_empty() {
+        width += 8.0 + ui.calc_text_size(&note)[0];
+    }
+    if State::of(doc, id) == State::Set {
+        width += 22.0 + theme::control_h();
+    }
+    width.ceil().clamp(super::sheet::S, super::sheet::VALUE)
+}
+
 /// One lined well. Its picker stops at the inset arrow so their mouse and
 /// keyboard targets never overlap. A narrow well shortens both words.
 fn pick_well(

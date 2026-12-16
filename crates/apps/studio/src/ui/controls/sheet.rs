@@ -21,7 +21,6 @@ pub const BAR: f32 = 2.0;
 pub const LABEL: f32 = 220.0;
 pub const LABEL_SMALL: f32 = 180.0;
 pub const SMALL_FORM: f32 = 720.0;
-pub const STACK_UNDER: f32 = 480.0;
 pub const LABEL_GAP: f32 = 12.0;
 /// The `?` slot at the label column's right edge.
 pub const HELP: f32 = 16.0;
@@ -76,19 +75,21 @@ pub struct Place {
 
 impl Grid {
     pub fn of(avail: f32, form_width: f32) -> Self {
-        Self::inset(avail, form_width, 0.0)
+        Self::inset(avail, form_width, 0.0, S)
     }
 
     /// The form width includes the section padding. The row width excludes
     /// it, and any extra inset of a nested element.
-    pub fn inset(avail: f32, form_width: f32, indent: f32) -> Self {
+    /// Keep the common control edge if this row's minimum fits between
+    /// it and the action slots. Only this row gives its label a full line.
+    pub fn inset(avail: f32, form_width: f32, indent: f32, minimum: f32) -> Self {
         let avail = avail.max(1.0);
         let menu_x = (avail - MENU).max(0.0);
         let reset_x = (menu_x - RESET).max(0.0);
         let label = if form_width < SMALL_FORM { LABEL_SMALL } else { LABEL };
         let label_w = (label - indent).clamp(HELP, (reset_x - LEAD).max(HELP));
         let control_x = LEAD + label_w + LABEL_GAP;
-        let stacked = form_width < STACK_UNDER || reset_x - GAP - control_x < S || label - indent < HELP;
+        let stacked = reset_x - GAP - control_x < minimum || label - indent < HELP;
         Self { avail, stacked, label_x: LEAD, label_w, control_x, reset_x, menu_x }
     }
 
@@ -484,11 +485,11 @@ mod tests {
     /// independent of the width class and the labels in that section.
     #[test]
     fn one_control_x_per_width_class() {
-        for form in [480.0, 620.0, 719.0, 720.0, 800.0] {
+        for form in [368.0, 380.0, 480.0, 620.0, 719.0, 720.0, 800.0] {
             let body = form - 2.0 * SECTION_PAD[0];
             let expected = if form < 720.0 { 200.0 } else { 240.0 };
             for inset in [0.0, 16.0, 48.0] {
-                let grid = Grid::inset(body - inset, form, inset);
+                let grid = Grid::inset(body - inset, form, inset, S);
                 for size in [Size::S, Size::M, Size::L] {
                     let p = grid.place(size);
                     assert!(!p.under);
@@ -506,19 +507,20 @@ mod tests {
         }
     }
 
-    /// A 380 pt panel stacks every class. Label, help, control, reset
-    /// and menu stay in separate slots on their respective lines.
+    /// Every row protects help, reset and menu, including the last point
+    /// before and the first point at which a number fits beside its label.
     #[test]
     fn the_rows_parts_never_overlap() {
-        for form in [170.0, 260.0, 380.0, 479.0, 480.0, 560.0, 720.0, 800.0] {
-            let g = Grid::of(form - 2.0 * SECTION_PAD[0], form);
-            assert!(g.label_x + g.label_room() <= g.help_x());
-            assert!(g.help_x() + HELP <= g.reset_x);
-            assert_eq!(g.reset_x + RESET, g.menu_x);
-            assert_eq!(g.menu_x + MENU, g.avail);
-            for size in [Size::S, Size::M, Size::L] {
+        for form in [170.0, 260.0, 367.0, 368.0, 380.0, 479.0, 480.0, 560.0, 720.0, 800.0] {
+            for (size, minimum) in [(Size::S, 96.0), (Size::M, 108.0), (Size::M, 109.0), (Size::L, 192.0)] {
+                let g = Grid::inset(form - 2.0 * SECTION_PAD[0], form, 0.0, minimum);
+                assert!(g.label_x + g.label_room() <= g.help_x());
+                assert!(g.help_x() + HELP <= g.reset_x);
+                assert_eq!(g.reset_x + RESET, g.menu_x);
+                assert_eq!(g.menu_x + MENU, g.avail);
                 let p = g.place(size);
-                assert_eq!(p.under, form < 480.0);
+                let reserved = if form < 720.0 { 272.0 } else { 312.0 };
+                assert_eq!(p.under, form < reserved + minimum);
                 assert!(p.x + p.w + GAP <= g.reset_x);
                 if p.under {
                     assert_eq!(p.x, g.label_x);

@@ -321,7 +321,7 @@ impl Open {
 /// (`parts[1] › Speed`).
 pub(super) fn row(cx: &mut Cx<'_, '_>, at: u32, layout: &Arc<Layout>, r: &Row, f: Function) {
     let ui = cx.ui;
-    cx.label(at, layout, r);
+    cx.label(at, layout, r, super::VALUE_MIN);
     let width = cx.value_width(r);
     let preview = ROW_PLOT[0].min((width * 0.35).floor());
     let words = well_words(&f);

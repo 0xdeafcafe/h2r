@@ -35,8 +35,12 @@ hides the extension ([tag-definitions.md](../../formats/tags/tag-definitions.md)
 Each section starts with a 26 pt title row and a hairline. Its
 [Sheet rows](design-standards.md#the-sheet-row) have a change bar,
 a label with `?`, a typed control and space for a note. The label column
-is 220 pt across all sections, 180 below 720 pt of form width. A form
-under 480 pt puts every control below its label.
+is 220 pt across all sections, 180 below 720 pt of form width. Each control stays beside its label if it fits before the action slots.
+
+At 380 pt the section leaves 108 pt for the control. A 96 pt number
+fits, as does a choice whose segments or dropdown fit that space.
+A wider choice starts below its label. A switch grid needs at least
+64 pt per column.
 
 The 24 pt wells sit 2 pt apart on a 26 pt pitch. Each has 2 pt corners,
 a `PANE` fill and a 1 pt `LINE` border. Set values use `TEXT` and unset
