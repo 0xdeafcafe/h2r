@@ -278,10 +278,10 @@ when binding the walk and checks the chosen ones again at placement.
 
 | Formation | Arrival | First three sentry depths below the crest in world units |
 |---|---|---|
-| 0 (default) | Split, deck or relay | 12, 21, 30 |
-| 1 | Split, yard | 27, 33, 21 |
-| 2 | Switchback, deck or relay | 9, 15, 21 |
-| 3 | Switchback, yard | 18, 30, 9 |
+| 0 (default) | Early, deck or relay | 12, 21, 30 |
+| 1 | Early, yard | 27, 33, 21 |
+| 2 | Late, deck or relay | 9, 15, 21 |
+| 3 | Late, yard | 18, 30, 9 |
 
 Other values are refused. Formation changes preserve the squad bank,
 class assignments and the separate orders for each floor.

@@ -112,8 +112,15 @@ The encounter's `native.actors` list identifies the roster. Studio requires
 
 The Marine starts on the flat approach and holds the first navigation
 sector. The upper ramp point remains a sightline check. The Director
-uses the chosen approach and objective to select a formation and records
-it in `reveal.formation`.
+uses the chosen approach, timing and active objective to select a formation
+and records it in `reveal.formation`.
+
+A timing byte of 96 or above on a
+switchback or 160 or above on a split moves the screen uphill. Missing
+timing defaults to 128.
+
+Single encounters always resolve on the deck. Relays start in stores.
+Only an Either encounter targeting the yard uses the forward screen.
 
 This rule varies sentry spacing and the stores
 leader's position within the same flight. Landing guards stay at the

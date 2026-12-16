@@ -264,15 +264,22 @@ impl NativeEncounter {
     }
 }
 
-// The approach chooses how far down the ramp to screen the arrival.
-// On a relay, guard the stores regardless of the eventual drop-off.
+// Single always resolves on the upper deck, even when the network
+// proposed the yard. A relay starts inside stores. Only Either can
+// begin with a yard objective. Use the network's timing output to
+// stagger contact instead of repeating every switchback verbatim.
 fn formation(plan: &Plan) -> u8 {
-    let forward = plan.sequence != super::gate::Sequence::Relay && plan.objective == Zone::Yard;
-    match (plan.design.approach, forward) {
-        (place::Approach::Split, false) => 0,
-        (place::Approach::Split, true) => 1,
-        (place::Approach::Switchback, false) => 2,
-        (place::Approach::Switchback, true) => 3,
+    let yard = plan.sequence == super::gate::Sequence::Either && plan.objective == Zone::Yard;
+    let delay = plan.design.shape.map_or(128, |shape| shape[2]);
+    let late = match plan.design.approach {
+        place::Approach::Split => delay >= 160,
+        place::Approach::Switchback => delay >= 96,
+    };
+    match (late, yard) {
+        (false, false) => 0,
+        (false, true) => 1,
+        (true, false) => 2,
+        (true, true) => 3,
     }
 }
 
@@ -1432,6 +1439,7 @@ mod tests {
         for approach in [place::Approach::Split, place::Approach::Switchback] {
             let mut plan = Plan::default();
             plan.design.approach = approach;
+            plan.sequence = Sequence::Either;
             plan.objective = Zone::Deck;
             let deck = formation(&plan);
             plan.objective = Zone::Yard;
@@ -1441,6 +1449,41 @@ mod tests {
             assert!(yard < pathfind::incursion::FORMATIONS);
             plan.sequence = Sequence::Relay;
             assert_eq!(formation(&plan), deck);
+            plan.sequence = Sequence::Single;
+            assert_eq!(formation(&plan), deck);
+            plan.design.shape = Some([0; 8]);
+            assert_eq!(formation(&plan), 0);
+            plan.design.shape = Some([255; 8]);
+            assert_eq!(formation(&plan), 2);
+        }
+    }
+
+    #[test]
+    fn switchback_replays_select_posts_for_the_active_objective() {
+        use super::super::gate::Sequence::{Either, Single};
+        for (sequence, timing, expected) in [(Single, 86, 0), (Either, 57, 1),
+            (Single, 200, 2), (Single, 180, 2), (Either, 96, 3), (Either, 95, 1)]
+        {
+            let mut plan = Plan::default();
+            plan.design.approach = place::Approach::Switchback;
+            plan.design.shape = Some([0, 0, timing, 0, 0, 0, 0, 0]);
+            plan.sequence = sequence;
+            plan.objective = Zone::Yard;
+            assert_eq!(formation(&plan), expected);
+        }
+    }
+
+    #[test]
+    fn every_garrison_fits_every_formation() {
+        use pathfind::incursion::{FORMATIONS, formation as posts};
+        for layout in 0..FORMATIONS {
+            let row = posts([338., 23., 7.5], layout).unwrap();
+            for scale in [place::Scale::Compact, place::Scale::Wide] {
+                for pacing in [Pacing::Hold, Pacing::Reward, Pacing::Pressure, Pacing::Relief] {
+                    let count = usize::from(defenders(scale, pacing));
+                    assert!(count > 0 && count <= row.len());
+                }
+            }
         }
     }
 
