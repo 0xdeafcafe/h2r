@@ -120,9 +120,7 @@ enum Pick {
 }
 
 impl super::Studio {
-    /// The Map home's Scenario tags tool: the map's name and count, the
-    /// search, the arrangement and the type chips, then the list and,
-    /// while a tag is being edited, its fields under it.
+    /// This scenario lists the map's tags below its filters.
     pub(super) fn map_tags_tool(&mut self, ui: &Ui, app: &mut App) {
         let count = app.tags.tags().len();
         let map = crate::app::places::here_map(app).unwrap_or_default();
@@ -130,7 +128,7 @@ impl super::Studio {
         self.map_tag_list(ui, app);
     }
 
-    /// The controls, the list at the height left, and the editor.
+    /// The controls and the list at the height left.
     fn map_tag_list(&mut self, ui: &Ui, app: &mut App) {
         app.sync_tags();
         if let Some(error) = &app.tags.error {
@@ -283,7 +281,6 @@ impl super::Studio {
         if hovered.is_some() {
             app.frame.hovered = hovered;
         }
-        let pick = pick;
 
         match pick {
             Some(Pick::Edit(id)) => {
@@ -293,17 +290,14 @@ impl super::Studio {
                 // A click opens the tag in the preview tab: the next click
                 // replaces it; Enter, a double-click or an edit keeps it.
                 if let Some(address) = app.tags.tag(id).map(views::address_of) {
-                    app.frame.tab_open = crate::app::frame::TabOpen::Preview;
                     let map = crate::app::places::here_map(app);
-                    super::library::open_editor(app, &address, map.as_deref());
+                    super::library::pick_tag(app, &address, map.as_deref(), Some(id), false, ui.io().key_alt());
                 }
             }
             Some(Pick::Tab { address, id }) => {
                 st.views.last = Some(id);
-                app.pin_doc(Doc::Tag(id));
-                app.frame.tab_open = crate::app::frame::TabOpen::Keep;
                 let map = crate::app::places::here_map(app);
-                super::library::open_editor(app, &address, map.as_deref());
+                super::library::pick_tag(app, &address, map.as_deref(), Some(id), true, ui.io().key_alt());
             }
             Some(Pick::Beside(id)) => {
                 app.open_tag_beside(id);
@@ -629,11 +623,11 @@ fn chips(ui: &Ui, app: &mut App, query: &mut String, prefix: &str) {
     };
     let widths: Vec<f32> = held.iter().map(|c| GAP + width(c)).collect();
     let on: Vec<bool> = held.iter().map(|c| view.classes.contains(c.id)).collect();
-    let all = controls::filter_chip_width(ui, None, "All");
+    let all = controls::filter_chip_width(ui, None, "All types");
     // The picker's button at its longest: text, chevron and padding.
     let more = GAP + controls::menu_width(ui, "+99 (9 on)");
     let shown = row_chips(&widths, &on, room - all, more);
-    if controls::filter_chip(ui, None, "All", &format!("{prefix}-type-all"), view.classes.is_empty()) {
+    if controls::filter_chip(ui, None, "All types", &format!("{prefix}-type-all"), view.classes.is_empty()) {
         click = Some(None);
     }
     let chip = |c: &map_tags::Class, id: String, on: bool| {

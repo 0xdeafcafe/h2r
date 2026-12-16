@@ -32,12 +32,11 @@ impl Findings {
 /// Draw `app`, write its PNG and keep what the gate finds.
 fn snap(h: &mut Headless, app: &mut App, found: &mut Findings, name: &str) {
     let size = h.size;
-    h.screenshot(app, 6, &dir().join(format!("{name}-{}x{}.png", size[0], size[1]))).unwrap();
+    let widths = super::gate::measured_shot(h, app, &dir().join(format!("{name}-{}x{}.png", size[0], size[1])));
     let (items, windows) = (h.scene.items.clone(), h.scene.windows.clone());
     let mut mine: Vec<String> = crate::ui::controls::check(&items, &h.controls);
     mine.extend(crate::ui::controls::check_chips(&h.chips));
     mine.extend(crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
-    let widths = super::gate::text_widths(h, items.iter());
     mine.extend(
         crate::layout_check::check(&items, &windows, size)
             .into_iter()
@@ -77,6 +76,27 @@ fn get_started_is_a_tab_in_each_state() {
         snap(&mut h, &mut app, &mut found, "get-started-launch");
         assert_eq!(strip(&app), (vec!["home".to_owned()], "home".to_owned()));
         assert!(app.home_front());
+        assert!(h.scene.find("###workspace-resume").is_err(), "Get Started alone has no editor to return to");
+        assert!(h.scene.find("###home-repository").is_err(), "the library lives in the sidebar");
+        assert!(h.scene.find("###tags-open-level").is_err(), "Open level belongs to the page");
+        if !app.frame.library.narrow() {
+            h.scene.find("tag-library>###tags-setup").expect("setup in the empty sidebar");
+        }
+        // The wordmark is painted directly, so check the captured pixels
+        // against the first tile's content edge at both sidebar widths.
+        let (rgba, [stride, _]) = h.shot().unwrap();
+        let edge = ["###get-started-open", "###get-started-new"]
+            .map(|id| h.scene.find(id).unwrap().0[0] as usize)
+            .into_iter().min().unwrap();
+        let page = h.scene.find("win:##first-start").unwrap().0;
+        let top = h.scene.find("win:##home-content").unwrap().0[1] as usize;
+        let left = (page[0] as usize..edge + 48).find(|&x| {
+            (top..top + 48).any(|y| {
+                let p = (y * stride as usize + x) * 4;
+                rgba[p..p + 3].iter().all(|&channel| channel > 190)
+            })
+        }).expect("the ick wordmark is visible");
+        assert!((edge..=edge + 4).contains(&left), "wordmark starts at {left}, content at {edge}");
         assert_eq!(app.frame.body_drawn, Some("page:home"));
         assert!(app.close_front_page().is_err(), "Get Started stays while it is the only page");
 
@@ -121,7 +141,7 @@ fn window(h: &Headless, part: &str) -> bool {
 
 /// The window's width as the sidebar's body drew it, if it did.
 fn body_width(h: &Headless) -> Option<f32> {
-    h.scene.windows.iter().find(|w| w.name.contains("tag-library") && !w.name.contains("strip")).map(|w| w.rect[2] - w.rect[0])
+    h.scene.windows.iter().find(|w| w.name == "Tags###tag-library").map(|w| w.rect[2] - w.rect[0])
 }
 
 /// The tag library is beside every page: World, a tag's tab, Get Started and
@@ -164,7 +184,7 @@ fn the_tag_library_is_a_sidebar_beside_each_page() {
         let front = app.front_page();
         snap(&mut h, &mut app, &mut found, "beside-world");
         assert_eq!(app.front_page(), front, "showing the sidebar changes no page");
-        assert!(window(&h, "win:tag-library") || h.scene.find("win:tag-library").is_ok());
+        assert!(body_width(&h).is_some());
         assert!(h.scene.find("win:viewport").is_ok(), "the World keeps the rest");
 
         // Everything: the library's tree.
@@ -176,20 +196,20 @@ fn the_tag_library_is_a_sidebar_beside_each_page() {
         app.dispatch(Action::OpenDoc(Doc::Tag(crate::app::shell_tests::kit_id())));
         app.show_library(None);
         snap(&mut h, &mut app, &mut found, "beside-a-tag-tab");
-        assert!(h.scene.find("win:tag-library").is_ok());
+        assert!(body_width(&h).is_some());
         app.dispatch(Action::ShowHome);
         app.show_library(None);
         snap(&mut h, &mut app, &mut found, "beside-get-started");
-        assert!(h.scene.find("win:tag-library").is_ok());
+        assert!(body_width(&h).is_some());
         app.open_page("games").unwrap();
         app.show_library(None);
         snap(&mut h, &mut app, &mut found, "beside-games");
         assert_eq!(app.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Games));
-        assert!(h.scene.find("win:tag-library").is_ok());
+        assert!(body_width(&h).is_some());
         app.open_page("devices").unwrap();
         app.show_library(None);
         snap(&mut h, &mut app, &mut found, "beside-devices");
-        assert!(h.scene.find("win:tag-library").is_ok());
+        assert!(body_width(&h).is_some());
 
         // Folded: a strip of 28 points; narrow, a click on it opens it over the page.
         app.open_page("world").unwrap();
@@ -198,10 +218,10 @@ fn the_tag_library_is_a_sidebar_beside_each_page() {
         assert!(window(&h, "tag-library-strip"));
         assert!(body_width(&h).is_none());
         if narrow {
-            app.frame.library.show();
+            h.step(&mut app, &Step::Click("##tag-library-open".into(), Button::Left)).unwrap();
             snap(&mut h, &mut app, &mut found, "overlay-over-the-page");
             assert!(matches!(app.frame.library.mode(), LibraryMode::Overlay(_)));
-            assert!(h.scene.find("win:tag-library").is_ok());
+            assert!(body_width(&h).is_some());
             assert!(window(&h, "tag-library-strip"), "the strip stays under the overlay");
             app.frame.library.fold();
         }
@@ -210,14 +230,12 @@ fn the_tag_library_is_a_sidebar_beside_each_page() {
     found.done();
 }
 
-/// Cmd+L has three states (`App::library_key`, what the key runs): hidden,
-/// it shows the sidebar and takes the search; shown with the keyboard
-/// elsewhere, it takes the search; with the keyboard in the sidebar, it
-/// folds it. Cmd+W never closes it, and a click on a tag in the list opens
-/// it in the preview tab.
+/// Cmd+L shows the library, switches between search and page keys, and
+/// leaves folding to the chevron. Cmd+W closes pages, never the sidebar.
 #[test]
-fn cmd_l_shows_focuses_then_folds_the_library() {
+fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
     use crate::app::frame::LibraryScope;
+    use dear_imgui_rs::Key;
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let t = crate::app::shell_tests::Temp::new("sidebar-keys");
     let mut found = Findings::default();
@@ -237,27 +255,42 @@ fn cmd_l_shows_focuses_then_folds_the_library() {
         snap(&mut h, &mut app, &mut found, "cmd-l-hidden");
         assert!(!app.frame.library.showing());
 
-        // Hidden: it shows and the search takes the keys.
-        app.library_key();
-        assert!(app.frame.library.showing() && app.frame.library.focus);
-        h.frames(&mut app, 3).unwrap();
+        let cmd_l = |h: &mut Headless, app: &mut App| {
+            h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
+            h.step(app, &Step::Key(Key::L, 1)).unwrap();
+            h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
+            h.frames(app, 3).unwrap();
+        };
+        let page = app.front_page();
+        cmd_l(&mut h, &mut app);
+        assert!(app.frame.library.showing() && app.frame.library.inside);
         assert!(!app.frame.library.focus, "the search took the ask");
         snap(&mut h, &mut app, &mut found, "cmd-l-shown-search-focused");
 
-        // The keyboard on the page: the key asks for the search again and folds nothing.
-        app.frame.library.inside = false;
-        app.library_key();
-        assert!(app.frame.library.showing() && app.frame.library.focus);
-        h.frames(&mut app, 3).unwrap();
+        // Back to the page, then back to the search, without moving the page.
+        cmd_l(&mut h, &mut app);
+        assert!(app.frame.library.showing() && !app.frame.library.inside);
+        assert_eq!(app.front_page(), page);
+        cmd_l(&mut h, &mut app);
+        assert!(app.frame.library.showing() && app.frame.library.inside);
+        cmd_l(&mut h, &mut app);
+        assert!(!app.frame.library.inside);
 
-        // The keyboard in the sidebar (a click on its search): the key folds it.
         h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         assert!(app.frame.library.inside, "a click in the sidebar gives it the keyboard");
-        app.library_key();
+        h.step(&mut app, &Step::Click("###tag-library-scope-0".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Tab, 1)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        h.step(&mut app, &Step::Type("test".into())).unwrap();
+        assert_eq!(app.frame.map_tags.text, "test", "Tab from the scope reaches the search");
+        cmd_l(&mut h, &mut app);
+        assert!(app.frame.library.showing() && !app.frame.library.inside);
+        assert_eq!(app.front_page(), page);
+        h.step(&mut app, &Step::Click("##tag-library-fold".into(), Button::Left)).unwrap();
         assert!(!app.frame.library.showing());
         h.frames(&mut app, 3).unwrap();
-        snap(&mut h, &mut app, &mut found, "cmd-l-folded-again");
+        snap(&mut h, &mut app, &mut found, "folded-by-chevron");
 
         // Cmd+W closes pages, never the sidebar.
         app.show_library(None);

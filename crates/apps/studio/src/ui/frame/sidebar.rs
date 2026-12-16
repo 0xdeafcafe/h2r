@@ -72,7 +72,9 @@ impl Studio {
 
     /// The folded strip: the Tags icon, which shows the sidebar.
     fn sidebar_strip(&mut self, ui: &Ui, app: &mut App, r: Rect) {
-        app.frame.library.inside = false;
+        if !app.frame.library.overlay {
+            app.frame.library.inside = false;
+        }
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
@@ -81,7 +83,7 @@ impl Studio {
             let side = theme::control_h().min(r.size[0]);
             ui.set_cursor_pos([((r.size[0] - side) * 0.5).max(0.0), theme::STRIP_INSET_Y]);
             if theme::icon_button_sized(ui, theme::type_glyph::tags_home().0, "tag-library-open", "Tag library (Cmd+L)", false, side) {
-                app.frame.library.show();
+                app.show_library(None);
             }
         });
     }
@@ -90,20 +92,27 @@ impl Studio {
     fn sidebar_body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let _t = crate::perf::span("ui.library");
         let level = app.session.is_open();
-        // This scenario needs a level; with none the sidebar lists everything.
-        if !level && app.frame.library.scope == LibraryScope::Scenario {
-            app.frame.library.scope = LibraryScope::Everything;
+        // A pinned pane normally stays behind the other panes even on
+        // focus. The narrow overlay must come above the page for clicks.
+        let mut window = pinned(ui.window(BODY), r, WindowFlags::empty());
+        if app.frame.library.overlay {
+            window = window.flags(PANE - WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS);
         }
-        let window = pinned(ui.window(BODY), r, WindowFlags::empty());
+        let window = window.focused(app.frame.library.focus);
         window.build(|| {
             app.frame.library.inside = ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS);
+            use super::super::interact::{self, Panel};
+            interact::panel(ui, Panel::Library);
             let io = ui.io();
-            if app.frame.library.inside && (io.key_ctrl() || io.key_super()) && ui.is_key_pressed(Key::F) {
+            if interact::find_asked(Panel::Library)
+                || app.frame.library.inside && ((io.key_ctrl() || io.key_super()) && ui.is_key_pressed(Key::F)
+                    || !io.want_text_input() && ui.is_key_pressed(Key::Tab))
+            {
                 app.frame.library.focus = true;
             }
             // Escape in a docked sidebar gives the keyboard back to the page.
             if app.frame.library.inside && ui.is_key_pressed(Key::Escape) && matches!(app.frame.library.mode(), LibraryMode::Docked(_)) {
-                ui.set_window_focus(None);
+                theme::leave_panel();
                 app.frame.library.inside = false;
             }
             let _dense = theme::density(ui, theme::Density::Compact);
@@ -114,18 +123,18 @@ impl Studio {
             }
             let fold = theme::control_h();
             ui.same_line_with_pos((ui.cursor_pos()[0] + ui.content_region_avail()[0] - fold).max(0.0));
-            if theme::chevron_button(ui, "tag-library-fold", "Fold the tag library (Cmd+L)", theme::Chevron::Left) {
+            if theme::chevron_button(ui, "tag-library-fold", "Fold the tag library", theme::Chevron::Left) {
                 app.frame.library.fold();
             }
             let off = [(!level).then_some("Open a scenario first"), None];
-            let on = usize::from(app.frame.library.scope == LibraryScope::Everything);
+            let on = usize::from(app.library_scope() == LibraryScope::Everything);
             if let Some(i) = controls::segmented_off(ui, &["This scenario", "Everything"], &off, "tag-library-scope", on) {
                 app.set_library_scope(if i == 0 { LibraryScope::Scenario } else { LibraryScope::Everything });
             }
-            match app.frame.library.scope {
+            match app.library_scope() {
                 LibraryScope::Scenario => self.map_tags_tool(ui, app),
                 LibraryScope::Everything => {
-                    super::super::library::draw(ui, app, &mut self.library, "here", false, gpu, &mut self.map_list, actions);
+                    super::super::library::draw(ui, app, &mut self.library, "here", gpu, &mut self.map_list, actions);
                 }
             }
             // The window must end on an item, not on a cursor set past its

@@ -557,7 +557,6 @@ impl super::App {
                 if self.panel_open(panel) {
                     self.frame.drawer = None;
                 } else {
-                    self.leave_home();
                     self.frame.drawer = panel.drawer();
                 }
             }

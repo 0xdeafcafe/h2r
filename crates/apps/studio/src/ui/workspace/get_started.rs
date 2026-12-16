@@ -14,7 +14,7 @@
 //!   designed poster for a level with no picture.
 //! - **Start**: tiles for **Open level** (when the hero holds another
 //!   action), **New scenario**, **Devices**, **Packages**, **Game
-//!   content**, **Tag library** and **Games**.
+//!   content** and **Games**.
 //!
 //! The painting is `theme::welcome`.
 use std::path::Path;
@@ -24,7 +24,7 @@ use cmd_import::Game;
 use dear_imgui_rs::{TextureId, Ui};
 use level_sources::Mode;
 
-use super::{HomeExit, Page, WorkspaceUi};
+use super::{HomeExit, WorkspaceUi};
 use crate::app::level_catalog::{Entry, OpenWith, StartState, What};
 use crate::app::map_pack::Picture;
 use crate::app::tags_side::{self as recents, RECENT_SHOWN};
@@ -630,7 +630,6 @@ enum Start {
     Devices,
     Packages,
     GameContent,
-    TagLibrary,
     Games,
 }
 
@@ -646,20 +645,13 @@ struct Tile {
 }
 
 /// The start tiles: Open level (unless the hero holds it), New scenario,
-/// Devices, Packages, Game content, Tag library (or its first-run Set up
-/// tag library) and Games (the disc folder by game, its installs
+/// Devices, Packages, Game content and Games (the disc folder by game, its installs
 /// and your packages), in rows as even as the width allows.
 fn start_tiles(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, with_open: bool) -> Option<HomeExit> {
     let devices = if app.device_build.busy() {
         "A device job is running. View its output or cancel it."
     } else {
         "Build, install and debug on iPhone, iPad, Apple TV, Quest or Xbox."
-    };
-    let ready = app.tags_root().join("repo.txt").is_file() || app.workspace.progress().is_some();
-    let repo = if ready {
-        "Browse tags and inspect their references."
-    } else {
-        "Set up the tag library to browse every map's tags. New tag works without it."
     };
     let inks = theme::RIBBON_INKS;
     let mut tiles = Vec::new();
@@ -707,14 +699,6 @@ fn start_tiles(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, with_open: bool) ->
             about: "Game types, scripts, variants, map variants and films.",
         },
         Tile {
-            to: Start::TagLibrary,
-            label: "Tag library###home-repository",
-            glyph: theme::type_glyph::tags_home().0,
-            tint: inks[1],
-            title: "Tag library",
-            about: repo,
-        },
-        Tile {
             to: Start::Games,
             label: "Games###home-games",
             glyph: icon::DISC,
@@ -755,11 +739,6 @@ fn start_tiles(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, with_open: bool) ->
         }
         Start::Packages => Some(HomeExit::Packages),
         Start::GameContent => Some(HomeExit::GameTypes),
-        Start::TagLibrary if ready => Some(HomeExit::Repository),
-        Start::TagLibrary => {
-            st.page = Page::Extract;
-            None
-        }
         Start::Games => {
             app.dispatch(Action::OpenPage(crate::app::shell::LinkPage::Games.key().into()));
             None

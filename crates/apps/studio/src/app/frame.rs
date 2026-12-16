@@ -546,7 +546,7 @@ pub struct LibraryState {
     pub overlay: bool,
     /// The sidebar's search takes the keys at the next draw (Cmd+L, `shell.open {page: "tags"}`).
     pub focus: bool,
-    /// The sidebar holds the keyboard focus (the last frame saw it), so Cmd+L folds it.
+    /// The sidebar held keyboard focus on the last frame.
     pub inside: bool,
     /// The window's width as the last frame saw it, points.
     pub window: f32,
@@ -632,6 +632,7 @@ impl LibraryState {
 
     /// Fold it to the strip, or close its overlay.
     pub fn fold(&mut self) {
+        self.focus = false;
         self.inside = false;
         if self.narrow() {
             self.overlay = false;

@@ -34,7 +34,7 @@ use super::controls::{self, ViewState, drawer};
 use super::map_list::MapListUi;
 use super::states;
 use crate::app::content_library::{self as library, Go, Item, Pic, Section};
-use crate::app::content_sources::source_id;
+use crate::app::content_sources::{opens, source_id};
 use crate::app::frame::Drawer;
 use crate::app::panel_state::Loading;
 use crate::app::{Action, App};
@@ -214,6 +214,8 @@ impl Model {
                 let mark = match state {
                     "unsupported" => Mark::Unsupported,
                     "installing" => Mark::Installing,
+                    // The installer can convert formats the editor cannot open.
+                    _ if opens(s.kind).is_err() => Mark::Unsupported,
                     "probe_failed" => Mark::Failed,
                     _ if fail.is_some() => Mark::Failed,
                     "stale" => Mark::Stale,
@@ -257,9 +259,9 @@ impl Model {
         if self.sources.is_empty() && self.unknown.is_empty() {
             return Pick::Disc;
         }
-        let needs = |m: Mark| matches!(m, Mark::Failed | Mark::Stale | Mark::New);
-        list.iter()
-            .find(|e| needs(e.mark))
+        [Mark::Failed, Mark::Stale, Mark::New]
+            .into_iter()
+            .find_map(|mark| list.iter().find(|e| e.mark == mark))
             .or_else(|| list.first())
             .map_or(Pick::Disc, |e| e.pick.clone())
     }
@@ -328,8 +330,12 @@ fn entries(model: &Model, filter: &str) -> Vec<Entry> {
         hits: hits(items),
         tip: tip.to_owned(),
     };
-    out.push(package(Pick::Mine, "My content", &model.mine, "Packages you made and the open game type script"));
-    out.push(package(Pick::Downloaded, "Downloaded", &model.downloaded, "Packages that came from Live or an import"));
+    let only_unread = model.sources.is_empty() && !model.unknown.is_empty()
+        && model.mine.is_empty() && model.downloaded.is_empty() && model.converted.is_empty();
+    if !only_unread {
+        out.push(package(Pick::Mine, "My content", &model.mine, "Packages you made and the open game type script"));
+        out.push(package(Pick::Downloaded, "Downloaded", &model.downloaded, "Packages that came from Live or an import"));
+    }
     if !model.converted.is_empty() {
         out.push(package(Pick::Converted, "Converted from Halo 1", &model.converted, "Halo 1 maps converted from your discs"));
     }
@@ -368,6 +374,11 @@ fn groups<'a>(model: &'a Model, list: &[Entry], pick: &Pick, filter: &str) -> Ve
             })
             .collect();
     }
+    if let Pick::Source(id) = pick
+        && model.src(id).is_some_and(|s| s.mark == Mark::Unsupported)
+    {
+        return Vec::new();
+    }
     let items = model.items_of(pick);
     if !matches!(pick, Pick::Source(_)) {
         return if items.is_empty() { Vec::new() } else { vec![Group { heading: String::new(), items: items.iter().collect() }] };
@@ -404,10 +415,16 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut GamesUi, dialogs: bool, gpu:
     {
         let filter = st.query.trim().to_lowercase();
         let list = entries(&model, &filter);
-        if st.pick.is_none() && (model.looked || model.folder.is_none()) {
-            st.pick = Some(model.first(&list));
-        }
         let cur = st.current(&model, &list);
+        // A rescan can remove the picked row or replace the folder's empty
+        // state. Remember the same replacement the list and detail show.
+        if (model.looked || model.folder.is_none()) && st.pick.as_ref() != Some(&cur) {
+            st.pick = Some(cur.clone());
+            st.card = 0;
+            if matches!(st.zone, Zone::Button | Zone::Cards) {
+                st.zone = Zone::List;
+            }
+        }
         let lens: Vec<usize> = groups(&model, &list, &cur, &filter).iter().map(|g| g.items.len()).collect();
         let button = filter.is_empty()
             && match &cur {
@@ -426,7 +443,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut GamesUi, dialogs: bool, gpu:
     let list_w = if width < NARROW_UNDER { LIST_W_NARROW } else { LIST_W };
     let scanning = app.content_scanning() && !model.looked;
     theme::panel_pane(ui, "##games-sources", list_w, WindowFlags::empty(), || {
-        list_pane(ui, st, &list, &cur, &filter, scanning);
+        list_pane(ui, st, &list, &cur, &filter, scanning, !sidebar_has_keys(app));
     });
     drawer::beside(ui);
     theme::panel_pane(ui, "##games-detail", 0.0, WindowFlags::empty(), || {
@@ -449,23 +466,31 @@ fn head(ui: &Ui, app: &mut App, st: &mut GamesUi, model: &Model, dialogs: bool, 
     let scan_off = if model.folder.is_none() { Some("Choose a disc folder first") } else if app.content_scanning() { Some("A scan is running") } else { None };
     let picker_off = (!dialogs).then_some(NO_WINDOW);
     let folder_acts = [
-        drawer::Act::button("Change...", "games-change", ButtonKind::Ghost).off(picker_off).tip(&tip),
+        drawer::Act::button("Change…", "games-change", ButtonKind::Ghost).off(picker_off).tip(&tip),
         drawer::Act::button("Rescan", "games-rescan", ButtonKind::Ghost).off(scan_off).tip("Look in the disc folder again"),
     ];
-    let open_acts = [drawer::Act::button("Open file...", "games-open-file", ButtonKind::Ghost)
+    let open_acts = [drawer::Act::button("Open file…", "games-open-file", ButtonKind::Ghost)
         .off(picker_off)
         .tip("Open a disc image or a map from anywhere")];
     use controls::page_head::{GAP, acts_width};
     let right = acts_width(ui, &folder_acts) + SEARCH_W + acts_width(ui, &open_acts) + 2.0 * GAP;
     let mut band = controls::page_head(ui, (icon::DISC, theme::DIM), "Games", &folder, right);
     let changed = band.acts(&folder_acts);
-    let focus = super::interact::find_asked(super::interact::Panel::Page) || std::mem::take(&mut st.focus_search);
-    band.search_focus("##games-search", "Search maps or paste a path", &mut st.query, SEARCH_W, focus);
+    st.focus_search |= super::interact::find_asked(super::interact::Panel::Page);
+    if sidebar_has_keys(app) {
+        st.focus_search = false;
+    }
+    band.search_focus("##games-search", "Search maps or paste a path", &mut st.query, SEARCH_W, st.focus_search);
+    // Focus requests take effect on a later frame. Follow the input itself,
+    // including pointer clicks, before another control becomes the last item.
+    if ui.is_item_active() {
+        st.focus_search = false;
+        st.zone = Zone::Search;
+    } else if !st.focus_search && st.zone == Zone::Search {
+        st.zone = Zone::List;
+    }
     let opened = band.acts(&open_acts);
     band.end();
-    if focus {
-        st.zone = Zone::Search;
-    }
     match changed {
         Some(0) => choose_folder(app),
         Some(_) => app.content_rescan(),
@@ -485,7 +510,7 @@ fn choose_folder(app: &mut App) {
 
 // ---- The list ------------------------------------------------------------
 
-fn list_pane(ui: &Ui, st: &mut GamesUi, list: &[Entry], cur: &Pick, filter: &str, scanning: bool) {
+fn list_pane(ui: &Ui, st: &mut GamesUi, list: &[Entry], cur: &Pick, filter: &str, scanning: bool, focused: bool) {
     if scanning {
         skeleton(ui);
     }
@@ -514,7 +539,7 @@ fn list_pane(ui: &Ui, st: &mut GamesUi, list: &[Entry], cur: &Pick, filter: &str
             draw_mark(centre, e.mark);
         }
         if e.pick == *cur {
-            if st.zone == Zone::List {
+            if focused && st.zone == Zone::List {
                 theme::key_ring(ui);
             }
             if st.reveal && st.zone == Zone::List {
@@ -616,7 +641,7 @@ fn disc_state(ui: &Ui, app: &mut App, model: &Model, scanning: bool, dialogs: bo
             ViewState::NoSource,
             "No disc folder yet",
             "Choose the folder that holds your Halo disc images or maps.",
-            Some(("Choose folder...", "games-choose-folder")),
+            Some(("Choose folder…", "games-choose-folder")),
         ),
         (Some(folder), false) if scanning => {
             controls::view_state(ui, ViewState::Loading, &format!("Looking in {}", shown(folder)), "", None);
@@ -627,7 +652,7 @@ fn disc_state(ui: &Ui, app: &mut App, model: &Model, scanning: bool, dialogs: bo
             ViewState::Empty,
             &format!("Nothing found in {}", shown(folder)),
             "Put a Halo disc image or a folder of maps there, then rescan.",
-            Some(("Change...", "games-empty-change")),
+            Some(("Choose another folder…", "games-empty-change")),
         ),
     };
     if pressed {
@@ -732,8 +757,12 @@ fn header(ui: &Ui, app: &mut App, st: &mut GamesUi, src: &Src, actions: &mut Vec
         };
         ui.set_item_tooltip(controls::tooltip(&tip));
     }
-    if st.zone == Zone::Button {
-        theme::key_ring(ui);
+    if st.zone == Zone::Button && !sidebar_has_keys(app) {
+        if cancel {
+            theme::key_ring(ui);
+        } else {
+            theme::primary_key_ring(ui);
+        }
     }
     if pressed || std::mem::take(&mut st.press) {
         if cancel {
@@ -851,7 +880,7 @@ fn packages(ui: &Ui, app: &mut App, st: &mut GamesUi, pick: &Pick, model: &Model
 
 /// The files no source matched, each with **Reveal**.
 fn unread(ui: &Ui, app: &mut App, model: &Model) {
-    let reveal = theme::action_width(ui, "Reveal###games-reveal-0", ButtonKind::Ghost);
+    let reveal = theme::control_h();
     for (n, u) in model.unknown.iter().enumerate() {
         let (left, right) = (ui.cursor_pos()[0], ui.cursor_pos()[0] + ui.content_region_avail()[0]);
         let name = u.path.file_name().unwrap_or_default().to_string_lossy();
@@ -859,7 +888,8 @@ fn unread(ui: &Ui, app: &mut App, model: &Model) {
         let line = controls::fit_text(ui, &format!("{} {name} \u{b7} {}", icon::FILE, u.reason), (right - left - reveal - 12.0).max(48.0));
         ui.text(&line);
         ui.same_line_with_pos(right - reveal);
-        if controls::ghost(ui, "Reveal", &format!("games-reveal-{n}")) {
+        let tip = controls::tooltip(&format!("Reveal {name} in Finder"));
+        if theme::icon_button(ui, icon::FOLDER_OPEN, &format!("games-reveal-{n}"), &tip, false) {
             app.reveal_path(&u.path.display().to_string());
         }
     }
@@ -953,7 +983,7 @@ fn card_grid(ui: &Ui, app: &mut App, st: &mut GamesUi, groups: &[Group<'_>], gpu
                 let _off = theme::off(ui, item.off);
                 welcome::level_card(ui, &label, cw, &look)
             };
-            let here = st.zone == Zone::Cards && flat == st.card;
+            let here = st.zone == Zone::Cards && flat == st.card && !sidebar_has_keys(app);
             if here {
                 theme::key_ring(ui);
                 if st.reveal {
@@ -1060,33 +1090,47 @@ fn typed(ui: &Ui) -> String {
     })
 }
 
+fn sidebar_has_keys(app: &App) -> bool {
+    let library = &app.frame.library;
+    library.showing() && (library.inside || library.focus)
+}
+
 /// The keys of the page, on the rows and cards of the last frame.
 #[allow(clippy::too_many_arguments)]
 fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: &[usize], has_button: bool, model: &Model) {
     let io = ui.io();
-    if app.pairing.input.captured() || ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP) {
+    if sidebar_has_keys(app) || app.pairing.input.captured() || ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP) {
+        return;
+    }
+    if io.key_ctrl() || io.key_super() || io.key_alt() {
         return;
     }
     let once = |key: Key| ui.is_key_pressed_with_repeat(key, false);
     let again = |key: Key| ui.is_key_pressed(key);
-    if io.want_text_input() {
-        // The search has the keyboard: Escape clears it, else leaves it;
-        // Down or Tab go to the list.
+    if st.zone == Zone::Search {
         if once(Key::Escape) {
+            // Discard the input's edit buffer too. Otherwise it restores
+            // the text it held on entry when it processes Escape.
+            theme::leave_text();
             if st.query.is_empty() {
-                theme::leave_text();
                 st.zone = Zone::List;
             } else {
                 st.query.clear();
+                st.focus_search = true;
             }
-        } else if again(Key::DownArrow) || once(Key::Tab) {
-            theme::leave_text();
-            st.zone = if again(Key::DownArrow) && !lens.is_empty() && !st.query.trim().is_empty() { Zone::Cards } else { Zone::List };
-            st.card = 0;
+            return;
         }
-        return;
-    }
-    if io.key_ctrl() || io.key_super() || io.key_alt() {
+        if again(Key::DownArrow) {
+            theme::leave_text();
+            st.zone = if !lens.is_empty() && !st.query.trim().is_empty() { Zone::Cards } else { Zone::List };
+            st.card = 0;
+            return;
+        }
+        if !once(Key::Tab) {
+            return;
+        }
+        theme::leave_text();
+    } else if io.want_text_input() || st.focus_search {
         return;
     }
     let cards = lens.iter().sum::<usize>() > 0;
@@ -1115,7 +1159,7 @@ fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: 
         return;
     }
     match st.zone {
-        Zone::Search => st.zone = Zone::List,
+        Zone::Search => {}
         Zone::List => {
             let step = |to: Option<usize>, st: &mut GamesUi| {
                 if let Some(e) = to.and_then(|i| list.get(i)) {

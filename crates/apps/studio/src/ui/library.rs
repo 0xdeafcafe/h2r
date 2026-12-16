@@ -89,16 +89,7 @@ pub struct LibraryUi {
     /// mode can be on while the list is not offered).
     bible_shown: bool,
     bible_state: super::reference::BibleUi,
-    /// The search words and when (`Ui::time`) they last changed: a search
-    /// that holds still opens its top match ([`SETTLE`]).
-    settle: Option<(String, f64)>,
-    /// The words whose top match was opened, so it opens once.
-    followed: Option<String>,
 }
-
-/// How long (s) search words hold still before the top match opens, when
-/// the tag in front is not one of the matches.
-const SETTLE: f64 = 0.4;
 
 impl LibraryUi {
     /// The addresses of the tags last read.
@@ -375,15 +366,12 @@ fn stepped(at: Option<usize>, delta: isize, len: usize) -> Option<usize> {
     Some(at.map_or(0, |at| at.saturating_add_signed(delta).min(last)))
 }
 
-/// Draw the Tags home's tree in the current window. `repo` is the
-/// Repository's column: a click on a tag shows the fields at once.
-#[allow(clippy::too_many_arguments)]
+/// Draw the tag sidebar's Everything scope.
 pub fn draw(
     ui: &Ui,
     app: &mut App,
     st: &mut LibraryUi,
     id: &str,
-    repo: bool,
     _gpu: &mut Gpu<'_>,
     _pictures: &mut MapListUi,
     actions: &mut Vec<Action>,
@@ -537,7 +525,7 @@ pub fn draw(
         st.bible_shown = bible_offered && st.bible;
     }
     if bible_offered && st.bible {
-        super::reference::library(ui, app, &mut st.bible_state, &mut st.text, id, repo);
+        super::reference::library(ui, app, &mut st.bible_state, &mut st.text, id, false);
         return;
     }
     // One row: the search takes what the combos leave, at least 160 pt.
@@ -671,7 +659,7 @@ pub fn draw(
                 level.as_ref().map(|(m, n)| (m.as_str(), *n)),
                 crate::app::tags_side::Library::of(Some(e.as_str())),
             );
-            if super::frame::bench_is_empty(app) && state.list_quiet() {
+            if super::frame::bench_is_empty(app) && !app.home_front() && state.list_quiet() {
                 return;
             }
             theme::section(ui, state.title());
@@ -690,14 +678,14 @@ pub fn draw(
                 if pressed {
                     match act {
                         crate::app::tags_side::EmptyAction::SetUpLibrary => {
+                            if app.frame.library.overlay {
+                                app.frame.library.fold();
+                            }
                             app.frame.home_extract = true;
                             actions.push(Action::ShowHome);
                         }
                         crate::app::tags_side::EmptyAction::BrowseLevel => {
                             actions.push(Action::Row(crate::ui::content_rows::Row::MapTags));
-                        }
-                        crate::app::tags_side::EmptyAction::OpenLevel => {
-                            actions.push(Action::ShowHome);
                         }
                     }
                 }
@@ -708,7 +696,7 @@ pub fn draw(
     if let View::Search { tags, total } = view {
         let mut cursor = st.selected.as_ref().and_then(|address| tags.iter().position(|tag| tag.address == *address));
         let mut moved = false;
-        if ui.is_window_focused() {
+        if ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS) {
             let delta = if ui.is_key_pressed(Key::DownArrow) {
                 1
             } else if ui.is_key_pressed(Key::UpArrow) {
@@ -745,28 +733,6 @@ pub fn draw(
             }
         }
         let mut picked = None;
-        // The tag in front follows a search on the Repository: once the
-        // words hold still, the top match opens, unless the tag in front is
-        // one of the matches already.
-        if repo && !tags.is_empty() {
-            let now = ui.time();
-            if st.settle.as_ref().is_none_or(|(words, _)| *words != tk.text) {
-                st.settle = Some((tk.text.clone(), now));
-            }
-            if let Some((words, since)) = st.settle.clone()
-                && st.followed.as_ref() != Some(&words)
-            {
-                if now - since >= SETTLE {
-                    st.followed = Some(words);
-                    let front = app.frame.chain.current().map(|l| l.address.to_string());
-                    if !front.is_some_and(|f| tags.iter().any(|t| t.address == f)) {
-                        picked = Some(tags[0].address.clone());
-                    }
-                } else {
-                    crate::perf::keep_drawing("tag search settles");
-                }
-            }
-        }
         let mut open_tag = None;
         let footer = ui.frame_height_with_spacing();
         // The tag list is data: the compact density.
@@ -803,6 +769,9 @@ pub fn draw(
                         trailing: changed,
                     },
                 );
+                if double_click(ui) {
+                    open_tag = Some(tag.address.clone());
+                }
                 // A tag drags to a reference field, the viewport or a palette.
                 super::interact::drag_source(ui, name, || crate::app::interact::Payload::Tag(tag.address.clone()));
                 row_peek(ui, app, &tag.address);
@@ -815,41 +784,26 @@ pub fn draw(
                 let [x, y] = ui.cursor_screen_pos();
                 let width = ui.content_region_avail()[0].max(1.0);
                 hit |= ui.invisible_button(format!("##library-result-path-{}", tag.address), [width, 16.0]);
+                if double_click(ui) {
+                    open_tag = Some(tag.address.clone());
+                }
                 row_peek(ui, app, &tag.address);
                 let caption = theme::fit(ui, &format!("{}  {folder}", tag.group), (width - 36.0).max(0.0));
                 ui.get_window_draw_list().add_text([x + 28.0, y], theme::FAINT, &caption);
                 if hit {
                     picked = Some(tag.address.clone());
-                    if ui.is_mouse_double_clicked(MouseButton::Left) {
-                        open_tag = Some(tag.address.clone());
-                    }
                 }
             }
         });
         drop(dense);
         ui.text_disabled("Up/Down move \u{b7} Enter opens \u{b7} Alt+Enter opens Tag data");
-        if ui.is_window_focused() && ui.is_key_pressed(Key::Enter) {
+        if ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS) && ui.is_key_pressed(Key::Enter) {
             open_tag = open_tag.or_else(|| selected.cloned()).or_else(|| tags.first().map(|t| t.address.clone()));
         }
-        if open_tag.is_some() || picked.is_some() {
-            app.frame.side.clear_folder();
-        }
-        let fields = ui.io().key_alt();
-        let open = |app: &mut App, address: &str| {
-            if fields {
-                open_fields(app, address, map.as_deref());
-            } else {
-                open_editor(app, address, map.as_deref());
-            }
-        };
-        if let Some(address) = open_tag {
-            st.selected = Some(address.clone());
-            open(app, &address);
-        } else if let Some(address) = picked {
-            st.selected = Some(address.clone());
-            if repo || fields {
-                open(app, &address);
-            }
+        let keep = open_tag.is_some();
+        if let Some(address) = open_tag.or(picked) {
+            pick_tag(app, &address, map.as_deref(), st.level_tags.get(&address).copied(), keep, ui.io().key_alt());
+            st.selected = Some(address);
         }
         return;
     }
@@ -859,10 +813,9 @@ pub fn draw(
     let mut open_tag = None;
     let mut toggle = None;
     let mut picked = None;
-    // The folder the Tags home's side shows the gallery of (a click on it).
+    // Folder selection is also available through tags.side.
     let front = app.side_front();
-    let folder_on = if repo { app.frame.side.settle(front.as_deref()).map(str::to_owned) } else { None };
-    let mut folder_picked = None;
+    let folder_on = app.frame.side.settle(front.as_deref()).map(str::to_owned);
     // The tag tree is data: the compact density.
     let dense = theme::density(ui, theme::Density::Compact);
     theme::panel_list_above(ui, &format!("##library-tree-{id}"), footer, theme::row_h(), || {
@@ -897,7 +850,6 @@ pub fn draw(
                     );
                     if hit {
                         toggle = Some(path.clone());
-                        folder_picked = Some(path.clone());
                     }
                 }
                 Node::Tag { name, group, address } => {
@@ -924,9 +876,9 @@ pub fn draw(
                     );
                     if hit {
                         picked = Some(address.clone());
-                        if ui.is_mouse_double_clicked(MouseButton::Left) {
-                            open_tag = Some(address.clone());
-                        }
+                    }
+                    if double_click(ui) {
+                        open_tag = Some(address.clone());
                     }
                     super::interact::drag_source(ui, name, || crate::app::interact::Payload::Tag(address.clone()));
                     row_peek(ui, app, address);
@@ -937,38 +889,49 @@ pub fn draw(
     drop(dense);
     if let Some(path) = toggle {
         st.folds.toggle(&path);
-    }
-    if repo && let Some(path) = folder_picked {
         app.frame.side.pick_folder(&path, front.as_deref());
-    }
-    let fields = ui.io().key_alt();
-    let open = |app: &mut App, address: &str| {
-        if fields {
-            open_fields(app, address, map.as_deref());
-        } else {
-            open_editor(app, address, map.as_deref());
-        }
-    };
-    if let Some(address) = picked {
-        st.selected = Some(address.clone());
-        if repo {
-            app.frame.side.clear_folder();
-        }
-        // On the Repository a click shows the tag in the columns at once.
-        if (repo || fields) && open_tag.is_none() {
-            open(app, &address);
-        }
     }
     ui.text_disabled(if app.session.is_open() {
         "Click a tag to open it \u{b7} Alt-click for Tag data \u{b7} drag one onto the Scenario tab to use it"
     } else {
         "Click a tag to open it \u{b7} Alt-click for Tag data"
     });
-    if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
+    if ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS) && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
         open_tag = open_tag.or_else(|| st.selected.clone());
     }
-    if let Some(address) = open_tag {
-        open(app, &address);
+    let keep = open_tag.is_some();
+    if let Some(address) = open_tag.or(picked) {
+        pick_tag(app, &address, map.as_deref(), st.level_tags.get(&address).copied(), keep, ui.io().key_alt());
+        st.selected = Some(address);
+    }
+}
+
+/// Double clicks arrive on the second press, before the row reports a release.
+pub(super) fn double_click(ui: &Ui) -> bool {
+    ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left)
+}
+
+/// Both scopes preview on a click and keep on an explicit open. The
+/// current link may already be in front, in which case sync_bench has no
+/// new document to open and we must pin the existing preview here.
+pub(super) fn pick_tag(app: &mut App, address: &str, map: Option<&str>, id: Option<map::TagId>, keep: bool, fields: bool) {
+    use crate::app::frame::TabOpen;
+    app.frame.side.clear_folder();
+    if keep || fields {
+        if let Some(id) = id {
+            app.pin_doc(crate::app::Doc::Tag(id));
+        }
+        app.frame.tab_open = TabOpen::Keep;
+        if app.frame.library.overlay {
+            app.frame.library.fold();
+        }
+    } else {
+        app.frame.tab_open = TabOpen::Preview;
+    }
+    if fields {
+        open_fields(app, address, map);
+    } else {
+        open_editor(app, address, map);
     }
 }
 

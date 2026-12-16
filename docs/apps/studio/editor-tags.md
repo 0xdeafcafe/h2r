@@ -343,19 +343,16 @@ document, `App::tags`, so both views show one draft.
 
 ### The side
 
-On the tag library the tree stands at the left and the **side** fills the
-rest. What it shows follows what the tree has selected
-(`app/tags_side.rs` `SideView`, `TagsSide::view`):
+The tag library is a sidebar. In **Everything**, a click on a folder
+expands or folds its branch. Click a tag to preview it in the editor,
+or double-click to keep its tab. The fields and links belong to that tab.
 
-| The tree has | The side shows |
-|---|---|
-| nothing selected | the Tags tab's state below ("Empty and first-run states"): **Pick a tag** and the recent tags once the library is listed |
-| a folder (a click on its row) | the folder's **gallery**: a card for each tag under it, its own first |
-| a tag (a click on its row, a double-click on a gallery card) | the tag's editor; with Alt, its fields |
-
-A folder's gallery gives way once another tag is in front, or a tag is
-clicked. Search results as a list (the default) or by type have no folders and so no
-gallery; a filtered tree by folder keeps its folders and their galleries.
+[`tags.side`](agent-api/agent-api-workspace.md) reads the selection
+(`app/tags_side.rs` `TagsSide::view`) and recent levels.
+Its `view` is `empty`, `folder` or `tag`. A folder selection lasts until
+a tag is picked, the front tag changes or the caller clears the selection.
+The API lists the folder's tags as `gallery` data, with direct children
+first and the cached picture state for each tag.
 
 **Levels.** `RecentLevels` keeps the last 12 levels opened, newest first and
 once each, in `<data root>/studio/recent-levels.json`. `App::run_action`
@@ -366,47 +363,13 @@ and `picture` from the game's files), found by its source and map or else
 by its map name; one whose source is gone is left out. **Open** and a
 card's click dispatch the same action as the picker.
 
-**Gallery cards** are the picker's level cards (`theme::map_card`): the
-tag's name, its group and its glyph. By group (`CardKind::of`):
-
-| Group | Picture |
-|---|---|
-| bitmap | the first image's base level, shrunk |
-| model, render model, object (weapon, vehicle, biped, scenery, ...) | the model drawn at 336 by 168 with the preview's framing (`tag_preview::model_thumbnail`) |
-| sound (`snd!`) | its waveform, when the map the Tags tool shows holds it (the decode needs the map's sound reader); else the glyph |
-| anything else | the group's glyph and name |
-
-A picture is made lazily and off the UI thread: the cards on view ask
-(`ThumbCache::request`, at most 24 a frame), one worker thread opens the
-map that holds the tag (`tag_browse::locate_tag`), draws it and hands back
-the pixels; a card shows its glyph until then. Pictures are kept by the
-holding map's header **checksum** and the tag's **id** (`ThumbKey`): in
-memory for the run and as `<checksum>-<tag id>.png` under `<cache
-dir>/studio/tag-thumbs`, so a restart, or the same map under another name,
-draws nothing again. A new view drops the jobs not yet started. A thumbnail reads the map's
-file, so an unsaved edit is not in it.
-
-A click on a card selects its tag; a double-click opens it. `tags.side`
-([agent-api-workspace.md](agent-api/agent-api-workspace.md)) answers the
-view, Home’s recent levels and the cards with each picture's state.
-
 #### Empty and first-run states
 
-With no tag open the Tags tab draws one state across the list and the
-centre: the bench holds it and the list stays quiet, so the two never
-disagree (`app/tags_side.rs` `TagsEmpty`, drawn by `ui/frame.rs`
-`tags_empty`). With a tag open the list says the same words from its top
-left (`ui/library.rs`). The setup task has one name everywhere: **Set up
-tag library**.
-
-| State | Title · hint | Actions, primary first |
-|---|---|---|
-| No level, no library | **No tags to browse** · Open a level, or set up the tag library to browse every map's tags. | **Open level…** · Set up tag library |
-| Level open, no library | **ascension's tags are ready** · 4,505 tags in this level. The library adds every other map. | **Browse ascension's tags** · Set up tag library |
-| Library building | **Building the tag library** · 3 of 31 maps read, and with a level open that its tags are browsable meanwhile | **Browse ascension's tags** with a level open |
-| Index failed | **Tags are unavailable** · the reason | Set up tag library |
-| Listed, no tag open | **Pick a tag** · the five recent tags as rows (`App::saved_tags`) | a row opens its tag |
-
+The sidebar shows library setup and indexing messages in **Everything**
+(`ui/library.rs`, `app/tags_side.rs`). **No tag library yet** offers
+**Set up tag library**, which opens the setup form on Get Started.
+With a level open, **This scenario**
+can list the level's tags while the library builds.
 
 Over and in place of a tag's form:
 

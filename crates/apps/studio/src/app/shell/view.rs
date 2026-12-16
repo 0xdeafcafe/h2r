@@ -590,7 +590,7 @@ impl App {
     }
 
     /// The strip's pages, in order: World (pinned, while a level is open)
-    /// and the level's Scripts and Cinematics beside it, Tags, the link
+    /// and the level's Scripts and Cinematics beside it, the link
     /// pages in the order they opened (the one in front included), then
     /// every other open tab in tab order.
     pub fn strip_pages(&self) -> Vec<Page> {
@@ -639,7 +639,7 @@ impl App {
     /// through ([`Action::OpenPage`], [`Self::go`]):
     ///
     /// - a link page, opened on the link it was left on, else its first;
-    /// - `home`, `tags` (the Tags home), `world`;
+    /// - `home`, `tags` (focus the library sidebar), `world`;
     /// - the level's `scripts` and `cinematics`, or `scripts:<map>` and
     ///   `cinematics:<map>`, refused when `<map>` is not the level open;
     /// - a single-instance tab, opened empty when nothing is in it
@@ -1004,17 +1004,24 @@ impl App {
     }
 
     /// Cmd+L: hidden, it shows and takes the search; shown with the
-    /// keyboard elsewhere, it takes the search; with the keyboard in it, it folds.
+    /// keyboard elsewhere, it takes the search. Pressing it again gives
+    /// the page its keys back without changing the layout.
     pub fn library_key(&mut self) {
         if self.frame.library.showing() && self.frame.library.inside {
-            self.frame.library.fold();
+            self.frame.library.inside = false;
+            self.frame.library.focus = false;
         } else {
             self.show_library(None);
         }
     }
 
-    /// What the sidebar lists. This scenario needs a level open: with none
-    /// it stays on Everything.
+    /// With no open level, show Everything without overwriting the scope
+    /// that will be used when the level opens.
+    pub fn library_scope(&self) -> frame::LibraryScope {
+        if self.session.is_open() { self.frame.library.scope } else { frame::LibraryScope::Everything }
+    }
+
+    /// What the sidebar lists. This scenario needs a level open.
     pub fn set_library_scope(&mut self, scope: frame::LibraryScope) {
         let level = self.session.is_open();
         self.frame.library.scope = match scope {

@@ -100,6 +100,8 @@ impl RowContext<'_> {
     pub(super) fn gestures(&self, ui: &Ui, t: &TagEntry, about: &str, clicked: bool, out: &mut Out) {
         let address = address_of(t);
         let leaf = crate::app::tag_tree::leaf(&t.name);
+        let keep = super::super::library::double_click(ui)
+            || (ui.is_item_focused() && ui.is_key_pressed(dear_imgui_rs::Key::Enter));
         super::super::interact::drag_source(ui, leaf, || crate::app::interact::Payload::Tag(address.clone()));
         if ui.is_item_hovered() {
             // Space auditions a sound, so it is not offered to Studio's peek key.
@@ -108,15 +110,16 @@ impl RowContext<'_> {
             out.hovered_id = Some(t.id);
             let about = if about.is_empty() { String::new() } else { format!("{about}\n") };
             let note = format!(
-                "{about}{} · {}{}\nClick edits it here · Cmd-click opens a tab · drag to place",
+                "{about}{} · {}{}\nClick previews · Double-click keeps the tab · Drag to place",
                 t.group_label(),
                 map_tags::size_text(t.size),
                 self.reach(t).1
             );
             preview::offer(ui, &key_of(t), &note);
         }
-        if clicked {
-            // A click edits the tag beside the World; only a modifier opens a tab.
+        if keep {
+            out.pick = Some(Pick::Tab { address: address.clone(), id: t.id });
+        } else if clicked {
             let io = ui.io();
             out.pick = Some(if io.key_ctrl() || io.key_super() { Pick::Beside(t.id) } else { Pick::Edit(t.id) });
         }

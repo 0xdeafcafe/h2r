@@ -2531,7 +2531,7 @@ impl ButtonKind {
         }
         if self == Self::Primary {
             if keyboard_focus(ui) {
-                focus_ring_ink(ui, TEXT);
+                primary_key_ring(ui);
             }
         } else {
             nav_ring(ui);
@@ -3339,11 +3339,26 @@ pub(crate) fn key_ring(ui: &Ui) {
     focus_ring(ui);
 }
 
+/// A primary button needs the same contrast for page keys and native navigation.
+pub(crate) fn primary_key_ring(ui: &Ui) {
+    focus_ring_ink(ui, TEXT);
+}
+
 /// Let go of the text box that has the keyboard, so the keys that follow
 /// are the page's, not the box's.
 pub(crate) fn leave_text() {
     // SAFETY: on the UI thread; lets go of the active item this frame.
     unsafe { dear_imgui_rs::sys::igClearActiveID() };
+}
+
+/// Release a panel's keyboard capture so page shortcuts can run. The
+/// no-argument SetWindowFocus focuses the current window. Only the named
+/// overload with a null name releases the window as well as the item.
+pub(crate) fn leave_panel() {
+    leave_text();
+    // SAFETY: called during a frame on the UI thread. ImGui accepts a
+    // null window name to clear focus.
+    unsafe { dear_imgui_rs::sys::igSetWindowFocus_Str(std::ptr::null()) };
 }
 
 /// A dialog's Enter target: the focus stroke on the button Enter runs

@@ -1,4 +1,4 @@
-//! `layout.get` and `layout.set` (api/layout.rs): the window's three fixed
+//! `layout.get` and `layout.set` (api/layout.rs): the window's four fixed
 //! regions, read and set as View → Layout and the dividers set them.
 
 use super::*;
@@ -27,11 +27,11 @@ fn the_default_layout_names_the_regions_and_every_panel() {
     assert_eq!(g["world_beside"], Value::Null);
     assert!(g["world_mode"].is_string(), "a level is open: {}", g["world_mode"]);
     let regions: Vec<&str> = g["regions"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
-    assert_eq!(regions, ["main", "side", "drawer"]);
+    assert_eq!(regions, ["library", "main", "side", "drawer"]);
     assert_eq!(g["panels"].as_array().unwrap().len(), crate::app::dock::Panel::ALL.len());
     assert_eq!(panel(&g, "world")["region"], "main");
     assert_eq!(panel(&g, "inspector")["region"], "side");
-    assert_eq!(panel(&g, "tags")["region"], "side");
+    assert_eq!(panel(&g, "library")["region"], "library");
     assert!(
         g["panels"].as_array().unwrap().iter().all(|p| p["id"] != "imports"),
         "Imports is a page of the strip, not a drawer panel"
@@ -78,7 +78,7 @@ fn the_drawer_opens_on_each_of_its_five_and_closes() {
         let g = set(&mut api, &mut app, json!({"drawer": id, "drawer_height": 240}));
         assert_eq!(g["drawer"], id);
         assert_eq!(panel(&g, id)["open"], true);
-        assert!(!app.home_front(), "a drawer opened from Home leaves it");
+        assert!(app.home_front(), "a drawer opens under Get Started");
     }
     assert_eq!(code_of(api.call(&mut app, m::LAYOUT_SET, json!({"drawer": "imports"}))), code::INVALID_PARAMS, "Imports is a page");
     let g = set(&mut api, &mut app, json!({"drawer": null, "drawer_height": null}));
@@ -118,7 +118,7 @@ fn a_locked_layout_refuses_moves_but_not_the_drawer() {
     let mut app = app(&t);
     let mut api = Api::new();
     app.frame.panel.locked = true;
-    for params in [json!({"side": "left"}), json!({"side_open": false}), json!({"side_width": 300}), json!({"drawer_height": 200})] {
+    for params in [json!({"side": "left"}), json!({"side_open": false}), json!({"side_width": 300}), json!({"drawer_height": 200}), json!({"library_width": 300})] {
         assert_eq!(code_of(api.call(&mut app, m::LAYOUT_SET, params.clone())), code::REFUSED, "{params}");
     }
     let g = set(&mut api, &mut app, json!({"drawer": "jobs"}));
@@ -142,6 +142,12 @@ fn layout_sets_the_tag_library_sidebar() {
     assert_eq!(g["library"]["width"], 280.0);
     let g = set(&mut api, &mut app, json!({"library_open": false}));
     assert_eq!(g["library"]["open"], false);
+    app.frame.library.window = 1100.0;
+    let g = set(&mut api, &mut app, json!({"library_open": true}));
+    assert_eq!(g["library"]["overlay"], true);
+    for method in [m::SHELL_TABS, m::CHAIN_LAYOUT] {
+        assert_eq!(call(&mut api, &mut app, method, json!({}))["library"], g["library"]);
+    }
     assert!(g["regions"].as_array().unwrap().iter().any(|r| r["id"] == "library"), "the library is a region");
     assert_eq!(code_of(api.call(&mut app, m::LAYOUT_SET, json!({"library_width": -3}))), code::INVALID_PARAMS);
 }

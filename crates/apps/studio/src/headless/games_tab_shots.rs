@@ -114,11 +114,10 @@ fn shot(h: &mut Headless, app: &mut App, found_in: &mut Findings, name: &str) {
     let size = h.size;
     let dir = super::frame_shots::out_dir().join("games-tab");
     let _ = std::fs::create_dir_all(&dir);
-    h.screenshot(app, 6, &dir.join(format!("{name}-{}x{}.png", size[0], size[1]))).unwrap();
+    let widths = super::gate::measured_shot(h, app, &dir.join(format!("{name}-{}x{}.png", size[0], size[1])));
     let mine = |w: &str| w.contains("games");
     let (items, scene_windows) = (h.scene.items.clone(), h.scene.windows.clone());
     let mut found: Vec<String> = crate::ui::controls::check(&items, &h.controls).into_iter().filter(|f| mine(f.as_str())).collect();
-    let widths = super::gate::text_widths(h, items.iter());
     found.extend(
         crate::layout_check::check(&items, &scene_windows, size)
             .into_iter()
@@ -134,8 +133,9 @@ fn click(label: &str) -> Step {
     Step::Click(label.into(), Button::Left)
 }
 
-/// The Games tab in front, drawn.
-fn open(h: &mut Headless, app: &mut App) {
+/// A separate launch reuses the renderer but has its own Games state.
+fn launch(h: &mut Headless, app: &mut App) {
+    h.studio.workspace.games = Default::default();
     app.open_page("games").unwrap();
     h.capture(app, 4).unwrap();
 }
@@ -195,7 +195,8 @@ fn the_games_tab_opens_closes_and_stays_behind_a_level() {
         assert!(h.scene.find(tab).is_err(), "closed, the tab is gone");
         shot(&mut h, &mut a, &mut found, "closed");
         // Reopened by its key.
-        open(&mut h, &mut a);
+        a.open_page("games").unwrap();
+        h.capture(&mut a, 4).unwrap();
         assert_eq!(a.front_page(), Page::Link(LinkPage::Games));
         assert!(h.scene.find(tab).is_ok());
         assert_eq!(a.strip_pages().iter().filter(|p| **p == Page::Link(LinkPage::Games)).count(), 1);
@@ -203,7 +204,7 @@ fn the_games_tab_opens_closes_and_stays_behind_a_level() {
 
         // A card opens World; Games stays in the strip.
         let mut a = loose(&t, &format!("loose-{}", size[0]));
-        open(&mut h, &mut a);
+        launch(&mut h, &mut a);
         h.step(&mut a, &click("###games-row-downloaded")).unwrap();
         h.capture(&mut a, 3).unwrap();
         shot(&mut h, &mut a, &mut found, "downloaded");
@@ -245,35 +246,36 @@ fn the_games_tab_in_each_state() {
         let mut a = App::new();
         a.set_data_root(t.0.join(format!("data-scanning-{w}")));
         a.set_scanning_for_shot(FOLDER.into());
-        open(&mut h, &mut a);
+        launch(&mut h, &mut a);
         shot(&mut h, &mut a, &mut found, "scan-not-back");
 
         // No disc folder.
         let mut a = App::new();
         a.set_data_root(t.0.join(format!("data-nofolder-{w}")));
-        open(&mut h, &mut a);
+        launch(&mut h, &mut a);
         shot(&mut h, &mut a, &mut found, "no-disc-folder");
 
         // The folder is empty.
         let mut a = App::new();
         a.set_data_root(t.0.join(format!("data-empty-{w}")));
         a.set_content_for_shot(Found::for_test(FOLDER.into(), Scan::default(), Vec::new()));
-        open(&mut h, &mut a);
+        launch(&mut h, &mut a);
         shot(&mut h, &mut a, &mut found, "folder-empty");
 
-        // Only unread files: the list holds Other alone, picked.
-        let mut a = App::new();
-        a.set_data_root(t.0.join(format!("data-unread-{w}")));
+        // A rescan finds only unread files: the list holds Other alone, picked.
         let unknown = vec![Unknown { path: format!("{FOLDER}/backup.iso").into(), reason: "not a Halo disc image".into() }];
         a.set_content_for_shot(Found::for_test(FOLDER.into(), Scan { sources: Vec::new(), unknown }, Vec::new()));
-        open(&mut h, &mut a);
+        h.capture(&mut a, 4).unwrap();
         assert_eq!(h.studio.workspace.games.probe().3.as_deref(), Some("unread"));
+        let rows: Vec<_> = h.scene.items.iter().filter(|i| i.label.contains("###games-row-")).collect();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].label.ends_with("###games-row-unread"));
         shot(&mut h, &mut a, &mut found, "only-unread-files");
 
         // The mock: the first source that needs something is picked (the
         // Map Pack is out of date), then each other state in turn.
         let mut a = app(&t, &format!("mock-{w}"));
-        open(&mut h, &mut a);
+        launch(&mut h, &mut a);
         assert_eq!(h.studio.workspace.games.probe().3, Some(format!("source-{}", kind_id(Kind::MapPack))));
         shot(&mut h, &mut a, &mut found, "out-of-date");
         pick(&mut h, &mut a, Kind::Halo2Xbox);
@@ -301,7 +303,7 @@ fn the_games_tab_in_each_state() {
         let h1 = kind_id(Kind::Halo1Xbox);
         let mut a = app(&t, &format!("installing-{w}"));
         a.install_progress_for_test(Progress { source: h1.clone(), done: 3, total: 10, line: "Converting b30".into(), ..Progress::default() });
-        open(&mut h, &mut a);
+        launch(&mut h, &mut a);
         pick(&mut h, &mut a, Kind::Halo1Xbox);
         shot(&mut h, &mut a, &mut found, "installing");
         pick(&mut h, &mut a, Kind::Halo3Xbox);
@@ -313,7 +315,7 @@ fn the_games_tab_in_each_state() {
         let mut a = app(&t, &format!("failed-{w}"));
         a.install_for_test(&h1, Some(Err("b30: the map's tag table is cut short at 0x4f2000".into())));
         a.poll_content();
-        open(&mut h, &mut a);
+        launch(&mut h, &mut a);
         assert_eq!(h.studio.workspace.games.probe().3, Some(format!("source-{h1}")), "a failed source is the first that needs something");
         shot(&mut h, &mut a, &mut found, "install-failed");
 
@@ -322,15 +324,16 @@ fn the_games_tab_in_each_state() {
         a.set_data_root(t.0.join(format!("data-probe-{w}")));
         let (scan, levels) = mock();
         a.set_content_for_shot(states(Found::for_test(FOLDER.into(), scan, levels)).with_state(Kind::Halo1Xbox, Install::Failed));
-        open(&mut h, &mut a);
+        launch(&mut h, &mut a);
         pick(&mut h, &mut a, Kind::Halo1Xbox);
         shot(&mut h, &mut a, &mut found, "probe-failed");
 
         // Search: matches from every source under their headings, the list's
         // counts, rows with none dimmed; a miss; a path that exists.
         let mut a = app(&t, &format!("search-{w}"));
-        open(&mut h, &mut a);
+        launch(&mut h, &mut a);
         h.step(&mut a, &click("##games-search")).unwrap();
+        assert_eq!(h.studio.workspace.games.probe().0, "search", "clicking the input moves the focus ring");
         h.step(&mut a, &Step::Type("bloodgulch".into())).unwrap();
         h.capture(&mut a, 3).unwrap();
         assert!(h.scene.items.iter().any(|i| i.label.contains("###content-")), "the matches");
@@ -354,7 +357,7 @@ fn the_games_tab_in_each_state() {
         let mut a = App::new();
         a.set_data_root(t.0.join(format!("data-nopkg-{w}")));
         a.set_content_for_shot(states(Found::for_test(FOLDER.into(), mock().0, mock().1)));
-        open(&mut h, &mut a);
+        launch(&mut h, &mut a);
         h.step(&mut a, &click("###games-row-mine")).unwrap();
         h.capture(&mut a, 3).unwrap();
         assert!(h.scene.find("###games-new-scenario").is_ok());
@@ -370,7 +373,7 @@ fn the_games_tab_in_each_state() {
         a.load_session_snapshot();
         let (scan, levels) = mock();
         a.set_content_for_shot(states(Found::for_test(FOLDER.into(), scan, levels)));
-        open(&mut h, &mut a);
+        launch(&mut h, &mut a);
         for (row, name) in [("mine", "my-content"), ("downloaded", "downloaded"), ("converted", "converted-from-halo-1")] {
             h.step(&mut a, &click(&format!("###games-row-{row}"))).unwrap();
             h.capture(&mut a, 3).unwrap();
@@ -396,7 +399,7 @@ fn the_games_tab_keys_move_and_ring_the_focus() {
         let w = size[0] as u32;
         let key = |k: Key, n: usize| Step::Key(k, n);
         let mut a = app(&t, &format!("keys-{w}"));
-        open(&mut h, &mut a);
+        launch(&mut h, &mut a);
         let pack = format!("source-{}", id_of(Kind::MapPack));
         let probe = |h: &Headless| h.studio.workspace.games.probe();
         // On open the focus is the list, on the first source that needs something.
@@ -453,6 +456,7 @@ fn the_games_tab_keys_move_and_ring_the_focus() {
         h.step(&mut a, &key(Key::Escape, 1)).unwrap();
         h.capture(&mut a, 2).unwrap();
         assert!(probe(&h).2.is_empty(), "Escape clears the search");
+        assert_eq!(probe(&h).0, "search", "clearing the query keeps focus in the search");
         h.step(&mut a, &key(Key::Escape, 1)).unwrap();
         h.capture(&mut a, 2).unwrap();
         assert_eq!(probe(&h).0, "list", "the next Escape leaves it");
@@ -464,7 +468,7 @@ fn the_games_tab_keys_move_and_ring_the_focus() {
 
         // Enter on a card opens it: the level comes up and Games stays behind it.
         let mut a = loose(&t, &format!("keys-loose-{w}"));
-        open(&mut h, &mut a);
+        launch(&mut h, &mut a);
         h.step(&mut a, &click("###games-row-downloaded")).unwrap();
         h.step(&mut a, &key(Key::Enter, 1)).unwrap();
         h.capture(&mut a, 2).unwrap();

@@ -175,7 +175,7 @@ fn extract(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, dialogs: bool) -> Optio
     // What the setup is for, and what already works without it.
     controls::note(
         ui,
-        "The tag library holds every map's tags, extracted once, so the Tags page can browse and search them. New tag already works without it.",
+        "The tag library holds every map's tags, extracted once, so the sidebar can browse and search them. New tag already works without it.",
         None,
     );
     theme::section(ui, "Halo 2 source");
@@ -454,7 +454,7 @@ mod tests {
             h.scene.windows
         );
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        assert!(h.scene.find("Tag library###home-repository").is_ok());
+        assert!(h.scene.find("###home-repository").is_err(), "the library has its own sidebar");
         assert!(h.scene.find("Packages###home-packages").is_ok());
         assert!(h.scene.find("###get-started-new").is_ok());
         assert!(h.scene.find("###get-started-continue").is_err(), "no session, no Continue");
@@ -467,7 +467,7 @@ mod tests {
         assert!(h.scene.find("win:bench-packages").is_ok());
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        h.step(&mut app, &click("Tag library###home-repository"))
+        h.step(&mut app, &click("###tags-setup"))
             .unwrap();
         assert!(h.scene.find("Extract every map").is_ok());
         h.step(&mut app, &click("Get Started###workspace-home-back"))
@@ -495,8 +495,8 @@ mod tests {
         // Back with a level open: the hero returns to it, Open level is a tile.
         assert!(h.scene.find("Return to editor###workspace-resume").is_ok());
         assert_eq!(drawn(&h, "###get-started-open"), 1);
-        h.step(&mut app, &click("Tag library###home-repository"))
-            .unwrap();
+        h.step(&mut app, &click("###tag-library-scope-1")).unwrap();
+        assert!(app.home_front());
         assert_eq!(app.loaded_map(), Some("loose"));
         assert!(app.frame.library.showing() && app.frame.library.scope == crate::app::frame::LibraryScope::Everything);
     }
@@ -609,9 +609,7 @@ mod tests {
         assert_eq!(app.source().map(|s| s.path().to_owned()), Some(source));
     }
 
-    /// The Tags home with no tags tree says one state across the list and
-    /// the centre: the centre offers Set up tag library, which opens Home's
-    /// Set up tag library page, and the list stays quiet.
+    /// The empty library sidebar opens the setup page in Get Started.
     #[test]
     fn tags_with_no_tree_offer_set_up_tags() {
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -624,7 +622,7 @@ mod tests {
         app.show_library(Some(crate::app::frame::LibraryScope::Everything));
         h.capture(&mut app, 3).unwrap();
         assert!(h.scene.find("Set up tag library###tags-setup").is_ok());
-        assert!(h.scene.find("Set up tag library###tags-setup-repository").is_err(), "the list is quiet");
+        assert!(h.scene.find("tag-library>###tags-setup").is_ok(), "setup lives in the sidebar");
         h.step(&mut app, &Step::Click("Set up tag library###tags-setup".into(), Button::Left)).unwrap();
         h.capture(&mut app, 2).unwrap();
         assert!(app.home_front());

@@ -1,5 +1,5 @@
-//! The scenario name, workspace tabs (World, Scripts, Cinematics, Tags),
-//! the link pages (VR, Engine, Films, Packages, Strings, Fonts) and the open
+//! The scenario name, workspace tabs (World, Scripts, Cinematics),
+//! the link pages (Get Started, Games, Changes and others) and the open
 //! documents share one strip in shell.tabs order
 //! (docs/apps/studio/studio-redesign.md, "The document strip"). The lit tab
 //! is the page in front of the frame's one description (`App::front_page`,
@@ -27,6 +27,7 @@ pub(super) const WINDOW: &str = "##document-tabs";
 const MAP_HOME: &str = "World";
 const SCRIPTS: &str = "Scripts";
 const CINEMATICS: &str = "Cinematics";
+const CLOSE_HINT: &str = " · Middle-click to close";
 /// The strip's width under which the chain's links are left out.
 const CHAIN_NEEDS: f32 = 640.0;
 /// The gap after the switch, with the rule in its middle.
@@ -133,7 +134,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         };
 
         // The switch, in the strip's order (`App::strip_pages`): World and
-        // the map's Scripts and Cinematics (while a map is open), Tags,
+        // the map's Scripts and Cinematics (while a map is open),
         // then the link pages open.
         let level_tools = map_at.is_some() && app.session.is_open() && app.loaded_halo1().is_none();
         let in_cine = page == Page::Cinematics;
@@ -148,7 +149,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
                 id: format!("document-{:?}", Doc::Map),
                 glyph: marks[i].0.unwrap_or(theme::type_glyph::level_tab(LevelTab::Outliner)),
                 on: in_map,
-                tip: format!("World: {name}, what it places and the tags it holds\nPinned: File > Close scenario closes it"),
+                tip: format!("World: {name} · Pinned · File > Close scenario closes it"),
             });
         }
         if level_tools {
@@ -180,7 +181,11 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
                 id: format!("page-{}", link.key()),
                 glyph: theme::type_glyph::address(&link.address("")),
                 on: page == Page::Link(link),
-                tip: format!("{}\nMiddle-click to close \u{b7} right-click for more", link_tip(link)),
+                tip: if app.can_close_link(link) {
+                    format!("{}{CLOSE_HINT}", link_tip(link))
+                } else {
+                    link_tip(link).to_owned()
+                },
             });
         }
         // A library tag opened with no tab: its page shows in the strip while in front.
@@ -270,9 +275,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
                 go = Some(s.go);
             }
             let tip = if word.is_empty() { s.tip.clone() } else { s.tip.split_once(": ").map_or(s.tip.clone(), |(_, rest)| capitalised(rest)) };
-            ui.set_item_tooltip(tip);
-            if s.go == Go::World {
-            }
+            ui.set_item_tooltip(controls::tooltip(&tip));
             // A middle-click or Close page closes what the strip may: a
             // link page leaves it; World is pinned and offers neither.
             let switch_page = match s.go {
@@ -434,7 +437,7 @@ enum StripClose {
 
 /// The close the strip offers on `page`, if any. World is pinned: the
 /// strip never closes it, and the scenario closes from File > Close
-/// scenario. The Tags home and the level's Scripts and Cinematics stay too.
+/// scenario. The level's Scripts and Cinematics stay too.
 fn close_from_strip(page: Page) -> Option<StripClose> {
     match page {
         Page::World | Page::Doc(Doc::Map) => None,
@@ -447,18 +450,18 @@ fn close_from_strip(page: Page) -> Option<StripClose> {
 /// A link page's tooltip, its word first.
 fn link_tip(link: LinkPage) -> &'static str {
     match link {
-        LinkPage::Home => "Get Started: open a level or a package, or pick up where you left off",
+        LinkPage::Home => "Get Started: open a level or package, or resume work",
         LinkPage::Vr => "VR: poses and the headset view of the paired game",
         LinkPage::Session => "Session: the paired game's level, process, code and players",
         LinkPage::Rendering => "Rendering: the paired game's passes, frame timing and GPU memory",
         LinkPage::Objects => "Objects: the paired game's object table, pools and memory",
-        LinkPage::Devices => "Devices: build, install and debug apps for Apple devices, Quest and Xbox",
-        LinkPage::Imports => "Imports: Halo 1, Halo 3 and Campaign Evolved conversions and their gaps",
-        LinkPage::Games => "Games: the discs and games in your disc folder, and the packages, with their maps",
+        LinkPage::Devices => "Devices: build, install and debug apps for Apple, Quest and Xbox",
+        LinkPage::Imports => "Imports: Halo 1, Halo 3 and Campaign Evolved conversion reports",
+        LinkPage::Games => "Games: maps from your discs, folders and packages",
         LinkPage::Pose => "Pose: pose a character's bones and face and see it drawn",
         LinkPage::Extract => "Extract: tags out as glb, wav, png and json files",
         LinkPage::Films => "Captures: the films and screenshots of this machine's game",
-        LinkPage::Packages => "Packages: the packages the open scenario writes to",
+        LinkPage::Packages => "Changes: edits in your packages and their load order",
         LinkPage::Strings => "Strings: the string tables",
         LinkPage::Fonts => "Fonts: the fonts the menus and the HUD draw with",
         LinkPage::Make => "Make: each kind's Classic and AI makers, and the one chosen",
@@ -468,7 +471,7 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::Clouds => "Clouds: the open scenario's cloud layers",
         LinkPage::Shortcuts => "Keyboard shortcuts: every key, from the one shortcut table",
         LinkPage::NewPicture => "New picture: make a picture with Codex and keep it in a package",
-        LinkPage::GenerateLightmaps => "Generate lightmaps: bake this map, some maps or every map, and the queue's progress",
+        LinkPage::GenerateLightmaps => "Generate lightmaps: bake maps and follow the queue",
     }
 }
 
@@ -497,6 +500,7 @@ mod tests {
             assert_eq!(close_from_strip(Page::Link(link)), Some(StripClose::Link(link)));
             let tip = link_tip(link);
             assert!(tip.starts_with(&format!("{}: ", link.title())), "{tip}");
+            assert!(tip.chars().count() + CLOSE_HINT.chars().count() <= controls::TOOLTIP_MAX, "{tip}");
         }
     }
 }
