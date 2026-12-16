@@ -1007,7 +1007,11 @@ pub fn current_density() -> Density {
 
 /// The current density's spacing.
 pub fn space() -> Space {
-    current_density().space()
+    spacing_for(current_density())
+}
+
+fn spacing_for(d: Density) -> Space {
+    if d == Density::Form { tag_look::active().space() } else { d.space() }
 }
 
 /// A control's height in the current density (26, 24 or 22).
@@ -1038,7 +1042,7 @@ impl Drop for DensityGuard {
 pub fn density(ui: &Ui, d: Density) -> DensityGuard {
     let _ = ui;
     use dear_imgui_rs::sys as s;
-    let sp = d.space();
+    let sp = spacing_for(d);
     push_padding(s::ImGuiStyleVar_FramePadding, sp.frame_padding);
     push_padding(s::ImGuiStyleVar_ItemSpacing, sp.item_spacing);
     push_padding(s::ImGuiStyleVar_ItemInnerSpacing, sp.item_inner_spacing);
@@ -5225,6 +5229,7 @@ impl Drop for PopupStyle<'_> {
 }
 
 pub mod motion;
+pub(crate) mod tag_look;
 #[cfg(feature = "native")]
 pub mod type_glyph;
 

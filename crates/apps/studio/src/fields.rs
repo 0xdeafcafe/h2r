@@ -913,6 +913,7 @@ fn panel_inner(
     let _id = ui.push_id(tag.0 as usize);
     if form {
         cx.form_head(&layout);
+        let _look = theme::tag_look::enter();
         let _density = theme::density(ui, theme::Density::Form);
         cx.element(at, &layout);
         if let Some(y) = cx.jump_y {
