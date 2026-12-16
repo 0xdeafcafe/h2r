@@ -345,7 +345,7 @@ fn aside_head(ui: &Ui, app: &mut App, at: [f32; 2], w: f32, sound: bool) -> f32 
     if theme::chevron_button(ui, "tag-aside-fold", FOLD_TIP, theme::Chevron::Right) {
         app.frame.aside_folded = true;
     }
-    grid::head_height(h) + grid::ASIDE_ROW_GAP
+    grid::HEAD_H + grid::ASIDE_ROW_GAP
 }
 
 /// The folded side panel: a [`layout::RAIL`] at screen `at`, `h` tall,
@@ -518,7 +518,7 @@ pub fn fields(
         // panel's top edge.
         theme::panel_rect([ox + a.x, oy], [a.w, height], false);
         let head = aside_head(ui, app, [ox + a.x, oy], a.w, sound);
-        let inset = if theme::depth().enabled() { grid::EDGE } else { 0.0 };
+        let inset = grid::EDGE;
         let size = [(a.w - 2.0 * inset).max(1.0), (height - head).max(1.0)];
         pane(ui, "##tag-aside", [ox + a.x + inset, oy + head], size, restore, &mut scroll.aside, || {
             fields::curve::panel(ui, app.shown_tags(), &mut st.panel, actions);

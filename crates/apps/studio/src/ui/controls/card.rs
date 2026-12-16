@@ -1,20 +1,6 @@
-//! The card (docs/apps/studio/design-standards.md, "Cards"): one group of
-//! controls that belong together, raised on its panel. The visual
-//! system's card: the `CARD` fill, a 1 pt `LINE_STRONG` edge, radius
-//! `CARD_R`, a `CARD_HEAD` band (`CARD_HEAD_H`, 26 compact) holding a
-//! fold chevron, the SemiBold title, a faint count and ghost commands
-//! anchored right; a `RULE` under the band; the body inside `CARD_PAD`;
-//! the drop edge under it. Cards stand [`card_gap`] apart, the first in a
-//! pane at its top.
-//!
-//! ```text
-//! ┌──────────────────────────────────────────┐
-//! │ ▾ Title  12                  [Act] [Act] │ ← head band, CARD_HEAD
-//! ├──────────────────────────────────────────┤ ← RULE
-//! │  body, CARD_PAD in                       │ ← CARD
-//! └──────────────────────────────────────────┘
-//!  ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  ← drop edge
-//! ```
+//! The card (docs/apps/studio/design-standards.md, "Cards") groups
+//! controls under a title, optional fold, count and commands. A single
+//! rule separates the head from its body on the pane's own face.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -62,7 +48,7 @@ impl<'a> CardHead<'a> {
 
 /// The space between two cards.
 pub fn card_gap() -> f32 {
-    if theme::depth().enabled() { crate::ui::tags::grid::GAP } else { theme::CARD_GAP }
+    theme::CARD_GAP
 }
 
 /// The head band's height and the body's padding at the density drawn.
@@ -151,27 +137,10 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnO
             }
             crate::theme::scroll_region(ui, "##card-body", [w, h], window, flags, "the card's body", body);
         },
-        |_, max| {
-            if unmeasured {
-                return;
+        |_, _| {
+            if !unmeasured {
+                theme::paint().add_line([x, y + band - 0.5], [x + w, y + band - 0.5], theme::RULE).build();
             }
-            let p = theme::paint();
-            if plain || theme::depth().enabled() {
-                p.add_line([x, y + band - 0.5], [x + w, y + band - 0.5], theme::RULE).build();
-                return;
-            }
-            let bottom = max[1].max(y + band);
-            let r = theme::CARD_R;
-            p.add_line([x + r, bottom + 0.5], [x + w - r, bottom + 0.5], theme::faded(theme::SHADOW, 0.6)).build();
-            p.add_rect([x, y], [x + w, bottom], theme::CARD).filled(true).rounding(r).build();
-            if open {
-                p.add_rect([x, y], [x + w, y + band], theme::CARD_HEAD).filled(true).rounding(r).build();
-                p.add_rect([x, y + band - r], [x + w, y + band], theme::CARD_HEAD).filled(true).build();
-                p.add_line([x + 1.0, y + band - 0.5], [x + w - 1.0, y + band - 0.5], theme::RULE).build();
-            } else {
-                p.add_rect([x, y], [x + w, bottom], theme::CARD_HEAD).filled(true).rounding(r).build();
-            }
-            p.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, bottom - 0.5], theme::LINE_STRONG).rounding(r).build();
         },
     );
     if toggled && let Some(o) = head.fold {
@@ -217,7 +186,6 @@ fn band_parts(
         if ui.is_item_hovered() && !plain {
             theme::paint()
                 .add_rect([x + 1.0, y + 1.0], [x + hit_w, y + band - 1.0], theme::Surface::Card.hover())
-                .rounding(if theme::depth().enabled() { 0.0 } else { theme::CARD_R })
                 .filled(true)
                 .build();
         }

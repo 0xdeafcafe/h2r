@@ -82,11 +82,7 @@ impl super::Studio {
         let height = ui.content_region_avail()[1].max(4.0 * theme::row_h());
         theme::inset_pane(ui, "##outliner-properties", [0.0, height], || {
             super::interact::panel(ui, super::interact::Panel::TagData);
-            if theme::depth().enabled() {
-                drawer::head(ui, "Properties", None).end();
-            } else {
-                drawer::section(ui, "Properties", None);
-            }
+            drawer::head(ui, "Properties", None).end();
             if let Some(view) = app.halo1_view() {
                 self.halo1_inspector(ui, app, view);
             } else {

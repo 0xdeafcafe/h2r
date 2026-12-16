@@ -403,7 +403,7 @@ fn menu_row(ui: &Ui, app: &mut App) {
     if theme::inset_dots(ui, "##tag-outline-more", "The outline's order", h) {
         ui.open_popup("##tag-outline-menu");
     }
-    ui.set_cursor_screen_pos([at[0], at[1] + super::grid::head_height(h)]);
+    ui.set_cursor_screen_pos([at[0], at[1] + super::grid::HEAD_H]);
     ui.dummy([1.0, 0.0]);
     if let Some(_menu) = ui.begin_popup("##tag-outline-menu") {
         theme::checkbox(ui, "Own fields first##outline-own-first", &mut view.own_first);

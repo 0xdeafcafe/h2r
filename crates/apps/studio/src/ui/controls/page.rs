@@ -104,7 +104,7 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
     let titled = !head.title.is_empty();
     let beside = titled && actions_beside(avail - glyph_w, title_w, actions_w, gap);
     let room = avail - glyph_w - if beside && actions_w > 0.0 { actions_w + gap } else { 0.0 };
-    if titled && theme::depth().enabled() && head.path.is_empty() && head.kind.is_empty() {
+    if titled && head.path.is_empty() && head.kind.is_empty() {
         ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], top + grid::head_inset(title_h)]);
     }
     if titled {
@@ -159,12 +159,12 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
             }
         });
     }
-    if titled && theme::depth().enabled() {
+    if titled {
         let [x, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([x, y.max(top + grid::HEAD_H)]);
     }
     let [x, y] = ui.cursor_screen_pos();
-    theme::paint().add_line([x, y + 0.5], [x + avail, y + 0.5], ink(ui, theme::depth().line())).build();
+    theme::paint().add_line([x, y + 0.5], [x + avail, y + 0.5], ink(ui, theme::LINE_STRONG)).build();
     ui.dummy([avail, 1.0]);
     clicked
 }

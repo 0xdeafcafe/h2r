@@ -45,7 +45,7 @@ fn inner_edge([x, y]: [f32; 2], size: [f32; 2], side: Side) {
         Side::Left => x + size[0] - 0.5,
         Side::Right => x + 0.5,
     };
-    theme::paint().add_line([lx, y], [lx, y + size[1]], theme::depth().line()).build();
+    theme::paint().add_line([lx, y], [lx, y + size[1]], theme::LINE_STRONG).build();
 }
 
 /// A column `size` at the cursor: the sidebar surface, its body [`EDGE`]
@@ -106,7 +106,7 @@ const CUE_H: f32 = 28.0;
 /// cue covers no control.
 fn more_below([x, y]: [f32; 2], [w, h]: [f32; 2], more: bool) {
     let dl = theme::paint();
-    dl.add_rect([x, y], [x + w, y + h], theme::depth().pane(theme::SIDEBAR, false)).filled(true).build();
+    dl.add_rect([x, y], [x + w, y + h], theme::PANE).filled(true).build();
     dl.add_line([x, y + 0.5], [x + w, y + 0.5], theme::LINE).build();
     if more {
         let [cx, cy] = [(x + w * 0.5).round(), (y + h * 0.5).round()];
@@ -174,16 +174,8 @@ pub fn corner_at(ui: &Ui, id: &str, host: [f32; 4], anchor: Anchor, offset: [f32
             [w + 2.0 * BAR_PAD, h + 2.0 * BAR_PAD]
         },
         |_, _| {
-            let p = theme::paint();
-            let [w, h] = size;
-            if w > 0.0 && h > 0.0 {
-                if theme::depth().enabled() {
-                    theme::panel_rect([x, y], [w, h], true);
-                    return;
-                }
-                let r = theme::CONTROL_R + 2.0;
-                p.add_rect([x, y], [x + w, y + h], theme::faded(theme::OVERLAY, 0.94)).filled(true).rounding(r).build();
-                p.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], theme::LINE_STRONG).rounding(r).build();
+            if size[0] > 0.0 && size[1] > 0.0 {
+                theme::panel_rect([x, y], size, true);
             }
         },
     );

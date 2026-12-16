@@ -114,7 +114,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     // short window, so the reason and Cancel and Build map stay in view.
     let line = ui.text_line_height_with_spacing();
     let spacing = ui.clone_style().item_spacing()[1];
-    let footer = 3.0 * line + theme::control_h() + 3.0 * spacing + theme::dialog_metrics().0[1];
+    let footer = 3.0 * line + theme::control_h() + 3.0 * spacing + theme::WINDOW_PADDING[1];
     let tallest = ui.main_viewport().work_size()[1] - 2.0 * DIALOG_MARGIN;
     let body_max = (tallest - ui.cursor_pos()[1] - footer).max(theme::MENU_TILE_H);
     let rows = count.div_ceil(columns);

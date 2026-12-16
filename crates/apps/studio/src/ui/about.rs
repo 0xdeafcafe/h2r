@@ -275,7 +275,7 @@ fn version_text() -> String {
 pub(super) fn window(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let asked = app.dialogs.take_want("about");
     let mut want = asked.unwrap_or_else(|| ui.is_popup_open(POPUP));
-    let (pad, header) = theme::dialog_metrics();
+    let (pad, header) = (theme::WINDOW_PADDING, theme::PANE_HEAD_H);
     let footer = theme::space().section_gap + theme::control_h();
     let content = [LEFT_W + GAP + MIDDLE_W + GAP + FRAME_W, COLUMN_H + footer];
     let size = [content[0] + 2.0 * pad[0] + 4.0, content[1] + 2.0 * pad[1] + header + 4.0];

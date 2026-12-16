@@ -597,7 +597,7 @@ impl Studio {
             .add_rect(
                 [origin[0], origin[1] + top],
                 [origin[0] + extent[0], origin[1] + extent[1]],
-                theme::depth().line(),
+                theme::LINE_STRONG,
             )
             .filled(true)
             .build();
@@ -854,7 +854,7 @@ impl Studio {
         };
         let head_h = match &bench {
             Bench::Link(l) if tag_head(l) => tag_header::height(l, r.size[0]) + crate::ui::tags::grid::TABS_H,
-            Bench::Link(l) if scenario_head(l) => crate::ui::tags::grid::head_height(line),
+            Bench::Link(l) if scenario_head(l) => crate::ui::tags::grid::HEAD_H,
             _ => head_lines * line + if tight { 0.0 } else { 8.0 },
         };
         let (head, body) = r.cut_top(head_h);
@@ -870,7 +870,7 @@ impl Studio {
             // The head ends in a hairline at its bottom edge.
             let (x, y) = (head.pos[0], head.pos[1] + head.size[1] - 1.0);
             ui.get_window_draw_list()
-                .add_line([x, y + 0.5], [x + head.size[0], y + 0.5], theme::depth().line())
+                .add_line([x, y + 0.5], [x + head.size[0], y + 0.5], theme::LINE_STRONG)
                 .build();
         });
         drop(pad);
@@ -897,7 +897,7 @@ impl Studio {
         let mut click = None;
         window.build(|| {
             let [x, y] = r.pos;
-            ui.get_window_draw_list().add_line([x, y + 0.5], [x + r.size[0], y + 0.5], theme::depth().line()).build();
+            ui.get_window_draw_list().add_line([x, y + 0.5], [x + r.size[0], y + 0.5], theme::LINE_STRONG).build();
             ui.set_cursor_screen_pos(r.pos);
             click = super::tags::status::bar(ui, app, &l.address, r.size[0]);
             // The bar places its parts with set_cursor_screen_pos; an
@@ -1047,7 +1047,7 @@ impl Studio {
         let width = ui.content_region_avail()[0];
         let gap = 12.0;
         // The picker centres by its frame; the text on the row by its line.
-        let row = crate::ui::tags::grid::head_height(HEAD_ROW);
+        let row = crate::ui::tags::grid::HEAD_H;
         let centred = ((row - ui.frame_height()) * 0.5).round();
         let text_y = ((row - ui.text_line_height()) * 0.5).round();
         let tabs = views_width(ui, labels);

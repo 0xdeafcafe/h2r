@@ -131,12 +131,10 @@ impl Studio {
             if theme::chevron_button(ui, "tag-library-fold", "Fold the tag library", theme::Chevron::Left) {
                 app.frame.library.fold();
             }
-            if theme::depth().enabled() {
-                let x = ui.window_pos()[0];
-                let y = top + grid::HEAD_H;
-                theme::paint().add_line([x, y], [x + ui.window_size()[0], y], theme::depth().line()).build();
-                ui.set_cursor_screen_pos([x + grid::EDGE, y + grid::GAP]);
-            }
+            let x = ui.window_pos()[0];
+            let y = top + grid::HEAD_H;
+            theme::paint().add_line([x, y], [x + ui.window_size()[0], y], theme::LINE_STRONG).build();
+            ui.set_cursor_screen_pos([x + grid::EDGE, y + grid::GAP]);
             let off = [(!level).then_some("Open a scenario first"), None];
             let on = usize::from(app.library_scope() == LibraryScope::Everything);
             if let Some(i) = controls::segmented_off(ui, &["This scenario", "Everything"], &off, "tag-library-scope", on) {

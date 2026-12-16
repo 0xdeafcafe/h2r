@@ -182,11 +182,7 @@ fn draw(ui: &Ui, app: &mut App, st: &mut PageState, dialogs: bool, actions: &mut
         let _face = theme::panel_face(ui, false);
         packages(ui, st, &list, &working.id, &id, &mut ask);
     });
-    if theme::depth().enabled() {
-        drawer::beside(ui);
-    } else {
-        ui.same_line();
-    }
+    drawer::beside(ui);
     theme::scroll_region(ui, "##changes-body", [0.0, h], WindowFlags::empty(), ChildFlags::NONE, "Selected package", || {
         if let Some(t) = controls::section_tabs(ui, "changes-tabs", &TABS, st.tab) {
             ask = Some(Ask::Tab(t));

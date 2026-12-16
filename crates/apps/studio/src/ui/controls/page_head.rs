@@ -8,7 +8,7 @@
 //! in the head moves when a number changes.
 //!
 //! ```text
-//! ┌ band: control height + 2 × PAD ─────────────────────────────────────────┐
+//! ┌ band: 56 pt                    ─────────────────────────────────────────┐
 //! │ ◆ Title  subtitle                        [Filter|ing]  [Search]  [Act] │ ← centre line
 //! └─────────────────────────────────────────────────────────────────────────┘
 //! ─────────────────────────────────────────────────────────────────────────── rule
@@ -24,8 +24,6 @@ use super::drawer::{Act, Segment, segments, segments_width};
 use super::{Kind, record};
 use crate::theme::{self, type_glyph::Glyph};
 
-/// The band's padding above and below its control-height line.
-pub const PAD: f32 = 8.0;
 /// The gap between the parts of the band.
 pub const GAP: f32 = 8.0;
 /// The gap between the title and the subtitle.
@@ -35,9 +33,9 @@ const GLYPH_GAP: f32 = 6.0;
 /// The gap under the rule before the body.
 const BODY_GAP: f32 = grid::GAP;
 
-/// The band's height: one control's height and [`PAD`] above and below.
+/// The same height as the side panels and drawer.
 pub fn band_h() -> f32 {
-    grid::head_height(theme::control_h() + 2.0 * PAD)
+    grid::HEAD_H
 }
 
 /// What one head drew, for the alignment check: the band's top and centre
@@ -247,7 +245,7 @@ impl Band<'_> {
     pub fn end(self) {
         let ui = self.ui;
         let y = (self.top + band_h()).round() + 0.5;
-        theme::paint().add_line([self.left, y], [self.right, y], theme::depth().line()).build();
+        theme::paint().add_line([self.left, y], [self.right, y], theme::LINE_STRONG).build();
         ui.set_cursor_screen_pos([self.left, y + 0.5 + BODY_GAP]);
         ui.dummy([0.0, 0.0]);
         keep(ui, self.drawn);

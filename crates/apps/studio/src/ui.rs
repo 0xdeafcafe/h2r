@@ -758,8 +758,8 @@ impl Studio {
         self.perf.draw(ui);
         toast::draw(ui);
         self.busy_notice(ui);
-        // Every popup and tooltip of the frame floats on its shadow.
-        theme::float_shadows();
+        // Finish the square edges of popups and tooltips.
+        theme::float_edges();
         // The text field being typed in keeps one steady outline.
         theme::active_field_ring();
         // A popup or tooltip that opened fades in; then, while any

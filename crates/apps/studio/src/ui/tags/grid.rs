@@ -39,11 +39,11 @@ pub use sheet::{LABEL as LABEL_MAX, LABEL_SMALL as LABEL_MIN, VALUE, WIDE};
 /// state bands, the status bar's first fact and the first section title row.
 /// Every band and pane window of the document takes it as its horizontal
 /// padding, so a pane's own x 0 is on the edge.
-pub const EDGE: f32 = 12.0;
+pub const EDGE: f32 = theme::WINDOW_PADDING[0];
 /// The bands' heights, top to bottom (docs/apps/studio/design-standards.md,
 /// "The tag document grid"): A the head, B the tabs, C the toolbar, D the
 /// path bar ([`PATH_BAR_H`]), E the body (the rest), F the status bar.
-pub const HEAD_H: f32 = 56.0;
+pub const HEAD_H: f32 = theme::PANE_HEAD_H;
 pub const TABS_H: f32 = 32.0;
 pub const TOOLBAR_H: f32 = 34.0;
 pub const STATUS_H: f32 = 24.0;
@@ -70,14 +70,9 @@ pub fn row() -> f32 {
     theme::control_h()
 }
 
-/// The document head is also the comparison's pane head. Only a
-/// wrapped command row can extend it.
-pub fn head_height(original: f32) -> f32 {
-    if theme::depth().enabled() { HEAD_H } else { original }
-}
-
+/// Centre the row inside the common pane head.
 pub fn head_inset(row: f32) -> f32 {
-    ((head_height(row) - row) * 0.5).round()
+    ((HEAD_H - row) * 0.5).round()
 }
 
 /// A head first in a window includes its top padding. Nested heads
@@ -85,21 +80,18 @@ pub fn head_inset(row: f32) -> f32 {
 pub fn head_top(ui: &dear_imgui_rs::Ui) -> f32 {
     let y = ui.cursor_pos()[1];
     let top = ui.cursor_screen_pos()[1];
-    if theme::depth().enabled() && y <= EDGE { top - y } else { top }
+    if y <= EDGE { top - y } else { top }
 }
 
 /// Centre a normal control row without changing its hit height.
 pub fn head_row(ui: &dear_imgui_rs::Ui) {
-    if theme::depth().enabled() {
-        ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], head_top(ui) + head_inset(row())]);
-    }
+    ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], head_top(ui) + head_inset(row())]);
 }
 
 /// The outline and preview start flush. Inset their head contents once,
 /// leaving enough width for the menu or fold control at the far end.
 pub fn side_head([x, y]: [f32; 2], width: f32, row: f32) -> ([f32; 2], f32) {
-    let edge = if theme::depth().enabled() { EDGE } else { 0.0 };
-    ([x + edge, y + head_inset(row)], (width - 2.0 * edge).max(1.0))
+    ([x + EDGE, y + head_inset(row)], (width - 2.0 * EDGE).max(1.0))
 }
 
 /// Bound the sheet after reclaiming any unused outline column. The
@@ -122,17 +114,14 @@ mod tests {
 
     #[test]
     fn pane_heads_share_the_document_height_in_every_density() {
-        use theme::{Density, Depth, with_depth};
-        for look in [Depth::Tonal, Depth::Framed] {
-            with_depth(look, || {
-                for d in [Density::Comfortable, Density::Form, Density::Compact] {
-                    let row = d.space().control_h;
-                    assert_eq!(row + 2.0 * head_inset(row), HEAD_H);
-                    assert_eq!(crate::ui::controls::page_head::band_h(), HEAD_H);
-                }
-            });
+        use theme::Density;
+        assert_eq!((HEAD_H, EDGE, GAP), (56.0, 12.0, 8.0));
+        assert_eq!(crate::ui::controls::page_head::band_h(), HEAD_H);
+        for d in [Density::Comfortable, Density::Form, Density::Compact] {
+            let row = d.space().control_h;
+            assert_eq!(row + 2.0 * head_inset(row), HEAD_H);
+            assert_eq!(d.space().window_padding, [EDGE, GAP]);
         }
-        with_depth(Depth::Default, || assert_eq!(head_height(28.0), 28.0));
     }
 
     /// One left edge and at most 800 pt, with all spare room given to

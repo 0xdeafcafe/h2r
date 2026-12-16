@@ -169,11 +169,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, state: &mut History, package: &str) {
             let _face = theme::panel_face(ui, false);
             list_body();
         });
-        if theme::depth().enabled() {
-            drawer::beside(ui);
-        } else {
-            ui.same_line();
-        }
+        drawer::beside(ui);
     } else {
         theme::bounded_list(ui, "##history-list", 0.0, theme::row_h() + ui.text_line_height_with_spacing() * 2.0, list.len(), 3, list_body);
         ui.separator();

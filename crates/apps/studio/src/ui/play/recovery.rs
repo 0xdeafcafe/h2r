@@ -301,7 +301,7 @@ fn body(ui: &Ui, w: f32, h: f32, s: &Screen<'_>) -> Option<Act> {
     let (bg, edge, round, inset) = (
         ui.push_style_color(StyleColor::ChildBg, theme::POPUP),
         ui.push_style_color(StyleColor::Border, theme::RULE_STRONG),
-        ui.push_style_var(StyleVar::ChildRounding(if theme::depth().enabled() { 0.0 } else { 6.0 })),
+        ui.push_style_var(StyleVar::ChildRounding(theme::CHILD_R)),
         ui.push_style_var(StyleVar::WindowPadding(pad)),
     );
     let flags = ChildFlags::BORDERS | ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
