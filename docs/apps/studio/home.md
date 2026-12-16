@@ -1,6 +1,6 @@
 # Studio Get Started
 
-Status: Built. Halo 3 levels open once installed, as the tag store builds them; retail Halo PC maps and Halo 2 Vista maps list and install but do not open in Studio. Not verified in a window: the picker's empty state and Continue's way back after a failed open (tests cover both headless).
+Status: Built. Halo 3 levels open once installed, as the tag store builds them. Games lists retail Halo PC and Halo 2 Vista files without offering to open them. Headless tests cover the picker's empty state and Continue's way back after a failed open.
 Code: `crates/apps/studio/src/ui/workspace/get_started.rs` (Get Started), `theme/welcome.rs` (its hero, cards, posters, tiles and headings), `ui/controls/page.rs` (`notice`), `ui/workspace.rs` (`first_start`), `ui/chain_row.rs` (the level picker and its empty state), `app/restore.rs` (the held session, `App::continue_check`, `App::continue_session`, `App::settle_continue`), `app/level_catalog.rs` (`App::content_summary`), `ui/workspace/devices.rs` and `devices/found.rs` (Devices), `device_discovery.rs` (the device and content lookup), `device_build.rs` (the recipe and its carry step), `ui/games_page.rs` (the Games page), `app/content_library.rs` (the tabs' cards), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `theme/welcome.rs`, `app/restore.rs`, `app/level_catalog_tests.rs` (`get_started_counts_…`), `ui/workspace.rs` (`get_started_…`, `open_level_is_the_level_picker_…`, `home_shows_the_disc_folder_by_game`, `the_games_page_rows_show_each_package_list`, `headless/games_tab_shots.rs`), `app/content_library_tests.rs`, `api/tests/gate1_tests.rs`, `api/tests/content_tests.rs`, `device_discovery_tests.rs`, `api/tests/jobs_tests.rs` (`device_build_resolves_destinations_and_carries_imports_from_the_last_lookup`).
 Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
 
@@ -380,8 +380,8 @@ source on the right (`app::content_library`, `app::content_sources`).
 | Part | Shows |
 |---|---|
 | Head | the title, the disc folder path as its subtitle, the search, **Change...** (a folder picker; its tooltip has the full path) and **Rescan** |
-| Source list | 260 pt wide (220 under 760 pt of page): the disc folder's sources by game (Halo 2, Halo 1, Halo 3), each with its state mark, then the package lists **Mine**, **Downloaded** and **Converted from Halo 1**, then **Unread files**. A disc folder with nothing in it is one **Disc folder** row |
-| Default pick | the first source that needs something (failed, out of date or new), else the first row |
+| Source list | 260 pt wide (220 under 760 pt of page). The disc folder's sources appear by game (Halo 2, Halo 1, Halo 3), each with its state mark, then **My content**, **Downloaded**, **Converted from Halo 1** and **Unread files**. When only unread files exist, their row stands alone |
+| Default pick | Keep the last pick while it is listed. Otherwise choose the first failed source, then the first out of date, then the first new, then the first row. A folder with no sources or unread files shows its own state |
 | Detail | a source: its name, size and map count, its chip (**Installed**, **Out of date**, **Not installed**, **Installing**, **Probe failed**, **Not supported**), **Install**, **Update**, **Retry** or **Cancel**, the install's progress and last error (**Show log** opens the Jobs drawer), **Reveal in Finder**, then its map cards (150 x 30 wells, a picture, the map's name and its Campaign or Multiplayer mode). A package list: its cards, or an empty state (**New scenario** for Mine, what lands there for Downloaded). Unread files: each file and why it was not read |
 | Halo 3 | cards read **Install Halo 3 first** while the source is not installed |
 | Search | filters every row's cards at once, grouped under the row's name; a typed path that exists gives an **Open <path>** row |
@@ -473,10 +473,10 @@ App::content() -> ui::games_page::draw
   the game plays it with `doc.open {"level": "halo3:guardian"}`, and a
   Halo 1 level with `"halo1:a10"` (the card opens Halo 1 in its own
   read-only viewer instead).
-- Kinds Studio does not open: retail Halo PC maps (the Halo 1 reader
-  reads Xbox and Custom Edition maps), Halo 2 Vista (Install converts
-  them for the game, [vista-import.md](../../formats/map/vista-import.md)).
-  Their cards stay, dimmed.
+- Games shows a file list for retail Halo PC and Halo 2 Vista sources.
+  Studio cannot open those maps, so the detail offers no Install button.
+  The command line can convert them for the game
+  ([vista-import.md](../../formats/map/vista-import.md)).
 - The install state is per converter, as `h2 import` reads it: the three
   Halo 1 kinds share one state, and the Halo 2 disc and its DLC share the
   store's ([import](../cli/import.md#discovery-and-execution)).

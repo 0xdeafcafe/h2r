@@ -34,7 +34,7 @@ use super::controls::{self, ViewState, drawer};
 use super::map_list::MapListUi;
 use super::states;
 use crate::app::content_library::{self as library, Go, Item, Pic, Section};
-use crate::app::content_sources::source_id;
+use crate::app::content_sources::{opens, source_id};
 use crate::app::frame::Drawer;
 use crate::app::panel_state::Loading;
 use crate::app::{Action, App};
@@ -214,6 +214,8 @@ impl Model {
                 let mark = match state {
                     "unsupported" => Mark::Unsupported,
                     "installing" => Mark::Installing,
+                    // The installer can convert formats the editor cannot open.
+                    _ if opens(s.kind).is_err() => Mark::Unsupported,
                     "probe_failed" => Mark::Failed,
                     _ if fail.is_some() => Mark::Failed,
                     "stale" => Mark::Stale,
@@ -257,9 +259,9 @@ impl Model {
         if self.sources.is_empty() && self.unknown.is_empty() {
             return Pick::Disc;
         }
-        let needs = |m: Mark| matches!(m, Mark::Failed | Mark::Stale | Mark::New);
-        list.iter()
-            .find(|e| needs(e.mark))
+        [Mark::Failed, Mark::Stale, Mark::New]
+            .into_iter()
+            .find_map(|mark| list.iter().find(|e| e.mark == mark))
             .or_else(|| list.first())
             .map_or(Pick::Disc, |e| e.pick.clone())
     }
@@ -328,8 +330,12 @@ fn entries(model: &Model, filter: &str) -> Vec<Entry> {
         hits: hits(items),
         tip: tip.to_owned(),
     };
-    out.push(package(Pick::Mine, "My content", &model.mine, "Packages you made and the open game type script"));
-    out.push(package(Pick::Downloaded, "Downloaded", &model.downloaded, "Packages that came from Live or an import"));
+    let only_unread = model.sources.is_empty() && !model.unknown.is_empty()
+        && model.mine.is_empty() && model.downloaded.is_empty() && model.converted.is_empty();
+    if !only_unread {
+        out.push(package(Pick::Mine, "My content", &model.mine, "Packages you made and the open game type script"));
+        out.push(package(Pick::Downloaded, "Downloaded", &model.downloaded, "Packages that came from Live or an import"));
+    }
     if !model.converted.is_empty() {
         out.push(package(Pick::Converted, "Converted from Halo 1", &model.converted, "Halo 1 maps converted from your discs"));
     }
@@ -368,6 +374,11 @@ fn groups<'a>(model: &'a Model, list: &[Entry], pick: &Pick, filter: &str) -> Ve
             })
             .collect();
     }
+    if let Pick::Source(id) = pick
+        && model.src(id).is_some_and(|s| s.mark == Mark::Unsupported)
+    {
+        return Vec::new();
+    }
     let items = model.items_of(pick);
     if !matches!(pick, Pick::Source(_)) {
         return if items.is_empty() { Vec::new() } else { vec![Group { heading: String::new(), items: items.iter().collect() }] };
@@ -404,10 +415,16 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut GamesUi, dialogs: bool, gpu:
     {
         let filter = st.query.trim().to_lowercase();
         let list = entries(&model, &filter);
-        if st.pick.is_none() && (model.looked || model.folder.is_none()) {
-            st.pick = Some(model.first(&list));
-        }
         let cur = st.current(&model, &list);
+        // A rescan can remove the picked row or replace the folder's empty
+        // state. Remember the same replacement the list and detail show.
+        if (model.looked || model.folder.is_none()) && st.pick.as_ref() != Some(&cur) {
+            st.pick = Some(cur.clone());
+            st.card = 0;
+            if matches!(st.zone, Zone::Button | Zone::Cards) {
+                st.zone = Zone::List;
+            }
+        }
         let lens: Vec<usize> = groups(&model, &list, &cur, &filter).iter().map(|g| g.items.len()).collect();
         let button = filter.is_empty()
             && match &cur {
