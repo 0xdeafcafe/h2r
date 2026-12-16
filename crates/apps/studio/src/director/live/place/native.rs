@@ -140,6 +140,22 @@ pub(super) fn verify(place: &Place) -> Result<Value, String> {
         support(place, &quads[3])?,
         support(place, &quads[4])?,
     ];
+    // At equal heights the live cast can hit either surface. Only the
+    // deck owns the landing, even where a return walk starts on it.
+    if place.route.is_some() {
+        let [x, y, z] = *deck;
+        for item in &place.instances {
+            if item.id.ends_with(".walk:1") {
+                continue;
+            }
+            if item.hulls.iter().any(|h| {
+                h.planes.iter().all(|&[a, b, c, d]| a * x + b * y + c * z <= d + EPS)
+                    && h.planes.iter().any(|&[a, b, c, d]| c > 0.7 && (a * x + b * y + c * z - d).abs() <= EPS)
+            }) {
+                return Err(format!("{} overlaps the native landing at {deck:?}", item.id));
+            }
+        }
+    }
     for (from, to) in [(*turn, *toe), (*toe, *crest), (*crest, end), (low, high)] {
         if let Some(item) = place.instances.iter().find(|i| {
             i.hulls

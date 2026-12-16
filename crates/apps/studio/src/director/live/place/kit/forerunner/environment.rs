@@ -174,7 +174,9 @@ impl Layout {
                     "return",
                     FLOOR,
                     vec![
-                        slab(at(182., 62.), [4., 12.], rise, 0.45),
+                        // The deck already reaches 61. Overlap at 56 puts
+                        // the return face under the native landing cast.
+                        slab(at(182., 64.5), [4., 7.], rise, 0.45),
                         slope(146., 66., 0., 180., 66., rise, 4.),
                         slab(at(126., 66.), [40., 4.], 0.03, 0.6),
                         slab(at(108., 57.), [4., 14.], 0.03, 0.6),
