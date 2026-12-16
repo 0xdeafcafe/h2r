@@ -88,6 +88,19 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     assert!(found.is_empty(), "{name}: {found:#?}");
 }
 
+/// The toolbar keeps its tools and moves Find placements into More
+/// when the sidebar and Inspector leave too little room for the picker.
+fn find_placements(h: &mut Headless, app: &mut App) {
+    let click = |id: &str| Step::Click(id.into(), Button::Left);
+    if h.scene.find("###find-placements").is_ok() {
+        h.step(app, &click("###find-placements")).unwrap();
+    } else {
+        h.step(app, &click("###toolbar-more")).unwrap();
+        h.step(app, &click("###more-find")).unwrap();
+    }
+    h.scene.find("win:viewport-placement-picker").expect("Find placements opens the picker");
+}
+
 #[test]
 fn the_frame_screens_render_with_one_shape() {
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -345,7 +358,7 @@ fn the_frame_screens_render_with_one_shape() {
         }
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         app.filter = "ramp".into();
-        h.step(&mut app, &Step::Click("###find-placements".into(), Button::Left)).unwrap();
+        find_placements(&mut h, &mut app);
         assert!(!labels(&h, "brush-ramp").is_empty(), "the picker lists the ramp under Block-out");
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         assert_eq!(app.blockout.selected.as_deref(), Some("ramp"));
@@ -382,7 +395,7 @@ fn the_frame_screens_render_with_one_shape() {
         }
         // The placement picker lists all three pieces under their bridge group.
         app.filter = "bridge".into();
-        h.step(&mut app, &Step::Click("###find-placements".into(), Button::Left)).unwrap();
+        find_placements(&mut h, &mut app);
         // A fold row's label is its title and key (`tree::Line::label`);
         // the count is the row's faint meta, not in the label.
         assert!(
@@ -416,7 +429,7 @@ fn the_frame_screens_render_with_one_shape() {
     app.filter = "blaster".into();
     h.frames(&mut app, 2).unwrap();
     assert!(rect(&h, "###outliner").is_none());
-    h.step(&mut app, &Step::Click("###find-placements".into(), Button::Left)).unwrap();
+    find_placements(&mut h, &mut app);
     shot(&mut h, &mut app, &dir, "2-placing-here-75");
     // The picker's own tree (the popup over the side panel's). Only
     // unnamed placements of one tag fold (frame.md, "Folds"; 4c720d44c7):
