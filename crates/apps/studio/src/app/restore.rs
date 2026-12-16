@@ -1018,23 +1018,38 @@ mod tests {
 
     #[test]
     fn a_continue_whose_level_does_not_land_brings_home_back() {
-        let data = tempfile::tempdir().unwrap();
-        let folder = data.path().join("maps");
-        std::fs::create_dir_all(&folder).unwrap();
-        write_session(data.path(), &json!({"source": folder.display().to_string(), "map": "nowhere"}));
-        let mut app = ordinary_start(data.path());
-        let plan = app.continue_session().unwrap();
-        assert!(plan.opens());
-        assert!(!app.home_front(), "Continue leaves Home");
-        app.wait_loads();
-        assert!(app.settle_continue());
-        assert!(app.home_front(), "the way back");
-        assert!(app.continue_failed().is_some());
-        assert!(app.continue_check().is_some(), "the session is still held");
-        let before = std::fs::read(data.path().join("studio").join(SESSION)).unwrap();
-        app.save_session_snapshot().unwrap();
-        assert_eq!(std::fs::read(data.path().join("studio").join(SESSION)).unwrap(), before, "and still on disk");
-        assert!(!app.settle_continue(), "settled once");
+        use crate::app::shell::{LinkPage, Page};
+
+        // Until a level lands, a restored page can be in front. With no
+        // saved page or open document, the pinned Home is already there.
+        for front in [LinkPage::Home, LinkPage::Imports] {
+            let data = tempfile::tempdir().unwrap();
+            let folder = data.path().join("maps");
+            std::fs::create_dir_all(&folder).unwrap();
+            let mut snapshot = json!({"source": folder.display().to_string(), "map": "nowhere"});
+            if front == LinkPage::Imports {
+                let mut saved = App::new();
+                saved.open_page("imports").unwrap();
+                snapshot["chain"] = saved.restore_snapshot()["chain"].clone();
+            }
+            write_session(data.path(), &snapshot);
+            let mut app = ordinary_start(data.path());
+            assert!(app.home_front());
+            let plan = app.continue_session().unwrap();
+            assert!(plan.opens());
+            assert_eq!(app.front_page(), Page::Link(front));
+            assert!(app.continue_failed().is_none());
+            app.wait_loads();
+            assert!(app.settle_continue());
+            assert!(app.home_front(), "the way back from {front:?}");
+            assert!(app.continue_failed().is_some());
+            assert!(app.continue_check().is_some(), "the session is still held");
+            let session = data.path().join("studio").join(SESSION);
+            let before = std::fs::read(&session).unwrap();
+            app.save_session_snapshot().unwrap();
+            assert_eq!(std::fs::read(&session).unwrap(), before, "and still on disk");
+            assert!(!app.settle_continue(), "settled once");
+        }
     }
 
     #[test]
