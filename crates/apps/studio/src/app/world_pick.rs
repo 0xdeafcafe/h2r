@@ -399,10 +399,12 @@ mod tests {
     fn world_camera_overscan_keeps_hover_in_pane_coordinates() {
         let mut w = WorldPicks::default();
         let now = Instant::now();
-        let rect = [0.125, 0.125, 0.875, 0.875];
+        let rect = crate::play::pane_size::crop([960., 600.], [1248, 780], 1.30);
         w.point(Some([0., 1.]));
         let (serial, params) = w.next_call_in(now, rect).unwrap();
-        assert_eq!(params, json!({"x": 0.125, "y": 0.875, "unit": "fraction"}));
+        assert!((params["x"].as_f64().unwrap() - 144. / 1248.).abs() < 1e-6);
+        assert!((params["y"].as_f64().unwrap() - 690. / 780.).abs() < 1e-6);
+        assert_eq!(params["unit"], "fraction");
         w.answered(serial, Ok(answer("cluster")));
         assert!(w.hover_at([0., 1.]).is_some());
         assert!(w.next_call_in(now, rect).is_none());

@@ -6,12 +6,15 @@ use std::time::{Duration, Instant};
 use agent_proto::picture::PictureCamera;
 use scenario_edit::geometry::{dot, sub};
 
-use crate::play::{camera::Pose, predict::DEPTH};
+use crate::play::camera::Pose;
 
 pub(crate) const MIN: f32 = 1.10;
-pub(crate) const MAX: f32 = 1.60;
+pub(crate) const MAX: f32 = 1.30;
 const COOLDOWN: Duration = Duration::from_secs(3);
-const QUIET: Duration = Duration::from_secs(3);
+const QUIET: Duration = Duration::from_secs(1);
+// Cover at most the next 100 ms of a turn. A slow renderer should
+// not keep buying more pixels for an ordinary pan.
+const HORIZON: f32 = 0.1;
 
 #[derive(Debug, Clone, Copy)]
 struct Move {
@@ -26,8 +29,7 @@ pub(crate) struct Margin {
     last: Option<Move>,
     frame: u64,
     latency: Option<f32>,
-    // Angular speed envelope in rad/s, including translation at the
-    // predictor's depth. A turn's reversal shouldn't trigger a resize.
+    // Smoothed turn rate in rad/s. Straight flight uses the base margin.
     speed: f32,
     changed: Option<Instant>,
     below: Option<Instant>,
@@ -41,7 +43,8 @@ fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 impl Margin {
     pub(crate) fn scale(&self) -> f32 {
-        MIN + self.steps as f32 * 0.1
+        // Add in tenths first: 1.1f32 + 0.2 rounds above 1.30.
+        (MIN * 10. + f32::from(self.steps)) / 10.
     }
 
     pub(crate) fn sent(&mut self, pose: Pose, now: Instant) {
@@ -68,8 +71,8 @@ impl Margin {
             && turn <= crate::play::predict::MAX_TURN
             && travel <= crate::play::predict::MAX_MOVE
         {
-            let rate = (turn + travel / DEPTH) / dt;
-            self.speed = (self.speed * (-dt / 1.5).exp()).max(rate.min(4.));
+            let rate = (turn / dt).min(4.);
+            self.speed += (rate - self.speed) * (1. - (-dt / HORIZON).exp());
         } else {
             self.speed = 0.;
         }
@@ -109,36 +112,32 @@ impl Margin {
         }
         let Some(last) = self.last else { return };
         let age = now.saturating_duration_since(last.at);
-        let speed = self.speed * (-age.as_secs_f32() / 1.5).exp();
-        let angle = speed * self.latency.unwrap_or(0.);
+        let speed = self.speed * (-age.as_secs_f32() / HORIZON).exp();
+        let angle = speed * self.latency.unwrap_or(0.).min(HORIZON);
         let need = required(half_y, aspect, angle);
-        self.adjust(need, age, now);
+        self.adjust(need, now);
     }
 
-    fn adjust(&mut self, need: f32, age: Duration, now: Instant) {
-        let scale = self.scale();
-        let low = need < scale - 0.12;
-        if !low {
+    fn adjust(&mut self, need: f32, now: Instant) {
+        let steps = ((need.clamp(MIN, MAX) * 10.).ceil() - MIN * 10.) as u8;
+        // Shrink once the next smaller size has covered a full second,
+        // including brief reversals. Grow only beyond the dead band.
+        if steps < self.steps {
+            if now.saturating_duration_since(*self.below.get_or_insert(now)) < QUIET {
+                return;
+            }
+        } else {
             self.below = None;
+            if need <= self.scale() + 0.04 {
+                return;
+            }
         }
-        let sustained =
-            low && now.saturating_duration_since(*self.below.get_or_insert(now)) >= QUIET;
         if self
             .changed
             .is_some_and(|t| now.saturating_duration_since(t) < COOLDOWN)
         {
             return;
         }
-        // Grow above a dead band. Shrink only after sustained lower
-        // demand, or return to the minimum after three seconds at rest.
-        let target = if age >= QUIET {
-            MIN
-        } else if need > scale + 0.04 || sustained {
-            need
-        } else {
-            return;
-        };
-        let steps = ((target * 10.).ceil() - MIN * 10.).clamp(0., 5.) as u8;
         if steps != self.steps {
             self.steps = steps;
             self.changed = Some(now);
@@ -152,7 +151,7 @@ impl Margin {
 fn required(half_y: f32, aspect: f32, angle: f32) -> f32 {
     let t = angle.min(1.).tan();
     let axis = |h: f32| (1. + t / h) / (1. - h * t).max(0.01);
-    axis(half_y).max(axis(half_y * aspect)).clamp(MIN, MAX)
+    axis(half_y).max(axis(half_y * aspect))
 }
 
 #[cfg(test)]
@@ -185,44 +184,78 @@ mod tests {
         let run = |latency: u64, rate: f32| {
             let start = Instant::now();
             let mut margin = Margin::default();
-            // The first pose is superseded. Only the second one is taken.
             margin.sent(pose(0.), start);
-            let sent = start + Duration::from_millis(50);
-            let moved = pose(rate * 0.05);
+            let sent = start + Duration::from_millis(200);
+            let moved = pose(rate * 0.2);
             margin.sent(moved, sent);
+            // The camera is still turning as the older pose arrives.
             let taken = sent + Duration::from_millis(latency);
+            let current = pose(rate * taken.duration_since(start).as_secs_f32());
+            margin.sent(current, taken);
             margin.observe(1, frame(moved), taken, 0.525, 1.57);
-            assert!(margin.pending.is_empty());
+            assert_eq!(margin.pending.len(), 1);
             assert!((margin.latency.unwrap() * 1000. - latency as f32).abs() < 0.1);
             margin.scale()
         };
         assert_eq!(run(30, 1.2), MIN);
-        assert!(run(140, 1.2) > run(140, 0.4));
-        assert!(run(140, 1.2) < run(240, 1.2));
-        assert_eq!(run(240, 1.2), MAX);
+        assert_eq!(run(100, 0.8), 1.20);
+        assert_eq!(run(100, 1.2), MAX);
+        assert_eq!(run(400, 0.4), MIN);
     }
 
     #[test]
-    fn world_camera_overscan_holds_through_reversals_and_shrinks_at_rest() {
+    fn world_camera_overscan_never_exceeds_130_percent() {
+        let start = Instant::now();
+        for need in [1., 1.1, 1.14, 1.2, 1.21, 1.3, 1.31, 1.6, f32::MAX] {
+            let mut margin = Margin::default();
+            margin.adjust(need, start);
+            assert!((1.10..=1.30).contains(&margin.scale()), "need {need}");
+            if need > 1.2 {
+                assert_eq!(margin.scale(), 1.30);
+            }
+        }
+    }
+
+    #[test]
+    fn world_camera_overscan_settles_during_steady_flight_and_slow_panning() {
         let start = Instant::now();
         let mut m = Margin::default();
-        let mut demand = |need, ms, age| {
-            m.adjust(
-                need,
-                Duration::from_millis(age),
-                start + Duration::from_millis(ms),
-            );
+        let moving = |i: u64| {
+            let t = i as f32 * 0.05;
+            let mut p = pose(2. * t.min(0.5) + 0.2 * t);
+            p.eye[0] = 12. * t;
+            p
+        };
+        for i in 0..=100 {
+            let now = start + Duration::from_millis(i * 50);
+            m.sent(moving(i), now);
+            if i > 4 {
+                m.observe(i, frame(moving(i - 4)), now, 0.525, 1.57);
+            }
+            if i == 10 {
+                assert_eq!(m.scale(), MAX);
+            }
+        }
+        assert_eq!(m.scale(), MIN);
+    }
+
+    #[test]
+    fn world_camera_overscan_holds_through_reversals_and_shrinks_one_step() {
+        let start = Instant::now();
+        let mut m = Margin::default();
+        let mut demand = |need, ms| {
+            m.adjust(need, start + Duration::from_millis(ms));
             m.scale()
         };
-        let large = demand(1.46, 0, 0);
-        assert!((large - 1.5).abs() < 1e-5);
-        assert_eq!(demand(1.6, 2500, 0), large);
-        assert_eq!(demand(1.53, 4000, 0), large);
-        assert_eq!(demand(1.1, 4200, 0), large);
-        assert_eq!(demand(1.46, 5400, 0), large);
-        assert_eq!(demand(1.2, 5500, 0), large);
-        assert_eq!(demand(1.2, 8400, 0), large);
-        assert!(demand(1.2, 8600, 0) < large);
-        assert_eq!(demand(1.2, 12000, 3300), MIN);
+        assert_eq!(demand(1.25, 0), MAX);
+        assert_eq!(demand(1.1, 500), MAX);
+        assert_eq!(demand(1.1, 2500), MAX);
+        assert_eq!(demand(1.25, 3000), MAX);
+        assert_eq!(demand(1.1, 3100), MAX);
+        assert_eq!(demand(1.25, 3800), MAX);
+        assert_eq!(demand(1.18, 4000), MAX);
+        assert_eq!(demand(1.18, 5000), 1.20);
+        assert_eq!(demand(1.1, 6000), 1.20);
+        assert_eq!(demand(1.1, 8000), MIN);
     }
 }

@@ -428,16 +428,20 @@ fn world_camera_overscan_supplies_real_pixels_during_turns_and_flight() {
     use crate::play::{pane_size, predict::{View, warp}};
     let frame = [1248, 780];
     let aspect = 1.6;
-    let rect = pane_size::crop([960., 600.], frame, 1.6);
+    let rect = pane_size::crop([960., 600.], frame, 1.30);
+    assert_eq!(pane_size::Drawn::cropped([960, 600], frame, rect).shown, [960, 600]);
     let at = |eye, yaw: f32| {
-        let half = (crate::camera::vertical_of(70.) * 0.5).tan() * 1.6;
+        let half = (crate::camera::vertical_of(70.) * 0.5).tan() * 1.30;
         View::new(eye, [yaw.cos(), yaw.sin(), 0.], [0., 0., 1.], 2. * half.atan()).unwrap()
     };
     let drawn = at([0.; 3], 0.);
-    // 170 ms at 200 points/s or at the default 12 wu/s flight speed.
-    let turn = 0.17 * 1.2;
-    for now in [at([0.; 3], turn), at([0.; 3], -turn), at([0., 2.04, 0.], 0.)] {
+    // 100 ms at 200 points/s or at the default 12 wu/s flight speed.
+    let turn = 0.10 * 1.2;
+    for now in [at([0.; 3], turn), at([0.; 3], -turn), at([0., 1.2, 0.], 0.)] {
         let grid = warp(&drawn, &now, aspect, rect).unwrap();
         assert!(grid.iter().all(|uv| uv.is_some_and(|p| p.into_iter().all(|x| (0.0..=1.0).contains(&x)))));
     }
+    // At 170 ms the outer edge is beyond even the widest crop.
+    let grid = warp(&drawn, &at([0.; 3], 0.17 * 1.2), aspect, rect).unwrap();
+    assert!(grid.iter().flatten().any(|uv| !(0.0..=1.0).contains(&uv[0])));
 }
