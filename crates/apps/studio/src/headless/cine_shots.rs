@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 /// A multiplayer map with no scenes: the first of these on the disc.
 const NO_SCENES: [&str; 3] = ["lockout", "midship", "ascension"];
 
-fn disc() -> Option<PathBuf> {
+pub(super) fn disc() -> Option<PathBuf> {
     let iso = std::env::var_os("H2_DISC")
         .map(PathBuf::from)
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"));
@@ -27,7 +27,7 @@ fn disc() -> Option<PathBuf> {
 
 /// The shared maps, the executable and `maps` copied into `dir`; `None` for a map the
 /// disc lacks.
-fn extract(iso: &Path, dir: &Path, maps: &[&str]) -> Vec<Option<PathBuf>> {
+pub(super) fn extract(iso: &Path, dir: &Path, maps: &[&str]) -> Vec<Option<PathBuf>> {
     let mut disc = xiso::Xiso::open(std::io::BufReader::new(std::fs::File::open(iso).unwrap())).unwrap();
     // The executable names the scripts' functions and types.
     for extra in ["maps/shared.map", "maps/single_player_shared.map", "default.xbe"] {
@@ -46,12 +46,12 @@ fn extract(iso: &Path, dir: &Path, maps: &[&str]) -> Vec<Option<PathBuf>> {
         .collect()
 }
 
-fn call(app: &mut App, method: &str, params: Value) -> Value {
+pub(super) fn call(app: &mut App, method: &str, params: Value) -> Value {
     crate::api::Api::new().call(app, method, params).unwrap_or_else(|e| panic!("{method}: {e:?}"))
 }
 
 /// `map` open on its Cinematics tab, its scenes listed.
-fn open(h: &mut Headless, dir: &Path, map: &Path) -> App {
+pub(super) fn open(h: &mut Headless, dir: &Path, map: &Path) -> App {
     let mut app = App::new();
     app.set_data_root(dir.join("data"));
     app.session.build_scenes = false;
@@ -74,7 +74,7 @@ fn open(h: &mut Headless, dir: &Path, map: &Path) -> App {
     app
 }
 
-fn scenes(app: &App) -> Vec<String> {
+pub(super) fn scenes(app: &App) -> Vec<String> {
     match &app.cinematics.rows {
         Some(Ok(rows)) => rows.iter().map(|r| r.name.clone()).collect(),
         other => panic!("the scenes did not list: {other:?}"),

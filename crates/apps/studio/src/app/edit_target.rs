@@ -1112,6 +1112,14 @@ impl App {
             None => self.edits.open.receipt.as_ref(),
         }
     }
+
+    /// The open map's last Save receipt, as a Save that wrote `r` leaves
+    /// it: the headless shots draw the receipt band from it.
+    #[cfg(test)]
+    pub(crate) fn set_save_receipt(&mut self, r: SaveReceipt) {
+        self.edits.open.rev = self.tags.for_rev;
+        self.edits.open.receipt = Some(r);
+    }
 }
 
 #[cfg(test)]

@@ -555,7 +555,9 @@ Two facts, kept apart everywhere:
   sent to a game is gone when that game exits unless it was saved.
 
 Bands under the head, each until it is answered or closed
-(`ui/tags/receipt.rs`):
+(`ui/tags/receipt.rs`; drawn in `headless/glyph_shots.rs`, with the
+inspector's shared-data ask, a checkpoint on the Changes tab and a sorted
+element table, as `glyph-*.png` in `<temp>/studio-frame-shots/`):
 
 | Band | Says | Offers |
 |---|---|---|

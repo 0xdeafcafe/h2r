@@ -632,6 +632,9 @@ mod imgui_clean;
 #[cfg(all(test, unix))]
 mod cine_shots;
 
+#[cfg(all(test, unix))]
+mod glyph_shots;
+
 /// Writes a captured frame to `$H2_STUDIO_SHOT_DIR` when it is set, as
 /// `<test>-<n>.png` (the thread's name, which is the test's under a test
 /// runner): a record of what each headless test drew, kept without
