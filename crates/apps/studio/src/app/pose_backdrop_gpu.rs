@@ -38,6 +38,10 @@ struct U {
     shadow_dir: vec4<f32>,
     // the projection's off-centre shift (dx, dy)
     shift: vec4<f32>,
+    // the soles' contacts on the floor: (x, y) of the first and the second
+    contact: vec4<f32>,
+    // their radius, each one's strength (0: none)
+    contact_k: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var colour: texture_2d<f32>;
@@ -72,7 +76,12 @@ fn backdrop(px: vec2<f32>) -> vec3<f32> {
             let across = dot(q, vec2<f32>(-u.shadow_dir.y, u.shadow_dir.x)) / max(u.shadow_at.w, 0.0001);
             let r = length(vec2<f32>(along, across));
             let s = u.kind.z * (1.0 - smoothstep(0.25, 1.0, r)) * (1.0 - sweep);
-            c = c * (1.0 - s);
+            // Under each sole, a tight dark contact.
+            let p = u.eye.xy + d.xy * t;
+            let rad = max(u.contact_k.x, 0.0001);
+            let k1 = u.contact_k.y * (1.0 - smoothstep(0.15, 1.0, length(p - u.contact.xy) / rad));
+            let k2 = u.contact_k.z * (1.0 - smoothstep(0.15, 1.0, length(p - u.contact.zw) / rad));
+            c = c * (1.0 - s) * (1.0 - k1) * (1.0 - k2);
         }
     }
     return c;
@@ -99,10 +108,12 @@ pub struct Scene {
     pub bounds: Option<([f32; 3], [f32; 3])>,
     /// Toward the key light.
     pub key: [f32; 3],
+    /// Where the soles meet the floor ([`soles`]), up to two.
+    pub soles: [Option<[f32; 3]>; 2],
 }
 
 /// The uniform block, as the shader reads it.
-fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]; 12] {
+fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]; 14] {
     let view = &scene.view;
     // The view's own basis and lens (`RenderCamera::ray`): the ray through
     // NDC (x, y) is forward + right (x + dx) / xs + up (y + dy) / ys.
@@ -123,6 +134,10 @@ fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]
     };
     let (shadow_at, shadow_dir, floor_z, strength) = contact_shadow(scene, background.sweep.shadow);
     let v3 = |v: [f32; 3], w: f32| [v[0], v[1], v[2], w];
+    // Each sole's contact: where, and how dark (darker than the soft
+    // patch, fading as the foot is held up).
+    let dark = (background.sweep.shadow * 1.5).min(0.9);
+    let sole = |i: usize| scene.soles[i].map_or([0.0; 3], |s| [s[0], s[1], dark * (1.0 - 0.7 * s[2].clamp(0.0, 1.0))]);
     [
         v3(view.position, 1.0),
         v3(f, 0.0),
@@ -136,7 +151,48 @@ fn uniforms(background: &Background, scene: &Scene, size: [u32; 2]) -> [[f32; 4]
         shadow_at,
         [shadow_dir[0], shadow_dir[1], 0.0, 0.0],
         [dx, dy, 0.0, 0.0],
+        [sole(0)[0], sole(0)[1], sole(1)[0], sole(1)[1]],
+        [contact_radius(scene), sole(0)[2], sole(1)[2], 0.0],
     ]
+}
+
+/// How wide a sole's contact is: a share of the character's height.
+fn contact_radius(scene: &Scene) -> f32 {
+    scene.bounds.map_or(0.05, |(lo, hi)| ((hi[2] - lo[2]) * 0.09).max(0.01))
+}
+
+/// Where the soles meet the floor: the posed nodes (`nodes`, model space)
+/// within a band over the lowest, gathered into spots a sole apart, the
+/// two lowest kept; each its middle (x, y) and how much it is held up
+/// in the band, 0 on the floor to 1 at its top (a foot lifted out of
+/// the band has no contact). The character's height (`bounds`) scales
+/// the band and the spots.
+pub fn soles(nodes: &[[f32; 3]], bounds: Option<([f32; 3], [f32; 3])>) -> [Option<[f32; 3]>; 2] {
+    let Some((lo, hi)) = bounds else { return [None, None] };
+    let height = (hi[2] - lo[2]).max(0.01);
+    let Some(lowest) = nodes.iter().map(|n| n[2]).min_by(f32::total_cmp) else { return [None, None] };
+    let band = height * 0.06;
+    let apart = height * 0.12;
+    let mut low: Vec<[f32; 3]> = nodes.iter().copied().filter(|n| n[2] <= lowest + band).collect();
+    low.sort_by(|a, b| a[2].total_cmp(&b[2]));
+    // Each spot: the sum of its nodes' x and y, their count, its lowest z.
+    let mut spots: Vec<([f32; 2], f32, f32)> = Vec::new();
+    for n in low {
+        let near = spots.iter_mut().find(|(sum, count, _)| {
+            let (x, y) = (sum[0] / *count, sum[1] / *count);
+            ((n[0] - x).powi(2) + (n[1] - y).powi(2)).sqrt() < apart
+        });
+        match near {
+            Some((sum, count, _)) => {
+                sum[0] += n[0];
+                sum[1] += n[1];
+                *count += 1.0;
+            }
+            None => spots.push(([n[0], n[1]], 1.0, n[2])),
+        }
+    }
+    let spot = |i: usize| spots.get(i).map(|(sum, count, z)| [sum[0] / count, sum[1] / count, (z - lowest) / band]);
+    [spot(0), spot(1)]
 }
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -258,7 +314,7 @@ mod tests {
 
     fn scene(key: [f32; 3]) -> Scene {
         let view = scenario_edit::native_view::render_camera(&scenario_edit::geometry::Camera::default(), [640, 480]);
-        Scene { view, bounds: Some(([-0.2, -0.2, 0.0], [0.2, 0.2, 0.7])), key }
+        Scene { view, bounds: Some(([-0.2, -0.2, 0.0], [0.2, 0.2, 0.7])), key, soles: [None, None] }
     }
 
     #[test]
@@ -275,6 +331,21 @@ mod tests {
         assert!(s < 0.6 && s > 0.3, "{s}");
         // A key below the floor casts none.
         assert_eq!(contact_shadow(&scene([0.0, 0.6, -0.8]), 0.6).3, 0.0);
+    }
+
+    #[test]
+    fn the_soles_are_the_two_lowest_spots_and_a_lifted_foot_has_none() {
+        let bounds = Some(([-0.2, -0.2, 0.0], [0.2, 0.2, 0.7]));
+        // Two feet (ankle and toe each), a knee and a head.
+        let stand = [[0.0, 0.1, 0.08], [0.05, 0.1, 0.06], [0.0, -0.1, 0.08], [0.05, -0.1, 0.06], [0.0, 0.1, 0.3], [0.0, 0.0, 0.65]];
+        let [a, b] = soles(&stand, bounds);
+        let (a, b) = (a.expect("a sole"), b.expect("two soles"));
+        assert!((a[0] - 0.025).abs() < 1e-5 && (a[1].abs() - 0.1).abs() < 1e-5, "{a:?}");
+        assert!((b[1] + a[1]).abs() < 1e-5, "one sole each side: {a:?} {b:?}");
+        // The right foot lifted: one contact.
+        let lifted = [[0.0, 0.1, 0.08], [0.05, 0.1, 0.06], [0.0, -0.1, 0.25], [0.05, -0.1, 0.23], [0.0, 0.0, 0.65]];
+        assert_eq!(soles(&lifted, bounds)[1], None);
+        assert_eq!(soles(&[], bounds), [None, None]);
     }
 
     #[test]

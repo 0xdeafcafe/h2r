@@ -14,7 +14,7 @@ pub(super) fn background_card(ui: &Ui, app: &mut App, st: &PoseUi) {
     let changed = app.pose.background != Default::default() || app.pose.sky.is_some();
     let acts = [controls::drawer::Act::button("Reset", "pose-background-reset", ButtonKind::Ghost)
         .off((!changed).then_some("The background is the stage's own"))
-        .tip("Back to the studio sweep as it comes")];
+        .tip("Back to the default studio background and shadow")];
     let head = controls::CardHead::new("Background").acts(&acts);
     if controls::card(ui, "##pose-background-card", head, || body(ui, app, st)).is_some() {
         app.pose.background = Default::default();
@@ -34,45 +34,57 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
     match b.kind {
         Kind::Studio => {
             let column = controls::field_column(ui, &[("Floor", ""), ("Shadow", ""), ("Backdrop", "")]);
+            // With the floor off its swatch and the shadow stay, dimmed, so
+            // the rows below hold their place.
+            const NO_FLOOR: &str = "The floor is off: Show floor brings it back";
+            let no_floor = !b.sweep.floor_shown;
             controls::field_row(ui, "Floor", "", column, |_| {
-                controls::swatch(ui, "pose-background-floor", &mut b.sweep.floor, "The floor's colour: click to pick");
+                {
+                    let _off = theme::off_if(ui, no_floor, NO_FLOOR);
+                    controls::swatch(ui, "pose-background-floor", &mut b.sweep.floor, "The floor's colour: click to pick");
+                }
                 ui.same_line_with_spacing(0.0, 10.0);
-                controls::toggle(ui, "Shown", "pose-background-floor-shown", &mut b.sweep.floor_shown);
+                controls::toggle(ui, "Show floor", "pose-background-floor-shown", &mut b.sweep.floor_shown);
                 ui.set_item_tooltip("Off, the backdrop's colour alone: no floor and no shadow");
             });
-            if b.sweep.floor_shown {
-                controls::field_row(ui, "Shadow", "", column, |w| {
-                    let bar = ValueBar { label: "Strength", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
-                    controls::value_bar(ui, "pose-background-shadow", &mut b.sweep.shadow, w, bar);
-                    ui.set_item_tooltip("How dark the contact shadow under the feet is (0 is none); it falls away from the key light");
-                });
-            }
+            controls::field_row(ui, "Shadow", "", column, |w| {
+                let _off = theme::off_if(ui, no_floor, NO_FLOOR);
+                let bar = ValueBar { label: "Strength", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
+                controls::value_bar(ui, "pose-background-shadow", &mut b.sweep.shadow, w, bar);
+                ui.set_item_tooltip("How dark the contact shadow under the feet is (0 is none): dark under each sole, a soft patch falling away from the key light");
+            });
             controls::field_row(ui, "Backdrop", "", column, |_| {
                 controls::swatch(ui, "pose-background-wall", &mut b.sweep.wall, "The backdrop's colour, where the floor curves up behind: click to pick");
             });
         }
         Kind::Colour => {
-            let column = controls::field_column(ui, &[("Colour", "")]);
-            controls::field_row(ui, "Colour", "", column, |w| {
-                // The swatch, a wider gap, then the chips, wrapping under
-                // the swatch when the column is narrow.
-                let left = ui.cursor_screen_pos()[0];
+            let column = controls::field_column(ui, &[("Presets", ""), ("Custom", "")]);
+            controls::field_row(ui, "Presets", "", column, |w| {
+                // The chips as one group: on one line while they fit, the
+                // whole group wrapping together when they do not.
                 let h = theme::control_h();
-                controls::swatch(ui, "pose-background-colour", &mut b.colour, "The colour: click to pick");
-                let mut used = h;
+                let left = ui.cursor_screen_pos()[0];
+                let mut used = 0.0;
                 for (i, (name, label, colour)) in CHIPS.into_iter().enumerate() {
-                    let gap = if i == 0 { 12.0 } else { 4.0 };
-                    if used + gap + h <= w {
-                        ui.same_line_with_spacing(0.0, gap);
-                        used += gap + h;
-                    } else {
-                        ui.set_cursor_screen_pos([left, ui.cursor_screen_pos()[1]]);
-                        used = h;
+                    if i > 0 {
+                        if used + 4.0 + h <= w {
+                            ui.same_line_with_spacing(0.0, 4.0);
+                        } else {
+                            ui.set_cursor_screen_pos([left, ui.cursor_screen_pos()[1]]);
+                            used = 0.0;
+                        }
                     }
+                    used += if i > 0 { 4.0 + h } else { h };
                     if controls::colour_chip(ui, &format!("pose-background-chip-{name}"), colour, b.colour == colour, label) {
                         b.colour = colour;
                     }
                 }
+            });
+            controls::field_row(ui, "Custom", "", column, |_| {
+                controls::swatch(ui, "pose-background-colour", &mut b.colour, "Any colour: click to pick");
+                ui.same_line_with_spacing(0.0, 8.0);
+                let custom = b.chip().is_none();
+                controls::readout(ui, if custom { "In use" } else { "Pick any colour" }, Some(if custom { theme::TEXT } else { theme::DIM }));
             });
         }
         Kind::Sky => {
@@ -91,7 +103,7 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
             }
         }
         Kind::Transparent => {
-            controls::note(ui, "Shown as a checker. Renders keep the background see-through.", None);
+            controls::note(ui, "The checker shows transparency; renders leave it out.", None);
         }
     }
     let b = b.clamped();

@@ -50,54 +50,67 @@ fn inner_edge([x, y]: [f32; 2], size: [f32; 2], side: Side) {
 
 /// A column `size` at the cursor: the sidebar surface, its body [`EDGE`]
 /// in and scrolling on its own, the hairline on its inner edge (outside
-/// the column's own window, which would paint over it).
+/// the column's own window, which would paint over it). While its body
+/// is taller than the column, the foot keeps a [`CUE_H`] gutter of its
+/// own under the body ([`more_below`]), so the cue covers no control.
 pub fn column(ui: &Ui, id: &str, size: [f32; 2], side: Side, body: impl FnOnce()) {
     let at = ui.cursor_screen_pos();
     let inner = [size[0] - 1.0, size[1]];
     if side == Side::Right {
         ui.set_cursor_screen_pos([at[0] + 1.0, at[1]]);
     }
+    // Whether the body overflowed last frame: the gutter is kept while it
+    // does, so the body's height does not change from one frame to the next.
+    let gutter = OVERFLOWS.with(|o| o.borrow().contains(id)) && inner[1] > CUE_H * 3.0;
+    let body_h = if gutter { inner[1] - CUE_H } else { inner[1] };
+    let left = ui.cursor_screen_pos()[0];
+    let mut more = false;
     {
         let _bg = ui.push_style_color(StyleColor::ChildBg, theme::SIDEBAR);
         let _pad = ui.push_style_var(StyleVar::WindowPadding([EDGE, EDGE]));
-        ui.child_window(id).size(inner).child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING).build(ui, || {
+        ui.child_window(id).size([inner[0], body_h]).child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING).build(ui, || {
             body();
-            more_below(ui);
+            let overflows = ui.scroll_max_y() > 1.0;
+            more = ui.scroll_max_y() - ui.scroll_y() > 1.0;
+            OVERFLOWS.with(|o| {
+                let mut o = o.borrow_mut();
+                if overflows {
+                    o.insert(id.to_owned());
+                } else {
+                    o.remove(id);
+                }
+            });
         });
+    }
+    if gutter {
+        let top = [left, at[1] + body_h];
+        ui.set_cursor_screen_pos(top);
+        ui.dummy([inner[0], CUE_H]);
+        more_below(top, [inner[0], CUE_H], more);
     }
     inner_edge(at, size, side);
 }
 
-/// How tall the fade at a column's foot is.
+thread_local! {
+    /// The columns whose body was taller than the column last frame, by id.
+    static OVERFLOWS: RefCell<std::collections::HashSet<String>> = RefCell::new(std::collections::HashSet::new());
+}
+
+/// How tall the gutter at a scrolling column's foot is.
 const CUE_H: f32 = 28.0;
 
-/// While more of the column is below its foot: a fade from clear to the
-/// sidebar over its last [`CUE_H`] points and a chevron pointing down. It
-/// is drawn over the column's cards (their bodies are windows of their
-/// own, drawn over the column's list) on the foreground, clipped to the
-/// column, and adds nothing to the column's layout: an item there would
-/// make the column taller than what it holds, and the cue keep itself.
-/// None while a popup is open, which the foreground would draw over.
-fn more_below(ui: &Ui) {
-    if ui.scroll_max_y() - ui.scroll_y() <= 1.0 {
-        return;
+/// A scrolling column's foot: a gutter `size` at `at` in the sidebar's
+/// surface, a hairline across its top, and while `more` of the column is
+/// below a chevron pointing down. Its own strip, under the body, so the
+/// cue covers no control.
+fn more_below([x, y]: [f32; 2], [w, h]: [f32; 2], more: bool) {
+    let dl = theme::paint();
+    dl.add_rect([x, y], [x + w, y + h], theme::SIDEBAR).filled(true).build();
+    dl.add_line([x, y + 0.5], [x + w, y + 0.5], theme::LINE).build();
+    if more {
+        let [cx, cy] = [(x + w * 0.5).round(), (y + h * 0.5).round()];
+        dl.add_polyline(vec![[cx - 4.0, cy - 2.0], [cx, cy + 2.0], [cx + 4.0, cy - 2.0]], theme::DIM).thickness(1.5).build();
     }
-    // SAFETY: a query of the current context's popup stack, on the UI thread.
-    let popup = unsafe { dear_imgui_rs::sys::igIsPopupOpen_Str(c"".as_ptr(), dear_imgui_rs::sys::ImGuiPopupFlags_AnyPopup as _) };
-    if popup {
-        return;
-    }
-    let [x, y] = ui.window_pos();
-    let [full, h] = ui.window_size();
-    // Clear of the scrollbar, which shows where the column is.
-    let w = (full - ui.clone_style().scrollbar_size()).max(1.0);
-    let top = y + h - CUE_H;
-    let clear = theme::faded(theme::SIDEBAR, 0.0);
-    let dl = ui.get_foreground_draw_list();
-    let _clip = dl.push_clip_rect([x, y], [x + w, y + h], false);
-    dl.add_rect_filled_multicolor([x, top], [x + w, y + h], clear, clear, theme::SIDEBAR, theme::SIDEBAR);
-    let [cx, cy] = [(x + w * 0.5).round(), top + CUE_H - 14.0];
-    dl.add_polyline(vec![[cx - 4.0, cy - 2.0], [cx, cy + 2.0], [cx + 4.0, cy - 2.0]], theme::DIM).thickness(1.5).build();
 }
 
 /// A folded column: a [`RAIL`] wide strip `h` tall at the cursor, the

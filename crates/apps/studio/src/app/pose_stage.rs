@@ -726,7 +726,8 @@ pub(crate) fn stage_view(camera: &Camera, size: [u32; 2]) -> frame_types::Render
 /// What the backdrop pass needs of a picture of `model` at `camera` lit by
 /// `light`: the frame's view, the posed bounds and the key's way.
 pub(crate) fn backdrop_scene(camera: &Camera, size: [u32; 2], model: &PoseModel, light: &Rig) -> Scene {
-    Scene { view: stage_view(camera, size), bounds: model.bounds, key: light.main_toward(camera) }
+    let nodes: Vec<[f32; 3]> = model.nodes.iter().map(|n| n.position).collect();
+    Scene { view: stage_view(camera, size), bounds: model.bounds, key: light.main_toward(camera), soles: backdrop::soles(&nodes, model.bounds) }
 }
 
 /// What the character's load reads of `app`, taken on the UI thread (the

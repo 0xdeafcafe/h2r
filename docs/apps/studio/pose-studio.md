@@ -259,10 +259,10 @@ its settings while another is shown.
 | Control | Does |
 |---|---|
 | Kind switch | Studio, Colour, Sky, Transparent (a menu when the column is too narrow for the tabs) |
-| **Floor** | the floor's swatch and the **Shown** switch: off, the backdrop's colour alone, no floor and no shadow |
+| **Floor** | the floor's swatch and the **Show floor** switch: off, the backdrop's colour alone, no floor and no shadow; the swatch and **Shadow** stay, dimmed, so the rows hold their place |
 | **Shadow** | the contact shadow's strength, 0 to 1 (0.6) |
 | **Backdrop** | the backdrop's swatch, where the floor curves up behind |
-| **Colour** | the swatch and the chips, wrapping under the swatch in a narrow column; the chosen chip wears the accent's ring |
+| **Presets**, **Custom** (Colour) | the chips, the chosen one in the accent's ring, wrapping as one group in a narrow column; under them the custom swatch, its colour picker, **In use** beside it when the colour is no chip |
 | **Sky** | the map whose sky shows (the character's own until one is picked) and **Change...**: the map picker, a search over the source's maps by group (Campaign, Multiplayer, Other; the shared resource maps left out), each named by its map. A line under it says the sky is loading, or why it did not load |
 | **Reset** (the head) | back to the studio sweep as it comes, and the character's own sky |
 
@@ -284,14 +284,16 @@ antialiasing) stays over it.
 
 The sweep is drawn per pixel from the frame's camera ray: floor where the
 ray points down, backdrop a little above the eye's level, a smooth turn
-between. The contact shadow is an ellipse where the ray meets the floor
-plane at the character's lowest point (`pose_backdrop_gpu::contact_shadow`):
+between. The contact shadow is drawn where the ray meets the floor plane
+at the character's lowest point, in two parts: a soft patch
+(`pose_backdrop_gpu::contact_shadow`) and a dark contact under each sole
+(`pose_backdrop_gpu::soles`).
 
-| | |
-|---|---|
-| Size | the character's footprint across, longer along the key's travel |
-| Place | pushed away from the key by half the character's height times the key's slope, at most its height |
-| Strength | **Shadow** times 0.55 to 1, fainter as the key falls toward the horizon; none from a key below the floor |
+| | Soft patch | Sole contact |
+|---|---|---|
+| Size | the character's footprint across, longer along the key's travel | a circle, its radius 0.09 of the character's height |
+| Place | pushed away from the key by half the character's height times the key's slope, at most its height | under each of the two lowest spots of posed nodes within 0.06 of the height over the lowest, spots 0.12 of the height apart |
+| Strength | **Shadow** times 0.55 to 1, fainter as the key falls toward the horizon; none from a key below the floor | **Shadow** times 1.5, at most 0.9, fading to 0.3 of that as the foot is held up in the band; none for a foot lifted out of it |
 
 It is a contact shadow, not the character's silhouette.
 

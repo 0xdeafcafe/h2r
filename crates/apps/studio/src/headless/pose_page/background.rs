@@ -5,7 +5,8 @@
 //! `chief-bg-sky-coagulation.png`), `pose.background` and `pose.skies`
 //! setting and answering, and the Look tab's Background card on the page
 //! at 1440 and 1100 wide for Studio, Colour and Sky, and at 1440 for
-//! Transparent: `pose-look-background-<kind>-<width>.png`, with the map
+//! Transparent (and the Studio with its floor off, `-no-floor`):
+//! `pose-look-background-<kind>-<width>.png`, with the map
 //! picker `pose-look-background-skies-1440.png`. Every picture is written
 //! before any check, so a failing run still leaves them all.
 use super::*;
@@ -49,20 +50,24 @@ fn disc_pose_backgrounds_behind_master_chief() {
     // The card on the page, each kind at its widths.
     drop(h);
     let mut cards = Vec::new();
-    for (kind, size) in [
-        (Kind::Studio, [1440.0, 900.0]),
-        (Kind::Studio, [1100.0, 760.0]),
-        (Kind::Colour, [1440.0, 900.0]),
-        (Kind::Colour, [1100.0, 760.0]),
-        (Kind::Transparent, [1440.0, 900.0]),
-        (Kind::Sky, [1440.0, 900.0]),
-        (Kind::Sky, [1100.0, 760.0]),
+    // The floor-off Studio (its swatch and Shadow dimmed in place) too.
+    for (kind, size, floor) in [
+        (Kind::Studio, [1440.0, 900.0], true),
+        (Kind::Studio, [1100.0, 760.0], true),
+        (Kind::Studio, [1440.0, 900.0], false),
+        (Kind::Studio, [1100.0, 760.0], false),
+        (Kind::Colour, [1440.0, 900.0], true),
+        (Kind::Colour, [1100.0, 760.0], true),
+        (Kind::Transparent, [1440.0, 900.0], true),
+        (Kind::Sky, [1440.0, 900.0], true),
+        (Kind::Sky, [1100.0, 760.0], true),
     ] {
         let Some(mut h) = super::super::gate::renderer(size, 1.0) else {
             return;
         };
         app.pose.panels.right = RightTab::Look;
         app.pose.background.kind = kind;
+        app.pose.background.sweep.floor_shown = floor;
         // The new window's stage loads Chief again.
         app.pose.shown = Default::default();
         until_game(&mut h, app, "the card's shot");
@@ -75,7 +80,7 @@ fn disc_pose_backgrounds_behind_master_chief() {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         h.frames(app, 4).unwrap();
-        let name = format!("pose-look-background-{}-{}", kind.name(), size[0] as u32);
+        let name = format!("pose-look-background-{}{}-{}", kind.name(), if floor { "" } else { "-no-floor" }, size[0] as u32);
         shot(&mut h, app, &name);
         if kind == Kind::Sky && size[0] > 1400.0 {
             // The map picker over the page.
