@@ -34,7 +34,7 @@ use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, hierarchy, 
 use crate::app::interact::{ClipAction, PasteTo, Payload, Source, Target, doc_drop_check};
 use crate::app::tag_structure::{self as structure, Op};
 use crate::app::shortcuts::{self, Command as K};
-use crate::app::{Action, BlockOp, NavAction, TagAction};
+use crate::app::{Action, BlockOp, TagAction};
 use crate::theme::{self, icon};
 use crate::ui::controls::sheet;
 use crate::ui::interact::{self as pick, Pick};
@@ -872,7 +872,7 @@ impl Cx<'_, '_> {
     }
 
     /// The menu of element `i` of an open list: a chip's right-click and
-    /// the line's **More**. Insert before and after, Duplicate; Copy, Cut
+    /// the line's **More**. Open alone; Insert before and after, Duplicate; Copy, Cut
     /// and Delete of the element, or of the picked chunk when it is one of
     /// it; Paste before, after and over; the four moves; then the list's
     /// own commands and the element's bytes.
@@ -903,8 +903,10 @@ impl Cx<'_, '_> {
             (if danger { entry.danger() } else { entry }).show(ui)
         };
 
-        if item("Add at end", icon::PLUS, "", false, b.add) {
-            self.bar_op(r, child, n, i, BlockOp::Add);
+        // The popup scrolls when the list is low on the page. Keep the
+        // drill-down in view even with the World beside a stacked form.
+        if self.st.open_alone && item("Open alone", icon::MAXIMIZE, "", false, None) {
+            self.open_alone(element(i));
         }
         if item("Insert before", icon::PLUS, "", false, b.insert) {
             self.bar_op(r, child, n, i, BlockOp::Insert(i));
@@ -971,6 +973,9 @@ impl Cx<'_, '_> {
         if item("Delete all##clear", icon::TRASH, "", true, b.delete_all) {
             self.bar_op(r, child, n, i, BlockOp::Clear);
         }
+        if item("Add at end", icon::PLUS, "", false, b.add) {
+            self.bar_op(r, child, n, i, BlockOp::Add);
+        }
         if child.fields.iter().any(|field| {
             matches!(
                 field.kind,
@@ -986,13 +991,6 @@ impl Cx<'_, '_> {
         ui.separator();
         if item("Show bytes", icon::BINARY, "", false, None) {
             self.show_bytes(list, child, i);
-        }
-        if self.st.open_alone && item("Open alone", icon::MAXIMIZE, "", false, None) {
-            self.actions.push(Action::Navigate(NavAction::Go {
-                tag,
-                path: None,
-                element: Some(format!("{}{}[{i}]", self.prefix, r.field.name)),
-            }));
         }
     }
 
