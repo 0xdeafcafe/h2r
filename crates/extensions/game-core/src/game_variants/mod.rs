@@ -80,6 +80,13 @@ pub fn install(registry: &mut hooks::Registry, boot: Boot) -> anyhow::Result<boo
     }
     // The Live map variants are fetched into the same data root.
     crate::map_variants_live::install(&boot.data_root, boot.live.as_ref());
+    // Halo 2 signs in to Live from the main menu and signs out before it
+    // loads the menu again, so the refresh at the variant list's load
+    // never finds a player: each player sign-in refreshes too, and the
+    // next load lists what it fetched.
+    if let Some(h) = &boot.live {
+        h.on_sign_in(Arc::new(on_sign_in));
+    }
     // A host with no data root (the browser) keeps the store in memory and
     // has no saves to port.
     if boot.data_root.as_os_str().is_empty() {
@@ -111,6 +118,15 @@ pub fn install(registry: &mut hooks::Registry, boot: Boot) -> anyhow::Result<boo
     registry
         .add(&StartHook)
         .map_err(|e| anyhow::anyhow!("{FEATURE}: {e}"))
+}
+
+/// What a player's Live sign-in starts ([`live_hle::Hle::on_sign_in`]):
+/// the game types' refresh and the map variants', each on a thread of its
+/// own, so the store holds them for the variant list's next load.
+pub fn on_sign_in() {
+    logging::info!(target: "game_variants", "signed in to Live: fetching the player's game types and map variants");
+    refresh_live();
+    crate::map_variants_live::refresh_live();
 }
 
 /// Asks Live for the signed-in player's game types and the presets of each

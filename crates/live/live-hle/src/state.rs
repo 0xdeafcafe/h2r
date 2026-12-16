@@ -137,6 +137,9 @@ pub(crate) struct State {
     qos: BTreeSet<u32>,
     logon: Option<u32>,
     pub(crate) logon_map_check: Option<crate::LogonMapCheck>,
+    /// A player logon completed since [`State::take_signed_in`] last
+    /// looked: the HLE runs its sign-in hooks once the state is let go.
+    signed_in: bool,
     services: BTreeSet<u32>,
     service: Option<Service>,
     menu: crate::ui::Menu,
@@ -207,6 +210,7 @@ impl State {
             qos: BTreeSet::new(),
             logon: None,
             logon_map_check: None,
+            signed_in: false,
             services: BTreeSet::new(),
             service,
             menu: crate::ui::Menu::default(),
@@ -466,6 +470,10 @@ impl State {
     fn machine(&self) -> bool {
         self.service.as_ref().is_some_and(|service| service.machine)
     }
+    /// Whether a player logon completed since the last look, and forget it.
+    pub(crate) fn take_signed_in(&mut self) -> bool {
+        std::mem::take(&mut self.signed_in)
+    }
 
     pub(crate) fn logon_blocks_editor_map(&self) -> bool {
         let Some(handle) = self.logon else { return false };
@@ -563,6 +571,9 @@ impl State {
             status = match reply {
                 Ok(Reply::Logon) => {
                     self.publish_users(m, &users)?;
+                    if !self.machine() {
+                        self.signed_in = true;
+                    }
                     // The playlist screens filter by them (docs/live/bots/bots.md
                     // §8.3): ask now, so the first list already has them.
                     if !self.machine()

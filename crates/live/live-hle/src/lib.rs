@@ -297,7 +297,14 @@ pub struct Hle {
     /// Asked before the title registers a co-op session's key, which is
     /// the retail join ([`Hle::set_join_gate`]).
     join_gate: Mutex<Option<JoinGate>>,
+    /// Run each time a player logon completes ([`Hle::on_sign_in`]).
+    sign_in_hooks: Mutex<Vec<SignInHook>>,
 }
+/// Run when a player's logon to the Live server completes, after the
+/// HLE lets go of its state and of guest memory: it may call any [`Hle`]
+/// read. It runs on the game thread, so it should hand long work to a
+/// thread of its own.
+pub type SignInHook = Arc<dyn Fn() + Send + Sync>;
 /// Decides whether this console may join the co-op session `session` (hex
 /// id) whose host advertised the campaign level: `Err` refuses the join
 /// before the title's lobby admits this console. It runs with guest
@@ -344,6 +351,24 @@ impl Hle {
     /// read, or that is not co-op, is not asked about.
     pub fn set_join_gate(&self, gate: Option<JoinGate>) {
         *self.join_gate.lock().unwrap_or_else(|e| e.into_inner()) = gate;
+    }
+
+    /// Runs `hook` each time a player's logon to the Live server
+    /// completes (`XOnlineLogon`'s task answers connected; a machine logon
+    /// is not a player's): the moment the reads that need a signed-in
+    /// player (`my_game_types`, `my_map_variants`) can answer. Halo 2
+    /// signs in from the main menu and signs out before it loads the menu
+    /// again, so a read made at a menu load never finds a player.
+    pub fn on_sign_in(&self, hook: SignInHook) {
+        self.sign_in_hooks.lock().unwrap_or_else(|e| e.into_inner()).push(hook);
+    }
+
+    /// Runs the sign-in hooks; the state and guest memory are not held.
+    fn signed_in(&self) {
+        let hooks = self.sign_in_hooks.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        for hook in hooks {
+            hook();
+        }
     }
 
     /// The refusal of joining the session `kid`, when a gate is set and
@@ -471,6 +496,7 @@ impl Hle {
             tape: std::sync::OnceLock::new(),
             asks: Asks::default(),
             join_gate: Mutex::new(None),
+            sign_in_hooks: Mutex::new(Vec::new()),
         }))
     }
     /// Once a frame, from a host whose Live worker has no thread of its
@@ -1663,7 +1689,7 @@ fn perform(
     let guest_now = (e.operation == Operation::AcceptedInvite)
         .then(|| ctx.runtime().guest_time())
         .flatten();
-    let (result, cleanup, captured) = {
+    let (result, cleanup, captured, signed_in) = {
         let mut m = ctx.memory();
         let mut state = hle.state.lock().unwrap_or_else(|e| e.into_inner());
         state.set_guest_now(guest_now);
@@ -1684,9 +1710,13 @@ fn perform(
         } else {
             None
         };
-        (result, cleanup, captured)
+        let signed_in = state.take_signed_in();
+        (result, cleanup, captured, signed_in)
     };
     drop(cleanup); // Socket wakeups and QoS responder join run without locks.
+    if signed_in {
+        hle.signed_in();
+    }
     let outputs = captured.map(|c| Outputs {
         zeroed: c
             .zeroed
