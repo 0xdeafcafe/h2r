@@ -2545,7 +2545,7 @@ fn every_method_in_methods_has_a_test() {
             // a missing source) and a store level's tags (`sandbox_preview.rs`'s
             // tests refuse uninstalled content).
             (None, Err(e))
-                if matches!(d.name, "campaign-evolved.content.import" | "sandbox.preview")
+                if matches!(d.name, "campaign-evolved.content.import" | "sandbox.preview" | m::MAP_COMPOSE)
                     && e.code == code::REFUSED => {}
             (None, Err(e)) => failures.push(format!("{} {params}: {e}", d.name)),
             (None, Ok(v)) => {

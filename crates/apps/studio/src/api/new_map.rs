@@ -30,6 +30,13 @@ impl Provider for NewMap {
                 r#"{}"#,
             ),
             def(
+                m::MAP_COMPOSE,
+                "Build a named Custom Map from an imported store level. Apply scenario edits before resolving references so placements can bring in other installed tags. Saves a new local package and its recipe, never replaces an existing map. With check only, build without saving",
+                r#"{"name":"string","level":"string (qualified store level)","sandbox?":"string (default native)","description?":"string","scenario":{"block?":"[block edit]","set?":"[field edit]"},"check?":"boolean"}"#,
+                r#"{"name":"string","level":"string","sandbox":"string","tags":"integer","bytes":"integer","map_id":"string","dir":"string|null"}"#,
+                r#"{"name":"Valley","level":"halo1/a30","scenario":{"set":[{"path":"scenery[0].placement.scale","value":1}]},"check":true}"#,
+            ),
+            def(
                 m::MAP_FORK,
                 "Author a distinct Custom Maps project over an open source's retail map. Explicit package item indices transfer their map scope to the fork. Build with project.build using the returned project selector",
                 r#"{"base":"string (retail map name)","name":"string (new map title)","package?":"string (local package, defaults to edit target)","items?":"[integer] (replace these items' scopes with the new map)"}"#,
@@ -49,6 +56,7 @@ impl Provider for NewMap {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         match method {
             m::MAP_NEW => Some(new_map(app, &P(params))),
+            m::MAP_COMPOSE => Some(compose(app, params)),
             m::MAP_FORK => Some(fork_map(app, &P(params))),
             m::MAPS_CUSTOM => Some(Ok(custom_maps(&app.data_root()))),
             m::MAP_TEMPLATES => Some(templates()),
@@ -123,6 +131,66 @@ fn next_steps(name: &str) -> Vec<String> {
         "playtest.static {\"wait\":true}: every game type's readiness, and the problems to fix".into(),
         "view.snapshot / shell.capture: see it".into(),
     ]
+}
+
+fn compose(app: &mut App, params: &Value) -> Reply {
+    use workspace::{edits, level_sandbox as levels};
+
+    let p = P(params);
+    let title = p.str("name")?.trim();
+    let name = starter_map::template::map_name(title)
+        .map_err(|why| err(code::INVALID_PARAMS, why.to_string()))?;
+    let maps = app.session.maps_dir();
+    let dir = maps.join(&name);
+    super::docs::outside_git(&dir)?;
+    if dir.exists() || app.maps().iter().any(|map| map.eq_ignore_ascii_case(&name)) {
+        return Err(err(code::REFUSED, format!("map {name:?} already exists")));
+    }
+    let store = app.tags_root();
+    let level = levels::level_ref(&store, p.str("level")?).map_err(|why| err(code::REFUSED, why))?;
+    if level.game.is_none() {
+        return Err(err(code::REFUSED, "use map.fork for a disc map"));
+    }
+    let mut entry = params["scenario"].clone();
+    let Some(fields) = entry.as_object_mut() else {
+        return Err(err(code::INVALID_PARAMS, "scenario must contain block or set edits"));
+    };
+    if fields.keys().any(|k| !matches!(k.as_str(), "block" | "set")) {
+        return Err(err(code::INVALID_PARAMS, "only block and set are allowed in scenario"));
+    }
+    fields.insert("tag".into(), json!(edits::key_text(&level.scenario)));
+    let file = edits::EditFile::parse(
+        "scenario", edits::Origin::Local, Default::default(), json!([entry]).to_string(),
+    ).map_err(|errors| err(code::INVALID_PARAMS, edits::problems_text(&errors)))?;
+    let set = crate::app::assets::read_set(&app.data_root()).loaded();
+    let resolved = workspace::card::resolved_sandboxes(&store, &set)
+        .map_err(|why| err(code::REFUSED, why))?;
+    let target = levels::target_of(p.opt_str("sandbox")?.unwrap_or(levels::NATIVE), &level, &resolved)
+        .map_err(|why| err(code::REFUSED, why))?;
+    let built = levels::build_custom_file(&store, &resolved, &level, &target, &name, file)
+        .map_err(|why| err(code::FAILED, why))?;
+    let sha256 = content_hash::Sha256::of(&built.bytes);
+    let mut manifest = content::Manifest::retail(&name, sha256);
+    manifest.base.derived = true;
+    manifest.base.sha256 = None;
+    manifest.package.name = title.to_owned();
+    manifest.package.description = p.opt_str("description")?.map(str::to_owned);
+    manifest.package.tool = Some(content::manifest::STUDIO_TOOL.to_owned());
+    let filename = format!("{name}.map");
+    manifest.patches.push(content::manifest::Layer { file: filename.clone(), sha256 });
+    let saved = if p.bool("check")? {
+        None
+    } else {
+        let recipe = serde_json::to_vec_pretty(params).map_err(|e| err(code::FAILED, e.to_string()))?;
+        let path = content::store::write_package(
+            &maps, &name, &manifest, &[(&filename, &built.bytes), ("compose.json", &recipe)], false,
+        ).map_err(|e| err(code::FAILED, e.to_string()))?;
+        app.refresh_packages();
+        app.game_maps_stale = true;
+        Some(path)
+    };
+    Ok(json!({"name":name, "level":level.stem, "sandbox":target, "tags":built.tags,
+        "bytes":built.bytes.len(), "map_id":manifest.map_id().to_string(), "dir":saved}))
 }
 
 fn fork_map(app: &App, p: &P) -> Reply {

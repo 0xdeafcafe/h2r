@@ -742,6 +742,30 @@ fn campaign_profiles_require_a_role_in_the_target() {
 }
 
 #[test]
+fn custom_level_resolves_new_references_without_changing_the_store() {
+    use crate::edits::{EditFile, Origin, key_text};
+    let fx = fixture("custom-closure");
+    let level = level_ref(&fx.root, "a10").unwrap();
+    let make = |path: &str| {
+        let text = format!(
+            "- tag: '{}'\n  block:\n    - {{path: scenery_palette, op: add}}\n  set:\n    - {{path: 'scenery_palette[0].object', value: 'scen:{path}'}}",
+            key_text(&level.scenario)
+        );
+        EditFile::parse("scenario", Origin::Local, PathBuf::new(), text).unwrap()
+    };
+    let key = k("scen", "courtyard");
+    let mut repo = TagRepo::open(&fx.root).unwrap();
+    repo.put(&plain(&key, &[])).unwrap();
+    let built = build_custom_file(&fx.root, &fx.set, &level, "bb", "valley", make("courtyard")).unwrap();
+    let map = Map::from_reader(Cursor::new(built.bytes)).unwrap();
+    assert_eq!(map.header().name, "valley");
+    assert!(names(&map).contains("courtyard"));
+    let clean = build_file(&fx.root, &fx.set, &level, "bb").unwrap();
+    assert!(!names(&Map::from_reader(Cursor::new(clean.bytes)).unwrap()).contains("courtyard"));
+    assert!(build_custom_file(&fx.root, &fx.set, &level, "bb", "broken", make("missing")).is_err());
+}
+
+#[test]
 fn level_sandbox_a_miss_builds_and_a_hit_is_the_same_image() {
     let fx = fixture("hit");
     let first = fx.assemble("a10", NATIVE).unwrap();

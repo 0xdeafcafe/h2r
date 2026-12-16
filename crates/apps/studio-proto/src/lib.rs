@@ -619,6 +619,7 @@ pub mod method {
     pub const GAME_TYPE_PRESET_IMPORT: &str = "game_type.preset.import";
     pub const GAME_TYPE_PRESET_PLAYTEST: &str = "game_type.preset.playtest";
     pub const MAP_NEW: &str = "map.new";
+    pub const MAP_COMPOSE: &str = "map.compose";
     pub const MAP_FORK: &str = "map.fork";
     pub const SCENERY_PLACE: &str = "scenery.place";
     /// The data directory's Custom Maps packages: the map packages Studio

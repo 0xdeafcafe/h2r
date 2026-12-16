@@ -164,3 +164,24 @@ fn map_templates_lists_each_starter_and_what_it_holds() {
         assert!(t["multiplayer"]["keep"].as_array().unwrap().is_empty(), "{t}");
     }
 }
+
+#[test]
+fn compose_checks_the_destination_before_reading_the_store() {
+    let t = Temp::new("compose-name");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let dir = t.path("data/maps/valley");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("owner"), "untouched").unwrap();
+    for (name, reason) in [
+        ("../valley", code::INVALID_PARAMS),
+        ("Valley", code::REFUSED),
+        ("example", code::REFUSED),
+        ("Missing", code::REFUSED),
+    ] {
+        let params = json!({"level":"missing", "name":name, "scenario":{"set":[]}});
+        assert_eq!(code_of(api.call(&mut app, m::MAP_COMPOSE, params)), reason);
+    }
+    assert_eq!(std::fs::read_to_string(dir.join("owner")).unwrap(), "untouched");
+    assert!(!t.path("data/maps/missing").exists());
+}

@@ -641,7 +641,39 @@ pub fn build_file(
     level: &LevelRef,
     target: &str,
 ) -> Result<BuiltFile, String> {
-    let Prepared { tagset, tags, parts, applied, formats, homes } = prepare(store, set, level, target, None)?;
+    build_file_inner(store, set, level, target, None)
+}
+
+/// Resolve a Studio map's scenario edits before walking the level closure.
+/// New palette entries bring their own models, materials and collision.
+/// The source level and runtime image cache are left alone.
+pub fn build_custom_file(
+    store: &Path,
+    set: &Resolved,
+    level: &LevelRef,
+    target: &str,
+    name: &str,
+    edits: crate::edits::EditFile,
+) -> Result<BuiltFile, String> {
+    if edits.keys().iter().any(|key| key != &level.scenario) {
+        return Err(format!("only {} may be edited", level.scenario));
+    }
+    build_file_inner(store, set, level, target, Some((name, edits)))
+}
+
+fn build_file_inner(
+    store: &Path,
+    set: &Resolved,
+    level: &LevelRef,
+    target: &str,
+    custom: Option<(&str, crate::edits::EditFile)>,
+) -> Result<BuiltFile, String> {
+    let (name, edits) = custom.unzip();
+    let Prepared { mut tagset, tags, parts, applied, formats, homes } =
+        prepare(store, set, level, target, None, edits)?;
+    if let Some(name) = name {
+        tagset.name = name.to_owned();
+    }
     let (bytes, layout) = tagset.build().map_err(|e| build_error(level, target, e))?;
     check_layout(level, target, &layout)?;
     let raw = layout
@@ -697,6 +729,7 @@ fn prepare(
     level: &LevelRef,
     target: &str,
     extra_root: Option<&TagKey>,
+    edits: Option<crate::edits::EditFile>,
 ) -> Result<Prepared, String> {
     let set = set.for_cache(level.cache_type);
     let fail = |e: &dyn std::fmt::Display| build_error(level, target, e);
@@ -758,6 +791,18 @@ fn prepare(
         &mut view
     } else {
         &mut repo
+    };
+    let mut edited;
+    let inner: &mut dyn TagSource = if let Some(file) = edits {
+        edited = crate::edits::Edited::new(Dyn(inner), vec![file])
+            .map_err(|problems| crate::edits::problems_text(&problems))?;
+        let problems = edited.check();
+        if !problems.is_empty() {
+            return Err(crate::edits::problems_text(&problems));
+        }
+        &mut edited
+    } else {
+        inner
     };
     let mut src = SandboxSource::new(
         Dyn(inner),
@@ -1178,7 +1223,7 @@ fn assemble_with(
         .map(|r| r.bind(&level, sandbox))
         .transpose()?;
     let root = variant.as_ref().map(|v| &v.unit);
-    let built = prepare(req.store, req.sandboxes, &level, &target, root)?;
+    let built = prepare(req.store, req.sandboxes, &level, &target, root, None)?;
     let resources = built.tagset.build_resources().map_err(|e| build_error(&level, &target, e))?;
     check_layout(&level, &target, &resources.layout)?;
     let mut entry = entry_of(sandbox)?;
