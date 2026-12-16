@@ -13,7 +13,11 @@ fn page(h: &mut Headless, app: &mut App, id: TagId, path: &Path) -> Result<()> {
     if app.front_doc() != Some(Doc::Tag(id)) {
         app.dispatch(Action::OpenDoc(Doc::Tag(id)));
     }
+    // Opening the document can choose its kind tab. Request Tag data
+    // through the same command a capture session uses.
+    let tab = crate::api::Api::new().call(app, "tag.view", serde_json::json!({"tag": id.0, "tab": "data"}));
     h.screenshot(app, 8, path)?;
+    tab.map_err(|e| anyhow!("tag.view: {e:?}"))?;
     anyhow::ensure!(app.front_doc() == Some(Doc::Tag(id)), "wrong document");
     anyhow::ensure!(app.tag_tab_shown(id).is_some_and(|s| s.tab == "data"), "wrong tab");
     let form = app.tag_views.live.drawn.form.ok_or_else(|| anyhow!("no form"))?;
@@ -47,7 +51,7 @@ fn side_panel(app: &App, id: TagId, path: &Path) -> Result<()> {
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn disc_tag_data_cards() -> Result<()> {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let iso = super::cine_shots::disc().context("missing disc/halo2.iso or H2_DISC")?;
+    let iso = super::cine_shots::disc().ok_or_else(|| anyhow!("missing disc/halo2.iso or H2_DISC"))?;
     let out = super::frame_shots::out_dir().join("tagdata-1");
     std::fs::create_dir_all(&out)?;
     let mut pending = vec![
@@ -88,6 +92,10 @@ fn disc_tag_data_cards() -> Result<()> {
                         continue;
                     }
                 };
+                // Let the map's own page come forward before the first hop.
+                if let Err(e) = h.frames(&mut app, 4) {
+                    failures.push(format!("{size}: {e:#}"));
+                }
                 for &(id, stem) in &found {
                     let path = out.join(format!("{stem}-{size}.png"));
                     if let Err(e) = page(&mut h, &mut app, id, &path) {
