@@ -208,80 +208,51 @@ header opens the element's bytes there with the selected field lit.
 
 ## Lists (blocks)
 
-Each list starts with its name, its count and its commands at the right
-in a fixed order (`Cx::bar_cluster`). Tag data uses the field row's
-background. The inspector gives the list a header band.
+A 30 pt head keeps the name, count, **+ Add** and one `⋯` visible
+whether the list is open or folded. The count shows occupied slots
+and capacity, such as `2 of 4`. After growth past the original allocation
+it shows the element count. A full list marks the count in amber and
+disables **+ Add** with the reason on hover.
 
 ```text
-v Parts   2 elements · 0–1  of 4   [0  kit] [1]       [+][⧉][🗑][↑][↓][…][⋯]
-|   Parts 0  kit  ·  edits need Export map
-|   Item        [kit · Item collection        ] [Open] [Clear] […]
+v Parts                 2 of 4                    + Add   ⋯
+  0  kit      1                         Duplicate   Delete
+  Parts 0  kit · edits need Export map
+  Item                  [kit · Item collection]           ⋯
 ```
 
-| Button | Does | Label |
-|---|---|---|
-| **+** | Add a blank element at the end | `##block-add` |
-| **⧉** | Duplicate the element shown | `##block-duplicate` |
-| **🗑** | Delete the element shown, or the picked chunk | `##block-delete` |
-| **↑** **↓** | Move the element shown, or the chunk, one place | `###block-up`, `###block-down` |
-| **…** | **More** for the shown element. The form offers insert, copy, cut, paste, moves, delete, list commands, comparison with other tabs, **Show bytes** and **Open alone** on the open map. The inspector offers **Show bytes** | `…###block-more` |
-| **⋯** | Field actions, including **Copy list** and **Paste at end**. Reset individual fields inside the list | `##row-more` |
-
-The field menu stays visible. An open list shows the element commands
-always, a folded one while its line is hovered. An empty list has **+**
-and, on the form, **Paste**. A disabled command says why on hover.
-
-The icon buttons are
-`theme::icon_button` squares one control high, 2 points apart
-(`theme::SEGMENT_GAP`). A list too long for tabs has the stepper
-(`< 2 of 5 >`) after the count, whose button lists the elements, with a
-filter past 12.
-
-A list a tab has not opened or folded yet opens as the last list of its
-kind was left (`Settings::open_lists`, by group and path without indices,
-`weap:parts.bones`, saved with the layout); opening or folding one
-remembers it for the next tag of the group.
-
-The list line reads the count, the indices and the room apart
-(`893 elements · 0–892   of 2,048`). An open list shows by its count
-(`fields::table::Opens`):
-
-| Elements | Opens as |
+| Elements | Tag data opens the list as |
 |---|---|
-| 0 | `No elements`, with **Add** and **Paste** on its line |
-| 1 | the element's rows, no strip |
-| 2 to 8 | tabs, a chip each (`0  kit`), on the line when they fit, else under it, and the element's rows; a strip too long for its own line adds the stepper |
-| 9 and up | the element table, 8 rows tall, with the element's rows under it |
+| 0 | A single line. **Paste at end** is in the head menu |
+| 1 | The element's fields without tabs |
+| 2 to 8 | Underlined tabs that wrap as needed, with **Duplicate** and **Delete** for the shown element |
+| 9 and up | A filter and a scrolling table, initially eight rows tall. The shown element's fields follow when the table cannot edit them all |
 
-The element table builds only the rows in view, so a list of 19,365
-costs what 8 rows do. It has a filter (`=0.65` matches a value), a jump
-box, header sorts that keep the real indices, changed marks, picked
-rows and typed cells. Equal titles are told apart by the first field
-that differs (`fields::titles`). The line over the element says where a list change is
-kept, a full list's Add and Duplicate say `(full)` on hover, and runs each command
-as one undo step that copies nested lists deep and renumbers the fields
-holding an index into the list (`app/tag_structure.rs`).
-[The form](editor-tags.md#the-form) lists each control.
+The head menu includes the shown element's commands, then the list's
+commands and field actions. Right-clicking the head opens the same menu.
+Right-click a tab or use a table row's `⋯` for that element alone.
+[The form](editor-tags.md#the-form) lists the commands.
 
-Embedded tool panels show elements in rows labelled `index  title`.
+Element titles use the definition's `title=`, then a fixed text field,
+a string ID, a referenced tag's leaf name or the index. Equal titles
+gain the first differing field when one exists. Drag a tab or a table
+grip to reorder. Shift-click picks a range and Cmd/Ctrl-click toggles
+an element in the selection.
 
-- The title is the value of the block's `title=` field. Without one it is
-  the first named `Name` or `Tag reference` field's value. Without either
-  the row shows the index alone.
-- A list of one element shows that element's fields directly.
-- With more, one element is open at a time, below its row. A long list is
-  clipped (`ListClipper`) and has a filter box over titles once it has
-  more than 12 elements.
-- **Open alone** on an element shows that element as the whole panel and
-  adds it to the breadcrumbs. This is `fields::panel`'s existing `path`
-  argument, which the Tags tool passes as empty.
-- The Tags form also offers reorder and clipboard commands.
-  [The form](editor-tags.md#the-form)
-- **Add**, **Duplicate** and **Remove** stay, on the list's header row and
-  on each element's row. A disabled one says why in its tooltip
-  (`TagDoc::block_refusal`).
+The table draws only the rows in view. **Filter** matches the index,
+title and cells, with `=0.65` for a value. Sorting keeps the real indices.
+**Columns** chooses named scalar and fixed text fields.
 
-Empty lists fold to one line, `Parts    empty`, and do not expand.
+The form spends a single 12 pt inset from the label column for all
+nested lists. A list opens as its kind was last left until the tab
+chooses a fold state (`Settings::open_lists`, by group and path
+without indices, such as `weap:parts.bones`).
+
+The inspector has a position picker and a direct **Show bytes** button.
+Other embedded panels show one open element among rows labelled
+`index  title`. Past 12 elements a filter stays pinned while the rows
+scroll. When the commands would squeeze the title they share one menu,
+and a single remaining command has its own button.
 
 ## Choices, switches and references
 
