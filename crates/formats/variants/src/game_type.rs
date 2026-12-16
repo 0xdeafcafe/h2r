@@ -55,21 +55,62 @@ pub fn from_preset(ir: &rules::Ir, source: Option<&str>, p: &Preset) -> Result<B
 }
 
 /// What [`preset_of`] could not carry: each setting whose value the
-/// preset's record does not match, by our name for it.
+/// preset's record does not match, by our name for it, and each option of
+/// the variant's script the preset cannot set, by its name and why.
 pub type Lost = Vec<String>;
+
+/// Retail type settings a script plays as its own options: Slayer's
+/// suicide and death point loss, type-area bits 1 and 2 (settings 29 and
+/// 30), which Slayer's kill callback reads (`SLAYER_KILL`,
+/// `crates/formats/rules/tests/oracle/slayer.json`), are the built-in
+/// Slayer script's `suicide_costs` and `death_costs`.
+pub const TYPE_OPTIONS: [(u32, &str); 2] = [(29, "suicide_costs"), (30, "death_costs")];
 
 /// The preset of `ir` that makes `v`'s record, named `name`: every table
 /// row whose value differs from the script's own record, every other
-/// record setting that differs by number, and, when `v` names this script,
-/// every option off its default. `about` is the variant's description.
-/// Returns the settings the preset's record still differs in (a value out
-/// of every row's range, a record on another index): an import says so
-/// rather than dropping them unseen.
-pub fn preset_of(ir: &rules::Ir, v: &GameVariant, name: &str, about: Option<&str>) -> Result<(Preset, Lost), PortableError> {
+/// record setting that differs by number, a retail type setting `ir` plays
+/// as an option ([`TYPE_OPTIONS`]), and every option `v` sets off `ir`'s
+/// default. `v`'s options are read with `script`, the script `v` names
+/// (`None`: `ir`, when it is that script), and carried onto `ir`'s options
+/// by name. `about` is the variant's description. Returns what the
+/// preset's record still differs in (a value out of every row's range, a
+/// record on another index, an option `ir` lacks or cannot hold): an
+/// import says so rather than dropping them unseen.
+pub fn preset_of(
+    ir: &rules::Ir,
+    script: Option<&rules::Ir>,
+    v: &GameVariant,
+    name: &str,
+    about: Option<&str>,
+) -> Result<(Preset, Lost), PortableError> {
     let carrier = ir.header.engine();
     let base = portable::record_for(ir, &[])?;
     let mut p = Preset::named(name);
     p.about = about.filter(|a| !a.is_empty() && *a != ir.header.about).map(str::to_string);
+    let mut lost_options = Vec::new();
+    let named = match v.ext_state() {
+        Block::Ext(e) if e.script.mode == Mode::Rules => Some((e.script.prefix, e.script.options)),
+        _ => None,
+    };
+    // A retail record's type settings that `ir` plays as options.
+    let mut carried: Vec<u32> = Vec::new();
+    if named.is_none() {
+        for (setting, option) in TYPE_OPTIONS {
+            let id = SettingId(setting);
+            if record::fallback_owner(id) != Some(v.game_type()) {
+                continue;
+            }
+            let Some(index) = (0..ir.options.len()).find(|&i| ir.option_name(i) == option) else { continue };
+            let (Some(have), Some(was)) = (v.get(id), ir.option_value(ir.default_options(), option)) else { continue };
+            if ir.options[index].ty != rules::Ty::Bool {
+                continue;
+            }
+            carried.push(setting);
+            if (have != 0) != (was != 0) {
+                p.options.push((option.to_string(), rules::ir::OptionValue::Bool(have != 0)));
+            }
+        }
+    }
     let mut stored: Vec<u32> = Vec::new();
     for (index, row) in rules::settings::TABLE.iter().enumerate() {
         if !row.applies(carrier) {
@@ -93,7 +134,7 @@ pub fn preset_of(ir: &rules::Ir, v: &GameVariant, name: &str, about: Option<&str
     let mut fields: Vec<record::Field> = stored.iter().filter_map(|id| record::field(SettingId(*id))).collect();
     for id in record::all_settings() {
         let Some(field) = record::field(id) else { continue };
-        if fields.contains(&field) || id.0 >= preset::SETTING_LIMIT {
+        if fields.contains(&field) || id.0 >= preset::SETTING_LIMIT || carried.contains(&id.0) {
             continue;
         }
         // The type area belongs to one type: a setting of another type is
@@ -108,20 +149,15 @@ pub fn preset_of(ir: &rules::Ir, v: &GameVariant, name: &str, about: Option<&str
             p.raw.push(Raw { setting: id.0, value: have });
         }
     }
-    if let Block::Ext(e) = v.ext_state()
-        && e.script.mode == Mode::Rules
-        && e.script.prefix == ir.id().0[..8]
-    {
-        for index in 0..ir.options.len() {
-            let name = ir.option_name(index);
-            let (Some(have), Some(was)) =
-                (ir.option_value(e.script.options, name), ir.option_value(ir.default_options(), name))
-            else {
-                continue;
-            };
-            if have != was {
-                p.options.push((name.to_string(), rules::ir::OptionValue::Int(i64::from(have))));
-            }
+    if let Some((prefix, bits)) = named {
+        let from = script.filter(|s| s.id().0[..8] == prefix).or((ir.id().0[..8] == prefix).then_some(ir));
+        match from {
+            Some(from) => options_onto(ir, from, bits, &mut p, &mut lost_options),
+            None if bits != 0 => lost_options.push(format!(
+                "the options of the script it names (hash prefix {}), whose source is not at hand",
+                prefix.iter().map(|b| format!("{b:02x}")).collect::<String>()
+            )),
+            None => {}
         }
     }
     let made = match record_for_preset(ir, &p) {
@@ -130,24 +166,94 @@ pub fn preset_of(ir: &rules::Ir, v: &GameVariant, name: &str, about: Option<&str
         // is tried again.
         Err(_) if !p.raw.is_empty() => {
             let raw = std::mem::take(&mut p.raw);
-            let lost = raw.iter().map(|r| setting_label(r.setting)).collect();
+            let mut lost: Lost = raw.iter().map(|r| setting_label(r.setting)).collect();
             record_for_preset(ir, &p)?;
+            lost.extend(lost_options);
             return Ok((p, lost));
         }
         Err(e) => return Err(e),
     };
-    let lost = record::all_settings()
+    let mut lost: Lost = record::all_settings()
         .filter(|id| record::fallback_owner(*id).is_none_or(|t| t == v.game_type()))
+        .filter(|id| !carried.contains(&id.0))
         .filter(|id| v.get(*id) != made.get(*id))
         .map(|id| setting_label(id.0))
         .collect();
+    lost.extend(lost_options);
     Ok((p, lost))
 }
 
+/// The options `bits` sets in `from`'s record, laid onto `p` as `ir`'s
+/// options by name: each value off `ir`'s default is set, and each one
+/// `ir` cannot take (no option of the name, another kind, a value out of
+/// its range or not one of its names, bits no option of `from` holds) is
+/// named in `lost`.
+fn options_onto(ir: &rules::Ir, from: &rules::Ir, bits: u32, p: &mut Preset, lost: &mut Lost) {
+    use rules::ir::OptionValue;
+    let offsets = from.option_offsets();
+    let used: u32 = from.options.iter().map(|o| o.bits()).sum();
+    for (index, o) in from.options.iter().enumerate() {
+        let name = from.option_name(index);
+        let width = o.bits();
+        let raw = if width == 0 || offsets[index] >= 32 { 0 } else { (u64::from(bits) >> offsets[index]) & ((1u64 << width) - 1) };
+        let span = (i64::from(o.hi) - i64::from(o.lo)).max(0) as u64;
+        if raw > span {
+            lost.push(format!("option {name} (raw value {raw}, past its range {}..{})", o.lo, o.hi));
+            continue;
+        }
+        let have = i64::from(o.lo) + raw as i64;
+        let default_here = i64::from(o.default);
+        let Some(to) = (0..ir.options.len()).find(|&i| ir.option_name(i) == name) else {
+            if have != default_here {
+                lost.push(format!("option {name} = {}: {} has no such option", preset::option_source(from, name, &OptionValue::Int(have)), ir.header.name));
+            }
+            continue;
+        };
+        let t = &ir.options[to];
+        let value = match (o.ty, t.ty) {
+            (rules::Ty::Enum(_), rules::Ty::Enum(_)) => {
+                let word = from.option_values(index).get(raw as usize).map(|s| s.to_string()).unwrap_or_default();
+                match ir.option_values(to).iter().position(|w| *w == word) {
+                    Some(at) => i64::from(t.lo) + at as i64,
+                    None => {
+                        lost.push(format!("option {name} = {word}: not one of {}'s values", ir.header.name));
+                        continue;
+                    }
+                }
+            }
+            (a, b) if a == b => have,
+            _ => {
+                lost.push(format!("option {name}: {} declares it as another kind", ir.header.name));
+                continue;
+            }
+        };
+        if value < i64::from(t.lo) || value > i64::from(t.hi) {
+            lost.push(format!("option {name} = {value}: past {}'s range {}..{}", ir.header.name, t.lo, t.hi));
+            continue;
+        }
+        if value != i64::from(t.default) {
+            p.options.push((name.to_string(), OptionValue::Int(value)));
+        }
+    }
+    if used < 32 && bits >> used != 0 {
+        lost.push(format!("option bits {:#x} that no option of {} holds", bits >> used << used, from.header.name));
+    }
+}
+
+/// A lost setting's words: our name and number; for a retail type setting
+/// a script plays as an option ([`TYPE_OPTIONS`]), what it is and what
+/// carries it. Such a setting is lost when the game type's record keeps no
+/// type area (a `uses` game type with no team play is a script record) and
+/// its script has no option of that name.
 fn setting_label(id: u32) -> String {
-    match record::symbolic_name(SettingId(id)) {
-        Some(n) => format!("{n} (setting {id})"),
-        None => format!("setting {id}"),
+    let named = TYPE_OPTIONS.iter().find(|(s, _)| *s == id).map(|(_, o)| *o);
+    match (record::symbolic_name(SettingId(id)), named) {
+        (Some(n), _) => format!("{n} (setting {id})"),
+        (None, Some(option)) => format!(
+            "Slayer's {} (setting {id}): this game type's record cannot hold it; a script with option {option} carries it",
+            if id == 29 { "suicide point loss" } else { "death point loss" }
+        ),
+        (None, None) => format!("setting {id}"),
     }
 }
 
@@ -233,16 +339,19 @@ pub fn import(
         None => builtin_source(v.game_type()).ok_or(ImportError::NoBuiltin)?,
     };
     let compiled = rules::lang::diagnose(&base);
-    let ir = compiled.ir.ok_or_else(|| {
+    let script = compiled.ir.ok_or_else(|| {
         ImportError::Source(compiled.diagnostics.first().map_or_else(String::new, |d| d.message.clone()))
     })?;
-    let title = ir.header.name.clone();
+    let title = script.header.name.clone();
     let source = existing(&title).unwrap_or(base);
     let have = rules::lang::diagnose(&source);
-    let ir = have.ir.unwrap_or(ir);
+    // The file's own script, which may differ from the one the variant
+    // names: the variant's options are read with that one and carried by
+    // name.
+    let ir = have.ir.unwrap_or_else(|| script.clone());
     let taken: Vec<String> = have.presets.iter().map(|p| p.name.to_lowercase()).collect();
     let free = free_name(name, &taken);
-    let (p, lost) = preset_of(&ir, v, &free, about)?;
+    let (p, lost) = preset_of(&ir, Some(&script), v, &free, about)?;
     let text = preset::render(&p, &ir);
     let source = preset::splice(&source, &free, Some(&text))
         .ok_or_else(|| ImportError::Source("the game type's file does not parse".into()))?;
@@ -320,7 +429,7 @@ mod tests {
     fn preset_of_gives_back_the_preset_that_made_the_record() {
         let (ir, presets) = compiled(SLAYER);
         let v = record_for_preset(&ir, &presets[0]).unwrap();
-        let (p, lost) = preset_of(&ir, &v, "Pro", Some("Fifty kills.")).unwrap();
+        let (p, lost) = preset_of(&ir, None, &v, "Pro", Some("Fifty kills.")).unwrap();
         assert!(lost.is_empty(), "{lost:?}");
         assert_eq!(p, presets[0]);
     }
@@ -362,6 +471,52 @@ mod tests {
         // Without its source it does not import.
         let err = import(&made, "Triple", None, None, &|_| None, &|_| None).unwrap_err();
         assert!(matches!(err, ImportError::NoSource(_)));
+    }
+
+    /// The file's script may have moved on from the one the variant names:
+    /// its options are read with the named one and carried by name, and
+    /// each one the file cannot take is named, not dropped.
+    #[test]
+    fn an_option_the_file_cannot_take_is_named() {
+        let was = "rules \"Count\" 1\ntype slayer\noption kill_points: int 1..5 = 1\noption bonus: bool = false\non kill(victim, killer) {\n    if let k = killer {\n        score(k, kill_points)\n        if bonus { score(k, 1) }\n    }\n}\n";
+        let now = "rules \"Count\" 1\ntype slayer\noption kill_points: int 1..3 = 1\non kill(victim, killer) {\n    if let k = killer {\n        score(k, kill_points)\n    }\n}\n";
+        let (old, _) = compiled(was);
+        let given = [("kill_points".into(), rules::ir::OptionValue::Int(4)), ("bonus".into(), rules::ir::OptionValue::Bool(true))];
+        let mut made = portable::record_for(&old, &given).unwrap();
+        made.set_name("Four").unwrap();
+        let known = |p: &[u8; 8]| (p == &old.id().0[..8]).then(|| was.to_string());
+        let got = import(&made, "Four", None, None, &known, &|t: &str| (t == "Count").then(|| now.to_string())).unwrap();
+        assert!(got.lost.contains(&"option kill_points = 4: past Count's range 1..3".to_string()), "{:?}", got.lost);
+        assert!(got.lost.contains(&"option bonus = true: Count has no such option".to_string()), "{:?}", got.lost);
+        // One the file takes is carried.
+        let three = portable::record_for(&old, &[("kill_points".into(), rules::ir::OptionValue::Int(3))]).unwrap();
+        let got = import(&three, "Three", None, None, &known, &|t: &str| (t == "Count").then(|| now.to_string())).unwrap();
+        assert!(got.lost.is_empty(), "{:?}", got.lost);
+        assert!(got.source.contains("preset \"Three\" {\n    kill_points = 3\n}"), "{}", got.source);
+    }
+
+    /// Retail Slayer's suicide and death point loss (settings 29 and 30): a
+    /// `uses slayer` file cannot hold them and names them; the built-in
+    /// Slayer script plays them as its options.
+    #[test]
+    fn slayers_point_loss_is_named_or_carried_as_its_option() {
+        let mut v = GameVariant::stock(GameType::Slayer).unwrap();
+        assert_eq!(v.get(SettingId(29)), Some(1), "retail Slayer's suicides cost a point");
+        v.set(SettingId(30), 1).unwrap();
+        let none = |_: &[u8; 8]| None;
+        let got = import(&v, "Harsh", None, None, &none, &|_| None).unwrap();
+        for (id, what) in [(29, "suicide point loss"), (30, "death point loss")] {
+            let line = format!("Slayer's {what} (setting {id}): this game type's record cannot hold it");
+            assert!(got.lost.iter().any(|l| l.starts_with(&line)), "{line} in {:?}", got.lost);
+        }
+        // Into the built-in Slayer script's file: both are its options, the
+        // suicide one at its default.
+        let full = rules::builtin::SLAYER;
+        let got = import(&v, "Harsh", None, None, &none, &|t: &str| (t == "Slayer").then(|| full.to_string())).unwrap();
+        assert!(!got.lost.iter().any(|l| l.contains("setting 29") || l.contains("setting 30")), "{:?}", got.lost);
+        let block = &got.source[got.source.find("preset \"Harsh\" {").expect("the preset")..];
+        assert!(block.contains("    death_costs = true\n"), "{block}");
+        assert!(!block.contains("suicide_costs"), "{block}");
     }
 
     #[test]

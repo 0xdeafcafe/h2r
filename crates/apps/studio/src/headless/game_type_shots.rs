@@ -128,6 +128,9 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
         let form = h.scene.items.iter().find(|i| i.window.contains("##presets-form")).expect("the form is drawn").rect;
         h.mouse([(form[0] + form[2]) * 0.5, (form[1] + form[3]) * 0.5], false);
         h.step(&mut app, &Step::Wheel(-30.0)).unwrap();
+        // The vehicle and weapon menus, each showing its value by name.
+        written.push(shot(&mut h, &mut app, "presets-vehicles", "rules-script", None));
+        h.frames(&mut app, 2).unwrap();
         let weapon = item_at(&h, "preset-set-89").expect("the starting weapon is drawn");
         let at = [(weapon[0] + weapon[2]) * 0.5, (weapon[1] + weapon[3]) * 0.5];
         h.mouse(at, true);

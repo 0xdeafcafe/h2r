@@ -15,7 +15,7 @@ the score limit, so the script has no limit check.
 
 ```text
 option kill_points: int 1..5 = 1 "Kill points" "Points for each kill"
-option suicide_costs: bool = true "Suicide penalty" "A suicide costs a point"
+option suicide_costs: bool = true "Suicide point loss" "A suicide costs a point"
 
 on kill(victim, killer) {
     if killer == none or killer == victim {
