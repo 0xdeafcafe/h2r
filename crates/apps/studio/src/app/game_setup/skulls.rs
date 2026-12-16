@@ -328,6 +328,7 @@ impl App {
         let page = &self.game_setup.skulls;
         let text = page.set.to_text().map_err(|e| Refusal::Refused(e.0))?;
         package_doc::put_item_file(&self.data_root(), package, Kind::Data, &path, Maps::default(), &text)?;
+        self.game_setup.written += 1;
         let page = &mut self.game_setup.skulls;
         page.saved = page.set.clone();
         page.source = Some(Source { package: package.to_owned(), path: path.clone() });
