@@ -266,3 +266,18 @@ on enter(checkpoint z, o) {
         }
     }
 }
+
+preset "Rally" {
+    laps = 15
+    order = rally
+}
+
+preset "Team Race" {
+    team_play = true
+}
+
+preset "Team Rally" {
+    team_play = true
+    laps = 5
+    order = rally
+}
