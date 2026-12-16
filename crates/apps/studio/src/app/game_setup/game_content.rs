@@ -244,9 +244,22 @@ impl App {
             entries.iter().filter(|(_, name)| presets.iter().any(|p| p.eq_ignore_ascii_case(name))).map(|(at, _)| at.clone()).collect()
         };
         let mut rows = Vec::new();
-        for e in Mode::catalogue().into_iter().filter(|e| e.mode != Mode::Default) {
-            // A game type is a file: an engine game with no script is none.
-            let Some((label, src)) = e.mode.starter().and_then(|s| rules_edit::find_starter(&s)) else { continue };
+        // A game type is a file: an engine game with no script is none.
+        let starters: Vec<_> = Mode::catalogue()
+            .into_iter()
+            .filter(|e| e.mode != Mode::Default)
+            .filter_map(|e| e.mode.starter().and_then(|s| rules_edit::find_starter(&s)).map(|(label, src)| (e, label, src)))
+            .collect();
+        let titles: Vec<String> = starters.iter().map(|(e, _, _)| e.label.clone()).collect();
+        for (e, label, src) in starters {
+            // A built-in preset listed as a game of its own (Duel is one of
+            // Slayer's) is not a file: its file's row lists it.
+            if let Some(name) = rules_edit::declared_name(src)
+                && name != e.label
+                && titles.contains(&name)
+            {
+                continue;
+            }
             let map_mode = MapMode::of(&e.label.to_ascii_lowercase());
             let (presets, handlers, ok, checks) = read(src);
             let origin = if label.ends_with("(example)") { Origin::Example } else { Origin::BuiltIn };
@@ -451,5 +464,9 @@ mod tests {
         assert!(ff.matches("fire"), "{ff:?}");
         assert!(!ff.matches("fire nothing-like-it"));
         assert_eq!(ff.used_text(), "\u{2014}", "no playlist file is open");
+        // Duel is one of Slayer's presets, not a file of its own.
+        let slayer = rows.iter().find(|r| r.title == "Slayer").expect("Slayer is listed");
+        assert!(slayer.presets.iter().any(|p| p == "Duel"), "{slayer:?}");
+        assert!(!rows.iter().any(|r| r.title == "Duel"), "Duel is Slayer's preset, listed under it");
     }
 }

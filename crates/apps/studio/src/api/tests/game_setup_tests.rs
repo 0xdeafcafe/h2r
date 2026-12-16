@@ -392,6 +392,45 @@ fn game_content_never_drops_a_changed_script() {
     assert!(!app.rules.text.ends_with("// mine\n"));
 }
 
+/// The form says which values the preset sets and the game type's own
+/// value of each; null puts that back, which takes the line out of the
+/// preset. The page offers Map setup to Firefight and Siege alone.
+#[test]
+fn a_preset_value_says_it_is_set_and_null_puts_back_the_game_types_own() {
+    let t = Temp::new("presets-api-default");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    slayer_with_pro(&mut app);
+    let setting = |form: &serde_json::Value, title: &str| -> serde_json::Value {
+        form["pages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|p| p["settings"].as_array().unwrap().iter())
+            .find(|s| s["title"].as_str().is_some_and(|t| t.to_lowercase().starts_with(&title.to_lowercase())))
+            .cloned()
+            .unwrap_or_else(|| panic!("{title} is on the form: {}", form["pages"]))
+    };
+    let form = call(&mut api, &mut app, m::GAME_TYPE_PRESET_OPEN, json!({"name": "Pro"}));
+    let score = setting(&form, "Score to win");
+    assert_eq!((score["value"].clone(), score["set"].clone()), (json!(50), json!(true)), "{score}");
+    let own = score["default"].as_i64().expect("the game type has its own score to win");
+    let time = setting(&form, "Time limit");
+    assert_eq!(time["set"], false, "{time}");
+    assert_eq!(time["value"], time["default"], "a value the preset leaves is the game type's own: {time}");
+
+    let form = call(&mut api, &mut app, m::GAME_TYPE_PRESET_SET, json!({"settings": {"score_limit": null}}));
+    let score = setting(&form, "Score to win");
+    assert_eq!((score["value"].as_i64(), score["set"].clone()), (Some(own), json!(false)), "{score}");
+    let pro = &app.rules.text[app.rules.text.find("preset \"Pro\"").expect("Pro is in the file")..];
+    assert!(!pro.contains("score_limit"), "the line is out of the preset: {pro}");
+    assert_eq!(form["values"], 0, "{form}");
+
+    let status = call(&mut api, &mut app, m::GAME_TYPE_STATUS, json!({}));
+    let offered: Vec<&str> = status["lenses"].as_array().unwrap().iter().filter(|l| l["offered"] == true).filter_map(|l| l["lens"].as_str()).collect();
+    assert_eq!(offered, ["rules", "presets"], "Slayer has no map setup: {status}");
+}
+
 /// A preset through the API: made, set by a setting's name and a choice's
 /// label, renamed, exported, imported back and deleted; each change is the
 /// script's text, and a refused change leaves it as it was.

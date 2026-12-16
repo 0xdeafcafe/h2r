@@ -98,6 +98,9 @@ pub struct PresetsPage {
     parsed: Option<(String, Parsed)>,
     /// The text and preset the form's record was made from.
     built: Option<(String, String)>,
+    /// The text the game type's own values were read from, and the record
+    /// they make: what a setting the preset leaves alone holds.
+    defaults: Option<(String, Option<variants::GameVariant>)>,
     /// Why the selected preset has no form: its record is refused.
     pub refused: Option<String>,
     /// The lens's history: the script's text before each change it made.
@@ -191,6 +194,18 @@ impl App {
             page.built = None;
         }
         self.game_setup.presets.editor.as_mut().expect("just made")
+    }
+
+    /// The game type's own values: the record its script makes with no
+    /// preset, read again when the text changes. A setting a preset does
+    /// not set holds its value here; setting it back takes the line out.
+    pub fn preset_defaults(&mut self) -> Option<&variants::GameVariant> {
+        let text = self.rules.text.clone();
+        if self.game_setup.presets.defaults.as_ref().is_none_or(|(t, _)| *t != text) {
+            let made = self.presets_parsed().ir.as_ref().and_then(|ir| portable::record_for(ir, &[]).ok());
+            self.game_setup.presets.defaults = Some((text, made));
+        }
+        self.game_setup.presets.defaults.as_ref().and_then(|(_, v)| v.as_ref())
     }
 
     /// The selected preset as the text holds it now.
@@ -603,10 +618,12 @@ impl App {
         let ir = self.presets_parsed().ir.clone();
         let refused = self.game_setup.presets.refused.clone();
         let drafts = self.game_setup.presets.drafts.clone();
+        let defaults = self.preset_defaults().cloned();
         let e = self.presets_editor();
         let Some(v) = e.current() else {
             return json!({"name": p.name, "about": p.about, "values": p.len(), "refused": refused, "pages": [], "options": []});
         };
+        let set = preset_setting_ids(&p, v.game_type().engine() as u8);
         let pages: Vec<Value> = e
             .schema()
             .pages_for(v.game_type())
@@ -624,6 +641,8 @@ impl App {
                             "title": def.title,
                             "value": value,
                             "text": e.value_text(*id, value),
+                            "set": set.contains(&id.0),
+                            "default": defaults.as_ref().and_then(|d| d.get(*id)),
                             "typed": drafts.get(id),
                             "choices": choices,
                         }))
@@ -638,7 +657,10 @@ impl App {
                 variants::panel::script_view(ir, v)
                     .options
                     .iter()
-                    .map(|o| json!({"index": o.index, "name": o.name, "label": o.label, "value": o.value, "text": o.text(o.value), "default": o.default}))
+                    .map(|o| {
+                        let set = p.options.iter().any(|(n, _)| *n == o.name);
+                        json!({"index": o.index, "name": o.name, "label": o.label, "value": o.value, "text": o.text(o.value), "default": o.default, "set": set})
+                    })
                     .collect()
             })
             .unwrap_or_default();

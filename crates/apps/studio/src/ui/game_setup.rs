@@ -31,6 +31,8 @@ pub struct GameSetupUi {
     levels: Option<(bool, Vec<Pickable>)>,
     /// The mission being dragged.
     drag: Option<usize>,
+    /// What Add mission's picker is searching for.
+    mission_query: String,
     /// The Firefight editor's page: Map, Waves or Rules.
     ff_page: usize,
     /// The game type page's Presets lens.
@@ -272,7 +274,7 @@ pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<A
     // A short note under its heading: the cards beside it are the page's
     // starting point, not this list.
     if sets.is_empty() {
-        controls::note(ui, "None saved in a package that is on", None);
+        controls::note(ui, "None in your packages yet", None);
     }
     for (i, l) in sets.iter().enumerate() {
         let on = page.source.as_ref().is_some_and(|s| s.package == l.package && s.path == l.path);
@@ -334,11 +336,14 @@ fn skull_card(ui: &Ui, card: &Card, selected: bool, size: [f32; 2]) -> Option<Sk
         dl.add_text([x + (size[0] - nw) * 0.5, ty], ink, &line);
         ty += ui.text_line_height();
     }
-    let state = if card.on { "On" } else { "Off" };
-    let tag = if card.ours { "ours" } else if card.gold { "gold" } else { "silver" };
-    theme::caption_text(ui, &dl, [x + 8.0, y + size[1] - 20.0], theme::DIM, tag);
-    let sw = theme::caption_width(ui, state);
-    theme::caption_text(ui, &dl, [x + size[0] - 8.0 - sw, y + size[1] - 20.0], if card.on { theme::ACCENT } else { theme::DIM }, state);
+    // The tier at the left; On at the right only while it is on, so the
+    // cards that are on stand out from a page of Off.
+    let tag = if card.ours { "Ours" } else if card.gold { "Gold" } else { "Silver" };
+    theme::caption_text(ui, &dl, [x + 8.0, y + size[1] - 20.0], theme::FAINT, tag);
+    if card.on {
+        let sw = theme::caption_width(ui, "On");
+        theme::caption_text(ui, &dl, [x + size[0] - 8.0 - sw, y + size[1] - 20.0], theme::ACCENT, "On");
+    }
     theme::nav_ring(ui);
     ui.set_item_tooltip(card.effect);
     if clicked && ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
@@ -440,12 +445,12 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
     let width = ui.content_region_avail()[0];
     for (field, label, tip, now, id) in [
         ("name", "Name", "The campaign's name, as the menu shows it", e.info.name.clone(), "campaign-name"),
-        ("key", "Key", "Its folder in the package: campaigns/<key>", e.info.key.clone(), "campaign-key"),
+        ("key", "Folder", "Its folder in the package: campaigns/<folder>", e.info.key.clone(), "campaign-key"),
     ] {
         field_label(ui, label);
         let mut text = now.clone();
         ui.set_next_item_width(width);
-        if ui.input_text(format!("##{id}"), &mut text).hint(field).build() && text != now {
+        if ui.input_text(format!("##{id}"), &mut text).hint(label).build() && text != now {
             campaign(actions, CampaignEdit::Info(json!({ field: text })));
         }
         ui.set_item_tooltip(tip);
@@ -482,7 +487,7 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
     // A short note under its heading: the missions beside it ask for the
     // first choice.
     if list.is_empty() {
-        controls::note(ui, "None saved in a package that is on", None);
+        controls::note(ui, "None in your packages yet", None);
     }
     for (i, (package, path, m)) in list.iter().enumerate() {
         let on = e.source.as_ref().is_some_and(|(p, r)| p == package && r == path);
@@ -518,28 +523,12 @@ pub fn campaign_missions(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut
         return;
     }
     let width = ui.content_region_avail()[0];
-    if let Some(_c) = theme::combo(ui, "##campaign-add", &format!("{} Add mission...", icon::PLUS), width) {
-        if levels.is_empty() {
-            ui.text_colored(theme::DIM, "No campaign level is installed");
-        }
-        for game in content::campaign_list::GAMES {
-            let of: Vec<&Pickable> = levels.iter().filter(|l| l.game == game).collect();
-            if of.is_empty() {
-                continue;
-            }
-            ui.text_colored(theme::DIM, game_label(game));
-            for l in of {
-                let taken = e.missions.iter().any(|m| m.map == l.map);
-                let _off = theme::off_if(ui, taken, "Already in the campaign");
-                if ui.selectable(format!("{}  {}###add-{}-{}", l.name, l.map, l.game, l.map)) {
-                    campaign(
-                        actions,
-                        CampaignEdit::Add { game: l.game.clone(), map: l.map.clone(), name: l.name.clone(), at: None },
-                    );
-                }
-            }
-        }
+    if controls::action(ui, &format!("{} Add mission\u{2026}", icon::PLUS), "campaign-add") {
+        st.mission_query.clear();
+        ui.open_popup(ADD_MISSION_POPUP);
     }
+    ui.set_item_tooltip("Pick a level of Halo 1, 2 or 3");
+    add_mission_dialog(ui, &e.missions, levels, &mut st.mission_query, actions);
     // Remove keeps the mission whole: Undo Remove (and Edit > Undo) puts
     // it back where it was, settings and all.
     if let Some(r) = e.removed.last() {
@@ -596,6 +585,57 @@ pub fn campaign_missions(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut
     controls::readout(ui, "Drag a mission to change the order", None);
 }
 
+const ADD_MISSION_POPUP: &str = "Add mission###campaign-add-mission";
+
+/// Add mission's picker: a search, then the levels by game, each a row
+/// with its map's name faint; a level already in the campaign is off. A
+/// pick adds it at the end and closes.
+fn add_mission_dialog(ui: &Ui, missions: &[content::campaign_list::LevelInfo], levels: &[Pickable], query: &mut String, actions: &mut Vec<Action>) {
+    let mut open = true;
+    let Some(_modal) = controls::auto_dialog(ui, ADD_MISSION_POPUP, Some(&mut open)) else { return };
+    let width = controls::dialog_width(ui, 360.0);
+    ui.set_next_item_width(width);
+    if ui.is_window_appearing() {
+        ui.set_keyboard_focus_here();
+    }
+    ui.input_text("##campaign-add-search", query).hint("Search levels").build();
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let hit = |l: &Pickable| {
+        let hay = format!("{} {} {}", l.name, l.map, game_label(&l.game)).to_lowercase();
+        words.iter().all(|w| hay.contains(w.as_str()))
+    };
+    let shown: Vec<&Pickable> = levels.iter().filter(|l| hit(l)).collect();
+    let mut picked = None;
+    theme::bounded_list(ui, "##campaign-add-list", width, theme::row_h(), shown.len() + 3, 14, || {
+        if levels.is_empty() {
+            controls::readout(ui, "No campaign level is installed", Some(theme::FAINT));
+        } else if shown.is_empty() {
+            controls::readout(ui, "Nothing matches", Some(theme::FAINT));
+        }
+        for game in content::campaign_list::GAMES {
+            let of: Vec<&&Pickable> = shown.iter().filter(|l| l.game == game).collect();
+            if of.is_empty() {
+                continue;
+            }
+            controls::drawer::section(ui, game_label(game), Some(of.len()));
+            for l in of {
+                let taken = missions.iter().any(|m| m.map == l.map);
+                let _off = theme::off_if(ui, taken, "Already in the campaign");
+                let id = format!("{}###add-{}-{}", l.name, l.game, l.map);
+                if controls::drawer::Row::new(&id, &l.name).meta(&l.map, theme::FAINT).draw(ui).clicked && !taken {
+                    picked = Some((*l).clone());
+                }
+            }
+        }
+    });
+    if picked.is_some() || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+        ui.close_current_popup();
+    }
+    if let Some(l) = picked {
+        campaign(actions, CampaignEdit::Add { game: l.game, map: l.map, name: l.name, at: None });
+    }
+}
+
 /// The right of the Campaigns page: the selected mission's settings and
 /// Play from it.
 pub fn campaign_inspector(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
@@ -645,13 +685,14 @@ pub fn campaign_inspector(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     theme::section(ui, "Start and end");
     let width = ui.content_region_avail()[0];
     let mut start = m.start.unwrap_or(0);
-    if controls::count_bar(ui, "mission-start", "Start", &mut start, 0, 15, width) {
+    if controls::count_bar(ui, "mission-start", "Starting location", &mut start, 0, 15, width) {
         set(actions, json!({"start": start}));
     }
     ui.set_item_tooltip("The starting location the mission begins at (0: the level's own first)");
+    field_label(ui, "Ends at trigger volume");
     let mut end = m.end.clone().unwrap_or_default();
     ui.set_next_item_width(width);
-    if ui.input_text("##mission-end", &mut end).hint("end trigger volume (the level's own end)").build() {
+    if ui.input_text("##mission-end", &mut end).hint("The level's own end").build() {
         set(actions, json!({"end": if end.is_empty() { serde_json::Value::Null } else { json!(end) }}));
     }
     ui.spacing();
@@ -742,7 +783,7 @@ fn mode_head(ui: &Ui, app: &App, mode: MapMode, dirty: bool, refusal: Option<Str
     });
     let place = match saved {
         Some((package, path)) => format!("{path} in {package}"),
-        None => "Not saved yet: Save writes the map variant to the edit target".to_owned(),
+        None => "Not saved yet".to_owned(),
     };
     let ink = if dirty { theme::WARN } else { theme::DIM };
     let text = if dirty { format!("Unsaved changes · {place}") } else { place };
@@ -1395,11 +1436,15 @@ pub fn map_setup_lens(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mu
         );
         return;
     };
-    ui.text_wrapped(mode.authors());
-    if controls::ghost(ui, "Show on the map", "type-map-setup-show") {
-        send(actions, SetupAction::OpenMode(mode));
+    ui.text_colored(theme::DIM, mode.authors());
+    // With no map that can take it, the editor below says what to open;
+    // a button that could only say the same is not drawn.
+    if app.map_mode_blocker().is_none() {
+        if controls::ghost(ui, "Show on the map", "type-map-setup-show") {
+            send(actions, SetupAction::OpenMode(mode));
+        }
+        ui.set_item_tooltip("Open this editor beside the World, with its marks drawn on the map");
     }
-    ui.set_item_tooltip("Open this editor in the Map home, with its overlay in the viewport");
     match mode {
         MapMode::Firefight => firefight_panel(ui, app, st, actions),
         MapMode::Siege => siege_panel(ui, app, actions),
