@@ -1,5 +1,7 @@
 //! Read-only Apple signing metadata for the device picker. Run on the
-//! background worker. No signing, unlock requests, or private key exports.
+//! background worker. No signing, unlock requests, or private key exports;
+//! the Android debug key, which the Devices page copies on request, is
+//! [`super::android_key`].
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::Path;
@@ -85,10 +87,17 @@ pub fn discover(root: &Path) -> Inventory {
 // Commands share a single deadline and have bounded output. Neither raw command
 // output nor errors from Keychain or OpenSSL enter the inventory or logs.
 const FAILED: &str = "Could not read Apple signing identities. Check Xcode or enter a team ID.";
-const TIMEOUT: &str = "Signing lookup timed out. Retry or enter a team ID.";
+pub(super) const TIMEOUT: &str = "Signing lookup timed out. Retry or enter a team ID.";
 type Lookup<T> = Result<T, &'static str>;
 
-fn output(program: &str, args: &[&str], input: Option<&str>, until: Instant) -> Lookup<String> {
+/// A tool's standard output, within a deadline and a size: nothing of it
+/// reaches a log or an answer, only what a caller parses out of it.
+pub(super) fn output(
+    program: &str,
+    args: &[&str],
+    input: Option<&str>,
+    until: Instant,
+) -> Lookup<String> {
     const LIMIT: u64 = 2 * 1024 * 1024;
     if Instant::now() >= until {
         return Err(TIMEOUT);

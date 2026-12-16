@@ -1,5 +1,72 @@
 use super::*;
 
+/// The Android debug key is reported, never moved: the two commands that
+/// copy it are the window's.
+#[test]
+fn device_signing_reports_the_debug_key_and_leaves_moving_it_to_the_window() {
+    let t = Temp::new("device-signing");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    let key = call(
+        &mut api,
+        &mut app,
+        m::DEVICE_SIGNING,
+        json!({"op": "status"}),
+    );
+    assert_eq!(key["op"], "status");
+    assert!(
+        key["path"]
+            .as_str()
+            .unwrap()
+            .ends_with(".android/debug.keystore"),
+        "{key}"
+    );
+    match key["state"].as_str().unwrap() {
+        "missing" => assert!(key["fingerprint"].is_null()),
+        "unusable" => {
+            assert!(key["fingerprint"].is_null());
+            assert!(!key["why"].as_str().unwrap().is_empty());
+        }
+        "present" => {
+            let fingerprint = key["fingerprint"].as_str().unwrap();
+            assert_eq!(fingerprint.len(), 64);
+            assert!(
+                fingerprint
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            );
+            assert_eq!(key["from"].as_str().unwrap().len(), 10);
+            assert_eq!(key["until"].as_str().unwrap().len(), 10);
+            assert!(key["why"].is_null());
+        }
+        other => panic!("state {other}"),
+    }
+    let asked = t.path("quest-debug.keystore").display().to_string();
+    for op in ["export", "import"] {
+        let e = api
+            .call(
+                &mut app,
+                m::DEVICE_SIGNING,
+                json!({"op": op, "path": asked}),
+            )
+            .unwrap_err();
+        assert_eq!(e.code, code::REFUSED, "{op}");
+        assert!(e.to_string().contains("Device builds"), "{e}");
+    }
+    assert!(!t.path("quest-debug.keystore").exists());
+    for params in [
+        json!({"op": "copy"}),
+        json!({"op": "status", "path": "x"}),
+        json!({}),
+    ] {
+        assert_eq!(
+            code_of(api.call(&mut app, m::DEVICE_SIGNING, params)),
+            code::INVALID_PARAMS
+        );
+    }
+}
+
 #[test]
 fn job_methods_expose_forms_and_validate_requests() {
     let t = Temp::new("job-methods");
