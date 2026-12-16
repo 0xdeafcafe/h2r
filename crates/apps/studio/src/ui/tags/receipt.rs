@@ -65,7 +65,7 @@ pub fn receipt_lines(r: &SaveReceipt) -> Vec<(&'static str, String, Act)> {
         out.push(("ok", format!("{} Saved {} to {} \u{b7} {}", theme::icon::CHECK, changes(r.applied), r.package, r.reach), Act::None));
     }
     if !r.skipped.is_empty() {
-        out.push(("warn", format!("! {} skipped: {}", r.skipped.len(), r.skipped.join("; ")), Act::Show));
+        out.push(("warn", format!("{} {} skipped: {}", theme::icon::SKIP_FORWARD, r.skipped.len(), r.skipped.join("; ")), Act::Show));
     }
     if !r.needs_export.is_empty() {
         out.push((
@@ -144,7 +144,7 @@ fn shared(ui: &Ui, app: &mut App, t: &TagEntry, actions: &mut Vec<Action>) {
         if controls::action(ui, "Edit both", "tag-shared-both") {
             answer = Some(true);
         }
-        ui.set_item_tooltip("Edit the shared data for every tag that holds it, from this tab on; each one's Save saves it");
+        ui.set_item_tooltip("Edit the shared data for every tag holding it, from this tab on; each one's Save saves it");
         ui.same_line();
         if controls::ghost(ui, "Cancel", "tag-shared-cancel") {
             answer = Some(false);

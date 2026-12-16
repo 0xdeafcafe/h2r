@@ -561,7 +561,7 @@ element table, as `glyph-*.png` in `<temp>/studio-frame-shots/`):
 
 | Band | Says | Offers |
 |---|---|---|
-| Receipt | the last Save, by outcome, each after its icon (check, alert triangle, close): `Saved 12 changes to tag-b · this map only`, `! 1 skipped: …`, `2 need Export map: …`, `1 failed: …`, and other packages that change the tag | **Show in Changes** (skipped), **Export map…**, **Save again** (failed), **Close** |
+| Receipt | the last Save, by outcome, each after its icon (check, skip forward, alert triangle, close): `Saved 12 changes to tag-b · this map only`, `1 skipped: …`, `2 need Export map: …`, `1 failed: …`, and other packages that change the tag | **Show in Changes** (skipped), **Export map…**, **Save again** (failed), **Close** |
 | Recovered draft | a run that did not end left a draft of the map | **Restore 3 unsaved changes** (`App::restore_draft`), **Discard** (`App::discard_draft`) |
 | Shared data | an edit into bytes other tags share, naming them (`App::shared_ask`) | **Edit both**, remembered for the tab, then the edit is made; **Cancel**; **Open the other** |
 
@@ -825,7 +825,7 @@ This rule covers every studio panel, not only the Tags tool (**Design**):
    dialog or a popup has one: `min(rows, cap)` rows, the cap clamped to
    the viewport.
 
-`theme::panel_body`, `theme::bounded_list` and the tag page's panes (`theme::placed_pane`, `tags::fields`) are the only callers
+`theme::panel_body`, `theme::bounded_list`, the tag page's panes (`theme::placed_pane`, `tags::fields`) and `theme::scroll_region` (a canvas, column or rail of its own) are the only callers
 of `child_window` in `ui/`. A panel whose whole content is one surface
 (the log, the map grid, a preview picture) is a body with nothing above
 it and passes rule 2.
