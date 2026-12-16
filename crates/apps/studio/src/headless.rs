@@ -1758,7 +1758,8 @@ mod tests {
         for step in [
             click("##ui-filter"),
             Step::Type("signin-code".into()),
-            click("code##ui-signin-code-code"),
+            // A state is a tree leaf named by its state alone (d6cf547624).
+            click("code"),
             click("Up##pad-Up"),
             click("Right##pad-Right"),
             click("Up##pad-Up"),
