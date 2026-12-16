@@ -12,7 +12,7 @@ settings:
   name: "This map"
   caller:
     label: "Sandbox Options"
-    help: "Choose one game for all options or mix settings from different games."
+    help: "One game for all options, or a mix of games."
 widgets:
   title:
     component: title
