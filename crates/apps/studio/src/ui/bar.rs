@@ -255,8 +255,9 @@ fn catalogue_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>, menu: Menu,
     debug_assert!(menu.ribbon(), "{} is no ribbon", menu.title());
     let groups = catalogue::shown_groups(app, menu);
     let title = menu.title();
-    // `-menu`: the Maps row is `bar-maps`.
-    let id = format!("bar-{}-menu", title.to_lowercase());
+    // `bar-menu-`: the Scenarios row is `bar-maps`, and a test target
+    // names a widget by a part of its id (`script::Scene::find`).
+    let id = format!("bar-menu-{}", title.to_lowercase());
     let picked = controls::ribbon(ui, title, &id, tip, &groups, |id| {
         let d = catalogue::get(id);
         MenuItem::new(id, format!("bar-{id}"), d.icon, d.label, d.explain)

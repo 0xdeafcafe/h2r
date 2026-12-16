@@ -510,7 +510,7 @@ fn the_frame_screens_render_with_one_shape() {
     // over whatever level is open (the menu also shows the floating
     // surfaces' padding, border and shadow), and no level tab edits them.
     let click = |target: &str| Step::Click(target.into(), Button::Left);
-    h.step(&mut app, &click("##studio-bar>###bar-modes-menu")).unwrap();
+    h.step(&mut app, &click("##studio-bar>###bar-menu-modes")).unwrap();
     shot(&mut h, &mut app, &dir, "7a-game-types-menu");
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
     assert!(crate::app::level_tab::LevelTab::parse("Game types").is_none());
@@ -719,7 +719,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     assert!(h.controls.iter().all(|d| !d.label.ends_with("###chain-here-menu")));
     assert!(h.controls.iter().any(|d| d.label.ends_with("###level-tab-Outliner")));
 
-    let opener = "##studio-bar>###bar-maps-menu";
+    let opener = "##studio-bar>###bar-menu-maps";
     assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the Scenario home is on the strip");
     let (button, _) = h.scene.find(opener).unwrap();
 

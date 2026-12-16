@@ -364,7 +364,7 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
                     );
                     let at = format!("{scenario:?}/{name}/{size_name}@{scale}x");
                     let openers: Vec<_> = h.scene.items.iter()
-                        .filter(|item| item.label.ends_with("###bar-maps-menu"))
+                        .filter(|item| item.label.ends_with("###bar-menu-maps"))
                         .map(|item| item.window.as_str())
                         .collect();
                     assert_eq!(openers, ["##studio-bar"], "{at}: Maps menu location");

@@ -1554,8 +1554,8 @@ mod tests {
     fn a_frame_in_the_grammar_has_no_findings() {
         let drawn = [
             d(Kind::Tool, "\u{e151}##bar-studio", "##studio-bar"),
-            d(Kind::Menu, "Maps \u{25be}###bar-maps-menu", "##studio-bar"),
-            d(Kind::Menu, "Modes \u{25be}###bar-modes-menu", "##studio-bar"),
+            d(Kind::Menu, "Maps \u{25be}###bar-menu-maps", "##studio-bar"),
+            d(Kind::Menu, "Modes \u{25be}###bar-menu-modes", "##studio-bar"),
             d(Kind::Menu, "Unsaved content package \u{25be}###bar-writes", "##studio-bar"),
             d(Kind::Menu, "Example level \u{25be}###link-pill", "##studio-bar"),
             d(Kind::Tab, "example###document-Map", "##document-tabs"),

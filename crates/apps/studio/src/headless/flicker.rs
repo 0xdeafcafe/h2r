@@ -99,7 +99,7 @@ fn still_pages_draw_the_same_frame_again() {
     still(&mut h, &mut app, "command bar", &mut found);
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
     // The bar's Maps menu: a popup.
-    h.step(&mut app, &Step::Click("##studio-bar>###bar-maps-menu".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("##studio-bar>###bar-menu-maps".into(), Button::Left)).unwrap();
     still(&mut h, &mut app, "maps menu", &mut found);
     motion::force_reduced(None);
     drop(turn);
@@ -219,7 +219,7 @@ fn a_settled_window_asks_for_no_redraw() {
     h.frames(&mut app, 30).unwrap();
     assert_eq!(h.studio.busy(), None, "a still window idles");
     // Onto the Maps menu's button: its hover fill eases in.
-    let (button, at) = h.scene.find("##studio-bar>###bar-maps-menu").unwrap();
+    let (button, at) = h.scene.find("##studio-bar>###bar-menu-maps").unwrap();
     assert!(button[2] > button[0]);
     h.mouse(at, false);
     h.frames(&mut app, 1).unwrap();

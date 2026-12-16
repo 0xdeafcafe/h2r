@@ -770,10 +770,15 @@ mod tests {
         assert_eq!(off(&app, get("engine-patches")).as_deref(), Some("Open a scenario first: it is tested in one"));
         assert_eq!(off(&app, get("forge")).as_deref(), Some("Open a scenario first"));
         assert_eq!(off(&app, get("games")), None);
-        // Content's global pages need no scenario: only Forge and
-        // Lightmaps are the open level's.
-        for id in ["tags", "text", "fonts", "films", "skulls", "campaigns", "game-variants", "game-content", "clips"] {
+        // The ribbons' global pages need no scenario: only Forge and
+        // Lightmaps are the open level's. The renamed ids name the same
+        // commands (`RENAMED`: Game variants, Clips).
+        for id in ["tags", "text", "fonts", "films", "skulls", "campaigns", "game-content"] {
             assert_eq!(off(&app, get(id)), None, "{id}");
+        }
+        for (old, new) in RENAMED {
+            assert_eq!(get(old).id, *new, "{old}");
+            assert_eq!(off(&app, get(old)), None, "{old}");
         }
         assert_eq!(off(&app, get("lightmaps")).as_deref(), Some("Open a scenario first"));
         assert_eq!(action(&app, get("text")), Some(Action::OpenPage("strings".into())));
