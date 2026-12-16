@@ -120,6 +120,8 @@ pub struct Client {
     lines: BufReader<Conn>,
     next_id: u64,
     events: VecDeque<Event>,
+    /// The longest request line written ([`Client::limit_lines`]).
+    max_line: Option<usize>,
 }
 
 fn connect_tcp(address: &str, timeout: Duration) -> std::io::Result<TcpStream> {
@@ -193,6 +195,7 @@ impl Client {
             lines: BufReader::new(s),
             next_id: 0,
             events: VecDeque::new(),
+            max_line: None,
         })
     }
 
@@ -211,6 +214,15 @@ impl Client {
         self.lines
     }
 
+    /// Refuse a call whose request line, newline included, is longer than
+    /// `max` bytes: it is not written, and the call fails alone with
+    /// `INVALID_REQUEST` (`data.line_bytes`, `data.limit`). A game closes
+    /// the connection on a line over [`crate::MAX_REQUEST_LINE`], so its
+    /// clients set that.
+    pub fn limit_lines(&mut self, max: usize) {
+        self.max_line = Some(max);
+    }
+
     /// Sends a request and waits for its response; events that arrive
     /// first are kept.
     pub fn call(&mut self, method: &str, params: Value) -> Result<Value, CallError> {
@@ -218,6 +230,11 @@ impl Client {
         let id = self.next_id;
         let line = serde_json::to_string(&Request::new(id, method, params))
             .map_err(|e| CallError::Protocol(e.to_string()))?;
+        if let Some(max) = self.max_line
+            && line.len() + 1 > max
+        {
+            return Err(CallError::Rpc(too_long(method, line.len() + 1, max)));
+        }
         self.out.write_all(line.as_bytes())?;
         self.out.write_all(b"\n")?;
         loop {
@@ -273,6 +290,19 @@ impl Client {
     }
 }
 
+/// The refusal of a request line over a client's limit
+/// ([`Client::limit_lines`]).
+fn too_long(method: &str, bytes: usize, limit: usize) -> RpcError {
+    let mut e = RpcError::new(
+        crate::code::INVALID_REQUEST,
+        format!(
+            "{method}: the request is {bytes} bytes, over the game's {limit}-byte line limit; not sent (a longer line closes the connection)"
+        ),
+    );
+    e.data = Some(serde_json::json!({"line_bytes": bytes, "limit": limit}));
+    e
+}
+
 #[cfg(all(test, unix))]
 mod slow_reply_tests {
     use super::*;
@@ -304,5 +334,47 @@ mod slow_reply_tests {
         assert_eq!(c.call("two", Value::Null).unwrap(), Value::from("two"));
         server.join().unwrap();
         let _ = std::fs::remove_file(&dir);
+    }
+
+    /// A request over the limit is refused before it is written: the call
+    /// fails alone and the connection carries the next one.
+    #[test]
+    fn a_request_over_the_line_limit_is_not_written_and_the_connection_stays() {
+        let dir = std::env::temp_dir().join(format!("long-line-{}", timeline::process_id()));
+        let _ = std::fs::remove_file(&dir);
+        let listener = UnixListener::bind(&dir).unwrap();
+        let server = std::thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            let mut out = s.try_clone().unwrap();
+            let mut lines = BufReader::new(s);
+            let mut line = String::new();
+            lines.read_line(&mut line).unwrap();
+            out.write_all(b"{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":\"small\"}\n").unwrap();
+            line
+        });
+        let mut c = Client::connect(&dir).unwrap();
+        c.limit_lines(256);
+        let big = Value::from("x".repeat(300));
+        assert!(crate::request_line_len("big", &big) > 256);
+        let refused = c.call("big", big).unwrap_err();
+        let CallError::Rpc(e) = &refused else { panic!("not a refusal: {refused}") };
+        assert_eq!(e.code, crate::code::INVALID_REQUEST);
+        assert_eq!(e.data.as_ref().unwrap()["limit"], 256);
+        assert_eq!(c.call("small", Value::Null).unwrap(), Value::from("small"));
+        let seen = server.join().unwrap();
+        assert!(seen.contains("\"small\""), "only the small call was written: {seen}");
+        let _ = std::fs::remove_file(&dir);
+    }
+
+    /// The measured length is the line the client writes, newline included,
+    /// at the widest id.
+    #[test]
+    fn the_measured_line_is_never_shorter_than_the_written_one() {
+        let params = serde_json::json!({"marks": [{"rev": 7, "geometry": {"fills": [[1.5, 2.25, 3.0]]}}], "ttl_ms": 1500});
+        let written = serde_json::to_string(&Request::new(1, "editor.marks", params.clone())).unwrap().len() + 1;
+        let widest = serde_json::to_string(&Request::new(u64::MAX, "editor.marks", params.clone())).unwrap().len() + 1;
+        assert!(written <= crate::request_line_len("editor.marks", &params));
+        assert_eq!(widest, crate::request_line_len("editor.marks", &params));
+        assert_eq!(crate::request_line_len("session.status", &Value::Null), serde_json::to_string(&Request::new(u64::MAX, "session.status", Value::Null)).unwrap().len() + 1);
     }
 }

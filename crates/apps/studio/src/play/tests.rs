@@ -2102,3 +2102,74 @@ fn a_reload_names_its_edit_and_comes_back_at_the_editor_camera() {
     assert!(views.load(Ordering::Relaxed) > before, "render.view placed again after the reload");
     assert_eq!(game.calls(agent_proto::sim::method::MAP_RELOAD).len(), 1);
 }
+
+/// The own game, paired, whose link then breaks with `Broken pipe`, its
+/// process `child` and its log reading `log`.
+fn own_game_lost(tag: &str, child: std::process::Child, log: &str) -> (Temp, Game, App, Play) {
+    let (t, game, mut app, mut play) = paired(tag, "example", SessionKind::Local);
+    let path = t.0.join("play-1.log");
+    std::fs::write(&path, log).unwrap();
+    play.log_path = Some(path);
+    play.child = Some(child.into());
+    play.child_endpoint = Some(Endpoint::Unix(game.path.clone()));
+    play.own_game = Some(("example".into(), true));
+    play.finder = finder_for(&[&game]);
+    play.on_event(&mut app, Event::Lost("Broken pipe (os error 32)".into()));
+    (t, game, app, play)
+}
+
+/// A broken pipe whose game has exited is the exit, at once: its status,
+/// the log's last lines and the log's path, never "still running" with a
+/// reconnect.
+#[test]
+fn a_broken_pipe_from_a_game_that_exited_shows_the_exit_not_a_reconnect() {
+    let mut child = std::process::Command::new("/bin/sh").args(["-c", "exit 101"]).spawn().unwrap();
+    // Reaped here; `try_wait` answers the kept status.
+    child.wait().unwrap();
+    let log = "play: starting coagulation\nthread 'main' panicked at src/agent.rs:9: boom\n";
+    let (_t, _game, mut app, play) = own_game_lost("lost-exited", child, log);
+    assert!(play.child.is_none(), "the exit was taken in");
+    let exited = app.pairing.exited.clone().expect("the exit is kept");
+    assert_eq!(exited.code, Some(101));
+    assert!(exited.why.contains("panicked at src/agent.rs:9"), "{}", exited.why);
+    assert!(exited.log.as_ref().is_some_and(|l| l.ends_with("play-1.log")));
+    assert!(!matches!(play.conn, Conn::Reconnecting { .. }), "not a link to reconnect");
+    play.publish(&mut app);
+    let recovery = play.recovery(&app);
+    assert!(
+        matches!(recovery, recovery::Recovery::Restarting { .. } | recovery::Recovery::Crashed(_)),
+        "{recovery:?}"
+    );
+}
+
+/// A game that stopped inside the window it keeps open runs on as a
+/// process and answers nothing: the broken pipe is its stop, read from its
+/// log. Studio ends the process and shows the stop as an exit.
+#[test]
+fn a_broken_pipe_from_a_game_stopped_inside_its_window_is_an_exit() {
+    let child = std::process::Command::new("/bin/sh").args(["-c", "read line"]).stdin(std::process::Stdio::piped()).spawn().unwrap();
+    let pid = child.id();
+    let log = "play: starting coagulation\napp: guest thread exited: Panicked(\"index out of bounds\")\n";
+    let (_t, _game, app, play) = own_game_lost("lost-guest-stopped", child, log);
+    assert!(play.child.is_none(), "the process is ended");
+    let exited = app.pairing.exited.clone().expect("the stop is kept as an exit");
+    assert_eq!(exited.pid, Some(pid));
+    assert!(exited.why.contains("stopped inside its window"), "{}", exited.why);
+    assert!(exited.why.contains("index out of bounds"), "{}", exited.why);
+    assert!(exited.tail.iter().any(|l| l.contains("guest thread exited")));
+    assert!(!matches!(play.conn, Conn::Reconnecting { .. }));
+}
+
+/// A broken pipe from a game that still runs is a reconnect.
+#[test]
+fn a_broken_pipe_from_a_running_game_reconnects() {
+    let child = std::process::Command::new("/bin/sh").args(["-c", "read line"]).stdin(std::process::Stdio::piped()).spawn().unwrap();
+    let (_t, _game, app, mut play) = own_game_lost("lost-running", child, "play: starting coagulation\n");
+    assert!(matches!(play.conn, Conn::Reconnecting { .. }), "{:?}", play.conn);
+    assert!(app.pairing.exited.is_none());
+    assert!(play.child.is_some());
+    if let Some(mut c) = play.child.take() {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+}

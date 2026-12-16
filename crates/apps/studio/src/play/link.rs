@@ -438,6 +438,9 @@ fn run(
         error.to_string()
     };
     let _ = c.set_timeout(Some(options.call_timeout));
+    // A line over the game's limit would close the connection mid-write
+    // (`Broken pipe`): such a call fails alone, unsent.
+    c.limit_lines(agent_proto::MAX_REQUEST_LINE);
     let _ = events.send(Event::Connected);
     let mut next_poll = Instant::now();
     let mut just_polled = false;
