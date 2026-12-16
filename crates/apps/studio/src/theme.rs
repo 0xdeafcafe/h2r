@@ -3217,9 +3217,17 @@ pub fn chevron(dl: &DrawListMut<'_>, centre: [f32; 2], dir: Chevron, size: f32, 
 /// filters goes in the preview, `All types`). The list's body is drawn
 /// while the token lives.
 pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<ComboBoxToken<'ui>> {
-    let w = width.max(96.0);
+    combo_face(ui, id, preview, width.max(96.0), None)
+}
+
+/// A content-sized dropdown sharing the Sheet input's face and focus line.
+pub(crate) fn field_combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32, tone: [f32; 4]) -> Option<ComboBoxToken<'ui>> {
+    combo_face(ui, id, preview, width.max(1.0), Some(tone))
+}
+
+fn combo_face<'ui>(ui: &'ui Ui, id: &str, preview: &str, w: f32, tone: Option<[f32; 4]>) -> Option<ComboBoxToken<'ui>> {
     let [x, y] = ui.cursor_screen_pos();
-    let preview = fit(ui, preview, w - 8.0 - 24.0);
+    let preview = fit(ui, preview, (w - FIELD_TRAIL_SPACE).max(0.0));
     ui.set_next_item_width(w);
     push_colour(StyleColor::FrameBg, RAISED);
     push_colour(StyleColor::FrameBgHovered, RAISED_HOVER);
@@ -3231,7 +3239,12 @@ pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<Co
     let options = ComboBoxOptions::new().preview_mode(ComboBoxPreviewMode::PreviewNoArrowButton);
     // Keyed before the list opens: inside it the ID scope is the list's.
     let key = ui.get_id(&hidden(id)).raw();
-    let token = ui.begin_combo_with_flags(hidden(id), preview, options);
+    let token = if let Some(colour) = tone {
+        let _ink = ui.push_style_color(StyleColor::Text, colour);
+        field_input(ui, &hidden(id), || ui.begin_combo_with_flags(hidden(id), preview, options))
+    } else {
+        ui.begin_combo_with_flags(hidden(id), preview, options)
+    };
     // Popped inside the list when it is open: Dear ImGui only refuses a
     // pop past the whole stack, and the list's rows take the plain style.
     pop_vars(1);
@@ -3243,12 +3256,37 @@ pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<Co
         ui.set_mouse_cursor(Some(MouseCursor::Hand));
     }
     let t = motion::hover_key(ui, key, hovered || token.is_some());
-    if t > 0.0 {
+    if t > 0.0 && tone.is_none() {
         let border = faded(CONTROL_BORDER_HOVER, t);
         dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(CONTROL_R).build();
     }
     chevron_on(&dl, [x + w - 12.0, y + h * 0.5], Chevron::Down, 6.0, motion::blend(DIM, TEXT, t));
     token
+}
+
+/// A choice in a short row. The hit target retains the whole name even
+/// when the column only has room for the start of the word.
+pub(crate) fn field_segment(ui: &Ui, value: u32, name: &str, width: f32, selected: bool, unset: bool) -> bool {
+    let h = control_h();
+    let (pick, hover, held) = press_box(ui, &format!("{name}###choose-{value}"), [width, h]);
+    let [x, y] = ui.item_rect_min();
+    let (base, line) = form_well(hover || held);
+    let fill = if selected { ACCENT_SOFT } else if hover { RAISED } else { base };
+    let dl = paint();
+    dl.add_rect([x, y], [x + width, y + h], ink(fill)).rounding(FORM_R).filled(true).build();
+    let border = if selected { ACCENT } else { line };
+    dl.add_rect([x + 0.5, y + 0.5], [x + width - 0.5, y + h - 0.5], ink(border)).rounding(FORM_R).build();
+    let text = fit(ui, name, (width - 8.0).max(0.0));
+    let tw = ui.calc_text_size(&text)[0];
+    if tw <= width {
+        let pos = [x + ((width - tw) * 0.5).round(), y + ((h - ui.text_line_height()) * 0.5).round()];
+        dl.add_text(pos, ink(if selected && (!unset || hover) { TEXT } else { DIM }), &text);
+    }
+    if hover && name != text {
+        ui.set_item_tooltip(name);
+    }
+    nav_ring(ui);
+    pick
 }
 
 /// What ends a [`field_button`]'s text.

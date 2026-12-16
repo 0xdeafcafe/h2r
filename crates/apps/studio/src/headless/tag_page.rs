@@ -310,10 +310,11 @@ fn a_tag_with_one_section_has_no_outline_and_one_edge() {
     assert!((speed[0] - edge).abs() <= half + 0.5, "the labels share the section inset: {speed:?} {crumb:?} {crumbs:?}");
     assert!((speed[0] - mode[0]).abs() < 0.5);
     // One control x; a number 96 wide, a choice up to 280.
-    let (number, choice) = (rect("##v-0"), rect("Auto###choose"));
+    let (number, choice) = (rect("##v-0"), rect("Off###choose-0"));
     assert!((number[0] - choice[0]).abs() < 0.5, "one value column: {number:?} {choice:?}");
     assert!(((number[2] - number[0]) - crate::ui::controls::sheet::S).abs() < 0.5, "a number is 96: {number:?}");
-    assert!(choice[2] - choice[0] <= crate::ui::controls::sheet::VALUE + 0.5, "no value runs the page: {choice:?}");
+    let end = rect("Auto###choose-2")[2];
+    assert!(end - choice[0] <= crate::ui::controls::sheet::VALUE + 0.5, "no value runs the page: {choice:?}");
     assert!(choice[2] - choice[0] < number[2] - number[0], "short choices fit their names: {choice:?}");
     let _ = std::fs::remove_dir_all(&dir);
     drop(turn);

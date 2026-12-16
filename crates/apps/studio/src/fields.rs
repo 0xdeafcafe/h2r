@@ -46,6 +46,7 @@
 //! duplicate and remove: one line each, so a long list clips, its commands at
 //! the row's end or behind **More** where the row is too narrow.
 mod block_bar;
+mod choice;
 pub mod colour;
 pub mod compare;
 pub mod curve;
@@ -459,6 +460,10 @@ pub struct PanelState {
     /// The math popover's working copy of a float run, by field address
     /// ([`view_as::Draft`]).
     math: HashMap<(TagId, u32), view_as::Draft>,
+    /// One dropdown can be open at a time. Reset its query when it opens.
+    choice_filter: String,
+    /// Focus follows a left or right step across a segmented choice.
+    choice_focus: Option<(TagId, u32, u32)>,
     /// Overrides for large switch grids, keyed by field address.
     flag_open: HashMap<(TagId, u32), bool>,
     /// The switch to focus on the next frame, by tag, field and bit.
@@ -1892,6 +1897,11 @@ impl Cx<'_, '_> {
         if matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. }) {
             self.reference_menu(r);
         }
+        if matches!(f.kind, Kind::Enum { .. })
+            && theme::MenuEntry::new("Enter a number...##pick-number").why(r.read_only).show(ui)
+        {
+            self.open_picker(r, picker::What::Number);
+        }
         if theme::MenuEntry::new("Copy value").icon(icon::COPY).show(ui) {
             pick::set_system_text(ui, &row::value_text(self.doc, self.tag, at, f));
         }
@@ -2080,20 +2090,8 @@ impl Cx<'_, '_> {
                 note = self.float(a, f, &b, *count, *hint, value_width);
             }
             Kind::Enum { bytes, values } => {
-                // A value the definition does not name reads `Unknown (7)`,
-                // its bar amber (`row::mark`), kept until it is changed.
-                let summary = r.summary.as_deref().unwrap_or_default();
-                let shown = row::unnamed_choice(summary).map_or_else(|| summary.to_owned(), |n| format!("Unknown ({n})"));
-                let value = le(&b, 0, *bytes as usize);
-                let unset = value == 0 || Some(value as f64) == default || matches!(shown.as_str(), "None" | "Default");
-                let button = if unset { theme::field_button_faint } else { theme::field_button };
-                let mut width = value_width.max(1.0);
-                if self.form {
-                    width = choice_width(values, &shown, width, |s| ui.calc_text_size(s)[0]);
-                }
-                if button(ui, "choose", &shown, theme::Trail::Chevron, width) {
-                    self.open_picker(r, picker::What::Choice);
-                }
+                let current = le(&b, 0, *bytes as usize) as u32;
+                note = self.choice(r, current, values, value_width, default);
             }
             Kind::Flags { bytes, bits } => self.flags(at, layout, r, &b, *bytes, bits, value_width),
             Kind::StringId => self.string_id(a, f, &b),
@@ -2979,24 +2977,6 @@ mod tests {
         );
     }
 
-    /// Choices, references and Show as open the pick dialog: the panel
-    /// draws no combo.
-    #[test]
-    fn the_panel_has_no_combos() {
-        let combo = concat!("begin", "_combo");
-        for (file, text) in [
-            ("fields.rs", include_str!("fields.rs")),
-            ("fields/picker.rs", include_str!("fields/picker.rs")),
-            ("fields/row.rs", include_str!("fields/row.rs")),
-            ("fields/form.rs", include_str!("fields/form.rs")),
-            ("fields/block_bar.rs", include_str!("fields/block_bar.rs")),
-            ("fields/hierarchy.rs", include_str!("fields/hierarchy.rs")),
-            ("fields/reference.rs", include_str!("fields/reference.rs")),
-        ] {
-            assert!(!text.contains(combo), "{file} draws a combo");
-        }
-    }
-
     #[test]
     fn hex_round_trips() {
         let b: Vec<u8> = (0..40).collect();
@@ -3223,6 +3203,54 @@ mod tests {
             dir
         }
 
+        /// Five or more named options open a real list below the button.
+        /// Picking a row writes its original value and closes the list.
+        #[test]
+        fn a_combo_opens_under_its_button() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("combo");
+            let (mut app, ..) = tag_tests::app_with_registry(&dir, tag_tests::kinds_source(), tag_tests::kinds_registry());
+            let mut st = PanelState::default();
+            crate::probe::want(vec!["##enum-dropdown".into()]);
+            let frame = |h: &mut Headless, app: &mut crate::App, st: &mut PanelState| {
+                let mut actions = Vec::new();
+                h.draw(|ui| {
+                    ui.window("Fields###fields-test")
+                        .position([0.0, 0.0], Condition::Always)
+                        .size([800.0, 900.0], Condition::Always)
+                        .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
+                        .build(|| tag_panel(ui, &app.tags, tag_tests::weap_id(), None, st, &mut actions));
+                }).unwrap();
+                for action in actions {
+                    app.dispatch(action);
+                }
+            };
+            for _ in 0..3 {
+                frame(&mut h, &mut app, &mut st);
+            }
+            let button = rect(&h, "##enum-dropdown");
+            assert!(h.scene.find("Shotgun##pick-1").is_err());
+            let click = |h: &mut Headless, app: &mut crate::App, st: &mut PanelState, label: &str| {
+                let pos = h.scene.find(label).expect(label).1;
+                for down in [false, true, false, false, false] {
+                    h.mouse(pos, down);
+                    frame(h, app, st);
+                }
+            };
+            click(&mut h, &mut app, &mut st, "##enum-dropdown");
+            let first = rect(&h, "Undefined##pick-0");
+            assert!(first[1] >= button[3] - 1.0 && first[1] <= button[3] + 20.0, "{button:?} {first:?}");
+            assert!(first[0] >= button[0] - 1.0 && first[0] < button[2], "{button:?} {first:?}");
+            click(&mut h, &mut app, &mut st, "Shotgun##pick-1");
+            crate::probe::want(Vec::new());
+            assert!(h.scene.find("Shotgun##pick-1").is_err());
+            let read = |app: &crate::App| app.tags.read(tag_tests::weap_id(), tag_tests::WEAP + 6, 2).unwrap();
+            assert_eq!(read(&app), [1, 0]);
+            app.dispatch(Action::Undo);
+            assert_eq!(read(&app), [2, 0]);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
         /// A wide form uses a fixed label width for every control. On
         /// a 380 pt panel the value goes under its label, from the
         /// label's start, and nothing runs past the window. A reference row
@@ -3236,14 +3264,14 @@ mod tests {
 
             draw(&mut h, &app.tags, &[], &mut st, 700.0, 0.0);
             let (speed, mode) = (rect(&h, "Speed##label"), rect(&h, "Mode##label"));
-            let (speed_v, choose) = (rect(&h, "##v-0"), rect(&h, "Auto###choose"));
+            let (speed_v, choose) = (rect(&h, "##v-0"), rect(&h, "Off###choose-0"));
             assert!(choose[0] >= mode[2] && choose[1] < mode[3], "beside: {mode:?} {choose:?}");
             assert!((speed_v[0] - choose[0]).abs() < 0.5, "one value column: {speed_v:?} {choose:?}");
             assert!((speed[0] - mode[0]).abs() < 0.5);
             inside(&h, 700.0);
 
             draw(&mut h, &app.tags, &[], &mut st, 380.0, 0.0);
-            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Auto###choose"));
+            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Off###choose-0"));
             assert!(choose[1] >= mode[3] - 0.5, "stacked: {mode:?} {choose:?}");
             // A selectable's rectangle may take half the item spacing each side.
             let half = h_spacing() * 0.5;
@@ -3286,11 +3314,12 @@ mod tests {
             let (app, ..) = tag_tests::app(&dir);
             let mut st = PanelState::default();
             draw(&mut h, &app.tags, &[], &mut st, 420.0, 250.0);
-            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Auto###choose"));
+            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Off###choose-0"));
             assert!(mode[0] >= 250.0, "indented: {mode:?}");
             assert!(choose[1] >= mode[3] - 0.5, "stacked: {mode:?} {choose:?}");
             let menu = rect(&h, "##row-more");
-            assert!(choose[2] <= menu[0] - sheet::RESET, "{choose:?} {menu:?}");
+            let last = rect(&h, "Auto###choose-2");
+            assert!(last[2] <= menu[0] - sheet::RESET, "{choose:?} {menu:?}");
             inside(&h, 420.0);
             let rows: Vec<_> = st.drawn.iter().map(|d| d.path.as_str()).collect();
             assert_eq!(rows, ["speed", "flags", "mode", "parts"]);
@@ -3343,7 +3372,7 @@ group weap 0x10
                 for item in items(&h).iter().filter(|i| i.label.ends_with("##label")) {
                     assert!(!item.window.contains('/'), "nested field row at {width}: {}", item.window);
                 }
-                let controls = [rect(&h, "##v-0"), rect(&h, "Auto###choose"), rect(&h, "Loud##b0")];
+                let controls = [rect(&h, "##v-0"), rect(&h, "Off###choose-0"), rect(&h, "Loud##b0")];
                 let labels = [rect(&h, "Speed##label"), rect(&h, "Mode##label"), rect(&h, "Flags##label")];
                 let label = if width < 720.0 { 180.0 } else { 220.0 };
                 let expected = sheet::SECTION_PAD[0] + sheet::LEAD + if width < 480.0 { 0.0 } else { label + sheet::LABEL_GAP };

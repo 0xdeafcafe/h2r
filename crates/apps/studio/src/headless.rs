@@ -2194,7 +2194,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The pick dialog through its widgets: an enum value, a number
+    /// The field controls through their widgets: a segment, a number
     /// outside the names, a reference's No tag and then a tag, and an
     /// unnamed bit. Each pick is one undo step, and the dialog lists what
     /// `tag.choices` returns. Skipped without a wgpu adapter.
@@ -2226,19 +2226,19 @@ mod tests {
         };
         let bytes_at = |app: &App, at: u32, n: u32| app.tags.read(weap, at, n).unwrap();
 
-        // An enum: its named values, one picked.
-        h.step(&mut app, &click("Auto###choose")).unwrap();
+        // A short enum offers the same names as the API, without a popup.
         let mode = api
             .call(&mut app, m::TAG_CHOICES, serde_json::json!({"tag": id, "path": "mode"}))
             .unwrap();
-        assert_eq!(h.studio.tags.panel.listed, names(&mode, "values"));
-        assert_eq!(h.studio.tags.panel.listed, ["Off", "On", "Auto"]);
-        h.step(&mut app, &click("On##pick-1")).unwrap();
+        let segments: Vec<_> = h.scene.items.iter().filter_map(|i| i.label.split_once("###choose-").map(|(name, _)| name)).collect();
+        assert_eq!(segments, names(&mode, "values"));
+        assert_eq!(segments, ["Off", "On", "Auto"]);
+        h.step(&mut app, &click("On###choose-1")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::WEAP + 6, 2), [1, 0]);
-        assert!(h.studio.tags.panel.listed.is_empty(), "the dialog closed");
+        assert!(h.studio.tags.panel.listed.is_empty(), "a segment needs no dialog");
 
-        // A number no name has.
-        h.step(&mut app, &click("On###choose")).unwrap();
+        // A number no name has, via the row menu.
+        h.step(&mut app, &Step::Click("Mode##label".into(), Button::Right)).unwrap();
         h.step(&mut app, &click("Enter a number...##pick-number")).unwrap();
         h.step(&mut app, &Step::Type("9".into())).unwrap();
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
