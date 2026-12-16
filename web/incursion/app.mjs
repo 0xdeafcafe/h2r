@@ -141,7 +141,7 @@ async function loadSection(p) {
   }
   return pending.get(p.key)
 }
-async function start() {
+async function discover() {
   if (location.protocol === 'http:' && location.hostname === '127.0.0.1') {
     try {
       available = new Set(await (await fetch('./available')).json())
@@ -149,6 +149,9 @@ async function start() {
       notice('Local Studio documents unavailable. Showing outlines.')
     }
   }
+}
+async function start() {
+  await sources
   show({ ...defaults })
 }
 function notice(s) {
@@ -884,4 +887,9 @@ button('caps', () => {
   $('caps').setAttribute('aria-pressed', String($('caps').getAttribute('aria-pressed') !== 'true'))
   draw()
 })
-mountValley(start)
+const sources = discover()
+mountValley(start, async (key) => {
+  await sources
+  await loadSection(parts.find((p) => p.key === key))
+  return linked.get(key)
+})

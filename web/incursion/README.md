@@ -21,12 +21,49 @@ Open the file directly for **Valley**. The scene works offline without Studio do
 - **Fly** uses drag to look, WASD to move, Q/E to descend or climb and Shift for speed.
 - **Walk** follows the ground and deck at eye height. Drag to look and use WASD to move. The view buttons jump to inspection positions. Choose **Intake**, press E at the console, cross the deck and press E at the **Relay**. Both banks remain accessible throughout.
 
-`valley-plan.mjs` surveys 24 crossings along a winding channel. It weighs span, bend and grading costs before cutting two level shelves. The higher outer bank carries the relay. Spans of 38 metres or more get extra bracing. `landscape.mjs` combines a height field with authored cliff profiles, falls and instanced vegetation. `station.mjs` builds the galleries, deck and two power circuits. This finite scene uses original geometry and a local interaction demo. The walking camera checks the height field, deck edges, gallery sides and consoles. It has no collision against individual trees or boulders.
+The walking and flight bounds cover 500 × 500 metres. **Meadow** looks up
+the alpine river above the falls. **Forest** looks back through the damp
+lower valley. **Gauge** places the camera on the downstream span. Two graded
+paths connect the banks to the power station, forming a loop.
+
+`valley-plan.mjs` surveys 24 crossings along a winding channel. It weighs
+span, bend and grading costs before cutting two level shelves. The higher
+outer bank carries the relay. Spans of 38 metres or more get extra bracing.
+`landscape.mjs` combines a height field with authored cliff profiles, falls
+and instanced vegetation. Moisture changes the vegetation and ground cover
+with distance from the river, spray and the shelter of the downstream valley.
+
+`station.mjs` builds the galleries, deck and two power circuits. Both circuits
+power the downstream gauge lights. `gauge.mjs` fits generated landings and
+instruments to a span chosen for the river reach. The gauge uses Infinity
+section 07 or 09 when its matching Studio document is linked. The source line
+under **Materials** identifies the active deck. Without that document the
+gauge uses a generated walkway. **Clear linked files** restores that walkway.
+
+The interaction runs locally. The walking camera checks the terrain mesh,
+deck edges, gallery sides and consoles. It has no collision against individual
+trees, boulders or instruments.
+
+## Link valley materials
+
+Choose **Materials** and link a tileable PNG, JPEG or WebP to **Grass**,
+**Moss**, **Rock** or **Metal**. Each slot accepts an image up to 8192 pixels
+on either axis. Grass follows the horizontal plane. The other slots project
+from three axes in world space so they can cover cliffs and vertical walls.
+The Studio documents contain material indices without the original UVs.
+
+Images replace the relevant procedural surface in the valley. The lab retains
+its diagnostic colors. Slot changes apply across seeds in the current tab.
+**Clear** restores a slot. Reloading clears all four. The viewer keeps images
+in memory and omits them from the HTML and layout exports.
 
 ## Link a facility
 
 Choose **Facility lab** and use **Link meshes** to select your Studio `geometry.read`
-JSON documents. A box outline means no matching source is loaded. **Seal ends** previews dark covers triangulated from unused matched doorways in fitted rooms. Turn it off to see only the selected source faces. The covers stay out of exported layouts. The viewer tints material slots
+JSON documents. A box outline means no matching source is loaded. **Seal ends**
+previews dark covers triangulated from unused matched doorways in fitted
+rooms. Turn it off to see only the selected source faces. The covers stay
+out of exported layouts. The viewer tints material slots
 by game because these documents lack texture coordinates, images and baked
 lighting. **Cutaway** slices level rooms above their thresholds and hides back faces
 on multi-level layouts. Switch it off to see both sides of the source faces.

@@ -1,6 +1,8 @@
+import { gaugeStation } from './gauge.mjs'
+import { surfaces } from './surfaces.mjs'
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { meshHeight, valleyPlan, canWalk, clamp, actionAt } from './valley-plan.mjs'
+import { extent, meshHeight, valleyPlan, canWalk, clamp, actionAt } from './valley-plan.mjs'
 import { landscape, lighting } from './landscape.mjs'
 import { buildStation } from './station.mjs'
 
@@ -12,7 +14,7 @@ const hints = {
   walk: 'Drag to look · WASD to walk · Shift to run · E to interact',
 }
 
-export function mountValley(startLab) {
+export function mountValley(startLab, getDocument) {
   let started = false,
     world
   function show(lab) {
@@ -25,7 +27,7 @@ export function mountValley(startLab) {
       started = true
       startLab()
     }
-    if (!lab && !world) world = explorer()
+    if (!lab && !world) world = explorer(getDocument)
     world?.display(!lab)
   }
   $('toLab').onclick = () => show(true)
@@ -33,7 +35,7 @@ export function mountValley(startLab) {
   show(location.hash === '#lab')
 }
 
-function explorer() {
+function explorer(getDocument) {
   const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
   renderer.setPixelRatio(Math.min(1.6, devicePixelRatio))
   renderer.shadowMap.enabled = true
@@ -62,9 +64,22 @@ function explorer() {
     updatePower,
     last,
     frame,
-    active = true
+    active = false
   const render = () => {
     if (active) renderer.render(scene, camera)
+  }
+  const materials = surfaces(render)
+  let attachDeck
+  async function refreshSource() {
+    const current = plan
+    const doc = await getDocument(current.gauge.key)
+    if (current !== plan || !attachDeck.attach(doc)) return
+    materials.metal(terrain)
+    $('deckSource').textContent = doc
+      ? 'Gauge · Infinity ' + (plan.gauge.long ? '09' : '07') + ' linked'
+      : 'Gauge · Generated walkway'
+    renderer.shadowMap.needsUpdate = true
+    render()
   }
   orbit.addEventListener('change', render)
   function resize() {
@@ -82,12 +97,13 @@ function explorer() {
     $('objective').textContent = [
       'Start the turbines at the intake, then link the opposite bank.',
       'Power is on. Cross the deck and link the relay.',
-      'Relay online. Both banks have power.',
+      'Relay online. Both banks have power. The flow gauge downstream is lit.',
     ][progress]
   }
   function activate() {
     if (mode !== 'walk' || !actionAt(plan, progress, camera.position.x, camera.position.z)) return
     updatePower(++progress)
+    attachDeck.power(progress === 2)
     controls()
     render()
   }
@@ -106,6 +122,18 @@ function explorer() {
       if (host.clientWidth / host.clientHeight < 1.25)
         pos.z += Math.min(126, (71 * host.clientHeight) / host.clientWidth - 50)
       orbit.update()
+    } else if (sight === 'gauge') {
+      const g = plan.gauge
+      pos.set(g.x - g.side * (g.span - 3), g.grade + 1.72, g.z)
+      camera.lookAt(g.x + g.side * g.span, g.grade + 2.25, g.z)
+    } else if (sight === 'grove') {
+      const g = plan.gauge
+      pos.set(plan.river(g.z + 57) - g.side * 10, 13, g.z + 57)
+      camera.lookAt(g.x + g.side * 10, g.grade + 1, g.z)
+    } else if (sight === 'basin') {
+      const z = plan.fallZ - 49
+      pos.set(plan.river(z) - 16, plan.rise + 13, z)
+      camera.lookAt(plan.river(z - 58), plan.rise + 6, z - 58)
     } else if (sight === 'deck') {
       pos.set(x + plan.site.relaySide * 5, y + 1.84, z + 1.92)
       camera.lookAt(x - plan.site.relaySide * 9, y + 3, z - 8)
@@ -121,7 +149,7 @@ function explorer() {
       if (
         !sight &&
         old === 'fly' &&
-        Math.max(Math.abs(pos.x), Math.abs(pos.z)) <= 145 &&
+        Math.max(Math.abs(pos.x), Math.abs(pos.z)) <= extent &&
         plan.floor(pos.x, pos.z) > 0.15 &&
         canWalk(plan, pos.x, pos.z, plan.floor(pos.x, pos.z))
       ) {
@@ -156,8 +184,12 @@ function explorer() {
     plan = valleyPlan({ seed, relief: +$('relief').value, forest: +$('forest').value })
     terrain = new T.Group()
     scene.add(terrain)
-    tex = landscape(terrain, plan)
+    tex = landscape(terrain, plan, materials)
     updatePower = buildStation(terrain, plan)
+    attachDeck = gaugeStation(terrain, plan)
+    materials.metal(terrain)
+    $('deckSource').textContent = 'Gauge · Generated walkway'
+    if (active) refreshSource()
     progress = 0
     updatePower(0)
     renderer.shadowMap.needsUpdate = true
@@ -174,14 +206,18 @@ function explorer() {
     b.onclick = () => {
       const s = b.dataset.sight
       choose(
-        s === 'overview' ? 'orbit' : s === 'intake' || s === 'relay' || s === 'deck' ? 'walk' : 'fly',
+        s === 'overview'
+          ? 'orbit'
+          : s === 'intake' || s === 'relay' || s === 'deck' || s === 'gauge'
+            ? 'walk'
+            : 'fly',
         s,
       )
     }
   function move(time) {
     frame = null
     if (!active || mode === 'orbit' || !keys.size) return
-    const dt = Math.min(0.09, (time - last) / 1000)
+    const dt = clamp((time - last) / 1000, 0, 0.09)
     last = time
     const fly = mode === 'fly',
       distance = (fly ? 16 : 4.7) * (keys.has('ShiftLeft') ? 2.45 : 1) * dt
@@ -195,8 +231,8 @@ function explorer() {
     const v = camera.position
     if (fly) {
       v.add(dir)
-      v.x = clamp(v.x, -195, 195)
-      v.z = clamp(v.z, -195, 195)
+      v.x = clamp(v.x, -extent, extent)
+      v.z = clamp(v.z, -extent, extent)
       v.y = clamp(v.y, Math.max(0.35, meshHeight(plan.ground, v.x, v.z) + 0.45), 320)
     } else {
       const steps = Math.max(1, Math.ceil(distance / 0.16))
@@ -205,7 +241,7 @@ function explorer() {
           const next = v.clone()
           next[ax] += dir[ax] / steps
           if (
-            Math.max(Math.abs(next.x), Math.abs(next.z)) <= 145 &&
+            Math.max(Math.abs(next.x), Math.abs(next.z)) <= extent &&
             canWalk(plan, next.x, next.z, v.y - 1.72)
           ) {
             v[ax] = next[ax]
@@ -227,6 +263,7 @@ function explorer() {
   }
   window.addEventListener('keydown', (e) => {
     if (
+      $('surfaceDialog').open ||
       !active ||
       mode === 'orbit' ||
       e.target.tagName === 'INPUT' ||
@@ -305,7 +342,10 @@ function explorer() {
     display(on) {
       active = on
       keys.clear()
-      if (on) resize()
+      if (on) {
+        resize()
+        refreshSource()
+      }
     },
   }
 }

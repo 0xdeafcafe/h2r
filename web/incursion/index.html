@@ -12,7 +12,7 @@
 <section id="valley">
  <div id="land"></div>
  <div class="glass" id="survey">
-  <div class="row"><small>ALPINE VALLEY</small><button class="bare" id="foldWorld" aria-expanded="true">Hide</button></div>
+  <div class="row"><small>VALLEY · 500 M</small><button class="bare" id="foldWorld" aria-expanded="true">Hide</button></div>
   <div id="surveyBody">
    <h1>Spillway</h1>
    <div id="crossing"></div>
@@ -23,14 +23,23 @@
     <div class="row"><label for="forest">Conifers</label><output id="forestValue"></output></div><input type="range" id="forest" min="0" max="170" step="5" value="100">
     <button type="button" class="generate" id="newValley">New valley</button>
    </form>
+   <button id="materials">Materials <span id="surfaceSummary"></span></button>
+   <div id="deckSource"></div>
    <div id="circuit"><small>RESTORE POWER</small><p id="objective" aria-live="polite"></p></div>
   </div>
   <button id="activate" hidden></button>
  </div>
- <div id="sights" class="glass"><button data-sight="overview">Overview</button><button data-sight="falls">Falls</button><button data-sight="below">Underpass</button><button data-sight="deck">Deck</button><button data-sight="intake">Intake</button><button data-sight="relay">Relay</button></div>
+ <div id="sights" class="glass"><button data-sight="overview">Overview</button><button data-sight="falls">Falls</button><button data-sight="basin">Meadow</button><button data-sight="grove">Forest</button><button data-sight="gauge">Gauge</button><button data-sight="below">Underpass</button><button data-sight="deck">Deck</button><button data-sight="intake">Intake</button><button data-sight="relay">Relay</button></div>
  <div id="cameraHint"></div>
  <div id="touchPad" class="glass" hidden><button data-key="KeyW">↑</button><button data-key="KeyA">←</button><button data-key="KeyS">↓</button><button data-key="KeyD">→</button></div>
 </section>
+<dialog id="surfaceDialog">
+ <div class="heading"><h2>Valley materials</h2><button id="finishSurfaces" aria-label="Close materials">×</button></div>
+ <p>Link your own tiling images. They stay in this tab across regenerations. Reload to clear them.</p>
+ <div id="surfaceRows"></div>
+ <p>PNG, JPEG or WebP · World-space projection</p>
+ <p id="surfaceError" role="alert"></p>
+</dialog>
 <main id="lab" hidden>
 <aside>
  <div class="scroll">

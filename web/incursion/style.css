@@ -1084,3 +1084,26 @@ body:has(#valley:not([hidden])) {height:100dvh;overflow:hidden}
  #survey {max-height:calc(100% - 112px)}
  #touchPad button {padding:0}
 }
+
+#materials {width:100%;margin-top:11px;font-size:12px;justify-content:space-between}
+#surfaceSummary {color:var(--mint);font-size:11px}
+#deckSource {margin-top:9px;color:#bacbd6;font-size:11px;line-height:1.55}
+#surfaceDialog {width:min(440px,94vw)}
+#surfaceDialog p {line-height:1.5;margin:12px 0;color:var(--muted)}
+#surfaceDialog #surfaceError {color:#ffd39c}
+#surfaceRows .surfaceRow {display:flex;align-items:center;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
+#surfaceRows .surfaceRow div {flex:1;min-width:0}
+#surfaceRows small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:5px 0 0;color:var(--muted)}
+.swatch {height:42px;width:42px;background:#819c54 center/cover;border-radius:6px;border:1px solid #fff3}
+.surfaceRow:nth-child(2) .swatch {background-color:#426345}
+.surfaceRow:nth-child(3) .swatch {background-color:#999492}
+.surfaceRow:nth-child(4) .swatch {background-color:#657785}
+#sights {max-width:calc(100vw - 18px);overflow-x:auto;scrollbar-width:thin}
+#sights button {flex-shrink:0}
+@media (max-width:560px){
+ #sights {flex-wrap:wrap;width:315px;justify-content:center;bottom:40px}
+ #sights button {min-height:26px}
+ #touchPad {bottom:116px}
+ #survey {max-height:calc(100% - 130px)}
+}
+@media (pointer:coarse){#sights {bottom:9px}}

@@ -28,10 +28,11 @@ export function noiseField(seed) {
   }
 }
 // The central grid is metre-spaced. Its outer rows spread out towards the skyline.
-export const gridAxis = (i) => Math.sign(i) * (Math.abs(i) + Math.max(0, Math.abs(i) - 102) ** 2 * 0.146)
+export const extent = 250
+export const gridAxis = (i) => Math.sign(i) * (Math.abs(i) + Math.max(0, Math.abs(i) - 170) ** 2 * 0.065)
 function gridCell(v) {
-  const d = Math.max(0, Math.abs(v) - 102)
-  const i = Math.floor(d ? Math.sign(v) * (102 + (Math.sqrt(1 + 0.584 * d) - 1) / 0.292) : v)
+  const d = Math.max(0, Math.abs(v) - 170)
+  const i = Math.floor(d ? Math.sign(v) * (170 + (Math.sqrt(1 + 0.26 * d) - 1) / 0.13) : v)
   const a = gridAxis(i),
     b = gridAxis(i + 1)
   return [a, b, (v - a) / (b - a)]
@@ -76,6 +77,14 @@ export function valleyPlan({ seed = 42, relief = 100, forest = 100 } = {}) {
     const shelf = crest(z + clamp(d / 12) * (12 * f + 4 * g)) * ramp(102, 22, d)
     return bank + shelf + ((foothill + crag + alpine) * relief) / 100
   }
+  // A lee forest builds up downstream. Water and shade carry its undergrowth
+  // onto the sheltered side of the main falls, above the brighter meadows.
+  function moisture(x, z) {
+    const d = Math.max(0, channel(x, z))
+    const lower = ramp(12, 120, z + noise(x * 0.023, z * 0.019) * 18)
+    const spray = ramp(48, 4, Math.hypot(x - river(fallZ), z - fallZ)) * 0.77
+    return clamp((0.09 + 0.91 * lower + spray + 0.19 * noise(x / 21, z / 21)) * ramp(119, 24, d))
+  }
   const sites = []
   for (let z = -24; z <= 22; z += 2) {
     const x = river(z),
@@ -106,10 +115,92 @@ export function valleyPlan({ seed = 42, relief = 100, forest = 100 } = {}) {
       az = Math.abs(z - cz)
     return ramp(-2.2, 0, ax) * ramp(30, 16, ax) * ramp(17, 5.7, az)
   }
-  const ground = (x, z) => mix(natural(x, z), grade, gradeWeight(x, z))
-  const floor = (x, z) =>
-    Math.abs(z - cz) <= 4 && Math.abs(x - cx) <= span + 14 ? grade + 0.12 : meshHeight(ground, x, z)
+  // The flow gauge needs a straight reach with dry foundations. Select a
+  // measured deck first, then grade the approaches to its two thresholds.
+  const reaches = []
+  for (let z = 104; z <= 154; z += 2) {
+    const x = river(z),
+      bend = Math.abs(river(z + 8) - river(z - 8))
+    const long = width(z) + bend * 0.35 > 10
+    const length = (long ? 20.63287 : 17.04585) * 3.048
+    const span = length / 2
+    const left = natural(x - span, z),
+      right = natural(x + span, z)
+    const side = left > right ? -1 : 1
+    const grade = clamp(Math.min(left, right) + 2, 4.8, 7.2)
+    const cost =
+      bend * 2 +
+      Math.abs(left - right) +
+      Math.abs(grade - left) +
+      Math.abs(grade - right) +
+      Math.abs(z - 133) * 0.05
+    reaches.push({ x, z, span, grade, side, long, cost, key: 'infinity-e24f00db-' + (long ? 9 : 7) })
+  }
+  const gauge = reaches.sort((a, b) => a.cost - b.cost)[0]
+  const threshold = (side) => gauge.grade + (side === gauge.side ? 1.524 : 0)
+  function gaugeFloor(x) {
+    const d = gauge.span - (x - gauge.x) * gauge.side
+    const run = gauge.long ? 12.526 : 12.497
+    return (
+      gauge.grade +
+      0.6096 * clamp((run - d) / 3.048) +
+      0.9144 * clamp(((gauge.long ? 4.145 : 4.115) - d) / 2.134)
+    )
+  }
+  // The two service paths form a continuous loop via the galleries. Follow
+  // both banks and keep the first turn outside the station side walls.
+  function path(side, z) {
+    const a = clamp((z - cz) / (gauge.z - cz))
+    const blend = ramp(7, 38, z - cz) * ramp(6, 39, gauge.z - z)
+    const direct = mix(cx + side * (span + 19), gauge.x + side * (gauge.span + 7), a)
+    const line = river(z) + side * (width(z) + 15 + 3 * noise(z / 21, side * 14))
+    const x = mix(direct, line, blend)
+    const plain = clamp(natural(x, z), 2.1, 6.1)
+    return { x, z, y: mix(mix(grade, threshold(side), a), plain, 0.82 * blend) }
+  }
+  const profiles = new Map()
+  function paths(z) {
+    if (!Number.isInteger(z)) return [path(-1, z), path(1, z)]
+    if (!profiles.has(z)) profiles.set(z, [path(-1, z), path(1, z)])
+    return profiles.get(z)
+  }
+  function trail(x, z) {
+    if (z < cz - 5 || z > gauge.z + 5) return Infinity
+    const [l, r] = paths(z)
+    return Math.min(Math.abs(l.x - x), Math.abs(r.x - x))
+  }
+  function gaugeWeight(x, z) {
+    const ax = Math.abs(x - gauge.x) - gauge.span
+    return ramp(-3, 0, ax) * ramp(17, 9, ax) * ramp(10, 4.8, Math.abs(z - gauge.z))
+  }
+  function ground(x, z) {
+    let h = natural(x, z)
+    if (z >= cz - 7 && z <= gauge.z + 7) {
+      for (const pt of paths(z)) {
+        const weight =
+          ramp(10, 2.6, Math.abs(x - pt.x)) * ramp(cz - 7, cz, z) * ramp(gauge.z + 7, gauge.z, z)
+        h = mix(h, pt.y, weight)
+      }
+    }
+    h = mix(h, grade, gradeWeight(x, z))
+    return mix(h, threshold(Math.sign(x - gauge.x)), gaugeWeight(x, z))
+  }
+  function onGauge(x, z) {
+    return Math.abs(x - gauge.x) <= gauge.span && Math.abs(z - gauge.z) <= 1.44
+  }
+  function floor(x, z) {
+    if (Math.abs(z - cz) <= 4 && Math.abs(x - cx) <= span + 14) return grade + 0.12
+    if (onGauge(x, z)) return gaugeFloor(x)
+    return meshHeight(ground, x, z)
+  }
   return {
+    gauge,
+    gaugeFloor,
+    threshold,
+    gaugeWeight,
+    path,
+    trail,
+    moisture,
     seed,
     forest,
     relief,
@@ -135,6 +226,13 @@ export function actionAt(plan, progress, x, z) {
 }
 export function canWalk(plan, x, z, oldHeight) {
   const { x: cx, z: cz, span } = plan.site
+  if (Math.max(Math.abs(x), Math.abs(z)) > extent) return false
+  if (
+    Math.abs(x - plan.gauge.x) < plan.gauge.span &&
+    Math.abs(z - plan.gauge.z) > 1.16 &&
+    Math.abs(z - plan.gauge.z) < 1.76
+  )
+    return false
   const lateral = Math.abs(z - cz),
     along = Math.abs(x - cx)
   if (along < span + 0.2 && lateral > 3.2 && lateral < 4.4) return false

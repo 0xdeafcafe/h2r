@@ -87,3 +87,36 @@ test('walk height follows both rendered triangles and rejects the upper river be
     x = p.river(z)
   assert.equal(canWalk(p, x, z, p.floor(x, z)), false)
 })
+
+test('both gauge spans meet graded landings and complete a walkable circuit', () => {
+  const keys = new Set()
+  for (let seed = 0; seed < 64; seed++) {
+    const p = valleyPlan({ seed, relief: seed % 2 ? 145 : 65 })
+    const g = p.gauge
+    keys.add(g.key)
+    for (const s of [-1, 1]) {
+      const check = (x, z) => {
+        const v = p.floor(x, z)
+        assert.ok(canWalk(p, x, z, h), 'seed ' + seed + ' near ' + [x, z, h, v])
+        h = v
+      }
+      let h = p.site.grade
+      for (let d = 0; d <= p.site.span + 19; d += 0.125) check(p.site.x + s * d, p.site.z)
+      for (let z = p.site.z; z <= g.z; z += 0.125) check(p.path(s, z).x, z)
+      for (let d = g.span + 7; d >= -g.span - 7; d -= 0.125) check(g.x + s * d, g.z)
+      assert.ok(Math.abs(h - p.threshold(-s)) < 0.001)
+      assert.ok(Math.abs(p.gaugeFloor(g.x + s * g.span) - p.threshold(s)) < 0.001)
+    }
+  }
+  assert.equal(keys.size, 2)
+})
+
+test('the 500 m area includes a sheltered river and a drier upper meadow', () => {
+  for (let seed = 0; seed < 32; seed++) {
+    const p = valleyPlan({ seed })
+    const upper = p.fallZ - 60
+    assert.ok(p.moisture(p.river(168) + 22, 168) > p.moisture(p.river(upper) + 22, upper) + 0.4)
+    assert.equal(canWalk(p, 250.1, 0, p.floor(250.1, 0)), false)
+    assert.equal(canWalk(p, -240, -220, p.floor(-240, -220)), true)
+  }
+})

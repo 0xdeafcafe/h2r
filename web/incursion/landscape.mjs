@@ -77,13 +77,15 @@ function groundMesh(scene, p, stone) {
     stoneGrey = color(0x999492),
     dark = color(0x434d54),
     snow = color(0xe4ecf1)
-  const g = grid(320, 320, (_, __, i, j) => {
-    const x = axis(i - 160),
-      z = axis(j - 160),
+  const g = grid(492, 492, (_, __, i, j) => {
+    const x = axis(i - 246),
+      z = axis(j - 246),
       y = ground(x, z)
     return [x, y, z, green]
   })
   const { normal, position, color: colors } = g.attributes
+  const cover = new T.BufferAttribute(new Float32Array(position.count * 2), 2)
+  g.setAttribute('cover', cover)
   for (let i = 0; i < position.count; i++) {
     const x = position.getX(i),
       z = position.getZ(i),
@@ -97,7 +99,16 @@ function groundMesh(scene, p, stone) {
       .clone()
       .lerp(green, clamp(0.45 + patch * 0.65 + detail * 0.18))
       .lerp(dark.clone().lerp(stoneGrey, 0.64 + band * 0.32 + detail * 0.14), clamp(rock))
-    c.lerp(snow, ramp(95, 134, h + patch * 16) * ramp(0.3, 0.72, ny))
+    const wet = p.moisture(x, z)
+    const trail = ramp(2.6, 0.8, p.trail(x, z) + detail * 0.22)
+    const rockMix = clamp(rock + trail * 0.27)
+    const waterline = z < p.fallZ ? p.rise : 0
+    const bank = ramp(2.4, 0.15, h - waterline) * ramp(16, 3, p.channel(x, z))
+    c.lerp(color(0x235943), wet * 0.46 * (1 - clamp(rock) * 0.6))
+    c.lerp(color(0x998e67), trail * 0.6)
+    c.lerp(color(0x293d3b), bank * 0.76)
+    cover.setXY(i, clamp(rockMix + bank), clamp(wet * (1 - trail) + bank * 0.25))
+    c.lerp(snow, ramp(81, 115, h + patch * 18) * ramp(0.3, 0.72, ny))
     c.lerp(dark, ramp(1.38, 0.05, h) * 0.89)
     const hollow = (ground(x - 3, z) + ground(x + 3, z) + ground(x, z - 3) + ground(x, z + 3)) * 0.25 - h
     c.multiplyScalar(
@@ -261,13 +272,16 @@ function scatter(scene, p, stone) {
       ])
     }
   }
-  for (let i = 0; i < 8700; i++) {
-    const z = rng() * 236 - 117,
+  for (let i = 0; i < 13900; i++) {
+    const z = rng() * 490 - 245,
       x = i < 650 ? river(z) + (width(z) + rng() * 7 - 3) * (rng() < 0.5 ? 1 : -1) : rng() * 264 - 132
     const h = ground(x, z),
       d = p.channel(x, z)
     if (
       h < -1.65 ||
+      p.gaugeWeight(x, z) > 0.04 ||
+      p.trail(x, z) < 3.1 ||
+      (Math.abs(z - p.gauge.z) < 6 && Math.abs(x - p.gauge.x) < p.gauge.span + 11) ||
       p.gradeWeight(x, z) > 0.06 ||
       (Math.abs(x - site.x) < site.span + 16 && Math.abs(z - site.z) < 7)
     )
@@ -287,8 +301,13 @@ function scatter(scene, p, stone) {
         rng() * tau,
         color(i < 650 ? 0x777e7b : 0xa6a59f).multiplyScalar(0.68 + rng() * 0.47),
       ])
-    } else if (d > 2 && h < 68 && slope < 0.99 && rng() < ((0.31 + patch * 0.86) * p.forest) / 100) {
-      const scale = 2.3 + 9 * treesRng() ** 1.4
+    } else if (
+      d > 2 &&
+      h < 68 &&
+      slope < 0.99 &&
+      rng() < ((0.16 + patch * 0.72 + 0.57 * p.moisture(x, z)) * p.forest) / 100
+    ) {
+      const scale = 2.3 + (6.2 + 9 * p.moisture(x, z)) * treesRng() ** 1.35
       trees.push([
         x,
         meshHeight(ground, x, z) - 0.35,
@@ -297,7 +316,7 @@ function scatter(scene, p, stone) {
         scale,
         scale,
         treesRng() * tau,
-        color(0xffffff).multiplyScalar(0.56 + treesRng() * 0.64),
+        color(0xffffff).multiplyScalar(0.59 + treesRng() * 0.67 - 0.18 * p.moisture(x, z)),
       ])
     }
   }
@@ -313,24 +332,35 @@ function scatter(scene, p, stone) {
     points.push(x - 0.058, 0, z, x + 0.058, 0, z, x * 1.35, h, z * 1.25)
     colors.push(0.23, 0.32, 0.13, 0.22, 0.29, 0.12, 0.87, 0.96, 0.46)
   }
-  for (let i = 0; i < 15400; i++) {
+  for (let i = 0; i < 24500; i++) {
     const x = rng() * 164 - 82,
-      z = rng() * 159 - 91,
+      z = rng() * 438 - 214,
       y = ground(x, z)
     if (
-      y < 0.3 ||
-      y > 32 ||
+      y < (z < fallZ ? rise : 0) + 0.3 ||
+      p.trail(x, z) < 1.9 ||
+      p.gaugeWeight(x, z) > 0.12 ||
+      y > 63 ||
       p.gradeWeight(x, z) > 0.4 ||
       noise(x / 6, z / 6) < -0.14 ||
       Math.abs(ground(x + 0.5, z) - y) > 0.29
     )
       continue
-    const h = 0.24 + rng() * 0.56
-    herbs.push([x, y - 0.13, z, h * 1.8, h, h * 1.8, rng() * tau, color(0xbed077)])
+    const h = 0.23 + rng() * (0.42 + 0.4 * p.moisture(x, z))
+    herbs.push([
+      x,
+      y - 0.13,
+      z,
+      h * 1.8,
+      h,
+      h * 1.8,
+      rng() * tau,
+      color(0xcece75).lerp(color(0x58ab59), p.moisture(x, z)),
+    ])
   }
   instances(scene, geometry(points, colors), leaf, herbs, false)
 }
-export function landscape(scene, p) {
+export function landscape(scene, p, materials) {
   const tex = grainTexture()
   const stone = textured(
     new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.94 }),
@@ -342,10 +372,23 @@ export function landscape(scene, p) {
  diffuseColor.rgb*=.31+1.35*m;
  float seam=noiseAt(vec2(worldPos.x*.25+worldPos.z*.32,worldPos.y*1.5+m*.3));
  diffuseColor.rgb*=.75+.39*seam;
+ vec3 slope=normalize(cross(dFdx(worldPos),dFdy(worldPos)));
+ float crag=1.-smoothstep(.38,.93,abs(slope.y));
+ vec2 bedding=vec2(worldPos.x*.28-worldPos.z*.32,worldPos.y*.92+worldPos.x*.065);
+ float gash=abs(noiseAt(bedding+vec2(.21,m*.47))-.51);
+ float edge=.63+.42*smoothstep(.002,.135,gash);
+ diffuseColor.rgb*=mix(1.,edge,crag);
+ diffuseColor.rgb+=vec3(.055,.042,.022)*smoothstep(.53,.71,m)*crag;
  `,
   )
+  const cliffs = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.83 })
+  cliffs.onBeforeCompile = stone.onBeforeCompile
+  cliffs.customProgramCacheKey = stone.customProgramCacheKey
+  materials.apply(stone, 'terrain')
+  materials.apply(cliffs, 'rock')
   groundMesh(scene, p, stone)
-  scatter(scene, p, stone)
+  scatter(scene, p, cliffs)
+  woodland(scene, p)
   water(scene, p, tex)
   return tex
 }
@@ -361,9 +404,14 @@ function water(scene, p, tex) {
     tex,
     `
  vec2 uv=worldPos.xz;
+ uv.x+=.12*noiseAt(uv*.74);
+ uv.y+=.23*noiseAt(uv*.39);
  vec3 v=normalize(cameraPosition-worldPos);
  float ripple=noiseAt(uv*vec2(.75,4.2))*.51+noiseAt(uv*vec2(2.4,11.3))*.34+noiseAt(uv*vec2(7.7,30.))*.15;
  float horizon=pow(1.-abs(v.y),3.);
+ float wave=noiseAt(uv*vec2(1.7,5.2));
+ float shore=smoothstep(.35,.52,diffuseColor.g);
+ diffuseColor.rgb+=vec3(.39,.48,.47)*shore*smoothstep(.51,.91,wave);
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.39,.64,.76),horizon*.7+ripple*.16);
  diffuseColor.rgb*=.64+ripple*.67;
  diffuseColor.rgb+=vec3(.75,.89,.95)*smoothstep(.76,.94,ripple)*(.26+horizon);
@@ -374,7 +422,7 @@ function water(scene, p, tex) {
       const z = upper ? mix(-490, fallZ - 1.42, v) : mix(fallZ, 490, v)
       const d = (u * 2 - 1) * (width(z) + 6),
         x = river(z) + d
-      const shallow = ramp(-2.2, -0.18, p.ground(x, z))
+      const shallow = ramp(-2.2, -0.18, p.ground(x, z) - (upper ? rise : 0))
       const c = color(0x176266)
         .lerp(color(0x7cc4ae), shallow * 0.84)
         .lerp(color(0xe4f6fb), ramp(10, 4, z - fallZ) * (!upper ? 1 : 0))
@@ -387,7 +435,8 @@ function water(scene, p, tex) {
     tex,
     `
  vec2 uv=worldPos.xy;
- float streak=noiseAt(uv*vec2(2.,.09))*.65+noiseAt(uv*vec2(9.,.48))*.35;
+ uv.x+=noiseAt(uv*vec2(.34,.17))*.23;
+ float streak=noiseAt(uv*vec2(2.,.09))*.49+noiseAt(uv*vec2(9.,.48))*.29+noiseAt(uv*vec2(.52,.025))*.22;
  diffuseColor.rgb*=.52+.92*streak;`,
   )
   const waterfall = grid(48, 100, (u, v) => {
@@ -430,17 +479,26 @@ function water(scene, p, tex) {
 
 export function lighting(scene) {
   scene.background = color(0xc9dcea)
-  scene.fog = new T.FogExp2(0xb7c9d6, 0.0062)
+  scene.fog = new T.FogExp2(0xb7c9d6, 0.0052)
   const sky = new T.Mesh(
     new T.SphereGeometry(1100, 36, 22),
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
       vertexShader: `varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec3 dir;void main(){
+      fragmentShader: `varying vec3 dir;
+ float hashCloud(vec2 p){return fract(sin(dot(mod(p,1024.),vec2(23.17,89.41)))*7342.82);}
+ float cloud(vec2 p){
+ vec2 a=floor(p);vec2 f=fract(p); f=f*f*(3.-2.*f);
+ return mix(mix(hashCloud(a),hashCloud(a+vec2(1,0)),f.x),mix(hashCloud(a+vec2(0,1)),hashCloud(a+vec2(1,1)),f.x),f.y);
+ }
+ void main(){
  vec3 d=normalize(dir);float h=max(0.,d.y);
  vec3 s=mix(vec3(.57,.72,.81),vec3(.085,.29,.54),smoothstep(.03,.78,h));
  s+=pow(max(dot(d,normalize(vec3(-.75,.65,.14))),0.),14.)*vec3(.4,.33,.23);
+ vec2 q=d.xz/max(.06,h)*1.8;
+ float clouds=.56*cloud(q)+.26*cloud(q*2.7)+.13*cloud(q*6.4)+.05*cloud(q*18.);
+ s=mix(s,vec3(.91,.93,.95),smoothstep(.48,.79,clouds)*smoothstep(.04,.25,h)*.82);
  gl_FragColor=vec4(s,1.);
  #include <colorspace_fragment>
  }`,
@@ -449,19 +507,97 @@ export function lighting(scene) {
   scene.add(sky)
   scene.add(new T.HemisphereLight(0xdcecff, 0x838794, 1.27))
   const sun = new T.DirectionalLight(0xfff0d7, 2.68)
-  sun.position.set(-105, 88, 58)
+  sun.position.set(-172, 176, 88)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
   Object.assign(sun.shadow.camera, {
-    left: -105,
-    right: 105,
-    bottom: -105,
-    top: 105,
+    left: -205,
+    right: 205,
+    bottom: -239,
+    top: 239,
     near: 0.1,
-    far: 355,
+    far: 545,
   })
-  sun.shadow.normalBias = 0.105
+  sun.shadow.normalBias = 0.149
   sun.shadow.bias = -0.00015
   sun.shadow.camera.updateProjectionMatrix()
   scene.add(sun)
+}
+
+// Broad leaves and low pockets of mist collect in the downstream shelter.
+function woodland(scene, p) {
+  const rng = sequence(p.seed + 617),
+    points = [],
+    colors = [],
+    plants = []
+  for (let i = 0; i < 17; i++) {
+    const a = (tau * i) / 17,
+      h = 0.44 + rng() * 0.56,
+      r = 0.28 + rng() * 0.57
+    const tip = (t, w) => [
+      r * t * Math.cos(a) - w * Math.sin(a),
+      h * Math.sin(t * 2.35),
+      r * t * Math.sin(a) + w * Math.cos(a),
+    ]
+    for (let j = 0; j < 4; j++) {
+      const t = j / 4,
+        v = t + 0.25
+      const w = 0.083 * Math.sin(t * Math.PI),
+        u = 0.083 * Math.sin(v * Math.PI)
+      points.push(...tip(t, -w), ...tip(t, w), ...tip(v, -u), ...tip(t, w), ...tip(v, u), ...tip(v, -u))
+      for (let k = 0; k < 6; k++) colors.push(0.085 + 0.17 * t, 0.23 + 0.24 * t, 0.045 + 0.09 * t)
+    }
+  }
+  for (let i = 0; i < 5100; i++) {
+    const z = 24 + rng() * 217,
+      x = p.river(z) + (rng() < 0.5 ? -1 : 1) * (p.width(z) + rng() ** 1.8 * 55)
+    const h = p.ground(x, z)
+    if (
+      h < 0.24 ||
+      h > 29 ||
+      p.trail(x, z) < 2.35 ||
+      p.gaugeWeight(x, z) > 0.05 ||
+      p.gradeWeight(x, z) > 0.04 ||
+      Math.abs(p.ground(x + 1, z) - h) > 0.65 ||
+      p.noise(x / 7, z / 7) < -0.19 ||
+      rng() > p.moisture(x, z)
+    )
+      continue
+    const scale = 0.43 + rng() ** 2 * 0.96
+    plants.push([
+      x,
+      h - 0.15,
+      z,
+      scale,
+      scale,
+      scale,
+      tau * rng(),
+      color(0xffffff).multiplyScalar(0.47 + 0.57 * rng()),
+    ])
+  }
+  instances(
+    scene,
+    geometry(points, colors),
+    new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }),
+    plants,
+    false,
+  )
+  const haze = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    vertexShader: `varying vec2 v; varying float dist; void main(){
+ v=uv-.5; vec4 c=modelViewMatrix*vec4(0.,0.,0.,1.); dist=-c.z;
+ c.xy+=v*vec2(65.,10.);
+ gl_Position=projectionMatrix*c;}`,
+    fragmentShader: `varying vec2 v;varying float dist;
+ void main(){float a=max(0.,1.-4.*dot(v,v));gl_FragColor=vec4(.71,.81,.81,.2*a*a*smoothstep(12.,40.,dist));}`,
+  })
+  const plane = new T.PlaneGeometry(65, 10)
+  for (let i = 0; i < 20; i++) {
+    const z = 78 + i * 8
+    const m = new T.Mesh(plane, haze)
+    m.position.set(p.river(z) + rng() * 28 - 14, 2 + rng() * 4, z)
+    scene.add(m)
+  }
 }
