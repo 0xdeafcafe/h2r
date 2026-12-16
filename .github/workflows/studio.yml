@@ -2,13 +2,30 @@ name: Studio checks
 
 on:
   workflow_dispatch:
+  # master: every push that touches a crate these jobs test (or this file);
+  # checks/studio/** branches: the same paths, pushed to try a change.
   push:
-    branches: ['checks/studio/**']
+    branches: [master, 'checks/studio/**']
+    paths:
+      - 'crates/apps/studio/**'
+      - 'crates/apps/studio-proto/**'
+      - 'crates/engine/native-render/**'
+      - 'crates/extensions/game-render/**'
+      - 'crates/formats/tags-material/**'
+      - 'crates/runtime/background/**'
+      - 'crates/runtime/timeline/**'
+      - 'crates/tools/hud-kit/**'
+      - 'crates/engine/hud-kit-core/**'
+      - 'crates/tools/scenario-edit/**'
+      - 'crates/tools/geometry-edit/**'
+      - 'Cargo.lock'
+      - '.github/workflows/studio.yml'
 
 permissions:
   contents: read
 
-# Each Studio branch has its own runners, independent of the master queue.
+# Each branch has its own runners, apart from the master queue; a newer push
+# to the same branch, master included, cancels the run before it.
 concurrency:
   group: studio-checks-${{ github.ref }}
   cancel-in-progress: true
@@ -30,8 +47,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Studio
+          # Studio runs past the timeout as one job: four runners, by module.
+          - name: Studio (api)
+            packages: -p studio
+            filter: "test(/^api::/)"
+          - name: Studio (headless)
+            packages: -p studio
+            filter: "test(/^headless::/)"
+          - name: Studio (director)
+            packages: -p studio
+            filter: "test(/^director::/)"
+          - name: Studio (rest)
             packages: -p studio -p studio-proto
+            filter: "not (test(/^api::/) | test(/^headless::/) | test(/^director::/))"
           - name: Map loading
             packages: -p native-render -p game-render -p tags-material
           - name: Scheduling and timing
@@ -54,4 +82,6 @@ jobs:
           curl -LsSf https://get.nexte.st/0.9/mac | tar zxf - -C "$bin"
           echo "$bin" >> "$GITHUB_PATH"
       - name: Run disc-free tests
-        run: cargo xtask test --no-ledger ${{ matrix.packages }}
+        env:
+          FILTER: ${{ matrix.filter }}
+        run: cargo xtask test --no-ledger ${{ matrix.packages }} ${FILTER:+-E "$FILTER"}
