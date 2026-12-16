@@ -499,6 +499,33 @@ pub fn swatch(ui: &Ui, id: &str, colour: &mut [f32; 3], tip: &str) -> bool {
     ui.color_picker3("##picker", colour)
 }
 
+/// A colour chip, a [`swatch`]'s size: a click picks `colour` (true). The
+/// chip `on` wears the accent's ring.
+pub fn colour_chip(ui: &Ui, id: &str, colour: [f32; 3], on: bool, tip: &str) -> bool {
+    let h = theme::control_h();
+    let (clicked, hovered, held) = theme::press_box(ui, &format!("##{id}"), [h, h]);
+    let [x, y] = ui.item_rect_min();
+    let dl = theme::paint();
+    let [r, g, b] = colour;
+    dl.add_rect([x + 3.0, y + 3.0], [x + h - 3.0, y + h - 3.0], ink(ui, [r, g, b, 1.0]))
+        .rounding(theme::CONTROL_R - 1.0)
+        .filled(true)
+        .build();
+    let (ring, thick) = if on {
+        (theme::ACCENT, 2.0)
+    } else if hovered || held {
+        (theme::BOX_HOVER, 1.0)
+    } else {
+        (theme::CONTROL_BORDER, 1.0)
+    };
+    dl.add_rect([x + 1.0, y + 1.0], [x + h - 1.0, y + h - 1.0], ink(ui, ring)).rounding(theme::CONTROL_R).thickness(thick).build();
+    theme::nav_ring(ui);
+    if !tip.is_empty() {
+        ui.set_item_tooltip(tip);
+    }
+    clicked
+}
+
 /// A [`dial`]'s face.
 pub const DIAL: f32 = 40.0;
 

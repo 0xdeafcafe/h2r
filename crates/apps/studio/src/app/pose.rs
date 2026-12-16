@@ -308,48 +308,6 @@ impl View {
     }
 }
 
-/// What the stage is drawn over.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Backdrop {
-    #[default]
-    Dark,
-    Mid,
-    Light,
-}
-
-impl Backdrop {
-    pub const ALL: [Backdrop; 3] = [Backdrop::Dark, Backdrop::Mid, Backdrop::Light];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Backdrop::Dark => "dark",
-            Backdrop::Mid => "mid",
-            Backdrop::Light => "light",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Backdrop::Dark => "Dark",
-            Backdrop::Mid => "Mid",
-            Backdrop::Light => "Light",
-        }
-    }
-
-    pub fn parse(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|b| b.name() == name)
-    }
-
-    /// Its clear, sRGB-encoded, from the theme's surfaces.
-    pub fn colour(self) -> [f64; 3] {
-        let c = match self {
-            Backdrop::Dark => crate::theme::STAGE,
-            Backdrop::Mid => crate::theme::CANVAS,
-            Backdrop::Light => crate::theme::FAINT,
-        };
-        [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]
-    }
-}
 
 /// The mouth: its weight, and the sound it was read from when it was.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -393,7 +351,8 @@ pub struct PoseStudio {
     pub selected: Option<usize>,
     pub mouth: Mouth,
     pub view: View,
-    pub backdrop: Backdrop,
+    /// What the character stands against (`app::pose_background`).
+    pub background: super::pose_background::Background,
     /// The stage's light: its rig and the preset or saved rig it came
     /// from (`app::stage_light`).
     pub light: super::stage_light::StageLight,
@@ -1107,23 +1066,34 @@ impl App {
 }
 
 /// `model` drawn by the stage's renderer (the native preview's resident
-/// portrait, `preview::Portrait`) at `camera` over `backdrop`, lit by
-/// `light`'s strongest lamp, as RGBA bytes: what `pose.render` writes and
-/// the page shows.
+/// portrait, `preview::Portrait`) at `camera` over `background`'s clear
+/// (no sweep and no shadow: the preview has no backdrop pass), lit by
+/// `light`'s strongest lamp, as RGBA bytes: what `pose.render` writes when
+/// the game's renderer cannot draw. Transparent is drawn over black and
+/// over white, the difference its alpha (`pose_background::matte`).
 pub fn draw(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     model: &PoseModel,
     camera: &Camera,
-    backdrop: Backdrop,
+    background: &super::pose_background::Background,
     light: super::stage_light::Rig,
     size: [u32; 2],
 ) -> Result<(Vec<u8>, u32, u32), String> {
     let mut stage = preview::Portrait::new(device, queue, &model.piece, size);
-    stage.render(device, queue, &model.nodes, model.sphere, camera, light.main_toward(camera), backdrop.colour());
-    let texture = stage.texture();
-    let rgba = crate::headless::read_texture(device, queue, texture).map_err(|e| format!("{e:#}"))?;
-    Ok((rgba, texture.width(), texture.height()))
+    let key = light.main_toward(camera);
+    let mut over = |clear: [f64; 3]| {
+        stage.render(device, queue, &model.nodes, model.sphere, camera, key, clear);
+        let texture = stage.texture();
+        let rgba = crate::headless::read_texture(device, queue, texture).map_err(|e| format!("{e:#}"))?;
+        Ok::<_, String>((rgba, texture.width(), texture.height()))
+    };
+    if background.kind == super::pose_background::Kind::Transparent {
+        let (black, w, h) = over([0.0; 3])?;
+        let (white, ..) = over([1.0; 3])?;
+        return Ok((super::pose_background::matte(&black, &white), w, h));
+    }
+    over(background.clear_f64())
 }
 
 // ---------------------------------------------------------------------

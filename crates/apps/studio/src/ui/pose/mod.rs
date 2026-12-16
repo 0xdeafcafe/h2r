@@ -30,11 +30,12 @@ use super::controls::dock::{self, Side};
 use super::controls::{self, Anchor, Dial, Mark, ToolItem, ViewState};
 use crate::app::App;
 use crate::app::anim::{AnimError, Drive, FacePose, node_label, parent_of};
-use crate::app::pose::{self, Angle, Backdrop, LeftTab, RightTab, Space, Tool, View};
+use crate::app::pose::{self, Angle, LeftTab, RightTab, Space, Tool, View};
 use crate::app::pose_catalog;
 use crate::theme::{self, ButtonKind, ValueBar, icon};
 use crate::viewport::Gpu;
 
+mod background;
 mod bone;
 mod head;
 pub(crate) mod keys;
@@ -46,6 +47,7 @@ mod stage;
 use bone::*;
 use head::*;
 use left::*;
+use background::*;
 use lighting::*;
 use picker::*;
 use stage::*;
@@ -119,7 +121,7 @@ struct Drawn {
     key: PictureKey,
     view: View,
     size: [u32; 2],
-    backdrop: Backdrop,
+    background: crate::app::pose_background::Background,
     light: crate::app::stage_light::Rig,
     /// Drawn by the game's renderer, not the preview.
     game: bool,
@@ -181,9 +183,11 @@ pub struct PoseUi {
     notice: Notice,
 }
 
-/// The stage's own texture the game's frame is copied into, its alpha
-/// set to 1, registered with the UI renderer.
+/// The stage's own texture the backdrop pass draws the game's frame into
+/// (`app::pose_backdrop_gpu`), opaque, registered with the UI renderer.
 struct GameTarget {
+    /// Read back by the tests (`PoseUi::game_picture`).
+    #[cfg_attr(not(test), allow(dead_code))]
     texture: wgpu::Texture,
     view: wgpu::TextureView,
     id: ExternalTextureId,

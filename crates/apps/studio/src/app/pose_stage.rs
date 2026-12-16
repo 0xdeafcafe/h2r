@@ -18,10 +18,11 @@
 //!        |   Opaque: layer 1 (depth, accumulation), layer 3
 //!        |   AfterLights: layer 2 (the emblem), layer 15
 //!        v
-//!  LevelFrame { scene: [character], look: noon over the backdrop }
+//!  LevelFrame { scene: [character], look: noon over the background's clear }
 //!        |   Renderer::draw_hosted (the graph, its post)
 //!        v
-//!  HostedFrame colour -> the stage's own texture | read back (pose.render)
+//!  HostedFrame colour + depth -> backdrop pass (app::pose_backdrop_gpu)
+//!        -> the stage's own texture | read back (pose.render)
 //! ```
 
 use std::sync::{Arc, Mutex};
@@ -36,7 +37,9 @@ use scenario_edit::render::lock;
 
 use super::App;
 use super::anim::PoseModel;
-use super::pose::{Backdrop, Character};
+use super::pose::Character;
+use super::pose_backdrop_gpu::{self as backdrop, Scene};
+use super::pose_background::{self as bg, Background, Kind};
 use super::stage_light::Rig;
 use crate::viewport::level::Loading;
 
@@ -239,6 +242,8 @@ pub(crate) struct Drew {
     /// one's stages, draws and render passes (`FrameReport`).
     pub frames: usize,
     pub report: [u64; 3],
+    /// The pixels of the frame, as drawn, that are not the clear.
+    pub covered: usize,
 }
 
 /// The game's renderer for one stage: the loaded character and the
@@ -314,7 +319,7 @@ impl GameStage {
     }
 
     /// Draws `model` (its pose) through `layer` at `camera` over
-    /// `backdrop` at `size`, leaving the frame in the renderer's targets
+    /// `background`'s clear at `size`, leaving the frame in the renderer's targets
     /// ([`Self::colour`]). `Err` names why nothing of it can draw.
     pub(crate) fn draw(
         &mut self,
@@ -322,7 +327,7 @@ impl GameStage {
         layer: &Arc<Mutex<CharacterLayer>>,
         model: &PoseModel,
         camera: &Camera,
-        backdrop: Backdrop,
+        background: Background,
         light: Rig,
         size: [u32; 2],
     ) -> Result<Drew, String> {
@@ -334,14 +339,13 @@ impl GameStage {
         let renderer = self
             .renderer
             .get_or_insert_with(|| Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default()));
-        let mut view = scenario_edit::native_view::render_camera(camera, size);
-        view.viewport = [0, 0, 480, 640];
+        let view = stage_view(camera, size);
         let frame = LevelFrame {
             camera: view,
             opaque: Vec::new(),
             after_lights: Vec::new(),
             scene: vec![Arc::clone(layer) as SharedScene],
-            look: look(backdrop),
+            look: look(background.clear()),
         };
         self.tick = self.tick.wrapping_add(1);
         self.frame = Some(frame.draw(renderer, (size[0], size[1]), self.tick));
@@ -355,7 +359,7 @@ impl GameStage {
             let first = l.left_out.first().map_or("no part of it has a layer-3 or layer-15 program".to_owned(), Clone::clone);
             return Err(format!("nothing of the character draws: {first}"));
         }
-        Ok(Drew { any: l.drew, warming: l.warming, gaps: l.left_out.clone(), opaque: l.parts, sorted: l.sorted, first: l.first, sections: l.sections.clone(), overlay: l.overlay, colours: l.objects.change_colours(l.definition), frames: 1, report })
+        Ok(Drew { any: l.drew, warming: l.warming, gaps: l.left_out.clone(), opaque: l.parts, sorted: l.sorted, first: l.first, sections: l.sections.clone(), overlay: l.overlay, colours: l.objects.change_colours(l.definition), frames: 1, report, covered: 0 })
     }
 
     /// The last frame's colour (`Rgba8Unorm`, gamma space) and its size.
@@ -364,43 +368,100 @@ impl GameStage {
     }
 
     /// `model` drawn once its pipelines are made (at most [`WARM_FRAMES`]),
-    /// read back as RGBA ([`Self::read`]) and checked ([`Self::check`]):
-    /// `pose.render`'s picture. `Err` names why the game's picture is not the character.
+    /// checked as drawn (it must hold some of the character, [`covered`])
+    /// and read back as RGBA with `background` behind: `pose.render`'s
+    /// picture. The backdrop pass puts a Studio or Colour background behind
+    /// ([`Self::read_over`]); Transparent is two more frames, cleared black
+    /// and white, whose difference is the alpha (`pose_background::matte`).
+    /// `Err` names why the game's picture is not the character.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn capture(
         &mut self,
         ctx: &gfx::GfxContext,
         layer: &Arc<Mutex<CharacterLayer>>,
         model: &PoseModel,
         camera: &Camera,
-        backdrop: Backdrop,
+        background: Background,
         light: Rig,
         size: [u32; 2],
     ) -> Result<(Vec<u8>, u32, u32, Drew), String> {
-        let mut drew = self.draw(ctx, layer, model, camera, backdrop, light, size)?;
+        let mut drew = self.draw(ctx, layer, model, camera, background, light, size)?;
         let mut frames = 1;
         for _ in 0..WARM_FRAMES {
             if drew.any && !drew.warming {
                 break;
             }
             std::thread::sleep(WARM_STEP);
-            drew = self.draw(ctx, layer, model, camera, backdrop, light, size)?;
+            drew = self.draw(ctx, layer, model, camera, background, light, size)?;
             frames += 1;
         }
         if !drew.any {
             return Err("the character's pipelines did not finish compiling in 30 s".to_owned());
         }
-        let (rgba, w, h) = self.read(ctx)?;
+        let (rgba, ..) = self.read(ctx)?;
         drew.frames = frames;
         if drew.warming {
             drew.gaps.push("a pipeline was still compiling when the picture was taken".to_owned());
         }
-        if covered(&rgba, backdrop) == 0 {
-            self.explain(ctx, layer, model, camera, backdrop, light, size)?;
+        drew.covered = covered(&rgba, background);
+        if drew.covered == 0 {
+            self.explain(ctx, layer, model, camera, background, light, size)?;
             // A later frame holds the character: that is the picture.
-            let (rgba, w, h) = self.read(ctx)?;
-            return Ok((rgba, w, h, drew));
+            let (rgba, ..) = self.read(ctx)?;
+            drew.covered = covered(&rgba, background);
         }
+        if background.kind == Kind::Transparent {
+            self.draw(ctx, layer, model, camera, Background::colour([0.0; 3]), light, size)?;
+            let (black, w, h) = self.read(ctx)?;
+            self.draw(ctx, layer, model, camera, Background::colour([1.0; 3]), light, size)?;
+            let (white, ..) = self.read(ctx)?;
+            return Ok((bg::matte(&black, &white), w, h, drew));
+        }
+        let scene = backdrop_scene(camera, size, model, &light);
+        let (rgba, w, h) = self.read_over(ctx, &background, &scene)?;
         Ok((rgba, w, h, drew))
+    }
+
+    /// The last frame with `background` behind it ([`Self::encode_over`])
+    /// read back as RGBA, and its size.
+    pub(crate) fn read_over(&self, ctx: &gfx::GfxContext, background: &Background, scene: &Scene) -> Result<(Vec<u8>, u32, u32), String> {
+        let (_, (w, h)) = self.colour().ok_or("the renderer made no frame")?;
+        let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("pose picture"),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let mut encoder = ctx.device.create_command_encoder(&Default::default());
+        self.encode_over(&ctx.device, &mut encoder, &view, wgpu::TextureFormat::Rgba8Unorm, [w, h], background, scene)?;
+        ctx.queue.submit([encoder.finish()]);
+        let rgba = crate::headless::read_texture(&ctx.device, &ctx.queue, &texture).map_err(|e| format!("the game's picture did not read back: {e:#}"))?;
+        Ok((rgba, w, h))
+    }
+
+    /// The backdrop pass (`app::pose_backdrop_gpu`) on `encoder`: the last
+    /// frame with `background` behind it into `target` (`format`, `size`
+    /// no bigger than the frame), opaque.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn encode_over(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        format: wgpu::TextureFormat,
+        size: [u32; 2],
+        background: &Background,
+        scene: &Scene,
+    ) -> Result<(), String> {
+        let frame = self.frame.as_ref().ok_or("the renderer made no frame")?;
+        let size = [size[0].min(frame.size.0), size[1].min(frame.size.1)];
+        backdrop::encode(device, encoder, &frame.colour, &frame.depth, target, format, size, background, scene);
+        Ok(())
     }
 
     /// Checks the stage's first finished picture of a load and of a size:
@@ -414,7 +475,7 @@ impl GameStage {
         layer: &Arc<Mutex<CharacterLayer>>,
         model: &PoseModel,
         camera: &Camera,
-        backdrop: Backdrop,
+        background: Background,
         light: Rig,
         size: [u32; 2],
     ) -> Result<(), String> {
@@ -422,8 +483,8 @@ impl GameStage {
             return Ok(());
         }
         let (rgba, _, _) = self.read(ctx).inspect_err(|why| self.failed = Some(why.clone()))?;
-        if covered(&rgba, backdrop) == 0 {
-            if let Err(why) = self.explain(ctx, layer, model, camera, backdrop, light, size) {
+        if covered(&rgba, background) == 0 {
+            if let Err(why) = self.explain(ctx, layer, model, camera, background, light, size) {
                 self.failed = Some(why.clone());
                 return Err(why);
             }
@@ -465,20 +526,20 @@ impl GameStage {
         layer: &Arc<Mutex<CharacterLayer>>,
         model: &PoseModel,
         camera: &Camera,
-        backdrop: Backdrop,
+        background: Background,
         light: Rig,
         size: [u32; 2],
     ) -> Result<(), String> {
         use native_render::object_tap;
         let before = object_tap::armed();
         object_tap::arm(CHARACTER);
-        let drawn = self.draw(ctx, layer, model, camera, backdrop, light, size);
+        let drawn = self.draw(ctx, layer, model, camera, background, light, size);
         let taps = object_tap::snapshot();
         match before {
             Some(handle) => object_tap::arm(handle),
             None => object_tap::disarm(),
         }
-        let again = self.read(ctx).map(|(rgba, _, _)| covered(&rgba, backdrop)).unwrap_or(0);
+        let again = self.read(ctx).map(|(rgba, _, _)| covered(&rgba, background)).unwrap_or(0);
         if drawn.is_ok() && again > 0 {
             // The first finished frame was a frame early: this one is the
             // character's.
@@ -497,14 +558,13 @@ impl GameStage {
         };
         // The same frame at rest: does the pose move the mesh away?
         lock(layer).at_rest = true;
-        let at_rest = self.draw(ctx, layer, model, camera, backdrop, light, size).ok().and_then(|_| self.read(ctx).ok()).map(|(rgba, _, _)| covered(&rgba, backdrop));
+        let at_rest = self.draw(ctx, layer, model, camera, background, light, size).ok().and_then(|_| self.read(ctx).ok()).map(|(rgba, _, _)| covered(&rgba, background));
         lock(layer).at_rest = false;
         let encoded: Vec<_> = taps.iter().filter(|t| t.outcome == "encoded").collect();
         let dropped: Vec<_> = taps.iter().filter(|t| t.outcome == "dropped").collect();
         let packets: usize = encoded.iter().map(|t| t.packets).sum();
         // Where the character stands for the camera.
-        let mut view = scenario_edit::native_view::render_camera(camera, size);
-        view.viewport = [0, 0, 480, 640];
+        let view = stage_view(camera, size);
         let (centre, radius) = model.sphere;
         let ahead: f32 = (0..3).map(|k| (centre[k] - view.position[k]) * view.forward[k]).sum();
         let seen = ahead + radius > view.near && ahead - radius < view.far;
@@ -547,18 +607,31 @@ impl GameStage {
     }
 }
 
-/// The pixels of `rgba` that are not the backdrop's colour: how much of the
-/// picture the character covers.
-fn covered(rgba: &[u8], backdrop: Backdrop) -> usize {
-    scenario_edit::native_view::preview::covered(rgba, backdrop.colour())
+/// The pixels of `rgba` (a frame as drawn, before the backdrop pass) that
+/// are not `background`'s clear: how much of the picture the character
+/// covers.
+fn covered(rgba: &[u8], background: Background) -> usize {
+    scenario_edit::native_view::preview::covered(rgba, background.clear_f64())
 }
 
-/// The stage's look: the noon sun of the game's Dynamic lighting over the
-/// backdrop's colour, no fog and no clouds. The character is lit by the
-/// page's rig (`stage_light::Rig::object_light`).
-fn look(backdrop: Backdrop) -> Look {
-    let [r, g, b] = backdrop.colour();
-    Look { sky: [r as f32, g as f32, b as f32, 1.0], ..Look::noon() }
+/// The stage's look: the noon sun of the game's Dynamic lighting over
+/// `clear` (gamma space), no fog and no clouds. The character is lit by
+/// the page's rig (`stage_light::Rig::object_light`).
+fn look(clear: [f32; 3]) -> Look {
+    Look { sky: [clear[0], clear[1], clear[2], 1.0], ..Look::noon() }
+}
+
+/// The game's view of `camera` on a `size` stage, as the stage draws it.
+pub(crate) fn stage_view(camera: &Camera, size: [u32; 2]) -> frame_types::RenderCamera {
+    let mut view = scenario_edit::native_view::render_camera(camera, size);
+    view.viewport = [0, 0, 480, 640];
+    view
+}
+
+/// What the backdrop pass needs of a picture of `model` at `camera` lit by
+/// `light`: the frame's view, the posed bounds and the key's way.
+pub(crate) fn backdrop_scene(camera: &Camera, size: [u32; 2], model: &PoseModel, light: &Rig) -> Scene {
+    Scene { view: stage_view(camera, size), bounds: model.bounds, key: light.main_toward(camera) }
 }
 
 /// What the character's load reads of `app`, taken on the UI thread (the

@@ -13,6 +13,8 @@ pub mod anim;
 pub mod pose;
 pub mod pose_catalog;
 pub mod pose_ik;
+pub mod pose_backdrop_gpu;
+pub mod pose_background;
 pub mod pose_stage;
 pub mod stage_light;
 pub mod audition;

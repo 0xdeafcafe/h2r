@@ -15,9 +15,10 @@ use super::view::Gpu;
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::anim::{AnimError, FacePose, node_label, parent_of, tree_order};
-use crate::app::pose::{self, Angle, Backdrop};
+use crate::app::pose::{self, Angle};
 use crate::app::pose_stage::Quality;
 
+mod background;
 mod controls;
 mod lights;
 
@@ -32,7 +33,7 @@ const GET: MethodDef = def(
     m::POSE_GET,
     "The pose on the page: each bone's local rotation ([x,y,z,w] and `angles` [yaw,pitch,roll] degrees), translation, whether each is posed (keyed) or at the model's rest, its depth, its opposite on the other side, and its posed model-space matrix; the selected bone, the mouth (its weight, what drives it: talk, jaw or none, and the sound it was read from), undo and redo (`undo_step` names the step, as Edit > Undo does), the page's panels and tool (as pose.panel answers), the stage's view, and what drew the stage last (`stage.quality` game or preview, null before the page drew it; `gaps` the parts not as in the game; `why` the preview's reason)",
     "{}",
-    r#"{"character":"{tag,name,group,graph,bones}","bones":"[{index,name,parent,depth,opposite,posed:{rotation,translation},rotation,angles,translation,world}]","selected":"integer|null","mouth":"{weight,drive,talk,sound,at_ms,ticks,byte}","can_undo":"boolean","can_redo":"boolean","undo_step":"string|null","panels":"{left,right,right_folded,drawer,tool,space,bones_hidden}","view":"{yaw,pitch,zoom,backdrop,light}","stage":"{quality,gaps,why}","notes":"[string]"}"#,
+    r#"{"character":"{tag,name,group,graph,bones}","bones":"[{index,name,parent,depth,opposite,posed:{rotation,translation},rotation,angles,translation,world}]","selected":"integer|null","mouth":"{weight,drive,talk,sound,at_ms,ticks,byte}","can_undo":"boolean","can_redo":"boolean","undo_step":"string|null","panels":"{left,right,right_folded,drawer,tool,space,bones_hidden}","view":"{yaw,pitch,zoom,background,light} (background as pose.background answers)","stage":"{quality,gaps,why}","notes":"[string]"}"#,
     "{}",
 );
 const SET: MethodDef = def(
@@ -100,8 +101,8 @@ const LIPSYNC: MethodDef = def(
 );
 const RENDER: MethodDef = def(
     m::POSE_RENDER,
-    "Draw the pose as the page's stage does to a PNG outside Git: by the game's renderer (the game's object shaders, its layers around the opaque parts such as an emblem, its post), else by the native preview (base maps, one key light), `quality` saying which and `gaps` what is not as in the game; `renderer` preview draws the preview alone, for a side-by-side. `view` front, side, three_quarter or back framed on the character, default the stage's own orbit; `backdrop` dark, mid or light, default the stage's; `light` a light preset's id or a saved rig's name (pose.lights), default the stage's rig. With no renderer here the PNG is null and a note says why",
-    r#"{"path?":"string (a .png)","size?":"[w,h] (default [640,480])","view?":"front|side|three_quarter|back","backdrop?":"dark|mid|light","light?":"string (a pose.lights preset id or saved name)","renderer?":"game|preview (default game)"}"#,
+    "Draw the pose as the page's stage does to a PNG outside Git: by the game's renderer (the game's object shaders, its layers around the opaque parts such as an emblem, its post), else by the native preview (base maps, one key light), `quality` saying which and `gaps` what is not as in the game; `renderer` preview draws the preview alone, for a side-by-side. `view` front, side, three_quarter or back framed on the character, default the stage's own orbit; `background` studio, colour or transparent, default the stage's kind, with the stage's settings for it (pose.background): studio the sweep and the contact shadow, colour the one colour, transparent alpha 0 where nothing of the character is (two frames cleared black and white, their difference the alpha; a translucent part keeps its share); `covered` counts the pixels the character covers, the background left out; `light` a light preset's id or a saved rig's name (pose.lights), default the stage's rig. With no renderer here the PNG is null and a note says why",
+    r#"{"path?":"string (a .png)","size?":"[w,h] (default [640,480])","view?":"front|side|three_quarter|back","background?":"studio|colour|transparent","light?":"string (a pose.lights preset id or saved name)","renderer?":"game|preview (default game)"}"#,
     r#"{"png":"string|null","width":"integer","height":"integer","covered":"integer","quality":"game|preview|null","gaps":"[string]","parts":"{opaque,first,overlay,sorted,sections,colours}|null (the game's layer-3, layer-1, layer-2 and layer-15 parts drawn; sections: each drawn section's parts by layer; colours: the change colours drawn with, null the default)","notes":"[string]"}"#,
     r#"{"path":"$OUT/pose.png","view":"front"}"#,
 );
@@ -131,6 +132,7 @@ impl Provider for PoseApi {
             controls::PANEL,
             lights::LIGHTS,
             lights::LIGHT,
+            background::BACKGROUND,
             PRESETS,
             PRESET_SAVE,
             PRESET_APPLY,
@@ -163,6 +165,7 @@ impl Provider for PoseApi {
             m::POSE_PANEL => controls::panel(app, &p),
             m::POSE_LIGHTS => lights::lights(app),
             m::POSE_LIGHT => lights::light(app, &p),
+            m::POSE_BACKGROUND => background::background(app, &p),
             _ => return None,
         })
     }
@@ -298,7 +301,7 @@ fn get(app: &mut App) -> Reply {
         "can_redo": can_redo,
         "undo_step": app.pose_step_title(true),
         "panels": controls::panel_json(app),
-        "view": {"yaw": v.yaw.to_degrees(), "pitch": v.pitch.to_degrees(), "zoom": v.zoom, "backdrop": app.pose.backdrop.name(), "light": app.pose.light.name()},
+        "view": {"yaw": v.yaw.to_degrees(), "pitch": v.pitch.to_degrees(), "zoom": v.zoom, "background": app.pose.background.json(), "light": app.pose.light.name()},
         "stage": stage_shown(&app.pose.shown),
         "notes": notes,
     }))
@@ -408,10 +411,10 @@ impl PoseApi {
             view.turn_to(angle);
             view.frame(None);
         }
-        let backdrop = match p.opt_str("backdrop")? {
-            Some(b) => Backdrop::parse(b).ok_or_else(|| err(code::INVALID_PARAMS, format!("backdrop is dark, mid or light, not {b:?}")))?,
-            None => app.pose.backdrop,
-        };
+        let mut background = app.pose.background;
+        if let Some(k) = p.opt_str("background")? {
+            background.kind = background::kind(k)?;
+        }
         let light = match p.opt_str("light")? {
             Some(l) => app.pose_light_named(l).map_err(|e| err(code::INVALID_PARAMS, e))?.0,
             None => app.pose.light.rig,
@@ -452,7 +455,7 @@ impl PoseApi {
         if want_game {
             use crate::app::pose_stage::Route;
             match self.game.route_now(app, &character, &gpu.ctx) {
-                Route::Game(layer) => match self.game.capture(&gpu.ctx, &layer, model, &camera, backdrop, light, size) {
+                Route::Game(layer) => match self.game.capture(&gpu.ctx, &layer, model, &camera, background, light, size) {
                     Ok(drawn) => game = Some(drawn),
                     Err(why) => notes.push(format!("shown in preview quality: {why}")),
                 },
@@ -460,12 +463,19 @@ impl PoseApi {
                 Route::Loading => notes.push("shown in preview quality: the game's renderer is loading".to_owned()),
             }
         }
-        let (rgba, width, height, quality, gaps, parts) = match game {
-            Some((rgba, w, h, drew)) => (rgba, w, h, Quality::Game, drew.gaps, json!({"opaque": drew.opaque, "first": drew.first, "overlay": drew.overlay, "sorted": drew.sorted, "sections": drew.sections, "colours": drew.colours, "frames": drew.frames, "frame": {"stages": drew.report[0], "draws": drew.report[1], "passes": drew.report[2]}})),
+        let (rgba, width, height, quality, gaps, parts, covered) = match game {
+            Some((rgba, w, h, drew)) => (rgba, w, h, Quality::Game, drew.gaps, json!({"opaque": drew.opaque, "first": drew.first, "overlay": drew.overlay, "sorted": drew.sorted, "sections": drew.sections, "colours": drew.colours, "frames": drew.frames, "frame": {"stages": drew.report[0], "draws": drew.report[1], "passes": drew.report[2]}}), drew.covered),
             None => {
                 let (rgba, w, h) =
-                    pose::draw(&gpu.device, &gpu.queue, model, &camera, backdrop, light, size).map_err(|e| err(code::FAILED, e))?;
-                (rgba, w, h, Quality::Preview, Vec::new(), Value::Null)
+                    pose::draw(&gpu.device, &gpu.queue, model, &camera, &background, light, size).map_err(|e| err(code::FAILED, e))?;
+                // The preview draws no backdrop pass: its picture is the clear
+                // where the character is not (alpha 0 for Transparent).
+                let covered = if background.kind == crate::app::pose_background::Kind::Transparent {
+                    rgba.chunks_exact(4).filter(|p| p[3] != 0).count()
+                } else {
+                    scenario_edit::native_view::preview::covered(&rgba, background.clear_f64())
+                };
+                (rgba, w, h, Quality::Preview, Vec::new(), Value::Null, covered)
             }
         };
         if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -473,7 +483,6 @@ impl PoseApi {
         }
         crate::headless::write_png(&out, &rgba, width, height)
             .map_err(|e| err(code::FAILED, format!("{}: {e:#}", out.display())))?;
-        let covered = scenario_edit::native_view::preview::covered(&rgba, backdrop.colour());
         Ok(json!({"png": out.display().to_string(), "width": width, "height": height, "covered": covered, "quality": quality.name(), "gaps": gaps, "parts": parts, "notes": notes}))
     }
 }
