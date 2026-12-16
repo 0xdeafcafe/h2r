@@ -640,6 +640,7 @@ fn recent(
         let look = CardLook {
             picture: texture(card, pictures, gpu),
             poster: card.poster(),
+            poster_title: Some(&card.title),
             glyph: card.glyph,
             title: &card.title,
             line: &card.line,

@@ -592,6 +592,8 @@ pub struct CardLook<'a> {
     /// Its picture and its size in pixels; None draws its poster.
     pub picture: Option<(TextureId, [u32; 2])>,
     pub poster: Poster,
+    /// Optional lettering over the illustration, independent of the caption.
+    pub poster_title: Option<&'a str>,
     /// The level kind's glyph, faint on the poster.
     pub glyph: &'a str,
     pub title: &'a str,
@@ -635,7 +637,9 @@ pub fn level_card(ui: &Ui, label: &str, w: f32, card: &CardLook<'_>) -> bool {
         }
         None => {
             poster(ui, &dl, a, b, card.poster, card.glyph, round);
-            poster_name(ui, &dl, a, b, card.title);
+            if let Some(title) = card.poster_title {
+                poster_name(ui, &dl, a, b, title);
+            }
         }
     }
     dl.add_line([a[0], b[1] + 0.5], [b[0], b[1] + 0.5], ink(black(0.35))).build();

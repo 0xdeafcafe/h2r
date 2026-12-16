@@ -440,6 +440,9 @@ source on the right (`app::content_library`, `app::content_sources`).
 | Search | filters every row's cards at once, grouped under the row's name; a typed path that exists gives an **Open <path>** row |
 | Disc folder states | **Looking in ...** while scanning, **No disc folder yet** with **Choose folder...**, **Nothing found in ...** |
 
+A map card keeps the map name and file name below its picture. If the
+picture is missing, the illustration above them has no lettering.
+
 A card opens its map in the editor (`Action::OpenContent`); a content
 package opens the Packages page and a game type script the Game Types
 hub. **Install** and **Update** run the installer `h2 import` runs.

@@ -989,6 +989,25 @@ fn source_of(item: &Item) -> Option<&Path> {
     }
 }
 
+fn card_look(item: &Item, picture: Option<(dear_imgui_rs::TextureId, [u32; 2])>) -> CardLook<'_> {
+    let mode = match item.mode {
+        "Campaign" => level_sources::Mode::Campaign,
+        "Multiplayer" => level_sources::Mode::Multiplayer,
+        _ => level_sources::Mode::Shared,
+    };
+    let level = matches!(item.pic, Pic::Level(..));
+    CardLook {
+        picture,
+        poster: welcome::poster_of(item.game.map_or("", Game::key), mode),
+        poster_title: (!level).then_some(item.title.as_str()),
+        glyph: if level { icon::MAP } else { icon::PACKAGE },
+        title: &item.title,
+        line: &item.detail,
+        badge: badge_of(item),
+        current: false,
+    }
+}
+
 /// The groups of cards, a heading and a wrapping grid each, the keys' card
 /// ringed. A click or Enter on one pushes its actions.
 fn card_grid(ui: &Ui, app: &mut App, st: &mut GamesUi, groups: &[Group<'_>], gpu: &mut Gpu<'_>, pictures: &mut MapListUi, actions: &mut Vec<Action>) {
@@ -1010,20 +1029,7 @@ fn card_grid(ui: &Ui, app: &mut App, st: &mut GamesUi, groups: &[Group<'_>], gpu
             ui.set_cursor_screen_pos([x + col * (cw + step), y + row * (ch + step)]);
             let picture = library::picture(app, &item.pic)
                 .and_then(|pic| pictures.picture(gpu, &format!("library-{}", item.id), &pic).map(|t| (t, [pic.width, pic.height])));
-            let mode = match item.mode {
-                "Campaign" => level_sources::Mode::Campaign,
-                "Multiplayer" => level_sources::Mode::Multiplayer,
-                _ => level_sources::Mode::Shared,
-            };
-            let look = CardLook {
-                picture,
-                poster: welcome::poster_of(item.game.map_or("", Game::key), mode),
-                glyph: if matches!(item.pic, Pic::Level(..)) { icon::MAP } else { icon::PACKAGE },
-                title: &item.title,
-                line: &item.detail,
-                badge: badge_of(item),
-                current: false,
-            };
+            let look = card_look(item, picture);
             let label = format!("{}###{}", item.title, item.widget);
             let clicked = {
                 let _off = theme::off(ui, item.off);
@@ -1291,6 +1297,21 @@ fn ahead(st: &mut GamesUi, now: f64, letters: &str, names: &[&str]) -> Option<us
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_map_without_a_picture_keeps_its_caption_and_file_name_off_the_poster() {
+        let source = Source {
+            kind: Kind::Halo1Ce,
+            path: "h1pc".into(),
+            maps: vec!["timberland".into()],
+            bytes: 42,
+            mtime: 1,
+        };
+        let items = library::source_items(&App::new(), &source, 0);
+        let look = card_look(&items[0], None);
+        assert!(look.poster_title.is_none());
+        assert_eq!((look.title, look.line), ("timberland", "timberland.map"));
+    }
 
     /// Down and Up keep the column across the rows of a group and across
     /// headings; Left and Right step by one.
