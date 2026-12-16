@@ -1,4 +1,4 @@
-//! The one page head every page of the strip draws (docs/apps/studio/
+//! The standard page head for the strip's work pages (docs/apps/studio/
 //! design-standards.md, "Page head"): a band of fixed height, the glyph,
 //! the title and the subtitle at its left, the page's controls and
 //! commands at its right, and the rule under it. Every part is centred on
@@ -295,17 +295,19 @@ mod tests {
     use crate::app::shell::{Body, LinkPage};
     use crate::headless::{Headless, ONE_CONTEXT};
 
-    /// Every page that draws its own page (the Engine pages, Devices,
-    /// Imports, Pose, Extract and the tool pages) draws one head: each part
-    /// centred on the band's line and the title's and subtitle's baselines
-    /// level, to ±0.5 pt, and the band the same height on every page.
+    /// Each standard head centres its parts and aligns the title and
+    /// subtitle baselines within 0.5 pt. Home has a masthead of its own,
+    /// checked by frame_sidebar_shots::home_is_pinned_first_in_each_state.
     #[test]
     fn page_heads_centre_every_part_on_one_line() {
         let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let mut h = Headless::new([1280.0, 800.0], 1.0).unwrap();
         let mut app = App::new();
         let mut offsets = Vec::new();
-        for page in LinkPage::ALL.into_iter().filter(|p| matches!(p.body(), Body::Page(_))) {
+        let pages = LinkPage::ALL
+            .into_iter()
+            .filter(|p| *p != LinkPage::Home && matches!(p.body(), Body::Page(_)));
+        for page in pages {
             app.open_page(page.key()).unwrap();
             h.frame(&mut app, 1.0 / 60.0).unwrap();
             h.frame(&mut app, 1.0 / 60.0).unwrap();

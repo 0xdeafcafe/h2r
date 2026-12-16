@@ -379,9 +379,10 @@ button. Both lines are cut with … to the row.
 
 ## Page head
 
-Every page of the strip that draws its own page (Session, Rendering,
-Objects, Devices, Imports, Pose, Extract and the tool pages) opens with
-one head, `controls::page_head` (`ui/controls/page_head.rs`):
+[Home](#home) opens with its own masthead. The other full-width link
+pages (Session, Rendering, Objects, Devices, Games, Imports, Pose,
+Extract and the tool pages) share the standard `controls::page_head`
+(`ui/controls/page_head.rs`).
 
 ```text
 ┌ band: control height + 2 × 8 pt ──────────────────────────────────────┐
@@ -393,7 +394,7 @@ one head, `controls::page_head` (`ui/controls/page_head.rs`):
 
 | Part | Where |
 |---|---|
-| Band | fixed height (`band_h`: one control and 8 pt above and below), the same on every page |
+| Band | fixed height (`band_h`), one control and 8 pt above and below |
 | Glyph, title | the title face, their line box centred on the band's centre line |
 | Subtitle | dim, on the title's baseline; static words only (the character, the map, the device picked) |
 | Filter, search, commands | at control height, centred on the line, from the right edge (`Band::filter`, `Band::search`, `Band::acts`) |
@@ -407,9 +408,9 @@ the body, so nothing in the head moves when a number does. A filter's
 segments carry their words, not their counts.
 
 `controls::page_head::tests::page_heads_centre_every_part_on_one_line`
-opens each of these pages and holds every part's centre and both
-baselines to the line within 0.5 pt, and the band's line at the same
-height on every page.
+checks every standard head. Each part is centred within 0.5 pt of the
+line, the two baselines agree within 0.5 pt and the line sits at the
+same height on each page.
 
 ## Drawer panels
 
