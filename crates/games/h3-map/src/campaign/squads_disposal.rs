@@ -2,11 +2,14 @@
 use super::*;
 use crate::campaign::{scripts::Program, transition::Warehouse};
 
+/// Dormant script retiring AI groups behind player progress.
 pub const SCRIPT: &str = "gs_disposable_ai";
 
 /// A positive control value releases the listed groups in order.
 pub struct Step {
+    /// Objective counter global whose positive value releases these groups.
     pub control: &'static str,
+    /// Source squad-group indices and names in disposal order.
     pub groups: Vec<(usize, &'static str)>,
 }
 

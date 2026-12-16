@@ -3,7 +3,9 @@
 //! extract keeps its record (`native_render::hand_pose::body::report`);
 //! this reads it and recomputes nothing.
 
-use agent_proto_vr::{VrBodyLoad, VrBodyNode, VrBodyPart, VrBodyReply};
+use agent_proto_vr::VrBodyReply;
+#[cfg(feature = "gpu")]
+use agent_proto_vr::{VrBodyLoad, VrBodyNode, VrBodyPart};
 
 #[cfg(feature = "gpu")]
 fn part_name(part: native_render::hand_pose::body::BodyPart) -> &'static str {

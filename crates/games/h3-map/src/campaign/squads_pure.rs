@@ -10,17 +10,24 @@ const STALKER: &str = r"objects\characters\flood_stalker\ai\flood_pureform_stalk
 /// One independent, single-shot test after a player progress wait.
 #[derive(Debug)]
 pub struct PureStep {
+    /// Objective counter value required before this population test.
     pub control: i16,
+    /// Objective wait polling interval, in ticks.
     pub period: i16,
+    /// Population threshold guarding the conditional placement.
     pub limit: i16,
+    /// Range of actor squad rows placed by this step.
     pub rows: std::ops::Range<usize>,
 }
 
 /// Later placements in sc_la_flood_spawn. Group indices belong to H3.
 #[derive(Debug)]
 pub struct PureWaves {
+    /// Resolved pure-form squads with their source group hierarchy.
     pub actors: Allies,
+    /// Source squad-group index whose membership matches the counted task.
     pub group: usize,
+    /// Progress waits and single-shot population tests in source order.
     pub steps: Vec<PureStep>,
 }
 

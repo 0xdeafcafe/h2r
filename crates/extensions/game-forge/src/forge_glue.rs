@@ -567,6 +567,7 @@ impl Driver {
                 }
             }
             e.apply_dev_view(guest, tick);
+            #[cfg(feature = "gpu")]
             let m: &dyn guest_layout::GuestMemory = &*guest;
             let now = tick as f32 / 30.;
             crate::forge_readout::publish(e.readout_scene(game));

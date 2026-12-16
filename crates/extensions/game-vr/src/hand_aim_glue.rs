@@ -34,10 +34,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use timeline::host_clock::Instant;
 
-use input_hands::hand_admit::{Admission, Admitted};
+#[cfg(any(feature = "gpu", test))]
+use input_hands::hand_admit::Admission;
+#[cfg(feature = "gpu")]
+use input_hands::hand_admit::Admitted;
 
 use hooks::{Builder, Feature, Manifest, Registry};
-use input_hands::hand_aim::{Frame, HandAim};
+use input_hands::hand_aim::Frame;
+#[cfg(any(feature = "gpu", test))]
+use input_hands::hand_aim::HandAim;
 use input_hands::hands::{OK_ORIENTATION, OK_POSITION};
 
 use crate::layout_glue::Gm;
@@ -47,6 +52,7 @@ use crate::layout_glue::Gm;
 pub const FEATURE: &str = "hand-aim";
 
 /// The fallback tick length, seconds.
+#[cfg(any(feature = "gpu", test))]
 const TICK: f32 = 1.0 / 30.0;
 
 /// Whether the right hand is posted with a usable pose.
@@ -118,6 +124,7 @@ fn note(last: Last) {
 }
 
 /// The game's yaw in player control record `pc`.
+#[cfg(any(feature = "gpu", test))]
 fn read_yaw<M: Gm>(m: &M, pc: u32) -> Option<f32> {
     m.u32(pc.wrapping_add(crate::touch_glue::PC_YAW)).map(f32::from_bits).filter(|v| v.is_finite())
 }
@@ -165,6 +172,7 @@ fn apply<M: Gm>(
 
 /// Shared between the tick and the snapshot gate.
 #[derive(Default)]
+#[cfg(any(feature = "gpu", test))]
 struct State {
     aim: HandAim,
     /// The right hand's soft snap (one per aiming hand).
@@ -176,8 +184,10 @@ struct State {
     /// The timeline and tick the row last ran on: a second run on one tick
     /// does nothing, and a tick that goes back (an undo, a restore) or a
     /// change of timeline forgets what was latched.
+    #[cfg(feature = "gpu")]
     ran: Option<(bool, u64)>,
     /// Row runs outside a game (no game time to count).
+    #[cfg(feature = "gpu")]
     rows: u64,
     /// The gun in the right hand this tick, from its grip data: the shot
     /// starts at its muzzle (`input_hands::gun_aim`).
@@ -187,9 +197,11 @@ struct State {
     support: Option<[f32; 3]>,
     /// Whether the right hand is at rest (`input_hands::hand_rest`): while it is,
     /// hand aim is let go and the head aims.
+    #[cfg(feature = "gpu")]
     rest: input_hands::hand_rest::HandRest,
     /// How far the gun is blended from the hand's pose to retail's (0..1),
     /// and the pose it was last drawn at, held while it blends out.
+    #[cfg(feature = "gpu")]
     rest_blend: f32,
     #[cfg(feature = "gpu")]
     held_pose: Option<native_render::hand_pose::GunHand>,
@@ -199,6 +211,7 @@ struct State {
 }
 
 /// The game ticks a second the step's `dt` counts in.
+#[cfg(any(feature = "gpu", test))]
 const TICKS_PER_SECOND: f32 = input_hands::hand_admit::TICKS_PER_SECOND as f32;
 
 /// What one aim step reads: the admitted inputs and the sim's state at the
@@ -224,6 +237,7 @@ pub struct Inputs {
 
 /// One step of the aim over `inputs`: the frame it read and what it
 /// decided, the soft snap applied. Time is the game tick's.
+#[cfg(any(feature = "gpu", test))]
 fn aim_step(
     st: &mut State,
     i: &Inputs,
@@ -264,24 +278,28 @@ fn aim_step(
 /// The weapon's zoom magnification from the sim: retail's own camera
 /// function's ratio (`fov_row`, set each camera update) while the unit's
 /// zoom level says it is zoomed, else 1. Not the scope ring the eyes draw.
+#[cfg(feature = "gpu")]
 fn sim_zoom(m: &dyn guest_layout::GuestMemory) -> f32 {
     if crate::aim_hit::zoomed(m, 0).unwrap_or(false) { input::touch_look::zoom().max(1.0) } else { 1.0 }
 }
 
 /// Whether player 0's director is the vehicle chase camera
 /// (`render_bridge::scene_step`'s test, read from the sim's own record).
+#[cfg(feature = "gpu")]
 fn sim_chase(m: &dyn guest_layout::GuestMemory) -> bool {
     /// `engine::camera_mode::director_kind`'s `Following` callback.
     const FOLLOWING: u32 = 0x0023_cbb0;
     m.u32(engine::camera_mode::CAMERAS + 0xc) == Ok(FOLLOWING)
 }
 
+#[cfg(any(feature = "gpu", test))]
 fn release(st: &mut State, live: &AtomicBool) {
     release_with(st, live, true);
 }
 
 /// [`release`]; `pose` false leaves the gun drawn at the hand (it is
 /// blending to retail's pose, `input_hands::hand_rest::blend_step`).
+#[cfg(any(feature = "gpu", test))]
 fn release_with(st: &mut State, live: &AtomicBool, pose: bool) {
     sim_bridge::sim_weapon_fire::set_offhand_aim(None);
     st.gun = None;
@@ -315,10 +333,12 @@ impl Feature for HandAimGlue {
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), hooks::BuildError> {
+        #[cfg(feature = "gpu")]
         let st = Arc::new(Mutex::new(State::default()));
         let live = Arc::new(AtomicBool::new(false));
         #[cfg(feature = "gpu")]
         native_render::hand_pose::set_provider(Some(draw_hand));
+        #[cfg(feature = "gpu")]
         let (tick_st, tick_live) = (Arc::clone(&st), Arc::clone(&live));
         b.tick()
             .after("aim from the right hand", move |c| {
@@ -329,7 +349,7 @@ impl Feature for HandAimGlue {
                 }
                 #[cfg(not(feature = "gpu"))]
                 {
-                    let _ = (&c, &tick_st, &tick_live);
+                    let _ = &c;
                 }
                 Ok(())
             })
@@ -389,6 +409,7 @@ pub fn left_gun_hand_at(
 
 /// The admitted left controller's shot direction in game-world axes.
 /// `None` when the left hand or head pose was not admitted and usable.
+#[cfg(any(feature = "gpu", test))]
 fn offhand_direction(
     rig: f32,
     head: Option<([f32; 4], [f32; 3])>,
@@ -426,6 +447,7 @@ fn held_gun(
         grip.support.map(|s| input_hands::gun_aim::Support { palm: s.palm(), shoulder: s.shoulder, settle_s: s.settle_s }))
 }
 
+#[cfg(feature = "gpu")]
 fn offhand_weapon(mem: &dyn guest_layout::GuestMemory, pc: u32) -> Option<(u32, u32)> {
     use guest_layout::{DatumHandle, Unit, view::objects};
 

@@ -1,16 +1,10 @@
 //! The viewport's sky and fog follow the `sky ` tag in the tag document
-//! (docs/apps/studio/live-editors.md, "Sky and fog"). A sun direction, a
-//! light's colour or the fog's density written to the sky is drawn on
-//! the next frame: [`live_atmosphere`] reads the first of the scenario's
-//! skies from the document's bytes, edits applied, and
-//! [`apply`] hands it to the viewport, which re-uploads nothing.
-//!
-//! The fan-out has no delivery into this view: the viewport calls
-//! [`apply`] whenever the document's revision moves, so every write path
-//! (field writes, undo, redo) is covered. The own game's sky is read by the engine from
-//! the same bytes the Field route writes.
+//! (docs/apps/studio/live-editors.md, "Sky and fog"). [`live_atmosphere`]
+//! reads the first of the scenario's skies from the document's bytes,
+//! edits applied. `app::environment` uses it for the environment controls;
+//! the paired game's engine reads its sky from the same bytes the Field
+//! route writes.
 use map::FourCC;
-use scenario_edit::render::Viewport;
 use scenario_edit::scene::{self, Atmosphere};
 
 use crate::app::TagDoc;
@@ -58,15 +52,6 @@ pub fn sky_tags(tags: &TagDoc) -> Vec<map::TagId> {
         }
     }
     result
-}
-
-/// Draw the viewport with the document's sky: its live atmosphere, else
-/// the scene's. A viewport with no scene draws no sun or fog and keeps
-/// none.
-pub fn apply(vp: &mut Viewport, scene: Option<&Atmosphere>, tags: &TagDoc) {
-    let Some(scene) = scene else { return };
-    let atmosphere = live_atmosphere(tags);
-    vp.set_atmosphere(atmosphere.as_ref().unwrap_or(scene));
 }
 
 #[cfg(test)]

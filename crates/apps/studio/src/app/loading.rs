@@ -181,7 +181,7 @@ impl Loads {
     fn end(&mut self, open: Open, outcome: Result<(), String>) {
         self.ended.push((open, outcome));
         if self.ended.len() > ENDED_KEPT {
-            self.ended.remove(0);
+            let _ = self.ended.remove(0);
         }
     }
 

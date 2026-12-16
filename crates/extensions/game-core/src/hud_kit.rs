@@ -657,6 +657,7 @@ async fn send_notes(
 
 /// HUD `hud`'s value for element `id` in local user `user`'s HUD, as it
 /// draws now ([`animated`]).
+#[cfg(feature = "desktop-runtime")]
 fn value(hud: usize, user: u32, id: &str) -> Option<Value> {
     let r = read(&REGISTRY);
     let x = r.get(hud)?;
@@ -669,6 +670,7 @@ fn value(hud: usize, user: u32, id: &str) -> Option<Value> {
 /// HUD `hud`'s element `id`'s scale now in local user `user`'s HUD, wide
 /// and tall
 /// (`motion::scale_at`).
+#[cfg(feature = "desktop-runtime")]
 fn scale(hud: usize, user: u32, id: &str) -> [f32; 2] {
     let r = read(&REGISTRY);
     let Some(x) = r.get(hud) else {
@@ -895,6 +897,7 @@ static REGION_END: AtomicU32 = AtomicU32::new(0);
 /// The navpoint region's start, for [`reload`].
 static POINTS_START: AtomicU32 = AtomicU32::new(0);
 
+#[cfg(feature = "desktop-runtime")]
 fn in_region(address: u32) -> bool {
     let (s, e) = (
         REGION_START.load(Ordering::Relaxed),

@@ -3,24 +3,41 @@
 use super::*;
 use crate::campaign::{Struct, fields};
 
+/// Dormant Hangar A encounter script name.
 pub const HANGAR: &str = "020_04_hangar_a";
+/// Mission dispatch trigger volume for Hangar A.
 pub const HANGAR_START: &str = "hangar_a_start_trig";
+/// Hangar entrance trigger used by the regroup wait.
 pub const ENTRANCE: &str = "hangar_a_entrance_trig";
+/// Cutscene flag used to regroup players inside the hangar.
 pub const REGROUP: &str = "hangar_a_coop_flag";
+/// Hall door object name closed after entry.
 pub const HALL_DOOR: &str = "020_03_d2";
+/// Global tracking the player's Hangar A progression.
 pub const POSITION: &str = "var_hangar_a_pos";
+/// Trigger volumes advancing the three Hangar A positions.
 pub const POSITION_VOLUMES: [&str; 3] = ["hangar_a_door_entrance_trig", "hangar_a_var02", "hangar_a_var03"];
 
+/// Hangar A activation, regroup and player progression bindings.
 #[derive(Debug)]
 pub struct Hangar {
+    /// Automatic zone transition into Hangar A.
     pub switch: Switch,
+    /// Mission wait dispatching the hangar encounter.
     pub start: Wait,
+    /// Active-zone polling interval, in ticks.
     pub section_poll: i16,
+    /// Mission control value assigned by the encounter.
     pub control: i16,
+    /// Pause before the encounter setup continues, in ticks.
     pub setup_delay: i16,
+    /// Wait for a player at the hangar entrance.
     pub entrance: Wait,
+    /// Regroup cutscene flag index.
     pub flag: usize,
+    /// Hall door's index in the scenario object names.
     pub door: usize,
+    /// Waits advancing the three player position values.
     pub positions: [Wait; 3],
     /// Disabled return crossing and the checkpoint beyond the battle.
     pub return_path: ReturnPath,

@@ -2,6 +2,7 @@
 //! but has its own activation, objective membership and hologram wait.
 use super::*;
 
+/// Third tower device names in binding order.
 pub const DEVICES: [&str; 6] = [
     "tower3_elevator",
     "tower3_elevator_switch",
@@ -10,22 +11,35 @@ pub const DEVICES: [&str; 6] = [
     "tower3_eleswitch_top",
     "tower3_switch",
 ];
+/// Authored device flags in `DEVICES` order.
 pub const FLAGS: [i64; 6] = [0, 0, 2, 8, 2, 6];
+/// Device group name for the third tower lift.
 pub const LIFT: &str = "tower3_lift";
+/// Boolean global tracking the third tower generator.
 pub const FLAG: &str = "g_tower3";
+/// Third tower trigger-volume names in binding order.
 pub const TESTS: [&str; 3] = [
     "vol_lock_c02_init",
     "vol_lock_c02_saves",
     "vol_lock_c_elevator_test",
 ];
+/// Upper third tower defender squad names.
 pub const DEFENDERS: [&str; 3] = ["lock_c02_cov01", "lock_c02_cov02a", "lock_c02_cov02b"];
+/// Command script initializing the upper tower defenders.
 pub const COMMAND: &str = "lockc02_init_cs";
+/// Validated third generator actors, lift hardware and script bindings.
 pub struct Third<'a> {
+    /// Resolved upper tower defenders and their source group hierarchy.
     pub actors: Allies,
+    /// Scenario object-name indices in `DEVICES` order.
     pub devices: [usize; 6],
+    /// Scenario trigger-volume indices in `TESTS` order.
     pub tests: [usize; 3],
+    /// Source elevator-control expression.
     pub control: &'a Expr,
+    /// Global index for the third generator's state.
     pub flag: usize,
+    /// Scenario device-group index controlling the lift.
     pub lift: usize,
 }
 

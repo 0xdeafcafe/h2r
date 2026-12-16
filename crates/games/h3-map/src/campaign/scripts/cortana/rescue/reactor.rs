@@ -2,20 +2,32 @@
 //! the mission replaces each one with an initially absent damage target.
 use super::*;
 
+/// Tag path of the damageable reactor pylon replacement crate.
 pub const CRATE_PATH: &str =
     r"objects\levels\solo\060_floodship\reactor_pylon_crate\reactor_pylon_crate";
+/// Pylon machine names and scenario object-name indices.
 pub const MACHINES: [(&str, usize); 3] = [("pylon_01", 214), ("pylon_02", 220), ("pylon_03", 222)];
+/// Damageable pylon replacement names and scenario object-name indices.
 pub const TARGETS: [(&str, usize); 3] = [("pylon_01x", 20), ("pylon_02x", 22), ("pylon_03x", 2)];
+/// Reactor blockage names and scenario object-name indices.
 pub const BLOCKAGES: [(&str, usize); 2] = [("blockage_01", 4), ("blockage_02", 9)];
+/// Reactor escape door name and scenario object-name index.
 pub const DOOR: (&str, usize) = ("door_reactor_escape", 219);
+/// Higher difficulty names and their authored pylon shield values.
 pub const HIGHER: [(&str, u16); 2] = [("heroic", 120), ("legendary", 180)];
+/// Boolean global recording reactor destruction.
 pub const BLOWN: &str = "reactor_blown";
+/// Shared pylon position device-group name.
 pub const GROUP: &str = "pylons";
 
+/// Validated pylon device group and replacement-object allocation.
 #[derive(Debug)]
 pub struct Reactor {
+    /// Encoded source device-group operand for the pylons.
     pub group: u32,
+    /// Existing object-name count before replacement names are allocated.
     pub names: usize,
+    /// Authored reactor sequence pause, in ticks.
     pub delay: i16,
 }
 

@@ -3,6 +3,7 @@
 use super::*;
 use crate::campaign::scripts::Program;
 
+/// First tower device names in binding order.
 pub const DEVICES: [&str; 7] = [
     "tower1_elevator",
     "tower1_elevator_switch",
@@ -12,6 +13,7 @@ pub const DEVICES: [&str; 7] = [
     "tower1_switch",
     "lock_a_entry_door",
 ];
+/// First tower trigger-volume names in binding order.
 pub const TESTS: [&str; 5] = [
     "vol_lock_a01_start",
     "vol_lock_a02_init",
@@ -19,19 +21,29 @@ pub const TESTS: [&str; 5] = [
     "vol_lock_a03_start",
     "vol_lock_a03_migrate",
 ];
+/// Boolean global tracking the first tower generator.
 pub const FLAG: &str = "g_tower1";
+/// Device group name for the first tower lift.
 pub const LIFT: &str = "tower1_lift";
+/// Lift switch marker name.
 pub const MARKER: &str = "citadel_elevator_switch";
 
 /// All indices are checked source indices. Only the linked H2 scenario can
 /// decide which collision slot owns either side of an actual return.
 pub struct Tower<'a> {
+    /// Resolved tower defenders with their source group hierarchy.
     pub actors: Allies,
+    /// Source squad-group index proven to match the upper objective's actors.
     pub group: usize,
+    /// Scenario object-name indices in `DEVICES` order.
     pub devices: [usize; 7],
+    /// Scenario trigger-volume indices in `TESTS` order.
     pub tests: [usize; 5],
+    /// Source elevator-control expression.
     pub control: &'a Expr,
+    /// Global index for the first generator's state.
     pub flag: usize,
+    /// Scenario device-group index controlling the lift.
     pub lift: usize,
 }
 
@@ -115,6 +127,7 @@ fn zero(e: &Expr) -> bool {
     e.ty == "boolean" && matches!(e.kind,Kind::Literal(v) if v>>24==0)
 }
 
+/// Validate the first generator's devices, defender membership and script gates.
 pub fn read<'a, R: Read + Seek>(
     map: &H3Map<R>,
     mission: &Mission,

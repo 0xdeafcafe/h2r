@@ -2,12 +2,18 @@
 //! navigation wake is unconditional after the population wait.
 use super::*;
 
+/// Population wait, dispersal group and exit navigation flag bindings.
 #[derive(Debug)]
 pub struct WorkertownExit {
+    /// Source squad-group index passed to Flood dispersal.
     pub group: usize,
+    /// Cutscene flag index used for the exit navpoint.
     pub flag: usize,
+    /// Population threshold before dispersal.
     pub limit: i16,
+    /// Population wait polling interval, in ticks.
     pub period: i16,
+    /// Maximum wait before showing the exit navpoint, in ticks.
     pub timeout: i32,
 }
 
@@ -37,6 +43,7 @@ fn flag(e: &Expr) -> bool {
     e.ty == "cutscene_flag" && e.named("nav_workertown_end") && e.kind == Kind::Literal(0x0023_ffff)
 }
 
+/// Validate Workertown's final population wait, dispersal and exit navpoint.
 pub fn read_workertown_exit<R: Read + Seek>(
     map: &H3Map<R>,
     mission: &Mission,

@@ -12,12 +12,19 @@ const RETURN: &str = "020_05_loop01_return";
 /// authorize an automatic switch or imply that the battle has finished.
 #[derive(Debug)]
 pub struct ReturnPath {
+    /// Automatic transition back from the hangar.
     pub switch: Switch,
+    /// Boolean global index recording hangar battle completion.
     pub done_global: usize,
+    /// Mission wait dispatching the return encounter.
     pub start: Wait,
+    /// Mission control value assigned at return entry.
     pub control: i16,
+    /// Player exit-volume wait before return progression.
     pub exit: Wait,
+    /// Return encounter pause, in ticks.
     pub delay: i16,
+    /// Player wait at the Marine highway trigger before the return checkpoint.
     pub marines: Wait,
 }
 

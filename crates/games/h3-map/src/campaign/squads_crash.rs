@@ -7,6 +7,7 @@ use crate::campaign::{scripts::ZoneAction, transition::Switch};
 mod return_waves;
 pub use return_waves::{REINFORCEMENT, VOLUME};
 
+/// Scenario object names participating in the crash and handoff.
 pub const NAMES: [&str; 9] = [
     "beam_diag_right",
     "beam_vert_right",
@@ -18,16 +19,26 @@ pub const NAMES: [&str; 9] = [
     "cov_capital_ship",
     "citadel_entry_door01",
 ];
+/// Flood squad names placed during the crash return.
 pub const WAVES: [&str; 3] = ["lock_c03_flood01", "lock_c03_flood02", "lock_c04_flood01"];
+/// Editor folder containing the crash's Flood debris objects.
 pub const FOLDER: &str = "flood_chunks";
+/// Zone-set trigger name for leaving the third tower.
 pub const EXIT: &str = "zone_set:set_cell_c_exit";
 
+/// Crash actors, scene objects and independently gated return switch.
 pub struct Crash<'a> {
+    /// Resolved crash and return squads with their group hierarchy.
     pub actors: Allies,
+    /// Scenario object-name indices in `NAMES` order.
     pub objects: [usize; 9],
+    /// Scenario object-name indices of the Flood debris chunks.
     pub chunks: Vec<usize>,
+    /// Automatic zone transition out of the third tower.
     pub exit: Switch,
+    /// Trigger-volume index dispatching the exterior encounter.
     pub exterior: usize,
+    /// Source cinematic-to-gameplay handoff expression.
     pub handoff: &'a Expr,
 }
 
@@ -314,6 +325,7 @@ fn waves<R: Read + Seek>(
     Ok(actors)
 }
 
+/// Validate the third tower crash, debris, defenders and return transition.
 pub fn read<'a, R: Read + Seek>(map: &H3Map<R>, m: &Mission, p: &'a Program) -> Result<Crash<'a>> {
     let root = |name: &str| -> Result<&'a Expr> { Ok(&p.scripts[p.script(name, "static")?].root) };
     let upper = &p.scripts[p.script("lockc02_start", "dormant")?].root;

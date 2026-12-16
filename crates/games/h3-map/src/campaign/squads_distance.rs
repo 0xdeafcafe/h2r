@@ -4,11 +4,16 @@
 use super::*;
 use crate::tag::Value;
 
+/// Timing, population threshold and spawn count for the distance reinforcement.
 #[derive(Debug)]
 pub struct Distance {
+    /// Pause before the reinforcement gate, in ticks.
     pub delay: i16,
+    /// Population gate polling interval, in ticks.
     pub period: i16,
+    /// Population threshold used by the distance gate.
     pub limit: i16,
+    /// Flood actor count passed to the conditional placement.
     pub count: i16,
 }
 

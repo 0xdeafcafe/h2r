@@ -47,14 +47,17 @@ pub struct EntryVolume {
 pub struct Switch {
     /// Currently active zone and its exact BSP mask.
     pub from: usize,
+    /// Exact BSP mask of the currently active zone.
     pub from_mask: u32,
     /// Destination zone and its exact BSP mask.
     pub to: usize,
+    /// Exact BSP mask of the destination zone.
     pub to_mask: u32,
     /// All target structures with their original lighting associations.
     pub members: Vec<ZoneMember>,
     /// Either list can contain multiple shapes for the same switch.
     pub prepare: Vec<EntryVolume>,
+    /// Entry volumes committing activation of the destination set.
     pub commit: Vec<EntryVolume>,
 }
 

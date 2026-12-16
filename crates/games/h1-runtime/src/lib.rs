@@ -15,7 +15,6 @@
 tag_defs_data::install_for_tests!();
 
 use game_core::*;
-use game_render::*;
 // Named outright (the glob above also carries it) so the AI control's and the
 // conversations' `crate::coop_players::...` paths do not rest on the glob alone.
 use game_core::coop_players;

@@ -104,7 +104,7 @@ mod gpu {
         label: &'static str,
         /// The kept source's bytes, under `native.shader_module_source_bytes`:
         /// what the cache costs between settles.
-        source_bytes: mem_watch::Gauge,
+        _source_bytes: mem_watch::Gauge,
         /// The live module generation, or `None` once [`settle`] took it
         /// and before the next ask replaces it.
         pub(super) module: Mutex<Option<Generation>>,
@@ -123,7 +123,7 @@ mod gpu {
             Self {
                 source,
                 label,
-                source_bytes,
+                _source_bytes: source_bytes,
                 module: Mutex::new(None),
                 unasked: AtomicBool::new(false),
                 parses: AtomicU64::new(0),

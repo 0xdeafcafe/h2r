@@ -4,30 +4,46 @@ use super::*;
 use crate::campaign::transition::ending;
 use reactor::{BLOWN, named, query, real};
 
+/// Return encounter script names in mission dispatch order.
 pub const ROUTE: [&str; 4] = [
     "enc_hall_c_return",
     "enc_bridge_return",
     "enc_halls_a_b_return",
     "enc_pelican_hill_return",
 ];
+/// Objective counter globals for Hall C and the bridge return.
 pub const COUNTERS: [&str; 2] = ["g_hcr_obj_control", "g_brr_obj_control"];
+/// Dormant script opening the bridge return door.
 pub const DOOR_THREAD: &str = "brr_back_door";
+/// Bridge escape door name and scenario object-name index.
 pub const DOOR: (&str, usize) = ("door_bridge_escape", 210);
+/// Screen name and scenario object-name index.
 pub const SCREEN: (&str, usize) = ("big_screen", 127);
+/// Escape blockage name and scenario object-name index.
 pub const BARRIER: (&str, usize) = ("blockage_03", 85);
+/// Escape Pelican name and scenario object-name index.
 pub const PELICAN: (&str, usize) = ("ptest5", 230);
+/// Mission completion script name.
 pub const WIN: &str = "110_hc_mission_won";
+/// Trigger volume used to test Pelican boarding.
 pub const INSIDE: &str = "vol_inside_pelican";
 
+/// Return encounter waits and the final Pelican boarding sequence.
 #[derive(Debug)]
 pub struct Escape {
+    /// Mission-thread waits dispatching the four return encounters.
     pub dispatch: [Wait; 4],
+    /// Hall C and bridge return objective updates.
     pub gates: [Vec<Objective>; 2],
+    /// Wait for players to board the Pelican.
     pub board: Wait,
+    /// Lead, pre-fade, fade/hold and settle durations, in ticks.
     pub fade: [i16; 4],
+    /// Delay before the boarding sequence resumes, in ticks.
     pub resume: i16,
 }
 
+/// Validate the return encounters, boarding waits and mission completion.
 pub fn read<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Program) -> Result<Escape> {
     let bad = || invalid("invalid Cortana escape or boarding sequence");
     let s = fields(&mission.scenario.root);

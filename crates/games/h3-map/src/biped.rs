@@ -93,16 +93,21 @@ pub struct Biped {
     pub stun_duration: f32,
     /// Eye heights above the biped origin in world units (`+0x338..+0x33c`).
     pub standing_camera_height: f32,
+    /// Eye height above the biped origin while crouching, in world units (`+0x33c`).
     pub crouching_camera_height: f32,
     /// `crouch_transition_time` (`+0x340`).
     pub crouch_transition_time: f32,
     /// Pitch range in radians (`+0x344..+0x348`).
     pub camera_interpolation_start: f32,
+    /// End of the camera interpolation pitch range, in radians (`+0x348`).
     pub camera_interpolation_end: f32,
     /// Camera movement scales and exclusion distance (`+0x34c..+0x358`).
     pub camera_forward_movement_scale: f32,
+    /// Sideways camera movement scale (`+0x350`).
     pub camera_side_movement_scale: f32,
+    /// Vertical camera movement scale (`+0x354`).
     pub camera_vertical_movement_scale: f32,
+    /// Camera exclusion distance (`+0x358`).
     pub camera_exclusion_distance: f32,
     /// `crouch_transition_velocity` (`+0x370`).
     pub crouch_transition_velocity: f32,
@@ -215,6 +220,7 @@ pub struct Biped {
     pub landing_melee_damage: TagId,
     /// `flurry_melee_damage`, a `unit` reference to a `jpt!` (`+0x238`).
     pub flurry_melee_damage: TagId,
+    /// Number of capsule collision shapes in `pill_shapes`.
     pub pill_shapes: usize,
     /// The `model` reference (`+0x34`): the `hlmt` holding the damage information.
     pub model: TagId,
@@ -314,25 +320,45 @@ impl Biped {
 /// [`InstantResponse::references`], not followed.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct InstantResponse {
+    /// Authored response type enum value.
     pub response_type: i64,
+    /// Authored constraint damage type enum value.
     pub constraint_damage_type: i64,
+    /// Constraint group name as an unresolved string ID.
     pub constraint_group_name: u32,
+    /// Authored instant-response flag bits.
     pub flags: u32,
+    /// Section damage threshold that triggers this response.
     pub damage_threshold: f32,
+    /// Primary model region name as an unresolved string ID.
     pub region: u32,
+    /// State assigned to the primary region.
     pub new_state: i64,
+    /// Secondary model region name as an unresolved string ID.
     pub secondary_region: u32,
+    /// State assigned to the secondary region.
     pub secondary_new_state: i64,
+    /// Instance group selected for destruction.
     pub destroy_instance_group_index: i64,
+    /// Authored custom response behavior enum value.
     pub custom_response_behavior: i64,
+    /// Custom response label as an unresolved string ID.
     pub custom_response_label: u32,
+    /// Transition effect marker name as an unresolved string ID.
     pub effect_marker_name: u32,
+    /// Damage effect marker name as an unresolved string ID.
     pub damage_effect_marker_name: u32,
+    /// Authored delay before the response.
     pub response_delay: f32,
+    /// Delay effect marker name as an unresolved string ID.
     pub delay_effect_marker_name: u32,
+    /// Seat label to eject as an unresolved string ID.
     pub ejecting_seat_label: u32,
+    /// Authored fraction of responses skipped.
     pub skip_fraction: f32,
+    /// Destroyed child object marker name as an unresolved string ID.
     pub destroyed_child_object_marker_name: u32,
+    /// Total damage threshold authored for this response.
     pub total_damage_threshold: f32,
     /// The tag references the response names (`generic_transition_effect`,
     /// `specific_transition_effect`, `transition_damage_effect`,

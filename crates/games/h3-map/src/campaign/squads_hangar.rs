@@ -6,8 +6,11 @@ use crate::campaign::scripts::{
     crows_nest::{HANGAR, Hangar, POSITION, POSITION_VOLUMES},
 };
 
+/// Dormant script orchestrating the Hangar A Phantom attack.
 pub const ATTACK: &str = "020_04_covenant_phantom_attack";
+/// Command script holding a Phantom idle.
 pub const WAIT: &str = "peaceful_flyer";
+/// Phantom command script names in aircraft order.
 pub const PATH: [&str; 5] = [
     "020_04_phantominitpath",
     "020_04_phantom01path",
@@ -15,14 +18,23 @@ pub const PATH: [&str; 5] = [
     "020_04_phantom02path",
     "020_04_phantom03path",
 ];
+/// Scenario point-set names for inbound and outbound Phantom paths.
 pub const SET: [&str; 2] = ["hangar_a_phantom_path_a", "hangar_a_phantom_path_b"];
+/// Boolean global signaling that a Phantom has completed its approach.
 pub const READY: &str = "phantom_ready";
+/// Boolean global releasing the held Phantom.
 pub const RELEASE: &str = "hangar_a_perf_hack";
+/// Squad group used by the assault living-count gate.
 pub const ASSAULT: &str = "hangar_a_cov_assaulting";
+/// Boolean global signaling the Covenant losing branch.
 pub const LOSING: &str = "covenant_losing";
+/// Boolean global signaling completion of the hangar battle.
 pub const DONE: &str = "hangar_a_done";
+/// Squad group owning the Phantom reinforcement troops.
 pub const REINFORCEMENTS: &str = "hangar_a_cov_reinforcements";
+/// Parent squad group for the Hangar A Covenant.
 pub const COVENANT: &str = "hangar_a_cov";
+/// Phantom pilot squad indices and names in aircraft order.
 pub const PILOTS: [(usize, &str); 5] = [
     (1, "hangar_a_cov_init_phantom"),
     (7, "hangar_a_cov_phantom01"),
@@ -30,6 +42,7 @@ pub const PILOTS: [(usize, &str); 5] = [
     (146, "hangar_a_cov_phantom02"),
     (168, "hangar_a_cov_phantom03"),
 ];
+/// Troop squad indices and names in Phantom drop order.
 pub const RIDERS: [(usize, &str); 10] = [
     (8, "hangar_a_cov_phantom01_drop_a"),
     (9, "hangar_a_cov_phantom01_drop_b"),
@@ -50,9 +63,13 @@ const GROUND: [(usize, &str); 5] = [
     (5, "hangar_a_cov_init_bottom_left"),
 ];
 
+/// Validated Hangar A actors, flight points and aircraft commands.
 pub struct Attack {
+    /// Resolved defenders, pilots and dropped troops with their group hierarchy.
     pub actors: Allies,
+    /// Flight points in the inbound and outbound point sets.
     pub points: [Vec<CommandPoint>; 2],
+    /// Command sequence for each Phantom in `PILOTS` order.
     pub commands: [Vec<Cue>; 5],
 }
 
@@ -60,20 +77,35 @@ pub struct Attack {
 /// literals from the corresponding source calls, including explicit zeroes.
 #[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Cue {
+    /// Enable the pathfinding failsafe.
     Enable,
+    /// Set the authored vehicle speed scale.
     Speed(f32),
+    /// Fly to a point: point-set index, point index and optional radius.
     To(usize, usize, Option<f32>),
+    /// Fly by a point: point-set index, point index and optional radius.
     By(usize, usize, Option<f32>),
+    /// Fly to and face points: point-set index, destination and facing point.
     Face(usize, usize, usize),
+    /// Set Phantom power on or off.
     Power(bool),
+    /// Pause this aircraft command thread for a number of ticks.
     Delay(i16),
+    /// Unload the indexed troop squad with the dump helper.
     Dump(usize),
+    /// Unload the indexed troop squad with the trickle helper.
     Trickle(usize),
+    /// Run the difficulty-dependent troop drops.
     DifficultyDrops,
+    /// Set the Covenant losing signal.
     Losing,
+    /// Wait for the held Phantom's release signal.
     Hold,
+    /// Set the held Phantom's release signal.
     Release,
+    /// Set the Phantom ready signal.
     Ready,
+    /// Erase this Phantom's pilot squad.
     Erase,
 }
 

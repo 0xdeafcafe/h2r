@@ -15,8 +15,6 @@ use crate::App;
 use crate::app::encounters::{EncounterAction, FillSource, Refusal, fresh_name};
 use crate::app::encounters_live::paired_endpoint;
 
-const TARGET: &str = r#"{"kind":"group|squad|start|zone|area|position|order","index":"integer","squad?":"integer (start)","zone?":"integer (area, position)"}"#;
-
 const LIST: MethodDef = def(
     m::ENCOUNTERS_LIST,
     "The open level's encounters: squad groups, squads with their starting locations (each with its character and weapon, its own or the squad's), zones with their areas and firing positions, orders with the areas they send squads to, the character and weapon palettes, the selection and the armed place tool. search keeps the squads whose name, character or weapon has every word, and the zones whose name or an area's has. error says why the blocks did not read; a multiplayer map has none",

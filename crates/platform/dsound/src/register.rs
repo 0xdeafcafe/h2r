@@ -289,6 +289,7 @@ impl Hle {
     pub fn take_stops(&self) -> Vec<StopRecord> {
         std::mem::take(&mut lock(&self.stops))
     }
+    #[cfg(feature = "playback")]
     pub(crate) fn record_stop(&self, stop: StopRecord) {
         lock(&self.stops).push(stop);
     }
@@ -379,6 +380,7 @@ impl Hle {
 
     /// [`DirectSound::render_leased`] from the host, with events delivered
     /// and callbacks owed as for [`Hle::do_work`].
+    #[cfg(feature = "playback")]
     pub(crate) fn render_leased(
         &self,
         runtime: &Runtime,

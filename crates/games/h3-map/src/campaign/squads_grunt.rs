@@ -3,6 +3,7 @@ use super::*;
 use crate::FourCc;
 use crate::campaign::scripts::Program;
 
+/// Grunt Camp squad names in initial and reinforcement placement order.
 pub const GRUNT_CAMP: [&str; 13] = [
     "sq_gc_cov_01",
     "sq_gc_grunt_01",

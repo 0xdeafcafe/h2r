@@ -34,7 +34,9 @@ pub const VOLUMES: [&str; 8] = [
 ];
 /// Only the direct placements and landing references reached before the task gates.
 pub struct CellC {
+    /// Resolved squads and their source group hierarchy.
     pub actors: Allies,
+    /// Scenario trigger-volume indices in `VOLUMES` order.
     pub volumes: [usize; 8],
 }
 

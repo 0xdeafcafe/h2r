@@ -66,8 +66,10 @@ struct Options {
     /// `--editor`: a tool holds the player (Studio's film player,
     /// docs/apps/studio/films.md): its window is hidden and it ends with the
     /// tool.
+    #[cfg(any(feature = "desktop", test))]
     editor: bool,
     /// `--editor-size WxH`: the hidden window's size, in points.
+    #[cfg(any(feature = "desktop", test))]
     editor_size: Option<(u32, u32)>,
 }
 impl Options {
@@ -118,7 +120,9 @@ impl Options {
             data,
             movies,
             seek,
+            #[cfg(any(feature = "desktop", test))]
             editor,
+            #[cfg(any(feature = "desktop", test))]
             editor_size,
             range: std::env::var("H2_THEATER_RANGE")
                 .ok()

@@ -5,10 +5,15 @@ use super::*;
 /// assignments followed by a wake before the save.
 #[derive(Debug)]
 pub struct Factory {
+    /// Automatic transition into Factory Arm B.
     pub switch: Switch,
+    /// Dormant Factory encounter script index.
     pub encounter: usize,
+    /// Mission wait dispatching the Factory encounter.
     pub dispatch: Wait,
+    /// Factory objective counter global index.
     pub control_global: usize,
+    /// Objective updates and their checkpoint requests in source order.
     pub objectives: Vec<Objective>,
 }
 
@@ -16,22 +21,32 @@ pub struct Factory {
 /// objective and can be pending concurrently with the other save.
 #[derive(Debug)]
 pub struct SafeSave {
+    /// Dormant save script index.
     pub script: usize,
+    /// Dormant save script name.
     pub name: String,
+    /// Objective value after which the save thread is woken.
     pub after: i16,
+    /// Safety polling interval, in ticks.
     pub interval: i16,
 }
 
 /// Two encounter entrances and three ways to enter the first objective.
 #[derive(Debug)]
 pub struct LakebedA {
+    /// Automatic transition into Lakebed A.
     pub switch: Switch,
+    /// Dormant Lakebed A encounter script index.
     pub encounter: usize,
+    /// Alternative mission waits dispatching the encounter.
     pub dispatch: [Wait; 2],
+    /// Lakebed A objective counter global index.
     pub control_global: usize,
+    /// Alternative player waits advancing the first objective.
     pub first: [Wait; 3],
     /// Objectives two through nine.
     pub rest: Vec<Objective>,
+    /// Independent safety-gated checkpoint threads.
     pub saves: [SafeSave; 2],
 }
 

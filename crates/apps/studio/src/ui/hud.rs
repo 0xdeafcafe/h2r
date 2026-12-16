@@ -58,7 +58,6 @@ struct Drag {
 /// The tool's UI-only state.
 #[derive(Default)]
 pub struct HudUi {
-    pub(super) attempted_level: Option<u64>,
     texture: Option<Texture>,
     /// Where the last frame showed the picture: top left in points, and
     /// points per HUD pixel.

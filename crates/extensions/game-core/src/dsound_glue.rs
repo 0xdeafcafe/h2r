@@ -164,11 +164,12 @@ fn voice_levels(
 /// the step that dropped its sounds
 /// ([sound-instances.md](../../../docs/engine/sim-sound/sound-instances.md#counters)).
 #[cfg(feature = "local-io")]
+#[cfg(test)]
 fn starts_json(p: &sim_bridge::sim_sound::entries::StartPath) -> serde_json::Value {
     starts_json_named(p, &tag_name)
 }
 
-/// [`starts_json`] with `name` resolving each sound's tag path.
+/// Start-path counters with `name` resolving each sound's tag path.
 #[cfg(feature = "local-io")]
 fn starts_json_named(p: &sim_bridge::sim_sound::entries::StartPath, name: &dyn Fn(u32) -> Option<String>) -> serde_json::Value {
     let c = &p.counters;
