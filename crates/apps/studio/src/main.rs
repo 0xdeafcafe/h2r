@@ -449,7 +449,7 @@ fn main() -> Result<()> {
         None => {}
     }
     if let Some(tool) = args.tool.filter(|_| refused.is_none() || args.tool != Some(ToolKind::Playlists)) {
-        app.dispatch(Action::SetTool(tool));
+        app.dispatch(Action::Show(tool.into()));
     }
     if let Some(pick) = &args.ui_screen {
         let (screen, state) = pick.split_once('/').unwrap_or((pick, ""));

@@ -1799,7 +1799,8 @@ impl App {
     pub fn dispatch(&mut self, action: Action) {
         // The Playlists page is a Live admin's: the Live menu shows its
         // row to an admin alone, and a page route asks again.
-        let playlists = matches!(&action, Action::OpenPage(key) if key == "playlists");
+        let playlists = matches!(&action, Action::OpenPage(key) if key == "playlists")
+            || matches!(&action, Action::Show(Surface::Playlists));
         if playlists && let Some(why) = self.playlists_refusal() {
             self.error(why);
             return;
@@ -2362,6 +2363,13 @@ impl App {
                 self.set_tool(tool);
                 self.follow_tool(tool);
                 self.leave_script_for(tool);
+            }
+            // These editors have a document tab even before a file is
+            // picked. Switching the backing tool alone leaves Home in front.
+            Action::Show(surface @ (Surface::Playlists | Surface::UiScreens | Surface::Hud)) => {
+                if let Err(why) = self.go(shell::Dest::Tool(surface.tool())) {
+                    self.error(why);
+                }
             }
             Action::Show(surface) => {
                 let tool = surface.tool();

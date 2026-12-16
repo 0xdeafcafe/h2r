@@ -435,6 +435,7 @@ fn playlists_leaves_the_script_in_front() {
 fn show_changes_the_surface() {
     let t = Temp::new("surface");
     let mut app = app(&t.0);
+    app.live_account = crate::app::live_account::tests::admin();
     for (surface, _) in Surface::EDITORS {
         app.dispatch(Action::Show(surface));
         assert_eq!(app.surface(), surface);
@@ -872,7 +873,9 @@ fn a_scope_without_a_document_keeps_the_tool_it_showed() {
     let mut app = level_app(&dir.0);
     assert_eq!(shown(&mut app).0, Scope::Level);
 
-    app.dispatch(Action::Show(Surface::Playlists));
+    // Select the tool without opening its document tab.
+    app.dispatch(Action::SetTool(ToolKind::Playlists));
+    assert_eq!(app.front_doc(), None);
     let (scope, _, tool) = shown(&mut app);
     assert_eq!((scope, tool), (Scope::Engine, ToolKind::Playlists));
     assert_eq!(app.scope_state(Scope::Engine).tool, Some(ToolKind::Playlists));

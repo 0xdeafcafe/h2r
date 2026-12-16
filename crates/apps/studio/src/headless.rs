@@ -1794,23 +1794,18 @@ mod tests {
     /// hovered widget's JSON is found. Skipped without a wgpu adapter.
     #[test]
     fn the_ui_screens_tool_steps_a_page_through_its_widgets() {
-        use crate::app::{Pick, ToolKind};
+        use crate::app::{Doc, Pick};
         use crate::script::{Button, Step};
-        // Wide and tall enough that the whole 640 x 480 picture is on screen
-        // in the Bench, with Here at 20 %.
+        // Leave room for the picture between the tree and inspector.
         let Some((_turn, mut h)) = headless_sized([1600.0, 1200.0]) else {
             return;
         };
-        // A tag tree under a data root of its own: with none, the first
-        // start's floating page covers the middle of the window, and the
-        // picture below it is never hovered.
         let t = crate::app::map_cards_tests::Temp::new("ui-screens-tool");
         let mut app = App::new();
         app.set_data_root(t.0.join("data"));
-        tags::repo::TagRepo::create(app.tags_root()).unwrap();
-        app.dispatch(Action::SetTool(ToolKind::UiScreens));
-        crate::app::bench_share::set_user(&mut app, crate::app::frame::Split::Narrow);
+        app.dispatch(Action::OpenPage("ui".into()));
         h.frames(&mut app, 3).unwrap();
+        assert_eq!(app.visible_doc(), Some(Doc::Ui));
         let click = |t: &str| Step::Click(t.into(), Button::Left);
         // Filter first: unfiltered, the sign-in screen sits far enough down
         // the list that its states start at the panel's bottom edge, and a
@@ -1875,12 +1870,12 @@ mod tests {
     /// the checks still find it. Skipped without a wgpu adapter.
     #[test]
     fn the_hud_tool_picks_and_drags_a_widget() {
-        use crate::app::ToolKind;
+        use crate::app::{Doc, ToolKind};
         use crate::script::{Button, Step};
         use hud_edit::{WidgetKey, WidgetKind};
-        // Leave room for the HUD's document header, the Game panel under
-        // Engine's centre and the bottom dock.
-        let Some((_turn, mut h)) = headless_sized([1280.0, 1700.0]) else {
+        // Fit must enlarge the 640 px picture between the list and the
+        // inspector with the tag library docked, for the exact pixel drag.
+        let Some((_turn, mut h)) = headless_sized([1700.0, 1700.0]) else {
             return;
         };
         // A combo reports no label of its own: name it to the probe.
@@ -1892,8 +1887,9 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(dir.join("data"));
         app.dispatch(Action::OpenSource(map));
-        app.dispatch(Action::SetTool(ToolKind::Hud));
+        app.dispatch(Action::OpenPage("hud".into()));
         h.frames(&mut app, 3).unwrap();
+        assert_eq!(app.visible_doc(), Some(Doc::Hud));
         let click = |t: &str| Step::Click(t.into(), Button::Left);
         h.step(&mut app, &click("##hud-map-combo")).unwrap();
         h.step(&mut app, &click("##hud-map-hudtest")).unwrap();
