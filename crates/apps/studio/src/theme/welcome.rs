@@ -616,6 +616,11 @@ pub fn card_h(ui: &Ui, w: f32) -> f32 {
     card_picture_h(w) + CARD_PAD + title + 3.0 + caption_line(ui) + CARD_PAD
 }
 
+/// Keep the artwork inside the same square edge as the panel controls.
+fn card_face() -> (Face, f32) {
+    if super::depth().enabled() { (Face::Well, 0.0) } else { (Face::Raised, CONTROL_R) }
+}
+
 /// A recent level's card at the cursor, `w` wide: its picture or poster on
 /// top, its name and line under it. `label` is its ID (and what the probe
 /// reads). Whether it was clicked.
@@ -624,9 +629,10 @@ pub fn level_card(ui: &Ui, label: &str, w: f32, card: &CardLook<'_>) -> bool {
     let (clicked, hovered, held) = press_box(ui, label, [w, h]);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
-    paint_face(&dl, [x, y], [x + w, y + h], Face::Raised, Press { selected: false, hovered, held });
+    let (face, radius) = card_face();
+    paint_face(&dl, [x, y], [x + w, y + h], face, Press { selected: false, hovered, held });
     let (a, b) = ([x + 1.0, y + 1.0], [x + w - 1.0, y + 1.0 + card_picture_h(w)]);
-    let round = CONTROL_R - 1.0;
+    let round = (radius - 1.0).max(0.0);
     match card.picture {
         Some((texture, size)) => {
             let (uv0, uv1) = cover(size, [b[0] - a[0], b[1] - a[1]]);
@@ -655,7 +661,7 @@ pub fn level_card(ui: &Ui, label: &str, w: f32, card: &CardLook<'_>) -> bool {
         dl.add_text([left, top + title_h + 3.0], ink(DIM), fit(ui, card.line, room));
     }
     let border = if card.current { ACCENT } else if hovered { CONTROL_BORDER_HOVER } else { CONTROL_BORDER };
-    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(CONTROL_R).build();
+    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(radius).build();
     nav_ring(ui);
     clicked
 }
@@ -686,13 +692,16 @@ pub fn start_tile(ui: &Ui, label: &str, size: [f32; 2], tile: &TileLook<'_>) -> 
     let (clicked, hovered, held) = press_box(ui, label, size);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
-    paint_face(&dl, [x, y], [x + w, y + h], Face::Raised, Press { selected: false, hovered, held });
-    let wash = if hovered { 0.16 } else { 0.10 };
-    dl.add_gradient(
-        [x + 1.0, y + CONTROL_R],
-        [x + w - 1.0, y + h - CONTROL_R],
-        [ink(faded(tile.tint, wash)), ink(faded(tile.tint, 0.0)), ink(faded(tile.tint, 0.0)), ink(faded(tile.tint, wash * 0.3))],
-    );
+    let (face, radius) = card_face();
+    paint_face(&dl, [x, y], [x + w, y + h], face, Press { selected: false, hovered, held });
+    if !super::depth().enabled() {
+        let wash = if hovered { 0.16 } else { 0.10 };
+        dl.add_gradient(
+            [x + 1.0, y + CONTROL_R],
+            [x + w - 1.0, y + h - CONTROL_R],
+            [ink(faded(tile.tint, wash)), ink(faded(tile.tint, 0.0)), ink(faded(tile.tint, 0.0)), ink(faded(tile.tint, wash * 0.3))],
+        );
+    }
     let (bx, by) = (x + TILE_PAD, y + TILE_PAD);
     dl.add_rect([bx, by], [bx + TILE_BADGE, by + TILE_BADGE], ink(faded(tile.tint, 0.16)))
         .rounding(TILE_BADGE_R)
@@ -731,7 +740,7 @@ pub fn start_tile(ui: &Ui, label: &str, size: [f32; 2], tile: &TileLook<'_>) -> 
         }
     }
     let border = if hovered || held { CONTROL_BORDER_HOVER } else { CONTROL_BORDER };
-    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(CONTROL_R).build();
+    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(radius).build();
     nav_ring(ui);
     clicked
 }
