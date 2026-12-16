@@ -220,10 +220,10 @@ draws the base map whole), with a fill a fifth as strong from the other
 side and a low ambient, under the noon sun of Dynamic lighting.
 
 The record carries the character's change colours, which a record-less
-object cannot: its definition's, from the first initial permutation of
-each channel (`HostObjects::change_colours`). A character draws in its own
-colours, not the default colour's white. `pose.render`'s `parts.colours` names the
-colours drawn with.
+object cannot: its definition's, from the initial permutation of each
+channel (`HostObjects::change_colours`), as the game packs a new
+object's. Chief draws olive, not the default colour's white.
+`pose.render`'s `parts.colours` names the colours drawn with.
 
 It carries the function values the character's shaders' animated
 properties read too (`HostObjects::set_emblem`). Chief's emblem reads the

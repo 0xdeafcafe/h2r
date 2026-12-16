@@ -359,7 +359,7 @@ pub struct HostPlacement {
     /// Its change colours (primary, secondary, tertiary, quaternary, 0 to
     /// 1), which its shaders read from its lighting's colour slots
     /// ([`lighting_record`]); `None` reads the default colour, as an object
-    /// whose definition asks for none ([`HostObjects::change_colours`]).
+    /// whose definition has none ([`HostObjects::change_colours`]).
     pub colours: Option<[[f32; 3]; 4]>,
 }
 
@@ -432,33 +432,36 @@ fn export_names(o: &Opened, definition: TagId) -> Vec<u32> {
     (0..(count as i32).clamp(0, 0x100) as u32).filter_map(|i| word(block.wrapping_add(i * 0x20 + 8))).filter(|&n| n != 0).collect()
 }
 
-/// `definition`'s change colours as a new object of it takes them: when the
-/// definition asks for them (`obje +0x1c` bit 0, what `0x0003dd10` tests),
-/// each of the first four channels of its change colours block (`obje
-/// +0xac`, 16 bytes each) from its first initial permutation (`+0`, 32
-/// bytes each), halfway between its lower (`+4`) and upper (`+0x10`)
-/// bounds. The game picks a permutation by weight and a point between the
-/// bounds at random; the stage takes the first and the middle, so a
-/// picture is the same each time. A channel with no permutation is white.
+/// `definition`'s change colours as a new object of it takes them: each of
+/// the first four channels of its change colours block (`obje +0xac`, 16
+/// bytes each) from an initial permutation (`+0`, 32 bytes each) halfway
+/// between its lower (`+4`) and upper (`+0x10`) bounds. The permutation is
+/// the one whose variant name (`+0x1c`) is the definition's default
+/// variant (`obje +0x30`), else the first. A channel with no permutation
+/// is white. `None` for a definition with no block.
+///
+/// The game packs a new object's colours into its record whatever the
+/// definition's flags (`0x0003ddd0` calls `colours_at`); only the later
+/// update tests `obje +0x1c` bit 0 (`0x0003dd10`). Chief's biped has the
+/// bit clear and two channels: olive armour and a darker green. The game
+/// picks a permutation by weight and a point between the bounds at random;
+/// the stage takes the middle, so a picture is the same each time.
 fn change_colours_of(o: &Opened, definition: TagId) -> Option<[[f32; 3]; 4]> {
     let word = |address: u32| o.ctx.meta.slice(address, 4).ok().map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    if tag_word(o, definition, 0x1c).ok()? & 1 == 0 {
-        return None;
-    }
     let count = tag_word(o, definition, 0xac).ok()? as i32;
     if count <= 0 {
         return None;
     }
     let block = tag_word(o, definition, 0xb0).ok()?;
+    let variant = tag_word(o, definition, 0x30).unwrap_or(0);
     let mut out = [[1.0f32; 3]; 4];
     for (k, colour) in out.iter_mut().enumerate().take(count.min(4) as usize) {
         let channel = block.wrapping_add(k as u32 * 0x10);
-        if word(channel).is_none_or(|n| n as i32 <= 0) {
-            continue;
-        }
-        let Some(first) = word(channel + 4) else { continue };
+        let permutations = word(channel).map_or(0, |n| (n as i32).clamp(0, 0x100) as u32);
+        let Some(first) = word(channel + 4).filter(|_| permutations > 0) else { continue };
+        let at = (0..permutations).map(|i| first.wrapping_add(i * 0x20)).find(|&p| word(p + 0x1c) == Some(variant)).unwrap_or(first);
         let read = |at: u32| -> Option<[f32; 3]> { Some([f32::from_bits(word(at)?), f32::from_bits(word(at + 4)?), f32::from_bits(word(at + 8)?)]) };
-        let (Some(lower), Some(upper)) = (read(first.wrapping_add(4)), read(first.wrapping_add(0x10))) else { continue };
+        let (Some(lower), Some(upper)) = (read(at.wrapping_add(4)), read(at.wrapping_add(0x10))) else { continue };
         *colour = std::array::from_fn(|c| (lower[c] + upper[c]) * 0.5);
     }
     Some(out)
@@ -800,6 +803,14 @@ impl HostObjects {
                 out.before = crate::native_layers_glue::object_layer_ops(0, token, ONE, layer_models(), first.draws, texaccum);
             }
         }
+        if !out.before.is_empty() || out.stage.is_some() {
+            // The game's frame clears the accumulation target to zero before
+            // layer 1 (`native_layers_glue::frame`), and layer 3 samples it
+            // even where layer 1 drew nothing. The renderer's targets
+            // outlive a frame: without the clear, layer 1 draws over what
+            // the last frame left there.
+            out.before.insert(0, accumulation_clear());
+        }
         if !items.overlay.is_empty() {
             // Layer 2, after the lights: a pipeline still compiling holds
             // only its own draws (`plan::issue`).
@@ -886,7 +897,7 @@ impl HostObjects {
 pub struct ObjectsDraw {
     /// The ops before the opaque stage, in the frame's `Opaque` slot:
     /// layer 1's ([`HostObjects::stage_sorted`]: the accumulation target
-    /// bound over the scene's depth, the layer's stage, the scene's colour
+    /// cleared, then bound over the scene's depth, the layer's stage, the scene's colour
     /// bound again). Empty from [`HostObjects::stage`].
     pub before: Vec<native_render::stage::FrameOp>,
     /// The ops after the lights, in the frame's `AfterLights` slot before
@@ -992,6 +1003,16 @@ fn plan_items(
     Ok(out)
 }
 
+/// The accumulation target (`Game(1)`) cleared to zero, as the game's frame
+/// clears it before layer 1 (`native_layers_glue::frame`).
+fn accumulation_clear() -> native_render::stage::FrameOp {
+    native_render::stage::FrameOp::Clear {
+        colour: frame_types::TargetRef::Game(1),
+        depth: frame_types::TargetRef::None,
+        clear: gfx::state::Clear { color: Some([0.0; 4]), depth: None, stencil: None, color_mask: None },
+    }
+}
+
 /// Layer 1: the depth and the texture accumulation an object's layer 3
 /// draws over (`frame.rs`'s `ITEM_LAYERS`, drawn before layer 3).
 const ONE: u8 = 1;
@@ -1020,7 +1041,7 @@ pub struct HostObjects {
     /// Per definition datum, what its tags give its object shadow.
     shadow: HashMap<u32, ShadowTags>,
     /// Per definition datum, the change colours a new object of it takes
-    /// ([`change_colours_of`]); none for one that asks for none.
+    /// ([`change_colours_of`]); none for one with no change colours block.
     colours: HashMap<u32, [[f32; 3]; 4]>,
     /// Per definition datum, the names its model's shaders' animated
     /// properties read ([`shader_function_names`]) and the names it exports
@@ -1159,8 +1180,8 @@ impl HostObjects {
     }
 
     /// The change colours a new object of `definition` takes, for
-    /// [`HostPlacement::colours`]: `None` for a definition that asks for
-    /// none or did not load.
+    /// [`HostPlacement::colours`]: `None` for a definition with no change
+    /// colours block or that did not load.
     pub fn change_colours(&self, definition: TagId) -> Option<[[f32; 3]; 4]> {
         self.colours.get(&definition.0).copied()
     }

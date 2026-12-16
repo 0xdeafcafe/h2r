@@ -74,11 +74,16 @@ An object's change colours live in its lighting record too: colour slots 0
 to 3 at `+0x64`, their count at `+0x74`, packed as `0x0003dd10` packs the
 body's (`HostPlacement::colours`, `lighting_record`). With none the shaders
 read the default colour (white). `HostObjects::change_colours` gives a
-definition's: when it asks for them (`obje +0x1c` bit 0), each channel of
-its change colours block (`obje +0xac`) from its first initial
-permutation, halfway between its bounds. The game picks a permutation by
-weight and a point between the bounds at random; the host's pick is the
-same every time.
+definition's: each channel of its change colours block (`obje +0xac`)
+from the initial permutation of its default variant, else the first,
+halfway between its bounds. A channel with no permutation is white.
+
+The game packs a new object's colours whatever its definition's flags
+(`0x0003ddd0` calls `colours_at`). Only the update (`0x0003dd10`) tests
+`obje +0x1c` bit 0. Chief's biped has the bit clear, and two channels:
+olive armour and a darker green. The game picks a permutation by weight
+and a point between the bounds at random; the host's pick is the same
+every time.
 
 A shader's animated property with an input reads the object's function
 value of that name, which the game's lighting callback (`0x000be8b0`)
@@ -133,6 +138,11 @@ Layer 1 writes the scene's depth and fills the texture accumulation target
 (`Game(1)`). Layer 3's passes test that depth `Equal`, write none, and read
 the target. A frame with no layer 1 draws none of layer 3.
 
+The stage clears `Game(1)` to zero first, as the game's frame does before
+layer 1 (`native_layers_glue::frame`). Layer 3 samples it even where
+layer 1 drew nothing, and the renderer's targets outlive a frame. Without
+the clear, layer 1 draws over what the last frame left there.
+
 The game's frame issues layers 1 and 2 from `frame.rs`'s candidates
 (`plan.rs`, `layered`). The stage issues the same ops
 (`native_layers_glue::object_layer_ops`): for layer 1 the accumulation
@@ -142,8 +152,9 @@ colour bound again; for layer 2 the pass alone.
 ```text
  place_parts --> layer-3 parts with a layer-1 pass (Items.first)
       |            --> plan_items (1, implementation 2, texaccum)
-      |            --> ObjectsDraw.before: Bind { Game(1), SceneDepth },
-      |                LayerViewPass, Bind { SceneColour, SceneDepth }   (Opaque)
+      |            --> ObjectsDraw.before: Clear { Game(1) },
+      |                Bind { Game(1), SceneDepth }, LayerViewPass,
+      |                Bind { SceneColour, SceneDepth }                  (Opaque)
       +--> (opaque) stage_placed --> ObjectsDraw.stage                    (Opaque)
       +--> parts with a layer-2 pass (Items.overlay, ModelCoverage::part_shaders)
       |            --> plan_items (2) --> ObjectsDraw.after: LayerViewPass (AfterLights)
