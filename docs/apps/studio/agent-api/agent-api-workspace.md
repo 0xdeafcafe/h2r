@@ -375,6 +375,15 @@ order, `shown` counts the listed tags and `total` the map's.
 `anchor` the `group:path` Related and Similar are about; the call reads both and
 sets neither. `groups` is the type grouping in every view.
 
+`tags.side {folder?, clear?, limit?}` reads the [sidebar selection](../editor-tags.md#the-side)
+and recent levels. Set `folder` to a path to select it, or `clear` to true
+to clear the folder. The result includes `view` (`empty`, `folder` or
+`tag`), `folder`, `tag`, `continue` and `gallery`.
+
+For a folder, `gallery` lists its tags and cached picture states, up to
+`limit` cards (default 200). It needs the index and returns `NOT_YET`
+while the index builds.
+
 ```sh
 h2 studio chain.open '{"address":"tag:bitm:objects\\pixels","tab":"bytes"}'
 h2 studio chain.back '{}'
