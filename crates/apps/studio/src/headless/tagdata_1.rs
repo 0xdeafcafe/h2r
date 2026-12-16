@@ -58,7 +58,6 @@ fn side_panel(app: &App, id: TagId, path: &Path) -> Result<()> {
                 .size([380.0, 800.0], Condition::Always)
                 .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
                 .build(|| {
-                    let _quiet = crate::theme::quiet_fields(ui);
                     crate::fields::tag_panel(ui, &app.tags, id, None, &mut panel, &mut Vec::new());
                 });
         })?;
@@ -69,7 +68,7 @@ fn side_panel(app: &App, id: TagId, path: &Path) -> Result<()> {
 /// Save every size and scale before reporting any failed frame checks.
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
-fn disc_tag_data_cards() -> Result<()> {
+fn disc_tag_data_sections() -> Result<()> {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let iso = super::cine_shots::disc().ok_or_else(|| anyhow!("missing disc/halo2.iso or H2_DISC"))?;
     let out = super::frame_shots::out_dir().join("tagdata-1");
@@ -132,13 +131,11 @@ fn disc_tag_data_cards() -> Result<()> {
     Ok(())
 }
 
-/// One disc weapon and one viewport per size. Save all six comparisons
-/// before reporting any wrong page, missing control or pitch.
+/// The real weapon at both widths. Save both pictures before reporting
+/// any wrong page, missing control or departure from the 26 pt pitch.
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
-fn disc_tag_data_looks() -> Result<()> {
-    use crate::theme::tag_look::{self, Look};
-
+fn disc_tag_data_lined() -> Result<()> {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let iso = super::cine_shots::disc().ok_or_else(|| anyhow!("missing disc/halo2.iso or H2_DISC"))?;
     let out = super::frame_shots::out_dir().join("tagdata-look");
@@ -161,22 +158,17 @@ fn disc_tag_data_looks() -> Result<()> {
         if let Err(e) = h.frames(&mut app, 4) {
             failures.push(format!("{size}: {e:#}"));
         }
-        for (name, look) in [("flat", Look::Flat), ("lined", Look::Lined), ("dense", Look::Dense)] {
-            let _preview = tag_look::preview(look);
-            let path = out.join(format!("look-{name}-{size}.png"));
-            if let Err(e) = page(&mut h, &mut app, id, &path) {
-                failures.push(format!("{}: {e:#}", path.display()));
-                continue;
-            }
-            let rows = &h.studio.tags.panel.drawn_y;
-            let sp = look.space();
-            let pitch = sp.control_h + sp.item_spacing[1];
-            if !rows.windows(2).any(|p| (p[1] - p[0] - pitch).abs() < 0.5) {
-                failures.push(format!("{}: no rows at {pitch} pt pitch", path.display()));
-            }
+        let path = out.join(format!("look-lined-{size}.png"));
+        if let Err(e) = page(&mut h, &mut app, id, &path) {
+            failures.push(format!("{}: {e:#}", path.display()));
+            continue;
+        }
+        let rows = &h.studio.tags.panel.drawn_y;
+        if !rows.windows(2).any(|p| (p[1] - p[0] - 26.0).abs() < 0.5) {
+            failures.push(format!("{}: no rows at 26 pt pitch", path.display()));
         }
     }
-    eprintln!("Tag data looks in {}", out.display());
+    eprintln!("Lined Tag data shots in {}", out.display());
     anyhow::ensure!(failures.is_empty(), "{}", failures.join("\n"));
     Ok(())
 }

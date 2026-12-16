@@ -242,8 +242,7 @@ impl Cx<'_, '_> {
         let b = buttons(doc, r.read_only, id);
         let gap = theme::SEGMENT_GAP;
         let padding = 2.0 * theme::space().bar_control_pad;
-        let look = theme::tag_look::active();
-        let arrow = look != theme::tag_look::Look::Cards;
+        let arrow = self.form;
         let action = if !arrow { "Open" } else if state == State::Missing { "Copy" } else { "→" };
         let actions_width = ui.calc_text_size(action)[0] + ui.calc_text_size("Clear")[0]
             + 2.0 * (padding + gap);
@@ -274,7 +273,7 @@ impl Cx<'_, '_> {
             // The red well: the map lacks the tag its datum names.
             ui.get_window_draw_list()
                 .add_rect(ui.item_rect_min(), ui.item_rect_max(), theme::ERROR)
-                .rounding(if arrow { look.radius() } else { 3.0 })
+                .rounding(if arrow { theme::FORM_R } else { 3.0 })
                 .build();
         }
         let takes = (!groups.is_empty()).then(|| {

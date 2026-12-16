@@ -344,7 +344,7 @@ fn aside_head(ui: &Ui, app: &mut App, at: [f32; 2], w: f32, sound: bool) -> f32 
     if theme::chevron_button(ui, "tag-aside-fold", FOLD_TIP, theme::Chevron::Right) {
         app.frame.aside_folded = true;
     }
-    h + grid::ROW_GAP
+    h + grid::ASIDE_ROW_GAP
 }
 
 /// The folded side panel: a [`layout::RAIL`] at screen `at`, `h` tall,
@@ -363,7 +363,7 @@ fn aside_rail(ui: &Ui, app: &mut App, [x, y]: [f32; 2], w: f32, h: f32, sound: b
         .into_iter()
         .enumerate()
     {
-        ui.set_cursor_screen_pos([left, y + (size + grid::ROW_GAP) * (i + 1) as f32 + grid::SECTION_GAP]);
+        ui.set_cursor_screen_pos([left, y + (size + grid::ASIDE_ROW_GAP) * (i + 1) as f32 + grid::ASIDE_SECTION_GAP]);
         open |= theme::icon_button_sized(ui, glyph, &format!("tag-{id}"), tip, false, size);
     }
     if open {
@@ -486,7 +486,7 @@ pub fn fields(
     }
     let f = panes.form;
     pane(ui, "##tag-form", [ox + f.x, oy], [f.w, height], restore, &mut scroll.form, || {
-        let _quiet = theme::quiet_fields(ui);
+        let _quiet = (!form).then(|| theme::quiet_fields(ui));
         // A narrow page has no outline column: the results stand in the
         // form, under the toolbar's search.
         let find = &app.tag_views.live.find;

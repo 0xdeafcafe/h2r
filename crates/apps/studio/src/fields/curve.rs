@@ -325,7 +325,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, at: u32, layout: &Arc<Layout>, r: &Row, f
     let width = cx.value_width(r);
     let origin = ui.cursor_screen_pos();
     let mut size = ROW_PLOT;
-    if theme::tag_look::active() != theme::tag_look::Look::Cards {
+    if cx.form {
         size[1] = theme::control_h();
     }
     ui.dummy(size);

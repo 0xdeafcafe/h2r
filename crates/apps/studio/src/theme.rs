@@ -858,6 +858,8 @@ pub const SEGMENT_GAP: f32 = 2.0;
 /// buttons, inputs, combos, number fields, tabs and the focus ring.
 /// Panes and full-width list rows stay square.
 pub const CONTROL_R: f32 = 5.0;
+/// Tag data wells and their focus rings.
+pub(crate) const FORM_R: f32 = 2.0;
 /// A check box's radius.
 pub const CHECK_R: f32 = 4.0;
 /// A child well's radius (`panel_body`, a well inside a pane; a waveform,
@@ -976,6 +978,8 @@ impl Density {
                 control_h: 24.0,
                 row_h: 24.0,
                 frame_padding: [8.0, (24.0 - FONT_SIZE) * 0.5],
+                item_spacing: [6.0, 2.0],
+                section_gap: 8.0,
                 ..Density::Comfortable.space()
             },
             Density::Compact => Space {
@@ -1007,11 +1011,7 @@ pub fn current_density() -> Density {
 
 /// The current density's spacing.
 pub fn space() -> Space {
-    spacing_for(current_density())
-}
-
-fn spacing_for(d: Density) -> Space {
-    if d == Density::Form { tag_look::active().space() } else { d.space() }
+    current_density().space()
 }
 
 /// A control's height in the current density (26, 24 or 22).
@@ -1042,7 +1042,7 @@ impl Drop for DensityGuard {
 pub fn density(ui: &Ui, d: Density) -> DensityGuard {
     let _ = ui;
     use dear_imgui_rs::sys as s;
-    let sp = spacing_for(d);
+    let sp = d.space();
     push_padding(s::ImGuiStyleVar_FramePadding, sp.frame_padding);
     push_padding(s::ImGuiStyleVar_ItemSpacing, sp.item_spacing);
     push_padding(s::ImGuiStyleVar_ItemInnerSpacing, sp.item_inner_spacing);
@@ -1410,10 +1410,9 @@ pub fn faded(colour: [f32; 4], alpha: f32) -> [f32; 4] {
 
 /// A read-only scope (docs/apps/studio/design-standards.md, "Control
 /// states"): the widgets drawn while it lives take no input and look it.
-/// Their text reads [`FAINT`], they draw no frame and no hover, and the
-/// pointer over them is the not-allowed cursor, so a value that cannot
-/// change never looks like an input. Number boxes lose their scrub handle
-/// and field buttons their face ([`read_only_now`]).
+/// Tag data keeps the lined well and its value ink. Elsewhere the text
+/// reads [`FAINT`] without a frame. Both use the not-allowed cursor and
+/// lose the scrub handle and choice chevron ([`read_only_now`]).
 pub struct ReadOnly<'ui> {
     on: Option<(&'ui Ui, [f32; 2])>,
     _off: Option<dear_imgui_rs::DisabledToken<'ui>>,
@@ -1465,8 +1464,8 @@ impl Drop for QuietFields {
     }
 }
 
-/// Draw a data view's values quietly while the guard lives (the tag
-/// form's rows): an input or a field button keeps the input fill and loses
+/// Draw the kind editors' values quietly while the guard lives (for
+/// example Model and Shader). A field keeps the input fill and loses
 /// its border at rest, which comes back under the pointer ([`Face::Field`]),
 /// so a column of values reads as values, not a stack of boxes.
 pub fn quiet_fields(ui: &Ui) -> QuietFields {
@@ -1481,6 +1480,52 @@ pub fn quiet_fields(ui: &Ui) -> QuietFields {
 /// scope, else [`Face::Raised`].
 fn field_face() -> Face {
     if QUIET.with(Cell::get) > 0 { Face::Field } else { Face::Raised }
+}
+
+thread_local! {
+    static ROW_SELECTED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A list can draw nested field rows. Restore the parent selection on exit.
+pub(crate) fn field_row(selected: bool) -> impl Drop {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ROW_SELECTED.set(self.0);
+        }
+    }
+    Restore(ROW_SELECTED.replace(selected))
+}
+
+pub(crate) fn unset_ink() -> [f32; 4] {
+    if current_density() == Density::Form { DIM } else { FAINT }
+}
+
+/// Native inputs and painted choices share the same canvas and 1 pt line.
+fn form_well(hot: bool) -> ([f32; 4], [f32; 4]) {
+    (CANVAS, if hot || ROW_SELECTED.get() { LINE_STRONG } else { LINE })
+}
+
+/// Scope the well to the input, leaving its popup and nearby commands alone.
+pub(crate) fn field_input<T>(ui: &Ui, id: &str, draw: impl FnOnce() -> T) -> T {
+    use dear_imgui_rs::StyleVar;
+    if current_density() != Density::Form {
+        return draw();
+    }
+    let [x, y] = ui.cursor_screen_pos();
+    let end = [x + ui.calc_item_width(), y + control_h()];
+    // SAFETY: reads the active widget in this UI thread's current frame.
+    let editing = unsafe { dear_imgui_rs::sys::igGetActiveID() } == ui.get_id(id).raw();
+    let hot = editing || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], end));
+    let (fill, line) = form_well(hot);
+    let _round = ui.push_style_var(StyleVar::FrameRounding(FORM_R));
+    let _border = ui.push_style_var(StyleVar::FrameBorderSize(1.0));
+    let _edge = ui.push_style_color(StyleColor::Border, line);
+    let _shadow = ui.push_style_color(StyleColor::BorderShadow, FLAT_BUTTON);
+    let _rest = ui.push_style_color(StyleColor::FrameBg, fill);
+    let _hover = ui.push_style_color(StyleColor::FrameBgHovered, fill);
+    let _active = ui.push_style_color(StyleColor::FrameBgActive, fill);
+    draw()
 }
 
 // ---- Off: a control that cannot be used now, and why ----
@@ -1718,7 +1763,7 @@ pub fn read_only(ui: &Ui, on: bool) -> ReadOnly<'_> {
     unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_DisabledAlpha, 1.0) };
     // SAFETY: as above.
     unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, 0.0) };
-    push_colour(StyleColor::Text, if tag_look::active() == tag_look::Look::Cards { FAINT } else { TEXT });
+    push_colour(StyleColor::Text, if current_density() == Density::Form { TEXT } else { FAINT });
     push_colour(StyleColor::FrameBg, rgba(0, 0, 0, 0.0));
     push_colour(StyleColor::FrameBgHovered, rgba(0, 0, 0, 0.0));
     READ_ONLY.with(|d| d.set(d.get() + 1));
@@ -3190,8 +3235,7 @@ pub fn field_button(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> 
     field_button_inked(ui, id, None, text, None, trail, width, false, 0.0)
 }
 
-/// [`field_button`] with its text in [`FAINT`] (a value that is not set:
-/// `None`).
+/// [`field_button`] in the unset ink (for example `None`).
 pub fn field_button_faint(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> bool {
     field_button_inked(ui, id, None, text, None, trail, width, true, 0.0)
 }
@@ -3223,22 +3267,27 @@ fn field_button_inked(
     let room = if trail == Trail::None { 16.0 } else { FIELD_TRAIL_SPACE } + reserve + lead;
     let shown_text = fit(ui, text, w - room);
     let dl = paint();
-    // Read only: no face and no trail, the text faint (`ReadOnly`).
+    // Read-only values lose the trail. Tag data keeps the well and value ink.
     let locked = read_only_now();
     let trail = if locked { Trail::None } else { trail };
-    let look = tag_look::active();
-    if look != tag_look::Look::Cards {
-        tag_look::button(&dl, [x, y], [x + w, y + control_h()], hovered || held);
+    let form = current_density() == Density::Form;
+    if form {
+        let end = [x + w, y + control_h()];
+        let (fill, line) = form_well(hovered || held);
+        dl.add_rect([x, y], end, ink(fill)).rounding(FORM_R).filled(true).build();
+        dl.add_rect([x + 0.5, y + 0.5], [end[0] - 0.5, end[1] - 0.5], ink(line))
+            .rounding(FORM_R)
+            .build();
     } else if !locked {
         paint_face(&dl, [x, y], [x + w, y + control_h()], field_face(), Press { selected: false, hovered, held });
     }
-    let faint = faint || (locked && look == tag_look::Look::Cards);
+    let faint = faint || (locked && !form);
     let ty = text_top(ui, y, control_h());
     if let Some((glyph, colour)) = glyph {
         dl.add_text([x + 8.0, ty], ink(colour), glyph);
     }
     let tx = x + 8.0 + lead;
-    dl.add_text([tx, ty], ink(if faint { look.unset() } else { TEXT }), &shown_text);
+    dl.add_text([tx, ty], ink(if faint { unset_ink() } else { TEXT }), &shown_text);
     if let Some(note) = note {
         let tw = ui.calc_text_size(&shown_text)[0];
         let nw = ui.calc_text_size(note)[0];
@@ -3250,7 +3299,7 @@ fn field_button_inked(
     match trail {
         Trail::None => {}
         Trail::Chevron => {
-            let ink = if look == tag_look::Look::Cards { DIM } else { FAINT };
+            let ink = if form { FAINT } else { DIM };
             chevron_on(&dl, [x + w - 12.0, y + control_h() * 0.5], Chevron::Down, 6.0, ink);
         }
         Trail::Ellipsis => {
@@ -3357,7 +3406,7 @@ fn focus_ring_ink(ui: &Ui, colour: [f32; 4]) {
     let inset = FOCUS_RING_W * 0.5;
     paint()
         .add_rect([x0 + inset, y0 + inset], [x1 - inset, y1 - inset], ink(colour))
-        .rounding(tag_look::active().radius())
+        .rounding(if current_density() == Density::Form { FORM_R } else { CONTROL_R })
         .thickness(FOCUS_RING_W)
         .build();
 }
@@ -3711,7 +3760,7 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     let editing = typing || NUMBER_EDIT.with(|e| e.borrow().as_ref().is_some_and(|(at, _)| *at == item));
     let hidden_text = (sheet.is_some() && !editing).then(|| ui.push_style_color(StyleColor::Text, faded(TEXT, 0.0)));
     ui.set_next_item_width(w);
-    tag_look::input(ui, &label, || ui.input_text(&label, &mut text).auto_select_all(true).build());
+    field_input(ui, &label, || ui.input_text(&label, &mut text).auto_select_all(true).build());
     drop(hidden_text);
     pop_vars(1);
     if let Some(style) = sheet && !editing {
@@ -3729,7 +3778,7 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
         }
         let value = if n.whole { n.rest.clone() } else { sheet_float(n.value as f32) };
         let shown = fit(ui, &value, (right - left).max(0.0));
-        let colour = if n.value == 0.0 || style.default == Some(n.value) { tag_look::active().unset() } else { TEXT };
+        let colour = if n.value == 0.0 || style.default == Some(n.value) { unset_ink() } else { TEXT };
         dl.add_text([right - ui.calc_text_size(&shown)[0], top], ink(colour), &shown);
         if shown != value && ui.is_item_hovered() {
             ui.set_item_tooltip(&n.rest);
@@ -5238,7 +5287,6 @@ impl Drop for PopupStyle<'_> {
 }
 
 pub mod motion;
-pub(crate) mod tag_look;
 #[cfg(feature = "native")]
 pub mod type_glyph;
 
@@ -5665,10 +5713,10 @@ mod tests {
     }
 
     /// Each density's frame padding makes 13 pt text its control height;
-    /// Tag data has a 28 pt pitch between the 30 and 24 pt pitches; the bars are 32 and 34.
+    /// Tag data has a 26 pt pitch. The bars are 32 and 34.
     #[test]
     fn densities_size_their_controls() {
-        for (d, h, pitch) in [(Density::Comfortable, 26.0, 30.0), (Density::Form, 24.0, 28.0), (Density::Compact, 22.0, 24.0)] {
+        for (d, h, pitch) in [(Density::Comfortable, 26.0, 30.0), (Density::Form, 24.0, 26.0), (Density::Compact, 22.0, 24.0)] {
             let sp = d.space();
             assert_eq!(sp.control_h, h, "{d:?}");
             assert_eq!(FONT_SIZE + 2.0 * sp.frame_padding[1], h, "{d:?}");
@@ -5677,6 +5725,16 @@ mod tests {
         assert_eq!(current_density(), Density::Comfortable);
         assert_eq!((BAR, STRIP_H, DRAWER_ROW), (32.0, 34.0, 36.0));
         assert_eq!(STRIP_INSET_Y, 4.0);
+    }
+
+    /// Tag data keeps a line at rest and brightens it on hover or selection.
+    #[test]
+    fn tag_data_wells_have_two_point_corners_and_a_persistent_line() {
+        assert_eq!(FORM_R, 2.0);
+        assert_eq!(form_well(false), (CANVAS, LINE));
+        assert_eq!(form_well(true), (CANVAS, LINE_STRONG));
+        let _selected = field_row(true);
+        assert_eq!(form_well(false), (CANVAS, LINE_STRONG));
     }
 
     /// The canvas stands off the clear by more than a pane's own step.

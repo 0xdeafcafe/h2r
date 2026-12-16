@@ -201,8 +201,8 @@ impl Cx<'_, '_> {
             None => format!("#{v:#010x}"),
         };
         let text = self.st.text.entry(key).or_insert_with(|| current.clone());
-        let hint = ui.push_style_color(dear_imgui_rs::StyleColor::TextDisabled, theme::tag_look::active().unset());
-        let entered = theme::tag_look::input(ui, "##v", || {
+        let hint = ui.push_style_color(dear_imgui_rs::StyleColor::TextDisabled, theme::unset_ink());
+        let entered = theme::field_input(ui, "##v", || {
             ui.input_text("##v", text).hint("None").enter_returns_true(true).build()
         });
         drop(hint);

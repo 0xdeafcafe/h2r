@@ -97,7 +97,7 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnO
     let plain = head.section.is_some();
     let spacing = ui.clone_style().item_spacing()[1];
     if ui.cursor_pos()[1] > ui.cursor_start_pos()[1] + ui.scroll_y() + spacing {
-        let gap = if plain { super::sheet::GAP } else { card_gap() };
+        let gap = if plain { theme::space().section_gap } else { card_gap() };
         let h = gap - 2.0 * spacing;
         if h > 0.0 {
             ui.dummy([0.0, h]);

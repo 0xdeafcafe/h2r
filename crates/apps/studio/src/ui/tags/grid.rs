@@ -36,7 +36,7 @@ pub use sheet::{LABEL as LABEL_MAX, LABEL_SMALL as LABEL_MIN, VALUE, WIDE};
 /// The one left edge, points in from the document's window edge (and the
 /// same in from its right edge): the head's kind tile, the first tab's
 /// text, the toolbar's first control, the path bar's first crumb, the
-/// state bands, the status bar's first fact and the cards' outer left.
+/// state bands, the status bar's first fact and the first section title row.
 /// Every band and pane window of the document takes it as its horizontal
 /// padding, so a pane's own x 0 is on the edge.
 pub const EDGE: f32 = 12.0;
@@ -55,8 +55,11 @@ pub const HEAD_TWO_ROWS_UNDER: f32 = 560.0;
 pub const GAP: f32 = sheet::GAP;
 /// The gap between two rows: the form density's item spacing.
 pub const ROW_GAP: f32 = theme::Density::Form.space().item_spacing[1];
-/// The gap between two section cards (`CARD_GAP`), and above a section.
-pub const SECTION_GAP: f32 = 12.0;
+/// Vertical gap between two sections.
+pub const SECTION_GAP: f32 = theme::Density::Form.space().section_gap;
+/// The aside and its folded rail keep their panel spacing.
+pub const ASIDE_ROW_GAP: f32 = theme::Density::Comfortable.space().item_spacing[1];
+pub const ASIDE_SECTION_GAP: f32 = theme::CARD_GAP;
 /// The change bar's gutter, left of the field labels: a field's label
 /// stands on the edge, its bar in the gutter.
 pub const GUTTER: f32 = sheet::LEAD;
@@ -109,6 +112,6 @@ mod tests {
                 }
             }
         }
-        assert_eq!(ROW_GAP, 4.0);
+        assert_eq!((ROW_GAP, SECTION_GAP), (2.0, 8.0));
     }
 }

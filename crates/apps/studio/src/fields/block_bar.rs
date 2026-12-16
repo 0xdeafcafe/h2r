@@ -100,8 +100,7 @@ impl<'a> Cx<'a, '_> {
         }
         ui.set_next_item_open(open);
         // Brighter than the field labels around it.
-        let dim = empty && theme::tag_look::active() != theme::tag_look::Look::Dense;
-        let _ink = theme::tree_label_ink(if dim { theme::DIM } else { theme::TEXT });
+        let _ink = theme::tree_label_ink(if empty { theme::DIM } else { theme::TEXT });
         crate::theme::tree_node(ui, &format!("blk{:x}", r.address), &r.label, flags)
     }
 }
@@ -149,7 +148,11 @@ impl Cx<'_, '_> {
         let right = top[0] + ui.content_region_avail()[0];
         let group = ui.begin_group();
         let mut inline_strip = false;
-        hierarchy::header_band(ui, top, right, self.is_selected(r));
+        if self.form {
+            hierarchy::row_backdrop(ui, self.is_selected(r));
+        } else {
+            hierarchy::header_band(ui, top, right, self.is_selected(r));
+        }
         let grid = self.grid();
         self.dot(r);
         // The element commands' cluster at the line's right end, the same
@@ -209,7 +212,7 @@ impl Cx<'_, '_> {
             ui.set_cursor_pos_x(x0 + DOT);
         }
         ui.align_text_to_frame_padding();
-        ui.text_colored(if n == 0 { theme::tag_look::active().unset() } else { theme::TEXT }, &count);
+        ui.text_colored(if n == 0 { theme::unset_ink() } else { theme::TEXT }, &count);
         if n > 0 {
             if ui.is_item_hovered()
                 && let Some(summary) = &r.summary
