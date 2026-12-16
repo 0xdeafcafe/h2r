@@ -245,16 +245,31 @@ const WEAPONS: &[Named] = &[
     n("sentinel_beam", "Sentinel Beam", 19),
 ];
 
-/// Weapons on map (setting 83).
+/// Weapons on map (setting 83): the retail editor's options, read from
+/// mainmenu.map's `weapons_on_map` sily (values and string ids) and its
+/// `equipment\strings` unic (labels). 0, Map Default, keeps the map's own
+/// netgame weapons, as 0 does at the vehicles. The text table holds a
+/// "Sentinel" label too, but the sily offers no option for value 18.
 const WEAPON_SETS: &[Named] = &[
+    n("map_default", "Map Default", 0),
     n("none", "None", 1),
     n("rockets", "Rockets", 2),
     n("shotguns", "Shotguns", 3),
     n("swords", "Swords", 4),
     n("brute_shots", "Brute Shots", 5),
+    n("halo_classic", "Halo Classic", 6),
+    n("new_classic", "New Classic", 7),
+    n("heavy_weapons", "Heavy Weapons", 8),
+    n("all_duals", "All Duals", 9),
+    n("no_duals", "No Duals", 10),
     n("rifles", "Rifles", 11),
     n("sniping", "Sniping", 12),
+    n("no_sniping", "No Sniping", 13),
     n("pistols", "Pistols", 14),
+    n("plasma", "Plasma", 15),
+    n("human", "Human", 16),
+    n("covenant", "Covenant", 17),
+    n("random_set", "Random Set", 19),
 ];
 
 /// Shields (setting 19).
@@ -292,8 +307,15 @@ const TURRETS: &[Named] = &[
     n("none", "None", 6),
 ];
 
-/// Weapon respawn (setting 87).
-const WEAPON_RESPAWN: &[Named] = &[n("double_time", "Double Time", 3)];
+/// Weapon respawn (setting 87): the `weapons_respawn` sily's options. Its
+/// help reads "Times are relative to the default settings for the map":
+/// 0, Map Default, is the map's own respawn times.
+const WEAPON_RESPAWN: &[Named] = &[
+    n("map_default", "Map Default", 0),
+    n("no_respawn", "No Respawn", 1),
+    n("half_time", "Half Time", 2),
+    n("double_time", "Double Time", 3),
+];
 
 /// Respawn modifier (setting 25, `+0xa8`).
 const RESPAWN_MODIFIERS: &[Named] = &[
@@ -932,6 +954,11 @@ mod tests {
         for vehicle in ["light_vehicle", "second_light_vehicle", "heavy_vehicle", "second_heavy_vehicle", "flying_vehicle", "primary_turret", "secondary_turret"] {
             assert_eq!(value_label(at(vehicle), 0), "Map Default", "{vehicle}");
         }
+        assert_eq!(value_label(at("weapons_on_map"), 0), "Map Default");
+        assert_eq!(value_label(at("weapons_on_map"), 19), "Random Set");
+        assert_eq!(value_label(at("weapons_on_map"), 18), "18");
+        assert_eq!(value_label(at("weapon_respawn"), 0), "Map Default");
+        assert_eq!(value_label(at("weapon_respawn"), 2), "Half Time");
         assert_eq!(named("lives").unwrap().1.none_value(), None);
         assert_eq!(nearest("score_limt"), Some("score_limit"));
         assert_eq!(nearest("zzzz"), None);
