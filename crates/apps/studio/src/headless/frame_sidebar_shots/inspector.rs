@@ -79,3 +79,23 @@ fn problems_leaves_six_rows_below_the_properties_heading() {
         }
     });
 }
+
+#[test]
+fn new_scenario_keeps_the_example_out_of_the_name_and_explains_build_on_hover() {
+    capture("new scenario", |h, found| {
+        let t = crate::play::testing::Temp::new("new-scenario-name");
+        let mut app = world(&t);
+        app.dialog_set("new-map", true, &serde_json::Value::Null, true).ok().unwrap();
+        h.frames(&mut app, 6).unwrap();
+        if let Err(e) = h.step(&mut app, &Step::Hover("###new-map-build".into())) {
+            found.0.push(format!("hover Build map: {e}"));
+        }
+        snap(h, &mut app, found, "new-scenario-required");
+        if !app.dialogs.new_map.as_ref().is_some_and(|form| form.title.is_empty()) {
+            found.0.push("Hill must be a hint only".into());
+        }
+        if !h.scene.windows.iter().any(|w| w.name.starts_with("##Tooltip")) {
+            found.0.push("Build map has no tooltip".into());
+        }
+    });
+}
