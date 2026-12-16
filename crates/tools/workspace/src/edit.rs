@@ -389,6 +389,9 @@ pub(crate) fn from_mismatch(
         return Ok(now.map(|now| format!("is {}, but the field is {now}", yaml(from))));
     }
     let field = field_of(def, &s.path).map_err(|why| format!("set {:?}: {why}", s.path))?;
+    if matches!(field.kind, Fk::Text { .. }) {
+        return Ok(guard_value(def, base, s)?.map(|now| format!("is {}, but the field is {now}", yaml(from))));
+    }
     let cur = base
         .at(&s.path)
         .ok_or_else(|| format!("set {:?}: no such element", s.path))?;
@@ -422,6 +425,13 @@ pub(crate) fn guard_value(
         return special.guard(def, base, from).map_err(|why| format!("set {:?}: {why}", s.path));
     }
     let field = field_of(def, &s.path).map_err(|why| format!("set {:?}: {why}", s.path))?;
+    if let Fk::Text { len } = field.kind {
+        // Studio guards the visible string. A retail slot can contain
+        // unrelated bytes after its terminator.
+        let bytes = base.bytes(&s.path, len as usize).ok_or_else(|| format!("set {:?}: no such element", s.path))?;
+        let now = tags::registry::text(&bytes);
+        return Ok((from.as_str() != Some(now.as_str())).then_some(now));
+    }
     let cur = base
         .at(&s.path)
         .ok_or_else(|| format!("set {:?}: no such element", s.path))?;
@@ -709,6 +719,11 @@ fn block_op(def: &StructDef, rec: &mut Record, b: &BlockLine) -> Result<(), Stri
 /// `value` as the same kind of [`Val`] as `cur`.
 fn to_val(kind: &Fk, cur: &Val, value: &Value) -> Result<Val, String> {
     match (kind, cur) {
+        (Fk::Text { len }, Val::List(_)) => {
+            let text = value.as_str().ok_or("a fixed text field takes a string")?;
+            let bytes = tags::registry::text_bytes(text, *len)?;
+            Ok(Val::List(bytes.into_iter().map(|b| Val::Int(i64::from(b))).collect()))
+        }
         (Fk::Int { bytes, signed, .. }, Val::Int(_)) => {
             Ok(Val::Int(int_in(value, *bytes, *signed)?))
         }
