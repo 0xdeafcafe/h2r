@@ -575,7 +575,10 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
         match cx.row {
             Some(row) => {
                 let y = (row.control_y + (theme::control_h() - ui.text_line_height()) * 0.5).round();
-                ui.get_window_draw_list().add_text([row.x + row.grid.unit_x, y], theme::FAINT, &multiplier);
+                let x = row.place.x + row.place.w + super::GAP;
+                if x + ui.calc_text_size(&multiplier)[0] <= row.grid.reset_x {
+                    ui.get_window_draw_list().add_text([row.x + x, y], theme::FAINT, &multiplier);
+                }
             }
             None => {
                 ui.same_line();

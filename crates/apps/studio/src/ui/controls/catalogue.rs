@@ -392,7 +392,10 @@ fn sheet_row(ui: &Ui, page: f32, label: &str, mark: super::sheet::Mark, size: su
         let bottom = ui.item_rect_max()[1].max(y + theme::control_h());
         if let Some(unit) = unit {
             let ty = (y + (theme::control_h() - ui.text_line_height()) * 0.5).round();
-            ui.get_window_draw_list().add_text([x + grid.unit_x, ty], theme::FAINT, unit);
+            let note = place.x + place.w + sheet::GAP;
+            if note + ui.calc_text_size(unit)[0] <= grid.reset_x {
+                ui.get_window_draw_list().add_text([x + note, ty], theme::FAINT, unit);
+            }
         }
         sheet::bar(ui, mark, [x, top], bottom - top);
     });

@@ -78,7 +78,7 @@ fn the_tag_page_lays_out_at_each_reference_window() {
         let panes = ["##tag-form", "##tag-outline", "##tag-aside"];
         for id in panes.iter().take(beside.len()) {
             let own = format!("{id}_");
-            let names: Vec<&str> = h.scene.windows.iter().filter(|w| w.name.contains(&own)).map(|w| w.name.as_str()).collect();
+            let names: Vec<&str> = h.scene.windows.iter().filter(|w| w.name.rsplit('/').next().is_some_and(|n| n.contains(&own))).map(|w| w.name.as_str()).collect();
             let windows = names.len();
             assert!(windows <= 1, "{size:?}: {id} is one window, drawn {windows} times: {names:?}");
         }
@@ -300,9 +300,10 @@ fn a_tag_with_one_section_has_no_outline_and_one_edge() {
     let compact = crate::theme::Density::Compact.space();
     // A selectable's rectangle may take half the item spacing each side.
     let half = compact.item_spacing[0] * 0.5;
-    let edge = crumb[0] + compact.bar_control_pad;
+    // The outer card stands on the edge. The row starts inside its padding.
+    let edge = crumb[0] + compact.bar_control_pad + crate::ui::controls::sheet::CARD_PAD[0] + crate::ui::controls::sheet::LEAD;
     let crumbs: Vec<(String, [f32; 4])> = h.scene.items.iter().filter(|i| i.label.contains("tag-path")).map(|i| (i.label.clone(), i.rect)).collect();
-    assert!((speed[0] - edge).abs() <= half + 0.5, "the labels stand on the edge: {speed:?} {crumb:?} {crumbs:?}");
+    assert!((speed[0] - edge).abs() <= half + 0.5, "the labels share the card inset: {speed:?} {crumb:?} {crumbs:?}");
     assert!((speed[0] - mode[0]).abs() < 0.5);
     // One control x; a number 96 wide, a choice up to 280.
     let (number, choice) = (rect("##v-0"), rect("Auto###choose"));
@@ -398,8 +399,9 @@ fn folding_the_side_panel_frees_its_width_for_the_body() {
     assert!((rail[2] - rail[0] - RAIL).abs() < 0.5 && (rail[2] - aside[2]).abs() < 0.5, "the rail at the right edge: {rail:?}");
     assert!((rail[1] - wide[1]).abs() < 0.5, "the rail's top on the form's: {rail:?} {wide:?}");
     assert!(wide[2] + GRIP <= rail[0] + 0.5, "the form stops before the rail: {wide:?} {rail:?}");
-    let freed = (wide[2] - wide[0]) - (form[2] - form[0]);
-    assert!((freed - (aside[2] - aside[0] - RAIL)).abs() < 1.0, "the panel's width less the rail's is freed: {freed} {form:?} {wide:?}");
+    // Folding gives the form only the room it can use, up to 800.
+    assert_eq!(wide[0], form[0]);
+    assert!((wide[2] - wide[0] - (rail[0] - GRIP - wide[0]).min(800.0)).abs() < 1.0, "{form:?} {wide:?}");
     for id in ["##tag-aside-unfold", "##tag-rail-preview", "##tag-rail-links", "##tag-rail-history"] {
         let (r, _) = h.scene.find(id).unwrap_or_else(|_| panic!("{id} on the rail"));
         assert!(r[0] >= rail[0] - 0.5 && r[2] <= rail[2] + 0.5, "{id} inside the rail: {r:?} {rail:?}");

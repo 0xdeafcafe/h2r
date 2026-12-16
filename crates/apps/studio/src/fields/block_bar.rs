@@ -148,6 +148,7 @@ impl Cx<'_, '_> {
         let group = ui.begin_group();
         let mut inline_strip = false;
         hierarchy::header_band(ui, top, right, self.is_selected(r));
+        let grid = self.grid();
         self.dot(r);
         // The element commands' cluster at the line's right end, the same
         // place on every list ([`Cx::bar_cluster`]).
@@ -164,11 +165,10 @@ impl Cx<'_, '_> {
         let strip_room = right - top[0] - theme::space().indent_spacing - ui.calc_text_size("+0000")[0] - CHIP_GAP;
         let tabs = self.form && opens == Opens::Chips && self.strip_fits(&list, child, strip_room);
         let count_width = ui.calc_text_size(&count)[0];
-        let count_x = (x0 + DOT + ui.frame_height() + ui.calc_text_size(&r.label)[0] + GAP)
-            .max(crate::fields::label_col(ui))
-            .min(x0 + right - top[0] - cluster - count_width - GAP);
+        let beside = !grid.stacked && grid.control_x + count_width + GAP + cluster <= right - top[0];
+        let count_x = x0 + if beside { grid.control_x } else { DOT };
         let node = {
-            let _clip = theme::tree_label_clip(ui, top[0] + count_x - x0 - GAP);
+            let _clip = theme::tree_label_clip(ui, if beside { top[0] + grid.control_x - GAP } else { right - theme::control_h() });
             self.bar_node(r, open, n == 0)
         };
         // A tag dragged from the Browser becomes a new element (a
@@ -201,7 +201,11 @@ impl Cx<'_, '_> {
             self.remember_open(r, !open);
             self.st.settings_changed = true;
         }
-        ui.same_line_with_pos(count_x.max(x0));
+        if beside {
+            ui.same_line_with_pos(count_x);
+        } else {
+            ui.set_cursor_pos_x(count_x);
+        }
         ui.align_text_to_frame_padding();
         ui.text_disabled(&count);
         if n > 0 {
