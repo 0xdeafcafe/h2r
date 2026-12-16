@@ -135,8 +135,8 @@ pub const PRESETS: [Preset; 10] = [
     Preset {
         id: "night",
         label: "Night",
-        tip: "A pale blue moon, a dim rim and a dark sky; fixed to the stage",
-        rig: rig(lamp(200.0, 50.0, [0.62, 0.72, 1.0], 0.6), OFF, lamp(60.0, 25.0, [0.55, 0.65, 1.0], 0.8), ([0.35, 0.42, 0.65], [0.12, 0.12, 0.18]), 0.2, false),
+        tip: "A pale blue moon from the front, a cold rim on the silhouette and a dark blue sky; fixed to the stage",
+        rig: rig(lamp(215.0, 45.0, [0.70, 0.80, 1.0], 1.4), OFF, lamp(60.0, 25.0, [0.55, 0.65, 1.0], 1.6), ([0.40, 0.48, 0.72], [0.14, 0.14, 0.20]), 0.45, false),
     },
     Preset {
         id: "covenant",

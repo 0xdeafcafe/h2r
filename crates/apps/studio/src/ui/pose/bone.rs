@@ -5,7 +5,7 @@
 use super::*;
 
 /// The column: the tabs and the fold, then the tab shown.
-pub(super) fn right_column(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Character) {
+pub(super) fn right_column(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>, c: &pose::Character) {
     let names: Vec<&str> = RightTab::ALL.iter().map(|t| t.label()).collect();
     let at = RightTab::ALL.iter().position(|t| *t == app.pose.panels.right).unwrap_or(0);
     let fold_w = theme::control_h();
@@ -33,7 +33,7 @@ pub(super) fn right_column(ui: &Ui, app: &mut App, st: &mut PoseUi, c: &pose::Ch
         RightTab::Bone => bone_tab(ui, app, st, c),
         RightTab::Look => {
             controls::card(ui, "##pose-stage-card", controls::CardHead::new("Stage"), || stage_look(ui, app));
-            lighting_card(ui, app, st);
+            lighting_card(ui, app, st, gpu);
         }
     }
 }

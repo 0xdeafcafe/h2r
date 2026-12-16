@@ -1,8 +1,10 @@
 //! The stage's light on lockout's Master Chief (docs/apps/studio/
 //! pose-studio.md, "Lighting"): each fixed preset drawn by the game's
-//! renderer (`chief-<preset>.png`), every two of them visibly apart; the
-//! Look tab's Lighting card (`pose-look-lighting.png`); and `pose.light`
-//! changing, saving and listing a rig.
+//! renderer (`chief-<preset>.png`), every two of them visibly apart, Night
+//! dark but Chief's silhouette whole; `pose.light` changing, saving and
+//! listing a rig; and the Look tab's Lighting card at 1440 wide (and on a
+//! 2x screen), at 1100 and at 900 (the column a rail there):
+//! `pose-look-lighting-<width>[-2x].png`.
 use super::*;
 use crate::app::stage_light::PRESETS;
 
@@ -20,11 +22,6 @@ fn disc_pose_light_presets_on_master_chief() {
     assert!(app.pose.character.as_ref().unwrap().name.contains("masterchief"));
     app.pose_reset(None).unwrap();
     until_game(&mut h, app, "Master Chief");
-    app.pose.panels.right = RightTab::Look;
-    h.frames(app, 2).unwrap();
-    shot(&mut h, app, "pose-look-lighting");
-    let card = h.scene.items.iter().any(|i| i.label.contains("pose-light-studio"));
-    assert!(card, "the Lighting card draws its preset tiles");
 
     // Each preset by the game's renderer, the pictures first so a failing
     // run still leaves them.
@@ -53,6 +50,19 @@ fn disc_pose_light_presets_on_master_chief() {
         }
     }
     assert!(alike.is_empty(), "every preset lights Chief its own way: {alike:?}");
+    // Night keeps its mood but not at the cost of the character: Chief's
+    // silhouette covers as much of the picture as under Studio, and reads
+    // above the backdrop.
+    let on = |rgba: &[u8]| rgba.chunks_exact(4).filter(|p| p[..3].iter().zip(&rgba[..3]).any(|(a, b)| a.abs_diff(*b) > 8)).count();
+    let picture = |id: &str| &pictures.iter().find(|p| p.0 == id).expect(id).2;
+    let (night, studio) = (picture("night"), picture("studio"));
+    let ((night_luma, _), (studio_luma, _)) = (tone(night), tone(studio));
+    eprintln!("night: {} pixels, luma {night_luma:.3}; studio: {} pixels, luma {studio_luma:.3}", on(night), on(studio));
+    assert!(on(night) * 10 >= on(studio) * 9, "Night's silhouette is whole: {} pixels against Studio's {}", on(night), on(studio));
+    assert!(
+        night_luma > 0.1 && night_luma < studio_luma,
+        "Night is darker than Studio but reads: luma {night_luma:.3}, Studio {studio_luma:.3}"
+    );
 
     // pose.light: a preset, an edit (the name says changed), a save, and
     // the saved rig listed.
@@ -69,7 +79,27 @@ fn disc_pose_light_presets_on_master_chief() {
     assert!(!listed["current"]["record"].is_null(), "{listed}");
     let refused = api.call(app, studio_proto::method::POSE_LIGHT, serde_json::json!({"save_as": "Studio"}));
     assert!(refused.is_err(), "a fixed preset's name is refused: {refused:?}");
-    h.frames(app, 2).unwrap();
-    shot(&mut h, app, "pose-look-lighting-saved");
+
+    // The card with the saved rig in its grid, at each width: at 1440, on a
+    // 2x screen (the tiles painted at its scale), at 1100 (the column at its
+    // narrowest) and at 900 (the column a rail).
+    app.pose_light_pick("studio").unwrap();
+    drop(h);
+    for (size, scale) in [([1440.0, 900.0], 1.0), ([1440.0, 900.0], 2.0), ([1100.0, 760.0], 1.0), ([900.0, 640.0], 1.0)] {
+        let Some(mut h) = super::super::gate::renderer(size, scale) else {
+            return;
+        };
+        app.pose.panels.right = RightTab::Look;
+        // The new window's stage loads Chief again.
+        app.pose.shown = Default::default();
+        until_game(&mut h, app, "the card's shot");
+        let w = size[0] as u32;
+        let name = if scale > 1.0 { format!("pose-look-lighting-{w}-2x") } else { format!("pose-look-lighting-{w}") };
+        shot(&mut h, app, &name);
+        if w >= 1000 {
+            let card = h.scene.items.iter().any(|i| i.label.contains("pose-light-studio"));
+            assert!(card, "{name}: the Lighting card draws its preset tiles");
+        }
+    }
     drop(turn_lock);
 }

@@ -144,6 +144,8 @@ pub struct PoseUi {
     preset_name: String,
     /// The Lighting card's Save as field, while it is open.
     light_name: Option<String>,
+    /// The Lighting card's preset tiles, painted (`lighting::SphereTile`).
+    light_tiles: Vec<SphereTile>,
     /// A dial or bar being dragged: one undo step for the whole drag.
     dial: Option<(Gesture, usize)>,
     gizmo: Option<Gesture>,
@@ -201,6 +203,7 @@ impl Default for PoseUi {
             skeleton: Skeleton::default(),
             preset_name: String::new(),
             light_name: None,
+            light_tiles: Vec::new(),
             dial: None,
             gizmo: None,
             drag: None,
@@ -228,6 +231,7 @@ impl PoseUi {
         if let Some(target) = self.game_target.take() {
             let _ = gpu.renderer.unregister_external_texture(target.id);
         }
+        drop_spheres(gpu, &mut self.light_tiles);
         self.drawn = None;
         self.picture = None;
     }
@@ -303,7 +307,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi) {
             }
         }
     } else {
-        dock::column(ui, "##pose-right", [r.right, h], Side::Right, || right_column(ui, app, st, &c));
+        dock::column(ui, "##pose-right", [r.right, h], Side::Right, || right_column(ui, app, st, gpu, &c));
     }
     // A drawer over the stage's left edge on a narrow page.
     if r.left_rail

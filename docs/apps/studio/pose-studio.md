@@ -294,16 +294,16 @@ the record.
 | **Top down** | key straight above 2.0; ambient 0.3 |
 | **Noon** | high white sun 2.2, sky-blue ambient 0.8 over a warm ground; fixed to the stage |
 | **Dusk** | low orange sun 1.8, violet sky 0.5; fixed to the stage |
-| **Night** | pale blue moon 0.6, rim 0.8, ambient 0.2; fixed to the stage |
+| **Night** | pale blue moon from the front 1.4, cold rim 1.6, dark blue ambient 0.45; fixed to the stage |
 | **Covenant** | magenta-violet key, deep blue fill, cyan rim |
 | **Forerunner** | cool white key from above, teal fill, hard white rim 2.6 |
 | **Flat** | ambient 1.0 alone |
 
 | Control | Does |
 |---|---|
-| Preset tiles | a sphere lit by each preset's record (`stage_light::lit`), then the saved rigs; the chosen one is framed. `L` and Shift+`L` step the fixed ones |
+| Preset tiles | a sphere lit by each preset's record (`stage_light::lit`), painted at the framebuffer's scale with an anti-aliased edge (`lighting::sphere_pixels`), then the saved rigs; the chosen one is framed. `L` and Shift+`L` step the fixed ones |
 | Name under the tiles | the preset or saved rig, `Studio (changed)` once edited |
-| **Key** | the direction ball (96), a swatch and a strength bar; Alt+drag on the stage turns it too |
+| **Key**, **Direction** | a swatch (its colour picker) and a strength bar; under it the direction ball (96); Alt+drag on the stage turns it too |
 | **Fill**, **Rim** | a swatch and a strength bar each; their direction balls (64) under **Fill and rim directions** |
 | **Ambient** | sky and ground swatches and a strength bar |
 | **Follow camera** | the switch |
