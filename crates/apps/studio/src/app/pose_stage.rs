@@ -95,10 +95,6 @@ const CHARACTER: u32 = 0x7053_0001;
 const WARM_FRAMES: usize = 1500;
 const WARM_STEP: Duration = Duration::from_millis(20);
 
-/// The frames a one-shot picture draws after its first finished one, at
-/// most, until two in a row agree ([`GameStage::capture`]).
-const SETTLE_FRAMES: usize = 8;
-
 /// The character as the game's object stage draws it, a layer of the
 /// stage's frame.
 pub(crate) struct CharacterLayer {
@@ -364,12 +360,8 @@ impl GameStage {
     }
 
     /// `model` drawn once its pipelines are made (at most [`WARM_FRAMES`]),
-    /// then again until two frames in a row agree (at most
-    /// [`SETTLE_FRAMES`]), read back as RGBA and checked ([`Self::check`]):
-    /// `pose.render`'s picture. The page's stage draws a frame each UI
-    /// frame while its camera eases in, so the picture it shows is never
-    /// its first finished frame; the first can differ from the later ones.
-    /// `Err` names why the game's picture is not the character.
+    /// read back as RGBA ([`Self::read`]) and checked ([`Self::check`]):
+    /// `pose.render`'s picture. `Err` names why the game's picture is not the character.
     pub(crate) fn capture(
         &mut self,
         ctx: &gfx::GfxContext,
@@ -393,17 +385,7 @@ impl GameStage {
         if !drew.any {
             return Err("the character's pipelines did not finish compiling in 30 s".to_owned());
         }
-        let (mut rgba, mut w, mut h) = self.read(ctx)?;
-        for _ in 0..SETTLE_FRAMES {
-            let next = self.draw(ctx, layer, model, camera, backdrop, light, size)?;
-            frames += 1;
-            let (again, nw, nh) = self.read(ctx)?;
-            let settled = (nw, nh) == (w, h) && differing(&rgba, &again) <= again.len() / 4 / 1000;
-            (drew, rgba, w, h) = (next, again, nw, nh);
-            if settled {
-                break;
-            }
-        }
+        let (rgba, w, h) = self.read(ctx)?;
         drew.frames = frames;
         if drew.warming {
             drew.gaps.push("a pipeline was still compiling when the picture was taken".to_owned());
@@ -446,10 +428,16 @@ impl GameStage {
         Ok(())
     }
 
-    /// The last frame read back as RGBA, and its size.
+    /// The last frame read back as RGBA, opaque, and its size. The game
+    /// leaves its own data in the colour's alpha (a character's pixels
+    /// under 1, some at 0); the picture is the RGB, as the
+    /// page shows it.
     pub(crate) fn read(&self, ctx: &gfx::GfxContext) -> Result<(Vec<u8>, u32, u32), String> {
         let (texture, (w, h)) = self.colour().ok_or("the renderer made no frame")?;
-        let rgba = crate::headless::read_texture(&ctx.device, &ctx.queue, texture).map_err(|e| format!("the game's picture did not read back: {e:#}"))?;
+        let mut rgba = crate::headless::read_texture(&ctx.device, &ctx.queue, texture).map_err(|e| format!("the game's picture did not read back: {e:#}"))?;
+        for p in rgba.chunks_exact_mut(4) {
+            p[3] = 255;
+        }
         Ok((rgba, w, h))
     }
 
@@ -559,12 +547,6 @@ impl GameStage {
 /// picture the character covers.
 fn covered(rgba: &[u8], backdrop: Backdrop) -> usize {
     scenario_edit::native_view::preview::covered(rgba, backdrop.colour())
-}
-
-/// The pixels of two same-sized RGBA pictures that differ by more than 8
-/// in a channel.
-fn differing(a: &[u8], b: &[u8]) -> usize {
-    a.chunks_exact(4).zip(b.chunks_exact(4)).filter(|(p, q)| p.iter().zip(*q).any(|(x, y)| x.abs_diff(*y) > 8)).count()
 }
 
 /// The character's light: the lighting record an object takes from its level

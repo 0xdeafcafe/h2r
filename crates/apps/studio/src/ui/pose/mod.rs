@@ -173,10 +173,11 @@ pub struct PoseUi {
     notice: Notice,
 }
 
-/// The stage's own texture the game's frame is copied into, registered
-/// with the UI renderer.
+/// The stage's own texture the game's frame is copied into, its alpha
+/// set to 1, registered with the UI renderer.
 struct GameTarget {
     texture: wgpu::Texture,
+    view: wgpu::TextureView,
     id: ExternalTextureId,
     size: [u32; 2],
 }
@@ -224,11 +225,13 @@ impl PoseUi {
         self.picture = None;
     }
 
-    /// The last frame the game's renderer drew for the stage, read back
-    /// as RGBA, and its size: what the page shows of it.
+    /// The stage's own copy of the game's picture, what the page shows,
+    /// read back as RGBA (its alpha as the page draws it), and its size.
     #[cfg(test)]
     pub(crate) fn game_picture(&self, ctx: &gfx::GfxContext) -> Result<(Vec<u8>, u32, u32), String> {
-        self.game.read(ctx)
+        let target = self.game_target.as_ref().ok_or("the page has no game picture")?;
+        let rgba = crate::headless::read_texture(&ctx.device, &ctx.queue, &target.texture).map_err(|e| format!("{e:#}"))?;
+        Ok((rgba, target.size[0], target.size[1]))
     }
 }
 

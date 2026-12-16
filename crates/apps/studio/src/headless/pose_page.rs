@@ -414,6 +414,26 @@ fn tone(rgba: &[u8]) -> (f32, f32) {
     (sum / n as f32, white as f32 / n as f32)
 }
 
+/// The share of near-white pixels (every channel 220 or more) in the top
+/// eighth of a character's rows (its helmet and visor) in an RGBA picture
+/// `width` pixels wide, the character being the pixels that differ from
+/// the top-left one.
+fn head_white(rgba: &[u8], width: u32) -> f32 {
+    let backdrop = [rgba[0], rgba[1], rgba[2]];
+    let on = |p: &[u8]| !p[..3].iter().zip(&backdrop).all(|(a, b)| a.abs_diff(*b) <= 8);
+    let rows: Vec<usize> = rgba.chunks_exact(width as usize * 4).enumerate().filter(|(_, r)| r.chunks_exact(4).any(on)).map(|(y, _)| y).collect();
+    let (Some(&top), Some(&bottom)) = (rows.first(), rows.last()) else { return 0.0 };
+    let band = top..=top + (bottom - top) / 8;
+    let (mut n, mut white) = (0usize, 0usize);
+    for row in rgba.chunks_exact(width as usize * 4).skip(*band.start()).take(band.count()) {
+        for p in row.chunks_exact(4).filter(|p| on(p)) {
+            n += 1;
+            white += usize::from(p[..3].iter().all(|&c| c >= 220));
+        }
+    }
+    if n == 0 { 0.0 } else { white as f32 / n as f32 }
+}
+
 /// The pixels of two same-sized pictures that differ by more than 8 in a
 /// channel.
 fn differing(a: &[u8], b: &[u8]) -> usize {
@@ -464,15 +484,27 @@ fn disc_pose_stage_by_the_game_renderer() {
     let page_path = super::frame_shots::out_dir().join("pose").join("chief-page-game.png");
     crate::headless::write_png(&page_path, &page, pw, ph).unwrap();
     eprintln!("pose shot: {}", page_path.display());
+    // Both pictures are opaque: the game keeps its own data in the colour's
+    // alpha (Chief's pixels under 1, some 0), which a viewer flattening
+    // onto white shows washed out and the page's panel would show through.
+    let translucent = |rgba: &[u8]| rgba.chunks_exact(4).filter(|p| p[3] != 255).count();
+    assert_eq!(translucent(&game), 0, "pose.render's picture is opaque");
+    assert_eq!(translucent(&page), 0, "the page's picture is opaque");
     // pose.render draws what the page draws: Chief's pixels have the
-    // page's tone (olive armour, a dark undersuit and visor), not a pale
-    // one (a picture whose accumulation target held nothing).
+    // page's tone (olive armour, a dark undersuit), and his helmet's band
+    // (the visor) holds no white.
     let ((page_luma, page_white), (luma, white)) = (tone(&page), tone(&game));
-    eprintln!("tone: page luma {page_luma:.3} white {page_white:.3}; pose.render luma {luma:.3} white {white:.3}; {}", rest["parts"]);
+    let (page_head, head) = (head_white(&page, pw), head_white(&game, w));
+    eprintln!(
+        "tone: page luma {page_luma:.3} white {page_white:.3} head white {page_head:.3}; pose.render luma {luma:.3} white {white:.3} head white {head:.3}; {}",
+        rest["parts"]
+    );
     assert!(
         (luma - page_luma).abs() < 0.1 && white < page_white + 0.05,
         "pose.render's picture has the page's tone: page luma {page_luma:.3}, white {page_white:.3}; pose.render luma {luma:.3}, white {white:.3}"
     );
+    assert!(luma < 0.4 && white < 0.05, "Chief is olive with a dark undersuit, not pale: luma {luma:.3}, white {white:.3}");
+    assert!(head < 0.02 && page_head < 0.02, "the visor is not white: pose.render {head:.3}, the page {page_head:.3}");
     assert!(gaps.is_empty(), "nothing of Chief is left out: {gaps:?}");
     assert_eq!(rest["quality"], "game", "{rest}");
     // Chief's emblem (`mc_emblem`) is a layer-2 shader, drawn after the

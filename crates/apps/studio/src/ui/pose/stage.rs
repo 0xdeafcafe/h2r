@@ -15,6 +15,7 @@
 //! ```
 
 use super::*;
+use native_render::frame_graph::targets::COLOUR_FORMAT;
 
 /// How near the pointer must be to a bone's point or line to pick it.
 const PICK: f32 = 9.0;
@@ -236,8 +237,11 @@ fn game_picture(
             dimension: wgpu::TextureDimension::D2,
             // The frame's colour as the graph leaves it: gamma space, shown
             // as the World viewport shows its own (no sRGB decode).
-            format: native_render::frame_graph::targets::COLOUR_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+            format: COLOUR_FORMAT,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         });
         let view = texture.create_view(&Default::default());
@@ -245,13 +249,17 @@ fn game_picture(
             st.notice = Notice::Preview("the GPU gave the game's picture no texture".to_owned());
             return None;
         };
-        st.game_target = Some(GameTarget { texture, id, size });
+        st.game_target = Some(GameTarget { texture, view, id, size });
     }
     let target = st.game_target.as_ref().expect("made above");
     let (colour, (w, h)) = st.game.colour()?;
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     let extent = wgpu::Extent3d { width: w.min(size[0]), height: h.min(size[1]), depth_or_array_layers: 1 };
     encoder.copy_texture_to_texture(colour.as_image_copy(), target.texture.as_image_copy(), extent);
+    // The game leaves its own data in the colour's alpha (Chief's pixels
+    // under 1, some 0): the picture is its RGB, shown opaque, not blended
+    // over the panel.
+    native_render::masked_clear::encode(gpu.device, &mut encoder, &target.view, COLOUR_FORMAT, wgpu::ColorWrites::ALPHA, [0.0, 0.0, 0.0, 1.0]);
     gpu.queue.submit([encoder.finish()]);
     st.notice = Notice::Game(drew.gaps);
     st.drawn = Some(drawn);

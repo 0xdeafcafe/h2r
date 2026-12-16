@@ -93,9 +93,8 @@ case) or index.
   colours, frames, frame}`: the layer-3, layer-1, layer-2 and layer-15 parts
   it drew, each drawn section's parts by layer, the change colours it drew
   with (null: the default colour), the frames it drew for the picture, and
-  the last frame's `{stages, draws, passes}`. The picture is the frame after
-  the first finished one that agrees with the frame before it (at most 8
-  more), as the stage shows a later frame than its first. `parts` is null for the preview. `renderer: "preview"`
+  the last frame's `{stages, draws, passes}`. The picture is the frame's RGB, opaque:
+  the game keeps its own data in the alpha. `parts` is null for the preview. `renderer: "preview"`
   draws the preview alone, for a side-by-side.
   `view` is `front`, `side`, `three_quarter` or `back`, framed on the character;
   `backdrop` is `dark`, `mid` or `light`; `light` is `camera`, `top` or
