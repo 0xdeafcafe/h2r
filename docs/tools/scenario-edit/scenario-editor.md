@@ -380,8 +380,8 @@ package under `<data>/packages/` (`app::edit_target`,
 [studio-redesign.md](../../apps/studio/studio-redesign.md), "Editing a disc asset"), where
 `<data>` is the runtime's data root (`h2studio --data`, default
 `~/Library/Application Support/h2recomp/data`, as `h2 play`). **Save**
-writes the package's files. The first edit asks which package takes it;
-there is no package form. A map package ([maps.md](../../formats/content/maps.md) §1,
+writes the package's files. With no package chosen it goes to Unsorted
+(`scratch`); nothing asks, and there is no package form. A map package ([maps.md](../../formats/content/maps.md) §1,
 §8) that **Open package...** lists, and that
 `scenario_edit::package` writes, contains
 

@@ -3069,6 +3069,17 @@ pub(crate) fn menu_button_height(ui: &Ui, text: &str) -> f32 {
     control_h().max(ui.calc_text_size(text)[1])
 }
 
+thread_local! {
+    static MENU_TINT: Cell<Option<[f32; 4]>> = const { Cell::new(None) };
+}
+
+/// The next menu button drawn takes `colour` for its label and chevron in
+/// place of its resting ink: the package chip's amber while saves go to
+/// Unsorted and it holds changes.
+pub(crate) fn tint_next_menu(colour: [f32; 4]) {
+    MENU_TINT.with(|t| t.set(Some(colour)));
+}
+
 /// A session menu may prefix the label with a status dot. The popup,
 /// chevron and interaction states match every other toolbar menu.
 pub(crate) fn menu_button_with_dot(ui: &Ui, label: &str, open: bool, dot: Option<bool>) -> bool {
@@ -3085,7 +3096,7 @@ pub(crate) fn menu_button_with_dot(ui: &Ui, label: &str, open: bool, dot: Option
         dl.add_circle([tx + 3.0, y + h * 0.5], 3.0, ink(DIM)).filled(filled).build();
         tx += MENU_MARK;
     }
-    let colour = eased_ink(DIM, TEXT, hovered, held || open);
+    let colour = MENU_TINT.with(Cell::take).unwrap_or_else(|| eased_ink(DIM, TEXT, hovered, held || open));
     let ty = y + ((h - ui.calc_text_size(text)[1]) * 0.5).round();
     dl.add_text([tx, ty], ink(colour), text);
     let cx = if text.is_empty() { x + width * 0.5 } else { x + width - pad - 3.0 };

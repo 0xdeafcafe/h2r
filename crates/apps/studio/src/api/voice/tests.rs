@@ -369,9 +369,10 @@ fn commit_with_a_tag_adds_the_line_to_the_edit_target_as_a_sound_item() {
     let dir = package(&t, "mine");
     let r = call(&mut api, &mut app, m::VOICE_SAY, json!({"text": "Bounce", "play": false}));
 
-    // No edit target: NO_TARGET, and nothing is written.
-    let e = fails(api.call(&mut app, m::VOICE_COMMIT, json!({"tag": "sound\\voice\\bounce"})));
-    assert_eq!(e.code, code::NO_TARGET);
+    // No edit target: the line goes to Unsorted (`scratch`); nothing asks.
+    let u = call(&mut api, &mut app, m::VOICE_COMMIT, json!({"tag": "sound\\voice\\loose"}));
+    assert_eq!(u["package"], "scratch");
+    assert!(t.0.join("data/packages/scratch/sounds/loose.wav").is_file());
 
     call(&mut api, &mut app, m::PACKAGE_TARGET, json!({"id": "mine"}));
     let c = call(&mut api, &mut app, m::VOICE_COMMIT, json!({"tag": "sound\\voice\\bounce"}));

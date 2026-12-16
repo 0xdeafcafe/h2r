@@ -414,7 +414,7 @@ fn save(app: &mut App, t: ToolKind) -> Reply {
         ToolKind::Tags if !app.session.is_open() => {
             let target = app.patch_package(None);
             let log = run(app, Action::Save, false)?;
-            Ok(json!({ "saved": true, "edit_target": target, "log": log }))
+            Ok(json!({ "saved": true, "edit_target": target, "package": target, "log": log }))
         }
         // The bitmaps are the map's: its save encodes the edited images
         // and writes them with the rest (`App::push_bitmap_changes`).
@@ -431,20 +431,16 @@ fn save(app: &mut App, t: ToolKind) -> Reply {
                 SaveTarget::Package(dir) => Ok(json!({
                     "saved": true, "path": dir.display().to_string(), "log": log,
                 })),
-                SaveTarget::EditTarget(Some(id)) => Ok(json!({
-                    "saved": true, "edit_target": id, "log": log,
+                SaveTarget::EditTarget(id) => Ok(json!({
+                    "saved": true, "edit_target": id, "package": id, "log": log,
                 })),
-                SaveTarget::EditTarget(None) => Err(err(
-                    code::NO_TARGET,
-                    crate::app::edit_target::NO_TARGET,
-                )),
                 SaveTarget::Nothing => Err(err(code::NO_DOCUMENT, "no map is open")),
             }
         }
         ToolKind::Playlists => {
             let target = super::packages::save_target(app, None)?;
             let path = app.save_playlist_item(&target).map_err(super::packages::refuse)?;
-            Ok(json!({"saved": true, "edit_target": target, "path": path, "log": [format!("saved {}", path.display())]}))
+            Ok(json!({"saved": true, "edit_target": target, "package": target, "path": path, "log": [format!("saved {}", path.display())]}))
         }
         ToolKind::UiScreens => Err(err(
             code::REFUSED,

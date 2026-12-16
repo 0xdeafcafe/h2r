@@ -2,7 +2,7 @@
 use vr_grip::VrGripDoc;
 
 use super::{App, Doc, Item, Loaded, SourceAsset, SourceView};
-use crate::app::{Action, package_doc};
+use crate::app::package_doc;
 
 pub(crate) struct GripSource {
     source: String,
@@ -158,10 +158,11 @@ impl App {
         }
         let target = if grip.local {
             source.package.clone()
-        } else if let Some(target) = self.edit_target() {
-            target
         } else {
-            return self.hold_target_save(Action::SaveVrGrip(doc));
+            match self.save_package(None) {
+                Ok(target) => target,
+                Err(why) => return self.error(why),
+            }
         };
         let bytes = match ::workspace::vr_grip::render(&grip.draft, &grip.text) {
             Ok(bytes) => bytes,

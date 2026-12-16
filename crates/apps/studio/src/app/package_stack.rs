@@ -264,6 +264,9 @@ impl App {
     /// Package `id` as a `.h2pkg` file: `out`, else
     /// `<data>/exports/<id>.h2pkg`. Answers the path.
     pub fn export_h2pkg(&mut self, id: &str, out: Option<&Path>) -> Result<PathBuf, String> {
+        if id == super::patch_store::SCRATCH {
+            return Err(super::patch_store::UNSORTED_OFF.to_owned());
+        }
         let data = self.data_root();
         let bytes = archive::pack(&data, &self.tags_root(), id).map_err(|e| e.to_string())?;
         let path = out.map_or_else(

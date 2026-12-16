@@ -213,7 +213,7 @@ value rules, and the aside's one width.
 
 ```text
  EDGE 12                                                              EDGE 12
-A│▣ sound_name  snd!  (● Local scratch · lockout only ▾)  3 unsaved   ‹ › │ Ask  Tag actions ▾  Save│ HEAD_H 56
+A│▣ sound_name  snd!  (● Package: Unsorted ▾)  3 unsaved              ‹ › │ Ask  Tag actions ▾  Save│ HEAD_H 56
  │  sound › weapons › … › sound_name ⎘                                                            │
 B│Wave   Tag data   Bytes   Live ●   Changes ● 3                     [Overview|VR poses]        ⟩│ TABS_H 32
 C│(the tab's tools: Find a field, filters)                                                       │ TOOLBAR_H 34
@@ -251,7 +251,7 @@ a grip from the form, which takes the rest:
 | Band | Rule |
 |---|---|
 | Edge | `grid::EDGE`. The head's kind tile, the first tab's words, the toolbar's first control, the first crumb's text, the outline's text, the field labels and the status bar's first fact stand on it; hover fills hang into the edge left of it, and a field's change bar takes the gutter (`grid::GUTTER`, 8 pt). Every band and pane window takes it as its horizontal padding |
-| A, head | `ui/frame/tag_header.rs`. Left, on the title's centre line: the kind tile (32, corner 8), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the scope chip (`● package · reach ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 900 wide Ask and Tag actions are icons; under 720 the path drops its middle crumbs and the kind chip drops; under 560 the commands take a second row |
+| A, head | `ui/frame/tag_header.rs`. Left, on the title's centre line: the kind tile (32, corner 8), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the package chip (`● Package: <name> ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 900 wide Ask and Tag actions are icons; under 720 the path drops its middle crumbs and the kind chip drops; under 560 the commands take a second row |
 | B, tabs | `ui/frame/tag_tabs.rs`. Underline tabs from the edge, 20 between them, the selected one's words in text colour over a 2 pt accent line: the kind tab, then **Tag data**, **Bytes**, **Live** and **Changes** (`frame::tag_tabs`). Changes carries an amber dot and the unsaved count; Live a green dot while a game takes edits (blue while one is on its way). At the right: the fold of the side panel, the drawer's buttons on a narrow page, and a kind tab's views as a segmented switch (a weapon's **Overview** and **VR poses**) |
 | C, toolbar | The tab's own tools: on Tag data Find a field (280 at most), the **Changed** and **Unnamed** chips, **Compare** as a segmented control, hairlines between the groups, open and fold all at the right (`tags::toolbar`) |
 | D, path bar | The selected field's crumbs and **Copy path** at the right, or the kind name alone in `FAINT` while nothing is selected. Under 1100 **Jump to** leads it. The last crumb is plain emphasised text, never a tab's underline |
@@ -271,22 +271,23 @@ The page's key words come from one table, `ui/tags/keys.rs`
 ### The write chip
 
 A page that writes has one write chip in its header, first among its
-commands. A tag page says it in its head's scope chip ([The tag document
+commands. A tag page says it in its head's package chip ([The tag document
 grid](#the-tag-document-grid)), with the same dots and words. It is the only place a view says where an edit goes and
 whether it is written: no view draws its own **Saved** or save wording
 beside it.
 
 | Chip | Says | When |
 |---|---|---|
-| `WriteChip::To` with `unsaved > 0` | Amber dot, `package · scope`, **3 unsaved** | Changes not yet written |
-| `WriteChip::To` with `unsaved == 0` | Faint ring, `package · scope` | The document matches its file |
+| `WriteChip::To` with `unsaved > 0` | Amber dot, `package · scope` (a tag page: `Package: <name>`), **3 unsaved** | Changes not yet written |
+| `WriteChip::To` with `unsaved == 0` | Faint ring, `package · scope` (a tag page: `Package: <name>`) | The document matches its file |
 | `WriteChip::ReadOnly(why)` | Eye glyph, **Read only**; `why` on hover | Nothing here can change. The page turns Save off with the same reason |
 
 `unsaved` comes from comparing the document with its file, never from a
 flag that can go stale. The package is named by `patch_store::package_label`: the
-local `scratch` package is **Local scratch**. The scope names who the write reaches (**This
+local `scratch` package is **Unsorted**. The scope names who the write reaches (**This
 map**, **All scenarios**), so two views that write to different places
-never show the same chip.
+never show the same chip. A tag page names the package alone: where its
+saves apply is the Save receipt's **Applies to** ([tag-editing.md](tag-editing.md#save-and-live)).
 
 ### States
 
@@ -411,7 +412,7 @@ height on every page.
 
 ## Drawer panels
 
-The five drawer panels (Console, Problems, Jobs, Pending edits, Review)
+The five drawer panels (Console, Problems, Jobs, Game sync, Review)
 share one shape, built from `ui/controls/drawer.rs`. The Imports page and
 the Outliner's tree use the same head and rows ([frame.md](frame.md#the-outliner)). A panel
 draws a head, then a body of rows under section heads, or its one empty
@@ -444,7 +445,7 @@ state.
 | A list and its item | The list's rows on the left and the item beside them where the item is a glance, a hairline between (`drawer::beside`) so the list's scrollbar stands against it. A full page gives the list a column of its own (a third of the page, 300 to 480 pt) and the item the rest, the list's first row standing for the whole (the game's sources) while no item is picked | Review and Jobs; Devices and Imports |
 | One Copy | A log has one Copy button at the head's right: **Copy 3 lines** while lines are picked, else **Copy all**. Its right edge stays put as its words change. A click on the one row picked, or Escape, lets the pick go | Log, a job's output |
 | Rows touch | Log rows have no gap between them, so a picked run is one band. A log's time is meta: the text's face, faint, right-aligned | Log, a job's output |
-| Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | Pending edits, Imports |
+| Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | the Changes page, Imports |
 | A blank terminal | While its program has printed nothing, the pane shows the terminal glyph, its name and what to do; an unfocused cursor stays a hollow box | Console's Terminal |
 
 The footer's tab for an open panel has the accent glyph, the Medium label
@@ -517,7 +518,7 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 
 | Row | Layout |
 |---|---|
-| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, keep the hierarchy visible: the level is a card of a thumbnail, its name, one summary line and two lines of description, with the map's facts under Level details ([editor-scenario.md](editor-scenario.md#the-level-card)). The footer holds Console, Problems, Jobs, Pending edits and Review |
+| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, keep the hierarchy visible: the level is a card of a thumbnail, its name, one summary line and two lines of description, with the map's facts under Level details ([editor-scenario.md](editor-scenario.md#the-level-card)). The footer holds Console, Problems, Jobs, Game sync and Review |
 | Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close. The tree is one scroll region: a block's table does not scroll on its own. A selection made elsewhere opens its block and scrolls into view once. Properties scroll in their own pane under a pinned heading |
 | Identity | The title and its detail line (kind, block and index: `Netgame flags #0`) wrap; the tools move under a title too long to share their row. Other surfaces name a placement with the same title (`app::props::title`) |
 | Scenario tags | One scroll region of drawer kit rows: no list inside it scrolls on its own. With nothing narrowing it, lead with **Recent**, **Edited** and **This level**, then fold every other type under **All types**. A group header carries its chevron, type glyph, name, faint count and total size; its rows are in by one glyph column, names bright, sizes faint in the total's column, one mark in its tone. Keep filter chips on one line with a searchable **+N** picker. A picked tag is edited under the list, beside the World, never on another page. Narrow columns keep scope on the hover card so the name stays readable |

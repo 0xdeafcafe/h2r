@@ -44,8 +44,6 @@ pub struct MeshSaved {
 pub enum MeshSaveRefusal {
     /// No map open, or no geometry edited.
     NoDocument(String),
-    /// No edit target and none named.
-    NoTarget,
     /// The edits or the package cannot take it now; the reason says why.
     Refused(String),
 }
@@ -54,7 +52,6 @@ impl std::fmt::Display for MeshSaveRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             MeshSaveRefusal::NoDocument(m) | MeshSaveRefusal::Refused(m) => f.write_str(m),
-            MeshSaveRefusal::NoTarget => f.write_str(super::edit_target::NO_TARGET),
         }
     }
 }
@@ -131,24 +128,20 @@ impl App {
     }
 
     /// Save the geometry session's edits into `package`, else the edit
-    /// target, as a `map-patch` item: the disc map patched with the edits
+    /// target, else Unsorted (`App::save_package`), as a `map-patch` item: the disc map patched with the edits
     /// alone (no other tool's), as the map's save writes them. Refused, with
     /// the reason, when the map's save would refuse them (an edit the format
     /// cannot hold yet, a shared cache, Allow unverified geometry writes
     /// off), when the open map is itself a map package, or when nothing is
     /// edited.
     pub fn save_mesh_edits(&mut self, package: Option<&str>) -> Result<MeshSaved, MeshSaveRefusal> {
-        use MeshSaveRefusal::{NoDocument, NoTarget, Refused};
+        use MeshSaveRefusal::{NoDocument, Refused};
         self.sync_modeling();
         let source = self.session.source().cloned().ok_or_else(|| NoDocument("no scenario is open".into()))?;
         let map = self.session.map_name().ok_or_else(|| NoDocument("no scenario is open".into()))?.to_owned();
         if !self.modeling.session.has_changes() {
             return Err(NoDocument("no geometry is edited: there is nothing to save".into()));
         }
-        let package = match package {
-            Some(id) => id.to_owned(),
-            None => self.edit_target().ok_or(NoTarget)?,
-        };
         if let Some(why) = self.geometry_save_refusal() {
             return Err(Refused(why));
         }
@@ -157,6 +150,7 @@ impl App {
                 "the open scenario is the map package {dir}: its edits save as that package's layer (Save), not as a patch of the disc map"
             )));
         }
+        let package = self.save_package(package).map_err(Refused)?;
         let changes = self.geometry_changes();
         // The disc map with the geometry edits alone: a fresh read of the
         // scenario, so no other tool's edit rides in the patch.

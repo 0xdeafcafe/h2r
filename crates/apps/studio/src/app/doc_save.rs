@@ -137,13 +137,17 @@ impl App {
 
     /// Where the Playlists Save writes ([`Self::save_playlist_item`]), as
     /// the page and the command's text say it: the open file's own item
-    /// in the edit target, else a new item there. `None` with no target
-    /// (the first Save asks for one); the reason when the target cannot
-    /// take it.
-    pub(crate) fn playlist_save_place(&self) -> Option<Result<PlaylistPlace, String>> {
-        let package = self.edit_target()?;
-        let place = package_doc::document_place(&self.data_root(), &package, Kind::Playlist, self.playlist_origin(), PLAYLIST_SOURCE);
-        Some(place.map(|(file, own)| PlaylistPlace { package, file, own }).map_err(|e| e.to_string()))
+    /// in the save package (`App::save_package`: the edit target, else
+    /// Unsorted), else a new item there; the reason when it cannot take it.
+    pub(crate) fn playlist_save_place(&self) -> Result<PlaylistPlace, String> {
+        let package = self.patch_package(None);
+        let data = self.data_root();
+        if package == super::patch_store::SCRATCH && package_doc::read(&data, &package).is_err() {
+            // Unsorted is made by the Save that first writes to it.
+            return Ok(PlaylistPlace { package, file: PLAYLIST_SOURCE.to_owned(), own: false });
+        }
+        let place = package_doc::document_place(&data, &package, Kind::Playlist, self.playlist_origin(), PLAYLIST_SOURCE);
+        place.map(|(file, own)| PlaylistPlace { package, file, own }).map_err(|e| e.to_string())
     }
 
     pub(crate) fn save_voice_item(
@@ -164,9 +168,10 @@ impl App {
             }
             return;
         }
-        let Some(target) = self.edit_target() else {
-            self.hold_target_save(action);
-            return;
+        // With no package chosen the save goes to Unsorted; nothing asks.
+        let target = match self.save_package(None) {
+            Ok(target) => target,
+            Err(why) => return self.error(why),
         };
         let result = match action {
             Action::SaveHopper => self.save_playlist_item(&target).map_err(|e| e.to_string()),

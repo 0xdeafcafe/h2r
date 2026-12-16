@@ -424,11 +424,10 @@ impl App {
                     .map(|(to, _)| to.display().to_string())
                     .map_err(|e| e.to_string())
             } else {
-                match package.map(str::to_owned).or_else(|| self.edit_target()) {
-                    None => Err(super::edit_target::NO_TARGET.to_owned()),
-                    Some(target) => self.save_voice_item(&target, &file, &clip, tag.as_deref())
-                        .map(|path| path.display().to_string()),
-                }
+                self.save_package(package).and_then(|target| {
+                    self.save_voice_item(&target, &file, &clip, tag.as_deref())
+                        .map(|path| path.display().to_string())
+                })
             };
             if let Some(row) = self.voices.batch.rows.iter_mut().find(|x| x.id == id) {
                 row.saved = Some(r.clone());

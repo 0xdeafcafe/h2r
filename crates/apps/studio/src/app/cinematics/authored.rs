@@ -633,14 +633,12 @@ impl App {
         Ok(name)
     }
 
-    /// Write the document `name` names (else the shown one) to the edit
-    /// target as package source: `cinematics/<map>/<script>.cine.yaml`, an
+    /// Write the document `name` names (else the shown one) to the save
+    /// package (the edit target, else Unsorted) as package source: `cinematics/<map>/<script>.cine.yaml`, an
     /// item of kind `cinematic` scoped to its map.
     pub fn cinematic_save(&mut self, name: Option<&str>) -> Result<Value, Refusal> {
         let i = self.cinematic_authored_index(name)?;
-        let package = self
-            .edit_target()
-            .ok_or_else(|| Refusal::Refused(crate::app::edit_target::NO_TARGET.to_owned()))?;
+        let package = self.save_package(None).map_err(Refusal::Refused)?;
         let doc = self.cinematics.authored.docs[i].clone();
         doc.check().map_err(Refusal::Params)?;
         let source = doc.source_path();

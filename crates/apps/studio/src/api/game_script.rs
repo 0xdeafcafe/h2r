@@ -69,7 +69,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::RULES_SAVE,
-        "Save the script as a rules item of the edit target; with none, answers NO_TARGET. A path explicitly exports a copy. Package saves reload into the paired game when reload is true, or when the editor's reload on save is on",
+        "Save the script as a rules item of the edit target; with none, Unsorted (`scratch`). A path explicitly exports a copy. Package saves reload into the paired game when reload is true, or when the editor's reload on save is on",
         r#"{"path?":"string","reload?":"boolean"}"#,
         r#"{"path":"string","reload":"{queued:hash}|{refused:why}|null"}"#,
         r#"{"path":"$OUT/mine.rules"}"#,
@@ -154,7 +154,7 @@ pub(super) fn save_item(app: &mut App, p: &P) -> Reply {
         Ok(hash) => json!({ "queued": hash }),
         Err(why) => json!({ "refused": why }),
     });
-    Ok(json!({ "saved": true, "path": saved, "edit_target": target, "reload": reloaded }))
+    Ok(json!({ "saved": true, "path": saved, "edit_target": target, "package": target, "reload": reloaded }))
 }
 
 fn save(app: &mut App, p: &P) -> Reply {

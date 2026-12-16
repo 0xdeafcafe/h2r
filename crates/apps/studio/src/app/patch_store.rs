@@ -26,9 +26,14 @@ use crate::App;
 /// The package edits go to when none is chosen.
 pub const SCRATCH: &str = "scratch";
 
-/// What a page calls [`SCRATCH`]: a package on this Mac that is written,
-/// not a draft. A saved patch there is saved.
-pub const SCRATCH_LABEL: &str = "Local scratch";
+/// What a page calls [`SCRATCH`]: **Unsorted**, the package a save joins
+/// when no package is chosen. What is in it is saved and applied to builds;
+/// it cannot be released or exported until its changes are moved into a
+/// package (docs/apps/studio/frame.md, "The package chip").
+pub const SCRATCH_LABEL: &str = "Unsorted";
+
+/// Why Unsorted cannot be exported or released.
+pub const UNSORTED_OFF: &str = "Move these into a package first: Unsorted cannot be released";
 
 /// What a page calls package `id`: [`SCRATCH_LABEL`] for scratch, else
 /// the id.
@@ -63,6 +68,11 @@ pub struct PatchState {
     /// The write target's name as the bar draws it, read again when a
     /// package was written (`App::write_target_name`).
     target_name: std::cell::RefCell<Option<(u64, String)>>,
+    /// The local packages' counts, per package set (`App::package_summaries`).
+    pub(super) summaries: super::changes::Summaries,
+    /// The package one **Save to ▸** writes to, while it saves
+    /// (`App::save_all_to`): the working package stays as it was.
+    pub(super) save_once: Option<String>,
 }
 
 impl PatchState {
@@ -297,8 +307,20 @@ impl App {
     /// `scratch`.
     pub fn patch_package(&self, id: Option<&str>) -> String {
         id.map(str::to_owned)
+            .or_else(|| self.patch_state.save_once.clone())
             .or_else(|| self.edit_target())
             .unwrap_or_else(|| SCRATCH.to_owned())
+    }
+
+    /// The package a save goes to: `id` when named, else the working
+    /// package, else Unsorted ([`SCRATCH`]), made when it is not there. One
+    /// rule for every kind of save and for the agent API: nothing asks.
+    pub fn save_package(&self, id: Option<&str>) -> Result<String, String> {
+        let pkg = self.patch_package(id);
+        if pkg == SCRATCH && package_doc::ensure_unsorted(&self.data_root()).map_err(|e| e.to_string())? {
+            self.packages_changed();
+        }
+        Ok(pkg)
     }
 
     /// [`Self::patch_package`] for the bar's every frame: read again only
@@ -345,8 +367,8 @@ impl App {
         let (lowered, receipt) = patches::lower(list, &world, &mut *guard)?;
         drop(guard);
         let data = self.data_root();
-        if pkg == SCRATCH && package_doc::read(&data, pkg).is_err() {
-            package_doc::new(&data, SCRATCH, "Scratch").map_err(|e| e.to_string())?;
+        if pkg == SCRATCH {
+            package_doc::ensure_unsorted(&data).map_err(|e| e.to_string())?;
         }
         package_doc::put_patches(&data, pkg, list, &lowered).map_err(|e| e.to_string())?;
         self.packages_changed();
@@ -533,6 +555,14 @@ impl App {
     /// when a package was written since.
     pub fn patch_view(&mut self) -> PatchView {
         let pkg = self.patch_package(None);
+        self.patch_view_of(&pkg)
+    }
+
+    /// Package `pkg`'s patches as [`Self::patch_view`] reads them, for the
+    /// Changes page's package list (`ui/changes_page.rs`): read again only
+    /// when a package was written since or another package is asked for.
+    pub fn patch_view_of(&mut self, pkg: &str) -> PatchView {
+        let pkg = pkg.to_owned();
         let rev = self.package_sets.rev();
         if let Some((r, v)) = &self.patch_state.rows
             && *r == rev
@@ -574,7 +604,9 @@ impl App {
                 }
             }
         }
-        self.patch_state.shown = view.rows.len();
+        if pkg == self.patch_package(None) {
+            self.patch_state.shown = view.rows.len();
+        }
         self.patch_state.rows = Some((rev, view.clone()));
         view
     }

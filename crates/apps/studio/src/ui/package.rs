@@ -206,7 +206,11 @@ pub(super) fn window(
                 text: "Export\u{2026}",
                 id: "package-export",
                 kind: ButtonKind::Secondary,
-                off: (!(local && dialogs)).then_some("Export is available for local packages in the window"),
+                off: if id == crate::app::patch_store::SCRATCH {
+                    Some(crate::app::patch_store::UNSORTED_OFF)
+                } else {
+                    (!(local && dialogs)).then_some("Export is available for local packages in the window")
+                },
             },
             HeadAction { text: "Set as edit target", id: "package-target", kind: ButtonKind::Secondary, off: target_off },
             // On the title's own line: a local package's display name

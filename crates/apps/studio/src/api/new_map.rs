@@ -144,7 +144,7 @@ fn fork_map(app: &App, p: &P) -> Reply {
         &app.project_roots(), &package, base, &name, title, &items,
     ).map_err(super::packages::refuse)?;
     app.packages_changed();
-    Ok(fork)
+    Ok(super::packages::named(fork, &package))
 }
 
 /// The map packages under `<data_root>/maps` Studio made, by directory.

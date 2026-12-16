@@ -317,10 +317,10 @@ impl SourceAsset {
 
 impl App {
     pub(crate) fn create_in_target(&mut self, request: CreateAsset) {
-        let Some(package) = self.edit_target() else {
-            self.edits.held_asset = Some(request);
-            self.edits.open_picker();
-            return;
+        // With no package chosen it goes to Unsorted; nothing asks.
+        let package = match self.save_package(None) {
+            Ok(package) => package,
+            Err(why) => return self.error(why),
         };
         if let Err(e) = self.create_asset(request, &package) {
             match e {

@@ -46,14 +46,10 @@ use super::package_doc;
 use super::tag_api;
 use super::tag_changes::{Record, SaveReceipt, State};
 use super::tag_doc::{BlockOp, TagAction, TagDoc, TagWrite};
-use super::Action;
 use crate::App;
 
 
-/// What an edit without a target says; the API's `NO_TARGET` message.
-pub const NO_TARGET: &str = "there is no edit target: package.target {id} sets one (or the window's first edit asks)";
-
-/// The answer to the first-edit picker.
+/// The answer to the package picker (the bar's **New package...**).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditChoice {
     /// An existing local package.
@@ -63,18 +59,15 @@ pub enum EditChoice {
     /// A new package of this display name (0) and id (1): the picker's
     /// free id when the name's own is taken ([`NewPackage::Taken`]).
     NewAs(String, String),
-    /// Drop the change that asked.
+    /// Close the picker, the working package as it was.
     Cancel,
 }
 
-/// The first-edit picker while it is open.
+/// The package picker while it is open.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Picker {
     /// The name typed for **New package...**: kept when Create fails.
     pub new_name: String,
-    /// What is waiting on the choice, as the picker heads it: `Choose
-    /// where to save the playlist file`. `None` when nothing waits.
-    pub why: Option<String>,
     /// Why the last choice did not set the target, said under the name
     /// until the name changes.
     pub error: Option<String>,
@@ -144,13 +137,9 @@ pub struct EditState {
     /// ([`App::edits_to_target`]); a document held in a test without a data
     /// root of its own does not touch the user's packages.
     armed: bool,
-    /// The picker, open while a change waits for a target.
+    /// The package picker, open from the bar's **New package...**.
     pub picker: Option<Picker>,
-    /// The change the picker was opened for.
-    held: Option<TagAction>,
-    pub(super) held_asset: Option<super::assets::CreateAsset>,
     pub(crate) new_tag: Option<super::assets::NewTagDraft>,
-    held_save: Option<HeldSave>,
     /// The open map's draft notes; a browsed map's are its own
     /// (`tag_browse::Browse::notes`).
     pub(super) open: DraftNotes,
@@ -198,57 +187,14 @@ pub enum TagsOf {
     Browsed,
 }
 
-enum HeldSave {
-    Document(Action),
-    Prompt,
-    /// The Pending edits list's Save all (`None`) or one row's Save,
-    /// waiting on a package: it runs again once one is picked.
-    List(Option<super::pending_edits::PendingEdit>),
-}
-
 impl EditState {
     pub(super) fn uses_target(&self) -> bool {
         self.armed
     }
 
-    /// Open the first-edit picker with nothing held, its name field taking
-    /// the keyboard.
+    /// Open the package picker, its name field taking the keyboard.
     pub fn open_picker(&mut self) {
         self.picker.get_or_insert_with(|| Picker { focus: true, ..Picker::default() });
-    }
-
-    /// Open the picker for a save that waits on it, headed with `why`.
-    fn ask_for_save(&mut self, why: String) {
-        self.picker.get_or_insert_with(|| Picker { focus: true, ..Picker::default() }).why = Some(why);
-    }
-}
-
-/// The picker's heading for a save of `what` that waits on a package, and
-/// the line the Log keeps. A choice, not a refusal: nothing went wrong.
-fn save_question(what: &str) -> String {
-    format!("Choose where to save {what}: it is saved as an item of a package, so pick one or make one")
-}
-
-/// What a held save writes, in the picker's words.
-fn save_what(action: &Action) -> &'static str {
-    match action {
-        Action::SaveHopper => "this playlist file",
-        Action::SaveRules => "this rules script",
-        Action::SaveAnimation { .. } => "this animation",
-        Action::SaveVoiceLines(_) | Action::SaveVoiceClip { .. } | Action::KeepNewLine { .. } => "these voice lines",
-        Action::SaveVrGrip(_) => "this VR pose",
-        Action::GameSetup(super::game_setup::SetupAction::Save(what)) => match what {
-            super::game_setup::Saved::Skulls => "this skull set",
-            super::game_setup::Saved::Campaign => "this campaign",
-            super::game_setup::Saved::Firefight | super::game_setup::Saved::Siege => "this map variant",
-        },
-        Action::GameSetup(super::game_setup::SetupAction::ResolveSkulls(_)) => "this skull set",
-        Action::GameSetup(super::game_setup::SetupAction::ResolveCampaign(_)) => "this campaign",
-        Action::GameSetup(super::game_setup::SetupAction::SaveLens(lens)) => match lens {
-            super::game_setup::game_type::Lens::MapSetup => "this map variant",
-            _ => "this rules script",
-        },
-        _ => "this document",
     }
 }
 
@@ -528,26 +474,6 @@ impl App {
         Some(action)
     }
 
-    /// A save with no package to go to: the picker asks, headed with what
-    /// waits, and the save runs once one is chosen. The Log keeps the
-    /// question as information; the agent API's own refusal is `NO_TARGET`.
-    pub(super) fn hold_target_save(&mut self, action: Action) {
-        let why = save_question(save_what(&action));
-        self.edits.held_save = Some(HeldSave::Document(action));
-        self.edits.ask_for_save(why.clone());
-        self.info(why);
-    }
-
-    /// The Pending edits list's Save all (`row` `None`) or one row's Save
-    /// waits on a package for `what`: the picker asks, and the save runs
-    /// again with the package picked. Cancel leaves the list as it was.
-    pub(super) fn hold_list_save(&mut self, row: Option<super::pending_edits::PendingEdit>, what: &str) {
-        let why = save_question(what);
-        self.edits.held_save = Some(HeldSave::List(row));
-        self.edits.ask_for_save(why.clone());
-        self.info(why);
-    }
-
     /// Whether Save asked for Export map... (it left edits a package
     /// cannot hold); asking clears it, so the window opens it once.
     pub fn take_export_offer(&mut self) -> bool {
@@ -558,12 +484,7 @@ impl App {
         self.edits.export_offer = true;
     }
 
-    pub(super) fn hold_prompt_save(&mut self) {
-        self.edits.held_save = Some(HeldSave::Prompt);
-        self.edits.open_picker();
-    }
-
-    /// [`Action::ChooseEditTarget`].
+    /// [`super::Action::ChooseEditTarget`].
     pub(super) fn choose_edit_target(&mut self, choice: EditChoice) {
         let data = self.data_root();
         // A failed Create keeps the name as typed, and says why under it.
@@ -574,9 +495,6 @@ impl App {
         let picked = match choice {
             EditChoice::Cancel => {
                 self.edits.picker = None;
-                self.edits.held = None;
-                self.edits.held_asset = None;
-                self.edits.held_save = None;
                 return;
             }
             EditChoice::Existing(id) => Ok(id),
@@ -592,25 +510,10 @@ impl App {
                 self.packages_changed();
                 self.edits.picker = None;
                 self.info(format!("edits go to {id}"));
-                if let Some(save) = self.edits.held_save.take() {
-                    match save {
-                        HeldSave::Document(action) => self.run(action),
-                        HeldSave::Prompt | HeldSave::List(None) => self.resolve(super::Answer::Save),
-                        HeldSave::List(Some(row)) => self.save_pending_row(&row),
-                    }
-                    return;
-                }
-                match self.edits.held.take() {
-                    Some(action) => self.run_map_tag(action),
-                    None => self.sync_edit_lines(),
-                }
-                if let Some(request) = self.edits.held_asset.take() {
-                    self.create_in_target(request);
-                }
+                self.sync_edit_lines();
             }
             Err(e) => {
-                let why = self.edits.picker.take().and_then(|p| p.why);
-                self.edits.picker = Some(Picker { new_name: typed, why, error: Some(e.to_string()), focus: true });
+                self.edits.picker = Some(Picker { new_name: typed, error: Some(e.to_string()), focus: true });
                 self.error(e.to_string());
             }
         }

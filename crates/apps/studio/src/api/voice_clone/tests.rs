@@ -727,15 +727,17 @@ fn a_done_voice_line_saves_and_updates_only_its_package_item() {
         "wait": true,
     }));
     let id = said["rows"][0]["id"].as_u64().unwrap();
-    assert_eq!(
-        api.call(&mut app, m::VOICE_BATCH_SAVE, json!({"ids": [id]})).unwrap_err().code,
-        code::NO_TARGET
-    );
+    // No package chosen: the line goes to Unsorted (`scratch`), from the
+    // socket and from the window alike, and nothing asks.
+    let unsorted = call(&mut api, &mut app, m::VOICE_BATCH_SAVE, json!({"ids": [id]}));
+    assert_eq!((unsorted["saved"].clone(), unsorted["package"].clone()), (json!(1), json!("scratch")), "{unsorted}");
     let data = app.data_root();
     let source = std::path::PathBuf::from(said["rows"][0]["file"].as_str().unwrap());
     let original = std::fs::read(&source).unwrap();
     app.dispatch(Action::SaveVoiceLines(vec![id]));
-    assert!(app.edits.picker.is_some());
+    assert!(app.edits.picker.is_none());
+    let scratch = ::workspace::Loaded::from_dir(&data.join("packages/scratch")).unwrap();
+    assert_eq!(scratch.package.manifest.items.len(), 1, "the same item, updated");
     app.dispatch(Action::ChooseEditTarget(EditChoice::New("My Lines".into())));
     let saved = call(&mut api, &mut app, m::VOICE_BATCH_SAVE, json!({"ids": [id]}));
     assert_eq!(saved["saved"], 1, "{saved}");

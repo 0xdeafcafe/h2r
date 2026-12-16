@@ -63,9 +63,9 @@ fn why(e: CopyRefusal) -> String {
 
 impl App {
     /// [`super::super::Action::DropFile`]: a source file into `package`
-    /// (with none, the edit target; a sound or a model with no target
-    /// either asks for one, as **Import sound...** does), any other file
-    /// as a source. A sound and a model open their source tab.
+    /// (with none, the edit target, else Unsorted, as **Import sound...**
+    /// goes), any other file as a source. A sound and a model open their
+    /// source tab.
     pub(crate) fn drop_file(&mut self, file: PathBuf, package: Option<String>) {
         let Some(kind) = DropKind::of(&file) else {
             return self.open_source(&file);

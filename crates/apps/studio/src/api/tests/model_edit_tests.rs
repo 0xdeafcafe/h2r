@@ -146,7 +146,7 @@ fn each_named_op_is_one_undo_step() {
 }
 
 #[test]
-fn save_goes_to_the_edit_target_and_reads_back_as_the_edited_map() {
+fn save_goes_to_the_edit_target_else_unsorted_and_reads_back_as_the_edited_map() {
     let t = Temp::new("model-edit-save");
     let (mut api, mut app, map) = textured(&t);
     super::import_tests::package(&t.path("data/packages/mine"), "mine");
@@ -157,9 +157,6 @@ fn save_goes_to_the_edit_target_and_reads_back_as_the_edited_map() {
     let corner = vert_at(&mut api, &mut app, [4.0, 4.0]);
     call(&mut api, &mut app, m::MESH_SELECT, json!({"ids": [corner]}));
     call(&mut api, &mut app, m::MESH_OP, json!({"op": "move", "by": [0, 0, 1]}));
-    // No edit target.
-    let e = api.call(&mut app, m::MESH_SAVE, json!({})).unwrap_err();
-    assert_eq!(e.code, code::NO_TARGET, "{e}");
     call(&mut api, &mut app, m::PACKAGE_TARGET, json!({"id": "mine"}));
     // The session switch is off: refused, with the reason the map's save gives.
     let e = api.call(&mut app, m::MESH_SAVE, json!({})).unwrap_err();
@@ -211,4 +208,11 @@ fn save_goes_to_the_edit_target_and_reads_back_as_the_edited_map() {
     assert_eq!((again["item"].clone(), again["changed"].clone()), (saved["item"].clone(), json!(false)), "{again}");
     let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
     assert_eq!(loaded.package.manifest.items.len(), 1);
+
+    // With no edit target the save goes to Unsorted (`scratch`); nothing asks.
+    call(&mut api, &mut app, m::PACKAGE_TARGET, json!({"clear": true}));
+    let unsorted = call(&mut api, &mut app, m::MESH_SAVE, json!({}));
+    assert_eq!(unsorted["package"], "scratch", "{unsorted}");
+    let scratch = t.path("data/packages/scratch");
+    assert!(scratch.join(unsorted["patch"].as_str().unwrap()).is_file(), "{unsorted}");
 }

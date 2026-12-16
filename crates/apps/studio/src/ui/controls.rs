@@ -689,6 +689,9 @@ pub struct MenuItem<K> {
     /// Why it is unavailable: the row fades and says this in place of
     /// its explainer.
     pub off: Option<String>,
+    /// It opens a list of its own: a chevron at its right, and picking it
+    /// leaves the menu open.
+    pub submenu: bool,
 }
 
 impl<K> MenuItem<K> {
@@ -705,6 +708,7 @@ impl<K> MenuItem<K> {
             value: String::new(),
             keep_open: false,
             off: None,
+            submenu: false,
         }
     }
 
@@ -723,6 +727,13 @@ impl<K> MenuItem<K> {
     /// An option showing `value` at the right; it opens a list of its own.
     pub fn value(mut self, value: impl Into<String>) -> Self {
         self.value = value.into();
+        self.keep_open = true;
+        self
+    }
+
+    /// A row that opens a list of its own: the chevron at its right.
+    pub fn submenu(mut self) -> Self {
+        self.submenu = true;
         self.keep_open = true;
         self
     }
@@ -870,7 +881,7 @@ pub fn rich_row<K>(ui: &Ui, item: &MenuItem<K>, width: f32) -> bool {
         switch: switch_of(item),
         value: &item.value,
         danger: false,
-        submenu: false,
+        submenu: item.submenu,
     };
     // An item that is off says why as its tooltip; one whose text is cut
     // shows it whole.
