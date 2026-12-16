@@ -158,8 +158,13 @@ pub fn lens(ui: &Ui, app: &mut App, fonts: &Fonts, st: &mut PresetsUi, dialogs: 
     pick_dialog(ui, st, app.game_setup.presets.selected.as_deref(), actions);
 }
 
+/// The widest the error view goes: the message, Go to line at its right
+/// and the lines under it read as one block, not spread over the lens.
+const ERROR_W: f32 = 760.0;
+
 /// The script's first error, before anything else: what it is and where,
 /// the lines it is on, and Go to line, which shows it in the Rules lens.
+/// One column at most [`ERROR_W`] wide holds them.
 fn script_error(ui: &Ui, app: &mut App, fonts: &Fonts, message: &str, at: Option<(u32, u32)>, actions: &mut Vec<Action>) {
     let title = match at {
         Some((line, _)) => format!("Line {line}: {message}"),
@@ -170,11 +175,15 @@ fn script_error(ui: &Ui, app: &mut App, fonts: &Fonts, message: &str, at: Option
         Some((line, _)) => (format!("Go to line {line}"), "presets-error-goto"),
         None => ("Show in Rules".to_owned(), "presets-error-rules"),
     };
-    let go = controls::view_state(ui, controls::ViewState::Failed, &title, detail, Some((&action.0, action.1)));
-    if let Some((line, col)) = at {
-        ui.spacing();
-        excerpt(ui, fonts, &app.rules.text, line, col);
-    }
+    let mut go = false;
+    let text = &app.rules.text;
+    controls::page_column(ui, "##presets-error", ERROR_W, || {
+        go = controls::view_state(ui, controls::ViewState::Failed, &title, detail, Some((&action.0, action.1)));
+        if let Some((line, col)) = at {
+            ui.spacing();
+            excerpt(ui, fonts, text, line, col);
+        }
+    });
     if go {
         if let Some((line, col)) = at {
             app.rules.jump(byte_at(&app.rules.text, line, col));
@@ -199,36 +208,48 @@ fn byte_at(text: &str, line: u32, col: u32) -> usize {
 
 /// The script's lines up to `line`, numbered, in the code font: the
 /// error's own bright with a caret under `col`, the ones before it dim.
+/// The well is the column's width; a line longer than it scrolls
+/// sideways in it, opened with the caret in sight.
 fn excerpt(ui: &Ui, fonts: &Fonts, text: &str, line: u32, col: u32) {
     let lines: Vec<&str> = text.split('\n').collect();
     let last = (line as usize).min(lines.len()).max(1);
     let first = last.saturating_sub(EXCERPT_BEFORE as usize).max(1);
     let _font = ui.push_font(fonts.code);
     let number_w = ui.calc_text_size(format!("{last}"))[0] + 16.0;
+    let widest = (first..=last).map(|n| ui.calc_text_size(lines.get(n - 1).copied().unwrap_or(""))[0]).fold(0.0, f32::max);
+    let w = ui.content_region_avail()[0];
+    let pad = 12.0;
+    let bar = if pad * 2.0 + number_w + widest > w { ui.clone_style().scrollbar_size() } else { 0.0 };
+    let rows = (last - first + 2) as f32;
+    let h = rows * ui.text_line_height_with_spacing() + pad + bar;
     // A well behind the lines, as the Rules lens's text sits in.
     let [x, y] = ui.cursor_screen_pos();
-    let rows = (last - first + 2) as f32;
-    let h = rows * ui.text_line_height_with_spacing() + 12.0;
-    let w = ui.content_region_avail()[0].min(720.0);
     theme::paint().add_rect([x, y], [x + w, y + h], theme::INPUT).rounding(theme::CONTROL_R).filled(true).build();
-    ui.set_cursor_pos([ui.cursor_pos()[0], ui.cursor_pos()[1] + 6.0]);
-    let left = ui.cursor_pos()[0] + 12.0;
-    for n in first..=last {
-        let body = lines.get(n - 1).copied().unwrap_or("").trim_end_matches('\r');
-        let here = n == line as usize;
-        ui.set_cursor_pos([left, ui.cursor_pos()[1]]);
-        ui.text_colored(if here { theme::ERROR } else { theme::FAINT }, format!("{n:>width$}", width = format!("{last}").len()));
-        ui.same_line_with_pos(left + number_w);
-        ui.text_colored(if here { theme::TEXT } else { theme::DIM }, if body.is_empty() { " " } else { body });
-        if here {
-            // The caret under the column the error is at.
-            let before: String = body.chars().take(col.saturating_sub(1) as usize).collect();
-            let x = left + number_w + ui.calc_text_size(&before)[0];
-            ui.set_cursor_pos([x, ui.cursor_pos()[1]]);
-            ui.text_colored(theme::ERROR, "^");
+    theme::code_pane(ui, "##presets-error-lines", h, || {
+        ui.set_cursor_pos([ui.cursor_pos()[0], ui.cursor_pos()[1] + pad * 0.5]);
+        let left = ui.cursor_pos()[0] + pad;
+        for n in first..=last {
+            let body = lines.get(n - 1).copied().unwrap_or("").trim_end_matches('\r');
+            let here = n == line as usize;
+            ui.set_cursor_pos([left, ui.cursor_pos()[1]]);
+            ui.text_colored(if here { theme::ERROR } else { theme::FAINT }, format!("{n:>width$}", width = format!("{last}").len()));
+            ui.same_line_with_pos(left + number_w);
+            ui.text_colored(if here { theme::TEXT } else { theme::DIM }, if body.is_empty() { " " } else { body });
+            if here {
+                // The caret under the column the error is at.
+                let before: String = body.chars().take(col.saturating_sub(1) as usize).collect();
+                let at = left + number_w + ui.calc_text_size(&before)[0];
+                ui.set_cursor_pos([at, ui.cursor_pos()[1]]);
+                ui.text_colored(theme::ERROR, "^");
+                if ui.is_window_appearing() && at + pad > w {
+                    ui.set_scroll_x((at + pad * 4.0 - w).max(0.0));
+                }
+            }
         }
-    }
-    ui.dummy([w, 6.0]);
+        // The lines' right edge, so the pane scrolls to their end.
+        ui.same_line_with_pos(left + number_w + widest + pad);
+        ui.dummy([1.0, 1.0]);
+    });
 }
 
 /// Start from…'s menu: the game type's own values (a new preset), a copy
@@ -335,8 +356,8 @@ fn form(ui: &Ui, app: &mut App, st: &mut PresetsUi, dialogs: bool, actions: &mut
         states::empty(ui, "Select a preset. Its values show here");
         return;
     };
-    let total = shown_values(app);
-    head(ui, app, &p, total, dialogs, st, actions);
+    let shown = shown_values(app, &p);
+    head(ui, app, &p, shown, dialogs, st, actions);
     let labels = form_labels(app);
     let fields: Vec<(&str, &str)> = labels.iter().map(|l| (l.as_str(), "")).collect();
     let label = controls::section_column(ui, &fields).max(96.0);
@@ -356,10 +377,16 @@ fn form(ui: &Ui, app: &mut App, st: &mut PresetsUi, dialogs: bool, actions: &mut
     ui.text_colored(theme::DIM, "About");
     ui.same_line_with_pos(left + label);
     let about = p.about.clone().unwrap_or_default();
-    if let Some(text) = commit_field(ui, "##preset-about", (avail - label).min(WIDE_W), &mut st.about, &about) {
+    let about_w = (avail - label).min(WIDE_W);
+    if let Some(text) = commit_field(ui, "##preset-about", about_w, &mut st.about, &about) {
         edit(actions, PresetEdit::About(text));
     }
-    ui.set_item_tooltip("One line players see under its name");
+    // A line wider than its field is whole on hover.
+    if ui.calc_text_size(&about)[0] + 16.0 > about_w {
+        ui.set_item_tooltip(controls::tooltip(&format!("{about}\n\nOne line players see under its name")));
+    } else {
+        ui.set_item_tooltip("One line players see under its name");
+    }
     ui.spacing();
     if let Some(why) = app.game_setup.presets.refused.clone() {
         states::failed(ui, "These values don't make a game variant", why);
@@ -382,8 +409,15 @@ fn form(ui: &Ui, app: &mut App, st: &mut PresetsUi, dialogs: bool, actions: &mut
         }
         ui.spacing();
     }
-    if st.changed_only && p.is_empty() {
-        if states::empty_action(ui, "This preset changes nothing yet. Every value is the game type's own", "Show all values") {
+    // Values the form has no row for are said, so Changed's count and
+    // what it lists agree.
+    if st.changed_only && shown.unshown > 0 {
+        let what = if shown.unshown == 1 { "1 more value is" } else { "more values are" };
+        let text = if shown.unshown == 1 { format!("{what} set by a line the form has no name for: Rules shows it") } else { format!("{} {what} set by lines the form has no name for: Rules shows them", shown.unshown) };
+        controls::note(ui, &text, None);
+    }
+    if st.changed_only && shown.changed == 0 {
+        if states::empty_action(ui, "This preset changes nothing here yet. Every value shown is the game type's own", "Show all values") {
             st.changed_only = false;
         }
         return;
@@ -392,31 +426,47 @@ fn form(ui: &Ui, app: &mut App, st: &mut PresetsUi, dialogs: bool, actions: &mut
     options(ui, app, &p, cols, st, actions);
 }
 
-/// How many values the form shows with All: the named settings of the
-/// record and the script's options.
-fn shown_values(app: &mut App) -> usize {
+/// How many values the form shows: with All (the named settings of the
+/// record and the script's options), and with Changed (those the preset
+/// sets). A value the preset sets that no source names is in neither:
+/// `p.len()` less the Changed count.
+fn shown_values(app: &mut App, p: &rules::preset::Preset) -> Shown {
     let ir = app.presets_parsed().ir.clone();
-    let Some(e) = app.game_setup.presets.editor() else { return 0 };
-    let Some(v) = e.current() else { return 0 };
-    let settings: usize = e
-        .schema()
-        .pages_for(v.game_type())
-        .iter()
-        .map(|page| {
-            page.settings
-                .iter()
-                .filter(|id| e.schema().settings.get(id).is_some_and(|d| !presets::unidentified(**id, &d.title)) && v.get(**id).is_some())
-                .count()
-        })
-        .sum();
-    let options = ir.map_or(0, |ir| variants::panel::script_view(&ir, v).options.len());
-    settings + options
+    let Some(e) = app.game_setup.presets.editor() else { return Shown::default() };
+    let Some(v) = e.current() else { return Shown::default() };
+    let set = presets::preset_setting_ids(p, v.game_type().engine() as u8);
+    let mut shown = Shown::default();
+    for page in e.schema().pages_for(v.game_type()) {
+        for id in &page.settings {
+            if e.schema().settings.get(id).is_some_and(|d| !presets::unidentified(*id, &d.title)) && v.get(*id).is_some() {
+                shown.all += 1;
+                shown.changed += usize::from(set.contains(&id.0));
+            }
+        }
+    }
+    if let Some(ir) = ir {
+        for o in variants::panel::script_view(&ir, v).options {
+            shown.all += 1;
+            shown.changed += usize::from(p.options.iter().any(|(n, _)| *n == o.name));
+        }
+    }
+    shown.unshown = p.len().saturating_sub(shown.changed);
+    shown
+}
+
+/// The form's counts: [`shown_values`].
+#[derive(Clone, Copy, Default)]
+struct Shown {
+    all: usize,
+    changed: usize,
+    /// Values the preset sets that the form does not show.
+    unshown: usize,
 }
 
 /// The preset's name, All and Changed, then Playtest, Export and the menu
 /// of Duplicate and Delete; under them what it changes, in a line.
 #[allow(clippy::too_many_arguments)]
-fn head(ui: &Ui, app: &App, p: &rules::preset::Preset, total: usize, dialogs: bool, st: &mut PresetsUi, actions: &mut Vec<Action>) {
+fn head(ui: &Ui, app: &App, p: &rules::preset::Preset, shown: Shown, dialogs: bool, st: &mut PresetsUi, actions: &mut Vec<Action>) {
     let no_level = (!app.session.is_open()).then_some("Open a level first: the game plays it there");
     let no_picker = (!dialogs).then_some("Open Studio's window to pick a file");
     let size = theme::control_h();
@@ -432,7 +482,7 @@ fn head(ui: &Ui, app: &App, p: &rules::preset::Preset, total: usize, dialogs: bo
             let shown = controls::fit_text(ui, &title, w);
             ui.text(&shown);
         });
-        let options: [drawer::Segment<'_>; 2] = [("All", Some(total)), ("Changed", Some(p.len()))];
+        let options: [drawer::Segment<'_>; 2] = [("All", Some(shown.all)), ("Changed", Some(shown.changed))];
         let w = drawer::segments_width(row.ui(), &options);
         let mut picked = None;
         row.item(w, |ui| picked = drawer::segments(ui, "preset-show", &options, usize::from(st.changed_only)));
@@ -688,15 +738,27 @@ fn meaning(ui: &Ui, text: &str) {
 }
 
 /// The ↺ column of a row whose value the preset changes: ↺, which puts
-/// back the game type's own value `was`, and that value, dim. Whether ↺
-/// was clicked.
+/// back the game type's own value `was`, and that value, dim ("Game type:
+/// Normal"). A faint dotted leader runs from a short control (a switch, a
+/// number) to ↺, so the two read as one row. Whether ↺ was clicked.
 fn reset_column(ui: &Ui, left: f32, cols: Columns, key: &str, was: &str) -> bool {
+    let from = ui.item_rect_max()[0] + 8.0;
     ui.same_line_with_pos(left + cols.reset);
+    let [to, y] = ui.cursor_screen_pos();
+    if to - 6.0 - from >= 16.0 {
+        let mid = (y + theme::control_h() * 0.5).round();
+        let dl = theme::paint();
+        let mut x = from;
+        while x < to - 6.0 {
+            dl.add_rect([x, mid], [x + 1.0, mid + 1.0], theme::FAINT).filled(true).build();
+            x += 4.0;
+        }
+    }
     let size = theme::control_h();
     let clicked = theme::icon_button_sized(ui, icon::UNDO, &format!("{key}-reset"), &format!("Use the game type's own value: {was}"), false, size);
     ui.same_line_with_spacing(0.0, 6.0);
     ui.align_text_to_frame_padding();
-    let text = format!("Default {was}");
+    let text = format!("Game type: {was}");
     let shown = controls::fit_text(ui, &text, ui.content_region_avail()[0].max(24.0));
     ui.text_colored(theme::FAINT, &shown);
     if shown != text && ui.is_item_hovered() {
@@ -838,8 +900,10 @@ fn setting(
                 ui.set_item_tooltip(controls::tooltip(&def.help));
             }
             problem = held.and_then(|t| presets::draft_problem(id, t));
+            // What the number means as it is typed, not the value before.
+            let typed_value = held.and_then(|t| t.trim().parse::<i32>().ok()).unwrap_or(value);
             if problem.is_none()
-                && let Some(m) = presets::number_meaning(id, row.carrier, value)
+                && let Some(m) = presets::number_meaning(id, row.carrier, typed_value)
             {
                 meaning(ui, &m);
             }
@@ -1007,7 +1071,7 @@ mod tests {
             "rules \"T\" 1\ntype slayer\nuses slayer\n\npreset \"Long\" {\n    score_limit = 50\n    time_limit = 600s\n    shields = overshields\n    motion_sensor = false\n}\n",
         );
         let p = parsed.presets.first().expect("one preset");
-        assert_eq!(preset_summary(p), "First to 50 \u{b7} 10 minutes \u{b7} Overshields \u{b7} Motion sensor off");
+        assert_eq!(preset_summary(p), "First to 50 \u{b7} Time limit: 10 minutes \u{b7} Shields: Overshields \u{b7} Motion sensor off");
     }
 
     /// Go to line lands on the error's line and column.
