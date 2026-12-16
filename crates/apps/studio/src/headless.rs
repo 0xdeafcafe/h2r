@@ -605,6 +605,9 @@ mod narrow_pages;
 #[cfg(all(test, unix))]
 mod pose_page;
 
+#[cfg(all(test, target_os = "macos"))]
+mod world_latency;
+
 #[cfg(all(test, unix))]
 mod world_alpha;
 
