@@ -179,9 +179,14 @@ fn draw(ui: &Ui, app: &mut App, st: &mut PageState, dialogs: bool, actions: &mut
     let h = ui.content_region_avail()[1].max(1.0);
     let width = (ui.content_region_avail()[0] * 0.21).clamp(128.0, LIST_W);
     theme::scroll_region(ui, "##changes-packages", [width, h], WindowFlags::empty(), ChildFlags::NONE, "Package picker", || {
+        let _face = theme::panel_face(ui, false);
         packages(ui, st, &list, &working.id, &id, &mut ask);
     });
-    ui.same_line();
+    if theme::depth().enabled() {
+        drawer::beside(ui);
+    } else {
+        ui.same_line();
+    }
     theme::scroll_region(ui, "##changes-body", [0.0, h], WindowFlags::empty(), ChildFlags::NONE, "Selected package", || {
         if let Some(t) = controls::section_tabs(ui, "changes-tabs", &TABS, st.tab) {
             ask = Some(Ask::Tab(t));

@@ -62,7 +62,7 @@ impl<'a> CardHead<'a> {
 
 /// The space between two cards.
 pub fn card_gap() -> f32 {
-    theme::CARD_GAP
+    if theme::depth().enabled() { crate::ui::tags::grid::GAP } else { theme::CARD_GAP }
 }
 
 /// The head band's height and the body's padding at the density drawn.
@@ -156,7 +156,7 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnO
                 return;
             }
             let p = theme::paint();
-            if plain {
+            if plain || theme::depth().enabled() {
                 p.add_line([x, y + band - 0.5], [x + w, y + band - 0.5], theme::RULE).build();
                 return;
             }
@@ -217,7 +217,7 @@ fn band_parts(
         if ui.is_item_hovered() && !plain {
             theme::paint()
                 .add_rect([x + 1.0, y + 1.0], [x + hit_w, y + band - 1.0], theme::Surface::Card.hover())
-                .rounding(theme::CARD_R)
+                .rounding(if theme::depth().enabled() { 0.0 } else { theme::CARD_R })
                 .filled(true)
                 .build();
         }

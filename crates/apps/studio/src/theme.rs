@@ -1935,7 +1935,7 @@ pub fn panel_body(ui: &Ui, id: &str, body: impl FnOnce()) {
 /// [`panel_body`] with additional child flags.
 pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()) {
     let height = panel_height(ui, 0.0);
-    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, body);
+    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, true, body);
 }
 
 /// A short list fits its contents, up to the caller's next-window size constraints.
@@ -1971,7 +1971,13 @@ pub fn placed_pane(
 /// with window `flags`.
 pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl FnOnce()) {
     let height = panel_height(ui, 0.0);
-    inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, body);
+    inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, false, body);
+}
+
+/// The selected item beside a browser list takes the rest of the row.
+pub(crate) fn detail_pane(ui: &Ui, id: &str, body: impl FnOnce()) {
+    let height = panel_height(ui, 0.0);
+    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), ChildFlags::NONE, true, body);
 }
 
 fn panel_height(ui: &Ui, reserve: f32) -> f32 {
@@ -2021,7 +2027,7 @@ pub fn fixed_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
 /// A control column owns one density-aware inset. Nested lists and canvases
 /// use fixed_pane so the edges line up without a second inset.
 pub fn inset_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
-    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, body);
+    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, false, body);
 }
 
 fn inset_pane_with(
@@ -2030,6 +2036,7 @@ fn inset_pane_with(
     size: [f32; 2],
     flags: WindowFlags,
     child_flags: ChildFlags,
+    front: bool,
     body: impl FnOnce(),
 ) {
     // A strip can have zero padding. Borderless children also drop the
@@ -2040,7 +2047,7 @@ fn inset_pane_with(
         .flags(flags)
         .child_flags(child_flags | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
         .build(ui, || {
-            let _face = panel_face(ui, false);
+            let _face = panel_face(ui, front);
             body();
         });
 }

@@ -881,9 +881,13 @@ pub fn bar(ui: &Ui, min: [f32; 2], max: [f32; 2], share: Option<f32>) {
 /// against an edge rather than in the open.
 pub fn beside(ui: &Ui) {
     let ([_, top], [right, foot]) = (ui.item_rect_min(), ui.item_rect_max());
-    ui.same_line();
+    if theme::depth().enabled() {
+        ui.same_line_with_spacing(0.0, theme::PANE_GAP);
+    } else {
+        ui.same_line();
+    }
     let x = ((right + ui.cursor_screen_pos()[0]) * 0.5).floor() + 0.5;
-    theme::paint().add_line([x, top], [x, foot], theme::RULE).build();
+    theme::paint().add_line([x, top], [x, foot], theme::depth().line()).build();
 }
 
 /// A panel's scrolling body under its head: [`theme::panel_body`].

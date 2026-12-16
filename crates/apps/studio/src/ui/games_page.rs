@@ -450,7 +450,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut GamesUi, dialogs: bool, gpu:
         list_pane(ui, st, &list, &cur, &filter, scanning, !sidebar_has_keys(app));
     });
     drawer::beside(ui);
-    theme::panel_pane(ui, "##games-detail", 0.0, WindowFlags::empty(), || {
+    theme::detail_pane(ui, "##games-detail", || {
         detail_pane(ui, app, st, &model, &list, &cur, &cards, &filter, scanning, dialogs, gpu, pictures, &mut actions);
     });
     st.reveal = false;

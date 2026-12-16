@@ -1076,6 +1076,7 @@ pub fn last_op(ui: &Ui, id: &str, corner: [f32; 2], mark: Mark, title: &str, not
             | ChildFlags::ALWAYS_AUTO_RESIZE
             | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
         theme::flagged_pane(ui, &format!("##{id}"), flags, || {
+            let _face = theme::panel_face(ui, true);
             last_op_head(ui, mark, title, note);
             body();
         });
