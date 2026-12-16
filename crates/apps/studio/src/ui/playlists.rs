@@ -156,13 +156,10 @@ pub fn list(ui: &Ui, app: &mut App, st: &mut PlaylistsUi, fonts: &Fonts, dialogs
             if model::is_unused(h) {
                 ui.set_item_tooltip(title_of(h));
             } else {
-                ui.set_item_tooltip(format!(
-                    "{}\n{}, {} entr{}",
-                    title_of(h),
-                    type_name(h.hopper_type),
-                    h.records.len(),
-                    if h.records.len() == 1 { "y" } else { "ies" }
-                ));
+                crate::ui::controls::tooltip_data(ui, &[
+                    title_of(h).to_string(),
+                    format!("{}, {} entr{}", type_name(h.hopper_type), h.records.len(), if h.records.len() == 1 { "y" } else { "ies" }),
+                ]);
             }
         }
     });
@@ -458,7 +455,7 @@ fn bounded_field(ui: &Ui, f: &Bounded, label_w: f32, text: &mut String, fr: &mut
         ui.text_disabled(&budget);
     }
     ui.set_item_tooltip(format!(
-        "UTF-8 bytes used of the {} bytes the file holds for the {}: some characters take two or more",
+        "UTF-8 bytes used of the {} the file holds for the {}; some characters take two or more",
         f.max, f.noun
     ));
     if over {

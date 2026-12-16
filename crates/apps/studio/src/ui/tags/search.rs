@@ -463,7 +463,7 @@ fn row(ui: &Ui, line: &Line, selected: bool, scroll: bool, width: f32, drawn: &m
         .build();
     let entered = ui.is_item_focused() && ui.is_key_pressed(Key::Enter);
     if ui.is_item_hovered() {
-        ui.set_item_tooltip(format!("{}  {}\n{}", line.label, line.value, line.crumbs));
+        crate::ui::controls::tooltip_data(ui, &[format!("{}  {}", line.label, line.value), line.crumbs.to_string()]);
     }
     if selected && scroll {
         ui.set_scroll_here_y(0.5);

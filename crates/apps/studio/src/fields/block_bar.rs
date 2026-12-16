@@ -367,8 +367,7 @@ impl Cx<'_, '_> {
                 ui.set_item_tooltip(match dest {
                     structure::Destination::Package => "A package line keeps this list's changes",
                     structure::Destination::ExportMap => {
-                        "A package keeps field values, not a list that grew, shrank or moved: \
-                         Save the map or Export map keeps it"
+                        "Packages keep field values, not a list's new length or order: Save the map or Export map"
                     }
                 });
             }

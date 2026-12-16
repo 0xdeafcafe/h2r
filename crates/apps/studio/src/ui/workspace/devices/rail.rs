@@ -115,7 +115,7 @@ impl Panel {
             drawer::bar(ui, [x, y + h - 2.0], [x + w, y + h], None);
         }
         if hovered {
-            ui.set_item_tooltip(format!("{}\n{}\nNext: {}", LABELS[i], detail, if state.next.is_empty() { "nothing to do" } else { state.next.as_str() }));
+            crate::ui::controls::tooltip_data(ui, &[LABELS[i].to_string(), detail.to_string(), format!("Next: {}", if state.next.is_empty() { "nothing to do" } else { state.next.as_str() })]);
         }
         theme::nav_ring(ui);
         clicked

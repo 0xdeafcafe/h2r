@@ -1244,7 +1244,7 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
             v.zoom_to(tl::zoom_of_share(share, span, canvas), canvas * 0.5, span, canvas);
             actions.push(Action::Cinematic(CinematicAction::View(v)));
         }
-        ui.set_item_tooltip("Zoom the timeline: drag; the number is how long the timeline shows. Ctrl or Cmd and the wheel zoom about the pointer");
+        ui.set_item_tooltip("Drag to zoom; the number is the span shown; Cmd or Ctrl and the wheel zoom at the pointer");
         ui.same_line();
         let fit = ToolItem::new(Mark::Font(icon::MAXIMIZE), "doc-fit", "Fit the whole cutscene (F)");
         if controls::icon_tool(ui, &fit) {

@@ -51,7 +51,7 @@ fn body(ui: &Ui, app: &mut App, st: &PoseUi) {
                 let _off = theme::off_if(ui, no_floor, NO_FLOOR);
                 let bar = ValueBar { label: "Strength", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
                 controls::value_bar(ui, "pose-background-shadow", &mut b.sweep.shadow, w, bar);
-                ui.set_item_tooltip("How dark the contact shadow under the feet is (0 is none): dark under each sole, a soft patch falling away from the key light");
+                ui.set_item_tooltip("How dark the shadow under the feet is (0 is none), darkest under each sole");
             });
             controls::field_row(ui, "Backdrop", "", column, |_| {
                 controls::swatch(ui, "pose-background-wall", &mut b.sweep.wall, "The backdrop's colour, where the floor curves up behind: click to pick");

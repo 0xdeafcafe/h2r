@@ -323,7 +323,7 @@ fn tools(ui: &Ui, app: &mut App, view: &mut View, id: TagId, mine: &[Record]) {
         crate::ui::controls::open_popup_below(ui, COPY);
     }
     off.end();
-    ui.set_item_tooltip("Write this tag's saved changes to another package, verified, then offer to remove them from the first");
+    ui.set_item_tooltip("Write this tag's saved changes to another package, verified, then offer to drop the first");
     if let Some(_p) = crate::ui::controls::begin_popup_below(ui, CHECKPOINT) {
         ui.text("Name the draft as it is now");
         ui.set_next_item_width(240.0);
@@ -440,7 +440,7 @@ fn table(ui: &Ui, app: &App, rows: &[&Record]) -> Option<(TagId, String)> {
         if ui.selectable_config(format!("{field}##row")).build() {
             go = Some((r.addr.tag, path.clone()));
         }
-        ui.set_item_tooltip(format!("{field}\n{path}"));
+        crate::ui::controls::tooltip_data(ui, &[field.as_str(), path.as_str()]);
         let state = state_words(r);
         for v in [&r.disc, &r.saved, &r.draft] {
             ui.table_next_column();

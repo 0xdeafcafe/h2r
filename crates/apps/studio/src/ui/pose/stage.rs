@@ -36,10 +36,8 @@ const SETTLE: u8 = 3;
 pub(super) fn stage_region(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi, c: &pose::Character, size: [f32; 2]) {
     let _bg = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::WELL);
     let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([0.0, 0.0]));
-    ui.child_window("##pose-stage")
-        .size(size)
-        .flags(dear_imgui_rs::WindowFlags::NO_SCROLLBAR | dear_imgui_rs::WindowFlags::NO_SCROLL_WITH_MOUSE)
-        .build(ui, || stage(ui, app, gpu, st, c));
+    let still = dear_imgui_rs::WindowFlags::NO_SCROLLBAR | dear_imgui_rs::WindowFlags::NO_SCROLL_WITH_MOUSE;
+    crate::theme::scroll_region(ui, "##pose-stage", size, still, dear_imgui_rs::ChildFlags::NONE, "the stage's canvas", || stage(ui, app, gpu, st, c));
 }
 
 /// The stage's camera and points this frame.
@@ -703,17 +701,17 @@ fn corner_bars(ui: &Ui, app: &mut App, st: &mut PoseUi, host: [f32; 4], bounds: 
                 next(ui);
                 let n = gaps.len();
                 controls::count_badge(ui, Mark::Font(icon::ALERT_TRIANGLE), &format!("{n} {} not as in game", if n == 1 { "part" } else { "parts" }));
-                ui.set_item_tooltip(gaps.join("\n"));
+                crate::ui::controls::tooltip_data(ui, &gaps);
             }
             Notice::Loading => {
                 next(ui);
                 controls::count_badge(ui, Mark::Font(icon::ALERT_TRIANGLE), "Preview quality while the game's renderer loads");
-                ui.set_item_tooltip("The game's renderer is loading the character and compiling its shaders; the preview stands in until it draws");
+                ui.set_item_tooltip("The game's renderer is loading the character and its shaders; the preview stands in");
             }
             Notice::Preview(why) => {
                 next(ui);
                 controls::count_badge(ui, Mark::Font(icon::ALERT_TRIANGLE), "Shown in preview quality");
-                ui.set_item_tooltip(format!("Shown in preview quality: {why}."));
+                ui.set_item_tooltip(format!("Shown in preview quality: {why}"));
                 ui.same_line();
                 if theme::button(ui, "Try again##pose-renderer-retry", ButtonKind::Secondary) {
                     st.game.retry();

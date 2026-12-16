@@ -595,7 +595,7 @@ fn reference(
         done = true;
     }
     if ui.is_item_hovered() && target.is_some() {
-        ui.set_item_tooltip("Open the highlighted tag, else the one the field holds, in a tab beside; the field keeps its tag");
+        ui.set_item_tooltip("Open the highlighted tag (else the field's) in a tab beside; the field keeps its tag");
     }
     ui.same_line();
     done |= theme::button(ui, "Cancel##pick-cancel", theme::ButtonKind::Ghost);

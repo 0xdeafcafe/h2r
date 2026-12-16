@@ -486,7 +486,7 @@ impl Panel {
         ]);
         if ui.is_item_hovered() {
             let checkout = self.root().map(|r| r.display().to_string()).unwrap_or_else(|| "no checkout".into());
-            ui.set_item_tooltip(format!("Output: {}\nCheckout: {checkout}", artifact.display()));
+            crate::ui::controls::tooltip_data(ui, &[format!("Output: {}", artifact.display()), format!("Checkout: {checkout}")]);
         }
     }
 

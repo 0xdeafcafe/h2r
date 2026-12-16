@@ -239,7 +239,7 @@ fn header(
         // Worth knowing, not a problem: said in blue, with what it means.
         let names = if named == 1 { "a scenario object name".to_owned() } else { format!("{named} scenario object names") };
         controls::note(ui, &format!("{}  Scripts reach it by {names}", icon::INFO), Some(theme::INFO));
-        ui.set_item_tooltip("Scripts find it by that name. Deleting it leaves the name pointing at nothing, so a script that uses it fails");
+        ui.set_item_tooltip("Scripts find it by this name; delete it and a script that uses it fails");
     }
     // Creation fields reach a running game on its next spawn: said only
     // while a game is linked, where it matters.

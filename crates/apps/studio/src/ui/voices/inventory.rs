@@ -91,11 +91,12 @@ pub(super) fn draw(ui: &Ui, app: &mut App, shown: &mut Shown, character: &str) {
             ui.text(g["name"].as_str().unwrap_or_default());
             if ui.is_item_hovered() {
                 let a = &g["alignment"];
-                ui.tooltip_text(format!(
-                    "{} maps, {} clips ({} kept)\nMatches: {} exact, {} normalised, {} fuzzy\nAmbiguous: {} tags, {} subtitles claimed twice\nUnmatched: {} clips, {} subtitles",
-                    g["maps"], g["clips"], g["kept"]["clips"], a["exact"], a["normalised"], a["fuzzy"],
-                    a["ambiguous_tags"], a["contested_subtitles"], a["unmatched_clips"], a["unmatched_subtitles"],
-                ));
+                crate::ui::controls::tooltip_data_now(ui, &[
+                    format!("{} maps, {} clips ({} kept)", g["maps"], g["clips"], g["kept"]["clips"]),
+                    format!("Matches: {} exact, {} normalised, {} fuzzy", a["exact"], a["normalised"], a["fuzzy"]),
+                    format!("Ambiguous: {} tags, {} subtitles claimed twice", a["ambiguous_tags"], a["contested_subtitles"]),
+                    format!("Unmatched: {} clips, {} subtitles", a["unmatched_clips"], a["unmatched_subtitles"]),
+                ]);
             }
             ui.table_next_column();
             theme::cell_right(ui, &minutes(&g["kept"]["seconds"]));

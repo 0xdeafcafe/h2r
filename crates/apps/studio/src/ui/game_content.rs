@@ -286,7 +286,7 @@ fn table(ui: &Ui, app: &mut App, id: &str, rows: &[Row], header: bool, playlists
             let used = r.used_text();
             paint_cut(ui, [x, text_y], &used, if r.used_by.is_empty() { theme::FAINT } else { theme::DIM }, text_room);
             if row_hovered && r.used_by.len() > 1 && ui.is_mouse_hovering_rect([x, lo[1]], [x + text_room, hi[1]]) {
-                ui.set_item_tooltip(controls::tooltip(&r.used_by.join("\n")));
+                ui.set_item_tooltip(controls::tooltip(&r.used_by.join(", ")));
             }
         }
         if hot {
