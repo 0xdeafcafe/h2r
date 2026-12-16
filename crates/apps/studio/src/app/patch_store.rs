@@ -361,6 +361,17 @@ impl App {
         note: ::workspace::journal::Note,
         extra: Vec<::workspace::journal::Row>,
     ) -> Result<Receipt, String> {
+        self.patches_write_recorded(pkg, list, note, extra).map(|(receipt, _)| receipt)
+    }
+
+    /// Write patches and identify the change made by this write, if any.
+    pub(super) fn patches_write_recorded(
+        &mut self,
+        pkg: &str,
+        list: &[Patch],
+        note: ::workspace::journal::Note,
+        extra: Vec<::workspace::journal::Row>,
+    ) -> Result<(Receipt, Option<super::package_journal::ChangeRef>), String> {
         let before = self.patches_read(pkg).unwrap_or_default();
         let (world, tree) = self.patch_world(list);
         let mut guard = self.guard_for(tree);
@@ -375,10 +386,11 @@ impl App {
         self.note_waiting(pkg, &before, list);
         let mut rows = ::workspace::journal::diff_patches(&before, list);
         rows.extend(extra);
-        if let Some(dir) = super::package_journal::dir_of(&data, pkg)? {
-            super::package_journal::record(pkg, &dir, note, rows)?;
-        }
-        Ok(receipt)
+        let change = match super::package_journal::dir_of(&data, pkg)? {
+            Some(dir) => super::package_journal::record(pkg, &dir, note, rows)?,
+            None => None,
+        };
+        Ok((receipt, change.as_ref().map(|c| super::package_journal::ChangeRef::new(pkg, c))))
     }
 
     /// The build receipt of package `pkg`'s patches as they are on disk:
