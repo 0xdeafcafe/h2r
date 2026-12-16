@@ -157,12 +157,13 @@ fn imports_menu_panel_and_page_key_open_the_page() {
     let (mut app, mut api) = ready(&t);
     call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "imports"}));
     assert_eq!(app.front_page(), Page::Link(LinkPage::Imports));
-    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "tags"}));
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "games"}));
     assert!(!app.imports_visible());
     call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel": "imports"}));
     assert_eq!(app.front_page(), Page::Link(LinkPage::Imports));
     assert_eq!(app.frame.drawer, None);
-    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "tags"}));
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "home"}));
+    assert!(!app.imports_visible());
     let opened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "imports"}));
     assert_eq!(opened["frame"]["front"], "imports", "{opened}");
 }

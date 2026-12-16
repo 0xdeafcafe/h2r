@@ -444,13 +444,25 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     let mut app = app(&t);
     let mut api = Api::new();
     let all = call(&mut api, &mut app, m::SHELL_MENUS, json!({}));
-    let ids: Vec<&str> = all["items"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
-    for id in ["new-map", "open-source", "snap-grid", "skulls", "account", "codex", "lightmaps"] {
-        assert!(ids.contains(&id), "{id} in {ids:?}");
+    let rows = all["items"].as_array().unwrap();
+    let item = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap_or_else(|| panic!("missing {id}"));
+    for (menu, ids) in [
+        ("File", &["open-source", "codex", "games", "imports"][..]),
+        ("Maps", &["new-map", "lightmaps"][..]),
+        ("Modes", &["skulls", "playlists"][..]),
+        ("Assets", &["tags"][..]),
+        ("View", &["snap-grid"][..]),
+        ("Account", &["account"][..]),
+    ] {
+        for &id in ids {
+            assert_eq!(item(id)["menu"], menu, "{id}");
+        }
     }
-    // Playlists are a Live admin's, under the Live menu: no File or Content row.
-    for id in ["playlists", "new-playlist", "default-playlist", "open-playlist"] {
-        assert!(!ids.contains(&id), "{id} in {ids:?}");
+    // The catalogue includes the admin-only Modes row, disabled when signed out.
+    assert_eq!(item("playlists")["enabled"], false);
+    assert_eq!(item("playlists")["why"], "Sign in to Live as an admin first");
+    for id in ["new-playlist", "default-playlist", "open-playlist"] {
+        assert!(rows.iter().all(|r| r["id"] != id), "unexpected {id}");
     }
     let file = call(&mut api, &mut app, m::SHELL_MENUS, json!({"menu": "file"}));
     let file = file["items"].as_array().unwrap();
@@ -461,7 +473,7 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     assert_eq!(e.code, code::INVALID_PARAMS);
     assert!(e.message.contains("open-source") && e.message.contains("account"), "{}", e.message);
     // The label in any case names the item; Account answers the Live status.
-    let acct = call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "Account"}));
+    let acct = call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "LIVE ACCOUNT"}));
     assert!(acct["result"].is_object(), "{acct}");
     // A window item needs the window.
     let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "New scenario..."})).unwrap_err();
@@ -1010,11 +1022,11 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     app.live_account = crate::app::live_account::tests::admin();
     let mut api = Api::new();
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
-    let pages = [
-        "session", "rendering", "objects", "devices", "imports", "pose", "extract", "vr", "ui", "hud", "strings", "fonts", "films", "tags",
-        "playlists", "rules", "skulls", "campaigns", "game-content",
+    let links = [
+        "home", "games", "session", "rendering", "objects", "devices", "imports", "pose", "extract", "vr", "strings", "fonts", "films",
     ];
-    for page in pages {
+    let documents = ["ui", "hud", "playlists", "rules", "skulls", "campaigns", "game-content"];
+    for page in links.into_iter().chain(documents) {
         for _ in 0..2 {
             let opened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": page}));
             assert_eq!(opened["page"], page, "{opened}");
@@ -1024,17 +1036,17 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
         assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null), first, "{page}: a pure read");
         let strip = first["frame"]["strip"].as_array().unwrap();
         assert_eq!(strip.iter().filter(|p| p["key"] == page).count(), 1, "{page}: one of it, {strip:?}");
-        // The Tags home is the dock; no other page draws in the dock's Bench.
-        assert!(page == "tags" || first["frame"]["body"] != "dock", "{page}: {first}");
+        assert_ne!(first["frame"]["body"], "dock", "{page}: {first}");
+        assert!(strip.iter().all(|p| p["key"] != "tags"), "Tags belongs to the sidebar");
         call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     }
 
-    for page in ["session", "rendering", "objects", "devices", "imports", "pose", "extract", "vr", "strings", "fonts", "films"] {
+    for page in links {
         call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": page}));
         let closed = call(&mut api, &mut app, m::SHELL_CLOSE, json!({"page": page}));
         assert_eq!((closed["closed"].clone(), closed["page"].clone()), (json!(true), json!("world")), "{closed}");
     }
-    for page in ["ui", "hud", "playlists", "rules", "skulls", "campaigns", "game-content"] {
+    for page in documents {
         call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": page}));
         let closed = call(&mut api, &mut app, m::SHELL_CLOSE, json!({"tab": page}));
         assert_eq!(closed["closed"], true, "{closed}");
