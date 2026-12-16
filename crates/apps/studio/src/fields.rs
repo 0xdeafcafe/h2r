@@ -3658,8 +3658,14 @@ group weap 0x10
             app.go(Dest::Key(key(&app, kit))).unwrap();
             h.step(&mut app, &Step::Wait(3)).unwrap();
             assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
-            app.go(Dest::Key(key(&app, weap))).unwrap();
-            h.step(&mut app, &Step::Wait(3)).unwrap();
+            // Return to the open document. A map-less asset key opens
+            // the kind editor and can leave the last form's rows cached.
+            app.go(Dest::Doc(crate::app::Doc::Tag(weap))).unwrap();
+            app.show_tag_tab(weap, "data", None).unwrap();
+            h.step(&mut app, &Step::Wait(4)).unwrap();
+            assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(weap)));
+            assert!(app.tag_tab_shown(weap).is_some_and(|t| t.tab == "data"));
+            rect(&h, "Speed##label");
             assert_eq!(speed(&app), 4.0);
             let row = h.studio.tags.panel.drawn.iter().find(|d| d.path == "speed").expect("the form is drawn again");
             assert!(row.edited, "marked edited after the trip");
