@@ -1,5 +1,6 @@
 import {
   defaults,
+  styleForSeed,
   activeMaps,
   parts,
   maps,
@@ -13,6 +14,7 @@ import {
   recipe,
   restore,
 } from './layout.mjs'
+import { compatible, role, canFollow } from './assembly.mjs'
 import { families, familyOf } from './families.mjs'
 import { openings, compare } from './openings.mjs'
 import { doorDialog } from './doors.mjs'
@@ -57,14 +59,13 @@ const glyphs = {
     [15, 15],
     [15, 4],
     [32, 4],
-    [30, 15],
   ],
   hub: [
-    [18, 10],
-    [4, 10],
-    [18, 3],
-    [32, 10],
-    [18, 17],
+    [7, 15],
+    [7, 4],
+    [29, 4],
+    [29, 15],
+    [17, 15],
   ],
 }
 for (const b of $('styles').children) {
@@ -73,7 +74,7 @@ for (const b of $('styles').children) {
   b.insertAdjacentHTML(
     'afterbegin',
     '<svg viewBox="0 0 36 20" fill="currentColor"><path stroke="currentColor" stroke-width="1.5" fill="none" d="' +
-      { spine: 'M3 10H33', branch: 'M3 15H30M15 15V4H32', hub: 'M4 10H32M18 3V17' }[what] +
+      { spine: 'M3 10H33', branch: 'M3 15H15V4H32', hub: 'M7 15V4H29V15H17' }[what] +
       '"/>' +
       points
         .map(([x, y]) => '<rect x="' + (x - 2) + '" y="' + (y - 2) + '" width="4" height="4" rx=".7"/>')
@@ -142,14 +143,16 @@ function notice(s) {
 }
 function update() {
   $('seed').value = draft.seed
-  html('family', (families[familyOf(draft.pool)]?.[0] ?? 'Mixed styles') + svg('more'))
-  for (const key of ['count', 'gap']) {
-    const el = $(key)
-    el.value = draft[key]
-    el.style.setProperty('--pct', ((el.value - el.min) / (el.max - el.min)) * 100 + '%')
-  }
+  html(
+    'family',
+    (draft.autoStyle
+      ? 'Auto · ' + (families[familyOf(draft.pool)]?.[0] ?? 'Choose style')
+      : (families[familyOf(draft.pool)]?.[0] ?? 'Mixed styles')) + svg('more'),
+  )
+  const el = $('count')
+  el.value = draft.count
+  el.style.setProperty('--pct', ((el.value - el.min) / (el.max - el.min)) * 100 + '%')
   $('num').textContent = pad(draft.count)
-  $('length').textContent = draft.gap.toFixed(1) + ' wu'
   for (const b of $('styles').children) {
     const on = draft.style === b.dataset.style
     b.classList.toggle('active', on)
@@ -159,9 +162,15 @@ function update() {
     const m = maps[draft[id]]
     html(id, (m ? badge(m[0]) + m[1] : 'Any enabled map') + svg('more'))
   }
-  const n = draft.pool.reduce((n, k) => n + counts[k], 0)
+  const n = draft.fitted
+    ? compatible(eligible.filter((p) => draft.pool.includes(p.map))).length
+    : draft.pool.reduce((n, k) => n + counts[k], 0)
   $('coverage').textContent =
-    draft.pool.length + ' map' + (draft.pool.length === 1 ? '' : 's') + ' enabled · ' + n + ' sections'
+    draft.pool.length +
+    ' map' +
+    (draft.pool.length === 1 ? '' : 's') +
+    ' enabled · ' +
+    (draft.fitted ? (n ? n + ' matched' : 'Inspection only') : n + ' sections')
 }
 async function draw() {
   const target = layout
@@ -186,28 +195,59 @@ function paint() {
   const close = layout.links.filter(
     (e) => compare(layout, e, profiles).reason === 'Close outlines',
   ).length
-  $('doors').textContent = 'Door shapes · ' + close + '/' + layout.links.length
-  $('doors').title = 'Compare rim outlines in the current placements'
+  const decks = layout.links.filter((e) => e.surface).length
+  $('doors').hidden = !layout.links.length
+  $('doors').textContent = decks
+    ? 'Deck joins · ' + decks
+    : 'Door shapes · ' + close + '/' + layout.links.length
+  $('doors').title = decks
+    ? 'Inspect the walking edges'
+    : 'Compare rim outlines in the current placements'
   const n = layout.room.length,
     games = new Set(layout.room.map((n) => game(n.part)))
   document.querySelector('h1').textContent = layout.checked ? 'Next layout' : 'Layout'
-  $('mode').textContent = layout.checked ? 'Studio replay' : 'Generated layout'
+  $('mode').textContent = layout.checked
+    ? 'Studio replay'
+    : layout.fitted
+      ? n === 1
+        ? 'Single section'
+        : n < current.count
+          ? n + ' of ' + current.count + ' sections fit'
+          : decks
+            ? n === 2
+              ? 'Partial deck'
+              : 'Deck crossing'
+            : 'Fitted layout'
+      : 'Saved proposal'
+  $('legend').textContent = layout.fitted
+    ? n === 1
+      ? 'No matching pair for these sources'
+      : Array.from(new Set(layout.room.map((n) => title(n.part)))).join('  ·  ')
+    : ''
   $('name').textContent = layout.checked ? verified[current.example].title : 'Seed ' + current.seed
   const bound = layout.room.filter((n) => linked.has(n.part.key)).length
   $('summary').textContent =
     n +
-    ' sections · ' +
+    (n === 1 ? ' section · ' : ' sections · ') +
     layout.links.length +
-    ' joins' +
+    (layout.links.length === 1 ? ' join' : ' joins') +
     (innerWidth > 970 ? ' · ' + games.size + ' game' + (games.size === 1 ? '' : 's') : '')
-  if (!bound) $('doors').textContent = 'Door shapes'
+  if (!bound && !decks) $('doors').textContent = 'Door shapes'
   $('cut').disabled = bound === 0
   $('link').textContent = bound === n ? 'Mesh sources' : 'Link meshes'
   $('warning').className = layout.checked ? 'ok' : ''
   html(
     'warning',
     svg(layout.checked ? 'check' : 'info') +
-      (layout.checked ? 'Seams sampled' : 'Proposed joins') +
+      (layout.checked
+        ? 'Seams sampled'
+        : layout.fitted
+          ? n === 1
+            ? 'Inspection only'
+            : decks
+              ? 'Deck preview'
+              : 'Fitted rims · Untested'
+          : 'Proposed joins') +
       ' · ' +
       (bound === n
         ? 'Studio faces · Untextured'
@@ -228,7 +268,7 @@ function paint() {
       '</strong><small>H' +
       game(p) +
       ' · ' +
-      (i === 0 ? 'Approach' : i === 1 ? 'Interior' : 'Cluster ' + code(p)) +
+      (role(p) ?? 'Cluster ' + code(p)) +
       '</small>'
     tile.prepend(viewer.thumbnail(i))
     tile.title = 'Inspect ' + title(p) + ' · ' + p.target
@@ -258,6 +298,13 @@ function show(config, push = true) {
   }
   return true
 }
+function nextSeed() {
+  let seed = fresh()
+  if (draft.autoStyle)
+    for (let i = 0; i < 16 && familyOf(styleForSeed(seed)) === familyOf(current.pool); i++)
+      seed = fresh()
+  return seed
+}
 function run(force = false) {
   if (!/^\d{1,10}$/.test($('seed').value) || Number($('seed').value) > 4294967295) {
     notice('Enter a seed between 0 and 4294967295.')
@@ -266,15 +313,18 @@ function run(force = false) {
   const changed =
     draft.seed !== current.seed ||
     ['count', 'style', 'gap', 'exterior', 'interior', 'pool'].some((k) => draft[k] !== current[k])
-  const seed = !force && !changed && current.example == null ? fresh() : draft.seed
+  const rolling = !force && !changed && current.example == null
+  const seed = rolling ? nextSeed() : draft.seed
+  if (draft.autoStyle) draft.pool = styleForSeed(seed)
   const picks =
+    current.fitted &&
     seed === current.seed &&
     draft.pool === current.pool &&
     draft.exterior === current.exterior &&
     draft.interior === current.interior
       ? draft.picks?.slice(0, draft.count)
       : undefined
-  show({ ...draft, example: null, seed, picks })
+  show({ ...draft, fitted: true, example: null, seed, picks })
 }
 function inspect(i) {
   selected = i
@@ -293,7 +343,7 @@ function inspect(i) {
     ['Cluster', code(p)],
     ['Source faces', p.ranges.reduce((count, [lo, hi]) => count + hi - lo + 1, 0)],
     ['Material slots', p.slots],
-    ['Joins at measured cuts', caps + ' / ' + n],
+    role(p) ? ['Crossing', role(p)] : ['Joins at measured cuts', caps + ' / ' + n],
   ]
   html(
     'details',
@@ -311,11 +361,13 @@ function inspect(i) {
         .join('') +
       '<p>' +
       (linked.has(p.key)
-        ? 'Linked Studio faces, shaded by material slot.'
+        ? role(p)
+          ? 'The route runs over the top. The solid below it is not a doorway.'
+          : 'Linked Studio faces, shaded by material slot.'
         : 'Bounds only. Link your Studio geometry file to see the selected faces.') +
       '</p><button id="isolate">Isolate section</button>' +
       (layout.checked ? '' : '<button id="swap">Swap section</button>') +
-      '<button id="useMap">Use as approach</button>',
+      '<button id="useMap">Start with this map</button>',
   )
   if (!layout.checked) button('swap', () => swap(i))
   button('dismiss', () => inspect(-1))
@@ -325,7 +377,9 @@ function inspect(i) {
     $('isolate').textContent = solo ? 'Show assembly' : 'Isolate section'
   })
   button('useMap', () => {
+    draft.autoStyle = false
     draft.exterior = p.map
+    draft.interior = ''
     if (!draft.pool.includes(p.map)) {
       draft.pool = families[familyOf([p.map])][1]
       draft.interior = ''
@@ -344,7 +398,29 @@ function hide() {
 }
 button('close', hide)
 function swap(index) {
-  const options = eligible.filter((p) => current.pool.includes(p.map))
+  const options = eligible.filter(
+    (p) =>
+      p !== layout.room[index].part &&
+      current.pool.includes(p.map) &&
+      (!layout.fitted || layout.room.length === 1 || canSwap(p)),
+  )
+  function canSwap(p) {
+    const picks = layout.room.map((n) => n.part.key)
+    picks[index] = p.key
+    const cfg = { ...current, count: picks.length, exterior: '', interior: '', picks }
+    try {
+      return generate(cfg).room.length === picks.length
+    } catch {
+      return false
+    }
+  }
+  if (!options.length) {
+    modal(
+      'Swap section ' + pad(index + 1),
+      '<p>No other section fits here while keeping the other pieces. Try a different source or a shorter layout.</p>',
+    )
+    return
+  }
   modal(
     'Swap section ' + pad(index + 1),
     '<p>Keep the other sections and recalculate their joins. A new seed resets section choices.</p><input type="search" id="search" placeholder="Search by map or cluster" aria-label="Search by map or cluster"><div id="choices"></div>',
@@ -386,7 +462,7 @@ function swap(index) {
     if (!key) return
     const picks = layout.room.map((n) => n.part.key)
     picks[index] = key
-    const config = { ...current, picks }
+    const config = { ...current, picks, autoStyle: false }
     if (index < 2) config[index ? 'interior' : 'exterior'] = options.find((p) => p.key === key).map
     hide()
     if (show(config))
@@ -398,11 +474,15 @@ function swap(index) {
 }
 button('doors', () => doorDialog(layout, profiles, modal))
 button('family', () => {
-  const which = familyOf(draft.pool)
-  const opts = [...Object.entries(families), ['mixed', ['Mixed styles', activeMaps]]]
+  const which = draft.autoStyle ? 'auto' : familyOf(draft.pool)
+  const opts = [
+    ['auto', ['Auto', activeMaps]],
+    ...Object.entries(families),
+    ['mixed', ['Mixed styles', activeMaps]],
+  ]
   modal(
     'Building style',
-    '<p>Each base uses one style unless you choose Mixed styles. Manage narrows the maps within a style.</p><div id="choices">' +
+    '<p>Auto chooses one building style per seed. Pick a style to keep it between layouts.</p><div id="choices">' +
       opts
         .map(
           ([key, [name, pool]]) =>
@@ -412,8 +492,13 @@ button('family', () => {
             key +
             '"><strong>' +
             name +
+            (compatible(eligible.filter((p) => pool.includes(p.map))).length ? '' : ' · Inspect only') +
             '</strong><small>' +
-            (key === 'mixed' ? 'All games and materials' : pool.map((m) => maps[m][1]).join(' · ')) +
+            (key === 'auto'
+              ? 'Shuffle styles with matching sections'
+              : key === 'mixed'
+                ? 'All games and materials'
+                : pool.map((m) => maps[m][1]).join(' · ')) +
             '</small></button>',
         )
         .join('') +
@@ -422,17 +507,29 @@ button('family', () => {
   $('choices').onclick = (e) => {
     const key = e.target.closest('button')?.dataset.family
     if (!key) return
-    const pool = families[key]?.[1] ?? activeMaps
+    const pool = key === 'auto' ? styleForSeed(draft.seed) : (families[key]?.[1] ?? activeMaps)
     hide()
-    show({ ...draft, fitDoors: true, example: null, pool, exterior: '', interior: '', picks: undefined })
+    show({
+      ...draft,
+      autoStyle: key === 'auto',
+      fitted: true,
+      fitDoors: true,
+      example: null,
+      pool,
+      exterior: '',
+      interior: '',
+      picks: undefined,
+    })
   }
 })
 function picker(id) {
-  const availableMaps = families[familyOf(draft.pool)]?.[1] ?? activeMaps
+  const availableMaps = draft.autoStyle
+    ? activeMaps
+    : (families[familyOf(draft.pool)]?.[1] ?? activeMaps)
   const many = id === 'pool',
     enabled = new Set(draft.pool)
   modal(
-    many ? 'Enabled sources' : id === 'exterior' ? 'Exterior approach' : 'Interior',
+    many ? 'Enabled sources' : id === 'exterior' ? 'First section' : 'Second section',
     '<input type="search" id="search" placeholder="Search maps" aria-label="Search maps">' +
       (many
         ? '<div class="group"><button data-set="all">All</button>' +
@@ -454,19 +551,30 @@ function picker(id) {
       out += '<h3>Halo ' + g + '</h3>'
       for (const m of ids) {
         const on = many ? enabled.has(m) : draft[id] === m
+        const pool = eligible.filter((p) =>
+          draft.autoStyle && !many
+            ? families[familyOf([m])][1].includes(p.map)
+            : enabled.has(p.map) || p.map === m,
+        )
+        const matches = canFollow(pool, id === 'interior' ? draft.exterior : '', m)
+        const disabled = id === 'interior' && !matches
         out +=
           '<button class="option ' +
           (on ? 'on' : '') +
           '" data-map="' +
           m +
-          '" aria-pressed="' +
+          (disabled ? '" disabled aria-pressed="' : '" aria-pressed="') +
           on +
           '">' +
           badge(g) +
           maps[m][1] +
           '<small>' +
-          counts[m] +
-          ' available</small>' +
+          (matches
+            ? compatible(pool).filter((p) => p.map === m).length + ' matched'
+            : disabled
+              ? 'No matching opening'
+              : 'Inspect only') +
+          '</small>' +
           (on ? svg('check') : '') +
           '</button>'
       }
@@ -487,8 +595,13 @@ function picker(id) {
       redraw()
       return
     }
+    if (draft.autoStyle) {
+      draft.autoStyle = false
+      draft.pool = families[familyOf([m])][1]
+    }
     draft[id] = m
-    if (!enabled.has(m)) draft.pool = [...draft.pool, m]
+    if (id === 'exterior') draft.interior = ''
+    if (!draft.pool.includes(m)) draft.pool = [...draft.pool, m]
     hide()
     update()
     run(true)
@@ -502,6 +615,7 @@ function picker(id) {
         redraw()
       }
     button('apply', () => {
+      draft.autoStyle = false
       draft.pool = availableMaps.filter((m) => enabled.has(m))
       for (const k of ['exterior', 'interior']) if (!enabled.has(draft[k])) draft[k] = ''
       hide()
@@ -550,7 +664,7 @@ button('samples', () => {
 })
 button('generate', () => run())
 button('dice', () => {
-  draft.seed = fresh()
+  draft.seed = nextSeed()
   update()
   run(true)
 })
@@ -564,13 +678,11 @@ $('seed').oninput = (e) => {
 $('seed').onkeydown = (e) => {
   if (e.key === 'Enter') run(true)
 }
-for (const k of ['count', 'gap']) {
-  $(k).oninput = (e) => {
-    draft[k] = Number(e.target.value)
-    update()
-  }
-  $(k).onchange = () => run(true)
+$('count').oninput = (e) => {
+  draft.count = Number(e.target.value)
+  update()
 }
+$('count').onchange = () => run(true)
 for (const b of $('styles').children)
   b.onclick = () => {
     draft.style = b.dataset.style

@@ -76,11 +76,12 @@ export function measure({ line, width, height, depth, bottom }) {
 // Compare both rims in a shared plane perpendicular to the passage. Correct
 // alignment includes height and offset. Never independently rescale the rims.
 export function compare(layout, link, profiles) {
+  if (link.surface) return { reason: 'Deck connection', surface: link.surface }
   const a = layout.room[link.a],
     b = layout.room[link.b]
   const angle = layout.checked
     ? a.yaw + Math.atan2(-a.part.anchors[link.capA].n[1], -a.part.anchors[link.capA].n[0])
-    : a.yaw + (link.i * Math.PI) / 2
+    : (link.angle ?? a.yaw + (link.i * Math.PI) / 2)
   function project(node, k, origin) {
     const cut = profiles.get(node.part.key)?.[k]
     if (!cut) return null
@@ -109,7 +110,7 @@ export function compare(layout, link, profiles) {
         : 'Close outlines'
   return { left, right, error, reason }
 }
-function distance(from, to) {
+export function distance(from, to) {
   let max = 0
   for (const [x, y] of from) {
     let min = Infinity,

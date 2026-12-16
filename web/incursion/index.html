@@ -14,15 +14,14 @@
  <div class="heading"><h1>Layout</h1><button class="bare" id="reset">Reset</button></div>
  <label for="seed">Seed</label>
  <div class="field"><input id="seed" inputmode="numeric" autocomplete="off" maxlength="10" aria-label="Seed"><button id="dice" class="bare" aria-label="Random seed" title="Random seed"></button></div>
- <div class="row"><label for="count">Sections</label><output id="num"></output></div><input id="count" type="range" min="2" max="12">
- <label>Route shape</label>
- <div id="styles" class="segments"><button data-style="spine">Spine</button><button data-style="branch">Branch</button><button data-style="hub">Hub</button></div>
- <div class="row"><label for="gap">Connector length</label><output id="length"></output></div><input id="gap" type="range" min=".1" max="6" step=".1">
+ <div class="row"><label for="count">Maximum sections</label><output id="num"></output></div><input id="count" type="range" min="2" max="12">
+ <label>Preferred route</label>
+ <div id="styles" class="segments"><button data-style="spine">Direct</button><button data-style="branch">Winding</button><button data-style="hub">Compact</button></div>
  <hr>
  <div class="heading"><h2>Sources</h2><button class="bare" id="pool">Manage</button></div>
  <div class="family"><label for="family">Building style</label><button class="select" id="family"></button></div>
- <label for="exterior">Exterior approach</label><button class="select" id="exterior"></button>
- <label for="interior">Interior</label><button class="select" id="interior"></button>
+ <label for="exterior">First section</label><button class="select" id="exterior"></button>
+ <label for="interior">Second section</label><button class="select" id="interior"></button>
  <div class="pool" id="coverage"></div>
  </div>
  <footer><button class="generate" id="generate">Generate layout</button></footer>
@@ -33,10 +32,10 @@
   <div id="markers"></div>
   <div class="upper"><div><div class="kicker" id="mode"></div><h2 id="name"></h2></div>
    <div class="tools"><div class="segments" id="views"><button data-view="orbit" class="active">3D</button><button data-view="plan">Plan</button></div>
-    <button id="cut" aria-label="Show room interiors" aria-pressed="true" title="Toggle cutaway view">Cutaway</button><button id="frame" title="Fit to view" aria-label="Fit to view"></button><button id="tags" title="Toggle labels" aria-label="Toggle labels" aria-pressed="true"></button><button id="png" title="Save image" aria-label="Save image"></button>
+    <button id="cut" aria-label="Cut away upper walls and ceilings" aria-pressed="true" title="Toggle cutaway view">Cutaway</button><button id="frame" title="Fit to view" aria-label="Fit to view"></button><button id="tags" title="Toggle labels" aria-label="Toggle labels" aria-pressed="false"></button><button id="png" title="Save image" aria-label="Save image"></button>
    </div>
   </div>
-  <div class="legend"><span>Halo 1</span><span>Halo 2</span><span>Halo 3</span></div>
+  <div class="legend" id="legend"><span>Halo 1</span><span>Halo 2</span><span>Halo 3</span></div>
   <div id="warning"></div>
   <div class="history"><button id="back" title="Previous layout" aria-label="Previous layout"></button><button id="next" title="Next layout" aria-label="Next layout"></button></div>
   <div id="details" hidden></div>

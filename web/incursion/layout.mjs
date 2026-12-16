@@ -1,3 +1,4 @@
+import { assemble, compatible } from './assembly.mjs'
 import catalogue from './catalogue.json' with { type: 'json' }
 import measurements from './door-measures.json' with { type: 'json' }
 import { families } from './families.mjs'
@@ -16,13 +17,21 @@ export const pickable = (p) =>
   p.dims[2] < 14 &&
   p.faces >= 16
 export const activeMaps = Object.keys(maps).filter((m) => parts.some((p) => p.map === m && pickable(p)))
+const stylePools = Object.values(families)
+  .map(([, pool]) => pool)
+  .filter((pool) => compatible(parts.filter((p) => pickable(p) && pool.includes(p.map))).length)
+export function styleForSeed(seed) {
+  return stylePools[Math.floor(random(seed)() * stylePools.length)]
+}
 export const defaults = {
-  seed: 1493,
-  count: 5,
+  seed: 14,
+  autoStyle: true,
+  fitted: true,
+  count: 4,
   style: 'branch',
-  exterior: 'a30',
-  interior: 'dangercanyon',
-  pool: families.classic[1],
+  exterior: '',
+  interior: '',
+  pool: styleForSeed(14),
   gap: 0.7,
   fitDoors: true,
 }
@@ -124,6 +133,7 @@ function join(a, i, b, j, room, links, boxes, gap) {
 export function generate(opts) {
   const rng = random(opts.seed),
     candidates = parts.filter((p) => opts.pool.includes(p.map) && pickable(p))
+  if (opts.fitted) return assemble(opts, candidates, rng)
   if (!candidates.length) throw Error('Choose a source with usable dimensions.')
   const room = [],
     links = [],
@@ -250,8 +260,20 @@ export function recipe(config, layout) {
 }
 export function restore(record) {
   if (record?.format !== 'incursion.facility/1') throw Error('Choose an Incursion facility JSON file.')
-  const { seed, count, style, exterior, interior, pool, gap, example, picks, fitDoors } =
-    record.config || {}
+  const {
+    seed,
+    count,
+    style,
+    exterior,
+    interior,
+    pool,
+    gap,
+    example,
+    picks,
+    fitDoors,
+    fitted,
+    autoStyle,
+  } = record.config || {}
   if (
     !Number.isInteger(seed) ||
     seed < 0 ||
@@ -266,6 +288,8 @@ export function restore(record) {
     ![exterior, interior].every((m) => m === '' || pool.includes(m)) ||
     !Number.isFinite(gap) ||
     gap < 0.1 ||
+    (autoStyle != null && typeof autoStyle !== 'boolean') ||
+    (fitted != null && typeof fitted !== 'boolean') ||
     (fitDoors != null && typeof fitDoors !== 'boolean') ||
     gap > 6 ||
     (example != null && (!Number.isInteger(example) || !verified[example]))
@@ -280,6 +304,8 @@ export function restore(record) {
     pool: [...new Set(pool)],
     gap,
     fitDoors: fitDoors === true,
+    fitted: fitted === true,
+    autoStyle: autoStyle === true,
     example: example ?? null,
   }
   if (picks != null) {

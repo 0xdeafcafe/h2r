@@ -3,6 +3,29 @@ import { title } from './layout.mjs'
 const number = (i) => String(i + 1).padStart(2, '0')
 const metres = (x) => (x * 3.048).toFixed(2)
 export function doorDialog(layout, profiles, modal) {
+  if (layout.links.every((e) => e.surface)) {
+    modal(
+      'Deck connections',
+      '<p>Each ramp meets the top of a span. These are exposed walking edges. Collision and navigation have not been tested.</p>' +
+        layout.links
+          .map(
+            (e) =>
+              '<p>' +
+              number(e.a) +
+              ' ' +
+              e.surface[0] +
+              ' ↔ ' +
+              number(e.b) +
+              ' ' +
+              e.surface[1] +
+              ' · ' +
+              metres(e.width) +
+              ' m wide</p>',
+          )
+          .join(''),
+    )
+    return
+  }
   const checks = layout.links.map((e) => compare(layout, e, profiles))
   const passed = checks.filter((c) => c.reason === 'Close outlines').length
   modal(

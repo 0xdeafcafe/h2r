@@ -15,7 +15,8 @@ Open the file and use **Link meshes** to select your Studio `geometry.read`
 JSON documents. A box outline means no matching source is loaded. Each solid
 surface comes from a selected source face. The viewer tints material slots
 by game because these documents lack texture coordinates, images and baked
-lighting. **Cutaway** culls back faces so you can look into enclosed rooms.
+lighting. **Cutaway** slices level rooms above their thresholds and hides back faces
+on multi-level layouts. Switch it off to see both sides of the source faces.
 
 For automatic linking, point the local reader at your own document directory.
 
@@ -31,12 +32,18 @@ contain no source meshes or textures.
 
 ## Try a combination
 
-- Seed 1493 starts with Halo and Danger Canyon. **Building style** groups maps by architecture and materials. The default classic metal group includes Assault on the Control Room. Choose **Mixed styles** for cross-game combinations. The exterior
-  and interior controls choose the first two source maps. These roles express
-  design intent. A cut from an outdoor map may itself be indoors.
-- Change the source pool, route shape, section count or connector length.
-  One world unit is 3.048 m. Press Enter to apply a seed. **Generate layout**
-  rolls a new seed when the controls match the current proposal.
+- **Auto** chooses one compatible building style per seed. **Generate layout**
+  switches styles when the settings are unchanged. Pick a specific style to
+  keep it across seeds. **Manage** narrows the source pool. **Mixed styles**
+  allows cross-game candidates where their openings match.
+- Set a maximum section count and choose a route preference. **Direct** favors
+  end-to-end distance, **Winding** favors turns and **Compact** favors a small
+  footprint. The first and second section settings constrain the source maps.
+  The second picker disables maps with no compatible opening. Press Enter to
+  apply a seed.
+- The lab shows a shorter assembly when it cannot fit the requested count.
+  A pool with no compatible pair offers single-section inspection. Some pools
+  have only one arrangement, even across many seeds.
 - Click a numbered section to isolate it or swap it while keeping the other
   pieces. Placement and joins are recomputed. Changing the seed or source
   filters releases the choices. The history arrows revisit earlier layouts.
@@ -57,11 +64,26 @@ placement across 18 maps.
 | Halo 2 | Relic, Lockout, Sanctuary, Colossus, Coagulation, Delta Halo |
 | Halo 3 | Valhalla, Cold Storage, Construct, Guardian, Sandtrap |
 
-The generator places disjoint horizontal bounds. New proposals rank candidate
-cuts by width, height, area fraction and flatness and align their thresholds.
-The measures in `door-measures.json` come from boundary cycles of each selected
-face set matched to Studio's cap centers and corner counts. Earlier recipes
-without `fitDoors` retain the original center alignment.
+The fitted layout search in `assembly.mjs` aligns opposing entrance planes,
+lateral centers and thresholds with no connector gap. It rejects overlapping
+oriented footprints between non-neighbors. Through sections can repeat.
+Search is bounded and may miss a longer arrangement. The topology is a tree.
+
+`fit-index.mjs` measures boundary cycles in the Studio selections and matches
+them to cap centers and corner counts. It excludes floor openings facing up,
+checks for a supporting plane, samples nine clearance points and checks six
+floor positions on each approach. Opposed profiles must match within 0.02
+world units (about 6 cm) by bidirectional vertex-to-edge distance. Rebuild
+`fits.json` from the full local document collection with
+
+```sh
+node incursion/fit-index.mjs /path/to/studio-documents
+```
+
+Infinity ramps and bridges use measured walking edges in `assembly.mjs`
+instead of vertical doorways. **Deck joins** reports these separately.
+Deck placement is approximate. Edge alignment does not verify a traversable
+route across a section.
 
 **Door shapes** overlays the linked boundaries in a common plane at one scale.
 The count covers close outline pairs in this placement. The diagnostic requires
@@ -70,10 +92,9 @@ world units of their plane and a maximum bidirectional vertex-to-edge distance
 of 0.05 world units (about 15 cm). This approximation can miss obstructions
 between samples. Missing geometry cannot pass the comparison.
 
-The route grows one piece per connection, so it cannot close a loop.
-A requested route shape is a preference. Amber guides show proposals. A null cap in a recipe
-means that end needs an opening. Even an aligned pair of centers can have
-different cross sections, floor heights or obstructions.
+Saved proposals without `fitted` retain their original spacing and amber
+guides. Those with `fitDoors` use the measurements in `door-measures.json`.
+A null cap on a legacy proposal marks an end without an existing opening.
 
 **Studio checks** replays the measured placements of 12 same-BSP assemblies
 that passed Studio's isolated collision crossing sample. Seven use repeated

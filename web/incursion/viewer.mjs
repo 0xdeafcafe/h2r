@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { outline, connector, linkedGeometry, xyz, tones } from './architecture.mjs'
+import { contactShading } from './contact.mjs'
 import { game } from './layout.mjs'
 const $ = (id) => document.getElementById(id)
 const dispose = (object) =>
@@ -15,6 +16,8 @@ export function makeViewer(inspect) {
     camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.01, 1500)
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio))
+  renderer.localClippingEnabled = true
+  const contact = contactShading(renderer, camera)
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   host.append(renderer.domElement)
@@ -47,7 +50,7 @@ export function makeViewer(inspect) {
     view = 'orbit',
     selection = -1,
     solo = false,
-    labels = true,
+    labels = false,
     pins = [],
     active = [],
     box = new T.Box3()
@@ -55,10 +58,11 @@ export function makeViewer(inspect) {
     H = 1,
     ready = false,
     scheduled = false,
-    orbitDir = new T.Vector3(1, 0.95, 1.23).normalize()
+    orbitDir = new T.Vector3(0.8, 1.48, 1.3).normalize()
   function render() {
     scheduled = false
     if (!ready) return
+    contact.capture(world, side, planes)
     renderer.render(scene, camera)
     const occupied = []
     for (const [i, pin] of pins.entries()) {
@@ -164,15 +168,30 @@ export function makeViewer(inspect) {
     if (changed || solo) frame()
     request()
   }
-  let cutaway = true
+  let cutaway = true,
+    planes = null,
+    side = T.FrontSide
   function setCutaway(on) {
     cutaway = on
+    // Slice level rooms above their thresholds. Keep the full walking
+    // surface of outdoor spans and multi-level arrangements visible.
+    const floors = layout.links.filter((e) => !e.surface).map((e) => e.start[2])
+    const level =
+      on &&
+      layout.fitted &&
+      floors.length &&
+      Math.max(...floors) - Math.min(...floors) < 0.25 &&
+      layout.room.every((n) => n.at[2] - n.part.dims[2] / 2 > Math.min(...floors) - 0.5)
+    planes = level ? [new T.Plane(new T.Vector3(0, -1, 0), Math.max(...floors) + 0.69)] : null
+    side = on && !level ? T.FrontSide : T.DoubleSide
     for (const m of meshes) {
       if (!m.userData.source) continue
-      m.material.side = on ? T.FrontSide : T.DoubleSide
+      m.material.side = side
+      m.material.clippingPlanes = planes
+      m.material.clipShadows = true
       m.material.needsUpdate = true
       m.receiveShadow = false
-      m.children[0].material.opacity = on ? 0.13 : 0.36
+      m.children[0].visible = !on
     }
     request()
   }
@@ -189,6 +208,7 @@ export function makeViewer(inspect) {
         ? linkedGeometry(links.get(node.part.key), node.part)
         : outline(node.part)
       m.userData.source = links.has(node.part.key)
+      if (m.userData.source) contact.shade(m.material)
       m.position.copy(xyz(node.at))
       m.rotation.y = node.yaw
       m.userData.id = i
@@ -207,7 +227,7 @@ export function makeViewer(inspect) {
       $('markers').append(pin)
       pins.push(pin)
     })
-    if (!layout.checked)
+    if (!layout.checked && !layout.fitted)
       for (const e of layout.links) {
         const m = connector(e)
         world.add(m)
@@ -228,6 +248,9 @@ export function makeViewer(inspect) {
   preview.add(sky.clone(), key, fill.clone())
   function thumbnail(index) {
     const obj = meshes[index].clone()
+    obj.material = obj.material.clone()
+    obj.material.clippingPlanes = null
+    if (cutaway && obj.userData.source) obj.material.side = T.FrontSide
     obj.position.set(0, 0, 0)
     obj.rotation.set(0, 0, 0)
     obj.visible = true
@@ -260,6 +283,7 @@ export function makeViewer(inspect) {
     renderer.setScissorTest(false)
     renderer.setViewport(0, 0, W, H)
     preview.remove(obj)
+    obj.material.dispose()
     return canvas
   }
   let down
@@ -273,10 +297,12 @@ export function makeViewer(inspect) {
       camera,
     )
     if (host.inert) return
-    const hit = ray.intersectObjects(
-      meshes.filter((m) => m.visible),
-      false,
-    )[0]
+    const hit = ray
+      .intersectObjects(
+        meshes.filter((m) => m.visible),
+        false,
+      )
+      .find((h) => !planes || !h.object.userData.source || planes[0].distanceToPoint(h.point) >= 0)
     inspect(hit?.object.userData.id ?? -1)
   })
   return {

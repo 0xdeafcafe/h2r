@@ -4,6 +4,7 @@ import {
   activeMaps,
   bounds,
   defaults,
+  styleForSeed,
   generate,
   minus,
   parts,
@@ -30,6 +31,8 @@ test('all surveyed maps have usable selections with unique Studio targets', () =
 test('cross-game example uses a measured cut at both ends of each proposed join', () => {
   const l = generate({
     ...defaults,
+    fitted: false,
+    autoStyle: false,
     seed: 3087,
     fitDoors: false,
     pool: activeMaps.filter((m) => m !== 'b40'),
@@ -58,7 +61,17 @@ test('routes stay connected, separated and reproducible across each source', () 
   for (const id of activeMaps)
     for (const style of ['branch', 'spine', 'hub'])
       for (let seed = 0; seed < 30; seed++) {
-        const cfg = { ...defaults, seed, style, exterior: id, interior: id, pool: [id], count: 12 }
+        const cfg = {
+          ...defaults,
+          fitted: false,
+          autoStyle: false,
+          seed,
+          style,
+          exterior: id,
+          interior: id,
+          pool: [id],
+          count: 12,
+        }
         const l = generate(cfg)
         assert.equal(l.room.length, cfg.count)
         assert.equal(l.links.length, cfg.count - 1)
@@ -88,8 +101,11 @@ test('replays keep measured cap centers together and preserve verification statu
 
 test('section swap retains remaining picks and rejects edits to a saved proposal', () => {
   const picks = generate(defaults).room.map((n) => n.part.key)
-  picks[0] = 'lockout-f2e0115b-3'
-  const cfg = { ...defaults, pool: activeMaps, exterior: 'lockout', picks }
+  const cfg = { ...defaults, autoStyle: false, picks }
+  assert.throws(
+    () => generate({ ...cfg, picks: ['lockout-f2e0115b-3', ...picks.slice(1)] }),
+    /break the fit/,
+  )
   const r = recipe(cfg, generate(cfg))
   assert.deepEqual(
     r.pieces.map((p) => p.key),
@@ -104,7 +120,7 @@ test('section swap retains remaining picks and rejects edits to a saved proposal
 
 import { families, familyOf } from './families.mjs'
 import { openings, compare } from './openings.mjs'
-test('each source belongs to one style and default uses only classic metal', () => {
+test('each source belongs to one style and saved classic proposals retain measured ports', () => {
   assert.deepEqual(
     Object.values(families)
       .flatMap((f) => f[1])
@@ -113,7 +129,16 @@ test('each source belongs to one style and default uses only classic metal', () 
   )
   assert.equal(familyOf(['a30', 'b40', 'dangercanyon']), 'classic')
   assert.equal(familyOf(['a30', 'deltatap']), 'mixed')
-  const l = generate(defaults)
+  const l = generate({
+    ...defaults,
+    autoStyle: false,
+    fitted: false,
+    seed: 1493,
+    pool: families.classic[1],
+    exterior: 'a30',
+    interior: 'dangercanyon',
+    count: 5,
+  })
   assert.equal(familyOf(l.room.map((n) => n.part.map)), 'classic')
   assert.ok(l.room.some((n) => n.part.map === 'b40'))
   for (const e of l.links) {
@@ -163,4 +188,97 @@ test('measure the true rim, ignore shared diagonals and report missing or offset
   layout.room[1].at[2] = 0.3
   assert.equal(compare(layout, link, profiles).reason, 'Different outlines')
   assert.equal(compare(layout, link, new Map()).reason, 'Missing outline')
+})
+
+import { canFollow, compatible, separate, role } from './assembly.mjs'
+import fits from './fits.json' with { type: 'json' }
+test('the opening index is reciprocal and only contains known, supported cuts', () => {
+  const ids = new Map(fits.map((p) => [p.id, p]))
+  assert.equal(ids.size, fits.length)
+  for (const a of fits) {
+    const piece = parts.find((p) => p.key === a.key)
+    assert.ok(piece.anchors[a.cap])
+    assert.ok(piece.anchors.every((c) => c.n[2] <= 0.6))
+    assert.ok(a.mates.length)
+    for (const id of a.mates) {
+      const b = ids.get(id)
+      assert.notEqual(a.key, b.key)
+      assert.ok(b.mates.includes(a.id))
+    }
+  }
+})
+test('every fitted layout joins compatible entrances and separates non-neighbors', () => {
+  for (const pool of [
+    ...activeMaps.map((m) => [m]),
+    ...Object.values(families).map((f) => f[1]),
+    activeMaps,
+  ]) {
+    const choices = compatible(parts.filter((p) => pickable(p) && pool.includes(p.map)))
+    for (const style of ['branch', 'spine', 'hub'])
+      for (const seed of [0, 14, 92]) {
+        const cfg = { ...defaults, autoStyle: false, pool, style, seed, count: seed === 92 ? 12 : 4 }
+        const l = generate(cfg)
+        assert.equal(l.fitted, true)
+        assert.equal(l.checked, false)
+        assert.equal(l.links.length, l.room.length - 1)
+        assert.equal(l.room.length === 1, !choices.length)
+        assert.ok(l.room.length <= cfg.count)
+        for (const [i, n] of l.room.entries()) {
+          assert.equal(n.taken.length, new Set(n.taken).size)
+          for (const [j, m] of l.room.slice(0, i).entries()) {
+            if (!l.links.some((e) => e.a === j && e.b === i)) assert.ok(separate(n, m))
+          }
+        }
+        for (const [i, e] of l.links.entries()) {
+          assert.ok(e.a >= 0 && e.a < e.b && e.b === i + 1)
+          assert.ok(Math.hypot(...minus(e.start, e.end)) < 1e-6)
+          if (e.surface) continue
+          const a = l.room[e.a],
+            b = l.room[e.b]
+          const cut = fits.find((f) => f.key === a.part.key && f.cap === e.capA)
+          assert.ok(cut.mates.includes(b.part.key + '@' + e.capB))
+          assert.ok(Math.hypot(...minus(world(a, cut.pt), e.start)) < 1e-6)
+        }
+        const r = recipe(cfg, l)
+        assert.equal(restore(r).fitted, true)
+      }
+  }
+})
+test('Auto varies the family without mixing styles or selecting inspection-only sources', () => {
+  const seen = new Set()
+  for (let seed = 0; seed < 48; seed++) {
+    const pool = styleForSeed(seed)
+    const l = generate({ ...defaults, pool, seed })
+    assert.ok(l.links.length)
+    assert.equal(familyOf(l.room.map((n) => n.part.map)), familyOf(pool))
+    seen.add(familyOf(pool))
+  }
+  assert.equal(seen.size, 6)
+  assert.equal(generate(defaults).room.length, 4)
+  assert.equal(canFollow(parts.filter(pickable), 'infinity', 'a30'), false)
+  assert.equal(canFollow(parts.filter(pickable), 'infinity', 'infinity'), true)
+})
+test('Infinity joins ramps to the top of each span and stops at complete crossings', () => {
+  for (const count of [3, 4, 5, 7, 12])
+    for (let seed = 0; seed < 6; seed++) {
+      const l = generate({
+        ...defaults,
+        autoStyle: false,
+        pool: ['infinity'],
+        exterior: 'infinity',
+        count,
+        seed,
+      })
+      assert.equal(l.room.length, count < 5 ? 3 : 5)
+      for (const e of l.links) {
+        assert.deepEqual([...e.surface].sort(), ['Bridge deck', 'Ramp'])
+        for (const i of [e.a, e.b]) {
+          const n = l.room[i]
+          if (role(n.part) === 'Bridge deck') {
+            assert.equal(n.taken.length, 2)
+            assert.ok(e.start[2] - n.at[2] > 0.29)
+          }
+        }
+      }
+    }
 })

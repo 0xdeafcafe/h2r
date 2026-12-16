@@ -44,7 +44,9 @@ const server = Bun.serve({
       return new Response(null, { status: 404 })
     const key = u.pathname.slice(prefix.length)
     if (!key)
-      return new Response(html, { headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' } })
+      return new Response(Bun.file(page), {
+        headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' },
+      })
     if (key === 'available') return Response.json([...documents.keys()], { headers })
     const doc = documents.get(key)
     if (!doc) return new Response(null, { status: 404 })
