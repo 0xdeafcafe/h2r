@@ -1253,6 +1253,8 @@ impl Cx<'_, '_> {
         );
         let (mut named, mut unnamed) = row::split(&shown);
         if self.form && self.scope.is_empty() {
+            // Keep definition order within the two runs of each section.
+            named.sort_by_key(|r| matches!(r.field.kind, Kind::Block(_)));
             let own = named.iter().any(|r| r.field.section.is_empty());
             for section in crate::ui::tags::outline::section_order(&layout.fields, !self.st.storage_order) {
                 let here: Vec<_> = named.iter().copied().filter(|r| r.field.section == section).collect();
@@ -2600,10 +2602,7 @@ impl Cx<'_, '_> {
             ui.set_cursor_screen_pos([slot[0], view_min[1] + inset]);
         }
         let text = self.st.filters.entry(key).or_default();
-        ui.set_next_item_width(width);
-        ui.input_text(format!("##filter{:x}", key.1), text)
-            .hint(format!("{} Filter {} by title", icon::SEARCH, r.label))
-            .build();
+        sheet::search(ui, &format!("##filter{:x}", key.1), &format!("Filter {} by title", r.label), text, width);
         if !pinned {
             return None;
         }

@@ -130,7 +130,7 @@ impl Cx<'_, '_> {
             theme::chevron_on(&theme::paint(), [x + DOT, y + head * 0.5], dir, 6.0, theme::DIM);
         }
         {
-            let _title = theme::push_title(ui);
+            let _title = theme::push_title_at(ui, theme::PANE_TITLE_SIZE);
             let left = x + 2.0 * DOT;
             let title = controls::fit_text(ui, &r.label, (end - GAP - left).max(1.0));
             if ui.is_item_hovered() && title != r.label {
@@ -541,7 +541,7 @@ impl Cx<'_, '_> {
         if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "##elements") {
             let hits: Vec<u32> = if list.count > FILTER_AFTER {
                 let filter = self.st.filters.entry((tag, pair)).or_default();
-                theme::search(ui, "##element-filter", &format!("Filter {} by title", r.label), filter, PICKER_WIDTH);
+                sheet::search(ui, "##element-filter", &format!("Filter {} by title", r.label), filter, PICKER_WIDTH);
                 let filter = filter.clone();
                 row::matching(doc, tag, list, child, &filter)
             } else {

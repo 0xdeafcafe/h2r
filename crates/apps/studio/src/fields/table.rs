@@ -38,7 +38,7 @@ use crate::theme::{self, icon};
 use crate::ui::controls::{self, sheet};
 use crate::ui::interact::{self as pick, Pick};
 
-/// Lists of up to this many elements open as a strip of chips.
+/// Lists of two to this many elements open as tabs.
 pub const CHIPS_UPTO: u32 = 8;
 /// Rows the table shows before it scrolls, until its edge is dragged.
 pub const ROWS: u32 = 8;
@@ -52,11 +52,11 @@ const MARK: f32 = 2.0;
 /// What an open list shows, by its count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opens {
-    /// `No elements` and **Add** with its destination.
+    /// A count and **+ Add** on the head.
     Empty,
     /// The element's rows, no strip.
     Element,
-    /// A chip strip and the selected element's rows.
+    /// Tabs and the selected element's rows.
     Chips,
     /// The element table and the selected element's rows.
     Table,
@@ -421,7 +421,7 @@ impl Cx<'_, '_> {
             }
         };
         let filter_w = ui.content_region_avail()[0].min(160.0);
-        theme::search(ui, "table-filter", &format!("Filter {}", thousands(n)), &mut view.filter, filter_w);
+        sheet::search(ui, "##table-filter", &format!("Filter {}", thousands(n)), &mut view.filter, filter_w);
         if ui.is_item_hovered() {
             ui.set_item_tooltip("Words in the index, title or columns; =0.65 matches a value");
         }

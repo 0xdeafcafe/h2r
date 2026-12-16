@@ -198,6 +198,12 @@ pub fn menu(ui: &Ui, id: &str, at: [f32; 2], hot: bool) -> bool {
     clicked
 }
 
+/// A list filter in the same lined well as its cells.
+pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) {
+    ui.set_next_item_width(width.max(1.0));
+    theme::field_input(ui, id, || theme::search(ui, id, hint, text, width));
+}
+
 /// Text committed with Enter in a sheet well, including compact cells
 /// and the index boxes next to a list. A blank well shows its hint.
 pub fn entry(ui: &Ui, id: &str, text: &mut String, hint: &str, width: f32) -> bool {
