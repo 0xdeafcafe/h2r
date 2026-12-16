@@ -141,11 +141,12 @@ pub struct Setting {
     pub value: String,
 }
 
-/// The path of a preset's `.h2variant`, its name percent-encoded.
+/// The path of a preset's `.h2variant`, its name percent-encoded as one
+/// segment (a dot too, so no name reads as `.` or `..`).
 pub fn preset_path(hash: &str, name: &str) -> String {
     let mut enc = String::new();
     for b in name.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'~') {
             enc.push(b as char);
         } else {
             enc.push_str(&format!("%{b:02X}"));
