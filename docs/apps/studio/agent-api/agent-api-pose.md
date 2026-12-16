@@ -37,8 +37,10 @@ case) or index.
 | `pose.render` | `{path?, size?, view?, background?, light?, renderer?}` | `{png, width, height, covered, quality, gaps, parts, sky, notes}` |
 | `pose.lights` | `{}` | `{presets: [{id, label, tip, rig}], saved: [{name, rig}], current: {name, preset, changed, rig, record}}` |
 | `pose.light` | `{preset?, key?, fill?, rim?, ambient?, follow_camera?, exposure?, reset?, save_as?}` | `pose.lights`' `current`, and `saved` (the file) after `save_as` |
-| `pose.background` | `{kind?, colour?, floor?, wall?, floor_shown?, shadow?, sky?, turn?, reset?}` | `{kind, colour, chip, floor, wall, floor_shown, shadow, sky_turn, sky, sky_title, sky_picked}` |
+| `pose.background` | `{kind?, colour?, floor?, wall?, floor_shown?, shadow?, sky?, turn?, level?, spot?, facing?, level_light?, reset?}` | `{kind, colour, chip, floor, wall, floor_shown, shadow, sky_turn, level_facing, level_light, sky, sky_title, sky_picked, level, level_title, level_picked, spot}` |
 | `pose.skies` | `{query?}` | `{groups: [{group, maps: [{map, title}]}], current}` |
+| `pose.spots` | `{map?}` | `{map, title, spots: [{name, kind, position, facing}], world, current}` |
+| `pose.spot.save` | `{name}` | `{saved, spot, map}` |
 
 - `pose.open` with `character` opens it and brings the page forward;
   opening it again finds the pose as it was left. Without it only the
@@ -103,7 +105,7 @@ case) or index.
   the frame as drawn, the background left out. `parts` is null for the preview. `renderer: "preview"`
   draws the preview alone, for a side-by-side.
   `view` is `front`, `side`, `three_quarter` or `back`, framed on the character;
-  `background` is `studio`, `colour`, `sky` or `transparent`, drawn with
+  `background` is `studio`, `colour`, `sky`, `level` or `transparent`, drawn with
   the stage's settings for that kind (`pose.background`; a sky that does
   not load is a note); `light` is a light
   preset's id or a saved rig's name (`pose.lights`). Each defaults to the
@@ -118,7 +120,17 @@ case) or index.
   many by 45-degree way around the eye, the first ahead, turning left, and
   by height: below -10 degrees, to 20, above), how many of its `pixels`
   the sky drew, and the parts its layer-15 pass draws (each
-  section's `{part, shader}`); null otherwise. With no renderer `png` is null and a note says why.
+  section's `{part, shader}`); null otherwise. Under a level drawn by the game's renderer, `level` is `{spot,
+  facing, light, light_way, lit_by_level, spots, sky, eye, forward, far,
+  drawn, pixels, black_cells, gaps}`: the spot the character stands on
+  (on the floor under the one asked for), the facing drawn, the light of
+  the level's floor under it and the lightmap's lighting vector there
+  (null: no lightmapped floor there) and whether it lit the character, how many spots the scenario gives, whether the level's sky
+  loaded, the view of the level's own frame, how many of its `pixels`
+  the level drew, how many of its 16 by 16 cells are black (holes in its
+  own frame, which holds no character), and what of it does not draw;
+  null otherwise; a level
+  that does not load is a note. With no renderer `png` is null and a note says why.
 - `pose.lights` and `pose.light` are the Look tab's Lighting card
   ([pose-studio.md](../pose-studio.md#lighting)). A rig is `{key, fill,
   rim, ambient, follow_camera, exposure}`: each lamp `{yaw, pitch,
@@ -142,7 +154,9 @@ case) or index.
   ([pose-studio.md](../pose-studio.md#background)). `kind` is `studio`
   (a floor curving into a backdrop, the character's contact shadow on the
   floor, cast away from the key light), `colour`, `sky` (a map's own sky
-  model around the character, by the game's sky stage) or `transparent`
+  model around the character, by the game's sky stage), `level` (a
+  map's level by the game's renderer, the character standing at a spot of
+  it, lit by the level; the nearer of the two shows per pixel) or `transparent`
   (a checker on the stage, alpha 0 in `pose.render`), by name or label.
   `colour` is `[r,g,b]` 0..1 (gamma) or a chip: `stage`, `grey`,
   `white`, `green`, `blue`; `chip` answers the chip it is, null for a
@@ -155,8 +169,18 @@ case) or index.
   whether one was picked. `turn` is the sky's turn about up in degrees,
   wrapped to -180..180, added to the camera's way for the sky's level
   view; null (the default) leaves it to the sky, the way that sees most
-  of it (`pose.render`'s `sky.turn_auto`). `sky_turn` answers it. `reset` is the stage's own (studio, the
-  character's sky) before the fields.
+  of it (`pose.render`'s `sky.turn_auto`). `sky_turn` answers it. `level` is the
+  map whose level the Level kind draws, as `sky` takes one (null: the
+  character's own); `level_title` and `level_picked` answer as for the
+  sky; another map forgets the spot. `spot` is where the character
+  stands: a name `pose.spots` lists (any case), `world` the World view's
+  target (refused when the World view shows another map), null the
+  level's first; an unknown name is `INVALID_PARAMS`. A new spot takes its
+  own facing unless `facing` comes with it. `facing` is degrees about up,
+  wrapped to -180..180 (null: the spot's), answered as `level_facing`;
+  `level_light` false lights the character by the Lighting card's rig.
+  `reset` is the stage's own (studio, the character's sky and level, the
+  level's first spot) before the fields.
   Each kind keeps its settings while another shows; not on the undo
   stack. `pose.get`'s `view.background` is this reply.
 - `pose.skies` lists the maps the Sky kind offers as its picker does:
@@ -166,6 +190,19 @@ case) or index.
   as the Open level picker shows it; a menu's own name; else the file
   name), the shared resource maps left out, empty groups dropped; `query`
   keeps the maps whose title or file name holds all its words. `current` is pose.background's `sky`.
+- `pose.spots` lists the spots of `map` (else the Level kind's map): the
+  scenario's player starting locations (`Start 1`, ...), its cutscene
+  camera points by name, then the map's saved spots, each `{name, kind,
+  position, facing}` with `kind` `start`, `camera` or `saved`, `position`
+  where the scenario puts it (the stage stands the character on the floor
+  under it) and `facing` in degrees (0 along +x). `world` says whether
+  `spot: "world"` stands on that map (the World view shows it);
+  `current` is the spot asked for (null: the level's first).
+- `pose.spot.save` keeps the spot stood on (`pose.background`'s `spot`,
+  else the level's first) with the facing drawn as `name` for the
+  level's map in `<data root>/studio/pose-spots.json`; one of that name
+  on that map (any case) is replaced, and the background then stands on
+  it. No name or no level is `INVALID_PARAMS`.
 
 ## Tests
 

@@ -1155,7 +1155,7 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
     assert!(app.open_page("no-such-page").is_err());
 }
 
-/// The pages the Content and Engine menus open, with what each is.
+/// The pages the Assets ribbon and Game > Inspect open, with what each is.
 fn menu_pages() -> [(&'static str, Page); 13] {
     [
         ("engine-session", Page::Link(LinkPage::Session)),
@@ -1177,7 +1177,7 @@ fn menu_pages() -> [(&'static str, Page); 13] {
 /// Each page the menus open is a page of the strip, one of each: its menu
 /// row and its key bring the same page forward, with no game paired, no
 /// headset, no screen and no HUD; a second open is still one page; World
-/// and back finds it as it was. The Engine pages and Devices draw their
+/// and back finds it as it was. The Inspect pages and Devices draw their
 /// own page, the others the full-width Bench, never the dock's
 /// (docs/apps/studio/frame.md, "Pages and focus").
 #[test]

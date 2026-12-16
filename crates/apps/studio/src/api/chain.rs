@@ -205,6 +205,7 @@ fn sidebar_tags_json(app: &App) -> Value {
     v["maps"] = json!(home.maps);
     v["mode"] = json!(if home.shared { "shared_by" } else { "only_in" });
     v["group_by"] = json!(if home.by_type { "type" } else { "folders" });
+    v["results"] = json!(if home.search_tree { "tree" } else { "list" });
     v
 }
 
@@ -254,7 +255,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
     if let Some(filter) = p.get("tags") {
         let filter = P(filter);
         if !filter.0.is_object() {
-            return Err(err(code::INVALID_PARAMS, "tags: an object {types?, text?, view?, anchor?, uses?, maps?, mode?, group_by?}"));
+            return Err(err(code::INVALID_PARAMS, "tags: an object {types?, text?, view?, anchor?, uses?, maps?, mode?, group_by?, results?}"));
         }
         if let Some(types) = filter.get("types") {
             let ids = types.as_array().and_then(|a| a.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
@@ -280,6 +281,13 @@ fn layout(app: &mut App, p: &P) -> Reply {
                 "folders" => false,
                 "type" => true,
                 _ => return Err(err(code::INVALID_PARAMS, format!("tags.group_by: {by:?} is not folders or type"))),
+            };
+        }
+        if let Some(results) = filter.opt_str("results")? {
+            home_tags.search_tree = match results {
+                "list" => false,
+                "tree" => true,
+                _ => return Err(err(code::INVALID_PARAMS, format!("tags.results: {results:?} is not list or tree"))),
             };
         }
         if let Some(text) = filter.opt_str("text")? {

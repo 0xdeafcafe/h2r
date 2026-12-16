@@ -38,6 +38,8 @@ const PANE_SIZE: usize = 0x4c;
 const PANE_LIST: usize = 0x0c;
 const LIST_SIZE: usize = 0x18;
 const LIST_ROWS: usize = 6;
+/// The second half of the list's (x, y) anchor (`tags::ui::List::anchor`).
+const LIST_Y: usize = 0x0a;
 /// A list's skin index (`tags::ui::List::skin`).
 const LIST_SKIN: usize = 4;
 /// A bitmap block's image index (docs/formats/tags/ui.md, "Bitmap block").
@@ -343,10 +345,15 @@ fn edit(root: &mut Block, pane: usize, e: &Edit) -> Result<String, String> {
     let (kind, index) = match (e, e.block()) {
         (Edit::SetListRows { rows, .. }, BlockName::List) => return set_list_rows(root, *rows),
         (Edit::SetListRows { .. }, _) => return Err("only the list has rows".into()),
+        (Edit::SetListY { y, .. }, BlockName::List) => {
+            let panes = set_list_field(root, LIST_Y, *y)?;
+            return Ok(format!("list anchored at y {y} (pane {panes})"));
+        }
+        (Edit::SetListY { .. }, _) => return Err("only the list has a list anchor".into()),
         (Edit::SetListSkin { skin, .. }, BlockName::List) => return set_list_skin(root, *skin),
         (Edit::SetListSkin { .. }, _) => return Err("only the list has a skin".into()),
         (_, BlockName::List) => {
-            return Err("the list takes only set_list_rows and set_list_skin".into());
+            return Err("the list takes only set_list_rows, set_list_y and set_list_skin".into());
         }
         (Edit::SetString { name, .. }, BlockName::Title) => {
             clear_fixup(root, ROOT_HEADER);
@@ -421,8 +428,8 @@ fn edit(root: &mut Block, pane: usize, e: &Edit) -> Result<String, String> {
             put_i16(&mut block.bytes[start..start + size], BITMAP_IMAGE, *image);
             Ok(format!("{kind}.{index} draws image {image}"))
         }
-        Edit::SetListRows { .. } | Edit::SetListSkin { .. } => {
-            Err("only the list has rows and a skin".into())
+        Edit::SetListRows { .. } | Edit::SetListY { .. } | Edit::SetListSkin { .. } => {
+            Err("only the list has a row count, anchor and skin".into())
         }
     }
 }

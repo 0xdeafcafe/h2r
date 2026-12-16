@@ -562,7 +562,7 @@ impl Sound {
         });
         let state = if ui.io().want_text_input() {
             "Leave search to use Space"
-        } else if playing { "Playing · Space stops" } else { "Silent · Space plays" };
+        } else if playing { "Playing · Space stops" } else { "Space plays" };
         let length = match current {
             Some(Ok(audio)) => seconds(audio.duration),
             _ => "\u{2013}.\u{2013}\u{2013} s".to_owned(),
@@ -781,16 +781,32 @@ fn identity(app: &App, key: &TagKey) -> [String; 4] {
         .index_now()
         .and_then(|ix| ix.reach(&crate::app::graph::Address::tag(key)))
         .map_or(0, |maps| maps.len());
-    let mut place = match app.shown_map_name() {
-        Some(map) if here => format!("In {map}"),
-        Some(map) => format!("Not in {map}"),
-        None => "No scenario open".to_owned(),
-    };
-    if maps > 0 {
-        place.push_str(&format!(" · {maps} {}", if maps == 1 { "map" } else { "maps" }));
-    }
+    let place = place_line(app.shown_map_name(), here, maps);
     [leaf, format!("{kind} · Halo 2"), key.path.clone(), place]
 }
+
+/// Where the card says the tag is: its map count, and whether the map
+/// the Tags tool shows (`shown`, the one the scope chip names) holds it
+/// (`In 32 maps, not 00a_introduction`).
+pub(crate) fn place_line(shown: Option<&str>, here: bool, maps: usize) -> String {
+    let count = match maps {
+        0 => None,
+        1 => Some("In 1 map".to_owned()),
+        n => Some(format!("In {n} maps")),
+    };
+    match (shown, count) {
+        (Some(map), Some(count)) if here => format!("{count}, {map} among them"),
+        (Some(map), Some(count)) => format!("{count}, not {map}"),
+        (Some(map), None) if here => format!("In {map}"),
+        (Some(map), None) => format!("Not in {map}"),
+        (None, Some(count)) => count,
+        (None, None) => "In no map read yet".to_owned(),
+    }
+}
+
+/// What a card or pane says in place of a preview it cannot show: the
+/// shown map lacks the tag, and opening the tag shows one of its maps.
+pub(crate) const OPEN_TO_PREVIEW: &str = "Open the tag to preview it";
 
 /// The one hover card. [`Card::draw`] runs once a frame, after every window
 /// has had its chance to [`offer`].
@@ -892,7 +908,7 @@ impl Card {
             PeekKind::Stage => {
                 match tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(key)) {
                     Some(id) => self.fx.hover(ui, app, id, gpu, pictures, CARD_W),
-                    None => ui.text_disabled("Open a scenario containing this tag to preview it"),
+                    None => ui.text_disabled(OPEN_TO_PREVIEW),
                 }
                 return;
             }
@@ -902,7 +918,7 @@ impl Card {
                     self.texture = Some((cache_key, texture_of(app, key)));
                 }
                 let Some((_, Some(bitmap))) = &self.texture else {
-                    ui.text_disabled("No preview: no bitmap found in the open scenario");
+                    ui.text_disabled("No preview: no bitmap found in the shown map");
                     return;
                 };
                 ui.text_disabled("A texture it uses, not the rendered result");
@@ -923,7 +939,7 @@ impl Card {
                         let playing = self.auditioning.as_ref() == Some(key) && app.audition.state().playing;
                         self.sound.still(ui, id, app, CARD_W, playing, theme::type_glyph::tag(key.group));
                     }
-                    None => ui.text_disabled("Open a scenario that holds it to hear it"),
+                    None => ui.text_disabled("Open the tag to hear it"),
                 }
                 return;
             }
@@ -962,6 +978,17 @@ impl Card {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The card names the map the scope chip names, never a scenario
+    /// nobody opened, and leads with where the tag is.
+    #[test]
+    fn the_card_says_where_the_tag_is_as_the_scope_chip_does() {
+        assert_eq!(place_line(Some("00a_introduction"), false, 32), "In 32 maps, not 00a_introduction");
+        assert_eq!(place_line(Some("01a_tutorial"), true, 37), "In 37 maps, 01a_tutorial among them");
+        assert_eq!(place_line(Some("01a_tutorial"), true, 0), "In 01a_tutorial");
+        assert_eq!(place_line(None, false, 1), "In 1 map");
+        assert!(!OPEN_TO_PREVIEW.contains("scenario"));
+    }
 
     #[test]
     fn each_group_previews_as_what_it_can_show() {

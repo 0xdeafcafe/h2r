@@ -28,7 +28,7 @@ pub struct UiExport;
 
 const METHODS: &[MethodDef] = &[MethodDef {
     name: m::UI_EXPORT_EDITS,
-    summary: "Write the open map's retail screen edits (moves, hidden and copied blocks, string IDs set by name, a list's skin) as retail edit files, one per edited screen pane, into the directory path (list shipped files as screen-edits items in content/ui/package.toml); screen limits it to one tag. What the format cannot hold is listed in skipped",
+    summary: "Write the open map's retail screen edits (moves, hidden and copied blocks, string IDs set by name, a list's skin and vertical anchor) as retail edit files, one per edited screen pane, into the directory path (list shipped files as screen-edits items in content/ui/package.toml); screen limits it to one tag. What the format cannot hold is listed in skipped",
     params: r#"{"path":"string","screen?":"string"}"#,
     result: r#"{"map":"string","written":"[{path,screen,pane,edits}]","skipped":"[string]"}"#,
     example: r#"{"path":"$OUT/retail-edits"}"#,
@@ -88,6 +88,13 @@ fn pane_bytes(app: &App, tag: TagId, pane: usize) -> Result<(PaneBytes, PaneByte
         let skin = |b: &[u8]| i16::from_le_bytes([b[0], b[1]]);
         source.skin = app.tags.read_source(tag, at + f.offset, 2).map(skin);
         now.skin = app.tags.read(tag, at + f.offset, 2).map(|b| skin(&b));
+    }
+    let anchor_path = format!("panes[{pane}].lists[0].anchor");
+    if let Ok((at, _, f)) = tag_api::resolve(&app.tags, tag, &anchor_path) {
+        let y = at + f.offset + 2;
+        let read_y = |b: &[u8]| i16::from_le_bytes([b[0], b[1]]);
+        source.list_y = app.tags.read_source(tag, y, 2).map(read_y);
+        now.list_y = app.tags.read(tag, y, 2).map(|b| read_y(&b));
     }
     for kind in BlockKind::ALL {
         let path = format!("panes[{pane}].{}", kind.field_name());

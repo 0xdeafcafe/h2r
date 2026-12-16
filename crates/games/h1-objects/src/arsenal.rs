@@ -660,7 +660,7 @@ pub fn weapon(w: &h1::Weapon, b: &[u8], parts: &WeaponParts) -> Result<Block> {
         word(&mut r, path, u32_at(b, *at))?;
     }
     melee_reach(&mut r)?;
-    set(&mut r, "weapon_type", Val::Int(w.weapon_type.into()))?;
+    set(&mut r, "weapon_type", Val::Enum(w.weapon_type.max(0) as u32))?;
     let levels = w.magnification_levels.max(0);
     set(&mut r, "magnification_levels", Val::Int(levels.into()))?;
     let flags = (w.flags & 0xffff) | if levels == 0 { NO_BINOCULAR_ZOOM } else { 0 };

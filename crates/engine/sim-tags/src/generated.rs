@@ -5249,14 +5249,14 @@ pub struct Weap {
     pub active_camo_ding: f32,
     /// `+0x280`
     pub active_camo_regrowth_rate: f32,
-    /// `+0x288`
+    /// `+0x288`: Names the animation class a holder uses for this weapon, such as rifle or pistol.
     pub weapon_class: StringId,
-    /// `+0x28c`
+    /// `+0x28c`: Names this weapon's own animations inside its class in the holder's animation graph, such as sr for the sniper rifle.
     pub weapon_name: StringId,
     /// `+0x290`
-    pub multiplayer_weapon_type: i16,
+    pub multiplayer_weapon_type: u16,
     /// `+0x292`
-    pub weapon_type: i16,
+    pub weapon_type: u16,
     /// `+0x294`
     pub tracking_type: u16,
     /// `+0x2a8`
@@ -5403,8 +5403,8 @@ impl Decode for Weap {
             active_camo_regrowth_rate: f32_at(&b, 0x280),
             weapon_class: StringId(u32_at(&b, 0x288)),
             weapon_name: StringId(u32_at(&b, 0x28c)),
-            multiplayer_weapon_type: i16_at(&b, 0x290),
-            weapon_type: i16_at(&b, 0x292),
+            multiplayer_weapon_type: u16_at(&b, 0x290),
+            weapon_type: u16_at(&b, 0x292),
             tracking_type: u16_at(&b, 0x294),
             first_person: block::<WeapFirstPerson>(r, &b, 0x2a8)?,
             hud: TagRef::new(u32_at(&b, 0x2b4)),

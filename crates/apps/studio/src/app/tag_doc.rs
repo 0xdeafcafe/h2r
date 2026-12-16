@@ -71,11 +71,11 @@ pub const NO_LAYOUT: &str = "no layout for this group in the registry";
 pub const TOO_SHORT: &str = "shorter than its group's root layout";
 /// Why a block may not grow past the elements it had in the source: the
 /// owner turned growing off.
-pub const GROWTH_REFUSAL: &str = "growing full blocks is turned off: turn on Edit > Allow growing \
-     full blocks to add past what the map had";
+pub const GROWTH_REFUSAL: &str = "can't add more on this map: the list already fills the room the map \
+     gave it (Edit > Allow growing full blocks lets it grow)";
 /// Why a data reference may not grow past the length it had in the source.
-pub const DATA_GROWTH_REFUSAL: &str = "the data is longer than it was in the source, and growing \
-     full blocks is turned off: turn on Edit > Allow growing full blocks to do it";
+pub const DATA_GROWTH_REFUSAL: &str = "can't make this longer on this map: the data already fills the \
+     room the map gave it (Edit > Allow growing full blocks lets it grow)";
 /// Why a data reference in a BSP region does not change length.
 pub const DATA_BSP_REFUSAL: &str =
     "a data reference in a structure BSP region cannot change length";

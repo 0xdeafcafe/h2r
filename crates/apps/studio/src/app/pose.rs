@@ -358,6 +358,16 @@ pub struct PoseStudio {
     pub sky: Option<String>,
     /// The Sky background's map picker (its rows unused: the source's maps).
     pub skies: Picker<String>,
+    /// The map whose level the Level background draws; `None` the
+    /// character's own map ([`App::pose_level_map`]).
+    pub level: Option<String>,
+    /// The Level background's map picker (the skies' dialog, for a level).
+    pub levels: Picker<String>,
+    /// Where the Level background stands the character; `None` the
+    /// level's first spot (`app::pose_spots`).
+    pub spot: Option<super::pose_spots::Spot>,
+    /// The Level card's name for the spot it saves.
+    pub spot_name: String,
     /// The stage's light: its rig and the preset or saved rig it came
     /// from (`app::stage_light`).
     pub light: super::stage_light::StageLight,
@@ -775,6 +785,31 @@ impl App {
             format!("{map:?} is no map of the source (one of {})", names.join(", "))
         })?;
         self.pose.sky = Some(found);
+        Ok(())
+    }
+
+    /// The map whose level the Level background draws: the one picked
+    /// (`PoseStudio::level`), else the character's own, else the shown map.
+    pub fn pose_level_map(&self) -> Option<String> {
+        self.pose
+            .level
+            .clone()
+            .or_else(|| self.pose.character.as_ref().and_then(|c| c.map.clone()))
+            .or_else(|| self.shown_map_name().map(str::to_owned))
+    }
+
+    /// Picks `map`'s level for the Level background (`None`: the
+    /// character's own map's), refused as [`Self::pose_sky_pick`] refuses.
+    /// Another map forgets the spot.
+    pub fn pose_level_pick(&mut self, map: Option<&str>) -> Result<(), String> {
+        let sky = self.pose.sky.clone();
+        self.pose_sky_pick(map)?;
+        let picked = std::mem::replace(&mut self.pose.sky, sky);
+        let before = self.pose_level_map().map(|m| m.to_lowercase());
+        self.pose.level = picked;
+        if self.pose_level_map().map(|m| m.to_lowercase()) != before {
+            self.pose.spot = None;
+        }
         Ok(())
     }
 

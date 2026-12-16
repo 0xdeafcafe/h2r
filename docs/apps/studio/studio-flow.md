@@ -389,7 +389,7 @@ properties, and the game's saved files in the command bar.
 ### Forge mode
 
 A mode of the World for the open scenario: the scenario is edited as a Forge
-map variant, with only what a variant can hold. **Content > Forge** turns it on for the open level and brings the variant forward
+map variant, with only what a variant can hold. **Maps > Forge** turns it on for the open level and brings the variant forward
 (`Action::OpenForge`; the command bar's `menu:forge`), as does the switch in the
 viewport strip's More list (and in the strip while the mode is on), the switch
 in the variant's header, and `forge.mode {on}`. The Forge document is one column

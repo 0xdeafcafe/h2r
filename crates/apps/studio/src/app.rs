@@ -15,6 +15,8 @@ pub mod pose_catalog;
 pub mod pose_ik;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;
+pub mod pose_level;
+pub mod pose_spots;
 pub mod pose_stage;
 pub mod stage_light;
 pub mod audition;
@@ -382,7 +384,7 @@ pub enum Action {
     /// The viewport's Lighting look (docs/apps/studio/editor.md): the
     /// game's picture or one of its renderer's debug views.
     SetLighting(scenario_edit::native_view::Lighting),
-    /// Content > Lightmaps: the World's Environment tool on its Bake
+    /// Maps > Lightmaps: the World's Environment tool on its Bake
     /// section, each BSP's lightmap and the shading views
     /// (`App::show_lightmaps`, `lighting.view`).
     OpenLightmaps,
@@ -609,16 +611,16 @@ pub enum Action {
     /// Fonts header's Save, and File > Save and Cmd+S while Fonts is in
     /// front (`App::save_action`).
     SaveFont,
-    /// Content > Forge: Forge mode on for the open level, with its variant
+    /// Maps > Forge: Forge mode on for the open level, with its variant
     /// document in front (docs/apps/studio/studio-flow.md, "Forge mode").
     OpenForge,
     /// Forge mode off; the variant stays open as a document only while it has edits.
     LeaveForge,
-    /// Content > Films & Screenshots: the browser (docs/apps/studio/films.md).
+    /// Assets > Captures: the browser (docs/apps/studio/films.md).
     OpenFilms,
-    /// Content > Clips: the browser showing the films with saved clips.
+    /// Assets > Captures: the browser showing the films with saved clips.
     OpenClips,
-    /// A Content or Engine menu row with no command of its own
+    /// A ribbon or menu row with no command of its own
     /// (`ui::content_rows`).
     Row(crate::ui::content_rows::Row),
     /// A film in the player, its session started.

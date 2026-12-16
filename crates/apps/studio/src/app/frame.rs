@@ -522,6 +522,13 @@ pub struct Frame {
     /// The chip the mouse is over, as the last frame drew it (what Space
     /// peeks).
     pub hovered: Option<Address>,
+    /// [`Self::hovered`] as the frame before this one left it, taken before
+    /// the bar and the strip clear it: what an open peek checks the pointer
+    /// against (`peek_stays`).
+    pub hovered_before: Option<Address>,
+    /// Where the pointer was when the peek opened: the card stands beside
+    /// it (`peek_corner`).
+    pub peek_at: Option<[f32; 2]>,
     /// What the World is asked to draw (`app::world`).
     pub world: super::world::World,
     /// Map and repository panel positions and visibility.
@@ -573,14 +580,14 @@ pub struct Frame {
     pub aside_folded: bool,
     /// The Tags home's Map filter and View by (`ui/library.rs`).
     pub tags_home: TagsHome,
-    /// The bar's Content > All asked the Tags home to show everything: its
-    /// next draw clears the search, type, origin and map filters (and the
-    /// Art bible mode) once.
+    /// The command bar's Clear tag filters asked the Tags home to show
+    /// everything: its next draw clears the search, type, origin and map
+    /// filters (and the Art bible mode) once.
     pub tags_show_all: bool,
     /// Home opens on its Set up tag library page next (the Tags home's **Set up
     /// repository**); `ui/workspace.rs` `first_start` takes it once.
     pub home_extract: bool,
-    /// Home opens on its Disc and maps page next (Content > Games);
+    /// Home opens on its Disc and maps page next (File > Games);
     /// `ui/workspace.rs` `first_start` takes it once.
     pub home_maps: bool,
     /// What fills the Tags home beside the tree (`app::tags_side`).
@@ -613,6 +620,8 @@ pub struct TagsHome {
     pub shared: bool,
     /// View by Type rather than Folders.
     pub by_type: bool,
+    /// Search results as the folder tree rather than a flat list.
+    pub search_tree: bool,
 }
 
 /// The dragged widths of the frame's side panels, points; `None` follows
@@ -1089,34 +1098,73 @@ pub fn peek_with(
     })
 }
 
-/// The peek as the window shows it: the lines of the concept's card.
-pub fn peek_text(p: &Value) -> String {
+/// The peek's head: the name, then its type in words (`all · Tag data`).
+/// The card draws the type's glyph before it.
+pub fn peek_title(p: &Value) -> String {
     let s = |k: &str| p[k].as_str().unwrap_or("").to_owned();
-    let mut lines = vec![format!("[{}] {}  {}", s("mark"), s("type"), s("name"))];
-    if let Some(path) = p["path"].as_str() {
-        lines.push(path.to_owned());
+    let ty = s("type");
+    let mut words = ty.to_lowercase();
+    if let Some(first) = words.get(..1) {
+        words = format!("{}{}", first.to_uppercase(), &words[1..]);
     }
-    lines.push(format!("Opens in    {}", s("opens_in")));
-    lines.push(format!("In          {}", s("in")));
+    format!("{} \u{b7} {words}", s("name"))
+}
+
+/// The peek's facts as (label, value) rows: where it opens, what reaches
+/// it, whether the level holds it, what changed it and where an edit goes.
+/// The card draws them as two columns.
+pub fn peek_rows(p: &Value) -> Vec<(&'static str, String)> {
+    let s = |k: &str| p[k].as_str().unwrap_or("").to_owned();
+    let mut rows = vec![("Opens in", s("opens_in"))];
+    // Where it is, in words a user reads: no row while the library is not
+    // read yet, and a node no map holds says so.
+    match s("in").as_str() {
+        "" | "reach not read yet" => {}
+        "not in the tree" => rows.push(("In", "no map of the library".to_owned())),
+        place => rows.push(("In", place.to_owned())),
+    }
     if let Some(h) = p["here"].as_object() {
         let holds = match h["holds"].as_bool() {
             Some(true) => "holds it",
             Some(false) => "does not hold it",
             None => "not read yet",
         };
-        lines.push(format!("Here        {}: {holds}", h["map"].as_str().unwrap_or("")));
+        rows.push(("Here", format!("{}: {holds}", h["map"].as_str().unwrap_or(""))));
     }
     let changed = p["changed_by"].as_array().map_or(Vec::new(), |a| {
         a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()
     });
-    lines.push(format!(
-        "Changed by  {}",
-        if changed.is_empty() { "nothing".to_owned() } else { changed.join(", ") }
-    ));
+    rows.push(("Changed by", if changed.is_empty() { "nothing".to_owned() } else { changed.join(", ") }));
     if let Some(e) = p["edit"].as_str() {
-        lines.push(format!("An edit     goes to {e}"));
+        rows.push(("An edit goes to", e.to_owned()));
     }
+    rows
+}
+
+/// The peek as one block of text (a chain link's tooltip): the title, the
+/// path, then a `label: value` line a row.
+pub fn peek_text(p: &Value) -> String {
+    let mut lines = vec![peek_title(p)];
+    if let Some(path) = p["path"].as_str() {
+        lines.push(path.to_owned());
+    }
+    lines.extend(peek_rows(p).into_iter().map(|(label, value)| format!("{label}: {value}")));
     lines.join("\n")
+}
+
+/// Whether an open peek stays: any click closes it, and so does the
+/// pointer on another row or chip than the one peeked (`hovered`, as the
+/// last frame drew it). The pointer off every row keeps it.
+pub fn peek_stays(peek: &Address, hovered: Option<&Address>, clicked: bool) -> bool {
+    !clicked && hovered.is_none_or(|h| h == peek)
+}
+
+/// Which way the peek card opens from the point it stands at (`at`, the
+/// pointer when Space was pressed) inside the area `pos`, `size`: to the
+/// left of it in the right half, above it in the bottom half, so the card
+/// stays on screen. `(left, above)`.
+pub fn peek_corner(at: [f32; 2], pos: [f32; 2], size: [f32; 2]) -> (bool, bool) {
+    (at[0] > pos[0] + size[0] * 0.5, at[1] > pos[1] + size[1] * 0.5)
 }
 
 #[cfg(test)]

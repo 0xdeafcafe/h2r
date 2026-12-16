@@ -401,6 +401,17 @@ pub fn segmented(ui: &Ui, options: &[&str], id: &str, selected: usize) -> Option
     segmented_off(ui, options, &[], id, selected)
 }
 
+/// A name field that can submit on Enter.
+pub(super) fn name_input(ui: &Ui, id: &str, name: &mut String, hint: &str, width: f32, focus: bool) -> bool {
+    if focus {
+        ui.set_keyboard_focus_here();
+    }
+    ui.set_next_item_width(width);
+    let enter = ui.input_text(id, name).hint(hint).auto_select_all(true).enter_returns_true(true).build();
+    record(Kind::Tool, id);
+    enter
+}
+
 /// [`segmented`] with options that are off: `off[i]` is `Some(reason)` when
 /// option `i` cannot be picked, the reason one line. An off option is
 /// greyed, its reason is its tooltip, and a click on it picks nothing.
@@ -1565,8 +1576,8 @@ mod tests {
     fn a_frame_in_the_grammar_has_no_findings() {
         let drawn = [
             d(Kind::Tool, "\u{e151}##bar-studio", "##studio-bar"),
-            d(Kind::Menu, "Content \u{25be}###bar-content", "##studio-bar"),
-            d(Kind::Menu, "Engine \u{25be}###bar-engine", "##studio-bar"),
+            d(Kind::Menu, "Maps \u{25be}###bar-menu-maps", "##studio-bar"),
+            d(Kind::Menu, "Modes \u{25be}###bar-menu-modes", "##studio-bar"),
             d(Kind::Menu, "Unsaved content package \u{25be}###bar-writes", "##studio-bar"),
             d(Kind::Menu, "Example level \u{25be}###link-pill", "##studio-bar"),
             d(Kind::Tab, "example###document-Map", "##document-tabs"),

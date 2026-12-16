@@ -1169,6 +1169,8 @@ pub mod method {
     pub const POSE_LIGHT: &str = "pose.light";
     pub const POSE_BACKGROUND: &str = "pose.background";
     pub const POSE_SKIES: &str = "pose.skies";
+    pub const POSE_SPOTS: &str = "pose.spots";
+    pub const POSE_SPOT_SAVE: &str = "pose.spot.save";
     // The Model tab (docs/apps/studio/model-tab.md): a model's variants
     // and picks, its animations (inherited ones too) played on it, and
     // clips ported from another graph.

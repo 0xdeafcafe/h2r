@@ -686,4 +686,5 @@ fn thumb_row_states_shot() {
 }
 
 mod background;
+mod level;
 mod lights;

@@ -55,6 +55,7 @@ use stage::*;
 const CHARACTERS: &str = "Characters###pose-characters";
 const SOUNDS: &str = "Sounds###pose-sounds";
 const SKIES: &str = "Skies###pose-skies";
+const LEVELS: &str = "Levels###pose-levels";
 /// How far the pointer moves before a press on the stage is a drag.
 const SLACK: f32 = 3.0;
 /// How far an Alt-drag on the stage turns the key light, degrees a point.
@@ -125,6 +126,9 @@ struct Drawn {
     background: crate::app::pose_background::Background,
     /// The sky drawn around the character (`GameStage::sky_id`), 0 for none.
     sky: usize,
+    /// The level and spot the character stands in (`GameStage::level_id`),
+    /// 0 for none.
+    level: usize,
     light: crate::app::stage_light::Rig,
     /// Drawn by the game's renderer, not the preview.
     game: bool,
@@ -190,6 +194,8 @@ pub struct PoseUi {
     /// The Sky background's line on its card: its sky loading, or why it
     /// did not load.
     sky_line: Option<String>,
+    /// The Level card's line: the level loading, or why it did not load.
+    level_line: Option<String>,
 }
 
 /// The stage's own texture the backdrop pass draws the game's frame into
@@ -215,6 +221,7 @@ impl Default for PoseUi {
             shown: None,
             settled: 0,
             sky_line: None,
+            level_line: None,
             skeleton: Skeleton::default(),
             preset_name: String::new(),
             light_name: None,
@@ -255,6 +262,12 @@ impl PoseUi {
     #[cfg(test)]
     pub(crate) fn sky_line(&self) -> Option<&str> {
         self.sky_line.as_deref()
+    }
+
+    /// The Level card's line, when there is one.
+    #[cfg(test)]
+    pub(crate) fn level_line(&self) -> Option<&str> {
+        self.level_line.as_deref()
     }
 
     /// The stage's own copy of the game's picture, what the page shows,

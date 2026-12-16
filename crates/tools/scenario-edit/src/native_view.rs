@@ -584,6 +584,53 @@ impl NativeLoad {
             })
             .collect()
     }
+
+    /// The light on the floor under `p`: the lightmap texel of the highest
+    /// lightmapped part under it (at most [`crate::scene::FLOOR_ABOVE`]
+    /// above, [`crate::scene::FLOOR_BELOW`] below), as a lightmapped
+    /// surface is lit ([`crate::scene::lightmap_light`]), as
+    /// `Scene::light_at` reads the editor's scene. What the game lights an
+    /// object by, and the lightmap's lighting vector there (stream `30`,
+    /// interpolated; zero without one): the way the light comes from.
+    /// `None` with no lightmapped floor under `p`.
+    pub fn light_at(&self, p: [f32; 3]) -> Option<([f32; 3], [f32; 3])> {
+        use crate::scene::{FLOOR_ABOVE, FLOOR_BELOW, barycentric_xy, lightmap_light, srgb_to_linear};
+        let w = self.drawn();
+        let mut best: Option<(f32, ([f32; 3], [f32; 3]))> = None;
+        for d in &w.draws {
+            let Some(page) = d.lightmap.and_then(|k| self.pages.get(&k)) else {
+                continue;
+            };
+            let (pw, ph) = (page.width as usize, page.height as usize);
+            if pw == 0 || ph == 0 || page.rgba.len() < pw * ph * 4 {
+                continue;
+            }
+            let start = d.first_index as usize;
+            let end = start + d.index_count as usize;
+            for t in w.indices.get(start..end).unwrap_or(&[]).chunks_exact(3) {
+                let v: Vec<&native_render::world::WorldVertex> = t.iter().filter_map(|&i| w.vertices.get(i as usize)).collect();
+                if v.len() != 3 {
+                    continue;
+                }
+                let tri = [v[0].position, v[1].position, v[2].position];
+                let Some(b) = barycentric_xy(&tri, [p[0], p[1]]) else {
+                    continue;
+                };
+                let z = b[0] * tri[0][2] + b[1] * tri[1][2] + b[2] * tri[2][2];
+                if z > p[2] + FLOOR_ABOVE || z < p[2] - FLOOR_BELOW || best.is_some_and(|(top, _)| top >= z) {
+                    continue;
+                }
+                let uv: [f32; 2] = std::array::from_fn(|k| b[0] * v[0].lightmap_uv[k] + b[1] * v[1].lightmap_uv[k] + b[2] * v[2].lightmap_uv[k]);
+                let x = ((uv[0].clamp(0.0, 1.0) * pw as f32) as usize).min(pw - 1);
+                let y = ((uv[1].clamp(0.0, 1.0) * ph as f32) as usize).min(ph - 1);
+                let at = (y * pw + x) * 4;
+                let texel = [0, 1, 2].map(|k| srgb_to_linear(page.rgba[at + k]));
+                let way: [f32; 3] = std::array::from_fn(|k| b[0] * v[0].lighting[k] + b[1] * v[1].lighting[k] + b[2] * v[2].lighting[k]);
+                best = Some((z, (lightmap_light(texel), way)));
+            }
+        }
+        best.map(|(_, light)| light)
+    }
 }
 
 /// The main scene draws this layer into target 1 before layer 3.
@@ -843,7 +890,9 @@ pub fn read_all<R: Read + Seek>(
     read_all_with_palette(map, files, None)
 }
 
-pub(crate) fn read_all_with_palette<R: Read + Seek>(
+/// [`read_all`] with the source executable's scene palette, as the
+/// session reads its own map's worlds.
+pub fn read_all_with_palette<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
     palette: Option<&ScenePalette>,

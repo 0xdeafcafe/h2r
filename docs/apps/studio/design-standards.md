@@ -257,7 +257,7 @@ a grip from the form, which takes the rest:
 | D, path bar | The selected field's crumbs and **Copy path** at the right, or the kind name alone in `FAINT` while nothing is selected. Under 1100 **Jump to** leads it. The last crumb is plain emphasised text, never a tab's underline |
 | E, body | Panes with no inset, a 1 pt grip between two (a 7 pt target), each pane's first row on one top edge. The outline 200 (240 on a wide page) only where a tag has two places to go among its sections and lists; the form; the aside 320 (400 on a wide page) |
 | Aside | Its head on the top edge: its first part's title (**Preview**, **Sound** for a sound), a hairline and the fold `⟩` at the right (`tags::aside_head`). Folded, a rail of `layout::RAIL` 28 (`tags::aside_rail`): `⟨` at its top, then one icon for each part (the preview or a sound's player, Links, History), a section gap under `⟨`; any of them opens it. Alt+Cmd+0, the fold on the tab row and `tag.view {aside_folded}` fold and open it. The fold is the user's, kept in the layout's file (`[Studio][Frame]`, `frame::aside_ini`) for every tag |
-| F, status bar | `ui/tags/status.rs`, `##bench-status`. Left the selection (the field's place, its offset and size), middle the problems' count, right the live state in a word with its sentence on hover (`tag_header::delivery`; a click opens Live), then the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
+| F, status bar | `ui/tags/status.rs`, `##bench-status`. Left the selected field in words (`Parts 0 › Value`; on the Bytes tab with its offset and size), middle the problems' count, right the live state in a word with its sentence on hover (`tag_header::delivery`; a click opens Live), then the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
 | Rows | `grid::row()`: a control's height at the density drawn, 22 in the field sheet. Sheet rows ([The Sheet row](#the-sheet-row)); section heads are one centre line |
 
 No hint, count or selection stands anywhere the grid does not put one:
@@ -713,10 +713,11 @@ Controls that are not commands (the fly speed bar, Camera's mode
 segments, the snap and nudge steps) sit under a group label of the same
 menu, aligned with the rows' titles.
 
-Content and Engine use the same command ribbon
+Maps, Modes and Assets use the same command ribbon
 (`ui/controls/ribbon.rs`): each group a 300 pt column of rich rows under
-its heading, with a distinct icon tint. The groups and rows come from the
-command catalogue (`app/commands/catalogue.rs`, [frame.md](frame.md#menus)),
+its heading, with a distinct icon tint. A group with no name has no
+heading; the three ribbons are one such list each, as the owner laid
+them out. The groups and rows come from the command catalogue (`app/commands/catalogue.rs`, [frame.md](frame.md#menus)),
 which also gives their order in `shell.menus`.
 
 A row explains the command or why it is off. The ribbon marks the current page. An
@@ -759,7 +760,7 @@ layout items after its button wraps them in
 
 The bar's game link pill opens its menu under it with right edges level
 (`controls::next_popup_under_right`), and the Maps and VR scene pickers
-open under the Content menu's button (`chain_row::popup_at`). A page can
+open under the Maps ribbon's button (`chain_row::popup_at`). A page can
 open the pill's menu with a state's button (`Fix::PairGame`).
 
 A right-click menu opens beside the item it belongs to, by the same
@@ -850,7 +851,7 @@ The checks, in `anchored.rs`'s tests:
 
 ### Menu bars
 
-The menus of the global bar (Content, Engine, Live, the Package menu
+The menus of the global bar (Maps, Modes, Assets, Live, the Package menu
 named for the write target, and the status pill) and of the World toolbar
 (More, Camera, View and the others beside them) act as one menu bar, as on
 macOS. A bar's drawing holds a `controls::Bar` (`ui/controls/menu_bar.rs`);

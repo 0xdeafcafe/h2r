@@ -4,7 +4,7 @@ Status: Built. Halo 1, Halo 3 and Campaign Evolved conversions listed per game a
 Code: `crates/apps/studio/src/app/imports.rs` (the reads and the actions), `app/imports_titles.rs` (titles and groups), `ui/imports_page.rs` (the page), `app/shell/view.rs` (`LinkPage::Imports`), `api/imports.rs` (`imports.*`), `app/content_sources.rs` (`content_install_with`), `app/jobs/install.rs`, `crates/apps/ark-install/src/lib.rs` (`Ark::force`). Tests: `app/imports_tests.rs`, `app/imports_titles.rs`, `ui/imports_page.rs`, `api/tests/imports_tests.rs`, `headless/imports_shots.rs` (the page in every state at 1440 x 900 and 1100 x 760).
 Switch: none.
 
-**Content > Imports...** opens Imports as a page of the strip, one of it,
+**File > Imports...** opens Imports as a page of the strip, one of it,
 like Devices ([Pages and focus](frame.md#pages-and-focus)). It draws over
 the whole work area, whatever the dock holds; a middle-click on its tab or
 **Close page** takes it off the strip.
@@ -226,7 +226,7 @@ game has no conversion log, and an import's progress is
 
 `imports.view {open: true}` brings the page to the front, opening it in the
 strip the first time; `{open: false}` closes it. `shell.open {page:
-"imports"}`, `shell.panel {panel: "imports"}`, the Content menu's
+"imports"}`, `shell.panel {panel: "imports"}`, File →
 **Imports...**, a Halo 1 map's **Show Imports** card and the footer's
 activity element reach the same page. `chain.layout {drawer: "imports"}`
 is refused: Imports is not a drawer tab.

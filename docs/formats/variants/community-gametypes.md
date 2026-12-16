@@ -289,8 +289,8 @@ fetch is in the store, at the next screen request:
 
 | Step | Where | What |
 |---|---|---|
-| 1 | `SCREEN_REQUEST` (`0x149f49`), the outermost `before` (`community_variants::on_screen_request`) | while the last load's `goof` still points at the merged block, the store variants the listing does not hold (`inject::more_entries`: by name, engine and block), as many as the content list has room for |
-| 2 | page `0xa0fdc000` (16 KiB, `community_variants::APPEND_BASE`) | their pairs, their entries, numbered after the listed ones, and a copy of the `goof` header (`+0..+0x30`) whose built-ins are just them (`plan_append`) |
+| 1 | `SCREEN_REQUEST` (`0x149f49`), the outermost `before` (`community_variants::on_screen_request`) | while the last load's `goof` still points at the merged block, the store variants the listing does not hold (`inject::more_entries`: by bundle id, so "Rush Pro" is not taken for a listed "Rush"), as many as the content list has room for |
+| 2 | page `0xa0fdc000` (16 KiB, `community_variants::APPEND_BASE`) | their pairs, their entries, numbered after the listed ones, and a copy of the `goof` header (`+0..+0x30`) whose built-ins are just them (`plan_append`, `stage_append`): the whole batch is laid out first, and one that does not fit the page writes nothing |
 | 3 | `0x149f88` on that copy, the wrapper's flag set | the game's own loader files them: defaults, the setter, the check, then `0x217080` appends each to the content list, at most 101 |
 | 4 | `write_blocks` | their bundle blocks on the new records |
 | 5 | the request (`Ret::tail` to `0x149f49`) | through the whole chain again, with its own return address, so the hooks inside see it as before |
@@ -360,10 +360,13 @@ disc (`#[ignore]`, `$H2_DISC`):
 ## Tweakers
 
 Four rows follow Territories in the lobby and Settings game type pickers.
-The list shows all eleven rows at once: `content/ui/retail-edits/game_engine_category_listing.yaml`
-and `game_engine_category_listing_lobby.yaml` set the lists of screens 60 and
-207 to eleven rows ([ui-in-maps.md](../../extensions/game/ui-in-maps.md#retail-edits-as-data)). The
-list handler embeds nine item widgets (`0x2c55f8`) and a list scrolls when it
+The [retail edits](../../extensions/game/ui-in-maps.md#retail-edits-as-data)
+in `content/ui/retail-edits/game_engine_category_listing.yaml` and
+`game_engine_category_listing_lobby.yaml` give screens 60 and 207 eleven
+visible rows at anchor (-224, 121). The first row lines up with the picture
+pane and the last clears the button legend at both 4:3 and 16:9.
+
+The list handler embeds nine item widgets (`0x2c55f8`) and a list scrolls when it
 has more rows than item widgets, so the "add items" hook (`0x24bb60`) links
 two extra widgets (`layout_glue::GAME_TYPE_VTABLE`, vtable `0x45cad8`).
 

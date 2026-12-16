@@ -990,7 +990,7 @@ impl App {
         Ok(())
     }
 
-    /// The Tags home in front (Content > Tag library, the strip's Tags):
+    /// The Tags home in front (Assets > Tag library, the strip's Tags):
     /// Home gives way, and a link that is not a tag of every map leaves
     /// the chain.
     pub fn show_tags_home(&mut self) {

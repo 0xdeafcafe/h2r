@@ -1,4 +1,4 @@
-//! The Font editor's bench (docs/apps/studio/fonts.md): Content → Fonts,
+//! The Font editor's bench (docs/apps/studio/fonts.md): Assets → Fonts,
 //! on the data-view kit (`controls::page_header`, `page_section`,
 //! `view_state`). The header names the open font, its write chip, and
 //! Save, Undo and Redo. The font list stands at the left (above, when the

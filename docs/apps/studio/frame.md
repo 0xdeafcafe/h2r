@@ -2,7 +2,7 @@
 
 Studio opens on [Get Started](home.md#get-started) at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Packages**, **Game content**, **Tag library** and **Disc and maps**.
 
-**Disc and maps** shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter; **Content > Games** opens Home on it (`App::frame.home_maps`). **Go → Get Started** (Cmd+1) brings Get Started forward while the map and its edits remain open.
+**Disc and maps** shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter; **File > Games** opens Home on it (`App::frame.home_maps`). **Go → Get Started** (Cmd+1) brings Get Started forward while the map and its edits remain open.
 
 An open workspace has a global bar, a viewport or tag browser, the **Chain**
 of links, the **Bench** for the selected item, and the **Drawer** for
@@ -20,8 +20,8 @@ The words, one each across the window and the guide:
 
 | Part | Scope | State |
 |---|---|---|
-| Global bar | global | **Content**, **Engine**, **Tools**, [**Devices**](agent-api/agent-api-workspace.md#device-builds), **Live**, the package chip (`Package: <name> · <n>  ● <k> unsaved`, [The package chip](#the-package-chip)), reload status, **Search** (⌘K), and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
-| Documents | the two homes, then open editors | one row: the **World** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Scenarios picker is in the bar's Content menu |
+| Global bar | global | **Maps**, **Modes**, **Assets**, [**Devices**](agent-api/agent-api-workspace.md#device-builds), **Live**, the package chip (`Package: <name> · <n>  ● <k> unsaved`, [The package chip](#the-package-chip)), reload status, **Search** (⌘K), and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
+| Documents | the two homes, then open editors | one row: the **World** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Scenarios picker is in the bar's Maps menu |
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
 | Bench | one asset | the active editor. A tag page is the whole Bench: the head's write chip and **Save**, the tabs, the toolbar and its search, the path bar, then the outline, the fields and the aside by width ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
@@ -31,7 +31,7 @@ The words, one each across the window and the guide:
 
 ```text
  +-------------------------------------+-------------------------------------+
- | Content ▾ Engine ▾ Devices Live ▾ Package: Unsorted · 0 ▾  ⌘K  • game ▾ |
+ | Maps ▾ Modes ▾ Assets ▾ Devices Live ▾ Package: Unsorted · 0 ▾  ⌘K  • game ▾ |
  | World  Tags  Scripts  Cinematics   ascension  |  warthog   hud All scenarios |
  +-------------------------------------+-------------------------------------+
  | Setup ▾    More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
@@ -62,7 +62,7 @@ place, and none is listed in two (`document_tabs.rs`, a test in
 
 | Item | Place |
 |---|---|
-| Menus (Content, Engine, Tools, Live, the package chip, the game's session) | the global bar, and nothing else; the menu bar's menus are the system's ([Menus](#menus)) |
+| Menus (Maps, Modes, Assets, Live, the package chip, the game's session) | the global bar, and nothing else; the menu bar's menus are the system's ([Menus](#menus)) |
 | Device builds and job status | **Devices** in the global bar opens the Devices page; its job status stays on the button. The button stays at rest while the page is open: the strip's tab is the one mark of the open page (`ui::bar`) |
 | The two homes, **World** and **Tags** | the switch at the left of the document row; the main region shows the one in front and draws no tab of its own |
 | Open maps and documents (a tag, a script, a package), and the link pages (Session, Rendering, Objects, Devices, Imports, VR, Captures, Packages, Strings, Fonts) | the document row: the link pages after the switch, then the documents, each in open order |
@@ -99,7 +99,7 @@ counts from `app/changes.rs`):
 | `• <k> unsaved` | The edits Quit asks about. The tooltip says where they go at the next Save: `3 unsaved edits → Reach BR` |
 | Amber | Saves go to Unsorted and it holds changes |
 | Menu rows | The working package (marked), **Unsorted**, the five packages written last, each with `<n> changes · v<release>` |
-| **All packages…**, **Open Changes** | The [Changes page](changes-page.md) on the working package: every local package and its rows, and the stack with its switches and load order |
+| **All packages…**, **Open Changes** | The [Changes page](changes-page.md) on the working package: every local package and its rows, the shown package's History, and the stack with its switches and load order |
 | **New package…** | Names a package and makes it the working one |
 | **Save to ›** | Lists the other packages: one Save of every unsaved edit there, the working package left as it is (`App::save_all_to`). Off while nothing is unsaved |
 
@@ -121,13 +121,13 @@ tag to the other reach ([tag-editing.md](tag-editing.md#save-and-live)).
 Every command is one row of the command catalogue
 (`app/commands/catalogue.rs`): its id, its one label, a one-line
 explanation, its key from the shortcut table (`app/shortcuts.rs`), when it
-applies and why not, and its one place. The menu bar, the bar's Content
-and Engine ribbons, the command bar (⌘K) and `shell.menus` all read it, so
+applies and why not, and its one place. The menu bar, the bar's Maps,
+Modes and Assets ribbons, the command bar (⌘K) and `shell.menus` all read it, so
 a command has the same label, key and reason everywhere.
 
 ```
 catalogue ──► menu bar (macOS NSMenu, or drawn in the window)
-    │     ──► Content, Engine ribbons in the global bar
+    │     ──► Maps, Modes, Assets ribbons in the global bar
     │     ──► command bar rows (place · explanation or reason)
     └─────► shell.menus / shell.menu
 ```
@@ -135,18 +135,21 @@ catalogue ──► menu bar (macOS NSMenu, or drawn in the window)
 | Menu | Holds |
 |---|---|
 | Studio | About, Hide, Hide Others, Show All, Quit |
-| File | New ▸ (picture, scenario from mesh), Open ▸ (disc or map, maps folder, package), Save, Close scenario, Import ▸, Export ▸ |
+| File | New ▸ (picture, scenario from mesh), Open ▸ (disc or map, maps folder, package), Sources (Games, Imports...), Save, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, the two write rules. Edit follows the panel with the keys |
 | View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout: the fixed regions, as `layout.set` sets them), Panels ▸ (the side and drawer panels) |
 | Go | Command bar, Quick open, Get Started (Cmd+1), World, Back, Forward, Next and Previous tab |
-| Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, the game switches, Pending edits |
+| Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, the game switches, Pending edits, Inspect (Session, Rendering, Objects, VR) |
 | Window | Minimize, Zoom, Bring All to Front |
 | Help | Keyboard shortcuts |
-| Content (bar) | Scenario: Scenarios, New scenario, Forge, Lightmaps. Library: Tag library, Strings, Fonts, Captures. Game content: Game content (every game type, a row per `.rules` file), Game variants (Game content again: a game type's presets are on its page, under Presets), Clips, Skulls, Campaigns. Sources: Games, Imports |
-| Engine (bar) | Interface: UI, HUD, VR. Live game: Session, Rendering, Objects |
+| Maps (bar) | Scenarios, New scenario..., Forge, Lightmaps. Forge and Lightmaps need an open scenario |
+| Modes (bar) | Game types (every game type, a row per `.rules` file; its presets are on its page), Skulls, Campaigns, Firefight, Siege, Rules script, Playlists (a Live admin's alone) |
+| Assets (bar) | Tag library, Strings, Fonts, UI screens, HUD, Pose, Extract, Captures (Theater's clips are inside it) |
 
-Rules scripts, Firefight, Siege, cinematics and Place water are command
-bar rows only. Tests in `catalogue.rs` hold that no id
+The ribbons are one list each, with no group headings. Cinematics, Place
+water, Check and the playlist file rows are command bar rows only. The
+old ids `game-variants` and `clips` name Game types and Captures
+(`catalogue::RENAMED`). Tests in `catalogue.rs` hold that no id
 sits in two menus, no key is bound twice, and every id the menus had
 before resolves to one place.
 
@@ -202,7 +205,7 @@ toggle.
 **Link pages.** A link page is a page a chain link opens with no document
 tab of its own (`LinkPage`): `game:vr`, `game:session`, `game:rendering`,
 `game:objects`, `devices:builds`, `imports:Imports`, `films:`/`film:`/`shot:`,
-`pkg:`, `text:`, `font:`, `pose:`, which the Tools menu, `pose.open` and
+`pkg:`, `text:`, `font:`, `pose:`, which the Assets ribbon, `pose.open` and
 `shell.open` open, and the tools' `tool:<key>`. A face of the game
 (`game:face/...`) is no page: it is
 the inspector's, on the Bench of the page in front. A link page joins the
@@ -212,28 +215,28 @@ link back; a middle-click or **Close page** takes it off the strip, and the
 front goes to the front tab, else the newest page left in the strip, else
 World with a level open, else Get Started (`App::close_link_page`); closing
 the last tag or tool tab with no level open lands on Get Started too. None
-draws in the dock, whose Bench can be hidden: the Engine pages, Devices,
+draws in the dock, whose Bench can be hidden: the Inspect pages, Devices,
 Imports, Pose, Extract and the tool pages draw their own page, the others
 the full-width Bench.
 
 **Opening a page.** Every page opens one way, by its key
-(`App::open_page`, run as `Action::OpenPage`): the Content, Engine and
-Tools menu rows, the bar's **Devices**, the strip and `shell.open {page}`. There is one
+(`App::open_page`, run as `Action::OpenPage`): the ribbons' and the menu
+bar's rows, the bar's **Devices**, the strip and `shell.open {page}`. There is one
 of each page; opening one that is open brings it forward.
 
 | Menu row | Key | With nothing to show |
 |---|---|---|
-| Engine > Session, Rendering, Objects | `session`, `rendering`, `objects` | no game paired: the page says how to start or connect one (`ui::engine_page::offline`) |
-| Engine > VR | `vr` | no headset: the VR page's own state |
-| Engine > UI, HUD | `ui`, `hud` | no screen or HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
+| Game > Session, Rendering, Objects | `session`, `rendering`, `objects` | no game paired: the page says how to start or connect one (`ui::engine_page::offline`) |
+| Game > VR | `vr` | no headset: the VR page's own state |
+| Assets > UI screens, HUD | `ui`, `hud` | no screen or HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
 | Devices (the bar) | `devices` | no device: the Devices panel says what is missing |
-| Content > Imports... | `imports` | no disc folder or store: its list says the folder and the store hold no maps |
-| Tools > Pose | `pose` | no map, or no character yet: the page says which and offers **Choose character...** (`ui::pose`) |
-| Tools > Extract | `extract` | no map in front: the list says there is nothing to extract |
-| Content > Tag library | `tags` | the Tags home, indexing or empty |
-| Content > Strings, Fonts, Captures | `strings`, `fonts`, `films` | their own empty states |
-| Content > Skulls, Campaigns; Live > Playlists... (a Live admin's); the command bar's Rules script editor | `skulls`, `campaigns`, `playlists`, `rules` | the tab opens empty and stays until it is closed |
-| Content > Game content, Game variants | `game-content` | Game content, every row |
+| File > Imports... | `imports` | no disc folder or store: its list says the folder and the store hold no maps |
+| Assets > Pose | `pose` | no map, or no character yet: the page says which and offers **Choose character...** (`ui::pose`) |
+| Assets > Extract | `extract` | no map in front: the list says there is nothing to extract |
+| Assets > Tag library | `tags` | the Tags home, indexing or empty |
+| Assets > Strings, Fonts, Captures | `strings`, `fonts`, `films` | their own empty states |
+| Modes > Skulls, Campaigns, Rules script, Playlists (a Live admin's; also Live > Playlists...) | `skulls`, `campaigns`, `playlists`, `rules` | the tab opens empty and stays until it is closed |
+| Modes > Game types | `game-content` | Game content, every row |
 | Help > Keyboard shortcuts (Cmd+/) | `shortcuts` | the table; Cmd+/ again, Escape or Close closes it |
 
 `home`, `world`, `scripts` and `cinematics` open the same way; World,
@@ -350,7 +353,7 @@ as one page of the strip, never as a window over the frame
 | History | `history` | the inspector's and Tags' **History** | `history.shown` |
 | Clouds | `clouds` | the Environment tool's Clouds group, the inspector's Clouds panel, a click on the clouds | `environment.clouds_editor` |
 | Keyboard shortcuts | `shortcuts` | Help > Keyboard shortcuts, Cmd+/ | none |
-| New picture | `new-asset` | Content > New picture..., File > New, the command bar, `asset.new.open` | `new_asset.form.open` |
+| New picture | `new-asset` | File > New > New picture..., File > New, the command bar, `asset.new.open` | `new_asset.form.open` |
 | Generate lightmaps | `generate-lightmaps` | the Environment tool's Bake section | `light_bake.dialog.open` |
 
 - **One tab each.** Opening a tool that is open brings its tab forward.
@@ -416,7 +419,7 @@ The World's tools sit on the side panel's **rail** (`rail_tools`,
 
 | Part | Rule |
 |---|---|
-| Side panel | At the right by default; **View → Layout → Side panel on the other edge** moves it (`layout.set {side}`). **View → Layout → Side panel** hides it (`layout.set {side_open}`) and shows it again; a hidden side panel gives the main region its width. Choosing a World tool (the rail, a menu, `chain.layout {level_tab}`, Content → Lightmaps) shows it again |
+| Side panel | At the right by default; **View → Layout → Side panel on the other edge** moves it (`layout.set {side}`). **View → Layout → Side panel** hides it (`layout.set {side_open}`) and shows it again; a hidden side panel gives the main region its width. Choosing a World tool (the rail, a menu, `chain.layout {level_tab}`, Maps → Lightmaps) shows it again |
 | Width | The divider between main and side follows the window until a drag pins it: the active tool's width or the share the Bench asks for (` and `chain.layout {here}` let go of a pinned width); a double-click lets go too (`Dock::side_width`) |
 | Drawer | The row's tabs open and close the six panels; a drag of the divider over the drawer sets its height, a double-click gives it back (`Widths::drawer`). The row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
 | Menus | View → Panels lists the side and drawer panels, checked while open: a side panel's row shows the side panel (a tool's row also picks the tool) or hides it when it already shows; a drawer panel's row opens or closes the drawer on it (`App::toggle_panel`). **View → Layout → Reset layout** puts both workspaces back to the default |
@@ -473,7 +476,7 @@ stack use the full work area. The Drawer uses the space above its row when it is
 | how to fill it | nothing open |
 
 The Scenario home's **Scenario tags** tool shows the tags of the current map
-([Scenario tags](#map-tags), `ui::frame::show_map_tags`). **Content → Tag library**
+([Scenario tags](#map-tags), `ui::frame::show_map_tags`). **Assets → Tag library**
 or the **Tags** tab opens the Tags home while the map stays open; the
 **Scenario** tab or **Go → World** goes back to the scenario.
 In a map Cmd+L switches the Scenario home between **Scenario tags** and
@@ -536,8 +539,8 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Off options | a segmented option that cannot be picked is greyed and says why in a one-line tooltip (`segmented_off`, `Some(reason)` per option) |
 | Row menus | a row with many commands has one **Filter v** or ellipsis menu, not a run of inline words: the field panel's filters are one **Filter** menu beside its search, and a list's commands one ellipsis menu on its hovered line ([tag-editing.md](tag-editing.md#lists-blocks)) |
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
-| Actions | keep commands out of navigation groups. The **Documents** overflow menu follows the document tabs; the Maps picker is in the bar's **Content** menu |
-| Global bar | **Content**, **Engine** and **Tools** open grouped command ribbons ([Menus](#menus)). Content groups Scenario, Library, Game content and Sources. Engine groups Interface and Live game. Tools groups Characters (the Pose page). **Live** shows the signed-in name and account controls. Package, Search and the game link follow. |
+| Actions | keep commands out of navigation groups. The **Documents** overflow menu follows the document tabs; the Scenarios picker is in the bar's **Maps** ribbon |
+| Global bar | **Maps**, **Modes** and **Assets** open command ribbons, one list each ([Menus](#menus)): Maps holds the levels, Modes the game types and map modes, Assets the library, the interface and the workbenches. **Live** shows the signed-in name and account controls. Package, Search and the game link follow. |
 | Chain row | shares the document row. A hairline precedes the breadcrumbs when any are shown. The current breadcrumb is underlined |
 | Document strip | the **Scenario** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Scenario** is on the switch while a map is open; a click on it is the way back to the level from any tag |
 | Bench header | view tabs, with a picker at narrow widths. A tag's title band groups name and actions, path and edit destination above its lenses ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
@@ -557,8 +560,8 @@ item's ID (`Headless::id_conflicts`, `controls::check_id_conflicts`). Players
 run with `io.ConfigDebugHighlightIdConflicts` off, so the gate is the check.
 A map's ID is its source and name (`here-h1-beavercreek`, `here-ce-3fa2-mymap`), as two games share names.
 
-**Content → Scenarios** (`chain_row::maps_popup`, opened by `ui/bar.rs` under the
-Content button) opens the level picker (`ui/chain_row.rs`), built from
+**Maps → Scenarios** (`chain_row::maps_popup`, opened by `ui/bar.rs` under the
+Maps button) opens the level picker (`ui/chain_row.rs`), built from
 `App::level_catalog` (`app/level_catalog.rs`). The VR workspace's scene
 control opens the same picker (`chain_row::scene_popup`, `Use::Scene`): the
 Halo 2 tab only, no import cards or shared maps, the chosen level marked, and
@@ -847,11 +850,14 @@ takes no focus or clicks.
 
 | When | The card shows |
 |---|---|
-| At once | Name, type, game, literal path, whether the shown map holds the tag and how many maps do; for a picture or a sound, its slot at its final size with a skeleton in it ([Preview slots](design-standards.md#preview-slots)) |
-| After 0.27 s (`PEEK_DELAY`) | The draft bitmap or a framed model, fitted in a 320 by 240 slot, or a silent waveform in a 56 pt band, fading in over the skeleton a frame after the delay; a tinted decal or a particle render for `effe` and `prt3`. A shader or legacy particle can show a labelled source bitmap |
+| At once | Name, type, game, literal path, then where it is in one line (`tag_preview::place_line`): how many maps hold it and whether the shown map, the one the scope chip names, is one (`In 32 maps, not 00a_introduction`); for a picture or a sound, its slot at its final size with a skeleton in it ([Preview slots](design-standards.md#preview-slots)) |
+| After 0.27 s (`PEEK_DELAY`) | The draft bitmap or a framed model, fitted in a 320 by 240 slot, or the waveform in a 56 pt band (its length and `Space plays`), fading in over the skeleton a frame after the delay; a tinted decal or a particle render for `effe` and `prt3`. A shader or legacy particle can show a labelled source bitmap |
 | Space on a sound | Plays or stops it (and does not peek). Leaving the row stops it. Space typed into a search box does not audition |
 | Mouse button down, or Esc | No card |
 
+A preview needs the tag in the shown map. A tag the shown map lacks says
+`Open the tag to preview it` (`tag_preview::OPEN_TO_PREVIEW`): opening it
+shows one of its maps.
 ### Opening tags
 
 A tag of the open map opens in a document tab (`app/shell.rs`), as in
@@ -913,9 +919,9 @@ In [frame-content.md](frame-content.md#surfaces-and-controls).
 
 In [frame-content.md](frame-content.md#content).
 
-### Content menu
+### Ribbons
 
-In [frame-content.md](frame-content.md#content-menu).
+In [frame-content.md](frame-content.md#ribbons).
 
 ### Drawer
 

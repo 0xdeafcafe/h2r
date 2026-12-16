@@ -30,15 +30,15 @@ command bar and `shell.menus`.
 | Menu | Holds |
 |---|---|
 | ick | About ick, Hide ick, Hide Others, Show All, Quit ick |
-| File | New ▸, Open ▸, Save, Close scenario, Import ▸, Export ▸ |
+| File | New ▸, Open ▸, Sources (Games, Imports...), Save, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, the two write rules |
 | View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (every side and drawer panel, [frame.md](frame.md#docking)) |
 | Go | Command bar, Quick open, Get Started, World, Back, Forward, Next and Previous tab |
-| Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, the game switches, Pending edits |
+| Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, the game switches, Pending edits, Inspect (Session, Rendering, Objects, VR) |
 | Window | Minimize, Zoom, Bring All to Front |
 | Help | Keyboard shortcuts (a page of the strip, [frame.md](frame.md#tool-pages)) |
 
-Content and Engine are the global bar's ribbons, not menu bar menus.
+Maps, Modes and Assets are the global bar's ribbons, not menu bar menus.
 Without the system menu bar (`native_menu` off) `window_menu_bar` draws the
 same rows, keys and states in the window.
 

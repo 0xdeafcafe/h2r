@@ -852,33 +852,57 @@ pub fn plan_append<M: Mem>(
     if entries.is_empty() {
         return None;
     }
-    let mut at = APPEND_BASE;
+    let head_at = stage_append(m, goof, &entries, APPEND_BASE, APPEND_SIZE)?;
+    Some(Append { goof: head_at, entries: entries.len(), listed, lines })
+}
+
+/// Writes `entries` for the loader in the page at `base` (`size` bytes):
+/// their pairs from its start, then their entries, then a copy of `goof`'s
+/// header whose built-ins are just them. The whole batch is laid out and
+/// checked against the page first, so a batch that does not fit writes
+/// nothing. The header's address, or `None` when the batch does not fit
+/// or a read or write fails.
+pub fn stage_append<M: Mem>(m: &mut M, goof: u32, entries: &[NewEntry], base: u32, size: u32) -> Option<u32> {
+    let end = base as u64 + size as u64;
+    let mut at = base as u64;
+    let mut pairs = Vec::with_capacity(entries.len());
     let mut block = Vec::new();
-    for e in &entries {
-        let pairs: Vec<u8> = e
+    for e in entries {
+        let bytes: Vec<u8> = e
             .pairs
             .iter()
             .flat_map(|(s, v)| s.to_le_bytes().into_iter().chain(v.to_le_bytes()))
             .collect();
-        block.extend_from_slice(&e.encode(at));
-        if !m.wr(at, &pairs) {
+        let next = at + bytes.len() as u64;
+        if next > end {
             return None;
         }
-        at += pairs.len() as u32;
+        block.extend_from_slice(&e.encode(at as u32));
+        pairs.push((at as u32, bytes));
+        at = next;
     }
     let block_at = at;
-    let head_at = (block_at + block.len() as u32 + 0xf) & !0xf;
-    if head_at + GOOF_HEAD > APPEND_BASE + APPEND_SIZE {
+    let head_at = (block_at + block.len() as u64 + 0xf) & !0xf;
+    if head_at + GOOF_HEAD as u64 > end {
         return None;
     }
+    let (block_at, head_at) = (block_at as u32, head_at as u32);
     let mut head = [0; GOOF_HEAD as usize];
-    if !m.rd(goof, &mut head) || !m.wr(block_at, &block) {
+    if !m.rd(goof, &mut head) {
+        return None;
+    }
+    for (at, bytes) in &pairs {
+        if !m.wr(*at, bytes) {
+            return None;
+        }
+    }
+    if !m.wr(block_at, &block) {
         return None;
     }
     let off = GOOF_BUILTINS as usize;
     head[off..off + 4].copy_from_slice(&(entries.len() as u32).to_le_bytes());
     head[off + 4..off + 8].copy_from_slice(&block_at.to_le_bytes());
-    m.wr(head_at, &head).then_some(Append { goof: head_at, entries: entries.len(), listed, lines })
+    m.wr(head_at, &head).then_some(head_at)
 }
 
 /// The hook on every screen request (`SCREEN_REQUEST`, outermost): when
@@ -887,23 +911,30 @@ pub fn plan_append<M: Mem>(
 /// built-ins first, so the list the request opens shows them; then the
 /// request goes on, through the whole chain, with its own return address.
 fn on_screen_request(c: &mut hooks::Call<'_>) -> Result<hooks::Flow, runtime::GuestFault> {
+    if IN_ORIGINAL.load(Ordering::SeqCst) {
+        return Ok(hooks::Flow::Continue);
+    }
     let goof = LOADED_GOOF.load(Ordering::SeqCst);
-    if goof == 0 || IN_ORIGINAL.load(Ordering::SeqCst) {
+    if goof == 0 {
+        say_append(0, "no load has extended the built-in list yet");
         return Ok(hooks::Flow::Continue);
     }
     let Some(offered) = last_offered() else {
+        say_append(0, "no load has extended the built-in list yet");
         return Ok(hooks::Flow::Continue);
     };
-    let plan = {
+    let (plan, held) = {
         let store = crate::game_variants::store();
         let store = store.lock().unwrap_or_else(|e| e.into_inner());
         let rt = Arc::clone(c.ctx.runtime());
         let mut mem = rt.memory();
-        plan_append(&mut *mem, goof, ENTRIES_AT, &store, &offered)
+        (plan_append(&mut *mem, goof, ENTRIES_AT, &store, &offered), store.entries().len())
     };
     let Some(plan) = plan else {
+        say_append(held, "none the last load did not list (a Live fetch lands in the store first)");
         return Ok(hooks::Flow::Continue);
     };
+    say_append(held, "appending");
     for line in &plan.lines {
         eprintln!("{line}");
     }
@@ -926,6 +957,17 @@ fn on_screen_request(c: &mut hooks::Call<'_>) -> Result<hooks::Flow, runtime::Gu
             Ok(guest_layout::entry::Ret::tail(entry.eax, guest_layout::points::SCREEN_REQUEST.base).with_ecx(entry.ecx))
         })
     })
+}
+
+/// Says what the screen request's append found, once each time it changes
+/// (the store's size or the reason): every screen request runs it.
+fn say_append(held: usize, what: &'static str) {
+    static LAST: std::sync::Mutex<Option<(usize, &'static str)>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if *last != Some((held, what)) {
+        *last = Some((held, what));
+        logging::info!(target: "community_variants", "screen request: {held} in the variant store; {what}");
+    }
 }
 
 // ---- hooks ----
