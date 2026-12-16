@@ -528,7 +528,10 @@ impl Layout {
             } else {
                 rise
             };
-            let mat = if alpine || v.abs() >= 65. {
+            // The sandstone has horizontal bedding that repeats visibly
+            // on tall ribs. Keep it on low outcrops and the shore apron.
+            let tall = self.design.shape.is_some() && rise > 8.;
+            let mat = if alpine || tall || v.abs() >= 65. {
                 &grey
             } else {
                 &sandstone
