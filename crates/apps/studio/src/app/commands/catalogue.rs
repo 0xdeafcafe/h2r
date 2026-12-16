@@ -600,7 +600,7 @@ pub(crate) fn current(app: &App, d: &Def) -> bool {
         // The game type page is keyed by its game type while one is open.
         (_, "rules-script") => front == "rules" || front.starts_with("game-type:"),
         (Run::Page(key), _) => front == key,
-        (_, "games") => front == "home",
+        (_, "games") => front == "games",
         (_, "maps") => front == "world",
         (_, "forge") => front == d.id,
         _ => false,

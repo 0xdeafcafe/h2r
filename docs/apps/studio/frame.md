@@ -1,8 +1,8 @@
 # The frame: Content, Chain, Bench
 
-Studio opens on [Get Started](home.md#get-started) at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Packages**, **Game content**, **Tag library** and **Disc and maps**.
+Studio opens on [Get Started](home.md#get-started) at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Packages**, **Game content**, **Tag library** and **Games**.
 
-**Disc and maps** shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter; **File > Games** opens Home on it (`App::frame.home_maps`). **Go → Get Started** (Cmd+1) brings Get Started forward while the map and its edits remain open.
+**Games** is its own tab: it shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter; **File > Sources > Games** opens it. **Go → Get Started** (Cmd+1) brings Get Started forward while the map and its edits remain open.
 
 An open workspace has a global bar, a viewport or tag browser, the **Chain**
 of links, the **Bench** for the selected item, and the **Drawer** for
@@ -148,6 +148,7 @@ toggle.
 | Scripts, Cinematics | `scripts:<map>`, `cinematics:<map>` (`scripts`, `cinematics` for the open level) | their own body. They are the open level's: another level's key is refused |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |
 | Devices | `devices` | its own page (`page:devices`): device builds |
+| Games | `games` | its own page (`page:games`): the disc folder's sources by game and the package lists, a source list beside the picked source ([home.md](home.md#the-games-page)) |
 | Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
 | Pose | `pose` | its own page (`page:pose`): the Pose page ([pose-studio.md](pose-studio.md)) |
 | Make, Image editor, Model editor, History, Clouds, Keyboard shortcuts, New picture, Generate lightmaps | `make`, `image-editor`, `model-editor`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps` | its own page (`page:<key>`): the tool, under its page header ([Tool pages](#tool-pages)) |

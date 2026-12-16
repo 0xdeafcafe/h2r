@@ -28,6 +28,7 @@ mod layout;
 mod light;
 mod light_bake;
 mod mesh_ask;
+mod games_page;
 mod imports_page;
 mod tool_pages;
 mod extract_page;
@@ -138,7 +139,6 @@ mod game_content;
 mod game_presets;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
-mod content_home;
 /// The tag workspace's start page and status-line bar.
 mod workspace;
 /// The game type script window (`app::rules_edit`).
@@ -326,7 +326,7 @@ pub struct Studio {
     forge_palette: forge_palette::Palette,
     /// The tag workspace's start page and status-line bar
     /// (`app::workspace`).
-    workspace: workspace::WorkspaceUi,
+    pub(crate) workspace: workspace::WorkspaceUi,
     /// View > Performance (`crate::perf`).
     perf: perf_overlay::PerfOverlay,
     /// What moved in the last frame, so the next is drawn at full rate

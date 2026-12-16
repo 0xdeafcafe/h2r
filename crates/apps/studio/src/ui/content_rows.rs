@@ -1,5 +1,5 @@
 //! What the bar's and menus' rows do that no [`Action`] of its own does:
-//! the Games home, the tag views, the lightmaps section, the game type
+//! the Games page, the tag views, the lightmaps section, the game type
 //! editors and the engine's tests of the open level. The pages (Tag
 //! library, Imports, the Inspect pages) are [`Action::OpenPage`]. The bar
 //! pushes [`Action::Row`] for a click and `shell.menu` runs the same
@@ -16,7 +16,7 @@ use crate::app::{Action, App};
 pub enum Row {
     /// Maps > Scenarios: the picker of scenarios (the window's popup).
     Maps,
-    /// File > Games: Home.
+    /// File > Sources > Games: the Games page.
     Games,
     /// The command bar's Clear tag filters: every tag of every kind, with no filter.
     All,
@@ -56,11 +56,8 @@ pub(crate) fn run(app: &mut App, row: Row) {
             // The window opens its picker on its next frame.
             let _ = app.dialog_set("scenarios", true, &Value::Null, true);
         }
-        // Home on its maps listing, the page the row names.
-        Row::Games => {
-            app.frame.home = true;
-            app.frame.home_maps = true;
-        }
+        // The Games tab (`LinkPage::Games`), opened as any page is.
+        Row::Games => app.dispatch(Action::OpenPage("games".into())),
         Row::All => {
             frame::show_repository(app);
             app.frame.tags_show_all = true;

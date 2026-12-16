@@ -64,6 +64,9 @@ pub enum LinkPage {
     /// The Halo 1, Halo 3 and Campaign Evolved conversions
     /// (`imports:Imports`; docs/apps/studio/imports.md).
     Imports,
+    /// The disc folder's games and the packages: sources with their maps
+    /// (`games:Games`; docs/apps/studio/home.md, "Games").
+    Games,
     /// A character posed by hand (`pose:Pose`; docs/apps/studio/pose-studio.md).
     Pose,
     /// The Extract tool: tags out as standard files (`extract:Extract`;
@@ -96,13 +99,14 @@ pub enum LinkPage {
 }
 
 impl LinkPage {
-    pub const ALL: [LinkPage; 20] = [
+    pub const ALL: [LinkPage; 21] = [
         LinkPage::Vr,
         LinkPage::Session,
         LinkPage::Rendering,
         LinkPage::Objects,
         LinkPage::Devices,
         LinkPage::Imports,
+        LinkPage::Games,
         LinkPage::Pose,
         LinkPage::Extract,
         LinkPage::Films,
@@ -133,6 +137,7 @@ impl LinkPage {
             ("game", "objects") => LinkPage::Objects,
             ("devices", _) => LinkPage::Devices,
             ("imports", _) => LinkPage::Imports,
+            ("games", _) => LinkPage::Games,
             ("pose", _) => LinkPage::Pose,
             ("extract", _) => LinkPage::Extract,
             ("pkg", _) => LinkPage::Packages,
@@ -160,6 +165,7 @@ impl LinkPage {
             LinkPage::Objects => "objects",
             LinkPage::Devices => "devices",
             LinkPage::Imports => "imports",
+            LinkPage::Games => "games",
             LinkPage::Pose => "pose",
             LinkPage::Extract => "extract",
             LinkPage::Films => "films",
@@ -190,6 +196,7 @@ impl LinkPage {
             LinkPage::Objects => "Objects",
             LinkPage::Devices => "Devices",
             LinkPage::Imports => "Imports",
+            LinkPage::Games => "Games",
             LinkPage::Pose => "Pose",
             LinkPage::Extract => "Extract",
             LinkPage::Films => "Captures",
@@ -217,6 +224,7 @@ impl LinkPage {
             | LinkPage::Objects
             | LinkPage::Devices
             | LinkPage::Imports
+            | LinkPage::Games
             | LinkPage::Pose
             | LinkPage::Extract => {
                 Body::Page(self)
@@ -245,6 +253,7 @@ impl LinkPage {
             LinkPage::Objects => other("game", "objects"),
             LinkPage::Devices => other("devices", "builds"),
             LinkPage::Imports => other("imports", "Imports"),
+            LinkPage::Games => other("games", "Games"),
             LinkPage::Pose => other("pose", "Pose"),
             LinkPage::Extract => other("extract", "Extract"),
             LinkPage::Films => other(crate::app::films::LIBRARY, crate::app::films::LIBRARY_REST),
@@ -293,6 +302,7 @@ impl Body {
             Body::Page(LinkPage::Objects) => "page:objects",
             Body::Page(LinkPage::Devices) => "page:devices",
             Body::Page(LinkPage::Imports) => "page:imports",
+            Body::Page(LinkPage::Games) => "page:games",
             Body::Page(LinkPage::Make) => "page:make",
             Body::Page(LinkPage::ImageEditor) => "page:image-editor",
             Body::Page(LinkPage::ModelEditor) => "page:model-editor",
