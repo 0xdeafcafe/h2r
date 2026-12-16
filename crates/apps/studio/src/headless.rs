@@ -2843,8 +2843,11 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(app.session.selected_volume(), Some(1));
         assert_eq!(app.session.selected(), None);
-        // Find placements opens on demand and shows the picked volume.
-        h.step(&mut app, &Step::Click("Find placements".into(), Button::Left)).unwrap();
+        // Find placements opens on demand and shows the picked volume. At
+        // this width the World's strip keeps its tool icons and Find
+        // placements is in More (`toolbar::picker_budget`).
+        h.step(&mut app, &Step::Click("toolbar-more".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("more-find".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         let scene: Vec<&str> = h.scene.items.iter().map(|item| item.label.as_str()).collect();
         assert!(scene.iter().any(|label| *label == "Volumes###block-volumes"), "{scene:?}");
