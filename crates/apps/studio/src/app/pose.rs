@@ -351,53 +351,6 @@ impl Backdrop {
     }
 }
 
-/// Where the key light comes from.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Light {
-    /// Over the camera's shoulder, turning with it.
-    #[default]
-    Camera,
-    /// From above.
-    Top,
-    /// From behind the character, against the camera: a rim.
-    Rim,
-}
-
-impl Light {
-    pub const ALL: [Light; 3] = [Light::Camera, Light::Top, Light::Rim];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Light::Camera => "camera",
-            Light::Top => "top",
-            Light::Rim => "rim",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Light::Camera => "Key",
-            Light::Top => "Top",
-            Light::Rim => "Rim",
-        }
-    }
-
-    pub fn parse(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|l| l.name() == name)
-    }
-
-    /// The direction toward the light for `camera`.
-    pub fn key(self, camera: &Camera) -> [f32; 3] {
-        use scenario_edit::geometry::{add, normalize, scale};
-        let [f, r, up] = camera.basis();
-        match self {
-            Light::Camera => normalize(add(scale(f, -1.0), add(scale(r, -0.6), scale(up, 0.55)))),
-            Light::Top => normalize([0.15, 0.1, 1.0]),
-            Light::Rim => normalize(add(scale(f, 0.9), scale(up, 0.45))),
-        }
-    }
-}
-
 /// The mouth: its weight, and the sound it was read from when it was.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mouth {
@@ -441,7 +394,9 @@ pub struct PoseStudio {
     pub mouth: Mouth,
     pub view: View,
     pub backdrop: Backdrop,
-    pub light: Light,
+    /// The stage's light: its rig and the preset or saved rig it came
+    /// from (`app::stage_light`).
+    pub light: super::stage_light::StageLight,
     pub characters: Picker<CharacterRow>,
     /// Every map's characters, for the picker with no map open
     /// (`app::pose_catalog`).
@@ -469,6 +424,13 @@ pub struct PoseStudio {
     pub poles: HashMap<usize, [f32; 3]>,
     /// The Look tool's point, model space.
     pub look: Option<[f32; 3]>,
+    /// What drew the stage's picture last, as its renderer's chip says
+    /// (`app::pose_stage`).
+    pub shown: super::pose_stage::Shown,
+    /// What the game's renderer answers the character's emblem names with
+    /// (`HostObjects::set_emblem`): the executable's, read with its tables
+    /// (`App::install_retail_tables`).
+    pub host_emblem: Option<game_render::native_objects_glue::host::HostEmblem>,
 }
 
 /// What a drag on the selected bone's handle does (docs/apps/studio/
@@ -1146,18 +1108,19 @@ impl App {
 
 /// `model` drawn by the stage's renderer (the native preview's resident
 /// portrait, `preview::Portrait`) at `camera` over `backdrop`, lit by
-/// `light`, as RGBA bytes: what `pose.render` writes and the page shows.
+/// `light`'s strongest lamp, as RGBA bytes: what `pose.render` writes and
+/// the page shows.
 pub fn draw(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     model: &PoseModel,
     camera: &Camera,
     backdrop: Backdrop,
-    light: Light,
+    light: super::stage_light::Rig,
     size: [u32; 2],
 ) -> Result<(Vec<u8>, u32, u32), String> {
     let mut stage = preview::Portrait::new(device, queue, &model.piece, size);
-    stage.render(device, queue, &model.nodes, model.sphere, camera, light.key(camera), backdrop.colour());
+    stage.render(device, queue, &model.nodes, model.sphere, camera, light.main_toward(camera), backdrop.colour());
     let texture = stage.texture();
     let rgba = crate::headless::read_texture(device, queue, texture).map_err(|e| format!("{e:#}"))?;
     Ok((rgba, texture.width(), texture.height()))

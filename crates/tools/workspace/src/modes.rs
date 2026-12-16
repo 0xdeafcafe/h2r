@@ -59,6 +59,10 @@ fn script(job: &Job<'_>) -> Result<rules::Ir, Failure> {
 }
 
 pub fn check_rules(job: &Job<'_>) -> Result<(), Failure> {
+    // A preset a playlist may name: resolved as a `variant` item's is.
+    if job.item.preset.is_some() {
+        return no_tag(job);
+    }
     // A source ending `.firefight.json` is a wave set, not a script.
     if crate::firefight_sets::is_set(job.item) {
         return crate::firefight_sets::check(job);
@@ -67,6 +71,11 @@ pub fn check_rules(job: &Job<'_>) -> Result<(), Failure> {
 }
 
 pub fn check_variant(job: &Job<'_>) -> Result<(), Failure> {
+    // A preset of a game type the set holds: the set's registry resolves
+    // it and names one it cannot ([`script_registry`]).
+    if job.item.preset.is_some() {
+        return no_tag(job);
+    }
     if job.item.source.as_deref().is_some_and(|name| name.ends_with(".h2variant")) {
         no_tag(job)?;
         return variants::portable::import(&text(job)?)

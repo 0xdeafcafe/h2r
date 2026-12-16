@@ -349,7 +349,7 @@ impl Default for RulesEditor {
 pub fn starters() -> Vec<(String, &'static str)> {
     let mut out: Vec<(String, &'static str)> = rules::builtin::ALL
         .iter()
-        .chain(rules::builtin::LISTED)
+        .chain(rules::builtin::LISTED.iter().filter(|b| b.preset.is_none()))
         .map(|b| (format!("{} (built in)", b.name), b.source))
         .collect();
     static FIREFIGHT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -480,6 +480,17 @@ pub fn script_section(check: &Check) -> Option<ScriptSection> {
 pub fn game_variant_file(source: &str) -> Result<(String, String), String> {
     let (ir, _) = rules::ship(source).map_err(|e| e.to_string())?;
     game_variant_of(&ir, Some(source))
+}
+
+/// The variant of the preset `name` of a game type's `source`
+/// (`variants::game_type::from_preset`): its file name and `.h2variant` text.
+pub fn preset_variant_file(source: &str, name: &str) -> Result<(String, String), String> {
+    let (ir, _) = rules::ship(source).map_err(|e| e.to_string())?;
+    let presets = rules::lang::diagnose(source).presets;
+    let p = presets.iter().find(|p| p.name == name).ok_or_else(|| format!("{} has no preset {name:?}", ir.header.name))?;
+    let bundle = variants::game_type::from_preset(&ir, Some(source), p).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string_pretty(&bundle).map_err(|e| e.to_string())?;
+    Ok((variants::portable::file_name(&bundle.name), text + "\n"))
 }
 
 /// [`game_variant_file`] for a script already built (`source` travels

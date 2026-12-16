@@ -15,9 +15,11 @@ use super::view::Gpu;
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::anim::{AnimError, FacePose, node_label, parent_of, tree_order};
-use crate::app::pose::{self, Angle, Backdrop, Light};
+use crate::app::pose::{self, Angle, Backdrop};
+use crate::app::pose_stage::Quality;
 
 mod controls;
+mod lights;
 
 const OPEN: MethodDef = def(
     m::POSE_OPEN,
@@ -28,9 +30,9 @@ const OPEN: MethodDef = def(
 );
 const GET: MethodDef = def(
     m::POSE_GET,
-    "The pose on the page: each bone's local rotation ([x,y,z,w] and `angles` [yaw,pitch,roll] degrees), translation, whether each is posed (keyed) or at the model's rest, its depth, its opposite on the other side, and its posed model-space matrix; the selected bone, the mouth (its weight, what drives it: talk, jaw or none, and the sound it was read from), undo and redo (`undo_step` names the step, as Edit > Undo does), the page's panels and tool (as pose.panel answers), and the stage's view",
+    "The pose on the page: each bone's local rotation ([x,y,z,w] and `angles` [yaw,pitch,roll] degrees), translation, whether each is posed (keyed) or at the model's rest, its depth, its opposite on the other side, and its posed model-space matrix; the selected bone, the mouth (its weight, what drives it: talk, jaw or none, and the sound it was read from), undo and redo (`undo_step` names the step, as Edit > Undo does), the page's panels and tool (as pose.panel answers), the stage's view, and what drew the stage last (`stage.quality` game or preview, null before the page drew it; `gaps` the parts not as in the game; `why` the preview's reason)",
     "{}",
-    r#"{"character":"{tag,name,group,graph,bones}","bones":"[{index,name,parent,depth,opposite,posed:{rotation,translation},rotation,angles,translation,world}]","selected":"integer|null","mouth":"{weight,drive,talk,sound,at_ms,ticks,byte}","can_undo":"boolean","can_redo":"boolean","undo_step":"string|null","panels":"{left,right,right_folded,drawer,tool,space,bones_hidden}","view":"{yaw,pitch,zoom,backdrop,light}","notes":"[string]"}"#,
+    r#"{"character":"{tag,name,group,graph,bones}","bones":"[{index,name,parent,depth,opposite,posed:{rotation,translation},rotation,angles,translation,world}]","selected":"integer|null","mouth":"{weight,drive,talk,sound,at_ms,ticks,byte}","can_undo":"boolean","can_redo":"boolean","undo_step":"string|null","panels":"{left,right,right_folded,drawer,tool,space,bones_hidden}","view":"{yaw,pitch,zoom,backdrop,light}","stage":"{quality,gaps,why}","notes":"[string]"}"#,
     "{}",
 );
 const SET: MethodDef = def(
@@ -98,15 +100,18 @@ const LIPSYNC: MethodDef = def(
 );
 const RENDER: MethodDef = def(
     m::POSE_RENDER,
-    "Draw the pose as the page's stage does (the native preview renderer: base maps, one key light, no game shaders) to a PNG outside Git: `view` front, side, three_quarter or back framed on the character, default the stage's own orbit; `backdrop` dark, mid or light and `light` camera, top or rim, default the stage's. With no renderer here the PNG is null and a note says why",
-    r#"{"path?":"string (a .png)","size?":"[w,h] (default [640,480])","view?":"front|side|three_quarter|back","backdrop?":"dark|mid|light","light?":"camera|top|rim"}"#,
-    r#"{"png":"string|null","width":"integer","height":"integer","covered":"integer","notes":"[string]"}"#,
+    "Draw the pose as the page's stage does to a PNG outside Git: by the game's renderer (the game's object shaders, its layers around the opaque parts such as an emblem, its post), else by the native preview (base maps, one key light), `quality` saying which and `gaps` what is not as in the game; `renderer` preview draws the preview alone, for a side-by-side. `view` front, side, three_quarter or back framed on the character, default the stage's own orbit; `backdrop` dark, mid or light, default the stage's; `light` a light preset's id or a saved rig's name (pose.lights), default the stage's rig. With no renderer here the PNG is null and a note says why",
+    r#"{"path?":"string (a .png)","size?":"[w,h] (default [640,480])","view?":"front|side|three_quarter|back","backdrop?":"dark|mid|light","light?":"string (a pose.lights preset id or saved name)","renderer?":"game|preview (default game)"}"#,
+    r#"{"png":"string|null","width":"integer","height":"integer","covered":"integer","quality":"game|preview|null","gaps":"[string]","parts":"{opaque,first,overlay,sorted,sections,colours}|null (the game's layer-3, layer-1, layer-2 and layer-15 parts drawn; sections: each drawn section's parts by layer; colours: the change colours drawn with, null the default)","notes":"[string]"}"#,
     r#"{"path":"$OUT/pose.png","view":"front"}"#,
 );
 
 #[derive(Default)]
 pub struct PoseApi {
     gpu: Option<Result<Gpu, String>>,
+    /// The game's renderer `pose.render` draws by (`app::pose_stage`), kept
+    /// across calls so a character loads once.
+    game: crate::app::pose_stage::GameStage,
 }
 
 impl Provider for PoseApi {
@@ -124,6 +129,8 @@ impl Provider for PoseApi {
             UNDO,
             controls::CAMERA,
             controls::PANEL,
+            lights::LIGHTS,
+            lights::LIGHT,
             PRESETS,
             PRESET_SAVE,
             PRESET_APPLY,
@@ -154,6 +161,8 @@ impl Provider for PoseApi {
             m::POSE_SELECT => controls::select(app, &p),
             m::POSE_CAMERA => controls::camera(app, &p),
             m::POSE_PANEL => controls::panel(app, &p),
+            m::POSE_LIGHTS => lights::lights(app),
+            m::POSE_LIGHT => lights::light(app, &p),
             _ => return None,
         })
     }
@@ -290,6 +299,7 @@ fn get(app: &mut App) -> Reply {
         "undo_step": app.pose_step_title(true),
         "panels": controls::panel_json(app),
         "view": {"yaw": v.yaw.to_degrees(), "pitch": v.pitch.to_degrees(), "zoom": v.zoom, "backdrop": app.pose.backdrop.name(), "light": app.pose.light.name()},
+        "stage": stage_shown(&app.pose.shown),
         "notes": notes,
     }))
 }
@@ -403,10 +413,15 @@ impl PoseApi {
             None => app.pose.backdrop,
         };
         let light = match p.opt_str("light")? {
-            Some(l) => Light::parse(l).ok_or_else(|| err(code::INVALID_PARAMS, format!("light is camera, top or rim, not {l:?}")))?,
-            None => app.pose.light,
+            Some(l) => app.pose_light_named(l).map_err(|e| err(code::INVALID_PARAMS, e))?.0,
+            None => app.pose.light.rig,
         };
         let size = size(p)?;
+        let want_game = match p.opt_str("renderer")? {
+            None | Some("game") => true,
+            Some("preview") => false,
+            Some(r) => return Err(err(code::INVALID_PARAMS, format!("renderer is game or preview, not {r:?}"))),
+        };
         let face = app.pose_picture().map_err(failed)?;
         let mut notes = face.pose.notes.clone();
         let out = match p.opt_str("path")? {
@@ -418,7 +433,7 @@ impl PoseApi {
         };
         let Some(model) = &face.pose.model else {
             notes.push("no model to draw".into());
-            return Ok(json!({"png": Value::Null, "width": 0, "height": 0, "covered": 0, "notes": notes}));
+            return Ok(json!({"png": Value::Null, "width": 0, "height": 0, "covered": 0, "quality": Value::Null, "gaps": [], "parts": Value::Null, "notes": notes}));
         };
         super::docs::outside_git(&out)?;
         let gpu = self.gpu.get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}")));
@@ -426,18 +441,51 @@ impl PoseApi {
             Ok(g) => g,
             Err(e) => {
                 notes.push(format!("no renderer here: {e}"));
-                return Ok(json!({"png": Value::Null, "width": 0, "height": 0, "covered": 0, "notes": notes}));
+                return Ok(json!({"png": Value::Null, "width": 0, "height": 0, "covered": 0, "quality": Value::Null, "gaps": [], "parts": Value::Null, "notes": notes}));
             }
         };
         let camera = view.camera(model, size);
-        let (rgba, width, height) =
-            pose::draw(&gpu.device, &gpu.queue, model, &camera, backdrop, light, size).map_err(|e| err(code::FAILED, e))?;
+        // The game's renderer first, as the stage draws; the preview when it
+        // cannot draw the character, the note saying why.
+        let character = app.pose_character().map_err(failed)?.clone();
+        let mut game = None;
+        if want_game {
+            use crate::app::pose_stage::Route;
+            match self.game.route_now(app, &character, &gpu.ctx) {
+                Route::Game(layer) => match self.game.capture(&gpu.ctx, &layer, model, &camera, backdrop, light, size) {
+                    Ok(drawn) => game = Some(drawn),
+                    Err(why) => notes.push(format!("shown in preview quality: {why}")),
+                },
+                Route::Preview(why) => notes.push(format!("shown in preview quality: {why}")),
+                Route::Loading => notes.push("shown in preview quality: the game's renderer is loading".to_owned()),
+            }
+        }
+        let (rgba, width, height, quality, gaps, parts) = match game {
+            Some((rgba, w, h, drew)) => (rgba, w, h, Quality::Game, drew.gaps, json!({"opaque": drew.opaque, "first": drew.first, "overlay": drew.overlay, "sorted": drew.sorted, "sections": drew.sections, "colours": drew.colours, "frames": drew.frames, "frame": {"stages": drew.report[0], "draws": drew.report[1], "passes": drew.report[2]}})),
+            None => {
+                let (rgba, w, h) =
+                    pose::draw(&gpu.device, &gpu.queue, model, &camera, backdrop, light, size).map_err(|e| err(code::FAILED, e))?;
+                (rgba, w, h, Quality::Preview, Vec::new(), Value::Null)
+            }
+        };
         if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
             std::fs::create_dir_all(dir).map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
         }
         crate::headless::write_png(&out, &rgba, width, height)
             .map_err(|e| err(code::FAILED, format!("{}: {e:#}", out.display())))?;
         let covered = scenario_edit::native_view::preview::covered(&rgba, backdrop.colour());
-        Ok(json!({"png": out.display().to_string(), "width": width, "height": height, "covered": covered, "notes": notes}))
+        Ok(json!({"png": out.display().to_string(), "width": width, "height": height, "covered": covered, "quality": quality.name(), "gaps": gaps, "parts": parts, "notes": notes}))
     }
+}
+
+/// What drew the page's stage last (`pose.get`'s `stage`).
+fn stage_shown(shown: &crate::app::pose_stage::Shown) -> Value {
+    use crate::app::pose_stage::Shown;
+    let (gaps, why): (&[String], Option<&str>) = match shown {
+        Shown::Game(gaps) => (gaps, None),
+        Shown::Loading => (&[], Some("the game's renderer is loading the character")),
+        Shown::Preview(why) => (&[], Some(why)),
+        Shown::None => (&[], None),
+    };
+    json!({"quality": shown.quality().map(|q| q.name()), "gaps": gaps, "why": why})
 }

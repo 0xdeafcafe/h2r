@@ -176,9 +176,53 @@ fn pose_render_draws_the_stickman_or_says_why_not() {
             assert!(std::path::Path::new(png).is_file(), "{got}");
             assert_eq!((got["width"].clone(), got["height"].clone()), (json!(160), json!(120)));
             assert!(got["covered"].as_u64().unwrap() > 0, "the stickman covers some of it: {got}");
+            // The invented map has no default.xbe: the game's renderer cannot
+            // load the stickman, and the preview draws it, saying why.
+            assert_eq!(got["quality"], "preview", "{got}");
+            assert!(got["notes"].to_string().contains("shown in preview quality"), "{got}");
         }
         None => assert!(got["notes"].to_string().contains("renderer"), "{got}"),
     }
     let e = api.call(&mut app, m::POSE_RENDER, json!({"view": "top"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+}
+
+#[test]
+fn pose_light_picks_edits_saves_and_resets_the_stage_rig() {
+    let (t, mut app, mut api) = open("pose-light");
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    let listed = call(&mut api, &mut app, m::POSE_LIGHTS, json!({}));
+    assert_eq!(listed["presets"].as_array().map(Vec::len), Some(10), "{listed}");
+    assert_eq!(listed["current"]["name"], "Studio", "the stage starts on Studio: {listed}");
+    assert_eq!(listed["saved"], json!([]), "{listed}");
+
+    let dusk = call(&mut api, &mut app, m::POSE_LIGHT, json!({"preset": "dusk"}));
+    assert_eq!((dusk["name"].clone(), dusk["preset"].clone()), (json!("Dusk"), json!("dusk")), "{dusk}");
+    let edited = call(&mut api, &mut app, m::POSE_LIGHT, json!({"fill": {"strength": 5.0, "colour": [0.2, 0.4, 0.6]}, "exposure": -9.0}));
+    assert_eq!(edited["name"], "Dusk (changed)", "{edited}");
+    assert_eq!(edited["preset"], Value::Null, "{edited}");
+    assert_eq!(edited["rig"]["fill"]["strength"], 2.0, "the fill clamps to 2: {edited}");
+    assert_eq!(edited["rig"]["exposure"], -3.0, "the exposure clamps to -3: {edited}");
+
+    let saved = call(&mut api, &mut app, m::POSE_LIGHT, json!({"save_as": "Blue dusk"}));
+    assert_eq!(saved["name"], "Blue dusk", "{saved}");
+    let file = t.path("data").join(crate::app::stage_light::LIGHTS_FILE);
+    assert_eq!(saved["saved"].as_str().map(std::path::PathBuf::from), Some(file.clone()), "the rig is saved under the test's data root: {saved}");
+    assert!(file.is_file(), "{}", file.display());
+    let listed = call(&mut api, &mut app, m::POSE_LIGHTS, json!({}));
+    assert_eq!(listed["saved"][0]["name"], "Blue dusk", "{listed}");
+
+    let reset = call(&mut api, &mut app, m::POSE_LIGHT, json!({"preset": "studio", "key": {"yaw": 10.0}, "reset": true}));
+    assert_eq!(reset["name"], "Studio (changed)", "reset comes before the fields: {reset}");
+    let back = call(&mut api, &mut app, m::POSE_LIGHT, json!({"reset": true}));
+    assert_eq!(back["name"], "Studio", "{back}");
+    let again = call(&mut api, &mut app, m::POSE_LIGHT, json!({"preset": "blue dusk"}));
+    assert_eq!(again["name"], "Blue dusk", "a saved rig by name in any case: {again}");
+
+    for bad in [json!({"save_as": "Flat"}), json!({"preset": "disco"}), json!({"key": {"hue": 1.0}})] {
+        let e = api.call(&mut app, m::POSE_LIGHT, bad.clone()).unwrap_err();
+        assert!(e.code == code::REFUSED || e.code == code::INVALID_PARAMS, "{bad}: {e}");
+    }
+    let e = api.call(&mut app, m::POSE_RENDER, json!({"light": "disco"})).unwrap_err();
     assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
 }

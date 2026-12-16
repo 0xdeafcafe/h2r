@@ -2,8 +2,9 @@
 # (crates/live/live-proto/src/hopper/defaults.rs builds the same lineup in
 # Rust; docs/live/live-hle/live-matchmaking.md, "6.8 The default set"). A map is
 # named as the level list names it; the server resolves each name to its
-# map id. An entry's `variant` is the key of a matchmaking script
-# (`rules/matchmaking/<key>.rules`) and `maps` is a list or the name of one
+# map id. An entry's `variant` is a preset of Slayer (`slayer/Team Slayer`,
+# core's slayer.rules) or the key of a matchmaking script
+# (`rules/matchmaking/<key>.rules`), and `maps` is a list or the name of one
 # of the lists below. A playlist with `entries_of` plays the entries of
 # the playlist with that id. The first eight are the human playlists, the
 # rest Clankermatch's.
@@ -22,7 +23,7 @@ base_wait_ms = 30000
 search_timeout_ms = 150000
 
 [[playlist.entry]]
-variant = "rumble_slayer"
+variant = "slayer/Rumble Slayer"
 maps = "small_ffa"
 weight = 10
 
@@ -45,12 +46,12 @@ base_wait_ms = 30000
 search_timeout_ms = 150000
 
 [[playlist.entry]]
-variant = "team_slayer"
+variant = "slayer/Team Slayer"
 maps = "small_team"
 weight = 10
 
 [[playlist.entry]]
-variant = "team_slayer"
+variant = "slayer/Team Slayer"
 maps = ["Zanzibar"]
 weight = 4
 
@@ -63,7 +64,7 @@ base_wait_ms = 30000
 search_timeout_ms = 150000
 
 [[playlist.entry]]
-variant = "team_slayer"
+variant = "slayer/Team Slayer"
 maps = ["Lockout", "Midship", "Ivory Tower", "Beaver Creek", "Foundation", "Warlock", "Sanctuary"]
 weight = 10
 
@@ -81,7 +82,7 @@ base_wait_ms = 30000
 search_timeout_ms = 150000
 
 [[playlist.entry]]
-variant = "team_snipers"
+variant = "slayer/Team Snipers"
 maps = ["Zanzibar", "Coagulation", "Burial Mounds", "Ascension", "Colossus", "Lockout", "Headlong", "Containment", "Terminal", "Relic", "Sanctuary"]
 weight = 10
 
@@ -94,7 +95,7 @@ base_wait_ms = 45000
 search_timeout_ms = 300000
 
 [[playlist.entry]]
-variant = "team_slayer"
+variant = "slayer/Team Slayer"
 maps = "big"
 weight = 10
 
@@ -155,7 +156,7 @@ base_wait_ms = 30000
 search_timeout_ms = 150000
 
 [[playlist.entry]]
-variant = "rumble_slayer"
+variant = "slayer/Rumble Slayer"
 maps = "small_ffa"
 weight = 10
 
@@ -178,7 +179,7 @@ base_wait_ms = 30000
 search_timeout_ms = 150000
 
 [[playlist.entry]]
-variant = "team_slayer"
+variant = "slayer/Team Slayer"
 maps = "small_team"
 weight = 10
 
@@ -257,7 +258,7 @@ search_timeout_ms = 300000
 clankers = { ranked = true }
 
 [[playlist.entry]]
-variant = "team_heavies"
+variant = "slayer/Team Heavies"
 maps = "big"
 weight = 10
 

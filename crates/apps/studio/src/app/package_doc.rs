@@ -621,7 +621,7 @@ fn put_source(
     if existing.is_none() {
         manifest.items.push(Item {
             kind, source: Some(source.clone()), inputs: Vec::new(), tag,
-            maps: maps.unwrap_or_default(), replaces: None, was: None, like: None,
+            maps: maps.unwrap_or_default(), replaces: None, was: None, like: None, preset: None,
         });
     }
     let write = |bytes: &[u8]| content::store::write_atomic(&path, bytes);
@@ -854,6 +854,7 @@ pub fn ensure_items(data: &Path, id: &str, items: &[(Kind, String, Option<String
             replaces: None,
             was: None,
             like: None,
+            preset: None,
         });
         added = true;
     }
@@ -991,6 +992,7 @@ pub fn put_item_file(
         replaces: None,
         was: None,
         like: None,
+        preset: None,
     });
     if let Err(e) = commit(data, &dir, &manifest) {
         let _ = std::fs::remove_file(&path);
@@ -1144,6 +1146,7 @@ pub fn put_map_ground(
             replaces: None,
             was: None,
             like: None,
+            preset: None,
         });
     }
     // The loader reads only the files items name: the ground file is the map item's input.
@@ -1247,6 +1250,7 @@ pub fn put_map_patch(data: &Path, id: &str, map: &str, base: content_hash::Sha25
             replaces: None,
             was: None,
             like: None,
+            preset: None,
         });
     } else if let Some(i) = existing {
         manifest.items[i].inputs = vec![base_file.clone()];

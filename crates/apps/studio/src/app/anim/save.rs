@@ -198,6 +198,7 @@ fn persist(
         replaces: None,
         was: None,
         like: None,
+        preset: None,
     };
     let mut found = None;
     let conflict = || Refused(format!("{source} is already used by another package item"));

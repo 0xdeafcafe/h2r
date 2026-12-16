@@ -903,6 +903,7 @@ fn write_tag_item(
         replaces: None,
         was: None,
         like: None,
+        preset: None,
     };
     if check_source {
         let builder = ::workspace::builder(ItemKind::Tag).expect("registered tag builder");

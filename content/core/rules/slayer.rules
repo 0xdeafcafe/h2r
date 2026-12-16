@@ -2,8 +2,8 @@ rules "Slayer" 1
 type slayer
 
 option kill_points: int 1..5 = 1 "Kill points" "Points for each kill"
-option suicide_costs: bool = true "Suicide penalty" "A suicide costs a point"
-option death_costs: bool = false "Death penalty" "Every death costs the player a point"
+option suicide_costs: bool = true "Suicide point loss" "A suicide costs a point"
+option death_costs: bool = false "Death point loss" "Every death costs the player a point"
 
 on kill(victim, killer) {
     if killer != none {
@@ -16,4 +16,99 @@ on kill(victim, killer) {
         }
     }
     if death_costs { score(victim, -1) }
+}
+
+// Slayer's variants: the community's classics the built-in list holds
+// (content/modes/package.toml names each `slayer/<name>`), then the default
+// Live lineup's (rules::builtin::MATCHMAKING). docs/formats/variants/community-gametypes.md.
+
+preset "SWAT" {
+    about "No shields, no motion sensor, battle rifles and magnums. One headshot kills. 50 points to win."
+    team_play = true
+    shields = none
+    motion_sensor = false
+    starting_weapon = battle_rifle
+    secondary_weapon = magnum
+    weapons_on_map = none
+    grenades_on_map = false
+    starting_grenades = false
+    overshield_pickups = false
+    camo_pickups = false
+    score_limit = 50
+}
+
+preset "Duel" {
+    about "One on one, magnum and a random weapon, nothing on the map. Winner stays on. Try Lockout or Ascension."
+    max_players = 2
+    starting_weapon = magnum
+    secondary_weapon = random
+    weapons_on_map = none
+    score_limit = 15
+}
+
+preset "Tower of Power" {
+    about "Teams fight for the tower with shotguns and no shields. Made for Ascension."
+    team_play = true
+    shields = none
+    respawn_time = 3s
+    light_vehicle = none
+    primary_turret = machine_gun
+    starting_weapon = shotgun
+    secondary_weapon = none
+    weapons_on_map = shotguns
+    starting_grenades = false
+    grenades_on_map = false
+    overshield_pickups = false
+    camo_pickups = false
+    score_limit = 100
+}
+
+// The default Live lineup's: the hopper defaults writer's settings
+// (0x00193010: settings 12 to 14 cleared) and each variant's own.
+// docs/live/live-hle/live-matchmaking.md, "6.8 The default set".
+preset "Rumble Slayer" {
+    about "Free for all Slayer, six minutes."
+    team_play = false
+    time_limit = 360s
+    setting_twelve = false
+    setting_thirteen = false
+    join_in_progress = 0
+}
+
+preset "Team Slayer" {
+    about "Team Slayer."
+    team_play = true
+    setting_twelve = false
+    setting_thirteen = false
+    join_in_progress = 0
+}
+
+preset "Team Snipers" {
+    about "Team Slayer with sniper rifles: no vehicles, turrets or motion sensor."
+    team_play = true
+    motion_sensor = false
+    weapons_on_map = sniping
+    starting_weapon = sniper_rifle
+    secondary_weapon = magnum
+    light_vehicle = none
+    second_light_vehicle = none
+    heavy_vehicle = none
+    flying_vehicle = none
+    second_heavy_vehicle = none
+    primary_turret = none
+    secondary_turret = none
+    setting_twelve = false
+    setting_thirteen = false
+    join_in_progress = 0
+}
+
+preset "Team Heavies" {
+    about "Team Slayer with rocket launchers and rockets on the map."
+    team_play = true
+    starting_weapon = rocket_launcher
+    secondary_weapon = magnum
+    weapons_on_map = rockets
+    setting_twelve = false
+    setting_thirteen = false
+    join_in_progress = 0
 }

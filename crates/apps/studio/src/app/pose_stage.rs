@@ -1,0 +1,627 @@
+//! The Pose stage's picture through the game's renderer
+//! (docs/apps/studio/pose-studio.md, "Renderer"): the character loaded by
+//! the game's object loader with no game (`HostObjects`), placed at the
+//! origin in its pose ([`HostPlacement::nodes`]), its opaque parts and its
+//! sorted (transparent) parts planned by the game's planners
+//! ([`HostObjects::stage_sorted`]), and the frame drawn by
+//! `native_render::Renderer` through the graph and its post chain into a
+//! target of the stage's own. When the game's renderer cannot draw the
+//! character the stage draws it with the native preview (`Portrait`) and
+//! says why ([`Route::Preview`]).
+//!
+//! ```text
+//!  the shown map + default.xbe's tables
+//!        |  HostObjects::load (off the UI thread)
+//!        v
+//!  CharacterLayer: HostPlacement { nodes: the pose, light: the rig's,
+//!        |                  colours: the definition's } -> stage_sorted
+//!        |   Opaque: layer 1 (depth, accumulation), layer 3
+//!        |   AfterLights: layer 2 (the emblem), layer 15
+//!        v
+//!  LevelFrame { scene: [character], look: noon over the backdrop }
+//!        |   Renderer::draw_hosted (the graph, its post)
+//!        v
+//!  HostedFrame colour -> the stage's own texture | read back (pose.render)
+//! ```
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use game_render::native_objects_glue::host::{HostObjects, HostPlacement, MapReader, NativeMap, ObjectLight};
+use level_frame::{LevelFrame, Look, SceneLayer, SharedScene};
+use map::TagId;
+use native_render::{HostedFrame, RenderOptions, Renderer};
+use scenario_edit::geometry::Camera;
+use scenario_edit::render::lock;
+
+use super::App;
+use super::anim::PoseModel;
+use super::pose::{Backdrop, Character};
+use super::stage_light::Rig;
+use crate::viewport::level::Loading;
+
+/// Which renderer drew the stage's picture: what `pose.render` answers as
+/// `quality`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quality {
+    /// The game's own object draw.
+    Game,
+    /// The native preview: base maps and one key light.
+    Preview,
+}
+
+impl Quality {
+    pub fn name(self) -> &'static str {
+        match self {
+            Quality::Game => "game",
+            Quality::Preview => "preview",
+        }
+    }
+}
+
+/// What drew the page's stage last: what its renderer's chip says, and
+/// what the page's shots wait on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Shown {
+    /// Nothing drawn yet.
+    #[default]
+    None,
+    /// The game's renderer, and the parts not as in the game, each named.
+    Game(Vec<String>),
+    /// The preview while the game's renderer loads the character or
+    /// compiles its pipelines.
+    Loading,
+    /// The preview, and why the game's renderer cannot draw the character.
+    Preview(String),
+}
+
+impl Shown {
+    /// The quality the picture is in; `None` before the first.
+    pub fn quality(&self) -> Option<Quality> {
+        match self {
+            Shown::None => None,
+            Shown::Game(_) => Some(Quality::Game),
+            Shown::Loading | Shown::Preview(_) => Some(Quality::Preview),
+        }
+    }
+}
+
+/// The scene key of the posed character: the frame holds it alone. It is
+/// the handle the probe arms the object tap with
+/// (`native_render::object_tap`), so it is one no World placement takes.
+const CHARACTER: u32 = 0x7053_0001;
+
+/// How long a one-shot picture (`pose.render`) waits for the character's
+/// pipelines to compile, a frame every [`WARM_STEP`].
+const WARM_FRAMES: usize = 1500;
+const WARM_STEP: Duration = Duration::from_millis(20);
+
+/// The character as the game's object stage draws it, a layer of the
+/// stage's frame.
+pub(crate) struct CharacterLayer {
+    objects: HostObjects,
+    definition: TagId,
+    defaults: Option<frame_scene::Defaults>,
+    device: wgpu::Device,
+    /// The material clock's zero.
+    started: Instant,
+    /// This frame's pose: one model-space matrix per node.
+    nodes: Vec<frame_scene::NodeMatrix>,
+    /// The last frame's outcome.
+    error: Option<String>,
+    left_out: Vec<String>,
+    warming: bool,
+    /// The last frame's layer-3 and layer-15 parts, and whether each made
+    /// a stage.
+    parts: usize,
+    sorted: usize,
+    drew: bool,
+    /// The last frame's layer-1 parts, and each drawn section's parts by
+    /// layer (`Placed::sections`).
+    first: usize,
+    sections: Vec<String>,
+    /// The last frame's layer-2 parts (Chief's emblem).
+    overlay: usize,
+    /// The lighting record of the page's rig at the stage's camera
+    /// (`stage_light::Rig::object_light`): the lighting record an object
+    /// takes from its level (`HostPlacement::light`), which also carries
+    /// the change colours a record-less object cannot.
+    light: ObjectLight,
+    /// The draws the last frame's opaque and sorted stages carried.
+    issued: [usize; 2],
+    /// Draw at rest, not in [`Self::nodes`]: the probe's second frame.
+    at_rest: bool,
+}
+
+impl SceneLayer for CharacterLayer {
+    fn name(&self) -> &'static str {
+        "pose character"
+    }
+
+    /// The stages alone; the frame takes [`Self::build_ops`], which binds
+    /// layer 1's target around its stage.
+    fn build(
+        &mut self,
+        scene: &mut frame_scene::SceneBuilder,
+        camera: &frame_types::RenderCamera,
+    ) -> Vec<(frame_types::Slot, Box<dyn native_render::Stage>)> {
+        self.build_ops(scene, camera)
+            .into_iter()
+            .filter_map(|(slot, op)| match op {
+                native_render::FrameOp::Stage { stage, .. } => Some((slot, stage)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Layer 1's ops (the accumulation target over the scene's depth),
+    /// then layer 3's stage, in the `Opaque` slot; the sorted layer's stage
+    /// in `AfterLights` (`HostObjects::stage_sorted`).
+    fn build_ops(
+        &mut self,
+        scene: &mut frame_scene::SceneBuilder,
+        _: &frame_types::RenderCamera,
+    ) -> Vec<(frame_types::Slot, native_render::FrameOp)> {
+        use frame_types::{Slot, SlotAt};
+        use native_render::FrameOp;
+        use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
+        let placement = HostPlacement {
+            key: CHARACTER,
+            definition: self.definition,
+            placement: frame_scene::NodeMatrix::IDENTITY,
+            light: Some(self.light),
+            nodes: (!self.at_rest).then(|| self.nodes.clone()),
+            colours: self.objects.change_colours(self.definition),
+        };
+        let time = Some(self.started.elapsed().as_secs_f64());
+        let target = (self.device.clone(), COLOUR_FORMAT, DEPTH_FORMAT);
+        match self.objects.stage_sorted(scene, &[placement], self.defaults, time, target) {
+            Ok(drawn) => {
+                self.error = None;
+                self.warming = drawn.warming;
+                self.left_out = drawn.placed.left_out;
+                self.parts = drawn.placed.parts;
+                self.sorted = drawn.placed.sorted;
+                self.first = drawn.placed.first;
+                self.overlay = drawn.placed.overlay;
+                self.sections = drawn.placed.sections;
+                self.issued = drawn.issued;
+                self.drew = drawn.stage.is_some() || !drawn.after.is_empty() || drawn.sorted.is_some();
+                let stage = |slot: Slot, stage| (slot, FrameOp::Stage { slot: SlotAt { slot, view: 0 }, stage });
+                let mut ops: Vec<(Slot, FrameOp)> = drawn.before.into_iter().map(|op| (Slot::Opaque, op)).collect();
+                ops.extend(drawn.stage.map(|s| stage(Slot::Opaque, s)));
+                ops.extend(drawn.after.into_iter().map(|op| (Slot::AfterLights, op)));
+                ops.extend(drawn.sorted.map(|s| stage(Slot::AfterLights, s)));
+                ops
+            }
+            Err(why) => {
+                self.error = Some(why);
+                self.warming = false;
+                self.drew = false;
+                self.issued = [0, 0];
+                Vec::new()
+            }
+        }
+    }
+}
+
+/// Where the stage's picture comes from this frame.
+pub(crate) enum Route {
+    /// The game's renderer, loaded.
+    Game(Arc<Mutex<CharacterLayer>>),
+    /// The game's renderer is loading the character: the preview stands in.
+    Loading,
+    /// The preview, and why the game's renderer cannot draw the character.
+    Preview(String),
+}
+
+/// What one draw of the game's route made.
+pub(crate) struct Drew {
+    /// Some part drew.
+    pub any: bool,
+    /// A pipeline is still compiling: a later frame draws more.
+    pub warming: bool,
+    /// What of the character is not as in the game, each named.
+    pub gaps: Vec<String>,
+    /// The layer-3 (opaque) and layer-15 (sorted) parts the frame planned.
+    pub opaque: usize,
+    pub sorted: usize,
+    /// The layer-3 parts with a layer-1 pass (the depth and accumulation
+    /// pass drawn before layer 3), and each drawn section's parts by
+    /// layer (`Placed::sections`): where a part such as an emblem lies.
+    pub first: usize,
+    pub sections: Vec<String>,
+    /// The layer-2 parts (drawn after the lights: Chief's emblem).
+    pub overlay: usize,
+    /// The change colours the character drew with; `None`: the default colour.
+    pub colours: Option<[[f32; 3]; 4]>,
+    /// The frames drawn for the picture (`pose.render`), and the last
+    /// one's stages, draws and render passes (`FrameReport`).
+    pub frames: usize,
+    pub report: [u64; 3],
+}
+
+/// The game's renderer for one stage: the loaded character and the
+/// renderer that draws it, kept across frames.
+#[derive(Default)]
+pub(crate) struct GameStage {
+    /// The map and object the load is for.
+    key: Option<(Option<String>, TagId)>,
+    load: Option<Loading<CharacterLayer>>,
+    renderer: Option<Renderer>,
+    /// The last frame, kept alive while the stage copies it.
+    frame: Option<HostedFrame>,
+    tick: u32,
+    /// The last frame left a pipeline compiling: the next draws more.
+    pub(crate) warming: bool,
+    /// The size the picture was checked at ([`Self::check`]): the stage
+    /// checks the first finished picture of a load and of a size.
+    checked: Option<[u32; 2]>,
+    /// Why the game's picture failed its check: the preview stands in
+    /// until [`Self::retry`].
+    failed: Option<String>,
+}
+
+impl GameStage {
+    /// The route for character `c` of `app`'s shown map: its load started
+    /// (off the UI thread) when the character or the map changed, then
+    /// polled.
+    pub(crate) fn route(&mut self, app: &App, c: &Character, ctx: &gfx::GfxContext) -> Route {
+        let key = (c.map.clone(), c.object);
+        if self.key.as_ref() != Some(&key) {
+            self.key = Some(key);
+            self.checked = None;
+            self.failed = None;
+            self.load = Some(match character_load(app, c.object, ctx) {
+                Ok(load) => Loading::start(load),
+                Err(why) => Loading::Done(Err(why)),
+            });
+        }
+        self.polled()
+    }
+
+    /// [`Self::route`] waiting for the load: `pose.render`'s one-shot
+    /// picture loads on the calling thread.
+    pub(crate) fn route_now(&mut self, app: &App, c: &Character, ctx: &gfx::GfxContext) -> Route {
+        let key = (c.map.clone(), c.object);
+        if self.key.as_ref() != Some(&key) || !matches!(self.load, Some(Loading::Done(_))) {
+            self.key = Some(key);
+            self.checked = None;
+            self.failed = None;
+            let loaded = character_load(app, c.object, ctx).and_then(|load| load());
+            self.load = Some(Loading::Done(loaded.map(|l| Arc::new(Mutex::new(l)))));
+        }
+        self.polled()
+    }
+
+    fn polled(&mut self) -> Route {
+        if let Some(why) = &self.failed {
+            return Route::Preview(why.clone());
+        }
+        match self.load.as_mut().and_then(Loading::poll) {
+            None => Route::Loading,
+            Some(Ok(layer)) => Route::Game(Arc::clone(layer)),
+            Some(Err(why)) => Route::Preview(why.clone()),
+        }
+    }
+
+    /// Forgets the load, so the next frame tries the game's renderer again.
+    pub(crate) fn retry(&mut self) {
+        self.key = None;
+        self.load = None;
+        self.checked = None;
+        self.failed = None;
+    }
+
+    /// Draws `model` (its pose) through `layer` at `camera` over
+    /// `backdrop` at `size`, leaving the frame in the renderer's targets
+    /// ([`Self::colour`]). `Err` names why nothing of it can draw.
+    pub(crate) fn draw(
+        &mut self,
+        ctx: &gfx::GfxContext,
+        layer: &Arc<Mutex<CharacterLayer>>,
+        model: &PoseModel,
+        camera: &Camera,
+        backdrop: Backdrop,
+        light: Rig,
+        size: [u32; 2],
+    ) -> Result<Drew, String> {
+        {
+            let mut l = lock(layer);
+            l.nodes = model.nodes.clone();
+            l.light = light.object_light(camera);
+        }
+        let renderer = self
+            .renderer
+            .get_or_insert_with(|| Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default()));
+        let mut view = scenario_edit::native_view::render_camera(camera, size);
+        view.viewport = [0, 0, 480, 640];
+        let frame = LevelFrame {
+            camera: view,
+            opaque: Vec::new(),
+            after_lights: Vec::new(),
+            scene: vec![Arc::clone(layer) as SharedScene],
+            look: look(backdrop),
+        };
+        self.tick = self.tick.wrapping_add(1);
+        self.frame = Some(frame.draw(renderer, (size[0], size[1]), self.tick));
+        let report = self.frame.as_ref().map_or([0; 3], |f| [u64::from(f.report.stages), f.report.draws, f.report.render_passes]);
+        let l = lock(layer);
+        self.warming = l.error.is_none() && l.warming;
+        if let Some(why) = &l.error {
+            return Err(format!("the game's object stage: {why}"));
+        }
+        if l.parts == 0 && l.sorted == 0 {
+            let first = l.left_out.first().map_or("no part of it has a layer-3 or layer-15 program".to_owned(), Clone::clone);
+            return Err(format!("nothing of the character draws: {first}"));
+        }
+        Ok(Drew { any: l.drew, warming: l.warming, gaps: l.left_out.clone(), opaque: l.parts, sorted: l.sorted, first: l.first, sections: l.sections.clone(), overlay: l.overlay, colours: l.objects.change_colours(l.definition), frames: 1, report })
+    }
+
+    /// The last frame's colour (`Rgba8Unorm`, gamma space) and its size.
+    pub(crate) fn colour(&self) -> Option<(&wgpu::Texture, (u32, u32))> {
+        self.frame.as_ref().map(|f| (&f.colour, f.size))
+    }
+
+    /// `model` drawn once its pipelines are made (at most [`WARM_FRAMES`]),
+    /// read back as RGBA ([`Self::read`]) and checked ([`Self::check`]):
+    /// `pose.render`'s picture. `Err` names why the game's picture is not the character.
+    pub(crate) fn capture(
+        &mut self,
+        ctx: &gfx::GfxContext,
+        layer: &Arc<Mutex<CharacterLayer>>,
+        model: &PoseModel,
+        camera: &Camera,
+        backdrop: Backdrop,
+        light: Rig,
+        size: [u32; 2],
+    ) -> Result<(Vec<u8>, u32, u32, Drew), String> {
+        let mut drew = self.draw(ctx, layer, model, camera, backdrop, light, size)?;
+        let mut frames = 1;
+        for _ in 0..WARM_FRAMES {
+            if drew.any && !drew.warming {
+                break;
+            }
+            std::thread::sleep(WARM_STEP);
+            drew = self.draw(ctx, layer, model, camera, backdrop, light, size)?;
+            frames += 1;
+        }
+        if !drew.any {
+            return Err("the character's pipelines did not finish compiling in 30 s".to_owned());
+        }
+        let (rgba, w, h) = self.read(ctx)?;
+        drew.frames = frames;
+        if drew.warming {
+            drew.gaps.push("a pipeline was still compiling when the picture was taken".to_owned());
+        }
+        if covered(&rgba, backdrop) == 0 {
+            self.explain(ctx, layer, model, camera, backdrop, light, size)?;
+            // A later frame holds the character: that is the picture.
+            let (rgba, w, h) = self.read(ctx)?;
+            return Ok((rgba, w, h, drew));
+        }
+        Ok((rgba, w, h, drew))
+    }
+
+    /// Checks the stage's first finished picture of a load and of a size:
+    /// read back, it must hold some of the character. `Err` (kept until
+    /// [`Self::retry`], so the preview stands in) names the step that
+    /// failed ([`Self::explain`]). Later pictures of the same load and size
+    /// are not read back.
+    pub(crate) fn check(
+        &mut self,
+        ctx: &gfx::GfxContext,
+        layer: &Arc<Mutex<CharacterLayer>>,
+        model: &PoseModel,
+        camera: &Camera,
+        backdrop: Backdrop,
+        light: Rig,
+        size: [u32; 2],
+    ) -> Result<(), String> {
+        if self.checked == Some(size) {
+            return Ok(());
+        }
+        let (rgba, _, _) = self.read(ctx).inspect_err(|why| self.failed = Some(why.clone()))?;
+        if covered(&rgba, backdrop) == 0 {
+            if let Err(why) = self.explain(ctx, layer, model, camera, backdrop, light, size) {
+                self.failed = Some(why.clone());
+                return Err(why);
+            }
+        }
+        self.checked = Some(size);
+        Ok(())
+    }
+
+    /// The last frame read back as RGBA, opaque, and its size. The game
+    /// leaves its own data in the colour's alpha (a character's pixels
+    /// under 1, some at 0); the picture is the RGB, as the
+    /// page shows it.
+    pub(crate) fn read(&self, ctx: &gfx::GfxContext) -> Result<(Vec<u8>, u32, u32), String> {
+        let (texture, (w, h)) = self.colour().ok_or("the renderer made no frame")?;
+        let mut rgba = crate::headless::read_texture(&ctx.device, &ctx.queue, texture).map_err(|e| format!("the game's picture did not read back: {e:#}"))?;
+        for p in rgba.chunks_exact_mut(4) {
+            p[3] = 255;
+        }
+        Ok((rgba, w, h))
+    }
+
+    /// Why a finished frame holds no pixel of the character: the probe.
+    /// It draws the frame again with the object tap armed on the
+    /// character (`native_render::object_tap`, what `render.object` reads),
+    /// then once at rest, and names the first step that failed:
+    ///
+    /// ```text
+    ///  plan issued no draw ─► stage never encoded ─► every draw dropped
+    ///   ─► the camera does not see the character ─► the pose moves it away
+    ///   ─► encoded but nothing reached the target (the draws' states)
+    /// ```
+    ///
+    /// with the counts of every step after it. A frame drawn again that
+    /// holds the character (the first finished frame was a frame early) is
+    /// no failure: `Ok`, that frame kept as the last.
+    fn explain(
+        &mut self,
+        ctx: &gfx::GfxContext,
+        layer: &Arc<Mutex<CharacterLayer>>,
+        model: &PoseModel,
+        camera: &Camera,
+        backdrop: Backdrop,
+        light: Rig,
+        size: [u32; 2],
+    ) -> Result<(), String> {
+        use native_render::object_tap;
+        let before = object_tap::armed();
+        object_tap::arm(CHARACTER);
+        let drawn = self.draw(ctx, layer, model, camera, backdrop, light, size);
+        let taps = object_tap::snapshot();
+        match before {
+            Some(handle) => object_tap::arm(handle),
+            None => object_tap::disarm(),
+        }
+        let again = self.read(ctx).map(|(rgba, _, _)| covered(&rgba, backdrop)).unwrap_or(0);
+        if drawn.is_ok() && again > 0 {
+            // The first finished frame was a frame early: this one is the
+            // character's.
+            return Ok(());
+        }
+        let report = self.frame.as_ref().map(|f| (f.report.stages, f.report.draws, f.report.render_passes));
+        let (issued, first, sections, refused, rest_nodes) = {
+            let l = lock(layer);
+            // The layer-1 passes the planner refused (`plan_items`' notes).
+            let refused: Vec<&String> = l.left_out.iter().filter(|g| g.contains("(layer 1)")).collect();
+            let refused = match refused.first() {
+                Some(why) => format!("{} refused, the first: {why}", refused.len()),
+                None => "none refused".to_owned(),
+            };
+            (l.issued, l.first, l.sections.join("; "), refused, l.objects.rest_nodes(l.definition))
+        };
+        // The same frame at rest: does the pose move the mesh away?
+        lock(layer).at_rest = true;
+        let at_rest = self.draw(ctx, layer, model, camera, backdrop, light, size).ok().and_then(|_| self.read(ctx).ok()).map(|(rgba, _, _)| covered(&rgba, backdrop));
+        lock(layer).at_rest = false;
+        let encoded: Vec<_> = taps.iter().filter(|t| t.outcome == "encoded").collect();
+        let dropped: Vec<_> = taps.iter().filter(|t| t.outcome == "dropped").collect();
+        let packets: usize = encoded.iter().map(|t| t.packets).sum();
+        // Where the character stands for the camera.
+        let mut view = scenario_edit::native_view::render_camera(camera, size);
+        view.viewport = [0, 0, 480, 640];
+        let (centre, radius) = model.sphere;
+        let ahead: f32 = (0..3).map(|k| (centre[k] - view.position[k]) * view.forward[k]).sum();
+        let seen = ahead + radius > view.near && ahead - radius < view.far;
+        // How far the page's pose lies from the loaded model's rest.
+        let apart = rest_nodes.as_ref().filter(|r| r.len() == model.nodes.len()).map(|rest| {
+            rest.iter().zip(&model.nodes).map(|(r, n)| (0..3).map(|k| (r.position[k] - n.position[k]).powi(2)).sum::<f32>().sqrt()).fold(0.0, f32::max)
+        });
+        let step = if let Err(why) = &drawn {
+            why.clone()
+        } else if issued[0] + issued[1] == 0 {
+            "the plan issued no draw of the character's parts".to_owned()
+        } else if taps.is_empty() {
+            "the objects stage was never encoded: the object tap saw no draw of the character".to_owned()
+        } else if encoded.is_empty() {
+            let first = dropped.first().and_then(|t| t.reason.clone()).unwrap_or_else(|| "no reason given".to_owned());
+            format!("every draw was dropped in the encode ({first})")
+        } else if !seen {
+            format!("the camera does not see the character: its centre is {ahead:.2} ahead of the eye (radius {radius:.2}, near {:.2}, far {:.0})", view.near, view.far)
+        } else if at_rest.is_some_and(|n| n > 0) {
+            format!("the page's pose moves the mesh out of the picture (at rest {} pixels draw)", at_rest.unwrap_or(0))
+        } else {
+            let first = encoded.first().map(|t| {
+                format!(
+                    "depth {} write {}, colour writes {:#x}, blend {}, cull {}, palette rows {:?}",
+                    t.depth_compare, t.depth_write, t.color_writes, t.blend, t.cull, t.palette
+                )
+            });
+            format!("the draws were encoded but no pixel reached the stage's target (first draw: {})", first.unwrap_or_default())
+        };
+        let report = report.map_or("no frame".to_owned(), |(s, d, p)| format!("{s} stages, {d} draws, {p} passes"));
+        Err(format!(
+            "the game's picture holds none of the character: {step} [plan: {first} layer-1 parts ({refused}), {} opaque and {} layer-2 and sorted draws; frame: {report}; encode: {} encoded ({packets} packets), {} dropped; centre {ahead:.2} ahead, radius {radius:.2}; at rest: {}; pose from rest: {}; parts by section: {sections}]",
+            issued[0],
+            issued[1],
+            encoded.len(),
+            dropped.len(),
+            at_rest.map_or("not drawn".to_owned(), |n| format!("{n} pixels")),
+            apart.map_or("not compared".to_owned(), |d| format!("up to {d:.3}")),
+        ))
+    }
+}
+
+/// The pixels of `rgba` that are not the backdrop's colour: how much of the
+/// picture the character covers.
+fn covered(rgba: &[u8], backdrop: Backdrop) -> usize {
+    scenario_edit::native_view::preview::covered(rgba, backdrop.colour())
+}
+
+/// The stage's look: the noon sun of the game's Dynamic lighting over the
+/// backdrop's colour, no fog and no clouds. The character is lit by the
+/// page's rig (`stage_light::Rig::object_light`).
+fn look(backdrop: Backdrop) -> Look {
+    let [r, g, b] = backdrop.colour();
+    Look { sky: [r as f32, g as f32, b as f32, 1.0], ..Look::noon() }
+}
+
+/// What the character's load reads of `app`, taken on the UI thread (the
+/// shown map, its resource files, the executable's tables), and the load
+/// itself, which reads the map and compiles the programs.
+fn character_load(
+    app: &App, object: TagId, ctx: &gfx::GfxContext,
+) -> Result<impl FnOnce() -> Result<CharacterLayer, String> + Send + 'static, String> {
+    if app.session.scene_palette.is_none() {
+        return Err("the game's executable tables did not read (no default.xbe for this source)".to_owned());
+    }
+    let map = app.shown_native_map()?;
+    let files = app.shown_raw_files()?;
+    let palettes = scenario_edit::native_view::ScenePalette::stage_palettes(app.session.scene_palette.as_ref());
+    let formats = app.session.stream_formats.clone();
+    let defaults = app.session.object_defaults;
+    let emblem = app.pose.host_emblem;
+    let (device, queue) = (ctx.device.clone(), ctx.queue.clone());
+    Ok(move || {
+        let mut objects = HostObjects::load(map, files, palettes, formats, &[object], &device, &queue)?;
+        objects.set_emblem(emblem);
+        if let Some(gap) = objects.gaps().first() {
+            return Err(format!("the game's loader: {gap}"));
+        }
+        Ok(CharacterLayer {
+            objects,
+            definition: object,
+            defaults,
+            device,
+            started: Instant::now(),
+            nodes: Vec::new(),
+            error: None,
+            left_out: Vec::new(),
+            warming: false,
+            parts: 0,
+            sorted: 0,
+            drew: false,
+            first: 0,
+            sections: Vec::new(),
+            overlay: 0,
+            light: Rig::default().object_light(&Camera::default()),
+            issued: [0, 0],
+            at_rest: false,
+        })
+    })
+}
+
+impl App {
+    /// The map the Tags tool shows, opened for the game's loader (which
+    /// reads it on a worker thread).
+    pub(crate) fn shown_native_map(&self) -> Result<NativeMap, String> {
+        if let Some(b) = &self.tag_browse {
+            let src = self.source.as_ref().ok_or("open a disc, map or folder first")?;
+            let (path, region) = src.location(&b.map).map_err(|e| format!("{e:#}"))?;
+            let file = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let reader: Box<dyn MapReader> = Box::new(std::io::BufReader::new(file));
+            return match region {
+                None => map::Map::from_reader(reader),
+                Some((base, len)) => map::Map::from_region(reader, base, len),
+            }
+            .map_err(|e| format!("{}: {e}", path.display()));
+        }
+        let s = self.session.source().ok_or("no scenario is open")?;
+        s.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string())
+    }
+}

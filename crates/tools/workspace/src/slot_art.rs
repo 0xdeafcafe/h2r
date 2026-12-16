@@ -396,6 +396,7 @@ pub fn into_package(
         replaces: None,
         was: None,
         like: Some(target.like),
+        preset: None,
     });
     manifest.items.push(Item {
         kind: Kind::Edits,
@@ -406,6 +407,7 @@ pub fn into_package(
         replaces: None,
         was: None,
         like: None,
+        preset: None,
     });
     manifest
         .validate()

@@ -365,6 +365,191 @@ fn disc_pose_page_no_source_and_the_catalogue_reading() {
     drop(turn_lock);
 }
 
+/// Draw until the stage is drawn by the game's renderer (`app::pose_stage`),
+/// up to three minutes: the character loads and its pipelines compile off
+/// the frame. Its gaps.
+fn until_game(h: &mut Headless, app: &mut App, what: &str) -> Vec<String> {
+    use crate::app::pose_stage::Shown;
+    for _ in 0..9000 {
+        if let Shown::Game(gaps) = &app.pose.shown {
+            return gaps.clone();
+        }
+        if let Shown::Preview(why) = &app.pose.shown {
+            panic!("{what}: the stage fell back to the preview: {why}");
+        }
+        h.frames(app, 1).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    panic!("{what}: the game's renderer did not draw the stage in three minutes ({:?})", app.pose.shown);
+}
+
+/// `pose.render` of the page's pose to `pose/<name>.png` by `renderer`:
+/// its answer.
+fn render(app: &mut App, api: &mut crate::api::Api, name: &str, renderer: &str) -> serde_json::Value {
+    let path = super::frame_shots::out_dir().join("pose").join(format!("{name}.png"));
+    let params = serde_json::json!({"path": path.display().to_string(), "size": [640, 640], "view": "three_quarter", "renderer": renderer});
+    let got = api.call(app, studio_proto::method::POSE_RENDER, params).expect("pose.render");
+    eprintln!("pose.render {name}: {got}");
+    got
+}
+
+/// A character's tone in an RGBA picture: over the pixels that differ from
+/// the top-left one (the backdrop) by more than 8 in a channel, the mean
+/// luma (0 to 1) and the share that are near white (every channel 220 or
+/// more).
+fn tone(rgba: &[u8]) -> (f32, f32) {
+    let backdrop = [rgba[0], rgba[1], rgba[2]];
+    let (mut n, mut sum, mut white) = (0usize, 0.0f32, 0usize);
+    for p in rgba.chunks_exact(4) {
+        if p[..3].iter().zip(&backdrop).all(|(a, b)| a.abs_diff(*b) <= 8) {
+            continue;
+        }
+        n += 1;
+        sum += (0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2])) / 255.0;
+        white += usize::from(p[..3].iter().all(|&c| c >= 220));
+    }
+    if n == 0 {
+        return (0.0, 0.0);
+    }
+    (sum / n as f32, white as f32 / n as f32)
+}
+
+/// The share of near-white pixels (every channel 220 or more) in the top
+/// eighth of a character's rows (its helmet and visor) in an RGBA picture
+/// `width` pixels wide, the character being the pixels that differ from
+/// the top-left one.
+fn head_white(rgba: &[u8], width: u32) -> f32 {
+    let backdrop = [rgba[0], rgba[1], rgba[2]];
+    let on = |p: &[u8]| !p[..3].iter().zip(&backdrop).all(|(a, b)| a.abs_diff(*b) <= 8);
+    let rows: Vec<usize> = rgba.chunks_exact(width as usize * 4).enumerate().filter(|(_, r)| r.chunks_exact(4).any(on)).map(|(y, _)| y).collect();
+    let (Some(&top), Some(&bottom)) = (rows.first(), rows.last()) else { return 0.0 };
+    let band = top..=top + (bottom - top) / 8;
+    let (mut n, mut white) = (0usize, 0usize);
+    for row in rgba.chunks_exact(width as usize * 4).skip(*band.start()).take(band.count()) {
+        for p in row.chunks_exact(4).filter(|p| on(p)) {
+            n += 1;
+            white += usize::from(p[..3].iter().all(|&c| c >= 220));
+        }
+    }
+    if n == 0 { 0.0 } else { white as f32 / n as f32 }
+}
+
+/// The pixels of two same-sized pictures that differ by more than 8 in a
+/// channel.
+fn differing(a: &[u8], b: &[u8]) -> usize {
+    a.chunks_exact(4).zip(b.chunks_exact(4)).filter(|(p, q)| p.iter().zip(*q).any(|(x, y)| x.abs_diff(*y) > 8)).count()
+}
+
+/// The stage by the game's renderer (docs/apps/studio/pose-studio.md,
+/// "Renderer"): lockout's Master Chief with his emblem (a layer-2 part) and his
+/// change colours drawn and nothing of him left out; a turned arm moving the mesh in the
+/// game's picture; 04b_floodlab's containment door drawn by the game (its
+/// frame no black slab); and Chief by the game beside the preview
+/// (`pose-chief-vs-preview.png`). Shots and renders in
+/// `<temp>/studio-frame-shots/pose/`.
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn disc_pose_stage_by_the_game_renderer() {
+    use crate::app::pose_stage::Shown;
+    let turn_lock = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("pose-game");
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let mut app = on_lockout(&t, &mut h, true);
+    let app = &mut app;
+    until(&mut h, app, "the first open's pick", |a| a.pose.character.is_some());
+    assert!(app.pose.character.as_ref().unwrap().name.contains("masterchief"));
+    app.pose_reset(None).unwrap();
+    let gaps = until_game(&mut h, app, "Master Chief");
+    // The pictures first, so a failing run still leaves them.
+    shot(&mut h, app, "pose-chief-game");
+    let mut api = crate::api::Api::new();
+    let rest = render(app, &mut api, "chief-game", "game");
+    let preview = render(app, &mut api, "chief-preview", "preview");
+    // Side by side: the game's picture, then the preview's.
+    let read = |v: &serde_json::Value| crate::play::vr::read_png(v["png"].as_str().unwrap()).unwrap();
+    let (([w, hh], game), (_, prev)) = (read(&rest), read(&preview));
+    let mut both = vec![0u8; (w * 2 * hh * 4) as usize];
+    for y in 0..hh as usize {
+        let row = w as usize * 4;
+        both[y * row * 2..y * row * 2 + row].copy_from_slice(&game[y * row..(y + 1) * row]);
+        both[y * row * 2 + row..(y + 1) * row * 2].copy_from_slice(&prev[y * row..(y + 1) * row]);
+    }
+    let side = super::frame_shots::out_dir().join("pose").join("pose-chief-vs-preview.png");
+    crate::headless::write_png(&side, &both, w * 2, hh).unwrap();
+    eprintln!("pose shot: {}", side.display());
+    // The page's own picture by the game's renderer, as the page shows it.
+    let (page, pw, ph) = h.studio.pose_game_picture(&h.gfx).expect("the page's game picture");
+    let page_path = super::frame_shots::out_dir().join("pose").join("chief-page-game.png");
+    crate::headless::write_png(&page_path, &page, pw, ph).unwrap();
+    eprintln!("pose shot: {}", page_path.display());
+    // Both pictures are opaque: the game keeps its own data in the colour's
+    // alpha (Chief's pixels under 1, some 0), which a viewer flattening
+    // onto white shows washed out and the page's panel would show through.
+    let translucent = |rgba: &[u8]| rgba.chunks_exact(4).filter(|p| p[3] != 255).count();
+    assert_eq!(translucent(&game), 0, "pose.render's picture is opaque");
+    assert_eq!(translucent(&page), 0, "the page's picture is opaque");
+    // pose.render draws what the page draws: Chief's pixels have the
+    // page's tone (olive armour, a dark undersuit), and his helmet's band
+    // (the visor) holds no white.
+    let ((page_luma, page_white), (luma, white)) = (tone(&page), tone(&game));
+    let (page_head, head) = (head_white(&page, pw), head_white(&game, w));
+    eprintln!(
+        "tone: page luma {page_luma:.3} white {page_white:.3} head white {page_head:.3}; pose.render luma {luma:.3} white {white:.3} head white {head:.3}; {}",
+        rest["parts"]
+    );
+    assert!(
+        (luma - page_luma).abs() < 0.1 && white < page_white + 0.05,
+        "pose.render's picture has the page's tone: page luma {page_luma:.3}, white {page_white:.3}; pose.render luma {luma:.3}, white {white:.3}"
+    );
+    assert!(luma < 0.4 && white < 0.05, "Chief is olive with a dark undersuit, not pale: luma {luma:.3}, white {white:.3}");
+    assert!(head < 0.02 && page_head < 0.02, "the visor is not white: pose.render {head:.3}, the page {page_head:.3}");
+    assert!(gaps.is_empty(), "nothing of Chief is left out: {gaps:?}");
+    assert_eq!(rest["quality"], "game", "{rest}");
+    // Chief's emblem (`mc_emblem`) is a layer-2 shader, drawn after the
+    // lights; its properties read the emblem names.
+    assert!(rest["parts"]["overlay"].as_u64().unwrap() > 0, "the emblem (layer 2) draws: {rest}");
+    assert!(!rest["parts"]["colours"].is_null(), "Chief draws with his change colours: {rest}");
+    assert!(rest["gaps"].as_array().unwrap().is_empty(), "{rest}");
+    assert_eq!(preview["quality"], "preview", "{preview}");
+
+    // A turned arm moves the mesh in the game's picture.
+    let forearm = bone(app, &["l", "forearm"]);
+    app.pose.selected = Some(forearm);
+    app.pose_set(forearm, Some(turn([0.0, 0.0, 1.0], 75.0)), None).unwrap();
+    h.frames(app, 2).unwrap();
+    until_game(&mut h, app, "the posed arm");
+    shot(&mut h, app, "pose-chief-posed-arm-game");
+    let posed = render(app, &mut api, "chief-posed-arm-game", "game");
+    assert_eq!(posed["quality"], "game", "{posed}");
+    let (_, moved) = read(&posed);
+    let n = differing(&game, &moved);
+    assert!(n > 640 * 640 / 200, "the turned arm moved the game's mesh: {n} pixels differ");
+    app.pose_reset(None).unwrap();
+
+    // The containment door, by the game's object shaders.
+    until(&mut h, app, "the catalogue", |a| !a.pose_catalog().reading());
+    let door = {
+        let cat = app.pose_catalog();
+        cat.maps
+            .iter()
+            .flat_map(|m| m.rows.iter().flatten().map(|r| (m.map.clone(), r.clone())))
+            .find(|(m, r)| m == "04b_floodlab" && r.name.contains("containment_shield"))
+            .expect("04b_floodlab's containment door")
+    };
+    app.pose_pick(&door.0, door.1.object).unwrap();
+    h.frames(app, 2).unwrap();
+    let gaps = until_game(&mut h, app, "the containment door");
+    eprintln!("the door's gaps: {gaps:?}");
+    shot(&mut h, app, "pose-door-containment-game");
+    let drawn = render(app, &mut api, "door-containment-game", "game");
+    assert_eq!(drawn["quality"], "game", "{drawn}");
+    render(app, &mut api, "door-containment-preview", "preview");
+    assert!(matches!(app.pose.shown, Shown::Game(_)));
+    drop(turn_lock);
+}
+
 /// The kit's card in its states (`controls::card`): open, folded, with a
 /// count and commands, a body that fills, and the same at the compact
 /// density, on a sidebar. `card-states.png` in the shots folder.
@@ -490,3 +675,5 @@ fn thumb_row_states_shot() {
         }
     });
 }
+
+mod lights;

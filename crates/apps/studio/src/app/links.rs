@@ -278,6 +278,15 @@ fn script_key(source: &str) -> &str {
     stem.split('.').next().unwrap_or(stem)
 }
 
+/// The script an item is or plays: its source's stem, or the game type of
+/// the preset it names (`slayer/SWAT` plays `slayer`).
+fn item_key(item: &content::package::Item) -> Option<&str> {
+    match &item.preset {
+        Some(p) => rules::builtin::PresetRef::parse(p).map(|r| r.game_type),
+        None => item.source.as_deref().map(script_key),
+    }
+}
+
 fn item_links(set: &GameSet, package: &str, n: usize) -> Result<Links, String> {
     let entry = set
         .on
@@ -299,8 +308,11 @@ fn item_links(set: &GameSet, package: &str, n: usize) -> Result<Links, String> {
     });
     match item.kind {
         ItemKind::Rules | ItemKind::Variant => {
-            let key = item.source.as_deref().map(script_key).unwrap_or_default();
-            let (other, role, editors) = if item.kind == ItemKind::Variant {
+            let key = item_key(item).unwrap_or_default();
+            // A variant and a preset use their script; a script is used by
+            // its variants and presets.
+            let uses = item.kind == ItemKind::Variant || item.preset.is_some();
+            let (other, role, editors) = if uses {
                 (
                     ItemKind::Rules,
                     "Script",
@@ -332,17 +344,19 @@ fn item_links(set: &GameSet, package: &str, n: usize) -> Result<Links, String> {
             for e in &set.on {
                 let id = e.loaded.package.name();
                 for (i, it) in e.loaded.package.manifest.items.iter().enumerate() {
-                    let same = it.kind == other
-                        && it.source.as_deref().map(script_key) == Some(key)
-                        && !(id == package && i == n);
+                    let kind = if uses {
+                        it.kind == other && it.preset.is_none()
+                    } else {
+                        it.kind == other || it.preset.is_some()
+                    };
+                    let same = kind && item_key(it) == Some(key) && !(id == package && i == n);
                     if same {
                         let link = Link {
                             asset: format!("item:{id}:{i}"),
                             role,
                             via: format!("script {key}"),
                         };
-                        // A variant uses its script; a script is used by its variants.
-                        if item.kind == ItemKind::Variant {
+                        if uses {
                             out.uses.push(link);
                         } else {
                             out.used_by.push(link);

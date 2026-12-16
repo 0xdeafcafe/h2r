@@ -19,7 +19,7 @@ repository = "https://github.com/0xdeafcafe/h2r"
 # REV PLACEHOLDER: the commit of this repository that holds the generated
 # grammar (crates/tools/rules-editors/tree-sitter-rules/src/parser.c). Replace it with that
 # commit's full SHA after `tree-sitter generate` is committed.
-rev = "c156f730e33aaf3b6d0ad4f85ccf3aaa849e1fd8"
+rev = "fc4a1b826e7fb1022169751f4501e1f8eb1cc33a"
 path = "crates/tools/rules-editors/tree-sitter-rules"
 # Local development: point at your checkout instead, at a committed rev
 # (Zed clones the repository, so uncommitted changes are not seen):

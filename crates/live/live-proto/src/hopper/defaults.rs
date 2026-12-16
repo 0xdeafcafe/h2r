@@ -128,20 +128,20 @@ pub mod variants {
         ALL.get_or_init(|| {
             ::rules::builtin::MATCHMAKING
                 .iter()
-                .map(|m| (m.key, of_script(m.key, m.source)))
+                .map(|m| (m.key, of_entry(m)))
                 .collect()
         })
     }
 
-    /// The record of a script's own variant (`record_for`). The built-in
-    /// scripts compile and make a record the game keeps (a test holds
-    /// them to it), so a failure here is a build with a broken script.
-    fn of_script(key: &str, source: &str) -> VariantRecord {
-        let ir = ::rules::compile(source)
-            .unwrap_or_else(|e| panic!("the built-in matchmaking script {key} does not compile: {e}"));
-        let record = ::variants::portable::record_for(&ir, &[])
-            .unwrap_or_else(|e| panic!("the built-in matchmaking script {key} makes no record: {e}"));
-        VariantRecord::from_bytes(&record.to_bytes()).expect("a record is 0x130 bytes")
+    /// The record of a script's own variant (`record_for`) or of a preset
+    /// (`record_for_preset`), through `variants::game_type::entry`. The
+    /// built-in scripts and presets compile and make a record the game
+    /// keeps (a test holds them to it), so a failure here is a build with a
+    /// broken script.
+    fn of_entry(m: &::rules::builtin::Matchmaking) -> VariantRecord {
+        let e = ::variants::game_type::entry(m.source, m.preset)
+            .unwrap_or_else(|e| panic!("the built-in matchmaking variant {}: {e}", m.key));
+        VariantRecord::from_bytes(&e.record.to_bytes()).expect("a record is 0x130 bytes")
     }
 
     fn by_key(key: &str) -> VariantRecord {
@@ -154,23 +154,23 @@ pub mod variants {
 
     /// Free for all Slayer, a six-minute limit.
     pub fn rumble_slayer() -> VariantRecord {
-        by_key("rumble_slayer")
+        by_key("slayer/Rumble Slayer")
     }
 
     pub fn team_slayer() -> VariantRecord {
-        by_key("team_slayer")
+        by_key("slayer/Team Slayer")
     }
 
     /// Team Slayer with sniper rifles: no vehicles or turrets, no motion
     /// sensor, a sniper loadout (the item numbers the game's own Snipers
     /// variant uses).
     pub fn team_snipers() -> VariantRecord {
-        by_key("team_snipers")
+        by_key("slayer/Team Snipers")
     }
 
     /// Team Slayer with rocket launchers and rockets on the map.
     pub fn team_heavies() -> VariantRecord {
-        by_key("team_heavies")
+        by_key("slayer/Team Heavies")
     }
 
     pub fn oddball() -> VariantRecord {
@@ -218,6 +218,19 @@ pub fn builtin_variant(key: &str) -> Option<VariantRecord> {
     builtin_variants()
         .into_iter()
         .find_map(|(k, v)| (k == key).then_some(v))
+}
+
+/// The built-in variant a player's word names: its key (`oddball`,
+/// `slayer/Team Slayer`), or the name a key gives it (the stem or the
+/// preset's name: `Team Slayer`, `king of the hill`), in any case, with
+/// spaces, `-` and `_` alike.
+pub fn builtin_named(word: &str) -> Option<VariantRecord> {
+    let fold = |s: &str| s.to_lowercase().replace([' ', '-'], "_");
+    let want = fold(word);
+    builtin_variants().into_iter().find_map(|(k, v)| {
+        let name = ::rules::builtin::PresetRef::parse(k).map_or(k, |r| r.preset);
+        (fold(k) == want || fold(name) == want).then_some(v)
+    })
 }
 
 /// The key of a built-in variant with exactly these bytes, if any.

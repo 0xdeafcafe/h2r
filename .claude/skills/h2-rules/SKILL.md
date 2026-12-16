@@ -79,7 +79,7 @@ it: `h2 rules editors install` installs the VS Code extension and prints
 the Zed steps, and `h2 rules editors status` says what is installed and
 whether the server starts
 ([docs/formats/rules/rules-editors.md](../../../docs/formats/rules/rules-editors.md)).
-The extensions live in `editors/`; their tests and packaging run in CI
+The extensions live in `crates/tools/rules-editors/`; their tests and packaging run in CI
 (`.github/workflows/editors.yml`), not in a lane.
 
 ## Read the check report

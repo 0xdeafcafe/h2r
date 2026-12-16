@@ -182,6 +182,8 @@ impl ObjectsLayer {
                     definition,
                     placement: scenario_edit::native_view::placement_matrix(m),
                     light: None,
+                    nodes: None,
+                    colours: None,
                 })
             })
             .collect();
@@ -271,14 +273,14 @@ fn objects_load(
 
 /// A layer loading off the UI thread (its map reads and program compiles
 /// would hold the window), then loaded or why not.
-enum Loading<T> {
+pub(crate) enum Loading<T> {
     Waiting(std::sync::mpsc::Receiver<Result<T, String>>),
     Done(Result<Arc<Mutex<T>>, String>),
 }
 
 impl<T: Send + 'static> Loading<T> {
     /// Starts `load` on a thread of its own.
-    fn start(load: impl FnOnce() -> Result<T, String> + Send + 'static) -> Self {
+    pub(crate) fn start(load: impl FnOnce() -> Result<T, String> + Send + 'static) -> Self {
         let (tx, rx) = std::sync::mpsc::channel();
         // A thread that does not start drops `tx`: the poll answers why.
         let _ = std::thread::Builder::new().name("studio level load".into()).spawn(move || {
@@ -288,7 +290,7 @@ impl<T: Send + 'static> Loading<T> {
     }
 
     /// The loaded layer or why it did not load; `None` while it loads.
-    fn poll(&mut self) -> Option<&Result<Arc<Mutex<T>>, String>> {
+    pub(crate) fn poll(&mut self) -> Option<&Result<Arc<Mutex<T>>, String>> {
         if let Self::Waiting(rx) = self {
             let done = match rx.try_recv() {
                 Ok(loaded) => loaded.map(|l| Arc::new(Mutex::new(l))),

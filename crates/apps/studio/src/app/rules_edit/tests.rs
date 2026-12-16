@@ -587,7 +587,7 @@ fn the_script_section_lists_marks() {
     // A script that marks settings: one line per mark, in its order, and
     // one per setting the block names.
     let mut ed = RulesEditor::default();
-    ed.open_starter("SWAT").unwrap();
+    ed.open_starter("Sun King").unwrap();
     let check = ed.refresh().check.clone().unwrap();
     assert!(check.ok, "{:?}", check.errors);
     let rep = check.report.as_ref().unwrap();
@@ -595,7 +595,7 @@ fn the_script_section_lists_marks() {
     assert_eq!(section.settings.len(), rep.settings.len());
     assert!(!section.settings.is_empty());
     assert_eq!(section.quick.len(), rep.quick.len());
-    assert_eq!(section.quick.len(), 5, "swat's quick line has five names");
+    assert_eq!(section.quick.len(), 5, "sun king's quick line has five names");
     for (i, (line, q)) in section.quick.iter().zip(&rep.quick).enumerate() {
         assert!(line.starts_with(&format!("{}. {}", i + 1, q.label)), "{line}");
         assert!(line.ends_with("(setting)"), "{line}");
@@ -623,15 +623,15 @@ fn the_script_section_lists_marks() {
 
 #[test]
 fn a_script_saves_as_its_own_game_variant() {
-    let src = rules::builtin::SWAT;
+    let src = rules::builtin::SUN_KING;
     let (name, text) = game_variant_file(src).unwrap();
-    assert_eq!(name, "SWAT.h2variant");
+    assert_eq!(name, "Sun King.h2variant");
     // The file is what `from_script` makes, source attached.
     let ir = rules::compile(src).unwrap();
     let want = variants::portable::from_script(&ir, Some(src), &[]).unwrap();
     let got = variants::portable::read(&text).unwrap();
     assert_eq!(got.id(), want.id());
-    assert_eq!(got.name, "SWAT");
+    assert_eq!(got.name, "Sun King");
 
     let ed = RulesEditor { text: src.to_string(), ..Default::default() };
     let dir = std::env::temp_dir().join(format!("h2-script-variant-{}", std::process::id()));
@@ -649,7 +649,7 @@ fn a_script_saves_as_its_own_game_variant() {
 #[test]
 fn a_script_is_found_by_its_hash_prefix() {
     let ed = RulesEditor::default();
-    let ir = rules::compile(rules::builtin::SWAT).unwrap();
+    let ir = rules::compile(rules::builtin::SUN_KING).unwrap();
     let prefix: [u8; 8] = ir.id().0[..8].try_into().unwrap();
     assert_eq!(find_script(prefix, &ed).unwrap().id(), ir.id());
     assert!(find_script([9; 8], &ed).is_none());

@@ -289,6 +289,8 @@ pub(super) fn slayer_with_pro(app: &mut App) {
     assert!(app.game_type_open("Slayer (built in)", None, Lens::Presets, true).unwrap());
     let text = format!("{}\npreset \"Pro\" {{\n    about \"Fifty kills.\"\n    score_limit = 50\n}}\n", app.rules.text.trim_end());
     app.rules.set_text(text);
+    // Slayer has presets of its own: open the one added.
+    app.game_setup.presets.selected = Some("Pro".into());
     app.presets_sync();
 }
 
@@ -400,8 +402,16 @@ fn a_preset_is_made_set_renamed_exported_imported_and_deleted() {
     let mut api = Api::new();
     assert_eq!(code_of(api.call(&mut app, m::GAME_TYPE_PRESET_LIST, json!({}))), code::REFUSED, "no game type open");
     slayer_with_pro(&mut app);
+    // Slayer's own presets come first, in the file's order, then Pro.
+    let own: Vec<String> = rules::lang::diagnose(rules::builtin::SLAYER).presets.into_iter().map(|p| p.name).collect();
+    assert!(!own.is_empty() && !own.iter().any(|n| n == "Pro"), "{own:?}");
+    let names_of = |v: &serde_json::Value| -> Vec<String> {
+        v["presets"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str().map(str::to_owned)).collect()
+    };
+    let with = |more: &[&str]| -> Vec<String> { own.iter().cloned().chain(more.iter().map(|s| s.to_string())).collect() };
     let list = call(&mut api, &mut app, m::GAME_TYPE_PRESET_LIST, json!({}));
-    assert_eq!(list["presets"], json!([{"name": "Pro", "values": 1, "about": "Fifty kills."}]), "{list}");
+    assert_eq!(names_of(&list), with(&["Pro"]), "{list}");
+    assert_eq!(list["presets"].as_array().unwrap().last(), Some(&json!({"name": "Pro", "values": 1, "about": "Fifty kills."})), "{list}");
     assert_eq!(list["selected"], "Pro");
 
     let form = call(&mut api, &mut app, m::GAME_TYPE_PRESET_SET, json!({"name": "Pro", "settings": {"score_limit": 30}}));
@@ -424,8 +434,7 @@ fn a_preset_is_made_set_renamed_exported_imported_and_deleted() {
     let made = call(&mut api, &mut app, m::GAME_TYPE_PRESET_NEW, json!({"name": "Quick"}));
     assert_eq!(made["selected"], "Quick");
     let renamed = call(&mut api, &mut app, m::GAME_TYPE_PRESET_RENAME, json!({"name": "Quick", "to": "Quicker"}));
-    let names: Vec<&str> = renamed["presets"].as_array().unwrap().iter().filter_map(|p| p["name"].as_str()).collect();
-    assert_eq!(names, ["Pro", "Quicker"]);
+    assert_eq!(names_of(&renamed), with(&["Pro", "Quicker"]));
     assert_eq!(code_of(api.call(&mut app, m::GAME_TYPE_PRESET_RENAME, json!({"name": "Quicker", "to": "pro"}))), code::REFUSED);
 
     let file = t.path("out/Pro.h2variant");
@@ -433,7 +442,7 @@ fn a_preset_is_made_set_renamed_exported_imported_and_deleted() {
     let bundle = variants::portable::read(&std::fs::read_to_string(&file).unwrap()).unwrap();
     assert_eq!(bundle.name, "Pro");
     let deleted = call(&mut api, &mut app, m::GAME_TYPE_PRESET_DELETE, json!({"name": "Pro"}));
-    assert_eq!(deleted["presets"].as_array().unwrap().len(), 1);
+    assert_eq!(names_of(&deleted), with(&["Quicker"]));
     let imported = call(&mut api, &mut app, m::GAME_TYPE_PRESET_IMPORT, json!({"path": file.display().to_string()}));
     assert_eq!(imported["said"], "imported Pro", "{imported}");
     assert!(app.rules.text.contains("score_limit = 30"), "the values came back: {}", app.rules.text);

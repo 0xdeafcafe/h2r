@@ -1205,7 +1205,7 @@ mod tests {
             e.set_script_option(&ir, 99, 0),
             Err(EditError::ScriptOption(_))
         ));
-        let other = rules::compile(rules::builtin::SWAT).unwrap();
+        let other = rules::compile(rules::builtin::SUN_KING).unwrap();
         assert!(matches!(
             e.set_script_option(&other, 0, 0),
             Err(EditError::ScriptOption(_))

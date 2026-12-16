@@ -1264,6 +1264,74 @@ fn textured_bsp(with_collision: bool) -> Vec<u8> {
     b
 }
 
+/// [`fixture_with_textured_bsp`]'s floor in a map laid out as retail
+/// maps are, built by `map::build::TagSet` (index at its retail base,
+/// tables, index, metadata, and the BSP in its own region), so
+/// `TagSet::from_map` and the wide twin (`level_geo::twin::write`) take
+/// it. It holds a scenario naming one structure BSP, whose one cluster
+/// is the same floor section (four vertices, two triangles, one part) in
+/// a local raw block. No lightmap, shader or bitmap. Returns the map and
+/// the BSP's tag.
+pub fn fixture_with_textured_bsp_retail() -> (Vec<u8>, TagId) {
+    use map::build::{Block, BspField, FixupKind, RawRef, TagPayload, TagSet};
+    let mut set = TagSet::new(map::CacheType::Multiplayer, "fixture", r"levels\test\floor");
+    for g in [b"scnr", b"sbsp"] {
+        set.add_group(FourCC(*g), None, None);
+    }
+    let scenario = set
+        .add_tag(FourCC(*b"scnr"), r"levels\test\floor", TagPayload::Empty)
+        .unwrap();
+    set.scenario = scenario;
+    let bsp = set
+        .add_tag(FourCC(*b"sbsp"), r"levels\test\floor_bsp", TagPayload::Empty)
+        .unwrap();
+    let (raw, entries) = raw_block(&floor_resources());
+    let size = raw.len();
+    let raw = set.add_raw(raw, 0x200);
+
+    // The cluster as `textured_bsp` lays it: counts, the section's block
+    // and resource table, bounds, no sky.
+    let mut cluster = Block::zeroed(0xb0);
+    cluster.put_u16(0, 4).put_u16(2, 2).put_u16(4, 1).put_u16(0xc, 4);
+    let info = 0x28;
+    cluster
+        .put_u32(info + 4, size as u32)
+        .put_u32(info + 8, 0x44)
+        .put_u32(info + 0xc, (size - 0x44 - 12) as u32)
+        .put_u16(info + 0x1c, 0x24)
+        .put_u32(info + 0x20, u32::MAX);
+    cluster.bytes[info + 0x1f] = 1;
+    cluster
+        .raw(info as u32, RawRef::Local(raw))
+        .block(info as u32 + 0x10, entries.len() as u32, Block::new(entries.concat()))
+        .tag_id(info as u32 + 0x18, bsp);
+    let f = TEX_FLOOR;
+    for (i, v) in [0.0f32, f, 0.0, f, 0.0, 0.0].into_iter().enumerate() {
+        cluster.put_f32(0x54 + 4 * i, v);
+    }
+    cluster.bytes[0x6e] = 0xff;
+    // The floor's part is material 0: one material, naming no shader.
+    let mut material = Block::zeroed(0x20);
+    material.tag_ref(0, TagId::NULL).tag_ref(8, TagId::NULL);
+    material.bytes[0x1c] = 0xff; // no breakable surface
+    let mut root = Block::zeroed(0x290);
+    root.put_u32(8, TEX_CHECKSUM);
+    root.block(0x9c, 1, cluster).block(0xa4, 1, material);
+    set.tag_mut(bsp).unwrap().payload = TagPayload::Built(root);
+    let region = set.add_bsp(bsp, None);
+
+    // The scenario's one structure BSP entry, its region's fixups.
+    let mut entry = Block::zeroed(0x44);
+    for (offset, field) in [(0, BspField::FileOffset), (4, BspField::Size), (8, BspField::Address)] {
+        entry.fixup(offset, FixupKind::Bsp { section: region, field });
+    }
+    entry.tag_ref(0x10, bsp).tag_ref(0x18, TagId::NULL);
+    let mut scnr = Block::zeroed(0x3e0);
+    scnr.block(0x210, 1, entry);
+    set.tag_mut(scenario).unwrap().payload = TagPayload::Built(scnr);
+    (set.build().unwrap().0, bsp)
+}
+
 #[cfg(feature = "native-preview")]
 mod layered;
 #[cfg(feature = "native-preview")]

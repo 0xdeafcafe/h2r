@@ -73,7 +73,7 @@ teams 2
   the post-game. It is display only.
 - **`uses <type>`** replaces `scoring carrier`: a script with settings
   and no handlers plays that retail type's built-in rules under its own
-  record (SWAT `uses slayer`; `runtime::used_builtin`).
+  record (Sun King `uses koth`; `runtime::used_builtin`).
 - `carrier`, `list` and `scoring` lines are refused (`header.retired`)
   with the line to write instead. The IR header holds the type byte, the
   `uses` byte and the `points` label (`ir::Header`).

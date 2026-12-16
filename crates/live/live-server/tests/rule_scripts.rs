@@ -536,12 +536,12 @@ async fn simulate_shares_the_workbench_bucket_and_a_batch_costs_more() {
 #[tokio::test]
 async fn the_script_view_lists_settings_and_quick() {
     let h = harness().await;
-    let r = post(&h, "/v1/game-types/check", json!({"source": rules::builtin::DUEL}), &[]).await;
+    let r = post(&h, "/v1/game-types/check", json!({"source": crate::variants::scripts::DUEL}), &[]).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.error());
     let v = r.json();
     assert_eq!(v["ok"], true);
     assert_eq!(v["scoring"], "carrier");
-    let ir = rules::compile(rules::builtin::DUEL).unwrap();
+    let ir = rules::compile(crate::variants::scripts::DUEL).unwrap();
     assert_eq!(v["about"], ir.header.about);
     let settings = v["settings"].as_array().unwrap();
     assert_eq!(settings.len(), ir.settings.len());

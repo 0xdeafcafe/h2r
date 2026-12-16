@@ -1,5 +1,6 @@
 //! Community game variants: classics the Halo 2 community played in custom
-//! games (Zombies, SWAT, Jousting, Hide and Seek and so on), added to the
+//! games (Zombies, SWAT, Jousting, Hide and Seek and so on; SWAT, Duel and
+//! Tower of Power presets of Slayer), added to the
 //! game's own list of built-in variants and marked with the "two players"
 //! icon (U+E006) where the retail ones carry the padlock (U+E008).
 //!
@@ -20,9 +21,9 @@
 //! 4. maps our description numbers to those ids where the variant list asks
 //!    `0x19fd00` for a description.
 //!
-//! Each entry is built from a script in `rules::builtin::LISTED`
+//! Each entry is built from a script or a preset in `rules::builtin::LISTED`
 //! ([`Listed`]): its name, game type, `about` and `list` row, and the
-//! record `variants::portable::record_for` makes of it. The entry carries
+//! record `variants::game_type::entry` makes of it. The entry carries
 //! the record's value of every setting the editor offers
 //! (`crate::game_variants::inject::pairs`, the store's rule); a script
 //! with a value the editor does not offer is left out by name. Retail
@@ -205,9 +206,9 @@ impl Row {
 /// (docs/formats/variants/rules-variants.md, "Built-in list entries").
 #[derive(Clone, Debug)]
 pub struct Listed {
-    /// `header.name`.
+    /// `header.name`, or the preset's name.
     pub name: String,
-    /// `header.about`: the entry's description.
+    /// `header.about`, or the preset's `about`: the entry's description.
     pub about: String,
     /// The retail loader template's index in `GameType::ALL`. A script-index
     /// record loads through the Slayer template.
@@ -215,24 +216,23 @@ pub struct Listed {
     /// The category selected by the script, independent of its loader template.
     pub game_type: Type,
     /// The record of the script (`variants::portable::record_for`, the
-    /// default options): its settings, and the `hx` block that names it.
+    /// default options) or of the preset (`record_for_preset`): its
+    /// settings, and the `hx` block that names the script.
     pub record: GameVariant,
 }
 
 impl Listed {
-    fn of(source: &str) -> Result<Listed, String> {
-        let ir = ::rules::compile(source).map_err(|e| format!("its script does not compile: {e}"))?;
-        let record = variants::portable::record_for(&ir, &[])
-            .map_err(|e| format!("its script makes no record: {e}"))?;
-        let ty = record.game_type();
+    fn of(script: &::rules::builtin::Script) -> Result<Listed, String> {
+        let e = variants::game_type::entry(&script.source, script.preset.as_deref())?;
+        let ty = e.record.game_type();
         let list_type = goof_type(ty)
             .ok_or_else(|| format!("engine {} has no list type", ty.engine()))?;
         Ok(Listed {
-            name: ir.header.name.clone(),
-            about: ir.header.about.clone(),
+            name: e.name,
+            about: e.about,
             list_type,
-            game_type: ir.header.game_type,
-            record,
+            game_type: e.ir.header.game_type,
+            record: e.record,
         })
     }
 
@@ -355,7 +355,7 @@ pub fn listed() -> &'static [Result<Listed, String>] {
                 record,
             })
         });
-        scripts().iter().map(|b| Listed::of(&b.source)).chain(waves).chain(own).collect()
+        scripts().iter().map(Listed::of).chain(waves).chain(own).collect()
     })
 }
 

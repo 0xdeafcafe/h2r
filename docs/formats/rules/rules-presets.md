@@ -1,6 +1,6 @@
 # Game type presets: a game type and its variants in one `.rules` file
 
-Status: Built in the language, the record builder, the import and Studio. The game's own lists still take a variant as a `.h2variant` or a listed script, not a preset by name.
+Status: Built in the language, the record builder, the import, Studio, the built-in list and the default hopper, which name presets by reference.
 Code: `crates/formats/rules/src/preset.rs` (`Preset`, `render`, `splice`), `lang/parse.rs` (`Parser::preset`), `lang/check.rs` (`Cx::presets`), `crates/formats/variants/src/game_type.rs` (`record_for_preset`, `from_preset`, `preset_of`, `import`). Tests: `rules::preset::tests`, `variants::game_type::tests`.
 Switch: none.
 
@@ -81,13 +81,29 @@ script's.
 ### Import
 
 `.h2variant` survives as the import from Halo 2 and as the export a
-playlist entry or Live needs. `preset_of(ir, record, name, about)` is the
-preset that makes a record: every row whose value differs from the
-script's own record, every other record setting that differs by number
-(settings that share a field, the score settings 1 to 9, count once),
-and, for a record that names this script, every option off its default.
-It returns what the preset still cannot carry, each by name, so an
-import says so.
+playlist entry or Live needs. `preset_of(ir, script, record, name,
+about)` is the preset that makes a record: every row whose value differs
+from the script's own record, every other record setting that differs by
+number (settings that share a field, the score settings 1 to 9, count
+once), and every option the record sets off `ir`'s default. The options
+are read with `script`, the script the record names, and carried onto
+`ir`'s by name (`options_onto`), since the file's script may have moved
+on. It returns what the preset still cannot carry, each by name and why,
+so an import warns of it:
+
+| Not carried | Warning |
+|---|---|
+| a setting the preset's record cannot hold | `<our name> (setting <n>)` |
+| an option `ir` lacks, of another kind, out of range or not one of its names | `option kill_points = 4: past Count's range 1..3`, `option bonus = true: Count has no such option` |
+| option bits no option of the named script holds | `option bits 0x... that no option of <script> holds` |
+| the options of a script whose source is not at hand | `the options of the script it names (hash prefix ...)` |
+
+Retail Slayer's suicide and death point loss (settings 29 and 30, type
+area bits 1 and 2, read by `SLAYER_KILL`) are the built-in Slayer
+script's options `suicide_costs` and `death_costs` (`TYPE_OPTIONS`): a
+retail record imported into a file whose script declares them sets them.
+A `uses slayer` file's record (with no team play) keeps no type area, so there they are
+warned of as `Slayer's suicide point loss (setting 29)`.
 
 `import` files a variant under its game type: the script its record
 names (the file's own source, else one the caller knows by hash prefix),
@@ -96,6 +112,27 @@ or, for a retail record with no script, a file that uses the built-in
 preset joins the file the caller already has for that game type; a name
 the file holds already gets a free one (`Pro 2`). A variant that names a
 script whose source is not at hand does not import (`NoSource`).
+
+### Preset references
+
+A list or a playlist names a preset as `<game type>/<preset name>`: the
+stem of the game type's file and the preset's name, as written
+(`slayer/Team Slayer`). `rules::builtin::PresetRef` parses and writes it.
+
+| Where | Written | Resolved by |
+|---|---|---|
+| a package's `variant` item | `preset = "slayer/SWAT"`, no `source` (`content::package::Item::preset`) | `Registry::from_sources`: the preset of the set's game type with that key, else a line in `problems` |
+| `rules::builtin::MATCHMAKING` | the key, with the game type's `source` and `preset` | `variants::game_type::entry` |
+| a playlist entry | `variant = "slayer/Team Slayer"` (`content::playlist::Entry`) | the set's matchmaking keys (`workspace::hopper_fragments`, `live_proto::hopper::defaults::builtin_variant`) |
+| Live's admin API and the web hopper builder | the variant key | `builtin_variant` |
+
+A reference is resolved against a game type the set has: a retail
+type's script or a scripted game type, not a settings script or another
+preset. The entry it makes (`rules::builtin::Script` with `preset`) is
+named by the preset, on the game type's engine, with the game type's
+source; its record is `record_for_preset`'s, so it names the game type's
+script. `variants::game_type::entry(source, preset)` makes the variant
+of either kind of entry: the preset's, or the script's own.
 
 ### Editing one block
 

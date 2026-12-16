@@ -86,6 +86,8 @@ def root_exports():
             "content/blockout/README.md",
             "content/blockout/kit.yaml",
             "content/blockout/materials.yaml",
+            "content/campaign-evolved/package.toml",
+            "content/campaign-evolved/sandboxes/campaign-evolved.sandbox.yaml",
             "content/core/huds/theater.hud.yaml",
             "content/core/kits/glyphs.kit.yaml",
             "content/core/package.toml",

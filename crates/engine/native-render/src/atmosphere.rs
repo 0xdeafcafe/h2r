@@ -976,7 +976,9 @@ pub fn sun_disc(tint: &SkyTint, d: [f32; 3]) -> [f32; 3] {
     let c = d[0] * tint.to_sun[0] + d[1] * tint.to_sun[1] + d[2] * tint.to_sun[2];
     let radius = disc_radius();
     // 1 - cos r = r^2 / 2: the disc's squared radius fraction.
-    let x2 = 2.0 * (1.0 - c) / (radius * radius);
+    // Kept off below 0: a unit d at the sun rounds c past 1 (1 + 1.2e-7
+    // at Planet 6.5), whose root would be NaN and blank the disc.
+    let x2 = (2.0 * (1.0 - c) / (radius * radius)).max(0.0);
     if x2 >= 1.0 {
         return [0.0; 3];
     }

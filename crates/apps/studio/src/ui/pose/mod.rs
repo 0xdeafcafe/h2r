@@ -30,7 +30,7 @@ use super::controls::dock::{self, Side};
 use super::controls::{self, Anchor, Dial, Mark, ToolItem, ViewState};
 use crate::app::App;
 use crate::app::anim::{AnimError, Drive, FacePose, node_label, parent_of};
-use crate::app::pose::{self, Angle, Backdrop, LeftTab, Light, RightTab, Space, Tool, View};
+use crate::app::pose::{self, Angle, Backdrop, LeftTab, RightTab, Space, Tool, View};
 use crate::app::pose_catalog;
 use crate::theme::{self, ButtonKind, ValueBar, icon};
 use crate::viewport::Gpu;
@@ -39,12 +39,14 @@ mod bone;
 mod head;
 pub(crate) mod keys;
 mod left;
+mod lighting;
 mod picker;
 mod stage;
 
 use bone::*;
 use head::*;
 use left::*;
+use lighting::*;
 use picker::*;
 use stage::*;
 
@@ -52,6 +54,8 @@ const CHARACTERS: &str = "Characters###pose-characters";
 const SOUNDS: &str = "Sounds###pose-sounds";
 /// How far the pointer moves before a press on the stage is a drag.
 const SLACK: f32 = 3.0;
+/// How far an Alt-drag on the stage turns the key light, degrees a point.
+const KEY_TURN: f32 = 0.5;
 /// How fast the camera closes on where it is sent, per second.
 const EASE: f32 = 14.0;
 /// The stage never goes narrower.
@@ -116,7 +120,9 @@ struct Drawn {
     view: View,
     size: [u32; 2],
     backdrop: Backdrop,
-    light: Light,
+    light: crate::app::stage_light::Rig,
+    /// Drawn by the game's renderer, not the preview.
+    game: bool,
 }
 
 /// A drag of one of the stage's own handles: one undo step.
@@ -136,6 +142,10 @@ pub struct PoseUi {
     shown: Option<View>,
     skeleton: Skeleton,
     preset_name: String,
+    /// The Lighting card's Save as field, while it is open.
+    light_name: Option<String>,
+    /// The Lighting card's preset tiles, painted (`lighting::SphereTile`).
+    light_tiles: Vec<SphereTile>,
     /// A dial or bar being dragged: one undo step for the whole drag.
     dial: Option<(Gesture, usize)>,
     gizmo: Option<Gesture>,
@@ -162,7 +172,26 @@ pub struct PoseUi {
     /// How much of the stage's left the drawer covers this frame: the
     /// stage's left corner bars stand right of it.
     covered: f32,
+    /// The game's renderer for the stage (`app::pose_stage`) and the
+    /// texture of its own the frame is copied into.
+    game: crate::app::pose_stage::GameStage,
+    game_target: Option<GameTarget>,
+    /// Which renderer drew the picture and what of it is not as in the
+    /// game: the renderer's chip.
+    notice: Notice,
 }
+
+/// The stage's own texture the game's frame is copied into, its alpha
+/// set to 1, registered with the UI renderer.
+struct GameTarget {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    id: ExternalTextureId,
+    size: [u32; 2],
+}
+
+// The renderer's chip: what drew the picture.
+use crate::app::pose_stage::Shown as Notice;
 
 impl Default for PoseUi {
     fn default() -> Self {
@@ -173,6 +202,8 @@ impl Default for PoseUi {
             shown: None,
             skeleton: Skeleton::default(),
             preset_name: String::new(),
+            light_name: None,
+            light_tiles: Vec::new(),
             dial: None,
             gizmo: None,
             drag: None,
@@ -185,6 +216,9 @@ impl Default for PoseUi {
             revealed: None,
             face_h: 190.0,
             covered: 0.0,
+            game: Default::default(),
+            game_target: None,
+            notice: Notice::None,
         }
     }
 }
@@ -194,8 +228,21 @@ impl PoseUi {
         if let Some(stage) = self.stage.take() {
             let _ = gpu.renderer.unregister_external_texture(stage.id);
         }
+        if let Some(target) = self.game_target.take() {
+            let _ = gpu.renderer.unregister_external_texture(target.id);
+        }
+        drop_spheres(gpu, &mut self.light_tiles);
         self.drawn = None;
         self.picture = None;
+    }
+
+    /// The stage's own copy of the game's picture, what the page shows,
+    /// read back as RGBA (its alpha as the page draws it), and its size.
+    #[cfg(test)]
+    pub(crate) fn game_picture(&self, ctx: &gfx::GfxContext) -> Result<(Vec<u8>, u32, u32), String> {
+        let target = self.game_target.as_ref().ok_or("the page has no game picture")?;
+        let rgba = crate::headless::read_texture(&ctx.device, &ctx.queue, &target.texture).map_err(|e| format!("{e:#}"))?;
+        Ok((rgba, target.size[0], target.size[1]))
     }
 }
 
@@ -260,7 +307,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PoseUi) {
             }
         }
     } else {
-        dock::column(ui, "##pose-right", [r.right, h], Side::Right, || right_column(ui, app, st, &c));
+        dock::column(ui, "##pose-right", [r.right, h], Side::Right, || right_column(ui, app, st, gpu, &c));
     }
     // A drawer over the stage's left edge on a narrow page.
     if r.left_rail
