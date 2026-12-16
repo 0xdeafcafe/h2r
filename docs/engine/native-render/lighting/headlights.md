@@ -34,7 +34,7 @@ flowchart LR
 | Frustum | pass flags without the context-zero bit (a sphere, a muzzle flash, is not one) | `engine::light_passes::takes_headlight` |
 | No shadow | pass flags without the shadow bit: a shadowed cone keeps the shadowed path | the same |
 | Third person | definition first byte without bit 5 (that is the flashlight, [flashlight-spot.md](flashlight-spot.md)) | the same |
-| On a vehicle | the light record's parent object (`+0x58`, `LightCandidate::owner`) is a live object of type 1 | `host::vehicle_owned`, `guest_layout::view::objects::get` |
+| On a vehicle | the light record's driving object (`+0x4c`), else the object it hangs on (`+0x58`), is a live object of type 1; an object's attached `ligh` carries its vehicle at `+0x4c` alone | `host::vehicle_owned`, `guest_layout::view::objects::get` |
 
 No tag or object is named. The rule reads the shape of the light and the
 type of what carries it, so any vehicle's lamp of that shape is a
