@@ -152,6 +152,12 @@ preset compiles back to the same preset
   and imports variants as presets.
 - Studio's game type page edits presets through `splice`
   ([game-setup.md](../../apps/studio/game-setup.md#game-type-page)).
+- The web workbench writes and removes preset blocks with the same
+  rules in TypeScript (`web/src/lib/gameTypes.ts`: `presetBlocks`,
+  `renderPreset`, `splicePreset`; tested against this module's cases in
+  `web/test/game-types.test.ts`), and its Presets panel downloads each
+  preset's `.h2variant`
+  ([web-app-pages.md](../../live/web/web-app-pages.md#game-type-scripts)).
 - `h2 rules check` prints each preset's line (`preset "Pro": 3 settings,
   1 option, record engine 2 (Slayer)`) and refuses a preset whose record
   `record_for_preset` refuses (`crates/apps/h2-tools/src/rules_cmd.rs`,
