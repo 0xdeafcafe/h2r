@@ -79,7 +79,7 @@ there is a tree and none yet; a finished extraction starts it again.
 
 ## The disc folder
 
-What Home's Maps page shows ([home.md](../home.md)): the disc folder's
+What the Games page shows ([home.md](../home.md)): the disc folder's
 sources by content, using the [shared import snapshot](../../cli/import.md#discovery-and-execution).
 The code is `api/content.rs` over `app/content_sources.rs` and `app/content_library.rs`; the tests are
 `api/tests/content_tests.rs`.
@@ -87,7 +87,7 @@ The code is `api/content.rs` over `app/content_sources.rs` and `app/content_libr
 | Method | Params | Answers |
 |---|---|---|
 | `content.sources` | `{folder?, wait?}` | `folder`, `scanning` (true until the first look lands), `fingerprint` (`Scan::fingerprint`, 16 hex), `sources` and `unknown` (`{path, reason}` for each `.iso` and `.map` no kind matched), and `last_install` (`{source, ok, error}`). Each source: `id`, `kind` (`halo2`, `mappack`, `dlc`, `halo2-vista`, `halo1-xbox`, `halo1-pc`, `ce`, `halo3`, `halo3-dlc`), `label`, `game`, `path`, `bytes`, `maps` (lower-case stems), `state` (`new`, `stale`, `probe_failed`, `installed`, `installing`, `unsupported`), `opens` and `why_not` (whether Studio opens its maps), and while it installs `job` and `progress` (`{done, total, line}`). `folder` looks in another folder from now on; `wait` holds the call up to 10 s for the first look |
-| `content.list` | `{section?, query?, wait?}` | The Maps page's library tabs ([home.md](../home.md#the-maps-page), `app/content_library.rs`): `sections` (`{section, label, count}` for `my`, `official` and `downloaded`, each counting the cards `query` keeps) and `items`, the cards of `section` (every tab's when absent). Each card: `id`, `section`, `title`, `kind` (`Map`, `Package`, `Content package`, `Game type script`, `Converted Halo 1 map`), `game`, `mode`, `source` (the chip: `Halo 2 disc`, `ick`, `Edit target`, `Converted`, `Mod package`, `Opened file`), `detail`, `description`, `picture` (whether it has one), `modified` (Unix seconds or `null`), `opens` and `why_not`. `query` keeps the cards holding every word of it; `wait` holds the call up to 10 s for the first look at the disc folder. A `section` that is none of the three is `INVALID_PARAMS` |
+| `content.list` | `{section?, query?, wait?}` | The Games page's package lists ([home.md](../home.md#the-games-page), `app/content_library.rs`): `sections` (`{section, label, count}` for `my`, `official` and `downloaded`, each counting the cards `query` keeps) and `items`, the cards of `section` (every tab's when absent). Each card: `id`, `section`, `title`, `kind` (`Map`, `Package`, `Content package`, `Game type script`, `Converted Halo 1 map`), `game`, `mode`, `source` (the chip: `Halo 2 disc`, `ick`, `Edit target`, `Converted`, `Mod package`, `Opened file`), `detail`, `description`, `picture` (whether it has one), `modified` (Unix seconds or `null`), `opens` and `why_not`. `query` keeps the cards holding every word of it; `wait` holds the call up to 10 s for the first look at the disc folder. A `section` that is none of the three is `INVALID_PARAMS` |
 | `content.install` | `{source}` | `{job, source}`: the background job `install-content` started (`job.log` has its lines). `source` is an `id`, or a kind when the folder holds one source of it. `REFUSED` while another install runs, for an unsupported source, for one installed and up to date, or for one the folder does not hold |
 
 The folder is the one `H2_DISC` names (its folder when it names a file),
@@ -315,8 +315,8 @@ h2 studio node.reach '{"address":"tag:bitm:objects\\pixels"}'
 
 `chain.get` answers `{here, links, cursor, bench, can_back, can_forward,
 global, layout}`: `layout` includes the viewport share (`here`), its source
-(`here_by`), the home shown (`home`: `map` or `tags`), the drawer, the Map
-home's tool for the open level (`level_tab`) and the Scenario tags list (`tags`).
+(`here_by`), the tag library sidebar (`library`: `{open, width, scope, overlay}`; `scope` is `scenario` or `all`), the drawer, the World's
+tool for the open level (`level_tab`) and the Scenario tags list (`tags`).
 With no level open, `level_tab` is null.
 
 Each link has its `chip`, `tab`, `selection` and `scope`; chips
@@ -329,15 +329,15 @@ Here; `chain.forward` returns along the links a hop has not dropped;
 `chain.close {index}` drops link `index` and the links past it (`REFUSED`
 for no such link).
 
-`chain.layout {here?, home?, drawer?, level_tab?, tags?}` sets the viewport share (75, 50 or 20),
-shows a home, opens or closes the drawer, or picks the Scenario home's tool
-([studio-redesign.md](../studio-redesign.md#two-homes)).
+`chain.layout {here?, library?, drawer?, level_tab?, tags?}` sets the viewport share (75, 50 or 20),
+shows, folds, sizes or scopes the tag library sidebar, opens or closes the drawer, or picks the World's tool
+([frame.md](../frame.md#the-tag-library-sidebar)).
 
 | Field | Values |
 |---|---|
-| `home` | `map` (the open level; `REFUSED` with none open) or `tags` (the global repository) |
-| `level_tab` | The tool's id or its label: `outliner`, `tags` (Scenario tags), `environment`, `geometry`, `playtest`, `scripts`, `cinematics`. It requires an open level and shows the Scenario home. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
-| `drawer` | `console`, `problems`, `jobs`, `patches` (Game sync) or `review` opens the drawer and leaves Home. An empty string closes the drawer. `imports` is refused: Imports is a page (`imports.view`) |
+| `library` | `{open?, width?, scope?}`: `open` shows or folds the sidebar (in a window under 1200 pt, over the page), `width` is a positive number of points (clamped to 220 through 420, `null` restores 280), `scope` is `scenario` (`REFUSED` with no level open) or `all`. `home` is refused: the tag library is the sidebar |
+| `level_tab` | The tool's id or its label: `outliner`, `environment`, `geometry`, `playtest`, `scripts`, `cinematics`. `tags` is refused: the scenario's tags are `library.scope`. Choosing a tool requires an open level and brings its page forward. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
+| `drawer` | `console`, `problems`, `jobs`, `patches` (Game sync) or `review` opens the drawer under the current page. An empty string closes the drawer. `imports` is refused: Imports is a page (`imports.view`) |
 
 Game types are not a tool: their editors open from the bar's **Game
 types** menu. `chain.open` of the scenario with the lens `light`,
@@ -354,14 +354,14 @@ applied whether or not the list is shown:
 | `anchor` | Tag ID or name in the open map. `null` lets the panel follow the next active tag. An unknown tag or view leaves the filters unchanged |
 | `uses` | Find uses: a tag of the open map (id or name, as `tag.*` takes them) whose referrers alone are listed; its placements are outlined, as `tag.uses {highlight}` does. `null` lists every tag again. `REFUSED` with no level open |
 
-The same `tags` object sets the Tags home's Map filter and View by
+The same `tags` object sets the tag library's Map filter and View by
 ([frame.md](../frame.md#content)), the state its controls use:
 
 | Field | Meaning |
 |---|---|
 | `maps` | The picked maps, by name; `[]` clears the filter. A name no map has lists nothing |
 | `mode` | `only_in` (tags the picked maps hold and no other map does) or `shared_by` (tags every picked map holds) |
-| `group_by` | `folders` or `type`: how the Tags home groups its rows |
+| `group_by` | `folders` or `type`: how the tag library groups its rows |
 | `results` | `list` (default) or `tree`: how a search shows its matches, flat and ranked or in the folder tree |
 
 A bad `mode`, `group_by` or `results`, or a `maps` that is not an array of names, is
@@ -375,12 +375,21 @@ order, `shown` counts the listed tags and `total` the map's.
 `anchor` the `group:path` Related and Similar are about; the call reads both and
 sets neither. `groups` is the type grouping in every view.
 
+`tags.side {folder?, clear?, limit?}` reads the [sidebar selection](../editor-tags.md#the-side)
+and recent levels. Set `folder` to a path to select it, or `clear` to true
+to clear the folder. The result includes `view` (`empty`, `folder` or
+`tag`), `folder`, `tag`, `continue` and `gallery`.
+
+For a folder, `gallery` lists its tags and cached picture states, up to
+`limit` cards (default 200). It needs the index and returns `NOT_YET`
+while the index builds.
+
 ```sh
 h2 studio chain.open '{"address":"tag:bitm:objects\\pixels","tab":"bytes"}'
 h2 studio chain.back '{}'
 h2 studio chain.layout '{"level_tab":"environment","here":50}'
-h2 studio chain.layout '{"level_tab":"tags","tags":{"types":["bitmap","shader"],"text":"rifle"}}'
-h2 studio chain.layout '{"home":"tags","drawer":"jobs"}'
+h2 studio chain.layout '{"library":{"open":true,"scope":"scenario"},"tags":{"types":["bitmap","shader"],"text":"rifle"}}'
+h2 studio chain.layout '{"library":{"scope":"all","width":300},"drawer":"jobs"}'
 h2 studio node.peek '{"address":"tag:weap:objects\\weapons\\rifle","from":"repository"}'
 ```
 
@@ -391,9 +400,9 @@ absent (another level, an index past the list, no game) answers
 
 ### Layout
 
-The window is three fixed regions: the main region (the World or the Tags
-home), the side panel (the Inspector or a World tool) at the left or right,
-and the drawer under both ([frame.md](../frame.md#docking)). `layout.get`
+The four fixed regions are the tag library sidebar, the main page,
+the side panel (the Inspector or a World tool) at the left or right,
+and the drawer below them ([frame.md](../frame.md#docking)). `layout.get`
 reads them for the workspace in front (`workspace`: `map` or `repository`);
 `layout.set` sets them, as View → Layout, View → Panels and the dividers
 do. Nothing floats, nothing moves from one region to another, and there
@@ -410,24 +419,27 @@ Both are `api/layout.rs`.
 | `side_width` | The width a drag or `layout.set` pinned, points; null follows the window |
 | `drawer` | `console`, `problems`, `jobs`, `patches` or `review`; null while the drawer is closed |
 | `drawer_height` | The drawer's pinned height, points; null for the default share |
-| `world_mode` | The World's tool (`outliner`, `tags`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`); null with no level open |
+| `world_mode` | The World's tool (`outliner`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`); null with no level open |
 | `world_beside` | The tag head's **World beside** switch; null keeps the World beside a tag, false parks it |
-| `regions` | `[{id: "main", "side" or "drawer", panel, rect}]`: the panel each region showed in the last frame and its rectangle, null for a region that took no room |
+| `library` | `{open, width, scope, overlay}` gives visibility, expanded width in points, `scenario` or `all`, and whether the sidebar covers the page |
+| `regions` | `[{id: "library", "main", "side" or "drawer", panel, rect}]`: the panel each region showed in the last frame and its rectangle, null for a region that took no room |
 | `panels` | Every panel: `{id, label, region, open, shown, rect}`. `shown` is whether the last frame drew it, `rect` its rectangle there |
 
-The panel ids are `world`, `library` (the Tags home), `inspector`, `outliner`,
-`tags` (the scenario's), `environment`, `geometry`, `encounters`, `firefight`,
+The panel ids are `world`, `library` (the tag library sidebar; `tags-home`, `repository`, `scenario-tags` and `map-tags` name it too), `inspector`, `outliner`,
+`environment`, `geometry`, `encounters`, `firefight`,
 `siege`, `playtest`, `scripts`, `cinematics`, `console`, `problems`, `jobs`, `patches` and `review`. Imports is a page of the strip, not a panel ([imports.md](../imports.md)).
 
-`layout.set {side?, side_open?, side_width?, drawer?, drawer_height?, world_mode?, world_beside?}`
+`layout.set {library_open?, library_width?, side?, side_open?, side_width?, drawer?, drawer_height?, world_mode?, world_beside?}`
 changes the layout and answers `layout.get`:
 
 | Key | Result |
 |---|---|
+| `library_open` | `true` shows the sidebar, over the page below 1200 pt. `false` folds it to the strip |
+| `library_width` | Positive width in points, clamped to 220 through 420. `null` restores 280 |
 | `side: "left"` or `"right"` | The side panel to that edge |
 | `side_open: false` or `true` | Hides the side panel (the main region takes its width) or shows it again |
 | `side_width: points` or `null` | Pins the side panel's width, or lets it follow the window |
-| `drawer: id` or `null` | Opens the drawer on that panel (leaving Home), or closes it |
+| `drawer: id` or `null` | Opens the drawer on that panel under the current page, or closes it |
 | `drawer_height: points` or `null` | Pins the drawer's height, or gives it back to the default share |
 | `world_mode: id` | Picks the World's tool and shows the side panel. `REFUSED` with no level open |
 | `world_beside: true`, `false` or `null` | Sets the tag head's **World beside** switch |
@@ -435,7 +447,7 @@ changes the layout and answers `layout.get`:
 Any other key is `INVALID_PARAMS` naming these, the old `preset`, `move`,
 `open` and `close` among them; so is a bad value. A request with a bad part
 changes nothing. A locked layout refuses `side`, `side_open: false`,
-`side_width` and `drawer_height` with `REFUSED`, and takes the rest.
+`side_width`, `library_width` and `drawer_height` with `REFUSED`. The same lock applies to `chain.layout` when setting `library.width`.
 `chain.layout {drawer, level_tab, here}` sets the same drawer, tool and
 share.
 
@@ -448,15 +460,13 @@ h2 studio layout.get '{}'
 
 ## The test, read-only
 
-Reads over the nodes above, none of which writes (`tags.side` only moves
-what the Tags home's side shows) ([frame.md](../frame.md), "The test"). Each answers a node that is not there
+Reads over the nodes above, none of which writes ([frame.md](../frame.md), "The test"). Each answers a node that is not there
 with `exists: false`; the Index-backed ones answer `NOT_YET` while it builds.
 
 | Method | Answers |
 |---|---|
 | `node.column {address, limit?}` | the Links column: `groups: [{edge, type?, count, items}]`, `items` being chips. Edges: `is a`, `uses`, `holds`, `used by`, `held by`, `in maps`, `placed as`, `live`, `seen in`, `names` |
 | `library.list {text?, type?, map?, origin?, changed?, limit?, offset?}` | every tag path once (not a row per map), in key order: `address, mark, type, name, group, path, opens_in, maps, variants, copies, in_maps, origin, changed_by, here, actions, chip`; `total` counts the matches. `copies` is `[{label, variant, hash, count, maps}]`, each variant A, B, ... with the maps that share it; `type` is a mark letter or a group, `origin` is `disc` or `map pack`, `changed` is `none` or `any` |
-| `tags.side {folder?, clear?, limit?}` | what fills the Tags home beside the tree ([editor-tags.md](../editor-tags.md), "The side"): `view` is `empty`, `folder` or `tag`, with `folder` and `tag` named when they are up. `folder` picks a folder as a click on the tree would, `clear` drops it. `continue` supplies Home with `{level, recent}`: `level` the last level opened (`title, line, opened_at, opened_ago, picture, current, open`), `recent` up to five more, newest first; a level whose source is gone is left out. `gallery`, with a folder up, is `{folder, count, pending, cards}`: the tags under it, its own first, each `{address, name, group, kind, picture, key?}` with `kind` `bitmap`, `model`, `waveform` or `glyph` and `picture` `unasked`, `pending`, `ready`, `failed` or `glyph`; `key` is the `<map checksum>-<tag id>` the ready picture is kept under. It lists every tag under the folder where the window lists the tree's filtered ones, and it asks for no picture (the window does). NOT_YET while the Index builds, for a gallery |
 | `bench.live {address, limit?}` | the Live lens: `paired`, `tick`, `epoch`, `stale`, `count`, `objects` |
 | `bench.timeline {address, place?}` | one cutscene by `tracks` of calls with ticks, `camera_points`, `titles`, `places` it names, and with `place` the calls that name it in `lit` |
 | `bench.stage {view, tool?, doc?, out?, preview?, draft?, compare?}` | the stage's Draft, Game and Diff switch ([benches.md](../benches.md), "One shape"). `view` is `draft`, `game` or `diff`; Game and Diff need `preview`, the `game.preview` params, and share one capture of it: the first press for a preview starts one `game.preview` job (`started`, `job`), later presses start none, other `preview` params start one again. `diff` with `draft` (a PNG) also answers `diff`, `bench.compare`'s result for `compare` (`out`, `noise`, `parts`). `tool` (`vr_grip`) draws that tool's Draft now (for the grip, `model.grip_draft` of its weapon: pass `map` and the model params it takes), from its open document (`doc`, a tab id; default the first open), edits not yet saved included, writes the PNG (`out`) and answers it as `draft` `{path, width, height, covered, tool, asset}`; with `diff` and no `draft` it is the Draft compared. NO_DOCUMENT when the tool has no open document. REFUSED with no game paired (Game and Diff only) |

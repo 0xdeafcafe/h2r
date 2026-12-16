@@ -35,6 +35,7 @@ pub fn tabs(app: &App) -> Value {
         "front": front,
         "home": app.home_front(),
         "body": app.frame.body_drawn,
+        "library": super::chain::library_json(app),
         "tool": super::tool_name(app.tool),
         "scope": app.scope().id(),
         "tabs": tabs,
@@ -229,7 +230,7 @@ fn open_page(app: &mut App, p: &P, page: &str, discard: bool) -> Reply {
         let strip: Vec<String> = app.strip_pages().into_iter().map(|p| app.page_key(p)).collect();
         return Err(err(
             code::INVALID_PARAMS,
-            format!("no page is {page:?} (the strip has: home, {})", strip.join(", ")),
+            format!("no page is {page:?} (the strip has: {})", strip.join(", ")),
         ));
     }
     let log = run(app, Action::OpenPage(key.clone()), discard)?;
@@ -252,6 +253,7 @@ fn open_page(app: &mut App, p: &P, page: &str, discard: bool) -> Reply {
         "front": front.map(|d| app.doc_id(d)),
         "home": home,
         "tab": tab,
+        "library": super::chain::library_json(app),
         "frame": view,
         "log": log,
     }))
@@ -281,6 +283,18 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::SHELL_PANEL => {
             let id = p.str("panel")?;
             let id = if id == "log" { "console" } else { id };
+            // The tag library is the sidebar: it shows and takes the search, and the
+            // page in front stays. The scenario names set its scope too.
+            if matches!(id, "library" | "tags-home" | "repository" | "browser" | "scenario-tags" | "map-tags") {
+                let scenario = matches!(id, "scenario-tags" | "map-tags");
+                app.sync_tabs();
+                if scenario && !app.session.is_open() {
+                    return Err(err(code::REFUSED, "Open a scenario first: the scenario tags belong to it"));
+                }
+                let scope = if scenario { crate::app::frame::LibraryScope::Scenario } else { crate::app::frame::LibraryScope::Everything };
+                app.show_library(Some(scope));
+                return Ok(json!({"panel": "library", "scope": app.scope().id(), "library": super::chain::library_json(app)}));
+            }
             let panel = crate::app::commands::panels::PANELS.iter().find(|panel| panel.id == id)
                 .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown ick panel {id:?}")))?;
             app.sync_tabs();
@@ -321,6 +335,12 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             // A link page leaves the strip, as its Close page does; the
             // page under it shows again.
             if let Some(page) = tab_param(p)?.or(p.opt_str("page")?).and_then(LinkPage::from_key) {
+                if !app.can_close_link(page) {
+                    return Err(err(
+                        code::REFUSED,
+                        format!("{} is the only page open: open another page first", page.title()),
+                    ));
+                }
                 app.close_link_page(page);
                 app.sync_tabs();
                 let view = app.frame_view();

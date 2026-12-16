@@ -21,6 +21,7 @@
 use dear_imgui_rs::MouseCursor;
 
 use super::*;
+use crate::app::frame::LibraryScope;
 use crate::app::dock::{Area, Axis, Cut, Divider, GAP, Leaf, Panel, Region, Side};
 use crate::app::level_tab::LevelTab;
 
@@ -48,10 +49,10 @@ fn area_of(r: Rect) -> Area {
 pub(super) fn available(app: &App, panel: Panel) -> bool {
     match panel {
         Panel::World => (map_is_visible(app) || app.loaded_halo1().is_some()) && !home_parked(app),
-        Panel::Library => !home_parked(app),
+        Panel::Library => true,
         Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Review => true,
         Panel::Bench => !level_panel::tools_front(app),
-        _ => !repository(app) && app.level_tab().is_some(),
+        _ => app.level_tab().is_some(),
     }
 }
 
@@ -61,7 +62,8 @@ pub(super) fn available(app: &App, panel: Panel) -> bool {
 /// row's choice (none: no drawer).
 pub(super) fn front_of(app: &App, region: Region) -> Option<Panel> {
     match region {
-        Region::Main => Some(if repository(app) { Panel::Library } else { Panel::World }),
+        Region::Library => Some(Panel::Library),
+        Region::Main => Some(Panel::World),
         Region::Side => Some(match app.level_tab() {
             Some(tab) if level_panel::tools_front(app) => Panel::of_tool(tab),
             _ => Panel::Bench,
@@ -154,8 +156,7 @@ impl Studio {
     /// The dock of the workspace in front, in `area`: its regions and the
     /// dividers between them.
     pub(super) fn dock_body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, area: Rect, actions: &mut Vec<Action>) {
-        let idx = panel_index(app);
-        self.dock_sync(app, idx);
+        self.dock_sync(app);
         // A parked World takes no input.
         if app.pairing.input.captured() && !app.game_window.popped() && home_parked(app) {
             app.pairing.input.request_release();
@@ -165,9 +166,10 @@ impl Studio {
             let front = |r: Region| front_of(app, r);
             let share = main_share(app, area.size[0]);
             let drawer_h = drawer_height(app, area.size[1]);
-            app.frame.docks[idx].place(area_of(area), &vis, &front, share, drawer_h)
+            let library_w = sidebar::width(app);
+            app.frame.dock.place(area_of(area), &vis, &front, share, drawer_h, library_w)
         };
-        let locked = app.frame.panels[idx].locked;
+        let locked = app.frame.panel.locked;
         app.frame.dock_seen = placed.leaves.iter().map(|l| (l.active, l.rect)).collect();
 
         for leaf in &placed.leaves {
@@ -175,10 +177,10 @@ impl Studio {
         }
         // After the regions, so a divider's hit area is over their edges.
         for divider in &placed.dividers {
-            self.dock_divider(ui, app, idx, divider, locked);
+            self.dock_divider(ui, app, divider, locked);
         }
         // The Scenario tags list's outlines in the viewport go with the list.
-        if !placed.leaves.iter().any(|l| l.active == Panel::Tags) {
+        if !(app.frame.library.showing() && app.frame.library.scope == LibraryScope::Scenario) {
             self.sidebar_tags.release(app);
         }
     }
@@ -186,7 +188,7 @@ impl Studio {
     /// Bring the dock into step with the app's own choices: the tool a
     /// lens or the chain names, and the side panel shown for a World tool
     /// newly chosen (the rail, a menu, `chain.layout {level_tab}`).
-    fn dock_sync(&mut self, app: &mut App, idx: usize) {
+    fn dock_sync(&mut self, app: &mut App) {
         // A scenario lens that names a tool shows the tool.
         if let Bench::Link(l) = bench_of(app)
             && scenario_head(&l)
@@ -198,7 +200,7 @@ impl Studio {
         // The first frame only notes the tool: a side panel the session
         // kept hidden stays hidden until a tool is chosen.
         if self.dock_ui.seen_tool.is_some_and(|seen| seen != tool) && tool.is_some() && level_panel::tools_front(app) {
-            app.frame.docks[idx].side_hidden = false;
+            app.frame.dock.side_hidden = false;
         }
         self.dock_ui.seen_tool = Some(tool);
     }
@@ -322,14 +324,7 @@ impl Studio {
                 self.viewport_window(ui, app, gpu, r, actions);
             }
             Panel::Library => {
-                let _t = crate::perf::span("ui.here");
-                let window = pinned(ui.window("Library###here-library"), r, WindowFlags::empty());
-                window.build(|| {
-                    super::super::library::draw(ui, app, &mut self.library, "here", true, gpu, &mut self.map_list, actions);
-                    // The window must end on an item, not on a cursor set
-                    // past its content (`ImGui::End()`'s check).
-                    theme::settle_cursor(ui);
-                });
+                self.sidebar(ui, app, gpu, r, actions);
             }
             Panel::Bench => {
                 let _t = crate::perf::span("ui.bench");
@@ -351,7 +346,7 @@ impl Studio {
 
     /// A divider between two regions: a drag sizes the side panel or the
     /// drawer, a double click gives the size back to the window.
-    fn dock_divider(&mut self, ui: &Ui, app: &mut App, idx: usize, d: &Divider, locked: bool) {
+    fn dock_divider(&mut self, ui: &Ui, app: &mut App, d: &Divider, locked: bool) {
         let r = rect_of(d.rect);
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         // Narrower than Dear ImGui's smallest window, which would cover
@@ -374,14 +369,16 @@ impl Studio {
             let p = d.parent;
             if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
                 match d.cut {
-                    Cut::Side => app.frame.docks[idx].follow_window(),
+                    Cut::Library => app.frame.library.width = None,
+                    Cut::Side => app.frame.dock.follow_window(),
                     Cut::Drawer => app.frame.widths.drawer = None,
                 }
             } else if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
                 let m = ui.io().mouse_pos();
                 match d.cut {
+                    Cut::Library => app.frame.library.set_width(m[0] - p.x),
                     Cut::Side => {
-                        let dock = &mut app.frame.docks[idx];
+                        let dock = &mut app.frame.dock;
                         let width = match dock.side {
                             Side::Right => p.x + p.w - m[0],
                             Side::Left => m[0] - p.x,
@@ -420,11 +417,12 @@ mod tests {
     fn place_of(dock: &Dock) -> (crate::app::dock::Placed, Area) {
         let area = Area::new(0.0, 0.0, 1600.0, 900.0);
         let front = |r: Region| match r {
+            Region::Library => Some(Panel::Library),
             Region::Main => Some(Panel::World),
             Region::Side => Some(Panel::Outliner),
             Region::Drawer => None,
         };
-        (dock.place(area, &|_| true, &front, 0.7, 300.0), area)
+        (dock.place(area, &|_| true, &front, 0.7, 300.0, 0.0), area)
     }
 
     #[test]

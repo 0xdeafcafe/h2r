@@ -1,12 +1,12 @@
 # Studio Get Started
 
-Status: Built. Halo 3 levels open once installed, as the tag store builds them; retail Halo PC maps and Halo 2 Vista maps list and install but do not open in Studio. Not verified in a window: the picker's empty state and Continue's way back after a failed open (tests cover both headless).
-Code: `crates/apps/studio/src/ui/workspace/get_started.rs` (Get Started), `theme/welcome.rs` (its hero, cards, posters, tiles and headings), `ui/controls/page.rs` (`notice`), `ui/workspace.rs` (`first_start`, the Maps page), `ui/chain_row.rs` (the level picker and its empty state), `app/restore.rs` (the held session, `App::continue_check`, `App::continue_session`, `App::settle_continue`), `app/level_catalog.rs` (`App::content_summary`), `ui/workspace/devices.rs` and `devices/found.rs` (Devices), `device_discovery.rs` (the device and content lookup), `device_build.rs` (the recipe and its carry step), `ui/content_home.rs` (the content sections and the library's cards), `app/content_library.rs` (the tabs' cards), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `theme/welcome.rs`, `app/restore.rs`, `app/level_catalog_tests.rs` (`get_started_counts_…`), `ui/workspace.rs` (`get_started_…`, `open_level_is_the_level_picker_…`, `home_shows_the_disc_folder_by_game`, `the_maps_page_tabs_show_each_section`), `app/content_library_tests.rs`, `api/tests/gate1_tests.rs`, `api/tests/content_tests.rs`, `device_discovery_tests.rs`, `api/tests/jobs_tests.rs` (`device_build_resolves_destinations_and_carries_imports_from_the_last_lookup`).
+Status: Built. Halo 3 levels open once installed, as the tag store builds them. Games lists retail Halo PC and Halo 2 Vista files without offering to open them. Headless tests cover the picker's empty state and Continue's way back after a failed open.
+Code: `crates/apps/studio/src/ui/workspace/get_started.rs` (Get Started), `theme/welcome.rs` (its hero, cards, posters, tiles and headings), `ui/controls/page.rs` (`notice`), `ui/workspace.rs` (`first_start`), `ui/chain_row.rs` (the level picker and its empty state), `app/restore.rs` (the held session, `App::continue_check`, `App::continue_session`, `App::settle_continue`), `app/level_catalog.rs` (`App::content_summary`), `ui/workspace/devices.rs` and `devices/found.rs` (Devices), `device_discovery.rs` (the device and content lookup), `device_build.rs` (the recipe and its carry step), `ui/games_page.rs` (the Games page), `app/content_library.rs` (the tabs' cards), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `theme/welcome.rs`, `app/restore.rs`, `app/level_catalog_tests.rs` (`get_started_counts_…`), `ui/workspace.rs` (`get_started_…`, `open_level_is_the_level_picker_…`, `home_shows_the_disc_folder_by_game`, `the_games_page_rows_show_each_package_list`, `headless/games_tab_shots.rs`), `app/content_library_tests.rs`, `api/tests/gate1_tests.rs`, `api/tests/content_tests.rs`, `device_discovery_tests.rs`, `api/tests/jobs_tests.rs` (`device_build_resolves_destinations_and_carries_imports_from_the_last_lookup`).
 Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
 
 ## Get Started
 
-Every ordinary launch opens here. A first-time user reaches a level
+Every ordinary launch opens here, in a tab of the strip (`LinkPage::Home`, key `home`) that stays when a level opens and closes like any page unless it is the only one. The [tag library sidebar](frame.md#the-tag-library-sidebar) on the left offers **Set up tag library** when needed. A first-time user reaches a level
 without knowing about tags, packages or scenarios. The page is one
 column, centred, as wide as the work area less 24 pt each side and at
 most 1400 pt (`theme::welcome::HOME_MAX_W`); everything in it is drawn by
@@ -40,8 +40,8 @@ most 1400 pt (`theme::welcome::HOME_MAX_W`); everything in it is drawn by
  ┌[▣] Open level   ›┐ ┌[▣] New scenario ›┐ ┌[▣] Devices      ›┐ ┌[▣] Packages  ›┐
  │Pick a level from │ │Name a scenario,  │ │Build, install and│ │Packages, pat… │
  └──────────────────┘ └──────────────────┘ └──────────────────┘ └───────────────┘
- ┌[▣] Game content ›┐ ┌[▣] Tag library  ›┐ ┌[▣] Disc and maps›┐
- └──────────────────┘ └──────────────────┘ └──────────────────┘
+ ┌[▣] Game content ›┐ ┌[▣] Games       ›┐
+ └──────────────────┘ └──────────────────┘
 ```
 
 | Part | Does |
@@ -56,9 +56,9 @@ most 1400 pt (`theme::welcome::HOME_MAX_W`); everything in it is drawn by
 | **Open level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`). It imports sources and opens levels. Campaign Evolved IoStore levels open their read-only inventory (`campaign-evolved-view`). With nothing to list, its empty state takes a path, or **Choose disc or map…** (which has the focus as the picker opens) and **Choose maps folder…** side by side. A typed path is checked before it opens (`chain_row::source_problem`: not found, or not a disc image or map); a path that does not open stays in the field with why under it, and the picker stays open (`App::take_source_outcome`). It is in the welcome hero, else the first start tile; one `get-started-open` is drawn either way |
 | **New scenario** | The New scenario dialog |
 | **Continue** | The session the last run left, held, not applied. The hero names the level (its game's name, else the level, package or tool), the source, tool and level tabs, and its check (`App::continue_check`). "Checked" is said only when the level is found: in the open source, the Map Pack, the tag store, or the saved folder's or loose map's own list of maps (`LevelCheck::Found`). A disc image that is not open, or a folder that does not list it, gives "Found its folder; <level> is checked when it opens" (`LevelCheck::Unchecked`, `ContinuePlan::check_line`); the open then checks it and a level that does not land brings Get Started back with why. Blockers carry a red glyph, a failed Continue an amber one |
-| Recent levels | The levels last opened (`app::tags_side::resolve`) as a gallery: cards at least 184 pt wide, up to six a row, 12 pt apart, in whole rows only: one row when they fill it, else at most two full rows (`welcome::whole_rows`), never a card alone. **More levels…** (`get-started-more-levels`) at the heading's end opens the level picker. A menu or shared map goes by its own name (`mainmenu` is **Main menu**, `map_cards::shared_map_name`), on the card and in the picker. Each is a 16:9 picture over its name and `game · file` line, with when it was opened on a pill (**Open now**, and an accent border, for the open level); the tooltip has its description. A level with no picture gets a poster, the one placeholder the Open level picker and the Maps page draw too (`welcome::poster`, `poster_of`) |
+| Recent levels | The levels last opened (`app::tags_side::resolve`) as a gallery: cards at least 184 pt wide, up to six a row, 12 pt apart, in whole rows only: one row when they fill it, else at most two full rows (`welcome::whole_rows`), never a card alone. **More levels…** (`get-started-more-levels`) at the heading's end opens the level picker. A menu or shared map goes by its own name (`mainmenu` is **Main menu**, `map_cards::shared_map_name`), on the card and in the picker. Each is a 16:9 picture over its name and `game · file` line, with when it was opened on a pill (**Open now**, and an accent border, for the open level); the tooltip has its description. A level with no picture gets a poster, the one placeholder the Open level picker and the Games page draw too (`welcome::poster`, `poster_of`) |
 | Poster | A designed stand-in, never a lone glyph: a wash from its tone's lit top to its deep foot, a sheen, a ring's arc on its horizon, the level kind's glyph faint at the top right and its name in SemiBold 20 at the foot. The tone is its game and mode (`welcome::POSTER_*`): Halo 2 blue and bronze, Halo 1 teal and olive, Halo 3 violet and rose, campaign and multiplayer; slate for anything else |
-| Start | Tiles, at least 184 pt wide, up to seven a row (one row at 1400 pt) and the rows as even as they fall (`welcome::balanced`): **Open level** (unless the hero holds it), **New scenario**, **Devices**, **Packages** (packages, patches and their load order), **Game content** (the game types, scripts, variants, map variants and films), **Tag library** (or its first-run Set up tag library), **Disc and maps** (the Maps page below). Each is one raised target: an icon badge in its accent, its title, a chevron, what it opens under them, and a wash of the accent at its top left |
+| Start | Tiles, at least 184 pt wide, up to six a row (one row at 1400 pt) and the rows as even as they fall (`welcome::balanced`): **Open level** (unless the hero holds it), **New scenario**, **Devices**, **Packages** (packages, patches and their load order), **Game content** (the game types, scripts, variants, map variants and films), **Games** (the Games page below). Each is one raised target: an icon badge in its accent, its title, a chevron, what it opens under them, and a wash of the accent at its top left |
 
 ### Continue
 
@@ -346,80 +346,65 @@ Install. A step that failed stands open on its log.
 [`device.build`](agent-api/agent-api-workspace.md#device-builds) controls
 the same job from the Studio agent API.
 
-## The Maps page
+## The Games page
 
-**Disc and maps** opens the Maps page: everything ick can open, in three
-tabs over one search (`app::content_library`). **Official** is the tab it
-opens on: what `h2 import` finds in the disc folder, grouped by game, and
-the Halo 1 maps converted from it. **Install** or **Update** runs the
-same installer as `h2 import`. **File → Imports...** lists Halo 1 and
-Halo 3 maps with their state, errors and gaps ([imports.md](imports.md)).
+**Games** is a tab of its own (`LinkPage::Games`, key `games`, body id
+`page:games`, drawn by `ui/games_page.rs`). It opens from the Get
+Started tile, **File > Sources > Games**, the Imports page's **Open
+Games** and `shell.open {"page":"games"}`. Opening a level leaves Games
+in the strip beside Get Started. Cmd+W closes the front tab.
 
-Opening a Campaign Evolved container folder starts a read-only background
-inventory on the [Imports page](imports.md).
+Everything ick can open, as a source list on the left and the picked
+source on the right (`app::content_library`, `app::content_sources`).
 
 ```text
- Maps   < Get Started
- New map        Open file   Open folder
- [ Path to a map, disc image, or maps folder        ] Open path
- [ Search content                                          ]
-   My · 3          Official · 61          Downloaded · 1
-                   ============
- Disc folder · ~/disc
-
- Halo 2
- (o) Halo 2 (Xbox disc)   4.1 GB · 33 maps  [Installed]
- [ Lockout ] [ Ascension ] [ Midship ] [ Zanzibar ] ...
- (o) Halo 2 Multiplayer Map Pack (Xbox disc)  2.0 GB · 9 maps [Out of date] Update
- [ Warlock ] [ Sanctuary ] ...
- [] Halo 2 Vista maps   1.2 GB · 3 maps  [Not installed] Install
- [ lockout ] [ ascension ] ...                       (dimmed)
-
- Halo 1
- [] Halo Custom Edition maps   400 MB · 12 maps  [Not installed] Install
- [ ====------ ] Importing bloodgulch...
-
- Halo 3
- (o) Halo 3 (Xbox 360 disc)   6.8 GB · 25 maps  [Not installed] Install
-    Install converts the disc's levels; an installed one opens as the game builds it
- [ guardian ] ...
-
- Other files
- [=] notes.map · not a map: no `daeh` or `head` signature
-
- Converted from Halo 1
- [ Blood Gulch (H2 sandbox) ] ...
-
- Open in ick
- Lockout                                    lockout.map · Multiplayer
+ Games                                  [ Search ] Change... Rescan
+ ~/disc
+ +------------------+ +------------------------------------------+
+ | Disc folder      | | Halo 2 (Xbox disc)  4.1 GB · 33 maps     |
+ | > Halo 2   [ok]  | | [Installed]                              |
+ |   Map Pack [old] | | [ Lockout ] [ Ascension ] [ Midship ] .. |
+ |   Vista    [new] | |                                          |
+ | Halo 1           | |                                          |
+ |   CE       [new] | |                                          |
+ | Halo 3     [new] | |                                          |
+ | Packages         | |                                          |
+ |   Mine · 3       | |                                          |
+ |   Downloaded · 1 | |                                          |
+ |   Converted · 2  | |                                          |
+ |   Unread files   | |                                          |
+ +------------------+ +------------------------------------------+
 ```
-
-| Tab | Holds | Decided by |
-|---|---|---|
-| **My** | the edit target first, then the map packages ick made, the other local content packages and the open game type script's file, the newest first | `[package] tool = "studio"` (`content::manifest::STUDIO_TOOL`) |
-| **Official** | the disc folder's sections, the Halo 1 maps converted from its discs, and the open source's maps and installed Map Pack maps as rows | a source of the scan; a package with a Halo 1 `[origin]` |
-| **Downloaded** | the map packages ick did not make (Live mod packs, imported mods), and the maps of a source opened from outside the disc folder, the newest first | a package without `tool`; a source path outside the folder |
-
-A tab names its count of the cards the search keeps. "Newest first" is
-by the package manifest's modification time (`PackageEntry::modified`).
 
 | Part | Shows |
 |---|---|
-| Section | one per game, in the order Halo 2, Halo 1, Halo 3, then **Other files** and **Converted from Halo 1**; a game with no source has none |
-| Header row | the disc or folder glyph, the source's name (`cmd_import::Kind::label`; the path on hover), its size and map count, its chip and its button |
-| Chip | **Installed**, **Out of date**, **Not installed**, **Installing**, **Probe failed** or **Not supported** (`App::content_state`) |
-| Button | **Install** (new), **Update** (out of date) or **Retry** (probe failed); off, with the reason, while another install runs |
-| Progress | while its install runs: a bar when the installer reports one, else a spinner, and the installer's last line (`ui::states::loading`) |
-| Failure | the install's error under the row until the next install starts |
-| Cards | 150 × 30 wells in a wrapping grid, each with its picture at the left (40 pt, cropped to cover) or the poster a level with no picture gets everywhere (`welcome::poster_of`; a package's is the neutral one). A disc map's picture is the Open level picker's (`App::level_picture`); a package's is its `[package] image`. A card names the map as the game does when its source is the open one (`halo2_map_entries`, `halo1_map_entries`, the Map Pack's names), else by file name. Hover shows the name, where it is from, the file and the description. A kind ick does not open keeps its cards dimmed, with the reason under the header |
-| Other files | each `.iso` and `.map` no kind matched, with the reason (`Scan::unknown`) |
-| Open in ick | the open source's maps and the installed Map Pack maps, as rows (`commands::levels`); packages are cards in the tabs, not rows |
-| Empty tab | **My** with nothing in it offers **New scenario**; **Downloaded** says what lands there; a search that hides every card says so (`controls::view_state`) |
+| Head | the title, the disc folder path as its subtitle, the search, **Change...** (a folder picker; its tooltip has the full path) and **Rescan** |
+| Source list | 260 pt wide (220 under 760 pt of page). The disc folder's sources appear by game (Halo 2, Halo 1, Halo 3), each with its state mark, then **My content**, **Downloaded**, **Converted from Halo 1** and **Unread files**. When only unread files exist, their row stands alone |
+| Default pick | Keep the last pick while it is listed. Otherwise choose the first failed source, then the first out of date, then the first new, then the first row. A folder with no sources or unread files shows its own state |
+| Detail | a source: its name, size and map count, its chip (**Installed**, **Out of date**, **Not installed**, **Installing**, **Probe failed**, **Not supported**), **Install**, **Update**, **Retry** or **Cancel**, the install's progress and last error (**Show log** opens the Jobs drawer), **Reveal in Finder**, then its map cards (150 x 30 wells, a picture, the map's name and its Campaign or Multiplayer mode). A package list: its cards, or an empty state (**New scenario** for Mine, what lands there for Downloaded). Unread files: each file and why it was not read |
+| Halo 3 | cards read **Install Halo 3 first** while the source is not installed |
+| Search | filters every row's cards at once, grouped under the row's name; a typed path that exists gives an **Open <path>** row |
+| Disc folder states | **Looking in ...** while scanning, **No disc folder yet** with **Choose folder...**, **Nothing found in ...** |
 
-**Search content** filters every tab: every word must be in a card's
-name, kind, game, mode, source or file line (a package's line holds its
-author). A card opens its map in the editor; a content package opens
-the Content Packages workspace and the script Game Types.
+A card opens its map in the editor (`Action::OpenContent`); a content
+package opens the Packages page and a game type script the Game Types
+hub. **Install** and **Update** run the installer `h2 import` runs.
+**File → Imports...** lists Halo 1 and Halo 3 maps with their state,
+errors and gaps ([imports.md](imports.md)). Opening a Campaign Evolved
+container folder starts a read-only background inventory there.
+
+Keys (the page draws its own focus ring, `theme::key_ring`):
+
+| Key | Does |
+|---|---|
+| Tab, Shift+Tab | move forwards or backwards through the search, the source list, the detail's action button and the cards, skipping absent controls |
+| Up, Down | in the list, the previous or next source; in the cards, a row up or down, across groups by column |
+| Left, Right | in the cards, the previous or next card |
+| Enter | move from a source to its cards, run the focused button or open the focused card |
+| Cmd+F | focus the Games search unless the tag sidebar has the keyboard |
+| typing | in the list or cards, jump to the name starting with the typed letters |
+| Escape | clear the search first. With an empty search, return from the field, button or cards to the source list |
+| Cmd+W | closes the tab |
 
 ## How it works
 
@@ -434,7 +419,7 @@ watch(folder, data)                                   worker thread
    |  mpsc -> Found { snapshot, states }
    |  wait 5 s, or a Rescan / Folder ask
    v
-App::content() -> ui::content_home::draw
+App::content() -> ui::games_page::draw
 ```
 
 1. **Scan.** The worker looks at the folder at start and every 5 seconds.
@@ -467,7 +452,7 @@ App::content() -> ui::content_home::draw
 
 | Who | Does |
 |---|---|
-| `ui::workspace::maps` | draws the open controls, the search and the tabs (`content_home::tabs`); on **Official** `content_home::draw`, `content_home::converted` and the open source's rows, else `content_home::library_cards` |
+| `ui::games_page::draw`, `GamesUi` | the head, the source list, the detail and the cards, and the page's keys; its state lives in `Workspace.games` |
 | `app::content_library::items`, `matches`, `picture` | a tab's cards, the search, a card's picture; no UI |
 | `App::content`, `content_state`, `content_progress`, `content_last_install` | what the page draws |
 | `App::set_content_folder`, `content_wait` | look in another folder; block for the first look (the agent API, tests) |
@@ -486,10 +471,10 @@ App::content() -> ui::content_home::draw
   the game plays it with `doc.open {"level": "halo3:guardian"}`, and a
   Halo 1 level with `"halo1:a10"` (the card opens Halo 1 in its own
   read-only viewer instead).
-- Kinds Studio does not open: retail Halo PC maps (the Halo 1 reader
-  reads Xbox and Custom Edition maps), Halo 2 Vista (Install converts
-  them for the game, [vista-import.md](../../formats/map/vista-import.md)).
-  Their cards stay, dimmed.
+- Games shows a file list for retail Halo PC and Halo 2 Vista sources.
+  Studio cannot open those maps, so the detail offers no Install button.
+  The command line can convert them for the game
+  ([vista-import.md](../../formats/map/vista-import.md)).
 - The install state is per converter, as `h2 import` reads it: the three
   Halo 1 kinds share one state, and the Halo 2 disc and its DLC share the
   store's ([import](../cli/import.md#discovery-and-execution)).

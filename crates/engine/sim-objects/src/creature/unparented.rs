@@ -81,8 +81,11 @@ async fn run<H: CreatureHost>(h: &mut H, p: u32, object: u32) -> u32 {
     let (mut a, mut b) = (float(h, at(definition, 0xc4)), float(h, at(definition, 0xc8)));
     if h.read8(at(body, 0x146)) == 1 {
         let scale = float(h, at(definition, 0xcc));
-        a = scale * a;
-        b = scale * b;
+        #[expect(clippy::assign_op_pattern, reason = "Retail multiplies scale first; preserve floating-point operand and NaN payload order.")]
+        {
+            a = scale * a;
+            b = scale * b;
+        }
     }
     if a == 0.0 && b == 0.0 {
         copy3(h, at(body, 0x154), s(0x34));

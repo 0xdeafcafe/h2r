@@ -141,7 +141,7 @@ pub fn measure(pcm: &[i16], channels: u16, rate: u32) -> Levels {
     let ch = usize::from(channels.max(1));
     let pcm = &pcm[..pcm.len() / ch * ch];
     let rail = |s: &i16| *s == i16::MAX || *s == i16::MIN;
-    let clipped = pcm.iter().filter(|s| rail(*s)).count();
+    let clipped = pcm.iter().filter(|s| rail(s)).count();
     let runs = clip_runs(pcm.iter().map(rail), ch);
     levels(
         pcm.iter().map(|&s| f64::from(s) / 32768.0),

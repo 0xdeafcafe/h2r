@@ -1359,7 +1359,7 @@ mod tests {
             ..World::default()
         };
         let parts: HashMap<(Owner, u32), (u16, u32)> =
-            [2, 3, 4].map(|p| ((Owner::Cluster(0), p), (if p == 4 { glass } else { pool }, 0xe000_0000 | u32::from(p)))).into();
+            [2, 3, 4].map(|p| ((Owner::Cluster(0), p), (if p == 4 { glass } else { pool }, 0xe000_0000 | p))).into();
         let planes = water_planes(&world, &parts, &water);
         assert_eq!(planes.len(), 1, "only the flat water_pool part: {planes:?}");
         let plane = planes[&(Owner::Cluster(0), 2)];

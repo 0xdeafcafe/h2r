@@ -43,7 +43,7 @@ pub fn read_directory(bytes: &[u8]) -> Result<(String, Vec<(String, u32)>), Erro
         *p += 4;
         if n
             .checked_mul(entry)
-            .map_or(true, |taken| *p + taken > bytes.len())
+            .is_none_or(|taken| *p + taken > bytes.len())
         {
             return Err(Error::Truncated(what));
         }

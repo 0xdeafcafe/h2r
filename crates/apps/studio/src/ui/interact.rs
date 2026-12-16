@@ -30,6 +30,7 @@ const DRAG: &str = "h2studio";
 pub(crate) enum Panel {
     /// The window the World's viewport is drawn in ([`viewport`]).
     Viewport,
+    Library,
     Outliner,
     TagData,
     Scripts,

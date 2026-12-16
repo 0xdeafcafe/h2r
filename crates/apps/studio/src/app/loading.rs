@@ -492,8 +492,7 @@ impl App {
         self.loads.supersede(scenario_edit::session::SUPERSEDED);
         self.loads.generation += 1;
         // The level is what the window shows from here.
-        self.frame.home = false;
-        self.frame.repository = false;
+        self.leave_home();
         let cache_key = match &open {
             Open::Derived { key, .. } => key.clone(),
             _ => String::new(),

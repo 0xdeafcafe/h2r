@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
 use super::nodes::index_of;
-use super::{P, Reply, err};
+use super::{P, Reply, RpcError, err};
 use crate::app::App;
 use crate::app::frame::{self, Link};
 use crate::app::places;
@@ -132,7 +132,7 @@ fn open(app: &mut App, p: &P) -> Reply {
     let scope = frame::scope_for(
         &app.frame.chain,
         app.loaded_map(),
-        ask.or_else(|| app.frame.repository.then_some("repository")),
+        ask,
     );
     let link = Link {
         address,
@@ -147,7 +147,7 @@ fn open(app: &mut App, p: &P) -> Reply {
     } else {
         app.frame.chain.open(link)
     };
-    app.frame.home = false;
+    app.leave_home();
     if let Some(tool) = tool {
         app.choose_level_tab(tool);
     }
@@ -183,11 +183,49 @@ fn close(app: &mut App, p: &P) -> Reply {
     Ok(json!({"cursor": app.frame.chain.cursor, "links": app.frame.chain.links.len(), "bench": bench_json(app, ix.as_deref())}))
 }
 
+/// `library: {open?, width?, scope?}`: show or fold the sidebar, size it, set its scope.
+fn read_library(app: &App, v: &Value) -> Result<frame::LibraryState, RpcError> {
+    let fields = v.as_object().ok_or_else(|| err(code::INVALID_PARAMS, "library: an object {open?, width?, scope?}"))?;
+    if let Some(key) = fields.keys().find(|k| !matches!(k.as_str(), "open" | "width" | "scope")) {
+        return Err(err(code::INVALID_PARAMS, format!("library: unknown field {key:?}")));
+    }
+    let mut library = app.frame.library.clone();
+    if let Some(value) = fields.get("scope") {
+        library.scope = value.as_str().and_then(frame::LibraryScope::parse)
+            .ok_or_else(|| err(code::INVALID_PARAMS, "library.scope: scenario or all"))?;
+        if library.scope == frame::LibraryScope::Scenario && !app.session.is_open() {
+            return Err(err(code::REFUSED, "library.scope: open a scenario first"));
+        }
+    }
+    if let Some(width) = super::layout::size(&P(v), "width")? {
+        if app.frame.panel.locked {
+            return Err(err(code::REFUSED, "the layout is locked: unlock it in View → Layout first"));
+        }
+        match width {
+            Some(w) => library.set_width(w),
+            None => library.width = None,
+        }
+    }
+    match fields.get("open") {
+        Some(Value::Bool(true)) => library.show(),
+        Some(Value::Bool(false)) => library.fold(),
+        Some(_) => return Err(err(code::INVALID_PARAMS, "library.open: true or false")),
+        None => {}
+    }
+    Ok(library)
+}
+
+/// The tag library sidebar: whether it shows, its width, scope and overlay.
+pub(super) fn library_json(app: &App) -> Value {
+    let l = &app.frame.library;
+    json!({"open": l.showing(), "width": l.open_width(), "scope": app.library_scope().id(), "overlay": l.narrow() && l.overlay})
+}
+
 /// The frame's home, the Map home's tool, the divider, the drawer and the
 /// Map tags list.
 fn layout_json(app: &App) -> Value {
     json!({
-        "home": if app.frame.repository { "tags" } else { "map" },
+        "library": library_json(app),
         "here": crate::app::bench_share::split(app).percent(),
         "level_tab": app.level_tab().map(|tab| tab.id()),
         "here_by": crate::app::bench_share::by(app),
@@ -233,7 +271,7 @@ fn sidebar_groups_json(app: &App) -> Value {
 fn layout(app: &mut App, p: &P) -> Reply {
     let tab = p.opt_str("level_tab")?.map(|label| {
         crate::app::level_tab::LevelTab::parse(label)
-            .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown level tab {label:?}: outliner, tags, environment, geometry, playtest, scripts or cinematics")))
+            .ok_or_else(|| err(code::INVALID_PARAMS, if matches!(label.to_ascii_lowercase().as_str(), "tags" | "scenario tags") { format!("level_tab {label:?}: the scenario tags are the tag library sidebar; set library: {{scope: \"scenario\"}}") } else { format!("unknown level tab {label:?}: outliner, environment, geometry, playtest, scripts or cinematics") }))
     }).transpose()?;
     let split = p.get("here").filter(|v| !v.is_null()).map(|v| {
         v.as_u64().and_then(frame::Split::from_percent)
@@ -245,11 +283,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
         _ => frame::Drawer::parse(name).map(Some).ok_or_else(||
             err(code::INVALID_PARAMS, format!("unknown drawer {name:?}"))),
     }).transpose()?;
-    let home = p.opt_str("home")?.map(|id| match id {
-        "map" => Ok(false),
-        "tags" => Ok(true),
-        _ => Err(err(code::INVALID_PARAMS, format!("unknown home {id:?}: map or tags"))),
-    }).transpose()?;
+    let library = p.0.get("library").map(|v| read_library(app, v)).transpose()?;
     let mut tags = app.frame.map_tags.clone();
     let mut home_tags = app.frame.tags_home.clone();
     if let Some(filter) = p.get("tags") {
@@ -332,33 +366,17 @@ fn layout(app: &mut App, p: &P) -> Reply {
         }
     }
 
-    if home == Some(false) && tab.is_none() && app.level_tab().is_none() {
-        return Err(err(code::REFUSED, "open a level to show the Scenario home"));
-    }
     if let Some(tab) = tab && !app.choose_level_tab(tab) {
         return Err(err(code::REFUSED, "open a level to select its tool"));
-    }
-    match home {
-        // The Tags home: the repository, the chain back at Here.
-        Some(true) => {
-            app.frame.home = false;
-            app.frame.repository = true;
-            app.frame.chain.restore(None);
-        }
-        Some(false) if tab.is_none() => {
-            let tab = app.level_tab().unwrap_or_default();
-            app.choose_level_tab(tab);
-        }
-        _ => {}
     }
     if let Some(split) = split {
         crate::app::bench_share::set_user(app, split);
     }
     if let Some(drawer) = drawer {
-        if drawer.is_some() {
-            app.frame.home = false;
-        }
         app.frame.drawer = drawer;
+    }
+    if let Some(l) = library {
+        app.frame.library = l;
     }
     // Find uses outlines the placements that reach the tag, as the list does.
     if tags.uses_of != app.frame.map_tags.uses_of {

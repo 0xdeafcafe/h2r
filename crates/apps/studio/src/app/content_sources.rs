@@ -108,6 +108,8 @@ pub struct ContentSources {
     store: Option<Arc<dyn StoreLevels>>,
     /// A level whose source is installing: it opens when the install ends.
     open_after: Option<OpenWith>,
+    /// A look was asked for ([`App::content_rescan`]) and has not landed.
+    rescanning: bool,
 }
 
 /// The folder Studio looks in: the folder of `H2_DISC`, else the
@@ -188,6 +190,21 @@ impl App {
         }
     }
 
+    /// Ask the worker to look at the folder again now (the Games page's
+    /// **Rescan**); its look replaces the last one when it lands.
+    pub fn content_rescan(&mut self) {
+        if let Some(w) = &self.content.watch
+            && w.ask.send(Ask::Rescan).is_ok()
+        {
+            self.content.rescanning = true;
+        }
+    }
+
+    /// A look at the folder is on its way: the first one, or one asked for.
+    pub fn content_scanning(&self) -> bool {
+        self.content.rescanning || (self.content.found.is_none() && self.content_folder().is_some())
+    }
+
     /// Show `found` as the last look at the folder (tests).
     #[cfg(test)]
     pub(crate) fn set_content_for_test(&mut self, found: Found) {
@@ -243,6 +260,7 @@ impl App {
             }
         }
         if landed {
+            self.content.rescanning = false;
             self.read_level_pictures();
         }
         self.take_level_pictures();
@@ -557,6 +575,17 @@ impl App {
         let (_, look) = mpsc::channel();
         self.content.watch = Some(Watch { found: look, ask });
         self.set_content_for_test(found);
+    }
+
+    /// A first look at `folder` that has not landed (shot tests): the page
+    /// says it is reading the folder.
+    #[cfg(test)]
+    pub(crate) fn set_scanning_for_shot(&mut self, folder: PathBuf) {
+        let (ask, _) = mpsc::channel();
+        let (_, look) = mpsc::channel();
+        self.content.watch = Some(Watch { found: look, ask });
+        self.content.folder = Some(folder);
+        self.content.found = None;
     }
 
     /// Give level `stem` of the source at `path` a picture (shot tests).

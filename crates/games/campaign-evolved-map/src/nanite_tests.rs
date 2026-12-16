@@ -174,7 +174,7 @@ fn gpu_triangle(
         let previous_start = flag(s, previous_bit);
         let previous_head = flag(head_refs, previous_bit);
         let previous_start_new = previous_start
-            & (3 - (((l >> (previous_bit & 31)) & 1) * 2 | ((w >> (previous_bit & 31)) & 1)))
+            & (3 - ((((l >> (previous_bit & 31)) & 1) * 2) | ((w >> (previous_bit & 31)) & 1)))
                 as i64;
         let y = if previous_head != 0 {
             new - 1 + previous_start_new - fetch(refs - 1)

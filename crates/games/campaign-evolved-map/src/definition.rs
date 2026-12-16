@@ -137,6 +137,10 @@ impl Definition {
     }
 }
 
+fn null_name<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,8 +157,4 @@ mod tests {
         assert_eq!(root.fields[0].name, "first");
         assert_eq!(root.fields[1].definition, 2);
     }
-}
-
-fn null_name<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
 }

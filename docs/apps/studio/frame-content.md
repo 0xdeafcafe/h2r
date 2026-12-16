@@ -155,7 +155,9 @@ a group to open an individual location. The panel totals and
 
 ### Tag browser
 
-The Tags home's tag tree (`ui/library.rs`, the tree in `ui/tag_tree.rs`): every
+The tag library is the sidebar at the window's left edge ([The tag library sidebar](frame.md#the-tag-library-sidebar)); its tree stands at that width (280 pt, 220 to 420), so the columns below fold to what fits.
+
+The tag library's tag tree (`ui/library.rs`, the tree in `ui/tag_tree.rs`): every
 tag of every map, by path, as a file tree. The unit is the tag path: a tag that
 14 maps hold is one tag. A path splits on `\` and `/` into folders
 (`scenarios > multi > lockout > lockout`), each folder with the count of the
@@ -163,7 +165,7 @@ tags under it.
 
 A leaf has a coloured type glyph and a dim type suffix. A filter that already
 names its type takes the place of the suffix. Writable tags in the open level
-have brighter names. **Edited** marks changes to tag bytes. The Tags home
+have brighter names. **Edited** marks changes to tag bytes. The tag library
 also marks tags edited or supplied by enabled packages.
 
 Only the open folders' rows are listed, and a list
@@ -173,7 +175,7 @@ or closes a folder.
 The rows are the Index's (`api::bench::library_tags`, the
 filters of `library.list`).
 
-The Tags home lays out from the top left: the heading, the search and its
+The tag library lays out from the top left: the heading, the search and its
 filters, then the rows, with no centred block (an index still building is
 a heading and a wrapped line from the same corner). With no tag library, or
 one still building, and no tag open, the list stays quiet and the bench
@@ -181,9 +183,7 @@ beside draws the Tags tab's one state ([editor-tags.md](editor-tags.md),
 "Empty and first-run states"); with a tag open the list draws the same
 words from its top left. **Set up tag library** opens Home on Set up tag
 library (`App::frame.home_extract`); **Browse ascension's tags** opens
-Scenario tags, which needs no library. **View by**
-(Folders or Type) groups the rows by the tag path's folders, or under each
-tag type's word. The **Map filter** is a row of chips, one per picked map
+Scenario tags, which needs no library. The **Map filter** is a row of chips, one per picked map
 (a click drops it), and a picker that adds one; with maps picked, **Only in**
 keeps the tags those maps hold and no other map does, and **Shared by** keeps
 the tags every picked map holds. Both read the Index's reach and are kept in
@@ -193,16 +193,25 @@ reads tokens: `bipd:` (a tag group and a colon) keeps that group, and
 `map:name` keeps the tags that map holds (it may repeat); the rest is the name
 search.
 
+**View by** (Folders or Type) groups the rows by the tag path's folders, or
+under each tag type's folder. A named type's folder shows its word with its
+code as a faint caption beside it (**Biped  bipd**), and its tooltip gives
+the code; a type with no word shows its lower-case code alone. Both the
+library and the sidebar name a type from one table (`app/kinds.rs`
+`GROUP_WORDS`, through `kinds::group_label`), after normalising the stored
+group code to lower case, so `bipd`, `BIPD` and `bipd ` are one Biped folder.
+
 Search words match a tag's name, its full path or its type (`ui/library.rs`
-`ranked`). It reads group codes, type words, pasted paths (`path.vehicle`,
-`tag:vehi:path`) and ignores `halo 2`/`h2`. While words are typed, **View by**
+`ranked`). It reads the group code in any case (`BIPD`), the type word
+(`Biped`) and Guerilla's file extension (`.biped`), as well as pasted paths
+(`path.vehicle`, `tag:vehi:path`), and ignores `halo 2`/`h2`. While words are typed, **View by**
 gives way to **Results** (List or Folders, `TagsHome::search_tree`, the
 API's `results`), and List is the default:
 
 | Results | While words are typed |
 |---|---|
 | Folders | The tree keeps only the matching tags. Every folder on a match's path is open; a folder with no match under it is gone. A folder can still be shut, and stays shut until the words change. Clearing the words gives back the folders open before (`ui/tag_tree.rs` `Folds`). The heading counts matches against the tags searched |
-| List | A flat ranked list (View by Type gives it too): exact names, then exact paths and name prefixes, then the named type, then where in the path the words are, then tags the open level holds. The line above counts matches against the tags searched. Each result has its group and folder under the name. Up and Down move the selection, Enter opens it, and **Reveal in tree** opens its folders in the tree by folder. Once the words hold still for 0.4 s (`library::SETTLE`), the top match opens beside the list unless the tag in front is one of the matches, so the page never shows a tag the search left behind |
+| List | A flat ranked list (View by Type gives it too): exact names, then exact paths and name prefixes, then the named type, then where in the path the words are, then tags the open level holds. The line above counts matches against the tags searched. Each result has its type word beside the name and its normalised code and folder under it. Up and Down move the selection, Enter opens it, and **Reveal in tree** opens its folders in the tree by folder. Once the words hold still for 0.4 s (`library::SETTLE`), the top match opens beside the list unless the tag in front is one of the matches, so the page never shows a tag the search left behind |
 
 A click, double-click or Enter opens a tag in its editor
 (`library::open_editor`), which is the field form for a type with no other;
@@ -299,7 +308,7 @@ A tag that maps hold in different contents is one tag with variants; a variant
 is one asset of the store's catalogue, so files that differ only in what ties
 them to their map are one variant (`app/graph.rs`, `Index::copies`); without a
 current catalogue it is one file. Browsing by type is the Type filter. It is
-Here on the Tags home. A tag row drags onto the Scenario tab, which opens the
+Here on the tag library. A tag row drags onto the Scenario tab, which opens the
 map to drop it there.
 
 A tag's data lives in its Bench: the Tag data tab (the head with its path and
@@ -371,7 +380,7 @@ bench shows; none is Here alone.
 
 | Move | Does |
 |---|---|
-| open (`chain.open`) | replaces the links with that one (a pick in the Tags home, Scenario tags, Cmd+K, Go to, a Problems row); `follow: true` hops instead |
+| open (`chain.open`) | replaces the links with that one (a pick in the tag library, Scenario tags, Cmd+K, Go to, a Problems row); `follow: true` hops instead |
 | hop (`chain.open {follow}`, `Chain::hop`) | a click inside the bench (a reference's Open, a Links chip, a References row): adds a link after the cursor and drops the links past it. An address at or before the cursor moves the cursor back to it, its lens updated, and adds nothing. The chain keeps 12 links, the oldest dropping |
 | back (`chain.back`) | the cursor to the link before, or to `to`; no link closes |
 | forward (`chain.forward`) | the cursor one link on, until a hop drops what lay ahead |

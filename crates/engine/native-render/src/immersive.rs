@@ -726,6 +726,7 @@ thread_local! {
     static ANSWERING: std::cell::Cell<Option<Drawn>> = const { std::cell::Cell::new(None) };
 }
 
+#[cfg(all(feature = "gpu", any(not(target_arch = "wasm32"), test)))]
 pub(crate) fn answering<R>(drawn: Option<Drawn>, f: impl FnOnce() -> R) -> R {
     let before = ANSWERING.with(|a| a.replace(drawn));
     let result = f();

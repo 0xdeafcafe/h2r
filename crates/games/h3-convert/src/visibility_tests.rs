@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use h1_convert::clusters::PORTAL;
 use h1_convert::structure::CLUSTER;
 use map::build::Block;
-use tags::collision::{Bsp, Plane};
+use tags::collision::Plane;
 
 use crate::tests::{
     above_origin, bsp_from, child, child_opt, f32_at, guardian, invented,
@@ -164,6 +164,7 @@ fn disc_guardian_s_portals_reach_every_cluster() {
     assert_eq!(lists, c.visibility.clusters);
     let bsp = bsp_from(child(&w.root, 0x14), 0);
     for (k, p) in portals.iter().enumerate() {
+        assert_eq!(p.clusters, c.visibility.portals[k].clusters, "portal {k}");
         let Plane([nx, ny, nz, d]) = bsp.planes[p.plane as usize];
         for v in &p.vertices {
             assert!(

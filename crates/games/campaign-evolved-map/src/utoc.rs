@@ -178,7 +178,7 @@ impl Toc {
         // The tables, in order, after the header.
         let mut p = 0x90usize;
         let need = |p: &mut usize, n: usize, what: &'static str| -> Result<(), Error> {
-            if p.checked_add(n).map_or(true, |end| end > bytes.len()) {
+            if p.checked_add(n).is_none_or(|end| end > bytes.len()) {
                 return Err(Error::Truncated(what));
             }
             Ok(())

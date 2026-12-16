@@ -172,7 +172,7 @@ impl WideRun {
                 .parts
                 .iter()
                 .zip(&kinds)
-                .filter(|(_, k)| opaque(*k))
+                .filter(|(_, k)| opaque(k))
                 .flat_map(|(p, _)| {
                     let end = (p.first as usize).saturating_add(p.count as usize).min(self.indices.len());
                     self.indices[(p.first as usize).min(end)..end].iter().copied()

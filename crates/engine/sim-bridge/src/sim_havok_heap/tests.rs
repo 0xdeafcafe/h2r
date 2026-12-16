@@ -9,7 +9,6 @@
 use super::*;
 use crate::lifted_diff::{Case, STACK, Stub, Writes, check, put};
 use guest_layout::entry::{Regs, testing};
-use guest_layout::memory::GuestMemory as _;
 use guest_layout::testing::FakeGuest;
 use sim_havok::heap::{BASE_GLOBAL, HEADER};
 use std::collections::BTreeMap;

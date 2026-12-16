@@ -604,7 +604,7 @@ fn area(name: &str) -> &'static str {
     ];
     for (prefix, a) in T {
         if name.starts_with(prefix) || name.starts_with(&format!("b_{prefix}")) {
-            return *a;
+            return a;
         }
     }
     "other"
@@ -1050,7 +1050,7 @@ fn declared_callees(consts: &HashMap<String, u64>) -> Result<Vec<(String, usize,
         let is_hex = tok.len() > 2 && tok.starts_with("0x") && tok.bytes().skip(2).all(is_hex_us);
         let addr = if is_hex { hexv(&tok) } else { consts.get(&tok).copied() };
         let Some(addr) = addr else { continue };
-        if addr == 0 || !(0x1000 <= addr && addr < 0x0033_0000) {
+        if addr == 0 || !(0x1000..0x0033_0000).contains(&addr) {
             continue;
         }
         if !seen.insert((f.clone(), addr)) {
@@ -1199,12 +1199,12 @@ const WHEN: &[(&str, &str, usize, &str)] = &[
 fn owner_of(f: &str) -> &'static str {
     for (p, o) in OWNERS {
         if f.starts_with(p) {
-            return *o;
+            return o;
         }
     }
     for (p, o) in OWNERS {
         if f.contains(p.trim_end_matches('/')) {
-            return *o;
+            return o;
         }
     }
     "?"

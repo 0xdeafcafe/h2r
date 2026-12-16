@@ -307,7 +307,7 @@ fn empty_bulk_table_rows_are_metadata_not_external_files() {
         flags: 0,
         cooked_index: 0,
     };
-    let (zen, bytes) = package(&native, &[region.clone()]);
+    let (zen, bytes) = package(&native, std::slice::from_ref(&region));
     let parsed = CookedNanite::read(&zen, &bytes, 0).unwrap();
     assert_eq!(parsed.stream, Some(region));
     assert!(!parsed.requires_external_bulk());

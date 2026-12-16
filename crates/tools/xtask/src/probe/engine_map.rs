@@ -96,7 +96,7 @@ impl Tally {
     /// The `n` largest, ties in first-seen order.
     fn most_common(&self, n: usize) -> Vec<(String, u64)> {
         let mut v: Vec<(String, u64)> = self.keys.iter().cloned().zip(self.vals.iter().copied()).collect();
-        v.sort_by(|a, b| b.1.cmp(&a.1));
+        v.sort_by_key(|a| std::cmp::Reverse(a.1));
         v.truncate(n);
         v
     }
@@ -357,8 +357,8 @@ pub fn run(args: &[String]) -> Result<bool> {
                     outbound.push((SHORT[*b].to_string(), *v));
                 }
             }
-            inbound.sort_by(|x, y| y.1.cmp(&x.1));
-            outbound.sort_by(|x, y| y.1.cmp(&x.1));
+            inbound.sort_by_key(|x| std::cmp::Reverse(x.1));
+            outbound.sort_by_key(|x| std::cmp::Reverse(x.1));
             println!("in  {}", py_pairs(&inbound));
             println!("out {}", py_pairs(&outbound));
             let mut entries: Vec<(usize, u32, Vec<(String, u64)>)> = Vec::new();
@@ -386,7 +386,7 @@ pub fn run(args: &[String]) -> Result<bool> {
                 }
             }
             println!("entries: {}", entries.len());
-            entries.sort_by(|x, y| (y.0, y.1).cmp(&(x.0, x.1)));
+            entries.sort_by_key(|x| std::cmp::Reverse((x.0, x.1)));
             for (n, a, by) in entries.iter().take(25) {
                 let nm = fns.get(a).map(|f| f.name.clone()).unwrap_or_default();
                 println!("  0x{a:x} {nm} {n} {}", py_dict(by));
@@ -413,7 +413,7 @@ pub fn run(args: &[String]) -> Result<bool> {
                     }
                 }
             }
-            rows.sort_by(|x, y| (y.0, y.1).cmp(&(x.0, x.1)));
+            rows.sort_by_key(|x| std::cmp::Reverse((x.0, x.1)));
             for (_, base, nw, out) in rows.iter().take(20) {
                 let nm = names.get(base).cloned().unwrap_or_default();
                 println!("  0x{base:x} {nm} writers {nw} readers {}", py_dict(out));

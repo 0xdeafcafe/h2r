@@ -1663,7 +1663,7 @@ mod perception_rate_tests {
     use crate::x::{Host, HostFuture, Stores};
     use sim_world::{Rng, Tick};
     use std::future::Future;
-    use std::task::{Context, Poll, Waker};
+    use std::task::{Context, Waker};
 
     #[derive(Default)]
     struct Quiet;

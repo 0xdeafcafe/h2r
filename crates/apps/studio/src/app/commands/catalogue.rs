@@ -340,7 +340,7 @@ fn step_tab(app: &App, by: isize) -> Action {
     let front = app.front_page();
     let at = pages.iter().position(|p| *p == front).unwrap_or(0) as isize;
     let n = pages.len().max(1) as isize;
-    let page = pages.get((at + by).rem_euclid(n) as usize).copied().unwrap_or(Page::Tags);
+    let page = pages.get((at + by).rem_euclid(n) as usize).copied().unwrap_or(Page::World);
     Action::OpenPage(app.page_key(page))
 }
 
@@ -600,7 +600,7 @@ pub(crate) fn current(app: &App, d: &Def) -> bool {
         // The game type page is keyed by its game type while one is open.
         (_, "rules-script") => front == "rules" || front.starts_with("game-type:"),
         (Run::Page(key), _) => front == key,
-        (_, "games") => front == "home",
+        (_, "games") => front == "games",
         (_, "maps") => front == "world",
         (_, "forge") => front == d.id,
         _ => false,

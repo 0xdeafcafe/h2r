@@ -226,7 +226,7 @@ impl Studio {
         pinned(ui.window("##drawer-row"), row, flags).build(|| {
             let _popups = theme::popup_padding(ui);
             // The Console in front shows the newest error: it is seen.
-            if !app.frame.home && app.frame.drawer == Some(Drawer::Console) {
+            if app.frame.drawer == Some(Drawer::Console) {
                 app.error_seen();
             }
             let info = match app.status_bar() {
@@ -234,15 +234,6 @@ impl Studio {
                 _ => None,
             };
             let slot = slot(app.activity(), app.unseen_error(), info.as_deref(), self.hint.as_deref());
-            if app.frame.home {
-                let cell = Cell {
-                    x: row.pos[0] + theme::BAR_PAD_X,
-                    cy: row.pos[1] + row.size[1] * 0.5,
-                    w: row.size[0] - 2.0 * theme::BAR_PAD_X,
-                };
-                draw_slot(ui, app, cell, &slot);
-                return;
-            }
             let tabs = Tab::all(app);
             let bounds = layout(row, tabs.each_ref().map(|t| t.width(ui)), slot.reserve());
             for (tab, cell) in tabs.iter().zip(bounds.tabs) {

@@ -85,19 +85,19 @@ fn load<T: RecordImage>(pool: &Pool<T>, index: u16) -> T {
 }
 
 /// The crossing's copy of free slot `index`, made by `load` the first time it is read.
-pub fn stale<'a, T>(stale: &'a Stale<T>, index: u16, load: impl FnOnce() -> T) -> &'a T {
+pub fn stale<T>(stale: &Stale<T>, index: u16, load: impl FnOnce() -> T) -> &T {
     stale.table()[usize::from(index)].get_or_init(|| Box::new(load()))
 }
 
 /// As [`stale`], writable.
-pub fn stale_mut<'a, T>(stale: &'a mut Stale<T>, index: u16, load: impl FnOnce() -> T) -> &'a mut T {
+pub fn stale_mut<T>(stale: &mut Stale<T>, index: u16, load: impl FnOnce() -> T) -> &mut T {
     stale.table();
     let table = stale.slots.get_mut().expect("made above");
     let cell = &mut table[usize::from(index)];
     if cell.get().is_none() {
         let _ = cell.set(Box::new(load()));
     }
-    &mut **cell.get_mut().expect("set above")
+    cell.get_mut().expect("set above")
 }
 
 /// Logs the free read at the caller's site, once a site.

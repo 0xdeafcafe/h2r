@@ -1,15 +1,15 @@
-//! The dock (docs/apps/studio/frame.md, "Docking"): the window's three
+//! The dock (docs/apps/studio/frame.md, "Docking"): the window's four
 //! fixed regions and the panels each one holds.
 //!
 //! ```text
-//! +-----------------------------+-+--------------+
-//! | main: World or Tags         ||| side:        |
-//! |                             ||| Inspector    |
-//! |                             ||| or a tool    |
-//! +-----------------------------+-+--------------+
-//! | drawer: Console, Problems, Jobs, Pending     |
-//! | edits or Review                              |
-//! +----------------------------------------------+
+//! +-------+---------------------+-+--------------+
+//! | library| main: World        ||| side:        |
+//! | the tag|                    ||| Inspector    |
+//! | sidebar|                    ||| or a tool    |
+//! +-------+---------------------+-+--------------+
+//! | drawer: Console, Problems, Jobs, Pending       |
+//! | edits or Review                                |
+//! +------------------------------------------------+
 //! ```
 //!
 //! A panel's region is fixed ([`Panel::region`]): nothing floats, nothing
@@ -29,13 +29,11 @@ use super::level_tab::LevelTab;
 pub enum Panel {
     /// The level's viewport (the Scenario home).
     World,
-    /// The tag tree of every map and package (the Tags home).
+    /// The tag library: the sidebar at the window's left edge.
     Library,
     /// The editor of what is in front: a tag's, a placement's, a package's.
     Bench,
     Outliner,
-    /// The tags the open level holds.
-    Tags,
     Environment,
     Lighting,
     Geometry,
@@ -54,12 +52,11 @@ pub enum Panel {
 }
 
 impl Panel {
-    pub const ALL: [Panel; 19] = [
+    pub const ALL: [Panel; 18] = [
         Panel::World,
         Panel::Library,
         Panel::Bench,
         Panel::Outliner,
-        Panel::Tags,
         Panel::Environment,
         Panel::Lighting,
         Panel::Geometry,
@@ -109,8 +106,7 @@ impl Panel {
         let id = id.trim().to_ascii_lowercase();
         Self::ALL.into_iter().find(|p| p.id() == id).or(match id.as_str() {
             "bench" | "properties" => Some(Panel::Bench),
-            "scenario-tags" | "scenario tags" | "map-tags" => Some(Panel::Tags),
-            "tags-home" | "repository" => Some(Panel::Library),
+            "scenario-tags" | "scenario tags" | "map-tags" | "tags-home" | "repository" | "tags" => Some(Panel::Library),
             "scenario" | "viewport" => Some(Panel::World),
             _ => None,
         })
@@ -120,7 +116,6 @@ impl Panel {
     pub fn tool(self) -> Option<LevelTab> {
         Some(match self {
             Panel::Outliner => LevelTab::Outliner,
-            Panel::Tags => LevelTab::Tags,
             Panel::Environment => LevelTab::Environment,
             Panel::Lighting => LevelTab::Lighting,
             Panel::Geometry => LevelTab::Geometry,
@@ -137,7 +132,8 @@ impl Panel {
     /// The region the panel always sits in.
     pub fn region(self) -> Region {
         match self {
-            Panel::World | Panel::Library => Region::Main,
+            Panel::World => Region::Main,
+            Panel::Library => Region::Library,
             Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Review => Region::Drawer,
             _ => Region::Side,
         }
@@ -148,7 +144,7 @@ impl Panel {
     /// recovery screen (docs/apps/studio/frame-world.md, "World never
     /// closes").
     pub fn closable(self) -> bool {
-        self.region() != Region::Main
+        !matches!(self.region(), Region::Main | Region::Library)
     }
 
     pub fn of_tool(tab: LevelTab) -> Panel {
@@ -181,7 +177,9 @@ impl Panel {
 /// One of the window's three fixed regions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Region {
-    /// The page in front: the World or the Tags home.
+    /// The tag library sidebar, at the window's left edge beside every page.
+    Library,
+    /// The page in front: the World.
     Main,
     /// The Inspector, or a World tool with the rail of their icons.
     Side,
@@ -189,11 +187,11 @@ pub enum Region {
     Drawer,
 }
 
-const MAIN: [Panel; 2] = [Panel::World, Panel::Library];
-const SIDE: [Panel; 12] = [
+const LIBRARY: [Panel; 1] = [Panel::Library];
+const MAIN: [Panel; 1] = [Panel::World];
+const SIDE: [Panel; 11] = [
     Panel::Bench,
     Panel::Outliner,
-    Panel::Tags,
     Panel::Environment,
     Panel::Lighting,
     Panel::Geometry,
@@ -207,10 +205,11 @@ const SIDE: [Panel; 12] = [
 const DRAWERS: [Panel; 5] = [Panel::Console, Panel::Problems, Panel::Jobs, Panel::Patches, Panel::Review];
 
 impl Region {
-    pub const ALL: [Region; 3] = [Region::Main, Region::Side, Region::Drawer];
+    pub const ALL: [Region; 4] = [Region::Library, Region::Main, Region::Side, Region::Drawer];
 
     pub fn id(self) -> &'static str {
         match self {
+            Region::Library => "library",
             Region::Main => "main",
             Region::Side => "side",
             Region::Drawer => "drawer",
@@ -220,6 +219,7 @@ impl Region {
     /// The panels the region holds, in the rail's and the menu's order.
     pub fn panels(self) -> &'static [Panel] {
         match self {
+            Region::Library => &LIBRARY,
             Region::Main => &MAIN,
             Region::Side => &SIDE,
             Region::Drawer => &DRAWERS,
@@ -280,6 +280,8 @@ impl Side {
 /// over the drawer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cut {
+    /// Between the tag library sidebar and the page.
+    Library,
     Side,
     Drawer,
 }
@@ -287,6 +289,7 @@ pub enum Cut {
 impl Cut {
     pub fn id(self) -> &'static str {
         match self {
+            Cut::Library => "library",
             Cut::Side => "side",
             Cut::Drawer => "drawer",
         }
@@ -382,7 +385,8 @@ impl Dock {
     /// names the panel each region wants in front (the drawer shows only
     /// when it names one); `main_share` is the main region's share of the
     /// width while the side panel follows the window; `drawer_h` is the
-    /// drawer's height.
+    /// drawer's height; `library_w` is the width of the tag library sidebar
+    /// (0 for none), which takes the left of everything above the drawer.
     pub fn place(
         &self,
         area: Area,
@@ -390,6 +394,7 @@ impl Dock {
         front: &dyn Fn(Region) -> Option<Panel>,
         main_share: f32,
         drawer_h: f32,
+        library_w: f32,
     ) -> Placed {
         let region = |region: Region| -> Option<(Vec<Panel>, Panel)> {
             if region == Region::Side && self.side_hidden {
@@ -427,6 +432,19 @@ impl Dock {
                 let rect = Area::new(area.x, area.y + above + GAP, area.w, h);
                 drawer_leaf = Some(Leaf { region: Region::Drawer, rect, panels, active });
             }
+        }
+        if library_w > 0.0 && top.w > library_w + GAP {
+            let rect = Area::new(top.x, top.y, library_w, top.h);
+            out.leaves.push(Leaf { region: Region::Library, rect, panels: vec![Panel::Library], active: Panel::Library });
+            if library_w > super::frame::LibraryState::STRIP {
+                out.dividers.push(Divider {
+                    cut: Cut::Library,
+                    axis: Axis::Across,
+                    parent: top,
+                    rect: Area::new(top.x + library_w + GAP * 0.5 - DIVIDER_W * 0.5, top.y, DIVIDER_W, top.h),
+                });
+            }
+            top = Area::new(top.x + library_w + GAP, top.y, top.w - library_w - GAP, top.h);
         }
         match (main, side) {
             (Some((mp, ma)), Some((sp, sa))) => {
@@ -480,25 +498,20 @@ impl Dock {
 }
 
 impl super::App {
-    /// The repository's layout is in front: the Tags home, or no level to
-    /// show.
+    /// No level is open to show: the page has no viewport, and what it
+    /// shows draws in the Bench.
     pub fn on_repository(&self) -> bool {
-        self.frame.repository
-            || !(self.session.is_open() || self.session.reference().is_some() || self.loaded_halo1().is_some())
-    }
-
-    /// The dock of the workspace in front.
-    pub fn dock_index(&self) -> usize {
-        usize::from(!self.on_repository())
+        !(self.session.is_open() || self.session.reference().is_some() || self.loaded_halo1().is_some())
     }
 
     /// Whether `panel` is open: the main region always is, a side panel
     /// while the side panel shows, a drawer panel while the drawer shows it.
     pub fn panel_open(&self, panel: Panel) -> bool {
         match panel.region() {
+            Region::Library => self.frame.library.showing(),
             Region::Main => true,
-            Region::Side => self.frame.docks[self.dock_index()].side_open(),
-            Region::Drawer => !self.frame.home && self.frame.drawer.is_some() && self.frame.drawer == panel.drawer(),
+            Region::Side => self.frame.dock.side_open(),
+            Region::Drawer => self.frame.drawer.is_some() && self.frame.drawer == panel.drawer(),
         }
     }
 
@@ -506,7 +519,8 @@ impl super::App {
     /// the window gives them and the tag page's side panel open (View →
     /// Layout → Reset layout). The lock stays.
     pub fn reset_layout(&mut self) {
-        self.frame.docks = Default::default();
+        self.frame.dock = Default::default();
+        self.frame.library = Default::default();
         self.frame.widths = Default::default();
         self.frame.aside_folded = false;
         self.frame.world_beside = None;
@@ -518,12 +532,18 @@ impl super::App {
     /// that panel; a drawer panel opens or closes the drawer on it. The
     /// main region's panels do not hide.
     pub fn toggle_panel(&mut self, panel: Panel) {
-        let index = self.dock_index();
         match panel.region() {
+            Region::Library => {
+                if self.frame.library.showing() {
+                    self.frame.library.fold();
+                } else {
+                    self.frame.library.show();
+                }
+            }
             Region::Main => {}
             Region::Side => {
                 let picks_tool = panel.tool().is_some_and(|tab| self.level_tab() != Some(tab));
-                let dock = &mut self.frame.docks[index];
+                let dock = &mut self.frame.dock;
                 if dock.side_hidden || picks_tool {
                     dock.side_hidden = false;
                     if let Some(tab) = panel.tool() {
@@ -537,7 +557,6 @@ impl super::App {
                 if self.panel_open(panel) {
                     self.frame.drawer = None;
                 } else {
-                    self.frame.home = false;
                     self.frame.drawer = panel.drawer();
                 }
             }

@@ -372,7 +372,7 @@ fn a_payload_raw_bytes_and_a_move_are_edit_lines() {
 
     // A move takes the element with the payload to the front.
     let mv = BlockLine { path: "player_responses".into(), op: Op::Move, like: None, index: Some(1), to: Some(0) };
-    change(def, &mut rec, &[mv.clone()], &[]).unwrap();
+    change(def, &mut rec, std::slice::from_ref(&mv), &[]).unwrap();
     assert_eq!(
         rec.at("player_responses[0].low_frequency_vibration_function"),
         Some(&Val::Data(vec![1, 2, 3, 4, 5]))

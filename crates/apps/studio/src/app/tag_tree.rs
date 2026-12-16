@@ -53,11 +53,12 @@ pub fn search(tags: &[TagEntry], query: &str) -> Vec<usize> {
         .collect()
 }
 
-/// The tags at `hits` by group text, each group's in name order.
+/// The tags at `hits` by normalised group text (`bipd` for `bipd` and
+/// `BIPD` alike), each group's in name order.
 pub fn by_group(tags: &[TagEntry], hits: &[usize]) -> BTreeMap<String, Vec<usize>> {
     let mut out: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for &i in hits {
-        out.entry(tags::defs::fourcc_text(tags[i].group))
+        out.entry(crate::app::kinds::normalise_group(&tags::defs::fourcc_text(tags[i].group)))
             .or_default()
             .push(i);
     }

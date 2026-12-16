@@ -165,7 +165,7 @@ impl ConsoleUi {
             && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
             && ui.is_key_pressed_with_repeat(Key::R, false)
         {
-            app.frame.home = false;
+            app.leave_home();
             app.frame.drawer = Some(Drawer::Jobs);
             self.form.open();
             self.focus = 3;
