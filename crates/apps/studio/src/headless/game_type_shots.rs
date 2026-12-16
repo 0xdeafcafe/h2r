@@ -1,11 +1,13 @@
 //! Game content and the game type page (its head on each lens, the
-//! Presets lens's form and a menu of it open; docs/apps/studio/game-setup.md),
+//! Presets lens's form and its long-choice picker open, Firefight's Map
+//! setup), Skulls and Campaigns (fresh and in use, Add mission's picker
+//! open; docs/apps/studio/game-setup.md),
 //! drawn headless over the repo's built-in scripts and a temporary data
 //! root whose package holds game types of its own: one with presets, one
 //! under a long name, one that does not build. One PNG each in
 //! `<temp>/studio-game-type-shots/`, at
-//! 1440 x 900 and 900 x 700, each checked with the gate's geometry, text
-//! and control checks scoped to the page's window.
+//! 1440 x 900, 1100 x 760 and 900 x 700, each checked with the gate's
+//! geometry, text and control checks scoped to the page's window.
 use serde_json::json;
 use studio_proto::method as m;
 
