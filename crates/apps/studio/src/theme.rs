@@ -4711,7 +4711,7 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     clicked
 }
 
-// ---- Get Started (docs/apps/studio/design-standards.md, "Get Started") ----
+// ---- Home (docs/apps/studio/design-standards.md, "Home") ----
 
 pub mod welcome;
 

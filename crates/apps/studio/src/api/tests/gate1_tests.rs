@@ -263,11 +263,11 @@ fn session_safe_start_restores_or_keeps_the_defaults_and_needs_an_offer() {
 }
 
 #[test]
-fn get_started_reads_the_held_session_and_continues_it_only_when_it_checks_out() {
+fn home_reads_the_held_session_and_continues_it_only_when_it_checks_out() {
     let t = Temp::new("gate1-get-started");
     let mut api = Api::new();
 
-    // An empty install: Get Started shows, nothing is held, Continue is refused.
+    // An empty install: Home shows, nothing is held, Continue is refused.
     let mut empty = App::new();
     empty.set_data_root(t.path("empty"));
     empty.load_session_snapshot();

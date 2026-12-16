@@ -263,7 +263,7 @@ official pictures are in the repository.
 **A map with no picture** draws one placeholder wherever a level is
 shown: the designed poster (`theme::welcome::poster`, its tone by game and
 mode from `welcome::poster_of`: a wash, a ring's arc on the horizon and
-the level kind's glyph). Get Started's hero and recent cards and the Open
+the level kind's glyph). Home's hero and recent cards and the Open
 level picker's cards (`theme::map_card` with `MapCardLook::poster`) use
 it. A source card (Import, unsupported) keeps its glyph. The World
 panel's level card (`App::level_card`) shows a store level's picture

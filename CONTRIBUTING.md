@@ -20,7 +20,7 @@ something is derived from the disc, leave it out.
 The project includes the web menu's presentation assets in Git LFS: the room (`room.glb`, `xbox.glb`, `env.webp`, `cover.webp`, `xbox-boot.mp4` and the sounds under `sound/`) under `web/public/halo2/room/`. What's whose is listed in `THIRD_PARTIES.md`.
 
 The finished ick app icon at `crates/apps/app-icon/assets/ick.png` and its
-Get Started portrait at `crates/apps/studio/assets/about/cortana.png` are
+Home portrait at `crates/apps/studio/assets/about/cortana.png` are
 also presentation media. Keep source captures and game data out of Git.
 
 Scripted documentation screenshots and gameplay footage are also permitted.

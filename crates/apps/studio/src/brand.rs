@@ -3,7 +3,7 @@
 //! `h2studio`, launched with `h2 studio`.
 //!
 //! [`PRODUCT`] is the window title, the macOS app menu, the About window (`ui::about`),
-//! the process, the browser tab, Get Started's wordmark
+//! the process, the browser tab, Home's wordmark
 //! (`theme::wordmark`) and `h2 studio --help`. The macro gives the same
 //! word as a literal, for `concat!` in const tables (the command
 //! catalogue's labels).

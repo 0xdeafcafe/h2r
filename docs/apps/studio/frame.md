@@ -1,8 +1,10 @@
 # The frame: Content, Chain, Bench
 
-Studio opens on [Get Started](home.md#get-started), a tab of the strip, at every ordinary launch: **Open level**, **New scenario** and the recent levels, with **Continue** for the last session, then **Devices**, **Packages**, **Game content** and **Games**.
+[Home](home.md#home) stays pinned first in the strip. Studio opens there on
+an ordinary launch. From Home you can open a level, start a scenario,
+continue a session or open Devices, Packages, Game content or Games.
 
-**Games** is its own tab: it shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter; **File > Sources > Games** opens it. **Go → Get Started** (Cmd+1) brings Get Started forward while the map and its edits remain open.
+**Games** is its own tab: it shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter; **File > Sources > Games** opens it. **Go → Home** (Cmd+1) brings Home forward while the map and its edits remain open.
 
 An open workspace has a global bar, a viewport or tag browser, the **Chain**
 of links, the **Bench** for the selected item, and the **Drawer** for
@@ -21,7 +23,7 @@ The words, one each across the window and the guide:
 | Part | Scope | State |
 |---|---|---|
 | Global bar | global | **Maps**, **Modes**, **Assets**, [**Devices**](agent-api/agent-api-workspace.md#device-builds), **Live**, the package chip (`Package: <name> · <n>  ● <k> unsaved`, [The package chip](#the-package-chip)), reload status, **Search** (⌘K), and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
-| Documents | open pages and editors | one row: the **World** tab, Scripts and Cinematics with a level open, then the link pages (Get Started first) and the tag and tool tabs. The page in front is raised with an accent rule. The tag library is not a tab: it is the sidebar at the window's left ([The tag library sidebar](#the-tag-library-sidebar)). The Scenarios picker is in the bar's Maps menu |
+| Documents | open pages and editors | one row with **Home** first, then **World**, Scripts and Cinematics with a level open, followed by other pages and documents. The page in front is raised with an accent rule. The tag library is not a tab: it is the sidebar at the window's left ([The tag library sidebar](#the-tag-library-sidebar)). The Scenarios picker is in the bar's Maps menu |
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the page in front | the scenario viewport, or the page the strip lights; the tag library sidebar stands beside it |
 | Bench | one asset | the active editor. A tag page is the whole Bench: the head's write chip and **Save**, the tabs, the toolbar and its search, the path bar, then the outline, the fields and the aside by width ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
@@ -32,7 +34,7 @@ The words, one each across the window and the guide:
 ```text
  +-------------------------------------+-------------------------------------+
  | Maps ▾ Modes ▾ Assets ▾ Devices Live ▾ Package: Unsorted · 0 ▾  ⌘K  • game ▾ |
- | World  Tags  Scripts  Cinematics   ascension  |  warthog   hud All scenarios |
+ | Home  World  Scripts  Cinematics   ascension  |  warthog   hud All scenarios |
  +-------------------------------------+-------------------------------------+
  | Setup ▾    More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
  |                                     +-------------------------------------+
@@ -137,7 +139,7 @@ catalogue ──► menu bar (macOS NSMenu, or drawn in the window)
 | File | New ▸ (picture, scenario from mesh), Open ▸ (disc or map, maps folder, package), Sources (Games, Imports...), Save, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, the two write rules. Edit follows the panel with the keys |
 | View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout: the fixed regions, as `layout.set` sets them), Panels ▸ (the side and drawer panels) |
-| Go | Command bar, Quick open, Get Started (Cmd+1), World, Back, Forward, Next and Previous tab |
+| Go | Command bar, Quick open, Home (Cmd+1), World, Back, Forward, Next and Previous tab |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, the game switches, Pending edits, Inspect (Session, Rendering, Objects, VR) |
 | Window | Minimize, Zoom, Bring All to Front |
 | Help | Keyboard shortcuts |
@@ -170,22 +172,20 @@ app state ──► App::front_page ──► App::page_body ──► ui/frame.
 
 | # | When | Page |
 |---|---|---|
-| 1 | the chain is on a link page's link | that link page, Get Started (`home`) among them |
+| 1 | the chain is on a link page's link | that link page, Home (`home`) among them |
 | 2 | a library tag is open with no tab and no level | Tag, a page of its own that shows only while in front |
 | 3 | the map's tab is in front, or none with a level open | World, or Scripts or Cinematics while the level's tools are in front on that tab |
 | 4 | another tab is in front | that document |
-| 5 | nothing is open | Get Started, opened into the strip |
+| 5 | nothing else is open | Home |
 
-Get Started is a link page like Devices: `App::home_front` is "Get Started
-is the front page". It takes no window of its own: the strip, the bar and
-the drawer stay, and what it opens (a level, a package, a file) comes
-forward over it and leaves its tab in the strip behind. **Go → Get
-Started** (Cmd+1) brings the tab forward; it is not a toggle.
+Home is a permanent link page. **Go → Home** (Cmd+1) brings it forward.
+The strip, the bar and the drawer stay in place. Opening a level, a
+package or a file brings it in front of Home.
 
 | Page | Key | Body it draws |
 |---|---|---|
-| Get Started | `home` | its own page (`page:home`): `first_start`, the hero, the recent levels and the start tiles ([home.md](home.md)) |
-| World | `world` | the dock. Pinned: first in the strip while a level is open; the strip never closes it. The map's tab is this page |
+| Home | `home` | its own page (`page:home`): `first_start`, the hero, the recent levels and the start tiles ([home.md](home.md)) |
+| World | `world` | the dock. Pinned after Home while a level is open. The map's tab is this page |
 | Scripts, Cinematics | `scripts:<map>`, `cinematics:<map>` (`scripts`, `cinematics` for the open level) | their own body. They are the open level's: another level's key is refused |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |
 | Devices | `devices` | its own page (`page:devices`): device builds |
@@ -207,13 +207,15 @@ tab of its own (`LinkPage`): `game:vr`, `game:session`, `game:rendering`,
 `pkg:`, `text:`, `font:`, `pose:`, which the Assets ribbon, `pose.open` and
 `shell.open` open, and the tools' `tool:<key>`. A face of the game
 (`game:face/...`) is no page: it is
-the inspector's, on the Bench of the page in front. A link page joins the
+the inspector's, on the Bench of the page in front. Apart from Home, a link page joins the
 strip the first time its link is in front, from any open
 (`App::sync_pages`), and keeps the link it was left on. Its tab brings that
-link back; a middle-click or **Close page** takes it off the strip, and the
+link back. For an unpinned page, a middle-click or **Close page** takes it off the strip, and the
 front goes to the front tab, else the newest page left in the strip, else
-World with a level open, else Get Started (`App::close_link_page`); closing
-the last tag or tool tab with no level open lands on Get Started too. None
+World with a level open, else Home (`App::close_link_page`); closing
+the last tag or tool tab with no level open lands on Home too.
+
+None
 draws in the dock, whose Bench can be hidden: the Inspect pages, Devices,
 Imports, Pose, Extract and the tool pages draw their own page, the others
 the full-width Bench.
@@ -273,7 +275,7 @@ write) at zero in the deep-link files.
 
 **Keys.** Shift+Cmd+] and Shift+Cmd+[ step to the next and the previous
 page of the strip, wrapping, those its width hides included; Cmd+W closes
-the page in front as **Close page** does (`App::close_front_page`),
+the unpinned page in front as **Close page** does (`App::close_front_page`),
 Alt+Cmd+W closes the other saved documents and Shift+Cmd+T reopens the
 tag tab closed last. They are the catalogue's **Go > Tabs** commands (Next
 tab, Previous tab, Close page, Close others, Reopen closed tab;
@@ -285,7 +287,7 @@ the tab in front, the map for World, Scripts and Cinematics. Strings
 saves the drafts of the map, language and package it lists
 (`Action::SaveStrings`; its **Save all** writes the rest), and Fonts
 saves the open font as its header's Save does (`Action::SaveFont`);
-Home, Tags and the other link pages have no Save, and the menu says so.
+Home and the other link pages have no Save, and the menu says so.
 With a font open, Undo and Redo on Fonts step the font alone
 (`EditOwner::Font`). Undo and Redo on Home or another link page take no
 step from the editor hidden behind it in place: the editor comes
@@ -306,20 +308,22 @@ The tab store keeps the order tabs were last in front (`Tabs::history`):
 | Event | Front |
 |---|---|
 | A tab comes to the front | it is the most recently used; a tab opened twice is one tab, in the history once |
-| An action opens a tool's document | its tab comes to the front; Get Started gives way to it |
+| An action opens a tool's document | its tab comes to the front; Home gives way to it |
 | A level lands after another page came to the front | its tab opens behind that page (`Tabs::opening`, the page in front once its open started) |
-| The front tab closes | the most recently used tab left open, then World; with neither, Get Started |
+| The front tab closes | the most recently used tab left open, then World; with neither, Home |
 | A tab behind the front closes | the front stays |
-| A tab closes while Get Started is in front | Get Started stays |
-| Get Started closes | refused while it is the only page ("Get Started is the only page open"); else the page under it shows |
+| A tab closes while Home is in front | Home stays |
+| Close Home | Home stays pinned first and the front page stays in place |
 | The unsaved-changes prompt is cancelled | nothing changes, the history included |
 
-**Closing.** The strip closes a document's tab and a link page, with a
-middle-click or **Close page** (`close_from_strip` in
-`ui/document_tabs.rs`). World has neither: the scenario closes from **File >
-Close scenario** (`close-scenario`), which asks about its unsaved edits
-first. `shell.close {doc: "world"}` is refused; the scenario closes as
-`shell.close {doc: "map"}`. A setup tab asks first in the pending-edits
+**Closing.** Home and World have no close button. Middle-click and
+**Close page** only close unpinned tabs (`ui/document_tabs.rs`).
+**File > Close scenario** closes the level after checking for unsaved
+edits. Agents close the scenario with `shell.close {doc: "map"}`.
+
+Closing `home` or `world` through `shell.close` is refused.
+
+A setup tab asks first in the pending-edits
 list (Cancel, Discard, Save and close), named in it ("closing the Skulls tab"),
 about only the drafts the close leaves with no editor (`App::doc_edits`):
 a skull set's or a campaign's edits (`PendingEdit::Doc`), and on the game
@@ -499,11 +503,11 @@ The window keeps what a restart and the next start show in
 | Last good copy | Each write first copies the readable `session.json` it replaces to `session.last-good.json` |
 | Damaged file | A `session.json` that is not JSON is logged and the last good copy is read in its place |
 | Run marker | `running.marker` (the process id) is written when a window run starts (`App::begin_run`) and removed at its clean close (`App::end_run`). A marker left by a process that is gone means the run did not end; one whose process is alive belongs to another Studio and is left alone |
-| Ordinary start | The session is read and held, not applied: Get Started shows over the default layout and no game starts. **Continue** names what it reopens and checks it first (`App::continue_check`, `App::continue_session`); see [Get Started](home.md#get-started) |
-| Safe start | After a run that did not end, Get Started also warns that the run did not end and offers **Start safe** (keep the defaults, drop the held session). The dropped session is kept as `session.before-safe-start.json`: while no session is held, Get Started offers **The session before Start safe** with **Reopen** (hold it again for Continue; its file goes, `App::reopen_before_safe_start`) and **Forget**. **Continue** is the restore: it shows what it brings back and is checked like any Continue (`App::restore_after_crash`). An agent reads the offer in `session.status` and answers it with `session.safe_start` ([agent API](agent-api/agent-api.md#sessionsafe_start)) |
-| While held | The session on disk is not rewritten while it is held and the user has opened nothing else, so quitting from Get Started keeps it. Saving is never off otherwise: once the user opens a level, a package, the repository or a document, that is the session saved, and a safe start with nothing held or one the user moved on from is withdrawn (`App::settle_continue`) |
+| Ordinary start | The session is read and held, not applied: Home shows over the default layout and no game starts. **Continue** names what it reopens and checks it first (`App::continue_check`, `App::continue_session`); see [Home](home.md#home) |
+| Safe start | After a run that did not end, Home also warns that the run did not end and offers **Start safe** (keep the defaults, drop the held session). The dropped session is kept as `session.before-safe-start.json`: while no session is held, Home offers **The session before Start safe** with **Reopen** (hold it again for Continue; its file goes, `App::reopen_before_safe_start`) and **Forget**. **Continue** is the restore: it shows what it brings back and is checked like any Continue (`App::restore_after_crash`). An agent reads the offer in `session.status` and answers it with `session.safe_start` ([agent API](agent-api/agent-api.md#sessionsafe_start)) |
+| While held | The session on disk is not rewritten while it is held and the user has opened nothing else, so quitting from Home keeps it. Saving is never off otherwise: once the user opens a level, a package, the repository or a document, that is the session saved, and a safe start with nothing held or one the user moved on from is withdrawn (`App::settle_continue`) |
 
-A start that names a document (`--map`, `--tool`, ...) skips Get Started and
+A start that names a document (`--map`, `--tool`, ...) opens in front of Home and
 does not read the session; a `--restore` file (a restart) applies at once.
 
 ## Controls
@@ -789,7 +793,7 @@ It is no tab and no page: showing it never changes the page in front.
 | Scope | **This scenario** lists the open level's tags (`map_tags_tool`) and is off with no level open; **Everything** is the library's tree (`ui/library.rs`) |
 | Fold | Use « in the sidebar head to fold it to a 28 pt strip. Click the Tags icon on the strip to open it |
 | Narrow window | under 1200 pt the sidebar starts folded; a click on the strip opens it over the page, with a hairline and a scrim at its right edge. A click on the page, Escape or a tag opened folds it |
-| Pages | the sidebar stands beside Get Started, World, Scripts, Cinematics, a tag's tab and the link pages alike |
+| Pages | the sidebar stands beside Home, World, Scripts, Cinematics, a tag's tab and the link pages alike |
 | Tag with no tab | a tag opened from the library with no level and no tab shows as the `tag` page, in the strip only while in front |
 
 Keys in the sidebar (`App::library_key`, `ui/library.rs`, `ui/sidebar_tags.rs`):
@@ -804,7 +808,7 @@ Keys in the sidebar (`App::library_key`, `ui/library.rs`, `ui/sidebar_tags.rs`):
 | Click, Down/Up to a row | opens the tag in the **preview** tab; the next click replaces it |
 | Double-click | keeps the tab |
 | Escape | folds the overlay of a narrow window |
-| Cmd+W | closes the page in front, never the sidebar |
+| Cmd+W | closes an unpinned page in front and leaves the sidebar alone |
 
 `shell.open {page: "tags"}` focuses the current scope. `shell.panel {panel: "library" | "tags-home" | "repository"}` shows the sidebar on Everything, `scenario-tags` and `map-tags` on This scenario (`REFUSED` with no level open); the page in front stays and the answer carries `library: {open, width, scope, overlay}`. `chain.layout {library}` and `layout.set {library_open, library_width}` set it ([agent-api-workspace.md](agent-api/agent-api-workspace.md)).
 

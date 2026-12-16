@@ -520,7 +520,7 @@ fn games_keep_the_registry_order_and_content_comes_last() {
 }
 
 #[test]
-fn get_started_counts_what_opens_what_to_import_and_an_empty_install() {
+fn home_counts_what_opens_what_to_import_and_an_empty_install() {
     use super::level_catalog::{ContentSummary, StartState};
 
     // Nothing looked at yet, then an empty folder: empty.

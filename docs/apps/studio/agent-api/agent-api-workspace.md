@@ -327,7 +327,7 @@ is one hop from the bench in front (`REFUSED` for an address not in the tree,
 one link or to link `to` (`-1`: Here) and closes nothing, `REFUSED` at
 Here; `chain.forward` returns along the links a hop has not dropped;
 `chain.close {index}` drops link `index` and the links past it (`REFUSED`
-for no such link).
+for no such link or if the close would remove Home).
 
 `chain.layout {here?, library?, drawer?, level_tab?, tags?}` sets the viewport share (75, 50 or 20),
 shows, folds, sizes or scopes the tag library sidebar, opens or closes the drawer, or picks the World's tool

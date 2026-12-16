@@ -88,7 +88,7 @@ footer drawer or a second library.
 ```text
  +----------------------------------------------------------------------------+
  | Go to…  Workspace ▾  Content ▾  Engine ▾  Package: Unsorted ▾     Game ▾   |
- | (▣ World  ≡ Tags  ⌘ Scripts  ▶ Cinematics) ascension │ warthog │ grunt  »  |
+ | (⌂ Home  ▣ World  ⌘ Scripts  ▶ Cinematics) ascension │ warthog │ grunt  »  |
  |  ‾‾‾‾‾‾‾ the workspace well           map name   documents: the front one lit |
  +--------------------------------------+-------------------------------------+
  | SCENARIO HOME                        | Outliner  Scenario tags  Environ »  |
@@ -150,14 +150,14 @@ One row, `theme::control_h` high, that never wraps. An accent line marks
 the active tab. Hover adds a neutral background.
 
 ```text
-zanzibar.scenario │ World   Tags   Scripts   Cinematics │ warthog │ hog_tire [All scenarios]  +3
+zanzibar.scenario │ Home   World   Scripts   Cinematics │ warthog │ hog_tire [All scenarios]  +3
                                                           ‾‾‾‾‾‾‾
 ```
 
 | Part | Looks | Does |
 |---|---|---|
 | Map name | bold scenario filename with a leading star for unsaved edits | identifies the open scenario when space permits |
-| **Workspace switch** | flat tabs with icons | World (while a map is open, pinned: no close), Tags, the map's Scripts and Cinematics, then the link pages open (VR, Engine, Films, Packages, Strings, Fonts). Their ids are `document-Map`, `home-tags`, `document-scripts`, `document-cinematics` and `page-<key>`; a link page closes with a middle-click or **Close page** |
+| **Workspace switch** | flat tabs with icons | Home stays pinned first (`page-home`). With a level open, World is pinned next (`document-Map`), followed by Scripts and Cinematics (`document-scripts`, `document-cinematics`). Other link pages (`page-<key>`) close with a middle-click or **Close page** |
 | Rules | inset `theme::RULE_STRONG` lines | separate the scenario name, workspaces and open documents |
 | **Documents** | flat tabs with hairlines between them, the active title in Medium | click to focus, middle-click to close, right-click for **Keep open** (a preview), **Close page**, **Close other saved documents**. The lit tab is the page the body draws ([frame.md](frame.md#pages-and-focus)) |
 | `+n` | a menu at the end | lists every open document, the front one marked, with where its edits land |
@@ -278,7 +278,7 @@ have no right column and no Game):
   `App::set_scope`, which is crate-private.
 - **Home** is the first tab of the strip. It is not a document and has no
   close button. In front, it shows the Project layout and leaves every
-  document open (`Action::ShowHome`, Cmd+1, View, `shell.front`). A click
+  document open (`Action::ShowHome`, Cmd+1, Go, `shell.front`). A click
   on a document tab leaves it, also for the document that was in front
   before. `App::home_front` says whether it is in front.
 - **The menu bar** is File, Edit, View and Help, with the **project

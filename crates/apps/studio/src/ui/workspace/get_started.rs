@@ -1,5 +1,5 @@
-//! Get Started: the page every ordinary launch opens on, and Home after it
-//! (docs/apps/studio/home.md, "Get Started"). A first-time user reaches a
+//! Home, the pinned first tab and the page every ordinary launch opens on
+//! (docs/apps/studio/home.md, "Home"). A first-time user reaches a
 //! level without knowing about tags, packages or scenarios:
 //!
 //! - An open in flight, with what it is waiting on, while it lasts.
@@ -400,11 +400,11 @@ fn welcome_hero(
         Some(l) => (
             format!("Pick up {}", l.title),
             "Or open another level from your discs, maps and packages.".to_owned(),
-            format!("Get Started \u{b7} {}", l.kind()),
+            format!("Home \u{b7} {}", l.kind()),
         ),
         None => {
             let (title, about) = install_words(app);
-            (title.to_owned(), about, "Get Started".to_owned())
+            (title.to_owned(), about, "Home".to_owned())
         }
     };
     let room = welcome::hero(

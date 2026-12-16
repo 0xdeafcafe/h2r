@@ -3,7 +3,7 @@
 //! and models as pictures, sounds as a waveform, the rest as their group
 //! glyph. A picture is drawn on a worker thread and kept
 //! (`app::tags_side::ThumbCache`); a card shows its glyph until it is
-//! ready. A click selects the tag, a double-click opens it. Get Started
+//! ready. A click selects the tag, a double-click opens it. Home
 //! draws the recent levels (`ui/workspace/get_started.rs`).
 //!
 //! The cache is `app::tags_side`; this file draws the gallery.

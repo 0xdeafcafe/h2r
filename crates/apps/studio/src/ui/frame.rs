@@ -647,7 +647,7 @@ impl Studio {
         }
     }
 
-    /// Get Started, the page the window opens on and falls back to
+    /// Home, the page the window opens on and falls back to
     /// (docs/apps/studio/home.md): a link page of the strip whose body is
     /// `first_start`. What it opens leaves it in the strip behind the page
     /// that came.
@@ -1775,10 +1775,10 @@ mod page_tests {
         assert_eq!(app.front_page(), Page::World);
         agrees(&app, "dock");
 
-        // Go > Get Started shows Home, and again leaves it there.
+        // Go > Home brings the tab forward and leaves it there.
         for _ in 0..2 {
             let home = crate::app::commands::catalogue::get("home");
-            let go = crate::app::commands::catalogue::action(&app, home).expect("Get Started runs");
+            let go = crate::app::commands::catalogue::action(&app, home).expect("Home runs");
             app.dispatch(go);
             h.capture(&mut app, 2).unwrap();
             assert_eq!(app.front_page(), Page::Link(crate::app::shell::LinkPage::Home));

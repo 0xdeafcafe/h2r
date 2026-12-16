@@ -78,7 +78,7 @@ fn the_drawer_opens_on_each_of_its_five_and_closes() {
         let g = set(&mut api, &mut app, json!({"drawer": id, "drawer_height": 240}));
         assert_eq!(g["drawer"], id);
         assert_eq!(panel(&g, id)["open"], true);
-        assert!(app.home_front(), "a drawer opens under Get Started");
+        assert!(app.home_front(), "a drawer opens under Home");
     }
     assert_eq!(code_of(api.call(&mut app, m::LAYOUT_SET, json!({"drawer": "imports"}))), code::INVALID_PARAMS, "Imports is a page");
     let g = set(&mut api, &mut app, json!({"drawer": null, "drawer_height": null}));
