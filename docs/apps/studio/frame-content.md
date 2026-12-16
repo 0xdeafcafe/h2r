@@ -15,51 +15,43 @@ Narrow windows keep the shortcut and shorten the status to **Game**.
 Long package names use up to 180 points. Hover for the full name.
 A violet selection fill distinguishes the active tool from hover. [Studio design standards](design-standards.md)
 
-Surfaces get lighter toward the content, and two regions differ by a
-surface step and a 1 pt line (`theme.rs`):
+The frame follows the [four surfaces](design-standards.md#colour) in
+`theme.rs`. The menu bar, global bar, document strip and footer use
+`CHROME`. The page uses `CANVAS`, with `PANE` for the columns, inspector
+and drawer and `RAISED` for controls.
 
-| Surface | Token | sRGB | Where |
-|---|---|---|---|
-| App background | `BG` | `#080A0E` | the swapchain clear, the empty dock, the gutter between panes |
-| Chrome | `CHROME` (`BAR_BG`) | `#10141A` | the menu bar, the global bar, the home strip, the drawer's tab row |
-| Sidebar, header | `SIDEBAR`, `HEADER` | `#161B23` | tag tree, outliner, inspectors, drawer body; a document's title band and lens bar |
-| Canvas | `CANVAS` (`WindowBg`) | `#1D232D` | a document's body, a page |
-| Card | `CARD`, `CARD_HEAD`, `CARD_LIGHT` | `#272F3B`, `#2D3643`, `#313B4A` | a raised section on the canvas, its 30 pt head band, its top light |
-| Well | `INPUT` (`WELL`), `WELL_HOVER` | `#0D1015`, `#11151B` | inputs, number fields, search, waveforms, hex, code, the terminal, a picture stage, the viewports' clear |
-| Overlay | `POPUP` (`OVERLAY`), `POPUP_HOVER` | `#2B3442`, `#364153` | popups, menus, combo lists, tooltips, toasts, the palette, dialogs |
-| Raised control | `RAISED` (`CONTROL`), hover, press | `#303A49`, `#3A4658`, `#283140` | secondary buttons, combos, field buttons |
-
-Lines are `LINE_SOFT` `#2A323F` (row and cell lines), `RULE` (`LINE`)
-`#384354` (pane edges, splitters at rest, section rules), `RULE_STRONG`
-(`LINE_STRONG`, `CONTROL_BORDER`) `#4D5B72` (card, control and well
-borders, the scrollbar grab) and `CONTROL_BORDER_HOVER` (`LINE_HOVER`)
-`#6F8099` (a border under the pointer, an overlay's border, a hot
-splitter). Text is `TEXT` `#E8EDF4`, `DIM` `#AAB4C3`, `FAINT` `#8E9BAE`
-(meta, AA on every surface but an overlay and a raised control, where meta
-is `DIM`) and `DISABLED` `#5E6979`. Colour with meaning is in
-[design-standards.md](design-standards.md#colour).
+| Detail | Treatment |
+|---|---|
+| Front pane, popup or dialog | `FRONT_PANE` mixes equal parts of `PANE` and `RAISED` |
+| Pane edge | 1 pt `LINE_STRONG` along the top and left, 1 pt `CHROME` along the bottom and right |
+| Between regions | A 1 pt hairline. Keep the splitter's hit area wider than its line |
+| Within a pane | `LINE_SOFT` for row and cell lines, `RULE` under a section title |
+| Controls | 1 pt `CONTROL_BORDER`, brightening to `CONTROL_BORDER_HOVER` |
+| Text | `TEXT` for values and `DIM` for labels. Use `DIM` for secondary text on front panes and controls and `FAINT` elsewhere |
+| Picture, hex, code and terminal backgrounds | `INPUT` (`WELL`) |
 
 | Size | Value |
 |---|---|
 | Type | Inter: micro Medium 11 (chips, badges, key caps; `fonts.micro`), caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, pane title SemiBold 15 (`Tags`, `Imports`, a dialog's title; `fonts.pane_title`), title SemiBold 18 (a page's or a document's, one per region), hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
 | Controls and rows | 26 high comfortable, 24 on Tag data, 22 compact (`theme::control_h`, `theme::row_h`). Row pitches are 30, 26 and 24 respectively. The global bar with its breadcrumbs 32 (`BAR`), document strip the height of one control, viewport strip and bench head rows 34 (`STRIP_H`), footer 36 (`DRAWER_ROW`), their ends padded 10 |
-| Radius | 2 pt for Tag data wells and their focus rings (`FORM_R`), 5 pt for other controls, tabs, wells and the focus ring (`CONTROL_R`), 4 checkboxes (`CHECK_R`), 3 slider grabs, 6 child wells and tooltips (`CHILD_R`, `TOOLTIP_R`), 8 cards, popups, menus, combo lists and dialogs (`CARD_R`, `POPUP_R`), 9 chips and badges (`BADGE_R`, a pill), 5 scrollbars; panes and full-width list rows stay square |
-| Cards | 12 apart (`CARD_GAP`), a 30 pt head band (26 compact, `CARD_HEAD_H`), body padding 12 × 10 (10 × 8 compact, `CARD_PAD`) |
-| Spacing, comfortable | item [6, 4], inner [6, 4], window [10, 8], indent 16, section gap 14, toolbar pad x 8, raised command pad x 10 |
+| Radius | Zero for panes, dialogs, popups and field wells. Buttons and tabs use 5 pt, checkboxes 4 pt, slider grabs 3 pt and badges 9 pt |
+| Heads | Pages, panels and dialogs share a 56 pt head and a 12 pt left inset |
+| Cards | 8 pt apart (`CARD_GAP`). A single rule separates the 30 pt head (26 compact) from the body. The body has 12 × 10 pt padding (10 × 8 compact) |
+| Spacing, comfortable | item [6, 4], inner [6, 4], window [12, 8], indent 16, section gap 8, toolbar pad x 8, raised command pad x 10 |
 | Spacing, Tag data | item [6, 2], section gap 8, section insets [8, 6]. Other spacing follows comfortable |
-| Spacing, compact | item [6, 2], inner [4, 2], window [8, 6], indent 14, section gap 8, toolbar pad x 6, raised command pad x 8 |
+| Spacing, compact | item [6, 2], inner [4, 2], window [12, 8], indent 14, section gap 8, toolbar pad x 6, raised command pad x 8 |
 | Other spacing | every popup, menu, combo list, context menu and tooltip [10, 8] (`POPUP_PADDING`), compact table cells [5, 2] |
 
-Two densities, chosen by the surface and never by a setting.
-`theme::density(ui, Density::Compact)` returns a guard that pushes the
-compact spacing and makes `control_h`, `row_h` and the primitives follow
-it. The field sheet (the Tag data, Bytes, Live and Changes lenses and the
-placement inspector), the Library's tag tree and results, tables and the
-Problems list are compact; bars, panels, popups, dialogs and settings are
-comfortable.
+The surface chooses the density. Tag data uses `Density::Form` for
+24 pt square lined wells on a 26 pt pitch. Lists, trees and tables use
+`Density::Compact`. Bars, panels and dialogs use comfortable controls.
 
-Every control keeps a 1 pt border that brightens under the pointer: the primitives paint theirs, and Dear ImGui's own frames, popups and bordered child windows draw theirs in `Border` (`RULE_STRONG`), as `theme::apply` sets; focus is a 2 pt accent ring inside the control ([control states](design-standards.md#control-states)). Native tabs have no face: a 2 pt accent bar marks the selected one. A disabled block is at 50 % (`DISABLED_ALPHA`). A bar that pushes its own padding gives it back to its popups and tooltips (`theme::popup_padding`), and `theme::float_shadows` shades every floating surface after the frame's last window: 10 rings of `SHADOW` `#030406`, the first at 30 %, each 1 pt wider and 0.5 up and 2 down.
+`theme::apply` sets the frame borders. Keyboard focus draws a 2 pt ring
+inside the control and the active tab has a 2 pt accent underline.
+`theme::popup_padding` restores the inset inside a flush bar.
+`theme::float_edges` finishes each popup's bevel after the last window
+closes.
 
 The terminal font is JetBrains Mono, which draws box drawing, blocks,
 arrows and geometric shapes, with the Symbols Nerd Font cut merged in for
@@ -184,7 +176,9 @@ beside draws the Tags tab's one state ([editor-tags.md](editor-tags.md),
 "Empty and first-run states"); with a tag open the list draws the same
 words from its top left. **Set up tag library** opens Home on Set up tag
 library (`App::frame.home_extract`); **Browse ascension's tags** opens
-Scenario tags, which needs no library. The **Map filter** is a row of chips, one per picked map
+Scenario tags, which needs no library.
+
+The **Map filter** is a row of chips, one per picked map
 (a click drops it), and a picker that adds one; with maps picked, **Only in**
 keeps the tags those maps hold and no other map does, and **Shared by** keeps
 the tags every picked map holds. Both read the Index's reach and are kept in
@@ -231,7 +225,9 @@ using `strings.list`. The page is a list and a detail, built from the
 data-view kit ([design-standards.md](design-standards.md#data-views)): choose
 a language, then click a row to see and edit its text in that language
 (`ui/text.rs`). The page's one title is **Strings**, in the kit's page
-header. From 720 pt wide the two sit side by side; narrower, the detail
+header.
+
+From 720 pt wide the two sit side by side. In a narrower window the detail
 goes under the list. Before a row is picked the list takes 65% of the
 width (up to 820 pt), after it 45% (up to 560 pt). A key too long for the
 Name column is cut before its last component (`theme::fit_key`:
@@ -509,7 +505,9 @@ Back and Forward only until the next hop.
 The edit strip reads `EDITED IN  package [x]  maps [..]  <summary>` and
 `N changes  a live, b needs reload`; the chip's `changed by` reads
 `pkg (maps)` (`frame::Edited`). A change made from the repository applies to
-every map that has the tag; one made from a level, to that level, marked with a leading dot. The Patches list (`ui/patches.rs`) lists the write
+every map that has the tag; one made from a level, to that level, marked with a leading dot.
+
+The Patches list (`ui/patches.rs`) lists the write
 target's patches with an on box, the op, the effect, the count over the
 maps, a maps picker that shows the counts of each scope before one is
 chosen, and Revert. It is the Patches drawer, the `changes` tab of a

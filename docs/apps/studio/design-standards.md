@@ -1,4 +1,13 @@
-| Column | The work area less 24 pt each side, at most 1400 pt, centred; 28 pt between blocks, growing to 52 pt on a tall page (`welcome::tallness`) | `HOME_MARGIN`, `HOME_MAX_W`, `HOME_GAP`, `HOME_GAP_TALL`, `HOME_TALL` |# Studio design standards
+# Studio design standards
+
+Status: Built. Pages and panels share a grid and a four-step surface palette.
+Code: `crates/apps/studio/src/theme.rs`, `crates/apps/studio/src/ui/tags/grid.rs`.
+Switch: none.
+
+| Guide | Covers |
+|---|---|
+| [Shared controls](design-tools.md) | Control sizes, toolbar layout and visual tools |
+| [Interaction](design-interaction.md) | Menus, control states and motion |
 
 ## References
 
@@ -25,104 +34,11 @@ Skeleton and Pose without moving the playhead.
 
 ## Shared components
 
-Choose a density for the panel with `theme::density`. The panel owns the
-inset, controls own their hit areas and groups own the gaps between
-items. All dimensions are in logical points.
-
-Use `controls::action_group` to wrap a row of commands. A standalone
-command uses `ButtonKind::draw`, or `draw_sized` for a fixed column.
-Both share the focus ring and disabled appearance. Every text field
-being typed in carries the same 2 pt accent ring inside its frame, drawn
-once a frame for whichever field has the keys (`theme::active_field_ring`),
-so focus stays visible between caret blinks and moves no text.
-
-The primary action
-has a filled face. Destructive commands use an explicit verb in red.
-Use `controls::action_off` for a disabled command with a reason.
-
-| Component | Use | Examples |
-|---|---|---|
-| `theme::inset_pane` | A column of controls with one inset on all sides | Motion skeleton, pose and tracks, History, command preview |
-| `theme::panel_pane` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Jobs, Review, Playlists |
-| `theme::fixed_pane` | A flush canvas or a scrolling region inside a padded column | Motion viewport, skeleton rows |
-| `controls::dialog` | A picker or confirmation with a pinned title and a scrolling body | sky presets, restore changes |
-| `controls::auto_dialog` | A form that sizes to its contents and manages its own edits and close logic. It stays centred for its first four frames while its size settles, then holds still so a drag keeps. A content-sized form uses it, not a fixed `dialog` size. A form that can outgrow a short window scrolls its body and keeps its footer and blocking reason in view | Edit target, new map, field pickers, lightmaps |
-| `controls::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt. A data view uses `section_column` ([Data views](#data-views)) | Exposure, Play setup |
-| `controls::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
-| `controls::list_row` and `ListRow` | Give a choice one full-width hit area, its label `row_inset` (the control inset, 8 or 6) in from the fill on every state and on the row's centre line. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
-| `controls::option_row` | Size a menu or combo option from its text. Keep the full ID and the list row pitch at either density | Rules, Play, models, voices and VR |
-| `controls::list_heading_space` | Reserve one row in a scrolling list for a heading with custom paint | Cmd+K sections |
-| `controls::card`, `card_filling` and `card_filling_above` | Hold one group of controls that belong together on a panel ([Cards](#cards)) | Pose |
-| `controls::dock::column`, `rail` and `corner` | Dock a column on the sidebar surface with its inner hairline, fold it to a 28 pt rail of icons, pin a bar in a corner of a stage ([Docked columns and stage corners](#docked-columns-and-stage-corners)) | Pose |
-| `controls::scrub_bar` and `transport` | Scrub through frames or a sound in a 28 pt well; Play, Loop, the readout and the speed before it ([Scrub bar](#scrub-bar)) | Animation, Pose |
-| `controls::thumb_row` | A two-line row with a 36 pt picture, a meta line, chips and a trailing command ([Thumb row](#thumb-row)) | the components page |
-| `theme::group_header` and `controls::section_tabs` | Separate a group of controls or switch inspector pages | Pose channels, Environment |
-
-`theme::Space` supplies the sizes. Read them through `theme::space()` at
-draw time. For a list with thumbnails, give the row, height limit and
-clipper the same pitch. Leave the thumbnail column in place while images
-load.
-
-| Dimension | Comfortable | Form (Tag data) | Compact |
-|---|---:|---:|---:|
-| Pane inset, horizontal × vertical | 10 × 8 | 10 × 8 | 8 × 6 |
-| Control height | 26 | 24 | 22 |
-| Row pitch with vertical gap | 30 | 26 | 24 |
-| Horizontal × vertical gap | 6 × 4 | 6 × 2 | 6 × 2 |
-| Section gap | 14 | 8 | 8 |
-| Horizontal inset for a secondary button | 10 | 10 | 8 |
-
-Give each control area one inset. A pane supplies it even when the host
-strip has zero padding. Draw the first heading or button directly at the
-content origin. Use a flush pane for a nested list that shares those edges.
-
-Picker dialogs open centred in the work area with 16 pt clear on each
-side. The 40 pt header holds the 15 pt semibold title and a close button.
-Its left edge lines up with the body, which has 16 × 14 pt padding and
-uses comfortable controls. A 1 pt border follows the 8 pt corners.
-
-The body scrolls under the header on small screens. Escape and the close
-button dismiss the dialog without applying a choice.
-
-Use `controls::dialog_width` to fit inputs and lists before a form's first
-layout. Give the field picker and its list clipper the same row pitch.
-When a picker opens inside a form, Escape dismisses just the picker.
-
-Unsaved changes and the edit target require an explicit answer. Both
-keep Cancel and Escape and omit the title bar close button.
-
-Every unsaved-changes prompt (a tool's own, the pending-edits list, Skulls and
-Campaigns' New and Open) puts its buttons in one order: Cancel, Discard,
-then the save. Enter alone runs the save, outside a text field, and the
-save button carries the focus ring so the key's target shows
-(`controls::enter_pressed`, `theme::enter_ring`). Over one row the list's
-save names the action ("Save and close").
-
-While a new map builds, the dialog disables Cancel and stays open until the job ends.
-Closing the lightmap queue leaves its jobs running.
-
-`ui/controls/actions.rs`, `form.rs`, `list.rs`, `pane.rs` and `page.rs` test
-wrapping, label widths, pane edges, row pitch and the data-view layouts. Use `shell.capture` at 1024 × 700 and
-at a wider size to check the whole editor, including its layout findings.
+[Shared components](design-tools.md#shared-components).
 
 ### Inspect the native kit
 
-The headless [Studio API](agent-api/agent-api.md) renders the real widgets
-with sample values in `ui/controls/catalogue.rs`. Capture both densities
-when changing shared controls. The catalogue exercises selection, list
-rows, switches, form columns, wrapping commands, disabled actions,
-status colours and the data-view kit at 260, 440 and 900 pt, with what it
-replaces, without starting a game or changing a document. The kit runs
-below the first fold, so capture it tall.
-
-```sh
-h2 studio shell.capture '{"components":"comfortable","size":[1000,2400]}'
-h2 studio shell.capture '{"components":"compact","size":[1000,2400]}'
-```
-
-Check the same controls in a working editor. The catalogue tests the
-shared styles. The enclosing editor owns its available width, overflow
-and what happens after a command.
+[Inspect the native kit](design-tools.md#inspect-the-native-kit).
 
 ## Data views
 
@@ -194,7 +110,7 @@ The tag form uses one grid across all sections
 | Help | The last 16 pt of the label hold `?` on hover or selection. Hover gives the description, storage, range, path, offset, length, Disc and Saved values and preview use. Click to pin |
 | Control | Starts 12 pt after the column. A number takes 96 pt, a name, colour or short run up to 280, a reference, curve or data up to 560. Below 480 pt, controls start under their labels and labels wrap |
 | Choice | Fit the longest named option and the current value, including 32 pt for the left inset and faint chevron. Stop at the column edge or 280 pt, whichever comes first |
-| Well | Nearly square corners with a 2 pt radius. A 1 pt border in the panel's `LINE` surrounds its own `CANVAS` fill. The border becomes `LINE_STRONG` on hover, selection or editing |
+| Well | Square corners, a `RAISED` face and a 1 pt `LINE_STRONG` border. The border becomes `LINE_HOVER` on hover, selection or editing |
 | Value | Set values use `TEXT`. Zero, defaults and empty values use `DIM`. Numbers align right in 12 pt Mono with the unit in `FAINT` inside the right edge. Other values use Regular 13 |
 | Note | Live and comparison notes use spare space before the actions. Refused input and reversed ranges appear below the control |
 | Actions | Two fixed 24 pt slots at the right. Only changed editable rows show reset. Every row shows `⋯` in `FAINT`, rising to `TEXT` on hover or selection. A right-click on the label also opens the menu |
@@ -254,7 +170,7 @@ with up to 800 pt for the form on the left.
 | Status bar | 24 | `STATUS_H` |
 | A grip between panes | a 1 pt line, a 7 pt target | `GRIP`, `GRIP_HIT` |
 | Form gaps | 8 in a row, 2 between rows, 8 between sections | `GAP`, `ROW_GAP`, `SECTION_GAP` |
-| Aside gaps | 4 between rows, 12 above the rail icons | `ASIDE_ROW_GAP`, `ASIDE_SECTION_GAP` |
+| Aside gaps | 4 between rows, 8 above the rail icons | `ASIDE_ROW_GAP`, `ASIDE_SECTION_GAP` |
 | Aside, folded | 320 (400 wide) plus spare room, rail 28 | `ASIDE`, `RAIL_W` |
 
 | Band | Rule |
@@ -339,61 +255,52 @@ visible.
 
 ## Cards
 
-A card (`ui/controls/card.rs`) is one group of controls that belong
-together, raised on its panel, so a panel's groups never run together on
-one fill.
-
-```text
-┌──────────────────────────────────────────┐
-│ ▾ Title  12                  [Act] [Act] │  head band, CARD_HEAD
-├──────────────────────────────────────────┤  RULE
-│  body, CARD_PAD in                       │  CARD
-└──────────────────────────────────────────┘  1 pt LINE_STRONG, radius 8, drop edge
-```
+A card (`ui/controls/card.rs`) groups controls on the pane's own face.
+A single rule separates its title from the body. Keep the corners square
+and leave the title band untinted.
 
 | Part | Rule |
 |---|---|
-| Head band | `CARD_HEAD_H` (30, 26 compact). The title in SemiBold 13, cut with … to the room; a faint count after it (`CardHead::count`); ghost commands anchored right (`CardHead::acts`, the drawer's `Act`), the index of the one pressed returned |
-| Fold | `CardHead::fold`: a chevron before the title, and the band left of the commands is one hit area. Folded, the card is its band alone |
-| Body | A window of its own inside `CARD_PAD` (12 × 10, 10 × 8 compact), as tall as what it holds; `card_filling` takes the pane's height left, for a body ending in a list that scrolls, and `card_filling_above` the height left but what the cards under it take (Pose's Skeleton above its Face card). On the frame a card as tall as its body first appears, its band and frame are not drawn as its body is laid out and measured, so it never shows as an empty box and its content is never held back a frame |
-| Between | `card_gap()` (12). The first card in a pane stands at its top |
+| Head | `CARD_HEAD_H` is 30 pt, or 26 pt in compact views. Put the count after the title and anchor ghost commands at the right |
+| Fold | With `CardHead::fold`, the title and chevron share a hit area up to the commands. Folding leaves the head visible |
+| Body | `CARD_PAD` gives 12 × 10 pt, or 10 × 8 pt in compact views. Use `card_filling` for a scrolling list or `card_filling_above` to reserve space for the next group |
+| Between | `card_gap()` leaves 8 pt between groups. The first starts at the top of the pane |
 
 ## Docked columns and stage corners
 
-A page with a stage between side panels docks them (`ui/controls/dock.rs`).
+Dock the columns beside the stage with `ui/controls/dock.rs`. Use the
+[panel colours](#colour) and a 1 pt hairline at each join. Each pane
+has a square 1 pt bevel with light top and left edges and dark bottom
+and right edges.
 
 | Part | Rule |
 |---|---|
-| Column | `dock::column`: the `SIDEBAR` surface, its body `EDGE` (12) in and scrolling on its own, a 1 pt `LINE` down the edge that faces the stage. While its body is taller than the column, the foot keeps a 28 pt gutter of its own under the body (a hairline across its top), with a down chevron while more is below, so the cue covers no control. The gutter stays while the body overflows, so the body's height holds from frame to frame |
-| Rail | `dock::rail`: the column folded to 28 pt, its parts as `icon_tool`s one under another, the one shown selected |
-| Corner bar | `dock::corner`: controls pinned 8 pt in from a corner of the stage on the overlay surface with a 1 pt `LINE_STRONG` edge, growing away from the corner as they change; its rectangle comes back so the stage keeps clicks on it off the picture |
+| Column | `dock::column` puts its content 12 pt in. Align the 56 pt head with its neighbours. When the body scrolls, reserve a 28 pt gutter below it and show a down chevron while more remains below |
+| Rail | `dock::rail` folds the column to 28 pt. Stack the tools and mark the active one |
+| Corner bar | `dock::corner` places controls on the lighter front face 8 pt from the stage corner. Grow away from the corner and keep clicks inside its rectangle off the picture |
 
 ## Scrub bar
 
-`controls::scrub_bar` (`ui/controls/scrub.rs`) is a `WELL` 28 pt tall:
-frame ticks (every fifth taller, thinned under 4 pt apart) or a waveform
-(brighter where played) inside, a range in `SELECT_HOVER`, marks as 1 pt
-`ACCENT` lines, and the playhead a 1 pt `TEXT` line with a 9 pt grab.
-`controls::transport` puts Play, the Loop switch, the readout and the
-speed menu before it on one line, and says which was used
-(`TransportHit`).
+[Scrub bar](design-tools.md#scrub-bar).
 
 ## Thumb row
 
-`controls::thumb_row` (`ui/controls/list.rs`) is a 44 pt list row: an
-optional 36 pt picture (a texture, or a glyph on the well), the title,
-a dim meta line with chips after it, and an optional trailing icon
-button. Both lines are cut with … to the row.
+[Thumb row](design-tools.md#thumb-row).
 
 ## Page head
 
-[Home](#home) opens with its own masthead. The other full-width link
+[Home](design-interaction.md#home) opens with its own masthead. The other full-width link
 pages (Session, Rendering, Objects, Devices, Games, Imports, Pose,
 Extract and the tool pages) share the standard `controls::page_head`
 (`ui/controls/page_head.rs`).
 
+The page, sidebar, inspector, outline and
+drawer use the same 56 pt head and 12 pt left inset. Centre their first
+row 28 pt below the top edge. A document with wrapped commands adds a
+row below the first.
+
 ```text
-┌ band: control height + 2 × 8 pt ──────────────────────────────────────┐
+┌ 56 pt ────────────────────────────────────────────────────────────────┐
 │ ◆ Title  subtitle                    [Filter|ing]  [Search]  [Action] │ ← centre line
 └───────────────────────────────────────────────────────────────────────┘
 ───────────────────────────────────────────────────────────────────────── rule
@@ -402,7 +309,7 @@ Extract and the tool pages) share the standard `controls::page_head`
 
 | Part | Where |
 |---|---|
-| Band | fixed height (`band_h`), one control and 8 pt above and below |
+| Band | `band_h()` takes `grid::HEAD_H` from `ui/tags/grid.rs` at every density |
 | Glyph, title | the title face, their line box centred on the band's centre line |
 | Subtitle | dim, on the title's baseline; static words only (the character, the map, the device picked) |
 | Filter, search, commands | at control height, centred on the line, from the right edge (`Band::filter`, `Band::search`, `Band::acts`) |
@@ -422,11 +329,14 @@ same height on each page.
 
 ## Drawer panels
 
-The five drawer panels (Console, Problems, Jobs, Game sync, Review)
-share one shape, built from `ui/controls/drawer.rs`. The Imports page and
-the Outliner's tree use the same head and rows ([frame.md](frame.md#the-outliner)). A panel
-draws a head, then a body of rows under section heads, or its one empty
-state.
+Console, Problems, Jobs, Game sync and Review use `ui/controls/drawer.rs`.
+A hairline separates the drawer from the page above it and from the footer
+below. Each pane has the [square bevel](#colour) and the pane in front
+has a lighter face.
+
+Start each title 12 pt in and centre it in a 56 pt head. Align the rules
+under neighbouring heads and leave 8 pt before the body. The Imports
+page and [Outliner](frame.md#the-outliner) share these rows.
 
 ```text
 ⚠ Problems (3)  3 errors          [All 4|Checks 1|UI 3|HUD 0]          Notes ◯  [↻ Check]
@@ -467,69 +377,27 @@ and the accent underline; its count is the head's pill. Code:
 
 ## Toolbar controls
 
-| Element | Treatment |
-|---|---|
-| Frame | Solid fills. Panes and full-width rows are square; controls round at 5, cards and popups at 8. Bars `#10141A`, sidebars `#161B23`, the canvas `#1D232D`, cards `#272F3B`, wells `#0D1015`, popups `#2B3442`, raised buttons `#303A49`, internal rules `#384354` ([surfaces](frame-content.md#surfaces-and-controls)) |
-| Text | Values `#E8EDF4`, ordinary labels `#AAB4C3`, units and counts `#8E9BAE`, which keeps 4.5:1 on every surface but popups and raised buttons, where they are `#AAB4C3`. Give the primary verb Medium weight |
-| Interaction | Bare commands at rest. Hover and press are the surface's (`#262E3A`, `#212833` on the canvas). A persistent tool or view uses `#2E2D55`, then `#38366A` on hover and `#272649` while pressed. See [Control states](#control-states) |
-| Accent | `#9B8AFF` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the selected footer icon |
-| Documents | The active document uses Medium type and an accent underline. Hover adds neutral fill. Keep the type glyph and show **All scenarios** in amber for shared edits. The tag header carries the destination. **+n** lists tabs that do not fit |
-| Scenario tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics. A tool is the scenario's own; a tag type never gets a tool (its tags open in the one editor). Use a quiet 32 point glyph that takes its type colour on hover or selection with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
-| Pages | **Home** stays pinned first, followed by **World**, **Scripts** and **Cinematics** while a level is open, with the link pages open (VR, Session, Rendering, Objects, Devices, Captures, Packages, Strings, Fonts). Collapse inactive words to icons before cutting the active document name. Each destination has its own silhouette, the same in the strip, the menu that opens it, the page's header and its empty states (`theme::type_glyph::address`, `fonts_page`, `strings_page`, `tags_home`, `app::commands::catalogue`, `controls::view_state_marked`): a clapperboard for Cinematics, a play triangle for Playtest. An icon alone keeps its word as its tooltip and its control's hidden name |
-| Navigation | Selected lenses, drawer tabs and inspector section tabs (`controls::section_tabs`) use the same 2 pt accent underline and Medium label as documents, the underline whole above the hairline. The Scenario home has one rail of tools; no tab row stands in its panel. A menu ends in a stroked ▾, a picker in … |
-| Chat | One conversation, the Console's **Chat** tab: a Rush session on the user's own account ([studio-chat.md](studio-chat.md)). No second chat panel, model picker or key field; a missing sign-in is one card whose buttons run Rush's sign-in |
-| Settings | A checkbox shows a tick. A switch moves its thumb; its label sits 5 pt after the track and the switch keeps 8 pt clear after the label, so a label never reads as the next control's (`controls::switch`). In a toolbar a setting is a toggle button with its word inside, lit while on (`controls::toggle_button`), not a switch between two words. Disabled controls retain their place and expose the reason when available |
-| Viewport | Title on the left. Camera, View and More are rich menus ([Menus](#menus)): Camera groups framing, fly speed and mode; View the shading, presets, settings and every layer; More the tools that did not fit, by group. Add placement is a tile menu |
+[Toolbar controls](design-tools.md#toolbar-controls).
 
 ## Picture framing
 
-A fixed-size picture (the UI Screens and HUD previews, 640 by 480) is framed the same way in every editor (`ui::controls::framing`):
-
-| Part | Rule |
-|---|---|
-| **Fit \| 100%** | Fit shows the whole picture, aspect kept, as large as the room under the toolbar allows. 100% draws a picture pixel to a point. Editors open in Fit |
-| **Zoom** bar | Beside the segments. Its number is the scale shown (`75%`); a drag sets a pixel scale from 25% to 300% |
-| Placement | Centred on each axis where the picture is smaller than its room. Larger, it scrolls in a pane of its own under the toolbar, which stays in view |
-| Toolbar | Wraps before a control that would cross the pane's edge (`action_group`); no control is cut |
+[Picture framing](design-tools.md#picture-framing).
 
 ## Type glyphs
 
-Use the same glyph in the tag tree, path, inspector header and document tabs. Paint the glyph alone. Each common type has a distinct silhouette, and the type name or FourCC remains available when hues are hard to distinguish.
-
-Placement glyphs use their marker family’s colour from `crates/formats/game-markers/src/look.rs`.
-
-| Kind | Glyph shape | sRGB |
-|---|---|---|
-| Biped, character | People | `#D55E00` |
-| Scenario, structure BSP | Folded map | `#009E73` |
-| Model, render model | Package | `#56B4E9` |
-| Weapon | Crossed swords | `#E69F00` |
-| Vehicle | Car | `#0072B2` |
-| Scenery | Mountain | `#DBDBDB` |
-| Sky, fog, weather | Stars | `#56B4E9` |
-| Shader | Stacked layers | `#009E73` |
-| Bitmap | Picture | `#F0E442` |
-| Sound, sound scenery, dialogue | Speaker | `#CC79A7` |
-| Crate | Box | `#DBDBDB` |
-| Equipment / item collection / projectile | Shield / tray / crosshair | `#E69F00` |
-| Device, machine, control | Cog | `#009E73` |
-| Collision, physics | Focus brackets | `#CC79A7` |
-| Animation | Four arrows | `#E69F00` |
-| Cinematics | Play | `#56B4E9` |
-| Game types (the bar's menu, Home) | Flag | `#E69F00` |
-| Light, lightmap | Eye | `#F0E442` |
-| Effect / decal | Bolt / palette | `#D55E00` / `#CC79A7` |
-| HUD, UI, globals | Sliders | `#56B4E9` |
-| Strings / unclassified tag | Scroll / file | `#DBDBDB` / `#B8B8B8` |
-| Player start / objective flag | People / flag | `#56B4E9` |
-| Netgame equipment / starting equipment | Bolt / knife | `#E69F00` |
+[Type glyphs](design-tools.md#type-glyphs).
 
 ## Inspector
+
+Use the pane face beside the page canvas, with a 1 pt hairline between
+them. The inspector and outline share the [page head](#page-head)
+measurements of 56 pt high and 12 pt in. Give the front pane the lighter
+face and keep the bevel neutral.
 
 | Row | Layout |
 |---|---|
 | Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, keep the hierarchy visible: the level is a card of a thumbnail, its name, one summary line and two lines of description, with the map's facts under Level details ([editor-scenario.md](editor-scenario.md#the-level-card)). The footer holds Console, Problems, Jobs, Game sync and Review |
-| Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close. The tree is one scroll region: a block's table does not scroll on its own. A selection made elsewhere opens its block and scrolls into view once. Properties scroll in their own pane under a pinned heading |
+| Hierarchy | Align Name, Type and Team in the expanded tree. Give each kind a glyph and count, and each unnamed placement a dim type or palette name with its index. Scroll the tree as one list and reveal a selection made elsewhere once. Keep Properties in a separate scrolling pane below it |
 | Identity | The title and its detail line (kind, block and index: `Netgame flags #0`) wrap; the tools move under a title too long to share their row. Other surfaces name a placement with the same title (`app::props::title`) |
 | Scenario tags | One scroll region of drawer kit rows: no list inside it scrolls on its own. With nothing narrowing it, lead with **Recent**, **Edited** and **This level**, then fold every other type under **All types**. A group header carries its chevron, type glyph, name, faint count and total size; its rows are in by one glyph column, names bright, sizes faint in the total's column, one mark in its tone. Keep filter chips on one line with a searchable **+N** picker. A picked tag is edited under the list, beside the World, never on another page. Narrow columns keep scope on the hover card so the name stays readable |
 | Scalar | Align label, unit and value across rows. The label carries the schema help as its tooltip; the unit (**wu**, **deg**) shows once, faint, at the label column's end. A dim label is the map's value; an edited one is bright with an accent square that puts the map's value back. A selection that differs reads **Mixed**. See [Properties](editor-scenario.md#properties) |
@@ -543,427 +411,82 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 
 ## Visual tools
 
-Every tool and editor page is built from the controls below
-(`ui/controls/visual.rs`, re-exported from `ui::controls`; the painting in
-`theme.rs` and `theme/tool_glyph.rs`).
+[Visual tools](design-tools.md#visual-tools).
 
 ### Rule 1: no number boxes
 
-| Rule | Meaning |
-|---|---|
-| 1. A value is set by direct manipulation | Drag the thing itself in the viewport (a face to extrude it, an edge to bevel it, the sun on its ball), or a visual control (a bar's fill, a dial, a swatch, the sky bar), or pick a preset tile |
-| No number input box | No `input_float`, `input_int` or labelled slider as a page's control |
-| No `label: 0.500` readout | A number is a hint: faint, under the pointer or while dragging |
-| Typing is secondary | A double-click on the control types an exact value in place. There is no separate field for it |
-| No row for a value that is not there | A control with no value is not drawn. A section with none shows one quiet line, or waits |
-| A colour is one swatch | A red, green and blue triple is never three rows |
-
-**Tag data** keeps number boxes for direct editing. Its
-[Sheet rows](#the-sheet-row) share one grid across sections.
-Three or more empty lists fold behind **Show empty (n)**.
-See [The form](editor-tags.md#the-form) for element controls.
+[Rule 1: no number boxes](design-tools.md#rule-1-no-number-boxes).
 
 ### The controls
 
-| Value or choice | Control | `ui::controls` |
-|---|---|---|
-| A command | Icon in a grouped toolbar; its name and key are its tooltip: `Extrude (E)` | `icon_toolbar`, `icon_tool`, `ToolItem` |
-| A mode (vertex, edge, face) | Icons in one well, the current one raised | `icon_modes`, `icon_segmented` |
-| A page's sections | Icon tabs; each shows its name when the row has room for all of them, else the current one only (the others carry theirs as a tooltip), with the accent underline | `icon_tabs` |
-| A boolean | Icon toggle, or a switch where it needs its words | `icon_toggle`, `switch` |
-| A small enum | Text segments, or tiles where the choice has a look. Segments that do not fit their width become one labelled menu (**Speed: 24 min ▾**) | `theme::segmented`, `controls::choice`, `thumbnail_grid` |
-| A length, strength or ratio | A bar: the fill is the value, the short label sits inside, the number in the text colour in its own well at the right, which the fill never runs under. A native slider carries no text on its thumb either: `theme::slider_f32` puts its value in the same well | `value_bar`, `count_bar` |
-| An angle | A dial: a compass for a heading, a knob over 270 degrees otherwise | `dial` |
-| A direction | A ball seen from above: zenith in the middle, horizon on the rim | `direction_ball` |
-| A range | One bar, two handles | `range_bar` |
-| A curve | A mini graph; dragging along it scrubs | `mini_curve` |
-| A colour | A swatch that opens its picker | `swatch` |
-| A time of day | The day's sky as a bar with the sun on its arc | `sky_bar` |
-| A choice that changes the look | Tiles that show it (sky, time, clouds, falloff) | `thumbnail_grid`, `sky_thumb` |
-| The last operation's options | A card by the viewport, shown only while there is one | `last_op`, `last_op_head` |
-| One of many like things (a BSP's clusters) | A grid of cells: its short name over a 4 pt bar of its size against the biggest, a caption over the grid naming what the bars measure, the cells spread evenly over their rows so none is stranded alone. Click goes there, hover shows it in the World | `size_cell`, `size_share` |
-| A kind or state | A filled badge: glyph and one word, for a selection or an exceptional state | `mark_badge` |
-| A passive count or fact (`39 built-in`) | An outlined badge in the dim ink, no fill, so it never outweighs a control beside it; a row of them wraps each whole | `count_badge` |
-| A type or source in a header | An outlined caption chip, as the write chip is outlined. On a line of controls it centres on their text line | `theme::badge` |
-
-```
- icon_modes   icon_toolbar (groups, hairline between)      mark_badge
- [• | / | ▣]  (↥)(◰)(◣)(┃)(▦) │ (→←)(⊙)(▨)(⧉) │ (🗑)(⌫)     [👁 Visual]
-
- value_bar               dial        direction_ball   sky_bar
- [Width ▓▓▓▓▓░░░░ 0.25]   ( ◜◝ )       (  ·☀  )        [night ╱ dawn ☀ noon ╲ dusk night]
-        ^ number only      Sharp        drag the         drag the sun along the day
-          on hover/drag                 light round
-```
-
-| Property | Value |
-|---|---|
-| Icon | 16 pt in a `control_h` square. Lucide where the cut has the shape; a drawn `ToolGlyph` where it has not (mesh, sky, weather). One glyph, one meaning |
-| Bar | `control_h` high, 120 to 220 wide, never the pane's width. Label 6 pt in from the left; the number right, faint, only on hover or drag |
-| Fill | `#3E3E3E`, `#4A4A4A` under the pointer, the accent at 42 % while dragged, with a 2 pt handle at the value |
-| Dial | 40 pt face, caption under it, the number in its middle on hover or drag |
-| Density | Labels one or two words. Sections are icon tabs, not a scrolling form. Options show after or while a tool is used, never before |
-| Tooltip | One line, 90 characters at most: the name, then the key in brackets |
+[The controls](design-tools.md#the-controls).
 
 ### Custom editors
 
-A custom editor (mesh tools, Environment, sound, music, lipsync,
-cinematics, fonts, effects, encounters, model setup, main menu, HUD) is
-designed for its subject. A lane's report carries the page's ASCII mockup
-and the page matches it.
-
-| Bar | Meaning |
-|---|---|
-| The subject is the centre | Geometry, a sky, a waveform, a face, a timeline, a glyph, an effect graph takes the middle of the page and is edited directly |
-| Controls sit round it | Compact, grouped and iconic: a rail or strip of tools, the options in a card by the subject |
-| A deliberate layout | One mockup a page, kept in the page's doc. No form that scrolls |
-| Polish | Hover and press states on everything, even spacing and alignment, visible feedback while dragging |
-| An empty state | With nothing to edit the page shows what to do, and the one action that starts it |
-| Number boxes | None. Only the raw Tag data page has them |
+[Custom editors](design-tools.md#custom-editors).
 
 ### Geometry kinds
 
-Wherever geometry is hovered, selected or edited it shows which kind it
-is (`app/geometry_kind.rs`, colours in `theme::geo`): on the selection's
-outline, the viewport's hover label, the badge on the selection chip and
-in the mode toolbar, and the agent API's `geometry` field.
-
-| Kind | `geometry` | Badge | Glyph | Outline |
-|---|---|---|---|---|
-| Visual: what is drawn | `render` | **Visual** | Eye | `#FF991A` |
-| Collision: what is touched | `collision` | **Collision** | Focus brackets | `#CC79A7` |
-| Visual whose edit also rebuilds collision | `both` | **Visual + collision** | Layers | `#FF991A` with a `#CC79A7` line round it |
-
-The last-operation card says **Also rebuilds collision** when the edit
-touches both. The collision view (visual alone, collision over it,
-collision alone) is an icon switch beside the badge
-([bsp-editing.md](bsp-editing.md#visual-or-collision)).
+[Geometry kinds](design-tools.md#geometry-kinds).
 
 ## Editor words
 
-Studio is a map editor. The engine it runs for the World is **the live
-view**, never a game, a test or a launch it was not asked for. Code:
-`play::preparing`, `Play::link_view`, `PlayUi::preview_header`,
-`PlayUi::world_note`, `App::panel_state` (`Panel::Game`).
-
-| Moment | What Studio shows |
-|---|---|
-| A level opening, the live view starting | The footer's activity element shows `Opening <level> · <stage>` with a bar that fills by the stages read, and **Cancel**, after 750 ms of reading ([activity.md](activity.md)). The work area stays clear. Once the read finishes the World shows `Preparing the live view of <level>…` until the first frame ([loading.md](loading.md), "The World while a level loads"). The bar's link and the Game panel keep the same quiet line. No loading screen, percentage number or engine map name (`mainmenu`) |
-| Play booting | The same quiet line; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
-| It failed | A centred explanation with **Restart** in the empty World; the bar's link reads `Live view couldn't start` with why. With no `h2` binary found (`launch::NO_H2`) the one action is **Locate h2…** instead of **Restart** |
-| A Halo 1 map read from its disc | A card names the map, read only, and the way to a live view: **Open imported level**, **Import Halo 1** or **Show Imports** ([frame-world.md](frame-world.md#a-halo-1-map-read-from-its-source)); never **Enable Live World**, which cannot start on it |
-| Someone else's engine | Found but not paired, and said so: `Engine found · unpaired`, `Engine on <map> · unpaired`, `N engines found · unpaired` |
-| The live view on another level | `Live view of <map>` with **Open in ick** |
-| Off | The session menu reads `No live view`. The empty canvas offers **Enable Live World** when automatic startup is off |
-| An engine build that lacks calls | One quiet line under the session menu's rows (`play::notes::missing_line`), e.g. `This engine build can't take live edits: moves, deletes and respawns stay in Studio until you rebuild it`. The features it lacks are named in plain words in its tooltip; method names live only in the agent API (`link.unavailable`) |
-| The engine did not answer | One line, `The engine didn't answer`, with **Retry**. Repeated timeouts stay one line; no method name, code or duration |
-| Rows and lines | A row whose reason is a missing capability is hidden, not greyed; a greyed row keeps a short plain reason. The menu's lines are one per kind, the newest wins (`play::notes::Notes`) |
-| Engine detail | Socket paths, the command line, the engine's log path, its exit code and "linked to the engine at …" go to the Log (`App::log_debug`), not the status line, a pill or a chip |
-
-| The word | Say | Keep **map** for |
-|---|---|---|
-| What is open in the editor | **World** for the workspace and **Scenario** for the content being edited, as in **Scenario tags** and **New scenario tag…** | The `.map` cache file, a map source, the Maps page and the selected level |
-
-The agent API keeps its method and param names (`map.*`, `map`, `maps`).
-
-The verbs the owner chose keep their names: **Walk here**, **Launch**,
-**Stop** and **Stop preview** are the owner's own starts.
+[Editor words](design-interaction.md#editor-words).
 
 ## Geometry
 
-| Element | Logical points |
-|---|---|
-| Type | Inter 13, captions 12. Bundled Lucide outlines for type glyphs and commands |
-| Controls | 26 high, 8 horizontal padding. Tag data controls 24 high. Compact data controls 22 high, 6 horizontal padding |
-| Rows | Global bar 32 high, 10 at each end. Viewport rail 34 high, 8 at each end |
-| Spacing | 6 between ordinary controls, 2 between segments. Group divider 1 × 16 with 6 on each side |
-| Focus | A 1 pt inset accent outline follows the control’s radius |
-| Baseline | Plain text beside a control sits on the control's text line: a painted control up to 28 pt high gives its line the baseline a framed widget gives (`theme::press_box`), and a row that starts with plain text calls `align_text_to_frame_padding`. A link beside a heading is centred on the heading's line |
-| Radius | Tag data wells and their focus rings use 2 pt. For the other controls, see [Surfaces and controls](frame-content.md#surfaces-and-controls) |
-| Floating surfaces | Popups, menus, context menus, combo lists and tooltips: padding 10 × 8 in every window, a 1 pt border and a 6 pt soft shadow below |
+[Geometry](design-interaction.md#geometry).
 
 ## Menus
 
-Every menu draws one row, `theme::menu_row`: the bar dropdowns and
-viewport popovers as rich menus (`ui/controls.rs` `rich_menu`,
-`rich_rows`, `rich_row`), and every other menu item, a right-click menu's
-or a ⋯ menu's, as a `theme::MenuEntry` (or `theme::menu_item`). A row is
-44 pt tall (30 without an explainer) and reads left to right:
-
-```text
-+--------------------------------------------------------------+
-| GROUP LABEL                                                  |
-| [icon]  Title                                   Cmd+D  [✓]   |
-|         One line saying what it does                         |
-| [icon]  Setting                                     (o  )    |
-|         What it changes                                      |
-| [icon]  Option                                  Value ▾      |
-+--------------------------------------------------------------+
-```
-
-| Part | Rule |
-|---|---|
-| Icon | 16 pt in a 28 pt column, dim at rest; a type glyph keeps its type's ink |
-| Title and explainer | the title in text ink, one caption line under it in dim ink. A row that cannot be used fades its icon and title and says why in place of its explainer, in unfaded `#A0A0A0`. A cut title or explainer has the whole text as its tooltip |
-| Right side | the key chord in dim ink at the text size, from the shortcut table (`app::shortcuts::text`, so it cannot drift) and in the Mac's glyphs, `⇧⌘T` (`theme::key_glyphs`); a submenu's chevron; a check for a toggle; a switch for a setting (picking it flips the setting and the menu stays open); a value with ▾ for a row that opens a list of its own over the menu |
-| Current | the place or choice in effect has the selected fill and a 2 pt accent rule at its left |
-| Danger | a destructive command (Delete, Remove, Clear, Discard) draws its icon and title in the error ink (`MenuEntry::danger`) |
-| Off | greyed, with its reason as the tooltip ([Control states](#control-states)) |
-| Groups | small caps faint labels (`theme::menu_group`) and 1 pt rules (`theme::menu_rule`) |
-| Width | as wide as its widest title and explainer, 240 pt at least and 420 pt at most with the popup padding |
-| Tiles | a short set of things to add is a tile menu (`rich_tiles`, `theme::menu_tile`): 104 × 76 pt tiles, three to a line, the type glyph at 24 pt in its ink over the name; the explainer is the tooltip. **Add placement** is one |
-
-Controls that are not commands (the fly speed bar, Camera's mode
-segments, the snap and nudge steps) sit under a group label of the same
-menu, aligned with the rows' titles.
-
-Maps, Modes and Assets use the same command ribbon
-(`ui/controls/ribbon.rs`): each group a 300 pt column of rich rows under
-its heading, with a distinct icon tint. A group with no name has no
-heading; the three ribbons are one such list each, as the owner laid
-them out. The groups and rows come from the command catalogue (`app/commands/catalogue.rs`, [frame.md](frame.md#menus)),
-which also gives their order in `shell.menus`.
-
-A row explains the command or why it is off. The ribbon marks the current page. An
-explanation is at most 44 characters, the column's room (the catalogue's
-test holds it). When width runs short, the columns wrap as units.
+[Menus](design-interaction.md#menus).
 
 ### Popups open beside their button
 
-A popup a button opens (a ▾ menu or dropdown, a filter menu, **Tag
-actions**, a ⋯ row menu, a picker's list, a toolbar ▾ button, a top bar
-menu) never covers that button. Dear ImGui opens a popup at the mouse;
-Studio places it against the button instead
-(`ui/controls/popup_anchor.rs`, `place`):
-
-```text
-  [ Filter ▾ ]                       [ More ▾ ]     left half: left edges level
-  +-----------------+       +------------------+    right half or near the
-  | Changed only    |       | ...              |    right edge: right edges
-  +-----------------+       +------------------+    level; 2 pt gap below
-```
-
-| Case | Rule |
-|---|---|
-| Room below | under the button, 2 pt gap (`POPUP_GAP`) |
-| No room below | above it, its bottom edge 2 pt over the button, held as it grows or shrinks |
-| Room on neither side | the side with more room; the popup is capped to it and scrolls |
-| Across | left edges level; right edges level when the button's centre is in the viewport's right half or a left-aligned popup would cross its right edge |
-| Edges | kept 4 pt inside the viewport's work area |
-| Width | never narrower than the button; a caller's own size bounds still hold |
-
-`controls::menu`, `drop_menu`, `field_menu`, `ribbon` and the pane menus
-do this for every menu they draw. A site with its own popup opens it with
-`controls::open_popup_below` (which keeps the last item as the anchor)
-and begins it with `controls::begin_popup_below` (or calls
-`popup_anchor::place_next_popup` before a Begin of its own). A button drawn
-on a draw list with its own hit test opens with
-`controls::open_popup_from` and its rectangle. A helper that draws
-layout items after its button wraps them in
-`popup_anchor::keep_last_item`, so the button stays the anchor.
-
-The bar's game link pill opens its menu under it with right edges level
-(`controls::next_popup_under_right`), and the Maps and VR scene pickers
-open under the Maps ribbon's button (`chain_row::popup_at`). A page can
-open the pill's menu with a state's button (`Fix::PairGame`).
-
-A right-click menu opens beside the item it belongs to, by the same
-rule (`controls::context_menu`): a tab's under the tab, a row's under the
-row. These stay at the mouse: a right click on empty space, the viewport's
-key menus (Add, the pie, Tool), and lists a menu's row opens (More's
-tool lists, View's grid steps, a package's Rename…), which open where
-that row was. Modals are centred ([Views are anchored](#views-are-anchored)); a tool is a page ([A tool is a tab](#a-tool-is-a-tab-a-modal-only-asks)).
+[Popups open beside their button](design-interaction.md#popups-open-beside-their-button).
 
 ### A tool is a tab; a modal only asks
 
-A tool or an editor (Make, the image editor, the model editor, History,
-Clouds, the keyboard shortcuts, New picture, Generate lightmaps) opens as one page of the strip, with the
-page layout: its [page head](#page-head), then its controls and body. Opening it again
-brings the same tab forward; its state is kept while another tab is in
-front. Nothing that is a place to work opens as a window over the frame
-([frame.md](frame.md#tool-pages)).
-
-A modal only asks, and blocks until answered:
-
-| Stays a modal | Examples |
-|---|---|
-| Save, Discard or Cancel | unsaved edits on close or open, Quit |
-| A destructive confirm | Revert, Reset, Overwrite, Replace, Restore |
-| A one-field prompt | Rename, Save to scenario, New game type script |
-| A pick from a short list | a tag, a colour, a bitmap, a built-in variant |
-| The OS file picker | Open, Import, Export |
-
-A new tool gets a `LinkPage` and its `tool:<key>` address, never a
-window; a new modal goes through `controls::dialog` or `auto_dialog`.
+[A tool is a tab; a modal only asks](design-interaction.md#a-tool-is-a-tab-a-modal-only-asks).
 
 ### Views are anchored
 
-Nothing in Studio drifts. Every window is one of four kinds, each held to
-a place it is re-placed at every frame:
-
-| Kind | Held to | How |
-|---|---|---|
-| Pane, and a tool's page | a region of the frame's docking layout; a tool is a page of the strip ([A tool is a tab](#a-tool-is-a-tab-a-modal-only-asks)) | `frame::pinned`, `frame::pane` (`PANE` flags) |
-| Overlay (toolbar, chip, tool panel, peek card, completion list) | a named corner or edge of its host rect, a fixed offset in | `controls::anchored_window(ui, name, host, Anchor::TopRight, offset, flags)` |
-| Modal (it asks) | the main window's centre | `controls::dialog`, `auto_dialog`, `theme::dialog_surface` |
-| Toast | the bottom-right corner, one stack | `controls::toast_window` |
-
-Tooltips and popups follow [Popups open beside their button](#popups-open-beside-their-button).
-
-```
-host rect
-┌──────────────────────────────────────┐
-│TopLeft           Top         TopRight│
-│                                      │
-│Left             Centre          Right│
-│                                      │
-│BottomLeft       Bottom    BottomRight│
-└──────────────────────────────────────┘
-```
-
-The offset points inward from the anchor. The pivot is the anchor's
-fraction (0, 0.5 or 1 on each axis), so a window grows away from its
-anchor: anchored right grows left, anchored bottom grows up.
-
-`ui/controls/anchored.rs` holds the helpers. `Host` is the rect a window
-hangs off (`Host::main` for the main window's work area, `Host::rect`,
-`Host::point` for a caret or a field). `anchored_window` sets the next
-window's position every frame with the anchor's fraction as its pivot,
-and adds `ANCHORED` (`NO_MOVE | NO_SAVED_SETTINGS | NO_DOCKING |
-NO_COLLAPSE`); the caller chains size, `opened` and `build`, never
-`.position` or `.flags`. Modals (`dialog_surface`) re-centre every frame
-and take `NO_MOVE`.
-
-The layout file can't bring an old place back: `lib.rs::context` drops its
-`[Window]` sections on load (`anchored::without_window_places`).
-
-Left movable, and why (`MOVABLE` in `anchored.rs`):
-
-- `crates/apps/studio/src/web/shell.rs`: the browser build's panels dock into its own dock space,
-  which is their region; a user may float or redock them.
-- `headless/`: the test harness's own test windows.
-
-The checks, in `anchored.rs`'s tests:
-
-- `anchored_views_leave_no_free_window` scans `src/` and fails on any
-  `ui.window(` outside a test module that is not wrapped by `pinned(` or
-  `pane(` and not in `MOVABLE`, and on a `MOVABLE` entry with nothing
-  left to allow.
-- `anchored_views_keep_their_offsets_as_the_window_resizes` and
-  `anchored_views_hold_in_studios_frame_as_it_resizes` resize the headless
-  window between frames and check every anchored window keeps its offset.
+[Views are anchored](design-interaction.md#views-are-anchored).
 
 ### Menu bars
 
-The menus of the global bar (Maps, Modes, Assets, Live, the Package menu
-named for the write target, and the status pill) and of the World toolbar
-(More, Camera, View and the others beside them) act as one menu bar, as on
-macOS. A bar's drawing holds a `controls::Bar` (`ui/controls/menu_bar.rs`);
-every `menu`, `drop_menu` and `status_menu` drawn meanwhile is a member.
-
-| Input | Result |
-|---|---|
-| Pointer over a member while a sibling is open | The member opens and the sibling closes; no click |
-| Pointer over a member while none is open | The member takes its hover look and shows a one-line tooltip of what it holds (at most 90 characters, no full stop) |
-| Left or Right with a member open | The neighbour opens, wrapping at the ends; not while a text field has the keyboard |
-
-Menus outside a bar (inspector values, a panel's own dropdowns) are not
-members and keep click to open.
+[Menu bars](design-interaction.md#menu-bars).
 
 ## Home
 
-Home is the one page drawn to be looked at before it is worked in
-(`theme/welcome.rs`, [home.md](home.md#home)). It keeps the frame's
-surfaces and type and adds a picture, a poster and a tile; it never shows
-a lone glyph in place of a picture.
-
-| Part | Rule | Tokens |
-|---|---|---|
-| Column | The work area less 24 pt each side, at most 1400 pt, centred; 28 pt between blocks | `HOME_MARGIN`, `HOME_MAX_W`, `HOME_GAP` |
-| Masthead | Set ick in SemiBold 36 beside a hairline and the kit name in tracked capitals. Omit the kit name if it would wrap. Show the small portrait here whenever the banner has other artwork | `BRAND_H`, `TRACKING` |
-| Hero | Square, full width. The level's picture full bleed (`welcome::cover`), darkened and softened (`welcome::backdrop`), under a scrim dark at the words' side, framed again at the right from 720 pt. Without a level picture, use the portrait from 640 pt and a poster below that. A 3 pt rail and the eyebrow in the banner accent, the name in SemiBold 34, at most two lines each of name and description, the words at most 560 pt wide. One primary action | `HERO_*` |
-| Card | Whole rows only, at most two, with **More levels…** in the heading for the rest. A raised card with a 16:9 picture on top (at rest a step darker, whole under the pointer), its name in Medium and its line in caption. A caption pill on the picture says when; the open level has the accent border | `CARD_*` |
-| Poster | Lit top to deep foot of its tone, a sheen at the top left, a ring's arc, the kind's glyph at 26 % and the name in SemiBold 20 with a shadow. White on both its tones keeps 4.5:1 (the module's test holds it) | `POSTER_*`, `POSTER_NAME_SIZE` |
-| Tile | A raised card: a 34 pt badge of its accent at 16 % with the icon at 18 pt, the title in Medium, a chevron, what it opens in caption under them, and a wash of the accent at its top left. All tiles of a grid share the tallest's height, and a tile given less room ends its words with an ellipsis; the rows are as even as they fall (`welcome::balanced`) | `TILE_*`, `RIBBON_INKS` |
-| Heading | Tracked faint capitals in caption, then a hairline to the column's edge, or to a caption link in the accent at its end | `TRACKING` |
-| Notice | `controls::notice` above the hero, never amber body text | `INFO`, `INFO_SOFT` |
-| Needs attention | One line and a repair action per problem above the hero. Use the failed band for errors and the stale band for updates. Keep the Home tab mark unchanged | `controls::repair_band`, `ViewState::Failed`, `ViewState::Stale` |
+[Home](design-interaction.md#home).
 
 ## Control states
 
-Commands use `theme::paint_face` (`Face`, `Press`) and darken on press.
-Tag data wells keep the panel fill and brighten their border through
-`theme::form_well`. A disabled control keeps its place at 50 % opacity,
-takes no hover and keeps the arrow cursor. Other controls show the hand.
-
-| Face | Rest | Hover | Held | Selected | Border |
-|---|---|---|---|---|---|
-| Bare (ghost command, tool, tab, menu) | none | the surface's hover (`#262E3A` on the canvas) | the surface's press (`#212833`) | `#2E2D55`, hover `#38366A`, held `#272649` | none |
-| Raised (secondary, danger, field button, combo) | `#303A49` and a 1 pt drop edge below | `#3A4658` | `#283140`, no drop edge | as rest | `#4D5B72`, `#6F8099` under the pointer, held or open |
-| Primary (one per pane, Medium white text) | `#6250E0` and the drop edge | `#6F5CEB` | `#5443C4` | as rest | `#9B8AFF` (the accent), `#AEA2FF` under the pointer |
-| Well (chip, filter chip) | `#0D1015` | `#262E3A` | `#212833` | `#2E2D55`, hover `#38366A` | `#4D5B72`, `#6F8099` under the pointer |
-| Field in a kind editor such as Model (`theme::quiet_fields`) | `#0D1015` | `#262E3A` | `#212833` | as rest | none at rest, `#6F8099` under the pointer |
-| Tag data well | `CANVAS` | as rest | as rest | as rest | 1 pt `LINE`, brightening to `LINE_STRONG` |
-| Checkbox | well, `#4D5B72` border | `#262E3A`, `#6F8099` border | `#212833` | tick on `#AAB4C3`, `#E8EDF4` under the pointer, `#8E9BAE` held | as rest |
-
-A bare control's hover and press follow the surface it is drawn on
-(`theme::Surface`: `fill`, `hover`, `press`, `stripe`), set once by the pane
-with `theme::surface(ui, Surface::X)`, a guard built like `density`; with
-no guard it is the canvas. Selection is the same on every surface.
-
-| Surface | Fill | Hover | Press | Stripe |
-|---|---|---|---|---|
-| Chrome | `#10141A` | `#1A2029` | `#151A22` | none |
-| Sidebar | `#161B23` | `#1F2631` | `#1A2029` | `#1A2029` |
-| Canvas | `#1D232D` | `#262E3A` | `#212833` | `#232A35` |
-| Card | `#272F3B` | `#313B4A` | `#2C3542` | `#2B3340` |
-| Overlay | `#2B3442` | `#364153` | `#303A49` | none |
-
-Keyboard focus is a 2 pt accent ring inside the hit area on any of them,
-in place of its border; a primary button's is `#E8EDF4`, as violet on
-violet would vanish. Text inputs and number fields keep the well and take
-the ring while editing.
-
-A number field is a text box (`theme::number_box`): one click puts the
-caret in with the value selected, ready to type: Enter, Tab or a click
-away commits, Escape puts the value back, and Up and Down step it by one,
-ten with Shift. A press dragged sideways past 3 pt (`theme::SCRUB_SLOP`)
-scrubs the value instead, the pointer an east-west arrow (Shift ten times
-faster, Alt a tenth); Escape during the drag puts back the value it
-started from. The wheel never changes it. A whole drag or one committed
-typing is one undo step (`theme::number_settled`).
-
-A disabled control always says why: hovering it shows the reason as its
-tooltip, even while it is greyed.
-
-| Control | Takes its reason from |
-|---|---|
-| A control or block (button, tool, tab, field) | `theme::off(ui, why)`, `theme::off_if(ui, cond, why)` |
-| A menu item | `theme::menu_item(ui, label, key, selected, why)` |
-| A catalogue row (bar menus, Content, command bar) | its `when` and `catalogue::off` |
-| A system menu item (macOS) | `State::why`, set as the item's tooltip |
-
-Nothing calls `begin_disabled` or passes a bare `false` as a menu item's
-enabled flag outside `theme.rs`. The test
-`theme::off_tests::every_disabled_site_says_why` scans the crate's sources and
-fails on any such call, and `native_rows_say_why_when_off` checks the menu
-tables. A reason is a short sentence in sentence case with no full stop.
-It names what is missing or what to do first: "Open a scenario first",
-"Needs a game running", "Nothing to undo". `shell.menus` answers each off
-item's `why`.
-
-A read-only value (`theme::read_only`) has the not-allowed cursor,
-no scrub handle and no choice chevron. Tag data keeps the lined well
-and value ink. Elsewhere the value appears as faint text without a frame.
-
-Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs`, `theme/tool_glyph.rs`, `ui/controls.rs` and `ui/controls/visual.rs`. [Frame controls](frame.md#controls)
+[Control states](design-interaction.md#control-states).
 
 ## Colour
 
-Forerunner steel, Covenant light: blue-slate surfaces
-([frame-content.md](frame-content.md#surfaces-and-controls)), one violet
-for what is the user's, plasma cyan for what the machine is doing. Hue
-always means something; none is decoration (`theme.rs`).
+Use four solid steel-blue surfaces from `theme.rs`. Keep colour for
+selection, the active tab and states such as unsaved, warning, error
+and live. Keep pane edges and title bands neutral.
+
+| Surface | Token | sRGB | Regions |
+|---|---|---|---|
+| Chrome | `CHROME` | `#10141A` | Menu bar, global bar, document strip and footer |
+| Page | `CANVAS` | `#1D232D` | Document body and page behind the panes |
+| Pane | `PANE` | `#28313E` | Sidebar, outline, inspector, drawer and floating panels |
+| Control | `RAISED` | `#303A49` | Buttons, inputs and lined field wells |
+
+The front pane, popovers and dialogs use `FRONT_PANE`, halfway between
+the pane and control faces. Give each pane and dialog a square 1 pt
+bevel with `LINE_STRONG` along the top and left and `CHROME` along the
+bottom and right. Use a 1 pt hairline between regions, including below
+each bar and above the footer.
+
+The [frame controls](frame-content.md#surfaces-and-controls) use the
+same surfaces at every density. Tag data keeps 24 pt square lined wells
+on a 26 pt pitch.
 
 | Means | Token | sRGB | Soft fill (16 % on the canvas) |
 |---|---|---|---|
@@ -983,7 +506,7 @@ chrome, sidebar, canvas and card (`theme.rs` `palette_contrast`).
 
 `game_markers::look::ui` holds the marker hues lifted for the UI: each
 lifted where it is under 4.5:1 on a card, with a soft fill for a kind chip
-or tile. The [type glyphs](#type-glyphs) still draw in the marker hues. A
+or tile. The [type glyphs](design-tools.md#type-glyphs) still draw in the marker hues. A
 type hue colours a glyph, a kind chip or the Bytes legend, never a surface
 or a line of text.
 
@@ -1015,93 +538,20 @@ The Bytes view's eight roles have an ink each, 4.5:1 or more on the well;
 
 ## Motion
 
-A frame is drawn only while something changes: an animation asks for
-frames while it runs and stops when it ends. Nothing loops at rest. With
-the system's Reduce Motion on (`accessibilityDisplayShouldReduceMotion`,
-read once a second) every duration is 0 and the looping forms are still.
-The timings are the constants `theme::ANIM_*`, in seconds.
-
-| What | Motion | Time |
-|---|---|---|
-| Hover fill on rows, ghost buttons, tabs | fade in, fade out | 0.08, 0.14 (`ANIM_HOVER_IN`, `_OUT`) |
-| A press | lands at once, lets go over 0.08 | 0, 0.08 |
-| A selection moving in a list, an error on a field | none: at once | 0 |
-| A tab's underline, a segmented pill | slides to the new place, ease-out cubic | 0.16 (`ANIM_MOVE`) |
-| A switch's thumb and track | slides and cross-fades | 0.12 (`ANIM_SWITCH`) |
-| A fold's chevron | turns; the body appears at once | 0.10 (`ANIM_FOLD`) |
-| A popup, a menu | fades in and rises 4 pt; closes at once | 0.09 (`ANIM_POPUP`) |
-| A tooltip | opens 0.4 s into a hover, fades in; a neighbour's within 0.3 s swaps in at once | 0.4, 0.09 (`TOOLTIP_DELAY`, `ANIM_POPUP`, `TOOLTIP_SWAP`) |
-| A preview's picture or waveform | fades in over its skeleton, same rectangle | 0.12 (`ANIM_PREVIEW`) |
-| A load's spinner (`states::loading`) | shows only once the load has run 0.15 s: a short load never flashes it | 0.15 (`states::LOADING_SHOW`) |
-| A keyboard focus ring | fades in | 0.08 (`ANIM_FOCUS`) |
-| A toast | slides in 12 pt and fades; fades out | 0.16, 0.20 (`ANIM_TOAST_IN`, `_OUT`) |
-| A determinate bar | eases to each new value | 0.12 (`ANIM_PROGRESS`) |
-| An indeterminate bar, a spinner, a live dot | a 30 % `ACTIVITY` sweep, 8 trailing dots, alpha 1 to 0.55 | 1.2, 0.9, 1.6 a cycle (`ANIM_SWEEP`, `_SPIN`, `_PULSE`) |
-| A finished job | its fill turns `OK`, holds, fades | 0.6, 0.2 (`ANIM_DONE_HOLD`, `_FADE`) |
-
-The three looping forms run only while what they report runs and its row
-is on screen.
+[Motion](design-interaction.md#motion).
 
 ### How the controls move
 
-`theme::motion` holds one value per key, a `u32`: the item's ImGui id, or
-a strip's id for its underline or pill.
-
-| Call | Does | Starts at |
-|---|---|---|
-| `fade(key, on, rise, fall)` | linear 0 to 1 while `on`, back to 0 | 0 |
-| `slide(key, target, dur)` | ease-out cubic to `target`, from where it is when the target moves | its target: nothing moves on first sight |
-| `item_states(hovered, held)` | the last item's hover and press, for painters with no `Ui` | rest |
-
-- A key no frame touches for two frames is dropped, so a control that
-  scrolls back into view starts at rest.
-- Two callers that give one key different targets in a frame make it
-  snap from then on, never animate forever.
-- One step is at most 1/30 s: the first frame after an idle wait does not
-  finish an 80 ms hover in one jump.
-
-The shared controls draw through it:
-
-| Control | What eases |
-|---|---|
-| `paint_face` (buttons of every kind, icon, toggle and rail buttons, chips, field buttons, map cards, menu rows) | fill and border, rest to hover to press; the drop edge goes as it is pressed |
-| button, icon, tool, search and menu-button labels | ink, `DIM` to `TEXT` |
-| `tree_row`, `tree_node`, folds, the drawer's `Row` | row fill, hover and press |
-| tabs (`tab_face`, the drawer's strip) | hover fill and ink; the underline slides (`slid_span`) |
-| segments (`theme::segmented`, `drawer::segments`) | underline or pill slides under the labels (`Layers`) |
-| a menu row's switch | knob slides, track fills (`ANIM_SWITCH`) |
-| checkbox, combo, splitters | fill, border, rule |
-| field rows (`fields::hierarchy::row_backdrop`), Bytes cells | hover fill, cell outline |
+[How the controls move](design-interaction.md#how-the-controls-move).
 
 ### Hover
 
-- A clickable control shows the hand cursor (`press_box`).
-- Stacked rows tile: `row_press_box` reaches each row's hit box down over
-  the item spacing to the next row at the same pitch, and a tree node or
-  a field row holds its hover over that spacing, so the pointer never
-  falls between rows.
-- Moving within an item keeps its look steady.
+[Hover](design-interaction.md#hover).
 
 ### The idle rule
 
-`Studio::frame` ends with `theme::fade_floating` and `motion::settle`:
-while any value is between rest and target it asks for the next frame
-(`perf::keep_drawing("motion")`); a settled frame asks for nothing and the
-window idles. Headless captures snap every ease
-(`motion::force_reduced(Some(true))`) so a picture is never mid-fade.
+[The idle rule](design-interaction.md#the-idle-rule).
 
 ### Preview slots
 
-A preview that loads (the tag hover card's picture and waveform, the Tags
-gallery's thumbnails) is laid out at its final size from the first frame,
-so its card never changes shape (`theme::preview_slot`).
-
-| Part | Look |
-|---|---|
-| Slot | the hover card's 4:3 at the card's width, a bitmap fitted and centred in it; a 56 pt waveform band |
-| Skeleton, until read | the input well, the kind's glyph faint in its middle |
-| Media | fades in over the skeleton; ready on first sight, shown at once |
-| A read that stalls its frame | waits one frame, so the skeleton shows first |
-
-Measured by `headless::flicker` (still pages compared pixel by pixel, a
-pointer swept across rows, the idle rule, a card's rectangle).
+[Preview slots](design-interaction.md#preview-slots).
