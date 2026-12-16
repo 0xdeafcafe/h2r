@@ -388,6 +388,20 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 );
             }
         }
+        m::CHANGE_LIST | m::CHANGE_READ | m::CHANGE_RENAME | m::CHANGE_REVERT => {
+            // The invented tree and package `kit-test`, whose journal holds
+            // one change, `c-0001`: the patch `patches.add` writes.
+            assets_tests::tree(&app.tags_root());
+            assets_tests::package(&t.path("data/packages/kit-test"));
+            app.start_index();
+            app.wait_index();
+            call(
+                api,
+                app,
+                m::PATCHES_ADD,
+                json!({"tag": "itmc:objects\\test\\example_kit", "path": "respawn_time", "value": 12, "maps": ["alpha"], "package": "kit-test"}),
+            );
+        }
         m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::TAGS_SIDE | m::BENCH_LIVE | m::BENCH_TIMELINE | m::WORLD_MOVE | m::CHAIN_GET | m::CHAIN_OPEN | m::CHAIN_BACK | m::CHAIN_FORWARD | m::CHAIN_CLOSE | m::CHAIN_LAYOUT => {
             // The invented tree of two maps, its Index built.
             assets_tests::tree(&app.tags_root());
