@@ -421,7 +421,7 @@ The World's tools sit on the side panel's **rail** (`rail_tools`,
 | Part | Rule |
 |---|---|
 | Side panel | At the right by default; **View → Layout → Side panel on the other edge** moves it (`layout.set {side}`). **View → Layout → Side panel** hides it (`layout.set {side_open}`) and shows it again; a hidden side panel gives the main region its width. Choosing a World tool (the rail, a menu, `chain.layout {level_tab}`, Maps → Lightmaps) shows it again |
-| Width | The divider between main and side follows the window until a drag pins it: the active tool's width or the share the Bench asks for (` and `chain.layout {here}` let go of a pinned width); a double-click lets go too (`Dock::side_width`) |
+| Width | The tool column takes its width from the window. The Bench share divides the space left beside the library. A drag pins the width (` and `chain.layout {here}` let go of a pinned width); a double-click lets go too (`Dock::side_width`) |
 | Drawer | The row's tabs open and close the five panels under the current page; a drag of the divider over the drawer sets its height, a double-click gives it back (`Widths::drawer`). The row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
 | Menus | View → Panels lists the side and drawer panels, checked while open: a side panel's row shows the side panel (a tool's row also picks the tool) or hides it when it already shows; a drawer panel's row opens or closes the drawer on it (`App::toggle_panel`). **View → Layout → Reset layout** puts both workspaces back to the default |
 | Kept | One layout across pages (the side's edge, whether it shows, its pinned width) in the session (`Frame::dock`, `app/restore.rs`). A session kept before the regions were fixed (a tree of places and floating panels) loads with the default layout and the rest of the session (`Dock::restore`) |
@@ -449,7 +449,7 @@ The viewport's share follows what is in front of the Bench
 |---|---|---|---|
 | World | Here, a placement, the level's scenario or structure, a brush, a cinematic | 75 % | 25 %, at least 360 pt |
 | Form | a tag with no editor of its own, a string table, the Tag data, Bytes, Live and Changes lens of any tag | 50 % | 50 % |
-| Editor | the primary lens of a bitmap, material, model, sound, animation, HUD or screen; a package, the game | 20 %, hidden under 260 pt | 80 % |
+| Editor | the primary lens of a bitmap, material, model, sound, animation, HUD or screen; a package, the game | 20 %, at least 260 pt when the World is beside a tag | 80 % |
 
 The backtick key and `chain.layout {here}` set the share for the class in
 front, and let go of a share a divider drag pinned ([Docking](#docking)).
@@ -460,8 +460,7 @@ The Bench keeps 360 pt when both panes fit. The default level editor column
 takes at least 440 pt when there is room for a 260 pt preview. A divider
 choice uses the normal split and floors.
 
-The level editor keeps its preview beside it at narrow splits. Other
-editors hide Here below 260 pt.
+The World beside a tag keeps its 260 pt minimum when both panes fit.
 
 The standalone Textures, UI Screens, HUD and variant editors and the package
 stack use the full work area. The Drawer uses the space above its row when it is open.
@@ -821,7 +820,7 @@ row of it.
 05b_deltatowers ─────────────────────── 7,970 tags
 [ Path, type · h1 / h3                            ]
 [ Type | Path | Related | Similar ]
-[All] [◆ Weapon] [◆ Vehicle] [◆ Biped] [+12]
+[All types] [◆ Weapon] [◆ Vehicle] [◆ Biped] [+12]
 ┌ one scroll ─────────────────────────────────────┐
 │ Recent ───────────────────────────────────────  │
 │    ◆  battle_rifle                     12.3 KB  │
@@ -855,7 +854,7 @@ row of it.
 | Related | **Uses** and **Used by** of the anchor, direct references only, each with the field that holds it (`map_tags::neighbors::related`) |
 | Similar | Up to 100 tags of the anchor's type that share name words, folders or dependencies, best first, each with why (`neighbors::similar`). Never the anchor. A word or dependency held by most of the type is not counted |
 | Anchor | The tag Related and Similar list. Coming from Type or Path it is the active tag (in front, else on the chain, else the one being edited, else last clicked). It stays while neighbours are opened; **Centre on** the active tag, or **Show Related/Similar to this** on a row's menu, moves it |
-| Chips | One row, 6 points apart (`drawer::GAP`): **All**, then the types the map holds, Weapon, Vehicle, Biped, Bitmap and Model first, then Shader, Equipment, Projectile, Scenery, Effect, Particle, Sound, Animation, Collision and Structure. The ones that don't fit are behind **+N**, a picker with a search box over every type; chips that are on take the row's room first, and **+N** counts any still hidden. Chips are multi-select; none on is All |
+| Chips | One row, 6 points apart (`drawer::GAP`): **All types**, then the types the map holds, Weapon, Vehicle, Biped, Bitmap and Model first, then Shader, Equipment, Projectile, Scenery, Effect, Particle, Sound, Animation, Collision and Structure. The ones that don't fit are behind **+N**, a picker with a search box over every type; chips that are on take the row's room first, and **+N** counts any still hidden. Chips are multi-select; none on is All types |
 | Filter | Every word is in the tag's path (either slash) or names its type (group code, kind or file extension). While words filter, each group leads with exact names, then name prefixes, then name parts, then folder matches |
 | Count | While the list is narrowed it says how many of the map's tags show (`map_tags::count_text`) |
 | Row | The name (the path's last part) bright, then one mark in its tone: **uses it** or **used by it** (accent) against the tag hovered or being edited, else **Edited** (warning ink) for a tag changed in this session or in a package, else **This scenario only** for a tag no other map holds; the size faint at the right. A list under 400 points wide drops **This scenario only** and Path's group code, so the name has the room. A read-only tag's name is dim; an unmarked converted tag says its game (`h3`). Hover shows the [tag hover card](#tag-hover-card) with the full path, type, size and how far the tag reaches (**This scenario only**, **shared by 4 maps**) |

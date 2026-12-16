@@ -629,11 +629,11 @@ fn chips(ui: &Ui, app: &mut App, query: &mut String, prefix: &str) {
     };
     let widths: Vec<f32> = held.iter().map(|c| GAP + width(c)).collect();
     let on: Vec<bool> = held.iter().map(|c| view.classes.contains(c.id)).collect();
-    let all = controls::filter_chip_width(ui, None, "All");
+    let all = controls::filter_chip_width(ui, None, "All types");
     // The picker's button at its longest: text, chevron and padding.
     let more = GAP + controls::menu_width(ui, "+99 (9 on)");
     let shown = row_chips(&widths, &on, room - all, more);
-    if controls::filter_chip(ui, None, "All", &format!("{prefix}-type-all"), view.classes.is_empty()) {
+    if controls::filter_chip(ui, None, "All types", &format!("{prefix}-type-all"), view.classes.is_empty()) {
         click = Some(None);
     }
     let chip = |c: &map_tags::Class, id: String, on: bool| {

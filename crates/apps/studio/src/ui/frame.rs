@@ -166,11 +166,17 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
 /// what the tool column leaves when the tools are in front.
 fn main_share(app: &App, width: f32) -> f32 {
     use crate::app::bench_share;
-    let total = (width - PANE_GAP).max(1.0);
+    // The dock applies the share after reserving the library and both gaps.
+    // Keep the tool's automatic point width relative to the window. An
+    // explicit split divides only the space the two panes actually share.
+    let window = width - PANE_GAP;
+    let total = (window - sidebar::width(app) - PANE_GAP).max(1.0);
     let here = if level_panel::tools_front(app) {
-        total - level_panel::width(app, total)
+        let basis = if app.bench_share.get(bench_share::class(app)).is_some() { total } else { window };
+        total - level_panel::width(app, basis)
     } else {
-        bench_share::widths(total, bench_share::split(app).percent()).0
+        let (here, _) = bench_share::widths(total, bench_share::split(app).percent());
+        if here == 0.0 { bench_share::HERE_MIN.min(total * 0.5) } else { here }
     };
     (here / total).clamp(0.05, 0.95)
 }
