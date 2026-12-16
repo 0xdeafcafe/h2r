@@ -590,11 +590,13 @@ impl NativeLoad {
     /// above, [`crate::scene::FLOOR_BELOW`] below), as a lightmapped
     /// surface is lit ([`crate::scene::lightmap_light`]), as
     /// `Scene::light_at` reads the editor's scene. What the game lights an
-    /// object by. `None` with no lightmapped floor under `p`.
-    pub fn light_at(&self, p: [f32; 3]) -> Option<[f32; 3]> {
+    /// object by, and the lightmap's lighting vector there (stream `30`,
+    /// interpolated; zero without one): the way the light comes from.
+    /// `None` with no lightmapped floor under `p`.
+    pub fn light_at(&self, p: [f32; 3]) -> Option<([f32; 3], [f32; 3])> {
         use crate::scene::{FLOOR_ABOVE, FLOOR_BELOW, barycentric_xy, lightmap_light, srgb_to_linear};
         let w = self.drawn();
-        let mut best: Option<(f32, [f32; 3])> = None;
+        let mut best: Option<(f32, ([f32; 3], [f32; 3]))> = None;
         for d in &w.draws {
             let Some(page) = d.lightmap.and_then(|k| self.pages.get(&k)) else {
                 continue;
@@ -623,7 +625,8 @@ impl NativeLoad {
                 let y = ((uv[1].clamp(0.0, 1.0) * ph as f32) as usize).min(ph - 1);
                 let at = (y * pw + x) * 4;
                 let texel = [0, 1, 2].map(|k| srgb_to_linear(page.rgba[at + k]));
-                best = Some((z, lightmap_light(texel)));
+                let way: [f32; 3] = std::array::from_fn(|k| b[0] * v[0].lighting[k] + b[1] * v[1].lighting[k] + b[2] * v[2].lighting[k]);
+                best = Some((z, (lightmap_light(texel), way)));
             }
         }
         best.map(|(_, light)| light)

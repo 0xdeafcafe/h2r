@@ -400,7 +400,9 @@ character on the ground beneath it. The light there is the lightmap texel
 of the highest lightmapped part under the spot (`NativeLoad::light_at`,
 as the editor's scene reads it, `Scene::light_at`); **Lit by the level**
 makes it the character's rig (`Rig::level`: the colour from everywhere,
-a little more from above, a key from above the front, their strengths
+a little more from above, a key from the way the lightmap's lighting
+vector there says the light comes, in the level, so it stays as the
+character turns (from above the front with none); their strengths
 as the square root of the floor's light, since the floor's texel is
 darker than what reaches a standing figure under an overhang). With no
 lightmapped floor there the page's own rig lights the character.

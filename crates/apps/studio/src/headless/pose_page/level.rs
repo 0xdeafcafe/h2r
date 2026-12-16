@@ -95,7 +95,7 @@ fn disc_pose_level_behind_master_chief() {
     let level = level.expect("kind level");
     assert_eq!((level["kind"].as_str(), level["level"].as_str(), level["level_picked"].as_bool()), (Some("level"), Some("lockout"), Some(false)), "{level}");
     // From every view: Chief by the game's renderer, the level all round
-    // him (no black region, the frame off the stage's clear), Chief on
+    // him (no hole in its own frame, the picture off the stage's clear), Chief on
     // the floor of the first starting location, lit by its lightmap.
     let mut pictures = Vec::new();
     for (view, got) in &views {
@@ -109,8 +109,11 @@ fn disc_pose_level_behind_master_chief() {
         assert!(l["light"].is_array() && l["lit_by_level"] == true, "{view}: the floor's light lights Chief: {l}");
         let ([w, hh], rgba) = read(got).expect("the level picture");
         let (black, spread) = cells(&rgba, w, hh);
-        eprintln!("lockout's level from the {view}: {black} black cells, {spread:.2} off the clear");
-        assert!(black == 0 && spread > 0.95, "lockout's level from the {view}: {black} black cells, {spread:.2} off the clear");
+        let holes = l["black_cells"].as_u64();
+        eprintln!("lockout's level from the {view}: {black} black cells in the picture, {holes:?} in the level's own frame, {spread:.2} off the clear");
+        // Holes are counted on the level's own frame: the picture's black
+        // cells can be Chief's own black undersuit (seen from behind).
+        assert!(holes == Some(0) && spread > 0.95, "lockout's level from the {view}: {holes:?} black cells in the level's frame, {spread:.2} off the clear");
         pictures.push(rgba);
     }
     assert!(differing(&pictures[0], &pictures[3]) > 640 * 640 / 4, "the front and the back see different parts of the level");
