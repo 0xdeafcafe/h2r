@@ -376,10 +376,13 @@ bench shows; none is Here alone.
 `node.peek` reads what a click would open without moving the chain: type,
 path, destination, reach and variants, whether the open level holds the node
 (`here`), who changes it, the actions (`place` only for placeable groups),
-and the edit strip. Space shows it as a card under the bar
-(`chain_row::peek_card`): the type's glyph and the name with its type in
-words, the path, then two columns of label and value (`frame::peek_rows`:
-Opens in, In, Here, Changed by, An edit goes to). Space or Esc closes it,
+and the edit strip. Space shows it as a card beside the pointer, opening
+away from the nearer window edges (`chain_row::peek_card`,
+`frame::peek_corner`; under the bar's left end when the pointer is off the
+window): the type's glyph and the name with its type in words, the path,
+then two columns of label and value (`frame::peek_rows`: Opens in, In,
+Here, Changed by, An edit goes to; no In row while the library is not read
+yet). Space or Esc closes it,
 and so do any click and the pointer reaching another row or chip
 (`frame::peek_stays`). A hover on a chain link shows the same facts as one
 block of text (`peek_text`).

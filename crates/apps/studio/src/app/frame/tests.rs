@@ -263,6 +263,21 @@ fn a_peek_closes_on_a_click_or_another_row() {
     assert!(!peek_stays(&a, Some(&a), true));
 }
 
+/// The card opens away from the nearer edges of the pointer, and says
+/// nothing of a reach not read yet.
+#[test]
+fn a_peek_opens_beside_the_pointer_in_plain_words() {
+    let (pos, size) = ([0.0, 30.0], [1440.0, 870.0]);
+    assert_eq!(peek_corner([100.0, 100.0], pos, size), (false, false));
+    assert_eq!(peek_corner([1300.0, 100.0], pos, size), (true, false));
+    assert_eq!(peek_corner([100.0, 800.0], pos, size), (false, true));
+    let unread = json!({"opens_in": "Tag data", "in": "reach not read yet", "changed_by": []});
+    let labels: Vec<&str> = peek_rows(&unread).into_iter().map(|(l, _)| l).collect();
+    assert_eq!(labels, ["Opens in", "Changed by"]);
+    let nowhere = json!({"opens_in": "Tag data", "in": "not in the tree", "changed_by": []});
+    assert_eq!(peek_rows(&nowhere)[1], ("In", "no map of the library".to_owned()));
+}
+
 /// The HUD and Screen benches open their tool's document, which comes to
 /// the front: that keeps the chain on the link (`sync::brought_by`), where
 /// another tool document coming forward goes back to Here.

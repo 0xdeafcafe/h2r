@@ -16,7 +16,7 @@
 //! fields drawn, and a repository with the sniper tags' paths. Every PNG is
 //! written before the test fails; what was not found is listed together.
 use super::*;
-use crate::app::field_addr::{FieldAddr, FieldPath, Region};
+
 use crate::app::frame::{Link, Scope};
 use crate::app::{Action, App, Doc};
 use crate::script::{Button, Step};
@@ -160,26 +160,29 @@ fn the_tag_page_fixes_at_two_windows() {
         shot(&mut h, &mut app, "name-text", size, &mut missing);
         shot(&mut h, &mut app, "weapon-types", size, &mut missing);
 
-        let selected = FieldAddr {
-            tag: weap(),
-            path: FieldPath("name".into()),
-            region: Region::Metadata,
-            at: crate::app::tag_tests::WEAP + 0x10,
-            len: 32,
+        // A click on the Name row selects it, as a user does: the bar says
+        // it in words on Tag data, with its offset and size on Bytes.
+        let step = |h: &mut Headless, app: &mut App, s: Step, what: &str, missing: &mut Vec<String>| {
+            if let Err(e) = h.step(app, &s) {
+                missing.push(format!("{what} {size:?}: {e}"));
+            }
+            h.frames(app, 3).unwrap();
         };
-        app.tag_views.live.selected = Some(selected.clone());
-        h.frames(&mut app, 3).unwrap();
+        step(&mut h, &mut app, Step::Click("Name##label".into(), Button::Left), "select Name", &mut missing);
         expect(&h, "##tag-status-selection", "status on Tag data", size, &mut missing);
         shot(&mut h, &mut app, "status-data", size, &mut missing);
-        open(&mut h, &mut app, "bytes");
-        app.tag_views.live.selected = Some(selected);
-        h.frames(&mut app, 3).unwrap();
+        step(&mut h, &mut app, Step::Click("##tag-tab-bytes".into(), Button::Left), "the Bytes tab", &mut missing);
         expect(&h, "##tag-status-selection", "status on Bytes", size, &mut missing);
         shot(&mut h, &mut app, "status-bytes", size, &mut missing);
 
-        open(&mut h, &mut app, "data");
-        app.frame.peek = app.tag_address(weap());
-        h.frames(&mut app, 3).unwrap();
+        // Space with the pointer on the Name row peeks the tag in front;
+        // the card stands beside the pointer.
+        step(&mut h, &mut app, Step::Click("##tag-tab-data".into(), Button::Left), "the Tag data tab", &mut missing);
+        step(&mut h, &mut app, Step::Hover("Name##label".into()), "hover Name", &mut missing);
+        step(&mut h, &mut app, Step::Key(dear_imgui_rs::Key::Space, 1), "Space", &mut missing);
+        if app.frame.peek.is_none() {
+            missing.push(format!("the peek card {size:?}: Space over the Name row opened no peek"));
+        }
         expect(&h, "win:##studio-peek", "the peek card", size, &mut missing);
         shot(&mut h, &mut app, "peek", size, &mut missing);
         let _ = std::fs::remove_dir_all(&dir);
