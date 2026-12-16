@@ -1058,9 +1058,9 @@ scene reads.
   the retail layer-entry cull (`fog_gpu::layer_cull`) for passes that
   inherit it.
 
-  The completed Game view has opaque alpha for the ImGui viewport and
-  PNG capture. Materials keep their framebuffer alpha through the final
-  scene pass and antialiasing.
+  The completed view over the game's frame has opaque alpha for the ImGui
+  viewport and PNG capture, in every Lighting look. Materials keep their
+  framebuffer alpha through the final scene pass and antialiasing.
 
   Studio reads the scene palette from the open source's retail
   `default.xbe`. The startup call at `0x00012608` supplies 256 ARGB

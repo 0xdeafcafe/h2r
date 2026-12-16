@@ -606,6 +606,9 @@ mod narrow_pages;
 mod pose_page;
 
 #[cfg(all(test, unix))]
+mod world_alpha;
+
+#[cfg(all(test, unix))]
 mod tag_page;
 
 #[cfg(all(test, unix))]
