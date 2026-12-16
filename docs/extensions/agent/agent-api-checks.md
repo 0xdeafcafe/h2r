@@ -144,7 +144,7 @@ reference list, the list the gather walks, names the light),
 `view_centre` and `view_radius` (`+0x28`, `+0x34`: the sphere the
 frame's light fields `0x000c12d0` measure the camera's distance to),
 `in_store`: whether the sim's table holds the handle, `candidate`,
-`ranked`, and `source`: `placed` (index in `placement`), `object` (an
+`ranked`, `host` (below), and `source`: `placed` (index in `placement`), `object` (an
 attachment) or `effect`; an unlit attachment keeps `position` 0, as in
 retail ([native-lights.md](../../engine/native-render/lighting/native-lights.md),
 "Which lights exist"). Free slots are left out.
@@ -168,6 +168,20 @@ it; `null` when the history holds none): `row` (the draw order),
 ranking keeps three lights, the local owner's first, and of the rest one
 light per root owner, so a light that is a candidate but ranked out
 shows `ranked.drawn` false.
+
+`host` is what the native light host made of the light the last frame
+the ranking handed it over (`render_bridge::native_lights::outcome`,
+written by `game_render::native_lights_glue::host`; `null` for a light
+it was never handed). Code: `crates/engine/render-bridge/src/native_lights/outcome.rs`.
+
+| Field | Meaning |
+|---|---|
+| `view` | the scene view it was drawn for |
+| `branch` | `local_shadow` (Dynamic's shadowed light), `shadowed` (retail's shadow sequence), `spot` (the flashlight, [flashlight-spot.md](../../engine/native-render/lighting/flashlight-spot.md)), `headlight` ([headlights.md](../../engine/native-render/lighting/headlights.md)), `every` (retail's one stage) or `unlit` |
+| `why` | for a light that drew nothing: `constants or animated gel`, `meets no lit part in the view` |
+| `flags`, `definition_byte` | the pass flags and the definition's first byte the choice read |
+| `vehicle` | whether its driving object (else its parent) is a vehicle; `null` when the branch did not ask (`headlights.beam` off, or not Dynamic) |
+| `stages` | each stage tried, in order: `draws` (`every`, `replaced`, `spot`, `shadowed`, `local_shadow`), the sphere its parts were picked by (`origin`, `radius`), `implementation` (layer 12's for a plain part), `gel` (the datum bound, `0xfffefffe` the headlights' soft disc), `result` (`drawn`, `no_part`, `loading: <why>`, `gap: <why>`), `parts` (`met`: lit structure entries in the sphere; `planned`, `refused`, `pending`; `objects`: open-view object parts in the sphere), `passes` (how many times the stage draws: a headlight beam splits its colour over several, every other stage 1) and `record` (the GPU record of its last draw when it last ran: `drawn <packets>`, `pending: <why>`, `gap: <why>`; `null` when the frame graph skipped it, a `replaced` stage under Dynamic or a `spot` one under Retail) |
 
 The names are the record
 update's (`sim_objects::lights::record::at`); the frame's light pass
