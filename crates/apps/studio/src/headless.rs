@@ -2140,8 +2140,7 @@ mod tests {
             h.frames(&mut app, 2).unwrap();
             assert!(!app.frame.aside_folded);
         }
-        // The switches open from their well (dca467a827), not the label.
-        h.step(&mut app, &click("flags-well")).unwrap();
+        // Short grids expose their named switches immediately.
         h.step(&mut app, &click("Quiet##b1")).unwrap();
         h.frames(&mut app, 2).unwrap();
         let flags = app
@@ -2275,8 +2274,6 @@ mod tests {
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
         // An unnamed bit, in the folded group.
-        // The switches open from their well (dca467a827), not the label.
-        h.step(&mut app, &click("flags-well")).unwrap();
         h.step(&mut app, &click("Unnamed bits")).unwrap();
         h.step(&mut app, &click("Bit 5##b5")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::WEAP + 4, 2), [0x21, 0]);

@@ -789,18 +789,18 @@ pub fn int_range(kind: &Kind) -> Option<(i64, i64)> {
     })
 }
 
-/// What a switches row's well says: how many named switches are on of
+/// A large grid's header, with names only when folded: how many named switches are on of
 /// how many, which, and the unnamed bits that are on apart (`2 of 13 on:
 /// Does not cast shadow, Hidden +1 unnamed`). With no names, the count is
 /// of every bit and the ones on are listed as `Bit 4`.
-pub fn flags_well_text(bits: &[String], v: u64, width: u32) -> String {
+pub fn flags_well_text(bits: &[String], v: u64, width: u32, open: bool) -> String {
     let width = width.min(64);
     let named = |b: u32| bits.get(b as usize).is_some_and(|n| is_name(n));
     let on: Vec<u32> = (0..width).filter(|b| v >> b & 1 == 1).collect();
     let total = (0..width).filter(|&b| named(b)).count();
     if total == 0 {
         let mut out = format!("{} of {width} on", on.len());
-        if !on.is_empty() {
+        if !open && !on.is_empty() {
             let names: Vec<String> = on.iter().map(|&b| bit_text(bits, b)).collect();
             out.push_str(&format!(": {}", names.join(", ")));
         }
@@ -808,7 +808,7 @@ pub fn flags_well_text(bits: &[String], v: u64, width: u32) -> String {
     }
     let (named_on, unnamed_on): (Vec<u32>, Vec<u32>) = on.into_iter().partition(|&b| named(b));
     let mut out = format!("{} of {total} on", named_on.len());
-    if !named_on.is_empty() {
+    if !open && !named_on.is_empty() {
         let names: Vec<String> = named_on.iter().map(|&b| bit_text(bits, b)).collect();
         out.push_str(&format!(": {}", names.join(", ")));
     }

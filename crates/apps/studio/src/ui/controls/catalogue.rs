@@ -331,7 +331,7 @@ fn sheet_specimen(ui: &Ui, i: usize) {
         }),
         ("Flags", Mark::None, Size::L, None, |ui, w| {
             let bits: Vec<String> = ["does_not_cast_shadow", "hidden", "_", "fixed"].iter().map(|s| (*s).to_owned()).collect();
-            let text = crate::fields::row::flags_well_text(&bits, 0b1_0000_0011, 16);
+            let text = crate::fields::row::flags_well_text(&bits, 0b1_0000_0011, 16, false);
             theme::field_button(ui, "flags", &text, theme::Trail::Chevron, w);
         }),
         ("Model", Mark::Unsaved, Size::L, None, |ui, w| {
