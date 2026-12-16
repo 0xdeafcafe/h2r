@@ -262,9 +262,14 @@ pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<A
     page_heading(ui, "Skull set", page.dirty());
     field_label(ui, "Name");
     let mut name = page.set.name.clone();
-    ui.set_next_item_width(ui.content_region_avail()[0]);
+    let name_w = ui.content_region_avail()[0];
+    ui.set_next_item_width(name_w);
     if ui.input_text("##skull-set-name", &mut name).build() && name != page.set.name {
         skulls(actions, SkullsEdit::Name(name));
+    }
+    // A name wider than its field is whole on hover.
+    if ui.calc_text_size(&page.set.name)[0] + 16.0 > name_w && !ui.is_item_active() {
+        ui.set_item_tooltip(controls::tooltip(&page.set.name));
     }
     // Where Save writes: read again when the set, its name or the target
     // changes, not every frame (it reads the package).
@@ -323,7 +328,8 @@ pub fn skulls_cards(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let width = ui.content_region_avail()[0];
     // As many columns as fit at the narrowest card, then the width left
     // shared between them: no strip of empty space after the last column.
-    let (min_w, gap, card_h) = (124.0f32, 6.0f32, 92.0f32);
+    // Compact, so the custom skulls start in sight at 900 by 700.
+    let (min_w, gap, card_h) = (104.0f32, 6.0f32, 80.0f32);
     let per_row = ((width + gap) / (min_w + gap)).floor().max(1.0);
     let card_w = ((width - gap * (per_row - 1.0)) / per_row).floor().max(min_w.min(width)).max(1.0);
     let per_row = per_row as usize;
@@ -357,6 +363,9 @@ fn tier(card: &Card) -> &'static str {
 /// One skull's card: its on box at the top left (a click there switches
 /// it, apart from selection), its tier at the top right, the skull, bright
 /// while on, and its name. A click elsewhere selects it for the inspector.
+/// On and inspected look nothing alike: a skull that is on is lit, its
+/// card tinted in the accent with an accent edge and a tick; the one the
+/// inspector shows has a plain light outline, on or off.
 fn skull_card(ui: &Ui, card: &Card, selected: bool, size: [f32; 2]) -> Option<SkullsEdit> {
     let [x, y] = ui.cursor_screen_pos();
     // The box first: the item submitted first takes the pointer where the
@@ -369,11 +378,13 @@ fn skull_card(ui: &Ui, card: &Card, selected: bool, size: [f32; 2]) -> Option<Sk
     ui.set_cursor_screen_pos([x, y]);
     let (clicked, hovered, held) = theme::press_box(ui, &format!("###skull-card-{}", card.key), size);
     let dl = theme::paint();
-    theme::paint_face(&dl, [x, y], [x + size[0], y + size[1]], theme::Face::Raised, theme::Press { selected, hovered, held });
-    // The inspected card keeps an accent outline whether it is on or off:
-    // it is the one the inspector changes.
+    theme::paint_face(&dl, [x, y], [x + size[0], y + size[1]], theme::Face::Raised, theme::Press { selected: false, hovered, held });
+    if card.on {
+        dl.add_rect([x, y], [x + size[0], y + size[1]], [theme::ACCENT[0], theme::ACCENT[1], theme::ACCENT[2], 0.16]).rounding(theme::CONTROL_R).filled(true).build();
+        dl.add_rect([x + 0.5, y + 0.5], [x + size[0] - 0.5, y + size[1] - 0.5], theme::ACCENT).rounding(theme::CONTROL_R).thickness(1.0).build();
+    }
     if selected {
-        dl.add_rect([x + 1.0, y + 1.0], [x + size[0] - 1.0, y + size[1] - 1.0], theme::ACCENT)
+        dl.add_rect([x + 1.0, y + 1.0], [x + size[0] - 1.0, y + size[1] - 1.0], theme::TEXT)
             .rounding(theme::CONTROL_R)
             .thickness(2.0)
             .build();
@@ -383,9 +394,10 @@ fn skull_card(ui: &Ui, card: &Card, selected: bool, size: [f32; 2]) -> Option<Sk
     let tw = theme::caption_width(ui, tag);
     theme::caption_text(ui, &dl, [x + size[0] - 8.0 - tw, y + 9.0], theme::FAINT, tag);
     let colour = if card.gold { GOLD } else { SILVER };
-    paint_skull(&dl, [x + size[0] * 0.5, y + 30.0], 30.0, colour, card.on);
+    paint_skull(&dl, [x + size[0] * 0.5, y + 30.0], 22.0, colour, card.on);
     let ink = if card.on || selected { theme::TEXT } else { theme::DIM };
     let lines = two_lines(ui, card.name, size[0] - 12.0);
+    let cut = lines.join(" ") != card.name;
     let mut ty = y + size[1] - 6.0 - lines.len() as f32 * ui.text_line_height();
     for line in lines {
         let nw = ui.calc_text_size(&line)[0];
@@ -393,7 +405,11 @@ fn skull_card(ui: &Ui, card: &Card, selected: bool, size: [f32; 2]) -> Option<Sk
         ty += ui.text_line_height();
     }
     theme::nav_ring(ui);
-    ui.set_item_tooltip(card.effect);
+    if cut {
+        controls::tooltip_data(ui, &[card.name, card.effect]);
+    } else {
+        ui.set_item_tooltip(card.effect);
+    }
     if switched {
         return Some(SkullsEdit::Switch { index: card.index, on: !card.on });
     }
@@ -795,7 +811,10 @@ fn mission_skulls_dialog(ui: &Ui, all: &[Card], on: &[String]) -> Option<Vec<Str
         for (gold, title) in [(true, "Gold"), (false, "Silver")] {
             let of: Vec<&Card> = all.iter().filter(|c| c.gold == gold).collect();
             let lit = of.iter().filter(|c| is_on(c)).count();
-            controls::drawer::section(ui, title, Some(lit));
+            // How many are on, not how many there are: a bare count read
+            // as the tier's size.
+            let heading = if lit == 0 { title.to_owned() } else { format!("{title} \u{b7} {lit} on") };
+            controls::drawer::section(ui, &heading, None);
             for c in of {
                 let id = format!("{}###mission-skull-{}", c.name, c.key);
                 let (glyph, tone) = if is_on(c) { (icon::CHECK, theme::ACCENT) } else { (icon::CHECK, [0.0; 4]) };
@@ -1027,7 +1046,9 @@ const FF_PAGES: [&str; 3] = ["Map", "Waves", "Rules"];
 /// crates, the wave table, and the set's rules.
 pub fn firefight_panel(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
     if let Some(why) = app.map_mode_blocker() {
-        states::empty(ui, &format!("Firefight: {why}"));
+        if states::empty_action(ui, &format!("Firefight: {why}"), "Open Scenarios\u{2026}") {
+            actions.push(Action::Row(crate::ui::content_rows::Row::Maps));
+        }
         return;
     }
     app.firefight_tool();
@@ -1388,7 +1409,9 @@ fn siege_entry(ui: &Ui, id: &str, name: &str, selected: bool, phase: i32, phases
 /// row that selects it and moves it to another phase.
 pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if let Some(why) = app.map_mode_blocker() {
-        states::empty(ui, &format!("Siege: {why}"));
+        if states::empty_action(ui, &format!("Siege: {why}"), "Open Scenarios\u{2026}") {
+            actions.push(Action::Row(crate::ui::content_rows::Row::Maps));
+        }
         return;
     }
     app.siege_tool();
@@ -1634,13 +1657,14 @@ fn site_chips(ui: &Ui, l: &siege::Layout, flags: usize, phase: i32, actions: &mu
 pub fn map_setup_lens(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
     let info = app.game_type_info();
     let Some(mode) = info.map_mode else {
-        states::empty(
-            ui,
-            &format!(
-                "{} has no map setup of its own: only Firefight and Siege place marks on a map. Other game types use the map's own spawns, set in Forge.",
-                app.rules.display_name()
-            ),
+        // The way to what sets this game type's map: Forge.
+        let what = format!(
+            "{} has no map setup of its own: only Firefight and Siege place marks on a map. Other game types use the map's own spawns, set in Forge.",
+            app.rules.display_name()
         );
+        if states::empty_action(ui, &what, "Open Forge") {
+            actions.push(Action::OpenForge);
+        }
         return;
     };
     ui.text_colored(theme::DIM, mode.authors());

@@ -53,7 +53,7 @@ fn with_package(root: &std::path::Path) -> App {
     let broken = save(&mut api, &mut app, "rules \"Broken rush\" 1\ntype slayer\nuses slayer\n");
     // The error at the end of a line longer than the error view is wide:
     // the well scrolls sideways to keep its caret in sight.
-    let long = format!("    if {}p != none {{ score(p, 1) ]", "p != none && ".repeat(16));
+    let long = format!("    score(p, {}1 ]", "1 + ".repeat(64));
     std::fs::write(&broken, format!("rules \"Broken rush\" 1\ntype slayer\nuses slayer\n\non score(p) {{\n{long}\n}}\n")).unwrap();
     app.dispatch(Action::GameSetup(SetupAction::ContentRefresh));
     app
@@ -221,6 +221,11 @@ fn game_content_and_the_presets_lens_draw_on_real_data() {
                 h.frames(&mut used, 2).unwrap();
                 written.push(shot(&mut h, &mut used, "campaigns-add", "game-setup", None));
                 h.mouse([-1.0e4, -1.0e4], false);
+                h.step(&mut used, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+                // The selected mission's skull picker, open.
+                click(&mut h, &mut used, "mission-skulls");
+                written.push(shot(&mut h, &mut used, "campaigns-skulls", "game-setup", None));
+                h.step(&mut used, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
             }
         }
     }

@@ -258,7 +258,8 @@ fn excerpt(ui: &Ui, fonts: &Fonts, text: &str, line: u32, col: u32) {
                 let key = (line, col, w.round() as i32);
                 if ui.is_window_appearing() || EXCERPT_AT.with(std::cell::Cell::get) != Some(key) {
                     EXCERPT_AT.with(|c| c.set(Some(key)));
-                    ui.set_scroll_x(if at + pad > w { (at + pad * 4.0 - w).max(0.0) } else { 0.0 });
+                    // The caret mid-well, the text before and after it in sight.
+                    ui.set_scroll_x(if at + pad > w { (at - w * 0.5).max(0.0) } else { 0.0 });
                 }
             }
         }
