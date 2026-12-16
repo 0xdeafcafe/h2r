@@ -150,6 +150,22 @@ impl MapRow {
         !matches!(self.state, "converted" | "converting") || !self.errors.is_empty() || self.refused > 0
     }
 
+    /// Order for both attention lists. A map that is only waiting for
+    /// conversion is useful in Imports but needs no warning on Home.
+    pub fn trouble(&self) -> Option<u8> {
+        if !self.is_problem() {
+            return None;
+        }
+        match self.state {
+            "failed" => Some(0),
+            "not_converted" => Some(4),
+            _ if !self.errors.is_empty() => Some(1),
+            _ if self.refused > 0 => Some(2),
+            "stale" => Some(3),
+            _ => None,
+        }
+    }
+
     /// The map's gaps by tag kind.
     pub fn gap_groups(&self) -> Vec<GapGroup> {
         gap_groups(&self.errors, &self.losses)

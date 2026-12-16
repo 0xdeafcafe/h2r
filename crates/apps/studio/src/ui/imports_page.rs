@@ -299,30 +299,11 @@ fn overview(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], dialogs: bool) 
     last_conversion(ui, app, game, rows);
 }
 
-/// How bad a map's trouble is, 0 the worst: failed, then errors, skipped
-/// tags, out of date, not converted. `Some` for exactly the maps
-/// [`MapRow::is_problem`] says need a look: the Problems switch, the
-/// counts and this list share that one test.
-fn trouble(r: &MapRow) -> Option<u8> {
-    if !r.is_problem() {
-        return None;
-    }
-    match r.state {
-        "failed" => Some(0),
-        "converting" => None,
-        "not_converted" => Some(4),
-        _ if !r.errors.is_empty() => Some(1),
-        _ if r.refused > 0 => Some(2),
-        "stale" => Some(3),
-        _ => None,
-    }
-}
-
 /// The maps that need a look, worst first, each a row that picks its map.
 fn needs_attention(ui: &Ui, app: &mut App, rows: &[MapRow]) {
     let query = app.imports.query.trim().to_lowercase();
     const SHOWN: usize = 8;
-    let mut bad: Vec<(&MapRow, u8)> = rows.iter().filter_map(|r| Some((r, trouble(r)?))).collect();
+    let mut bad: Vec<(&MapRow, u8)> = rows.iter().filter_map(|r| Some((r, r.trouble()?))).collect();
     // The search filters this card with the list beside it.
     bad.retain(|(r, _)| query.is_empty() || r.stem.contains(&query) || r.title.to_lowercase().contains(&query));
     bad.sort_by(|(a, x), (b, y)| x.cmp(y).then(b.errors.len().cmp(&a.errors.len())).then(a.title.cmp(&b.title)));
@@ -1425,10 +1406,10 @@ mod tests {
         let mut skipped = map("c", "converted");
         skipped.refused = 1;
         let stale = map("d", "stale");
-        let order: Vec<_> = [&stale, &skipped, &errors, &failed].iter().map(|r| trouble(r)).collect();
+        let order: Vec<_> = [&stale, &skipped, &errors, &failed].iter().map(|r| r.trouble()).collect();
         assert_eq!(order, [Some(3), Some(2), Some(1), Some(0)]);
-        assert_eq!(trouble(&map("e", "not_converted")), Some(4));
-        assert_eq!(trouble(&map("f", "converting")), None);
+        assert_eq!(map("e", "not_converted").trouble(), Some(4));
+        assert_eq!(map("f", "converting").trouble(), None);
     }
     #[test]
     fn numbers_group_in_thousands() {
