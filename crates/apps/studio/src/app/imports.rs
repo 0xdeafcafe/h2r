@@ -21,6 +21,7 @@
 //! with errors or losses carries them as `gaps`.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use cmd_import::{Game, Kind, Source, Status};
@@ -78,7 +79,9 @@ pub struct Imports {
     /// Read the selected section only on request, never on the draw path.
     pub log: Option<ImportLog>,
     /// The last read of the stores and when.
-    read: Option<(Instant, Vec<GameRead>)>,
+    read: Option<(Instant, Arc<[GameRead]>)>,
+    /// Home's conversion summaries, derived from this read and the current scan.
+    pub(super) home_rows: Option<Vec<super::home_attention::Row>>,
 }
 
 pub struct ImportLog {
@@ -454,7 +457,7 @@ fn source_game(s: &Source) -> Option<StoreGame> {
 
 impl App {
     /// Every game's conversions, read now (a read within [`FRESH`] stands).
-    fn imports_read(&mut self, force: bool) -> Vec<GameRead> {
+    fn imports_read(&mut self, force: bool) -> Arc<[GameRead]> {
         if !force
             && let Some((at, read)) = &self.imports.read
             && at.elapsed() < FRESH
@@ -462,9 +465,20 @@ impl App {
             return read.clone();
         }
         let tags = ::content::store::tags_root(&self.data_root());
-        let read: Vec<GameRead> = StoreGame::all().into_iter().map(|g| read_game(&tags, g)).collect();
+        let read: Arc<[GameRead]> = StoreGame::all().into_iter().map(|g| read_game(&tags, g)).collect();
+        self.imports.home_rows = None;
         self.imports.read = Some((Instant::now(), read.clone()));
         read
+    }
+
+    /// Home and Imports share the store read's lifetime. Do not copy
+    /// logs or walk every map for each frame of the welcome page.
+    pub(super) fn cached_home_rows(&self) -> Option<&[super::home_attention::Row]> {
+        let (at, _) = self.imports.read.as_ref()?;
+        if at.elapsed() >= FRESH {
+            return None;
+        }
+        self.imports.home_rows.as_deref()
     }
 
     /// Drop the last read: the next one reads the files again.
@@ -529,7 +543,9 @@ impl App {
     /// The Imports view's maps of `game`: every map of the disc folder's
     /// sources and every level of the store, one row each.
     pub fn imports_rows(&mut self, game: StoreGame, force: bool) -> Vec<MapRow> {
-        let read = self.imports_read(force).into_iter().find(|r| r.game == Some(game)).unwrap_or_default();
+        let reads = self.imports_read(force);
+        let empty = GameRead::default();
+        let read = reads.iter().find(|r| r.game == Some(game)).unwrap_or(&empty);
         let sources = self.imports_sources(game);
         let blank = |stem: &str, state: &'static str| MapRow {
             game,
@@ -630,7 +646,8 @@ impl App {
                     })
                 })
                 .collect();
-            let read = read.iter().find(|r| r.game == Some(game)).cloned().unwrap_or_default();
+            let empty = GameRead::default();
+            let read = read.iter().find(|r| r.game == Some(game)).unwrap_or(&empty);
             let maps: Vec<Value> = rows
                 .iter()
                 .filter(|r| state.is_none_or(|s| r.state == s || (s == "problem" && r.is_problem())))

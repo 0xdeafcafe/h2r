@@ -183,6 +183,7 @@ pub mod activity;
 pub mod jobs;
 pub mod extract;
 pub mod imports;
+pub mod home_attention;
 pub mod campaign_evolved_import;
 pub mod imports_titles;
 pub mod cross_game;
@@ -1510,6 +1511,7 @@ impl App {
         self.session.set_data_root(root.clone());
         self.hoppers.set_data_root(root.clone());
         self.data_root = Some(root);
+        self.imports_forget();
         self.refresh_packages();
     }
 

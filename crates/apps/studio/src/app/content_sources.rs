@@ -96,6 +96,8 @@ struct Watch {
 #[derive(Default)]
 pub struct ContentSources {
     folder: Option<PathBuf>,
+    /// A repair from Home brings this source into view on the Games page.
+    pub(super) reveal: Option<String>,
     found: Option<Arc<Found>>,
     watch: Option<Watch>,
     install: Option<Arc<Mutex<Progress>>>,
@@ -185,6 +187,7 @@ impl App {
 
     /// Look in `folder` from now on (the agent API, tests).
     pub fn set_content_folder(&mut self, folder: PathBuf) {
+        self.imports.home_rows = None;
         self.content.found = None;
         self.content.folder = Some(folder.clone());
         if let Some(w) = &self.content.watch
@@ -212,6 +215,7 @@ impl App {
     /// Show `found` as the last look at the folder (tests).
     #[cfg(test)]
     pub(crate) fn set_content_for_test(&mut self, found: Found) {
+        self.imports.home_rows = None;
         self.content.folder = Some(found.folder.clone());
         self.content.found = Some(Arc::new(found));
     }
@@ -219,6 +223,10 @@ impl App {
     /// The last look at the folder; `None` until the first lands.
     pub fn content(&self) -> Option<&Found> {
         self.content.found.as_deref()
+    }
+
+    pub(crate) fn take_games_source(&mut self) -> Option<String> {
+        self.content.reveal.take()
     }
 
     /// The install in flight.
@@ -264,6 +272,7 @@ impl App {
             }
         }
         if landed {
+            self.imports.home_rows = None;
             self.content.rescanning = false;
             self.read_level_pictures();
         }
@@ -273,6 +282,7 @@ impl App {
             p.finished.clone().map(|r| (p.source.clone(), r))
         });
         if let Some((source, result)) = ended {
+            self.imports_forget();
             self.content.install = None;
             let after = self.content.open_after.take();
             if let Some(open) = after {
@@ -301,6 +311,7 @@ impl App {
             let Ok(look) = w.found.recv_timeout(left) else { return false };
             if self.content.folder.as_ref().is_none_or(|f| *f == look.folder) {
                 self.content.found = Some(Arc::new(look));
+                self.imports.home_rows = None;
                 self.read_level_pictures();
                 self.poll_content();
                 return true;
@@ -449,6 +460,7 @@ impl App {
             job,
             ..Progress::default()
         }));
+        self.imports.home_rows = None;
         self.content.install = Some(Arc::clone(&progress));
         self.content.last = None;
         Ok((s, snapshot, self.data_root(), progress))

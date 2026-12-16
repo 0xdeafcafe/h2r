@@ -55,7 +55,7 @@ const MARK_W: f32 = 22.0;
 /// How long a typed name is held for the next letter, in seconds.
 const AHEAD_HOLD: f64 = 1.0;
 /// Why a file picker is off in a window-less run.
-const NO_WINDOW: &str = "File pickers open in the window only";
+pub(super) const NO_WINDOW: &str = "File pickers open in the window only";
 
 /// What is picked in the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -408,6 +408,10 @@ fn shown(path: &Path) -> String {
 /// lets the page open the system's file pickers.
 pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut GamesUi, dialogs: bool, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
     app.poll_content();
+    if let Some(source) = app.take_games_source() {
+        // A repair must show the source even if the last visit was a search.
+        *st = GamesUi { pick: Some(Pick::Source(source)), reveal: true, ..Default::default() };
+    }
     let mut actions: Vec<Action> = Vec::new();
     let model = Model::build(app);
     // The keys act on what the last frame drew: the rows and cards the
@@ -502,7 +506,7 @@ fn head(ui: &Ui, app: &mut App, st: &mut GamesUi, model: &Model, dialogs: bool, 
 }
 
 /// Pick the disc folder in the system's dialog.
-fn choose_folder(app: &mut App) {
+pub(super) fn choose_folder(app: &mut App) {
     if let Some(folder) = rfd::FileDialog::new().set_title("Choose the folder holding your Halo discs or maps").pick_folder() {
         app.set_content_folder(folder);
     }
