@@ -81,7 +81,10 @@ fn a_biped_extracts_as_a_skinned_glb_with_its_clip_and_an_obj() {
     assert_eq!(doc["animations"][0]["name"], "combat:idle");
     let clip = anim_edit::read_gltf(&glb, 0).unwrap();
     assert_eq!(clip.clip.frames(), 3);
-    assert_eq!(clip.rest.len(), 2);
+    // A rest transform for each of the file's nodes, the joints among them.
+    assert_eq!(clip.rest.len(), doc["nodes"].as_array().unwrap().len());
+    let clip_nodes: Vec<&str> = clip.clip.nodes().iter().filter_map(|n| n.name.as_deref()).collect();
+    assert!(clip_nodes.contains(&"joint_body") && clip_nodes.contains(&"joint_arm"), "{clip_nodes:?}");
     // Two quads, two triangles each; metres and Y up: the arm's far end
     // (x = 1.6 world units) is at 1.6 * 3.048 m.
     let scene = structure_import::gltf::read(&bytes, None).unwrap();

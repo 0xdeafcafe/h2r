@@ -18,6 +18,12 @@ fn ease(t: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
+/// `a` to `b` by `t`, exactly `a` at 0 and exactly `b` at 1: a fully
+/// blended surface lands on its target height, not an ulp past it.
+fn mix(a: f32, b: f32, t: f32) -> f32 {
+    a * (1. - t) + b * t
+}
+
 fn window(x: f32, start: f32, rise: f32, fall: f32, end: f32) -> f32 {
     ease((x - start) / (rise - start)) * ease((end - x) / (end - fall))
 }
@@ -392,12 +398,12 @@ impl Layout {
         if self.index == 0 {
             if self.opening().is_some() {
                 let sill = window(u, -10., -9., 16., 21.) * (1. - ease((y.abs() - 10.) / 5.));
-                floor += (lane - floor) * sill;
+                floor = mix(floor, lane, sill);
             }
             // The live plate clears the starter grid by four height
             // quanta, with a shallow transition at all four edges.
             let pad = u.abs().max(y.abs());
-            floor += (4. / Z_UNITS - floor) * (1. - ease((pad - 6.5) / 2.));
+            floor = mix(floor, 4. / Z_UNITS, 1. - ease((pad - 6.5) / 2.));
             // The renderer chooses the dominant material per half-unit
             // cell. Broad insets make the two branches legible from the
             // launch pad even where there is no room for another prop.

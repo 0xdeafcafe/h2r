@@ -842,7 +842,9 @@ impl Live {
             .filter(|a| a.result.as_ref().err().is_some_and(Failed::absent))
             .map(|a| a.method)
             .collect();
-        let answered = done.answers.iter().any(|a| a.result.is_ok());
+        // `GONE` is the game's answer about the selected object, not a
+        // failed read.
+        let answered = done.answers.iter().any(|a| a.result.as_ref().map_or_else(Failed::gone, |_| true));
         if !answered {
             gate.failed = Some(if gate.failures.is_empty() {
                 format!("the game offers none of {}", gate.absent.join(", "))
