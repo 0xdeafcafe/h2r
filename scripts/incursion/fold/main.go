@@ -63,6 +63,32 @@ func writeJSON(name string, v any) {
 	}
 }
 func main() {
+	if (len(os.Args) == 4 || len(os.Args) == 5) && os.Args[1] == "audit" {
+		var m surfaceMesh
+		var plan scenePlan
+		readJSON(os.Args[2], &m)
+		readJSON(os.Args[3], &plan)
+		if len(os.Args) == 5 {
+			var saved []planting
+			readJSON(os.Args[4], &saved)
+			if err := plan.checkScenery(saved); err != nil {
+				panic(err)
+			}
+			fmt.Println("matched scenery positions", len(saved))
+		}
+		if err := m.audit(plan); err != nil {
+			panic(err)
+		}
+		m.survey()
+		for _, j := range plan.Jumps {
+			m.profile(j)
+		}
+		return
+	}
+	if len(os.Args) == 7 && os.Args[1] == "landscape" {
+		landscape(os.Args[2:])
+		return
+	}
 	if len(os.Args) == 5 && os.Args[1] == "settle" {
 		var m surfaceMesh
 		var trees []planting
