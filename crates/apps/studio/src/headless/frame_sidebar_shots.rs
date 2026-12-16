@@ -113,3 +113,94 @@ fn get_started_is_a_tab_in_each_state() {
     drop(turn);
     found.done();
 }
+
+/// Whether a window of the scene has `part` in its name.
+fn window(h: &Headless, part: &str) -> bool {
+    h.scene.windows.iter().any(|w| w.name.contains(part))
+}
+
+/// The window's width as the sidebar's body drew it, if it did.
+fn body_width(h: &Headless) -> Option<f32> {
+    h.scene.windows.iter().find(|w| w.name.contains("tag-library") && !w.name.contains("strip")).map(|w| w.rect[2] - w.rect[0])
+}
+
+/// The tag library is beside every page: World, a tag's tab, Get Started and
+/// Devices. Folded it is a strip; in a window under 1200 points it starts
+/// folded and a click on the strip opens it over the page. With no tag store
+/// or nothing open it says so. The front page never changes by showing it.
+#[test]
+fn the_tag_library_is_a_sidebar_beside_each_page() {
+    use crate::app::frame::{LibraryMode, LibraryScope};
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("sidebar-beside");
+    let mut found = Findings::default();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let narrow = size[0] < 1200.0;
+
+        // Nothing open, no tag store: Get Started with the sidebar saying so.
+        let mut bare = App::new();
+        bare.set_data_root(t.0.join("bare"));
+        bare.load_session_snapshot();
+        snap(&mut h, &mut bare, &mut found, "nothing-open-no-store");
+        assert_eq!(bare.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Home));
+        if narrow {
+            assert!(window(&h, "tag-library-strip"), "under 1200 pt it starts as a strip");
+            assert_eq!(bare.frame.library.mode(), LibraryMode::Strip);
+        } else {
+            assert!(body_width(&h).is_some_and(|w| (w - 280.0).abs() < 1.0), "280 pt docked: {:?}", body_width(&h));
+        }
+
+        super::tests::browser_tree(&t.0.join("data"));
+        let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
+            &t.0,
+            crate::app::tag_tests::map(),
+            crate::app::shell_tests::registry(),
+        );
+        // The strip is the way in a narrow window; show the body to draw the pages with it.
+        app.show_library(Some(LibraryScope::Scenario));
+        let front = app.front_page();
+        snap(&mut h, &mut app, &mut found, "beside-world");
+        assert_eq!(app.front_page(), front, "showing the sidebar changes no page");
+        assert!(window(&h, "win:tag-library") || h.scene.find("win:tag-library").is_ok());
+        assert!(h.scene.find("win:viewport").is_ok(), "the World keeps the rest");
+
+        // Everything: the library's tree.
+        app.show_library(Some(LibraryScope::Everything));
+        snap(&mut h, &mut app, &mut found, "everything-scope");
+        assert!(!h.studio.library.shown().is_empty(), "the tree lists the store");
+
+        // A tag's tab, Get Started and Devices keep it beside them.
+        app.dispatch(Action::OpenDoc(Doc::Tag(crate::app::shell_tests::kit_id())));
+        app.show_library(None);
+        snap(&mut h, &mut app, &mut found, "beside-a-tag-tab");
+        assert!(h.scene.find("win:tag-library").is_ok());
+        app.dispatch(Action::ShowHome);
+        app.show_library(None);
+        snap(&mut h, &mut app, &mut found, "beside-get-started");
+        assert!(h.scene.find("win:tag-library").is_ok());
+        app.open_page("devices").unwrap();
+        app.show_library(None);
+        snap(&mut h, &mut app, &mut found, "beside-devices");
+        assert!(h.scene.find("win:tag-library").is_ok());
+
+        // Folded: a strip of 28 points; narrow, a click on it opens it over the page.
+        app.open_page("world").unwrap();
+        app.frame.library.fold();
+        snap(&mut h, &mut app, &mut found, "folded");
+        assert!(window(&h, "tag-library-strip"));
+        assert!(body_width(&h).is_none());
+        if narrow {
+            app.frame.library.show();
+            snap(&mut h, &mut app, &mut found, "overlay-over-the-page");
+            assert!(matches!(app.frame.library.mode(), LibraryMode::Overlay(_)));
+            assert!(h.scene.find("win:tag-library").is_ok());
+            assert!(window(&h, "tag-library-strip"), "the strip stays under the overlay");
+            app.frame.library.fold();
+        }
+    }
+    drop(turn);
+    found.done();
+}

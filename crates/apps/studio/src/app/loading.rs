@@ -493,7 +493,6 @@ impl App {
         self.loads.generation += 1;
         // The level is what the window shows from here.
         self.leave_home();
-        self.frame.repository = false;
         let cache_key = match &open {
             Open::Derived { key, .. } => key.clone(),
             _ => String::new(),

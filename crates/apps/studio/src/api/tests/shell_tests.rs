@@ -695,7 +695,7 @@ fn shell_panel_outliner_chooses_the_scenarios_outliner_tab() {
     let t = Temp::new("shell-panel-outliner");
     let mut app = app(&t);
     let mut api = Api::new();
-    app.choose_level_tab(LevelTab::Tags);
+    app.choose_level_tab(LevelTab::Environment);
     call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel": "outliner"}));
     assert_eq!(app.level_tab(), Some(LevelTab::Outliner));
     let mut blank = App::new();

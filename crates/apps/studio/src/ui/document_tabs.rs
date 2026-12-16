@@ -25,7 +25,6 @@ use crate::ui::interact;
 pub(super) const WINDOW: &str = "##document-tabs";
 /// The switch's words.
 const MAP_HOME: &str = "World";
-const TAGS_HOME: &str = "Tags";
 const SCRIPTS: &str = "Scripts";
 const CINEMATICS: &str = "Cinematics";
 /// The strip's width under which the chain's links are left out.
@@ -42,7 +41,6 @@ const NOTE_MAX: f32 = 200.0;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Go {
     World,
-    Tags,
     Scripts,
     Cinematics,
     Link(LinkPage),
@@ -138,7 +136,6 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         let level_tools = map_at.is_some() && app.session.is_open() && app.loaded_halo1().is_none();
         let in_cine = page == Page::Cinematics;
         let in_scripts = page == Page::Scripts;
-        let in_tags = page == Page::Tags;
         let in_map = page == Page::World;
         let map_name = map_at.map(|_| doc_label(Doc::Map));
         let mut switches = Vec::new();
@@ -170,14 +167,6 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
                 tip: "Cinematics: this scenario\u{2019}s shots, camera and timeline".to_owned(),
             });
         }
-        switches.push(Switch {
-            go: Go::Tags,
-            word: TAGS_HOME,
-            id: "home-tags".to_owned(),
-            glyph: theme::type_glyph::tags_home(),
-            on: in_tags,
-            tip: "Tags: every tag across the maps and packages, with filters and previews (Assets > Tag library)".to_owned(),
-        });
         // The link pages, in the order they opened (`App::strip_pages`).
         for link in app.strip_pages().into_iter().filter_map(|p| match p {
             Page::Link(link) => Some(link),
@@ -270,17 +259,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             let tip = if word.is_empty() { s.tip.clone() } else { s.tip.split_once(": ").map_or(s.tip.clone(), |(_, rest)| capitalised(rest)) };
             ui.set_item_tooltip(tip);
             if s.go == Go::World {
-                // A tag dragged from Tags onto World opens the map, to drop it there.
-                if in_tags && interact::dragging_over(ui, |p| matches!(p, Payload::Tag(_))) {
-                    go = Some(Go::World);
-                }
             }
             // A middle-click or Close page closes what the strip may: a
             // link page leaves it; World is pinned and offers neither.
             let switch_page = match s.go {
                 Go::World => Some(Page::World),
                 Go::Link(link) => Some(Page::Link(link)),
-                Go::Tags | Go::Scripts | Go::Cinematics => None,
+                Go::Scripts | Go::Cinematics => None,
             };
             if let Some(close) = switch_page.and_then(close_from_strip) {
                 if ui.is_item_clicked_with_button(MouseButton::Middle) {
@@ -399,7 +384,6 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             Go::World => "world".to_owned(),
             Go::Scripts => app.page_key(Page::Scripts),
             Go::Cinematics => app.page_key(Page::Cinematics),
-            Go::Tags => "tags".to_owned(),
             Go::Link(link) => link.key().to_owned(),
         });
         if let Some(key) = key
@@ -441,7 +425,7 @@ fn close_from_strip(page: Page) -> Option<StripClose> {
         Page::World | Page::Doc(Doc::Map) => None,
         Page::Doc(doc) => Some(StripClose::Doc(doc)),
         Page::Link(link) => Some(StripClose::Link(link)),
-        Page::Tags | Page::Scripts | Page::Cinematics => None,
+        Page::Tag | Page::Scripts | Page::Cinematics => None,
     }
 }
 
@@ -489,7 +473,7 @@ mod tests {
     fn the_strip_never_closes_world() {
         assert_eq!(close_from_strip(Page::World), None);
         assert_eq!(close_from_strip(Page::Doc(Doc::Map)), None);
-        for fixed in [Page::Tags, Page::Scripts, Page::Cinematics] {
+        for fixed in [Page::Tag, Page::Scripts, Page::Cinematics] {
             assert_eq!(close_from_strip(fixed), None, "{fixed:?}");
         }
         assert_eq!(close_from_strip(Page::Doc(Doc::Playlists)), Some(StripClose::Doc(Doc::Playlists)));

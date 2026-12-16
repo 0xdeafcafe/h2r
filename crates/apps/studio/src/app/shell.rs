@@ -1402,7 +1402,6 @@ impl App {
                 tab.bench = Some(link.clone());
             }
             self.leave_home();
-            self.frame.repository = false;
             if matches!(doc, Doc::Tag(_) | Doc::Map) {
                 self.set_browse(None);
             }

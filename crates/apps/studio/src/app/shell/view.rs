@@ -29,9 +29,10 @@ pub enum Page {
     /// a level is open, and the strip never closes it (File > Close
     /// scenario does). The map's tab is this page.
     World,
-    /// The Tags home: every tag across the maps and packages. With no
-    /// level open and no tab in front, the window is on it.
-    Tags,
+    /// A tag of the library shown on its own: with no level open, the one
+    /// tag the sidebar opened, in the Bench. It has no tab of its own and
+    /// leaves with the chain's link.
+    Tag,
     /// The open level's scripts.
     Scripts,
     /// The open level's cinematics.
@@ -475,7 +476,7 @@ impl App {
         };
         match page {
             Page::World => "world".to_owned(),
-            Page::Tags => "tags".to_owned(),
+            Page::Tag => "tag".to_owned(),
             Page::Scripts => level("scripts"),
             Page::Cinematics => level("cinematics"),
             Page::Link(link) => link.key().to_owned(),
@@ -487,7 +488,7 @@ impl App {
     pub fn page_title(&self, page: Page) -> String {
         match page {
             Page::World => "World".to_owned(),
-            Page::Tags => "Tags".to_owned(),
+            Page::Tag => self.frame.chain.current().map_or_else(|| "Tag".to_owned(), |l| frame::short_name(&l.address)),
             Page::Scripts => "Scripts".to_owned(),
             Page::Cinematics => "Cinematics".to_owned(),
             Page::Link(link) => link.title().to_owned(),
@@ -496,18 +497,21 @@ impl App {
     }
 
     /// The page in front, in this order: the link page whose link the chain
-    /// is on (Get Started and Games among them); the Tags home while it is
-    /// shown with no link of a tab in front; else the front tab's page, the
-    /// map's being World, or the level's Scripts or Cinematics when its
-    /// tools are in front on that tab. Nothing open is Get Started, which
-    /// is a tab like any other and opens into the strip.
+    /// is on (Get Started and Games among them); a library tag the chain is
+    /// on with no level and no tab open to hold it (Tag); else the front
+    /// tab's page, the map's being World, or the level's Scripts or
+    /// Cinematics when its tools are in front on that tab. Nothing open is
+    /// Get Started, which is a tab like any other and opens into the strip.
     pub fn front_page(&self) -> Page {
         let link = self.frame.chain.current();
         if let Some(page) = link.and_then(|l| LinkPage::of(&l.address)) {
             return Page::Link(page);
         }
-        if self.frame.repository && (link.is_none() || self.browsing().is_some()) {
-            return Page::Tags;
+        if link.is_some_and(|l| matches!(l.address, Address::Tag { .. }))
+            && self.tabs.front.is_none()
+            && !self.tabs.has(Doc::Map)
+        {
+            return Page::Tag;
         }
         match self.tabs.front {
             None if !self.tabs.has(Doc::Map) => Page::Link(LinkPage::Home),
@@ -526,7 +530,7 @@ impl App {
     /// while the level's tools are in front (Here, its scenario or one of
     /// its placements on the chain).
     fn level_page(&self) -> Option<Page> {
-        if !self.level_tools() || self.frame.repository {
+        if !self.level_tools() {
             return None;
         }
         let tools = match self.frame.chain.current() {
@@ -553,7 +557,7 @@ impl App {
         match page {
             Page::Scripts => Body::Scripts,
             Page::Cinematics => Body::Cinematics,
-            Page::World | Page::Tags => Body::Dock,
+            Page::World | Page::Tag => Body::Dock,
             Page::Link(link) => link.body(),
             Page::Doc(doc) => self.doc_body(doc),
         }
@@ -587,7 +591,6 @@ impl App {
         if self.level_tools() {
             pages.extend([Page::Scripts, Page::Cinematics]);
         }
-        pages.push(Page::Tags);
         let mut links: Vec<LinkPage> = self.tabs.links.iter().map(|(page, _)| *page).collect();
         if let Page::Link(front) = self.front_page()
             && !links.contains(&front)
@@ -595,6 +598,9 @@ impl App {
             links.push(front);
         }
         pages.extend(links.into_iter().map(Page::Link));
+        if self.front_page() == Page::Tag {
+            pages.push(Page::Tag);
+        }
         pages.extend(self.tabs.list().iter().filter(|t| t.doc != Doc::Map).map(|t| Page::Doc(t.doc)));
         pages
     }
@@ -650,9 +656,10 @@ impl App {
         }
         match key {
             "tags" => {
-                self.show_tags_home();
+                self.show_library(None);
                 return Ok(());
             }
+            "tag" => return Err("open a tag from the tag library: Tag is the page it shows".into()),
             "world" => return self.open_level_page(Page::World),
             _ => {}
         }
@@ -760,7 +767,7 @@ impl App {
         match self.front_page() {
             Page::Doc(doc) => Some(doc),
             Page::World | Page::Scripts | Page::Cinematics => self.tabs.has(Doc::Map).then_some(Doc::Map),
-            Page::Tags | Page::Link(_) => None,
+            Page::Tag | Page::Link(_) => None,
         }
     }
 
@@ -779,7 +786,7 @@ impl App {
             },
             // The open font, as the header's Save writes it.
             Page::Link(LinkPage::Fonts) => self.font_save_off().map_or(Ok(Action::SaveFont), Err),
-            Page::Tags | Page::Link(_) => Err("The page in front has no document to save"),
+            Page::Tag | Page::Link(_) => Err("The page in front has no document to save"),
             // The same reason File > Save playlist file gives.
             Page::Doc(Doc::Playlists) if !self.hoppers.is_open() => Err(NO_PLAYLIST_FILE),
             // Edited screens of ours with no checkout to save into.
@@ -822,12 +829,12 @@ impl App {
     /// World in front for a route that edits the open level (a placement
     /// revealed, block-out, a level tool): World keeps the level's tool it
     /// was left on, and Scripts or Cinematics give way to it. With no level
-    /// open the Tags home shows instead, where a map's tags are listed.
+    /// open the tag library shows instead, on everything.
     pub fn open_world(&mut self) -> Result<(), String> {
         if self.tabs.has(Doc::Map) {
             self.open_level_page(Page::World)
         } else {
-            self.show_tags_home();
+            self.show_library(Some(frame::LibraryScope::Everything));
             Ok(())
         }
     }
@@ -837,8 +844,7 @@ impl App {
     /// gives way and a link page it lands on joins the strip.
     pub fn hop_to(&mut self, address: Address, lens: &str) {
         self.leave_home();
-        let ask = self.frame.repository.then_some("repository");
-        let scope = frame::scope_for(&self.frame.chain, self.loaded_map(), ask);
+        let scope = frame::scope_for(&self.frame.chain, self.loaded_map(), None);
         self.frame.chain.hop(Link { address, lens: lens.into(), selection: None, scope });
         self.sync_pages();
     }
@@ -881,7 +887,11 @@ impl App {
                 self.close_link_page(link);
                 Ok(())
             }
-            page @ (Page::Tags | Page::Scripts | Page::Cinematics) => {
+            Page::Tag => {
+                self.frame.chain.restore(None);
+                Ok(())
+            }
+            page @ (Page::Scripts | Page::Cinematics) => {
                 Err(format!("{} stays open", self.page_title(page)))
             }
         }
@@ -894,7 +904,6 @@ impl App {
     fn open_single(&mut self, doc: Doc) {
         self.frame.peek = None;
         self.leave_home();
-        self.frame.repository = false;
         match doc {
             Doc::Rules => self.rules.opened = true,
             Doc::GameContent => self.game_setup.hub = true,
@@ -945,7 +954,6 @@ impl App {
                 self.open_clip(&row)?;
             }
             _ => {
-                self.frame.repository = false;
                 let logged = self.logged;
                 match crate::app::assets::AssetId::parse(key) {
                     Ok(_) => self.open_asset(key, None),
@@ -973,17 +981,26 @@ impl App {
         Ok(())
     }
 
-    /// The Tags home in front (Assets > Tag library, the strip's Tags):
-    /// Home gives way, and a link that is not a tag of every map leaves
-    /// the chain.
-    pub fn show_tags_home(&mut self) {
-        self.leave_home();
-        self.frame.repository = true;
-        if !self.frame.chain.current().is_some_and(|link| {
-            matches!(link.address, Address::Tag { .. }) && link.scope == frame::Scope::Everywhere
-        }) {
-            self.frame.chain.restore(None);
+    /// The tag library sidebar shown and its search focused (Assets > Tag
+    /// library, Cmd+L, `shell.open {page: "tags"}`): docked open in a wide
+    /// window, over the page in a narrow one. The page in front stays.
+    /// `scope` sets what it lists; This scenario needs a level open.
+    pub fn show_library(&mut self, scope: Option<frame::LibraryScope>) {
+        self.frame.library.show();
+        self.frame.library.focus = true;
+        if let Some(scope) = scope {
+            self.set_library_scope(scope);
         }
+    }
+
+    /// What the sidebar lists. This scenario needs a level open: with none
+    /// it stays on Everything.
+    pub fn set_library_scope(&mut self, scope: frame::LibraryScope) {
+        let level = self.session.is_open();
+        self.frame.library.scope = match scope {
+            frame::LibraryScope::Scenario if !level => frame::LibraryScope::Everything,
+            other => other,
+        };
     }
 
     /// World, Scripts or Cinematics in front: the open level's pages.
@@ -1004,7 +1021,6 @@ impl App {
             (_, kept) => kept,
         };
         self.leave_home();
-        self.frame.repository = false;
         if !self.choose_level_tab(tab) {
             self.dispatch(Action::FocusDoc(Doc::Map));
         }
@@ -1016,7 +1032,6 @@ impl App {
     pub(crate) fn open_link_page(&mut self, page: LinkPage) {
         self.frame.peek = None;
         self.leave_home();
-        self.frame.repository = false;
         let kept = self.tabs.links.iter().find(|(p, _)| *p == page).map(|(_, l)| l.clone());
         match kept {
             Some(link) => {
@@ -1063,7 +1078,7 @@ impl App {
                     let _ = self.open_page(key);
                 }
                 // Nothing left: Get Started is the page nothing falls back to.
-                (None, None) => self.frame.repository = false,
+                (None, None) => {}
             }
         }
     }

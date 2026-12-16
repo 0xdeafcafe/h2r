@@ -998,7 +998,6 @@ fn open_link(app: &mut App, from: &Address, target: &LinkTarget, beside: bool, k
         && key.group.0 != *b"scnr"
     {
         app.leave_home();
-        app.frame.repository = false;
         app.frame.tab_open = if keep { TabOpen::Keep } else { TabOpen::Preview };
         actions.push(Action::OpenAsset { asset: from.to_string(), map: Some(map.clone()) });
         return;

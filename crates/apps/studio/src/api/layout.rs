@@ -21,15 +21,20 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
 }
 
 /// The keys `layout.set` takes.
-const KEYS: [&str; 7] = ["side", "side_open", "side_width", "drawer", "drawer_height", "world_mode", "world_beside"];
+const KEYS: [&str; 9] = ["side", "side_open", "side_width", "drawer", "drawer_height", "world_mode", "world_beside", "library_open", "library_width"];
 
 fn rect(a: crate::app::dock::Area) -> Value {
     json!([a.x, a.y, a.w, a.h])
 }
 
+/// The tag library sidebar: showing, width, scope, overlay.
+fn library(app: &App) -> Value {
+    let l = &app.frame.library;
+    json!({"open": l.showing(), "width": l.open_width(), "scope": l.scope.id(), "overlay": l.overlay})
+}
+
 fn get(app: &App) -> Value {
-    let index = app.dock_index();
-    let dock = &app.frame.docks[index];
+    let dock = &app.frame.dock;
     let seen = |panel: Panel| app.frame.dock_seen.iter().find(|(p, _)| *p == panel).map(|(_, r)| *r);
     let regions: Vec<Value> = Region::ALL
         .into_iter()
@@ -56,8 +61,9 @@ fn get(app: &App) -> Value {
         })
         .collect();
     json!({
-        "workspace": if index == 0 { "repository" } else { "map" },
-        "locked": app.frame.panels[index].locked,
+        "workspace": if app.on_repository() { "repository" } else { "map" },
+        "library": library(app),
+        "locked": app.frame.panel.locked,
         "side": dock.side.id(),
         "side_open": dock.side_open(),
         "side_width": dock.side_width,
@@ -127,16 +133,17 @@ fn set(app: &mut App, p: &P) -> Reply {
         Some(Value::Bool(b)) => Some(Some(*b)),
         Some(v) => return Err(invalid(format!("world_beside: true, false or null, not {v}"))),
     };
-    let index = app.dock_index();
+    let library_open = p.has("library_open").then(|| p.bool("library_open")).transpose()?;
+    let library_width = size(p, "library_width")?;
     let moves = side.is_some() || side_open == Some(false) || side_width.is_some() || drawer_height.is_some();
-    if app.frame.panels[index].locked && moves {
+    if app.frame.panel.locked && moves {
         return Err(err(code::REFUSED, "the layout is locked: unlock it in View → Layout first"));
     }
     if world_mode.is_some() && app.level_tab().is_none() {
         return Err(err(code::REFUSED, "world_mode: open a level first; its tools are the World's"));
     }
 
-    let dock = &mut app.frame.docks[index];
+    let dock = &mut app.frame.dock;
     if let Some(side) = side {
         dock.side = side;
     }
@@ -164,8 +171,17 @@ fn set(app: &mut App, p: &P) -> Reply {
         // A tool chosen brings the World forward and shows the side panel
         // it lives in.
         app.choose_level_tab(tab);
-        let world = app.dock_index();
-        app.frame.docks[world].side_hidden = false;
+        app.frame.dock.side_hidden = false;
+    }
+    match library_width {
+        Some(Some(w)) => app.frame.library.set_width(w),
+        Some(None) => app.frame.library.width = None,
+        None => {}
+    }
+    match library_open {
+        Some(true) => app.frame.library.show(),
+        Some(false) => app.frame.library.fold(),
+        None => {}
     }
     Ok(get(app))
 }

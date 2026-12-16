@@ -340,7 +340,7 @@ fn step_tab(app: &App, by: isize) -> Action {
     let front = app.front_page();
     let at = pages.iter().position(|p| *p == front).unwrap_or(0) as isize;
     let n = pages.len().max(1) as isize;
-    let page = pages.get((at + by).rem_euclid(n) as usize).copied().unwrap_or(Page::Tags);
+    let page = pages.get((at + by).rem_euclid(n) as usize).copied().unwrap_or(Page::World);
     Action::OpenPage(app.page_key(page))
 }
 

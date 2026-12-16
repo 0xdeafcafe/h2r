@@ -315,8 +315,8 @@ h2 studio node.reach '{"address":"tag:bitm:objects\\pixels"}'
 
 `chain.get` answers `{here, links, cursor, bench, can_back, can_forward,
 global, layout}`: `layout` includes the viewport share (`here`), its source
-(`here_by`), the home shown (`home`: `map` or `tags`), the drawer, the Map
-home's tool for the open level (`level_tab`) and the Scenario tags list (`tags`).
+(`here_by`), the tag library sidebar (`library`: `{open, width, scope, overlay}`; `scope` is `scenario` or `all`), the drawer, the World's
+tool for the open level (`level_tab`) and the Scenario tags list (`tags`).
 With no level open, `level_tab` is null.
 
 Each link has its `chip`, `tab`, `selection` and `scope`; chips
@@ -329,14 +329,14 @@ Here; `chain.forward` returns along the links a hop has not dropped;
 `chain.close {index}` drops link `index` and the links past it (`REFUSED`
 for no such link).
 
-`chain.layout {here?, home?, drawer?, level_tab?, tags?}` sets the viewport share (75, 50 or 20),
-shows a home, opens or closes the drawer, or picks the Scenario home's tool
+`chain.layout {here?, library?, drawer?, level_tab?, tags?}` sets the viewport share (75, 50 or 20),
+shows, folds, sizes or scopes the tag library sidebar, opens or closes the drawer, or picks the World's tool
 ([studio-redesign.md](../studio-redesign.md#two-homes)).
 
 | Field | Values |
 |---|---|
-| `home` | `map` (the open level; `REFUSED` with none open) or `tags` (the global repository) |
-| `level_tab` | The tool's id or its label: `outliner`, `tags` (Scenario tags), `environment`, `geometry`, `playtest`, `scripts`, `cinematics`. It requires an open level and shows the Scenario home. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
+| `library` | `{open?, width?, scope?}`: `open` shows or folds the sidebar (in a window under 1200 pt, over the page), `width` is points (kept between 220 and 420), `scope` is `scenario` (`REFUSED` with no level open) or `all`. `home` is refused: the Tags home is the sidebar |
+| `level_tab` | The tool's id or its label: `outliner`, `environment`, `geometry`, `playtest`, `scripts`, `cinematics`. `tags` is refused: the scenario's tags are `library.scope`. It requires an open level and shows the Scenario home. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
 | `drawer` | `console`, `problems`, `jobs`, `patches` (Pending edits) or `review` opens the drawer and leaves Home. An empty string closes the drawer. `imports` is refused: Imports is a page (`imports.view`) |
 
 Game types are not a tool: their editors open from the bar's **Game
@@ -354,14 +354,14 @@ applied whether or not the list is shown:
 | `anchor` | Tag ID or name in the open map. `null` lets the panel follow the next active tag. An unknown tag or view leaves the filters unchanged |
 | `uses` | Find uses: a tag of the open map (id or name, as `tag.*` takes them) whose referrers alone are listed; its placements are outlined, as `tag.uses {highlight}` does. `null` lists every tag again. `REFUSED` with no level open |
 
-The same `tags` object sets the Tags home's Map filter and View by
+The same `tags` object sets the tag library's Map filter and View by
 ([frame.md](../frame.md#content)), the state its controls use:
 
 | Field | Meaning |
 |---|---|
 | `maps` | The picked maps, by name; `[]` clears the filter. A name no map has lists nothing |
 | `mode` | `only_in` (tags the picked maps hold and no other map does) or `shared_by` (tags every picked map holds) |
-| `group_by` | `folders` or `type`: how the Tags home groups its rows |
+| `group_by` | `folders` or `type`: how the tag library groups its rows |
 
 A bad `mode` or `group_by`, or a `maps` that is not an array of names, is
 `INVALID_PARAMS` and changes nothing.
@@ -409,13 +409,14 @@ Both are `api/layout.rs`.
 | `side_width` | The width a drag or `layout.set` pinned, points; null follows the window |
 | `drawer` | `console`, `problems`, `jobs`, `patches` or `review`; null while the drawer is closed |
 | `drawer_height` | The drawer's pinned height, points; null for the default share |
-| `world_mode` | The World's tool (`outliner`, `tags`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`); null with no level open |
+| `world_mode` | The World's tool (`outliner`, `environment`, `geometry`, `encounters`, `firefight`, `siege`, `playtest`, `scripts`, `cinematics`); null with no level open |
 | `world_beside` | The tag head's **World beside** switch; null keeps the World beside a tag, false parks it |
-| `regions` | `[{id: "main", "side" or "drawer", panel, rect}]`: the panel each region showed in the last frame and its rectangle, null for a region that took no room |
+| `library_open`, `library_width` | Show or fold the tag library sidebar; its width in points, null for 280 |
+| `regions` | `[{id: "library", "main", "side" or "drawer", panel, rect}]`: the panel each region showed in the last frame and its rectangle, null for a region that took no room |
 | `panels` | Every panel: `{id, label, region, open, shown, rect}`. `shown` is whether the last frame drew it, `rect` its rectangle there |
 
-The panel ids are `world`, `library` (the Tags home), `inspector`, `outliner`,
-`tags` (the scenario's), `environment`, `geometry`, `encounters`, `firefight`,
+The panel ids are `world`, `library` (the tag library sidebar; `tags-home`, `repository`, `scenario-tags` and `map-tags` name it too), `inspector`, `outliner`,
+`environment`, `geometry`, `encounters`, `firefight`,
 `siege`, `playtest`, `scripts`, `cinematics`, `console`, `problems`, `jobs`, `patches` and `review`. Imports is a page of the strip, not a panel ([imports.md](../imports.md)).
 
 `layout.set {side?, side_open?, side_width?, drawer?, drawer_height?, world_mode?, world_beside?}`

@@ -51,7 +51,6 @@ pub fn level_tab(tab: crate::app::level_tab::LevelTab) -> Glyph {
     use crate::app::level_tab::LevelTab::*;
     let group = match tab {
         Outliner => *b"scnr",
-        Tags => return opaque((icon::FILE, look::SCENERY)),
         Environment => *b"sky ",
         Lighting => *b"ligh",
         Geometry => return opaque((icon::BOX, look::set::BLUISH_GREEN)),

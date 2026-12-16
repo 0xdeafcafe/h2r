@@ -1,0 +1,186 @@
+//! The tag library sidebar (docs/apps/studio/frame.md, "The tag library
+//! sidebar"): a fixed region at the window's left edge, from the strip down
+//! to the drawer, beside every page.
+//!
+//! ```text
+//! +---------+------------------------------+      +-+--------------------+
+//! | Tags  « |  the page in front           |      |T| page, with the     |
+//! | [This scenario|Everything]              |      |a| sidebar open over  |
+//! | [ search ] [type] [origin]              |      |g| its left edge      |
+//! | tree ...                                |      |s|                    |
+//! +---------+------------------------------+      +-+--------------------+
+//!    docked, 1200 pt of window and over          folded strip, 28 pt
+//! ```
+//!
+//! Docked, it takes its width off the page (280 pt; a drag sets 220 to 420,
+//! a double-click on the divider gives 280 back). Folded, it is a strip of
+//! [`LibraryState::STRIP`] points with the Tags icon. Under
+//! [`LibraryState::NARROW`] points of window it starts folded and a click on
+//! the strip opens it over the page, with a hairline and a scrim at its right
+//! edge; a click on the page, Escape, or a tag opened folds it again.
+//!
+//! The head holds the scope: **This scenario** lists the open level's tags
+//! ([`SidebarTagsUi`](super::super::sidebar_tags::SidebarTagsUi)), **Everything**
+//! the library's tree ([`library::draw`](super::super::library::draw)).
+use super::*;
+use crate::app::frame::{LibraryMode, LibraryScope, LibraryState};
+
+/// The window the sidebar's body draws in (`win:tag-library`).
+const BODY: &str = "Tags###tag-library";
+/// The strip's window.
+const STRIP: &str = "##tag-library-strip";
+
+/// Where the sidebar and the page go in `main` (what is above the drawer's
+/// body): the sidebar's rectangle, and what the page keeps.
+pub(super) struct Places {
+    /// The strip or the docked body.
+    pub sidebar: Rect,
+    /// What is left of the width for the page.
+    pub page: Rect,
+    /// The body open over the page's left edge, if it is.
+    pub overlay: Option<Rect>,
+}
+
+/// The sidebar's width in the window as the app has it: its docked width,
+/// or the strip's.
+pub(super) fn width(app: &App) -> f32 {
+    match app.frame.library.mode() {
+        LibraryMode::Docked(w) => w,
+        LibraryMode::Strip | LibraryMode::Overlay(_) => LibraryState::STRIP,
+    }
+}
+
+/// The sidebar's and the page's rectangles in `main`.
+pub(super) fn places(app: &App, main: Rect) -> Places {
+    let (sidebar, page) = main.split_x(width(app));
+    let overlay = match app.frame.library.mode() {
+        LibraryMode::Overlay(w) => Some(Rect::new(page.pos[0], page.pos[1], w.min(page.size[0]), page.size[1])),
+        _ => None,
+    };
+    Places { sidebar, page, overlay }
+}
+
+impl Studio {
+    /// The sidebar in `r`: its strip when it is that narrow, else its body.
+    pub(super) fn sidebar(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
+        if r.size[0] <= LibraryState::STRIP + 0.5 {
+            self.sidebar_strip(ui, app, r);
+        } else {
+            self.sidebar_body(ui, app, gpu, r, actions);
+        }
+    }
+
+    /// The folded strip: the Tags icon, which shows the sidebar.
+    fn sidebar_strip(&mut self, ui: &Ui, app: &mut App, r: Rect) {
+        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+        let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
+        let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
+        pinned(ui.window(STRIP), r, flags).build(|| {
+            let _popups = theme::popup_padding(ui);
+            let side = theme::control_h().min(r.size[0]);
+            ui.set_cursor_pos([((r.size[0] - side) * 0.5).max(0.0), theme::STRIP_INSET_Y]);
+            if theme::icon_button_sized(ui, theme::type_glyph::tags_home().0, "tag-library-open", "Tag library (Cmd+L)", false, side) {
+                app.frame.library.show();
+            }
+        });
+    }
+
+    /// The body: the head (the name, the scope, Fold), then the scope's list.
+    fn sidebar_body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
+        let _t = crate::perf::span("ui.library");
+        let level = app.session.is_open();
+        // This scenario needs a level; with none the sidebar lists everything.
+        if !level && app.frame.library.scope == LibraryScope::Scenario {
+            app.frame.library.scope = LibraryScope::Everything;
+        }
+        let window = pinned(ui.window(BODY), r, WindowFlags::empty());
+        window.build(|| {
+            let _dense = theme::density(ui, theme::Density::Compact);
+            ui.align_text_to_frame_padding();
+            {
+                let _bold = ui.push_font(self.fonts.bold);
+                ui.text_colored(theme::TEXT, "Tags");
+            }
+            let fold = theme::control_h();
+            ui.same_line_with_pos((ui.cursor_pos()[0] + ui.content_region_avail()[0] - fold).max(0.0));
+            if theme::chevron_button(ui, "tag-library-fold", "Fold the tag library (Cmd+L)", theme::Chevron::Left) {
+                app.frame.library.fold();
+            }
+            let off = [(!level).then_some("Open a scenario first"), None];
+            let on = usize::from(app.frame.library.scope == LibraryScope::Everything);
+            if let Some(i) = controls::segmented_off(ui, &["This scenario", "Everything"], &off, "tag-library-scope", on) {
+                app.set_library_scope(if i == 0 { LibraryScope::Scenario } else { LibraryScope::Everything });
+            }
+            match app.frame.library.scope {
+                LibraryScope::Scenario => self.map_tags_tool(ui, app),
+                LibraryScope::Everything => {
+                    super::super::library::draw(ui, app, &mut self.library, "here", false, gpu, &mut self.map_list, actions);
+                }
+            }
+            // The window must end on an item, not on a cursor set past its
+            // content (`ImGui::End()`'s check).
+            theme::settle_cursor(ui);
+        });
+    }
+
+    /// The overlay of a narrow window: the body over the page's left edge,
+    /// a scrim over the rest of the page and a hairline at its right edge. A
+    /// click on the page or Escape folds it.
+    pub(super) fn sidebar_overlay(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, places: &Places, actions: &mut Vec<Action>) {
+        let Some(over) = places.overlay else { return };
+        let page = places.page;
+        let edge = over.pos[0] + over.size[0];
+        // The page past the overlay dims, so the overlay reads as the one
+        // thing to act on.
+        let [px, py] = page.pos;
+        let [pw, ph] = page.size;
+        if edge < px + pw {
+            ui.get_foreground_draw_list().add_rect([edge, py], [px + pw, py + ph], theme::black(0.35)).filled(true).build();
+        }
+        self.sidebar_body(ui, app, gpu, over, actions);
+        ui.get_foreground_draw_list().add_line([edge, py], [edge, py + ph], theme::RULE_STRONG).build();
+        let [mx, my] = ui.io().mouse_pos();
+        let outside = mx > edge && mx < px + pw && my >= py && my < py + ph;
+        if outside && ui.is_mouse_clicked(MouseButton::Left) {
+            app.frame.library.fold();
+        }
+        if ui.is_key_pressed(Key::Escape) && !ui.io().want_text_input() {
+            app.frame.library.fold();
+        }
+    }
+
+    /// The divider between a docked sidebar and the page: a drag sets the
+    /// width (220 to 420), a double click gives 280 back.
+    pub(super) fn sidebar_divider(&mut self, ui: &Ui, app: &mut App, sidebar: Rect, locked: bool) {
+        if !matches!(app.frame.library.mode(), LibraryMode::Docked(_)) {
+            return;
+        }
+        let gap = PANE_GAP;
+        let r = Rect::new(sidebar.pos[0] + sidebar.size[0] + gap * 0.5 - DIVIDER_W * 0.5, sidebar.pos[1], DIVIDER_W, sidebar.size[1]);
+        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+        let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
+        let _bg = ui.push_style_color(StyleColor::WindowBg, [0.0; 4]);
+        let window = pinned(ui.window("##dock-divider-library"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
+        window.build(|| {
+            let _popups = theme::popup_padding(ui);
+            let _disabled = theme::off_if(ui, locked, "The panel is locked: unlock it to move this divider");
+            ui.invisible_button("##divider", r.size);
+            let hot = ui.is_item_hovered() || ui.is_item_active();
+            if hot && !locked {
+                ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
+            }
+            if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
+                app.frame.library.width = None;
+            } else if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
+                app.frame.library.set_width(ui.io().mouse_pos()[0] - sidebar.pos[0]);
+            }
+            if !locked {
+                ui.set_item_tooltip("Drag to resize, double-click for 280");
+            }
+            if hot {
+                let x = r.pos[0] + r.size[0] * 0.5;
+                ui.get_window_draw_list().add_line([x, r.pos[1]], [x, r.pos[1] + r.size[1]], theme::DIM).thickness(2.0).build();
+            }
+        });
+    }
+}

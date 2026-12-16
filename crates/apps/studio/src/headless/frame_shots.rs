@@ -146,7 +146,7 @@ fn the_frame_screens_render_with_one_shape() {
     // Environment among them, and no row of views in its panel.
     shot(&mut h, &mut app, &dir, "0-map-tools-row");
     use crate::app::dock::{Panel, Region};
-    assert_eq!(Panel::Tags.region(), Region::Side, "the map's tags are a tool of the Scenario home");
+    assert_eq!(Panel::Library.region(), Region::Library, "the tag library has a region of its own");
     assert_eq!(Panel::Environment.region(), Region::Side, "Environment is a tool");
     assert!(rect(&h, "scenario-view").is_none(), "one place of tools");
     // The place's rail lists its tools, and a click brings one to the front.
@@ -193,7 +193,6 @@ fn the_frame_screens_render_with_one_shape() {
         assert_eq!(app.level_tab(), Some(job));
         let body = match job {
             LevelTab::Outliner => "bench-scenario",
-            LevelTab::Tags => "level-map-tags",
             LevelTab::Environment => "level-light",
             LevelTab::Lighting => "level-lighting",
             LevelTab::Geometry => "level-geometry",
@@ -478,10 +477,9 @@ fn the_frame_screens_render_with_one_shape() {
     // The Tags home: every tag of every map in Here's place, the level
     // still open behind it; no drawer lists tags.
     let kept = app.frame.chain.cursor;
-    app.frame.repository = true;
-    app.frame.chain.restore(None);
+    app.show_library(Some(crate::app::frame::LibraryScope::Everything));
     shot(&mut h, &mut app, &dir, "6-tags-home");
-    assert!(rect(&h, "here-library").is_some());
+    assert!(rect(&h, "tag-library").is_some());
     assert!(rect(&h, "drawer-library").is_none() && rect(&h, "drawer-map-tags").is_none());
     assert!(!h.studio.library.shown().is_empty(), "the Tags home lists the tree");
     assert_eq!(app.loaded_map(), Some("example"));
@@ -493,7 +491,6 @@ fn the_frame_screens_render_with_one_shape() {
         footer.iter().all(|label| ["Console", "Problems", "Jobs", "Pending edits", "Review"].iter().any(|tab| label.starts_with(tab))),
         "the footer is the console, problems, jobs, pending edits and review: {footer:?}"
     );
-    app.frame.repository = false;
     app.frame.chain.restore(kept);
 
     // Packages: the [K] bench.
@@ -854,7 +851,7 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     // Nothing is selected: the tree, and one line where the fields go.
     shot(&mut h, &mut app, &dir, "12-repository-empty");
     assert!(rect(&h, "viewport").is_none(), "the Repository has no World");
-    let tree = rect(&h, "here-library").expect("the tree");
+    let tree = rect(&h, "tag-library").expect("the tree");
     assert!(
         h.scene.items.iter().any(|i| i.label.contains("##lib-here-dir-objects")),
         "the folders are rows: {:?}",
@@ -929,11 +926,10 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     // Map tags is a tool of the Map home, beside the Outliner; the
     // Outliner has no switch to a second list.
     assert!(h.scene.find("###level-sidebar-0").is_err());
-    app.choose_level_tab(LevelTab::Tags);
+    app.show_library(Some(crate::app::frame::LibraryScope::Scenario));
     h.frames(&mut app, 3).unwrap();
-    assert_eq!(app.level_tab(), Some(LevelTab::Tags));
     shot(&mut h, &mut app, &dir, "0g-map-tags-tool");
-    assert!(rect(&h, "level-map-tags").is_some());
+    assert!(rect(&h, "tag-library").is_some());
     assert!(h.scene.find("##sidebar-tags-filter").is_ok());
     assert!(h.scene.find("###sidebar-tags-type-weapon").is_ok(), "a chip for a type the map holds");
     assert!(h.scene.find("###sidebar-tags-type-vehicle").is_err(), "none for a type it lacks");
@@ -982,7 +978,6 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     let weap = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
     assert_eq!(app.front_doc(), before, "a click changes no page");
     assert!(!app.tabs().iter().any(|t| t.doc == weap), "a click opens no tab");
-    assert_eq!(app.level_tab(), Some(LevelTab::Tags));
     assert_eq!(app.tags.selected, Some(crate::app::tag_tests::weap_id()));
     assert!(h.scene.find("##sidebar-tag-edit-close").is_ok(), "the tag's editor is under the list");
     assert!(h.scene.find("win:##map-tags-form").is_ok(), "its fields scroll on their own");
@@ -1005,7 +1000,7 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     // Back at the level, another tag picked takes the editor's place, and
     // still no tab opens for it (the words open its group).
     app.frame.chain.restore(app.scenario_link());
-    app.choose_level_tab(LevelTab::Tags);
+    app.show_library(Some(crate::app::frame::LibraryScope::Scenario));
     app.frame.map_tags.text = "kit".into();
     h.frames(&mut app, 3).unwrap();
     let kit = crate::app::shell_tests::kit_id();

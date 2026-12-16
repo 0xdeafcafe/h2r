@@ -658,7 +658,7 @@ mod tests {
         h.step(&mut app, &click("Tag library###home-repository"))
             .unwrap();
         assert_eq!(app.loaded_map(), Some("loose"));
-        assert!(app.frame.repository);
+        assert!(app.frame.library.showing() && app.frame.library.scope == crate::app::frame::LibraryScope::Everything);
     }
 
     /// How many drawn widgets carry `id`.
@@ -781,7 +781,7 @@ mod tests {
         let t = crate::app::map_cards_tests::Temp::new("tags-no-tree");
         let mut app = crate::App::new();
         app.set_data_root(t.0.join("data"));
-        app.show_tags_home();
+        app.show_library(Some(crate::app::frame::LibraryScope::Everything));
         h.capture(&mut app, 3).unwrap();
         assert!(h.scene.find("Set up tag library###tags-setup").is_ok());
         assert!(h.scene.find("Set up tag library###tags-setup-repository").is_err(), "the list is quiet");

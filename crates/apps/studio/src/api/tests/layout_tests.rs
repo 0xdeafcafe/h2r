@@ -52,8 +52,7 @@ fn the_side_panel_moves_hides_and_comes_back() {
     let g = set(&mut api, &mut app, json!({"side": "left", "side_width": 420}));
     assert_eq!(g["side"], "left");
     assert_eq!(g["side_width"], 420.0);
-    let index = app.dock_index();
-    assert_eq!(app.frame.docks[index].side, crate::app::dock::Side::Left);
+    assert_eq!(app.frame.dock.side, crate::app::dock::Side::Left);
 
     let g = set(&mut api, &mut app, json!({"side_open": false}));
     assert_eq!(g["side_open"], false);
@@ -118,8 +117,7 @@ fn a_locked_layout_refuses_moves_but_not_the_drawer() {
     let t = Temp::new("layout-locked");
     let mut app = app(&t);
     let mut api = Api::new();
-    let index = app.dock_index();
-    app.frame.panels[index].locked = true;
+    app.frame.panel.locked = true;
     for params in [json!({"side": "left"}), json!({"side_open": false}), json!({"side_width": 300}), json!({"drawer_height": 200})] {
         assert_eq!(code_of(api.call(&mut app, m::LAYOUT_SET, params.clone())), code::REFUSED, "{params}");
     }

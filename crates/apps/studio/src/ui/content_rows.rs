@@ -65,7 +65,7 @@ pub(crate) fn run(app: &mut App, row: Row) {
             frame::show_repository(app);
             app.frame.tags_show_all = true;
         }
-        Row::MapTags => frame::show_map_tags(app, false),
+        Row::MapTags => frame::show_map_tags(app),
         Row::Lightmaps => app.dispatch(Action::OpenLightmaps),
         Row::RulesScript => app.dispatch(Action::OpenPage("rules".into())),
         Row::EnginePhysics | Row::MapReview | Row::EngineSimulations => {

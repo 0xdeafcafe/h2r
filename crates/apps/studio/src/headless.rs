@@ -1125,17 +1125,17 @@ mod tests {
         no_strips(&h);
         let before = h.scene.find("win:viewport").unwrap().0;
         // The map's tags are the Map home's own tool, its scenario among them.
-        assert!(app.choose_level_tab(crate::app::level_tab::LevelTab::Tags));
+        app.show_library(Some(crate::app::frame::LibraryScope::Scenario));
         h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find("win:level-map-tags").is_ok());
+        assert!(h.scene.find("win:tag-library").is_ok());
         no_strips(&h);
         app.choose_level_tab(crate::app::level_tab::LevelTab::Outliner);
-        app.frame.docks[1].mirror_main();
+        app.frame.dock.mirror_main();
         h.frames(&mut app, 2).unwrap();
         let after = h.scene.find("win:viewport").unwrap().0;
         assert!(after[0] > before[0], "the side panel at the left pushes the World right");
         // Hidden, the side panel gives the World its width; the World stays.
-        app.frame.docks[1].side_hidden = true;
+        app.frame.dock.side_hidden = true;
         h.frames(&mut app, 2).unwrap();
         let wide = h.scene.find("win:viewport").unwrap().0;
         assert!(wide[2] - wide[0] > after[2] - after[0]);
@@ -1143,12 +1143,12 @@ mod tests {
         // Choosing a tool shows it again.
         app.choose_level_tab(crate::app::level_tab::LevelTab::Environment);
         h.frames(&mut app, 2).unwrap();
-        assert!(app.frame.docks[1].side_open());
+        assert!(app.frame.dock.side_open());
         assert!(h.scene.find("win:side-rail").is_ok());
         // The Tags home has no Inspector strip over it.
-        app.frame.repository = true;
+        app.show_library(Some(crate::app::frame::LibraryScope::Everything));
         h.frames(&mut app, 2).unwrap();
-        assert!(h.scene.find("win:here-library").is_ok());
+        assert!(h.scene.find("win:tag-library").is_ok());
         no_strips(&h);
         assert_eq!(app.loaded_map(), Some("invented"));
     }
@@ -3033,7 +3033,7 @@ mod tests {
         let _ = (&seen, Kind::Empty);
         app.set_scope(Scope::Level);
         h.frames(&mut app, 4).unwrap();
-        h.scene.find("win:here-library").unwrap();
+        h.scene.find("win:tag-library").unwrap();
         // The empty Bench has no head row: its body is the whole pane.
         h.scene.find("win:bench-empty").unwrap();
         assert!(h.scene.find("win:bench-head").is_err(), "an empty Bench draws no head");
@@ -3280,7 +3280,7 @@ mod tests {
         app.start_index();
         app.wait_index();
         h.frames(&mut app, 4).unwrap();
-        h.scene.find("win:here-library").unwrap();
+        h.scene.find("win:tag-library").unwrap();
         assert_eq!(
             shown(&h),
             [

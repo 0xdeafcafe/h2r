@@ -1,6 +1,6 @@
 //! The Map home's tools, one row beside the level viewport
 //! (docs/apps/studio/studio-redesign.md, "Two homes"): the scenario's
-//! placements, the tags the map holds, its environment, its structure's
+//! placements, its environment, its structure's
 //! geometry, and the run tools. The session remembers one choice per level.
 //! A tag's editor is not among them: a tag opens in the one editor,
 //! whichever home it was found in.
@@ -11,8 +11,6 @@ pub enum LevelTab {
     /// The scenario's placements by kind, and the selection's Properties.
     #[default]
     Outliner,
-    /// The tags this map holds, the scenario's among them.
-    Tags,
     /// Time of day, sky, clouds, atmosphere, lights and bake.
     Environment,
     /// Every light of the level: the list, the selected light and its
@@ -33,9 +31,8 @@ pub enum LevelTab {
 }
 
 impl LevelTab {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 10] = [
         Self::Outliner,
-        Self::Tags,
         Self::Environment,
         Self::Lighting,
         Self::Geometry,
@@ -50,7 +47,6 @@ impl LevelTab {
     pub fn label(self) -> &'static str {
         match self {
             Self::Outliner => "Outliner",
-            Self::Tags => "Scenario tags",
             Self::Environment => "Environment",
             Self::Lighting => "Lighting",
             Self::Geometry => "Geometry",
@@ -72,7 +68,6 @@ impl LevelTab {
     pub fn id(self) -> &'static str {
         match self {
             Self::Outliner => "outliner",
-            Self::Tags => "tags",
             Self::Environment => "environment",
             Self::Lighting => "lighting",
             Self::Geometry => "geometry",
@@ -125,7 +120,6 @@ impl App {
             self.dispatch(Action::FocusDoc(Doc::Map));
         }
         self.leave_home();
-        self.frame.repository = false;
     }
 
     pub fn level_tab(&self) -> Option<LevelTab> {

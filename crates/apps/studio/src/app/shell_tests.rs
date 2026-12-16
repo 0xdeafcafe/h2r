@@ -1041,7 +1041,7 @@ fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
     assert_eq!(app.page_body(Page::Doc(kit)), Body::Dock);
     assert_eq!(
         app.strip_pages(),
-        [Page::World, Page::Scripts, Page::Cinematics, Page::Tags, Page::Link(crate::app::shell::LinkPage::Home), Page::Doc(kit)]
+        [Page::World, Page::Scripts, Page::Cinematics, Page::Link(crate::app::shell::LinkPage::Home), Page::Doc(kit)]
     );
 
     app.dispatch(Action::NewHopper);
@@ -1052,12 +1052,6 @@ fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
     assert!(app.choose_level_tab(LevelTab::Scripts));
     assert_eq!(app.front_page(), Page::Scripts);
     assert_eq!(app.page_body(Page::Scripts), Body::Scripts);
-
-    app.frame.repository = true;
-    app.frame.chain.restore(None);
-    assert_eq!(app.front_page(), Page::Tags);
-    assert_eq!(app.page_body(Page::Tags), Body::Dock);
-    app.frame.repository = false;
 
     app.dispatch(Action::ShowHome);
     assert_eq!(app.front_page(), Page::Link(crate::app::shell::LinkPage::Home));
@@ -1156,7 +1150,7 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
 }
 
 /// The pages the Assets ribbon and Game > Inspect open, with what each is.
-fn menu_pages() -> [(&'static str, Page); 13] {
+fn menu_pages() -> [(&'static str, Page); 12] {
     [
         ("engine-session", Page::Link(LinkPage::Session)),
         ("engine-rendering", Page::Link(LinkPage::Rendering)),
@@ -1167,7 +1161,6 @@ fn menu_pages() -> [(&'static str, Page); 13] {
         ("text", Page::Link(LinkPage::Strings)),
         ("fonts", Page::Link(LinkPage::Fonts)),
         ("films", Page::Link(LinkPage::Films)),
-        ("tags", Page::Tags),
         ("devices", Page::Link(LinkPage::Devices)),
         ("pose", Page::Link(LinkPage::Pose)),
         ("extract", Page::Link(LinkPage::Extract)),
@@ -1205,15 +1198,14 @@ fn each_menu_page_opens_once_from_its_row_and_its_key() {
         assert_eq!(keys.iter().filter(|k| **k == key).count(), 1, "{id}: one page, {keys:?}");
         assert_eq!(lit, std::slice::from_ref(&key), "{id}: the one tab lit");
         let body = app.page_body(page);
-        // The Tags home is the dock; no other page draws in the dock's Bench.
-        assert!(page == Page::Tags || body != Body::Dock, "{id}: never in the dock's Bench");
+        assert!(body != Body::Dock, "{id}: never in the dock's Bench");
         if let Page::Link(link) = page {
             assert_eq!(body, link.body(), "{id}");
         }
         // World, then the page again by its key: the same page.
         app.dispatch(Action::OpenPage("world".into()));
         assert_eq!(app.front_page(), Page::World, "{id}");
-        assert!(strip(&app).0.contains(&key) || page == Page::Tags, "{id} stays in the strip");
+        assert!(strip(&app).0.contains(&key) , "{id} stays in the strip");
         app.open_page(&key).unwrap();
         assert_eq!(app.front_page(), page, "{id} by key");
         app.dispatch(Action::OpenPage("world".into()));
@@ -1291,23 +1283,6 @@ fn home_is_in_front_only_while_home_is_shown() {
     assert_eq!(app.front_page(), Page::World);
     assert_eq!(app.frame_view()["body"], "dock");
     assert_eq!(strip(&app).1, ["world"]);
-}
-
-/// A tool's document opened over the Tags home comes to the front as a
-/// tab of the strip, not a tab behind the Tags home.
-#[test]
-fn a_tool_document_opened_over_the_tags_home_comes_to_the_front() {
-    let t = Temp::new("tags-home-open");
-    let mut app = level_app(&t.0);
-    app.frame.repository = true;
-    app.frame.chain.restore(None);
-    assert_eq!(app.front_page(), Page::Tags);
-
-    app.dispatch(Action::NewHopper);
-    assert_eq!(app.front_page(), Page::Doc(Doc::Playlists));
-    assert!(!app.frame.repository);
-    assert_eq!(strip(&app).1, ["playlists"]);
-    assert_eq!(app.page_body(app.front_page()), Body::Bench);
 }
 
 /// A level that lands after another page came to the front opens its tab
@@ -1398,12 +1373,6 @@ fn routes_that_edit_the_level_bring_world_forward() {
     app.go(Dest::Tool(ToolKind::Scenario)).unwrap();
     assert_eq!((app.front_page(), app.tool), (Page::World, ToolKind::Scenario));
 
-    app.frame.repository = true;
-    app.frame.chain.restore(None);
-    assert_eq!(app.front_page(), Page::Tags);
-    app.dispatch(Action::Go(Dest::Level));
-    assert_eq!(app.front_page(), Page::World);
-
     let scripts = app.page_key(Page::Scripts);
     app.open_page(&scripts).unwrap();
     assert_eq!(app.front_page(), Page::Scripts);
@@ -1413,7 +1382,9 @@ fn routes_that_edit_the_level_bring_world_forward() {
     let mut bare = App::new();
     bare.set_data_root(t.0.join("bare"));
     bare.go(Dest::Level).unwrap();
-    assert_eq!(bare.front_page(), Page::Tags);
+    // With no level, World is the tag library: the sidebar shows, the front stays Get Started.
+    assert_eq!(bare.front_page(), Page::Link(crate::app::shell::LinkPage::Home));
+    assert!(bare.frame.library.showing());
 }
 
 /// The level's Scripts and Cinematics are keyed by the level: the open

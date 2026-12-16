@@ -57,9 +57,7 @@ impl Studio {
                 Some("The page in front has no panels to lay out")
             }
             LockLayout => None,
-            SidePanel | DockSide | ResetLayout => app.frame.panels
-                [frame::panel_index(app)]
-            .locked
+            SidePanel | DockSide | ResetLayout => app.frame.panel.locked
             .then_some("The layout is locked: unlock it first"),
             About => None,
             NewMap | NewAsset | DeviceBuilds | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
@@ -82,8 +80,8 @@ impl Studio {
             Edit => self.play.play.live_edits,
             Review => app.frame.drawer == Some(crate::app::frame::Drawer::Review),
             Chat => self.console.chat_open(),
-            LockLayout => !app.home_front() && app.frame.panels[frame::panel_index(app)].locked,
-            SidePanel => !app.home_front() && app.frame.docks[frame::panel_index(app)].side_open(),
+            LockLayout => !app.home_front() && app.frame.panel.locked,
+            SidePanel => !app.home_front() && app.frame.dock.side_open(),
             _ => false,
         }
     }
@@ -153,19 +151,16 @@ impl Studio {
             Back => frame::step(app, false),
             Forward => frame::step(app, true),
             LockLayout => {
-                let index = frame::panel_index(app);
-                app.frame.panels[index].locked = !app.frame.panels[index].locked;
+                app.frame.panel.locked = !app.frame.panel.locked;
             }
             // The fixed regions (`app::dock::Dock`), as `layout.set` sets
             // them: `side_open`, `side`, and back to the start.
             SidePanel => {
-                let index = frame::panel_index(app);
-                let dock = &mut app.frame.docks[index];
+                let dock = &mut app.frame.dock;
                 dock.side_hidden = !dock.side_hidden;
             }
             DockSide => {
-                let index = frame::panel_index(app);
-                app.frame.docks[index].mirror_main();
+                app.frame.dock.mirror_main();
             }
             ResetLayout => app.reset_layout(),
         }

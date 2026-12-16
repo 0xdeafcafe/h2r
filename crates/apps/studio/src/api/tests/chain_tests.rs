@@ -234,12 +234,12 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
     app.dispatch(Action::SelectMap("alpha".into()));
     for tab in LevelTab::ALL {
         let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"level_tab": tab.id()}));
-        assert_eq!((v["level_tab"].clone(), v["home"].clone()), (json!(tab.id()), json!("map")));
+        assert_eq!(v["level_tab"].clone(), json!(tab.id()));
         assert_eq!(app.level_tab(), Some(tab));
     }
     // The labels the row shows name the tools too; the removed tag-type
     // tabs do not.
-    assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"level_tab": "Scenario tags"}))["level_tab"], "tags");
+    assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab": "Scenario tags"}))), code::INVALID_PARAMS, "the scenario tags are the library sidebar's scope");
     for gone in ["Scenario", "Bitmaps", "Models", "HUD", "Animations"] {
         assert_eq!(
             code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab": gone}))),
@@ -247,12 +247,15 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
             "{gone}",
         );
     }
-    // The two homes: Tags keeps the level open, Map comes back to its tool.
-    assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"home": "tags"}))["home"], "tags");
+    // The tag library is the sidebar: `library` shows, sizes and scopes it; `home` is gone.
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"library": {"open": true, "width": 300, "scope": "all"}}));
+    assert_eq!((v["library"]["open"].clone(), v["library"]["width"].clone(), v["library"]["scope"].clone()), (json!(true), json!(300.0), json!("all")));
     assert_eq!(app.loaded_map(), Some("alpha"));
-    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"home": "map"}));
-    assert_eq!((v["home"].clone(), v["level_tab"].clone()), (json!("map"), json!("tags")));
-    assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"home": "library"}))), code::INVALID_PARAMS);
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"library": {"scope": "scenario", "open": false}}));
+    assert_eq!((v["library"]["open"].clone(), v["library"]["scope"].clone()), (json!(false), json!("scenario")));
+    for bad in [json!({"home": "tags"}), json!({"library": {"scope": "nope"}})] {
+        assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
     for drawer in ["console", "problems", "jobs", "patches", "review"] {
         app.show_home();
         assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": drawer}))["drawer"], drawer);
@@ -300,12 +303,12 @@ fn the_layout_shows_the_maps_tags_and_filters_them() {
     app.dispatch(Action::SelectMap("alpha".into()));
 
     // Every tag of the map, one group per type, the scenario's among them.
-    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"level_tab": "tags"}));
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"library": {"scope": "scenario", "open": true}}));
     let groups: Vec<_> = v["tags"]["groups"].as_array().unwrap().iter().map(|g| g["group"].as_str().unwrap().to_owned()).collect();
     assert_eq!(groups.len(), 4, "{groups:?}");
     assert!(["matg", "scnr", "weap", "itmc"].iter().all(|g| groups.iter().any(|x| x == g)));
     assert_eq!((v["tags"]["shown"].clone(), v["tags"]["total"].clone()), (json!(4), json!(4)));
-    assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Tags));
+    assert_eq!((v["library"]["scope"].clone(), v["library"]["open"].clone()), (json!("scenario"), json!(true)));
 
     let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"view": "related", "anchor": "scnr"}}));
     assert_eq!(v["tags"]["view"], "related");
@@ -359,11 +362,11 @@ fn the_layout_sets_the_tags_home_map_filter_and_view_by() {
         &mut api,
         &mut app,
         m::CHAIN_LAYOUT,
-        json!({"home": "tags", "tags": {"maps": ["alpha", "beta"], "mode": "shared_by", "group_by": "type"}}),
+        json!({"tags": {"maps": ["alpha", "beta"], "mode": "shared_by", "group_by": "type"}}),
     );
     assert_eq!(
-        (v["home"].clone(), v["tags"]["maps"].clone(), v["tags"]["mode"].clone(), v["tags"]["group_by"].clone()),
-        (json!("tags"), json!(["alpha", "beta"]), json!("shared_by"), json!("type")),
+        (v["tags"]["maps"].clone(), v["tags"]["mode"].clone(), v["tags"]["group_by"].clone()),
+        (json!(["alpha", "beta"]), json!("shared_by"), json!("type")),
     );
     assert_eq!(app.frame.tags_home, crate::app::frame::TagsHome { maps: vec!["alpha".into(), "beta".into()], shared: true, by_type: true });
     // One field alone leaves the others.

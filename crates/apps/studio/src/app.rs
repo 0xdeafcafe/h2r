@@ -1922,7 +1922,6 @@ impl App {
             && !open_before.contains(&front)
         {
             self.leave_home();
-            self.frame.repository = false;
             // As `sync_bench` does once the frame sees it: a document with
             // no address shows at Here, unless the link in front brought it.
             if !self.frame.chain.current().is_some_and(|link| frame::sync::brought_by(link, front)) {
@@ -1940,12 +1939,8 @@ impl App {
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
             | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenClips | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::Go(_) | Action::OpenCinematicDrafts { .. }
-        ) {
+        ) && !matches!(&action, Action::OpenPage(key) if key == "tags") {
             self.leave_home();
-            if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
-                self.frame.chain.restore(self.scenario_link());
-            }
-            self.frame.repository = false;
         }
         match action {
             Action::OpenSource(path) => self.open_source(&path),

@@ -244,8 +244,9 @@ impl App {
             "tool": self.tool.title(),
             "split": self.bench_share.json(),
             "level_tabs": self.frame.level_tabs.iter().map(|(key, tab)| (key.clone(), json!(tab.id()))).collect::<serde_json::Map<_, _>>(),
-            "panels": self.frame.panels.map(PanelLayout::snapshot),
-            "docks": self.frame.docks.each_ref().map(|d| d.snapshot()),
+            "panel": self.frame.panel.snapshot(),
+            "dock": self.frame.dock.snapshot(),
+            "library": self.frame.library.snapshot(),
             "widths": self.frame.widths.snapshot(),
             "tags_home": {
                 "maps": self.frame.tags_home.maps,
@@ -253,7 +254,6 @@ impl App {
                 "by_type": self.frame.tags_home.by_type,
             },
             "home": self.home_front(),
-            "repository": self.frame.repository,
             "drawer": self.frame.drawer.map(Drawer::id),
             "chat": self.chat_session,
             "cinematic_draft": self.cinematic_drafts.active.as_ref().map(|draft| draft.id),
@@ -315,7 +315,6 @@ impl App {
         self.loaded.is_some()
             || self.opened_package.is_some()
             || self.loaded_halo1().is_some()
-            || self.frame.repository
             || self.front_doc().is_some()
     }
 
@@ -608,10 +607,14 @@ impl App {
             .filter_map(|(key, label)| Some((key.clone(), super::level_tab::LevelTab::parse(label.as_str()?)?)))
             .collect();
         self.frame.drawer = snap["drawer"].as_str().and_then(Drawer::parse);
-        self.frame.panels = std::array::from_fn(|i| PanelLayout::restore(&snap["panels"][i]));
+        // A session kept before the one layout held one for each of the
+        // repository and the map: the map's is the one kept.
+        let kept = |key: &str, old: &str| if snap[key].is_null() { &snap[old][1] } else { &snap[key] };
+        self.frame.panel = PanelLayout::restore(kept("panel", "panels"));
+        self.frame.library = super::frame::LibraryState::restore(&snap["library"]);
         // A layout kept before the regions were fixed (a tree of splits
         // and floating panels) gives the default (`Dock::restore`).
-        self.frame.docks = std::array::from_fn(|i| super::dock::Dock::restore(&snap["docks"][i]));
+        self.frame.dock = super::dock::Dock::restore(kept("dock", "docks"));
         self.frame.widths = super::frame::Widths::restore(&snap["widths"]);
         let home = &snap["tags_home"];
         self.frame.tags_home = super::frame::TagsHome {
@@ -624,7 +627,6 @@ impl App {
         if snap["widths"].is_null() {
             self.bench_share.user[super::bench_share::BenchClass::World.index()] = None;
         }
-        self.frame.repository = snap["repository"].as_bool().unwrap_or_default();
         self.game_window.restore(&snap["game_window"]);
         self.chat_session = snap["chat"].as_str().filter(|id| super::chat_session::is_uuid(id)).map(str::to_owned);
         if let Some(id) = snap["cinematic_draft"].as_u64() {
@@ -705,11 +707,14 @@ mod tests {
         app.frame.level_tabs.insert("h2/ascension".into(), super::super::level_tab::LevelTab::Geometry);
         app.frame.level_tabs.insert("h2/lockout".into(), super::super::level_tab::LevelTab::Environment);
         app.frame.drawer = Some(Drawer::Problems);
-        app.frame.docks[1].mirror_main();
-        app.frame.docks[1].side_hidden = true;
-        app.frame.docks[1].set_side_width(410.0);
-        app.frame.panels[1].browser_on_right = true;
-        app.frame.panels[1].locked = true;
+        app.frame.library.set_width(330.0);
+        app.frame.library.open = false;
+        app.frame.library.scope = crate::app::frame::LibraryScope::Everything;
+        app.frame.dock.mirror_main();
+        app.frame.dock.side_hidden = true;
+        app.frame.dock.set_side_width(410.0);
+        app.frame.panel.browser_on_right = true;
+        app.frame.panel.locked = true;
         app.frame.widths.map_panel = Some(372.0);
         app.frame.widths.map_panel_collapsed = true;
         app.frame.widths.links = Some(240.0);
@@ -724,8 +729,9 @@ mod tests {
         assert_eq!(next.bench_share, app.bench_share);
         assert_eq!(crate::app::bench_share::split(&next), Split::Narrow);
         assert_eq!(next.frame.drawer, Some(Drawer::Problems));
-        assert_eq!(next.frame.panels, app.frame.panels);
-        assert_eq!(next.frame.docks, app.frame.docks);
+        assert_eq!(next.frame.panel, app.frame.panel);
+        assert_eq!(next.frame.dock, app.frame.dock);
+        assert_eq!(next.frame.library, app.frame.library);
         assert_eq!(next.frame.widths, app.frame.widths);
         assert_eq!(next.frame.level_tabs, app.frame.level_tabs);
         assert!(next.home_front());
@@ -747,9 +753,9 @@ mod tests {
         });
         snap["docks"] = json!([tree.clone(), tree]);
         snap["drawer"] = json!("jobs");
-        app.frame.docks[1].mirror_main();
+        app.frame.dock.mirror_main();
         app.apply_restore(&snap);
-        assert_eq!(app.frame.docks, <[super::super::dock::Dock; 2]>::default());
+        assert_eq!(app.frame.dock, super::super::dock::Dock::default());
         assert_eq!(app.frame.drawer, Some(Drawer::Jobs));
     }
 

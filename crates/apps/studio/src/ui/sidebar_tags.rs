@@ -1,4 +1,4 @@
-//! The Map home's **Scenario tags** tool (docs/apps/studio/frame.md, "Map
+//! The tag library sidebar's **This scenario** scope (docs/apps/studio/frame.md, "Map
 //! tags"): the tags the open map holds, its scenario among them, as one
 //! list in one scroll. With nothing narrowing it the list opens on what a
 //! person reaches for first, **Recent**, **Edited** and **This level**
