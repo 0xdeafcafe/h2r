@@ -1119,8 +1119,17 @@ impl<'a> Cx<'a, '_> {
         let ui = self.ui;
         hierarchy::row_backdrop(ui, self.is_selected(r));
         let grid = self.grid();
+        let [x, y] = ui.cursor_screen_pos();
+        let hot = self.is_selected(r) || ui.is_mouse_hovering_rect([x, y], [x + grid.avail, y + theme::control_h()]);
+        self.reset_button(r, [x + grid.reset_x, y]);
+        if sheet::menu(ui, "##row-more", [x + grid.menu_x, y], hot) {
+            controls::open_popup_below(ui, "##row-menu");
+        }
+        self.row_menu(at, layout, r);
         self.dot(r);
-        let lead = self.node_lead(grid, DOT);
+        let mut lead = self.node_lead(grid, DOT);
+        lead.stop = lead.stop.min(x + grid.reset_x - GAP);
+        lead.room = lead.room.min((lead.stop - x - DOT - ui.frame_height()).max(1.0));
         if open {
             ui.set_next_item_open(true);
         }
@@ -1128,7 +1137,9 @@ impl<'a> Cx<'a, '_> {
         self.hover(at, layout, r);
         if let Some(summary) = &r.summary {
             lead.to_summary(ui);
-            ui.text_disabled(summary);
+            let room = (x + grid.reset_x - GAP - ui.cursor_screen_pos()[0]).max(1.0);
+            let ink = if r.list.is_some_and(|l| l.count == 0) || summary == "0 bytes" { theme::FAINT } else { theme::TEXT };
+            ui.text_colored(ink, controls::fit_text(ui, summary, room));
             self.hover(at, layout, r);
         }
         self.tail(r);
@@ -1461,11 +1472,11 @@ impl Cx<'_, '_> {
     /// its fixed column (a selectable: a click selects the row, a
     /// right-click opens its menu), cut to the column with its whole text
     /// as a tooltip; `?` at the column's right edge and `⋯` at the row's,
-    /// shown while the row is under the pointer or selected; then the
+    /// the menu bright while hovered or selected, then the
     /// cursor where the control goes ([`sheet::Grid::place`]), the next
     /// item's width the control's. A control that does not fit beside the
     /// label goes under it, and the label wraps over the row rather than
-    /// being cut. [`Cx::tail`] ends the row: its unit, chip and change bar.
+    /// being cut. [`Cx::tail`] ends the row with its chip and change bar.
     fn label(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
         let ui = self.ui;
         let selected = self.is_selected(r);
@@ -1542,8 +1553,8 @@ impl Cx<'_, '_> {
             ui.open_popup("##row-menu");
         }
         let below = ui.cursor_screen_pos()[1];
-        // `?` and `⋯` show while the row is hot: under the pointer,
-        // selected, or with its menu open.
+        // Show help and brighten the menu while the row is hot:
+        // hovered, selected or with its menu open.
         let hot = selected
             || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, top], [x + avail, top + theme::control_h()]))
             || ui.is_popup_open("##row-menu");
@@ -1568,7 +1579,8 @@ impl Cx<'_, '_> {
             // Closed by a click outside it.
             self.st.help_pinned = None;
         }
-        if sheet::menu(ui, "##row-more", [x + grid.menu_x, top], hot && !block) {
+        self.reset_button(r, [x + grid.reset_x, top]);
+        if sheet::menu(ui, "##row-more", [x + grid.menu_x, top], hot) {
             crate::ui::controls::open_popup_below(ui, "##row-menu");
         }
         self.row_menu(at, layout, r);
@@ -1616,7 +1628,9 @@ impl Cx<'_, '_> {
             ui.same_line();
             ui.text_disabled(unit);
         }
-        if let Some(chip) = r.chip {
+        if let Some(chip) = r.chip
+            && row.is_none_or(|p| ui.item_rect_max()[0] + GAP + ui.calc_text_size(chip)[0] + 18.0 <= p.x + p.grid.reset_x)
+        {
             ui.same_line();
             let warn = r.effect == Effect::Reload || r.sending == Some(row::Sending::NotSent);
             let tone = if warn {
@@ -1640,11 +1654,34 @@ impl Cx<'_, '_> {
         self.trailing = 0.0;
     }
 
-    /// The compare column (the toolbar's **Compare**, [`Compare`]): where
-    /// the row's value differs from the one compared with, that value,
-    /// faint (`was 1200`, `disc 1100`), and **Revert** to it, one undo
-    /// step. Nothing where they agree, on a read-only row, or where the
-    /// row has no room after its unit.
+    /// One reset in the reserved slot, including when Compare is off.
+    /// Package-only edits reset to disc. An unsaved value normally goes
+    /// back to Saved, or to Disc when that is the comparison target.
+    fn reset_button(&mut self, r: &Row, at: [f32; 2]) {
+        if !(r.edited || r.saved_edited) || r.read_only.is_some() {
+            return;
+        }
+        let ui = self.ui;
+        let back = ui.cursor_screen_pos();
+        let disc = !r.edited || self.st.settings.compare == Compare::Disc;
+        let tip = if disc { "Reset to disc" } else { "Reset to saved" };
+        ui.set_cursor_screen_pos(at);
+        let id = format!("compare-revert-{:x}", r.address);
+        if theme::icon_button_sized(ui, icon::UNDO, &id, tip, false, sheet::RESET.min(theme::control_h())) {
+            if disc {
+                if let Some(bytes) = row::disc_bytes(self.doc, self.tag, r.address - r.field.offset, r.field) {
+                    self.write(r.address, bytes, &r.field.name);
+                    self.actions.push(Action::Tag(TagAction::Seal));
+                }
+            } else if let Ok(Some(action)) = crate::app::tag_api::reset(self.doc, self.tag, &r.path) {
+                self.actions.push(Action::Tag(action));
+                self.actions.push(Action::Tag(TagAction::Seal));
+            }
+        }
+        ui.set_cursor_screen_pos(back);
+    }
+
+    /// Comparison text takes only space left after the value and chip.
     fn compared(&mut self, r: &Row, row: RowAt) {
         let compare = self.st.settings.compare;
         if compare == Compare::Off || r.read_only.is_some() {
@@ -1661,9 +1698,9 @@ impl Cx<'_, '_> {
         };
         let Some(other) = other.filter(|o| Some(*o) != values.draft.as_deref()) else { return };
         let h = theme::control_h();
-        let x = row.place.x + row.place.w + GAP;
+        let x = (row.place.x + row.place.w).max(ui.item_rect_max()[0] - row.x) + GAP;
         let text = format!("{word} {other}");
-        let room = row.grid.reset_x - GAP - h - x;
+        let room = row.grid.reset_x - GAP - x;
         if room < 40.0 {
             return;
         }
@@ -1673,34 +1710,6 @@ impl Cx<'_, '_> {
         if shown != text && ui.is_mouse_hovering_rect([row.x + x, row.control_y], [row.x + x + room, row.control_y + h]) {
             ui.tooltip_text(&text);
         }
-        let back = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([row.x + x + ui.calc_text_size(&shown)[0] + GAP, row.control_y]);
-        let tip = match compare {
-            Compare::Disc => "Revert to the disc's value",
-            _ => "Revert to the saved value",
-        };
-        if theme::icon_button(ui, theme::icon::UNDO, &format!("##compare-revert-{:x}", r.address), tip, false) {
-            match compare {
-                Compare::Disc => {
-                    if let Some(bytes) = row::disc_bytes(self.doc, self.tag, at, f) {
-                        self.write(r.address, bytes, &f.name);
-                        self.actions.push(Action::Tag(TagAction::Seal));
-                    }
-                }
-                _ => {
-                    if let Ok(Some(action)) = crate::app::tag_api::reset(self.doc, self.tag, &r.path) {
-                        self.actions.push(Action::Tag(action));
-                        self.actions.push(Action::Tag(TagAction::Seal));
-                    }
-                }
-            }
-        }
-        // Back to where the next row starts, through an item: a bare
-        // SetCursorPos at the form's end trips ImGui's boundary check. The
-        // empty item lands one item spacing up, so the rows keep their pitch.
-        let spacing = ui.clone_style().item_spacing()[1];
-        ui.set_cursor_screen_pos([back[0], back[1] - spacing]);
-        ui.dummy([0.0, 0.0]);
     }
 
     /// A row's details in words: its type and offset, unit, description,
@@ -1848,19 +1857,26 @@ impl Cx<'_, '_> {
     fn row_menu(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
         use crate::app::interact::{ClipAction, Source};
         use crate::ui::interact as pick;
-        if matches!(r.field.kind, Kind::Block(_)) {
-            return;
-        }
         let ui = self.ui;
         let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "##row-menu") else {
             return;
         };
         let f = r.field;
+        if self.form && matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. }) {
+            self.reference_menu(r);
+        }
         if theme::MenuEntry::new("Copy value").icon(icon::COPY).show(ui) {
             pick::set_system_text(ui, &row::value_text(self.doc, self.tag, at, f));
         }
         if theme::MenuEntry::new("Copy path").icon(icon::COPY).show(ui) {
             pick::set_system_text(ui, &r.path);
+        }
+        if matches!(f.kind, Kind::Block(_)) {
+            if theme::MenuEntry::new("Show in Bytes").icon(icon::BINARY).show(ui) {
+                self.select(at, layout, r);
+                self.st.open_bytes.set(true);
+            }
+            return;
         }
         let element = self.prefix.trim_end_matches('.').to_owned();
         let names = match pick::picked_rows() {
@@ -2111,7 +2127,8 @@ impl Cx<'_, '_> {
         if let (Some(row), Some((text, tone))) = (place, note) {
             let y = ui.cursor_screen_pos()[1];
             ui.set_cursor_screen_pos([row.x + row.place.x, y]);
-            let _wrap = ui.push_text_wrap_pos(row.wx + row.place.x + row.place.w.max(sheet::M));
+            let _caption = theme::push_caption(ui);
+            let _wrap = ui.push_text_wrap_pos(row.wx + row.grid.reset_x - GAP);
             ui.text_colored(tone, text);
         }
         if let Kind::Flags { bytes, bits } = &f.kind
@@ -2171,7 +2188,7 @@ impl Cx<'_, '_> {
     ) {
         let ui = self.ui;
         let value_x = place.map_or(ui.cursor_pos()[0], |row| row.wx + row.place.x);
-        let width = place.map_or(ui.content_region_avail()[0], |row| row.grid.room_under());
+        let width = place.map_or(ui.content_region_avail()[0], |row| (row.grid.reset_x - GAP - row.place.x).max(1.0));
         let n = usize::from(bytes);
         let v = le(b, 0, n);
         let all = picker::bits(names, 8 * n as u32);

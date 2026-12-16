@@ -207,7 +207,7 @@ impl Cx<'_, '_> {
             ui.set_cursor_pos_x(count_x);
         }
         ui.align_text_to_frame_padding();
-        ui.text_disabled(&count);
+        ui.text_colored(if n == 0 { theme::FAINT } else { theme::TEXT }, &count);
         if n > 0 {
             if ui.is_item_hovered()
                 && let Some(summary) = &r.summary
@@ -264,6 +264,27 @@ impl Cx<'_, '_> {
         self.scene_button(at, r, shown);
         self.tail(r);
         self.bar_cluster(r, &list, child, shown, (x0, top, right), open);
+        // Keep the command on the first line even if the count wraps.
+        let menu = if n == 0 { "##row-menu" } else { "##block-actions-menu" };
+        let hot = self.is_selected(r) || ui.is_popup_open(menu)
+            || ui.is_mouse_hovering_rect(top, [right, top[1] + theme::control_h()]);
+        let back = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([right - theme::control_h(), top[1]]);
+        if theme::row_dots(ui, "…###block-more", "List actions", theme::control_h(), hot) {
+            crate::ui::controls::open_popup_below(ui, menu);
+        }
+        if n == 0 {
+            self.row_menu(at, layout, r);
+        } else if let Some(_menu) = crate::ui::controls::begin_popup_below(ui, menu) {
+            if self.form {
+                self.element_menu(r, &list, child, shown);
+                self.move_box(r, &list, child, shown);
+            } else if theme::MenuEntry::new("Show bytes").icon(icon::BINARY).show(ui) {
+                self.show_bytes(&list, child, shown);
+            }
+        }
+        ui.set_cursor_screen_pos([back[0], back[1] - ui.clone_style().item_spacing()[1]]);
+        ui.dummy([0.0, 0.0]);
         let opened = node.is_some();
         if let Some(_node) = node {
             // Two to eight elements: the strip, unless it overflows (the
@@ -403,7 +424,7 @@ impl Cx<'_, '_> {
         if ui.item_rect_max()[0] + ICON_GAP <= at {
             ui.same_line_with_pos(x0 + at - top[0]);
         } else {
-            ui.same_line();
+            ui.set_cursor_pos_x(x0 + (at - top[0]).max(0.0));
         }
         let b = form::buttons(doc, tag, r.address, child, shown, r.read_only);
         // The Tags tool's form runs list commands with their preflight;
@@ -502,20 +523,6 @@ impl Cx<'_, '_> {
             }
         }
 
-        ui.same_line_with_spacing(0.0, ICON_GAP);
-        if square(ui, theme::ELLIPSIS, "block-more", None, || {
-            "Insert, copy, cut, paste, move to an index and the list's own commands".to_owned()
-        }) {
-            crate::ui::controls::open_popup_below(ui, menu);
-        }
-        if let Some(_menu) = crate::ui::controls::begin_popup_below(ui, menu) {
-            if self.form {
-                self.element_menu(r, list, child, shown);
-                self.move_box(r, list, child, shown);
-            } else if theme::MenuEntry::new("Show bytes").icon(icon::BINARY).show(ui) {
-                self.show_bytes(list, child, shown);
-            }
-        }
     }
 
     /// **Move to** in the line's More: the index (from 0, as the tabs are

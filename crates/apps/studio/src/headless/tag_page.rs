@@ -468,6 +468,11 @@ fn the_toolbar_and_compare_at_1440_and_900() {
             merge: None,
         })));
         app.dispatch(Action::Tag(crate::app::TagAction::Seal));
+        // A changed row offers reset even before Compare is switched on.
+        h.frames(&mut app, 3).unwrap();
+        let reset = h.scene.find("compare-revert").expect("reset beside the changed field").0;
+        let dots = h.scene.find("##row-more").expect("the row menu is always drawn").0;
+        assert_eq!(reset[2], dots[0], "the two action slots touch without overlapping");
         app.tag_fields.compare = Compare::Saved;
         h.frames(&mut app, 4).unwrap();
         assert!(h.scene.find("compare-revert").is_ok(), "Compare Saved: a Revert beside the changed row");

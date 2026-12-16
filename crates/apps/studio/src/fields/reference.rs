@@ -239,19 +239,11 @@ impl Cx<'_, '_> {
             None => (missing.clone(), None),
         };
         let empty = id == u32::MAX;
-        let mut b = buttons(doc, r.read_only, id);
-        if b.import.is_none() && !self.st.dialogs {
-            b.import = Some(NO_DIALOG);
-        }
+        let b = buttons(doc, r.read_only, id);
         let gap = theme::SEGMENT_GAP;
-        let has_more = self.form && !empty;
-        // A form reserves the menu's slot on every reference row, so Open
-        // and Clear keep one column whether the reference is set or empty.
-        let more_slot = self.form;
         let padding = 2.0 * theme::space().bar_control_pad;
         let actions_width = ui.calc_text_size("Open")[0] + ui.calc_text_size("Clear")[0]
-            + 2.0 * (padding + gap)
-            + if more_slot { theme::control_h() + gap } else { 0.0 };
+            + 2.0 * (padding + gap);
         let room = (ui.content_region_avail()[0] - self.trailing).max(1.0);
         // Keep the path legible in a narrow inspector. Actions wrap to a
         // second line, still aligned with the value column.
@@ -357,15 +349,6 @@ impl Cx<'_, '_> {
             })));
             self.actions.push(Action::Tag(TagAction::Seal));
         }
-        if has_more {
-            ui.same_line_with_spacing(0.0, gap);
-            if theme::inset_dots(ui, "ref-more", "Import over the target", theme::control_h()) {
-                crate::ui::controls::open_popup_below(ui, "ref-more-list");
-            }
-        } else if more_slot && inline {
-            ui.same_line_with_spacing(0.0, gap);
-            ui.dummy([theme::control_h(), theme::control_h()]);
-        }
         if !fits && let Some(full) = &full {
             ui.set_cursor_pos_x(value_x);
             let _wrap = ui.push_text_wrap_pos(value_x + room);
@@ -375,12 +358,23 @@ impl Cx<'_, '_> {
             }
             ui.set_item_tooltip("Right-click to copy the full tag name");
         }
-        if !has_more {
+    }
+
+    /// The reference's commands share the row menu and its hit target.
+    pub(super) fn reference_menu(&mut self, r: &Row) {
+        let ui = self.ui;
+        let Some(bytes) = self.doc.read(self.tag, r.address, r.field.kind.width()) else { return };
+        let Some(id) = datum(&r.field.kind, &bytes) else { return };
+        if id == 0 || id == u32::MAX {
             return;
         }
-        let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "ref-more-list") else {
-            return;
-        };
+        let doc = self.doc;
+        let target = doc.tag(TagId(id));
+        let full = target.map(|t| format!("{}:{}", tags::defs::fourcc_text(t.group), t.name));
+        let mut b = buttons(self.doc, r.read_only, id);
+        if b.import.is_none() && !self.st.dialogs {
+            b.import = Some(NO_DIALOG);
+        }
         if menu_row(ui, "Choose tag...##ref-choose", b.pick, "Pick another tag: search by name, path or kind") {
             self.open_picker(r, picker::What::Reference);
         }
@@ -411,6 +405,7 @@ impl Cx<'_, '_> {
                 },
             });
         }
+        ui.separator();
     }
 }
 

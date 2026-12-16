@@ -188,17 +188,11 @@ pub fn help(ui: &Ui, id: &str, at: [f32; 2], shown: bool) -> (bool, bool) {
     (hovered, clicked)
 }
 
-/// The row menu's `⋯` at screen `at`: drawn when `shown`, its slot kept
-/// either way. Whether it was clicked.
-pub fn menu(ui: &Ui, id: &str, at: [f32; 2], shown: bool) -> bool {
+/// The menu stays clickable at rest, with the same hit area on every row.
+pub fn menu(ui: &Ui, id: &str, at: [f32; 2], hot: bool) -> bool {
     let back = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos(at);
-    let clicked = if shown {
-        theme::inset_dots(ui, id, "Copy, reset, view as, show in Bytes", theme::control_h().min(MENU))
-    } else {
-        ui.dummy([MENU, theme::control_h()]);
-        false
-    };
+    let clicked = theme::row_dots(ui, id, "Field actions", theme::control_h().min(MENU), hot);
     ui.set_cursor_screen_pos(back);
     clicked
 }

@@ -3252,7 +3252,17 @@ fn field_button_inked(
 /// dots as its glyph (the More menu; the icon font has no ellipsis): dim,
 /// the hover and press fills. Whether it was clicked.
 pub fn inset_dots(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
+    dots(ui, id, tip, size, None)
+}
+
+/// Always present in the sheet's menu column, bright on the active row.
+pub(crate) fn row_dots(ui: &Ui, id: &str, tip: &str, size: f32, hot: bool) -> bool {
+    dots(ui, id, tip, size, Some(if hot { TEXT } else { FAINT }))
+}
+
+fn dots(ui: &Ui, id: &str, tip: &str, size: f32, row: Option<[f32; 4]>) -> bool {
     bare_square(ui, id, tip, size, |dl, [cx, cy], colour| {
+        let colour = row.map_or(colour, |ink| if ui.is_item_hovered() { TEXT } else { ink });
         for dx in [-4.0, 0.0, 4.0] {
             dl.add_circle([cx + dx, cy], 1.25, ink(colour)).filled(true).build();
         }
