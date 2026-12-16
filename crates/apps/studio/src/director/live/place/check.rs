@@ -204,6 +204,63 @@ impl World<'_> {
         ))
     }
 
+    fn veranda_walk(&self, place: &Place) -> Result<Value, String> {
+        let x = place.yard[0] - 96.;
+        let s = -place.deck[1].signum();
+        let rim = place
+            .waypoints
+            .iter()
+            .chain(&place.alternative)
+            .find(|p| p[0] == x + 64. && p[1] * s > 0.)
+            .ok_or("missing veranda dismount")?;
+        let at =
+            |u: f32, v: f32| -> Result<Point, String> { Ok([x + u, s * v, self.z(x + u, s * v)?]) };
+        let start = at(64., s * rim[1])?;
+        let elbow = at(64., 9.)?;
+        let mouth = at(76., 3.5)?;
+        let mut walk = vec![start];
+        // Follow patch edges so even one bad half-unit tread rejects the cut.
+        for i in (18..(2. * rim[1].abs()).ceil() as i32).rev() {
+            walk.push(at(64., i as f32 * 0.5)?);
+        }
+        for i in 129..=152 {
+            walk.push(at(i as f32 * 0.5, 9.)?);
+        }
+        walk.push(mouth);
+        walk.push(place.to_deck[1]);
+        let grade = self.walk_both_ways(&walk, ["veranda to ramp", "ramp to veranda"])?;
+        for pair in walk.windows(2) {
+            self.sweep_clear(pair[0], pair[1], 0.55, 1.6)?;
+        }
+        // Only the permanent rock and bearing count. A closed gate on
+        // the far side of the basin cannot prove a blind approach.
+        let screened = |from, to| {
+            place
+                .instances
+                .iter()
+                .filter(|item| item.id.contains(".veranda:"))
+                .flat_map(|item| &item.hulls)
+                .any(|h| pathfind::incursion::obscures_posts(&h.planes, [from, to]))
+        };
+        if !screened(start, place.yard) {
+            return Err("veranda exposes the yard before the bend".into());
+        }
+        if !screened(start, place.exit) || !screened(elbow, place.exit) {
+            return Err("veranda exposes the exit before the reveal".into());
+        }
+        if self
+            .solids
+            .iter()
+            .any(|h| pathfind::incursion::obscures_posts(&h.planes, [mouth, place.yard]))
+        {
+            return Err("blocked view from the veranda to the yard".into());
+        }
+        Ok(
+            json!({"waypoints": walk, "max_grade_deg": grade, "reversible": true,
+            "dismount": start, "reveal": mouth}),
+        )
+    }
+
     fn crown_walk(&self, high: &[Point], low: &[Point]) -> Result<Vec<Point>, String> {
         use super::ground::{HIGH_TURN, LOW_TURN};
         let road_y = |line: &[Point], x| {
@@ -602,6 +659,9 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         && let Some(walk) = world.fork(place, alternative, shape[6] >= 128)?
     {
         checks["crosslink"] = walk;
+    }
+    if place.shape.is_some() && place.deck[1].abs() == 23. {
+        checks["veranda_walk"] = world.veranda_walk(place)?;
     }
     Ok(checks)
 }

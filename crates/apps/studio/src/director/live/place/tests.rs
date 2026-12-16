@@ -465,6 +465,18 @@ fn shaped_journey_checks_extremes_joins_and_reversible_cuts() {
         assert_eq!(checks["native_corridor"]["return"], json!([3, 2, 1, 0]));
         let grade = checks["max_grade_deg"].as_f64().unwrap();
         assert!(grade > 0. && grade <= 15.);
+        if scale == Scale::Compact {
+            let cut = &checks["veranda_walk"];
+            assert_eq!(cut["reversible"], true);
+            assert_eq!(cut["waypoints"][0], cut["dismount"]);
+            assert_eq!(
+                cut["waypoints"].as_array().unwrap().last().unwrap(),
+                &json!(place.to_deck[1])
+            );
+            assert_eq!(cut["reveal"][0], place.yard[0] - 20.);
+        } else {
+            assert!(checks.get("veranda_walk").is_none());
+        }
         if shape[6] >= 128 {
             let crossing = &checks["crosslink"];
             assert_eq!(crossing["reversible"], true);
@@ -485,6 +497,56 @@ fn shaped_journey_checks_extremes_joins_and_reversible_cuts() {
         }
         previous = place;
     }
+}
+
+#[test]
+fn shore_channel_respects_the_outside_wheel_on_the_compact_bend() {
+    for (index, side, shape) in [
+        (1, Side::North, [170, 128, 85, 255, 85, 255, 128, 85]),
+        (MAX_INDEX, Side::South, [255; 8]),
+    ] {
+        let design = Design {
+            kind: Kind::Shore,
+            side,
+            approach: Approach::Switchback,
+            shape: Some(shape),
+            ..Design::default()
+        };
+        let place = build(index, &design).unwrap();
+        assert_eq!(place.report["checks"]["veranda_walk"]["reversible"], true);
+    }
+}
+
+#[test]
+fn veranda_requires_a_real_blind_turn_and_an_unbroken_floor() {
+    let design = Design {
+        shape: Some([34, 91, 83, 148, 172, 41, 170, 189]),
+        side: Side::South,
+        approach: Approach::Switchback,
+        ..Design::default()
+    };
+    let mut place = build(1, &design).unwrap();
+    let wide = Layout::destination(
+        1,
+        Design {
+            scale: Scale::Wide,
+            ..design
+        },
+    );
+    assert!(place.waypoints[17][1] > wide.line(68., false)[1] + 8.);
+    assert_eq!(place.waypoints[13], wide.line(52., false));
+    // Break the floor inside the elbow, away from either vehicle line.
+    let patch = place.patches.iter().position(|p| p.at == [9, 0]).unwrap();
+    let tread = 18 * 65 + 8;
+    place.patches[patch].heights[tread] += 256;
+    let err = check::verify(&place, &place.alternative).unwrap_err();
+    assert!(err.contains("veranda to ramp: route grade"), "{err}");
+    place.patches[patch].heights[tread] -= 256;
+    place
+        .instances
+        .retain(|i| !i.id.starts_with("live.1.veranda:"));
+    let err = check::verify(&place, &place.alternative).unwrap_err();
+    assert!(err.contains("exposes the yard"), "{err}");
 }
 
 #[test]

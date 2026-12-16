@@ -4,7 +4,7 @@
 //! (valley-landmarks, forerunner-buried-works,
 //! human-expeditions, encounters-in-section), no approved cards.
 
-use super::{Approach, BED, Layout, Point, ease, window};
+use super::{Approach, BED, Layout, Point, Scale, ease, window};
 
 pub(in crate::director::live::place) const CROSSING: f32 = 52.;
 
@@ -26,10 +26,14 @@ impl Layout {
             let first = window(u, start, 32., CROSSING, 76.);
             let second = window(u, start + 5., 40., 55. + 5. * late, 88.);
             let rise = 1.6 + 1.2 * unit(elevation);
-            (
-                -radius * (0.4 * first + 0.6 * second),
-                rise * window(u, 22., 40., CROSSING, 72.),
-            )
+            // Hold the rim outside the compact rock shoulder until the
+            // dismount. Only the return changes, never the crossing at 52.
+            let arc = if self.design.scale == Scale::Compact && u > CROSSING {
+                1. - ease((u - 68.) / 24.)
+            } else {
+                0.4 * first + 0.6 * second
+            };
+            (-radius * arc, rise * window(u, 22., 40., CROSSING, 72.))
         } else {
             // Recover from the low cut before the lane inlays. The near
             // elbow turns short of the weigh booth and its awning.

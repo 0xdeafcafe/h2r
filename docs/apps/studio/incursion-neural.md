@@ -209,7 +209,9 @@ The [scenery pass](../../../crates/apps/studio/src/director/live/play/scenery.rs
 searches both banks for dry ground off the routes. Groups of cedar and
 alder can occupy separate ledges, up to ten trees per place.
 It uses the starter's retained scenery and keeps acknowledged objects
-for the return trip. The trace records placement, unavailability
+for the return trip.
+
+The trace records placement, unavailability
 and cleanup. An ambiguous spawn reply stops further planting until the
 next run and can leave an unidentified tree until map teardown.
 
@@ -237,9 +239,23 @@ one quarter of its strength. The network predicts each complete layout.
 Ranking uses the actual observations. The winning draw records its
 `travel_weight` alongside the original signals.
 
-Compact forks bring the outer bank
-up against the high road. Wide forks lower it to open the view. Both keep
-the same running surface and gate locations.
+On shaped compact sites the high road follows a cliff edge beyond the
+crossing. At 64 world units from the join, leave the vehicle and turn
+toward dispatch. The [covered passage](../../../crates/apps/studio/src/director/live/place/kit/forerunner/veranda.rs)
+turns under rock and opens across the yard at 76. Cross the wash to
+join the front ramp walk.
+
+Drivers can follow the rim around the rock and rejoin the centre line
+at 92. Wide sites keep an open bank and turn toward the yard earlier.
+
+Studio reports the dismount, reveal, waypoints and steepest grade in
+`checks.veranda_walk` on compact sites with a shape. The inner bend
+sets the width, the vault sets roof height and the rim span and fork
+timing set how far the shelf projects.
+
+Studio checks the walk in both directions. The exit must be hidden
+from the dismount and elbow, and the yard visible from the mouth.
+The squad uses the same front ramp on either scale.
 
 After an open pass, the Director favours a compact approach. After a
 projecting tunnel rib, it favours a wider approach. On a wide approach,

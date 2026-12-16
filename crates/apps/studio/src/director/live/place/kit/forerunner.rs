@@ -9,6 +9,7 @@ mod approach;
 mod cliff;
 mod fold;
 mod launch;
+mod veranda;
 
 const FORK: f32 = 43.;
 
@@ -209,6 +210,9 @@ impl Layout {
             }
         } else if let Some(shape) = self.design.shape {
             self.buried_fork(kit, shape);
+            if self.design.scale == super::super::Scale::Compact {
+                self.veranda(kit, shape);
+            }
         } else {
             let (a, b) = (self.line(FORK, false), self.line(FORK, true));
             let y = (a[1] + b[1]) * 0.5;

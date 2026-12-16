@@ -354,6 +354,20 @@ impl Layout {
                 };
             (splitter, crossing) =
                 fork::median(shape, u, y, [x, a, za], [x, b, zb], stone, &mut floor);
+            if self.design.scale == Scale::Compact && u >= 52. {
+                // Open a drop beyond the rim between gallery and headland.
+                // The first five units outside the wheel line stay level.
+                let ledge = window(u, 52., 57., 66., 76.) * window(outside, 5., 10., 19., 28.);
+                floor = mix(floor, BED - 5. + stone, ledge);
+                // Match the high road across the entrance, then descend
+                // through the rock to the apron. Keep the wash untouched.
+                let v = -self.side() * y;
+                let cut = window(u, 60., 62., 66., 69.)
+                    * ease((v - 4.) / 3.)
+                    * (1. - ease((outside - 1.) / 3.));
+                let aisle = window(u, 60., 62., 72., 75.) * window(v, 4., 7., 11., 14.);
+                floor = mix(floor, za.max(zb), cut.max(aisle));
+            }
             // Return the station bank to grade beneath the kiosk. Leave
             // the wash and the whole width of both wheel tracks alone.
             let booth = if self.design.approach == Approach::Switchback {
@@ -434,7 +448,12 @@ impl Layout {
         let apron = if self.index == 0 {
             0.
         } else {
-            window(u, 50., 62., 132., 148.)
+            let start = if self.design.shape.is_some() && self.design.scale == Scale::Compact {
+                75. + stone * 4. - y * self.side() * 0.3
+            } else {
+                50.
+            };
+            window(u, start, start + 12., 132., 148.)
                 * window(
                     y * self.side(),
                     -14.,
@@ -518,7 +537,15 @@ impl Layout {
             let fringe = window(u, 63., 68., 166., 171.) * window(across, 11., 15., 62., 67.);
             z = mix(z, z.max(0.65), fringe);
             let bed = -1.35 + 0.24 * stone + 0.12 * grit;
-            shingle = inside * (1. - ease((bank + 2.) / 10.));
+            // The compact return sweeps inland through the head of the
+            // channel. Reserve the full shoulder, including the wheel on
+            // the outside of each interpolated chord, before cutting it.
+            let setback = if self.design.scale == Scale::Compact {
+                ease((dist - 5.5) / 5.)
+            } else {
+                1.
+            };
+            shingle = inside * (1. - ease((bank + 2.) / 10.)) * setback;
             z = mix(z, bed, shingle);
         }
         // Keep scree on level ledges where a slope test alone grows grass.
