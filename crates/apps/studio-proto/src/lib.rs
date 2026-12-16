@@ -82,10 +82,10 @@ pub mod method {
     /// Take or decline the safe start offered after a run that did not end
     /// (docs/apps/studio/frame.md, "The session and a safe start").
     pub const SESSION_SAFE_START: &str = "session.safe_start";
-    /// Get Started: the install state and what Continue would reopen, and
-    /// whether it checks out (docs/apps/studio/home.md, "Get Started").
+    /// Home: the install state and what Continue would reopen, and
+    /// whether it checks out (docs/apps/studio/home.md, "Home").
     pub const GET_STARTED_READ: &str = "get_started.read";
-    /// Get Started's Continue: check the held session, then reopen it.
+    /// Home's Continue: check the held session, then reopen it.
     pub const GET_STARTED_CONTINUE: &str = "get_started.continue";
     /// Frame timing: frame ms, p95, max, the costliest stages, the
     /// allocations per frame and the redraw mode (studio's `perf`).

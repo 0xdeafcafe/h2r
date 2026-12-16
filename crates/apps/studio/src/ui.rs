@@ -1087,7 +1087,7 @@ impl Studio {
                 C::Quit => actions.push(Action::Quit),
                 C::Undo => actions.push(Action::Undo),
                 C::Redo => actions.push(Action::Redo),
-                // Get Started (Go > Get Started), as the menu row does.
+                // Home (Go > Home), as the menu row does.
                 C::Home => actions.push(Action::ShowHome),
                 C::PreviewInGame => actions.push(Action::PreviewInGame(None)),
                 C::LightLens => {

@@ -768,6 +768,12 @@ impl RulesEditor {
         Ok(())
     }
 
+    /// Home can report a script problem without triggering analysis or
+    /// showing the previous file's errors while a new edit is pending.
+    pub(super) fn current_diagnostics(&self) -> &[Diagnostic] {
+        if self.analysed.as_deref() == Some(self.text.as_str()) { &self.analysis.diagnostics } else { &[] }
+    }
+
     /// Runs the analysis again when the text changed since the last one.
     pub fn refresh(&mut self) -> &Analysis {
         if self.analysed.as_deref() != Some(self.text.as_str()) {

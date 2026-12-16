@@ -802,7 +802,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     drop(turn);
 }
 
-/// The Everything tree beside Get Started opens a tag's form and links
+/// The Everything tree beside Home opens a tag's form and links
 /// without a level open. One PNG in [`out_dir`].
 #[test]
 fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
@@ -846,7 +846,7 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     app.dispatch(Action::CloseDoc(crate::app::Doc::Map));
     h.frames(&mut app, 4).unwrap();
     app.open_page("tags").unwrap();
-    assert!(app.home_front(), "opening the sidebar leaves Get Started in front");
+    assert!(app.home_front(), "opening the sidebar leaves Home in front");
     shot(&mut h, &mut app, &dir, "12-repository-empty");
     assert!(rect(&h, "viewport").is_none(), "the Repository has no World");
     let tree = rect(&h, "tag-library").expect("the tree");

@@ -1,5 +1,5 @@
-//! Get Started's welcome surfaces (docs/apps/studio/home.md, "Get Started";
-//! docs/apps/studio/design-standards.md, "Get Started"): the hero, the
+//! Home's welcome surfaces (docs/apps/studio/home.md, "Home";
+//! docs/apps/studio/design-standards.md, "Home"): the hero, the
 //! recent levels' cards and the posters that stand in for a missing
 //! picture, the start tiles and the section headings. The page lays them
 //! out (`ui/workspace/get_started.rs`); every size here is in logical
@@ -109,7 +109,7 @@ pub const POSTER_OTHER: Poster = Poster { lit: rgb(60, 66, 76), deep: rgb(21, 23
 /// The tone of a level's poster: its game (`halo1`, `halo2`, `halo3`: the
 /// level catalog's tab keys) and mode; [`POSTER_OTHER`] for a shared map,
 /// a package or any other game. Every surface that shows a level with no
-/// picture draws [`poster`] in this tone: Get Started's hero and cards and
+/// picture draws [`poster`] in this tone: Home's hero and cards and
 /// the Open level picker's cards (`theme::map_card`).
 #[cfg(feature = "native")]
 pub fn poster_of(game: &str, mode: level_sources::Mode) -> Poster {

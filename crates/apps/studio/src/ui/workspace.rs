@@ -1,5 +1,5 @@
-//! Get Started (Home) and the tag repository's first-run setup
-//! (docs/apps/studio/home.md, "Get Started";
+//! Home and the tag repository's first-run setup
+//! (docs/apps/studio/home.md, "Home";
 //! docs/tools/workspace/tag-workspace.md, "First start").
 mod devices;
 mod get_started;
@@ -12,7 +12,7 @@ use super::controls;
 use crate::app::{Action, App};
 use crate::theme::{self, Fonts};
 
-/// The view in Get Started, until the user enters an editor.
+/// The view in Home, until the user enters an editor.
 #[derive(Clone, Copy, Default)]
 enum Page {
     #[default]
@@ -111,7 +111,7 @@ pub(super) fn first_start(
     if std::mem::take(&mut app.frame.home_extract) {
         st.page = Page::Extract;
     }
-    // Get Started spreads its hero and galleries across a wide column; the
+    // Home spreads its hero and galleries across a wide column; the
     // setup page keeps a reading column.
     let home = matches!(st.page, Page::Home);
     let width = ui.content_region_avail()[0];
@@ -127,7 +127,7 @@ pub(super) fn first_start(
     let mut exit = None;
     theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
         if home {
-            exit = get_started::draw(ui, app, st, actions, can_resume, pictures, gpu);
+            exit = get_started::draw(ui, app, st, actions, can_resume, dialogs, pictures, gpu);
             return;
         }
         let title = "Set up tag library";
@@ -140,7 +140,7 @@ pub(super) fn first_start(
         ui.same_line();
         let [x, y] = ui.cursor_pos();
         ui.set_cursor_pos([x, y + ((title_h - theme::control_h()) * 0.5).round()]);
-        if controls::breadcrumb(ui, "Get Started", "workspace-home-back", false) {
+        if controls::breadcrumb(ui, "Home", "workspace-home-back", false) {
             st.home();
             return;
         }
@@ -470,7 +470,7 @@ mod tests {
         h.step(&mut app, &click("###tags-setup"))
             .unwrap();
         assert!(h.scene.find("Extract every map").is_ok());
-        h.step(&mut app, &click("Get Started###workspace-home-back"))
+        h.step(&mut app, &click("Home###workspace-home-back"))
             .unwrap();
         h.step(&mut app, &click("###home-games")).unwrap();
         h.capture(&mut app, 2).unwrap();
@@ -513,11 +513,11 @@ mod tests {
         std::fs::write(dir.join("session.json"), snap.to_string()).unwrap();
     }
 
-    /// Every ordinary start opens on Get Started. Continue says what it
+    /// Every ordinary start opens on Home. Continue says what it
     /// reopens, stays off while what it needs is gone, and applies only
     /// on the click.
     #[test]
-    fn get_started_continues_only_a_session_that_checks_out() {
+    fn home_continues_only_a_session_that_checks_out() {
         use crate::app::ToolKind;
 
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -554,10 +554,10 @@ mod tests {
         assert!(app.continue_check().is_none());
     }
 
-    /// After a run that did not end, Get Started offers Start safe beside a
+    /// After a run that did not end, Home offers Start safe beside a
     /// checked Continue; Continue restores the held session.
     #[test]
-    fn get_started_after_an_interrupted_run_offers_start_safe_and_continue() {
+    fn home_after_an_interrupted_run_offers_start_safe_and_continue() {
         use crate::app::ToolKind;
 
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -609,7 +609,7 @@ mod tests {
         assert_eq!(app.source().map(|s| s.path().to_owned()), Some(source));
     }
 
-    /// The empty library sidebar opens the setup page in Get Started.
+    /// The empty library sidebar opens the setup page in Home.
     #[test]
     fn tags_with_no_tree_offer_set_up_tags() {
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());

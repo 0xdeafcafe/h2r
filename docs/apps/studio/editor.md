@@ -14,7 +14,7 @@ The name lives in one place, `crates/apps/studio/src/brand.rs`: `PRODUCT`
 is the window title (`<front tab> — ick · <commit>`, the front tab named as the
 strip shows it, `App::front_tab_name`, `brand::title`; the desktop window
 adds the build's short commit, `window_title` in `crates/apps/studio/src/main.rs`), the macOS app
-menu, the About window, the process name, the browser tab, Get Started's
+menu, the About window, the process name, the browser tab, Home's
 wordmark (`theme::wordmark`) and `h2 studio --help`. The docs call it
 Studio.
 
@@ -122,7 +122,7 @@ no menu bar of its own: the menus are the system's
   Agent panel ([studio-chat.md](studio-chat.md#one-bar)).
   Cmd/Ctrl+P opens it in navigation mode. Keys: [studio-redesign.md](studio-redesign.md#the-shell),
   "Command bar".
-- **Go → Get Started** (Cmd+1) opens the start page. The strip below the global bar
+- **Go → Home** (Cmd+1) brings the pinned first tab forward. The strip below the global bar
   switches between the open level, tags and other documents. The level menu on
   the bar, named for the open level, opens the level picker.
 - **The game link** shows the paired session and whether it accepts edits.

@@ -88,7 +88,7 @@ footer drawer or a second library.
 ```text
  +----------------------------------------------------------------------------+
  | Go to…  Workspace ▾  Content ▾  Engine ▾  Package: Unsorted ▾     Game ▾   |
- | (▣ World  ≡ Tags  ⌘ Scripts  ▶ Cinematics) ascension │ warthog │ grunt  »  |
+ | (⌂ Home  ▣ World  ⌘ Scripts  ▶ Cinematics) ascension │ warthog │ grunt  »  |
  |  ‾‾‾‾‾‾‾ the workspace well           map name   documents: the front one lit |
  +--------------------------------------+-------------------------------------+
  | SCENARIO HOME                        | Outliner  Scenario tags  Environ »  |
@@ -150,14 +150,14 @@ One row, `theme::control_h` high, that never wraps. An accent line marks
 the active tab. Hover adds a neutral background.
 
 ```text
-zanzibar.scenario │ World   Tags   Scripts   Cinematics │ warthog │ hog_tire [All scenarios]  +3
+zanzibar.scenario │ Home   World   Scripts   Cinematics │ warthog │ hog_tire [All scenarios]  +3
                                                           ‾‾‾‾‾‾‾
 ```
 
 | Part | Looks | Does |
 |---|---|---|
 | Map name | bold scenario filename with a leading star for unsaved edits | identifies the open scenario when space permits |
-| **Workspace switch** | flat tabs with icons | World (while a map is open, pinned: no close), Tags, the map's Scripts and Cinematics, then the link pages open (VR, Engine, Films, Packages, Strings, Fonts). Their ids are `document-Map`, `home-tags`, `document-scripts`, `document-cinematics` and `page-<key>`; a link page closes with a middle-click or **Close page** |
+| **Workspace switch** | flat tabs with icons | Home stays pinned first (`page-home`). With a level open, World is pinned next (`document-Map`), followed by Scripts and Cinematics (`document-scripts`, `document-cinematics`). Other link pages (`page-<key>`) close with a middle-click or **Close page** |
 | Rules | inset `theme::RULE_STRONG` lines | separate the scenario name, workspaces and open documents |
 | **Documents** | flat tabs with hairlines between them, the active title in Medium | click to focus, middle-click to close, right-click for **Keep open** (a preview), **Close page**, **Close other saved documents**. The lit tab is the page the body draws ([frame.md](frame.md#pages-and-focus)) |
 | `+n` | a menu at the end | lists every open document, the front one marked, with where its edits land |
@@ -224,15 +224,15 @@ one move a frame (`play::MOVE_EVERY`).
 
 ### The shell
 
-One window. The tabs are the only navigation: **Home** first, then one
-tab per open document. The kind of the tab in front picks the window's
+The window keeps **Home** pinned first, followed by the other open
+pages and documents. The kind of the tab in front picks the window's
 layout, a dock layout with its own panels. The layout is a private
 mapping (`app::shell::Scope`): nothing in the UI or the agent API sets
 it, and no bar names it.
 
 | Tab in front | Layout | Shows |
 |---|---|---|
-| Home | Project | the levels of the source (the only place the levels grid is drawn), the browser |
+| Home | Project | [Needs attention](home.md#needs-attention), the hero, recent levels and start tiles |
 | A level, its scripts, bitmaps or Forge variants | Level | the outliner, scripts, viewport, inspector, Game, Playtest, Cinematics, Pending |
 | A game variant, playlists, screen, HUD, the script editor or a voice | Engine | game types, playlists, screens, HUDs, the script editor, voices, Game |
 | A tag | Disc | every tag field by field, bytes, the sound and animation editors, Game |
@@ -276,18 +276,17 @@ have no right column and no Game):
   their windows draw over. The commands that bring a panel of another
   layout forward (`shell.panel`) switch the layout through
   `App::set_scope`, which is crate-private.
-- **Home** is the first tab of the strip. It is not a document and has no
-  close button. In front, it shows the Project layout and leaves every
-  document open (`Action::ShowHome`, Cmd+1, View, `shell.front`). A click
-  on a document tab leaves it, also for the document that was in front
-  before. `App::home_front` says whether it is in front.
+- **Home** stays pinned first and has no close button. Bringing it
+  forward leaves every document open (`Action::ShowHome`, Cmd+1, Go,
+  `shell.front`). Click a document tab to return to its editor.
+  `App::home_front` says whether Home is in front.
 - **The menu bar** is File, Edit, View and Help, with the **project
   chip** at its end (`Studio::project_chip`): the name of the package
   edits land in (the edit target, `No project` with none). Its menu lists
   the local packages to switch to (`Action::ChooseEditTarget`), **New
   project...** (the package picker) and **Manage packages...**, which
-  is off until that document exists. View lists Home with its shortcut,
-  **Review** (the drawer's Review tab), **Chat** (the
+  is off until that document exists. Go lists Home with its shortcut.
+  View lists **Review** (the drawer's Review tab), **Chat** (the
   Console's Chat, [studio-chat.md](studio-chat.md)), the Preview
   and Game submenus and **Reset layout**, which puts the shown layout's
   panels back. Help lists the shortcuts.

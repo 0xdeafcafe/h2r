@@ -1,4 +1,4 @@
-//! Get Started as a tab and the tag library as the window's left sidebar
+//! Home as a tab and the tag library as the window's left sidebar
 //! (docs/apps/studio/frame.md, "Pages and focus" and "The tag library
 //! sidebar"), drawn headless in each state at 1440x900 and 1100x760. One
 //! PNG each in `<temp>/studio-frame-shots/frame-sidebar/<state>-<w>x<h>.png`.
@@ -51,32 +51,35 @@ fn snap(h: &mut Headless, app: &mut App, found: &mut Findings, name: &str) {
 /// them under `frame`.
 fn strip(app: &App) -> (Vec<String>, String) {
     let view = app.frame_view();
+    let home = &view["strip"][0];
+    assert_eq!(home["key"], "home");
+    assert_eq!(home["title"], "Home");
+    assert_eq!(home["pinned"], true);
     let keys = view["strip"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap().to_owned()).collect();
     (keys, view["front"].as_str().unwrap().to_owned())
 }
 
-/// The window opens on Get Started as a tab. A level opened from it comes
-/// forward and leaves Get Started in the strip behind World. Go > Get
-/// Started brings it back with the level open. The last tab closed leaves
-/// Get Started, and Get Started refuses to close while it is alone.
+/// Home stays first with a level open, even when the user tries to close
+/// it. Closing the last other tab returns to Home.
 #[test]
-fn get_started_is_a_tab_in_each_state() {
+fn home_is_pinned_first_in_each_state() {
+    use dear_imgui_rs::{Key, MouseButton};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let t = crate::app::shell_tests::Temp::new("sidebar-get-started");
+    let t = crate::app::shell_tests::Temp::new("sidebar-home");
     let mut found = Findings::default();
     for size in SIZES {
         let Some(mut h) = super::gate::renderer(size, 1.0) else {
             return;
         };
 
-        // Launch: nothing open, Get Started is the one tab and in front.
+        // Launch: nothing open, Home is the one tab and in front.
         let mut app = App::new();
         app.set_data_root(t.0.join("empty"));
         app.load_session_snapshot();
-        snap(&mut h, &mut app, &mut found, "get-started-launch");
+        snap(&mut h, &mut app, &mut found, "home-launch");
         assert_eq!(strip(&app), (vec!["home".to_owned()], "home".to_owned()));
         assert!(app.home_front());
-        assert!(h.scene.find("###workspace-resume").is_err(), "Get Started alone has no editor to return to");
+        assert!(h.scene.find("###workspace-resume").is_err(), "Home alone has no editor to return to");
         assert!(h.scene.find("###home-repository").is_err(), "the library lives in the sidebar");
         assert!(h.scene.find("###tags-open-level").is_err(), "Open level belongs to the page");
         if !app.frame.library.narrow() {
@@ -98,9 +101,9 @@ fn get_started_is_a_tab_in_each_state() {
         }).expect("the ick wordmark is visible");
         assert!((edge..=edge + 4).contains(&left), "wordmark starts at {left}, content at {edge}");
         assert_eq!(app.frame.body_drawn, Some("page:home"));
-        assert!(app.close_front_page().is_err(), "Get Started stays while it is the only page");
+        assert!(app.close_front_page().is_err(), "Home stays while it is the only page");
 
-        // A level open: World in front, Get Started in the strip behind it.
+        // A level open: World in front, Home still first.
         super::tests::browser_tree(&t.0.join("data"));
         let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
             &t.0,
@@ -110,18 +113,37 @@ fn get_started_is_a_tab_in_each_state() {
         snap(&mut h, &mut app, &mut found, "level-open-tab-behind");
         let (keys, front) = strip(&app);
         assert_eq!(front, "world");
-        assert!(keys.contains(&"home".to_owned()), "Get Started stays in the strip: {keys:?}");
+        assert_eq!(keys[1], "world");
+        assert_eq!(keys.iter().filter(|k| *k == "home").count(), 1);
+        let target = "##document-tabs>###page-home";
+        let home = h.scene.find(target).unwrap().0;
+        let world = h.scene.find("##document-tabs>###document-Map").unwrap().0;
+        assert!(home[2] <= world[0], "Home {home:?} precedes World {world:?}");
         assert!(!app.home_front());
 
-        // Go > Get Started: the page comes forward and the level stays open.
+        // Go > Home: the page comes forward and the level stays open.
         app.dispatch(Action::ShowHome);
-        snap(&mut h, &mut app, &mut found, "get-started-with-a-level-open");
+        snap(&mut h, &mut app, &mut found, "home-with-a-level-open");
         assert_eq!(strip(&app).1, "home");
         assert!(app.session.is_open());
-        assert!(app.close_front_page().is_ok(), "Get Started closes when another page is open");
+        assert!(app.close_front_page().unwrap_err().contains("pinned"));
+        h.aim(target).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        h.button(MouseButton::Middle, true);
+        h.frames(&mut app, 1).unwrap();
+        h.button(MouseButton::Middle, false);
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(strip(&app).1, "home", "middle-click keeps Home");
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
+        h.step(&mut app, &Step::Key(Key::W, 1)).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(strip(&app).1, "home", "Cmd+W keeps Home");
+        assert!(app.session.is_open());
+        app.open_page("world").unwrap();
         assert_eq!(strip(&app).1, "world");
 
-        // The last tab closed: Get Started again, and it will not close.
+        // The last tab closed: Home again, and it will not close.
         app.dispatch(Action::CloseDoc(Doc::Map));
         if app.pending().is_some() {
             app.resolve(crate::app::Answer::Discard);
@@ -131,6 +153,43 @@ fn get_started_is_a_tab_in_each_state() {
         assert!(app.close_front_page().is_err());
     }
     drop(turn);
+    found.done();
+}
+
+/// The same Home at both widths, with and without a conversion failure.
+/// The repair button must leave any old search behind and show the cause.
+#[test]
+fn home_shows_only_current_repairs_and_opens_the_failed_import() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("home-attention");
+    let mut found = Findings::default();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let mut app = App::new();
+        app.set_data_root(t.0.join(format!("data-{}", size[0])));
+        let folder = app.data_root().join("disc");
+        std::fs::create_dir_all(&folder).unwrap();
+        app.set_content_for_shot(crate::app::content_sources::Found::for_test(folder, Default::default(), vec![]));
+        snap(&mut h, &mut app, &mut found, "home-ready");
+        let repairs = |h: &Headless| h.controls.iter().filter(|c| c.label.contains("###home-attention-")).count();
+        assert_eq!(repairs(&h), 0);
+        crate::app::home_attention::failed_import_fixture(&mut app);
+        app.imports.query = "old search".into();
+        snap(&mut h, &mut app, &mut found, "home-failed-import");
+        assert_eq!(repairs(&h), 1);
+        let target = "Open Imports###home-attention-0";
+        let repair = h.controls.iter().find(|c| c.label == target).unwrap();
+        assert_eq!(repair.field.as_deref(), Some("Open Imports · Halo 3 disc: 3 maps could not be converted"));
+        h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert!(app.imports_visible());
+        assert_eq!(h1_store::key::Game::all()[app.imports.tab].dir(), "halo3");
+        assert_eq!(app.imports.picked.as_deref(), Some("010_jungle"));
+        assert!(app.imports.only_problems);
+        assert!(app.imports.query.is_empty());
+    }
     found.done();
 }
 
@@ -144,7 +203,7 @@ fn body_width(h: &Headless) -> Option<f32> {
     h.scene.windows.iter().find(|w| w.name == "Tags###tag-library").map(|w| w.rect[2] - w.rect[0])
 }
 
-/// The tag library is beside every page: World, a tag's tab, Get Started and
+/// The tag library is beside every page: World, a tag's tab, Home and
 /// Devices. Folded it is a strip; in a window under 1200 points it starts
 /// folded and a click on the strip opens it over the page. With no tag store
 /// or nothing open it says so. The front page never changes by showing it.
@@ -160,7 +219,7 @@ fn the_tag_library_is_a_sidebar_beside_each_page() {
         };
         let narrow = size[0] < 1200.0;
 
-        // Nothing open, no tag store: Get Started with the sidebar saying so.
+        // Nothing open, no tag store: Home with the sidebar saying so.
         let mut bare = App::new();
         bare.set_data_root(t.0.join("bare"));
         bare.load_session_snapshot();
@@ -192,14 +251,14 @@ fn the_tag_library_is_a_sidebar_beside_each_page() {
         snap(&mut h, &mut app, &mut found, "everything-scope");
         assert!(!h.studio.library.shown().is_empty(), "the tree lists the store");
 
-        // A tag's tab, Get Started and Devices keep it beside them.
+        // A tag's tab, Home and Devices keep it beside them.
         app.dispatch(Action::OpenDoc(Doc::Tag(crate::app::shell_tests::kit_id())));
         app.show_library(None);
         snap(&mut h, &mut app, &mut found, "beside-a-tag-tab");
         assert!(body_width(&h).is_some());
         app.dispatch(Action::ShowHome);
         app.show_library(None);
-        snap(&mut h, &mut app, &mut found, "beside-get-started");
+        snap(&mut h, &mut app, &mut found, "beside-home");
         assert!(body_width(&h).is_some());
         app.open_page("games").unwrap();
         app.show_library(None);

@@ -84,7 +84,7 @@ pub struct StringDrafts {
     /// (`draft_journal::JOURNAL`).
     pub(crate) journal: Option<PathBuf>,
     /// Drafts a run that did not end left in its journal, not yet put back
-    /// or dropped: Get Started's recovery list (`draft_journal`).
+    /// or dropped: Home's recovery list (`draft_journal`).
     pub(crate) recovered: Vec<super::draft_journal::Recovered>,
     /// Bumped by each string write (`strings.set`, `strings.reset`,
     /// `strings.draft.save`): the Strings page lists again when it moves,

@@ -3,9 +3,9 @@
 //! writes it to a file before it closes and the next Studio reads it
 //! (`--restore`, `crate::update::relaunch`).
 //!
-//! An ordinary start applies none of it: Get Started holds the session and
+//! An ordinary start applies none of it: Home holds the session and
 //! its **Continue** reopens it only after [`App::continue_check`] passes
-//! (docs/apps/studio/home.md, "Get Started").
+//! (docs/apps/studio/home.md, "Home").
 
 use std::path::{Path, PathBuf};
 
@@ -17,14 +17,14 @@ use super::{Action, App, ToolKind};
 
 const SESSION: &str = "session.json";
 const SESSION_LAST_GOOD: &str = "session.last-good.json";
-/// The session a Start safe set aside, kept until Get Started reopens it
+/// The session a Start safe set aside, kept until Home reopens it
 /// ([`App::reopen_before_safe_start`]).
 const BEFORE_SAFE_START: &str = "session.before-safe-start.json";
 /// Written at the start of a window run and removed at its clean exit: one
 /// that is left means the run did not end.
 const RUNNING: &str = "running.marker";
 
-/// A safe start on offer after a run that did not end: Get Started over the
+/// A safe start on offer after a run that did not end: Home over the
 /// default layout, no game launched, and the session the crashed run left
 /// held back ([`HeldSession`]) until it is asked for
 /// ([`App::restore_after_crash`]).
@@ -42,7 +42,7 @@ impl SafeStart {
     }
 }
 
-/// The last session, read at an ordinary start and held for Get Started's
+/// The last session, read at an ordinary start and held for Home's
 /// Continue. Nothing of it applies until Continue's check passes.
 #[derive(Debug)]
 pub struct HeldSession {
@@ -50,7 +50,7 @@ pub struct HeldSession {
     /// Continue applied it and its level is still opening
     /// ([`App::settle_continue`]).
     pub(super) continuing: bool,
-    /// The last Continue did not reopen it: why, for Get Started.
+    /// The last Continue did not reopen it: why, for Home.
     pub(super) failed: Option<String>,
 }
 
@@ -126,7 +126,7 @@ impl ContinuePlan {
         self.blockers.is_empty()
     }
 
-    /// Get Started's line for a plan that checks out, and whether all it
+    /// Home's line for a plan that checks out, and whether all it
     /// reopens was checked. "Checked" is said only when the level was found
     /// ([`LevelCheck::Found`]); with only its source found, the line says
     /// so and that the level is checked when it opens.
@@ -295,8 +295,7 @@ impl App {
         }
     }
 
-    /// An ordinary start: read the last session and hold it for Get
-    /// Started's Continue. Nothing is applied: Get Started shows over the
+    /// An ordinary start: read the last session and hold it for Home's Continue. Nothing is applied: Home shows over the
     /// default layout and no game starts. With a safe start offered
     /// ([`Self::begin_run`]) the held session is also the one
     /// [`Self::restore_after_crash`] applies.
@@ -395,7 +394,7 @@ impl App {
         Some(plan)
     }
 
-    /// Get Started's Continue: check the held session, then apply it. The
+    /// Home's Continue: check the held session, then apply it. The
     /// game is never started and its own window never reopened. Refused,
     /// with the check's blockers, when it does not check out; the session
     /// stays held either way until its level lands ([`Self::settle_continue`]).
@@ -426,8 +425,7 @@ impl App {
 
     /// Between frames. A safe start the user moved on from, or with nothing
     /// held, is withdrawn. After a Continue, once nothing is opening, a level
-    /// that landed ends the held session; one that did not brings Get
-    /// Started back with why, the session still held and on disk. True when
+    /// that landed ends the held session; one that did not brings Home back with why, the session still held and on disk. True when
     /// it changed what shows.
     pub fn settle_continue(&mut self) -> bool {
         // A safe start the user moved on from, or one with nothing to
@@ -459,7 +457,7 @@ impl App {
         self.frame.held_session.as_ref()?.failed.as_deref()
     }
 
-    /// Get Started's Forget: drop the held session; the next clean close
+    /// Home's Forget: drop the held session; the next clean close
     /// writes over it.
     pub fn forget_held_session(&mut self) {
         self.frame.held_session = None;
@@ -519,7 +517,7 @@ impl App {
     /// The safe start is taken: the default layout stays and no game is
     /// launched. The session written at exit replaces the saved one, which
     /// stays as `session.last-good.json`. The held session is also set
-    /// aside as `session.before-safe-start.json`, which Get Started offers
+    /// aside as `session.before-safe-start.json`, which Home offers
     /// to reopen ([`Self::before_safe_start`]).
     pub fn keep_safe_start(&mut self) {
         if let Some(snapshot) = self.frame.held_session.as_ref().map(|held| held.snapshot.to_string()) {
@@ -533,7 +531,7 @@ impl App {
     }
 
     /// When the session a Start safe set aside was written, in Unix seconds,
-    /// while it is kept and no session is held: Get Started offers it.
+    /// while it is kept and no session is held: Home offers it.
     pub fn before_safe_start(&self) -> Option<u64> {
         if self.frame.held_session.is_some() {
             return None;
@@ -542,7 +540,7 @@ impl App {
         modified.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs())
     }
 
-    /// Hold the session a Start safe set aside again, for Get Started's
+    /// Hold the session a Start safe set aside again, for Home's
     /// Continue (checked as any held session is); its file goes.
     pub fn reopen_before_safe_start(&mut self) -> Result<(), String> {
         let path = self.session_dir().join(BEFORE_SAFE_START);
@@ -553,13 +551,13 @@ impl App {
         Ok(())
     }
 
-    /// Get Started's Forget for the session a Start safe set aside.
+    /// Home's Forget for the session a Start safe set aside.
     pub fn forget_before_safe_start(&mut self) {
         let _ = std::fs::remove_file(self.session_dir().join(BEFORE_SAFE_START));
     }
 
     /// The safe start is declined: Continue the session the crashed run
-    /// left, checked as Get Started's Continue is. True when a session was
+    /// left, checked as Home's Continue is. True when a session was
     /// applied; refused, the offer still open, when it does not check out.
     pub fn restore_after_crash(&mut self) -> Result<bool, String> {
         if self.frame.safe_start.is_none() {
@@ -854,7 +852,7 @@ mod tests {
         safe.keep_safe_start();
         assert!(safe.frame.safe_start.is_none());
         assert_ne!(safe.tool, ToolKind::UiScreens);
-        // The session it held stays reachable: Get Started offers it, and
+        // The session it held stays reachable: Home offers it, and
         // reopening holds it for Continue again.
         assert!(safe.before_safe_start().is_some());
         safe.reopen_before_safe_start().unwrap();
@@ -893,14 +891,14 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         saved(data.path());
         let mut app = ordinary_start(data.path());
-        assert!(app.home_front(), "Get Started shows");
+        assert!(app.home_front(), "Home shows");
         assert_ne!(app.tool, ToolKind::UiScreens, "nothing is applied before Continue");
         assert!(app.frame.safe_start.is_none(), "a clean start offers no safe start");
         let plan = app.continue_check().expect("a session is held");
         assert!(plan.ok(), "{plan:?}");
         assert!(!plan.interrupted);
         assert_eq!(plan.tool.as_deref(), Some(ToolKind::UiScreens.title()));
-        // Quitting from Get Started keeps the held session for the next start.
+        // Quitting from Home keeps the held session for the next start.
         let before = std::fs::read(data.path().join("studio").join(SESSION)).unwrap();
         app.save_session_snapshot().unwrap();
         assert_eq!(std::fs::read(data.path().join("studio").join(SESSION)).unwrap(), before);
@@ -1019,7 +1017,7 @@ mod tests {
     }
 
     #[test]
-    fn a_continue_whose_level_does_not_land_brings_get_started_back() {
+    fn a_continue_whose_level_does_not_land_brings_home_back() {
         let data = tempfile::tempdir().unwrap();
         let folder = data.path().join("maps");
         std::fs::create_dir_all(&folder).unwrap();
@@ -1027,7 +1025,7 @@ mod tests {
         let mut app = ordinary_start(data.path());
         let plan = app.continue_session().unwrap();
         assert!(plan.opens());
-        assert!(!app.home_front(), "Continue leaves Get Started");
+        assert!(!app.home_front(), "Continue leaves Home");
         app.wait_loads();
         assert!(app.settle_continue());
         assert!(app.home_front(), "the way back");

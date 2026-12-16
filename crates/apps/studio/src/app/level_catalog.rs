@@ -650,8 +650,8 @@ impl App {
     }
 }
 
-/// Where the install stands, as Get Started says it
-/// (docs/apps/studio/home.md, "Get Started").
+/// Where the install stands, as Home says it
+/// (docs/apps/studio/home.md, "Home").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StartState {
     /// The disc folder has not been looked at yet.
@@ -695,7 +695,7 @@ pub struct ContentSummary {
 }
 
 impl ContentSummary {
-    /// The one state Get Started leads with: an install first, then what
+    /// The one state Home leads with: an install first, then what
     /// is missing, then whether anything opens.
     pub fn state(&self) -> StartState {
         if self.installing.is_some() {
@@ -724,7 +724,7 @@ impl ContentSummary {
 }
 
 impl App {
-    /// Get Started's count of the install: the catalog's cards that open
+    /// Home's count of the install: the catalog's cards that open
     /// and those that import, and the install in flight.
     pub fn content_summary(&self) -> ContentSummary {
         let catalog = self.level_catalog("");

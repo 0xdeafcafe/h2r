@@ -346,14 +346,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GET_STARTED_READ,
-        "Get Started as the window shows it: whether it is showing (home), where the install stands (looking, empty, installing, missing_content or ready, with the counts), the safe start on offer, and the held session Continue would reopen with its check: ok, the blockers that keep Continue off, the parts left out, and level_check: found (the level is in the saved source's list of maps, the Map Pack or the tag store), unchecked (only its source was found; the level is checked when it opens) or none (no level). continue is null when no session is held",
+        "Home as the window shows it: whether it is showing (home), what needs attention (message and repair action per row), where the install stands (looking, empty, installing, missing_content or ready, with the counts), the safe start on offer, and the held session Continue would reopen with its check: ok, the blockers that keep Continue off, the parts left out, and level_check: found (the level is in the saved source's list of maps, the Map Pack or the tag store), unchecked (only its source was found; the level is checked when it opens) or none (no level). continue is null when no session is held",
         "{}",
-        r#"{"home":"boolean","content":{"state":"looking|empty|installing|missing_content|ready","scanned":"boolean","levels":"integer","to_import":"integer","installing":"null|{source,line}","source_open":"boolean"},"safe_start":"null|{held:boolean}","continue":"null|{title,line,source,level,package,repository,tool,tabs,interrupted,ok,blockers:[string],left_out:[string],level_check:none|found|unchecked}","continue_failed":"string|null"}"#,
+        r#"{"home":"boolean","attention":[{"message":"string","action":"string"}],"content":{"state":"looking|empty|installing|missing_content|ready","scanned":"boolean","levels":"integer","to_import":"integer","installing":"null|{source,line}","source_open":"boolean"},"safe_start":"null|{held:boolean}","continue":"null|{title,line,source,level,package,repository,tool,tabs,interrupted,ok,blockers:[string],left_out:[string],level_check:none|found|unchecked}","continue_failed":"string|null"}"#,
         "{}",
     ),
     def(
         m::GET_STARTED_CONTINUE,
-        "Get Started's Continue: check the held session and reopen it (App::continue_session). The game is never started and its own window never reopened. REFUSED with the blockers when it does not check out, or when no session is held; the session stays held until its level lands",
+        "Home's Continue: check the held session and reopen it (App::continue_session). The game is never started and its own window never reopened. REFUSED with the blockers when it does not check out, or when no session is held; the session stays held until its level lands",
         "{}",
         r#"{"continue":"the plan it applied, as get_started.read words it","home":"boolean","tool":"string"}"#,
         "{}",
@@ -766,7 +766,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_CLOSE,
-        "Close link `index` and the links past it (a middle-click or Close on a chain link). A cursor on or past it moves to the link before, or to Here. REFUSED for no such link",
+        "Close link `index` and the links past it (a middle-click or Close on a chain link). A cursor on or past it moves to the link before, or to Here. REFUSED for no such link or if the close would remove Home",
         r#"{"index":"integer"}"#,
         r#"{"cursor":"integer|null","links":"integer","bench":"link|null"}"#,
         r#"{"index":0}"#,
@@ -857,7 +857,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_TABS,
-        "The document tabs in order and the one in front (null, with home true, when Get Started is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor and `tab` (the tab it opens on: `data` as Tag data, else its kind tab) for a tag, dirty, and its own undo and redo. A tag's tab says whether it is the preview tab (`preview`) and where its edits go (`scope`: `map` for this map only, `all` for every map that uses the tag, null when the map may not write it). A pure read: it syncs nothing and starts nothing (the window's own frame keeps the tabs). `body` is the body the last frame drew under the bar (`page:home`, `scripts`, `cinematics`, `bench` or `dock`; null before any frame). `frame` is the frame's description: the front page's `key` and the `body` it draws, the last frame's body (`drawn`) and whether they `agree`, the `strip` (World pinned first), the focus `history` (tab keys, least recent first) and the `mismatches` kept. Each tab answers its stable `key`",
+        "The document tabs in order and the one in front (null, with home true, when Home is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor and `tab` (the tab it opens on: `data` as Tag data, else its kind tab) for a tag, dirty, and its own undo and redo. A tag's tab says whether it is the preview tab (`preview`) and where its edits go (`scope`: `map` for this map only, `all` for every map that uses the tag, null when the map may not write it). A pure read: it syncs nothing and starts nothing (the window's own frame keeps the tabs). `body` is the body the last frame drew under the bar (`page:home`, `scripts`, `cinematics`, `bench` or `dock`; null before any frame). `frame` is the frame's description: the front page's `key` and the `body` it draws, the last frame's body (`drawn`) and whether they `agree`, the `strip` (Home pinned first, World pinned next with a level open), the focus `history` (tab keys, least recent first) and the `mismatches` kept. Each tab answers its stable `key`",
         "{}",
         r#"{"front":"string|null","home":"boolean","library":"{open,width,scope,overlay}","body":"string|null","tool":"string","scope":"string","tabs":"[{doc,key,kind,title,tool,dirty,can_undo,can_redo,front,editor?,tab?,id?,group?,map?,preview?,scope?}]","frame":"{front,body,drawn,agrees,strip:[{key,title,pinned,front}],history,mismatches:{count,kept}}"}"#,
         "null",
@@ -899,7 +899,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_CLOSE,
-        "Close a tab. A tool's document closes (refused over unsaved edits unless discard); a tag's tab closes and its edits stay the map's. Closing the front tab brings forward the tab used most recently, then World, then Home; a tab behind the front closes without moving it. `world` is refused: World is pinned, and the scenario closes as `map`. A link page's key (`session`, `devices`, `films`, ...) as doc, tab or page takes it out of the strip, as its Close page does; the page under it shows again",
+        "Close a tab. A tool's document closes (refused over unsaved edits unless discard); a tag's tab closes and its edits stay the map's. Closing the front tab brings forward the tab used most recently, then World, then Home; a tab behind the front closes without moving it. Home is always pinned, so closing `home` is REFUSED. World is pinned while a level is open, and the scenario closes as `map`. A link page's key (`session`, `devices`, `films`, ...) as doc, tab or page takes it out of the strip, as its Close page does; the page under it shows again",
         r#"{"doc?":"string (a tab id from shell.tabs)","tab?":"string (the same as doc)","page?":"string (a link page's key)","discard?":"boolean"}"#,
         r#"{"closed":"boolean","front?":"string|null","page?":"string (a link page closed: the key in front)","frame?":"object","log":"[string]"}"#,
         r#"{"doc":"map"}"#,
@@ -1989,12 +1989,15 @@ impl Api {
     }
 }
 
-/// `get_started.read` and `get_started.continue`: Get Started's state and
+/// `get_started.read` and `get_started.continue`: Home's state and
 /// its Continue (`ui/workspace/get_started.rs`, `app/restore.rs`).
 fn get_started(app: &mut App, method: &str) -> Reply {
     match method {
         m::GET_STARTED_READ => Ok(json!({
             "home": app.home_front(),
+            "attention": app.home_attention().into_iter()
+                .map(|r| json!({"message": r.message, "action": r.action.label()}))
+                .collect::<Vec<_>>(),
             "content": app.content_summary().json(),
             "safe_start": app.frame.safe_start.as_ref().map(|offer| offer.json()),
             "continue": app.continue_check().map(|plan| plan.json()),
@@ -2008,7 +2011,7 @@ fn get_started(app: &mut App, method: &str) -> Reply {
     }
 }
 
-/// `session.safe_start`: Get Started's Start safe ([`App::keep_safe_start`]) or
+/// `session.safe_start`: Home's Start safe ([`App::keep_safe_start`]) or
 /// Restore last session ([`App::restore_after_crash`]).
 fn safe_start(app: &mut App, p: &P) -> Reply {
     let choice = p.str("choice")?;
