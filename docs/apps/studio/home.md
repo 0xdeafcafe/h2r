@@ -1,7 +1,7 @@
 # Studio Home
 
 Status: Built. Halo 3 levels open once installed, as the tag store builds them. Games lists retail Halo PC and Halo 2 Vista files without offering to open them. Headless tests cover the picker's empty state and Continue's way back after a failed open.
-Code: `crates/apps/studio/src/ui/workspace/get_started.rs` (Home), `theme/welcome.rs` (its hero, cards, posters, tiles and headings), `ui/controls/page.rs` (`notice`), `ui/workspace.rs` (`first_start`), `ui/chain_row.rs` (the level picker and its empty state), `app/restore.rs` (the held session, `App::continue_check`, `App::continue_session`, `App::settle_continue`), `app/level_catalog.rs` (`App::content_summary`), `ui/workspace/devices.rs` and `devices/found.rs` (Devices), `device_discovery.rs` (the device and content lookup), `device_build.rs` (the recipe and its carry step), `ui/games_page.rs` (the Games page), `app/content_library.rs` (the tabs' cards), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `theme/welcome.rs`, `app/restore.rs`, `app/level_catalog_tests.rs` (`home_counts_…`), `ui/workspace.rs` (`home_…`, `open_level_is_the_level_picker_…`, `home_shows_the_disc_folder_by_game`, `the_games_page_rows_show_each_package_list`, `headless/games_tab_shots.rs`), `app/content_library_tests.rs`, `api/tests/gate1_tests.rs`, `api/tests/content_tests.rs`, `device_discovery_tests.rs`, `api/tests/jobs_tests.rs` (`device_build_resolves_destinations_and_carries_imports_from_the_last_lookup`).
+Code: `crates/apps/studio/src/ui/workspace/get_started.rs` (Home), `theme/welcome.rs` (its hero, cards, posters, tiles and headings), `ui/controls/page.rs` (`notice`, `repair_band`), `app/home_attention.rs` (problems and repairs), `ui/workspace.rs` (`first_start`), `ui/chain_row.rs` (the level picker and its empty state), `app/restore.rs` (the held session, `App::continue_check`, `App::continue_session`, `App::settle_continue`), `app/level_catalog.rs` (`App::content_summary`), `ui/workspace/devices.rs` and `devices/found.rs` (Devices), `device_discovery.rs` (the device and content lookup), `device_build.rs` (the recipe and its carry step), `ui/games_page.rs` (the Games page), `app/content_library.rs` (the tabs' cards), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `headless/frame_sidebar_shots.rs`, `app/home_attention.rs`, `theme/welcome.rs`, `app/restore.rs`, `app/level_catalog_tests.rs` (`home_counts_…`), `ui/workspace.rs` (`home_…`, `open_level_is_the_level_picker_…`, `home_shows_the_disc_folder_by_game`, `the_games_page_rows_show_each_package_list`, `headless/games_tab_shots.rs`), `app/content_library_tests.rs`, `api/tests/gate1_tests.rs`, `api/tests/content_tests.rs`, `device_discovery_tests.rs`, `api/tests/jobs_tests.rs` (`device_build_resolves_destinations_and_carries_imports_from_the_last_lookup`).
 Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
 
 ## Home
@@ -14,14 +14,15 @@ closes. Cmd+W, Close others and middle-click leave Home in the strip.
 The [tag library sidebar](frame.md#the-tag-library-sidebar) on the left
 offers **Set up tag library** when needed. The page is one
 column, centred, as wide as the work area less 24 pt each side and at
-most 1400 pt (`theme::welcome::HOME_MAX_W`); everything in it is drawn by
-`theme::welcome`.
+most 1400 pt (`theme::welcome::HOME_MAX_W`).
 
 ```text
  ick  │  HALO 2 EDITING KIT
  [====------] Opening ascension (4.2 s): the structure            Cancel
  ┃ⓘ Studio did not close properly last time                  [Start safe]
  ┃  Nothing was reopened and no game started. Continue shows ...
+ NEEDS ATTENTION ────────────────────────────────────────────────────────
+ ┃ Halo 3 disc: 3 maps could not be converted              [Open Imports]
  ┃◉ 2 sources are found and not imported yet
  ┃  Open level to import them.
  ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
@@ -54,6 +55,7 @@ most 1400 pt (`theme::welcome::HOME_MAX_W`); everything in it is drawn by
 | Heading | The ick wordmark and, when it fits, “Halo 2 Editing Kit”. The icon’s Cortana portrait appears beside the name when the banner has a level picture or is under 640 pt wide. Otherwise she appears in the banner. The bundled still needs no disc or open level |
 | Opening | An open in flight past 750 ms: its bar, the level, the time and the stage it waits on, and **Cancel**. It stays until the open ends |
 | Safe start | After a run that did not end: a calm blue band (`controls::notice`) saying Studio did not close properly, with **Start safe** at its right. With no session left it says so and withdraws the offer |
+| [Needs attention](#needs-attention) | One line per current problem, with a repair button. Hidden when there are no problems |
 | Unsaved text | Strings a run that did not end left unsaved, apart from Continue: a band, then each with its text, map, language, key, package and when it changed, with **Restore** and **Discard**, and **Restore all** and **Discard all** for more than one ([Recover unsaved text](#recover-unsaved-text)) |
 | Install state | `App::content_summary` (`StartState`): looking in the disc folder, an empty install, an install running, sources not imported (missing content), else nothing. A band while the hero holds a level; the welcome hero's own words otherwise |
 | Hero | One of three, each with one primary action. **Continue** while a session is held (below). **Return to editor** (`workspace-resume`) when Home is shown over an open level: that level, and "Your tabs and edits are as you left them". Else the welcome. With a level opened before, it picks up the last one over its picture ("Pick up Beaver Creek", "Or open another level ..."): **Open <level>** (`get-started-pick-up`) opens it, **Open level** beside it. With none, it says what the install needs next alongside Cortana or over the compact Halo 2 poster, and **Open level** is its action |
@@ -65,6 +67,26 @@ most 1400 pt (`theme::welcome::HOME_MAX_W`); everything in it is drawn by
 | Poster | A designed stand-in, never a lone glyph: a wash from its tone's lit top to its deep foot, a sheen, a ring's arc on its horizon, the level kind's glyph faint at the top right and its name in SemiBold 20 at the foot. The tone is its game and mode (`welcome::POSTER_*`): Halo 2 blue and bronze, Halo 1 teal and olive, Halo 3 violet and rose, campaign and multiplayer; slate for anything else |
 | Start | Tiles, at least 184 pt wide, up to six a row (one row at 1400 pt) and the rows as even as they fall (`welcome::balanced`): **Open level** (unless the hero holds it), **New scenario**, **Devices**, **Packages** (packages, patches and their load order), **Game content** (the game types, scripts, variants, map variants and films), **Games** (the Games page below). Each is one raised target: an icon badge in its accent, its title, a chevron, what it opens under them, and a wash of the accent at its top left |
 
+### Needs attention
+
+Home reads the same reports and checks as the pages that can put things
+right (`App::home_attention`). A source with a conversion report gets
+one row even if its installation also failed. Levels awaiting their first
+conversion and expected losses do not count as errors.
+
+| Problem | Where it comes from | Action |
+|---|---|---|
+| A map failed to convert, has errors or has refused tags | The [Imports](imports.md) report, grouped by source | **Open Imports** selects the game and the most serious affected map, clears the search and shows problems only |
+| An installation failed or could not be checked | The last install result or the Games source check | **Retry** selects the source in Games and starts the install again |
+| An installation is out of date | The Games source check | **Update** selects the source in Games and installs the update |
+| The disc folder is missing or unreadable | The folder scan | **Choose folder…** opens the same picker as Games |
+| A package check failed | Current package errors in Problems | **Open package** shows the package and selects the affected item when the check names one |
+| A rules script has errors | The editor's analysis of the current text | **Open script** goes to the first error |
+
+Home keeps its usual tab mark. The rows disappear as the checks clear.
+Job history stays in Jobs. Agents can read the same list with
+[`get_started.read`](agent-api/agent-api.md#get_startedread-and-get_startedcontinue).
+
 ### Continue
 
 | Check | Result |
@@ -75,7 +97,9 @@ most 1400 pt (`theme::welcome::HOME_MAX_W`); everything in it is drawn by
 Continue never starts the game or reopens its window. The session stays
 held, and on disk, until its level lands. A level that does not land
 brings Home back with why (`App::settle_continue`, each frame),
-so Continue can be tried again. **Forget** drops the held session.
+so Continue can be tried again.
+
+**Forget** drops the held session.
 Opening anything else makes that the session saved at the next close.
 
 ### Recover unsaved text

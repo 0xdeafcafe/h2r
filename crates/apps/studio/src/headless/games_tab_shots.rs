@@ -1,4 +1,4 @@
-//! The Games tab (`LinkPage::Games`, docs/apps/studio/home.md, "Games")
+//! The Games tab (`LinkPage::Games`, docs/apps/studio/home.md, "The Games page")
 //! drawn headless at 1440x900 and 1100x760: its place in the strip, each
 //! state of its list and detail, and its keys with the focus ring they
 //! leave. One PNG each in `<temp>/studio-frame-shots/games-tab/<state>-<w>x<h>.png`,

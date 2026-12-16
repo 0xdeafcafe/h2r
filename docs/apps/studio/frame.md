@@ -184,7 +184,7 @@ package or a file brings it in front of Home.
 
 | Page | Key | Body it draws |
 |---|---|---|
-| Home | `home` | its own page (`page:home`): `first_start`, the hero, the recent levels and the start tiles ([home.md](home.md)) |
+| Home | `home` | its own page (`page:home`): [Needs attention](home.md#needs-attention) when there are repairs, the hero, recent levels and start tiles (`first_start`) |
 | World | `world` | the dock. Pinned after Home while a level is open. The map's tab is this page |
 | Scripts, Cinematics | `scripts:<map>`, `cinematics:<map>` (`scripts`, `cinematics` for the open level) | their own body. They are the open level's: another level's key is refused |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |
@@ -205,19 +205,20 @@ package or a file brings it in front of Home.
 tab of its own (`LinkPage`): `game:vr`, `game:session`, `game:rendering`,
 `game:objects`, `devices:builds`, `imports:Imports`, `films:`/`film:`/`shot:`,
 `pkg:`, `text:`, `font:`, `pose:`, which the Assets ribbon, `pose.open` and
-`shell.open` open, and the tools' `tool:<key>`. A face of the game
-(`game:face/...`) is no page: it is
-the inspector's, on the Bench of the page in front. Apart from Home, a link page joins the
-strip the first time its link is in front, from any open
-(`App::sync_pages`), and keeps the link it was left on. Its tab brings that
-link back. For an unpinned page, a middle-click or **Close page** takes it off the strip, and the
-front goes to the front tab, else the newest page left in the strip, else
-World with a level open, else Home (`App::close_link_page`); closing
-the last tag or tool tab with no level open lands on Home too.
+`shell.open` open, and the tools' `tool:<key>`. The inspector shows a game face
+(`game:face/...`) on the Bench of the page in front.
 
-None
-draws in the dock, whose Bench can be hidden: the Inspect pages, Devices,
-Imports, Pose, Extract and the tool pages draw their own page, the others
+Home is always in the strip. Each other link page joins the strip the
+first time its link comes to the front (`App::sync_pages`). Selecting
+its tab returns to the link it was left on.
+
+Middle-click or **Close page** removes an unpinned link page. When it
+was in front, Studio shows the front document, then the newest remaining
+link page, then Home (`App::close_link_page`). Closing the last tag or
+tool tab with no level open also returns to Home.
+
+Link pages draw outside the dock. The Inspect pages, Devices, Imports,
+Pose, Extract and the tool pages draw their own page. The others use
 the full-width Bench.
 
 **Opening a page.** Every page opens one way, by its key
@@ -321,7 +322,8 @@ The tab store keeps the order tabs were last in front (`Tabs::history`):
 **File > Close scenario** closes the level after checking for unsaved
 edits. Agents close the scenario with `shell.close {doc: "map"}`.
 
-Closing `home` or `world` through `shell.close` is refused.
+Closing `home` or `world` through `shell.close` is refused. A breadcrumb
+close that would drop Home is also refused (`chain.close`).
 
 A setup tab asks first in the pending-edits
 list (Cancel, Discard, Save and close), named in it ("closing the Skulls tab"),

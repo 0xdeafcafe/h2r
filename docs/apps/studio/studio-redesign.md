@@ -224,15 +224,15 @@ one move a frame (`play::MOVE_EVERY`).
 
 ### The shell
 
-One window. The tabs are the only navigation: **Home** first, then one
-tab per open document. The kind of the tab in front picks the window's
+The window keeps **Home** pinned first, followed by the other open
+pages and documents. The kind of the tab in front picks the window's
 layout, a dock layout with its own panels. The layout is a private
 mapping (`app::shell::Scope`): nothing in the UI or the agent API sets
 it, and no bar names it.
 
 | Tab in front | Layout | Shows |
 |---|---|---|
-| Home | Project | the levels of the source (the only place the levels grid is drawn), the browser |
+| Home | Project | [Needs attention](home.md#needs-attention), the hero, recent levels and start tiles |
 | A level, its scripts, bitmaps or Forge variants | Level | the outliner, scripts, viewport, inspector, Game, Playtest, Cinematics, Pending |
 | A game variant, playlists, screen, HUD, the script editor or a voice | Engine | game types, playlists, screens, HUDs, the script editor, voices, Game |
 | A tag | Disc | every tag field by field, bytes, the sound and animation editors, Game |
@@ -276,18 +276,17 @@ have no right column and no Game):
   their windows draw over. The commands that bring a panel of another
   layout forward (`shell.panel`) switch the layout through
   `App::set_scope`, which is crate-private.
-- **Home** is the first tab of the strip. It is not a document and has no
-  close button. In front, it shows the Project layout and leaves every
-  document open (`Action::ShowHome`, Cmd+1, Go, `shell.front`). A click
-  on a document tab leaves it, also for the document that was in front
-  before. `App::home_front` says whether it is in front.
+- **Home** stays pinned first and has no close button. Bringing it
+  forward leaves every document open (`Action::ShowHome`, Cmd+1, Go,
+  `shell.front`). Click a document tab to return to its editor.
+  `App::home_front` says whether Home is in front.
 - **The menu bar** is File, Edit, View and Help, with the **project
   chip** at its end (`Studio::project_chip`): the name of the package
   edits land in (the edit target, `No project` with none). Its menu lists
   the local packages to switch to (`Action::ChooseEditTarget`), **New
   project...** (the package picker) and **Manage packages...**, which
-  is off until that document exists. View lists Home with its shortcut,
-  **Review** (the drawer's Review tab), **Chat** (the
+  is off until that document exists. Go lists Home with its shortcut.
+  View lists **Review** (the drawer's Review tab), **Chat** (the
   Console's Chat, [studio-chat.md](studio-chat.md)), the Preview
   and Game submenus and **Reset layout**, which puts the shown layout's
   panels back. Help lists the shortcuts.

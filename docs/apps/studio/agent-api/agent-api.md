@@ -122,7 +122,7 @@ offer the call is `REFUSED`; a `choice` other than `safe` or `restore` is
 ## get_started.read and get_started.continue
 
 Home as the window shows it ([home.md](../home.md#home),
-`api/mod.rs`). `get_started.read {}` answers `home`, `content` (the
+`api/mod.rs`). `get_started.read {}` answers `home`, `attention`, `content` (the
 install's `state`: `looking`, `empty`, `installing`, `missing_content` or
 `ready`, with `levels`, `to_import`, `installing` and `source_open`),
 `safe_start` as `session.status` has it, `continue` and
@@ -130,6 +130,10 @@ install's `state`: `looking`, `empty`, `installing`, `missing_content` or
 what Continue reopens (`title`, `line`, `source`, `level`, `package`,
 `repository`, `tool`, `tabs`), `interrupted`, `ok`, the `blockers` that
 keep it off and the parts `left_out`.
+
+`attention` lists the [Needs attention](../home.md#needs-attention) rows
+in display order. Each has a `message` and an `action` (the button label).
+An empty array means the section is hidden. Reading it starts no repairs.
 
 `get_started.continue {}` runs Continue (`App::continue_session`) and
 answers the plan it applied with `home` and `tool`. It never starts the

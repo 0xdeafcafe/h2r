@@ -883,6 +883,7 @@ a lone glyph in place of a picture.
 | Tile | A raised card: a 34 pt badge of its accent at 16 % with the icon at 18 pt, the title in Medium, a chevron, what it opens in caption under them, and a wash of the accent at its top left. All tiles of a grid share the tallest's height, and a tile given less room ends its words with an ellipsis; the rows are as even as they fall (`welcome::balanced`) | `TILE_*`, `RIBBON_INKS` |
 | Heading | Tracked faint capitals in caption, then a hairline to the column's edge, or to a caption link in the accent at its end | `TRACKING` |
 | Notice | `controls::notice` above the hero, never amber body text | `INFO`, `INFO_SOFT` |
+| Needs attention | One line and a repair action per problem above the hero. Use the failed band for errors and the stale band for updates. Keep the Home tab mark unchanged | `controls::repair_band`, `ViewState::Failed`, `ViewState::Stale` |
 
 ## Control states
 
