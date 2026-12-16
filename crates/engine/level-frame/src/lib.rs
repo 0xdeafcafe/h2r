@@ -104,6 +104,15 @@ pub trait SceneLayer: Send {
     /// Pushes into the open view of `scene` (its camera `camera`) and
     /// returns the stages that draw what it pushed, each with its slot.
     fn build(&mut self, scene: &mut SceneBuilder, camera: &RenderCamera) -> Vec<(Slot, Box<dyn Stage>)>;
+
+    /// [`Self::build`] as frame ops, each with its slot, for a layer whose
+    /// stages need ops of their own around them (a target bound before a
+    /// stage and the scene's bound again after: an object's layer 1,
+    /// game-render `HostObjects::stage_sorted`). The ops of a slot keep their
+    /// order. By default, each of [`Self::build`]'s stages.
+    fn build_ops(&mut self, scene: &mut SceneBuilder, camera: &RenderCamera) -> Vec<(Slot, FrameOp)> {
+        self.build(scene, camera).into_iter().map(|(slot, stage)| (slot, FrameOp::Stage { slot: SlotAt { slot, view: 0 }, stage })).collect()
+    }
 }
 
 /// A scene layer shared between its host and the frames.
@@ -319,9 +328,9 @@ impl LevelFrame {
         if let Some(fog) = self.look.fog {
             b.set_view_fog(fog).expect("a view is open");
         }
-        let mut staged: Vec<(Slot, Box<dyn Stage>)> = Vec::new();
+        let mut staged: Vec<(Slot, FrameOp)> = Vec::new();
         for layer in &self.scene {
-            staged.extend(layer.lock().unwrap_or_else(|e| e.into_inner()).build(&mut b, &self.camera));
+            staged.extend(layer.lock().unwrap_or_else(|e| e.into_inner()).build_ops(&mut b, &self.camera));
         }
         let scene: Arc<FrameScene> = b.seal(Stamp { ticks_run: 1, ..Default::default() }).expect("a scene");
         // The frame clock ticks once a sealed frame, as the game's Swap
@@ -347,10 +356,10 @@ impl LevelFrame {
             }
             let (here, later): (Vec<_>, Vec<_>) = staged.into_iter().partition(|(s, _)| *s == slot);
             staged = later;
-            ops.extend(here.into_iter().map(|(_, stage)| FrameOp::Stage { slot: at, stage }));
+            ops.extend(here.into_iter().map(|(_, op)| op));
         }
         // A stage at a slot the frame has no layers for draws last.
-        ops.extend(staged.into_iter().map(|(slot, stage)| FrameOp::Stage { slot: SlotAt { slot, view: 0 }, stage }));
+        ops.extend(staged.into_iter().map(|(_, op)| op));
         Frame {
             scene,
             ops,
