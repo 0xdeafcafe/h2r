@@ -637,6 +637,9 @@ mod tag_search;
 mod tag_head_shots;
 
 #[cfg(all(test, unix))]
+mod tag_fixes_shots;
+
+#[cfg(all(test, unix))]
 mod tag_bsp_shots;
 
 #[cfg(all(test, unix))]

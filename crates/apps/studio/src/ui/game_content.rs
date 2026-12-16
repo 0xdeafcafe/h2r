@@ -5,20 +5,22 @@
 //! ⚔ Game content  Game types         [All 30|Built in 25|Examples 2|Packages 3]  [Search]  [Refresh]
 //! ──────────────────────────────────────────────────────────────────────────────────────────────
 //! 30 game types · 13 presets · 1 doesn't build
-//! Name                    From            Presets or description                       In playlists
+//! Name                              Presets or description                   In playlists
 //! In your packages 3 ───────────────────────────────────────────────────────────────────────────
-//! Broken rush [Doesn't build]  rules-example  —
-//! ▌Team Rush              rules-example   Rush, Long rush, Practice                    —        ▢ ▶ ⋯
+//! Broken rush rules-example [Doesn't build]  —
+//! ▌Team Rush rules-example          Rush, Long rush, Practice                —        ▢ ▶ ⋯
 //! Built in 25 ──────────────────────────────────────────────────────────────────────────────────
-//! Bumper Cars                             No weapons at all, only Warthogs and Ghosts.
-//!                                         Splatter everyone else. Try Coagulation…
-//! Race                                    Rally, Team Race, Team Rally
+//! Bumper Cars                       No weapons at all, only Warthogs and Ghosts.
+//!                                   Splatter everyone else. Try Coagulation…
+//! Race                              Rally, Team Race, Team Rally
 //! ```
 //!
 //! The rows are grouped by where they come from (the author's packages
-//! first) while the filter shows them all; under a group's heading From
-//! names only a package. A name too long for its column is cut in the
-//! middle, and a description takes a second line. A click selects a row,
+//! first) while the filter shows them all. The group's heading says where
+//! a row is from, so a package's row names its package faint after its
+//! name, and From is a column only while the filter shows your packages.
+//! A name too long for its column is cut in the middle at word edges, and
+//! a description takes a second line. A click selects a row,
 //! a double click or Enter opens its game type page; Open, Playtest and the row's menu (Map
 //! setup, Reveal file) stay shown on the selected row and show on the row
 //! under the mouse, in a column of their own.
@@ -63,15 +65,6 @@ fn filter_place(o: Origin) -> &'static str {
         Origin::BuiltIn => "built in",
         Origin::Example => "among the examples",
     }
-}
-
-/// The From cell under a group's heading (`grouped`): a package's id;
-/// a built-in or example row leaves it empty, as its heading says it.
-fn from_cell(r: &Row, grouped: bool) -> String {
-    if grouped && r.origin != Origin::Package {
-        return String::new();
-    }
-    from_text(r)
 }
 
 /// The From cell: the package's id, or Built in or Example.
@@ -122,11 +115,14 @@ pub fn page(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         return;
     }
     let grouped = origin.is_none();
+    // From only while the filter shows packages: a group's heading, or the
+    // filter, says Built in and Example.
+    let from = origin == Some(Origin::Package);
     // In playlists only while a playlist names one of them.
     let used = app.game_content_cached().iter().any(|r| !r.used_by.is_empty());
     // One From width for every group, so the columns line up.
     let from_w = app.game_content_cached().iter().map(|r| ui.calc_text_size(&from_text(r))[0]).fold(0.0f32, f32::max).clamp(64.0, 180.0) + 16.0;
-    let layout = Layout { playlists: used, grouped, from_w };
+    let layout = Layout { playlists: used, from: from.then_some(from_w) };
     // The list scrolls in its own pane under the head, so the head and
     // the stat line stay in sight.
     let column_w = ui.content_region_avail()[0].min(COLUMN_W).max(1.0);
@@ -181,16 +177,30 @@ fn head(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if pressed == Some(0) {
         send(actions, SetupAction::ContentRefresh);
     }
-    let shown = app.game_content_shown().len();
+    let shown_rows = app.game_content_shown();
+    let shown = shown_rows.len();
+    // Under a search or a filter the counts are of what is shown, so a
+    // search that finds nothing never reads as the whole bench.
+    let filtered = origin.is_some() || shown != total;
+    let (presets, broken, used) = if filtered {
+        (
+            shown_rows.iter().map(|r| r.presets.len()).sum(),
+            shown_rows.iter().filter(|r| !r.ok).count(),
+            shown_rows.iter().filter(|r| !r.used_by.is_empty()).count(),
+        )
+    } else {
+        (presets, broken, used)
+    };
     let mut parts = Vec::new();
     // What is shown out of what the filter holds, in its words.
     match origin {
         Some(o) => parts.push((format!("{shown} of {of_filter} {}", filter_place(o)), theme::TEXT)),
-        None if shown != total => parts.push((format!("{shown} of {total} shown"), theme::TEXT)),
-        None => {}
+        None if shown != total => parts.push((format!("{shown} of {total} game types"), theme::TEXT)),
+        None => parts.push((if total == 1 { "1 game type".to_owned() } else { format!("{total} game types") }, theme::DIM)),
     }
-    parts.push((if total == 1 { "1 game type".to_owned() } else { format!("{total} game types") }, theme::DIM));
-    parts.push((if presets == 1 { "1 preset".to_owned() } else { format!("{presets} presets") }, theme::DIM));
+    if shown > 0 {
+        parts.push((if presets == 1 { "1 preset".to_owned() } else { format!("{presets} presets") }, theme::DIM));
+    }
     if used > 0 {
         parts.push((format!("{used} in playlists"), theme::DIM));
     }
@@ -205,10 +215,8 @@ fn head(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 struct Layout {
     /// In playlists is shown.
     playlists: bool,
-    /// The rows are under their groups' headings.
-    grouped: bool,
-    /// The From column's width.
-    from_w: f32,
+    /// The From column's width, while it is shown.
+    from: Option<f32>,
 }
 
 /// The columns, the same in every group's table: the same widths and
@@ -217,7 +225,9 @@ struct Layout {
 fn columns(ui: &Ui, l: Layout) {
     let size = theme::control_h() - 4.0;
     ui.table_setup_column("Name", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(2.0)));
-    ui.table_setup_column("From", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(l.from_w)));
+    if let Some(w) = l.from {
+        ui.table_setup_column("From", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(w)));
+    }
     ui.table_setup_column("Presets or description", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(3.4)));
     if l.playlists {
         ui.table_setup_column("In playlists", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.4)));
@@ -226,7 +236,20 @@ fn columns(ui: &Ui, l: Layout) {
 }
 
 fn column_count(l: Layout) -> usize {
-    if l.playlists { 5 } else { 4 }
+    3 + usize::from(l.playlists) + usize::from(l.from.is_some())
+}
+
+/// The description column's width in a table `avail` wide: what the fixed
+/// columns and the cells' padding leave, at its stretch weight's share.
+/// Known before the table is drawn, so the first frame and a resize
+/// measure each row against the width it gets.
+fn about_width(ui: &Ui, l: Layout, avail: f32) -> f32 {
+    let style = ui.clone_style();
+    let pad = 2.0 * style.cell_padding()[0];
+    let fixed = l.from.unwrap_or(0.0) + acts_w(theme::control_h() - 4.0);
+    let weights = 2.0 + 3.4 + if l.playlists { 1.4 } else { 0.0 };
+    let room = avail - fixed - pad * column_count(l) as f32 - style.item_spacing()[0];
+    (room * 3.4 / weights - 2.0).max(8.0)
 }
 
 /// The columns' names once, over the first group.
@@ -268,15 +291,9 @@ fn acts_w(size: f32) -> f32 {
     3.0 * size + 2.0 * ACT_GAP
 }
 
-thread_local! {
-    /// The description column's width at the last frame: a row whose
-    /// description is wider than it takes two lines.
-    static ABOUT_W: std::cell::Cell<f32> = const { std::cell::Cell::new(f32::MAX) };
-}
-
 /// `text` in two lines of `room`: the words that fit the first, then the
 /// rest, cut to the second.
-fn two_lines(ui: &Ui, text: &str, room: f32) -> (String, String) {
+pub(crate) fn two_lines(ui: &Ui, text: &str, room: f32) -> (String, String) {
     let mut first = String::new();
     let mut rest = text;
     for (i, _) in text.match_indices(' ').chain(std::iter::once((text.len(), ""))) {
@@ -304,7 +321,7 @@ fn table(ui: &Ui, app: &mut App, id: &str, rows: &[Row], header: bool, l: Layout
         theme::table_head(ui, &[]);
     }
     let line = ui.text_line_height();
-    let about_w = ABOUT_W.with(std::cell::Cell::get);
+    let about_w = about_width(ui, l, ui.content_region_avail()[0]);
     for r in rows {
         // A description wider than its column takes a second line.
         let two = r.presets.is_empty() && !r.about.is_empty() && ui.calc_text_size(&r.about)[0] > about_w;
@@ -341,16 +358,26 @@ fn table(ui: &Ui, app: &mut App, id: &str, rows: &[Row], header: bool, l: Layout
             send(actions, SetupAction::ContentOpen { id: r.id.clone(), act: RowAction::Open });
         }
         let text_y = lo[1] + ((row_h - ui.text_line_height()) * 0.5).round();
-        // Name: the title, then a Doesn't build mark.
+        // Name: the title, its package faint under a group's heading, then
+        // a Doesn't build mark.
         {
             let x = lo[0];
             let mark = (!r.ok).then_some("Doesn't build");
             let mark_w = mark.map_or(0.0, |m| theme::caption_width(ui, m) + 2.0 * theme::BADGE_PAD + 8.0);
-            // Cut in the middle, so names that share a start keep the ends
-            // that tell them apart.
-            let title = theme::fit_middle(ui, &r.title, (name_room - mark_w).max(8.0));
+            let room = (name_room - mark_w).max(8.0);
+            let package = (l.from.is_none() && r.origin == Origin::Package).then(|| from_text(r));
+            let full_w = ui.calc_text_size(&r.title)[0];
+            // The package only where the whole name fits beside it.
+            let package = package.filter(|p| full_w + 6.0 + ui.calc_text_size(p)[0] <= room);
+            // Cut in the middle at word edges, so names that share a start
+            // keep the ends that tell them apart.
+            let title = theme::fit_middle_words(ui, &r.title, room);
             theme::paint().add_text([x, text_y], theme::TEXT, &title);
-            let title_w = ui.calc_text_size(&title)[0];
+            let mut title_w = ui.calc_text_size(&title)[0];
+            if let Some(p) = &package {
+                theme::paint().add_text([x + title_w + 6.0, text_y], theme::FAINT, p);
+                title_w += 6.0 + ui.calc_text_size(p)[0];
+            }
             if let Some(m) = mark {
                 let at = x + title_w + 8.0;
                 let pill_y = lo[1] + ((row_h - 18.0) * 0.5).round();
@@ -358,29 +385,31 @@ fn table(ui: &Ui, app: &mut App, id: &str, rows: &[Row], header: bool, l: Layout
                 if row_hovered && ui.is_mouse_hovering_rect([x, lo[1]], [end, hi[1]]) {
                     ui.set_item_tooltip(controls::tooltip(&r.checks));
                 }
-            } else if row_hovered && ui.is_mouse_hovering_rect([x, lo[1]], [x + title_w, hi[1]]) && title_w + 1.0 < ui.calc_text_size(&r.title)[0] {
+            } else if row_hovered && ui.is_mouse_hovering_rect([x, lo[1]], [x + title_w, hi[1]]) && title != r.title {
                 ui.set_item_tooltip(controls::tooltip(&r.title));
             }
         }
-        // From: the package; Built in or Example only where no heading says it.
-        ui.table_next_column();
-        {
+        // From: the package, while the filter shows packages.
+        if l.from.is_some() {
+            ui.table_next_column();
             let [x, _] = ui.cursor_screen_pos();
-            paint_cut(ui, [x, text_y], &from_cell(r, l.grouped), theme::DIM, ui.content_region_avail()[0]);
+            paint_cut(ui, [x, text_y], &from_text(r), theme::DIM, ui.content_region_avail()[0]);
         }
         // Its presets, else what it is.
         ui.table_next_column();
         {
             let [x, _] = ui.cursor_screen_pos();
             let room = ui.content_region_avail()[0];
-            ABOUT_W.with(|w| w.set(room.max(8.0)));
             if two {
                 let (first, second) = two_lines(ui, &r.about, room.max(8.0));
                 let top = lo[1] + ((row_h - line - ui.text_line_height_with_spacing()) * 0.5).round();
                 let dl = theme::paint();
                 dl.add_text([x, top], theme::DIM, &first);
                 dl.add_text([x, top + ui.text_line_height_with_spacing()], theme::DIM, &second);
-                if row_hovered && !second.is_empty() && format!("{first} {second}") != r.about && ui.is_mouse_hovering_rect([x, lo[1]], [x + room, hi[1]]) {
+                // Whole on hover wherever either line was cut, a first word
+                // wider than the column too.
+                let shown = if second.is_empty() { first.clone() } else { format!("{first} {second}") };
+                if row_hovered && shown != r.about && ui.is_mouse_hovering_rect([x, lo[1]], [x + room, hi[1]]) {
                     ui.set_item_tooltip(controls::tooltip(&r.about));
                 }
             }

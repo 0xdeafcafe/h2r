@@ -141,7 +141,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, mut preview: Option<Preview<'_, '_>>,
 fn running_map(app: &App, rows: &[MapRow]) -> Option<String> {
     let p = app.content_progress().filter(|p| p.finished.is_none())?;
     let line = p.line.to_lowercase();
-    rows.iter().filter(|r| r.state == "converting" && line.contains(&r.stem)).max_by_key(|r| r.stem.len()).map(|r| r.stem.clone())
+    rows.iter().filter(|r| r.state == "converting" && r.source.as_deref().is_none_or(|s| s == p.source) && line.contains(&r.stem)).max_by_key(|r| r.stem.len()).map(|r| r.stem.clone())
 }
 
 /// What a map's state was before the running conversion took it over.
@@ -186,7 +186,7 @@ fn head(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow], bare: bool) {
         parts.push((last, theme::FAINT));
     } else {
         // Each map is counted once, so the parts add up to the maps listed.
-        parts.push((format!("{} converted", s.converted), if s.converted > 0 { theme::OK } else { theme::DIM }));
+        parts.push((format!("{} up to date", s.converted), if s.converted > 0 { theme::OK } else { theme::DIM }));
         for (n, what, tone) in [
             (s.stale, "out of date (they still open)", theme::WARN),
             (s.failed, "failed", theme::ERROR),
@@ -314,12 +314,18 @@ fn trouble(r: &MapRow) -> Option<u8> {
 
 /// The maps that need a look, worst first, each a row that picks its map.
 fn needs_attention(ui: &Ui, app: &mut App, rows: &[MapRow]) {
+    let query = app.imports.query.trim().to_lowercase();
     const SHOWN: usize = 8;
     let mut bad: Vec<(&MapRow, u8)> = rows.iter().filter_map(|r| Some((r, trouble(r)?))).collect();
+    // The search filters this card with the list beside it.
+    bad.retain(|(r, _)| query.is_empty() || r.stem.contains(&query) || r.title.to_lowercase().contains(&query));
     bad.sort_by(|(a, x), (b, y)| x.cmp(y).then(b.errors.len().cmp(&a.errors.len())).then(a.title.cmp(&b.title)));
     // Maps that are only waiting need no card: the notice above says so.
     // A failure, error or out-of-date map always does, converted or not.
     let converted = rows.iter().any(|r| matches!(r.state, "converted" | "stale"));
+    if !query.is_empty() && bad.is_empty() {
+        return;
+    }
     if !converted && bad.iter().all(|(_, level)| *level == 4) {
         return;
     }
@@ -356,7 +362,7 @@ fn needs_attention(ui: &Ui, app: &mut App, rows: &[MapRow]) {
 /// Campaign Evolved's source commands above its browser: the pickers and
 /// the weapons and player import, which belong to the source, not to a map.
 fn evolved_sources(ui: &Ui, app: &mut App, dialogs: bool) {
-    let no_picker = (!dialogs).then_some("File pickers open in the window only");
+    let no_picker: Option<&str> = None;
     let content_off = if app.campaign_evolved_content_source().is_some() { None } else { no_picker };
     let mut clicked = None;
     controls::action_group(ui, |g| {
@@ -392,6 +398,11 @@ fn evolved_sources(ui: &Ui, app: &mut App, dialogs: bool) {
             }
         }
     });
+    // A headless draw has no file pickers: pressing one says so.
+    if clicked.is_some() && !dialogs && clicked != Some(3) {
+        app.imports.note = Some("File pickers open in the window only".to_owned());
+        return;
+    }
     match clicked {
         Some(0) => {
             if let Some(path) = rfd::FileDialog::new().add_filter("Campaign Evolved containers", &["utoc", "pak"]).pick_file()
@@ -536,6 +547,7 @@ fn gap_text(errors: usize, refused: usize, left_out: usize) -> Option<String> {
 fn sources(ui: &Ui, app: &mut App, game: Game, list: &[SourceRow]) {
     let busy = app.content_progress().filter(|p| p.finished.is_none()).map(|p| (p.source.clone(), (p.total > 0).then(|| p.done as f32 / p.total as f32)));
     let mut ask: Option<(String, bool)> = None;
+    let mut reveal: Option<String> = None;
     let nothing_yet = list.iter().all(|s| s.converted == 0);
     let last = app.content_last_install().cloned();
     controls::card(ui, "##imports-sources", controls::CardHead::new("Sources").count(list.len()), || {
@@ -554,9 +566,15 @@ fn sources(ui: &Ui, app: &mut App, game: Game, list: &[SourceRow]) {
                 && *source == s.id
             {
                 states::failed(ui, "The conversion did not finish", e);
+                if controls::action(ui, "Show source", &format!("imports-show-source-{}", s.id)) {
+                    reveal = s.id.split_once(':').map(|(_, p)| p.to_owned());
+                }
             }
         }
     });
+    if let Some(path) = reveal {
+        app.reveal_path(&path);
+    }
     if let Some((id, force)) = ask {
         app.imports.note = app.imports_convert(game, Some(&id), None, force).err();
     }
@@ -654,6 +672,11 @@ fn source_action(s: &SourceRow) -> SourceAction {
     let left = s.maps.saturating_sub(s.converted);
     let maps = |n: usize| crate::app::frame::plural(n, "map", "maps");
     match s.install {
+        "probe_failed" => SourceAction {
+            label: "Retry".to_owned(),
+            force: false,
+            explain: format!("Studio could not check this {noun} against the converter, so it cannot say how many maps are left. Retry checks it again and converts what needs it."),
+        },
         "installed" => SourceAction {
             label: format!("Convert {noun} again ({})", maps(s.maps)),
             force: true,
@@ -718,7 +741,7 @@ fn maps(ui: &Ui, view: &mut imports::Imports, game: Game, rows: &[MapRow]) {
     if shown.is_empty() {
         if rows.is_empty() {
             controls::note(ui, "No maps in this game's sources.", Some(theme::FAINT));
-        } else if controls::view_state(ui, controls::ViewState::NoMatches, "No map matches", "Clear the search or turn off Problems only.", Some(("Clear filters", "imports-clear"))) {
+        } else if controls::view_state(ui, controls::ViewState::NoMatches, "No map matches", match (query.is_empty(), view.only_problems) { (false, true) => "Clear the search or turn off Problems only.", (false, false) => "Clear the search.", _ => "Turn off Problems only." }, Some(("Clear filters", "imports-clear"))) {
             view.query.clear();
             view.only_problems = false;
         }
@@ -784,7 +807,7 @@ fn status(r: &MapRow, full: bool) -> (String, [f32; 4]) {
         "converting" => ("Converting", LinkTone::Live),
         "failed" => ("Failed", LinkTone::Error),
         // What differs, in amber; else quietly that it is out of date.
-        "stale" if !full => return (gaps.map_or(("Out of date".to_owned(), theme::FAINT), |g| (g, theme::WARN))),
+        "stale" if !full => return gaps.map_or(("Out of date".to_owned(), theme::FAINT), |g| (format!("Out of date \u{b7} {g}"), theme::WARN)),
         "stale" => ("Out of date", LinkTone::Warn),
         "converted" => {
             let colour = if r.is_problem() { theme::WARN } else { theme::FAINT };
@@ -919,7 +942,7 @@ fn detail(ui: &Ui, app: &mut App, game: Game, row: &MapRow, rows: &[MapRow], pre
         Some(a) if !evolved => a.explain.as_str(),
         _ => "Import this level from its source container",
     };
-    let (mut open, mut run, mut log) = (false, false, false);
+    let (mut open, mut run, mut log, mut show) = (false, false, false, false);
     controls::action_group(ui, |g| {
         let open_off = (!ok).then_some("Convert the map first");
         let primary_open = ok;
@@ -930,12 +953,12 @@ fn detail(ui: &Ui, app: &mut App, game: Game, row: &MapRow, rows: &[MapRow], pre
             }
             hit
         };
-        if primary_open {
-            open = put(g, "Open", "imports-open", open_off, true, "Open this map from the tag store");
-            run = put(g, &convert, "imports-convert-map", off.as_deref(), false, tip);
-        } else {
-            run = put(g, &convert, "imports-convert-map", off.as_deref(), true, tip);
-            open = put(g, "Open", "imports-open", open_off, false, "Open this map from the tag store");
+        // Open then Convert, always: only the emphasis follows the map.
+        open = put(g, "Open", "imports-open", open_off, primary_open, "Open this map from the tag store");
+        run = put(g, &convert, "imports-convert-map", off.as_deref(), !primary_open, tip);
+        if row.state == "failed" && source.is_some() {
+            show = g.ghost("Show source", "imports-show-source");
+            g.ui().set_item_tooltip("Show the source file in the Finder");
         }
         if !evolved {
             log = g.ghost("Open log", "imports-log");
@@ -951,6 +974,11 @@ fn detail(ui: &Ui, app: &mut App, game: Game, row: &MapRow, rows: &[MapRow], pre
     }
     if run {
         app.imports.note = if evolved { start_evolved(app, &row.stem, dialogs) } else { match &source { Some(s) => app.imports_convert(game, Some(&s.id), None, force).err(), None => app.imports_convert(game, None, Some(&row.stem), force).err() } };
+    }
+    if show
+        && let Some(path) = source.as_ref().and_then(|s| s.id.split_once(':').map(|(_, p)| p.to_owned()))
+    {
+        app.reveal_path(&path);
     }
     if log {
         app.show_import_log(game);
@@ -1230,6 +1258,8 @@ mod tests {
         assert!(!old.force && old.label.starts_with("Update") && old.explain.contains("out of date"));
         let fresh = source_action(&source("new", 14, 0));
         assert!(!fresh.force && fresh.label.contains("(14 maps)"));
+        let lost = source_action(&source("probe_failed", 14, 10));
+        assert!(!lost.force && lost.label == "Retry" && !lost.label.contains("left") && !lost.explain.contains("(4"), "{}", lost.label);
         let part = source_action(&source("new", 14, 10));
         assert!(!part.force && part.label.contains("(4 maps left)"), "{}", part.label);
     }
