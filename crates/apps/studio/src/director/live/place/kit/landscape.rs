@@ -416,14 +416,16 @@ impl Layout {
             for &(u, v, size) in far {
                 parts.push((u, -s * v, size));
             }
+            if self.design.environment.is_none() {
             parts.push((71., s * 56., 5.4));
             parts.push((149., s * 39., 4.5));
+            }
             // Two low ends leave room to enter or leave the sheltered
             // recess in both directions, on foot or in a vehicle.
             parts.push((152., s * 10., 2.4));
             parts.push((168., s * 11., 3.3));
             parts.push((169., -s * 33., 5.2));
-            if self.index == MAX_INDEX {
+            if self.index == MAX_INDEX && self.design.environment.is_none() {
                 parts.push((190., s * 24., 3.7));
                 parts.push((217., -s * 24., 5.));
             }
@@ -502,6 +504,9 @@ impl Layout {
         ];
         let walls = self.walls();
         for (i, &(u, v, span, rise)) in walls.iter().chain(&cheeks).enumerate() {
+            if self.design.environment.is_some() && v > 0. && (65. ..=206.).contains(&u) {
+                continue;
+            }
             // The cliff bank is fixed north. Only the exit cheeks mirror
             // with the gate. Leave the opposite horizon open over water.
             let opening = self.opening().filter(|_| i < walls.len());

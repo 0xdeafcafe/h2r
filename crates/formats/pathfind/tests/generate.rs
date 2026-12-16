@@ -651,8 +651,8 @@ fn incursion_rebases_every_flight_and_rejects_a_severed_portal() {
         &pad.vertices[..prefix.vertices.len()],
         prefix.vertices.as_slice()
     );
-    assert_eq!(pad.surfaces.len(), prefix.surfaces.len() + 80);
-    assert_eq!(pad.edges.len(), prefix.edges.len() + 272);
+    assert_eq!(pad.surfaces.len(), prefix.surfaces.len() + 200);
+    assert_eq!(pad.edges.len(), prefix.edges.len() + 680);
     let pf = round_trip(&tables(&pad, 19).unwrap());
     let mut used = std::collections::HashSet::new();
     for index in 1..=4 {
@@ -666,14 +666,15 @@ fn incursion_rebases_every_flight_and_rejects_a_severed_portal() {
             assert!(f.sectors.iter().all(|&s| used.insert(s)));
         }
     }
-    let f = flight(&pf, 4, -34).unwrap();
+    assert_eq!(used.len(), 200);
+    let f = flight(&pf, 4, -62).unwrap();
     let cut = pf
         .links
         .iter()
         .map(|link| link.left_sector == f.sectors[1] && link.right_sector == f.sectors[2])
         .collect::<Vec<_>>();
     let broken = pathfind::trim::cut_links(&pf, &cut);
-    assert!(flight(&broken, 4, -34).is_err());
+    assert!(flight(&broken, 4, -62).is_err());
     assert!(flight(&broken, 1, 23).is_ok());
     pad.surfaces.last_mut().unwrap().flags = 1;
     assert!(tables(&pad, 19).is_err());

@@ -43,15 +43,15 @@ The game starts its neural Director automatically. For a separate manual test, p
 | Observe | Record observations and build proposed places offline. No host encounter or fresh map is required. Nothing is published to the game. |
 | Stop Incursion | Stop taking decisions, retire the active encounter and close the Rush session. The ground stays in place. Reload Incursion before another live run. |
 
-All live modes support one human and four fixed joins after the starting area. The host installs the checked destination and removes the front leaves together, then [three solid webs clear in order](incursion-neural.md#how-the-passage-opens). A little dust falls at the upper corners of the opening. The Director cannot excavate arbitrary walls.
+Direct play and neural traversal [stream ahead](incursion-neural.md#continuous-travel) across four fixed joins. Tasks are optional and the roads stay open for backtracking. The scripted and Rush pilots retain objective-based progression. The host installs the next stretch before [clearing the temporary barriers](incursion-neural.md#how-the-passage-opens).
 
 | Stage | What happens |
 |---|---|
-| Canyon | Drive to the exit to reveal the first destination. The Director can revise the next unseen place until the crossing. A failed revision or slow session leaves the last checked plan in reserve. |
+| Canyon | The Director can revise the next unseen place until publication. A failed revision or slow session leaves the last checked plan in reserve. |
 | Arrival | Only the bot pilot accepts patrol redirects. Native squads receive local crest and landing orders (`area_orders: true`). They have no cross-site patrol (`mobile: false`). |
-| Native | Clear the defenders, then sweep the deck, deliver intel or extract as directed by the HUD. |
+| Native | Take the offered challenge or keep travelling. A return to familiar ground can start another challenge. |
 | Traversal and pilot | Hold each required zone for two seconds. The final capture earns one overshield and marks the exit. Defeating a patrol leaves the order in force. |
-| Exit | Reach the exit after completing the order to open the next place. At the fourth destination, finish in the turnaround between the pylons, within 1.5 world units of the floor. |
+| Scripted or Rush exit | Reach the exit after completing the order to open the next place. At the fourth destination, finish in the turnaround between the pylons, within 1.5 world units of the floor. |
 | Recovery | Respawn at the last entry reached, or on the pad before the first crossing. If both vehicle bays are blocked, continue on foot. Pausing preserves the last sample. Resuming requires the same map epoch. |
 
 If the [host](../../extensions/agent/agent-api-sim.md#incursion-encounters) refuses or loses a native or traversal encounter, the run fails and published ground stays in place. Only the **opposing bot pilot** can bypass an unavailable encounter without granting a new reward. If its control still works, the player must hold it.
@@ -71,7 +71,7 @@ Use `director.incursion` on the ordinary Studio socket. Only the owner may start
 
 For a visual check, call `director.incursion` with `{"action":"geometry","index":1,"design":{"kind":"shore","side":"south","scale":"wide"}}`. Omitted fields default to freight, north, split, compact and tunnel. `live.rs` returns anchors, routes, checks, counts and the full [region payloads](../../extensions/agent/agent-api-edit.md#incursion-regions) without pairing, writing files or publishing. Patches carry base64 heights, holes and weights, and instance hulls carry draw faces and collision planes.
 
-With the gate closed, Studio checks both directions on the front ramp (`report.to_deck`), east return (`report.checks.east_return`) and stores aisle (`report.checks.stores_walk`). `report.checks.intel_route` leads from the yard through the loading door to the cache. Compact sites have a direct cross-ramp in `report.checks.dispatch_walk` (null on wide sites) and shaped compact sites include the [rim passage](incursion-neural.md#how-studio-chooses-a-layout) in `report.checks.veranda_walk`. The [offline pathfinding check](../../engine/sim-ai/actors-on-live-ground.md#incursion-corridor) in `report.checks.native_corridor` covers only the front approach across the seam and up the ramp.
+Supply `design.environment` (`gorge`, `island` or `ridge`) and an eight-byte `design.shape` for the [procedural routes](incursion-neural.md#how-studio-chooses-a-layout). Studio checks both directions on the approach, return and intel paths, plus a vehicle spur on the island. Fixed fixtures can also include `checks.dispatch_walk` and `checks.veranda_walk`. The [native corridor](../../engine/sim-ai/actors-on-live-ground.md#incursion-corridor) checks the selected approach seam, ramp and two floors.
 
 The scripted fixture proposes wide freight in a vehicle or compact landing on foot. It reserves the last of two revisions for a voluntary visit. A stop can suggest a shore with either control, a return can suggest a relay, and a visible return can prompt one patrol diversion per place.
 

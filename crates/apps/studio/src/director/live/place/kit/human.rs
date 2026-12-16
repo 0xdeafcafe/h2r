@@ -14,7 +14,7 @@ const LAMP: &str = "starter/human_light";
 
 // All elevations in the assembly are relative to its own floor. The
 // original kit remains at road level, even if the site builder refuses.
-fn raised(
+pub(super) fn raised(
     kit: &mut Kit,
     rise: f32,
     f: impl FnOnce(&mut Kit) -> Result<(), String>,
@@ -29,7 +29,7 @@ fn raised(
     Ok(())
 }
 
-fn radio_bench(kit: &mut Kit, x: f32, y: f32, s: f32) -> Result<(), String> {
+pub(super) fn radio_bench(kit: &mut Kit, x: f32, y: f32, s: f32) -> Result<(), String> {
     fittings::station(kit, x, y, s)?;
     // A small task lamp fixed to the open radio case.
     kit.add(

@@ -491,7 +491,7 @@ pub fn frame() {
     frame_with_preload(None, None);
 }
 
-pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn guest_layout::GuestMemory>) -> u8 {
+pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn guest_layout::GuestMemory>) -> crate::native_water_authored::inlets::Mask {
     instances::consumers().set_drawn(true);
     let (rev, all) = instances::latest();
     let to_sun = native_render::glamour::sun();
@@ -609,7 +609,7 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
     }
     bodies::publish_instances(out);
     if let Some(slot @ 1..=4) = forming {
-        inlets &= !(3 << (2 * (slot - 1)));
+        inlets = crate::native_water_authored::inlets::without_slot(inlets, slot);
     }
     inlets
 }

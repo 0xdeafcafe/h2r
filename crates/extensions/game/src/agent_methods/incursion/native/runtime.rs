@@ -1,6 +1,6 @@
 //! Native open-kit calls, exclusively on the private game tick.
 use super::*;
-use agent::hot::region::STORES_OFFSETS;
+use agent::hot::region::{FLIGHTS, STORES_OFFSETS};
 use crate::{
     actor_net::squads::Placement,
     firefight::{
@@ -33,22 +33,25 @@ pub(super) fn active(m: &dyn GuestMemory) -> Result<(), String> {
     Ok(())
 }
 
+// One order per flight in each of the ramp, stores and Marine banks.
+fn valid_banks(zones: &[guest::KitZone], hunt: &[Option<u16>], hold: &[Option<u16>]) -> bool {
+    zones.len() == FLIGHTS
+        && hunt.len() == 2 * FLIGHTS
+        && hold.len() == FLIGHTS
+        && zones.iter().enumerate().all(|(i, z)| {
+            z.index == i as u16
+                && z.starts.len() == 6 + STORES_OFFSETS.len()
+                && hunt[i] == Some(i as u16)
+                && hunt[FLIGHTS + i] == Some((FLIGHTS + i) as u16)
+                && hold[i] == Some((2 * FLIGHTS + i) as u16)
+        })
+}
+
 fn kit(m: &dyn GuestMemory, index: u8) -> Result<KitLayout, String> {
     let mut kit = guest::read_kit(m)
         .map_err(|e| format!("reading the local squad kit: {e:?}"))?
         .ok_or("the Incursion starter has no open squad kit")?;
-    if kit.zones.len() != 16
-        || !kit.bases.is_empty()
-        || kit.hunt_orders.len() != 32
-        || kit.hold_orders.len() != 16
-        || kit.zones.iter().enumerate().any(|(i, z)| {
-            z.index != i as u16
-                || z.starts.len() != 6 + STORES_OFFSETS.len()
-                || kit.hunt_orders[i] != Some(i as u16)
-                || kit.hunt_orders[16 + i] != Some(16 + i as u16)
-                || kit.hold_orders[i] != Some(32 + i as u16)
-        })
-    {
+    if !kit.bases.is_empty() || !valid_banks(&kit.zones, &kit.hunt_orders, &kit.hold_orders) {
         return Err("Incursion requires the campaign ramp zones and orders".into());
     }
     // The shared Firefight layout has room for one bank. Resolve by name
@@ -133,19 +136,28 @@ async fn opposed(cx: &Cx, a: u8, b: u8) -> Result<bool, String> {
 
 fn zone_for([x, y, z]: Point, zones: &[guest::KitZone]) -> Result<u8, String> {
     // Resolve by the bound geometry, independent of the order in which
-    // the map builder enumerated the four possible lateral offsets.
+    // the map builder enumerated the lateral offsets.
+    let (_, floor, rise) = profile(y as i32)
+        .filter(|&(_, floor, rise)| y == y as i32 as f32 && (z - (floor + rise)).abs() <= 0.125)
+        .ok_or("invalid campaign flight")?;
     let mut matches = zones.iter().filter(|zone| {
         zone.starts.len() == 6 + STORES_OFFSETS.len()
-            && zone.starts[6..].iter().zip(STORES_OFFSETS).all(|(&([px, py, pz], frame), dx)| {
-                frame == u16::MAX && px == x + 2. + dx && py == y && (pz - 4.03).abs() < 0.001
-            })
+            && zone.starts[6..]
+                .iter()
+                .zip(STORES_OFFSETS)
+                .all(|(&([px, py, pz], frame), dx)| {
+                    frame == u16::MAX
+                        && px == x + 2. + dx
+                        && py == y
+                        && (pz - (floor + 0.03)).abs() < 0.001
+                })
             && zone
                 .starts
                 .iter()
                 .zip([-51.5, -50.5, -8.5, -5.5, -2.5, 0.5])
                 .all(|(&([px, py, pz], frame), dx)| {
-                    let floor = if dx < -10. { 4. } else { z };
-                    frame == u16::MAX && px == x + dx && py == y && (pz - floor).abs() < 0.001
+                    let height = if dx < -10. { floor } else { floor + rise };
+                    frame == u16::MAX && px == x + dx && py == y && (pz - height).abs() < 0.001
                 })
     });
     let zone = matches.next().ok_or("no campaign zone on the bound ramp")?;
@@ -160,14 +172,14 @@ impl Job {
         let k = cx.read(|m| {
             self.authorize(m, true)?;
             ready(m)?;
-            kit(m, self.index)
+            kit(m, self.site)
         })?;
         let classes = cx.read(|m| campaign_classes(m, &k))?;
         let zone = zone_for(self.intent.deck, &k.zones)?;
         // Face the arriving fork once. Native perception owns all later turns.
         let approach = cx.read(|m| body(m, None).map(|b| b.at))
             .ok_or("missing native player at approach")?;
-        let slots = slots(self.index);
+        let slots = slots(self.site);
         let away = if self.home == 0 { 1 } else { 0 };
         if opposed(cx, self.home, self.home).await?
             || (self.defenders > 1 && opposed(cx, away, away).await?)
@@ -268,7 +280,7 @@ impl Job {
     }
 
     pub(super) async fn order(&self, cx: &Cx) -> Result<(), String> {
-        let k = cx.read(|m| kit(m, self.index))?;
+        let k = cx.read(|m| kit(m, self.site))?;
         let zone = usize::from(zone_for(self.intent.deck, &k.zones)?);
         for i in 0..=usize::from(self.defenders) {
             let command = cx.read(|m| -> Result<_, String> {
@@ -314,13 +326,13 @@ impl Job {
     pub(super) async fn erase(&self, cx: &Cx) -> Result<(), String> {
         let roster = self.roster().clone();
         for (local, &(slot, squad)) in roster.attempted.iter().enumerate() {
-            if slots(self.index).get(local) != Some(&slot) {
+            if slots(self.site).get(local) != Some(&slot) {
                 return Err("native retirement bank changed".into());
             }
             let check = |m: &dyn GuestMemory| -> Result<_, String> {
                 self.authorize(m, false)?;
                 no_waves()?;
-                let k = kit(m, self.index)?;
+                let k = kit(m, self.site)?;
                 if guest::squad_index(&k, local as u8).map_err(|e| e.to_string())? != squad {
                     return Err("native slot mapping changed".into());
                 }
@@ -344,6 +356,50 @@ impl Job {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_packed_flight_resolves_its_own_starts_and_order_banks() {
+        let mut zones = vec![];
+        let mut anchors = vec![];
+        for index in 0..4 {
+            for offset in agent::hot::region::OFFSETS {
+                let (turn, floor, rise) = profile(offset).unwrap();
+                let foot = 224. + 256. * index as f32 + turn;
+                let y = offset as f32;
+                let top = floor + rise;
+                let starts = [
+                    (0.5, floor),
+                    (1.5, floor),
+                    (43.5, top),
+                    (46.5, top),
+                    (49.5, top),
+                    (52.5, top),
+                ]
+                .into_iter()
+                .chain(STORES_OFFSETS.map(|dx| (54. + dx, floor + 0.03)))
+                .map(|(dx, z)| ([foot + dx, y, z], u16::MAX))
+                .collect();
+                zones.push(guest::KitZone {
+                    index: zones.len() as u16,
+                    point: [foot + 1., y, floor],
+                    roles: 0,
+                    starts,
+                });
+                anchors.push([foot + 52., y, top]);
+            }
+        }
+        let mut hunt: Vec<_> = (0..2 * FLIGHTS).map(|i| Some(i as u16)).collect();
+        let hold: Vec<_> = (2 * FLIGHTS..3 * FLIGHTS).map(|i| Some(i as u16)).collect();
+        assert!(valid_banks(&zones, &hunt, &hold));
+        assert!(!valid_banks(&zones[..16], &hunt[..32], &hold[..16]));
+        hunt.swap(FLIGHTS - 1, FLIGHTS);
+        assert!(!valid_banks(&zones, &hunt, &hold));
+        for (i, deck) in anchors.into_iter().enumerate() {
+            assert_eq!(zone_for(deck, &zones), Ok(i as u8));
+            zones[i].starts[6].0[2] = deck[2];
+            assert!(zone_for(deck, &zones).is_err());
+        }
+    }
 
     #[test]
     fn area_selection_requires_one_exact_flight() {

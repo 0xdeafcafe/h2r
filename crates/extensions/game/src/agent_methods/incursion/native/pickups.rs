@@ -29,14 +29,15 @@ pub(super) struct Pickup {
 }
 
 fn sites([x, y, _]: Point, room: bool) -> impl Iterator<Item = (Point, bool)> {
-    // Intent.deck is the first sentry at local x=114, two units before
-    // the control. The walk strip is 1.2 units wide between x=64 and 68.
+    // The pair moves with the strip. The side room stays on the main road.
+    let (turn, floor, _) = profile(y as i32).expect("checked native flight");
+    let origin = x - (turn + 52.);
     [
-        ([x - 49.5, y - 0.3, 4.], false),
-        ([x - 47.5, y + 0.3, 4.], false),
+        ([x - 49.5, y - 0.3, floor], false),
+        ([x - 47.5, y + 0.3, floor], false),
     ]
     .into_iter()
-    .chain(room.then_some(([x + 26., y.signum() * 21., 4.03], true)))
+    .chain(room.then_some(([origin + 140., y.signum() * 21., 4.03], true)))
 }
 
 fn available(m: &dyn GuestMemory, path: &str) -> Option<u32> {
@@ -52,7 +53,7 @@ impl Job {
         let mut used = Vec::new();
         for (mut position, room) in sites(self.intent.deck, self.reward_room) {
             cx.read(|m| self.authorize(m, true))?;
-            let start = usize::from(self.index - 1);
+            let start = usize::from(self.site - 1);
             let mut choices = APPROACH;
             choices.rotate_left(start);
             let mut special = REWARD;
@@ -155,13 +156,15 @@ mod tests {
     fn approach_stays_inside_level_strip_and_only_room_runs_get_a_third_site() {
         for index in 0..4 {
             let x = 224. + 256. * index as f32;
-            for y in [-34., -23., 23., 34.] {
-                let deck = [x + 114., y, 7.5];
+            for offset in agent::hot::region::OFFSETS {
+                let (turn, floor, rise) = profile(offset).unwrap();
+                let y = offset as f32;
+                let deck = [x + turn + 52., y, floor + rise];
                 let pair = sites(deck, false).collect::<Vec<_>>();
                 assert_eq!(pair.len(), 2);
                 for &([px, py, z], room) in &pair {
-                    assert!(!room && (64.0..68.).contains(&(px - x)));
-                    assert!((py - y).abs() < 0.6 && z == 4.);
+                    assert!(!room && (2.0..6.).contains(&(px - x - turn)));
+                    assert!((py - y).abs() < 0.6 && z == floor);
                 }
                 let all = sites(deck, true).collect::<Vec<_>>();
                 assert_eq!(&all[..2], &pair);

@@ -90,7 +90,11 @@ impl Layout {
         self.rocks(&mut kit, patches)?;
         let first = kit.items.len();
         if self.index != 0 {
-            self.facility(&mut kit)?;
+            if let Some(env) = self.design.environment {
+                self.station(&mut kit, env)?;
+            } else {
+                self.facility(&mut kit)?;
+            }
             self.side_room(&mut kit)?;
         } else if !matches!(self.opening(), Some(Opening::Beach | Opening::Alpine)) {
             self.lookout(&mut kit)?;

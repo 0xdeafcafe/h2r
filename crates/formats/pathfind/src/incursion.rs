@@ -3,9 +3,26 @@
 use crate::{corridor, generate};
 use tags::{collision::Bsp, pathfinding::PathfindingData};
 
+pub mod environment;
+
 pub type Quad = [[f32; 3]; 4];
-pub const OFFSETS: [i32; 4] = [23, -23, 34, -34];
-const COUNT: usize = 4 * OFFSETS.len();
+
+/// Packed in this order within each destination, both in the BSP and in
+/// the campaign kit's zones and orders.
+pub const OFFSETS: [i32; 10] = [23, -23, 34, -34, 48, -48, 56, -56, 62, -62];
+pub const FLIGHTS: usize = 4 * OFFSETS.len();
+
+/// Local x of the approach turn, foundation elevation and ramp rise.
+/// The first patch seam is always two units beyond the turn.
+pub fn profile(y: i32) -> Option<(f32, f32, f32)> {
+    match y.unsigned_abs() {
+        23 | 34 => Some((62., 4., 3.5)),
+        48 => Some((94., -4., 3.5)),
+        56 => Some((126., 4., 7.)),
+        62 => Some((94., 6., 5.)),
+        _ => None,
+    }
+}
 
 /// Keep the seam and control as navigation witnesses. Their connecting
 /// eye line hits the ramp crest. The upper witness checks the landing
@@ -14,8 +31,11 @@ pub fn posts(q: &[Quad; 5]) -> [[f32; 3]; 2] {
     let [x, _, z] = q[2][0];
     let [end, _, top] = q[2][1];
     let y = (q[2][0][1] + q[2][3][1]) * 0.5;
+    // Keep the eye above the crest even on the steep island flight.
+    // This is 4.5 units back on the original 3.5-unit rise.
+    let setback = 0.4375 * (end - x) / (top - z);
     [
-        [x + 0.875 * (end - x), y, z + 0.875 * (top - z)],
+        [end - setback, y, top - 0.4375],
         [q[3][1][0] - 3., y, top],
     ]
 }
@@ -54,6 +74,7 @@ pub fn defenders([x, y, z]: [f32; 3]) -> [[f32; 3]; MAX_DEFENDERS] {
 
 pub fn formation([x, y, z]: [f32; 3], layout: u8) -> Option<[[f32; 3]; MAX_DEFENDERS]> {
     let depths = RAMP_DEPTHS.get(usize::from(layout))?;
+    let (_, floor, rise) = profile(y as i32).filter(|_| y == y as i32 as f32)?;
     Some(std::array::from_fn(|i| {
         let i = physical_post(i);
         if i < LANDING_GUARDS {
@@ -61,10 +82,10 @@ pub fn formation([x, y, z]: [f32; 3], layout: u8) -> Option<[[f32; 3]; MAX_DEFEN
         } else if i < RAMP_START {
             // Move the stores leader between the doorways and the middle.
             let slot = (i - LANDING_GUARDS + usize::from(layout)) % STORES_OFFSETS.len();
-            [x + 2. + STORES_OFFSETS[slot], y, 4.03]
+            [x + 2. + STORES_OFFSETS[slot], y, floor + 0.03]
         } else {
             let down = depths[i - RAMP_START];
-            [x - 10. - down, y, z - down * (3.5 / 36.)]
+            [x - 10. - down, y, z - down * (rise / 36.)]
         }
     }))
 }
@@ -102,7 +123,9 @@ pub fn blocks_walk(planes: &[[f32; 4]], from: [f32; 3], to: [f32; 3]) -> bool {
     intersects(planes, from, to, 0.12, 1.6, 0.55)
 }
 
-fn intersects(
+/// Clip an upright cylinder moving along a segment. A stationary cylinder
+/// uses the same point twice so Studio and live placement agree at joins.
+pub fn intersects(
     planes: &[[f32; 4]],
     from: [f32; 3],
     to: [f32; 3],
@@ -111,7 +134,7 @@ fn intersects(
     radius: f32,
 ) -> bool {
     let (mut enter, mut exit) = (0f32, 1f32);
-    for &[a, b, c, d] in planes {
+    let mut clip = |[a, b, c, d]: [f32; 4]| {
         let distance = |[x, y, z]: [f32; 3]| {
             a * x + b * y + c * (z + lift) + c.min(0.) * height - d - radius * a.hypot(b)
         };
@@ -124,8 +147,30 @@ fn intersects(
         } else if v > 0. {
             exit = exit.min(u / (u - v));
         }
-        if enter > exit {
-            return false;
+        enter <= exit
+    };
+    if !planes.iter().copied().all(&mut clip) {
+        return false;
+    }
+    // At a crest, offsetting the end and slope independently extends the
+    // slope past its end by a radius, then raises it by another radius
+    // times the grade. Clip against the crest too. A positive combination
+    // of the two planes still contains the entire solid, and cancelling
+    // the uphill component gives the actual height limit at the edge.
+    if radius > 0. {
+        for &[a, b, c, d] in planes {
+            if c <= 0. || (a == 0. && b == 0.) {
+                continue;
+            }
+            for &[x, y, z, w] in planes {
+                let dot = a * x + b * y;
+                if z == 0. && dot < 0. {
+                    let t = -dot / (x * x + y * y);
+                    if !clip([a + t * x, b + t * y, c, d + t * w]) {
+                        return false;
+                    }
+                }
+            }
         }
     }
     true
@@ -140,10 +185,12 @@ pub struct Flight {
 
 /// The last quad is the disconnected stores aisle below dispatch.
 pub fn quads(index: u8, y: i32) -> Result<[Quad; 5], String> {
-    if !(1..=4).contains(&index) || !OFFSETS.contains(&y) {
-        return Err("expected Incursion destination 1..4 and y ±23 or ±34".into());
+    if !(1..=4).contains(&index) {
+        return Err("expected Incursion destination 1..4".into());
     }
-    let x = 224. + 256. * f32::from(index - 1);
+    let (turn, floor, rise) = profile(y).ok_or("unknown Incursion flight offset")?;
+    let x = 224. + 256. * f32::from(index - 1) + turn;
+    let deck = floor + rise;
     let y = y as f32;
     let strip = |a, b, low, high| {
         [
@@ -154,17 +201,17 @@ pub fn quads(index: u8, y: i32) -> Result<[Quad; 5], String> {
         ]
     };
     Ok([
-        strip(x + 62., x + 64., 4., 4.),
-        strip(x + 64., x + 68., 4., 4.),
-        strip(x + 68., x + 104., 4., 7.5),
-        strip(x + 104., x + 117., 7.5, 7.5),
-        strip(x + 110.5, x + 122., 4.03, 4.03),
+        strip(x, x + 2., floor, floor),
+        strip(x + 2., x + 6., floor, floor),
+        strip(x + 6., x + 42., floor, deck),
+        strip(x + 42., x + 55., deck, deck),
+        strip(x + 48.5, x + 60., floor + 0.03, floor + 0.03),
     ])
 }
 
 /// Run only after compiling the pad's physical collision.
 pub fn append(bsp: &mut Bsp) -> Result<(), String> {
-    let mut rows = Vec::with_capacity(COUNT * 5);
+    let mut rows = Vec::with_capacity(FLIGHTS * 5);
     for index in 1..=4 {
         for y in OFFSETS {
             rows.extend(quads(index, y)?);
@@ -179,7 +226,7 @@ pub fn append(bsp: &mut Bsp) -> Result<(), String> {
 pub fn tables(bsp: &Bsp, checksum: u32) -> Result<PathfindingData, String> {
     let mut pad = bsp.clone();
     let prefix = |n: usize, per: usize| {
-        n.checked_sub(COUNT * per)
+        n.checked_sub(FLIGHTS * per)
             .ok_or("missing Incursion surface records")
     };
     pad.planes.truncate(prefix(bsp.planes.len(), 5)?);
@@ -215,7 +262,7 @@ pub fn flight(pf: &PathfindingData, index: u8, y: i32) -> Result<Flight, String>
     let first = pf
         .refs
         .len()
-        .checked_sub(COUNT * 5)
+        .checked_sub(FLIGHTS * 5)
         .ok_or("missing flight refs")?
         + 5 * (usize::from(index - 1) * OFFSETS.len() + offset);
     if first + 5 > 0x7fff {
@@ -255,6 +302,54 @@ pub fn flight(pf: &PathfindingData, index: u8, y: i32) -> Result<Flight, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_walk_clears_the_steep_crest_but_hits_a_raised_edge() {
+        // The island ramp ends at x=36, with the landing at z=7.
+        let ramp = [
+            [-1., 0., 0., 0.],
+            [1., 0., 0., 36.],
+            [0., -1., 0., 2.],
+            [0., 1., 0., 2.],
+            [0., 0., -1., 1.],
+            [-7. / 36., 0., 1., 0.],
+        ];
+        let edge = [36., 0., 7.];
+        let step = [36.5, 0., 7.];
+        let landing = [40., 0., 7.];
+        let mut raised = ramp;
+        raised[5][3] = 0.2;
+        for (from, to) in [(edge, landing), (landing, edge), (step, step)] {
+            assert!(!blocks_walk(&ramp, from, to));
+            assert!(blocks_walk(&raised, from, to));
+        }
+    }
+
+    #[test]
+    fn profile_chooses_a_packed_strip_and_crosses_exactly_one_approach_seam() {
+        for (offset, x, bed, rise) in [
+            (23, 62., 4., 3.5),
+            (34, 62., 4., 3.5),
+            (48, 94., -4., 3.5),
+            (56, 126., 4., 7.),
+            (62, 94., 6., 5.),
+        ] {
+            for y in [offset, -offset] {
+                assert!(OFFSETS.contains(&y));
+                assert_eq!(profile(y), Some((x, bed, rise)));
+                let q = quads(1, y).unwrap();
+                assert_eq!(q[0][0][0], 224. + x);
+                assert_eq!(q[0][1][0] % 32., 0.);
+                assert_eq!(q[2][0][2], bed);
+                assert_eq!(q[3][0][2], bed + rise);
+                assert_eq!(q[4][0][2], bed + 0.03);
+            }
+        }
+        for y in [0, 64, -64, i32::MIN] {
+            assert!(profile(y).is_none());
+            assert!(quads(1, y).is_err());
+        }
+    }
 
     #[test]
     fn every_formation_uses_separated_bound_posts_on_its_assigned_floor() {
@@ -298,8 +393,9 @@ mod tests {
                 let q = quads(index, y).unwrap();
                 let [crew, defender] = posts(&q);
                 let crest = q[3][0][0];
-                assert_eq!(crew, [crest - 4.5, y as f32, 7.0625]);
-                assert_eq!(defender, [crest + 10., y as f32, 7.5]);
+                let top = q[3][0][2];
+                assert!(crew[0] < crest && crew[2] + EYE_HEIGHT > top);
+                assert_eq!(defender, [crest + 10., y as f32, top]);
                 let control = q[3][1][0] - 1.;
                 let posts = defenders(defender);
                 assert_eq!(posts.map(|p| control - p[0]), [2., 5., 8., 42., 4.5, -5., 0., 24., 33., 11., 27., 36., 45.]);
@@ -316,13 +412,13 @@ mod tests {
                 let rib = [
                     [-1., 0., 0., -crest - 0.1],
                     [1., 0., 0., crest + 0.11],
-                    [0., 0., -1., -7.5],
-                    [0., 0., 1., 8.],
+                    [0., 0., -1., -top],
+                    [0., 0., 1., top + 0.6],
                 ];
                 for pair in [[crew, defender], [defender, crew]] {
                     assert!(obscures_posts(&rib, pair));
                     let mut low = rib;
-                    low[3][3] = 7.6;
+                    low[3][3] = top + 0.1;
                     assert!(!obscures_posts(&low, pair));
                 }
             }

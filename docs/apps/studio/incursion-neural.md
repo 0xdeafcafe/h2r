@@ -22,8 +22,11 @@ Holding a key or voting the same way twice adds no extra vote.
 The arrows retain their normal function in menus and text entry.
 
 The private companion reports the starting area, a committed destination
-or a confirmed patrol warning. Hidden plans and individual gate cuts leave
-the target unchanged. A vote rates the latest reported action even after
+or a confirmed patrol warning. A fresh challenge on familiar ground names
+the same destination with its own tick. Hidden plans and gate cuts leave
+the target unchanged.
+
+A vote rates the latest reported action even after
 backtracking. Feedback stays local and does not change play or train a model.
 
 The game saves `feedback.jsonl` beside `incursion.jsonl` in the printed trace
@@ -48,7 +51,7 @@ destinations 1–3. These options apply only to destinations.
 
 Studio applies these choices before comparing candidate routes and to
 each checked reserve. A forced neural tunnel uses the same proposal's
-section. A forced pass removes it. A reserve uses its fixed geometry.
+section. A forced pass removes it. The neural reserve uses a checked gorge with fixed terrain controls.
 
 The run trace records nondefault choices under `config.menu`. Scores
 still describe the model's prediction. The reveal records the plan played.
@@ -59,7 +62,7 @@ a paired game. Lab jobs and editor launches leave the Director to the caller.
 | [`director.incursion`](director.md#incursion-api) request | Effect |
 |---|---|
 | `{"action":"compose","seed":42,"signals":[[1,1,0,0,0,0],[0,0,1,0,1,1]]}` | Solve two destinations offline. The first responds to a high drive, the second to exploration on foot and a return to the deck. |
-| `{"action":"start","source":"neural","seed":42}` | Start traversal with objectives and gates, without native actors or opposing bots. |
+| `{"action":"start","source":"neural","seed":42}` | Travel freely with optional objectives and no population. |
 | `{"action":"start","source":"neural","seed":42,"population":"native"}` | Request the same native population as direct play. Omit `traversal`. |
 | `{"action":"status"}` | Read the seed, mode, evidence, current and pending plans, and the source of the last published place. |
 | `{"action":"stop"}` | End the run and leave the published ground in place. |
@@ -67,10 +70,31 @@ a paired game. Lab jobs and editor launches leave the Director to the caller.
 Start alive on the pad of a fresh, resumed [private Incursion host](editor-scenario.md#new-maps)
 with zero Clankers. Studio requires `incursion.status.traversal_ready`.
 The [host](../../extensions/agent/agent-api-sim.md#incursion-encounters)
-runs captures and rewards. Studio opens the earned gates.
+runs optional challenges and rewards. Driving past an unfinished task
+leaves it behind without an award.
+
+### Continuous travel
+
+The network ranks unseen layouts using travel signals and the history of
+installed designs. Studio uploads one stretch ahead when the player is
+within 104 world units of the join on foot or 132 in a vehicle. It clears
+the temporary barriers while the current encounter stays active.
+
+Crossing
+the approach line changes the active challenge, even during a fight.
+A late sample can trigger both operations together.
+
+All four stretches stay in the same map. The last court is a place to
+turn around. In native play, after 15 seconds on the fourth or a later
+visit, returning along another generated site's road can bring a new
+challenge. It keeps the terrain, navigation and open doors.
+
+Only the
+task and population are reconsidered. The host must confirm retirement
+before another squad starts. The run stays open until stopped or failed.
 
 Native play also requires `incursion.status.native_ready`. Check
-`native_refusal` if unavailable. The portal opens first.
+`native_refusal` if unavailable. The ground must be ready before crew activation.
 
 In native play, Studio sends an optional `guide_walk` from the destination
 checks in [place/check.rs](../../../crates/apps/studio/src/director/live/place/check.rs).
@@ -78,9 +102,9 @@ Both walks start at the yard and must pass in both directions.
 
 | Task | Checked route used for guidance |
 |---|---|
-| Recover | `checks.intel_route` turns at the loading door and follows the start of `checks.stores_walk` between the bulkheads to the intel. |
-| Sweep on a compact site | `checks.dispatch_walk` takes the short ramp beside dispatch to the upper deck. |
-| Sweep on a wide site or Extract | No `guide_walk`. The usual objective markers apply. |
+| Recover | `checks.intel_route` leads to the lower entrance and the intel. |
+| Sweep on a compact fixture | `checks.dispatch_walk` takes the short ramp beside dispatch to the upper deck. |
+| Sweep on a generated route or wide fixture, or Extract | No `guide_walk`. The usual objective markers apply. |
 
 The host checks the route against the objective and deck coordinates.
 The [objective HUD](../../../crates/extensions/game/src/agent_methods/incursion/objective.rs)
@@ -103,21 +127,33 @@ At full strength, four guards defend the landing, three occupy the stores
 and six cover the approach. Native perception controls their turns after
 placement.
 
-The Director selects ten defenders for compact layouts and twelve for
-wide ones. A vehicle rush can add one defender and hostile traffic.
-Two successive sites cannot both escalate.
+### Moment-to-moment response
 
-A death reduces the next garrison to three landing guards, two stores
-guards and a single Grunt watching the yard from the ramp. Finishing with the Marine
-alive earns support. The
-layout network proposes the site and rules choose the response from
-travel evidence, the previous roster and the objective receipt.
+[Tempo](../../../crates/apps/studio/src/director/live/play/tempo.rs)
+reads the player's body and shield and the verified roster every sample
+(at least six game ticks apart). Three nearby defender losses within
+12 seconds with the Marine alive, shield at least 60% and body at least
+75% earn a reward. Nearby means within 24 units at the previous reading.
+This measures local progress without attributing individual kills.
 
-On a first foot approach or a support site, exploring the side passage
-on foot opens a stocked cache once. The Director checks the pickup handle
-before removing the shutter. A missing item leaves the shutter closed.
-The trace records the choice in `reveal.pacing` and the successful
-opening in `side_room_open`.
+A second burst after a ten-second cooldown can add pressure. Missing
+readings or gaps over one second interrupt the evidence.
+
+Death or two seconds at or below 20% shield takes priority. Relief
+reduces an unplaced squad to six. Ordinary compact and wide groups have
+ten and twelve defenders respectively.
+
+Pressure can add one and request
+hostile traffic. Consecutive groups cannot both escalate. The Director
+leaves actors already in view in place.
+
+A reward or relief opens a stocked side room from anywhere once the
+player is alive. Exploring the passage on foot can also open it on a
+first foot approach or with support.
+
+Studio checks the pickup handle
+before removing the shutter. A missing item leaves it closed. See
+`reveal.pacing`, `pacing_changed` and `side_room_open.reason` in the trace.
 
 An ally can transfer squads when boarding. The host verifies the seat
 and actor identity, then leaves the receiving squad intact on retirement.
@@ -168,7 +204,7 @@ Owner requests for neural `start` and `compose` require an unsigned 32-bit seed.
 
 `compose` takes 1–4 rows of six numbers in [0, 1], one row per destination.
 Use `[0.5,0.5,0,0,0,0]` for no evidence. Live play derives `signals`
-from samples and resets them on publication. Only committed destination
+from samples and resets them when the active visit changes. Only committed destination
 designs enter `history`.
 
 The first two shares each stay at 0.5 until they have 3 world units of
@@ -189,16 +225,25 @@ a wide tunnel a cliff terrace, a compact pass an alpine cut and a wide
 pass a shingle beach. These are terrain and structure profiles using
 the existing materials. The beach has no simulated water.
 
-The [terrain profile](../../../crates/apps/studio/src/director/live/place/ground.rs)
-changes both the near shelf and the far ridge at a destination.
-Freight has staggered cliffs and a rock overhang on the low road when
-`shape[7]` is below 170. Landing has stepped terraces and two projecting
-wings above dispatch. Shore leaves the deck open across a winding channel
-under the pier, with a single headland on the opposite bank.
+The [procedural terrain](../../../crates/apps/studio/src/director/live/place/ground/environment.rs)
+and [structure builder](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment.rs)
+use the same [route](../../../crates/formats/pathfind/src/incursion/environment.rs)
+as the host. A shaped proposal sets `design.environment` from the network's kind.
+The road sits at elevation 4 in world units.
 
-The channel uses a rendered water surface at zero elevation. The pier
-and its published terrain select the bank. Water adds no swimming or
-vehicle physics. The banks and bed use ordinary terrain collision.
+| Kind | Environment | Approach and return | Lower floor / control |
+|---|---|---|---|
+| Freight | `gorge` | Descend under two rock arches to a river vault and climb out upstream | −4 / −0.5 |
+| Shore | `island` | Drive onto the pier, walk through a split tower and loop back on the sea bridge | 4 / 11 |
+| Landing | `ridge` | Double back through a cave, cross the high walk and descend through the basement | 6 / 11 |
+
+The gorge river and island inlet use rendered water at −5.5 and 0.
+The bed has terrain collision. Water adds no swimming or vehicle physics.
+
+The blockouts follow Ick brief
+`bfe84520e83ad98823c376f740ac421225e8d58a5920fc93f70211f47f6a3e4b`
+using the valley-landmarks, forerunner-architecture and forerunner-terrain
+articles. There are no approved cards.
 
 The [facility](../../../crates/apps/studio/src/director/live/place/kit/human.rs)
 keeps the radio and deck controls on an older structure. Tents, service
@@ -224,10 +269,11 @@ The offline `opening` report includes the design, scores and rejected tries.
 |---|---|
 | `draws` | Draw one whole proposal with no history, otherwise 24. |
 | `layout_repeats` | Prefer the fewest matches among committed destinations. Compare approach, presence of a foot crossing, vault type and exit. Ignore exit for every comparison in slot 4, which ends in a turning court. |
+| `environment_cost` | Subtract 0.9 for repeating the last environment and 0.3 for each earlier match. A new roof or opposite bank still counts as the same route. |
 | `nearest_separation` | Raw distance to the closest previous shaped design, measured as the mean absolute difference across eight shape bytes divided by 255. |
-| `ranking`, `affinity` | Responsive ranking breaks ties on distance, affinity, scale and task history. Affinity combines the player's road choice, driving, exploration, visits and returns with the passage and stores responses. Distance and affinity are null without a previous shaped design. |
+| `ranking`, `affinity` | Responsive ranking breaks ties on distance, affinity, scale and task history. Driving favours the island pier, exploration and returns favour the ridge, and low-road travel favours the gorge. Affinity also includes the passage and stores responses. Distance and affinity are null without a previous shaped design. |
 | `passage_response` | The portion of affinity that scores the transition between the last exit, the next approach and its outlet. The first proposal uses the opening as its predecessor. |
-| `stores_response` | The portion of affinity that scores where the stores aisle ceiling drops. It contributes zero without shape values for both designs. |
+| `stores_response` | The portion of affinity that scores timing, which affects the native formation and the ceiling in fixed facilities. It contributes zero without shape values for both designs. |
 
 A scale change adds 0.32 to the score, or 0.95 after two consecutive
 destinations of one scale. Repeating the last published task costs 0.65.
@@ -239,7 +285,7 @@ one quarter of its strength. The network predicts each complete layout.
 Ranking uses the actual observations. The winning draw records its
 `travel_weight` alongside the original signals.
 
-On shaped compact sites the high road follows a cliff edge beyond the
+On shaped compact fixtures without `environment` the high road follows a cliff edge beyond the
 crossing. At 64 world units from the join, leave the vehicle and turn
 toward dispatch. The [covered passage](../../../crates/apps/studio/src/director/live/place/kit/forerunner/veranda.rs)
 turns under rock and opens across the yard at 76. Cross the wash to
@@ -263,7 +309,7 @@ exploring on foot increases the preference for a low tunnel at the exit.
 Driving favours headroom and longer openings, while revisiting favours
 daylight farther around the turn.
 
-In [stores](../../../crates/apps/studio/src/director/live/place/kit/human.rs),
+In fixture [stores](../../../crates/apps/studio/src/director/live/place/kit/human.rs),
 `shape[2]` moves the low ceiling along the main aisle. The bypass narrows
 overhead at the opposite end. The low stretch runs for 8 world units on
 compact sites and 5 on wide sites. `shape[7]` sets the underside between
@@ -379,7 +425,7 @@ and the open drive on the permanent ground.
 
 | Step | What changes |
 |---|---|
-| Reach an eligible exit | One staged `world.region.set` installs the checked destination and removes the front leaves. All three webs remain solid. Native runs include the solved `checks.native_corridor.walk` in this upload. |
+| Stream ahead or reach the join | One staged `world.region.set` installs the checked destination and removes the front leaves. All three webs remain solid. Native runs include the solved `checks.native_corridor.walk` in this upload. |
 | Mark the opening | When the renderer detects the new destination, dust falls briefly on the separating webs and upper jambs. It fades within 0.6 seconds and leaves the road and collision unchanged. Slow frames can skip intermediate cuts. |
 | Clear the passage | After the gameplay check, Studio removes the webs at 9, 6 and 3 units before the join, in order. Each edit removes one instance and its collision together. The ground, roof, walls and return route stay in place. |
 | Paint the destination in | When the renderer sees the first web gone, the destination forms from the join outward in 2.5 to 4.5 seconds. Wire outlines lead, a band of hard-light panels fills them, and the panels cool into the material. Ground rises into place behind the fill. The order follows the structure, from the floor up the walls to the roof. Until the first cut, the destination draws whole behind the webs. |
@@ -388,9 +434,13 @@ The paint-in changes drawing only. Every piece and its collision arrive with the
 
 The order and the noise come from the published geometry, so a replay of the same plan paints the same way. A late frame jumps ahead, and the destination draws whole once the fill has crossed. Details are in [Incursion passage formation](../../engine/native-render/objects/native-objects-programs.md#incursion-passage-formation).
 
-`report.webs` lists the release order. The `reveal` trace records the
-destination once, before the frame wait. Each acknowledged removal adds a
-`portal` row with its own receipt.
+`report.webs` lists the release order. A `stream` row records early
+publication and `streamed` names the installed stretch ahead. Each
+acknowledged removal adds a `portal` row.
+
+A `reveal` starts a new visit
+on fresh ground. A `revisit` reuses a physical `site` with a fresh
+encounter `index`, without adding terrain or design history.
 
 Live `counts` keeps the destination totals and walk binding while
 `at`, `commit` and `live_instances` advance with each cut. Native start

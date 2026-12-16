@@ -207,9 +207,20 @@ Cutting that link can leave both rings valid while breaking the route.
 an existing collision BSP. It leaves the spatial tree unchanged. The
 caller compiles static collision before appending these records.
 
-`crates/formats/pathfind/src/incursion.rs` reserves a strip for each of
-four destinations at y = ±23 and ±34. The 16 disconnected strips add
-80 surfaces, 80 sectors and 272 links to the starter pad.
+`crates/formats/pathfind/src/incursion.rs` reserves ten strips per
+destination. The 40 strips add 200 surfaces, 200 sectors and 680 links
+to the starter pad. Each offset selects a profile in world units.
+
+| Signed y | Turn x from slot origin | Foundation z | Ramp rise |
+|---|---:|---:|---:|
+| ±23, ±34 | 62 | 4 | 3.5 |
+| ±48 | 94 | −4 | 3.5 |
+| ±56 | 126 | 4 | 7 |
+| ±62 | 94 | 6 | 5 |
+
+The approach crosses a patch seam two units after the turn. The ramp
+starts six units after the turn and runs 36 units. The separate stores
+aisle below the landing stands 0.03 units above the foundation.
 
 `crates/tools/starter-map/src/incursion.rs` rebuilds the native element
 after the Open kit's trim. It reopens the packed map and compares both

@@ -14,10 +14,8 @@ struct World<'a> {
 }
 
 // Conservative upright cylinder against the half-spaces of a convex hull.
-fn intersects(h: &Hull, [x, y, z]: Point, radius: f32, height: f32) -> bool {
-    h.planes
-        .iter()
-        .all(|&[a, b, c, d]| a * x + b * y + c * z + c.min(0.) * height <= d + radius * a.hypot(b))
+fn intersects(h: &Hull, p: Point, radius: f32, height: f32) -> bool {
+    pathfind::incursion::intersects(&h.planes, p, p, 0., height, radius)
 }
 
 impl World<'_> {
@@ -151,11 +149,12 @@ impl World<'_> {
         alternative: &[Point],
         linked: bool,
     ) -> Result<Option<Value>, String> {
-        let x = place.yard[0] - 96. + super::ground::CROSSING;
+        let x = place.entry[0] - 8. + super::ground::CROSSING;
+        let join = *alternative.last().ok_or("missing fork join")?;
         let landing = |line: &[Point]| -> Result<Point, String> {
             let mut last = None;
             let mut turn = None;
-            for pair in line.windows(2).take_while(|p| p[0][0] < place.yard[0]) {
+            for pair in line.windows(2).take_while(|p| p[0][0] < join[0]) {
                 let [a, b] = [pair[0], pair[1]];
                 // Every four-unit driver chord crosses eight half-unit rows.
                 for step in 0..8 {
@@ -172,7 +171,7 @@ impl World<'_> {
                     }
                 }
             }
-            self.sweep_clear(last.ok_or("missing fork approach")?, place.yard, 1.5, 2.5)?;
+            self.sweep_clear(last.ok_or("missing fork approach")?, join, 1.5, 2.5)?;
             turn.ok_or_else(|| format!("missing fork landing at {x}"))
         };
         let mut ends = [landing(&place.waypoints)?, landing(alternative)?];
@@ -361,6 +360,9 @@ impl Place {
     /// The relay's foot route leaves the dismount towards the lit loading
     /// door. The front ascent stays bound to the native flight.
     pub(in super::super) fn intel_route(&self) -> Vec<Point> {
+        if let Some(route) = &self.route {
+            return route.intel.clone();
+        }
         let mut route = vec![self.yard, loading_turn(self)];
         route.extend(stores_entry(self));
         route
@@ -505,7 +507,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         }
         // Check both entrances to each gallery and the walk behind its
         // sill. A player behind that lip can stand to see across it.
-        for s in [-1., 1.] {
+        for s in [-1., 1.].into_iter().filter(|_| place.route.is_none()) {
             let x = place.exit[0] - 80.;
             let z = super::BED;
             world.path(
@@ -587,7 +589,33 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
     let mut stores = None;
     let mut intel = None;
     let mut shortcut = None;
-    let (escape, max_walk_grade_deg) = if place.arrivals.is_empty() {
+    let (escape, max_walk_grade_deg) = if let Some(route) = &place.route {
+        let mut grade = 0f32;
+        for (line, labels) in [
+            (&route.outbound, ["approach", "reverse approach"]),
+            (&route.back, ["return", "reverse return"]),
+            (&route.intel, ["stores entry", "stores exit"]),
+        ] {
+            grade = grade.max(world.walk_both_ways(line, labels)?);
+            for pair in line.windows(2) {
+                if world
+                    .solids
+                    .iter()
+                    .any(|h| pathfind::incursion::blocks_walk(&h.planes, pair[0], pair[1]))
+                {
+                    return Err(format!("blocked environment walk {pair:?}"));
+                }
+            }
+        }
+        if !route.drive.is_empty() {
+            world.path(&route.drive, true)?;
+            for pair in route.drive.windows(2) {
+                world.sweep_clear(pair[0], pair[1], 1.5, 2.5)?;
+            }
+        }
+        intel = Some(route.intel.clone());
+        (Some(route.back.clone()), Some(grade))
+    } else if place.arrivals.is_empty() {
         let walk = world.crown_walk(&place.waypoints, alternative)?;
         let grade = world.walk_both_ways(&walk, ["crown to wash", "crown to ridge"])?;
         crown = Some(json!({"waypoints": walk, "max_grade_deg": grade}));
@@ -626,6 +654,9 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
             world.sweep_clear(pair[0], pair[1], 0.55, 1.6)?;
         }
         intel = Some(direct);
+        (Some(route.to_vec()), Some(front.max(east)))
+    };
+    if !place.arrivals.is_empty() {
         for &[x, y, z] in &place.arrivals {
             world.clear([x, y, z], 1., 2.)?;
             for u in [-1., 0., 1.] {
@@ -639,8 +670,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         let [x, y, z] = place.entry;
         world.clear([x, y, z], 1., 2.)?;
         world.clear([x + 5., y, z], 2., 2.5)?;
-        (Some(route), Some(front.max(east)))
-    };
+    }
     let mut checks = json!({
         "seams": seams,
         "max_grade_deg": main.max(alternate),
@@ -649,6 +679,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         "walking_markers": place.to_deck.len(),
         "crown_walk": crown,
         "east_return": escape,
+        "vehicle_spur": place.route.as_ref().map(|r| &r.drive),
         "stores_walk": stores,
         "intel_route": intel,
         "dispatch_walk": shortcut,
@@ -759,6 +790,7 @@ fn sweep_slot(index: u32) -> Result<Slot, String> {
                             scale,
                             exit: Exit::Tunnel,
                             shape: None,
+                            environment: None,
                             section: None,
                         },
                     );

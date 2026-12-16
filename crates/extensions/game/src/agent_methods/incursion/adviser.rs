@@ -32,7 +32,7 @@ impl super::Encounter {
     ) {
         use Event::*;
         let event = if secured && self.complete() {
-            if self.plan.index == 4 {
+            if self.plan.index == 4 && !self.plan.optional_challenge() {
                 ExpeditionComplete
             } else {
                 SiteComplete

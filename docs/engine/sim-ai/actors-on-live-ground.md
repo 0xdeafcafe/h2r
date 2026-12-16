@@ -55,7 +55,7 @@ corners of each quad lie on one convex top face.
 Studio sweeps the centre line against hull planes with the pilot's
 0.55 wu radius, 0.12 wu lift and 1.6 wu height. It measures shallow
 surface detail at the start, on the deck and directly below in stores.
-In stores it checks standing room only at that point.
+It checks clearance along the full stores aisle.
 
 The [corridor generator](../../formats/tags/pathfinding.md#walking-corridors-pathfindcorridor)
 builds five native sectors and 17 links. Studio checks the ordered links
@@ -66,12 +66,14 @@ within this sample.
 The report lists the five clipped surfaces in key order, the sector
 sequences and the measured points. A failed check rejects the proposal.
 
-The line from the seam approach to the dispatch control runs into the
-crest. The ally starts 4.5 wu short of the crest in sector 2. Defenders
-stand in sector 3 at 2, 5 and 8 wu from the control toward the ramp.
-Studio and the host clip all three lines from the ally against every solid at an
-assumed eye height of 0.6 wu. The report gives `crew`, `defender` and
-`eye_height`. Native perception and response remain up to the game.
+The Marine starts in sector 0, one unit before the seam. The `crew`
+witness in sector 2 sits 0.4375 wu below the crest on every
+[flight profile](../../formats/tags/pathfinding.md#packing-a-walking-corridor).
+At eye height 0.6 wu it sees over the crest even on the steepest ramp.
+
+Studio and the host clip the lines from this witness to every selectable
+ramp and landing post. The stores posts use `below` as their witness.
+Native perception and response remain up to the game.
 
 ### Binding a published flight
 
@@ -82,9 +84,9 @@ the destination and its signed lateral offset, for example
 
 | Stage | Check |
 |---|---|
-| Starter | `crates/tools/starter-map/src/incursion.rs` packs the pad and all 16 strips after the Open kit trims unreachable sectors. The pad tree and MOPP contain no path to a strip. |
+| Starter | `crates/tools/starter-map/src/incursion.rs` packs the pad and all 40 strips after the Open kit trims unreachable sectors. The pad tree and MOPP contain no path to a strip. |
 | Before the swap | `crates/extensions/agent/src/hot/region/navigation.rs` compares the active collision rows and loaded navigation blocks with the checked layout. It checks the candidate's cells, support faces and clearance. |
-| At the swap | `world.region.set` returns a commit nonce. A requested walk adds its generation, five global surfaces, five global sectors, navigation witnesses (`start`, `deck`, `below`) and squad posts (`crew`, `defender`). |
+| At the swap | `world.region.set` returns a commit nonce. A requested walk adds its generation, five global surfaces, five global sectors, navigation witnesses (`crew`, `deck`, `below`) and squad anchors (`start`, `defender`). |
 | On a hit | `crates/engine/sim-collision/src/live_floor.rs` checks the collision snapshot, winning source, plane, footprint and height. Only the supported crossing paint and control plate can supply shallow detail. |
 
 The host binds a walk only on a successful swap. A failed check leaves
@@ -102,10 +104,10 @@ empty. An unmatched live hit in the bound layout gets no keys.
 The check excludes the rest of the yard, the other descent and moving
 obstructions. A walk receipt establishes floor bindings only.
 
-The campaign starter supplies one zone for each of the 16 possible
+The campaign starter supplies one zone for each of the 40 possible
 flights. `crates/tools/firefight-kit/src/ai/flights.rs` generates these
 zones against the full sector table and verifies them after packing.
-The Marine's hold order covers two positions on the ascending ramp.
+The Marine's hold order covers two positions on the approach before the seam.
 The landing hunt order covers four positions. A separate hunt order covers three positions on the
 disconnected stores floor below.
 

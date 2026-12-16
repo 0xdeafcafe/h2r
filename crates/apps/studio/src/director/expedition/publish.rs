@@ -86,7 +86,7 @@ pub(in crate::director) fn publish_destination(
     let walk = if let Some((index, y, report)) = native {
         let request = &report["checks"]["native_corridor"]["walk"];
         if !(1..=4).contains(&index)
-            || !matches!(y.abs(), 23. | 34.)
+            || !pathfind::incursion::OFFSETS.iter().any(|&offset| offset as f32 == y)
             || request != &json!({"index":index, "y":y as i32})
         {
             return Err("missing or inconsistent native corridor walk request".into());

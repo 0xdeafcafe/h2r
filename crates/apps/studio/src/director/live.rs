@@ -252,6 +252,9 @@ fn visible_action(info: &Value, row: &Value) -> Option<Value> {
     let (kind, index) = match row["kind"].as_str()? {
         "canyon" => ("canyon", 0),
         "reveal" => ("reveal", row["index"].as_u64()?),
+        // Feedback labels the physical destination. The tick and elapsed
+        // time keep a new challenge distinct from the original visit.
+        "revisit" => ("reveal", row["site"].as_u64()?),
         "apply" if row["result"]["action"] == "redirect" && row["error"].is_null() => {
             ("redirect", info["index"].as_u64()?)
         }

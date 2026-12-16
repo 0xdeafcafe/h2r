@@ -461,3 +461,26 @@ fn responsive_stores_use_the_winning_neural_draw_at_every_destination() {
     }
     assert!(timings.len() > 8, "first-site timings: {timings:?}");
 }
+
+#[test]
+fn route_preferences_distinguish_the_walk_from_the_roof() {
+    let mut plan = Plan::default();
+    plan.design.shape = Some([128; 8]);
+    let mut rank = |env, signals| {
+        plan.design.environment = Some(env);
+        affinity(&plan, signals)
+    };
+    use Environment::*;
+    let driving = [0.5, 1., 0., 0., 0., 0.];
+    let walking = [0.5, 0., 1., 0., 0., 1.];
+    let valley = [0., 0.5, 0., 0., 0., 0.];
+    assert!(rank(Island, driving) > rank(Ridge, driving));
+    assert!(rank(Ridge, walking) > rank(Gorge, walking));
+    assert!(rank(Gorge, valley) > rank(Island, valley));
+    let recent = plan.design;
+    let mut next = recent;
+    next.shape = Some([0; 8]);
+    assert!(repeated_environment(&next, &[recent]) > 0.);
+    next.environment = Some(Gorge);
+    assert_eq!(repeated_environment(&next, &[recent]), 0.);
+}

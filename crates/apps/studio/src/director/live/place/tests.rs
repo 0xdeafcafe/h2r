@@ -89,6 +89,7 @@ fn revising_a_destination_keeps_the_port_but_changes_both_approaches_and_the_lan
         scale: Scale::Wide,
         exit: Exit::Pass,
         shape: None,
+        environment: None,
         section: None,
     };
     let replacement = build(1, &choice).unwrap();
@@ -595,6 +596,37 @@ fn compact_forks_close_the_outer_bank_without_moving_wheel_tracks() {
                 let delta = tight.ground_height(48., y + dy) - open.ground_height(48., y + dy);
                 assert!(delta.abs() < 1e-4);
             }
+        }
+    }
+}
+
+#[test]
+fn procedural_sites_bind_distinct_reversible_paths_on_either_bank() {
+    for (environment, kind, height) in [
+        (Environment::Gorge, Kind::Freight, -0.5),
+        (Environment::Island, Kind::Shore, 11.),
+        (Environment::Ridge, Kind::Landing, 11.),
+    ] {
+        for (index, side, byte) in [(1, Side::North, 0), (4, Side::South, 255)] {
+            let design = Design {
+                environment: Some(environment),
+                kind,
+                side,
+                shape: Some([byte; 8]),
+                ..Default::default()
+            };
+            let site = build(index, &design).unwrap_or_else(|e| panic!("{design:?}: {e}"));
+            let route = site.route.as_ref().unwrap();
+            assert_eq!(site.deck[2], height);
+            assert_eq!(route.outbound, site.to_deck);
+            assert_eq!(route.back.first(), Some(&site.deck));
+            assert_eq!(route.back.last(), Some(&site.yard));
+            assert_ne!(route.back[1], route.outbound[route.outbound.len() - 2]);
+            assert_eq!(route.intel.last(), Some(&site.stores_point()));
+            assert_eq!(!route.drive.is_empty(), environment == Environment::Island);
+            let checks = &site.report["checks"];
+            assert!(checks["native_corridor"]["walk"].is_object());
+            assert!(checks["max_walk_grade_deg"].is_number());
         }
     }
 }

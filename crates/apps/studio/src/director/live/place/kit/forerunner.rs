@@ -7,6 +7,7 @@ use site::{Face, Hull};
 
 mod approach;
 mod cliff;
+mod environment;
 mod fold;
 mod launch;
 mod veranda;
@@ -227,6 +228,18 @@ impl Layout {
                 }
                 Approach::Switchback => self.switchback(kit, y, (a[1] - b[1]).abs() * 0.5),
             }
+        }
+        // Keep the unbuilt edge closed until the adjoining ground commits.
+        // A continuous stretch needs no entrance monument or service lobby.
+        if self.design.environment.is_some() {
+            if self.index == MAX_INDEX {
+                return Ok(Vec::new());
+            }
+            if self.design.exit == Exit::Tunnel {
+                self.passage(kit);
+            }
+            self.webs(kit);
+            return Ok(self.seal(kit));
         }
         // At extraction the skyline continues beyond the turning court,
         // leaving the open crown as the last reachable landmark.
@@ -1111,7 +1124,7 @@ impl Layout {
         // Keep the seaward deck open to the sky. In the cleft a single
         // narrow rib shelters the radio. On the plateau two folded wings
         // turn the upper walk into a gallery with a slit of daylight.
-        if self.index == 0 || self.design.kind == Kind::Shore {
+        if self.design.environment.is_some() || self.index == 0 || self.design.kind == Kind::Shore {
             return;
         }
         let s = self.side();

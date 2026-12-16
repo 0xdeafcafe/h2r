@@ -9,7 +9,7 @@ mod fit;
 
 use super::super::{
     gate::{MenuOptions, Plan, Sequence, Zone},
-    place::{Approach, Design, Exit, Kind, MAX_INDEX, Scale, Side},
+    place::{Approach, Design, Environment, Exit, Kind, MAX_INDEX, Scale, Side},
 };
 use serde_json::{Value, json};
 use std::sync::OnceLock;
@@ -125,6 +125,7 @@ fn exit_logit(raw: f32, prior: Option<f64>) -> f32 {
 }
 
 fn decode(y: &Output, slot: u32, prior: Option<f64>) -> Plan {
+    let kind = KINDS[strongest(&y[8..11])];
     let objective = if y[15] > 0. { Zone::Deck } else { Zone::Yard };
     let exit = if exit_logit(y[14], prior) > 0. {
         Exit::Tunnel
@@ -133,8 +134,13 @@ fn decode(y: &Output, slot: u32, prior: Option<f64>) -> Plan {
     };
     Plan {
         design: Design {
+            environment: (slot > 0).then(|| match kind {
+                Kind::Freight => Environment::Gorge,
+                Kind::Shore => Environment::Island,
+                Kind::Landing => Environment::Ridge,
+            }),
             shape: Some(shape(y)),
-            kind: KINDS[strongest(&y[8..11])],
+            kind,
             side: if y[11] > 0. { Side::North } else { Side::South },
             approach: if y[12] > 0. {
                 Approach::Switchback
@@ -211,7 +217,7 @@ pub(in crate::director::live) fn propose(
     )
 }
 
-pub(super) fn propose_with_menu(
+pub(in super::super) fn propose_with_menu(
     seed: u32,
     slot: u32,
     signals: [f32; 6],
@@ -260,7 +266,15 @@ fn affinity(plan: &Plan, [high, drive, walk, yard, deck, back]: [f32; 6]) -> f32
     let vehicle = (2. * drive - 1.) * (axis(s[0]) + spread);
     let explore = walk * (axis(s[1]) + link) + back * (link + axis(s[7]));
     let stay = (deck - yard) * (goal + rim + axis(s[4]));
-    0.15 * (road + vehicle + explore + stay)
+    // The pier is the only drive onto a station. The ridge gives foot
+    // explorers a long dogleg and the gorge rewards taking the low road.
+    let route = match d.environment {
+        Some(Environment::Island) => 2. * drive - 1.,
+        Some(Environment::Ridge) => walk + 0.5 * back,
+        Some(Environment::Gorge) => 1. - 2. * high,
+        None => 0.,
+    };
+    0.15 * (road + vehicle + explore + stay) + 0.45 * route
 }
 
 // Compare the previous outlet to the *entrance* being proposed, then
@@ -393,6 +407,11 @@ fn select(
         } else {
             0.
         };
+        let environment_cost = if strategy == Strategy::Responsive {
+            repeated_environment(&plan.design, history)
+        } else {
+            0.
+        };
         let preference = match strategy {
             Strategy::Responsive => {
                 affinity(&plan, signals)
@@ -410,7 +429,7 @@ fn select(
             rank,
             (
                 rank.0,
-                rank.1.map(|d| d + preference + scale_bonus - repeat_cost),
+                rank.1.map(|d| d + preference + scale_bonus - repeat_cost - environment_cost),
             ),
             preference,
             travel_weight,
@@ -428,11 +447,25 @@ fn select(
         "passage_response":if strategy == Strategy::Responsive { passage_response(&plan.design, history, signals) } else { 0. },
         "stores_response":if strategy == Strategy::Responsive { stores_response(&plan.design, slot, history, signals) } else { 0. },
         "scale_bonus":if strategy == Strategy::Responsive { contrast(&plan.design, history) } else { 0. },
+        "environment_cost":if strategy == Strategy::Responsive { repeated_environment(&plan.design, history) } else { 0. },
         "layout_repeats":repeats, "nearest_separation":distance, "controls":plan.design.shape,
         "section":plan.design.section, "head_scores":scores, "metrics":policy.metrics,
         "cover_prior":prior, "effective_exit_logit":exit_logit(scores[14],prior),
     });
     (plan, receipt)
+}
+
+// Discourage repeating the same walk, even with a different fork or
+// roof. A strong preference can still win when the alternatives fit poorly.
+fn repeated_environment(d: &Design, history: &[Design]) -> f32 {
+    let Some(env) = d.environment else { return 0. };
+    let mut cost = 0.;
+    for (i, old) in history.iter().rev().enumerate() {
+        if old.environment == Some(env) {
+            cost += if i == 0 { 0.9 } else { 0.3 };
+        }
+    }
+    cost
 }
 
 // Reward a release after a tight fork and compression after open ground.

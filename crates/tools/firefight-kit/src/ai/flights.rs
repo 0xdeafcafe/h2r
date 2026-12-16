@@ -174,11 +174,16 @@ mod tests {
             }
         }
         let commands = orders(&zones).unwrap();
-        assert_eq!(commands.len(), 48);
+        assert_eq!(zones.len(), incursion::FLIGHTS);
+        assert_eq!(commands.len(), 3 * zones.len());
+        // The guest resolves each group by a two-digit suffix.
+        assert_eq!(zones.last().unwrap().name, "ff_drop_39");
+        assert_eq!(commands[2 * zones.len() - 1].name, "ff_hunt_79");
+        assert_eq!(commands.last().unwrap().name, "ff_hold_39");
         for (i, o) in commands.iter().enumerate() {
             assert_eq!(o.primary_areas.len(), 1);
-            assert_eq!(o.primary_areas[0].zone, (i % 16) as i16);
-            assert_eq!(o.primary_areas[0].area, [1, 2, 0][i / 16]);
+            assert_eq!(o.primary_areas[0].zone, (i % zones.len()) as i16);
+            assert_eq!(o.primary_areas[0].area, [1, 2, 0][i / zones.len()]);
         }
     }
 }

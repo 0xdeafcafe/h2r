@@ -1,26 +1,45 @@
-//! Incursion's pier can face either bank in each of four destination slots.
-//! Bind the eight candidates once with the BSP. Each frame selects only the
-//! ones backed by a pier and its published ground. Depth shapes the shoreline.
+//! Incursion's pier and vault each have two banks in four destination slots.
+//! Bind both sets once with the BSP. The published landmark and fully formed
+//! ground select a sheet. Terrain depth shapes the shoreline.
 use super::{Pack, Texture, authored, surfaces};
 use agent::hot::{instances::Instance, patches::Patch};
 use native_render::world::Aabb;
 use sim_collision::patches::{CELL, CELLS, Grid};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU16, Ordering};
+
+// Low byte for the pier, high byte for the vault. Each pair is south, north.
+pub(crate) type Mask = u16;
+const RIVER: u8 = 8;
+const COUNT: u8 = 2 * RIVER;
+
+pub(crate) fn without_slot(mask: Mask, slot: u8) -> Mask {
+    let banks: Mask = 3 << (2 * (slot - 1));
+    mask & !(banks | (banks << RIVER))
+}
 
 fn bounds(i: u8) -> Aabb {
-    let x = 224. + 256. * f32::from(i / 2);
-    let (a, b) = if i % 2 == 0 { (-62., -15.) } else { (15., 62.) };
+    let x = 224. + 256. * f32::from((i % RIVER) / 2);
+    let (start, end, near, far, height) = if i < RIVER {
+        (68., 166., 15., 62., 0.)
+    } else {
+        (70., 172., 53., 75., -5.5)
+    };
+    let (a, b) = if i % 2 == 0 {
+        (-far, -near)
+    } else {
+        (near, far)
+    };
     Aabb {
-        min: [x + 68., a, 0.],
-        max: [x + 166., b, 0.],
+        min: [x + start, a, height],
+        max: [x + end, b, height],
     }
 }
 
 // Never take ownership of an identical surface placed by a package.
 pub(crate) struct Inlets {
-    placed: u8,
+    placed: Mask,
     pub(crate) only_inlets: bool,
-    active: AtomicU8,
+    active: AtomicU16,
 }
 
 impl Inlets {
@@ -28,7 +47,7 @@ impl Inlets {
         let only_inlets = pack.surfaces.is_empty();
         let mut doc = authored::Doc::default();
         let mut placed = 0;
-        for i in 0..8 {
+        for i in 0..COUNT {
             let b = bounds(i);
             if pack
                 .surfaces
@@ -43,7 +62,7 @@ impl Inlets {
             doc.surfaces.push(authored::Placed {
                 id,
                 rect: [b.min[0], b.min[1], b.max[0], b.max[1]],
-                height: 0.,
+                height: b.min[2],
                 look: authored::PLAIN.into(),
             });
         }
@@ -52,7 +71,7 @@ impl Inlets {
         for why in done.skipped {
             logging::warn!(target: "native_world", "Incursion inlet omitted: {why}");
         }
-        // Keep the preset's sky cube. A planar mirror built from all eight
+        // Keep the preset's sky cube. A planar mirror built from all
         // candidates would cover even the unpublished parts of the map.
         for look in &mut pack.looks[start..] {
             look.options.cube_reflection = true;
@@ -61,21 +80,21 @@ impl Inlets {
         Self {
             placed,
             only_inlets,
-            active: AtomicU8::new(0),
+            active: AtomicU16::new(0),
         }
     }
 
-    pub(crate) fn publish(&self, mask: u8) {
+    pub(crate) fn publish(&self, mask: Mask) {
         self.active.store(mask, Ordering::Release);
     }
 
-    pub(crate) fn snapshot(&self) -> u8 {
+    pub(crate) fn snapshot(&self) -> Mask {
         self.placed | self.active.load(Ordering::Acquire)
     }
 }
 
-pub(crate) fn visible(mask: u8, b: &Aabb) -> bool {
-    !(0..8).any(|i| mask & (1 << i) == 0 && *b == bounds(i))
+pub(crate) fn visible(mask: Mask, b: &Aabb) -> bool {
+    !(0..COUNT).any(|i| mask & (1 << i) == 0 && *b == bounds(i))
 }
 
 // The sheet ends on grid lines. If an edit cuts through its rim, hide it
@@ -87,14 +106,14 @@ fn buried(grid: &Grid, b: Aabb) -> bool {
     let samples = |[a, z]: [i32; 2]| a.max(0)..=z.min(CELLS as i32);
     for c in x {
         if (0..=CELLS as i32).contains(&c)
-            && samples(y).any(|r| grid.z(c as usize, r as usize) <= 0.)
+            && samples(y).any(|r| grid.z(c as usize, r as usize) <= b.min[2])
         {
             return false;
         }
     }
     for r in y {
         if (0..=CELLS as i32).contains(&r)
-            && samples(x).any(|c| grid.z(c as usize, r as usize) <= 0.)
+            && samples(x).any(|c| grid.z(c as usize, r as usize) <= b.min[2])
         {
             return false;
         }
@@ -102,15 +121,15 @@ fn buried(grid: &Grid, b: Aabb) -> bool {
     true
 }
 
-/// The pier slab lies over the inlet at local x=116..128, |y|=12..48.
-/// Its slot and bank must agree with the grid, including after a replacement.
-pub(crate) fn active(instances: &[Instance], patches: &[Patch]) -> u8 {
+/// The first hull carries the landmark footprint. Its slot and bank must
+/// agree with the grid, including after a replacement.
+pub(crate) fn active(instances: &[Instance], patches: &[Patch]) -> Mask {
     let mut mask = 0;
     for instance in instances {
-        let Some(slot) = instance
+        let Some((slot, part)) = instance
             .id
             .strip_prefix("live.")
-            .and_then(|id| id.strip_suffix(".pier:0"))
+            .and_then(|id| id.split_once('.'))
         else {
             continue;
         };
@@ -118,10 +137,16 @@ pub(crate) fn active(instances: &[Instance], patches: &[Patch]) -> u8 {
             continue;
         };
         let slot = n - b'0';
+        let (offset, start, end, near, far) = match part {
+            "pier:0" => (0, 116., 128., 12., 48.),
+            "vault:0" => (RIVER, 136., 156., 40., 56.),
+            _ => continue,
+        };
         let mut slab = Aabb::EMPTY;
         for &p in instance
             .hulls
             .iter()
+            .take(1)
             .flat_map(|h| &h.faces)
             .flat_map(|f| &f.ring)
         {
@@ -129,28 +154,33 @@ pub(crate) fn active(instances: &[Instance], patches: &[Patch]) -> u8 {
         }
         let x = 224. + 256. * f32::from(slot - 1);
         let north = slab.min[1] > 0.;
-        let sign = if north { 1. } else { -1. };
-        if (slab.min[0] - x - 116.).abs() > 0.01
-            || (slab.max[0] - x - 128.).abs() > 0.01
-            || (slab.min[1] + slab.max[1] - sign * 60.).abs() > 0.01
+        let (lo, hi) = if north { (near, far) } else { (-far, -near) };
+        if (slab.min[0] - x - start).abs() > 0.01
+            || (slab.max[0] - x - end).abs() > 0.01
+            || (slab.min[1] - lo).abs() > 0.01
+            || (slab.max[1] - hi).abs() > 0.01
         {
             continue;
         }
         // Four columns and two rows cover the entire rectangle. A missing
         // tile, a hole or a lowered preview must never expose a sheet in air.
-        let i = 2 * (slot - 1) + u8::from(north);
+        let i = offset + 2 * (slot - 1) + u8::from(north);
+        let sheet = bounds(i);
+        let [west, south, _] = sheet
+            .min
+            .map(|v| (v / (CELLS as f32 * CELL)).floor() as i32);
         let mut cells = 0u8;
         for p in patches {
             let [cx, cy] = p.grid.at;
-            let col = cx - (7 + 8 * i32::from(slot - 1) + 2);
-            let row = if north { cy } else { -cy - 1 };
+            let col = cx - west;
+            let row = cy - south;
             if (0..4).contains(&col)
                 && (0..2).contains(&row)
                 && p.solid
                 && p.reveal == 1.
                 && p.grid.holes == [0; 64]
                 && crate::instance_draw::incursion_ground(&p.id) == Some(slot)
-                && buried(&p.grid, bounds(i))
+                && buried(&p.grid, sheet)
             {
                 cells |= 1 << (row * 4 + col);
             }
@@ -169,21 +199,26 @@ mod tests {
     use sim_collision::patches::SAMPLES;
     use std::sync::Arc;
 
-    fn shore(slot: u8, north: bool) -> (Instance, Vec<Patch>) {
+    fn bank(slot: u8, north: bool, river: bool) -> (Instance, Vec<Patch>) {
         let start = 7 + 8 * i32::from(slot - 1);
         let x = 32. * start as f32;
         let s = if north { 1. } else { -1. };
+        let (part, west, east, inner, outer, row, z0) = if river {
+            ("vault", 136., 156., 40., 56., 1, -3072)
+        } else {
+            ("pier", 116., 128., 12., 48., 0, -512)
+        };
         let face = Face {
             material: "dev".into(),
             ring: vec![
-                [x + 116., s * 12., 4.04],
-                [x + 128., s * 12., 4.04],
-                [x + 128., s * 48., 4.04],
-                [x + 116., s * 48., 4.04],
+                [x + west, s * inner, 4.04],
+                [x + east, s * inner, 4.04],
+                [x + east, s * outer, 4.04],
+                [x + west, s * outer, 4.04],
             ],
         };
-        let pier = Instance {
-            id: format!("live.{slot}.pier:0"),
+        let landmark = Instance {
+            id: format!("live.{slot}.{part}:0"),
             light: "quick".into(),
             hulls: vec![Hull {
                 faces: vec![face],
@@ -192,9 +227,12 @@ mod tests {
         };
         let mut patches = vec![];
         for cx in start + 2..=start + 5 {
-            for cy in if north { [0, 1] } else { [-1, -2] } {
-                let grid =
-                    Grid::new([cx, cy], -512, vec![1024; SAMPLES * SAMPLES], [0; 64]).unwrap();
+            for cy in if north {
+                [row, row + 1]
+            } else {
+                [-1 - row, -2 - row]
+            } {
+                let grid = Grid::new([cx, cy], z0, vec![1024; SAMPLES * SAMPLES], [0; 64]).unwrap();
                 patches.push(Patch {
                     id: format!("live.{slot}.ground.{cx}.{cy}"),
                     grid: Arc::new(grid),
@@ -205,7 +243,7 @@ mod tests {
                 });
             }
         }
-        (pier, patches)
+        (landmark, patches)
     }
 
     #[test]
@@ -214,17 +252,22 @@ mod tests {
         let mut textures = vec![];
         let water = Inlets::bind(&mut pack, &mut textures);
         assert!(water.only_inlets);
-        assert_eq!(pack.surfaces.len(), 8);
+        assert_eq!(pack.surfaces.len(), 16);
         assert_eq!(pack.looks.len(), 1);
         assert_eq!(pack.looks[0].name, "halo2");
         assert!(pack.looks[0].options.cube_reflection);
         assert!(!textures.is_empty());
-        for i in 0..8 {
-            let (pier, mut patches) = shore(i / 2 + 1, i % 2 == 1);
-            let instances = &[pier];
+        for i in 0..COUNT {
+            let slot = (i % RIVER) / 2 + 1;
+            let north = i % 2 == 1;
+            let (landmark, mut patches) = bank(slot, north, i >= RIVER);
+            let instances = &[landmark];
             assert_eq!(active(instances, &patches[1..]), 0);
             water.publish(active(instances, &patches));
             let snapshot = water.snapshot();
+            assert_eq!(snapshot, 1 << i);
+            assert_eq!(without_slot(snapshot, slot), 0);
+            assert_eq!(without_slot(snapshot, slot % 4 + 1), snapshot);
             water.publish(active(&[], &patches));
             assert_eq!(water.snapshot(), 0);
             for (j, surface) in pack.surfaces.iter().enumerate() {
@@ -235,10 +278,31 @@ mod tests {
             assert_eq!(active(instances, &patches), 0);
             patches[0].solid = true;
             let grid = Arc::make_mut(&mut patches[0].grid);
-            // The western bank at local x=68 and |y|=16.
-            grid.heights[32 * SAMPLES + 8] = 0;
+            // The western bank at x=68, |y|=16 or x=70, |y|=56.
+            if i < RIVER {
+                grid.heights[32 * SAMPLES + 8] = 0;
+            } else {
+                let row = if north { 48 } else { 16 };
+                grid.heights[row * SAMPLES + 12] = 256; // exactly at -5.5
+            }
             assert_eq!(active(instances, &patches), 0);
         }
+    }
+
+    #[test]
+    fn river_requires_the_vault_footprint_and_the_complete_mirrored_bank() {
+        let (mut vault, mut patches) = bank(4, false, true);
+        assert_eq!(bounds(14).min, [1062., -75., -5.5]);
+        assert_eq!(bounds(14).max, [1164., -53., -5.5]);
+        let (pier, shore) = bank(1, true, false);
+        assert_eq!(active(std::slice::from_ref(&vault), &shore), 0);
+        patches.extend(shore);
+        assert_eq!(
+            active(&[pier, vault.clone()], &patches),
+            (1 << 14) | (1 << 1)
+        );
+        vault.hulls[0].faces[0].ring[0][0] -= 1.;
+        assert_eq!(active(&[vault], &patches), 0);
     }
 
     #[test]
@@ -249,7 +313,7 @@ mod tests {
         pack.surfaces.truncate(1);
         let bank = Inlets::bind(&mut pack, &mut textures);
         assert!(!bank.only_inlets);
-        assert_eq!(pack.surfaces.len(), 8);
+        assert_eq!(pack.surfaces.len(), 16);
         assert!(visible(bank.snapshot(), &bounds(0)));
         assert!(!visible(bank.snapshot(), &bounds(1)));
     }

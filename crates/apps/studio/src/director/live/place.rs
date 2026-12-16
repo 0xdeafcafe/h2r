@@ -27,6 +27,8 @@ const WEB_OFFSETS: [f32; 3] = [9., 6., 3.];
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Design {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) environment: Option<Environment>,
     pub(super) kind: Kind,
     pub(super) side: Side,
     pub(super) approach: Approach,
@@ -38,6 +40,24 @@ pub(super) struct Design {
     /// Tunnel shoulder projection, skylight position and aperture width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) section: Option<[u8; 3]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Environment {
+    Gorge,
+    Island,
+    Ridge,
+}
+
+impl Environment {
+    fn offset(self) -> i32 {
+        match self {
+            Self::Gorge => 48,
+            Self::Island => 56,
+            Self::Ridge => 62,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
@@ -87,6 +107,7 @@ pub(super) struct SideRoom {
 
 #[derive(Debug)]
 pub(super) struct Place {
+    route: Option<pathfind::incursion::environment::Route>,
     pub patches: Vec<Patch>,
     pub instances: Vec<Instance>,
     pub gate: Vec<String>,
@@ -119,6 +140,9 @@ impl Kind {
 
 impl Place {
     pub(super) fn stores_point(&self) -> Point {
+        if let Some(route) = &self.route {
+            return *route.intel.last().unwrap();
+        }
         let [x, y, _] = self.deck;
         [x + 6., y + 3.5 * y.signum(), self.yard[2] + 0.03]
     }
@@ -138,13 +162,16 @@ enum Opening {
 }
 
 pub(super) fn opening(design: Design) -> Result<Place, String> {
-    if design.shape.is_none() || design.section.is_some() {
+    if design.shape.is_none() || design.section.is_some() || design.environment.is_some() {
         return Err("opening requires shape and no destination section".into());
     }
     Layout::start(design).solve()
 }
 
 pub(super) fn build(index: u32, design: &Design) -> Result<Place, String> {
+    if design.environment.is_some() && design.shape.is_none() {
+        return Err("a procedural environment requires shape".into());
+    }
     if !(1..=MAX_INDEX).contains(&index) {
         return Err(format!("destination index must be in 1..={MAX_INDEX}"));
     }
@@ -215,17 +242,34 @@ impl Layout {
         }
         let x = self.x;
         let y = self.side() * self.depth();
-        let yard = if canyon {
+        let route = self
+            .design
+            .environment
+            .map(|environment| {
+                pathfind::incursion::environment::route(
+                    self.index as u8,
+                    environment.offset() * self.side() as i32,
+                )
+                .ok_or("unpacked environment")
+            })
+            .transpose()?;
+        let yard = if let Some(path) = &route {
+            path.outbound[0]
+        } else if canyon {
             [x + 152., 0., BED]
         } else {
             [x + 96., 0., BED]
         };
-        let deck = if canyon {
+        let deck = if let Some(path) = &route {
+            *path.outbound.last().unwrap()
+        } else if canyon {
             self.line(96., false)
         } else {
             [x + 116., y, DECK]
         };
-        let to_deck = if canyon {
+        let to_deck = if let Some(path) = &route {
+            path.outbound.clone()
+        } else if canyon {
             (96..=152)
                 .rev()
                 .step_by(4)
@@ -245,7 +289,7 @@ impl Layout {
             Vec::new()
         } else {
             [(-8., -8.), (-4., -8.), (4., -8.), (8., -8.)]
-                .map(|(a, b)| [yard[0] + a, b * self.side(), BED])
+                .map(|(a, b)| [yard[0] + a, yard[1] + b * self.side(), BED])
                 .into()
         };
         let end = if terminal { self.len - 44. } else { self.len };
@@ -258,6 +302,7 @@ impl Layout {
             .map(|u| self.line(u as f32, true))
             .collect::<Vec<_>>();
         let mut result = Place {
+            route,
             patches,
             side_room: (!canyon).then(|| SideRoom {
                 shutter: format!("live.{}.shutter:0", self.index),

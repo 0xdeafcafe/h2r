@@ -94,7 +94,7 @@ impl Stage for H3TransparentStage {
 /// lake mirrors before it (`native_render::frame_graph::lake`).
 pub(crate) struct H3WaterStage {
     pub ready: Arc<Ready>,
-    pub inlets: Option<u8>,
+    pub inlets: Option<crate::native_water_authored::inlets::Mask>,
 }
 
 /// The water's animation clock: game time, the tick the frame noted

@@ -322,6 +322,10 @@ impl Director {
 
     pub fn commit(&mut self, plan: &Plan) {
         self.history.push(plan.design);
+        self.begin_visit(plan);
+    }
+
+    pub fn begin_visit(&mut self, plan: &Plan) {
         self.last_task = Some(plan.sequence);
         self.evidence = Evidence::default();
         self.last = None;

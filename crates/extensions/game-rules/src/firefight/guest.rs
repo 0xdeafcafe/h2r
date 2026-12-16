@@ -939,8 +939,8 @@ pub async fn place_incursion_marine(
     let mut parts = placement_parts(cx, kit, &p)?;
     anyhow::ensure!(
         p.team < 8
-            && p.zone < 16
-            && kit.zones.len() == 16
+            && usize::from(p.zone) < kit.zones.len()
+            && kit.zones.len() == agent::hot::region::FLIGHTS
             && kit.bases.is_empty()
             && kit.factions.get(&p.character) == Some(&Faction::Human)
             && kit

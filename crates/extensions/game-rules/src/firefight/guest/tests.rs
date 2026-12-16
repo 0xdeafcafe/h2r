@@ -970,7 +970,7 @@ fn casts(calls: &[GuestCall]) -> usize {
 fn incursion_marine_takes_the_players_team_only_on_the_private_route() {
     let mut kit = layout();
     kit.bases.clear();
-    kit.zones = vec![kit.zones[0].clone(); 16];
+    kit.zones = vec![kit.zones[0].clone(); agent::hot::region::FLIGHTS];
     kit.classes[1] = ("marine".into(), 1);
     kit.factions.insert(1, Faction::Human);
     let spot = plateau_spot(1., None);

@@ -1,7 +1,9 @@
 //! A Marine holds the approach behind the player entering the ramp.
 //! The game owns their perception and movement. A binding is no proof of travel.
 use super::*;
-use agent::hot::region::{FORMATIONS, LANDING_GUARDS, MAX_DEFENDERS, RAMP_START, formation};
+use agent::hot::region::{
+    FORMATIONS, LANDING_GUARDS, MAX_DEFENDERS, RAMP_START, environment, formation, profile,
+};
 use calls::IncursionRegion;
 use guest_layout::entry::Cx;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,6 +16,9 @@ mod pickups;
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Intent {
+    /// Only a return names the physical site separately from the encounter.
+    #[serde(default)]
+    pub site: Option<u8>,
     pub commit: u64,
     pub generation: u64,
     pub start: Point,
@@ -23,6 +28,24 @@ pub(super) struct Intent {
 }
 
 impl Intent {
+    pub(super) fn site_for(self, index: u32) -> Result<u8, RpcError> {
+        match (index, self.site) {
+            (1..=4, None) => Ok(index as u8),
+            (5.., Some(site @ 1..=4)) => Ok(site),
+            _ => Err(invalid(
+                "native.site is required only on returns and must be 1..4",
+            )),
+        }
+    }
+
+    fn matches_walk(self, site: u8, walk: &agent::hot::region::Walk) -> bool {
+        walk.generation == self.generation
+            && walk.index == site
+            && walk.y as f32 == self.deck[1]
+            && walk.start == self.start
+            && walk.defender == self.deck
+    }
+
     // The walk binding sampled each of these sites on its own surface.
     fn post(self, i: usize) -> Point {
         if i == 0 {
@@ -35,8 +58,8 @@ impl Intent {
         if self.formation >= FORMATIONS {
             return Err(invalid("unknown native formation"));
         }
-        if !(1..=4).contains(&p.index)
-            || self.commit == 0
+        let site = self.site_for(p.index)?;
+        if self.commit == 0
             || self.generation == 0
             || !p.traversal
             || !(1..=MAX_DEFENDERS).contains(&usize::from(p.squad_size))
@@ -46,14 +69,43 @@ impl Intent {
                 "native needs a committed destination, 1..13 defenders and no bot arrivals",
             ));
         }
-        let x = 224. + 256. * (p.index - 1) as f32;
+        let x = 224. + 256. * f32::from(site - 1);
         let y = p.deck[1];
-        let close = |a: Point, b: Point| distance2(a, b) <= 0.125 * 0.125;
+        let (turn, floor, rise) = profile(y as i32)
+            .filter(|_| y == y as i32 as f32)
+            .ok_or_else(|| invalid("unknown native flight offset"))?;
+        let foot = x + turn;
+        let top = floor + rise;
+        // The floor cast can land on paint or a control plate. It never
+        // changes XY, which also identifies the flight used for formation.
+        let close = |a: Point, b: Point| a[..2] == b[..2] && (a[2] - b[2]).abs() <= 0.125;
+        if p.deck != [foot + 54., y, top]
+            || !close(self.start, [foot + 1., y, floor])
+            || !close(self.deck, [foot + 52., y, top])
+        {
+            return Err(invalid("native endpoints do not match the bound flight"));
+        }
+        if let Some(route) = environment::route(site, y as i32) {
+            if route.outbound.first() != Some(&p.yard)
+                || route.outbound.last() != Some(&p.deck)
+                || route.outbound != p.to_deck
+            {
+                return Err(invalid("native walk does not match the environment"));
+            }
+            if p.sequence == Sequence::Relay {
+                if p.intel.is_none()
+                    || p.intel.as_ref() != route.intel.last()
+                    || p.guide_walk.as_ref() != Some(&route.intel)
+                {
+                    return Err(invalid("relay requires the environment's stores route"));
+                }
+            } else if p.guide_walk.is_some() {
+                return Err(invalid("this crossing has no dispatch shortcut"));
+            }
+            return Ok(());
+        }
         if ![23., 34.].contains(&y.abs())
             || p.yard != [x + 96., 0., 4.]
-            || p.deck != [x + 116., y, 7.5]
-            || !close(self.start, [x + 63., y, 4.])
-            || !close(self.deck, [x + 114., y, 7.5])
             || p.to_deck
                 != [
                     p.yard,
@@ -67,6 +119,12 @@ impl Intent {
             return Err(invalid(
                 "native endpoints do not match the destination crossing",
             ));
+        }
+        if let Some(at) = p.intel {
+            let stores = [p.deck[0] + 6., y + 3.5 * y.signum(), floor + 0.03];
+            if !matches!(distance2(at, stores), d if d <= 0.0001) {
+                return Err(invalid("intel must be at the native relay stores"));
+            }
         }
         if let Some(walk) = &p.guide_walk
             && !valid_guide(p, walk)
@@ -120,7 +178,7 @@ struct Job {
     region: IncursionRegion,
     intent: Intent,
     yard: Point,
-    index: u8,
+    site: u8,
     defenders: u8,
     home: u8,
     cancelled: Arc<AtomicBool>,
@@ -412,10 +470,10 @@ fn sentries_watch_the_arrival_fork_while_guards_face_the_crest() {
     }
 }
 
-fn slots(index: u8) -> [u8; MAX_DEFENDERS + 1] {
-    // Consecutive destinations never share a bank. Retirement and
-    // owned_slot still have to prove that every reused squad is empty.
-    let first = ((index - 1) % 2) * (MAX_DEFENDERS as u8 + 1);
+fn slots(site: u8) -> [u8; MAX_DEFENDERS + 1] {
+    // Returns can reuse the same bank. Retirement and owned_slot must
+    // prove that every reused squad is empty before the next placement.
+    let first = ((site - 1) % 2) * (MAX_DEFENDERS as u8 + 1);
     std::array::from_fn(|i| first + i as u8)
 }
 
@@ -452,13 +510,9 @@ fn clear_post(m: &dyn GuestMemory, point: Point) -> Result<(), String> {
 
 impl Job {
     fn binding(&self) -> Result<(), String> {
-        let w = agent::hot::region::walk(self.region.map_epoch, self.index)
+        let w = agent::hot::region::walk(self.region.map_epoch, self.site)
             .ok_or("missing native crossing on the live region")?;
-        if w.generation != self.intent.generation
-            || w.index != self.index
-            || w.start != self.intent.start
-            || w.defender != self.intent.deck
-        {
+        if !self.intent.matches_walk(self.site, &w) {
             return Err("native crossing generation or floor changed".into());
         }
         Ok(())
@@ -483,7 +537,8 @@ impl Job {
 
     fn sample(&self, m: &dyn GuestMemory) -> Result<(), String> {
         self.binding()?;
-        self.roster().sample(m, self.intent, self.index, self.home, self.defenders)
+        self.roster()
+            .sample(m, self.intent, self.site, self.home, self.defenders)
     }
 }
 
@@ -638,7 +693,7 @@ impl Native {
             region,
             intent,
             yard: p.yard,
-            index: p.index as u8,
+            site: intent.site_for(p.index)?,
             defenders: p.squad_size,
             home,
             cancelled: Arc::default(),
@@ -778,7 +833,7 @@ impl Native {
         let pickups = &roster.pickups;
         #[cfg(not(feature = "rules"))]
         let pickups = Value::Null;
-        json!({"phase":phase,"commit":self.commit(),"generation":self.job.intent.generation,
+        json!({"phase":phase,"site":self.job.site,"commit":self.commit(),"generation":self.job.intent.generation,
             "flyover":flyover,"pickups":pickups,
             "placement":roster.placement.as_ref(),
             "mobile":false,"area_orders":self.activated,"actors":members,"retired":self.retired(),
@@ -807,6 +862,183 @@ mod tests {
             "to_deck":[[320,0,4],[300,y*0.4,4],[286,y,4],[292,y,4],[328,y,7.5],[340,y,7.5]]
         }))
         .unwrap()
+    }
+
+    fn environment_plan(index: u32, site: u8, offset: i32) -> Plan {
+        let route = environment::route(site, offset).unwrap();
+        let (turn, floor, rise) = profile(offset).unwrap();
+        let origin = 224. + 256. * f32::from(site - 1);
+        let foot = origin + turn;
+        let y = offset as f32;
+        let mut p = plan();
+        p.index = index;
+        p.yard = route.outbound[0];
+        p.deck = [foot + 54., y, floor + rise];
+        p.to_deck = route.outbound;
+        p.exit = [origin + if site == 4 { 212. } else { 256. }, 0., 4.];
+        let intent = p.native.as_mut().unwrap();
+        intent.site = (index > 4).then_some(site);
+        intent.start = [foot + 1., y, floor];
+        intent.deck = [foot + 52., y, floor + rise];
+        p
+    }
+
+    #[test]
+    fn returns_require_a_new_serial_and_an_explicitly_retired_different_site() {
+        use Retirement::{Confirmed, Failed, Open};
+        let fourth = environment_plan(4, 4, 48);
+        let mut fifth = environment_plan(5, 2, -62);
+        let sixth = environment_plan(6, 4, 48);
+        for p in [&fourth, &fifth, &sixth] {
+            p.check().unwrap();
+        }
+        assert!(fifth.can_return_after(&fourth, true, &Confirmed));
+        assert!(sixth.can_return_after(&fifth, true, &Confirmed));
+        assert!(!sixth.can_return_after(&fourth, true, &Confirmed));
+        assert!(!fifth.can_return_after(&fourth, false, &Confirmed));
+        assert!(!fifth.can_return_after(&fourth, true, &Open));
+        assert!(!fifth.can_return_after(&fourth, true, &Failed("busy".into())));
+        assert!(!environment_plan(5, 4, 48).can_return_after(&fourth, true, &Confirmed));
+        assert!(!environment_plan(6, 2, -62).can_return_after(&fifth, true, &Confirmed));
+        assert!(!fifth.can_return_after(&environment_plan(3, 3, 56), true, &Confirmed));
+        fifth.epoch += 1;
+        assert!(!fifth.can_return_after(&fourth, true, &Confirmed));
+        // Even when site and terrain commit match, an earlier Stop or
+        // deferred reply cannot refer to this visit.
+        let commit = sixth.native.unwrap().commit;
+        assert!(sixth.matches_receipt(sixth.epoch, 6, Some(commit)));
+        assert!(!sixth.matches_receipt(sixth.epoch, 4, Some(commit)));
+        assert!(!sixth.matches_receipt(sixth.epoch, 6, Some(commit + 1)));
+        assert!(!sixth.matches_receipt(sixth.epoch + 1, 6, Some(commit)));
+        assert!(!sixth.matches_receipt(sixth.epoch, 6, None));
+    }
+
+    #[test]
+    fn return_requires_the_physical_flight_and_its_original_generation() {
+        let mut p = environment_plan(5, 2, -62);
+        let intent = p.native.unwrap();
+        assert_eq!(slots(intent.site_for(5).unwrap()), slots(2));
+        assert_ne!(slots(2), slots(1));
+        let walk = agent::hot::region::Walk {
+            generation: intent.generation,
+            index: 2,
+            y: -62,
+            start: intent.start,
+            defender: intent.deck,
+            deck: p.deck,
+            crew: [0.; 3],
+            below: [0.; 3],
+            surfaces: [0; 5],
+            sectors: [0; 5],
+        };
+        assert_ne!(intent.commit, walk.generation);
+        assert!(intent.matches_walk(2, &walk));
+        assert!(!intent.matches_walk(1, &walk));
+        assert!(!intent.matches_walk(
+            2,
+            &agent::hot::region::Walk {
+                generation: intent.commit,
+                ..walk
+            }
+        ));
+        for site in [None, Some(0), Some(1), Some(5)] {
+            p.native.as_mut().unwrap().site = site;
+            assert!(p.check().is_err());
+        }
+        p.native = None;
+        assert!(p.check().is_err());
+        let mut first = environment_plan(1, 1, 48);
+        first.native.as_mut().unwrap().site = Some(1);
+        assert!(first.check().is_err());
+        let mut legacy = plan();
+        legacy.index = 5;
+        legacy.native.as_mut().unwrap().site = Some(1);
+        assert!(legacy.check().is_err());
+    }
+
+    #[test]
+    fn environment_starts_require_the_exact_flight_and_relay_guide() {
+        for index in 1..=4 {
+            for offset in [-62, -56, -48, 48, 56, 62] {
+                let route = environment::route(index, offset).unwrap();
+                let mut p = environment_plan(u32::from(index), index, offset);
+                p.check().unwrap();
+                assert_eq!(Objective::turn(&p, Some(p.yard)), None);
+                p.guide_walk = Some(p.to_deck.clone());
+                assert!(p.check().is_err());
+                p.guide_walk = None;
+                p.sequence = Sequence::Either;
+                p.check().unwrap();
+                p.sequence = Sequence::Relay;
+                p.intel = route.intel.last().copied();
+                assert!(p.check().is_err());
+                p.guide_walk = Some(route.intel.clone());
+                p.check().unwrap();
+                assert_eq!(
+                    Objective::turn(&p, Some(p.yard)),
+                    Some(("Stores", route.intel[1]))
+                );
+                assert_eq!(Objective::turn(&p, p.intel), None);
+                p.intel.as_mut().unwrap()[2] += 1.;
+                assert!(p.check().is_err());
+                p.intel = route.intel.last().copied();
+                p.guide_walk.as_mut().unwrap().remove(1);
+                assert!(p.check().is_err());
+                p.guide_walk = Some(route.intel);
+                let first_turn = p.to_deck[1];
+                p.to_deck[1][0] += 1.;
+                assert!(p.check().is_err());
+                p.to_deck[1] = first_turn;
+                p.check().unwrap();
+                p.native.as_mut().unwrap().deck[1] += 0.01;
+                assert!(p.check().is_err());
+            }
+        }
+    }
+
+    #[cfg(feature = "rules")]
+    #[test]
+    fn optional_island_guidance_keeps_the_road_free_and_rewards_only_delivery() {
+        island_relay(4);
+        island_relay(6);
+    }
+
+    #[cfg(feature = "rules")]
+    fn island_relay(index: u32) {
+        let mut p = environment_plan(index, 4, -56);
+        let route = environment::route(4, -56).unwrap();
+        p.intel = route.intel.last().copied();
+        p.guide_walk = Some(route.intel);
+        p.sequence = Sequence::Relay;
+        p.check().unwrap();
+        let mut e = Encounter::new(p, 0, 0);
+        let road = [e.plan.yard[0], 0., 4.];
+        for count in 0..=3 {
+            let enemies = vec![e.plan.deck; count];
+            let hud = e.objective.native_guidance(&e.plan, Some(road), &enemies);
+            assert!(hud.text.starts_with("Optional"));
+            let marker = hud.targets[0].unwrap();
+            assert_eq!((marker.label, marker.at), ("Pier", e.plan.yard));
+        }
+        let intel = e.plan.intel.unwrap();
+        assert_eq!(
+            e.objective
+                .advance_native(&e.plan, Some((1, intel)), &[], || unreachable!())
+                .unwrap(),
+            Some(Zone::Deck)
+        );
+        assert!(e.view()["reward"].is_null());
+        let hud = e.objective.native_guidance(&e.plan, Some(intel), &[]);
+        assert_eq!(hud.text, "Optional - Deliver the intel");
+        assert_eq!(hud.targets[0].unwrap().at, e.plan.yard);
+        e.objective
+            .advance_native(&e.plan, Some((1, e.plan.yard)), &[], || Ok(()))
+            .unwrap();
+        e.advise(1, false, true, true, true);
+        assert_eq!(json!(e.advice)["event"], "site_complete");
+        assert_eq!(e.view()["reward"], "overshield");
+        let hud = e.objective.native_guidance(&e.plan, Some(e.plan.yard), &[]);
+        assert_eq!(hud.targets, [None; 2]);
     }
 
     #[test]

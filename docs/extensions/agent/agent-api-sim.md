@@ -182,7 +182,7 @@ live collision.
 | `incursion.encounter` | act | `{epoch, index, action: "redirect", target}` |
 | `incursion.encounter` | act | `{epoch, index, action: "stop", commit?}` or `{epoch, index, action: "status"}` |
 
-`index` increases with each place. Finish the current objective or stop
+`index` increases with each encounter, including return visits. Finish the current objective or stop
 its encounter before starting another. `target` and `objective` each
 select `yard` or `deck`. Coordinates are world XYZ at the walking surface.
 `to_deck` takes up to 24 ramp waypoints from yard to deck.
@@ -209,7 +209,7 @@ clearance on the same tick.
 
 **Native objectives** require the host to verify every defender's death.
 Native relay `intel` marks the stores at deck X + 6, 3.5 units farther
-from the centreline than deck Y and yard Z + 0.03. Enter within 1.2
+from the centreline than deck Y and 0.03 above the lower floor. Enter within 1.2
 horizontal units to collect it. The HUD favours the objective while more than
 two defenders remain and tracks the nearest survivor during cleanup.
 
@@ -236,8 +236,9 @@ Traversal and the bot pilot require 60 consecutive
 living ticks per control. Leaving, switching controls or dying resets only
 the unfinished hold in those modes.
 
-The host grants one overshield on completion and marks the exit for Studio
-to open. The HUD and objective checks continue between calls.
+The host grants one overshield on completion. Native environment
+challenges report `reward: "overshield"` and leave the road open.
+Fixed encounters report `reward: "exit"`. The HUD and objective checks continue between calls.
 
 The solo HUD keeps the instruction at the top of the
 screen and fills the line beneath it while the player holds a control.
@@ -266,9 +267,9 @@ intent, deploys nobody and refuses redirects.
 **Native crews** require `native_ready`. Check `native_refusal` if unavailable.
 Use `traversal: true` to disable the bot pilot, `squad_size` from 1 to 13
 for the defender count, no arrivals,
-the six solved `to_deck` points and `native: {commit, generation, start, deck, formation?}`.
+the solved `to_deck` points and `native: {commit, generation, start, deck, formation?, site?}`.
 
-Use the commit of the last acknowledged portal removal. From the destination's
+Use the current acknowledged region commit, including portal and side room edits. From the destination's
 original `walk` receipt copy `generation`, `start` into `native.start` and
 `defender` into `native.deck`. The top-level `deck` stays at the objective.
 
@@ -277,7 +278,18 @@ Use `checks.intel_route` for Relay or `checks.dispatch_walk` for compact
 Single. Omit the field for other routes.
 
 The host checks the points against
-the destination and aisle layout. The six `to_deck` points still bind the AI.
+the destination and aisle layout. For a procedural gorge, island or ridge the complete walk
+must match [the selected route](../../../crates/formats/pathfind/src/incursion/environment.rs).
+Only the final four stations define the AI approach. Fixed fixtures use six points.
+
+For encounters 1–4 omit `native.site`. On later visits use the next
+consecutive encounter index and supply the physical `native.site` (1–4).
+The previous encounter must be explicitly stopped and retired in the
+same epoch. Choose a different site.
+
+Reuse its original walk generation
+and positions. Status echoes the site. Cleanup uses the encounter index
+and start commit, even if a newer edit has changed the live region.
 
 The Marine holds the flat start. The `crew` point on the upper ramp
 is a sightline witness. The host checks all distinct selectable positions
@@ -316,7 +328,8 @@ The host checks the live binding, open kit, local player, empty phantom roster
 and idle wave runtime. The host checks each post's floor and refuses
 placement into a unit or crate.
 
-The Marine uses slot `14 * ((index - 1) % 2)`. Up to four guards defend
+The Marine uses slot `14 * ((site - 1) % 2)`, where `site` is the
+physical destination (equal to `index` for the first four visits). Up to four guards defend
 the landing, three occupy the stores and six face the approach.
 Defenders four and ten (counting from one) take the third ramp post and
 the fourth landing post respectively. Both are Grunts with the same hunt

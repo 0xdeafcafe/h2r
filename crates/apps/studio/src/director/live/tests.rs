@@ -290,7 +290,16 @@ impl Game {
             assert_eq!(obs["traversal"], state.info["native"] != true);
             assert_eq!(obs["can_redirect"], false);
             if matches!(self.fault, Fault::NativeJourney { .. }) {
-                assert!(self.tick <= 72, "native route did not finish at dispatch");
+                if self.tick == 84 {
+                    assert_eq!(obs["index"], 4);
+                    assert!(obs["player"]["position"][0].as_f64().unwrap() < 500.);
+                    self.elapsed_during_reveals += 480;
+                }
+                if self.tick == 96 {
+                    assert_eq!(obs["index"], 5);
+                    state.phase = "stopping";
+                }
+                assert!(self.tick <= 96);
                 return;
             }
             if self.tick == 42 {
@@ -479,14 +488,19 @@ impl GameLink for Game {
                     12 => 60,
                     18 => 90,
                     24 => 200,
+                    78.. if matches!(self.fault, Fault::NativeJourney { .. }) => 380,
                     72.. if matches!(self.fault, Fault::NativeJourney { .. }) => 1204,
                     60.. if matches!(self.fault, Fault::NativeJourney { .. }) => 968,
                     48.. if matches!(self.fault, Fault::NativeJourney { .. }) => 712,
+                    42 if matches!(self.fault, Fault::NativeJourney { .. }) => 606,
+                    30 if matches!(self.fault, Fault::NativeJourney { .. }) => 390,
+                    30 if self.fault.native() => 354,
                     42.. if self.fault == Fault::DefeatedThenRefused => 712,
                     _ => 456,
                 };
                 let x = match (self.fresh_position, self.fault.native()) {
-                    (true, true) => x + 103,
+                    (true, true) if x == 390 => 388,
+                    (true, true) => x + 150,
                     (true, false) => x + 9,
                     _ => x,
                 };
@@ -569,13 +583,15 @@ impl GameLink for Game {
                         let index = self.commits - 1;
                         assert_eq!(staged["walk"]["index"], index);
                         let y = staged["walk"]["y"].as_i64().unwrap();
-                        let x = 224 + 256 * (index - 1);
+                        let q = pathfind::incursion::quads(index as u8, y as i32).unwrap();
+                        let [crew, defender] = pathfind::incursion::posts(&q);
+                        let x = q[0][0][0];
                         // Synthetic host receipt for the staged walk. The
                         // original generation survives the portal edits.
                         receipt["walk"] = json!({"index":index,"generation":self.commits*10,"y":y,
                             "surfaces":[10,11,12,13,14],"sectors":[20,21,22,23,24],
-                            "crew":[x as f32+99.5,y,7.0625],"defender":[x+114,y,7.5],
-                            "start":[x+63,y,4.051],"deck":[x+116,y,7.518],"below":[x+116,y,4.03]});
+                            "crew":crew,"defender":defender,
+                            "start":[x+1.,y,q[0][0][2]],"deck":[x+54.,y,q[3][0][2]],"below":[x+54.,y,q[4][0][2]]});
                         if self.fault == Fault::NativeControlAsPost && index == 2 {
                             receipt["walk"]["defender"] = receipt["walk"]["deck"].clone();
                         }
@@ -623,7 +639,7 @@ impl GameLink for Game {
                     "start" => {
                         if self.fault.native() {
                             assert_eq!(self.stops.len(), self.starts.len());
-                            assert_eq!(self.webs, 3 * index as usize);
+                            assert_eq!(self.webs, 3 * index.min(4) as usize);
                             assert_eq!(params["traversal"], true);
                             assert!((1..=13).contains(&params["squad_size"].as_u64().unwrap()));
                             assert_eq!(params["arrivals"], json!([]));
@@ -672,7 +688,8 @@ impl GameLink for Game {
                     {
                         return Ok(self.retirement(index, &plan["native"]["commit"]));
                     }
-                    let slot = 14 * ((index - 1) % 2);
+                    let site = plan["native"]["site"].as_u64().unwrap_or(index);
+                    let slot = 14 * ((site - 1) % 2);
                     let salt = index << 16;
                     let defenders = plan["squad_size"].as_u64().unwrap();
                     let mut actors = json!([
@@ -745,7 +762,7 @@ impl GameLink for Game {
                     };
                     return Ok(
                         json!({"mode":"native","epoch":17,"index":index,"phase":"active","traversal":false,
-                        "native":{"commit":plan["native"]["commit"],"generation":plan["native"]["generation"],
+                        "native":{"site":site, "commit":plan["native"]["commit"],"generation":plan["native"]["generation"],
                             "phase":"active","mobile":false,"area_orders":true,"retired":false,"placement":placement,"actors":actors,"alive":alive},
                         "objective":plan["objective"],"sequence":plan["sequence"],"secured":[],
                         "objective_complete":complete,"alive":alive,"at":{"map_ticks":now}}),
@@ -802,7 +819,7 @@ fn delayed_start_recovery_keeps_verified_movement_and_loss_but_refuses_substitut
         assert_eq!(game.starts.len(), 2);
         assert!(rows.iter().any(|row| {
             let n = &row["obs"]["encounter"]["native"];
-            n["placement"][0]["position"][0].as_f64() == Some(287.)
+            n["placement"][0]["position"] == game.starts[0]["native"]["start"]
                 && n["actors"][0]["position"][0].as_f64() == Some(321.)
                 && n["placement"][1]["alive"] == true
                 && n["actors"][1]["alive"] == false
@@ -888,9 +905,23 @@ fn native_crossings_size_defenders_and_require_every_identity_before_completion(
         let fault = Fault::NativeJourney { missing_defender };
         let (game, rows, result) = trial_source(false, fault, true, Some(42));
         assert_eq!((game.commits, game.webs, game.redirects), (5, 12, 0), "{result:?}");
-        assert_eq!(game.starts.len(), 4);
-        assert_eq!(game.stops, [1, 2, 3, 4]);
-        for (i, start) in game.starts.iter().enumerate() {
+        let visits = if missing_defender { 4 } else { 5 };
+        assert_eq!(game.starts.len(), visits, "{result:?}");
+        assert_eq!(game.stops, (1..=visits as u64).collect::<Vec<_>>());
+        if !missing_defender {
+            let revisit = &game.starts[4]["native"];
+            assert_eq!(revisit["site"], 1);
+            assert_eq!(revisit["commit"], 53);
+            assert_eq!(
+                revisit["generation"],
+                game.starts[0]["native"]["generation"]
+            );
+            assert!(
+                rows.iter()
+                    .any(|r| r["kind"] == "revisit" && r["site"] == 1)
+            );
+        }
+        for (i, start) in game.starts.iter().take(4).enumerate() {
             let index = i + 1;
             let reveal = rows
                 .iter()
@@ -907,8 +938,9 @@ fn native_crossings_size_defenders_and_require_every_identity_before_completion(
             assert_eq!(start["index"], index);
             assert_eq!(native["generation"], reveal["counts"]["commit"]);
             assert_eq!(native["commit"], 23 + 10 * i);
-            assert_eq!(start["to_deck"].as_array().unwrap().len(), 6);
-            assert_eq!(start["to_deck"][5], start["deck"]);
+            let path = start["to_deck"].as_array().unwrap();
+            assert_eq!(path.first(), Some(&start["yard"]));
+            assert_eq!(path.last(), Some(&start["deck"]));
             let point = |v: &Value| serde_json::from_value::<[f32; 3]>(v.clone()).unwrap();
             assert_eq!(point(&native["start"]), point(&walk["start"]));
             assert_ne!(point(&native["start"]), point(&walk["crew"]));
@@ -948,10 +980,21 @@ fn native_crossings_size_defenders_and_require_every_identity_before_completion(
             assert_eq!(status["state"], "failed");
             assert!(status["error"].as_str().unwrap().contains("native roster"));
         } else {
-            assert_eq!(status["state"], "completed");
-            assert_eq!(
-                status["events"].as_array().unwrap().last().unwrap()["event"],
-                "route_complete"
+            assert_eq!(status["state"], "stopped");
+            let streamed = rows
+                .iter()
+                .position(|r| r["kind"] == "stream" && r["active"] == 1)
+                .unwrap();
+            let entered = rows
+                .iter()
+                .position(|r| r["kind"] == "reveal" && r["index"] == 2)
+                .unwrap();
+            assert!(
+                rows[streamed..entered]
+                    .iter()
+                    .any(|r| r["obs"]["streamed"] == 2
+                        && r["obs"]["index"] == 1
+                        && r["obs"]["encounter"]["objective_complete"] == false)
             );
         }
     }
@@ -1378,7 +1421,12 @@ fn neural_traversal_revises_through_the_gate_and_remembers_only_publications() {
                 Some("reveal") => {
                     let backup = fault == Fault::RejectFirst && history.is_empty();
                     assert_eq!(row["source"], if backup { "fallback" } else { "neural" });
-                    assert_eq!(row["plan"]["design"]["shape"].is_null(), backup);
+                    let design = &row["plan"]["design"];
+                    assert!(design["environment"].is_string());
+                    if backup {
+                        assert_eq!(design["environment"], "gorge");
+                        assert_eq!(design["shape"], json!(([128u8; 8])));
+                    }
                     history.push(row["plan"]["design"].clone());
                 }
                 Some("obs") => assert_eq!(row["obs"]["history"], json!(history)),
@@ -1526,6 +1574,11 @@ fn feedback_targets_only_acknowledged_visible_actions() {
     assert_eq!(shown["index"], 2);
     assert_eq!(shown["run"], "play-12-34");
     assert_eq!(shown["elapsed_ms"], 125);
+    let returned = visible_action(&info, &json!({
+        "kind":"revisit","index":5,"site":2,"tick":800,"elapsed_ms":27000
+    })).unwrap();
+    assert_eq!(returned["index"], 2);
+    assert_ne!(returned["tick"], shown["tick"]);
     let alert = action("apply", json!({"action":"redirect"})).unwrap();
     assert_eq!(alert["kind"], "redirect");
     assert_eq!(alert["index"], 1);

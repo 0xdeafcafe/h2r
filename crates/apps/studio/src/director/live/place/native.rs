@@ -154,8 +154,9 @@ pub(super) fn verify(place: &Place) -> Result<Value, String> {
     }
 
     // A changed layout must never select an unrelated packed flight.
+    let (turn_x, _, _) = incursion::profile(y as i32).ok_or("unknown flight profile")?;
     let index = (1..=4u8)
-        .find(|&i| x == 286. + 256. * f32::from(i - 1))
+        .find(|&i| x == 224. + turn_x + 256. * f32::from(i - 1))
         .ok_or("unknown destination flight")?;
     let expected = pathfind::incursion::quads(index, y as i32)?;
     if quads

@@ -129,6 +129,15 @@ impl Objective {
             "Ramp"
         };
         if d > 1.5 * 1.5 {
+            // The island's dismount is on the pier, off the main road.
+            if plan.optional_challenge() && plan.yard[1] != 0. {
+                let approaching = p[0] < plan.yard[0] && p[1].abs() <= 3.;
+                let on_pier = (p[0] - plan.yard[0]).abs() <= 1.5
+                    && p[1] * plan.yard[1].signum() <= plan.yard[1].abs()
+                    && p[1] * plan.yard[1].signum() >= -1.5
+                    && (p[2] - plan.yard[2]).abs() <= 1.5;
+                return (approaching || on_pier).then_some(("Pier", plan.yard));
+            }
             // A straight approach down the road meets the foot of the
             // ramp or loading turn side-on, outside the diagonal guide.
             if (plan.yard[0]..=walk[1][0] + 0.55).contains(&p[0])
@@ -149,6 +158,18 @@ impl Objective {
         pos: Option<Point>,
         defenders: &[Point],
     ) -> crate::hud_kit::IncursionObjective {
+        let optional = plan.optional_challenge();
+        if optional && self.complete() {
+            // The award notification is transient. Keep only the Merit
+            // counter so the player can explore without a compulsory exit.
+            return crate::hud_kit::IncursionObjective {
+                merit: None,
+                text: "",
+                targets: [None; 2],
+                capture: None,
+            };
+        }
+        let cue = |ordinary, challenge| if optional { challenge } else { ordinary };
         let origin = pos.unwrap_or(plan.deck);
         let turn = Self::turn(plan, pos);
         let pickup = turn.unwrap_or(("Intel", self.pickup(plan)));
@@ -161,53 +182,94 @@ impl Objective {
         {
             if defenders.len() > 2 && plan.native.is_some() {
                 let (text, marker) = match plan.sequence {
-                    Sequence::Relay if self.secured.is_empty() => {
-                        ("Breach the stores - take the intel", pickup)
-                    }
-                    Sequence::Relay => ("Protect the intel - secure the route",
+                    Sequence::Relay if self.secured.is_empty() => (
+                        cue(
+                            "Breach the stores - take the intel",
+                            "Optional - Take the intel",
+                        ),
+                        pickup,
+                    ),
+                    Sequence::Relay => (
+                        cue(
+                            "Protect the intel - secure the route",
+                            "Optional - Clear the defenders",
+                        ),
                         match self.current {
                             Zone::Yard => ("Yard", plan.yard),
                             Zone::Deck => ("Upper deck", plan.deck),
                         },
                     ),
-                    Sequence::Single => ("Secure the upper deck", ascent),
-                    Sequence::Either => ("Clear the extraction zone", ("Yard", plan.yard)),
+                    Sequence::Single => (
+                        cue("Secure the upper deck", "Optional - Secure the upper deck"),
+                        ascent,
+                    ),
+                    Sequence::Either => (
+                        cue(
+                            "Clear the extraction zone",
+                            "Optional - Clear the defenders",
+                        ),
+                        ("Yard", plan.yard),
+                    ),
                 };
                 return crate::objective_hud::incursion(text, pos, marker, None, None);
             }
             let text = if self.intel_available(plan, defenders) {
                 return crate::objective_hud::incursion(
-                    "Flank the defenders - take the intel",
+                    cue(
+                        "Flank the defenders - take the intel",
+                        "Optional - Take the intel",
+                    ),
                     pos,
                     pickup,
                     Some(("Defender", nearest)),
                     None,
                 );
             } else if !self.secured.is_empty() {
-                "Protect the intel - clear the defenders"
+                cue(
+                    "Protect the intel - clear the defenders",
+                    "Optional - Clear the defenders",
+                )
             } else if defenders.len() == 1 {
-                "Eliminate the last defender"
+                cue(
+                    "Eliminate the last defender",
+                    "Optional - Defeat the last defender",
+                )
             } else {
-                "Eliminate the defenders"
+                cue("Eliminate the defenders", "Optional - Clear the defenders")
             };
             (text, ("Defender", nearest), None)
         } else {
             match plan.sequence {
-                Sequence::Relay if self.secured.is_empty() => ("Recover the intel", pickup, None),
+                Sequence::Relay if self.secured.is_empty() => (
+                    cue("Recover the intel", "Optional - Recover the intel"),
+                    pickup,
+                    None,
+                ),
                 Sequence::Relay => {
                     let label = if self.current == Zone::Yard {
                         "Yard"
                     } else {
                         "Upper deck"
                     };
-                    ("Deliver the intel", (label, plan.point(self.current)), None)
+                    (
+                        cue("Deliver the intel", "Optional - Deliver the intel"),
+                        (label, plan.point(self.current)),
+                        None,
+                    )
                 }
                 Sequence::Either => (
-                    "Reach either extraction point",
+                    cue(
+                        "Reach either extraction point",
+                        "Optional - Reach the yard or deck",
+                    ),
                     ("Yard", plan.yard),
                     Some(("Upper deck", plan.deck)),
                 ),
-                Sequence::Single => ("Sweep the upper deck", ascent, None),
+                Sequence::Single => (
+                    cue("Sweep the upper deck", "Optional - Sweep the upper deck"),
+                    ascent,
+                    None,
+                ),
             }
         };
         crate::objective_hud::incursion(text, pos, at, alternative, None)

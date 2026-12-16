@@ -18,7 +18,9 @@ use serde_json::{Value, json};
 use std::{collections::VecDeque, sync::mpsc::SyncSender};
 
 mod exploration;
+mod returning;
 mod scenery;
+mod tempo;
 
 const ENCOUNTER: &str = "incursion.encounter";
 const STATUS: &str = "incursion.status";
@@ -72,6 +74,7 @@ struct NativeActor {
 
 struct NativeEncounter {
     index: u32,
+    site: u32,
     commit: u64,
     generation: u64,
     landings: Vec<[f32; 3]>,
@@ -135,6 +138,7 @@ impl NativeEncounter {
             || n["phase"] != "active"
             || status["epoch"] != epoch
             || status["index"] != self.index
+            || (self.index > MAX_INDEX && n["site"] != self.site)
             || n["commit"] != self.commit
             || n["generation"] != self.generation
             || n["mobile"] != false
@@ -158,7 +162,7 @@ impl NativeEncounter {
         }
         actors.sort_by_key(|a| a.id.slot);
         let crew = actors[0].id;
-        let first = NATIVE_SLOTS * ((self.index - 1) % 2);
+        let first = NATIVE_SLOTS * ((self.site - 1) % 2);
         let alive = actors.iter().filter(|a| a.alive).count();
         let salted = |id: u32| id >> 16 != 0 && id as u16 != u16::MAX;
         let enemy = if crew.team == 0 { 1 } else { 0 };
@@ -346,6 +350,7 @@ fn native_intent(
     landings.extend_from_slice(&posts[..usize::from(count)]);
     Ok(NativeEncounter {
         index,
+        site: index,
         commit,
         generation,
         landings,
@@ -443,12 +448,28 @@ struct Prepared {
     decision: Option<u64>,
 }
 
+// A published stretch and its binding outlive the upload. A cache may open
+// behind it, advancing the region nonce without changing the new walk.
+struct Ahead {
+    next: Prepared,
+    counts: Value,
+    total: Counts,
+    spare: Option<Prepared>,
+    settled_commit: Option<u64>,
+}
+
 impl Prepared {
-    fn spare(index: u32, menu: MenuOptions) -> Result<Option<Self>, String> {
+    fn spare(index: u32, menu: MenuOptions, rolling: bool) -> Result<Option<Self>, String> {
         if index > MAX_INDEX {
             return Ok(None);
         }
         let mut plan = Plan::default();
+        if rolling {
+            // Even a refused proposal must leave a returnable site. The
+            // reserve uses the low river route and fixed terrain controls.
+            plan.design.environment = Some(place::Environment::Gorge);
+            plan.design.shape = Some([128; 8]);
+        }
         menu.apply(index, &mut plan, None);
         let place = place::build(index, &plan.design)?;
         Ok(Some(Self {
@@ -504,6 +525,8 @@ struct Run {
     scenery: Option<scenery::Grove>,
     epoch: u64,
     pacing: Pacing,
+    tempo: tempo::Tempo,
+    discovery: bool,
     reward_room: bool,
     traversal: bool,
     native: bool,
@@ -519,6 +542,11 @@ struct Run {
     current: Option<Plan>,
     journey_counts: Counts,
     pending: Option<(Prepared, Counts)>,
+    ahead: Option<Ahead>,
+    visited: Vec<returning::Site>,
+    binding: Value,
+    latest_commit: u64,
+    activated: u64,
     spare: Option<Prepared>,
     encounter: Value,
     watch: Watch,
@@ -541,6 +569,8 @@ impl Run {
             scenery: None,
             epoch,
             pacing: Pacing::Hold,
+            tempo: tempo::Tempo::default(),
+            discovery: false,
             reward_room: false,
             traversal: config.traversal,
             native: config.native,
@@ -553,7 +583,12 @@ impl Run {
             place,
             current: None,
             pending: None,
-            spare: Prepared::spare(1, config.menu)?,
+            ahead: None,
+            visited: Vec::new(),
+            binding: Value::Null,
+            latest_commit: 0,
+            activated: 0,
+            spare: Prepared::spare(1, config.menu, config.neural_seed.is_some())?,
             encounter: Value::Null,
             watch: Watch::default(),
             director,
@@ -726,7 +761,7 @@ impl Run {
         let zone = self.zone(sample, config.observe_only);
         let id = self.watch.sequence;
         let tick = sample.tick;
-        let can_plan = self.index < MAX_INDEX && !self.watch.answered();
+        let can_plan = self.index < MAX_INDEX && self.ahead.is_none() && !self.watch.answered();
         let can_redirect = self.redirect_zone.is_some() && self.watch.opportunity().is_some();
         let pending = self.pending.as_ref().map(|(p, _)| {
             let mut value = json!(p.plan);
@@ -749,8 +784,9 @@ impl Run {
                 "exit":self.place.exit,"forward":"+x","north":"+y"
             })),
             "pending":pending,"can_plan":can_plan,"can_redirect":can_redirect,
-            "gate":{"ready":!self.live() || self.encounter["objective_complete"]==true,
-                "terminal":self.index==MAX_INDEX,
+            "streamed":self.ahead.as_ref().map(|_| self.index + 1),
+            "gate":{"ready":if self.director.is_some() {self.ahead.is_some() || self.index>=MAX_INDEX} else {!self.live() || self.encounter["objective_complete"]==true},
+                "terminal":self.index==MAX_INDEX && self.director.is_none(),
                 "distance":sample.pos.filter(|_|!config.observe_only).map(|p|(self.place.reveal_x-p[0]).max(0.).round())},
             "events":self.watch.events,"route":self.watch.route,"recent":self.recent,
         });
@@ -954,11 +990,12 @@ impl Run {
         Ok(())
     }
 
-    fn reveal(
+    fn publish_ahead(
         &mut self,
         link: &mut dyn GameLink,
         shared: &Shared,
         sample: &Sample,
+        early: bool,
     ) -> Result<(), String> {
         let tick = sample.tick;
         let index = self.index + 1;
@@ -978,7 +1015,7 @@ impl Run {
         }
         // Reserve another checked continuation BEFORE opening this exit.
         let menu = self.director.as_ref().map(|d| d.menu).unwrap_or_default();
-        let spare = Prepared::spare(index + 1, menu)?;
+        let spare = Prepared::spare(index + 1, menu, self.director.is_some())?;
         let publish_next = |game: &mut dyn GameLink, next: &Prepared| {
             crate::director::expedition::publish::publish_destination(
                 game,
@@ -1035,9 +1072,78 @@ impl Run {
             };
             (backup, counts, backup_total)
         };
-        // hot/region.rs swaps both sets and publishes collision before it
-        // replies. The next frame may be delayed or cancelled, but that
-        // cannot undo this commit. No fallible calls before accounting.
+        self.ahead = Some(Ahead {
+            next,
+            counts,
+            total,
+            spare,
+            settled_commit: None,
+        });
+        if early {
+            let ahead = self.ahead.as_mut().unwrap();
+            let mut receipt = ahead.counts.clone();
+            {
+                let mut state = shared.lock().unwrap();
+                state.info["streamed"] = json!(index);
+                state.info["journey_counts"] = json!(total);
+                state.record(
+                    json!({"kind":"stream","index":index,"tick":tick,"player":sample.pos,
+                    "active":self.index,"counts":receipt,"design":ahead.next.plan.design}),
+                );
+            }
+            // Validate the original walk before any edits. The eventual
+            // squad size is still free to respond to the ongoing fight.
+            let mut binding = self
+                .native
+                .then(|| {
+                    native_intent(
+                        &ahead.next.place,
+                        &receipt,
+                        index,
+                        1,
+                        formation(&ahead.next.plan),
+                    )
+                })
+                .transpose()?;
+            if !driver::after_publish(link, self.epoch, &receipt, || {
+                shared.lock().unwrap().active()
+            })? || !open_portal(
+                link,
+                shared,
+                self.epoch,
+                index,
+                &self.place.webs,
+                &mut receipt,
+                binding.as_mut(),
+            )? {
+                return Ok(());
+            }
+            ahead.settled_commit = Some(receipt["commit"].as_u64().ok_or("missing stream commit")?);
+        }
+        Ok(())
+    }
+
+    fn reveal(
+        &mut self,
+        link: &mut dyn GameLink,
+        shared: &Shared,
+        sample: &Sample,
+    ) -> Result<(), String> {
+        let tick = sample.tick;
+        let index = self.index + 1;
+        if self.ahead.is_none() {
+            self.publish_ahead(link, shared, sample, false)?;
+        }
+        let Some(Ahead {
+            next,
+            counts,
+            total,
+            spare,
+            settled_commit,
+        }) = self.ahead.take()
+        else {
+            return Ok(());
+        };
         let retiring = self.live().then_some(self.index);
         let why = if self.index == 0 {
             "canyon_exit"
@@ -1061,40 +1167,60 @@ impl Run {
             });
         let died = std::mem::take(&mut self.died_since_reveal);
         if self.native {
-            self.pacing = self.pacing.choose(died, clean, sample.in_vehicle,
+            self.pacing = self.tempo.next(self.pacing, died, clean, sample.in_vehicle,
                 signals[2] >= 0.6 && why != "bypass_exit");
+            self.tempo = tempo::Tempo::default();
             plan.squad_size = defenders(plan.design.scale, self.pacing);
-            self.reward_room = place.side_room.is_some() && (self.pacing.support()
-                || (why == "canyon_exit" && !sample.in_vehicle));
+            self.reward_room = place.side_room.is_some()
+                && place.report["side_room"]["release_attempted"] != true
+                && place.report["side_room"]["open"] != true;
+            self.discovery =
+                clean || self.pacing.support() || (why == "canyon_exit" && !sample.in_vehicle);
         }
         let pacing = self.pacing;
         let layout = formation(&plan);
         self.revision += 1;
         self.index = index;
+        self.activated = tick;
+        let site = place.report["index"].as_u64().ok_or("missing site")? as u32;
+        let returning = index > MAX_INDEX;
         self.journey_counts = total;
         self.watch.interrupt();
         if let Some(director) = &mut self.director {
             // Only the acknowledged publication enters model history. This
             // includes the actual spare if the proposed upload was refused.
-            director.commit(&plan);
+            if returning {
+                director.begin_visit(&plan);
+            } else {
+                director.commit(&plan);
+            }
         }
         {
             let mut state = shared.lock().unwrap();
             state.record(
-                json!({"kind":"reveal","tick":tick,"index":index,"source":source,
+                json!({"kind":if returning {"revisit"} else {"reveal"},"tick":tick,"index":index,"site":site,"source":source,
                 "decision":decision,"revision":self.revision,"plan":plan,"why":why,
-                "pacing":pacing,"formation":self.native.then_some(layout),"signals":signals,"clean":clean,"died":died,"reward_room":self.reward_room,
+                "pacing":pacing,"formation":self.native.then_some(layout),"signals":signals,"clean":clean,"died":died,"reward_room":self.reward_room,"discovery":self.discovery,
                 "released":self.place.gate,"counts":counts,"journey_counts":total}),
             );
             state.info["pacing"] = json!(pacing);
-            state.info["previous_geometry"] = self.place.report.take();
+            state.info["response"] = json!(self.tempo.response);
+            state.info["previous_geometry"] = self.place.report.clone();
+            state.info["site"] = json!(site);
             state.info["geometry"] = place.report.clone();
             state.info["index"] = json!(index);
             state.info["revision"] = json!(self.revision);
             state.info["current"] = json!(plan);
+            state.info["streamed"] = Value::Null;
             state.info["committed_by"] = json!(source);
             state.info["committed_decision"] = json!(decision);
-            state.info["counts"] = counts.clone();
+            if settled_commit.is_none() {
+                state.info["counts"] = counts.clone();
+            } else if returning {
+                // A visit changes the binding, but adds no ground. Preserve
+                // the latest edit nonce, tick and live totals.
+                state.info["counts"]["walk"] = counts["walk"].clone();
+            }
             state.info["journey_counts"] = json!(total);
             if let Some(director) = &self.director {
                 state.info["history"] = json!(director.history);
@@ -1102,16 +1228,31 @@ impl Run {
         }
         let mut counts = counts;
         let webs = std::mem::take(&mut self.place.webs);
-        self.place = place;
-        self.current = Some(plan.clone());
+        let previous = std::mem::replace(&mut self.place, place);
+        if let Some(old) = self.current.replace(plan.clone())
+            && self.native
+            && self.director.is_some()
+        {
+            self.visited.push(returning::Site {
+                place: previous,
+                plan: old,
+                receipt: self.binding.take(),
+            });
+        }
+        self.binding = counts.clone();
         self.spare = spare;
         let mut native = self
             .native
-            .then(|| native_intent(&self.place, &counts, index, plan.squad_size, layout))
+            .then(|| native_intent(&self.place, &counts, site, plan.squad_size, layout))
             .transpose()?;
         // The previous encounter still belongs to this run, even on Stop
         // or a failed frame wait. Never send its cleanup to the new index.
-        let settled = driver::after_publish(link, self.epoch, &counts, || {
+        let settled = if let Some(commit) = settled_commit {
+            if let Some(owned) = native.as_mut() {
+                owned.commit = commit;
+            }
+            Ok(true)
+        } else { driver::after_publish(link, self.epoch, &counts, || {
             shared.lock().unwrap().active()
         })
         .and_then(|ready| {
@@ -1127,16 +1268,29 @@ impl Run {
                 &mut counts,
                 native.as_mut(),
             )
-        });
+        }) };
         self.retire(link, shared, retiring)?;
         if !settled? || !shared.lock().unwrap().active() {
             return Ok(());
         }
+        if let Some(owned) = native.as_mut() {
+            owned.index = index;
+            self.latest_commit = owned.commit;
+        }
         let opened = counts["at"]["map_ticks"]
             .as_u64()
             .ok_or("region receipt has no map tick")?;
-        self.watch.event(opened, "destination_open");
-        self.plant(shared);
+        self.watch.event(
+            opened.max(tick),
+            if returning {
+                "return_challenge"
+            } else {
+                "destination_open"
+            },
+        );
+        if !returning {
+            self.plant(shared);
+        }
         // Traversal still checks the walking path and plays the full objective.
         // Only the historical opposing-bot pilot needs arrival positions.
         let arrivals = if self.traversal {
@@ -1162,6 +1316,9 @@ impl Run {
             }
             request["native"] = json!({"commit":owned.commit,"generation":owned.generation,
                 "start":owned.landings[0],"deck":owned.landings[1],"formation":layout});
+            if returning {
+                request["native"]["site"] = json!(site);
+            }
             let checks = &self.place.report["checks"];
             if plan.sequence == super::gate::Sequence::Relay {
                 request["intel"] = json!(self.place.stores_point());
@@ -1373,8 +1530,9 @@ impl Run {
         let mut respawn = false;
         let mut checkpoint = [-4.5, 0., 1.];
         while shared.lock().unwrap().active() {
-            let Some(mut sample) = driver::next_live(link, self.epoch, tick)? else {
+            let Some((mut sample, vitality)) = driver::next_live(link, self.epoch, tick)? else {
                 self.watch.interrupt();
+                self.tempo.interrupt();
                 if let Some(director) = &mut self.director {
                     director.interrupt();
                 }
@@ -1396,10 +1554,13 @@ impl Run {
                 if self.index > 0 && sample.pos.is_some_and(|p| p[0] >= self.place.entry[0]) {
                     checkpoint = self.place.entry;
                 }
+                if self.awaiting_crew.is_none() {
+                    self.update(link, shared, tick)?;
+                }
+                self.adapt(shared, &sample, vitality);
                 if self.awaiting_crew.is_some() {
                     self.approach(link, shared, &sample)?;
                 } else {
-                    self.update(link, shared, tick)?;
                     if let Err(error) = self.explore(link, shared, &sample) {
                         // A refused optional cache cannot close the main exit.
                         shared.lock().unwrap().record(json!({
@@ -1412,8 +1573,35 @@ impl Run {
             self.accept(link, shared, tick);
             let at_exit = !sample.dead && sample.pos.is_some_and(|p| self.at_exit(p));
             let earned = !self.live() || self.encounter["objective_complete"] == true;
-            if !config.observe_only && at_exit && earned {
-                if self.index == MAX_INDEX {
+            let rolling = self.director.is_some();
+            if rolling
+                && self.index < MAX_INDEX
+                && self.ahead.is_none()
+                && self.awaiting_crew.is_none()
+                && !sample.dead
+                && !at_exit
+                && sample.pos.is_some_and(|p| {
+                    p[0] >= self.place.exit[0] - if sample.in_vehicle { 132. } else { 104. }
+                })
+            {
+                self.publish_ahead(link, shared, &sample, true)?;
+                // A fresh sample can still belong to this same encounter,
+                // even if the driver doubled back during publication.
+                continue;
+            }
+            let revisit = config
+                .neural_seed
+                .is_some_and(|seed| self.revisit(seed, &sample));
+            if !config.observe_only
+                && (revisit
+                    || at_exit
+                        && (if rolling {
+                            self.index < MAX_INDEX
+                        } else {
+                            earned
+                        }))
+            {
+                if !rolling && self.index == MAX_INDEX {
                     if self.native {
                         self.retire(link, shared, None)?;
                     }
@@ -1430,11 +1618,12 @@ impl Run {
                 }
                 // The reveal is already committed. A pause resumes the
                 // ordinary loop at the new index, without replaying it.
-                let Some(fresh) = driver::next_live(link, self.epoch, tick)? else {
+                let Some((fresh, vitality)) = driver::next_live(link, self.epoch, tick)? else {
                     continue;
                 };
                 sample = fresh;
                 tick = sample.tick;
+                self.adapt(shared, &sample, vitality);
                 self.approach(link, shared, &sample)?;
                 self.track(&sample, false);
                 respawn |= sample.dead;
@@ -1534,14 +1723,15 @@ mod tests {
         ] {
             let menu = MenuOptions::try_from(word).unwrap();
             for index in 1..=MAX_INDEX {
-                let spare = Prepared::spare(index, menu).unwrap().unwrap();
+                let spare = Prepared::spare(index, menu, true).unwrap().unwrap();
                 assert_eq!(spare.plan.sequence, sequence);
+                assert_eq!(spare.plan.design.environment, Some(place::Environment::Gorge));
                 assert!(spare.plan.design.section.is_none());
                 if index < MAX_INDEX {
                     assert_eq!(spare.plan.design.exit, exit);
                 }
             }
-            assert!(Prepared::spare(MAX_INDEX + 1, menu).unwrap().is_none());
+            assert!(Prepared::spare(MAX_INDEX + 1, menu, true).unwrap().is_none());
         }
     }
 

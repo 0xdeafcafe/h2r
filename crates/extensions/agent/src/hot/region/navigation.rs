@@ -197,6 +197,8 @@ fn bind(
     foundation(grids, q[0][0], q[4][2])?;
     let y = req.y as f32;
     let centre = |[x, _, z]: Point| [x, y, z];
+    let bed = q[0][0][2];
+    let landing_z = q[3][0][2];
     let deck_x = q[3][1][0] - 1.;
     let below = [deck_x, y, q[4][0][2]];
     let mut floors: Vec<_> = (0..5)
@@ -208,7 +210,7 @@ fn bind(
         .collect();
     for f in &mut floors[..2] {
         let at = [f.quad[0][0], y].map(|n| (n / 32.).floor() as i32);
-        f.faces.push((Source::Patch(at), [0., 0., 1., 4.]));
+        f.faces.push((Source::Patch(at), [0., 0., 1., bed]));
     }
     let prefix = format!("live.{}.", req.index);
     for (i, h) in hulls.iter().enumerate() {
@@ -247,9 +249,9 @@ fn bind(
             continue;
         };
         let (range, z) = if name.starts_with("crossing:") {
-            (0..2, 4.051)
+            (0..2, bed + 0.051)
         } else if name.starts_with("control_port:") {
-            (3..4, 7.518)
+            (3..4, landing_z + 0.018)
         } else {
             continue;
         };
@@ -270,10 +272,10 @@ fn bind(
         }
         Ok(point)
     };
-    let start = sample(0, [q[0][0][0] + 1., y, 4.])?;
-    sample(1, [q[1][0][0] + 1., y, 4.])?;
-    sample(2, [(q[2][0][0] + q[2][1][0]) * 0.5, y, 5.75])?;
-    let deck = sample(3, [deck_x, y, 7.5])?;
+    let start = sample(0, [q[0][0][0] + 1., y, bed])?;
+    sample(1, [q[1][0][0] + 1., y, bed])?;
+    sample(2, [(q[2][0][0] + q[2][1][0]) * 0.5, y, (bed + landing_z) * 0.5])?;
+    let deck = sample(3, [deck_x, y, landing_z])?;
     let below = sample(4, below)?;
     let [ramp, landing] = incursion::posts(&q);
     let crew = sample(2, ramp)?;
@@ -516,17 +518,58 @@ mod tests {
     }
 
     fn slab(x: f32, end: f32, z: f32, top: f32) -> Hull {
+        floor_slab(23., x, end, z, top)
+    }
+
+    fn floor_slab(y: f32, x: f32, end: f32, z: f32, top: f32) -> Hull {
         let slope = (top - z) / (end - x);
         let n = slope.hypot(1.);
         Hull {
             planes: vec![
                 [-1., 0., 0., -x],
                 [1., 0., 0., end],
-                [0., -1., 0., -22.],
-                [0., 1., 0., 24.],
+                [0., -1., 0., 1. - y],
+                [0., 1., 0., 1. + y],
                 [-slope / n, 0., 1. / n, (z - slope * x) / n],
                 [slope / n, 0., -1. / n, (-z + slope * x + 0.3) / n],
             ],
+        }
+    }
+
+    #[test]
+    fn every_profile_binds_its_own_patch_seam_ramp_and_both_storeys() {
+        let pf = Loaded::read(&loaded().0).unwrap().pf;
+        for index in 1..=4 {
+            for offset in incursion::OFFSETS {
+                let req = Request { index, y: offset };
+                let flight = incursion::flight(&pf, index, offset).unwrap();
+                let (turn, bed, rise) = incursion::profile(offset).unwrap();
+                let x = 224. + 256. * f32::from(index - 1) + turn;
+                let y = offset as f32;
+                let top = bed + rise;
+                let cells = (x as i32 / 32..=(x as i32 + 60) / 32)
+                    .map(|column| {
+                        let at = [column, offset.div_euclid(32)];
+                        Arc::new(Grid::new(at, (bed * 512.) as i32, vec![0; 65 * 65], [0; 64]).unwrap())
+                    })
+                    .collect::<Vec<_>>();
+                let ground = Terrain::new().with(&cells);
+                let hulls = [
+                    floor_slab(y, x + 6., x + 42., bed, top),
+                    floor_slab(y, x + 42., x + 64., top, top),
+                    floor_slab(y, x + 46., x + 64., bed + 0.03, bed + 0.03),
+                ];
+                let names = ["walk:0", "walk:1", "stores_floor:0"]
+                    .map(|part| format!("live.{index}.{part}"));
+                let names = names.each_ref().map(String::as_str);
+                let (walk, _) = bind(req, flight, &ground, &hulls, &names)
+                    .unwrap_or_else(|e| panic!("slot {index}, offset {offset}: {e}"));
+                assert_eq!(walk.start, [x + 1., y, bed]);
+                assert_eq!(walk.deck, [x + 54., y, top]);
+                assert_eq!(walk.defender, [x + 52., y, top]);
+                assert!((walk.below[2] - bed - 0.03).abs() < EPS);
+                assert!((walk.crew[2] - top + 0.4375).abs() < EPS);
+            }
         }
     }
 

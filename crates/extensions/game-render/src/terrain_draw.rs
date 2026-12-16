@@ -261,7 +261,7 @@ static BUILT: Mutex<Option<Meshes>> = Mutex::new(None);
 /// (`instance_draw::request`, `image_of`). With the group come what
 /// `built_light` lights its models by, in their order, and every patch's
 /// grid by id (drawn or not: each shades the others).
-pub fn frame(to_light: [f32; 3], running: Option<&str>, instances: &[agent::hot::instances::Instance]) -> (Option<InstanceGroup>, Vec<Item>, HashMap<String, Arc<Grid>>, u8) {
+pub fn frame(to_light: [f32; 3], running: Option<&str>, instances: &[agent::hot::instances::Instance]) -> (Option<InstanceGroup>, Vec<Item>, HashMap<String, Arc<Grid>>, crate::native_water_authored::inlets::Mask) {
     patches::consumers().set_drawn(true);
     let (mesh_rev, _state_rev, all) = patches::latest();
     if all.is_empty() {

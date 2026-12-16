@@ -3,6 +3,7 @@
 //! from the same object list for both position and observation time.
 
 use crate::director::obs::GameLink;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -16,6 +17,12 @@ pub(in crate::director) struct Sample {
     pub pos: Option<[f32; 3]>,
     pub in_vehicle: bool,
     pub dead: bool,
+}
+
+#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+pub(in crate::director) struct Vitality {
+    pub body: f32,
+    pub shield: f32,
 }
 
 pub(in crate::director) fn epoch(link: &mut dyn GameLink) -> Result<u64, String> {
@@ -162,7 +169,7 @@ fn rows(reply: &Value) -> Result<&[Value], String> {
         .ok_or_else(|| "sim.objects returned no list".into())
 }
 
-fn observe(player: &Value, objects: &Value) -> Result<Sample, String> {
+fn observe(player: &Value, objects: &Value) -> Result<(Sample, Option<Vitality>), String> {
     let rows = rows(objects)?;
     let mut sample = Sample {
         tick: objects["at"]["map_ticks"]
@@ -180,17 +187,17 @@ fn observe(player: &Value, objects: &Value) -> Result<Sample, String> {
         // The game's player record remains present between lives with its
         // unit cleared. An absent row in the later list alone proves nothing.
         sample.dead = player["unit"].is_null();
-        return Ok(sample);
+        return Ok((sample, None));
     };
     let Some(body) = rows
         .iter()
         .find(|o| o["kind"] == "bipd" && handle(&o["id"]) == Some(id))
     else {
-        return Ok(sample);
+        return Ok((sample, None));
     };
     if body["vitality"]["depleted"] == true {
         sample.dead = true;
-        return Ok(sample);
+        return Ok((sample, None));
     }
     // Prefer the later attachment state, including an explicit dismount.
     let parent = body.get("parent").unwrap_or(&player["vehicle"]);
@@ -205,7 +212,12 @@ fn observe(player: &Value, objects: &Value) -> Result<Sample, String> {
     } else {
         sample.pos = position(body);
     }
-    Ok(sample)
+    // Keep the biped's vitality even when the chassis supplies position.
+    // A missing reading is no evidence for either distress or success.
+    let vitality = Vitality::deserialize(&body["vitality"])
+        .ok()
+        .filter(|v| v.body.is_finite() && v.body > 0. && v.shield.is_finite() && v.shield >= 0.);
+    Ok((sample, vitality))
 }
 
 /// A wait deadline is not a new game sample. Return control to the run
@@ -214,8 +226,8 @@ pub(in crate::director) fn next_live(
     link: &mut dyn GameLink,
     expected: u64,
     tick: u64,
-) -> Result<Option<Sample>, String> {
-    match sample(link, expected, Some(tick)) {
+) -> Result<Option<(Sample, Option<Vitality>)>, String> {
+    match reading(link, expected, Some(tick)) {
         Err(error) if error == WAIT_TIMEOUT => {
             check_identity(link, expected)?;
             Ok(None)
@@ -229,6 +241,14 @@ pub(in crate::director) fn sample(
     expected: u64,
     after: Option<u64>,
 ) -> Result<Sample, String> {
+    reading(link, expected, after).map(|(sample, _)| sample)
+}
+
+fn reading(
+    link: &mut dyn GameLink,
+    expected: u64,
+    after: Option<u64>,
+) -> Result<(Sample, Option<Vitality>), String> {
     if let Some(tick) = after {
         link.call(
             "session.when",
@@ -241,11 +261,11 @@ pub(in crate::director) fn sample(
     let objects = link.call("sim.objects", json!({"kinds": ["bipd", "vehi"]}))?;
     // Detect a reload during the wait or between the two snapshots.
     check(link, expected)?;
-    let sample = observe(&player, &objects)?;
+    let (sample, vitality) = observe(&player, &objects)?;
     if after.is_some_and(|previous| sample.tick <= previous) {
         return Err("Incursion map ticks did not advance".into());
     }
-    Ok(sample)
+    Ok((sample, vitality))
 }
 
 pub(in crate::director) fn start(link: &mut dyn GameLink, expected: u64) -> Result<(), String> {
@@ -411,7 +431,10 @@ mod tests {
         let mut link = Link::default();
         start(&mut link, 1).unwrap();
         link.objects[0]["parent"] = json!("0xe0020002");
-        let seat = sample(&mut link, 1, Some(100)).unwrap();
+        link.objects[0]["vitality"] = json!({"depleted":false,"body":0.8,"shield":0.1});
+        link.objects[1]["vitality"]["shield"] = json!(1.);
+        let (seat, vitality) = next_live(&mut link, 1, 100).unwrap().unwrap();
+        assert_eq!(vitality.unwrap().shield, 0.1);
         assert_eq!(seat.tick, 108);
         assert!(seat.in_vehicle);
         assert_eq!(seat.pos, Some(PAD));
@@ -523,7 +546,9 @@ mod tests {
         assert!(next_live(&mut link, 1, 100).unwrap().is_none());
         assert!(next_live(&mut link, 2, 100).is_err());
         link.map["at"]["paused"] = json!(false);
-        assert_eq!(next_live(&mut link, 1, 100).unwrap().unwrap().tick, 108);
+        let (sample, vitality) = next_live(&mut link, 1, 100).unwrap().unwrap();
+        assert_eq!(sample.tick, 108);
+        assert!(vitality.is_none());
         link.map["name"] = json!("levels/nonincursion.map");
         assert!(epoch(&mut link).is_err());
     }

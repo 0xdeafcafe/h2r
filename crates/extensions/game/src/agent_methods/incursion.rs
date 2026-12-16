@@ -1,4 +1,4 @@
-//! The private Incursion host owns capture, rewards and the exit. Studio
+//! The private Incursion host owns capture and rewards. Studio
 //! proposes named goals, never progress. Traversal runs the same objective
 //! without the historical opposing-bot pilot. Native play uses the open kit.
 
@@ -136,6 +136,38 @@ fn distance2(a: Point, b: Point) -> f32 {
 }
 
 impl Plan {
+    // The rolling environments leave the road open to players who pass by.
+    fn optional_challenge(&self) -> bool {
+        self.native.is_some() && [48., 56., 62.].contains(&self.deck[1].abs())
+    }
+
+    // A region can host several visits without a new terrain commit.
+    // A delayed Start or Stop must still name this precise encounter.
+    fn matches_receipt(&self, epoch: u64, index: u32, commit: Option<u64>) -> bool {
+        self.epoch == epoch && self.index == index && self.native.map(|n| n.commit) == commit
+    }
+
+    fn can_return_after(
+        &self,
+        previous: &Plan,
+        stop_requested: bool,
+        retirement: &native::Retirement,
+    ) -> bool {
+        let (Some(next), Some(last)) = (self.native, previous.native) else {
+            return false;
+        };
+        stop_requested
+            && matches!(retirement, native::Retirement::Confirmed)
+            && self.epoch == previous.epoch
+            && previous.index >= 4
+            && previous.index.checked_add(1) == Some(self.index)
+            && self.optional_challenge()
+            && matches!(
+                (next.site_for(self.index), last.site_for(previous.index)),
+                (Ok(a), Ok(b)) if a != b
+            )
+    }
+
     // Studio can continue the checked ramp through the control to a nearby
     // dispatch window. Only the patrol goes there. Capture stays at deck.
     fn patrol_post(&self) -> (Point, f32) {
@@ -162,15 +194,14 @@ impl Plan {
     }
 
     fn check(&self) -> Result<(), RpcError> {
+        if self.index > 4 && !self.optional_challenge() {
+            return Err(invalid("returns require a native environment challenge"));
+        }
         if self.reward_room && self.native.is_none() {
             return Err(invalid("a reward room requires native crews"));
         }
-        if let Some(at) = self.intel {
-            let [x, y, _] = self.deck;
-            let stores = [x + 6., y + 3.5 * y.signum(), self.yard[2] + 0.03];
-            if self.native.is_none() || self.sequence != Sequence::Relay || !matches!(distance2(at, stores), d if d <= 0.0001) {
-                return Err(invalid("intel must be at the native relay stores"));
-            }
+        if self.intel.is_some() && (self.native.is_none() || self.sequence != Sequence::Relay) {
+            return Err(invalid("intel must be at the native relay stores"));
         }
         if !(-1..=1).contains(&self.flyover) || (self.flyover != 0 && self.native.is_none()) {
             return Err(invalid("flyover needs native crews and direction -1, 0 or 1"));
@@ -625,6 +656,8 @@ struct Encounter {
     native: Option<native::Native>,
     team: i8,
     stopped: bool,
+    // An automatic stop after an error is not an acknowledged handoff.
+    stop_requested: bool,
     error: Option<String>,
 }
 
@@ -650,12 +683,18 @@ impl Encounter {
             plan,
             team,
             stopped: false,
+            stop_requested: false,
             error: None,
         }
     }
 
     fn complete(&self) -> bool {
         self.objective.complete()
+    }
+
+    fn matches_receipt(&self, epoch: u64, index: u32, commit: Option<u64>) -> bool {
+        self.plan.matches_receipt(epoch, index, commit)
+            && self.native.as_ref().map(native::Native::commit) == commit
     }
 
     fn stop(&mut self) {
@@ -710,7 +749,6 @@ impl Encounter {
             None => self.objective.advance(&self.plan, player, award),
         }?;
         let complete = self.complete();
-        let final_win = complete && self.plan.index == 4 && self.native.is_some();
         if let Some(alive) = &defenders {
             self.advise(tick, native_started, alive.is_empty(), carrying, secured.is_some());
         }
@@ -727,8 +765,19 @@ impl Encounter {
                     self.plan.squad_size, n.marine_alive());
                 #[cfg(feature = "rules")]
                 crate::rules::feature::bank_merit(body.player as u8, delta);
-                let title = if final_win { "Incursion complete" } else { "Site secured" };
-                hud_kit::notify(0, &format!("{title} +{delta}  Total {} Merit", self.merit.total));
+                let title = if self.plan.optional_challenge() {
+                    "Challenge complete"
+                } else if self.plan.index == 4 {
+                    "Incursion complete"
+                } else {
+                    "Site secured"
+                };
+                hud_kit::notify(
+                    0,
+                    &format!("{title} +{delta}  Total {} Merit", self.merit.total),
+                );
+            } else if self.plan.optional_challenge() {
+                hud_kit::notify(0, "Intel recovered. Deliver it for Merit.");
             } else if defenders.as_ref().is_some_and(|alive| !alive.is_empty()) {
                 hud_kit::notify(0, "Intel recovered. Clear the defenders to deliver.");
             } else {
@@ -793,6 +842,11 @@ impl Encounter {
         } else {
             "active"
         };
+        let reward = if self.plan.optional_challenge() {
+            "overshield"
+        } else {
+            "exit"
+        };
         let mut status = json!({
             "epoch":self.plan.epoch, "index":self.plan.index, "phase":phase,
             "mode":if self.plan.traversal { "traversal" } else { "opposing_bot_pilot" },
@@ -800,7 +854,7 @@ impl Encounter {
             "target":self.plan.target, "pending_target":pilot.and_then(|p| p.pending.as_ref()).map(|r| r.target),
             "objective":self.objective.current, "sequence":self.plan.sequence, "secured":self.objective.secured,
             "objective_complete":self.complete(), "progress":self.objective.held as f32/HOLD as f32,
-            "reward":self.complete().then_some("exit"), "overshield_awarded":self.complete(),
+            "reward":self.complete().then_some(reward), "overshield_awarded":self.complete(),
             "alive":alive, "enemies":defenders.iter().map(Defender::view).collect::<Vec<_>>()
         });
         if let Some(n) = &self.native {
@@ -894,6 +948,17 @@ fn apply(
             if editor_bots::requested().is_none() && plan.native.is_none() {
                 return Err(unavailable("local Incursion requires native squads"));
             }
+            if index > 4
+                && !current.as_ref().is_some_and(|e| {
+                    e.native.as_ref().is_some_and(|n| {
+                        plan.can_return_after(&e.plan, e.stop_requested, &n.retirement)
+                    })
+                })
+            {
+                return Err(invalid(
+                    "return requires the next encounter after stopping and retiring a different site",
+                ));
+            }
             if let Some(e) = current.as_ref().filter(|e| e.plan.epoch == epoch)
                 && (index <= e.plan.index
                     || (!e.complete() && !e.stopped)
@@ -912,7 +977,9 @@ fn apply(
             if let Some(e) = current.as_mut() {
                 e.stop()
             }
-            let cue = if native.is_some() {
+            let cue = if plan.optional_challenge() {
+                "Optional challenge. Keep moving or earn Merit here."
+            } else if native.is_some() {
                 "Incursion. Securing the crossing."
             } else if plan.traversal {
                 "Incursion traversal. No patrols."
@@ -926,9 +993,14 @@ fn apply(
             let mut next = Encounter::new(plan, tick, team);
             if native.is_some()
                 && let Some(prev) = current.as_ref()
-                && prev.plan.epoch == epoch && prev.native.is_some()
+                && prev.plan.epoch == epoch
+                && prev.native.is_some()
             {
-                next.merit = prev.merit;
+                next.merit = if index > 4 {
+                    prev.merit.revisit()
+                } else {
+                    prev.merit
+                };
             }
             next.native = native;
             *current = Some(next);
@@ -941,13 +1013,14 @@ fn apply(
             if let Request::Redirect { target, .. } = req {
                 ctx.read_guest(|m| e.redirect(m, target, tick))??;
             } else if let Request::Stop { commit, .. } = req {
-                if commit != e.native.as_ref().map(native::Native::commit) {
+                if !e.matches_receipt(epoch, index, commit) {
                     return Err(invalid("wrong Incursion encounter commit"));
                 }
                 if let Some(n) = &mut e.native {
                     ctx.read_guest(|m| n.retry_cleanup(m))?
                         .map_err(unavailable)?;
                 }
+                e.stop_requested = true;
                 e.stop()
             }
         }
@@ -984,7 +1057,11 @@ pub(super) fn install(agent: &Agent, calls: Shared) {
     agent.add_game_method(METHOD, Access::Act, move |params, ctx| {
         let req = serde_json::from_value(params).map_err(|e| invalid(format!("{METHOD}: {e}")))?;
         let stop = matches!(&req, Request::Stop { .. });
-        let changing = stop || matches!(&req, Request::Start(_));
+        let changing = match &req {
+            Request::Start(p) => Some(p.index),
+            Request::Stop { index, .. } => Some(*index),
+            _ => None,
+        };
         let reply = apply(
             &mut request.lock().unwrap_or_else(|e| e.into_inner()),
             req,
@@ -993,7 +1070,9 @@ pub(super) fn install(agent: &Agent, calls: Shared) {
         )?;
         // Native starts and stops acknowledge a checked actor roster, including
         // removal. The ticker owns the job even if the caller disconnects.
-        if changing && let Some(commit) = reply["native"]["commit"].as_u64() {
+        if let Some(index) = changing
+            && let Some(commit) = reply["native"]["commit"].as_u64()
+        {
             let state = request.clone();
             let epoch = ctx.edit_epoch();
             ctx.defer(
@@ -1002,7 +1081,7 @@ pub(super) fn install(agent: &Agent, calls: Shared) {
                     let current = state.lock().unwrap_or_else(|e| e.into_inner());
                     let Some(e) = current.as_ref().filter(|e| {
                         ctx.edit_epoch() == epoch
-                            && e.native.as_ref().is_some_and(|n| n.commit() == commit)
+                            && e.matches_receipt(epoch, index, Some(commit))
                     }) else {
                         return Some(Err(unavailable("native encounter superseded")));
                     };

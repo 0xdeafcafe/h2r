@@ -24,5 +24,5 @@ option objectives: Objective = Objective.Director "Objectives" "Clear the deck, 
 option exits: Exit = Exit.Director "Exits" "Travel through tunnels or open passes. Director chooses at each crossing."
 
 on round_start {
-    message(all, "Incursion. Secure each site and bring your Marine home.")
+    message(all, "Incursion. Explore freely. Take on challenges for Merit.")
 }

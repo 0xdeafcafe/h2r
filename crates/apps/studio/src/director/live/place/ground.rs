@@ -9,6 +9,7 @@ use crate::director::{
 };
 use forge_shapes::noise::{fbm, value};
 
+mod environment;
 mod fork;
 mod opening;
 pub(super) use fork::CROSSING;
@@ -558,6 +559,13 @@ impl Layout {
         let surface = [z, road, exposed, gravel, ochre];
         if let (Some(opening), Some(shape)) = (self.opening(), self.design.shape) {
             return opening::surface(opening, shape, [u, y], [a, b], [stone, crag, peak], surface);
+        }
+        if self.index != 0
+            && let (Some(kind), Some(shape)) = (self.design.environment, self.design.shape)
+        {
+            return environment::surface(
+                kind, shape, [u, y * self.side()], [stone, crag, peak], surface,
+            );
         }
         surface
     }
