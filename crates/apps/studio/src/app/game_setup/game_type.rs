@@ -308,6 +308,8 @@ impl App {
             .map(|lens| {
                 json!({
                     "lens": lens.word(),
+                    // The page offers Map setup only to a game type that has one.
+                    "offered": lens != Lens::MapSetup || info.map_mode.is_some(),
                     "dirty": self.game_type_dirty(lens),
                     "save_refused": self.game_type_save_refusal(lens),
                 })

@@ -193,9 +193,9 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::GAME_TYPE_STATUS,
-        "The game type page: the game type of the script open in the rules editor (`key` a starter label or a script item's asset id), its retail type and map mode, the lens in front, each lens's unsaved state and why its Save would be refused, its presets (name and how many values each sets), and a replacement waiting on Save, Discard or Cancel",
+        "The game type page: the game type of the script open in the rules editor (`key` a starter label or a script item's asset id), its retail type and map mode, the lens in front, each lens's unsaved state, why its Save would be refused and whether the page offers it (`offered`: Map setup only for Firefight and Siege), its presets (name and how many values each sets), and a replacement waiting on Save, Discard or Cancel",
         "{}",
-        r#"{"key":"string|null","title":"string","retail_type":"string|null","map_mode":"string|null","lens":"string","lenses":"[{lens,dirty,save_refused}]","presets":"[{name,values}]","pending_replace":"string|null"}"#,
+        r#"{"key":"string|null","title":"string","retail_type":"string|null","map_mode":"string|null","lens":"string","lenses":"[{lens,offered,dirty,save_refused}]","presets":"[{name,values}]","pending_replace":"string|null"}"#,
         "null",
     ),
     (
@@ -221,14 +221,14 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::GAME_TYPE_PRESET_OPEN,
-        "Show preset `name` in the Presets lens, the page brought to that lens. Answers its form: name, about, values, the record's settings by page (each with its `id`, title, value, text, the text being typed and the `choices` the game offers), the script's options (index, name, label, value, text, default), the `issues` the game would reject, and `refused` when its values make no game variant",
+        "Show preset `name` in the Presets lens, the page brought to that lens. Answers its form: name, about, values, the record's settings by page (each with its `id`, title, value, text, whether the preset `set`s it, the game type's own value as `default`, the text being typed and the `choices` the game offers), the script's options (index, name, label, value, text, default, set), the `issues` the game would reject, and `refused` when its values make no game variant",
         r#"{"name":"string"}"#,
-        r#"{"name":"string","about":"string|null","values":"integer","refused":"string|null","issues":"[string]","pages":"[{title,settings:[{id,title,value,text,typed,choices}]}]","options":"[{index,name,label,value,text,default}]"}"#,
+        r#"{"name":"string","about":"string|null","values":"integer","refused":"string|null","issues":"[string]","pages":"[{title,settings:[{id,title,value,text,set,default,typed,choices}]}]","options":"[{index,name,label,value,text,default,set}]"}"#,
         r#"{"name":"Pro"}"#,
     ),
     (
         m::GAME_TYPE_PRESET_SET,
-        "Edit the shown preset (`name` shows it first): `settings` {setting: value} where a setting is its id, the name a script writes (score_limit) or its title (any case) and a value a number, true or false, or the label of one of its choices; `options` {option: value} by the script option's name; `about` its line (empty takes it out). Each change is written into the script's text as one step of the lens's history. Every change or none. Answers game_type.preset.open",
+        "Edit the shown preset (`name` shows it first): `settings` {setting: value} where a setting is its id, the name a script writes (score_limit) or its title (any case) and a value a number, true or false, or the label of one of its choices, or null for the game type's own value (the line comes out of the preset); `options` {option: value} by the script option's name; `about` its line (empty takes it out). Each change is written into the script's text as one step of the lens's history. Every change or none. Answers game_type.preset.open",
         r#"{"name?":"string","settings?":"object of setting id, script name or title to value","options?":"object of option name to value","about?":"string"}"#,
         r#"{"name":"string","values":"integer","pages":"array","options":"array"}"#,
         r#"{"name":"Pro","settings":{"score_limit":30}}"#,
@@ -903,6 +903,10 @@ fn setting_of(app: &mut App, key: &str) -> Result<variants::record::SettingId, a
 
 /// A value for setting `id`: a number, true or false, or a choice's label.
 fn setting_value(app: &mut App, id: variants::record::SettingId, v: &Value) -> Result<i32, agent_proto::RpcError> {
+    // null: the game type's own value, which takes the line out of the preset.
+    if v.is_null() {
+        return app.preset_defaults().and_then(|d| d.get(id)).ok_or_else(|| refused("the game type has no value of its own for that setting"));
+    }
     if let Some(b) = v.as_bool() {
         return Ok(i32::from(b));
     }
