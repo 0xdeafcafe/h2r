@@ -1026,7 +1026,7 @@ fn two_sources_of_one_name_are_two_pages() {
 }
 
 /// The frame's description: the front page, the body it draws and the
-/// strip, World pinned first.
+/// strip, Home and World pinned in that order.
 #[test]
 fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
     use super::level_tab::LevelTab;
@@ -1041,7 +1041,7 @@ fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
     assert_eq!(app.page_body(Page::Doc(kit)), Body::Dock);
     assert_eq!(
         app.strip_pages(),
-        [Page::World, Page::Scripts, Page::Cinematics, Page::Link(crate::app::shell::LinkPage::Home), Page::Doc(kit)]
+        [Page::Link(LinkPage::Home), Page::World, Page::Scripts, Page::Cinematics, Page::Doc(kit)]
     );
 
     app.dispatch(Action::NewHopper);
@@ -1058,7 +1058,8 @@ fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
     assert_eq!(app.page_body(Page::Link(crate::app::shell::LinkPage::Home)), Body::Page(crate::app::shell::LinkPage::Home));
     let view = app.frame_view();
     assert_eq!(view["front"], "home");
-    assert_eq!(view["strip"][0], json!({"key": "world", "title": "World", "pinned": true, "front": false}));
+    assert_eq!(view["strip"][0], json!({"key": "home", "title": "Home", "pinned": true, "front": true}));
+    assert_eq!(view["strip"][1], json!({"key": "world", "title": "World", "pinned": true, "front": false}));
 }
 
 /// A drawn body that is not the front page's is kept once while it lasts
@@ -1075,7 +1076,8 @@ fn a_body_that_disagrees_with_the_front_page_is_kept_once() {
     let view = app.frame_view();
     assert_eq!(view["front"], "world");
     assert_eq!((view["body"].clone(), view["agrees"].clone()), (json!("dock"), json!(true)));
-    assert_eq!(view["strip"][0]["front"], true);
+    assert_eq!(view["strip"][0]["front"], false);
+    assert_eq!(view["strip"][1]["front"], true);
 
     // A full-width bench (the VR page) drawn while World is in front.
     app.frame.body_drawn = Some("bench");
@@ -1120,7 +1122,7 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
     assert_eq!(app.page_body(app.front_page()), Body::Bench);
     let (keys, lit) = strip(&app);
     let map = app.loaded_map().unwrap().to_owned();
-    assert_eq!(keys, ["world".to_owned(), format!("scripts:{map}"), format!("cinematics:{map}"), "tags".into(), "vr".into()]);
+    assert_eq!(keys, ["home".to_owned(), "world".into(), format!("scripts:{map}"), format!("cinematics:{map}"), "vr".into()]);
     assert_eq!(lit, ["vr"], "one tab lit, the page the body draws");
     assert_eq!(app.frame_view()["body"], "bench");
 
@@ -1244,10 +1246,10 @@ fn a_closed_menu_page_gives_the_front_back() {
         assert_eq!(bare.front_page(), Page::Link(link));
         assert_eq!(bare.page_body(Page::Link(link)), Body::Page(link));
         bare.close_link_page(link);
-        assert_eq!(bare.front_page(), Page::Link(crate::app::shell::LinkPage::Home), "{link:?} was the last tab: Get Started");
+        assert_eq!(bare.front_page(), Page::Link(crate::app::shell::LinkPage::Home), "{link:?} was the last tab: Home");
     }
     // Two pages open: closing the front one brings the other forward;
-    // closing that one too lands on Get Started.
+    // closing that one too lands on Home.
     bare.open_page(LinkPage::Devices.key()).unwrap();
     bare.open_page(LinkPage::Imports.key()).unwrap();
     bare.close_link_page(LinkPage::Imports);
@@ -1265,7 +1267,7 @@ fn a_closed_menu_page_gives_the_front_back() {
     assert!(bare.open_page("world").is_err(), "World needs a level");
 }
 
-/// Get Started is in front while its link is. Go > Get Started shows it; a
+/// Home is in front while its link is. Go > Home shows it; a
 /// jump from it to the editor leaves it in the strip behind the front tab's
 /// page, and the description says so.
 #[test]
@@ -1274,9 +1276,9 @@ fn home_is_in_front_only_while_home_is_shown() {
     let mut app = level_app(&t.0);
     app.dispatch(Action::ShowHome);
     assert_eq!((app.front_page(), app.page_body(Page::Link(crate::app::shell::LinkPage::Home))), (Page::Link(crate::app::shell::LinkPage::Home), Body::Page(crate::app::shell::LinkPage::Home)));
-    assert_eq!(strip(&app).1, ["home"], "Get Started is the tab lit");
+    assert_eq!(strip(&app).1, ["home"], "Home is the tab lit");
 
-    // Return to editor: Get Started stays in the strip, behind World.
+    // Return to editor: Home stays in the strip, behind World.
     app.leave_home();
     assert!(!app.home_front());
     assert!(strip(&app).0.contains(&"home".to_owned()));
@@ -1382,7 +1384,7 @@ fn routes_that_edit_the_level_bring_world_forward() {
     let mut bare = App::new();
     bare.set_data_root(t.0.join("bare"));
     bare.go(Dest::Level).unwrap();
-    // With no level, World is the tag library: the sidebar shows, the front stays Get Started.
+    // With no level, World is the tag library: the sidebar shows, the front stays Home.
     assert_eq!(bare.front_page(), Page::Link(crate::app::shell::LinkPage::Home));
     assert!(bare.frame.library.showing());
 }
@@ -1402,6 +1404,34 @@ fn scripts_and_cinematics_are_keyed_by_the_open_level() {
         assert!(app.open_page(&format!("{word}:elsewhere")).is_err(), "{word} of a level not open");
         assert_eq!(app.front_page(), page);
     }
+}
+
+/// The close commands cannot remove Home or let a background close
+/// take the keyboard away from it. File > Close scenario closes the map.
+#[test]
+fn home_survives_close_page_close_others_and_close_scenario() {
+    use super::shell::CloseBatch;
+    let t = Temp::new("home-pinned");
+    let mut app = level_app(&t.0);
+    let kit = Doc::Tag(kit_id());
+    app.dispatch(Action::OpenDoc(kit));
+    app.dispatch(Action::ShowHome);
+    let before = app.strip_pages();
+    assert_eq!(before.first(), Some(&Page::Link(LinkPage::Home)));
+    assert!(app.close_front_page().unwrap_err().contains("pinned"));
+    app.dispatch(Action::ClosePage);
+    app.close_link_page(LinkPage::Home);
+    assert!(app.home_front());
+    assert_eq!(app.strip_pages(), before);
+
+    app.dispatch(Action::CloseBatch(Some(Doc::Map), CloseBatch::Others));
+    assert!(!app.strip_pages().contains(&Page::Doc(kit)));
+    assert!(app.home_front());
+    assert_eq!(strip(&app).0[0], "home");
+    app.open_page("world").unwrap();
+    app.dispatch(Action::CloseDoc(Doc::Map));
+    assert_eq!(app.strip_pages(), [Page::Link(LinkPage::Home)]);
+    assert!(app.home_front());
 }
 
 /// The keyboard's way through the strip: the next and the previous page,

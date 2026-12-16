@@ -893,7 +893,7 @@ fn shell_panel_opens_each_footer_drawer_without_changing_scope() {
         let scope = app.scope();
         for d in Drawer::ALL {
             call(&mut api, app, m::SHELL_PANEL, json!({"panel": d.id()}));
-            assert!(app.home_front(), "{d:?} stays under Get Started");
+            assert!(app.home_front(), "{d:?} stays under Home");
             assert_eq!(app.frame.drawer, Some(d));
             assert_eq!(app.scope(), scope);
         }
@@ -990,8 +990,8 @@ fn shell_tabs_only_reads_and_open_page_opens_by_id() {
     assert_eq!(mixed.code, code::INVALID_PARAMS);
 }
 
-/// `shell.tabs` answers the frame's description under `frame` (World
-/// pinned first in the strip) and each tab's stable `key`; World never
+/// `shell.tabs` reports Home and World pinned in that order and
+/// each tab's stable `key`. World never
 /// closes, the scenario closes as `map`.
 #[test]
 fn shell_tabs_describes_the_frame_and_world_never_closes() {
@@ -1001,7 +1001,8 @@ fn shell_tabs_describes_the_frame_and_world_never_closes() {
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "map"}));
     let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
     let frame = &tabs["frame"];
-    assert_eq!(frame["strip"][0], json!({"key": "world", "title": "World", "pinned": true, "front": true}), "{tabs}");
+    assert_eq!(frame["strip"][0], json!({"key": "home", "title": "Home", "pinned": true, "front": false}), "{tabs}");
+    assert_eq!(frame["strip"][1], json!({"key": "world", "title": "World", "pinned": true, "front": true}), "{tabs}");
     assert_eq!((frame["front"].clone(), frame["body"].clone()), (json!("world"), json!("dock")));
     assert!(frame["drawn"].is_null() && frame["agrees"].is_null());
     assert_eq!(frame["mismatches"]["count"], 0);
@@ -1028,10 +1029,10 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     let mut api = Api::new();
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     let links = [
-        "home", "games", "session", "rendering", "objects", "devices", "imports", "pose", "extract", "vr", "strings", "fonts", "films",
+        "games", "session", "rendering", "objects", "devices", "imports", "pose", "extract", "vr", "strings", "fonts", "films",
     ];
     let documents = ["ui", "hud", "playlists", "rules", "skulls", "campaigns", "game-content"];
-    for page in links.into_iter().chain(documents) {
+    for page in ["home"].into_iter().chain(links).chain(documents) {
         for _ in 0..2 {
             let opened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": page}));
             assert_eq!(opened["page"], page, "{opened}");
@@ -1117,13 +1118,10 @@ fn shell_command_runs_a_match_and_sends_anything_else_to_the_agent() {
     assert!(!rows["entries"].as_array().unwrap().iter().any(|r| r["id"] == "method:shell.command"));
 }
 
-/// Get Started is a page of the strip like Devices: it is there from the
-/// start, `shell.open {page: "home"}` brings it forward over an open level,
-/// `shell.close` takes it off the strip while another page is open and
-/// refuses while it is alone, and `home` is true while it is in front.
+/// Home stays first and pinned whether it is in front, behind a level or alone.
 #[test]
-fn get_started_is_a_page_of_the_strip() {
-    let t = Temp::new("get-started-tab");
+fn home_is_pinned_first_and_refuses_every_shell_close() {
+    let t = Temp::new("home-tab");
     let mut app = app(&t);
     let mut api = Api::new();
     let strip = |v: &Value| -> Vec<String> {
@@ -1132,21 +1130,27 @@ fn get_started_is_a_page_of_the_strip() {
 
     let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
     assert_eq!((tabs["frame"]["front"].clone(), tabs["home"].clone()), (json!("world"), json!(false)));
-    assert!(strip(&tabs).contains(&"home".to_owned()), "{:?}", strip(&tabs));
+    assert_eq!(strip(&tabs)[0], "home");
+    let refused = api.call(&mut app, m::SHELL_CLOSE, json!({"page": "home"})).unwrap_err();
+    assert_eq!(refused.code, code::REFUSED);
+    assert!(refused.message.contains("Home is pinned"));
+    assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null), tabs);
 
     let opened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "home"}));
     assert_eq!((opened["page"].clone(), opened["home"].clone(), opened["front"].clone()), (json!("home"), json!(true), Value::Null));
-    assert!(app.session.is_open(), "Get Started leaves the level open");
+    assert!(app.session.is_open(), "Home leaves the level open");
     let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
     assert_eq!((tabs["front"].clone(), tabs["home"].clone()), (Value::Null, json!(true)));
-    let entry = tabs["frame"]["strip"].as_array().unwrap().iter().find(|p| p["key"] == "home").unwrap();
-    assert_eq!((entry["title"].clone(), entry["front"].clone()), (json!("Get Started"), json!(true)));
-
-    let closed = call(&mut api, &mut app, m::SHELL_CLOSE, json!({"page": "home"}));
-    assert_eq!((closed["closed"].clone(), closed["page"].clone()), (json!(true), json!("world")));
+    assert_eq!(tabs["frame"]["strip"][0], json!({"key":"home","title":"Home","front":true,"pinned":true}));
+    for arg in [json!({"page":"home"}), json!({"tab":"home"}), json!({"doc":"home","discard":true})] {
+        let refused = api.call(&mut app, m::SHELL_CLOSE, arg).unwrap_err();
+        assert_eq!(refused.code, code::REFUSED);
+        assert!(refused.message.contains("Home is pinned"), "{}", refused.message);
+        assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null), tabs);
+    }
     let reopened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "home"}));
     assert_eq!(reopened["page"], "home");
-    assert!(strip(&reopened).contains(&"home".to_owned()));
+    assert_eq!(strip(&reopened), strip(&tabs));
 
     // Alone: refused, with why.
     let mut blank = App::new();
@@ -1154,7 +1158,7 @@ fn get_started_is_a_page_of_the_strip() {
     assert_eq!((strip(&tabs), tabs["home"].clone()), (vec!["home".to_owned()], json!(true)));
     let refused = api.call(&mut blank, m::SHELL_CLOSE, json!({"page": "home"})).unwrap_err();
     assert_eq!(refused.code, code::REFUSED);
-    assert!(refused.message.contains("only page"), "{}", refused.message);
+    assert!(refused.message.contains("Home is pinned"), "{}", refused.message);
 }
 
 /// `shell.open {page: "tags"}` and `shell.panel` name the tag library

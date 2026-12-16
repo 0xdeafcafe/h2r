@@ -1,5 +1,5 @@
-//! The scenario name, workspace tabs (World, Scripts, Cinematics),
-//! the link pages (Get Started, Games, Changes and others) and the open
+//! Home, the workspace tabs (World, Scripts, Cinematics),
+//! the other link pages (Games, Changes and others) and the open
 //! documents share one strip in shell.tabs order
 //! (docs/apps/studio/studio-redesign.md, "The document strip"). The lit tab
 //! is the page in front of the frame's one description (`App::front_page`,
@@ -133,71 +133,60 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             _ => None,
         };
 
-        // The switch, in the strip's order (`App::strip_pages`): World and
-        // the map's Scripts and Cinematics (while a map is open),
-        // then the link pages open.
-        let level_tools = map_at.is_some() && app.session.is_open() && app.loaded_halo1().is_none();
-        let in_cine = page == Page::Cinematics;
-        let in_scripts = page == Page::Scripts;
-        let in_map = page == Page::World;
+        // Use the reported strip order here too. Home stays first, even
+        // when it is only the implicit fallback and has no current link.
         let map_name = map_at.map(|_| doc_label(Doc::Map));
         let mut switches = Vec::new();
-        if let (Some(i), Some(name)) = (map_at, &map_name) {
-            switches.push(Switch {
-                go: Go::World,
-                word: MAP_HOME,
-                id: format!("document-{:?}", Doc::Map),
-                glyph: marks[i].0.unwrap_or(theme::type_glyph::level_tab(LevelTab::Outliner)),
-                on: in_map,
-                tip: format!("World: {name} · Pinned · File > Close scenario closes it"),
-            });
-        }
-        if level_tools {
-            switches.push(Switch {
-                go: Go::Scripts,
-                word: SCRIPTS,
-                id: "document-scripts".to_owned(),
-                glyph: theme::type_glyph::level_tab(LevelTab::Scripts),
-                on: in_scripts,
-                tip: "Scripts: HaloScript for this scenario \u{b7} Modes > Rules script for .rules".to_owned(),
-            });
-            switches.push(Switch {
-                go: Go::Cinematics,
-                word: CINEMATICS,
-                id: "document-cinematics".to_owned(),
-                glyph: theme::type_glyph::level_tab(LevelTab::Cinematics),
-                on: in_cine,
-                tip: "Cinematics: this scenario\u{2019}s shots, camera and timeline".to_owned(),
-            });
-        }
-        // The link pages, in the order they opened (`App::strip_pages`).
-        for link in app.strip_pages().into_iter().filter_map(|p| match p {
-            Page::Link(link) => Some(link),
-            _ => None,
-        }) {
-            switches.push(Switch {
-                go: Go::Link(link),
-                word: link.title(),
-                id: format!("page-{}", link.key()),
-                glyph: theme::type_glyph::address(&link.address("")),
-                on: page == Page::Link(link),
-                tip: if app.can_close_link(link) {
-                    format!("{}{CLOSE_HINT}", link_tip(link))
-                } else {
-                    link_tip(link).to_owned()
+        for entry in app.strip_pages() {
+            let on = page == entry;
+            let switch = match entry {
+                Page::Link(link) => Switch {
+                    go: Go::Link(link),
+                    word: link.title(),
+                    id: format!("page-{}", link.key()),
+                    glyph: theme::type_glyph::address(&link.address("")),
+                    on,
+                    tip: if link.close_off().is_none() {
+                        format!("{}{CLOSE_HINT}", link_tip(link))
+                    } else {
+                        link_tip(link).to_owned()
+                    },
                 },
-            });
-        }
-        // A library tag opened with no tab: its page shows in the strip while in front.
-        if page == Page::Tag {
-            switches.push(Switch {
-                go: Go::Tag,
-                word: "Tag",
-                id: "page-tag".to_owned(),
-                glyph: theme::type_glyph::tags_home(),
-                on: true,
-                tip: format!("{}: from the tag library; open it in a tab to keep it", app.page_title(Page::Tag)),
-            });
+                Page::World => Switch {
+                    go: Go::World,
+                    word: MAP_HOME,
+                    id: format!("document-{:?}", Doc::Map),
+                    glyph: theme::type_glyph::level_tab(LevelTab::Outliner),
+                    on,
+                    tip: format!("World: {} · Pinned · File > Close scenario closes it", map_name.as_deref().unwrap_or(MAP_HOME)),
+                },
+                Page::Scripts => Switch {
+                    go: Go::Scripts,
+                    word: SCRIPTS,
+                    id: "document-scripts".to_owned(),
+                    glyph: theme::type_glyph::level_tab(LevelTab::Scripts),
+                    on,
+                    tip: "Scripts: HaloScript for this scenario · Modes > Rules script for .rules".to_owned(),
+                },
+                Page::Cinematics => Switch {
+                    go: Go::Cinematics,
+                    word: CINEMATICS,
+                    id: "document-cinematics".to_owned(),
+                    glyph: theme::type_glyph::level_tab(LevelTab::Cinematics),
+                    on,
+                    tip: "Cinematics: this scenario’s shots, camera and timeline".to_owned(),
+                },
+                Page::Tag => Switch {
+                    go: Go::Tag,
+                    word: "Tag",
+                    id: "page-tag".to_owned(),
+                    glyph: theme::type_glyph::tags_home(),
+                    on,
+                    tip: format!("{}: from the tag library · Open in a tab to keep it", app.page_title(Page::Tag)),
+                },
+                Page::Doc(_) => continue,
+            };
+            switches.push(switch);
         }
         let full: Vec<_> = switches.iter().map(|s| theme::document_tab_marked_width(ui, s.word, Some(s.glyph), None)).collect();
         let icon: Vec<_> = switches.iter().map(|s| theme::document_tab_marked_width(ui, "", Some(s.glyph), None)).collect();
@@ -277,7 +266,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             let tip = if word.is_empty() { s.tip.clone() } else { s.tip.split_once(": ").map_or(s.tip.clone(), |(_, rest)| capitalised(rest)) };
             ui.set_item_tooltip(controls::tooltip(&tip));
             // A middle-click or Close page closes what the strip may: a
-            // link page leaves it; World is pinned and offers neither.
+            // link page leaves it. Home and World are pinned and offer neither.
             let switch_page = match s.go {
                 Go::World => Some(Page::World),
                 Go::Link(link) => Some(Page::Link(link)),
@@ -411,8 +400,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         }
         match closing {
             Some(StripClose::Doc(doc)) => actions.push(Action::CloseDoc(doc)),
-            Some(StripClose::Link(link)) if app.can_close_link(link) => app.close_link_page(link),
-            Some(StripClose::Link(_)) => app.info("Get Started is the only page open"),
+            Some(StripClose::Link(link)) => app.close_link_page(link),
             None => {}
         }
     });
@@ -435,14 +423,13 @@ enum StripClose {
     Link(LinkPage),
 }
 
-/// The close the strip offers on `page`, if any. World is pinned: the
-/// strip never closes it, and the scenario closes from File > Close
-/// scenario. The level's Scripts and Cinematics stay too.
+/// The close the strip offers on `page`, if any. Home and World are pinned.
+/// File > Close scenario closes the level, including Scripts and Cinematics.
 fn close_from_strip(page: Page) -> Option<StripClose> {
     match page {
         Page::World | Page::Doc(Doc::Map) => None,
         Page::Doc(doc) => Some(StripClose::Doc(doc)),
-        Page::Link(link) => Some(StripClose::Link(link)),
+        Page::Link(link) => link.close_off().is_none().then_some(StripClose::Link(link)),
         Page::Tag | Page::Scripts | Page::Cinematics => None,
     }
 }
@@ -450,7 +437,7 @@ fn close_from_strip(page: Page) -> Option<StripClose> {
 /// A link page's tooltip, its word first.
 fn link_tip(link: LinkPage) -> &'static str {
     match link {
-        LinkPage::Home => "Get Started: open a level or package, or resume work",
+        LinkPage::Home => "Home: pinned · Open a level or package, or resume work",
         LinkPage::Vr => "VR: poses and the headset view of the paired game",
         LinkPage::Session => "Session: the paired game's level, process, code and players",
         LinkPage::Rendering => "Rendering: the paired game's passes, frame timing and GPU memory",
@@ -497,7 +484,8 @@ mod tests {
         }
         assert_eq!(close_from_strip(Page::Doc(Doc::Playlists)), Some(StripClose::Doc(Doc::Playlists)));
         for link in LinkPage::ALL {
-            assert_eq!(close_from_strip(Page::Link(link)), Some(StripClose::Link(link)));
+            let expected = (link != LinkPage::Home).then_some(StripClose::Link(link));
+            assert_eq!(close_from_strip(Page::Link(link)), expected);
             let tip = link_tip(link);
             assert!(tip.starts_with(&format!("{}: ", link.title())), "{tip}");
             assert!(tip.chars().count() + CLOSE_HINT.chars().count() <= controls::TOOLTIP_MAX, "{tip}");

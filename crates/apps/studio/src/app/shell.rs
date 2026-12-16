@@ -21,7 +21,7 @@
 //! Undo and Redo buttons, and the Cmd+Z of the window, run the same two
 //! (docs/apps/studio/studio-flow.md, "Shared patterns").
 //!
-//! One strip holds every open document. **Go → Get Started** shows Home
+//! One strip holds every open document. **Go → Home** shows Home
 //! while keeping them open ([`App::home_front`], [`App::show_home`],
 //! `shell.front`). The tab in front picks the window's layout through
 //! [`Scope`], a private mapping from the front tab to a dock layout:
@@ -472,7 +472,7 @@ pub struct Tabs {
 }
 
 impl Tabs {
-    /// The strip at the start: Get Started is open, behind whatever opens
+    /// The strip at the start: Home is open, behind whatever opens
     /// after it.
     pub(crate) fn starting() -> Tabs {
         let home = super::frame::Link {
@@ -1140,20 +1140,20 @@ impl App {
         Some(self.loaded_map().map_or(Scope::Everywhere, |m| Scope::Level(m.to_owned())))
     }
 
-    /// Get Started is the front page (`frame.strip` of `shell.tabs` names it
+    /// Home is the front page (`frame.strip` of `shell.tabs` names it
     /// `home`): the chain is on its link, or nothing else is open.
     pub fn home_front(&self) -> bool {
         self.front_page() == Page::Link(LinkPage::Home)
     }
 
-    /// [`super::Action::ShowHome`]: bring the Get Started tab forward. The
+    /// [`super::Action::ShowHome`]: bring the Home tab forward. The
     /// documents stay open and keep what they had in front.
     pub(crate) fn show_home(&mut self) {
         self.open_link_page(LinkPage::Home);
         self.set_scope(Scope::Project);
     }
 
-    /// Something else comes forward: Get Started, if it was in front on
+    /// Something else comes forward: Home, if it was in front on
     /// its link, gives way and the chain is back at Here. The tab stays in
     /// the strip behind the page that came.
     pub(crate) fn leave_home(&mut self) {
@@ -1500,7 +1500,7 @@ impl App {
         }
         self.tabs.remove(doc);
         self.sync_tabs();
-        // Get Started stays in front, whatever tab the strip now has in front.
+        // Home stays in front, whatever tab the strip now has in front.
         if home {
             self.tabs.scopes.shown = Scope::Project;
             self.tabs.scopes.seen = (self.tool, self.tabs.front);
@@ -1519,7 +1519,7 @@ impl App {
                 if doc == Doc::Package {
                     self.set_tool(ToolKind::Scenario);
                 }
-                // No tab used before and no level open: Get Started, where
+                // No tab used before and no level open: Home, where
                 // the next one is picked.
                 self.tabs.scopes.shown = Scope::Project;
                 self.tabs.scopes.seen = (self.tool, self.tabs.front);

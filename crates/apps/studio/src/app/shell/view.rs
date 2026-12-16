@@ -25,7 +25,7 @@ const KEPT: usize = 32;
 /// A page of the window: what the strip offers and the body shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
-    /// The level's viewport and its tools. Pinned: first in the strip while
+    /// The level's viewport and its tools. Pinned after Home while
     /// a level is open, and the strip never closes it (File > Close
     /// scenario does). The map's tab is this page.
     World,
@@ -50,7 +50,7 @@ pub enum Page {
 /// the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkPage {
-    /// Get Started (`home:Get Started`; docs/apps/studio/home.md): where a
+    /// Home (`home:Home`; docs/apps/studio/home.md): where a
     /// level or a package is picked. Open at every launch, and the page
     /// the window falls back to when nothing else is open.
     Home,
@@ -193,10 +193,15 @@ impl LinkPage {
         Self::ALL.into_iter().find(|p| p.key() == key)
     }
 
+    /// A pinned link stays in the strip even with another page open.
+    pub fn close_off(self) -> Option<&'static str> {
+        (self == LinkPage::Home).then_some("Home is pinned and cannot be closed")
+    }
+
     /// Its name in the strip.
     pub fn title(self) -> &'static str {
         match self {
-            LinkPage::Home => "Get Started",
+            LinkPage::Home => "Home",
             LinkPage::Vr => "VR",
             LinkPage::Session => "Session",
             LinkPage::Rendering => "Rendering",
@@ -255,7 +260,7 @@ impl LinkPage {
     pub fn address(self, package: &str) -> Address {
         let other = |kind: &str, rest: &str| Address::Other { kind: kind.into(), rest: rest.into() };
         match self {
-            LinkPage::Home => other("home", "Get Started"),
+            LinkPage::Home => other("home", "Home"),
             LinkPage::Vr => other("game", "vr"),
             LinkPage::Session => other("game", "session"),
             LinkPage::Rendering => other("game", "rendering"),
@@ -507,11 +512,11 @@ impl App {
     }
 
     /// The page in front, in this order: the link page whose link the chain
-    /// is on (Get Started and Games among them); a library tag the chain is
+    /// is on (Home and Games among them); a library tag the chain is
     /// on with no level and no tab open to hold it (Tag); else the front
     /// tab's page, the map's being World, or the level's Scripts or
     /// Cinematics when its tools are in front on that tab. Nothing open is
-    /// Get Started, which is a tab like any other and opens into the strip.
+    /// Home, pinned first even when it has no active link.
     pub fn front_page(&self) -> Page {
         let link = self.frame.chain.current();
         if let Some(page) = link.and_then(|l| LinkPage::of(&l.address)) {
@@ -589,25 +594,22 @@ impl App {
         if wide || self.on_repository() { Body::Bench } else { Body::Dock }
     }
 
-    /// The strip's pages, in order: World (pinned, while a level is open)
-    /// and the level's Scripts and Cinematics beside it, the link
-    /// pages in the order they opened (the one in front included), then
-    /// every other open tab in tab order.
+    /// Home is pinned first, then World and its tools while a level is
+    /// open, then the remaining link pages and document tabs.
     pub fn strip_pages(&self) -> Vec<Page> {
-        let mut pages = Vec::new();
+        let mut pages = vec![Page::Link(LinkPage::Home)];
         if self.tabs.has(Doc::Map) {
             pages.push(Page::World);
         }
         if self.level_tools() {
             pages.extend([Page::Scripts, Page::Cinematics]);
         }
-        let mut links: Vec<LinkPage> = self.tabs.links.iter().map(|(page, _)| *page).collect();
-        if let Page::Link(front) = self.front_page()
-            && !links.contains(&front)
+        pages.extend(self.tabs.links.iter().filter(|(link, _)| *link != LinkPage::Home).map(|(link, _)| Page::Link(*link)));
+        if let front @ Page::Link(_) = self.front_page()
+            && !pages.contains(&front)
         {
-            links.push(front);
+            pages.push(front);
         }
-        pages.extend(links.into_iter().map(Page::Link));
         if self.front_page() == Page::Tag {
             pages.push(Page::Tag);
         }
@@ -882,7 +884,7 @@ impl App {
 
     /// Close the page in front as the strip's **Close page** does: a
     /// document's tab (its editor asking about unsaved edits first) or a
-    /// link page. World, Tags and the level's Scripts and Cinematics stay.
+    /// link page. Home, World and the level's Scripts and Cinematics stay.
     pub fn close_front_page(&mut self) -> Result<(), String> {
         match self.front_page() {
             Page::Doc(Doc::Map) | Page::World => Err("World is pinned: File > Close scenario closes it".into()),
@@ -891,8 +893,8 @@ impl App {
                 Ok(())
             }
             Page::Link(link) => {
-                if !self.can_close_link(link) {
-                    return Err(format!("{} is the only page open", link.title()));
+                if let Some(why) = link.close_off() {
+                    return Err(why.to_owned());
                 }
                 self.close_link_page(link);
                 Ok(())
@@ -1079,32 +1081,23 @@ impl App {
         self.sync_pages();
     }
 
-    /// Whether the strip may close `page`: Get Started stays while it is the
-    /// only page.
-    pub fn can_close_link(&self, page: LinkPage) -> bool {
-        page != LinkPage::Home || self.strip_pages().len() > 1
-    }
-
-    /// Close a link page: it leaves the strip. In front, the page under it
-    /// shows again: the front tab with its own bench, else the newest page
-    /// still in the strip, else Here with a level open. With no tab, page
-    /// or level left it is Get Started, never the Tags home or a page seen
-    /// before.
+    /// Closing a link page reveals the front document, then the newest
+    /// remaining link page, then Home. A pinned page stays where it is.
     pub fn close_link_page(&mut self, page: LinkPage) {
+        if page.close_off().is_some() {
+            return;
+        }
         self.tabs.links.retain(|(p, _)| *p != page);
         let front = self.frame.chain.current().is_some_and(|l| LinkPage::of(&l.address) == Some(page));
         if front {
             self.frame.chain.restore(None);
-            // Get Started is the fallback, not the page a close goes to,
-            // while a level is open.
-            let level = self.tabs.has(Doc::Map);
-            let next = self.tabs.links.iter().rev().find(|(p, _)| !(level && *p == LinkPage::Home)).map(|(p, _)| p.key());
+            let next = self.tabs.links.iter().rev().find(|(p, _)| *p != LinkPage::Home).map(|(p, _)| p.key());
             match (self.tabs.front(), next) {
                 (Some(doc), _) => self.focus_document_bench(doc),
                 (None, Some(key)) => {
                     let _ = self.open_page(key);
                 }
-                // Nothing left: Get Started is the page nothing falls back to.
+                // With no further link or document, front_page returns Home.
                 (None, None) => {}
             }
         }
@@ -1150,7 +1143,7 @@ impl App {
                 let mut v = json!({
                     "key": self.page_key(page),
                     "title": self.page_title(page),
-                    "pinned": page == Page::World,
+                    "pinned": matches!(page, Page::World | Page::Link(LinkPage::Home)),
                     "front": page == front,
                 });
                 // The cinematic's history, which Cmd-Z steps while the page
