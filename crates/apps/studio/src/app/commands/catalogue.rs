@@ -722,6 +722,12 @@ mod tests {
         assert_eq!(off(&app, get("engine-patches")).as_deref(), Some("Open a scenario first: it is tested in one"));
         assert_eq!(off(&app, get("forge")).as_deref(), Some("Open a scenario first"));
         assert_eq!(off(&app, get("games")), None);
+        // Content's global pages need no scenario: only Forge and
+        // Lightmaps are the open level's.
+        for id in ["tags", "text", "fonts", "films", "skulls", "campaigns", "game-variants", "game-content", "clips"] {
+            assert_eq!(off(&app, get(id)), None, "{id}");
+        }
+        assert_eq!(off(&app, get("lightmaps")).as_deref(), Some("Open a scenario first"));
         assert_eq!(action(&app, get("text")), Some(Action::OpenPage("strings".into())));
         assert_eq!(action(&app, get("game-content")), Some(Action::GameSetup(SetupAction::Hub(true))));
         assert_eq!(action(&app, get("clips")), Some(Action::OpenClips));
