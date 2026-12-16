@@ -2531,7 +2531,7 @@ impl ButtonKind {
         }
         if self == Self::Primary {
             if keyboard_focus(ui) {
-                focus_ring_ink(ui, TEXT);
+                primary_key_ring(ui);
             }
         } else {
             nav_ring(ui);
@@ -3337,6 +3337,11 @@ fn focus_ring_ink(ui: &Ui, colour: [f32; 4]) {
 /// row or card the page's cursor is on shows it through here.
 pub(crate) fn key_ring(ui: &Ui) {
     focus_ring(ui);
+}
+
+/// A primary button needs the same contrast for page keys and native navigation.
+pub(crate) fn primary_key_ring(ui: &Ui) {
+    focus_ring_ink(ui, TEXT);
 }
 
 /// Let go of the text box that has the keyboard, so the keys that follow

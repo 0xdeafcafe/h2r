@@ -443,7 +443,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut GamesUi, dialogs: bool, gpu:
     let list_w = if width < NARROW_UNDER { LIST_W_NARROW } else { LIST_W };
     let scanning = app.content_scanning() && !model.looked;
     theme::panel_pane(ui, "##games-sources", list_w, WindowFlags::empty(), || {
-        list_pane(ui, st, &list, &cur, &filter, scanning);
+        list_pane(ui, st, &list, &cur, &filter, scanning, !sidebar_has_keys(app));
     });
     drawer::beside(ui);
     theme::panel_pane(ui, "##games-detail", 0.0, WindowFlags::empty(), || {
@@ -476,13 +476,21 @@ fn head(ui: &Ui, app: &mut App, st: &mut GamesUi, model: &Model, dialogs: bool, 
     let right = acts_width(ui, &folder_acts) + SEARCH_W + acts_width(ui, &open_acts) + 2.0 * GAP;
     let mut band = controls::page_head(ui, (icon::DISC, theme::DIM), "Games", &folder, right);
     let changed = band.acts(&folder_acts);
-    let focus = super::interact::find_asked(super::interact::Panel::Page) || std::mem::take(&mut st.focus_search);
-    band.search_focus("##games-search", "Search maps or paste a path", &mut st.query, SEARCH_W, focus);
+    st.focus_search |= super::interact::find_asked(super::interact::Panel::Page);
+    if sidebar_has_keys(app) {
+        st.focus_search = false;
+    }
+    band.search_focus("##games-search", "Search maps or paste a path", &mut st.query, SEARCH_W, st.focus_search);
+    // Focus requests take effect on a later frame. Follow the input itself,
+    // including pointer clicks, before another control becomes the last item.
+    if ui.is_item_active() {
+        st.focus_search = false;
+        st.zone = Zone::Search;
+    } else if !st.focus_search && st.zone == Zone::Search {
+        st.zone = Zone::List;
+    }
     let opened = band.acts(&open_acts);
     band.end();
-    if focus {
-        st.zone = Zone::Search;
-    }
     match changed {
         Some(0) => choose_folder(app),
         Some(_) => app.content_rescan(),
@@ -502,7 +510,7 @@ fn choose_folder(app: &mut App) {
 
 // ---- The list ------------------------------------------------------------
 
-fn list_pane(ui: &Ui, st: &mut GamesUi, list: &[Entry], cur: &Pick, filter: &str, scanning: bool) {
+fn list_pane(ui: &Ui, st: &mut GamesUi, list: &[Entry], cur: &Pick, filter: &str, scanning: bool, focused: bool) {
     if scanning {
         skeleton(ui);
     }
@@ -531,7 +539,7 @@ fn list_pane(ui: &Ui, st: &mut GamesUi, list: &[Entry], cur: &Pick, filter: &str
             draw_mark(centre, e.mark);
         }
         if e.pick == *cur {
-            if st.zone == Zone::List {
+            if focused && st.zone == Zone::List {
                 theme::key_ring(ui);
             }
             if st.reveal && st.zone == Zone::List {
@@ -749,8 +757,12 @@ fn header(ui: &Ui, app: &mut App, st: &mut GamesUi, src: &Src, actions: &mut Vec
         };
         ui.set_item_tooltip(controls::tooltip(&tip));
     }
-    if st.zone == Zone::Button {
-        theme::key_ring(ui);
+    if st.zone == Zone::Button && !sidebar_has_keys(app) {
+        if cancel {
+            theme::key_ring(ui);
+        } else {
+            theme::primary_key_ring(ui);
+        }
     }
     if pressed || std::mem::take(&mut st.press) {
         if cancel {
@@ -971,7 +983,7 @@ fn card_grid(ui: &Ui, app: &mut App, st: &mut GamesUi, groups: &[Group<'_>], gpu
                 let _off = theme::off(ui, item.off);
                 welcome::level_card(ui, &label, cw, &look)
             };
-            let here = st.zone == Zone::Cards && flat == st.card;
+            let here = st.zone == Zone::Cards && flat == st.card && !sidebar_has_keys(app);
             if here {
                 theme::key_ring(ui);
                 if st.reveal {
@@ -1078,33 +1090,47 @@ fn typed(ui: &Ui) -> String {
     })
 }
 
+fn sidebar_has_keys(app: &App) -> bool {
+    let library = &app.frame.library;
+    library.showing() && (library.inside || library.focus || library.overlay)
+}
+
 /// The keys of the page, on the rows and cards of the last frame.
 #[allow(clippy::too_many_arguments)]
 fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: &[usize], has_button: bool, model: &Model) {
     let io = ui.io();
-    if app.pairing.input.captured() || ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP) {
+    if sidebar_has_keys(app) || app.pairing.input.captured() || ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP) {
+        return;
+    }
+    if io.key_ctrl() || io.key_super() || io.key_alt() {
         return;
     }
     let once = |key: Key| ui.is_key_pressed_with_repeat(key, false);
     let again = |key: Key| ui.is_key_pressed(key);
-    if io.want_text_input() {
-        // The search has the keyboard: Escape clears it, else leaves it;
-        // Down or Tab go to the list.
+    if st.zone == Zone::Search {
         if once(Key::Escape) {
+            // Discard the input's edit buffer too. Otherwise it restores
+            // the text it held on entry when it processes Escape.
+            theme::leave_text();
             if st.query.is_empty() {
-                theme::leave_text();
                 st.zone = Zone::List;
             } else {
                 st.query.clear();
+                st.focus_search = true;
             }
-        } else if again(Key::DownArrow) || once(Key::Tab) {
-            theme::leave_text();
-            st.zone = if again(Key::DownArrow) && !lens.is_empty() && !st.query.trim().is_empty() { Zone::Cards } else { Zone::List };
-            st.card = 0;
+            return;
         }
-        return;
-    }
-    if io.key_ctrl() || io.key_super() || io.key_alt() {
+        if again(Key::DownArrow) {
+            theme::leave_text();
+            st.zone = if !lens.is_empty() && !st.query.trim().is_empty() { Zone::Cards } else { Zone::List };
+            st.card = 0;
+            return;
+        }
+        if !once(Key::Tab) {
+            return;
+        }
+        theme::leave_text();
+    } else if io.want_text_input() || st.focus_search {
         return;
     }
     let cards = lens.iter().sum::<usize>() > 0;
@@ -1133,7 +1159,7 @@ fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: 
         return;
     }
     match st.zone {
-        Zone::Search => st.zone = Zone::List,
+        Zone::Search => {}
         Zone::List => {
             let step = |to: Option<usize>, st: &mut GamesUi| {
                 if let Some(e) = to.and_then(|i| list.get(i)) {

@@ -333,6 +333,7 @@ fn the_games_tab_in_each_state() {
         let mut a = app(&t, &format!("search-{w}"));
         launch(&mut h, &mut a);
         h.step(&mut a, &click("##games-search")).unwrap();
+        assert_eq!(h.studio.workspace.games.probe().0, "search", "clicking the input moves the focus ring");
         h.step(&mut a, &Step::Type("bloodgulch".into())).unwrap();
         h.capture(&mut a, 3).unwrap();
         assert!(h.scene.items.iter().any(|i| i.label.contains("###content-")), "the matches");
@@ -455,6 +456,7 @@ fn the_games_tab_keys_move_and_ring_the_focus() {
         h.step(&mut a, &key(Key::Escape, 1)).unwrap();
         h.capture(&mut a, 2).unwrap();
         assert!(probe(&h).2.is_empty(), "Escape clears the search");
+        assert_eq!(probe(&h).0, "search", "clearing the query keeps focus in the search");
         h.step(&mut a, &key(Key::Escape, 1)).unwrap();
         h.capture(&mut a, 2).unwrap();
         assert_eq!(probe(&h).0, "list", "the next Escape leaves it");

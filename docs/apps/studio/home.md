@@ -349,11 +349,10 @@ the same job from the Studio agent API.
 ## The Games page
 
 **Games** is a tab of its own (`LinkPage::Games`, key `games`, body id
-`page:games`), beside Get Started in the strip. It opens from the Get
+`page:games`, drawn by `ui/games_page.rs`). It opens from the Get
 Started tile, **File > Sources > Games**, the Imports page's **Open
-Games** and `shell.open {"page":"games"}`. Opening a level leaves it in
-the strip; Escape in the page and Cmd+W close it. Code:
-`ui/games_page.rs`.
+Games** and `shell.open {"page":"games"}`. Opening a level leaves Games
+in the strip beside Get Started. Cmd+W closes the front tab.
 
 Everything ick can open, as a source list on the left and the picked
 source on the right (`app::content_library`, `app::content_sources`).
@@ -398,14 +397,13 @@ Keys (the page draws its own focus ring, `theme::key_ring`):
 
 | Key | Does |
 |---|---|
-| Tab, Shift+Tab | move between the search, the source list, the head buttons and the cards |
+| Tab, Shift+Tab | move forwards or backwards through the search, the source list, the detail's action button and the cards, skipping absent controls |
 | Up, Down | in the list, the previous or next source; in the cards, a row up or down, across groups by column |
 | Left, Right | in the cards, the previous or next card |
-| Home, End | the first or last row or card |
-| Enter | open the focused source's detail, or the focused card |
-| Cmd+F | the search |
-| typing | in the list, jumps to the row whose name starts with it |
-| Escape | clears the search, then leaves the text, then closes the tab |
+| Enter | move from a source to its cards, run the focused button or open the focused card |
+| Cmd+F | focus the Games search unless the tag sidebar has the keyboard |
+| typing | in the list or cards, jump to the name starting with the typed letters |
+| Escape | clear the search first. With an empty search, return from the field, button or cards to the source list |
 | Cmd+W | closes the tab |
 
 ## How it works
