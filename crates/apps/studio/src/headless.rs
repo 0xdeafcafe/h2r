@@ -645,6 +645,9 @@ mod imgui_clean;
 #[cfg(all(test, unix))]
 mod cine_shots;
 
+#[cfg(all(test, unix))]
+mod glyph_shots;
+
 /// Writes a captured frame to `$H2_STUDIO_SHOT_DIR` when it is set, as
 /// `<test>-<n>.png` (the thread's name, which is the test's under a test
 /// runner): a record of what each headless test drew, kept without
@@ -1299,6 +1302,8 @@ mod tests {
                 || name.contains("/ui/console/terminal/")
                 || name.ends_with("/ui/native_menu.rs")
                 || name.ends_with("/api/ui_rules.rs")
+                // Escapes line separators in a replay page's JSON; draws none.
+                || name.ends_with("/director/replay.rs")
             {
                 return;
             }
@@ -1342,7 +1347,15 @@ mod tests {
     fn ui_colours_come_from_the_theme() {
         const EXCEPTIONS: &[(&str, &str)] = &[
             ("theme.rs", "the tokens"),
+            ("theme/", "the tokens"),
             ("viewport.rs", "the viewport overlay"),
+            ("app/pose.rs", "a quaternion"),
+            ("api/pose/mod.rs", "a quaternion"),
+            ("app/extract/model.rs", "a matrix's rows"),
+            ("app/pose_backdrop_gpu.rs", "a contact shadow's middle and radii"),
+            ("ui/pose/stage.rs", "the alpha mask's clear value"),
+            ("director/live/place/kit/human/yard.rs", "positions"),
+            ("headless/", "the shots' widths and speeds"),
             ("viewport/", "the viewport overlay"),
             ("api/blockout.rs", "block-out material colours, content"),
             ("api/ui_rules.rs", "`rgb(` in a message"),
@@ -1431,14 +1444,15 @@ mod tests {
         check(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
     }
 
-    /// `theme::panel_body` and `theme::bounded_list` are the only callers of
-    /// `child_window` in `ui.rs`, `ui/`, `fields.rs` and `fields/`.
+    /// No `child_window` in `ui.rs`, `ui/`, `fields.rs` and `fields/`: a child
+    /// window comes from `theme` (`panel_body`, `bounded_list`, `placed_pane`,
+    /// `fixed_pane`, or `scroll_region` for a canvas, column or rail of its own).
     #[test]
     fn child_windows_come_from_the_panel_helpers() {
-        fn check(file: &Path) {
+        fn check(file: &Path, found: &mut Vec<String>) {
             if file.is_dir() {
                 for entry in file.read_dir().unwrap() {
-                    check(&entry.unwrap().path());
+                    check(&entry.unwrap().path(), found);
                 }
                 return;
             }
@@ -1446,21 +1460,21 @@ mod tests {
                 return;
             }
             let source = std::fs::read_to_string(file).unwrap();
-            for line in source.lines() {
+            for (n, line) in source.lines().enumerate() {
                 let code = line.split_once("//").map_or(line, |(code, _)| code);
-                assert!(
-                    !code.contains("child_window("),
-                    "{} calls child_window; use theme::panel_body or theme::bounded_list",
-                    file.display()
-                );
+                if code.contains("child_window(") {
+                    found.push(format!("{}:{}", file.display(), n + 1));
+                }
             }
         }
 
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        check(&src.join("ui.rs"));
-        check(&src.join("ui"));
-        check(&src.join("fields.rs"));
-        check(&src.join("fields"));
+        let mut found = Vec::new();
+        for part in ["ui.rs", "ui", "fields.rs", "fields"] {
+            check(&src.join(part), &mut found);
+        }
+        found.sort();
+        assert!(found.is_empty(), "these call child_window; use theme::panel_body, theme::bounded_list or theme::scroll_region:\n{}", found.join("\n"));
     }
 
     /// At 1000 by 420 every tool, and every document tab in front, draws
@@ -1627,12 +1641,11 @@ mod tests {
         let weap_id = window.doc_id(weap);
         h.step(&mut window, &Step::Click(format!("##document-tabs>###document-{weap:?}"), Button::Left)).unwrap();
         assert_eq!(window.front_doc(), Some(weap));
-        // Closing the front document shows the one to its left, the map,
-        // and the window follows it to Level.
+        // Closing the front document shows the most recently used tab left
+        // open, the kit (docs/apps/studio/frame.md, "The front tab closes").
         window.dispatch(Action::CloseDoc(weap));
         assert!(!window.tabs().iter().any(|t| t.doc == weap));
-        assert_eq!(window.front_doc(), Some(Doc::Map));
-        assert_eq!(window.scope(), crate::app::shell::Scope::Level);
+        assert_eq!(window.front_doc(), Some(kit));
 
         let mut api = Api::new();
         let mut call = |app: &mut App, method: &str, p: serde_json::Value| {
@@ -1647,8 +1660,13 @@ mod tests {
         let mut b = call(&mut agent, m::SHELL_TABS, serde_json::Value::Null);
         // `body` is what the last frame drew: only the window draws one.
         assert_eq!(a["body"], "dock");
-        a.as_object_mut().unwrap().remove("body");
-        b.as_object_mut().unwrap().remove("body");
+        // So are the frame's `drawn` and whether it `agrees` with it.
+        for v in [&mut a, &mut b] {
+            v.as_object_mut().unwrap().remove("body");
+            let frame = v["frame"].as_object_mut().unwrap();
+            frame.remove("drawn");
+            frame.remove("agrees");
+        }
         assert_eq!(a, b);
         assert_eq!(window.tool, agent.tool);
     }
@@ -1755,7 +1773,8 @@ mod tests {
         for step in [
             click("##ui-filter"),
             Step::Type("signin-code".into()),
-            click("code##ui-signin-code-code"),
+            // A state is a tree leaf named by its state alone (d6cf547624).
+            click("code"),
             click("Up##pad-Up"),
             click("Right##pad-Right"),
             click("Up##pad-Up"),
@@ -1854,13 +1873,18 @@ mod tests {
             .expect("the stray has a rectangle");
         let (x, y) = ((rect.x0 + rect.x1) / 2.0, (rect.y0 + rect.y1) / 2.0);
         assert_eq!(app.hud.widget_at([x, y]), Some(stray));
-        // Move from the widget's middle by 20 HUD pixels.
-        let at = |x: f32, y: f32| format!("{},{}", origin[0] + x * zoom, origin[1] + y * zoom);
+        // Move from the widget's middle by 20 HUD pixels. Dear ImGui floors
+        // the pointer to whole points, so the drag starts on one and moves
+        // a whole number of points: n HUD pixels are round(n * zoom) of
+        // them, which the drag reads back as n while the zoom is over 1.
+        assert!(zoom > 1.0, "the HUD is drawn larger than its pixels: {zoom}");
+        let (x0, y0) = ((origin[0] + x * zoom).floor(), (origin[1] + y * zoom).floor());
+        let at = |n: f32| format!("{},{}", x0 + (n * zoom).round(), y0);
         for step in [
-            Step::Move(at(x, y)),
+            Step::Move(at(0.0)),
             Step::Down,
-            Step::Move(at(x + 10.0, y)),
-            Step::Move(at(x + 20.0, y)),
+            Step::Move(at(10.0)),
+            Step::Move(at(20.0)),
             Step::Up,
         ] {
             h.step(&mut app, &step).unwrap();
@@ -2068,7 +2092,8 @@ mod tests {
             h.frames(&mut app, 2).unwrap();
             assert!(!app.frame.aside_folded);
         }
-        h.step(&mut app, &click("Flags")).unwrap();
+        // The switches open from their well (dca467a827), not the label.
+        h.step(&mut app, &click("flags-well")).unwrap();
         h.step(&mut app, &click("Quiet##b1")).unwrap();
         h.frames(&mut app, 2).unwrap();
         let flags = app
@@ -2202,7 +2227,8 @@ mod tests {
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
         // An unnamed bit, in the folded group.
-        h.step(&mut app, &click("Flags")).unwrap();
+        // The switches open from their well (dca467a827), not the label.
+        h.step(&mut app, &click("flags-well")).unwrap();
         h.step(&mut app, &click("Unnamed bits")).unwrap();
         h.step(&mut app, &click("Bit 5##b5")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::WEAP + 4, 2), [0x21, 0]);
@@ -2844,8 +2870,11 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(app.session.selected_volume(), Some(1));
         assert_eq!(app.session.selected(), None);
-        // Find placements opens on demand and shows the picked volume.
-        h.step(&mut app, &Step::Click("Find placements".into(), Button::Left)).unwrap();
+        // Find placements opens on demand and shows the picked volume. At
+        // this width the World's strip keeps its tool icons and Find
+        // placements is in More (`toolbar::picker_budget`).
+        h.step(&mut app, &Step::Click("toolbar-more".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("more-find".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         let scene: Vec<&str> = h.scene.items.iter().map(|item| item.label.as_str()).collect();
         assert!(scene.iter().any(|label| *label == "Volumes###block-volumes"), "{scene:?}");
@@ -3042,7 +3071,9 @@ mod tests {
     /// Tooltips in `ui.rs`, `ui/`, `fields.rs` and `fields/` are one line
     /// in plain words: no line break in the text, no full stop at its
     /// end, and short enough to read at a glance. Help that needs more is
-    /// behind a **?** (`ui::states::help`).
+    /// behind a **?** (`ui::states::help`). Data, one value a line (a path,
+    /// then what it holds), goes through `controls::tooltip_data`, which this
+    /// leaves alone.
     #[test]
     fn tooltips_are_one_plain_line() {
         /// The longest tooltip, in characters.
@@ -3069,10 +3100,10 @@ mod tests {
             }
             out
         }
-        fn check(file: &Path) {
+        fn check(file: &Path, found: &mut Vec<String>) {
             if file.is_dir() {
                 for entry in file.read_dir().unwrap() {
-                    check(&entry.unwrap().path());
+                    check(&entry.unwrap().path(), found);
                 }
                 return;
             }
@@ -3117,22 +3148,27 @@ mod tests {
                             .map(str::trim_start)
                             .collect::<String>();
                         let where_ = format!("{}: tooltip {text:?}", file.display());
-                        assert!(!text.contains("\\n"), "{where_} has a line break");
-                        assert!(
-                            !text.ends_with('.') || text.ends_with("..."),
-                            "{where_} ends in a full stop"
-                        );
-                        assert!(text.chars().count() <= LIMIT, "{where_} is over {LIMIT} characters");
+                        if text.contains("\\n") {
+                            found.push(format!("{where_} has a line break"));
+                        }
+                        if text.ends_with('.') && !text.ends_with("...") {
+                            found.push(format!("{where_} ends in a full stop"));
+                        }
+                        if text.chars().count() > LIMIT {
+                            found.push(format!("{where_} is over {LIMIT} characters"));
+                        }
                     }
                 }
             }
         }
 
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        check(&src.join("ui.rs"));
-        check(&src.join("ui"));
-        check(&src.join("fields.rs"));
-        check(&src.join("fields"));
+        let mut found = Vec::new();
+        for part in ["ui.rs", "ui", "fields.rs", "fields"] {
+            check(&src.join(part), &mut found);
+        }
+        found.sort();
+        assert!(found.is_empty(), "{} tooltips are not one plain line:\n{}", found.len(), found.join("\n"));
     }
 
     fn headless() -> Option<(std::sync::MutexGuard<'static, ()>, Headless)> {

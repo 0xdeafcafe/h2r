@@ -300,7 +300,7 @@ impl Studio {
                 if controls::ghost(ui, &format!("+{}", hidden.len()), "side-rail-more") {
                     crate::ui::controls::open_popup_below(ui, RAIL_MORE_LIST);
                 }
-                ui.set_item_tooltip(format!("Out of view: {}. Scroll the rail or pick one here.", names.join(", ")));
+                ui.set_item_tooltip(format!("Out of view: {}; scroll the rail or pick one here", names.join(", ")));
                 let rows: Vec<controls::MenuRow<Panel>> = hidden
                     .iter()
                     .filter_map(|p| {

@@ -160,10 +160,12 @@ no menu bar of its own: the menus are the system's
   `theme::panel_body` gives it the height left under them, never less
   than four lines. A list inside a dialog or popup, the command palette's
   results, has a height from its rows, at most seven, and never over half
-  the viewport (`theme::bounded_list`). The helpers are the only callers
-  of `child_window` in `ui.rs` and `ui/`, apart from `ui/tags.rs` and
-  `fields.rs` (the check is `child_windows_come_from_the_panel_helpers` in
-  `headless.rs`); `every_panel_scrolls_as_a_whole_on_a_short_window` draws
+  the viewport (`theme::bounded_list`). A canvas, column or rail of its
+  own (the HUD and UI screen pictures, the bytes panes, a dock's rail) is
+  `theme::scroll_region`, which keeps the padding and background its
+  caller set. `theme` is the only caller of `child_window`: no call in
+  `ui.rs`, `ui/`, `fields.rs` or `fields/` (the check is
+  `child_windows_come_from_the_panel_helpers` in `headless.rs`); `every_panel_scrolls_as_a_whole_on_a_short_window` draws
   each tool at 1000 by 420 and lists the child windows it finds. The
   design is in [tag-editing.md](tag-editing.md), "Panels on short
   windows".

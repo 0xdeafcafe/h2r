@@ -714,7 +714,7 @@ pub(crate) fn toggle_sheet(app: &mut crate::app::App) {
 /// a section per context, scrolling under the note. Escape closes it.
 pub(crate) fn sheet_page(ui: &Ui, app: &mut crate::app::App) {
     ui.text_disabled("Cmd is Ctrl on other keyboards. A panel's keys are live while it has the focus.");
-    ui.child_window("##shortcut-table").size([0.0, 0.0]).build(ui, || {
+    crate::theme::fixed_pane(ui, "##shortcut-table", [0.0, 0.0], || {
         for (context, lines) in shortcuts::cheat_sheet() {
             ui.separator_with_text(context.title());
             for (keys, does) in lines {

@@ -769,7 +769,7 @@ impl<'a> Row<'a> {
             match self.tip {
                 Some(tip) if !tip.is_empty() => ui.set_item_tooltip(tip),
                 None if title != self.title || meta != self.meta => {
-                    ui.set_item_tooltip(if self.meta.is_empty() { self.title.to_owned() } else { format!("{}\n{}", self.title, self.meta) })
+                    super::tooltip_data(ui, &[self.title, self.meta])
                 }
                 _ => {}
             }

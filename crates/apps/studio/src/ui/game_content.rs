@@ -337,7 +337,7 @@ fn table(ui: &Ui, app: &mut App, id: &str, rows: &[Row], header: bool, l: Layout
             let used = r.used_text();
             paint_cut(ui, [x, text_y], &used, if r.used_by.is_empty() { theme::FAINT } else { theme::DIM }, room);
             if row_hovered && r.used_by.len() > 1 && ui.is_mouse_hovering_rect([x, lo[1]], [x + room, hi[1]]) {
-                ui.set_item_tooltip(controls::tooltip(&r.used_by.join("\n")));
+                ui.set_item_tooltip(controls::tooltip(&r.used_by.join(", ")));
             }
         }
         ui.table_next_column();

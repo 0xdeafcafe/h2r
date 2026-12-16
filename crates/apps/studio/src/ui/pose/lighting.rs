@@ -48,7 +48,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
             rig.key.yaw = yaw;
             rig.key.pitch = pitch;
         }
-        ui.set_item_tooltip("Where the key light comes from: the bottom of the ball is the camera's side (\u{2325} drag on the stage turns it too)");
+        ui.set_item_tooltip("Where the key light comes from; the ball's bottom is the camera side (\u{2325}-drag too)");
     });
     controls::field_row(ui, "Fill", "", column, |w| lamp(ui, "fill", "Fill", &mut rig.fill, FILL_MAX, w));
     controls::field_row(ui, "Rim", "", column, |w| lamp(ui, "rim", "Rim", &mut rig.rim, RIM_MAX, w));

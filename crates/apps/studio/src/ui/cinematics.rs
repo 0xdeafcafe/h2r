@@ -324,7 +324,7 @@ fn set_piece(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
             Some(c) => words::call_words(&c.call, &c.args, c.ticks),
             None => format!("{} {}", l.call, l.text.as_deref().or(l.sound.as_deref()).map(words::tag_leaf).unwrap_or("")),
         };
-        let when = format!("{}{}", if l.after_open { "\u{2265}" } else { "" }, tl::timecode(l.tick));
+        let when = format!("{}{}", if l.after_open { ">" } else { "" }, tl::timecode(l.tick));
         let tip = l.sound.as_deref().or(l.text.as_deref()).map_or_else(|| said.clone(), |s| format!("{said}\n{s}"));
         piece_row(ui, &format!("##cine-piece-line-{i}"), &when, &said, &[], "", &tip);
     }
@@ -394,7 +394,7 @@ fn chip_flow(ui: &Ui, label: &str, items: &[String]) {
 /// The time column of the script events.
 const TIME_W: f32 = 64.0;
 
-/// Each call in order, as a row in words: its time (`≥` and amber when it
+/// Each call in order, as a row in words: its time (`>` and amber when it
 /// is a lower bound) and what it does (`words::call_words`), the raw call
 /// its tooltip. A click puts the playhead on it.
 fn events(ui: &Ui, tool: &CinematicsTool, row: &Row, actions: &mut Vec<Action>) {
@@ -420,7 +420,7 @@ fn events(ui: &Ui, tool: &CinematicsTool, row: &Row, actions: &mut Vec<Action>) 
             dl.add_rect(at, [at[0] + w, at[1] + DENSE], theme::RAISED).filled(true).build();
         }
         let ty = at[1] + (DENSE - ui.text_line_height()) * 0.5;
-        let time = format!("{}{}", if e.after_open { "\u{2265}" } else { "" }, tl::timecode(e.tick));
+        let time = format!("{}{}", if e.after_open { ">" } else { "" }, tl::timecode(e.tick));
         let tc = if e.after_open { theme::WARN } else { theme::FAINT };
         dl.add_text([at[0] + 4.0, ty], tc, &time);
         let shown = controls::fit_text(ui, &said, (w - TIME_W - 8.0).max(10.0));
@@ -1244,7 +1244,7 @@ fn transport_bar(ui: &Ui, app: &App, lanes: Option<&[Lane]>, canvas: f32, action
             v.zoom_to(tl::zoom_of_share(share, span, canvas), canvas * 0.5, span, canvas);
             actions.push(Action::Cinematic(CinematicAction::View(v)));
         }
-        ui.set_item_tooltip("Zoom the timeline: drag; the number is how long the timeline shows. Ctrl or Cmd and the wheel zoom about the pointer");
+        ui.set_item_tooltip("Drag to zoom; the number is the span shown; Cmd or Ctrl and the wheel zoom at the pointer");
         ui.same_line();
         let fit = ToolItem::new(Mark::Font(icon::MAXIMIZE), "doc-fit", "Fit the whole cutscene (F)");
         if controls::icon_tool(ui, &fit) {

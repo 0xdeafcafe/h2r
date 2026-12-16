@@ -957,7 +957,7 @@ fn header(ui: &Ui, app: &mut App, game: Game, row: &MapRow, source: Option<&Sour
         let drawn = match (picture, preview) {
             (Some(pic), Some(preview)) => preview.pictures.picture(preview.gpu, &format!("imports-map-{}-{}", game.dir(), row.stem), &pic).map(|texture| {
                 let (uv0, uv1) = theme::welcome::cover([pic.width, pic.height], [PREVIEW_W, ph]);
-                ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, [1.0, 1.0, 1.0, 1.0]);
+                ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, theme::IMAGE);
             }),
             _ => None,
         };

@@ -406,7 +406,7 @@ fn menu_row(ui: &Ui, app: &mut App) {
     ui.dummy([1.0, 0.0]);
     if let Some(_menu) = ui.begin_popup("##tag-outline-menu") {
         theme::checkbox(ui, "Own fields first##outline-own-first", &mut view.own_first);
-        ui.set_item_tooltip("The type's own section first (Weapon before Item before Object); off lists the sections as the tag stores them");
+        ui.set_item_tooltip("The type's own section first (Weapon, Item, Object); off lists them as the tag stores them");
     }
 }
 

@@ -122,10 +122,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let scrollbar = if body_h > body_max { ui.clone_style().scrollbar_size() } else { 0.0 };
     controls::next_popup_size([0.0, 0.0], [f32::MAX, body_max]);
     let mut refusal = None;
-    ui.child_window("##new-map-starters")
-        .size([width + scrollbar, 0.0])
-        .child_flags(ChildFlags::AUTO_RESIZE_Y)
-        .build(ui, || {
+    crate::theme::scroll_region(ui, "##new-map-starters", [width + scrollbar, 0.0], dear_imgui_rs::WindowFlags::empty(), ChildFlags::AUTO_RESIZE_Y, "the starters' tiles, which scroll", || {
             refusal = STARTERS.with(|cell| {
                 let starters = cell.get().expect("the starters are read");
                 {

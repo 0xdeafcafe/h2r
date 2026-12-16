@@ -44,7 +44,7 @@ impl Studio {
                 _ => String::new(),
             };
             controls::page_head(ui, crate::theme::type_glyph::address(&page.address("")), page.title(), &path, 0.0).end();
-            ui.child_window(format!("##tool-page-{}", page.key())).size([0.0, 0.0]).build(ui, || match page {
+            crate::theme::fixed_pane(ui, &format!("##tool-page-{}", page.key()), [0.0, 0.0], || match page {
                 LinkPage::Make => asset_maker::page(ui, app, self.dialogs),
                 LinkPage::ImageEditor => image_gen::page(ui, app, self.dialogs, actions, &mut self.image_editor, gpu),
                 LinkPage::ModelEditor => {

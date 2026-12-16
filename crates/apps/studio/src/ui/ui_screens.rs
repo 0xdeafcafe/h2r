@@ -289,10 +289,8 @@ pub fn preview(
     // The picture scrolls on its own under the toolbar and the transport,
     // which stay in view.
     let room = controls::picture_room(ui);
-    ui.child_window("##ui-canvas")
-        .size(room)
-        .flags(controls::framing_flags(app.ui_screens.framing))
-        .build(ui, || {
+    let flags = controls::framing_flags(app.ui_screens.framing);
+    crate::theme::scroll_region(ui, "##ui-canvas", room, flags, dear_imgui_rs::ChildFlags::NONE, "the picture's canvas, which scrolls", || {
             let picture = preview_picture(ui, app, st, gpu);
             // The editing draws on its own draw list: the picture's is let go.
             if let Some((origin, zoom, hovered)) = picture {

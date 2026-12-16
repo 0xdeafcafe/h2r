@@ -886,7 +886,8 @@ fn edit_notices(ui: &Ui, app: &App, shown: &[TagId], answer: &mut Option<bool>) 
             let names = if ask.others.is_empty() { "another tag".to_owned() } else { ask.others.join(", ") };
             let _id = ui.push_id(tag.0 as usize);
             ui.text_wrapped(format!(
-                "\u{29c9} {} shares these bytes with {names}: an edit here changes {} too.",
+                "{} {} shares these bytes with {names}: an edit here changes {} too.",
+                icon::COPY,
                 tag_api::display_name(&app.tags, tag),
                 if ask.others.len() > 1 { "them" } else { "it" }
             ));

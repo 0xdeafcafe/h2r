@@ -649,7 +649,7 @@ impl PlayUi {
                 ui.set_item_tooltip(if playing {
                     "Freeze your character and fly the camera (P)"
                 } else {
-                    "Resume control from this tick (P) or move your character to the camera (Shift+click, Shift+Alt+P)"
+                    "Resume from this tick (P), or move your character to the camera (Shift+click, Shift+Alt+P)"
                 });
             }
             if self.play.sim_paused() {

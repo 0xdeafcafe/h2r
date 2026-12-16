@@ -146,7 +146,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
         let wide = ui.content_region_avail()[0] >= 650.0;
         let height = ui.content_region_avail()[1].max(theme::row_h() * 4.0);
         if wide {
-            ui.child_window("##campaign-evolved-containers").size([200.0, height]).build(ui, || containers(ui, &mut rows));
+            crate::theme::fixed_pane(ui, "##campaign-evolved-containers", [200.0, height], || containers(ui, &mut rows));
             ui.same_line();
         } else {
             let names: Vec<_> = std::iter::once("All containers".to_owned()).chain(rows.containers.iter().map(|c| container_label(text(c, "path")))).collect();
@@ -158,7 +158,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
         }
         rows.filter(query, only_errors);
         let available = ui.content_region_avail();
-        ui.child_window("##campaign-evolved-entries").size([available[0], if wide { height } else { available[1].max(theme::row_h() * 3.0) }]).build(ui, || entries(ui, &scan, &mut rows));
+        crate::theme::fixed_pane(ui, "##campaign-evolved-entries", [available[0], if wide { height } else { available[1].max(theme::row_h() * 3.0) }], || entries(ui, &scan, &mut rows));
         let next = serde_json::json!({"container":rows.container.as_deref().unwrap_or(""),
             "kind":if rows.kind == 0 {"tags"} else {"files"},"type":rows.class,
             "state":(["all","ready","on_demand","error"][rows.status])});
@@ -173,7 +173,7 @@ fn containers(ui: &Ui, rows: &mut Rows) {
         let path = text(container, "path");
         let label = format!("{}###container-{path}", container_label(path));
         if controls::list_row(ui, &label, rows.container.as_deref() == Some(path)) { rows.container = Some(path.to_owned()); }
-        ui.set_item_tooltip(format!("{path}\n{}", text(container, "status")));
+        crate::ui::controls::tooltip_data(ui, &[path, text(container, "status")]);
     }
 }
 fn entries(ui: &Ui, scan: &Scan, rows: &mut Rows) {
@@ -207,7 +207,7 @@ fn entries(ui: &Ui, scan: &Scan, rows: &mut Rows) {
                 let result = if rows.kind == 0 { scan.select_asset(container, name) } else { scan.select_file(container, name) };
                 rows.error = result.err();
             }
-            ui.set_item_tooltip(format!("{container}\n{name}"));
+            crate::ui::controls::tooltip_data(ui, &[container, name]);
             if columns == 4 {
                 ui.table_next_column(); ui.text(text(asset, "class"));
                 ui.table_next_column(); theme::cell_right(ui, &human_bytes(asset["size"].as_u64().unwrap_or(0)));

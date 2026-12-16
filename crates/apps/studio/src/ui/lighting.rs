@@ -103,7 +103,7 @@ fn chips(ui: &Ui, app: &mut App, rows: &[Row]) {
 fn swatch_square(ui: &Ui, c: Option<[f32; 3]>) {
     let [x, y] = ui.cursor_screen_pos();
     let h = ui.text_line_height();
-    let fill = c.map_or([0.3, 0.3, 0.3, 1.0], |c| [c[0].clamp(0.0, 1.0), c[1].clamp(0.0, 1.0), c[2].clamp(0.0, 1.0), 1.0]);
+    let fill = c.map_or(theme::SWATCH_NONE, |c| [c[0].clamp(0.0, 1.0), c[1].clamp(0.0, 1.0), c[2].clamp(0.0, 1.0), 1.0]);
     ui.get_window_draw_list().add_rect([x, y + 2.0], [x + h, y + h + 2.0], fill).filled(true).build();
     ui.dummy([h, h]);
     ui.same_line();

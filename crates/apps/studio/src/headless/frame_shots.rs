@@ -521,14 +521,17 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.front_doc(), Some(crate::app::Doc::Rules));
     app.dispatch(Action::SetTool(crate::app::ToolKind::Scenario));
 
-    // The game: a paired game, the Engine bench.
+    // The game: a paired game, the Engine Session page.
     let game = fake::Game::start("frame-shots", "example", SessionKind::Local);
+    // The Session page reads the players by world.query (be8609a9c8).
+    game.allow_world_query();
     fake::pair_for_view(&mut h.studio.play.play, &mut app, &game);
     app.frame.drawer = Some(Drawer::Console);
     app.frame.chain.restore(None);
     hop(&mut app, Address::Other { kind: "game".into(), rest: "session".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "8-engine");
-    assert!(rect(&h, "bench").is_some());
+    // An Engine page draws its own page, not the bench (9cb94ebf53).
+    assert!(rect(&h, "page-body-session").is_some());
 
     // The Pending edits drawer, at Here on the level: the edits waiting for the
     // game take it whole; the generation pane stands beside them only

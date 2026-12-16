@@ -245,10 +245,8 @@ fn strip(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     let line = ui.text_line_height_with_spacing();
     let bar = ui.clone_style().scrollbar_size();
     let mut picked = None;
-    ui.child_window("##px-strip")
-        .size([0.0, STRIP + line + bar + 8.0])
-        .flags(dear_imgui_rs::WindowFlags::HORIZONTAL_SCROLLBAR)
-        .build(ui, || {
+    let flags = dear_imgui_rs::WindowFlags::HORIZONTAL_SCROLLBAR;
+    crate::theme::scroll_region(ui, "##px-strip", [0.0, STRIP + line + bar + 8.0], flags, dear_imgui_rs::ChildFlags::NONE, "the image strip, which scrolls sideways", || {
             for (k, image) in images.iter().enumerate() {
                 if k > 0 {
                     ui.same_line();
