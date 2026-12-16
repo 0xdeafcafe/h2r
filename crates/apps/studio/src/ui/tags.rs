@@ -407,8 +407,10 @@ pub fn fields(
     let Some(t) = doc.tag(id).cloned() else { return };
     let mut heading = TagHeader::new(app, &t);
     // The window's count is the Changes account's, the write chip's number.
+    let mut changed = 0;
     if app.browsing().is_none() && t.access == Access::Edit {
-        heading.unsaved = fields::row::unsaved_words(Some(changes::unsaved(app, &mut st.changes, id)));
+        changed = changes::unsaved(app, &mut st.changes, id);
+        heading.unsaved = fields::row::unsaved_words(Some(changed));
     }
     st.header = heading.probe_lines();
     let key = TagKey::new(t.group, &t.name);
@@ -485,6 +487,12 @@ pub fn fields(
     }
     if form && fields::rich::tab(t.group, &st.panel.settings.tab) == "data" {
         grid::fit_form(&mut panes);
+        let picture = if matches!(&t.group.0, b"weap" | b"bipd") {
+            st.visual.summary_model(app, &key, gpu, pictures, panes.aside.is_some())
+        } else {
+            None
+        };
+        st.panel.prepare_summary(id, changed, picture);
     }
     let f = panes.form;
     pane(ui, "##tag-form", [ox + f.x, oy], [f.w, height], restore, &mut scroll.form, || {
@@ -499,6 +507,12 @@ pub fn fields(
             }
         }
         tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, in_head, actions);
+        if st.panel.summary_changed_clicked() {
+            let find = &mut app.tag_views.live.find;
+            find.hidden = false;
+            find.scope = crate::app::tag_view::FindScope::Tag;
+            find.selected = None;
+        }
     });
     drawn.form = Some(rect(f));
     if let Some(s) = panes.second

@@ -218,3 +218,226 @@ impl Root<'_> {
 fn decimal(n: f64) -> String {
     format!("{n:.2}").trim_end_matches('0').trim_end_matches('.').to_owned()
 }
+
+use super::{Cx, PanelState, empty_list};
+use crate::theme;
+use crate::ui::controls::{self, sheet};
+use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
+use std::sync::Arc;
+use tags::registry::Layout;
+
+type Picture = (TextureId, [u32; 2]);
+
+#[derive(Default)]
+pub(super) struct State {
+    tag: Option<TagId>,
+    page: usize,
+    focus: Option<usize>,
+    picture: Option<Picture>,
+    changed: Option<usize>,
+    filtered: bool,
+}
+
+impl PanelState {
+    /// The page owns both the Changes account and the preview texture.
+    pub(crate) fn prepare_summary(&mut self, tag: TagId, changed: usize, picture: Option<Picture>) {
+        if self.summary.tag != Some(tag) {
+            self.summary = State { tag: Some(tag), ..State::default() };
+        }
+        self.summary.changed = Some(changed);
+        self.summary.picture = picture;
+    }
+
+    pub(crate) fn summary_changed_clicked(&mut self) -> bool {
+        std::mem::take(&mut self.summary.filtered)
+    }
+}
+
+impl Cx<'_, '_> {
+    pub(super) fn summary(&mut self, at: u32, layout: &Arc<Layout>, named: &[&Row]) {
+        let Some(t) = self.doc.tag(self.tag) else { return };
+        let root = Root { doc: self.doc, tag: self.tag, at, rows: named };
+        let facts = root.facts(t.group, |field| self.numeric_default(field));
+        let state = &mut self.st.summary;
+        let changed = state.changed.take().or_else(|| row::unsaved(self.doc, self.tag)).unwrap_or(controls::UNCOUNTED);
+        let path = state.draw(self.ui, &facts, changed, t.group);
+        if state.filtered {
+            self.st.settings.search.clear();
+            self.st.settings.changed = true;
+            self.st.settings_changed = true;
+        }
+        if let Some(path) = path {
+            self.jump_to_fact(at, layout, named, path);
+        }
+    }
+
+    /// Use the same selection as a row click and the same one-shot reveal
+    /// as a search result. Keep an empty list visible after focus clears.
+    fn jump_to_fact(&mut self, at: u32, layout: &Arc<Layout>, named: &[&Row], path: &str) {
+        let Ok(focus) = tag_api::field_focus(self.doc, self.tag, path) else { return };
+        if let Some(r) = named.iter().find(|r| r.path == path) {
+            if empty_list(r)
+                && let Some(first) = named.iter().find(|other| other.field.section == r.field.section)
+            {
+                self.st.show_empty.insert((self.tag, first.address));
+            }
+            self.select(at, layout, r);
+        } else if let Ok((child, def, _)) = tag_api::resolve(self.doc, self.tag, path)
+            && let Some((prefix, _)) = path.rsplit_once('.')
+        {
+            self.prefix = format!("{prefix}.");
+            let rows = row::rows(self.doc, self.tag, child, &def, &self.st.context(&self.prefix));
+            if let Some(r) = rows.iter().find(|r| r.path == path) {
+                self.select(child, &def, r);
+            }
+            self.prefix.clear();
+        }
+        self.st.focus_field(self.tag, focus);
+    }
+}
+
+const TILE_H: f32 = 44.0;
+const PAD: f32 = sheet::GAP;
+
+impl State {
+    fn draw<'a>(&mut self, ui: &Ui, facts: &'a Facts, changed: usize, group: FourCC) -> Option<&'a str> {
+        let [x, y] = ui.cursor_screen_pos();
+        let width = ui.content_region_avail()[0].max(1.0);
+        let inner = (width - 2.0 * PAD).max(1.0);
+        let pages = facts.tiles.len().div_ceil(PAGE).max(1);
+        self.page = self.page.min(pages - 1);
+        let tiles = &facts.tiles[self.page * PAGE..facts.tiles.len().min((self.page + 1) * PAGE)];
+        let picture = self.picture.take();
+        // A weapon's picture accompanies its six facts. On a biped the
+        // picture is itself the value of the Model tile.
+        let portrait = group.0 == *b"weap" && inner >= 3.0 * sheet::S && picture.is_some();
+        let lead = if portrait { TILE_H + 2.0 * PAD } else { 0.0 };
+        let room = inner - lead;
+        let n = tiles.len();
+        let across = ((room / sheet::S) as usize).max(1).min(n.max(1));
+        let lines = n.div_ceil(across);
+        let cols = n.div_ceil(lines.max(1)).max(1);
+        let step = (room + PAD) / cols as f32;
+        let top = y + sheet::TITLE_H + PAD;
+        let foot = top + lines as f32 * (TILE_H + PAD);
+        let height = foot - y + theme::control_h() + sheet::SECTION_PAD[1];
+        theme::panel_rect([x, y], [width, height], false);
+        let dl = theme::paint();
+        let _clip = dl.clip([x, y], [x + width, y + height]);
+        {
+            let _title = theme::push_title_at(ui, theme::PANE_TITLE_SIZE);
+            dl.add_text([x + PAD, y + ((sheet::TITLE_H - ui.text_line_height()) * 0.5).round()], theme::TEXT, "Summary");
+        }
+        let rule = y + sheet::TITLE_H - 0.5;
+        dl.add_line([x + 1.0, rule], [x + width - 1.0, rule], theme::LINE).build();
+        if pages > 1 {
+            let size = theme::control_h();
+            let right = x + width - PAD - size;
+            ui.set_cursor_screen_pos([right - size, y + 1.0]);
+            if theme::chevron_button(ui, "summary-prev", "Previous facts", theme::Chevron::Left) {
+                self.page = (self.page + pages - 1) % pages;
+            }
+            ui.set_cursor_screen_pos([right, y + 1.0]);
+            if theme::chevron_button(ui, "summary-next", "Next facts", theme::Chevron::Right) {
+                self.page = (self.page + 1) % pages;
+            }
+            let _caption = theme::push_caption(ui);
+            let page = format!("{} of {pages}", self.page + 1);
+            dl.add_text([right - size - PAD - ui.calc_text_size(&page)[0], y + 7.0], theme::DIM, page);
+        }
+        if portrait && let Some(pic) = picture {
+            image(ui, pic, [x + PAD, top], [lead - PAD, foot - top - PAD]);
+        }
+        // Scope Tab to this pane. The application does not enable global
+        // ImGui keyboard navigation. Leave text edits and other panes alone.
+        if !ui.is_window_focused() || ui.is_any_item_active() || ui.is_mouse_clicked(MouseButton::Left)
+            || ui.is_key_pressed(Key::Escape) || ui.scroll_y() >= foot - y
+        {
+            self.focus = None;
+        } else if ui.is_key_pressed(Key::Tab) && !ui.io().want_text_input() {
+            self.focus = if ui.io().key_shift() {
+                self.focus.map_or(Some(n), |i| i.checked_sub(1))
+            } else {
+                self.focus.map_or(Some(0), |i| (i < n).then_some(i + 1))
+            };
+        }
+        let mut jump = None;
+        for (i, tile) in tiles.iter().enumerate() {
+            let left = x + PAD + lead + (step * (i % cols) as f32).round();
+            let y = top + (TILE_H + PAD) * (i / cols) as f32;
+            ui.set_cursor_screen_pos([left, y]);
+            let model = if tile.path == "model" { picture } else { None };
+            if tile.draw(ui, (step - PAD).floor().max(1.0), model, self.focus == Some(i)) {
+                jump = Some(tile.path.as_str());
+            }
+        }
+        ui.set_cursor_screen_pos([x + PAD, foot]);
+        {
+            let _caption = theme::push_caption(ui);
+            let text = if changed == controls::UNCOUNTED { "Changed".into() } else { format!("{changed} changed") };
+            let w = ui.calc_text_size(&text)[0] + PAD;
+            let h = theme::control_h();
+            let (click, hot, _) = theme::press_box(ui, &format!("{text}###summary-changed"), [w.min(inner), h]);
+            let baseline = foot + ((h - ui.text_line_height()) * 0.5).round();
+            dl.add_text([x + PAD, baseline], theme::ACCENT_BRIGHT, &text);
+            if hot {
+                dl.add_line([x + PAD, foot + h - 2.0], [x + w, foot + h - 2.0], theme::ACCENT_BRIGHT).build();
+            }
+            ui.set_item_tooltip("Show changed fields in this tag");
+            self.filtered = click || enter(ui, self.focus == Some(n));
+            let count = format!("{} of {} set", facts.set, facts.total);
+            dl.add_text([x + PAD + w + PAD, baseline], theme::DIM, count);
+        }
+        if jump.is_some() || self.filtered {
+            self.focus = None;
+        }
+        ui.set_cursor_screen_pos([x, y + height]);
+        ui.dummy([width, 0.0]);
+        jump
+    }
+}
+
+impl Tile {
+    fn draw(&self, ui: &Ui, w: f32, model: Option<Picture>, focus: bool) -> bool {
+        let [x, y] = ui.cursor_screen_pos();
+        let id = format!("{}###summary-{}", self.label, self.path);
+        let (clicked, hot, held) = theme::press_box(ui, &id, [w, TILE_H]);
+        let dl = theme::paint();
+        let end = [x + w, y + TILE_H];
+        let fill = if held { theme::CONTROL_PRESS } else if hot { theme::CONTROL_HOVER } else { theme::PANE };
+        dl.add_rect([x, y], end, fill).filled(true).build();
+        let line = if hot { theme::LINE_HOVER } else { theme::LINE };
+        dl.add_rect([x + 0.5, y + 0.5], [end[0] - 0.5, end[1] - 0.5], line).build();
+        let room = (w - 2.0 * PAD).max(1.0);
+        if let Some(pic) = model {
+            image(ui, pic, [x + PAD, y + 2.0], [room, TILE_H - 4.0]);
+        } else {
+            {
+                let _medium = theme::push_medium(ui);
+                let _small = ui.push_font_with_size(None, theme::MICRO_SIZE);
+                dl.add_text([x + PAD, y + 6.0], theme::FAINT, controls::fit_text(ui, &self.label, room));
+            }
+            let _value = theme::push_title_at(ui, theme::PANE_TITLE_SIZE);
+            let ink = if self.set { theme::TEXT } else { theme::DIM };
+            dl.add_text([x + PAD, y + 22.0], ink, controls::fit_text(ui, &self.value, room));
+        }
+        ui.set_item_tooltip(format!("Go to {} · {}", self.label, self.value.replace(['\n', '\r'], " ")));
+        clicked || enter(ui, focus)
+    }
+}
+
+fn enter(ui: &Ui, focus: bool) -> bool {
+    if focus {
+        theme::key_ring(ui);
+    } else {
+        theme::nav_ring(ui);
+    }
+    focus && ui.is_item_visible() && controls::enter_pressed(ui)
+}
+
+fn image(ui: &Ui, (id, [w, h]): Picture, [x, y]: [f32; 2], [width, height]: [f32; 2]) {
+    let fit = (width / w.max(1) as f32).min(height / h.max(1) as f32);
+    let (a, b) = (w as f32 * fit, h as f32 * fit);
+    let p = [x + (width - a) * 0.5, y + (height - b) * 0.5];
+    ui.get_window_draw_list().add_image(id, p, [p[0] + a, p[1] + b], [0.0; 2], [1.0; 2], theme::IMAGE);
+}

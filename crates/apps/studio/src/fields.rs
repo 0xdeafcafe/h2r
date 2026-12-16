@@ -61,6 +61,7 @@ pub mod rich;
 pub mod row;
 pub mod shader;
 mod string_id;
+mod summary;
 pub mod table;
 pub mod titles;
 pub mod view_as;
@@ -380,6 +381,7 @@ pub struct Element {
 /// The panel's UI state (one per place the panel is drawn).
 #[derive(Default)]
 pub struct PanelState {
+    summary: summary::State,
     /// Section fold overrides, scoped to this tag and element.
     sections: HashMap<(TagId, u32, String), bool>,
     storage_order: bool,
@@ -1250,6 +1252,9 @@ impl Cx<'_, '_> {
         );
         let (mut named, mut unnamed) = row::split(&shown);
         if self.form && self.scope.is_empty() {
+            if self.prefix.is_empty() {
+                self.summary(at, layout, &named);
+            }
             let own = named.iter().any(|r| r.field.section.is_empty());
             for section in crate::ui::tags::outline::section_order(&layout.fields, !self.st.storage_order) {
                 let here: Vec<_> = named.iter().copied().filter(|r| r.field.section == section).collect();

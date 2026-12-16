@@ -2498,8 +2498,11 @@ mod tests {
         check_y("path bar", path[1], toolbar + grid::TOOLBAR_H);
         let section = toolbar + grid::TOOLBAR_H + grid::PATH_BAR_H;
         check_y("end of path bar", path[3], section);
-        check_y("section", first_row, section);
-        let row = section + sheet::TITLE_H + sheet::SECTION_PAD[1];
+        check_y("summary", first_row, section);
+        let changed = h.scene.find("###summary-changed").expect("the summary's second line").0;
+        let fold = h.scene.find("Weapon section###card-fold").expect("the first section").0;
+        assert!(first_row < changed[1] && changed[3] < fold[1], "{first_row} {changed:?} {fold:?}");
+        let row = fold[3] - drawn.top + sheet::SECTION_PAD[1];
         let first = *h.studio.tags.panel.drawn_y.first().expect("a field in the section");
         check_y("first field", first, row);
         let speed = h.scene.find("Speed##label").expect("the first field's row").0;
