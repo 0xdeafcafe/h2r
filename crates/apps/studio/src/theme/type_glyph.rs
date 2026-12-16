@@ -129,6 +129,7 @@ fn destination(kind: &str, rest: &str) -> &'static str {
         ("imports", _) => icon::DRIVE,
         ("games", _) => icon::DISC,
         ("tool", "make") => icon::SPARKLES,
+        ("tool", "textures") => icon::PENCIL_RULER,
         ("tool", "image-editor") => icon::IMAGE,
         ("tool", "model-editor") => icon::BOX,
         ("tool", "history") => icon::DIFF,

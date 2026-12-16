@@ -1101,31 +1101,38 @@ mod tests {
     /// Dedicated editor workspaces use the same three regions.
     #[test]
     fn the_default_layout_places_every_window() {
-        use crate::ToolKind;
+        use crate::app::Surface;
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("workspaces");
         let mut app = App::new();
         app.set_data_root(source.0.join("data"));
+        app.live_account = crate::app::live_account::tests::admin();
         let workspaces = [
-            (ToolKind::Playlists, ["playlists-list", "playlists-entries", "playlists-inspector"]),
-            (ToolKind::UiScreens, ["screens-list", "screens-preview", "screens-inspector"]),
-            (ToolKind::Hud, ["hud-list", "hud-preview", "hud-inspector"]),
-            (ToolKind::Textures, ["textures-list", "textures-canvas", "textures-inspector"]),
+            (Surface::Playlists, "playlists", ["playlists-list", "playlists-entries", "playlists-inspector"]),
+            (Surface::UiScreens, "ui", ["screens-list", "screens-preview", "screens-inspector"]),
+            (Surface::Hud, "hud", ["hud-list", "hud-preview", "hud-inspector"]),
+            (Surface::Textures, "textures", ["textures-list", "textures-canvas", "textures-inspector"]),
         ];
         h.frames(&mut app, 1).unwrap();
         let mut regions = None;
         let mut workspace_keys = std::collections::HashSet::new();
-        for (tool, keys) in workspaces {
+        for (surface, page, keys) in workspaces {
             assert!(keys.iter().all(|key| workspace_keys.insert(*key)));
-            app.dispatch(Action::SetTool(tool));
+            app.dispatch(Action::Show(surface));
             h.frames(&mut app, 4).unwrap();
+            assert_eq!(app.page_key(app.front_page()), page);
+            assert_eq!(app.frame.body_drawn, Some("bench"));
             let actual = keys.map(|key| h.scene.find(&format!("win:###{key}")).unwrap().0);
             assert!(actual[0][2] < actual[1][0] && actual[1][2] < actual[2][0]);
             if let Some(regions) = regions {
-                assert_eq!(actual, regions, "{tool:?} must fit the same regions");
+                assert_eq!(actual, regions, "{surface:?} must fit the same regions");
             }
             regions = Some(actual);
         }
+        app.close_front_page().unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.surface(), Surface::Hud);
+        h.scene.find("win:###hud-preview").expect("the HUD behind Textures");
     }
 
     #[test]

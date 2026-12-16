@@ -452,6 +452,7 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::Packages => "Changes: edits in your packages and their load order",
         LinkPage::Strings => "Strings: the string tables",
         LinkPage::Fonts => "Fonts: the fonts the menus and the HUD draw with",
+        LinkPage::Textures => "Textures: browse and edit the open scenario's bitmaps",
         LinkPage::Make => "Make: each kind's Classic and AI makers, and the one chosen",
         LinkPage::ImageEditor => "Image editor: generate and edit a bitmap's picture",
         LinkPage::ModelEditor => "Model editor: the model section in edit mode",

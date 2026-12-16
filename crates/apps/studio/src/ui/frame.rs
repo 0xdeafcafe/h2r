@@ -437,6 +437,9 @@ fn inspector_views(ui: &Ui, labels: &[&str], id: &str, on: usize) -> Option<usiz
 }
 
 fn bench_of(app: &App) -> Bench {
+    if app.textures_in_front() {
+        return Bench::Tool;
+    }
     if let Some(l) = app.frame.chain.current() {
         return Bench::Link(l.clone());
     }
@@ -1527,7 +1530,7 @@ impl Studio {
         let (list, rest) = r.split_x((r.size[0] * 0.24).clamp(160.0, 300.0));
         let (centre, side) = rest.split_x(rest.size[0] - (rest.size[0] * 0.32).clamp(220.0, 360.0));
         let three = [list, centre, side];
-        match (app.front_doc(), app.surface()) {
+        match (app.visible_doc(), app.surface()) {
             (Some(Doc::Voice), _) => {
                 next(r);
                 super::voices::window(ui, app, &mut self.voices, self.dialogs);
@@ -1561,7 +1564,10 @@ impl Studio {
             (_, Surface::Playlists) => self.playlist_windows(ui, app, three, actions),
             (_, Surface::UiScreens) => self.ui_screen_windows(ui, app, gpu, three, actions),
             (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),
-            (_, Surface::Textures) => self.textures_windows(ui, app, gpu, three, actions),
+            (_, Surface::Textures) => {
+                app.sync_textures();
+                self.textures_windows(ui, app, gpu, three, actions);
+            }
             _ => {}
         }
     }

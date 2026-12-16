@@ -2364,9 +2364,11 @@ impl App {
                 self.follow_tool(tool);
                 self.leave_script_for(tool);
             }
-            // These editors have a document tab even before a file is
-            // picked. Switching the backing tool alone leaves Home in front.
-            Action::Show(surface @ (Surface::Playlists | Surface::UiScreens | Surface::Hud)) => {
+            // These editors have a page even before a file is picked.
+            // Switching the backing tool alone leaves Home in front.
+            Action::Show(
+                surface @ (Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Textures),
+            ) => {
                 if let Err(why) = self.go(shell::Dest::Tool(surface.tool())) {
                     self.error(why);
                 }
