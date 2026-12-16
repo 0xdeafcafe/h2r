@@ -421,7 +421,7 @@ fn preview_picture(
             let r = w.pixels();
             if hot.contains(&w.id) {
                 boxed(r, theme::WIDGET_ERROR, 3.0);
-            } else if bad.contains(&w.id.as_str()) {
+            } else if rects && bad.contains(&w.id.as_str()) {
                 boxed(r, theme::WIDGET_ERROR, 1.5);
             } else if rects {
                 boxed(r, theme::SCREEN_WIDGET, 1.0);

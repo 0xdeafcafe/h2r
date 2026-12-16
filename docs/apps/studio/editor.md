@@ -395,12 +395,13 @@ UI; `ui/ui_screens.rs` draws it.
   the preview, thumbnails, `ui.check` and `check.run`. It checks for changes
   on source sync, screen reload and the preview's file poll.
   Missing or unreadable required icons remain errors.
-- **Overlays**, clipped to the picture: widget rectangles
-  (`Widget::pixels`), the rules' title-safe and reserved areas, and the
-  findings' widgets (`layout::Issue::ids`) in red; a finding hovered in
-  the inspector outlines its widgets thicker. The widget under the mouse
-  is the topmost whose rectangle holds it (`UiScreens::widget_at`); the
-  inspector shows its entry of `View::json`.
+- **Overlays** start with just the selection and its handles.
+  **Rects** outlines widgets (`Widget::pixels`) and marks findings
+  (`layout::Issue::ids`) in red. **Title safe** and **Reserved** show
+  the corresponding areas independently. Hovering a finding highlights
+  its widgets even with the guides off.
+- **Hover** finds the topmost widget under the pointer
+  (`UiScreens::widget_at`) and shows its `View::json` entry in the inspector.
 - **The pad** sends `Action::UiPress(Input)` to the `Live` page; the
   effect goes to the log. Above it the screen's title, then the focused
   row (`Focus · row n` faint, then its label). The keys keep the

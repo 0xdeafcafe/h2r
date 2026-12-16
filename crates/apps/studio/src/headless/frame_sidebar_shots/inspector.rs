@@ -136,3 +136,31 @@ fn transform_keeps_each_axis_clear_of_its_number() {
         }
     });
 }
+
+fn campaigns(t: &crate::play::testing::Temp) -> App {
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.dispatch(Action::OpenPage("ui".into()));
+    app.dispatch(Action::UiPick(crate::app::Pick::Native {
+        screen: "campaigns".into(),
+        state: "focus-0".into(),
+    }));
+    app
+}
+
+#[test]
+fn campaigns_shows_the_selected_title_with_guides_off() {
+    use crate::app::ui_screens::edit::EditAction;
+    capture("campaign selection", |h, found| {
+        let t = crate::play::testing::Temp::new("campaign-selection");
+        let mut app = campaigns(&t);
+        app.dispatch(Action::UiEdit(EditAction::Select(Some("title".into()))));
+        snap(h, &mut app, found, "campaign-selection");
+        let s = &app.ui_screens;
+        if s.show_rects || s.show_safe || s.show_reserved || s.edit.selected.as_deref() != Some("title")
+            || h.studio.ui_screens.shown.is_none()
+        {
+            found.0.push("expected a campaign preview with just the title selected".into());
+        }
+    });
+}
