@@ -34,6 +34,13 @@ fn an_off_menu_row_and_tool_show_why_on_hover() {
         h.screenshot(&mut app, 4, &dir.join(format!("{name}.png"))).unwrap();
         assert!(tooltips(&h) > 0, "{name}: the off row shows no tooltip");
     }
+    // The Library rows beside them are on: no reason borrowed from the
+    // off row in the column to their left.
+    for id in ["fonts", "films"] {
+        h.step(&mut app, &Step::Hover(format!("###bar-{id}"))).unwrap();
+        h.frames(&mut app, 4).unwrap();
+        assert_eq!(tooltips(&h), 0, "{id}: an on row shows the off row's reason");
+    }
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
 
     // The World toolbar's More > Delete with nothing selected.

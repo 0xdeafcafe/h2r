@@ -1536,11 +1536,15 @@ impl Drop for Off<'_> {
             return;
         }
         // A block of rows: the rect from where it began to its last item,
-        // the window's width wide once it runs past one line.
+        // the window's width wide once it runs past one line. One item,
+        // however tall (a menu row with its explainer), is its own rect:
+        // widened, a row in a menu's first column would answer for the
+        // columns beside it.
         let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
         let lo = [self.start[0].min(min[0]), self.start[1].min(min[1])];
         let mut hi = max;
-        if max[1] > self.start[1] + ui.frame_height_with_spacing() {
+        let rows = min[1] > self.start[1] + 0.5;
+        if rows && max[1] > self.start[1] + ui.frame_height_with_spacing() {
             hi[0] = hi[0].max(ui.window_pos()[0] + ui.window_size()[0]);
         }
         if ui.is_window_hovered() && ui.is_mouse_hovering_rect(lo, hi) {
