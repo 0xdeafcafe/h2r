@@ -1642,7 +1642,7 @@ mod tests {
         h.step(&mut window, &Step::Click(format!("##document-tabs>###document-{weap:?}"), Button::Left)).unwrap();
         assert_eq!(window.front_doc(), Some(weap));
         // Closing the front document shows the most recently used tab left
-        // open, the kit (docs/apps/studio/frame.md, "The front tab closes").
+        // open, the kit (docs/apps/studio/frame.md, "Pages and focus").
         window.dispatch(Action::CloseDoc(weap));
         assert!(!window.tabs().iter().any(|t| t.doc == weap));
         assert_eq!(window.front_doc(), Some(kit));
