@@ -1,4 +1,6 @@
 import catalogue from './catalogue.json' with { type: 'json' }
+import measurements from './door-measures.json' with { type: 'json' }
+import { families } from './families.mjs'
 
 export const { maps, parts, verified } = catalogue
 export const byKey = new Map(parts.map((p) => [p.key, p]))
@@ -15,13 +17,14 @@ export const pickable = (p) =>
   p.faces >= 16
 export const activeMaps = Object.keys(maps).filter((m) => parts.some((p) => p.map === m && pickable(p)))
 export const defaults = {
-  seed: 3087,
-  count: 7,
+  seed: 1493,
+  count: 5,
   style: 'branch',
-  exterior: 'riverworld',
-  interior: 'b30',
-  pool: activeMaps,
-  gap: 1.6,
+  exterior: 'a30',
+  interior: 'dangercanyon',
+  pool: families.classic[1],
+  gap: 0.7,
+  fitDoors: true,
 }
 export function random(seed) {
   let a = seed >>> 0
@@ -42,7 +45,6 @@ export const minus = (a, b) => a.map((v, i) => v - b[i])
 export const world = (node, p) => plus(node.at, turn(p, node.yaw))
 const axis = (i) => [Math.round(Math.cos((i * Math.PI) / 2)), Math.round(Math.sin((i * Math.PI) / 2)), 0]
 export const heading = ([x, y]) => (Math.round((Math.atan2(y, x) * 2) / Math.PI) + 4) % 4
-const sample = (rng, list) => list[Math.floor(rng() * list.length)]
 const overlaps = (a, b) =>
   [0, 1].every((i) => Math.abs(a.at[i] - b.at[i]) < (a.size[i] + b.size[i]) / 2 + 0.035)
 export function bounds(node) {
@@ -50,24 +52,43 @@ export function bounds(node) {
   return { at: node.at, size: heading(turn([1, 0], node.yaw)) % 2 ? [y, x, z] : [x, y, z] }
 }
 const sides = [0, 1, 2, 3]
-function dock(p, d) {
+export const openingSize = (part, cap) => measurements[part.key]?.[cap]
+export function discrepancy(a, b) {
+  if (!a || !b) return Infinity
+  return Math.max(
+    Math.abs(Math.log(a.width / b.width)),
+    Math.abs(Math.log(a.height / b.height)),
+    Math.abs(a.fill - b.fill),
+    a.depth / a.width,
+    b.depth / b.width,
+  )
+}
+function dock(p, d, fit) {
   const n = axis(d),
     extent = p.dims[d % 2] / 2
   // Prefer an outer cut. Plan-only bays remain explicit in the exported recipe.
   const candidates = p.anchors.filter(
     (a) =>
-      Math.abs(a.n[2]) < 0.12 &&
+      Math.abs(a.n[2]) < (fit ? 0.2 : 0.12) &&
       heading(a.p) === d &&
       Math.abs(a.n[d % 2]) > 0.61 &&
       Math.abs(a.p[d % 2]) > extent * 0.5,
   )
   const a = candidates.sort((a, b) => b.edges - a.edges)[0]
+  const size = fit && a ? openingSize(p, a.k) : null
+  if (size) {
+    // The Studio center is a vertex average. Uneven bevels can put it far
+    // from the middle of the opening. Use the center of the threshold.
+    const [x, y] = a.n,
+      scale = size.offset / Math.hypot(x, y)
+    return { d, pt: plus(a.p, [scale * y, -scale * x, size.bottom]), cap: a.k, size }
+  }
   const pt = n.map((v) => v * extent)
   pt[2] = -0.5 * p.dims[2] + 0.5
   return { d, pt: a?.p ?? pt, cap: a?.k ?? null }
 }
-function node(part, at, yaw) {
-  return { part, at, yaw, ports: sides.map((i) => dock(part, i)), taken: [] }
+function node(part, at, yaw, fit) {
+  return { part, at, yaw, ports: sides.map((i) => dock(part, i, fit)), taken: [] }
 }
 function order(rng, list) {
   return list
@@ -86,7 +107,10 @@ function join(a, i, b, j, room, links, boxes, gap) {
   )
   b.yaw = a.yaw + ((i - j + 2) * Math.PI) / 2
   b.at = minus(end, turn(pb.pt, b.yaw))
-  const width = Math.min(1.38, a.part.dims[1 - (i % 2)] * 0.47, b.part.dims[1 - (j % 2)] * 0.47)
+  const width =
+    pa.size && pb.size
+      ? Math.min(pa.size.width, pb.size.width)
+      : Math.min(1.38, a.part.dims[1 - (i % 2)] * 0.47, b.part.dims[1 - (j % 2)] * 0.47)
   const size = heading(dir) % 2 ? [width, gap] : [gap, width]
   const path = { at: plus(start, end).map((v) => v / 2), size }
   if (boxes.some((o) => overlaps(o, bounds(b)) || (o.node !== a && overlaps(o, path)))) return false
@@ -124,7 +148,7 @@ export function generate(opts) {
       .sort((a, b) => b.score - a.score)
     if (!k) {
       const p = ranked[0].p,
-        first = node(p, [0, 0, p.dims[2] / 2], 0)
+        first = node(p, [0, 0, p.dims[2] / 2], 0, opts.fitDoors)
       room.push(first)
       boxes.push({ ...bounds(first), node: first })
       continue
@@ -147,19 +171,30 @@ export function generate(opts) {
           )
         else
           free.sort((a, b) => Number(parent.ports[b].cap != null) - Number(parent.ports[a].cap != null))
-        for (const { p } of ranked.slice(0, 20)) {
-          const b = node(p, [0, 0, 0], 0),
+        const options = []
+        for (const { p, score } of ranked.slice(0, 20)) {
+          const b = node(p, [0, 0, 0], 0, opts.fitDoors),
             ports = order(rng, sides).sort(
               (a, c) => Number(b.ports[c].cap != null) - Number(b.ports[a].cap != null),
             )
           for (const i of free)
             for (const j of ports) {
               if (requireCaps && (parent.ports[i].cap == null || b.ports[j].cap == null)) continue
-              if (join(parent, i, b, j, room, links, boxes, opts.gap)) {
+              if (opts.fitDoors && requireCaps) {
+                const delta = discrepancy(parent.ports[i].size, b.ports[j].size)
+                const straight = opts.style === 'spine' && (i + 2) % 4 === parent.taken[0]
+                options.push({ i, b, j, priority: score - 7 * delta + (straight ? 1 : 0) })
+              } else if (join(parent, i, b, j, room, links, boxes, opts.gap)) {
                 placed = true
                 break outer
               }
             }
+        }
+        for (const { i, b, j } of options.sort((x, y) => y.priority - x.priority)) {
+          if (join(parent, i, b, j, room, links, boxes, opts.gap)) {
+            placed = true
+            break outer
+          }
         }
       }
     if (!placed) throw Error('No clear connection. Try another seed or more source maps.')
@@ -215,7 +250,8 @@ export function recipe(config, layout) {
 }
 export function restore(record) {
   if (record?.format !== 'incursion.facility/1') throw Error('Choose an Incursion facility JSON file.')
-  const { seed, count, style, exterior, interior, pool, gap, example, picks } = record.config || {}
+  const { seed, count, style, exterior, interior, pool, gap, example, picks, fitDoors } =
+    record.config || {}
   if (
     !Number.isInteger(seed) ||
     seed < 0 ||
@@ -229,7 +265,8 @@ export function restore(record) {
     !pool.every((m) => activeMaps.includes(m)) ||
     ![exterior, interior].every((m) => m === '' || pool.includes(m)) ||
     !Number.isFinite(gap) ||
-    gap < 1 ||
+    gap < 0.1 ||
+    (fitDoors != null && typeof fitDoors !== 'boolean') ||
     gap > 6 ||
     (example != null && (!Number.isInteger(example) || !verified[example]))
   )
@@ -242,6 +279,7 @@ export function restore(record) {
     interior,
     pool: [...new Set(pool)],
     gap,
+    fitDoors: fitDoors === true,
     example: example ?? null,
   }
   if (picks != null) {

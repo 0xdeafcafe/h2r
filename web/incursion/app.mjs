@@ -13,6 +13,9 @@ import {
   recipe,
   restore,
 } from './layout.mjs'
+import { families, familyOf } from './families.mjs'
+import { openings, compare } from './openings.mjs'
+import { doorDialog } from './doors.mjs'
 import { makeViewer } from './viewer.mjs'
 import { tones, linkedGeometry } from './architecture.mjs'
 
@@ -96,6 +99,7 @@ let afterPaint,
 const history = [],
   linked = new Map()
 const viewer = makeViewer(inspect)
+const profiles = new Map()
 const pending = new Map(),
   unavailable = new Set()
 let available = new Set()
@@ -105,6 +109,7 @@ function linkDocument(doc, p) {
     obj.geometry?.dispose()
     obj.material?.dispose()
   })
+  profiles.set(p.key, openings(doc, p))
   linked.set(p.key, doc)
 }
 async function loadSection(p) {
@@ -137,6 +142,7 @@ function notice(s) {
 }
 function update() {
   $('seed').value = draft.seed
+  html('family', (families[familyOf(draft.pool)]?.[0] ?? 'Mixed styles') + svg('more'))
   for (const key of ['count', 'gap']) {
     const el = $(key)
     el.value = draft[key]
@@ -177,6 +183,11 @@ function paint() {
   solo = false
   $('details').hidden = true
   viewer.show(layout, linked)
+  const close = layout.links.filter(
+    (e) => compare(layout, e, profiles).reason === 'Close outlines',
+  ).length
+  $('doors').textContent = 'Door shapes · ' + close + '/' + layout.links.length
+  $('doors').title = 'Compare rim outlines in the current placements'
   const n = layout.room.length,
     games = new Set(layout.room.map((n) => game(n.part)))
   document.querySelector('h1').textContent = layout.checked ? 'Next layout' : 'Layout'
@@ -189,6 +200,7 @@ function paint() {
     layout.links.length +
     ' joins' +
     (innerWidth > 970 ? ' · ' + games.size + ' game' + (games.size === 1 ? '' : 's') : '')
+  if (!bound) $('doors').textContent = 'Door shapes'
   $('cut').disabled = bound === 0
   $('link').textContent = bound === n ? 'Mesh sources' : 'Link meshes'
   $('warning').className = layout.checked ? 'ok' : ''
@@ -314,7 +326,10 @@ function inspect(i) {
   })
   button('useMap', () => {
     draft.exterior = p.map
-    draft.pool = [...new Set([...draft.pool, p.map])]
+    if (!draft.pool.includes(p.map)) {
+      draft.pool = families[familyOf([p.map])][1]
+      draft.interior = ''
+    }
     update()
     run(true)
   })
@@ -381,14 +396,50 @@ function swap(index) {
   }
   list()
 }
+button('doors', () => doorDialog(layout, profiles, modal))
+button('family', () => {
+  const which = familyOf(draft.pool)
+  const opts = [...Object.entries(families), ['mixed', ['Mixed styles', activeMaps]]]
+  modal(
+    'Building style',
+    '<p>Each base uses one style unless you choose Mixed styles. Manage narrows the maps within a style.</p><div id="choices">' +
+      opts
+        .map(
+          ([key, [name, pool]]) =>
+            '<button class="option familyOption ' +
+            (which === key ? 'on' : '') +
+            '" data-family="' +
+            key +
+            '"><strong>' +
+            name +
+            '</strong><small>' +
+            (key === 'mixed' ? 'All games and materials' : pool.map((m) => maps[m][1]).join(' · ')) +
+            '</small></button>',
+        )
+        .join('') +
+      '</div>',
+  )
+  $('choices').onclick = (e) => {
+    const key = e.target.closest('button')?.dataset.family
+    if (!key) return
+    const pool = families[key]?.[1] ?? activeMaps
+    hide()
+    show({ ...draft, fitDoors: true, example: null, pool, exterior: '', interior: '', picks: undefined })
+  }
+})
 function picker(id) {
+  const availableMaps = families[familyOf(draft.pool)]?.[1] ?? activeMaps
   const many = id === 'pool',
     enabled = new Set(draft.pool)
   modal(
     many ? 'Enabled sources' : id === 'exterior' ? 'Exterior approach' : 'Interior',
     '<input type="search" id="search" placeholder="Search maps" aria-label="Search maps">' +
       (many
-        ? '<div class="group"><button data-set="all">All</button><button data-set="1">Halo 1</button><button data-set="2">Halo 2</button><button data-set="3">Halo 3</button><button data-set="none">Clear</button></div>'
+        ? '<div class="group"><button data-set="all">All</button>' +
+          (availableMaps === activeMaps
+            ? '<button data-set="1">Halo 1</button><button data-set="2">Halo 2</button><button data-set="3">Halo 3</button>'
+            : '') +
+          '<button data-set="none">Clear</button></div>'
         : '<button class="option" id="any">Any enabled map</button>') +
       '<div id="choices"></div>' +
       (many ? '<button class="generate" id="apply"></button>' : ''),
@@ -396,7 +447,7 @@ function picker(id) {
   function redraw() {
     let out = ''
     for (const g of [1, 2, 3]) {
-      const ids = activeMaps.filter(
+      const ids = availableMaps.filter(
         (m) => maps[m][0] === g && maps[m][1].toLowerCase().includes($('search').value.toLowerCase()),
       )
       if (!ids.length) continue
@@ -446,12 +497,12 @@ function picker(id) {
     for (const b of document.querySelectorAll('[data-set]'))
       b.onclick = () => {
         enabled.clear()
-        for (const id of activeMaps)
+        for (const id of availableMaps)
           if (b.dataset.set === 'all' || maps[id][0] === Number(b.dataset.set)) enabled.add(id)
         redraw()
       }
     button('apply', () => {
-      draft.pool = activeMaps.filter((m) => enabled.has(m))
+      draft.pool = availableMaps.filter((m) => enabled.has(m))
       for (const k of ['exterior', 'interior']) if (!enabled.has(draft[k])) draft[k] = ''
       hide()
       update()
@@ -597,6 +648,7 @@ button('link', () => {
   if (linked.size)
     button('unlink', () => {
       linked.clear()
+      profiles.clear()
       available.clear()
       hide()
       draw()

@@ -31,7 +31,7 @@ contain no source meshes or textures.
 
 ## Try a combination
 
-- Seed 3087 starts with Valhalla and The Silent Cartographer. The exterior
+- Seed 1493 starts with Halo and Danger Canyon. **Building style** groups maps by architecture and materials. The default classic metal group includes Assault on the Control Room. Choose **Mixed styles** for cross-game combinations. The exterior
   and interior controls choose the first two source maps. These roles express
   design intent. A cut from an outdoor map may itself be indoors.
 - Change the source pool, route shape, section count or connector length.
@@ -47,18 +47,31 @@ contain no source meshes or textures.
 ## What the checks cover
 
 `catalogue.json` records measurements from Studio's non-destructive
-`bsp.mesh.snip` copies. The 229 selections include flat surfaces and oversized
-pieces. The size and face filters in `layout.mjs` admit 163 for automatic
-placement across 17 maps.
+`bsp.mesh.snip` copies. The 246 selections include flat surfaces and oversized
+pieces. The size and face filters in `layout.mjs` admit 180 for automatic
+placement across 18 maps.
 
 | Source | Maps |
 |---|---|
-| Halo 1 | Halo, Danger Canyon, Infinity, Death Island, The Silent Cartographer, Gephyrophobia |
+| Halo 1 | Halo, Danger Canyon, Assault on the Control Room, Infinity, Death Island, The Silent Cartographer, Gephyrophobia |
 | Halo 2 | Relic, Lockout, Sanctuary, Colossus, Coagulation, Delta Halo |
 | Halo 3 | Valhalla, Cold Storage, Construct, Guardian, Sandtrap |
 
-The generator places disjoint horizontal bounds and prefers two measured cuts
-for each connection. Amber guides show proposals. A null cap in a recipe
+The generator places disjoint horizontal bounds. New proposals rank candidate
+cuts by width, height, area fraction and flatness and align their thresholds.
+The measures in `door-measures.json` come from boundary cycles of each selected
+face set matched to Studio's cap centers and corner counts. Earlier recipes
+without `fitDoors` retain the original center alignment.
+
+**Door shapes** overlays the linked boundaries in a common plane at one scale.
+The count covers close outline pairs in this placement. The diagnostic requires
+opposing normals within roughly 6° of the route axis, rim depths within 0.02
+world units of their plane and a maximum bidirectional vertex-to-edge distance
+of 0.05 world units (about 15 cm). This approximation can miss obstructions
+between samples. Missing geometry cannot pass the comparison.
+
+The route grows one piece per connection, so it cannot close a loop.
+A requested route shape is a preference. Amber guides show proposals. A null cap in a recipe
 means that end needs an opening. Even an aligned pair of centers can have
 different cross sections, floor heights or obstructions.
 

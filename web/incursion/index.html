@@ -17,9 +17,10 @@
  <div class="row"><label for="count">Sections</label><output id="num"></output></div><input id="count" type="range" min="2" max="12">
  <label>Route shape</label>
  <div id="styles" class="segments"><button data-style="spine">Spine</button><button data-style="branch">Branch</button><button data-style="hub">Hub</button></div>
- <div class="row"><label for="gap">Connector length</label><output id="length"></output></div><input id="gap" type="range" min="1" max="6" step=".1">
+ <div class="row"><label for="gap">Connector length</label><output id="length"></output></div><input id="gap" type="range" min=".1" max="6" step=".1">
  <hr>
  <div class="heading"><h2>Sources</h2><button class="bare" id="pool">Manage</button></div>
+ <div class="family"><label for="family">Building style</label><button class="select" id="family"></button></div>
  <label for="exterior">Exterior approach</label><button class="select" id="exterior"></button>
  <label for="interior">Interior</label><button class="select" id="interior"></button>
  <div class="pool" id="coverage"></div>
@@ -42,7 +43,7 @@
   <div id="hint">Drag to orbit · Scroll to zoom · Click to inspect</div>
   <div id="toast" role="status" hidden></div>
  </div>
- <div id="rail"><div class="heading"><h2>Assembly</h2><span id="summary"></span><button class="bare" id="link">Link meshes</button></div><div id="cards"></div></div>
+ <div id="rail"><div class="heading"><h2>Assembly</h2><span id="summary"></span><button id="doors">Door shapes</button><button class="bare" id="link">Link meshes</button></div><div id="cards"></div></div>
 </section>
 </main>
 <dialog id="dialog"><div class="heading"><h2 id="dialogTitle"></h2><button id="close" aria-label="Close dialog">×</button></div><div id="content"></div></dialog>

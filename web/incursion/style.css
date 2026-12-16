@@ -958,3 +958,60 @@ dialog .generate {
     display: none;
   }
 }
+.familyOption {
+  display: grid;
+  gap: 4px;
+  justify-content: stretch;
+}
+.familyOption small {
+  margin: 0;
+  line-height: 1.55;
+}
+.family .select {
+  color: var(--mint);
+}
+#doors {
+  margin-left: auto;
+  font-size: 12px;
+  min-height: 26px;
+}
+#link {
+  margin-left: 0;
+}
+#outline svg {
+  width: 100%;
+  background: #0b141e;
+  border-radius: 8px;
+  margin: 6px 0;
+}
+#outline .row {
+  gap: 12px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+#outline .mono {
+  white-space: nowrap;
+}
+#outline b {
+  color: var(--ink);
+}
+@media (max-width: 760px) {
+  .scroll .family {
+    grid-column: span 2;
+  }
+  .scroll label[for="interior"] {
+    grid-area: 11 / 2;
+  }
+  .scroll label[for="exterior"] {
+    grid-area: 11 / 1;
+  }
+  .scroll > .select {
+    grid-row: 12;
+  }
+  .family label {
+    margin-bottom: 5px;
+  }
+  #summary {
+    display: none;
+  }
+}
