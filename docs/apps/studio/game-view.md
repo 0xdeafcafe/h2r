@@ -1043,6 +1043,12 @@ input.
 | Frames | the newest published frame, always (`take_newest`); frames skipped are counted, never queued | `play/picture.rs` |
 | Prediction | until the game's frame of the new pose comes, the newest frame is redrawn as seen from the camera now: a 12 Ã 12 grid over the pane, each point sampled along the new camera's ray at an assumed depth of 16 wu in the frame that was drawn (`PictureCamera` in every frame). A turn is exact; a move is right at that depth. Not guessed: Spartan, captured input, a frame with no camera, a move over 8 wu or a turn over 1.2 rad. The lens stays the frame's (a lens change waits for the game's frame). The overlays and the tools draw and pick with the camera now. | `play/predict.rs`, `ui/game_view.rs` `draw_picture` |
 
+The viewport reads mouse navigation after the regular Play update.
+It sends a changed pose before submitting that UI frame. The next
+update skips a pose already sent. Camera motion and timing reads
+leave the package cache intact so the footer can reuse its patch count.
+
+
 `game.status` reads the timing:
 
 | Field | Says |

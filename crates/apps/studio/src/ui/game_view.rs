@@ -186,8 +186,12 @@ impl GameViewUi {
                 hit: pointer.filter(|_| hovered && app.tool_options.readout)
                     .and_then(|p| app.session.surface_hit(&p.ray)),
             });
+            let before = *app.session.camera();
             let drew = !play_input(ui, app, hovered, origin, size)
                 && edit(ui, app, gpu, viewport, origin, size, hovered, stats.tick, camera, cancel, actions);
+            if drew && before != *app.session.camera() && (viewport.steering() || ui.io().mouse_wheel() != 0.) {
+                play.camera_moved(app);
+            }
             if !drew {
                 viewport.hide_surface();
             }
@@ -631,8 +635,7 @@ fn edit(
         size,
         camera,
         // The Free cam flies, orbits and pans over the game's picture:
-        // the moved eye goes to the game at the next frame
-        // (`Play::drive_camera`).
+        // the moved eye goes to the game before this frame is submitted.
         steer: app.pairing.view.mode() == Mode::Editor,
         cancel,
     };

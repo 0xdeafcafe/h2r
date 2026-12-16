@@ -558,6 +558,21 @@ fn at_rest_with_views(tag: &str) -> (super::testing::Temp, Game, App, Play, View
 }
 
 #[test]
+fn world_camera_navigation_sends_before_the_next_update() {
+    let (_t, _game, mut app, mut play, views) = at_rest_with_views("camera-submit");
+    moves_the_game(&mut play, &mut app, &views, [2., 1., 0.]);
+    let old = app.pairing.view.drawn().unwrap();
+    crate::camera::look(app.session.camera_mut(), 0.1, 0.);
+    assert_eq!(app.pairing.view.drawn(), Some(old));
+    play.camera_moved(&mut app);
+    let moved = app.pairing.view.drawn().unwrap();
+    assert_ne!(moved.yaw, old.yaw);
+    assert_eq!(moved, camera::Pose::of(app.session.camera(), camera::picture_aspect(&app)).unwrap());
+    play.update(&mut app);
+    assert_eq!(app.pairing.view.drawn(), Some(moved));
+}
+
+#[test]
 fn a_held_camera_waits_for_activation_even_when_the_map_is_named() {
     let (_t, _game, mut app, mut play, views) = at_rest_with_views("held-eye");
     let at = play.status.as_ref().unwrap().at.clone();
