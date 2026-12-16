@@ -374,9 +374,6 @@ fn layout(app: &mut App, p: &P) -> Reply {
         crate::app::bench_share::set_user(app, split);
     }
     if let Some(drawer) = drawer {
-        if drawer.is_some() {
-            app.leave_home();
-        }
         app.frame.drawer = drawer;
     }
     if let Some(l) = library {

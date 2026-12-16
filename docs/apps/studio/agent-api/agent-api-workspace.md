@@ -337,7 +337,7 @@ shows, folds, sizes or scopes the tag library sidebar, opens or closes the drawe
 |---|---|
 | `library` | `{open?, width?, scope?}`: `open` shows or folds the sidebar (in a window under 1200 pt, over the page), `width` is a positive number of points (clamped to 220 through 420, `null` restores 280), `scope` is `scenario` (`REFUSED` with no level open) or `all`. `home` is refused: the tag library is the sidebar |
 | `level_tab` | The tool's id or its label: `outliner`, `environment`, `geometry`, `playtest`, `scripts`, `cinematics`. `tags` is refused: the scenario's tags are `library.scope`. Choosing a tool requires an open level and brings its page forward. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
-| `drawer` | `console`, `problems`, `jobs`, `patches` (Game sync) or `review` opens the drawer and leaves Home. An empty string closes the drawer. `imports` is refused: Imports is a page (`imports.view`) |
+| `drawer` | `console`, `problems`, `jobs`, `patches` (Game sync) or `review` opens the drawer under the current page. An empty string closes the drawer. `imports` is refused: Imports is a page (`imports.view`) |
 
 Game types are not a tool: their editors open from the bar's **Game
 types** menu. `chain.open` of the scenario with the lens `light`,
@@ -430,7 +430,7 @@ changes the layout and answers `layout.get`:
 | `side: "left"` or `"right"` | The side panel to that edge |
 | `side_open: false` or `true` | Hides the side panel (the main region takes its width) or shows it again |
 | `side_width: points` or `null` | Pins the side panel's width, or lets it follow the window |
-| `drawer: id` or `null` | Opens the drawer on that panel (leaving Home), or closes it |
+| `drawer: id` or `null` | Opens the drawer on that panel under the current page, or closes it |
 | `drawer_height: points` or `null` | Pins the drawer's height, or gives it back to the default share |
 | `world_mode: id` | Picks the World's tool and shows the side panel. `REFUSED` with no level open |
 | `world_beside: true`, `false` or `null` | Sets the tag head's **World beside** switch |

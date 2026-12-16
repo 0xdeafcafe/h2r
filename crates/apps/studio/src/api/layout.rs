@@ -155,9 +155,6 @@ fn set(app: &mut App, p: &P) -> Reply {
         app.frame.widths.drawer = h;
     }
     if let Some(d) = drawer {
-        if d.is_some() {
-            app.leave_home();
-        }
         app.frame.drawer = d;
     }
     if let Some(beside) = world_beside {

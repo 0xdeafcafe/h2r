@@ -264,7 +264,7 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
     for drawer in ["console", "problems", "jobs", "patches", "review"] {
         app.show_home();
         assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": drawer}))["drawer"], drawer);
-        assert!(!app.home_front());
+        assert!(app.home_front(), "the drawer stays under Get Started");
     }
     // Imports is a page of the strip (imports.view), not a drawer tab.
     for gone in ["library", "map-tags", "generate", "imports"] {
