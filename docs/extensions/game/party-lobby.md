@@ -298,9 +298,11 @@ and changes nothing.
 buttons, side by side in the tag (`pregame_lobby` pane 0: START GAME at
 `[173 -274 153 -118]`, GAME SETUP at `[173 -95 153 61]`). RIGHT and
 LEFT move the focus between them; DOWN and UP do nothing, as in
-retail. No hook of the lobby takes a direction: `lobby_tabs::input`
-takes X and `incursion_menu::start` takes A and Start. `ui.audit`
-names the buttons `axis` `across`
+retail.
+
+No hook of the lobby takes a direction: `lobby_tabs::input` takes X
+and `incursion_menu::start` takes A and Start. `ui.audit` names the
+buttons `axis` `across`
 ([agent-api-host.md](../agent/agent-api-host.md#menu-inspection-and-navigation)).
 
 ### Switching
