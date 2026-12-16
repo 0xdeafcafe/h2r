@@ -1168,8 +1168,28 @@ impl<'a> Cx<'a, '_> {
         if let Some(summary) = &r.summary {
             lead.to_summary(ui);
             let room = (x + grid.reset_x - GAP - ui.cursor_screen_pos()[0]).max(1.0);
-            let ink = if r.list.is_some_and(|l| l.count == 0) || summary == "0 bytes" { theme::unset_ink() } else { theme::TEXT };
-            ui.text_colored(ink, controls::fit_text(ui, summary, room));
+            if matches!(r.field.kind, Kind::Data) {
+                let width = room.min(sheet::WIDE);
+                let preview = self.doc.pair(self.tag, r.address).and_then(|(n, address)| {
+                    self.doc.read(self.tag, address, n.min(4)).map(|b| {
+                        let more = if n > 4 { " …" } else { "" };
+                        format!("{}{more}", hex(&b).to_ascii_uppercase())
+                    })
+                }).unwrap_or_default();
+                let view = if summary == "0 bytes" {
+                    theme::field_button_faint(ui, "data-view", summary, theme::Trail::View, width)
+                } else {
+                    theme::field_preview(ui, "data-view", summary, &preview, width, 0.0, theme::Trail::View)
+                };
+                ui.set_item_tooltip("Show in Bytes");
+                if view {
+                    self.select(at, layout, r);
+                    self.st.open_bytes.set(true);
+                }
+            } else {
+                let ink = if r.list.is_some_and(|l| l.count == 0) { theme::unset_ink() } else { theme::TEXT };
+                ui.text_colored(ink, controls::fit_text(ui, summary, room));
+            }
             self.hover(at, layout, r);
         }
         self.tail(r);
@@ -2803,13 +2823,11 @@ impl Cx<'_, '_> {
             .entry((self.tag, a))
             .or_insert_with(|| current.clone());
         let lines = (shown as f32 / 16.0).ceil().clamp(2.0, 16.0);
-        ui.input_text_multiline(
-            "##hex",
-            text,
-            [-1.0, lines * ui.text_line_height_with_spacing()],
-        )
-        .read_only(!editable)
-        .build();
+        theme::field_input(ui, "##hex", || {
+            ui.input_text_multiline("##hex", text, [-1.0, lines * ui.text_line_height_with_spacing()])
+                .read_only(!editable)
+                .build()
+        });
         let done = ui.is_item_deactivated_after_edit();
         let active = ui.is_item_active();
         if n > DATA_SHOWN {

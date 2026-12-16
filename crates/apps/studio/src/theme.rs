@@ -3295,6 +3295,7 @@ pub enum Trail {
     None,
     Chevron,
     Ellipsis,
+    View,
 }
 
 /// Left inset and space for the trailing chevron or ellipsis.
@@ -3304,19 +3305,25 @@ pub(crate) const FIELD_TRAIL_SPACE: f32 = 32.0;
 /// look, the text left, the `trail` at the right. `width` 0 or less fills
 /// the column.
 pub fn field_button(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> bool {
-    field_button_inked(ui, id, None, text, None, trail, width, false, 0.0)
+    field_button_inked(ui, id, None, text, None, trail, width, false, 0.0, 0.0)
 }
 
 /// [`field_button`] in the unset ink (for example `None`).
 pub fn field_button_faint(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> bool {
-    field_button_inked(ui, id, None, text, None, trail, width, true, 0.0)
+    field_button_inked(ui, id, None, text, None, trail, width, true, 0.0, 0.0)
 }
 
 /// A field button with `glyph` drawn on its own at x + 8 (16 wide), `text`
 /// at x + 30 followed by `note` in [`FAINT`] (a kind word), and `reserve`
 /// points at its right end left clear for controls drawn over it.
 pub fn field_button_glyph(ui: &Ui, id: &str, glyph: (&str, [f32; 4]), text: &str, note: &str, width: f32, reserve: f32) -> bool {
-    field_button_inked(ui, id, Some(glyph), text, Some(note), Trail::None, width, false, reserve)
+    field_button_inked(ui, id, Some(glyph), text, Some(note), Trail::None, width, false, reserve, 22.0)
+}
+
+/// One hit target and one outline, leaving space inside for the caller's
+/// preview. The secondary text drops out first on narrow rows.
+pub(crate) fn field_preview(ui: &Ui, id: &str, text: &str, note: &str, width: f32, lead: f32, trail: Trail) -> bool {
+    field_button_inked(ui, id, None, text, Some(note), trail, width, false, 0.0, lead)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3330,14 +3337,18 @@ fn field_button_inked(
     width: f32,
     faint: bool,
     reserve: f32,
+    lead: f32,
 ) -> bool {
     let w = if width > 0.0 { width } else { ui.content_region_avail()[0] }.max(control_h());
     let label = format!("{text}###{}", id.trim_start_matches('#'));
     let (clicked, hovered, held) = press_box(ui, &label, [w, control_h()]);
     let [x, y] = ui.item_rect_min();
-    let lead = if glyph.is_some() { 22.0 } else { 0.0 };
-    let room = if trail == Trail::None { 16.0 } else { FIELD_TRAIL_SPACE } + reserve + lead;
-    let shown_text = fit(ui, text, w - room);
+    let room = match trail {
+        Trail::None => 16.0,
+        Trail::View => 24.0 + ui.calc_text_size("View")[0],
+        _ => FIELD_TRAIL_SPACE,
+    } + reserve + lead;
+    let shown_text = fit(ui, text, (w - room).max(0.0));
     let dl = paint();
     // Read-only values lose the trail. Tag data keeps the well and value ink.
     let locked = read_only_now();
@@ -3364,7 +3375,7 @@ fn field_button_inked(
         let tw = ui.calc_text_size(&shown_text)[0];
         let nw = ui.calc_text_size(note)[0];
         let at = tx + tw + 8.0;
-        if at + nw <= x + w - room + 8.0 {
+        if at + nw <= x + w - room + lead + 8.0 {
             dl.add_text([at, ty], ink(FAINT), note);
         }
     }
@@ -3373,6 +3384,10 @@ fn field_button_inked(
         Trail::Chevron => {
             let ink = if form { FAINT } else { DIM };
             chevron_on(&dl, [x + w - 12.0, y + control_h() * 0.5], Chevron::Down, 6.0, ink);
+        }
+        Trail::View => {
+            let at = x + w - 8.0 - ui.calc_text_size("View")[0];
+            dl.add_text([at, ty], ink(if hovered { TEXT } else { DIM }), "View");
         }
         Trail::Ellipsis => {
             let ew = ui.calc_text_size(ELLIPSIS)[0];
