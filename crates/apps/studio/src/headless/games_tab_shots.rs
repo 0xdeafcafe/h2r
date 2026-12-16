@@ -89,7 +89,7 @@ fn id_of(kind: Kind) -> String {
 }
 
 /// An app on the mock, with its own data folder.
-fn app(t: &crate::app::shell_tests::Temp, name: &str) -> App {
+pub(super) fn app(t: &crate::app::shell_tests::Temp, name: &str) -> App {
     let mut app = App::new();
     app.set_data_root(t.0.join(format!("data-{name}")));
     let (scan, levels) = mock();

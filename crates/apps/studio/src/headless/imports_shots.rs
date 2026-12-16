@@ -71,6 +71,16 @@ fn page(t: &crate::app::shell_tests::Temp, name: &str, game: h1_store::key::Game
     app
 }
 
+pub(super) fn mixed(t: &crate::app::shell_tests::Temp) -> App {
+    use h1_store::key::Game;
+    let mut app = page(t, "mixed", Game::Halo3, true);
+    disc(&mut app, Install::UpToDate);
+    // A loading-screen picture for one map.
+    let pixels: Vec<u8> = (0..640 * 360).flat_map(|i| [(i % 640 / 3) as u8, 90, (i / 640 / 2) as u8, 255]).collect();
+    app.level_picture_for_test(std::path::Path::new("/Volumes/discs/halo3.iso"), "010_jungle", crate::app::map_pack::Picture { width: 640, height: 360, rgba: pixels });
+    app
+}
+
 /// Findings of the gate, kept until every state is drawn so each PNG is
 /// written even when one state fails.
 #[derive(Default)]
@@ -125,11 +135,7 @@ fn the_imports_page_in_each_state() {
         shoot("fresh", &mut app);
         // Most maps converted: the overview, then a map with gaps, a failed
         // map, the problems only, and a search that matches nothing.
-        let mut app = page(&t, "mixed", Game::Halo3, true);
-        disc(&mut app, Install::UpToDate);
-        // A loading-screen picture for one map.
-        let pixels: Vec<u8> = (0..640 * 360).flat_map(|i| [(i % 640 / 3) as u8, 90, (i / 640 / 2) as u8, 255]).collect();
-        app.level_picture_for_test(std::path::Path::new("/Volumes/discs/halo3.iso"), "010_jungle", crate::app::map_pack::Picture { width: 640, height: 360, rgba: pixels });
+        let mut app = mixed(&t);
         shoot("overview", &mut app);
         app.imports.picked = Some("010_jungle".into());
         shoot("picked", &mut app);

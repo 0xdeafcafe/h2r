@@ -610,6 +610,9 @@ mod frame_shots;
 mod frame_sidebar_shots;
 
 #[cfg(all(test, unix))]
+mod depth_shots;
+
+#[cfg(all(test, unix))]
 mod game_type_shots;
 
 #[cfg(all(test, unix))]

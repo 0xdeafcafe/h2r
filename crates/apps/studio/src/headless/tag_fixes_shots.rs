@@ -93,6 +93,13 @@ fn open(h: &mut Headless, app: &mut App, lens: &str) {
     h.frames(app, 4).unwrap();
 }
 
+pub(super) fn tag_data(h: &mut Headless, dir: &Path) -> App {
+    let (mut app, ..) = crate::app::tag_tests::app_with_registry(dir, source(), registry());
+    h.frames(&mut app, 4).unwrap();
+    open(h, &mut app, "data");
+    app
+}
+
 /// A screenshot `name` at `size`, or why not in `missing`.
 fn shot(h: &mut Headless, app: &mut App, name: &str, [w, hgt]: [f32; 2], missing: &mut Vec<String>) {
     let path = out().join(format!("{name}-{w}x{hgt}.png"));
@@ -170,9 +177,7 @@ fn the_tag_page_fixes_at_two_windows() {
         };
         // The weapon: its Tag data, the peek, the status bar.
         let dir = temp(&format!("weapon-{}", size[0]));
-        let (mut app, ..) = crate::app::tag_tests::app_with_registry(&dir, source(), registry());
-        h.frames(&mut app, 4).unwrap();
-        open(&mut h, &mut app, "data");
+        let mut app = tag_data(&mut h, &dir);
         expect(&h, "##bench-status", "the page", size, &mut missing);
         shot(&mut h, &mut app, "name-text", size, &mut missing);
         shot(&mut h, &mut app, "weapon-types", size, &mut missing);

@@ -59,6 +59,16 @@ fn strip(app: &App) -> (Vec<String>, String) {
     (keys, view["front"].as_str().unwrap().to_owned())
 }
 
+pub(super) fn opened_level(t: &crate::app::shell_tests::Temp) -> App {
+    super::tests::browser_tree(&t.0.join("data"));
+    let (app, _, _) = crate::app::tag_tests::opened_with_registry(
+        &t.0,
+        crate::app::tag_tests::map(),
+        crate::app::shell_tests::registry(),
+    );
+    app
+}
+
 /// Home stays first with a level open, even when the user tries to close
 /// it. Closing the last other tab returns to Home.
 #[test]
@@ -104,12 +114,7 @@ fn home_is_pinned_first_in_each_state() {
         assert!(app.close_front_page().is_err(), "Home stays while it is the only page");
 
         // A level open: World in front, Home still first.
-        super::tests::browser_tree(&t.0.join("data"));
-        let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
-            &t.0,
-            crate::app::tag_tests::map(),
-            crate::app::shell_tests::registry(),
-        );
+        let mut app = opened_level(&t);
         snap(&mut h, &mut app, &mut found, "level-open-tab-behind");
         let (keys, front) = strip(&app);
         assert_eq!(front, "world");
@@ -232,12 +237,7 @@ fn the_tag_library_is_a_sidebar_beside_each_page() {
             assert!(body_width(&h).is_some_and(|w| (w - 280.0).abs() < 1.0), "280 pt docked: {:?}", body_width(&h));
         }
 
-        super::tests::browser_tree(&t.0.join("data"));
-        let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
-            &t.0,
-            crate::app::tag_tests::map(),
-            crate::app::shell_tests::registry(),
-        );
+        let mut app = opened_level(&t);
         // The strip is the way in a narrow window; show the body to draw the pages with it.
         app.show_library(Some(LibraryScope::Scenario));
         let front = app.front_page();
@@ -302,12 +302,7 @@ fn cmd_l_shows_and_focuses_the_library_and_returns_keys_to_the_page() {
         let Some(mut h) = super::gate::renderer(size, 1.0) else {
             return;
         };
-        super::tests::browser_tree(&t.0.join("data"));
-        let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
-            &t.0,
-            crate::app::tag_tests::map(),
-            crate::app::shell_tests::registry(),
-        );
+        let mut app = opened_level(&t);
         app.set_library_scope(LibraryScope::Everything);
         app.frame.library.fold();
         h.frames(&mut app, 3).unwrap();
