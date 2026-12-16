@@ -1567,7 +1567,9 @@ impl Draws {
     /// Whether the game made no such light: drawn only in frames whose
     /// Lighting emits glow (`native_render::glow_lights::skips`).
     fn beyond_the_game(self) -> bool {
-        matches!(self, Draws::Glow 
+        matches!(self, Draws::Glow | Draws::Spot | Draws::Host)
+    }
+
     /// Its name in `sim.lights`' `host` stages.
     fn name(self) -> &'static str {
         match self {
@@ -1577,8 +1579,6 @@ impl Draws {
             Draws::Host => "host",
             Draws::Replaced => "replaced",
         }
-    }
-| Draws::Spot | Draws::Host)
     }
 }
 

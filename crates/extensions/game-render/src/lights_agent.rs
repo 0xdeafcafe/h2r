@@ -522,6 +522,7 @@ mod tests {
         assert_eq!(v["glow"][1]["view"], 1);
         assert_eq!(v["glow"][1]["weight"], 0.5);
     }
+
     /// A light the host was handed lists the branch it took and each stage
     /// it tried, with the parts met and the GPU record.
     #[cfg(feature = "desktop-runtime")]

@@ -1,6 +1,4 @@
-//! The scene's lights drawn as sp        counts.planned = planned.len() as u32;
-        note(counts);
-heres over the structure
+//! The scene's lights drawn as spheres over the structure
 //! ([`Glue::frame_light_items`]): the guest's chosen lights
 //! (`render_bridge::native_lights::chosen`, docs/engine/native-render/lighting/vibey-lighting.md)
 //! and the host's own (`render_bridge::native_lights::host`,
