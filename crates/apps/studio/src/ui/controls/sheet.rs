@@ -11,18 +11,9 @@ use dear_imgui_rs::Ui;
 
 use crate::theme;
 
-/// Section body insets, horizontal and vertical.
-pub const CARD_PAD: [f32; 2] = [16.0, 12.0];
-
-/// Title height and body insets. Keep one grid across all sections.
-pub(crate) fn section_metrics(look: theme::tag_look::Look) -> (f32, [f32; 2]) {
-    use theme::tag_look::Look;
-    match look {
-        Look::Cards => (theme::CARD_HEAD_H, CARD_PAD),
-        Look::Flat | Look::Lined => (26.0, [8.0, 6.0]),
-        Look::Dense => (24.0, [8.0, 4.0]),
-    }
-}
+/// A section's title row and the horizontal and vertical insets below it.
+pub const TITLE_H: f32 = 26.0;
+pub const SECTION_PAD: [f32; 2] = [8.0, 6.0];
 /// The lead column: the change bar and the gap after it.
 pub const LEAD: f32 = 8.0;
 /// The change bar's width.
@@ -88,7 +79,7 @@ impl Grid {
         Self::inset(avail, form_width, 0.0)
     }
 
-    /// The form width includes the card padding. The row width excludes
+    /// The form width includes the section padding. The row width excludes
     /// it, and any extra inset of a nested element.
     pub fn inset(avail: f32, form_width: f32, indent: f32) -> Self {
         let avail = avail.max(1.0);
@@ -321,7 +312,7 @@ pub fn bounds_note(lo: f32, hi: f32) -> Option<String> {
     (lo > hi).then(|| format!("Min {lo} is above max {hi}. Saved as it is; check the order."))
 }
 
-/// Facts on a Tag data card. The command returned by the band is Copy section.
+/// Facts on a Tag data title row. Its menu offers Copy section.
 #[derive(Clone, Copy)]
 pub struct Section {
     pub fields: usize,
@@ -335,7 +326,6 @@ impl Section {
     }
 
     pub(super) fn draw(self, ui: &Ui, title: &str, left: f32, dots: f32, y: f32, band: f32) -> bool {
-        let plain = theme::tag_look::active() != theme::tag_look::Look::Cards;
         let mut end = dots - GAP;
         {
             let _caption = theme::push_caption(ui);
@@ -355,8 +345,7 @@ impl Section {
             }
         }
         {
-            let size = if plain { theme::FONT_SIZE } else { theme::PANE_TITLE_SIZE };
-            let _title = theme::push_title_at(ui, size);
+            let _title = theme::push_title_at(ui, theme::FONT_SIZE);
             let top = Self::top(y, band, ui.text_line_height());
             let shown = super::fit_text(ui, title, (end - left).max(1.0));
             // Measure the painted title, keeping the fold's full name for navigation.
@@ -365,12 +354,7 @@ impl Section {
             theme::paint().add_text([left, top], theme::TEXT, &shown);
         }
         ui.set_cursor_screen_pos([dots, Self::top(y, band, MENU)]);
-        let clicked = if plain {
-            theme::row_dots(ui, "##section-more", "Copy section", MENU, ui.is_popup_open("##section-menu"))
-        } else {
-            theme::inset_dots(ui, "##section-more", "Copy section", MENU)
-        };
-        if clicked {
+        if theme::row_dots(ui, "##section-more", "Copy section", MENU, ui.is_popup_open("##section-menu")) {
             super::open_popup_below(ui, "##section-menu");
         }
         let Some(_menu) = super::begin_popup_below(ui, "##section-menu") else { return false };
@@ -452,12 +436,12 @@ pub fn section_head(ui: &Ui, id: &str, title: &str, count: usize) -> bool {
 mod tests {
     use super::*;
 
-    /// Every card and nested element shares the form's control x,
+    /// Every section and nested element shares the form's control x,
     /// independent of the width class and the labels in that section.
     #[test]
     fn one_control_x_per_width_class() {
         for form in [480.0, 620.0, 719.0, 720.0, 800.0] {
-            let body = form - 2.0 * CARD_PAD[0];
+            let body = form - 2.0 * SECTION_PAD[0];
             let expected = if form < 720.0 { 200.0 } else { 240.0 };
             for inset in [0.0, 16.0, 48.0] {
                 let grid = Grid::inset(body - inset, form, inset);
@@ -470,11 +454,11 @@ mod tests {
         }
     }
 
-    /// The breakpoint is the outer form width, before card padding.
+    /// The breakpoint is the outer form width, before section padding.
     #[test]
     fn the_label_column_changes_only_at_720() {
         for (form, label) in [(380.0, 180.0), (719.0, 180.0), (720.0, 220.0), (800.0, 220.0)] {
-            assert_eq!(Grid::of(form - 32.0, form).label_w, label);
+            assert_eq!(Grid::of(form - 2.0 * SECTION_PAD[0], form).label_w, label);
         }
     }
 
@@ -483,7 +467,7 @@ mod tests {
     #[test]
     fn the_rows_parts_never_overlap() {
         for form in [170.0, 260.0, 380.0, 479.0, 480.0, 560.0, 720.0, 800.0] {
-            let g = Grid::of(form - 32.0, form);
+            let g = Grid::of(form - 2.0 * SECTION_PAD[0], form);
             assert!(g.label_x + g.label_room() <= g.help_x());
             assert!(g.help_x() + HELP <= g.reset_x);
             assert_eq!(g.reset_x + RESET, g.menu_x);
@@ -499,7 +483,7 @@ mod tests {
                 }
             }
         }
-        let g = Grid::of(768.0, 800.0);
+        let g = Grid::of(800.0 - 2.0 * SECTION_PAD[0], 800.0);
         assert_eq!((g.place(Size::S).w, g.place(Size::M).w), (96.0, 280.0));
         assert_eq!(g.place(Size::L).x + g.place(Size::L).w + GAP, g.reset_x);
     }
@@ -523,15 +507,14 @@ mod tests {
         assert_eq!(bounds_note(2.0, 2.0), None);
     }
 
-    /// Card titles, both facts and the menu share the 30 pt band's
-    /// centre, including the half-point rounding of the 15 pt title.
+    /// The 13 pt title, facts and menu share the 26 pt row's centre.
+    /// Each section leaves 8 pt beside the fields and 6 pt above and below.
     #[test]
     fn a_section_heads_parts_share_one_centre_line() {
-        let (band, pad) = section_metrics(theme::tag_look::Look::Cards);
-        assert_eq!((band, pad), (30.0, [16.0, 12.0]));
-        for height in [theme::PANE_TITLE_SIZE, theme::CAPTION_SIZE, MENU] {
-            let centre = Section::top(100.0, band, height) + height * 0.5;
-            assert!((centre - 115.0).abs() <= 0.5);
+        assert_eq!((TITLE_H, SECTION_PAD), (26.0, [8.0, 6.0]));
+        for height in [theme::FONT_SIZE, theme::CAPTION_SIZE, MENU] {
+            let centre = Section::top(100.0, TITLE_H, height) + height * 0.5;
+            assert!((centre - 113.0).abs() <= 0.5);
         }
     }
 

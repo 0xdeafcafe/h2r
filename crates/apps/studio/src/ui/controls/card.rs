@@ -24,7 +24,6 @@ use dear_imgui_rs::{ChildFlags, StyleColor, StyleVar, Ui};
 use super::drawer::Act;
 use super::{Kind, record};
 use crate::theme;
-use crate::theme::tag_look::{self, Look};
 
 /// A card's head: its title, and what else the band holds.
 pub struct CardHead<'a> {
@@ -69,8 +68,7 @@ pub fn card_gap() -> f32 {
 /// The head band's height and the body's padding at the density drawn.
 pub fn card_metrics() -> (f32, [f32; 2]) {
     match theme::current_density() {
-        theme::Density::Comfortable => (theme::CARD_HEAD_H, theme::CARD_PAD),
-        theme::Density::Form => (theme::CARD_HEAD_H, super::sheet::CARD_PAD),
+        theme::Density::Comfortable | theme::Density::Form => (theme::CARD_HEAD_H, theme::CARD_PAD),
         theme::Density::Compact => (theme::CARD_HEAD_H_COMPACT, theme::CARD_PAD_COMPACT),
     }
 }
@@ -96,7 +94,7 @@ pub fn card_filling_above(ui: &Ui, id: &str, head: CardHead<'_>, below: f32, bod
 /// `fill`: the card takes the pane's height left but this much under it;
 /// `None` sizes it to its body.
 fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnOnce()) -> Option<usize> {
-    let plain = head.section.is_some() && tag_look::active() != Look::Cards;
+    let plain = head.section.is_some();
     let spacing = ui.clone_style().item_spacing()[1];
     if ui.cursor_pos()[1] > ui.cursor_start_pos()[1] + ui.scroll_y() + spacing {
         let gap = if plain { super::sheet::GAP } else { card_gap() };
@@ -105,8 +103,8 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnO
             ui.dummy([0.0, h]);
         }
     }
-    let (band, pad) = if head.section.is_some() {
-        super::sheet::section_metrics(tag_look::active())
+    let (band, pad) = if plain {
+        (super::sheet::TITLE_H, super::sheet::SECTION_PAD)
     } else {
         card_metrics()
     };
@@ -145,7 +143,7 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnO
             }
             let h = fill.map_or(0.0, |below| (room - band - below).floor().max(band));
             let mut window = dear_imgui_rs::WindowFlags::empty();
-            if head.section.is_some() {
+            if plain {
                 // Off-screen rows still take part in outline jumps and
                 // path tracking. Only the enclosing form scrolls.
                 flags |= ChildFlags::ALWAYS_AUTO_RESIZE;
@@ -198,13 +196,13 @@ fn band_parts(
     const CHEVRON: f32 = 16.0;
     let acts_w = if head.section.is_some() { super::sheet::MENU } else { super::page_head::acts_width(ui, head.acts) };
     let acts_x = x + w - pad[0] - acts_w;
-    let plain = head.section.is_some() && tag_look::active() != Look::Cards;
+    let plain = head.section.is_some();
     let mut left = if plain { x } else { x + pad[0] };
     if head.fold.is_some() {
         // The band left of the commands is the fold's one hit area.
         ui.set_cursor_screen_pos([x, y]);
         let hit_w = (acts_x - GAP - x).max(1.0);
-        if head.section.is_some() {
+        if plain {
             // A tag type in the sidebar can have the same title as this
             // section. Name the fold for its role and keep the short title.
             let name = format!("{} section", head.title);

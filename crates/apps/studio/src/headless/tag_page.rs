@@ -56,7 +56,7 @@ fn the_tag_page_lays_out_at_each_reference_window() {
         let view = app.tag_views.live.clone();
         let drawn = h.studio.tags.drawn.clone();
 
-        // The first card starts within 180 points of the page's top.
+        // The first section starts within 180 points of the page's top.
         let first = drawn.first_row.expect("the form drew its rows");
         assert!(first - drawn.top <= 180.0, "{size:?}: the first row is {} points down: {drawn:?}", first - drawn.top);
 
@@ -272,7 +272,7 @@ fn flat_registry() -> &'static ::tags::registry::Registry {
 }
 
 /// A tag with nowhere to go (one section, no list) has no outline: the
-/// form takes its column up to 800, the card on the path bar's edge, and the path
+/// form takes its column up to 800, the section on the path bar's edge, and the path
 /// bar reads the kind name alone, then the section and the field once one
 /// is selected. One PNG each for it and the weapon in
 /// `<temp>/studio-frame-shots/` (`tag-page-flat-1280x800.png`).
@@ -304,17 +304,17 @@ fn a_tag_with_one_section_has_no_outline_and_one_edge() {
     let compact = crate::theme::Density::Compact.space();
     // A selectable's rectangle may take half the item spacing each side.
     let half = compact.item_spacing[0] * 0.5;
-    // The outer card stands on the edge. The row starts inside its padding.
-    let (_, pad) = crate::ui::controls::sheet::section_metrics(crate::theme::tag_look::requested());
-    let edge = crumb[0] + compact.bar_control_pad + pad[0] + crate::ui::controls::sheet::LEAD;
+    // The section starts at the edge, with 8 pt beside the rows.
+    let edge = crumb[0] + compact.bar_control_pad + 8.0 + crate::ui::controls::sheet::LEAD;
     let crumbs: Vec<(String, [f32; 4])> = h.scene.items.iter().filter(|i| i.label.contains("tag-path")).map(|i| (i.label.clone(), i.rect)).collect();
-    assert!((speed[0] - edge).abs() <= half + 0.5, "the labels share the card inset: {speed:?} {crumb:?} {crumbs:?}");
+    assert!((speed[0] - edge).abs() <= half + 0.5, "the labels share the section inset: {speed:?} {crumb:?} {crumbs:?}");
     assert!((speed[0] - mode[0]).abs() < 0.5);
     // One control x; a number 96 wide, a choice up to 280.
     let (number, choice) = (rect("##v-0"), rect("Auto###choose"));
     assert!((number[0] - choice[0]).abs() < 0.5, "one value column: {number:?} {choice:?}");
     assert!(((number[2] - number[0]) - crate::ui::controls::sheet::S).abs() < 0.5, "a number is 96: {number:?}");
     assert!(choice[2] - choice[0] <= crate::ui::controls::sheet::VALUE + 0.5, "no value runs the page: {choice:?}");
+    assert!(choice[2] - choice[0] < number[2] - number[0], "short choices fit their names: {choice:?}");
     let _ = std::fs::remove_dir_all(&dir);
     drop(turn);
 }

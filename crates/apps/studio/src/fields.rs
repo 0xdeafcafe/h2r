@@ -981,11 +981,11 @@ struct Cx<'a, 'm> {
     /// Width kept after the current row's widget for its chip and **Show
     /// as**.
     trailing: f32,
-    /// Measured once outside the cards. An element's indent comes out
+    /// Measured once outside the sections. An element's indent comes out
     /// of its label column, never out of the control's left edge.
     form_width: f32,
     body_x: f32,
-    /// A target in a card scrolls the outer form.
+    /// A target in a section scrolls the outer form.
     jump_y: Option<f32>,
     /// The screen x a list row's commands end by ([`Cx::op_line`]).
     ops_right: f32,
@@ -1269,7 +1269,7 @@ impl Cx<'_, '_> {
         self.section_rows(at, layout, &named, &unnamed, false);
     }
 
-    /// One root card per struct. Navigation into a folded layer opens
+    /// One root section per struct. Navigation into a folded layer opens
     /// that layer before drawing its target, including a nested list.
     fn section(&mut self, at: u32, layout: &Arc<Layout>, name: &str, named: &[&Row], foot: &[&Row], own: bool) {
         let ui = self.ui;
@@ -1315,7 +1315,7 @@ impl Cx<'_, '_> {
         )));
     }
 
-    fn section_rows(&mut self, at: u32, layout: &Arc<Layout>, named: &[&Row], unnamed: &[&Row], card: bool) {
+    fn section_rows(&mut self, at: u32, layout: &Arc<Layout>, named: &[&Row], unnamed: &[&Row], root_section: bool) {
         let ui = self.ui;
         let empties: Vec<String> = named.iter().filter(|r| self.form && empty_list(r)).map(|r| r.label.clone()).collect();
         let key = (self.tag, named.first().map_or(at, |r| r.address));
@@ -1333,7 +1333,7 @@ impl Cx<'_, '_> {
             if hidden && empty_list(r) {
                 continue;
             }
-            if !card && r.field.section != section {
+            if !root_section && r.field.section != section {
                 // Back to the element's own fields: a rule ends the
                 // section above.
                 if r.field.section.is_empty() {
@@ -1472,7 +1472,7 @@ impl Cx<'_, '_> {
         } else {
             self.st.auto_opened.remove(&key);
         }
-        // Keep the footer's hit target inside the card and the rows it
+        // Keep the footer's hit target inside the section and the rows it
         // reveals on the same grid as the named fields.
         if open {
             ui.set_next_item_open(true);
@@ -3469,8 +3469,7 @@ group weap 0x10
                 let controls = [rect(&h, "##v-0"), rect(&h, "Auto###choose"), rect(&h, "flags-well")];
                 let labels = [rect(&h, "Speed##label"), rect(&h, "Mode##label"), rect(&h, "Flags##label")];
                 let label = if width < 720.0 { 180.0 } else { 220.0 };
-                let (_, pad) = sheet::section_metrics(theme::tag_look::requested());
-                let expected = pad[0] + sheet::LEAD + if width < 480.0 { 0.0 } else { label + sheet::LABEL_GAP };
+                let expected = sheet::SECTION_PAD[0] + sheet::LEAD + if width < 480.0 { 0.0 } else { label + sheet::LABEL_GAP };
                 for (c, l) in controls.iter().zip(&labels) {
                     assert!((c[0] - expected).abs() < 0.5, "{width}: expected x {expected}: {c:?}");
                     if width < 480.0 {
