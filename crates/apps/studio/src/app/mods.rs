@@ -767,11 +767,12 @@ pub fn diff(
 
 impl App {
     /// [`super::Action::ForkAsset`]: **Fork for this map** on the open
-    /// map, into the edit target.
+    /// map, into the edit target (else Unsorted, `App::save_package`).
     pub(super) fn fork_asset(&mut self, asset: &str) {
         let data = self.data_root();
-        let Some(package) = doc::target(&data) else {
-            return self.error(super::edit_target::NO_TARGET);
+        let package = match self.save_package(None) {
+            Ok(package) => package,
+            Err(why) => return self.error(why),
         };
         let Some(map) = self.session.map_name().map(str::to_owned) else {
             return self.error("no scenario is open to fork the asset for");
@@ -794,8 +795,9 @@ impl App {
     /// asset out of the edit target.
     pub(super) fn revert_asset(&mut self, asset: &str) {
         let data = self.data_root();
-        let Some(package) = doc::target(&data) else {
-            return self.error(super::edit_target::NO_TARGET);
+        let package = match self.save_package(None) {
+            Ok(package) => package,
+            Err(why) => return self.error(why),
         };
         let map = self.session.map_name().map(str::to_owned);
         let key = match parse_tag(asset) {

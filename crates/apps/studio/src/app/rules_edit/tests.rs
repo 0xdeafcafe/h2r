@@ -832,6 +832,11 @@ fn a_tag_path_replaces_the_string_up_to_the_cursor() {
 #[test]
 fn a_replacement_of_a_changed_script_waits_and_never_drops_it() {
     let mut app = crate::app::App::new();
+    // The data root is a file: a save there fails (Unsorted cannot be made
+    // under it), and nothing reaches the owner's data.
+    let blocked = std::env::temp_dir().join(format!("h2-rules-blocked-{}", std::process::id()));
+    std::fs::write(&blocked, b"").unwrap();
+    app.set_data_root(blocked.clone());
     app.rules.new_blank();
     assert!(!app.rules.busy());
     let edited = format!("{}\n// mine\n", app.rules.text);
@@ -850,19 +855,18 @@ fn a_replacement_of_a_changed_script_waits_and_never_drops_it() {
     app.rules_replace(Replacement::Path(missing)).unwrap();
     assert!(app.rules_resolve(Resolve::Discard).is_err());
     assert_eq!(app.rules.text, edited);
-    // Save with nowhere to save keeps the script and the question.
+    // A save that fails keeps the script and the question.
     app.rules_replace(Replacement::Blank).unwrap();
-    if app.edit_target().is_none() {
-        assert!(app.rules_resolve(Resolve::Save).is_err());
-        assert_eq!(app.rules.text, edited);
-        assert_eq!(app.rules.replacing, Some(Replacement::Blank));
-    }
+    assert!(app.rules_resolve(Resolve::Save).is_err());
+    assert_eq!(app.rules.text, edited);
+    assert_eq!(app.rules.replacing, Some(Replacement::Blank));
     app.rules_resolve(Resolve::Discard).unwrap();
     assert_eq!(app.rules.text, BLANK);
     assert!(!app.rules.busy());
     // A clean script is replaced at once.
     assert_eq!(app.rules_replace(Replacement::Starter("Firefight".into())), Ok(true));
     assert_eq!(app.rules.title, "Firefight (built in)");
+    let _ = std::fs::remove_file(&blocked);
 }
 
 #[test]

@@ -101,6 +101,11 @@ impl Studio {
             if app.frame.library.inside && (io.key_ctrl() || io.key_super()) && ui.is_key_pressed(Key::F) {
                 app.frame.library.focus = true;
             }
+            // Escape in a docked sidebar gives the keyboard back to the page.
+            if app.frame.library.inside && ui.is_key_pressed(Key::Escape) && matches!(app.frame.library.mode(), LibraryMode::Docked(_)) {
+                ui.set_window_focus(None);
+                app.frame.library.inside = false;
+            }
             let _dense = theme::density(ui, theme::Density::Compact);
             ui.align_text_to_frame_padding();
             {
@@ -118,10 +123,7 @@ impl Studio {
                 app.set_library_scope(if i == 0 { LibraryScope::Scenario } else { LibraryScope::Everything });
             }
             match app.frame.library.scope {
-                LibraryScope::Scenario => {
-                    app.frame.library.focus = false;
-                    self.map_tags_tool(ui, app);
-                }
+                LibraryScope::Scenario => self.map_tags_tool(ui, app),
                 LibraryScope::Everything => {
                     super::super::library::draw(ui, app, &mut self.library, "here", false, gpu, &mut self.map_list, actions);
                 }

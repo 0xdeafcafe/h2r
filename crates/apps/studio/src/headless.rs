@@ -657,6 +657,9 @@ mod cine_shots;
 #[cfg(all(test, unix))]
 mod glyph_shots;
 
+#[cfg(all(test, unix))]
+mod package_shots;
+
 /// Writes a captured frame to `$H2_STUDIO_SHOT_DIR` when it is set, as
 /// `<test>-<n>.png` (the thread's name, which is the test's under a test
 /// runner): a record of what each headless test drew, kept without
@@ -2090,7 +2093,7 @@ mod tests {
         // The head says where edits go and holds Tag actions; the side
         // panel's fold is on the panel's own top edge, under them.
         let (chip, words) = h.studio.tags.drawn.chip.clone().expect("the write chip is drawn");
-        assert!(words.contains("All scenarios") || words.contains("map"), "{words}");
+        assert!(words.starts_with("Package: "), "the chip names the package alone: {words}");
         let (menu, _) = h.scene.find("###tag-head-more").unwrap();
         if let Ok((fold, _)) = h.scene.find("##tag-aside-fold") {
             assert!(fold[1] >= menu[3] && fold[1] >= chip[3], "{fold:?} {menu:?} {chip:?}");
@@ -2457,7 +2460,7 @@ mod tests {
         assert!(chip[0] >= head[0] - 0.5 && chip[2] <= head[2] + 0.5, "{chip:?} {head:?}");
         assert!(chip[1] >= head[1] - 0.5 && chip[3] <= head[3] + 0.5, "{chip:?} {head:?}");
         assert!(chip[2] <= 1280.0 && chip[3] <= 800.0);
-        assert!(words.contains(&app.write_target_name()), "{words}");
+        assert!(words.contains(crate::app::patch_store::package_label(&app.write_target_name())), "{words}");
         // The head fits its window: nothing in it is cut off at its edges.
         for item in h.scene.items.iter().filter(|i| i.window.ends_with("##bench-head")) {
             let r = item.rect;
@@ -3399,21 +3402,21 @@ mod tests {
         assert!(app.log().iter().any(|l| l.status.text().contains("item:pogo:0")));
     }
 
-    /// New from this uses the edit target picker and opens the copy.
+    /// New from this with no edit target makes the copy in Unsorted
+    /// (`scratch`) without asking, and opens it.
     #[test]
-    fn new_from_this_resumes_after_choosing_the_edit_target() {
+    fn new_from_this_with_no_edit_target_copies_into_unsorted() {
         let t = crate::app::map_cards_tests::Temp::new("browser-copy");
         let data = t.0.join("data");
-        let pkg = browser_tree(&data);
+        browser_tree(&data);
+        let pkg = data.join("packages/scratch");
         let mut app = App::new();
         app.set_data_root(data);
         app.dispatch(Action::CreateAsset(crate::app::assets::CreateAsset::Copy {
             asset: "tag:weap:objects\\weapons\\rifle".into(),
             to: None,
         }));
-        assert!(app.edits.picker.is_some());
-        assert!(app.front_doc().is_none());
-        app.dispatch(Action::ChooseEditTarget(crate::app::EditChoice::Existing("kit-test".into())));
+        assert!(app.edits.picker.is_none(), "nothing asks");
         let doc = app.front_doc().unwrap();
         assert!(matches!(doc, crate::app::Doc::SourceAsset(_)));
         assert_eq!(app.doc_asset(doc).as_deref(), Some("tag:weap:objects\\weapons\\rifle_copy"));

@@ -51,7 +51,9 @@
 //! and the queue, the jitter buffer and its rate trim carry every channel
 //! alike (`docs/platform/audio/spatial-output.md`). The sample tap still
 //! gets stereo: the wide frames folded down (`audio::objects::downmix`).
-use crate::register::{Hle, StopRecord};
+use crate::register::Hle;
+#[cfg(feature = "playback")]
+use crate::register::StopRecord;
 use crate::state::{Consumer, Lease, Stop};
 use crate::timing::{AudioTimes, AudioTiming};
 #[cfg(feature = "playback")]
@@ -454,15 +456,18 @@ struct Shared {
     sink: Mutex<TimedStats<SinkStats>>,
     /// Logical pacing: rendered interleaved frames waiting to be played,
     /// `width` samples each.
+    #[cfg(feature = "playback")]
     queue: Mutex<VecDeque<f32>>,
     /// Samples per frame in `queue`: 2, or the main sink's wide frame. It
     /// changes only with `queue` locked and cleared.
+    #[cfg(feature = "playback")]
     width: AtomicUsize,
     /// A side output was configured.
     side_wanted: bool,
     /// The side sink takes the routed voices: render with a side output.
     side_live: AtomicBool,
     /// Rendered side mix waiting to be played (both pacings).
+    #[cfg(feature = "playback")]
     side_queue: Mutex<VecDeque<f32>>,
     side_rendered: AtomicU64,
     side_dropped: AtomicU64,
@@ -601,6 +606,7 @@ struct Grid {
     rate: u32,
     max_queued: usize,
     /// Object slots the mixer was given for the main sink.
+    #[cfg(feature = "playback")]
     slots: usize,
 }
 
@@ -925,6 +931,7 @@ impl Output {
             // Keep: the loading output's setting.
             max_queued: _,
             // Host output layout, set from the sink.
+            #[cfg(feature = "playback")]
             slots: _,
         } = &*g;
         let mut w = snapshot::codec::Writer::new();
@@ -1038,10 +1045,13 @@ impl Hle {
             #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
             started: Instant::now(),
             sink: Mutex::new(TimedStats::default()),
+            #[cfg(feature = "playback")]
             queue: Mutex::new(VecDeque::new()),
+            #[cfg(feature = "playback")]
             width: AtomicUsize::new(2),
             side_wanted: side.is_some(),
             side_live: AtomicBool::new(false),
+            #[cfg(feature = "playback")]
             side_queue: Mutex::new(VecDeque::new()),
             side_rendered: AtomicU64::new(0),
             side_dropped: AtomicU64::new(0),
@@ -1092,7 +1102,7 @@ impl Hle {
             let _ = (period, open);
             let Pacing::Completions { origin } = pacing;
             shared.rate.store(mixer_rate, Ordering::Release);
-            let grid = Grid { origin, done: 0, rate: mixer_rate, max_queued: 0, slots: 0 };
+            let grid = Grid { origin, done: 0, rate: mixer_rate, max_queued: 0 };
             (None, Some(Mutex::new(grid)))
         };
         if let Some(g) = &grid {

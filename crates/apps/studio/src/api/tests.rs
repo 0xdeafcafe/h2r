@@ -470,6 +470,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             *app = crate::app::tag_tests::app(&t.0).0;
             call(api, app, m::TAG_SET, json!({"tag":"weap", "path":"speed", "value":4.0}));
         }
+        // Unsorted holds one patch; `br` is where a move takes it.
+        m::CHANGE_ROWS | m::CHANGE_MOVE => {
+            c(m::PACKAGE_NEW, json!({"id": "br", "name": "Reach BR"}));
+            let patch = crate::app::patch_store::tests::guarded("p-0001", Default::default());
+            app.patches_write(crate::app::patch_store::SCRATCH, &[patch]).unwrap();
+        }
         m::PACKAGE_EXPORT => c(m::PACKAGE_NEW, json!({"id": "export-example", "name": "Export example"})),
         // An archive of a package this data root does not have.
         m::PACKAGE_IMPORT_CHECK | m::PACKAGE_IMPORT => {
@@ -2351,8 +2357,10 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e))
                 if matches!(d.name, "campaign-evolved.import" | "campaign-evolved.import.progress")
                     && e.code == code::REFUSED => {}
-            // No edit target is set here; app/ground_tests.rs sets one.
-            (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::NO_TARGET => {}
+            // With no edit target the save goes to Unsorted; the invented
+            // map has no labels placed for the check to pass
+            // (app/ground_tests.rs places them).
+            (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::REFUSED => {}
             // No tag tree under the test's data root: the build and the
             // edit check name it (api/projects.rs's own tests make one).
             (None, Err(e))

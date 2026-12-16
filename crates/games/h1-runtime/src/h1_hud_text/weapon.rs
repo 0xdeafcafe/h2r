@@ -7,8 +7,10 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use guest_layout::tags::GroupTag;
 use guest_layout::view::{Tags, objects};
+#[cfg(any(feature = "desktop-runtime", test))]
 use h1_contract::hud::{RETICLE_LEFT, RETICLE_RIGHT};
 use hooks::{BuildError, Builder, Flow};
+#[cfg(any(feature = "desktop-runtime", test))]
 use hud_kit_core::walk::Sprite;
 use tags::weapon_hud as input;
 
@@ -282,6 +284,7 @@ fn acquired(mem: &dyn GuestMemory, user: u32) -> Result<bool, MemFault> {
         && (mem.f32(pc + PC_CONE)? == 1.0 || mem.f32(pc + PC_PULL)? == 1.0))
 }
 
+#[cfg(any(feature = "desktop-runtime", test))]
 fn target_value(
     mem: &dyn GuestMemory,
     user: u32,
@@ -312,6 +315,7 @@ fn target_value(
     ))
 }
 
+#[cfg(any(feature = "desktop-runtime", test))]
 fn split_screen(mem: &dyn GuestMemory) -> Result<bool, MemFault> {
     let globals = mem.u32(points::PLAYER_GLOBALS.base)?;
     Ok(globals != 0 && mem.u16(globals + 8)? > 1)
@@ -338,6 +342,7 @@ fn warning_start(
 
 // Whether the walk's gate hides `widget` of local user `user` with weapon
 // record `ws` (0 when its slot has none).
+#[cfg(any(feature = "desktop-runtime", test))]
 fn hidden(
     mem: &dyn GuestMemory,
     widget: u32,
@@ -365,6 +370,7 @@ fn hidden(
     }
 }
 
+#[cfg(any(feature = "desktop-runtime", test))]
 fn magazine(mem: &dyn GuestMemory, ws: u32, index: u32) -> Result<Magazine, MemFault> {
     let Some((objects::WEAPON, body)) = objects::get(mem, DatumHandle(mem.u32(ws)?))? else {
         return Ok(Magazine::default());
@@ -380,6 +386,7 @@ fn magazine(mem: &dyn GuestMemory, ws: u32, index: u32) -> Result<Magazine, MemF
     Magazine::read(mem, body.addr, index, mem.u32(def + 0x2c0)?)
 }
 
+#[cfg(any(feature = "desktop-runtime", test))]
 fn number(
     mem: &dyn GuestMemory,
     ws: u32,
@@ -407,6 +414,7 @@ fn number(
     })
 }
 
+#[cfg(any(feature = "desktop-runtime", test))]
 fn supply(
     mem: &dyn GuestMemory,
     widget: u32,
@@ -457,6 +465,7 @@ fn supply(
 }
 
 
+#[cfg(any(feature = "desktop-runtime", test))]
 fn target_text(value: f32, digits: u8, fraction: u8, flags: u8) -> String {
     if !value.is_finite() {
         return String::new();
@@ -477,6 +486,7 @@ fn target_text(value: f32, digits: u8, fraction: u8, flags: u8) -> String {
 
 // The string of a range or elevation readout, as UTF-16, from the
 // widget's inputs.
+#[cfg(any(feature = "desktop-runtime", test))]
 fn format_text(
     mem: &dyn GuestMemory,
     widget: u32,
@@ -576,6 +586,7 @@ pub fn colour(
 
 // A crosshair's split-screen factor multiplies both native basis axes
 // before the authored per-axis effect (0x22b055, 0x22b198).
+#[cfg(any(feature = "desktop-runtime", test))]
 fn split_basis(mem: &dyn GuestMemory, widget: u32) -> Result<Option<[f32; 2]>, MemFault> {
     if marked(mem, widget)? && mem.u8(widget + 0x33)? != 0 && split_screen(mem)? {
         return Ok(Some([0.5, 0.5]));
@@ -585,6 +596,7 @@ fn split_basis(mem: &dyn GuestMemory, widget: u32) -> Result<Option<[f32; 2]>, M
 
 // Resolve a source sprite within the converted native sequence. Direct image
 // overlays and level-specific zoom copies already have exactly one image.
+#[cfg(any(feature = "desktop-runtime", test))]
 fn select_sprite(
     mem: &dyn GuestMemory,
     widget: u32,

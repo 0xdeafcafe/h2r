@@ -574,10 +574,9 @@ impl crate::app::App {
             Resolve::Cancel => Ok(()),
             Resolve::Discard => self.rules.replace_with(&next),
             Resolve::Save => {
-                let saved = match self.edit_target() {
-                    Some(target) => self.save_rules_item(&target).map(|_| ()).map_err(|e| e.to_string()),
-                    None => Err(crate::app::edit_target::NO_TARGET.to_owned()),
-                };
+                let saved = self
+                    .save_package(None)
+                    .and_then(|target| self.save_rules_item(&target).map(|_| ()).map_err(|e| e.to_string()));
                 if let Err(why) = saved {
                     self.rules.replacing = Some(next);
                     return Err(format!("Not saved, so nothing was replaced: {why}"));

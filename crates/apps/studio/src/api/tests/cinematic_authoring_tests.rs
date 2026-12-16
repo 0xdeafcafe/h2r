@@ -281,9 +281,11 @@ fn a_saved_cinematic_is_package_source_a_fresh_window_lists() {
     let text = std::fs::read_to_string(t.path(&format!("data/packages/{PACKAGE}/{source}"))).unwrap();
     assert!(text.contains("name: late"), "{text}");
 
-    // Without an edit target the save says so.
+    // Without an edit target the save goes to Unsorted (`scratch`); nothing asks.
     call(&mut api2, &mut fresh, m::CINEMATIC_POINT_ADD, json!({"cinematic": "the_arrival", "name": "later"}));
     call(&mut api2, &mut fresh, m::PACKAGE_TARGET, json!({"clear": true}));
-    let none = api2.call(&mut fresh, m::CINE_SAVE, json!({"name": "the_arrival"}));
-    assert_eq!(code_of(none), code::NO_TARGET);
+    let unsorted = call(&mut api2, &mut fresh, m::CINE_SAVE, json!({"name": "the_arrival"}));
+    assert_eq!(unsorted["package"], "scratch", "{unsorted}");
+    let text = std::fs::read_to_string(t.path(&format!("data/packages/scratch/{source}"))).unwrap();
+    assert!(text.contains("name: later"), "{text}");
 }

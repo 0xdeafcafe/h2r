@@ -181,6 +181,11 @@ fn the_tag_library_is_a_sidebar_beside_each_page() {
         app.show_library(None);
         snap(&mut h, &mut app, &mut found, "beside-get-started");
         assert!(h.scene.find("win:tag-library").is_ok());
+        app.open_page("games").unwrap();
+        app.show_library(None);
+        snap(&mut h, &mut app, &mut found, "beside-games");
+        assert_eq!(app.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Games));
+        assert!(h.scene.find("win:tag-library").is_ok());
         app.open_page("devices").unwrap();
         app.show_library(None);
         snap(&mut h, &mut app, &mut found, "beside-devices");

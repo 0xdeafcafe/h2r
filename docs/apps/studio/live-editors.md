@@ -209,13 +209,13 @@ preview is a query and not a guess.
 `ui::sky::live_atmosphere` reads the first of the open scenario's skies
 that decodes from the tag document, edits applied, with
 `scenario_edit::scene::atmosphere_in_doc`: the sun is the first light
-with parameters, the fog the first `fog_a` element. The viewport calls
-`ui::sky::apply` whenever the document's revision moves, and
-`Viewport::set_atmosphere` swaps the sun and fog words the scene shader
-draws with; nothing is uploaded again. A sky that does not decode leaves
-the scene's own atmosphere. The own game reads the same bytes through
-the Field route. The native renderer's world lighting is not changed by
-this path.
+with parameters, the fog the first `fog_a` element.
+`app::environment::tag_sun` reads this atmosphere for the environment
+controls, falling back to the scene's sun when the document has none.
+It refreshes when the tag document or world revision changes. The
+viewport shows the paired game's picture; the game's engine reads sky
+and fog edits from the same document bytes delivered through the Field
+route.
 
 ## Rules and limits
 
@@ -245,7 +245,7 @@ this path.
 | LE5 | The object editor: model, variants and regions, markers, attachments, the tuning sheet; `model.*` as its API | `studio/src/app/object.rs`, `studio/src/ui/object.rs`, `studio/src/api/models.rs` | an invented object: a variant picked changes the Preview's sections; a marker moved is a Field write | a variant picked shows on the subject in the Game panel after its respawn |
 | LE6 | Colour tables and gradients as editors over rich-editors C1, C3 and F1 | `studio/src/fields/rich` (the table view), `tags::effects::function` | a table edited through the view equals the same `tag.set` calls | a gradient stop dragged recolours the Preview and the game |
 | LE7 | Effects, particles, lights, flares, decals: grouped editors, the game view as preview, the loop at the pad | `studio/src/app/effects.rs`, `studio/src/ui/effects.rs`, `studio/src/play/subject.rs` | the group's fields listed by part; a `NextUse` write retriggers the loop once | an effect's colour curve changed shows on the looping effect |
-| LE8 | Sky and fog | `studio/src/ui/sky.rs`, the viewport's sky | a sun direction changed moves the viewport's sun | the game's sky follows |
+| LE8 | Sky and fog | `studio/src/ui/sky.rs`, `app::environment::tag_sun`, the paired game's sky | a sun direction changed moves the game's sun | the game's sky follows |
 
 LE1 needs nothing. LE2 needs LE1, the game view's GV3 and the stage's
 S2. LE3 to LE8 need LE1 and are independent of each other; each also

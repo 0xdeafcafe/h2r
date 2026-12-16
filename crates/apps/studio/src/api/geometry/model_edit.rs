@@ -37,7 +37,7 @@ pub(super) const STATS: MethodDef = def(
 );
 pub(super) const SAVE: MethodDef = def(
     m::MESH_SAVE,
-    "Save the geometry edits into `package` (default the edit target) as a `map-patch` item: a BPS patch from the disc map to the map with the geometry edits alone, as the map's save writes them (sections re-encoded, bounds, grown raw blocks), and its base file. Saving again replaces the item's files. NO_TARGET with no edit target; NO_DOCUMENT with no map or nothing edited; REFUSED, with the reason, when the map's save would refuse the edits (a format it cannot hold yet, a shared cache, Allow unverified geometry writes off) or the open map is a map package",
+    "Save the geometry edits into `package` (default the edit target) as a `map-patch` item: a BPS patch from the disc map to the map with the geometry edits alone, as the map's save writes them (sections re-encoded, bounds, grown raw blocks), and its base file. Saving again replaces the item's files. With no package and no edit target it goes to Unsorted (`scratch`). NO_DOCUMENT with no map or nothing edited; REFUSED, with the reason, when the map's save would refuse the edits (a format it cannot hold yet, a shared cache, Allow unverified geometry writes off) or the open map is a map package",
     r#"{"package?":"string"}"#,
     r#"{"package":"string","map":"string","item":"integer","patch":"string","base":"string","bytes":"integer","base_len":"integer","edited_len":"integer","changed":"boolean"}"#,
     r#"{}"#,
@@ -271,7 +271,6 @@ pub(super) fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::MESH_SAVE => {
             let saved = app.save_mesh_edits(p.opt_str("package")?).map_err(|e| match e {
                 MeshSaveRefusal::NoDocument(m) => err(code::NO_DOCUMENT, m),
-                MeshSaveRefusal::NoTarget => err(code::NO_TARGET, MeshSaveRefusal::NoTarget.to_string()),
                 MeshSaveRefusal::Refused(m) => err(code::REFUSED, m),
             })?;
             Ok(json!({

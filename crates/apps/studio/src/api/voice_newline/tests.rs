@@ -241,9 +241,11 @@ fn a_line_is_written_by_the_chat_picked_said_three_ways_and_kept_with_its_subtit
     assert_eq!(p["playing"], true);
     assert_eq!(fails(api.call(&mut app, m::VOICE_NEWLINE_PLAY, json!({"draft": id, "take": 9}))).code, code::REFUSED);
 
-    // Keep needs a package: NO_TARGET, then a target, then the line.
-    let e = fails(api.call(&mut app, m::VOICE_NEWLINE_KEEP, json!({"draft": id, "take": 2})));
-    assert_eq!(e.code, code::NO_TARGET);
+    // With no package Keep goes to Unsorted (`scratch`); then a target, then
+    // the line there.
+    let loose = call(&mut api, &mut app, m::VOICE_NEWLINE_KEEP, json!({"draft": id, "take": 1}));
+    assert_eq!(loose["package"], "scratch", "{loose}");
+    assert!(app.data_root().join("packages/scratch/package.toml").is_file());
     app.dispatch(Action::ChooseEditTarget(EditChoice::New("New Lines".into())));
     let k = call(
         &mut api,
@@ -377,7 +379,7 @@ fn a_batch_of_lines_makes_a_draft_with_takes_for_each() {
 }
 
 #[test]
-fn keep_from_the_pane_holds_for_a_package_and_completes_when_one_is_chosen() {
+fn keep_from_the_pane_with_no_package_saves_to_unsorted_without_asking() {
     let t = Temp::new("held-keep");
     let mut app = test_app(&t);
     let mut api = Api::new();
@@ -387,10 +389,9 @@ fn keep_from_the_pane_holds_for_a_package_and_completes_when_one_is_chosen() {
     call(&mut api, &mut app, m::VOICE_NEWLINE_GENERATE, json!({"draft": id, "takes": 1, "wait": true}));
 
     app.dispatch(Action::KeepNewLine { draft: id, take: 1 });
-    assert!(app.edits.picker.is_some(), "no package: the picker opens");
-    app.dispatch(Action::ChooseEditTarget(EditChoice::New("Held".into())));
+    assert!(app.edits.picker.is_none(), "no package: nothing asks");
     let s = call(&mut api, &mut app, m::VOICE_NEWLINE_STATUS, json!({"draft": id}));
-    assert_eq!(s["drafts"][0]["kept"][0]["package"], "held", "{s}");
+    assert_eq!(s["drafts"][0]["kept"][0]["package"], "scratch", "{s}");
 }
 
 #[test]

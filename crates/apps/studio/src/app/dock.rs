@@ -96,7 +96,7 @@ impl Panel {
             Panel::Console => "Console",
             Panel::Problems => "Problems",
             Panel::Jobs => "Jobs",
-            Panel::Patches => "Pending edits",
+            Panel::Patches => "Game sync",
             Panel::Review => "Review",
             other => other.tool().map_or("", LevelTab::label),
         }

@@ -207,7 +207,7 @@ impl LinkPage {
             LinkPage::Pose => "Pose",
             LinkPage::Extract => "Extract",
             LinkPage::Films => "Captures",
-            LinkPage::Packages => "Packages",
+            LinkPage::Packages => "Changes",
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
             LinkPage::Make => "Make",

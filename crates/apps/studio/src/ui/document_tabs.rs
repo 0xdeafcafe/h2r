@@ -42,6 +42,8 @@ const NOTE_MAX: f32 = 200.0;
 enum Go {
     World,
     Scripts,
+    /// A library tag shown with no tab and no level (`Page::Tag`): lit while in front, a click does nothing.
+    Tag,
     Cinematics,
     Link(LinkPage),
 }
@@ -181,6 +183,17 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
                 tip: format!("{}\nMiddle-click to close \u{b7} right-click for more", link_tip(link)),
             });
         }
+        // A library tag opened with no tab: its page shows in the strip while in front.
+        if page == Page::Tag {
+            switches.push(Switch {
+                go: Go::Tag,
+                word: "Tag",
+                id: "page-tag".to_owned(),
+                glyph: theme::type_glyph::tags_home(),
+                on: true,
+                tip: format!("{}: from the tag library; open it in a tab to keep it", app.page_title(Page::Tag)),
+            });
+        }
         let full: Vec<_> = switches.iter().map(|s| theme::document_tab_marked_width(ui, s.word, Some(s.glyph), None)).collect();
         let icon: Vec<_> = switches.iter().map(|s| theme::document_tab_marked_width(ui, "", Some(s.glyph), None)).collect();
         let current = switches.iter().position(|s| s.on);
@@ -265,7 +278,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             let switch_page = match s.go {
                 Go::World => Some(Page::World),
                 Go::Link(link) => Some(Page::Link(link)),
-                Go::Scripts | Go::Cinematics => None,
+                Go::Tag | Go::Scripts | Go::Cinematics => None,
             };
             if let Some(close) = switch_page.and_then(close_from_strip) {
                 if ui.is_item_clicked_with_button(MouseButton::Middle) {
@@ -384,8 +397,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             Go::World => "world".to_owned(),
             Go::Scripts => app.page_key(Page::Scripts),
             Go::Cinematics => app.page_key(Page::Cinematics),
+            Go::Tag => "tag".to_owned(),
             Go::Link(link) => link.key().to_owned(),
         });
+        let key = key.filter(|k| k != "tag");
         if let Some(key) = key
             && let Err(why) = app.open_page(&key)
         {

@@ -52,7 +52,7 @@ const SET: MethodDef = def(
 
 const SAVE: MethodDef = def(
     m::FORGE_VARIANT_SAVE,
-    "Save the open Forge map variant as a `map-variant` item of a package: `package`, else the edit target (NO_TARGET with neither). The item the variant was opened from is written again when it is that package's; a variant of another package, or one saved in the game, becomes a new item at map-variants/<map>/<name>.h2mapvariant, and the document is that item from then on (`asset`). The game lists a package's variants with the ones saved in it; the store's files under <data>/map-variants are never written",
+    "Save the open Forge map variant as a `map-variant` item of a package: `package`, else the edit target, else Unsorted (`scratch`). The item the variant was opened from is written again when it is that package's; a variant of another package, or one saved in the game, becomes a new item at map-variants/<map>/<name>.h2mapvariant, and the document is that item from then on (`asset`). The game lists a package's variants with the ones saved in it; the store's files under <data>/map-variants are never written",
     r#"{"package?":"string (a local package's id)"}"#,
     r#"{"asset":"string","saved":"boolean","dirty":"boolean","edit_target":"string","path":"string","log":"[string]"}"#,
     "{}",
@@ -293,6 +293,7 @@ fn save(app: &mut App, p: &P) -> Reply {
         "saved": true,
         "dirty": app.doc_dirty(Doc::Forge),
         "edit_target": target,
+        "package": target,
         "path": path,
         "log": [format!("saved {}", path.display())],
     }))

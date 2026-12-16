@@ -46,7 +46,7 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::SKULLS_SAVE,
-        "Save the open skull set as a `data` item of `package` or the edit target: at its own path when it came from there, else skulls/<slug of its name>.skulls.toml. When that file holds a different set (two names can give one file), REFUSED naming it, unless `replace` chooses as the page does: true overwrites it, false saves this one as a copy under a free name (the set renamed to match). NO_TARGET with neither",
+        "Save the open skull set as a `data` item of `package` or the edit target: at its own path when it came from there, else skulls/<slug of its name>.skulls.toml. When that file holds a different set (two names can give one file), REFUSED naming it, unless `replace` chooses as the page does: true overwrites it, false saves this one as a copy under a free name (the set renamed to match). With neither, Unsorted (`scratch`)",
         r#"{"package?":"string","replace?":"boolean"}"#,
         r#"{"package":"string","path":"string"}"#,
         r#"{"package":"skulls-example"}"#,
@@ -60,9 +60,9 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::CAMPAIGN_LEVELS,
-        "The levels a mission may be: every campaign level of Halo 1, 2 or 3 in the catalogue a level opens from (the scanned folder and the disc or map opened by hand), by game and map, with its state: ready, or needs import (its source is to import first)",
+        "The levels a mission may be: every campaign level of Halo 1, 2 or 3 in the catalogue a level opens from (the scanned folder and the disc or map opened by hand), by game and map, with its state (ready, needs import, importing, unsupported or missing) and why it does not open",
         "{}",
-        r#"{"levels":"[{game,map,name,state}]"}"#,
+        r#"{"levels":"[{game,map,name,state,why}]"}"#,
         "null",
     ),
     (
@@ -193,7 +193,7 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::GAME_TYPE_STATUS,
-        "The game type page: the game type of the script open in the rules editor (`key` a starter label or a script item's asset id), its retail type and map mode, the lens in front, each lens's unsaved state, why its Save would be refused and whether the page offers it (`offered`: Map setup only for Firefight and Siege), its presets (name and how many values each sets), and a replacement waiting on Save, Discard or Cancel",
+        "The game type page: the game type of the script open in the rules editor (`key` a starter label or a script item's asset id), its retail type and map mode, the lens in front, each lens's unsaved state, why its Save would be refused and whether the page offers it (`offered`: every lens on every view; `map_mode` says whether Map setup has an editor, Firefight and Siege, or says there is none), its presets (name and how many values each sets), and a replacement waiting on Save, Discard or Cancel",
         "{}",
         r#"{"key":"string|null","title":"string","retail_type":"string|null","map_mode":"string|null","lens":"string","lenses":"[{lens,offered,dirty,save_refused}]","presets":"[{name,values}]","pending_replace":"string|null"}"#,
         "null",
@@ -462,7 +462,7 @@ fn campaign_status(app: &App) -> Value {
 
 fn campaign_levels(app: &App) -> Value {
     let levels: Vec<Value> =
-        app.campaign_levels().into_iter().map(|l| json!({"game": l.game, "map": l.map, "name": l.name, "state": l.state.word()})).collect();
+        app.campaign_levels().into_iter().map(|l| json!({"game": l.game, "map": l.map, "name": l.name, "state": l.state.word(), "why": l.state.why()})).collect();
     json!({"levels": levels})
 }
 

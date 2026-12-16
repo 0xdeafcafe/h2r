@@ -172,7 +172,7 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel::new("viewport", "Viewport", Shared),
     Panel::new("inspector", "Inspector", Shared),
     Panel::new("game", "Game", Shared),
-    Panel::new("patches", "Pending edits", Shared),
+    Panel::new("patches", "Game sync", Shared),
     Panel::new("jobs", "Jobs", Shared),
     Panel::new("imports", "Imports", Shared),
     Panel::new("console", "Console", Shared),

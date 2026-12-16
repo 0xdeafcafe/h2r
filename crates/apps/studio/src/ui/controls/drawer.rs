@@ -1,5 +1,5 @@
 //! The drawer panels' one shape (docs/apps/studio/design-standards.md,
-//! "Drawer panels"): Console, Problems, Jobs, Pending edits and Review
+//! "Drawer panels"): Console, Problems, Jobs, Game sync and Review
 //! each draw a [`head`] bar, a body of [`Row`]s under [`section`]
 //! heads, and one [`empty`] state. The footer's tab for a panel and the
 //! panel's head show the same [`Mark`]: its glyph, accent when open, and

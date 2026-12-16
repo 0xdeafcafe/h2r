@@ -308,24 +308,55 @@ pub struct Pickable {
     pub state: LevelState,
 }
 
-/// Whether a mission's level opens: the catalogue holds it ready, holds
-/// it in a source not imported yet, or does not hold it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Whether a mission's level opens, as the catalogue says: ready, in a
+/// source to import first, in one being imported now, in one Studio
+/// cannot open (the catalogue's own reason), or in no source at all.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LevelState {
     Ready,
     /// Its source is to import first (the Imports page).
     NeedsImport,
+    /// Its source is being imported: it opens when that is done.
+    Importing,
+    /// Its source is one Studio cannot open, for this reason; nothing
+    /// Studio offers changes that.
+    Unsupported(String),
     /// No source Studio has holds it (open a disc or map).
     Missing,
 }
 
 impl LevelState {
     /// Its word in `campaign.levels` and on the page.
-    pub fn word(self) -> &'static str {
+    pub fn word(&self) -> &'static str {
         match self {
             LevelState::Ready => "ready",
             LevelState::NeedsImport => "needs import",
+            LevelState::Importing => "importing",
+            LevelState::Unsupported(_) => "unsupported",
             LevelState::Missing => "missing",
+        }
+    }
+
+    /// Why it does not open, in words; none when it opens.
+    pub fn why(&self) -> Option<String> {
+        match self {
+            LevelState::Ready => None,
+            LevelState::NeedsImport => Some("Its level is in a source not imported yet: import it on the Imports page, then it opens".into()),
+            LevelState::Importing => Some(super::super::level_catalog::IMPORTING.into()),
+            LevelState::Unsupported(why) => Some(why.clone()),
+            LevelState::Missing => Some("Its level is in no game file Studio has: open the disc or map it is from".into()),
+        }
+    }
+
+    /// Which of two sources of one level decides: the one nearest to
+    /// opening.
+    fn rank(&self) -> u8 {
+        match self {
+            LevelState::Ready => 0,
+            LevelState::Importing => 1,
+            LevelState::NeedsImport => 2,
+            LevelState::Unsupported(_) => 3,
+            LevelState::Missing => 4,
         }
     }
 }
@@ -336,7 +367,7 @@ pub fn mission_state(levels: &[Pickable], m: &LevelInfo) -> LevelState {
     levels
         .iter()
         .find(|l| l.game == game && l.map.eq_ignore_ascii_case(&m.map))
-        .map_or(LevelState::Missing, |l| l.state)
+        .map_or(LevelState::Missing, |l| l.state.clone())
 }
 
 /// What [`App::campaign_play`] did.
@@ -374,15 +405,19 @@ impl App {
                 if e.mode != Mode::Campaign || e.stem.is_empty() {
                     continue;
                 }
+                // The catalogue's own reason: a source being imported, one
+                // Studio cannot open, or one to import.
                 let state = match &e.what {
                     What::Open(_) => LevelState::Ready,
-                    What::Import { .. } | What::ImportOpen { .. } | What::Locked(_) => LevelState::NeedsImport,
+                    What::Import { .. } | What::ImportOpen { .. } => LevelState::NeedsImport,
+                    What::Locked(why) if why == super::super::level_catalog::IMPORTING => LevelState::Importing,
+                    What::Locked(why) => LevelState::Unsupported(why.clone()),
                     What::Unsupported(_) | What::Package(_) => continue,
                 };
                 match out.iter_mut().find(|p| p.game == tab.key && p.map.eq_ignore_ascii_case(&e.stem)) {
-                    // Its best source decides: one that opens now.
+                    // Its best source decides: the one nearest to opening.
                     Some(p) => {
-                        if state == LevelState::Ready {
+                        if state.rank() < p.state.rank() {
                             p.state = state;
                         }
                     }

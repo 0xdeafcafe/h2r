@@ -286,7 +286,7 @@ fn the_labels_placed_are_a_ground_file_in_the_builds_order() {
 /// target, the new map takes the open map's edits, and a second save of the
 /// same labels changes nothing.
 #[test]
-fn saving_the_ground_writes_a_map_item_to_the_edit_target() {
+fn saving_the_ground_writes_a_map_item_to_the_edit_target_else_unsorted() {
     use super::package_doc;
     use ::workspace::{GroundFile, Loaded, MapSpec};
     use content::package::{Kind, Maps};
@@ -294,9 +294,6 @@ fn saving_the_ground_writes_a_map_item_to_the_edit_target() {
     let mut app = opened(&t);
     let mut api = Api::new();
     let map = app.session.map_name().unwrap().to_owned();
-    // No target: NO_TARGET, and nothing is written.
-    let none = api.call(&mut app, m::GROUND_SAVE, json!({})).unwrap_err();
-    assert_eq!(none.code, studio_proto::code::NO_TARGET);
     let data = app.data_root();
     package_doc::new(&data, "mine", "Mine").unwrap();
     package_doc::edit_target(&data, Some("mine"), false).unwrap();
@@ -368,4 +365,11 @@ fn saving_the_ground_writes_a_map_item_to_the_edit_target() {
             .unwrap_err();
         assert_eq!(e.code, studio_proto::code::REFUSED, "{name}");
     }
+
+    // No target: the save goes to Unsorted (`scratch`); nothing asks.
+    package_doc::edit_target(&data, None, true).unwrap();
+    app.packages_changed();
+    let loose = call(&mut api, &mut app, m::GROUND_SAVE, json!({"name": "court-ai"}));
+    assert_eq!(loose["package"], "scratch", "{loose}");
+    assert!(data.join("packages/scratch/maps/court-ai/ground.yaml").is_file());
 }

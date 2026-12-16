@@ -247,11 +247,8 @@ fn a_variant_saved_in_the_game_saves_as_a_new_item_and_its_file_stays() {
     assert_eq!(listed["rows"][0]["source"], "saved");
     call(&mut api, &mut app, m::SHELL_OPEN, json!({ "asset": asset }));
     assert_eq!(app.doc_id(Doc::Forge), asset);
-    // It is in no package yet, so Save is offered with no edit made, and
-    // with no edit target the call says so.
+    // It is in no package yet, so Save is offered with no edit made.
     assert!(app.doc_save_action(Doc::Forge).is_some());
-    let e = api.call(&mut app, m::FORGE_VARIANT_SAVE, json!({})).unwrap_err();
-    assert_eq!(e.code, code::NO_TARGET, "{}", e.message);
     super::import_tests::package(&data.join("packages/mine"), "mine");
     call(
         &mut api,
@@ -284,6 +281,24 @@ fn a_variant_saved_in_the_game_saves_as_a_new_item_and_its_file_stays() {
     let listed = call(&mut api, &mut app, m::FORGE_VARIANT_LIST, json!({}));
     let sources: Vec<_> = listed["rows"].as_array().unwrap().iter().map(|r| r["source"].clone()).collect();
     assert_eq!(sources, [json!("package"), json!("saved")]);
+}
+
+/// With no package named and no edit target, a save goes to Unsorted
+/// (`scratch`) and answers it; nothing asks, and the game's file stays.
+#[test]
+fn a_variant_with_no_package_saves_to_unsorted_without_asking() {
+    let (_t, mut app, mut api) = setup("forge-unsorted");
+    let data = app.data_root();
+    let stem = forge::files::variants::save(&data, &castle(), false).unwrap();
+    let file = data.join(format!("map-variants/fixture/{stem}.h2mapvariant"));
+    let before = std::fs::read(&file).unwrap();
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({ "asset": format!("forge:fixture:{stem}") }));
+    let saved = call(&mut api, &mut app, m::FORGE_VARIANT_SAVE, json!({}));
+    assert_eq!(saved["package"], "scratch", "{saved}");
+    assert_eq!(saved["asset"], "item:scratch:0");
+    assert!(data.join("packages/scratch").join(SOURCE).is_file());
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    assert!(app.edits.picker.is_none());
 }
 
 #[test]

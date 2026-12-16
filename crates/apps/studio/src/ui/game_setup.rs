@@ -104,11 +104,11 @@ fn choice(ui: &Ui, labels: &[&str], id: &str, selected: usize) -> Option<usize> 
 
 /// The Save row: the button, off with the reason while the page cannot
 /// be saved (said under the row too: [`save_reason`]). With no edit
-/// target it stays on and asks which package first. The unsaved note is
-/// the heading's ([`page_heading`]).
+/// target it saves to Unsorted. The unsaved note is the heading's
+/// ([`page_heading`]).
 fn save_row(row: &mut controls::ActionGroup, app: &App, id: &str, refusal: Option<String>, what: Saved, actions: &mut Vec<Action>) -> bool {
     let why = refusal;
-    let tip = if app.edit_target().is_none() { "Asks which package to save in, then saves" } else { "Save to the edit target" };
+    let tip = if app.edit_target().is_none() { "Save to Unsorted" } else { "Save to the edit target" };
     let label = format!("{} Save###{id}", icon::SAVE);
     let width = controls::action_width(row.ui(), &label, ButtonKind::Primary);
     let clicked = row.item(width, |ui| {
@@ -128,20 +128,14 @@ fn save_row(row: &mut controls::ActionGroup, app: &App, id: &str, refusal: Optio
 }
 
 /// Under the Save row: why Save is off, in words rather than only on
-/// hover, and with no package to save in, the choice of one in place.
-fn save_reason(ui: &Ui, app: &App, id: &str, why: Option<&str>, actions: &mut Vec<Action>) {
+/// hover.
+fn save_reason(ui: &Ui, why: Option<&str>) {
     if let Some(why) = why {
         let mut text = why.to_owned();
         if let Some(c) = text.get(..1).map(str::to_uppercase) {
             text.replace_range(..1, &c);
         }
         controls::note(ui, &format!("{} {text}", icon::ALERT), Some(theme::WARN));
-    }
-    if app.edit_target().is_none() {
-        controls::note(ui, "No package to save in: Save asks which, or choose one now", None);
-        if theme::button(ui, &format!("{} Choose package…###{id}-target", icon::PACKAGE), ButtonKind::Secondary) {
-            actions.push(Action::PickEditTarget);
-        }
     }
 }
 
@@ -165,12 +159,13 @@ fn paint_skull(dl: &theme::Paint, c: [f32; 2], r: f32, colour: [f32; 4], on: boo
     }
 }
 
-/// Where Save writes in the edit target, under the Save row. When a
+/// Where Save writes (the edit target, else Unsorted), under the Save row. When a
 /// different set or campaign is saved there, Save is off and the choice
 /// is here: a copy under a free name beside it, or Replace, which names
 /// the one it overwrites.
 fn save_place(ui: &Ui, id: &str, what: Saved, place: Option<(&str, &str, Option<&str>, Option<&str>)>, actions: &mut Vec<Action>) -> bool {
     let Some((package, path, taken, copy)) = place else { return false };
+    let package = crate::app::patch_store::package_label(package);
     let (Some(name), Some(copy)) = (taken, copy) else {
         controls::note(ui, &format!("Saves to {path} in {package}"), None);
         return false;
@@ -273,7 +268,7 @@ pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<A
     }
     // Where Save writes: read again when the set, its name or the target
     // changes, not every frame (it reads the package).
-    let target = app.edit_target();
+    let target = Some(app.patch_package(None));
     let key = format!("{target:?}|{}|{}|{:?}", app.game_setup.written, page.set.name, page.source);
     if st.skull_place.as_ref().is_none_or(|(k, _)| *k != key) {
         st.skull_place = Some((key, target.as_deref().map(|t| app.skulls_destination(t))));
@@ -288,7 +283,7 @@ pub fn skulls_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<A
         }
         save_row(row, app, "skulls-save", refusal, Saved::Skulls, actions);
     });
-    save_reason(ui, app, "skulls-save", own.as_deref(), actions);
+    save_reason(ui, own.as_deref());
     let place = dest.as_ref().map(|d| (d.package.as_str(), d.path.as_str(), d.taken.as_deref(), d.copy.as_deref()));
     save_place(ui, "skulls-save", Saved::Skulls, place, actions);
     if let Some(s) = &page.source {
@@ -524,7 +519,7 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
     }
     // Where Save writes: read again when the key, where it came from or
     // the target changes, not every frame (it reads the package).
-    let target = app.edit_target();
+    let target = Some(app.patch_package(None));
     let key = format!("{target:?}|{}|{}|{:?}", app.game_setup.written, e.info.key, e.source);
     if st.campaign_place.as_ref().is_none_or(|(k, _)| *k != key) {
         st.campaign_place = Some((key, target.as_deref().map(|t| app.campaign_destination(t))));
@@ -539,7 +534,7 @@ pub fn campaign_list(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec
         }
         save_row(row, app, "campaign-save", refusal, Saved::Campaign, actions);
     });
-    save_reason(ui, app, "campaign-save", own.as_deref(), actions);
+    save_reason(ui, own.as_deref());
     let place = dest.as_ref().map(|d| (d.package.as_str(), d.path.as_str(), d.taken.as_deref(), d.copy.as_deref()));
     save_place(ui, "campaign-save", Saved::Campaign, place, actions);
     if let Some((package, path)) = &e.source {
@@ -633,21 +628,21 @@ pub fn campaign_missions(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut
             if let Some(d) = &m.difficulty {
                 right = format!("{d} · {right}");
             }
-            if let Some(word) = mission_word(state) {
+            if let Some(word) = mission_word(&state) {
                 right = format!("{} {word} · {right}", icon::ALERT);
             }
             let rw = theme::caption_width(ui, &right);
             let room = (width - 32.0 - rw - 24.0).max(24.0);
             dl.add_text([x + 32.0, ty], theme::TEXT, theme::fit(ui, &m.name, room));
-            let ink = if state == LevelState::Ready { theme::DIM } else { theme::WARN };
+            let ink = if matches!(state, LevelState::Ready) { theme::DIM } else { theme::WARN };
             theme::caption_text(ui, &dl, [x + width - 8.0 - rw, y + ((height - theme::CAPTION_SIZE) * 0.5).round()], ink, &right);
             // Where a dragged mission would land.
             if st.drag.is_some_and(|d| d != i) && hovered {
                 dl.add_rect([x, y], [x + width, y + 2.0], theme::ACCENT).filled(true).build();
             }
         }
-        if let Some(why) = mission_why(state) {
-            ui.set_item_tooltip(controls::tooltip(why));
+        if let Some(why) = state.why() {
+            ui.set_item_tooltip(controls::tooltip(&why));
         }
         if clicked {
             campaign(actions, CampaignEdit::Select(Some(i)));
@@ -674,20 +669,13 @@ const ADD_MISSION_POPUP: &str = "Add mission###campaign-add-mission";
 
 /// A mission's state in a word, on its row and in Add mission; none when
 /// it opens.
-fn mission_word(state: LevelState) -> Option<&'static str> {
+fn mission_word(state: &LevelState) -> Option<&'static str> {
     match state {
         LevelState::Ready => None,
         LevelState::NeedsImport => Some("Needs import"),
+        LevelState::Importing => Some("Importing\u{2026}"),
+        LevelState::Unsupported(_) => Some("Can't open"),
         LevelState::Missing => Some("Missing"),
-    }
-}
-
-/// Why a mission's level does not open, and so why Open level is off.
-fn mission_why(state: LevelState) -> Option<&'static str> {
-    match state {
-        LevelState::Ready => None,
-        LevelState::NeedsImport => Some("Its level is in a source not imported yet: import it on the Imports page, then it opens"),
-        LevelState::Missing => Some("Its level is in no game file Studio has: open the disc or map it is from"),
     }
 }
 
@@ -756,12 +744,13 @@ fn add_mission_dialog(ui: &Ui, missions: &[content::campaign_list::LevelInfo], l
             controls::drawer::section(ui, &format!("{} to add", game_label(game)), Some(of.len()));
             for l in of {
                 let id = format!("{}###add-{}-{}", l.name, l.game, l.map);
-                let meta = match mission_word(l.state) {
+                let meta = match mission_word(&l.state) {
                     Some(word) => format!("{} \u{b7} {}", l.map, word.to_lowercase()),
                     None => l.map.clone(),
                 };
                 let mut row = controls::drawer::Row::new(&id, &l.name).meta(&meta, theme::FAINT);
-                if let Some(why) = mission_why(l.state) {
+                let why = l.state.why();
+                if let Some(why) = &why {
                     row = row.tip(why);
                 }
                 if row.draw(ui).clicked {
@@ -777,11 +766,12 @@ fn add_mission_dialog(ui: &Ui, missions: &[content::campaign_list::LevelInfo], l
             for (i, m) in missions.iter().enumerate() {
                 let game = m.game.as_deref().unwrap_or("halo2");
                 let state = camp::mission_state(levels, m);
-                let meta = match mission_word(state) {
+                let meta = match mission_word(&state) {
                     Some(word) => format!("{} \u{b7} {}", game_label(game), word.to_lowercase()),
                     None => game_label(game).to_owned(),
                 };
-                let _off = theme::off_if(ui, true, mission_why(state).unwrap_or("Already in the campaign"));
+                let why = state.why();
+                let _off = theme::off_if(ui, true, why.as_deref().unwrap_or("Already in the campaign"));
                 let id = format!("{}###add-in-{i}", m.name);
                 controls::drawer::Row::new(&id, &m.name).meta(&meta, theme::FAINT).draw(ui);
             }
@@ -797,31 +787,53 @@ fn add_mission_dialog(ui: &Ui, missions: &[content::campaign_list::LevelInfo], l
 
 const MISSION_SKULLS_POPUP: &str = "Skulls###mission-skulls-pick";
 
-/// A mission's skull picker: gold, then silver, a row a skull, ticked
-/// while on; a click turns it on or off and the dialog stays open. The
-/// skulls on after a click, in the engine's order; none while unchanged.
+/// A mission's skull picker: gold, then silver, a row a skull with its
+/// tick box (empty while off), its name and what it does, wrapped; a click
+/// on the row turns it on or off and the dialog stays open. The skulls on
+/// after a click, in the engine's order; none while unchanged.
 fn mission_skulls_dialog(ui: &Ui, all: &[Card], on: &[String]) -> Option<Vec<String>> {
     let mut open = true;
     let _modal = controls::auto_dialog(ui, MISSION_SKULLS_POPUP, Some(&mut open))?;
-    let width = controls::dialog_width(ui, 360.0);
+    let width = controls::dialog_width(ui, 560.0);
     let is_on = |c: &Card| on.iter().any(|s| s == c.key);
+    let line = ui.text_line_height();
+    let (pad, box_w) = (6.0f32, 16.0f32);
+    let text_w = width - 2.0 * pad - box_w - 10.0 - ui.clone_style().scrollbar_size();
+    let measure = |s: &str| ui.calc_text_size(s)[0];
+    // Each row's effect lines, so its height is known before it is drawn.
+    let rows: Vec<(&Card, Vec<String>)> =
+        all.iter().map(|c| (c, controls::wrap_value(c.effect, text_w, measure))).collect();
+    let content_h: f32 = rows.iter().map(|(_, l)| (1 + l.len()) as f32 * line + 2.0 * pad + 2.0).sum::<f32>() + 2.0 * theme::row_h();
+    let height = content_h.min(ui.main_viewport().work_size()[1] * 0.6).max(4.0 * line);
     let mut flip = None;
-    let rows = all.len() + 2;
-    theme::bounded_list(ui, "##mission-skulls-list", width, theme::row_h(), rows, 14, || {
+    theme::fixed_pane(ui, "##mission-skulls-list", [width, height], || {
         for (gold, title) in [(true, "Gold"), (false, "Silver")] {
-            let of: Vec<&Card> = all.iter().filter(|c| c.gold == gold).collect();
-            let lit = of.iter().filter(|c| is_on(c)).count();
+            let of: Vec<&(&Card, Vec<String>)> = rows.iter().filter(|(c, _)| c.gold == gold).collect();
+            let lit = of.iter().filter(|(c, _)| is_on(c)).count();
             // How many are on, not how many there are: a bare count read
             // as the tier's size.
             let heading = if lit == 0 { title.to_owned() } else { format!("{title} \u{b7} {lit} on") };
             controls::drawer::section(ui, &heading, None);
-            for c in of {
-                let id = format!("{}###mission-skull-{}", c.name, c.key);
-                let (glyph, tone) = if is_on(c) { (icon::CHECK, theme::ACCENT) } else { (icon::CHECK, [0.0; 4]) };
-                let row = controls::drawer::Row::new(&id, c.name).glyph(glyph, tone).meta(c.effect, theme::FAINT).meta_fit(theme::fit).tip(c.effect);
-                if row.draw(ui).clicked {
+            for (c, lines) in of {
+                let [x, y] = ui.cursor_screen_pos();
+                let w = ui.content_region_avail()[0];
+                let h = (1 + lines.len()) as f32 * line + 2.0 * pad;
+                let (clicked, hovered, held) = theme::press_box(ui, &format!("###mission-skull-{}", c.key), [w, h]);
+                let dl = theme::paint();
+                if hovered {
+                    dl.add_rect([x, y], [x + w, y + h], theme::HAIRLINE).rounding(theme::CONTROL_R).filled(true).build();
+                }
+                let lit = is_on(c);
+                theme::paint_tick(&dl, [x + pad, y + pad + ((line - box_w) * 0.5).round()], lit, hovered, held);
+                let tx = x + pad + box_w + 10.0;
+                dl.add_text([tx, y + pad], if lit { theme::TEXT } else { theme::DIM }, c.name);
+                for (n, l) in lines.iter().enumerate() {
+                    dl.add_text([tx, y + pad + (n + 1) as f32 * line], theme::FAINT, l);
+                }
+                if clicked {
                     flip = Some(c.key);
                 }
+                ui.dummy([0.0, 2.0]);
             }
         }
     });
@@ -856,22 +868,22 @@ pub fn campaign_inspector(ui: &Ui, app: &App, st: &GameSetupUi, actions: &mut Ve
     // sight.
     let open = app.campaign_mission_open(&m.map);
     let state = st.levels.as_ref().map_or(LevelState::Ready, |(_, levels)| camp::mission_state(levels, m));
-    let why = mission_why(state);
-    if let Some(why) = why {
-        let line = format!("{} {}", icon::ALERT, mission_word(state).unwrap_or_default());
+    let why = state.why();
+    if let Some(why) = &why {
+        let line = format!("{} {}", icon::ALERT, mission_word(&state).unwrap_or_default());
         ui.text_colored(theme::WARN, &line);
         ui.set_item_tooltip(controls::tooltip(why));
     }
     controls::action_group(ui, |row| {
         let label = if open { "Start level with defaults" } else { "Open level" };
-        if row.primary_action_off(&format!("{} {label}", icon::PLAY), "mission-play", why) {
+        if row.primary_action_off(&format!("{} {label}", icon::PLAY), "mission-play", why.as_deref()) {
             send(actions, SetupAction::PlayMission(i));
         }
         let does = if open { "Start the editor's game on this level" } else { "Open this mission's level; then this starts the editor's game on it" };
         if why.is_none() {
             row.ui().set_item_tooltip(controls::tooltip(&format!("{does}. {}", camp::MISSION_SETTINGS_NOT_SENT)));
         }
-        match state {
+        match &state {
             LevelState::NeedsImport => {
                 if row.button("Imports###mission-imports", ButtonKind::Secondary) {
                     actions.push(Action::OpenPage(crate::app::shell::LinkPage::Imports.key().into()));
@@ -882,7 +894,9 @@ pub fn campaign_inspector(ui: &Ui, app: &App, st: &GameSetupUi, actions: &mut Ve
                     states::press_fix(crate::app::panel_state::Fix::OpenSource);
                 }
             }
-            LevelState::Ready => {}
+            // Importing ends on its own; a source Studio cannot open has
+            // nothing to offer.
+            LevelState::Ready | LevelState::Importing | LevelState::Unsupported(_) => {}
         }
         if row.button(&format!("{} Remove###mission-remove", icon::TRASH), ButtonKind::Danger) {
             campaign(actions, CampaignEdit::Remove(i));
@@ -1657,13 +1671,16 @@ fn site_chips(ui: &Ui, l: &siege::Layout, flags: usize, phase: i32, actions: &mu
 pub fn map_setup_lens(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
     let info = app.game_type_info();
     let Some(mode) = info.map_mode else {
-        // The way to what sets this game type's map: Forge.
-        let what = format!(
-            "{} has no map setup of its own: only Firefight and Siege place marks on a map. Other game types use the map's own spawns, set in Forge.",
-            app.rules.display_name()
-        );
-        if states::empty_action(ui, &what, "Open Forge") {
-            actions.push(Action::OpenForge);
+        // The way to what sets this game type's map: Forge, which works on
+        // the open map; with none open, the map comes first.
+        let name = app.rules.display_name();
+        let what = "has no map setup of its own: only Firefight and Siege place marks on a map. Other game types use the map's own spawns, set in Forge";
+        if app.session.is_open() {
+            if states::empty_action(ui, &format!("{name} {what}."), "Open Forge") {
+                actions.push(Action::OpenForge);
+            }
+        } else if states::empty_action(ui, &format!("{name} {what} on an open map."), "Open Scenarios\u{2026}") {
+            actions.push(Action::Row(crate::ui::content_rows::Row::Maps));
         }
         return;
     };

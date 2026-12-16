@@ -1094,10 +1094,7 @@ impl App {
         tag: Option<&str>,
         package: Option<&str>,
     ) -> Result<Kept, String> {
-        let target = package
-            .map(str::to_owned)
-            .or_else(|| self.edit_target())
-            .ok_or_else(|| super::edit_target::NO_TARGET.to_owned())?;
+        let target = self.save_package(package)?;
         let (character, from, take) = {
             let d = self.voices.new_lines.draft(id).ok_or_else(|| format!("no new line {id}"))?;
             let t = d.take(n).ok_or_else(|| format!("take {n} is not made yet"))?;

@@ -46,11 +46,6 @@ fn published() -> Option<render_bridge::scene_step::HeadLook> {
     })
 }
 
-#[cfg(not(feature = "desktop-runtime"))]
-fn published() -> Option<()> {
-    None
-}
-
 /// The tick hook.
 pub struct HeadLookGlue;
 
@@ -823,6 +818,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "desktop-runtime")]
     fn the_published_offset_keeps_its_player_and_angles() {
         let _g = lock();
         input::head_look::clear();

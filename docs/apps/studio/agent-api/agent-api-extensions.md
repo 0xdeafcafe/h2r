@@ -636,7 +636,7 @@ build made. Nothing builds at open or while placing.
   layers and `nav.pathfinding` reads it in place of the map's own.
 
 - `ground.save {name?}` writes the labels placed on the open map to the edit
-  target (`NO_TARGET` with none) as a `map` item and its ground file
+  target (with none, Unsorted, `scratch`) as a `map` item and its ground file
   (`maps/<name>/map.toml` and `maps/<name>/ground.yaml`;
   `workspace::GroundFile`) and answers `{package, name, item, file, labels,
   changed}`. The map is `onto` over the open map and served as `name`
@@ -680,9 +680,9 @@ side is `REFUSED`, no map `NO_DOCUMENT`. Tests: `api/tests/siege_tests.rs`.
 
 `api/game_setup.rs` covers the Skulls and Campaigns pages, Game content, the game type page and its presets, and the
 Firefight and Siege tools ([game-setup.md](../game-setup.md)). A save
-goes to `package`, or else to the edit target. It answers `{package,
-path}`, and with neither `package` nor a target it is `NO_TARGET`. A
-refused edit changes nothing, even when the call made several.
+goes to `package`, or else to the edit target, or else to Unsorted
+(`scratch`). It answers `{package, path}`. A refused edit changes
+nothing, even when the call made several.
 
 | Method | Params | Does |
 |---|---|---|
@@ -692,7 +692,7 @@ refused edit changes nothing, even when the call made several.
 | `skulls.save` | `package?`, `replace?` | writes `skulls/<slug>.skulls.toml`, or the set's own path when it was opened from or saved to that package; when the file holds a different set, `REFUSED` naming it, unless `replace` chooses as the page does: `true` overwrites it, `false` saves a copy under a free name (`Winter-Storm 2`) |
 | `game_content.list` | `search?`, `origin?` (`built-in`, `example`, `package`) | Game content, a row per game type's `.rules` file: `shown`, `focus` and `rows` (`id`, `origin`, `title`, `source`, `presets` (names), `about` (the script's `about` line, empty for none), `handlers`, `ok`, `checks`, `used_by` (the open playlist file's entries naming one of its presets), `game_type`, `map_mode`, `actions`); the search matches the title, source and preset names |
 | `game_content.open` | `id?`, `action?` (`open`, `playtest`, `map-setup`, `reveal`), `lens?` (`rules`, `presets`, `map-setup`), `discard?` | with no `id` shows Game content; else runs the action (default `open`, on `lens`, default `rules`); `UNSAVED` when it would replace a changed script, unless `discard`; answers `{said, front, game_type, lens}` |
-| `game_type.status` | | the game type page: `key`, `title`, `retail_type`, `map_mode`, `lens`, `lenses` (`lens`, `offered`: the page offers Map setup to Firefight and Siege alone, `dirty`, `save_refused`), its `presets` (`name`, `values`) and `pending_replace` |
+| `game_type.status` | | the game type page: `key`, `title`, `retail_type`, `map_mode`, `lens`, `lenses` (`lens`, `offered`: every lens on every view, Map setup saying so where `map_mode` is null, `dirty`, `save_refused`), its `presets` (`name`, `values`) and `pending_replace` |
 | `game_type.lens` | `lens` (`rules`, `presets`, `map-setup`) | shows that lens; answers as `game_type.status` |
 | `game_type.save` | `lens`, `package?` | `rules` and `presets` save the one file, rules and presets together (typed numbers committed first), to `package` or the edit target; `map-setup` the open map's map variant; `REFUSED` with the lens's `save_refused`; answers `{lens, package, path}` |
 | `game_type.preset.list` | | the open game type's presets in source order (`name`, `values`, `about`), the `selected` one, `problem` (the first error when the file does not build), `dirty`, `can_undo`, `can_redo`; `REFUSED` with no game type open |
@@ -705,7 +705,7 @@ refused edit changes nothing, even when the call made several.
 | `game_type.preset.import` | `path` | a preset of this file from a `.h2variant`: the values that differ from the defaults, under its name or a free one; `REFUSED` for a variant of another game type; answers `said` and the list |
 | `game_type.preset.playtest` | `name?` | writes the preset to Studio's cache and starts it in Launch on the open level; `REFUSED` with none open |
 | `campaign.status` | | the open campaign, its `missions`, `dirty` (a new campaign nobody has touched is clean), `refusal`, `removed` (`{map, at}` of the mission Undo Remove puts back, or null), and the saved `campaigns` |
-| `campaign.levels` | | the levels a mission may be, from the catalogue a level opens from (the scanned folder and the disc or map opened by hand): `{game, map, name, state}`, `state` `ready` or `needs import` (its source is to import first) |
+| `campaign.levels` | | the levels a mission may be, from the catalogue a level opens from (the scanned folder and the disc or map opened by hand): `{game, map, name, state, why}`: `state` `ready`, `needs import` (its source is to import first), `importing` (it opens when the import ends), `unsupported` (its source is one Studio cannot open) or `missing`; `why` the catalogue's reason, null when ready |
 | `campaign.edit` | `new?`, `info?`, `add?` `{game, map, name?, at?}`, `remove?`, `undo_remove?`, `move?` `{from, to}`, `mission?` with `set?` | edits, applied in that order; `undo_remove` is the page's Undo Remove, the last removed mission back in place with its settings (`REFUSED` with none); `set` merges mission fields and `null` clears one |
 | `campaign.open` | `package`, `path` | opens `campaigns/<key>/campaign.toml` |
 | `campaign.save` | `package?`, `replace?` | writes it; `REFUSED` with no mission or a bad manifest; with a different campaign saved under the key, `REFUSED` naming it, unless `replace`: `true` overwrites it, `false` saves a copy under a free key (`tour_2`) |

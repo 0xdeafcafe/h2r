@@ -301,8 +301,8 @@ impl App {
         };
         let pkg = self.patch_package(package);
         let data = self.data_root();
-        if package_dir(&data, &pkg).is_err() && pkg == "scratch" {
-            super::package_doc::new(&data, "scratch", "Scratch").map_err(|e| e.to_string())?;
+        if pkg == super::patch_store::SCRATCH {
+            super::package_doc::ensure_unsorted(&data).map_err(|e| e.to_string())?;
         }
         let dir = package_dir(&data, &pkg).map_err(|e| format!("{e:?}"))?;
         let path = dir.join(&source);

@@ -231,10 +231,12 @@ fn head(ui: &Ui, app: &mut App, lens: Lens, actions: &mut Vec<Action>) {
         _ => {}
     }
     if file {
-        let place = match app.rules_save_place() {
-            Some(p) if p.copy => format!("Saves a copy to {} in {}", p.file, crate::app::patch_store::package_label(&p.package)),
-            Some(p) => format!("Saves to {} in {}", p.file, crate::app::patch_store::package_label(&p.package)),
-            None => "Save asks which package to keep it in".to_owned(),
+        let p = app.rules_save_place();
+        let in_package = crate::app::patch_store::package_label(&p.package);
+        let place = if p.copy {
+            format!("Saves a copy to {} in {in_package}", p.file)
+        } else {
+            format!("Saves to {} in {in_package}", p.file)
         };
         parts.push((place, theme::DIM));
     }
