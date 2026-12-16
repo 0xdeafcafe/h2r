@@ -166,7 +166,7 @@ fn the_ribbons_and_the_game_and_file_menus_open() {
         let drawn = |h: &Headless, rows: &[&str]| {
             for row in rows {
                 let id = format!("###{row}");
-                assert!(h.scene.items.iter().any(|i| i.window.contains("##Menu_") && i.label.ends_with(&id)), "{row}: not drawn");
+                assert!(h.scene.items.iter().any(|i| i.window.contains("##Menu_") && i.label.ends_with(&id)), "{row}: not drawn; menu items: {:?}", h.scene.items.iter().filter(|i| i.window.contains("Menu") || i.label.contains("Save")).map(|i| (i.window.as_str(), i.label.as_str())).collect::<Vec<_>>());
             }
         };
         h.step(&mut app, &Step::Click("##MainMenuBar>File".into(), Button::Left)).unwrap();
