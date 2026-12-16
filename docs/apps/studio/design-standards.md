@@ -137,7 +137,7 @@ value rules, and the aside's one width.
 
 ```text
  EDGE 12                                                              EDGE 12
-A│▣ sound_name  snd!  (● Package: Unsorted ▾)  3 unsaved              ‹ › │ Ask  Tag actions ▾  Save│ HEAD_H 56
+A│▣ sound_name  snd!  (● Package: Unsorted · Lockout only ▾)  3 unsaved              ‹ › │ Ask  Tag actions ▾  Save│ HEAD_H 56
  │  sound › weapons › … › sound_name ⎘                                                            │
 B│Wave   Tag data   Bytes   Live ●   Changes ● 3                     [Overview|VR poses]        ⟩│ TABS_H 32
 C│(the tab's tools: Find a field, filters)                                                       │ TOOLBAR_H 34
@@ -176,7 +176,7 @@ with up to 800 pt for the form on the left.
 | Band | Rule |
 |---|---|
 | Edge | The head's kind tile, first tab, toolbar, first crumb, leftmost pane and status bar start at `grid::EDGE`. Each section title row spans the form. Inside the section's 8 pt inset, an 8 pt gutter holds the change bar |
-| A, head | `ui/frame/tag_header.rs`. Left, on the title's centre line: the kind tile (32, corner 8), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the package chip (`● Package: <name> ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 900 wide Ask and Tag actions are icons; under 720 the path drops its middle crumbs and the kind chip drops; under 560 the commands take a second row |
+| A, head | `ui/frame/tag_header.rs`. Left, on the title's centre line: the kind tile (32, corner 8), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the package chip (`● Package: <name> · <scope> ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 900 wide Ask and Tag actions are icons; under 720 the path drops its middle crumbs and the kind chip drops; under 560 the commands take a second row |
 | B, tabs | `ui/frame/tag_tabs.rs`. Underline tabs from the edge, 20 between them, the selected one's words in text colour over a 2 pt accent line: the kind tab, then **Tag data**, **Bytes**, **Live** and **Changes** (`frame::tag_tabs`). Changes carries an amber dot and the unsaved count; Live a green dot while a game takes edits (blue while one is on its way). At the right: the fold of the side panel, the drawer's buttons on a narrow page, and a kind tab's views as a segmented switch (a weapon's **Overview** and **VR poses**) |
 | C, toolbar | The tab's own tools: on Tag data Find a field (280 at most), the **Changed** and **Unnamed** chips, **Compare** as a segmented control, hairlines between the groups, open and fold all at the right (`tags::toolbar`) |
 | D, path bar | The selected field's crumbs and **Copy path** at the right, or the kind name alone in `FAINT` while nothing is selected. Under 960 **Jump to** leads it if the outline has at least two destinations. The last crumb is plain emphasised text, never a tab's underline |
@@ -203,16 +203,17 @@ beside it.
 
 | Chip | Says | When |
 |---|---|---|
-| `WriteChip::To` with `unsaved > 0` | Amber dot, `package · scope` (a tag page: `Package: <name>`), **3 unsaved** | Changes not yet written |
-| `WriteChip::To` with `unsaved == 0` | Faint ring, `package · scope` (a tag page: `Package: <name>`) | The document matches its file |
+| `WriteChip::To` with `unsaved > 0` | Amber dot, `package · scope`, **3 unsaved** | Changes not yet written |
+| `WriteChip::To` with `unsaved == 0` | Faint ring, `package · scope` | The document matches its file |
 | `WriteChip::ReadOnly(why)` | Eye glyph, **Read only**; `why` on hover | Nothing here can change. The page turns Save off with the same reason |
 
 `unsaved` comes from comparing the document with its file, never from a
 flag that can go stale. The package is named by `patch_store::package_label`: the
 local `scratch` package is **Unsorted**. The scope names who the write reaches (**This
 map**, **All scenarios**), so two views that write to different places
-never show the same chip. A tag page names the package alone: where its
-saves apply is the Save receipt's **Applies to** ([tag-editing.md](tag-editing.md#save-and-live)).
+never show the same chip. A tag page shows `Package: <name> · <scope>`
+and shortens the package name first to keep the scope visible
+([tag-editing.md](tag-editing.md#save-and-live)).
 
 ### States
 

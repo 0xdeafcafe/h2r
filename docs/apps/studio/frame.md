@@ -111,11 +111,11 @@ and its receipt says so. Nothing asks first. What is in it is saved and
 applied to builds; Export refuses it, "Move these into a package first:
 Unsorted cannot be released".
 
-A tag page's head chip names the same package (`Package: Unsorted`), and its
-menu picks another. Where a save applies is not the chip's: the Save
-receipt says it, **Applies to: this map (lockout) ▾** or **every map that
-has this tag (32)**, and a pick there moves what the package saved for the
-tag to the other reach ([tag-editing.md](tag-editing.md#save-and-live)).
+A tag page's head chip names the package and where saves apply
+(`Package: Unsorted · Lockout only`). Its menu picks another package.
+The Save receipt's **Applies to** menu moves the tag's saved changes
+between this map and every map that has the tag
+([tag-editing.md](tag-editing.md#save-and-live)).
 
 ### Menus
 
