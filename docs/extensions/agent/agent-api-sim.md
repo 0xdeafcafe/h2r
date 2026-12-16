@@ -178,7 +178,7 @@ live collision.
 | Method | Access | Params |
 |---|---|---|
 | `incursion.status` | read | `{epoch, index}` |
-| `incursion.encounter` | act | `{epoch, index, action: "start", yard, deck, exit, arrivals?, to_deck?, guide_walk?, squad_size, target, objective, sequence?, traversal?, native?, flyover?, flyover_role?, flyover_variant?, reward_room?, intel?}` |
+| `incursion.encounter` | act | `{epoch, index, action: "start", yard, deck, exit, arrivals?, to_deck?, guide_walk?, squad_size, target, objective, sequence?, activity?, traversal?, native?, flyover?, flyover_role?, flyover_variant?, reward_room?, intel?}` |
 | `incursion.encounter` | act | `{epoch, index, action: "redirect", target}` |
 | `incursion.encounter` | act | `{epoch, index, action: "stop", commit?}` or `{epoch, index, action: "status"}` |
 
@@ -207,15 +207,24 @@ sequence and event (`roster_ready`, `area_clear`, `intel_taken`, `intel_lost`,
 `site_complete` or `expedition_complete`). Completion takes priority over
 clearance on the same tick.
 
-**Native objectives** require the host to verify every defender's death.
-Native relay `intel` marks the stores at deck X + 6, 3.5 units farther
-from the centreline than deck Y and 0.03 above the lower floor. Enter within 1.2
-horizontal units to collect it. The HUD favours the objective while more than
-two defenders remain and tracks the nearest survivor during cleanup.
+**Native activities** on a procedural route can set `activity` to `officer`,
+`stores` or `hill` with `single`, or `territory` with `either`. Supply at
+least six defenders. The [encounter matrix](../../apps/studio/incursion-encounters.md)
+sets out each win condition and its base Merit.
 
-The relay also marks its pickup when no living defender occupies that
-control. A player can take the intel during combat. Delivery, extraction
-and sweep completion all require clearance and have no timer.
+Status echoes `activity` and reports `challenge` with `target`, `occupied`,
+`contested`, `progress`, `goal`, `acknowledged` and `flag`. Progress counts
+verified losses. The rules VM must acknowledge the result before payment.
+Top-level `progress` expresses the fraction of the goal.
+
+On a generated relay the host registers the flag at `intel` in the stores.
+`native.flag` records the object, team, tag, carrier slot, position, setup
+fallback and retirement. A live flag reports `activity: "flag"`.
+Carry it to the yard to deliver even while defenders remain.
+
+If setup fails and cleanup succeeds, the relay uses intel.
+A player within 1.2 horizontal units can take it once the control is clear.
+The default sequences below require full clearance to finish.
 
 | `sequence` | Native crew | Traversal or bot pilot |
 |---|---|---|
@@ -225,7 +234,7 @@ and sweep completion all require clearance and have no timer.
 
 Intel pickup and delivery count when inside the eligible area. A lost or
 replaced carrier resets `secured` and returns the intel to its origin.
-Native `progress` is zero until completion and one after it. Use `secured`
+For these defaults `progress` is zero until completion and one after it. Use `secured`
 for the relay stage and `native.actors` for defender positions and deaths.
 
 For `relay` and `either` the control volumes must be disjoint. Each control

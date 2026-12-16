@@ -22,6 +22,10 @@
 //! the rules runtime publishes them ([`publish_walls`]) and the same
 //! source draws each alone, with no pip and no label ([`draw_walls`]),
 //! whether or not a Forge session has markers.
+//!
+//! Incursion's destinations arrive after the map census. The private
+//! host supplies their current objectives through [`publish_incursion`].
+//! They join the same play forms and live walls for a frame.
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -438,6 +442,115 @@ fn walls() -> Vec<Wall> {
     WALLS.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// Height either side of the control point that counts towards capture.
+pub const INCURSION_HEIGHT_TOLERANCE: f32 = 1.5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IncursionKind {
+    Hill,
+    /// Zero-based like the territory number in the map census.
+    Territory(u8),
+    FlagStand,
+    FlagReturn,
+}
+
+/// A control area on a live destination. The host chooses the team that
+/// currently owns it, with `None` for a neutral marker.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IncursionMarker {
+    pub kind: IncursionKind,
+    pub at: [f32; 3],
+    pub team: Option<u8>,
+    pub radius: f32,
+}
+
+impl IncursionMarker {
+    /// Share the same outline and vertical clearance with the host's
+    /// occupancy test. An actual flag pickup belongs to the carrier registry.
+    pub fn area(&self) -> Area {
+        Area {
+            shape: Shape::Radius(self.radius),
+            below: INCURSION_HEIGHT_TOLERANCE,
+            above: INCURSION_HEIGHT_TOLERANCE,
+        }
+    }
+
+    pub fn contains(&self, point: [f32; 3]) -> bool {
+        self.area().contains(self.at, point)
+    }
+
+    #[cfg(any(feature = "gpu", test))]
+    fn append(&self, entries: &mut Arc<Vec<Entry>>, walls: &mut Vec<Wall>) {
+        let (kind, number) = match self.kind {
+            IncursionKind::Hill => {
+                // The live wall owns both the active floor and the textured
+                // strip. A second Hill entry would draw another boundary.
+                walls.push(Wall {
+                    name: "incursion:hill".into(),
+                    team: self.team,
+                    at: self.at,
+                    yaw: 0.,
+                    area: self.area(),
+                });
+                return;
+            }
+            IncursionKind::Territory(n) => (Kind::Territory(self.area()), Some(i32::from(n))),
+            IncursionKind::FlagStand => (Kind::FlagStand, None),
+            IncursionKind::FlagReturn => (Kind::FlagReturn(self.area()), None),
+        };
+        let name = match number {
+            Some(n) => format!("incursion:{}:{n}", kind.name()),
+            None => format!("incursion:{}", kind.name()),
+        };
+        let mut mark = entry(None, name, kind, self.team, number, self.at, 0., Tone::Normal, false);
+        mark.form = Form::Play;
+        Arc::make_mut(entries).push(mark);
+    }
+}
+
+/// Keep live markers separate from the map's play forms and script walls.
+/// An empty update after a live set requests one final capture to retire
+/// the render batch and the last `render.markers` report together.
+#[derive(Default)]
+struct IncursionLayer {
+    markers: Mutex<Vec<IncursionMarker>>,
+    active: AtomicBool,
+}
+
+impl IncursionLayer {
+    fn publish(&self, markers: Vec<IncursionMarker>) {
+        let mut current = self.markers.lock().unwrap_or_else(|e| e.into_inner());
+        if *current != markers {
+            *current = markers;
+            self.active.store(true, Ordering::Release);
+        }
+    }
+
+    #[cfg(any(feature = "gpu", test))]
+    fn append(&self, entries: &mut Arc<Vec<Entry>>, walls: &mut Vec<Wall>) {
+        if !self.active.load(Ordering::Acquire) {
+            return;
+        }
+        let current = self.markers.lock().unwrap_or_else(|e| e.into_inner());
+        if current.is_empty() {
+            self.active.store(false, Ordering::Release);
+        }
+        for marker in current.iter() {
+            marker.append(entries, walls);
+        }
+    }
+}
+
+static INCURSION: IncursionLayer = IncursionLayer {
+    markers: Mutex::new(Vec::new()),
+    active: AtomicBool::new(false),
+};
+
+/// Replace the host's current objectives. An empty set ends the encounter.
+pub fn publish_incursion(markers: Vec<IncursionMarker>) {
+    INCURSION.publish(markers);
+}
+
 /// The play forms a match draws (docs/formats/game-markers/gametype-marker-forms.md, "When
 /// a form shows"): the flags the document shows, read from the loaded
 /// map's census when the map was activated ([`refresh_play`]).
@@ -497,6 +610,7 @@ pub fn play_entries(things: &[forge_doc::LabelledThing], flags: &[([f32; 3], f32
 /// A map was activated: its play forms are read again at the next frame
 /// ([`refresh_play`]).
 pub fn play_stale() {
+    publish_incursion(Vec::new());
     PLAY_STALE.store(true, Ordering::Release);
 }
 
@@ -1139,6 +1253,7 @@ mod gpu {
         fn active(&self) -> bool {
             let on = ACTIVE.load(Ordering::Acquire)
                 || WALLS_ACTIVE.load(Ordering::Acquire)
+                || INCURSION.active.load(Ordering::Acquire)
                 || PLAY_ACTIVE.load(Ordering::Acquire)
                 || PLAY_STALE.load(Ordering::Acquire)
                 || crate::forge_view::pieces_active();
@@ -1153,10 +1268,11 @@ mod gpu {
             let p = published().unwrap_or_default();
             #[cfg(feature = "rules")]
             refresh_play(guest);
-            let entries = frame_entries(p.entries);
+            let mut entries = frame_entries(p.entries);
+            let mut walls = walls();
+            INCURSION.append(&mut entries, &mut walls);
             let (eye, palette) = (eye(), palette(guest));
             let (mut groups, mut report) = draw(&entries, [&p.aimed, &p.held], eye, &palette, BUDGET);
-            let walls = walls();
             // The running map's hill look, read once a map load; none
             // (logged once) draws the plain walls.
             let look = if walls.is_empty() { None } else { hill_look(guest) };
@@ -1242,3 +1358,64 @@ mod gpu {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod incursion_tests {
+    use super::*;
+
+    fn marker(kind: IncursionKind) -> IncursionMarker {
+        IncursionMarker { kind, at: [100., -48., -4.], team: Some(1), radius: 3. }
+    }
+
+    #[test]
+    fn incursion_hill_renders_the_same_area_that_counts_for_control() {
+        let hill = marker(IncursionKind::Hill);
+        let mut walls = Vec::new();
+        let mut entries = Arc::new(Vec::new());
+        hill.append(&mut entries, &mut walls);
+        assert!(entries.is_empty());
+        assert_eq!(walls.len(), 1);
+        assert_eq!(walls[0].area, hill.area());
+        assert!(hill.contains([103., -48., -2.5]));
+        assert!(!hill.contains([103.01, -48., -4.]));
+        assert!(!hill.contains([100., -48., -5.51]));
+        let palette = Palette::default();
+        let (floor, report) = draw_walls_with(&walls, None, &palette, true);
+        assert_eq!(report[0].thing, "incursion:hill");
+        assert_eq!(report[0].team, hill.team);
+        assert!(!floor[0].tris.is_empty());
+        assert!(!wall_strips(&walls, None, &palette).is_empty());
+    }
+
+    #[test]
+    fn incursion_replaces_and_retires_play_forms_without_changing_map_markers() {
+        let layer = IncursionLayer::default();
+        let base = Arc::new(vec![entry(
+            None, "map".into(), Kind::FlagStand, None, None, [0.; 3], 0., Tone::Normal, false,
+        )]);
+        let frame = || {
+            let mut entries = Arc::clone(&base);
+            layer.append(&mut entries, &mut Vec::new());
+            entries
+        };
+        let territory = marker(IncursionKind::Territory(1));
+        layer.publish(vec![territory]);
+        let one = frame();
+        assert_eq!(one[1].number, Some(2));
+        assert_eq!(one[1].marker.kind, Kind::Territory(territory.area()));
+        assert!(drawn(&one[1], [1.; 3], None).plate_scale.is_some());
+        let plate = marker(IncursionKind::FlagReturn);
+        layer.publish(vec![marker(IncursionKind::FlagStand), plate]);
+        let two = frame();
+        assert_eq!(two.len(), 3);
+        assert_eq!(two[1].marker.kind, Kind::FlagStand);
+        assert_eq!(two[2].marker.kind, Kind::FlagReturn(plate.area()));
+        assert!(two[1..].iter().all(|e| e.form == Form::Play && e.id.is_none()));
+        layer.publish(Vec::new());
+        assert!(layer.active.load(Ordering::Acquire));
+        assert!(Arc::ptr_eq(&frame(), &base));
+        assert!(!layer.active.load(Ordering::Acquire));
+        assert_eq!(base.len(), 1);
+        assert_eq!(one.len(), 2);
+    }
+}

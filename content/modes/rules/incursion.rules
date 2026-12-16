@@ -20,9 +20,59 @@ settings {
 enum Objective { Director, Sweep, Recover, Extract }
 enum Exit { Director, Tunnels, Passes }
 
-option objectives: Objective = Objective.Director "Objectives" "Clear the deck, recover and deliver intel, or reach either extraction point. Director varies the task."
+option objectives: Objective = Objective.Director "Objectives" "Director mixes target hunts, room clears, hills, territories and flags. Pin a sweep, flag run or extraction. All are optional."
 option exits: Exit = Exit.Director "Exits" "Travel through tunnels or open passes. Director chooses at each crossing."
+
+// A sample comes from the live roster of one encounter. Losses are
+// cumulative, including defenders killed by the Marine. Replaying a
+// sample, or standing in the zone for any length of time, adds nothing.
+global var sample_index: int = 0
+global var sample_target: bool = false
+global var sample_territory: bool = false
+global var sample_occupied: bool = false
+global var sample_contested: bool = false
+global var sample_total: int = 0
+global var sample_losses: int = 0
+
+global var challenge_index: int = 0
+global var previous_losses: int = 0
+global var engaged: bool = false
+global var capture_progress: int = 0
+global var capture_goal: int = 2
+global var challenge_earned: bool = false
 
 on round_start {
     message(all, "Incursion. Explore freely. Take on challenges for Merit.")
+}
+
+on tick {
+    if sample_index != challenge_index {
+        challenge_index = sample_index
+        previous_losses = sample_losses
+        engaged = false
+        capture_progress = 0
+        challenge_earned = false
+    }
+    if challenge_index != 0 and not challenge_earned {
+        let cleared = sample_total > 0 and sample_losses == sample_total
+        if sample_target {
+            // The Director identified the officers or the stores detail.
+            challenge_earned = cleared
+        } else if sample_total >= 6 {
+            // A complete wipe also wins from outside the zone, even when
+            // the whole garrison fell before the first sample.
+            if cleared {
+                capture_progress = capture_goal
+            } else if not sample_occupied {
+                if sample_territory { capture_progress = 0 }
+            } else if engaged or sample_contested {
+                // The nearby defender may have fallen since the last sample.
+                let losses = sample_losses - previous_losses
+                capture_progress = min(capture_goal, capture_progress + losses)
+            }
+            engaged = sample_occupied and sample_contested
+            challenge_earned = capture_progress >= capture_goal
+        }
+        previous_losses = sample_losses
+    }
 }

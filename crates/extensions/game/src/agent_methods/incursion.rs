@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 
 use crate::{agent_glue, editor_bots, hud_kit};
 
+mod activity;
 mod adviser;
 #[cfg(any(feature = "gpu", test))]
 mod headlights;
@@ -82,6 +83,8 @@ struct Plan {
     objective: Zone,
     #[serde(default)]
     sequence: Sequence,
+    #[serde(default)]
+    activity: Option<activity::Activity>,
     #[serde(default)]
     traversal: bool,
     #[serde(default)]
@@ -194,6 +197,9 @@ impl Plan {
     }
 
     fn check(&self) -> Result<(), RpcError> {
+        if self.activity.is_some_and(|task| !cfg!(feature = "rules") || !task.compatible(self)) {
+            return Err(invalid("activity needs a compatible native sequence, rules and at least six defenders"));
+        }
         if self.index > 4 && !self.optional_challenge() {
             return Err(invalid("returns require a native environment challenge"));
         }
@@ -646,6 +652,7 @@ impl Pilot {
 }
 
 struct Encounter {
+    challenge: activity::State,
     advice: Option<adviser::Cue>,
     merit: score::Expedition,
     plan: Plan,
@@ -664,6 +671,7 @@ struct Encounter {
 impl Encounter {
     fn new(plan: Plan, start: u64, team: i8) -> Self {
         Self {
+            challenge: Default::default(),
             advice: None,
             merit: Default::default(),
             objective: Objective::new(if plan.native.is_some() && plan.sequence == Sequence::Single {
@@ -698,6 +706,7 @@ impl Encounter {
     }
 
     fn stop(&mut self) {
+        self.challenge.clear();
         if let Some(n) = &self.native {
             n.cancel();
         }
@@ -738,17 +747,42 @@ impl Encounter {
         let local = body(m, None);
         let defenders = self.native.as_ref().map(native::Native::defenders);
         let player = local.map(|b| (b.unit, b.at));
+        let flag = match &self.native {
+            Some(n) if !self.complete() && self.plan.sequence == Sequence::Relay => n.flag(m)?,
+            _ => None,
+        };
         let award = || {
             local.expect("only a living player can finish").body
                 .set_shield(m, state::SHIELD_MAX as f32)
                 .map_err(|_| "could not grant overshield".to_owned())
         };
         let carrying = !self.objective.secured.is_empty() && !self.complete();
-        let secured = match &defenders {
-            Some(alive) => self.objective.advance_native(&self.plan, player, alive, award),
-            None => self.objective.advance(&self.plan, player, award),
+        let secured = match (&self.native, &defenders, self.plan.activity, flag) {
+            _ if self.complete() => Ok(None),
+            (Some(n), _, _, Some((carrier, at))) => {
+                let yard = self.challenge.show_flag(&self.plan, n.home(), at);
+                let ours = local.is_some_and(|b| Some(b.player as u8) == carrier);
+                self.objective.advance_flag(player, ours, yard, award)
+            }
+            #[cfg(feature = "rules")]
+            (Some(n), Some(alive), Some(task), _) => {
+                if self.challenge.sample(task, &self.plan, n, local.map(|b| b.at), alive) {
+                    self.objective.finish(Zone::Deck, award)
+                } else {
+                    Ok(None)
+                }
+            }
+            (_, _, Some(_), _) => Err("activity missing its verified native roster".into()),
+            (_, Some(alive), _, _) => self.objective.advance_native(&self.plan, player, alive, award),
+            _ => self.objective.advance(&self.plan, player, award),
         }?;
         let complete = self.complete();
+        if complete && secured.is_some() {
+            self.challenge.clear();
+            if flag.is_some() && let Some(n) = self.native.as_mut() {
+                n.finish_flag(calls)?;
+            }
+        }
         if let Some(alive) = &defenders {
             self.advise(tick, native_started, alive.is_empty(), carrying, secured.is_some());
         }
@@ -776,6 +810,8 @@ impl Encounter {
                     0,
                     &format!("{title} +{delta}  Total {} Merit", self.merit.total),
                 );
+            } else if flag.is_some() {
+                hud_kit::notify(0, "Flag taken. Return it to the yard.");
             } else if self.plan.optional_challenge() {
                 hud_kit::notify(0, "Intel recovered. Deliver it for Merit.");
             } else if defenders.as_ref().is_some_and(|alive| !alive.is_empty()) {
@@ -793,7 +829,9 @@ impl Encounter {
             let pos = local.map(|b| b.at);
             hud_kit::set_incursion((!hidden).then(|| match &defenders {
                 Some(alive) => {
-                    let mut cue = self.objective.native_guidance(&self.plan, pos, alive);
+                    let mut cue = if complete { None } else {
+                        self.challenge.guidance(&self.plan, pos, !self.objective.secured.is_empty())
+                    }.unwrap_or_else(|| self.objective.native_guidance(&self.plan, pos, alive));
                     cue.merit = Some(self.merit.total);
                     cue
                 }
@@ -859,6 +897,13 @@ impl Encounter {
         });
         if let Some(n) = &self.native {
             let native = n.view();
+            if self.plan.activity.is_some() || self.challenge.flag {
+                status["activity"] = if self.challenge.flag { json!("flag") } else { json!(self.plan.activity) };
+                status["challenge"] = json!(self.challenge);
+                if !self.complete() && self.challenge.goal > 0 {
+                    status["progress"] = json!(self.challenge.progress as f32 / self.challenge.goal as f32);
+                }
+            }
             status["mode"] = json!("native");
             status["adviser"] = json!(self.advice);
             status["merit"] = json!({"total": self.merit.total, "last": self.merit.last,

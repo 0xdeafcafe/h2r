@@ -81,6 +81,8 @@ multiplayer:
   keep:
     - 'bipd:objects\characters\elite\elite_mp'
     - 'vehi:objects\vehicles\scorpion\scorpion'
+    - 'weap:objects\weapons\multiplayer\flag\flag'
+    - 'shad:multiplayer\hill\hill'
     # Native scenery placed by the Director after each terrain commit.
     - 'scen:scenarios\objects\nature\trees\tree_redcedar\redcedar_m\redcedar_m'
     - 'scen:scenarios\objects\nature\trees\tree_redalder\redalder_s\redalder_s'

@@ -40,7 +40,7 @@ fn sites([x, y, _]: Point, room: bool) -> impl Iterator<Item = (Point, bool)> {
     .chain(room.then_some(([origin + 140., y.signum() * 21., 4.03], true)))
 }
 
-fn available(m: &dyn GuestMemory, path: &str) -> Option<u32> {
+pub(super) fn available(m: &dyn GuestMemory, path: &str) -> Option<u32> {
     let tag = sim_bridge::tag_names::datum_of(path, *b"weap")?;
     let root = Tags
         .get(m, DatumHandle(tag), GroupTag::from_chars(*b"weap"))

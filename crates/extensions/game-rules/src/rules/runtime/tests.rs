@@ -209,6 +209,78 @@ fn merit_only_scores_in_incursion_and_kills_do_not_score_twice() {
     assert!(rt.running().unwrap().pending().is_empty());
 }
 
+fn expedition() -> (Arc<Shared>, FakeGuest) {
+    let ir = ::rules::compile(::rules::builtin::INCURSION).unwrap();
+    let blob = ir.encode();
+    let s = shared(&Local::default(), Box::new(move |_| Ok(blob.clone())));
+    let (m, _) = guest(block(prefix(&ir.id()), 0), SLAYER);
+    let line = s.lock().start(&m, false);
+    assert!(line.contains("Incursion"), "{line}");
+    assert_eq!(s.lock().incursion_sample(1, 1, 1, None), None);
+    s.lock().finish(TICK, Some(true), vec![]);
+    (s, m)
+}
+
+#[test]
+fn incursion_control_counts_contested_losses_once_and_resets_only_territory_on_exit() {
+    for territory in [false, true] {
+        let (s, mut m) = expedition();
+        let mut rt = s.lock();
+        let mut tick = TICK;
+        let mut sample = |occupied, contested, losses| {
+            let area = || Some(ControlArea { territory, occupied, contested });
+            rt.incursion_sample(1, 10, losses, area()).unwrap();
+            m.put_u32(GAME_TIME + 8, tick);
+            tick += 1;
+            rt.post_tick(&m, &[]);
+            rt.incursion_sample(1, 10, losses, area()).unwrap()
+        };
+        assert_eq!(sample(false, true, 0), (0, 2, false));
+        assert_eq!(sample(false, true, 1), (0, 2, false));
+        assert_eq!(sample(true, false, 2), (0, 2, false));
+        assert_eq!(sample(true, true, 2), (0, 2, false));
+        assert_eq!(sample(true, false, 3), (1, 2, false));
+        for _ in 0..90 {
+            assert_eq!(sample(true, true, 3), (1, 2, false));
+        }
+        let kept = u32::from(!territory);
+        assert_eq!(sample(false, false, 4), (kept, 2, false));
+        assert_eq!(sample(true, true, 5), (kept + 1, 2, !territory));
+        assert_eq!(sample(true, true, 7), (2, 2, true));
+        assert_eq!(sample(false, false, 7), (2, 2, true));
+    }
+}
+
+#[test]
+fn incursion_closes_on_a_verified_wipe_or_group_clear_without_reusing_a_receipt() {
+    let (s, mut m) = expedition();
+    let mut rt = s.lock();
+    let outside = || Some(ControlArea { territory: true, occupied: false, contested: false });
+    assert_eq!(rt.incursion_sample(1, 0, 0, outside()), None);
+    assert_eq!(rt.incursion_sample(1, 6, 6, outside()), Some((0, 2, false)));
+    rt.post_tick(&m, &[]);
+    assert_eq!(rt.incursion_sample(1, 6, 6, outside()), Some((2, 2, true)));
+    assert_eq!(rt.incursion_sample(1, 6, 6, None), None);
+    assert_eq!(rt.incursion_sample(2, 3, 2, None), Some((0, 2, false)));
+    assert_eq!(rt.incursion_sample(1, 6, 6, outside()), None);
+    m.put_u32(GAME_TIME + 8, TICK + 1);
+    rt.post_tick(&m, &[]);
+    assert_eq!(rt.incursion_sample(2, 3, 1, None), None);
+    assert_eq!(rt.incursion_sample(2, 4, 3, None), None);
+    assert_eq!(rt.incursion_sample(2, 3, 3, None), Some((0, 2, false)));
+    m.put_u32(GAME_TIME + 8, TICK + 2);
+    rt.post_tick(&m, &[]);
+    assert_eq!(rt.incursion_sample(2, 3, 3, None), Some((0, 2, true)));
+    assert_eq!(rt.incursion_sample(5, 6, 5, outside()), Some((0, 2, false)));
+    m.put_u32(GAME_TIME + 8, TICK + 3);
+    rt.post_tick(&m, &[]);
+    assert_eq!(rt.incursion_sample(5, 6, 6, outside()), Some((0, 2, false)));
+    m.put_u32(GAME_TIME + 8, TICK + 4);
+    rt.post_tick(&m, &[]);
+    assert_eq!(rt.incursion_sample(5, 6, 6, outside()), Some((2, 2, true)));
+    assert!(rt.running().unwrap().pending().iter().all(|c| !matches!(c, Call::Score { .. })));
+}
+
 #[test]
 fn a_kill_scores_through_score_add_at_the_next_tick_boundary() {
     let store = Local::default();

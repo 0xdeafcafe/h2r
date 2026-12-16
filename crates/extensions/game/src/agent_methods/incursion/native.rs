@@ -9,6 +9,8 @@ use guest_layout::entry::Cx;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(feature = "rules")]
+mod flag;
+#[cfg(feature = "rules")]
 mod flyover;
 #[cfg(feature = "rules")]
 mod pickups;
@@ -190,6 +192,8 @@ struct Job {
 #[derive(Clone, Default)]
 struct Roster {
     #[cfg(feature = "rules")]
+    flag: Option<flag::Flag>,
+    #[cfg(feature = "rules")]
     pickups: Vec<pickups::Pickup>,
     // A placement may have run even if its roster read failed.
     attempted: Vec<(u8, u16)>,
@@ -269,6 +273,30 @@ fn class_row(i: usize) -> u16 {
 }
 
 impl Roster {
+    fn officer(&self) -> Option<Point> {
+        // The first defender owns the role for this visit. A surviving
+        // stores or ramp Elite never inherits it when the officer dies.
+        self.placement.as_ref()?;
+        self.members
+            .get(1)
+            .filter(|m| m.alive && m.opposed_to_player && m.class_row == 2)
+            .map(|m| m.position)
+    }
+
+    fn stores_alive(&self) -> usize {
+        if self.placement.is_none() {
+            return 0;
+        }
+        self.members
+            .iter()
+            .skip(1)
+            .enumerate()
+            .filter(|(i, m)| {
+                m.alive && m.opposed_to_player && agent::hot::region::defender_surface(*i) == 4
+            })
+            .count()
+    }
+
     fn sample(
         &mut self,
         m: &dyn GuestMemory,
@@ -646,6 +674,8 @@ impl Retirement {
 enum Work {
     Place,
     Orders,
+    #[cfg(feature = "rules")]
+    FinishFlag,
     Erase,
 }
 
@@ -665,6 +695,28 @@ pub(super) struct Native {
 }
 
 impl Native {
+    pub fn home(&self) -> u8 {
+        self.job.home
+    }
+
+    pub fn officer(&self) -> Option<Point> {
+        self.job.roster().officer()
+    }
+
+    pub fn stores_alive(&self) -> usize {
+        self.job.roster().stores_alive()
+    }
+
+    #[cfg(not(feature = "rules"))]
+    pub fn flag(&self, _: &dyn GuestMemory) -> Result<Option<(Option<u8>, Point)>, String> {
+        Ok(None)
+    }
+
+    #[cfg(not(feature = "rules"))]
+    pub fn finish_flag(&mut self, _: &Shared) -> Result<(), String> {
+        Ok(())
+    }
+
     pub fn marine_alive(&self) -> bool {
         self.job.roster().members.iter().any(|m| m.alive && !m.opposed_to_player)
     }
@@ -697,7 +749,11 @@ impl Native {
             defenders: p.squad_size,
             home,
             cancelled: Arc::default(),
-            owned: Arc::default(),
+            owned: Arc::new(Mutex::new(Roster {
+                #[cfg(feature = "rules")]
+                flag: flag::Flag::planned(p, home),
+                ..Default::default()
+            })),
             #[cfg(feature = "rules")]
             reward_room: p.reward_room,
         };
@@ -724,6 +780,7 @@ impl Native {
                         Work::Erase => job.erase(&cx).await,
                         Work::Place => job.place(&cx, scratch).await,
                         Work::Orders => job.order(&cx).await,
+                        Work::FinishFlag => job.erase_flag(&cx).await,
                     };
                     result
                         .map(|_| Value::Null)
@@ -833,8 +890,12 @@ impl Native {
         let pickups = &roster.pickups;
         #[cfg(not(feature = "rules"))]
         let pickups = Value::Null;
+        #[cfg(feature = "rules")]
+        let flag = &roster.flag;
+        #[cfg(not(feature = "rules"))]
+        let flag = Value::Null;
         json!({"phase":phase,"site":self.job.site,"commit":self.commit(),"generation":self.job.intent.generation,
-            "flyover":flyover,"pickups":pickups,
+            "flyover":flyover,"pickups":pickups,"flag":flag,
             "placement":roster.placement.as_ref(),
             "mobile":false,"area_orders":self.activated,"actors":members,"retired":self.retired(),
             "alive":members.iter().filter(|a|a.alive && !self.retired()).count(),
@@ -881,6 +942,47 @@ mod tests {
         intent.start = [foot + 1., y, floor];
         intent.deck = [foot + 52., y, floor + rise];
         p
+    }
+
+    #[test]
+    #[cfg(feature = "rules")]
+    fn activity_matrix_accepts_each_garrison_and_rejects_mismatched_tasks() {
+        use super::super::activity::Activity::*;
+        for offset in [48, -48, 56, -56, 62, -62] {
+            for size in [6, 10, 11, 12, 13] {
+                let mut p = environment_plan(5, 2, offset);
+                p.squad_size = size;
+                for task in [Hill, Territory, Officer, Stores] {
+                    p.activity = Some(task);
+                    p.sequence = if task == Territory { Sequence::Either } else { Sequence::Single };
+                    p.check().unwrap();
+                    p.sequence = if task == Territory { Sequence::Single } else { Sequence::Either };
+                    assert!(p.check().is_err());
+                }
+                p.sequence = Sequence::Single;
+                p.squad_size = 5;
+                assert!(p.check().is_err());
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "rules")]
+    fn only_a_generated_relay_with_intel_requests_a_flag() {
+        let mut p = environment_plan(5, 2, -62);
+        p.sequence = Sequence::Relay;
+        assert!(flag::Flag::planned(&p, 0).is_none());
+        p.intel = environment::route(2, -62).unwrap().intel.last().copied();
+        let requested = flag::Flag::planned(&p, 0).unwrap();
+        assert_eq!(json!(requested)["position"], json!(p.intel));
+        assert_eq!(json!(requested)["team"], 1);
+        assert_eq!(json!(flag::Flag::planned(&p, 1))["team"], 0);
+        p.sequence = Sequence::Single;
+        assert!(flag::Flag::planned(&p, 0).is_none());
+        let mut old = plan();
+        old.sequence = Sequence::Relay;
+        old.intel = Some([346., 26.5, 4.03]);
+        assert!(flag::Flag::planned(&old, 0).is_none());
     }
 
     #[test]
@@ -1254,6 +1356,29 @@ mod tests {
         });
         sample_members(&m, &mut roster, intent, true).unwrap();
         (m, pool, units, roster)
+    }
+
+    #[test]
+    fn officer_and_stores_track_verified_roles_even_after_they_move() {
+        let (m, _, _, members) = active_roster::<14>();
+        let mut roster = Roster {
+            attempted: members.iter().map(|a| (a.slot, a.squad)).collect(),
+            members: members.to_vec(),
+            ..Default::default()
+        };
+        assert_eq!(roster.officer(), None);
+        assert_eq!(roster.stores_alive(), 0);
+        roster.sample(&m, plan().native.unwrap(), 1, 0, 13).unwrap();
+        assert_eq!(roster.officer(), Some(members[1].position));
+        assert_eq!(roster.stores_alive(), 3);
+        roster.members[1].position = members[5].position;
+        roster.members[5].position = members[1].position;
+        assert_eq!(roster.officer(), Some(members[5].position));
+        roster.members[1].alive = false;
+        assert_eq!(roster.officer(), None);
+        assert_eq!(roster.stores_alive(), 3);
+        roster.members[5].alive = false;
+        assert_eq!(roster.stores_alive(), 2);
     }
 
     #[test]

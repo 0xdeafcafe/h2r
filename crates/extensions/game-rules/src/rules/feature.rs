@@ -626,6 +626,28 @@ pub fn bounces(
     }
 }
 
+/// Submit a verified garrison sample and read the last script tick's
+/// (progress, goal, earned) for this encounter. Keep sampling after the
+/// final loss until the VM acknowledges it. Only the live host can award.
+pub fn incursion_control(
+    index: u32,
+    territory: bool,
+    occupied: bool,
+    contested: bool,
+    alive: u8,
+    defeated: u8,
+) -> Option<(u32, u32, bool)> {
+    let area = runtime::ControlArea { territory, occupied, contested };
+    current()?.lock().incursion_sample(index, alive.checked_add(defeated)?, defeated, Some(area))
+}
+
+/// The same handshake for a fixed subset of the roster, such as the
+/// officers or the stores defenders. Only verified losses count.
+pub fn incursion_target(index: u32, remaining: u8, total: u8) -> Option<bool> {
+    let (_, _, earned) = current()?.lock().incursion_sample(index, total, total.checked_sub(remaining)?, None)?;
+    Some(earned)
+}
+
 /// The private expedition awards Merit through the normal authority queue.
 pub fn bank_merit(player: u8, delta: i32) {
     if let Some(shared) = current() {

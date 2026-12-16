@@ -1,0 +1,127 @@
+# Incursion encounters and activities
+
+Status: Native Director play offers optional challenges. The last table lists design proposals.
+Code: [Live play](../../../crates/apps/studio/src/director/live/play.rs), [host](../../../crates/extensions/game/src/agent_methods/incursion.rs), [rules](../../../content/modes/rules/incursion.rules).
+Tests: [Host objectives](../../../crates/extensions/game/src/agent_methods/incursion/objective.rs), [rules runtime](../../../crates/extensions/game-rules/src/rules/runtime/tests.rs).
+Switch: none.
+
+## One road, several ways to play
+
+Drive past a fight, take a side path, or head back to a familiar landmark.
+Nothing on this list unlocks the road. Only the current visit can pay out.
+A later visit can use the same ground with another task.
+
+### Activity matrix
+
+Each row works on either bank of the gorge, island or ridge with any
+of the five garrisons below. The base column is Merit.
+The player must be alive for an award.
+
+| Activity | Where to look | What counts | What can go wrong | Base |
+|---|---|---|---|---:|
+| Officer | Marked Elite on the upper landing | That specific Elite falls | Killing the other Elites leaves the target alive | 200 |
+| Clear the stores | Lower room | All guards posted to the room fall, even if they move | Walking into an empty room while the guards are outside earns nothing | 200 |
+| Hill | Hill boundary on the upper deck | Two defender losses while fighting inside, or wipe the garrison anywhere | Leaving pauses progress. Idle time adds nothing | 200 |
+| Territory | Numbered point on the upper deck | Same combat condition as the hill | Leaving or dying forfeits partial control | 250 |
+| Recover | Flag in stores and return marker in the yard | Physically carry the registered flag home, even under pressure | Drop or death ends the carry. Recover it where it lands | 300 |
+| Sweep | Upper deck and ramp crest | Eliminate the garrison and secure the landing | The stores and ramp guards count too | 200 |
+| Extract | Yard or upper deck | Eliminate the garrison and take either extraction point | Getting there first earns nothing | 250 |
+| Intel recovery | Stores and yard | Take intel when nearby guards are gone, then clear the garrison and deliver | Used if flag setup fails cleanly. Death loses the intel | 300 |
+| Explore | Road, side room, old ground | Find an open cache, skip a fight or circle back | No Merit for travel or time spent | 0 |
+
+The Director varies the task. The menu can pin Sweep, Recover or Extract.
+On a hill or territory a living player must occupy the marked volume.
+A defender within 24 world units of the centre on this sample or the preceding
+occupied sample establishes contact.
+
+The loss count covers the whole squad, including losses caused by the Marine.
+For example, defeating one guard in the hill and backing away leaves one
+of two marks. Doing the same at a territory leaves zero. Defeating every
+defender completes either challenge without a trip back to an empty marker.
+
+The rules script reads the verified roster because ordinary multiplayer
+player counts omit AI. It keeps the result for this visit until the host
+can award it once. A missing roster, a missing rules result or an empty
+spawn request supplies no success.
+
+Timed capture in unpopulated traversal and the bot pilot exercises controls only.
+
+### Squads and rewards
+
+One Marine starts at the foot of the approach. Each group has one Elite
+and the rest are Grunts, except the relief ramp with a single Grunt.
+The marked officer is the landing Elite with normal campaign stats.
+
+| Pacing and scale | Enemies | Elites | Grunts | Landing | Stores | Ramp |
+|---|---:|---:|---:|---:|---:|---:|
+| Relief, either | 6 | 2 | 4 | 3 | 2 | 1 |
+| Hold or reward, compact | 10 | 3 | 7 | 4 | 3 | 3 |
+| Pressure, compact | 11 | 3 | 8 | 4 | 3 | 4 |
+| Hold or reward, wide | 12 | 3 | 9 | 4 | 3 | 5 |
+| Pressure, wide | 13 | 3 | 10 | 4 | 3 | 6 |
+
+Four [formations](../../extensions/agent/agent-api-sim.md) change the first
+three ramp posts. Early deck, early yard, late deck and late yard put
+different depth between the player and the sentries. Two alternating
+banks each provide 14 actor slots including the Marine.
+
+Success grants an overshield and the base plus 25 per fielded defender.
+Each consecutive win with the Marine alive adds another 50 to the rescue
+bonus. A skipped challenge breaks the chain. For example, taking a hill
+against ten defenders with the Marine alive on the first win pays 500.
+
+### Ground and navigation
+
+| Ground | Player routes | How the same encounter plays differently |
+|---|---|---|
+| Gorge | Descend to the river vault or use the upper path | Raid the stores low or approach the officer from above |
+| Island | Turn off the road onto the pier, climb the tower or take the return | Take the flag out across the exposed causeway |
+| Ridge | Enter the cave, reach the basement or cross the bridge | Clear the lower detail while bypassing upper guards |
+
+The [packed navigation](../../engine/sim-ai/actors-on-live-ground.md) contains
+four physical sites with ten signed approach offsets each. Each flight has
+five walkable polygons.
+
+The approach crosses a seam, then connects to the
+ramp and deck. The stores occupy an isolated surface.
+
+The host binds the chosen flight to the published ground and checks every
+post before spawning. The AI can hold and hunt locally. Player shortcuts,
+road travel between sites and the full return walk have no squad path.
+The Director can reuse a site after the prior crew retires.
+
+### Example choices on one journey
+
+| What the player does | What changes | What stays available |
+|---|---|---|
+| Drives past a hill in the gorge | The squad retires at handoff without paying Merit | The road stays open and the gorge stays in memory |
+| Takes the island flag early | The return marker replaces the pickup target. Surviving guards remain active | Escape to the yard or drop the flag and come back during this fight |
+| Takes sustained damage on the ridge approach | A staged garrison can shrink to six | If the group has spawned, its positions and identities are preserved |
+| Returns to the gorge after exploring the whole map | A fresh visit can mark the officer or change the task | The same road, vault and shortcut remain in place |
+
+### Responses during play
+
+| Evidence | Immediate response | Effect on later play |
+|---|---|---|
+| Three nearby defender losses within 360 ticks, healthy player and living Marine | Offer a stocked side room if available | Another burst after the cooldown can raise pressure |
+| Death or shields at or below 20% for 60 consecutive ticks | Offer supplies when alive and ease a pending squad | Prefer relief and a support pass |
+| Vehicle travel or exploration over several observations | Keep the road open while the player moves | Bias future route choice and pacing |
+| Missing samples or a long gap | Discard partial evidence | Resume from fresh observations |
+
+The [Director](incursion-neural.md) changes unplaced squads only.
+Opening a cache needs a confirmed pickup behind its shutter. An aircraft
+pass is visual and earns no points.
+
+## Proposed combinations
+
+These rows describe design options. They are outside the playable pool.
+
+| Idea | Trigger and player choice | Squad or route response | Proof required for a reward |
+|---|---|---|---|
+| Veteran hunt | Pick a fight with a distinct higher-tier leader | Escort guards protect that actor | Verified loss of the named veteran, with a separate character definition |
+| Flag counterattack | Steal the flag or leave it | A reserve group enters along a checked approach after pickup | Deliver the same registered flag. Reserve capacity must exist before offering this version |
+| Activate a console | Use a button inside a defended room | Switch off a local barrier or reveal supplies | Confirm the world change and survive the response. Proximity alone does nothing |
+| Call an airstrike | Capture a support console and spend a charge | A game support event affects a marked hostile group | Confirm the event and its outcome. A flyover alone earns nothing |
+| Defend a position | Choose to protect a Marine or a cache | A visible attacking group crosses a connected approach | The assault actually arrives, the defenders repel it and the protected target survives |
+| Territory chain | Take either of two numbered positions | Survivors contest the other point via a connected route | Win both contested fights in either order. The through road stays open |
+| Rescue and escort | Free an ally in the stores | The ally follows a validated route back to safety | The rescued actor reaches safety alive. Requires a connection out of the lower room |

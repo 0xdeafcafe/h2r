@@ -144,6 +144,8 @@ fn the_kept_tags_are_the_vehicles_the_sky_and_the_role_shaders() {
     assert_eq!(kept.len(), mp.keep.len() + mp.roles.len(), "each once");
     let has = |group: &[u8; 4], end: &str| kept.iter().any(|k| k.group == FourCC(*group) && k.path.ends_with(end));
     assert!(has(b"vehi", "\\scorpion"));
+    assert!(has(b"weap", r"\flag\flag"));
+    assert!(has(b"shad", r"\hill\hill"));
     let sky = t.sky_for(Kind::Multiplayer).unwrap();
     assert_eq!(sky.group, FourCC(*b"sky "));
     assert!(sky.path.ends_with("\\coagulation"));

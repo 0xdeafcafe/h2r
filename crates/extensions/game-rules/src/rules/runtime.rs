@@ -587,6 +587,13 @@ fn runtime_refusal(ir: &Ir) -> Option<String> {
     None
 }
 
+/// Observations from the encounter's accepted walk and live actor roster.
+pub(super) struct ControlArea {
+    pub territory: bool,
+    pub occupied: bool,
+    pub contested: bool,
+}
+
 /// One game's script.
 pub struct Running {
     /// The physical record, including the script index.
@@ -1006,6 +1013,72 @@ impl Runtime {
             self.errors.pop_front();
         }
         self.errors.push_back(row);
+    }
+
+    /// Feed the next normal `on tick` through the VM's host globals. The
+    /// script owns capture progress and completion. A result stays private
+    /// to its encounter, including during the tick that replaces a site.
+    pub(super) fn incursion_sample(
+        &mut self,
+        index: u32,
+        total: u8,
+        losses: u8,
+        area: Option<ControlArea>,
+    ) -> Option<(u32, u32, bool)> {
+        let Status::Running(r) = &mut self.status else { return None };
+        if self.film || r.game_type != Type::Incursion || r.authority != Some(true)
+            || index == 0 || total == 0 || losses > total
+        {
+            return None;
+        }
+        if let Err(why) = sync(r, &*self.store) {
+            self.stop(why);
+            return None;
+        }
+        let vm = &mut r.vm;
+        let target = i32::from(area.is_none());
+        let territory = i32::from(area.as_ref().is_some_and(|a| a.territory));
+        let last = vm.global("sample_index")? as u32;
+        if vm.ext().stopped.is_some() || index < last {
+            return None;
+        }
+        // A roster cannot change identity, grow or revive in one visit.
+        if index == last && (vm.global("sample_target")? != target
+            || vm.global("sample_territory")? != territory
+            || vm.global("sample_total")? != i32::from(total)
+            || vm.global("sample_losses")? > i32::from(losses))
+        {
+            return None;
+        }
+        let goal = u32::try_from(vm.global("capture_goal")?).ok()?;
+        let result = if vm.global("challenge_index")? as u32 == index {
+            (u32::try_from(vm.global("capture_progress")?).ok()?, goal, vm.global("challenge_earned")? == 1)
+        } else {
+            (0, goal, false)
+        };
+        let inputs = [
+            ("sample_index", index as i32),
+            ("sample_target", target),
+            ("sample_territory", territory),
+            ("sample_occupied", i32::from(area.as_ref().is_some_and(|a| a.occupied))),
+            ("sample_contested", i32::from(area.as_ref().is_some_and(|a| a.contested))),
+            ("sample_total", i32::from(total)),
+            ("sample_losses", i32::from(losses)),
+        ];
+        if inputs.iter().any(|&(name, _)| vm.global(name).is_none()) {
+            return None;
+        }
+        // An unchanged sample needs no extra state write between ticks.
+        if inputs.iter().any(|&(name, value)| vm.global(name) != Some(value)) {
+            for (name, value) in inputs {
+                vm.set_global(name, value);
+            }
+            if let Err(why) = save(r, &mut *self.store) {
+                self.stop(why);
+                return None;
+            }
+        }
+        Some(result)
     }
 
     pub(super) fn bank_merit(&mut self, player: u8, delta: i32) {

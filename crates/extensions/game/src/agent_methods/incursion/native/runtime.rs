@@ -276,7 +276,8 @@ impl Job {
                 ));
             }
         }
-        self.place_pickups(cx, scratch).await
+        self.place_pickups(cx, scratch).await?;
+        self.place_flag(cx, scratch).await
     }
 
     pub(super) async fn order(&self, cx: &Cx) -> Result<(), String> {
@@ -324,6 +325,7 @@ impl Job {
     }
 
     pub(super) async fn erase(&self, cx: &Cx) -> Result<(), String> {
+        self.erase_flag(cx).await?;
         let roster = self.roster().clone();
         for (local, &(slot, squad)) in roster.attempted.iter().enumerate() {
             if slots(self.site).get(local) != Some(&slot) {

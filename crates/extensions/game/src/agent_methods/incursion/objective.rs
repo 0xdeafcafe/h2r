@@ -359,3 +359,59 @@ impl Objective {
         )
     }
 }
+
+impl Objective {
+    pub fn finish(&mut self, zone: Zone, award: impl FnOnce() -> Result<(), String>) -> Result<Option<Zone>, String> {
+        if self.complete() { return Ok(None); }
+        award()?;
+        self.current = zone;
+        self.secured.push(zone);
+        self.held = HOLD;
+        Ok(Some(zone))
+    }
+
+    pub fn advance_flag(
+        &mut self,
+        player: Option<(u32, Point)>,
+        carrying: bool,
+        yard: crate::markers_world::IncursionMarker,
+        award: impl FnOnce() -> Result<(), String>,
+    ) -> Result<Option<Zone>, String> {
+        if self.complete() { return Ok(None); }
+        let Some((unit, at)) = player.filter(|_| carrying) else {
+            self.holder = None;
+            self.current = Zone::Deck;
+            self.secured.clear();
+            return Ok(None);
+        };
+        if self.holder != Some(unit) {
+            self.holder = Some(unit);
+            self.current = Zone::Yard;
+            self.secured = vec![Zone::Deck];
+            return Ok(Some(Zone::Deck));
+        }
+        if yard.contains(at) { self.finish(Zone::Yard, award) } else { Ok(None) }
+    }
+}
+
+#[test]
+fn flag_return_requires_a_live_carrier_and_the_correct_floor() {
+    use crate::markers_world::{IncursionMarker, IncursionKind};
+    let home = [1.,2.,3.];
+    let yard = IncursionMarker { kind: IncursionKind::FlagReturn, at: home, team: Some(0), radius: 3. };
+    let mut o = Objective::new(Zone::Deck);
+    let never = || panic!("unexpected reward");
+    assert_eq!(o.advance_flag(Some((1, home)), false, yard, never).unwrap(), None);
+    assert_eq!(o.advance_flag(Some((1, home)), true, yard, never).unwrap(), Some(Zone::Deck));
+    o.advance_flag(None, true, yard, never).unwrap();
+    assert!(o.secured.is_empty());
+    o.advance_flag(Some((2, home)), true, yard, never).unwrap();
+    o.advance_flag(Some((2, home)), false, yard, never).unwrap();
+    assert!(o.secured.is_empty());
+    o.advance_flag(Some((2, home)), true, yard, never).unwrap();
+    o.advance_flag(Some((3, home)), true, yard, never).unwrap();
+    o.advance_flag(Some((3, [1.,2.,1.])), true, yard, never).unwrap();
+    assert!(!o.complete());
+    assert_eq!(o.advance_flag(Some((3, home)), true, yard, || Ok(())).unwrap(), Some(Zone::Yard));
+    assert_eq!(o.advance_flag(Some((3, home)), true, yard, never).unwrap(), None);
+}

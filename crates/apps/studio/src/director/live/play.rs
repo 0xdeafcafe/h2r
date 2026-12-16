@@ -17,6 +17,7 @@ use crate::director::{
 use serde_json::{Value, json};
 use std::{collections::VecDeque, sync::mpsc::SyncSender};
 
+mod activities;
 mod exploration;
 mod returning;
 mod scenery;
@@ -1177,6 +1178,11 @@ impl Run {
             self.discovery =
                 clean || self.pacing.support() || (why == "canyon_exit" && !sample.in_vehicle);
         }
+        let activity = if self.native && plan.design.environment.is_some() {
+            self.director.as_ref().and_then(|d| activities::select(d.menu, index, &mut plan))
+        } else {
+            None
+        };
         let pacing = self.pacing;
         let layout = formation(&plan);
         self.revision += 1;
@@ -1199,7 +1205,7 @@ impl Run {
             let mut state = shared.lock().unwrap();
             state.record(
                 json!({"kind":if returning {"revisit"} else {"reveal"},"tick":tick,"index":index,"site":site,"source":source,
-                "decision":decision,"revision":self.revision,"plan":plan,"why":why,
+                "decision":decision,"revision":self.revision,"plan":plan,"why":why,"activity":activity,
                 "pacing":pacing,"formation":self.native.then_some(layout),"signals":signals,"clean":clean,"died":died,"reward_room":self.reward_room,"discovery":self.discovery,
                 "released":self.place.gate,"counts":counts,"journey_counts":total}),
             );
@@ -1207,6 +1213,7 @@ impl Run {
             state.info["response"] = json!(self.tempo.response);
             state.info["previous_geometry"] = self.place.report.clone();
             state.info["site"] = json!(site);
+            state.info["activity"] = json!(activity);
             state.info["geometry"] = place.report.clone();
             state.info["index"] = json!(index);
             state.info["revision"] = json!(self.revision);
@@ -1304,6 +1311,9 @@ impl Run {
             "target":plan.target,"objective":plan.objective,"sequence":plan.sequence,
             "traversal":self.traversal});
         if let Some(owned) = native {
+            if let Some(name) = activity {
+                request["activity"] = json!(name);
+            }
             // Pacing decides whose aircraft crosses. The shape's span and
             // cut select a local variant and the direction of approach.
             if pacing.support() || pacing.pressure() {

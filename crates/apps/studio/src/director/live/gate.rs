@@ -52,6 +52,10 @@ impl TryFrom<u32> for MenuOptions {
 }
 
 impl MenuOptions {
+    pub(super) fn director_objectives(self) -> bool {
+        self.objectives.is_none()
+    }
+
     pub(super) fn apply(self, index: u32, plan: &mut Plan, section: Option<[u8; 3]>) {
         if let Some(sequence) = self.objectives {
             plan.sequence = sequence;

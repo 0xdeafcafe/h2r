@@ -5,6 +5,8 @@ Code: [Composition and observations](../../../crates/apps/studio/src/director/li
 Tests: `incursion_compose_replays_checked_geometry_offline` and `incursion_neural_requires_seeded_live_traversal` in `crates/apps/studio/src/api/director.rs`.
 Switch: none.
 
+See the [encounter matrix](incursion-encounters.md) for squads, controls and rewards.
+
 ## Choose how to start
 
 **Direct play** uses `h2 play --level incursion`. The [private host](editor-scenario.md#new-maps)
@@ -40,13 +42,19 @@ companion at launch. Both settings default to Director.
 
 In native play Sweep requires clearing the defenders and reaching the upper deck.
 
-Recover marks the stores while the garrison is strong. Once its guards
-move away, enter the room to take the intel even during combat. Clear
-the remaining defenders and deliver to the marked control. Losing the
-carrier resets the pickup.
+Recover places a carryable flag inside the stores on a generated route.
+Bring the flag to the yard while defenders are still alive or after
+clearing them. Losing the flag leaves its marker at the dropped object.
+
+If the host cannot set up a flag safely it reports the reason and uses intel.
+Enter the room after nearby guards move away, clear the remaining defenders
+and deliver to the marked control. Losing the carrier resets the intel.
 
 Extract accepts either marker after
-clearance. Director selects the task. Exits can require tunnels or open passes after
+clearance. Director can also mark a specific Elite, assign a stores clear,
+or offer a contested hill or territory.
+
+The route can include tunnels or open passes after
 destinations 1–3. These options apply only to destinations.
 
 Studio applies these choices before comparing candidate routes and to
@@ -102,7 +110,7 @@ Both walks start at the yard and must pass in both directions.
 
 | Task | Checked route used for guidance |
 |---|---|
-| Recover | `checks.intel_route` leads to the lower entrance and the intel. |
+| Recover | `checks.intel_route` leads to the lower entrance and the pickup. A physical flag has its own live marker. |
 | Sweep on a compact fixture | `checks.dispatch_walk` takes the short ramp beside dispatch to the upper deck. |
 | Sweep on a generated route or wide fixture, or Extract | No `guide_walk`. The usual objective markers apply. |
 
@@ -177,7 +185,7 @@ A timing byte of 96 or above on a
 switchback or 160 or above on a split moves the screen uphill. Missing
 timing defaults to 128.
 
-Single encounters always resolve on the deck. Relays start in stores.
+A Single encounter uses the deck formation even for a stores clear. Relays start in stores.
 Only an Either encounter targeting the yard uses the forward screen.
 
 This rule varies sentry spacing and the stores
