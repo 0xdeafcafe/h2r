@@ -9,6 +9,7 @@
 //! | [`the_games_tab_opens_closes_and_stays_behind_a_level`] | the strip shows a Games tab; open, close, reopen; a card opens World and the tab stays |
 //! | [`the_games_tab_in_each_state`] | every row of the design's empty and error states, hover on a card and on Install, search, installing, failed |
 //! | [`the_games_tab_keys_move_and_ring_the_focus`] | the focus ring on list, button and card after scripted keys; Escape and Cmd+W |
+//! | [`a_clicked_row_wears_no_ring_until_the_keys_move_the_cursor`] | a row the mouse picks gets no ring; a key brings it and a click takes it off |
 use super::{Headless, ONE_CONTEXT};
 use crate::app::commands::catalogue;
 use crate::app::content_sources::{Found, Progress, source_id};
@@ -536,6 +537,46 @@ fn the_games_tab_keys_move_and_ring_the_focus() {
         assert_eq!(a.loaded_map(), Some("loose"));
         assert_eq!(a.front_page(), Page::World);
         assert!(a.strip_pages().contains(&Page::Link(LinkPage::Games)));
+    }
+    drop(turn);
+    assert!(found.0.is_empty(), "{:#?}", found.0);
+}
+
+/// The ring is the keys'. A row the mouse picks keeps its fill alone; the
+/// next key puts the ring on the row it moves to, and a click takes it off.
+#[test]
+fn a_clicked_row_wears_no_ring_until_the_keys_move_the_cursor() {
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("games-tab-ring");
+    let mut found = Findings::default();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let w = size[0] as u32;
+        let mut a = app(&t, &format!("ring-{w}"));
+        launch(&mut h, &mut a);
+        let keyed = |h: &Headless| h.studio.workspace.games.probe().4;
+        assert!(!keyed(&h), "nothing has placed the cursor by key");
+
+        // A click picks a row; it keeps its fill and gets no ring.
+        pick(&mut h, &mut a, Kind::Halo2Vista);
+        assert_eq!(h.studio.workspace.games.probe().3, Some(format!("source-{}", id_of(Kind::Halo2Vista))));
+        assert!(!keyed(&h), "a row the mouse picked wears no ring");
+        shot(&mut h, &mut a, &mut found, "ring-off-after-click");
+
+        // A key moves the cursor: that row wears the ring.
+        h.step(&mut a, &Step::Key(Key::DownArrow, 1)).unwrap();
+        h.capture(&mut a, 2).unwrap();
+        assert!(keyed(&h), "the key puts the ring on the row it moved to");
+        assert_eq!(h.studio.workspace.games.probe().0, "list");
+        shot(&mut h, &mut a, &mut found, "ring-on-after-key");
+
+        // A click takes it off again, on whichever row it picks.
+        pick(&mut h, &mut a, Kind::MapPack);
+        assert_eq!(h.studio.workspace.games.probe().3, Some(format!("source-{}", id_of(Kind::MapPack))));
+        assert!(!keyed(&h), "a click hides the ring");
+        shot(&mut h, &mut a, &mut found, "ring-off-after-second-click");
     }
     drop(turn);
     assert!(found.0.is_empty(), "{:#?}", found.0);

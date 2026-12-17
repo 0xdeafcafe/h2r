@@ -24,11 +24,12 @@
 //! focused pane, Left and Right go between the list and the cards, Enter
 //! goes into the cards, runs the header button or opens a card, Escape
 //! clears the search, else steps back out, Tab cycles the zones, Cmd+F
-//! takes the search, and typing a name jumps to it.
+//! takes the search, and typing a name jumps to it. The row or card the keys
+//! are on wears a ring from the first key until the mouse clicks.
 use std::path::{Path, PathBuf};
 
 use cmd_import::{Game, Kind, Source, Unknown};
-use dear_imgui_rs::{Key, StyleColor, Ui, WindowFlags};
+use dear_imgui_rs::{Key, MouseButton, StyleColor, Ui, WindowFlags};
 
 use super::controls::{self, ViewState, drawer};
 use super::map_list::MapListUi;
@@ -149,13 +150,16 @@ pub struct GamesUi {
     reveal: bool,
     /// The letters typed to jump to a name, and when the last came.
     ahead: (String, f64),
+    /// The keys last placed the cursor, so it wears the ring. A click of the
+    /// mouse clears it: a row the mouse picked keeps its fill alone.
+    by_keys: bool,
 }
 
 #[cfg(test)]
 impl GamesUi {
-    /// Where the keys are: the zone, the card, the search typed and the
-    /// row picked (tests).
-    pub(crate) fn probe(&self) -> (&'static str, usize, String, Option<String>) {
+    /// Where the keys are: the zone, the card, the search typed, the row
+    /// picked and whether the keys placed it (tests).
+    pub(crate) fn probe(&self) -> (&'static str, usize, String, Option<String>, bool) {
         let zone = match self.zone {
             Zone::Search => "search",
             Zone::List => "list",
@@ -163,7 +167,7 @@ impl GamesUi {
             Zone::Install => "install",
             Zone::Cards => "cards",
         };
-        (zone, self.card, self.query.clone(), self.pick.as_ref().map(Pick::key))
+        (zone, self.card, self.query.clone(), self.pick.as_ref().map(Pick::key), self.by_keys)
     }
 }
 
@@ -437,6 +441,11 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut GamesUi, dialogs: bool, gpu:
         // A repair must show the source even if the last visit was a search.
         *st = GamesUi { pick: Some(Pick::Source(source)), reveal: true, ..Default::default() };
     }
+    // The ring is the keys': a click of the mouse takes it off the row it
+    // picked, and the next key of the page puts it back.
+    if ui.is_mouse_clicked(MouseButton::Left) || ui.is_mouse_clicked(MouseButton::Right) {
+        st.by_keys = false;
+    }
     let mut actions: Vec<Action> = Vec::new();
     let model = Model::build(app);
     if model.looked && !st.conversions.is_empty() && !st.conversions.iter().any(|id| model.src(id).is_some()) {
@@ -576,7 +585,7 @@ fn list_pane(ui: &Ui, st: &mut GamesUi, list: &[Entry], cur: &Pick, filter: &str
             draw_mark(centre, e.mark);
         }
         if e.pick == *cur {
-            if focused && st.zone == Zone::List {
+            if focused && st.by_keys && st.zone == Zone::List {
                 theme::key_ring(ui);
             }
             if st.reveal && st.zone == Zone::List {
@@ -785,7 +794,7 @@ fn header(ui: &Ui, app: &mut App, st: &mut GamesUi, src: &Src, actions: &mut Vec
     if check {
         ui.same_line_with_pos(right - slot - gap - install_w);
         let install = controls::action_off(ui, "Install", &install_id, other.as_deref());
-        if st.zone == Zone::Install && !sidebar_has_keys(app) {
+        if st.by_keys && st.zone == Zone::Install && !sidebar_has_keys(app) {
             theme::key_ring(ui);
         }
         if other.is_none() && (install || (keyboard && st.zone == Zone::Install)) {
@@ -822,7 +831,7 @@ fn header(ui: &Ui, app: &mut App, st: &mut GamesUi, src: &Src, actions: &mut Vec
         };
         ui.set_item_tooltip(controls::tooltip(&tip));
     }
-    if st.zone == Zone::Button && !sidebar_has_keys(app) {
+    if st.by_keys && st.zone == Zone::Button && !sidebar_has_keys(app) {
         if cancel {
             theme::key_ring(ui);
         } else {
@@ -1055,7 +1064,7 @@ fn card_grid(ui: &Ui, app: &mut App, st: &mut GamesUi, groups: &[Group<'_>], gpu
                 let _off = theme::off(ui, item.off);
                 welcome::level_card(ui, &label, cw, &look)
             };
-            let here = st.zone == Zone::Cards && flat == st.card && !sidebar_has_keys(app);
+            let here = st.by_keys && st.zone == Zone::Cards && flat == st.card && !sidebar_has_keys(app);
             if here {
                 theme::key_ring(ui);
                 if st.reveal {
@@ -1179,6 +1188,10 @@ fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: 
     }
     let once = |key: Key| ui.is_key_pressed_with_repeat(key, false);
     let again = |key: Key| ui.is_key_pressed(key);
+    // A key of the page places the cursor, so it wears the ring.
+    if [Key::DownArrow, Key::UpArrow, Key::LeftArrow, Key::RightArrow, Key::Enter, Key::Tab, Key::Escape].into_iter().any(|k| again(k)) {
+        st.by_keys = true;
+    }
     if st.zone == Zone::Search {
         // The input handles Escape. Clearing the active ID here would
         // write the old edit buffer back over the cleared query in head().
@@ -1252,6 +1265,7 @@ fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: 
                 if !letters.is_empty() {
                     let names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
                     if let Some(i) = ahead(st, ui.time(), &letters, &names) {
+                        st.by_keys = true;
                         step(Some(i), st);
                     }
                 }
@@ -1288,6 +1302,7 @@ fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: 
                     if !letters.is_empty() {
                         let names: Vec<&str> = card_names(model, list, cur, &st.query).collect();
                         if let Some(i) = ahead(st, ui.time(), &letters, &names) {
+                            st.by_keys = true;
                             st.card = i;
                             st.reveal = true;
                         }

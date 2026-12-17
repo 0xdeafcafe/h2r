@@ -3514,7 +3514,8 @@ fn focus_ring_ink(ui: &Ui, colour: [f32; 4]) {
 
 /// The focus stroke on the last item, for a page whose own keys move the
 /// focus (`ui::games_page`): Dear ImGui's keyboard navigation is off, so a
-/// row or card the page's cursor is on shows it through here.
+/// row or card the page's keys moved the cursor to shows it through here,
+/// until the mouse clicks.
 pub(crate) fn key_ring(ui: &Ui) {
     focus_ring(ui);
 }
