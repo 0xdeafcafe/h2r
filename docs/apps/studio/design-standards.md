@@ -98,27 +98,27 @@ The tag form uses one grid across all sections
 ```text
 ▾ Weapon                                    3 fields   1 changed  ⋯
 ───────────────────────────────────────────────────────────────────
-  Spread                ?   [    1.00 °]                          ⋯
-  Mode                  ?   [Auto   v]                            ⋯
-▌ Mass                  ?   [   0.85 kg]        was 1.20     ↺    ⋯
+  Spread                    [    1.00 °]                          ⋯
+  Mode                      [Auto   v]                            ⋯
+▌ Mass                      [   0.85 kg]        was 1.20     ↺    ⋯
 ```
 
 | Part | Rule |
 |---|---|
 | Change bar | A 2 pt bar in the 8 pt gutter. Amber marks Unsaved or an unknown choice, accent marks Edited. `tag.data` reports the same `mark` |
 | Label | A 220 pt column, 180 below 720 pt of form width. Nested indents come out of this column. Regular 13 in `DIM`, bright on changed and selected rows. A cut label appears in full on hover |
-| Help | The last 16 pt of the label hold `?` on hover or selection. Hover gives the description, storage, range, path, offset, length, Disc and Saved values and preview use. Click to pin |
+| Help | A 1 pt accent outline marks the cursor row. Its description, storage, range and Disc and Saved values sit on one line beneath the toolbar ([Keys](tag-editing.md#keys)) |
 | Control | Starts 12 pt after the column. A number takes 96 pt, a name, text, colour or short run up to 280, a reference, switch grid, curve or data up to 560. Each row checks the space up to the 8 pt gap before reset. If its control needs more room, the label wraps and the control starts below it |
 | Choice | Use segments for up to four named options. Fit a longer list's dropdown to the longest name and current value, including 32 pt for the left inset and faint chevron. Stop at the column edge or 280 pt, whichever comes first |
 | Well | Use 2 pt corners, a `PANE` fill and a 1 pt `LINE` border. The border becomes `LINE_HOVER` on hover, selection or editing |
 | Value | Set values use `TEXT`. Zero, defaults and empty values use `DIM`. Numbers align right in 12 pt Mono with the unit in `FAINT` inside the right edge. Other values use Regular 13 |
 | Note | Live and comparison notes use spare space before the actions. Refused input and reversed ranges appear below the control |
-| Actions | Two fixed 24 pt slots at the right. Only changed editable rows show reset. Every row shows `⋯` in `FAINT`, rising to `TEXT` on hover or selection. A right-click on the label also opens the menu |
+| Actions | Two fixed 24 pt slots at the right. Only changed editable rows show reset. Every row shows `⋯` in `FAINT`, rising to `TEXT` on hover or selection. A right-click anywhere on the row also opens the menu |
 
 Each root struct starts with a 26 pt title row on the canvas, with a
 hairline underneath. A small fold chevron precedes the 13 pt SemiBold
 title. At the right sit the faint 12 pt field count, the changed count
-in `ACCENT_BRIGHT` and a quiet `⋯` menu with **Copy section**.
+in `ACCENT_BRIGHT` and a quiet `⋯` menu for [section commands](editor-tags.md#the-form).
 
 The rows have 8 pt side insets and 6 pt above and below the run.
 Each 24 pt control has a 2 pt gap to the next row, a 26 pt pitch.
