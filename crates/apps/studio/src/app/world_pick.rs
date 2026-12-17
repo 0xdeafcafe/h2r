@@ -110,7 +110,7 @@ impl WorldPicks {
     /// point when the hover is not already for it. None while one is in
     /// flight, until it is stale.
     pub fn next_call(&mut self, now: Instant) -> Option<(u64, Value)> {
-        self.next_call_in(now, [0., 0., 1., 1.])
+        self.next_call_in(now, crate::play::pane_size::WHOLE)
     }
 
     pub(crate) fn next_call_in(&mut self, now: Instant, rect: [f32; 4]) -> Option<(u64, Value)> {

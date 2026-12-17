@@ -23,6 +23,10 @@ use crate::App;
 /// How long the pane keeps one size before the game is asked for it.
 pub const SETTLE: Duration = Duration::from_millis(300);
 
+/// The whole picture as a rectangle, `[left, top, right, bottom]` in
+/// fractions of it: what a pick through a picture with no margin covers.
+pub const WHOLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+
 mod margin;
 
 /// The hidden game's window rounds odd dimensions up. Ask for even
