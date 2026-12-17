@@ -31,7 +31,26 @@ fn campaign_key(base_key: &str, tree: &Path) -> Result<String> {
     use tags::repo::{TagKey, TagRepo};
     let repo = TagRepo::for_map(tree, open::CAMPAIGN_DONOR)?;
     let mut hash = Sha256::new();
-    hash.update(b"incursion-campaign-traffic-v3");
+    hash.update(b"incursion-campaign-traffic-v4");
+    // The optional crate can become available after a partial tag install.
+    // Treat its absence as a distinct input, so it never pins a stale kit.
+    hash.update(open::SUPPLY_DONOR.as_bytes());
+    hash.update(open::SUPPLY_CRATE.as_bytes());
+    let manifest = tree.join("maps").join(format!("{}.txt", open::SUPPLY_DONOR));
+    let reward = || -> Result<_> {
+        let index = std::fs::read(manifest)?;
+        let supply = TagRepo::for_map(tree, open::SUPPLY_DONOR)?;
+        let tag = TagKey::new(map::FourCC(*b"bloc"), open::SUPPLY_CRATE);
+        let bytes = supply.file(&tag)?.context("missing supply crate")?;
+        Ok((index, bytes))
+    };
+    match reward() {
+        Ok((index, bytes)) => {
+            hash.update(Sha256::digest(index));
+            hash.update(Sha256::digest(bytes));
+        }
+        Err(_) => hash.update(b"supply-unavailable"),
+    }
     hash.update(base_key.as_bytes());
     hash.update(open::CAMPAIGN_DONOR.as_bytes());
     hash.update(Sha256::digest(std::fs::read(

@@ -441,7 +441,7 @@ mod tests {
             identity("12abcdf").unwrap(),
             expected.replace("12abcde", "local"),
             expected.replace("12abcde", "unknown"),
-            expected.replace("native-v5", "native-v4"),
+            expected.replacen("incursion-native-", "incursion-stale-", 1),
             expected.trim_end().to_owned(),
         ] {
             assert!(acknowledge(&expected, &stale, &mut reply).is_err());

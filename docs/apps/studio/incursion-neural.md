@@ -9,7 +9,9 @@ See the [encounter matrix](incursion-encounters.md) for squads, controls and rew
 
 ## Choose how to start
 
-**Direct play** uses `h2 play --level incursion`. The [private host](editor-scenario.md#new-maps)
+Players select Incursion through [Change Rules](../../extensions/game/party-lobby.md).
+The game type supplies the world without a map selection or preview.
+For a development run use `h2 play --level incursion`. The [private host](editor-scenario.md#new-maps)
 uses the local Open kit and packed navigation. A matching `h2studio`
 runs the Director headlessly and prints the seed and trace directory.
 Leave that run under the companion's control.
@@ -245,7 +247,30 @@ The road sits at elevation 4 in world units.
 | Shore | `island` | Drive onto the pier, walk through a split tower and loop back on the sea bridge | 4 / 11 |
 | Landing | `ridge` | Double back through a cave, cross the high walk and descend through the basement | 6 / 11 |
 
+The [interior kit](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment/interior.rs)
+fits a wall complex in the gorge and a relic temple on the island. The
+gorge control gallery has a screened flank behind the gun line and a
+service room below. The temple has a split roof over the return bridge
+and a second porch entrance to the relic room. The
+[proposal check](../../../crates/apps/studio/src/director/live/place/check/interior.rs)
+walks each flank in both directions, checks cover between the aisles and
+requires 1.2 world units of clearance at the interaction. The report's
+`checks.interior` gives the player routes and anchors in world coordinates.
+The guards use the packed flight and lower aisle, with the verified
+positions in `checks.native_corridor.defense`. The two interiors follow
+Ick brief `80e7eae959ca` using valley-landmarks, forerunner-terrain and
+forerunner-buried-works, with no approved cards.
+
+The [vehicle road](../../../crates/apps/studio/src/director/live/place/ground/road.rs)
+bends away from the station after the dismount or pier junction.
+The same curve guides both wheel tracks and the exposed outer bank.
+The road returns to the centre before the next passage. For each
+nonterminal exit, `checks.return_drive` lists the 17 checked points
+from the seam back through both mouths of the passage.
+
 The gorge river and island inlet use rendered water at −5.5 and 0.
+Scene depth keeps the bed visible in the shallows and attenuates
+light toward deep teal in the channel. Two ripple layers cross the cut.
 The bed has terrain collision. Water adds no swimming or vehicle physics.
 
 The blockouts follow Ick brief
@@ -436,9 +461,11 @@ and the open drive on the permanent ground.
 | Stream ahead or reach the join | One staged `world.region.set` installs the checked destination and removes the front leaves. All three webs remain solid. Native runs include the solved `checks.native_corridor.walk` in this upload. |
 | Mark the opening | When the renderer detects the new destination, dust falls briefly on the separating webs and upper jambs. It fades within 0.6 seconds and leaves the road and collision unchanged. Slow frames can skip intermediate cuts. |
 | Clear the passage | After the gameplay check, Studio removes the webs at 9, 6 and 3 units before the join, in order. Each edit removes one instance and its collision together. The ground, roof, walls and return route stay in place. |
-| Paint the destination in | When the renderer sees the first web gone, the destination forms from the join outward in 2.5 to 4.5 seconds. Wire outlines lead, a band of hard-light panels fills them, and the panels cool into the material. Ground rises into place behind the fill. The order follows the structure, from the floor up the walls to the roof. Until the first cut, the destination draws whole behind the webs. |
+| Paint the destination in | Wire appears at the join. After the first web clears and the player comes within 18 world units, the destination forms outward in 2.5 to 4.5 seconds. A band of panels fills the outlines and cools into the material. |
 
-The paint-in changes drawing only. Every piece and its collision arrive with the staged upload, and each cut removes its web and collision together. The fill starts at the join while two webs still stand, so it leads the player into the destination.
+Every piece and its collision arrive with the staged upload. Each cut removes
+its web and collision together. The paint-in changes drawing only. It follows
+the floor up the walls to the roof and continues if the player turns back.
 
 The order and the noise come from the published geometry, so a replay of the same plan paints the same way. A late frame jumps ahead, and the destination draws whole once the fill has crossed. Details are in [Incursion passage formation](../../engine/native-render/objects/native-objects-programs.md#incursion-passage-formation).
 

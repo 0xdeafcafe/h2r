@@ -7,19 +7,23 @@ Switch: none.
 
 ## One road, several ways to play
 
+Select Incursion under Change Rules. The game type owns the generated
+world. Setup shows no map name, preview or map picker.
 Drive past a fight, take a side path, or head back to a familiar landmark.
 The main road stays open. Only the current visit can pay out.
 A later visit can use the same ground with another task.
 
 ### Activity matrix
 
-Each row works on either bank of the gorge, island or ridge with any
-of the five garrisons below. The base column is Merit.
+The control gallery belongs to the gorge and the relic temple to the
+island. Either can appear on either bank. The base column is Merit.
 The player must be alive for an award.
 
 | Activity | Where to look | What counts | What can go wrong | Base |
 |---|---|---|---|---:|
 | Officer | Marked Elite on the upper landing | That specific Elite falls | Killing the other Elites leaves the target alive | 200 |
+| Activate controls | Gorge gallery | Defeat the officer, clear the console and hold Action on foot for one second | Releasing Action, moving away or renewed contest interrupts the hold | 200 |
+| Extract relic | Island temple, below the landing | Take the relic and carry it back to the yard | The first pickup calls pursuit. Recover a dropped flag or retake virtual intel after death | 300 |
 | Clear the stores | Lower room | All guards posted to the room fall, even if they move | Walking into an empty room while the guards are outside earns nothing | 200 |
 | Hill | Hill boundary on the upper deck | Two defender losses while fighting inside, or wipe the garrison anywhere | Leaving pauses progress. Idle time adds nothing | 200 |
 | Territory | Numbered point on the upper deck | Same combat condition as the hill | Leaving or dying forfeits partial control | 250 |
@@ -29,7 +33,13 @@ The player must be alive for an award.
 | Intel recovery | Stores and yard | Take intel when nearby guards are gone, then clear the garrison and deliver | Used if flag setup fails cleanly. Death loses the intel | 300 |
 | Explore | Road, side room, old ground | Find an open cache, skip a fight or circle back | No Merit for travel or time spent | 0 |
 
-The Director varies the task. The menu can pin Sweep, Recover or Extract.
+The Director offers each site's task on a first visit or after sustained
+exploration or backtracking. A familiar approach can draw another task.
+Relief favours the officer at selection time. Damage on approach can
+reduce an unplaced force while keeping the revealed objective intact.
+The menu can pin Sweep, Recover or Extract.
+If the flag cannot be installed cleanly, use Action on foot by the
+unguarded relic. The same player must reach the yard.
 On a hill or territory a living player must occupy the marked volume.
 A defender within 24 world units of the centre on this sample or the preceding
 occupied sample establishes contact.
@@ -104,13 +114,26 @@ The Director can reuse a site after the prior crew retires.
 | Evidence | Immediate response | Effect on later play |
 |---|---|---|
 | Three nearby defender losses within 360 ticks, healthy player and living Marine | Offer a stocked side room if available | Another burst after the cooldown can raise pressure |
-| Death or shields at or below 20% for 60 consecutive ticks | Offer supplies when alive and ease a pending squad | Prefer relief and a support pass |
+| Death or shields at or below 20% for 60 consecutive ticks | Offer supplies when alive and ease a pending squad | Delay reinforcements and send Grunts |
 | Vehicle travel or exploration over several observations | Keep the road open while the player moves | Bias future route choice and pacing |
 | Missing samples or a long gap | Discard partial evidence | Resume from fresh observations |
 
-The [Director](incursion-neural.md) changes unplaced squads only.
-Opening a cache needs a confirmed pickup behind its shutter. An aircraft
-pass is visual and earns no points.
+The [Director](incursion-neural.md) preserves the initial roster once placed.
+Opening a cache needs a confirmed pickup behind its shutter.
+Each visit can request one aircraft. Reserve troops occupy separate
+slots and earn no additional Merit.
+
+| Response | Trigger | Arrival |
+|---|---|---|
+| Phantom | A defender falls during contact or the relic is taken | A verified hover over the exposed ramp releases up to two troops at clear posts |
+| Banshee | A pressure encounter with a narrow approach selected by the Director | One overhead crossing |
+| Pelican | Clean win or a healthy burst of nearby losses during the previous encounter | On contact at the next site, a falling supply capsule yields a battle rifle after it settles |
+
+The Phantom waits one second for a strong player, three for a mixed
+fight or seven during relief. Its pair is respectively two Elites, a
+Grunt and an Elite, or two Grunts. Injury can ease the remaining seats.
+The first relic pickup also redirects surviving sentries on the upper
+landing and ramp toward the approach, even if an aircraft is already busy.
 
 ## Proposed combinations
 
@@ -119,8 +142,6 @@ These rows describe design options. They are outside the playable pool.
 | Idea | Trigger and player choice | Squad or route response | Proof required for a reward |
 |---|---|---|---|
 | Veteran hunt | Pick a fight with a distinct higher-tier leader | Escort guards protect that actor | Verified loss of the named veteran, with a separate character definition |
-| Flag counterattack | Steal the flag or leave it | A reserve group enters along a checked approach after pickup | Deliver the same registered flag. Reserve capacity must exist before offering this version |
-| Activate a console | Use a button inside a defended room | Switch off a local barrier or reveal supplies | Confirm the world change and survive the response. Proximity alone does nothing |
 | Call an airstrike | Capture a support console and spend a charge | A game support event affects a marked hostile group | Confirm the event and its outcome. A flyover alone earns nothing |
 | Defend a position | Choose to protect a Marine or a cache | A visible attacking group crosses a connected approach | The assault actually arrives, the defenders repel it and the protected target survives |
 | Territory chain | Take either of two numbered positions | Survivors contest the other point via a connected route | Win both contested fights in either order. The through road stays open |

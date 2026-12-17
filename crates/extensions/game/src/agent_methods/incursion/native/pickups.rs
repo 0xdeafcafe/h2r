@@ -101,14 +101,14 @@ impl Job {
     }
 
     pub(super) async fn erase_pickups(&self, cx: &Cx) -> Result<(), String> {
-        let pickups = self.roster().pickups.clone();
-        for pickup in pickups {
-            let (Some(id), Some(tag)) = (pickup.object, pickup.tag) else {
-                continue;
-            };
+        let mut receipts = self.roster().reserve.supplies.clone();
+        receipts.extend(self.roster().pickups.iter().filter_map(|pickup| {
+            Some((pickup.object?, pickup.tag?, objects::WEAPON))
+        }));
+        for (id, tag, kind) in receipts {
             let check = |m: &dyn GuestMemory| {
                 self.authorize(m, false)?;
-                loose(m, id, tag)
+                loose_object(m, id, tag, kind)
             };
             if cx.read(check)? {
                 cx.call(GuestCall::new(calls::addr::OBJECT_DELETE).args([id]))
@@ -123,7 +123,12 @@ impl Job {
     }
 }
 
+#[cfg(test)]
 fn loose(m: &dyn GuestMemory, id: u32, tag: u32) -> Result<bool, String> {
+    loose_object(m, id, tag, objects::WEAPON)
+}
+
+fn loose_object(m: &dyn GuestMemory, id: u32, tag: u32, kind: u8) -> Result<bool, String> {
     let read = |e| format!("pickup ownership: {e:?}");
     let pool = objects::array(m)
         .map_err(read)?
@@ -134,7 +139,7 @@ fn loose(m: &dyn GuestMemory, id: u32, tag: u32) -> Result<bool, String> {
     // OBJECT_DELETE schedules the second finalize pass. The salted slot
     // still exists until then and must not be queued for deletion twice.
     if guest_layout::ObjectHeader::at(header.addr).flags(m).map_err(read)? & guest_layout::object::header::DELETE != 0
-        || header.kind(m).map_err(read)? != objects::WEAPON
+        || header.kind(m).map_err(read)? != kind
     {
         return Ok(false);
     }
@@ -189,6 +194,12 @@ mod tests {
         body.set_definition(&mut m, Some(DatumHandle(tag))).unwrap();
         body.set_parent(&mut m, None).unwrap();
         assert!(loose(&m, id.raw(), tag).unwrap());
+        let crate_kind = guest_layout::object::ObjectType::Crate as u8;
+        assert!(!loose_object(&m, id.raw(), tag, crate_kind).unwrap());
+        header.set_kind(&mut m, crate_kind).unwrap();
+        assert!(loose_object(&m, id.raw(), tag, crate_kind).unwrap());
+        assert!(!loose(&m, id.raw(), tag).unwrap());
+        header.set_kind(&mut m, objects::WEAPON).unwrap();
         let flags = header.addr + guest_layout::ObjectHeader::FLAGS.offset;
         m.put_u8(flags, guest_layout::object::header::DELETE);
         assert!(!loose(&m, id.raw(), tag).unwrap());

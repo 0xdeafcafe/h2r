@@ -130,6 +130,18 @@ fn defenders(scale: place::Scale, pacing: Pacing) -> u8 {
     10 + 2 * u8::from(scale == place::Scale::Wide) + u8::from(pacing.pressure())
 }
 
+// The role names are the host's aircraft families. A relief wave uses
+// the same transport as a hard wave, with six original defenders signalling
+// a slower, lighter manifest. A scenic detour alone never earns a weapon.
+fn air_request(request: &mut Value, plan: &Plan, pacing: Pacing, earned: bool) {
+    let [span, _, _, _, _, cut, ..] = plan.design.shape.unwrap_or_default();
+    let supply = pacing == Pacing::Reward && earned;
+    let fighter = pacing == Pacing::Pressure && span < 64;
+    request["flyover_role"] = json!(if supply { "support" } else { "pressure" });
+    request["flyover_variant"] = json!(if fighter { span } else { span | 128 });
+    request["flyover"] = json!(if cut < 128 { -1 } else { 1 });
+}
+
 impl NativeEncounter {
     fn sample(&mut self, status: &Value, epoch: u64) -> Result<(), String> {
         let n = &status["native"];
@@ -1167,6 +1179,7 @@ impl Run {
                 crew.alive && !enemies.is_empty() && enemies.iter().all(|d| !d.alive)
             });
         let died = std::mem::take(&mut self.died_since_reveal);
+        let earned = clean || self.tempo.response == Pacing::Reward;
         if self.native {
             self.pacing = self.tempo.next(self.pacing, died, clean, sample.in_vehicle,
                 signals[2] >= 0.6 && why != "bypass_exit");
@@ -1179,7 +1192,11 @@ impl Run {
                 clean || self.pacing.support() || (why == "canyon_exit" && !sample.in_vehicle);
         }
         let activity = if self.native && plan.design.environment.is_some() {
-            self.director.as_ref().and_then(|d| activities::select(d.menu, index, &mut plan))
+            self.director.as_ref().and_then(|d| {
+                let familiar = d.history.iter().any(|old| old.environment == plan.design.environment);
+                let investigating = signals[2] >= 0.6 || signals[5] >= 0.5;
+                activities::select(d.menu, index, &mut plan, self.pacing, familiar, investigating)
+            })
         } else {
             None
         };
@@ -1314,13 +1331,8 @@ impl Run {
             if let Some(name) = activity {
                 request["activity"] = json!(name);
             }
-            // Pacing decides whose aircraft crosses. The shape's span and
-            // cut select a local variant and the direction of approach.
-            if pacing.support() || pacing.pressure() {
-                let [span, _, _, _, _, cut, ..] = plan.design.shape.unwrap_or_default();
-                request["flyover_role"] = json!(if pacing.support() { "support" } else { "pressure" });
-                request["flyover_variant"] = json!(span);
-                request["flyover"] = json!(if cut < 128 { -1 } else { 1 });
+            if self.director.is_some() && plan.design.environment.is_some() {
+                air_request(&mut request, &plan, pacing, earned);
             } else {
                 request["flyover_role"] = json!("none");
             }
@@ -1650,6 +1662,26 @@ impl Run {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_earned_support_replaces_the_transport() {
+        let mut plan = Plan::default();
+        plan.design.shape = Some([0; 8]);
+        let mut request = json!({});
+        for pace in [Pacing::Hold, Pacing::Reward, Pacing::Relief] {
+            air_request(&mut request, &plan, pace, false);
+            assert_eq!(request["flyover_role"], "pressure");
+            assert_eq!(request["flyover_variant"], 128);
+        }
+        air_request(&mut request, &plan, Pacing::Reward, true);
+        assert_eq!(request["flyover_role"], "support");
+        air_request(&mut request, &plan, Pacing::Pressure, false);
+        assert_eq!(request["flyover_variant"], 0);
+        plan.design.shape = Some([172; 8]);
+        air_request(&mut request, &plan, Pacing::Pressure, false);
+        assert_eq!(request["flyover_variant"], 172);
+        assert_eq!(request["flyover"], 1);
+    }
 
     #[test]
     fn each_approach_changes_its_screen_for_a_yard_objective() {

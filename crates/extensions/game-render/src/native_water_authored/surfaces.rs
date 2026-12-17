@@ -72,7 +72,7 @@ pub(super) fn pick(rows: &[BuiltIn], eye: Point, dir: Point) -> Value {
 
 /// Retain the level's bump and reflection images. The depth pass measures
 /// the actual distance to the bed, including on a continuous lake/river part.
-fn freshwater(source: &Look) -> Look {
+pub(super) fn freshwater(source: &Look) -> Look {
     use level_packs::water_pack::param as q;
     let mut look = source.clone();
     look.options.refraction = 1;

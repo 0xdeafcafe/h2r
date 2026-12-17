@@ -98,12 +98,21 @@ The dust keeps opaque coverage and the same depth. It changes no mesh, collision
 
 #### Paint-in
 
-When a destination arrives, `formation` also paints it in. The destination is drawn whole behind its webs until the renderer sees the first web (`live.P.web.N:0`) gone, or at once if a slow frame missed every cut. Only the newest destination paints.
+The gallery hood and temple recess use the installed cool light bitmap.
+Surface channel 12 keeps its diffuse multiplier at least (0.82, 0.96, 1)
+inside a shadow. Only quick-lit Incursion fixture faces carry the channel.
+The light is local to the face and does not illuminate adjacent walls.
+
+When a destination arrives, `formation` shows wire at the join. The fill begins
+when the first web (`live.P.web.N:0`) is gone and the player or their vehicle
+comes within 18 world units along the road. Without a local player the
+first cut starts the fill. A first observation more than four units beyond
+the join draws the road whole. Only the newest destination paints.
 
 ```mermaid
 flowchart LR
-  A[destination arrives] -->|drawn whole| B[waiting]
-  B -->|first web gone| C[fill runs]
+  A[destination arrives] -->|wire at join| B[waiting]
+  B -->|road open and player approaching| C[fill runs]
   C -->|front past span + band + 1.5 s| D[drawn whole]
   A -.->|restore, reload, place removed| D
 ```
@@ -130,11 +139,11 @@ The corner classes (first, second, last, other corner of a face's fan) give thre
 
 Ground vertices sink by the rise (1.25 units) ahead of the fill and come up through the band. The noise is value noise from the world position and a seed from the pieces' ids, so the same plan paints the same way.
 
-`Run` sets the timing from the span: the front crosses in `clamp(span / 60, 2.5, 4.5)` seconds, the wire leads by `0.45 x speed` (6 to 40 units) and the band is `0.25 x speed` (4 to 24 units). The front is a function of the host clock since the cut, so a slow frame skips ahead and a frame after the end draws whole. Two uniform rows carry the front, span, speed and seed, then the shape. With the span zero the shader skips the effect.
+`Run` sets the timing from the span: the front crosses in `clamp(span / 60, 2.5, 4.5)` seconds, the wire leads by `0.45 x speed` (6 to 40 units) and the band is `0.25 x speed` (4 to 24 units). The front is a function of the host clock since the approach, so a slow frame skips ahead and a frame after the end draws whole. Two uniform rows carry the front, span, speed and seed, then the shape. With the span zero the shader skips the effect.
 
 The tags change only the upload copy of the light stream. `formation` folds a stamp into the tagged lights' change count, so the device uploads the stream again when the paint-in starts and ends. Models, bodies, the agent's sets and collision are unchanged (test `the_paint_changes_only_light_tags_and_rows_never_a_piece_or_its_collision`).
 
-Timing starts when the renderer observes the patches and follows the monotonic host clock. Instances and patches have separate reads, so a slow frame can miss a web removal or the entire gate sequence. The draw has no presentation acknowledgement, and the effect can expire while paused. Geometry edits still rebuild the affected group and lighting can finish later.
+Once underway the fill follows the monotonic host clock, even if the player turns back. Instances and patches have separate reads, so a slow frame can miss a web removal or the entire gate sequence. The draw has no presentation acknowledgement, and the effect can expire while paused. Geometry edits still rebuild the affected group and lighting can finish later.
 
 #### Fold site batches
 

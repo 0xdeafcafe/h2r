@@ -4,7 +4,7 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Craft {
+pub(in super::super) enum Craft {
     Phantom,
     Pelican,
     Banshee,
@@ -89,8 +89,8 @@ impl Air {
 }
 
 #[cfg(feature = "rules")]
-mod live {
-    use super::super::super::native::flyover::owned;
+pub(in super::super) mod live {
+    use super::super::super::native::flyover::{owned, put};
     use super::*;
     use crate::{
         firefight::ship::{self, ShipPut},
@@ -105,13 +105,13 @@ mod live {
     };
 
     const LEG: u32 = 150;
-    const HOVER: u32 = 90;
+    pub(in super::super::super) const HOVER: u32 = 90;
     const CROSSING: u32 = 180;
     const EAST: Point = [1., 0., 0.];
     const SLOPE: f32 = 0.35;
 
     impl Craft {
-        fn path(self) -> &'static str {
+        pub(in super::super::super) fn path(self) -> &'static str {
             match self {
                 Self::Phantom => r"objects\vehicles\phantom\phantom",
                 Self::Pelican => r"objects\vehicles\pelican\pelican",
@@ -140,10 +140,10 @@ mod live {
     // Outside that strip the ship is already climbing. Include live trees
     // and reject any route outside the survey or above the BSP (50.62).
     #[derive(Clone, Copy)]
-    struct Route {
-        start: Point,
-        hover: Point,
-        end: Point,
+    pub(in super::super::super) struct Route {
+        pub(in super::super::super) start: Point,
+        pub(in super::super::super) hover: Point,
+        pub(in super::super::super) end: Point,
     }
 
     impl Route {
@@ -237,13 +237,35 @@ mod live {
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
     #[serde(rename_all = "snake_case")]
-    enum Stage {
+    pub(in super::super::super) enum Stage {
         Launch,
         Inbound,
         Hover,
         Outbound,
         Crossing,
         Removing,
+    }
+
+    impl Route {
+        // Both maps advance only on receipt of the final transform.
+        pub(in super::super::super) fn leg(
+            self,
+            stage: Stage,
+            kind: Craft,
+            travel: u32,
+            crossing: u32,
+        ) -> Option<(Stage, [Point; 2], u32)> {
+            let Self { start, hover, end } = self;
+            match stage {
+                Stage::Launch if kind == Craft::Banshee => {
+                    Some((Stage::Crossing, [start, end], crossing))
+                }
+                Stage::Launch => Some((Stage::Inbound, [start, hover], travel)),
+                Stage::Inbound => Some((Stage::Hover, [hover, hover], HOVER)),
+                Stage::Hover => Some((Stage::Outbound, [hover, end], travel)),
+                _ => None,
+            }
+        }
     }
 
     #[derive(Clone, Copy)]
@@ -277,23 +299,7 @@ mod live {
                 return Ok(Value::Null);
             }
             if let Self::Put(p, _) = self {
-                // OBJECT_SET_TRANSFORM leaves the velocity intact. Without
-                // resetting it an unpiloted ship accelerates downwards for
-                // the entire approach and drops out of hover between puts.
-                // Pass a zero vector on the call stack, as in put_ship.
-                let zero = cx.entry().esp.wrapping_sub(12);
-                cx.call(
-                    GuestCall::new(guest_layout::points::OBJECT_SET_VELOCITY.base)
-                        .eax(id)
-                        .ecx(zero)
-                        .edi(zero)
-                        .args([0, 0, 0, 0]),
-                )
-                .await
-                .map_err(|e| unavailable(format!("ford flight velocity: {e:?}")))?;
-                ship::put_ship(&cx, p)
-                    .await
-                    .map_err(|e| unavailable(e.to_string()))?;
+                put(&cx, p).await?;
             } else {
                 cx.call(GuestCall::new(calls::addr::OBJECT_DELETE).args([id]))
                     .await
@@ -352,18 +358,10 @@ mod live {
         }
 
         fn next(&mut self, id: u32, tick: u64) -> Result<(), String> {
-            let Route { start, hover, end } = self.route;
-            let (stage, path, ticks) = match self.stage {
-                Stage::Launch if self.kind == Craft::Banshee => {
-                    (Stage::Crossing, [start, end], CROSSING)
-                }
-                Stage::Launch => (Stage::Inbound, [start, hover], LEG),
-                Stage::Inbound => (Stage::Hover, [hover, hover], HOVER),
-                Stage::Hover => (Stage::Outbound, [hover, end], LEG),
-                _ => {
-                    self.stage = Stage::Removing;
-                    return Ok(());
-                }
+            let Some((stage, path, ticks)) = self.route.leg(self.stage, self.kind, LEG, CROSSING)
+            else {
+                self.stage = Stage::Removing;
+                return Ok(());
             };
             self.stage = stage;
             self.since = tick;

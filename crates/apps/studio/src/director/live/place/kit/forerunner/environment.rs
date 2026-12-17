@@ -5,6 +5,8 @@ use super::super::{Part, human, slab};
 use super::{FLOOR, Kit, Layout, MASS, PANEL, SLOT, Section};
 use crate::director::live::place::Environment;
 
+mod interior;
+
 impl Layout {
     pub(in super::super) fn station(&self, kit: &mut Kit, env: Environment) -> Result<(), String> {
         let s = self.side();
@@ -41,7 +43,9 @@ impl Layout {
         // Raked cheeks frame the lower door. The control and supply aisle
         // overlap in plan, with a clear opening across both levels.
         let mut shell = Section::default();
-        for a in [x - 8., x + 7.] {
+        // The east cheek sits beyond the reach of the lower pickup.
+        let east = if env == Environment::Island { 8. } else { 7. };
+        for a in [x - 8., x + east] {
             for sign in [-1., 1.] {
                 shell.cut(
                     MASS,
@@ -71,7 +75,11 @@ impl Layout {
         );
         shell.place(&mut local, "bearing", [0.; 3], 0.);
         human::raised(&mut local, rise, |upper| {
-            human::radio_bench(upper, x - 4., s * d, s)
+            if env == Environment::Gorge {
+                human::radio_bench(upper, x - 1., s * (d + 0.25), s)
+            } else {
+                human::radio_bench(upper, x - 4., s * d, s)
+            }
         })?;
         let mut crown = Section::default();
         match env {
@@ -100,6 +108,7 @@ impl Layout {
                     );
                 }
                 crown.place(&mut local, "vault", [0.; 3], 0.);
+                interior::wall_complex(&mut local, [x, s * d, rise], h, shape);
                 // The stone lintels over the descending path have independent
                 // ends so the sky reappears between them.
                 for (i, u) in [12., 27.].into_iter().enumerate() {
@@ -163,6 +172,7 @@ impl Layout {
                     1.,
                 );
                 crown.place(&mut local, "relay", [0.; 3], 0.);
+                interior::relic_temple(&mut local, [x, s * d, rise], shape);
                 local.add(
                     // Stand proud of the level sand bar so neither the pier
                     // nor the return plates share a draw plane with terrain.

@@ -31,6 +31,9 @@ impl Tempo {
         if died || self.response == Pacing::Relief {
             return Pacing::Relief;
         }
+        if self.response == Pacing::Reward {
+            return Pacing::Reward;
+        }
         if self.response.pressure() && !current.pressure() && !explored {
             return Pacing::Pressure;
         }
@@ -149,12 +152,11 @@ impl Run {
             plan.squad_size = defenders(plan.design.scale, self.pacing);
             owned.landings.truncate(usize::from(plan.squad_size) + 1);
             request["squad_size"] = json!(plan.squad_size);
-            request["flyover_role"] = json!("support");
-            request["flyover"] = json!(if plan.design.shape.unwrap_or_default()[5] < 128 {
-                -1
-            } else {
-                1
-            });
+            // The revealed task stays stable on approach. Change only a
+            // scheduled pass, never enable aircraft in a ground-only run.
+            if self.director.is_some() && plan.design.environment.is_some() {
+                super::air_request(request, plan, self.pacing, false);
+            }
         }
         self.watch.event(tick, "pacing_changed");
         let mut state = shared.lock().unwrap();
@@ -311,7 +313,7 @@ mod tests {
                 placement: None,
                 roster: None,
             },
-            json!({"squad_size":10,"flyover_role":"pressure","native":{"commit":11}}),
+            json!({"squad_size":10,"flyover_role":"none","native":{"commit":11}}),
         ));
         for tick in [0, 30, 66, 96] {
             run.adapt(&shared, &sample(tick), vitality(0.1));
@@ -321,7 +323,8 @@ mod tests {
         let (owned, request) = run.awaiting_crew.unwrap();
         assert_eq!(owned.landings.len(), 7);
         assert_eq!(request["native"]["commit"], 11);
-        assert_eq!(request["flyover_role"], "support");
+        assert_eq!(request["flyover_role"], "none");
+        assert!(request.get("flyover").is_none());
         assert_eq!(request["squad_size"], 6);
         assert_eq!(shared.lock().unwrap().info["current"]["squad_size"], 6);
     }

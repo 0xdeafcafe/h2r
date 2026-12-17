@@ -5,7 +5,7 @@ use serde::Serialize;
 const SECOND: u64 = 30;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Decision {
+pub(in super::super) enum Decision {
     Hold,
     Reinforce,
     Relief,
@@ -13,7 +13,7 @@ pub(super) enum Decision {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Tier {
+pub(in super::super) enum Tier {
     Easy,
     #[default]
     Normal,
@@ -21,7 +21,7 @@ pub(super) enum Tier {
 }
 
 #[derive(Default, Serialize)]
-pub(super) struct Pace {
+pub(in super::super) struct Pace {
     tier: Tier,
     earned: bool,
     reinforcement_requested: bool,
@@ -39,7 +39,7 @@ pub(super) struct Pace {
 }
 
 impl Pace {
-    pub(super) fn tier(&self) -> Tier {
+    pub(in super::super) fn tier(&self) -> Tier {
         self.tier
     }
 
@@ -48,7 +48,7 @@ impl Pace {
         self.earned
     }
 
-    pub(super) fn observe(
+    pub(in super::super) fn observe(
         &mut self,
         tick: u64,
         shield: f32,

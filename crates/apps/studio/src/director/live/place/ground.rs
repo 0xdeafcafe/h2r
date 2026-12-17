@@ -12,6 +12,7 @@ use forge_shapes::noise::{fbm, value};
 mod environment;
 mod fork;
 mod opening;
+mod road;
 pub(super) use fork::CROSSING;
 
 fn ease(t: f32) -> f32 {
@@ -106,6 +107,11 @@ impl Layout {
             } else {
                 self.side() * if switchback { 12. } else { 0. } * window(u, 14., 40., 46., 80.)
             }
+        } else if let (Some(kind), Some(shape)) = (self.design.environment, self.design.shape)
+            && (104. ..176.).contains(&u)
+            && self.index != 0
+        {
+            -self.side() * environment::bypass(kind, shape, u)
         } else {
             self.bend(u)
         };
@@ -563,6 +569,7 @@ impl Layout {
         if self.index != 0
             && let (Some(kind), Some(shape)) = (self.design.environment, self.design.shape)
         {
+            let surface = road::bank(kind, shape, [u, y * self.side()], -a * self.side(), [stone, crag, grit], surface);
             return environment::surface(
                 kind, shape, [u, y * self.side()], [stone, crag, peak], surface,
             );
@@ -575,7 +582,7 @@ impl Layout {
         let mats = vec![
             roles.resolve("role:ground.grass")?,
             roles.resolve("role:ground.rock")?,
-            roles.resolve("starter/covenant_rock")?,
+            roles.resolve("role:cliff.rock")?,
             // The threshold straddles a port. Keep the same material
             // there regardless of which destination the Director chose.
             roles.resolve("starter/forerunner_floor")?,

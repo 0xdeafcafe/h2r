@@ -456,6 +456,7 @@ fn roomy(base: &[u8], fit: &[Fit]) -> Built {
         0,
         0,
         false,
+        false,
         fit,
         u32::MAX,
     )

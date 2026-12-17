@@ -5,6 +5,21 @@
 use super::{BED, ease, mix, window};
 use crate::director::live::place::Environment;
 
+// Keep the outbound and returning footpaths on the inside of the bend.
+// The island pier needs a straight junction at 122. The other banks can
+// turn sooner, just beyond their dismounts. All three settle back onto
+// the common axis before the next portal, including on the last slot.
+pub(super) fn bypass(kind: Environment, shape: [u8; 8], u: f32) -> f32 {
+    let (start, width) = match kind {
+        Environment::Gorge => (104., 8.),
+        Environment::Island => (124., 5.),
+        Environment::Ridge => (112., 7.),
+    };
+    let apex = mix(start, 176., 0.44 + 0.12 * f32::from(shape[2]) / 255.);
+    let reach = width + 3. * f32::from(shape[0]) / 255.;
+    reach * window(u, start, apex, apex, 176.)
+}
+
 fn strip(x: f32, centre: f32, radius: f32, shoulder: f32) -> f32 {
     1. - ease(((x - centre).abs() - radius) / shoulder)
 }
@@ -20,8 +35,15 @@ pub(super) fn surface(
     shape: [u8; 8],
     [u, v]: [f32; 2],
     noise: [f32; 3],
-    original: [f32; 5],
+    mut original: [f32; 5],
 ) -> [f32; 5] {
+    // Beyond the apron the drive bends away from the straight walking
+    // route. Keep the final few steps from the return slopes on grade
+    // until the station terrain takes over at v = 6.
+    if matches!(kind, Environment::Gorge | Environment::Ridge) {
+        let footing = window(u, 140., 146., 162., 166.) * window(v, -3., -1., 6., 8.);
+        original[0] = mix(original[0], BED, footing);
+    }
     if v <= 3. || !(56. ..196.).contains(&u) {
         return original;
     }
@@ -50,7 +72,17 @@ pub(super) fn surface(
     let grain = gravel + stone * 0.28 + crag * 0.18;
     let warm = 1. - ease((v + peak * 5. - 38.) / 22.);
     let target = [z, paving, scree, grain.max(scree - 0.25), warm];
-    std::array::from_fn(|i| mix(original[i], target[i], reach))
+    let mut surface = std::array::from_fn(|i| mix(original[i], target[i], reach));
+    // Cut the entire landing into the rock, including the island's east
+    // jamb where the site otherwise blends back into the tunnel shoulder.
+    // Keep the stream beyond the gorge terrace and the island return clear.
+    let terrace = match kind {
+        Environment::Gorge => window(u, 130., 136., 160., 164.) * window(v, 38., 42., 53., 55.),
+        Environment::Island => window(u, 162., 168., 192., 196.) * window(v, 43., 48., 61., 65.),
+        Environment::Ridge => 0.,
+    };
+    surface[0] = mix(surface[0], floor, terrace);
+    surface
 }
 
 // Two cuts through the bluff lead to the same river terrace. The steeper

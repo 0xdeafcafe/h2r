@@ -344,20 +344,34 @@ Native `reward_room` requests an extra pickup behind the shutter.
 `native.pickups` records room, position, item, tag, object and error for
 each attempt. Only an acknowledged room object can release the shutter.
 
-With native crews, `flyover_role` selects support, pressure or none.
-`flyover_variant` selects among available aircraft for that role.
-Top-level `flyover` selects one unpiloted crossing
-beyond the objective. Use `1` for positive Y, `-1` for negative Y or omit it
-for no pass (`0`).
+With native crews, `flyover` requests one unpiloted flight along Y.
+Use `1` for positive Y, `-1` for negative Y or omit it for no pass (`0`).
+The host checks local tags, vehicle bounds, terrain, live obstacles and
+hulls. A missing asset or unsafe route skips the optional flight.
 
-The host checks terrain and hull clearance, uses the local
-vehicle tag and drives a Banshee for 300 ticks or a transport for 420. A missing tag or high
-roof skips the flight.
+| `flyover_role` | Host response |
+|---|---|
+| `none` | No aircraft. |
+| `pressure` | `flyover_variant` below 128 prefers a Banshee crossing. Higher values prefer a Phantom above the ramp. Either can substitute for the other if its tag is missing. |
+| `support` | Studio requests a Pelican for an earned reward. It approaches on contact within 15 world units of a living defender. A supply capsule can release one battle rifle after it settles on the approach strip. |
 
-Track `native.flyover` for direction, phase, object
-handle and error. The aircraft earns no score. Stop drains pending flight
-calls and removes only the owned empty vehicle. A boarded or destroyed
-aircraft passes to the game.
+The Phantom responds to a confirmed loss during contact or a relic pickup.
+Shield, health and recent losses set a launch delay of 30, 90 or 210 ticks
+and a manifest of up to two Elites or Grunts. Six or fewer initial defenders
+keep the delayed Grunt pair. Only a verified hover over clear ramp posts
+permits deployment. Completion closes deployment. Relic pickup also directs
+surviving upper landing and ramp sentries to intercept at the approach.
+
+Track `native.flyover` for direction, phase, object handle, hover point,
+`overhead` and error. A Banshee crosses in 300 ticks. A transport flies
+two 165-tick legs with a 90-tick hover after confirmed arrival.
+`native.reinforcement` reports `pace`, `wave`, `actors`, `alive`, `pod`,
+`pursuit`, `ordered`, `interceptors`, `pursuit_error`, `pending` and `error`.
+`interceptors` counts orders accepted during pursuit. A pursuit error
+leaves the aircraft response independent. Reserves use separate squad
+slots and never alter the objective roster, loss counts or Merit.
+Stop drains pending calls and retires the owned squads, loose supplies
+and empty aircraft. Boarded or destroyed vehicles pass to the game.
 
 The host checks the live binding, open kit, local player, empty phantom roster
 and idle wave runtime. The host checks each post's floor and refuses

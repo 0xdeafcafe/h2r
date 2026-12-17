@@ -10,27 +10,16 @@ use guest_layout::{DatumHandle, entry::GuestCall, object::DEPLETED, tags::GroupT
 const TICKS: u32 = 300;
 const MARGIN: f32 = 12.;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-enum Aircraft {
-    Banshee,
-    Phantom,
-    Pelican,
-}
+use super::super::ford::air::{
+    Craft as Aircraft,
+    live::{HOVER, Route, Stage},
+};
 
 impl Aircraft {
     fn ticks(self) -> u32 {
         match self {
             Self::Banshee => TICKS,
             Self::Phantom | Self::Pelican => 420,
-        }
-    }
-
-    fn tag(self) -> &'static str {
-        match self {
-            Self::Banshee => r"objects\vehicles\banshee\banshee",
-            Self::Phantom => r"objects\vehicles\phantom\phantom",
-            Self::Pelican => r"objects\vehicles\pelican\pelican",
         }
     }
 }
@@ -51,7 +40,7 @@ fn select(
     };
     candidates
         .iter()
-        .find_map(|&kind| lookup(kind.tag()).map(|tag| (kind, tag)))
+        .find_map(|&kind| lookup(kind.path()).map(|tag| (kind, tag)))
 }
 
 fn route(x: f32, dir: i8, roof: f32) -> Option<[Point; 2]> {
@@ -62,11 +51,47 @@ fn route(x: f32, dir: i8, roof: f32) -> Option<[Point; 2]> {
         .then_some([[x, -side, z], [x, side, z]])
 }
 
-fn path(job: &Job, dir: i8) -> Option<[Point; 2]> {
-    // Cross beyond the objective so a player approaching along +X can
-    // actually see the pass without looking straight up.
-    let x = job.intent.deck[0] + 16.;
-    let mut roof = job.intent.deck[2];
+fn path(m: &dyn GuestMemory, tag: u32, at: Point, dir: i8) -> Option<Route> {
+    use guest_layout::{ObjectHeader, object::ObjectType};
+    let [x, y, mut roof] = at;
+    let def = Tags
+        .get(m, DatumHandle(tag), GroupTag::from_chars(*b"vehi"))
+        .ok()??;
+    if def == 0 {
+        return None;
+    }
+    let bound = m.f32(def + 4).ok()?;
+    let offset = m.vec3(def + 8).ok()?;
+    let radius = bound + distance2(offset, [0.; 3]).sqrt();
+    if !(bound > 0. && radius < MARGIN) {
+        return None;
+    }
+    let pool = objects::array(m).ok()??;
+    for row in pool.live_iter_all(m).ok()? {
+        let (_, header) = row.ok()?;
+        let h = ObjectHeader::at(header.addr);
+        if !matches!(
+            h.object_type(m).ok()?,
+            Some(
+                ObjectType::Biped
+                    | ObjectType::Vehicle
+                    | ObjectType::Machine
+                    | ObjectType::Scenery
+                    | ObjectType::Crate
+            )
+        ) {
+            continue;
+        }
+        let obj = h.object(m).ok()??;
+        let [px, _, pz] = obj.bound_center(m).ok()?;
+        let r = obj.bound_radius(m).ok()?;
+        if ![px, pz, r].iter().all(|v| v.is_finite()) || r < 0. {
+            return None;
+        }
+        if (x - px).abs() <= MARGIN + r {
+            roof = roof.max(pz + r);
+        }
+    }
     for patch in agent::hot::patches::latest().2 {
         let (lo, hi) = patch.grid.bounds();
         if lo[0] <= x + MARGIN && hi[0] >= x - MARGIN {
@@ -88,7 +113,70 @@ fn path(job: &Job, dir: i8) -> Option<[Point; 2]> {
             }
         }
     }
-    route(x, dir, roof)
+    let [start, end] = route(x, dir, roof)?;
+    Some(Route {
+        start,
+        hover: [x, y, start[2]],
+        end,
+    })
+}
+
+// OBJECT_SET_TRANSFORM retains velocity. Zero it before each put so an
+// unpiloted vehicle cannot accumulate downwards speed through approach.
+pub(in super::super) async fn put(cx: &Cx, p: ShipPut) -> Result<(), RpcError> {
+    let zero = cx.entry().esp.wrapping_sub(12);
+    cx.call(
+        GuestCall::new(guest_layout::points::OBJECT_SET_VELOCITY.base)
+            .eax(p.object)
+            .ecx(zero)
+            .edi(zero)
+            .args([0, 0, 0, 0]),
+    )
+    .await
+    .map_err(|e| unavailable(format!("aircraft velocity: {e:?}")))?;
+    ship::put_ship(cx, p)
+        .await
+        .map_err(|e| unavailable(e.to_string()))
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Station {
+    pub id: u32,
+    tag: u32,
+    hover: Point,
+}
+
+impl Station {
+    // Keep the entire clearance probe (1.6 tall with 0.55 radius)
+    // below the hull, even on a high route over adjoining cliffs.
+    pub(super) fn release_height(self, m: &dyn GuestMemory, floor: f32) -> Result<f32, String> {
+        self.check(m)?;
+        let (_, craft) = objects::get(m, DatumHandle(self.id))
+            .map_err(|e| format!("supply aircraft: {e:?}"))?
+            .ok_or("lost supply aircraft")?;
+        let craft = guest_layout::Object::at(craft.addr);
+        let center = craft
+            .bound_center(m)
+            .map_err(|e| format!("aircraft center: {e:?}"))?;
+        let radius = craft
+            .bound_radius(m)
+            .map_err(|e| format!("aircraft radius: {e:?}"))?;
+        let height = center[2] - radius - 2.5;
+        if radius > 0. && (3.0..=160.).contains(&(height - floor)) {
+            Ok(height)
+        } else {
+            Err("unsafe capsule release height".into())
+        }
+    }
+
+    pub(super) fn check(self, m: &dyn GuestMemory) -> Result<(), String> {
+        if owned(m, self.id, self.tag).map_err(|e| e.message)?
+            && ship::ship_position(m, self.id).is_some_and(|p| distance2(p, self.hover) < 1.)
+        {
+            return Ok(());
+        }
+        Err("transport off station".into())
+    }
 }
 
 // An occupied vehicle, attached object or wreck belongs to the world.
@@ -106,7 +194,12 @@ pub(in super::super) fn owned(m: &dyn GuestMemory, id: u32, tag: u32) -> Result<
         return Err(unavailable("aircraft body unavailable"));
     }
     let body = objects::Body::at(addr);
-    if header.kind(m).map_err(read)? != objects::VEHICLE
+    if guest_layout::ObjectHeader::at(header.addr)
+        .flags(m)
+        .map_err(read)?
+        & guest_layout::object::header::DELETE
+        != 0
+        || header.kind(m).map_err(read)? != objects::VEHICLE
         || body.definition(m).map_err(read)? != Some(DatumHandle(tag))
         || body.parent(m).map_err(read)?.is_some()
         || body.damage_flags(m).map_err(read)? & DEPLETED != 0
@@ -149,9 +242,7 @@ impl Action {
             return Ok(Value::Null);
         }
         if let Self::Fly(p) = self {
-            ship::put_ship(&cx, p)
-                .await
-                .map_err(|e| unavailable(e.to_string()))?;
+            put(&cx, p).await?;
             return Ok(json!(id));
         }
         cx.call(GuestCall::new(calls::addr::OBJECT_DELETE).args([id]))
@@ -166,6 +257,8 @@ pub(super) struct Pass {
     role: FlyoverRole,
     variant: u8,
     aircraft: Option<Aircraft>,
+    route: Option<Route>,
+    stage: Stage,
     phase: &'static str,
     tag: u32,
     object: Option<u32>,
@@ -185,6 +278,8 @@ impl Pass {
             }),
             variant,
             aircraft: None,
+            route: None,
+            stage: Stage::Launch,
             phase: if dir == 0 { "off" } else { "ready" },
             tag: 0,
             object: None,
@@ -196,13 +291,70 @@ impl Pass {
 
     pub(super) fn view(&self) -> Value {
         json!({"direction":self.dir,"phase":self.phase,"object":self.object,"error":self.error,
-            "role":self.role,"variant":self.variant,"aircraft":self.aircraft})
+            "role":self.role,"variant":self.variant,"aircraft":self.aircraft,
+            "hover":self.route.map(|r| r.hover),"overhead":self.station().is_some()})
+    }
+
+    pub(super) fn select(&mut self) -> Option<Aircraft> {
+        if self.phase == "ready" && self.aircraft.is_none() {
+            if let Some((aircraft, tag)) = select(self.role, self.variant, |name| {
+                sim_bridge::tag_names::datum_of(name, *b"vehi")
+            }) {
+                self.aircraft = Some(aircraft);
+                self.tag = tag;
+            } else {
+                self.phase = "missing_tag";
+            }
+        }
+        self.aircraft
+    }
+
+    pub(super) fn station(&self) -> Option<Station> {
+        if self.phase != "hover" || self.error.is_some() {
+            return None;
+        }
+        Some(Station {
+            id: self.object?,
+            tag: self.tag,
+            hover: self.route?.hover,
+        })
+    }
+
+    fn next(&mut self, object: u32, tick: u32) -> Result<(), String> {
+        let craft = self.aircraft.ok_or("no selected craft")?;
+        let route = self.route.ok_or("no flight path")?;
+        let Some((stage, path, ticks)) = route.leg(
+            self.stage,
+            craft,
+            (craft.ticks() - HOVER) / 2,
+            craft.ticks(),
+        ) else {
+            self.stage = Stage::Removing;
+            return Ok(());
+        };
+        self.stage = stage;
+        self.phase = match stage {
+            Stage::Hover => "hover",
+            Stage::Inbound => "inbound",
+            Stage::Outbound => "outbound",
+            _ => "flying",
+        };
+        self.flights
+            .begin(object, &path, tick, ticks)
+            .map_err(|e| e.to_string())
     }
 
     // Drain every submitted call, including a launch racing Stop. An
     // optional launch/flight refusal must not block objective progress.
     // Once we own an aircraft, cleanup must complete before retirement.
-    pub(super) fn advance(&mut self, job: &Job, calls: &Shared, tick: u64) -> Result<bool, String> {
+    pub(super) fn advance(
+        &mut self,
+        m: &dyn GuestMemory,
+        job: &Job,
+        calls: &Shared,
+        tick: u64,
+        launch: Option<Point>,
+    ) -> Result<bool, String> {
         let tick = tick as u32;
         let stop = job.cancelled.load(Ordering::Acquire) || !job.region.current();
         if let Some((action, ticket)) = &self.pending {
@@ -227,12 +379,11 @@ impl Pass {
                         };
                         return Ok(true);
                     };
-                    if let Action::Launch(path) = action {
-                        self.phase = "flying";
-                        let ticks = self.aircraft.expect("selected before launch").ticks();
-                        if let Err(e) = self.flights.begin(object, &path, tick, ticks) {
-                            self.error = Some(e.to_string());
-                        }
+                    if self.flights.is_empty()
+                        && !stop
+                        && let Err(e) = self.next(object, tick)
+                    {
+                        self.error = Some(e);
                     }
                 }
             }
@@ -245,27 +396,24 @@ impl Pass {
                 Action::Fly(ShipPut {
                     object: id,
                     at: s.at,
-                    forward: s.forward,
+                    forward: [0., f32::from(self.dir), 0.],
                 })
             } else {
                 self.phase = "removing";
                 Action::Remove(id)
             }
-        } else if self.phase == "ready" && !stop {
-            let Some((aircraft, tag)) = select(self.role, self.variant, |name| {
-                sim_bridge::tag_names::datum_of(name, *b"vehi")
-            }) else {
-                self.phase = "missing_tag";
-                return Ok(true);
-            };
-            self.aircraft = Some(aircraft);
-            let Some(path) = path(job, self.dir) else {
+        } else if self.phase == "ready"
+            && !stop
+            && let Some(at) = launch
+            && self.select().is_some()
+        {
+            let Some(path) = path(m, self.tag, at, self.dir) else {
                 self.phase = "no_clearance";
                 return Ok(true);
             };
-            self.tag = tag;
+            self.route = Some(path);
             self.phase = "launching";
-            Action::Launch(path)
+            Action::Launch([path.start, path.end])
         } else {
             return Ok(true);
         };
@@ -294,7 +442,7 @@ mod tests {
     fn optional_transports_preserve_the_requested_side() {
         use Aircraft::*;
         let all = |_: &str| Some(1);
-        let base = |name: &str| (name == Banshee.tag()).then_some(2);
+        let base = |name: &str| (name == Banshee.path()).then_some(2);
         assert_eq!(select(FlyoverRole::None, 255, all), None);
         assert_eq!(select(FlyoverRole::Support, 0, all), Some((Pelican, 1)));
         assert_eq!(select(FlyoverRole::Support, 0, base), None);
@@ -318,6 +466,23 @@ mod tests {
         body.set_definition(&mut m, Some(tag)).unwrap();
         body.set_parent(&mut m, None).unwrap();
         assert!(owned(&m, id.raw(), tag.raw()).unwrap());
+        let station = Station {
+            id: id.raw(),
+            tag: tag.raw(),
+            hover: [0., 0., 28.],
+        };
+        body.set_position(&mut m, station.hover).unwrap();
+        m.put_f32(
+            body.addr + guest_layout::Object::BOUND_CENTER.offset + 8,
+            27.,
+        );
+        m.put_f32(body.addr + guest_layout::Object::BOUND_RADIUS.offset, 6.);
+        assert_eq!(station.release_height(&m, 4.).unwrap(), 18.5);
+        assert!(station.release_height(&m, 17.).is_err());
+        let flags = header.addr + guest_layout::ObjectHeader::FLAGS.offset;
+        m.put_u8(flags, guest_layout::object::header::DELETE);
+        assert!(!owned(&m, id.raw(), tag.raw()).unwrap());
+        m.put_u8(flags, 0);
         assert!(!owned(&m, id.raw() ^ 0x1_0000, tag.raw()).unwrap());
         assert!(!owned(&m, id.raw(), tag.raw() ^ 1).unwrap());
         body.set_damage_flags(&mut m, DEPLETED).unwrap();
@@ -330,6 +495,31 @@ mod tests {
         rider.set_kind(&mut m, objects::BIPED).unwrap();
         passenger.set_parent(&mut m, Some(id)).unwrap();
         assert!(!owned(&m, id.raw(), tag.raw()).unwrap());
+    }
+
+    #[test]
+    fn both_transports_require_acknowledged_hover_before_deployment() {
+        for (dir, role, craft) in [
+            (1, FlyoverRole::Pressure, Aircraft::Phantom),
+            (-1, FlyoverRole::Support, Aircraft::Pelican),
+        ] {
+            let mut pass = Pass::new(dir, Some(role), 200);
+            let [start, end] = route(335., dir, 10.).unwrap();
+            let hover = [335., -62., 28.];
+            pass.aircraft = Some(craft);
+            pass.route = Some(Route { start, hover, end });
+            pass.object = Some(8);
+            pass.next(8, 10).unwrap();
+            assert_eq!(pass.flights.step(175).steps[0].at, hover);
+            assert!(pass.station().is_none());
+            pass.next(8, 183).unwrap();
+            assert_eq!(pass.station().unwrap().id, 8);
+            assert!(pass.flights.step(183 + HOVER - 1).arrived.is_empty());
+            assert_eq!(pass.flights.step(183 + HOVER).arrived, [8]);
+            pass.next(8, 184 + HOVER).unwrap();
+            assert!(pass.station().is_none());
+            assert_eq!(pass.flights.step(184 + HOVER + 165).steps[0].at, end);
+        }
     }
 
     #[test]

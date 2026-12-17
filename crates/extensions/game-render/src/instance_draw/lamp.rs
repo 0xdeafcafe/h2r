@@ -8,7 +8,8 @@ use guest_layout::{
 };
 use native_render::model_gpu::Lamp;
 
-pub(super) fn player(m: &dyn GuestMemory) -> Option<Lamp> {
+/// The approach remains observable even with the lights switched off.
+pub(super) fn player(m: &dyn GuestMemory) -> Option<(f32, Option<Lamp>)> {
     let players = players::array(m).ok()??;
     let (_, player) = players
         .live(m, 16)
@@ -20,14 +21,16 @@ pub(super) fn player(m: &dyn GuestMemory) -> Option<Lamp> {
         return None;
     }
     if let Some(parent) = body.parent(m).ok()? {
-        return headlights(m, parent.raw());
+        let (_, vehicle) = objects::get(m, parent).ok()??;
+        return Some((vehicle.position(m).ok()?[0], headlights(m, parent.raw())));
     }
     // UnitPart::LIGHT_LEVEL, relative to the body (0x12c + 0x138).
     // This includes the simulation's timer and both power ramps.
-    flashlight(
-        body.position(m).ok()?,
-        m.f32(body.addr.checked_add(0x264)?).ok()?,
-    )
+    let pos = body.position(m).ok()?;
+    let light = body.addr.checked_add(0x264)
+        .and_then(|at| m.f32(at).ok())
+        .and_then(|power| flashlight(pos, power));
+    Some((pos[0], light))
 }
 
 fn flashlight(origin: [f32; 3], power: f32) -> Option<Lamp> {

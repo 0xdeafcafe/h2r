@@ -507,6 +507,11 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
             lit += frame.lamp_colour.rgb * (spot * fade * max(0.0, dot(n, -normalize(ray))));
         }
     }
+    // The recessed Incursion fixtures keep their source texture in shade.
+    // Apply before selection, debug views and the wire-to-solid transition.
+    if (channel == 12u) {
+        lit = max(lit, vec3f(0.82, 0.96, 1.0));
+    }
     var c = mix(base.rgb * lit, v.highlight.rgb, v.highlight.a);
     let mode = frame.depth.w;
     if (mode > 6.5) {

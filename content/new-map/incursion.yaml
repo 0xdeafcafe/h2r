@@ -81,6 +81,7 @@ multiplayer:
   keep:
     - 'bipd:objects\characters\elite\elite_mp'
     - 'vehi:objects\vehicles\scorpion\scorpion'
+    - 'vehi:objects\vehicles\banshee\banshee'
     - 'weap:objects\weapons\multiplayer\flag\flag'
     - 'shad:multiplayer\hill\hill'
     # Native scenery placed by the Director after each terrain commit.

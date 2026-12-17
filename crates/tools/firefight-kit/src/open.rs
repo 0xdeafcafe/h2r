@@ -12,6 +12,9 @@ pub use super::ai::ELITE_UNIT;
 /// All three classes share one campaign map, including its resource and sound tables.
 /// Row zero remains reserved for the stage-one kit class and is never deployed.
 pub const CAMPAIGN_DONOR: &str = ai::character::ELITE_MAP;
+/// The reward is a falling physics crate, separate from a Firefight vehicle pod.
+pub const SUPPLY_DONOR: &str = "05a_deltaapproach";
+pub const SUPPLY_CRATE: &str = r"scenarios\objects\human\military\resupply_capsule\resupply_capsule_crate\resupply_capsule_crate";
 pub const CAMPAIGN: [(&str, &str, &str, firefight::Faction); 3] = [
     (
         "marine",

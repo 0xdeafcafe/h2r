@@ -1,6 +1,6 @@
 //! Native open-kit calls, exclusively on the private game tick.
+use super::reinforcement::Seat;
 use super::*;
-use agent::hot::region::{FLIGHTS, STORES_OFFSETS};
 use crate::{
     actor_net::squads::Placement,
     firefight::{
@@ -9,6 +9,7 @@ use crate::{
         runtime::TestPhase,
     },
 };
+use agent::hot::region::{FLIGHTS, STORES_OFFSETS};
 use guest_layout::entry::GuestCall;
 
 fn no_waves() -> Result<(), String> {
@@ -169,17 +170,36 @@ fn zone_for([x, y, z]: Point, zones: &[guest::KitZone]) -> Result<u8, String> {
 
 impl Job {
     pub(super) async fn place(&self, cx: &Cx, scratch: u32) -> Result<(), String> {
+        self.deploy(cx, scratch, None).await?;
+        self.place_pickups(cx, scratch).await?;
+        self.place_flag(cx, scratch).await
+    }
+
+    // Both banks use the same live floor, palette and ownership checks. A
+    // reserve is never appended to the Director's frozen objective roster.
+    pub(super) async fn deploy(
+        &self,
+        cx: &Cx,
+        scratch: u32,
+        reserve: Option<Seat>,
+    ) -> Result<(), String> {
+        let bank = if reserve.is_some() {
+            self.spare()
+        } else {
+            self.site
+        };
         let k = cx.read(|m| {
             self.authorize(m, true)?;
             ready(m)?;
-            kit(m, self.site)
+            kit(m, bank)
         })?;
         let classes = cx.read(|m| campaign_classes(m, &k))?;
         let zone = zone_for(self.intent.deck, &k.zones)?;
         // Face the arriving fork once. Native perception owns all later turns.
-        let approach = cx.read(|m| body(m, None).map(|b| b.at))
+        let approach = cx
+            .read(|m| body(m, None).map(|b| b.at))
             .ok_or("missing native player at approach")?;
-        let slots = slots(self.site);
+        let slots = slots(bank);
         let away = if self.home == 0 { 1 } else { 0 };
         if opposed(cx, self.home, self.home).await?
             || (self.defenders > 1 && opposed(cx, away, away).await?)
@@ -188,11 +208,14 @@ impl Job {
         {
             return Err("game allegiance did not confirm both native sides".into());
         }
-        for (i, &slot) in slots[..=usize::from(self.defenders)].iter().enumerate() {
-            let row = class_row(i);
+        let span = reserve.map_or(0..=usize::from(self.defenders), |s| s.ordinal..=s.ordinal);
+        for local in span {
+            let slot = slots[local];
+            let i = reserve.map_or(local, |s| s.post);
+            let row = reserve.map_or_else(|| class_row(i), |s| s.row());
             let character = classes[usize::from(row - 1)];
             let team = if i == 0 { self.home } else { away };
-            let squad = guest::squad_index(&k, i as u8).map_err(|e| e.to_string())?;
+            let squad = guest::squad_index(&k, local as u8).map_err(|e| e.to_string())?;
             let [x, y, z] = self.intent.post(i);
             let ground = guest::ground(cx, scratch, [x, y], z + 0.25, z - 0.25)
                 .await
@@ -209,7 +232,7 @@ impl Job {
             )
             .map_err(|e| e.to_string())?;
             let p = Placement {
-                slot: i as u8,
+                slot: local as u8,
                 character: row,
                 count: 1,
                 zone,
@@ -220,6 +243,9 @@ impl Job {
             cx.write(|m| -> Result<(), String> {
                 self.authorize(m, true)?;
                 no_waves()?;
+                if let Some(seat) = reserve {
+                    self.check_arrival(m, seat)?;
+                }
                 if !body(m, None).is_some_and(|p| distance2(p.at, point) > 9.0) {
                     return Err("native start occupied by or too near local player".into());
                 }
@@ -234,7 +260,11 @@ impl Job {
                 guest::switch_ai_on(m).map_err(|e| format!("{e:?}"))?;
                 active(m)
             })?;
-            self.roster().attempted.push((slot, squad));
+            if reserve.is_some() {
+                self.roster().reserve.attempted.push((slot, squad));
+            } else {
+                self.roster().attempted.push((slot, squad));
+            }
             let result = if i == 0 {
                 guest::place_incursion_marine(cx, &k, p, spot, scratch).await
             } else {
@@ -244,8 +274,14 @@ impl Job {
             let rows = cx.read(actors)?;
             let added: Vec<_> = rows.iter().filter(|a| a.squad == squad).collect();
             for a in &added {
-                self.roster().members.push(Member {
-                    role: if i == 0 { "crew" } else { "defender" },
+                let member = Member {
+                    role: if reserve.is_some() {
+                        "reinforcement"
+                    } else if i == 0 {
+                        "crew"
+                    } else {
+                        "defender"
+                    },
                     slot,
                     squad,
                     rider_squad: None,
@@ -257,7 +293,12 @@ impl Job {
                     class_row: row,
                     character,
                     opposed_to_player: i != 0,
-                });
+                };
+                if reserve.is_some() {
+                    self.roster().reserve.members.push(member);
+                } else {
+                    self.roster().members.push(member);
+                }
             }
             result.map_err(|e| format!("native slot {slot}: {e}"))?;
             let [a] = added.as_slice() else {
@@ -272,20 +313,49 @@ impl Job {
                     "native slot {slot} squad {squad} row {row} mismatch: expected character \
                      {character:#06x} team {team} at {point:?}, got character {:#06x} team {} \
                      at {:?} (distance {}, limit 0.5)",
-                    a.character, a.team, a.position, distance2(a.position, point).sqrt()
+                    a.character,
+                    a.team,
+                    a.position,
+                    distance2(a.position, point).sqrt()
                 ));
             }
+            if reserve.is_some() {
+                cx.read(|m| {
+                    self.authorize(m, true)?;
+                    active(m)?;
+                    let mut roster = self.roster();
+                    sample_members(m, &mut roster.reserve.members, self.intent, false)?;
+                    if !owned_slot(m, squad, &roster.reserve.members)? {
+                        return Err("reinforcement missing before order".to_owned());
+                    }
+                    Ok(())
+                })?;
+                let order = k.hunt_orders[usize::from(zone)].ok_or("missing reserve hunt order")?;
+                set_order(cx, squad, order).await?;
+            }
         }
-        self.place_pickups(cx, scratch).await?;
-        self.place_flag(cx, scratch).await
+        Ok(())
     }
 
     pub(super) async fn order(&self, cx: &Cx) -> Result<(), String> {
+        self.assign(cx, false).await.map(|_| ())
+    }
+
+    pub(super) async fn assign(&self, cx: &Cx, pursuit: bool) -> Result<usize, String> {
+        let mut assigned = 0;
         let k = cx.read(|m| kit(m, self.site))?;
         let zone = usize::from(zone_for(self.intent.deck, &k.zones)?);
         for i in 0..=usize::from(self.defenders) {
+            // Stores have no path to the landing. Both the ramp and
+            // upper guards can reach the approach. Leave the Marine alone.
+            if pursuit && !can_intercept(i) {
+                continue;
+            }
             let command = cx.read(|m| -> Result<_, String> {
                 self.authorize(m, true)?;
+                if pursuit && self.completed.load(Ordering::Acquire) {
+                    return Ok(None);
+                }
                 active(m)?;
                 self.sample(m)?;
                 let roster = self.roster();
@@ -298,7 +368,7 @@ impl Job {
                 {
                     return Err("native squad changed before its area order".into());
                 }
-                let orders = if i == 0 {
+                let orders = if i == 0 || pursuit {
                     &k.hold_orders
                 } else {
                     &k.hunt_orders
@@ -311,34 +381,47 @@ impl Job {
             if let Some((squad, order)) = command {
                 // Leave detection to native perception. Firefight's hunt
                 // helper also reveals every player to the squad.
-                guest::call(
-                    cx,
-                    GuestCall::new(guest_layout::points::AI_SET_ORDERS.base)
-                        .eax(u32::from(squad))
-                        .ecx(u32::from(order)),
-                )
-                .await
-                .map_err(|e| format!("native ramp order {order}: {e}"))?;
+                set_order(cx, squad, order).await?;
+                assigned += 1;
             }
         }
-        Ok(())
+        Ok(assigned)
     }
 
     pub(super) async fn erase(&self, cx: &Cx) -> Result<(), String> {
         self.erase_flag(cx).await?;
         let roster = self.roster().clone();
-        for (local, &(slot, squad)) in roster.attempted.iter().enumerate() {
-            if slots(self.site).get(local) != Some(&slot) {
+        self.erase_bank(
+            cx,
+            self.spare(),
+            &roster.reserve.attempted,
+            &roster.reserve.members,
+        )
+        .await?;
+        self.erase_bank(cx, self.site, &roster.attempted, &roster.members)
+            .await?;
+        self.erase_pickups(cx).await
+    }
+
+    async fn erase_bank(
+        &self,
+        cx: &Cx,
+        bank: u8,
+        attempted: &[(u8, u16)],
+        members: &[Member],
+    ) -> Result<(), String> {
+        for (local, &(slot, squad)) in attempted.iter().enumerate() {
+            if slots(bank).get(local) != Some(&slot) {
                 return Err("native retirement bank changed".into());
             }
             let check = |m: &dyn GuestMemory| -> Result<_, String> {
                 self.authorize(m, false)?;
                 no_waves()?;
-                let k = kit(m, self.site)?;
+                let k = kit(m, bank)?;
                 if guest::squad_index(&k, local as u8).map_err(|e| e.to_string())? != squad {
                     return Err("native slot mapping changed".into());
                 }
-                Ok((k, owned_slot(m, squad, &roster.members)?))
+                Ok((k, owned_slot(m, squad, members)?))
             };
             let (k, occupied) = cx.read(check)?;
             if !occupied {
@@ -351,13 +434,34 @@ impl Job {
                 return Err(format!("native slot {slot} was not retired"));
             }
         }
-        self.erase_pickups(cx).await
+        Ok(())
     }
+}
+
+fn can_intercept(i: usize) -> bool {
+    i != 0 && matches!(agent::hot::region::defender_surface(i - 1), 2 | 3)
+}
+
+async fn set_order(cx: &Cx, squad: u16, order: u16) -> Result<(), String> {
+    guest::call(
+        cx,
+        GuestCall::new(guest_layout::points::AI_SET_ORDERS.base)
+            .eax(u32::from(squad))
+            .ecx(u32::from(order)),
+    )
+    .await
+    .map(|_| ())
+    .map_err(|e| format!("native ramp order {order}: {e}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pursuit_can_use_the_upper_guards_even_after_the_ramp_falls() {
+        assert_eq!((0..=6).filter(|&i| can_intercept(i)).collect::<Vec<_>>(), [1, 2, 3, 4]);
+    }
 
     #[test]
     fn every_packed_flight_resolves_its_own_starts_and_order_banks() {

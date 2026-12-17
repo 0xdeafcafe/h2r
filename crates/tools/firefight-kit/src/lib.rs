@@ -473,11 +473,19 @@ fn fit_within(
     let mut ship_cut: Option<String> = None;
     let mut pelican_cut: Option<String> = None;
     let mut pod_cut: Option<String> = None;
-    for (keep, ships, pod) in attempts {
+    // Fit the reward with its carrier first. A missing or oversized crate
+    // must not cost the player either transport or any campaign class.
+    let mut attempts: std::collections::VecDeque<_> = attempts.into_iter()
+        .map(|(keep, ships, pod)| (keep, ships, pod, false))
+        .collect();
+    if elite.incursion && kinds == 2 {
+        attempts.push_front((total, kinds, asked_pods, true));
+    }
+    while let Some((keep, ships, pod, supply)) = attempts.pop_front() {
         for steps in 0..=Fit::ALL.len() {
             let fit = &Fit::ALL[..steps];
             match assemble(
-                base, base_name, mode, config, labels, classes, elite, keep, ships, pod, fit,
+                base, base_name, mode, config, labels, classes, elite, keep, ships, pod, supply, fit,
                 available,
             ) {
                 Ok(mut built) => {
@@ -502,8 +510,11 @@ fn fit_within(
                     }
                     if asked_pods && !pod && built.pods.is_none() {
                         built.pods = Some(PodReport::cut(
-                            pod_cut.unwrap_or_else(|| "over the tag headroom".into()),
+                            pod_cut.take().unwrap_or_else(|| "over the tag headroom".into()),
                         ));
+                    }
+                    if elite.incursion && ships == 2 && !supply {
+                        eprintln!("Incursion omitted supply crate: {}", pod_cut.as_deref().unwrap_or("over the tag headroom"));
                     }
                     return Ok(built);
                 }
@@ -525,6 +536,15 @@ fn fit_within(
                 // Pods are always optional.
                 Err(e) if e.downcast_ref::<transplant::PodRefused>().is_some() => {
                     pod_cut = Some(e.to_string());
+                    // Dropping a carrier cannot fix a missing vehicle pod.
+                    // Keep the fit priority for overflow, but retry a refused
+                    // donor with exactly the same ships and no pod.
+                    if pod && !supply {
+                        attempts.retain(|(_, _, want, _)| !want);
+                        for n in 1..=ships {
+                            attempts.push_front((keep, n, false, false));
+                        }
+                    }
                     break;
                 }
                 Err(e) => return Err(e),
@@ -548,6 +568,7 @@ fn assemble(
     keep: usize,
     ships: usize,
     pod: bool,
+    supply: bool,
     fit: &[Fit],
     available: u32,
 ) -> Result<Built> {
@@ -694,7 +715,7 @@ fn assemble(
         _ => None,
     };
     let added = match classes {
-        Some(c) => transplant::add(&mut set, c, keep, &copies, copy_pod)?,
+        Some(c) => transplant::add(&mut set, c, keep, &copies, copy_pod, supply)?,
         None if !copies.is_empty() => {
             let phantom_copied = picks
                 .iter()
@@ -853,6 +874,7 @@ fn assemble(
     let mut squads = 0;
     costs.ship = added.ships.iter().map(|(_, c)| c.bytes).sum();
     costs.pods = added.pod.as_ref().map_or(0, |(_, c)| c.bytes);
+    costs.pods += added.supply.as_ref().map_or(0, |c| c.bytes);
     for (field, (address, bytes)) in fields.iter().zip(allocations) {
         set_pair(&mut set, &map, field, address)?;
         if field.tag != scenario {

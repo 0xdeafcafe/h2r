@@ -6,13 +6,13 @@ pub(super) const WAVES: u8 = 2;
 
 #[derive(Clone, Copy, Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Troop {
+pub(in super::super) enum Troop {
     Elite,
     Grunt,
 }
 
 #[derive(Serialize)]
-pub(super) struct Wave {
+pub(in super::super) struct Wave {
     pub number: u8,
     requested: u64,
     pub launch_at: u64,

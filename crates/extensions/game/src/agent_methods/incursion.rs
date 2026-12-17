@@ -752,6 +752,11 @@ impl Encounter {
             Some(n) if !self.complete() && self.plan.sequence == Sequence::Relay => n.flag(m)?,
             _ => None,
         };
+        #[cfg(feature = "rules")]
+        let action = local.filter(|&b| {
+            matches!(self.plan.activity, Some(activity::Activity::Controls | activity::Activity::Relic))
+                && activity::action_held(m, b)
+        }).map(|b| (b.unit, tick));
         let award = || {
             local.expect("only a living player can finish").body
                 .set_shield(m, state::SHIELD_MAX as f32)
@@ -761,13 +766,21 @@ impl Encounter {
         let secured = match (&self.native, &defenders, self.plan.activity, flag) {
             _ if self.complete() => Ok(None),
             (Some(n), _, _, Some((carrier, at))) => {
-                let yard = self.challenge.show_flag(&self.plan, n.home(), at);
+                let yard = self.challenge.show_flag(&self.plan, n.home(), at, true);
                 let ours = local.is_some_and(|b| Some(b.player as u8) == carrier);
                 self.objective.advance_flag(player, ours, yard, award)
             }
             #[cfg(feature = "rules")]
+            (Some(n), Some(alive), Some(activity::Activity::Relic), None) => {
+                let at = self.plan.intel.expect("verified relic site");
+                let yard = self.challenge.show_flag(&self.plan, n.home(), at, false);
+                self.challenge.contested = alive.iter().any(|&p| within(p, at, CAPTURE_RADIUS));
+                let ours = self.objective.relic_carrier(&self.plan, player, action.is_some(), self.challenge.contested);
+                self.objective.advance_flag(player, ours, yard, award)
+            }
+            #[cfg(feature = "rules")]
             (Some(n), Some(alive), Some(task), _) => {
-                if self.challenge.sample(task, &self.plan, n, local.map(|b| b.at), alive) {
+                if self.challenge.sample(task, &self.plan, n, local.map(|b| b.at), alive, action) {
                     self.objective.finish(Zone::Deck, award)
                 } else {
                     Ok(None)
@@ -778,10 +791,19 @@ impl Encounter {
             _ => self.objective.advance(&self.plan, player, award),
         }?;
         let complete = self.complete();
+        if self.plan.activity == Some(activity::Activity::Relic)
+            && let Some(n) = self.native.as_mut()
+            && self.challenge.relic(&self.objective.secured, self.plan.yard)
+        {
+            n.pursue();
+        }
         if complete && secured.is_some() {
             self.challenge.clear();
-            if flag.is_some() && let Some(n) = self.native.as_mut() {
-                n.finish_flag(calls)?;
+            if let Some(n) = self.native.as_mut() {
+                n.completed();
+                if flag.is_some() {
+                    n.finish_flag(calls)?;
+                }
             }
         }
         if let Some(alive) = &defenders {
@@ -800,7 +822,11 @@ impl Encounter {
                     self.plan.squad_size, n.marine_alive());
                 #[cfg(feature = "rules")]
                 crate::rules::feature::bank_merit(body.player as u8, delta);
-                let title = if self.plan.optional_challenge() {
+                let title = if self.plan.activity == Some(activity::Activity::Controls) {
+                    "Controls activated"
+                } else if self.plan.activity == Some(activity::Activity::Relic) {
+                    "Relic extracted"
+                } else if self.plan.optional_challenge() {
                     "Challenge complete"
                 } else if self.plan.index == 4 {
                     "Incursion complete"
@@ -811,6 +837,8 @@ impl Encounter {
                     0,
                     &format!("{title} +{delta}  Total {} Merit", self.merit.total),
                 );
+            } else if self.plan.activity == Some(activity::Activity::Relic) {
+                hud_kit::notify(0, "Relic recovered. Extract at the yard.");
             } else if flag.is_some() {
                 hud_kit::notify(0, "Flag taken. Return it to the yard.");
             } else if self.plan.optional_challenge() {
@@ -899,7 +927,11 @@ impl Encounter {
         if let Some(n) = &self.native {
             let native = n.view();
             if self.plan.activity.is_some() || self.challenge.flag {
-                status["activity"] = if self.challenge.flag { json!("flag") } else { json!(self.plan.activity) };
+                status["activity"] = if self.challenge.flag && self.plan.activity.is_none() {
+                    json!("flag")
+                } else {
+                    json!(self.plan.activity)
+                };
                 status["challenge"] = json!(self.challenge);
                 if !self.complete() && self.challenge.goal > 0 {
                     status["progress"] = json!(self.challenge.progress as f32 / self.challenge.goal as f32);

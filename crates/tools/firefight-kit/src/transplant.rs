@@ -199,6 +199,7 @@ pub(crate) struct Copied {
     pub ships: Vec<(TagId, ClassCost)>,
     /// The drop pod's `vehi` tag and what it added.
     pub pod: Option<(TagId, ClassCost)>,
+    pub supply: Option<ClassCost>,
 }
 
 /// Donors opened once, and the sounds merged into the base's gestalt
@@ -312,8 +313,13 @@ pub(crate) fn add(
     keep: usize,
     ships: &[&str],
     pod: Option<&str>,
+    supply: bool,
 ) -> Result<Copied> {
-    let mut copier = Copier::new(all.tree, &all.donors);
+    let mut donors = all.donors.clone();
+    if supply {
+        donors.push(crate::open::SUPPLY_DONOR);
+    }
+    let mut copier = Copier::new(all.tree, &donors);
     let mut out = Copied::default();
     for spec in &all.specs[..keep.min(all.specs.len())] {
         let (id, cost) = copier.copy(set, &spec.name, spec.donor, CHAR, &spec.path)?;
@@ -352,6 +358,12 @@ pub(crate) fn add(
                 ))
             })?;
         out.pod = Some(copier.copy(set, "pod", donor, VEHI, path).map_err(refused)?);
+    }
+    if supply {
+        let (_, cost) = copier
+            .copy(set, "supply", all.donors.len(), FourCC(*b"bloc"), crate::open::SUPPLY_CRATE)
+            .map_err(|e| PodRefused(format!("Incursion supply crate: {e:#}")))?;
+        out.supply = Some(cost);
     }
     copier.finish(set)?;
     Ok(out)

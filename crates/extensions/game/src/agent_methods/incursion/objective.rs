@@ -361,6 +361,24 @@ impl Objective {
 }
 
 impl Objective {
+    // Without a registered flag, the stores route supplies a virtual carry.
+    // Require a deliberate pickup and bind it to the same salted unit as a
+    // normal intel relay. Extraction can outrun surviving pursuit.
+    #[cfg(any(feature = "rules", test))]
+    pub fn relic_carrier(
+        &self,
+        plan: &Plan,
+        player: Option<(u32, Point)>,
+        action: bool,
+        contested: bool,
+    ) -> bool {
+        player.is_some_and(|(unit, at)| {
+            self.holder == Some(unit)
+                || (self.holder.is_none() && action && !contested
+                    && within(at, self.pickup(plan), 1.2))
+        })
+    }
+
     pub fn finish(&mut self, zone: Zone, award: impl FnOnce() -> Result<(), String>) -> Result<Option<Zone>, String> {
         if self.complete() { return Ok(None); }
         award()?;

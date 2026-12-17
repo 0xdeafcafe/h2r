@@ -5,7 +5,7 @@
 //! instance edit is a new destination.
 //!
 //! A handover drops dust on the outgoing webs, then paints the destination
-//! in: when the first web comes down, a fill front leaves the join and
+//! in: once the road is open and the player approaches, a fill leaves the join and
 //! crosses the new pieces in the order [`order::arrivals`] gives, drawn by
 //! `models.wgsl` (`reveal_paint`). It is drawing only: the pieces, their
 //! bodies and their collision are the agent's and stay as published.
@@ -92,9 +92,9 @@ pub(super) struct Piece<'a> {
 enum Phase {
     #[default]
     Idle,
-    /// The destination is in and drawn whole behind its webs.
+    /// The destination is installed, with wire visible at the join.
     Waiting,
-    /// The fill left the join when the first web was seen gone.
+    /// The fill left the join. Backtracking never rewinds the effect.
     Running(Instant),
 }
 
@@ -110,6 +110,7 @@ struct Step {
 
 #[derive(Default)]
 struct Tracker {
+    player_x: Option<f32>,
     generation: u64,
     present: u8,
     seen: u8,
@@ -124,6 +125,7 @@ impl Tracker {
         if self.generation != generation {
             *self = Self {
                 generation,
+                player_x: self.player_x,
                 ..Default::default()
             };
         }
@@ -142,9 +144,16 @@ impl Tracker {
                 *start = Some(now);
                 self.paint[i] = Phase::Waiting;
             }
-            // The first web down starts the fill; a slow frame that missed
-            // every cut starts it at once.
-            if matches!(self.paint[i], Phase::Waiting) && webs[i] < 3 {
+            // The Director streams up to 132 units early. Save the short
+            // fill for the final approach, even if the player stopped to
+            // fight. A late first frame inside the site must show solid
+            // ground underfoot. Spectator renders keep the clock path.
+            let distance = self.player_x.map(|x| join(i)[0] - x);
+            if matches!(self.paint[i], Phase::Waiting) && distance.is_some_and(|d| d < -4.) {
+                self.paint[i] = Phase::Idle;
+            } else if matches!(self.paint[i], Phase::Waiting) && webs[i] < 3
+                && distance.is_none_or(|d| d <= 18.)
+            {
                 self.paint[i] = Phase::Running(now);
             }
             let Some(at) = *start else { continue };
@@ -342,7 +351,11 @@ impl State {
                 }
                 match self.paint.as_ref().map(|p| elapsed.map(|t| p.run.rows(t))) {
                     None => self.tracker.finish(opening),
-                    Some(None) => {}
+                    Some(None) => {
+                        // Keep the first terrain lattice visible. Never
+                        // show the whole destination and then blank it.
+                        rows = self.paint.as_ref().and_then(|p| p.run.rows(0.));
+                    }
                     Some(Some(Some(r))) => rows = Some(r),
                     Some(Some(None)) => {
                         self.tracker.finish(opening);
@@ -387,6 +400,7 @@ impl Paint {
 
 pub(super) fn frame<'a>(
     map: Option<&str>,
+    player_x: Option<f32>,
     ground_ids: impl Iterator<Item = &'a str>,
     instance_ids: impl Iterator<Item = &'a str>,
     pieces: &[Piece],
@@ -398,6 +412,7 @@ pub(super) fn frame<'a>(
         *state = State::default();
         return None;
     }
+    state.tracker.player_x = player_x.filter(|x| x.is_finite());
     state.step(
         render_bridge::native_map_work::generation(),
         ground_ids,
@@ -473,6 +488,22 @@ mod tests {
         assert!(sample(500).1[0] < half[0]);
         assert_eq!(sample(600), ([0.; 4], [0.; 4]));
         assert_eq!(sample(4000), ([0.; 4], [0.; 4]));
+    }
+
+    #[test]
+    fn a_streamed_site_waits_for_the_driver_and_never_rewinds() {
+        let t = Instant::now();
+        let mut tracker = Tracker { player_x: Some(92.), ..Tracker::default() };
+        tracker.step(1, 1, [3; 4], t);
+        let mut sample = |x, seconds| {
+            tracker.player_x = Some(x);
+            tracker.step(1, 3, [0; 4], t + Duration::from_secs(seconds)).paint
+        };
+        assert_eq!(sample(92., 1), Some((0, None)));
+        assert_eq!(sample(135., 90), Some((0, None)));
+        assert_eq!(sample(206., 91), Some((0, Some(0.))));
+        assert_eq!(sample(190., 92), Some((0, Some(1.))));
+        assert_eq!(sample(230., 93), Some((0, Some(2.))));
     }
 
     #[test]
@@ -598,10 +629,11 @@ mod tests {
         let every: Vec<&str> = all.iter().map(|i| i.id.as_str()).collect();
         frame(&mut groups, &every[..4], &ground[..1], t0);
         assert!(groups[0].formation.keys.is_empty());
-        // Installed behind three webs: tagged, drawn whole.
+        // Installed behind three webs: tagged, wire at the join.
         frame(&mut groups, &every, &ground, t0);
         let g = &groups[0];
-        assert_eq!(g.formation.reveal, [0.; 4]);
+        assert_eq!(g.formation.reveal[0], 0.);
+        assert!(g.formation.reveal[1] > 0.);
         let tagged: Vec<_> = g.formation.keys.iter().map(|k| (k.first, k.keys.len())).collect();
         let span = |i: usize| (ranges[0][i].start, ranges[0][i].len());
         assert_eq!(tagged, [span(4), span(5)], "only the destination's pieces");

@@ -7,6 +7,7 @@ use crate::director::site::Hull;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod interior;
 mod valley;
 pub(crate) use valley::survey;
 
@@ -517,16 +518,20 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
     }
     let main = world.path(&place.waypoints, true)?;
     let alternate = world.path(alternative, true)?;
+    let mut return_drive = Vec::new();
     if !place.gate.is_empty() {
         check_webs(place, &world)?;
-        // Sweep every chord of the five variable bays. Midpoint sampling
-        // alone can miss the edge of a knee inside a tight turn.
-        if place.shape.is_some() {
-            for pair in place.waypoints.windows(2).filter(|pair| {
-                pair[0][0] >= place.exit[0] - 56. && pair[1][0] <= place.exit[0] - 16.
-            }) {
-                world.sweep_clear(pair[0], pair[1], 1.5, 2.5)?;
-            }
+        // The temporary seal leaves with the adjoining terrain commit.
+        // Sweep the permanent geometry through both mouths as well as the
+        // five inner bays. A rib can miss every half-unit ground probe.
+        return_drive.extend(place.waypoints.iter().rev().copied()
+            .take_while(|p| p[0] >= place.exit[0] - 64.));
+        if return_drive.len() != 17 || return_drive[0] != place.exit {
+            return Err("incomplete connecting drive".into());
+        }
+        world.path(&return_drive, true)?;
+        for pair in return_drive.windows(2) {
+            world.sweep_clear(pair[0], pair[1], 1.5, 2.5)?;
         }
         // Check both entrances to each gallery and the walk behind its
         // sill. A player behind that lip can stand to see across it.
@@ -694,6 +699,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         "crown_walk": crown,
         "east_return": escape,
         "vehicle_spur": place.route.as_ref().map(|r| &r.drive),
+        "return_drive": return_drive,
         "stores_walk": stores,
         "intel_route": intel,
         "dispatch_walk": shortcut,
@@ -707,6 +713,9 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
     }
     if place.shape.is_some() && place.deck[1].abs() == 23. {
         checks["veranda_walk"] = world.veranda_walk(place)?;
+    }
+    if let Some(interior) = world.interior(place)? {
+        checks["interior"] = interior;
     }
     Ok(checks)
 }
@@ -738,8 +747,12 @@ pub(in crate::director::live) fn seam(previous: &Place, next: &Place) -> Result<
     let x = previous.exit[0];
     let east = edge(previous, true);
     if previous.gate.is_empty()
+        || previous.waypoints.last() != Some(&previous.exit)
         || next.waypoints.first() != Some(&previous.exit)
         || next.alternative.first() != Some(&previous.exit)
+        || previous.waypoints.iter().rev().nth(1) != Some(&[x - 4., 0., super::BED])
+        || next.waypoints.get(1) != Some(&[x + 4., 0., super::BED])
+        || next.alternative.get(1) != Some(&[x + 4., 0., super::BED])
         || next.entry[0] != x + 8.
         || east.len() != 6 * 65
         || east != edge(next, false)
@@ -916,6 +929,8 @@ mod tests {
             assert_eq!(low.reveal_x, high.reveal_x);
             assert_eq!(low.webs, high.webs);
             for p in [&low, &high] {
+                let back = p.waypoints.iter().rev().take(17).collect::<Vec<_>>();
+                assert_eq!(p.report["checks"]["return_drive"], json!(back));
                 let world = World {
                     cells: BTreeMap::new(),
                     solids: p

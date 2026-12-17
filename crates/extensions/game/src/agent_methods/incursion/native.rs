@@ -14,6 +14,8 @@ mod flag;
 pub(super) mod flyover;
 #[cfg(feature = "rules")]
 mod pickups;
+#[cfg(feature = "rules")]
+mod reinforcement;
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -184,6 +186,8 @@ struct Job {
     defenders: u8,
     home: u8,
     cancelled: Arc<AtomicBool>,
+    #[cfg(feature = "rules")]
+    completed: Arc<AtomicBool>,
     owned: Arc<Mutex<Roster>>,
     #[cfg(feature = "rules")]
     reward_room: bool,
@@ -195,6 +199,8 @@ struct Roster {
     flag: Option<flag::Flag>,
     #[cfg(feature = "rules")]
     pickups: Vec<pickups::Pickup>,
+    #[cfg(feature = "rules")]
+    reserve: reinforcement::Reserve,
     // A placement may have run even if its roster read failed.
     attempted: Vec<(u8, u16)>,
     members: Vec<Member>,
@@ -701,7 +707,7 @@ struct Ticket {
 pub(super) struct Native {
     job: Job,
     #[cfg(feature = "rules")]
-    flight: flyover::Pass,
+    reinforcement: reinforcement::Response,
     pending: Option<Ticket>,
     pub retirement: Retirement,
     pub activated: bool,
@@ -709,6 +715,16 @@ pub(super) struct Native {
 }
 
 impl Native {
+    pub fn pursue(&mut self) {
+        #[cfg(feature = "rules")]
+        self.reinforcement.pursue();
+    }
+
+    pub fn completed(&mut self) {
+        #[cfg(feature = "rules")]
+        self.job.completed.store(true, Ordering::Release);
+    }
+
     pub fn home(&self) -> u8 {
         self.job.home
     }
@@ -763,6 +779,8 @@ impl Native {
             defenders: p.squad_size,
             home,
             cancelled: Arc::default(),
+            #[cfg(feature = "rules")]
+            completed: Arc::default(),
             owned: Arc::new(Mutex::new(Roster {
                 #[cfg(feature = "rules")]
                 flag: flag::Flag::planned(p, home),
@@ -776,7 +794,7 @@ impl Native {
         Ok(Self {
             job,
             #[cfg(feature = "rules")]
-            flight: flyover::Pass::new(p.flyover, p.flyover_role, p.flyover_variant),
+            reinforcement: reinforcement::Response::new(p),
             pending: Some(pending),
             retirement: Retirement::Open,
             activated: false,
@@ -843,6 +861,10 @@ impl Native {
                 for member in &mut self.job.roster().members {
                     member.alive = false;
                 }
+                #[cfg(feature = "rules")]
+                for member in &mut self.job.roster().reserve.members {
+                    member.alive = false;
+                }
                 self.retirement = Retirement::Confirmed;
                 return Ok(());
             }
@@ -855,7 +877,7 @@ impl Native {
         }
         if self.job.cancelled.load(Ordering::Acquire) {
             #[cfg(feature = "rules")]
-            if !self.flight.advance(&self.job, calls, tick)? {
+            if !self.reinforcement.drain(m, &self.job, calls, tick)? {
                 return Ok(());
             }
             if self.job.roster().attempted.is_empty() {
@@ -877,7 +899,7 @@ impl Native {
         }
         self.activated = true;
         #[cfg(feature = "rules")]
-        self.flight.advance(&self.job, calls, tick)?;
+        self.reinforcement.advance(m, &self.job, calls, tick)?;
         Ok(())
     }
 
@@ -897,7 +919,11 @@ impl Native {
         let roster = self.job.roster();
         let members = &roster.members;
         #[cfg(feature = "rules")]
-        let flyover = self.flight.view();
+        let flyover = self.reinforcement.flight.view();
+        #[cfg(feature = "rules")]
+        let reinforcement = self.reinforcement.view(&roster.reserve);
+        #[cfg(not(feature = "rules"))]
+        let reinforcement = Value::Null;
         #[cfg(not(feature = "rules"))]
         let flyover = Value::Null;
         #[cfg(feature = "rules")]
@@ -909,7 +935,7 @@ impl Native {
         #[cfg(not(feature = "rules"))]
         let flag = Value::Null;
         json!({"phase":phase,"site":self.job.site,"commit":self.commit(),"generation":self.job.intent.generation,
-            "flyover":flyover,"pickups":pickups,"flag":flag,
+            "flyover":flyover,"reinforcement":reinforcement,"pickups":pickups,"flag":flag,
             "placement":roster.placement.as_ref(),
             "mobile":false,"area_orders":self.activated,"actors":members,"retired":self.retired(),
             "alive":members.iter().filter(|a|a.alive && !self.retired()).count(),

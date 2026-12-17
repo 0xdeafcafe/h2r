@@ -1,8 +1,11 @@
 //! Incursion's pier and vault each have two banks in four destination slots.
 //! Bind both sets once with the BSP. The published landmark and fully formed
 //! ground select a sheet. Terrain depth shapes the shoreline.
+//! Ick brief 80e7eae959ca, forerunner-terrain (article, no approved cards).
 use super::{Pack, Texture, authored, surfaces};
 use agent::hot::{instances::Instance, patches::Patch};
+use level_packs::water_pack::param;
+use native_render::water::reference;
 use native_render::world::Aabb;
 use sim_collision::patches::{CELL, CELLS, Grid};
 use std::sync::atomic::{AtomicU16, Ordering};
@@ -71,10 +74,24 @@ impl Inlets {
         for why in done.skipped {
             logging::warn!(target: "native_world", "Incursion inlet omitted: {why}");
         }
-        // Keep the preset's sky cube. A planar mirror built from all
-        // candidates would cover even the unpublished parts of the map.
+        // The pool preset always shows the entire bed. Use the scene depth
+        // to lose it gradually across the shingle and into the channel.
+        // All four corners are on dry land, so a vertex depth would be zero.
         for look in &mut pack.looks[start..] {
+            *look = surfaces::freshwater(look);
+            // Keep the preset's sky cube. A planar mirror built from all
+            // candidates would cover even the unpublished parts of the map.
             look.options.cube_reflection = true;
+            // #3C6E6A in the brief is a screen target. Undo the water
+            // pass's tone curve for the body under neutral daylight.
+            let deep = [0x3c, 0x6e, 0x6a].map(|c: u8| {
+                reference::from_screen(f32::from(c) / 255.) / crate::native_water_h2::EXPOSURE
+            });
+            let p = &mut look.params;
+            p[param::WATER_COLOR_PURE..param::WATER_COLOR_PURE + 3].copy_from_slice(&deep);
+            // Stretch the main ripple along the long axis of both cuts.
+            // The crossing layer keeps its smaller, independent scale.
+            p[param::SLOPE_XFORM..param::SLOPE_XFORM + 2].copy_from_slice(&[0.43, 0.79]);
         }
         textures.extend(extra);
         Self {
@@ -247,6 +264,45 @@ mod tests {
     }
 
     #[test]
+    fn both_cuts_show_the_shingle_and_absorb_light_over_the_deep_bed() {
+        use level_packs::water_pack::map;
+        let mut pack = Pack::default();
+        let mut textures = vec![];
+        Inlets::bind(&mut pack, &mut textures);
+        assert!(native_render::water::planes(&pack).is_empty());
+        assert_eq!(textures.len(), 2, "one shared slope and sky");
+        for (index, bed) in [(0, -2.7), (RIVER, -7.5)] {
+            let sheet = &pack.surfaces[usize::from(index)];
+            let look = &pack.looks[usize::from(sheet.look)];
+            assert_eq!(
+                look.options.refraction, 1,
+                "scene depth controls absorption"
+            );
+            assert_eq!(
+                look.options.bank_alpha, 0,
+                "corners do not describe the shore"
+            );
+            for slot in [map::SLOPE, map::ENVIRONMENT] {
+                assert!(textures.iter().any(|t| t.key == look.maps[slot].key));
+            }
+            let p = &look.params;
+            let visible = |depth: f32| {
+                reference::transmittance(
+                    p[param::WATER_MURKINESS],
+                    depth * 2.,
+                    depth,
+                    p[param::REFRACTION_DEPTH_DOMINANT_RATIO],
+                ) * reference::extinction_fade(30., p[param::REFRACTION_EXTINCT_DISTANCE])
+            };
+            let depth = sheet.bounds().unwrap().0[2] - bed;
+            assert!(visible(0.1) > 0.8);
+            assert!(visible(depth) < 0.12);
+            let [r, g, b] = std::array::from_fn(|i| p[param::WATER_COLOR_PURE + i]);
+            assert!(g > b && b > r && r > 0. && p[param::WATERCOLOR_COEFFICIENT] > 0.);
+        }
+    }
+
+    #[test]
     fn only_a_complete_bank_draws_and_removal_hides_it_again() {
         let mut pack = Pack::default();
         let mut textures = vec![];
@@ -311,8 +367,11 @@ mod tests {
         let mut textures = Vec::new();
         let _ = Inlets::bind(&mut pack, &mut textures);
         pack.surfaces.truncate(1);
+        pack.looks[0].options.refraction = crate::native_water_h2::REFRACTION_FIXED;
+        let placed = pack.looks[0].clone();
         let bank = Inlets::bind(&mut pack, &mut textures);
         assert!(!bank.only_inlets);
+        assert_eq!(pack.looks[0], placed);
         assert_eq!(pack.surfaces.len(), 16);
         assert!(visible(bank.snapshot(), &bounds(0)));
         assert!(!visible(bank.snapshot(), &bounds(1)));

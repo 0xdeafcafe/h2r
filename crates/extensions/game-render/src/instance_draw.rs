@@ -45,22 +45,30 @@ fn fabric_channel(name: &str) -> Option<u8> {
     }
 }
 
+// Channel 11 belongs to terrain. The lamp keeps its installed bitmap.
+fn surface_channel(name: &str) -> Option<u8> {
+    match name {
+        "starter/forerunner_light" => Some(12),
+        _ => fabric_channel(name),
+    }
+}
+
 /// Only quick instances have a baked light stream. Face fans have private
 /// vertices, but one draw can contain several separated faces of a hull.
 /// Record exact runs once on mesh build so intervening steel stays bare.
-fn bind_fabric(incursion: bool, groups: &mut [(&str, InstanceGroup)]) {
+fn bind_surfaces(incursion: bool, groups: &mut [(&str, InstanceGroup)]) {
     if !incursion {
         return;
     }
     for (light, group) in groups {
-        if *light != "quick" || !group.materials.iter().any(|m| fabric_channel(m).is_some()) {
+        if *light != "quick" || !group.materials.iter().any(|m| surface_channel(m).is_some()) {
             continue;
         }
         let mut spans = group.formation.spans.to_vec();
         for (index, body) in group.set.models.iter().enumerate() {
             let model = &body.model;
             for draw in &model.draws {
-                let Some(channel) = fabric_channel(&group.materials[usize::from(draw.material)]) else { continue };
+                let Some(channel) = surface_channel(&group.materials[usize::from(draw.material)]) else { continue };
                 let first = draw.first_index as usize;
                 let mut vertices = model.indices[first..first + draw.index_count as usize].to_vec();
                 vertices.sort_unstable();
@@ -513,7 +521,7 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
             .into_iter()
             .map(|(light, group, ranges)| ((light, group), ranges))
             .unzip();
-        bind_fabric(incursion, &mut built);
+        bind_surfaces(incursion, &mut built);
         *held = Some((key, built, ranges));
     }
     let out: Vec<(&'static str, InstanceGroup)> = held
@@ -594,8 +602,10 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
             }
         }
     }
+    let player = mem.filter(|_| incursion).and_then(lamp::player);
     let forming = formation::frame(
         running.as_deref(),
+        player.map(|(x, _)| x),
         grids.keys().map(String::as_str),
         all.iter().map(|i| i.id.as_str()),
         &pieces,
@@ -603,7 +613,7 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
     );
     let drawn = formation::batch::frame(preview.as_ref(), running.as_deref(), &pieces, &mut out);
     if incursion {
-        let lamp = mem.and_then(lamp::player);
+        let lamp = player.and_then(|(_, lamp)| lamp);
         for group in out.iter_mut().filter(|g| g.built.is_some()) {
             group.lamp = lamp;
         }
@@ -660,13 +670,24 @@ mod tests {
         let spans = |g: &[(&str, InstanceGroup)]| {
             g.iter().find(|(light, _)| *light == "quick").unwrap().1.formation.spans.clone()
         };
-        bind_fabric(false, &mut built);
+        bind_surfaces(false, &mut built);
         assert_eq!(&*spans(&built), &[(0, 24..48, 5)]);
-        bind_fabric(true, &mut built);
+        bind_surfaces(true, &mut built);
         assert_eq!(&*spans(&built), &[(0, 24..48, 5), (0, 0..4, 10), (0, 20..24, 10), (0, 8..12, 9)]);
         assert!(built.iter().find(|(light, _)| *light == "draft").unwrap().1.formation.spans.is_empty());
         assert_eq!(fabric_channel("incursion/mesh_trim"), None);
         assert_eq!(fabric_channel("starter/human_wall"), None);
+    }
+
+    #[test]
+    fn the_recess_light_keeps_its_picture_and_only_emits_in_incursion() {
+        let name = "starter/forerunner_light";
+        assert_eq!(fabric_channel(name), None);
+        let mut built = groups(1, &[one_box(name, "quick")], None, None, &|_| None);
+        bind_surfaces(false, &mut built);
+        assert!(built[0].1.formation.spans.is_empty());
+        bind_surfaces(true, &mut built);
+        assert_eq!(&*built[0].1.formation.spans, &[(0, 0..24, 12)]);
     }
 
     #[test]

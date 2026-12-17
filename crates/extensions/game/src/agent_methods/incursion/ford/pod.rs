@@ -20,8 +20,12 @@ enum Stage {
     Failed,
 }
 
+type Submit =
+    Box<dyn Fn(&Shared, u32, Point, ObjectType) -> Result<PendingCall, String> + Send + Sync>;
+
 #[derive(Default)]
-pub(super) struct Pod {
+pub(in super::super) struct Pod {
+    submit: Option<Submit>,
     stage: Stage,
     ground: Point,
     since: u64,
@@ -81,6 +85,38 @@ fn live(m: &dyn GuestMemory, id: u32, kind: ObjectType, tag: u32) -> Result<obje
 }
 
 impl Pod {
+    #[cfg(feature = "rules")]
+    pub(in super::super) fn guarded(submit: Submit) -> Self {
+        Self {
+            submit: Some(submit),
+            ..Default::default()
+        }
+    }
+
+    #[cfg(feature = "rules")]
+    pub(in super::super) fn drain(&mut self) -> bool {
+        if let Stage::Releasing(t) | Stage::Dispensing(t) = &self.stage
+            && t.outcome().is_none()
+        {
+            return false;
+        }
+        self.stage = Stage::Gone;
+        true
+    }
+
+    fn place(
+        &self,
+        calls: &Shared,
+        tag: u32,
+        pos: Point,
+        kind: ObjectType,
+    ) -> Result<PendingCall, String> {
+        match &self.submit {
+            Some(f) => f(calls, tag, pos, kind),
+            None => spawn(calls, tag, pos),
+        }
+    }
+
     pub(super) fn busy(&self) -> bool {
         matches!(
             self.stage,
@@ -95,7 +131,7 @@ impl Pod {
         }
     }
 
-    pub(super) fn view(&self) -> Value {
+    pub(in super::super) fn view(&self) -> Value {
         let phase = match self.stage {
             Stage::Idle => "idle",
             Stage::Waiting => "waiting",
@@ -110,7 +146,7 @@ impl Pod {
             "pickup":self.pickup, "weapon":self.weapon(), "item":"battle_rifle"})
     }
 
-    pub(super) fn start(
+    pub(in super::super) fn start(
         &mut self,
         m: &dyn GuestMemory,
         calls: &Shared,
@@ -131,7 +167,7 @@ impl Pod {
         self.advance(m, calls, tick)
     }
 
-    pub(super) fn advance(
+    pub(in super::super) fn advance(
         &mut self,
         m: &dyn GuestMemory,
         calls: &Shared,
@@ -158,7 +194,10 @@ impl Pod {
     }
 
     fn step(&mut self, m: &dyn GuestMemory, calls: &Shared, tick: u64) -> Result<(), String> {
-        if tick.saturating_sub(self.since) > 240 {
+        if tick.saturating_sub(self.since) > 240
+            && !(self.submit.is_some()
+                && matches!(self.stage, Stage::Releasing(_) | Stage::Dispensing(_)))
+        {
             return Err("supply drop timed out".into());
         }
         match &self.stage {
@@ -173,7 +212,12 @@ impl Pod {
                     return Ok(());
                 }
                 // Four units below the hovering Pelican, clear of its hull.
-                self.stage = Stage::Releasing(spawn(calls, self.capsule, [x, y, z + 9.])?);
+                self.stage = Stage::Releasing(self.place(
+                    calls,
+                    self.capsule,
+                    [x, y, z + 9.],
+                    ObjectType::Crate,
+                )?);
             }
             Stage::Releasing(ticket) => {
                 if let Some(id) = receipt(ticket)? {
@@ -197,7 +241,12 @@ impl Pod {
                 for [dx, dy] in [[1.2, 0.], [-1.2, 0.], [0., 1.2], [0., -1.2]] {
                     let site = [at[0] + dx, at[1] + dy, self.ground[2] + 0.25];
                     if native::clear_drop(m, site).is_ok() {
-                        self.stage = Stage::Dispensing(spawn(calls, self.rifle, site)?);
+                        self.stage = Stage::Dispensing(self.place(
+                            calls,
+                            self.rifle,
+                            site,
+                            ObjectType::Weapon,
+                        )?);
                         break;
                     }
                 }

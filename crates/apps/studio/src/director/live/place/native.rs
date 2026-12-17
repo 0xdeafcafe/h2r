@@ -207,10 +207,12 @@ pub(super) fn verify(place: &Place) -> Result<Value, String> {
     let stores = bind(4, below)?;
     let [crew, defender] = incursion::posts(&quads).map(|p| floor(place, p));
     bind(2, crew)?;
+    let mut defense = Vec::new();
     for (i, post) in incursion::checked_posts(defender) {
         let at = floor(place, post);
         let surface = incursion::defender_surface(i);
         bind(surface, at)?;
+        defense.push(json!({"surface":surface, "at":at}));
         let from = if surface == 4 { below } else { crew };
         if let Some(item) = place.instances.iter().find(|i| {
             i.hulls
@@ -227,7 +229,7 @@ pub(super) fn verify(place: &Place) -> Result<Value, String> {
     }
     Ok(json!({
         "scope":"offline","walk":{"index":index,"y":y as i32}, "seam_x":seam[0], "start":start, "deck":goal, "below":below,
-        "crew":crew,"defender":defender,"eye_height":incursion::EYE_HEIGHT,
+        "crew":crew,"defender":defender,"defense":defense,"eye_height":incursion::EYE_HEIGHT,
         "sectors":pf.sectors.len(),"links":pf.links.len(),"surfaces":sources,
         "outbound":out, "return":back, "below_sector":stores.sector
     }))
