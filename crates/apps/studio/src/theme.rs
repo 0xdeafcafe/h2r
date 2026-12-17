@@ -863,7 +863,8 @@ pub const POPUP_R: f32 = 0.0;
 pub const TOOLTIP_R: f32 = 6.0;
 /// A chip's and a badge's radius: a pill, half its 18 pt height.
 pub const BADGE_R: f32 = 9.0;
-/// The scrollbar (a pill, half its 10 pt width), its grab and a slider's grab.
+/// The scrollbar is a pill, half its width. A slider's grab is a control.
+const SCROLLBAR_W: f32 = 10.0;
 pub const SCROLLBAR_R: f32 = 5.0;
 pub const GRAB_R: f32 = 3.0;
 
@@ -1266,10 +1267,12 @@ pub fn chip(ui: &Ui, (shape, colour): (&str, [f32; 4]), text: &str, id: &str) ->
     let (clicked, hovered, held) = press_box(ui, &format!("   {text}###{id}"), [width, BADGE_H]);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
-    paint_face(&dl, [x, y], [x + width, y + BADGE_H], Face::Well, Press { selected: false, hovered, held });
+    paint_pill_face(&dl, [x, y], [x + width, y + BADGE_H], Face::Well, Press { selected: false, hovered, held });
     dl.add_text([x + BADGE_PAD, text_top(ui, y, BADGE_H)], ink(colour), shape);
     caption_text(ui, &dl, [x + BADGE_PAD + glyph_width, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(TEXT), text);
-    nav_ring(ui);
+    if keyboard_focus(ui) {
+        focus_ring_at_radius(ui, ACCENT, pill_r(default_focus_r(), BADGE_H));
+    }
     clicked
 }
 
@@ -1281,13 +1284,15 @@ pub fn filter_chip(ui: &Ui, glyph: Option<(&str, [f32; 4])>, text: &str, id: &st
     let (clicked, hovered, held) = press_box(ui, &format!("{text}###{id}"), [width, BADGE_H]);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
-    paint_face(&dl, [x, y], [x + width, y + BADGE_H], Face::Well, Press { selected: on, hovered, held });
+    paint_pill_face(&dl, [x, y], [x + width, y + BADGE_H], Face::Well, Press { selected: on, hovered, held });
     if let Some((shape, colour)) = glyph {
         dl.add_text([x + BADGE_PAD, text_top(ui, y, BADGE_H)], ink(colour), shape);
     }
     let text_ink = if on { TEXT } else { DIM };
     caption_text(ui, &dl, [x + BADGE_PAD + glyph_width, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(text_ink), text);
-    nav_ring(ui);
+    if keyboard_focus(ui) {
+        focus_ring_at_radius(ui, ACCENT, pill_r(default_focus_r(), BADGE_H));
+    }
     clicked
 }
 
@@ -1367,7 +1372,7 @@ pub(crate) fn pill_at(ui: &Ui, at: [f32; 2], colour: [f32; 4], text: &str) -> f3
 
 /// A badge's or pill's hairline outline from `a` to `b`.
 fn badge_outline(dl: &Paint, a: [f32; 2], b: [f32; 2]) {
-    dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(RULE_STRONG)).rounding(CONTROL_R).build();
+    dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(RULE_STRONG)).rounding(pill_r(CONTROL_R, BADGE_H)).build();
 }
 
 /// The height of a badge or pill.
@@ -1390,18 +1395,21 @@ pub fn apply(style: &mut Style) {
     // otherwise.
     style.set_hover_flags_for_tooltip_mouse(Hover::DELAY_NORMAL | Hover::ALLOW_WHEN_DISABLED);
 
-    // Shape and spacing (docs/apps/studio/frame.md, "Surfaces and
-    // controls"). Panes take their hairlines from the frame, so windows
-    // have no border and no rounding. Every control keeps a 1 pt border:
+    // Shape and spacing (docs/apps/studio/frame-content.md). Native tips
+    // use window rounding. The frame and modals push their own radii.
+    // Panes take their hairlines from the frame. Controls keep a 1 pt border:
     // ImGui's own frames, popups and bordered child windows draw theirs
     // in `Border`; the button primitives paint their own.
-    style.set_window_rounding(0.0);
-    style.set_child_rounding(CHILD_R);
-    style.set_frame_rounding(FRAME_R);
-    style.set_popup_rounding(POPUP_R);
-    style.set_scrollbar_rounding(SCROLLBAR_R);
-    style.set_grab_rounding(GRAB_R);
-    style.set_tab_rounding(CONTROL_R);
+    style.set_window_rounding(tooltip_r(0.0));
+    style.set_child_rounding(control_r(CHILD_R));
+    style.set_frame_rounding(control_r(FRAME_R));
+    style.set_popup_rounding(container_r(POPUP_R));
+    style.set_scrollbar_rounding(pill_r(SCROLLBAR_R, SCROLLBAR_W));
+    style.set_grab_rounding(control_r(GRAB_R));
+    style.set_tab_rounding(control_r(CONTROL_R));
+    if shape() != Shape::Default {
+        style.set_selectable_rounding(row_r());
+    }
     style.set_window_border_size(0.0);
     style.set_child_border_size(1.0);
     style.set_frame_border_size(1.0);
@@ -1421,7 +1429,7 @@ pub fn apply(style: &mut Style) {
     style.set_indent_spacing(sp.indent_spacing);
     // Every table is a data surface: the compact cells by default.
     style.set_cell_padding(Density::Compact.space().cell_padding);
-    style.set_scrollbar_size(10.0);
+    style.set_scrollbar_size(SCROLLBAR_W);
     style.set_grab_min_size(24.0);
     style.set_window_title_align([0.0, 0.5]);
     style.set_separator_text_border_size(1.0);
@@ -1622,7 +1630,7 @@ pub(crate) fn field_input<T>(ui: &Ui, id: &str, draw: impl FnOnce() -> T) -> T {
     // list still open, and a token may not be dropped in another window's
     // scope. The box is drawn by the time `draw` is back, so these come off
     // at once, inside the list if it is open.
-    push_frame(dear_imgui_rs::sys::ImGuiStyleVar_FrameRounding, FORM_R);
+    push_frame(dear_imgui_rs::sys::ImGuiStyleVar_FrameRounding, control_r(FORM_R));
     push_frame(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, 1.0);
     push_colour(StyleColor::Border, line);
     push_colour(StyleColor::BorderShadow, FLAT_BUTTON);
@@ -1928,7 +1936,7 @@ pub fn panel_body(ui: &Ui, id: &str, body: impl FnOnce()) {
 /// [`panel_body`] with additional child flags.
 pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()) {
     let height = panel_height(ui, 0.0);
-    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, true, body);
+    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, Inset::Body, body);
 }
 
 /// A short list fits its contents, up to the caller's next-window size constraints.
@@ -1939,7 +1947,8 @@ pub fn content_height_pane(ui: &Ui, id: &str, body: impl FnOnce()) {
 /// [`panel_body`] that leaves `reserve` points of the panel under it (a
 /// chat's input box), never less than four lines for the body itself.
 pub fn panel_body_above(ui: &Ui, id: &str, reserve: f32, body: impl FnOnce()) {
-    inset_pane(ui, id, [0.0, panel_height(ui, reserve)], body);
+    let size = [0.0, panel_height(ui, reserve)];
+    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, Inset::BodyAbove, body);
 }
 
 /// A pane of a fixed `size` at screen position `at`, laid out by the
@@ -1964,7 +1973,7 @@ pub fn placed_pane(
 /// with window `flags`.
 pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl FnOnce()) {
     let height = panel_height(ui, 0.0);
-    inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, false, body);
+    inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, Inset::Pane, body);
 }
 
 fn panel_height(ui: &Ui, reserve: f32) -> f32 {
@@ -2014,7 +2023,13 @@ pub fn fixed_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
 /// A control column owns one inset. Nested lists and canvases
 /// use fixed_pane so the edges line up without a second inset.
 pub fn inset_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
-    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, false, body);
+    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, Inset::Pane, body);
+}
+
+enum Inset {
+    Pane,
+    Body,
+    BodyAbove,
 }
 
 fn inset_pane_with(
@@ -2023,7 +2038,7 @@ fn inset_pane_with(
     size: [f32; 2],
     flags: WindowFlags,
     child_flags: ChildFlags,
-    front: bool,
+    inset: Inset,
     body: impl FnOnce(),
 ) {
     // A strip can have zero padding. Borderless children also drop the
@@ -2034,7 +2049,12 @@ fn inset_pane_with(
         .flags(flags)
         .child_flags(child_flags | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
         .build(ui, || {
-            let _face = panel_face(ui, front);
+            let (front, radius) = match inset {
+                Inset::Pane => (false, pane_r()),
+                Inset::Body => (true, control_r(CHILD_R)),
+                Inset::BodyAbove => (false, control_r(CHILD_R)),
+            };
+            let _face = panel_face_with_radius(ui, front, radius);
             body();
         });
 }
@@ -2065,10 +2085,31 @@ pub fn bounded_list(
 /// panics on a second wrapper of one list.
 pub(crate) struct Paint(*mut dear_imgui_rs::sys::ImDrawList);
 
-/// Square one-point strips land on whole pixels at 1x. The dark return
-/// stays inside the panel, leaving the splitter and its hit box alone.
-fn panel_edge(dl: &Paint, [x, y]: [f32; 2], [r, b]: [f32; 2]) {
+/// Keep the bevel inside the panel. Round the two strokes through the
+/// corners and change colour on the diagonals. At zero keep the original
+/// whole-pixel strips, including the dark return over the light edge.
+fn panel_edge(dl: &Paint, [x, y]: [f32; 2], [r, b]: [f32; 2], radius: f32) {
     let (light, dark) = (LINE_STRONG, CHROME);
+    let radius = radius.min((r - x).min(b - y) * 0.5);
+    if radius > 1.0 {
+        use dear_imgui_rs::sys;
+        use std::f32::consts::FRAC_PI_4;
+
+        let (l, t, right, bottom) = (x + radius, y + radius, r - radius, b - radius);
+        let stroke = |colour, arcs: [([f32; 2], f32, f32); 3]| {
+            // SAFETY: build and finish each path on the live list, as in Paint::add_arc.
+            unsafe {
+                sys::ImDrawList_PathClear(dl.0);
+                for (centre, from, to) in arcs {
+                    sys::ImDrawList_PathArcTo(dl.0, v2(centre), radius - 0.5, from * FRAC_PI_4, to * FRAC_PI_4, 0);
+                }
+                sys::ImDrawList_PathStroke(dl.0, u32_colour(colour), PANE_GAP, 0);
+            }
+        };
+        stroke(light, [([l, bottom], 3.0, 4.0), ([l, t], 4.0, 6.0), ([right, t], 6.0, 7.0)]);
+        stroke(dark, [([right, t], -1.0, 0.0), ([right, bottom], 0.0, 2.0), ([l, bottom], 2.0, 3.0)]);
+        return;
+    }
     dl.add_rect([x, y], [r, y + PANE_GAP], light).filled(true).build();
     dl.add_rect([x, y + PANE_GAP], [x + PANE_GAP, b], light).filled(true).build();
     dl.add_rect([x, b - PANE_GAP], [r, b], dark).filled(true).build();
@@ -2079,13 +2120,29 @@ fn panel_edge(dl: &Paint, [x, y]: [f32; 2], [r, b]: [f32; 2]) {
 pub(crate) fn panel_rect(at: [f32; 2], size: [f32; 2], front: bool) {
     let dl = paint();
     let end = [at[0] + size[0], at[1] + size[1]];
-    dl.add_rect(at, end, if front { FRONT_PANE } else { PANE }).filled(true).build();
-    panel_edge(&dl, at, end);
+    let radius = pane_r();
+    dl.add_rect(at, end, if front { FRONT_PANE } else { PANE }).rounding(radius).filled(true).build();
+    panel_edge(&dl, at, end, radius);
+}
+
+/// Native tips read WindowRounding at Begin, after the pane has taken its own radius.
+#[must_use]
+pub(crate) struct PanelFace<'ui> {
+    _tips: Option<dear_imgui_rs::StyleStackToken<'ui>>,
+    _surface: SurfaceGuard,
+}
+
+fn tip_rounding(ui: &Ui) -> Option<dear_imgui_rs::StyleStackToken<'_>> {
+    (shape() == Shape::Square).then(|| ui.push_style_var(dear_imgui_rs::StyleVar::WindowRounding(TOOLTIP_R)))
 }
 
 /// First thing inside a pane. Use its own draw list so a popup or an
 /// overlapping window covers the frame as well as the contents.
-pub(crate) fn panel_face(ui: &Ui, front: bool) -> SurfaceGuard {
+pub(crate) fn panel_face(ui: &Ui, front: bool) -> PanelFace<'_> {
+    panel_face_with_radius(ui, front, pane_r())
+}
+
+fn panel_face_with_radius(ui: &Ui, front: bool, radius: f32) -> PanelFace<'_> {
     use dear_imgui_rs::sys;
     let front = front || ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS);
     let [x, y] = ui.window_pos();
@@ -2098,11 +2155,14 @@ pub(crate) fn panel_face(ui: &Ui, front: bool) -> SurfaceGuard {
         let clip = (*window).OuterRectClipped;
         let end = (*window).InnerRect.Max;
         sys::ImDrawList_PushClipRect(dl.0, clip.Min, clip.Max, false);
-        dl.add_rect([x, y], [end.x, end.y], if front { FRONT_PANE } else { PANE }).filled(true).build();
-        panel_edge(&dl, [x, y], [x + w, y + h]);
+        dl.add_rect([x, y], [end.x, end.y], if front { FRONT_PANE } else { PANE }).rounding(radius).filled(true).build();
+        panel_edge(&dl, [x, y], [x + w, y + h], radius);
         sys::ImDrawList_PopClipRect(dl.0);
     }
-    surface(ui, if front { Surface::Overlay } else { Surface::Sidebar })
+    PanelFace {
+        _tips: tip_rounding(ui),
+        _surface: surface(ui, if front { Surface::Overlay } else { Surface::Sidebar }),
+    }
 }
 
 pub(crate) fn chrome_rule(ui: &Ui) {
@@ -2495,7 +2555,7 @@ pub(crate) enum Face {
     Primary,
     /// A chip on the input well, bordered.
     Well,
-    /// A square, lined value in a data view ([`quiet_fields`]).
+    /// A lined value in a data view ([`quiet_fields`]).
     Field,
 }
 
@@ -2533,22 +2593,37 @@ pub(crate) fn face_colours(face: Face, s: Press) -> (Option<[f32; 4]>, Option<[f
 }
 
 /// Paint a control's surface over `a`..`b` on `dl`: its fill, its border
-/// and the drop edge under raised buttons. Fields and wells stay square.
+/// and the drop edge under raised buttons.
 /// The style alpha fades the face in a disabled block.
 /// The hover and press eases from rest to hovered to held (`motion`,
 /// keyed by the last item), so a fill and border slide between their
 /// states rather than flip.
 pub(crate) fn paint_face(dl: &Paint, a: [f32; 2], b: [f32; 2], face: Face, s: Press) {
-    let (h, p) = motion::item_states(s.hovered, s.held);
-    let (fill, border) = eased_face(face, s.selected, h, p);
-    let radius = if matches!(face, Face::Well | Face::Field) {
+    paint_face_at_radius(dl, a, b, face, s, control_r(default_face_r(face)));
+}
+
+pub(crate) fn paint_card_face(dl: &Paint, a: [f32; 2], b: [f32; 2], face: Face, s: Press) {
+    paint_face_at_radius(dl, a, b, face, s, container_r(default_face_r(face)));
+}
+
+pub(crate) fn paint_pill_face(dl: &Paint, a: [f32; 2], b: [f32; 2], face: Face, s: Press) {
+    paint_face_at_radius(dl, a, b, face, s, pill_r(default_face_r(face), b[1] - a[1]));
+}
+
+fn default_face_r(face: Face) -> f32 {
+    if matches!(face, Face::Well | Face::Field) {
         if current_density() == Density::Form { FORM_R } else { FRAME_R }
     } else {
         CONTROL_R
-    };
+    }
+}
+
+fn paint_face_at_radius(dl: &Paint, a: [f32; 2], b: [f32; 2], face: Face, s: Press, radius: f32) {
+    let (h, p) = motion::item_states(s.hovered, s.held);
+    let (fill, border) = eased_face(face, s.selected, h, p);
     if matches!(face, Face::Raised | Face::Primary) && p < 1.0 {
         let edge = faded(SHADOW, 0.6 * (1.0 - p));
-        dl.add_line([a[0] + CONTROL_R, b[1] + 0.5], [b[0] - CONTROL_R, b[1] + 0.5], ink(edge)).build();
+        dl.add_line([a[0] + radius, b[1] + 0.5], [b[0] - radius, b[1] + 0.5], ink(edge)).build();
     }
     if let Some(fill) = fill {
         dl.add_rect(a, b, ink(fill)).rounding(radius).filled(true).build();
@@ -2969,9 +3044,9 @@ pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
         dl.add_text([start, text_top(ui, y, h)], ink(colour), hint);
     }
     let top = y + ((h - BADGE_H) * 0.5).round();
-    dl.add_rect([cx, top], [cx + cap, top + BADGE_H], ink(RAISED)).rounding(CONTROL_R).filled(true).build();
+    dl.add_rect([cx, top], [cx + cap, top + BADGE_H], ink(RAISED)).rounding(control_r(CONTROL_R)).filled(true).build();
     dl.add_rect([cx + 0.5, top + 0.5], [cx + cap - 0.5, top + BADGE_H - 0.5], ink(CONTROL_BORDER))
-        .rounding(CONTROL_R)
+        .rounding(control_r(CONTROL_R))
         .build();
     {
         let _icon = icon_size(ui, CAPTION_SIZE);
@@ -3100,7 +3175,7 @@ pub(crate) fn tab_face(ui: &Ui, selected: bool, hovered: bool, held: bool) -> [f
     let dl = paint();
     let (h, p) = motion::item_states(hovered, held);
     if let (Some(fill), _) = eased_face(Face::Bare, false, h, p) {
-        dl.add_rect([x, y], [right, bottom], ink(fill)).rounding(CONTROL_R).filled(true).build();
+        dl.add_rect([x, y], [right, bottom], ink(fill)).rounding(control_r(CONTROL_R)).filled(true).build();
     }
     if selected {
         tab_underline(ui, &dl, x + 2.0, right - 2.0, bottom);
@@ -3150,7 +3225,7 @@ fn tab_with_underline(ui: &Ui, label: &str, selected: bool, document: bool, glyp
     }
     dl.add_text([tx + glyph_width, text_top(ui, y, control_h())], ink(colour), text);
     if document && selected && keyboard_focus(ui) {
-        dl.add_rect([x + 1.5, y + 1.5], [x + width - 1.5, y + control_h() - 1.5], ink(TEXT)).build();
+        dl.add_rect([x + 1.5, y + 1.5], [x + width - 1.5, y + control_h() - 1.5], ink(TEXT)).rounding(control_r(0.0)).build();
     } else {
         nav_ring(ui);
     }
@@ -3199,12 +3274,12 @@ pub(crate) fn document_tab_marked(
         let w = caption_width(ui, chip) + 8.0;
         let top = y + ((control_h() - 16.0) * 0.5).round();
         dl.add_rect([left, top], [left + w, top + 16.0], ink(colour))
-            .rounding(2.0)
+            .rounding(pill_r(2.0, 16.0))
             .build();
         caption_text(ui, &dl, [left + 4.0, top + (16.0 - CAPTION_SIZE) * 0.5], ink(colour), chip);
     }
     if selected && keyboard_focus(ui) {
-        dl.add_rect([x + 1.5, y + 1.5], [x + width - 1.5, y + control_h() - 1.5], ink(TEXT)).build();
+        dl.add_rect([x + 1.5, y + 1.5], [x + width - 1.5, y + control_h() - 1.5], ink(TEXT)).rounding(control_r(0.0)).build();
     } else {
         nav_ring(ui);
     }
@@ -3450,7 +3525,7 @@ fn combo_face<'ui>(ui: &'ui Ui, id: &str, preview: &str, w: f32, tone: Option<[f
     let t = motion::hover_key(ui, key, hovered || token.is_some());
     if t > 0.0 && tone.is_none() {
         let border = faded(CONTROL_BORDER_HOVER, t);
-        dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(CONTROL_R).build();
+        dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(control_r(CONTROL_R)).build();
     }
     chevron_on(&dl, [x + w - 12.0, y + h * 0.5], Chevron::Down, 6.0, motion::blend(DIM, TEXT, t));
     token
@@ -3465,9 +3540,9 @@ pub(crate) fn field_segment(ui: &Ui, value: u32, name: &str, width: f32, selecte
     let (base, line) = form_well(hover || held);
     let fill = if selected { ACCENT_SOFT } else if hover { RAISED } else { base };
     let dl = paint();
-    dl.add_rect([x, y], [x + width, y + h], ink(fill)).rounding(FORM_R).filled(true).build();
+    dl.add_rect([x, y], [x + width, y + h], ink(fill)).rounding(control_r(FORM_R)).filled(true).build();
     let border = if selected { ACCENT } else { line };
-    dl.add_rect([x + 0.5, y + 0.5], [x + width - 0.5, y + h - 0.5], ink(border)).rounding(FORM_R).build();
+    dl.add_rect([x + 0.5, y + 0.5], [x + width - 0.5, y + h - 0.5], ink(border)).rounding(control_r(FORM_R)).build();
     let text = fit(ui, name, (width - 8.0).max(0.0));
     let tw = ui.calc_text_size(&text)[0];
     if tw <= width {
@@ -3553,9 +3628,9 @@ fn field_button_inked(
     if form {
         let end = [x + w, y + control_h()];
         let (fill, line) = form_well(hovered || held);
-        dl.add_rect([x, y], end, ink(fill)).rounding(FORM_R).filled(true).build();
+        dl.add_rect([x, y], end, ink(fill)).rounding(control_r(FORM_R)).filled(true).build();
         dl.add_rect([x + 0.5, y + 0.5], [end[0] - 0.5, end[1] - 0.5], ink(line))
-            .rounding(FORM_R)
+            .rounding(control_r(FORM_R))
             .build();
     } else if !locked {
         paint_face(&dl, [x, y], [x + w, y + control_h()], field_face(), Press { selected: false, hovered, held });
@@ -3637,14 +3712,14 @@ pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
     if *on {
         // Brighter under the pointer, darker while held.
         let fill = motion::blend(motion::blend(DIM, TEXT, h), FAINT, p);
-        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CHECK_R).filled(true).build();
+        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(control_r(CHECK_R)).filled(true).build();
         let tick: Vec<[f32; 2]> = [(4.0, 8.5), (7.0, 11.5), (12.0, 5.0)].iter().map(|&(dx, dy)| [x + dx, top + dy]).collect();
         dl.add_polyline(tick, ink(BG)).thickness(1.75).build();
     } else {
         let fill = motion::blend(motion::blend(INPUT, HOVER, h), PRESS, p);
         let border = motion::blend(CONTROL_BORDER, BOX_HOVER, h);
-        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CHECK_R).filled(true).build();
-        dl.add_rect([x + 0.5, top + 0.5], [x + 15.5, top + 15.5], ink(border)).rounding(CHECK_R).build();
+        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(control_r(CHECK_R)).filled(true).build();
+        dl.add_rect([x + 0.5, top + 0.5], [x + 15.5, top + 15.5], ink(border)).rounding(control_r(CHECK_R)).build();
     }
     if !text.is_empty() {
         dl.add_text([x + 24.0, text_top(ui, y, control_h())], ink(TEXT), text);
@@ -3668,14 +3743,14 @@ pub(crate) fn paint_tick(dl: &Paint, at: [f32; 2], on: bool, hovered: bool, held
     let p = if held { 1.0 } else { 0.0 };
     if on {
         let fill = motion::blend(motion::blend(ACCENT, TEXT, h * 0.3), FAINT, p);
-        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CHECK_R).filled(true).build();
+        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(control_r(CHECK_R)).filled(true).build();
         let tick: Vec<[f32; 2]> = [(4.0, 8.5), (7.0, 11.5), (12.0, 5.0)].iter().map(|&(dx, dy)| [x + dx, top + dy]).collect();
         dl.add_polyline(tick, ink(BG)).thickness(1.75).build();
     } else {
         let fill = motion::blend(motion::blend(INPUT, HOVER, h), PRESS, p);
         let border = motion::blend(CONTROL_BORDER, BOX_HOVER, h);
-        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CHECK_R).filled(true).build();
-        dl.add_rect([x + 0.5, top + 0.5], [x + 15.5, top + 15.5], ink(border)).rounding(CHECK_R).build();
+        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(control_r(CHECK_R)).filled(true).build();
+        dl.add_rect([x + 0.5, top + 0.5], [x + 15.5, top + 15.5], ink(border)).rounding(control_r(CHECK_R)).build();
     }
 }
 
@@ -3688,12 +3763,20 @@ fn focus_ring(ui: &Ui) {
 /// [`focus_ring`] in `colour`: a primary button's is [`TEXT`], as violet
 /// on violet would vanish.
 fn focus_ring_ink(ui: &Ui, colour: [f32; 4]) {
+    focus_ring_at_radius(ui, colour, control_r(default_focus_r()));
+}
+
+fn default_focus_r() -> f32 {
+    if current_density() == Density::Form { FORM_R } else { CONTROL_R }
+}
+
+fn focus_ring_at_radius(ui: &Ui, colour: [f32; 4], radius: f32) {
     let [x0, y0] = ui.item_rect_min();
     let [x1, y1] = ui.item_rect_max();
     let inset = FOCUS_RING_W * 0.5;
     paint()
         .add_rect([x0 + inset, y0 + inset], [x1 - inset, y1 - inset], ink(colour))
-        .rounding(if current_density() == Density::Form { FORM_R } else { CONTROL_R })
+        .rounding(radius)
         .thickness(FOCUS_RING_W)
         .build();
 }
@@ -3739,6 +3822,12 @@ pub(crate) fn enter_ring(ui: &Ui) {
 pub(crate) fn nav_ring(ui: &Ui) {
     if keyboard_focus(ui) {
         focus_ring(ui);
+    }
+}
+
+pub(crate) fn card_nav_ring(ui: &Ui) {
+    if keyboard_focus(ui) {
+        focus_ring_at_radius(ui, ACCENT, container_r(default_focus_r()));
     }
 }
 
@@ -3833,7 +3922,7 @@ pub(crate) fn search_with_flags(
     if had_text && !cleared {
         let gw = ui.calc_text_size(icon::CLOSE)[0];
         if clear_hot {
-            dl.add_rect(clear_at, [clear_at[0] + 16.0, clear_at[1] + 16.0], ink(HOVER)).rounding(CONTROL_R).filled(true).build();
+            dl.add_rect(clear_at, [clear_at[0] + 16.0, clear_at[1] + 16.0], ink(HOVER)).rounding(control_r(CONTROL_R)).filled(true).build();
         }
         dl.add_text(
             [clear_at[0] + ((16.0 - gw) * 0.5).round(), text_top(ui, clear_at[1], 16.0)],
@@ -4340,7 +4429,7 @@ pub fn number_row_f32(ui: &Ui, id: &str, v: &mut [f32], width: f32, speed: f32, 
             let y1 = ui.item_rect_max()[1];
             paint()
                 .add_rect([x0 + 1.0, y0 + 4.0], [x0 + 3.0, y1 - 4.0], ink(AXES[i.min(3)]))
-                .rounding(1.0)
+                .rounding(pill_r(1.0, 2.0))
                 .filled(true)
                 .build();
         }
@@ -4457,7 +4546,7 @@ pub(crate) fn tree_node_with_glyph<'ui>(
     let hovered = ui.is_item_hovered() || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x0, y1], [x1, y1 + gap]));
     let (h, p) = motion::item_states(hovered, ui.is_item_active());
     if let (Some(fill), _) = eased_face(Face::Bare, flags.contains(TreeNodeFlags::SELECTED), h, p) {
-        dl.add_rect([x0, y0], [x1, y1], ink(fill)).filled(true).build();
+        dl.add_rect([x0, y0], [x1, y1], ink(fill)).rounding(row_r()).filled(true).build();
     }
     if flags.contains(TreeNodeFlags::SELECTED) {
         dl.add_rect([x, y0], [x + 2.0, y1], ink(ACCENT)).filled(true).build();
@@ -4512,7 +4601,7 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     let dl = paint();
     let (h, p) = motion::item_states(hovered, held);
     if let (Some(fill), _) = eased_face(Face::Bare, row.selected, h, p) {
-        dl.add_rect([x, y], [x + w, y + row_h()], ink(fill)).filled(true).build();
+        dl.add_rect([x, y], [x + w, y + row_h()], ink(fill)).rounding(row_r()).filled(true).build();
     }
     if row.selected {
         dl.add_rect([x, y], [x + 2.0, y + row_h()], ink(ACCENT)).filled(true).build();
@@ -4625,7 +4714,7 @@ fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> 
         let (h, p) = motion::item_states(ui.is_item_hovered(), ui.is_item_active());
         if let (Some(fill), _) = eased_face(Face::Bare, false, h, p) {
             let (left, edge) = (ui.item_rect_min()[0], ui.item_rect_max()[0]);
-            dl.add_rect([left, y0], [edge, y1], ink(fill)).rounding(CONTROL_R).filled(true).build();
+            dl.add_rect([left, y0], [edge, y1], ink(fill)).rounding(control_r(CONTROL_R)).filled(true).build();
         }
         chevron_on(&dl, [x + 8.0, (y0 + y1) * 0.5], if open { Chevron::Down } else { Chevron::Right }, 6.0, DIM);
         dl.add_text([x + 20.0, ty], ink(TEXT), &text);
@@ -4832,7 +4921,7 @@ fn kv_row(ui: &Ui, id: Option<&str>, label: &str, value: &str) -> bool {
     };
     let dl = paint();
     if hovered {
-        dl.add_rect([x - 4.0, y], [x + w, y + h], ink(HOVER)).rounding(CONTROL_R).filled(true).build();
+        dl.add_rect([x - 4.0, y], [x + w, y + h], ink(HOVER)).rounding(control_r(CONTROL_R)).filled(true).build();
     }
     let top = y + 2.5;
     dl.add_text([x, top], ink(DIM), fit(ui, label, col - 8.0));
@@ -4860,9 +4949,9 @@ pub fn key_hint(ui: &Ui, key: &str, what: &str) {
     ui.dummy([kw + 4.0 + ww, control_h()]);
     let top = y + (control_h() - BADGE_H) * 0.5;
     let dl = paint();
-    dl.add_rect([x, top], [x + kw, top + BADGE_H], ink(RAISED)).rounding(CONTROL_R).filled(true).build();
+    dl.add_rect([x, top], [x + kw, top + BADGE_H], ink(RAISED)).rounding(control_r(CONTROL_R)).filled(true).build();
     dl.add_rect([x + 0.5, top + 0.5], [x + kw - 0.5, top + BADGE_H - 0.5], ink(CONTROL_BORDER))
-        .rounding(CONTROL_R)
+        .rounding(control_r(CONTROL_R))
         .build();
     caption_text(ui, &dl, [x + 5.0, top + (BADGE_H - CAPTION_SIZE) * 0.5], ink(TEXT), key);
     dl.add_text([x + kw + 4.0, text_top(ui, y, control_h())], ink(FAINT), what);
@@ -4953,7 +5042,7 @@ pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) 
     let dl = paint();
     paint_face(&dl, [x, y], [x + width, y + h], Face::Bare, Press { selected: row.current, hovered, held });
     if row.current {
-        dl.add_rect([x, y + 8.0], [x + 2.0, y + h - 8.0], ink(ACCENT)).rounding(1.0).filled(true).build();
+        dl.add_rect([x, y + 8.0], [x + 2.0, y + h - 8.0], ink(ACCENT)).rounding(pill_r(1.0, 2.0)).filled(true).build();
     }
     {
         let _icon = icon_size(ui, MENU_ICON_SIZE);
@@ -5059,7 +5148,7 @@ pub(crate) const MAP_CARD_GAP: f32 = 8.0;
 /// `glyph` in its middle, faint while `pending` (the picture is on its
 /// way), in its own colour when the glyph is all there is.
 pub(crate) fn preview_skeleton(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], glyph: (&str, [f32; 4]), pending: bool) {
-    dl.add_rect(a, b, ink(INPUT)).rounding(CONTROL_R).filled(true).build();
+    dl.add_rect(a, b, ink(INPUT)).rounding(container_r(CONTROL_R)).filled(true).build();
     let _icon = icon_size(ui, 28.0);
     let size = ui.calc_text_size(glyph.0);
     let at = [((a[0] + b[0] - size[0]) * 0.5).round(), ((a[1] + b[1] - size[1]) * 0.5).round()];
@@ -5141,28 +5230,34 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     let (clicked, hovered, held) = press_box(ui, label, [w, h]);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
-    paint_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected: card.current, hovered, held });
+    paint_card_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected: card.current, hovered, held });
     let (a, b) = ([x + 4.0, y + 4.0], [x + w - 4.0, y + MAP_CARD_THUMB_H]);
     // A thumbnail that arrives while the card is on screen fades in over
     // its glyph, in the same rectangle.
     let alpha = preview_alpha(ui, motion::salted(ui.item_id().raw(), 4), card.picture.is_some());
     if card.picture.is_none() || alpha < 1.0 {
         match card.poster {
-            Some(p) => welcome::poster(ui, &dl, a, b, p, card.glyph.0, 0.0),
+            Some(p) => welcome::poster(ui, &dl, a, b, p, card.glyph.0, container_r(0.0)),
             None => preview_skeleton(ui, &dl, a, b, card.glyph, false),
         }
     }
     if let Some((texture, uv0, uv1)) = card.picture {
-        ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, ink(faded(IMAGE, alpha)));
+        let tint = ink(faded(IMAGE, alpha));
+        let radius = container_r(0.0);
+        if radius > 0.0 {
+            ui.get_window_draw_list().add_image_rounded(texture, a, b, uv0, uv1, tint, radius, dear_imgui_rs::DrawFlags::ROUND_ALL);
+        } else {
+            ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, tint);
+        }
     }
     let border = if card.current { ACCENT } else if hovered { CONTROL_BORDER_HOVER } else { CONTROL_BORDER };
-    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(CONTROL_R).build();
+    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(container_r(CONTROL_R)).build();
     let left = x + 8.0;
     let room = w - 16.0;
     let top = y + MAP_CARD_THUMB_H + 6.0;
     dl.add_text([left, top], ink(TEXT), fit(ui, card.title, room));
     caption_text(ui, &dl, [left, top + ui.text_line_height() + 1.0], ink(DIM), &fit_caption(ui, card.line, room));
-    nav_ring(ui);
+    card_nav_ring(ui);
     clicked
 }
 
@@ -5189,7 +5284,7 @@ pub(crate) fn menu_tile(ui: &Ui, label: &str, glyph: (&str, [f32; 4]), title: &s
     let dl = paint();
     paint_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected: current, hovered, held });
     let border = if current { ACCENT } else if hovered { CONTROL_BORDER_HOVER } else { CONTROL_BORDER };
-    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(CONTROL_R).build();
+    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(control_r(CONTROL_R)).build();
     {
         let _icon = icon_size(ui, 24.0);
         let size = ui.calc_text_size(glyph.0);
@@ -5324,6 +5419,7 @@ pub(crate) fn cell_right_coloured(ui: &Ui, text: &str, colour: [f32; 4]) {
 #[must_use]
 pub(crate) struct DialogSurface<'ui> {
     _controls: dear_imgui_rs::ColorStackToken<'ui>,
+    _tips: Option<dear_imgui_rs::StyleStackToken<'ui>>,
     _density: DensityGuard,
     _body: dear_imgui_rs::FontStackToken<'ui>,
     _modal: dear_imgui_rs::ModalPopupToken<'ui>,
@@ -5349,7 +5445,7 @@ pub(crate) fn dialog_surface<'ui>(
     let _bar = ui.push_style_color(StyleColor::TitleBg, FRONT_PANE);
     let _active = ui.push_style_color(StyleColor::TitleBgActive, FRONT_PANE);
     let _edge = ui.push_style_color(StyleColor::Border, RULE_STRONG);
-    let _radius = ui.push_style_var(StyleVar::WindowRounding(POPUP_R));
+    let _radius = ui.push_style_var(StyleVar::WindowRounding(container_r(POPUP_R)));
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(1.0));
     let (padding, height) = (WINDOW_PADDING, PANE_HEAD_H);
     let _inset = ui.push_style_var(StyleVar::WindowPadding(padding));
@@ -5369,6 +5465,7 @@ pub(crate) fn dialog_surface<'ui>(
     Some(DialogSurface {
         _body: ui.push_font(regular),
         _density: density(ui, Density::Comfortable),
+        _tips: tip_rounding(ui),
         _controls: ui.push_style_color(StyleColor::Border, CONTROL_BORDER),
         _modal,
         _frame: [_header, _inset, _border, _radius],
@@ -5378,7 +5475,7 @@ pub(crate) fn dialog_surface<'ui>(
 }
 
 /// The popup look pushed while it lives: the overlay fill, the overlay
-/// border ([`CONTROL_BORDER_HOVER`]), rounding `POPUP_R` and the popup padding. Push it around a popup's
+/// border ([`CONTROL_BORDER_HOVER`]), container radius and popup padding. Push it around a popup's
 /// or a tooltip's Begin (the border colour is the controls' too, so not
 /// around their rows).
 pub fn popup_style(ui: &Ui) -> impl Drop + '_ {
@@ -5387,7 +5484,7 @@ pub fn popup_style(ui: &Ui) -> impl Drop + '_ {
     push_padding(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, POPUP_PADDING);
     // SAFETY: on the UI thread's context; popped by `PopupStyle`'s drop.
     unsafe {
-        dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_PopupRounding, POPUP_R);
+        dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_PopupRounding, container_r(POPUP_R));
     }
     PopupStyle(ui)
 }
@@ -5441,12 +5538,12 @@ pub fn active_field_ring() {
         let clip = if layer == 0 { (*w).InnerClipRect } else { (*w).OuterRectClipped };
         let dl = Paint((*w).DrawList);
         sys::ImDrawList_PushClipRect(dl.0, clip.Min, clip.Max, false);
-        dl.add_rect(a, b, ACCENT).rounding(CONTROL_R).thickness(FOCUS_RING_W).build();
+        dl.add_rect(a, b, ACCENT).rounding(control_r(CONTROL_R)).thickness(FOCUS_RING_W).build();
         sys::ImDrawList_PopClipRect(dl.0);
     }
 }
 
-/// Finish each popup, dialog and tooltip with its own square bevel.
+/// Finish each popup, dialog and tooltip with its own bevel.
 /// Draw after the last window ends so each edge stays above its contents.
 pub fn float_edges() {
     use dear_imgui_rs::sys;
@@ -5476,7 +5573,8 @@ pub fn float_edges() {
             let (a, b) = ([p.x, p.y], [p.x + s.x, p.y + s.y]);
             let dl = Paint((*w).DrawList);
             sys::ImDrawList_PushClipRectFullScreen(dl.0);
-            panel_edge(&dl, a, b);
+            let radius = if shape() == Shape::Default { 0.0 } else { (*w).WindowRounding };
+            panel_edge(&dl, a, b, radius);
             sys::ImDrawList_PopClipRect(dl.0);
         }
     }
@@ -6604,7 +6702,7 @@ pub fn slider_f32(ui: &Ui, label: &str, v: &mut f32, lo: f32, hi: f32, decimals:
     let number_w = ui.calc_text_size(&number)[0];
     {
         let dl = paint();
-        dl.add_rect([x, y0], [x + well_w, y0 + h], ink(INPUT)).rounding(CONTROL_R).filled(true).build();
+        dl.add_rect([x, y0], [x + well_w, y0 + h], ink(INPUT)).rounding(control_r(CONTROL_R)).filled(true).build();
         dl.add_text([x + well_w - 6.0 - number_w, text_top(ui, y0, h)], ink(TEXT), number);
     }
     ui.dummy([well_w, h]);
@@ -6681,7 +6779,7 @@ pub(crate) fn axis_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar
     dl.add_text([(x + (right - x - w) * 0.5).round(), text_top(ui, y, bottom - y)], ink(TEXT), number);
     if !mixed {
         let end = x + 1.0 + (right - x - 2.0) * bar_fraction(*v, bar.lo, bar.hi);
-        dl.add_rect([x + 1.0, bottom - 3.0], [end, bottom - 1.0], ink(fill)).filled(true).build();
+        dl.add_rect([x + 1.0, bottom - 3.0], [end, bottom - 1.0], ink(fill)).rounding(pill_r(0.0, 2.0)).filled(true).build();
     }
     if hovered {
         ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
@@ -6713,7 +6811,7 @@ pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar
     let right = x0 + 1.0 + (track_x1 - x0 - 1.0) * frac;
     if right > x0 + 1.5 {
         let _clip = dl.clip([x0, y0], [right, y1]);
-        dl.add_rect([x0 + 1.0, y0 + 1.0], [x1 - 1.0, y1 - 1.0], ink(fill)).rounding(CONTROL_R - 1.0).filled(true).build();
+        dl.add_rect([x0 + 1.0, y0 + 1.0], [x1 - 1.0, y1 - 1.0], ink(fill)).rounding((control_r(CONTROL_R) - 1.0).max(0.0)).filled(true).build();
     }
     if track_x1 < x1 - 1.0 {
         dl.add_line([track_x1 + 0.5, y0 + 3.0], [track_x1 + 0.5, y1 - 3.0], ink(RULE)).build();
