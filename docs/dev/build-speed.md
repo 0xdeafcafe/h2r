@@ -367,7 +367,7 @@ the builder's dependency cache. Only the builder saves it.
 
 The `studio-build-timings` artifact holds Cargo's HTML report for the
 test build for seven days. To collect the same timings locally, use
-`H2_BUILD_SHA=unknown H2_BUILD_BRANCH=unknown SOURCE_DATE_EPOCH=0 cargo nextest archive --locked --timings --profile xtask -p studio -p studio-director -p studio-proto --archive-file target/studio.tar.zst`
+`H2_BUILD_SHA=unknown H2_BUILD_BRANCH=unknown H2_BUILD_UNIX=0 cargo nextest archive --locked --timings --profile xtask -p studio -p studio-director -p studio-proto --archive-file target/studio.tar.zst`
 and open `target/cargo-timings/cargo-timing.html`.
 
 Four runners download the archive and its nextest binary.

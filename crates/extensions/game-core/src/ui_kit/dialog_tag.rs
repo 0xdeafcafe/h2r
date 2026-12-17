@@ -665,10 +665,13 @@ pub async fn screen_tag(cx: &Cx, id: u32) -> Result<Option<u32>, EntryError> {
     Ok(cx.read(|m| tag_of(m, handle))?)
 }
 
-/// Prepare the class's tag before construction. A retail error dialog
-/// receives its text in buffers and may have no string list. A kit screen
-/// uses TEXT_SET for its title, footer and rows: the lookup at 0x1a0180
-/// exits on a null string-list datum before it consults our locale source.
+/// Prepare the class's tag before construction. The copy is rebuilt on every
+/// open: its bitmap tag references belong to the current interface and can go
+/// stale while the base's address and string list stay unchanged. A retail
+/// error dialog receives its text in buffers and may have no string list. A
+/// kit screen uses TEXT_SET for its title, footer and rows: the lookup at
+/// 0x1a0180 exits on a null string-list datum before it consults our locale
+/// source.
 pub async fn prepare(
     cx: &Cx,
     d: &Registered,
@@ -693,9 +696,6 @@ pub async fn prepare(
             eprintln!("{name}: neither dialog nor host screen has a localized string list");
             return m.set_u32(d.page + TAG_SOURCE, 0);
         };
-        if m.u32(d.page + TAG_SOURCE)? == base && strings_of(m, d.page)? == Some(strings) {
-            return Ok(());
-        }
         match write_base_tag(
             m,
             base,
@@ -1341,6 +1341,69 @@ mod tests {
             }
             assert_eq!(run.guest.u32(RETAIL + SCREEN_STRINGS + 4), Ok(dialog_strings));
         }
+    }
+
+    /// Returning from a match can reload `mainmenu` at the same tag address
+    /// with new datum handles. Reopening a dialog must copy those handles,
+    /// not keep the previous interface's bitmap references.
+    #[test]
+    fn reopening_refreshes_copied_handles_at_the_same_base_address() {
+        use guest_layout::entry::{EntryFuture, Regs, Ret, testing};
+
+        const ENTRIES: u32 = 0x0030_0000;
+        const DIALOG_TAG: u32 = 0xaaaa_0001;
+        const BITMAPS: u32 = 0x0010_0800;
+        const BITMAP_HANDLE: u32 = 0x1c;
+        let d = Registered {
+            name: "test picker",
+            vtable: 0,
+            page: AT,
+            loader: 0,
+            base: DialogBase::Large,
+            list: base_layout(DialogBase::Large, 4),
+        };
+        let mut g = retail_with_bitmaps(3);
+        g.map(points::TAG_ENTRIES.base, 4)
+            .map(ENTRIES, 0x30)
+            .map(0x0050_0000, 0x1000)
+            .put_u32(points::TAG_ENTRIES.base, ENTRIES)
+            .put_u32(ENTRIES + 0x18, RETAIL)
+            .put_u32(RETAIL + SCREEN_STRINGS + 4, 0xabcd_0003);
+        let f = move |cx| -> EntryFuture {
+            Box::pin(async move {
+                prepare(
+                    &cx,
+                    &d,
+                    list_class::CONTROLS_SCREEN_ID,
+                    d.name,
+                    TransitionStyle::Default,
+                )
+                .await?;
+                Ok(Ret::new(0, 0))
+            })
+        };
+        let regs = Regs { esp: 0x0050_0800, ..Default::default() };
+        let run = testing::run(&f, g, regs, |c, _| {
+            assert_eq!(c.target, points::SCREEN_TAG_BY_ID.base);
+            assert_eq!(c.args[0], DialogBase::Large.screen_id() as u32);
+            Regs { eax: DIALOG_TAG, ..Default::default() }
+        });
+        assert_eq!(run.result, Ok(Ret::new(0, 0)));
+        let pane = run.guest.u32(AT + list_class::SCREEN_PANES + 4).unwrap();
+        let bitmap = run.guest.u32(pane + PANE_BITMAPS + 4).unwrap();
+        assert_eq!(run.guest.u32(bitmap + BITMAP_HANDLE), Ok(0x0101_0101));
+
+        let mut g = run.guest;
+        g.put_u32(BITMAPS + BITMAP_HANDLE, 0xe5b5_0009);
+        let run = testing::run(&f, g, regs, |c, _| {
+            assert_eq!(c.target, points::SCREEN_TAG_BY_ID.base);
+            assert_eq!(c.args[0], DialogBase::Large.screen_id() as u32);
+            Regs { eax: DIALOG_TAG, ..Default::default() }
+        });
+        assert_eq!(run.result, Ok(Ret::new(0, 0)));
+        assert_eq!(run.guest.u32(AT + TAG_SOURCE), Ok(RETAIL));
+        assert_eq!(run.guest.u32(RETAIL + SCREEN_STRINGS + 4), Ok(0xabcd_0003));
+        assert_eq!(run.guest.u32(bitmap + BITMAP_HANDLE), Ok(0xe5b5_0009));
     }
 
     /// A dialog class's screens get its copy once [`prepare`] made it, and
