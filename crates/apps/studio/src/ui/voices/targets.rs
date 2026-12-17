@@ -75,13 +75,13 @@ impl Catalogue {
                     let index = self.hits[i];
                     let path = &self.names[index];
                     let selected = target == Some(path.as_str());
-                    let (folder, leaf) = split(path);
+                    let (leaf, explainer) = row_parts(path);
                     let row = MenuItem::new(
                         (),
                         format!("voice-target-{index}"),
                         if selected { icon::CHECK } else { icon::SOUND },
                         leaf,
-                        folder,
+                        explainer,
                     )
                     .current(selected);
                     if controls::rich_row(ui, &row, ui.content_region_avail()[0]) {
@@ -92,6 +92,11 @@ impl Catalogue {
         );
         picked
     }
+}
+
+fn row_parts(path: &str) -> (&str, &str) {
+    let (folder, leaf) = split(path);
+    (leaf, if folder.is_empty() { "Dialogue sound" } else { folder })
 }
 
 fn split(path: &str) -> (&str, &str) {
@@ -235,6 +240,12 @@ mod tests {
         assert_eq!(catalogue.selected(first), Some(0));
         assert_eq!(catalogue.selected(second), None);
         assert_eq!(catalogue.names[catalogue.hits[0]], first);
+    }
+
+    #[test]
+    fn folderless_targets_keep_an_explainer() {
+        assert_eq!(row_parts("call"), ("call", "Dialogue sound"));
+        assert_eq!(row_parts("sound/dialog/call"), ("call", "sound/dialog"));
     }
 
     #[test]
