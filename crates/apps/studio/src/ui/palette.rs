@@ -1219,7 +1219,7 @@ impl PaletteUi {
                 && let Some(tex) = pictures.picture(gpu, "palette-item", &pic)
             {
                 let fit = (width / pic.width.max(1) as f32).min(2.0);
-                ui.image(tex, [pic.width as f32 * fit, pic.height as f32 * fit]);
+                controls::media_image(ui, tex, [pic.width as f32 * fit, pic.height as f32 * fit]);
             }
             return;
         }
@@ -1239,7 +1239,7 @@ impl PaletteUi {
                     && let Some(tex) = pictures.picture(gpu, "palette-level", &pic)
                 {
                     let fit = (width / pic.width.max(1) as f32).min(1.0);
-                    ui.image(tex, [pic.width as f32 * fit, pic.height as f32 * fit]);
+                    controls::media_image(ui, tex, [pic.width as f32 * fit, pic.height as f32 * fit]);
                 }
                 ui.text_wrapped(description);
             }

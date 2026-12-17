@@ -81,7 +81,7 @@ impl Pictures {
             return;
         };
         if !tiled {
-            ui.image(tex, size);
+            controls::media_image(ui, tex, size);
             return;
         }
         let [x, y] = ui.cursor_screen_pos();

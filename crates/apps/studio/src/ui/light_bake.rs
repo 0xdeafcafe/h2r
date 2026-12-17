@@ -106,7 +106,7 @@ fn bsps(ui: &Ui, app: &mut App, map: &str, pics: &mut MapListUi, gpu: &mut Gpu<'
         match (tex, &thumb) {
             // Fit the atlas in the square, keeping its aspect.
             (Some(tex), Some(p)) => {
-                ui.image(tex, thumb_size(p.width as f32, p.height as f32));
+                controls::media_image(ui, tex, thumb_size(p.width as f32, p.height as f32));
             }
             _ => {
                 let loading = !app.lightmaps_view.thumb_done(&b.bundle);

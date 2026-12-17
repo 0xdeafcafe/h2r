@@ -127,6 +127,13 @@ pub fn list_heading_space(ui: &Ui) {
     ui.dummy([ui.content_region_avail()[0].max(1.0), theme::row_h()]);
 }
 
+/// A picture in the editor. Scope its corners to this item so tiled textures
+/// and the game view keep all their pixels.
+pub(crate) fn media_image(ui: &Ui, texture: dear_imgui_rs::TextureId, size: [f32; 2]) {
+    let _image = ui.push_style_var(StyleVar::ImageRounding(theme::container_r(0.0)));
+    ui.image(texture, size);
+}
+
 /// A [`thumb_row`]'s picture: a texture, or a glyph in its colour on the
 /// well where there is none yet.
 #[derive(Clone, Copy, Debug)]

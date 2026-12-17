@@ -277,7 +277,7 @@ fn detail(
             theme::section(ui, "Picture");
             let made = candidate(ui, app, st, item, gpu);
             if let Some((tex, size)) = made {
-                ui.image(tex, size);
+                super::controls::media_image(ui, tex, size);
             }
             ready = made.is_some();
         }
@@ -438,20 +438,20 @@ fn pictures(
     };
     if item.image.is_none() {
         if let Some((tex, size)) = now {
-            ui.image(tex, size);
+            super::controls::media_image(ui, tex, size);
             ui.text_disabled("In the slot now: the work is this picture.");
         }
         return true;
     }
     let made = candidate(ui, app, st, item, gpu);
     if let Some((tex, size)) = now {
-        ui.image(tex, size);
+        super::controls::media_image(ui, tex, size);
         if made.is_some() {
             ui.same_line();
         }
     }
     if let Some((tex, size)) = made {
-        ui.image(tex, size);
+        super::controls::media_image(ui, tex, size);
         ui.text_disabled(if item.state == State::Accepted {
             "The slot holds the candidate now."
         } else {
@@ -542,7 +542,7 @@ fn screen(
     if let Some((_, pic)) = &st.screen
         && let Some(tex) = st.pictures.picture(gpu, "review/screen", pic)
     {
-        ui.image(tex, sized(pic));
+        super::controls::media_image(ui, tex, sized(pic));
     }
     ui.text_disabled(format!(
         "As ui.render draws it; {findings} finding{} from its checks.",

@@ -543,7 +543,7 @@ fn preview(
             let texture = p.surface.color();
             let w = ui.content_region_avail()[0].clamp(64.0, texture.width() as f32);
             let h = w * texture.height() as f32 / texture.width() as f32;
-            ui.image(p.id.texture_id(), [w, h]);
+            controls::media_image(ui, p.id.texture_id(), [w, h]);
             let n = p.passes.drawn;
             ui.text_disabled(format!(
                 "{n} {} drawn, the game's own material path with no game",
@@ -704,7 +704,7 @@ fn bitmap_row(
     let _id = ui.push_id(&id);
     if bitmap != TagId::NULL {
         match thumb(app, gpu, pictures, st, bitmap, true) {
-            Some(tex) => ui.image(tex, [THUMB, THUMB]),
+            Some(tex) => controls::media_image(ui, tex, [THUMB, THUMB]),
             None => ui.dummy([THUMB, THUMB]),
         }
         ui.same_line();
@@ -870,7 +870,7 @@ fn bitmap_picker(
                     decoded += 1;
                 }
                 match thumb(app, gpu, pictures, st, t.id, decode) {
-                    Some(tex) => ui.image(tex, [THUMB, THUMB]),
+                    Some(tex) => controls::media_image(ui, tex, [THUMB, THUMB]),
                     None => ui.dummy([THUMB, THUMB]),
                 }
                 ui.same_line();

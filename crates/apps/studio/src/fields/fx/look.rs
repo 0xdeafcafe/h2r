@@ -295,7 +295,7 @@ pub fn draw_sky(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actions
     tag_row(ui, doc, "Dome model", s.model, actions);
     for b in &s.bitmaps {
         if let Some(tex) = thumb(app, cx.gpu, cx.pictures, cx.fx, *b) {
-            ui.image(tex, [THUMB, THUMB]);
+            controls::media_image(ui, tex, [THUMB, THUMB]);
             ui.same_line();
         }
         tag_row(ui, doc, "Layer bitmap", *b, actions);
@@ -328,7 +328,7 @@ fn dome(ui: &Ui, app: &App, tag: TagId, s: &fx::Sky, cx: &mut ViewCx<'_, '_>) {
     match st.dome.as_ref().map(|(_, d)| d) {
         Some(Ok(d)) => {
             let w = ui.content_region_avail()[0].min(d.size[0] as f32);
-            ui.image(d.id.texture_id(), [w, w * d.size[1] as f32 / d.size[0] as f32]);
+            controls::media_image(ui, d.id.texture_id(), [w, w * d.size[1] as f32 / d.size[0] as f32]);
         }
         Some(Err(why)) => ui.text_disabled(format!("No dome picture: {why}")),
         None => {}
@@ -566,7 +566,7 @@ pub fn draw_light(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actio
     number_row(ui, doc, tag, "+0xb0", "Duration (s, 0 for always)", l.duration, cx.panel, actions);
     drop(_off);
     if let Some(tex) = thumb(app, cx.gpu, cx.pictures, cx.fx, l.bitmap) {
-        ui.image(tex, [THUMB, THUMB]);
+        controls::media_image(ui, tex, [THUMB, THUMB]);
         ui.same_line();
     }
     tag_row(ui, doc, "Gel bitmap", l.bitmap, actions);

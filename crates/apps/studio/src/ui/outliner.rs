@@ -196,8 +196,7 @@ impl super::Studio {
             _ => None,
         };
         if let (Some(size), Some(tex)) = (thumb, tex) {
-            let _image = ui.push_style_var(StyleVar::ImageRounding(theme::container_r(0.0)));
-            ui.image(tex, size);
+            controls::media_image(ui, tex, size);
             ui.set_item_tooltip(&name);
             ui.same_line_with_spacing(0.0, gap);
         }
@@ -264,8 +263,7 @@ impl super::Studio {
         if let Some(pic) = picture.filter(|_| !had_thumb)
             && let Some(tex) = self.map_list.picture(gpu, "outliner-level", &pic)
         {
-            let _image = ui.push_style_var(StyleVar::ImageRounding(theme::container_r(0.0)));
-            ui.image(tex, fit_picture(avail, [pic.width, pic.height], PICTURE_H_MAX));
+            controls::media_image(ui, tex, fit_picture(avail, [pic.width, pic.height], PICTURE_H_MAX));
         }
         let room = avail;
         let wrapped = controls::wrap_value(&description, room, |s| ui.calc_text_size(s)[0]);

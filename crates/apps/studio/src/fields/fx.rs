@@ -747,7 +747,7 @@ fn render_picture(
     let dl = ui.get_window_draw_list();
     {
         let _clip = dl.push_clip_rect(c.origin, c.corner(), true);
-        dl.add_image(r.id.texture_id(), c.origin, c.corner(), [0.0, 0.0], [1.0, 1.0], [1.0; 4]);
+        dl.add_image_rounded(r.id.texture_id(), c.origin, c.corner(), [0.0, 0.0], [1.0, 1.0], [1.0; 4], theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL);
         if hover.is_some() {
             drop(_clip);
             if let Some((_, reason)) = refused.first() {
@@ -1225,7 +1225,7 @@ pub fn draw_particle(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, ac
         for x in &p.parameters {
             let _id = ui.push_id(format!("fx-param-{}", x.index).as_str());
             if let Some(tex) = thumb(app, cx.gpu, cx.pictures, cx.fx, x.bitmap) {
-                ui.image(tex, [THUMB, THUMB]);
+                controls::media_image(ui, tex, [THUMB, THUMB]);
                 ui.same_line();
             }
             ui.group(|| {

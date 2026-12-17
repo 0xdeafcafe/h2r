@@ -1614,7 +1614,7 @@ fn data(
                 if let Some(tex) = pictures.picture(gpu, &format!("tag-{:x}", id.0), pic) {
                     let w = ui.content_region_avail()[0].max(64.0);
                     let scale = (w / pic.width.max(1) as f32).min(1.0);
-                    ui.image(tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
+                    super::controls::media_image(ui, tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
                 }
                 ui.text_disabled(format!("image 0: {} x {}", pic.width, pic.height));
             }
