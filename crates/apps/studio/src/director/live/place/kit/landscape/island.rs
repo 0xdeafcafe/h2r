@@ -3,8 +3,9 @@
 //! The eastern cantilever points back over the sheltered landing. The
 //! natural headland opposite it stays taller, with sky between the two.
 
+use super::shorefront::fragment;
 use super::{Ground, Kit, Layout, Patch, Stream, ledge, loft, shore_bed, site, templates};
-use agent_proto::hot::{ISLAND_HALF, ISLAND_U, ISLAND_V};
+use agent_proto::hot::{ISLAND_HALF, ISLAND_U, ISLAND_V, SEA_LEVEL};
 
 const SHELL: &str = "starter/forerunner_wall";
 const CORE: &str = "starter/forerunner_metal";
@@ -326,6 +327,14 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
     let roles = templates::roles_for("incursion");
     let warm = roles.resolve("role:cliff.rock")?;
     let wet = roles.resolve("role:ground.rock")?;
+    let anchor = |u: f32, v: f32| {
+        let x = centre[0] + u;
+        let y = centre[1] + side * v;
+        ground
+            .sample(x, y)
+            .map(|z| [x, y, z])
+            .ok_or("missing island outcrop footing")
+    };
     // The highest stone stands behind the western tooth. Split beds walk
     // down its near face to a broken reef. A separate low run curls round
     // the eastern sand hook, leaving both flat equipment sites untouched.
@@ -348,21 +357,90 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
         (18., -12. - 4. * cut, 3., 1.7, &warm),
         (17., -14. - 4. * cut, 2.5, 0.8, &wet),
         (14., -19. - 4. * cut, 2., 0.9, &wet),
-        // Cover for a dismount on the exposed side below the west post.
-        // Keep the central turn, both equipment pads and the patrol free.
-        (-7.5, -10.5, 2.2, 0.75, &warm),
     ] {
-        let x = centre[0] + u;
-        let y = centre[1] + side * v;
-        let z = ground
-            .sample(x, y)
-            .ok_or("missing island outcrop footing")?;
-        let bed = if rise >= 3. { ledge } else { shore_bed };
-        hulls.push(bed(&mut rng, &ground, [x, y, z], span, rise, mat)?);
+        // The large upper joints break down into rounded, lower toes.
+        let bed = if rise >= 3. {
+            ledge
+        } else if rise > 2.1 {
+            shore_bed
+        } else {
+            fragment
+        };
+        hulls.push(bed(&mut rng, &ground, anchor(u, v)?, span, rise, mat)?);
     }
+    // Two staggered shoulders for a dismount. A player can step inwards
+    // around either bed to challenge the patrol along the open drive.
+    let cover =
+        |rng: &mut Stream, u, v, rise| shore_bed(rng, &ground, anchor(u, v)?, 2.2, rise, &warm);
+    hulls.push(cover(&mut rng, -7.5, -10.5, 1.)?);
     kit.items.push(site::Instance {
         id: format!("{}.island_reef:0", kit.prefix),
         hulls,
+    });
+    let mut wash = vec![cover(&mut rng, 6.75, -13.5, 1.15)?];
+    for (u, v, span, rise) in [
+        (-9.3, -11.2, 1.25, 0.67),
+        (-6.1, -11.6, 0.84, 0.37),
+        (8.65, -12.7, 1.52, 0.78),
+        (9.5, -13.8, 0.83, 0.32),
+    ] {
+        wash.push(fragment(
+            &mut rng,
+            &ground,
+            anchor(u, v)?,
+            span,
+            rise,
+            &warm,
+        )?);
+    }
+
+    // Find each group's waterline on the quantized island. In particular
+    // the eastern sand hook can advance by ten units between designs.
+    let mut tide = |u, pieces: &[[f32; 4]]| -> Result<(), String> {
+        let mut v = -ISLAND_HALF;
+        while v < -5. && anchor(u, v)?[2] <= SEA_LEVEL {
+            v += 0.5;
+        }
+        for &[du, dv, span, rise] in pieces {
+            let y = (v + dv).max(span + 0.1 - ISLAND_HALF);
+            let at = anchor(u + du, y)?;
+            let mat = if at[2] > SEA_LEVEL + 0.15 {
+                &warm
+            } else {
+                &wet
+            };
+            wash.push(fragment(&mut rng, &ground, at, span, rise, mat)?);
+        }
+        Ok(())
+    };
+    tide(
+        -24.,
+        &[
+            [-1.4, 0.6, 2.55, 1.08],
+            [0.5, -0.84, 1.53, 0.61],
+            [2.4, -1.1, 0.83, 0.39],
+        ],
+    )?;
+    tide(-15., &[[-0.8, 0.85, 2.24, 0.98], [1.1, -0.35, 1.12, 0.48]])?;
+    tide(
+        -9.5,
+        &[
+            [-0.7, 1., 2.08, 0.89],
+            [0.6, -0.55, 1.16, 0.47],
+            [2., 0.16, 0.62, 0.25],
+        ],
+    )?;
+    tide(
+        12.5,
+        &[
+            [0., 0.64, 2.35, 1.06],
+            [-1.65, -0.35, 1.42, 0.62],
+            [-2.4, -1.5, 0.86, 0.32],
+        ],
+    )?;
+    kit.items.push(site::Instance {
+        id: format!("{}.island_reef:1", kit.prefix),
+        hulls: wash,
     });
     kit.items.push(site::Instance {
         id: format!("{}.island_lookout:0", kit.prefix),
@@ -381,13 +459,41 @@ mod tests {
     use crate::director::live::place::{Design, Environment, Kind, Side};
 
     #[test]
+    fn four_dressed_islands_fit_the_published_region() {
+        use crate::director::live::{creative::Counts, place};
+        let opening = place::canyon().unwrap();
+        let mut counts = Counts::default().including(&opening).unwrap();
+        // Keep every gate in the accounting and choose a full roof and
+        // a high relief shore on both banks before the terminal slot.
+        for index in 1..=place::MAX_INDEX {
+            let design = Design {
+                kind: Kind::Shore,
+                environment: Some(Environment::Island),
+                side: if index % 2 == 0 {
+                    Side::South
+                } else {
+                    Side::North
+                },
+                shape: Some([255; 8]),
+                ..Design::default()
+            };
+            let destination = place::build(index, &design).unwrap();
+            counts = counts.including(&destination).unwrap();
+            assert!(
+                destination
+                    .instances
+                    .iter()
+                    .all(|i| i.hulls.len() <= site::MAX_HULLS)
+            );
+        }
+    }
+
+    #[test]
     fn both_island_landings_clear_the_reef_and_lookout() {
-        for (side, byte) in [
-            (Side::North, 255),
-            (Side::South, 0),
-            (Side::North, 128),
-            (Side::South, 128),
-        ] {
+        for (side, byte) in [Side::North, Side::South]
+            .into_iter()
+            .flat_map(|side| [0, 128, 255].map(|byte| (side, byte)))
+        {
             let layout = Layout::destination(
                 4,
                 Design {
@@ -404,7 +510,7 @@ mod tests {
                 items: Vec::new(),
             };
             dress(&layout, &mut kit, &layout.ground().unwrap()).unwrap();
-            assert_eq!(kit.items.len(), 3);
+            assert_eq!(kit.items.len(), 4);
             assert!(kit.items.iter().all(|i| i.hulls.len() <= site::MAX_HULLS));
             let cx = layout.x + ISLAND_U;
             let point = |u: f32, v: f32| [cx + u, layout.side() * (ISLAND_V + v), 2.5];
@@ -441,9 +547,8 @@ mod tests {
             }
             // Project the whole reef, including buried toes. A crest
             // clear of the concrete can still bury the foot of the wall.
-            let reef = &kit.items[0].hulls;
-            let building = &kit.items[1..];
-            for rock in reef {
+            let (reef, building) = kit.items.split_at(2);
+            for rock in reef.iter().flat_map(|i| &i.hulls) {
                 let separated = (0..2).any(|axis| {
                     let extent = |h: &site::Hull| {
                         h.faces
@@ -465,7 +570,48 @@ mod tests {
                     rock.faces[0].ring
                 );
             }
+            check_landing(&layout, reef, posts);
             check_gallery(&layout, &kit);
+        }
+    }
+
+    fn check_landing(layout: &Layout, reef: &[site::Instance], posts: [[f32; 3]; 4]) {
+        use pathfind::incursion::{blocks_walk, obscures_posts};
+        let cx = layout.x + ISLAND_U;
+        let rocks = || reef.iter().flat_map(|i| &i.hulls);
+        let mut tidal = [0; 2];
+        for rock in rocks() {
+            let toe = &rock.faces[0].ring;
+            for &[x, y, z] in toe {
+                assert!(z < layout.ground_height(x - layout.x, y));
+            }
+            if toe.iter().all(|p| p[2] < SEA_LEVEL)
+                && rock.faces[1].ring.iter().any(|p| p[2] > SEA_LEVEL)
+            {
+                tidal[usize::from(toe[0][0] > cx)] += 1;
+            }
+            // Keep the entire drive and both native sectors clear, even
+            // below grade where the collision footprint is widest.
+            for &[x, y, _] in rock.faces.iter().flat_map(|f| &f.ring) {
+                let v = layout.side() * y - ISLAND_V;
+                assert!((x - cx).abs() > 4.);
+                assert!((x - cx).abs() > 5.5 || !(-5.5..=-1.).contains(&v));
+            }
+        }
+        assert!(tidal.iter().all(|&n| n >= 1), "dry flank {tidal:?}");
+
+        // A dismount behind each shoulder can break contact, then step
+        // out towards the drive and sight the corresponding sentry.
+        for (guard, u, v) in [(posts[0], -8.75, -13.5), (posts[1], 7.5, -16.5)] {
+            let foot = |x: f32| {
+                let y = layout.side() * (ISLAND_V + v);
+                [cx + x, y, layout.ground_height(ISLAND_U + x, y)]
+            };
+            let cover = foot(u);
+            let peek = foot(u.signum() * 3.);
+            assert!(rocks().any(|h| obscures_posts(&h.planes, [guard, cover])));
+            assert!(rocks().all(|h| !blocks_walk(&h.planes, cover, peek)));
+            assert!(rocks().all(|h| !obscures_posts(&h.planes, [guard, peek])));
         }
     }
 

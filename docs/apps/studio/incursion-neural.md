@@ -285,7 +285,8 @@ The road returns to the centre before the next passage. At nonterminal exits,
 
 For Shore the sixth shape logit selects the seafront when negative and the island otherwise. The [coast generator](../../../crates/apps/studio/src/director/live/place/ground/coast.rs) banks sand under the pier return. A tapered [retaining wall](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment.rs) supports its outer edge. [Shingle and rocks](../../../crates/apps/studio/src/director/live/place/kit/landscape/shorefront.rs) follow the waterline as it curves inland beside the wheel tracks.
 
-About 800 metres offshore, dry sand continues over the lip of the [island](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs) landing. A switchback climbs from the grassy saddle to a lookout above the beach. The western firing bay overlooks the launch across a low sill, and glass protects the console. The east rocks leave room to walk beside the foundation.
+Sand buries the wall tip and stones sit on the gentle slope beyond it. About 800 metres offshore, rocks follow the measured tide line of the [island](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs).
+Two staggered outcrops shelter dismounts on either side of the drive. A switchback climbs to the lookout, where a low sill faces the launch and glass protects the console.
 
 The [crossing check](../../../crates/apps/studio/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. The shelf curves around the island, where `checks.lookout_walk` verifies the climb from the dismount to both lookout positions and back.
 
@@ -307,10 +308,10 @@ yards and cranes belong to unshaped fixtures. The opening lookout keeps
 its radio when the Director chooses the facility or terrace.
 
 The [scenery pass](../../../crates/apps/studio/src/director/live/play/scenery.rs)
-searches both banks for dry ground off the routes. Groups of cedar and
-alder can occupy separate ledges, up to ten trees per place.
-It uses the starter's retained scenery and keeps acknowledged objects
-for the return trip.
+seats up to ten native cedars and alders on dry ground off the routes.
+An island can spend two of those slots behind the western ridge if both
+trees clear the rock and the driving line. The Director keeps acknowledged
+trees for the return trip.
 
 The trace records placement, unavailability
 and cleanup. An ambiguous spawn reply stops further planting until the

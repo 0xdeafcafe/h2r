@@ -91,7 +91,11 @@ pub(super) fn surface(
     // The wash recedes by at most 5.6 over 9 units of smoothstep, so the
     // beach still descends all the way to the bed (5.6 * 1.5 / 9 < 1).
     let shoulder = ease(((u - 96.).abs() - 1.5) / 11.);
-    let wash = lane * shoulder * (4.8 + 0.8 * eddy) * window(v, 72., 86., 87., far);
+    // One tongue of water cuts back behind the western bar. Keep
+    // both wheel tracks (94.5..97.5) on the unbroken centre grade.
+    let tongue = 1.5 * window(u, 90., 92., 92., 94.5);
+    let wash =
+        (lane * shoulder * (4.8 + 0.8 * eddy) + tongue).min(5.6) * window(v, 72., 86., 87., far);
     let t = ((v + wash - toe) / (bottom - toe)).clamp(0., 1.);
     let tide = mix(ease(t), t, 0.6 * lane);
     let mut z = mix(BED, SHOAL_Z, tide);
@@ -143,11 +147,29 @@ pub(super) fn surface(
 
     // The low return turns inland at u=108. Without a bank here a
     // standing player can enter under its seaward end and get wedged
-    // where the sand rises. Seat the whole elbow up to the first pile,
-    // then descend at 1:4. Keep the vehicle lane at its original grade.
-    let elbow = window(u, COAST_LAUNCH[1], 106., 110., 112.) * ease((v - 34.) / 12.);
-    let bank = BED - 0.5 - (v - 68.).max(0.) * 0.25;
-    z += elbow * (bank - z).max(0.);
+    // where the sand rises. Seat the whole elbow up to the first pile.
+    // Catch the raked wall in the first half-cell beyond the slab,
+    // then fan the sand out as soon as the metal is safely buried.
+    let cheek = mix(106., 105.69, window(v, 65., 68.5, 68.5, 73.));
+    let elbow = window(u, COAST_LAUNCH[1], cheek, 110., 115.) * ease((v - 34.) / 12.);
+    // Sweep the crest out towards the natural shelf. A parabolic shoulder
+    // meets the 1:4 runout tangentially, with no crease at the slab edge.
+    // The drift starts its turn under the last half-cell of the slab
+    // and sweeps back towards the terrace across the next two units.
+    let turn = window(u, 105.5, 106., 106., 108. + 0.5 * cut);
+    let run = (v - 68. + 0.5 * turn).max(0.);
+    let shoulder = 0.7 + (3.4 + 0.6 * eddy) * window(u, 105.5, 108. + cut, 109., 113.);
+    let curve = run.min(shoulder);
+    let bank = BED - 0.5 - 0.25 * (run - curve + 0.5 * curve * curve / shoulder);
+    // At the stones the 1:4 slope meets almost level wet sand. Round
+    // that intersection with a quadratic tangent to both grades. Limit
+    // the fill to 0.1 above the higher surface, clear of the wall and
+    // the drive. The tide still reaches the unmodified shoal.
+    let fill = bank - z;
+    let width = 0.4;
+    let blend = (1. - fill.abs() / width).max(0.);
+    let toe = 0.25 * width * blend * blend * ease((v - 76.5) / 2.5);
+    z += elbow * (fill.max(0.) + toe);
 
     let cache = window(u, 131., 135., 146., 151.) * window(v, 12., 16., 22., 25.);
     let sand = ease((v - 33. + 0.2 * fracture) / 14.)
@@ -418,6 +440,63 @@ mod tests {
     }
 
     #[test]
+    fn return_drift_buries_the_raked_tip_and_rolls_into_the_beach() {
+        use super::super::Z_UNITS;
+        for kind in [Environment::Island, Environment::Seafront] {
+            for site in sites(kind) {
+                let z = |u, v| (site.ground_height(u, site.side() * v) * Z_UNITS).round() / Z_UNITS;
+                // At a lattice row the actual triangle edge interpolates
+                // the two columns beside the drive. The outer arris of
+                // return_abutment must be buried before it becomes a fin.
+                for v in half_steps(68.5, 73.) {
+                    let h = mix(-0.46, -4.05, (v - 67.8) / (76.5 - 67.8));
+                    let x = -0.435 + 0.09 * h;
+                    let cap = BED + h + 0.8 * x;
+                    let sand = mix(z(105., v), z(105.5, v), 2. * (1. + x));
+                    assert!(sand > cap + 0.1, "{kind:?} at {v}: {sand} vs {cap}");
+                }
+                // Past the blade the first two faces share the fall
+                // towards the lane, without a near-vertical first step.
+                for v in half_steps(73., 79.) {
+                    let low = z(105., v);
+                    let mid = z(105.5, v);
+                    let high = z(106., v);
+                    assert!((low..=high).contains(&mid));
+                    assert!((mid - 0.5 * (low + high)).abs() <= 0.07);
+                    assert!(mid - low < 0.75);
+                }
+                assert!(z(108., 68.) - z(108., 68.5) < 0.02);
+                assert!(z(108., 72.) > z(106., 72.) + 0.20);
+            }
+        }
+    }
+
+    #[test]
+    fn return_bank_eases_onto_wet_sand_at_the_stone_footings() {
+        use super::super::Z_UNITS;
+        for kind in [Environment::Island, Environment::Seafront] {
+            for site in sites(kind) {
+                for u in half_steps(106., 110.) {
+                    let z =
+                        |v| (site.ground_height(u, site.side() * v) * Z_UNITS).round() / Z_UNITS;
+                    // Bound the change of grade at every half-unit edge
+                    // between the last stone and the submerged apron.
+                    let mut drop = z(79.) - z(79.5);
+                    for v in half_steps(80., 88.) {
+                        let next = z(v - 0.5) - z(v);
+                        assert!(
+                            (0. ..=0.13).contains(&next) && (next - drop).abs() <= 12. / Z_UNITS,
+                            "{kind:?} at {u},{v}: {drop} to {next}"
+                        );
+                        drop = next;
+                    }
+                    assert_eq!(z(COAST_BOUNDS[3]), SHOAL_Z);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn tide_rounds_both_launch_shoulders_without_a_lip_or_a_shorter_crossing() {
         use super::super::Z_UNITS;
         let [left, right] = COAST_LAUNCH;
@@ -432,6 +511,13 @@ mod tests {
                 // Preserve the measured wet span on the actual half-unit lattice.
                 let center = waterline(96.);
                 assert_eq!(center, 92.5);
+                let tongue = waterline(92.);
+                assert!(tongue < waterline(90.) && tongue + 0.5 <= waterline(100.));
+                for u in half_steps(94.5, 97.5) {
+                    for v in half_steps(72., COAST_BOUNDS[3]) {
+                        assert_eq!(z(u, v), z(96., v), "wheel track at {u},{v}");
+                    }
+                }
                 for edge in [left, right] {
                     assert!(waterline(edge) <= center - 2.);
                 }

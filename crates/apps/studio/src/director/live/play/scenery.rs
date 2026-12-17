@@ -178,6 +178,30 @@ fn bend_clump(place: &Place, seed: usize) -> Vec<[f32; 3]> {
     group
 }
 
+// Studio briefs bfe84520e83a and 6bdfd9ea182e, article guidance only.
+// The narrow shelf behind the western tooth steps down to the far shore.
+// Keep both crowns west of the saddle and behind the firing bay. Leave
+// the crest bare and give both slots back if the shelf runs out.
+fn island_clump(place: &Place, origin: i32, seed: usize) -> Option<[[f32; 3]; 2]> {
+    use agent_proto::hot::{ISLAND_U, ISLAND_V};
+    if place.report["design"]["environment"] != "island" {
+        return None;
+    }
+    let cx = origin + ISLAND_U as i32;
+    let cy = ISLAND_V as i32;
+    let side = place.deck[1].signum() as i32;
+    let pick = |mut sites: [(i32, i32); 3]| {
+        sites.rotate_left(seed % 3);
+        sites
+            .into_iter()
+            .find_map(|(u, v)| seat(place, cx + u, side * (cy + v)).filter(|p| p[2] >= 1.8))
+    };
+    Some([
+        pick([(-5, 17), (-6, 18), (-5, 18)])?,
+        pick([(-9, 23), (-8, 23), (-8, 24)])?,
+    ])
+}
+
 // Work directly on the committed half-unit grid. Exclude both roads,
 // the entire native ramp and stores footprint, and the port throats.
 // Spread small groves along the approach. Try both banks before
@@ -191,6 +215,9 @@ fn clump(place: &Place, seed: usize) -> Vec<[f32; 3]> {
     let mut group = Vec::new();
     let preferred = if place.deck[1] > 0. { -1 } else { 1 };
     let mut trees = bend_clump(place, seed);
+    if let Some(pair) = island_clump(place, origin, seed) {
+        trees.extend(pair);
+    }
     let mut stations = [33, 49, 65, 81, 41, 73, 25, 57, 89];
     let shift = seed % stations.len();
     stations.rotate_left(shift);
@@ -408,6 +435,56 @@ mod tests {
             place.report["design"]["exit"] = json!("pass");
             place.gate.clear();
             assert!(bend_clump(&place, 128).is_empty());
+        }
+    }
+
+    #[test]
+    fn island_pair_seats_behind_the_ridge_and_shares_the_mainland_budget() {
+        use super::super::place::{Design, Environment, Exit, Kind, Side, build};
+        use agent_proto::hot::{ISLAND_U, ISLAND_V};
+        for side in [Side::North, Side::South] {
+            let design = Design {
+                environment: Some(Environment::Island),
+                kind: Kind::Shore,
+                side,
+                shape: Some([128; 8]),
+                exit: Exit::Pass,
+                ..Default::default()
+            };
+            let mut place = build(2, &design).unwrap();
+            let origin = place.waypoints[0][0];
+            let trees = clump(&place, 128);
+            assert_eq!(trees, clump(&place, 128));
+            assert!(trees.len() <= 10 && trees.iter().any(|p| p[1].abs() < 96.));
+            let pair: Vec<_> = trees.iter().copied().filter(|p| p[1].abs() > 96.).collect();
+            assert_eq!(pair.len(), 2);
+            assert!((pair[0][0] - pair[1][0]).hypot(pair[0][1] - pair[1][1]) >= 5.);
+            let patch_at = |x: f32, y: f32| [(x as i32).div_euclid(32), (y as i32).div_euclid(32)];
+            for &[x, y, z] in &pair {
+                // A four-unit canopy stays west of the wheel track and
+                // behind the lookout, the beach posts and both dismounts.
+                assert!(x + 4. < origin + ISLAND_U);
+                assert!(y * place.deck[1].signum() - 4. > ISLAND_V + 12.);
+                let at = patch_at(x, y);
+                let patch = place.patches.iter().find(|p| p.at == at).unwrap();
+                let c = x.rem_euclid(32.) as usize * 2;
+                let r = y.rem_euclid(32.) as usize * 2;
+                assert!(z >= 1.8 && z == patch.z(c, r) - 0.05);
+                let foot = [x, y, patch.z(c, r)];
+                assert!(place.instances.iter().flat_map(|i| &i.hulls).all(|h| {
+                    !pathfind::incursion::intersects(&h.planes, foot, foot, 0., 12., 4.)
+                }));
+            }
+            // Remove just the near row of seats. A valid far seat on
+            // its own must give both slots back to the mainland.
+            let at = patch_at(pair[0][0], pair[0][1]);
+            let patch = place.patches.iter_mut().find(|p| p.at == at).unwrap();
+            for v in 17..=18 {
+                let row = (place.deck[1].signum() * v as f32).rem_euclid(32.) as usize * 2;
+                patch.holes[row * 8..row * 8 + 8].fill(255);
+            }
+            assert!(seat(&place, pair[1][0] as i32, pair[1][1] as i32).is_some());
+            assert!(clump(&place, 128).iter().all(|p| p[1].abs() < 96.));
         }
     }
 

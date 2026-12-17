@@ -7,7 +7,7 @@ use agent_proto::hot::{COAST_BOUNDS, SEA_LEVEL};
 // Break up the long sandstone joints with water-worn fragments. Successive
 // rings contract faster towards an eccentric crown. The common tilt is a
 // shear of every section so the broad sloping faces stay planar and convex.
-fn fragment(
+pub(super) fn fragment(
     rng: &mut Stream,
     ground: &Ground,
     at: [f32; 3],
@@ -125,18 +125,28 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
     // Two remnants at the foot of the bluffs. Between them only a low
     // scatter on the sand hook interrupts the view out from the terrace.
     let hook = 132. + 4. * cut;
+    let mut hulls = vec![
+        tide(66., -3.1, 6., 2.6, &warm)?,
+        tide(70., -0.4, 3.7, 1.15, &wet)?,
+        tide(hook - 1.7, -1.6, 1.1, 0.39, &wet)?,
+        tide(hook, -1., 1.9, 0.58, &warm)?,
+        tide(hook + 0.8, 0.6, 0.68, 0.23, &wet)?,
+        tide(175., 0.9, 1.6, 0.46, &wet)?,
+        tide(185., -0.8, 3.1, 0.93, &wet)?,
+        tide(191., -2., 6.4, 1.8 + relief, &warm)?,
+    ];
+    // Set the scatter on the shallow runout. The steep cut beside the
+    // slab exposes the buried part of even a small rock on its downhill side.
+    for (u, v, span, rise, mat) in [
+        (107.25, 81.6, 1.24, 0.38, &warm),
+        (106.26, 82.1, 0.73, 0.26, &wet),
+        (107.64, 82.5 + 0.35 * cut, 0.48, 0.16, &wet),
+    ] {
+        hulls.push(fragment(&mut rng, ground, anchor(u, v)?, span, rise, mat)?);
+    }
     kit.items.push(site::Instance {
         id: format!("{}.shorefront:1", kit.prefix),
-        hulls: vec![
-            tide(66., -3.1, 6., 2.6, &warm)?,
-            tide(70., -0.4, 3.7, 1.15, &wet)?,
-            tide(hook - 1.7, -1.6, 1.1, 0.39, &wet)?,
-            tide(hook, -1., 1.9, 0.58, &warm)?,
-            tide(hook + 0.8, 0.6, 0.68, 0.23, &wet)?,
-            tide(175., 0.9, 1.6, 0.46, &wet)?,
-            tide(185., -0.8, 3.1, 0.93, &wet)?,
-            tide(191., -2., 6.4, 1.8 + relief, &warm)?,
-        ],
+        hulls,
     });
     Ok(())
 }
@@ -175,7 +185,13 @@ mod tests {
                 .collect();
             assert_eq!(batches.len(), 2);
             assert_eq!(batches[0].hulls.len(), 16);
-            assert_eq!(batches[1].hulls.len(), 8);
+            assert_eq!(batches[1].hulls.len(), 11);
+            for h in &batches[1].hulls[8..] {
+                for &[x, y, z] in h.faces.iter().flat_map(|f| &f.ring) {
+                    assert!(x > layout.x + 105.1 && y * layout.side() > 80.);
+                    assert!(z - layout.ground_height(x - layout.x, y) < 0.75);
+                }
+            }
             let mut tidal = 0;
             for h in batches.iter().flat_map(|batch| &batch.hulls) {
                 let west = h.faces[0].ring[0][0] < layout.x + 88.;
