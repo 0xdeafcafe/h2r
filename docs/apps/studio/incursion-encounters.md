@@ -130,7 +130,7 @@ slots and earn no additional Merit.
 |---|---|---|
 | Phantom | A defender falls during contact or the relic is taken | A verified hover over the exposed ramp releases up to two troops at clear posts from any checked formation |
 | Banshee | A pressure encounter with a narrow approach selected by the Director | One overhead crossing |
-| Pelican | Clean win or a healthy burst of nearby losses during the previous encounter | On contact at the next site, a falling supply capsule yields a battle rifle after it settles |
+| Pelican | Clean win or a healthy burst of nearby losses during the previous encounter | On contact at the next site, a capsule drops beyond the entrance roof on the inside shoulder of the ramp. It yields a battle rifle after it settles |
 
 The Phantom waits one second for a strong player, three for a mixed
 fight or seven during relief. Its pair is respectively two Elites, a

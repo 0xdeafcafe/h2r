@@ -43,6 +43,13 @@ fn drop_axis(intent: Intent) -> f32 {
     intent.deck[0] - 28.
 }
 
+// The first six units of the approach can be under the ridge portal.
+// The shoulder inside the bend is flat, beyond the roof and two units
+// clear of the five-unit ramp. Keep the starter pickups on the axis.
+fn supply_pad([x, y, z]: Point) -> Point {
+    [x + 12., y - 4.5 * y.signum(), z]
+}
+
 fn landing(intent: Intent) -> impl Iterator<Item = (usize, Point)> {
     // The walk binding validates all layouts. A full garrison can occupy
     // every post in its own layout even when another landing is clear.
@@ -331,8 +338,7 @@ impl Response {
             self.submit(job, calls, None);
         }
         let [x, y, z] = job.intent.deck;
-        let [sx, sy, sz] = job.intent.start;
-        let supply = [sx + 3., sy, sz];
+        let supply = supply_pad(job.intent.start);
         let launch = match craft {
             Some(Craft::Banshee) if active => Some([x + 16., y, z]),
             // Studio requests support only for a reward earned on the last visit.
@@ -411,6 +417,17 @@ impl Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn supply_lands_beyond_the_ridge_portal_on_either_bank() {
+        for s in [-1., 1.] {
+            let [x, y, z] = supply_pad([575., s * 62., 6.]);
+            // The western roof reaches x=580. The 1.2-unit rifle offsets
+            // must also stay off the ramp (|y| >= 59.5 on its inner side).
+            assert!(x - 1.2 > 580. && y.abs() + 1.2 < 59.5);
+            assert_eq!(z, 6.);
+        }
+    }
 
     #[test]
     fn relief_keeps_a_delayed_grunt_pair_even_after_recovery() {
