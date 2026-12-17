@@ -846,8 +846,10 @@ pub const SEGMENT_GAP: f32 = 2.0;
 /// buttons, inputs, combos, number fields, tabs and the focus ring.
 /// Panes and full-width list rows stay square.
 pub const CONTROL_R: f32 = 5.0;
+/// Native frames outside Tag data.
+const FRAME_R: f32 = 0.0;
 /// Tag data wells and their focus rings.
-pub(crate) const FORM_R: f32 = 0.0;
+pub(crate) const FORM_R: f32 = 2.0;
 /// A check box's radius.
 pub const CHECK_R: f32 = 4.0;
 /// A child well's radius (`panel_body`, a well inside a pane; a waveform,
@@ -1287,7 +1289,7 @@ pub fn apply(style: &mut Style) {
     // in `Border`; the button primitives paint their own.
     style.set_window_rounding(0.0);
     style.set_child_rounding(CHILD_R);
-    style.set_frame_rounding(FORM_R);
+    style.set_frame_rounding(FRAME_R);
     style.set_popup_rounding(POPUP_R);
     style.set_scrollbar_rounding(SCROLLBAR_R);
     style.set_grab_rounding(GRAB_R);
@@ -1486,9 +1488,16 @@ pub(crate) fn unset_ink() -> [f32; 4] {
 }
 
 /// Native inputs and painted choices share the same face and 1 pt line.
-fn form_well(hot: bool) -> ([f32; 4], [f32; 4]) {
+pub(crate) fn form_well(hot: bool) -> ([f32; 4], [f32; 4]) {
     let strong = hot || ROW_SELECTED.get();
-    (RAISED, if strong { LINE_HOVER } else { LINE_STRONG })
+    (PANE, if strong { LINE_HOVER } else { LINE })
+}
+
+/// Whether the input in this ID scope owns the current edit.
+pub(crate) fn editing_input(ui: &Ui, id: &str) -> bool {
+    // SAFETY: reads the active widget in this UI thread's current frame.
+    let active = unsafe { dear_imgui_rs::sys::igGetActiveID() };
+    active == ui.get_id(id).raw()
 }
 
 /// Scope the well to the input, leaving its popup and nearby commands alone.
@@ -1499,8 +1508,7 @@ pub(crate) fn field_input<T>(ui: &Ui, id: &str, draw: impl FnOnce() -> T) -> T {
     }
     let [x, y] = ui.cursor_screen_pos();
     let end = [x + ui.calc_item_width(), y + control_h()];
-    // SAFETY: reads the active widget in this UI thread's current frame.
-    let editing = unsafe { dear_imgui_rs::sys::igGetActiveID() } == ui.get_id(id).raw();
+    let editing = editing_input(ui, id);
     let hot = editing || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], end));
     let (fill, line) = form_well(hot);
     let _round = ui.push_style_var(StyleVar::FrameRounding(FORM_R));
@@ -2378,7 +2386,11 @@ pub(crate) fn face_colours(face: Face, s: Press) -> (Option<[f32; 4]>, Option<[f
 pub(crate) fn paint_face(dl: &Paint, a: [f32; 2], b: [f32; 2], face: Face, s: Press) {
     let (h, p) = motion::item_states(s.hovered, s.held);
     let (fill, border) = eased_face(face, s.selected, h, p);
-    let radius = if matches!(face, Face::Well | Face::Field) { FORM_R } else { CONTROL_R };
+    let radius = if matches!(face, Face::Well | Face::Field) {
+        if current_density() == Density::Form { FORM_R } else { FRAME_R }
+    } else {
+        CONTROL_R
+    };
     if matches!(face, Face::Raised | Face::Primary) && p < 1.0 {
         let edge = faded(SHADOW, 0.6 * (1.0 - p));
         dl.add_line([a[0] + CONTROL_R, b[1] + 0.5], [b[0] - CONTROL_R, b[1] + 0.5], ink(edge)).build();
@@ -3211,9 +3223,17 @@ pub fn chevron(dl: &DrawListMut<'_>, centre: [f32; 2], dir: Chevron, size: f32, 
 /// filters goes in the preview, `All types`). The list's body is drawn
 /// while the token lives.
 pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<ComboBoxToken<'ui>> {
-    let w = width.max(96.0);
+    combo_face(ui, id, preview, width.max(96.0), None)
+}
+
+/// A content-sized dropdown sharing the Sheet input's face and focus line.
+pub(crate) fn field_combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32, tone: [f32; 4]) -> Option<ComboBoxToken<'ui>> {
+    combo_face(ui, id, preview, width.max(1.0), Some(tone))
+}
+
+fn combo_face<'ui>(ui: &'ui Ui, id: &str, preview: &str, w: f32, tone: Option<[f32; 4]>) -> Option<ComboBoxToken<'ui>> {
     let [x, y] = ui.cursor_screen_pos();
-    let preview = fit(ui, preview, w - 8.0 - 24.0);
+    let preview = fit(ui, preview, (w - FIELD_TRAIL_SPACE).max(0.0));
     ui.set_next_item_width(w);
     push_colour(StyleColor::FrameBg, RAISED);
     push_colour(StyleColor::FrameBgHovered, RAISED_HOVER);
@@ -3225,7 +3245,12 @@ pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<Co
     let options = ComboBoxOptions::new().preview_mode(ComboBoxPreviewMode::PreviewNoArrowButton);
     // Keyed before the list opens: inside it the ID scope is the list's.
     let key = ui.get_id(&hidden(id)).raw();
-    let token = ui.begin_combo_with_flags(hidden(id), preview, options);
+    let token = if let Some(colour) = tone {
+        let _ink = ui.push_style_color(StyleColor::Text, colour);
+        field_input(ui, &hidden(id), || ui.begin_combo_with_flags(hidden(id), preview, options))
+    } else {
+        ui.begin_combo_with_flags(hidden(id), preview, options)
+    };
     // Popped inside the list when it is open: Dear ImGui only refuses a
     // pop past the whole stack, and the list's rows take the plain style.
     pop_vars(1);
@@ -3237,12 +3262,41 @@ pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<Co
         ui.set_mouse_cursor(Some(MouseCursor::Hand));
     }
     let t = motion::hover_key(ui, key, hovered || token.is_some());
-    if t > 0.0 {
+    if t > 0.0 && tone.is_none() {
         let border = faded(CONTROL_BORDER_HOVER, t);
         dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(CONTROL_R).build();
     }
     chevron_on(&dl, [x + w - 12.0, y + h * 0.5], Chevron::Down, 6.0, motion::blend(DIM, TEXT, t));
     token
+}
+
+/// A choice in a short row. The hit target retains the whole name even
+/// when the column only has room for the start of the word.
+pub(crate) fn field_segment(ui: &Ui, value: u32, name: &str, width: f32, selected: bool, unset: bool) -> bool {
+    let h = control_h();
+    let (pick, hover, held) = press_box(ui, &format!("{name}###choose-{value}"), [width, h]);
+    let [x, y] = ui.item_rect_min();
+    let (base, line) = form_well(hover || held);
+    let fill = if selected { ACCENT_SOFT } else if hover { RAISED } else { base };
+    let dl = paint();
+    dl.add_rect([x, y], [x + width, y + h], ink(fill)).rounding(FORM_R).filled(true).build();
+    let border = if selected { ACCENT } else { line };
+    dl.add_rect([x + 0.5, y + 0.5], [x + width - 0.5, y + h - 0.5], ink(border)).rounding(FORM_R).build();
+    let text = fit(ui, name, (width - 8.0).max(0.0));
+    let tw = ui.calc_text_size(&text)[0];
+    if tw <= width {
+        let pos = [x + ((width - tw) * 0.5).round(), y + ((h - ui.text_line_height()) * 0.5).round()];
+        dl.add_text(pos, ink(if selected && (!unset || hover) { TEXT } else { DIM }), &text);
+    }
+    if name != text {
+        #[cfg(feature = "native")]
+        crate::probe::shown_last_item(&text);
+        if hover {
+            ui.set_item_tooltip(name);
+        }
+    }
+    nav_ring(ui);
+    pick
 }
 
 /// What ends a [`field_button`]'s text.
@@ -3251,6 +3305,7 @@ pub enum Trail {
     None,
     Chevron,
     Ellipsis,
+    View,
 }
 
 /// Left inset and space for the trailing chevron or ellipsis.
@@ -3260,19 +3315,25 @@ pub(crate) const FIELD_TRAIL_SPACE: f32 = 32.0;
 /// look, the text left, the `trail` at the right. `width` 0 or less fills
 /// the column.
 pub fn field_button(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> bool {
-    field_button_inked(ui, id, None, text, None, trail, width, false, 0.0)
+    field_button_inked(ui, id, None, text, None, trail, width, false, 0.0, 0.0)
 }
 
 /// [`field_button`] in the unset ink (for example `None`).
 pub fn field_button_faint(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> bool {
-    field_button_inked(ui, id, None, text, None, trail, width, true, 0.0)
+    field_button_inked(ui, id, None, text, None, trail, width, true, 0.0, 0.0)
 }
 
 /// A field button with `glyph` drawn on its own at x + 8 (16 wide), `text`
 /// at x + 30 followed by `note` in [`FAINT`] (a kind word), and `reserve`
 /// points at its right end left clear for controls drawn over it.
 pub fn field_button_glyph(ui: &Ui, id: &str, glyph: (&str, [f32; 4]), text: &str, note: &str, width: f32, reserve: f32) -> bool {
-    field_button_inked(ui, id, Some(glyph), text, Some(note), Trail::None, width, false, reserve)
+    field_button_inked(ui, id, Some(glyph), text, Some(note), Trail::None, width, false, reserve, 22.0)
+}
+
+/// One hit target and one outline, leaving space inside for the caller's
+/// preview. The secondary text drops out first on narrow rows.
+pub(crate) fn field_preview(ui: &Ui, id: &str, text: &str, note: &str, width: f32, lead: f32, trail: Trail) -> bool {
+    field_button_inked(ui, id, None, text, Some(note), trail, width, false, 0.0, lead)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3286,14 +3347,18 @@ fn field_button_inked(
     width: f32,
     faint: bool,
     reserve: f32,
+    lead: f32,
 ) -> bool {
     let w = if width > 0.0 { width } else { ui.content_region_avail()[0] }.max(control_h());
     let label = format!("{text}###{}", id.trim_start_matches('#'));
     let (clicked, hovered, held) = press_box(ui, &label, [w, control_h()]);
     let [x, y] = ui.item_rect_min();
-    let lead = if glyph.is_some() { 22.0 } else { 0.0 };
-    let room = if trail == Trail::None { 16.0 } else { FIELD_TRAIL_SPACE } + reserve + lead;
-    let shown_text = fit(ui, text, w - room);
+    let room = match trail {
+        Trail::None => 16.0,
+        Trail::View => 24.0 + ui.calc_text_size("View")[0],
+        _ => FIELD_TRAIL_SPACE,
+    } + reserve + lead;
+    let shown_text = fit(ui, text, (w - room).max(0.0));
     let dl = paint();
     // Read-only values lose the trail. Tag data keeps the well and value ink.
     let locked = read_only_now();
@@ -3311,6 +3376,10 @@ fn field_button_inked(
     }
     let faint = faint || (locked && !form);
     let ty = text_top(ui, y, control_h());
+    #[cfg(feature = "native")]
+    if form && shown_text != text {
+        crate::probe::shown_last_item(&shown_text);
+    }
     if let Some((glyph, colour)) = glyph {
         dl.add_text([x + 8.0, ty], ink(colour), glyph);
     }
@@ -3320,7 +3389,7 @@ fn field_button_inked(
         let tw = ui.calc_text_size(&shown_text)[0];
         let nw = ui.calc_text_size(note)[0];
         let at = tx + tw + 8.0;
-        if at + nw <= x + w - room + 8.0 {
+        if at + nw <= x + w - room + lead + 8.0 {
             dl.add_text([at, ty], ink(FAINT), note);
         }
     }
@@ -3329,6 +3398,10 @@ fn field_button_inked(
         Trail::Chevron => {
             let ink = if form { FAINT } else { DIM };
             chevron_on(&dl, [x + w - 12.0, y + control_h() * 0.5], Chevron::Down, 6.0, ink);
+        }
+        Trail::View => {
+            let at = x + w - 8.0 - ui.calc_text_size("View")[0];
+            dl.add_text([at, ty], ink(if hovered { TEXT } else { DIM }), "View");
         }
         Trail::Ellipsis => {
             let ew = ui.calc_text_size(ELLIPSIS)[0];
@@ -5747,11 +5820,11 @@ mod tests {
     /// Tag data keeps a line at rest and brightens it on hover or selection.
     #[test]
     fn tag_data_wells_are_square_with_a_persistent_line() {
-        assert_eq!(FORM_R, 0.0);
-        assert_eq!(form_well(false), (RAISED, LINE_STRONG));
-        assert_eq!(form_well(true), (RAISED, LINE_HOVER));
+        assert_eq!(FORM_R, 2.0);
+        assert_eq!(form_well(false), (PANE, LINE));
+        assert_eq!(form_well(true), (PANE, LINE_HOVER));
         let _selected = field_row(true);
-        assert_eq!(form_well(false), (RAISED, LINE_HOVER));
+        assert_eq!(form_well(false), (PANE, LINE_HOVER));
     }
 
     /// The canvas stands off the clear by more than a pane's own step.

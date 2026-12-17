@@ -35,11 +35,15 @@ hides the extension ([tag-definitions.md](../../formats/tags/tag-definitions.md)
 Each section starts with a 26 pt title row and a hairline. Its
 [Sheet rows](design-standards.md#the-sheet-row) have a change bar,
 a label with `?`, a typed control and space for a note. The label column
-is 220 pt across all sections, 180 below 720 pt of form width. A form
-under 480 pt puts every control below its label.
+is 220 pt across all sections, 180 below 720 pt of form width. Each control stays beside its label if it fits before the action slots.
 
-The 24 pt wells sit 2 pt apart on a 26 pt pitch. Each has a square
-1 pt line around a `RAISED` fill. Set values use `TEXT` and unset
+At 380 pt the section leaves 108 pt for the control. A 96 pt number
+fits from 368 pt of form width. A choice needs the width of its segments
+or dropdown, and a switch grid needs 64 pt per column.
+A wider control starts below its label.
+
+The 24 pt wells sit 2 pt apart on a 26 pt pitch. Each has 2 pt corners,
+a `PANE` fill and a 1 pt `LINE` border. Set values use `TEXT` and unset
 values use `DIM`.
 
 Every row ends in a faint `⋯` that brightens on hover or selection.
@@ -68,6 +72,7 @@ Type words, shown in tooltips, details and `tag.data`:
 | `Float`, `Hint::Angle` | `Angle` |
 | `Float`, `Hint::Colour`; any field with a colour `view=` word | `Colour` |
 | `Float`, `Hint::Bounds` | `Range` |
+| `Text` | `Text` |
 | `Enum` | `Choice` |
 | `Flags` | `Switches` |
 | `StringId` | `Name` |
@@ -78,11 +83,11 @@ Type words, shown in tooltips, details and `tag.data`:
 | `Unknown` | `Unnamed value` |
 | `Pad` | `Padding` |
 
-A `u8[32]` or `u8[256]` (Halo's `string` and `long string`) that holds
-printable ASCII up to its first NUL, and only NULs after, is one text box
-(`fields::row::fixed_text`), written back NUL padded with one NUL at least
-(`fixed_text_bytes`); other runs and bytes that are not text stay a box a
-number.
+A `char[n]` field uses one text box. While it has focus, the counter
+shows the typed bytes and the field size, for example `3 / 32`.
+Writing allows up to `n - 1` printable ASCII characters and fills the
+rest with NULs (`tags::registry::text_bytes`). A `u8[n]` array stays
+numeric regardless of its contents.
 
 Numeric arrays use the definition's `axes=` labels. Two-value bounds
 default to `min` and `max`. Each label is faint inside its box's left
@@ -285,40 +290,48 @@ Empty lists fold to one line, `Parts    empty`, and do not expand.
 
 ## Choices, switches and references
 
-A choice opens a picker dialog: a modal with a search box, the list, and
-Cancel. In the search box, Up and Down highlight matches and Enter
-applies the highlighted result. An empty result never clears a reference.
-Choose **No tag** explicitly to clear it.
+The controls use the names and indices from `fields::picker`, shared
+with `tag.choices`. Each edit is one undo step.
 
-- **Choice (enum).** The well fits the longest named option and current
-  value plus the chevron, up to 280 pt or the available width.
-  The picker lists every named value. A value named by a tag group's code
-  (`weap`) shows the group's kind name (`Weapon`). A value with no name
-  reads `Unknown (7)` with an amber bar, kept until it is changed (the row
-  model's text, and the picker's, is `Value 7 (not named)`), and **Enter a
-  number...** sets any value the field's width holds.
-- **Switches (flags).** The row is an L well that counts named and
-  unnamed apart (`2 of 13 on: Does not cast shadow, Hidden +1 unnamed`,
-  `row::flags_well_text`); a click opens the check list under the row,
-  from the control's x, and closes it again. Named bits are checkboxes in
-  two columns, then **Unnamed bits (n)** folded (`3 on`), with every
-  remaining bit as `Bit 7`, set or not. Over 16 switches the list leads
-  with a filter box. The row model's `summary` keeps the long text for
-  `tag.data`. The hex word is in details.
-- **Tag reference.** The row is an L well: the kind's glyph, the tag's
-  name and kind, the whole path in the tooltip, then **Open** and
-  **Clear** at fixed x. Click the well for the picker, **Open** to follow
-  the reference with Back, or **Clear** to set it to the format's empty
-  value (`0xffffffff`, its kind word kept). A tag dragged from the tag
-  list onto the well sets it when the field takes its kind. The row menu on Tag data
-  (`⋯`) holds **Choose tag...**, **Open in new tab**,
-  **Copy name** and **Import...** ([editor-tags.md](editor-tags.md), "The
-  windows and the panel"). A reference is in one of four states (`reference::State`,
-  `tag.reference`'s `state`): a tag; `None`; `Unused (0)`, a reserved zero
-  the format keeps where a definition has a bare datum over an empty
-  block's address, shown only, with no Clear (`clear` refuses it); or a
-  tag the map lacks, a red well naming its kind and id with **Copy** in
-  Open's place. The picker is one dialog, no second step:
+- **Choice (enum).** Up to four named options share a segmented control.
+  Click a segment or move left and right with the arrow keys. Five or more
+  open a dropdown beneath the value, with a filter above twelve options.
+  The well fits the longest name and current value plus the chevron,
+  up to the column width or 280 pt.
+
+  A group code such as `weap` reads as its kind name, `Weapon`. An
+  unnamed value reads `Unknown (7)` in amber and stays intact until edited.
+  **Enter a number...** in the row menu accepts a value that fits the word.
+  A field with no named options opens numeric entry directly.
+
+- **Switches (flags).** Up to twelve named bits appear as checkboxes
+  in two columns, three at a form width of 720 pt. Narrow columns can
+  reduce the grid to one checkbox per line. Arrow keys move between
+  switches and Space toggles the focused switch. **Unnamed bits** holds
+  the remaining bits, or the grid shows every bit as `Bit N` when none
+  has a name.
+
+  Longer grids have three columns where space permits. The count opens
+  and folds the grid, with active names on the folded line and a separate
+  count of unnamed bits. A section with more than six long grids starts
+  them folded. A filter appears above sixteen switches, and **All on**
+  and **All off** affect the switches visible in the main grid.
+
+- **Tag reference.** One well holds the kind glyph, name, type and
+  `↗` to follow the tag. Click the name to choose a tag or drop one of
+  an allowed type onto the well. Hover for the full path. The row menu
+  offers **Choose tag...**, **Open in new tab**, **Copy name**,
+  **Import...** and **Clear**.
+
+  **Clear** stores `0xffffffff` and keeps the kind word. An empty well
+  shows `None` with a **Choose…** hint. A reserved zero reads
+  `Unused (0)` and cannot be changed. A missing target keeps its id,
+  with a red border, a reason below the well and **Copy missing id**
+  in the menu.
+
+  The picker lists matching tags as you type. Up and Down move the
+  highlight and Enter picks a result. An empty result leaves the value
+  alone. Choose **No tag** to clear it.
 
   ```text
   Now   itmc:objects\test\kit
@@ -331,18 +344,20 @@ Choose **No tag** explicitly to clear it.
   [Open in tab]  Cancel
   ```
 
-  It lists the map's tags of the allowed groups with no cap (clipped),
-  **No tag** first, and opens scrolled to the tag the field holds. The
-  search matches every word against the tag's group, path and kind name
-  (`weapon rifle`); a tag whose name starts with the first word comes
-  first, then one whose name holds a word, then the rest, each in the
-  map's order (`picker::tags`, which `tag.choices` answers too). The kinds
-  are tabs in place (`controls::choice`, `pick-kind-n`). With no search,
-  **Recent** offers up to 8 of the open map's recently visited tags the
-  field takes (`App::saved_tags`, `picker::recent`, `pick-recent-n`), one
-  click each. A click or Enter picks; **Open in tab** opens the
-  highlighted tag, else the field's, in a tab beside and leaves the field
-  as it is.
+  The list starts with **No tag** and scrolls to the current tag.
+  Search matches words against the group, path and kind name.
+  Matches at the start of the name come first, followed by matches
+  elsewhere in the name, then matches in the path or kind
+  (`picker::tags`).
+
+  Use the kind tabs to narrow the results. **Recent** offers up to
+  eight recently visited tags when the search is empty. **Open in tab**
+  opens the highlighted or current tag alongside the form and leaves
+  the field unchanged.
+- **Data.** The well shows the length and, where space permits, the first
+  four bytes. **View** opens Bytes. Expand the row for the hex editor.
+  A recognised function has a sparkline inside the well and opens its
+  curve editor.
 - **Name (string ID).** An M text box. Text the map lacks says `New
   string` inside the box before it is committed; **Add as new string
   ID** writes it.

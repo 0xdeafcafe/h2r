@@ -189,14 +189,16 @@ impl Plot {
 /// The curve of `f` over the input's `[0, 1]` at the range input `r`,
 /// with the two sets faint when the function is ranged. A NaN output
 /// (which the engine passes through) leaves a gap.
-fn plot(ui: &Ui, origin: [f32; 2], size: [f32; 2], f: &Function, r: f32, columns: usize) {
+fn plot(ui: &Ui, origin: [f32; 2], size: [f32; 2], f: &Function, r: f32, columns: usize, background: bool) {
     let plot = Plot {
         origin,
         size,
         x: [0.0, 1.0],
         y: [0.0, 1.0],
     };
-    plot.background(ui);
+    if background {
+        plot.background(ui);
+    }
     let curve = |blend, colour| {
         plot.line(
             ui,
@@ -314,30 +316,23 @@ impl Open {
     }
 }
 
-/// The row's own control for a function field (an L control): the 96 pt
-/// sparkline (the curve blended at the middle of the range input), then
-/// the type and output range as a well; a click on either opens the
-/// editor, titled with the owning element and the field
+/// A function field's well holds the sparkline, type and output range.
+/// One click anywhere in the well opens the editor, titled with the owning element and the field
 /// (`parts[1] › Speed`).
 pub(super) fn row(cx: &mut Cx<'_, '_>, at: u32, layout: &Arc<Layout>, r: &Row, f: Function) {
     let ui = cx.ui;
-    cx.label(at, layout, r);
+    cx.label(at, layout, r, super::VALUE_MIN);
     let width = cx.value_width(r);
-    let origin = ui.cursor_screen_pos();
-    let mut size = ROW_PLOT;
-    if cx.form {
-        size[1] = theme::control_h();
-    }
-    ui.dummy(size);
-    let on_plot = ui.is_item_clicked();
-    let blend = if f.is_ranged() { 0.5 } else { 0.0 };
-    plot(ui, origin, size, &f, blend, ROW_COLUMNS);
-    cx.hover(at, layout, r);
-    ui.same_line_with_spacing(0.0, 8.0);
+    let preview = ROW_PLOT[0].min((width * 0.35).floor());
     let words = well_words(&f);
-    let well = theme::field_button(ui, "curve", &words, theme::Trail::Chevron, (width - ROW_PLOT[0] - 8.0).max(1.0));
+    let well = theme::field_preview(ui, "curve", &words, "", width, preview, theme::Trail::Chevron);
+    let origin = ui.item_rect_min().map(|v| v + 4.0);
+    let size = [(preview - 4.0).max(1.0), theme::control_h() - 8.0];
+    let blend = if f.is_ranged() { 0.5 } else { 0.0 };
+    plot(ui, origin, size, &f, blend, ROW_COLUMNS, false);
+    cx.hover(at, layout, r);
     ui.set_item_tooltip("Open the curve editor");
-    if well || on_plot {
+    if well {
         let element = cx.prefix.trim_end_matches('.');
         let title = if element.is_empty() { r.label.clone() } else { format!("{element} › {}", r.label) };
         cx.st.curve = Some(Open::new(cx.tag, r.address, r.field, layout, &title));
@@ -365,7 +360,7 @@ pub fn well_words(f: &Function) -> String {
 pub(super) fn animation_plot(ui: &Ui, f: &Function, marker: Option<f32>) {
     let origin = ui.cursor_screen_pos();
     ui.dummy(ROW_PLOT);
-    plot(ui, origin, ROW_PLOT, f, 0.0, ROW_COLUMNS);
+    plot(ui, origin, ROW_PLOT, f, 0.0, ROW_COLUMNS, true);
     if let Some(x) = marker.filter(|x| x.is_finite()) {
         let at = Plot {
             origin,
@@ -480,7 +475,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
     let origin = ui.cursor_screen_pos();
     ui.dummy(size);
     let hovered = ui.is_item_hovered();
-    plot(ui, origin, size, &f, open.blend, PLOT_COLUMNS);
+    plot(ui, origin, size, &f, open.blend, PLOT_COLUMNS, true);
     let line = ui.text_line_height();
     let right = origin[0] + size[0] + 6.0;
     dl.add_text([right, origin[1]], theme::DIM, &top);

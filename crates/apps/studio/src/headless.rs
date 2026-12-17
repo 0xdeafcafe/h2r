@@ -2140,8 +2140,7 @@ mod tests {
             h.frames(&mut app, 2).unwrap();
             assert!(!app.frame.aside_folded);
         }
-        // The switches open from their well (dca467a827), not the label.
-        h.step(&mut app, &click("flags-well")).unwrap();
+        // Short grids expose their named switches immediately.
         h.step(&mut app, &click("Quiet##b1")).unwrap();
         h.frames(&mut app, 2).unwrap();
         let flags = app
@@ -2195,7 +2194,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The pick dialog through its widgets: an enum value, a number
+    /// The field controls through their widgets: a segment, a number
     /// outside the names, a reference's No tag and then a tag, and an
     /// unnamed bit. Each pick is one undo step, and the dialog lists what
     /// `tag.choices` returns. Skipped without a wgpu adapter.
@@ -2227,19 +2226,19 @@ mod tests {
         };
         let bytes_at = |app: &App, at: u32, n: u32| app.tags.read(weap, at, n).unwrap();
 
-        // An enum: its named values, one picked.
-        h.step(&mut app, &click("Auto###choose")).unwrap();
+        // A short enum offers the same names as the API, without a popup.
         let mode = api
             .call(&mut app, m::TAG_CHOICES, serde_json::json!({"tag": id, "path": "mode"}))
             .unwrap();
-        assert_eq!(h.studio.tags.panel.listed, names(&mode, "values"));
-        assert_eq!(h.studio.tags.panel.listed, ["Off", "On", "Auto"]);
-        h.step(&mut app, &click("On##pick-1")).unwrap();
+        let segments: Vec<_> = h.scene.items.iter().filter_map(|i| i.label.split_once("###choose-").map(|(name, _)| name)).collect();
+        assert_eq!(segments, names(&mode, "values"));
+        assert_eq!(segments, ["Off", "On", "Auto"]);
+        h.step(&mut app, &click("On###choose-1")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::WEAP + 6, 2), [1, 0]);
-        assert!(h.studio.tags.panel.listed.is_empty(), "the dialog closed");
+        assert!(h.studio.tags.panel.listed.is_empty(), "a segment needs no dialog");
 
-        // A number no name has.
-        h.step(&mut app, &click("On###choose")).unwrap();
+        // A number no name has, via the row menu.
+        h.step(&mut app, &Step::Click("Mode##label".into(), Button::Right)).unwrap();
         h.step(&mut app, &click("Enter a number...##pick-number")).unwrap();
         h.step(&mut app, &Step::Type("9".into())).unwrap();
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
@@ -2267,7 +2266,8 @@ mod tests {
         h.step(&mut app, &click("objects\\test\\kit##pick-t0")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
-        // The direct Clear button preserves the tag kind and is one undo step.
+        // Clear in the row menu preserves the tag kind and is one undo step.
+        h.step(&mut app, &Step::Click("Item##label".into(), Button::Right)).unwrap();
         h.step(&mut app, &click("Clear###ref-clear")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS, 8), none);
         app.dispatch(Action::Undo);
@@ -2275,8 +2275,6 @@ mod tests {
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
         // An unnamed bit, in the folded group.
-        // The switches open from their well (dca467a827), not the label.
-        h.step(&mut app, &click("flags-well")).unwrap();
         h.step(&mut app, &click("Unnamed bits")).unwrap();
         h.step(&mut app, &click("Bit 5##b5")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::WEAP + 4, 2), [0x21, 0]);
@@ -2504,12 +2502,12 @@ mod tests {
         check_y("first field", first, row);
         let speed = h.scene.find("Speed##label").expect("the first field's row").0;
         let form = panes.form.expect("the form pane");
-        if form[2] - form[0] < sheet::STACK_UNDER {
-            check_y("Speed", speed[1], row);
-        } else {
-            let centre = first + crate::theme::Density::Form.space().control_h * 0.5;
-            assert!(speed[1] <= centre && centre <= speed[3], "Speed is outside the first row: {speed:?}");
-        }
+        assert!(form[2] - form[0] >= 368.0, "room for a number beside its label: {form:?}");
+        let centre = first + crate::theme::Density::Form.space().control_h * 0.5;
+        assert!(speed[1] <= centre && centre <= speed[3], "Speed is outside the first row: {speed:?}");
+        let number = h.scene.find("##tag-form>##v-0").expect("Speed's control").0;
+        check_y("Speed control", number[1], row);
+        assert!(number[0] > speed[2], "Speed fits beside its label: {speed:?} {number:?}");
         // The destination is never hidden: the chip lies whole in the head
         // and on screen, and names the package edits go to.
         let (chip, words) = drawn.chip.clone().expect("the write chip");

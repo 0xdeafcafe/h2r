@@ -20,7 +20,7 @@ group bitm 0x4c align 4
   0x38 i16 sprite_spacing doc="Sets the gap between packed sprites." -- V: source span +0x38..+0x3c seen=5
   0x3a enum16 format_override doc="Selects an explicit storage format for the bitmap." values=default|force_g8b8|force_dxt1|force_dxt3|force_dxt5|force_alpha_luminance8|force_a4r4g4b4
   0x3c block sequences 0x3c align 4 -- V count/stride spans bounded and aligned (rebuild.rs:60) (docs/formats/map/map-format.md:375)
-    0x0 u8[32] name -- retail reference fixed ASCII sequence name
+    0x0 char[32] name -- retail reference fixed ASCII sequence name
     0x20 i16 first_image doc="Indexes the first image belonging to the sequence." -- V: source span +0x20..+0x24 seen=many
     0x22 i16 image_count min=0 doc="Counts the images belonging to the sequence."
     0x24 pad 0x10 -- V zero on Xbox

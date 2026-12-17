@@ -153,7 +153,7 @@ impl Cx<'_, '_> {
         } else {
             hierarchy::header_band(ui, top, right, self.is_selected(r));
         }
-        let grid = self.grid();
+        let grid = self.grid(sheet::S);
         self.dot(r);
         // The element commands' cluster at the line's right end, the same
         // place on every list ([`Cx::bar_cluster`]).

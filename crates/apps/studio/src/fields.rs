@@ -11,25 +11,18 @@
 //! and Saved values, an eye where the preview reads it), the control at its
 //! type's width class ([`size_of`]: S, M or L), the unit in the number well
 //! and a `⋯` row menu (copy, paste, reset to saved or disc, View as, Show
-//! in Bytes). Where the column is too narrow for an S control the control
+//! in Bytes). A control that cannot fit in the shared column
 //! goes under its label. The selected row, list header and element share
 //! one accent ([`hierarchy`]). `tag.data` returns the same rows.
-//! Numbers drag, one undo step a drag; a whole number refuses a fraction
-//! ([`sheet::integer`]); a vector's boxes carry their axis letters; a
-//! reversed range gets a note under it; an enum shows its value's name
-//! and opens the pick dialog ([`picker`]), an unnamed value as
-//! `Unknown (n)`; switches are a well (`3 of 12 on`) that opens to their
-//! checkboxes, a filter over a long list and the unnamed bits folded; a
-//! colour shows its swatch and numbers and opens the picker ([`colour`]);
-//! angles show degrees; a string ID's box suggests the map's strings as
-//! it is typed in and adds new text only on **Add as new string ID**
-//! ([`string_id`]); a tag reference shows its kind chip and name on one
-//! line, with **Open** (the target's tab, through [`App::go`];
-//! [`reference_jump`]), **Clear** and **...** (**Choose tag...**, the dialog on
-//! every tag of the allowed kinds; **Open in new tab**; **Copy name**;
-//! **Import...**) ([`reference`]);
-//! data shows (and edits) as hex, a `view=function` data reference as its
-//! curve ([`curve`]). A section whose struct has a note shows it in a box
+//! Numbers drag, one undo step per drag. Vectors carry their axis letters
+//! and a reversed range gets a note. Fixed text occupies one box with a
+//! byte counter. Short choices use segments and longer ones a dropdown
+//! ([`choice`]). Switch grids ([`flags`]) fold and filter when long.
+//! A string ID suggests the map's strings as it is typed ([`string_id`]).
+//! A reference has a picker and inset arrow, with Clear in the row menu
+//! ([`reference`]). Colour and curve wells include their own previews
+//! ([`colour`], [`curve`]). Other data opens in Bytes or expands for hex
+//! editing. A section whose struct has a note shows it in a box
 //! ([`form::note`]). Counts, addresses
 //! and resource pointers are shown, never edited. Fields nothing names are
 //! labelled by type and offset and shown as their value suggests (a
@@ -46,10 +39,12 @@
 //! duplicate and remove: one line each, so a long list clips, its commands at
 //! the row's end or behind **More** where the row is too narrow.
 mod block_bar;
+mod choice;
 pub mod colour;
 pub mod compare;
 pub mod curve;
 pub mod find;
+mod flags;
 pub mod form;
 pub mod fx;
 mod hierarchy;
@@ -458,8 +453,14 @@ pub struct PanelState {
     /// The math popover's working copy of a float run, by field address
     /// ([`view_as::Draft`]).
     math: HashMap<(TagId, u32), view_as::Draft>,
-    /// The switches wells open under their row, by field address.
-    open_wells: HashSet<(TagId, u32)>,
+    /// One dropdown can be open at a time. Reset its query when it opens.
+    choice_filter: String,
+    /// Focus follows a left or right step across a segmented choice.
+    choice_focus: Option<(TagId, u32, u32)>,
+    /// Overrides for large switch grids, keyed by field address.
+    flag_open: HashMap<(TagId, u32), bool>,
+    /// The switch to focus on the next frame, by tag, field and bit.
+    flag_focus: Option<(TagId, u32, u32)>,
     /// The row whose `?` popover a click pinned open.
     help_pinned: Option<(TagId, u32)>,
 }
@@ -690,20 +691,21 @@ const TEXT_BOX: f32 = sheet::M;
 const EMPTY_FOLD: usize = 3;
 /// The gap between the boxes of a run.
 const RUN_GAP: f32 = sheet::GAP;
+const RUN_MIN: f32 = 64.0;
 
 /// Keep long arrays within the value column, including fields whose
 /// bytes fail the fixed-text check. Each new line starts at the same x.
 fn run_layout(count: usize, width: f32) -> (usize, f32) {
-    let columns = ((width + RUN_GAP) / (64.0 + RUN_GAP)).floor() as usize;
+    let columns = ((width + RUN_GAP) / (RUN_MIN + RUN_GAP)).floor() as usize;
     let columns = columns.clamp(1, count.max(1));
     let each = (width - RUN_GAP * (columns - 1) as f32) / columns as f32;
     (columns, each.max(1.0))
 }
 
 /// A field's control width on the Sheet grid ([`sheet::Size`]): a number
-/// is S ([`sheet::S`], 96); a choice, switches, a name, a colour, a range
+/// is S ([`sheet::S`], 96); a choice, text, a name, a colour, a range
 /// and a vector of up to three are M ([`sheet::VALUE`], 280); a reference,
-/// a longer run and internal words are L ([`sheet::WIDE`], 560).
+/// switches, a longer run and internal words are L ([`sheet::WIDE`], 560).
 fn size_of(f: &Field) -> sheet::Size {
     use sheet::Size;
     if colour::form(f).is_some() {
@@ -711,7 +713,7 @@ fn size_of(f: &Field) -> sheet::Size {
     }
     match &f.kind {
         Kind::Int { count: 0 | 1, .. } | Kind::Float { count: 0 | 1, .. } | Kind::Word | Kind::Unknown { .. } => Size::S,
-        Kind::Int { count: 2 | 3, .. } | Kind::Float { count: 2 | 3, .. } | Kind::Enum { .. } | Kind::Flags { .. } | Kind::StringId => Size::M,
+        Kind::Int { count: 2 | 3, .. } | Kind::Float { count: 2 | 3, .. } | Kind::Enum { .. } | Kind::Text { .. } | Kind::StringId => Size::M,
         _ => Size::L,
     }
 }
@@ -756,8 +758,6 @@ fn menu_off(ui: &Ui, label: &str, why: Option<&str>) -> bool {
 const DATA_SHOWN: u32 = 4096;
 /// Elements a list has before it gets a filter box.
 const FILTER_AFTER: u32 = 12;
-/// Named switches a flags well has before its list gets a filter box.
-const FLAG_FILTER_AFTER: usize = 16;
 /// The title a list's element row keeps beside its commands (or its whole
 /// width, when shorter) before they go behind **More**.
 const ELEMENT_TITLE_MIN: f32 = 120.0;
@@ -1142,7 +1142,7 @@ impl<'a> Cx<'a, '_> {
     ) -> Option<TreeNodeToken<'a>> {
         let ui = self.ui;
         hierarchy::row_backdrop(ui, self.is_selected(r));
-        let grid = self.grid();
+        let grid = self.grid(VALUE_MIN);
         let [x, y] = ui.cursor_screen_pos();
         let hot = self.is_selected(r) || ui.is_mouse_hovering_rect([x, y], [x + grid.avail, y + theme::control_h()]);
         self.reset_button(r, [x + grid.reset_x, y]);
@@ -1162,8 +1162,28 @@ impl<'a> Cx<'a, '_> {
         if let Some(summary) = &r.summary {
             lead.to_summary(ui);
             let room = (x + grid.reset_x - GAP - ui.cursor_screen_pos()[0]).max(1.0);
-            let ink = if r.list.is_some_and(|l| l.count == 0) || summary == "0 bytes" { theme::unset_ink() } else { theme::TEXT };
-            ui.text_colored(ink, controls::fit_text(ui, summary, room));
+            if matches!(r.field.kind, Kind::Data) {
+                let width = room.min(sheet::WIDE);
+                let preview = self.doc.pair(self.tag, r.address).and_then(|(n, address)| {
+                    self.doc.read(self.tag, address, n.min(4)).map(|b| {
+                        let more = if n > 4 { " …" } else { "" };
+                        format!("{}{more}", hex(&b).to_ascii_uppercase())
+                    })
+                }).unwrap_or_default();
+                let view = if summary == "0 bytes" {
+                    theme::field_button_faint(ui, "data-view", summary, theme::Trail::View, width)
+                } else {
+                    theme::field_preview(ui, "data-view", summary, &preview, width, 0.0, theme::Trail::View)
+                };
+                ui.set_item_tooltip("Show in Bytes");
+                if view {
+                    self.select(at, layout, r);
+                    self.st.open_bytes.set(true);
+                }
+            } else {
+                let ink = if r.list.is_some_and(|l| l.count == 0) { theme::unset_ink() } else { theme::TEXT };
+                ui.text_colored(ink, controls::fit_text(ui, summary, room));
+            }
             self.hover(at, layout, r);
         }
         self.tail(r);
@@ -1378,9 +1398,9 @@ impl Cx<'_, '_> {
         }
     }
 
-    fn grid(&self) -> sheet::Grid {
+    fn grid(&self, minimum: f32) -> sheet::Grid {
         let inset = (self.ui.cursor_screen_pos()[0] - self.body_x).max(0.0);
-        sheet::Grid::inset(self.ui.content_region_avail()[0], self.form_width, inset)
+        sheet::Grid::inset(self.ui.content_region_avail()[0], self.form_width, inset, minimum)
     }
 
     fn node_lead(&self, grid: sheet::Grid, gutter: f32) -> NodeLead {
@@ -1472,7 +1492,7 @@ impl Cx<'_, '_> {
             ui.set_next_item_open(true);
         }
         let full = hierarchy::foot(group);
-        let mut lead = self.node_lead(self.grid(), 0.0);
+        let mut lead = self.node_lead(self.grid(VALUE_MIN), 0.0);
         lead.room = (ui.content_region_avail()[0] - ui.frame_height()).max(1.0);
         lead.stop = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
         let node = tree_row(ui, &lead, &format!("unnamed{at:x}"), &full, Some(theme::FAINT));
@@ -1492,6 +1512,26 @@ impl Cx<'_, '_> {
         ui.same_line_with_pos(x + DOT);
     }
 
+    /// Room to keep this control beside its label, before any live chip.
+    /// Runs need at least two or three usable boxes. Text, previews and
+    /// names share the minimum used for a node's value.
+    fn minimum(&self, f: &Field, b: &[u8]) -> f32 {
+        if let Some(form) = colour::form(f) {
+            return colour::minimum(form);
+        }
+        match &f.kind {
+            Kind::Enum { bytes, values } => choice::width(self.ui, values, le(b, 0, *bytes as usize) as u32),
+            Kind::Flags { bytes, bits } => flags::minimum(*bytes, bits, self.form_width),
+            Kind::TagRef { .. } | Kind::Datum { .. } => reference::minimum(self.ui, self.doc, &f.kind, b),
+            Kind::Int { count, .. } | Kind::Float { count, .. } if *count > 1 => {
+                let n = (*count).min(3) as f32;
+                n * RUN_MIN + (n - 1.0) * RUN_GAP
+            }
+            _ if size_of(f) == sheet::Size::S => sheet::S,
+            _ => VALUE_MIN,
+        }
+    }
+
     /// The row's lead on the Sheet grid ([`sheet::Grid`]): the label in
     /// its fixed column (a selectable: a click selects the row, a
     /// right-click opens its menu), cut to the column with its whole text
@@ -1501,22 +1541,27 @@ impl Cx<'_, '_> {
     /// item's width the control's. A control that does not fit beside the
     /// label goes under it, and the label wraps over the row rather than
     /// being cut. [`Cx::tail`] ends the row with its chip and change bar.
-    fn label(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
+    fn label(&mut self, at: u32, layout: &Arc<Layout>, r: &Row, minimum: f32) {
         let ui = self.ui;
         let selected = self.is_selected(r);
         hierarchy::row_backdrop(ui, selected);
         let [x, top] = ui.cursor_screen_pos();
         let wx = ui.cursor_pos()[0];
         let avail = ui.content_region_avail()[0];
-        let grid = self.grid();
         let size = size_of(r.field);
+        // Keep a live chip after a control that fills the column.
+        let chip = if size == sheet::Size::L {
+            r.chip.map_or(0.0, |chip| ui.calc_text_size(chip)[0] + 18.0 + GAP)
+        } else {
+            0.0
+        };
+        let grid = self.grid(minimum + chip);
         let mut place = grid.place(size);
-        // A game's chip keeps its room after a control that fills the row.
-        if size == sheet::Size::L
-            && let Some(chip) = r.chip
-        {
-            let chip_w = ui.calc_text_size(chip)[0] + 18.0 + GAP;
-            place.w = (place.w - chip_w).max(sheet::S.min(place.w));
+        if matches!(r.field.kind, Kind::Enum { .. }) {
+            place.w = place.w.min(minimum);
+        }
+        if chip > 0.0 {
+            place.w = (place.w - chip).max(sheet::S.min(place.w));
         }
         // A run of two or three numbers (bounds, a point) is that many
         // boxes up to 88 pt wide, 8 pt apart.
@@ -1888,8 +1933,13 @@ impl Cx<'_, '_> {
             return;
         };
         let f = r.field;
-        if self.form && matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. }) {
+        if matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. }) {
             self.reference_menu(r);
+        }
+        if matches!(f.kind, Kind::Enum { .. })
+            && theme::MenuEntry::new("Enter a number...##pick-number").why(r.read_only).show(ui)
+        {
+            self.open_picker(r, picker::What::Number);
         }
         if theme::MenuEntry::new("Copy value").icon(icon::COPY).show(ui) {
             pick::set_system_text(ui, &row::value_text(self.doc, self.tag, at, f));
@@ -2046,7 +2096,7 @@ impl Cx<'_, '_> {
         // parts (a wrapped label, a control under it, a note), so no row
         // overlaps its neighbour (finding 17).
         let _row = ui.begin_group();
-        self.label(at, layout, r);
+        self.label(at, layout, r, self.minimum(f, &b));
         if let Some(why) = f.storage_refusal() {
             let hex = b.iter().take(8).map(|v| format!("{v:02X}")).collect::<Vec<_>>().join(" ");
             let more = if b.len() > 8 { " …" } else { "" };
@@ -2061,20 +2111,17 @@ impl Cx<'_, '_> {
         let default = self.numeric_default(f);
         let _numbers = theme::sheet_numbers(row::suffix(f), default);
         // A reference's Open works on a read-only tag, its Change says why
-        // it does not; a switches well opens to its list, whose boxes are off.
+        // it does not. A read-only grid can still expand and filter.
         let is_ref = matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. });
-        let well = matches!(f.kind, Kind::Flags { .. });
-        let off = crate::theme::read_only(ui, r.read_only.is_some() && !is_ref && !well);
+        let switches = matches!(f.kind, Kind::Flags { .. });
+        let off = crate::theme::read_only(ui, r.read_only.is_some() && !is_ref && !switches);
         // A line under the control: an integer's refused input, a range
         // whose min is above its max.
         let mut note: Option<(String, [f32; 4])> = None;
         match &f.kind {
             // A colour field: its swatch, numbers and picker.
             _ if colour::form(f).is_some() => colour::row(self, r, &b),
-            // A fixed text field (`u8[32]`, `u8[256]`) is one text box.
-            Kind::Int { count, .. } if row::fixed_text(&f.kind, &b).is_some() => {
-                note = self.fixed_text(a, f, &b, *count, value_width.min(sheet::M));
-            }
+            Kind::Text { len } => note = self.fixed_text(a, f, &b, *len, value_width),
             Kind::Int { bytes, signed, count } => {
                 note = self.integers(a, f, &b, *bytes, *signed, *count, value_width);
             }
@@ -2082,29 +2129,17 @@ impl Cx<'_, '_> {
                 note = self.float(a, f, &b, *count, *hint, value_width);
             }
             Kind::Enum { bytes, values } => {
-                // A value the definition does not name reads `Unknown (7)`,
-                // its bar amber (`row::mark`), kept until it is changed.
-                let summary = r.summary.as_deref().unwrap_or_default();
-                let shown = row::unnamed_choice(summary).map_or_else(|| summary.to_owned(), |n| format!("Unknown ({n})"));
-                let value = le(&b, 0, *bytes as usize);
-                let unset = value == 0 || Some(value as f64) == default || matches!(shown.as_str(), "None" | "Default");
-                let button = if unset { theme::field_button_faint } else { theme::field_button };
-                let mut width = value_width.max(1.0);
-                if self.form {
-                    width = choice_width(values, &shown, width, |s| ui.calc_text_size(s)[0]);
-                }
-                if button(ui, "choose", &shown, theme::Trail::Chevron, width) {
-                    self.open_picker(r, picker::What::Choice);
-                }
+                let current = le(&b, 0, *bytes as usize) as u32;
+                note = self.choice(r, current, values, value_width, default);
             }
-            Kind::Flags { bytes, bits } => self.flags_well(r, &b, *bytes, bits, value_width),
+            Kind::Flags { bytes, bits } => self.flags(at, layout, r, &b, *bytes, bits, value_width),
             Kind::StringId => self.string_id(a, f, &b),
             // The id the row draws is the one `tag.reference` answers with.
             Kind::TagRef { groups } | Kind::Datum { groups } => {
                 let id = reference::datum(&f.kind, &b).unwrap_or(u32::MAX);
                 // A tag reference's kind word, which a missing tag's well names.
                 let word = matches!(f.kind, Kind::TagRef { .. }).then(|| FourCC::from_u32(le(&b, 0, 4) as u32));
-                self.reference(r, groups, id, word);
+                note = self.reference(r, groups, id, word);
             }
             Kind::Word => {
                 let mut v = le(&b, 0, 4);
@@ -2129,7 +2164,7 @@ impl Cx<'_, '_> {
             Kind::Block(_) | Kind::Data => unreachable!(),
         }
         drop(_numbers);
-        if !is_ref {
+        if !is_ref && !switches {
             self.hover(at, layout, r);
         }
         off.end();
@@ -2137,7 +2172,7 @@ impl Cx<'_, '_> {
         // `?` slot (the `?` there while the row is hot), why on hover.
         if let (Some(why), Some(row)) = (r.read_only, self.row)
             && !is_ref
-            && !well
+            && !switches
         {
             let h = theme::control_h();
             if !row.hot {
@@ -2167,11 +2202,6 @@ impl Cx<'_, '_> {
             let _wrap = ui.push_text_wrap_pos(row.wx + row.grid.reset_x - GAP);
             ui.text_colored(tone, text);
         }
-        if let Kind::Flags { bytes, bits } = &f.kind
-            && self.st.open_wells.contains(&(self.tag, a))
-        {
-            self.flag_list(at, layout, r, &b, *bytes, bits, place);
-        }
     }
 
     /// Open the pick dialog for the row's field.
@@ -2179,134 +2209,6 @@ impl Cx<'_, '_> {
         let group = self.doc.tag(self.tag).map_or(FourCC(*b"????"), |t| t.group);
         let kept = show_as_key(group, &self.prefix, r.field.offset);
         self.st.pick = Some(picker::Open::new(self.tag, r.address, r.field, &r.label, kept, what));
-    }
-
-    /// A switches row's well (an M control): `2 of 13 on: Does not cast
-    /// shadow +1 unnamed` ([`row::flags_well_text`]). A click opens the
-    /// check list under the row ([`Cx::flag_list`]); again closes it.
-    fn flags_well(&mut self, r: &Row, b: &[u8], bytes: u8, names: &[String], width: f32) {
-        let ui = self.ui;
-        let n = usize::from(bytes);
-        let text = row::flags_well_text(names, le(b, 0, n), 8 * n as u32);
-        let key = (self.tag, r.address);
-        let open = self.st.open_wells.contains(&key);
-        let trail = if open { crate::theme::Trail::None } else { crate::theme::Trail::Chevron };
-        let value = le(b, 0, n);
-        let button = if value == 0 || self.numeric_default(r.field) == Some(value as f64) {
-            theme::field_button_faint
-        } else {
-            theme::field_button
-        };
-        if button(ui, "flags-well", &text, trail, width.max(1.0)) {
-            if open {
-                self.st.open_wells.remove(&key);
-            } else {
-                self.st.open_wells.insert(key);
-            }
-        }
-    }
-
-    /// A switches row's check list, under the row from its control's x:
-    /// the named bits in two columns, then the rest folded as **Unnamed
-    /// bits** with how many are on (shown directly when none is named),
-    /// each `Bit 2`; over [`FLAG_FILTER_AFTER`] switches a filter box
-    /// leads it.
-    #[allow(clippy::too_many_arguments)]
-    fn flag_list(
-        &mut self,
-        at: u32,
-        layout: &Arc<Layout>,
-        r: &Row,
-        b: &[u8],
-        bytes: u8,
-        names: &[String],
-        place: Option<RowAt>,
-    ) {
-        let ui = self.ui;
-        let value_x = place.map_or(ui.cursor_pos()[0], |row| row.wx + row.place.x);
-        let width = place.map_or(ui.content_region_avail()[0], |row| (row.grid.reset_x - GAP - row.place.x).max(1.0));
-        let n = usize::from(bytes);
-        let v = le(b, 0, n);
-        let all = picker::bits(names, 8 * n as u32);
-        let mut list: Vec<&picker::Bit> = all.iter().collect();
-        if all.len() > FLAG_FILTER_AFTER {
-            ui.set_cursor_pos_x(value_x);
-            let query = {
-                let text = self.st.text.entry((self.tag, r.address)).or_default();
-                crate::theme::search(ui, &format!("flag-filter{:x}", r.address), "Filter switches", text, width.min(sheet::M));
-                text.to_lowercase()
-            };
-            if !query.is_empty() {
-                list.retain(|bit| bit.label.to_lowercase().contains(&query));
-            }
-        }
-        let (named, rest): (Vec<&picker::Bit>, Vec<&picker::Bit>) =
-            list.into_iter().partition(|bit| bit.name.is_some());
-        let _off = theme::off(ui, r.read_only);
-        if named.is_empty() {
-            return self.bit_columns(at, layout, r, n, v, &rest, value_x);
-        }
-        self.bit_columns(at, layout, r, n, v, &named, value_x);
-        if rest.is_empty() {
-            return;
-        }
-        // Their count at the bits' column.
-        let label = format!("Unnamed bits ({})", rest.len());
-        ui.set_cursor_pos_x(value_x);
-        let start = ui.cursor_pos()[0];
-        let lead = NodeLead::measured(
-            start,
-            ui.cursor_screen_pos()[0],
-            ui.content_region_avail()[0],
-            ui.frame_height(),
-            false,
-            ui.calc_text_size(&label)[0] + ui.frame_height() + GAP,
-        );
-        let open = tree_row(ui, &lead, &format!("ubits{:x}", r.address), &label, None);
-        let set = rest.iter().filter(|bit| v >> bit.bit & 1 == 1).count();
-        lead.to_summary(ui);
-        ui.text_disabled(if set == 0 { "none on".to_owned() } else { format!("{set} on") });
-        if open.is_some() {
-            self.bit_columns(at, layout, r, n, v, &rest, value_x);
-        }
-    }
-
-    /// Bits as checkboxes from the switches' value column (window x
-    /// `value_x`), two to a line where each keeps [`VALUE_MIN`], else one;
-    /// from the indent where the value column has no room. A click flips
-    /// one, one undo step.
-    #[allow(clippy::too_many_arguments)]
-    fn bit_columns(
-        &mut self,
-        at: u32,
-        layout: &Arc<Layout>,
-        r: &Row,
-        n: usize,
-        v: u64,
-        list: &[&picker::Bit],
-        value_x: f32,
-    ) {
-        let ui = self.ui;
-        let start = ui.cursor_pos()[0];
-        let avail = ui.content_region_avail()[0];
-        let x = if value_x > start && avail - (value_x - start) >= VALUE_MIN { value_x } else { start };
-        let width = avail - (x - start);
-        let two = width >= 2.0 * VALUE_MIN;
-        let half = (width * 0.5).floor();
-        for (i, bit) in list.iter().enumerate() {
-            if two && i % 2 == 1 {
-                ui.same_line_with_pos(x + half);
-            } else {
-                ui.set_cursor_pos_x(x);
-            }
-            let mut on = v >> bit.bit & 1 == 1;
-            if crate::theme::checkbox(ui, &format!("{}##b{}", bit.label, bit.bit), &mut on) {
-                let flipped = v ^ (1 << bit.bit);
-                self.write(r.address, flipped.to_le_bytes()[..n].to_vec(), &r.field.name);
-                self.actions.push(Action::Tag(TagAction::Seal));
-            }
-            self.hover(at, layout, r);
-        }
     }
 
     /// An integer run: a box each ([`sheet::integer`]) with its component
@@ -2368,35 +2270,51 @@ impl Cx<'_, '_> {
         refused.map(|why| (why, theme::ERROR))
     }
 
-    /// A fixed text field (`row::fixed_text`): one box of its characters,
+    /// A fixed text field (`char[n]`): one box of its characters,
     /// written NUL padded when the typing ends. Text it cannot hold is
     /// refused under the box (the note returned) and nothing is written.
     fn fixed_text(&mut self, a: u32, f: &Field, b: &[u8], count: u32, width: f32) -> Option<(String, [f32; 4])> {
         let ui = self.ui;
         let key = (self.tag, a);
-        let current = row::fixed_text(&f.kind, b).unwrap_or_default();
+        let current = tags::registry::text(b);
         let text = self.st.text.entry(key).or_insert_with(|| current.clone());
-        ui.set_next_item_width(width.max(1.0));
+        // Keep the counter on this line. Reserve its space only while
+        // editing, leaving the full column for the value at rest.
+        let editing = theme::editing_input(ui, "##v");
+        let reserve = if editing {
+            (ui.calc_text_size(format!("{count} / {count}"))[0] + GAP).min(width * 0.5)
+        } else {
+            0.0
+        };
+        ui.set_next_item_width((width - reserve).max(1.0));
         let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::unset_ink());
         let entered = theme::field_input(ui, "##v", || ui.input_text("##v", text).hint("None").enter_returns_true(true).build());
         let active = ui.is_item_active();
-        let typed = text.clone();
-        let refused = row::fixed_text_bytes(&typed, count).err();
-        if (entered || ui.is_item_deactivated_after_edit()) && typed != current {
-            match row::fixed_text_bytes(&typed, count) {
+        let edited = entered || ui.is_item_deactivated_after_edit();
+        if edited && *text != current {
+            match tags::registry::text_bytes(text, count) {
                 Ok(bytes) => {
                     self.write(a, bytes, &f.name);
                     self.actions.push(Action::Tag(TagAction::Seal));
                 }
-                Err(_) => {
-                    self.st.text.insert(key, current);
+                Err(why) => {
+                    *text = current;
+                    return Some((why, theme::ERROR));
                 }
             }
-        } else if !active {
-            // Follow the field (undo, another element) while not typing.
-            self.st.text.insert(key, current);
+        } else if active {
+            if editing {
+                let _caption = theme::push_caption(ui);
+                let counter = format!("{} / {count}", text.len());
+                ui.same_line_with_spacing(0.0, GAP);
+                ui.text_colored(theme::DIM, controls::fit_text(ui, &counter, (reserve - GAP).max(1.0)));
+            }
+            return tags::registry::text_bytes(text, count).err().map(|why| (why, theme::ERROR));
+        } else {
+            // Follow undo and edits made elsewhere.
+            *text = current;
         }
-        refused.filter(|_| active).map(|why| (why, theme::ERROR))
+        None
     }
 
     /// A float run: a box each, trimmed at rest (an angle in degrees;
@@ -2544,7 +2462,7 @@ impl Cx<'_, '_> {
         // The header's commands wrap at the row's right edge.
         self.ops_right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
         if n == 0 {
-            self.label(at, layout, r);
+            self.label(at, layout, r, VALUE_MIN);
             ui.text_disabled(r.summary.as_deref().unwrap_or_default());
             self.hover(at, layout, r);
             self.list_op(pair, child, n, &format!("{} Add##add", icon::PLUS), BlockOp::Add);
@@ -2932,13 +2850,11 @@ impl Cx<'_, '_> {
             .entry((self.tag, a))
             .or_insert_with(|| current.clone());
         let lines = (shown as f32 / 16.0).ceil().clamp(2.0, 16.0);
-        ui.input_text_multiline(
-            "##hex",
-            text,
-            [-1.0, lines * ui.text_line_height_with_spacing()],
-        )
-        .read_only(!editable)
-        .build();
+        theme::field_input(ui, "##hex", || {
+            ui.input_text_multiline("##hex", text, [-1.0, lines * ui.text_line_height_with_spacing()])
+                .read_only(!editable)
+                .build()
+        });
         let done = ui.is_item_deactivated_after_edit();
         let active = ui.is_item_active();
         if n > DATA_SHOWN {
@@ -3106,24 +3022,6 @@ mod tests {
         );
     }
 
-    /// Choices, references and Show as open the pick dialog: the panel
-    /// draws no combo.
-    #[test]
-    fn the_panel_has_no_combos() {
-        let combo = concat!("begin", "_combo");
-        for (file, text) in [
-            ("fields.rs", include_str!("fields.rs")),
-            ("fields/picker.rs", include_str!("fields/picker.rs")),
-            ("fields/row.rs", include_str!("fields/row.rs")),
-            ("fields/form.rs", include_str!("fields/form.rs")),
-            ("fields/block_bar.rs", include_str!("fields/block_bar.rs")),
-            ("fields/hierarchy.rs", include_str!("fields/hierarchy.rs")),
-            ("fields/reference.rs", include_str!("fields/reference.rs")),
-        ] {
-            assert!(!text.contains(combo), "{file} draws a combo");
-        }
-    }
-
     #[test]
     fn hex_round_trips() {
         let b: Vec<u8> = (0..40).collect();
@@ -3158,7 +3056,7 @@ mod tests {
         }
     }
 
-    /// A long label clips before the summary. Only a stacked form or
+    /// A long label clips before the summary. Only a stacked row or
     /// lack of room moves the summary to a second line.
     #[test]
     fn a_node_rows_summary_sits_at_the_column_or_under_its_label() {
@@ -3350,8 +3248,56 @@ mod tests {
             dir
         }
 
+        /// Five or more named options open a real list below the button.
+        /// Picking a row writes its original value and closes the list.
+        #[test]
+        fn a_combo_opens_under_its_button() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("combo");
+            let (mut app, ..) = tag_tests::app_with_registry(&dir, tag_tests::kinds_source(), tag_tests::kinds_registry());
+            let mut st = PanelState::default();
+            crate::probe::want(vec!["##enum-dropdown".into()]);
+            let frame = |h: &mut Headless, app: &mut crate::App, st: &mut PanelState| {
+                let mut actions = Vec::new();
+                h.draw(|ui| {
+                    ui.window("Fields###fields-test")
+                        .position([0.0, 0.0], Condition::Always)
+                        .size([800.0, 900.0], Condition::Always)
+                        .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
+                        .build(|| tag_panel(ui, &app.tags, tag_tests::weap_id(), None, st, &mut actions));
+                }).unwrap();
+                for action in actions {
+                    app.dispatch(action);
+                }
+            };
+            for _ in 0..3 {
+                frame(&mut h, &mut app, &mut st);
+            }
+            let button = rect(&h, "##enum-dropdown");
+            assert!(h.scene.find("Shotgun##pick-1").is_err());
+            let click = |h: &mut Headless, app: &mut crate::App, st: &mut PanelState, label: &str| {
+                let pos = h.scene.find(label).expect(label).1;
+                for down in [false, true, false, false, false] {
+                    h.mouse(pos, down);
+                    frame(h, app, st);
+                }
+            };
+            click(&mut h, &mut app, &mut st, "##enum-dropdown");
+            let first = rect(&h, "Undefined##pick-0");
+            assert!(first[1] >= button[3] - 1.0 && first[1] <= button[3] + 20.0, "{button:?} {first:?}");
+            assert!(first[0] >= button[0] - 1.0 && first[0] < button[2], "{button:?} {first:?}");
+            click(&mut h, &mut app, &mut st, "Shotgun##pick-1");
+            crate::probe::want(Vec::new());
+            assert!(h.scene.find("Shotgun##pick-1").is_err());
+            let read = |app: &crate::App| app.tags.read(tag_tests::weap_id(), tag_tests::WEAP + 6, 2).unwrap();
+            assert_eq!(read(&app), [1, 0]);
+            app.dispatch(Action::Undo);
+            assert_eq!(read(&app), [2, 0]);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
         /// A wide form uses a fixed label width for every control. On
-        /// a 380 pt panel the value goes under its label, from the
+        /// a 320 pt panel the value goes under its label, from the
         /// label's start, and nothing runs past the window. A reference row
         /// is as wide filled as empty, at the same column.
         #[test]
@@ -3363,14 +3309,14 @@ mod tests {
 
             draw(&mut h, &app.tags, &[], &mut st, 700.0, 0.0);
             let (speed, mode) = (rect(&h, "Speed##label"), rect(&h, "Mode##label"));
-            let (speed_v, choose) = (rect(&h, "##v-0"), rect(&h, "Auto###choose"));
+            let (speed_v, choose) = (rect(&h, "##v-0"), rect(&h, "Off###choose-0"));
             assert!(choose[0] >= mode[2] && choose[1] < mode[3], "beside: {mode:?} {choose:?}");
             assert!((speed_v[0] - choose[0]).abs() < 0.5, "one value column: {speed_v:?} {choose:?}");
             assert!((speed[0] - mode[0]).abs() < 0.5);
             inside(&h, 700.0);
 
-            draw(&mut h, &app.tags, &[], &mut st, 380.0, 0.0);
-            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Auto###choose"));
+            draw(&mut h, &app.tags, &[], &mut st, 320.0, 0.0);
+            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Off###choose-0"));
             assert!(choose[1] >= mode[3] - 0.5, "stacked: {mode:?} {choose:?}");
             // A selectable's rectangle may take half the item spacing each side.
             let half = h_spacing() * 0.5;
@@ -3378,7 +3324,7 @@ mod tests {
                 choose[0] >= mode[0] - 0.5 && choose[0] <= mode[0] + half + 0.5,
                 "from the label's start: {mode:?} {choose:?}"
             );
-            inside(&h, 380.0);
+            inside(&h, 320.0);
 
             // A part's item names the kit; the second part's names no tag.
             let parts = tag_tests::WEAP + 8 - app.tags.tag(tag_tests::weap_id()).unwrap().address;
@@ -3390,7 +3336,15 @@ mod tests {
                 assert!(button[0] >= item[2] && button[1] < item[3], "beside its label: {item:?} {button:?}");
                 assert!((button[0] - value[0]).abs() < 0.5, "the section's column: {button:?} {value:?}");
                 inside(&h, 600.0);
-                widths.push(button[2] - button[0]);
+                let end = if index == 0 {
+                    let arrow = rect(&h, "##ref-open");
+                    assert_eq!((arrow[0], arrow[1], arrow[3]), (button[2], button[1], button[3]));
+                    arrow[2]
+                } else {
+                    assert!(h.scene.find("##ref-open").is_err());
+                    button[2]
+                };
+                widths.push(end - button[0]);
             }
             assert!((widths[0] - widths[1]).abs() < 0.5, "filled and empty alike: {widths:?}");
             let _ = std::fs::remove_dir_all(&dir);
@@ -3405,21 +3359,55 @@ mod tests {
             let (app, ..) = tag_tests::app(&dir);
             let mut st = PanelState::default();
             draw(&mut h, &app.tags, &[], &mut st, 420.0, 250.0);
-            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Auto###choose"));
+            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Off###choose-0"));
             assert!(mode[0] >= 250.0, "indented: {mode:?}");
             assert!(choose[1] >= mode[3] - 0.5, "stacked: {mode:?} {choose:?}");
             let menu = rect(&h, "##row-more");
-            assert!(choose[2] <= menu[0] - sheet::RESET, "{choose:?} {menu:?}");
+            let last = rect(&h, "Auto###choose-2");
+            assert!(last[2] <= menu[0] - sheet::RESET, "{choose:?} {menu:?}");
             inside(&h, 420.0);
             let rows: Vec<_> = st.drawn.iter().map(|d| d.path.as_str()).collect();
             assert_eq!(rows, ["speed", "flags", "mode", "parts"]);
             let _ = std::fs::remove_dir_all(&dir);
         }
 
-        /// A short label in an inherited struct and the kind's own
-        /// choices and flags use one control x, including at the 720 pt
-        /// breakpoint. Both sections draw in the form's own window.
-        /// At 380 each control clears the label above it.
+        /// Use the exact form width, without the host window's padding.
+        fn draw_form(h: &mut Headless, doc: &TagDoc, st: &mut PanelState, width: f32) {
+            for _ in 0..5 {
+                h.draw(|ui| {
+                    let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([0.0; 2]));
+                    ui.window("Fields###fields-test")
+                        .position([0.0, 0.0], Condition::Always)
+                        .size([width, 1000.0], Condition::Always)
+                        .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
+                        .build(|| tag_panel(ui, doc, tag_tests::weap_id(), None, st, &mut Vec::new()));
+                }).unwrap();
+            }
+        }
+
+        /// The 108 pt left at 380 fits the number. The four named segments
+        /// need a full line, still clear of both action slots.
+        #[test]
+        fn a_number_fits_beside_its_label_while_a_wide_choice_stacks_at_380() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("mixed");
+            let (app, ..) = tag_tests::app_with_registry(&dir, tag_tests::kinds_source(), tag_tests::kinds_registry());
+            draw_form(&mut h, &app.tags, &mut PanelState::default(), 380.0);
+            let (label, number) = (rect(&h, "Speed##label"), rect(&h, "##v-0"));
+            assert_eq!(number[0], 208.0);
+            assert_eq!(number[2] - number[0], 96.0);
+            assert!(number[0] > label[2] && number[1] < label[3] && number[3] > label[1], "{label:?} {number:?}");
+            let mode = rect(&h, "Multiplayer weapon type##label");
+            let first = rect(&h, "None###choose-0");
+            let last = rect(&h, "###choose-4");
+            assert!(first[1] >= mode[3] && first[0] == 16.0, "{mode:?} {first:?}");
+            assert!(last[2] - first[0] > 108.0 && last[2] <= 316.0, "{first:?} {last:?}");
+            inside(&h, 380.0);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// The inherited number and the kind's short choice keep one x.
+        /// At 380 the two-column switch grid alone needs a second line.
         #[test]
         fn one_control_x_per_width_class() {
             let Some((_turn, mut h)) = headless() else { return };
@@ -3436,7 +3424,7 @@ struct item 0x4
 group weap 0x10
   0x0 struct item item
   0x4 flags16 flags bits=loud|quiet
-  0x6 enum16 mode values=off|on|auto
+  0x6 enum16 mode values=off|on
   0x8 block parts 0xc align 4
     0x0 tagref item groups=itmc
     0x8 u32 value
@@ -3448,27 +3436,19 @@ group weap 0x10
             let mut st = PanelState::default();
             st.sections.insert((tag, app.tags.tag(tag).unwrap().address, "item".into()), true);
             for width in [260.0, 380.0, 440.0, 480.0, 620.0, 719.0, 720.0, 800.0] {
-                for _ in 0..5 {
-                    h.draw(|ui| {
-                        let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([0.0; 2]));
-                        ui.window("Fields###fields-test")
-                            .position([0.0, 0.0], Condition::Always)
-                            .size([width, 1000.0], Condition::Always)
-                            .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
-                            .build(|| tag_panel(ui, &app.tags, tag, None, &mut st, &mut Vec::new()));
-                    }).unwrap();
-                }
+                draw_form(&mut h, &app.tags, &mut st, width);
                 assert_eq!(st.sections.len(), 2);
                 for item in items(&h).iter().filter(|i| i.label.ends_with("##label")) {
                     assert!(!item.window.contains('/'), "nested field row at {width}: {}", item.window);
                 }
-                let controls = [rect(&h, "##v-0"), rect(&h, "Auto###choose"), rect(&h, "flags-well")];
+                let controls = [rect(&h, "##v-0"), rect(&h, "Off###choose-0"), rect(&h, "Loud##b0")];
                 let labels = [rect(&h, "Speed##label"), rect(&h, "Mode##label"), rect(&h, "Flags##label")];
                 let label = if width < 720.0 { 180.0 } else { 220.0 };
-                let expected = sheet::SECTION_PAD[0] + sheet::LEAD + if width < 480.0 { 0.0 } else { label + sheet::LABEL_GAP };
-                for (c, l) in controls.iter().zip(&labels) {
+                for ((c, l), at_380) in controls.iter().zip(&labels).zip([false, false, true]) {
+                    let under = width == 260.0 || (width == 380.0 && at_380);
+                    let expected = sheet::SECTION_PAD[0] + sheet::LEAD + if under { 0.0 } else { label + sheet::LABEL_GAP };
                     assert!((c[0] - expected).abs() < 0.5, "{width}: expected x {expected}: {c:?}");
-                    if width < 480.0 {
+                    if under {
                         assert!(c[1] >= l[3] - 0.5, "{width}: under: {l:?} {c:?}");
                     } else {
                         assert!(c[0] > l[2] && c[1] < l[3], "{width}: beside: {l:?} {c:?}");
@@ -3647,9 +3627,9 @@ group weap 0x10
             format!("tag:{}:{}", group_text(t.group), t.name)
         }
 
-        /// With the library and World beside the form, Speed stacks. A
-        /// drag is one undo step, Tab keeps a typed value and the edit
-        /// survives a tab trip. Parking World puts Speed beside its label.
+        /// Speed fits beside its label with the library and World present
+        /// and after parking World. A drag is one undo step, Tab keeps a
+        /// typed value and the edit survives a tab trip.
         #[test]
         fn a_number_row_drags_types_and_keeps_its_edit_over_a_tab_trip() {
             use crate::script::{Button, Step};
@@ -3665,15 +3645,14 @@ group weap 0x10
             h.step(&mut app, &Step::Click("##tag-tab-data".into(), Button::Left)).unwrap();
             h.step(&mut app, &Step::Wait(3)).unwrap();
 
-            // The breakpoint follows the form, even in a 1280 pt window.
             let form = app.tag_views.live.drawn.form.expect("the form beside World");
-            assert!(form[2] - form[0] < sheet::STACK_UNDER, "narrow form: {form:?}");
+            let narrow = form[2] - form[0];
+            assert!((368.0..480.0).contains(&narrow), "narrow form: {form:?}");
             let label = rect(&h, "Speed##label");
             let value = rect(&h, "##v-0");
-            assert!(value[1] >= label[3], "below its label: {label:?} {value:?}");
-            let half = theme::Density::Form.space().item_spacing[0] * 0.5;
-            assert!((value[0] - label[0] - half).abs() < 0.5, "aligned with the label text: {label:?} {value:?}");
             let y = (value[1] + value[3]) * 0.5;
+            assert!(value[0] > label[2] && label[1] < y && label[3] > y, "beside: {label:?} {value:?}");
+            assert_eq!(value[2] - value[0], sheet::S);
             let x = value[0] + 24.0;
             h.step(&mut app, &Step::Move(format!("{x},{y}"))).unwrap();
             h.step(&mut app, &Step::Down).unwrap();
@@ -3710,7 +3689,7 @@ group weap 0x10
             app.frame.world_beside = Some(false);
             h.step(&mut app, &Step::Wait(4)).unwrap();
             let form = app.tag_views.live.drawn.form.expect("the form with World parked");
-            assert!(form[2] - form[0] >= sheet::STACK_UNDER, "wide form: {form:?}");
+            assert!(form[2] - form[0] > narrow, "parking World widens the form: {form:?}");
             let label = rect(&h, "Speed##label");
             let value = rect(&h, "##v-0");
             let y = (label[1] + label[3]) * 0.5;

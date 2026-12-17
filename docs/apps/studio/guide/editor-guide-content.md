@@ -420,23 +420,22 @@ How to change things:
 
 - **Numbers**: drag left or right, or double-click and type. Angles show
   in degrees.
-- **Choices**: click the value to open the picker, type to narrow it and
-  pick a named value. **Enter a number...** sets a value no name covers;
-  such a value reads `Value 7 (not named)`.
-- **Switches (flags)**: the row says how many are on (`2 of 9 on: Loud,
-  Quiet`). Open it to tick named switches; the rest are under **Unnamed
-  bits**, each `Bit 7`.
-- **Colours**: click the swatch.
+- **Text** shows a byte counter while you type. Leave one byte for the
+  end of the string.
+- **Choices** offer buttons for up to four names and a dropdown for
+  longer lists. The row menu has **Enter a number...** for values outside
+  the list. An unnamed value reads `Unknown (7)`.
+- **Switches (flags)** have a checkbox per named bit. Click the count to
+  fold or expand a long grid. **Unnamed bits** shows the rest.
+- **Colours** open their picker when you click the well.
 - **Names (string IDs)**: type a name and press Enter. A name the map
   doesn't have yet is added to it when you save (under 128 characters).
   Undo takes it back. Maps with new names have not been tried in the game
   yet.
-- **References to other tags**: the row shows the kind and the tag's
-  name (hover for its full path). **...** opens the picker: type to
-  narrow it and pick a tag, or **No tag**. Only tags of the right kind are
-  listed, all of them; when several kinds fit, **Kind** narrows to one.
-  **Open** jumps to that tag, **Import...** replaces that tag with a tag
-  bundle, and **Clear** sets the reference to no tag.
+- **References to other tags** show the name and kind. Click the name to
+  choose a tag or the arrow to open it. Hover for the full path.
+  In the row menu, **Import...** replaces the target from a tag bundle
+  and **Clear** removes the reference.
 - **Lists inside a tag (blocks)**: each list is a bar on the page. Click
   the bar to open it: it shows one entry's fields, and the button beside
   the list's name (`1  scope`, the entry's number and its title or name)
