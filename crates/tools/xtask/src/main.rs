@@ -574,6 +574,12 @@ struct NextestRun {
     superseded: superseded::Outcome,
 }
 
+// Listing invokes Cargo again and can rebuild the test binaries. Hosted
+// runners discard the workspace and nextest already reports the total skipped.
+fn list_for_cleanup() -> bool {
+    std::env::var_os("GITHUB_ACTIONS").is_none()
+}
+
 /// `drop` deletes the run's own executables after it (`prune::drop_ran`);
 /// a run another tier follows keeps them for it.
 fn run_nextest(
@@ -594,7 +600,7 @@ fn run_nextest(
     let mut skipped = None;
     let mut pruned = (0, 0);
     let mut dropped = superseded::Outcome::default();
-    if cases.is_some() {
+    if cases.is_some() && list_for_cleanup() {
         let mut l = nextest_command(ws, packages, tier, true, filter);
         l.envs(env);
         if let Ok((true, out)) = proc::output(&mut l)
@@ -667,10 +673,16 @@ fn add_libtest(summary: &mut Summary, blocks: &[report::LibtestBlock], prefix: &
         if b.passed + b.failed + b.ignored == 0 && b.failures.is_empty() {
             continue;
         }
-        let s = summary.entry(package_of(b)).or_default();
+        // A doctest count cannot fill in an unknown nextest skip count.
+        let s = summary.entry(package_of(b)).or_insert_with(|| report::PackageSummary {
+            skipped: Some(0),
+            ..Default::default()
+        });
         s.passed += b.passed;
         s.failed += b.failed.max(b.failures.len());
-        *s.skipped.get_or_insert(0) += b.ignored;
+        if let Some(skipped) = &mut s.skipped {
+            *skipped += b.ignored;
+        }
         for (name, out) in &b.failures {
             s.failures.push((format!("{prefix}{name}"), out.clone()));
         }
@@ -762,7 +774,9 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
         }
         if !to_run.is_empty() {
             println!("  {}", proc::show(&nextest_command(ws, &to_run, Tier::Normal, false, filter)));
-            println!("  {}", proc::show(&nextest_command(ws, &to_run, Tier::Normal, true, filter)));
+            if list_for_cleanup() {
+                println!("  {}", proc::show(&nextest_command(ws, &to_run, Tier::Normal, true, filter)));
+            }
         }
         if !docs.is_empty() {
             println!("  {}", proc::show(&doc_command(ws, &docs)));

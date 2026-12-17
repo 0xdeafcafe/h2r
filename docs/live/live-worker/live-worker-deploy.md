@@ -134,8 +134,9 @@ rolled back to names blobs of an earlier deploy, so they stay.
 
 `.github/workflows/live-deploy.yml` runs `deploy.sh production
 --yes-production` at most hourly (a schedule at minute 17) and on demand.
-Its `gate` job picks the commit: the newest master push the Linux
-workflow (`linux.yml`) passed, or the `sha` input of a manual run. A
+Its `gate` job uses `scripts/ci/live-commit.sh` to pick the newest master
+push with a successful `Linux / ubuntu-latest` job in `ci.yml`, or the
+`sha` input of a manual run. A
 scheduled run skips a commit already deployed: the deploy job leaves a
 `live-deployed-<sha>` Actions cache entry, and the gate looks it up. A
 manual run always deploys, so a change ships sooner with:
@@ -145,9 +146,17 @@ gh workflow run live-deploy.yml                 # the newest passed commit
 gh workflow run live-deploy.yml -f sha=<commit> # a given one
 ```
 
-The macOS and other platform workflows do not hold it back: the hosts run
-Linux. Every job checks out the gate's commit (`needs.gate.outputs.sha`),
-and four build jobs run in parallel before the deploy job:
+Only the Linux job gates automatic selection. The build jobs and deploy
+job check out the gate's commit (`needs.gate.outputs.sha`). If the same
+master push has a successful `Pages / build` job, the gate downloads its
+one-day `web-modules` artifact. `scripts/ci/check-web-modules.sh` checks
+the bundle before upload and after download.
+
+The gate stages a complete
+copy for this deploy and skips all three browser jobs. Missing, expired
+or incomplete bundles leave the browser jobs enabled.
+
+The host always builds. Any browser builds run alongside it.
 
 | Job | Builds | Artifact | The deploy job puts it in |
 |---|---|---|---|
@@ -158,7 +167,7 @@ and four build jobs run in parallel before the deploy job:
 
 The build jobs hold no secrets, and compile through sccache
 ([build-speed.md](../../dev/build-speed.md#ci)). The deploy job waits for
-all four and runs only if `linux-h2` passed, so the deploy builds and
+the selected jobs and runs only if `linux-h2` passed, so the deploy builds and
 pushes the host image for that commit's `h2` when the registry lacks its
 tag. The browser builds are each `continue-on-error`: a browser job
 uploads whatever its build wrote, the deploy job's fetch of a missing

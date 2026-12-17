@@ -407,15 +407,16 @@ about it ([ghidra.md](ghidra.md)).
 
 ## CI
 
-Public code builds in CI, one workflow per platform. Every push to
-`master` runs the short set: the repo checks and the wasm32 check
-(`ci.yml`), the Buck rules check (`buck.yml`, job `rules`) and the Linux
-host (`linux.yml`, clippy over the workspace and tests, reporting
-warnings without failing on them). The long set runs every six hours on
-`master`'s head, on pull requests and on manual dispatch: the macOS clippy
-and tests (`ci.yml`, job `macos`), the Buck build, Windows, iOS, Xbox and
-the XBE check. No workflow cancels or queues behind another run, so every
-push reports.
+Every push to `master` runs [CI](../../../.github/workflows/ci.yml).
+The repository, feature and wasm32 checks run alongside the Buck rules
+and Linux checks. CI calls Pages and Studio for matching changes
+(`scripts/ci/paths.sh`).
+
+Pull requests also run the macOS workspace
+suite and Buck build, which run on a six-hour schedule and by dispatch.
+The [Studio jobs](../../dev/build-speed.md#5-the-gate) share one test
+build on master. On pull requests the workspace suite covers Studio.
+Individual workflows remain available for manual dispatch.
 
 The workflows: [buck.yml](../../../.github/workflows/buck.yml)
 (`//crates/apps/cli:h2` through Buck2, and `go -C scripts/buck run . update --check`,
@@ -427,15 +428,14 @@ The workflows: [buck.yml](../../../.github/workflows/buck.yml)
 covers the repo checks and macOS (clippy and the tests), and
 [linux.yml](../../../.github/workflows/linux.yml) the Linux desktop host. Every Rust job runs the compiler `rust-toolchain.toml` pins, installed
 by rustup (`scripts/ci/install-rust.sh`, on every runner) and named in
-`RUSTUP_TOOLCHAIN`, and prints `rustc -V`. The Linux workflow and the
+`RUSTUP_TOOLCHAIN`, and prints `rustc -V`. Linux, Pages and the
 Live deploy's build jobs compile through sccache, the others with no
 rustc wrapper ([build-speed.md](../../dev/build-speed.md#ci)). No workflow touches the disc,
 so none builds the game module: the iOS and Xbox jobs stop at the runtime.
 
 Jobs that need the Git LFS files pull them through `.github/actions/lfs`,
 which caches them by object id; the Windows jobs share
-`.github/actions/windows-toolchain` (Rust, MSVC, LLVM 22). Each workflow
-cancels its older run on the same branch.
+`.github/actions/windows-toolchain` (Rust, MSVC, LLVM 22).
 
 ## Tests
 

@@ -1,11 +1,9 @@
 # The Linux desktop host's check and synthetic tests. Live's deploy waits
-# on this workflow only (live-deploy.yml): the hosts run Linux.
+# on this job only (live-deploy.yml): the hosts run Linux.
 name: Linux
 
 on:
-  push:
-    branches: [master]
-  pull_request:
+  workflow_call:
   workflow_dispatch:
 
 permissions:
