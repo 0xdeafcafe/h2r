@@ -2255,16 +2255,23 @@ fn push_frame(var: dear_imgui_rs::sys::ImGuiStyleVar, v: f32) {
     unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(var, v) };
 }
 
-/// A table's cell padding by raw call: for a table that begins right after
-/// and is its own window scope (a scrolling one), where a token may not be
-/// dropped. Popped by [`pop_cell_padding`] once it has begun.
-pub(crate) fn push_cell_padding(v: [f32; 2]) {
+/// A table's cell padding on the raw stack, for a table that is its own
+/// window scope (a scrolling one), where a token may not be dropped. Dear
+/// ImGui reads the padding at Begin and again at every row, so it stays
+/// until [`CellPadding`] is dropped.
+pub(crate) fn push_cell_padding(v: [f32; 2]) -> CellPadding {
     push_padding(dear_imgui_rs::sys::ImGuiStyleVar_CellPadding, v);
+    CellPadding
 }
 
-/// Pops [`push_cell_padding`].
-pub(crate) fn pop_cell_padding() {
-    pop_vars(1);
+/// That the cell padding is on the raw stack: dropping it pops it, on an
+/// early return too.
+pub(crate) struct CellPadding;
+
+impl Drop for CellPadding {
+    fn drop(&mut self) {
+        pop_vars(1);
+    }
 }
 
 fn pop_vars(n: i32) {
@@ -2307,6 +2314,21 @@ fn control_baseline(ui: &Ui, h: f32) {
         if !window.is_null() {
             let dc = &mut (*window).DC;
             dc.PrevLineTextBaseOffset = dc.PrevLineTextBaseOffset.max(offset);
+        }
+    }
+}
+
+/// The next item takes no text baseline. A table cell starts on the row's
+/// baseline, which a button in an earlier cell raised, and Dear ImGui
+/// lowers a selectable by it: a row's hit box then sat under its own wells
+/// and every row of the element table was 36 pt, not 26.
+pub(crate) fn level_with_cell(ui: &Ui) {
+    // SAFETY: the current window on the UI thread inside a frame (`ui`
+    // borrows it); null outside a window.
+    unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindow();
+        if !window.is_null() {
+            (*window).DC.CurrLineTextBaseOffset = 0.0;
         }
     }
 }
@@ -3304,6 +3326,13 @@ fn combo_face<'ui>(ui: &'ui Ui, id: &str, preview: &str, w: f32, tone: Option<[f
     // pop past the whole stack, and the list's rows take the plain style.
     pop_vars(1);
     pop_colours(if tone.is_some() { 4 } else { 3 });
+    // Escape closes the open list: Dear ImGui's own cancel does not reach a
+    // popup in Studio (as every anchored menu has found), so the list
+    // would stay open and eat the click meant for what lies under it. A
+    // text field in the list (its filter) keeps the key for itself.
+    if token.is_some() && ui.is_key_pressed(dear_imgui_rs::Key::Escape) && !ui.io().want_text_input() {
+        ui.close_current_popup();
+    }
     let h = ui.frame_height();
     // The box's own item is the last one only while its list is shut.
     let hovered = token.is_none() && ui.is_item_hovered();

@@ -514,10 +514,10 @@ impl Cx<'_, '_> {
         let mut write: Option<(String, Result<Value, String>)> = None;
         let mut key_move: Option<u32> = None;
         // On the raw stack: a scrolling table is its own window scope the
-        // moment it begins, where a token may not be dropped.
-        theme::push_cell_padding([gap, gap * 0.5]);
+        // moment it begins, where a token may not be dropped, and Dear
+        // ImGui reads the padding again at every row. Held to the table's end.
+        let _cell_pad = theme::push_cell_padding([gap, gap * 0.5]);
         let begun = ui.begin_table_with_sizing("##element-table", ncols, flags, [0.0, height], 0.0);
-        theme::pop_cell_padding();
         if let Some(_t) = begun {
             ui.table_setup_scroll_freeze(0, 1);
             ui.table_setup_column("##grip", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(grip_w)));
@@ -595,6 +595,8 @@ impl Cx<'_, '_> {
                     moved = Some((action, i));
                 }
                 ui.table_next_column();
+                // Level with the row's wells: a selectable alone would sit under them.
+                theme::level_with_cell(ui);
                 let mut selected = controls::list_row(ui, &format!("{i}##row{i}"), on);
                 if let Some(action) = pick::drop_target(ui, target, |p, t| doc_drop_check(doc, p, t)) {
                     moved = Some((action, i));
@@ -602,6 +604,8 @@ impl Cx<'_, '_> {
                 if titled {
                     ui.table_next_column();
                     let title = titles::title(&titles, i).map(str::to_owned).unwrap_or_else(|| i.to_string());
+                    // Level with the row's wells: a selectable alone would sit under them.
+                    theme::level_with_cell(ui);
                     selected |= controls::list_row(ui, &format!("{title}##title{i}"), on);
                     if ui.is_item_hovered() {
                         ui.set_item_tooltip(&title);
@@ -628,6 +632,8 @@ impl Cx<'_, '_> {
                     } else {
                         let ink = if value.is_null() || text.is_empty() { theme::DIM } else { theme::TEXT };
                         let _ink = ui.push_style_color(dear_imgui_rs::StyleColor::Text, ink);
+                        // Level with the row's wells: a selectable alone would sit under them.
+                        theme::level_with_cell(ui);
                         selected |= controls::list_row(ui, &format!("{text}##read{i}-{}", f.offset), on);
                     }
                 }
@@ -713,6 +719,7 @@ impl Cx<'_, '_> {
             }
             pick::pick_field(tag, &r.path, true);
         }
+        drop(_cell_pad);
         if let Some((action, i)) = moved {
             pick::clear_elements();
             to = Some(i);

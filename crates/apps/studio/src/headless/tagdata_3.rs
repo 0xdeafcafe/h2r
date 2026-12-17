@@ -97,7 +97,19 @@ impl Shot {
                     h.scene.find(label)?;
                 }
                 let dots = |i| h.scene.find(&format!("##element-more-{i}")).map(|(r, _)| r);
-                anyhow::ensure!((dots(1)?[1] - dots(0)?[1] - 26.0).abs() < 0.5, "table pitch");
+                // The form's pitch: a row's hit boxes sit level with its wells.
+                let pitch = dots(1)?[1] - dots(0)?[1];
+                if (pitch - 26.0).abs() >= 0.5 {
+                    let (top, bottom) = (dots(0)?[1] - 20.0, dots(1)?[1]);
+                    let in_row: Vec<String> = h
+                        .scene
+                        .items
+                        .iter()
+                        .filter(|i| i.rect[1] >= top && i.rect[1] < bottom && i.window.contains("##element-table"))
+                        .map(|i| format!("{:?} at {:?}", i.label, i.rect))
+                        .collect();
+                    anyhow::bail!("table pitch {pitch}: the first row drew {}", in_row.join(" | "));
+                }
             }
             Self::SecondTab => {
                 anyhow::ensure!(shown.element(id, field) == 1, "wrong tab");

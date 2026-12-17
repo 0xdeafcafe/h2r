@@ -121,6 +121,7 @@ Studio places it against the button instead
 | Across | left edges level; right edges level when the button's centre is in the viewport's right half or a left-aligned popup would cross its right edge |
 | Edges | kept 4 pt inside the viewport's work area |
 | Width | never narrower than the button; a caller's own size bounds still hold |
+| Closing | **Escape** closes it, in the frame the key is pressed (`controls::popup_anchor::AnchoredPopup`, held by every `begin_popup_below`; a dropdown's list closes the same way in `theme::combo_face`). A body with an Escape of its own sees the key first, and a text field in it (a filter) keeps the key. Dear ImGui's own cancel does not close a popup in Studio: before this, only bodies that handled the key themselves closed |
 
 `controls::menu`, `drop_menu`, `field_menu`, `ribbon` and the pane menus
 do this for every menu they draw. A site with its own popup opens it with

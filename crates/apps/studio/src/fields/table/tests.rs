@@ -135,7 +135,6 @@ fn nine_fixed_names_open_as_an_editable_title_column() {
 group weap 0x10
   0x0 unknown 0x8
   0x8 block parts 0x20 align 4
-  0xc unknown 0x4
     0x0 char[32] behavior_name
 ").unwrap();
         Registry::build(&schema, &defs)
