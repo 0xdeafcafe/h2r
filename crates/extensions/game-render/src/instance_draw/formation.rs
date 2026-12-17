@@ -20,6 +20,7 @@ use native_render::instance_models::ring_normal;
 use timeline::host_clock::Instant;
 
 mod order;
+pub(super) mod batch;
 
 /// The canyon's length and each place's, in world units (Studio
 /// director/live/place.rs, `CANYON` and `WIDTH`): opening `i` joins place
@@ -276,14 +277,14 @@ fn positions(piece: &Piece, groups: &[InstanceGroup]) -> Vec<[f32; 3]> {
 }
 
 /// Place `slot`'s paint-in from its pieces, sorted by id.
-fn paint(slot: u8, print: u64, mine: &[&Piece], groups: &[InstanceGroup]) -> Option<Paint> {
+fn paint(slot: u8, origin: [f32; 2], print: u64, mine: &[&Piece], groups: &[InstanceGroup]) -> Option<Paint> {
     let points: Vec<Vec<[f32; 3]>> = mine.iter().map(|p| positions(p, groups)).collect();
     if points.iter().all(Vec::is_empty) {
         return None;
     }
     let is_ground: Vec<bool> = mine.iter().map(|p| ground(p.id).is_some()).collect();
     let refs: Vec<&[[f32; 3]]> = points.iter().map(Vec::as_slice).collect();
-    let arrivals = order::arrivals(join(usize::from(slot) - 1), &refs, &is_ground);
+    let arrivals = order::arrivals(origin, &refs, &is_ground);
     let span = arrivals.iter().flatten().copied().filter(|a| a.is_finite()).fold(0., f32::max);
     let run = Run::new(span, print as u32);
     let keys: HashMap<String, Arc<[[u8; 2]]>> = mine
@@ -337,7 +338,7 @@ impl State {
                 mine.sort_by(|a, b| a.id.cmp(b.id));
                 let print = fingerprint(&mine);
                 if self.paint.as_ref().is_none_or(|p| p.slot != slot || p.print != print) {
-                    self.paint = paint(slot, print, &mine, groups);
+                    self.paint = paint(slot, join(opening), print, &mine, groups);
                 }
                 match self.paint.as_ref().map(|p| elapsed.map(|t| p.run.rows(t))) {
                     None => self.tracker.finish(opening),
@@ -351,6 +352,13 @@ impl State {
             }
         }
         let Some(p) = &self.paint else { return };
+        p.apply(rows, pieces, groups);
+    }
+}
+
+impl Paint {
+    fn apply(&self, rows: Option<([f32; 4], [f32; 4])>, pieces: &[Piece], groups: &mut [InstanceGroup]) {
+        let p = self;
         let stamp = (p.print ^ u64::from(p.slot).rotate_right(8)) | 1;
         let mut runs: Vec<Vec<RevealKeys>> = vec![Vec::new(); groups.len()];
         for piece in pieces {

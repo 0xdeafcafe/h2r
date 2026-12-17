@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "rules")]
 mod flag;
 #[cfg(feature = "rules")]
-mod flyover;
+pub(super) mod flyover;
 #[cfg(feature = "rules")]
 mod pickups;
 
@@ -508,6 +508,16 @@ fn slots(site: u8) -> [u8; MAX_DEFENDERS + 1] {
 // Region binding already sweeps a standing body against the entire live
 // ramp and landing. Check movable objects too, including unoccupied vehicles.
 pub(super) fn clear_post(m: &dyn GuestMemory, point: Point) -> Result<(), String> {
+    clearance(m, point, false)
+}
+
+// The six reusable drop posts can otherwise all be blocked by the six
+// defeated soldiers, leaving an earned pod waiting indefinitely.
+pub(super) fn clear_drop(m: &dyn GuestMemory, point: Point) -> Result<(), String> {
+    clearance(m, point, true)
+}
+
+fn clearance(m: &dyn GuestMemory, point: Point, allow_bodies: bool) -> Result<(), String> {
     use guest_layout::{ObjectHeader, object::ObjectType};
     let read = |e| format!("native clearance read: {e:?}");
     let pool = objects::array(m).map_err(read)?.ok_or("missing native object pool")?;
@@ -521,6 +531,11 @@ pub(super) fn clear_post(m: &dyn GuestMemory, point: Point) -> Result<(), String
             continue;
         }
         let body = h.object(m).map_err(read)?.ok_or("missing native obstacle body")?;
+        if allow_bodies && h.object_type(m).map_err(read)? == Some(ObjectType::Biped)
+            && body.damage_flags(m).map_err(read)? & guest_layout::object::DEPLETED != 0
+        {
+            continue;
+        }
         let centre = body.bound_center(m).map_err(read)?;
         let radius = body.bound_radius(m).map_err(read)?;
         if !radius.is_finite() || radius < 0. || !centre.iter().all(|v| v.is_finite()) {

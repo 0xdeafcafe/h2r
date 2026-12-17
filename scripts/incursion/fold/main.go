@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 type point struct{ X, Y, Z float64 }
@@ -63,16 +64,42 @@ func writeJSON(name string, v any) {
 	}
 }
 func main() {
-	if (len(os.Args) == 4 || len(os.Args) == 5) && os.Args[1] == "ford" {
+	if len(os.Args) == 6 && os.Args[1] == "spaces" {
+		if err := spaces(os.Args[2], os.Args[3], os.Args[4], os.Args[5]); err != nil {
+			panic(err)
+		}
+		return
+	}
+	if len(os.Args) == 5 && os.Args[1] == "opening" {
+		opening(os.Args[2], os.Args[3], os.Args[4])
+		return
+	}
+	if len(os.Args) == 5 && os.Args[1] == "grunts" {
+		edits, err := fordGrunts(os.Args[2], os.Args[3], nil)
+		if err != nil {
+			panic(err)
+		}
+		writeJSON(os.Args[4], edits)
+		return
+	}
+	if (len(os.Args) == 4 || len(os.Args) == 5 || len(os.Args) == 7) && os.Args[1] == "ford" {
 		var report aiReport
 		readJSON(os.Args[2], &report)
 		var destination string
-		if len(os.Args) == 5 {
+		if len(os.Args) >= 5 {
 			destination = os.Args[4]
 		}
 		ops, err := report.ford(destination)
 		if err != nil {
 			panic(err)
+		}
+		if len(os.Args) == 7 {
+			overlay, err := fordGrunts(os.Args[5], os.Args[6], report.fordSite())
+			if err != nil {
+				panic(err)
+			}
+			// Keep the startup script and navigation export last.
+			ops = slices.Insert(ops, len(ops)-2, overlay...)
 		}
 		writeJSON(os.Args[3], ops)
 		return

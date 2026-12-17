@@ -1,5 +1,5 @@
-//! One visit to the ford. A guard loss is evidence of progress nearby,
-//! without attributing the defeat to any particular combatant.
+//! One visit to the ford. Guard losses show progress without attributing
+//! the defeats to any particular combatant. Ford owns wave timing and delivery.
 use serde::Serialize;
 
 const SECOND: u64 = 30;
@@ -11,33 +11,43 @@ pub(super) enum Decision {
     Relief,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Tier {
+    Easy,
+    #[default]
+    Normal,
+    Hard,
+}
+
 #[derive(Default, Serialize)]
 pub(super) struct Pace {
+    tier: Tier,
+    earned: bool,
     reinforcement_requested: bool,
-    #[serde(skip)]
-    reserve_allowed: bool,
     relieved: bool,
-    // Slow average of missing vitality across observed contact, including
-    // earlier approaches. A retreat or a missing sample cannot heal it.
+    defeats: usize,
+    first_loss: Option<u64>,
+    // Recent damage decays faster than accumulated exposure to low vitality.
+    pressure: f32,
     strain: f32,
     steady_since: Option<u64>,
     danger_since: Option<u64>,
-    first_loss: Option<u64>,
+    progress_at: Option<u64>,
     #[serde(skip)]
     previous: Option<(u64, f32, f32)>,
-    #[serde(skip)]
-    defeats: usize,
 }
 
 impl Pace {
-    // Ford owns the deadline and placement. Once a pending request loses
-    // eligibility, recovery cannot revive it during the same visit.
-    pub(super) fn reserve_allowed(&self) -> bool {
-        self.reserve_allowed && !self.relieved
+    pub(super) fn tier(&self) -> Tier {
+        self.tier
     }
 
-    // Sample every tick, including when outside contact. "near" means in
-    // reach of a surviving guard. Defeats are cumulative for this visit.
+    // A later injury can change the inbound wave without revoking a delivery.
+    pub(super) fn earned(&self) -> bool {
+        self.earned
+    }
+
     pub(super) fn observe(
         &mut self,
         tick: u64,
@@ -46,149 +56,217 @@ impl Pace {
         near: bool,
         defeats: usize,
     ) -> Decision {
-        use Decision::*;
-        if self.relieved {
-            return Hold;
-        }
-        let first = self.defeats == 0 && defeats == 1;
+        let progress = defeats > self.defeats;
         self.defeats = self.defeats.max(defeats);
-        let valid = near && shield.is_finite() && health.is_finite() && health > 0.;
+        self.sample(tick, shield, health, near, progress);
+
+        // A double kill, simultaneous hit or missing player sample must not
+        // swallow the wave. Relief can follow on the next tick of danger.
+        if self.defeats > 0 && !self.reinforcement_requested {
+            self.first_loss = Some(tick);
+            self.reinforcement_requested = true;
+            return Decision::Reinforce;
+        }
+        if !self.relieved && self.danger_since.is_some_and(|t| tick - t >= 2 * SECOND) {
+            self.relieved = true;
+            return Decision::Relief;
+        }
+        Decision::Hold
+    }
+
+    fn sample(&mut self, tick: u64, shield: f32, health: f32, near: bool, progress: bool) {
+        let valid = shield.is_finite() && health.is_finite() && health > 0.;
         let previous = self
             .previous
             .take()
             .filter(|&(last, _, _)| tick > last && tick - last <= 5);
-        if !valid || previous.is_none() {
-            self.reserve_allowed = false;
-            self.first_loss = None;
+        if !valid || !near || previous.is_none() {
             self.steady_since = None;
             self.danger_since = None;
+            self.progress_at = None;
         }
         if !valid {
-            return Hold;
+            self.tier = Tier::Easy;
+            return;
         }
+
         let shield = shield.clamp(0., 1.);
         let health = health.min(1.);
-        self.previous = Some((tick, shield, health));
-        let Some((last, old_shield, old_health)) = previous else {
-            return Hold;
-        };
-        // Six seconds of observed contact halve the influence of old damage.
-        // A brief shield recovery alone should not trigger a counter-group.
-        let deficit = 1. - shield.min(health);
-        let weight = 1. - 0.5_f32.powf((tick - last) as f32 / (6 * SECOND) as f32);
-        self.strain += (deficit - self.strain) * weight;
-        let hit = old_shield - shield > 0.001 || old_health - health > 0.001;
-        let steady = shield >= 0.7 && health >= 0.85 && !hit;
-        self.reserve_allowed &= steady && defeats == 1;
+        let mut hit = false;
+        if near {
+            self.previous = Some((tick, shield, health));
+            if let Some((last, old_shield, old_health)) = previous {
+                let elapsed = (tick - last) as f32 / SECOND as f32;
+                let damage = (old_shield - shield).max(0.) + (old_health - health).max(0.);
+                hit = damage > 0.001;
+                // Half-lives of one and six seconds of observed contact.
+                // Neither a retreat nor missing samples count as recovery.
+                self.pressure = (self.pressure * 0.5_f32.powf(elapsed) + damage).min(1.);
+                let deficit = 1. - shield.min(health);
+                self.strain += (deficit - self.strain) * (1. - 0.5_f32.powf(elapsed / 6.));
+            }
+        }
+
         if shield <= 0.2 || (health <= 0.35 && shield <= 0.45) {
-            // Merely arriving with a low shield never earns relief. Start
-            // the clock only on a measured loss while close to the detail.
+            // Merely arriving with depleted shields never earns a boost.
             if hit {
                 self.danger_since.get_or_insert(tick);
-            }
-            if self.danger_since.is_some_and(|t| tick - t >= 2 * SECOND) {
-                self.relieved = true;
-                return Relief;
             }
         } else {
             self.danger_since = None;
         }
 
-        if self.reinforcement_requested || self.defeats > 1 {
-            return Hold;
-        }
-        if !steady {
-            self.steady_since = None;
-            self.first_loss = None;
-            return Hold;
-        }
-        let since = *self
-            .steady_since
-            .get_or_insert(if old_shield >= 0.7 && old_health >= 0.85 {
-                last
-            } else {
-                tick
-            });
-        if first && self.strain < 0.18 {
-            self.first_loss = Some(tick);
-        }
-        if self.first_loss.is_some_and(|t| tick - t <= 2 * SECOND)
-            && tick - since >= SECOND
-            && self.strain < 0.18
+        // Separate entry and exit thresholds keep the wave stable while
+        // shields recharge. A large hit cuts the difficulty immediately.
+        let hurting =
+            shield <= 0.45 || health <= 0.6 || self.pressure >= 0.45 || self.strain >= 0.32;
+        let recovering = self.tier == Tier::Easy
+            && (shield < 0.55 || health < 0.7 || self.pressure > 0.25 || self.strain > 0.24);
+        self.tier = if hurting || recovering {
+            Tier::Easy
+        } else {
+            Tier::Normal
+        };
+        if !near
+            || hit
+            || shield < 0.7
+            || health < 0.85
+            || self.pressure >= 0.15
+            || self.strain >= 0.18
         {
-            self.reinforcement_requested = true;
-            self.reserve_allowed = defeats == 1;
-            return Reinforce;
+            self.steady_since = None;
+            self.progress_at = None;
+            return;
         }
-        Hold
+        let since = *self.steady_since.get_or_insert(tick);
+        if progress {
+            self.progress_at = Some(tick);
+        }
+        // A quick opening loss can count once we have a second of evidence.
+        // Standing around after an old loss cannot earn a weapon.
+        if tick - since >= SECOND {
+            if self.progress_at.is_some_and(|t| tick - t <= 2 * SECOND) {
+                self.earned = true;
+            }
+            if self.earned {
+                self.tier = Tier::Hard;
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Decision::*, *};
+    use super::{Decision::*, Tier::*, *};
 
     #[test]
-    fn a_pending_reserve_needs_unbroken_contact_until_placement() {
-        for interruption in [
-            None,
-            Some((0.99, 1., true, 1)),
-            Some((1., 0.99, true, 1)),
-            Some((1., 1., false, 1)),
-            Some((f32::NAN, 1., true, 1)),
-            Some((1., 1., true, 2)),
-        ] {
-            let mut p = Pace::default();
-            let request = SECOND;
-            let check = request + 2 * SECOND;
-            for t in 0..=request + 3 * SECOND {
-                let normal = (1., 1., true, usize::from(t >= request));
-                let (shield, health, near, defeats) = if t == check {
-                    interruption.unwrap_or(normal)
-                } else {
-                    normal
-                };
-                let decision = p.observe(t, shield, health, near, defeats);
-                assert_eq!(decision, if t == request { Reinforce } else { Hold });
-                assert_eq!(
-                    p.reserve_allowed(),
-                    t >= request && (t < check || interruption.is_none()),
-                    "tick {t}, interruption {interruption:?}"
-                );
+    fn first_loss_always_schedules_one_wave_even_if_both_guards_fall() {
+        for defeats in [1, 2] {
+            for (shield, health, near) in [
+                (1., 1., true),
+                (0.1, 0.2, true),
+                (1., 1., false),
+                (0., 0., false),
+                (f32::NAN, 1., true),
+            ] {
+                let mut p = Pace::default();
+                assert_eq!(p.observe(0, shield, health, near, defeats), Reinforce);
+                assert_eq!(p.first_loss, Some(0));
+                for t in 1..=90 {
+                    assert_eq!(p.observe(t, shield, health, near, defeats), Hold);
+                }
+                assert_eq!(p.observe(91, 1., 1., true, 0), Hold);
+                assert_eq!(p.observe(92, 1., 1., true, 4), Hold);
+                assert_eq!(p.first_loss, Some(0));
             }
         }
     }
 
     #[test]
-    fn a_gap_in_observations_cancels_the_pending_reserve() {
+    fn a_quick_opening_clear_needs_one_second_of_continuous_contact_to_earn() {
+        for interrupted in [false, true] {
+            let mut p = Pace::default();
+            assert_eq!(p.observe(0, 1., 1., true, 2), Reinforce);
+            for t in 1..=90 {
+                let near = !interrupted || t != 10;
+                assert_eq!(p.observe(t, 1., 1., near, 2), Hold);
+                assert_eq!(p.earned(), t >= SECOND && !interrupted);
+            }
+            let status = serde_json::to_value(&p).unwrap();
+            assert_eq!(status["tier"], if interrupted { "normal" } else { "hard" });
+            assert_eq!(status["earned"], !interrupted);
+            assert_eq!(status["reinforcement_requested"], true);
+            assert_eq!(status["defeats"], 2);
+        }
+    }
+
+    #[test]
+    fn inbound_wave_tracks_damage_and_recovery_without_revoking_a_weapon() {
         let mut p = Pace::default();
         for t in 0..SECOND {
             assert_eq!(p.observe(t, 1., 1., true, 0), Hold);
+            assert!(!p.earned());
         }
-        assert_eq!(p.observe(SECOND, 1., 1., true, 1), Reinforce);
-        assert!(p.reserve_allowed());
-        for t in SECOND + 6..=4 * SECOND {
-            assert_eq!(p.observe(t, 1., 1., true, 1), Hold);
-            assert!(!p.reserve_allowed());
+        assert_eq!(p.observe(SECOND, 1., 1., true, 2), Reinforce);
+        assert_eq!(p.tier(), Hard);
+        assert!(p.earned());
+        assert_eq!(p.observe(31, 0.95, 1., true, 2), Hold);
+        assert_eq!(p.tier(), Normal);
+        assert_eq!(p.observe(32, 0.4, 1., true, 2), Hold);
+        assert_eq!(p.tier(), Easy);
+        for t in 33..=180 {
+            assert_eq!(p.observe(t, 1., 1., true, 2), Hold);
+            assert!(p.earned());
+            if t == 33 {
+                assert_eq!(p.tier(), Easy);
+            }
+            if t == 90 {
+                assert_eq!(p.tier(), Normal);
+            }
         }
+        assert_eq!(p.tier(), Hard);
     }
 
     #[test]
-    fn only_a_fresh_nearby_loss_can_raise_pressure_once() {
+    fn simultaneous_hit_and_progress_reduce_difficulty_without_idle_payout() {
         let mut p = Pace::default();
-        for t in 0..120 {
-            let expected = if t == SECOND { Reinforce } else { Hold };
-            assert_eq!(p.observe(t, 1., 1., true, usize::from(t >= 10)), expected);
+        for t in 0..90 {
+            assert_eq!(p.observe(t, 1., 1., true, 0), Hold);
+            assert_eq!(p.tier(), Normal);
         }
-        for t in 120..300 {
-            assert_eq!(p.observe(t, 1., 1., true, 2), Hold);
+        assert_eq!(p.observe(90, 0.1, 1., true, 1), Reinforce);
+        assert_eq!(p.tier(), Easy);
+        for t in 91..300 {
+            assert_eq!(p.observe(t, 1., 1., true, 1), Hold);
+            assert!(!p.earned());
         }
-        for (near, count) in [(false, 1), (true, 2)] {
+        assert_eq!(p.tier(), Normal);
+        assert_eq!(p.observe(300, 1., 1., true, 2), Hold);
+        assert!(p.earned());
+        assert_eq!(p.tier(), Hard);
+    }
+
+    #[test]
+    fn relief_is_once_per_visit_and_never_swallows_the_wave() {
+        for first in [32, 61, 90] {
             let mut p = Pace::default();
-            for t in 0..200 {
-                let defeats = if t < 50 { 0 } else { count };
-                assert_eq!(p.observe(t, 1., 1., near || t != 50, defeats), Hold);
+            for t in 0..240 {
+                let shield = if t == 0 || t == 120 { 1. } else { 0.1 };
+                let expected = if t == first {
+                    Reinforce
+                } else if t == 61 + u64::from(first == 61) {
+                    Relief
+                } else {
+                    Hold
+                };
+                assert_eq!(
+                    p.observe(t, shield, 1., true, usize::from(t >= first)),
+                    expected
+                );
+                assert!(!p.earned());
             }
+            assert!(p.relieved);
+            assert_eq!(p.tier(), Easy);
         }
     }
 
@@ -209,29 +287,22 @@ mod tests {
     }
 
     #[test]
-    fn sustained_damage_can_ease_pressure_once_and_rules_out_later_escalation() {
-        for pressured in [false, true] {
-            let mut p = Pace::default();
-            for t in 0..300 {
-                let defeats = usize::from(t >= if pressured { 35 } else { 200 });
-                let expected = match t {
-                    35 if pressured => Reinforce,
-                    110 => Relief,
-                    _ => Hold,
-                };
-                let shield = if (50..140).contains(&t) { 0.15 } else { 1. };
-                assert_eq!(p.observe(t, shield, 1., true, defeats), expected);
-                assert_eq!(p.reserve_allowed(), pressured && (35..50).contains(&t));
-            }
-        }
-    }
-
-    #[test]
-    fn recent_strain_survives_a_short_recovery() {
+    fn strain_outlasts_a_short_recovery_and_a_contact_gap() {
         let mut p = Pace::default();
-        for t in 0..300 {
-            let shield = if t < 180 { 0.35 } else { 1. };
-            assert_eq!(p.observe(t, shield, 1., true, usize::from(t >= 220)), Hold);
+        for t in 0..=180 {
+            assert_eq!(p.observe(t, 0.35, 1., true, 0), Hold);
         }
+        let strain = p.strain;
+        assert!(strain > 0.32);
+        for t in 181..300 {
+            assert_eq!(p.observe(t, 1., 1., false, 0), Hold);
+        }
+        assert_eq!(p.strain, strain);
+        for t in 300..340 {
+            assert_eq!(p.observe(t, 1., 1., true, 0), Hold);
+        }
+        assert_eq!(p.observe(340, 1., 1., true, 1), Reinforce);
+        assert_eq!(p.tier(), Easy);
+        assert!(!p.earned());
     }
 }

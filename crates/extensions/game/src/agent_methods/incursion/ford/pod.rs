@@ -1,0 +1,341 @@
+//! A single supply drop. The native crate falls under Havok. Only the
+//! observed landing earns a pickup, and the player still has to collect it.
+use super::*;
+use guest_layout::{Object, object::ObjectType, tags::GroupTag, view::Tags};
+
+const CAPSULE: &str = r"scenarios\objects\human\military\resupply_capsule\resupply_capsule_crate\resupply_capsule_crate";
+const RIFLE: &str = r"objects\weapons\rifle\battle_rifle\battle_rifle";
+const SETTLE_TICKS: u64 = 8;
+
+#[derive(Default)]
+enum Stage {
+    #[default]
+    Idle,
+    Waiting,
+    Releasing(PendingCall),
+    Falling,
+    Dispensing(PendingCall),
+    Delivered(Point),
+    Gone,
+    Failed,
+}
+
+#[derive(Default)]
+pub(super) struct Pod {
+    stage: Stage,
+    ground: Point,
+    since: u64,
+    capsule: u32,
+    rifle: u32,
+    crate_id: Option<u32>,
+    position: Option<Point>,
+    still: Option<(Point, u64)>,
+    pickup: Option<u32>,
+}
+
+fn resolve(m: &dyn GuestMemory, path: &str, group: [u8; 4]) -> Result<u32, String> {
+    let tag = sim_bridge::tag_names::datum_of(path, group)
+        .ok_or_else(|| format!("missing supply tag {path}"))?;
+    match Tags.get(m, DatumHandle(tag), GroupTag::from_chars(group)) {
+        Ok(Some(root)) if root != 0 => Ok(tag),
+        _ => Err(format!("unloaded supply tag {path}")),
+    }
+}
+
+fn spawn(calls: &Shared, tag: u32, pos: Point) -> Result<PendingCall, String> {
+    calls::submit(
+        calls,
+        Call::Spawn {
+            tag,
+            pos,
+            facing: None,
+            mp_scenario: None,
+        },
+    )
+}
+
+fn receipt(call: &PendingCall) -> Result<Option<u32>, String> {
+    let Some(answer) = call.outcome() else {
+        return Ok(None);
+    };
+    let made = answer.map_err(|e| e.message)?;
+    made["object"]
+        .as_str()
+        .and_then(|s| u32::from_str_radix(s, 16).ok())
+        .map(Some)
+        .ok_or_else(|| "missing supply object handle".into())
+}
+
+fn live(m: &dyn GuestMemory, id: u32, kind: ObjectType, tag: u32) -> Result<objects::Body, String> {
+    let read = |e| format!("supply object: {e:?}");
+    let (ty, b) = objects::get(m, DatumHandle(id))
+        .map_err(read)?
+        .ok_or("lost supply object")?;
+    if ty != kind as u8
+        || b.definition(m).map_err(read)? != Some(DatumHandle(tag))
+        || b.parent(m).map_err(read)?.is_some()
+    {
+        return Err("supply object changed or attached".into());
+    }
+    Ok(b)
+}
+
+impl Pod {
+    pub(super) fn busy(&self) -> bool {
+        matches!(
+            self.stage,
+            Stage::Waiting | Stage::Releasing(_) | Stage::Falling | Stage::Dispensing(_)
+        )
+    }
+
+    pub(super) fn weapon(&self) -> Option<Point> {
+        match self.stage {
+            Stage::Delivered(at) => Some(at),
+            _ => None,
+        }
+    }
+
+    pub(super) fn view(&self) -> Value {
+        let phase = match self.stage {
+            Stage::Idle => "idle",
+            Stage::Waiting => "waiting",
+            Stage::Releasing(_) => "releasing",
+            Stage::Falling => "falling",
+            Stage::Dispensing(_) => "dispensing",
+            Stage::Delivered(_) => "delivered",
+            Stage::Gone => "gone",
+            Stage::Failed => "failed",
+        };
+        json!({"phase":phase, "capsule":self.crate_id, "position":self.position,
+            "pickup":self.pickup, "weapon":self.weapon(), "item":"battle_rifle"})
+    }
+
+    pub(super) fn start(
+        &mut self,
+        m: &dyn GuestMemory,
+        calls: &Shared,
+        ground: Point,
+        tick: u64,
+    ) -> Result<(), String> {
+        if !matches!(self.stage, Stage::Idle) {
+            return Err("supply drop already requested".into());
+        }
+        if !ground.iter().all(|v| v.is_finite()) {
+            return Err("invalid supply drop site".into());
+        }
+        self.capsule = resolve(m, CAPSULE, *b"bloc")?;
+        self.rifle = resolve(m, RIFLE, *b"weap")?;
+        self.ground = ground;
+        self.since = tick;
+        self.stage = Stage::Waiting;
+        self.advance(m, calls, tick)
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        m: &dyn GuestMemory,
+        calls: &Shared,
+        tick: u64,
+    ) -> Result<(), String> {
+        // A pickup can move, be collected or despawn before its HUD timeout.
+        if let Stage::Delivered(_) = self.stage {
+            self.stage = self
+                .pickup
+                .and_then(|id| live(m, id, ObjectType::Weapon, self.rifle).ok())
+                .and_then(|b| b.position(m).ok())
+                .filter(|pos| pos.iter().all(|v| v.is_finite()))
+                .map_or(Stage::Gone, Stage::Delivered);
+        }
+        if !self.busy() {
+            return Ok(());
+        }
+        let result = self.step(m, calls, tick);
+        if result.is_err() {
+            // Dropping a pending ticket cancels it if still queued.
+            self.stage = Stage::Failed;
+        }
+        result
+    }
+
+    fn step(&mut self, m: &dyn GuestMemory, calls: &Shared, tick: u64) -> Result<(), String> {
+        if tick.saturating_sub(self.since) > 240 {
+            return Err("supply drop timed out".into());
+        }
+        match &self.stage {
+            Stage::Waiting => {
+                let Some(player) = body(m, None) else {
+                    return Ok(());
+                };
+                let [x, y, z] = self.ground;
+                if (player.at[0] - x).hypot(player.at[1] - y) < 2.
+                    || native::clear_drop(m, self.ground).is_err()
+                {
+                    return Ok(());
+                }
+                // Four units below the hovering Pelican, clear of its hull.
+                self.stage = Stage::Releasing(spawn(calls, self.capsule, [x, y, z + 9.])?);
+            }
+            Stage::Releasing(ticket) => {
+                if let Some(id) = receipt(ticket)? {
+                    self.crate_id = Some(id);
+                    self.stage = Stage::Falling;
+                }
+            }
+            Stage::Falling => {
+                let id = self.crate_id.ok_or("missing capsule handle")?;
+                let b = live(m, id, ObjectType::Crate, self.capsule)?;
+                let at = b.position(m).map_err(|_| "missing capsule position")?;
+                let v = Object::at(b.addr)
+                    .velocity(m)
+                    .map_err(|_| "missing capsule velocity")?;
+                self.position = Some(at);
+                if !self.settled(at, v, tick) {
+                    return Ok(());
+                }
+                // The crate's bounding radius is 0.52 WU. Leave room both
+                // for it and the clearance probe around the pickup.
+                for [dx, dy] in [[1.2, 0.], [-1.2, 0.], [0., 1.2], [0., -1.2]] {
+                    let site = [at[0] + dx, at[1] + dy, self.ground[2] + 0.25];
+                    if native::clear_drop(m, site).is_ok() {
+                        self.stage = Stage::Dispensing(spawn(calls, self.rifle, site)?);
+                        break;
+                    }
+                }
+            }
+            Stage::Dispensing(ticket) => {
+                if let Some(id) = receipt(ticket)? {
+                    let b = live(m, id, ObjectType::Weapon, self.rifle)?;
+                    let at = b.position(m).map_err(|_| "missing pickup position")?;
+                    if !at.iter().all(|v| v.is_finite()) {
+                        return Err("invalid pickup position".into());
+                    }
+                    self.pickup = Some(id);
+                    self.stage = Stage::Delivered(at);
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn settled(&mut self, at: Point, velocity: Point, tick: u64) -> bool {
+        // The native capsule's collision base is at local Z +0.003 WU.
+        // A stall aloft, a bounce or a slide is not a landing.
+        if !((at[2] - self.ground[2]).abs() <= 0.45
+            && distance2(at, self.ground) <= 1.5 * 1.5
+            && distance2(velocity, [0.; 3]) <= 0.15 * 0.15)
+        {
+            self.still = None;
+            return false;
+        }
+        if let Some((anchor, since)) = self.still
+            && distance2(at, anchor) <= 0.04 * 0.04
+        {
+            return tick.saturating_sub(since) >= SETTLE_TICKS;
+        }
+        self.still = Some((at, tick));
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guest_layout::{testing::FakeGuest, view::fake};
+
+    fn waiting() -> (FakeGuest, Shared, Pod) {
+        let (m, _, _) = super::super::super::tests::roster(None);
+        let calls = calls::shared();
+        calls::lock(&calls).arm();
+        let pod = Pod {
+            stage: Stage::Waiting,
+            ground: [5., 0., 0.],
+            capsule: 0xe4e5_0371,
+            rifle: 0xe3f1_027d,
+            ..Pod::default()
+        };
+        (m, calls, pod)
+    }
+
+    fn finish_spawn(
+        m: &mut FakeGuest,
+        calls: &Shared,
+        kind: ObjectType,
+        expected: u32,
+    ) -> objects::Body {
+        let batch = calls::lock(calls).drain();
+        let [(ticket, Call::Spawn { tag, pos, .. })] = batch.as_slice() else {
+            panic!("expected exactly one native spawn");
+        };
+        assert_eq!(*tag, expected);
+        let pool = objects::array(m).unwrap().unwrap();
+        let (id, header) = fake::push(m, &pool);
+        let b = objects::Body::at(0x30000 + 0x1000 * u32::from(id.index()));
+        m.map(b.addr, 0x400);
+        header.set_body(m, b.addr).unwrap();
+        header.set_kind(m, kind as u8).unwrap();
+        b.set_definition(m, Some(DatumHandle(*tag))).unwrap();
+        b.set_parent(m, None).unwrap();
+        b.set_position(m, *pos).unwrap();
+        let o = Object::at(b.addr);
+        o.set(m, Object::BOUND_CENTER, *pos).unwrap();
+        o.set(m, Object::BOUND_RADIUS, 0.52).unwrap();
+        calls::lock(calls).finish(*ticket, Ok(json!({"object":format!("{:08x}",id.raw())})));
+        b
+    }
+
+    #[test]
+    fn only_a_stationary_landed_capsule_releases_a_single_pickup() {
+        let (mut m, calls, mut pod) = waiting();
+        pod.advance(&m, &calls, 0).unwrap();
+        let b = finish_spawn(&mut m, &calls, ObjectType::Crate, pod.capsule);
+        assert_eq!(b.position(&m).unwrap(), [5., 0., 9.]);
+        pod.advance(&m, &calls, 1).unwrap();
+        pod.advance(&m, &calls, 30).unwrap();
+        assert!(!calls::lock(&calls).has_pending());
+        b.set_position(&mut m, pod.ground).unwrap();
+        let o = Object::at(b.addr);
+        o.set(&mut m, Object::BOUND_CENTER, pod.ground).unwrap();
+        pod.advance(&m, &calls, 40).unwrap();
+        o.set(&mut m, Object::VELOCITY, [0., 0., 1.]).unwrap();
+        pod.advance(&m, &calls, 45).unwrap();
+        o.set(&mut m, Object::VELOCITY, [0.; 3]).unwrap();
+        for tick in 46..54 {
+            pod.advance(&m, &calls, tick).unwrap();
+            assert!(!calls::lock(&calls).has_pending());
+        }
+        pod.advance(&m, &calls, 54).unwrap();
+        assert!(pod.weapon().is_none());
+        let pickup = finish_spawn(&mut m, &calls, ObjectType::Weapon, pod.rifle);
+        pod.advance(&m, &calls, 55).unwrap();
+        assert_eq!(pod.weapon(), Some(pickup.position(&m).unwrap()));
+        assert!(!pod.busy());
+        assert!(pod.start(&m, &calls, pod.ground, 56).is_err());
+        pod.advance(&m, &calls, 57).unwrap();
+        assert!(!calls::lock(&calls).has_pending());
+    }
+
+    #[test]
+    fn occupied_site_times_out_without_dropping_on_the_player() {
+        let (m, calls, mut pod) = waiting();
+        pod.ground = [0.; 3];
+        pod.advance(&m, &calls, 0).unwrap();
+        assert_eq!(pod.view()["phase"], "waiting");
+        assert!(pod.advance(&m, &calls, 241).is_err());
+        assert!(!pod.busy());
+        assert!(!calls::lock(&calls).has_pending());
+    }
+
+    #[test]
+    fn missing_capsule_or_wrong_definition_cannot_award_a_weapon() {
+        let (mut m, calls, mut pod) = waiting();
+        pod.advance(&m, &calls, 0).unwrap();
+        let b = finish_spawn(&mut m, &calls, ObjectType::Crate, pod.capsule);
+        pod.advance(&m, &calls, 1).unwrap();
+        b.set_definition(&mut m, None).unwrap();
+        assert!(pod.advance(&m, &calls, 2).is_err());
+        assert_eq!(pod.view()["phase"], "failed");
+        assert!(pod.weapon().is_none());
+        assert!(!calls::lock(&calls).has_pending());
+    }
+}

@@ -30,6 +30,8 @@ use serde_json::{Value, json};
 use super::{WithGuest, invalid, object, permit, with};
 use crate::{Access, Agent};
 
+pub mod formation;
+
 /// Instances at once.
 pub const MAX_INSTANCES: usize = 1024;
 /// Characters of an id.
@@ -77,6 +79,7 @@ pub struct Instance {
 /// The set of one map.
 #[derive(Clone, Debug, Default)]
 pub struct Set {
+    preview: Option<Arc<formation::Preview>>,
     /// The map epoch the instances were made for.
     epoch: u64,
     map: BTreeMap<String, Instance>,
@@ -89,7 +92,7 @@ impl Set {
     pub fn at_epoch(&mut self, epoch: u64) {
         if self.epoch != epoch {
             self.epoch = epoch;
-            if !self.map.is_empty() {
+            if self.preview.take().is_some() || !self.map.is_empty() {
                 self.map.clear();
                 self.rev += 1;
             }
@@ -98,6 +101,9 @@ impl Set {
 
     /// Adds or replaces `i`.
     pub fn put(&mut self, i: Instance) -> Result<(), String> {
+        if self.preview.as_ref().is_some_and(|p| p.contains(&i.id)) {
+            return Err(format!("{} is forming", i.id));
+        }
         if !self.map.contains_key(&i.id) && self.map.len() >= MAX_INSTANCES {
             return Err(format!("{} instances are live: remove some before adding {}", self.map.len(), i.id));
         }
@@ -118,7 +124,7 @@ impl Set {
     /// How many were there.
     pub fn clear(&mut self) -> usize {
         let n = self.map.len();
-        if n > 0 {
+        if self.preview.take().is_some() || n > 0 {
             self.map.clear();
             self.rev += 1;
         }

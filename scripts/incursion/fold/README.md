@@ -208,15 +208,54 @@ Open the new package with `doc.open`, verify all posts with
 solo Play session with the agent-enabled game. The original package
 remains available for editing.
 
-[The ford host](../../../crates/extensions/game/src/agent_methods/incursion/ford.rs)
-places guards at the two furthest separated posts in area 0. Within 15 world units
-of a live guard it tracks health, shields and recent damage each tick.
-After a strong opening defeat it has three seconds to add one guard at
-an unused area 0 post behind the player. Units, vehicles and crates
-can block a post. A fresh hit, retreat or loss of contact cancels that
-opportunity. A hit followed by two seconds in danger grants a one-time
-shield boost and rules out further escalation.
+### Airlift
 
-Defeating the entire detail grants one overshield. A missing unit without
-a recorded defeat fails the encounter. Leaving the area keeps the road
-open and the objective active.
+For Cascade seed 73, add the [Grunt squad](ai.md#optional-grunt-squad)
+and replay the opening edits before the final `nav.build`. Use the
+finished terrain mesh and the Studio scenery export with the two
+spent pods. Set the build directory to `incursion_fold_airlift`.
+The start keeps the player's loadout and looks west across the ford.
+
+```sh
+"$TMPDIR/fold" opening incursion_fold_cascade-mesh.json incursion_fold_cascade-trees.json opening-stage.json
+```
+
+[The ford host](../../../crates/extensions/game/src/agent_methods/incursion/ford.rs)
+places two Elites at the most distant pair of posts in area 0.
+The first defeat calls a Phantom. A defeat from that flight and at most
+one survivor trigger a second flight. The host samples damage, shields
+and health during contact within 15 world units. Injuries soften a
+pending wave. A hit followed by two seconds in danger grants one boost.
+
+| Contact | Launch delay | Troops | Interval |
+|---|---:|---|---:|
+| Struggling | 7 s | Two Grunts | 40 ticks |
+| Steady | 3 s | Grunt and Elite | 24 ticks |
+| Strong | 1 s | Two Elites | 15 ticks |
+
+One scripted aircraft uses the corridor at a time, starting with a
+Banshee pass. The host places native troops under the transport during
+hover. Without a flight they arrive on foot. Blocked posts wait until
+clear. On packages without Grunts, the first two tiers send one Elite.
+
+Defeating both waves and the guards grants an overshield. Progress
+during sustained healthy contact earns a Pelican supply drop after
+the fight. A battle rifle appears beside the settled capsule. Losing a
+guard handle without a recorded defeat fails the encounter.
+
+### Ravine sites
+
+Run `fold spaces mesh.json catalogue_dir exports_dir output_dir` for
+the seed 73 valley. The catalogue selects sections from Studio
+`geometry.read` exports `cluster:81f01fa4:57.json` and
+`cluster:81f01fa4:72.json`. The generated hulls in
+`content/incursion/fold` frame the conduit ends and the downstream
+recess. Both are exterior studies with solid rock behind them.
+
+The Director weighs travel, facing, bank, range, tier and prior visits.
+On the Airlift layout the chosen site starts forming within 20 world
+units of its approach. Wire outlines fill over 120 simulation ticks
+once materials are ready. Collision waits for a rendered frame and a
+clear footprint. Sites persist for the visit. The next objective is a
+proposal in [incursion.status](../../../docs/extensions/agent/agent-api-sim.md).
+The player can explore either bank during the fight.

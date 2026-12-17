@@ -185,20 +185,28 @@ live collision.
 In the solo campaign map `incursion_fold_cascade`, the game starts the
 [ford encounter](../../../scripts/incursion/fold/README.md#play-the-south-ford)
 on its own. Read `incursion.status` with the current `edit.map` epoch and
-`index: 1`. The result includes `phase` (waiting, placing, active, complete
-or failed), `members` with unit handles and defeat flags, `alive`,
+`index: 1`. The result includes `phase` (waiting, placing, active,
+reinforcing, complete or failed), `members` with unit handles, troop,
+wave number and defeat flags, `alive`,
 `overshield_awarded` and `error`. The campaign encounter has no start,
 redirect or stop command.
 
-`pace` reports recent strain, contact timers, `reinforcement_requested`
-and `relieved`. While the Director looks for an unseen reserve post,
-`reserve_until` gives the last eligible tick. A request can expire.
-Only a third member confirms placement.
+`pace` reports the tier, damage, strain, contact timers, relief and
+whether the player has earned a pod. `wave` records the pending drop,
+its scheduled launch tick and seats sent. Check `members` for actual
+placements and `waves_delivered` against `waves_total`. Initial guards
+and reinforcements use area 0. The order can include the forward area.
 
-A fresh hit, retreat or loss of contact cancels the request.
-Guards can move into the forward area, while
-initial and reserve spawns use area 0. Reserves skip posts blocked by a
-unit, vehicle or crate.
+`air` reports the current flight and whether the transport is overhead.
+`air_errors` records flight and supply failures. A grounded wave still
+deploys at clear posts. `supply` tracks capsule, landing and weapon
+handles. Check it after the fight, as `complete` describes combat alone.
+
+`next_site` reports route scores, visit history and the proposed activity.
+Its `live` flag is false because the activity has no active objective yet.
+On the Airlift layout, `reveal` reports each site's state (waiting, wire,
+painting, occupied, solid or skipped), paint ticks and any failure.
+Only solid pieces participate in collision.
 
 On a procedural route, `index` increases with each encounter, including return visits. Finish the current objective or stop
 its encounter before starting another. `target` and `objective` each

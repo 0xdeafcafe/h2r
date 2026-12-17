@@ -136,6 +136,16 @@ The tags change only the upload copy of the light stream. `formation` folds a st
 
 Timing starts when the renderer observes the patches and follows the monotonic host clock. Instances and patches have separate reads, so a slow frame can miss a web removal or the entire gate sequence. The draw has no presentation acknowledgement, and the effect can expire while paused. Geometry edits still rebuild the affected group and lighting can finish later.
 
+#### Fold site batches
+
+Fold uses the same keyed light stream and shader for the site chosen by the Director. `game::agent_methods::incursion::ford::reveal` parses the site's convex pieces from `content/incursion/fold` and resolves their surface roles to the Cascade map's Delta Temple stone and tower shaders. The entrance coordinates seed the order of growth.
+
+`agent::hot::instances::formation` keeps a preview separate from the solid set. `game_render::instance_draw::formation::batch` draws its wire outlines while the base pictures load. Once all pictures are bound, the material spreads over 120 simulation ticks. The renderer acknowledges the fully textured model when it prepares the frame's instance groups, before display.
+
+The host waits until no unit, vehicle or crate overlaps the new hulls. It then publishes all of their planes together and wakes nearby objects. A superseded or timed-out preview contributes no collision.
+
+Committed pieces persist on return visits and leave with the map's instance set. The static BSP and its navigation stay unchanged.
+
 ## Terrain patches
 
 The live terrain patches (`world.patch.*`, [agent-api-edit.md](../../../extensions/agent/agent-api-edit.md), "Live terrain patches") draw in the same world pass as one more group. `game::terrain_draw::frame` runs from `instance_draw::frame`, which appends its group to the instances' before the one `bodies::publish_instances` call, and sets the patches' `drawn` switch. A patch is one model and one body: 4,225 shared vertices, a part a material holding the cells that material has the most weight in, the two triangles a cell that collision reads (`Grid::triangles`, [terrain-patches.md](../../sim-collision/terrain-patches.md)), no hole cell, one LOD.

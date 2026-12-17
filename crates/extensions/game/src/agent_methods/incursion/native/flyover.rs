@@ -93,7 +93,7 @@ fn path(job: &Job, dir: i8) -> Option<[Point; 2]> {
 
 // An occupied vehicle, attached object or wreck belongs to the world.
 // A bad read never grants motion or erase authority.
-fn owned(m: &dyn GuestMemory, id: u32, tag: u32) -> Result<bool, RpcError> {
+pub(in super::super) fn owned(m: &dyn GuestMemory, id: u32, tag: u32) -> Result<bool, RpcError> {
     let read = |e| unavailable(format!("aircraft ownership: {e:?}"));
     let pool = objects::array(m)
         .map_err(read)?

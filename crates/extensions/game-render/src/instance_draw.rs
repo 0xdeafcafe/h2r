@@ -493,7 +493,7 @@ pub fn frame() {
 
 pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn guest_layout::GuestMemory>) -> crate::native_water_authored::inlets::Mask {
     instances::consumers().set_drawn(true);
-    let (rev, all) = instances::latest();
+    let (rev, all, preview) = instances::formation::frame();
     let to_sun = native_render::glamour::sun();
     let ambient = instance_models::ambient();
     let running = crate::native_map::running_name();
@@ -601,6 +601,7 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
         &pieces,
         &mut out,
     );
+    let drawn = formation::batch::frame(preview.as_ref(), running.as_deref(), &pieces, &mut out);
     if incursion {
         let lamp = mem.and_then(lamp::player);
         for group in out.iter_mut().filter(|g| g.built.is_some()) {
@@ -608,6 +609,9 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
         }
     }
     bodies::publish_instances(out);
+    if let Some((batch, ticks)) = preview.zip(drawn) {
+        batch.drawn(ticks);
+    }
     if let Some(slot @ 1..=4) = forming {
         inlets = crate::native_water_authored::inlets::without_slot(inlets, slot);
     }

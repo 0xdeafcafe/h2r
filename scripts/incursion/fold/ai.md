@@ -47,6 +47,33 @@ The [navigation stage](README.md#play-the-south-ford) adds the endpoints
 to a separate area on the same primary order. The native AI chooses
 whether to use them. A survey without `Pursuit` keeps the six-post layout.
 
+## Optional Grunt squad
+
+Export an unfiltered `encounters.list` and `tag.list` including the
+map's `char` tags. For a saved south ford with one guard squad, generate
+an overlay and replay its edits once with block growth enabled.
+
+```sh
+"$TMPDIR/fold" grunts encounters.json tags.json grunts-stage.json
+```
+
+The stage resolves the map's Grunt character by path and the plasma
+pistol by weapon palette entry. If the character needs a palette entry,
+check that the returned `character` matches the following squad edit.
+Squad 1, `ford_grunts`, uses the existing primary order, zone 0 and
+guard post 1. The squad has one starting location. The host chooses
+when to place it. Check with `encounters.list` and `encounters.check`
+before saving. Navigation stays in place.
+
+For a fresh campaign starter, provide the same exports from that
+starter. The generated stage uses the surveyed position of post 1
+and includes the squad before the startup script and navigation export.
+Without the two export arguments the original stage stays unchanged.
+
+```sh
+"$TMPDIR/fold" ford posts.json stage.json incursion_fold_patrol encounters.json tags.json
+```
+
 To reproduce the saved-map check, put the three named inputs in one
 directory and run from this directory.
 

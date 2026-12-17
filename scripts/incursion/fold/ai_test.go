@@ -204,3 +204,48 @@ func TestFordRequiresLocalPosts(t *testing.T) {
 		}
 	}
 }
+
+func TestFordGrunts(t *testing.T) {
+	dir := t.TempDir()
+	enc, tags := filepath.Join(dir, "enc.json"), filepath.Join(dir, "tags.json")
+	e := op{
+		"characters": []paletteEntry{{0, "guard"}},
+		"weapons":    []paletteEntry{{0, "rifle"}, {1, plasmaPistol}},
+		"squads":     []op{{"name": "ford_guard", "team": 3, "starts": []op{{"facing": 1.25}}}},
+		"zones":      []op{{"name": "south_ford", "positions": []op{{}, {"index": 1, "position": [3]float64{1, 2, 3}}, {}, {}, {}, {}}}},
+		"orders":     []op{{"primary": []op{{"zone": 0, "area": 0}}}},
+	}
+	writeJSON(enc, e)
+	writeJSON(tags, op{"tags": []op{{"group": "bipd", "name": gruntCharacter}}})
+	if _, err := fordGrunts(enc, tags, nil); err == nil {
+		t.Fatal("accepted a biped in place of a character")
+	}
+	writeJSON(tags, op{"tags": []op{{"group": "char", "name": gruntCharacter}}})
+	stage, err := fordGrunts(enc, tags, nil)
+	if err != nil || len(stage) != 4 || stage[0].Params["tag"] != gruntCharacter ||
+		stage[1].Params["name"] != "ford_grunts" || stage[3].Params["position"] != [3]float64{1, 2, 3} ||
+		stage[3].Params["facing"] != 1.25 {
+		t.Fatal(stage, err)
+	}
+	fields := stage[2].Params["fields"].(op)
+	if fields["character"] != 1 || fields["initial_weapon"] != 1 || fields["initial_zone"] != 0 ||
+		fields["initial_order"] != 0 || fields["team"] != 3 {
+		t.Fatal(fields)
+	}
+	e["characters"] = []paletteEntry{{0, "guard"}, {1, gruntCharacter}}
+	writeJSON(enc, e)
+	reused, err := fordGrunts(enc, tags, nil)
+	if err != nil || !reflect.DeepEqual(reused, stage[1:]) {
+		t.Fatal("did not reuse palette entry", err)
+	}
+	site := aiSite{Posts: []point{{}, {metres, 2 * metres, metres}}}
+	future, err := fordGrunts(enc, tags, &site)
+	if err != nil || future[2].Params["position"] != [3]float64{1, 2, 1.04} {
+		t.Fatal("new map did not use surveyed post", err)
+	}
+	e["weapons"] = []paletteEntry{{0, "rifle"}}
+	writeJSON(enc, e)
+	if _, err := fordGrunts(enc, tags, nil); err == nil {
+		t.Fatal("accepted missing plasma pistol")
+	}
+}

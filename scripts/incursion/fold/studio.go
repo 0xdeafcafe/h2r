@@ -16,6 +16,103 @@ type studioEdit struct {
 	ExpectIndex *int   `json:"expect_index,omitempty"`
 }
 
+const gruntCharacter = `objects\characters\grunt\ai\grunt`
+const plasmaPistol = `objects\weapons\pistol\plasma_pistol\plasma_pistol`
+
+type paletteEntry struct {
+	Index int
+	Tag   string
+}
+
+// Use an unfiltered encounters.list and the same map's tag.list. Only
+// the character palette can grow here. The weapon must already be in it.
+func fordGrunts(encounters, tags string, site *aiSite) ([]studioEdit, error) {
+	var e struct {
+		Characters, Weapons []paletteEntry
+		Squads              []struct {
+			Index, Team, Zone, Order int
+			Name                     string
+			Starts                   []struct{ Facing float64 }
+		}
+		Zones []struct {
+			Index     int
+			Name      string
+			Positions []struct {
+				Index, Area int
+				Position    [3]float64
+			}
+		}
+		Orders []struct {
+			Index   int
+			Primary []struct{ Zone, Area int }
+		}
+	}
+	var catalog struct {
+		Tags []struct{ Group, Name string }
+	}
+	readJSON(encounters, &e)
+	readJSON(tags, &catalog)
+	if len(e.Squads) != 1 || len(e.Zones) == 0 || len(e.Orders) == 0 ||
+		e.Squads[0].Index != 0 || e.Squads[0].Team != 3 || e.Squads[0].Zone != 0 ||
+		e.Squads[0].Order != 0 || len(e.Squads[0].Starts) != 1 ||
+		e.Zones[0].Index != 0 || e.Orders[0].Index != 0 || len(e.Orders[0].Primary) == 0 ||
+		e.Orders[0].Primary[0].Zone != 0 || e.Orders[0].Primary[0].Area != 0 {
+		return nil, fmt.Errorf("expected a single Covenant squad with one start and order 0 holding zone 0 area 0")
+	}
+	var start [3]float64
+	facing := 1.55
+	if site != nil {
+		// The generator places the original guard at post 0.
+		p := site.Posts[1]
+		start = [3]float64{p.X / metres, p.Y / metres, p.Z/metres + .04}
+	} else {
+		z := e.Zones[0]
+		if e.Squads[0].Name != "ford_guard" || z.Name != "south_ford" ||
+			len(z.Positions) < fordGuards || z.Positions[1].Index != 1 || z.Positions[1].Area != 0 {
+			return nil, fmt.Errorf("expected the south ford guard layout with a separate second post")
+		}
+		start, facing = z.Positions[1].Position, e.Squads[0].Starts[0].Facing
+	}
+	var edits []studioEdit
+	edit := func(params op) {
+		edits = append(edits, studioEdit{"encounters.edit", params, nil})
+	}
+	find := func(palette []paletteEntry, name string) int {
+		for i, entry := range palette {
+			if entry.Index == i && entry.Tag == name {
+				return i
+			}
+		}
+		return -1
+	}
+	weapon := find(e.Weapons, plasmaPistol)
+	if weapon < 0 {
+		return nil, fmt.Errorf("plasma pistol missing from the weapon palette")
+	}
+	character := find(e.Characters, gruntCharacter)
+	if character < 0 {
+		present := false
+		for _, t := range catalog.Tags {
+			if t.Group == "char" && t.Name == gruntCharacter {
+				present = true
+				break
+			}
+		}
+		if !present {
+			return nil, fmt.Errorf("grunt character missing from this map's tags")
+		}
+		character = len(e.Characters)
+		edit(op{"op": "add", "kind": "character", "tag": gruntCharacter})
+	}
+	edit(op{"op": "add", "kind": "squad", "name": "ford_grunts"})
+	edit(op{"op": "set", "target": op{"kind": "squad", "index": 1}, "fields": op{
+		"team": 3, "character": character, "initial_weapon": weapon, "initial_zone": 0,
+		"initial_order": 0, "normal_count": 1, "legendary_count": 1,
+	}})
+	edit(op{"op": "add", "kind": "start", "squad": 1, "position": start, "facing": facing})
+	return edits, nil
+}
+
 func (plan scenePlan) stage(base []planting, root, dir string) []studioEdit {
 	if len(plan.Trees) != len(base) {
 		panic("different scenery count")
