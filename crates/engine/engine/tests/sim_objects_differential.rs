@@ -2862,6 +2862,7 @@ impl ::sim_objects::vehicle::VehicleHost for TypedVehicle<'_> {
         let count = self.u32(d + 0x2f0) as i32;
         let block = self.u32(d + 0x2f4);
         ::sim_objects::vehicle::Definition {
+            body: ::sim_objects::vehicle_body::Halo2Body::read(|a| self.g.u32(a).ok(), d).unwrap_or_default(),
             address: d,
             kind: self.g.u16(d + 0x1f0).unwrap() as i16,
             flags_1ec: self.u32(d + 0x1ec),

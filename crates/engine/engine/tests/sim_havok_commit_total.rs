@@ -566,7 +566,7 @@ fn entry_cpu(fpu: Fpu) -> runtime::CpuAbi {
 /// call inside the [`fx_walk`] listener, answered in Rust) as the runtime
 /// would make it. How it ended and the guest calls it made.
 fn drive_arm(g: &mut runtime::Guest, cpu: &mut runtime::CpuAbi, why: &str) -> (Committed, u32) {
-    let (mut drive, mut next) = Drive::begin_with(cpu, g, Some(fx())).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
+    let (mut drive, mut next) = Drive::begin_with(cpu, g, Some(effect_listener_descriptor())).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
     assert_eq!(drive.target, EXIT, "{why}: the return address");
     loop {
         match next {
@@ -693,7 +693,7 @@ const DESTROY: u32 = 0x0017_7260;
 const UPDATE: u32 = 0x0017_b030;
 const SPAWN: u32 = 0x0017_5fa0;
 const ATTACH: u32 = 0x0018_9650;
-const CONTACT: u32 = 0x0022_84c0;
+const CONTACT_EFFECT: u32 = 0x0022_84c0;
 const GEOMETRY: u32 = 0x0022_7af0;
 /// The listener's `+0x04`: the effect calls (1 or 2) in the low bits; it
 /// rejects the contact; it reads a word past guest memory after its first
@@ -715,7 +715,7 @@ fn convention(target: u32) -> (Vec<&'static str>, u32) {
         UPDATE => (vec!["ecx", "eax", "xmm0"], 3),
         SPAWN => (vec![], 1),
         ATTACH => (vec!["eax"], 1),
-        CONTACT => (vec!["ecx"], 10),
+        CONTACT_EFFECT => (vec!["ecx"], 10),
         GEOMETRY => (vec!["eax", "edi"], 8),
         t => panic!("an effect call to {t:#x}"),
     }
@@ -796,7 +796,7 @@ fn fx(bus: &mut dyn Bus, e: &Effect) -> u32 {
             fold_in(&mut fold, bus, e.args[0], 2);
             bus.wr(e.args[0] + 0x0c, out(n, 3));
         }
-        CONTACT => {
+        CONTACT_EFFECT => {
             fold_in(&mut fold, bus, e.args[0], 3);
             for (k, &p) in e.args[4..6].iter().enumerate() {
                 if p != 0 {
@@ -896,7 +896,7 @@ fn fx_walk(j: &mut Journal, fpu: Fpu, calls: &mut dyn HoldCalls, this: u32, even
     Ok(())
 }
 
-fn fx() -> Listener {
+fn effect_listener_descriptor() -> Listener {
     Listener { entry: FX_ENTRY, walk: fx_walk }
 }
 
@@ -927,7 +927,7 @@ impl HoldCalls for Direct {
         Ok(())
     }
     fn contact_effects(&mut self, j: &mut Journal, f: &mut Frame, _: Fpu, entry: u32, args: [u32; 10]) -> Result<(), HaloFallback> {
-        direct(j, Some(f), CONTACT, &[entry], &args);
+        direct(j, Some(f), CONTACT_EFFECT, &[entry], &args);
         Ok(())
     }
     fn contact_geometry(&mut self, j: &mut Journal, f: &mut Frame, _: Fpu, out_a: u32, out_b: u32, args: [u32; 8]) -> Result<(), HaloFallback> {
@@ -1062,7 +1062,7 @@ fn a_decline_after_an_effect_call_strands_the_call() {
         let mut g = guest(&mem);
         let mut cpu = entry_cpu(fpu);
         // The probe stops at the first effect call, so the arm takes the call.
-        let (mut drive, mut next) = Drive::begin_with(&mut cpu, &mut g, Some(fx())).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
+        let (mut drive, mut next) = Drive::begin_with(&mut cpu, &mut g, Some(effect_listener_descriptor())).unwrap_or_else(|f| panic!("{why}: declined {f:?}"));
         loop {
             match next {
                 Next::Call(call) => {
@@ -1303,7 +1303,7 @@ fn the_pow_curve_types_match_the_lifted_function() {
         for k in 0..0x40 {
             word(&mut mem, RECORD + 4 * k, bits(&mut r, 0.0, 1.0));
         }
-        let second = (seed / 2) % 2;
+        let second = ((seed / 2) % 2) as u32;
         word(&mut mem, RECORD, kind | second << 8);
         if kind == 9 {
             // Exponents mostly positive, some negative, some near zero.

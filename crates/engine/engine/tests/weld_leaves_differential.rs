@@ -20,6 +20,7 @@
 use engine::sim_physics::weld_leaves::{self, Leaf};
 use guest_layout::points;
 use ir::interp::{Cpu, FlatMemory};
+use lifted::Code;
 use lifted::cpu::{diff, from_interp, to_interp};
 use lifted::image::{Image, Rng};
 use runtime::{CpuAbi, Guest, guest::Permissions};
