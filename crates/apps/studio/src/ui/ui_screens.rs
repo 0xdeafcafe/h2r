@@ -312,7 +312,7 @@ fn toolbar(ui: &Ui, app: &mut App, st: &mut UiScreensUi) -> bool {
         if shot.from_disc {
             format!("{} from the disc", icon::DISC)
         } else {
-            format!("{} synthetic (no disc)", icon::INFO)
+            format!("{} Synthetic", icon::INFO)
         }
     });
     controls::action_group(ui, |row| {
@@ -322,6 +322,7 @@ fn toolbar(ui: &Ui, app: &mut App, st: &mut UiScreensUi) -> bool {
         }
         if let Some(source) = &source {
             row.item(row.ui().calc_text_size(source)[0], |ui| controls::readout(ui, source, None));
+            ui.set_item_tooltip("The preview uses disc art when available and placeholders otherwise");
         }
     });
     if matches!(s.pick.as_ref(), Some(Pick::Native { .. })) {

@@ -44,11 +44,12 @@ move, resize or retype its widgets.
   - Hover a widget to see its name. With a disc open the pictures use
     its art and fonts. Without one they use placeholders ("synthetic")
     and skip checks that need the art.
-  - **Transport** (the row above the picture): pick **Open** or
-    **Close** and press **Play** to watch the screen's transition.
-    **Loop** repeats it, the **Tick** bar scrubs it (its number the
-    seconds in), **Speed** runs it at 0.25 to 2 times, and **Onion** outlines the widgets a moment
-    before and after. **Rest** shows the screen settled.
+  - **Playback** has its own row above the picture. Pick **Open** or
+    **Close** and press **Play** to watch the transition, or **Loop** to
+    repeat it. Drag **Tick** to scrub through time or **Speed** to play
+    at 0.25 to 2 times the usual rate. **Onion** outlines the widgets a
+    moment before and after the current pose, and **Rest** shows the
+    settled screen.
   - **Editing**: click a widget to select it. Drag it to move it, or drag
     one of its eight handles to resize it. It snaps to other widgets'
     edges and centres; hold Shift to place it freely. The arrow keys

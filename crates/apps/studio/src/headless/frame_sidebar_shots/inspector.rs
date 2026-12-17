@@ -164,3 +164,30 @@ fn campaigns_shows_the_selected_title_with_guides_off() {
         }
     });
 }
+
+#[test]
+fn campaigns_keeps_playback_on_one_row_with_separate_bar_labels() {
+    capture("campaign playback", |h, found| {
+        let t = crate::play::testing::Temp::new("campaign-playback");
+        let mut app = campaigns(&t);
+        snap(h, &mut app, found, "campaign-playback");
+        let mut top = None;
+        for id in ["##ui-transition", "##ui-play", "##ui-loop", "##ui-scrub", "##ui-speed", "##ui-onion", "##ui-rest"] {
+            let Ok((r, _)) = h.scene.find(id) else {
+                found.0.push(format!("missing {id}"));
+                continue;
+            };
+            let first = *top.get_or_insert(r[1]);
+            if (r[1] - first).abs() > 1.0 {
+                found.0.push(format!("{id} wrapped to {} from {first}", r[1]));
+            }
+        }
+        for (text, id) in [("Zoom", "##ui-zoom"), ("Tick", "##ui-scrub"), ("Speed", "##ui-speed")] {
+            if !h.controls.iter().any(|d| d.shown == text && d.kind == crate::ui::controls::Kind::Readout)
+                || h.scene.find(id).is_err()
+            {
+                found.0.push(format!("{text} needs a separate label and bar"));
+            }
+        }
+    });
+}

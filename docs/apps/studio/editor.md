@@ -430,9 +430,11 @@ UI; `ui/ui_screens.rs` draws it.
   `ui.set_string` are tag edits past a rect (`edit::retail_tag`). The design, the
   refusals and the `ui.*` edit methods are in docs/extensions/game/ui-builder.md
   "Editing in the editor".
-- **The transport** (`ui/ui_screens/transport.rs`): the kit's Open and
-  Close transitions played, looped or scrubbed, 0.25 to 2 times, with
-  an onion skin; `ui.animate` writes the same transition as a filmstrip.
+- **The transport** (`ui/ui_screens/transport.rs`) keeps the transition,
+  Play or Pause, Loop, Tick, Speed, Onion and Rest on one row below the
+  guides. Tick gives up width first, then Speed, Onion and Rest wrap
+  together in a narrower pane. Zoom, Tick and Speed keep their labels
+  outside the fills. `ui.animate` writes the same transition as a filmstrip.
 
 **Why the studio depends on `boot`.** The pure parts (view, spec,
 preview, checks) could move to a crate of their own, but the pages can't:
