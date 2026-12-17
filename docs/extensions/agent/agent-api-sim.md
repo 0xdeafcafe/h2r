@@ -369,6 +369,10 @@ Track `native.flyover` for direction, phase, object handle, hover point,
 `overhead` and error. A Banshee crosses in 300 ticks. A transport flies
 two 165-tick legs with a 90-tick hover after confirmed arrival.
 
+The transport descends from crossing height where the clearance around
+the approach permits it. The ramp can receive troops at any checked
+formation post within nine units of the drop axis.
+
 `native.reinforcement` reports `pace`, `wave`, `actors`, `alive`, `pod`,
 `pursuit`, `ordered`, `interceptors`, `pursuit_error`, `pending` and `error`.
 `interceptors` counts orders accepted during pursuit. A pursuit error

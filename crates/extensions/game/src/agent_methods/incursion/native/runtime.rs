@@ -216,7 +216,7 @@ impl Job {
             let character = classes[usize::from(row - 1)];
             let team = if i == 0 { self.home } else { away };
             let squad = guest::squad_index(&k, local as u8).map_err(|e| e.to_string())?;
-            let [x, y, z] = self.intent.post(i);
+            let [x, y, z] = reserve.map_or_else(|| self.intent.post(i), |s| s.at);
             let ground = guest::ground(cx, scratch, [x, y], z + 0.25, z - 0.25)
                 .await
                 .map_err(|e| e.to_string())?

@@ -51,7 +51,15 @@ fn route(x: f32, dir: i8, roof: f32) -> Option<[Point; 2]> {
         .then_some([[x, -side, z], [x, side, z]])
 }
 
-fn path(m: &dyn GuestMemory, tag: u32, at: Point, dir: i8) -> Option<Route> {
+// A transport can gain one unit of height per unit of horizontal travel.
+// Expand each obstacle by the aircraft radius before taking that credit.
+// The high crossing stays above the entire strip in either direction.
+fn clearance(y: f32, radius: f32, near: f32, far: f32, top: f32) -> f32 {
+    let run = (near - y).max(y - far);
+    top + radius - (run - radius).max(0.)
+}
+
+fn path(m: &dyn GuestMemory, tag: u32, at: Point, dir: i8, craft: Aircraft) -> Option<Route> {
     use guest_layout::{ObjectHeader, object::ObjectType};
     let [x, y, mut roof] = at;
     let def = Tags
@@ -66,6 +74,16 @@ fn path(m: &dyn GuestMemory, tag: u32, at: Point, dir: i8) -> Option<Route> {
     if !(bound > 0. && radius < MARGIN) {
         return None;
     }
+    let padding = (radius + 1.5).min(MARGIN);
+    let mut drop_z = roof + MARGIN;
+    let mut cover = |lo: Point, hi: Point| {
+        if lo[0] <= x + MARGIN && hi[0] >= x - MARGIN {
+            roof = roof.max(hi[2]);
+            if lo[0] <= x + padding && hi[0] >= x - padding {
+                drop_z = drop_z.max(clearance(y, padding, lo[1], hi[1], hi[2]));
+            }
+        }
+    };
     let pool = objects::array(m).ok()??;
     for row in pool.live_iter_all(m).ok()? {
         let (_, header) = row.ok()?;
@@ -83,42 +101,53 @@ fn path(m: &dyn GuestMemory, tag: u32, at: Point, dir: i8) -> Option<Route> {
             continue;
         }
         let obj = h.object(m).ok()??;
-        let [px, _, pz] = obj.bound_center(m).ok()?;
+        let [px, py, pz] = obj.bound_center(m).ok()?;
         let r = obj.bound_radius(m).ok()?;
-        if ![px, pz, r].iter().all(|v| v.is_finite()) || r < 0. {
+        if ![px, py, pz, r].iter().all(|v| v.is_finite()) || r < 0. {
             return None;
         }
-        if (x - px).abs() <= MARGIN + r {
-            roof = roof.max(pz + r);
-        }
+        cover([px - r, py - r, pz - r], [px + r, py + r, pz + r]);
     }
     for patch in agent::hot::patches::latest().2 {
         let (lo, hi) = patch.grid.bounds();
         if lo[0] <= x + MARGIN && hi[0] >= x - MARGIN {
-            roof = roof.max(hi[2]);
+            // A whole patch can include the valley floor and a distant
+            // ridge. Bound each sample by its incident cells instead.
+            let cells = patch.grid.holes.len();
+            let cell = (hi[0] - lo[0]) / cells as f32;
+            for c in 0..=cells {
+                let px = patch.grid.corner(c, 0)[0];
+                if (px - x).abs() > MARGIN + cell {
+                    continue;
+                }
+                for r in 0..=cells {
+                    let [_, py, pz] = patch.grid.corner(c, r);
+                    cover([px - cell, py - cell, pz], [px + cell, py + cell, pz]);
+                }
+            }
         }
     }
     for instance in agent::hot::instances::latest().1 {
         for hull in instance.hulls {
-            let mut lo = f32::INFINITY;
-            let mut hi = f32::NEG_INFINITY;
-            let mut top = f32::NEG_INFINITY;
-            for [px, _, pz] in hull.faces.into_iter().flat_map(|f| f.ring) {
-                lo = lo.min(px);
-                hi = hi.max(px);
-                top = top.max(pz);
+            let mut lo = [f32::INFINITY; 3];
+            let mut hi = [f32::NEG_INFINITY; 3];
+            for p in hull.faces.into_iter().flat_map(|f| f.ring) {
+                for i in 0..3 {
+                    lo[i] = lo[i].min(p[i]);
+                    hi[i] = hi[i].max(p[i]);
+                }
             }
-            if lo <= x + MARGIN && hi >= x - MARGIN {
-                roof = roof.max(top);
-            }
+            cover(lo, hi);
         }
     }
     let [start, end] = route(x, dir, roof)?;
-    Some(Route {
-        start,
-        hover: [x, y, start[2]],
-        end,
-    })
+    let run = (start[1] - y).abs().min((end[1] - y).abs());
+    let z = if craft == Aircraft::Banshee {
+        start[2]
+    } else {
+        drop_z.max(start[2] - run + 1.)
+    };
+    Some(Route { start, hover: [x, y, z], end })
 }
 
 // OBJECT_SET_TRANSFORM retains velocity. Zero it before each put so an
@@ -339,6 +368,14 @@ impl Pass {
             Stage::Outbound => "outbound",
             _ => "flying",
         };
+        let descent = route.start[2] - route.hover[2];
+        if descent > 0.01 && matches!(stage, Stage::Inbound | Stage::Outbound) {
+            let side = if stage == Stage::Inbound { -self.dir } else { self.dir };
+            let shoulder = [route.hover[0], route.hover[1] + f32::from(side) * descent, route.start[2]];
+            return self.flights
+                .begin(object, &[path[0], shoulder, path[1]], tick, ticks)
+                .map_err(|e| e.to_string());
+        }
         self.flights
             .begin(object, &path, tick, ticks)
             .map_err(|e| e.to_string())
@@ -405,9 +442,9 @@ impl Pass {
         } else if self.phase == "ready"
             && !stop
             && let Some(at) = launch
-            && self.select().is_some()
+            && let Some(craft) = self.select()
         {
-            let Some(path) = path(m, self.tag, at, self.dir) else {
+            let Some(path) = path(m, self.tag, at, self.dir, craft) else {
                 self.phase = "no_clearance";
                 return Ok(true);
             };
@@ -495,6 +532,34 @@ mod tests {
         rider.set_kind(&mut m, objects::BIPED).unwrap();
         passenger.set_parent(&mut m, Some(id)).unwrap();
         assert!(!owned(&m, id.raw(), tag.raw()).unwrap());
+    }
+
+    #[test]
+    fn transports_descend_after_the_ridge_and_climb_before_the_far_wall() {
+        for dir in [-1, 1] {
+            let y = 55. * f32::from(dir);
+            let radius = 8.;
+            let z = clearance(y, radius, -18., 18., 45.).max(20.);
+            assert_eq!(z, 24.);
+            assert_eq!(clearance(y, radius, y - 2., y + 2., 45.), 53.);
+            let [start, end] = route(335., dir, 45.).unwrap();
+            let hover = [335., y, z];
+            let mut pass = Pass::new(dir, Some(FlyoverRole::Pressure), 200);
+            pass.aircraft = Some(Aircraft::Phantom);
+            pass.route = Some(Route { start, hover, end });
+            pass.next(8, 0).unwrap();
+            for t in 0..=165 {
+                let p = pass.flights.step(t).steps[0].at;
+                if p[1].abs() <= 18. + radius {
+                    assert!(p[2] >= 45. + radius - 0.01);
+                }
+                if t == 165 { assert_eq!(p, hover); }
+            }
+            pass.next(8, 166).unwrap();
+            assert_eq!(pass.flights.step(166 + HOVER).steps[0].at, hover);
+            pass.next(8, 167 + HOVER).unwrap();
+            assert_eq!(pass.flights.step(167 + HOVER + 165).steps[0].at, end);
+        }
     }
 
     #[test]

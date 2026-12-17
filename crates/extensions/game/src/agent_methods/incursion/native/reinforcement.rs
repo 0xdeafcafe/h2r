@@ -22,6 +22,7 @@ pub(super) struct Reserve {
 pub(super) struct Seat {
     pub ordinal: usize,
     pub post: usize,
+    pub at: Point,
     troop: Troop,
     station: Station,
 }
@@ -43,9 +44,14 @@ fn drop_axis(intent: Intent) -> f32 {
 }
 
 fn landing(intent: Intent) -> impl Iterator<Item = (usize, Point)> {
-    let mut posts: Vec<_> = (0..MAX_DEFENDERS)
-        .filter(|&i| agent::hot::region::defender_surface(i) == 2)
-        .map(move |i| (i + 1, intent.post(i + 1)))
+    // The walk binding validates all layouts. A full garrison can occupy
+    // every post in its own layout even when another landing is clear.
+    let mut posts: Vec<_> = agent::hot::region::checked_posts(intent.deck)
+        .filter(|(i, at)| {
+            agent::hot::region::defender_surface(*i) == 2
+                && (at[0] - drop_axis(intent)).hypot(at[1] - intent.deck[1]) <= 9.
+        })
+        .map(|(i, at)| (i + 1, at))
         .collect();
     posts.sort_by(|(_, a), (_, b)| {
         let distance = |p: &Point| (p[0] - drop_axis(intent)).abs();
@@ -74,7 +80,7 @@ impl Job {
                 .any(|a| a.opposed_to_player && a.alive)
             || roster.reserve.attempted.len() != seat.ordinal
             || seat.ordinal >= 2
-            || agent::hot::region::defender_surface(seat.post - 1) != 2
+            || !landing(self.intent).any(|p| p == (seat.post, seat.at))
         {
             return Err("reinforcement no longer authorized".into());
         }
@@ -231,7 +237,7 @@ impl Response {
             Ok(value) => match seat {
                 Some(seat) => {
                     if let Some(w) = &mut self.schedule.wave {
-                        w.deployed(tick, job.intent.post(seat.post));
+                        w.deployed(tick, seat.at);
                     }
                 }
                 None => self.interceptors = value.as_u64(),
@@ -379,9 +385,8 @@ impl Response {
             let Ok(live) = actors(m) else {
                 return Ok(());
             };
-            let Some((post, _)) = landing(job.intent).find(|&(_, at)| {
+            let Some((post, at)) = landing(job.intent).find(|&(_, at)| {
                 w.last_post != Some(at)
-                    && (at[0] - drop_axis(job.intent)).hypot(at[1] - y) <= 6.
                     && live
                         .iter()
                         .all(|actor| distance2(at, actor.position) >= 2.25)
@@ -393,6 +398,7 @@ impl Response {
             let seat = Seat {
                 ordinal: usize::from(w.sent),
                 post,
+                at,
                 troop,
                 station,
             };
@@ -469,7 +475,8 @@ mod tests {
                     formation,
                 };
                 let posts: Vec<_> = landing(intent).collect();
-                assert_eq!(posts.len(), MAX_DEFENDERS - RAMP_START);
+                let occupied: Vec<_> = (1..=12).map(|i| intent.post(i)).collect();
+                assert!(posts.iter().filter(|(_, p)| !occupied.contains(p)).count() >= 2);
                 assert!(
                     posts
                         .iter()

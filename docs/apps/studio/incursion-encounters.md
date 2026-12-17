@@ -128,7 +128,7 @@ slots and earn no additional Merit.
 
 | Response | Trigger | Arrival |
 |---|---|---|
-| Phantom | A defender falls during contact or the relic is taken | A verified hover over the exposed ramp releases up to two troops at clear posts |
+| Phantom | A defender falls during contact or the relic is taken | A verified hover over the exposed ramp releases up to two troops at clear posts from any checked formation |
 | Banshee | A pressure encounter with a narrow approach selected by the Director | One overhead crossing |
 | Pelican | Clean win or a healthy burst of nearby losses during the previous encounter | On contact at the next site, a falling supply capsule yields a battle rifle after it settles |
 
