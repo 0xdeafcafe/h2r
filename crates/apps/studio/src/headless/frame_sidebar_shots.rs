@@ -187,9 +187,9 @@ fn home_is_pinned_first_in_each_state() {
         assert!(h.scene.find("###workspace-resume").is_err(), "Home alone has no editor to return to");
         assert!(h.scene.find("###home-repository").is_err(), "the library lives in the sidebar");
         assert!(h.scene.find("###tags-open-level").is_err(), "Open level belongs to the page");
-        if !app.frame.library.narrow() {
-            h.scene.find("tag-library>###tags-setup").expect("setup in the empty sidebar");
-        }
+        // No tag tree: Home itself offers its setup page, in a notice above the hero.
+        assert!(!window(&h, "tag-library"), "the library does not stand beside Home");
+        h.scene.find("Set up tag library###home-tags-setup").expect("no tag tree: a notice on Home");
         // The wordmark is painted directly, so check the captured pixels
         // against the first tile's content edge at both sidebar widths.
         let (rgba, [stride, _]) = h.shot().unwrap();
@@ -258,8 +258,9 @@ fn home_is_pinned_first_in_each_state() {
 
 /// The same Home at both widths, with and without a conversion failure.
 /// The repair button must leave any old search behind and show the cause.
-/// With no tag tree the last row opens Home's Set up tag library page: the
-/// sidebar that used to offer it does not stand beside Home.
+/// With no tag tree a notice above the hero opens Home's Set up tag
+/// library page: the sidebar that used to offer it does not stand beside
+/// Home, and it is not a repair.
 #[test]
 fn home_shows_only_current_repairs_and_opens_the_failed_import() {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -275,10 +276,9 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
         std::fs::create_dir_all(&folder).unwrap();
         app.set_content_for_shot(crate::app::content_sources::Found::for_test(folder, Default::default(), vec![]));
         snap(&mut h, &mut app, &mut found, "home-ready");
-        let band = |h: &Headless, word: &str| h.controls.iter().any(|c| c.label.contains(word) && c.label.contains("###home-attention-"));
-        let repairs = |h: &Headless| h.controls.iter().filter(|c| c.label.contains("###home-attention-") && !c.label.starts_with("Set up tag library")).count();
+        let repairs = |h: &Headless| h.controls.iter().filter(|c| c.label.contains("###home-attention-")).count();
         assert_eq!(repairs(&h), 0);
-        assert!(band(&h, "Set up tag library"), "no tag tree is one row on Home");
+        h.scene.find("Set up tag library###home-tags-setup").expect("no tag tree: a notice on Home");
         assert!(!window(&h, "tag-library"), "nothing of the library stands beside Home");
         crate::app::home_attention::failed_import_fixture(&mut app);
         app.imports.query = "old search".into();
@@ -295,10 +295,10 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
         assert!(app.imports.only_problems);
         assert!(app.imports.query.is_empty());
 
-        // Home's last row opens its Set up tag library page.
+        // Home's notice opens its Set up tag library page.
         app.dispatch(Action::ShowHome);
         snap(&mut h, &mut app, &mut found, "home-back-from-imports");
-        h.step(&mut app, &Step::Click("Set up tag library###home-attention-1".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("Set up tag library###home-tags-setup".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         assert!(h.scene.find("Extract every map").is_ok(), "Home's Set up tag library page");
     }
@@ -331,6 +331,8 @@ fn home_keeps_the_open_level_out_of_recents_and_start_in_view() {
         let scan = Scan { sources: vec![source], unknown: vec![] };
         app.set_content_for_shot(Found::for_test(t.0.clone(), scan, vec![levels]));
         app.set_loaded_map("lockout");
+        // A level's first frame brings its scenario forward: let it, before Home is asked for.
+        h.frames(&mut app, 1).unwrap();
         for map in ["ascension", "lockout"] {
             app.remember_level(Opened::Content {
                 slug: kind.slug().into(), path: path.display().to_string(), map: map.into(),
@@ -367,6 +369,8 @@ fn home_names_unconverted_sources_and_opens_just_those_in_games() {
     for size in SIZES {
         let Some(mut h) = super::gate::renderer(size, 1.0) else { return };
         let mut app = opened_level(&t);
+        // A level's first frame brings its scenario forward: let it, before Home is asked for.
+        h.frames(&mut app, 1).unwrap();
         let folder = app.data_root().join("disc");
         let source = |kind, file: &str, map: &str| Source {
             kind, path: folder.join(file), maps: vec![map.into()], bytes: 42, mtime: 1,

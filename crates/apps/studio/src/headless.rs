@@ -3171,7 +3171,14 @@ mod tests {
             h.scene.find("##document-tabs>###page-home").unwrap();
             h.scene.find("win:##first-start").unwrap();
             h.scene.find("###get-started-open").unwrap();
+            // The library does not stand beside Home: asked for, it lies over the page.
+            assert!(!h.scene.windows.iter().any(|w| w.name.contains("tag-library")), "the library does not stand beside Home");
+            app.show_library(None);
+            h.frames(&mut app, 2).unwrap();
             h.scene.find("tag-library>###tag-library-scope-1").unwrap();
+            assert!(app.home_front(), "showing the library changes no page");
+            app.frame.library.fold();
+            h.frames(&mut app, 1).unwrap();
             assert!(h.scene.find("win:bench-empty").is_err());
             assert!(h.scene.find("win:bench-head").is_err());
             check_panels(&app, &h);
@@ -3428,6 +3435,9 @@ mod tests {
         app.set_data_root(data);
         app.start_index();
         app.wait_index();
+        // Nothing is open, so Home is in front and the library does not stand
+        // beside it: shown, it lies over the page.
+        app.show_library(None);
         h.frames(&mut app, 4).unwrap();
         h.scene.find("win:tag-library").unwrap();
         assert_eq!(

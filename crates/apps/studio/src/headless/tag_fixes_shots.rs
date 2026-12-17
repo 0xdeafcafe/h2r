@@ -178,10 +178,11 @@ fn the_tag_page_fixes_at_two_windows() {
         app.start_index();
         app.wait_index();
         h.frames(&mut app, 4).unwrap();
-        if app.frame.library.narrow() {
-            step(&mut h, &mut app, Step::Click("##tag-library-open".into(), Button::Left), "open library", &mut missing);
-            expect(&h, "win:tag-library", "the library overlay", size, &mut missing);
-        }
+        // Nothing is open, so Home is in front and the library does not
+        // stand beside it: shown, it lies over the page at any width.
+        app.show_library(None);
+        h.frames(&mut app, 2).unwrap();
+        expect(&h, "win:tag-library", "the library over the page", size, &mut missing);
         let casing = "tag:prt3:objects\\weapons\\rifle\\sniper_rifle\\sr_casing_par";
         let typed = h
             .step(&mut app, &Step::Click("##library-text-here".into(), Button::Left))

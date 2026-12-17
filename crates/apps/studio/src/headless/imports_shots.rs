@@ -132,6 +132,9 @@ fn shared_maps_count_once_in_the_overview_and_once_per_conversion_source() {
         let scan = Scan { sources: vec![disc, ce], unknown: vec![] };
         app.set_content_for_shot(Found::for_test("/Volumes/discs".into(), scan, vec![]));
         shot(&mut h, &mut app, &mut found, "shared-maps");
+        // The stat line is a readout; a frame after the shot leaves it the
+        // last thing drawn, as the page's own checks read it.
+        h.frames(&mut app, 1).unwrap();
         assert!(h.controls.iter().any(|c| c.label.starts_with("31 unique maps") && c.label.contains("shared by sources count once")));
         h.scene.find("Convert disc (24 maps)").unwrap();
         h.scene.find("Convert source (8 maps)").unwrap();
