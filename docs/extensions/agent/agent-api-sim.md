@@ -313,7 +313,7 @@ Use `checks.intel_route` for Relay or `checks.dispatch_walk` for compact
 Single. Omit the field for other routes.
 
 The host checks the points against
-the destination and aisle layout. For a procedural gorge, island or ridge the complete walk
+the destination and aisle layout. For a procedural gorge, island, seafront or ridge the complete walk
 must match [the selected route](../../../crates/formats/pathfind/src/incursion/environment.rs).
 Only the final four stations define the AI approach. Fixed fixtures use six points.
 
@@ -469,7 +469,7 @@ The optional `outpost` request accompanies that drive. It holds a
 placed pieces, the turret gunner and placement refusals in `native.outpost`.
 The sniper uses class row 4 in post ten of a large garrison.
 
-With `carrier: true`, the first visit to an island may replace a pressure
+With `carrier: true`, a first visit to either coast may replace a pressure
 transport with a capital ship. Inspect `native.reinforcement.carrier` for
 the phase, beam position, owned scenery and any error. The two passengers
 remain in the reserve.

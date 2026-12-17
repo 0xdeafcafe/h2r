@@ -240,33 +240,29 @@ foot or a qualified return, just like a deck.
 
 ## How Studio chooses a layout
 
-Before the first player observation, the fitted policy takes a seeded
-draw with neutral travel signals. A compact tunnel gives a facility,
-a wide tunnel a cliff terrace, a compact pass an alpine cut and a wide
-pass a shingle beach. These are terrain and structure profiles using
-the existing materials. The beach has no simulated water.
+The opening uses a seeded draw with neutral travel signals and existing materials.
+A compact tunnel gives a facility, a wide tunnel a cliff terrace, a compact pass
+an alpine cut and a wide pass a dry shingle beach.
 
 The [procedural terrain](../../../crates/apps/studio/src/director/live/place/ground/environment.rs)
 and [structure builder](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment.rs)
 use the same [route](../../../crates/formats/pathfind/src/incursion/environment.rs)
-as the host. A shaped proposal sets `design.environment` from the network's kind.
-The road sits at elevation 4 in world units.
+as the host. The road sits at elevation 4 in world units.
 
 | Kind | Environment | Approach and return | Lower floor / control |
 |---|---|---|---|
 | Freight | `gorge` | Descend under two rock arches to a river vault and climb out upstream | −4 / −0.5 |
-| Shore | `island` | Drive onto the pier, walk through a split tower and loop back on the sea bridge | 4 / 11 |
+| Shore | `island` | Cross the pier to a temple surrounded by water and loop back on the sea bridge | 4 / 11 |
+| Shore | `seafront` | Cross the pier to a temple connected by beach to a raised headland | 4 / 11 |
 | Landing | `ridge` | Double back through a cave, cross the high walk and descend through the basement | 6 / 11 |
 
 The [interior kit](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment/interior.rs)
-fits a wall complex in the gorge and a relic temple on the island. The
+fits a wall complex in the gorge and a relic temple on either coast. The
 gorge control gallery has a screened flank behind the gun line and a
 service room with a river window below.
 
-The temple has a split roof over
-the return bridge, a glazed upper gallery and a second porch entrance to
-the relic room. The lower window frames a faceted socket behind the pickup.
-The socket stays in place when the player removes the relic.
+The temple has a split roof over the return bridge, a glazed upper gallery and a second porch entrance to the relic room.
+The lower window frames a faceted socket that remains after the player takes the relic.
 
 The [proposal check](../../../crates/apps/studio/src/director/live/place/check/interior.rs)
 walks each flank in both directions, checks cover between the aisles and
@@ -289,7 +285,11 @@ The road returns to the centre before the next passage. For each
 nonterminal exit, `checks.return_drive` lists the 17 checked points
 from the seam back through both mouths of the passage.
 
-The gorge river and island inlet use rendered water at −5.5 and 0.
+For Shore the sixth shape logit selects the seafront when negative and the island otherwise.
+The [coast generator](../../../crates/apps/studio/src/director/live/place/ground/coast.rs) cuts a channel behind the island temple and leaves a dry approach on the seafront. Both use the same pier route.
+
+Ocean water stays at world elevation 0 across slots and banks, independent
+of bed depth, relief and travel history. The inland gorge river sits at −5.5.
 Scene depth keeps the bed visible in the shallows and attenuates
 light toward deep teal in the channel. Two ripple layers cross the cut.
 
@@ -346,7 +346,7 @@ reason for skipping it. The game owns the pickup through map teardown.
 | `layout_repeats` | Prefer the fewest matches among committed destinations. Compare approach, presence of a foot crossing, vault type and exit. Ignore exit for every comparison in slot 4, which ends in a turning court. |
 | `environment_cost` | Subtract 0.9 for repeating the last environment and 0.3 for each earlier match. A new roof or opposite bank still counts as the same route. |
 | `nearest_separation` | Raw distance to the closest previous shaped design, measured as the mean absolute difference across eight shape bytes divided by 255. |
-| `ranking`, `affinity` | Responsive ranking breaks ties on distance, affinity, scale and task history. Driving favours the island pier, exploration and returns favour the ridge, and low-road travel favours the gorge. Affinity also includes the passage and stores responses. Distance and affinity are null without a previous shaped design. |
+| `ranking`, `affinity` | Responsive ranking breaks ties on distance, affinity, scale and task history. Driving favours either coastal pier, exploration and returns favour the ridge, and low-road travel favours the gorge. Affinity also includes the passage and stores responses. Distance and affinity are null without a previous shaped design. |
 | `passage_response` | The portion of affinity that scores the transition between the last exit, the next approach and its outlet. The first proposal uses the opening as its predecessor. |
 | `stores_response` | The portion of affinity that scores timing, which affects the native formation and the ceiling in fixed facilities. It contributes zero without shape values for both designs. |
 

@@ -180,7 +180,7 @@ fn built_groups(
                 .filter_map(|(m, name)| Some((m as u16, image_of(name)?)))
                 .collect();
             let parts = native_render::instances::part_boxes(&built.model);
-            let model = Arc::new(BodyModel { model: built.model, bases, parts });
+            let model = Arc::new(BodyModel { model: built.model, bases, parts, terrain_layers: Vec::new() });
             Some((*light, InstanceGroup {
                 rev,
                 glazing,

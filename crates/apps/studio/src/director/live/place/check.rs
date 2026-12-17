@@ -660,7 +660,13 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
             grade = grade.max(world.environment_walk(line, labels)?);
         }
         if !route.drive.is_empty() {
-            world.path(&route.drive, true)?;
+            // The deck carries the wheel tracks over the tidal cut.
+            // Check the installed slab instead of requiring a land bridge.
+            let pier: Vec<_> = place.instances.iter()
+                .filter(|i| i.id.ends_with(".pier:0"))
+                .flat_map(|i| &i.hulls)
+                .collect();
+            world.traverse(&route.drive, true, &pier)?;
             for pair in route.drive.windows(2) {
                 world.sweep_clear(pair[0], pair[1], 1.5, 2.5)?;
             }

@@ -136,6 +136,9 @@ fn decode(y: &Output, slot: u32, prior: Option<f64>) -> Plan {
         design: Design {
             environment: (slot > 0).then(|| match kind {
                 Kind::Freight => Environment::Gorge,
+                // The existing cut control determines whether the tidal
+                // channel closes behind the temple or leaves a land neck.
+                Kind::Shore if y[5] < 0. => Environment::Seafront,
                 Kind::Shore => Environment::Island,
                 Kind::Landing => Environment::Ridge,
             }),
@@ -269,7 +272,7 @@ fn affinity(plan: &Plan, [high, drive, walk, yard, deck, back]: [f32; 6]) -> f32
     // The pier is the only drive onto a station. The ridge gives foot
     // explorers a long dogleg and the gorge rewards taking the low road.
     let route = match d.environment {
-        Some(Environment::Island) => 2. * drive - 1.,
+        Some(Environment::Island | Environment::Seafront) => 2. * drive - 1.,
         Some(Environment::Ridge) => walk + 0.5 * back,
         Some(Environment::Gorge) => 1. - 2. * high,
         None => 0.,

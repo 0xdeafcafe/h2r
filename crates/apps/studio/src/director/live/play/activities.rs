@@ -18,7 +18,7 @@ pub(super) fn select(
             Some(Environment::Gorge) if !familiar || investigating => {
                 Some(("controls", Sequence::Single))
             }
-            Some(Environment::Island) if !familiar || investigating => {
+            Some(Environment::Island | Environment::Seafront) if !familiar || investigating => {
                 Some(("relic", Sequence::Relay))
             }
             _ => None,

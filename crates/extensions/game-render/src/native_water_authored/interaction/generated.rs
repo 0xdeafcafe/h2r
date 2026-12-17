@@ -465,6 +465,39 @@ mod tests {
     }
 
     #[test]
+    fn coast_wakes_and_shots_reach_the_outer_bay_only_while_its_sheet_is_live() {
+        use super::super::super::inlets::{COAST, without_slot};
+        // Slot four, north bank. The bay is beyond the old pier rectangle.
+        let tile = Grid::new([33, 2], -128, vec![0; SAMPLES * SAMPLES], [0; 64]).unwrap();
+        let mut water = Water {
+            mask: 1 << (COAST + 7),
+            bed: Arc::new(Set::new().with(&[Arc::new(tile)])),
+            obstacles: None,
+        };
+        let x = 224. + 256. * 3. + 92.;
+        let shot = Magazine {
+            owner: 1,
+            handle: 2,
+            rounds: 33,
+            eye: [x, 71., 1.5],
+            aim: [0., 0.8, -0.6],
+        };
+        let hit = water.crossing(shot).unwrap();
+        assert_eq!(hit.at, [x, 73., agent_proto::hot::SEA_LEVEL]);
+        assert_eq!(hit.sheet, water.mask);
+        assert!(water.surface(x, 90.1).is_none());
+        let mut trails = Trails::default();
+        trails.advance(1, &water, actor(x, 73., true), None, &[]);
+        let spray = trails.advance(3, &water, actor(x + 0.5, 73., true), None, &[]);
+        assert_eq!(spray.len(), 24);
+        assert_eq!(trails.rings.len(), 2);
+        water.mask = without_slot(water.mask, 4) | (1 << 7);
+        assert!(water.crossing(shot).is_none());
+        assert!(trails.advance(4, &water, None, None, &[]).is_empty());
+        assert!(trails.rings.is_empty());
+    }
+
+    #[test]
     fn wading_uses_the_wet_triangle_and_only_stamps_once_per_step() {
         let mut water = inlet();
         assert_eq!(water.surface(330., 20.).unwrap().bed, -0.25);

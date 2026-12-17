@@ -22,7 +22,7 @@ pub(super) fn bank(
     // Keep the side facing the station open from the whole curve. Only
     // cut into the outer bank beyond the drive and both shoulders. The
     // beach uses its existing shingle and waterline instead of a rock cut.
-    if kind != Environment::Island {
+    if !kind.is_coast() {
         let relief = f32::from(shape[4]) / 255.;
         let fault = offset + 1.6 * stone + 2. * crag;
         // The arrival strip is eight units off the axis, with a one-unit
@@ -39,7 +39,7 @@ pub(super) fn bank(
     // the footpath, except at the three transverse loading points.
     let junction = match kind {
         Environment::Gorge => window(u, 123., 126., 130., 133.),
-        Environment::Island => window(u, 117., 120., 124., 127.),
+        Environment::Island | Environment::Seafront => window(u, 117., 120., 124., 127.),
         Environment::Ridge => window(u, 107., 110., 114., 117.),
     };
     let lane = reach * (1. - ease((distance - 4.5) / 2.));
@@ -73,6 +73,7 @@ mod tests {
         for (env, kind, start) in [
             (Environment::Gorge, Kind::Freight, 104),
             (Environment::Island, Kind::Shore, 124),
+            (Environment::Seafront, Kind::Shore, 124),
             (Environment::Ridge, Kind::Landing, 112),
         ] {
             for (side, byte) in [(Side::North, 0), (Side::South, 255)] {

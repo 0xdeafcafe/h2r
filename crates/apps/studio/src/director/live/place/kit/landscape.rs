@@ -529,7 +529,7 @@ impl Layout {
                 // inside rib high to screen the approaching drive. Keep the
                 // toes, hull count and random stream fixed for the return.
                 rise * match kind {
-                    Environment::Island if v > 0. => 0.42,
+                    Environment::Island | Environment::Seafront if v > 0. => 0.42,
                     Environment::Gorge if v < 0. => 1.24,
                     Environment::Ridge if v > 0. => 1.36,
                     _ => 1.,

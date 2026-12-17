@@ -201,7 +201,11 @@ Each live terrain patch (`world.patch.*`, [agent-api-edit.md](../../../extension
 
 `level_world::encoded_world` submits terrain once in the opaque world pass alongside the starter BSP. The starter BSP, its cluster tables and its visibility data stay resident.
 
-The renderer and collision share `Grid::section()` ([terrain-patches.md](../../sim-collision/terrain-patches.md)). The section supplies the 4,225 sample positions, two upward triangles per solid cell and tight bounds over the referenced vertices. Terrain groups triangles by the material with the highest cell weight. A section made entirely of holes has no draw.
+The renderer and collision share `Grid::section()` ([terrain-patches.md](../../sim-collision/terrain-patches.md)). The section supplies the 4,225 sample positions, two upward triangles per solid cell and tight bounds over the referenced vertices. A section made entirely of holes has no draw.
+
+`terrain_draw::blend` normalizes each solid cell's paint before averaging the cells that touch each vertex. Matching heights and material names let neighbouring sections share the same edge and corner weights even when palette orders differ. Zero paint selects the first layer. Holes contribute nothing.
+
+The rigid mesh's node weights carry four normalized shares. `BodyModel::terrain_layers` keeps the texture IDs in palette order, including layers that never dominate a cell. In one draw, `models.wgsl::ground_blend` interpolates the shares and samples only contributing layers before lighting.
 
 Each view tests the same section tree as collision against its frustum. The first visible leaf admits the section, then material boxes cull individual draws. A rising section translates both tests by its reveal offset.
 
@@ -211,7 +215,7 @@ The terrain group sets `terrain_frequency` to one repeat per 2.56 world units. O
 
 Incursion grass and rock use a triangular grid in mesh coordinates on each projection. Each grid point rotates, scales and offsets the installed texture. Squared barycentric weights blend the three samples and share the same two views along each edge, including across patch boundaries.
 
-`instance_draw::natural_surface` selects channel 11 for both terrain and quick-lit cliff hulls, including `blood_cliffs`. The two cliff projections and hull face UVs use 43 percent of the ground frequency and limit rotation to 12 degrees either way to preserve bedding. Paving uses the primary sample alone.
+`instance_draw::natural_surface` selects varied tiling per terrain layer via a bit mask in the highlight's red byte. Quick-lit cliff hulls, including `blood_cliffs`, select it via channel 11. The two cliff projections and hull face UVs use 43 percent of the ground frequency and limit rotation to 12 degrees either way to preserve bedding. Paving uses the primary sample alone.
 
 `model_gpu::GpuModels` shares each terrain material's texture and sampler binding across patches in the group. Terrain uses the source mip chain, including the tint on every level of a detail map. Each projection filters between levels using its own screen-space gradients. The side views take their gradients before the slope branch so adjacent pixels can use different projections.
 

@@ -166,7 +166,11 @@ impl Uploaded {
         let remap = retain(&mut self.models, &mut self.lights, &set.models);
         self.residency = Residency::after_upload(group.rev, previous, &remap);
         if self.residency.retired != 0 {
-            self.gpu.retain_sections(&remap);
+            let layers = self
+                .models
+                .iter()
+                .flat_map(|(model, _)| model.terrain_layers.iter().copied());
+            self.gpu.retain_sections(&remap, layers);
             for p in &mut placed {
                 p.model = remap[p.model as usize].expect("published section retained");
             }

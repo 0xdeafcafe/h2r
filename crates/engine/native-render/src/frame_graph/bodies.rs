@@ -76,7 +76,7 @@ impl Uploaded {
             return *index;
         }
         let bases = &model.bases;
-        let index = self.gpu.add_model(&self.device, queue, model.model.clone(), &mut |material| {
+        let index = self.gpu.add_layered_model(&self.device, queue, model.model.clone(), &model.terrain_layers, &mut |material| {
             bases.iter().find(|(m, _)| *m == material).map(|(_, image)| image.clone())
         });
         if !model.parts.is_empty() {

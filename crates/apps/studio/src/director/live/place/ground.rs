@@ -9,6 +9,7 @@ use crate::director::{
 };
 use forge_shapes::noise::{fbm, value};
 
+mod coast;
 mod environment;
 mod fork;
 mod opening;
@@ -29,6 +30,32 @@ fn mix(a: f32, b: f32, t: f32) -> f32 {
 
 fn window(x: f32, start: f32, rise: f32, fall: f32, end: f32) -> f32 {
     ease((x - start) / (rise - start)) * ease((end - x) / (end - fall))
+}
+
+// The yard and the fortress rooms are cut at road level. A level shelf
+// above the cut may be just as flat, but belongs to the surrounding rock.
+fn at_road_level(z: f32) -> f32 {
+    1. - ease(((z - BED).abs() - 0.125) / 0.625)
+}
+
+// Each half-unit cell carries one set of weights. Both rendered triangles
+// share the 00–11 diagonal. Use the steeper face so a flat corner cannot
+// carry the floor material onto the adjoining drop.
+fn cell_weights(values: &[[f32; 5]], k: usize) -> [u8; 4] {
+    let [z, paving, rock, grain, ochre] = values[k];
+    let x = values[k + 1][0];
+    let y = values[k + SAMPLES][0];
+    let xy = values[k + SAMPLES + 1][0];
+    let slope = 2. * (x - z).hypot(xy - x).max((xy - y).hypot(y - z));
+    // Keep the full cross-fork ramp (at most 4.4 rise in 19.5 run).
+    // Fade back into the same stone that takes over on steeper ground.
+    let paving = paving * (1. - ease((slope - 0.30) / 0.30));
+    let cliff = ease((slope - 0.65) / 0.92).max(rock) * (1. - ochre);
+    let stone = ease((grain + 0.25) * 2.).max(ease((slope - 0.27) / 0.32));
+    let road = (paving * 255.).round() as u8;
+    let cliff = (cliff * f32::from(255 - road)).round() as u8;
+    let stone = (stone * f32::from(255 - road - cliff)).round() as u8;
+    [255 - road - cliff - stone, stone, cliff, road]
 }
 
 // Road stations on opposite sides of the crown, both on the waypoint grid.
@@ -208,6 +235,7 @@ impl Layout {
     fn sample(&self, u: f32, y: f32) -> [f32; 5] {
         let [x, a, za] = self.line(u, false);
         let [_, b, zb] = self.line(u, true);
+        let coastal = self.design.environment.is_some_and(super::Environment::is_coast);
         let dist = (y - a).abs().min((y - b).abs());
         let lane = if a == b {
             za
@@ -298,6 +326,7 @@ impl Layout {
                         * (ease(cut / 5.) * (10. + stone * 3.)
                             + ease((cut - 13. + stone * 3.) / 4.) * (15. + peak * 6.))
                 }
+                Kind::Shore if coastal => 0.,
                 Kind::Shore => {
                     let inlet = window(u, 18., 75., 137., 183.);
                     -inlet * ease((-v - 10. + 4. * crag) / 36.) * 6.
@@ -473,8 +502,11 @@ impl Layout {
         // Carry the worn earth through the yard between the inset lane
         // markers. The foot crossing and loading bays retain hard paving.
         let paving = ease((y.abs() - 2.5) / 0.8).max(window(u, 90., 94., 98., 102.));
-        let mut road = (apron * paving * 0.92)
-            .max(throat * (1. - shoulder))
+        // The shoulder rises over ten units starting at eight from the
+        // road. Finish the paving on the flat lane before that rise.
+        let lane_edge = 1. - ease((off_road - 6.) / 1.5);
+        let mut road = (apron * paving * at_road_level(floor) * 0.92)
+            .max(throat * lane_edge)
             .max(crossing);
         if self.index == 0 {
             if self.opening().is_some() {
@@ -485,9 +517,8 @@ impl Layout {
             // quanta, with a shallow transition at all four edges.
             let pad = u.abs().max(y.abs());
             floor = mix(floor, 4. / Z_UNITS, 1. - ease((pad - 6.5) / 2.));
-            // The renderer chooses the dominant material per half-unit
-            // cell. Broad insets make the two branches legible from the
-            // launch pad even where there is no room for another prop.
+            // Broad insets make the two branches legible from the launch
+            // pad even where there is no room for another prop.
             let launch = pad <= 6.5 || ((6.5..=18.).contains(&u) && y.abs() < 6.);
             let crossing = ((19.5..=23.).contains(&u) && y.abs() <= 5.)
                 || ((28.5..=30.5).contains(&u) && dist <= 3.5);
@@ -530,7 +561,7 @@ impl Layout {
         // above the edge of the sheet even where the old inlet ran deep.
         let mut shingle = f32::NEG_INFINITY;
         let across = -y * self.side();
-        if self.index != 0 && self.design.kind == Kind::Shore
+        if self.index != 0 && self.design.kind == Kind::Shore && !coastal
             && let Some(shape) = self.design.shape
             && (63. ..=171.).contains(&u) && (11. ..=67.).contains(&across)
         {
@@ -563,7 +594,7 @@ impl Layout {
         // Height bands there turn into long teeth on the half-unit grid.
         let ochre = 1. - ease((outward + 2. * peak - 67.) / 4.);
         let gravel = gravel.max(exposed - 0.25).max(shingle);
-        let surface = [z, road, exposed, gravel, ochre];
+        let mut surface = [z, road, exposed, gravel, ochre];
         if self.index != MAX_INDEX && (self.design.environment.is_some() || self.opening().is_some())
             && self.design.exit == super::Exit::Tunnel && u >= self.len - 64.
         {
@@ -575,11 +606,15 @@ impl Layout {
             let room = window(back, 20., 24., 56., 60.) * window(v, -9., -7., 16., 21.);
             let ravine = window(back, 3., 9., 16., 22.) * (1. - ease((v.abs() - 23. + 4. * crag) / 18.));
             let bottom = -7. + 1.6 * stone + crag;
-            return [
-                mix(mix(z, BED, room), bottom, ravine),
-                mix(road.max(room), 0., ravine),
+            let bed = mix(mix(z, BED, room), bottom, ravine);
+            surface = [
+                bed,
+                mix(road.max(room), 0., ravine) * at_road_level(bed),
                 exposed.max(ravine), gravel.max(ravine - 0.3), ochre * (1. - ravine)
             ];
+            if !coastal {
+                return surface;
+            }
         }
         if let (Some(opening), Some(shape)) = (self.opening(), self.design.shape) {
             if self.design.exit == super::Exit::Pass && u >= self.len - 80. {
@@ -592,13 +627,22 @@ impl Layout {
             && let (Some(kind), Some(shape)) = (self.design.environment, self.design.shape)
         {
             let surface = road::bank(kind, shape, [u, y * self.side()], -a * self.side(), [stone, crag, grit], surface);
-            let surface = environment::surface(
-                kind, shape, [u, y * self.side()], [stone, crag, peak], surface,
-            );
-            if self.index != MAX_INDEX && self.design.exit == super::Exit::Pass {
-                return pass::surface(kind, shape, [u, (y - a) * self.side()], [stone, crag, grit], surface);
+            let pass = |surface| {
+                if self.index != MAX_INDEX && self.design.exit == super::Exit::Pass {
+                    pass::surface(kind, shape, [u, (y - a) * self.side()], [stone, crag, grit], surface)
+                } else {
+                    surface
+                }
+            };
+            let station = |surface| {
+                environment::surface(kind, shape, [u, y * self.side()], [stone, crag, peak], surface)
+            };
+            // The coast reaches past the first bend. Cut the channel after
+            // the pass so its shoulder cannot reconnect the island by land.
+            if coastal {
+                return station(pass(surface));
             }
-            return surface;
+            return pass(station(surface));
         }
         surface
     }
@@ -633,14 +677,7 @@ impl Layout {
                 for r in 0..CELLS {
                     for c in 0..CELLS {
                         let k = r * SAMPLES + c;
-                        let [z, road, rock, grain, ochre] = values[k];
-                        let slope = (values[k + 1][0] - z).hypot(values[k + SAMPLES][0] - z) * 2.;
-                        let cliff = ease((slope - 0.65) / 0.92).max(rock) * (1. - ochre);
-                        let stone = ease((grain + 0.25) * 2.).max(ease((slope - 0.27) / 0.32));
-                        let road = (road * 255.).round() as u8;
-                        let cliff = (cliff * f32::from(255 - road)).round() as u8;
-                        let stone = (stone * f32::from(255 - road - cliff)).round() as u8;
-                        weights.extend([255 - road - cliff - stone, stone, cliff, road]);
+                        weights.extend(cell_weights(&values, k));
                     }
                 }
                 let z0 = -12 * 512;
@@ -674,6 +711,53 @@ impl Layout {
 mod tests {
     use super::*;
     use crate::director::live::place::{CANYON, DECK, Design, Exit, Scale, Side, WIDTH};
+
+    #[test]
+    fn paving_checks_both_triangles_and_keeps_gentle_ramps() {
+        let paint = |z10, z01, z11| {
+            let mut cell = [[0., 1., 0., 0., 1.]; SAMPLES + 2];
+            cell[1][0] = z10;
+            cell[SAMPLES][0] = z01;
+            cell[SAMPLES + 1][0] = z11;
+            let weights = cell_weights(&cell, 0);
+            assert_eq!(weights.map(u16::from).iter().sum::<u16>(), 255);
+            weights[3]
+        };
+        assert_eq!(paint(0., 0., 0.), 255);
+        assert_eq!(paint(0., 0.115, 0.115), 255);
+        assert!((1..255).contains(&paint(0., 0.225, 0.225)));
+        assert_eq!(paint(0., 0., 1.), 0);
+        assert_eq!(paint(1., 0., 0.), 0);
+        assert_eq!(paint(0., 1., 0.), 0);
+    }
+
+    #[test]
+    fn paving_stays_on_the_lane_and_inside_the_fortress() {
+        let paint = |layout: &Layout, u: f32, y: f32| {
+            let mut cell = [[0.; 5]; SAMPLES + 2];
+            for (i, dx, dy) in [(0, 0., 0.), (1, 0.5, 0.), (SAMPLES, 0., 0.5), (SAMPLES + 1, 0.5, 0.5)] {
+                cell[i] = layout.sample(u + dx, y + dy);
+            }
+            cell_weights(&cell, 0)[3]
+        };
+        for side in [Side::North, Side::South] {
+            let design = Design { side, shape: Some([255; 8]), ..Design::default() };
+            let start = Layout::start(design);
+            let next = Layout::destination(1, design);
+            for (place, u) in [(&start, CANYON - 0.5), (&next, 0.)] {
+                assert_eq!(paint(place, u, 0.), 255);
+                for y in [-12., -9., 9., 12.] {
+                    assert_eq!(paint(place, u, y), 0);
+                }
+            }
+            assert_eq!(paint(&start, 0., 0.), 255);
+            let room = CANYON - 40.;
+            assert_eq!(paint(&start, room, start.bend(room) - 11. * start.side()), 255);
+            let drop = CANYON - 12.;
+            assert_eq!(paint(&start, drop, start.bend(drop)), 0);
+            assert_eq!(paint(&next, CROSSING, -10. * next.side()), 255);
+        }
+    }
 
     #[test]
     fn openings_share_the_sill_and_exit_but_have_distinct_flanks() {

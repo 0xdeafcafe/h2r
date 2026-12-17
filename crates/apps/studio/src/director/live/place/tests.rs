@@ -605,6 +605,7 @@ fn procedural_sites_bind_distinct_reversible_paths_on_either_bank() {
     for (environment, kind, height) in [
         (Environment::Gorge, Kind::Freight, -0.5),
         (Environment::Island, Kind::Shore, 11.),
+        (Environment::Seafront, Kind::Shore, 11.),
         (Environment::Ridge, Kind::Landing, 11.),
     ] {
         for (index, side, byte) in [(1, Side::North, 0), (4, Side::South, 255)] {
@@ -623,7 +624,7 @@ fn procedural_sites_bind_distinct_reversible_paths_on_either_bank() {
             assert_eq!(route.back.last(), Some(&site.yard));
             assert_ne!(route.back[1], route.outbound[route.outbound.len() - 2]);
             assert_eq!(route.intel.last(), Some(&site.stores_point()));
-            assert_eq!(!route.drive.is_empty(), environment == Environment::Island);
+            assert_eq!(!route.drive.is_empty(), environment.is_coast());
             let checks = &site.report["checks"];
             assert!(checks["native_corridor"]["walk"].is_object());
             assert!(checks["max_walk_grade_deg"].is_number());

@@ -99,6 +99,7 @@ mod tests {
         for (env, kind, name) in [
             (Environment::Gorge, Kind::Freight, "wall_complex"),
             (Environment::Island, Kind::Shore, "relic_temple"),
+            (Environment::Seafront, Kind::Shore, "relic_temple"),
         ] {
             for (index, side, draw) in [(1, Side::North, 255), (4, Side::South, 0)] {
                 let plan = Design {

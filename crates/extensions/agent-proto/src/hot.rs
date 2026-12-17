@@ -6,6 +6,12 @@
 //! Params and results are JSON objects, documented per method below and
 //! in the design page; tag and program ids are hex strings.
 
+/// Island and Seafront share one sea plane in Incursion world units.
+pub const SEA_LEVEL: f32 = 0.0;
+/// Coast sheet [min u, min v, max u, max v] relative to the section.
+/// Positive v points toward the pier on either bank.
+pub const COAST_BOUNDS: [f32; 4] = [52., 12., 204., 90.];
+
 /// Method names.
 pub mod method {
     pub const EDIT_MAP: &str = "edit.map";

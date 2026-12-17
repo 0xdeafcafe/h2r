@@ -47,14 +47,19 @@ pub(super) struct Design {
 pub(super) enum Environment {
     Gorge,
     Island,
+    Seafront,
     Ridge,
 }
 
 impl Environment {
+    pub(super) fn is_coast(self) -> bool {
+        matches!(self, Self::Island | Self::Seafront)
+    }
+
     fn offset(self) -> i32 {
         match self {
             Self::Gorge => 48,
-            Self::Island => 56,
+            Self::Island | Self::Seafront => 56,
             Self::Ridge => 62,
         }
     }

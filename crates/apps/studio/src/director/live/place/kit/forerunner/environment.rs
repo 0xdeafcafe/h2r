@@ -45,7 +45,7 @@ impl Layout {
         // overlap in plan, with a clear opening across both levels.
         let mut shell = Section::default();
         // The east cheek sits beyond the reach of the lower pickup.
-        let east = if env == Environment::Island { 8. } else { 7. };
+        let east = if env.is_coast() { 8. } else { 7. };
         for a in [x - 8., x + east] {
             for sign in [-1., 1.] {
                 shell.cut(
@@ -75,7 +75,7 @@ impl Layout {
             ],
         );
         shell.place(&mut local, "bearing", [0.; 3], 0.);
-        if env != Environment::Island {
+        if !env.is_coast() {
             human::raised(&mut local, rise, |upper| {
                 if env == Environment::Gorge {
                     human::radio_bench(upper, x - 1., s * (d + 0.25), s)
@@ -125,7 +125,7 @@ impl Layout {
                     ],
                 )?;
             }
-            Environment::Island => {
+            Environment::Island | Environment::Seafront => {
                 architecture::relay(&mut local, landing, relief, span);
                 interior::relic_temple(&mut local, landing, shape);
                 local.add(

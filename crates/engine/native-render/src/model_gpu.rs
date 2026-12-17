@@ -4,7 +4,7 @@
 //! into the game's own colour target and depth with an indexed draw per
 //! (object, part), skinned in the vertex shader (`models.wgsl`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bytemuck::{Pod, Zeroable};
 
@@ -379,9 +379,9 @@ pub struct GpuModels {
     model_layout: wgpu::BindGroupLayout,
     material_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
-    // All patches in a terrain group share the same material table.
-    // The frame graph replaces this upload with the group's revision.
-    terrain_materials: HashMap<u16, (Image, wgpu::BindGroup)>,
+    // Patches share views by palette ID. The order of the four views in
+    // the material binding is local to each patch.
+    terrain_materials: HashMap<u16, (Image, wgpu::TextureView)>,
     white: wgpu::TextureView,
     shader: wgpu::ShaderModule,
     /// Per colour and depth format, overdraw mode and glazing pass.
@@ -471,6 +471,44 @@ fn storage_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
+fn material_texture(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+// Keep holes in the palette until all pictures arrive. A missing picture
+// borrows the first loaded one without caching that substitute under its ID.
+fn terrain_views<T: Clone>(
+    layers: &[u16],
+    cache: &mut HashMap<u16, (Image, T)>,
+    white: &T,
+    base_map: &mut dyn FnMut(u16) -> Option<Image>,
+    mut upload: impl FnMut(&Image) -> T,
+) -> [T; 4] {
+    let views: [Option<T>; 4] = std::array::from_fn(|i| {
+        let id = *layers.get(i)?;
+        let image = base_map(id)?;
+        if let Some((cached, view)) = cache.get(&id)
+            && std::ptr::eq(&**cached, &*image)
+        {
+            return Some(view.clone());
+        }
+        let view = upload(&image);
+        cache.insert(id, (image, view.clone()));
+        Some(view)
+    });
+    let fallback = views.iter().flatten().next().unwrap_or(white).clone();
+    views.map(|v| v.unwrap_or_else(|| fallback.clone()))
+}
+
 impl GpuModels {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -497,22 +535,16 @@ impl GpuModels {
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("native models material"),
             entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
+                material_texture(0),
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
+                material_texture(2),
+                material_texture(3),
+                material_texture(4),
             ],
         });
         let frame = gfx::churn::create_buffer(device, &wgpu::BufferDescriptor {
@@ -606,7 +638,18 @@ impl GpuModels {
         model: Model,
         base_map: &mut dyn FnMut(u16) -> Option<Image>,
     ) -> u32 {
-        let uploaded = self.upload(device, queue, model, base_map);
+        self.add_layered_model(device, queue, model, &[], base_map)
+    }
+
+    pub(crate) fn add_layered_model(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        model: Model,
+        layers: &[u16],
+        base_map: &mut dyn FnMut(u16) -> Option<Image>,
+    ) -> u32 {
+        let uploaded = self.upload(device, queue, model, layers, base_map);
         self.models.push(uploaded);
         self.models.len() as u32 - 1
     }
@@ -635,7 +678,7 @@ impl GpuModels {
         if index as usize >= self.models.len() {
             return false;
         }
-        let uploaded = self.upload(device, queue, model, base_map);
+        let uploaded = self.upload(device, queue, model, &[], base_map);
         self.models[index as usize] = uploaded;
         true
     }
@@ -645,6 +688,7 @@ impl GpuModels {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         mut model: Model,
+        layers: &[u16],
         base_map: &mut dyn FnMut(u16) -> Option<Image>,
     ) -> GpuModel {
         let init = |label, contents: &[u8], usage| {
@@ -681,24 +725,20 @@ impl GpuModels {
             }],
         });
         let mut materials = HashMap::new();
-        for m in model.materials() {
-            let group = match base_map(m) {
-                None => self.material_group(device, &self.white),
-                Some(image) if self.terrain_frequency.is_some() => {
-                    if let Some((cached, binding)) = self.terrain_materials.get(&m)
-                        && std::ptr::eq(&**cached, &*image)
-                    {
-                        binding.clone()
-                    } else {
-                        let view = crate::gpu::texture(device, queue, &image, "native terrain base");
-                        let binding = self.material_group(device, &view);
-                        self.terrain_materials.insert(m, (image, binding.clone()));
-                        binding
-                    }
-                }
-                Some(image) => self.material_group(device, &texture(device, queue, &image)),
-            };
-            materials.insert(m, group);
+        if layers.is_empty() {
+            for m in model.materials() {
+                let view = base_map(m).map(|image| texture(device, queue, &image));
+                let view = view.as_ref().unwrap_or(&self.white);
+                materials.insert(m, self.material_group(device, [view; 4]));
+            }
+        } else {
+            let views = terrain_views(layers, &mut self.terrain_materials, &self.white, base_map, |image| {
+                crate::gpu::texture(device, queue, image, "native terrain base")
+            });
+            let binding = self.material_group(device, views.each_ref());
+            for m in model.materials() {
+                materials.insert(m, binding.clone());
+            }
         }
         GpuModel {
             model,
@@ -730,19 +770,23 @@ impl GpuModels {
         true
     }
 
-    fn material_group(&self, device: &wgpu::Device, view: &wgpu::TextureView) -> wgpu::BindGroup {
+    fn material_group(&self, device: &wgpu::Device, views: [&wgpu::TextureView; 4]) -> wgpu::BindGroup {
+        let texture = |binding, i: usize| wgpu::BindGroupEntry {
+            binding,
+            resource: wgpu::BindingResource::TextureView(views[i]),
+        };
         gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
             label: Some("native model material"),
             layout: &self.material_layout,
             entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(view),
-                },
+                texture(0, 0),
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
                 },
+                texture(2, 1),
+                texture(3, 2),
+                texture(4, 3),
             ],
         })
     }
@@ -767,14 +811,15 @@ impl GpuModels {
 
     /// Compact only the generated world stream. A kept section moves its
     /// handles together, including its light buffer and material bindings.
-    pub(crate) fn retain_sections(&mut self, remap: &[Option<u32>]) {
+    pub(crate) fn retain_sections(&mut self, remap: &[Option<u32>], layers: impl Iterator<Item = u16>) {
         debug_assert_eq!(remap.len(), self.models.len());
         let mut next = remap.iter();
         self.models.retain(|_| next.next().unwrap().is_some());
         self.part_boxes = self.part_boxes.drain().filter_map(|(i, b)| {
             Some((remap[i as usize]?, b))
         }).collect();
-        self.terrain_materials.retain(|id, _| self.models.iter().any(|m| m.materials.contains_key(id)));
+        let live: HashSet<_> = layers.collect();
+        self.terrain_materials.retain(|id, _| live.contains(id));
     }
 
     /// The view: packs and culls `objects`, writes the uniform, the node
@@ -993,6 +1038,45 @@ pub const INSTANCE_RECORD_SIZE: usize = std::mem::size_of::<InstanceRecord>();
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terrain_views_keep_patch_order_through_missing_and_late_images() {
+        let mut cache = HashMap::new();
+        let mut pictures = HashMap::from([(9, Image::solid([90; 4])), (2, Image::solid([20; 4]))]);
+        let mut uploads = Vec::new();
+        let mut resolve = |layers: &[u16], pictures: &HashMap<u16, Image>| {
+            terrain_views(layers, &mut cache, &255, &mut |id| pictures.get(&id).cloned(), |image| {
+                uploads.push(image.rgba[0]);
+                image.rgba[0]
+            })
+        };
+        assert_eq!(resolve(&[7], &pictures), [255; 4]);
+        assert_eq!(resolve(&[7, 9, 3, 2], &pictures), [90, 90, 90, 20]);
+        assert_eq!(resolve(&[2, 9], &pictures), [20, 90, 20, 20]);
+        pictures.insert(7, Image::solid([70; 4]));
+        pictures.insert(3, Image::solid([30; 4]));
+        assert_eq!(resolve(&[7, 9, 3, 2], &pictures), [70, 90, 30, 20]);
+        // A vacated palette ID can be reused for a different bitmap.
+        pictures.insert(9, Image::solid([91; 4]));
+        assert_eq!(resolve(&[9, 7, 3, 2], &pictures), [91, 70, 30, 20]);
+        assert_eq!(uploads, [90, 20, 70, 30, 91]);
+    }
+
+    #[test]
+    fn terrain_layers_validate_with_baked_and_live_sun() {
+        let live = receive_source().unwrap();
+        for source in [SHADER, live.as_str()] {
+            let (module, _) = shaders::validate(source).expect("layered terrain");
+            let mut material: Vec<_> = module.global_variables.iter().filter_map(|(_, var)| {
+                let slot = var.binding.as_ref()?;
+                (slot.group == 2).then_some((slot.binding, var.name.as_deref()?))
+            }).collect();
+            material.sort_unstable();
+            assert_eq!(material, [
+                (0, "base_map"), (1, "linear"), (2, "layer_1"), (3, "layer_2"), (4, "layer_3"),
+            ]);
+        }
+    }
 
     #[test]
     fn glazing_is_exclusive_and_composites_from_the_far_side() {

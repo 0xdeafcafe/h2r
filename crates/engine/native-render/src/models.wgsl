@@ -62,6 +62,9 @@ struct Instance {
 @group(1) @binding(0) var<storage, read> inverses: array<f32>;
 @group(2) @binding(0) var base_map: texture_2d<f32>;
 @group(2) @binding(1) var linear: sampler;
+@group(2) @binding(2) var layer_1: texture_2d<f32>;
+@group(2) @binding(3) var layer_2: texture_2d<f32>;
+@group(2) @binding(4) var layer_3: texture_2d<f32>;
 
 struct M {
     s: f32,
@@ -121,6 +124,7 @@ struct V {
     // The paint-in: xyz the face's outline functions (zero on an edge of
     // its polygon, `reveal_corner`), w the arrival key's root, 0 to 1.
     @location(7) reveal: vec4<f32>,
+    @location(8) layers: vec4<f32>,
 };
 
 // A paint-in vertex's arrival key from its alpha (`bodies::RevealKeys`):
@@ -183,10 +187,13 @@ fn vs_main(
     @location(5) light: vec4<f32>,
 ) -> V {
     let inst = instances[instance];
+    // A heightfield has one rigid identity node. Its four weights carry
+    // the local surface mixture, independent of the vertex light and reveal.
+    let skin = select(weight, vec4f(1.0, 0.0, 0.0, 0.0), frame.ambient.w > 0.0);
     var p = vec3<f32>(0.0);
     var n = vec3<f32>(0.0);
     for (var k = 0u; k < 4u; k = k + 1u) {
-        let w = weight[k];
+        let w = skin[k];
         if (w <= 0.0) {
             continue;
         }
@@ -226,6 +233,7 @@ fn vs_main(
     out.normal = n;
     out.highlight = unpack4x8unorm(inst.highlight);
     out.light = light;
+    out.layers = weight;
     out.world = p;
     let corner = vertex % 3u;
     out.bary = vec3<f32>(f32(corner == 0u), f32(corner == 1u), f32(corner == 2u));
@@ -478,7 +486,7 @@ fn reveal_paint(c: vec3f, v: V, n: vec3f, terrain: bool, outline_width: vec3f, l
 
 // Each lattice point owns a view of the same installed bitmap. Transform
 // the pixel footprint with it, so a change of cell cannot bias the mip.
-fn ground_tile(key: vec2f, uv: vec2f, dx: vec2f, dy: vec2f, wall: bool) -> vec4f {
+fn ground_tile(image: texture_2d<f32>, key: vec2f, uv: vec2f, dx: vec2f, dy: vec2f, wall: bool) -> vec4f {
     let h = fract(key.xyx * vec3f(0.1031, 0.1030, 0.0973));
     let r = h + vec3f(dot(h, h.yzx + vec3f(33.33)));
     let seed = fract((r.xxy + r.yzz) * r.zyx);
@@ -487,12 +495,12 @@ fn ground_tile(key: vec2f, uv: vec2f, dx: vec2f, dy: vec2f, wall: bool) -> vec4f
     let angle = select(6.2831853 * seed.z, 0.42 * (seed.z - 0.5), wall);
     let axis = vec2f(cos(angle), sin(angle)) * mix(0.62, 1.0, seed.x);
     let turn = mat2x2f(axis, vec2f(-axis.y, axis.x));
-    return textureSampleGrad(base_map, linear, turn * uv + seed.xy, turn * dx, turn * dy);
+    return textureSampleGrad(image, linear, turn * uv + seed.xy, turn * dx, turn * dy);
 }
 
-fn ground_sample(coord: vec2f, gx: vec2f, gy: vec2f, varied: bool, wall: bool) -> vec4f {
+fn ground_sample(image: texture_2d<f32>, coord: vec2f, gx: vec2f, gy: vec2f, varied: bool, wall: bool) -> vec4f {
     if (!varied) {
-        return textureSampleGrad(base_map, linear, coord, gx, gy);
+        return textureSampleGrad(image, linear, coord, gx, gy);
     }
     let scale = select(1.0, 0.43, wall);
     let uv = coord * scale;
@@ -509,9 +517,57 @@ fn ground_sample(coord: vec2f, gx: vec2f, gy: vec2f, varied: bool, wall: bool) -
     let v = abs(f - corner);
     let w = vec3f(max(0.0, 1.0 - v.x - v.y), v);
     let k = w * w / dot(w, w);
-    return k.x * ground_tile(key, uv, dx, dy, wall)
-         + k.y * ground_tile(key + vec2f(d, 0.0), uv, dx, dy, wall)
-         + k.z * ground_tile(key + vec2f(0.0, d), uv, dx, dy, wall);
+    return k.x * ground_tile(image, key, uv, dx, dy, wall)
+         + k.y * ground_tile(image, key + vec2f(d, 0.0), uv, dx, dy, wall)
+         + k.z * ground_tile(image, key + vec2f(0.0, d), uv, dx, dy, wall);
+}
+
+// Mesh-space projections (+X,-Y), (+Y,-Z) and (+X,-Z) stay attached
+// during reveal. Skip inactive axes and layers using explicit gradients.
+fn ground_layer(image: texture_2d<f32>, varied: bool, axis: vec3f,
+                uv: vec3f, dx: vec3f, dy: vec3f) -> vec4f {
+    var colour = vec4f(0.0);
+    if (axis.z > 0.0) {
+        colour += axis.z * ground_sample(image, uv.xy, dx.xy, dy.xy, varied, false);
+    }
+    if (axis.x > 0.0) {
+        colour += axis.x * ground_sample(image, vec2f(-uv.y, uv.z),
+            vec2f(-dx.y, dx.z), vec2f(-dy.y, dy.z), varied, true);
+    }
+    if (axis.y > 0.0) {
+        colour += axis.y * ground_sample(image, uv.xz, dx.xz, dy.xz, varied, true);
+    }
+    return colour;
+}
+
+fn ground_blend(v: V, n: vec3f, dx: vec3f, dy: vec3f) -> vec4f {
+    var axis = vec3f(0.0, 0.0, 1.0);
+    if (abs(n.z) < 0.95) {
+        let a = max(n * n - vec3f(0.1), vec3f(0.0));
+        axis = a * a / dot(a, a);
+    }
+    // Terrain has zero highlight alpha. Its red byte identifies the
+    // layers with varied ground tiling, leaving paved UVs intact.
+    let mask = u32(round(v.highlight.r * 255.0));
+    let w = max(v.layers, vec4f(0.0));
+    let total = dot(w, vec4f(1.0));
+    if (total <= 0.0) {
+        return ground_layer(base_map, (mask & 1u) != 0u, axis, v.uv, dx, dy);
+    }
+    var colour = vec4f(0.0);
+    if (w.x > 0.0) {
+        colour += w.x * ground_layer(base_map, (mask & 1u) != 0u, axis, v.uv, dx, dy);
+    }
+    if (w.y > 0.0) {
+        colour += w.y * ground_layer(layer_1, (mask & 2u) != 0u, axis, v.uv, dx, dy);
+    }
+    if (w.z > 0.0) {
+        colour += w.z * ground_layer(layer_2, (mask & 4u) != 0u, axis, v.uv, dx, dy);
+    }
+    if (w.w > 0.0) {
+        colour += w.w * ground_layer(layer_3, (mask & 8u) != 0u, axis, v.uv, dx, dy);
+    }
+    return colour / total;
 }
 
 fn filament(p: vec2f, a: vec2f, b: vec2f) -> f32 {
@@ -576,9 +632,6 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
     let channel = v.tags.x;
     let dx = dpdx(v.uv);
     let dy = dpdy(v.uv);
-    // Cliff hulls use face UVs. Only heightfields have a terrain frequency.
-    let varied = channel == 11u;
-    var base = ground_sample(v.uv.xy, dx.xy, dy.xy, varied, frame.ambient.w == 0.0);
     let pixel = fwidth(v.uv.xy);
     let outline_width = fwidth(v.reveal.xyz);
     let lattice_width = fwidth(v.world.xy * 0.5);
@@ -590,29 +643,19 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
         n = v.normal / len;
         facing = max(dot(n, frame.light.xyz), 0.0);
     }
-    if (channel == 9u) {
+    var base: vec4f;
+    if (frame.ambient.w > 0.0) {
+        base = ground_blend(v, n, dx, dy);
+    } else if (channel == 9u) {
         base = vec4f(canvas(v.uv.xy, pixel, n.z), 1.0);
     } else if (channel == 10u) {
         base = shade_mesh(v.uv.xy, pixel);
         // A thin convex roof has two skins. Keep one optical layer so
         // the far skin cannot fill the gaps at an oblique angle.
         hole = !front || base.a == 0.0;
-    }
-    // A heightfield's horizontal axes are (+X, -Y). As it turns up a
-    // cliff, blend towards (+Y, -Z) and (+X, -Z), the same projections
-    // used on upright wall faces. Low grades need only the top projection.
-    // Take derivatives before the slope branch so each side can filter
-    // by its own projected texel footprint even at a change of slope.
-    if (frame.ambient.w > 0.0 && abs(n.z) < 0.95) {
-        let a = max(n * n - vec3<f32>(0.1), vec3<f32>(0.0));
-        let weights = a * a;
-        let u = vec2f(-v.uv.y, v.uv.z);
-        let ux = vec2f(-dx.y, dx.z);
-        let uy = vec2f(-dy.y, dy.z);
-        let side_x = ground_sample(u, ux, uy, varied, true);
-        let side_y = ground_sample(v.uv.xz, dx.xz, dy.xz, varied, true);
-        base = (side_x * weights.x + side_y * weights.y + base * weights.z)
-             / (weights.x + weights.y + weights.z);
+    } else {
+        // Cliff hulls use their face UVs and the original flat channel.
+        base = ground_sample(base_map, v.uv.xy, dx.xy, dy.xy, channel == 11u, true);
     }
     var lit = frame.ambient.rgb + frame.light.w * facing;
     if (v.light.a > 0.5 && frame.sun.w > 0.5) {

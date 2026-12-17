@@ -119,6 +119,7 @@ pub fn load_with(entry: &Entry, open: &crate::skulls_model::gpu::Open<'_>) -> Re
         body: Arc::new(BodyModel {
             model: loaded.model,
             bases,
+            terrain_layers: Vec::new(),
             parts: Vec::new(),
         }),
         mesh,
@@ -348,6 +349,7 @@ mod tests {
         Arc::new(BodyModel {
             model: Model::default(),
             bases: Vec::new(), parts: Vec::new(),
+            terrain_layers: Vec::new(),
         })
     }
 

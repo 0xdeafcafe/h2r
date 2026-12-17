@@ -1,29 +1,34 @@
-//! Incursion's pier and vault each have two banks in four destination slots.
-//! Bind both sets once with the BSP. The published landmark and fully formed
+//! Incursion's inlet, gorge and coast have two banks in four destination slots.
+//! Bind all candidates once with the BSP. The published landmark and fully formed
 //! ground select a sheet. Terrain depth shapes the shoreline.
 //! Ick brief 80e7eae959ca, forerunner-terrain (article, no approved cards).
 use super::{Pack, Texture, authored, surfaces};
 use agent::hot::{instances::Instance, patches::Patch};
+use agent_proto::hot::{COAST_BOUNDS, SEA_LEVEL};
 use level_packs::water_pack::param;
 use native_render::water::reference;
 use native_render::world::Aabb;
 use sim_collision::patches::{CELL, CELLS, Grid};
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 
-// Low byte for the pier, high byte for the vault. Each pair is south, north.
-pub(crate) type Mask = u16;
+// One byte per sheet family. Within each byte, each pair is south, north.
+pub(crate) type Mask = u32;
 const RIVER: u8 = 8;
-const COUNT: u8 = 2 * RIVER;
+pub(super) const COAST: u8 = 16;
+const COUNT: u8 = COAST + 8;
 
 pub(crate) fn without_slot(mask: Mask, slot: u8) -> Mask {
     let banks: Mask = 3 << (2 * (slot - 1));
-    mask & !(banks | (banks << RIVER))
+    mask & !(banks | (banks << RIVER) | (banks << COAST))
 }
 
 pub(super) fn bounds(i: u8) -> Aabb {
     let x = 224. + 256. * f32::from((i % RIVER) / 2);
-    let (start, end, near, far, height) = if i < RIVER {
-        (68., 166., 15., 62., 0.)
+    let (start, end, near, far, height) = if i >= COAST {
+        let [west, south, east, north] = COAST_BOUNDS;
+        (west, east, south, north, SEA_LEVEL)
+    } else if i < RIVER {
+        (68., 166., 15., 62., SEA_LEVEL)
     } else {
         (70., 172., 53., 75., -5.5)
     };
@@ -42,7 +47,7 @@ pub(super) fn bounds(i: u8) -> Aabb {
 pub(crate) struct Inlets {
     placed: Mask,
     pub(crate) only_inlets: bool,
-    active: AtomicU16,
+    active: AtomicU32,
     pub(crate) effects: super::interaction::generated::Effects,
 }
 
@@ -51,6 +56,7 @@ impl Inlets {
         let only_inlets = pack.surfaces.is_empty();
         let mut doc = authored::Doc::default();
         let mut placed = 0;
+        let mut coast_start = pack.surfaces.len();
         for i in 0..COUNT {
             let b = bounds(i);
             if pack
@@ -62,6 +68,9 @@ impl Inlets {
                 continue;
             }
             let id = format!("incursion-inlet-{i}");
+            if i < COAST {
+                coast_start += 1;
+            }
             doc.styles.insert(format!("placed:{id}"), "halo2".into());
             doc.surfaces.push(authored::Placed {
                 id,
@@ -95,6 +104,24 @@ impl Inlets {
             // The crossing layer keeps its smaller, independent scale.
             p[param::SLOPE_XFORM..param::SLOPE_XFORM + 2].copy_from_slice(&[0.43, 0.79]);
         }
+        // The ocean shares the reflection and ripple maps with the gorge.
+        // Stretch the wind streaks across a longer fetch, leaving the
+        // fine crossing layer in place for near-shore motion.
+        if let Some(first) = pack.surfaces.get(coast_start)
+            && let Ok(index) = u16::try_from(pack.looks.len())
+        {
+            let mut ocean = pack.looks[usize::from(first.look)].clone();
+            let p = &mut ocean.params;
+            p[param::SLOPE_XFORM..param::SLOPE_XFORM + 2].copy_from_slice(&[0.24, 0.53]);
+            p[param::SLOPE_SCROLL..param::SLOPE_SCROLL + 2].copy_from_slice(&[-0.012, 0.024]);
+            p[param::WATER_MURKINESS] = 0.86;
+            p[param::WATER_COLOR_PURE] *= 0.74;
+            p[param::WATER_COLOR_PURE + 2] *= 1.24;
+            pack.looks.push(ocean);
+            for sheet in &mut pack.surfaces[coast_start..] {
+                sheet.look = index;
+            }
+        }
         textures.extend(extra);
         if pack.looks.len() > start {
             super::interaction::bind_pattern(pack, textures);
@@ -102,7 +129,7 @@ impl Inlets {
         Self {
             placed,
             only_inlets,
-            active: AtomicU16::new(0),
+            active: AtomicU32::new(0),
             effects: Default::default(),
         }
     }
@@ -148,6 +175,47 @@ fn buried(grid: &Grid, b: Aabb) -> bool {
     true
 }
 
+const TILE: f32 = CELLS as f32 * CELL;
+
+// Both generated coasts have a submerged bay beyond the old pier's rim.
+// Check the actual bed before selecting a sheet. The two shapes overlap,
+// so never draw the small inlet under a partially formed coast.
+fn coastal(patches: &[Patch], slot: u8, origin: f32, north: bool) -> bool {
+    let [x, y] = [origin + 92., if north { 73. } else { -73. }];
+    let at = [x, y].map(|v| (v / TILE).floor() as i32);
+    patches.iter().any(|p| {
+        if p.grid.at != at || crate::instance_draw::incursion_ground(&p.id) != Some(slot) {
+            return false;
+        }
+        let [c, r] = [x, y].map(|v| (v.rem_euclid(TILE) / CELL) as usize);
+        p.grid.z(c, r) < SEA_LEVEL
+    })
+}
+
+// Legacy inlets and the gorge span 4 × 2 tiles. The coast spans 6 × 3.
+// Track occupied cells, not the number of submitted patches, so a duplicate
+// cannot hide a missing tile or expose a straight water edge.
+fn covered(patches: &[Patch], slot: u8, sheet: Aabb) -> bool {
+    let [west, south, _] = sheet.min.map(|v| (v / TILE).floor() as i32);
+    let [east, north, _] = sheet.max.map(|v| (v / TILE).ceil() as i32);
+    let width = east - west;
+    let mut cells = 0u32;
+    for p in patches {
+        let [cx, cy] = p.grid.at;
+        if (west..east).contains(&cx)
+            && (south..north).contains(&cy)
+            && p.solid
+            && p.reveal == 1.
+            && p.grid.holes == [0; CELLS]
+            && crate::instance_draw::incursion_ground(&p.id) == Some(slot)
+            && buried(&p.grid, sheet)
+        {
+            cells |= 1 << ((cy - south) * width + (cx - west));
+        }
+    }
+    cells == (1 << (width * (north - south))) - 1
+}
+
 /// The first hull carries the landmark footprint. Its slot and bank must
 /// agree with the grid, including after a replacement.
 pub(crate) fn active(instances: &[Instance], patches: &[Patch]) -> Mask {
@@ -191,30 +259,13 @@ pub(crate) fn active(instances: &[Instance], patches: &[Patch]) -> Mask {
         {
             continue;
         }
-        // Four columns and two rows cover the entire rectangle. A missing
-        // tile, a hole or a lowered preview must never expose a sheet in air.
-        let i = offset + 2 * (slot - 1) + u8::from(north);
-        let sheet = bounds(i);
-        let [west, south, _] = sheet
-            .min
-            .map(|v| (v / (CELLS as f32 * CELL)).floor() as i32);
-        let mut cells = 0u8;
-        for p in patches {
-            let [cx, cy] = p.grid.at;
-            let col = cx - west;
-            let row = cy - south;
-            if (0..4).contains(&col)
-                && (0..2).contains(&row)
-                && p.solid
-                && p.reveal == 1.
-                && p.grid.holes == [0; 64]
-                && crate::instance_draw::incursion_ground(&p.id) == Some(slot)
-                && buried(&p.grid, sheet)
-            {
-                cells |= 1 << (row * 4 + col);
-            }
-        }
-        if cells == u8::MAX {
+        let family = if offset == 0 && coastal(patches, slot, x, north) {
+            COAST
+        } else {
+            offset
+        };
+        let i = family + 2 * (slot - 1) + u8::from(north);
+        if covered(patches, slot, bounds(i)) {
             mask |= 1 << i;
         }
     }
@@ -275,8 +326,36 @@ mod tests {
         (landmark, patches)
     }
 
+    fn coast(slot: u8, north: bool) -> (Instance, Vec<Patch>) {
+        let (pier, _) = bank(slot, north, false);
+        let start = 7 + 8 * i32::from(slot - 1);
+        let mut patches = vec![];
+        for cx in start + 1..=start + 6 {
+            for cy in if north { 0..3 } else { -3..0 } {
+                let mut heights = vec![1024; SAMPLES * SAMPLES];
+                for (i, h) in heights.iter_mut().enumerate() {
+                    let u = (cx - start) as f32 * TILE + (i % SAMPLES) as f32 * CELL;
+                    let v = (cy as f32 * TILE + (i / SAMPLES) as f32 * CELL).abs();
+                    if (u - 92.).hypot(v - 73.) < 8. {
+                        *h = 0;
+                    }
+                }
+                let grid = Grid::new([cx, cy], -512, heights, [0; CELLS]).unwrap();
+                patches.push(Patch {
+                    id: format!("live.{slot}.ground.{cx}.{cy}"),
+                    grid: Arc::new(grid),
+                    solid: true,
+                    reveal: 1.,
+                    weights: None,
+                    materials: vec!["dev".into()],
+                });
+            }
+        }
+        (pier, patches)
+    }
+
     #[test]
-    fn both_cuts_show_the_shingle_and_absorb_light_over_the_deep_bed() {
+    fn coast_and_cuts_show_the_shingle_and_absorb_light_over_the_deep_bed() {
         use level_packs::water_pack::map;
         let mut pack = Pack::default();
         let mut textures = vec![];
@@ -289,7 +368,7 @@ mod tests {
         );
         let pattern = pack.ripples.as_ref().unwrap().pattern.key;
         assert!(textures.iter().any(|t| t.key == pattern));
-        for (index, bed) in [(0, -2.7), (RIVER, -7.5)] {
+        for (index, bed) in [(0, -2.7), (RIVER, -7.5), (COAST, -5.)] {
             let sheet = &pack.surfaces[usize::from(index)];
             let look = &pack.looks[usize::from(sheet.look)];
             assert_eq!(
@@ -316,7 +395,8 @@ mod tests {
             assert!(visible(0.1) > 0.8);
             assert!(visible(depth) < 0.12);
             let [r, g, b] = std::array::from_fn(|i| p[param::WATER_COLOR_PURE + i]);
-            assert!(g > b && b > r && r > 0. && p[param::WATERCOLOR_COEFFICIENT] > 0.);
+            assert!(g.min(b) > r && r > 0. && p[param::WATERCOLOR_COEFFICIENT] > 0.);
+            assert_eq!(b > g, index == COAST);
         }
     }
 
@@ -326,8 +406,8 @@ mod tests {
         let mut textures = vec![];
         let water = Inlets::bind(&mut pack, &mut textures);
         assert!(water.only_inlets);
-        assert_eq!(pack.surfaces.len(), 16);
-        assert_eq!(pack.looks.len(), 1);
+        assert_eq!(pack.surfaces.len(), usize::from(COUNT));
+        assert_eq!(pack.looks.len(), 2);
         assert_eq!(
             pack.looks[0].name,
             native_render::water::SCENE_REFLECTION_LOOK
@@ -337,7 +417,11 @@ mod tests {
         for i in 0..COUNT {
             let slot = (i % RIVER) / 2 + 1;
             let north = i % 2 == 1;
-            let (landmark, mut patches) = bank(slot, north, i >= RIVER);
+            let (landmark, mut patches) = if i >= COAST {
+                coast(slot, north)
+            } else {
+                bank(slot, north, i >= RIVER)
+            };
             let instances = &[landmark];
             assert_eq!(active(instances, &patches[1..]), 0);
             water.publish(active(instances, &patches));
@@ -356,7 +440,10 @@ mod tests {
             patches[0].solid = true;
             let grid = Arc::make_mut(&mut patches[0].grid);
             // The western bank at x=68, |y|=16 or x=70, |y|=56.
-            if i < RIVER {
+            if i >= COAST {
+                // First tile starts at u=32, v=0 or -96.
+                grid.heights[32 * SAMPLES + 40] = 512;
+            } else if i < RIVER {
                 grid.heights[32 * SAMPLES + 8] = 0;
             } else {
                 let row = if north { 48 } else { 16 };
@@ -364,6 +451,36 @@ mod tests {
             }
             assert_eq!(active(instances, &patches), 0);
         }
+    }
+
+    #[test]
+    fn full_coast_excludes_the_legacy_pier_and_does_not_hide_another_slot() {
+        let (pier, mut coast) = coast(1, false);
+        let (other, legacy) = bank(4, true, false);
+        let instances = [pier, other];
+        coast.extend(legacy);
+        let both = active(&instances, &coast);
+        assert_eq!(both, (1 << COAST) | (1 << 7));
+        assert_eq!(bounds(COAST).min, [276., -90., SEA_LEVEL]);
+        assert_eq!(bounds(COAST).max, [428., -12., SEA_LEVEL]);
+        assert_eq!(without_slot(both, 1), 1 << 7);
+        assert_eq!(without_slot(both, 4), 1 << COAST);
+        // The small rectangle is complete even without this outer tile.
+        // No fallback to a second, overlapping water plane during reveal.
+        coast[0].reveal = 0.99;
+        assert_eq!(active(&instances, &coast), 1 << 7);
+        coast[0].reveal = 1.;
+        Arc::make_mut(&mut coast[0].grid).holes[32] |= 1 << 48;
+        assert_eq!(active(&instances, &coast), 1 << 7);
+    }
+
+    #[test]
+    fn extensive_dry_terrain_does_not_turn_an_old_placement_into_an_ocean() {
+        let (pier, mut patches) = coast(3, true);
+        for p in &mut patches {
+            Arc::make_mut(&mut p.grid).heights.fill(1024);
+        }
+        assert_eq!(active(&[pier], &patches), 1 << 5);
     }
 
     #[test]
@@ -397,7 +514,7 @@ mod tests {
         let bank = Inlets::bind(&mut pack, &mut textures);
         assert!(!bank.only_inlets);
         assert_eq!(pack.looks[0], placed);
-        assert_eq!(pack.surfaces.len(), 16);
+        assert_eq!(pack.surfaces.len(), usize::from(COUNT));
         assert!(visible(bank.snapshot(), &bounds(0)));
         assert_eq!(bank.generated(bank.snapshot()), 0);
         assert!(!visible(bank.snapshot(), &bounds(1)));

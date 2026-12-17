@@ -32,7 +32,7 @@ pub(super) fn surface(
     // sealed end intact. The broad middle can take a clump of native trees.
     let relief = f32::from(shape[4]) / 255.;
     let (rise, width, grain) = match kind {
-        Environment::Island => (-1.2, 33., -0.14),
+        Environment::Island | Environment::Seafront => (-1.2, 33., -0.14),
         Environment::Gorge => (0.6 + relief, 28., -0.37),
         Environment::Ridge => (2.6 + 2. * relief, 25., -0.25),
     };
@@ -50,7 +50,7 @@ mod tests {
 
     #[test]
     fn open_bends_keep_wheel_heights_and_the_complete_next_port() {
-        for kind in [Environment::Island, Environment::Gorge, Environment::Ridge] {
+        for kind in [Environment::Island, Environment::Seafront, Environment::Gorge, Environment::Ridge] {
             for (side, byte) in [(Side::North, 0), (Side::South, 255)] {
                 let design = Design {
                     environment: Some(kind),
@@ -78,7 +78,7 @@ mod tests {
                 assert!(site.sample(224., centre + 1.25)[3] > median + 0.25);
                 let shelf = site.ground_height(224., centre + site.side() * 17.);
                 assert!(match kind {
-                    Environment::Island => shelf < BED,
+                    Environment::Island | Environment::Seafront => shelf < BED,
                     Environment::Gorge => (BED..BED + 2.5).contains(&shelf),
                     Environment::Ridge => shelf > BED + 1.9,
                 });

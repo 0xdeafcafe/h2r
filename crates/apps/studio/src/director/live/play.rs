@@ -1357,9 +1357,9 @@ impl Run {
                 request["convoy"] = json!(self.place.waypoints[18..=46].iter().rev().collect::<Vec<_>>());
                 request["outpost"] = scenery::outpost(&self.place);
                 // One opportunity per selected run. The capital ship needs
-                // the island's open sky. Never displace a reward or fighter.
+                // the open sky over the coast. Never displace a reward or fighter.
                 if self.carrier_available && fortress_exit
-                    && plan.design.environment == Some(place::Environment::Island)
+                    && plan.design.environment.is_some_and(place::Environment::is_coast)
                     && request["flyover_role"] == "pressure"
                     && request["flyover_variant"].as_u64().is_some_and(|v| v >= 128)
                 {

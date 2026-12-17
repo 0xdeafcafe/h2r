@@ -285,10 +285,15 @@ Under water two things run, both `fog + 0.5 T (scene - fog)`, `T = exp(-murkines
 
 ## Ripples
 
-The island pier and the gorge's lower stores floor identify the water
-sheet for each generated bank. The renderer checks the full bank and
-its dry perimeter before exposing the sheet. Roof details can vary
-without changing river visibility.
+The pier and the gorge's lower stores floor identify the water sheet for
+each generated bank. A submerged outer cove distinguishes the full coast
+from the short pier inlet. The renderer checks the full bank and its dry
+perimeter before exposing the sheet.
+
+The island, seafront and short pier share `agent_proto::hot::SEA_LEVEL`
+at world z = 0 on both banks in every slot. The generator and water pass
+use the same `COAST_BOUNDS` for the two full coasts. The ocean has longer
+wind streaks and a bluer deep tint. The inland gorge river sits at −5.5.
 
 Generated Incursion inlets use the existing ripple texture and particle
 pass. The first local player's steps disturb submerged ground. A vehicle

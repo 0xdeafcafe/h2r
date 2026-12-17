@@ -19,6 +19,8 @@ use sim_collision::patches::{CELL, CELLS, SAMPLES};
 use crate::built_light::{Item, Key};
 use crate::instance_draw;
 
+mod blend;
+
 /// World units a material's base map repeats over: the structure's and the
 /// live instances' tile, so a patch's ground lines up with them.
 pub const UNITS_PER_REPEAT: f32 = instance_models::UNITS_PER_REPEAT;
@@ -57,16 +59,14 @@ fn normal(g: &Grid, adjacent: &[Option<&Grid>; 4], c: usize, r: usize) -> [f32; 
     [-dx / len, -dy / len, 1.0 / len]
 }
 
-/// The model of one patch: 4,225 shared vertices, a part a material holding
-/// the triangles of the cells that draw it. `material_of` turns a material
-/// name into the model-local index (the group's list). A patch with every
-/// cell a hole has no part.
+/// One rigid indexed draw, in the same order as the collision surface.
 #[cfg(test)]
 pub fn mesh(p: &Patch, material_of: &mut dyn FnMut(&str) -> u16) -> ModelInput {
-    mesh_with_edges(p, &p.grid.section(), &[None; 4], material_of)
+    mesh_with_edges(p, &p.grid.section(), &[None; 4], &blend::weights(p, &HashMap::new()),
+        material_of(p.materials.first().map_or("dev", String::as_str)))
 }
 
-fn mesh_with_edges(p: &Patch, source: &Section, adjacent: &[Option<&Grid>; 4], material_of: &mut dyn FnMut(&str) -> u16) -> ModelInput {
+fn mesh_with_edges(p: &Patch, source: &Section, adjacent: &[Option<&Grid>; 4], paint: &[[u8; 4]], material: u16) -> ModelInput {
     let g = &p.grid;
     let mut section = ModelSectionInput::default();
     for r in 0..SAMPLES {
@@ -77,19 +77,12 @@ fn mesh_with_edges(p: &Patch, source: &Section, adjacent: &[Option<&Grid>; 4], m
             section.normals.push(normal(g, adjacent, c, r));
         }
     }
-    let kinds = p.materials.len().clamp(1, 4);
-    let mut triangles: Vec<Vec<[u16; 3]>> = vec![Vec::new(); kinds];
-    for &triangle in source.triangles() {
-        let v = usize::from(triangle[0]);
-        let k = p.cell_material(v % SAMPLES, v / SAMPLES).min(kinds - 1);
-        triangles[k].push(triangle);
-    }
-    for (k, triangles) in triangles.into_iter().enumerate() {
-        if triangles.is_empty() {
-            continue;
-        }
-        let name = p.materials.get(k).map(String::as_str).unwrap_or("dev");
-        section.parts.push(ModelPartInput { material: material_of(name), transparent: false, triangles });
+    // Terrain has one identity bone. Its four weights are the paint
+    // channels, independent of the light, reveal and shadow streams.
+    section.node_indices = vec![[0; 4]; paint.len()];
+    section.node_weights = paint.iter().map(|w| w.map(|n| f32::from(n) / 255.)).collect();
+    if !source.triangles().is_empty() {
+        section.parts.push(ModelPartInput { material, transparent: false, triangles: source.triangles().to_vec() });
     }
     ModelInput { inverse_binds: vec![NodeMatrix::IDENTITY], sections: vec![section] }
 }
@@ -121,6 +114,7 @@ fn border(g: &Grid, adjacent: &[Option<&Grid>; 4]) -> Border {
 
 struct Entry {
     patch: Patch,
+    paint: Vec<[u8; 4]>,
     border: Border,
     model: Arc<BodyModel>,
     bounds: Aabb,
@@ -140,9 +134,9 @@ impl Entry {
     fn matches(&self, p: &Patch, edge: &Border, images: &[Option<Image>]) -> bool {
         self.patch.grid == p.grid && self.patch.weights == p.weights
             && self.patch.materials == p.materials && self.border == *edge
-            && self.model.model.draws.iter().all(|d| {
-                let i = usize::from(d.material);
-                let old = self.model.bases.iter().find(|(m, _)| *m == d.material);
+            && self.model.terrain_layers.iter().all(|&id| {
+                let i = usize::from(id);
+                let old = self.model.bases.iter().find(|(m, _)| *m == id);
                 match (old, images.get(i)) {
                     (Some((_, a)), Some(Some(b))) => std::ptr::eq(&**a, &**b),
                     (None, Some(None)) => true,
@@ -173,30 +167,13 @@ fn palette(mut names: Vec<String>, all: &[Patch]) -> Vec<String> {
     names
 }
 
-// Both triangles of a cell start at i00. The shader reads the channel
-// flat from this first vertex, so a paving slab sharing the other three
-// corners with grass still keeps its exact UVs.
-type SurfaceSpan = (usize, std::ops::Range<usize>, u8);
-
-fn ground_spans(spans: &mut Vec<SurfaceSpan>, index: usize, model: &Model, materials: &[String]) {
-    for draw in &model.draws {
-        if !instance_draw::natural_surface(&materials[usize::from(draw.material)]) {
-            continue;
-        }
-        let start = draw.first_index as usize;
-        for cell in model.indices[start..start + draw.index_count as usize].chunks_exact(6) {
-            debug_assert_eq!(cell[0], cell[3]);
-            let first = cell[0] as usize;
-            if let Some((i, range, _)) = spans.last_mut()
-                && *i == index
-                && range.end == first
-            {
-                range.end += 1;
-            } else {
-                spans.push((index, first..first + 1, 11));
-            }
-        }
+fn natural_mask(p: &Patch) -> u8 {
+    if instance_draw::incursion_ground(&p.id).is_none() {
+        return 0;
     }
+    p.materials.iter().enumerate().fold(0, |mask, (i, name)| {
+        mask | (u8::from(instance_draw::natural_surface(name)) << i)
+    })
 }
 
 /// The models of the set as of the mesh change count and the base map
@@ -206,7 +183,6 @@ pub struct Meshes {
     at: Option<(u64, u64)>,
     materials: Vec<String>,
     entries: Vec<Entry>,
-    ground: Arc<[SurfaceSpan]>,
 }
 
 impl Meshes {
@@ -218,16 +194,35 @@ impl Meshes {
         let images: Vec<_> = materials.iter().map(|m| if m.is_empty() { None } else { image_of(m) }).collect();
         let mut old: HashMap<_, _> = self.entries.drain(..).map(|e| (e.patch.id.clone(), e)).collect();
         let mut entries = Vec::new();
-        let mut ground = Vec::new();
-        let grids: HashMap<_, _> = all.iter().map(|p| (p.grid.at, p.grid.as_ref())).collect();
+        let by_at: HashMap<_, _> = all.iter().map(|p| (p.grid.at, p)).collect();
+        // A repaint or retirement can change the four edges and the four
+        // corners. Avoid re-solving the whole valley on each texture load.
+        let mut dirty = HashSet::new();
+        for p in all {
+            if old.get(&p.id).is_none_or(|old| old.patch.grid != p.grid ||
+                old.patch.weights != p.weights || old.patch.materials != p.materials) {
+                dirty.insert(p.grid.at);
+            }
+        }
+        for old in old.values() {
+            if by_at.get(&old.patch.grid.at).is_none_or(|p| p.id != old.patch.id) {
+                dirty.insert(old.patch.grid.at);
+            }
+        }
         for p in all {
             let [x, y] = p.grid.at;
             let adjacent = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(|[dx, dy]| {
-                grids.get(&[x.checked_add(dx)?, y.checked_add(dy)?]).copied()
+                by_at.get(&[x.checked_add(dx)?, y.checked_add(dy)?]).map(|p| p.grid.as_ref())
             });
             let edge = border(&p.grid, &adjacent);
+            let changed = (-1..=1).any(|dy| (-1..=1).any(|dx| {
+                x.checked_add(dx).zip(y.checked_add(dy))
+                    .is_some_and(|(c, r)| dirty.contains(&[c, r]))
+            }));
+            let paint = changed.then(|| blend::weights(p, &by_at));
             let entry = if let Some(mut existing) = old.remove(&p.id)
                 && existing.matches(p, &edge, &images)
+                && paint.as_ref().is_none_or(|w| existing.paint == *w)
             {
                 if !Arc::ptr_eq(&existing.patch.grid, &p.grid) {
                     existing.visible = visibility(p.grid.section());
@@ -237,28 +232,27 @@ impl Meshes {
             } else {
                 let source = p.grid.section();
                 let Some((min, max)) = source.bounds() else { continue };
-                let input = mesh_with_edges(p, &source, &adjacent, &mut |name| {
+                let paint = paint.unwrap_or_else(|| blend::weights(p, &by_at));
+                let terrain_layers: Vec<_> = p.materials.iter().map(String::as_str)
+                    .chain(p.materials.is_empty().then_some("dev")).map(|name| {
                     materials.iter().position(|m| m == name).expect("patch palette") as u16
-                });
+                }).collect();
+                let input = mesh_with_edges(p, &source, &adjacent, &paint, terrain_layers[0]);
                 let mut model = Model::build(&input);
                 let bounds = Aabb { min, max };
                 model.bounds = Some(bounds);
-                let bases = model.draws.iter().filter_map(|d| {
-                    Some((d.material, images[usize::from(d.material)].clone()?))
+                let bases = terrain_layers.iter().filter_map(|&id| {
+                    Some((id, images[usize::from(id)].clone()?))
                 }).collect();
                 let parts = native_render::instances::part_boxes(&model);
-                Entry { patch: p.clone(), border: edge, model: Arc::new(BodyModel { model, bases, parts }),
+                Entry { patch: p.clone(), border: edge, paint, model: Arc::new(BodyModel { model, bases, parts, terrain_layers }),
                     bounds, visible: visibility(source) }
             };
-            if instance_draw::incursion_ground(&p.id).is_some() {
-                ground_spans(&mut ground, entries.len(), &entry.model.model, &materials);
-            }
             entries.push(entry);
         }
         self.at = Some((mesh_rev, loads));
         self.materials = materials;
         self.entries = entries;
-        self.ground = ground.into();
         true
     }
 
@@ -285,7 +279,7 @@ impl Meshes {
                 position: [0.0, 0.0, -drop],
                 yaw: 0.0,
                 pitch: 0.0,
-                highlight: [0; 4],
+                highlight: [natural_mask(p), 0, 0, 0],
                 sphere: (centre, radius),
             });
         }
@@ -337,13 +331,12 @@ pub fn frame(to_light: [f32; 3], running: Option<&str>, instances: &[agent::hot:
         instance_draw::request(&names, running);
     }
     meshes.refresh(mesh_rev, loads, &all, &|m| instance_draw::image_of(m, running));
-    let (mut group, items) = meshes.group(instance_draw::group_rev(mesh_rev, loads), &all, to_light);
+    let (group, items) = meshes.group(instance_draw::group_rev(mesh_rev, loads), &all, to_light);
     if group.set.bodies.is_empty() {
         return (None, Vec::new(), grids, 0);
     }
     let mut inlets = 0;
     if agent::hot::region::is_incursion(running) {
-        group.formation.spans = Arc::clone(&meshes.ground);
         inlets = crate::native_water_authored::inlets::active(instances, &all);
     }
     (Some(group), items, grids, inlets)
@@ -462,7 +455,7 @@ mod tests {
     }
 
     #[test]
-    fn cells_split_by_material_make_one_index_range_a_material() {
+    fn two_paints_share_one_draw_and_interpolate_at_the_border() {
         let mut p = flat();
         let mut w = vec![0u8; CELLS * CELLS * 4];
         for r in 0..CELLS {
@@ -472,12 +465,16 @@ mod tests {
         }
         p.weights = Some(Arc::new(w));
         let (_, model) = built(&p);
-        let by: Vec<_> = model.draws.iter().map(|d| (d.material, d.index_count)).collect();
-        assert_eq!(by, [(0, 32 * 64 * 6), (1, 32 * 64 * 6)]);
+        assert_eq!(model.draws.len(), 1);
+        assert_eq!(model.draws[0].index_count, 64 * 64 * 6);
+        let weights = |c| model.vertices[usize::from(vertex(c, 21))].weights;
+        assert_eq!(weights(31), [1., 0., 0., 0.]);
+        assert_eq!(weights(32), [128. / 255., 127. / 255., 0., 0.]);
+        assert_eq!(weights(33), [0., 1., 0., 0.]);
     }
 
     #[test]
-    fn natural_ground_tags_both_triangles_without_spilling_into_shared_paving() {
+    fn variation_is_per_layer_and_never_rotates_paving() {
         let mut p = flat();
         p.id = "live.0.ground.-1.0".into();
         p.materials = vec![
@@ -493,22 +490,37 @@ mod tests {
         p.weights = Some(Arc::new(w));
         let mut other = p.clone();
         other.id = "hand-painted".into();
+        assert_eq!(natural_mask(&p), 0b0111);
+        assert_eq!(natural_mask(&other), 0);
         let mut meshes = Meshes::default();
-        meshes.refresh(1, 0, &[p, other], &|_| None);
-        let mut tags = vec![0; SAMPLES * SAMPLES];
-        for (index, range, channel) in meshes.ground.iter() {
-            assert_eq!(*index, 0);
-            tags[range.clone()].fill(*channel);
-        }
-        let model = &meshes.entries[0].model.model;
-        for draw in &model.draws {
-            let first = draw.first_index as usize;
-            let paving = meshes.materials[usize::from(draw.material)] == "starter/forerunner_floor";
-            for triangle in model.indices[first..first + draw.index_count as usize].chunks_exact(3) {
-                assert_eq!(tags[triangle[0] as usize], if paving { 0 } else { 11 });
-            }
-        }
-        assert_eq!(tags.iter().filter(|&&c| c == 11).count(), CELLS * CELLS * 3 / 4);
+        let all = [p];
+        meshes.refresh(1, 0, &all, &|_| None);
+        let (group, _) = meshes.group(1, &all, [0., 0., 1.]);
+        assert_eq!(group.set.bodies[0].highlight, [7, 0, 0, 0]);
+        assert_eq!(group.set.models[0].terrain_layers, [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn late_secondary_image_and_neighbour_repaint_refresh_the_shared_edge() {
+        let mut east = flat();
+        east.id = "east".into();
+        Arc::make_mut(&mut east.grid).at = [1, 0];
+        let mut all = [flat(), east];
+        let mut meshes = Meshes::default();
+        meshes.refresh(1, 0, &all, &|_| None);
+        let first = meshes.entries[0].model.clone();
+        let picture = Image::solid([0x42; 4]);
+        let load = |name: &str| (name == "b").then(|| picture.clone());
+        meshes.refresh(1, 1, &all, &load);
+        let west = meshes.entries[0].model.clone();
+        assert!(!Arc::ptr_eq(&first, &west));
+        assert_eq!(west.bases[0].0, 1);
+        all[1].weights = Some(Arc::new([0, 255, 0, 0].repeat(CELLS * CELLS)));
+        meshes.refresh(2, 1, &all, &load);
+        let edge = |i: usize, c| meshes.entries[i].model.model.vertices[usize::from(vertex(c, 9))].weights;
+        assert_eq!(edge(0, CELLS), edge(1, 0));
+        assert!(edge(0, CELLS)[1] > 0.49);
+        assert!(!Arc::ptr_eq(&west, &meshes.entries[0].model));
     }
 
     #[test]

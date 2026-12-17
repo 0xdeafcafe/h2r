@@ -12,7 +12,7 @@ use crate::director::live::place::Environment;
 pub(super) fn bypass(kind: Environment, shape: [u8; 8], u: f32) -> f32 {
     let (start, width) = match kind {
         Environment::Gorge => (104., 8.),
-        Environment::Island => (124., 5.),
+        Environment::Island | Environment::Seafront => (124., 5.),
         Environment::Ridge => (112., 7.),
     };
     let apex = mix(start, 176., 0.44 + 0.12 * f32::from(shape[2]) / 255.);
@@ -37,13 +37,18 @@ pub(super) fn surface(
     noise: [f32; 3],
     mut original: [f32; 5],
 ) -> [f32; 5] {
+    let profile = match kind {
+        Environment::Gorge => gorge,
+        Environment::Ridge => ridge,
+        Environment::Island | Environment::Seafront => {
+            return super::coast::surface(kind, shape, [u, v], noise, original);
+        }
+    };
     // Beyond the apron the drive bends away from the straight walking
     // route. Keep the final few steps from the return slopes on grade
     // until the station terrain takes over at v = 6.
-    if matches!(kind, Environment::Gorge | Environment::Ridge) {
-        let footing = window(u, 140., 146., 162., 166.) * window(v, -3., -1., 6., 8.);
-        original[0] = mix(original[0], BED, footing);
-    }
+    let footing = window(u, 140., 146., 162., 166.) * window(v, -3., -1., 6., 8.);
+    original[0] = mix(original[0], BED, footing);
     if v <= 3. || !(56. ..196.).contains(&u) {
         return original;
     }
@@ -57,11 +62,7 @@ pub(super) fn surface(
     let relief = f32::from(shape[4]) / 255.;
     let cut = f32::from(shape[5]) / 255.;
     let [stone, crag, peak] = noise;
-    let [z, scree, gravel] = match kind {
-        Environment::Gorge => gorge(u, v, floor, relief, cut, noise),
-        Environment::Island => island(u, v, relief, cut, noise),
-        Environment::Ridge => ridge(u, v, floor, relief, cut, noise),
-    };
+    let [z, scree, gravel] = profile(u, v, floor, relief, cut, noise);
 
     // The cache doorstep opens onto the common road. Keep its entire
     // footprint, including the path around the east jamb, at road level.
@@ -73,15 +74,10 @@ pub(super) fn surface(
     let warm = 1. - ease((v + peak * 5. - 38.) / 22.);
     let target = [z, paving, scree, grain.max(scree - 0.25), warm];
     let mut surface = std::array::from_fn(|i| mix(original[i], target[i], reach));
-    // Cut the entire landing into the rock, including the island's east
-    // jamb where the site otherwise blends back into the tunnel shoulder.
-    // Keep the stream beyond the gorge terrace and the island return clear.
-    let terrace = match kind {
-        Environment::Gorge => window(u, 130., 136., 160., 164.) * window(v, 38., 42., 53., 55.),
-        Environment::Island => window(u, 162., 168., 192., 196.) * window(v, 43., 48., 61., 65.),
-        Environment::Ridge => 0.,
-    };
-    surface[0] = mix(surface[0], floor, terrace);
+    if kind == Environment::Gorge {
+        let terrace = window(u, 130., 136., 160., 164.) * window(v, 38., 42., 53., 55.);
+        surface[0] = mix(surface[0], floor, terrace);
+    }
     surface
 }
 
@@ -115,31 +111,6 @@ fn gorge(u: f32, v: f32, floor: f32, relief: f32, cut: f32, noise: [f32; 3]) -> 
         + ease((v - 79. + stone * 4.) / 10.) * (1. - notch) * (31. + 19. * relief);
     let cliff = (bluff * (1. - west.max(east).max(exit))).max(far);
     [z, cliff, (channel * 1.4 - 0.23).max(0.18 * bluff)]
-}
-
-// A long spit wraps round the landing. The water sheet ends in shingle
-// on all four sides. The return bridge crosses the lower beach behind it.
-fn island(u: f32, v: f32, relief: f32, cut: f32, noise: [f32; 3]) -> [f32; 3] {
-    let [stone, crag, peak] = noise;
-    let cove = window(u + stone * 5., 74., 93., 102. + 13. * cut, 130.);
-    let strand = 1.1 + 0.42 * stone + 0.34 * crag;
-    let inlet = window(u, 68., 83. - 4. * crag, 154. + 4. * crag, 166.)
-        * window(v, 15., 22. + 3. * stone, 37. + 14. * cove + 3. * crag, 62.);
-    let mut z = mix(BED, strand, ease((v - 6.) / 9.));
-    z = mix(z, -2.7 + 0.42 * stone + 0.22 * peak, inlet);
-
-    // The pier carries a drive down its middle and opens at the mooring
-    // to admit the dismount and both pairs of arrival posts.
-    let pier = strip(u, 122., 2.5, 2.5) * (1. - ease((v - 49.) / 6.));
-    let quay = strip(u, 122., 5., 3.) * window(v, 27., 33., 43., 48.);
-    let posts = strip(u, 122., 9., 3.) * window(v, 24., 29., 31., 37.);
-    let bar = ease((u - 109. + 2. * crag) / 10.) * window(v, 39. + 3. * stone, 46., 60., 65.);
-    let crown = pier.max(quay).max(posts).max(bar);
-    z = mix(z, BED, crown);
-    let headland = ease((v - 71. - 2. * stone) / 14.);
-    let cape = window(u + 6. * crag, 74., 88., 100. + 30. * cut, 151.);
-    z += headland * (6. + peak * 4. + cape * (17. + relief * 26.));
-    [z, headland, 0.34 - 0.65 * crown]
 }
 
 // A fault separates the two tall faces. The low passage crosses their
@@ -190,7 +161,7 @@ mod tests {
 
     #[test]
     fn ground_meets_footpaths_and_stays_below_the_decks() {
-        for kind in [Environment::Gorge, Environment::Island, Environment::Ridge] {
+        for kind in [Environment::Gorge, Environment::Island, Environment::Seafront, Environment::Ridge] {
             for site in layouts(kind) {
                 let offset = kind.offset() * site.side() as i32;
                 let (turn, floor, _) = incursion::profile(offset).unwrap();
@@ -215,7 +186,9 @@ mod tests {
                 check(&route.outbound[toe..], true);
                 check(&route.back, true);
                 check(&route.intel, false);
-                check(&route.drive, false);
+                // The pier spans the channel. The site validator checks
+                // both tracks against its actual hull above the sea bed.
+                check(&route.drive, kind.is_coast());
 
                 // Every vertex touched by the strip, including its seams.
                 for i in 0..=120 {
@@ -248,22 +221,18 @@ mod tests {
 
     #[test]
     fn water_fills_the_cut_and_all_four_edges_end_on_dry_land() {
-        for (kind, left, right, near, far, level) in [
-            (Environment::Gorge, 70, 172, 53, 75, -5.5),
-            (Environment::Island, 68, 166, 15, 62, 0.),
-        ] {
-            for site in layouts(kind) {
-                let height = |u, v| site.ground_height(u, site.side() * v);
-                for i in 2 * left..=2 * right {
-                    let u = i as f32 * 0.5;
-                    assert!(height(u, near as f32) > level && height(u, far as f32) > level);
-                }
-                for i in 2 * near..=2 * far {
-                    let v = i as f32 * 0.5;
-                    assert!(height(left as f32, v) > level && height(right as f32, v) > level);
-                }
-                assert!((near..far).any(|v| height(100., v as f32) < level - 1.));
+        let (left, right, near, far, level) = (70, 172, 53, 75, -5.5);
+        for site in layouts(Environment::Gorge) {
+            let height = |u, v| site.ground_height(u, site.side() * v);
+            for i in 2 * left..=2 * right {
+                let u = i as f32 * 0.5;
+                assert!(height(u, near as f32) > level && height(u, far as f32) > level);
             }
+            for i in 2 * near..=2 * far {
+                let v = i as f32 * 0.5;
+                assert!(height(left as f32, v) > level && height(right as f32, v) > level);
+            }
+            assert!((near..far).any(|v| height(100., v as f32) < level - 1.));
         }
     }
 }

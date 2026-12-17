@@ -105,6 +105,9 @@ mod published {
     pub struct BodyModel {
         pub model: Model,
         pub bases: Vec<(u16, Image)>,
+        /// Heightfield material IDs in vertex weight order, including
+        /// missing pictures. Ordinary models leave this empty.
+        pub terrain_layers: Vec<u16>,
         /// Boxes a world-space model's draws are culled by, each beside
         /// the body's sphere (`instances::part_boxes`); empty culls by the
         /// sphere alone.

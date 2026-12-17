@@ -4,6 +4,19 @@ use std::collections::BTreeSet;
 const NEUTRAL: [f32; 6] = [0.5, 0.5, 0., 0., 0., 0.];
 
 #[test]
+fn coastal_cut_selects_two_different_biomes_without_changing_the_pier_route() {
+    let mut scores = [0.; 22];
+    scores[9] = 1.;
+    for (cut, biome) in [(-0.4, Environment::Seafront), (0.4, Environment::Island)] {
+        scores[5] = cut;
+        let design = decode(&scores, 1, None).design;
+        assert_eq!(design.kind, Kind::Shore);
+        assert_eq!(design.environment, Some(biome));
+        assert!(decode(&scores, 0, None).design.environment.is_none());
+    }
+}
+
+#[test]
 fn sustained_travel_still_allows_changes_of_scale() {
     for (signals, preferred) in [
         ([1., 1., 0., 0., 0., 0.], Scale::Wide),
