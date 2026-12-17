@@ -35,7 +35,7 @@ and drawer and `RAISED` for controls.
 | Type | Inter: micro Medium 11 (chips, badges, key caps; `fonts.micro`), caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, pane title SemiBold 15 (`Tags`, `Imports`, a dialog's title; `fonts.pane_title`), title SemiBold 18 (a page's or a document's, one per region), hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
 | Controls and rows | 26 high comfortable, 24 on Tag data, 22 compact (`theme::control_h`, `theme::row_h`). Row pitches are 30, 26 and 24 respectively. The global bar with its breadcrumbs 32 (`BAR`), document strip the height of one control, viewport strip and bench head rows 34 (`STRIP_H`), footer 36 (`DRAWER_ROW`), their ends padded 10 |
-| Radius | Zero for panes, dialogs, popups and field wells. Buttons and tabs use 5 pt, checkboxes 4 pt, slider grabs 3 pt and badges 9 pt |
+| Radius | Zero for panes, dialogs, popups and ordinary field wells. Tag data wells use 2 pt. Buttons and tabs use 5 pt, checkboxes 4 pt, slider grabs 3 pt and badges 9 pt |
 | Heads | Pages, panels and dialogs share a 56 pt head and a 12 pt left inset |
 | Cards | 8 pt apart (`CARD_GAP`). A single rule separates the 30 pt head (26 compact) from the body. The body has 12 × 10 pt padding (10 × 8 compact) |
 | Spacing, comfortable | item [6, 4], inner [6, 4], window [12, 8], indent 16, section gap 8, toolbar pad x 8, raised command pad x 10 |
@@ -44,7 +44,7 @@ and drawer and `RAISED` for controls.
 | Other spacing | every popup, menu, combo list, context menu and tooltip [10, 8] (`POPUP_PADDING`), compact table cells [5, 2] |
 
 The surface chooses the density. Tag data uses `Density::Form` for
-24 pt square lined wells on a 26 pt pitch. Lists, trees and tables use
+24 pt wells with a `PANE` fill and 1 pt `LINE` border on a 26 pt pitch. Lists, trees and tables use
 `Density::Compact`. Bars, panels and dialogs use comfortable controls.
 
 `theme::apply` sets the frame borders. Keyboard focus draws a 2 pt ring

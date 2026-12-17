@@ -126,6 +126,16 @@ fn row<'a>(fields: &'a Value, name: &str) -> &'a Value {
 }
 
 #[test]
+fn fixed_text_is_read_and_written_as_a_string() {
+    let (_, doc) = open(tiny());
+    let name = field(0, "name", true, Kind::Text { len: 4 });
+    assert_eq!(value_of(&doc, &name, b"all\0"), json!("all"));
+    let (_, bytes) = encode(&doc, &name, 0, &json!("a")).unwrap();
+    assert_eq!(bytes, b"a\0\0\0");
+    assert!(encode(&doc, &name, 0, &json!("full")).is_err());
+}
+
+#[test]
 fn fields_read_through_the_registry() {
     let (_, mut doc) = open(tiny());
     let f = run(&mut doc, method::TAG_DATA, json!({ "tag": THING }));

@@ -44,7 +44,7 @@ pub enum Tone {
     Number,
     /// Enums and flags.
     Choice,
-    /// String IDs.
+    /// String IDs and fixed text.
     Text,
     /// Tag references and datums.
     Reference,
@@ -74,7 +74,7 @@ impl Tone {
         match kind {
             Kind::Int { .. } | Kind::Float { .. } => Tone::Number,
             Kind::Enum { .. } | Kind::Flags { .. } => Tone::Choice,
-            Kind::StringId => Tone::Text,
+            Kind::StringId | Kind::Text { .. } => Tone::Text,
             Kind::TagRef { .. } | Kind::Datum { .. } => Tone::Reference,
             Kind::Block(_) | Kind::Data | Kind::Raw | Kind::RawSize { .. } | Kind::Bsp | Kind::Word => {
                 Tone::Pointer
@@ -103,7 +103,7 @@ impl Tone {
         match self {
             Tone::Number => "number",
             Tone::Choice => "enum, flags",
-            Tone::Text => "string id",
+            Tone::Text => "text, string id",
             Tone::Reference => "reference",
             Tone::Pointer => "block, data",
             Tone::Payload => "data bytes",

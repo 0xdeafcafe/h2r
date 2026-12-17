@@ -31,6 +31,20 @@ fn an_enum_lists_its_named_values_and_search_narrows_them() {
     assert_eq!(by_number, [2]);
 }
 
+/// A sparse definition still fits four segments. Filtering the longer
+/// list keeps both the displayed group name and its stored index.
+#[test]
+fn segment_and_dropdown_names_follow_the_row() {
+    let mut list = names(&["none", "first", "_", "second", "_", "weap"]);
+    let segments = values(&list, "");
+    assert_eq!(segments.len(), 4);
+    assert_eq!(segments[3].value, 5);
+    assert_eq!(segments[3].name, row::choice_text(&list, 5));
+    list.push("other".into());
+    assert_eq!(values(&list, "").len(), 5);
+    assert_eq!(values(&list, "weapon"), [segments[3].clone()]);
+}
+
 #[test]
 fn switches_list_every_bit_named_or_not() {
     let all = bits(&names(&["loud", "_", "quiet"]), 8);

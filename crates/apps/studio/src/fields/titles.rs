@@ -112,7 +112,7 @@ fn tell_apart(
 pub fn scalar(kind: &Kind) -> bool {
     match kind {
         Kind::Int { count, .. } | Kind::Float { count, .. } => *count == 1,
-        Kind::Enum { .. } | Kind::Flags { .. } | Kind::StringId | Kind::TagRef { .. } | Kind::Datum { .. } => true,
+        Kind::Enum { .. } | Kind::Flags { .. } | Kind::Text { .. } | Kind::StringId | Kind::TagRef { .. } | Kind::Datum { .. } => true,
         _ => false,
     }
 }

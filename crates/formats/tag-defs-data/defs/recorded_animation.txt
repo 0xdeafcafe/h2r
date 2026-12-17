@@ -1,6 +1,6 @@
 # Scenario +0x110. The disc scenarios leave this block empty.
 struct recorded_animation 0x34
-  0x0 u8[32] name -- V Halo 1 recording names resolve by index in the scripts
+  0x0 char[32] name -- V Halo 1 recording names resolve by index in the scripts
   0x20 u8 version -- E 0x001fb402 selects the decoder
   0x21 pad 1 -- E 0x001fb402 and 0x001fb422 read the adjacent version bytes
   0x22 u8 control_version -- E 0x001fb422 selects the initial unit control layout

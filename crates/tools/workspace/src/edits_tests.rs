@@ -302,6 +302,26 @@ fn set_line_writes_a_file_that_applies_and_replaces_its_own_line() {
     let _ = std::fs::remove_dir_all(&ws);
 }
 
+/// A fixed text edit from Studio guards the name up to its first NUL and
+/// writes a complete slot. Oversize replacements leave the record alone.
+#[test]
+fn fixed_text_edits_guard_the_visible_name_and_zero_the_rest() {
+    use crate::edit::{change, from_mismatch, guard_value};
+    use serde_yaml_ng::Value;
+    let def = Defs::builtin().group(FourCC(*b"styl")).unwrap();
+    let mut rec = default_record(def);
+    let mut bytes = b"all\0junk".to_vec();
+    bytes.resize(32, 0);
+    rec.set("name", Val::Bytes(bytes)).unwrap();
+    let mut line = crate::SetLine::from_json("name", &serde_json::json!("guard")).unwrap();
+    line.from = Some(Value::String("all".into()));
+    assert_eq!(from_mismatch(def, &rec, &line).unwrap(), None);
+    change(def, &mut rec, &[], &[(&line.path, &line.value)]).unwrap();
+    assert_eq!(guard_value(def, &rec, &line).unwrap().as_deref(), Some("guard"));
+    assert!(change(def, &mut rec, &[], &[("name", &Value::String("x".repeat(32)))]).is_err());
+    assert_eq!(rec.bytes("name", 32).unwrap(), tags::registry::text_bytes("guard", 32).unwrap());
+}
+
 #[test]
 fn edit_file_names_are_checked() {
     let ws = PathBuf::from("/ws");

@@ -145,12 +145,16 @@ fn block_move_reorders_and_remove_takes_a_chunk() {
     assert_eq!(values(&mut api, &mut app, &weap), [json!(7)]);
 }
 
-/// `tag.reference` reads a reference row's buttons and presses Clear.
+/// The well's picker and arrow and the row menu's Import and Clear keep
+/// their API action keys. Clearing leaves the picker available, preserves
+/// the kind word and can be undone once.
 #[test]
 fn reference_reads_the_row_and_clears_it() {
     let t = Temp::new("form-reference");
     let (mut app, mut api, weap) = weapon(&t);
     let row = call(&mut api, &mut app, m::TAG_REFERENCE, json!({"tag": weap, "path": "parts[0].item"}));
+    assert_eq!(row["state"], "set");
+    assert_eq!(row["text"], "itmc  kit");
     assert_eq!(row["target"]["name"], "objects\\test\\kit");
     assert_eq!(row["target"]["group"], "itmc");
     assert_eq!(row["kinds"][0]["group"], "itmc");
@@ -168,8 +172,14 @@ fn reference_reads_the_row_and_clears_it() {
         json!({"tag": weap, "path": "parts[0].item", "clear": true}),
     );
     assert_eq!(cleared["cleared"], true);
+    assert_eq!(cleared["state"], "none");
     assert_eq!(cleared["target"], Value::Null);
     assert_eq!(cleared["text"], "No tag");
+    assert_eq!(cleared["buttons"]["pick"], Value::Null);
+    assert_eq!(
+        app.tags.read(tag_tests::weap_id(), tag_tests::PARTS, 4).unwrap(),
+        map::FourCC(*b"itmc").as_u32().to_le_bytes()
+    );
     assert!(cleared["buttons"]["clear"].is_string(), "nothing left to clear");
     assert!(cleared["buttons"]["open"].is_string());
     let again = call(

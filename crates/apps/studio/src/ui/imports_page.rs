@@ -948,7 +948,7 @@ fn detail(ui: &Ui, app: &mut App, game: Game, row: &MapRow, sources: &[SourceRow
     if log {
         app.show_import_log(game);
     }
-    detail_body(ui, app, row, source.as_ref());
+    detail_body(ui, app, row, source);
 }
 
 /// "disc", "folder" or "source": what a source is called in a command.

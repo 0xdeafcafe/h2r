@@ -429,7 +429,7 @@ group matg 0x304 align 16 retail=0x284
     0x0 block levels 0x108 align 4 -- E 0x19c270; content/src/campaign_list.rs:42
       0x0 u32 campaign_id -- E; free slot -1; content/src/campaign_list.rs:45; level_boot.rs:95
       0x4 u32 map_id -- E; content/src/campaign_list.rs:46
-      0x8 u8[256] scenario_path -- E; NUL terminated; content/src/campaign_list.rs:47-48
+      0x8 char[256] scenario_path -- E; NUL terminated; content/src/campaign_list.rs:47-48
   0x178 block level_select 0x18 align 4 -- E level select data, one element; campaigns.rs:48; content/src/campaign_list.rs:10-11
     0x0 block campaigns 0xb44 align 4 -- E; content/src/campaign_list.rs:50; campaign-picker.md:29
       0x0 u32 campaign_id -- E; content/src/campaign_list.rs:524
@@ -494,7 +494,7 @@ group matg 0x304 align 16 retail=0x284
       0x84c u16[128] description_korean -- UTF-16 description, language slot 6 (ui_levels.rs)
       0x94c u16[128] description_chinese -- UTF-16 description, language slot 7; live_catalog.rs:62
       0xa4c u16[128] description_language_8 -- UTF-16 description, language slot 8; live_catalog.rs:62
-      0xb4c u8[256] scenario_path -- E 0x19c5f0; level_boot.rs:101-104; live_catalog.rs:62
+      0xb4c char[256] scenario_path -- E 0x19c5f0; level_boot.rs:101-104; live_catalog.rs:62
       0xc4c i32 sort_order -- ui_levels.rs
       0xc50 flags8 flags bits=unlockable
       0xc51 pad 0x3

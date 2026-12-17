@@ -371,6 +371,7 @@ pub fn resolve(doc: &WebDoc, tag: TagId, path: &str) -> Result<(u32, Field, Stri
 pub fn value_of(doc: &WebDoc, f: &Field, b: &[u8]) -> Value {
     let many = |v: Vec<Value>| if v.len() == 1 { v.into_iter().next().unwrap() } else { Value::Array(v) };
     match &f.kind {
+        Kind::Text { .. } => Value::String(tags::registry::text(b)),
         Kind::Int { bytes, signed, .. } => {
             let n = *bytes as usize;
             many(b.chunks(n).map(|c| if *signed { json!(sign(le(c), n)) } else { json!(le(c)) }).collect())
@@ -530,6 +531,10 @@ fn encode(doc: &WebDoc, f: &Field, a: u32, v: &Value) -> Result<(u32, Vec<u8>), 
         list.iter().map(|x| x.as_f64().ok_or_else(|| format!("{}: {x} is not a number", f.name))).collect()
     };
     let bytes: Vec<u8> = match &f.kind {
+        Kind::Text { len } => {
+            let text = v.as_str().ok_or_else(|| format!("{}: text wanted", f.name))?;
+            tags::registry::text_bytes(text, *len).map_err(|why| format!("{}: {why}", f.name))?
+        }
         Kind::Int { bytes, signed, count } => {
             let n = *bytes as usize;
             let mut out = Vec::new();

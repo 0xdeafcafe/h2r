@@ -51,7 +51,7 @@ fn tag_json(doc: &TagDoc, id: u32) -> Value {
 
 /// The tag's fields as JSON: `{id, group, name, access, fields}`, every
 /// field by its label (blocks as arrays of elements, at most [`ELEMENTS`];
-/// data as hex, at most [`DATA`] bytes).
+/// fixed text as one string, data as hex, at most [`DATA`] bytes).
 pub fn read_tag(doc: &TagDoc, tag: TagId) -> Result<Value, String> {
     let t = doc.tag(tag).ok_or("no such tag")?;
     let access = match &t.access {
@@ -108,6 +108,7 @@ pub fn value_of(doc: &TagDoc, tag: TagId, at: u32, f: &Field, b: &[u8]) -> Value
         }
     };
     match &f.kind {
+        Kind::Text { .. } => Value::String(tags::registry::text(b)),
         Kind::Int { bytes, signed, .. } => {
             let n = *bytes as usize;
             many(
@@ -504,7 +505,7 @@ fn resolve_path(
 
 /// The command that sets the field at `path` to `v` (the JSON
 /// [`read_tag`] gives for it): numbers or arrays of them, enum names or
-/// values, flag-name lists, strings the map has for string IDs,
+/// values, flag-name lists, printable ASCII for fixed text, strings the map has for string IDs,
 /// `"group:name"` or null for tag references, hex for data of the same
 /// length; for a colour field also `"#aarrggbb"` or `{rgba, intensity?}`.
 pub fn set_field(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> Result<TagAction, String> {
@@ -573,6 +574,10 @@ pub fn set_field(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> Result<TagA
             .ok_or_else(|| format!("no tag {text:?} in this scenario"))
     };
     let bytes: Vec<u8> = match &f.kind {
+        Kind::Text { len } => {
+            let text = v.as_str().ok_or_else(|| format!("{}: text wanted", f.name))?;
+            tags::registry::text_bytes(text, *len).map_err(|why| format!("{}: {why}", f.name))?
+        }
         Kind::Int {
             bytes,
             signed,

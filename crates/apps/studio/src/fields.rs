@@ -14,22 +14,15 @@
 //! in Bytes). Where the column is too narrow for an S control the control
 //! goes under its label. The selected row, list header and element share
 //! one accent ([`hierarchy`]). `tag.data` returns the same rows.
-//! Numbers drag, one undo step a drag; a whole number refuses a fraction
-//! ([`sheet::integer`]); a vector's boxes carry their axis letters; a
-//! reversed range gets a note under it; an enum shows its value's name
-//! and opens the pick dialog ([`picker`]), an unnamed value as
-//! `Unknown (n)`; switches are a well (`3 of 12 on`) that opens to their
-//! checkboxes, a filter over a long list and the unnamed bits folded; a
-//! colour shows its swatch and numbers and opens the picker ([`colour`]);
-//! angles show degrees; a string ID's box suggests the map's strings as
-//! it is typed in and adds new text only on **Add as new string ID**
-//! ([`string_id`]); a tag reference shows its kind chip and name on one
-//! line, with **Open** (the target's tab, through [`App::go`];
-//! [`reference_jump`]), **Clear** and **...** (**Choose tag...**, the dialog on
-//! every tag of the allowed kinds; **Open in new tab**; **Copy name**;
-//! **Import...**) ([`reference`]);
-//! data shows (and edits) as hex, a `view=function` data reference as its
-//! curve ([`curve`]). A section whose struct has a note shows it in a box
+//! Numbers drag, one undo step per drag. Vectors carry their axis letters
+//! and a reversed range gets a note. Fixed text occupies one box with a
+//! byte counter. Short choices use segments and longer ones a dropdown
+//! ([`choice`]). Switch grids ([`flags`]) fold and filter when long.
+//! A string ID suggests the map's strings as it is typed ([`string_id`]).
+//! A reference has a picker and inset arrow, with Clear in the row menu
+//! ([`reference`]). Colour and curve wells include their own previews
+//! ([`colour`], [`curve`]). Other data opens in Bytes or expands for hex
+//! editing. A section whose struct has a note shows it in a box
 //! ([`form::note`]). Counts, addresses
 //! and resource pointers are shown, never edited. Fields nothing names are
 //! labelled by type and offset and shown as their value suggests (a
@@ -46,10 +39,12 @@
 //! duplicate and remove: one line each, so a long list clips, its commands at
 //! the row's end or behind **More** where the row is too narrow.
 mod block_bar;
+mod choice;
 pub mod colour;
 pub mod compare;
 pub mod curve;
 pub mod find;
+mod flags;
 pub mod form;
 pub mod fx;
 mod hierarchy;
@@ -458,8 +453,14 @@ pub struct PanelState {
     /// The math popover's working copy of a float run, by field address
     /// ([`view_as::Draft`]).
     math: HashMap<(TagId, u32), view_as::Draft>,
-    /// The switches wells open under their row, by field address.
-    open_wells: HashSet<(TagId, u32)>,
+    /// One dropdown can be open at a time. Reset its query when it opens.
+    choice_filter: String,
+    /// Focus follows a left or right step across a segmented choice.
+    choice_focus: Option<(TagId, u32, u32)>,
+    /// Overrides for large switch grids, keyed by field address.
+    flag_open: HashMap<(TagId, u32), bool>,
+    /// The switch to focus on the next frame, by tag, field and bit.
+    flag_focus: Option<(TagId, u32, u32)>,
     /// The row whose `?` popover a click pinned open.
     help_pinned: Option<(TagId, u32)>,
 }
@@ -701,9 +702,9 @@ fn run_layout(count: usize, width: f32) -> (usize, f32) {
 }
 
 /// A field's control width on the Sheet grid ([`sheet::Size`]): a number
-/// is S ([`sheet::S`], 96); a choice, switches, a name, a colour, a range
+/// is S ([`sheet::S`], 96); a choice, text, a name, a colour, a range
 /// and a vector of up to three are M ([`sheet::VALUE`], 280); a reference,
-/// a longer run and internal words are L ([`sheet::WIDE`], 560).
+/// switches, a longer run and internal words are L ([`sheet::WIDE`], 560).
 fn size_of(f: &Field) -> sheet::Size {
     use sheet::Size;
     if colour::form(f).is_some() {
@@ -711,7 +712,7 @@ fn size_of(f: &Field) -> sheet::Size {
     }
     match &f.kind {
         Kind::Int { count: 0 | 1, .. } | Kind::Float { count: 0 | 1, .. } | Kind::Word | Kind::Unknown { .. } => Size::S,
-        Kind::Int { count: 2 | 3, .. } | Kind::Float { count: 2 | 3, .. } | Kind::Enum { .. } | Kind::Flags { .. } | Kind::StringId => Size::M,
+        Kind::Int { count: 2 | 3, .. } | Kind::Float { count: 2 | 3, .. } | Kind::Enum { .. } | Kind::Text { .. } | Kind::StringId => Size::M,
         _ => Size::L,
     }
 }
@@ -756,8 +757,6 @@ fn menu_off(ui: &Ui, label: &str, why: Option<&str>) -> bool {
 const DATA_SHOWN: u32 = 4096;
 /// Elements a list has before it gets a filter box.
 const FILTER_AFTER: u32 = 12;
-/// Named switches a flags well has before its list gets a filter box.
-const FLAG_FILTER_AFTER: usize = 16;
 /// The title a list's element row keeps beside its commands (or its whole
 /// width, when shorter) before they go behind **More**.
 const ELEMENT_TITLE_MIN: f32 = 120.0;
@@ -1162,8 +1161,28 @@ impl<'a> Cx<'a, '_> {
         if let Some(summary) = &r.summary {
             lead.to_summary(ui);
             let room = (x + grid.reset_x - GAP - ui.cursor_screen_pos()[0]).max(1.0);
-            let ink = if r.list.is_some_and(|l| l.count == 0) || summary == "0 bytes" { theme::unset_ink() } else { theme::TEXT };
-            ui.text_colored(ink, controls::fit_text(ui, summary, room));
+            if matches!(r.field.kind, Kind::Data) {
+                let width = room.min(sheet::WIDE);
+                let preview = self.doc.pair(self.tag, r.address).and_then(|(n, address)| {
+                    self.doc.read(self.tag, address, n.min(4)).map(|b| {
+                        let more = if n > 4 { " …" } else { "" };
+                        format!("{}{more}", hex(&b).to_ascii_uppercase())
+                    })
+                }).unwrap_or_default();
+                let view = if summary == "0 bytes" {
+                    theme::field_button_faint(ui, "data-view", summary, theme::Trail::View, width)
+                } else {
+                    theme::field_preview(ui, "data-view", summary, &preview, width, 0.0, theme::Trail::View)
+                };
+                ui.set_item_tooltip("Show in Bytes");
+                if view {
+                    self.select(at, layout, r);
+                    self.st.open_bytes.set(true);
+                }
+            } else {
+                let ink = if r.list.is_some_and(|l| l.count == 0) { theme::unset_ink() } else { theme::TEXT };
+                ui.text_colored(ink, controls::fit_text(ui, summary, room));
+            }
             self.hover(at, layout, r);
         }
         self.tail(r);
@@ -1888,8 +1907,13 @@ impl Cx<'_, '_> {
             return;
         };
         let f = r.field;
-        if self.form && matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. }) {
+        if matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. }) {
             self.reference_menu(r);
+        }
+        if matches!(f.kind, Kind::Enum { .. })
+            && theme::MenuEntry::new("Enter a number...##pick-number").why(r.read_only).show(ui)
+        {
+            self.open_picker(r, picker::What::Number);
         }
         if theme::MenuEntry::new("Copy value").icon(icon::COPY).show(ui) {
             pick::set_system_text(ui, &row::value_text(self.doc, self.tag, at, f));
@@ -2061,20 +2085,17 @@ impl Cx<'_, '_> {
         let default = self.numeric_default(f);
         let _numbers = theme::sheet_numbers(row::suffix(f), default);
         // A reference's Open works on a read-only tag, its Change says why
-        // it does not; a switches well opens to its list, whose boxes are off.
+        // it does not. A read-only grid can still expand and filter.
         let is_ref = matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. });
-        let well = matches!(f.kind, Kind::Flags { .. });
-        let off = crate::theme::read_only(ui, r.read_only.is_some() && !is_ref && !well);
+        let switches = matches!(f.kind, Kind::Flags { .. });
+        let off = crate::theme::read_only(ui, r.read_only.is_some() && !is_ref && !switches);
         // A line under the control: an integer's refused input, a range
         // whose min is above its max.
         let mut note: Option<(String, [f32; 4])> = None;
         match &f.kind {
             // A colour field: its swatch, numbers and picker.
             _ if colour::form(f).is_some() => colour::row(self, r, &b),
-            // A fixed text field (`u8[32]`, `u8[256]`) is one text box.
-            Kind::Int { count, .. } if row::fixed_text(&f.kind, &b).is_some() => {
-                note = self.fixed_text(a, f, &b, *count, value_width.min(sheet::M));
-            }
+            Kind::Text { len } => note = self.fixed_text(a, f, &b, *len, value_width),
             Kind::Int { bytes, signed, count } => {
                 note = self.integers(a, f, &b, *bytes, *signed, *count, value_width);
             }
@@ -2082,29 +2103,17 @@ impl Cx<'_, '_> {
                 note = self.float(a, f, &b, *count, *hint, value_width);
             }
             Kind::Enum { bytes, values } => {
-                // A value the definition does not name reads `Unknown (7)`,
-                // its bar amber (`row::mark`), kept until it is changed.
-                let summary = r.summary.as_deref().unwrap_or_default();
-                let shown = row::unnamed_choice(summary).map_or_else(|| summary.to_owned(), |n| format!("Unknown ({n})"));
-                let value = le(&b, 0, *bytes as usize);
-                let unset = value == 0 || Some(value as f64) == default || matches!(shown.as_str(), "None" | "Default");
-                let button = if unset { theme::field_button_faint } else { theme::field_button };
-                let mut width = value_width.max(1.0);
-                if self.form {
-                    width = choice_width(values, &shown, width, |s| ui.calc_text_size(s)[0]);
-                }
-                if button(ui, "choose", &shown, theme::Trail::Chevron, width) {
-                    self.open_picker(r, picker::What::Choice);
-                }
+                let current = le(&b, 0, *bytes as usize) as u32;
+                note = self.choice(r, current, values, value_width, default);
             }
-            Kind::Flags { bytes, bits } => self.flags_well(r, &b, *bytes, bits, value_width),
+            Kind::Flags { bytes, bits } => self.flags(at, layout, r, &b, *bytes, bits, value_width),
             Kind::StringId => self.string_id(a, f, &b),
             // The id the row draws is the one `tag.reference` answers with.
             Kind::TagRef { groups } | Kind::Datum { groups } => {
                 let id = reference::datum(&f.kind, &b).unwrap_or(u32::MAX);
                 // A tag reference's kind word, which a missing tag's well names.
                 let word = matches!(f.kind, Kind::TagRef { .. }).then(|| FourCC::from_u32(le(&b, 0, 4) as u32));
-                self.reference(r, groups, id, word);
+                note = self.reference(r, groups, id, word);
             }
             Kind::Word => {
                 let mut v = le(&b, 0, 4);
@@ -2129,7 +2138,7 @@ impl Cx<'_, '_> {
             Kind::Block(_) | Kind::Data => unreachable!(),
         }
         drop(_numbers);
-        if !is_ref {
+        if !is_ref && !switches {
             self.hover(at, layout, r);
         }
         off.end();
@@ -2137,7 +2146,7 @@ impl Cx<'_, '_> {
         // `?` slot (the `?` there while the row is hot), why on hover.
         if let (Some(why), Some(row)) = (r.read_only, self.row)
             && !is_ref
-            && !well
+            && !switches
         {
             let h = theme::control_h();
             if !row.hot {
@@ -2167,11 +2176,6 @@ impl Cx<'_, '_> {
             let _wrap = ui.push_text_wrap_pos(row.wx + row.grid.reset_x - GAP);
             ui.text_colored(tone, text);
         }
-        if let Kind::Flags { bytes, bits } = &f.kind
-            && self.st.open_wells.contains(&(self.tag, a))
-        {
-            self.flag_list(at, layout, r, &b, *bytes, bits, place);
-        }
     }
 
     /// Open the pick dialog for the row's field.
@@ -2179,134 +2183,6 @@ impl Cx<'_, '_> {
         let group = self.doc.tag(self.tag).map_or(FourCC(*b"????"), |t| t.group);
         let kept = show_as_key(group, &self.prefix, r.field.offset);
         self.st.pick = Some(picker::Open::new(self.tag, r.address, r.field, &r.label, kept, what));
-    }
-
-    /// A switches row's well (an M control): `2 of 13 on: Does not cast
-    /// shadow +1 unnamed` ([`row::flags_well_text`]). A click opens the
-    /// check list under the row ([`Cx::flag_list`]); again closes it.
-    fn flags_well(&mut self, r: &Row, b: &[u8], bytes: u8, names: &[String], width: f32) {
-        let ui = self.ui;
-        let n = usize::from(bytes);
-        let text = row::flags_well_text(names, le(b, 0, n), 8 * n as u32);
-        let key = (self.tag, r.address);
-        let open = self.st.open_wells.contains(&key);
-        let trail = if open { crate::theme::Trail::None } else { crate::theme::Trail::Chevron };
-        let value = le(b, 0, n);
-        let button = if value == 0 || self.numeric_default(r.field) == Some(value as f64) {
-            theme::field_button_faint
-        } else {
-            theme::field_button
-        };
-        if button(ui, "flags-well", &text, trail, width.max(1.0)) {
-            if open {
-                self.st.open_wells.remove(&key);
-            } else {
-                self.st.open_wells.insert(key);
-            }
-        }
-    }
-
-    /// A switches row's check list, under the row from its control's x:
-    /// the named bits in two columns, then the rest folded as **Unnamed
-    /// bits** with how many are on (shown directly when none is named),
-    /// each `Bit 2`; over [`FLAG_FILTER_AFTER`] switches a filter box
-    /// leads it.
-    #[allow(clippy::too_many_arguments)]
-    fn flag_list(
-        &mut self,
-        at: u32,
-        layout: &Arc<Layout>,
-        r: &Row,
-        b: &[u8],
-        bytes: u8,
-        names: &[String],
-        place: Option<RowAt>,
-    ) {
-        let ui = self.ui;
-        let value_x = place.map_or(ui.cursor_pos()[0], |row| row.wx + row.place.x);
-        let width = place.map_or(ui.content_region_avail()[0], |row| (row.grid.reset_x - GAP - row.place.x).max(1.0));
-        let n = usize::from(bytes);
-        let v = le(b, 0, n);
-        let all = picker::bits(names, 8 * n as u32);
-        let mut list: Vec<&picker::Bit> = all.iter().collect();
-        if all.len() > FLAG_FILTER_AFTER {
-            ui.set_cursor_pos_x(value_x);
-            let query = {
-                let text = self.st.text.entry((self.tag, r.address)).or_default();
-                crate::theme::search(ui, &format!("flag-filter{:x}", r.address), "Filter switches", text, width.min(sheet::M));
-                text.to_lowercase()
-            };
-            if !query.is_empty() {
-                list.retain(|bit| bit.label.to_lowercase().contains(&query));
-            }
-        }
-        let (named, rest): (Vec<&picker::Bit>, Vec<&picker::Bit>) =
-            list.into_iter().partition(|bit| bit.name.is_some());
-        let _off = theme::off(ui, r.read_only);
-        if named.is_empty() {
-            return self.bit_columns(at, layout, r, n, v, &rest, value_x);
-        }
-        self.bit_columns(at, layout, r, n, v, &named, value_x);
-        if rest.is_empty() {
-            return;
-        }
-        // Their count at the bits' column.
-        let label = format!("Unnamed bits ({})", rest.len());
-        ui.set_cursor_pos_x(value_x);
-        let start = ui.cursor_pos()[0];
-        let lead = NodeLead::measured(
-            start,
-            ui.cursor_screen_pos()[0],
-            ui.content_region_avail()[0],
-            ui.frame_height(),
-            false,
-            ui.calc_text_size(&label)[0] + ui.frame_height() + GAP,
-        );
-        let open = tree_row(ui, &lead, &format!("ubits{:x}", r.address), &label, None);
-        let set = rest.iter().filter(|bit| v >> bit.bit & 1 == 1).count();
-        lead.to_summary(ui);
-        ui.text_disabled(if set == 0 { "none on".to_owned() } else { format!("{set} on") });
-        if open.is_some() {
-            self.bit_columns(at, layout, r, n, v, &rest, value_x);
-        }
-    }
-
-    /// Bits as checkboxes from the switches' value column (window x
-    /// `value_x`), two to a line where each keeps [`VALUE_MIN`], else one;
-    /// from the indent where the value column has no room. A click flips
-    /// one, one undo step.
-    #[allow(clippy::too_many_arguments)]
-    fn bit_columns(
-        &mut self,
-        at: u32,
-        layout: &Arc<Layout>,
-        r: &Row,
-        n: usize,
-        v: u64,
-        list: &[&picker::Bit],
-        value_x: f32,
-    ) {
-        let ui = self.ui;
-        let start = ui.cursor_pos()[0];
-        let avail = ui.content_region_avail()[0];
-        let x = if value_x > start && avail - (value_x - start) >= VALUE_MIN { value_x } else { start };
-        let width = avail - (x - start);
-        let two = width >= 2.0 * VALUE_MIN;
-        let half = (width * 0.5).floor();
-        for (i, bit) in list.iter().enumerate() {
-            if two && i % 2 == 1 {
-                ui.same_line_with_pos(x + half);
-            } else {
-                ui.set_cursor_pos_x(x);
-            }
-            let mut on = v >> bit.bit & 1 == 1;
-            if crate::theme::checkbox(ui, &format!("{}##b{}", bit.label, bit.bit), &mut on) {
-                let flipped = v ^ (1 << bit.bit);
-                self.write(r.address, flipped.to_le_bytes()[..n].to_vec(), &r.field.name);
-                self.actions.push(Action::Tag(TagAction::Seal));
-            }
-            self.hover(at, layout, r);
-        }
     }
 
     /// An integer run: a box each ([`sheet::integer`]) with its component
@@ -2368,35 +2244,51 @@ impl Cx<'_, '_> {
         refused.map(|why| (why, theme::ERROR))
     }
 
-    /// A fixed text field (`row::fixed_text`): one box of its characters,
+    /// A fixed text field (`char[n]`): one box of its characters,
     /// written NUL padded when the typing ends. Text it cannot hold is
     /// refused under the box (the note returned) and nothing is written.
     fn fixed_text(&mut self, a: u32, f: &Field, b: &[u8], count: u32, width: f32) -> Option<(String, [f32; 4])> {
         let ui = self.ui;
         let key = (self.tag, a);
-        let current = row::fixed_text(&f.kind, b).unwrap_or_default();
+        let current = tags::registry::text(b);
         let text = self.st.text.entry(key).or_insert_with(|| current.clone());
-        ui.set_next_item_width(width.max(1.0));
+        // Keep the counter on this line. Reserve its space only while
+        // editing, leaving the full column for the value at rest.
+        let editing = theme::editing_input(ui, "##v");
+        let reserve = if editing {
+            (ui.calc_text_size(format!("{count} / {count}"))[0] + GAP).min(width * 0.5)
+        } else {
+            0.0
+        };
+        ui.set_next_item_width((width - reserve).max(1.0));
         let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::unset_ink());
         let entered = theme::field_input(ui, "##v", || ui.input_text("##v", text).hint("None").enter_returns_true(true).build());
         let active = ui.is_item_active();
-        let typed = text.clone();
-        let refused = row::fixed_text_bytes(&typed, count).err();
-        if (entered || ui.is_item_deactivated_after_edit()) && typed != current {
-            match row::fixed_text_bytes(&typed, count) {
+        let edited = entered || ui.is_item_deactivated_after_edit();
+        if edited && *text != current {
+            match tags::registry::text_bytes(text, count) {
                 Ok(bytes) => {
                     self.write(a, bytes, &f.name);
                     self.actions.push(Action::Tag(TagAction::Seal));
                 }
-                Err(_) => {
-                    self.st.text.insert(key, current);
+                Err(why) => {
+                    *text = current;
+                    return Some((why, theme::ERROR));
                 }
             }
-        } else if !active {
-            // Follow the field (undo, another element) while not typing.
-            self.st.text.insert(key, current);
+        } else if active {
+            if editing {
+                let _caption = theme::push_caption(ui);
+                let counter = format!("{} / {count}", text.len());
+                ui.same_line_with_spacing(0.0, GAP);
+                ui.text_colored(theme::DIM, controls::fit_text(ui, &counter, (reserve - GAP).max(1.0)));
+            }
+            return tags::registry::text_bytes(text, count).err().map(|why| (why, theme::ERROR));
+        } else {
+            // Follow undo and edits made elsewhere.
+            *text = current;
         }
-        refused.filter(|_| active).map(|why| (why, theme::ERROR))
+        None
     }
 
     /// A float run: a box each, trimmed at rest (an angle in degrees;
@@ -2932,13 +2824,11 @@ impl Cx<'_, '_> {
             .entry((self.tag, a))
             .or_insert_with(|| current.clone());
         let lines = (shown as f32 / 16.0).ceil().clamp(2.0, 16.0);
-        ui.input_text_multiline(
-            "##hex",
-            text,
-            [-1.0, lines * ui.text_line_height_with_spacing()],
-        )
-        .read_only(!editable)
-        .build();
+        theme::field_input(ui, "##hex", || {
+            ui.input_text_multiline("##hex", text, [-1.0, lines * ui.text_line_height_with_spacing()])
+                .read_only(!editable)
+                .build()
+        });
         let done = ui.is_item_deactivated_after_edit();
         let active = ui.is_item_active();
         if n > DATA_SHOWN {
@@ -3104,24 +2994,6 @@ mod tests {
             View::Int,
             "decimal needs four bytes"
         );
-    }
-
-    /// Choices, references and Show as open the pick dialog: the panel
-    /// draws no combo.
-    #[test]
-    fn the_panel_has_no_combos() {
-        let combo = concat!("begin", "_combo");
-        for (file, text) in [
-            ("fields.rs", include_str!("fields.rs")),
-            ("fields/picker.rs", include_str!("fields/picker.rs")),
-            ("fields/row.rs", include_str!("fields/row.rs")),
-            ("fields/form.rs", include_str!("fields/form.rs")),
-            ("fields/block_bar.rs", include_str!("fields/block_bar.rs")),
-            ("fields/hierarchy.rs", include_str!("fields/hierarchy.rs")),
-            ("fields/reference.rs", include_str!("fields/reference.rs")),
-        ] {
-            assert!(!text.contains(combo), "{file} draws a combo");
-        }
     }
 
     #[test]
@@ -3350,6 +3222,54 @@ mod tests {
             dir
         }
 
+        /// Five or more named options open a real list below the button.
+        /// Picking a row writes its original value and closes the list.
+        #[test]
+        fn a_combo_opens_under_its_button() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("combo");
+            let (mut app, ..) = tag_tests::app_with_registry(&dir, tag_tests::kinds_source(), tag_tests::kinds_registry());
+            let mut st = PanelState::default();
+            crate::probe::want(vec!["##enum-dropdown".into()]);
+            let frame = |h: &mut Headless, app: &mut crate::App, st: &mut PanelState| {
+                let mut actions = Vec::new();
+                h.draw(|ui| {
+                    ui.window("Fields###fields-test")
+                        .position([0.0, 0.0], Condition::Always)
+                        .size([800.0, 900.0], Condition::Always)
+                        .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
+                        .build(|| tag_panel(ui, &app.tags, tag_tests::weap_id(), None, st, &mut actions));
+                }).unwrap();
+                for action in actions {
+                    app.dispatch(action);
+                }
+            };
+            for _ in 0..3 {
+                frame(&mut h, &mut app, &mut st);
+            }
+            let button = rect(&h, "##enum-dropdown");
+            assert!(h.scene.find("Shotgun##pick-1").is_err());
+            let click = |h: &mut Headless, app: &mut crate::App, st: &mut PanelState, label: &str| {
+                let pos = h.scene.find(label).expect(label).1;
+                for down in [false, true, false, false, false] {
+                    h.mouse(pos, down);
+                    frame(h, app, st);
+                }
+            };
+            click(&mut h, &mut app, &mut st, "##enum-dropdown");
+            let first = rect(&h, "Undefined##pick-0");
+            assert!(first[1] >= button[3] - 1.0 && first[1] <= button[3] + 20.0, "{button:?} {first:?}");
+            assert!(first[0] >= button[0] - 1.0 && first[0] < button[2], "{button:?} {first:?}");
+            click(&mut h, &mut app, &mut st, "Shotgun##pick-1");
+            crate::probe::want(Vec::new());
+            assert!(h.scene.find("Shotgun##pick-1").is_err());
+            let read = |app: &crate::App| app.tags.read(tag_tests::weap_id(), tag_tests::WEAP + 6, 2).unwrap();
+            assert_eq!(read(&app), [1, 0]);
+            app.dispatch(Action::Undo);
+            assert_eq!(read(&app), [2, 0]);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
         /// A wide form uses a fixed label width for every control. On
         /// a 380 pt panel the value goes under its label, from the
         /// label's start, and nothing runs past the window. A reference row
@@ -3363,14 +3283,14 @@ mod tests {
 
             draw(&mut h, &app.tags, &[], &mut st, 700.0, 0.0);
             let (speed, mode) = (rect(&h, "Speed##label"), rect(&h, "Mode##label"));
-            let (speed_v, choose) = (rect(&h, "##v-0"), rect(&h, "Auto###choose"));
+            let (speed_v, choose) = (rect(&h, "##v-0"), rect(&h, "Off###choose-0"));
             assert!(choose[0] >= mode[2] && choose[1] < mode[3], "beside: {mode:?} {choose:?}");
             assert!((speed_v[0] - choose[0]).abs() < 0.5, "one value column: {speed_v:?} {choose:?}");
             assert!((speed[0] - mode[0]).abs() < 0.5);
             inside(&h, 700.0);
 
             draw(&mut h, &app.tags, &[], &mut st, 380.0, 0.0);
-            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Auto###choose"));
+            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Off###choose-0"));
             assert!(choose[1] >= mode[3] - 0.5, "stacked: {mode:?} {choose:?}");
             // A selectable's rectangle may take half the item spacing each side.
             let half = h_spacing() * 0.5;
@@ -3390,7 +3310,15 @@ mod tests {
                 assert!(button[0] >= item[2] && button[1] < item[3], "beside its label: {item:?} {button:?}");
                 assert!((button[0] - value[0]).abs() < 0.5, "the section's column: {button:?} {value:?}");
                 inside(&h, 600.0);
-                widths.push(button[2] - button[0]);
+                let end = if index == 0 {
+                    let arrow = rect(&h, "##ref-open");
+                    assert_eq!((arrow[0], arrow[1], arrow[3]), (button[2], button[1], button[3]));
+                    arrow[2]
+                } else {
+                    assert!(h.scene.find("##ref-open").is_err());
+                    button[2]
+                };
+                widths.push(end - button[0]);
             }
             assert!((widths[0] - widths[1]).abs() < 0.5, "filled and empty alike: {widths:?}");
             let _ = std::fs::remove_dir_all(&dir);
@@ -3405,11 +3333,12 @@ mod tests {
             let (app, ..) = tag_tests::app(&dir);
             let mut st = PanelState::default();
             draw(&mut h, &app.tags, &[], &mut st, 420.0, 250.0);
-            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Auto###choose"));
+            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Off###choose-0"));
             assert!(mode[0] >= 250.0, "indented: {mode:?}");
             assert!(choose[1] >= mode[3] - 0.5, "stacked: {mode:?} {choose:?}");
             let menu = rect(&h, "##row-more");
-            assert!(choose[2] <= menu[0] - sheet::RESET, "{choose:?} {menu:?}");
+            let last = rect(&h, "Auto###choose-2");
+            assert!(last[2] <= menu[0] - sheet::RESET, "{choose:?} {menu:?}");
             inside(&h, 420.0);
             let rows: Vec<_> = st.drawn.iter().map(|d| d.path.as_str()).collect();
             assert_eq!(rows, ["speed", "flags", "mode", "parts"]);
@@ -3462,7 +3391,7 @@ group weap 0x10
                 for item in items(&h).iter().filter(|i| i.label.ends_with("##label")) {
                     assert!(!item.window.contains('/'), "nested field row at {width}: {}", item.window);
                 }
-                let controls = [rect(&h, "##v-0"), rect(&h, "Auto###choose"), rect(&h, "flags-well")];
+                let controls = [rect(&h, "##v-0"), rect(&h, "Off###choose-0"), rect(&h, "Loud##b0")];
                 let labels = [rect(&h, "Speed##label"), rect(&h, "Mode##label"), rect(&h, "Flags##label")];
                 let label = if width < 720.0 { 180.0 } else { 220.0 };
                 let expected = sheet::SECTION_PAD[0] + sheet::LEAD + if width < 480.0 { 0.0 } else { label + sheet::LABEL_GAP };

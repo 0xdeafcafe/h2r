@@ -38,9 +38,16 @@ Notes on some:
   bytes, `kind`, `size` in bytes, `value`, `description` (the
   definition's `doc` text, or null), `evidence` (its meaning text),
   `section`, and:
+  - A fixed text field has `kind: "char[32]"` for a 32-byte slot,
+    `type: "Text"` and a JSON string for `value` and any `file_value`.
+    `tag.set` accepts up to 31 printable ASCII characters for that slot
+    and fills the rest with NULs. A numeric byte array stays an array.
+  - A flags value is a list of active names, including `bitN` for a
+    bit without a name. For example, `weapon_flags` reads and writes
+    a list of strings through `tag.data` and `tag.set`.
   - `label` (the name in words), `named`, `type` (the type in words:
     `Whole number`, `Decimal number`, `Angle`, `Colour`, `Range`,
-    `Choice`, `Switches`, `Name`, `Tag reference`, `List`, `Bytes`,
+    `Choice`, `Switches`, `Text`, `Name`, `Tag reference`, `List`, `Bytes`,
     `Internal value`, `Unnamed value`, `Padding`), `unit` (or null) and
     `view` (the definition's `view=` word, such as `rgb` or `function`,
     else null; [rich-editors.md](../rich-editors.md)); a `function` view's
@@ -289,11 +296,12 @@ Notes on some:
   `to: field` (the list's end). Copied elements paste into any list of
   the same element, in this tag or another.
 
-  `tag.reference` reads a
-  reference row: each of `buttons` is null when the button is on, else
-  why it is off. `clear: true` presses Clear first (no tag, the kind
-  kept) and `cleared` says whether that made an undo step. `tag.form`
-  reads the page of the element at `path` (the root by default) after
+  `tag.reference` reads a reference row. Each entry in `buttons` is null
+  when the action is available and otherwise gives the reason. The arrow
+  in the well opens the target and the row menu holds **Clear**.
+  `clear: true` keeps the kind and `cleared` reports an undo step.
+
+  `tag.form` reads the page of the element at `path` (the root by default) after
   the changes asked: `open` and `close` are list paths of that element,
   `all` is `open` or `closed`, and `element` is `{path, index}`, the
   drop-down's pick, which also opens the bar. Each of `blocks` is
@@ -329,7 +337,7 @@ Notes on some:
   a request waits for review.
 
 - **Pick lists.** `tag.choices {tag, path, query?, kind?, limit?}`
-  returns what the field panel's pick dialog lists for the field at
+  returns the options available to the field at
   `path` (`fields::picker`). A choice gives `{values: [{value, name}]}`,
   its named values. Switches give `{bits: [{bit, name, label, on}]}`,
   every bit of the word, `name` null for a bit nothing names. A tag
@@ -338,8 +346,8 @@ Notes on some:
   with no cap. `kind`, a group code, narrows the tags as the dialog's
   Kind row does; `limit` cuts them and sets `truncated`. An unnamed value
   gives `{views: [{id, name}], shown}`, the **Show as** choices and the
-  one in use. `query` narrows values and tags as the dialog's search box
-  does: every word in the name, or in `group:name` for a tag. A string ID
+  one in use. `query` narrows values and tags by matching every word in
+  the name, or in `group:name` for a tag. A string ID
   gives `{strings: [{text, value, added, close}], total, truncated,
   exact, new}`: the strings matching `query` as the field's box lists
   them (near misses first, `close`), at most `limit` (default 50);

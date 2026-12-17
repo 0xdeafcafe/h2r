@@ -88,6 +88,7 @@ description. Use `\"` for a quotation mark and `\\` for a backslash.
 | Type | Bytes | Value |
 |---|---|---|
 | `u8 i8 u16 i16 u32 i32 f32`, `[n]` for several | 1–4 each | integers, floats (a point is `f32[3]`) |
+| `char[n]` | n | fixed text with space for up to n − 1 printable ASCII characters and a terminating NUL. The editor fills the remaining bytes with zeros on write. Converters keep every byte, including any data after the first NUL. |
 | `enum8/16/32 values=a\|b\|...` | 1/2/4 | enumeration, value `i` named `values[i]` |
 | `flags8/16/32 bits=a\|_\|b` | 1/2/4 | flag bits, bit 0 first |
 | `string` | 4 | string ID |
@@ -123,7 +124,7 @@ review, as a name does: the evidence goes in the line's meaning text.
 | `applies=frame\|use\|creation` | a field, `block`, `struct`, `group` line | When a live write shows. Inherited, below. |
 | `beside=<field>` | a field line of a group root | A display group: the field is listed right after the named field of the same element, in Studio's field panel and `h2 object`. Byte order is unchanged. See [Engine extensions](#engine-extensions). |
 | `retail=<size>` | a `group` line | The retail root's size, below the group's: the bytes past it are an engine extension. See [Engine extensions](#engine-extensions). |
-| `reserved=1` | a numeric field without a rich view | Named storage preserved by Studio and the web editor. Includes compiled values, fixed sentinels and inactive descriptors without relocations. Readers omit it from the generated simulation types. A storage name alone does not establish what gameplay uses the value for. |
+| `reserved=1` | a numeric or fixed text field without a rich view | Named storage preserved by Studio and the web editor. Includes compiled values, fixed sentinels and inactive descriptors without relocations. Readers omit it from the generated simulation types. A storage name alone does not establish what gameplay uses the value for. |
 | `runtime=1` | a field line | The game writes the field while it plays. The generated structs of the simulation's typed tag store leave it out ([tag-store.md](../../engine/sim-tags/tag-store.md)). Needs evidence of the write in the meaning text. |
 
 ```text
