@@ -166,7 +166,9 @@ pub(crate) fn active(instances: &[Instance], patches: &[Patch]) -> Mask {
         let slot = n - b'0';
         let (offset, start, end, near, far) = match part {
             "pier:0" => (0, 116., 128., 12., 48.),
-            "vault:0" => (RIVER, 136., 156., 40., 56.),
+            // The gorge's lower stores slab is fixed at (148, ±48),
+            // 19 by 11 WU. The roof's hull order varies with the design.
+            "stores_floor:0" => (RIVER, 138.5, 157.5, 42.5, 53.5),
             _ => continue,
         };
         let mut slab = Aabb::EMPTY;
@@ -231,7 +233,7 @@ mod tests {
         let x = 32. * start as f32;
         let s = if north { 1. } else { -1. };
         let (part, west, east, inner, outer, row, z0) = if river {
-            ("vault", 136., 156., 40., 56., 1, -3072)
+            ("stores_floor", 138.5, 157.5, 42.5, 53.5, 1, -3072)
         } else {
             ("pier", 116., 128., 12., 48., 0, -512)
         };
@@ -365,7 +367,11 @@ mod tests {
     }
 
     #[test]
-    fn river_requires_the_vault_footprint_and_the_complete_mirrored_bank() {
+    fn river_requires_the_stores_floor_and_the_complete_mirrored_bank() {
+        let (mut floor, north) = bank(1, true, true);
+        assert_eq!(active(std::slice::from_ref(&floor), &north), 1 << 9);
+        floor.id = "live.1.vault:0".into();
+        assert_eq!(active(&[floor], &north), 0);
         let (mut vault, mut patches) = bank(4, false, true);
         assert_eq!(bounds(14).min, [1062., -75., -5.5]);
         assert_eq!(bounds(14).max, [1164., -53., -5.5]);

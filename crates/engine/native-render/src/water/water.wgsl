@@ -174,8 +174,8 @@ struct V {
     // The atmosphere at the vertex (`water_fog`).
     @location(8) fog_extinction: vec3<f32>,
     @location(9) fog_inscatter: vec3<f32>,
-    // The ripple buffer's coordinates at the vertex.
-    @location(10) ripple: vec2<f32>,
+    // Undisplaced coordinates. Apply the non-linear window after interpolation.
+    @location(10) ripple_world: vec2<f32>,
     @location(11) visibility: f32,
 };
 
@@ -282,7 +282,7 @@ fn vs_main(i: VIn) -> V {
     let fog = water_fog(p, look.eye.xyz);
     out.fog_extinction = fog.extinction;
     out.fog_inscatter = fog.inscatter;
-    out.ripple = ripple_uv(i.position.xy, ripple_window);
+    out.ripple_world = i.position.xy;
     return out;
 }
 
@@ -437,7 +437,8 @@ fn fs_main(v: V) -> Out {
     var rip = vec4<f32>(0.5, 0.5, 0.5, 0.0);
     let ripple_live = ripple_on();
     if (ripple_live) {
-        rip = textureSampleLevel(ripple_slope, ripple_sampler, v.ripple, 0.0);
+        let contact_uv = ripple_uv(v.ripple_world, ripple_window);
+        rip = textureSampleLevel(ripple_slope, ripple_sampler, contact_uv, 0.0);
     }
     // The buffer's v slope is the frame's x, its u slope the frame's y.
     let rip_slope = vec2<f32>((rip.z - 0.5) * RIPPLE_SLOPE_GAIN, (rip.y - 0.5) * RIPPLE_SLOPE_GAIN);
@@ -630,7 +631,14 @@ fn fs_main(v: V) -> Out {
         amount = height_foam;
     }
     // A ripple's window weight raises the foam.
-    amount = clamp(max(amount, rip.w), 0.0, 1.0);
+    var froth = rip.w;
+    if (local_scene && ripple_live) {
+        // A generated sheet has no painted foam. Let the moving crests
+        // break through its envelope instead of painting a solid disc.
+        let crest = smoothstep(0.50, 0.545, rip.x);
+        froth *= 0.08 + 0.57 * crest;
+    }
+    amount = clamp(max(amount, froth), 0.0, 1.0);
     amount = clamp(amount * foam_t.a * foam_d.a, 0.0, 1.0);
     let foam = water_degamma(foam_t.rgb, look.curves.y) * water_degamma(foam_d.rgb, look.curves.y) * light * exposure;
 

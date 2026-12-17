@@ -285,10 +285,21 @@ Under water two things run, both `fog + 0.5 T (scene - fog)`, `T = exp(-murkines
 
 ## Ripples
 
+The island pier and the gorge's lower stores floor identify the water
+sheet for each generated bank. The renderer checks the full bank and
+its dry perimeter before exposing the sheet. Roof details can vary
+without changing river visibility.
+
 Generated Incursion inlets use the existing ripple texture and particle
 pass. The first local player's steps disturb submerged ground. A vehicle
 leaves two tracks and throws spray. Nearby impact lights and decals can
 produce a splash, including a bed decal projected to the sheet.
+
+For a primary weapon that spends ammunition without an impact effect,
+the renderer tests the player's aiming ray against the water, terrain
+and generated hulls. This estimate omits weapon spread and moving
+obstacles. The fragment shader samples ripple displacement at the
+surface point even on large inlet triangles.
 
 The active inlet mask, wet triangles and live ground height bound the effect.
 

@@ -45,6 +45,21 @@ fn the_window_warps_by_a_square_root() {
     assert_eq!(window_uv([eye[0] + 1000.0, eye[1]], eye, 24.0)[0], 1.0);
 }
 
+#[test]
+fn a_nearby_stamp_on_a_large_triangle_samples_its_actual_position() {
+    let eye = [319., 15.];
+    let uv = |p| window_uv(p, eye, WINDOW_RADIUS);
+    // At 2 units along a 10-unit edge, interpolating warped endpoints
+    // puts the sample outside even the expanded wake.
+    let at = uv([319., 17.])[1];
+    let interpolated = 0.8 * uv(eye)[1] + 0.2 * uv([319., 25.])[1];
+    assert!(interpolated < uv([319., 16.])[1]);
+    assert!((at - interpolated) * BUFFER_SIZE as f32 > 15.);
+    let water = super::super::WGSL;
+    assert!(water.contains("out.ripple_world = i.position.xy;"));
+    assert!(water.contains("let contact_uv = ripple_uv(v.ripple_world, ripple_window);"));
+}
+
 /// A hand case of the stamp: a particle with no ring, pattern red 1, alpha
 /// 1, amplitude 0.5 gives height 0.25 and a window weight that is 1 inside
 /// the falloff and 0 outside the outer radius; a ring multiplies by the cosine.
@@ -105,7 +120,7 @@ fn overlapping_stamps_do_not_push_the_foam_weight_past_one() {
     assert!(mix(0.2, 0.9, o[3]) <= 0.9 + 1e-6);
     let src = include_str!("ripple_step.wgsl");
     assert!(src.contains("clamp(here.y, 0.0, 1.0)"));
-    assert!(super::super::WGSL.contains("amount = clamp(max(amount, rip.w), 0.0, 1.0);"));
+    assert!(super::super::WGSL.contains("amount = clamp(max(amount, froth), 0.0, 1.0);"));
 }
 
 /// Stamps age out: a particle is live until its life, fades to nothing, and
