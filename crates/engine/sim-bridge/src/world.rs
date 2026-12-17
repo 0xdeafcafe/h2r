@@ -133,7 +133,7 @@ pub fn import_world_objects_watched(world: &World, m: &mut dyn guest_layout::mem
 pub(crate) fn assert_resync_is_import(m: &(impl guest_layout::Mem + ?Sized), held: &ObjectTable) {
     let full = ObjectTable::import(m).ok().flatten().expect("objects: the arena imports after an in-place read");
     assert!(
-        held.encode() == full.encode() && !held.is_dirty(),
+        held.same_state(&full) && !held.is_dirty(),
         "objects: an in-place read differs from a whole import: {:?}",
         held.differences(&full).iter().take(5).collect::<Vec<_>>()
     );

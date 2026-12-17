@@ -634,6 +634,22 @@ impl ObjectTable {
         out
     }
 
+    /// Exact equality of the state written by [`Self::encode`], without
+    /// allocating two complete snapshots at every debug callout. The pool
+    /// header preserves allocation order. Live handles carry slot and salt
+    /// in ascending order, so they also determine every free slot below
+    /// high water. Dirty marks and import buffers are outside the section.
+    pub fn same_state(&self, other: &Self) -> bool {
+        self.data_addr == other.data_addr
+            && self.heap == other.heap
+            && self.capacity() == other.capacity()
+            && self.next_salt() == other.next_salt()
+            && self.free_scan_start() == other.free_scan_start()
+            && self.high_water() == other.high_water()
+            && self.len() == other.len()
+            && self.iter().eq(other.iter())
+    }
+
     /// A table of its own holding this table's state: what a frame reads
     /// while the tick goes on changing this one (`sim_bridge::frame_world`).
     /// A typed copy of saved state, with fresh dirty marks and read
@@ -1125,11 +1141,22 @@ impl ObjectTable {
             // The guest left the body as the table last read it.
             return Ok(true);
         }
-        bufs.body.resize(len, 0);
+        // A whole import owns every new body. Read into its final allocation
+        // instead of repeatedly shrinking, zero-extending and cloning scratch
+        // as large and small objects alternate. A refresh still stages the
+        // read so a fault leaves the previous record and baseline intact.
+        let mut fresh = Vec::new();
+        let body = if held.is_none() {
+            fresh = vec![0; len];
+            &mut fresh
+        } else {
+            bufs.body.resize(len, 0);
+            &mut bufs.body
+        };
         if len != 0 {
-            m.read_bytes(body_addr, &mut bufs.body)?;
+            m.read_bytes(body_addr, body)?;
         }
-        self.imported.set(slot, &bufs.body);
+        self.imported.set(slot, body);
         match held {
             Some(h) => {
                 if !(same_header && self.pool.get(h).is_some_and(|r| r.body == bufs.body)) {
@@ -1139,7 +1166,7 @@ impl ObjectTable {
                 }
             }
             None => {
-                let record = ObjectRecord { flags, kind, cluster, body_size, body_addr, body: bufs.body.clone() };
+                let record = ObjectRecord { flags, kind, cluster, body_size, body_addr, body: fresh };
                 self.pool.sync_slot(slot, salt, Some(record));
             }
         }

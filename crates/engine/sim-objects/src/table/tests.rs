@@ -106,6 +106,57 @@ fn guest() -> Synth {
 }
 
 #[test]
+fn same_state_matches_encoded_equality_through_edits_and_reuse() {
+    let p = guest();
+    let original = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let check = |t: &ObjectTable| {
+        assert_eq!(original.same_state(t), original.encode() == t.encode());
+    };
+    let mut t = original.frame_copy();
+    check(&t);
+    t.clear_dirty();
+    check(&t);
+    let h = t.handle_at(4).unwrap();
+    t.get_mut(h).unwrap().body[3] ^= 1;
+    check(&t);
+    t.get_mut(h).unwrap().body[3] ^= 1;
+    check(&t);
+    t.data_addr += 4;
+    check(&t);
+    t.data_addr -= 4;
+    let prior = t.get(h).unwrap().clone();
+    t.delete(h).unwrap();
+    check(&t);
+    t.alloc(prior).unwrap();
+    check(&t);
+    for (offset, value) in [(0x34, 1u32), (0x40, 0xef68)] {
+        let mut ram = p.ram.clone();
+        ram.write_bytes(synth::POOL + offset, &value.to_le_bytes()).unwrap();
+        let other = ObjectTable::import(&ram).unwrap().unwrap();
+        assert_ne!(other.encode(), original.encode());
+        check(&other);
+    }
+}
+
+#[test]
+fn import_owns_mixed_size_bodies_and_keeps_their_merge_baselines() {
+    let mut p = guest();
+    let sizes = [(0, 0x400), (1, 3), (3, 0x3ff), (4, 0)];
+    for (slot, size) in sizes {
+        p.header(slot).set(&mut p.ram, ObjectHeader::BODY_SIZE, size).unwrap();
+        let addr = synth::BODIES + u32::from(slot) * synth::BODY_SIZE;
+        p.ram.write_bytes(addr, &vec![slot as u8 + 1; usize::from(size)]).unwrap();
+    }
+    let t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    assert!(t.bufs.body.is_empty());
+    for (slot, size) in sizes {
+        let expected = vec![slot as u8 + 1; usize::from(size)];
+        assert_eq!(t.pool.get(t.handle_at(slot).unwrap()).unwrap().body, expected);
+        assert_eq!(t.imported.get(slot), Some(&expected));
+    }
+}
+
+#[test]
 fn import_reads_the_arena_and_scatter_writes_it_back_bit_for_bit() {
     let p = guest();
     let t = ObjectTable::import(&p.ram).unwrap().unwrap();
