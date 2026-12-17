@@ -44,7 +44,7 @@ impl TagRef {
             id: TagId(u32_at(b, 4)),
         }
     }
-    fn encode(self) -> [u8; 8] {
+    pub(crate) fn encode(self) -> [u8; 8] {
         let mut out = [0; 8];
         out[..4].copy_from_slice(&self.group.as_u32().to_le_bytes());
         out[4..].copy_from_slice(&self.id.0.to_le_bytes());

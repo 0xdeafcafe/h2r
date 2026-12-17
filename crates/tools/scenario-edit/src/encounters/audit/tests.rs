@@ -37,10 +37,10 @@ fn state() -> EncounterState {
     order.raw[..5].copy_from_slice(b"go_a\0");
     order.primary = vec![AreaRef { kind: 0, zone: 0, area: 0 }, AreaRef { kind: 0, zone: 0, area: 1 }];
     e.orders.push(order);
+    e.characters.push(TagRef { group: FourCC(*b"char"), id: TagId(0xe000_0001) });
     EncounterState {
         source: e.clone(),
         now: e,
-        characters: vec![TagRef { group: FourCC(*b"char"), id: TagId(0xe000_0001) }],
         ..EncounterState::default()
     }
 }

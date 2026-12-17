@@ -130,6 +130,8 @@ pub struct Order {
 /// The encounter blocks as they are now.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Encounters {
+    /// Scenario character references, indexed by squads and their starts.
+    pub characters: Vec<TagRef>,
     pub groups: Vec<Vec<u8>>,
     pub squads: Vec<Squad>,
     pub zones: Vec<Zone>,
@@ -703,8 +705,6 @@ pub struct EncounterState {
     /// Element 0's address of each top block in the source (0 when empty):
     /// groups, squads, zones, orders.
     at: [u32; 4],
-    /// The character palette.
-    pub characters: Vec<TagRef>,
     /// The AI triggers' names, by index (orders name them).
     pub triggers: Vec<String>,
     /// Starting location names, by string ID.
@@ -780,12 +780,12 @@ impl EncounterState {
             let (_, s) = block(&raw, layout::ORDER_SECONDARY.0, layout::ORDER_SECONDARY.1)?;
             orders.push(Order { primary: refs(p), secondary: refs(s), raw });
         }
-        let now = Encounters { groups, squads, zones, orders };
+        let characters = chars.iter().map(|e| TagRef::decode(e)).collect();
+        let now = Encounters { characters, groups, squads, zones, orders };
         Ok(Self {
             source: now.clone(),
             now,
             at: [g_at, s_at, z_at, o_at],
-            characters: chars.iter().map(|e| TagRef::decode(e)).collect(),
             triggers: triggers.iter().map(|t| name32(t, 0)).collect(),
             names: HashMap::new(),
             error: None,
@@ -825,6 +825,9 @@ impl EncounterState {
     /// every source starting location.
     pub fn check(&self, next: &Encounters) -> Result<()> {
         let src = &self.source;
+        if !next.characters.starts_with(&self.now.characters) {
+            return Err(Error::Refused("existing character palette indices must stay in place"));
+        }
         if next.squads.len() < src.squads.len()
             || next.zones.len() < src.zones.len()
             || next.groups.len() != src.groups.len()
@@ -844,7 +847,8 @@ impl EncounterState {
     /// Whether writing `next` needs room the source blocks do not have.
     pub fn grows(&self, next: &Encounters) -> bool {
         let src = &self.source;
-        next.squads.len() > src.squads.len()
+        next.characters.len() > src.characters.len()
+            || next.squads.len() > src.squads.len()
             || next.zones.len() > src.zones.len()
             || next.squads.iter().zip(&src.squads).any(|(n, s)| n.starts.len() > s.starts.len())
             || next.zones.iter().zip(&src.zones).any(|(n, s)| {
@@ -873,6 +877,13 @@ impl EncounterState {
             return;
         }
         let (src, now) = (&self.source, &self.now);
+        if now.characters != src.characters {
+            grown.push(TagGrown {
+                root: address + layout::CHARACTERS.0,
+                count: now.characters.len() as u32,
+                bytes: now.characters.iter().flat_map(|r| r.encode()).collect(),
+            });
+        }
         diff_rows(patches, self.at[0], layout::SQUAD_GROUPS.1, &now.groups, &src.groups);
         // Orders keep their count; their area sets are written in place or
         // grown.

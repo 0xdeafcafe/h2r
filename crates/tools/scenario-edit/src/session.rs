@@ -1265,6 +1265,33 @@ impl Session {
         self.doc.as_ref().map(|d| d.scenario.encounters())
     }
 
+    /// Resolve a character tag on this map and append it once. Existing
+    /// indices stay stable, including when the same edit is replayed.
+    pub fn add_encounter_character(&mut self, tag: &str) -> Result<usize> {
+        let scenario = self.scenario().ok_or(Error::Save("no map is open"))?;
+        let mut matches = scenario.tags.iter().filter(|(_, t)| {
+            t.group.0 == *b"char" && t.name.as_deref() == Some(tag)
+        });
+        let Some((&id, info)) = matches.next() else {
+            return Err(Error::Value("tag", "no character with this path on the open map"));
+        };
+        if matches.next().is_some() {
+            return Err(Error::Value("tag", "ambiguous character path on the open map"));
+        }
+        let reference = crate::TagRef { group: info.group, id };
+        self.edit_encounters("Add character to palette", None, |e, _| {
+            if let Some(i) = e.characters.iter().position(|&r| r == reference) {
+                return Ok(i);
+            }
+            let index = e.characters.len();
+            if i16::try_from(index).is_err() {
+                return Err(Error::Refused("the character palette is full"));
+            }
+            e.characters.push(reference);
+            Ok(index)
+        })
+    }
+
     /// Edit the encounters as one undo step (or merged into the last with
     /// the same `merge` key: one drag). `edit` changes a copy; an edit
     /// that changes nothing is no step. Refused while the blocks do not
@@ -1283,7 +1310,7 @@ impl Session {
             return Err(Error::Declined(format!("the encounters do not read: {why}")));
         }
         let limits = crate::encounters::Limits {
-            characters: state.characters.len(),
+            characters: state.now.characters.len(),
             weapons: doc.scenario.block(BlockKind::Weapons).palette.len(),
         };
         let mut next = state.now.clone();

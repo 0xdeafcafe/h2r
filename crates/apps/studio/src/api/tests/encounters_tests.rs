@@ -5,6 +5,29 @@
 
 use super::*;
 
+#[test]
+fn add_character_resolves_only_character_paths_and_reuses_the_slot() {
+    let t = Temp::new("encounters-character");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let map = t.path("character.map");
+    std::fs::write(&map, fixture::fixture_with_spare_character()).unwrap();
+    call(&mut api, &mut app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    app.session.set_allow_growth(true);
+    let add = |path: &str| json!({"op":"add", "kind":"character", "tag":path});
+    for path in [r"objects\test\blaster", "missing"] {
+        assert_eq!(code_of(api.call(&mut app, m::ENCOUNTERS_EDIT, add(path))), code::INVALID_PARAMS);
+    }
+    let path = r"objects\test\kit";
+    for _ in 0..2 {
+        let reply = call(&mut api, &mut app, m::ENCOUNTERS_EDIT, add(path));
+        assert_eq!(reply["character"], 2);
+    }
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_LIST, json!({}));
+    assert_eq!(v["characters"][2]["tag"], path);
+    assert_eq!(v["characters"].as_array().unwrap().len(), 3);
+}
+
 fn open(t: &Temp, at_end: bool) -> (Api, App) {
     let mut app = app(t);
     let mut api = Api::new();

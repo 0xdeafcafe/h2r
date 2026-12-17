@@ -33,9 +33,9 @@ const SELECT: MethodDef = def(
 
 const EDIT: MethodDef = def(
     m::ENCOUNTERS_EDIT,
-    "Edit the encounters as one undo step of the map. op set: fields of target ({name: value}; angles in radians, vectors [x,y,z], names as text; character and weapon are palette indices, -1 none). op add: kind start (squad, position, facing?), position (zone, area, position), squad (name?), zone (name?: with one area) or area (zone, name?). op remove: target (a squad, starting location or firing position; the map's own squads stay, and on a map with scripts its own starting locations). op fill: firing positions round area (zone, area, count? 8, spacing? 1.5, seed?, source? auto: on the pathfinding's floor sectors when the level has them round the area, else the ground; sectors; ground). op order: an order's area sets (order, set? primary|secondary, then add {zone, area, kind? 0 default, 1 search, 2 goal} or remove: the entry's index); a set that outgrows the map's room grows as other blocks do. op bind: every firing position (of zone?, else every zone) gets the pathfinding sector it stands on; answers bound, kept and missed (positions on no sector). An added, filled or moved firing position is bound in its own step. Growing a block past the map's room is refused while Edit > Allow growing full blocks is off. Answers the element made or edited, and what was added",
-    r#"{"op":"set|add|remove|fill|bind|order","order?":"integer","set?":"primary|secondary","add?":"{zone,area,kind?}","remove?":"integer","target?":"target","fields?":"object","kind?":"start|position|squad|zone|area","squad?":"integer","zone?":"integer","area?":"integer","position?":"[x,y,z]","facing?":"number (radians)","name?":"string","count?":"integer","spacing?":"number","seed?":"integer","source?":"auto|sectors|ground"}"#,
-    r#"{"target":"target|null","added?":"[target]","bound?":"integer","kept?":"integer","missed?":"[target]","unsaved":"boolean"}"#,
+    "Edit the encounters as one undo step of the map. op set: fields of target ({name: value}; angles in radians, vectors [x,y,z], names as text; character and weapon are palette indices, -1 none). op add: kind character (tag: existing char path on this map, returns its palette index character), start (squad, position, facing?), position (zone, area, position), squad (name?), zone (name?: with one area) or area (zone, name?). op remove: target (a squad, starting location or firing position; the map's own squads stay, and on a map with scripts its own starting locations). op fill: firing positions round area (zone, area, count? 8, spacing? 1.5, seed?, source? auto: on the pathfinding's floor sectors when the level has them round the area, else the ground; sectors; ground). op order: an order's area sets (order, set? primary|secondary, then add {zone, area, kind? 0 default, 1 search, 2 goal} or remove: the entry's index); a set that outgrows the map's room grows as other blocks do. op bind: every firing position (of zone?, else every zone) gets the pathfinding sector it stands on; answers bound, kept and missed (positions on no sector). An added, filled or moved firing position is bound in its own step. Growing a block past the map's room is refused while Edit > Allow growing full blocks is off. Answers the element made or edited, and what was added",
+    r#"{"op":"set|add|remove|fill|bind|order","order?":"integer","set?":"primary|secondary","add?":"{zone,area,kind?}","remove?":"integer","target?":"target","fields?":"object","kind?":"start|position|squad|zone|area|character","tag?":"string","squad?":"integer","zone?":"integer","area?":"integer","position?":"[x,y,z]","facing?":"number (radians)","name?":"string","count?":"integer","spacing?":"number","seed?":"integer","source?":"auto|sectors|ground"}"#,
+    r#"{"target":"target|null","added?":"[target]","character?":"integer","bound?":"integer","kept?":"integer","missed?":"[target]","unsaved":"boolean"}"#,
     r#"{"op":"set","target":{"kind":"squad","index":0},"fields":{"normal_count":3}}"#,
 );
 
@@ -177,7 +177,7 @@ fn list(app: &mut App, p: &P) -> Reply {
         .scenario()
         .map(|s| s.block(scenario_edit::BlockKind::Weapons).palette.clone())
         .unwrap_or_default();
-    let character = |i: i16| usize::try_from(i).ok().and_then(|i| state.characters.get(i)).map(|r| tag_name(app, *r));
+    let character = |i: i16| usize::try_from(i).ok().and_then(|i| state.now.characters.get(i)).map(|r| tag_name(app, *r));
     let weapon = |i: i16| usize::try_from(i).ok().and_then(|i| weapons.get(i)).map(|r| tag_name(app, *r));
     let mut out = Map::new();
     if let Some(why) = &state.error {
@@ -280,7 +280,7 @@ fn list(app: &mut App, p: &P) -> Reply {
     out.insert("orders".into(), json!(orders));
     out.insert(
         "characters".into(),
-        json!(state.characters.iter().enumerate().map(|(i, r)| json!({"index": i, "tag": tag_name(app, *r)})).collect::<Vec<_>>()),
+        json!(state.now.characters.iter().enumerate().map(|(i, r)| json!({"index": i, "tag": tag_name(app, *r)})).collect::<Vec<_>>()),
     );
     out.insert(
         "weapons".into(),
@@ -341,6 +341,10 @@ fn edit(app: &mut App, p: &P) -> Reply {
             EncounterAction::Set { target, fields }
         }
         "add" => match p.str("kind")? {
+            "character" => {
+                let index = app.session.add_encounter_character(p.str("tag")?).map_err(|e| refusal(e.into()))?;
+                return Ok(json!({"target": null, "character": index, "unsaved": state(app)?.is_modified()}));
+            }
             "start" => EncounterAction::AddStart {
                 squad: p.usize("squad")?,
                 at: p.vec3("position")?,
@@ -363,7 +367,7 @@ fn edit(app: &mut App, p: &P) -> Reply {
                     .unwrap_or_default();
                 EncounterAction::AddArea { zone, name: named("area", &taken)? }
             }
-            k => return Err(err(code::INVALID_PARAMS, format!("kind: nothing of kind {k:?} is added (start, position, squad, zone, area)"))),
+            k => return Err(err(code::INVALID_PARAMS, format!("kind: nothing of kind {k:?} is added (start, position, squad, zone, area, character)"))),
         },
         "remove" => EncounterAction::Remove(target_of(
             p.get("target").ok_or_else(|| err(code::INVALID_PARAMS, "target is required"))?,

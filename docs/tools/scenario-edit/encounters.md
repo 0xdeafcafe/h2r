@@ -64,6 +64,7 @@ point stands on) and `islands` (sectors joined by links).
 |---|---|
 | Element bytes, any count no larger than the source's | patches of the changed runs, the nested pair's count patched |
 | A nested block longer than its source (a squad's spawns, a zone's positions or areas, an order's primary or secondary areas) | a `TagGrown` at the pair inside the element |
+| Added character palette entry | `Session::add_encounter_character` resolves a unique local `char` path. A `TagGrown` at scenario +0x178 preserves all existing indices and appends the new tag reference. Adding the same path again reuses its index. |
 | More squads or zones than the source | one `TreeGrown` of the whole top block: the elements, then each one's nested blocks, the nested addresses rebased where the copy lands (`save.rs`) |
 
 ## Rules and limits

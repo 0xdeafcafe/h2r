@@ -124,7 +124,7 @@ pub fn audit(state: &EncounterState, nav: Option<&LevelPathfinding>) -> Vec<Find
         );
     }
     let islands = nav.map(LevelPathfinding::islands);
-    let chars = &state.characters;
+    let chars = &state.now.characters;
     let char_ok = |c: i16| usize::try_from(c).ok().and_then(|c| chars.get(c)).is_some_and(|r| !r.is_none());
 
     for (si, s) in e.squads.iter().enumerate() {

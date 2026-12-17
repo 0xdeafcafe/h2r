@@ -48,7 +48,7 @@ fn names(app: &App, state: &EncounterState) -> Names {
         .unwrap_or_default();
     let e = &state.now;
     Names {
-        characters: state.characters.iter().map(tag).collect(),
+        characters: state.now.characters.iter().map(tag).collect(),
         weapons,
         groups: e.groups.iter().map(|g| enc::name32(g, 0)).collect(),
         zones: e.zones.iter().map(|z| z.name()).collect(),

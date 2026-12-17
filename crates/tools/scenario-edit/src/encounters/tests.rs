@@ -6,6 +6,31 @@ use crate::fixture::{self, META, SCNR, encounters_at};
 use crate::save::MapSource;
 use crate::{GROWTH_OFF, Scenario, Session};
 
+#[test]
+fn an_added_character_and_its_squad_survive_save() {
+    let mut ed = open(fixture::fixture_with_spare_character(), "character");
+    let path = r"objects\test\kit";
+    ed.set_allow_growth(false);
+    assert!(ed.add_encounter_character(path).unwrap_err().to_string().contains(GROWTH_OFF));
+    ed.set_allow_growth(true);
+    let original = now(&ed).characters.clone();
+    assert_eq!(ed.add_encounter_character(path).unwrap(), 2);
+    assert_eq!(ed.add_encounter_character(path).unwrap(), 2);
+    assert!(ed.undo());
+    assert_eq!(now(&ed).characters, original);
+    assert!(ed.redo());
+    ed.edit_encounters("new squad", None, |e, limits| {
+        let squad = e.add_squad("reinforcements")?;
+        e.set(Target::Squad(squad), "character", Val::Int(2), &limits)?;
+        e.add_start(squad, [12., 0., 0.], 0.)
+    }).unwrap();
+    let reread = saved(&mut ed, "character");
+    let e = &reread.encounters().now;
+    assert_eq!(&e.characters[..2], original.as_slice());
+    assert_eq!(e.characters[2], TagRef { group: map::FourCC(*b"char"), id: fixture::id(3) });
+    assert_eq!(e.squads[2].character(), 2);
+}
+
 fn open(bytes: Vec<u8>, name: &str) -> Session {
     let dir = std::env::temp_dir().join(format!("scenario-edit-encounters-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -61,7 +86,7 @@ fn the_fixture_reads_every_block_and_what_it_holds() {
     assert_eq!(z.area_positions(0), [0, 1]);
     assert_eq!(e.orders[0].name(), "advance");
     assert_eq!(e.orders[0].primary, [AreaRef { kind: 2, zone: 0, area: 1 }]);
-    assert_eq!(state.characters.len(), 2);
+    assert_eq!(state.now.characters.len(), 2);
     assert_eq!(state.triggers, ["t_seen"]);
     // A multiplayer map has none, and says nothing is wrong.
     let mp = open(fixture::fixture(), "read-mp");

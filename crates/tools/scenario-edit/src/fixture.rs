@@ -219,6 +219,16 @@ pub fn fixture_with_string(key: u32, text: &str) -> Vec<u8> {
     b
 }
 
+/// An available character outside the encounter palette. The spare kit
+/// tag stands in for a map-local character with the same path.
+pub fn fixture_with_spare_character() -> Vec<u8> {
+    let mut bytes = fixture_with_encounters();
+    let mut classes = CLASSES;
+    classes[3] = *b"char";
+    tag_index(&mut bytes, &classes, &PAYLOADS);
+    at_end(bytes)
+}
+
 /// [`fixture`] with an invented campaign encounter: two squad groups
 /// (`assault`, and `reserve` inside it), two squads (`grunts`: two spawns,
 /// the second its own character; `elites`: one), one zone `zone_a` with

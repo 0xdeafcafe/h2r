@@ -135,9 +135,16 @@ error kept. Nothing is written to the game.
 |---|---|---|
 | `encounters.list` | `search?` | groups, squads with spawns, zones with areas and positions, orders, the character and weapon palettes, `selected`, `placing`, `unsaved`, `error?` |
 | `encounters.select` | `target` or null | the target and its fields (`name`, `label`, `value`, `folded`, `read_only`, `help`) |
-| `encounters.edit` | `op`: `set` (`target`, `fields`), `add` (`kind` start, position, squad, zone or area), `remove` (`target`), `fill` (`zone`, `area`, `count?`, `spacing?`, `seed?`, `source?` auto, sectors or ground), `bind` (`zone?`), `order` (`order`, `set?` primary or secondary, then `add` {`zone`, `area`, `kind?` 0 default, 1 search, 2 goal} or `remove`: an index) | `target`, `added?`, `bound?`, `kept?`, `missed?`, `unsaved` |
+| `encounters.edit` | `op`: `set` (`target`, `fields`), `add` (`kind` start, position, squad, zone, area or character), `remove` (`target`), `fill` (`zone`, `area`, `count?`, `spacing?`, `seed?`, `source?` auto, sectors or ground), `bind` (`zone?`), `order` (`order`, `set?` primary or secondary, then `add` {`zone`, `area`, `kind?` 0 default, 1 search, 2 goal} or `remove`: an index) | `target`, `character?`, `added?`, `bound?`, `kept?`, `missed?`, `unsaved` |
 | `encounters.check` | `severity?` (error, warning, info: that level and worse), `code?` | `findings` (`code`, `severity`, `target`, `message`, `at`, `bindable`), `counts`, `pathfinding` (`sectors`, `islands`) |
 | `encounters.live` | `on?` | `on`, `age_ms`, `at`, `globals`, `error`, `actors` (`datum`, `unit`, `squad`, `squad_name`, `team`, `behavior`, `combat_status`, `position`, `focus`, `focus_position`, `sector`), `squads` (`squad`, `name`, `alive`) |
+
+To add a character, send `{"op":"add","kind":"character","tag":"objects\\test\\kit"}`
+to `encounters.edit` with the full path of a `char` tag in the open map.
+The reply gives the `character` palette index to use on a squad or start.
+An existing entry returns its index without adding an undo step. Missing,
+ambiguous and non-character paths are refused as invalid parameters.
+
 
 A target is `{kind, index}`, with `squad` for a start and `zone` for an
 area or position. Angles are radians. Wrong params are `INVALID_PARAMS`.
