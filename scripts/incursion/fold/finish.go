@@ -49,40 +49,22 @@ func (g field) exposure(i, j int) float64 {
 	return ramp(-.24, .92, ndl) * ramp(.93, .49, horizon)
 }
 
-// Use the original tower's worn metal, block grain and sandstone detail.
-// Leave broad faces quiet, keep runoff on the panel variant and darken the
-// patterned trim. Subdue the alpha highlight mask on this exposed metal.
+// Regret uses two related finishes, one for exposed metal and one
+// for recesses. Keep their scratches at native contrast. Reduce the
+// highlight mask for outdoor light, leaving the level's normal maps.
 func finishTower(root, out string) {
-	stone := loadTile(root, "stone_walls2")
-	grit := loadTile(root, "stone_walls4")
-	for _, name := range []string{"plain", "dirty", "trim"} {
-		src := loadTile(root, name)
-		low := src.mip(16)
+	for _, part := range []struct{ slot, source string }{
+		{"plain", "grey_light_scratchy"}, {"dirty", "grey_dark_scratchy"}, {"trim", "trim"},
+	} {
+		src := loadTile(root, part.source)
 		img := image.NewNRGBA(src.Bounds())
 		for j := range img.Rect.Dy() {
 			for i := range img.Rect.Dx() {
-				u, v := float64(i)/float64(img.Rect.Dx()), float64(j)/float64(img.Rect.Dy())
-				c := src.sample(u, v)
-				switch name {
-				case "trim":
-					c = rgb{c.r * .63, c.g * .64, c.b * .68}
-				default:
-					grain := stone.sample(u, v)
-					sand := grit.sample(2*u, 2*v)
-					wear := .22
-					if name == "dirty" {
-						wear = .39
-					}
-					c = low.sample(u, v).lerp(c, wear).lerp(grain, .12).lerp(sand, .11)
-					c = rgb{c.r * 1.03, c.g * .966, c.b * .80}
-					if name == "dirty" {
-						c = c.gain(.80)
-					}
-				}
 				k := img.PixOffset(i, j)
-				img.Pix[k], img.Pix[k+1], img.Pix[k+2], img.Pix[k+3] = byte(min(255, c.r)), byte(min(255, c.g)), byte(min(255, c.b)), 28+src.Pix[k+3]/6
+				copy(img.Pix[k:k+3], src.Pix[k:k+3])
+				img.Pix[k+3] = 28 + src.Pix[k+3]/6
 			}
 		}
-		writeTile(filepath.Join(out, "tower-"+name+".png"), img)
+		writeTile(filepath.Join(out, "tower-"+part.slot+".png"), img)
 	}
 }

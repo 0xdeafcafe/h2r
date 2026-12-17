@@ -22,7 +22,7 @@ and campaign simulation unchanged. Rerun the surveys after placing geometry.
 
 ## Initial construction
 
-Build the helper with `go build -o "$TMPDIR/fold" main.go fixtures.go terrain.go pass.go settle.go landscape.go sites.go landcover.go studio.go finish.go rechart.go ai.go bases.go stream.go`
+Build the helper with `go build -o "$TMPDIR/fold" main.go fixtures.go terrain.go pass.go settle.go landscape.go sites.go landcover.go studio.go finish.go rechart.go cascade.go ai.go bases.go stream.go`
 in this directory. Run `go test *.go` for drainage, ford and ground checks.
 
 Use Studio's `structure.export` on BSP 0 of the supplied `halo1:a30` and
@@ -65,8 +65,9 @@ Save the map with `doc.save`.
    Run `"$TMPDIR/fold" settle terrain1.json trees.json plants.json`.
    Use `scenario.move` on the returned scenery indices and save. The survey
    samples centreline grades and tree clearances. It cannot certify handling.
-5. Check `geometry.seams` with `check.run` and run `lighting.bake`. In
-   Live World, confirm the current area lists the single temple_pool_water
+5. Check `geometry.seams` with `check.run`. Set `env.set` to
+   `{"compare":"dynamic"}` and `lighting.bake.auto` to `{"enabled":false}`.
+   In Live World, confirm the current area lists the single temple_pool_water
    part. Use `water.tool {"built_in_style":"freshwater"}` and verify the
    loaded style with `water.list` after reopening. Keep the water package
    item enabled alongside the map. A standalone map omits the override.
@@ -86,8 +87,8 @@ Keep the exports, generated texture sheets and map package out of Git.
 |---|---|
 | Settled Fold | `grass.png` from the imported grass, `sand.png` from the sand-filled granite slot, `cliff.png` from cliff_walls |
 | 05a_deltaapproach | `ground_moss_a.png`, `granite_mossy.png`, `detail_dirt.png` |
-| 05a_deltaapproach tower | `plain.png`, `dirty.png`, `trim.png` from the three `tower_metal_` base bitmaps |
-| 05a_deltaapproach stone_walls | `stone_walls2.png` from detail_stone_block and `stone_walls4.png` from sandstone |
+| 05a_deltaapproach tower | `trim.png` from `tower_metal_trim` |
+| 05b_deltatowers (Regret), BSPs 1 and 2 | `grey_light_scratchy.png` and `grey_dark_scratchy.png` from the two metal shaders’ `bitmap_images[2]` |
 | Coagulation | `coag_rocks.png` |
 
 ```sh
@@ -117,7 +118,7 @@ The spray anchors follow the largest vertical break in the water part.
    affect any fixture using the same shader. It sets the map-local HEV default to `no_door`
    when pods are present. The list contains no save or approval actions.
 4. Save, reopen and compare the actual scenery and terrain to the plan.
-   Bake lighting and check seams and water again. Run the audit against
+   Check seams and water again in Dynamic. Run the audit against
    the reopened cluster and scenery block. It samples road centrelines
    about every metre and checks planned clearances and pod contact. Verify handling and
    landing space separately in play.
@@ -126,11 +127,12 @@ The spray anchors follow the largest vertical break in the water part.
 "$TMPDIR/fold" audit reopened.json "$TMPDIR/seed73/scene.json" reopened-scenery.json
 ```
 
-## Rebuild lightmap charts
+## Rebuild the fixtures and waterfall
 
 Use a fresh Studio package to check the finished terrain before replacing
-any copy. Export the finished cluster with `structure.export` and both
-collision and portals disabled. The helper uses this precise export schema,
+any copy. Export the finished original Fold cluster with `structure.export`,
+collision and portals disabled. Use the export before adding `stone_walls`.
+The helper rejects a second pass over the masonry. The helper uses this precise export schema,
 including the Z-up conversion in [fixtures.go](fixtures.go).
 
 ```sh
@@ -139,11 +141,36 @@ including the Z-up conversion in [fixtures.go](fixtures.go).
 
 Give the helper a new output directory. It writes an OBJ with the native shader names, the two non-colliding
 water materials and one local terrain bitmap. Set `max_picture` to 2048
-on import. Restore the spawn, the scenery palette, scales and rotations,
+on `structure.import` with title Incursion Fold Cascade, `replace:false` and
+`bake:false`. The stone shader covers the conduit supports and emitter
+plinth, with a 26.21 m repeat on the plinth. The tapered upper panels use
+Regret metal with a reduced highlight mask. The receiver moves with its
+tube ends and extends into the floor. The stream and lake share a UV
+field. The main fall bows out from its banks and uses one chart across
+the full drop. Two strips of the same non-colliding waterfall material
+follow the lip and the plume where the flow lands. Their UVs fade towards
+the transparent margin as the froth sinks into the water. Retain the
+underlying pool for reflections, surface picking and ripple contacts.
+
+Restore the spawn, the scenery palette, scales and rotations,
 and all planned positions. Resolve the map-local shader and bitmap names
-again before replaying material edits. Keep the imported ground page.
+again before replaying material edits. In `stage.json` rebind `incursion_fold`
+to `incursion_fold_cascade` in `params.tag`, `params.value` and `params.bitmap`
+when they are strings. Skip `scenario.move` for trees restored at their
+planned positions and skip the `coag_grass` import to keep the ground page.
 Do not apply the mesh operations twice. Check the reopened triangle count,
 roads and scenery. The built-in water ID can change on reimport.
 Select the current `temple_pool_water` ID, apply `freshwater` and confirm
-`loaded_style` after reopening Live World. Run `lighting.bake` and use
-`h2 lighting measure --pages` on its output to verify occupied texels.
+`loaded_style` after reopening Live World. Keep lighting dynamic during
+iteration. If baking the final map, verify occupied texels with
+`h2 lighting measure --pages` on the `lighting.bake` output.
+
+For the integration tests, put the pre-rechart `geometry.read` result in
+`saved-mesh.json`, the reopened result in `finished-mesh.json` and its
+scenery list in `finished-trees.json`. Keep the two landscape plans as
+`rules-42.json` and `rules-73.json` in the same directory. With `survey`
+set to that directory, run the full suite from here.
+
+```sh
+FOLD_EXPORTS="$survey" go test *.go -v -fold-survey "$survey"
+```
