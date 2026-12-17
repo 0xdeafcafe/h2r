@@ -219,7 +219,7 @@ The host checks both legs and holds the patrol at that window. Routes
 ending at the control retain the centre post. Capture stays at the control.
 
 **Merit** is banked once when the objective completes. Sweep pays 200,
-Extract 250 and Recover 300. Add 25 per verified defender and 50 times
+Extract 250 and Recover 300. Add 25 per assigned defender and 50 times
 the number of consecutive sites finished with the Marine alive. A lost
 Marine or skipped site breaks the streak. A pickup alone pays nothing.
 
@@ -378,7 +378,15 @@ The transport descends from crossing height where the clearance around
 the approach permits it. The ramp can receive troops at any checked
 formation post within nine units of the drop axis.
 
-`native.reinforcement` reports `pace`, `wave`, `actors`, `alive`, `pod`,
+`native.reinforcement.lifts` tracks each actor and unit from `start`
+through its current `target` to `ground`. Phase is `descending`,
+`released` or `interrupted`. Release hands off to native physics 1.75
+units above the ramp.
+
+Check `lift_error` and actor positions for a
+failed descent. A sent seat counts deployment at the hull.
+
+`native.reinforcement` also reports `pace`, `wave`, `actors`, `alive`, `pod`,
 `pursuit`, `ordered`, `interceptors`, `pursuit_error`, `pending` and `error`.
 `interceptors` counts orders accepted during pursuit. A pursuit error
 leaves the aircraft response independent.
@@ -396,8 +404,10 @@ The Marine uses slot `14 * ((site - 1) % 2)`, where `site` is the
 physical destination (equal to `index` for the first four visits). Up to four guards defend
 the landing, three occupy the stores and six face the approach.
 Defenders four and ten (counting from one) take the third ramp post and
-the fourth landing post respectively. Both are Grunts with the same hunt
-order, so a six-defender roster still covers the ramp.
+the fourth landing post respectively.
+
+Both are Grunts. A six-defender
+roster still covers the ramp.
 
 The third ramp post faces the yard at placement. Other sentries look
 toward the player's arrival position. Perception controls subsequent turns.
@@ -427,6 +437,15 @@ palette row, character index, salted actor and unit IDs, team, opposition
 to the local player, position and living state. `native.area_orders` becomes
 true after the ramp order step succeeds. The host skips dead actors and
 transferred passengers.
+
+`native.squads.groups` links each duty to its salted actor IDs, living
+count and optional route. The route records its target, departure,
+dwell tick and completed legs. `native.squads` reports the officer loss
+tick, strike and retaliation decisions, pending work and dispatch error.
+
+At nine or more enemies the transit column uses posts 4, 8 and 9.
+It counts toward the population only. Clearance, Merit and the rules
+VM's loss count use the remaining garrison.
 
 Order submission does not prove travel. Compare
 the current positions against `native.placement` for that. `native.mobile`

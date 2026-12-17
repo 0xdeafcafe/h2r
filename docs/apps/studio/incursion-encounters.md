@@ -61,8 +61,8 @@ Timed capture in unpopulated traversal and the bot pilot exercises controls only
 
 ### Squads and rewards
 
-One Marine starts at the foot of the approach. Each group has one Elite
-and the rest are Grunts, except the relief ramp with a single Grunt.
+One Marine starts at the foot of the approach. The table counts physical
+posts at deployment. The Director assigns teams across those posts.
 The marked officer is the landing Elite with normal campaign stats.
 
 | Pacing and scale | Enemies | Elites | Grunts | Landing | Stores | Ramp |
@@ -78,10 +78,31 @@ three ramp posts. Early deck, early yard, late deck and late yard put
 different depth between the player and the sentries. Two alternating
 banks each provide 14 actor slots including the Marine.
 
-Success grants an overshield and the base plus 25 per fielded defender.
+The host groups native actor slots by duty in
+[`native/orders.rs`](../../../crates/extensions/game/src/agent_methods/incursion/native/orders.rs).
+Each team receives one decision. Individual actors retain their identities,
+perception and pathfinding.
+
+| Duty | Orders and trigger |
+|---|---|
+| Guard | Defend the officer's landing or the separate stores floor |
+| Patrol | Two landing guards travel to the approach. Reverse after every surviving walker stays in the destination area for two continuous seconds |
+| Transit | At nine or more enemies, three ramp posts travel uphill to the landing. The column has no player target and finishes on observed arrival |
+| Strike | At twelve or more enemies, dispatch two or three sentries once a healthy player closes within 32 units of the approach or deck |
+| Retaliation | If the player is nearby, losing the officer redirects up to two surviving patrol members or available guards after two seconds, or six during relief or injury |
+| Intercept | A relic pickup redirects the surviving connected garrison to the approach. Transit keeps its own destination |
+| Reinforce | A separate pair arrives by air when the Director selects a Phantom and contact warrants it |
+
+Strike and retaliation teams receive one radioed sighting on dispatch.
+The three transit members can fight on contact. Their deaths contribute
+neither to objective progress nor to the trigger for another Phantom.
+Their route is a local infantry supply run along the flight.
+
+Success grants an overshield and the base plus 25 per assigned defender.
 Each consecutive win with the Marine alive adds another 50 to the rescue
 bonus. A skipped challenge breaks the chain. For example, taking a hill
-against ten defenders with the Marine alive on the first win pays 500.
+with ten enemies including three in transit and the Marine alive on the
+first win pays 425.
 
 ### Ground and navigation
 
@@ -135,8 +156,10 @@ slots and earn no additional Merit.
 The Phantom waits one second for a strong player, three for a mixed
 fight or seven during relief. Its pair is respectively two Elites, a
 Grunt and an Elite, or two Grunts. Injury can ease the remaining seats.
-The first relic pickup also redirects surviving sentries on the upper
-landing and ramp toward the approach, even if an aircraft is already busy.
+
+Each passenger starts beneath the hull over a clear column. A guided
+descent hands movement to native gravity and combat AI 1.75 units above
+the ramp. A displaced, boarded or dead passenger leaves lift control.
 
 ## Proposed combinations
 

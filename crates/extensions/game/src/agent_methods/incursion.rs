@@ -819,7 +819,7 @@ impl Encounter {
         if let Some(zone) = secured {
             if let (Some(n), true, Some(body)) = (&self.native, complete, local) {
                 let delta = self.merit.finish(self.plan.index, self.plan.sequence,
-                    self.plan.squad_size, n.marine_alive());
+                    n.assigned(), n.marine_alive());
                 #[cfg(feature = "rules")]
                 crate::rules::feature::bank_merit(body.player as u8, delta);
                 let title = if self.plan.activity == Some(activity::Activity::Controls) {

@@ -34,17 +34,18 @@ pub(super) fn active(m: &dyn GuestMemory) -> Result<(), String> {
     Ok(())
 }
 
-// One order per flight in each of the ramp, stores and Marine banks.
+// Hunts on the ramp and in stores, calm orders at the approach and landing.
 fn valid_banks(zones: &[guest::KitZone], hunt: &[Option<u16>], hold: &[Option<u16>]) -> bool {
     zones.len() == FLIGHTS
         && hunt.len() == 2 * FLIGHTS
-        && hold.len() == FLIGHTS
+        && hold.len() == 2 * FLIGHTS
         && zones.iter().enumerate().all(|(i, z)| {
             z.index == i as u16
                 && z.starts.len() == 6 + STORES_OFFSETS.len()
                 && hunt[i] == Some(i as u16)
                 && hunt[FLIGHTS + i] == Some((FLIGHTS + i) as u16)
                 && hold[i] == Some((2 * FLIGHTS + i) as u16)
+                && hold[FLIGHTS + i] == Some((3 * FLIGHTS + i) as u16)
         })
 }
 
@@ -217,7 +218,9 @@ impl Job {
             let team = if i == 0 { self.home } else { away };
             let squad = guest::squad_index(&k, local as u8).map_err(|e| e.to_string())?;
             let [x, y, z] = reserve.map_or_else(|| self.intent.post(i), |s| s.at);
-            let ground = guest::ground(cx, scratch, [x, y], z + 0.25, z - 0.25)
+            let height = reserve.map(|s| cx.read(|m| s.height(m))).transpose()?;
+            let top = height.map_or(z + 0.25, |h| h + 1.6);
+            let ground = guest::ground(cx, scratch, [x, y], top, z - 0.25)
                 .await
                 .map_err(|e| e.to_string())?
                 .ok_or_else(|| format!("no live floor for native slot {slot}"))?;
@@ -245,6 +248,9 @@ impl Job {
                 no_waves()?;
                 if let Some(seat) = reserve {
                     self.check_arrival(m, seat)?;
+                    if !lift::column(m, &agent::hot::instances::latest().1, point, top - 1.6) {
+                        return Err("blocked Phantom descent".into());
+                    }
                 }
                 if !body(m, None).is_some_and(|p| distance2(p.at, point) > 9.0) {
                     return Err("native start occupied by or too near local player".into());
@@ -319,19 +325,9 @@ impl Job {
                     distance2(a.position, point).sqrt()
                 ));
             }
-            if reserve.is_some() {
-                cx.read(|m| {
-                    self.authorize(m, true)?;
-                    active(m)?;
-                    let mut roster = self.roster();
-                    sample_members(m, &mut roster.reserve.members, self.intent, false)?;
-                    if !owned_slot(m, squad, &roster.reserve.members)? {
-                        return Err("reinforcement missing before order".to_owned());
-                    }
-                    Ok(())
-                })?;
+            if let Some(height) = height {
                 let order = k.hunt_orders[usize::from(zone)].ok_or("missing reserve hunt order")?;
-                set_order(cx, squad, order).await?;
+                self.embark(cx, local, point, height, order).await?;
             }
         }
         Ok(())
@@ -342,18 +338,29 @@ impl Job {
     }
 
     pub(super) async fn assign(&self, cx: &Cx, pursuit: bool) -> Result<usize, String> {
+        let targets = std::array::from_fn(|i| {
+            if !pursuit {
+                Some(orders::initial(self.defenders, i))
+            } else if can_intercept(i) && !in_transit(self.defenders, i) {
+                Some(orders::Target::Calm(column::Area::Approach))
+            } else {
+                None
+            }
+        });
+        self.issue(cx, targets, pursuit).await
+    }
+
+    pub(super) async fn issue(&self, cx: &Cx, targets: [Option<orders::Target>; MAX_DEFENDERS+1], live: bool) -> Result<usize, String> {
+        use column::Area;
+        use orders::Target;
         let mut assigned = 0;
         let k = cx.read(|m| kit(m, self.site))?;
         let zone = usize::from(zone_for(self.intent.deck, &k.zones)?);
         for i in 0..=usize::from(self.defenders) {
-            // Stores have no path to the landing. Both the ramp and
-            // upper guards can reach the approach. Leave the Marine alone.
-            if pursuit && !can_intercept(i) {
-                continue;
-            }
+            let Some(target) = targets[i] else { continue };
             let command = cx.read(|m| -> Result<_, String> {
                 self.authorize(m, true)?;
-                if pursuit && self.completed.load(Ordering::Acquire) {
+                if live && self.completed.load(Ordering::Acquire) {
                     return Ok(None);
                 }
                 active(m)?;
@@ -368,20 +375,22 @@ impl Job {
                 {
                     return Err("native squad changed before its area order".into());
                 }
-                let orders = if i == 0 || pursuit {
-                    &k.hold_orders
-                } else {
-                    &k.hunt_orders
+                let order = match target {
+                    Target::Calm(Area::Approach) | Target::Attack(Area::Approach) => k.hold_orders[zone],
+                    Target::Calm(Area::Landing) => k.hold_orders[zone+k.zones.len()],
+                    Target::Guard | Target::Attack(Area::Landing) => k.hunt_orders[zone],
+                    Target::Stores => k.hunt_orders[zone+k.zones.len()],
                 };
-                let stores = i > 0 && agent::hot::region::defender_surface(i - 1) == 4;
-                let target = if stores { zone + k.zones.len() } else { zone };
-                let order = orders[target].ok_or("missing native ramp order")?;
+                let order = order.ok_or("missing native ramp order")?;
                 Ok(Some((actor.squad, order)))
             })?;
             if let Some((squad, order)) = command {
-                // Leave detection to native perception. Firefight's hunt
-                // helper also reveals every player to the squad.
                 set_order(cx, squad, order).await?;
+                if matches!(target, Target::Attack(_)) {
+                    // Radio a single sighting on dispatch. Patrols and
+                    // passing columns know only what they can perceive.
+                    guest::see_players(cx, squad).await.map_err(|e| e.to_string())?;
+                }
                 assigned += 1;
             }
         }
@@ -442,7 +451,7 @@ fn can_intercept(i: usize) -> bool {
     i != 0 && matches!(agent::hot::region::defender_surface(i - 1), 2 | 3)
 }
 
-async fn set_order(cx: &Cx, squad: u16, order: u16) -> Result<(), String> {
+pub(super) async fn set_order(cx: &Cx, squad: u16, order: u16) -> Result<(), String> {
     guest::call(
         cx,
         GuestCall::new(guest_layout::points::AI_SET_ORDERS.base)
@@ -495,8 +504,12 @@ mod tests {
             }
         }
         let mut hunt: Vec<_> = (0..2 * FLIGHTS).map(|i| Some(i as u16)).collect();
-        let hold: Vec<_> = (2 * FLIGHTS..3 * FLIGHTS).map(|i| Some(i as u16)).collect();
+        let mut hold: Vec<_> = (2 * FLIGHTS..4 * FLIGHTS).map(|i| Some(i as u16)).collect();
         assert!(valid_banks(&zones, &hunt, &hold));
+        assert!(!valid_banks(&zones, &hunt, &hold[..FLIGHTS]));
+        hold.swap(FLIGHTS - 1, FLIGHTS);
+        assert!(!valid_banks(&zones, &hunt, &hold));
+        hold.swap(FLIGHTS - 1, FLIGHTS);
         assert!(!valid_banks(&zones[..16], &hunt[..32], &hold[..16]));
         hunt.swap(FLIGHTS - 1, FLIGHTS);
         assert!(!valid_banks(&zones, &hunt, &hold));

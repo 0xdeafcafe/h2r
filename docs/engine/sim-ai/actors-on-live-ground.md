@@ -107,13 +107,16 @@ obstructions. A walk receipt establishes floor bindings only.
 The campaign starter supplies one zone for each of the 40 possible
 flights. `crates/tools/firefight-kit/src/ai/flights.rs` generates these
 zones against the full sector table and verifies them after packing.
-The Marine's hold order covers two positions on the approach before the seam.
-The landing hunt order covers four positions. A separate hunt order covers three positions on the
-disconnected stores floor below.
+
+Each flight has four orders. The two hunt banks cover four positions
+on the landing and three on the disconnected stores floor. The two
+hold banks cover the approach and landing. A patrol can alternate
+between them, while a passing column takes only the uphill leg.
 
 Once all actors settle, the host rechecks the publication and ownership
-and sends `AI_SET_ORDERS` to each living squad still on foot. It leaves
-perception and path selection to the game. Compare later positions with
+and sends `AI_SET_ORDERS` to each living squad still on foot. Only a
+strike or retaliation dispatch adds a single `AI_SEE_OBJECT` sighting
+for each living player. Compare later positions with
 `native.placement` to check actual travel.
 
 ## How it works

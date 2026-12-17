@@ -13,6 +13,7 @@ use guest_layout::{DatumHandle, object::ObjectType, tags::GroupTag, view::Tags};
 
 #[derive(Clone, Default)]
 pub(super) struct Reserve {
+    pub lifts: Vec<lift::Lift>,
     pub attempted: Vec<(u8, u16)>,
     pub members: Vec<Member>,
     pub supplies: Vec<(u32, u32, u8)>,
@@ -28,6 +29,10 @@ pub(super) struct Seat {
 }
 
 impl Seat {
+    pub(super) fn height(self, m: &dyn GuestMemory) -> Result<f32, String> {
+        self.station.release_height(m, self.at[2])
+    }
+
     pub(super) fn row(self) -> u16 {
         match self.troop {
             Troop::Elite => 2,
@@ -195,6 +200,7 @@ impl Schedule {
 
 pub(super) struct Response {
     pub flight: Pass,
+    lift: lift::Controller,
     schedule: Schedule,
     pending: Option<(PendingCall, Option<Seat>)>,
     interceptors: Option<u64>,
@@ -207,6 +213,7 @@ impl Response {
     pub(super) fn new(p: &Plan) -> Self {
         Self {
             flight: Pass::new(p.flyover, p.flyover_role, p.flyover_variant),
+            lift: lift::Controller::default(),
             schedule: Schedule::default(),
             pending: None,
             interceptors: None,
@@ -225,6 +232,7 @@ impl Response {
             "ordered":self.interceptors.is_some_and(|n| n > 0),
             "interceptors":self.interceptors,"pursuit_error":self.pursuit_error,
             "pending":self.pending.is_some(),"actors":reserve.members,
+            "lifts":reserve.lifts,"lift_error":self.lift.error,
             "alive":reserve.members.iter().filter(|a| a.alive).count(),
             "pod":self.pod.as_ref().map(Pod::view),"error":self.error})
     }
@@ -262,7 +270,8 @@ impl Response {
         self.receipt(tick);
         let air = self.flight.advance(m, job, calls, tick, None)?;
         let pod = self.pod.as_mut().is_none_or(Pod::drain);
-        Ok(air && pod && self.pending.is_none())
+        let lift = self.lift.drain();
+        Ok(air && pod && lift && self.pending.is_none())
     }
 
     fn submit(&mut self, job: &Job, calls: &Shared, seat: Option<Seat>) {
@@ -295,6 +304,7 @@ impl Response {
         tick: u64,
     ) -> Result<(), String> {
         self.receipt(tick);
+        self.lift.advance(job, calls);
         let complete = job.completed.load(Ordering::Acquire);
         let player = body(m, None);
         let (losses, near) = {
@@ -308,16 +318,18 @@ impl Response {
             (
                 r.members
                     .iter()
-                    .filter(|a| a.opposed_to_player && !a.alive)
+                    .enumerate()
+                    .filter(|(i,a)| a.opposed_to_player && !a.alive && !in_transit(job.defenders,*i))
                     .count(),
                 player.is_some_and(|p| {
-                    r.members.iter().any(|a| {
-                        a.alive && a.opposed_to_player && distance2(a.position, p.at) < 15. * 15.
+                    r.members.iter().enumerate().any(|(i,a)| {
+                        a.alive && a.opposed_to_player && !in_transit(job.defenders,i) && distance2(a.position, p.at) < 15. * 15.
                     })
                 }),
             )
         };
-        let active = !complete && losses < usize::from(job.defenders) && player.is_some();
+        let defenders = garrison(job.defenders);
+        let active = !complete && losses < usize::from(defenders) && player.is_some();
         let craft = self.flight.select();
         if let Some(p) = player
             && craft == Some(Craft::Phantom)
@@ -326,7 +338,7 @@ impl Response {
             let health = p.body.health(m).unwrap_or(f32::NAN);
             if active {
                 self.schedule
-                    .observe(tick, job.defenders, losses, near, shield, health);
+                    .observe(tick, defenders, losses, near, shield, health);
             }
         }
         if active
@@ -391,13 +403,15 @@ impl Response {
             let Ok(live) = actors(m) else {
                 return Ok(());
             };
+            let hulls = agent::hot::instances::latest().1;
             let Some((post, at)) = landing(job.intent).find(|&(_, at)| {
                 w.last_post != Some(at)
                     && live
                         .iter()
                         .all(|actor| distance2(at, actor.position) >= 2.25)
                     && player.is_some_and(|p| distance2(at, p.at) > 9.)
-                    && clear_post(m, at).is_ok()
+                    && station.release_height(m, at[2])
+                        .is_ok_and(|top| lift::column(m, &hulls, at, top))
             }) else {
                 return Ok(());
             };

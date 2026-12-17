@@ -73,15 +73,22 @@ fn records_for(pf: &PathfindingData) -> Result<(Vec<Zone>, Vec<Order>)> {
 
 fn orders(zones: &[Zone]) -> Result<Vec<Order>> {
     let indices = (0..zones.len()).collect::<Vec<_>>();
-    // Area zero belongs to the Marine. Separate orders prevent guards
-    // below dispatch from trying to reach the disconnected landing.
+    // Separate orders prevent guards below dispatch from trying to reach
+    // the disconnected landing. Area zero is the foot of the approach.
     let mut orders = hunt_orders(zones, &indices.repeat(2)).map_err(anyhow::Error::msg)?;
     for (i, order) in orders.iter_mut().enumerate() {
         let area = if i < zones.len() { 1 } else { 2 };
         order.primary_areas.retain(|p| p.area == area);
         ensure!(order.primary_areas.len() == 1, "missing defense area");
     }
-    orders.extend(hold_orders(zones, &indices).map_err(anyhow::Error::msg)?);
+    // Keep the original approach orders in place. The second bank uses
+    // the same landing area as the first hunt bank, with normal perception
+    // so a returning patrol doesn't acquire combat status from its route.
+    let mut calm = hold_orders(zones, &indices.repeat(2)).map_err(anyhow::Error::msg)?;
+    for (landing, hunt) in calm[zones.len()..].iter_mut().zip(&orders) {
+        landing.primary_areas.clone_from(&hunt.primary_areas);
+    }
+    orders.extend(calm);
     Ok(orders)
 }
 
@@ -175,15 +182,22 @@ mod tests {
         }
         let commands = orders(&zones).unwrap();
         assert_eq!(zones.len(), incursion::FLIGHTS);
-        assert_eq!(commands.len(), 3 * zones.len());
+        assert_eq!(commands.len(), 4 * zones.len());
         // The guest resolves each group by a two-digit suffix.
         assert_eq!(zones.last().unwrap().name, "ff_drop_39");
         assert_eq!(commands[2 * zones.len() - 1].name, "ff_hunt_79");
-        assert_eq!(commands.last().unwrap().name, "ff_hold_39");
+        assert_eq!(commands[3 * zones.len() - 1].name, "ff_hold_39");
+        assert_eq!(commands[3 * zones.len()].name, "ff_hold_40");
+        assert_eq!(commands.last().unwrap().name, "ff_hold_79");
         for (i, o) in commands.iter().enumerate() {
             assert_eq!(o.primary_areas.len(), 1);
             assert_eq!(o.primary_areas[0].zone, (i % zones.len()) as i16);
-            assert_eq!(o.primary_areas[0].area, [1, 2, 0][i / zones.len()]);
+            assert_eq!(o.primary_areas[0].area, [1, 2, 0, 1][i / zones.len()]);
+            assert_eq!(
+                o.force_combat_status,
+                if i < 2 * zones.len() { 4 } else { 0 }
+            );
+            assert!(o.secondary_areas.is_empty());
         }
     }
 }

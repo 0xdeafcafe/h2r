@@ -9,9 +9,15 @@ use guest_layout::entry::Cx;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(feature = "rules")]
+mod column;
+#[cfg(feature = "rules")]
+mod orders;
+#[cfg(feature = "rules")]
 mod flag;
 #[cfg(feature = "rules")]
 pub(super) mod flyover;
+#[cfg(feature = "rules")]
+mod lift;
 #[cfg(feature = "rules")]
 mod pickups;
 #[cfg(feature = "rules")]
@@ -504,6 +510,16 @@ fn sentries_watch_the_arrival_fork_while_guards_face_the_crest() {
     }
 }
 
+// Three physically connected ramp posts form a passing column. They are
+// accounted for in the population budget but never required for a clear.
+fn in_transit(count: u8, i: usize) -> bool {
+    count >= 9 && matches!(i, 4 | 8 | 9)
+}
+
+fn garrison(count: u8) -> u8 {
+    (1..=usize::from(count)).filter(|&i| !in_transit(count, i)).count() as u8
+}
+
 fn slots(site: u8) -> [u8; MAX_DEFENDERS + 1] {
     // Returns can reuse the same bank. Retirement and owned_slot must
     // prove that every reused squad is empty before the next placement.
@@ -514,26 +530,36 @@ fn slots(site: u8) -> [u8; MAX_DEFENDERS + 1] {
 // Region binding already sweeps a standing body against the entire live
 // ramp and landing. Check movable objects too, including unoccupied vehicles.
 pub(super) fn clear_post(m: &dyn GuestMemory, point: Point) -> Result<(), String> {
-    clearance(m, point, false)
+    clearance(m, point, false, 1.6, None)
 }
 
 // The six reusable drop posts can otherwise all be blocked by the six
 // defeated soldiers, leaving an earned pod waiting indefinitely.
 pub(super) fn clear_drop(m: &dyn GuestMemory, point: Point) -> Result<(), String> {
-    clearance(m, point, true)
+    clearance(m, point, true, 1.6, None)
 }
 
-fn clearance(m: &dyn GuestMemory, point: Point, allow_bodies: bool) -> Result<(), String> {
+fn clearance(
+    m: &dyn GuestMemory,
+    point: Point,
+    allow_bodies: bool,
+    height: f32,
+    ignore: Option<u32>,
+) -> Result<(), String> {
     use guest_layout::{ObjectHeader, object::ObjectType};
     let read = |e| format!("native clearance read: {e:?}");
     let pool = objects::array(m).map_err(read)?.ok_or("missing native object pool")?;
     for row in pool.live_iter_all(m).map_err(read)? {
-        let (_, header) = row.map_err(read)?;
+        let (id, header) = row.map_err(read)?;
+        if Some(id.raw()) == ignore {
+            continue;
+        }
         let h = ObjectHeader::at(header.addr);
-        if !matches!(
-            h.object_type(m).map_err(read)?,
-            Some(ObjectType::Biped | ObjectType::Vehicle | ObjectType::Crate)
-        ) {
+        let kind = h.object_type(m).map_err(read)?;
+        let airborne = height > 1.6;
+        if !(matches!(kind, Some(ObjectType::Biped | ObjectType::Vehicle | ObjectType::Crate))
+            || airborne && matches!(kind, Some(ObjectType::Machine | ObjectType::Creature | ObjectType::Scenery)))
+        {
             continue;
         }
         let body = h.object(m).map_err(read)?.ok_or("missing native obstacle body")?;
@@ -548,7 +574,7 @@ fn clearance(m: &dyn GuestMemory, point: Point, allow_bodies: bool) -> Result<()
             return Err("unreadable native obstacle bounds".into());
         }
         let [x, y, z] = point;
-        let closest = [x, y, centre[2].clamp(z, z + 1.6)];
+        let closest = [x, y, centre[2].clamp(z, z + height)];
         if distance2(centre, closest) <= (radius + 0.55).powi(2) {
             return Err("native start blocked by a unit or crate".into());
         }
@@ -707,6 +733,8 @@ struct Ticket {
 pub(super) struct Native {
     job: Job,
     #[cfg(feature = "rules")]
+    squads: orders::Squads,
+    #[cfg(feature = "rules")]
     reinforcement: reinforcement::Response,
     pending: Option<Ticket>,
     pub retirement: Retirement,
@@ -716,6 +744,8 @@ pub(super) struct Native {
 
 impl Native {
     pub fn pursue(&mut self) {
+        #[cfg(feature = "rules")]
+        self.squads.pursue();
         #[cfg(feature = "rules")]
         self.reinforcement.pursue();
     }
@@ -751,13 +781,18 @@ impl Native {
         self.job.roster().members.iter().any(|m| m.alive && !m.opposed_to_player)
     }
 
+    pub fn assigned(&self) -> u8 {
+        garrison(self.job.defenders)
+    }
+
     pub fn defenders(&self) -> Vec<Point> {
         self.job
             .roster()
             .members
             .iter()
-            .filter(|m| m.alive && m.opposed_to_player)
-            .map(|m| m.position)
+            .enumerate()
+            .filter(|(i,m)| m.alive && m.opposed_to_player && !in_transit(self.job.defenders,*i))
+            .map(|(_,m)| m.position)
             .collect()
     }
 
@@ -793,6 +828,8 @@ impl Native {
         let pending = Self::queue(calls, job.clone(), Work::Place).map_err(unavailable)?;
         Ok(Self {
             job,
+            #[cfg(feature = "rules")]
+            squads: orders::Squads::new(p.squad_size),
             #[cfg(feature = "rules")]
             reinforcement: reinforcement::Response::new(p),
             pending: Some(pending),
@@ -877,7 +914,7 @@ impl Native {
         }
         if self.job.cancelled.load(Ordering::Acquire) {
             #[cfg(feature = "rules")]
-            if !self.reinforcement.drain(m, &self.job, calls, tick)? {
+            if !self.squads.drain() || !self.reinforcement.drain(m, &self.job, calls, tick)? {
                 return Ok(());
             }
             if self.job.roster().attempted.is_empty() {
@@ -899,6 +936,8 @@ impl Native {
         }
         self.activated = true;
         #[cfg(feature = "rules")]
+        self.squads.advance(m, &self.job, calls, tick);
+        #[cfg(feature = "rules")]
         self.reinforcement.advance(m, &self.job, calls, tick)?;
         Ok(())
     }
@@ -919,6 +958,10 @@ impl Native {
         let roster = self.job.roster();
         let members = &roster.members;
         #[cfg(feature = "rules")]
+        let squads = self.squads.view(self.job.defenders, &roster);
+        #[cfg(not(feature = "rules"))]
+        let squads = Value::Null;
+        #[cfg(feature = "rules")]
         let flyover = self.reinforcement.flight.view();
         #[cfg(feature = "rules")]
         let reinforcement = self.reinforcement.view(&roster.reserve);
@@ -936,7 +979,7 @@ impl Native {
         let flag = Value::Null;
         json!({"phase":phase,"site":self.job.site,"commit":self.commit(),"generation":self.job.intent.generation,
             "flyover":flyover,"reinforcement":reinforcement,"pickups":pickups,"flag":flag,
-            "placement":roster.placement.as_ref(),
+            "placement":roster.placement.as_ref(),"squads":squads,
             "mobile":false,"area_orders":self.activated,"actors":members,"retired":self.retired(),
             "alive":members.iter().filter(|a|a.alive && !self.retired()).count(),
             "error":error})

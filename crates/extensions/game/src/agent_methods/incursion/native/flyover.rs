@@ -153,19 +153,24 @@ fn path(m: &dyn GuestMemory, tag: u32, at: Point, dir: i8, craft: Aircraft) -> O
 // OBJECT_SET_TRANSFORM retains velocity. Zero it before each put so an
 // unpiloted vehicle cannot accumulate downwards speed through approach.
 pub(in super::super) async fn put(cx: &Cx, p: ShipPut) -> Result<(), RpcError> {
+    zero_velocity(cx, p.object).await?;
+    ship::put_ship(cx, p)
+        .await
+        .map_err(|e| unavailable(e.to_string()))
+}
+
+pub(super) async fn zero_velocity(cx: &Cx, object: u32) -> Result<(), RpcError> {
     let zero = cx.entry().esp.wrapping_sub(12);
     cx.call(
         GuestCall::new(guest_layout::points::OBJECT_SET_VELOCITY.base)
-            .eax(p.object)
+            .eax(object)
             .ecx(zero)
             .edi(zero)
             .args([0, 0, 0, 0]),
     )
     .await
-    .map_err(|e| unavailable(format!("aircraft velocity: {e:?}")))?;
-    ship::put_ship(cx, p)
-        .await
-        .map_err(|e| unavailable(e.to_string()))
+    .map_err(|e| unavailable(format!("transport velocity: {e:?}")))?;
+    Ok(())
 }
 
 #[derive(Clone, Copy)]

@@ -142,7 +142,7 @@ pub(crate) fn prepare<R: Read + Seek>(
     let base_zones: Vec<usize> = (drops.len()..drops.len() + bases.len()).collect();
     let mut zones = drops;
     zones.extend(bases);
-    // Incursion uses two hunt orders and one hold order per flight.
+    // Incursion uses two hunt orders and two calm area orders per flight.
     let orders = if body.incursion {
         if park.is_none() || probe || !zones.is_empty() {
             return Err("Incursion requires parked slots and no static arena".into());

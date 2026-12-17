@@ -31,7 +31,7 @@ fn campaign_key(base_key: &str, tree: &Path) -> Result<String> {
     use tags::repo::{TagKey, TagRepo};
     let repo = TagRepo::for_map(tree, open::CAMPAIGN_DONOR)?;
     let mut hash = Sha256::new();
-    hash.update(b"incursion-campaign-traffic-v4");
+    hash.update(b"incursion-campaign-traffic-v5");
     // The optional crate can become available after a partial tag install.
     // Treat its absence as a distinct input, so it never pins a stale kit.
     hash.update(open::SUPPLY_DONOR.as_bytes());

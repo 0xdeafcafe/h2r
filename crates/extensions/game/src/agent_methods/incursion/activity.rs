@@ -213,7 +213,7 @@ impl State {
                     self.occupied,
                     self.contested,
                     alive,
-                    plan.squad_size - alive,
+                    crew.assigned() - alive,
                 )
             }
             Activity::Officer | Activity::Stores => {
