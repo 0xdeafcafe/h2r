@@ -185,9 +185,9 @@ with up to 800 pt for the form on the left.
 | F, status bar | `ui/tags/status.rs`, `##bench-status`. Left the selected field in words (`Parts 0 › Value`; on the Bytes tab with its offset and size), middle the problems' count, right the live state in a word with its sentence on hover (`tag_header::delivery`; a click opens Live), then the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
 | Rows | [Sheet rows](#the-sheet-row) use 24 pt lined wells on a 26 pt pitch in Tag data. A 26 pt title row and a hairline start each section |
 
-No hint, count or selection stands anywhere the grid does not put one:
-a count belongs to its section head or outline node, and a row or node
-is selected only when the author selected it.
+The [summary](tag-fields.md#tag-data-summary) leads the scrolling form
+with the tag's facts and totals. Section counts sit on the section head
+or outline node. Only a row or node the author selects is highlighted.
 
 The page's key words come from one table, `ui/tags/keys.rs`
 (`keys::TAG_PAGE`): each command's tooltip says its keys from there

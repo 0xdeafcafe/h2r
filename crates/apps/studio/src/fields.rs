@@ -56,6 +56,7 @@ pub mod rich;
 pub mod row;
 pub mod shader;
 mod string_id;
+mod summary;
 pub mod table;
 pub mod titles;
 pub mod view_as;
@@ -375,6 +376,7 @@ pub struct Element {
 /// The panel's UI state (one per place the panel is drawn).
 #[derive(Default)]
 pub struct PanelState {
+    summary: summary::State,
     /// Section fold overrides, scoped to this tag and element.
     sections: HashMap<(TagId, u32, String), bool>,
     storage_order: bool,
@@ -1275,6 +1277,9 @@ impl Cx<'_, '_> {
         if self.form && self.scope.is_empty() {
             // Keep definition order within the two runs of each section.
             named.sort_by_key(|r| matches!(r.field.kind, Kind::Block(_)));
+            if self.prefix.is_empty() {
+                self.summary(at, layout, &named);
+            }
             let own = named.iter().any(|r| r.field.section.is_empty());
             for section in crate::ui::tags::outline::section_order(&layout.fields, !self.st.storage_order) {
                 let here: Vec<_> = named.iter().copied().filter(|r| r.field.section == section).collect();
@@ -1307,7 +1312,7 @@ impl Cx<'_, '_> {
                 || (self.st.has_field_focus(self.tag) && self.st.focus_blocks.contains(&r.address))
         });
         let changed = named.iter().chain(foot).filter(|r| r.edited || r.saved_edited).count();
-        let mut open = target || self.st.sections.get(&key).copied().unwrap_or(!own || name.is_empty() || changed > 0);
+        let mut open = target || self.st.sections.get(&key).copied().unwrap_or(!own || name.is_empty());
         let section = sheet::Section {
             fields: named.len(),
             changed,
