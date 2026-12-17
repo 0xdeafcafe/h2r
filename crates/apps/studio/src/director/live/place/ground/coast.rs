@@ -3,7 +3,7 @@
 //! Both temple sites have the same continuous mainland. The distant
 //! island occupies a separate four-patch square on the same height datum.
 use super::{BED, ease, mix, window};
-use crate::director::live::place::Environment;
+use crate::director::live::place::{COAST_LAUNCH, Environment};
 use agent_proto::hot::{COAST_BOUNDS, ISLAND_HALF, ISLAND_U, ISLAND_V, SEA_LEVEL, SHOAL_Z};
 use forge_shapes::noise::{fbm, value};
 
@@ -22,35 +22,45 @@ pub(super) fn surface(
     original: [f32; 5],
 ) -> [f32; 5] {
     let [west, near, east, far] = COAST_BOUNDS;
-    if v <= 3. || u <= west || u >= east {
+    if v <= 3. {
         return original;
     }
 
     // Leave the fork, kiosk and fortress doors on their existing grade.
     // The full outer edge between 64 and 192 meets the ocean bed exactly.
     let apron = 15. * (1. - ease((u - 68.) / 14.)) + 15. * ease((u - 158.) / 16.);
-    let reach = window(u, west, 64., 192., east) * ease((v - 3. - apron) / 5.);
+    // At the water, cut farther into the high backing ridge. The talus
+    // below fills the wider cut without disturbing either port or road.
+    let fan = ease((v - 46.) / 26.);
+    let reach = mix(
+        window(u, west, 64., 192., east),
+        window(u, 9., 47., 209., 247.),
+        fan,
+    ) * ease((v - 3. - apron) / 5.);
     if reach == 0. {
         return original;
     }
     let relief = f32::from(shape[4]) / 255.;
     let cut = f32::from(shape[5]) / 255.;
-    let lane = window(u, 79., 88., 105., 112.);
+    let lane = window(u, 79., COAST_LAUNCH[0], COAST_LAUNCH[1], 112.);
     let fracture = (stone * 4. + peak * 2. + crag * 3.).clamp(-5., 5.);
     // The mooring, lower aisle and temple share one continuous shelf.
     // Along the launch lane the same grade runs under all four wheels.
     let shelf = window(u, 105., 112., 192., 208.);
     let toe = mix(near + 5. + fracture, 64. + 0.45 * fracture, shelf);
     let toe = mix(toe, near, lane);
-    // Two shallow arcs run out beyond the low points of the strand.
-    // Let their ends vary with the cut, keeping the launch grade fixed.
+    // A hook of sand divides the two scallops below the temple. Follow
+    // the same contour down the beach so small bars cannot trap water.
     let bight = window(u, 107., 120. + 6. * cut, 131., 156.);
     let point_bar = window(u, 53., 66., 72. + 5. * cut, 88.);
-    let shore = 5.
-        + 8. * bight
-        + 6. * point_bar
+    let hook = window(u, 121., 132. + 4. * cut, 137., 148.);
+    let scoop = window(u, 137., 148., 151. + 4. * relief, 165.);
+    let eddy = value(583, [u / 5.5, 1. + 2. * cut, relief]);
+    let shore = 5. + 8. * bight + 6. * point_bar - 6. * hook
+        + 7. * scoop
+        + 2.5 * eddy
         + 3.5 * ((u - 119.) * 0.099 + 4. * cut).sin()
-        + 0.55 * fracture;
+        + 0.28 * fracture;
     let bottom = far - (1. - lane) * shore.clamp(1., 16.);
     // Keep a gentle grade down to the wet sand instead of flattening
     // the whole launch lane just below the waterline.
@@ -79,9 +89,21 @@ pub(super) fn surface(
     let east_spur = window(u + 0.63 * (v - 75.) + fracture, 163., 184., 201., 216.)
         * window(v, 69., 74., 78., 89.);
     let bed = (west_spur.max(east_spur) * (1. - lane)).clamp(0., 1.);
-    let ledge = ease((bed + 0.10 * ripple - 0.38) / 0.41);
-    z += bed * (1.6 + 0.55 * stone) + ledge * (2.1 + 1.8 * relief + 0.4 * crag);
-    let rock = point.max(ridge).max(0.82 * ledge);
+    let ledge = ease((bed + 0.10 * ripple - 0.25) / 0.58);
+    z += bed * (2. + 0.55 * stone) + ledge * (1.7 + 1.4 * relief + 0.4 * crag);
+
+    // An apron of loose stone runs out below each bluff. The upper
+    // break follows the fracture, the low lobes spread along the tide.
+    // Pin their tips to the underwater seam at both ends of the shoal.
+    let inset = (64. - u).max(u - 192.).max(0.);
+    let foot = inset + ease(inset / 8.) * (0.65 * fracture + 1.7 * ripple);
+    let rubble = ease(foot / 17.);
+    let bench = ease((foot + 2. * crag - 11.) / 16.);
+    z += fan * (rubble * (5. + 1.7 * stone) + bench * (7. + 3. * relief + 2. * peak));
+    let rock = point
+        .max(ridge)
+        .max(0.82 * ledge)
+        .max(fan * (0.45 * rubble + 0.55 * bench));
 
     // Wind-blown sand gathers just below the shelf in long, low drifts.
     // Fade their relief out above the tide so the strand stays connected.
@@ -94,16 +116,17 @@ pub(super) fn surface(
     let cache = window(u, 131., 135., 146., 151.) * window(v, 12., 16., 22., 25.);
     // Patches of shingle break up the high-water mark. Use the same
     // gravel channel as the talus, so the two meet at the rocky points.
-    let swash = window(z + 0.17 * ripple + 0.05 * fracture, -0.10, 0.08, 0.21, 0.6)
-        * ease(0.45 + stone + 0.55 * ripple)
-        * (1. - lane);
+    let swash = window(z + 0.09 * ripple, 0., 0.09, 0.30, 0.79)
+        * ease(0.68 + 0.55 * stone + 0.31 * ripple + 0.35 * eddy)
+        * (1. - 0.63 * lane);
     let sand = ease((v - 33. + 0.2 * fracture) / 14.)
+        * window(u, 32., 48., 208., 224.)
         * (1. - ease((z - SEA_LEVEL - 2.15 + 0.13 * fracture + 0.32 * ripple) / 1.85))
         * (1. - rock)
-        * (1. - 0.42 * swash);
+        * (1. - 0.65 * swash);
     let gravel = (-0.32 + 0.18 * stone + 0.07 * peak + 0.18 * lane)
-        .max(swash - 0.35)
-        .max(0.56 * bed - 0.24);
+        .max(1.6 * swash - 0.32)
+        .max(0.56 * bed.max(rubble * fan) - 0.24);
     let target = [z, cache.max(sand), rock, gravel.max(rock - 0.25), 1. - rock];
     std::array::from_fn(|i| mix(original[i], target[i], reach))
 }
@@ -235,12 +258,30 @@ mod tests {
                     assert!(sample[0] >= SHOAL_Z);
                 }
             }
-            // Sand extends across the approach to the water. Neither
-            // headland nor the gravel bands may interrupt this opening.
+            // Sand remains dominant across the entire approach, even
+            // where the thin band of shingle washes over the launch.
             for u in half_steps(88., 105.) {
                 for v in half_steps(62., 96.) {
-                    assert_eq!(strand(Environment::Seafront, u, v)[1], 1.);
+                    let [_, sand, rock, _, _] = strand(Environment::Seafront, u, v);
+                    assert!(sand >= 0.75 && rock == 0.);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn both_bluffs_step_down_from_the_high_ridge_to_the_shoal() {
+        let ridge = [80., 0., 1., 0.2, 0.];
+        for byte in [0, 128, 255] {
+            let sample =
+                |u, v| surface(Environment::Seafront, [byte; 8], [u, v], [0.; 3], ridge)[0];
+            for (rim, step) in [(40., 12.), (216., -12.)] {
+                assert_eq!(sample(rim, 46.), ridge[0]);
+                let upper = sample(rim, 96.);
+                let lower = sample(rim + step, 96.);
+                assert!((10. ..26.).contains(&upper));
+                assert!((1. ..7.).contains(&lower));
+                assert_eq!(sample(rim + 2. * step, 96.), SHOAL_Z);
             }
         }
     }

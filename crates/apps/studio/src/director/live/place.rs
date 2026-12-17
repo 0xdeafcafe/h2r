@@ -18,6 +18,8 @@ type Point = [f32; 3];
 // 240 of the 256 live patches. Each seafront can host a four-patch
 // offshore island. The level seabed uses one convex hull per crossing.
 pub(super) const MAX_INDEX: u32 = 4;
+/// Full level width of the mainland launch in local slot coordinates.
+pub(super) const COAST_LAUNCH: [f32; 2] = [88., 105.];
 const CANYON: f32 = 224.;
 const WIDTH: f32 = 256.;
 const BED: f32 = 4.;
@@ -113,7 +115,7 @@ pub(super) struct SideRoom {
 
 #[derive(Debug)]
 pub(super) struct Place {
-    route: Option<pathfind::incursion::environment::Route>,
+    pub(super) route: Option<pathfind::incursion::environment::Route>,
     pub patches: Vec<Patch>,
     pub instances: Vec<Instance>,
     pub gate: Vec<String>,

@@ -1,8 +1,43 @@
 //! Studio plan bfe84520e83a and material 6bdfd9ea182e, articles only.
 //! Valley landmarks, Forerunner terrain and architecture. Let the shelf
 //! fragment down to wet stone, with open sand between the two headlands.
-use super::{Ground, Kit, Layout, Stream, ledge, shore_bed, site, templates};
+use super::{Ground, Kit, Layout, Stream, TAU, bury_toe, ledge, loft, shore_bed, site, templates};
 use agent_proto::hot::{COAST_BOUNDS, SEA_LEVEL};
+
+// Break up the long sandstone joints with water-worn fragments. Successive
+// rings contract faster towards an eccentric crown. The common tilt is a
+// shear of every section so the broad sloping faces stay planar and convex.
+fn fragment(
+    rng: &mut Stream,
+    ground: &Ground,
+    at: [f32; 3],
+    span: f32,
+    rise: f32,
+    mat: &str,
+) -> Result<site::Hull, String> {
+    let (sin, cos) = (at[1].signum() * rng.range(-0.74, 0.96)).sin_cos();
+    let depth = rng.range(0.44, 0.82);
+    let lean = rng.range(-0.39, 0.39);
+    let dip = rng.range(-0.43, 0.36);
+    let points: [_; 6] =
+        std::array::from_fn(|i| ((i as f32 + rng.signed() * 0.18) * (TAU / 6.)).sin_cos());
+    let ring = |r: f32, h: f32| {
+        points.map(|(v, u)| {
+            let x = r * u + (1. - r) * lean;
+            let y = depth * (r * v + (1. - r) * 0.23);
+            [
+                span * (cos * x - sin * y),
+                span * (sin * x + cos * y),
+                rise * (h + dip * x + 0.22 * y),
+            ]
+        })
+    };
+    let mut toe = ring(1., -0.5);
+    bury_toe(ground, at, &mut toe)?;
+    let bevel = ring(rng.range(0.49, 0.64), 0.69);
+    let crown = ring(rng.range(0.13, 0.26), 0.94);
+    Ok(loft(at, [toe, ring(0.88, 0.16), bevel, crown], mat))
+}
 
 pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(), String> {
     let shape = layout
@@ -31,9 +66,9 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
         ledge(
             &mut rng,
             ground,
-            anchor(67., 63.)?,
+            anchor(66., 62.)?,
             11.,
-            6. + 4. * relief,
+            3.8 + 3. * relief,
             &grey,
         )?,
         ledge(
@@ -41,24 +76,36 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
             ground,
             anchor(196., 74.)?,
             9.,
-            4. + 3. * cut,
+            3.2 + 2. * cut,
             &grey,
         )?,
     ];
     for (u, v, span, rise, mat) in [
-        (72., 67., 9., 3.8 + cut, &warm),
+        (70., 66., 9., 2.7 + cut, &warm),
+        (187., 76., 10., 2.1 + relief, &warm),
+    ] {
+        hulls.push(shore_bed(&mut rng, ground, anchor(u, v)?, span, rise, mat)?);
+    }
+    for (u, v, span, rise, mat) in [
         (77., 71. + cut, 6.6, 1.65, &warm),
         (81., 69., 2.4, 0.72, &wet),
-        (188., 77., 10., 2.9 + relief, &warm),
         (182., 79., 6.8, 1.4, &warm),
         (178., 79. + 2. * cut, 3.7, 0.67, &wet),
     ] {
-        hulls.push(shore_bed(&mut rng, ground, anchor(u, v)?, span, rise, mat)?);
+        hulls.push(fragment(&mut rng, ground, anchor(u, v)?, span, rise, mat)?);
     }
 
     // Follow the measured waterline as it shifts between seeds. Keep
     // each toe on the mainland raster, clear of the launch and shoal.
     let far = COAST_BOUNDS[3];
+    let mut tide = |u: f32, offset: f32, span: f32, rise: f32, mat: &str| {
+        let mut v = 72.;
+        while v < far && anchor(u, v)?[2] > SEA_LEVEL {
+            v += 0.5;
+        }
+        let at = anchor(u, (v + offset).min(far - span - 0.1))?;
+        fragment(&mut rng, ground, at, span, rise, mat)
+    };
     for (u, offset, span, rise, mat) in [
         (76., -1.6, 4.4, 1.48, &warm),
         (79.5, 0.4, 2.3, 0.68, &wet),
@@ -69,17 +116,27 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
         (168. - 6. * relief, -1., 4.5, 1.4, &grey),
         (165. - 6. * relief, 0.3, 2.4, 0.55, &wet),
     ] {
-        let mut v = 72.;
-        while v < far && anchor(u, v)?[2] > SEA_LEVEL {
-            v += 0.5;
-        }
-        // shore_bed uses at most .44 depth and .19 strike per span.
-        let at = anchor(u, (v + offset).min(far - 0.64 * span))?;
-        hulls.push(shore_bed(&mut rng, ground, at, span, rise, mat)?);
+        hulls.push(tide(u, offset, span, rise, mat)?);
     }
     kit.items.push(site::Instance {
         id: format!("{}.shorefront:0", kit.prefix),
         hulls,
+    });
+    // Two remnants at the foot of the bluffs. Between them only a low
+    // scatter on the sand hook interrupts the view out from the terrace.
+    let hook = 132. + 4. * cut;
+    kit.items.push(site::Instance {
+        id: format!("{}.shorefront:1", kit.prefix),
+        hulls: vec![
+            tide(66., -3.1, 6., 2.6, &warm)?,
+            tide(70., -0.4, 3.7, 1.15, &wet)?,
+            tide(hook - 1.7, -1.6, 1.1, 0.39, &wet)?,
+            tide(hook, -1., 1.9, 0.58, &warm)?,
+            tide(hook + 0.8, 0.6, 0.68, 0.23, &wet)?,
+            tide(175., 0.9, 1.6, 0.46, &wet)?,
+            tide(185., -0.8, 3.1, 0.93, &wet)?,
+            tide(191., -2., 6.4, 1.8 + relief, &warm)?,
+        ],
     });
     Ok(())
 }
@@ -111,14 +168,16 @@ mod tests {
                 items: Vec::new(),
             };
             layout.rocks(&mut kit, &layout.ground().unwrap()).unwrap();
-            let batch = kit
+            let batches: Vec<_> = kit
                 .items
                 .iter()
-                .find(|i| i.id == "terrain.shorefront:0")
-                .unwrap();
-            assert_eq!(batch.hulls.len(), 16);
+                .filter(|i| i.id.starts_with("terrain.shorefront:"))
+                .collect();
+            assert_eq!(batches.len(), 2);
+            assert_eq!(batches[0].hulls.len(), 16);
+            assert_eq!(batches[1].hulls.len(), 8);
             let mut tidal = 0;
-            for h in &batch.hulls {
+            for h in batches.iter().flat_map(|batch| &batch.hulls) {
                 let west = h.faces[0].ring[0][0] < layout.x + 88.;
                 for &[x, y, z] in &h.faces[0].ring {
                     assert!(z < layout.ground_height(x - layout.x, y));
@@ -140,7 +199,34 @@ mod tests {
                     );
                 }
             }
-            assert!(tidal >= 4);
+            assert!(tidal >= 8);
+        }
+    }
+
+    #[test]
+    fn tidal_fragments_have_small_offset_crowns_above_wide_buried_toes() {
+        let ground = Ground {
+            at: [0., 0.],
+            size: [41, 41],
+            step: 0.5,
+            z: vec![Some(0.); 41 * 41],
+        };
+        let mut rng = Stream::new(518);
+        for _ in 0..32 {
+            let stone = fragment(&mut rng, &ground, [10., 10., 0.], 4., 1.5, "stone").unwrap();
+            let span = |i: usize| {
+                let ring = &stone.faces[i].ring;
+                // loft reverses the toe for its outward winding.
+                let a = ring[if i == 0 { 5 } else { 0 }];
+                let b = ring[if i == 0 { 2 } else { 3 }];
+                (b[0] - a[0]).hypot(b[1] - a[1])
+            };
+            assert!(span(1) < 0.4 * span(0));
+            for &[x, y, z] in stone.faces.iter().flat_map(|f| &f.ring) {
+                for &[a, b, c, d] in &stone.planes {
+                    assert!(a * x + b * y + c * z <= d + 0.002);
+                }
+            }
         }
     }
 }

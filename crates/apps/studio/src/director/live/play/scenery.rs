@@ -245,7 +245,15 @@ pub(super) fn outpost(place: &Place) -> serde_json::Value {
         })
     });
     let mut lookout = None;
-    for back in [69, 78, 61, 86, 56] {
+    // On either coast try the shoulder between launch and pier. The
+    // usual 78 and 86 unit setbacks fall inside the graded beach drive.
+    let coast = place.route.as_ref().is_some_and(|r| !r.drive.is_empty());
+    let setbacks: &[i32] = if coast {
+        &[71, 69, 61, 56]
+    } else {
+        &[69, 78, 61, 86, 56]
+    };
+    for &back in setbacks {
         for across in [23, 29, 19, 37, 43, 13] {
             let Some([a,b,z]) = site(back, across) else { continue };
             if z < 3. || ![(-2,0),(2,0),(0,2),(0,-2)].into_iter().all(|(u,v)|
@@ -268,7 +276,36 @@ pub(super) fn outpost(place: &Place) -> serde_json::Value {
     json!({"lookout":lookout, "supply":supply})
 }
 
+// These props spawn after the geometry sweeps. Reserve the full launch
+// and the continuous pier, return and stores paths, including the long
+// stretches between markers. Only the two coasts have a pier drive.
+fn coastal_route(place: &Place, x: f32, y: f32) -> bool {
+    let Some(route) = place.route.as_ref().filter(|r| !r.drive.is_empty()) else {
+        return false;
+    };
+    let [lo, hi] = super::place::COAST_LAUNCH;
+    let along = x - place.waypoints[0][0];
+    if (lo..=hi).contains(&along)
+        && (0. ..=agent_proto::hot::COAST_BOUNDS[3]).contains(&(y * place.deck[1].signum()))
+    {
+        return true;
+    }
+    [&route.drive, &route.outbound, &route.back, &route.intel]
+        .into_iter()
+        .flat_map(|path| path.windows(2))
+        .any(|pair| {
+            let [a, b, _] = pair[0];
+            let (dx, dy) = (pair[1][0] - a, pair[1][1] - b);
+            let len2 = dx * dx + dy * dy;
+            let t = (((x - a) * dx + (y - b) * dy) / len2.max(f32::EPSILON)).clamp(0., 1.);
+            (x - a - t * dx).hypot(y - b - t * dy) < 4.
+        })
+}
+
 fn seat(place: &Place, x: i32, y: i32) -> Option<[f32; 3]> {
+    if coastal_route(place, x as f32, y as f32) {
+        return None;
+    }
     let at = [x.div_euclid(32), y.div_euclid(32)];
     let patch = place.patches.iter().find(|p| p.at == at)?;
     let c = x.rem_euclid(32) as usize * 2;
@@ -371,6 +408,55 @@ mod tests {
             place.report["design"]["exit"] = json!("pass");
             place.gate.clear();
             assert!(bend_clump(&place, 128).is_empty());
+        }
+    }
+
+    #[test]
+    fn coastal_outpost_keeps_the_launch_and_stores_approach_open_on_both_banks() {
+        use super::super::place::{Design, Environment, Kind, Side, build};
+        for environment in [Environment::Island, Environment::Seafront] {
+            for side in [Side::North, Side::South] {
+                let design = Design {
+                    environment: Some(environment),
+                    kind: Kind::Shore,
+                    side,
+                    shape: Some([128; 8]),
+                    ..Default::default()
+                };
+                let mut place = build(1, &design).unwrap();
+                let origin = place.waypoints[0][0] as i32;
+                let sign = place.deck[1].signum() as i32;
+                let position = |u, v| (origin + u, sign * v);
+                // Both old tower setbacks, the middle of the long stores
+                // walk and the old second supply crate one step inland.
+                for (u, v) in [(102, 13), (94, 19), (151, 48), (153, 45)] {
+                    let (x, y) = position(u, v);
+                    assert!(seat(&place, x, y).is_none());
+                }
+                assert!(!coastal_route(
+                    &place,
+                    (origin + 102) as f32,
+                    (-13 * sign) as f32
+                ));
+                let plan = outpost(&place);
+                let [x, y, _]: [f32; 3] = serde_json::from_value(plan["lookout"].clone()).unwrap();
+                assert!(
+                    x - origin as f32 >= 109. && y * place.deck[1] > 0.,
+                    "{plan}"
+                );
+                let supplies: [[f32; 3]; 2] =
+                    serde_json::from_value(plan["supply"].clone()).unwrap();
+                for [_, y, _] in supplies {
+                    assert!((y.abs() - 48.).abs() >= 4., "{plan}");
+                }
+                // These two sites pass the generic terrain, canopy and
+                // highway tests. Their exclusion comes from the coast.
+                place.route = None;
+                for (u, v) in [(102, 13), (153, 45)] {
+                    let (x, y) = position(u, v);
+                    assert!(seat(&place, x, y).is_some(), "{design:?} at {x},{y}");
+                }
+            }
         }
     }
 
