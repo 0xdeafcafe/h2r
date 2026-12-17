@@ -7,10 +7,17 @@ license.workspace = true
 publish = false
 default-run = "h2studio"
 
+# The library owns the native tests, including the companion and Rules
+# window tests. A second harness would also build the entire non-test
+# library. Its documentation has diagrams but no Rust examples to run.
+[lib]
+doctest = false
+
 [[bin]]
 name = "h2studio"
 path = "src/main.rs"
 required-features = ["native"]
+test = false
 
 # Two builds of one crate (docs/apps/studio-web/web-editor.md). `native` is
 # `h2studio`, the whole suite. `web` is Studio in the browser
