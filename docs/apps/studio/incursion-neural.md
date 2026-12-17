@@ -283,17 +283,16 @@ The same curve guides both wheel tracks and the exposed outer bank.
 The road returns to the centre before the next passage. At nonterminal exits,
 `checks.return_drive` lists the 17 checked points from the seam back through both mouths of the passage.
 
-For Shore the sixth shape logit selects the seafront when negative and the island otherwise.
-The [coast generator](../../../crates/apps/studio/src/director/live/place/ground/coast.rs) places the pier between two rocky slopes. [Shingle and rocks](../../../crates/apps/studio/src/director/live/place/kit/landscape/shorefront.rs) follow the tide on either side of the launch. About 800 metres offshore, a switchback climbs from the [island](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs) saddle to a glazed lookout facing the launch.
+For Shore the sixth shape logit selects the seafront when negative and the island otherwise. The [coast generator](../../../crates/apps/studio/src/director/live/place/ground/coast.rs) banks sand under the pier return. A tapered [retaining wall](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment.rs) supports its outer edge. [Shingle and rocks](../../../crates/apps/studio/src/director/live/place/kit/landscape/shorefront.rs) follow the waterline as it curves inland beside the wheel tracks.
+
+About 800 metres offshore, dry sand continues over the lip of the [island](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs) landing. A switchback climbs from the grassy saddle to a lookout above the beach. The western firing bay overlooks the launch across a low sill, and glass protects the console. The east rocks leave room to walk beside the foundation.
 
 The [crossing check](../../../crates/apps/studio/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. The shelf curves around the island, where `checks.lookout_walk` verifies the climb from the dismount to both lookout positions and back.
 
 The sand detail takes its tint from the brightest tenth of the installed Zanzibar beach texture. Streaks of fine rock darken the wet strand and fade to sand at both ends of the crossing. Live lighting supplies the shadows.
 
-Ocean water stays at world elevation 0 across slots and banks, independent
-of bed depth, relief and travel history. The inland gorge river sits at −5.5.
-Scene depth keeps the bed visible in the shallows and attenuates
-light toward deep teal in the channel. Two ripple layers cross the cut.
+Ocean water stays at world elevation 0 across slots and banks. The inland gorge river sits at −5.5.
+Scene depth keeps the bed visible in the shallows and attenuates light toward deep teal in the channel. On the ocean, two ripple layers follow broad curves shared across the beach and offshore meshes.
 
 The bed has terrain collision. Water adds no swimming or vehicle physics.
 

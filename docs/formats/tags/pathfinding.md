@@ -211,6 +211,7 @@ caller compiles static collision before appending these records.
 destination. The 40 strips add 200 surfaces, 200 sectors and 680 links
 to the starter pad. Four [road joins](../../engine/sim-ai/actors-on-live-ground.md#two-way-road-joins)
 follow the strips and add eight surfaces, eight sectors and 28 links.
+
 Eight [island patrol strips](../../../crates/formats/pathfind/src/incursion/beach.rs)
 follow the road joins. They add 16 surfaces, 16 sectors and 56 links.
 Each pair shares one portal across the saddle and has no path to a road.

@@ -63,6 +63,16 @@ pub(super) fn bounds(i: u8) -> Aabb {
     }
 }
 
+// Bend the wind rows on scales longer than the 16-unit mesh spacing.
+// Evaluate in world space so the near sheet, the offshore sheet and a
+// returning section agree exactly. Contact ripples still use world XY.
+fn ocean_uv(x: f32, y: f32) -> [f32; 2] {
+    let along = x + 1.65 * (0.039 * x + 0.077 * y).sin();
+    let across = y + 0.15 * x + 1.9 * (0.082 * x - 0.033 * y).sin()
+        + 1.55 * (0.022 * x + 0.044 * y).sin();
+    [along * authored::UV_PER_UNIT, across * authored::UV_PER_UNIT]
+}
+
 // Water fog, shadows and ripple displacement are vertex inputs. A single
 // quad spanning the horizon would fog out even the water under the wheels.
 // Put identical vertices on both sides of the v=96 seam. Beyond the
@@ -98,7 +108,7 @@ fn ocean_mesh(sheet: &mut Surface) {
     for (r, y) in ys.into_iter().enumerate() {
         for (c, &x) in xs.iter().enumerate() {
             vertex.position = [x, y, SEA_LEVEL];
-            vertex.uv = [x * authored::UV_PER_UNIT, y * authored::UV_PER_UNIT];
+            vertex.uv = ocean_uv(x, y);
             let i = sheet.vertices.len() as u32;
             sheet.vertices.push(vertex);
             if r > 0 && c > 0 {
@@ -172,8 +182,8 @@ impl Inlets {
             p[param::SLOPE_XFORM..param::SLOPE_XFORM + 2].copy_from_slice(&[0.43, 0.79]);
         }
         // The ocean shares the reflection and ripple maps with the gorge.
-        // Stretch the wind streaks across a longer fetch, leaving the
-        // fine crossing layer in place for near-shore motion.
+        // The small pool ripples disappear into the distance on the drive.
+        // Cross the wind with a second swell at a different scale and speed.
         if let Some(first) = pack.surfaces.get(coast_start)
             && let Ok(index) = u16::try_from(pack.looks.len())
         {
@@ -181,6 +191,8 @@ impl Inlets {
             let p = &mut ocean.params;
             p[param::SLOPE_XFORM..param::SLOPE_XFORM + 2].copy_from_slice(&[0.24, 0.53]);
             p[param::SLOPE_SCROLL..param::SLOPE_SCROLL + 2].copy_from_slice(&[-0.012, 0.024]);
+            p[param::LAYER..param::LAYER + param::LAYER_FLOATS]
+                .copy_from_slice(&[0.71, 0.39, 0.31, 0.14, 0.027, -0.013, 0.46]);
             p[param::WATER_MURKINESS] = 0.86;
             p[param::WATER_COLOR_PURE] *= 0.74;
             p[param::WATER_COLOR_PURE + 2] *= 1.24;
@@ -541,6 +553,26 @@ mod tests {
             }
             assert_eq!(active(instances, &patches), 0);
         }
+    }
+
+    #[test]
+    fn ocean_wind_varies_across_the_drive_without_folded_or_stretched_tiles() {
+        let mut min_shear = f32::INFINITY;
+        let mut max_shear = f32::NEG_INFINITY;
+        for x in (256..=1184).step_by(16) {
+            for y in (-416..=416).step_by(16) {
+                let (x, y) = (x as f32, y as f32);
+                let [u, v] = ocean_uv(x, y);
+                let [a, b] = ocean_uv(x + 16., y);
+                let [c, d] = ocean_uv(x, y + 16.);
+                let step = 16. * authored::UV_PER_UNIT;
+                let area = ((a - u) * (d - v) - (b - v) * (c - u)) / (step * step);
+                assert!((0.7..1.3).contains(&area), "ocean UV at {x},{y}: {area}");
+                min_shear = min_shear.min((b - v) / step);
+                max_shear = max_shear.max((b - v) / step);
+            }
+        }
+        assert!(max_shear - min_shear > 0.2);
     }
 
     #[test]

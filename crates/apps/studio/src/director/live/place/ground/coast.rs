@@ -86,9 +86,13 @@ pub(super) fn surface(
         + 3.5 * ((u - 119.) * 0.099 + 4. * cut).sin()
         + 0.28 * fracture;
     let bottom = far - (1. - lane) * shore.clamp(1., 16.);
-    // Keep a gentle grade down to the wet sand instead of flattening
-    // the whole launch lane just below the waterline.
-    let t = ((v - toe) / (bottom - toe)).clamp(0., 1.);
+    // Let the tide cut farther up the shoulders of the launch, leaving
+    // the central wheel tracks and submerged seam on their original grade.
+    // The wash recedes by at most 5.6 over 9 units of smoothstep, so the
+    // beach still descends all the way to the bed (5.6 * 1.5 / 9 < 1).
+    let shoulder = ease(((u - 96.).abs() - 1.5) / 11.);
+    let wash = lane * shoulder * (4.8 + 0.8 * eddy) * window(v, 72., 86., 87., far);
+    let t = ((v + wash - toe) / (bottom - toe)).clamp(0., 1.);
     let tide = mix(ease(t), t, 0.6 * lane);
     let mut z = mix(BED, SHOAL_Z, tide);
 
@@ -136,6 +140,14 @@ pub(super) fn surface(
         * ease((z - SEA_LEVEL - 0.35) / 1.7)
         * ease(0.44 + 0.54 * stone + 0.24 * ripple);
     z += drift * (0.65 + 0.5 * cut);
+
+    // The low return turns inland at u=108. Without a bank here a
+    // standing player can enter under its seaward end and get wedged
+    // where the sand rises. Seat the whole elbow up to the first pile,
+    // then descend at 1:4. Keep the vehicle lane at its original grade.
+    let elbow = window(u, COAST_LAUNCH[1], 106., 110., 112.) * ease((v - 34.) / 12.);
+    let bank = BED - 0.5 - (v - 68.).max(0.) * 0.25;
+    z += elbow * (bank - z).max(0.);
 
     let cache = window(u, 131., 135., 146., 151.) * window(v, 12., 16., 22., 25.);
     let sand = ease((v - 33. + 0.2 * fracture) / 14.)
@@ -204,6 +216,10 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
     let sand = 1. - ease((z - SEA_LEVEL - 1.1 + 0.16 * bend) / 1.15);
     let gravel = -0.38 + 0.32 * crag + 0.19 * stone;
     let ripple = value(241, [x / 6.8, (y + x * 0.18) / 3.2, cut]);
+    // At standing height the convex landing hides most of the wet sand.
+    // Carry a dry drift over the lip and up the west side of the drive.
+    let drift = -y - 1.5 - 0.27 * x + 3. * ripple + 2. * stone;
+    let sand = sand.max(drive * ease(drift / 10.));
     let (sand, gravel) = strand_paint(z, sand, gravel, lane, [stone, ripple, crag]);
     [z, sand, rock, gravel.max(rock - 0.25), 0.65 * (1. - rock)]
 }
@@ -369,6 +385,76 @@ mod tests {
     }
 
     #[test]
+    fn return_elbow_meets_the_sand_without_a_crawl_space_beside_the_launch() {
+        use super::super::Z_UNITS;
+        // The three return plates meet over this rectangle. Their tops
+        // stand 0.03 above road grade and the slabs are 0.6 thick.
+        let underside = BED + 0.03 - 0.6;
+        for kind in [Environment::Island, Environment::Seafront] {
+            for site in sites(kind) {
+                let z = |u, v| (site.ground_height(u, site.side() * v) * Z_UNITS).round() / Z_UNITS;
+                for u in half_steps(106., 110.) {
+                    for v in half_steps(46., 68.) {
+                        let h = z(u, v);
+                        assert!(h > underside && h <= BED, "{kind:?} at {u},{v}: {h}");
+                    }
+                    // The exposed apron falls towards the sea without a
+                    // second step at the end of the fill.
+                    let mut last = z(u, 68.);
+                    for v in half_steps(68.5, 82.) {
+                        let h = z(u, v);
+                        assert!(
+                            h <= last && last - h <= 0.13,
+                            "{kind:?} at {u},{v}: {last} to {h}"
+                        );
+                        last = h;
+                    }
+                }
+                for v in half_steps(34., 72.) {
+                    assert_eq!(z(COAST_LAUNCH[1], v), z(96., v));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tide_rounds_both_launch_shoulders_without_a_lip_or_a_shorter_crossing() {
+        use super::super::Z_UNITS;
+        let [left, right] = COAST_LAUNCH;
+        for kind in [Environment::Island, Environment::Seafront] {
+            for site in sites(kind) {
+                let z = |u, v| (site.ground_height(u, site.side() * v) * Z_UNITS).round() / Z_UNITS;
+                let waterline = |u| {
+                    half_steps(72., COAST_BOUNDS[3])
+                        .find(|&v| z(u, v) <= SEA_LEVEL)
+                        .unwrap()
+                };
+                // Preserve the measured wet span on the actual half-unit lattice.
+                let center = waterline(96.);
+                assert_eq!(center, 92.5);
+                for edge in [left, right] {
+                    assert!(waterline(edge) <= center - 2.);
+                }
+                for u in half_steps(left, right) {
+                    let mut drop = z(u, 71.5) - z(u, 72.);
+                    for v in half_steps(72.5, COAST_BOUNDS[3]) {
+                        let h = z(u, v);
+                        let next = z(u, v - 0.5) - h;
+                        assert!(
+                            next >= 0. && (next - drop).abs() <= 4. / Z_UNITS,
+                            "lip at {u},{v}"
+                        );
+                        drop = next;
+                        if u > left {
+                            assert!((h - z(u - 0.5, v)).abs() <= 0.03, "cant at {u},{v}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn both_mainland_beaches_open_at_the_shoal_and_keep_the_temple_dry() {
         let [west, near, east, far] = COAST_BOUNDS;
         for kind in [Environment::Island, Environment::Seafront] {
@@ -393,7 +479,9 @@ mod tests {
                     for v in half_steps(0., far) {
                         let h = z(u, v);
                         assert!((h - last).abs() <= 0.055, "steep beach at {u},{v}");
-                        assert!((h - z(96., v)).abs() < 0.001, "cross slope at {u},{v}");
+                        if v <= 72. || (u - 96.).abs() <= 1.5 {
+                            assert!((h - z(96., v)).abs() < 0.001, "cross slope at {u},{v}");
+                        }
                         last = h;
                     }
                     assert!(z(u, far - 3.) < SEA_LEVEL);
@@ -415,6 +503,33 @@ mod tests {
                 let low = line.iter().copied().fold(f32::INFINITY, f32::min);
                 let high = line.iter().copied().fold(f32::NEG_INFINITY, f32::max);
                 assert!(high - low >= 5., "straight shoreline {low}..{high}");
+            }
+        }
+    }
+
+    #[test]
+    fn island_sand_crosses_the_visible_lip_and_fades_before_the_climb() {
+        use super::super::{SAMPLES, cell_weights};
+
+        for byte in [0, 64, 128, 192, 255] {
+            for side in [-1., 1.] {
+                let sample = |x, y| island([byte; 8], ISLAND_U + x, ISLAND_V + y);
+                let paint = |x, y| {
+                    let mut cell = [[0.; 5]; SAMPLES + 2];
+                    cell[0] = sample(x, y);
+                    cell[1] = sample(x + 0.5, y);
+                    cell[SAMPLES] = sample(x, y + side * 0.5);
+                    cell[SAMPLES + 1] = sample(x + 0.5, y + side * 0.5);
+                    cell_weights(&cell, 0)
+                };
+                // Looking back towards the mainland from the dismount,
+                // dry sand must be visible before the grade rolls away.
+                assert!(paint(0., -11.)[3] > 170);
+                let west = paint(-4., -7.)[3];
+                let east = paint(4., -7.)[3];
+                assert!(west > 128 && east < 128, "{byte}: {west}, {east}");
+                assert!(paint(4., -2.)[0] > 200);
+                assert_eq!(paint(0., -31.5), [0, 0, 0, 255]);
             }
         }
     }

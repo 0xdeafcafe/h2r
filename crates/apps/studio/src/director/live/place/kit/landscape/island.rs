@@ -78,12 +78,14 @@ fn lookout(at: [f32; 3], side: f32, reach: f32) -> Vec<site::Hull> {
             [4.45, 11.55],
             [[12., 11.3], [17.6, 11.3], [16., 14.1], [10., 14.1]],
         ),
+        // The middle pier separates the glazed console from the open
+        // firing bay. Bury the edge of the pane inside the raked pier.
         cut(
             at,
             side,
             "starter/forerunner_glass",
             [4.62, 4.7],
-            [[tip + 1., 11.4], [12., 11.4], [10., 14.], [tip + 2., 14.]],
+            [[8.1, 11.4], [12., 11.4], [10., 14.], [6.75, 14.]],
         ),
         cut(
             at,
@@ -132,21 +134,33 @@ fn lookout(at: [f32; 3], side: f32, reach: f32) -> Vec<site::Hull> {
             [[7.6, 11.4], [8.6, 11.4], [7.2, 14.], [6.3, 14.]],
         ));
     }
-    // Recessed guide lights on the landing side, split at the knee.
-    for [left, right] in [[tip + 1., 6.9], [9., 15.6]] {
-        parts.push(cut(
-            at,
-            side,
-            LIGHT,
-            [4.04, 4.14],
-            [
-                [left, 11.03],
-                [right, 11.03],
-                [right - 0.18, 11.24],
-                [left + 0.18, 11.24],
-            ],
-        ));
-    }
+    // A solid sill catches a forward step before the drop. Keep its top
+    // below the downward shot to the dry lip of the landing.
+    parts.push(cut(
+        at,
+        side,
+        EDGE,
+        [4.49, 4.58],
+        [
+            [tip + 1.1, 11.36],
+            [8., 11.36],
+            [7.85, 11.61],
+            [tip + 1.25, 11.61],
+        ],
+    ));
+    // One recessed guide light below both bays leaves a hull for the sill.
+    parts.push(cut(
+        at,
+        side,
+        LIGHT,
+        [4.04, 4.14],
+        [
+            [tip + 1., 11.03],
+            [15.6, 11.03],
+            [15.42, 11.24],
+            [tip + 1.18, 11.24],
+        ],
+    ));
     // The operator stands between the raked windows, looking back along
     // the crossing. Recess the illuminated sight into the sloped binnacle.
     parts.push(cut(
@@ -326,8 +340,10 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
         (-22., -3., 3.4, 1.1, &wet),
         (-19., -8., 2.5, 1.2, &warm),
         (-17., -9., 1.6, 0.6, &wet),
-        (18., 11., 5.4, 3.3, &warm),
-        (21., 8., 4., 1.6, &warm),
+        // Leave a footpath beside the battered lookout wall (u = 18).
+        // A ledge can lean inward by another 0.87 * 0.16 of its span.
+        (23.5, 11., 3.6, 3.3, &warm),
+        (22.5, 7.5, 3.1, 1.6, &warm),
         (20., -8. - 4. * cut, 4.1, 2.7, &warm),
         (18., -12. - 4. * cut, 3., 1.7, &warm),
         (17., -14. - 4. * cut, 2.5, 0.8, &wet),
@@ -366,7 +382,12 @@ mod tests {
 
     #[test]
     fn both_island_landings_clear_the_reef_and_lookout() {
-        for (side, byte) in [(Side::North, 255), (Side::South, 0)] {
+        for (side, byte) in [
+            (Side::North, 255),
+            (Side::South, 0),
+            (Side::North, 128),
+            (Side::South, 128),
+        ] {
             let layout = Layout::destination(
                 4,
                 Design {
@@ -387,6 +408,8 @@ mod tests {
             assert!(kit.items.iter().all(|i| i.hulls.len() <= site::MAX_HULLS));
             let cx = layout.x + ISLAND_U;
             let point = |u: f32, v: f32| [cx + u, layout.side() * (ISLAND_V + v), 2.5];
+            let bank = Environment::Island.offset() * layout.side() as i32;
+            let posts = pathfind::incursion::beach_posts(layout.index as u8, bank).unwrap();
             for h in kit.items.iter().flat_map(|i| &i.hulls) {
                 for &[x, y, z] in h.faces.iter().flat_map(|f| &f.ring) {
                     assert!(
@@ -407,6 +430,40 @@ mod tests {
                         &h.planes, from, to, 0., 2.5, radius
                     ));
                 }
+                // Both sentries and their alternate posts can watch the
+                // driver round the dismount cover on either bank.
+                for post in posts {
+                    assert!(!pathfind::incursion::obscures_posts(
+                        &h.planes,
+                        [post, point(0., -11.)]
+                    ));
+                }
+            }
+            // Project the whole reef, including buried toes. A crest
+            // clear of the concrete can still bury the foot of the wall.
+            let reef = &kit.items[0].hulls;
+            let building = &kit.items[1..];
+            for rock in reef {
+                let separated = (0..2).any(|axis| {
+                    let extent = |h: &site::Hull| {
+                        h.faces
+                            .iter()
+                            .flat_map(|f| &f.ring)
+                            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| {
+                                (lo.min(p[axis]), hi.max(p[axis]))
+                            })
+                    };
+                    let (lo, hi) = extent(rock);
+                    building.iter().flat_map(|i| &i.hulls).all(|part| {
+                        let (a, b) = extent(part);
+                        hi + 1.1 <= a || b + 1.1 <= lo
+                    })
+                });
+                assert!(
+                    separated,
+                    "no walking clearance at {:?}",
+                    rock.faces[0].ring
+                );
             }
             check_gallery(&layout, &kit);
         }
@@ -435,10 +492,38 @@ mod tests {
                 .iter()
                 .all(|face| face.material == "starter/forerunner_glass")
         );
+        // A straight walk from the cache reaches a supported firing
+        // position. The sill blocks the next step before the drop.
+        let bay = aisle[12];
+        let cx = layout.x + ISLAND_U;
+        let front = |v| [cx + 6., layout.side() * (ISLAND_V + v + 0.19 * 6.), bay[2]];
+        let post = front(5.17);
+        assert!(hulls().all(|h| !blocks_walk(&h.planes, bay, post)));
+        assert!(hulls().any(|h| blocks_walk(&h.planes, post, front(4.1))));
+        for dx in [-0.55, 0.55] {
+            for dy in [-0.55, 0.55] {
+                let foot = [post[0] + dx, post[1] + dy, post[2]];
+                assert!(hulls().any(|h| intersects(&h.planes, foot, foot, -0.02, 0.02, 0.)));
+            }
+        }
+        let sight = [post[0], post[1], post[2] + pathfind::incursion::EYE_HEIGHT];
+        let landing = [-11.5, -15., -24., -ISLAND_HALF].map(|v| {
+            let y = layout.side() * (ISLAND_V + v);
+            [
+                cx,
+                y,
+                layout.ground_height(ISLAND_U, y) + pathfind::incursion::EYE_HEIGHT,
+            ]
+        });
+        for target in landing.into_iter().chain([beach]) {
+            assert!(
+                hulls().all(|h| !intersects(&h.planes, sight, target, 0., 0., 0.)),
+                "obstructed firing bay {sight:?} -> {target:?}"
+            );
+        }
         // The rear parapet shields a standing player from the return
         // ramp. A sidestep onto the entrance aisle must clear the line
         // of fire, without walking through a pier or shooting through glass.
-        let bay = aisle[12];
         let under_lamp = [bay[0], bay[1], bay[2] + 0.1];
         let ceiling = [bay[0], bay[1], 13.98];
         let above: Vec<_> = hulls()

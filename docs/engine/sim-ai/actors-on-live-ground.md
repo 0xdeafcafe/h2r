@@ -152,7 +152,9 @@ zones against the full sector table and verifies them after packing.
 
 The eight island zones follow those flights. Each spans two connected
 sectors on the dry saddle and supplies four firing positions. The beach
-hold orders follow all 160 mainland orders. The host checks both sectors
+hold orders follow all 160 mainland orders.
+
+The host checks both sectors
 against the published island before issuing a local hold order. The
 reserved squad bank uses slots 0 and 1 for drops and 2 and 3 for sentries.
 
@@ -226,6 +228,7 @@ supporting surface directly from a type-6 patch contact. The active BSP,
 collision publication, patch generation, face, contact point and normal
 must agree with the floor binding. The post update writes the surface
 at `+0x354` and resets the other ground words as for a level face.
+
 The game's `0xdfdb0` can keep that surface in mode 1 and resolve the
 sector through `0x1fa3a0`. Mode 2 clears both words. A hull or an
 unmatched patch still leaves the lookup to the regular ground cast.

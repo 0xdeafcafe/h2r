@@ -8,6 +8,49 @@ use crate::director::live::place::Environment;
 mod architecture;
 mod interior;
 
+// The return stands less than one unit from the launch. Face the steep
+// bank with a single battered wall, flared under the three slab bearings.
+// The cap slopes into the slab underside. Its ends run into the sand
+// more steeply than the fill, so the seaward end disappears below grade.
+fn return_abutment(kit: &mut Kit, side: f32) {
+    let mut wall = Section::default();
+    super::blade(
+        &mut wall,
+        MASS,
+        [-0.435, 0.05],
+        [0.09, 0.],
+        side,
+        &[
+            [34., -4.25],
+            [76.5, -4.25],
+            [76.5, -4.05],
+            // Start the fall under the slab. At v=68 the inner edge
+            // still bears on its underside and just clears the sand below.
+            [67.8, -0.46],
+            [46., -0.46],
+            [34., -1.38],
+        ],
+    );
+    for v in [48., 57., 66.] {
+        super::blade(
+            &mut wall,
+            PANEL,
+            [-0.58, 0.03],
+            [0.07, 0.],
+            side,
+            &[
+                [v - 0.95, -3.6],
+                [v + 0.95, -3.6],
+                [v + 0.6, -0.8],
+                [v + 0.37, -0.49],
+                [v - 0.37, -0.49],
+                [v - 0.6, -0.8],
+            ],
+        );
+    }
+    wall.on_grade(kit, "return_abutment", [106., 0., 0.], [0., 0.8]);
+}
+
 impl Layout {
     pub(in super::super) fn station(&self, kit: &mut Kit, env: Environment) -> Result<(), String> {
         let s = self.side();
@@ -148,6 +191,7 @@ impl Layout {
                         slab(at(111., 48.), [10., 4.], 0.03, 0.6),
                     ],
                 )?;
+                return_abutment(&mut local, s);
                 for (i, a) in [110., 126., 142.].into_iter().enumerate() {
                     local.transverse(
                         &format!("pile{i}"),
@@ -224,5 +268,78 @@ impl Layout {
         }
         kit.items.extend(local.items);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::director::live::place::{BED, COAST_LAUNCH, Design, Kind, Side};
+    use crate::director::site::Hull;
+
+    #[test]
+    fn mirrored_return_abutment_bears_the_outer_corner_and_buries_both_ends() {
+        let contains = |h: &Hull, [x, y, z]: [f32; 3]| {
+            h.planes
+                .iter()
+                .all(|&[a, b, c, d]| a * x + b * y + c * z <= d + 0.002)
+        };
+        for env in [Environment::Island, Environment::Seafront] {
+            for side in [Side::North, Side::South] {
+                let layout = Layout::destination(
+                    2,
+                    Design {
+                        kind: Kind::Shore,
+                        environment: Some(env),
+                        side,
+                        shape: Some([128; 8]),
+                        ..Design::default()
+                    },
+                );
+                let mut kit = Kit {
+                    prefix: "coast".into(),
+                    origin: [layout.x, 0., BED],
+                    items: vec![],
+                };
+                layout.station(&mut kit, env).unwrap();
+                let wall = &kit
+                    .items
+                    .iter()
+                    .find(|i| i.id == "coast.return_abutment:0")
+                    .unwrap()
+                    .hulls;
+                let slabs: Vec<_> = kit
+                    .items
+                    .iter()
+                    .filter(|i| i.id.starts_with("coast.return:"))
+                    .flat_map(|i| &i.hulls)
+                    .collect();
+                assert_eq!(wall.len(), 4);
+                for hull in wall {
+                    assert_eq!(hull.planes.len(), hull.faces.len());
+                    for &p in hull.faces.iter().flat_map(|f| &f.ring) {
+                        let [x, y, z] = p;
+                        let u = x - layout.x;
+                        let v = y * layout.side();
+                        assert!(contains(hull, p));
+                        assert!(u > COAST_LAUNCH[1] && z < BED - 0.4);
+                        if !(46. ..=68.).contains(&v) || z < 0.5 {
+                            assert!(z < layout.ground_height(u, y) - 0.1);
+                        }
+                    }
+                }
+                let y = layout.side() * 63.;
+                assert!(layout.ground_height(105.6, y) < 3.);
+                assert!(contains(&wall[0], [layout.x + 105.6, y, 3.]));
+                // Include the two end corners, where an overhang would
+                // be visible from either direction on the beach.
+                for i in 0..=44 {
+                    let y = layout.side() * (46. + 0.5 * i as f32);
+                    let p = [layout.x + 106.02, y, BED - 0.54];
+                    assert!(contains(&wall[0], p));
+                    assert!(slabs.iter().any(|h| contains(h, p)));
+                }
+            }
+        }
     }
 }

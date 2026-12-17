@@ -641,6 +641,7 @@ measured `crew` and `defender` posts.
 A clear island switchback adds
 `walk.lookout_cache`, the measured floor point in the rear bay. The host
 checks headroom and support on the walk from the dismount to the bay.
+
 When both island patrol sectors have continuous flat ground and clearance,
 `walk.beach` reports their two `surfaces`, two `sectors` and four `posts`.
 The rifle can appear without the patrol. A beach has no AI path to shore.
@@ -664,8 +665,8 @@ and counts of nodes, leaves and triangles.
 On generated coasts the renderer closes exposed dry edges down past sea
 level with rock faces. High western and eastern ends taper down from the
 rim. A neighboring section replaces those faces while resident.
-The extra faces affect draw bounds and rendered triangle counts.
-The collision BSP keeps the original grid.
+The extra faces affect draw bounds and rendered triangle counts while
+the collision BSP keeps the original grid.
 
 The reply includes `epoch`, `mesh_rev`, `state_rev`, `instance_rev` and
 the open navigation `joins`. Check `frame` for the terrain revision drawn
