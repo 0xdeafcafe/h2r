@@ -63,7 +63,7 @@ jobs:
         env:
           H2_GAPS: panic
         run: >-
-          cargo nextest archive --locked --profile xtask -p studio -p studio-proto
+          cargo nextest archive --locked --timings --profile xtask -p studio -p studio-proto
           --archive-file "$RUNNER_TEMP/nextest/studio.tar.zst"
       # Use the same nextest binary to read the archive, including on reruns.
       - id: upload
@@ -77,6 +77,18 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+      - name: Save Cargo test build timings
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: studio-build-timings
+          path: target/cargo-timings/cargo-timing.html
+          overwrite: true
+          retention-days: 7
+      # The launcher has no test harness. Check its calls into the library
+      # without generating a second copy of the native editor's machine code.
+      - name: Check the native Studio launcher
+        if: ${{ !cancelled() }}
+        run: cargo check --locked -p studio --bin h2studio
       - name: Check Studio with web features
         if: ${{ !cancelled() }}
         run: cargo check --locked -p studio --no-default-features --features web
@@ -84,7 +96,7 @@ jobs:
   studio:
     name: Studio (${{ matrix.group }})
     needs: build
-    # A web feature error still leaves the native tests runnable.
+    # A launcher or web feature error still leaves the native tests runnable.
     if: ${{ !cancelled() && needs.build.outputs.archive != '' }}
     runs-on: macos-latest
     timeout-minutes: 90

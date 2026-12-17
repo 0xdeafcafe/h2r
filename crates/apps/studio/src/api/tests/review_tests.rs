@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::app::package_doc;
 use crate::app::review::{FILE, ReviewAction, State};
-use crate::app::{Pick, ToolKind};
+use crate::app::{Doc, Pick, ToolKind};
 
 /// The first of our screens and its first state.
 fn first_screen() -> (String, String) {
@@ -545,6 +545,97 @@ fn the_list_is_saved_with_the_workspace_and_read_by_the_next_session() {
     assert_ne!(floor_pixel(&mut api, &mut app), pixel);
     call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "bitmaps"}));
     assert_eq!(floor_pixel(&mut api, &mut app), pixel);
+}
+
+/// The invented textured map on disk, its folder the source (as the disc is
+/// in the owner's Studio) and no map open: a Studio that has just started,
+/// on a data root an earlier session left its review list in.
+fn unopened(t: &Temp) -> (Api, App) {
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    std::fs::write(t.path("textured.map"), fixture::fixture_with_textured_bsp()).unwrap();
+    app.dispatch(Action::OpenSource(t.path("")));
+    assert!(!app.session.is_open());
+    image_gen_tests::fake(&mut app, t);
+    (Api::new(), app)
+}
+
+/// The pixels of image `image` of the floor.
+fn image_pixel(api: &mut Api, app: &mut App, image: u32) -> String {
+    call(
+        api,
+        app,
+        m::BITMAP_PIXELS,
+        json!({"bitmap": "floor", "image": image, "rect": {"x": 0, "y": 0, "w": 4, "h": 4}}),
+    )["rgba"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// A Studio that has just started has no map open. A picture for a bitmap
+/// slot is opened, regenerated and accepted in the map it was queued in:
+/// each opens that map, and the image the earlier session added for the
+/// picture, which the map on disk never had, is added back empty. An item
+/// from a list older than its map tries the main menu.
+#[test]
+fn a_kept_picture_opens_its_map_and_adds_its_slot_back() {
+    let t = Temp::new("review-map");
+    let (map, first, second, opened, older) = {
+        let (mut api, mut app) = textured(&t);
+        let (_, opened) = queued(&mut api, &mut app, json!({"image": "new", "like": 0}));
+        let (_, older) = queued(&mut api, &mut app, json!({"image": "new", "like": 0}));
+        let got = call(&mut api, &mut app, m::REVIEW_GET, json!({"id": opened}));
+        assert_eq!(got["map"], app.loaded_map().unwrap());
+        let first = got["target"]["image"].as_u64().unwrap() as u32;
+        let second =
+            call(&mut api, &mut app, m::REVIEW_GET, json!({"id": older}))["target"]["image"].as_u64().unwrap() as u32;
+        assert_eq!((first, second), (1, 2), "two images after the floor's own");
+        (app.loaded_map().unwrap().to_owned(), first, second, opened, older)
+    };
+    // The next session, nothing open: opening the item opens the map, and
+    // its slot is back, empty, and no other.
+    let (mut api, mut app) = unopened(&t);
+    assert!(app.loaded_map().is_none());
+    assert_eq!(call(&mut api, &mut app, m::REVIEW_GET, json!({"id": opened}))["image_state"], "kept");
+    app.dispatch(Action::Review(ReviewAction::Open(opened)));
+    assert_eq!(app.loaded_map(), Some(map.as_str()), "the picture's map opened");
+    let floor = app.resolve_bitmap("floor").unwrap();
+    assert_eq!(app.textures.open[&floor].images.len(), first as usize + 1, "its slot, and no other");
+    assert_eq!(app.tool, ToolKind::Textures);
+    assert_eq!(app.textures.image, first as usize);
+    assert!(image_pixel(&mut api, &mut app, first).chars().all(|c| c == '0'), "empty until accepted");
+    drop(app);
+    // Regenerating in a session with nothing open: the second picture's
+    // slot is added for its new job.
+    let (_, mut app2) = unopened(&t);
+    app2.dispatch(Action::Review(ReviewAction::Regenerate { id: older, prompt: "a green badge".into() }));
+    assert_eq!(app2.loaded_map(), Some(map.as_str()));
+    assert_eq!(app2.textures.open[&floor].images.len(), second as usize + 1);
+    drop(app2);
+    // Accepting with nothing open: the kept picture goes into the slot
+    // that comes back for it.
+    let (mut api, mut app) = unopened(&t);
+    assert!(app.loaded_map().is_none());
+    call(&mut api, &mut app, m::REVIEW_RESOLVE, json!({"id": opened, "verdict": "accepted"}));
+    assert_eq!(app.loaded_map(), Some(map.as_str()));
+    assert!(!image_pixel(&mut api, &mut app, first).chars().all(|c| c == '0'), "the picture is in its slot");
+    // An item from a list that does not say which map: the main menu is
+    // tried, and this source has none of it, so the reason is named and
+    // nothing else is opened.
+    let file = app.data_root().join("workspace").join(FILE);
+    drop(app);
+    let mut list: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    for item in list["items"].as_array_mut().unwrap() {
+        if item["id"].as_u64() == Some(older) {
+            item.as_object_mut().unwrap().remove("map");
+        }
+    }
+    std::fs::write(&file, serde_json::to_vec(&list).unwrap()).unwrap();
+    let (mut api, mut app) = unopened(&t);
+    let refused = api.call(&mut app, m::REVIEW_GET, json!({"id": older, "open": true})).unwrap_err();
+    assert!(refused.message.contains("mainmenu"), "{}", refused.message);
+    assert!(app.loaded_map().is_none(), "nothing else was opened");
 }
 
 #[test]

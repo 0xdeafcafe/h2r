@@ -37,7 +37,7 @@ pub struct ReviewApi;
 /// The longest `review.wait` parks for: a longer wait calls again.
 pub const MAX_WAIT_MS: u64 = 600_000;
 
-const ITEM_SHAPE: &str = r#"{"id":"integer","kind":"image|screen|tag|reference|plan_read|concept_set|look_proposal|device_key","title":"string","note":"string","target":"{bitmap,image} | {screen,state} | {retail,sample?} | {tag} | {card} | {map,draft,digest} | {concept_set} | {look_proposal} | {device_key,path,fingerprint} | null","state":"pending|accepted|changes_asked|discarded","comment":"string|null","image_job":"integer|null","candidate":"path|null","prompt":"string|null","created_unix":"integer","seq":"integer","image_state?":"running|done|failed|kept|gone","image_why?":"string","opened?":"boolean"}"#;
+const ITEM_SHAPE: &str = r#"{"id":"integer","kind":"image|screen|tag|reference|plan_read|concept_set|look_proposal|device_key","title":"string","note":"string","target":"{bitmap,image} | {screen,state} | {retail,sample?} | {tag} | {card} | {map,draft,digest} | {concept_set} | {look_proposal} | {device_key,path,fingerprint} | null","state":"pending|accepted|changes_asked|discarded","comment":"string|null","image_job":"integer|null","candidate":"path|null","prompt":"string|null","created_unix":"integer","seq":"integer","map":"string|null","image_state?":"running|done|failed|kept|gone","image_why?":"string","opened?":"boolean"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
