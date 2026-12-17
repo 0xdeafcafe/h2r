@@ -858,7 +858,7 @@ pub fn rich_rows<K: Clone>(ui: &Ui, rows: &[MenuRow<K>], fill: bool) -> Option<K
         width = width.max(ui.content_region_avail()[0]);
     }
     let spacing = ui.clone_style().item_spacing()[0];
-    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([spacing, 1.0]));
+    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([spacing, 0.0]));
     let mut picked = None;
     let mut close = false;
     for row in rows {
@@ -1277,7 +1277,7 @@ pub fn check_glyphs(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String
     out
 }
 
-const DIALOG_MARGIN: f32 = 16.0;
+const DIALOG_MARGIN: f32 = theme::GROUP_GAP;
 
 /// Width available to a content-sized form before its first layout.
 /// Keep a practical minimum for inputs. Narrower screens can scroll.

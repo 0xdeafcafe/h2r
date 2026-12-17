@@ -15,9 +15,9 @@ use std::cell::RefCell;
 use dear_imgui_rs::{Key, PopupToken, Ui, sys};
 
 /// The gap between a popup and the item it opens from.
-pub const POPUP_GAP: f32 = 2.0;
+pub const POPUP_GAP: f32 = crate::theme::TIGHT;
 /// The margin a popup keeps from the viewport's work area edges.
-const EDGE: f32 = 4.0;
+const EDGE: f32 = crate::theme::TIGHT;
 
 /// A screen rectangle.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -308,8 +308,8 @@ mod tests {
     #[test]
     fn popup_anchor_opens_below_left_aligned() {
         let button = Rect { min: [100.0, 50.0], max: [180.0, 74.0] };
-        let at = place(button, [200.0, 120.0], SCREEN, 2.0);
-        assert_eq!(at, Placement { pos: [100.0, 76.0], pivot: [0.0, 0.0], max_h: 724.0 });
+        let at = place(button, [200.0, 120.0], SCREEN, POPUP_GAP);
+        assert_eq!(at, Placement { pos: [100.0, 78.0], pivot: [0.0, 0.0], max_h: 722.0 });
     }
 
     #[test]

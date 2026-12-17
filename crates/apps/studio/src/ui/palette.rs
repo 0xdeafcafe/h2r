@@ -718,8 +718,10 @@ impl PaletteUi {
     /// text changed (or on opening).
     fn search_field(&mut self, ui: &Ui, app: &mut App, api: &mut Api, width: f32, opening: bool) {
         let [x, y] = ui.cursor_screen_pos();
+        let inset = theme::GAP + ui.calc_text_size(icon::SEARCH)[0] + theme::TIGHT;
+        let pad_y = (31.0 - ui.text_line_height()) * 0.5;
         let changed = {
-            let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::FramePadding([30.0, 9.0]));
+            let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::FramePadding([inset, pad_y]));
             if self.focus.pending() {
                 ui.set_keyboard_focus_here();
             }
@@ -751,10 +753,10 @@ impl PaletteUi {
                 _ => StyleColor::FrameBg,
             };
             for colour in [ui.style_color(StyleColor::PopupBg), ui.style_color(face)] {
-                draw.add_rect([x + 2.0, y + 2.0], [x + 28.0, y + h - 2.0], colour).filled(true).build();
+                draw.add_rect([x + 2.0, y + 2.0], [x + inset - 2.0, y + h - 2.0], colour).filled(true).build();
             }
         }
-        draw.add_text([x + 10.0, y + (h - ui.text_line_height()) * 0.5], theme::DIM, icon::SEARCH);
+        draw.add_text([x + theme::GAP, y + (h - ui.text_line_height()) * 0.5], theme::DIM, icon::SEARCH);
         let stale = std::mem::take(&mut self.stale);
         if opening || changed || stale {
             self.error = None;
@@ -1456,14 +1458,15 @@ fn marked(ui: &Ui, draw: &DrawListMut<'_>, x: f32, y: f32, text: &str, words: &[
 /// right edge at `right`; the x it starts at.
 #[allow(clippy::too_many_arguments)]
 fn chip_at(ui: &Ui, draw: &DrawListMut<'_>, right: f32, y: f32, h: f32, text: &str, fill: [f32; 4], ink: [f32; 4]) -> f32 {
-    let w = ui.calc_text_size(text)[0] + 12.0;
+    let w = ui.calc_text_size(text)[0] + 2.0 * theme::BADGE_PAD;
     let x = right - w;
-    let top = y + (h - ui.text_line_height() - 4.0) * 0.5;
-    draw.add_rect([x, top], [x + w, top + ui.text_line_height() + 4.0], fill)
-        .rounding(theme::pill_r(theme::CONTROL_R, ui.text_line_height() + 4.0))
+    let chip_h = ui.text_line_height() + 2.0 * theme::TIGHT;
+    let top = y + (h - chip_h) * 0.5;
+    draw.add_rect([x, top], [x + w, top + chip_h], fill)
+        .rounding(theme::pill_r(theme::CONTROL_R, chip_h))
         .filled(true)
         .build();
-    draw.add_text([x + 6.0, top + 2.0], ink, text);
+    draw.add_text([x + theme::BADGE_PAD, top + theme::TIGHT], ink, text);
     x
 }
 

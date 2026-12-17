@@ -113,7 +113,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
     let mut flips = Vec::new();
     {
         let spacing = ui.clone_style().item_spacing()[0];
-        let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([spacing, 1.0]));
+        let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([spacing, 0.0]));
         for row in placing.iter().chain(&snapping).chain(&display) {
             match row {
                 MenuRow::Group(label) => theme::menu_group(ui, label, width),

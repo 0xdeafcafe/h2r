@@ -127,7 +127,7 @@ pub const PAGE_MARGIN: f32 = 24.0;
 pub const WINDOW_PADDING: [f32; 2] = [EDGE, GAP];
 pub const PANE_HEAD_H: f32 = 56.0;
 /// Padding inside menus, combo lists and tooltips.
-pub const POPUP_PADDING: [f32; 2] = [10.0, 8.0];
+pub const POPUP_PADDING: [f32; 2] = WINDOW_PADDING;
 
 /// The 16-bit codepoints outside [`TERMINAL_SYMBOLS`], as inclusive ranges.
 pub fn terminal_symbol_excludes() -> Vec<(u32, u32)> {
@@ -4962,7 +4962,7 @@ pub fn key_hint(ui: &Ui, key: &str, what: &str) {
 pub(crate) const MENU_ROW_H: f32 = 44.0;
 pub(crate) const MENU_ROW_H_BARE: f32 = 30.0;
 /// The inset of a rich row's icon and of its right edge.
-pub(crate) const MENU_PAD_X: f32 = 10.0;
+pub(crate) const MENU_PAD_X: f32 = GAP;
 /// The icon column: the glyph at [`MENU_ICON_SIZE`] and the gap after it.
 pub(crate) const MENU_ICON_COL: f32 = 28.0;
 pub(crate) const MENU_ICON_SIZE: f32 = 16.0;
@@ -5036,6 +5036,7 @@ pub(crate) fn menu_row_trail(ui: &Ui, shortcut: &str, checked: bool, switch: boo
 /// the title or explainer was cut to fit.
 pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) -> (bool, bool) {
     let h = if row.explain.is_empty() { MENU_ROW_H_BARE } else { MENU_ROW_H };
+    let _flush = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([GAP, 0.0]));
     let (clicked, hovered, held) = row_press_box(ui, label, [width, h]);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
@@ -5067,7 +5068,7 @@ pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) 
     let title_y = if row.explain.is_empty() {
         text_top(ui, y, h)
     } else {
-        y + ((h - line - 2.0 - cap) * 0.5).round()
+        y + ((h - line - TIGHT - cap) * 0.5).round()
     };
     let title = fit(ui, row.title, (room - trail).max(0.0));
     dl.add_text([left, title_y], ink(if row.danger { ERROR } else { TEXT }), &title);
@@ -5078,7 +5079,7 @@ pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) 
         // A row that is off says why in place of its explainer: the fade
         // stays on the command, the reason keeps readable ink.
         let why = if style_alpha() < 1.0 { FAINT } else { ink(DIM) };
-        caption_text(ui, &dl, [left, title_y + line + 2.0], why, &explain);
+        caption_text(ui, &dl, [left, title_y + line + TIGHT], why, &explain);
     }
     let mut right = x + width - MENU_PAD_X;
     if row.checked {
@@ -5122,7 +5123,7 @@ pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) 
 /// room above it unless it opens the menu.
 pub(crate) fn menu_group(ui: &Ui, label: &str, width: f32) {
     let first = ui.cursor_pos()[1] <= ui.clone_style().window_padding()[1] + 1.0;
-    let above = if first { 2.0 } else { 8.0 };
+    let above = if first { TIGHT } else { GAP };
     let cap = caption_line(ui);
     let [x, y] = ui.cursor_screen_pos();
     ui.dummy([width, above + cap + 4.0]);
@@ -5141,7 +5142,7 @@ pub(crate) fn menu_rule(ui: &Ui, width: f32) {
 /// its thumbnail's height and the room between cards.
 pub(crate) const MAP_CARD_W: f32 = 168.0;
 pub(crate) const MAP_CARD_THUMB_H: f32 = 84.0;
-pub(crate) const MAP_CARD_GAP: f32 = 8.0;
+pub(crate) const MAP_CARD_GAP: f32 = EDGE;
 
 /// A preview's skeleton over `a`..`b`: the input well with the kind's
 /// `glyph` in its middle, faint while `pending` (the picture is on its
@@ -5204,7 +5205,7 @@ pub(crate) fn level_tint(campaign: bool, multiplayer: bool) -> [f32; 4] {
 
 /// A level card's height.
 pub(crate) fn map_card_h(ui: &Ui) -> f32 {
-    MAP_CARD_THUMB_H + 6.0 + ui.text_line_height() + 1.0 + caption_line(ui) + 8.0
+    MAP_CARD_THUMB_H + 2.0 * GAP + ui.text_line_height() + TIGHT + caption_line(ui)
 }
 
 /// What a level card shows: its picture (a texture and the UVs that crop
@@ -5251,11 +5252,11 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     }
     let border = if card.current { ACCENT } else if hovered { CONTROL_BORDER_HOVER } else { CONTROL_BORDER };
     dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(container_r(CONTROL_R)).build();
-    let left = x + 8.0;
-    let room = w - 16.0;
-    let top = y + MAP_CARD_THUMB_H + 6.0;
+    let left = x + EDGE;
+    let room = w - 2.0 * EDGE;
+    let top = y + MAP_CARD_THUMB_H + GAP;
     dl.add_text([left, top], ink(TEXT), fit(ui, card.title, room));
-    caption_text(ui, &dl, [left, top + ui.text_line_height() + 1.0], ink(DIM), &fit_caption(ui, card.line, room));
+    caption_text(ui, &dl, [left, top + ui.text_line_height() + TIGHT], ink(DIM), &fit_caption(ui, card.line, room));
     card_nav_ring(ui);
     clicked
 }
@@ -5271,7 +5272,7 @@ pub(crate) const RIBBON_INKS: [[f32; 4]; 4] = [
     ACCENT, rgb(130, 208, 199), rgb(195, 173, 235), rgb(228, 191, 153),
 ];
 pub(crate) const MENU_TILE_H: f32 = 76.0;
-pub(crate) const MENU_TILE_GAP: f32 = 6.0;
+pub(crate) const MENU_TILE_GAP: f32 = GAP;
 
 /// An icon tile at the cursor: a large glyph in its ink over the title,
 /// the selected fill and an accent border when `current`. `label` is its

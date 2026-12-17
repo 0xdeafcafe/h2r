@@ -243,7 +243,7 @@ pub fn actor_row(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FaceUi, sou
                 "No matching actors"
             });
         } else {
-            let pitch = theme::MENU_ROW_H + ui.clone_style().item_spacing()[1];
+            let pitch = theme::MENU_ROW_H;
             theme::bounded_list(ui, "##actors", width, pitch, hits.len(), 7, || {
                 if opened || changed {
                     let at = hits

@@ -26,7 +26,7 @@ const KINDS: [(Kind, &str, &str); 2] = [
 
 /// The clear margin a dialog keeps from the work area's edges
 /// (`controls::auto_dialog`).
-const DIALOG_MARGIN: f32 = 16.0;
+const DIALOG_MARGIN: f32 = theme::GROUP_GAP;
 
 /// The starter tiles in a row for `n` starters and `room` points: all on
 /// one row when they fit, else rows of equal length, so four make 2 × 2

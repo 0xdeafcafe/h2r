@@ -53,7 +53,7 @@ impl Catalogue {
 
     fn choices(&self, ui: &Ui, width: f32, target: Option<&str>, reveal: bool) -> Option<String> {
         let mut picked = None;
-        let pitch = theme::MENU_ROW_H + ui.clone_style().item_spacing()[1];
+        let pitch = theme::MENU_ROW_H;
         theme::bounded_list(
             ui,
             "##voice-targets",
