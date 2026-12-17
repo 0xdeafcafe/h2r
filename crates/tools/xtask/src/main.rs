@@ -414,9 +414,9 @@ enum Tier {
 fn studio_test_stamp(c: &mut Command, packages: &BTreeSet<String>, has: impl Fn(&str) -> bool) {
     if packages.contains("studio")
         && packages.iter().all(|p| matches!(p.as_str(), "studio" | "studio-director" | "studio-proto"))
-        && !["H2_BUILD_SHA", "H2_BUILD_BRANCH", "SOURCE_DATE_EPOCH"].into_iter().any(has)
+        && !["H2_BUILD_SHA", "H2_BUILD_BRANCH", "H2_BUILD_UNIX", "SOURCE_DATE_EPOCH"].into_iter().any(has)
     {
-        c.env("H2_BUILD_SHA", "unknown").env("H2_BUILD_BRANCH", "unknown").env("SOURCE_DATE_EPOCH", "0");
+        c.env("H2_BUILD_SHA", "unknown").env("H2_BUILD_BRANCH", "unknown").env("H2_BUILD_UNIX", "0");
     }
 }
 
@@ -1081,12 +1081,12 @@ mod tests {
             studio_test_stamp(&mut c, &args(names).into_iter().collect(), |key| key == supplied);
             proc::show(&c)
         };
-        let fixed = "H2_BUILD_BRANCH=unknown H2_BUILD_SHA=unknown SOURCE_DATE_EPOCH=0 cargo";
+        let fixed = "H2_BUILD_BRANCH=unknown H2_BUILD_SHA=unknown H2_BUILD_UNIX=0 cargo";
         assert_eq!(stamp("studio", ""), fixed);
         assert_eq!(stamp("studio studio-proto studio-director", ""), fixed);
         assert_eq!(stamp("studio-director", ""), "cargo");
         assert_eq!(stamp("studio cli", ""), "cargo");
-        for key in ["H2_BUILD_SHA", "H2_BUILD_BRANCH", "SOURCE_DATE_EPOCH"] {
+        for key in ["H2_BUILD_SHA", "H2_BUILD_BRANCH", "H2_BUILD_UNIX", "SOURCE_DATE_EPOCH"] {
             assert_eq!(stamp("studio", key), "cargo");
         }
     }
