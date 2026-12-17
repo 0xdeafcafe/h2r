@@ -239,9 +239,13 @@ fn head(ui: &Ui, app: &mut App, st: &mut super::TagsUi, inside: bool) {
 /// Up or Down with the list focused, Cmd+G or Shift+Cmd+G: the step.
 fn keyboard(ui: &Ui) -> Option<isize> {
     let io = ui.io();
-    let cmd = io.key_super() || io.key_ctrl();
-    if cmd && ui.is_key_pressed(Key::G) {
-        return Some(if io.key_shift() { -1 } else { 1 });
+    if ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP) {
+        return None;
+    }
+    match super::keys::pressed(ui) {
+        Some("find_next") => return Some(1),
+        Some("find_previous") => return Some(-1),
+        _ => {}
     }
     if io.want_text_input() || !ui.is_window_focused() {
         return None;

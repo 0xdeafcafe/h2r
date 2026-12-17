@@ -58,6 +58,10 @@ const LINK_ROWS: (usize, usize) = (8, 4);
 pub struct TagsUi {
     browser: disc::Browser,
     pub panel: PanelState,
+    pub(super) data_active: bool,
+    shortcut_sheet: bool,
+    jump: path_bar::Jump,
+    reference_sound: preview::Sound,
     /// The navigation's field last focused in the panel.
     focus: Option<(String, TagId, String)>,
     /// The header facts from the last frame (`tag.view`'s `header`).
@@ -428,6 +432,21 @@ pub fn fields(
     let form = !matches!(t.access, Access::None(_))
         && coverage(app.shown_tags(), id).is_some()
         && fields::rich::tag_view(t.group, fields::rich::tab(t.group, &st.panel.settings.tab)).is_none();
+    st.data_active = form;
+    st.panel.block_keys |= app.tag_views.live.drawer.is_some() || fields::curve::is_open(&st.panel);
+    if form && !st.panel.block_keys && !ui.io().want_text_input()
+        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
+    {
+        match keys::pressed(ui) {
+            Some("help") => st.shortcut_sheet = true,
+            Some("jump") => st.jump.open = true,
+            _ => {}
+        }
+    }
+    if form {
+        keys::sheet(ui, &mut st.shortcut_sheet);
+        path_bar::jump(ui, app, st, id, actions);
+    }
     let restore = st.restore > 0;
     st.restore = st.restore.saturating_sub(1);
     place_changes(app, st, id, form && width >= layout::WIDE_FROM);
@@ -482,6 +501,9 @@ pub fn fields(
     // seam the field search fills, `outline::results`), else in the form.
     let filtering = !st.panel.settings.search.is_empty() || st.panel.settings.changed;
     let hits_in_form = filtering && panes.outline.is_none();
+    if filtering && matches!(keys::pressed(ui), Some("find_next" | "find_previous")) {
+        app.tag_views.live.find.hidden = false;
+    }
     let mut scroll = app.tag_views.live.scroll;
     if let Some(o) = panes.outline {
         theme::panel_rect([ox + o.x, oy], [o.w, height], false);
@@ -509,6 +531,11 @@ pub fn fields(
         }
         tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, in_head, actions);
     });
+    if let Some(target) = st.panel.play_reference.take() {
+        let looping = app.shown_tags().tag(target).is_some_and(|t| &t.group.0 == b"lsnd");
+        st.reference_sound.load(app, target, looping);
+        st.reference_sound.toggle(app);
+    }
     drawn.form = Some(rect(f));
     if let Some(s) = panes.second
         && let Some(second) = second_pane(st)

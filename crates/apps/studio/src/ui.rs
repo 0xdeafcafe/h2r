@@ -672,6 +672,10 @@ impl Studio {
         if !matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs)) {
             self.console.hidden();
         }
+        // A popup can have closed on Escape before the frame starts.
+        self.tags.panel.block_keys = self.popup_was_open
+            || app.pairing.input.captured() || app.rules_view.focus_owner == "editor"
+            || self.palette.is_open(ui) || self.console.keyboard_active() || self.viewport.modal_active();
         self.shortcuts(ui, app, &mut actions);
         // The add and pie menus and the More lists a key opened, at the cursor.
         viewport_menus::draw(ui, app, &mut self.viewport, &mut actions);
@@ -1016,6 +1020,13 @@ impl Studio {
             let Some(command) = shortcuts::resolve(context, chord) else {
                 continue;
             };
+            // The form dispatches these against its cursor, even when it
+            // opened without a pointer click to focus the panel.
+            if self.tags.data_active && app.surface() == Surface::Tags
+                && matches!(command, C::Duplicate | C::Peek | C::StepOut)
+            {
+                continue;
+            }
             // A text field has the keys but Cmd+P.
             if typing && !matches!(command, C::Palette | C::CommandBar) {
                 continue;

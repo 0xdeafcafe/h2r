@@ -84,13 +84,25 @@ impl Cx<'_, '_> {
         // A list this view has not set yet opens as its kind was last left.
         let remembered = self.remembered_open(r);
         self.st.settings_changed |= self.st.settings.form.decide(tag, &r.path, remembered);
-        let shown = self
+        let mut shown = self
             .st
             .settings
             .form
             .element(tag, &r.path)
             .min(n.saturating_sub(1));
         let open = n > 0 && self.st.settings.form.is_open(tag, &r.path);
+        let element = self.form && self.st.cursor.element(pair);
+        let head_key = self.form && self.st.cursor.field(pair);
+        let key = self.st.cursor.key.filter(|_| element || head_key);
+        if element && n > 0 {
+            let to = match key {
+                Some("left") => shown.saturating_sub(1),
+                Some("right") => (shown + 1).min(n - 1),
+                _ => shown,
+            };
+            self.st.settings_changed |= self.st.settings.form.set_element(tag, &r.path, to);
+            shown = to;
+        }
         let top = ui.cursor_screen_pos();
         let [x, y] = top;
         let grid = self.grid(sheet::S);
@@ -119,11 +131,44 @@ impl Cx<'_, '_> {
             hierarchy::header_band(ui, top, right, self.is_selected(r));
         }
         sheet::bar(ui, row::mark(r), top, head);
-        let toggled = theme::press_box(ui, &r.label, [(add - GAP - x).max(1.0), head]).0;
+        let toggled = theme::press_box(ui, &r.label, [(add - GAP - x).max(1.0), head]).0
+            || (head_key && (matches!(key, Some("edit" | "tab_edit"))
+                || (open && key == Some("left")) || (!open && key == Some("right"))));
         let context = ui.is_window_hovered() && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right)
             && ui.is_mouse_hovering_rect(top, [right, y + head + if stacked { h } else { 0.0 }]);
         if ui.is_item_clicked() {
             self.click(at, layout, r);
+        }
+        if self.form && r.read_only.is_none() {
+            let picked = pick::picked_elements(tag, &r.path);
+            let mut chunk: Vec<_> = picked.into_iter().filter(|&i| i < n).collect();
+            if chunk.len() < 2 || !chunk.contains(&shown) {
+                chunk = vec![shown];
+            }
+            match key {
+                Some("add") if b.add.is_none() => self.bar_op(r, child, n, shown, BlockOp::Add),
+                Some("duplicate") if n > 0 && b.duplicate.is_none() && chunk.len() == 1 => {
+                    self.bar_op(r, child, n, shown, BlockOp::Duplicate(shown));
+                }
+                Some("remove") if n > 0 && b.delete.is_none() => {
+                    if chunk.len() == 1 {
+                        self.bar_op(r, child, n, shown, BlockOp::Remove(shown));
+                    } else {
+                        self.actions.push(Action::Clipboard(ClipAction::Delete(Source::Elements {
+                            tag, path: r.path.clone(), indices: chunk,
+                        })));
+                        pick::clear_elements();
+                    }
+                }
+                Some("move_up" | "move_down") if n > 1 => {
+                    let first = chunk.iter().copied().min().unwrap_or(shown);
+                    let to = if key == Some("move_up") { first.checked_sub(1) } else { first.checked_add(1) };
+                    if let Some(to) = to.filter(|&i| i <= n - chunk.len() as u32) {
+                        self.move_chunk(r, &list, child, &chunk, shown, to);
+                    }
+                }
+                _ => {}
+            }
         }
         if n > 0 && toggled {
             self.st.settings.form.set_open(tag, &r.path, !open);
@@ -168,7 +213,8 @@ impl Cx<'_, '_> {
         ui.set_cursor_screen_pos([dots, centre(sheet::MENU)]);
         let menu = "##block-actions-menu";
         let hot = self.is_selected(r) || ui.is_popup_open(menu);
-        if theme::row_dots(ui, "…###block-more", "List actions", sheet::MENU, hot) || context {
+        if theme::row_dots(ui, "…###block-more", "List actions", sheet::MENU, hot) || context || (head_key && key == Some("menu")) {
+            self.select(at, layout, r);
             controls::open_popup_below(ui, menu);
         }
         if let Some(_menu) = controls::begin_popup_below(ui, menu) {
@@ -191,6 +237,17 @@ impl Cx<'_, '_> {
             let titles = titles::of_list(self.doc, tag, pair, &list, child);
             self.scope.push(hierarchy::step(&r.label, shown, titles::title(&titles, shown)));
             let table = self.form && Opens::of(n) == Opens::Table;
+            if self.form && self.st.cursor.visit(super::Place::Element(pair)) {
+                if self.st.cursor.moved {
+                    pick::pick_field(tag, &r.path, true);
+                    self.jump_y = Some(ui.cursor_screen_pos()[1]);
+                }
+                if matches!(key, Some("edit" | "tab_edit")) {
+                    self.st.cursor.editing = table;
+                }
+                self.st.help_line = format!("{} · {}", r.label, titles::text(&titles, shown));
+            }
+            let element_top = ui.cursor_screen_pos();
             if table && let Some(i) = self.element_table(r, &list, child, shown) {
                 self.st.settings.form.set_element(tag, &r.path, i);
                 self.st.settings_changed = true;
@@ -202,6 +259,9 @@ impl Cx<'_, '_> {
                     self.stepper(r, &list, child, shown);
                 }
                 self.element_actions(r, &list, child, shown, n > 1);
+            }
+            if element && !table {
+                super::cursor::ring(ui, element_top, right, ui.cursor_screen_pos()[1] - theme::space().item_spacing[1]);
             }
             self.scope_line(r, shown, n, table);
             let other = self.st.settings.form.table(tag, &r.path).compare.filter(|&o| o < n && o != shown);
@@ -391,12 +451,12 @@ impl Cx<'_, '_> {
                 .and_then(|l| structure::copy_plan(doc, tag, l, shown).ok())
                 .and_then(|c| c.words())
                 .map_or(String::new(), |w| format!(": {w}"));
-            self.renumber_tip(
+            keys::tip(&self.renumber_tip(
                 r,
                 &Op::Block(BlockOp::Duplicate(shown)),
                 n,
                 format!("Duplicate element {shown} to index {}{copies}", shown + 1),
-            )
+            ), "duplicate")
         }) {
             self.bar_op(r, child, n, shown, BlockOp::Duplicate(shown));
         }
@@ -411,7 +471,7 @@ impl Cx<'_, '_> {
         };
         let what = if many { format!("Delete the {} picked elements", chunk.len()) } else { format!("Delete element {shown}") };
         if verb(ui, "Delete", "block-delete", delete.as_deref(), || {
-            self.renumber_tip(r, &Op::Block(BlockOp::Remove(shown)), n, what.clone())
+            keys::tip(&self.renumber_tip(r, &Op::Block(BlockOp::Remove(shown)), n, what.clone()), "remove")
         }) {
             if many {
                 self.actions.push(Action::Clipboard(ClipAction::Delete(Source::Elements {
@@ -429,7 +489,10 @@ impl Cx<'_, '_> {
             if ui.item_rect_max()[0] + gap + sheet::MENU <= right {
                 ui.same_line();
             }
-            if theme::row_dots(ui, "##element-more", "Element actions", sheet::MENU, ui.is_popup_open("##element-actions")) {
+            if theme::row_dots(ui, "##element-more", "Element actions", sheet::MENU, ui.is_popup_open("##element-actions"))
+                || (self.st.cursor.element(r.address) && self.st.cursor.key == Some("menu"))
+            {
+                self.st.cursor.choose(super::Place::Element(r.address));
                 controls::open_popup_below(ui, "##element-actions");
             }
             if let Some(_menu) = controls::begin_popup_below(ui, "##element-actions") {
@@ -674,6 +737,7 @@ impl Cx<'_, '_> {
         }
         self.element_actions(r, list, child, shown, true);
         if let Some(i) = clicked {
+            self.st.cursor.choose(super::Place::Element(r.address));
             let io = ui.io();
             if io.key_shift() {
                 pick::pick_element(tag, &r.path, i, Pick::Range, shown);
