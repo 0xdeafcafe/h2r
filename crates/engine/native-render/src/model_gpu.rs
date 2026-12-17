@@ -638,7 +638,7 @@ impl GpuModels {
         model: Model,
         base_map: &mut dyn FnMut(u16) -> Option<Image>,
     ) -> u32 {
-        self.add_layered_model(device, queue, model, &[], base_map)
+        self.add_layered_model(device, queue, model, &[], &[], base_map)
     }
 
     pub(crate) fn add_layered_model(
@@ -647,9 +647,10 @@ impl GpuModels {
         queue: &wgpu::Queue,
         model: Model,
         layers: &[u16],
+        details: &[(u16, Image)],
         base_map: &mut dyn FnMut(u16) -> Option<Image>,
     ) -> u32 {
-        let uploaded = self.upload(device, queue, model, layers, base_map);
+        let uploaded = self.upload(device, queue, model, layers, details, base_map);
         self.models.push(uploaded);
         self.models.len() as u32 - 1
     }
@@ -678,7 +679,7 @@ impl GpuModels {
         if index as usize >= self.models.len() {
             return false;
         }
-        let uploaded = self.upload(device, queue, model, &[], base_map);
+        let uploaded = self.upload(device, queue, model, &[], &[], base_map);
         self.models[index as usize] = uploaded;
         true
     }
@@ -689,6 +690,7 @@ impl GpuModels {
         queue: &wgpu::Queue,
         mut model: Model,
         layers: &[u16],
+        details: &[(u16, Image)],
         base_map: &mut dyn FnMut(u16) -> Option<Image>,
     ) -> GpuModel {
         let init = |label, contents: &[u8], usage| {
@@ -729,7 +731,9 @@ impl GpuModels {
             for m in model.materials() {
                 let view = base_map(m).map(|image| texture(device, queue, &image));
                 let view = view.as_ref().unwrap_or(&self.white);
-                materials.insert(m, self.material_group(device, [view; 4]));
+                let detail = details.iter().find(|(id, _)| *id == m)
+                    .map(|(_, image)| crate::gpu::texture(device, queue, image, "native surface detail"));
+                materials.insert(m, self.material_group(device, [view, detail.as_ref().unwrap_or(&self.white), view, view]));
             }
         } else {
             let views = terrain_views(layers, &mut self.terrain_materials, &self.white, base_map, |image| {

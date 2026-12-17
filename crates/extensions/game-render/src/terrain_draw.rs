@@ -257,7 +257,7 @@ impl Meshes {
                     Some((id, images[usize::from(id)].clone()?))
                 }).collect();
                 let parts = native_render::instances::part_boxes(&model);
-                Entry { patch: p.clone(), border: edge, exposed, skirt, paint, model: Arc::new(BodyModel { model, bases, parts, terrain_layers }),
+                Entry { patch: p.clone(), border: edge, exposed, skirt, paint, model: Arc::new(BodyModel { model, bases, parts, terrain_layers, details: Vec::new() }),
                     bounds, visible: visibility(source, skirt) }
             };
             entries.push(entry);

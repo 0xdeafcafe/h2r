@@ -65,8 +65,8 @@ fn fabric_channel(name: &str) -> Option<u8> {
 pub(crate) fn natural_surface(name: &str) -> bool {
     matches!(name,
         r"shad:scenarios\shaders\multi\halo\coagulation\coag_ground"
-        | r"shad:scenarios\shaders\multi\halo\coagulation\coag_rocks"
-        | r"shad:scenarios\shaders\multi\halo\coagulation\blood_cliffs"
+        | ROCK
+        | CLIFF
         | agent_proto::hot::BEACH_SAND
         | "starter/covenant_rock"
     )
@@ -183,7 +183,7 @@ fn built_groups(
                 .filter_map(|(m, name)| Some((m as u16, image_of(name)?)))
                 .collect();
             let parts = native_render::instances::part_boxes(&built.model);
-            let model = Arc::new(BodyModel { model: built.model, bases, parts, terrain_layers: Vec::new() });
+            let model = Arc::new(BodyModel { model: built.model, bases, parts, details: Vec::new(), terrain_layers: Vec::new() });
             Some((*light, InstanceGroup {
                 rev,
                 glazing,
@@ -246,6 +246,21 @@ fn starter() -> Option<&'static Starter> {
 }
 
 const FIELD_PANEL: &str = "starter/human_wall";
+const SANDSTONE: &str = r"scenarios\bitmaps\detail_maps\nature\rock\sandstone";
+const CLIFF: &str = r"shad:scenarios\shaders\multi\halo\coagulation\blood_cliffs";
+const ROCK: &str = r"shad:scenarios\shaders\multi\halo\coagulation\coag_rocks";
+
+// Both installed shaders use this detail. Keep the terrain's four
+// material slots and all other model materials independent of it.
+fn bind_sandstone(group: &mut InstanceGroup, image: &Image) {
+    for model in &mut group.set.models {
+        let model = Arc::make_mut(model);
+        model.details = model.bases.iter().filter_map(|(id, _)| {
+            matches!(group.materials.get(*id as usize)?.as_str(), CLIFF | ROCK)
+                .then(|| (*id, image.clone()))
+        }).collect();
+    }
+}
 
 /// Keep the donor's panel joints and stains as diffuse value variation.
 /// The live model pass samples level zero as RGBA8 UNORM. Replacing the
@@ -420,7 +435,7 @@ pub(crate) fn preload_incursion(
     }
     let starter = starter()?;
     let mut donors = HashMap::new();
-    let pictures = incursion_pictures(starter, running, |source, path| {
+    let mut pictures = incursion_pictures(starter, running, |source, path| {
         let (map, files) = if source == running {
             (&mut *map, &mut *files)
         } else {
@@ -430,6 +445,19 @@ pub(crate) fn preload_incursion(
         };
         picture_from(map, files, path).map(|(image, _)| image)
     });
+    let sandstone = |map: &mut crate::native_map::NativeMap, files: &mut assets::ResourceFiles| {
+        let id = map.tag(map::TagQuery::NameInGroup(SANDSTONE, map::FourCC(*b"bitm"))).ok()?.id;
+        native_render::load::decode_first(map, files, id)
+    };
+    let detail = sandstone(map, files).or_else(|| {
+        let (map, files) = donors.entry("coagulation".to_owned())
+            .or_insert_with(|| crate::native_map::open("coagulation").ok()).as_mut()?;
+        sandstone(map, files)
+    });
+    if detail.is_none() {
+        logging::warn!(target: "instance_draw", "no cliff detail map for {SANDSTONE}");
+    }
+    pictures.insert((running.to_owned(), SANDSTONE.to_owned()), Slot::Ready(detail));
     Some(Preload(pictures))
 }
 
@@ -593,7 +621,11 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
             .unzip();
         bind_surfaces(incursion, &mut built);
         if incursion {
+            let sandstone = instance_image(SANDSTONE);
             for (_, group) in built.iter_mut().filter(|(light, _)| *light == "quick") {
+                if let Some(detail) = &sandstone {
+                    bind_sandstone(group, detail);
+                }
                 group.fixtures = built_light::fixtures(&all).collect();
             }
         }
@@ -799,6 +831,29 @@ mod tests {
         assert!(built.iter().find(|(light, _)| *light == "draft").unwrap().1.formation.spans.is_empty());
         assert_eq!(fabric_channel("incursion/mesh_trim"), None);
         assert_eq!(fabric_channel("starter/human_wall"), None);
+    }
+
+    #[test]
+    fn sandstone_is_local_to_rock_faces_with_resolved_bases() {
+        let all = [CLIFF, ROCK, "starter/human_wall", agent_proto::hot::BEACH_SAND]
+            .map(|name| one_box(name, "quick"));
+        let base = Image::solid([170, 140, 95, 255]);
+        let grain = Image::from_rgba(2, 2, vec![151; 16], vec![vec![127; 4]]);
+        for missing in [None, Some(CLIFF)] {
+            let mut built = groups(1, &all, None, None, &|name| {
+                (Some(name) != missing).then(|| base.clone())
+            });
+            let group = &mut built[0].1;
+            bind_sandstone(group, &grain);
+            let model = &group.set.models[0];
+            assert_eq!(model.details.len(), if missing.is_none() { 2 } else { 1 });
+            for (id, image) in &model.details {
+                let name = group.materials[*id as usize].as_str();
+                assert!(matches!(name, CLIFF | ROCK) && Some(name) != missing);
+                assert_eq!(image, &grain);
+            }
+            assert!(model.bases.iter().all(|(_, image)| image == &base));
+        }
     }
 
     #[test]

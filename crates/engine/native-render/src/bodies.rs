@@ -105,6 +105,8 @@ mod published {
     pub struct BodyModel {
         pub model: Model,
         pub bases: Vec<(u16, Image)>,
+        /// Optional detail image by model-local material for textured solids.
+        pub details: Vec<(u16, Image)>,
         /// Heightfield material IDs in vertex weight order, including
         /// missing pictures. Ordinary models leave this empty.
         pub terrain_layers: Vec<u16>,

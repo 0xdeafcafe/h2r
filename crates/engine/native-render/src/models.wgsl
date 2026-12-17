@@ -657,8 +657,18 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
         // the far skin cannot fill the gaps at an oblique angle.
         hole = !front || base.a == 0.0;
     } else {
-        // Cliff hulls use their face UVs and the original flat channel.
+        // A rock face keeps its broad bedding. Modulate only the close
+        // view with the shader's fine grain. A missing layer is 1x1 white.
         base = ground_sample(base_map, v.uv.xy, dx.xy, dy.xy, channel == 11u || channel == 15u, true);
+        if (channel == 11u && textureDimensions(layer_1, 0).x > 1u) {
+            let near = 1.0 - smoothstep(5.0, 22.0, distance(frame.eye.xyz, v.world));
+            if (near > 0.0) {
+                let frequency = 0.43 * 12.0;
+                let grain = textureSampleGrad(layer_1, linear, v.uv.xy * frequency,
+                                              dx.xy * frequency, dy.xy * frequency);
+                base = vec4f(base.rgb * mix(vec3f(1.0), 2.0 * grain.rgb, near), base.a);
+            }
+        }
     }
     var lit = frame.ambient.rgb + frame.light.w * facing;
     if (v.light.a > 0.5 && frame.sun.w > 0.5) {
