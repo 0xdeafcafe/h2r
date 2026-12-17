@@ -34,13 +34,15 @@ struct Frame {
     // from the join, y the span of the arrival keys, z the front's speed
     // (units a second), w the noise seed. y zero: every piece drawn whole.
     reveal: vec4<f32>,
-    // Its shape: x how far the wire leads the fill, y the light panels'
-    // width, z the noise on the front, w reserved.
+    // Its shape: x how far the wire leads the fill (negative seconds
+    // for the opening survey), y the light panels'
+    // width, z the noise on the front, w the projection clock in seconds.
     reveal_shape: vec4<f32>,
     lamp_origin: vec4f, // world origin, cutoff distance (zero disables)
     lamp_axis: vec4f,   // forward, slope of the cone
     lamp_colour: vec4f, // scaled RGB, distance where fading starts
     fixtures: array<vec4f, 4>,
+    eye: vec4f, // world camera, w selects the live glazing pass
 };
 
 struct Instance {
@@ -143,6 +145,32 @@ fn reveal_corner(corner: u32) -> vec3<f32> {
     return e;
 }
 
+// The opening's clock runs up to zero as the survey settles, then the
+// regular panels radiate from the landing pad. A shared world-space
+// channel keeps the waterline in register across adjacent patch edges.
+fn survey_water(p: vec2f, phase: f32) -> f32 {
+    let bend = 9.0 * sin(p.x * 0.079 + phase * 0.53)
+        + 4.0 * sin(p.x * 0.164 - phase * 0.81);
+    let lake = length((p - vec2f(42.0 + 8.0 * sin(phase), 3.0)) * vec2f(0.61, 1.0));
+    return min(abs(p.y - bend) - 2.4, lake - 9.5);
+}
+
+fn survey_height(p: vec3f) -> f32 {
+    let t = frame.reveal.x / frame.reveal.z;
+    let phase = t + frame.reveal.w * 0.001;
+    let bank = survey_water(p.xy, phase);
+    let ridge = 1.0 - abs(sin(0.081 * p.x + 0.036 * p.y + phase));
+    let fold = sin(p.y * 0.132 + sin(0.16 * p.x - phase)) * 0.5 + 0.5;
+    let meadow = 0.7 + 4.2 * fold + 2.1 * sin(phase * 1.4 + 0.1 * p.x);
+    let peak = 9.0 + ridge * (15.0 + 18.0 * fold) + 6.0 * sin(phase + 0.22 * p.y);
+    let relief = mix(meadow, peak, smoothstep(13.0, 52.0, bank));
+    let z = mix(-0.65, relief, smoothstep(0.0, 9.0, bank));
+    // Keep the playable foreground on the installed surface even if the
+    // driver moves during the preview. Settle before the first panel.
+    let distant = smoothstep(10.0, 24.0, distance(p.xy, frame.eye.xy));
+    return mix(p.z, z, distant * (1.0 - smoothstep(-1.85, -0.1, t)));
+}
+
 @vertex
 fn vs_main(
     @builtin(instance_index) instance: u32,
@@ -178,6 +206,18 @@ fn vs_main(
     let key = sqrt_key(light.a);
     var out: V;
     out.tags = vec2<u32>(blue & 15u, u32(tagged));
+    if (tagged && frame.depth.w < 0.5 && frame.ambient.w > 0.0 &&
+        frame.reveal_shape.x < 0.0 && frame.reveal.x < 0.0) {
+        p.z = survey_height(p);
+    }
+    // The projected schematic stands upright above its physical lens.
+    // Turn the envelope around Z so the foot remains fixed to the emitter.
+    if (frame.eye.w > 0.5 && (out.tags.x == 13u || out.tags.x == 14u)) {
+        let centre = p - vec3f(0.48 * uv.x, 0.0, 0.0);
+        let delta = frame.eye.xy - centre.xy;
+        let right = vec2f(-delta.y, delta.x) / max(length(delta), 0.00001);
+        p = centre + vec3f(right * (0.48 * uv.x), 0.0);
+    }
     out.reveal = vec4<f32>(reveal_corner((blue >> 5u) & 3u), select(1.0, key, tagged));
     out.position = frame.view_proj * vec4<f32>(p, 1.0);
     // A rising patch moves its body, so the height coordinate must be
@@ -352,14 +392,15 @@ fn reveal_paint(c: vec3f, v: V, n: vec3f, terrain: bool, outline_width: vec3f, l
     let seed = u32(r.w);
     let speed = max(r.z, 1e-3);
     let t = r.x / speed;
-    let arrival = v.reveal.w * v.reveal.w * r.y;
+    let survey = s.x < 0.0;
+    let arrival = select(v.reveal.w * v.reveal.w * r.y, length(v.world.xy), survey);
     let q = v.world * 0.21;
     let wobble = 0.65 * reveal_noise(q, seed) + 0.35 * reveal_noise(q * 2.9 + vec3f(17.0), seed);
     let lead = r.x - arrival + s.z * wobble;
     // On an open pass the next ridge is already the skyline. Keep its
     // depth and the collision-height road continuous under the wire.
     let under = vec4f(c, select(0.0, 1.0, terrain));
-    if (lead < -s.x) { return under; }
+    if (!survey && lead < -s.x) { return under; }
     // Pixels to the nearest outline: the face's polygon, or on ground a
     // two-unit lattice that follows the heightfield.
     var edge: f32;
@@ -379,6 +420,32 @@ fn reveal_paint(c: vec3f, v: V, n: vec3f, terrain: bool, outline_width: vec3f, l
     let ice = vec3f(0.42, 0.88, 1.0);
     let white = vec3f(0.86, 0.98, 1.0);
     if (lead < 0.0) {
+        if (survey) {
+            // Thin out the receding lattice before its cells become
+            // smaller than a pixel. Both axes keep their own footprint.
+            if (terrain) {
+                let grid = abs(fract(0.5 * v.world.xy + 0.5) - 0.5);
+                let px_dist = grid / max(lattice_width, vec2f(1e-5));
+                let lines = (1.0 - smoothstep(vec2f(0.25), vec2f(1.25), px_dist))
+                    * (1.0 - smoothstep(vec2f(0.14), vec2f(0.55), lattice_width));
+                let scan = exp(-0.027 * abs(arrival - (t - s.x) * 36.0));
+                let high = smoothstep(1.0, 32.0, v.world.z);
+                let ink = mix(vec3f(0.012, 0.038, 0.079), vec3f(0.052, 0.18, 0.26), high);
+                let bank = survey_water(v.world.xy, t + r.w * 0.001);
+                let water = (1.0 - smoothstep(-0.25, 0.5, bank))
+                    * (1.0 - smoothstep(-1.85, -0.1, t))
+                    * smoothstep(10.0, 24.0, distance(v.world.xy, frame.eye.xy));
+                let blue = vec3f(0.01, 0.38, 0.68) * (1.0 + exp(-abs(bank) * 2.0));
+                return vec4f(ink + blue * water + ice * (0.32 + 0.6 * scan + 0.2 * high)
+                    * max(lines.x, lines.y), 1.0);
+            }
+            // Sparse outlines leave the evolving horizon visible through
+            // the launch hall. Keep nearby physical obstacles legible.
+            if (wire < 0.3 && distance(v.world.xy, frame.eye.xy) > 9.0) {
+                return under;
+            }
+            return vec4f(vec3f(0.018, 0.053, 0.088) + ice * (0.7 * wire), 1.0);
+        }
         let near = 1.0 + lead / max(s.x, 1e-3);
         // Each stretch of wire lights at its own moment and flickers
         // until the fill reaches it.
@@ -445,6 +512,63 @@ fn ground_sample(coord: vec2f, gx: vec2f, gy: vec2f, varied: bool, wall: bool) -
     return k.x * ground_tile(key, uv, dx, dy, wall)
          + k.y * ground_tile(key + vec2f(d, 0.0), uv, dx, dy, wall)
          + k.z * ground_tile(key + vec2f(0.0, d), uv, dx, dy, wall);
+}
+
+fn filament(p: vec2f, a: vec2f, b: vec2f) -> f32 {
+    let d = b - a;
+    return length(p - a - d * clamp(dot(p - a, d) / max(dot(d, d), 0.00001), 0.0, 1.0));
+}
+
+// Studio brief 9348a871adef. Rotate at eight degrees per second, with
+// a faint two-Hz pulse and a brighter sweep when the player approaches.
+fn schematic(v: V, pixel: vec2f) -> vec4f {
+    let t = frame.reveal_shape.w;
+    let phase = t * 0.13962634;
+    let p = v.uv.xy;
+    let lens = vec2f(0.0, -0.88);
+    let ring = abs(length((p - lens) * vec2f(1.0, 3.0)) - 0.16);
+    let axis = vec2f(0.68 * cos(phase), 0.23 * sin(phase));
+    let side = vec2f(-0.2 * sin(phase), 0.08 * cos(phase));
+    var lines = ring;
+    var fill = 0.0;
+    var rays = 1.0;
+    if (v.tags.x == 13u) {
+        // Two rails and a pair of flared pylons spanning the drive.
+        let q = p - vec2f(0.0, 0.14);
+        for (var i = 0; i < 2; i++) {
+            let signum = select(-1.0, 1.0, i == 1);
+            let rail = side * signum;
+            let end = axis * signum;
+            lines = min(lines, filament(q, rail - axis, rail + axis));
+            lines = min(lines, filament(q, end - side, end + side));
+            let foot = end * 0.83 - vec2f(0.0, 0.39);
+            let peak = end * 0.54 + vec2f(0.0, 0.4);
+            lines = min(lines, filament(q, foot, peak));
+            lines = min(lines, filament(q, peak, end));
+            rays = min(rays, filament(q, lens - vec2f(0.0, 0.14), foot));
+        }
+        fill = 1.0 - smoothstep(0.05, 0.10, filament(q, -axis, axis));
+    } else {
+        // The crypt's split diamond, floating around a white core.
+        let q = vec2f(abs(p.x), abs(p.y - 0.14));
+        let apex = vec2f(0.0, 0.63);
+        let waist = vec2f(0.4 + 0.16 * cos(phase), 0.0);
+        lines = min(lines, filament(q, apex, waist));
+        lines = min(lines, filament(q, apex * 0.69, waist * 0.57));
+        lines = min(lines, abs(length(q) - 0.105));
+        fill = 1.0 - smoothstep(0.9, 1.0, q.x / waist.x + q.y / apex.y);
+        rays = filament(p, lens, vec2f(0.0, -0.49));
+    }
+    let width = clamp(max(pixel.x, pixel.y), 0.008, 0.07);
+    let wire = 1.0 - smoothstep(0.006, 0.012 + width, lines);
+    let glow = 1.0 - smoothstep(0.0, 0.08, min(lines, rays));
+    let near_eye = 1.0 - smoothstep(3.0, 16.0, distance(frame.eye.xyz, v.world));
+    let sweep = 1.0 - smoothstep(0.0, 0.16, abs(length(p - lens) - fract(t * 0.5) * 2.0));
+    let bright = sweep * near_eye + 0.65 * (1.0 - smoothstep(0.0, 0.09, ring));
+    let cyan = mix(vec3f(0.118, 0.478, 0.588), vec3f(0.322, 0.839, 0.957), max(wire, glow));
+    let alpha = max(0.18 * fill, 0.54 * wire + 0.16 * glow);
+    return vec4f(mix(cyan, vec3f(0.847, 0.965, 1.0), min(bright, 1.0)),
+                 alpha * (0.83 + 0.17 * near_eye + 0.04 * sin(t * 12.56637)));
 }
 
 @fragment
@@ -535,6 +659,27 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
         lit = max(lit, vec3f(0.82, 0.96, 1.0));
     }
     var c = mix(base.rgb * lit, v.highlight.rgb, v.highlight.a);
+    var coverage = 1.0;
+    if (frame.eye.w > 0.5 && (channel == 13u || channel == 14u)) {
+        let projection = schematic(v, pixel);
+        c = projection.rgb;
+        coverage = projection.a;
+        hole = coverage < 0.003;
+    } else if (frame.eye.w > 0.5) {
+        // Studio brief f71a6b8f5188 (lighting and materials, articles only).
+        // A closed pane has two skins. Transmit the scene once, using
+        // the exterior face from either side. The source bitmap supplies
+        // the etched variation. The sky brightens at grazing angles.
+        hole = hole || !front;
+        let incident = normalize(v.world - frame.eye.xyz);
+        let reflected = reflect(incident, n);
+        let rim = pow(1.0 - clamp(abs(dot(n, incident)), 0.0, 1.0), 4.0);
+        let sky = select(frame.ambient.xyz,
+            mix(frame.sky_down.rgb, frame.sky_up.rgb, reflected.z * 0.5 + 0.5), frame.sun.w > 0.5);
+        let tint = vec3f(0.52, 0.76, 0.84) * (vec3f(0.55) + 0.45 * base.rgb);
+        c = tint * (0.42 * lit + 0.58 * sky);
+        coverage = 0.16 + 0.12 * base.a + 0.49 * rim;
+    }
     let mode = frame.depth.w;
     if (mode > 6.5) {
         // Flat: the base colour, unlit, the highlight kept.
@@ -560,5 +705,5 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
     if (hole) {
         discard;
     }
-    return Out(vec4<f32>(c, 1.0), depth);
+    return Out(vec4<f32>(c, coverage), depth);
 }

@@ -87,6 +87,29 @@ fn inert_finish([metal, masonry, panel, _light]: [f32; 4], draw: f32) -> &'stati
 #[derive(Default)]
 struct Section(Vec<Hull>);
 
+/// Incline each end of an extrusion independently. Its sides are parallel
+/// to X so only the cap planes change. X ranges are measured at the foot.
+fn blade(
+    section: &mut Section,
+    mat: &str,
+    x: [f32; 2],
+    rake: [f32; 2],
+    side: f32,
+    yz: &[[f32; 2]],
+) {
+    section.cut(mat, x, side, yz);
+    let hull = section.0.last_mut().unwrap();
+    for p in hull.faces.iter_mut().flat_map(|face| &mut face.ring) {
+        let end = usize::from(p[0] == x[1]);
+        p[0] += rake[end] * p[2];
+    }
+    for (plane, slope) in hull.planes.iter_mut().zip(rake) {
+        let [nx, _, _, d] = *plane;
+        let len = slope.hypot(1.);
+        *plane = [nx / len, 0., -nx * slope / len, d / len];
+    }
+}
+
 impl Kit {
     pub(super) fn transverse(
         &mut self,
@@ -682,6 +705,11 @@ impl Layout {
                 s,
                 &[[0.68, 5.4], [4.95, 7.87], [4.95, 9.6], [0.68, 9.6]],
             );
+            if self.design.exit == Exit::Tunnel
+                && (self.design.environment.is_some() || self.opening().is_some())
+            {
+                fortress::latch(&mut leaf, s);
+            }
             leaf.place(
                 kit,
                 if s < 0. { "door.left" } else { "door.right" },

@@ -107,6 +107,11 @@ impl native_render::Stage for GlowPass {
 struct Draw;
 
 impl Host for Draw {
+    fn sky_blocked(&self, eye: [f32; 3], sun: [f32; 3]) -> bool {
+        agent::hot::region::is_incursion(crate::native_map::running_name().as_deref())
+            && crate::built_light::sky_blocked(eye, sun)
+    }
+
     fn draw(&self, mem: &mut dyn GuestMemory, draw: GlowDraw) -> bool {
         // Without its bitmap the glow is not placed: it is dropped,
         // `scene_dropped_flare_glow_placed`.

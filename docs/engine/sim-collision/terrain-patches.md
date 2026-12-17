@@ -100,6 +100,10 @@ Terrain, `quick` structures and objects standing on them
 share this lighting. The sun's visibility and the reported `sky_seen`
 remain the bake's ray measurements.
 
+A solid with `starter/forerunner_glass` on every face admits sun, sky
+and local fixture light. Its planes still support objects. The surrounding
+frame casts a shadow even when it shares the same instance as the pane.
+
 Under Dynamic, Incursion resolves the casting light once per frame from
 the map's sky tag, clock and live overrides. The same direction drives
 the terrain, structures and shadow rays even when the launch pad leaves

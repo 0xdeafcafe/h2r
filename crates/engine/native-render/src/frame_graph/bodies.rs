@@ -1,4 +1,4 @@
-//! Live opaque geometry and Forge monitors in the frame graph (docs/game/
+//! Live geometry and Forge monitors in the frame graph (docs/game/
 //! forge-monitor-appearance.md, ML4). The game publishes a [`Set`]
 //! ([`crate::bodies::publish`]); each game view of the frame gets one
 //! stage after its last stage, with the markers' place
@@ -91,27 +91,45 @@ impl Uploaded {
 /// The body stage of each game view, by the index of the op it follows,
 /// from the set the game last published. Empty when there is none.
 pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
-    let Some(set) = bodies::published() else { return Vec::new() };
     let mut out = Vec::new();
+    // Glazing sees the finished opaque world, including moving actors.
+    // Keep the exact model and light stream that the opaque batch uses.
+    for (index, group) in bodies::published_instances().into_iter().enumerate() {
+        if group.glazing.is_none() { continue; }
+        for (i, view, slot) in super::effects_anchors(ops, super::sky_stage::before_transparents) {
+            let Some(camera) = cameras.get(view) else { continue };
+            let Some(rect) = guest_rect(&camera) else { continue };
+            let stage = BodyStage { source: Source::Glazing(index, Arc::clone(&group)), camera, rect };
+            out.push((i, SlotAt { slot, view }, Box::new(stage) as Box<dyn Stage>));
+        }
+    }
+    let Some(set) = bodies::published() else { return out };
     for (i, view) in last_stages(ops, Slot::in_game_view) {
         let Some(camera) = cameras.get(view) else { continue };
         let Some(rect) = guest_rect(&camera) else { continue };
-        let stage = BodyStage { set: Arc::clone(&set), camera, rect };
+        let stage = BodyStage { source: Source::Monitor(Arc::clone(&set)), camera, rect };
         out.push((i, SlotAt { slot: Slot::AfterPost, view }, Box::new(stage) as Box<dyn Stage>));
     }
     out
 }
 
-/// Monitor bodies for one view.
+enum Source {
+    Monitor(Arc<Set>),
+    Glazing(usize, Arc<bodies::InstanceGroup>),
+}
+
 struct BodyStage {
-    set: Arc<Set>,
+    source: Source,
     camera: RenderCamera,
     rect: (u32, u32, u32, u32),
 }
 
 impl Stage for BodyStage {
     fn name(&self) -> &'static str {
-        "bodies"
+        match self.source {
+            Source::Monitor(_) => "bodies",
+            Source::Glazing(..) => "live glazing",
+        }
     }
 
     fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
@@ -131,7 +149,14 @@ impl BodyStage {
     fn encode_on(&self, target: &ExternalAttachments) -> Result<ExternalEncoded, &'static str> {
         let [x, y, width, height] = texel_viewport(self.rect, target.size);
         let viewport = PassViewport { x, y, width, height };
-        let batch = Batch::new(target, &self.set, None)?;
+        let batch = match &self.source {
+            Source::Monitor(set) => Batch::new(target, set, None)?,
+            Source::Glazing(index, group) => {
+                let mut batch = Batch::new(target, &group.set, Some((*index, group)))?;
+                batch.glazing = true;
+                batch
+            }
+        };
         let ranges = batch.placed.len();
         let camera = self.camera;
         let (device, queue) = (target.device.clone(), target.queue.clone());
@@ -158,11 +183,13 @@ impl BodyStage {
     }
 }
 
-/// Live groups use the same upload cache as monitors, but only the world
-/// owns their draw. Hold each group's draw list until the pass consumes it.
+/// Live groups share the upload of their world pass and their glazing.
+/// Hold each group's draw list until the pass consumes it.
 pub(crate) struct Batch {
     slot: Arc<Mutex<Uploaded>>,
     placed: Vec<Placed>,
+    pane: Option<u16>,
+    glazing: bool,
 }
 
 impl Batch {
@@ -216,7 +243,7 @@ impl Batch {
         if placed.is_empty() {
             return Err("body stage has no body it can place");
         }
-        Ok(Self { slot, placed })
+        Ok(Self { slot, placed, pane: instances.and_then(|(_, g)| g.glazing), glazing: false })
     }
 
     pub(crate) fn prepare(&self, device: &wgpu::Device, queue: &wgpu::Queue,
@@ -227,6 +254,8 @@ impl Batch {
             model: p.model, nodes: &p.nodes, sphere: p.sphere, highlight: p.highlight,
         }).collect();
         let mut uploads = gfx::ring::EncoderUploads { arena, device, queue, encoder };
+        held.gpu.glazing = self.glazing;
+        held.gpu.pane = self.pane;
         held.gpu.prepare(device, &mut uploads, camera, DepthRule::D24, &objects);
         held
     }

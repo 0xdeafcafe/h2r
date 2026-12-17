@@ -2,31 +2,61 @@
 //! forerunner-buried-works, articles only). The gallery bears down into
 //! the river. The island narrows towards the sky. Both leave the flight
 //! open through the entrance and the centre of the structure.
+use super::super::blade;
 use super::{Kit, MASS, PANEL, SLOT, Section};
+
+pub(super) mod temple;
 
 pub(super) const TRIM: &str = "starter/forerunner_trim";
 pub(super) const LIGHT: &str = "starter/forerunner_light";
+pub(super) const GLASS: &str = "starter/forerunner_glass";
 
-/// Incline each end of an extrusion independently. Its sides are parallel
-/// to X so only the cap planes change. X ranges are measured at the foot.
-fn blade(
-    section: &mut Section,
-    mat: &str,
-    x: [f32; 2],
-    rake: [f32; 2],
-    side: f32,
-    yz: &[[f32; 2]],
-) {
-    section.cut(mat, x, side, yz);
-    let hull = section.0.last_mut().unwrap();
-    for p in hull.faces.iter_mut().flat_map(|face| &mut face.ring) {
-        let end = usize::from(p[0] == x[1]);
-        p[0] += rake[end] * p[2];
+// Model 7046b6de02e5, material f71a6b8f5188. The lower room sits just
+// above the river. Angle the reveal down to the water between the piers.
+pub(super) fn river_window(room: &mut Section, s: f32, top: f32) {
+    let span = [-6.65, 3.24];
+    for range in [[-9.5, span[0]], [span[1], 9.5]] {
+        room.bevel(PANEL, range, s, [4.85, 5.5], [-0.45, top - 0.3], 0.25);
     }
-    for (plane, slope) in hull.planes.iter_mut().zip(rake) {
-        let [nx, _, _, d] = *plane;
-        let len = slope.hypot(1.);
-        *plane = [nx / len, 0., -nx * slope / len, d / len];
+    room.cut(
+        MASS,
+        span,
+        s,
+        &[[4.68, -0.45], [5.5, -0.45], [5.5, 0.27], [4.68, 0.48]],
+    );
+    room.cut(
+        SLOT,
+        span,
+        s,
+        &[[4.53, 0.41], [5.19, 0.24], [5.19, 0.36], [4.53, 0.54]],
+    );
+    room.cut(
+        PANEL,
+        span,
+        s,
+        &[
+            [4.6, 2.52],
+            [5.08, 2.06],
+            [5.5, 2.06],
+            [5.5, top - 0.3],
+            [4.6, top - 0.3],
+        ],
+    );
+    room.cut(
+        GLASS,
+        span,
+        s,
+        &[[5.25, 0.31], [5.35, 0.31], [5.21, 2.08], [5.11, 2.08]],
+    );
+    for (a, rake) in [(-5.4, 0.41), (1.72, -0.41)] {
+        blade(
+            room,
+            TRIM,
+            [a, a + 0.29],
+            [rake; 2],
+            s,
+            &[[4.77, 0.26], [5.42, 0.26], [5.19, 2.41], [4.77, 2.41]],
+        );
     }
 }
 
@@ -272,6 +302,7 @@ pub(super) fn relay(kit: &mut Kit, [x, y, top]: [f32; 3], relief: f32, span: f32
     }
     // A shorter, inset collar carries the entrance while preserving the
     // fork of sky behind it. The paired ribs lead the eye into the nave.
+    temple::throat(&mut crown, s, top);
     crown.bevel(
         PANEL,
         [-11.5, -8.45],
@@ -356,6 +387,19 @@ mod tests {
                     if env == Environment::Island {
                         assert!(at(8.47, 3.8, LIGHT));
                         assert!(!kit.items.iter().any(|i| i.id.contains(".console:")));
+                    } else {
+                        let shore = |v| {
+                            let mut eye = p(-3.2, 1.1 - rise);
+                            eye[1] += layout.side() * v;
+                            eye
+                        };
+                        let through: Vec<_> = solids
+                            .iter()
+                            .filter(|h| intersects(&h.planes, shore(3.1), shore(7.), 0., 0., 0.))
+                            .collect();
+                        assert_eq!(through.len(), 1);
+                        assert!(through[0].faces.iter().all(|face| face.material == GLASS));
+                        assert!(blocks_walk(&through[0].planes, shore(3.1), shore(7.)));
                     }
                 }
             }

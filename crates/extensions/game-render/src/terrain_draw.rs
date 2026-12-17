@@ -237,6 +237,7 @@ impl Meshes {
         let group = InstanceGroup {
             rev,
             materials: self.materials.clone(),
+            glazing: None,
             set,
             lighting: Lighting { direction: to_light, ..Lighting::DEFAULT },
             terrain_frequency: Some(1.0 / UNITS_PER_REPEAT),

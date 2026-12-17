@@ -140,12 +140,13 @@ mod published {
 
     /// Surface tags are fixed for the group's mesh revision. Only the
     /// gate uses the jamb X and remaining lifetime; only a paint-in uses
-    /// `keys`, `reveal` and `shape`.
+    /// `keys`, `reveal` and the first three components of `shape`.
     #[derive(Clone, Default)]
     pub struct Formation {
         /// Model index, vertex range, channel (1..=4 for jambs, 5..=8
         /// for their removable faces, 9 for canvas, 10 for shade mesh,
-        /// 11 for natural ground and cliff hulls, 12 for a recessed lamp).
+        /// 11 for natural ground and cliff hulls, 12 for a recessed lamp,
+        /// 13 for a bridge projection, 14 for a relic projection).
         pub spans: Arc<[(usize, std::ops::Range<usize>, u8)]>,
         /// The pieces a paint-in draws, a run of vertices each.
         pub keys: Arc<[RevealKeys]>,
@@ -157,7 +158,7 @@ mod published {
         pub reveal: [f32; 4],
         /// The paint-in's shape, in world units: how far its wire leads
         /// the fill, the width of the light panels behind the fill, the
-        /// noise on its front and a reserved component.
+        /// noise on its front and the projection clock in seconds.
         pub shape: [f32; 4],
     }
 
@@ -219,6 +220,8 @@ mod published {
         /// The model-local materials' names, by index
         /// ([`crate::instance_models::Built::materials`]).
         pub materials: Vec<String>,
+        /// A live glazing material drawn over the scene after opaque objects.
+        pub glazing: Option<u16>,
         pub set: Set,
         pub lighting: crate::model_gpu::Lighting,
         /// Live heightfields supply XY texture coordinates and the number

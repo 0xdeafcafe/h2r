@@ -103,6 +103,7 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 /// One convex solid of an instance and its box.
 struct Solid {
     hull: Hull,
+    opaque: bool,
     lo: [f32; 3],
     hi: [f32; 3],
 }
@@ -110,10 +111,14 @@ struct Solid {
 impl Solid {
     /// The solid of `faces` (rings, counter-clockwise seen from outside);
     /// `None` with no face of three points.
-    fn of(faces: &[Vec<[f32; 3]>]) -> Option<Self> {
+    fn of(piece: &agent::hot::instances::Hull) -> Option<Self> {
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
         let mut planes = Vec::new();
-        for ring in faces {
+        // A window frame can share the instance with its panes. Only a
+        // wholly glazed hull passes light. Keep its planes for footing.
+        let opaque = piece.faces.iter().any(|f| f.material != "starter/forerunner_glass");
+        for face in &piece.faces {
+            let ring = &face.ring;
             if ring.len() < 3 {
                 continue;
             }
@@ -132,7 +137,7 @@ impl Solid {
                 planes.push([n[0], n[1], n[2], dot(n, a)]);
             }
         }
-        (planes.len() >= 4).then_some(Self { hull: Hull { planes }, lo, hi })
+        (planes.len() >= 4).then_some(Self { hull: Hull { planes }, opaque, lo, hi })
     }
 
     /// Whether the segment `from + t * delta`, `t` in 0 to 1, enters it.
@@ -183,7 +188,7 @@ impl Scene {
         let solids = instances
             .iter()
             .flat_map(|i| i.hulls.iter())
-            .filter_map(|h| Solid::of(&h.faces.iter().map(|f| f.ring.clone()).collect::<Vec<_>>()))
+            .filter_map(Solid::of)
             .collect();
         Self { patches: Set::new().with(grids), solids, level, balance: Balance::Level, fixtures: fixtures(instances).collect() }
     }
@@ -196,10 +201,13 @@ impl Scene {
     /// Whether anything stands along unit `dir` from `from`: built ground
     /// within [`REACH`], the level at any distance.
     pub fn blocked(&self, from: [f32; 3], dir: [f32; 3]) -> bool {
-        let delta = dir.map(|d| d * REACH);
-        grids::segment(&self.patches, from, delta, 1.0).is_some()
-            || self.solids.iter().any(|s| s.meets(from, delta))
+        self.built_blocks(from, dir.map(|d| d * REACH))
             || self.level.as_ref().is_some_and(|l| l.blocked(from, dir))
+    }
+
+    fn built_blocks(&self, from: [f32; 3], delta: [f32; 3]) -> bool {
+        grids::segment(&self.patches, from, delta, 1.0).is_some()
+            || self.solids.iter().any(|s| s.opaque && s.meets(from, delta))
     }
 
     /// The share of the sun (towards `to_light`) the point `at` with unit
@@ -423,6 +431,16 @@ static LEVEL: Mutex<Option<Arc<Occluders>>> = Mutex::new(None);
 /// The scene and the sun objects are lit by ([`BuiltGround`]).
 static CURRENT: Mutex<Option<(Arc<Scene>, [f32; 3])>> = Mutex::new(None);
 static ANY_BUILT: AtomicBool = AtomicBool::new(false);
+
+/// One ray per view through the current geometry, independent of pending
+/// bakes. The diagonal of the full Incursion volume fits inside 1536 units.
+/// The flare must see distant ridges even outside the local shadow radius.
+const SKY_REACH: f32 = 1536.;
+
+pub(crate) fn sky_blocked(eye: [f32; 3], sun: [f32; 3]) -> bool {
+    let current = CURRENT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    current.is_some_and(|(scene, _)| scene.built_blocks(eye, sun.map(|d| d * SKY_REACH)))
+}
 
 /// The level's drawn triangles, from its load (`native_world_glue`): `None`
 /// for a level with none.
@@ -660,7 +678,7 @@ pub fn object_light(scene: &Scene, sky: &BuiltLight, centre: [f32; 3], to_light:
         for &p in &scene.fixtures {
             let d = sub(p, centre);
             let d2 = dot(d, d);
-            if d[2] > 0. && d2 < 49. && !scene.solids.iter().any(|s| s.meets(centre, d)) {
+            if d[2] > 0. && d2 < 49. && !scene.solids.iter().any(|s| s.opaque && s.meets(centre, d)) {
                 let t = ((d[2] / d2.sqrt() - 0.22) / 0.63).clamp(0., 1.);
                 spill += t * t * (3. - 2. * t) * (1. - d2 / 49.).powi(2);
             }
@@ -727,7 +745,9 @@ pub fn casters(device: &wgpu::Device, camera: [f32; 3]) -> Vec<SunMesh> {
                 None => {
                     let positions: Vec<[f32; 3]> = model.model.vertices.iter().map(|v| v.position).collect();
                     let normals: Vec<[f32; 3]> = model.model.vertices.iter().map(|v| v.normal).collect();
-                    let Ok(mesh) = SunMesh::new(device, &positions, &normals, &model.model.indices) else { continue };
+                    let indices = crate::instance_draw::caster_indices(model, group.glazing);
+                    if indices.is_empty() { continue; }
+                    let Ok(mesh) = SunMesh::new(device, &positions, &normals, &indices) else { continue };
                     mesh.with_sphere(body.sphere)
                 }
             };
@@ -778,6 +798,50 @@ mod tests {
     const UP: [f32; 3] = [0.0, 0.0, 1.0];
 
     #[test]
+    fn flare_ray_distinguishes_a_roof_an_open_view_and_a_glazed_aperture() {
+        let mut roof = cube("roof", [-2., -2., 3.], [2., 2., 3.25]);
+        let sky = UP.map(|d| d * SKY_REACH);
+        let inside = [0., 0., 1.];
+        let scene = Scene::new(&[], std::slice::from_ref(&roof), None);
+        assert!(scene.built_blocks(inside, sky));
+        assert!(!scene.built_blocks([3., 0., 1.], sky));
+        for face in &mut roof.hulls[0].faces {
+            face.material = "starter/forerunner_glass".into();
+        }
+        roof.hulls.extend(cube("frame", [1., -2., 2.9], [1.5, 2., 3.3]).hulls);
+        let scene = Scene::new(&[], &[roof], None);
+        assert!(!scene.built_blocks(inside, sky));
+        assert!(scene.built_blocks([1.25, 0., 1.], sky));
+    }
+
+    #[test]
+    fn distant_ridges_hide_the_flare_beyond_the_bake_radius() {
+        let ridge = grid([3, 0], |c, _| if (30..=34).contains(&c) { 24 * 512 } else { 0 });
+        let scene = Scene::new(&[ridge], &[], None);
+        let eye = [0., 16., 1.];
+        let low = [0.995, 0., 0.1];
+        assert!(!scene.blocked(eye, low));
+        assert!(scene.built_blocks(eye, low.map(|d| d * SKY_REACH)));
+        assert!(!scene.built_blocks(eye, [0.8 * SKY_REACH, 0., 0.6 * SKY_REACH]));
+    }
+
+    #[test]
+    fn incursion_window_passes_daylight_but_retains_footing_and_frame_shadow() {
+        let mut window = cube("skylight", [-2., -2., 2.], [2., 2., 2.06]);
+        for face in &mut window.hulls[0].faces {
+            face.material = "starter/forerunner_glass".into();
+        }
+        let pane = Scene::new(&[], std::slice::from_ref(&window), None);
+        assert_eq!(pane.sun([0.; 3], UP, UP), 1.);
+        assert_eq!(pane.sky([0.; 3], UP, 1), 1.);
+        assert!(pane.stands_on_built([0., 0., 2.26], 0.21));
+        window.hulls.extend(cube("mullion", [0.8, -2., 1.9], [1.2, 2., 2.1]).hulls);
+        let framed = Scene::new(&[], &[window], None);
+        assert_eq!(framed.sun([0.; 3], UP, UP), 1.);
+        assert_eq!(framed.sun([1., 0., 0.], UP, UP), 0.);
+    }
+
+    #[test]
     fn incursion_lamps_light_the_crew_below_but_not_through_an_intervening_deck() {
         let mut strip = cube("strip", [-1., -0.1, 4.], [1., 0.1, 4.1]);
         for face in &mut strip.hulls[0].faces {
@@ -790,6 +854,11 @@ mod tests {
         let base = below(&[], Balance::Incursion);
         let lit = below(std::slice::from_ref(&strip), Balance::Incursion);
         assert!(lit[2] > base[2] && lit[2] > lit[0]);
+        let mut lens = cube("lens", [-2., -1., 3.8], [2., 1., 3.9]);
+        for face in &mut lens.hulls[0].faces {
+            face.material = "starter/forerunner_glass".into();
+        }
+        assert_eq!(below(&[strip.clone(), lens], Balance::Incursion), lit);
         let slab = cube("deck", [-3., -3., 1.], [3., 3., 2.]);
         let shaded = below(std::slice::from_ref(&slab), Balance::Incursion);
         assert_eq!(below(&[strip, slab], Balance::Incursion), shaded);

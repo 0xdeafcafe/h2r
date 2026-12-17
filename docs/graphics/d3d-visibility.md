@@ -78,6 +78,16 @@ flowchart LR
 
 The visibility tests feed lens flares, and through them some scripted lights. All addresses are guest VAs, from a static trace.
 
+In Incursion, `render_bridge::one_frame::lights` checks the current camera
+and sun direction before submitting the sky's lenses. The flare draw host
+tests a ray across the generated route against `game_render::built_light`'s
+current terrain and opaque hulls. A distant ridge or a solid window frame
+can hide the sun. A wholly glazed pane passes the ray.
+
+The level's own
+visibility test still runs for an open view. Weapon and attachment flares
+keep their own visibility tests.
+
 - A `lens` attachment on an object (definition `+0x94`, classes `lens`, `MGS2`, `tdtl`) is not instantiated by the attachment constructor; the object render walk `0x41c80 -> 0x41c20 -> 0x41980` submits it every frame at its marker through `0x2dba0`. The native main view runs that walk in Rust (`render_bridge::one_frame::attachments`: each visible root, its children, its siblings, the guest body `0x41980` with kind 0) after the effects update; the guest walk bodies `0x41c80`, `0x41c20` and `0xd4cf0` are pruned. Lights (`ligh +0x94`, `0xc3340`) and the sky's lights (`0x3eec0`) submit theirs in the late passes: `0x2c340` (called at `0x2c15f` when the scene passes' third argument is set) walks the main view's visible-light list `[0x547f98]` with the callback `0xc3340(light, 0xffff)`, which submits the light's flare at its marker (a weapon's light at the first-person model's marker, `0x1662a1`) and queues its light volume (`ligh +0xa0`, `0x42850`), then tail-jumps to the sky's flares `0x3eec0`. The native main view makes `0x2c340` in Rust (`render_bridge::one_frame::lights`, step `LightFlares` after the attachments): the Rust gather's visible lights (`native_lights::visible_handles`, the guest's append order) each through the guest body `0xc3340`, then the guest body `0x3eec0`, under the same gate as the flare query (`one_frame::late::gate`). Effect parts (`0x179d23`) submit theirs through `0x2dba0` too.
 - `0x2dba0` registers the flare in the visibility array at `0x51f40c` (32-byte entries, `0x209b0`). The test pass `0x2dd30` (called from `0x2c2e4`) sets `ZEnable(2)`, colour writes off, `LESSEQUAL` without depth writes, and runs `0x20bb0` with the callback `0x2e540`: a quad of half-size `[2, 128]` pixels around the projected flare, pushed inline (a triangle fan with four position-register writes) through a game vertex program, its expected count the quad's area.
 - The reader `0x20770` divides the landed count by that area, clamps it to `[0, 1]`, scales it to a byte (x256, at most 255) and smooths it into the entry's visibility byte. The draw pass `0x2df00` (from `0x13b7e`, callback `0x2e9e0`) reads the visibility byte and can skip the reflection loop when the computed visibility is zero. Its billboards and the optional filtered fans are in [Retail lens-flare draws](../engine/native-render/notes/2026-11-24-lens-flares.md).

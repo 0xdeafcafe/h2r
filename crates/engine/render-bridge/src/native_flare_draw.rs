@@ -45,6 +45,11 @@ pub const FLARE_DRAW: u32 = 0x0002_df00;
 
 /// What draws the glows: boot's glue over the shared device.
 pub trait Host: Send + Sync {
+    /// Opaque live geometry absent from the level's own sky test.
+    fn sky_blocked(&self, _eye: [f32; 3], _sun: [f32; 3]) -> bool {
+        false
+    }
+
     /// Places `draw`'s passes at this point in the frame. `false`: not
     /// placed, nothing recorded.
     fn draw(&self, mem: &mut dyn GuestMemory, draw: GlowDraw) -> bool;
@@ -59,6 +64,15 @@ pub fn set_host(host: Arc<dyn Host>) {
 
 fn host() -> Option<Arc<dyn Host>> {
     HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+pub(crate) fn sky_blocked(mem: &dyn GuestMemory) -> bool {
+    let Some(light) = native_render::sun_live::noted_light() else { return false };
+    let read = |offset: u32| mem.f32(fl::CAMERA_POSITION + offset);
+    let (Ok(x), Ok(y), Ok(z)) = (read(0), read(4), read(8)) else { return false };
+    let eye = [x, y, z];
+    eye.into_iter().chain(light.to_sun).all(f32::is_finite)
+        && host().is_some_and(|host| host.sky_blocked(eye, light.to_sun))
 }
 
 /// The glows placed but not drawn, by cause.

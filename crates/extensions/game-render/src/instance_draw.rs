@@ -2,13 +2,15 @@
 //! "Into the running game"; docs/engine/native-render/objects/native-objects.md,
 //! "Live instances"): once a frame the agent's instance set
 //! (`agent::hot::instances::latest`, `world.instance.set`) goes to the
-//! opaque world pass as one model per light model
+//! world pass as one model per light model. Glazing is drawn from that
+//! same model at the view's transparent stage
 //! (`native_render::instance_models`, `native_render::bodies::publish_instances`),
 //! `quick` lit by the sun and the sky at each vertex's baked shares
 //! (`built_light`), `draft` flat. The first frame says `drawn: true` in every
 //! `world.instance.*` answer.
 //!
-//! Incursion's two shelter fabrics are procedural. Other materials use the tag
+//! Incursion's two shelter fabrics and projections are procedural.
+//! Other materials use the tag
 //! path `content/blockout/materials.yaml` picks (`blockout_build::Starter`),
 //! its base map read from the running level's map, else the disc map the set
 //! was picked from, and bound per material by the world pass, on the
@@ -33,7 +35,21 @@ use crate::built_light::{self, Item, Key};
 
 mod formation;
 mod lamp;
+mod projection;
 pub(crate) use formation::ground as incursion_ground;
+
+/// Keep the entire mesh for visibility and collision. The moving sun
+/// needs only the opaque triangles of each mixed-material instance.
+pub(crate) fn caster_indices(model: &BodyModel, pane: Option<u16>) -> std::borrow::Cow<'_, [u32]> {
+    let m = &model.model;
+    let Some(pane) = pane else { return std::borrow::Cow::Borrowed(&m.indices) };
+    let mut opaque = Vec::new();
+    for draw in m.draws.iter().filter(|d| d.material != pane) {
+        let start = draw.first_index as usize;
+        opaque.extend_from_slice(&m.indices[start..start + draw.index_count as usize]);
+    }
+    std::borrow::Cow::Owned(opaque)
+}
 
 // The blue byte of the existing vertex light stream. Channels 1..=8
 // belong to the gate. These two select procedural surfaces in models.wgsl.
@@ -142,20 +158,21 @@ fn built_groups(
                         .hulls
                         .iter()
                         .flat_map(|h| h.faces.iter())
-                        .map(|f| Face { ring: f.ring.clone(), material: f.material.clone() })
+                        .map(projection::face)
                         .collect(),
                 })
                 .collect();
             if solids.is_empty() {
                 return None;
             }
-            let built = instance_models::build(&solids);
+            let mut built = instance_models::build(&solids);
             built.model.bounds?;
             let ranges: Arc<[Range<usize>]> = built.vertices.into();
-            let spans = all.iter().filter(|i| i.light == *light)
+            let mut spans = all.iter().filter(|i| i.light == *light)
                 .zip(ranges.iter().cloned())
                 .filter_map(|(i, range)| Some((0, range, formation::instance(&i.id)?)))
-                .collect();
+                .collect::<Vec<_>>();
+            let glazing = projection::bind(&mut built.model, &built.materials, &mut spans);
             let bases = built
                 .materials
                 .iter()
@@ -166,6 +183,7 @@ fn built_groups(
             let model = Arc::new(BodyModel { model: built.model, bases, parts });
             Some((*light, InstanceGroup {
                 rev,
+                glazing,
                 materials: built.materials,
                 set: Set {
                     models: vec![model],
@@ -184,7 +202,7 @@ fn built_groups(
                 lights: Vec::new(),
                 lamp: None,
                 fixtures: Default::default(),
-                formation: bodies::Formation { spans, ..Default::default() },
+                formation: bodies::Formation { spans: spans.into(), ..Default::default() },
                 depth_offset: Some(instance_models::DEPTH_OFFSET),
             }, ranges))
         })
@@ -362,14 +380,13 @@ fn picture_from(
     Some((image, detail))
 }
 
-/// The live kit can arrive in one region commit. Resolve its opaque set
+/// The live kit can arrive in one region commit. Resolve its materials
 /// before that first draw, using the same map priority as a later edit.
 fn incursion_pictures(
     starter: &Starter, running: &str, mut read: impl FnMut(&str, &str) -> Option<Image>,
 ) -> Images {
     let mut pictures = Images::new();
     let kit = starter.sets.get("forerunner").into_iter().flatten()
-        .filter(|role| role.as_str() != "forerunner_glass")
         .map(|role| format!("starter/{role}"));
     for name in kit.chain(std::iter::once(FIELD_PANEL.to_owned())) {
         let Some((path, maps)) = shader_sources(starter, &name, Some(running)) else { continue };
@@ -524,7 +541,7 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
     if held.as_ref().is_none_or(|(at, _, _)| *at != key) {
         let mut names = materials_of(&all);
         if incursion {
-            names.retain(|name| fabric_channel(name).is_none());
+            names.retain(|name| fabric_channel(name).is_none() && projection::channel(name).is_none());
         }
         request(&names, running.as_deref());
         let instance_image = |m: &str| IMAGES.lock().unwrap_or_else(|e| e.into_inner())
@@ -634,8 +651,10 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
     let drawn = formation::batch::frame(preview.as_ref(), running.as_deref(), &pieces, &mut out);
     if incursion {
         let lamp = player.and_then(|(_, lamp)| lamp);
+        let seconds = projection::seconds();
         for group in out.iter_mut().filter(|g| g.built.is_some()) {
             group.lamp = lamp;
+            group.formation.shape[3] = seconds;
         }
     }
     bodies::publish_instances(out);
@@ -674,6 +693,42 @@ mod tests {
                 planes: Vec::new(),
             }],
         }
+    }
+
+    #[test]
+    fn a_projection_uses_only_the_lens_corners_and_never_casts_a_shadow() {
+        for (marker, channel) in [("incursion/bridge_projection", 13), ("incursion/relic_projection", 14)] {
+            let mut lens = one_box("starter/forerunner_light", "quick");
+            lens.hulls[0].faces[0].material = marker.into();
+            let pane = one_box("starter/forerunner_glass", "quick");
+            let mut built = groups(1, &[lens.clone(), pane], None, None, &|_| None);
+            bind_surfaces(true, &mut built);
+            let group = &built[0].1;
+            let body = &group.set.models[0];
+            assert_eq!(group.materials[usize::from(group.glazing.unwrap())], "starter/forerunner_glass");
+            assert_eq!(caster_indices(body, group.glazing).len(), 30);
+            assert_eq!(&*group.formation.spans, &[(0, 0..4, channel), (0, 4..24, 12)]);
+            assert_eq!(body.model.vertices[0].uv, [-1., -1.]);
+            assert_eq!(body.model.vertices[2].uv, [1., 1.]);
+            assert!((body.model.vertices[2].position[2] - 1.84).abs() < 0.0001);
+            assert_eq!(lens.hulls[0].faces[0].ring[2][2], 1.);
+            let alone = groups(2, &[lens], None, None, &|_| None);
+            let single = &alone[0].1;
+            assert_eq!(caster_indices(&single.set.models[0], single.glazing).len(), 30);
+        }
+    }
+
+    #[test]
+    fn a_mixed_glass_hull_keeps_every_face_but_casts_only_its_frame() {
+        let mut box_ = one_box("starter/forerunner_glass", "quick");
+        box_.hulls[0].faces[0].material = "starter/forerunner_metal".into();
+        let built = groups(1, &[box_], None, None, &|_| None);
+        let group = &built[0].1;
+        let model = &group.set.models[0];
+        assert_eq!(group.materials[usize::from(group.glazing.unwrap())], "starter/forerunner_glass");
+        assert_eq!(model.model.indices.len(), 36);
+        assert_eq!(caster_indices(model, group.glazing).len(), 6);
+        assert_eq!(caster_indices(model, None).len(), 36);
     }
 
     #[test]
@@ -848,8 +903,8 @@ mod tests {
             donor_reads += 1;
             Some(Image::solid([20, 0, 0, 255]))
         });
-        assert_eq!(donor_reads, 6);
-        let all = ["wall", "panel", "trim", "metal", "floor", "tech", "light"]
+        assert_eq!(donor_reads, 7);
+        let all = ["wall", "panel", "trim", "metal", "floor", "tech", "light", "glass"]
             .map(|role| one_box(&format!("starter/forerunner_{role}"), "quick"));
         let mut cache = ImageCache::default();
         let floor = (level.to_owned(), "starter/forerunner_floor".to_owned());

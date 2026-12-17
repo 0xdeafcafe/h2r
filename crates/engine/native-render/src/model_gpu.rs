@@ -96,6 +96,7 @@ struct FrameUniform {
     formation: [[f32; 4]; 4],
     lamp: [[f32; 4]; 3],
     fixtures: [[f32; 4]; 4],
+    eye: [f32; 4],
 }
 
 impl FrameUniform {
@@ -263,7 +264,7 @@ struct Receive {
     shader: wgpu::ShaderModule,
     layout: wgpu::BindGroupLayout,
     group: Option<(u64, wgpu::BindGroup)>,
-    pipelines: HashMap<(wgpu::TextureFormat, wgpu::TextureFormat, bool), wgpu::RenderPipeline>,
+    pipelines: HashMap<(wgpu::TextureFormat, wgpu::TextureFormat, bool, bool), wgpu::RenderPipeline>,
 }
 
 fn render_pipeline(
@@ -273,6 +274,7 @@ fn render_pipeline(
     color: wgpu::TextureFormat,
     depth: wgpu::TextureFormat,
     overdraw: bool,
+    glazing: bool,
 ) -> wgpu::RenderPipeline {
     let groups: Vec<Option<&wgpu::BindGroupLayout>> = layouts.iter().map(|l| Some(*l)).collect();
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -314,7 +316,7 @@ fn render_pipeline(
         depth_stencil: Some(wgpu::DepthStencilState {
             format: depth,
             // Overdraw counts every write: no depth test, no depth write.
-            depth_write_enabled: Some(!overdraw),
+            depth_write_enabled: Some(!overdraw && !glazing),
             depth_compare: Some(if overdraw { wgpu::CompareFunction::Always } else { wgpu::CompareFunction::LessEqual }),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
@@ -333,13 +335,32 @@ fn render_pipeline(
                         operation: wgpu::BlendOperation::Add,
                     },
                     alpha: wgpu::BlendComponent::REPLACE,
-                }),
+                }).or_else(|| glazing.then_some(wgpu::BlendState::ALPHA_BLENDING)),
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
         multiview_mask: None,
         cache: None,
     })
+}
+
+// Live groups have world-space part boxes. A closed panel contributes one
+// optical layer. Composite separate panels from the farthest one forward.
+fn live_layer(
+    frame: &mut FrameObjects,
+    boxes: &HashMap<u32, Vec<crate::instances::PartBox>>,
+    pane: u16,
+    glazing: bool,
+    eye: [f32; 3],
+) {
+    frame.draws.retain(|d| (d.material == pane) == glazing);
+    if glazing {
+        let distance = |d: &crate::instances::FrameDraw| {
+            let part = boxes.get(&d.model)?.iter().find(|p| p.first_index == d.first_index)?;
+            Some((0..3).map(|k| (0.5 * (part.min[k] + part.max[k]) - eye[k]).powi(2)).sum::<f32>())
+        };
+        frame.draws.sort_by(|a, b| distance(b).unwrap_or_default().total_cmp(&distance(a).unwrap_or_default()));
+    }
 }
 
 /// The frame uniform's offset row for `offset`.
@@ -363,8 +384,10 @@ pub struct GpuModels {
     terrain_materials: HashMap<u16, (Image, wgpu::BindGroup)>,
     white: wgpu::TextureView,
     shader: wgpu::ShaderModule,
-    /// Per colour and depth format, and whether it counts overdraw.
-    pipelines: HashMap<(wgpu::TextureFormat, wgpu::TextureFormat, bool), wgpu::RenderPipeline>,
+    /// Per colour and depth format, overdraw mode and glazing pass.
+    pipelines: HashMap<(wgpu::TextureFormat, wgpu::TextureFormat, bool, bool), wgpu::RenderPipeline>,
+    pub(crate) glazing: bool,
+    pub(crate) pane: Option<u16>,
     /// The debug mode this pass draws in, when not the view's
     /// ([`crate::debug_mode::current`]): a test's own.
     pub debug_mode: Option<crate::debug_mode::DebugMode>,
@@ -531,6 +554,8 @@ impl GpuModels {
             pipelines: HashMap::new(),
             debug_mode: None,
             drawing: crate::debug_mode::DebugMode::Lit,
+            glazing: false,
+            pane: None,
             current: FrameObjects::default(),
             lighting: Lighting::DEFAULT,
             terrain_frequency: None,
@@ -747,6 +772,9 @@ impl GpuModels {
         let frustum = Frustum::from_view_projection(&crate::immersive::cull_camera_for(*camera).view_projection());
         let models = &self.models;
         self.current = pack(&|i: u32| models.get(i as usize).map(|m| &m.model), objects, Some(&frustum));
+        if let Some(pane) = self.pane {
+            live_layer(&mut self.current, &self.part_boxes, pane, self.glazing, camera.position);
+        }
         if !self.part_boxes.is_empty() {
             let boxes = &self.part_boxes;
             crate::instances::cull_parts(&mut self.current, &|i| boxes.get(&i).map(Vec::as_slice), &frustum);
@@ -771,6 +799,7 @@ impl GpuModels {
             formation: self.formation,
             lamp: self.lamp.map(|l| l.rows(camera)).unwrap_or_default(),
             fixtures: nearby(&self.fixtures, camera.position),
+            eye: [camera.position[0], camera.position[1], camera.position[2], f32::from(self.glazing)],
         };
         uploads.write(&self.frame, 0, bytemuck::bytes_of(&u));
         let node_bytes: &[u8] = bytemuck::cast_slice(&self.current.nodes);
@@ -798,17 +827,18 @@ impl GpuModels {
 
     fn pipeline(&mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat) {
         let overdraw = self.drawing == crate::debug_mode::DebugMode::Overdraw;
+        let glazing = self.glazing;
         if self.receiving
             && let Some(r) = self.receive.as_mut()
         {
             let layouts = [&self.frame_layout, &self.model_layout, &self.material_layout, &r.layout];
             let shader = &r.shader;
-            r.pipelines.entry((color, depth, overdraw)).or_insert_with(|| render_pipeline(device, shader, &layouts, color, depth, overdraw));
+            r.pipelines.entry((color, depth, overdraw, glazing)).or_insert_with(|| render_pipeline(device, shader, &layouts, color, depth, overdraw, glazing));
             return;
         }
         let (shader, layouts) = (&self.shader, [&self.frame_layout, &self.model_layout, &self.material_layout]);
-        self.pipelines.entry((color, depth, overdraw)).or_insert_with(|| {
-            render_pipeline(device, shader, &layouts, color, depth, overdraw)
+        self.pipelines.entry((color, depth, overdraw, glazing)).or_insert_with(|| {
+            render_pipeline(device, shader, &layouts, color, depth, overdraw, glazing)
         });
     }
 
@@ -895,7 +925,7 @@ impl GpuModels {
     ) -> usize {
         if self.current.draws.is_empty() { return 0; }
         self.pipeline(device, color_format, depth_format);
-        let key = (color_format, depth_format, self.drawing == crate::debug_mode::DebugMode::Overdraw);
+        let key = (color_format, depth_format, self.drawing == crate::debug_mode::DebugMode::Overdraw, self.glazing);
         // The receiving pass and its sun group, where the frame reads the
         // live sun (`prepare`).
         let receive = self
@@ -942,6 +972,27 @@ pub const INSTANCE_RECORD_SIZE: usize = std::mem::size_of::<InstanceRecord>();
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn glazing_is_exclusive_and_composites_from_the_far_side() {
+        use crate::instances::{FrameDraw, PartBox};
+        let mut frame = FrameObjects::default();
+        let mut boxes = HashMap::new();
+        for (first_index, material) in [(0, 7), (6, 3), (12, 7)] {
+            frame.draws.push(FrameDraw { model: 0, material, first_index, index_count: 6, instance: 0 });
+            let centre = [first_index as f32, 0., 0.];
+            boxes.entry(0).or_insert_with(Vec::new).push(PartBox { first_index, min: centre, max: centre });
+        }
+        let layer = |glass, x| {
+            let mut view = frame.clone();
+            live_layer(&mut view, &boxes, 7, glass, [x, 0., 0.]);
+            view.draws.iter().map(|d| d.first_index).collect::<Vec<_>>()
+        };
+        assert_eq!(layer(false, -1.), [6]);
+        assert_eq!(layer(true, -1.), [12, 0]);
+        assert_eq!(layer(true, 13.), [0, 12]);
+        shaders::validate(SHADER).expect("live glazing");
+    }
     use crate::pass_state::DepthOffset;
 
     #[test]

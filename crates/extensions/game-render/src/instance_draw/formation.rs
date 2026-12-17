@@ -37,6 +37,16 @@ fn join(opening: usize) -> [f32; 2] {
 /// to cool behind the panels (seconds).
 const NOISE: f32 = 3.0;
 const COOL: f32 = 1.5;
+// The first valley is already playable. Its survey lasts this many seconds
+// before the fill leaves the pad, regardless of render rate.
+const SURVEY: f32 = 5.5;
+
+fn launch_run(seed: u64) -> Run {
+    // The furthest corner of the opening lies at (224, ±96). The shader
+    // measures radial arrival directly. A negative lead marks the survey
+    // and carries its duration instead of a wire distance.
+    Run { span: CANYON.hypot(96.), speed: 94., ahead: -SURVEY, band: 18., seed: (seed & 0xffff) as f32 }
+}
 
 fn place(id: &str) -> Option<(u8, &str)> {
     let (slot, name) = id.strip_prefix("live.")?.split_once('.')?;
@@ -105,6 +115,7 @@ struct Step {
     front: [f32; 4],
     strength: [f32; 4],
     paint: Option<(usize, Option<f32>)>,
+    launch: Option<f32>,
 }
 
 #[derive(Default)]
@@ -115,6 +126,7 @@ struct Tracker {
     seen: u8,
     started: [Option<Instant>; 4],
     paint: [Phase; 4],
+    launch: Phase,
 }
 
 impl Tracker {
@@ -129,8 +141,27 @@ impl Tracker {
             };
         }
         let added = present & !self.seen;
+        if self.seen == 0 && present == 1 {
+            self.launch = Phase::Waiting;
+        }
         self.seen |= present;
         let mut out = Step::default();
+        if present != 1 {
+            self.launch = Phase::Idle;
+        } else if matches!(self.launch, Phase::Waiting) && let Some(x) = self.player_x {
+            // A spectator can see the first patch before the local player
+            // exists. Don't spend their preview during map setup or replay
+            // it on returning to the pad from a running game.
+            self.launch = if x.abs() <= 24. { Phase::Running(now) } else { Phase::Idle };
+        }
+        if let Phase::Running(at) = self.launch {
+            let elapsed = now.duration_since(at).as_secs_f32();
+            if self.player_x.is_some() && launch_run(0).rows(elapsed).is_some() {
+                out.launch = Some(elapsed);
+            } else {
+                self.launch = Phase::Idle;
+            }
+        }
         for (i, start) in self.started.iter_mut().enumerate() {
             let previous = 1u8 << i;
             let bit = previous << 1;
@@ -220,7 +251,7 @@ impl Run {
     /// `elapsed` seconds after the fill started; none once it has ended,
     /// however late the frame.
     fn rows(&self, elapsed: f32) -> Option<([f32; 4], [f32; 4])> {
-        let front = self.speed * elapsed.max(0.);
+        let front = self.speed * (elapsed.max(0.) + self.ahead.min(0.));
         (front < self.end()).then_some(([front, self.span, self.speed, self.seed], [self.ahead, self.band, NOISE, 0.]))
     }
 }
@@ -337,6 +368,18 @@ impl State {
             group.formation.front = step.front;
             group.formation.strength = step.strength;
         }
+        if let Some(t) = step.launch {
+            let mut mine: Vec<_> = pieces.iter().filter(|p| place(p.id).is_some_and(|(s, _)| s == 0)).collect();
+            mine.sort_by_key(|p| p.id);
+            let print = fingerprint(&mine);
+            if self.paint.as_ref().is_none_or(|p| p.slot != 0 || p.print != print) {
+                self.paint = Some(Paint::launch(print, generation, &mine));
+            }
+            if let Some(p) = &self.paint {
+                p.apply(p.run.rows(t), pieces, groups);
+            }
+            return;
+        }
         let mut rows = None;
         match step.paint {
             None => self.paint = None,
@@ -369,6 +412,24 @@ impl State {
 }
 
 impl Paint {
+    fn launch(print: u64, generation: u64, mine: &[&Piece]) -> Self {
+        // No per-vertex pathfinding on the opening frame. Equal-sized
+        // heightfield patches share the same tag array. Only walls need
+        // polygon corner classes, so their outlines stay legible.
+        let mut grids: HashMap<usize, Arc<[[u8; 2]]>> = HashMap::new();
+        let mut keys = HashMap::new();
+        for piece in mine {
+            let n = piece.vertices.len();
+            let tags = if piece.instance.is_none() {
+                Arc::clone(grids.entry(n).or_insert_with(|| vec![[0, 0]; n].into()))
+            } else {
+                corners(piece.instance, n).into_iter().map(|class| [class, 0]).collect()
+            };
+            keys.insert(piece.id.to_owned(), tags);
+        }
+        Self { slot: 0, print, run: launch_run(print ^ generation), keys }
+    }
+
     fn apply(&self, rows: Option<([f32; 4], [f32; 4])>, pieces: &[Piece], groups: &mut [InstanceGroup]) {
         let p = self;
         let stamp = (p.print ^ u64::from(p.slot).rotate_right(8)) | 1;
@@ -432,6 +493,81 @@ mod tests {
     fn dust(tracker: &mut Tracker, generation: u64, mask: u8, now: Instant) -> ([f32; 4], [f32; 4]) {
         let s = tracker.step(generation, mask, [3; 4], now);
         (s.front, s.strength)
+    }
+
+    #[test]
+    fn survey_waits_for_the_local_player_then_fills_outward_once() {
+        let t = Instant::now();
+        let mut tracker = Tracker::default();
+        let mut frame = |generation, player, at| {
+            tracker.player_x = player;
+            tracker.step(generation, 1, [3; 4], t + Duration::from_secs(at)).launch
+        };
+        assert_eq!(frame(1, None, 0), None);
+        assert_eq!(frame(1, Some(0.), 60), Some(0.));
+        assert_eq!(frame(1, Some(8.), 65), Some(5.));
+        assert_eq!(frame(1, Some(12.), 68), Some(8.));
+        assert_eq!(frame(1, Some(0.), 70), None);
+        assert_eq!(frame(1, None, 71), None);
+        assert_eq!(frame(1, Some(0.), 72), None, "respawn");
+        assert_eq!(frame(2, Some(72.), 73), None, "joined down the road");
+        assert_eq!(frame(2, Some(0.), 74), None, "return to pad");
+        assert_eq!(frame(3, Some(-2.), 75), Some(0.));
+        let run = launch_run(123);
+        let (start, shape) = run.rows(0.).unwrap();
+        assert_eq!(start[0] / start[2], -SURVEY);
+        assert_eq!(shape[0], -SURVEY);
+        assert_eq!(run.rows(SURVEY).unwrap().0[0], 0.);
+        assert!(run.rows(8.25).unwrap().0[0] > CANYON.hypot(96.) + NOISE);
+        assert!(run.rows(10.).is_none());
+    }
+
+    #[test]
+    fn an_early_destination_preempts_the_survey_without_delaying_the_join() {
+        let t = Instant::now();
+        let mut tracker = Tracker { player_x: Some(0.), ..Default::default() };
+        assert_eq!(tracker.step(1, 1, [3; 4], t).launch, Some(0.));
+        tracker.player_x = Some(CANYON - 10.);
+        let destination = tracker.step(1, 3, [0; 4], t + Duration::from_secs(1));
+        assert_eq!(destination.launch, None);
+        assert_eq!(destination.paint, Some((0, Some(0.))));
+        assert_eq!(tracker.step(1, 1, [3; 4], t + Duration::from_secs(2)).launch, None);
+        assert_eq!(tracker.step(2, 3, [0; 4], t + Duration::from_secs(3)).launch, None);
+    }
+
+    #[test]
+    fn survey_shares_ground_tags_and_leaves_other_geometry_alone() {
+        use native_render::bodies::ModelLight;
+        use native_render::model_gpu::vertex_light;
+        let all = [cuboid("live.0.hall:0", [0., 0., 0.], [2., 2., 2.])];
+        let (_, mut group, _) = super::super::built_groups(1, &all, None, None, &|_| None).remove(0);
+        let open = Arc::new(vec![vertex_light(1., 1.); 24]);
+        group.lights = vec![ModelLight { model: 0, rev: 5, light: Arc::clone(&open) }];
+        let pristine = group.clone();
+        let ids = ["live.0.ground.-1.-1", "live.0.ground.0.0", "unrelated"];
+        let pieces = ids.iter().enumerate().map(|(i, &id)| Piece {
+            id, group: 0, model: 0, vertices: i * 8..i * 8 + 8, instance: None,
+        }).collect::<Vec<_>>();
+        let t = Instant::now();
+        let mut state = State::default();
+        state.tracker.player_x = Some(0.);
+        let mut frame = |group: &mut InstanceGroup, at| {
+            state.step(1, ids.into_iter(), std::iter::empty(), &pieces, std::slice::from_mut(group), t + Duration::from_secs(at));
+        };
+        frame(&mut group, 0);
+        let keys = &group.formation.keys;
+        assert_eq!(keys.len(), 2);
+        assert!(Arc::ptr_eq(&keys[0].keys, &keys[1].keys));
+        assert!(group.formation.reveal[0] < 0.);
+        assert_eq!(group.formation.shape[0], -SURVEY);
+        assert!(Arc::ptr_eq(&group.lights[0].light, &open));
+        assert_eq!(group.set.bodies, pristine.set.bodies);
+        assert!(Arc::ptr_eq(&group.set.models[0], &pristine.set.models[0]));
+        let mut late = pristine;
+        frame(&mut late, 12);
+        assert!(late.formation.keys.is_empty());
+        assert_eq!(late.formation.reveal, [0.; 4]);
+        assert_eq!(late.lights[0].rev, 5);
     }
 
     #[test]

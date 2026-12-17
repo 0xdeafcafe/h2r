@@ -47,6 +47,12 @@ pub(super) async fn submit(cx: &Cx, lights: &[u32]) -> Result<(), EntryError> {
     if let Err(fault) = cx.read(|m| note_fallback(m)) {
         crate::gap::once(format_args!("one_frame lights: the sky tag's sun does not read ({fault:?}); no fallback sun noted"));
     }
+    // Test the same eye and solar direction the sky submission uses.
+    // Object lights above are independent. Skip before changing the tag
+    // or turning existing entries, so no unrelated lens is displaced.
+    if cx.read(|m| crate::native_flare_draw::sky_blocked(m)) {
+        return Ok(());
+    }
     let live = live_sun();
     let moved = match live {
         Some((tag, live)) => cx.write(|m| move_sky_lights(m, tag, live))?,

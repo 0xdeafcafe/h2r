@@ -96,6 +96,34 @@ Only the outgoing gate's three removable webs (`live.P.web.0:0` through `live.P.
 
 The dust keeps opaque coverage and the same depth. It changes no mesh, collision, shadow map or terrain reveal.
 
+#### Opening survey
+
+The first valley has a separate visual clock. When slot zero is the only
+place installed and the local player first appears within 24 units along
+the road from the pad, `instance_draw::formation::Tracker` starts a single
+5.5-second wireframe preview. The player can move immediately.
+
+A restored
+multi-place route skips the preview. Streaming a destination interrupts
+it, and returning to the pad or respawning cannot replay it.
+
+`models.wgsl` bends the distant lattice into shifting foothills and
+ridges around a meandering channel and lake. The channel is a visual
+guide during the survey. It has no water volume. The ground within ten
+units of the camera retains its installed height.
+
+In the last 1.85 seconds
+the lattice settles onto the published terrain before the light panels
+spread radially from the pad at 94 world units per second. The last trace
+cools by ten seconds from launch. Physics, navigation and the Director
+use the published geometry throughout.
+
+`launch_run` stores the negative preview duration in `shape.x`. The
+front starts at that duration times speed and reaches zero at the pad.
+The shader reads radius from world XY, so equal-sized patches share a
+single tag array. Later destinations use positive wire distances and
+the arrival keys below.
+
 #### Paint-in
 
 The gallery hood and temple recess use the installed cool light bitmap.

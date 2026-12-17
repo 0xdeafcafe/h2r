@@ -3,7 +3,7 @@
 //! landing in plan and the lower floor in height. The centre of each
 //! aisle belongs to the packed native flight. The side walks are for
 //! players and are verified against the final solids in place/check.
-use super::architecture::{LIGHT, TRIM};
+use super::architecture::{LIGHT, TRIM, temple};
 use super::{Kit, MASS, PANEL, SLOT, Section};
 
 fn draw(byte: u8) -> f32 {
@@ -118,7 +118,7 @@ pub(super) fn wall_complex(kit: &mut Kit, [x, y, top]: [f32; 3], vault: f32, sha
     for range in [[-9.5, -1.55], [1.55, 9.5]] {
         room.bevel(MASS, range, s, [-5.15, -4.55], [-0.45, top - 0.3], 0.2);
     }
-    room.bevel(PANEL, [-9.5, 9.5], s, [4.85, 5.5], [-0.45, top - 0.3], 0.25);
+    super::architecture::river_window(&mut room, s, top);
     room.bevel(
         MASS,
         [-9.5, -8.6],
@@ -292,6 +292,7 @@ pub(super) fn relic_temple(kit: &mut Kit, [x, y, top]: [f32; 3], shape: [u8; 8])
             );
         }
     }
+    temple::lantern(&mut nave, s, top, eaves, gap);
     nave.place(kit, "temple_nave", [x, y, 0.], 0.);
 
     let mut crypt = Section::default();
@@ -306,7 +307,7 @@ pub(super) fn relic_temple(kit: &mut Kit, [x, y, top]: [f32; 3], shape: [u8; 8])
         [3.25, top - 0.38],
         0.48,
     );
-    crypt.bevel(MASS, [-9.5, 9.5], s, [5.35, 5.95], [-0.55, top - 0.38], 0.3);
+    temple::reliquary(&mut crypt, s, top);
     crypt.bevel(PANEL, [8.9, 9.5], s, [-4.45, 5.35], [-0.5, top - 0.38], 0.3);
     // The diagonal from the packed lower aisle to the relic passes
     // beside this cheek. The back walk approaches on its opposite side.
@@ -318,22 +319,8 @@ pub(super) fn relic_temple(kit: &mut Kit, [x, y, top]: [f32; 3], shape: [u8; 8])
         [0., 4.2 + draw(shape[3])],
         0.32,
     );
-    // Paired cut stone uprights around a dormant metal recess. The
-    // physical pickup stands on the verified floor, never on a prop.
-    for a in [3.35, 7.85] {
-        crypt.bevel(MASS, [a, a + 0.65], s, [4.2, 5.4], [0., top - 0.42], 0.48);
-    }
-    crypt.cut(
-        SLOT,
-        [4., 7.85],
-        s,
-        &[[5.05, 0.32], [5.35, 0.32], [5.35, 4.8], [5.05, 4.1]],
-    );
-    crypt.bevel(PANEL, [3.35, 8.5], s, [3.8, 5.35], [4.15, 5.15], 0.45);
-    // The light follows the recess, well above the pickup and walk checks.
-    crypt.bevel(LIGHT, [4.45, 7.4], s, [4.12, 4.38], [4.06, 4.17], 0.04);
-    // Both openings share a single tilted canopy and shadow band. Give
-    // the central door the same luminous edge as the shrine within.
+    // Both openings share a tilted canopy and shadow band. The central
+    // door has a narrow metal lip on the outer edge.
     crypt.cut(
         PANEL,
         [-4.2, 1.84],
@@ -347,7 +334,7 @@ pub(super) fn relic_temple(kit: &mut Kit, [x, y, top]: [f32; 3], shape: [u8; 8])
         ],
     );
     crypt.bevel(TRIM, [-4.32, 1.96], s, [-6.98, -6.68], [3.78, 4.16], 0.12);
-    crypt.bevel(LIGHT, [-0.8, 0.8], s, [-7.04, -6.86], [3.84, 3.98], 0.05);
+    crypt.bevel(SLOT, [-0.8, 0.8], s, [-7.04, -6.86], [3.84, 3.98], 0.05);
     for range in [[-4.34, -3.6], [1.18, 1.92], [7.36, 8.1]] {
         crypt.cut(
             PANEL,
@@ -360,9 +347,6 @@ pub(super) fn relic_temple(kit: &mut Kit, [x, y, top]: [f32; 3], shape: [u8; 8])
                 [-5.8, top - 0.32],
             ],
         );
-    }
-    for a in [4.21, 7.36] {
-        crypt.bevel(TRIM, [a, a + 0.24], s, [4.84, 5.16], [0.24, 4.35], 0.11);
     }
     crypt.place(kit, "temple_crypt", [x, y, 0.], 0.);
 }
