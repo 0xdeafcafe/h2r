@@ -485,6 +485,13 @@ then names the sector under the live ground
 without the bit is as above. Tests: `query::extra_tests`
 (`a_live_hit_takes_the_surface_and_the_placement_of_the_level_beneath`).
 
+A biped's patch contact can name its supporting surface without a cast.
+`live_floor::terrain_contact` decodes the exact cell and triangle in
+the current BSP's published patch set. The point must lie in the face,
+within 0.02 world units of its plane, with squared normal error at most
+0.02. Only a floor binding on that face can supply the surface. Retired
+keys, hull contacts and unbound ground supply none.
+
 The level's Havok ray (entry I) also sees the hulls' faces, as extra keys after the tree's own ([havok-structure.md](../sim-havok/havok-structure.md), "Live hull faces"), so a vehicle's wheel rays find a live hull as ground.
 
 `collision.stats` counts this path in its `live` block, per world and since

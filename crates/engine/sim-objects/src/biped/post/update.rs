@@ -50,6 +50,7 @@ use crate::kinds::biped::{LATCH, tail};
 use crate::{BipedPart, ObjectCore, UnitPart};
 use guest_layout::datum::layout::DATA;
 use guest_layout::points;
+use sim_collision::{layout, live_faces, live_floor};
 
 /// `.rdata`: a squared speed.
 const K_45DBDC: u32 = 0x0045_dbdc;
@@ -325,7 +326,8 @@ fn contact_words(host: &mut impl BipedHost, object: u32, structure: u32, thing: 
 /// of its word `+4`; its two fields are bits 16 to 28 and 0 to 15): 1 a
 /// surface index alone, 4 an object through the per-index table and its
 /// model's part surfaces (`1efb40`, then the shape `1efd80` answers), 5 a
-/// structure surface; any other kind, and none, take the record's own
+/// structure surface; a live terrain key can name a verified BSP surface.
+/// Any other kind, and none, take the record's own
 /// object `+18` when it is in the world (body `+4` bit 22).
 async fn contact_switch<H: BipedHost>(host: &mut H, object: u32, component: u32, index: u32) {
     let record = at(host.read32(at(component, 0x88)), index.wrapping_mul(0x48));
@@ -360,10 +362,35 @@ async fn contact_switch<H: BipedHost>(host: &mut H, object: u32, component: u32,
                 }
                 return;
             }
+            live_faces::KEY_TYPE if word & live_faces::PATCH_BIT != 0 => {
+                if let Some(surface) = terrain_support(host, record, word) {
+                    contact_words(host, object, NONE, NONE, NONE, surface, NONE);
+                    return;
+                }
+            }
             _ => {}
         }
     }
     own_object(host, object, record);
+}
+
+fn terrain_support(host: &impl BipedHost, record: u32, key: u32) -> Option<u32> {
+    if host.read32(at(record, 0x18)) != NONE || host.read8(at(record, 0x44)) & 2 != 0 {
+        return None;
+    }
+    let bsp = host.read32(super::SURFACES);
+    let vector = |offset: u32| [0u32, 1, 2].map(|i| f(host, at(record, offset + 4 * i)));
+    let surface = live_floor::terrain_contact(
+        host.read16(layout::BSP_INDEX) as i16,
+        host.read32(STRUCTURE),
+        bsp,
+        key,
+        vector(0x1c),
+        vector(0x28),
+    )?;
+    // The following ground-sector lookup uses the active BSP's surface
+    // array. Only that lookup owns the sector cache at body +0x358.
+    (u32::from(surface) < host.read32(at(bsp, 0x28))).then_some(u32::from(surface))
 }
 
 /// Whether the object `contact` is in the world (body flags bit 22).
@@ -418,6 +445,73 @@ mod tests {
     use super::super::input::STATE_TABLE;
     use super::*;
     use crate::biped::set_core;
+
+    #[test]
+    fn terrain_contact_publishes_only_the_active_surface_until_the_next_update() {
+        use sim_collision::{live_floor::{Floor, Source}, patches};
+        use std::sync::Arc;
+
+        let at = [18, -12];
+        let grid = Arc::new(patches::Grid::new(at, 1280, vec![0; 65 * 65], [0; 64]).unwrap());
+        patches::publish(vec![grid]);
+        let set = patches::current().unwrap();
+        let slot = set.slot_at(at).unwrap();
+        let key = live_faces::patch_key(slot, set.generation(slot), 3 * 64 + 55, 0);
+        let floor = Floor {
+            surface: 219,
+            quad: [[602.5, -383., 2.5], [608., -383., 2.5], [608., -378.5, 2.5], [602.5, -378.5, 2.5]],
+            faces: vec![(Source::Patch(at), [0., 0., 1., 2.5])],
+        };
+        live_floor::publish(5, 2, 0x4000, 0x5000, vec![floor]).unwrap();
+        let mut f = Fake::default();
+        let o = f.biped();
+        set_core(&mut f, o, ObjectCore::PHYSICS, 0xe300_0005);
+        f.put(points::PHYSICS_COMPONENTS.base, 0x1800);
+        f.put(0x1800 + DATA, 0x2000);
+        let component = 0x2000 + 5 * 0xa0;
+        f.put(component + 0x88, 0x3000);
+        f.put(component + 0x8c, 1);
+        f.put(layout::BSP_INDEX, 2);
+        f.put(STRUCTURE, 0x4000);
+        f.put(super::super::SURFACES, 0x5000);
+        f.put(0x5000 + 0x28, 220);
+        let position = [603.96967f32, -382.08493, 2.51];
+        set_core(&mut f, o, ObjectCore::POSITION, position);
+        f.put(0x3000 + 4, key);
+        f.put(0x3000 + 0x18, NONE);
+        for (i, v) in position.into_iter().enumerate() {
+            f.put(0x3000 + 0x1c + 4 * i as u32, v.to_bits());
+        }
+        f.put(0x3000 + 0x30, 0.99999994f32.to_bits());
+        // The ordinary physics output selects contact zero. The registered
+        // step then independently selects the same contact at the feet.
+        set_part(&mut f, o, BipedPart::STATE, 3);
+        f.put(STATE_TABLE + 8, 0x000d_d25d);
+        block_on(post_update(&mut f, o));
+        assert_eq!(part(&f, o, BipedPart::GROUND_SURFACE), 219);
+        assert_eq!(part(&f, o, BipedPart::GROUND_AUX), NONE);
+        assert_eq!(part(&f, o, BipedPart::WORLD_POSITION), position.map(f32::to_bits));
+        set_part(&mut f, o, BipedPart::STATE, 1);
+        let step = |f: &mut Fake| {
+            step_host::mark_stepped(o, Some([0.; 3]));
+            block_on(post_update(f, o));
+            assert_eq!(part(f, o, BipedPart::GROUND_AUX), NONE);
+            assert_eq!(part(f, o, BipedPart::GROUND_OBJECT), NONE);
+            assert_eq!(part(f, o, BipedPart::GROUND_STRUCTURE), NONE);
+            assert_eq!(part(f, o, BipedPart::GROUND_KEY), NONE);
+            part(f, o, BipedPart::GROUND_SURFACE)
+        };
+        assert_eq!(step(&mut f), 219);
+        f.put(layout::BSP_INDEX, 1);
+        assert_eq!(step(&mut f), NONE);
+        f.put(layout::BSP_INDEX, 2);
+        f.put(0x5000 + 0x28, 219);
+        assert_eq!(step(&mut f), NONE);
+        f.put(0x5000 + 0x28, 220);
+        assert_eq!(step(&mut f), 219);
+        patches::publish(Vec::new());
+        assert_eq!(step(&mut f), NONE);
+    }
 
     #[test]
     fn stepped_ground_publishes_the_matching_surface_without_replacing_motion() {

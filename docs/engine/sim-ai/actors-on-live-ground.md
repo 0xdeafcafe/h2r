@@ -217,12 +217,18 @@ plane, the default material, no leaf run (`+0x4c`).
 | objects off | the level's sector is wanted; a hit on an object would name the object's |
 | position kept | the actor, its path points and its firing positions stand on the live surface |
 
-Cost: one more walk of the level, and of its pathfinding instances, for
-each bit-18 query whose nearest hit is live. A biped standing on live
-ground makes one a tick: its Havok contact is no level surface, so the
-post update leaves its ground words none (`sim_objects::biped::post::update`)
-and `0xdfdb0` casts every tick. With no live ground published the query
-is untouched.
+Each bit-18 query whose nearest hit is live can require another walk
+of the level and its pathfinding instances. With no live ground published
+the query is untouched.
+
+On bound terrain, `sim_objects::biped::post::update` can carry the
+supporting surface directly from a type-6 patch contact. The active BSP,
+collision publication, patch generation, face, contact point and normal
+must agree with the floor binding. The post update writes the surface
+at `+0x354` and resets the other ground words as for a level face.
+The game's `0xdfdb0` can keep that surface in mode 1 and resolve the
+sector through `0x1fa3a0`. Mode 2 clears both words. A hull or an
+unmatched patch still leaves the lookup to the regular ground cast.
 
 ## Interfaces
 
@@ -334,8 +340,7 @@ actual floor height. The open kit leaves these empty.
   ([note](notes/2026-12-14-actors-on-live-ground.md)).
 - That the level's instance hit leaves `+0x3c` and `+0x50` as `0x1fa3a0`'s
   instance mode reads them, through the native query.
-- That a biped on live ground casts every tick, and what a latched ground
-  contact does.
+- How often bipeds on unbound live ground repeat the ground cast.
 - The arrival and off-path tests of `0x1f3190`, `0x1f4280`, `0x1f46f0`,
   `0x1f4810`, `0x1bcfd0` and `0x1c0670`, the path search (`0x271630`, the
   A* over sectors) and the smoothing's internals: not read for height

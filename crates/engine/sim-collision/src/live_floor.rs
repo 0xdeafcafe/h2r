@@ -2,7 +2,7 @@
 //! in collision selection. A publication of either input retires all keys.
 use crate::{
     hulls::{self, Hull, HullHit},
-    patches,
+    live_faces, patches,
 };
 use std::sync::{
     Arc, RwLock,
@@ -51,13 +51,17 @@ impl Floor {
     }
 
     pub fn matches(&self, (source, hit): Hit, point: [f32; 3]) -> bool {
+        self.matches_face(source, hit.plane, point)
+    }
+
+    fn matches_face(&self, source: Source, plane: [f32; 4], point: [f32; 3]) -> bool {
         let [x, _, z] = point;
         let [[x0, _, z0], [x1, _, z1], _, _] = self.quad;
-        if !self.contains_xy(point) || hit.plane[2] < 0.7 {
+        if !self.contains_xy(point) || plane[2] < 0.7 {
             return false;
         }
         let base = z0 + (z1 - z0) * ((x - x0) / (x1 - x0));
-        (-0.002..0.12).contains(&(z - base)) && self.faces.contains(&(source, hit.plane))
+        (-0.002..0.12).contains(&(z - base)) && self.faces.contains(&(source, plane))
     }
 }
 
@@ -115,6 +119,25 @@ pub fn current() -> Option<Arc<Snapshot>> {
     CURRENT.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+/// A component contact already names its supporting face. Resolve that
+/// key only against the active collision publication, never a nearby cast.
+pub fn terrain_contact(
+    index: i16,
+    structure: u32,
+    bsp: u32,
+    key: u32,
+    point: [f32; 3],
+    normal: [f32; 3],
+) -> Option<u16> {
+    let snapshot = current()?;
+    if !snapshot.active(index, structure, bsp)
+        || !snapshot.owns(hulls::current().as_ref(), &patches::current()?)
+    {
+        return None;
+    }
+    snapshot.patch_surface(key, point, normal)
+}
+
 impl Snapshot {
     pub fn owns(&self, hulls: Option<&Arc<Vec<Hull>>>, patches: &Arc<patches::Set>) -> bool {
         Arc::ptr_eq(patches, &self.patches)
@@ -135,11 +158,96 @@ impl Snapshot {
             .find(|f| f.matches(hit, point))
             .map(|f| f.surface)
     }
+
+    fn patch_surface(&self, key: u32, point: [f32; 3], normal: [f32; 3]) -> Option<u16> {
+        let (slot, generation, cell, triangle) = live_faces::decode_patch(key)?;
+        let face = patches::face(&self.patches, slot, generation, cell, triangle)?;
+        let [a, b, c, d] = face.plane;
+        let [x, y, z] = point;
+        // The component rests about 0.01 above the actual terrain. Allow
+        // that separation, but reject a side contact or a different storey.
+        let separation = a * x + b * y + c * z - d;
+        let error = (normal[0] - a).powi(2) + (normal[1] - b).powi(2) + (normal[2] - c).powi(2);
+        if !(separation.abs() <= 0.02 && error <= 0.02) {
+            return None;
+        }
+        // The CCW face may be only half a cell. In particular a retained
+        // contact elsewhere on the same flat patch is not evidence here.
+        let mut prev = *face.ring.last()?;
+        for &p in &face.ring {
+            if (p[0] - prev[0]) * (y - prev[1]) < (p[1] - prev[1]) * (x - prev[0]) {
+                return None;
+            }
+            prev = p;
+        }
+        let source = Source::Patch(self.patches.grid(slot)?.at);
+        self.floors
+            .iter()
+            .find(|f| f.matches_face(source, face.plane, point))
+            .map(|f| f.surface)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn terrain_contact_requires_the_named_live_face_on_the_bound_patch() {
+        // West half of the southern saddle. Reproduce the observed contact
+        // in cell (55, 3) with the key for this fixture's slot.
+        let at = [18, -12];
+        let make = || Arc::new(patches::Grid::new(at, 1280, vec![0; 65 * 65], [0; 64]).unwrap());
+        let set = patches::Set::new().with(&[make()]);
+        let key = live_faces::patch_key(0, set.generation(0), 3 * 64 + 55, 0);
+        let mut s = Snapshot {
+            epoch: 5,
+            bsp_index: 2,
+            structure: 0x3000,
+            bsp: 0x4000,
+            floors: vec![Floor {
+                surface: 219,
+                quad: [
+                    [602.5, -383., 2.5],
+                    [608., -383., 2.5],
+                    [608., -378.5, 2.5],
+                    [602.5, -378.5, 2.5],
+                ],
+                faces: vec![(Source::Patch(at), [0., 0., 1., 2.5])],
+            }],
+            hulls: None,
+            patches: Arc::new(set),
+        };
+        let p = [603.96967, -382.08493, 2.51];
+        let up = [0., 0., 0.99999994];
+        assert_eq!(s.patch_surface(key, p, up), Some(219));
+        assert_eq!(s.patch_surface(key | 1, p, up), None);
+        assert_eq!(s.patch_surface(key + 2, p, up), None);
+        assert_eq!(s.patch_surface(live_faces::key(0, 0), p, up), None);
+        assert_eq!(s.patch_surface(key, [p[0], p[1], 2.6], up), None);
+        assert_eq!(s.patch_surface(key, p, [1., 0., 0.]), None);
+        assert_eq!(s.patch_surface(key, p, [0., 0., f32::NAN]), None);
+        // Same plane and patch, beyond the managed rectangle.
+        let off = live_faces::patch_key(0, s.patches.generation(0), 3 * 64 + 49, 0);
+        assert_eq!(s.patch_surface(off, [600.8, p[1], p[2]], up), None);
+        s.floors[0].faces[0].0 = Source::Hull(0);
+        assert_eq!(s.patch_surface(key, p, up), None);
+        s.floors[0].faces[0].0 = Source::Patch(at);
+        s.patches = Arc::new(s.patches.with(&[make()]));
+        assert_eq!(s.patch_surface(key, p, up), None);
+        let fresh = live_faces::patch_key(0, s.patches.generation(0), 3 * 64 + 55, 0);
+        assert_eq!(s.patch_surface(fresh, p, up), Some(219));
+
+        // Raise just the NW corner. The SE triangle keeps its exact
+        // plane but must not claim the other half of the same cell.
+        let mut heights = vec![0; 65 * 65];
+        heights[4 * 65 + 55] = 1;
+        let split = Arc::new(patches::Grid::new(at, 1280, heights, [0; 64]).unwrap());
+        s.patches = Arc::new(s.patches.with(&[split]));
+        let key = live_faces::patch_key(0, s.patches.generation(0), 3 * 64 + 55, 0);
+        assert_eq!(s.patch_surface(key, p, up), Some(219));
+        assert_eq!(s.patch_surface(key, [603.6, p[1], p[2]], up), None);
+    }
 
     #[test]
     fn terrain_only_bindings_match_the_exact_structure_and_collision_snapshot() {
