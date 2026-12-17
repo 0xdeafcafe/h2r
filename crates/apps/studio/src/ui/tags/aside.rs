@@ -106,7 +106,7 @@ pub fn draw(
     // Budget for Links with one row in each direction, then the
     // History fold and its first two-line entry. Size against the
     // viewport so scrolling never grows the preview under the pointer.
-    let room = (ui.window_size()[1] - 216.0).max(96.0);
+    let room = (ui.window_size()[1] - 240.0).max(72.0);
     preview(ui, app, st, t, key, gpu, pictures, sound, room);
     super::links(ui, app, st, &Address::tag(key), t.id, rows, actions);
     super::more(ui, app, st, t, actions);

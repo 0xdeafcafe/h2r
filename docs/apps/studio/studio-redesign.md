@@ -179,12 +179,15 @@ tab before anything else. As the strip narrows (`fit::plan`):
 
 | Step | Left out |
 |---|---|
-| 1 | the chain's links at the right end (under 640 points) |
+| 1 | the chain's links at the right end (under 640 points, or when the switches alone as glyphs pass the strip's edge) |
 | 2 | the map's name, unless every tab fits beside it |
 | 3 | neighbouring documents, into `+n` |
 | 4 | the words of the switches not in front, one at a time from the right end, so the switches on the left keep their places: each shows its glyph, named by the tooltip |
 | 5 | the word of the switch in front |
 | 6 | the front tab's name is cut in its stem, down to 56 points |
+
+When every link page is open at once, the gap between glyph-only switches
+tightens (down to 0 points) before the last switch leaves the window.
 
 Every tab and switch is a focusable control: the arrow keys move between
 them, Enter or Space opens one, and the tooltip names a switch shown as

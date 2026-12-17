@@ -86,7 +86,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         // enough for both; the tabs overflow into the +n menu before they
         // take the links' room or leave the window.
         let crumbs = if app.home_front() { Vec::new() } else { super::chain_row::links(app) };
-        let chain_w = if crumbs.len() < 2 || room < CHAIN_NEEDS { 0.0 } else { (room * 0.3).clamp(120.0, 260.0).round() };
+        let mut chain_w = if crumbs.len() < 2 || room < CHAIN_NEEDS { 0.0 } else { (room * 0.3).clamp(120.0, 260.0).round() };
         room -= chain_w;
         let docs = app.tabs();
         // The map is the World switch's; the documents leave it out.
@@ -192,6 +192,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         }
         let full: Vec<_> = switches.iter().map(|s| theme::document_tab_marked_width(ui, s.word, Some(s.glyph), None)).collect();
         let icon: Vec<_> = switches.iter().map(|s| theme::document_tab_marked_width(ui, "", Some(s.glyph), None)).collect();
+        // Every link page open: when the switches alone as glyphs pass the
+        // strip's right edge, the chain's links yield rather than clip the
+        // last switch.
+        if chain_w > 0.0 && icon.iter().sum::<f32>() + theme::SEGMENT_GAP * icon.len().saturating_sub(1) as f32 > room {
+            room += chain_w;
+            chain_w = 0.0;
+        }
         let current = switches.iter().position(|s| s.on);
         // Measure in the same weight we draw. Keep the file extension and
         // the identifying tail of long store paths when the name is elided.
@@ -256,7 +263,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         let mut closing = None;
         for (i, s) in switches.iter().enumerate() {
             if i > 0 {
-                ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+                ui.same_line_with_spacing(0.0, plan.gap);
             }
             let word = if plan.words.shows(i, current) { s.word } else { "" };
             // A glyph alone keeps its word as the control's hidden name,
