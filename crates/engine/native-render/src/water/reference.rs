@@ -40,6 +40,17 @@ pub fn fresnel(f0: f32, power: f32, cos: f32) -> f32 {
     f0 + (1.0 - f0) * (1.0 - cos.clamp(0.0, 1.0)).powf(power)
 }
 
+/// Weight of the nearest lake in a river's reflection. The shader receives
+/// the same two heights and count in the lake row of the reflection block.
+pub fn river_mirror_weight(z: f32, planes: &[f32]) -> f32 {
+    let Some(&first) = planes.first() else { return 0.0 };
+    let a = (z - first).abs();
+    let b = planes.get(1).map_or(super::MIRROR_REACH, |second| (z - second).abs());
+    let reach = super::MIRROR_REACH.min(a.max(b)).max(1e-6);
+    let t = (a.min(b) / reach).clamp(0.0, 1.0);
+    1.0 - t * t * (3.0 - 2.0 * t)
+}
+
 /// How much of the scene behind shows through: `exp(-murkiness *
 /// lerp(ray, dz, ratio))`, `ray` the length of the view ray under the
 /// surface and `dz` its drop.

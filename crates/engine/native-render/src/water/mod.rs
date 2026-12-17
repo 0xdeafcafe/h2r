@@ -257,6 +257,14 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
     let o = look.options;
     // The slope layers: weights, then each layer's transform scrolled.
     let layer = |k: usize| param::LAYER + k * param::LAYER_FLOATS;
+    // A continuous river uses layered bumps and depth refraction without
+    // a displacement field. Keep the fixed-offset pools, cube-only looks
+    // and displaced water on their own reflection paths.
+    use level_packs::water_pack::{Layout, map};
+    let river = o.refraction == 1 && o.reflection == 1 && !o.cube_reflection
+        && look.maps[map::DISPLACEMENT].layout == Layout::None
+        && look.maps[map::SLOPE].layout == Layout::Array
+        && (0..param::LAYERS).any(|k| p[layer(k) + 6] != 0.0);
     let layer_xform = |k: usize| -> [f32; 4] {
         let at = layer(k);
         let w = p[at + 6];
@@ -290,7 +298,7 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
         layer_xform(1),
         layer_xform(2),
         layer_xform(3),
-        [f32::from(o.cube_reflection), p[param::SLOPE_LOD_BIAS], 0.0, 0.0],
+        [f32::from(o.cube_reflection), p[param::SLOPE_LOD_BIAS], f32::from(river), 0.0],
         v(param::FACING, 4),
         v(param::GRAZING, 4),
         [1.0; 4], // Baked light, static sky and glint until Daylight::set_look.

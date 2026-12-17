@@ -60,7 +60,7 @@ struct Look {
     layers: array<vec4<f32>, 4>,
     // x 1 when the look reflects its cube or the live probe only
     // (`Options::cube_reflection`): no mirror, no march.
-    // y is the slope map mip bias.
+    // y is the slope map mip bias, z enables continuous river reflections.
     reflect: vec4<f32>,
     facing: vec4<f32>,
     grazing: vec4<f32>,
@@ -336,6 +336,42 @@ fn water_depth_ratio(p: vec2<f32>, frag_w: f32) -> f32 {
     return textureLoad(scene_depth, at, 0) * frame.depth.x / max(frag_w, 1e-6);
 }
 
+// Fade to the river's own reflection before leaving the mirror's
+// scissored extent. If two heights overlap, fade out at their midpoint
+// too, where xps_ssr_water_mirror changes its nearest target.
+fn river_mirror_weight(z: f32, lake: vec4f) -> f32 {
+    if (lake.z < 0.5) { return 0.0; }
+    let a = abs(z - lake.x);
+    let b = select(WATER_MIRROR_REACH, abs(z - lake.y), lake.z > 1.5);
+    let reach = min(WATER_MIRROR_REACH, max(a, b));
+    return 1.0 - smoothstep(0.0, max(reach, 1e-6), min(a, b));
+}
+
+fn river_reflection(z: f32, r: vec3f, view: vec3f, size: vec2f, distance: f32,
+                    sky: vec3f, sun: vec3f, probe: vec3f) -> vec3f {
+    let weight = river_mirror_weight(z, xps_ssr.lake);
+    var colour = vec3f(0.0);
+    if (weight < 1.0) {
+        // The static sky and sun already include the reflection coefficient.
+        // Live samples enter the same linear space before the blend.
+        colour = select(sky, water_from_screen(probe) * look.colour.y, xps_ssr.eye.w > 0.5) + sun;
+        if (look.modes.y > 1.5) {
+            let hit = xps_ssr_trace(r);
+            colour = mix(colour, water_from_screen(hit.rgb) * look.colour.y, hit.a);
+        }
+    }
+    if (weight > 0.0) {
+        // Retain the filtered mirror's tap spread but cancel its extra
+        // distant lean. The original, distance-damped ripples still move.
+        let flat_ray = reflect(-view, vec3f(0.0, 0.0, 1.0));
+        let rough = smoothstep(6.0, 36.0, distance);
+        let ray = mix(flat_ray, r, 0.5 / (0.5 + 0.35 * rough));
+        let mirror = xps_ssr_water_mirror(ray, size, distance);
+        colour = mix(colour, water_from_screen(mirror) * look.colour.y, weight);
+    }
+    return colour;
+}
+
 @fragment
 fn fs_main(v: V) -> Out {
     xps_frag = v.position;
@@ -456,7 +492,10 @@ fn fs_main(v: V) -> Out {
     let sun = spot_rgb * clamp(spot.a - look.colour.z, 0.0, 1.0) * lighting.glint;
     let probe = textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp, xps_ssr_probe_dir(r), 0.0);
     var reflection = sky + sun;
-    if (look.modes.y > 0.5) {
+    let river = look.reflect.z > 0.5;
+    if (river && look.modes.y > 0.5) {
+        reflection = river_reflection(v.world.z, r, view, size, distance, sky, sun, probe.rgb);
+    } else if (look.modes.y > 0.5) {
         var base = water_to_screen(sky);
         if (xps_ssr.eye.w > 0.5) {
             base = probe.rgb;
@@ -488,17 +527,14 @@ fn fs_main(v: V) -> Out {
     }
     reflection = reflection * look.modes.w;
 
-    let nv = clamp(dot(n, view), 0.0, 1.0);
-    var fresnel = look.bank.y + (1.0 - look.bank.y) * pow(1.0 - nv, look.bank.z);
-    // Halo 2 weighs by the view vector against the surface's own normal
-    // (its pass indexes the ramp by the view alone; the bump does not move
-    // it), so the bump's tilt never lights a contour.
-    var nv_fresnel = nv;
+    // On fixed-offset pools and rivers, ripples deflect the image while
+    // the surface's own normal controls the amount reflected.
+    let fresnel_normal = select(n, normalize(v.normal), refr_fixed || river);
+    let nv_fresnel = clamp(dot(fresnel_normal, view), 0.0, 1.0);
+    var fresnel = look.bank.y + (1.0 - look.bank.y) * pow(1.0 - nv_fresnel, look.bank.z);
     if (refr_fixed) {
-        nv_fresnel = clamp(dot(normalize(v.normal), view), 0.0, 1.0);
         fresnel = WATER_H2_FRESNEL_MAX * (1.0 - nv_fresnel);
-    }
-    if (look.modes.y > 1.5 && !refr_fixed) {
+    } else if (look.modes.y > 1.5 && !river) {
         fresnel = WATER_FULL_F0 + (1.0 - WATER_FULL_F0) * pow(1.0 - nv_fresnel, WATER_FULL_K);
     }
     let diffuse = clamp(n.z, 0.0, 1.0) * look.diffuse.rgb * light * exposure;

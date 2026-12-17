@@ -372,8 +372,31 @@ fn fresnel_runs_from_f0_to_one() {
 /// alone, so a Halo 2 pool never mirrors more than the ramp's 0.72.
 #[test]
 fn halo_2_water_keeps_its_ramp_under_full() {
-    assert!(WGSL.contains("if (look.modes.y > 1.5 && !refr_fixed) {\n        fresnel = WATER_FULL_F0"), "Full's curve skips Halo 2's pass");
-    assert!(WGSL.contains("fresnel = WATER_H2_FRESNEL_MAX * (1.0 - nv_fresnel);"));
+    let code = WGSL.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(code.contains("if (refr_fixed) { fresnel = WATER_H2_FRESNEL_MAX * (1.0 - nv_fresnel); } else if (look.modes.y > 1.5 && !river) { fresnel = WATER_FULL_F0"));
+}
+
+#[test]
+fn river_mirrors_fade_inside_the_scissor_and_before_switching_targets() {
+    let r = MIRROR_REACH;
+    assert_eq!(river_mirror_weight(0.0, &[]), 0.0);
+    for sign in [-1.0, 1.0] {
+        let weight = |t: f32| river_mirror_weight(sign * t * r, &[0.0]);
+        assert_eq!([weight(0.0), weight(0.5), weight(1.0), weight(2.0)], [1.0, 0.5, 0.0, 0.0]);
+        assert!(weight(0.999) < 1e-5);
+        assert!(weight(0.001) > 1.0 - 1e-5);
+    }
+    for pair in [[0.0, r], [r, 0.0]] {
+        assert_eq!(river_mirror_weight(0.0, &pair), 1.0);
+        assert_eq!(river_mirror_weight(r, &pair), 1.0);
+        assert_eq!(river_mirror_weight(r * 0.5, &pair), 0.0);
+        for side in [0.4999, 0.5001] {
+            assert!(river_mirror_weight(r * side, &pair) < 1e-5);
+        }
+    }
+    assert!(WGSL.contains("let weight = river_mirror_weight(z, xps_ssr.lake);"));
+    assert!(WGSL.contains("mix(colour, water_from_screen(mirror) * look.colour.y, weight)"));
+    assert!(WGSL.contains("select(n, normalize(v.normal), refr_fixed || river)"));
 }
 
 /// A wave leaning ahead is chopped by the forward choppiness, one leaning

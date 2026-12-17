@@ -754,9 +754,6 @@ pub fn draw(
         .collect();
     water.retessellate(&t.device, eye);
     let frame: Vec<u8> = native_render::family::frame_bytes(view).iter().flat_map(|f| f.to_ne_bytes()).collect();
-    // No effect of Halo 2 starts a ripple here: the contacts the engine
-    // queues for the water are let go, so the queue does not grow.
-    drop(native_render::water::ripple::take_contacts());
     water.encode(t, frame, Vec::new(), blocks, [eye[0], eye[1]], visible)
 }
 

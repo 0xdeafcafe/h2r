@@ -136,6 +136,8 @@ A package's `water` items (`level_packs::water_authored`, `kind = "water"`) add 
 
 The `freshwater` treatment for built-in parts (`game_render::native_water_authored::surfaces::freshwater`) keeps each source look’s maps and mesh. It layers a finer ripple from the same slope image over the original and uses refraction mode 1. Scene depth controls absorption from shore to deep water. It adds no displacement or simulation volume.
 
+On a pool with layered slopes, depth refraction and no displacement map, `water::look_block` enables continuous river reflections in `reflect.z`. Cube-only looks and displaced waves keep their own reflection paths. The river’s surface normal sets the Fresnel weight even under Full. Ripples bend the image and the look’s reflection coefficient scales both baked and live reflections.
+
 Built-in and placed surfaces can take a game's look on any level: `halo1`, `halo2` or `halo3` (`game_render::native_water_authored::styles::make(id, first_key)`). A preset answers a `Look`, the texture pack entries its maps name and the nine water values every vertex of the surface takes. Its maps are keyed `first_key + slot` (`water_pack::map`), inside the 16 keys the caller reserves for it. Every map is made in code, so no donor bitmap is read, and each is the same bytes on every run.
 
 | Preset | Built by | Draws through | Maps |
@@ -234,6 +236,10 @@ The frame graph intersects each replay draw packet's scissor with this rectangle
 
 Four bilinear taps coincide up close. From 6 to 36 world units, they spread smoothly to at most 1.5 mirror texels per axis and the reflection takes up to 1.7 times the remaining ripple displacement. This softens distant reflections without another pass. The water applies Fresnel once, skips the march and glass boost and omits the extra sun spot because the mirror contains the lit scene.
 
+For continuous rivers, `water.wgsl::river_reflection` keeps the tap spread and compensates for the extra distant ripple gain. At lake height only the mirror contributes. As the river descends or rises, its reflection blends smoothly in linear colour to the probe or cube, with screen hits under Full.
+
+The mirror weight reaches zero at `MIRROR_REACH` or at the midpoint between overlapping mirror heights. Both boundaries lie inside the existing scissor coverage.
+
 The stage reports its flat stretches as mirror planes (`water::planes`: triangles flat within `WATER_FLAT`, grouped within `lake::SAME_HEIGHT`; none for a cube-reflecting look, [Halo 1](#halo-1)), so `frame_graph::lake` plans the mirrors before it and the reflection copy is taken there ([graphics-options.md](post/graphics-options.md), "Reflections"). A sloped stretch (a river's run downhill) has no mirror; under Full the march still answers there. The row reaches the stage through `options::reflections()`.
 
 ## Interfaces
@@ -265,7 +271,7 @@ Halo 3's (`h3_render::water`): `water_light` reads the surface's SH lightmap pag
 
 ## Underwater
 
-`native-render/src/water/under.rs` (neutral; the adapter gives the settings from its pack, `Water::underwater`). Each frame `h3_render::water::draw` asks `under::active`: the eye is under water when the wave query (`sim_core::water::bodies()`, at the frame's noted tick, the clock the waves draw at) holds a surface over its x and y whose height is above its z. 
+`native-render/src/water/under.rs` (neutral; the adapter gives the settings from its pack, `Water::underwater`). Each frame `h3_render::water::draw` asks `under::active`: the eye is under water when the wave query (`sim_core::water::bodies()`, at the frame's noted tick, the clock the waves draw at) holds a surface over its x and y whose height is above its z.
 The setting is `under::select`'s: the first of the level's (which of Valhalla's fourteen the camera reads is in no tag, **G**; the thirteen of one colour differ from the first only in colour). With the eye above water, or a level with no setting, nothing changes: the look blocks keep the flag at 0 and no stage is encoded.
 
 Under water two things run, both `fog + 0.5 T (scene - fog)`, `T = exp(-murkiness * distance)` (`under::fogged`, the CPU copy), per [the evidence](../../games/h3/notes/2026-12-09-h3-water-ripple-underwater.md):
@@ -286,6 +292,9 @@ flowchart LR
   E["part events (decal, light)"] --> C["ripple::note_contact"]
   C --> A["h3_render::water::stamps"]
   A --> P["Particles (CPU ring, ages by frame time)"]
+  C --> F["Freshwater mesh contact"]
+  M["Local biped or vehicle motion"] --> F
+  F --> P
   P --> S["stamp pass: quads, additive, Rgba16Float"]
   S --> T["step pass: height, 2 slopes, weight"]
   T --> W["water.wgsl: slope, foam, vertex lift"]
@@ -302,9 +311,15 @@ flowchart LR
 
 Bindings: group 0 from `gpu::RIPPLE_BINDING` (window block, slope buffer, sampler). The pattern is the pack's `water_ripples` array; without it the buffers exist and no ripple starts.
 
-Stamps come from the engine's decal and light part events (`part_scene::account` offers each as a `Contact`); the Halo 3 adapter keeps those within `MIRROR_REACH` of a water plane's height and inside its bounds, sizes them by the effect's scale, and makes each stamp from the first liquid material's definition (`stamp_of`: `unknown_0` amplitude, `unknown_2` radius, `unknown_5` life, `unknown_6` growth, all **S**). 
+Stamps come from the engine's decal and light part events (`part_scene::account` offers each as a `Contact`); the Halo 3 adapter keeps those within `MIRROR_REACH` of a water plane's height and inside its bounds, sizes them by the effect's scale, and makes each stamp from the first liquid material's definition (`stamp_of`: `unknown_0` amplitude, `unknown_2` radius, `unknown_5` life, `unknown_6` growth, all **S**).
 
-Objects moving through water start none yet: no object frame stream gives a handle and a world position at the draw. Whether a bullet that hits water makes a part event is unchecked in a running game.
+On the Halo 1/2 adapter, built-in parts styled `freshwater` bind one generated 32×32 radial pattern (`game_render::native_water_authored::interaction`). The stamp shader supplies the travelling rings. Each BSP shares the Studio pick mesh with its own interaction state. A short vertical ray checks the actual triangles, including sloping rivers and parts that reflect a cube.
+
+A decal or light within 0.14 world units of the water starts a ring. Coincident events in one draw share a stamp. An impact without a part event produces no ring.
+
+The frame callback records local user 0’s biped position or the root of its mounted vehicle. Movement of 0.16 world units on foot or 0.30 in a vehicle can start a wake when the feet or hull intersect the surface. Changing handles or moving at least two units in one step resets the trail.
+
+These visual stamps share the ripple window and leave simulation height and buoyancy unchanged. Other objects and the Halo 3 adapter have no motion feed.
 
 ## Waves as simulation state
 

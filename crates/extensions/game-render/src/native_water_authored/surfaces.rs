@@ -15,21 +15,21 @@ pub(super) struct BuiltIn {
     pub look: String,
     pub style: String,
     pub centre: Point,
+    bounds: (Point, Point),
     positions: Vec<Point>,
     indices: Vec<[u32; 3]>,
 }
 
 impl BuiltIn {
     fn new(id: String, look: String, surface: &Surface) -> Self {
-        let centre = surface
-            .bounds()
-            .map(|(lo, hi)| std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5))
-            .unwrap_or_default();
+        let (lo, hi) = surface.bounds().unwrap_or_default();
+        let centre = std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5);
         Self {
             id,
             look,
             style: "original".into(),
             centre,
+            bounds: (lo, hi),
             positions: surface.vertices.iter().map(|v| v.position).collect(),
             indices: surface.triangles.clone(),
         }
@@ -37,6 +37,19 @@ impl BuiltIn {
 
     pub fn json(&self) -> Value {
         json!({"id":self.id,"look":self.look,"style":self.style,"centre":self.centre})
+    }
+
+    /// A short vertical segment through the contact. Lake mirror bounds
+    /// include dry banks and omit sloped runs and cube-reflecting water.
+    pub(super) fn touches(&self, [x, y, z]: Point, above: f32, below: f32) -> bool {
+        let (min, max) = self.bounds;
+        let bounds = native_render::world::Aabb { min, max };
+        let origin = [x, y, z + above];
+        let down = [0., 0., -1.];
+        let reach = above + below;
+        self.style == "freshwater"
+            && native_render::world_pick::ray_box(origin, down, &bounds, reach)
+            && self.hit(origin, down).is_some_and(|d| d <= reach)
     }
 
     fn hit(&self, eye: Point, dir: Point) -> Option<f32> {
@@ -272,12 +285,25 @@ mod tests {
 
     #[test]
     fn freshwater_keeps_the_level_maps_and_enables_bed_depth() {
+        use native_render::water::{Mode, look_block};
         let (source, _, _) = styles::make("halo2", KEYS).unwrap();
         let lake = freshwater(&source);
         assert_eq!(lake.maps, source.maps);
         assert_eq!(source.options.refraction, 2);
         assert_eq!(lake.options.refraction, 1);
         assert!(lake.params[level_packs::water_pack::param::WATER_MURKINESS] > 0.);
+        // The reflection flag travels with the look, independently of
+        // what else the BSP has placed and which mirrors the view draws.
+        let river = |look: &Look, mode| look_block(look, 0., 1., mode, [0.; 3], [0.; 2])[24 * 4 + 2];
+        for mode in [Mode::Retail, Mode::Planar, Mode::Full] {
+            assert_eq!(river(&lake, mode), 1.);
+            assert_eq!(river(&source, mode), 0.);
+        }
+        for preset in ["halo1", "halo3"] {
+            let (other, _, _) = styles::make(preset, KEYS).unwrap();
+            assert_eq!(river(&other, Mode::Full), 0.);
+            assert_eq!(river(&freshwater(&other), Mode::Full), 0.);
+        }
     }
 
     #[test]

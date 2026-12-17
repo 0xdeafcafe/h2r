@@ -20,9 +20,10 @@ mod reflection_tests;
 mod styles;
 mod surfaces;
 pub(crate) mod inlets;
+pub(crate) mod interaction;
 
 pub(crate) use surfaces::water_maps;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use level_packs::texture_pack::Texture;
 
 use level_packs::water_authored::{self as authored, Appended};
@@ -36,7 +37,7 @@ pub struct State {
     pub map: String,
     /// The looks the level's own water has, by name.
     pub looks: Vec<String>,
-    built_in: Vec<surfaces::BuiltIn>,
+    built_in: Arc<[surfaces::BuiltIn]>,
     /// The surfaces the packages gave.
     pub placed: usize,
     /// The surfaces laid into the level's water.
@@ -69,6 +70,19 @@ pub fn read(map: &str) -> authored::Resolved {
 /// every level offers. Records [`state`] and logs what was left out and
 /// what did not read, once a load.
 pub fn lay(map: &str, pack: &mut Pack, plain: &dyn Fn() -> Look) -> (Appended, Vec<Texture>) {
+    let (done, extra, _) = lay_with_mesh(map, pack, plain);
+    (done, extra)
+}
+
+/// Keep the same immutable triangles for Studio picking and for contacts
+/// with this particular BSP. A background reload can replace STATE early.
+pub(crate) fn lay_h2(map: &str, built: &mut crate::native_water_h2::Built) -> Option<interaction::Interactions> {
+    let (_, extra, rows) = lay_with_mesh(map, &mut built.pack, &crate::native_water_h2::plain_look);
+    built.textures.textures.extend(extra);
+    interaction::Interactions::bind(built, rows)
+}
+
+fn lay_with_mesh(map: &str, pack: &mut Pack, plain: &dyn Fn() -> Look) -> (Appended, Vec<Texture>, Arc<[surfaces::BuiltIn]>) {
     let found = read(map);
     let looks: Vec<String> = pack.looks.iter().map(|l| l.name.clone()).collect();
     let (done, built_in, extra) = surfaces::apply(pack, &found.doc, plain);
@@ -78,17 +92,18 @@ pub fn lay(map: &str, pack: &mut Pack, plain: &dyn Fn() -> Look) -> (Appended, V
     if done.added > 0 {
         logging::info!(target: "native_world", "placed water of {map}: {} surfaces laid into the level's water", done.added);
     }
+    let built_in: Arc<[_]> = built_in.into();
     *held() = Some(State {
         map: level_packs::lightmap_recipe::bare_map(map),
         looks,
-        built_in,
+        built_in: Arc::clone(&built_in),
         placed: found.doc.surfaces.len(),
         added: done.added,
         skipped: done.skipped.clone(),
         from: found.from,
         problems: found.problems,
     });
-    (done, extra)
+    (done, extra, built_in)
 }
 
 /// Records a load that has no water pack to lay into (the level's world
@@ -98,7 +113,7 @@ pub fn none(map: &str) {
     *held() = Some(State {
         map: level_packs::lightmap_recipe::bare_map(map),
         looks: Vec::new(),
-        built_in: Vec::new(),
+        built_in: Arc::default(),
         placed: found.doc.surfaces.len(),
         added: 0,
         skipped: Vec::new(),

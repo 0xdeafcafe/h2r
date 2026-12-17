@@ -97,6 +97,7 @@ pub struct Ready {
     /// `native_layers_glue::h3::H3WaterStage`.
     pub(super) h3_water: Option<Vec<native_render::world::WaterPlane>>,
     pub(super) inlets: Option<crate::native_water_authored::inlets::Inlets>,
+    pub(super) freshwater: Option<crate::native_water_authored::interaction::Interactions>,
     /// The draw must use the adapter that installed the water lighting
     /// bindings, even on a dry map with only Studio placements.
     pub(super) uses_h3_water_pack: bool,
@@ -509,14 +510,17 @@ impl Host for Glue {
             let retired = state.take_stale();
             state.publish();
             let world = state.drawn()
-                .filter(|(key, _)| incursion && running.as_deref() == Some(key.map()))
+                .filter(|(key, ready)| (incursion || ready.freshwater.is_some()) && running.as_deref() == Some(key.map()))
                 .map(|(_, ready)| Arc::clone(ready));
             (retired, world)
         };
         if let Some(retired) = retired {
             retired.retire();
         }
-        if let Some(world) = world {
+        if let Some(water) = world.as_ref().and_then(|w| w.freshwater.as_ref()) {
+            water.note_player(mem);
+        }
+        if let Some(world) = world.filter(|_| incursion) {
             let preload = world.instance_preload.lock().unwrap_or_else(|e| e.into_inner()).take();
             let mask = crate::instance_draw::frame_with_preload(preload, Some(mem));
             if let Some(inlets) = &world.inlets {
@@ -2141,6 +2145,7 @@ fn load_ready(
     let mut glows = crate::native_glow_lights::structure::Patches::default();
     let uses_h3_water_pack;
     let mut inlets = None;
+    let mut freshwater = None;
     let gpu = {
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
@@ -2198,8 +2203,7 @@ fn load_ready(
             if built.dropped > 0 {
                 logging::info!(target: "native_world", "{} BSP {}: {} water triangles name vertices the world lacks and are left out", key.map, key.index, built.dropped);
             }
-            let (_, extra) = crate::native_water_authored::lay(&key.map, &mut built.pack, &crate::native_water_h2::plain_look);
-            built.textures.textures.extend(extra);
+            freshwater = crate::native_water_authored::lay_h2(&key.map, &mut built);
             if agent::hot::region::is_incursion(Some(&key.map)) {
                 inlets = Some(crate::native_water_authored::inlets::Inlets::bind(
                     &mut built.pack, &mut built.textures.textures,
@@ -2386,6 +2390,7 @@ fn load_ready(
         h3_transparents,
         h3_water,
         inlets,
+        freshwater,
         uses_h3_water_pack,
         h2_water_parts,
         bsp_tag: Some(bsp_tag),
