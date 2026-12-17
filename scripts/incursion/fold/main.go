@@ -63,10 +63,14 @@ func writeJSON(name string, v any) {
 	}
 }
 func main() {
-	if len(os.Args) == 4 && os.Args[1] == "ford" {
+	if (len(os.Args) == 4 || len(os.Args) == 5) && os.Args[1] == "ford" {
 		var report aiReport
 		readJSON(os.Args[2], &report)
-		ops, err := report.ford()
+		var destination string
+		if len(os.Args) == 5 {
+			destination = os.Args[4]
+		}
+		ops, err := report.ford(destination)
 		if err != nil {
 			panic(err)
 		}

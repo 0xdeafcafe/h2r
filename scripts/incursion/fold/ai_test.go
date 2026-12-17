@@ -126,11 +126,11 @@ func TestFordRequiresLocalPosts(t *testing.T) {
 	near := point{bank.X, bank.Y - 10, 1}
 	s := aiSite{Approach: near, Posts: []point{near, near, near, near, near, near}}
 	report := aiReport{Sites: []aiSite{{Road: 1, Approach: near, Posts: s.Posts}, {Approach: point{bank.X + 80, bank.Y - 2, 0}, Posts: s.Posts}, {Approach: near, Posts: s.Posts[:5]}}}
-	if _, err := report.ford(); err == nil {
+	if _, err := report.ford("patrol"); err == nil {
 		t.Fatal("used the wrong bank or an incomplete site")
 	}
 	report.Sites = append(report.Sites, s)
-	ops, err := report.ford()
+	ops, err := report.ford("")
 	if err != nil || len(ops) != 11 {
 		t.Fatal(ops, err)
 	}
@@ -139,5 +139,13 @@ func TestFordRequiresLocalPosts(t *testing.T) {
 	}
 	if got := ops[4].Params["fields"].(op)["position"].([3]float64); got[0] != near.X/metres || got[2] != near.Z/metres+.04 {
 		t.Fatal("wrong placement", got)
+	}
+	withGround, err := report.ford("patrol")
+	if err != nil || len(withGround) != len(ops)+1 || !reflect.DeepEqual(withGround[:len(ops)], ops) {
+		t.Fatal("navigation changed the encounter", err)
+	}
+	last := withGround[len(ops)]
+	if last.Method != "nav.build" || last.Params["dir"] != "patrol" || last.Params["anchor"] != ops[4].Params["fields"].(op)["position"] {
+		t.Fatal("navigation must use the first surveyed post", last)
 	}
 }

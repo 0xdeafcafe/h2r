@@ -129,7 +129,7 @@ func (plan scenePlan) checkScenery(saved []planting) error {
 // The campaign starter has one squad, one order, six positions and one
 // start. Keep their indices stable. Choose the closest surveyed south
 // approach to the ford and let the game choose its two separated posts.
-func (a aiReport) ford() ([]studioEdit, error) {
+func (a aiReport) ford(destination string) ([]studioEdit, error) {
 	const count = 6
 	bank := drives[2][0]
 	var posts []point
@@ -150,8 +150,11 @@ func (a aiReport) ford() ([]studioEdit, error) {
 	set(op{"kind": "zone", "index": 0}, op{"name": "south_ford"})
 	set(op{"kind": "order", "index": 0}, op{"name": "hold_south_bank"})
 	set(op{"kind": "squad", "index": 0}, op{"name": "ford_guard", "initial_weapon": 0, "normal_count": 1, "legendary_count": 1})
+	position := func(p point) [3]float64 {
+		return [3]float64{p.X / metres, p.Y / metres, p.Z/metres + .04}
+	}
 	for i, p := range posts {
-		pos := [3]float64{p.X / metres, p.Y / metres, p.Z/metres + .04}
+		pos := position(p)
 		if i == 0 {
 			set(op{"kind": "start", "squad": 0, "index": 0}, op{"position": pos, "facing": 1.55})
 		}
@@ -163,5 +166,10 @@ func (a aiReport) ford() ([]studioEdit, error) {
 		"source": "(script startup fold_open (#builtin:0 (#builtin:19 2) (#builtin:555) (#builtin:449 false) (#builtin:19 1) (#builtin:552 0 0 0 15)))",
 		"apply":  true,
 	}, nil})
+	if destination != "" {
+		edits = append(edits, studioEdit{"nav.build", op{
+			"dir": destination, "anchor": position(posts[0]),
+		}, nil})
+	}
 	return edits, nil
 }

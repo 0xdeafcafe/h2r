@@ -572,6 +572,7 @@ pub mod method {
     pub const NAV_FORWARD: &str = "nav.forward";
     pub const NAV_GO: &str = "nav.go";
     pub const NAV_PATHFINDING: &str = "nav.pathfinding";
+    pub const NAV_BUILD: &str = "nav.build";
     pub const NAV_BOTS: &str = "nav.bots";
     pub const NAV_PICK: &str = "nav.pick";
     pub const GROUND_STATUS: &str = "ground.status";

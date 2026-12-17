@@ -1,7 +1,7 @@
-//! `nav.pathfinding`, `nav.bots` and `nav.pick`: the Navigation layers'
+//! `nav.build`, `nav.pathfinding`, `nav.bots` and `nav.pick`: the Navigation layers'
 //! data ([`scenario_edit::nav_view`]; docs/apps/studio/editor.md, "What the
 //! viewport shows, and what it does not yet").
-//! Read only, and independent of the layers shown: an agent can ask about
+//! Independent of the layers shown: an agent can ask about
 //! a sector or a link the viewport hides. `nav.bots` starts the bots'
 //! load ([`crate::app::bot_nav`]) when nothing has asked for it yet.
 
@@ -30,6 +30,13 @@ impl Provider for NavMesh {
     fn methods(&self) -> Vec<MethodDef> {
         vec![
             def(
+                m::NAV_BUILD,
+                "Build campaign pathfinding from the open derived map's static collision. Keep the connected floor under anchor, bind all firing positions and save a new inactive package. Requires one structure without pathfinding or instances. The original document stays open and untouched.",
+                r#"{"dir":"string (new map package directory)","anchor":"[x,y,z] in world units"}"#,
+                r#"{"dir":"string","map":"string","map_id":"string","ground":"{surfaces,generated,sectors,links,bound,kept}"}"#,
+                r#"{"dir":"valley-nav","anchor":[0,0,0]}"#,
+            ),
+            def(
                 m::NAV_PATHFINDING,
                 "Each structure BSP's own AI pathfinding data (sbsp+0xc4): whether it has any, its sector, link, 2D node, vertex and ref counts, sectors whose ring does not close, and the sectors (index, flags, hint, links, ring). A map with none (retail multiplayer maps) answers empty with a note. Filter by BSP; offset and limit (200) page the sectors",
                 r#"{"bsp?":"integer","offset?":"integer","limit?":"integer"}"#,
@@ -56,12 +63,40 @@ impl Provider for NavMesh {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         Some(match method {
+            m::NAV_BUILD => build(app, &p),
             m::NAV_PATHFINDING => pathfinding(app, &p),
             m::NAV_BOTS => bots(app, &p),
             m::NAV_PICK => pick(app, &p),
             _ => return None,
         })
     }
+}
+
+fn build(app: &mut App, p: &P) -> Reply {
+    let dir = p.str("dir")?;
+    let anchor = p.vec3("anchor")?;
+    open(app)?;
+    if !app.session.is_derived() {
+        return Err(err(code::REFUSED, "open a derived campaign map"));
+    }
+    if !content::store::is_dir_name(dir) {
+        return Err(err(code::INVALID_PARAMS, "expected a package directory name"));
+    }
+    if app.session.maps_dir().join(dir).exists() {
+        return Err(err(code::REFUSED, "choose a new package directory"));
+    }
+    let (mut copy, ground) = starter_map::navigation::build(&app.session, anchor)
+        .map_err(|why| err(code::REFUSED, why))?;
+    copy.set_data_root(app.data_root());
+    let mut form = app.session.form_defaults();
+    form.name.push_str(" (navigation)");
+    form.dir = dir.to_owned();
+    form.activate = false;
+    let saved = copy
+        .save_package(&form)
+        .map_err(|e| err(code::FAILED, e.to_string()))?;
+    app.refresh_packages();
+    Ok(json!({"dir":dir, "map":copy.map_name(), "map_id":saved.id.to_string(), "ground":ground}))
 }
 
 fn pick_json(pick: Option<NavPick>) -> Value {

@@ -45,6 +45,9 @@ pub mod ai;
 pub mod build;
 pub mod coverage;
 pub mod incursion;
+pub mod navigation;
+#[cfg(test)]
+mod navigation_tests;
 pub mod template;
 
 pub use build::{

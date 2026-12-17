@@ -185,13 +185,19 @@ character and equipment palette slots match the starter and zone 0 has
 six posts. Generate the Studio edits from the [AI survey](ai.md).
 
 ```sh
-"$TMPDIR/fold" ford posts.json ford-stage.json
+"$TMPDIR/fold" ford posts.json ford-stage.json incursion_fold_patrol
 ```
 
-Replay each method with its params in Studio. Run `check.run` for
-`encounters` and inspect the results. The campaign import lacks navigation
-sectors, so this is a stationary encounter. Save with `doc.save` and
-start a fresh solo Play session with the agent-enabled game.
+Replay the edits through `script.compile` in Studio and save with
+`doc.save`. The unmodified import lacks navigation sectors. The optional
+last argument names a new package directory and adds a final `nav.build`
+call to the stage. Run it on the saved map. Its anchor follows the first
+south ford post in the survey for this seed.
+
+Open the new package with `doc.open`, verify the six posts with
+`encounters.check` and inspect `nav.pathfinding` before starting a fresh
+solo Play session with the agent-enabled game. The original package
+remains available for editing.
 
 [The ford host](../../../crates/extensions/game/src/agent_methods/incursion/ford.rs)
 places guards at the two furthest separated posts. Within 15 world units

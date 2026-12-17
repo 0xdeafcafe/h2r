@@ -120,7 +120,7 @@ pub fn audit(state: &EncounterState, nav: Option<&LevelPathfinding>) -> Vec<Find
             Severity::Error,
             None,
             None,
-            "the level has no pathfinding sectors: actors cannot walk, and no firing position can be checked. Build the ground (ground.build) or use a BSP with pathfinding".into(),
+            "the level has no pathfinding sectors: actors cannot walk, and no firing position can be checked. Use nav.build for a derived campaign, ground.build for multiplayer or a BSP with pathfinding".into(),
         );
     }
     let islands = nav.map(LevelPathfinding::islands);

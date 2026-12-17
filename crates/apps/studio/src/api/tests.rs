@@ -2386,6 +2386,8 @@ fn every_method_in_methods_has_a_test() {
             // map has no labels placed for the check to pass
             // (app/ground_tests.rs places them).
             (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::REFUSED => {}
+            // The fixture is a source map. Only a derived campaign can export ground.
+            (None, Err(e)) if d.name == m::NAV_BUILD && e.code == code::REFUSED => {}
             // No tag tree under the test's data root: the build and the
             // edit check name it (api/projects.rs's own tests make one).
             (None, Err(e))
@@ -6552,6 +6554,26 @@ fn open_map(api: &mut Api, app: &mut App, t: &Temp, name: &str, bytes: Vec<u8>) 
         json!({"path": map.display().to_string()}),
     );
     map
+}
+
+#[test]
+fn nav_build_requires_a_floor_and_a_derived_map() {
+    let t = Temp::new("nav-build");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    let args = json!({"dir":"new-ground", "anchor":[0,0,0]});
+    assert_eq!(
+        code_of(api.call(&mut app, m::NAV_BUILD, args.clone())),
+        code::NO_DOCUMENT
+    );
+    open_map(&mut api, &mut app, &t, "base.map", fixture::fixture_with_pathfinding());
+    assert_eq!(
+        code_of(api.call(&mut app, m::NAV_BUILD, json!({"dir":"new-ground","anchor":[0,0]}))),
+        code::INVALID_PARAMS
+    );
+    assert_eq!(code_of(api.call(&mut app, m::NAV_BUILD, args)), code::REFUSED);
+    assert!(!app.session.maps_dir().join("new-ground").exists());
 }
 
 /// The invented BSP's two pathfinding sectors through `nav.pathfinding`;
