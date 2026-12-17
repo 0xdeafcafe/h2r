@@ -278,7 +278,7 @@ pub fn checked(ui: &Ui, verdict: Option<Result<(), String>>) -> Option<String> {
         let [x1, y1] = ui.item_rect_max();
         ui.get_window_draw_list()
             .add_rect([x0, y0], [x1, y1], theme::ERROR)
-            .rounding(theme::control_r(3.0))
+            .rounding(theme::CONTROL_R)
             .build();
         if ui.is_item_hovered() {
             ui.set_item_tooltip(why);
@@ -354,7 +354,7 @@ impl Section {
             menu();
         }
         if self.cursor {
-            theme::paint().add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + TITLE_H - 0.5], theme::ACCENT).rounding(theme::row_r()).build();
+            theme::paint().add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + TITLE_H - 0.5], theme::ACCENT).rounding(theme::ROW_R).build();
         }
         let line = y + TITLE_H - 0.5;
         theme::paint().add_line([x, line], [x + w, line], theme::RULE).build();

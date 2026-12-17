@@ -588,8 +588,8 @@ impl super::PlayUi {
         let end = [x + area[0], y + area[1]];
         {
             let dl = theme::paint();
-            dl.add_rect([x, y], end, theme::VIEWPORT_BG).rounding(theme::container_r(6.0)).filled(true).build();
-            dl.add_rect([x + 0.5, y + 0.5], [end[0] - 0.5, end[1] - 0.5], theme::HAIRLINE).rounding(theme::container_r(6.0)).build();
+            dl.add_rect([x, y], end, theme::VIEWPORT_BG).rounding(theme::CONTAINER_R).filled(true).build();
+            dl.add_rect([x + 0.5, y + 0.5], [end[0] - 0.5, end[1] - 0.5], theme::HAIRLINE).rounding(theme::CONTAINER_R).build();
         }
         match self.vr_texture(app, gpu, view) {
             Some((tex, uv0, uv1, aspect)) => {
@@ -601,7 +601,7 @@ impl super::PlayUi {
                 let (aw, ah) = (area[0] - 2.0 * inset, area[1] - 2.0 * inset);
                 let (pw, ph) = if aw / ah > aspect { (ah * aspect, ah) } else { (aw, aw / aspect) };
                 ui.set_cursor_screen_pos([x + inset + (aw - pw) * 0.5, y + inset + (ah - ph) * 0.5]);
-                let _image = ui.push_style_var(dear_imgui_rs::StyleVar::ImageRounding(theme::container_r(0.0)));
+                let _image = ui.push_style_var(dear_imgui_rs::StyleVar::ImageRounding(theme::CONTAINER_R));
                 ui.image_config(tex, [pw.floor(), ph.floor()]).uv0(uv0).uv1(uv1).build();
             }
             None => {

@@ -301,7 +301,7 @@ fn body(ui: &Ui, w: f32, h: f32, s: &Screen<'_>) -> Option<Act> {
     let (bg, edge, round, inset) = (
         ui.push_style_color(StyleColor::ChildBg, theme::POPUP),
         ui.push_style_color(StyleColor::Border, theme::RULE_STRONG),
-        ui.push_style_var(StyleVar::ChildRounding(theme::container_r(theme::CHILD_R))),
+        ui.push_style_var(StyleVar::ChildRounding(theme::CONTAINER_R)),
         ui.push_style_var(StyleVar::WindowPadding(pad)),
     );
     let flags = ChildFlags::BORDERS | ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
@@ -530,9 +530,9 @@ pub(crate) fn busy(ui: &Ui, [x, y, w, _h]: [f32; 4], line: &str) {
     let draw = ui.get_window_draw_list();
     draw.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::faded(theme::BG, 0.88))
         .filled(true)
-        .rounding(theme::container_r(6.0))
+        .rounding(theme::CONTAINER_R)
         .build();
-    draw.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::WARN).rounding(theme::container_r(6.0)).build();
+    draw.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::WARN).rounding(theme::CONTAINER_R).build();
     let text_at = [at[0] + pad[0], at[1] + pad[1]];
     draw.add_text(text_at, theme::TEXT, &text);
     controls::record_overlay(&text, text_at, [tw, th]);

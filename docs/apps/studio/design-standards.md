@@ -38,18 +38,15 @@ Skeleton and Pose without moving the playhead.
 
 ### Corners
 
-Choose the radius by [role](frame-content.md#corner-roles) in `theme.rs`.
+Choose the radius by [role](frame-content.md#corner-roles) in `theme.rs`:
+3 pt for controls, wells, rows and slider grabs, and 4 pt for containers.
 Use the control radius for buttons, tabs, checkboxes, inputs and lined wells,
 including child wells. Carry the same shape through the fill, border and focus ring.
 Full-width rows use the row radius, while a row presented as a card uses the container radius.
 
-Containers include pictures, cards, menus, combo lists, popups, dialogs and toasts.
-Follow the pane radius around the outer bevel. Keep chips, badges, meters and scrollbars
-pill-shaped in each comparison. Tooltips keep a soft edge even in the square comparison.
-
-Use the temporary [`H2_SHAPE` switch](../../runtime/switches.md#tools) to compare
-`round`, `even` and `square` at the same density and window size.
-Without a recognised value, each surface keeps its default corners.
+Containers include pictures, cards, menus, combo lists, popups, dialogs, toasts
+and panes, whose 4 pt radius follows the outer bevel. Chips, badges, meters and
+scrollbars stay pill-shaped at half their height (or width, for a vertical pill).
 
 ### Inspect the native kit
 

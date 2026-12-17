@@ -115,8 +115,8 @@ fn empty_view_in(
         let (pad_x, pad_y) = (20.0, 16.0);
         let a = [(cx - used * 0.5 - pad_x).max(x).round(), (top - pad_y).max(y).round()];
         let b = [(cx + used * 0.5 + pad_x).min(x + w).round(), (top + total + pad_y).min(y + h).round()];
-        theme::paint().add_rect(a, b, theme::CANVAS).filled(true).rounding(theme::container_r(8.0)).build();
-        theme::paint().add_rect(a, b, theme::RULE).rounding(theme::container_r(8.0)).thickness(1.0).build();
+        theme::paint().add_rect(a, b, theme::CANVAS).filled(true).rounding(theme::CONTAINER_R).build();
+        theme::paint().add_rect(a, b, theme::RULE).rounding(theme::CONTAINER_R).thickness(1.0).build();
         CARD.with(|c| c.set(Some((ui.frame_count(), [a[0], a[1], b[0], b[1]]))));
     }
     let draw =|s: &str, at: f32, colour: [f32; 4]| {
@@ -371,9 +371,9 @@ pub fn icon_modes(ui: &Ui, items: &[ToolItem]) -> Option<usize> {
     let w = items.len() as f32 * h;
     {
         let dl = theme::paint();
-        dl.add_rect([x, y], [x + w, y + h], ink(ui, theme::INPUT)).rounding(theme::control_r(theme::CONTROL_R)).filled(true).build();
+        dl.add_rect([x, y], [x + w, y + h], ink(ui, theme::INPUT)).rounding(theme::CONTROL_R).filled(true).build();
         dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(ui, theme::CONTROL_BORDER))
-            .rounding(theme::control_r(theme::CONTROL_R))
+            .rounding(theme::CONTROL_R)
             .build();
     }
     let mut picked = None;
@@ -395,7 +395,7 @@ pub fn icon_modes(ui: &Ui, items: &[ToolItem]) -> Option<usize> {
         let dl = theme::paint();
         if let Some(fill) = fill {
             dl.add_rect([ix + 2.0, iy + 2.0], [ix + h - 2.0, iy + h - 2.0], ink(ui, fill))
-                .rounding((theme::control_r(theme::CONTROL_R) - 1.0).max(0.0))
+                .rounding((theme::CONTROL_R - 1.0).max(0.0))
                 .filled(true)
                 .build();
         }
@@ -503,11 +503,11 @@ pub fn swatch(ui: &Ui, id: &str, colour: &mut [f32; 3], tip: &str) -> bool {
     let dl = theme::paint();
     let [r, g, b] = *colour;
     dl.add_rect([x + 2.0, y + 2.0], [x + h - 2.0, y + h - 2.0], ink(ui, [r, g, b, 1.0]))
-        .rounding((theme::control_r(theme::CONTROL_R) - 1.0).max(0.0))
+        .rounding((theme::CONTROL_R - 1.0).max(0.0))
         .filled(true)
         .build();
     let border = if hovered || held { theme::BOX_HOVER } else { theme::CONTROL_BORDER };
-    dl.add_rect([x + 1.5, y + 1.5], [x + h - 1.5, y + h - 1.5], ink(ui, border)).rounding(theme::control_r(theme::CONTROL_R)).build();
+    dl.add_rect([x + 1.5, y + 1.5], [x + h - 1.5, y + h - 1.5], ink(ui, border)).rounding(theme::CONTROL_R).build();
     theme::nav_ring(ui);
     if !tip.is_empty() {
         ui.set_item_tooltip(tip);
@@ -533,7 +533,7 @@ pub fn colour_chip(ui: &Ui, id: &str, colour: [f32; 3], on: bool, tip: &str) -> 
     let dl = theme::paint();
     let [r, g, b] = colour;
     dl.add_rect([x + 3.0, y + 3.0], [x + h - 3.0, y + h - 3.0], ink(ui, [r, g, b, 1.0]))
-        .rounding((theme::control_r(theme::CONTROL_R) - 1.0).max(0.0))
+        .rounding((theme::CONTROL_R - 1.0).max(0.0))
         .filled(true)
         .build();
     let (ring, thick) = if on {
@@ -543,7 +543,7 @@ pub fn colour_chip(ui: &Ui, id: &str, colour: [f32; 3], on: bool, tip: &str) -> 
     } else {
         (theme::CONTROL_BORDER, 1.0)
     };
-    dl.add_rect([x + 1.0, y + 1.0], [x + h - 1.0, y + h - 1.0], ink(ui, ring)).rounding(theme::control_r(theme::CONTROL_R)).thickness(thick).build();
+    dl.add_rect([x + 1.0, y + 1.0], [x + h - 1.0, y + h - 1.0], ink(ui, ring)).rounding(theme::CONTROL_R).thickness(thick).build();
     theme::nav_ring(ui);
     if !tip.is_empty() {
         ui.set_item_tooltip(tip);
@@ -766,13 +766,13 @@ pub fn range_bar(ui: &Ui, id: &str, lo: &mut f32, hi: &mut f32, bounds: [f32; 2]
         }
     }
     let dl = theme::paint();
-    dl.add_rect([x, y + 4.0], [x + width, y + h - 4.0], ink(ui, theme::INPUT)).rounding(theme::control_r(theme::CONTROL_R)).filled(true).build();
+    dl.add_rect([x, y + 4.0], [x + width, y + h - 4.0], ink(ui, theme::INPUT)).rounding(theme::CONTROL_R).filled(true).build();
     let fill = if active { theme::VALUE_FILL_DRAG } else if hovered { theme::VALUE_FILL_HOVER } else { theme::VALUE_FILL };
-    dl.add_rect([to_x(*lo), y + 5.0], [to_x(*hi), y + h - 5.0], ink(ui, fill)).rounding(theme::control_r(0.0)).filled(true).build();
+    dl.add_rect([to_x(*lo), y + 5.0], [to_x(*hi), y + h - 5.0], ink(ui, fill)).rounding(theme::CONTROL_R).filled(true).build();
     for (v, upper) in [(*lo, false), (*hi, true)] {
         let held = active && RANGE_UPPER.with(Cell::get) == upper;
         let colour = if held { theme::ACCENT } else if hovered { theme::TEXT } else { theme::DIM };
-        dl.add_rect([to_x(v) - 2.0, y + 2.0], [to_x(v) + 2.0, y + h - 2.0], ink(ui, colour)).rounding(theme::pill_r(2.0, 4.0)).filled(true).build();
+        dl.add_rect([to_x(v) - 2.0, y + 2.0], [to_x(v) + 2.0, y + h - 2.0], ink(ui, colour)).rounding(theme::pill_r(4.0)).filled(true).build();
     }
     theme::nav_ring(ui);
     if hovered || active {
@@ -790,7 +790,7 @@ pub fn mini_curve(ui: &Ui, id: &str, values: &[f32], size: [f32; 2], marker: Opt
     let active = ui.is_item_active();
     let [x, y] = ui.item_rect_min();
     let dl = theme::paint();
-    dl.add_rect([x, y], [x + size[0], y + size[1]], ink(ui, theme::INPUT)).rounding(theme::control_r(theme::CONTROL_R)).filled(true).build();
+    dl.add_rect([x, y], [x + size[0], y + size[1]], ink(ui, theme::INPUT)).rounding(theme::CONTROL_R).filled(true).build();
     let (lo, hi) = values.iter().filter(|v| v.is_finite()).fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(*v), h.max(*v)));
     if values.len() > 1 && hi >= lo {
         let span = (hi - lo).max(f32::EPSILON);
@@ -856,7 +856,7 @@ pub(crate) fn thumbnail_grid(
             picture(&dl, i, a, b);
         }
         if held {
-            dl.add_rect(a, b, ink(ui, theme::SCRIM)).rounding(theme::container_r(theme::CONTROL_R)).filled(true).build();
+            dl.add_rect(a, b, ink(ui, theme::SCRIM)).rounding(theme::CONTAINER_R).filled(true).build();
         }
         let (border, thick) = match (on, hovered) {
             (true, _) => (theme::ACCENT, 2.0),
@@ -864,7 +864,7 @@ pub(crate) fn thumbnail_grid(
             _ => (theme::CONTROL_BORDER, 1.0),
         };
         dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(ui, border))
-            .rounding(theme::container_r(theme::CONTROL_R))
+            .rounding(theme::CONTAINER_R)
             .thickness(thick)
             .build();
         let text = theme::fit(ui, &tile.label, size[0]);
@@ -970,7 +970,7 @@ pub fn sky_bar(ui: &Ui, id: &str, time: &mut f32, size: [f32; 2]) -> bool {
         }
     }
     let border = if active { theme::ACCENT } else if hovered { theme::BOX_HOVER } else { theme::CONTROL_BORDER };
-    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(ui, border)).rounding(theme::control_r(theme::CONTROL_R)).build();
+    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(ui, border)).rounding(theme::CONTROL_R).build();
     theme::nav_ring(ui);
     if hovered || active {
         ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
@@ -1023,11 +1023,11 @@ pub fn size_cell(ui: &Ui, id: &str, text: &str, share: f32, selected: bool, fain
     theme::caption_text(ui, &dl, [(x + (w - tw) * 0.5).round(), y + 4.0], ink(ui, colour), text);
     let (bx, by) = (x + 5.0, y + h - 9.0);
     let span = w - 10.0;
-    dl.add_rect([bx, by], [bx + span, by + 4.0], ink(ui, theme::RULE)).rounding(theme::pill_r(2.0, 4.0)).filled(true).build();
+    dl.add_rect([bx, by], [bx + span, by + 4.0], ink(ui, theme::RULE)).rounding(theme::pill_r(4.0)).filled(true).build();
     let fill = span * share.clamp(0.0, 1.0);
     if fill > 0.0 {
         let bar = if selected { theme::ACCENT } else if faint { theme::FAINT } else { theme::DIM };
-        dl.add_rect([bx, by], [bx + fill.max(2.0), by + 4.0], ink(ui, bar)).rounding(theme::pill_r(2.0, 4.0)).filled(true).build();
+        dl.add_rect([bx, by], [bx + fill.max(2.0), by + 4.0], ink(ui, bar)).rounding(theme::pill_r(4.0)).filled(true).build();
     }
     theme::nav_ring(ui);
     record(Kind::Tool, &label);
@@ -1043,7 +1043,7 @@ pub fn mark_badge(ui: &Ui, mark: Mark, text: &str, colour: [f32; 4]) {
     let [x, y] = ui.cursor_screen_pos();
     ui.dummy([w, h]);
     let dl = theme::paint();
-    dl.add_rect([x, y + 1.0], [x + w, y + h - 1.0], ink(ui, colour)).rounding(theme::pill_r(theme::CONTROL_R, h - 2.0)).filled(true).build();
+    dl.add_rect([x, y + 1.0], [x + w, y + h - 1.0], ink(ui, colour)).rounding(theme::pill_r(h - 2.0)).filled(true).build();
     paint_mark(ui, &dl, mark, [x + 6.0 + 8.0, y + h * 0.5], ink(ui, theme::geo::BADGE_INK));
     theme::caption_text(
         ui,
@@ -1070,7 +1070,7 @@ pub fn count_badge(ui: &Ui, mark: Mark, text: &str) {
     let [x, y] = ui.cursor_screen_pos();
     ui.dummy([w, h]);
     let dl = theme::paint();
-    dl.add_rect([x + 0.5, y + 1.5], [x + w - 0.5, y + h - 1.5], ink(ui, theme::RULE_STRONG)).rounding(theme::pill_r(theme::CONTROL_R, h - 2.0)).build();
+    dl.add_rect([x + 0.5, y + 1.5], [x + w - 0.5, y + h - 1.5], ink(ui, theme::RULE_STRONG)).rounding(theme::pill_r(h - 2.0)).build();
     paint_mark(ui, &dl, mark, [x + 6.0 + 8.0, y + h * 0.5], ink(ui, theme::FAINT));
     theme::caption_text(
         ui,
@@ -1094,7 +1094,7 @@ pub fn last_op(ui: &Ui, id: &str, corner: [f32; 2], mark: Mark, title: &str, not
     ui.set_cursor_screen_pos([corner[0], corner[1] - height]);
     {
         let _bg = ui.push_style_color(StyleColor::ChildBg, theme::POPUP);
-        let _radius = ui.push_style_var(dear_imgui_rs::StyleVar::ChildRounding(theme::container_r(theme::CHILD_R)));
+        let _radius = ui.push_style_var(dear_imgui_rs::StyleVar::ChildRounding(theme::CONTAINER_R));
         let _edge = ui.push_style_color(StyleColor::Border, theme::RULE_STRONG);
         let flags = ChildFlags::BORDERS
             | ChildFlags::AUTO_RESIZE_X

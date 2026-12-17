@@ -258,7 +258,7 @@ fn picture(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut
     let hovered = ui.is_item_hovered();
     let active = ui.is_item_active();
     let dl = ui.get_window_draw_list();
-    dl.add_rect(origin, [origin[0] + view[0], origin[1] + view[1]], theme::INPUT).rounding(theme::container_r(0.0)).filled(true).build();
+    dl.add_rect(origin, [origin[0] + view[0], origin[1] + view[1]], theme::INPUT).rounding(theme::CONTAINER_R).filled(true).build();
     let Some((_, drawn)) = &st.shown else { return };
     let drawn = match drawn {
         Ok(d) => d,
@@ -272,7 +272,7 @@ fn picture(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut
         Texture::Cpu(pic) => pictures.picture(gpu, "model-view", pic),
     };
     if let Some(id) = id {
-        dl.add_image_rounded(id, origin, [origin[0] + view[0], origin[1] + view[1]], [0.0, 0.0], [1.0, 1.0], [1.0; 4], theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL);
+        dl.add_image_rounded(id, origin, [origin[0] + view[0], origin[1] + view[1]], [0.0, 0.0], [1.0, 1.0], [1.0; 4], theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
     }
     let at = |uv: [f32; 2]| [origin[0] + uv[0] * view[0], origin[1] + uv[1] * view[1]];
     let bone = ink(model_view::raster::BONE);
@@ -580,8 +580,8 @@ fn scrub(ui: &Ui, at: f32, last: f32, width: f32) -> Option<f32> {
     let cy = y + h * 0.5;
     let frac = if last > 0.0 { (at / last).clamp(0.0, 1.0) } else { 0.0 };
     let dl = ui.get_window_draw_list();
-    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::INPUT).rounding(theme::pill_r(2.0, 4.0)).filled(true).build();
-    dl.add_rect([x, cy - 2.0], [x + w * frac, cy + 2.0], theme::ACCENT).rounding(theme::pill_r(2.0, 4.0)).filled(true).build();
+    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::INPUT).rounding(theme::pill_r(4.0)).filled(true).build();
+    dl.add_rect([x, cy - 2.0], [x + w * frac, cy + 2.0], theme::ACCENT).rounding(theme::pill_r(4.0)).filled(true).build();
     dl.add_circle([x + w * frac, cy], 5.0, theme::TEXT).filled(true).build();
     (ui.is_item_active() && last > 0.0).then(|| {
         let f = ((ui.io().mouse_pos()[0] - x) / w).clamp(0.0, 1.0);

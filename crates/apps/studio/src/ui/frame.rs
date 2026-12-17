@@ -597,7 +597,7 @@ impl Studio {
         let shown = app.page_body(page);
         let r = regions(ui, app, top);
         let docked = shown == Body::Dock;
-        let _rounding = ui.push_style_var(StyleVar::WindowRounding(theme::pane_r()));
+        let _rounding = ui.push_style_var(StyleVar::WindowRounding(theme::PANE_R));
         // The panes sit PANE_GAP apart over one RULE rectangle, so every
         // gap between two of them is one hairline.
         let vp = ui.main_viewport();
@@ -884,7 +884,7 @@ impl Studio {
         let pad = ui.push_style_var(StyleVar::WindowPadding(padding));
         let window = pinned(ui.window("##bench-head"), head, WindowFlags::NO_SCROLLBAR);
         window.build(|| {
-            let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::tooltip_r(0.0)));
+            let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
             let _popups = theme::popup_padding(ui);
             self.bench_head(ui, app, &bench, actions);
             // The head ends in a hairline at its bottom edge.
@@ -916,7 +916,7 @@ impl Studio {
         let window = pinned(ui.window("##bench-status"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
         let mut click = None;
         window.build(|| {
-            let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::tooltip_r(0.0)));
+            let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
             let [x, y] = r.pos;
             ui.get_window_draw_list().add_line([x, y + 0.5], [x + r.size[0], y + 0.5], theme::LINE_STRONG).build();
             ui.set_cursor_screen_pos(r.pos);
@@ -1442,7 +1442,7 @@ impl Studio {
         let pad = ui.push_style_var(StyleVar::WindowPadding(padding));
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         window.build(|| {
-            let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::tooltip_r(0.0)));
+            let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
             // Only this window takes it, not its panes and popups: they
             // draw with the usual padding again (a token pushed outside the
             // window cannot end inside it).

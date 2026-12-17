@@ -415,8 +415,8 @@ fn paint_mark(ui: &Ui, mark: Mark, x: f32, y: f32, h: f32) {
         Mark::None => {}
         Mark::Swatch([r, g, b]) => {
             let top = y + (h - 12.0) * 0.5;
-            paint.add_rect([x, top], [x + 12.0, top + 12.0], [r, g, b, 1.0]).rounding(theme::control_r(0.0)).filled(true).build();
-            paint.add_rect([x, top], [x + 12.0, top + 12.0], theme::RULE_STRONG).rounding(theme::control_r(0.0)).build();
+            paint.add_rect([x, top], [x + 12.0, top + 12.0], [r, g, b, 1.0]).rounding(theme::CONTROL_R).filled(true).build();
+            paint.add_rect([x, top], [x + 12.0, top + 12.0], theme::RULE_STRONG).rounding(theme::CONTROL_R).build();
         }
         Mark::Glyph(glyph, colour) => {
             paint.add_text([x, y + (h - ui.text_line_height()) * 0.5], colour, glyph);

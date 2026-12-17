@@ -302,7 +302,7 @@ fn row_bars(ui: &Ui, id: &str, caption: &str, point: &mut [f32; 3], half: Option
 fn shape_picture(dl: &Paint, kind: ShapeType, a: [f32; 2], b: [f32; 2]) {
     let (w, h) = (b[0] - a[0], b[1] - a[1]);
     let c = [a[0] + w * 0.5, a[1] + h * 0.5];
-    dl.add_rect(a, b, theme::INPUT).rounding(theme::container_r(theme::CONTROL_R)).filled(true).build();
+    dl.add_rect(a, b, theme::INPUT).rounding(theme::CONTAINER_R).filled(true).build();
     let body = theme::PHYSICS_BODY;
     let lit = theme::PHYSICS_LIT;
     match kind {

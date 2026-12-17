@@ -348,7 +348,7 @@ fn sheet_specimen(ui: &Ui, i: usize) {
             theme::field_button(ui, "ref-missing", "Missing shad:0xe1740012", theme::Trail::None, w);
             ui.get_window_draw_list()
                 .add_rect(ui.item_rect_min(), ui.item_rect_max(), theme::ERROR)
-                .rounding(theme::control_r(3.0))
+                .rounding(theme::CONTROL_R)
                 .build();
         }),
         ("Tint", Mark::Edited, Size::M, Some("×2.50"), |ui, w| {

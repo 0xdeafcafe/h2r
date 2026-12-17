@@ -18,10 +18,9 @@ use crate::ui::tags as sheet;
 use crate::ui::tags::grid::{EDGE, GAP, HEAD_H, HEAD_ROW2_H, HEAD_TWO_ROWS_UNDER};
 use crate::ui::tags::keys;
 
-/// The kind tile: its side, its top, its corner and its glyph's size.
+/// The kind tile: its side, its top and its glyph's size.
 const TILE: f32 = 32.0;
 const TILE_TOP: f32 = 12.0;
-const TILE_R: f32 = 8.0;
 const TILE_GLYPH: f32 = 18.0;
 /// The title line's top and height, and the path line's.
 const TITLE_TOP: f32 = 8.0;
@@ -30,9 +29,8 @@ const PATH_TOP: f32 = TITLE_TOP + TITLE_H;
 const PATH_H: f32 = 18.0;
 /// The least of the title kept before the chips give way.
 const MIN_TITLE: f32 = 112.0;
-/// A chip's height, its corner and its inner padding.
+/// A chip's height and its inner padding.
 const CHIP_H: f32 = 22.0;
-const CHIP_R: f32 = 11.0;
 const CHIP_PAD: f32 = 8.0;
 /// A chip's dot and the gap after it; a chip's chevron and the gap before it.
 const DOT: f32 = 6.0;
@@ -389,9 +387,9 @@ impl Chip<'_> {
         let dl = theme::paint();
         let [x, y] = at;
         let fill = if hot && self.chevron { theme::CONTROL_HOVER } else { self.fill };
-        dl.add_rect([x, y], [x + w, y + CHIP_H], fill).rounding(theme::pill_r(CHIP_R, CHIP_H)).filled(true).build();
+        dl.add_rect([x, y], [x + w, y + CHIP_H], fill).rounding(theme::pill_r(CHIP_H)).filled(true).build();
         if let Some(edge) = self.edge {
-            dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + CHIP_H - 0.5], edge).rounding(theme::pill_r(CHIP_R, CHIP_H)).build();
+            dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + CHIP_H - 0.5], edge).rounding(theme::pill_r(CHIP_H)).build();
         }
         let mid = y + CHIP_H * 0.5;
         let mut tx = x + CHIP_PAD;
@@ -551,8 +549,8 @@ impl Studio {
         let tile = [sx + EDGE, sy + TILE_TOP];
         {
             let dl = theme::paint();
-            dl.add_rect([sx, sy], [sx + width, sy + head.height], theme::FRONT_PANE).rounding(theme::pane_r()).filled(true).build();
-            dl.add_rect(tile, [tile[0] + TILE, tile[1] + TILE], soft(ink)).rounding(theme::container_r(TILE_R)).filled(true).build();
+            dl.add_rect([sx, sy], [sx + width, sy + head.height], theme::FRONT_PANE).rounding(theme::PANE_R).filled(true).build();
+            dl.add_rect(tile, [tile[0] + TILE, tile[1] + TILE], soft(ink)).rounding(theme::CONTAINER_R).filled(true).build();
         }
         {
             let _icon = theme::icon_size(ui, TILE_GLYPH);
@@ -761,7 +759,7 @@ fn copy_button(ui: &Ui, id: &str, at: [f32; 2]) -> bool {
     let hot = ui.is_item_hovered();
     let dl = theme::paint();
     if hot {
-        dl.add_rect(at, [at[0] + COPY, at[1] + COPY], theme::CONTROL_HOVER).rounding(theme::control_r(4.0)).filled(true).build();
+        dl.add_rect(at, [at[0] + COPY, at[1] + COPY], theme::CONTROL_HOVER).rounding(theme::CONTROL_R).filled(true).build();
     }
     let _icon = theme::icon_size(ui, 13.0);
     let size = ui.calc_text_size(icon::COPY);

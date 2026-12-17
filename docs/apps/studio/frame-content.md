@@ -88,20 +88,15 @@ The tag browser and inline inspection draw on [Baboon](https://github.com/Zoephi
 
 ### Corner roles
 
-Set [`H2_SHAPE`](../../runtime/switches.md#tools) before starting Studio for a
-temporary comparison. `theme::shape` reads it once when the style is installed.
-An unset or unrecognised value keeps each painter's own default.
-The radii below are in points. The comparison leaves spacing and hit areas alone.
+Every surface takes its radius from one role constant in `theme.rs`, in points:
 
-| Role | Default examples | `round` | `even` | `square` |
-|---|---|---:|---:|---:|
-| Control | Buttons and tabs 5, checks 4, slider grabs 3 | 6 | 3 | 0 |
-| Well | Native and child 0, Tag data 2 | 6 | 3 | 0 |
-| Container | Popups and dialogs 0, Home tiles 0, card token 8 | 8 | 4 | 0 |
-| Pane | 0 | 8 | 4 | 0 |
-| Full-width row | Tree and drawer rows 0 | 6 | 3 | 0 |
-| Pill | Badge outline 5, scrollbar 5 | Half height | Half height | Half height |
-| Tooltip | Native 0, painted tips vary | 8 | 4 | 6 |
+| Role | Constant | Radius | Examples |
+|---|---|---:|---|
+| Control | `CONTROL_R`, `FRAME_R`, `FORM_R`, `CHECK_R`, `CHILD_R`, `GRAB_R` | 3 | Buttons, tabs, checks, native and Tag data wells, child wells, slider grabs |
+| Full-width row | `ROW_R` | 3 | Tree, list and drawer rows |
+| Container | `CONTAINER_R`, `CARD_R`, `POPUP_R`, `PANE_R` | 4 | Cards, pictures, Home tiles, menus, popups, dialogs, toasts, panes |
+| Tooltip | `TOOLTIP_R` | 4 | Native and painted tooltips |
+| Pill | `BADGE_R`, `SCROLLBAR_R`, `pill_r` | Half height | Chips, badges, meters, progress bars, scrollbars |
 
 Use the [same role](design-standards.md#corners) for the face, border and focus ring.
 For a vertical pill use half its width. A picture inside a card follows the container,

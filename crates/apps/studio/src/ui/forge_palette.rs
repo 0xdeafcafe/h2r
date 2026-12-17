@@ -213,7 +213,7 @@ impl Palette {
                     let width = (ui.item_rect_max()[0] - left).max(0.0);
                     let draw = ui.get_window_draw_list();
                     if let Some(texture) = picture {
-                        draw.add_image_rounded(texture, [x, top], [x + THUMB, top + THUMB], [0.; 2], [1.; 2], theme::IMAGE, theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL);
+                        draw.add_image_rounded(texture, [x, top], [x + THUMB, top + THUMB], [0.; 2], [1.; 2], theme::IMAGE, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
                     }
                     let ty = y + ((row_height - ui.text_line_height()) * 0.5).round();
                     draw.add_text([left, ty], if blocked { theme::FAINT } else { theme::TEXT }, controls::fit_text(ui, name, width));

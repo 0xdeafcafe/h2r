@@ -449,7 +449,7 @@ fn band(ui: &Ui, glyph: &str, (tone, soft): ([f32; 4], [f32; 4]), title: &str, b
     let top = y + BAND_PAD + ((body_h - text_h) * 0.5).round();
     {
         let dl = theme::paint();
-        dl.add_rect([x, y], [x + w, y + h], ink(ui, soft)).rounding(theme::container_r(theme::CONTROL_R)).filled(true).build();
+        dl.add_rect([x, y], [x + w, y + h], ink(ui, soft)).rounding(theme::CONTAINER_R).filled(true).build();
         dl.add_rect([x, y], [x + RAIL_W, y + h], ink(ui, tone)).filled(true).build();
         if !glyph.is_empty() {
             dl.add_text([inner_x, top], ink(ui, tone), glyph);

@@ -332,7 +332,7 @@ impl Inspector {
                         [x0 + 3.0, y1 - 4.0],
                         theme::AXES[axis.min(3)],
                     )
-                    .rounding(theme::pill_r(1.0, 2.0))
+                    .rounding(theme::pill_r(2.0))
                     .filled(true)
                     .build();
             }

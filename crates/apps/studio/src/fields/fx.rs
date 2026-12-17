@@ -503,7 +503,7 @@ impl Canvas {
         };
         let dl = ui.get_window_draw_list();
         dl.add_rect(origin, c.corner(), theme::INPUT)
-            .rounding(theme::control_r(6.0))
+            .rounding(theme::CONTROL_R)
             .filled(true)
             .build();
         (c, hovered, active)
@@ -747,7 +747,7 @@ fn render_picture(
     let dl = ui.get_window_draw_list();
     {
         let _clip = dl.push_clip_rect(c.origin, c.corner(), true);
-        dl.add_image_rounded(r.id.texture_id(), c.origin, c.corner(), [0.0, 0.0], [1.0, 1.0], [1.0; 4], theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL);
+        dl.add_image_rounded(r.id.texture_id(), c.origin, c.corner(), [0.0, 0.0], [1.0, 1.0], [1.0; 4], theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
         if hover.is_some() {
             drop(_clip);
             if let Some((_, reason)) = refused.first() {
@@ -995,7 +995,7 @@ fn tracks(
     let origin = ui.cursor_screen_pos();
     let dl = ui.get_window_draw_list();
     dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::INPUT)
-        .rounding(theme::control_r(6.0))
+        .rounding(theme::CONTROL_R)
         .filled(true)
         .build();
     let length = e.length() * 1.05;

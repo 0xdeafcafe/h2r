@@ -56,8 +56,8 @@ pub(super) fn shared_chip(ui: &Ui, chip: &str) {
     let left = right - w;
     let top = min[1] + ((max[1] - min[1] - CHIP_H) * 0.5).round();
     let dl = theme::paint();
-    dl.add_rect([left, top], [right, top + CHIP_H], theme::WARN_SOFT).rounding(theme::pill_r(2.0, CHIP_H)).filled(true).build();
-    dl.add_rect([left, top], [right, top + CHIP_H], theme::WARN).rounding(theme::pill_r(2.0, CHIP_H)).build();
+    dl.add_rect([left, top], [right, top + CHIP_H], theme::WARN_SOFT).rounding(theme::pill_r(CHIP_H)).filled(true).build();
+    dl.add_rect([left, top], [right, top + CHIP_H], theme::WARN).rounding(theme::pill_r(CHIP_H)).build();
     theme::caption_text(ui, &dl, [left + 4.0, top + (CHIP_H - theme::CAPTION_SIZE) * 0.5], theme::WARN, chip);
 }
 

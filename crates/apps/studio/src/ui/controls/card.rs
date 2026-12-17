@@ -160,7 +160,7 @@ fn band_parts(
         record(Kind::Toggle, head.title);
         if ui.is_item_hovered() {
             theme::paint()
-                .add_rect([x + 1.0, y + 1.0], [x + hit_w, y + band - 1.0], theme::Surface::Card.hover()).rounding(theme::row_r())
+                .add_rect([x + 1.0, y + 1.0], [x + hit_w, y + band - 1.0], theme::Surface::Card.hover()).rounding(theme::ROW_R)
                 .filled(true)
                 .build();
         }

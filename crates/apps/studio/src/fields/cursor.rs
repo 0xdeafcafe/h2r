@@ -180,7 +180,7 @@ impl Cursor {
 
 pub(super) fn ring(ui: &Ui, [x, y]: [f32; 2], right: f32, bottom: f32) {
     ui.get_window_draw_list().add_rect([x + 0.5, y + 0.5], [right - 0.5, bottom - 0.5], theme::ACCENT)
-        .rounding(theme::row_r()).thickness(1.0).build();
+        .rounding(theme::ROW_R).thickness(1.0).build();
 }
 
 impl super::PanelState {
