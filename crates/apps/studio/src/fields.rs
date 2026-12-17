@@ -461,6 +461,7 @@ pub struct PanelState {
     flag_open: HashMap<(TagId, u32), bool>,
     /// The switch to focus on the next frame, by tag, field and bit.
     flag_focus: Option<(TagId, u32, u32)>,
+    reveal_foot: Option<(TagId, u32)>,
     /// The row whose `?` popover a click pinned open.
     help_pinned: Option<(TagId, u32)>,
 }
@@ -1311,20 +1312,66 @@ impl Cx<'_, '_> {
         let section = sheet::Section {
             fields: named.len(),
             changed,
-            can_copy: named.iter().any(|r| !matches!(r.field.kind, Kind::Block(_))),
+            menu_requested: false,
         };
-        let copy = section.draw(ui, &format!("section-{at:x}-{name}"), &title, &mut open, || {
+        let names: Vec<_> = named.iter().filter(|r| !matches!(r.field.kind, Kind::Block(_) | Kind::Data))
+            .map(|r| r.field.name.clone()).collect();
+        let mut clip = crate::ui::interact::fields_clip();
+        if let Some(group) = &mut clip {
+            group.fields.retain(|f| names.contains(&f.path));
+        }
+        let paste = self.doc.refusal(self.tag).or_else(||
+            clip.as_ref().is_none_or(|g| g.fields.is_empty()).then_some("Copy matching fields first"));
+        let reset = (!named.iter().any(|r| r.edited && r.read_only.is_none() && names.contains(&r.field.name)))
+            .then_some("No unsaved fields in this section");
+        let mut command = None;
+        section.draw(ui, &format!("section-{at:x}-{name}"), &title, &mut open, || {
+            for (label, why) in [
+                ("Copy section", names.is_empty().then_some("No fields to copy")),
+                ("Paste into section", paste),
+                ("Reset section to saved", reset),
+                ("Fold all others", (!layout.fields.iter().any(|f| f.section != name)).then_some("Only one section")),
+                ("Show unnamed here", foot.is_empty().then_some("No unnamed fields")),
+            ] {
+                if theme::MenuEntry::new(label).why(why).show(ui) {
+                    command = Some(label);
+                }
+            }
+        }, || {
             self.body_x = ui.cursor_screen_pos()[0];
             if let Some(text) = form::note(layout, name) {
                 form::note_box(ui, text);
             }
             self.section_rows(at, layout, named, foot, true);
         });
-        self.st.sections.insert(key, open);
-        if copy {
-            let names = named.iter().filter(|r| !matches!(r.field.kind, Kind::Block(_))).map(|r| r.field.name.clone()).collect();
-            self.copy_section(names);
+        match command {
+            Some("Copy section") => self.copy_section(names),
+            Some("Paste into section") => {
+                if let Some(group) = clip {
+                    crate::ui::interact::ask_review(self.tag, self.prefix.trim_end_matches('.').to_owned(), group);
+                }
+            }
+            Some("Reset section to saved") => {
+                for r in named.iter().filter(|r| r.edited && r.read_only.is_none() && names.contains(&r.field.name)) {
+                    if let Ok(Some(action)) = crate::app::tag_api::reset(self.doc, self.tag, &r.path) {
+                        self.actions.push(Action::Tag(action));
+                    }
+                }
+                self.actions.push(Action::Tag(TagAction::Seal));
+            }
+            Some("Fold all others") => {
+                for other in crate::ui::tags::outline::section_order(&layout.fields, true) {
+                    self.st.sections.insert((self.tag, at, other), false);
+                }
+                open = true;
+            }
+            Some("Show unnamed here") => {
+                open = true;
+                self.st.reveal_foot = foot.first().map(|r| (self.tag, r.address));
+            }
+            _ => {}
         }
+        self.st.sections.insert(key, open);
     }
 
     fn copy_section(&mut self, names: Vec<String>) {
@@ -1370,21 +1417,25 @@ impl Cx<'_, '_> {
                     ui.indent_by(DOT);
                     let label = row::section_label(self.doc, layout, &section);
                     let rows = named.iter().filter(|row| row.field.section == section).count();
-                    let names: Vec<String> = named.iter()
-                        .filter(|row| row.field.section == section && !matches!(row.field.kind, Kind::Block(_)))
-                        .map(|row| row.field.name.clone())
-                        .collect();
                     let _id = ui.push_id(r.field.offset as usize);
                     if sheet::section_head(ui, "##section-more", &label, rows) {
-                        crate::ui::controls::open_popup_below(ui, "##section-menu");
+                        controls::open_popup_below(ui, "##section-menu");
                     }
-                    if let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "##section-menu") {
-                        let none = names.is_empty().then_some("This section has no fields to copy");
-                        let copy = theme::MenuEntry::new("Copy section").icon(icon::COPY).why(none).show(ui);
-                        if copy {
-                            self.copy_section(names);
+                    if let Some(_menu) = controls::begin_popup_below(ui, "##section-menu") {
+                        let names: Vec<_> = named.iter()
+                            .filter(|row| row.field.section == section && !matches!(row.field.kind, Kind::Block(_) | Kind::Data))
+                            .map(|row| row.field.name.clone()).collect();
+                        if theme::MenuEntry::new("Copy section").why(names.is_empty().then_some("No fields to copy")).show(ui) {
+                            self.copy_section(names.clone());
                         }
-                        ui.set_item_tooltip("Copy this section's fields for review and paste");
+                        let mut clip = crate::ui::interact::fields_clip();
+                        if let Some(group) = &mut clip {
+                            group.fields.retain(|f| names.contains(&f.path));
+                        }
+                        let why = clip.as_ref().is_none_or(|g| g.fields.is_empty()).then_some("Copy matching fields first");
+                        if theme::MenuEntry::new("Paste into section").why(why).show(ui) && let Some(group) = clip {
+                            crate::ui::interact::ask_review(self.tag, self.prefix.trim_end_matches('.').to_owned(), group);
+                        }
                     }
                     drop(_id);
                     ui.unindent_by(DOT);
@@ -1485,7 +1536,11 @@ impl Cx<'_, '_> {
         // frame (row::opens with the marks left out).
         let forced = self.st.settings.unnamed || no_names
             || group.iter().any(|r| focus == Some(r.address));
-        let open = forced || (marked && !self.st.auto_opened.contains(&key));
+        let reveal = self.st.reveal_foot == Some(key);
+        if reveal {
+            self.st.reveal_foot = None;
+        }
+        let open = forced || reveal || (marked && !self.st.auto_opened.contains(&key));
         if marked {
             self.st.auto_opened.insert(key);
         } else {

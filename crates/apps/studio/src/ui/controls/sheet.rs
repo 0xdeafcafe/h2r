@@ -327,12 +327,12 @@ pub fn bounds_note(lo: f32, hi: f32) -> Option<String> {
     (lo > hi).then(|| format!("Min {lo} is above max {hi}. Saved as it is; check the order."))
 }
 
-/// Facts on a Tag data title row. Its menu offers Copy section.
+/// Facts on a Tag data title row.
 #[derive(Clone, Copy)]
 pub struct Section {
     pub fields: usize,
     pub changed: usize,
-    pub can_copy: bool,
+    pub menu_requested: bool,
 }
 
 impl Section {
@@ -341,8 +341,8 @@ impl Section {
     }
 
     /// Draw in the form's own scroll, including off-screen rows used by
-    /// outline jumps and path tracking. Returns whether to copy the section.
-    pub fn draw(self, ui: &Ui, id: &str, title: &str, open: &mut bool, body: impl FnOnce()) -> bool {
+    /// outline jumps and path tracking. The caller supplies the section commands.
+    pub fn draw(self, ui: &Ui, id: &str, title: &str, open: &mut bool, menu: impl FnOnce(), body: impl FnOnce()) -> bool {
         theme::section_gap(ui);
         let _id = ui.push_id(id);
         let [x, y] = ui.cursor_screen_pos();
@@ -358,7 +358,17 @@ impl Section {
         let dir = if *open { theme::Chevron::Down } else { theme::Chevron::Right };
         let ink = if ui.is_item_hovered() { theme::TEXT } else { theme::DIM };
         theme::chevron_on(&theme::paint(), [x + 6.0, y + TITLE_H * 0.5], dir, 6.0, ink);
-        let copy = self.title(ui, title, x + 16.0, dots, y);
+        let context = ui.is_window_hovered() && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right)
+            && ui.is_mouse_hovering_rect([x, y], [x + w, y + TITLE_H]);
+        self.title(ui, title, x + 16.0, dots, y);
+        if theme::row_dots(ui, "##section-more", "Section actions", MENU, ui.is_popup_open("##section-menu"))
+            || context || self.menu_requested
+        {
+            super::open_popup_below(ui, "##section-menu");
+        }
+        if let Some(_menu) = super::begin_popup_below(ui, "##section-menu") {
+            menu();
+        }
         let line = y + TITLE_H - 0.5;
         theme::paint().add_line([x, line], [x + w, line], theme::RULE).build();
         ui.set_cursor_screen_pos([x, y + TITLE_H]);
@@ -380,10 +390,10 @@ impl Section {
         if toggled {
             *open = !*open;
         }
-        copy
+        toggled
     }
 
-    fn title(self, ui: &Ui, title: &str, left: f32, dots: f32, y: f32) -> bool {
+    fn title(self, ui: &Ui, title: &str, left: f32, dots: f32, y: f32) {
         let band = TITLE_H;
         let mut end = dots - GAP;
         {
@@ -413,12 +423,6 @@ impl Section {
             theme::paint().add_text([left, top], theme::TEXT, &shown);
         }
         ui.set_cursor_screen_pos([dots, Self::top(y, band, MENU)]);
-        if theme::row_dots(ui, "##section-more", "Copy section", MENU, ui.is_popup_open("##section-menu")) {
-            super::open_popup_below(ui, "##section-menu");
-        }
-        let Some(_menu) = super::begin_popup_below(ui, "##section-menu") else { return false };
-        let why = (!self.can_copy).then_some("This section has no fields to copy");
-        theme::MenuEntry::new("Copy section").icon(theme::icon::COPY).why(why).show(ui)
     }
 }
 
@@ -482,7 +486,7 @@ pub fn section_head(ui: &Ui, id: &str, title: &str, count: usize) -> bool {
     ui.set_cursor_screen_pos(place.count);
     ui.text_colored(theme::FAINT, &count);
     ui.set_cursor_screen_pos(place.dots);
-    let clicked = theme::inset_dots(ui, id, "Copy section", h);
+    let clicked = theme::inset_dots(ui, id, "Section actions", h);
     // The dots stay the last item: the section's menu opens under them.
     super::popup_anchor::keep_last_item(|| {
         ui.set_cursor_screen_pos([at[0], at[1] + h]);
