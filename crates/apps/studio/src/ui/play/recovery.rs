@@ -272,7 +272,7 @@ thread_local! {
 
 /// The card's inset: a dialog body's, smaller in a short pane.
 pub(super) fn card_pad(compact: bool) -> [f32; 2] {
-    if compact { [8.0, 6.0] } else { [16.0, 14.0] }
+    if compact { [theme::GAP; 2] } else { theme::WINDOW_PADDING }
 }
 
 /// The card's top inside a pane `h` tall for a card `card_h` tall: a
@@ -331,7 +331,7 @@ fn card(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) -> Option<Act> {
     // Every line wraps at the card's edge.
     let _wrap = ui.push_text_wrap_pos(0.0);
     head(ui, s, compact, width);
-    ui.dummy([0.0, if compact { 2.0 } else { 6.0 }]);
+    theme::gap_after_item(ui, theme::GAP);
     // The way out comes before the details, so it is in view in any pane.
     let act = actions(ui, s);
     let context = context_line(s.phase, s.map, s.run);
@@ -522,7 +522,7 @@ pub(super) fn starting_title(s: &Starting) -> String {
 /// the top of the World, over the picture, saying for how long and why
 /// (`play::recovery::busy`), so a still frame is never silent.
 pub(crate) fn busy(ui: &Ui, [x, y, w, _h]: [f32; 4], line: &str) {
-    let pad = [10.0, 6.0];
+    let pad = theme::WINDOW_PADDING;
     let text = theme::fit(ui, line, (w - 2.0 * pad[0] - 16.0).max(1.0));
     let [tw, th] = ui.calc_text_size(&text);
     let size = [tw + 2.0 * pad[0], th + 2.0 * pad[1]];
@@ -1161,6 +1161,8 @@ mod tests {
 
     #[test]
     fn the_card_sits_a_little_above_the_middle_and_scrolls_when_taller() {
+        assert_eq!(card_pad(true), [8.0, 8.0]);
+        assert_eq!(card_pad(false), [12.0, 8.0]);
         assert_eq!(card_top(600.0, 200.0, false), 180.0);
         assert_eq!(card_top(600.0, 900.0, false), 8.0, "taller than the pane: from the top, scrolling");
         assert_eq!(card_top(200.0, 100.0, true), 8.0, "a short pane starts near the top");

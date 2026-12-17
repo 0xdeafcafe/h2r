@@ -24,23 +24,17 @@ const TREE_SHARE: f32 = 0.38;
 /// Preferred sizes when the side panel is tall enough for both.
 const PROPS_PREFERRED: f32 = 280.0;
 const TREE_ROWS: f32 = 5.0;
-/// The heading, its rule, the body gap, six rows and the bottom inset.
-const PROPS_MIN: f32 = theme::PANE_HEAD_H + 1.0 + super::tags::grid::GAP
-    + 6.0 * theme::ROW_H_COMPACT + theme::WINDOW_PADDING[1];
-const TREE_MIN: f32 = 3.0 * theme::ROW_H_COMPACT + 2.0 * theme::WINDOW_PADDING[1];
-/// The grip between the tree and Properties.
-const GRIP: f32 = 8.0;
-/// The gap between the card, the filter and the tree.
-const GAP: f32 = 6.0;
-
-/// The compact filter and the gaps on either side of the tree.
-const SPACING: f32 = theme::Density::Compact.space().item_spacing[1];
-const FILTER: f32 = theme::CONTROL_H_COMPACT + GAP * 0.5 + 2.0 * SPACING;
-const SPLIT: f32 = GRIP + SPACING;
+/// The parent supplies both outer insets. The tree rows touch, while
+/// the six Properties rows have five gaps below the head and its rule.
+const PROPS_MIN: f32 = theme::PANE_HEAD_H + 1.0 + theme::GAP
+    + 6.0 * theme::ROW_H_COMPACT + 5.0 * theme::TIGHT;
+const TREE_MIN: f32 = 3.0 * theme::ROW_H_COMPACT;
+const GRIP: f32 = theme::GAP;
+const FILTER: f32 = theme::CONTROL_H_COMPACT + theme::GAP;
 
 /// Leave this much above the drawer for the Outliner and a selection.
 pub(super) const SELECTED_MIN: f32 = theme::PANE_HEAD_H + 2.0 * theme::WINDOW_PADDING[1]
-    + FILTER + TREE_MIN + SPLIT + PROPS_MIN;
+    + FILTER + TREE_MIN + GRIP + PROPS_MIN;
 
 /// Keep the usual five rows until they would crowd out the six field rows.
 fn split_height(avail: f32, share: f32) -> f32 {
@@ -60,27 +54,32 @@ impl super::Studio {
                 super::compare_banner(ui, c);
             }
             if app.session.scenario().is_some() {
-                let full = THUMB_H_MAX + GAP + 2.0 * SPACING + FILTER + SPLIT
+                let full = THUMB_H_MAX + theme::GAP + FILTER + GRIP
                     + TREE_ROWS * theme::row_h() + PROPS_MIN;
                 folded = selected && ui.content_region_avail()[1] < full;
                 if !folded {
                     self.level_card(ui, app, gpu);
-                    ui.dummy([0.0, GAP]);
+                    theme::gap_after_item(ui, theme::GAP);
                 }
             }
             if !super::states::panel(ui, app, Panel::Scene) {
                 return;
             }
             super::placement_filter(ui, app);
-            ui.dummy([0.0, GAP * 0.5]);
+            theme::gap_after_item(ui, theme::GAP);
         }
         let avail = ui.content_region_avail()[1];
         let tree_h = if selected {
-            split_height(avail - SPLIT, self.outline[1].split.unwrap_or(TREE_SHARE))
+            split_height(avail - GRIP, self.outline[1].split.unwrap_or(TREE_SHARE))
         } else {
             avail.max(theme::row_h())
         };
-        theme::inset_pane(ui, "##placement-hierarchy", [0.0, tree_h], || {
+        // The parent owns the inset. Keep its child windows flush with
+        // the grip, restoring normal item spacing inside each pane.
+        let _flush = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
+        theme::fixed_pane(ui, "##placement-hierarchy", [0.0, tree_h], || {
+            let _spacing = ui.push_style_var(StyleVar::ItemSpacing(theme::space().item_spacing));
+            let _face = theme::panel_face(ui, false);
             super::interact::panel(ui, super::interact::Panel::Outliner);
             if app.halo1_view().is_none() && app.session.scenario().is_some() {
                 self.level_details_fold(ui, app, gpu, folded);
@@ -92,9 +91,11 @@ impl super::Studio {
         if !selected {
             return;
         }
-        split_grip(ui, &mut self.outline[1], avail - SPLIT);
+        split_grip(ui, &mut self.outline[1], avail - GRIP);
         let height = ui.content_region_avail()[1].max(1.0);
-        theme::inset_pane(ui, "##outliner-properties", [0.0, height], || {
+        theme::fixed_pane(ui, "##outliner-properties", [0.0, height], || {
+            let _spacing = ui.push_style_var(StyleVar::ItemSpacing(theme::space().item_spacing));
+            let _face = theme::panel_face(ui, false);
             super::interact::panel(ui, super::interact::Panel::TagData);
             drawer::head(ui, "Properties", None).end();
             if let Some(view) = app.halo1_view() {
@@ -111,7 +112,6 @@ impl super::Studio {
 fn split_grip(ui: &Ui, state: &mut tree::TreeState, room: f32) {
     let w = ui.content_region_avail()[0].max(1.0);
     let [x, y] = ui.cursor_screen_pos();
-    let _tight = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
     ui.invisible_button("##outliner-split", [w, GRIP]);
     let active = ui.is_item_active();
     let hot = active || ui.is_item_hovered();
@@ -188,7 +188,7 @@ impl super::Studio {
         let card = app.level_card().map(|c| (c.name.clone(), c.description.clone(), c.picture.clone()));
         let (name, description, picture) = card.unwrap_or_else(|| (map.clone(), String::new(), None));
         let summary = app.level_outline().summary();
-        let gap = 2.0 * GAP;
+        let gap = theme::EDGE;
         let avail = ui.content_region_avail()[0].max(1.0);
         let thumb = thumb_size(avail, picture.as_ref().map(|p| [p.width, p.height]), gap);
         let tex = match (thumb, &picture) {
@@ -201,7 +201,6 @@ impl super::Studio {
             ui.same_line_with_spacing(0.0, gap);
         }
         let mut cut = false;
-        let _lines = ui.push_style_var(StyleVar::ItemSpacing([theme::space().item_spacing[0], 1.0]));
         ui.group(|| {
             let room = ui.content_region_avail()[0].max(1.0);
             {
@@ -214,7 +213,6 @@ impl super::Studio {
             }
             theme::caption_label(ui, &controls::fit_text(ui, &summary, room));
             if !description.is_empty() {
-                ui.dummy([0.0, 2.0]);
                 let lines = controls::wrap_value(&description, room, |s| ui.calc_text_size(s)[0]);
                 let (lines, more) = clip_lines(lines, CARD_LINES);
                 cut = more;
@@ -254,12 +252,12 @@ impl super::Studio {
         if folded {
             self.level_card(ui, app, gpu);
         }
-        let indent = 22.0;
+        let indent = theme::GROUP_GAP;
         ui.indent_by(indent);
         let card = app.level_card().map(|c| (c.description.clone(), c.picture.clone()));
         let (description, picture) = card.unwrap_or_default();
         let avail = ui.content_region_avail()[0].max(1.0);
-        let had_thumb = thumb_size(avail + indent, picture.as_ref().map(|p| [p.width, p.height]), 2.0 * GAP).is_some();
+        let had_thumb = thumb_size(avail + indent, picture.as_ref().map(|p| [p.width, p.height]), theme::EDGE).is_some();
         if let Some(pic) = picture.filter(|_| !had_thumb)
             && let Some(tex) = self.map_list.picture(gpu, "outliner-level", &pic)
         {
@@ -312,7 +310,7 @@ impl super::Studio {
         // Which BSP the game draws, read back from it, and the switch.
         super::areas::level_details_row(ui, app);
         ui.unindent_by(indent);
-        ui.dummy([0.0, GAP * 0.5]);
+        theme::gap_after_item(ui, theme::GAP);
     }
 }
 
@@ -520,6 +518,7 @@ mod tests {
 
     #[test]
     fn properties_keep_a_readable_height_and_the_tree_its_rows() {
+        assert_eq!((TREE_MIN, PROPS_MIN, SELECTED_MIN), (66.0, 217.0, 393.0));
         // The default share, with room for both.
         assert_eq!(split_height(1000.0, 0.38), 380.0);
         // Dragged down: Properties keep their least.

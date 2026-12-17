@@ -24,7 +24,7 @@ const VALUE_MIN: f32 = 120.0;
 /// (`layout_check::MIN_WIDTH`), since the mark is a button.
 const MARK: f32 = 12.0;
 /// Between a label and its unit.
-const UNIT_GAP: f32 = 6.0;
+const UNIT_GAP: f32 = theme::TIGHT;
 
 /// Where a row's value goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -215,7 +215,7 @@ fn whole_window(value: i64, lo: i64, hi: i64) -> (f32, f32) {
 /// Bars this wide: three side by side, or one across the value column.
 const AXIS_BAR_MAX: f32 = 72.0;
 const NUMBER_BAR_MAX: f32 = 220.0;
-const AXIS_GUTTER: f32 = 18.0;
+const AXIS_GUTTER: f32 = theme::GROUP_GAP;
 const AXIS_NUMBER: f32 = 42.0;
 const AXIS_GAP: f32 = 4.0;
 
@@ -267,7 +267,8 @@ fn axis_row(ui: &Ui, axes: &[Axis; 3], speed: f32, decimals: usize, transform: b
             let h = ui.frame_height();
             ui.dummy([AXIS_GUTTER, h]);
             let ty = y0 + ((h - ui.text_line_height()) * 0.5).round();
-            theme::paint().add_text([x0 + 6.0, ty], theme::DIM, a.letter);
+            let tx = x0 + ((AXIS_GUTTER - ui.calc_text_size(a.letter)[0]) * 0.5).round();
+            theme::paint().add_text([tx, ty], theme::DIM, a.letter);
             ui.same_line_with_spacing(0.0, 0.0);
             theme::axis_bar(ui, &a.id, &mut v, width, bar, a.mixed)
         } else {
@@ -491,7 +492,7 @@ pub(super) fn menu(
             if !c.note.is_empty() {
                 let nw = ui.calc_text_size(&c.note)[0];
                 let right = ui.item_rect_max()[0];
-                theme::paint().add_text([right - nw - 6.0, ry + (rh - ui.text_line_height()) * 0.5], theme::FAINT, &c.note);
+                theme::paint().add_text([right - nw - theme::GAP, ry + (rh - ui.text_line_height()) * 0.5], theme::FAINT, &c.note);
             }
         }
         if shown_choices.is_empty() {
@@ -527,6 +528,7 @@ mod tests {
 
     #[test]
     fn transform_numbers_keep_a_gutter_and_stack_before_the_digits_touch_it() {
+        assert_eq!(axis_layout(188.0, 34.0), (true, 44.0));
         for room in [188.0, 246.0, 400.0] {
             let (inline, width) = axis_layout(room, 34.0);
             assert!(inline && width >= 42.0);
