@@ -1,7 +1,7 @@
 # Incursion with the neural Director
 
 Status: Direct play requests native actors. Studio supports offline route composition, traversal and native encounters. Squad travel remains a [design target](director.md#incursion-design-target).
-Code: [Composition and observations](../../../crates/apps/studio/src/director/live/creative.rs), [policy](../../../crates/apps/studio/src/director/live/creative/policy.rs) and [publication](../../../crates/apps/studio/src/director/live/play.rs).
+Code: [Composition and observations](../../../crates/apps/studio-director/src/director/live/creative.rs), [policy](../../../crates/apps/studio-director/src/director/live/creative/policy.rs) and [publication](../../../crates/apps/studio/src/director/live/play.rs).
 Tests: `incursion_compose_replays_checked_geometry_offline` and `incursion_neural_requires_seeded_live_traversal` in `crates/apps/studio/src/api/director.rs`.
 Switch: none.
 
@@ -73,7 +73,7 @@ Native play also requires `incursion.status.native_ready`. Check
 `native_refusal` if unavailable. The portal opens first.
 
 In native play, Studio sends an optional `guide_walk` from the destination
-checks in [place/check.rs](../../../crates/apps/studio/src/director/live/place/check.rs).
+checks in [place/check.rs](../../../crates/apps/studio-director/src/director/live/place/check.rs).
 Both walks start at the yard and must pass in both directions.
 
 | Task | Checked route used for guidance |
@@ -189,7 +189,7 @@ a wide tunnel a cliff terrace, a compact pass an alpine cut and a wide
 pass a shingle beach. These are terrain and structure profiles using
 the existing materials. The beach has no simulated water.
 
-The [terrain profile](../../../crates/apps/studio/src/director/live/place/ground.rs)
+The [terrain profile](../../../crates/apps/studio-director/src/director/live/place/ground.rs)
 changes both the near shelf and the far ridge at a destination.
 Freight has staggered cliffs and a rock overhang on the low road when
 `shape[7]` is below 170. Landing has stepped terraces and two projecting
@@ -200,7 +200,7 @@ The channel uses a rendered water surface at zero elevation. The pier
 and its published terrain select the bank. Water adds no swimming or
 vehicle physics. The banks and bed use ordinary terrain collision.
 
-The [facility](../../../crates/apps/studio/src/director/live/place/kit/human.rs)
+The [facility](../../../crates/apps/studio-director/src/director/live/place/kit/human.rs)
 keeps the radio and deck controls on an older structure. Tents, service
 yards and cranes belong to unshaped fixtures. The opening lookout keeps
 its radio when the Director chooses the facility or terrace.
@@ -209,7 +209,9 @@ The [scenery pass](../../../crates/apps/studio/src/director/live/play/scenery.rs
 searches both banks for dry ground off the routes. Groups of cedar and
 alder can occupy separate ledges, up to ten trees per place.
 It uses the starter's retained scenery and keeps acknowledged objects
-for the return trip. The trace records placement, unavailability
+for the return trip.
+
+The trace records placement, unavailability
 and cleanup. An ambiguous spawn reply stops further planting until the
 next run and can leave an unidentified tree until map teardown.
 
@@ -247,13 +249,13 @@ exploring on foot increases the preference for a low tunnel at the exit.
 Driving favours headroom and longer openings, while revisiting favours
 daylight farther around the turn.
 
-In [stores](../../../crates/apps/studio/src/director/live/place/kit/human.rs),
+In [stores](../../../crates/apps/studio-director/src/director/live/place/kit/human.rs),
 `shape[2]` moves the low ceiling along the main aisle. The bypass narrows
 overhead at the opposite end. The low stretch runs for 8 world units on
 compact sites and 5 on wide sites. `shape[7]` sets the underside between
 1.92 and 2.10 units above the yard.
 
-The [ranker](../../../crates/apps/studio/src/director/live/creative/policy.rs)
+The [ranker](../../../crates/apps/studio-director/src/director/live/creative/policy.rs)
 favours earlier cover on foot and a longer opening view when driving.
 With a neutral travel signal, the first destination favours a longer
 view after a facility and earlier cover after an outdoor start.
@@ -295,7 +297,7 @@ The [offline scorer](incursion-scorer.md) is a separate model.
 
 For a tunnel exit in slots 1–3 the network proposes `design.section`
 separately from `design.shape`. Each entry is an integer from 0 to 255.
-The [tunnel builder](../../../crates/apps/studio/src/director/live/place/kit/forerunner.rs)
+The [tunnel builder](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner.rs)
 changes the five bays between the mouth and the sealed end.
 
 | Section entry | Geometry | Training preference |

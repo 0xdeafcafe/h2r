@@ -18,6 +18,10 @@ paths() {
 }
 paths false false docs/README.md $'x\nweb/src/halo2/test'
 paths false true crates/runtime/background/src/lib.rs
+paths false true crates/apps/studio-director/src/director/live/place.rs
+paths false true content/new-map/incursion.yaml
+paths false true content/incursion/local-cover.json
+paths false true crates/tools/starter-templates/src/lib.rs
 paths true false web/src/halo2/room.ts
 paths true true crates/apps/studio/src/lib.rs
 paths true true crates/apps/studio-proto/src/lib.rs scripts/game-web.sh

@@ -10,13 +10,13 @@ mod check;
 mod ground;
 mod kit;
 mod native;
-pub(crate) mod neural;
+pub mod neural;
 
 type Point = [f32; 3];
 
 // Six rows, from the cell behind the start pad through column 38, use
 // 240 of the 256 live patches. The final destination has a turning court.
-pub(super) const MAX_INDEX: u32 = 4;
+pub const MAX_INDEX: u32 = 4;
 const CANYON: f32 = 224.;
 const WIDTH: f32 = 256.;
 const BED: f32 = 4.;
@@ -26,23 +26,23 @@ const WEB_OFFSETS: [f32; 3] = [9., 6., 3.];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
-pub(super) struct Design {
-    pub(super) kind: Kind,
-    pub(super) side: Side,
-    pub(super) approach: Approach,
-    pub(super) scale: Scale,
-    pub(super) exit: Exit,
+pub struct Design {
+    pub kind: Kind,
+    pub side: Side,
+    pub approach: Approach,
+    pub scale: Scale,
+    pub exit: Exit,
     /// Outer span, inner bend, timing, elevation, relief, cut, crosslink, vault.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) shape: Option<[u8; 8]>,
+    pub shape: Option<[u8; 8]>,
     /// Tunnel shoulder projection, skylight position and aperture width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) section: Option<[u8; 3]>,
+    pub section: Option<[u8; 3]>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Kind {
+pub enum Kind {
     #[default]
     Freight,
     Shore,
@@ -50,35 +50,35 @@ pub(super) enum Kind {
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Side {
+pub enum Side {
     #[default]
     North,
     South,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Approach {
+pub enum Approach {
     #[default]
     Split,
     Switchback,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Scale {
+pub enum Scale {
     #[default]
     Compact,
     Wide,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Exit {
+pub enum Exit {
     #[default]
     Tunnel,
     Pass,
 }
 
 #[derive(Debug, Serialize)]
-pub(super) struct SideRoom {
+pub struct SideRoom {
     pub shutter: String,
     pub approach: Point,
     pub door: Point,
@@ -86,7 +86,7 @@ pub(super) struct SideRoom {
 }
 
 #[derive(Debug)]
-pub(super) struct Place {
+pub struct Place {
     pub patches: Vec<Patch>,
     pub instances: Vec<Instance>,
     pub gate: Vec<String>,
@@ -99,7 +99,7 @@ pub(super) struct Place {
     pub exit: Point,
     pub arrivals: Vec<Point>,
     pub waypoints: Vec<Point>,
-    pub(super) alternative: Vec<Point>,
+    pub alternative: Vec<Point>,
     shape: Option<[u8; 8]>,
     kind: Kind,
     pub to_deck: Vec<Point>,
@@ -118,13 +118,13 @@ impl Kind {
 }
 
 impl Place {
-    pub(super) fn stores_point(&self) -> Point {
+    pub fn stores_point(&self) -> Point {
         let [x, y, _] = self.deck;
         [x + 6., y + 3.5 * y.signum(), self.yard[2] + 0.03]
     }
 }
 
-pub(super) fn canyon() -> Result<Place, String> {
+pub fn canyon() -> Result<Place, String> {
     Layout::start(Design { exit: Exit::Pass, ..Design::default() }).solve()
 }
 
@@ -137,14 +137,14 @@ enum Opening {
     Alpine,
 }
 
-pub(super) fn opening(design: Design) -> Result<Place, String> {
+pub fn opening(design: Design) -> Result<Place, String> {
     if design.shape.is_none() || design.section.is_some() {
         return Err("opening requires shape and no destination section".into());
     }
     Layout::start(design).solve()
 }
 
-pub(super) fn build(index: u32, design: &Design) -> Result<Place, String> {
+pub fn build(index: u32, design: &Design) -> Result<Place, String> {
     if !(1..=MAX_INDEX).contains(&index) {
         return Err(format!("destination index must be in 1..={MAX_INDEX}"));
     }
@@ -317,7 +317,7 @@ impl Layout {
     }
 }
 
-pub(super) use check::{seam, sweep};
+pub use check::{seam, sweep};
 
 #[cfg(test)]
 mod tests;

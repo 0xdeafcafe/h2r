@@ -342,17 +342,23 @@ new key for every crate. xtask does not use it.
 ### 5. The gate
 
 **Studio checks** (`.github/workflows/studio.yml`) builds one macOS
-nextest archive for `studio` and `studio-proto`. Both CI and
+nextest archive for `studio`, `studio-director` and `studio-proto`. Both CI and
 `cargo xtask test -p studio` run the companion tests in the library.
 The optional macOS Rules web view tests live there too.
 
+Run `cargo xtask test -p studio-director` for the offline Director suite.
+Its observation and planning tests use the game link trait, without
+compiling the editor, game shell or map builder. Include `-p studio`
+for the live session, socket, UI and API tests.
+
 The launcher has no test harness and the library has no doctests, so a Studio test
-run only needs one compilation of the editor. CI checks the native
-launcher and the web feature set separately with `cargo check`.
+run only needs one compilation of the editor. A parallel CI job runs
+`cargo check` for the native launcher and the web feature set. It reads
+the builder's dependency cache. Only the builder saves it.
 
 The `studio-build-timings` artifact holds Cargo's HTML report for the
 test build for seven days. To collect the same timings locally, use
-`cargo nextest archive --locked --timings --profile xtask -p studio -p studio-proto --archive-file target/studio.tar.zst`
+`cargo nextest archive --locked --timings --profile xtask -p studio -p studio-director -p studio-proto --archive-file target/studio.tar.zst`
 and open `target/cargo-timings/cargo-timing.html`.
 
 Four runners download the archive and its nextest binary.

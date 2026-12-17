@@ -629,7 +629,7 @@ fn edge(p: &Place, east: bool) -> Vec<u32> {
 
 /// Compare complete quantised ports, including the two copies of each
 /// patch junction. Identical profiles alone do not prove adjacency.
-pub(in crate::director::live) fn seam(previous: &Place, next: &Place) -> Result<(), String> {
+pub fn seam(previous: &Place, next: &Place) -> Result<(), String> {
     let x = previous.exit[0];
     let east = edge(previous, true);
     if previous.gate.is_empty()
@@ -723,7 +723,7 @@ fn sweep_slot(index: u32) -> Result<Slot, String> {
 
 /// The slow, explicitly requested offline check. One worker per destination
 /// bounds concurrency. Retain edge profiles and feature rows, never the meshes.
-pub(in crate::director::live) fn sweep(
+pub fn sweep(
     opening: &Place,
     preferences: neural::Preferences,
 ) -> Result<Value, String> {
@@ -939,7 +939,7 @@ mod tests {
             .iter_mut()
             .find(|i| i.id == "live.0.plinth:0")
             .unwrap();
-        crate::director::expedition::crossing::place_on_chord(
+        crate::director::site::place_on_chord(
             std::slice::from_mut(foot),
             [0., -5., 0.],
             [0.; 2],
@@ -1047,7 +1047,7 @@ mod tests {
                 let screen = [u, y + 1.35 * y.signum(), z + 0.6];
                 obstruction.hulls.retain(|h| intersects(h, screen, 0., 0.));
                 assert_eq!(obstruction.hulls.len(), 1);
-                crate::director::expedition::crossing::place_on_chord(
+                crate::director::site::place_on_chord(
                     std::slice::from_mut(&mut obstruction),
                     [-2., 0., 0.],
                     [0.; 2],

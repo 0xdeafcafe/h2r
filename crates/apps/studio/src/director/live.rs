@@ -2,12 +2,9 @@
 //! Rush. An accepted plan builds off-map and stays replaceable until the
 //! current location releases its exit. Only the game worker publishes it.
 
+use studio_director::director::live::{creative, gate, place, watch};
 mod brain;
-mod creative;
-mod gate;
-mod place;
 mod play;
-mod watch;
 
 use super::obs::ClientLink;
 use agent_proto::Endpoint;

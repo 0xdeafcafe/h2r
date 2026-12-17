@@ -322,7 +322,7 @@ static FIT: OnceLock<fit::Policy> = OnceLock::new();
 
 // At spawn travel is neutral and no objective has been visited. Reuse
 // the learned shelter and span heads with a separate slot-zero stream.
-pub(in crate::director::live) fn opening(seed: u32, attempt: u32) -> (Design, Value) {
+pub fn opening(seed: u32, attempt: u32) -> (Design, Value) {
     let mut x = context([0.5, 0.5, 0.5, 0., 0., 0.], &[]);
     let mut rng = Stream((u64::from(seed) << 32) | u64::from(attempt));
     vary(&mut x, &mut rng);
