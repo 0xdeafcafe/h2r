@@ -291,6 +291,7 @@ pub(super) fn add_methods<S>(
         let mut stages = stages.lock().unwrap_or_else(|e| e.into_inner());
         let (wire, stage) = decode(p, ctx.conn, &stages)?;
         let changes = wire.check().map_err(invalid)?;
+        let shutter = navigation::web(&changes).is_some_and(|id| id.ends_with(".shutter:0"));
         let pending = with(&g, |g| {
             navigation::Pending::read(g, ctx.map_epoch, &changes)
         })
@@ -313,7 +314,8 @@ pub(super) fn add_methods<S>(
             if before.1 != objects.rev() {
                 instances::publish_collision(&objects);
             }
-            let nonce = crate::sim::calls::incursion_commit(ctx.edit_epoch(), ctx.at.map_ticks);
+            let keep_flight = shutter && prepared.is_some() && reply["removed_instances"] == 1;
+            let nonce = crate::sim::calls::incursion_commit(ctx.edit_epoch(), ctx.at.map_ticks, keep_flight);
             reply["commit"] = json!(nonce);
             if let Some(walk) = navigation::publish(prepared, ctx.map_epoch, nonce) {
                 reply["walk"] = json!(walk);

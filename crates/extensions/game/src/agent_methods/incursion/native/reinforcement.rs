@@ -222,7 +222,7 @@ impl Response {
             "pod":self.pod.as_ref().map(Pod::view),"error":self.error})
     }
 
-    fn receipt(&mut self, job: &Job, tick: u64) {
+    fn receipt(&mut self, tick: u64) {
         let Some((ticket, seat)) = &self.pending else {
             return;
         };
@@ -252,7 +252,7 @@ impl Response {
         calls: &Shared,
         tick: u64,
     ) -> Result<bool, String> {
-        self.receipt(job, tick);
+        self.receipt(tick);
         let air = self.flight.advance(m, job, calls, tick, None)?;
         let pod = self.pod.as_mut().is_none_or(Pod::drain);
         Ok(air && pod && self.pending.is_none())
@@ -287,7 +287,7 @@ impl Response {
         calls: &Shared,
         tick: u64,
     ) -> Result<(), String> {
-        self.receipt(job, tick);
+        self.receipt(tick);
         let complete = job.completed.load(Ordering::Acquire);
         let player = body(m, None);
         let (losses, near) = {

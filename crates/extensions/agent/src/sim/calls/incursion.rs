@@ -6,14 +6,32 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-static REGION: Mutex<(u64, u64, u64)> = Mutex::new((0, 0, 0));
+#[derive(Clone, Copy, Default)]
+struct Publication {
+    epoch: u64,
+    tick: u64,
+    latest: u64,
+    first: u64,
+}
+
+impl Publication {
+    fn advance(&mut self, epoch: u64, tick: u64, shutter: bool) -> u64 {
+        self.latest = self.latest.wrapping_add(1).max(1);
+        if !shutter || self.epoch != epoch || self.latest == 1 {
+            self.first = self.latest;
+        }
+        self.epoch = epoch;
+        self.tick = tick;
+        self.latest
+    }
+}
+
+static REGION: Mutex<Publication> = Mutex::new(Publication { epoch: 0, tick: 0, latest: 0, first: 0 });
 
 /// Only a successful world.region.set may advance this counter. The
 /// receipt of the final web removal supersedes the main publication.
-pub fn incursion_commit(epoch: u64, map_tick: u64) -> u64 {
-    let mut r = REGION.lock().unwrap_or_else(|e| e.into_inner());
-    *r = (epoch, map_tick, r.2.wrapping_add(1).max(1));
-    r.2
+pub fn incursion_commit(epoch: u64, map_tick: u64, shutter: bool) -> u64 {
+    REGION.lock().unwrap_or_else(|e| e.into_inner()).advance(epoch, map_tick, shutter)
 }
 
 #[derive(Clone)]
@@ -33,18 +51,25 @@ impl IncursionRegion {
             lifetime: ctx.edit_lifetime(),
         };
         let r = REGION.lock().unwrap_or_else(|e| e.into_inner());
-        if !receipt.matches(*r) || ctx.at.map_ticks < r.1 {
+        if !receipt.matches(*r) || ctx.at.map_ticks < r.tick {
             return Err("unacknowledged or stale Incursion region commit".into());
         }
         Ok(receipt)
     }
 
-    fn matches(&self, (epoch, _, commit): (u64, u64, u64)) -> bool {
-        commit != 0 && self.commit == commit && epoch == self.epoch && self.same_map()
+    fn matches(&self, r: Publication) -> bool {
+        self.commit == r.latest && self.continues(r)
+    }
+
+    // A validated reward shutter removes one obstacle. The existing job
+    // keeps its walk and flight, but a new job must bind the latest nonce.
+    fn continues(&self, r: Publication) -> bool {
+        self.commit != 0 && (r.first..=r.latest).contains(&self.commit)
+            && r.epoch == self.epoch && self.same_map()
     }
 
     pub fn current(&self) -> bool {
-        self.matches(*REGION.lock().unwrap_or_else(|e| e.into_inner()))
+        self.continues(*REGION.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     // Cleanup can follow the next commit but must never cross an edit epoch.
@@ -97,12 +122,20 @@ mod tests {
             commit: 11,
             lifetime: Arc::new(AtomicU64::new(5)),
         };
-        assert!(r.matches((5, 23, 11)));
-        assert!(!r.matches((5, 23, 12)));
-        assert!(!r.matches((4, 23, 11)));
+        let mut p = Publication { latest: 10, ..Default::default() };
+        p.advance(5, 23, false);
+        let bound = p;
+        assert!(r.matches(p));
+        assert!(!r.matches(Publication { epoch: 4, ..p }));
+        p.advance(5, 24, true);
+        assert!(r.continues(p));
+        assert!(!r.matches(p));
+        p.advance(5, 25, false);
+        p.advance(5, 26, true);
+        assert!(!r.continues(p));
         assert!(r.same_map());
         r.lifetime.store(6, Ordering::Release);
         assert!(!r.same_map());
-        assert!(!r.matches((5, 23, 11)));
+        assert!(!r.matches(bound));
     }
 }

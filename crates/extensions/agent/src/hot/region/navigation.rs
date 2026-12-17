@@ -307,7 +307,7 @@ fn bind(
     ))
 }
 
-fn web(changes: &Changes) -> Option<&str> {
+pub(super) fn web(changes: &Changes) -> Option<&str> {
     let [id] = changes.remove_instances.as_slice() else {
         return None;
     };

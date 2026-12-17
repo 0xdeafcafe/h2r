@@ -344,6 +344,10 @@ Native `reward_room` requests an extra pickup behind the shutter.
 `native.pickups` records room, position, item, tag, object and error for
 each attempt. Only an acknowledged room object can release the shutter.
 
+Removing a single known cache shutter while rechecking the bound walks
+keeps an active flight and its deployment orders alive. A new encounter
+still requires the latest region commit. Other edits supersede the flight.
+
 With native crews, `flyover` requests one unpiloted flight along Y.
 Use `1` for positive Y, `-1` for negative Y or omit it for no pass (`0`).
 The host checks local tags, vehicle bounds, terrain, live obstacles and
