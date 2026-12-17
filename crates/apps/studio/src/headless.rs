@@ -658,6 +658,9 @@ mod tagdata_1;
 mod tagdata_3;
 
 #[cfg(all(test, unix))]
+mod tagdata_4;
+
+#[cfg(all(test, unix))]
 mod tag_bsp_shots;
 
 #[cfg(all(test, unix))]
