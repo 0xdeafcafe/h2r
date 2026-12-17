@@ -238,6 +238,8 @@ struct Job {
 struct Roster {
     sniper: bool,
     #[cfg(feature = "rules")]
+    beach: Patrol,
+    #[cfg(feature = "rules")]
     bastion: bastion::Station,
     #[cfg(feature = "rules")]
     convoy: convoy::Traffic,
@@ -253,6 +255,16 @@ struct Roster {
     // A lost Start reply may be recovered after any actor has moved
     // or died. Preserve the first settled roster through retirement.
     placement: Option<Vec<Member>>,
+}
+
+// Optional sentries are independent of both mainland losses and wave seats.
+#[cfg(feature = "rules")]
+#[derive(Clone, Default, Serialize)]
+struct Patrol {
+    #[serde(skip)]
+    attempted: Vec<(u8, u16)>,
+    members: Vec<Member>,
+    error: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -373,6 +385,13 @@ impl Roster {
             self.verify_placement(index, home, defenders)?;
         }
         sample_members(m, &mut self.members, intent, first)?;
+        #[cfg(feature = "rules")]
+        if !self.beach.members.is_empty()
+            && self.beach.error.is_none()
+            && let Err(error) = sample_members(m, &mut self.beach.members, intent, false)
+        {
+            self.beach.error = Some(error);
+        }
         if first {
             self.placement = Some(self.members.clone());
         }
@@ -962,8 +981,12 @@ impl Native {
                     member.alive = false;
                 }
                 #[cfg(feature = "rules")]
-                for member in &mut self.job.roster().reserve.members {
-                    member.alive = false;
+                {
+                    let mut roster = self.job.roster();
+                    let Roster { reserve, beach, .. } = &mut *roster;
+                    for member in reserve.members.iter_mut().chain(&mut beach.members) {
+                        member.alive = false;
+                    }
                 }
                 self.retirement = Retirement::Confirmed;
                 return Ok(());
@@ -1023,6 +1046,10 @@ impl Native {
         let roster = self.job.roster();
         let members = &roster.members;
         #[cfg(feature = "rules")]
+        let beach = &roster.beach;
+        #[cfg(not(feature = "rules"))]
+        let beach = Value::Null;
+        #[cfg(feature = "rules")]
         let squads = self.squads.view(self.job.defenders, &roster);
         #[cfg(feature = "rules")]
         let convoy = &roster.convoy;
@@ -1051,7 +1078,7 @@ impl Native {
         #[cfg(not(feature = "rules"))]
         let flag = Value::Null;
         json!({"phase":phase,"site":self.job.site,"commit":self.commit(),"generation":self.job.intent.generation,
-            "flyover":flyover,"reinforcement":reinforcement,"pickups":pickups,"flag":flag,
+            "flyover":flyover,"reinforcement":reinforcement,"pickups":pickups,"flag":flag,"beach":beach,
             "placement":roster.placement.as_ref(),"squads":squads,"convoy":convoy,"outpost":outpost,
             "mobile":false,"area_orders":self.activated,"actors":members,"retired":self.retired(),
             "alive":members.iter().filter(|a|a.alive && !self.retired()).count(),
@@ -1235,6 +1262,7 @@ mod tests {
             start: intent.start,
             defender: intent.deck,
             lookout_cache: None,
+            beach: None,
             deck: p.deck,
             crew: [0.; 3],
             below: [0.; 3],

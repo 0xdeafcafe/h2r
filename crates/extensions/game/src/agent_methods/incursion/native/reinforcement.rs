@@ -316,7 +316,7 @@ impl Response {
             async move {
                 match seat {
                     Some(seat) => job
-                        .deploy(&cx, scratch, Some(seat))
+                        .drop_troop(&cx, scratch, seat)
                         .await
                         .map(|_| Value::Null),
                     None => job.assign(&cx, true).await.map(|count| json!(count)),

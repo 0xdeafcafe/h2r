@@ -84,7 +84,7 @@ the destination and its signed lateral offset, for example
 
 | Stage | Check |
 |---|---|
-| Starter | `crates/tools/starter-map/src/incursion.rs` packs the pad, all 40 strips and four road joins after the Open kit trims unreachable sectors. The pad tree and MOPP contain no path to a strip or join. |
+| Starter | `crates/tools/starter-map/src/incursion.rs` packs the pad, 40 strips, four road joins and eight beach pairs after the Open kit trims unreachable sectors. The pad tree and MOPP contain no path to these additions. |
 | Before the swap | `crates/extensions/agent/src/hot/region/navigation.rs` compares the active collision rows and loaded navigation blocks with the checked layout. It checks the candidate's cells, support faces and clearance. |
 | At the swap | `world.region.set` returns a commit nonce. A requested walk adds its generation, five global surfaces, five global sectors, navigation witnesses (`crew`, `deck`, `below`) and squad anchors (`start`, `defender`). |
 | On a hit | `crates/engine/sim-collision/src/live_floor.rs` checks the collision snapshot, winning source, plane, footprint and height. Only the supported crossing paint and control plate can supply shallow detail. |
@@ -149,6 +149,12 @@ Physical movement and pursuit still require an actor in play.
 The campaign starter supplies one zone for each of the 40 possible
 flights. `crates/tools/firefight-kit/src/ai/flights.rs` generates these
 zones against the full sector table and verifies them after packing.
+
+The eight island zones follow those flights. Each spans two connected
+sectors on the dry saddle and supplies four firing positions. The beach
+hold orders follow all 160 mainland orders. The host checks both sectors
+against the published island before issuing a local hold order. The
+reserved squad bank uses slots 0 and 1 for drops and 2 and 3 for sentries.
 
 Each flight has four orders. The two hunt banks cover four positions
 on the landing and three on the disconnected stores floor. The two

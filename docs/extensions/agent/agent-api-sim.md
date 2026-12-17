@@ -345,6 +345,11 @@ Native `reward_room` requests an extra pickup behind the shutter.
 error for each attempt. A measured `walk.lookout_cache` adds an optional
 rifle at that post. Only an acknowledged room object can release the shutter.
 
+`native.beach.members` lists the optional island guards separately from
+`native.actors`. The guards do not change objective losses or wave counts.
+`native.beach.error` reports a patrol failure without failing the mainland
+encounter. Stop retires any guards already placed.
+
 Streaming ahead or removing one known shutter or portal web keeps an
 active flight and pursuit orders alive when the host rechecks the same
 walk and generation. A replacement walk or a map change invalidates them.

@@ -16,8 +16,10 @@ use tags::{
     pathfinding::PathfindingData,
 };
 
+mod beach;
 mod lookout;
 mod road;
+pub use beach::Beach;
 pub use road::Join;
 
 type Point = [f32; 3];
@@ -43,9 +45,12 @@ pub struct Walk {
     pub below: Point,
     pub crew: Point,
     pub defender: Point,
-    /// Optional player equipment post. The AI stays on the five bound sectors.
+    /// Optional player equipment post at the top of the climb.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lookout_cache: Option<Point>,
+    /// Separate offshore component at the foot of the climb.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub beach: Option<Beach>,
 }
 
 // The physical publisher retires its snapshot on any standalone edit or
@@ -339,6 +344,7 @@ fn bind(
             crew,
             defender,
             lookout_cache: lookout::post(req, &prefix, grids, hulls, names),
+            beach: None,
         },
         floors,
     ))
@@ -464,13 +470,24 @@ impl Pending {
             }
             let flight = incursion::flight(&self.loaded.pf, req.index, req.y)?;
             let (mut walk, floors) = bind(req, flight, &grids, &hulls, &names)?;
+            prepared.floors.extend(floors);
+            if let Some((patrol, saddle)) = beach::bind(
+                req,
+                walk.lookout_cache,
+                &self.loaded.pf,
+                ground,
+                &grids,
+                &hulls,
+            )? {
+                walk.beach = Some(patrol);
+                prepared.floors.extend(saddle);
+            }
             if let Some(old) = previous {
                 walk.generation = old.generation;
                 if walk != old {
                     return Err("existing native flight changed during region commit".into());
                 }
             }
-            prepared.floors.extend(floors);
             prepared.walks.push(walk);
         }
         for index in 1..=incursion::JOINS {
@@ -800,6 +817,97 @@ mod tests {
         }
     }
 
+    fn saddle(req: Request) -> [patches::Patch; 2] {
+        incursion::beach_quads(req.index, req.y).unwrap().map(|q| {
+            let [x, y, z] = q[0];
+            let at = [x, y].map(|v| (v / 32.).floor() as i32);
+            let mut patch = ground(req.index, at, 0);
+            Arc::make_mut(&mut patch.grid).z0 = (z * 512.) as i32;
+            patch
+        })
+    }
+
+    #[test]
+    fn native_beach_binds_only_the_two_offshore_sectors_on_both_banks() {
+        use bots::nav::{Build, NavMesh};
+        let pf = Loaded::read(&loaded().0).unwrap().pf;
+        let mesh = NavMesh::from_pathfinding(&pf, &Build::default());
+        for index in 1..=4 {
+            for y in incursion::BEACH_OFFSETS {
+                let req = Request { index, y };
+                let mut terrain = patches::Set::default();
+                terrain.put_all(saddle(req).into()).unwrap();
+                let grids = Terrain::new().with(&patches::collision_grids(&terrain));
+                let origin = 224. + 256. * f32::from(index - 1);
+                let cache = agent_proto::hot::lookout_path(origin, y.signum() as f32)[12];
+                let bind = |post| beach::bind(req, post, &pf, &terrain, &grids, &[]).unwrap();
+                assert!(bind(None).is_none());
+                let (beach, floors) = bind(Some(cache)).unwrap();
+                assert_eq!(beach.posts, incursion::beach_posts(index, y).unwrap());
+                let [west, east] = beach.sectors.map(u32::from);
+                assert!(mesh.corridor(west, east).is_some());
+                assert!(mesh.corridor(east, west).is_some());
+                let mainland = incursion::flight(&pf, index, y).unwrap();
+                let land = u32::from(mainland.sectors[0]);
+                assert!(mesh.corridor(land, west).is_none());
+                assert!(mesh.corridor(east, land).is_none());
+                let [cx, _, z] = floors[1].quad[0];
+                let seam = [cx, beach.posts[0][1], z];
+                for (i, p) in beach.posts.into_iter().chain([seam]).enumerate() {
+                    let hit = live_floor::nearest(
+                        None,
+                        Some(&grids),
+                        [p[0], p[1], z + 0.5],
+                        [0., 0., -1.],
+                        1.,
+                    )
+                    .unwrap();
+                    let floor = floors.iter().find(|f| f.matches(hit, p)).unwrap();
+                    if i < beach.posts.len() {
+                        assert_eq!(floor.surface, beach.surfaces[i % 2]);
+                        assert_eq!(mesh.locate(p, 0.25), Some(u32::from(beach.sectors[i % 2])));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn native_beach_rejects_partial_support_and_obstacles_between_posts() {
+        let req = Request { index: 2, y: 56 };
+        let pf = Loaded::read(&loaded().0).unwrap().pf;
+        let cache = Some(agent_proto::hot::lookout_path(480., 1.)[12]);
+        let bind = |patches: Vec<patches::Patch>, hulls: &[Hull]| {
+            let mut terrain = patches::Set::default();
+            terrain.put_all(patches).unwrap();
+            let grids = Terrain::new().with(&patches::collision_grids(&terrain));
+            beach::bind(req, cache, &pf, &terrain, &grids, hulls).unwrap()
+        };
+        let [west, _] = saddle(req);
+        assert!(bind(vec![west], &[]).is_none());
+        let mut wrong_slot = saddle(req);
+        wrong_slot[1].id = "live.1.ground.19.11".into();
+        assert!(bind(wrong_slot.into(), &[]).is_none());
+        let mut hole = saddle(req);
+        Arc::make_mut(&mut hole[0].grid).holes[53] = 1 << 53;
+        assert!(bind(hole.into(), &[]).is_none());
+        let mut bump = saddle(req);
+        let grid = Arc::make_mut(&mut bump[1].grid);
+        grid.heights[57 * 65 + 1] = 1;
+        grid.max = 1;
+        assert!(bind(bump.into(), &[]).is_none());
+        // A thin ledge touching the outer corner and a flush plate at the
+        // portal each miss every post. Neither may steal a terrain hit.
+        for body in [
+            floor_slab(377.51, 602.51, 602.52, 4.5, 4.5),
+            floor_slab(381., 607.99, 608.01, 2.5, 2.5),
+        ] {
+            assert!(bind(saddle(req).into(), &[body]).is_none());
+        }
+        let clear = floor_slab(381., 607.99, 608.01, 4.6, 4.6);
+        assert!(bind(saddle(req).into(), &[clear]).is_some());
+    }
+
     fn update() -> Changes {
         serde_json::from_value::<super::super::Wire>(json!({"remove_instances":["live.0.web.2:0"]}))
             .unwrap()
@@ -1076,12 +1184,12 @@ mod tests {
             .instances
             .push(component("a.new.section", slab(73., 74., 4., 4.)));
         built.put(delta.instances[0].clone()).unwrap();
-        let recheck = |terrain: &patches::Set, built: &instances::Set| {
+        let recheck = |previous: Walk, terrain: &patches::Set, built: &instances::Set| {
             Pending::prepare(
                 &guest,
                 &delta,
                 Routes {
-                    walks: vec![old],
+                    walks: vec![previous],
                     joins: vec![],
                 },
             )
@@ -1089,13 +1197,25 @@ mod tests {
             .unwrap()
             .check(terrain, built)
         };
-        let after = recheck(&terrain, &built).unwrap();
+        let after = recheck(old, &terrain, &built).unwrap();
         assert!(after.retains_walk());
         assert_eq!(after.walks, [old]);
         assert_ne!(initial.floors[2].faces, after.floors[2].faces);
+        // Isolate a stale patrol receipt: identical mainland and cache
+        // values must not grandfather an unmeasured surface pair.
+        let strip = incursion::beach(&Loaded::read(&guest).unwrap().pf, 1, 56).unwrap();
+        let stale = Walk {
+            beach: Some(Beach {
+                surfaces: strip.surfaces,
+                sectors: strip.sectors,
+                posts: strip.posts,
+            }),
+            ..old
+        };
+        assert!(recheck(stale, &terrain, &built).is_err());
         built.remove("live.1.walk:0");
-        assert!(recheck(&terrain, &built).is_err());
+        assert!(recheck(old, &terrain, &built).is_err());
         terrain.clear();
-        assert!(recheck(&terrain, &built).unwrap().walks.is_empty());
+        assert!(recheck(old, &terrain, &built).unwrap().walks.is_empty());
     }
 }

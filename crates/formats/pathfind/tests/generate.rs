@@ -651,8 +651,8 @@ fn incursion_rebases_every_flight_and_rejects_a_severed_portal() {
         &pad.vertices[..prefix.vertices.len()],
         prefix.vertices.as_slice()
     );
-    assert_eq!(pad.surfaces.len(), prefix.surfaces.len() + 208);
-    assert_eq!(pad.edges.len(), prefix.edges.len() + 708);
+    assert_eq!(pad.surfaces.len(), prefix.surfaces.len() + 224);
+    assert_eq!(pad.edges.len(), prefix.edges.len() + 764);
     let pf = round_trip(&tables(&pad, 19).unwrap());
     let mut used = std::collections::HashSet::new();
     for index in 1..=4 {
@@ -669,6 +669,10 @@ fn incursion_rebases_every_flight_and_rejects_a_severed_portal() {
     assert_eq!(used.len(), 200);
     for index in 1..=4 {
         let join = pathfind::incursion::join(&pf, index).unwrap();
+        assert_eq!(
+            usize::from(join.surfaces[0]),
+            prefix.surfaces.len() + 200 + 2 * usize::from(index - 1)
+        );
         assert!(join.sectors.iter().all(|&s| used.insert(s)));
         let [a, b] = join.surfaces.map(usize::from);
         for route in [[a, b], [b, a]] {
@@ -693,6 +697,64 @@ fn incursion_rebases_every_flight_and_rejects_a_severed_portal() {
     assert!(flight(&broken, 1, 23).is_ok());
     pad.surfaces.last_mut().unwrap().flags = 1;
     assert!(tables(&pad, 19).is_err());
+}
+
+#[test]
+fn incursion_beaches_have_one_local_portal_and_mirrored_posts_after_the_roads() {
+    use pathfind::incursion::{append, beach, beach_index, beach_posts, tables};
+    let mut pad = level();
+    let first = pad.surfaces.len() + 208;
+    append(&mut pad).unwrap();
+    let pf = round_trip(&tables(&pad, 19).unwrap());
+    for (i, y) in [(0, 56), (5, -56), (1, 23), (2, i32::MIN)] {
+        assert!(beach_index(i, y).is_none());
+        assert!(beach_posts(i, y).is_err());
+        assert!(beach(&pf, i, y).is_err());
+    }
+    let mut used = std::collections::HashSet::new();
+    for i in 1..=4 {
+        for y in [56, -56] {
+            let b = beach(&pf, i, y).unwrap();
+            let ordinal = 2 * usize::from(i - 1) + usize::from(y < 0);
+            assert_eq!(beach_index(i, y), Some(ordinal));
+            let west = first + 2 * ordinal;
+            assert_eq!(b.surfaces.map(usize::from), [west, west + 1]);
+            assert!(b.sectors.iter().all(|&s| used.insert(s)));
+            let x = 352. + 256. * f32::from(i - 1);
+            let side = y.signum() as f32;
+            assert_eq!(
+                b.posts,
+                [
+                    [x - 4., side * 382., 2.5],
+                    [x + 4., side * 382., 2.5],
+                    [x - 2.5, side * 379.5, 2.5],
+                    [x + 2.5, side * 379.5, 2.5],
+                ]
+            );
+            for (j, [u, v, z]) in b.posts.into_iter().enumerate() {
+                let q = b.quads[j % 2];
+                assert!(u > q[0][0] && u < q[1][0] && v > q[0][1] && v < q[3][1]);
+                assert!(q.iter().all(|corner| corner[2] == z));
+            }
+            let cut = pf
+                .links
+                .iter()
+                .map(|l| [l.left_sector, l.right_sector] == b.sectors)
+                .collect::<Vec<_>>();
+            assert_eq!(cut.iter().filter(|&&c| c).count(), 1);
+            let broken = pathfind::trim::cut_links(&pf, &cut);
+            assert!(beach(&broken, i, y).is_err());
+            assert!(beach(&broken, i, -y).is_ok());
+            // A legal portal on the opposite bank must not pass binding.
+            let mut swapped = pf.clone();
+            let other = beach(&pf, i, -y).unwrap();
+            for j in 0..2 {
+                swapped.refs.swap(west + j, usize::from(other.surfaces[j]));
+            }
+            assert!(beach(&swapped, i, y).is_err());
+        }
+    }
+    assert_eq!(used.len(), 16);
 }
 
 #[test]

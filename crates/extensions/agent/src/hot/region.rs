@@ -5,10 +5,11 @@
 mod navigation;
 mod stream;
 mod support;
-pub use navigation::{Join, Walk, joins, walk};
+pub use navigation::{Beach, Join, Walk, joins, walk};
 pub use pathfind::incursion::{
-    FLIGHTS, FORMATIONS, LANDING_GUARDS, MAX_DEFENDERS, OFFSETS, RAMP_START, STORES_OFFSETS,
-    checked_posts, defender_surface, defenders, environment, formation, profile,
+    BEACHES, FLIGHTS, FORMATIONS, LANDING_GUARDS, MAX_DEFENDERS, OFFSETS, RAMP_START,
+    STORES_OFFSETS, beach_index, beach_posts, checked_posts, defender_surface, defenders,
+    environment, formation, profile,
 };
 pub use stream::{drawn, set_render_stats, snapshot};
 

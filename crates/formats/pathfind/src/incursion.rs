@@ -1,9 +1,12 @@
-//! The fixed front flights in the Incursion starter. Each strip has its
-//! own physical surface rows. No static leaf or MOPP points at these rows.
+//! The fixed flights, road joins and beach patrols in the Incursion starter.
+//! Each strip has its own physical surface rows. No static leaf or MOPP
+//! points at these rows.
 use crate::{corridor, generate};
 use tags::{collision::Bsp, pathfinding::PathfindingData};
 
+mod beach;
 pub mod environment;
+pub use beach::{BEACHES, BEACH_OFFSETS, Beach, beach, beach_index, beach_posts, beach_quads};
 
 pub type Quad = [[f32; 3]; 4];
 
@@ -12,8 +15,8 @@ pub type Quad = [[f32; 3]; 4];
 pub const OFFSETS: [i32; 10] = [23, -23, 34, -34, 48, -48, 56, -56, 62, -62];
 pub const FLIGHTS: usize = 4 * OFFSETS.len();
 pub const JOINS: u8 = 4;
-const JOIN_SURFACES: usize = JOINS as usize * 2;
-pub const LIVE_SURFACES: usize = FLIGHTS * 5 + JOIN_SURFACES;
+const PAIRS: usize = JOINS as usize + BEACHES;
+pub const LIVE_SURFACES: usize = FLIGHTS * 5 + PAIRS * 2;
 
 /// Local x of the approach turn, foundation elevation and ramp rise.
 /// The first patch seam is always two units beyond the turn.
@@ -235,19 +238,48 @@ pub fn join_quads(index: u8) -> Result<[Quad; 2], String> {
 /// Resolve the two real surface refs. Neither a shared position nor two
 /// separately valid sector rings establish a usable portal.
 pub fn join(pf: &PathfindingData, index: u8) -> Result<Join, String> {
-    let quads = join_quads(index)?;
-    let west = pf.refs.len().checked_sub(JOIN_SURFACES).ok_or("missing road refs")?
-        + 2 * usize::from(index - 1);
+    pair(pf, join_quads(index)?, usize::from(index - 1))
+}
+
+// Each road join and beach strip has a single portal.
+// Check the actual corners too, so another valid pair cannot stand in for
+// the requested one (e.g. on a starter missing the beach suffix).
+fn pair(pf: &PathfindingData, quads: [Quad; 2], ordinal: usize) -> Result<Join, String> {
+    let west = pf
+        .refs
+        .len()
+        .checked_sub(PAIRS * 2)
+        .ok_or("missing portal refs")?
+        + 2 * ordinal;
     let east = west + 1;
     if east >= 0x7fff {
-        return Err("road surface overflow".into());
+        return Err("portal surface overflow".into());
     }
     let sectors = corridor::walk(pf, &[west, east], 1.1)?;
     corridor::walk(pf, &[east, west], 1.1)?;
-    if sectors[0] == sectors[1] || sectors.iter().any(|&s| {
-        s >= 0xffff || pf.sectors[s].flags & 1 == 0
-    }) {
-        return Err("invalid Incursion road sectors".into());
+    if sectors[0] == sectors[1]
+        || sectors
+            .iter()
+            .any(|&s| s >= 0xffff || pf.sectors[s].flags & 1 == 0)
+    {
+        return Err("invalid Incursion portal sectors".into());
+    }
+    for (i, &sector) in sectors.iter().enumerate() {
+        let ring = pf.sector_ring(sector).ok_or("broken portal ring")?;
+        if ring.len() != 4
+            || ring.iter().enumerate().any(|(j, &link)| {
+                let l = pf.links[link];
+                let (vertex, other) = if usize::from(l.left_sector) == sector {
+                    (l.vertex1, l.right_sector)
+                } else {
+                    (l.vertex2, l.left_sector)
+                };
+                pf.vertices.get(usize::from(vertex)) != Some(&quads[i][j])
+                    || (other != u16::MAX && usize::from(other) != sectors[1 - i])
+            })
+        {
+            return Err("unexpected Incursion portal footprint".into());
+        }
     }
     Ok(Join {
         quads,
@@ -268,6 +300,13 @@ pub fn append(bsp: &mut Bsp) -> Result<(), String> {
     for index in 1..=JOINS {
         rows.extend(join_quads(index)?);
     }
+    // The mainland rows are already referenced by the live navigation
+    // owner. Keep the optional detour entirely after those rows.
+    for index in 1..=4 {
+        for y in BEACH_OFFSETS {
+            rows.extend(beach_quads(index, y)?);
+        }
+    }
     corridor::append_quads(bsp, &rows, 0)?;
     Ok(())
 }
@@ -276,8 +315,8 @@ pub fn append(bsp: &mut Bsp) -> Result<(), String> {
 /// suffix (including winding, planes and offsets) matches this layout.
 pub fn tables(bsp: &Bsp, checksum: u32) -> Result<PathfindingData, String> {
     let mut pad = bsp.clone();
-    let prefix = |n: usize, flight: usize, join: usize| {
-        n.checked_sub(FLIGHTS * flight + JOINS as usize * join)
+    let prefix = |n: usize, flight: usize, pair: usize| {
+        n.checked_sub(FLIGHTS * flight + PAIRS * pair)
             .ok_or("missing Incursion surface records")
     };
     pad.planes.truncate(prefix(bsp.planes.len(), 5, 2)?);
@@ -300,6 +339,9 @@ pub fn tables(bsp: &Bsp, checksum: u32) -> Result<PathfindingData, String> {
     }
     for index in 1..=4 {
         join(&pf, index)?;
+        for y in BEACH_OFFSETS {
+            beach(&pf, index, y)?;
+        }
         for y in OFFSETS {
             flight(&pf, index, y)?;
         }

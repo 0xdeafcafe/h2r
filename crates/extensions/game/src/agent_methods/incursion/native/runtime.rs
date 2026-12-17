@@ -9,7 +9,7 @@ use crate::{
         runtime::TestPhase,
     },
 };
-use agent::hot::region::{FLIGHTS, STORES_OFFSETS};
+use agent::hot::region::{BEACHES, FLIGHTS, STORES_OFFSETS, beach_index, beach_posts};
 use guest_layout::entry::GuestCall;
 
 fn no_waves() -> Result<(), String> {
@@ -36,16 +36,20 @@ pub(super) fn active(m: &dyn GuestMemory) -> Result<(), String> {
 
 // Hunts on the ramp and in stores, calm orders at the approach and landing.
 fn valid_banks(zones: &[guest::KitZone], hunt: &[Option<u16>], hold: &[Option<u16>]) -> bool {
-    zones.len() == FLIGHTS
+    zones.len() == FLIGHTS + BEACHES
         && hunt.len() == 2 * FLIGHTS
-        && hold.len() == 2 * FLIGHTS
-        && zones.iter().enumerate().all(|(i, z)| {
+        && hold.len() == 2 * FLIGHTS + BEACHES
+        && zones[..FLIGHTS].iter().enumerate().all(|(i, z)| {
             z.index == i as u16
                 && z.starts.len() == 6 + STORES_OFFSETS.len()
                 && hunt[i] == Some(i as u16)
                 && hunt[FLIGHTS + i] == Some((FLIGHTS + i) as u16)
                 && hold[i] == Some((2 * FLIGHTS + i) as u16)
                 && hold[FLIGHTS + i] == Some((3 * FLIGHTS + i) as u16)
+        })
+        && zones[FLIGHTS..].iter().enumerate().all(|(i, z)| {
+            z.index == (FLIGHTS + i) as u16 && z.starts.len() == 4
+                && hold[2 * FLIGHTS + i] == Some((4 * FLIGHTS + i) as u16)
         })
 }
 
@@ -180,22 +184,80 @@ fn zone_for([x, y, z]: Point, zones: &[guest::KitZone]) -> Result<u8, String> {
     Ok(zone.index as u8)
 }
 
+// Reserve slots 0 and 1 belong to the aircraft. Keep the two shore posts
+// out of both the wave counters and the objective roster.
+const BEACH_START: usize = 2;
+
+#[derive(Clone, Copy)]
+enum Deployment {
+    Mainland,
+    Drop(Seat),
+    Beach { ordinal: usize, posts: [Point; 4] },
+}
+
+fn beach_zone(index: u8, y: i32, zones: &[guest::KitZone]) -> Result<Deployment, String> {
+    let ordinal = beach_index(index, y).ok_or("no beach for this flight")?;
+    let posts = beach_posts(index, y)?;
+    let z = zones.get(FLIGHTS + ordinal).ok_or("missing native beach")?;
+    if usize::from(z.index) != FLIGHTS + ordinal
+        || !z.starts.iter().copied().eq(posts.map(|p| (p, u16::MAX)))
+    {
+        return Err("beach starts disagree with the live island".into());
+    }
+    Ok(Deployment::Beach { ordinal, posts })
+}
+
+fn sentries(defenders: u8) -> usize {
+    if defenders >= 8 { 2 } else { 1 }
+}
+
+// Each mainland order bank is exactly one entry per flight. The extra
+// island zones only have holds at the end of the last bank.
+fn mainland_order(
+    zone: usize,
+    target: orders::Target,
+    hunt: &[Option<u16>],
+    hold: &[Option<u16>],
+) -> Option<u16> {
+    use column::Area;
+    use orders::Target;
+    if zone >= FLIGHTS {
+        return None;
+    }
+    let order = match target {
+        Target::Calm(Area::Approach) | Target::Attack(Area::Approach) => hold.get(zone),
+        Target::Calm(Area::Landing) => hold.get(FLIGHTS + zone),
+        Target::Guard | Target::Attack(Area::Landing) => hunt.get(zone),
+        Target::Stores => hunt.get(FLIGHTS + zone),
+    };
+    order.copied().flatten()
+}
+
 impl Job {
     pub(super) async fn place(&self, cx: &Cx, scratch: u32) -> Result<(), String> {
-        self.deploy(cx, scratch, None).await?;
+        self.deploy(cx, scratch, Deployment::Mainland).await?;
         self.place_pickups(cx, scratch).await?;
         self.place_flag(cx, scratch).await
     }
 
     // Both banks use the same live floor, palette and ownership checks. A
     // reserve is never appended to the Director's frozen objective roster.
-    pub(super) async fn deploy(
+    pub(super) async fn drop_troop(&self, cx: &Cx, scratch: u32, seat: Seat) -> Result<(), String> {
+        self.deploy(cx, scratch, Deployment::Drop(seat)).await
+    }
+
+    async fn deploy(
         &self,
         cx: &Cx,
         scratch: u32,
-        reserve: Option<Seat>,
+        deployment: Deployment,
     ) -> Result<(), String> {
-        let bank = if reserve.is_some() {
+        let reserve = match deployment {
+            Deployment::Drop(seat) => Some(seat),
+            _ => None,
+        };
+        let beach = matches!(deployment, Deployment::Beach { .. });
+        let bank = if reserve.is_some() || beach {
             self.spare()
         } else {
             self.site
@@ -206,11 +268,14 @@ impl Job {
             kit(m, bank)
         })?;
         let classes = cx.read(|m| campaign_classes(m, &k))?;
-        if reserve.is_none() {
+        if matches!(deployment, Deployment::Mainland) {
             self.roster().sniper = classes[3] != u16::MAX && self.defenders >= 12
                 && self.intent.deck[1].abs() >= 48.;
         }
-        let zone = zone_for(self.intent.deck, &k.zones)?;
+        let zone = match deployment {
+            Deployment::Beach { ordinal, .. } => (FLIGHTS + ordinal) as u8,
+            _ => zone_for(self.intent.deck, &k.zones)?,
+        };
         // Face the arriving fork once. Native perception owns all later turns.
         let approach = cx
             .read(|m| body(m, None).map(|b| b.at))
@@ -224,15 +289,28 @@ impl Job {
         {
             return Err("game allegiance did not confirm both native sides".into());
         }
-        let span = reserve.map_or(0..=usize::from(self.defenders), |s| s.ordinal..=s.ordinal);
+        let span = match deployment {
+            Deployment::Mainland => 0..=usize::from(self.defenders),
+            Deployment::Drop(s) => s.ordinal..=s.ordinal,
+            Deployment::Beach { .. } => BEACH_START..=BEACH_START + sentries(self.defenders) - 1,
+        };
         for local in span {
             let slot = slots[local];
             let i = reserve.map_or(local, |s| s.post);
-            let row = reserve.map_or_else(|| self.roster().post_class(i), |s| s.row());
+            let row = match deployment {
+                Deployment::Mainland => self.roster().post_class(i),
+                Deployment::Drop(s) => s.row(),
+                Deployment::Beach { .. } if self.defenders >= 11 && local == BEACH_START => 2,
+                Deployment::Beach { .. } => 3,
+            };
             let character = classes[usize::from(row - 1)];
             let team = if i == 0 { self.home } else { away };
             let squad = guest::squad_index(&k, local as u8).map_err(|e| e.to_string())?;
-            let [x, y, z] = reserve.map_or_else(|| self.intent.post(i), |s| s.at);
+            let [x, y, z] = match deployment {
+                Deployment::Mainland => self.intent.post(i),
+                Deployment::Drop(s) => s.at,
+                Deployment::Beach { posts, .. } => posts[local - BEACH_START],
+            };
             let height = reserve.map(|s| cx.read(|m| s.height(m))).transpose()?;
             let top = height.map_or(z + 0.25, |h| h + 1.6);
             let ground = guest::ground(cx, scratch, [x, y], top, z - 0.25)
@@ -246,7 +324,11 @@ impl Job {
             let spot = ::firefight::Spot::from_world(
                 point,
                 Some(0.),
-                Some(post_yaw(i, point, approach, self.yard)),
+                Some(if beach {
+                    -y.signum() * std::f32::consts::FRAC_PI_2
+                } else {
+                    post_yaw(i, point, approach, self.yard)
+                }),
             )
             .map_err(|e| e.to_string())?;
             let p = Placement {
@@ -281,7 +363,9 @@ impl Job {
                 guest::switch_ai_on(m).map_err(|e| format!("{e:?}"))?;
                 active(m)
             })?;
-            if reserve.is_some() {
+            if beach {
+                self.roster().beach.attempted.push((slot, squad));
+            } else if reserve.is_some() {
                 self.roster().reserve.attempted.push((slot, squad));
             } else {
                 self.roster().attempted.push((slot, squad));
@@ -296,7 +380,9 @@ impl Job {
             let added: Vec<_> = rows.iter().filter(|a| a.squad == squad).collect();
             for a in &added {
                 let member = Member {
-                    role: if reserve.is_some() {
+                    role: if beach {
+                        "shore_guard"
+                    } else if reserve.is_some() {
                         "reinforcement"
                     } else if i == 0 {
                         "crew"
@@ -316,7 +402,9 @@ impl Job {
                     character,
                     opposed_to_player: i != 0,
                 };
-                if reserve.is_some() {
+                if beach {
+                    self.roster().beach.members.push(member);
+                } else if reserve.is_some() {
                     self.roster().reserve.members.push(member);
                 } else {
                     self.roster().members.push(member);
@@ -341,7 +429,17 @@ impl Job {
                     distance2(a.position, point).sqrt()
                 ));
             }
-            if let Some(height) = height {
+            if let Deployment::Beach { ordinal, .. } = deployment {
+                let order = k.hold_orders[2 * FLIGHTS + ordinal].ok_or("missing island hold order")?;
+                cx.read(|m| {
+                    self.authorize(m, true)?;
+                    if !owned_slot(m, squad, &self.roster().beach.members)? {
+                        return Err("island sentry lost before order".to_string());
+                    }
+                    Ok(())
+                })?;
+                set_order(cx, squad, order).await?;
+            } else if let Some(height) = height {
                 let order = k.hunt_orders[usize::from(zone)].ok_or("missing reserve hunt order")?;
                 self.embark(cx, local, point, height, order).await?;
             }
@@ -351,9 +449,25 @@ impl Job {
 
     pub(super) async fn order(&self, cx: &Cx, scratch: u32) -> Result<(), String> {
         self.assign(cx, false).await?;
+        if let Err(error) = self.guard_beach(cx, scratch).await {
+            self.roster().beach.error = Some(error);
+        }
         self.deploy_outpost(cx, scratch).await;
         self.launch_convoy(cx, scratch).await;
         Ok(())
+    }
+
+    async fn guard_beach(&self, cx: &Cx, scratch: u32) -> Result<(), String> {
+        let walk = self.binding()?;
+        let Some(beach) = walk.beach else { return Ok(()) };
+        let deployment = cx.read(|m| {
+            let k = kit(m, self.spare())?;
+            beach_zone(walk.index, walk.y, &k.zones)
+        })?;
+        if !matches!(deployment, Deployment::Beach { posts, .. } if posts == beach.posts) {
+            return Err("island binding changed".into());
+        }
+        self.deploy(cx, scratch, deployment).await
     }
 
     pub(super) async fn assign(&self, cx: &Cx, pursuit: bool) -> Result<usize, String> {
@@ -370,8 +484,6 @@ impl Job {
     }
 
     pub(super) async fn issue(&self, cx: &Cx, targets: [Option<orders::Target>; MAX_DEFENDERS+1], live: bool) -> Result<usize, String> {
-        use column::Area;
-        use orders::Target;
         let mut assigned = 0;
         let k = cx.read(|m| kit(m, self.site))?;
         let zone = usize::from(zone_for(self.intent.deck, &k.zones)?);
@@ -394,18 +506,13 @@ impl Job {
                 {
                     return Err("native squad changed before its area order".into());
                 }
-                let order = match target {
-                    Target::Calm(Area::Approach) | Target::Attack(Area::Approach) => k.hold_orders[zone],
-                    Target::Calm(Area::Landing) => k.hold_orders[zone+k.zones.len()],
-                    Target::Guard | Target::Attack(Area::Landing) => k.hunt_orders[zone],
-                    Target::Stores => k.hunt_orders[zone+k.zones.len()],
-                };
-                let order = order.ok_or("missing native ramp order")?;
+                let order = mainland_order(zone, target, &k.hunt_orders, &k.hold_orders)
+                    .ok_or("missing native ramp order")?;
                 Ok(Some((actor.squad, order)))
             })?;
             if let Some((squad, order)) = command {
                 set_order(cx, squad, order).await?;
-                if matches!(target, Target::Attack(_)) {
+                if matches!(target, orders::Target::Attack(_)) {
                     // Radio a single sighting on dispatch. Patrols and
                     // passing columns know only what they can perceive.
                     guest::see_players(cx, squad).await.map_err(|e| e.to_string())?;
@@ -420,14 +527,16 @@ impl Job {
         self.erase_carrier(cx).await?;
         self.erase_flag(cx).await?;
         let roster = self.roster().clone();
+        self.erase_bank(cx, self.spare(), BEACH_START, &roster.beach.attempted, &roster.beach.members).await?;
         self.erase_bank(
             cx,
             self.spare(),
+            0,
             &roster.reserve.attempted,
             &roster.reserve.members,
         )
         .await?;
-        self.erase_bank(cx, self.site, &roster.attempted, &roster.members)
+        self.erase_bank(cx, self.site, 0, &roster.attempted, &roster.members)
             .await?;
         self.erase_convoy(cx).await?;
         self.erase_outpost(cx).await?;
@@ -438,10 +547,12 @@ impl Job {
         &self,
         cx: &Cx,
         bank: u8,
+        start: usize,
         attempted: &[(u8, u16)],
         members: &[Member],
     ) -> Result<(), String> {
         for (local, &(slot, squad)) in attempted.iter().enumerate() {
+            let local = start + local;
             if slots(bank).get(local) != Some(&slot) {
                 return Err("native retirement bank changed".into());
             }
@@ -525,9 +636,36 @@ mod tests {
                 anchors.push([foot + 52., y, top]);
             }
         }
+        for index in 1..=4 {
+            for y in [56, -56] {
+                let posts = beach_posts(index, y).unwrap();
+                let zone = zones.len();
+                zones.push(guest::KitZone {
+                    index: zone as u16,
+                    point: posts[0],
+                    roles: 0,
+                    starts: posts.map(|p| (p, u16::MAX)).into(),
+                });
+                assert!(matches!(beach_zone(index, y, &zones),
+                    Ok(Deployment::Beach { ordinal, .. }) if ordinal + FLIGHTS == zone));
+                zones[zone].starts.swap(0, 1);
+                assert!(beach_zone(index, y, &zones).is_err());
+                zones[zone].starts.swap(0, 1);
+            }
+        }
+        assert!(beach_zone(1, 23, &zones).is_err());
         let mut hunt: Vec<_> = (0..2 * FLIGHTS).map(|i| Some(i as u16)).collect();
-        let mut hold: Vec<_> = (2 * FLIGHTS..4 * FLIGHTS).map(|i| Some(i as u16)).collect();
+        let mut hold: Vec<_> = (2 * FLIGHTS..4 * FLIGHTS + BEACHES).map(|i| Some(i as u16)).collect();
         assert!(valid_banks(&zones, &hunt, &hold));
+        for i in 0..FLIGHTS {
+            assert_eq!(mainland_order(i, orders::Target::Stores, &hunt, &hold), Some((FLIGHTS + i) as u16));
+            let landing = orders::Target::Calm(column::Area::Landing);
+            assert_eq!(mainland_order(i, landing, &hunt, &hold), Some((3 * FLIGHTS + i) as u16));
+        }
+        assert_eq!(mainland_order(FLIGHTS, orders::Target::Guard, &hunt, &hold), None);
+        hold.swap(2 * FLIGHTS, 2 * FLIGHTS + 1);
+        assert!(!valid_banks(&zones, &hunt, &hold));
+        hold.swap(2 * FLIGHTS, 2 * FLIGHTS + 1);
         assert!(!valid_banks(&zones, &hunt, &hold[..FLIGHTS]));
         hold.swap(FLIGHTS - 1, FLIGHTS);
         assert!(!valid_banks(&zones, &hunt, &hold));
@@ -539,6 +677,21 @@ mod tests {
             assert_eq!(zone_for(deck, &zones), Ok(i as u8));
             zones[i].starts[6].0[2] = deck[2];
             assert!(zone_for(deck, &zones).is_err());
+        }
+    }
+
+    #[test]
+    fn island_patrol_shares_neither_the_objective_nor_drop_slots() {
+        assert_eq!(sentries(1), 1);
+        assert_eq!(sentries(7), 1);
+        for index in 1..=4 {
+            let mainland = slots(index);
+            let bank = slots(1 + index % 2);
+            let guards = &bank[BEACH_START..BEACH_START + sentries(12)];
+            assert_eq!(guards.len(), 2);
+            for slot in guards {
+                assert!(!mainland.contains(slot) && !bank[..2].contains(slot));
+            }
         }
     }
 

@@ -174,8 +174,9 @@ fn lookout_cue(player: Point, at: Point, item: &str) -> Option<crate::hud_kit::I
         return None;
     }
     let mut cue = crate::objective_hud::incursion("Lookout cache", Some(player), (label, at), None, None);
-    // Let the pickup prompt take over and keep the weapon itself visible.
-    if range < 2. * 2. {
+    // The marker is still useful at one world unit (over three metres).
+    // Yield to the native Action prompt only at arm's reach.
+    if range < 0.4 * 0.4 {
         cue.targets = [None; 2];
         cue.text = "";
     }
@@ -224,6 +225,10 @@ mod tests {
             for item in LOOKOUT {
                 let cue = lookout_cue([608., side * 381., 2.5], at, item).unwrap();
                 assert_eq!(cue.targets[0].as_ref().unwrap().at, at);
+                let approach = lookout_cue([615.25, side * 394.95, 11.41], at, item).unwrap();
+                assert!(approach.targets[0].is_some());
+                let reach = lookout_cue([614.53, side * 395.21, 11.41], at, item).unwrap();
+                assert!(reach.targets[0].is_none());
                 let close = lookout_cue(at, at, item).unwrap();
                 assert!(close.targets.iter().all(Option::is_none));
             }

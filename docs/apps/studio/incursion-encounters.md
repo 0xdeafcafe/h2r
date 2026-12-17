@@ -141,8 +141,14 @@ The host checks the route and tries a sniper rifle, carbine, then battle
 rifle, using a loaded weapon distinct from the approach and side room.
 Reaching the lookout awards no score and leaves the mainland objective active.
 
+On a supported island saddle, one Grunt watches the approach. From eight
+mainland defenders, a second Grunt joins the watch. At eleven or more an
+Elite takes the first post. Their four firing positions flank the driving
+line. The guards use local perception and retire with the encounter.
+Bypassing them costs no Merit and leaves both reinforcement seats free.
+
 On landing, a nearby loose rifle takes the place of the mainland marker.
-Inside two world units the pickup prompt has the view to itself. Leaving
+Inside 0.4 world units the pickup prompt has the view to itself. Leaving
 the island or taking the weapon restores the challenge cue. Delivery
 guidance takes priority while carrying an objective.
 

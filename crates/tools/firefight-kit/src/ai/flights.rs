@@ -1,5 +1,5 @@
-//! One zone per possible Incursion ramp. Only a published ramp receives
-//! squads. Its disconnected stores floor has a separate order.
+//! Each Incursion ramp has a zone with a separate stores order. Optional
+//! beach zones and orders follow the mainland banks in the same scenario.
 use super::{Order, ScenarioAi, Zone, hold_orders, hunt_orders};
 use anyhow::{Context, Result, ensure};
 use h1_campaign::ai::{
@@ -7,7 +7,7 @@ use h1_campaign::ai::{
     h2::{Area, FiringPosition},
 };
 use map::{FourCC, Map, TagId};
-use pathfind::incursion::{self, Flight, OFFSETS};
+use pathfind::incursion::{self, BEACH_OFFSETS, FLIGHTS, Flight, OFFSETS};
 use std::io::{Read, Seek};
 use tags::{
     collision::Bsp,
@@ -67,42 +67,64 @@ fn records_for(pf: &PathfindingData) -> Result<(Vec<Zone>, Vec<Order>)> {
             zones.push(zone(zones.len(), &flight));
         }
     }
+    for index in 1..=4 {
+        for y in BEACH_OFFSETS {
+            let beach = incursion::beach(pf, index, y).map_err(anyhow::Error::msg)?;
+            let mut patrol = empty_zone(zones.len());
+            add_area(
+                &mut patrol,
+                "beach",
+                beach
+                    .posts
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, point)| (beach.sectors[i % 2], point)),
+            );
+            zones.push(patrol);
+        }
+    }
     let commands = orders(&zones)?;
     Ok((zones, commands))
 }
 
 fn orders(zones: &[Zone]) -> Result<Vec<Order>> {
-    let indices = (0..zones.len()).collect::<Vec<_>>();
+    let mut indices = (0..FLIGHTS).collect::<Vec<_>>().repeat(2);
     // Separate orders prevent guards below dispatch from trying to reach
     // the disconnected landing. Area zero is the foot of the approach.
-    let mut orders = hunt_orders(zones, &indices.repeat(2)).map_err(anyhow::Error::msg)?;
+    let mut orders = hunt_orders(zones, &indices).map_err(anyhow::Error::msg)?;
     for (i, order) in orders.iter_mut().enumerate() {
-        let area = if i < zones.len() { 1 } else { 2 };
+        let area = if i < FLIGHTS { 1 } else { 2 };
         order.primary_areas.retain(|p| p.area == area);
         ensure!(order.primary_areas.len() == 1, "missing defense area");
     }
     // Keep the original approach orders in place. The second bank uses
     // the same landing area as the first hunt bank, with normal perception
     // so a returning patrol doesn't acquire combat status from its route.
-    let mut calm = hold_orders(zones, &indices.repeat(2)).map_err(anyhow::Error::msg)?;
-    for (landing, hunt) in calm[zones.len()..].iter_mut().zip(&orders) {
+    // Beach patrols keep their own area and acquire targets normally.
+    // Do not interleave them with the mainland order numbers.
+    indices.extend(FLIGHTS..zones.len());
+    let mut calm = hold_orders(zones, &indices).map_err(anyhow::Error::msg)?;
+    for (landing, hunt) in calm[FLIGHTS..2 * FLIGHTS].iter_mut().zip(&orders) {
         landing.primary_areas.clone_from(&hunt.primary_areas);
     }
     orders.extend(calm);
     Ok(orders)
 }
 
-fn zone(i: usize, flight: &Flight) -> Zone {
-    let opts = Options::default();
-    let crest = flight.quads[3][0][0];
-    let y = (flight.quads[3][0][1] + flight.quads[3][3][1]) * 0.5;
-    let mut zone = Zone {
+fn empty_zone(i: usize) -> Zone {
+    Zone {
         name: format!("ff_drop_{i:02}"),
-        flags: opts.zone_flags,
+        flags: Options::default().zone_flags,
         manual_bsp: 0,
         firing_positions: vec![],
         areas: vec![],
-    };
+    }
+}
+
+fn zone(i: usize, flight: &Flight) -> Zone {
+    let crest = flight.quads[3][0][0];
+    let y = (flight.quads[3][0][1] + flight.quads[3][3][1]) * 0.5;
+    let mut zone = empty_zone(i);
     for (area, (name, offsets)) in [
         ("approach", &[0.5f32, 1.5][..]),
         ("landing", &[1.5, 4.5, 7.5, 10.5][..]),
@@ -111,51 +133,107 @@ fn zone(i: usize, flight: &Flight) -> Zone {
     .into_iter()
     .enumerate()
     {
-        let first = zone.firing_positions.len();
-        for &dx in offsets {
-            let sector = [0, 3, 4][area];
-            let [origin, _, floor] = flight.quads[sector][0];
-            zone.firing_positions.push(FiringPosition {
-                position: [if area == 2 { crest + 12. } else { origin } + dx, y, floor],
-                reference_frame: -1,
-                flags: opts.firing_position_flags,
-                area: area as i16,
-                cluster: 0,
-                sector: u32::from(flight.sectors[sector]),
-                normal: [0., std::f32::consts::FRAC_PI_2],
-            });
-        }
-        let points = &zone.firing_positions[first..];
-        let count = points.len() as f32;
-        let mean =
-            std::array::from_fn(|k| points.iter().map(|p| p.position[k]).sum::<f32>() / count);
-        let deviation = (points
-            .iter()
-            .map(|p| (p.position[0] - mean[0]).powi(2) + (p.position[2] - mean[2]).powi(2))
-            .sum::<f32>()
-            / count)
-            .sqrt();
-        // The Incursion pad and all live cells share the starter's sole cluster.
-        let mut clusters = [0; 16];
-        clusters[0] = 1;
-        zone.areas.push(Area {
-            name: name.into(),
-            flags: 0,
-            mean,
-            reference_frame: -1,
-            deviation,
-            first: first as i16,
-            count: points.len() as i16,
-            clusters,
-            manual_reference_frame: -1,
-        });
+        let sector = [0, 3, 4][area];
+        let [origin, _, floor] = flight.quads[sector][0];
+        let x = if area == 2 { crest + 12. } else { origin };
+        add_area(
+            &mut zone,
+            name,
+            offsets
+                .iter()
+                .map(|&dx| (flight.sectors[sector], [x + dx, y, floor])),
+        );
     }
     zone
+}
+
+fn add_area(zone: &mut Zone, name: &str, posts: impl Iterator<Item = (u16, [f32; 3])>) {
+    let first = zone.firing_positions.len();
+    let opts = Options::default();
+    for (sector, position) in posts {
+        zone.firing_positions.push(FiringPosition {
+            position,
+            reference_frame: -1,
+            flags: opts.firing_position_flags,
+            area: zone.areas.len() as i16,
+            cluster: 0,
+            sector: u32::from(sector),
+            normal: [0., std::f32::consts::FRAC_PI_2],
+        });
+    }
+    let points = &zone.firing_positions[first..];
+    let count = points.len() as f32;
+    let mean: [f32; 3] =
+        std::array::from_fn(|k| points.iter().map(|p| p.position[k]).sum::<f32>() / count);
+    let deviation = (points
+        .iter()
+        .map(|p| {
+            (0..3)
+                .map(|k| (p.position[k] - mean[k]).powi(2))
+                .sum::<f32>()
+        })
+        .sum::<f32>()
+        / count)
+        .sqrt();
+    // The Incursion pad and all live cells share the starter's sole cluster.
+    let mut clusters = [0; 16];
+    clusters[0] = 1;
+    zone.areas.push(Area {
+        name: name.into(),
+        flags: 0,
+        mean,
+        reference_frame: -1,
+        deviation,
+        first: first as i16,
+        count: points.len() as i16,
+        clusters,
+        manual_reference_frame: -1,
+    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn beach_hold_orders_follow_the_mainland_and_bind_both_real_sectors() {
+        let mut bsp = Bsp::default();
+        incursion::append(&mut bsp).unwrap();
+        let pf = pathfind::generate::generate(&bsp, 0, 0, &Default::default()).unwrap();
+        let (zones, commands) = records_for(&pf).unwrap();
+        assert_eq!((zones.len(), commands.len()), (48, 168));
+        assert_eq!(&commands[..160], orders(&zones[..FLIGHTS]).unwrap());
+        for index in 1..=4 {
+            for y in BEACH_OFFSETS {
+                let beach = incursion::beach(&pf, index, y).unwrap();
+                let b = incursion::beach_index(index, y).unwrap();
+                let zone = &zones[FLIGHTS + b];
+                assert_eq!(zone.name, format!("ff_drop_{}", 40 + b));
+                assert_eq!(zone.areas.len(), 1);
+                assert_eq!(zone.firing_positions.len(), 4);
+                let area = &zone.areas[0];
+                assert_eq!((area.first, area.count), (0, 4));
+                assert_eq!(
+                    area.mean,
+                    [beach.quads[1][0][0], y.signum() as f32 * 380.75, 2.5]
+                );
+                assert!((area.deviation.powi(2) - 12.6875).abs() < 0.0001);
+                for (i, p) in zone.firing_positions.iter().enumerate() {
+                    assert_eq!((p.area, p.cluster, p.reference_frame), (0, 0, -1));
+                    assert_eq!(p.position, beach.posts[i]);
+                    assert_eq!(p.sector, u32::from(beach.sectors[i % 2]));
+                }
+                let order = &commands[4 * FLIGHTS + b];
+                assert_eq!(order.name, format!("ff_hold_{}", 80 + b));
+                assert_eq!(order.force_combat_status, 0);
+                assert_eq!(order.primary_areas.len(), 1);
+                assert_eq!(order.primary_areas[0].zone, (FLIGHTS + b) as i16);
+                assert_eq!(order.primary_areas[0].area, 0);
+                assert!(order.secondary_areas.is_empty());
+            }
+        }
+    }
+
     #[test]
     fn separate_orders_on_every_strip_exclude_the_disconnected_floor() {
         let mut zones = vec![];
