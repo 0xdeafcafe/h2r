@@ -71,6 +71,19 @@ impl World<'_> {
     }
 
     fn path(&self, line: &[Point], drive: bool) -> Result<f32, String> {
+        self.traverse(line, drive, &[])
+    }
+
+    fn traverse(&self, line: &[Point], drive: bool, spans: &[&Hull]) -> Result<f32, String> {
+        let support = |x, y| -> Result<f32, String> {
+            let z = self.z(x, y)?;
+            // A bridge carries both wheels across empty space. Require a
+            // real deck plane here, independent of the sampled river bed.
+            if z < super::BED && spans.iter().any(|h| intersects(h, [x, y, super::BED - 0.01], 0., 0.01)) {
+                return Ok(super::BED);
+            }
+            Ok(z)
+        };
         let mut steepest = 0f32;
         for pair in line.windows(2) {
             let [x, y, z] = pair[0];
@@ -84,12 +97,12 @@ impl World<'_> {
             for n in 0..=steps {
                 let t = n as f32 / steps as f32;
                 let (x, y, z) = (x + t * dx, y + t * dy, z + t * dz);
-                let ground = self.z(x, y)?;
+                let ground = support(x, y)?;
                 let actual = if drive {
                     // Check the wheel tracks too. With a centreline alone
                     // a perfectly graded road could still hang over a drop.
                     for s in [-1.25, 1.25] {
-                        let wheel = self.z(x - s * dy / length, y + s * dx / length)?;
+                        let wheel = support(x - s * dy / length, y + s * dx / length)?;
                         if (wheel - ground).abs() > 0.45 {
                             return Err(format!("uneven wheel tracks at {x},{y}"));
                         }
@@ -516,8 +529,27 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
             world.solids.extend(&i.hulls);
         }
     }
-    let main = world.path(&place.waypoints, true)?;
-    let alternate = world.path(alternative, true)?;
+    let spans: Vec<_> = place.instances.iter().filter(|i| i.id.contains(".bridge.deck.")).flat_map(|i| &i.hulls).collect();
+    let main = world.traverse(&place.waypoints, true, &spans)?;
+    let alternate = world.traverse(alternative, true, &spans)?;
+    let mut rooms = vec![];
+    if !spans.is_empty() {
+        if spans.len() != 3 { return Err("incomplete fortress bridge".into()); }
+        let point = |back: f32, offset: f32| -> Result<Point,String> {
+            let x = place.exit[0] - back;
+            let [a,b] = place.waypoints.windows(2).find(|p| p[0][0] <= x && x <= p[1][0]).ok_or("missing room chord")?
+                else { unreachable!() };
+            let y = a[1] + (b[1]-a[1]) * (x-a[0])/(b[0]-a[0]);
+            Ok([x, y - offset*y.signum(), super::BED])
+        };
+        // Door into the guardroom, protected flank behind both screens,
+        // then the door below the last lintel onto the bridge.
+        for (back, offset) in [(52.,0.),(52.,11.25),(48.,11.25),(40.,11.25),(32.,11.25),(28.,11.25),(28.,0.)] {
+            rooms.push(point(back, offset)?);
+        }
+        world.walk_both_ways(&rooms, ["fortress ingress","fortress return"])?;
+        for pair in rooms.windows(2) { world.sweep_clear(pair[0],pair[1],0.55,1.6)?; }
+    }
     let mut return_drive = Vec::new();
     if !place.gate.is_empty() {
         check_webs(place, &world)?;
@@ -529,13 +561,14 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         if return_drive.len() != 17 || return_drive[0] != place.exit {
             return Err("incomplete connecting drive".into());
         }
-        world.path(&return_drive, true)?;
+        world.traverse(&return_drive, true, &spans)?;
         for pair in return_drive.windows(2) {
             world.sweep_clear(pair[0], pair[1], 1.5, 2.5)?;
         }
         // Check both entrances to each gallery and the walk behind its
         // sill. A player behind that lip can stand to see across it.
-        for s in [-1., 1.].into_iter().filter(|_| place.route.is_none()) {
+        for s in [-1., 1.].into_iter().filter(|_| place.route.is_none() &&
+            (place.side_room.is_some() || place.instances.iter().any(|i| i.id.contains(".gallery.")))) {
             let x = place.exit[0] - 80.;
             let z = super::BED;
             world.path(
@@ -691,6 +724,8 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         world.clear([x + 5., y, z], 2., 2.5)?;
     }
     let mut checks = json!({
+        "fortress_walk": rooms,
+        "bridge_spans": spans.len(),
         "seams": seams,
         "max_grade_deg": main.max(alternate),
         "max_walk_grade_deg": max_walk_grade_deg,

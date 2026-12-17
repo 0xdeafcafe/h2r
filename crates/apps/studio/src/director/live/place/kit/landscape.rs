@@ -2,6 +2,7 @@
 //! lands on the same half-unit surface sent to the game.
 
 use super::{Kind, Kit, Layout, MAX_INDEX, Opening, Patch, site};
+use crate::director::live::place::{Environment, Exit};
 use crate::director::{templates, terrain::Ground};
 use forge_shapes::noise::Stream;
 use std::f32::consts::TAU;
@@ -520,7 +521,20 @@ impl Layout {
             };
             let s = y.signum();
             let alpine = matches!(opening, Some(Opening::Alpine));
-            let rise = if let (Some(Opening::Alpine), Some(shape)) = (opening, self.design.shape) {
+            let rise = if i >= walls.len() && self.index != MAX_INDEX
+                && self.design.exit == Exit::Pass
+                && let Some(kind) = self.design.environment
+            {
+                // Continue the station's beds over the bend, leaving the
+                // inside rib high to screen the approaching drive. Keep the
+                // toes, hull count and random stream fixed for the return.
+                rise * match kind {
+                    Environment::Island if v > 0. => 0.42,
+                    Environment::Gorge if v < 0. => 1.24,
+                    Environment::Ridge if v > 0. => 1.36,
+                    _ => 1.,
+                }
+            } else if let (Some(Opening::Alpine), Some(shape)) = (opening, self.design.shape) {
                 rise * (1.25 + 0.55 * f32::from(shape[3]) / 255.)
             } else if i < walls.len()
                 && let Some((weight, target)) = self.vista(u, v)
@@ -544,7 +558,17 @@ impl Layout {
             let main = anchor(u, y)?;
             let foot = anchor(u - span * 0.19, y - s * span * 0.32)?;
             let back = anchor(u + span * 0.53, y + s * span * 0.24)?;
-            let hulls = if shore && v < 0. && i < walls.len() {
+            let hulls = if self.opening() == Some(Opening::Beach) {
+                // A headland weathered into broad beds, including at the
+                // mouth of the pass. Keep the highest bed back from the
+                // strand. Isolated vertical shards hide the next valley.
+                let relief = rise.min(span * 0.76);
+                vec![
+                    shore_bed(&mut rng, &ground, main, span, relief * 0.62, &sandstone)?,
+                    shore_bed(&mut rng, &ground, foot, span * 0.83, relief * 0.26, &earth)?,
+                    shore_bed(&mut rng, &ground, back, span * 0.68, relief, &sandstone)?,
+                ]
+            } else if shore && v < 0. && i < walls.len() {
                 vec![
                     shore_bed(&mut rng, &ground, main, span, rise * 0.68, &sandstone)?,
                     shore_bed(

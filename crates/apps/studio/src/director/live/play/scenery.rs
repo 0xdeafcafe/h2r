@@ -156,6 +156,28 @@ fn spawn(
     })
 }
 
+// The open bend has a bench on the station side. Use the same clearance
+// checks and live object budget as the approach. A shelf that cannot seat
+// a group leaves all ten places available for the approach.
+fn bend_clump(place: &Place, seed: usize) -> Vec<[f32; 3]> {
+    let design = &place.report["design"];
+    if place.gate.is_empty() || design["exit"] != "pass"
+        || (design["environment"].is_null() && place.report["opening"].is_null()) {
+        return Vec::new();
+    }
+    let side = if design["side"] == "north" { 1 } else { -1 };
+    let bend = place.exit[0] as i32 - 39 + (seed % 7) as i32;
+    let mut group: Vec<_> = [(0, 29), (-4, 34), (4, 35), (6, 30)]
+        .into_iter()
+        .filter_map(|(dx, v)| seat(place, bend + dx, side * v))
+        .take(3)
+        .collect();
+    if group.len() < 2 {
+        group.clear();
+    }
+    group
+}
+
 // Work directly on the committed half-unit grid. Exclude both roads,
 // the entire native ramp and stores footprint, and the port throats.
 // Spread small groves along the approach. Try both banks before
@@ -168,14 +190,17 @@ fn clump(place: &Place, seed: usize) -> Vec<[f32; 3]> {
     let opening = origin == 0;
     let mut group = Vec::new();
     let preferred = if place.deck[1] > 0. { -1 } else { 1 };
-    let mut trees: Vec<[f32; 3]> = Vec::new();
+    let mut trees = bend_clump(place, seed);
     let mut stations = [33, 49, 65, 81, 41, 73, 25, 57, 89];
     let shift = seed % stations.len();
     stations.rotate_left(shift);
-    for (i, along) in stations.into_iter().enumerate() {
+    // The dry banks above a beach can be almost entirely occupied by the
+    // headland. Look beyond the high fork for the remaining small groves.
+    let additional = [107, 121, 137, 95, 113, 143].into_iter().filter(|_| opening);
+    for (i, along) in stations.into_iter().chain(additional).enumerate() {
         let bank = if i % 2 == 0 { preferred } else { -preferred };
         for side in [bank, -bank] {
-            for across in [39, 49, 55, 27, 21, 33, 45, 59] {
+            for across in [39, 49, 55, 27, 21, 33, 45, 59, 15, 25, 37] {
                 if trees.iter().any(|p| {
                     (p[0] - (origin + along) as f32).hypot(p[1] - (side * across) as f32) < 18.
                 }) {
@@ -259,6 +284,56 @@ mod tests {
             json!({"tags":[{"name":alder},{"name":r"scenarios\objects\nature\trees\other"}]});
         assert_eq!(available(&tags).unwrap(), [format!("scen:{alder}")]);
         assert!(available(&json!({"tags":[]})).is_err());
+    }
+
+    #[test]
+    fn beach_opening_plants_the_return_bend_and_the_approach() {
+        use super::super::place::{Design, Exit, Kind, Scale, opening};
+        let beach = opening(Design {
+            shape: Some([184, 95, 45, 161, 110, 105, 40, 71]),
+            kind: Kind::Landing,
+            exit: Exit::Pass,
+            scale: Scale::Wide,
+            ..Default::default()
+        }).unwrap();
+        let trees = clump(&beach, 105);
+        assert!(trees.iter().any(|p| p[0] > 170.));
+        assert!(trees.iter().any(|p| p[0] < 145.));
+        assert!((4..=10).contains(&trees.len()), "{trees:?}");
+    }
+
+    #[test]
+    fn open_bend_shares_the_tree_budget_and_keeps_the_road_clear() {
+        use super::super::place::{Design, Environment, Exit, Kind, Side, build};
+        for (environment, kind, side) in [
+            (Environment::Island, Kind::Shore, Side::North),
+            (Environment::Gorge, Kind::Freight, Side::South),
+            (Environment::Ridge, Kind::Landing, Side::North),
+        ] {
+            let design = Design {
+                environment: Some(environment),
+                kind,
+                side,
+                shape: Some([128; 8]),
+                exit: Exit::Pass,
+                ..Default::default()
+            };
+            let mut place = build(1, &design).unwrap();
+            let planted = clump(&place, 128);
+            assert!(planted.len() <= 10);
+            let bend = bend_clump(&place, 128);
+            assert!((2..=3).contains(&bend.len()), "{design:?}");
+            assert!(planted.starts_with(&bend));
+            for [x, y, _] in bend {
+                assert!(y * place.deck[1] > 0.);
+                assert!(place.waypoints.iter().all(|p| (p[0] - x).hypot(p[1] - y) >= 10.));
+            }
+            place.report["design"]["exit"] = json!("tunnel");
+            assert!(bend_clump(&place, 128).is_empty());
+            place.report["design"]["exit"] = json!("pass");
+            place.gate.clear();
+            assert!(bend_clump(&place, 128).is_empty());
+        }
     }
 
     #[test]

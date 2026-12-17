@@ -12,6 +12,7 @@ use forge_shapes::noise::{fbm, value};
 mod environment;
 mod fork;
 mod opening;
+mod pass;
 mod road;
 pub(super) use fork::CROSSING;
 
@@ -563,16 +564,41 @@ impl Layout {
         let ochre = 1. - ease((outward + 2. * peak - 67.) / 4.);
         let gravel = gravel.max(exposed - 0.25).max(shingle);
         let surface = [z, road, exposed, gravel, ochre];
+        if self.index != MAX_INDEX && (self.design.environment.is_some() || self.opening().is_some())
+            && self.design.exit == super::Exit::Tunnel && u >= self.len - 64.
+        {
+            // Excavate the blind flank for both chambers. The return
+            // cliff comes down behind their outer wall. On the far side
+            // the bed drops away under the three load-bearing spans.
+            let back = self.len - u;
+            let v = (self.bend(u) - y) * self.side();
+            let room = window(back, 20., 24., 56., 60.) * window(v, -9., -7., 16., 21.);
+            let ravine = window(back, 3., 9., 16., 22.) * (1. - ease((v.abs() - 23. + 4. * crag) / 18.));
+            let bottom = -7. + 1.6 * stone + crag;
+            return [
+                mix(mix(z, BED, room), bottom, ravine),
+                mix(road.max(room), 0., ravine),
+                exposed.max(ravine), gravel.max(ravine - 0.3), ochre * (1. - ravine)
+            ];
+        }
         if let (Some(opening), Some(shape)) = (self.opening(), self.design.shape) {
+            if self.design.exit == super::Exit::Pass && u >= self.len - 80. {
+                let kind = if opening == Opening::Beach { super::Environment::Island } else { super::Environment::Ridge };
+                return pass::surface(kind, shape, [u + super::WIDTH - self.len, (y - a) * self.side()], [stone, crag, grit], surface);
+            }
             return opening::surface(opening, shape, [u, y], [a, b], [stone, crag, peak], surface);
         }
         if self.index != 0
             && let (Some(kind), Some(shape)) = (self.design.environment, self.design.shape)
         {
             let surface = road::bank(kind, shape, [u, y * self.side()], -a * self.side(), [stone, crag, grit], surface);
-            return environment::surface(
+            let surface = environment::surface(
                 kind, shape, [u, y * self.side()], [stone, crag, peak], surface,
             );
+            if self.index != MAX_INDEX && self.design.exit == super::Exit::Pass {
+                return pass::surface(kind, shape, [u, (y - a) * self.side()], [stone, crag, grit], surface);
+            }
+            return surface;
         }
         surface
     }

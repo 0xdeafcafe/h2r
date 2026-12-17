@@ -393,7 +393,29 @@ The [offline scorer](incursion-scorer.md) is a separate model.
 
 For a tunnel exit in slots 1–3 the network proposes `design.section`
 separately from `design.shape`. Each entry is an integer from 0 to 255.
-The [tunnel builder](../../../crates/apps/studio/src/director/live/place/kit/forerunner.rs)
+
+Generated valleys use the
+[fortress](../../../crates/apps/studio/src/director/live/place/kit/forerunner/fortress.rs).
+The mouth leads to a guardroom and a taller power hall. A flank behind
+the screens connects the rooms on foot. The central drive passes under
+the lintel onto three open spans over a cut in the ground.
+
+Projection controls pier depth, position shifts the entry bend and
+selects an extra skylight, and width controls the roof aperture.
+
+The solver checks both directions through the rooms, then checks the
+deck underneath the centre and both wheels in both directions. Inspect
+`report.checks.fortress_walk`, `bridge_spans` and `return_drive`.
+The generated opening uses the same crossing choices. Terminal sites
+end at a turning court.
+
+An open pass carries the wheel tracks around a bend. An island strand,
+gorge bench or ridge shoulder blends into the common boundary. Up to
+three of the ten reserved tree positions sit on that bench. Both joins
+preserve the connecting profile before the next selection is known.
+
+For plans without a generated environment or opening, the
+[tunnel builder](../../../crates/apps/studio/src/director/live/place/kit/forerunner.rs)
 changes the five bays between the mouth and the sealed end.
 
 | Section entry | Geometry | Training preference |

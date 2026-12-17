@@ -5,6 +5,7 @@ use super::super::{Part, human, slab};
 use super::{FLOOR, Kit, Layout, MASS, PANEL, SLOT, Section};
 use crate::director::live::place::Environment;
 
+mod architecture;
 mod interior;
 
 impl Layout {
@@ -74,41 +75,21 @@ impl Layout {
             ],
         );
         shell.place(&mut local, "bearing", [0.; 3], 0.);
-        human::raised(&mut local, rise, |upper| {
-            if env == Environment::Gorge {
-                human::radio_bench(upper, x - 1., s * (d + 0.25), s)
-            } else {
-                human::radio_bench(upper, x - 4., s * d, s)
-            }
-        })?;
-        let mut crown = Section::default();
+        if env != Environment::Island {
+            human::raised(&mut local, rise, |upper| {
+                if env == Environment::Gorge {
+                    human::radio_bench(upper, x - 1., s * (d + 0.25), s)
+                } else {
+                    human::radio_bench(upper, x - 4., s * d, s)
+                }
+            })?;
+        }
+        let landing = [x, s * d, rise];
         match env {
             Environment::Gorge => {
-                // A river eats into the far side of the vault. Carry the
-                // projecting roof on two tapered ribs above the low walk.
                 let h = rise + 4. + 2. * relief;
-                crown.cut(
-                    MASS,
-                    [136., 156.],
-                    s,
-                    &[
-                        [40., h + 2.],
-                        [45., h],
-                        [56., h],
-                        [56., h + 4.],
-                        [40., h + 4.],
-                    ],
-                );
-                for a in [136., 153.] {
-                    crown.cut(
-                        PANEL,
-                        [a, a + 2.],
-                        s,
-                        &[[52.5, -2.], [55., -2.], [55., h], [52., h]],
-                    );
-                }
-                crown.place(&mut local, "vault", [0.; 3], 0.);
-                interior::wall_complex(&mut local, [x, s * d, rise], h, shape);
+                architecture::vault(&mut local, landing, h, span);
+                interior::wall_complex(&mut local, landing, h, shape);
                 // The stone lintels over the descending path have independent
                 // ends so the sky reappears between them.
                 for (i, u) in [12., 27.].into_iter().enumerate() {
@@ -145,34 +126,8 @@ impl Layout {
                 )?;
             }
             Environment::Island => {
-                // The shaft opens along the walk. Its tips have different
-                // heights and the horizon stays visible through the core.
-                for (side, h) in [(-1., 16. + 8. * relief), (1., 28. + 9. * span)] {
-                    let v = d * side;
-                    crown.cut(
-                        MASS,
-                        [169., 176.],
-                        s * side,
-                        &[
-                            [v + 3.6, -2.],
-                            [v + 6.75, -2.],
-                            [v + 6.75, h - 5.],
-                            [v + 4., h],
-                            [v + 2.6, h],
-                            [v + 2.6, 10.],
-                        ],
-                    );
-                }
-                crown.bevel(
-                    PANEL,
-                    [170., 175.],
-                    s,
-                    [d - 6., d + 6.],
-                    [rise + 4., rise + 7.],
-                    1.,
-                );
-                crown.place(&mut local, "relay", [0.; 3], 0.);
-                interior::relic_temple(&mut local, [x, s * d, rise], shape);
+                architecture::relay(&mut local, landing, relief, span);
+                interior::relic_temple(&mut local, landing, shape);
                 local.add(
                     // Stand proud of the level sand bar so neither the pier
                     // nor the return plates share a draw plane with terrain.
@@ -204,6 +159,7 @@ impl Layout {
                 }
             }
             Environment::Ridge => {
+                let mut crown = Section::default();
                 // Separate buildings at opposite ends of the high walk.
                 // The eastern wing turns down into the return tunnel.
                 for (a, h) in [(93., 9. + 9. * relief), (141., 14. + 6. * span)] {

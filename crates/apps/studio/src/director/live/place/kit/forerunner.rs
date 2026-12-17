@@ -9,6 +9,7 @@ mod approach;
 mod cliff;
 mod environment;
 mod fold;
+mod fortress;
 mod launch;
 mod veranda;
 
@@ -229,14 +230,17 @@ impl Layout {
                 Approach::Switchback => self.switchback(kit, y, (a[1] - b[1]).abs() * 0.5),
             }
         }
-        // Keep the unbuilt edge closed until the adjoining ground commits.
-        // A continuous stretch needs no entrance monument or service lobby.
-        if self.design.environment.is_some() {
+        // A generated departure always gets the same two choices, even
+        // from the opening valley. The shutter only protects unbuilt land.
+        if self.design.environment.is_some() || self.opening().is_some() {
             if self.index == MAX_INDEX {
                 return Ok(Vec::new());
             }
             if self.design.exit == Exit::Tunnel {
-                self.passage(kit);
+                if self.index == 0 {
+                    self.porch(kit);
+                }
+                self.fortress(kit);
             }
             self.webs(kit);
             return Ok(self.seal(kit));
