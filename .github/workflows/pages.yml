@@ -103,10 +103,13 @@ jobs:
         if: steps.modules.outcome == 'success'
         with:
           name: web-modules
+          # The provider also writes C++ sources and compiler inputs here.
           path: |
             web/public/halo2/h2-web.wasm
-            web/public/halo2/game/
-            web/public/halo2/studio/
+            web/public/halo2/game/*.js
+            web/public/halo2/game/*.wasm
+            web/public/halo2/studio/*.js
+            web/public/halo2/studio/*.wasm
           if-no-files-found: error
           retention-days: 1
           overwrite: true

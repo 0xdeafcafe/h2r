@@ -182,7 +182,10 @@ jobs:
           - module: game
             path: web/public/halo2/game/
           - module: studio
-            path: web/public/halo2/studio/
+            # Keep provider sources and compiler inputs out of the site.
+            path: |
+              web/public/halo2/studio/*.js
+              web/public/halo2/studio/*.wasm
     name: web (${{ matrix.module }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
