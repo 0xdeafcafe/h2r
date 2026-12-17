@@ -101,7 +101,15 @@ The dust keeps opaque coverage and the same depth. It changes no mesh, collision
 The gallery hood and temple recess use the installed cool light bitmap.
 Surface channel 12 keeps its diffuse multiplier at least (0.82, 0.96, 1)
 inside a shadow. Only quick-lit Incursion fixture faces carry the channel.
-The light is local to the face and does not illuminate adjacent walls.
+
+Each emissive hull supplies a downlight below its lower face. The four
+nearest strips within 64 units cast cool pools up to seven units across
+the ground and walls. A crew member samples the same pool with a
+line-of-sight test against the structural hulls.
+
+Surface spill uses
+range, cone and facing only. The sky and ground fill follow the outdoor
+record with cool skylight and a warmer bounce from below.
 
 When a destination arrives, `formation` shows wire at the join. The fill begins
 when the first web (`live.P.web.N:0`) is gone and the player or their vehicle
@@ -134,14 +142,16 @@ The corner classes (first, second, last, other corner of a face's fan) give thre
 
 | Fragment, by `lead` = front - arrival + noise | Draws |
 |---|---|
-| Below -ahead | Nothing |
+| Below -ahead | Terrain only |
 | -ahead to 0 | Faint cyan wire on the outlines, flickering in |
 | 0 to band | Faceted hard-light panels, screen-door translucent at the fill, with a white-hot leading edge, a rising scan line and bright seams |
 | Above band | The material with an edge trace and glow that cool over about 1.5 seconds |
 
-Ground vertices sink by the rise (1.25 units) ahead of the fill and come up through the band. The noise is value noise from the world position and a seed from the pieces' ids, so the same plan paints the same way.
+Ground keeps its collision height and opaque coverage beneath the wire and panels. The noise is value noise from the world position and a seed from the pieces' ids, so the same plan paints the same way.
 
-`Run` sets the timing from the span: the front crosses in `clamp(span / 60, 2.5, 4.5)` seconds, the wire leads by `0.45 x speed` (6 to 40 units) and the band is `0.25 x speed` (4 to 24 units). The front is a function of the host clock since the approach, so a slow frame skips ahead and a frame after the end draws whole. Two uniform rows carry the front, span, speed and seed, then the shape. With the span zero the shader skips the effect.
+`Run` sets the timing from the span. The front crosses in `clamp(span / 60, 2.5, 4.5)` seconds, the wire leads by `0.45 x speed` (6 to 40 units) and the band is `0.25 x speed` (4 to 24 units).
+
+The front follows the host clock since the approach, so a slow frame skips ahead and a frame after the end draws whole. Two uniform rows carry the front, span, speed and seed, then the shape. With the span zero the shader skips the effect.
 
 The tags change only the upload copy of the light stream. `formation` folds a stamp into the tagged lights' change count, so the device uploads the stream again when the paint-in starts and ends. Models, bodies, the agent's sets and collision are unchanged (test `the_paint_changes_only_light_tags_and_rows_never_a_piece_or_its_collision`).
 
@@ -167,7 +177,7 @@ The terrain group sets `terrain_frequency` to one repeat per 2.56 world units. O
 
 Incursion grass and rock use a triangular grid in mesh coordinates on each projection. Each grid point rotates, scales and offsets the installed texture. Squared barycentric weights blend the three samples and share the same two views along each edge, including across patch boundaries.
 
-`instance_draw::natural_surface` selects channel 11 for both terrain and quick-lit cliff hulls, including `blood_cliffs`. Hulls use the same sampling on their own face UVs. Paving uses the primary sample alone.
+`instance_draw::natural_surface` selects channel 11 for both terrain and quick-lit cliff hulls, including `blood_cliffs`. The two cliff projections and hull face UVs use 43 percent of the ground frequency and limit rotation to 12 degrees either way to preserve bedding. Paving uses the primary sample alone.
 
 `model_gpu::GpuModels` shares each terrain material's texture and sampler binding across patches in the group. Terrain uses the source mip chain, including the tint on every level of a detail map. Each projection filters between levels using its own screen-space gradients. The side views take their gradients before the slope branch so adjacent pixels can use different projections.
 

@@ -525,6 +525,7 @@ impl Host for Glue {
             let mask = crate::instance_draw::frame_with_preload(preload, Some(mem));
             if let Some(inlets) = &world.inlets {
                 inlets.publish(mask);
+                inlets.effects.prepare(inlets.generated(mask), mem);
             }
         } else if incursion {
             // No current world yet. Retire the last map's bodies without

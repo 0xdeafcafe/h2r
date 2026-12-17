@@ -77,9 +77,10 @@ impl Balance {
             // some of its energy into the cool sky and floor hemispheres,
             // strongest from below where the walls see the courtyard.
             for i in 0..3 {
-                sky.upper[i] += [0.04, 0.06, 0.08][i] * sky.sun[i];
-                sky.ground[i] += [0.14, 0.22, 0.32][i] * sky.sun[i];
-                sky.sun[i] *= 0.55;
+                sky.upper[i] += [0.07, 0.095, 0.12][i] * sky.sun[i];
+                sky.ground[i] += [0.21, 0.28, 0.35][i] * sky.sun[i];
+                sky.bounce[i] += [0.095, 0.075, 0.05][i] * sky.sun[i];
+                sky.sun[i] *= [0.55, 0.53, 0.50][i];
             }
         }
         sky
@@ -90,7 +91,7 @@ impl Balance {
     fn ambient(self, seen: f32) -> f32 {
         match self {
             Self::Level => seen,
-            Self::Incursion => 0.55 + 0.45 * seen,
+            Self::Incursion => 0.61 + 0.39 * seen,
         }
     }
 }
@@ -150,6 +151,23 @@ fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
+/// One source per inset hull, just below the lower face. Adjacent strips
+/// can share a draw, so its aggregate bounds are not a light position.
+pub(crate) fn fixtures(instances: &[Instance]) -> impl Iterator<Item = [f32; 3]> + '_ {
+    instances.iter().filter(|i| i.light == "quick").flat_map(|i| &i.hulls).filter_map(|h| {
+        let mut points = h.faces.iter().filter(|f| f.material == "starter/forerunner_light").flat_map(|f| &f.ring);
+        let mut lo = *points.next()?;
+        let mut hi = lo;
+        for p in points {
+            for i in 0..3 {
+                lo[i] = lo[i].min(p[i]);
+                hi[i] = hi[i].max(p[i]);
+            }
+        }
+        Some([(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5, lo[2] - 0.04])
+    })
+}
+
 /// What a ray is traced against: every patch (solid or not), every
 /// instance's hulls and the level's drawn triangles where it has any.
 pub struct Scene {
@@ -157,6 +175,7 @@ pub struct Scene {
     solids: Vec<Solid>,
     level: Option<Arc<Occluders>>,
     balance: Balance,
+    fixtures: Vec<[f32; 3]>,
 }
 
 impl Scene {
@@ -166,7 +185,7 @@ impl Scene {
             .flat_map(|i| i.hulls.iter())
             .filter_map(|h| Solid::of(&h.faces.iter().map(|f| f.ring.clone()).collect::<Vec<_>>()))
             .collect();
-        Self { patches: Set::new().with(grids), solids, level, balance: Balance::Level }
+        Self { patches: Set::new().with(grids), solids, level, balance: Balance::Level, fixtures: fixtures(instances).collect() }
     }
 
     /// Whether anything is built.
@@ -636,8 +655,19 @@ pub fn object_light(scene: &Scene, sky: &BuiltLight, centre: [f32; 3], to_light:
     let sky = scene.balance.light(*sky);
     let seen = scene.balance.ambient(scene.sky(centre, [0.0, 0.0, 1.0], 3));
     let sun = if scene.blocked(centre, to_light) { 0.0 } else { 1.0 };
+    let mut spill = 0.0;
+    if matches!(scene.balance, Balance::Incursion) {
+        for &p in &scene.fixtures {
+            let d = sub(p, centre);
+            let d2 = dot(d, d);
+            if d[2] > 0. && d2 < 49. && !scene.solids.iter().any(|s| s.meets(centre, d)) {
+                let t = ((d[2] / d2.sqrt() - 0.22) / 0.63).clamp(0., 1.);
+                spill += t * t * (3. - 2. * t) * (1. - d2 / 49.).powi(2);
+            }
+        }
+    }
     ObjectLight {
-        ambient: std::array::from_fn(|k| 0.5 * (sky.upper[k] + sky.ground[k]) * seen),
+        ambient: std::array::from_fn(|k| 0.5 * (sky.upper[k] + sky.ground[k]) * seen + [0.115, 0.1925, 0.245][k] * spill),
         primary: sky.sun.map(|c| c * sun),
         primary_direction: to_light.map(|d| -d),
         secondary: std::array::from_fn(|k| 0.5 * (sky.upper[k] - sky.ground[k]).max(0.0) * seen),
@@ -746,6 +776,24 @@ mod tests {
     }
 
     const UP: [f32; 3] = [0.0, 0.0, 1.0];
+
+    #[test]
+    fn incursion_lamps_light_the_crew_below_but_not_through_an_intervening_deck() {
+        let mut strip = cube("strip", [-1., -0.1, 4.], [1., 0.1, 4.1]);
+        for face in &mut strip.hulls[0].faces {
+            face.material = "starter/forerunner_light".into();
+        }
+        let below = |items: &[Instance], balance| {
+            let scene = Scene { balance, ..Scene::new(&[], items, None) };
+            object_light(&scene, &PLAIN, [0.; 3], UP).ambient
+        };
+        let base = below(&[], Balance::Incursion);
+        let lit = below(std::slice::from_ref(&strip), Balance::Incursion);
+        assert!(lit[2] > base[2] && lit[2] > lit[0]);
+        let slab = cube("deck", [-3., -3., 1.], [3., 3., 2.]);
+        let shaded = below(std::slice::from_ref(&slab), Balance::Incursion);
+        assert_eq!(below(&[strip, slab], Balance::Incursion), shaded);
+    }
 
     #[test]
     fn dynamic_incursion_keeps_the_same_light_when_the_pad_leaves_the_view() {

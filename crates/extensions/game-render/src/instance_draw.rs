@@ -183,6 +183,7 @@ fn built_groups(
                 built: None,
                 lights: Vec::new(),
                 lamp: None,
+                fixtures: Default::default(),
                 formation: bodies::Formation { spans, ..Default::default() },
                 depth_offset: Some(instance_models::DEPTH_OFFSET),
             }, ranges))
@@ -533,6 +534,11 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
             .map(|(light, group, ranges)| ((light, group), ranges))
             .unzip();
         bind_surfaces(incursion, &mut built);
+        if incursion {
+            for (_, group) in built.iter_mut().filter(|(light, _)| *light == "quick") {
+                group.fixtures = built_light::fixtures(&all).collect();
+            }
+        }
         *held = Some((key, built, ranges));
     }
     let out: Vec<(&'static str, InstanceGroup)> = held
@@ -580,6 +586,9 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
         .collect();
     let patch_group = patches.is_some().then_some(out.len());
     if let Some(mut group) = patches {
+        if let Some(source) = out.iter().find(|g| !g.fixtures.is_empty()) {
+            group.fixtures = Arc::clone(&source.fixtures);
+        }
         group.built = Some(sky);
         group.lights = lights[lit_groups..].iter().enumerate().map(|(model, l)| ModelLight { model, ..l.clone() }).collect();
         out.push(group);

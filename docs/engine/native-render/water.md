@@ -285,6 +285,18 @@ Under water two things run, both `fog + 0.5 T (scene - fog)`, `T = exp(-murkines
 
 ## Ripples
 
+Generated Incursion inlets use the existing ripple texture and particle
+pass. The first local player's steps disturb submerged ground. A vehicle
+leaves two tracks and throws spray. Nearby impact lights and decals can
+produce a splash, including a bed decal projected to the sheet.
+
+The active inlet mask, wet triangles and live ground height bound the effect.
+
+In Retail and Dynamic, these sheets trace the reflected ray through
+the scene colour and depth used for refraction. The shader takes up to
+twelve samples and four refinements, fading to the probe or sky for a
+miss, an occluder, the screen edge or a distant hit.
+
 Halo 3's ripple pass, game-neutral in `crates/engine/native-render/src/water/ripple.rs` (`ripple_stamp.wgsl`, `ripple_step.wgsl`); the evidence is [the ripple note](../../games/h3/notes/2026-12-09-h3-water-ripple-underwater.md). Constants marked **S** are values the disc does not give; they are named once, in `ripple.rs` (`BUFFER_SIZE` 256, `WINDOW_RADIUS` 24, `MAX_PARTICLES` 256, `RING_SPEED`, `RING_CYCLES`, `WINDOW_OUTER`, `WINDOW_FALLOFF`, `MAX_FRAME_DT`) and in `h3-render/src/water.rs` (`SMALL_BELOW`, `MEDIUM_BELOW`, `STRENGTH_SCALE`, `SPREAD_SCALE`, `SAME_IMPACT`).
 
 ```mermaid

@@ -11,6 +11,8 @@ use level_packs::{
 use native_render::water::ripple::{self, Contact, Stamp};
 use std::sync::{Arc, Mutex};
 
+pub(crate) mod generated;
+
 pub(crate) struct Interactions {
     rows: Arc<[BuiltIn]>,
     motion: Mutex<Motion>,
@@ -103,27 +105,34 @@ fn pattern(key: u64) -> Texture {
     }
 }
 
+/// Built-in and generated surfaces share one buffer. Never replace a
+/// pattern that the current world has already installed.
+pub(super) fn bind_pattern(pack: &mut super::Pack, textures: &mut Vec<Texture>) {
+    if pack.ripples.is_some() {
+        return;
+    }
+    let mut key = u64::MAX;
+    while textures.iter().any(|t| t.key == key) {
+        key -= 1;
+    }
+    textures.push(pattern(key));
+    pack.ripples = Some(Ripples {
+        pattern: MapRef {
+            key,
+            layout: Layout::Array,
+            layers: 0,
+            clamp: true,
+        },
+        ..Default::default()
+    });
+}
+
 impl Interactions {
     pub(super) fn bind(built: &mut Built, rows: Arc<[BuiltIn]>) -> Option<Self> {
         if !rows.iter().any(|row| row.style == "freshwater") {
             return None;
         }
-        // The adapter's original pack has no ripple array. Reserve a key
-        // after every authored preset has installed its own textures.
-        let mut key = u64::MAX;
-        while built.textures.get(key).is_some() {
-            key -= 1;
-        }
-        built.textures.textures.push(pattern(key));
-        built.pack.ripples = Some(Ripples {
-            pattern: MapRef {
-                key,
-                layout: Layout::Array,
-                layers: 0,
-                clamp: true,
-            },
-            ..Default::default()
-        });
+        bind_pattern(&mut built.pack, &mut built.textures.textures);
         Some(Self {
             rows,
             motion: Mutex::default(),

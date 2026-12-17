@@ -34,6 +34,10 @@ fn bitmap() -> Arc<SpriteBitmap> {
 }
 
 fn layer(style: PogoStyle, name: &str, blend: Blend, axis: bool, births: Vec<Spawn>) -> System {
+    soft_layer(format!(r"fx\pogo\{}\{name}", style.id()), blend, axis, births)
+}
+
+pub(super) fn soft_layer(path: String, blend: Blend, axis: bool, births: Vec<Spawn>) -> System {
     let mut d = Definition::blank();
     d.flags = flag::FIXED_WINDOW | flag::PARTICLE_TINT;
     d.fixed_window = [0.0, 1.0, 0.0, 1.0];
@@ -60,7 +64,7 @@ fn layer(style: PogoStyle, name: &str, blend: Blend, axis: bool, births: Vec<Spa
     System {
         origin: Origin {
             tag: 0,
-            path: Some(format!(r"fx\pogo\{}\{name}", style.id())),
+            path: Some(path),
             template: if blend == Blend::Alpha {
                 "particle_alpha_blend"
             } else {

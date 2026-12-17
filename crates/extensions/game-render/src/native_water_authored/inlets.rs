@@ -20,7 +20,7 @@ pub(crate) fn without_slot(mask: Mask, slot: u8) -> Mask {
     mask & !(banks | (banks << RIVER))
 }
 
-fn bounds(i: u8) -> Aabb {
+pub(super) fn bounds(i: u8) -> Aabb {
     let x = 224. + 256. * f32::from((i % RIVER) / 2);
     let (start, end, near, far, height) = if i < RIVER {
         (68., 166., 15., 62., 0.)
@@ -43,6 +43,7 @@ pub(crate) struct Inlets {
     placed: Mask,
     pub(crate) only_inlets: bool,
     active: AtomicU16,
+    pub(crate) effects: super::interaction::generated::Effects,
 }
 
 impl Inlets {
@@ -82,6 +83,7 @@ impl Inlets {
             // Keep the preset's sky cube. A planar mirror built from all
             // candidates would cover even the unpublished parts of the map.
             look.options.cube_reflection = true;
+            look.name = native_render::water::SCENE_REFLECTION_LOOK.into();
             // #3C6E6A in the brief is a screen target. Undo the water
             // pass's tone curve for the body under neutral daylight.
             let deep = [0x3c, 0x6e, 0x6a].map(|c: u8| {
@@ -94,10 +96,14 @@ impl Inlets {
             p[param::SLOPE_XFORM..param::SLOPE_XFORM + 2].copy_from_slice(&[0.43, 0.79]);
         }
         textures.extend(extra);
+        if pack.looks.len() > start {
+            super::interaction::bind_pattern(pack, textures);
+        }
         Self {
             placed,
             only_inlets,
             active: AtomicU16::new(0),
+            effects: Default::default(),
         }
     }
 
@@ -107,6 +113,10 @@ impl Inlets {
 
     pub(crate) fn snapshot(&self) -> Mask {
         self.placed | self.active.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn generated(&self, mask: Mask) -> Mask {
+        mask & !self.placed
     }
 }
 
@@ -270,7 +280,13 @@ mod tests {
         let mut textures = vec![];
         Inlets::bind(&mut pack, &mut textures);
         assert!(native_render::water::planes(&pack).is_empty());
-        assert_eq!(textures.len(), 2, "one shared slope and sky");
+        assert_eq!(
+            textures.len(),
+            3,
+            "one shared slope, sky and ripple pattern"
+        );
+        let pattern = pack.ripples.as_ref().unwrap().pattern.key;
+        assert!(textures.iter().any(|t| t.key == pattern));
         for (index, bed) in [(0, -2.7), (RIVER, -7.5)] {
             let sheet = &pack.surfaces[usize::from(index)];
             let look = &pack.looks[usize::from(sheet.look)];
@@ -310,7 +326,10 @@ mod tests {
         assert!(water.only_inlets);
         assert_eq!(pack.surfaces.len(), 16);
         assert_eq!(pack.looks.len(), 1);
-        assert_eq!(pack.looks[0].name, "halo2");
+        assert_eq!(
+            pack.looks[0].name,
+            native_render::water::SCENE_REFLECTION_LOOK
+        );
         assert!(pack.looks[0].options.cube_reflection);
         assert!(!textures.is_empty());
         for i in 0..COUNT {
@@ -374,6 +393,7 @@ mod tests {
         assert_eq!(pack.looks[0], placed);
         assert_eq!(pack.surfaces.len(), 16);
         assert!(visible(bank.snapshot(), &bounds(0)));
+        assert_eq!(bank.generated(bank.snapshot()), 0);
         assert!(!visible(bank.snapshot(), &bounds(1)));
     }
 }

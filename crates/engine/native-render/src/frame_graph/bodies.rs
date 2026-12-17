@@ -186,6 +186,7 @@ impl Batch {
                 held.gpu.terrain_frequency = group.terrain_frequency;
                 held.gpu.built = group.built;
                 held.gpu.lamp = group.lamp;
+                held.gpu.fixtures = Arc::clone(&group.fixtures);
                 held.gpu.formation = [group.formation.front, group.formation.strength, group.formation.reveal, group.formation.shape];
                 held.gpu.depth_offset = group.depth_offset;
                 // A model's light moves without its mesh: only the light's

@@ -16,6 +16,30 @@ use crate::model::{Model, ModelVertex, NodeMatrix};
 
 const SHADER: &str = include_str!("models.wgsl");
 
+// Keep the nearest pools per eye, independent of insertion order or
+// the number of earlier rooms still resident. Zero range ends the list.
+fn nearby(fixtures: &[[f32; 3]], eye: [f32; 3]) -> [[f32; 4]; 4] {
+    let mut rows = [[0.; 4]; 4];
+    let mut distances = [64. * 64.; 4];
+    for &p in fixtures {
+        let d = (0..3).map(|i| (eye[i] - p[i]).powi(2)).sum::<f32>();
+        if let Some(i) = distances.iter().position(|&old| d < old) {
+            distances[i..].rotate_right(1);
+            rows[i..].rotate_right(1);
+            distances[i] = d;
+            rows[i] = [p[0], p[1], p[2], 7.0];
+        }
+    }
+    rows
+}
+
+#[test]
+fn downlights_follow_the_view_across_streamed_rooms() {
+    let positions = [77., 12., 3., 25., 9., 7.].map(|x| [x, 0., 0.]);
+    assert_eq!(nearby(&positions, [0.; 3]).map(|p| p[0]), [3., 7., 9., 12.]);
+    assert_eq!(nearby(&positions, [92., 0., 0.]).map(|p| p[3]), [7., 0., 0., 0.]);
+}
+
 /// One local beam for generated geometry. Eye lamps follow the rendered
 /// camera (including a blended frame), vehicle lamps stay on their marker.
 #[derive(Clone, Copy, Debug)]
@@ -71,6 +95,7 @@ struct FrameUniform {
     /// paint-in and its shape (`bodies::Formation`), in that order.
     formation: [[f32; 4]; 4],
     lamp: [[f32; 4]; 3],
+    fixtures: [[f32; 4]; 4],
 }
 
 impl FrameUniform {
@@ -355,6 +380,7 @@ pub struct GpuModels {
     pub built: Option<BuiltLight>,
     pub(crate) formation: [[f32; 4]; 4],
     pub(crate) lamp: Option<Lamp>,
+    pub(crate) fixtures: std::sync::Arc<[[f32; 3]]>,
     /// The pass that reads the live sun, made the first time a built light
     /// asks for it.
     receive: Option<Receive>,
@@ -511,6 +537,7 @@ impl GpuModels {
             built: None,
             formation: [[0.0; 4]; 4],
             lamp: None,
+            fixtures: Default::default(),
             receive: None,
             receiving: false,
             depth_offset: None,
@@ -743,6 +770,7 @@ impl GpuModels {
             sun,
             formation: self.formation,
             lamp: self.lamp.map(|l| l.rows(camera)).unwrap_or_default(),
+            fixtures: nearby(&self.fixtures, camera.position),
         };
         uploads.write(&self.frame, 0, bytemuck::bytes_of(&u));
         let node_bytes: &[u8] = bytemuck::cast_slice(&self.current.nodes);

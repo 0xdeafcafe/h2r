@@ -35,11 +35,12 @@ struct Frame {
     // (units a second), w the noise seed. y zero: every piece drawn whole.
     reveal: vec4<f32>,
     // Its shape: x how far the wire leads the fill, y the light panels'
-    // width, z the noise on the front, w how far ground rises into place.
+    // width, z the noise on the front, w reserved.
     reveal_shape: vec4<f32>,
     lamp_origin: vec4f, // world origin, cutoff distance (zero disables)
     lamp_axis: vec4f,   // forward, slope of the cone
     lamp_colour: vec4f, // scaled RGB, distance where fading starts
+    fixtures: array<vec4f, 4>,
 };
 
 struct Instance {
@@ -175,12 +176,6 @@ fn vs_main(
     let blue = u32(round(light.b * 255.0));
     let tagged = (blue & 16u) != 0u;
     let key = sqrt_key(light.a);
-    if (tagged && frame.reveal.y > 0.0 && frame.ambient.w > 0.0 && frame.depth.w < 0.5) {
-        // Ground swells up into place behind the fill.
-        let lead = frame.reveal.x - key * key * frame.reveal.y;
-        let shape = frame.reveal_shape;
-        p.z = p.z - shape.w * (1.0 - smoothstep(-shape.x, shape.y, lead));
-    }
     var out: V;
     out.tags = vec2<u32>(blue & 15u, u32(tagged));
     out.reveal = vec4<f32>(reveal_corner((blue >> 5u) & 3u), select(1.0, key, tagged));
@@ -344,7 +339,7 @@ fn reveal_noise(p: vec3f, seed: u32) -> f32 {
 
 // The paint-in (docs/engine/native-render/objects/native-objects-programs.md,
 // "Incursion passage formation"). `lead` is how far the fill has passed
-// the fragment, in world units, noise included. Far ahead: nothing. Ahead:
+// the fragment, in world units, noise included. Far ahead: terrain only. Ahead:
 // a faint wire on the face outlines, flickering in. At the fill: a bright
 // band of faceted hard-light panels, screen-door translucent, with a
 // rising scan line and glowing seams. Behind: the panels cool into the
@@ -361,9 +356,10 @@ fn reveal_paint(c: vec3f, v: V, n: vec3f, terrain: bool, outline_width: vec3f, l
     let q = v.world * 0.21;
     let wobble = 0.65 * reveal_noise(q, seed) + 0.35 * reveal_noise(q * 2.9 + vec3f(17.0), seed);
     let lead = r.x - arrival + s.z * wobble;
-    if (lead < -s.x) {
-        return vec4f(c, 0.0);
-    }
+    // On an open pass the next ridge is already the skyline. Keep its
+    // depth and the collision-height road continuous under the wire.
+    let under = vec4f(c, select(0.0, 1.0, terrain));
+    if (lead < -s.x) { return under; }
     // Pixels to the nearest outline: the face's polygon, or on ground a
     // two-unit lattice that follows the heightfield.
     var edge: f32;
@@ -389,7 +385,7 @@ fn reveal_paint(c: vec3f, v: V, n: vec3f, terrain: bool, outline_width: vec3f, l
         let flick = reveal_hash(vec3<i32>(i32(floor(arrival * 0.5)), i32(floor(t * 20.0)), 3), seed);
         let on = select(0.25, 1.0, flick < near * 1.4);
         if (wire * on < 0.3) {
-            return vec4f(c, 0.0);
+            return under;
         }
         return vec4f(ice * (0.25 + 1.6 * near * near) * on, 1.0);
     }
@@ -402,7 +398,7 @@ fn reveal_paint(c: vec3f, v: V, n: vec3f, terrain: bool, outline_width: vec3f, l
         let panel = ice * facet * (0.7 + 1.8 * scan);
         // Translucent at the fill, solid by the back of the band.
         if (wire < 0.5 && door > 0.3 + 0.7 * smoothstep(0.0, 0.7, k)) {
-            return vec4f(c, 0.0);
+            return under;
         }
         let hot = 1.0 - smoothstep(0.0, 0.2, k);
         let body = mix(panel, c, smoothstep(0.35, 1.0, k));
@@ -415,20 +411,26 @@ fn reveal_paint(c: vec3f, v: V, n: vec3f, terrain: bool, outline_width: vec3f, l
 
 // Each lattice point owns a view of the same installed bitmap. Transform
 // the pixel footprint with it, so a change of cell cannot bias the mip.
-fn ground_tile(key: vec2f, uv: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
+fn ground_tile(key: vec2f, uv: vec2f, dx: vec2f, dy: vec2f, wall: bool) -> vec4f {
     let h = fract(key.xyx * vec3f(0.1031, 0.1030, 0.0973));
     let r = h + vec3f(dot(h, h.yzx + vec3f(33.33)));
     let seed = fract((r.xxy + r.yzz) * r.zyx);
-    let angle = 6.2831853 * seed.z;
+    // Keep bedding roughly horizontal across the cliff. Full turns make
+    // the same strata look like a patchwork of small interlocking rocks.
+    let angle = select(6.2831853 * seed.z, 0.42 * (seed.z - 0.5), wall);
     let axis = vec2f(cos(angle), sin(angle)) * mix(0.62, 1.0, seed.x);
     let turn = mat2x2f(axis, vec2f(-axis.y, axis.x));
     return textureSampleGrad(base_map, linear, turn * uv + seed.xy, turn * dx, turn * dy);
 }
 
-fn ground_sample(uv: vec2f, dx: vec2f, dy: vec2f, varied: bool) -> vec4f {
+fn ground_sample(coord: vec2f, gx: vec2f, gy: vec2f, varied: bool, wall: bool) -> vec4f {
     if (!varied) {
-        return textureSampleGrad(base_map, linear, uv, dx, dy);
+        return textureSampleGrad(base_map, linear, coord, gx, gy);
     }
+    let scale = select(1.0, 0.43, wall);
+    let uv = coord * scale;
+    let dx = gx * scale;
+    let dy = gy * scale;
     // Equilateral triangles in mesh space. Along an edge the opposite
     // weight goes to zero and the adjacent triangles share both samples.
     let p = vec2f(uv.x - 0.57735027 * uv.y, 1.15470054 * uv.y) * 0.8;
@@ -440,9 +442,9 @@ fn ground_sample(uv: vec2f, dx: vec2f, dy: vec2f, varied: bool) -> vec4f {
     let v = abs(f - corner);
     let w = vec3f(max(0.0, 1.0 - v.x - v.y), v);
     let k = w * w / dot(w, w);
-    return k.x * ground_tile(key, uv, dx, dy)
-         + k.y * ground_tile(key + vec2f(d, 0.0), uv, dx, dy)
-         + k.z * ground_tile(key + vec2f(0.0, d), uv, dx, dy);
+    return k.x * ground_tile(key, uv, dx, dy, wall)
+         + k.y * ground_tile(key + vec2f(d, 0.0), uv, dx, dy, wall)
+         + k.z * ground_tile(key + vec2f(0.0, d), uv, dx, dy, wall);
 }
 
 @fragment
@@ -452,7 +454,7 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
     let dy = dpdy(v.uv);
     // Cliff hulls use face UVs. Only heightfields have a terrain frequency.
     let varied = channel == 11u;
-    var base = ground_sample(v.uv.xy, dx.xy, dy.xy, varied);
+    var base = ground_sample(v.uv.xy, dx.xy, dy.xy, varied, frame.ambient.w == 0.0);
     let pixel = fwidth(v.uv.xy);
     let outline_width = fwidth(v.reveal.xyz);
     let lattice_width = fwidth(v.world.xy * 0.5);
@@ -483,8 +485,8 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
         let u = vec2f(-v.uv.y, v.uv.z);
         let ux = vec2f(-dx.y, dx.z);
         let uy = vec2f(-dy.y, dy.z);
-        let side_x = ground_sample(u, ux, uy, varied);
-        let side_y = ground_sample(v.uv.xz, dx.xz, dy.xz, varied);
+        let side_x = ground_sample(u, ux, uy, varied, true);
+        let side_y = ground_sample(v.uv.xz, dx.xz, dy.xz, varied, true);
         base = (side_x * weights.x + side_y * weights.y + base * weights.z)
              / (weights.x + weights.y + weights.z);
     }
@@ -511,6 +513,20 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
             let spot = 1.0 - smoothstep(0.65 * radius, radius, length(ray - axial * axis));
             let fade = 1.0 - smoothstep(frame.lamp_colour.w, frame.lamp_origin.w, axial);
             lit += frame.lamp_colour.rgb * (spot * fade * max(0.0, dot(n, -normalize(ray))));
+        }
+    }
+    // A recessed strip throws a broad pool below the hood. Restrict its
+    // reach to the room and fade laterally, including on vertical returns.
+    for (var i = 0u; i < 4u; i++) {
+        let source = frame.fixtures[i];
+        if (source.w <= 0.0) { break; }
+        let delta = source.xyz - v.world;
+        let d2 = dot(delta, delta);
+        if (delta.z > 0.0 && d2 < source.w * source.w) {
+            let toward = delta * inverseSqrt(max(0.01, d2));
+            let pool = smoothstep(0.22, 0.85, toward.z) * max(dot(n, toward), 0.0);
+            let fade = 1.0 - d2 / (source.w * source.w);
+            lit += vec3f(0.46, 0.77, 0.98) * (pool * fade * fade);
         }
     }
     // The recessed Incursion fixtures keep their source texture in shade.

@@ -33,10 +33,9 @@ fn join(opening: usize) -> [f32; 2] {
     [CANYON + WIDTH * opening as f32, 0.]
 }
 
-/// The noise on the fill's front, how far ground rises into place, and how
-/// long the edge trace takes to cool behind the panels (seconds).
+/// The noise on the fill's front and the time it takes the edge trace
+/// to cool behind the panels (seconds).
 const NOISE: f32 = 3.0;
-const RISE: f32 = 1.25;
 const COOL: f32 = 1.5;
 
 fn place(id: &str) -> Option<(u8, &str)> {
@@ -222,7 +221,7 @@ impl Run {
     /// however late the frame.
     fn rows(&self, elapsed: f32) -> Option<([f32; 4], [f32; 4])> {
         let front = self.speed * elapsed.max(0.);
-        (front < self.end()).then_some(([front, self.span, self.speed, self.seed], [self.ahead, self.band, NOISE, RISE]))
+        (front < self.end()).then_some(([front, self.span, self.speed, self.seed], [self.ahead, self.band, NOISE, 0.]))
     }
 }
 
@@ -539,7 +538,7 @@ mod tests {
         let run = Run::new(240., 7);
         let front = |t: f32| run.rows(t).map(|(r, _)| r[0]);
         assert_eq!(front(0.), Some(0.));
-        assert_eq!(run.rows(0.).unwrap().1, [run.ahead, run.band, NOISE, RISE]);
+        assert_eq!(run.rows(0.).unwrap().1, [run.ahead, run.band, NOISE, 0.]);
         // A few seconds to cross: every point is filled at 4 seconds.
         assert!((run.speed * 4. - (240. + NOISE)).abs() < 1e-3, "{run:?}");
         assert!(front(1.).unwrap() < front(2.).unwrap());

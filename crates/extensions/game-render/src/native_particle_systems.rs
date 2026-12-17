@@ -515,10 +515,14 @@ mod pogo;
 static SYSTEMS: OnceLock<Arc<Systems>> = OnceLock::new();
 
 /// Resolves the sprite batches from one seal into that frame's particle set.
-pub(crate) fn seal(batches: Vec<Batch>, generation: u64) -> Option<Arc<Set>> {
-    let mut systems = retail(batches, generation);
+pub(crate) fn seal(batches: Vec<Batch>, scene: &frame_scene::FrameScene) -> Option<Arc<Set>> {
+    let mut systems = retail(batches, scene.id.map_epoch);
     if let Some(hit) = game_core::mode_hooks::pogo_impact() {
         pogo::append(&mut systems, hit);
+    }
+    let spray = crate::native_water_authored::interaction::generated::seal(scene);
+    if !spray.is_empty() {
+        systems.push(pogo::soft_layer(r"fx\incursion\spray".into(), Blend::Alpha, true, spray));
     }
     particle_set::publish(Some(Set { systems }))
 }

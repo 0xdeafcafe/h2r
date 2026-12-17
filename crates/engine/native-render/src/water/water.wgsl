@@ -58,9 +58,9 @@ struct Look {
     // layer's transform, its offset scrolled.
     layer_w: vec4<f32>,
     layers: array<vec4<f32>, 4>,
-    // x 1 when the look reflects its cube or the live probe only
-    // (`Options::cube_reflection`): no mirror, no march.
+    // x 1 for cube or live probe instead of a scheduled mirror.
     // y is the slope map mip bias, z enables continuous river reflections.
+    // w enables local reflections from the water pass's scene copy.
     reflect: vec4<f32>,
     facing: vec4<f32>,
     grazing: vec4<f32>,
@@ -336,6 +336,62 @@ fn water_depth_ratio(p: vec2<f32>, frag_w: f32) -> f32 {
     return textureLoad(scene_depth, at, 0) * frame.depth.x / max(frag_w, 1e-6);
 }
 
+// Unlike the frame's optional SSR targets, the refraction copies contain
+// everything drawn up to this water pass even with retail reflections.
+// Project one world unit of the reflected ray into homogeneous pixels
+// using the same view as h1_position. Advance in world units so near-bank
+// detail gets the first samples even at a grazing angle.
+fn water_scene_hit(r: vec3f, size: vec2f, w: f32) -> vec4f {
+    let miss = vec4f(0.0);
+    if (r.z <= 0.0) { return miss; }
+    let scale = size / frame.viewport.xy;
+    let centre = (frame.c11.xy - vec2f(frame.viewport.w, frame.clip.w)) * scale;
+    let half_view = frame.c10.xy * scale;
+    let lower = max(vec2f(0.0), centre - abs(half_view));
+    let upper = min(size, centre + abs(half_view));
+    let dw = dot(frame.c3.xyz, r);
+    let xy = vec2f(dot(frame.c0.xyz, r), dot(frame.c1.xyz, r));
+    let delta = vec3f(xy * half_view + centre * dw, dw);
+    let origin = vec3f(xps_frag.xy * w, w);
+    var lo = 0.0;
+    var hi = 0.16;
+    for (var i = 0; i < 12; i++) {
+        let p = origin + hi * delta;
+        if (p.z <= max(frame.clip.x, 0.0) || p.z >= frame.clip.y) { return miss; }
+        let pixel = p.xy / p.z;
+        if (any(pixel < lower) || any(pixel >= upper)) { return miss; }
+        let z = textureLoad(scene_depth, vec2i(pixel), 0) * frame.depth.x;
+        if (p.z > z) {
+            // Refine the first crossing. A large remaining gap means the
+            // ray went behind a foreground silhouette, not into that object.
+            var hit = pixel;
+            var gap = p.z - z;
+            for (var j = 0; j < 4; j++) {
+                let t = (lo + hi) * 0.5;
+                let q = origin + t * delta;
+                let sample_at = q.xy / q.z;
+                let behind = q.z - textureLoad(scene_depth, vec2i(sample_at), 0) * frame.depth.x;
+                if (behind > 0.0) {
+                    hi = t;
+                    hit = sample_at;
+                    gap = behind;
+                } else {
+                    lo = t;
+                }
+            }
+            let tolerance = (0.08 + 0.04 * hi) * length(frame.c3.xyz);
+            let edge = min(hit - lower, upper - hit);
+            let confidence = (1.0 - smoothstep(0.5, 1.0, gap / max(tolerance, 1e-6)))
+                * smoothstep(0.0, 0.04, min(edge.x, edge.y) / min(size.x, size.y))
+                * (1.0 - smoothstep(28.0, 39.0, hi)) * smoothstep(0.0, 0.06, r.z);
+            return vec4f(textureLoad(scene_colour, vec2i(hit), 0).rgb, confidence);
+        }
+        lo = hi;
+        hi *= 1.65;
+    }
+    return miss;
+}
+
 // Fade to the river's own reflection before leaving the mirror's
 // scissored extent. If two heights overlap, fade out at their midpoint
 // too, where xps_ssr_water_mirror changes its nearest target.
@@ -492,8 +548,16 @@ fn fs_main(v: V) -> Out {
     let sun = spot_rgb * clamp(spot.a - look.colour.z, 0.0, 1.0) * lighting.glint;
     let probe = textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp, xps_ssr_probe_dir(r), 0.0);
     var reflection = sky + sun;
-    let river = look.reflect.z > 0.5;
-    if (river && look.modes.y > 0.5) {
+    let local_scene = look.reflect.w > 0.5;
+    let river = look.reflect.z > 0.5 || local_scene;
+    if (local_scene) {
+        let live = look.modes.y > 0.5 && xps_ssr.eye.w > 0.5;
+        reflection = select(sky, water_from_screen(probe.rgb) * look.colour.y, live) + sun;
+        if (ratio0 >= 1.0 && view.z > 0.0) {
+            let hit = water_scene_hit(r, size, frag_w);
+            reflection = mix(reflection, water_from_screen(hit.rgb) * look.colour.y, hit.a);
+        }
+    } else if (river && look.modes.y > 0.5) {
         reflection = river_reflection(v.world.z, r, view, size, distance, sky, sun, probe.rgb);
     } else if (look.modes.y > 0.5) {
         var base = water_to_screen(sky);

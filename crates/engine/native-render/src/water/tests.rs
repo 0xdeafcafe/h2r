@@ -310,6 +310,38 @@ fn a_cube_reflecting_look_makes_no_mirror_plane() {
 }
 
 #[test]
+fn generated_sheets_reflect_the_scene_without_scheduling_mirrors() {
+    let mut sheet = look();
+    sheet.options.cube_reflection = true;
+    let flag = |l: &Look, mode| look_block(l, 0.0, 1.0, mode, [0.0; 3], [0.0; 2])[4 * 24 + 3];
+    assert_eq!(flag(&sheet, Mode::Full), 0.0, "ordinary cube look");
+    sheet.name = SCENE_REFLECTION_LOOK.into();
+    for mode in [Mode::Retail, Mode::Planar, Mode::Full] {
+        assert_eq!(flag(&sheet, mode), 1.0);
+    }
+    let pack = Pack { looks: vec![sheet.clone()], surfaces: vec![quad([0.0; 4]), quad([-5.5; 4])], ..Default::default() };
+    assert!(planes(&pack).is_empty());
+    assert!(mirror::bounds(&pack).is_empty());
+    sheet.options.refraction = 2;
+    assert_eq!(flag(&sheet, Mode::Full), 0.0, "a fixed-offset pool");
+    sheet.options.refraction = 1;
+    sheet.options.cube_reflection = false;
+    assert_eq!(flag(&sheet, Mode::Full), 0.0, "a scheduled mirror");
+}
+
+#[test]
+fn scene_reflections_fade_at_edges_and_reject_foreground_occluders() {
+    assert_eq!(scene_hit_weight(0.01, 4.0, 0.4, 0.2), 1.0);
+    assert_eq!(scene_hit_weight(1.0, 4.0, 0.4, 0.2), 0.0);
+    assert_eq!(scene_hit_weight(0.01, 4.0, 0.02, 0.2), 0.5);
+    assert_eq!(scene_hit_weight(0.01, 4.0, 0.0, 0.2), 0.0);
+    assert_eq!(scene_hit_weight(0.01, 39.0, 0.4, 0.2), 0.0);
+    assert_eq!(scene_hit_weight(0.01, 4.0, 0.4, -0.1), 0.0);
+    assert!(WGSL.contains("water_scene_hit(r, size, frag_w)"));
+    assert!(WGSL.contains("textureLoad(scene_colour, vec2i(hit), 0)"));
+}
+
+#[test]
 fn mirror_bounds_include_chop_ripples_and_sloped_triangles() {
     let mut l = look();
     l.maps[level_packs::water_pack::map::DISPLACEMENT].layout = level_packs::water_pack::Layout::Array;

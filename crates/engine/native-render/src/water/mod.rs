@@ -36,6 +36,10 @@ use level_packs::water_pack::{Look, Pack, Surface, Vertex, param};
 /// the reflections' declarations (`shaders::psh::ssr`).
 pub const WGSL: &str = include_str!("water.wgsl");
 
+/// Generated sheets with no persistent mirror plane can opt into reflecting
+/// the water pass's own scene copy, with their cube as the off-screen sky.
+pub const SCENE_REFLECTION_LOOK: &str = "generated/scene_reflection";
+
 /// The most triangles the tessellated water of a level takes: the level
 /// of every surface is the largest that keeps under it ([`level_for`]).
 pub const TRIANGLE_BUDGET: usize = 600_000;
@@ -255,6 +259,7 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
         x
     };
     let o = look.options;
+    let scene = o.cube_reflection && o.reflection == 1 && o.refraction == 1 && look.name == SCENE_REFLECTION_LOOK;
     // The slope layers: weights, then each layer's transform scrolled.
     let layer = |k: usize| param::LAYER + k * param::LAYER_FLOATS;
     // A continuous river uses layered bumps and depth refraction without
@@ -298,7 +303,7 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
         layer_xform(1),
         layer_xform(2),
         layer_xform(3),
-        [f32::from(o.cube_reflection), p[param::SLOPE_LOD_BIAS], f32::from(river), 0.0],
+        [f32::from(o.cube_reflection), p[param::SLOPE_LOD_BIAS], f32::from(river), f32::from(scene)],
         v(param::FACING, 4),
         v(param::GRAZING, 4),
         [1.0; 4], // Baked light, static sky and glint until Daylight::set_look.

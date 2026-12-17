@@ -157,7 +157,7 @@ mod published {
         pub reveal: [f32; 4],
         /// The paint-in's shape, in world units: how far its wire leads
         /// the fill, the width of the light panels behind the fill, the
-        /// noise on its front and how far ground rises into place.
+        /// noise on its front and a reserved component.
         pub shape: [f32; 4],
     }
 
@@ -234,6 +234,8 @@ mod published {
         pub formation: Formation,
         /// Local lighting on built surfaces outside the BSP light lists.
         pub lamp: Option<crate::model_gpu::Lamp>,
+        /// World-space centres of downward-facing inset lights.
+        pub fixtures: std::sync::Arc<[[f32; 3]]>,
         /// The polygon offset the group's draws take, so a face coplanar
         /// with the structure wins its depth test
         /// ([`crate::instance_models::DEPTH_OFFSET`]).

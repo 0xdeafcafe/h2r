@@ -243,6 +243,7 @@ impl Meshes {
             built: None,
             lights: Vec::new(),
             lamp: None,
+            fixtures: Default::default(),
             formation: Default::default(),
             depth_offset: None,
         };

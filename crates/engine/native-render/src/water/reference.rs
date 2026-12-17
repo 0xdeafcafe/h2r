@@ -51,6 +51,19 @@ pub fn river_mirror_weight(z: f32, planes: &[f32]) -> f32 {
     1.0 - t * t * (3.0 - 2.0 * t)
 }
 
+/// Confidence after refining a scene reflection. The depth gap and ray
+/// length are in world units, the edge distance in fractions of the short
+/// side of the target. A miss leaves the cube or probe at full weight.
+pub fn scene_hit_weight(gap: f32, ray: f32, edge: f32, rise: f32) -> f32 {
+    let smooth = |x: f32| {
+        let t = x.clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let tolerance = 0.08 + 0.04 * ray;
+    (1.0 - smooth(2.0 * gap / tolerance - 1.0)) * smooth(edge / 0.04)
+        * (1.0 - smooth((ray - 28.0) / 11.0)) * smooth(rise / 0.06)
+}
+
 /// How much of the scene behind shows through: `exp(-murkiness *
 /// lerp(ray, dz, ratio))`, `ray` the length of the view ray under the
 /// surface and `dz` its drop.
