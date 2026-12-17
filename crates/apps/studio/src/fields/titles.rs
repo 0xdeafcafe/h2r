@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use map::TagId;
 use serde_json::Value;
-use tags::registry::{Kind, Layout};
+use tags::registry::{Field, Kind, Layout};
 
 use super::row;
 use crate::app::{TagDoc, tag_api};
@@ -90,7 +90,7 @@ fn tell_apart(
     for (_, members) in groups.into_iter().filter(|(_, m)| m.len() > 1) {
         let at = |i: u32| list.address + i * child.size;
         let differing = child.fields.iter().filter(|f| f.named && scalar(&f.kind)).find_map(|f| {
-            let values: Vec<Value> = members.iter().map(|&i| tag_api::value(doc, tag, at(i), f)).collect();
+            let values: Vec<Value> = members.iter().map(|&i| cell(doc, tag, at(i), f)).collect();
             values.iter().any(|v| *v != values[0]).then(|| (f.name.clone(), values))
         });
         if let Some((name, values)) = differing {
@@ -105,6 +105,16 @@ fn tell_apart(
         }
     }
     titles
+}
+
+/// A fixed string is one editable cell, even when it contains only digits.
+pub fn text_kind(kind: &Kind) -> bool {
+    matches!(kind, Kind::Text { .. })
+}
+
+/// Use the same decoded text for the table, filter, sort and API.
+pub fn cell(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> Value {
+    tag_api::value(doc, tag, at, f)
 }
 
 /// A field whose value is one cell: a number, a choice, switches, a name

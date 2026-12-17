@@ -655,6 +655,9 @@ mod tag_types_shots;
 mod tagdata_1;
 
 #[cfg(all(test, unix))]
+mod tagdata_3;
+
+#[cfg(all(test, unix))]
 mod tag_bsp_shots;
 
 #[cfg(all(test, unix))]
@@ -2250,7 +2253,6 @@ mod tests {
 
         // A reference in the list's first element: No tag, then the kit
         // again.
-        // The header's left end: the element's title shares its row.
         h.step(&mut app, &click("Parts@8,8")).unwrap();
         h.step(&mut app, &click("###ref-pick")).unwrap();
         let item = api
@@ -2348,9 +2350,8 @@ mod tests {
         assert_eq!(speed["effect"]["id"], "not_known");
     }
 
-    /// A list is a bar that folds, showing the element its stepper names
-    /// (`1 of 2`, the element's title its tooltip); Open
-    /// alone shows an element as the whole panel under breadcrumbs, a
+    /// A two-element list opens on tabs. Open alone from the head's
+    /// menu shows the selected element under breadcrumbs, a
     /// crumb returns to the root, and Back restores the element. Skipped
     /// without a wgpu adapter.
     #[test]
@@ -2373,15 +2374,31 @@ mod tests {
         // The bar opens on the list's first element, its two elements
         // as tabs, with no stepper beside them.
         assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "folded at first");
-        // The header's left end: the element's title shares its row.
+        crate::probe::want(vec!["##block-move-to".into()]);
+        // The full list still offers Add while folded, with the refusal
+        // on hover. Clicking it must leave the count and fold alone.
+        h.step(&mut app, &Step::Hover("###block-add".into())).unwrap();
+        assert!(h.scene.windows.iter().any(|w| w.name.starts_with("##Tooltip")));
+        h.step(&mut app, &click("###block-add")).unwrap();
+        assert_eq!(crate::app::tag_structure::list(&app.tags, tag_tests::weap_id(), "parts").unwrap().count, 2);
+        assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")));
         h.step(&mut app, &click("Parts@8,8")).unwrap();
         assert!(h.scene.items.iter().any(|i| i.label.ends_with("###strip1")), "a tab per element");
         assert!(!h.scene.items.iter().any(|i| i.label.ends_with("##element")), "tabs, no stepper");
         assert!(!h.scene.items.iter().any(|i| i.label.starts_with("element")), "no number box");
-        // The list's commands sit at the line's right end, open or not.
-        for id in ["##block-add", "##block-duplicate", "##block-delete", "###block-up", "###block-down", "###block-more"] {
-            assert!(h.scene.items.iter().any(|i| i.label.ends_with(id)), "{id} on the line");
-        }
+        // One permanent menu on the head, word buttons on the tab row.
+        let find = |suffix: &str| h.scene.items.iter().find(|i| i.label.ends_with(suffix)).unwrap().rect;
+        let add = find("+ Add###block-add");
+        let more = find("###block-more");
+        assert_eq!(add[1], more[1]);
+        assert!(add[2] <= more[0]);
+        assert_eq!(h.scene.items.iter().filter(|i| {
+            (i.rect[1] - more[1]).abs() < 1.0 && (i.label.ends_with("block-more") || i.label.ends_with("row-more"))
+        }).count(), 1);
+        let duplicate = find("Duplicate###block-duplicate");
+        let delete = find("Delete###block-delete");
+        assert!(duplicate[1] > more[1] && duplicate[2] <= delete[0]);
+        assert_eq!(duplicate[1], delete[1]);
         let open = drawn(&h);
         assert!(open.contains(&"parts[0].item".to_owned()), "{open:?}");
 
@@ -2393,6 +2410,10 @@ mod tests {
         assert!(!open.iter().any(|p| p.starts_with("parts[0]")), "one element shown");
         // The element's menu, from the line's More.
         h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
+        for word in ["Show bytes", "Compare with element 0", "##block-move-to", "Copy list"] {
+            assert!(h.scene.items.iter().any(|i| i.label.contains(word)), "{word} in More");
+        }
+        crate::probe::want(Vec::new());
         h.step(&mut app, &click("Open alone")).unwrap();
         assert_eq!(app.nav_location().element.as_deref(), Some("parts[1]"));
         assert_eq!(drawn(&h), ["parts[1].item", "parts[1].value"]);
@@ -2404,6 +2425,46 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         assert_eq!(drawn(&h), ["parts[1].item", "parts[1].value"], "Back restores the element");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nine_elements_have_one_menu_per_table_row_and_one_on_the_head() {
+        use crate::app::{BlockOp, tag_structure, tag_tests};
+        use crate::script::{Button, Step};
+        let Some((_turn, mut h)) = tags_headless() else { return };
+        let dir = crate::app::shell_tests::Temp::new("table-menus");
+        let (mut app, ..) = tag_tests::app_with_registry(&dir.0, tag_tests::map_at_end(), tag_tests::registry());
+        let tag = tag_tests::weap_id();
+        app.dispatch(Action::SetAllowGrowth(true));
+        let list = tag_structure::list(&app.tags, tag, "parts").unwrap();
+        for _ in list.count..9 {
+            app.tags.block_op(tag, list.pair, &list.child, &BlockOp::Add).unwrap();
+        }
+        h.frames(&mut app, 4).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        crate::probe::want(vec!["##table-filter".into(), "##cell0-8".into()]);
+        h.step(&mut app, &click("Parts@8,8")).unwrap();
+        crate::probe::want(Vec::new());
+        h.scene.find("##table-filter").unwrap();
+        h.scene.find("##cell0-8").unwrap();
+        let items = &h.scene.items;
+        assert_eq!(items.iter().filter(|i| i.label.ends_with("###block-more")).count(), 1);
+        let mut rows = 0;
+        for grip in items.iter().filter(|i| i.label.starts_with("##grip")) {
+            let Some(index) = grip.label.strip_prefix("##grip").and_then(|s| s.parse::<u32>().ok()) else { continue };
+            let menus = items.iter().filter(|i| {
+                (i.rect[1] - grip.rect[1]).abs() < 1.0 && i.label.starts_with("##element-more-")
+            }).collect::<Vec<_>>();
+            assert_eq!(menus.len(), 1);
+            assert_eq!(menus[0].label, format!("##element-more-{index}"));
+            rows += 1;
+        }
+        assert!(rows >= 2);
+        // The second row's menu targets that row even while the first is shown.
+        h.step(&mut app, &click("##element-more-1")).unwrap();
+        h.step(&mut app, &click("Open alone")).unwrap();
+        assert_eq!(app.nav_location().element.as_deref(), Some("parts[1]"));
     }
 
     #[test]
@@ -2427,7 +2488,7 @@ mod tests {
         };
         let original = values(&app);
         assert!(original.is_array(), "{original:?}");
-        // The strip has a chip for each element.
+        // The strip has a tab for each element.
         assert!(h.scene.items.iter().any(|i| i.label.ends_with("###strip1")), "the element strip");
         h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
         h.step(&mut app, &click("Move down")).unwrap();
@@ -2446,7 +2507,8 @@ mod tests {
         assert_eq!(values(&app), original);
         h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
         h.step(&mut app, &click("Delete all##clear")).unwrap();
-        h.step(&mut app, &click("Paste###paste-empty")).unwrap();
+        h.step(&mut app, &click("…###block-more")).unwrap();
+        h.step(&mut app, &click("Paste at end")).unwrap();
         assert_eq!(values(&app), original);
     }
 
