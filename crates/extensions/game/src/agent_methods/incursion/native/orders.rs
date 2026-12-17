@@ -41,16 +41,18 @@ pub(super) enum Target {
 }
 
 impl Chase {
-    fn order(&self, current: Target) -> Target {
+    fn order(&self, slot: usize, current: Target) -> Target {
         let Some(area) = self.target else {
             return current;
         };
-        // A radioed target can make a distant actor stop on the ramp to
-        // shoot. Travel under the ordinary area order until contact range.
-        // Changing ends after that never renews the squad's sighting.
-        if current == Target::Attack(area)
-            || (!self.radioed && self.nearest.is_some_and(|gap| gap <= 16.))
-        {
+        // A lead actor reaching the player must not stop distant walkers
+        // to shoot. Keep the team's single sighting, but only relay it to
+        // members in contact. Resume travel if the player pulls away even
+        // when they stay on the same side of the ramp.
+        let Some(gap) = self.range[slot] else {
+            return Target::Calm(area);
+        };
+        if (current == Target::Attack(area) && gap <= 20.) || (!self.radioed && gap <= 16.) {
             Target::Attack(area)
         } else {
             Target::Calm(area)
@@ -279,8 +281,8 @@ impl Squads {
         for i in 1..=usize::from(count) {
             let desired = match self.task(count, i) {
                 Duty::Patrol => Target::Calm(self.patrol.target()),
-                Duty::Strike if self.contact.strike => self.strike.order(self.applied[i]),
-                Duty::Retaliation => self.revenge.order(self.applied[i]),
+                Duty::Strike if self.contact.strike => self.strike.order(i, self.applied[i]),
+                Duty::Retaliation => self.revenge.order(i, self.applied[i]),
                 Duty::Guard | Duty::Strike => initial(count, i),
                 _ => continue,
             };
@@ -386,16 +388,23 @@ mod tests {
         let attack = Target::Attack(Area::Landing);
         let pair = [(11, [345.36, -61.95, 8.98]), (12, [336., -62., 7.67])];
         team.observe(w, Some(player), pair.into_iter());
-        assert_eq!(team.order(initial(12, 11)), advance);
+        assert_eq!(team.order(11, initial(12, 11)), advance);
         let crest = [(11, [361., -62., 11.]), (12, [358., -62., 10.7])];
         team.observe(w, Some(player), crest.into_iter());
-        assert_eq!(team.order(advance), attack);
+        assert_eq!(team.order(11, advance), attack);
+        assert_eq!(team.order(12, advance), advance, "rear walker should keep climbing");
         team.radioed = true;
+        team.observe(w, Some([380., -62., 11.]), crest.into_iter());
+        assert_eq!(team.order(11, attack), attack, "allow a little combat movement");
+        team.observe(w, Some([383., -62., 11.]), crest.into_iter());
+        assert_eq!(team.order(11, attack), advance, "pursue a retreat on the same landing");
+        team.observe(w, Some(player), crest.into_iter());
+        assert_eq!(team.order(11, advance), advance, "no repeated radio sighting");
         team.observe(w, Some(w.start), crest.into_iter());
         let chase = Target::Calm(Area::Approach);
-        assert_eq!(team.order(attack), chase);
+        assert_eq!(team.order(11, attack), chase);
         team.observe(w, Some(w.start), [(11, w.start)].into_iter());
-        assert_eq!(team.order(chase), chase);
+        assert_eq!(team.order(11, chase), chase);
     }
 
     #[test]

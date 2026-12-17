@@ -27,6 +27,8 @@ pub(super) struct Chase {
     pub target: Option<Area>,
     pub radioed: bool,
     pub nearest: Option<f32>,
+    #[serde(skip)]
+    pub range: [Option<f32>; MAX_DEFENDERS + 1],
     closed: Option<f32>,
     dispatch: Option<Point>,
     #[serde(skip)]
@@ -46,6 +48,7 @@ impl Chase {
         let mut closed = 0.;
         let mut count = 0.;
         self.nearest = None;
+        self.range.fill(None);
         if self.dispatch.is_none() {
             self.dispatch = player;
         }
@@ -59,6 +62,7 @@ impl Chase {
             total += p[0];
             if let Some(at) = player {
                 let range = distance2(p, at).sqrt();
+                self.range[i] = Some(range);
                 self.nearest = Some(self.nearest.map_or(range, |old| old.min(range)));
             }
         }

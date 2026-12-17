@@ -94,9 +94,13 @@ perception and pathfinding.
 | Reinforce | A separate pair arrives by air when the Director selects a Phantom and contact warrants it |
 
 Strike and retaliation teams choose the approach or landing from their
-position relative to the player. They receive one radioed sighting within
-16 world units. Three seconds out of contact end the search. Troops above
-the disconnected stores cannot follow the player onto that floor.
+position relative to the player. Only members within 16 world units share
+the team's single radio sighting. The others keep moving under their
+area orders and rely on their own senses. At more than 20 units the lead
+also resumes travel, even if the player retreats along the same ramp.
+
+Three seconds out of contact end the search. Troops above the disconnected
+stores cannot follow the player onto that floor.
 
 The three transit members can fight on contact. Their deaths contribute
 neither to objective progress nor to the trigger for another Phantom.
