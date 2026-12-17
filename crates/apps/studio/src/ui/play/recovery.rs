@@ -235,14 +235,13 @@ pub(super) fn details_text(s: &Screen<'_>) -> String {
     out.join("\n")
 }
 
-/// The screen's text column: `[left inset, top inset, width]` inside a
-/// `w` x `h` World. Narrow and short panes keep small insets.
-pub(super) fn column(w: f32, h: f32) -> [f32; 3] {
+/// The screen's text column: `[left inset, width]` inside a `w`-wide
+/// World. Narrow panes keep small insets.
+pub(super) fn column(w: f32) -> [f32; 2] {
     let margin = (w * 0.06).clamp(6.0, 24.0);
     let width = (w - 2.0 * margin).clamp(1.0, 620.0);
     let left = ((w - width) * 0.5).max(0.0).round();
-    let top = if h < COMPACT_H { 8.0 } else { (h * 0.15).min(72.0).round() };
-    [left, top, width]
+    [left, width]
 }
 
 /// Draw the screen over `[x, y, w, h]`, inside a pane of exactly that
@@ -289,7 +288,7 @@ pub(super) fn card_top(h: f32, card_h: f32, compact: bool) -> f32 {
 /// once.
 fn body(ui: &Ui, w: f32, h: f32, s: &Screen<'_>) -> Option<Act> {
     let compact = h < COMPACT_H;
-    let [left, _, width] = column(w, h);
+    let [left, width] = column(w);
     let top = card_top(h, CARD_H.with(Cell::get), compact);
     let [ox, oy] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([ox + left, oy + top]);
@@ -1050,13 +1049,11 @@ mod tests {
 
     #[test]
     fn the_column_stays_inside_the_world_at_every_size() {
-        for (w, h) in [(240.0, 160.0), (380.0, 480.0), (900.0, 640.0), (1440.0, 900.0), (12.0, 12.0)] {
-            let [left, top, width] = column(w, h);
-            assert!(left >= 0.0 && left + width <= w + 0.5, "{w}x{h}: {left} + {width}");
-            assert!(top < h, "{w}x{h}: top {top}");
+        for w in [240.0, 380.0, 900.0, 1440.0, 12.0] {
+            let [left, width] = column(w);
+            assert!(left >= 0.0 && left + width <= w + 0.5, "{w}: {left} + {width}");
             assert!(width <= 620.0);
         }
-        assert_eq!(column(240.0, 160.0)[1], 8.0, "a short pane starts near the top");
     }
 
     /// The primary action, Stop and More are drawn inside the World's
