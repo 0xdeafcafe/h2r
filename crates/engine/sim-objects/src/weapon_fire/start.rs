@@ -108,8 +108,8 @@ pub async fn start<H: Callout>(h: &mut H, entry_esp: u32, object: u32, barrel: u
             if h.read_u16(def.wrapping_add(0x292)) != 1 {
                 return false;
             }
-            h.call("barrel start feedback 105fa0", GuestCall::new(START_FEEDBACK).ebx(object).args([0])).await;
-            h.call("barrel start slot 105a80", GuestCall::new(START_SLOT).eax(5).args([object, word])).await;
+            let feedback = h.call("barrel start feedback 105fa0", GuestCall::new(START_FEEDBACK).ecx(record).ebx(object).args([0])).await;
+            h.call("barrel start slot 105a80", GuestCall::new(START_SLOT).eax(5).ecx(feedback.ecx).args([object, word])).await;
         }
     }
     let vector = entry_esp.wrapping_sub(0xc);

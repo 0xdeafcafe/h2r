@@ -239,8 +239,12 @@ pub async fn detonate<H: Callout>(h: &mut H, entry: u32, object: u32, flag: u32,
             h.write_u32(l(0x144), z);
             h.write_u16(l(0x18a), word);
             h.write_u32(l(0x140), y);
-            h.call("projectile marker triple bc190", GuestCall::new(MARKER_TRIPLE).eax(object).ecx(l(0x114))).await;
-            h.call("projectile damage instance d7b80", GuestCall::new(DAMAGE_INSTANCE).args([l(0x10c), who, NONE, NONE, NONE, 0])).await;
+            let marker = h.call("projectile marker triple bc190", GuestCall::new(MARKER_TRIPLE).eax(object).ecx(l(0x114))).await;
+            // fc809..fc81a retains the marker results and the world-position pointer.
+            let damage = GuestCall::new(DAMAGE_INSTANCE)
+                .eax(marker.eax).ecx(marker.ecx).esi(l(0x130))
+                .args([l(0x10c), who, NONE, NONE, NONE, 0]);
+            h.call("projectile damage instance d7b80", damage).await;
         }
     }
 
@@ -313,7 +317,7 @@ pub async fn detonate<H: Callout>(h: &mut H, entry: u32, object: u32, flag: u32,
         let (a, b) = (h.read_u32(l(0x18)), h.read_u32(l(0x2c)));
         let t = h.read_u32(me + body::TAG);
         // Two pushed arguments and the return address.
-        spawn_effect(h, l(0).wrapping_sub(12), l(0x3c), l(0x1c), t, l(0x30), a, b).await;
+        spawn_effect(h, l(0).wrapping_sub(12), l(0x3c), l(0x1c), t, d, l(0x30), a, b).await;
     }
     let mut acc = h.read_u32(l(0x10));
     if h.read_u32(d + def::SOUND) != NONE {
@@ -414,6 +418,7 @@ async fn gather<H: Callout>(h: &mut H, s: u32, object: u32, me: u32, d: u32, tag
     }
 
     // The children: the surplus scaled, the rest summed and detached.
+    let mut esi = pb;
     let zero = h.read_u32(ZERO_VECTOR);
     copy3(h, zero, l(0x1c));
     let mut c = h.read_u32(pb + body::FIRST_CHILD);
@@ -422,6 +427,7 @@ async fn gather<H: Callout>(h: &mut H, s: u32, object: u32, me: u32, d: u32, tag
         if h.read_u32(cb + body::TAG) == h.read_u32(me + body::TAG) && !bit(h.read_u32(cb + body::FLAGS), 6) {
             if (count as u16 as i16) > keep {
                 let state = h.read_u32(RANDOM_STATE);
+                esi = state; // fc558
                 for at in [body::SCALE_A, body::SCALE_B] {
                     let r = h.call("projectile random 259a0", GuestCall::new(RANDOM).ecx(state)).await;
                     let r = f64_from_f80(r.st0.unwrap_or_else(|| panic!("projectile detonate: 259a0 left nothing in st(0)")));
@@ -434,7 +440,8 @@ async fn gather<H: Callout>(h: &mut H, s: u32, object: u32, me: u32, d: u32, tag
                 h.write_u32(cb + body::FLAGS, f | 0x1000);
                 h.write_u32(cb + body::SCALE_A, 0);
                 h.write_u32(cb + body::SCALE_B, 0);
-                h.call("projectile world position b9dd0", GuestCall::new(WORLD_POSITION).eax(c).esi(l(0x30))).await;
+                esi = l(0x30); // fc507
+                h.call("projectile world position b9dd0", GuestCall::new(WORLD_POSITION).eax(c).esi(esi)).await;
                 let (a, p) = (get3(h, l(0x1c)), get3(h, l(0x30)));
                 put3(h, l(0x1c), [a[0] + p[0], a[1] + p[1], a[2] + p[2]]);
             }
@@ -456,7 +463,7 @@ async fn gather<H: Callout>(h: &mut H, s: u32, object: u32, me: u32, d: u32, tag
     copy3(h, me + body::POSITION, l(0x30));
     h.call("projectile place b75a0", GuestCall::new(PLACE).eax(l(0x1c)).ecx(0).edx(0).args([object, 0, 0])).await;
     let now = h.read_u32(me + body::PARENT);
-    h.call("projectile relative bc1d0", GuestCall::new(RELATIVE).ecx(l(0x30)).edi(object).args([now])).await;
+    h.call("projectile relative bc1d0", GuestCall::new(RELATIVE).ecx(l(0x30)).ebx(object).esi(esi).edi(object).args([now])).await;
     h.write_u8(l(0x18), 1);
 }
 
@@ -464,7 +471,7 @@ async fn gather<H: Callout>(h: &mut H, s: u32, object: u32, me: u32, d: u32, tag
 /// flag, flag)`; `ret 8`: spawns the object's effect, `entry` being the
 /// callee's `ESP` at its first instruction.
 #[allow(clippy::too_many_arguments)]
-pub async fn spawn_effect<H: Callout>(h: &mut H, entry: u32, position: u32, forward: u32, tag: u32, vector: u32, flag_a: u32, flag_b: u32) {
+pub async fn spawn_effect<H: Callout>(h: &mut H, entry: u32, position: u32, forward: u32, tag: u32, saved_ebx: u32, vector: u32, flag_a: u32, flag_b: u32) {
     let t = entry.wrapping_sub(SPAWN_FRAME_BYTES);
     h.enter(t);
     let l = move |o: u32| t.wrapping_add(o);
@@ -518,7 +525,8 @@ pub async fn spawn_effect<H: Callout>(h: &mut H, entry: u32, position: u32, forw
     if vector != 0 {
         copy3(h, vector, l(0x84));
     }
-    h.call("projectile spawn 175fa0", GuestCall::new(SPAWN).args([l(0x78)])).await;
+    // fcd96 restores the caller's ebx before the call at fcdb8.
+    h.call("projectile spawn 175fa0", GuestCall::new(SPAWN).ebx(saved_ebx).args([l(0x78)])).await;
 }
 
 /// `fcea0 (eax: tag; stack: position, forward, vector or 0, marker, extra)`;
@@ -573,7 +581,7 @@ pub async fn sounds<H: Callout>(h: &mut H, entry: u32, tag: u32, position: u32, 
         if vector != 0 {
             copy3(h, vector, l(0x24));
         }
-        h.call("projectile spawn 175fa0", GuestCall::new(SPAWN).args([l(0x18)])).await;
+        h.call("projectile spawn 175fa0", GuestCall::new(SPAWN).ebx(0).args([l(0x18)])).await;
     }
 
     // The three sounds.

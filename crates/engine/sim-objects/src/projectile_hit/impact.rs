@@ -44,10 +44,12 @@ pub async fn surface<H: Callout>(h: &mut H, c: &Hit) -> u32 {
     h.write_u32(l(slot::ROW), r);
 
     // A spread on the dot: `dot - draw * scale * spread` at 53 bits.
+    let mut angle_eax = r;
     if h.f32_at(r + row::SPREAD) > 0.0 {
         let mut f = Fpu::new();
         f.ld(h.read_u32(r + row::SPREAD));
         load_draw(h, &mut f, addr::RANDOM_STATE, l(slot::SCRATCH), addr::NEGATIVE_FIX);
+        angle_eax = h.read_u32(l(slot::SCRATCH)); // faf12..17 leaves the draw in eax
         f.op_mem(arith_op::MUL, h.read_u32(addr::RANDOM_SCALE));
         f.op_st(arith_op::MUL, 0, 1);
         f.op_mem(arith_op::SUBR, h.read_u32(l(slot::DOT)));
@@ -59,7 +61,7 @@ pub async fn surface<H: Callout>(h: &mut H, c: &Hit) -> u32 {
     // The angle, and its spread `a * (2 * draw * scale - 1)` of the row's
     // `+38`, `a` being that value.
     let angle = h
-        .call("projectile angle 11ce20", GuestCall::new(addr::ANGLE).ecx(c.r(rec::NORMAL)).edx(l(slot::DIRECTION)))
+        .call("projectile angle 11ce20", GuestCall::new(addr::ANGLE).eax(angle_eax).ecx(c.r(rec::NORMAL)).edx(l(slot::DIRECTION)))
         .await
         .xmm0 as u32;
     let angle = f32::from_bits(angle) - h.f32_at(addr::ANGLE_BIAS);

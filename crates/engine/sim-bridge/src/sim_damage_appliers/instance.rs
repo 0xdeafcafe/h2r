@@ -20,7 +20,7 @@
 //! | `d82e0` apply | stack: record, the scale's bits, object, frame | none |
 //! | `d8cb0` body damage | `edi` frame; stack: object, damage definition, record | none |
 //! | `b7360` parent notice | `eax` object | none |
-//! | `dbc80` record effect | stack: object, two dwords | none |
+//! | `dbc80` record effect | `ebx` damage flags or body, `esi` link info, `edi` link index; stack: object, two dwords | none |
 //! | `d9490` report | `eax` report, `edi` frame, `esi` record; stack: object | none |
 //! | `d9640` apply report | `edi` report; stack: object | none |
 //! | `b8540` delete | stack: object | none |
@@ -63,6 +63,10 @@ const REPORT: u32 = 0xb0;
 struct InstanceCalls {
     cx: Cx,
     scratch: Scratch,
+    record: u32,
+    chain_len: std::cell::Cell<u32>,
+    link: Option<u32>,
+    effect_ebx: u32,
     /// Whether the five callees that have Rust kernels run as them; the
     /// differential's entry calls the guest bodies instead, so the kernel is
     /// compared against the lifted original with its callees stubbed.
@@ -133,6 +137,9 @@ impl InstanceHost for InstanceCalls {
     }
 
     fn write_u8(&mut self, at: u32, v: u8) {
+        if at == self.record.wrapping_add(instance::rec::BYTE_84) {
+            self.effect_ebx = (self.effect_ebx & !0xff) | 1; // d7fe0
+        }
         fault("write", at, self.cx.write(|m| m.write(at, &[v])));
     }
 
@@ -141,10 +148,20 @@ impl InstanceHost for InstanceCalls {
     }
 
     fn write_u32(&mut self, at: u32, v: u32) {
+        if at == self.frame().wrapping_add(instance::frame::INFO) && v != 0 {
+            // d7ee3..d7f0f: shr ebx,2 then and bl,1 (upper bytes survive).
+            let flags = self.read_u32(self.record.wrapping_add(instance::rec::FLAGS));
+            self.effect_ebx = (flags >> 2) & 0xffff_ff01;
+        }
         fault("write", at, self.cx.write(|m| m.write(at, &v.to_le_bytes())));
     }
 
     fn header(&self, h: Datum) -> u32 {
+        // The kernel visits each chain header once before its first info
+        // lookup. A forced single-object chain skips that walk.
+        if self.link.is_none() {
+            self.chain_len.set(self.chain_len.get() + 1);
+        }
         let array = word_of(&self.cx, points::OBJECTS.base);
         let data = word_of(&self.cx, array.wrapping_add(DATA));
         data.wrapping_add((h.raw() & 0xffff).wrapping_mul(12))
@@ -198,6 +215,8 @@ impl InstanceHost for InstanceCalls {
     }
 
     fn info(&mut self, h: Datum) -> u32 {
+        // The victim lookup precedes the root-to-victim loop (d7c70).
+        self.link = Some(self.link.map_or(self.chain_len.get(), |i| i.saturating_sub(1)));
         crate::sim_damage_leaves::info_of(&self.cx, h.raw())
     }
 
@@ -250,6 +269,7 @@ impl InstanceHost for InstanceCalls {
     }
 
     async fn shield_depleted(&mut self, object: Datum) {
+        self.effect_ebx = body_of(&self.cx, object.raw()); // d803e
         self.go("damage instance shield step d6a70", GuestCall::new(SHIELD_DEPLETED).edi(object.raw())).await;
     }
 
@@ -295,7 +315,11 @@ impl InstanceHost for InstanceCalls {
     }
 
     async fn record_effect(&mut self, object: Datum, a: u32, b: u32) {
-        self.go("damage instance record effect dbc80", GuestCall::new(RECORD_EFFECT).args([object.raw(), a, b])).await;
+        let info = self.read_u32(self.frame().wrapping_add(instance::frame::INFO));
+        let c = GuestCall::new(RECORD_EFFECT)
+            .ebx(self.effect_ebx).esi(info).edi(self.link.unwrap_or(0))
+            .args([object.raw(), a, b]);
+        self.go("damage instance record effect dbc80", c).await;
     }
 
     async fn build_report(&mut self, record: u32, object: Datum) {
@@ -337,7 +361,10 @@ async fn entry_with(cx: Cx, direct: bool) -> EntryResult {
     let esp = cx.entry().esp;
     let scratch = Scratch { base: esp.wrapping_sub(INSTANCE_FRAME), bytes: INSTANCE_FRAME };
     debug_assert!(FRAME + FRAME_BYTES as u32 <= REPORT);
-    let mut host = InstanceCalls { cx: cx.clone(), scratch, direct, tags: crate::tag_store::CxTags(cx.clone()) };
+    let mut host = InstanceCalls {
+        cx: cx.clone(), scratch, direct, tags: crate::tag_store::CxTags(cx.clone()),
+        record, chain_len: Default::default(), link: None, effect_ebx: 0,
+    };
     instance::instance(&mut host, &InstanceTuning::RETAIL, &InstanceLimits::RETAIL, record, Datum(object), args).await;
     Ok(Ret::new(0, 24))
 }

@@ -23,7 +23,7 @@
 //! |---|---|---|
 //! | `d9f70` section check | the Rust kernel `section::state_check`, entered below the frame: `eax` index, `ecx` kind, `edx` information; stack: object | `al` |
 //! | `da110` section damage | the Rust kernel `section::state`, entered below the frame: `eax` kind; stack: information, object, `S+28`, index, `S+4c` | the record at `S+4c` |
-//! | `dbc80` section effects | stack: object, word `S+78`, word `S+7a` | none |
+//! | `dbc80` section effects | `ebx` index, `esi` kind, `edi` entry ESP; stack: object, word `S+78`, word `S+7a` | none |
 //! | `d6bc0` section destroyed | stack: object | none |
 //! | `1e4a10` actor | `ecx` the actor table entry's `+54` | `eax` |
 //! | `d66d0` damage owner | stack: object, `S+34` or `S+40` | the owner block |
@@ -114,6 +114,7 @@ pub struct DamageCalls {
     pub cx: Cx,
     pub object: u32,
     pub body: u32,
+    section_regs: (u32, u32),
 }
 
 impl DamageCalls {
@@ -309,6 +310,7 @@ impl DamageHost for DamageCalls {
     }
 
     async fn section_damage(&mut self, object: u32, information: u32, index: u32, kind: u32) -> SectionOut {
+        self.section_regs = (index, kind);
         let frame = self.frame();
         // The block retail copied from the body, and the zeroed record.
         let words = [self.u32_at(self.body + 0xc4), self.u32_at(self.body + 0xc8)];
@@ -332,7 +334,10 @@ impl DamageHost for DamageCalls {
         call(
             &self.cx,
             "damage section effects dbc80",
-            self.frame().below(GuestCall::new(SECTION_EFFECTS).args([object, out.effects, out.tail])),
+            // d5f3d leaves edi just past the zeroed record, at the entry ESP.
+            self.frame().below(GuestCall::new(SECTION_EFFECTS)
+                .ebx(self.section_regs.0).esi(self.section_regs.1).edi(self.cx.entry().esp)
+                .args([object, out.effects, out.tail])),
         )
         .await;
     }
@@ -489,7 +494,7 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
         let data = m.u32(array.wrapping_add(DATA))?;
         m.u32(data.wrapping_add((object & 0xffff) * 12 + 8))
     })?;
-    let mut host = DamageCalls { cx: cx.clone(), object, body };
+    let mut host = DamageCalls { cx: cx.clone(), object, body, section_regs: (0, 0) };
     let eax = damage_update::update(&mut host).await;
     Ok(Ret::new(eax, 4))
 }

@@ -88,7 +88,15 @@ pub async fn shot_origin<H: Callout>(h: &mut H, entry_esp: u32, direction: u32, 
     }
     if a.clip != 0 {
         let carrier = h.call("shot origin carrier baf40", GuestCall::new(CARRIER).eax(a.object)).await.eax;
-        let c = GuestCall::new(SEGMENT_CLIP).esi(at(0x28)).edi(position).edx(carrier).ecx(NONE).args([at(0x1c)]);
+        // 0xc837f loads the third stack argument into ebx on both
+        // branches. It stays there through the call at 0xc855c.
+        let c = GuestCall::new(SEGMENT_CLIP)
+            .ebx(a.spread)
+            .esi(at(0x28))
+            .edi(position)
+            .edx(carrier)
+            .ecx(NONE)
+            .args([at(0x1c)]);
         if h.call("shot origin clip 16a7c0", c).await.eax as u8 != 0 {
             for i in 0..3 {
                 let v = h.read_u32(at(0x1c + 4 * i));

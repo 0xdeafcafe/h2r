@@ -69,7 +69,7 @@ pub async fn ready<H: Callout>(h: &mut H, entry_esp: u32, object: u32) -> u8 {
             let found = GuestCall::new(READY_FIND_ACTION).eax(b).ecx(action).edx(0x4201).args([word, NONE, NONE, NONE, NONE]);
             if h.call("ready find action 1c6470", found).await.eax as u8 != 0 {
                 let rate = h.f32_at(body.wrapping_add(0x258)) * h.f32_at(READY_SCALE_IN);
-                h.call("ready set rate 1c6560", GuestCall::new(READY_SET_RATE).eax(b).args([rate.to_bits()])).await;
+                h.call("ready set rate 1c6560", GuestCall::new(READY_SET_RATE).eax(b).esi(record_a).args([rate.to_bits()])).await;
                 let run = GuestCall::new(READY_RUN).ecx(record_a).edx(b).args([READY_CALLBACK, object]);
                 h.call("ready run 1cb5b0", run).await;
                 let flags = h.read_u8(b.wrapping_add(0x11));

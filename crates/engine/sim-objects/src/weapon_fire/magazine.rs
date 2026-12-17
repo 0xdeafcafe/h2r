@@ -106,10 +106,15 @@ pub async fn finish<H: Callout>(h: &mut H, object: u32, magazine: u32, flag: u8)
             _ => Some(0),
         }
     };
-    if let Some(code) = code {
-        h.call("magazine finish feedback 105fa0", GuestCall::new(FEEDBACK).ebx(object).args([code])).await;
-    }
-    h.call("magazine finish slot 105a80", GuestCall::new(INSTALL).eax(5).args([object, magazine])).await.eax
+    // 102c71..89 replaces the low byte of the signed slot offset with
+    // the flag. 102ca7 retains ecx across the optional feedback call.
+    let slot = (((i32::from(magazine as i16) as u32) << 4) & !0xff) | u32::from(flag);
+    let ecx = if let Some(code) = code {
+        h.call("magazine finish feedback 105fa0", GuestCall::new(FEEDBACK).ecx(slot).ebx(object).args([code])).await.ecx
+    } else {
+        slot
+    };
+    h.call("magazine finish slot 105a80", GuestCall::new(INSTALL).eax(5).ecx(ecx).args([object, magazine])).await.eax
 }
 
 /// `fdd50`.
@@ -161,9 +166,11 @@ pub async fn tick<H: Callout>(h: &mut H, entry_esp: u32, object: u32, index: u32
             if h.read_u16(r.wrapping_add(2)) != 0 {
                 return result;
             }
-            let total = h.call("magazine tick total 1008f0", GuestCall::new(TOTAL).eax(index).args([object, 0])).await.eax as i32;
+            let regs = h.call("magazine tick total 1008f0", GuestCall::new(TOTAL).eax(index).ecx(object).args([object, 0])).await;
+            let total = regs.eax as i32;
             let selector = if h.read_u16(r) == 1 { 0 } else { 4 };
-            h.call("magazine tick slot 105a80", GuestCall::new(INSTALL).eax(selector).args([object, index])).await;
+            let ecx = if selector == 0 { regs.ecx } else { object };
+            h.call("magazine tick slot 105a80", GuestCall::new(INSTALL).eax(selector).ecx(ecx).args([object, index])).await;
             let bits = h.read_u8(body.wrapping_add(0x16e));
             let mut first = false;
             if (bits >> 1) & 1 != 0 {
@@ -189,7 +196,7 @@ pub async fn tick<H: Callout>(h: &mut H, entry_esp: u32, object: u32, index: u32
         }
         6
             if h.read_u16(r.wrapping_add(2)) == 0 => {
-                h.call("magazine tick slot 105a80", GuestCall::new(INSTALL).eax(0).args([object, index])).await;
+                h.call("magazine tick slot 105a80", GuestCall::new(INSTALL).eax(0).ecx(object).args([object, index])).await;
             }
         _ => {}
     }

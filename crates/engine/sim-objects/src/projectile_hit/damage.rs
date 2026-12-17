@@ -114,7 +114,13 @@ pub async fn damage<H: Callout>(h: &mut H, c: &Hit) {
     let (handle, node, part, marker) = (h.read_u32(c.r(rec::HANDLE)), h.read_u16(c.r(rec::NODE)), h.read_u16(c.r(rec::WORD_44)), h.read_u16(c.r(rec::WORD_5A)));
     h.call(
         "projectile damage instance d7b80",
-        GuestCall::new(addr::DAMAGE_INSTANCE).args([l(slot::PACKET), handle, u32::from(node), u32::from(part), u32::from(marker), c.r(rec::NORMAL)]),
+        // fae3e..fae4e pushes the node and packet from ecx and eax.
+        // esi still holds the incoming velocity pointer from faa79.
+        GuestCall::new(addr::DAMAGE_INSTANCE)
+            .eax(l(slot::PACKET))
+            .ecx(u32::from(node))
+            .esi(c.velocity)
+            .args([l(slot::PACKET), handle, u32::from(node), u32::from(part), u32::from(marker), c.r(rec::NORMAL)]),
     )
     .await;
     let surface = h.read_u32(l(0xdc));

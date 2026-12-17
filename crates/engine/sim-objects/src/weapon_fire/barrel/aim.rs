@@ -144,7 +144,7 @@ async fn with_unit<H: Callout>(h: &mut H, s: u32, rec: u32, weapon: u32, barrel_
         h.write_u32(at(0x4c), y);
         eye::eye(h, s.wrapping_sub(4), at(0x268), unit).await;
         let carrier = h.call("barrel fire carrier baf40", GuestCall::new(CARRIER).eax(unit)).await.eax;
-        let c = GuestCall::new(SEGMENT_CLIP).esi(at(0x268)).edi(at(0x48)).edx(carrier).ecx(NONE).args([at(0x1c8)]);
+        let c = GuestCall::new(SEGMENT_CLIP).ebx(ebx).esi(at(0x268)).edi(at(0x48)).edx(carrier).ecx(NONE).args([at(0x1c8)]);
         if h.call("barrel fire clip 16a7c0", c).await.eax as u8 != 0 {
             for k in 0..3 {
                 let v = h.read_u32(at(0x1c8 + 4 * k));

@@ -81,7 +81,7 @@ pub const UNIT_EFFECT: u32 = 0x000d_03e0;
 pub const FADE_CURVE: u32 = 0x0017_ca10;
 /// `(eax: player slot, ebx: object; stack: 0, float); ret 8`, the player's script look. The
 /// callee only saves and restores `ebx` (`push` at `1875bd`, reloaded at `1875be`), but the
-/// live-in table lists it, so the step passes the `ebx` it holds through the fired block: the object.
+/// live-in table lists it. 1037be loads the selector into ebx and 10380a copies it to eax.
 pub const PLAYER_LOOK: u32 = 0x0018_7510;
 /// `(eax: holder; stack: 1); ret 4`, the holder's trigger notice.
 pub const TRIGGER_NOTICE: u32 = 0x000c_86e0;
@@ -117,6 +117,12 @@ pub async fn step<H: Callout>(h: &mut H, entry_esp: u32, object: u32, barrel_arg
     let off_ec = barrel.wrapping_mul(0xec);
     let def = h.definition(tag);
     let rec = h.read_u32(def.wrapping_add(0x2d4)).wrapping_add(off_ec);
+    // 102fe6..10302b spills these locals before any branch. The marker
+    // path later reuses the first slot. The first spill precedes two pushes.
+    h.write_u32(s.wrapping_add(0x4c), (object & 0xffff) * 12);
+    h.write_u32(s.wrapping_add(0x48), barrel);
+    h.write_u32(s.wrapping_add(0x40), off_ec);
+    h.write_u32(s.wrapping_add(0x50), rec);
     let block = body.wrapping_add(off34).wrapping_add(0x1a4);
     let holder = if h.read_u8(body.wrapping_add(0x12c)) & 1 != 0 { h.read_u32(body.wrapping_add(0x154)) } else { NONE };
     let mut rounds = i32::from(h.read_u16(rec.wrapping_add(0x2a)) as i16);
@@ -185,7 +191,7 @@ pub async fn step<H: Callout>(h: &mut H, entry_esp: u32, object: u32, barrel_arg
                 h.write_u16(slot.wrapping_add(8), 0);
             } else if h.read_u8(mag_def) & 2 != 0 {
                 let word = u32::from(h.read_u16(rec.wrapping_add(0x28)));
-                h.call("barrel step slot install 105a80", GuestCall::new(SLOT_INSTALL).eax(5).args([object, word])).await;
+                h.call("barrel step slot install 105a80", GuestCall::new(SLOT_INSTALL).eax(5).ecx(word).args([object, word])).await;
             }
         }
         fired = true;
@@ -373,7 +379,7 @@ pub async fn step<H: Callout>(h: &mut H, entry_esp: u32, object: u32, barrel_arg
                 let (from, to) = (h.f32_at(rec.wrapping_add(0xb0)), h.f32_at(rec.wrapping_add(0xb4)));
                 let v = (to - from) * x + from;
                 h.put_f32(s.wrapping_add(0x44), v);
-                h.call("barrel step player look 187510", GuestCall::new(PLAYER_LOOK).eax(selector as u32).ebx(object).args([0, v.to_bits()])).await;
+                h.call("barrel step player look 187510", GuestCall::new(PLAYER_LOOK).eax(selector as u32).ebx(selector as u32).args([0, v.to_bits()])).await;
             }
             h.call("barrel step trigger notice c86e0", GuestCall::new(TRIGGER_NOTICE).eax(holder).args([1])).await;
         }
@@ -523,14 +529,14 @@ mod tests {
     }
 
     #[test]
-    fn the_player_look_call_carries_the_selector_the_object_and_the_blend() {
+    fn the_player_look_call_carries_the_selector_in_both_registers_and_the_blend() {
         let mut s = fired_barrel();
         run(&mut s);
         let look: Vec<&GuestCall> = s.calls.iter().filter(|c| c.target == PLAYER_LOOK).collect();
         assert_eq!(look.len(), 1, "one look call");
         let c = look[0];
         // The fade curve answers 0.0, so the blend is the record's first float.
-        assert_eq!((c.eax, c.ebx), (Some(3), Some(OBJECT)));
+        assert_eq!((c.eax, c.ebx), (Some(3), Some(3)));
         assert_eq!(c.args.as_slice(), [0, 2.0f32.to_bits()].as_slice());
     }
 }

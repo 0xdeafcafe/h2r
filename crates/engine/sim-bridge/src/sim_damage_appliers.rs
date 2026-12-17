@@ -16,7 +16,7 @@
 //! | `dae60` section effect | the Rust kernel `section::effect`, entered below the block: information, object, `[0x467420]`, index, record | none |
 //! | `108fd0` child test | stack: child | `al` |
 //! | `b9dd0` place | `eax` object, `esi` the `0xc`-byte record at `ESP - 0xc` of `e6460`'s entry | none |
-//! | `1e0fe0` spawn | `eax` the record; stack: object, definition `+30c`, definition word `+310` | `eax` |
+//! | `1e0fe0` spawn | `eax` the record, `ebx` leaves; stack: object, definition `+30c`, definition word `+310` | `eax` |
 //! | `b8540` finish | stack: object | `eax` |
 //!
 //! The `0x34`-byte record `dae60` fills is retail's: at `ESP - 0x34` of the
@@ -387,7 +387,7 @@ impl UnitDestroyedHost for UnitCalls {
 
     async fn spawn(&mut self, leaves: u32, word: u32) -> u32 {
         let record = self.scratch.at(UNIT_RECORD);
-        let c = GuestCall::new(SPAWN).eax(record).args([self.object, leaves, word]);
+        let c = GuestCall::new(SPAWN).eax(record).ebx(leaves).args([self.object, leaves, word]);
         call(&self.cx, "damage spawn 1e0fe0", self.scratch.below(c)).await.eax
     }
 }
@@ -406,6 +406,9 @@ struct DepleteCalls {
     cx: Cx,
     object: Datum,
     scratch: Scratch,
+    // d6a38 preserves the last section, child or parent loop's registers.
+    ebx: std::cell::Cell<u32>,
+    esi: std::cell::Cell<u32>,
 }
 
 impl DepleteCalls {
@@ -451,6 +454,7 @@ impl DepleteHost for DepleteCalls {
     }
 
     fn flag_word(&self, object: Datum) -> u16 {
+        self.esi.set(body_of(&self.cx, object.raw())); // d6999 parent body
         self.u16_of(object, FLAGS)
     }
 
@@ -471,6 +475,7 @@ impl DepleteHost for DepleteCalls {
     }
 
     fn attach_word(&self, object: Datum) -> Datum {
+        self.ebx.set(body_of(&self.cx, object.raw())); // d686f
         Datum(self.u32_of(object, ATTACH_WORD))
     }
 
@@ -479,6 +484,7 @@ impl DepleteHost for DepleteCalls {
     }
 
     fn next_sibling(&self, object: Datum) -> Datum {
+        self.ebx.set(body_of(&self.cx, object.raw())); // d6922 child body
         Datum(self.u32_of(object, 0x0c))
     }
 
@@ -491,7 +497,11 @@ impl DepleteHost for DepleteCalls {
     }
 
     fn info(&mut self) -> u32 {
-        crate::sim_damage_leaves::info_of(&self.cx, self.object.raw())
+        let info = crate::sim_damage_leaves::info_of(&self.cx, self.object.raw());
+        if info != 0 {
+            self.ebx.set(0); // d68ae, before the first section only
+        }
+        info
     }
 
     fn count(&self, info: u32) -> i32 {
@@ -499,6 +509,8 @@ impl DepleteHost for DepleteCalls {
     }
 
     fn section_flags(&self, info: u32, index: u32) -> u8 {
+        self.ebx.set(index + 1); // d68e5, d68e6
+        self.esi.set((index + 1).wrapping_mul(SECTION_SIZE));
         let sections = word_of(&self.cx, info.wrapping_add(SECTIONS));
         let at = sections.wrapping_add(index.wrapping_mul(SECTION_SIZE)).wrapping_add(4);
         fault("read", at, self.cx.read(|m| m.u8(at)))
@@ -549,6 +561,7 @@ impl DepleteHost for DepleteCalls {
     }
 
     async fn child_effect(&mut self, child: Datum, owner: u32) {
+        self.esi.set(owner);
         let c = GuestCall::new(CHILD_EFFECT).esi(owner).edi(child.raw()).args([0, 0, 0]);
         self.go("damage child effect dbfb0", c).await;
     }
@@ -562,6 +575,7 @@ impl DepleteHost for DepleteCalls {
     }
 
     async fn iter_begin(&mut self, parent: Datum) {
+        self.ebx.set(self.scratch.at(ITERATOR));
         let c = GuestCall::new(ITER_BEGIN).eax(parent.raw()).ebx(self.scratch.at(ITERATOR));
         self.go("damage iterator d0620", c).await;
     }
@@ -576,7 +590,10 @@ impl DepleteHost for DepleteCalls {
     }
 
     async fn record_effect(&mut self, a: u32, b: u32) -> u32 {
-        let c = GuestCall::new(RECORD_EFFECT).args([self.object.raw(), a, b]);
+        // d6962 restored the caller's edi before testing the parent.
+        let c = GuestCall::new(RECORD_EFFECT)
+            .ebx(self.ebx.get()).esi(self.esi.get()).edi(self.cx.entry().edi)
+            .args([self.object.raw(), a, b]);
         self.go("damage record effect dbc80", c).await
     }
 
@@ -589,7 +606,10 @@ impl DepleteHost for DepleteCalls {
 /// 3)`; `ret 10h`.
 async fn deplete_entry(cx: Cx) -> EntryResult {
     let (object, owner, notify, record) = (cx.arg(0)?, cx.arg(1)?, cx.arg(2)?, cx.arg(3)?);
-    let mut host = DepleteCalls { cx: cx.clone(), object: Datum(object), scratch: Scratch::new(&cx, DEPLETE_FRAME) };
+    let mut host = DepleteCalls {
+        cx: cx.clone(), object: Datum(object), scratch: Scratch::new(&cx, DEPLETE_FRAME),
+        ebx: Default::default(), esi: object.into(),
+    };
     let eax = deplete::deplete(&mut host, Datum(object), owner, notify as u8, record as u8).await;
     Ok(Ret::new(eax, 16))
 }

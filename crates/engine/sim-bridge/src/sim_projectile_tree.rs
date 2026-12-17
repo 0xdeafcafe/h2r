@@ -216,7 +216,20 @@ impl target::TargetHost for Rt {
     }
 
     async fn noise(&mut self, channel: u32, x: f32) -> f32 {
-        f32::from_bits(self.go("target noise 17c900", GuestCall::new(NOISE).eax(channel).args([x.to_bits()])).await.xmm0 as u32)
+        // f8c9b..f8ceb: ECX points at the clock, ESI holds the first
+        // phase index. f8cf8 overwrites the object argument before the
+        // second draw, which takes both registers from the first return.
+        let (ecx, esi) = self.noise_regs.unwrap_or_else(|| {
+            let clock = self.read_u32(target::CLOCK);
+            let count = self.read_u32(clock.wrapping_add(8));
+            let object = self.read_u32(self.cx().entry().esp.wrapping_add(4));
+            let salt = (object as i32 >> 16) as u32;
+            (clock, count.wrapping_add(salt.wrapping_mul(3)) & 0xffff)
+        });
+        let c = GuestCall::new(NOISE).eax(channel).ecx(ecx).esi(esi).args([x.to_bits()]);
+        let r = self.go("target noise 17c900", c).await;
+        self.noise_regs = Some((r.ecx, r.esi));
+        f32::from_bits(r.xmm0 as u32)
     }
 }
 
@@ -299,7 +312,7 @@ pub async fn spawn_effect(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let (a, b) = (cx.arg(0)?, cx.arg(1)?);
     let mut rt = Rt::new(&cx, e.esp);
-    detonate::spawn_effect(&mut rt, e.esp, e.eax, e.ecx, e.edx, e.esi, a, b).await;
+    detonate::spawn_effect(&mut rt, e.esp, e.eax, e.ecx, e.edx, e.ebx, e.esi, a, b).await;
     Ok(Ret::new(e.eax, 8))
 }
 

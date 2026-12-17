@@ -77,9 +77,13 @@ pub async fn effects<H: Callout>(h: &mut H, c: &Hit) {
     // spawns nothing here.
     let quiet = h.mode() == 4 && h.read_u8(l(0x33)) == 0 && (h.read_u8(l(0x1b)) != 0 || h.read_u8(l(0x1a)) != 0);
     if !quiet {
+        // At fbc1c ebx is either the body from faa8d or the final
+        // sound-loop index from fbb26, depending on the branch at fb90f.
+        let mut notice_ebx = c.me;
         if h.f32_at(l(slot::DOT)) > h.f32_at(addr::DOT_LIMIT) {
             let mut spawned = spawns(h, c).await;
             spawned |= sounds(h, c).await;
+            notice_ebx = 3;
             let at_rest = h.read_u8(l(0x20)) != 0;
             if (at_rest || spawned) && h.mode() != 4 && h.read_u32(c.me + body::LINK_D4) != NONE {
                 let (a, b) = (h.read_u8(l(0x1b)) != 0, h.read_u8(l(0x1a)) != 0);
@@ -96,7 +100,7 @@ pub async fn effects<H: Callout>(h: &mut H, c: &Hit) {
         let flags = h.read_u32(c.me + body::FLAGS);
         if !bit(flags, 5) && (bit(flags, 4) || h.read_u32(l(slot::SELECTOR)) as u16 == 3) {
             let notice = h.read_u32(c.def + def::NOTICE_EFFECT);
-            emit(h, c, notice, |f| f | 4).await;
+            emit(h, c, notice, notice_ebx, |f| f | 4).await;
         }
     }
     end(h, c).await;
@@ -105,7 +109,7 @@ pub async fn effects<H: Callout>(h: &mut H, c: &Hit) {
 /// One descriptor spawned (`175fa0`): the effect, the body's marker and, for
 /// an object hit, the object and its node; `flags` makes the descriptor's
 /// flags from what they were.
-async fn emit<H: Callout>(h: &mut H, c: &Hit, effect: u32, flags: impl Fn(u32) -> u32) {
+async fn emit<H: Callout>(h: &mut H, c: &Hit, effect: u32, ebx: u32, flags: impl Fn(u32) -> u32) {
     let l = |x: u32| c.l(x);
     let marker_x = h.read_u32(c.me + body::MARKER_X);
     let marker_y = h.read_u32(c.me + body::MARKER_Y);
@@ -124,7 +128,7 @@ async fn emit<H: Callout>(h: &mut H, c: &Hit, effect: u32, flags: impl Fn(u32) -
         h.write_u32(l(0x68), who);
         h.write_u16(l(0x78), node);
     }
-    h.call("projectile spawn 175fa0", GuestCall::new(addr::SPAWN).args([l(slot::PACKET)])).await;
+    h.call("projectile spawn 175fa0", GuestCall::new(addr::SPAWN).ebx(ebx).args([l(slot::PACKET)])).await;
 }
 
 /// `fb902`..`fba20`: each effect of the array at `+f4`, then the
@@ -135,14 +139,14 @@ async fn spawns<H: Callout>(h: &mut H, c: &Hit) -> bool {
     for i in 0..3 {
         let id = h.read_u32(l(slot::EFFECTS_B + 4 * i));
         if id != NONE {
-            emit(h, c, id, |f| f & !4).await;
+            emit(h, c, id, 1, |f| f & !4).await;
             spawned = true;
         }
     }
     let surface_effect = h.read_u32(c.def + def::SURFACE_EFFECT);
     let surface = h.read_u16(l(slot::SURFACE));
     if surface_effect != NONE && surface != h.read_u16(addr::NO_SURFACE) {
-        emit(h, c, surface_effect, |f| f | 4).await;
+        emit(h, c, surface_effect, 1, |f| f | 4).await;
         spawned = true;
     }
     spawned

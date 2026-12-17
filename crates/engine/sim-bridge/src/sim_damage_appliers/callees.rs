@@ -26,7 +26,7 @@
 //! | `119280` special report | `eax` victim; stack: frame flags | none |
 //! | `d05c0` child step | `esi` iterator | `eax` |
 //! | `1df560` team test | `ecx`, `esi` (high halves as retail left them) | `al` |
-//! | `d7b80` instance | stack: record, victim, -1, -1, -1, 0 | none |
+//! | `d7b80` instance | `eax` section key or definition, `ecx` copy, `esi` row count, stack: record, victim, -1, -1, -1, 0 | none |
 //! | `d9640` apply report | `edi` report; stack: victim | none |
 //! | `b8540` delete | stack: victim | none |
 //!
@@ -92,6 +92,7 @@ pub(super) const AMOUNT: u32 = 4;
 pub(crate) struct Rt {
     cx: Cx,
     low: u32,
+    pub(crate) noise_regs: Option<(u32, u32)>,
 }
 
 fn low_f32(r: &Regs) -> f32 {
@@ -101,7 +102,7 @@ fn low_f32(r: &Regs) -> f32 {
 impl Rt {
     /// A host whose guest calls go below `low`.
     pub(crate) fn new(cx: &Cx, low: u32) -> Self {
-        Rt { cx: cx.clone(), low }
+        Rt { cx: cx.clone(), low, noise_regs: None }
     }
 
     /// The entry's context, for the typed leaves run as functions.
@@ -248,7 +249,32 @@ impl NoticeHost for Rt {
     }
 
     async fn apply(&mut self, record: u32, object: Datum) {
-        let c = GuestCall::new(INSTANCE).args([record, object.raw(), u32::MAX, u32::MAX, u32::MAX, 0]);
+        // db392..db40d: the iterator owns the parent. ESI retains its
+        // row count, ECX addresses the scaled copy. The outside branch
+        // replaces the matched section key in EAX with the damage definition.
+        let parent = Datum(self.read_u32(record.wrapping_sub(notice::local::COPY - notice::local::ITERATOR)));
+        let info = self.info(parent);
+        let count = self.read_u32(info.wrapping_add(0xd8));
+        let child = self.body(object);
+        let section = self.read_u16(child.wrapping_add(0x1fc)) as i16 as u32;
+        let def = self.definition(self.read_u32(self.body(parent)));
+        let table = self.read_u32(def.wrapping_add(0x1cc));
+        let key = self.read_u32(table.wrapping_add(section.wrapping_mul(0xb0)).wrapping_add(4));
+        let rows = self.read_u32(info.wrapping_add(0xdc));
+        let row = (0..count)
+            .map(|i| rows.wrapping_add(i.wrapping_mul(0x14)))
+            .find(|&r| self.read_u32(r) == key)
+            .expect("notice just matched this section");
+        let reach = self.f32_at(row.wrapping_add(8));
+        let delta = |i| self.f32_at(child.wrapping_add(i)) - self.f32_at(record.wrapping_add(i));
+        let (x, y, z) = (delta(0x30), delta(0x34), delta(0x38));
+        let eax = if reach * reach > z * z + y * y + x * x {
+            key
+        } else {
+            self.definition(self.read_u32(record))
+        };
+        let c = GuestCall::new(INSTANCE).eax(eax).ecx(record).esi(count)
+            .args([record, object.raw(), u32::MAX, u32::MAX, u32::MAX, 0]);
         self.go("damage notice instance d7b80", c).await;
     }
 }

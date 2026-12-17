@@ -12,15 +12,15 @@
 //! | `cbd50` owner | `eax` source, `cx` the source's owner word (`ecx`'s high half the body's address) | `eax` |
 //! | `101c80` notify | `eax` owner; stack: object | none |
 //! | `30bf0` normalise | `eax` `&v` | `v` |
-//! | `de620` | stack: object, `&v` | none |
+//! | `de620` | `ebx` kind mask; stack: object, `&v` | none |
 //! | `b7880` | stack: object, word, point, `&v`, 0 | none |
 //! | `10cf80` | `eax` `&v`; stack: object, the flag dword | none |
 //! | `fa820` | `ebx` object, `esi` `&v` | none |
 //! | `119020` | `esi` `&v`; stack: object | none |
-//! | `162030` | none | `eax` |
-//! | `1e9fa0` | stack: list, object, `+c`, word `+14`, byte `+0` | none |
+//! | `162030` | second call: `ecx` word `+14` | `eax`, `ecx` |
+//! | `1e9fa0` | `eax`, `ecx` from `162030`, preserved `esi`; stack: list, object, `+c`, word `+14`, byte `+0` | none |
 //! | `16bae0` | `eax` handle, `esi` the table | `eax` |
-//! | `1e8fa0` | `eax` handle, `dl` byte `+0`, `ecx` object, `esi` the table | none |
+//! | `1e8fa0` | `eax` and `ebx` handle, `dl` byte `+0`, `ecx` object, `esi` the table | none |
 //! | `ca0b0` | `esi` object; stack: object, report | none |
 //! | `d6bc0` | stack: object | none |
 //! | `a80f0` | `esi` report; stack: object | `eax` |
@@ -85,6 +85,8 @@ struct ReportCalls {
     scratch: Scratch,
     body_def: u32,
     effect_def: u32,
+    event_esi: Option<u32>,
+    list_ecx: Option<u32>,
 }
 
 impl ReportCalls {
@@ -169,6 +171,11 @@ impl ReportHost for ReportCalls {
     }
 
     fn set_body_u32(&mut self, at: u32, v: u32) {
+        // All unit kinds reaching d9877 write SOURCE_A at d988f.
+        // ESI retains the sign-extended kind even when the impulse stops.
+        if at == body::SOURCE_A {
+            self.event_esi = None;
+        }
         self.put(self.body.wrapping_add(at), &v.to_le_bytes());
     }
 
@@ -217,7 +224,9 @@ impl ReportHost for ReportCalls {
     }
 
     async fn lookup(&mut self, source: Datum) -> u32 {
-        self.go("damage report lookup badc0", GuestCall::new(LOOKUP).eax(source.raw()).args([3])).await
+        let peer = self.go("damage report lookup badc0", GuestCall::new(LOOKUP).eax(source.raw()).args([3])).await;
+        self.event_esi = Some(peer); // d970d, including a failed lookup
+        peer
     }
 
     async fn owner_of(&mut self, source: Datum) -> u32 {
@@ -241,7 +250,8 @@ impl ReportHost for ReportCalls {
     async fn impulse_0(&mut self, object: Datum, v: [f32; 3]) {
         let at = self.scratch.at(SECOND);
         self.put_vec(at, v);
-        self.go("damage report impulse de620", GuestCall::new(IMPULSE_0).args([object.raw(), at])).await;
+        // d9885 sets EBX to 1 << kind. Only kind zero reaches d9a67.
+        self.go("damage report impulse de620", GuestCall::new(IMPULSE_0).ebx(1).args([object.raw(), at])).await;
     }
 
     async fn impulse_1(&mut self, object: Datum, arg: i32, v: [f32; 3]) {
@@ -273,11 +283,30 @@ impl ReportHost for ReportCalls {
     }
 
     async fn event_list(&mut self) -> u32 {
-        self.go("damage report event list 162030", GuestCall::new(EVENT_LIST)).await
+        let mut c = GuestCall::new(EVENT_LIST).edi(self.record);
+        if self.list_ecx.is_some() {
+            // d9ab8 sets ECX before the second call. 162030 overwrites
+            // it with the globals pointer, which survives until d9aca.
+            c = c.ecx(u32::from(self.u16_at(self.record.wrapping_add(0x14))));
+        }
+        let regs = call(&self.cx, "damage report event list 162030", self.scratch.below(c)).await;
+        self.list_ecx = Some(regs.ecx);
+        regs.eax
     }
 
     async fn event(&mut self, list: u32, object: Datum, r: &Report) {
-        let c = GuestCall::new(EVENT).args([list, object.raw(), r.param, u32::from(r.word14), u32::from(r.byte0)]);
+        let esi = match self.event_esi {
+            None => self.body_u8(body::KIND) as i8 as u32,
+            // d9846 loads direction.y before either impulse rejection at d9868.
+            Some(_) if self.flags() & report::flag::IMPULSE != 0
+                && self.body_scale() > ReportTuning::RETAIL.threshold => r.direction[1].to_bits(),
+            Some(saved) => saved,
+        };
+        let c = GuestCall::new(EVENT)
+            .eax(list)
+            .ecx(self.list_ecx.expect("event follows the list lookup"))
+            .esi(esi)
+            .args([list, object.raw(), r.param, u32::from(r.word14), u32::from(r.byte0)]);
         self.go("damage report event 1e9fa0", c).await;
     }
 
@@ -289,7 +318,7 @@ impl ReportHost for ReportCalls {
     async fn table_apply(&mut self, handle: u32, byte0: u8, object: Datum) {
         let table = word_of(&self.cx, TABLE);
         // 1e8fa0 reads only `dl` (`mov bl,dl`, then it reuses `edx`).
-        let c = GuestCall::new(TABLE_APPLY).eax(handle).edx(u32::from(byte0)).ecx(object.raw()).esi(table);
+        let c = GuestCall::new(TABLE_APPLY).eax(handle).ebx(handle).edx(u32::from(byte0)).ecx(object.raw()).esi(table);
         self.go("damage report table 1e8fa0", c).await;
     }
 
@@ -315,7 +344,10 @@ pub(super) async fn entry(cx: Cx) -> EntryResult {
     let esp = cx.entry().esp;
     let body = body_of(&cx, object);
     let scratch = Scratch { base: esp.wrapping_sub(REPORT_FRAME), bytes: REPORT_FRAME };
-    let mut host = ReportCalls { cx: cx.clone(), record, body, scratch, body_def: 0, effect_def: 0 };
+    let mut host = ReportCalls {
+        cx: cx.clone(), record, body, scratch, body_def: 0, effect_def: 0,
+        event_esi: Some(cx.entry().esi), list_ecx: None,
+    };
     host.body_def = host.definition(word_of(&cx, body));
     host.effect_def = host.definition(word_of(&cx, record.wrapping_add(8)));
     let eax = report::report(&mut host, &ReportTuning::RETAIL, Datum(object)).await;

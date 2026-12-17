@@ -518,8 +518,12 @@ impl StepHost for StepCalls {
         self.put(pos, to);
         self.put_record(record);
         let object = self.object;
+        // f90a0 and f982e..48 keep the velocity address and object
+        // across the segment query. fc030 saves both registers.
+        let velocity = self.body_addr(object).wrapping_add(0x88);
+        let query = GuestCall::new(COLLIDE).ecx(object).ebx(object).esi(velocity).edi(pos).args([rec]);
         let r = self
-            .call_body("collision fc030", b, GuestCall::new(COLLIDE).ecx(object).edi(pos).args([rec]))
+            .call_body("collision fc030", b, query)
             .await;
         self.get_record(record);
         r.eax as u8 != 0
@@ -637,7 +641,10 @@ impl StepHost for StepCalls {
         self.call_body(
             "detonate fc330",
             b,
-            GuestCall::new(DETONATE).args([object, u32::from(flag), time_left.to_bits()]),
+            // f9f18..2e leaves edi clear and ebx on the velocity scratch.
+            // fa0d0 reloads the projectile handle into esi.
+            GuestCall::new(DETONATE).ebx(self.at(VEC_A)).esi(object).edi(0)
+                .args([object, u32::from(flag), time_left.to_bits()]),
         )
         .await;
     }
@@ -649,7 +656,8 @@ impl StepHost for StepCalls {
 
     async fn attachment_refresh(&mut self, b: &mut ObjectRecord) {
         let object = self.object;
-        self.call_body("attachment refresh bef30", b, GuestCall::new(ATTACHMENT_REFRESH).args([object, 1, 0, 0, 0])).await;
+        let refresh = GuestCall::new(ATTACHMENT_REFRESH).ebx(self.at(VEC_A)).args([object, 1, 0, 0, 0]);
+        self.call_body("attachment refresh bef30", b, refresh).await;
     }
 
     async fn refresh_done(&mut self, b: &mut ObjectRecord) {
