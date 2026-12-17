@@ -19,11 +19,11 @@ use std::collections::HashMap;
 use dear_imgui_rs::{ChildFlags, StyleColor, StyleVar, Ui, WindowFlags};
 
 use super::anchored::{Anchor, Host, place};
-use super::visual::{ToolItem, icon_tool};
+use super::visual::{ToolItem, rail_tool};
 use crate::theme;
 
-/// A folded column's width.
-pub const RAIL: f32 = 28.0;
+/// A folded column's width: a rail's.
+pub const RAIL: f32 = theme::RAIL_W;
 /// A column's inset: its cards stand this far in from its edges.
 pub const EDGE: f32 = 12.0;
 /// How far a corner bar stands in from its host's corner.
@@ -114,9 +114,9 @@ fn more_below([x, y]: [f32; 2], [w, h]: [f32; 2], more: bool) {
     }
 }
 
-/// A folded column: a [`RAIL`] wide strip `h` tall at the cursor, the
-/// sidebar surface, its icons one under another and the hairline on its
-/// inner edge. The index of the icon clicked.
+/// A folded column: a rail (`theme::RAIL_W` wide) `h` tall at the cursor
+/// on the rail surface, a tab one under another from the rail's inset and
+/// the hairline on its inner edge. The index of the tab clicked.
 pub fn rail(ui: &Ui, id: &str, h: f32, side: Side, items: &[ToolItem]) -> Option<usize> {
     let at = ui.cursor_screen_pos();
     if side == Side::Right {
@@ -124,20 +124,20 @@ pub fn rail(ui: &Ui, id: &str, h: f32, side: Side, items: &[ToolItem]) -> Option
     }
     let mut picked = None;
     {
-        let _bg = ui.push_style_color(StyleColor::ChildBg, theme::SIDEBAR);
-        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 6.0]));
-        crate::theme::scroll_region(ui, id, [RAIL - 1.0, h], WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE, ChildFlags::ALWAYS_USE_WINDOW_PADDING, "the rail", || {
+        let _bg = ui.push_style_color(StyleColor::ChildBg, theme::RAIL_BG);
+        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+        crate::theme::scroll_region(ui, id, [theme::RAIL_W - 1.0, h], WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE, ChildFlags::ALWAYS_USE_WINDOW_PADDING, "the rail", || {
                 let _face = theme::panel_face(ui, false);
-                let left = ((RAIL - 1.0 - theme::control_h()) * 0.5).round();
+                let left = ((theme::RAIL_W - 1.0 - theme::RAIL_ICON) * 0.5).round();
                 for (i, item) in items.iter().enumerate() {
-                    ui.set_cursor_pos([left, ui.cursor_pos()[1]]);
-                    if icon_tool(ui, item) {
+                    ui.set_cursor_pos([left, theme::RAIL_INSET + i as f32 * theme::RAIL_STEP]);
+                    if rail_tool(ui, item) {
                         picked = Some(i);
                     }
                 }
             });
     }
-    inner_edge(at, [RAIL, h], side);
+    inner_edge(at, [theme::RAIL_W, h], side);
     picked
 }
 

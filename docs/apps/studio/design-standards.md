@@ -277,7 +277,7 @@ and right edges.
 | Part | Rule |
 |---|---|
 | Column | `dock::column` puts its content 12 pt in. Align the 56 pt head with its neighbours. When the body scrolls, reserve a 28 pt gutter below it and show a down chevron while more remains below |
-| Rail | `dock::rail` folds the column to 28 pt. Stack the tools and mark the active one |
+| Rail | One rail everywhere (`theme::RAIL_W`, `RAIL_ICON`, `RAIL_STEP`, `RAIL_INSET`, `RAIL_BG`): 40 pt wide on the chrome surface, 32 pt tabs at a 34 pt pitch from 4 pt down, a 16 pt glyph dim at rest and in its colour on hover, a 2 pt accent bar at the left edge of the one shown, a hairline down the edge that faces the page. `dock::rail` folds a column to it (Pose), `docking::dock_rail` holds the World's tools, the tag library's strip (`LibraryState::STRIP`) and the tag page's folded aside (`tags::layout::RAIL`) are it too |
 | Corner bar | `dock::corner` places controls on the lighter front face 8 pt from the stage corner. Grow away from the corner and keep clicks inside its rectangle off the picture |
 
 ## Scrub bar
@@ -474,7 +474,7 @@ and live. Keep pane edges and title bands neutral.
 
 | Surface | Token | sRGB | Regions |
 |---|---|---|---|
-| Chrome | `CHROME` | `#10141A` | Menu bar, global bar, document strip and footer |
+| Chrome | `CHROME` | `#10141A` | Menu bar, global bar, document strip, footer and the rails (`RAIL_BG`) |
 | Page | `CANVAS` | `#1D232D` | Document body and page behind the panes |
 | Pane | `PANE` | `#28313E` | Sidebar, outline, inspector, drawer and floating panels |
 | Control | `RAISED` | `#303A49` | Buttons and raised controls |

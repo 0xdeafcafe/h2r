@@ -39,7 +39,7 @@ Use `controls::action_off` for a disabled command with a reason.
 | `controls::option_row` | Size a menu or combo option from its text. Keep the full ID and the list row pitch at either density | Rules, Play, models, voices and VR |
 | `controls::list_heading_space` | Reserve one row in a scrolling list for a heading with custom paint | Cmd+K sections |
 | `controls::card`, `card_filling` and `card_filling_above` | Hold one group of controls that belong together on a panel ([Cards](design-standards.md#cards)) | Pose |
-| `controls::dock::column`, `rail` and `corner` | Dock a column on the sidebar surface with its inner hairline, fold it to a 28 pt rail of icons, pin a bar in a corner of a stage ([Docked columns and stage corners](design-standards.md#docked-columns-and-stage-corners)) | Pose |
+| `controls::dock::column`, `rail` and `corner` | Dock a column on the sidebar surface with its inner hairline, fold it to a 40 pt rail (the one rail, `theme::RAIL_W`), pin a bar in a corner of a stage ([Docked columns and stage corners](design-standards.md#docked-columns-and-stage-corners)) | Pose |
 | `controls::scrub_bar` and `transport` | Scrub through frames or a sound in a 28 pt well; Play, Loop, the readout and the speed before it ([Scrub bar](#scrub-bar)) | Animation, Pose |
 | `controls::thumb_row` | A two-line row with a 36 pt picture, a meta line, chips and a trailing command ([Thumb row](#thumb-row)) | the components page |
 | `theme::group_header` and `controls::section_tabs` | Separate a group of controls or switch inspector pages | Pose channels, Environment |

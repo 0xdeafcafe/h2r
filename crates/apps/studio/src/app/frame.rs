@@ -577,8 +577,9 @@ impl LibraryState {
     pub const WIDTH: f32 = 280.0;
     pub const MIN: f32 = 220.0;
     pub const MAX: f32 = 420.0;
-    /// The folded strip's width.
-    pub const STRIP: f32 = 28.0;
+    /// The folded strip's width: a rail's, with room for the Tags icon as
+    /// a rail tab.
+    pub const STRIP: f32 = 40.0;
     /// The window width under which it starts folded and opens over the page.
     pub const NARROW: f32 = 1200.0;
 

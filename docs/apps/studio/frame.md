@@ -406,7 +406,7 @@ presets.
 
 | Region | Holds | Chosen by |
 |---|---|---|
-| Library | the tag library sidebar | `frame.library`; folded it is a 28 pt strip ([The tag library sidebar](#the-tag-library-sidebar)) |
+| Library | the tag library sidebar | `frame.library`; folded it is a 40 pt rail ([The tag library sidebar](#the-tag-library-sidebar)) |
 | Main | World | the page strip ([Pages and focus](#pages-and-focus)); it never hides |
 | Side | the Inspector (the Bench), or one of the World's tools: Outliner, Environment, Geometry, Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
 | Drawer | one of Console, Problems, Jobs, Game sync and Review, under both | the drawer row (`frame.drawer`); no drawer while none is chosen |
@@ -789,14 +789,14 @@ changes the page in front.
 | [ search ]  [type] [origin]          |     |g| edge, a scrim past it   |
 | tree ...                             |     |s|                         |
 +-----------+--------------------------+     +-+------------------------+
-  docked (window 1200 pt and over)            folded strip, 28 pt
+  docked (window 1200 pt and over)            folded strip, 40 pt
 ```
 
 | Rule | Behaviour |
 |---|---|
 | Width | 280 pt; a drag on the divider sets 220 to 420, a double-click gives 280 back (`library.width`, kept in the session) |
 | Scope | **This scenario** lists the open level's tags (`map_tags_tool`) and is off with no level open. **Everything** lists the library's tree (`ui/library.rs`). Both offer **Path** and **Type** |
-| Fold | Use « in the sidebar head to fold it to a 28 pt strip. Click the Tags icon on the strip to open it |
+| Fold | Use « in the sidebar head to fold it to its strip, a rail 40 pt wide like every rail ([Docked columns and stage corners](design-standards.md#docked-columns-and-stage-corners)). Click the Tags icon on the strip to open it |
 | Narrow window | under 1200 pt the sidebar starts folded; a click on the strip opens it over the page, with a hairline and a scrim at its right edge. A click on the page, Escape or a tag opened folds it |
 | Pages | the sidebar stands beside World, Scripts, Cinematics, a tag's tab, a document's editor and the tag tools (Textures, Strings, Fonts, Make, the Image editor, the Model editor and Clouds; `LinkPage::library_beside`). Every other page (Home, Games, Devices, Imports, the Engine pages, Pose, Extract, VR, the films, the packages, History, Shortcuts, New picture, Lightmaps) takes the whole width. Cmd+L or **Assets > Tag library** there opens the sidebar over the page's left edge, and a click on the page, Escape or a tag opened closes it. Home itself offers **Set up tag library** under Needs attention when there is no tag tree |
 | Tag with no tab | a tag opened from the library with no level and no tab shows as the `tag` page, in the strip only while in front |

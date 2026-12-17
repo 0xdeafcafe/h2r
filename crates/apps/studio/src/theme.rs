@@ -2722,23 +2722,45 @@ pub fn more_button(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
     clicked
 }
 
-/// One icon of a vertical rail (the Map home's tools): a `size` square
-/// under `label` (`<glyph>###<id>`: the glyph drawn is all it shows),
-/// the glyph in its own colour, and a 2 pt accent bar at the left edge
-/// while it is the one shown.
-pub(crate) fn rail_tab(ui: &Ui, label: &str, (glyph, colour): (&'static str, [f32; 4]), size: f32, selected: bool) -> bool {
+/// A rail: a column of icon tabs down an edge of the window, whichever
+/// side (the World's tools, the tag library's strip, the Pose page's
+/// tools). Its width.
+pub const RAIL_W: f32 = 40.0;
+/// One rail tab's square: its hit box. The glyph is [`ICON_BUTTON_SIZE`].
+pub const RAIL_ICON: f32 = 32.0;
+/// From one rail tab's top to the next's.
+pub const RAIL_STEP: f32 = RAIL_ICON + 2.0;
+/// A rail's tabs start this far below its top.
+pub const RAIL_INSET: f32 = 4.0;
+/// A rail's surface: the frame's chrome.
+pub const RAIL_BG: [f32; 4] = CHROME;
+
+/// A rail tab's box, [`RAIL_ICON`] square under `label`: nothing at rest,
+/// the hover and press fills, the selection fill and a 2 pt accent bar at
+/// the left edge while it is the one shown. Whether it was clicked, its
+/// hover and press, and the box's corner.
+pub(crate) fn rail_face(ui: &Ui, label: &str, selected: bool) -> (bool, bool, bool, [f32; 2]) {
+    let size = RAIL_ICON;
     let (clicked, hovered, held) = press_box(ui, label, [size, size]);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
     paint_face(&dl, [x, y], [x + size, y + size], Face::Bare, Press { selected, hovered, held });
+    if selected {
+        dl.add_rect([x, y + 4.0], [x + 2.0, y + size - 4.0], ink(ACCENT)).filled(true).build();
+    }
+    (clicked, hovered, held, [x, y])
+}
+
+/// One tab of a rail with a glyph of its own (`<glyph>###<id>` under
+/// `label`: the glyph drawn is all it shows): the glyph dim at rest and in
+/// its colour on hover and while it is the one shown.
+pub(crate) fn rail_tab(ui: &Ui, label: &str, (glyph, colour): (&'static str, [f32; 4]), selected: bool) -> bool {
+    let (clicked, hovered, held, [x, y]) = rail_face(ui, label, selected);
     {
         let _icon = icon_size(ui, ICON_BUTTON_SIZE);
         let w = ui.calc_text_size(glyph)[0];
         let ink_colour = if selected { colour } else { eased_ink(DIM, colour, hovered, held) };
-        dl.add_text([x + ((size - w) * 0.5).round(), text_top(ui, y, size)], ink(ink_colour), glyph);
-    }
-    if selected {
-        dl.add_rect([x, y + 4.0], [x + 2.0, y + size - 4.0], ink(ACCENT)).filled(true).build();
+        paint().add_text([x + ((RAIL_ICON - w) * 0.5).round(), text_top(ui, y, RAIL_ICON)], ink(ink_colour), glyph);
     }
     nav_ring(ui);
     clicked
@@ -5816,6 +5838,19 @@ mod tests {
         assert_eq!(current_density(), Density::Comfortable);
         assert_eq!((BAR, STRIP_H, DRAWER_ROW), (32.0, 34.0, 36.0));
         assert_eq!(STRIP_INSET_Y, 4.0);
+    }
+
+    /// One rail: the World's tools, the tag library's strip, the Pose
+    /// page's tools and the tag page's folded aside share a width, a tab,
+    /// a pitch, an inset and a surface.
+    #[test]
+    fn every_rail_is_one_rail() {
+        assert_eq!((RAIL_W, RAIL_ICON, RAIL_STEP, RAIL_INSET), (40.0, 32.0, 34.0, 4.0));
+        assert_eq!(RAIL_BG, CHROME);
+        assert_eq!(crate::app::frame::LibraryState::STRIP, RAIL_W, "the tag library's strip is a rail wide");
+        assert_eq!(crate::ui::controls::dock::RAIL, RAIL_W, "a folded column is a rail wide");
+        assert_eq!(crate::ui::frame::docking::RAIL_W, RAIL_W, "the World's tool rail");
+        assert_eq!(crate::ui::tags::grid::RAIL_W, RAIL_W, "the tag page's folded aside");
     }
 
     /// Tag data keeps a line at rest and brightens it on hover or selection.

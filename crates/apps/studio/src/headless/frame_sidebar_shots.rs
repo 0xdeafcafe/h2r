@@ -503,7 +503,7 @@ fn the_tag_library_stands_beside_the_document_and_opens_over_an_app_page() {
             assert!(body_width(&h).is_none());
         }
 
-        // Folded on World: a strip of 28 points; narrow, a click on it opens it over the page.
+        // Folded on World: a rail 40 points wide; narrow, a click on it opens it over the page.
         app.open_page("world").unwrap();
         app.frame.library.fold();
         snap(&mut h, &mut app, &mut found, "folded");

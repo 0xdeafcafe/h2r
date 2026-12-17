@@ -285,13 +285,13 @@ pub fn tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
     navigation(ui, text, id, selected, Kind::Tab)
 }
 
-/// A tool of the Map home, one icon of its rail: the accent bar marks
+/// A tool of the Map home, one tab of its rail: the accent bar marks
 /// the tool shown, and the tooltip names it. Its label is the glyph it
 /// draws, so the probe's text checks measure the icon, not the name.
-pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, size: f32, selected: bool, tip: &str) -> bool {
+pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected: bool, tip: &str) -> bool {
     let glyph = theme::type_glyph::level_tab(tab);
     let label = format!("{}###level-tab-{}", glyph.0, tab.label());
-    let clicked = theme::rail_tab(ui, &label, glyph, size, selected);
+    let clicked = theme::rail_tab(ui, &label, glyph, selected);
     record(Kind::Tab, &label);
     ui.set_item_tooltip(tip);
     clicked

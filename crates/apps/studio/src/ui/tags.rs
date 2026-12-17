@@ -348,24 +348,29 @@ fn aside_head(ui: &Ui, app: &mut App, at: [f32; 2], w: f32, sound: bool) -> f32 
     grid::HEAD_H + grid::ASIDE_ROW_GAP
 }
 
-/// The folded side panel: a [`layout::RAIL`] at screen `at`, `h` tall,
-/// a hairline down its left edge, the unfold at its top
-/// (`##tag-aside-unfold`) and one icon for each part under it; any of
-/// them opens the panel again. The parts are the aside's
-/// (`aside::draw`): the preview (a sound's player), Links and History.
+/// The folded side panel: a rail ([`layout::RAIL`]) at screen `at`, `h`
+/// tall, on the rail's surface with a hairline down its left edge, the
+/// unfold centred in its first tab's place (`##tag-aside-unfold`) and one
+/// tab for each part under it; any of them opens the panel again. The
+/// parts are the aside's (`aside::draw`): the preview (a sound's player),
+/// Links and History.
 fn aside_rail(ui: &Ui, app: &mut App, [x, y]: [f32; 2], w: f32, h: f32, sound: bool) {
-    ui.get_window_draw_list().add_line([x + 0.5, y], [x + 0.5, y + h], theme::RULE).build();
-    let size = theme::control_h().min(w);
-    let left = x + ((w - size) * 0.5).round();
-    ui.set_cursor_screen_pos([left, y]);
+    let dl = ui.get_window_draw_list();
+    dl.add_rect([x, y], [x + w, y + h], theme::RAIL_BG).filled(true).build();
+    dl.add_line([x + 0.5, y], [x + 0.5, y + h], theme::RULE).build();
+    let left = x + ((w - theme::RAIL_ICON) * 0.5).round();
+    // The chevron is a control: centred where a tab's glyph sits.
+    let fold = (theme::RAIL_ICON - theme::control_h()) * 0.5;
+    ui.set_cursor_screen_pos([(left + fold).round(), y + theme::RAIL_INSET + fold]);
     let mut open = theme::chevron_button(ui, "tag-aside-unfold", UNFOLD_TIP, theme::Chevron::Left);
     let preview = if sound { (icon::SOUND, "rail-preview", "Sound: its player") } else { (icon::EYE, "rail-preview", "Preview") };
     for (i, (glyph, id, tip)) in [preview, (icon::TREE, "rail-links", "Links"), (icon::SCROLL, "rail-history", "History")]
         .into_iter()
         .enumerate()
     {
-        ui.set_cursor_screen_pos([left, y + (size + grid::ASIDE_ROW_GAP) * (i + 1) as f32 + grid::ASIDE_SECTION_GAP]);
-        open |= theme::icon_button_sized(ui, glyph, &format!("tag-{id}"), tip, false, size);
+        ui.set_cursor_screen_pos([left, y + theme::RAIL_INSET + theme::RAIL_STEP * (i + 1) as f32]);
+        open |= theme::rail_tab(ui, &format!("{glyph}###tag-{id}"), (glyph, theme::TEXT), false);
+        ui.set_item_tooltip(tip);
     }
     if open {
         app.frame.aside_folded = false;

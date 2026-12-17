@@ -187,12 +187,12 @@ Tag data stays against the left edge of its space. Its sections take the
 room up to 800 pt (`grid::fit_form`). The open aside gets any surplus
 after the second pane.
 
-The folded aside leaves a rail 28 pt wide at the right edge
-(`layout::RAIL`, `tags::aside_rail`). The fold `⟩` is on
-the aside's head, on the body's top edge; the rail's `⟨` and its icons
-(the preview or a sound's player, Links, History) open it again, as
-Alt+Cmd+0 and `tag.view {aside_folded}` do. The fold is the user's for
-every tag, kept in the layout's file (`frame::aside_ini`).
+The folded aside leaves a rail at the right edge, 40 pt wide like every
+rail of the app (`layout::RAIL`, `theme::RAIL_W`; `tags::aside_rail`).
+The fold `⟩` is on the aside's head, on the body's top edge; the rail's
+`⟨` and its tabs (the preview or a sound's player, Links, History) open
+it again, as Alt+Cmd+0 and `tag.view {aside_folded}` do. The fold is
+the user's for every tag, kept in the layout's file (`frame::aside_ini`).
 
 | Part | What it holds |
 |---|---|
