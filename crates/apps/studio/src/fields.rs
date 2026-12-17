@@ -620,6 +620,9 @@ impl PanelState {
             crate::ui::interact::moved_field(tag, &old, None);
             return;
         };
+        if self.cursor.field(s.address) && s.address != at + f.offset {
+            self.cursor.choose(Place::Field(at + f.offset));
+        }
         let moved = self.bytes.as_ref().is_some_and(|b| b.tag == tag && b.at == s.at);
         s.prefix = path.rfind('.').map_or_else(String::new, |dot| path[..=dot].to_owned());
         s.origin = doc.element_origin(tag, at).ok();
@@ -1201,6 +1204,13 @@ impl<'a> Cx<'a, '_> {
             self.hover(at, layout, r);
         }
         self.tail(r);
+        if matches!(r.field.kind, Kind::Data) && self.st.settings.compare != Compare::Off {
+            let disc = self.st.settings.compare == Compare::Disc;
+            let value = row::baseline(self.doc, self.tag, at, r.field, disc).unwrap_or_else(|| "–".to_owned());
+            ui.set_cursor_pos_x(lead.value_x);
+            let _caption = theme::push_caption(ui);
+            ui.text_colored(theme::FAINT, format!("was {value}"));
+        }
         node
     }
 }
@@ -1262,6 +1272,9 @@ fn tree_row<'a>(ui: &'a Ui, lead: &NodeLead, id: &str, label: &str, ink: Option<
 
 impl Cx<'_, '_> {
     fn write(&mut self, address: u32, bytes: Vec<u8>, label: &str) {
+        if self.form {
+            self.st.cursor.step(self.doc, self.tag, address, &bytes);
+        }
         self.actions.push(write_action(self.tag, address, bytes, label));
     }
 
@@ -1283,7 +1296,11 @@ impl Cx<'_, '_> {
             &self.st.context(&self.prefix),
         );
         let (mut named, mut unnamed) = row::split(&shown);
-        if self.form && self.scope.is_empty() {
+        if let Some(only) = only {
+            named.retain(|r| only.contains(&r.field.name.as_str()));
+            unnamed.clear();
+        }
+        if self.form && (self.scope.is_empty() || named.iter().any(|r| !r.field.section.is_empty())) {
             // Keep definition order within the two runs of each section.
             named.sort_by_key(|r| matches!(r.field.kind, Kind::Block(_)));
             let own = named.iter().any(|r| r.field.section.is_empty());
@@ -1295,10 +1312,6 @@ impl Cx<'_, '_> {
                 }
             }
             return;
-        }
-        if let Some(only) = only {
-            named.retain(|r| only.contains(&r.field.name.as_str()));
-            unnamed.clear();
         }
         self.section_rows(at, layout, &named, &unnamed, false);
     }
@@ -1319,7 +1332,7 @@ impl Cx<'_, '_> {
         });
         let changed = named.iter().chain(foot).filter(|r| r.edited || r.saved_edited).count();
         let mut open = target || self.st.sections.get(&key).copied().unwrap_or(!own || name.is_empty() || changed > 0);
-        let place = Place::Section(name.to_owned());
+        let place = Place::Section(at, name.to_owned());
         let here = self.st.cursor.visit(place.clone());
         let keypress = self.st.cursor.key.filter(|_| here);
         match keypress {
@@ -1346,6 +1359,7 @@ impl Cx<'_, '_> {
         let reset = (!named.iter().any(|r| r.edited && r.read_only.is_none() && names.contains(&r.field.name)))
             .then_some("No unsaved fields in this section");
         let mut command = None;
+        let outer_x = self.body_x;
         let toggled = section.draw(ui, &format!("section-{at:x}-{name}"), &title, &mut open, || {
             for (label, why) in [
                 ("Copy section", names.is_empty().then_some("No fields to copy")),
@@ -1365,6 +1379,7 @@ impl Cx<'_, '_> {
             }
             self.section_rows(at, layout, named, foot, true);
         });
+        self.body_x = outer_x;
         if toggled {
             self.st.cursor.choose(place.clone());
         }
@@ -1552,9 +1567,9 @@ impl Cx<'_, '_> {
             let bottom = ui.cursor_screen_pos()[1].max(y + theme::control_h());
             let over = ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], [right, bottom]);
             if self.form && over && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left) {
-                self.st.cursor.choose(Place::Field(r.address));
-                self.st.cursor.editing = ui.is_any_item_active() && matches!(r.field.kind,
-                    Kind::Int { .. } | Kind::Float { .. } | Kind::Word | Kind::Unknown { .. } | Kind::Text { .. } | Kind::StringId | Kind::Flags { .. });
+                if !self.st.cursor.field(r.address) {
+                    self.st.cursor.choose(Place::Field(r.address));
+                }
             }
             if over && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right) {
                 self.select(at, layout, r);
@@ -1911,7 +1926,7 @@ impl Cx<'_, '_> {
         if !ui.is_item_hovered() {
             return;
         }
-        if self.row.is_none() {
+        if !self.form && self.row.is_none() {
             ui.set_item_tooltip(self.details(r));
         }
         if ui.is_item_clicked() {
@@ -2246,6 +2261,16 @@ impl Cx<'_, '_> {
             note = Some((format!("Outside its range ({words}): kept as it is."), theme::WARN));
         }
         let place = self.row;
+        if self.form && let Some(row) = place
+            && ui.is_window_hovered() && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left)
+            && ui.is_mouse_hovering_rect([row.x + row.place.x, row.control_y],
+                [row.x + row.place.x + row.place.w, ui.cursor_screen_pos()[1].max(row.control_y + theme::control_h())])
+        {
+            self.st.cursor.choose(Place::Field(a));
+            self.st.cursor.editing = ui.is_any_item_active() && r.read_only.is_none()
+                && matches!(f.kind, Kind::Int { .. } | Kind::Float { .. } | Kind::Word | Kind::Unknown { .. }
+                    | Kind::Text { .. } | Kind::StringId | Kind::Flags { .. });
+        }
         self.tail(r);
         if let (Some(row), Some((text, tone))) = (place, note) {
             let y = ui.cursor_screen_pos()[1];
@@ -3747,7 +3772,12 @@ group weap 0x10
             assert!(h.studio.tags.panel.editing_row());
             let help = &h.studio.tags.panel.help_line;
             assert!(help.contains("Disc ") && help.contains("Saved "), "{help}");
+            let flags = tag_tests::WEAP + 4;
+            let before = app.tags.read(weap, flags, 2).unwrap();
+            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Space, 1)).unwrap();
+            assert_ne!(app.tags.read(weap, flags, 2).unwrap(), before);
             h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+            assert_eq!(app.tags.read(weap, flags, 2).unwrap(), before, "Escape cancels the grid edit");
             assert!(h.studio.tags.panel.cursor_on(tag_tests::WEAP + 4));
             assert!(!h.studio.tags.panel.editing_row());
 

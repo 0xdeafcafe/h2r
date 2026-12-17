@@ -8,7 +8,7 @@ use tags::registry::Kind;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Place {
-    Section(String),
+    Section(u32, String),
     Field(u32),
     Element(u32),
 }
@@ -23,6 +23,10 @@ pub(super) struct Cursor {
     pub moved: bool,
     pub bit: Option<u32>,
     first: bool,
+    /// Before and after a live keyboard step, so Escape can put the
+    /// value back without overwriting an edit made elsewhere.
+    stepped: Option<(u32, Vec<u8>, Vec<u8>)>,
+    release: Option<u32>,
 }
 
 impl Cursor {
@@ -31,10 +35,13 @@ impl Cursor {
             *self = Self { tag: Some(tag), first: true, ..Self::default() };
         }
         self.moved = false;
+        if !self.editing {
+            self.stepped = None;
+        }
         self.key = key;
         match key {
             Some("escape" | "edit") if self.editing => {
-                self.key = None;
+                self.key = (key == Some("escape")).then_some("cancel");
                 self.editing = false;
             }
             Some("escape") => {
@@ -48,9 +55,10 @@ impl Cursor {
                 let back = matches!(k, "previous" | "up" | "section_up");
                 let sections = k.starts_with("section");
                 let tab = matches!(k, "previous" | "next");
+                self.editing = false;
                 let from = self.order.iter().position(|p| Some(p) == self.here.as_ref());
                 let mut candidates = self.order.iter().enumerate().filter(|(i, p)| {
-                    let head = matches!(p, Place::Section(_));
+                    let head = matches!(p, Place::Section(..));
                     (!sections || head) && (!tab || !head)
                         && from.is_none_or(|n| if back { *i < n } else { *i > n })
                 });
@@ -59,7 +67,6 @@ impl Cursor {
                 if let Some((_, place)) = next {
                     self.here = Some(place.clone());
                     self.moved = true;
-                    self.editing = false;
                     self.bit = None;
                     if tab {
                         self.key = Some("tab_edit");
@@ -87,10 +94,30 @@ impl Cursor {
             self.bit = None;
         }
         self.here = Some(place);
+        self.stepped = None;
         self.editing = false;
     }
 
+    pub fn step(&mut self, doc: &super::TagDoc, tag: TagId, address: u32, bytes: &[u8]) {
+        if self.editing && self.field(address) && matches!(self.key, Some("left" | "right" | "up" | "down" | "play")) {
+            if let Some((_, _, latest)) = &mut self.stepped {
+                *latest = bytes.to_vec();
+            } else if let Some(before) = doc.read(tag, address, bytes.len() as u32) {
+                self.stepped = Some((address, before, bytes.to_vec()));
+            }
+        }
+    }
+
     pub fn finish(&mut self) {
+        if let Some(old) = self.release.take() {
+            // SAFETY: on the UI thread after the old input processed Tab.
+            // Leave any newly activated input alone.
+            unsafe {
+                if dear_imgui_rs::sys::igGetActiveID() == old {
+                    dear_imgui_rs::sys::igClearActiveID();
+                }
+            }
+        }
         if self.here.as_ref().is_none_or(|p| !self.order.contains(p)) && (self.first || self.here.is_some()) {
             self.here = self.order.first().cloned();
             self.first = false;
@@ -118,10 +145,12 @@ pub(super) fn ring(ui: &Ui, [x, y]: [f32; 2], right: f32, bottom: f32) {
 }
 
 impl super::PanelState {
+    #[cfg(test)]
     pub(crate) fn cursor_on(&self, address: u32) -> bool {
         self.cursor.field(address)
     }
 
+    #[cfg(test)]
     pub(crate) fn editing_row(&self) -> bool {
         self.cursor.editing
     }
@@ -129,9 +158,19 @@ impl super::PanelState {
     pub(super) fn begin_rows(&mut self, ui: &Ui, tag: TagId) {
         let blocked = self.block_keys || ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
             || (ui.io().want_text_input() && !self.cursor.editing);
-        let key = if blocked { None } else { keys::pressed(ui) };
+        let key = if blocked { None } else { keys::pressed(ui) }.filter(|k| {
+            !ui.io().want_text_input() || matches!(*k, "next" | "previous" | "edit" | "escape" | "up" | "down")
+        });
         self.cursor.begin(tag, key);
+        if matches!(key, Some("next" | "previous")) {
+            // SAFETY: the focused control belongs to this UI thread.
+            let active = unsafe { dear_imgui_rs::sys::igGetActiveID() };
+            self.cursor.release = (active != 0).then_some(active);
+        }
         if key == Some("escape") && self.cursor.here.is_none() {
+            if let Some(field) = crate::ui::interact::picked_field().filter(|f| f.tag == tag) {
+                crate::ui::interact::moved_field(tag, &field.path, None);
+            }
             self.selected = None;
             self.bytes = None;
         }
@@ -149,6 +188,15 @@ impl Cx<'_, '_> {
             return;
         }
         match self.st.cursor.key {
+            Some("cancel") => {
+                if let Some((address, before, after)) = self.st.cursor.stepped.take()
+                    && r.address == address && r.read_only.is_none()
+                    && self.doc.read(self.tag, address, after.len() as u32).as_deref() == Some(after.as_slice())
+                {
+                    self.write(address, before, &r.field.name);
+                    self.actions.push(super::Action::Tag(super::TagAction::Seal));
+                }
+            }
             Some("revert" | "revert_disc") => self.reset_row(r, self.row_key(r, "revert_disc")),
             Some("play") if matches!(r.field.kind, Kind::TagRef { .. } | Kind::Datum { .. }) => {
                 if let Some(bytes) = self.doc.read(self.tag, r.address, r.field.kind.width())
