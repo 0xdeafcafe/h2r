@@ -119,13 +119,14 @@ fn transform_keeps_each_axis_clear_of_its_number() {
         }
         snap(h, &mut app, found, "transform-axes");
         for (field, order) in [("position", [0, 1, 2]), ("rotation", [2, 1, 0])] {
-            let mut last = None;
+            let mut last: Option<[f32; 4]> = None;
             for k in order {
                 let id = format!("##{field}-{k}");
                 let Ok((r, _)) = h.scene.find(&id) else {
                     found.0.push(format!("missing {id}"));
                     continue;
                 };
+                let r = [r[0], r[1], r[2], r[3]];
                 if let Some([_, top, end, _]) = last
                     && top == r[1] && r[0] - end < 18.0
                 {

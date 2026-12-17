@@ -148,7 +148,7 @@ group weap 0x10
         app.tags.block_op(weap(), pair, &child, &BlockOp::Add).unwrap();
     }
     let (list, child, pair) = parts(&app, "parts");
-    set(&mut app, "parts[8].behavior_name", json!(row::fixed_text_bytes("007", 32).unwrap()));
+    set(&mut app, "parts[8].behavior_name", json!("007"));
     assert_eq!(Opens::of(list.count), Opens::Table);
     assert_eq!(default_columns(&child), ["behavior_name"]);
     assert!(name_column(&child, &child.fields));

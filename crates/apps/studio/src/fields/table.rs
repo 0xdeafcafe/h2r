@@ -616,12 +616,10 @@ impl Cx<'_, '_> {
                         let hint = if fixed { "None" } else { "" };
                         if sheet::entry(ui, &id, &mut text, hint, width) {
                             let name = tag_api::step_name(child, f);
-                            let value = if fixed {
-                                row::fixed_text_bytes(&text, f.kind.width()).map(|bytes| json!(bytes))
-                            } else {
-                                Ok(typed_value(&text))
-                            };
-                            write = Some((format!("{path}.{name}"), value));
+                            // Fixed text is written as the string it is: the set
+                            // path keeps it to the slot's printable characters.
+                            let value = if fixed { json!(text) } else { typed_value(&text) };
+                            write = Some((format!("{path}.{name}"), Ok(value)));
                         }
                         selected |= ui.is_item_activated();
                     } else {
