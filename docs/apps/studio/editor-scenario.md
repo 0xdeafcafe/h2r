@@ -32,7 +32,7 @@ its words and titles `app/props.rs`.
  [glyph] Hill 2, corner 3 of 5          < >  [frame] [copy]
  Blue team · Netgame flags #14
  Transform
- ■ Position  wu   |[X ▓▓░░] |[Y ▓░░░] |[Z ▓▓▓░]   (number on hover)
+ ■ Position  wu   |X [ 2.00] |Y [-17.54] |Z [22.64]
    Facing    deg  (dial) [▓▓▓░░░░░░]
    Snap to ground   Face camera
    Type           [hill] Hill 2 marker      v
@@ -45,7 +45,7 @@ its words and titles `app/props.rs`.
 |---|---|
 | Header | Kind glyph and a readable title: the hill and corner, the teleporter channel with its sender and receiver counts, the team's flag or bomb, the spawn's team, the item and its respawn, else the script name or palette name. The title and caption wrap rather than cut; when the title does not fit beside the tools, the tools take their own line under it. The caption gives the team and `<Block> #index`. **<** and **>** step through the kind (one placement selected), wrapping. Frame puts it in view; Copy copies the whole selection |
 | Label column | The field's plain name for this kind (a flag's identifier reads Channel, Territory or Corner set by its type), its unit once (**wu**, **deg**, **s**), the schema help as the label's tooltip. Dim when the value is the map's own; bright with an accent square when edited. Click the square to put back the map's value (one undo step for the whole selection). Placements added in the session have no square. The column is 104 pt, or 45 % of a narrow panel while the value keeps 120 pt; a label that does not fit it, or a row too narrow for both, puts its value on the line under it, never cutting the label (`props::place`) |
-| Position | Three short bars with the axis colour stripe and the letter inside. The bars share one span, centred on zero, that widens fourfold when a value outgrows it (at the finest, 60 steps of half the nudge step each side). The fill is the value; the number sits in its own well at the right; double-click types one, held to the span |
+| Position | Position and rotation reserve an 18 pt gutter for each axis stripe and letter. Each number has its own well with the fill along the foot, below the digits. The three bars share a span centred on zero that widens fourfold as needed, starting at 60 half nudge steps each side. Double-click to type a value within the span |
 | Rotation | Roll, pitch, yaw as X, Y, Z in degrees, as the viewport's gizmo |
 | Facing | A dial and a bar. Dragging the dial snaps to 15° (Shift: free); double-click sets 0 |
 | Numbers | A scalar or whole number is one bar up to 220 wide (a whole number held to its field's range). A selection that differs reads **Mixed** inside the bar |
@@ -69,7 +69,9 @@ draws each kind (`11-properties-*.png`).
 The Outliner opens on the level as a card a few lines high, so the
 placement filter under it stays in reach (`ui/outliner.rs`, counts and
 words in `app/map_facts.rs`). The facts are the first row of the tree
-under the filter ([frame.md](frame.md#the-outliner)).
+under the filter ([frame.md](frame.md#the-outliner)). When a selection
+and an open drawer leave too little height, the card moves into
+**Level details** so the filter and Properties stay in reach.
 
 ```
 side panel (300 pt)                  narrow (170 pt)
@@ -263,7 +265,7 @@ official pictures are in the repository.
 **A map with no picture** draws one placeholder wherever a level is
 shown: the designed poster (`theme::welcome::poster`, its tone by game and
 mode from `welcome::poster_of`: a wash, a ring's arc on the horizon and
-the level kind's glyph). Get Started's hero and recent cards and the Open
+the level kind's glyph). Home's hero and recent cards and the Open
 level picker's cards (`theme::map_card` with `MapCardLook::poster`) use
 it. A source card (Import, unsupported) keeps its glyph. The World
 panel's level card (`App::level_card`) shows a store level's picture
@@ -421,7 +423,7 @@ the shared controls (`ui/new_map_dialog.rs`):
 
 | Part | What it is |
 |---|---|
-| **Name** | the map's title; the line under the starters says where it is made (`maps/<name>/`) |
+| **Name (required)** | The field starts empty with **Hill** in faint ink as an example. The line under the starters asks for a name, explains a refusal or shows where the map goes (`maps/<name>/`) |
 | **Kind** | **Multiplayer** or **Campaign**, with a line of what it makes |
 | **Starter** | one tile for each starter `map.templates` lists, under the same names (**Courtyard**, **Empty**, **Weapon range**, **Incursion**), all on one row when the work area has the room, else rows of equal length (2 × 2); the one picked says what it is and what a map made from it holds for the kind picked. The name, the help lines and the tiles share the row's width. On a short window the tiles and their description scroll on their own, so the line under them and the buttons stay in view |
 | **Cancel** and **Build map** | **Build map** is off until the name is a map name and the base map is there, and its tooltip says which |

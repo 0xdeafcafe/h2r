@@ -289,9 +289,9 @@ impl Pruned {
             let f: Vec<&str> = line.split('\t').collect();
             match f.as_slice() {
                 ["root", entry, point, ..] => {
-                    p.roots.insert(hex(*entry)?, (*point).to_owned());
+                    p.roots.insert(hex(entry)?, (*point).to_owned());
                 }
-                ["range", start, end, ..] => p.ranges.push((hex(*start)?, hex(*end)?)),
+                ["range", start, end, ..] => p.ranges.push((hex(start)?, hex(end)?)),
                 _ => bail!("pruned table: not a root or range row: {line}"),
             }
         }

@@ -47,6 +47,7 @@ pub struct Renderer {
     #[cfg(not(target_arch = "wasm32"))]
     eyes_reader: Option<gfx::readback::PipelinedReader>,
     /// The compute pass of an NV12 eye read ([`crate::stage::EyeFormat::Nv12`]).
+    #[cfg(not(target_arch = "wasm32"))]
     nv12: Option<gfx::nv12::Nv12Pass>,
     /// The pipelined reader of the HUD layer's target, a ring of its own
     /// (the eyes' buffers are another size).
@@ -97,6 +98,7 @@ pub struct HostedFrame {
 /// The two reads of one layered frame, answered once when both are in:
 /// the eyes' rows, and the HUD layer's (`None` when its read failed: the
 /// frame then carries no HUD). A failed eyes read answers at once.
+#[cfg(any(not(target_arch = "wasm32"), test))]
 struct Join {
     answer: Option<crate::stage::EyeAnswer>,
     format: crate::stage::EyeFormat,
@@ -106,6 +108,7 @@ struct Join {
     hud: Option<Option<Vec<u8>>>,
 }
 
+#[cfg(any(not(target_arch = "wasm32"), test))]
 impl Join {
     /// Records one read's result and answers if that completes the frame.
     fn arrive(join: &std::sync::Mutex<Join>, set: impl FnOnce(&mut Join)) {
@@ -171,6 +174,7 @@ impl Renderer {
             stream: None,
             #[cfg(not(target_arch = "wasm32"))]
             eyes_reader: None,
+            #[cfg(not(target_arch = "wasm32"))]
             nv12: None,
             #[cfg(not(target_arch = "wasm32"))]
             hud_reader: None,

@@ -409,14 +409,14 @@ fn hud_layouts(assets: &mut Assets, weapons: [&Tag; 4]) -> Vec<serde_json::Value
         let path = weapon.root.structure("player interface")
             .and_then(|interface| interface.reference("chud interface"))
             .map(|r| r.path.clone()).unwrap_or_default();
-        let mut layout = || {
+        let layout = || {
             let globals = globals.as_ref().map_err(Clone::clone)?;
             if path.is_empty() { return Err("source weapon has no CHUD reference".into()); }
             let tag = assets.tag_asset(&format!("Meteorite/Content/Tags/{}-chud_definition.uasset", path.replace('\\', "/").to_ascii_lowercase()))?;
             hud::plan(&tag, globals, 0, View::FullscreenWide)
         };
         let identity = path.replace('/', "\\").to_ascii_lowercase();
-        let result = plans.entry(identity).or_insert_with(|| layout()).clone();
+        let result = plans.entry(identity).or_insert_with(layout).clone();
         match result {
             Ok(plan) => json!({"source":path,"status":"layout_only","active":false,
                 "virtual_size":plan.sensor.virtual_size,"sensor_origin":plan.sensor.source_origin,

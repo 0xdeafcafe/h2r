@@ -429,6 +429,29 @@ fn text_of(d: &Defs, group: FourCC) -> String {
 }
 
 #[test]
+fn fixed_text_round_trips_its_declared_size_and_all_stored_bytes() {
+    let mut defs = Defs::default();
+    defs.parse_into("text", "group test 0x8\n  0x0 char[8] name reserved=1\n").unwrap();
+    let g = FourCC(*b"test");
+    let layout = defs.group(g).unwrap();
+    assert_eq!(layout.fields[0].kind, Kind::Text { len: 8 });
+    let mut again = Defs::default();
+    again.parse_into("again", &text_of(&defs, g)).unwrap();
+    assert_eq!(again.group(g), Some(layout));
+
+    let mut row = default_record(layout);
+    let stored = b"all\0junk".to_vec();
+    row.set("name", Val::Bytes(stored.clone())).unwrap();
+    assert_eq!(row.bytes("name", 8), Some(stored));
+
+    for ty in ["char", "char[0]"] {
+        let bad = format!("group test 0x1\n  0x0 {ty} name\n");
+        let error = Defs::default().parse_into("bad", &bad).unwrap_err();
+        assert!(error.why.contains("positive byte count"));
+    }
+}
+
+#[test]
 fn the_text_form_round_trips() {
     let d = defs();
     for (g, s) in &d.groups {

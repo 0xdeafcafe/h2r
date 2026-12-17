@@ -1,6 +1,6 @@
 //! The tag page's panes by the page's width (docs/apps/studio/tag-editing.md,
-//! "The tag sheet"): under 1100 points the form alone with a drawer over
-//! its right edge; from 1100 the outline, the form and the aside; from
+//! "The tag sheet"): under 960 points the form alone with a drawer over
+//! its right edge; from 960 the outline, the form and the aside; from
 //! 1700 a second pane between the form and the aside. Controls never grow
 //! with the window and the aside keeps its width for the class: extra
 //! width goes to the second pane, then the form's margin. Folded, the aside is a
@@ -10,7 +10,7 @@
 use crate::app::tag_view::PaneWidths;
 
 /// The page widths where the classes change.
-pub const MEDIUM_FROM: f32 = 1100.0;
+pub const MEDIUM_FROM: f32 = 960.0;
 pub const WIDE_FROM: f32 = 1700.0;
 /// The path bar's height, pinned under the head.
 pub const PATH_BAR_H: f32 = 28.0;
@@ -26,11 +26,12 @@ pub const OUTLINE_RANGE: (f32, f32) = (160.0, 320.0);
 /// it in its range).
 pub const ASIDE: (f32, f32) = (320.0, 400.0);
 pub const ASIDE_RANGE: (f32, f32) = (240.0, 400.0);
-/// The rail the aside folds to: its unfold button and one icon for each
-/// of its parts, down the page's right edge.
-pub const RAIL: f32 = 28.0;
+/// The rail the aside folds to, 40 pt wide like every rail of the app
+/// (`theme::RAIL_W`): its unfold button and one tab for each of its parts,
+/// down the page's right edge.
+pub const RAIL: f32 = crate::theme::RAIL_W;
 /// The form's least and its rows' most.
-pub const FORM: (f32, f32) = (560.0, 760.0);
+pub const FORM: (f32, f32) = (560.0, 800.0);
 /// The drawer's width over a narrow form.
 pub const DRAWER_W: f32 = 320.0;
 /// The least a second pane is worth drawing at.
@@ -39,12 +40,12 @@ pub const SECOND_MIN: f32 = 320.0;
 /// The page's width class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
-    /// Under 1100 (a 900 window): the form alone, a **Jump to** menu in
-    /// the path bar and the aside's parts in a drawer.
+    /// Under 960: the form alone, **Jump to** for a navigable outline
+    /// and the aside's parts in a drawer.
     Narrow,
-    /// 1100 to 1700 (a 1280 window): outline, form and aside.
+    /// 960 to below 1700: outline, form and aside.
     Medium,
-    /// 1700 and up (a 1920 window): and the second pane.
+    /// 1700 and up: and the second pane.
     Wide,
 }
 
@@ -162,7 +163,7 @@ pub fn panes(width: f32, ask: Ask) -> Panes {
 mod tests {
     use super::*;
 
-    /// The pages of the 900, 1280 and 1920 windows, less the 40 pt rail.
+    /// Representative page widths after the frame has taken its space.
     const PAGES: [f32; 3] = [860.0, 1240.0, 1880.0];
 
     fn side_by_side(p: &Panes) -> Vec<Span> {
@@ -177,7 +178,7 @@ mod tests {
 
     #[test]
     fn panes_never_overlap_and_stay_on_the_page() {
-        for width in PAGES.into_iter().chain([1100.0, 1699.0, 1700.0, 2560.0]) {
+        for width in PAGES.into_iter().chain([959.0, 960.0, 1100.0, 1699.0, 1700.0, 2560.0]) {
             for (aside, second) in [(true, true), (true, false), (false, false), (false, true)] {
                 let ask = Ask { aside, second, ..Ask::default() };
                 let p = panes(width, ask);
@@ -187,7 +188,7 @@ mod tests {
                 }
                 let last = spans.last().unwrap();
                 assert!(last.end() <= width + 0.01, "{width}: {spans:?}");
-                assert!(p.form.w >= FORM.0.min(width), "{width}: the form keeps its least: {p:?}");
+                assert!(p.form.w >= FORM.0.min(width - OUTLINE_RANGE.0 - ASIDE_RANGE.0 - 2.0 * GRIP), "{width}: the form keeps its least: {p:?}");
             }
         }
     }
@@ -203,14 +204,14 @@ mod tests {
         let medium = panes(1240.0, open);
         assert_eq!(medium.outline.unwrap().w, 200.0);
         assert_eq!(medium.aside.unwrap().w, 320.0);
-        assert!((560.0..=760.0).contains(&medium.form.w), "{medium:?}");
+        assert!((560.0..=800.0).contains(&medium.form.w), "{medium:?}");
         assert_eq!(medium.second, None);
         let wide = panes(1880.0, Ask { second: true, ..open });
         assert_eq!(wide.outline.unwrap().w, 240.0);
-        assert_eq!(wide.form.w, 760.0);
+        assert_eq!(wide.form.w, 800.0);
         assert_eq!(wide.aside.unwrap().w, ASIDE.1, "a wide page's aside");
         let second = wide.second.expect("the second pane");
-        assert!(second.w >= 400.0, "about 440: {second:?}");
+        assert!(second.w >= SECOND_MIN, "about 440: {second:?}");
     }
 
     #[test]

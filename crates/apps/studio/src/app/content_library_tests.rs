@@ -1,4 +1,4 @@
-//! The Maps page's content library (`app::content_library`): which section a
+//! The Games page's content library (`app::content_library`): which section a
 //! package or a script lands in, and the search over all three.
 use std::path::Path;
 

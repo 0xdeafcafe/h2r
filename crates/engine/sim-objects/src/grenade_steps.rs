@@ -434,7 +434,7 @@ pub fn has_launches() -> bool {
 /// native entry's, or a named gap).
 pub fn launch_for(model: MovementModel, data: MovementModel, definition: u32) -> Option<Arc<dyn LaunchStep>> {
     let all = LAUNCHES.load();
-    let (model, _) = bridge::step_of_data(&all, Capability::GrenadeLaunch, model, data, definition)?;
+    let (model, _) = bridge::step_of_data(all, Capability::GrenadeLaunch, model, data, definition)?;
     all.step_arc(model)
 }
 

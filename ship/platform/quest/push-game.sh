@@ -78,6 +78,11 @@ trap '"$adb" shell "rm -rf $stage" || true' EXIT
 "$adb" push "$pack/bootcache" "$stage/"
 "$root/quest-tools.sh" verify-transfer "$adb" "$files" "$pack" "$incoming"
 "$adb" push "$pack/$stamp" "$files/$stamp.pending"
+# The app is neither the owner of the copied files nor in their ext_data_rw
+# group, and reads them from the real filesystem. Every directory the USB
+# shell makes under Android/data is drwxrws--- there, which the app cannot
+# enter, so open both trees to it before the stamp lets it launch.
+"$adb" shell "chmod -R a+rX $files/disc $stage/bootcache && chmod a+r $files/$stamp.pending"
 # The old cache stays intact until verification succeeds. Restore it on a
 # failed publish. Never move files/h2data (player saves) or h2boot-cache.
 # A lost connection during publication leaves the backup on the device.

@@ -33,7 +33,6 @@ use guest_layout::entry::{EntryFuture, Regs};
 use sim_objects::vehicle_physics::{f1cd0, f1f80, solve};
 
 const BODY: u32 = 0x0064_1000;
-const DEF: u32 = 0x0064_2400;
 pub(super) const BUF: u32 = 0x0064_8000;
 pub(super) const OBJECT: u32 = 0xe200_0001;
 /// The buffer's contact set the solver and the wheels read: `+44` the

@@ -152,7 +152,7 @@ pub fn set_user(app: &mut App, split: Split) {
     // A share asked for shows the World beside a tag again (the switch unset).
     app.frame.world_beside = None;
     // The side panel's width follows the window again.
-    app.frame.docks.iter_mut().for_each(crate::app::dock::Dock::follow_window);
+    app.frame.dock.follow_window();
     // A share asked for takes the Map home's tool panel off its dragged width.
     if class == BenchClass::World {
         app.frame.widths.map_panel = None;

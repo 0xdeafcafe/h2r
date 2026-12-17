@@ -19,10 +19,16 @@
 //! SSE operations run under the caller's MXCSR ([`Sse`]) and x87 ones
 //! under its control word ([`X87`]); constants are read at their
 //! addresses.
-use super::{NONE, OBJECTS, body, pack};
-use crate::light_constants::{Error, Fpu, Sse, X87};
+use super::{NONE, OBJECTS, body};
+#[cfg(any(feature = "runtime-glue", test))]
+use super::pack;
+use crate::light_constants::{Error, Sse, X87};
+#[cfg(any(feature = "runtime-glue", test))]
+use crate::light_constants::Fpu;
 use guest_layout::memory::GuestMemory;
+#[cfg(any(feature = "runtime-glue", test))]
 use x87::abi::arith_op::{ADD, MUL, SUB};
+#[cfg(any(feature = "runtime-glue", test))]
 use x87::abi::unary_op::{ABS, PATAN, SQRT};
 
 /// The rigid body array's header pointer (body `+0xb4` names a record).
@@ -32,9 +38,12 @@ const ZERO: u32 = 0x0046_87a4;
 pub(super) const EPSILON: u32 = 0x0045_dbdc;
 pub(super) const ONE: u32 = 0x0045_dbc0;
 /// The longest length `0x0003e5a0` blends.
+#[cfg(any(feature = "runtime-glue", test))]
 const LONGEST: u32 = 0x0045_dc00;
 /// Below this `|cos|` the directions are far enough apart to rotate.
+#[cfg(any(feature = "runtime-glue", test))]
 const PARALLEL: u32 = 0x0045_dc78;
+#[cfg(any(feature = "runtime-glue", test))]
 const INV_255: u32 = 0x0045_dbb4;
 
 fn vec3(m: &dyn GuestMemory, a: u32) -> Result<[u32; 3], Error> {
@@ -98,12 +107,14 @@ fn rigid_velocity(m: &dyn GuestMemory, index: u32, record: u32) -> Result<[u32; 
 }
 
 /// `0x00024590(eax = v)`: `sqrt((x·x + y·y) + z·z)` pushed, unrounded.
+#[cfg(any(feature = "runtime-glue", test))]
 pub(crate) fn length(x: &mut X87, v: [u32; 3]) -> Result<(), Error> {
     x.length3(v)
 }
 
 /// `0x0003ea30(eax = a, ecx = b)`: `sqrt((dx·dx + dy·dy) + dz·dz)` of
 /// `a - b`, pushed, unrounded.
+#[cfg(any(feature = "runtime-glue", test))]
 pub(crate) fn distance(x: &mut X87, a: [u32; 3], b: [u32; 3]) -> Result<(), Error> {
     for i in 0..3 {
         x.fld(a[i])?;
@@ -149,7 +160,7 @@ pub(crate) fn typed_body(m: &dyn GuestMemory, object: u32, mask: u32) -> Result<
     Ok(0)
 }
 
-/// `0x00030bf0(eax = v)`: `v` over its length ([`length`]), stored as
+/// `0x00030bf0(eax = v)`: `v` over its length, stored as
 /// f32 first; a vector whose unrounded length is below `[0x0045dbdc]`
 /// stays.
 pub(crate) fn normalise(
@@ -171,6 +182,7 @@ pub(crate) fn normalise(
 /// after. `|x| < 1` is `fpatan(sqrt((1 + x)·(1 - x)), x)`; ±1 exactly is 0
 /// or π. Anything else is its domain error, which `0x0003e5a0` cannot
 /// reach (`|x|` is below [`PARALLEL`] there): it stops as unmodelled.
+#[cfg(any(feature = "runtime-glue", test))]
 fn acos(x: &mut X87) -> Result<(), Error> {
     let (code, store) = x87::abi::st_f64(&x.0, 0);
     X87::ok(code)?;
@@ -212,6 +224,7 @@ fn acos(x: &mut X87) -> Result<(), Error> {
 
 /// The x87 `|v|` of `0x0003e5a0`'s second vector: `x·x` by SSE (`saved`),
 /// the rest on the stack, `sqrt((y·y + z·z) + saved)` left on it.
+#[cfg(any(feature = "runtime-glue", test))]
 fn fresh_length(x: &mut X87, v: [u32; 3], saved: u32) -> Result<(), Error> {
     x.fld(v[2])?;
     x.fld(v[1])?;
@@ -232,6 +245,7 @@ fn fresh_length(x: &mut X87, v: [u32; 3], saved: u32) -> Result<(), Error> {
 /// most `step` times the angle between them; its length moves by at most
 /// `step` towards the target's. Near-parallel or near-zero ones step each
 /// component by at most `step` instead.
+#[cfg(any(feature = "runtime-glue", test))]
 pub(crate) fn direction(
     m: &mut dyn GuestMemory,
     sse: &mut Sse,
@@ -381,6 +395,7 @@ pub(crate) fn direction(
 /// `0x00131bb0(ecx = c, eax = out)`: bits 16..23, 8..15 and 0..7 each
 /// `fild`'d, times `[0x0045dbb4]`, stored as f32. Its `jge` around adding
 /// `[0x0045dbb8]` never falls through for a byte.
+#[cfg(any(feature = "runtime-glue", test))]
 pub(crate) fn unpack(m: &dyn GuestMemory, control: u16, c: u32) -> Result<[u32; 3], Error> {
     let scale = m.u32(INV_255)?;
     let mut out = [0; 3];
@@ -396,6 +411,7 @@ pub(crate) fn unpack(m: &dyn GuestMemory, control: u16, c: u32) -> Result<[u32; 
 /// `0x0003e4e0(esi = current, push target, xmm2 = step)`: each channel of
 /// the packed colour at `current` moved towards the target's by at most
 /// `step`, packed back by `0x00131ed0`.
+#[cfg(any(feature = "runtime-glue", test))]
 pub(crate) fn colour(
     m: &mut dyn GuestMemory,
     sse: &mut Sse,

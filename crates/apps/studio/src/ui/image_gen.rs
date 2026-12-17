@@ -340,7 +340,7 @@ fn save_dialog(dialogs: bool) -> Option<PathBuf> {
     if !dialogs {
         return None;
     }
-    rfd::FileDialog::new()
+    crate::ui::file_dialog::FileDialog::new()
         .set_title("Save the art and its provenance")
         .pick_folder()
 }

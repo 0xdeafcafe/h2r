@@ -1,6 +1,6 @@
 //! `tag.search`: tags found by plain words across every game Studio holds
-//! (docs/apps/studio/agent-api/agent-api-methods.md, "Finding content by
-//! name"): the open level's tags, every mounted map's (the Disc index) and
+//! (docs/apps/studio/agent-api/agent-api-methods-tags.md, "Finding content by name"):
+//! the open level's tags, every mounted map's (the Disc index) and
 //! the tags tree with its imported Halo 1 (`halo1\`) and Halo 3 (`halo3\`)
 //! tags. "halo 3 elites" finds `bipd:halo3\objects\characters\elite\elite`:
 //! the game words pick the game, the type words the group, the rest match

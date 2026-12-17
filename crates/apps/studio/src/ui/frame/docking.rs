@@ -21,6 +21,7 @@
 use dear_imgui_rs::MouseCursor;
 
 use super::*;
+use crate::app::frame::LibraryScope;
 use crate::app::dock::{Area, Axis, Cut, Divider, GAP, Leaf, Panel, Region, Side};
 use crate::app::level_tab::LevelTab;
 
@@ -48,10 +49,10 @@ fn area_of(r: Rect) -> Area {
 pub(super) fn available(app: &App, panel: Panel) -> bool {
     match panel {
         Panel::World => (map_is_visible(app) || app.loaded_halo1().is_some()) && !home_parked(app),
-        Panel::Library => !home_parked(app),
+        Panel::Library => true,
         Panel::Console | Panel::Problems | Panel::Jobs | Panel::Patches | Panel::Review => true,
         Panel::Bench => !level_panel::tools_front(app),
-        _ => !repository(app) && app.level_tab().is_some(),
+        _ => app.level_tab().is_some(),
     }
 }
 
@@ -61,7 +62,8 @@ pub(super) fn available(app: &App, panel: Panel) -> bool {
 /// row's choice (none: no drawer).
 pub(super) fn front_of(app: &App, region: Region) -> Option<Panel> {
     match region {
-        Region::Main => Some(if repository(app) { Panel::Library } else { Panel::World }),
+        Region::Library => Some(Panel::Library),
+        Region::Main => Some(Panel::World),
         Region::Side => Some(match app.level_tab() {
             Some(tab) if level_panel::tools_front(app) => Panel::of_tool(tab),
             _ => Panel::Bench,
@@ -71,17 +73,17 @@ pub(super) fn front_of(app: &App, region: Region) -> Option<Panel> {
 }
 
 /// The rail of tool icons at the side panel's outer edge, and one icon in it.
-pub(crate) const RAIL_W: f32 = 40.0;
-const RAIL_ICON: f32 = 32.0;
+/// A rail's numbers are the theme's (`theme::RAIL_W`), shared with the tag
+/// library's strip and the Pose page's tools.
+pub(crate) const RAIL_W: f32 = theme::RAIL_W;
+const RAIL_ICON: f32 = theme::RAIL_ICON;
 /// From one icon's top to the next's, and the list's inset at each end.
-const RAIL_STEP: f32 = RAIL_ICON + 2.0;
-const RAIL_INSET: f32 = 4.0;
+const RAIL_STEP: f32 = theme::RAIL_STEP;
+const RAIL_INSET: f32 = theme::RAIL_INSET;
 /// The overflow control under a rail too short for its icons.
 const RAIL_MORE: f32 = 26.0;
 /// The overflow control's list of the tools out of view.
 const RAIL_MORE_LIST: &str = "##side-rail-more-list";
-/// The head over a tool's body: the tool's name.
-const RAIL_HEAD: f32 = 28.0;
 
 /// The tools the side panel shows on its rail: two or more of the World's
 /// tools make a rail.
@@ -154,8 +156,7 @@ impl Studio {
     /// The dock of the workspace in front, in `area`: its regions and the
     /// dividers between them.
     pub(super) fn dock_body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, area: Rect, actions: &mut Vec<Action>) {
-        let idx = panel_index(app);
-        self.dock_sync(app, idx);
+        self.dock_sync(app);
         // A parked World takes no input.
         if app.pairing.input.captured() && !app.game_window.popped() && home_parked(app) {
             app.pairing.input.request_release();
@@ -164,10 +165,17 @@ impl Studio {
             let vis = |p: Panel| available(app, p);
             let front = |r: Region| front_of(app, r);
             let share = main_share(app, area.size[0]);
-            let drawer_h = drawer_height(app, area.size[1]);
-            app.frame.docks[idx].place(area_of(area), &vis, &front, share, drawer_h)
+            let mut drawer_h = drawer_height(app, area.size[1]);
+            if !app.frame.dock.side_hidden && front(Region::Side) == Some(Panel::Outliner)
+                && crate::ui::inspector::has_scene_pick(app)
+            {
+                let left = area.size[1] - GAP - crate::ui::outliner::SELECTED_MIN;
+                drawer_h = drawer_h.min(left.max(DRAWER_MIN));
+            }
+            let library_w = sidebar::width(app);
+            app.frame.dock.place(area_of(area), &vis, &front, share, drawer_h, library_w)
         };
-        let locked = app.frame.panels[idx].locked;
+        let locked = app.frame.panel.locked;
         app.frame.dock_seen = placed.leaves.iter().map(|l| (l.active, l.rect)).collect();
 
         for leaf in &placed.leaves {
@@ -175,10 +183,10 @@ impl Studio {
         }
         // After the regions, so a divider's hit area is over their edges.
         for divider in &placed.dividers {
-            self.dock_divider(ui, app, idx, divider, locked);
+            self.dock_divider(ui, app, divider, locked);
         }
         // The Scenario tags list's outlines in the viewport go with the list.
-        if !placed.leaves.iter().any(|l| l.active == Panel::Tags) {
+        if !(app.frame.library.showing() && app.frame.library.scope == LibraryScope::Scenario) {
             self.sidebar_tags.release(app);
         }
     }
@@ -186,7 +194,7 @@ impl Studio {
     /// Bring the dock into step with the app's own choices: the tool a
     /// lens or the chain names, and the side panel shown for a World tool
     /// newly chosen (the rail, a menu, `chain.layout {level_tab}`).
-    fn dock_sync(&mut self, app: &mut App, idx: usize) {
+    fn dock_sync(&mut self, app: &mut App) {
         // A scenario lens that names a tool shows the tool.
         if let Bench::Link(l) = bench_of(app)
             && scenario_head(&l)
@@ -198,7 +206,7 @@ impl Studio {
         // The first frame only notes the tool: a side panel the session
         // kept hidden stays hidden until a tool is chosen.
         if self.dock_ui.seen_tool.is_some_and(|seen| seen != tool) && tool.is_some() && level_panel::tools_front(app) {
-            app.frame.docks[idx].side_hidden = false;
+            app.frame.dock.side_hidden = false;
         }
         self.dock_ui.seen_tool = Some(tool);
     }
@@ -213,7 +221,7 @@ impl Studio {
             None => rect_of(leaf.rect),
         };
         let body = if leaf.active.tool().is_some() {
-            let (head, body) = place.cut_top(RAIL_HEAD);
+            let (head, body) = place.cut_top(crate::ui::tags::grid::HEAD_H);
             self.rail_head(ui, head, leaf.active);
             body
         } else {
@@ -231,7 +239,9 @@ impl Studio {
         let Some(tab) = tool.tool() else { return };
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         pinned(ui.window("##side-head"), head, flags).build(|| {
-            ui.set_cursor_pos([ui.cursor_pos()[0], ((RAIL_HEAD - ui.text_line_height()) * 0.5).round()]);
+            let _face = theme::panel_face(ui, true);
+            let height = crate::ui::tags::grid::HEAD_H;
+            ui.set_cursor_pos([ui.cursor_pos()[0], ((height - ui.text_line_height()) * 0.5).round()]);
             theme::type_glyph::lead(ui, theme::type_glyph::level_tab(tab));
             let _bold = ui.push_font(self.fonts.bold);
             ui.text_colored(theme::TEXT, tab.label());
@@ -253,15 +263,16 @@ impl Studio {
         let flags = WindowFlags::NO_SCROLLBAR;
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-        let _surface = ui.push_style_color(StyleColor::WindowBg, theme::INPUT);
+        let _surface = ui.push_style_color(StyleColor::WindowBg, theme::RAIL_BG);
         let (mut out, scroll) = pinned(ui.window("##side-rail"), list, flags)
             .build(|| {
+                let _face = theme::panel_face(ui, false);
                 let x = ((ui.window_size()[0] - RAIL_ICON) * 0.5).round();
                 let mut out = None;
                 for (n, panel) in tools.iter().enumerate() {
                     let Some(tab) = panel.tool() else { continue };
                     ui.set_cursor_pos([x, rail_icon_span(n)[0]]);
-                    if controls::level_tab(ui, tab, RAIL_ICON, *panel == active, tab.label()) {
+                    if controls::level_tab(ui, tab, *panel == active, tab.label()) {
                         out = Some(*panel);
                     }
                 }
@@ -292,6 +303,7 @@ impl Studio {
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         pinned(ui.window("##side-rail-more"), r, flags)
             .build(|| {
+                let _face = theme::panel_face(ui, false);
                 if hidden.is_empty() {
                     return None;
                 }
@@ -322,14 +334,7 @@ impl Studio {
                 self.viewport_window(ui, app, gpu, r, actions);
             }
             Panel::Library => {
-                let _t = crate::perf::span("ui.here");
-                let window = pinned(ui.window("Library###here-library"), r, WindowFlags::empty());
-                window.build(|| {
-                    super::super::library::draw(ui, app, &mut self.library, "here", true, gpu, &mut self.map_list, actions);
-                    // The window must end on an item, not on a cursor set
-                    // past its content (`ImGui::End()`'s check).
-                    theme::settle_cursor(ui);
-                });
+                self.sidebar(ui, app, gpu, r, actions);
             }
             Panel::Bench => {
                 let _t = crate::perf::span("ui.bench");
@@ -351,7 +356,7 @@ impl Studio {
 
     /// A divider between two regions: a drag sizes the side panel or the
     /// drawer, a double click gives the size back to the window.
-    fn dock_divider(&mut self, ui: &Ui, app: &mut App, idx: usize, d: &Divider, locked: bool) {
+    fn dock_divider(&mut self, ui: &Ui, app: &mut App, d: &Divider, locked: bool) {
         let r = rect_of(d.rect);
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         // Narrower than Dear ImGui's smallest window, which would cover
@@ -359,7 +364,10 @@ impl Studio {
         let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
         let _bg = ui.push_style_color(StyleColor::WindowBg, [0.0; 4]);
         let name = format!("##dock-divider-{}", d.cut.id());
-        let window = pinned(ui.window(&name), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
+        // A newly opened sidebar adds its divider after its search box.
+        // Appearing must not move keyboard focus to the resize handle.
+        let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE | WindowFlags::NO_FOCUS_ON_APPEARING;
+        let window = pinned(ui.window(&name), r, flags);
         window.build(|| {
             let _popups = theme::popup_padding(ui);
             let _disabled = theme::off_if(ui, locked, "The panel is locked: unlock it to move this divider");
@@ -374,14 +382,16 @@ impl Studio {
             let p = d.parent;
             if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
                 match d.cut {
-                    Cut::Side => app.frame.docks[idx].follow_window(),
+                    Cut::Library => app.frame.library.width = None,
+                    Cut::Side => app.frame.dock.follow_window(),
                     Cut::Drawer => app.frame.widths.drawer = None,
                 }
             } else if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
                 let m = ui.io().mouse_pos();
                 match d.cut {
+                    Cut::Library => app.frame.library.set_width(m[0] - p.x),
                     Cut::Side => {
-                        let dock = &mut app.frame.docks[idx];
+                        let dock = &mut app.frame.dock;
                         let width = match dock.side {
                             Side::Right => p.x + p.w - m[0],
                             Side::Left => m[0] - p.x,
@@ -420,11 +430,12 @@ mod tests {
     fn place_of(dock: &Dock) -> (crate::app::dock::Placed, Area) {
         let area = Area::new(0.0, 0.0, 1600.0, 900.0);
         let front = |r: Region| match r {
+            Region::Library => Some(Panel::Library),
             Region::Main => Some(Panel::World),
             Region::Side => Some(Panel::Outliner),
             Region::Drawer => None,
         };
-        (dock.place(area, &|_| true, &front, 0.7, 300.0), area)
+        (dock.place(area, &|_| true, &front, 0.7, 300.0, 0.0), area)
     }
 
     #[test]

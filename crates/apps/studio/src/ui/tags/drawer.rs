@@ -96,7 +96,7 @@ pub fn draw(
 ) {
     match part {
         DrawerPart::Preview => {
-            super::aside::preview(ui, app, st, t, key, gpu, pictures, sound);
+            super::aside::preview(ui, app, st, t, key, gpu, pictures, sound, f32::INFINITY);
             super::more(ui, app, st, t, actions);
         }
         DrawerPart::Links => super::links(ui, app, st, &Address::tag(key), t.id, super::LINK_ROWS.1, actions),

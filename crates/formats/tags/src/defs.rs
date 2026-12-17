@@ -175,6 +175,8 @@ pub struct FieldDef {
 /// A field's type.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
+    /// NUL-terminated ASCII in a fixed byte span, including the terminator.
+    Text { len: u32 },
     /// Integer of 1, 2 or 4 bytes, `count` of them in a row.
     Int { bytes: u8, signed: bool, count: u32 },
     /// IEEE single, `count` in a row (a point, vector, colour, bounds).
@@ -233,7 +235,7 @@ impl Kind {
             Kind::TagRef { .. } | Kind::Block(_) | Kind::Data { .. } => 8,
             Kind::Bsp => 12,
             Kind::Struct(s) => s.size,
-            Kind::Unknown { len, .. } | Kind::Pad { len } => *len,
+            Kind::Text { len } | Kind::Unknown { len, .. } | Kind::Pad { len } => *len,
         }
     }
 
@@ -542,6 +544,8 @@ impl Defs {
                             .unwrap_or_default()
                     };
                     let kind = match base {
+                        "char" if ty != base && count > 0 => Kind::Text { len: count },
+                        "char" => return Err(err("char needs a positive byte count".into())),
                         "u8" => Kind::Int {
                             bytes: 1,
                             signed: false,
@@ -616,7 +620,9 @@ impl Defs {
                         "bsp" => Kind::Bsp,
                         _ => return Err(err(format!("unknown type {ty}"))),
                     };
-                    if count != 1 && !matches!(kind, Kind::Int { .. } | Kind::Float { .. }) {
+                    if count != 1
+                        && !matches!(kind, Kind::Int { .. } | Kind::Float { .. } | Kind::Text { .. })
+                    {
                         return Err(err(format!("{base} takes no count")));
                     }
                     (name_at(0)?, kind)
@@ -709,10 +715,10 @@ impl Defs {
             let reserved = match params.get("reserved").map(String::as_str) {
                 None => false,
                 Some("1") if view.is_none() && matches!(kind,
-                    Kind::Int { .. } | Kind::Float { .. } | Kind::Word |
+                    Kind::Int { .. } | Kind::Float { .. } | Kind::Text { .. } | Kind::Word |
                     Kind::Enum { .. } | Kind::Flags { .. }
                 ) => true,
-                Some("1") => return Err(err("reserved=1 needs a plain numeric field".into())),
+                Some("1") => return Err(err("reserved=1 needs a plain numeric or text field".into())),
                 Some(w) => return Err(err(format!("reserved={w}: write reserved=1"))),
             };
             out.push(FieldDef {
@@ -1053,6 +1059,9 @@ impl StructDef {
                         count(*c),
                         f.name
                     );
+                }
+                Kind::Text { len } => {
+                    let _ = write!(out, "char[{len}] {}", f.name);
                 }
                 Kind::Float { count: c } => {
                     let _ = write!(out, "f32{} {}", count(*c), f.name);

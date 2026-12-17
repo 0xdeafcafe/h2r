@@ -284,7 +284,7 @@ type SheetControl = fn(&Ui, f32);
 
 /// Every kind of field on the Sheet grid (docs/apps/studio/
 /// design-standards.md, "The Sheet row"): label, `?`, the control at its
-/// width class, the unit in its column, `⋯` and the change bar, with a
+/// width class, the unit inside its well, `⋯` and the change bar, with a
 /// refused fraction, a reversed range, an unnamed choice and the four
 /// reference states. A side panel (260, 440) or a page (900).
 fn sheet_specimen(ui: &Ui, i: usize) {
@@ -303,19 +303,19 @@ fn sheet_specimen(ui: &Ui, i: usize) {
             theme::number_f32(ui, "##speed", &mut 2.5, w, 0.01, 4);
         }),
         ("Barrel offset", Mark::None, Size::M, Some("wu"), |ui, w| {
-            let each = (w - 8.0) / 3.0;
+            let each = (w - 2.0 * super::sheet::GAP) / 3.0;
             for (k, (axis, mut v)) in [("X", 0.12f32), ("Y", -0.04), ("Z", 0.31)].into_iter().enumerate() {
                 if k > 0 {
-                    ui.same_line_with_spacing(0.0, 4.0);
+                    ui.same_line_with_spacing(0.0, super::sheet::GAP);
                 }
                 theme::number_f32_lettered(ui, &format!("##axis{k}"), &mut v, each, 0.01, 4, Some(axis));
             }
         }),
         ("Pitch range", Mark::None, Size::M, Some("wu"), |ui, w| {
             let x = ui.cursor_screen_pos()[0];
-            let each = (w - 4.0) / 2.0;
+            let each = ((w - super::sheet::GAP) / 2.0).min(88.0);
             theme::number_f32_lettered(ui, "##min", &mut 5.0, each, 0.01, 4, Some("min"));
-            ui.same_line_with_spacing(0.0, 4.0);
+            ui.same_line_with_spacing(0.0, super::sheet::GAP);
             theme::number_f32_lettered(ui, "##max", &mut 2.0, each, 0.01, 4, Some("max"));
             if let Some(note) = super::sheet::bounds_note(5.0, 2.0) {
                 ui.set_cursor_screen_pos([x, ui.cursor_screen_pos()[1]]);
@@ -331,7 +331,7 @@ fn sheet_specimen(ui: &Ui, i: usize) {
         }),
         ("Flags", Mark::None, Size::L, None, |ui, w| {
             let bits: Vec<String> = ["does_not_cast_shadow", "hidden", "_", "fixed"].iter().map(|s| (*s).to_owned()).collect();
-            let text = crate::fields::row::flags_well_text(&bits, 0b1_0000_0011, 16);
+            let text = crate::fields::row::flags_well_text(&bits, 0b1_0000_0011, 16, false);
             theme::field_button(ui, "flags", &text, theme::Trail::Chevron, w);
         }),
         ("Model", Mark::Unsaved, Size::L, None, |ui, w| {
@@ -371,7 +371,7 @@ fn sheet_specimen(ui: &Ui, i: usize) {
 
 /// One Sheet row from the cursor on a page `page` wide, as the field
 /// panel lays it out (`fields::Cx::label`, `Cx::tail`).
-fn sheet_row(ui: &Ui, page: f32, label: &str, mark: super::sheet::Mark, size: super::sheet::Size, unit: Option<&str>, control: SheetControl) {
+fn sheet_row(ui: &Ui, page: f32, label: &str, mark: super::sheet::Mark, size: super::sheet::Size, unit: Option<&'static str>, control: SheetControl) {
     use super::sheet;
     let _id = ui.push_id(label);
     let [x, top] = ui.cursor_screen_pos();
@@ -382,17 +382,20 @@ fn sheet_row(ui: &Ui, page: f32, label: &str, mark: super::sheet::Mark, size: su
         if !place.under {
             ui.align_text_to_frame_padding();
         }
-        let room = if place.under { grid.room_under() } else { grid.label_room() };
+        let room = grid.label_room();
         ui.text_colored(theme::DIM, super::fit_text(ui, label, room));
-        sheet::help(ui, "##help", [x + grid.help_x(), top], true);
-        sheet::menu(ui, "##more", [x + grid.menu_x, top], true);
-        let y = if place.under { ui.cursor_screen_pos()[1] } else { top };
+        sheet::menu(ui, "##more", [x + grid.menu_x, top], false);
+        let y = if place.under { ui.cursor_screen_pos()[1].max(top + theme::control_h()) } else { top };
         ui.set_cursor_screen_pos([x + place.x, y]);
+        let _numbers = theme::sheet_numbers(unit, None);
         control(ui, place.w);
         let bottom = ui.item_rect_max()[1].max(y + theme::control_h());
-        if let Some(unit) = unit {
+        if let Some(unit) = unit.filter(|_| label == "Tint") {
             let ty = (y + (theme::control_h() - ui.text_line_height()) * 0.5).round();
-            ui.get_window_draw_list().add_text([x + grid.unit_x, ty], theme::FAINT, unit);
+            let note = place.x + place.w + sheet::GAP;
+            if note + ui.calc_text_size(unit)[0] <= grid.reset_x {
+                ui.get_window_draw_list().add_text([x + note, ty], theme::FAINT, unit);
+            }
         }
         sheet::bar(ui, mark, [x, top], bottom - top);
     });

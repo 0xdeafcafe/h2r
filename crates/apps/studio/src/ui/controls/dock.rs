@@ -19,11 +19,11 @@ use std::collections::HashMap;
 use dear_imgui_rs::{ChildFlags, StyleColor, StyleVar, Ui, WindowFlags};
 
 use super::anchored::{Anchor, Host, place};
-use super::visual::{ToolItem, icon_tool};
+use super::visual::{ToolItem, rail_tool};
 use crate::theme;
 
-/// A folded column's width.
-pub const RAIL: f32 = 28.0;
+/// A folded column's width: a rail's.
+pub const RAIL: f32 = theme::RAIL_W;
 /// A column's inset: its cards stand this far in from its edges.
 pub const EDGE: f32 = 12.0;
 /// How far a corner bar stands in from its host's corner.
@@ -45,7 +45,7 @@ fn inner_edge([x, y]: [f32; 2], size: [f32; 2], side: Side) {
         Side::Left => x + size[0] - 0.5,
         Side::Right => x + 0.5,
     };
-    theme::paint().add_line([lx, y], [lx, y + size[1]], theme::LINE).build();
+    theme::paint().add_line([lx, y], [lx, y + size[1]], theme::LINE_STRONG).build();
 }
 
 /// A column `size` at the cursor: the sidebar surface, its body [`EDGE`]
@@ -69,6 +69,7 @@ pub fn column(ui: &Ui, id: &str, size: [f32; 2], side: Side, body: impl FnOnce()
         let _bg = ui.push_style_color(StyleColor::ChildBg, theme::SIDEBAR);
         let _pad = ui.push_style_var(StyleVar::WindowPadding([EDGE, EDGE]));
         crate::theme::scroll_region(ui, id, [inner[0], body_h], dear_imgui_rs::WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING, "the dock's body, which scrolls", || {
+            let _face = theme::panel_face(ui, false);
             body();
             let overflows = ui.scroll_max_y() > 1.0;
             more = ui.scroll_max_y() - ui.scroll_y() > 1.0;
@@ -105,7 +106,7 @@ const CUE_H: f32 = 28.0;
 /// cue covers no control.
 fn more_below([x, y]: [f32; 2], [w, h]: [f32; 2], more: bool) {
     let dl = theme::paint();
-    dl.add_rect([x, y], [x + w, y + h], theme::SIDEBAR).filled(true).build();
+    dl.add_rect([x, y], [x + w, y + h], theme::PANE).filled(true).build();
     dl.add_line([x, y + 0.5], [x + w, y + 0.5], theme::LINE).build();
     if more {
         let [cx, cy] = [(x + w * 0.5).round(), (y + h * 0.5).round()];
@@ -113,9 +114,9 @@ fn more_below([x, y]: [f32; 2], [w, h]: [f32; 2], more: bool) {
     }
 }
 
-/// A folded column: a [`RAIL`] wide strip `h` tall at the cursor, the
-/// sidebar surface, its icons one under another and the hairline on its
-/// inner edge. The index of the icon clicked.
+/// A folded column: a rail (`theme::RAIL_W` wide) `h` tall at the cursor
+/// on the rail surface, a tab one under another from the rail's inset and
+/// the hairline on its inner edge. The index of the tab clicked.
 pub fn rail(ui: &Ui, id: &str, h: f32, side: Side, items: &[ToolItem]) -> Option<usize> {
     let at = ui.cursor_screen_pos();
     if side == Side::Right {
@@ -123,19 +124,20 @@ pub fn rail(ui: &Ui, id: &str, h: f32, side: Side, items: &[ToolItem]) -> Option
     }
     let mut picked = None;
     {
-        let _bg = ui.push_style_color(StyleColor::ChildBg, theme::SIDEBAR);
-        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 6.0]));
-        crate::theme::scroll_region(ui, id, [RAIL - 1.0, h], WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE, ChildFlags::ALWAYS_USE_WINDOW_PADDING, "the rail", || {
-                let left = ((RAIL - 1.0 - theme::control_h()) * 0.5).round();
+        let _bg = ui.push_style_color(StyleColor::ChildBg, theme::RAIL_BG);
+        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+        crate::theme::scroll_region(ui, id, [theme::RAIL_W - 1.0, h], WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE, ChildFlags::ALWAYS_USE_WINDOW_PADDING, "the rail", || {
+                let _face = theme::panel_face(ui, false);
+                let left = ((theme::RAIL_W - 1.0 - theme::RAIL_ICON) * 0.5).round();
                 for (i, item) in items.iter().enumerate() {
-                    ui.set_cursor_pos([left, ui.cursor_pos()[1]]);
-                    if icon_tool(ui, item) {
+                    ui.set_cursor_pos([left, theme::RAIL_INSET + i as f32 * theme::RAIL_STEP]);
+                    if rail_tool(ui, item) {
                         picked = Some(i);
                     }
                 }
             });
     }
-    inner_edge(at, [RAIL, h], side);
+    inner_edge(at, [theme::RAIL_W, h], side);
     picked
 }
 
@@ -172,12 +174,8 @@ pub fn corner_at(ui: &Ui, id: &str, host: [f32; 4], anchor: Anchor, offset: [f32
             [w + 2.0 * BAR_PAD, h + 2.0 * BAR_PAD]
         },
         |_, _| {
-            let p = theme::paint();
-            let [w, h] = size;
-            if w > 0.0 && h > 0.0 {
-                let r = theme::CONTROL_R + 2.0;
-                p.add_rect([x, y], [x + w, y + h], theme::faded(theme::OVERLAY, 0.94)).filled(true).rounding(r).build();
-                p.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], theme::LINE_STRONG).rounding(r).build();
+            if size[0] > 0.0 && size[1] > 0.0 {
+                theme::panel_rect([x, y], size, true);
             }
         },
     );

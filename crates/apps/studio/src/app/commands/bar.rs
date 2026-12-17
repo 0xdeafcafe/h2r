@@ -187,7 +187,7 @@ fn objects(app: &App) -> Vec<BarEntry> {
     rows
 }
 
-/// The panels of the dock, each by name. Get Started and the menus'
+/// The panels of the dock, each by name. Home and the menus'
 /// commands are the catalogue's rows ([`super::menu_bar::entries`]).
 /// `Switch BSP… bsp_03`: one row per structure BSP of a level of several,
 /// switching the BSP the paired game renders (`AreaAction::Render`,

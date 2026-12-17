@@ -161,7 +161,7 @@ impl PickId {
 
     /// A water ID's owner: the cluster, or the placement.
     pub fn water_owner(self) -> Option<WaterOwner> {
-        (self.kind == PickKind::Water).then(|| {
+        (self.kind == PickKind::Water).then_some({
             if self.owner & WATER_INSTANCE_BIT != 0 {
                 WaterOwner::Instance((self.owner & !WATER_INSTANCE_BIT) as u16)
             } else {

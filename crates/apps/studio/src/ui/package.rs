@@ -153,13 +153,14 @@ pub(super) fn new_package(ui: &Ui, app: &App, name: &mut String, actions: &mut V
 
 pub(super) fn window(
     ui: &Ui,
-    app: &App,
+    app: &mut App,
     key: &WindowKey,
     st: &mut PackageUi,
     dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
     super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).build(|| {
+        let reveal = std::mem::take(&mut app.package_document.reveal_item);
         let Some(read) = &app.package_document.read else {
             states::panel(ui, app, Panel::Package);
             return;
@@ -240,7 +241,7 @@ pub(super) fn window(
             }
             Some(1) => command(actions, m::PACKAGE_PLAY, json!({"id": id, "map": map})),
             Some(3) => {
-                if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                if let Some(path) = crate::ui::file_dialog::FileDialog::new().pick_folder() {
                     command(actions, m::PACKAGE_EXPORT, json!({"id": id, "out": path.join(id)}));
                 }
             }
@@ -281,6 +282,9 @@ pub(super) fn window(
         new_package(ui, app, &mut st.new_name, actions);
 
         // The items: aligned Name and Kind columns at a readable width.
+        if reveal {
+            ui.set_next_item_open(true);
+        }
         if controls::page_section(ui, "package-items", "Items", Some(items.len()), true) {
             let width = ui.content_region_avail()[0].min(ITEMS_MAX_W);
             let flags = theme::table_flags();
@@ -295,11 +299,13 @@ pub(super) fn window(
                     let kind = item["kind"].as_str().unwrap_or_default();
                     ui.table_next_row();
                     ui.table_next_column();
+                    let picked = app.package_document.picked_item.as_deref() == Some(asset);
                     let open = if kind == "edits" && let Some(tag) = item["tag"].as_str() {
                         patch_row(ui, item, asset, tag)
                     } else {
                         let open = ui
                             .selectable_config(format!("{source}##{asset}"))
+                            .selected(picked)
                             .flags(SelectableFlags::SPAN_ALL_COLUMNS)
                             .build();
                         if ui.is_item_hovered() {
@@ -312,8 +318,15 @@ pub(super) fn window(
                         }
                         open
                     };
+                    if picked && reveal {
+                        ui.set_scroll_here_y(0.5);
+                    }
                     ui.table_next_column();
-                    ui.text_disabled(kind);
+                    if picked {
+                        ui.text_colored(theme::ERROR, kind);
+                    } else {
+                        ui.text_disabled(kind);
+                    }
                     if open {
                         open_asset = Some(item);
                     }

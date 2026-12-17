@@ -520,7 +520,7 @@ fn games_keep_the_registry_order_and_content_comes_last() {
 }
 
 #[test]
-fn get_started_counts_what_opens_what_to_import_and_an_empty_install() {
+fn home_counts_what_opens_what_to_import_and_an_empty_install() {
     use super::level_catalog::{ContentSummary, StartState};
 
     // Nothing looked at yet, then an empty folder: empty.
@@ -537,9 +537,14 @@ fn get_started_counts_what_opens_what_to_import_and_an_empty_install() {
 
     // A folder of sources not imported yet: missing content.
     let t = Temp::new("catalog-start-missing");
-    let app = scanned(&t);
+    let mut app = scanned(&t);
+    // The bare fixture lacks the base discs for the real install check.
+    // Give Games new sources, excluding the two kinds it cannot open.
+    let f = app.content().unwrap();
+    let found = super::content_sources::Found::for_test(f.folder.clone(), f.scan.clone(), f.levels.clone());
+    app.set_content_for_shot(found);
     let summary = app.content_summary();
-    assert!(summary.to_import > 0, "{summary:?}");
+    assert_eq!(summary.to_import, 2, "Custom Edition and Halo 2 DLC: {summary:?}");
     assert_eq!(summary.state(), StartState::MissingContent);
     assert_eq!(summary.json()["state"], "missing_content");
 

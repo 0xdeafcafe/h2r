@@ -20,6 +20,17 @@ fn definition(size: u32, fields: &str) -> StructDef {
 }
 
 #[test]
+fn fixed_text_keeps_its_declared_span_with_or_without_a_local_definition() {
+    let def = definition(8, "  0 char[8] name");
+    let ext = plugin(8, r#"<ascii offset="0" name="Label" length="8"/>"#);
+    for local in [None, Some(&def)] {
+        let result = merge(local, &ext, 8);
+        assert!(result.conflicts.is_empty());
+        assert_eq!(result.layout.fields[0].kind, Type::Text { len: 8 });
+    }
+}
+
+#[test]
 fn our_name_and_description_precede_the_plugin_alias_and_comment() {
     let def = definition(4, r#"  0 f32 invented_spin doc="Our invented rate.""#);
     let ext = plugin(4, r#"<float32 offset="0" name="Invented whirl" comment="Invented note."/>"#);

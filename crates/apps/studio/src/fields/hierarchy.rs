@@ -40,7 +40,7 @@ pub(super) fn row_backdrop(ui: &Ui, selected: bool) {
     }
 }
 
-/// A list's header line: a band the field rows do not have, from `top` to
+/// An embedded list's header line: a band the field rows do not have, from `top` to
 /// `right`.
 pub(super) fn header_band(ui: &Ui, top: [f32; 2], right: f32, selected: bool) {
     let max = [right, top[1] + ui.frame_height()];
@@ -79,6 +79,35 @@ fn fill(ui: &Ui, min: [f32; 2], max: [f32; 2], colour: [f32; 4]) {
 
 fn accent_bar(ui: &Ui, top: [f32; 2], bottom: f32) {
     fill(ui, top, [top[0] + BAR, bottom], theme::ACCENT);
+}
+
+/// The card foot keeps the bytes visible in the count, even folded.
+pub(super) fn foot(rows: &[&super::Row]) -> String {
+    let (mut unnamed, mut reserved, mut padding) = (0, 0, 0);
+    for r in rows {
+        if let tags::registry::Kind::Pad { len } = r.field.kind {
+            padding += len;
+        } else if super::row::storage(r) {
+            reserved += 1;
+        } else {
+            unnamed += 1;
+        }
+    }
+    if padding == 0 && reserved == 0 {
+        return super::row::group_label(unnamed);
+    }
+    let mut parts = Vec::new();
+    if unnamed > 0 {
+        parts.push(format!("{unnamed} unnamed"));
+    }
+    if reserved > 0 {
+        parts.push(format!("{reserved} reserved"));
+    }
+    if padding > 0 {
+        let unit = if padding == 1 { "byte" } else { "bytes" };
+        parts.push(format!("{padding} {unit} of padding"));
+    }
+    parts.join(" · ")
 }
 
 /// One step of a scope line: the list, the element's index as `parts[1]`

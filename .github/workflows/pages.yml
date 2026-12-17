@@ -1,81 +1,24 @@
 name: Pages
 
-# Checks h2r in the browser (the Live app's /halo2/ route, web/src/halo2/;
-# crates/apps/h2-web; and Studio at /halo2/editor/ from crates/apps/studio-web)
-# builds and passes its tests on every push to master and pull request that
-# touches it. It deploys nothing: the page is served at live.forbes.red/halo2/
-# by the Live deploy (docs/apps/h2-web/web-play.md,
-# docs/apps/studio-web/web-editor.md).
+# CI calls this workflow for changes to the browser app and its modules.
+# Live deploy can reuse a complete build from the same master commit
+# (docs/apps/h2-web/web-play.md, docs/apps/studio-web/web-editor.md).
 
 on:
-  push:
-    branches: [master]
-    paths: &paths
-      - web/src/halo2/**
-      - web/public/halo2/**
-      - web/test/halo2/**
-      - web/scripts/halo2/**
-      - crates/apps/h2-web/**
-      - crates/formats/xiso/**
-      - crates/formats/xbe/**
-      - crates/formats/map/**
-      # The game crates the page's module builds from, and their deps.
-      - crates/engine/sim-core/**
-      - crates/engine/sim-world/**
-      - crates/engine/frame-scene/**
-      - crates/platform/frame-types/**
-      - crates/recompiler/simd/**
-      - crates/recompiler/x87/**
-      # The boot load (h2-web feature `boot`, docs/apps/h2-web/web-play.md):
-      # the asset loads, the fonts, and what they pull in.
-      - crates/platform/assets/**
-      - crates/platform/gfx/**
-      - crates/platform/vr-tuning/**
-      - crates/platform/canvas-fit/**
-      - crates/formats/shaders/**
-      - crates/formats/font/**
-      - crates/runtime/mem-watch/**
-      # The web editor's field registry and what it pulls in
-      # (docs/apps/studio-web/web-editor.md).
-      - crates/formats/tags/**
-      - crates/formats/content/**
-      - crates/formats/host-dirs/**
-      # Studio in the browser at /editor/ (docs/apps/studio-web/web-editor.md).
-      - crates/apps/studio/**
-      - crates/apps/studio-web/**
-      - scripts/studio-web.sh
-      # The lifted game (docs/apps/web-runtime/web-runtime.md): the runtime, the
-      # backend and its contract, and the lifter.
-      - crates/apps/web-runtime/**
-      - crates/recompiler/wasmgen/**
-      - crates/recompiler/wasmgen-abi/**
-      - crates/apps/lift-web/**
-      - scripts/game-web.sh
-      # What the page shares with the Live app: the tokens, the route, the
-      # one build and the one install.
-      - web/src/shared/**
-      - web/src/index.tsx
-      - web/src/routes.ts
-      - web/vite.config.ts
-      - web/package.json
-      - web/bun.lock
-      - web/tsconfig.json
-      - .github/workflows/pages.yml
-      - .github/actions/web-tools/**
-  pull_request:
-    paths: *paths
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 env:
   CARGO_INCREMENTAL: "0"
-  RUSTC_WRAPPER: ""
+  RUSTC_WRAPPER: sccache
+  SCCACHE_GHA_ENABLED: "true"
 
 # The wasm32 check of the game crates is CI's (ci.yml, job `wasm32`), which
 # runs on the same pushes.
@@ -88,10 +31,15 @@ jobs:
       - uses: ./.github/actions/lfs # the dashboard font
       - name: Install Rust
         run: scripts/ci/install-rust.sh --target wasm32-unknown-unknown
+      # Use the same crate and registry caches as Live's browser jobs.
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        with:
+          version: v0.20.1
       - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
         with:
-          shared-key: web
+          shared-key: live-web
           cache-on-failure: true
+          cache-targets: false
       # wasm-bindgen-cli and the Emscripten SDK for the module steps below,
       # which are advisory too.
       - uses: ./.github/actions/web-tools
@@ -116,31 +64,55 @@ jobs:
       # The lifted game (docs/apps/web-runtime/web-runtime.md, "Building it"): the
       # web runtime (feature `draw`) with its wasm-bindgen glue and the
       # lifter into web/public/halo2/game/, which the game worker loads at
-      # Play. Not yet seen passing, so continue-on-error; when it fails, the
-      # page says the modules aren't in this build.
+      # Play. A failure leaves Live to build the modules itself.
       - name: Build the lifted game's modules for the browser
+        id: game
         continue-on-error: true
         run: |
           command -v wasm-bindgen >/dev/null || cargo install wasm-bindgen-cli --version 0.2.130 --locked
           scripts/game-web.sh
       # Studio in the browser (docs/apps/studio-web/web-editor.md, "Building it"):
       # the studio-web module, its wasm-bindgen glue and the Dear ImGui
-      # provider into web/public/halo2/studio/, which /editor/ loads. Not yet
-      # seen passing, so continue-on-error: it doesn't hold the deploy, and a
-      # failure is an error annotation on the run (the next step), not a
-      # silent skip. When it fails, /editor/ says Studio could not start.
+      # provider into web/public/halo2/studio/. Like the game, its build
+      # is advisory. Annotate failures so they are visible on the run.
       - name: Build Studio for the browser
         id: studio
         continue-on-error: true
         run: |
+          # shellcheck source=/dev/null
           source ~/emsdk/emsdk_env.sh
           scripts/studio-web.sh
       - name: Studio's web build failed
         if: ${{ always() && steps.studio.outcome == 'failure' }}
         run: |
-          echo "::error title=Studio for the browser did not build::scripts/studio-web.sh failed; the site ships without a Studio module. See the 'Build Studio for the browser' step."
+          echo "::error title=Studio for the browser did not build::scripts/studio-web.sh failed. See the 'Build Studio for the browser' step."
       # The one app (dist/, the page's public files in dist/halo2/), as the
       # Live deploy builds it.
       - name: Build the site
         working-directory: web
         run: bun run build
+      # Both advisory builds must succeed before Live can reuse the bundle.
+      - name: Check browser modules for Live
+        id: modules
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/master' &&
+          steps.game.outcome == 'success' && steps.studio.outcome == 'success'
+        continue-on-error: true
+        run: scripts/ci/check-web-modules.sh web/public/halo2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.modules.outcome == 'success'
+        with:
+          name: web-modules
+          # The provider also writes C++ sources and compiler inputs here.
+          path: |
+            web/public/halo2/h2-web.wasm
+            web/public/halo2/game/*.js
+            web/public/halo2/game/*.wasm
+            web/public/halo2/studio/*.js
+            web/public/halo2/studio/*.wasm
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+      - name: sccache statistics
+        if: always()
+        run: sccache --show-stats

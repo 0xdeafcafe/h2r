@@ -385,7 +385,7 @@ fn explicit_variant(source: &Tag) -> Option<&'static str> {
             .and_then(|row| row.structure("object"))
     };
     match object.and_then(|row| row.string_id_text("default model variant")) {
-        Some(value) if value.is_empty() => Some("default"),
+        Some("") => Some("default"),
         _ => None,
     }
 }

@@ -223,8 +223,8 @@ pub fn hud(source: &Tag, globals: &Tag, donor: &Block, skin: i64, view: View) ->
             gaps.push(format!("{}: donor number is not start-justified; source font metrics are unavailable", placed.role.name()));
             continue;
         }
-        let touched = [at + 0x40..at + 0x44];
-        if child.fixups.iter().any(|f| touched.iter().any(|range| range.contains(&(f.offset as usize)))) {
+        let touched = at + 0x40..at + 0x44;
+        if child.fixups.iter().any(|f| touched.contains(&(f.offset as usize))) {
             gaps.push(format!("{}: canonical placement overlaps a relocation", placed.role.name()));
             continue;
         }

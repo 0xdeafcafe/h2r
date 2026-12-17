@@ -233,6 +233,7 @@ fn record(m: &dyn GuestMemory, global: u32, field: u32) -> Result<u32, MemFault>
 
 /// The in-cinematic byte (`[0x00510c50] + 5`) as the guest holds it, `None`
 /// before the cinematic block exists.
+#[cfg(any(feature = "runtime-glue", test))]
 pub fn in_cinematic(m: &dyn GuestMemory) -> Option<bool> {
     let block = m.u32(CINEMATIC).ok().filter(|b| *b != 0)?;
     Some(m.u8(block.wrapping_add(5)).ok()? != 0)
@@ -244,6 +245,7 @@ pub fn in_cinematic(m: &dyn GuestMemory) -> Option<bool> {
 /// skipped cutscene that began after its save is passed over by the restored
 /// script, so its own `cinematic_stop` never runs), so the watchers' last
 /// word is stale until this runs. Returns what the byte holds.
+#[cfg(any(feature = "runtime-glue", test))]
 pub fn resync_cinematic(m: &dyn GuestMemory) -> Option<bool> {
     let on = in_cinematic(m)?;
     super::cinematic_changed(on);

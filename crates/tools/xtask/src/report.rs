@@ -230,11 +230,10 @@ pub fn render(title: &str, summary: &Summary, ledger: &[String]) -> String {
     let _ = writeln!(out, "\n{title}");
     let width = summary.keys().map(String::len).chain(ledger.iter().map(String::len)).max().unwrap_or(5).max(7);
     let _ = writeln!(out, "  {:width$}  {:>6}  {:>6}  {:>7}  slowest", "package", "passed", "failed", "skipped");
-    let (mut passed, mut failed, mut skipped) = (0, 0, 0);
+    let (mut passed, mut failed) = (0, 0);
     for (package, s) in summary {
         passed += s.passed;
         failed += s.failed;
-        skipped += s.skipped.unwrap_or(0);
         let slow = s.slowest.as_ref().map_or(String::new(), |(n, t)| format!("{t:.1}s {n}"));
         let skip = s.skipped.map_or("-".to_owned(), |n| n.to_string());
         let mark = if s.failed > 0 { "!" } else { " " };
@@ -243,6 +242,8 @@ pub fn render(title: &str, summary: &Summary, ledger: &[String]) -> String {
     for package in ledger {
         let _ = writeln!(out, "  {package:width$}  passed before with the same inputs (ledger)");
     }
+    let skipped: Option<usize> = summary.values().map(|s| s.skipped).sum();
+    let skipped = skipped.map_or("-".to_owned(), |n| n.to_string());
     let _ = writeln!(out, "  {:width$}  {passed:>6}  {failed:>6}  {skipped:>7}", "total");
     for (package, s) in summary {
         for (name, output) in &s.failures {
@@ -330,6 +331,7 @@ assertion `left == right` failed
         assert!(text.contains("    thread 'lobby::joins' panicked at"), "{text}");
         assert!(text.contains("FAILED cli: hangs"), "{text}");
         assert!(text.contains("hs"), "{text}");
+        assert!(text.lines().any(|l| l.starts_with("  total") && l.ends_with('-')), "{text}");
         assert!(text.lines().any(|l| l.starts_with("  total") && l.contains(" 3 ") && l.contains(" 2 ")), "{text}");
     }
 

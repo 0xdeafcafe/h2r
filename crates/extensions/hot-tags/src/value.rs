@@ -24,6 +24,7 @@ pub fn kind_text(kind: &Kind) -> String {
             &format!("{}{}", if *signed { "i" } else { "u" }, bytes * 8),
             *count,
         ),
+        Kind::Text { len } => format!("char[{len}]"),
         Kind::Float { count } => n("f32", *count),
         Kind::Enum { bytes, .. } => format!("enum{}", bytes * 8),
         Kind::Flags { bytes, .. } => format!("flags{}", bytes * 8),
@@ -85,6 +86,7 @@ fn datum_json(d: u32) -> Value {
 /// `bytes` (exactly [`width`] of them) as JSON.
 pub fn read(kind: &Kind, bytes: &[u8]) -> Value {
     match kind {
+        Kind::Text { .. } => Value::String(tags::registry::text(bytes)),
         Kind::Int {
             bytes: w,
             signed,
@@ -256,6 +258,10 @@ pub fn encode(
             }
             Ok(out)
         }
+        Kind::Text { len } => {
+            let text = v.as_str().ok_or_else(|| format!("{what}: text wanted"))?;
+            tags::registry::text_bytes(text, *len)
+        }
         Kind::Float { count } => {
             let mut out = Vec::new();
             for x in several(v, *count, what)? {
@@ -367,6 +373,16 @@ mod tests {
 
     fn none(_: u32) -> Option<FourCC> {
         None
+    }
+
+    #[test]
+    fn fixed_text_is_one_string_with_room_for_a_terminator() {
+        let k = Kind::Text { len: 4 };
+        assert_eq!(kind_text(&k), "char[4]");
+        assert_eq!(read(&k, b"all\0"), json!("all"));
+        assert_eq!(encode(&k, &json!("a"), &[0; 4], &none).unwrap(), b"a\0\0\0");
+        assert!(encode(&k, &json!("long"), &[0; 4], &none).is_err());
+        assert!(encode(&k, &json!([0, 0, 0, 0]), &[0; 4], &none).is_err());
     }
 
     #[test]

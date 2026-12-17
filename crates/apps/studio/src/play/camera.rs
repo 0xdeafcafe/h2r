@@ -128,6 +128,12 @@ impl Pose {
         json!({"eye": self.eye, "yaw": self.yaw, "pitch": self.pitch, "fov": self.fov})
     }
 
+    pub(crate) fn padded(mut self, scale: f32) -> Self {
+        let half = (self.fov.to_radians() * 0.5).tan() * scale;
+        self.fov = (2.0 * half.atan()).to_degrees().min(*ViewParams::FOV_DEGREES.end());
+        self
+    }
+
     /// The camera the game draws this pose with in a picture of `aspect`
     /// (width over height): [`Camera::ray`] unprojects a pixel of the
     /// picture, [`Camera::project`] finds a world point's pixel, and its
@@ -381,11 +387,18 @@ impl Play {
     }
 
     fn send_camera(&self, app: &mut App, now: std::time::Instant) {
-        let eye = Pose::of(app.session.camera(), picture_aspect(app));
+        let mut eye = Pose::of(app.session.camera(), picture_aspect(app));
+        let wide = super::pane_size::overscan(app);
+        if wide {
+            eye = eye.map(|pose| pose.padded(app.pairing.pane.margin.scale()));
+        }
         let pairing = &mut app.pairing;
         let stepped = pairing.view.step(&mut Queued(self, &pairing.live_camera), eye);
         match stepped {
             Ok(true) => {
+                if wide && let Some(pose) = eye {
+                    app.pairing.pane.margin.sent(pose, now);
+                }
                 app.pairing.world_pick.camera_moved();
                 if let Some(picture) = app.pairing.picture.as_mut() {
                     picture.note_input(now);

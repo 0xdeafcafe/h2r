@@ -232,7 +232,7 @@ mod tests {
                 }],
             }],
         };
-        let compact = compact(&streams, &[section.clone()], &bones, &markers, &[], 4).unwrap();
+        let compact = compact(&streams, std::slice::from_ref(&section), &bones, &markers, &[], 4).unwrap();
         assert_eq!(
             compact.old_to_new,
             vec![Some(0), None, Some(1), Some(2), Some(3), None]

@@ -33,7 +33,7 @@ command bar and `shell.menus`.
 | File | New ▸, Open ▸, Sources (Games, Imports...), Save, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, the two write rules |
 | View | Frame scenario, Frame selection, Gizmo ▸, Snapping ▸, Halo 1 overlay, Environment, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (every side and drawer panel, [frame.md](frame.md#docking)) |
-| Go | Command bar, Quick open, Get Started, World, Back, Forward, Next and Previous tab |
+| Go | Command bar, Quick open, Home, World, Back, Forward, Next and Previous tab |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, the game switches, Pending edits, Inspect (Session, Rendering, Objects, VR) |
 | Window | Minimize, Zoom, Bring All to Front |
 | Help | Keyboard shortcuts (a page of the strip, [frame.md](frame.md#tool-pages)) |

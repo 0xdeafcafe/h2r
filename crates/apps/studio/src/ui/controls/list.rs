@@ -93,7 +93,7 @@ impl<'a> ListRow<'a> {
         }
         if !shown.is_empty() && ui.is_item_visible() {
             let room = ui.item_rect_size()[0];
-            let text = theme::fit(ui, shown, (room - 2.0 * inset).max(0.0));
+            let text = theme::fit_key(ui, shown, (room - 2.0 * inset).max(0.0));
             let top = y + ((self.height - ui.text_line_height()) * 0.5).round();
             ui.get_window_draw_list().add_text([x + inset, top], theme::faded(ink, ui.clone_style().alpha()), &*text);
         }
@@ -191,7 +191,7 @@ pub fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
     let room = (right - left).max(1.0);
     let line = ui.text_line_height();
     let top = y + ((THUMB_ROW_H - 2.0 * line - 2.0) * 0.5).round();
-    dl.add_text([left, top], theme::TEXT, &theme::fit(ui, r.title, room));
+    dl.add_text([left, top], theme::TEXT, &theme::fit_key(ui, r.title, room));
     let meta = theme::fit(ui, r.meta, room);
     dl.add_text([left, top + line + 2.0], theme::DIM, &meta);
     let mut cx = left + ui.calc_text_size(&meta)[0] + 8.0;
@@ -242,7 +242,7 @@ mod tests {
                         let mut check = || {
                             let [x, y] = ui.window_pos();
                             let [w, h] = ui.window_size();
-                            let [px, py] = density.space().window_padding;
+                            let [px, py] = theme::WINDOW_PADDING;
                             assert_eq!(ui.cursor_screen_pos(), [x + px, y + py]);
                             assert_eq!(ui.content_region_avail(), [w - 2.0 * px, h - 2.0 * py]);
                             list_row(ui, "Select", false);
@@ -273,7 +273,7 @@ mod tests {
                     for density in [Density::Compact, Density::Comfortable] {
                         let _density = theme::density(ui, density);
                         let start = ui.cursor_screen_pos();
-                        let [px, py] = density.space().window_padding;
+                        let [px, py] = theme::WINDOW_PADDING;
                         let pitch = density.space().row_h;
                         let gap = ui.clone_style().item_spacing();
                         theme::inset_pane(ui, &format!("rows-{density:?}"), [360., 180.], || {

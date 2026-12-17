@@ -311,7 +311,7 @@ fn start_menu(ui: &Ui, listed: &[presets::Listed], dialogs: bool, actions: &mut 
     };
     if picked
         && off.is_none()
-        && let Some(path) = rfd::FileDialog::new().add_filter("Game variant", &[variants::portable::EXTENSION]).pick_file()
+        && let Some(path) = crate::ui::file_dialog::FileDialog::new().add_filter("Game variant", &[variants::portable::EXTENSION]).pick_file()
     {
         edit(actions, PresetEdit::Import(path));
     }
@@ -568,7 +568,7 @@ fn head(ui: &Ui, app: &App, p: &rules::preset::Preset, shown: Shown, dialogs: bo
             row.ui().set_item_tooltip("Play this preset on the open level");
         }
         if row.action_off("Export\u{2026}", "preset-export", no_picker)
-            && let Some(path) = rfd::FileDialog::new()
+            && let Some(path) = crate::ui::file_dialog::FileDialog::new()
                 .add_filter("Game variant", &[variants::portable::EXTENSION])
                 .set_file_name(format!("{}.{}", p.name, variants::portable::EXTENSION))
                 .save_file()

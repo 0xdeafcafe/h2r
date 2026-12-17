@@ -6,7 +6,7 @@
 //! the tags searched and move a cursor with Up and Down; a result can be
 //! revealed in the unfiltered tree, and once the words hold still the top
 //! match opens unless the tag in front is a match. As a tree (Results:
-//! Folders) the words keep the tree to the tags they match by name, type and
+//! Path) the words keep the tree to the tags they match by name, type and
 //! path: every folder on a match's path open, the folders with none gone. A
 //! folder can still be shut, and clearing the words gives back the folders
 //! that were open (`tag_tree::Folds`).
@@ -27,6 +27,7 @@ use super::tag_tree::{self, Node, Tag, Tree};
 use super::{map_list::MapListUi, tags::preview};
 use crate::app::frame::{NodeType, TagsHome};
 use crate::app::graph::Address;
+use crate::app::kinds;
 use crate::app::{Action, App};
 use crate::theme;
 use crate::viewport::Gpu;
@@ -89,16 +90,7 @@ pub struct LibraryUi {
     /// mode can be on while the list is not offered).
     bible_shown: bool,
     bible_state: super::reference::BibleUi,
-    /// The search words and when (`Ui::time`) they last changed: a search
-    /// that holds still opens its top match ([`SETTLE`]).
-    settle: Option<(String, f64)>,
-    /// The words whose top match was opened, so it opens once.
-    followed: Option<String>,
 }
-
-/// How long (s) search words hold still before the top match opens, when
-/// the tag in front is not one of the matches.
-const SETTLE: f64 = 0.4;
 
 impl LibraryUi {
     /// The addresses of the tags last read.
@@ -288,15 +280,21 @@ fn map_filter(held: &[String], picked: &[String], shared: bool) -> bool {
     }
 }
 
-/// The tags re-rooted under their type's word, flat beneath it: View by Type.
+/// The tags re-rooted under their type's folder, flat beneath it: View by Type.
+/// A named type's folder is `Biped  bipd` (the word, two spaces, the code);
+/// a type with no word is its lower-case code alone.
 fn by_type(tags: &[Tag]) -> Vec<Tag> {
     tags.iter()
         .map(|t| {
-            let kind = crate::app::kinds::group_word(group_code(&t.group))
-                .map_or_else(|| t.group.clone(), |k| k.to_owned())
-                .replace(['\\', '/'], " ");
+            let code = group_code(&t.group);
+            let label = kinds::group_label(code);
+            let folder = match kinds::group_word(code) {
+                Some(word) => format!("{word}  {}", kinds::group_code_text(code)),
+                None => label,
+            }
+            .replace(['\\', '/'], " ");
             let name = t.path.rsplit(['\\', '/']).next().unwrap_or(&t.path);
-            Tag { path: format!("{kind}\\{name}"), group: t.group.clone(), address: t.address.clone() }
+            Tag { path: format!("{folder}\\{name}"), group: t.group.clone(), address: t.address.clone() }
         })
         .collect()
 }
@@ -375,15 +373,12 @@ fn stepped(at: Option<usize>, delta: isize, len: usize) -> Option<usize> {
     Some(at.map_or(0, |at| at.saturating_add_signed(delta).min(last)))
 }
 
-/// Draw the Tags home's tree in the current window. `repo` is the
-/// Repository's column: a click on a tag shows the fields at once.
-#[allow(clippy::too_many_arguments)]
+/// Draw the tag sidebar's Everything scope.
 pub fn draw(
     ui: &Ui,
     app: &mut App,
     st: &mut LibraryUi,
     id: &str,
-    repo: bool,
     _gpu: &mut Gpu<'_>,
     _pictures: &mut MapListUi,
     actions: &mut Vec<Action>,
@@ -424,7 +419,7 @@ pub fn draw(
     let package_mark = |address: &str| marks.and_then(|m| m.get(address).copied());
     let home = if map.is_none() { app.frame.tags_home.clone() } else { TagsHome::default() };
     let tk = tokens(&st.text);
-    // Words list the ranked matches flat; as a tree (Results: Folders) they
+    // Words list the ranked matches flat; as a tree (Results: Path) they
     // filter the tree in folder order.
     st.folds.set_filter(if home.by_type || !home.search_tree { "" } else { tk.text.as_str() });
     let by_maps = !home.maps.is_empty() || !tk.maps.is_empty();
@@ -446,7 +441,7 @@ pub fn draw(
                 Err(error.clone())
             } else {
                 Ok(app.tags.tags().iter().filter_map(|entry| {
-                    let group = tags::defs::fourcc_text(entry.group);
+                    let group = kinds::normalise_group(&tags::defs::fourcc_text(entry.group));
                     let mark = NodeType::of_group(&group).mark;
                     if tag_type.is_some_and(|ty| !ty.starts_with(mark)) {
                         return None;
@@ -457,7 +452,7 @@ pub fn draw(
             }
         } else {
             crate::api::bench::library_tags(app, None, tag_type, query["origin"].as_str())
-                .map(|rows| rows.into_iter().map(|r| Tag { path: r.path, group: r.group, address: r.address }).collect())
+                .map(|rows| rows.into_iter().map(|r| Tag { path: r.path, group: kinds::normalise_group(&r.group), address: r.address }).collect())
         };
         let tags = tags.map(|tags| {
             tags.into_iter()
@@ -495,31 +490,34 @@ pub fn draw(
         st.read = Some((query, answer));
     }
 
-    // One row: the heading, the tag count, and New tag at the right.
-    let (title, new_id) = match &map {
-        Some(map) => (format!("Tags in {map}"), "new-map-tag"),
-        None => ("Tags".to_owned(), "new-repository-tag"),
-    };
-    ui.align_text_to_frame_padding();
-    theme::section(ui, &title);
-    let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
+    // One row: the tag count and New tag. The sidebar head names the library.
+    let [left, top] = ui.cursor_pos();
+    let right = left + ui.content_region_avail()[0];
     let picker_w = ui.calc_text_size(format!("New tag{}", super::controls::ELLIPSIS))[0]
         + 2.0 * ui.clone_style().frame_padding()[0];
+    let picker_x = (right - picker_w + ui.clone_style().frame_padding()[0]).max(left);
+    if let Some(map) = &map {
+        ui.align_text_to_frame_padding();
+        ui.text(format!("Tags in {map}"));
+    }
     if let Some((_, Ok(View::Tree(tree, searched)))) = &st.read {
         let count = match searched {
             Some(of) => format!("{} of {} tags", grouped(tree.total), grouped(*of)),
             None => format!("{} tags", grouped(tree.total)),
         };
-        let w = ui.calc_text_size(&count)[0];
-        let x = right - picker_w - ui.clone_style().item_spacing()[0] - w;
-        if x > ui.item_rect_max()[0] - ui.window_pos()[0] + 8.0 {
-            ui.same_line_with_pos(x);
+        let w = ui.calc_text_size(&count)[0] + ui.clone_style().item_spacing()[0];
+        let x = if map.is_none() { left } else { picker_x - w };
+        if (map.is_none() && x + w <= picker_x)
+            || (map.is_some() && x > ui.item_rect_max()[0] - ui.window_pos()[0] + 8.0)
+        {
+            ui.set_cursor_pos([x, top]);
             ui.align_text_to_frame_padding();
             ui.text_disabled(&count);
         }
     }
     // The ghost's text, not its padding, ends at the content edge.
-    ui.same_line_with_pos((right - picker_w + ui.clone_style().frame_padding()[0]).max(0.0));
+    ui.set_cursor_pos([picker_x, top]);
+    let new_id = if map.is_some() { "new-map-tag" } else { "new-repository-tag" };
     if super::controls::picker_text(ui, "New tag", new_id) {
         use crate::app::assets::NewTagScope;
         let scope = map.clone().map_or(NewTagScope::Repository, NewTagScope::Map);
@@ -537,7 +535,7 @@ pub fn draw(
         st.bible_shown = bible_offered && st.bible;
     }
     if bible_offered && st.bible {
-        super::reference::library(ui, app, &mut st.bible_state, &mut st.text, id, repo);
+        super::reference::library(ui, app, &mut st.bible_state, &mut st.text, id, false);
         return;
     }
     // One row: the search takes what the combos leave, at least 160 pt.
@@ -546,12 +544,15 @@ pub fn draw(
     let avail = ui.content_region_avail()[0];
     let combos = 132.0 + spacing + if map.is_none() { 116.0 + spacing } else { 0.0 };
     let wrapped = avail < 160.0 + combos || converted::game(&st.text).is_some();
-    theme::search(
+    // The sidebar's search takes the keyboard when Cmd+L or Cmd+F asked.
+    let focus = id == "here" && std::mem::take(&mut app.frame.library.focus);
+    theme::search_focus(
         ui,
         &format!("##library-text-{id}"),
         "Search tags · h1 / h3",
         &mut st.text,
         if wrapped { avail } else { avail - combos },
+        focus,
     );
     if let Some(game) = converted::game(&st.text) {
         st.converted.draw(ui, app, &st.text, game);
@@ -597,7 +598,7 @@ pub fn draw(
             ui.text_disabled("View by");
             ui.same_line();
             if let Some(i) =
-                super::controls::segmented(ui, &["Folders", "Type"], &format!("library-by-{id}"), usize::from(home.by_type))
+                super::controls::segmented(ui, &["Path", "Type"], &format!("library-by-{id}"), usize::from(home.by_type))
             {
                 home.by_type = i == 1;
             }
@@ -605,7 +606,7 @@ pub fn draw(
             ui.text_disabled("Results");
             ui.same_line();
             let on = usize::from(home.search_tree && !home.by_type);
-            if let Some(i) = super::controls::segmented(ui, &["List", "Folders"], &format!("library-results-as-{id}"), on) {
+            if let Some(i) = super::controls::segmented(ui, &["List", "Path"], &format!("library-results-as-{id}"), on) {
                 home.search_tree = i == 1;
                 home.by_type = false;
             }
@@ -668,7 +669,7 @@ pub fn draw(
                 level.as_ref().map(|(m, n)| (m.as_str(), *n)),
                 crate::app::tags_side::Library::of(Some(e.as_str())),
             );
-            if super::frame::bench_is_empty(app) && state.list_quiet() {
+            if super::frame::bench_is_empty(app) && !app.home_front() && state.list_quiet() {
                 return;
             }
             theme::section(ui, state.title());
@@ -687,14 +688,14 @@ pub fn draw(
                 if pressed {
                     match act {
                         crate::app::tags_side::EmptyAction::SetUpLibrary => {
+                            if app.frame.library.overlay {
+                                app.frame.library.fold();
+                            }
                             app.frame.home_extract = true;
                             actions.push(Action::ShowHome);
                         }
                         crate::app::tags_side::EmptyAction::BrowseLevel => {
                             actions.push(Action::Row(crate::ui::content_rows::Row::MapTags));
-                        }
-                        crate::app::tags_side::EmptyAction::OpenLevel => {
-                            actions.push(Action::ShowHome);
                         }
                     }
                 }
@@ -705,7 +706,7 @@ pub fn draw(
     if let View::Search { tags, total } = view {
         let mut cursor = st.selected.as_ref().and_then(|address| tags.iter().position(|tag| tag.address == *address));
         let mut moved = false;
-        if ui.is_window_focused() {
+        if ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS) {
             let delta = if ui.is_key_pressed(Key::DownArrow) {
                 1
             } else if ui.is_key_pressed(Key::UpArrow) {
@@ -742,28 +743,6 @@ pub fn draw(
             }
         }
         let mut picked = None;
-        // The tag in front follows a search on the Repository: once the
-        // words hold still, the top match opens, unless the tag in front is
-        // one of the matches already.
-        if repo && !tags.is_empty() {
-            let now = ui.time();
-            if st.settle.as_ref().is_none_or(|(words, _)| *words != tk.text) {
-                st.settle = Some((tk.text.clone(), now));
-            }
-            if let Some((words, since)) = st.settle.clone()
-                && st.followed.as_ref() != Some(&words)
-            {
-                if now - since >= SETTLE {
-                    st.followed = Some(words);
-                    let front = app.frame.chain.current().map(|l| l.address.to_string());
-                    if !front.is_some_and(|f| tags.iter().any(|t| t.address == f)) {
-                        picked = Some(tags[0].address.clone());
-                    }
-                } else {
-                    crate::perf::keep_drawing("tag search settles");
-                }
-            }
-        }
         let mut open_tag = None;
         let footer = ui.frame_height_with_spacing();
         // The tag list is data: the compact density.
@@ -777,7 +756,7 @@ pub fn draw(
             for i in clipper.iter() {
                 let tag = &tags[i];
                 let group = group_code(&tag.group);
-                let kind = crate::app::kinds::group_word(group).unwrap_or(&tag.group);
+                let kind = kinds::group_label(group);
                 let (label_ink, changed) = edit_mark(app, st.level_tags.get(&tag.address).copied(), package_mark(&tag.address));
                 let _ink = theme::tree_label_ink(label_ink);
                 let (folder, name) = match tag.path.rsplit_once(['\\', '/']) {
@@ -796,10 +775,13 @@ pub fn draw(
                         selected: on,
                         icon: Some(theme::type_glyph::tag(group)),
                         label: name,
-                        note: Some(kind),
+                        note: Some(&kind),
                         trailing: changed,
                     },
                 );
+                if double_click(ui) {
+                    open_tag = Some(tag.address.clone());
+                }
                 // A tag drags to a reference field, the viewport or a palette.
                 super::interact::drag_source(ui, name, || crate::app::interact::Payload::Tag(tag.address.clone()));
                 row_peek(ui, app, &tag.address);
@@ -812,54 +794,39 @@ pub fn draw(
                 let [x, y] = ui.cursor_screen_pos();
                 let width = ui.content_region_avail()[0].max(1.0);
                 hit |= ui.invisible_button(format!("##library-result-path-{}", tag.address), [width, 16.0]);
+                if double_click(ui) {
+                    open_tag = Some(tag.address.clone());
+                }
                 row_peek(ui, app, &tag.address);
                 let caption = theme::fit(ui, &format!("{}  {folder}", tag.group), (width - 36.0).max(0.0));
                 ui.get_window_draw_list().add_text([x + 28.0, y], theme::FAINT, &caption);
                 if hit {
                     picked = Some(tag.address.clone());
-                    if ui.is_mouse_double_clicked(MouseButton::Left) {
-                        open_tag = Some(tag.address.clone());
-                    }
                 }
             }
         });
         drop(dense);
         ui.text_disabled("Up/Down move \u{b7} Enter opens \u{b7} Alt+Enter opens Tag data");
-        if ui.is_window_focused() && ui.is_key_pressed(Key::Enter) {
+        if ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS) && ui.is_key_pressed(Key::Enter) {
             open_tag = open_tag.or_else(|| selected.cloned()).or_else(|| tags.first().map(|t| t.address.clone()));
         }
-        if open_tag.is_some() || picked.is_some() {
-            app.frame.side.clear_folder();
-        }
-        let fields = ui.io().key_alt();
-        let open = |app: &mut App, address: &str| {
-            if fields {
-                open_fields(app, address, map.as_deref());
-            } else {
-                open_editor(app, address, map.as_deref());
-            }
-        };
-        if let Some(address) = open_tag {
-            st.selected = Some(address.clone());
-            open(app, &address);
-        } else if let Some(address) = picked {
-            st.selected = Some(address.clone());
-            if repo || fields {
-                open(app, &address);
-            }
+        let keep = open_tag.is_some();
+        if let Some(address) = open_tag.or(picked) {
+            pick_tag(app, &address, map.as_deref(), st.level_tags.get(&address).copied(), keep, ui.io().key_alt());
+            st.selected = Some(address);
         }
         return;
     }
     let View::Tree(tree, _) = view else { return };
     let rows = st.folds.rows(tree);
+    let by_type_tree = map.is_none() && home.by_type && tk.text.is_empty();
     let footer = ui.frame_height_with_spacing();
     let mut open_tag = None;
     let mut toggle = None;
     let mut picked = None;
-    // The folder the Tags home's side shows the gallery of (a click on it).
+    // Folder selection is also available through tags.side.
     let front = app.side_front();
-    let folder_on = if repo { app.frame.side.settle(front.as_deref()).map(str::to_owned) } else { None };
-    let mut folder_picked = None;
+    let folder_on = app.frame.side.settle(front.as_deref()).map(str::to_owned);
     // The tag tree is data: the compact density.
     let dense = theme::density(ui, theme::Density::Compact);
     theme::panel_list_above(ui, &format!("##library-tree-{id}"), footer, theme::row_h(), || {
@@ -879,6 +846,17 @@ pub fn draw(
             match &tree.nodes[row.node] {
                 Node::Folder { name, path, count, .. } => {
                     let count = grouped(*count);
+                    // A View by Type folder reads `Biped  bipd` (the word,
+                    // its code faint beside it, and the code on hover); an
+                    // unnamed type is its lower-case code alone.
+                    let (label, note, tip) = if by_type_tree && row.depth == 0 {
+                        match name.split_once("  ") {
+                            Some((word, code)) => (word, Some(code), code),
+                            None => (name.as_str(), None, name.as_str()),
+                        }
+                    } else {
+                        (name.as_str(), None, "")
+                    };
                     let hit = theme::tree_row(
                         ui,
                         &format!("##lib-{id}-dir-{path}"),
@@ -887,25 +865,30 @@ pub fn draw(
                             open: Some(st.folds.is_open(path)),
                             selected: folder_on.as_deref() == Some(path.as_str()),
                             icon: None,
-                            label: name,
-                            note: None,
+                            label,
+                            note,
                             trailing: Some(&count),
                         },
                     );
+                    if !tip.is_empty() && ui.is_item_hovered() {
+                        ui.set_item_tooltip(tip);
+                    }
                     if hit {
                         toggle = Some(path.clone());
-                        folder_picked = Some(path.clone());
                     }
                 }
                 Node::Tag { name, group, address } => {
                     let selected = st.selected.as_deref() == Some(address.as_str());
                     let ty = NodeType::of_group(group);
                     let code = group_code(group);
-                    let kind = crate::app::kinds::group_word(code).unwrap_or(group);
+                    let kind = kinds::group_label(code);
+                    let code_text = (!by_type_tree && tree.has_adjacent_namesake(&rows, i))
+                        .then(|| kinds::group_code_text(code));
                     let (label_ink, changed) = edit_mark(app, st.level_tags.get(address).copied(), package_mark(address));
                     let _ink = theme::tree_label_ink(label_ink);
-                    // A broad filter such as Tag data still needs the specific type word.
-                    let note = (hint.is_empty() || hint != ty.mark.to_string() || kind != ty.name).then_some(kind);
+                    // A broad filter such as Tag data still needs the specific
+                    // type word; View by Type's folder already names the type.
+                    let note = (!by_type_tree && (hint.is_empty() || hint != ty.mark.to_string() || kind != ty.name)).then_some(kind.as_str());
                     let hit = theme::tree_row(
                         ui,
                         &format!("##lib-{id}-{address}"),
@@ -915,15 +898,15 @@ pub fn draw(
                             selected,
                             icon: Some(theme::type_glyph::tag(code)),
                             label: name,
-                            note,
-                            trailing: changed,
+                            note: if code_text.is_some() { changed.or(note) } else { note },
+                            trailing: code_text.as_deref().or(changed),
                         },
                     );
                     if hit {
                         picked = Some(address.clone());
-                        if ui.is_mouse_double_clicked(MouseButton::Left) {
-                            open_tag = Some(address.clone());
-                        }
+                    }
+                    if double_click(ui) {
+                        open_tag = Some(address.clone());
                     }
                     super::interact::drag_source(ui, name, || crate::app::interact::Payload::Tag(address.clone()));
                     row_peek(ui, app, address);
@@ -934,38 +917,49 @@ pub fn draw(
     drop(dense);
     if let Some(path) = toggle {
         st.folds.toggle(&path);
-    }
-    if repo && let Some(path) = folder_picked {
         app.frame.side.pick_folder(&path, front.as_deref());
-    }
-    let fields = ui.io().key_alt();
-    let open = |app: &mut App, address: &str| {
-        if fields {
-            open_fields(app, address, map.as_deref());
-        } else {
-            open_editor(app, address, map.as_deref());
-        }
-    };
-    if let Some(address) = picked {
-        st.selected = Some(address.clone());
-        if repo {
-            app.frame.side.clear_folder();
-        }
-        // On the Repository a click shows the tag in the columns at once.
-        if (repo || fields) && open_tag.is_none() {
-            open(app, &address);
-        }
     }
     ui.text_disabled(if app.session.is_open() {
         "Click a tag to open it \u{b7} Alt-click for Tag data \u{b7} drag one onto the Scenario tab to use it"
     } else {
         "Click a tag to open it \u{b7} Alt-click for Tag data"
     });
-    if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
+    if ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS) && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
         open_tag = open_tag.or_else(|| st.selected.clone());
     }
-    if let Some(address) = open_tag {
-        open(app, &address);
+    let keep = open_tag.is_some();
+    if let Some(address) = open_tag.or(picked) {
+        pick_tag(app, &address, map.as_deref(), st.level_tags.get(&address).copied(), keep, ui.io().key_alt());
+        st.selected = Some(address);
+    }
+}
+
+/// Double clicks arrive on the second press, before the row reports a release.
+pub(super) fn double_click(ui: &Ui) -> bool {
+    ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left)
+}
+
+/// Both scopes preview on a click and keep on an explicit open. The
+/// current link may already be in front, in which case sync_bench has no
+/// new document to open and we must pin the existing preview here.
+pub(super) fn pick_tag(app: &mut App, address: &str, map: Option<&str>, id: Option<map::TagId>, keep: bool, fields: bool) {
+    use crate::app::frame::TabOpen;
+    app.frame.side.clear_folder();
+    if keep || fields {
+        if let Some(id) = id {
+            app.pin_doc(crate::app::Doc::Tag(id));
+        }
+        app.frame.tab_open = TabOpen::Keep;
+        if app.frame.library.overlay {
+            app.frame.library.fold();
+        }
+    } else {
+        app.frame.tab_open = TabOpen::Preview;
+    }
+    if fields {
+        open_fields(app, address, map);
+    } else {
+        open_editor(app, address, map);
     }
 }
 
@@ -979,15 +973,7 @@ fn edit_mark(app: &App, id: Option<map::TagId>, package: Option<&'static str>) -
 
 /// Catalogues encode groups containing spaces (including sky) as eight hex digits.
 pub(crate) fn group_code(group: &str) -> map::FourCC {
-    tags::defs::parse_fourcc(group).unwrap_or_else(|| {
-        let mut code = [b' '; 4];
-        if group.len() < 4 && group.is_ascii() {
-            code[..group.len()].copy_from_slice(group.as_bytes());
-            map::FourCC(code)
-        } else {
-            map::FourCC(*b"????")
-        }
-    })
+    tags::defs::parse_fourcc(&kinds::normalise_group(group)).unwrap_or(map::FourCC(*b"????"))
 }
 
 /// `n` with a comma between thousands (`25,009`).
@@ -1134,8 +1120,31 @@ mod tests {
     fn view_by_type_roots_each_tag_under_its_type() {
         let rows = by_type(&[bitmap("smoke/warthog/icon"), bitmap("fx\\smoke")]);
         assert!(rows[0].path.ends_with("\\icon") && rows[1].path.ends_with("\\smoke"));
-        assert_eq!(rows[0].path.split('\\').next(), rows[1].path.split('\\').next());
+        assert_eq!(rows[0].path.split('\\').next(), Some("Bitmap  bitm"));
+        assert_eq!(rows[1].path.split('\\').next(), Some("Bitmap  bitm"));
         assert_eq!(rows[0].address, bitmap("smoke/warthog/icon").address);
+    }
+
+    #[test]
+    fn by_type_folds_cases_and_trailing_spaces_into_one_folder() {
+        let tag = |group: &str, name: &str| Tag { path: format!("units\\{name}"), group: group.into(), address: format!("tag:{group}:{name}") };
+        let rows = by_type(&[tag("bipd", "elite"), tag("BIPD", "grunt"), tag("bipd ", "marine")]);
+        let folders: Vec<&str> = rows.iter().filter_map(|r| r.path.split('\\').next()).collect();
+        assert_eq!(folders, ["Biped  bipd", "Biped  bipd", "Biped  bipd"]);
+        // A group with no word shows its lower-case code alone.
+        let unknown = by_type(&[tag("ZZ  ", "thing")]);
+        assert_eq!(unknown[0].path.split('\\').next(), Some("zz"));
+    }
+
+    #[test]
+    fn search_takes_an_upper_case_code_the_word_and_guerilla_extension() {
+        let tag = |group: &str, path: &str| Tag { path: path.into(), group: group.into(), address: format!("tag:{group}:{path}") };
+        let tags = vec![tag("bipd", "characters\\elite"), tag("weap", "weapons\\rifle")];
+        let none = |_: &str| false;
+        for query in ["BIPD", "biped", ".biped"] {
+            let hits = ranked(tags.clone(), query, none);
+            assert_eq!(hits.iter().map(|t| t.path.as_str()).collect::<Vec<_>>(), ["characters\\elite"], "{query}");
+        }
     }
 
     #[test]

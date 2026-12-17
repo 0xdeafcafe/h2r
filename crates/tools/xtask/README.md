@@ -51,7 +51,9 @@ The modules:
   paths to packages, reverse dependencies, the files outside a crate
   that its sources name.
 - `report`: nextest's JUnit report, `cargo nextest list` and
-  `cargo test` output read into one summary per package.
+  `cargo test` output read into one summary per package. On GitHub
+  Actions xtask skips the list and its cleanup pass to avoid a second
+  compilation. Nextest reports the total skipped.
 - `ledger`: passes keyed on a package's inputs, shared by every
   checkout on the machine.
 - `xml`: just enough XML for the JUnit report.

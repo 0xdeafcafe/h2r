@@ -1,0 +1,80 @@
+//! The native file dialog behind one switch. Every picker of Studio begins
+//! with [`FileDialog::new`]. A headless run opens none: each picker answers
+//! `None` there, so a test may click any **…** command. Without the switch
+//! such a click reaches `rfd`'s own dialog, which panics off the main thread
+//! in a process without a window, which is what a headless test is.
+//! `Headless::new` turns it off; pages that hide their picker altogether
+//! still read `Studio::dialogs`.
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static ON: AtomicBool = AtomicBool::new(true);
+
+/// Whether a picker opens a dialog. A run sets it once, before its first
+/// frame.
+pub fn set(on: bool) {
+    ON.store(on, Ordering::Relaxed);
+}
+
+/// `rfd::FileDialog` as Studio builds it.
+#[derive(Default)]
+pub struct FileDialog(Option<rfd::FileDialog>);
+
+impl FileDialog {
+    pub fn new() -> Self {
+        Self(if ON.load(Ordering::Relaxed) { Some(rfd::FileDialog::new()) } else { None })
+    }
+
+    pub fn add_filter(mut self, name: impl Into<String>, extensions: &[impl ToString]) -> Self {
+        self.0 = self.0.map(|d| d.add_filter(name, extensions));
+        self
+    }
+
+    pub fn set_directory<P: AsRef<Path>>(mut self, path: P) -> Self {
+        self.0 = self.0.map(|d| d.set_directory(path));
+        self
+    }
+
+    pub fn set_file_name(mut self, file_name: impl Into<String>) -> Self {
+        self.0 = self.0.map(|d| d.set_file_name(file_name));
+        self
+    }
+
+    pub fn set_title(mut self, title: impl Into<String>) -> Self {
+        self.0 = self.0.map(|d| d.set_title(title));
+        self
+    }
+
+    /// The file picked: `None` when the picker is cancelled, and when no
+    /// dialog can open.
+    pub fn pick_file(self) -> Option<PathBuf> {
+        self.0?.pick_file()
+    }
+
+    /// The folder picked, on the terms of [`Self::pick_file`].
+    pub fn pick_folder(self) -> Option<PathBuf> {
+        self.0?.pick_folder()
+    }
+
+    /// Where to save, on the terms of [`Self::pick_file`].
+    pub fn save_file(self) -> Option<PathBuf> {
+        self.0?.save_file()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With the switch off no picker opens a dialog: each answers `None`.
+    #[test]
+    fn no_dialog_opens_while_the_switch_is_off() {
+        let was = ON.load(Ordering::Relaxed);
+        set(false);
+        let off = FileDialog::new().set_title("A test").add_filter("Text", &["txt"]).set_file_name("a.txt");
+        assert_eq!(off.pick_file(), None);
+        assert_eq!(FileDialog::new().pick_folder(), None);
+        assert_eq!(FileDialog::new().save_file(), None);
+        set(was);
+    }
+}

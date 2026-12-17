@@ -139,13 +139,6 @@ fn pane(ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], pad: f32, scroll: bool,
     theme::placed_pane(ui, id, at, size, flags, child_flags, body);
 }
 
-/// The inspector's panel: its fill and the hairline at its left.
-fn inspector_frame(ui: &Ui, at: [f32; 2], size: [f32; 2]) {
-    let dl = ui.get_window_draw_list();
-    dl.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::CANVAS).rounding(8.0).filled(true).build();
-    dl.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::RULE).rounding(8.0).build();
-}
-
 /// A label and its value on one line of the inspector, the value right
 /// aligned and cut to fit.
 fn fact(ui: &Ui, label: &str, value: &str) {
@@ -483,7 +476,7 @@ fn browser(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures
     let insp_at = [at[0] + grid_w + GAP, at[1]];
     let insp_size = [INSPECTOR_W, size[1]];
     ui.set_cursor_screen_pos(insp_at);
-    inspector_frame(ui, insp_at, insp_size);
+    theme::panel_rect(insp_at, insp_size, false);
     pane(ui, "##films-inspector", insp_at, insp_size, 16.0, true, || {
         let selected = app.films.selected.clone();
         let item = selected.as_deref().and_then(|p| items.iter().find(|i| i.path() == p));
@@ -1155,7 +1148,7 @@ fn player(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures:
     // The inspector.
     let insp_at = [at[0] + stage_w + GAP, at[1]];
     let insp_size = [INSPECTOR_W, size[1]];
-    inspector_frame(ui, insp_at, insp_size);
+    theme::panel_rect(insp_at, insp_size, false);
     pane(ui, "##films-player-inspector", insp_at, insp_size, 16.0, true, || {
         player_inspector(ui, app, gpu, st, pictures, fonts, &film);
     });
@@ -1678,7 +1671,7 @@ fn viewer(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures:
     }
     let insp_at = [at[0] + stage_w + GAP, at[1]];
     let insp_size = [INSPECTOR_W, size[1]];
-    inspector_frame(ui, insp_at, insp_size);
+    theme::panel_rect(insp_at, insp_size, false);
     pane(ui, "##films-shot-inspector", insp_at, insp_size, 16.0, true, || {
         shot_inspector(ui, app, gpu, pictures, fonts, &shot, false);
     });

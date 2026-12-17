@@ -74,7 +74,7 @@ the calls before it):
 Built. Code: `crates/apps/studio/src/ui/document_tabs.rs` (the homes'
 tabs), `ui/frame/level_panel.rs` (the Scenario home's tool panel and its rail),
 `app/level_tab.rs` (`LevelTab`), `ui/sidebar_tags.rs` (Scenario tags),
-`ui/library.rs` (the Tags home), `ui/frame.rs` (`show_map`,
+`ui/library.rs` (the tag library), `ui/frame.rs` (`show_map`,
 `show_repository`, `open_in_tags`, the footer), `app/interact.rs`
 (`drop_check`, `foreign_tag`), `app/graph.rs` (`sharing_text`). Tests:
 `api::tests::chain_tests`, `headless::frame_shots`.
@@ -88,7 +88,7 @@ footer drawer or a second library.
 ```text
  +----------------------------------------------------------------------------+
  | Go to…  Workspace ▾  Content ▾  Engine ▾  Package: Unsorted ▾     Game ▾   |
- | (▣ World  ≡ Tags  ⌘ Scripts  ▶ Cinematics) ascension │ warthog │ grunt  »  |
+ | (⌂ Home  ▣ World  ⌘ Scripts  ▶ Cinematics) ascension │ warthog │ grunt  »  |
  |  ‾‾‾‾‾‾‾ the workspace well           map name   documents: the front one lit |
  +--------------------------------------+-------------------------------------+
  | SCENARIO HOME                        | Outliner  Scenario tags  Environ »  |
@@ -134,7 +134,7 @@ alone holds it: an edit reaches that map alone whatever the scope).
 **The homes look different.** The strip's switch reads **World** (the
 scenario's glyph, while a map is open) and **Tags** (the library glyph),
 with the map's name first. The Scenario home is the viewport with the
-map's tools beside it; the Tags home is a tree with filters and previews
+map's tools beside it; the tag library is a tree with filters and previews
 and no viewport.
 
 ### The document strip
@@ -150,14 +150,14 @@ One row, `theme::control_h` high, that never wraps. An accent line marks
 the active tab. Hover adds a neutral background.
 
 ```text
-zanzibar.scenario │ World   Tags   Scripts   Cinematics │ warthog │ hog_tire [All scenarios]  +3
+zanzibar.scenario │ Home   World   Scripts   Cinematics │ warthog │ hog_tire [All scenarios]  +3
                                                           ‾‾‾‾‾‾‾
 ```
 
 | Part | Looks | Does |
 |---|---|---|
 | Map name | bold scenario filename with a leading star for unsaved edits | identifies the open scenario when space permits |
-| **Workspace switch** | flat tabs with icons | World (while a map is open, pinned: no close), Tags, the map's Scripts and Cinematics, then the link pages open (VR, Engine, Films, Packages, Strings, Fonts). Their ids are `document-Map`, `home-tags`, `document-scripts`, `document-cinematics` and `page-<key>`; a link page closes with a middle-click or **Close page** |
+| **Workspace switch** | flat tabs with icons | Home stays pinned first (`page-home`). With a level open, World is pinned next (`document-Map`), followed by Scripts and Cinematics (`document-scripts`, `document-cinematics`). Other link pages (`page-<key>`) close with a middle-click or **Close page** |
 | Rules | inset `theme::RULE_STRONG` lines | separate the scenario name, workspaces and open documents |
 | **Documents** | flat tabs with hairlines between them, the active title in Medium | click to focus, middle-click to close, right-click for **Keep open** (a preview), **Close page**, **Close other saved documents**. The lit tab is the page the body draws ([frame.md](frame.md#pages-and-focus)) |
 | `+n` | a menu at the end | lists every open document, the front one marked, with where its edits land |
@@ -192,7 +192,7 @@ a glyph.
 
 | From | To | How |
 |---|---|---|
-| A tag in Tags | A map that holds it, with the tag in its editor | a **Maps** row under the tag's Links (`ui::tags::open_link`) |
+| A tag in Tags | A map that holds it, with the tag in its editor | an **In maps** row under the tag's Links (`ui::tags::open_link`) |
 | A tag in a Map | The global view of the same tag | **Open in Tags** on its row's menu (`ui::frame::open_in_tags`) |
 | A tag dragged in Tags | The open map, to drop it there | hold the drag over the Scenario tab: the Scenario home opens |
 
@@ -204,7 +204,7 @@ a glyph.
 | Where it is placed | the viewport: its placements are outlined while the row is hovered | `App::set_highlighted_uses` |
 | Only this map holds it | Scenario tags: **This scenario only** on wide rows and in the hover card; the head's write chip on the sheet (**1 map**) | `Index::reach` (`App::sharing_text`) |
 | Shared | the row's tooltip and every drop's line: **shared by 4 maps** | the same |
-| Every user across maps | the tag's **Links**: Uses, Used by, Placements, Maps | [tag-editing.md](tag-editing.md#the-tag-sheet) |
+| Every user across maps | the tag's **Links**: Uses, Used by, Placements, In maps | [tag-editing.md](tag-editing.md#the-tag-sheet) |
 
 A tag of another map dropped on the open one is brought in: the drop's
 line reads **copies warthog into ascension (already shared by 4 maps)**,
@@ -224,15 +224,15 @@ one move a frame (`play::MOVE_EVERY`).
 
 ### The shell
 
-One window. The tabs are the only navigation: **Home** first, then one
-tab per open document. The kind of the tab in front picks the window's
+The window keeps **Home** pinned first, followed by the other open
+pages and documents. The kind of the tab in front picks the window's
 layout, a dock layout with its own panels. The layout is a private
 mapping (`app::shell::Scope`): nothing in the UI or the agent API sets
 it, and no bar names it.
 
 | Tab in front | Layout | Shows |
 |---|---|---|
-| Home | Project | the levels of the source (the only place the levels grid is drawn), the browser |
+| Home | Project | [Needs attention](home.md#needs-attention), the hero, recent levels and start tiles |
 | A level, its scripts, bitmaps or Forge variants | Level | the outliner, scripts, viewport, inspector, Game, Playtest, Cinematics, Pending |
 | A game variant, playlists, screen, HUD, the script editor or a voice | Engine | game types, playlists, screens, HUDs, the script editor, voices, Game |
 | A tag | Disc | every tag field by field, bytes, the sound and animation editors, Game |
@@ -276,18 +276,17 @@ have no right column and no Game):
   their windows draw over. The commands that bring a panel of another
   layout forward (`shell.panel`) switch the layout through
   `App::set_scope`, which is crate-private.
-- **Home** is the first tab of the strip. It is not a document and has no
-  close button. In front, it shows the Project layout and leaves every
-  document open (`Action::ShowHome`, Cmd+1, View, `shell.front`). A click
-  on a document tab leaves it, also for the document that was in front
-  before. `App::home_front` says whether it is in front.
+- **Home** stays pinned first and has no close button. Bringing it
+  forward leaves every document open (`Action::ShowHome`, Cmd+1, Go,
+  `shell.front`). Click a document tab to return to its editor.
+  `App::home_front` says whether Home is in front.
 - **The menu bar** is File, Edit, View and Help, with the **project
   chip** at its end (`Studio::project_chip`): the name of the package
   edits land in (the edit target, `No project` with none). Its menu lists
   the local packages to switch to (`Action::ChooseEditTarget`), **New
   project...** (the package picker) and **Manage packages...**, which
-  is off until that document exists. View lists Home with its shortcut,
-  **Review** (the drawer's Review tab), **Chat** (the
+  is off until that document exists. Go lists Home with its shortcut.
+  View lists **Review** (the drawer's Review tab), **Chat** (the
   Console's Chat, [studio-chat.md](studio-chat.md)), the Preview
   and Game submenus and **Reset layout**, which puts the shown layout's
   panels back. Help lists the shortcuts.
@@ -1730,7 +1729,7 @@ API (`api/interact.rs`) makes the same actions from `drop.*` and
 |---|---|---|---|
 | A tag's row in the Browser | A reference field (its text) | Sets the reference | The field does not take the tag's kind (the kinds are named); the tag is read only; the tag is not in the open map |
 | | A list's bar | Adds an element and sets its first reference that takes the kind: a palette entry | No reference of an element takes the kind; the list is full; the tag is the scenario (its palettes are read from the map) |
-| A tag's row in the Tags home or in Scenario tags | The same three targets | As the Browser's row. Each line ends with how far the tag reaches (**This scenario only**, **shared by 4 maps**). A tag the open map does not hold is brought in: **copies warthog into ascension**; once the map holds it, the same drop sets the reference or places it | No map holds the tag; the open map is read only |
+| A tag's row in the tag library or in Scenario tags | The same three targets | As the Browser's row. Each line ends with how far the tag reaches (**This scenario only**, **shared by 4 maps**). A tag the open map does not hold is brought in: **copies warthog into ascension**; once the map holds it, the same drop sets the reference or places it | No map holds the tag; the open map is read only |
 | | The viewport | Places the tag where the cursor meets the level, from the block whose palette lists it (an item collection goes to the block that names its item itself) | No palette lists the tag; the block is full and growth is off; the cursor is off the level |
 | A shader (`shad`) from the Browser | The level's surface | Changes the material of the faces under the pointer: every face of that material, or with Alt the flat area, or the selected faces when the face is one of them ([bsp-editing.md](bsp-editing.md#drop-a-shader-on-the-surface)) | No level is open; the pointer meets nothing; the faces already use the shader; the shader is not in the open map |
 | Files from the Finder | The window | `.wav`, `.png`, a model `.yaml`: a package item (`app/assets/drop.rs`). `.h2variant`: a new game variant. A map, a disc image or a folder: the source | A mesh file (`.obj`, `.glb`, `.gltf`) starts a new map from it, or with a New map package open asks between a new map and replacing that map's structure, which overwrites the edits made in Studio ([structure-import.md](structure-import.md#in-the-window)). Any other extension |
@@ -1815,7 +1814,7 @@ copy, paste, duplicate and delete stand down.
 
 The level's keys run only while a level page is in front (World, its
 Scripts, its Cinematics): behind a link page, a document, Home or the
-Tags home the keys go to the focused panel or everywhere's rows. The placement edits (copy,
+tag library the keys go to the focused panel or everywhere's rows. The placement edits (copy,
 cut, paste, duplicate, delete, snap to ground) need more: World in front
 and its viewport or Scene list holding the keys
 (`App::placement_edit_refusal`, which the Edit menu's Delete, Duplicate

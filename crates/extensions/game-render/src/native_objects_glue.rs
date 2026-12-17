@@ -4292,6 +4292,25 @@ pub(crate) fn sampled_texaccum(
     native_render::world_layers::Texaccum::read(&Ro(mem)).map(Some).ok_or(())
 }
 
+/// What a drawn part with neither a layer-3 program nor a layer-15 pass is
+/// made of ([`ModelCoverage::unlayered`]): `material` (of the model's
+/// materials), its loaded material `lit` when it loaded, else the load's
+/// refusal from `refused`.
+fn unlayered_part(material: u16, kind: impl std::fmt::Debug, lit: Option<&native_render::object_program_gpu::LitMaterial>, refused: &[String]) -> String {
+    let Some(lit) = lit else {
+        let prefix = format!("material {material}: ");
+        let why = refused.iter().find(|r| r.starts_with(&prefix)).map_or("it did not load", |r| &r[prefix.len()..]);
+        return format!("material {material} (kind {kind:?}): {why}");
+    };
+    let m = &lit.material;
+    let layers: Vec<String> = m.layers.iter().map(|l| format!("{} at lod {} ({} passes)", l.layer, l.lod, l.passes.len())).collect();
+    let layer3 = if m.layers.iter().any(|l| l.layer == 3) { "its layer 3 did not compile" } else { "no layer 3" };
+    format!(
+        "material {material} (kind {kind:?}), shader {:#010x}, template {:#010x}: {layer3}; layers [{}]",
+        m.shader.0, m.template.0, layers.join(", ")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4952,23 +4971,4 @@ mod tests {
         assert_eq!(parts.len(), 3);
     }
 
-}
-
-/// What a drawn part with neither a layer-3 program nor a layer-15 pass is
-/// made of ([`ModelCoverage::unlayered`]): `material` (of the model's
-/// materials), its loaded material `lit` when it loaded, else the load's
-/// refusal from `refused`.
-fn unlayered_part(material: u16, kind: impl std::fmt::Debug, lit: Option<&native_render::object_program_gpu::LitMaterial>, refused: &[String]) -> String {
-    let Some(lit) = lit else {
-        let prefix = format!("material {material}: ");
-        let why = refused.iter().find(|r| r.starts_with(&prefix)).map_or("it did not load", |r| &r[prefix.len()..]);
-        return format!("material {material} (kind {kind:?}): {why}");
-    };
-    let m = &lit.material;
-    let layers: Vec<String> = m.layers.iter().map(|l| format!("{} at lod {} ({} passes)", l.layer, l.lod, l.passes.len())).collect();
-    let layer3 = if m.layers.iter().any(|l| l.layer == 3) { "its layer 3 did not compile" } else { "no layer 3" };
-    format!(
-        "material {material} (kind {kind:?}), shader {:#010x}, template {:#010x}: {layer3}; layers [{}]",
-        m.shader.0, m.template.0, layers.join(", ")
-    )
 }

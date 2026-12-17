@@ -101,12 +101,9 @@ fn field_name(doc: &TagDoc, tag: TagId, at: u32, field: &Field) -> Option<String
             let b = doc.read(tag, at, 4)?;
             readable(doc.string(le(&b) as u32)?)?.to_owned()
         }
-        Kind::Int {
-            bytes: 1, count, ..
-        } if *count > 1 && *count <= 256 => {
-            let b = doc.read(tag, at, *count)?;
-            let end = b.iter().position(|v| *v == 0).unwrap_or(b.len());
-            readable(std::str::from_utf8(&b[..end]).ok()?)?.to_owned()
+        Kind::Text { len } => {
+            let b = doc.read(tag, at, *len)?;
+            readable(&tags::registry::text(&b))?.to_owned()
         }
         Kind::Int { count: 1, .. } | Kind::Float { count: 1, .. }
             if field.name != "name" && field.name != "display_name" =>
@@ -277,7 +274,7 @@ mod tests {
         let mut defs = tags::defs::Defs::default();
         defs.parse_into(
             "test",
-            "group demo 0xc title=\"Display\"\n  0x0 string key\n  0x4 u8[8] name\n",
+            "group demo 0xc title=\"Display\"\n  0x0 string key\n  0x4 char[8] name\n",
         )
         .unwrap();
         let registry = Box::leak(Box::new(Registry::build(&schema, &defs)));

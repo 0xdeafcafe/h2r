@@ -61,8 +61,9 @@ use audio::{
     mix_thread::{self, MixThread, Work},
     Synth,
     resample::LinearResampler,
-    sink::Pump as RingPump,
 };
+#[cfg(all(feature = "playback", not(all(target_arch = "wasm32", target_os = "unknown"))))]
+use audio::sink::Pump as RingPump;
 use audio::sink::{AudioSink, SinkStats};
 use runtime::Runtime;
 use std::collections::VecDeque;
@@ -1175,6 +1176,7 @@ impl Hle {
 }
 
 #[cfg(feature = "playback")]
+#[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), expect(dead_code, reason = "Web playback uses the logical clock and never opens an output thread's sink."))]
 enum Mode {
     Device(u32),
     /// The grid's (the mixer's) rate.
@@ -1194,7 +1196,7 @@ fn publish_sink<S: AudioSink>(shared: &Shared, sink: &S) {
 }
 
 /// Device pacing: render what the sink wants, then complete.
-#[cfg(feature = "playback")]
+#[cfg(all(feature = "playback", not(all(target_arch = "wasm32", target_os = "unknown"))))]
 fn run_device<S: AudioSink>(
     hle: Arc<Hle>,
     runtime: Arc<Runtime>,
@@ -1252,7 +1254,7 @@ fn run_device<S: AudioSink>(
 }
 
 /// Logical pacing: play what `advance_to` rendered; nothing else.
-#[cfg(feature = "playback")]
+#[cfg(all(feature = "playback", not(all(target_arch = "wasm32", target_os = "unknown"))))]
 fn run_logical<S: AudioSink>(
     mut sink: S,
     mut side: Option<Side>,
@@ -1632,6 +1634,7 @@ impl Feed {
         }
     }
 
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     fn stats(&self) -> Option<PlayoutStats> {
         let j = &self.jitter;
         self.playout.map(|_| PlayoutStats {
@@ -1749,6 +1752,7 @@ struct Side {
 
 #[cfg(feature = "playback")]
 impl Side {
+    #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
     fn open(config: SideOutput, shared: Arc<Shared>, playout: Option<Playout>) -> Self {
         let mut side = Side {
             sink: (config.open)(),

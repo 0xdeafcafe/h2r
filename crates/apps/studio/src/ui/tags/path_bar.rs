@@ -6,8 +6,8 @@
 //! text, never a tab's underline. A block's crumb goes to the block; an
 //! element's opens that level's element picker; `⎘` at the right copies
 //! the path. Too long, the middle crumbs fold to `…`; the first and the
-//! last two always show. On a narrow page, where there is no outline
-//! column, **Jump to** leads it.
+//! last two always show. On a narrow page **Jump to** replaces the
+//! outline when there are at least two destinations.
 
 use dear_imgui_rs::{ListClipper, Ui};
 use map::TagId;
@@ -138,18 +138,21 @@ pub fn trail(doc: &TagDoc, tag: TagId, path: &str, selected: bool) -> Vec<Crumb>
 }
 
 /// The bar, `width` wide, from the document grid's edge (`grid::EDGE`):
-/// **Jump to** on a narrow page, then the crumbs of the selected field and
+/// **Jump to** in place of a navigable outline, then the selected field's crumbs and
 /// `⎘` at the right, or the kind name alone in faint text. The last crumb,
 /// where the form is, reads in plain emphasised text; no crumb carries a
 /// tab's underline.
-pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, narrow: bool, actions: &mut Vec<Action>) {
+pub fn draw(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, show_jump: bool, actions: &mut Vec<Action>) {
     let [x0, y0] = ui.cursor_pos();
     let width = ui.content_region_avail()[0];
     let (path, selected) = shown_path(app, st, id);
     let list = trail(app.shown_tags(), id, &path, selected);
     app.tag_views.live.path_bar = list.iter().map(|c| c.text.clone()).collect();
-    if narrow {
-        sections_menu(ui, app, st, id, actions);
+    if show_jump {
+        if controls::ghost(ui, "Jump to…", "tag-path-sections") {
+            st.jump.open = true;
+        }
+        ui.set_item_tooltip(super::keys::tip("Jump to a section or field", "jump"));
         ui.same_line();
     } else if selected {
         // The first crumb's text, not its hover fill, stands on the edge.
@@ -265,31 +268,76 @@ fn pick(app: &mut App, st: &mut super::TagsUi, id: TagId, list: &str, index: u32
     super::go_to(app, id, list, actions);
 }
 
-/// **Jump to**: the outline's sections and their lists, hung from the
-/// button, for a page with no room for the outline column.
-fn sections_menu(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, actions: &mut Vec<Action>) {
-    let Some(_menu) = controls::menu(ui, "Jump to", "tag-path-sections", "Go to a section or a list of this tag") else {
-        return;
-    };
-    let empty = std::collections::BTreeSet::new();
-    let ask = super::outline::Ask {
-        own_first: app.tag_views.live.own_first,
-        flipped: &empty,
-        shown: &st.panel.settings.form,
-    };
-    let list = super::outline::nodes(app.shown_tags(), id, &ask);
+/// One search for the outline's heads and the schema's fields, including
+/// those in folded sections and in the first element of nested lists.
+#[derive(Default)]
+pub(super) struct Jump {
+    pub open: bool,
+    query: String,
+    index: usize,
+    entries: Vec<(String, String)>,
+}
+
+pub(super) fn jump(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, actions: &mut Vec<Action>) {
+    let Jump { open, query, index, entries } = &mut st.jump;
     let mut go = None;
-    for (i, node) in list.iter().enumerate().filter(|(_, n)| n.depth <= 1) {
-        let indent = "    ".repeat(node.depth);
-        let count = node.count.map_or(String::new(), |n| format!("  {n}"));
-        if ui.selectable_config(format!("{indent}{}{count}##section-{i}", node.label)).build() {
-            go = Some(i);
+    controls::dialog(ui, "Jump to###tag-jump", open, [440.0, 360.0], [680.0, 520.0], || {
+        let opening = ui.is_window_appearing();
+        if opening {
+            query.clear();
+            *index = 0;
+            entries.clear();
+            let empty = std::collections::BTreeSet::new();
+            let ask = super::outline::Ask {
+                own_first: app.tag_views.live.own_first,
+                flipped: &empty,
+                shown: &st.panel.settings.form,
+            };
+            for node in super::outline::nodes(app.shown_tags(), id, &ask) {
+                if node.depth == 0 && let super::outline::Target::Field(path) = node.target {
+                    entries.push((format!("{} · Section", node.label), path));
+                }
+            }
+            let schema = crate::fields::find::Schema::of(app.shown_tags(), id, &[]);
+            for f in schema.fields {
+                if let Some(path) = f.first {
+                    let label = if f.lists.is_empty() { f.label } else { format!("{} › {}", f.lists.join(" › "), f.label) };
+                    entries.push((label, path));
+                }
+            }
         }
-    }
-    if let Some(i) = go
-        && let super::outline::Target::Field(path) = &list[i].target
-    {
-        let path = path.clone();
+        let width = ui.content_region_avail()[0];
+        if theme::search_focus(ui, "##jump-filter", "Section, field or path", query, width, opening) {
+            *index = 0;
+        }
+        let search = query.to_lowercase();
+        let hits: Vec<_> = entries.iter().filter(|(label, path)| {
+            let words = format!("{label} {path}").to_lowercase();
+            search.split_whitespace().all(|word| words.contains(word))
+        }).collect();
+        if hits.is_empty() {
+            ui.text_disabled("No matching section or field");
+            return false;
+        }
+        let up = ui.is_key_pressed(dear_imgui_rs::Key::UpArrow);
+        let down = ui.is_key_pressed(dear_imgui_rs::Key::DownArrow);
+        *index = index.saturating_sub(usize::from(up)).saturating_add(usize::from(down)).min(hits.len() - 1);
+        let enter = ui.is_key_pressed(dear_imgui_rs::Key::Enter);
+        theme::fixed_pane(ui, "##jump-list", [0.0, 0.0], || {
+            for (i, (label, path)) in hits.into_iter().enumerate() {
+                let current = *index == i;
+                if controls::list_row(ui, &format!("{label}##jump-{i}"), current) || (current && enter) {
+                    go = Some(path.clone());
+                }
+                if current && (up || down) {
+                    ui.set_scroll_here_y(0.5);
+                }
+            }
+        });
+        go.is_some()
+    });
+    if let Some(path) = go {
+        app.tag_views.live.find.hidden = true;
         super::go_to(app, id, &path, actions);
     }
 }

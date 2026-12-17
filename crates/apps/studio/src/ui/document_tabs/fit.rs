@@ -27,7 +27,7 @@ impl Words {
     /// The switch in front only.
     pub(super) const CURRENT: Words = Words { upto: 0, current: true };
 
-    /// Every one of `n` switches: `World  Tags  Scripts  Cinematics`.
+    /// Every one of `n` switches: `Home  World  Scripts  Cinematics`.
     pub(super) fn all(n: usize) -> Words {
         Words { upto: n, current: true }
     }

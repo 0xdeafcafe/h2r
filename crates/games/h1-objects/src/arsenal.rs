@@ -664,7 +664,7 @@ pub fn weapon(w: &h1::Weapon, b: &[u8], parts: &WeaponParts) -> Result<Block> {
     let levels = w.magnification_levels.max(0);
     set(&mut r, "magnification_levels", Val::Int(levels.into()))?;
     let flags = (w.flags & 0xffff) | if levels == 0 { NO_BINOCULAR_ZOOM } else { 0 };
-    set(&mut r, "weapon_flags", Val::Int(flags.into()))?;
+    set(&mut r, "weapon_flags", Val::Flags(flags))?;
     if levels > 0 {
         set(
             &mut r,

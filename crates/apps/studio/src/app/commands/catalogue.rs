@@ -258,12 +258,12 @@ fn tabs(app: &App) -> Option<String> {
     (app.strip_pages().len() < 2).then(|| "Only one tab is open".to_owned())
 }
 
-/// Close page applies to a document's tab and a link page: World is
-/// pinned, and Tags and the level's Scripts and Cinematics stay.
+/// The same pinned pages stay open from the menu, keyboard and strip.
 fn closable(app: &App) -> Option<String> {
     match app.front_page() {
         Page::Doc(Doc::Map) | Page::World => Some("World is pinned: File > Close scenario closes it".to_owned()),
-        Page::Doc(_) | Page::Link(_) => None,
+        Page::Link(link) => link.close_off().map(str::to_owned),
+        Page::Doc(_) => None,
         page => Some(format!("{} stays open", app.page_title(page))),
     }
 }
@@ -340,7 +340,7 @@ fn step_tab(app: &App, by: isize) -> Action {
     let front = app.front_page();
     let at = pages.iter().position(|p| *p == front).unwrap_or(0) as isize;
     let n = pages.len().max(1) as isize;
-    let page = pages.get((at + by).rem_euclid(n) as usize).copied().unwrap_or(Page::Tags);
+    let page = pages.get((at + by).rem_euclid(n) as usize).copied().unwrap_or(Page::World);
     Action::OpenPage(app.page_key(page))
 }
 
@@ -417,10 +417,10 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("side-panel", M::View, "Layout", i::SLIDERS, "Side panel", "Show the Inspector and the World's tools", R::Window(W::SidePanel)),
     def("dock-side", M::View, "Layout", i::MOVE, "Side panel on the other edge", "Move the side panel to the other edge", R::Window(W::DockSide)),
     def("reset-layout", M::View, "Layout", i::UNDO, "Reset layout", "Put the side panel and the drawer back as they start", R::Window(W::ResetLayout)),
-    // Go: Get Started, the history and the tabs.
+    // Go: Home, the history and the tabs.
     def("command-bar", M::Go, "Find", i::COMMAND, "Command bar...", "Go to anything, run any command", R::Window(W::CommandBar)).key(K::CommandBar),
     def("quick-open", M::Go, "Find", i::SEARCH, "Quick open...", "Open a level, tag, package or voice by name", R::Window(W::QuickOpen)).key(K::Palette),
-    def("home", M::Go, "Pages", i::FOLDER_OPEN, "Get Started", "Your maps, packages and the disc's levels", R::Page("home")).key(K::Home),
+    def("home", M::Go, "Pages", i::FOLDER_OPEN, "Home", "Your maps, packages and the disc's levels", R::Page("home")).key(K::Home),
     def("world", M::Go, "Pages", i::MAP, "World", "The open level's viewport and tools", R::Page("world")).when(world_open),
     def("back", M::Go, "History", i::SKIP_BACK, "Back", "What the editor showed before", R::Window(W::Back)).key(K::ChainBack),
     def("forward", M::Go, "History", i::SKIP_FORWARD, "Forward", "Forward again along the history", R::Window(W::Forward)).key(K::ChainForward),
@@ -600,7 +600,7 @@ pub(crate) fn current(app: &App, d: &Def) -> bool {
         // The game type page is keyed by its game type while one is open.
         (_, "rules-script") => front == "rules" || front.starts_with("game-type:"),
         (Run::Page(key), _) => front == key,
-        (_, "games") => front == "home",
+        (_, "games") => front == "games",
         (_, "maps") => front == "world",
         (_, "forge") => front == d.id,
         _ => false,
@@ -701,6 +701,7 @@ mod tests {
         assert_eq!(get("local-axes").shortcut(), "Alt+X");
         assert_eq!(get("export-map").shortcut(), "Shift+Cmd+S");
         assert_eq!(get("play").shortcut(), "F5");
+        assert_eq!(get("home").label, "Home");
         assert_eq!(get("home").shortcut(), "Cmd+1");
         // The strip's keys are Go > Tabs rows.
         assert_eq!(get("close-page").shortcut(), "Cmd+W");
@@ -760,6 +761,18 @@ mod tests {
         assert_eq!(water.id, "place-water");
         assert!(off(&app, water).unwrap().starts_with("Open a scenario first"));
         assert!(matches!(water.run, Run::Act(f) if f(&app) == Action::PlaceWater));
+    }
+
+    #[test]
+    fn close_page_is_off_on_home_even_with_other_pages_open() {
+        let mut app = App::new();
+        let close = keyed(K::ClosePage).unwrap();
+        assert_eq!(off(&app, close).as_deref(), Some("Home is pinned and cannot be closed"));
+        app.open_page("games").unwrap();
+        assert!(matches!(action(&app, close), Some(Action::ClosePage)));
+        app.open_page("home").unwrap();
+        assert!(action(&app, close).is_none());
+        assert_eq!(off(&app, close).as_deref(), Some("Home is pinned and cannot be closed"));
     }
 
     /// The rows of the open scenario are off with none open and say why;

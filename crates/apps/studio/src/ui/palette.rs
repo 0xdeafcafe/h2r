@@ -332,26 +332,10 @@ impl Focus {
     }
 }
 
-/// A tag group in words for a type chip: the kind's name where Studio has
-/// one (`Scenario`, `Shader`, `Biped`), else the Guerilla name spelled out
-/// (`Ai dialogue globals`), else the kind row's label, else the four
-/// letters.
+/// A tag group in words for a type chip: the group table's word
+/// (`Scenario`, `Biped`, `AI dialogue globals`), else its lower-case code.
 fn type_name(group: FourCC) -> String {
-    if let Some(word) = crate::app::kinds::group_word(group) {
-        return word.to_owned();
-    }
-    if let Some(name) = crate::app::kinds::extension_known(group) {
-        let mut words = name.replace('_', " ");
-        if let Some(first) = words.get_mut(..1) {
-            first.make_ascii_uppercase();
-        }
-        return words;
-    }
-    let row = crate::app::kinds::kind(group);
-    if !row.is_default() {
-        return row.label.to_owned();
-    }
-    crate::app::kinds::group_id(group)
+    crate::app::kinds::group_label(group)
 }
 
 /// A tag row's `tag:<map>:<group>:<path>` id, split.
@@ -1993,9 +1977,21 @@ mod tests {
         assert_eq!(name(b"shad"), "Shader");
         assert_eq!(name(b"bipd"), "Biped");
         assert_eq!(name(b"bitm"), "Bitmap");
-        // Not in the table of words: the Guerilla name, spelled out.
-        assert_eq!(name(b"adlg"), "Ai dialogue globals");
-        // Unknown to everything: the four letters.
+        // Every word with capitals past the first letter keeps its initialism.
+        for (code, word) in [
+            (b"adlg", "AI dialogue globals"),
+            (b"mdlg", "AI mission dialogue"),
+            (b"hmt ", "HUD messages"),
+            (b"hudg", "HUD globals"),
+            (b"nhdt", "HUD"),
+            (b"sbsp", "Structure BSP"),
+            (b"wgit", "UI screen"),
+            (b"wgtz", "UI globals"),
+            (b"wigl", "Shared UI globals"),
+        ] {
+            assert_eq!(name(code), word, "{}", String::from_utf8_lossy(code));
+        }
+        // Unknown to everything: the lower-case code.
         assert_eq!(name(b"zzzz"), "zzzz");
     }
 

@@ -166,6 +166,8 @@ pub struct Row<'a> {
     pub edited: bool,
     /// Why the field is not edited here, as a sentence.
     pub read_only: Option<&'static str>,
+    /// A zero reference remains storage even when the entire tag is read only.
+    reserved_zero: bool,
     pub effect: Effect,
     pub why: &'static str,
     /// The chip at the row's right edge: only with a game connected; a
@@ -336,6 +338,7 @@ fn row<'a>(
         unit: unit(f),
         edited,
         read_only,
+        reserved_zero: zero,
         effect,
         why,
         chip: shown,
@@ -435,6 +438,7 @@ pub fn words(name: &str) -> String {
 /// The type in words, for tooltips, details and `tag.data`.
 pub fn type_words(kind: &Kind) -> &'static str {
     match kind {
+        Kind::Text { .. } => "Text",
         Kind::Int { .. } => "Whole number",
         Kind::Float { hint, .. } => match hint {
             Hint::Plain => "Decimal number",
@@ -583,11 +587,11 @@ pub fn kind_words(doc: &TagDoc, group: map::FourCC) -> String {
 }
 
 /// A tag kind for the eye: [`kind_words`], and where the group has no
-/// title the kinds table's word, never the raw code when one is known.
+/// title the group table's word, else its lower-case code.
 pub fn kind_name(doc: &TagDoc, group: map::FourCC) -> String {
     match doc.registry().group(group).and_then(|l| l.title.as_ref()) {
         Some(tags::registry::Title::Text(t)) => t.clone(),
-        _ => crate::app::kinds::group_word(group).map_or_else(|| tags::defs::fourcc_text(group), str::to_owned),
+        _ => crate::app::kinds::group_label(group),
     }
 }
 
@@ -662,6 +666,21 @@ pub fn values(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> Option<Values> {
     let saved = saved_bytes(doc, tag, at, f).map(|b| line(b.as_slice()));
     let draft = doc.read(tag, at + f.offset, w).map(|b| line(b.as_slice()));
     Some(Values { disc, saved, draft })
+}
+
+/// Show saved and disc values in the same units as the form. Structural
+/// fields show their count or length, never an address.
+pub fn baseline(doc: &TagDoc, tag: TagId, at: u32, f: &Field, disc: bool) -> Option<String> {
+    let bytes = if disc { disc_bytes(doc, tag, at, f) } else { saved_bytes(doc, tag, at, f) }?;
+    match f.kind {
+        Kind::Block(_) => Some(format!("{} elements", le(bytes.get(..4)?))),
+        Kind::Data => Some(format!("{} bytes", le(bytes.get(..4)?))),
+        Kind::Pad { .. } => Some(format!("{} bytes", bytes.len())),
+        _ => {
+            let value = tag_api::value_of(doc, tag, at, f, &bytes);
+            Some(if is_angle(f) { json_line(&degrees_json(&value)) } else { json_line(&value) })
+        }
+    }
 }
 
 /// The Disc bytes of the field `f` of the element at `at`: the map as
@@ -753,6 +772,7 @@ pub fn storage_words(kind: &Kind) -> String {
         Kind::Enum { bytes, .. } | Kind::Flags { bytes, .. } => format!("{bytes}-byte word"),
         Kind::TagRef { .. } => "group word and datum, 8 bytes".to_owned(),
         Kind::Datum { .. } => "datum, 4 bytes".to_owned(),
+        Kind::Text { len } => format!("NUL-terminated text, {len} bytes"),
         Kind::StringId => "string ID, 4 bytes".to_owned(),
         Kind::Block(_) => "count and address, 8 bytes".to_owned(),
         Kind::Data => "length and address, 8 bytes".to_owned(),
@@ -784,18 +804,18 @@ pub fn int_range(kind: &Kind) -> Option<(i64, i64)> {
     })
 }
 
-/// What a switches row's well says: how many named switches are on of
+/// A large grid's header, with names only when folded: how many named switches are on of
 /// how many, which, and the unnamed bits that are on apart (`2 of 13 on:
 /// Does not cast shadow, Hidden +1 unnamed`). With no names, the count is
 /// of every bit and the ones on are listed as `Bit 4`.
-pub fn flags_well_text(bits: &[String], v: u64, width: u32) -> String {
+pub fn flags_well_text(bits: &[String], v: u64, width: u32, open: bool) -> String {
     let width = width.min(64);
     let named = |b: u32| bits.get(b as usize).is_some_and(|n| is_name(n));
     let on: Vec<u32> = (0..width).filter(|b| v >> b & 1 == 1).collect();
     let total = (0..width).filter(|&b| named(b)).count();
     if total == 0 {
         let mut out = format!("{} of {width} on", on.len());
-        if !on.is_empty() {
+        if !open && !on.is_empty() {
             let names: Vec<String> = on.iter().map(|&b| bit_text(bits, b)).collect();
             out.push_str(&format!(": {}", names.join(", ")));
         }
@@ -803,7 +823,7 @@ pub fn flags_well_text(bits: &[String], v: u64, width: u32) -> String {
     }
     let (named_on, unnamed_on): (Vec<u32>, Vec<u32>) = on.into_iter().partition(|&b| named(b));
     let mut out = format!("{} of {total} on", named_on.len());
-    if !named_on.is_empty() {
+    if !open && !named_on.is_empty() {
         let names: Vec<String> = named_on.iter().map(|&b| bit_text(bits, b)).collect();
         out.push_str(&format!(": {}", names.join(", ")));
     }
@@ -813,7 +833,7 @@ pub fn flags_well_text(bits: &[String], v: u64, width: u32) -> String {
     out
 }
 
-/// Whether the tag's preview reads the field (the `?` popover's eye,
+/// Whether the tag's preview reads the field (the preview indicator,
 /// docs/apps/studio/editor-tags.md, "The side"): an object's model
 /// reference, which the preview draws, and a model's render model. `group`
 /// is the tag's.
@@ -929,21 +949,19 @@ pub fn section_label(doc: &TagDoc, layout: &Layout, section: &str) -> String {
     section_title(layout, section)
 }
 
-/// An element's title: the value of its block's `title=` field, else of
-/// its first named name or tag reference; none when that has no value or
-/// the element has neither (the row shows the index alone).
+/// Prefer the definition's title. Empty names and missing references
+/// fall through to the next usable field, finally to the row index.
 pub fn element_title(doc: &TagDoc, tag: TagId, at: u32, layout: &Layout) -> Option<String> {
-    let by_title = match &layout.title {
-        Some(tags::registry::Title::Field(name)) => layout.fields.iter().find(|f| &f.name == name),
-        _ => None,
-    };
-    let f = by_title.or_else(|| {
-        layout
-            .fields
-            .iter()
-            .find(|f| f.named && matches!(f.kind, Kind::StringId | Kind::TagRef { .. }))
-    })?;
-    title_text(doc, tag, at, f)
+    let read = |f: &Field| title_text(doc, tag, at, f).filter(|s| !s.trim().is_empty());
+    if let Some(tags::registry::Title::Field(name)) = &layout.title
+        && let Some(title) = layout.fields.iter().find(|f| &f.name == name).and_then(read)
+    {
+        return Some(title);
+    }
+    let named = || layout.fields.iter().filter(|f| f.named && !f.reserved);
+    named().filter(|f| super::titles::text_kind(&f.kind)).find_map(read)
+        .or_else(|| named().filter(|f| matches!(f.kind, Kind::StringId)).find_map(read))
+        .or_else(|| named().filter(|f| matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. })).find_map(read))
 }
 
 /// A field's value as an element title: a name's text, a tag's last path
@@ -1043,14 +1061,14 @@ fn bytes(n: u32) -> String {
     }
 }
 
-/// An element's rows split as the panel draws them: the named rows, then
-/// the Unnamed fields group in offset order: the fields no definition
-/// names and the reserved ones (cache data the editor keeps as it is).
-/// Padding is left out: it holds nothing, and the Bytes tab shows it.
+/// The same partition drives the card foot and tag.view. Padding,
+/// reserved cache fields and reserved zero references are opt-in.
 pub fn split<'r, 'a>(rows: &'r [Row<'a>]) -> (Vec<&'r Row<'a>>, Vec<&'r Row<'a>>) {
-    rows.iter()
-        .filter(|r| !matches!(r.field.kind, Kind::Pad { .. }))
-        .partition(|r| r.field.named && r.field.storage_refusal().is_none())
+    rows.iter().partition(|r| r.field.named && !storage(r))
+}
+
+pub fn storage(r: &Row) -> bool {
+    r.field.reserved || r.reserved_zero || matches!(r.field.kind, Kind::Pad { .. })
 }
 
 /// The Unnamed fields group's row label.
@@ -1064,7 +1082,7 @@ pub fn group_label(n: usize) -> String {
 /// (`focus`, an address).
 pub fn opens(unnamed: &[&Row], toggle: bool, no_names: bool, focus: Option<u32>) -> bool {
     toggle
-        || no_names
+        || (no_names && unnamed.iter().any(|r| !storage(r)))
         || unnamed
             .iter()
             .any(|r| r.edited || r.live.is_some() || focus == Some(r.address))
@@ -1099,7 +1117,7 @@ fn noun(kind: &Kind) -> (u8, &'static str, &'static str) {
         Kind::TagRef { .. } | Kind::Datum { .. } => (0, "tag reference", "tag references"),
         Kind::Block(_) => (1, "list", "lists"),
         Kind::Data => (2, "data reference", "data references"),
-        Kind::StringId => (3, "name", "names"),
+        Kind::Text { .. } | Kind::StringId => (3, "name", "names"),
         Kind::Enum { .. } => (4, "choice", "choices"),
         Kind::Flags { .. } => (5, "set of switches", "sets of switches"),
         Kind::Int { .. } => (6, "whole number", "whole numbers"),
@@ -1236,38 +1254,3 @@ fn named(names: &[String], key: &str) -> Value {
 
 #[cfg(test)]
 mod tests;
-
-/// The lengths of Halo's fixed text fields, `string` (32 bytes) and `long
-/// string` (256): a definition writes them as `u8[32]` and `u8[256]`.
-const FIXED_TEXT: [u32; 2] = [32, 256];
-
-/// A fixed text field's characters: a `u8[32]` or `u8[256]` run that holds
-/// printable ASCII up to its first NUL and only NULs after it (all NULs is
-/// empty text). `None` keeps the run as numbers: another length, or bytes
-/// that are not text.
-pub fn fixed_text(kind: &Kind, b: &[u8]) -> Option<String> {
-    let Kind::Int { bytes: 1, signed: false, count } = kind else { return None };
-    if !FIXED_TEXT.contains(count) || b.len() != *count as usize {
-        return None;
-    }
-    let end = b.iter().position(|v| *v == 0).unwrap_or(b.len());
-    let (text, rest) = b.split_at(end);
-    (text.iter().all(|c| (0x20..0x7f).contains(c)) && rest.iter().all(|v| *v == 0))
-        .then(|| text.iter().map(|c| char::from(*c)).collect())
-}
-
-/// The bytes typed text `text` stores as in a fixed text field `count`
-/// long: its characters, then NULs to the end, one NUL at least. Refused:
-/// a character that is not printable ASCII, or text too long.
-pub fn fixed_text_bytes(text: &str, count: u32) -> Result<Vec<u8>, String> {
-    if let Some(c) = text.chars().find(|c| !(' '..='~').contains(c)) {
-        return Err(format!("{c:?} cannot be stored: plain letters, digits and punctuation only"));
-    }
-    let most = count as usize - 1;
-    if text.len() > most {
-        return Err(format!("At most {most} characters"));
-    }
-    let mut out = text.as_bytes().to_vec();
-    out.resize(count as usize, 0);
-    Ok(out)
-}

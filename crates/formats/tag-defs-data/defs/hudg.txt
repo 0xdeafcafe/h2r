@@ -54,7 +54,7 @@ group hudg 0x488 align 4
   0xfc pad 0x20
   0x11c tagref arrow_atlas doc="Selects the bitmap from which waypoint arrows are drawn."
   0x124 block arrow_styles 0x68 align 4 doc="Lists styles for the arrows that point at waypoints."
-    0x0 u8[32] style_label doc="Holds the fixed-width text label for this arrow style."
+    0x0 char[32] style_label doc="Holds the fixed-width text label for this arrow style."
     0x20 pad 0x8
     0x28 u32 tint doc="Sets the packed colour for this style." view=xrgb8 -- retail reference, packed RGB, high byte unused
     0x2c f32 opacity min=0 max=1 doc="Sets the opacity of arrows drawn with this style."

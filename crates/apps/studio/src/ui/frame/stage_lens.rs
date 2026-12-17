@@ -296,7 +296,7 @@ impl Studio {
         let Some(rail) = rail else { return };
         let window = pinned(ui.window("Parts###bench-rail"), rail, WindowFlags::empty());
         let image = &mut self.stage_image;
-        window.build(|| {
+        super::side_panel(ui, window, || {
             if kit {
                 kit_rail(ui, image, app.bench_stage.view);
             } else if is_hud {

@@ -5,7 +5,7 @@
 //! **Rendered** stage as a PNG (`app::fx::render::picture`). Writes are `tag.set` at the `path` each
 //! answer gives and `function.set` for a curve (the tabs make the same
 //! writes). docs/apps/studio/rich-editors.md, "Effects, particles, decals
-//! and sky"; docs/apps/studio/agent-api/agent-api-methods.md.
+//! and sky"; docs/apps/studio/agent-api/agent-api-methods-assets.md.
 
 use std::cell::RefCell;
 use std::path::PathBuf;

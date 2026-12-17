@@ -66,6 +66,7 @@ fn every_kind_has_its_type_words() {
             },
             "Switches",
         ),
+        (Kind::Text { len: 32 }, "Text"),
         (Kind::StringId, "Name"),
         (
             Kind::TagRef {
@@ -281,6 +282,7 @@ fn bare(f: &Field) -> Row<'_> {
         unit: None,
         edited: false,
         read_only: None,
+        reserved_zero: false,
         effect: Effect::NotKnown,
         why: "",
         chip: None,
@@ -293,8 +295,10 @@ fn bare(f: &Field) -> Row<'_> {
     }
 }
 
+/// Padding and reserved rows stay behind the card foot, in offset order,
+/// even on a section containing nothing else.
 #[test]
-fn the_unnamed_group_counts_what_it_holds_and_leaves_padding_out() {
+fn the_unnamed_group_counts_what_it_holds_and_folds_padding() {
     use map::FourCC;
     let fields = [
         field(0x0, Kind::Unknown { len: 4 }),
@@ -334,11 +338,9 @@ fn the_unnamed_group_counts_what_it_holds_and_leaves_padding_out() {
     let (shown, group) = split(&mixed);
     assert_eq!(shown.len(), 1);
     let order: Vec<_> = group.iter().map(|r| r.field.offset).collect();
-    assert_eq!(order, [0x0, 0xc, 0x14], "offset order");
-    // Padding is no row: neither the named rows nor the group hold it (the
-    // Bytes tab shows it).
-    let pad = |r: &&Row| matches!(r.field.kind, Kind::Pad { .. });
-    assert!(!group.iter().any(pad) && !shown.iter().any(pad), "padding is in neither");
+    assert_eq!(order, [0x0, 0x4, 0xc, 0x14, 0x16], "offset order");
+    assert!(!opens(&[group[1], group[4]], false, true, None));
+    assert!(opens(&[group[1], group[4]], true, true, None));
     // A reserved field, named or not, sits in the group.
     let mut cache = field(0x1c, Kind::Unknown { len: 4 });
     cache.named = true;
@@ -348,6 +350,12 @@ fn the_unnamed_group_counts_what_it_holds_and_leaves_padding_out() {
     let (named, held) = split(&with_cache);
     assert_eq!((named.len(), held.len()), (1, 1));
     assert_eq!(held[0].field.name, "cache");
+
+    let mut zero = bare(&fields[2]);
+    zero.reserved_zero = true;
+    zero.read_only = Some("Read-only tag");
+    assert!(storage(&zero));
+    assert!(!opens(&[&zero], false, true, None));
 
     // Folded unless the toggle, no names, a change, a mark or the focus.
     assert!(!opens(&group, false, false, None));
@@ -632,22 +640,25 @@ fn a_fields_three_values_are_disc_saved_and_draft() {
     assert_eq!(disc_bytes(&app.tags, weap, tag_tests::WEAP, &speed), Some(2.5f32.to_le_bytes().to_vec()));
 }
 
-/// The switches well's words: named switches on of how many, which, and
+/// A folded grid names active bits. An expanded grid shows just the counts: named switches on of how many, which, and
 /// the unnamed bits on apart; with no names, every bit counts.
 #[test]
 fn a_flags_well_says_how_many_are_on_and_which() {
     let bits: Vec<String> = ["loud", "quiet", "_", "hidden"].iter().map(|s| s.to_string()).collect();
-    assert_eq!(flags_well_text(&bits, 0, 16), "0 of 3 on");
-    let text = flags_well_text(&bits, 0b1001, 16);
+    assert_eq!(flags_well_text(&bits, 0b1001, 16, true), "2 of 3 on");
+    assert_eq!(flags_well_text(&bits, 0x101, 16, true), "1 of 3 on +1 unnamed");
+    assert_eq!(flags_well_text(&[], 4, 8, true), "1 of 8 on");
+    assert_eq!(flags_well_text(&bits, 0, 16, false), "0 of 3 on");
+    let text = flags_well_text(&bits, 0b1001, 16, false);
     assert!(text.starts_with("2 of 3 on: "), "{text}");
     assert!(!text.contains("unnamed"), "{text}");
-    let text = flags_well_text(&bits, 0b1_0000_0001, 16);
+    let text = flags_well_text(&bits, 0b1_0000_0001, 16, false);
     assert!(text.starts_with("1 of 3 on: ") && text.ends_with(" +1 unnamed"), "{text}");
-    assert_eq!(flags_well_text(&[], 0, 8), "0 of 8 on");
-    assert!(flags_well_text(&[], 0b100, 8).starts_with("1 of 8 on: "));
+    assert_eq!(flags_well_text(&[], 0, 8, false), "0 of 8 on");
+    assert!(flags_well_text(&[], 0b100, 8, false).starts_with("1 of 8 on: "));
 }
 
-/// The `?` popover's storage line and an integer's range come from the
+/// The help line's storage words and an integer's range come from the
 /// storage type.
 #[test]
 fn storage_words_and_integer_ranges_follow_the_storage() {
@@ -662,7 +673,7 @@ fn storage_words_and_integer_ranges_follow_the_storage() {
 }
 
 /// The preview reads an object's model reference and a model's render
-/// model (the `?` popover's eye); nothing else.
+/// model (the preview indicator); nothing else.
 #[test]
 fn the_preview_feeds_on_an_objects_model_and_a_models_render_model() {
     use map::FourCC;
@@ -689,27 +700,18 @@ fn a_fraction_is_refused_on_a_whole_number_field() {
     assert!(set_field(&app.tags, weap, "parts[0].value", &serde_json::json!(3.0)).is_ok());
 }
 
-/// A `u8[32]` or `u8[256]` of text reads as its characters, and typed text
-/// goes back NUL padded; other runs and bytes that are not text stay
-/// numbers (the styl `name` drew 32 number boxes).
+/// The definition decides whether a run is text, even when every byte
+/// is zero. Editing keeps room for the terminator.
 #[test]
 fn a_fixed_text_field_reads_and_writes_as_text() {
-    let string = Kind::Int { bytes: 1, signed: false, count: 32 };
-    let mut b = b"all".to_vec();
-    b.resize(32, 0);
-    assert_eq!(fixed_text(&string, &b).as_deref(), Some("all"));
-    assert_eq!(fixed_text(&string, &[0; 32]).as_deref(), Some(""));
-    // Bytes after the NUL, a control character, another length: numbers.
-    let mut stray = b.clone();
-    stray[10] = 7;
-    assert_eq!(fixed_text(&string, &stray), None);
-    let mut control = b.clone();
-    control[1] = 9;
-    assert_eq!(fixed_text(&string, &control), None);
-    assert_eq!(fixed_text(&Kind::Int { bytes: 1, signed: false, count: 8 }, &[0; 8]), None);
-    assert_eq!(fixed_text(&Kind::Int { bytes: 2, signed: false, count: 32 }, &[0; 64]), None);
-    assert_eq!(fixed_text_bytes("all", 32).unwrap(), b);
-    assert!(fixed_text_bytes(&"x".repeat(31), 32).is_ok());
-    assert!(fixed_text_bytes(&"x".repeat(32), 32).is_err(), "one NUL at least");
-    assert!(fixed_text_bytes("caf\u{e9}", 32).is_err());
+    let kind = Kind::Text { len: 32 };
+    assert_eq!(type_words(&kind), "Text");
+    assert_eq!(storage_words(&kind), "NUL-terminated text, 32 bytes");
+    assert_eq!(type_words(&Kind::Int { bytes: 1, signed: false, count: 32 }), "Whole number");
+    let bytes = tags::registry::text_bytes("all", 32).unwrap();
+    assert_eq!(tags::registry::text(&bytes), "all");
+    assert_eq!(&bytes[3..], &[0; 29]);
+    assert!(tags::registry::text_bytes(&"x".repeat(31), 32).is_ok());
+    assert!(tags::registry::text_bytes(&"x".repeat(32), 32).is_err());
+    assert!(tags::registry::text_bytes("café", 32).is_err());
 }

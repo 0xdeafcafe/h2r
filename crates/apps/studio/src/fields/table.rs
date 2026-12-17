@@ -6,7 +6,7 @@
 //!
 //! - `#` is the zero-based index the path, the API and the bytes use.
 //! - The title is the element's, told apart from equal ones ([`titles`]).
-//! - The columns are the first four named one-value fields
+//! - The columns are the first four named scalar or fixed text fields
 //!   ([`default_columns`]); **Columns** picks any.
 //! - **Filter** matches the index, the title and the columns' values
 //!   (`=0.65` matches a value), and the count reads `3 of 893`.
@@ -17,7 +17,7 @@
 //! - Shift- and Cmd-click pick elements for the list's commands; Up and
 //!   Down select, Cmd+Up and Cmd+Down go to the first and the last,
 //!   Alt+Up and Alt+Down move the selected element.
-//! - A number or choice cell is typed into in place (Enter sets it).
+//! - A number, choice or text cell is typed into in place (Enter sets it).
 //!
 //! [`View`] is the table's state per list, kept with the form's
 //! ([`super::form::Shown::table`]); [`page`] is the table as data, what
@@ -25,19 +25,20 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, ListClipper, SelectableFlags, TableColumnFlags, TableColumnWidth, TableFlags};
+use dear_imgui_rs::{Key, ListClipper, TableColumnFlags, TableColumnWidth, TableFlags};
 use map::TagId;
 use serde_json::{Value, json};
 use tags::registry::{Field, Kind, Layout};
 
-use super::{Cx, Row, row, titles};
+use super::{Cx, GAP, Row, row, titles};
 use crate::app::interact::{Payload, Target, doc_drop_check};
-use crate::app::tag_structure::{self as structure, Op, thousands};
+use crate::app::tag_structure::thousands;
 use crate::app::{Action, TagDoc, tag_api};
 use crate::theme::{self, icon};
+use crate::ui::controls::{self, sheet};
 use crate::ui::interact::{self as pick, Pick};
 
-/// Lists of up to this many elements open as a strip of chips.
+/// Lists of two to this many elements open as tabs.
 pub const CHIPS_UPTO: u32 = 8;
 /// Rows the table shows before it scrolls, until its edge is dragged.
 pub const ROWS: u32 = 8;
@@ -51,11 +52,11 @@ const MARK: f32 = 2.0;
 /// What an open list shows, by its count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Opens {
-    /// `No elements` and **Add** with its destination.
+    /// A count and **+ Add** on the head.
     Empty,
     /// The element's rows, no strip.
     Element,
-    /// A chip strip and the selected element's rows.
+    /// Tabs and the selected element's rows.
     Chips,
     /// The element table and the selected element's rows.
     Table,
@@ -134,7 +135,7 @@ impl Default for View {
     }
 }
 
-/// The fields a column can show: the named one-value fields.
+/// The fields a column can show: the named scalar or fixed text fields.
 pub fn choosable(child: &Layout) -> Vec<&Field> {
     child
         .fields
@@ -155,6 +156,21 @@ pub fn columns<'l>(child: &'l Layout, picked: Option<&[String]>) -> Vec<&'l Fiel
         Some(names) => choosable(child).into_iter().filter(|f| names.contains(&f.name)).collect(),
         None => choosable(child).into_iter().take(COLUMNS).collect(),
     }
+}
+
+/// A list containing only a fixed name needs one editable title, not a
+/// second copy of the same words. Hiding that column restores Title.
+fn name_column(child: &Layout, cols: &[Field]) -> bool {
+    child.fields.len() == 1 && cols.len() == 1 && titles::text_kind(&cols[0].kind)
+}
+
+/// Skip the repeated form only when every field has a usable editor
+/// in this table. Binary runs still need the element's number boxes.
+pub(super) fn covers_element(doc: &TagDoc, tag: TagId, at: u32, child: &Layout, view: &View) -> bool {
+    let cols = columns(child, view.columns.as_deref());
+    !cols.is_empty() && cols.len() == child.fields.len() && cols.iter().all(|f| {
+        editable(f) && (!titles::text_kind(&f.kind) || titles::cell(doc, tag, at, f).is_string())
+    })
 }
 
 /// Whether the element at `at` differs from its own element in the loaded
@@ -250,7 +266,7 @@ pub fn order(
             !filtering || {
                 let cells: Vec<String> = cols
                     .iter()
-                    .map(|f| titles::value_words(&tag_api::value(doc, tag, at(i), f)))
+                    .map(|f| titles::value_words(&titles::cell(doc, tag, at(i), f)))
                     .collect();
                 matches(&view.filter, i, titles::title(titles, i).unwrap_or(""), &cells)
             }
@@ -266,7 +282,7 @@ pub fn order(
             if let Some(f) = child.fields.iter().find(|f| &f.name == name) {
                 let mut keyed: Vec<(SortKey, u32)> = out
                     .iter()
-                    .map(|&i| (sort_key(&tag_api::value(doc, tag, at(i), f)), i))
+                    .map(|&i| (sort_key(&titles::cell(doc, tag, at(i), f)), i))
                     .collect();
                 keyed.sort_by(|a, b| compare_keys(&a.0, &b.0).then(a.1.cmp(&b.1)));
                 out = keyed.into_iter().map(|(_, i)| i).collect();
@@ -283,9 +299,9 @@ pub fn order(
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
     pub index: u32,
-    /// The row's title words (`892  wraith_d:exit`).
+    /// The element title or its zero-based index.
     pub title: String,
-    /// The columns' values, as `tag.read` gives them.
+    /// Column values, with fixed strings decoded for display.
     pub cells: Vec<Value>,
     pub changed: bool,
 }
@@ -303,8 +319,8 @@ pub fn line(
     let at = list.address + i * child.size;
     Line {
         index: i,
-        title: titles::title(titles, i).unwrap_or("").to_owned(),
-        cells: cols.iter().map(|f| tag_api::value(doc, tag, at, f)).collect(),
+        title: titles::title(titles, i).map(str::to_owned).unwrap_or_else(|| i.to_string()),
+        cells: cols.iter().map(|f| titles::cell(doc, tag, at, f)).collect(),
         changed: element_changed(doc, tag, at, child),
     }
 }
@@ -368,9 +384,9 @@ pub fn page(
     }
 }
 
-/// Whether a cell's field is typed into in place: a number or a choice.
+/// Fields that accept a typed value. Fixed strings also need valid text bytes.
 fn editable(f: &Field) -> bool {
-    matches!(f.kind, Kind::Int { count: 1, .. } | Kind::Float { count: 1, .. } | Kind::Enum { .. } | Kind::StringId)
+    (titles::text_kind(&f.kind) || matches!(f.kind, Kind::Int { count: 1, .. } | Kind::Float { count: 1, .. } | Kind::Enum { .. } | Kind::StringId))
         && f.storage_refusal().is_none()
 }
 
@@ -398,26 +414,27 @@ impl Cx<'_, '_> {
         let mut to = None;
 
         // The tools: filter, jump, Changed, Columns, ⤢.
-        ui.set_next_item_width(160.0);
-        ui.input_text("##table-filter", &mut view.filter)
-            .hint(format!("{} Filter {}", icon::SEARCH, thousands(n)))
-            .build();
+        let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+        let beside = |width: f32| {
+            if ui.item_rect_max()[0] + theme::space().item_spacing[0] + width <= right {
+                ui.same_line();
+            }
+        };
+        let filter_w = ui.content_region_avail()[0].min(160.0);
+        sheet::search(ui, "##table-filter", &format!("Filter {}", thousands(n)), &mut view.filter, filter_w);
         if ui.is_item_hovered() {
             ui.set_item_tooltip("Words in the index, title or columns; =0.65 matches a value");
         }
         let order = order(doc, tag, list, child, &titles, &view);
         if !view.filter.trim().is_empty() || view.changed_only {
-            ui.same_line();
+            let count = format!("{} of {}", thousands(order.len() as u32), thousands(n));
+            beside(ui.calc_text_size(&count)[0]);
             ui.align_text_to_frame_padding();
-            ui.text_disabled(format!("{} of {}", thousands(order.len() as u32), thousands(n)));
+            ui.text_disabled(count);
         }
-        ui.same_line();
-        ui.set_next_item_width(ui.calc_text_size("Go to #")[0] + 2.0 * theme::space().bar_control_pad + 8.0);
-        let entered = ui
-            .input_text("##table-jump", &mut view.jump)
-            .hint("Go to #")
-            .enter_returns_true(true)
-            .build();
+        let jump_w = ui.calc_text_size("Go to #")[0] + 2.0 * theme::space().bar_control_pad + GAP;
+        beside(jump_w);
+        let entered = sheet::entry(ui, "##table-jump", &mut view.jump, "Go to #", jump_w);
         let jumped = jump(&view.jump, n);
         if ui.is_item_hovered() {
             ui.set_item_tooltip(match &jumped {
@@ -428,32 +445,25 @@ impl Cx<'_, '_> {
         if !view.jump.trim().is_empty()
             && let Err(why) = &jumped
         {
-            ui.same_line();
+            beside(ui.calc_text_size(why)[0]);
             ui.align_text_to_frame_padding();
             ui.text_colored(theme::ERROR, why);
         }
-        let mut scroll_to = None;
+        let mut scroll_to = self.st.focus_blocks.contains(&r.address).then_some(shown).filter(|_| self.st.has_field_focus(tag));
         if entered && let Ok(i) = jumped {
             to = Some(i);
             scroll_to = Some(i);
             view.jump.clear();
         }
-        ui.same_line();
+        beside(controls::filter_chip_width(ui, None, "Changed"));
         if theme::filter_chip(ui, None, "Changed", "table-changed", view.changed_only) {
             view.changed_only = !view.changed_only;
         }
         if ui.is_item_hovered() {
             ui.set_item_tooltip("Only the elements that differ from the file");
         }
-        ui.same_line();
-        let columns_clicked = crate::ui::controls::ghost(ui, "Columns", "table-columns");
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip("Pick the fields shown as columns");
-        }
-        if columns_clicked {
-            crate::ui::controls::open_popup_below(ui, "##table-columns");
-        }
-        if let Some(_popup) = crate::ui::controls::begin_popup_below(ui, "##table-columns") {
+        beside(controls::menu_width(ui, "Columns"));
+        if let Some(_popup) = controls::menu(ui, "Columns", "table-columns", "Pick the fields shown as columns") {
             let mut names = view.columns.clone().unwrap_or_else(|| default_columns(child));
             let mut changed = false;
             for f in choosable(child) {
@@ -471,7 +481,7 @@ impl Cx<'_, '_> {
                 view.columns = Some(names);
             }
         }
-        ui.same_line();
+        beside(theme::control_h());
         let whole_tip = if view.whole { "Back to its own height" } else { "Give the table the form's height" };
         if theme::icon_button(ui, icon::MAXIMIZE, "table-whole", whole_tip, view.whole) {
             view.whole = !view.whole;
@@ -479,7 +489,9 @@ impl Cx<'_, '_> {
 
         // The rows.
         let cols: Vec<Field> = columns(child, view.columns.as_deref()).into_iter().cloned().collect();
-        let row_h = ui.frame_height();
+        let h = theme::control_h();
+        let gap = theme::space().item_spacing[1];
+        let row_h = h + gap;
         let shown_rows = if view.whole {
             ((ui.content_region_avail()[1] / row_h) as u32).max(ROWS)
         } else {
@@ -489,18 +501,29 @@ impl Cx<'_, '_> {
         let picked = pick::picked_elements(tag, &r.path);
         let flags = theme::table_flags()
             .flags(TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X | TableFlags::SCROLL_Y);
-        // No element has a title: no Title column, the index alone.
-        let titled = titles.iter().any(Option::is_some);
-        let ncols = 1 + usize::from(titled) + cols.len();
+        // A name-only list uses its editable name as the title column.
+        // Otherwise keep a title slot even for elements with no name.
+        let titled = !name_column(child, &cols);
+        let ncols = 3 + usize::from(titled) + cols.len();
+        let grip_w = sheet::HELP;
         let pad = theme::space().bar_control_pad;
         let index_w = ui.calc_text_size(n.saturating_sub(1).to_string())[0].max(ui.calc_text_size("# \u{2191}")[0]) + 2.0 * pad;
         let mut clicked: Option<(u32, Option<Pick>)> = None;
         let mut sorted: Option<SortBy> = None;
         let mut moved: Option<(Action, u32)> = None;
-        let mut write: Option<(String, String)> = None;
-        let mut key_move: Option<u32> = None;
-        if let Some(_t) = ui.begin_table_with_sizing("##element-table", ncols, flags, [0.0, height], 0.0) {
+        let mut write: Option<(String, Result<Value, String>)> = None;
+        let keyboard = self.st.cursor.element(r.address) && !self.st.block_keys;
+        let mut enter = keyboard && matches!(self.st.cursor.key, Some("edit" | "tab_edit"));
+        let vertical = keyboard && self.st.cursor.editing && matches!(self.st.cursor.key, Some("up" | "down"));
+        let mut from_cell = None;
+        // On the raw stack: a scrolling table is its own window scope the
+        // moment it begins, where a token may not be dropped, and Dear
+        // ImGui reads the padding again at every row. Held to the table's end.
+        let _cell_pad = theme::push_cell_padding([gap, gap * 0.5]);
+        let begun = ui.begin_table_with_sizing("##element-table", ncols, flags, [0.0, height], 0.0);
+        if let Some(_t) = begun {
             ui.table_setup_scroll_freeze(0, 1);
+            ui.table_setup_column("##grip", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(grip_w)));
             ui.table_setup_column("#", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(index_w)));
             if titled {
                 ui.table_setup_column("Title", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(160.0)));
@@ -511,6 +534,7 @@ impl Cx<'_, '_> {
                 let w = ui.calc_text_size(row::label(f))[0].max(64.0) + 2.0 * pad;
                 ui.table_setup_column(row::label(f), TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(w)));
             }
+            ui.table_setup_column("##actions", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(sheet::MENU)));
             // The header: a click sorts by the column.
             ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::HEADERS, row_h);
             let heads: Vec<(String, SortBy)> = [("#".to_owned(), SortBy::Index), ("Title".to_owned(), SortBy::Title)]
@@ -519,7 +543,7 @@ impl Cx<'_, '_> {
                 .chain(cols.iter().map(|f| (row::label(f), SortBy::Field(f.name.clone()))))
                 .collect();
             for (k, (label, by)) in heads.iter().enumerate() {
-                ui.table_set_column_index(k);
+                ui.table_set_column_index(k + 1);
                 let arrow = match &view.sort {
                     Some(s) if &s.by == by => {
                         if s.descending {
@@ -533,7 +557,7 @@ impl Cx<'_, '_> {
                 let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
                 let room = ui.content_region_avail()[0];
                 let words = crate::ui::controls::fit_text(ui, &format!("{label}{arrow}"), room);
-                if ui.selectable_config(format!("{words}##head{k}")).build() {
+                if controls::list_row(ui, &format!("{words}##head{k}"), false) {
                     sorted = Some(by.clone());
                 }
                 if ui.is_item_hovered() {
@@ -543,10 +567,10 @@ impl Cx<'_, '_> {
             if let Some(i) = scroll_to.and_then(|i| order.iter().position(|&o| o == i)) {
                 ui.set_scroll_y(i as f32 * row_h);
             }
-            for k in ListClipper::new(order.len()).begin(ui).iter() {
+            for k in ListClipper::new(order.len()).items_height(row_h).begin(ui).iter() {
                 let i = order[k];
                 let at = list.address + i * child.size;
-                ui.table_next_row();
+                ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::empty(), row_h);
                 ui.table_next_column();
                 let [x, y] = ui.cursor_screen_pos();
                 if element_changed(doc, tag, at, child) {
@@ -556,15 +580,77 @@ impl Cx<'_, '_> {
                         .build();
                 }
                 let on = i == shown || picked.contains(&i);
-                // The index centred on the row, on the cells' line.
-                let _align = ui.push_style_var(dear_imgui_rs::StyleVar::SelectableTextAlign([0.0, 0.5]));
-                if ui
-                    .selectable_config(format!("{i}##row{i}"))
-                    .size([0.0, row_h])
-                    .selected(on)
-                    .flags(SelectableFlags::SPAN_ALL_COLUMNS | SelectableFlags::ALLOW_OVERLAP)
-                    .build()
-                {
+                let path = format!("{}[{i}]", r.path);
+                let grip = format!("##grip{i}");
+                let (_, hovered, held) = theme::press_box(ui, &grip, [grip_w, h]);
+                let ink = if hovered || held { theme::TEXT } else { theme::FAINT };
+                for dx in [-2.0, 2.0] {
+                    for dy in [-4.0, 0.0, 4.0] {
+                        theme::paint().add_circle([x + grip_w * 0.5 + dx, y + h * 0.5 + dy], 1.25, ink).filled(true).build();
+                    }
+                }
+                if hovered {
+                    ui.set_item_tooltip("Drag to move this element");
+                }
+                pick::drag_source(ui, &titles::text(&titles, i), || Payload::Element { tag, path: path.clone() });
+                let target = |p: &Payload| matches!(p, Payload::Element { .. }).then(|| Target::Element { tag, path: path.clone() });
+                if let Some(action) = pick::drop_target(ui, target, |p, t| doc_drop_check(doc, p, t)) {
+                    moved = Some((action, i));
+                }
+                ui.table_next_column();
+                // Level with the row's wells: a selectable alone would sit under them.
+                theme::level_with_cell(ui);
+                let mut selected = controls::list_row(ui, &format!("{i}##row{i}"), on);
+                if let Some(action) = pick::drop_target(ui, target, |p, t| doc_drop_check(doc, p, t)) {
+                    moved = Some((action, i));
+                }
+                if titled {
+                    ui.table_next_column();
+                    let title = titles::title(&titles, i).map(str::to_owned).unwrap_or_else(|| i.to_string());
+                    // Level with the row's wells: a selectable alone would sit under them.
+                    theme::level_with_cell(ui);
+                    selected |= controls::list_row(ui, &format!("{title}##title{i}"), on);
+                    if ui.is_item_hovered() {
+                        ui.set_item_tooltip(&title);
+                    }
+                }
+                for f in &cols {
+                    ui.table_next_column();
+                    let value = titles::cell(doc, tag, at, f);
+                    let mut text = titles::value_words(&value);
+                    let fixed = titles::text_kind(&f.kind);
+                    let can_edit = editable(f) && r.read_only.is_none() && (!fixed || value.is_string());
+                    let width = ui.content_region_avail()[0].max(1.0);
+                    if can_edit {
+                        let id = format!("##cell{i}-{}", f.offset);
+                        let hint = if fixed { "None" } else { "" };
+                        if keyboard && i == shown && (enter || self.st.cursor.column == Some(f.offset)) {
+                            ui.set_keyboard_focus_here();
+                            self.st.cursor.column = None;
+                            enter = false;
+                        }
+                        let commit = sheet::entry(ui, &id, &mut text, hint, width);
+                        let active = ui.is_item_active();
+                        if vertical && active && i == shown {
+                            from_cell = Some(f.offset);
+                        }
+                        if commit || (active && (vertical || ui.is_key_pressed(Key::Tab))) {
+                            let name = tag_api::step_name(child, f);
+                            // Fixed text is written as the string it is: the set
+                            // path keeps it to the slot's printable characters.
+                            let value = if fixed { json!(text) } else { typed_value(&text) };
+                            write = Some((format!("{path}.{name}"), Ok(value)));
+                        }
+                        selected |= ui.is_item_activated();
+                    } else {
+                        let ink = if value.is_null() || text.is_empty() { theme::DIM } else { theme::TEXT };
+                        let _ink = ui.push_style_color(dear_imgui_rs::StyleColor::Text, ink);
+                        // Level with the row's wells: a selectable alone would sit under them.
+                        theme::level_with_cell(ui);
+                        selected |= controls::list_row(ui, &format!("{text}##read{i}-{}", f.offset), on);
+                    }
+                }
+                if selected {
                     let io = ui.io();
                     let how = if io.key_shift() {
                         Some(Pick::Range)
@@ -575,54 +661,37 @@ impl Cx<'_, '_> {
                     };
                     clicked = Some((i, how));
                 }
-                if self.form {
-                    let path = format!("{}[{i}]", r.path);
-                    crate::ui::interact::drag_source(ui, &titles::text(&titles, i), || Payload::Element { tag, path: path.clone() });
-                    if let Some(action) = crate::ui::interact::drop_target(
-                        ui,
-                        |p| matches!(p, Payload::Element { .. }).then(|| Target::Element { tag, path: path.clone() }),
-                        |p, t| doc_drop_check(doc, p, t),
-                    ) {
-                        moved = Some((action, i));
-                    }
-                    if let Some(_menu) = crate::ui::controls::context_menu(ui, &format!("element-{}-{i}", r.path)) {
-                        self.element_menu(r, list, child, i);
-                    }
+                ui.table_next_column();
+                let menu = format!("##element-actions-{i}");
+                let right = ui.cursor_screen_pos()[0] + sheet::MENU;
+                let context = ui.is_window_hovered_with_flags(dear_imgui_rs::WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM)
+                    && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right)
+                    && ui.is_mouse_hovering_rect_with_clip([x, y], [right, y + h], false);
+                if keyboard && i == shown && self.st.cursor.by_keys {
+                    super::cursor::ring(ui, [x, y], right, y + h);
                 }
-                drop(_align);
-                if titled {
-                    ui.table_next_column();
-                    ui.align_text_to_frame_padding();
-                    ui.text(titles::title(&titles, i).unwrap_or(""));
+                if theme::row_dots(ui, &format!("##element-more-{i}"), "Element actions", h, on)
+                    || context || (keyboard && i == shown && self.st.cursor.key == Some("menu"))
+                {
+                    self.st.cursor.choose(super::Place::Element(r.address));
+                    controls::open_popup_below(ui, &menu);
                 }
-                for f in &cols {
-                    ui.table_next_column();
-                    let value = tag_api::value(doc, tag, at, f);
-                    let mut text = titles::value_words(&value);
-                    if self.form && editable(f) && r.read_only.is_none() {
-                        ui.set_next_item_width(-1.0);
-                        if ui
-                            .input_text(format!("##cell{i}-{}", f.offset), &mut text)
-                            .enter_returns_true(true)
-                            .build()
-                        {
-                            write = Some((format!("{}[{i}].{}", r.path, tag_api::step_name(child, f)), text));
-                        }
-                    } else {
-                        ui.align_text_to_frame_padding();
-                        ui.text(&text);
-                    }
+                if let Some(_menu) = controls::begin_popup_below(ui, &menu) {
+                    self.element_menu(r, list, child, i);
+                    // The popup writes the comparison into the stored view.
+                    view.compare = self.st.settings.form.table(tag, &r.path).compare;
                 }
             }
-            // Keys, while the table has focus and nothing is typed in.
-            if ui.is_window_focused() && !ui.is_any_item_active() {
+            // Enter edits a cell. Up and Down keep its column across
+            // the filtered order, including a move past a clipped edge.
+            if keyboard && self.st.cursor.editing && (!ui.is_any_item_active() || from_cell.is_some()) {
                 let io = ui.io();
                 let cmd = io.key_super() || io.key_ctrl();
                 let at = order.iter().position(|&o| o == shown);
-                let up = ui.is_key_pressed(Key::UpArrow);
-                let down = ui.is_key_pressed(Key::DownArrow);
-                if io.key_alt() && (up || down) && view.sort.is_none() && view.filter.trim().is_empty() {
-                    key_move = if up { shown.checked_sub(1) } else { (shown + 1 < n).then_some(shown + 1) };
+                let up = self.st.cursor.key == Some("up") || (cmd && ui.is_key_pressed(Key::UpArrow));
+                let down = self.st.cursor.key == Some("down") || (cmd && ui.is_key_pressed(Key::DownArrow));
+                if io.key_alt() {
+                    // Reordering belongs to the list head and its shown element.
                 } else if cmd && up {
                     to = order.first().copied();
                 } else if cmd && down {
@@ -635,6 +704,11 @@ impl Cx<'_, '_> {
                 if let Some(i) = to
                     && let Some(k) = order.iter().position(|&o| o == i)
                 {
+                    if let Some(column) = from_cell {
+                        self.st.cursor.column = Some(column);
+                        // SAFETY: the cell has submitted its text on this UI thread.
+                        unsafe { dear_imgui_rs::sys::igClearActiveID() };
+                    }
                     let (lo, hi) = ((k as f32 + 1.0 - shown_rows as f32) * row_h, k as f32 * row_h);
                     ui.set_scroll_y(ui.scroll_y().clamp(lo.min(hi), hi));
                 }
@@ -643,7 +717,7 @@ impl Cx<'_, '_> {
         // The lower edge drags the table taller or shorter.
         if !view.whole {
             let width = ui.content_region_avail()[0];
-            ui.invisible_button("##table-edge", [width.max(1.0), 4.0]);
+            theme::press_box(ui, "##table-edge", [width.max(1.0), 4.0]);
             if ui.is_item_hovered() || ui.is_item_active() {
                 ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeNS));
             }
@@ -662,6 +736,8 @@ impl Cx<'_, '_> {
             };
         }
         if let Some((i, how)) = clicked {
+            self.st.cursor.choose(super::Place::Element(r.address));
+            self.st.cursor.editing = true;
             match how {
                 Some(how) => pick::pick_element(tag, &r.path, i, how, shown),
                 None => {
@@ -671,24 +747,20 @@ impl Cx<'_, '_> {
             }
             pick::pick_field(tag, &r.path, true);
         }
+        drop(_cell_pad);
         if let Some((action, i)) = moved {
             pick::clear_elements();
             to = Some(i);
             self.actions.push(action);
         }
-        if let Some((path, text)) = write {
-            match tag_api::set_field(doc, tag, &path, &typed_value(&text)) {
+        if let Some((path, value)) = write {
+            match value.and_then(|v| tag_api::set_field(doc, tag, &path, &v)) {
                 Ok(action) => {
                     self.actions.push(Action::Tag(action));
                     self.actions.push(Action::Tag(crate::app::TagAction::Seal));
                 }
                 Err(why) => self.st.problem = Some(format!("{path}: {why}")),
             }
-        }
-        if let Some(dest) = key_move {
-            let order = super::form::moved_order(n, &[shown], dest);
-            self.actions.push(Action::Structure(structure::Command { tag, path: r.path.clone(), op: Op::Move(order) }));
-            to = Some(dest);
         }
         if self.st.settings.form.table(tag, &r.path) != view {
             self.st.settings.form.set_table(tag, &r.path, view);

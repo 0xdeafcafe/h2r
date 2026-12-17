@@ -102,6 +102,8 @@ fn every_way_into_playlists_asks_for_a_live_admin() {
     // The page route (a link, the menu's row) asks too.
     app.dispatch(Action::OpenPage("playlists".into()));
     assert!(!app.tabs().iter().any(|t| t.doc == crate::app::Doc::Playlists));
+    app.dispatch(Action::Show(crate::app::Surface::Playlists));
+    assert!(!app.tabs().iter().any(|t| t.doc == crate::app::Doc::Playlists));
     // An admin gets every one of them.
     app.live_account = admin();
     let palette = crate::app::commands::palette(&app, "playlists");

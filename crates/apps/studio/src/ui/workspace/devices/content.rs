@@ -469,8 +469,8 @@ fn label_column(ui: &Ui) -> f32 {
     (ui.calc_text_size("Packaging")[0] + 18.0).round()
 }
 
-pub(super) fn disc_dialog() -> rfd::FileDialog {
-    rfd::FileDialog::new().add_filter("Disc image", &["iso", "xiso"])
+pub(super) fn disc_dialog() -> crate::ui::file_dialog::FileDialog {
+    crate::ui::file_dialog::FileDialog::new().add_filter("Disc image", &["iso", "xiso"])
 }
 
 /// One source: its label, the path field, the state chip, then Choose… (when
@@ -485,7 +485,7 @@ pub(super) fn source_row(
     value: &mut String,
     state: &Chip,
     dialogs: bool,
-    dialog: impl FnOnce() -> rfd::FileDialog,
+    dialog: impl FnOnce() -> crate::ui::file_dialog::FileDialog,
 ) -> bool {
     let col = label_column(ui);
     let gap = ui.clone_style().item_spacing()[0];

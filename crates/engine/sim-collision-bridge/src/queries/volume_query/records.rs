@@ -84,7 +84,6 @@ pub(crate) fn read_lists(g: &impl Memory, result: u32) -> Result<[Vec<u32>; 3], 
     Ok([list(RESULT_SURFACES)?, list(RESULT_EDGES)?, list(RESULT_VERTICES)?])
 }
 
-#[derive(Debug)]
 enum Gap {
     Height,
     Ring(u32),
@@ -92,6 +91,19 @@ enum Gap {
     Id(&'static str, u32),
     Projection(usize),
     Float,
+}
+
+impl std::fmt::Debug for Gap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Height => f.write_str("Height"),
+            Self::Ring(surface) => f.debug_tuple("Ring").field(surface).finish(),
+            Self::NoSurface(kind, id) => f.debug_tuple("NoSurface").field(kind).field(id).finish(),
+            Self::Id(kind, id) => f.debug_tuple("Id").field(kind).field(id).finish(),
+            Self::Projection(row) => f.debug_tuple("Projection").field(row).finish(),
+            Self::Float => f.write_str("Float"),
+        }
+    }
 }
 
 struct Record {

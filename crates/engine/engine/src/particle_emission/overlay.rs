@@ -42,6 +42,7 @@ pub(crate) struct Writes {
 
 impl Writes {
     /// The bytes written.
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.len
     }

@@ -66,10 +66,13 @@ impl App {
         {
             return vec![EditOwner::Doc(Doc::Tag(c.graph))];
         }
+        if self.textures_in_front() {
+            return self.textures.selected.map(|id| EditOwner::Doc(Doc::Tag(id))).into_iter().collect();
+        }
         // Home and a link page (Strings, Session, Devices, ...) show no
         // editor's stack: the tool behind them is not in front, so a step
         // from it reveals it first ([`Self::edit_run`]).
-        if matches!(self.front_page(), super::shell::Page::Home | super::shell::Page::Link(_)) {
+        if matches!(self.front_page(), super::shell::Page::Link(_)) {
             return Vec::new();
         }
         // The Cinematics page claims the keys for the cinematic: a step it
@@ -278,7 +281,7 @@ impl App {
         }
         // A link page or Home in front still hides it: the one resolver
         // brings the tool's page forward (World for a level's tools).
-        if matches!(self.front_page(), super::shell::Page::Home | super::shell::Page::Link(_))
+        if matches!(self.front_page(), super::shell::Page::Link(_))
             && let EditOwner::Tool(tool) = owner
             && let Err(why) = self.go(super::shell::Dest::Tool(tool))
         {

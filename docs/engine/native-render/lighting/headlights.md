@@ -1,6 +1,6 @@
 # Vehicle headlights as beams
 
-Status: Built; the live check is pending (see "Not verified").
+Status: Built.
 Code: `crates/engine/engine/src/light_passes.rs` (`takes_headlight`, `spot_implementation`), `crates/extensions/game-render/src/native_lights_glue/host.rs` (`vehicle_owned`, `headlight_beam`, the two stages), `crates/engine/native-render/src/headlights.rs` (`beam`, `reach`, the soft disc), `crates/engine/native-render/src/glow_lights.rs` (the params). Diagnostics: `sim.lights` `host`, `render_bridge::native_lights::outcome`. Tests: `engine/tests/light_passes.rs` (`an_unshadowed_frustum_on_a_vehicle_takes_the_headlight_beam`), `game_render::native_lights_glue::host::tests::a_headlight_beam_draws_the_gel_program_over_the_parts_it_reaches`, `native_render::headlights::tests`, `native_render::glow_lights::tests`.
 The [live controls](../../../apps/studio/inspect.md) are `headlights.beam`, `headlights.range` and `headlights.scale`.
 
@@ -64,7 +64,7 @@ of view and height stretch.
 | Value | Default | Range | Why |
 |---|---|---|---|
 | `headlights.range` | 2.5 | 1 to 4 | A lamp of falloff 3 and cutoff 6 world units fades from 7.5 and ends near 15. At a Warthog's road speed that is one to two seconds of road ahead. 1 is the tag's reach. (**Design**) |
-| `headlights.scale` | 6 | 0 to 16 | A dark interior keeps the day's exposure band ([adaptive-exposure.md](adaptive-exposure.md)), so the beam gets no lift from the eye. The road meets it at a grazing angle: 5 units ahead of a lamp 1 unit up, N·L is about 0.2, and an albedo of 0.4 leaves 0.08 of the light's colour. The tag's colour (about 0.5) then reads near black, as retail's does; 6 gives the floor about 0.25 at full beam. A lamp at 0.5 draws in 3 passes, at 16 in 8. (**Design**: settle on the lab) |
+| `headlights.scale` | 6 | 0 to 16 | A dark interior keeps the day's exposure band ([adaptive-exposure.md](adaptive-exposure.md)), so the beam gets no lift from the eye. The road meets it at a grazing angle: 5 units ahead of a lamp 1 unit up, N·L is about 0.2, and an albedo of 0.4 leaves 0.08 of the light's colour. The tag's colour (about 0.5) then reads near black, as retail's does; 6 gives the floor about 0.25 at full beam. A lamp at 0.5 draws in 3 passes, at 16 in 8. (**Design**) |
 
 The fog is the only distance falloff of implementation 3 (no
 attenuation volume), so the light at a given share of the reach is the
@@ -79,9 +79,10 @@ same at every range.
 | `game_can_use_flashlights` is the byte the script call of that name sets | `sim_script::natives::game::can_use_flashlights` (**Code**) |
 
 So the lamp lights only with a driver in the seat and only after the
-level's script allows flashlights. A level that never makes that call
-leaves the headlights dark at night, beam or not (**S** for 03a: see
-"Not verified").
+level's script allows flashlights (on 03a, the `flashlight_control`
+script allows them inside the dark tunnel `tv_dark_area0`). A level
+that never makes that call leaves the headlights dark at night, beam or
+not.
 
 ## Rules and limits
 
@@ -104,15 +105,10 @@ leaves the headlights dark at night, beam or not (**S** for 03a: see
 
 ## Not verified
 
-- On 03a at night with a driver in the Warthog: `sim.lights` lists the
-  headlight with `active` set and `intensity` above 0, and
-  `hs.calls '{"builtin":"game_can_use_flashlights"}'` shows the level's
-  script allowing flashlights.
-- Under Dynamic the road ahead is lit to about 15 units, softly edged;
-  under Retail the frame matches a build without this page's code.
-- That every lit material the beam meets has implementation 3 (no
-  `part_refused` lines naming it).
-- That an attached light's record bounds (`bounds_centre`, `bounds_radius`) follow its pose. The retail stage picks its parts by them; `sim.lights` shows them beside `position`, and the light's `host.stages` show the sphere each stage used.
+- A vehicle lamp with no gel bitmap of its own: the Warthog's lamp has
+  one, so the soft-disc fallback has not been seen on screen.
+- A vehicle lamp with no posed frustum (`LightVolume::Projected`), which
+  falls back to the tag's bounds scaled about the lamp.
 
 ## Checking a headlight live
 

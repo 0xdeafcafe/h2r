@@ -20,7 +20,7 @@
 //!    + (i16)[+1a]`: its type's first bit plus its placement index. No
 //!    index is checked. A placed object of a type whose index is not kept
 //!    (`0xd5060` writes it for `0x1883` only) has -1 there and marks the
-//!    last slot of the type before its own, as on retail.
+//!      last slot of the type before its own, as on retail.
 //! 3. The pass: for each type with a block, `bf380` and `18e470(edi
 //!    [4de2ec])`, then for each placement `i` of the block (count `[block]`
 //!    and records `[block+4]`, stride `+e`, both read again each time): skip

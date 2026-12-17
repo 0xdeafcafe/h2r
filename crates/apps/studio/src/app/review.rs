@@ -26,6 +26,12 @@
 //! changed since; only the window gives its verdict (`review.resolve`
 //! refuses it, `api/review.rs`).
 //!
+//! A `device_key` item is an export or an import of the Android debug key
+//! that `device.signing` put up (`api/jobs.rs`,
+//! `device_build::android_key`). Its Accept in the window copies or
+//! replaces the key, on the file as it was checked; one that changed
+//! since is refused, and the agent asks again.
+//!
 //! The list is saved on every change as `review.json`: in the edit
 //! target's package (the project), else under `<data>/workspace/`
 //! ([`App::review_file`]). A job's id belongs to its session and is not
@@ -47,6 +53,7 @@ use super::image_gen::{GenInput, RefInput};
 use super::textures::BitmapAction;
 use super::shell::Dest;
 use super::{Action, App, Doc, Pick, UiScreens, tag_api};
+use crate::device_build::android_key::{self, KeyOp, Refusal};
 use crate::imagegen::{Alpha, RefOrigin};
 
 /// The list's file name, in the project's package or the workspace.
@@ -113,10 +120,13 @@ pub enum Kind {
     ConceptSet,
     /// A look proposal (`app::look`): only the owner's Accept writes it.
     LookProposal,
+    /// An export or an import of the Android debug key that
+    /// `device.signing` put up: only the owner's Accept moves the key.
+    DeviceKey,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 7] = [
+    pub const ALL: [Kind; 8] = [
         Kind::Image,
         Kind::Screen,
         Kind::Tag,
@@ -124,6 +134,7 @@ impl Kind {
         Kind::PlanRead,
         Kind::ConceptSet,
         Kind::LookProposal,
+        Kind::DeviceKey,
     ];
 
     pub fn name(self) -> &'static str {
@@ -135,13 +146,14 @@ impl Kind {
             Kind::PlanRead => "plan_read",
             Kind::ConceptSet => "concept_set",
             Kind::LookProposal => "look_proposal",
+            Kind::DeviceKey => "device_key",
         }
     }
 
     /// Whether only the owner, in the window, gives this kind its verdict.
     pub fn owner_only(self) -> bool {
         match self {
-            Kind::PlanRead | Kind::ConceptSet | Kind::LookProposal => true,
+            Kind::PlanRead | Kind::ConceptSet | Kind::LookProposal | Kind::DeviceKey => true,
             Kind::Image | Kind::Screen | Kind::Tag | Kind::Reference => false,
         }
     }
@@ -160,6 +172,7 @@ impl Kind {
             Kind::PlanRead => "{draft, digest?}",
             Kind::ConceptSet => "{concept_set}",
             Kind::LookProposal => "{look_proposal}",
+            Kind::DeviceKey => "{device_key, path, fingerprint}",
         }
     }
 }
@@ -182,6 +195,14 @@ pub enum Target {
     ConceptSet(String),
     /// A look proposal, by id (`look.generate`'s `id`).
     LookProposal(String),
+    /// An export or an import of the Android debug key that
+    /// `device.signing` put up: the file, and the SHA-256 of the
+    /// certificate as the call checked it.
+    DeviceKey {
+        op: KeyOp,
+        path: String,
+        fingerprint: String,
+    },
 }
 
 impl Target {
@@ -194,6 +215,7 @@ impl Target {
             Target::PlanRead { .. } => Kind::PlanRead,
             Target::ConceptSet(_) => Kind::ConceptSet,
             Target::LookProposal(_) => Kind::LookProposal,
+            Target::DeviceKey { .. } => Kind::DeviceKey,
         }
     }
 
@@ -213,6 +235,9 @@ impl Target {
             Target::PlanRead { map, draft, digest } => json!({"map": map, "draft": draft, "digest": digest}),
             Target::ConceptSet(set) => json!({"concept_set": set}),
             Target::LookProposal(id) => json!({"look_proposal": id}),
+            Target::DeviceKey { op, path, fingerprint } => {
+                json!({"device_key": op.name(), "path": path, "fingerprint": fingerprint})
+            }
         }
     }
 
@@ -288,6 +313,20 @@ impl Target {
         if let Some(id) = text("look_proposal") {
             return Ok(Target::LookProposal(id.to_owned()));
         }
+        if let Some(op) = text("device_key") {
+            let op = KeyOp::parse(op)
+                .ok_or_else(|| format!("target: device_key is export or import, not {op:?}"))?;
+            let fingerprint = text("fingerprint")
+                .filter(|f| f.len() == 64 && f.bytes().all(|b| b.is_ascii_hexdigit()))
+                .ok_or("target: device_key needs the 64 hexadecimal digits of fingerprint")?;
+            return Ok(Target::DeviceKey {
+                op,
+                path: text("path")
+                    .ok_or("target: device_key needs path")?
+                    .to_owned(),
+                fingerprint: fingerprint.to_ascii_lowercase(),
+            });
+        }
         if let Some(tag) = text("tag") {
             if checked && !tag.contains(':') {
                 return Err(format!("target: tag is <group>:<path>, not {tag:?}"));
@@ -314,6 +353,7 @@ impl Target {
             }
             Target::ConceptSet(set) => format!("concept set {set}"),
             Target::LookProposal(id) => format!("look {id}"),
+            Target::DeviceKey { op, path, .. } => format!("{} debug key: {path}", op.name()),
         }
     }
 }
@@ -877,6 +917,30 @@ impl App {
                 _ => {}
             }
         }
+        // The Android debug key moves by the owner's Accept alone, on the
+        // file as it was checked; Discard moves nothing.
+        if let Some(Target::DeviceKey {
+            op,
+            path,
+            fingerprint,
+        }) = &item.target
+        {
+            match verdict {
+                State::Accepted => {
+                    if !owner {
+                        return Err(
+                            "only the owner moves the debug key: Accept it in the Review panel"
+                                .to_owned(),
+                        );
+                    }
+                    moved = Some(Self::device_key_accept(*op, path, fingerprint)?);
+                }
+                State::Discarded => {
+                    moved = Some("nothing moves: the debug key stays as it is".to_owned())
+                }
+                _ => {}
+            }
+        }
         let live = |app: &App, c: &Candidate| c.job.filter(|j| app.imagegen.job(*j).is_some());
         let read = match (&item.target, verdict) {
             (Some(Target::PlanRead { draft, digest, .. }), State::Accepted) => {
@@ -924,6 +988,54 @@ impl App {
         let line = format!("review {id}: {}; {done}", verdict.name());
         self.info(line.clone());
         Ok(line)
+    }
+
+    /// The owner's Accept of a `device_key` item: the export or the import
+    /// `device.signing` put up, on the file as it was checked then. What
+    /// was done, as one line.
+    fn device_key_accept(op: KeyOp, path: &str, fingerprint: &str) -> Result<String, String> {
+        let words = |why: Refusal| why.words();
+        let key = android_key::path();
+        let file = Path::new(path);
+        let changed =
+            || format!("{path} changed since it was put to review: ask again with device.signing");
+        match op {
+            KeyOp::Export => {
+                let certificate = android_key::check_export(&key, file).map_err(words)?;
+                if certificate.fingerprint != fingerprint {
+                    return Err(format!(
+                        "this Mac's debug key changed since it was put to review: ask again"
+                    ));
+                }
+                android_key::export(&key, file).map_err(words)?;
+                Ok(format!(
+                    "this Mac's debug key {} is copied to {}",
+                    certificate.groups(),
+                    file.display()
+                ))
+            }
+            KeyOp::Import => {
+                let certificate = android_key::read(file).map_err(words)?;
+                if certificate.fingerprint != fingerprint {
+                    return Err(changed());
+                }
+                let imported = android_key::import(file, &key).map_err(words)?;
+                let kept = match &imported.backup {
+                    Some(backup) => format!(
+                        "; the previous one is kept beside it as {}",
+                        backup.file_name().map_or_else(
+                            || backup.display().to_string(),
+                            |n| n.to_string_lossy().into_owned()
+                        )
+                    ),
+                    None => String::new(),
+                };
+                Ok(format!(
+                    "the debug key {} is this Mac's{kept}",
+                    imported.certificate.groups()
+                ))
+            }
+        }
     }
 
     /// Accepts a candidate whose job is gone (an earlier session's): its
@@ -1040,6 +1152,8 @@ impl App {
             Some(Target::ConceptSet(_)) => {}
             // The panel shows the look: painting, previews and outlines.
             Some(Target::LookProposal(_)) => {}
+            // The panel says what Accept does with the file.
+            Some(Target::DeviceKey { .. }) => {}
             Some(Target::Tag(text)) => {
                 self.sync_tags();
                 if tag_api::find_tag(&self.tags, text).is_none() {

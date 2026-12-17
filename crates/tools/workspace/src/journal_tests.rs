@@ -86,7 +86,7 @@ fn a_toggle_and_a_block_patch_are_whole_patch_rows() {
     let on = set("p-0001", BR, &[line(ROF, 8.0, 10.0)]);
     let mut off = on.clone();
     off.on = false;
-    let rows = diff_patches(&[on.clone()], &[off.clone()]);
+    let rows = diff_patches(std::slice::from_ref(&on), std::slice::from_ref(&off));
     assert!(matches!(&rows[..], [Row::Patch(p)] if p.op == Op::Replace), "{rows:?}");
     assert_eq!(name_of(&rows), "battle_rifle · turned off");
 

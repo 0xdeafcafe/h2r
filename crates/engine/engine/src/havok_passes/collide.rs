@@ -57,7 +57,6 @@ struct TreeChild {
     at: u32,
     end: u32,
     a: u32,
-    b: u32,
     top: u32,
     container: u32,
 }
@@ -223,7 +222,7 @@ impl Dispatch {
                     let container = m.u32(m.u32(b)?.wrapping_add(0xc))?;
                     self.work.push(Work::TreeEnd);
                     if data != end {
-                        self.work.push(Work::TreeChild(TreeChild { at: data, end, a, b, top, container }));
+                        self.work.push(Work::TreeChild(TreeChild { at: data, end, a, top, container }));
                     }
                 }
                 Work::TreeChild(c) => {

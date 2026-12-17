@@ -289,7 +289,7 @@ fn game_ready((id, _, _): &Key) -> bool {
 /// The cache the game uses, made on first use.
 pub fn game() -> &'static Cache {
     let mut g = GAME.lock().unwrap_or_else(|e| e.into_inner());
-    *g.get_or_insert_with(|| {
+    g.get_or_insert_with(|| {
         Box::leak(Box::new(Cache::new(
             Box::new(|(id, _, variant): &Key| {
                 super::SOURCES.get()?;

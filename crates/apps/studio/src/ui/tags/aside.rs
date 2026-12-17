@@ -9,10 +9,84 @@ use serde_json::Value;
 use tags::repo::TagKey;
 
 use crate::app::graph::Address;
+use crate::app::package_journal::ChangeRef;
 use crate::app::tag_doc::TagEntry;
 use crate::app::{Action, App};
+use crate::theme;
+use crate::ui::changes_page::{self, history};
+use crate::ui::controls::{self, drawer};
 use crate::ui::map_list::MapListUi;
 use crate::viewport::Gpu;
+
+struct TagChange {
+    change: ChangeRef,
+    package_name: String,
+    at: String,
+    by: String,
+}
+
+#[derive(Default)]
+pub(super) struct TagHistory {
+    changes: Vec<TagChange>,
+    errors: Vec<String>,
+}
+
+impl TagHistory {
+    pub(super) fn read(app: &App, tag: &str) -> Self {
+        use ::workspace::journal::Row;
+
+        let mut history = Self::default();
+        for package in app.package_summaries().iter() {
+            match app.change_list(&package.id) {
+                Ok(all) => {
+                    for c in all.iter().rev().filter(|c| c.rows.iter().any(|r| match r {
+                        Row::Field(f) => f.key.eq_ignore_ascii_case(tag),
+                        Row::Patch(p) => p.key.eq_ignore_ascii_case(tag),
+                        Row::File(f) => f.item.as_ref().and_then(|i| i.tag.as_deref()).is_some_and(|t| t.eq_ignore_ascii_case(tag)),
+                    })) {
+                        history.changes.push(TagChange {
+                            change: ChangeRef::new(&package.id, c), package_name: package.name.clone(),
+                            at: c.at.clone(), by: c.by.clone(),
+                        });
+                    }
+                }
+                Err(error) => history.errors.push(format!("{}: {error}", package.name)),
+            }
+        }
+        history.changes.sort_by(|a, b| b.at.cmp(&a.at));
+        history
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.changes.is_empty() && self.errors.is_empty()
+    }
+
+    pub(super) fn draw(&self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        if !self.changes.is_empty() {
+            let height = theme::row_h() + ui.text_line_height_with_spacing();
+            theme::bounded_list(ui, "##tag-journal", 0.0, height, self.changes.len(), 6, || {
+                for entry in &self.changes {
+                    let c = &entry.change;
+                    let id = format!("##tag-history-{}-{}", c.package, c.id);
+                    let identity = format!("{} · {}", history::when(&entry.at), history::author(&entry.by));
+                    let hit = drawer::Row::new(&id, &c.name).draw(ui);
+                    controls::tooltip_data(ui, &[c.name.as_str(), &entry.package_name, &identity]);
+                    ui.text_disabled(theme::fit(ui, &format!("{} · {identity}", entry.package_name), ui.content_region_avail()[0]));
+                    if hit.clicked {
+                        changes_page::open_change(app, &c.package, &c.id);
+                    }
+                }
+            });
+        }
+        for error in &self.errors {
+            let _colour = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::ERROR);
+            ui.text_wrapped(error);
+        }
+        if controls::ghost(ui, "Open project history", "open-project-history") {
+            actions.push(Action::HistoryWindow(true));
+        }
+    }
+}
 
 /// The aside's parts, top to bottom; `rows` is how many rows a Links kind
 /// shows before **Show all**.
@@ -29,7 +103,11 @@ pub fn draw(
     rows: usize,
     actions: &mut Vec<Action>,
 ) {
-    preview(ui, app, st, t, key, gpu, pictures, sound);
+    // Budget for Links with one row in each direction, then the
+    // History fold and its first two-line entry. Size against the
+    // viewport so scrolling never grows the preview under the pointer.
+    let room = (ui.window_size()[1] - 216.0).max(96.0);
+    preview(ui, app, st, t, key, gpu, pictures, sound, room);
     super::links(ui, app, st, &Address::tag(key), t.id, rows, actions);
     super::more(ui, app, st, t, actions);
 }
@@ -45,8 +123,9 @@ pub fn preview(
     gpu: &mut Gpu<'_>,
     pictures: &mut MapListUi,
     sound: bool,
+    room: f32,
 ) {
-    let well = super::preview::Visual::well_height(ui.content_region_avail()[0]);
+    let well = super::preview::Visual::well_height(ui.content_region_avail()[0]).min(room);
     st.visual.draw_in_well(ui, app, key, gpu, pictures, "tag-form", well);
     if sound {
         st.sound.draw_compact(ui, app, t.id, t.group.0 == *b"lsnd");

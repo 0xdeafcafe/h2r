@@ -255,6 +255,7 @@ pub(crate) struct MappedDisc {
 /// kernel I/O chunk (64 KiB, `kernel::limits::IO_CHUNK`) per call, so every
 /// whole-map transfer drops as it goes; the small metadata reads of boot
 /// (headers, directory records) stay cached.
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 pub(crate) const BULK_READ: usize = 64 * 1024;
 
 impl MappedDisc {
@@ -285,6 +286,7 @@ impl MappedDisc {
 /// The whole pages covering `[offset, offset + len)`: `(start, len)`,
 /// page-aligned and rounded outward, so a fault's readahead around the
 /// bytes asked for is dropped with them. `None` when the range is empty.
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
 fn page_span(offset: u64, len: u64, page: u64) -> Option<(u64, u64)> {
     if len == 0 {
         return None;

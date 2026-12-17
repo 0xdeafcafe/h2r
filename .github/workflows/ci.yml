@@ -19,6 +19,52 @@ env:
   RUSTC_WRAPPER: ""
 
 jobs:
+  buck:
+    uses: ./.github/workflows/buck.yml
+
+  # Live selects this job's result even while unrelated jobs are running.
+  linux:
+    name: Linux
+    if: github.event_name != 'schedule'
+    uses: ./.github/workflows/linux.yml
+
+  changes:
+    if: github.event_name == 'push' || github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      pages: ${{ steps.paths.outputs.pages }}
+      studio: ${{ steps.paths.outputs.studio }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          sparse-checkout: scripts/ci
+      # For PRs HEAD is the test merge. Compare it to the PR base.
+      - id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if git fetch --no-tags --depth=1 --filter=blob:none origin "$BASE"; then
+            git diff --no-renames --name-only -z "$BASE" HEAD | scripts/ci/paths.sh >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Base unavailable, running all applicable checks"
+            echo "pages=true" >> "$GITHUB_OUTPUT"
+            echo "studio=true" >> "$GITHUB_OUTPUT"
+          fi
+        shell: bash
+
+  pages:
+    name: Pages
+    needs: changes
+    if: needs.changes.outputs.pages == 'true'
+    uses: ./.github/workflows/pages.yml
+
+  studio:
+    name: Studio
+    needs: changes
+    if: github.event_name == 'push' && needs.changes.outputs.studio == 'true'
+    uses: ./.github/workflows/studio.yml
+
   # Repo checks (docs/dev/crate-structure.md, docs/meta/docs-style.md): xtask
   # reads the manifests and the docs without building the workspace, so the
   # job compiles only xtask and its few dependencies.
@@ -30,6 +76,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Install Rust
         run: scripts/ci/install-rust.sh
+      - name: CI routing and deploy selection
+        run: scripts/tests/ci.sh
       - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
         with:
           cache-on-failure: true
