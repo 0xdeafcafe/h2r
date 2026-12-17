@@ -44,13 +44,13 @@ The verbs the owner chose keep their names: **Walk here**, **Launch**,
 | Element | Logical points |
 |---|---|
 | Type | Inter 13, captions 12. Bundled Lucide outlines for type glyphs and commands |
-| Controls | 26 high, 8 horizontal padding. Tag data controls 24 high. Compact data controls 22 high, 6 horizontal padding |
-| Rows | Global bar 32 high, 10 at each end. Viewport rail 34 high, 8 at each end |
-| Spacing | 6 between ordinary controls, 2 between segments. Group divider 1 × 16 with 6 on each side |
+| Controls | 26 high, 24 on Tag data, 22 compact. All have 8 horizontal padding |
+| Rows | Global bar 32 high, viewport strip 34 high, both with 12 at each end |
+| Spacing | 8 between ordinary controls, 4 between segments. Group divider 1 × 16 with 8 on each side |
 | Focus | A 2 pt inset accent outline follows the control’s radius |
 | Baseline | Plain text beside a control sits on the control's text line: a painted control up to 28 pt high gives its line the baseline a framed widget gives (`theme::press_box`), and a row that starts with plain text calls `align_text_to_frame_padding`. A link beside a heading is centred on the heading's line |
 | Radius | Tag data wells and their focus rings have square corners. For the other controls, see [Surfaces and controls](frame-content.md#surfaces-and-controls) |
-| Floating surfaces | Menus, combo lists and tooltips have 10 × 8 pt padding and the same 1 pt bevel as dialogs |
+| Floating surfaces | Menus, combo lists and tooltips have 12 × 8 pt padding and the same 1 pt bevel as dialogs |
 
 ## Menus
 
@@ -110,13 +110,13 @@ Studio places it against the button instead
   [ Filter ▾ ]                       [ More ▾ ]     left half: left edges level
   +-----------------+       +------------------+    right half or near the
   | Changed only    |       | ...              |    right edge: right edges
-  +-----------------+       +------------------+    level; 2 pt gap below
+  +-----------------+       +------------------+    level; 4 pt gap below
 ```
 
 | Case | Rule |
 |---|---|
-| Room below | under the button, 2 pt gap (`POPUP_GAP`) |
-| No room below | above it, its bottom edge 2 pt over the button, held as it grows or shrinks |
+| Room below | under the button, 4 pt gap (`POPUP_GAP`) |
+| No room below | above it, its bottom edge 4 pt over the button, held as it grows or shrinks |
 | Room on neither side | the side with more room; the popup is capped to it and scrolls |
 | Across | left edges level; right edges level when the button's centre is in the viewport's right half or a left-aligned popup would cross its right edge |
 | Edges | kept 4 pt inside the viewport's work area |
@@ -251,7 +251,7 @@ a lone glyph in place of a picture.
 
 | Part | Rule | Tokens |
 |---|---|---|
-| Column | The work area less 24 pt each side, at most 1400 pt, centred. Leave 28 pt between blocks, growing to 52 pt on a tall page | `HOME_MARGIN`, `HOME_MAX_W`, `HOME_GAP`, `HOME_GAP_TALL`, `HOME_TALL` |
+| Column | Centre the column in the parent content with 24 pt each side up to a width of 1400 pt. Leave 8 pt above it and 24 pt between sections | `HOME_MARGIN`, `HOME_MAX_W`, `HOME_GAP` |
 | Masthead | Set ick in SemiBold 36 beside a hairline and the kit name in tracked capitals. Omit the kit name if it would wrap. Show the small portrait here whenever the banner has other artwork | `BRAND_H`, `TRACKING` |
 | Hero | Square, full width. The level's picture full bleed (`welcome::cover`), darkened and softened (`welcome::backdrop`), under a scrim dark at the words' side, framed again at the right from 720 pt. Without a level picture, use the portrait from 640 pt and a poster below that. A 3 pt rail and the eyebrow in the banner accent, the name in SemiBold 34, at most two lines each of name and description, the words at most 560 pt wide. One primary action | `HERO_*` |
 | Card | Whole rows only, at most two, with **More levels…** in the heading for the rest. A square card with a 16:9 picture on top (at rest a step darker, whole under the pointer), its name in Medium and its line in caption. A caption pill shows when the level was last open. Mark the open level with the accent border | `CARD_*` |

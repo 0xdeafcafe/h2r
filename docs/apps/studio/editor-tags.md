@@ -554,10 +554,10 @@ click or a jump to a field opens them.
 | Row menu | Every row ends with a faint `⋯`, bright on hover or selection. Right-clicking anywhere on the row opens the same commands, including copy, paste and reset. The slot before it holds reset on changed editable rows | `Cx::row_menu`, `Cx::reset_button` |
 | Selection | a 2 pt accent bar and a fill mark the selected row (and every picked row) and the selected list's header; the rail of the element the selected field is in is drawn in the accent. A row under the pointer is filled faintly. The selected row keeps its field when a list changes under it: an insert, duplicate or removal before its element moves it with the element, an undo, redo or load finds the element again by where it lay in the file, and a removal of the element itself (or a new element those cannot follow) clears it. The keys' pick (what Cmd+C, Cmd+X, Cmd+V and Cmd+D act on), the picked rows and the picked elements move or clear with it, so a paste goes where the form shows the selection | `fields/hierarchy.rs`, `PanelState::keep_selection`, `TagDoc::block_ops_since`, `fields::refound_path`, `ui::interact::moved_field` |
 | Section header | A 26 pt row above a hairline holds the fold chevron, 13 pt SemiBold title, field count, changed count and a menu with **Copy section**, **Paste into section**, **Reset section to saved**, **Fold all others** and **Show unnamed here** | `Cx::section`, `sheet::Section` |
-| Section body | One run of 24 pt controls at 26 pt pitch, inset 8 pt on each side and 6 pt above and below. The foot reveals unnamed fields, reserved values and padding | `Cx::section_rows`, `hierarchy::foot` |
+| Section body | One run of 24 pt controls at 28 pt pitch, inset 8 pt all round. The foot reveals unnamed fields, reserved values and padding | `Cx::section_rows`, `hierarchy::foot` |
 | List line | A 30 pt head with a fold arrow, title, occupied slots and capacity (`2 of 4`), **+ Add** and one faint `⋯`. After growth past capacity it reads `5 elements`. The open body has a rail and one 12 pt inset, shared by deeper lists | `fields/block_bar.rs`, `tag_structure::count_words` |
 | Opens by count | One element shows its fields directly, two to eight show tabs, nine or more show a table | `table::Opens` |
-| Element table | The grip reorders. The index, title, up to four default columns and one menu per element share the form's 26 pt pitch. **Columns** picks scalar and fixed text fields. A list of names uses one editable name column | `fields/table.rs`, `fields/titles.rs` |
+| Element table | The grip reorders. The index, title, up to four default columns and one menu per element share a 32 pt pitch including the 8 × 4 pt cell inset. **Columns** picks scalar and fixed text fields. A list of names uses one editable name column | `fields/table.rs`, `fields/titles.rs` |
 | Titles | Use the definition's title, fixed text, string ID, reference leaf or index, in that order. Equal titles gain the first differing field where possible | `row::element_title`, `titles::read` |
 | Table tools | **Filter** matches the index, title and cells (`=0.65` for a value). **Go to #** jumps by index. **Changed** shows edits. Click a heading to sort without changing the indices | `table::order`, `table::jump` |
 | Table editing | Enter sets a number, choice or text cell. The remaining fields open under the table when the cells cannot edit the whole element. Up and Down select, Cmd+Up and Cmd+Down jump to the ends, Alt+Up and Alt+Down move an element. The table starts at eight rows, draws only visible rows and resizes by its lower edge or the maximise button | `Cx::element_table` |
@@ -582,126 +582,5 @@ click or a jump to a field opens them.
 | Section note | a section whose embedded struct has `doc="..."` shows that text in a box under the section's rule | `Layout::section_notes`, `form::note` |
 | Open-all and fold-all icon buttons | at the right end of the toolbar: open every list of the element shown; fold them and the lists inside them | `PanelState::apply_expand`, `Cx::form_head` |
 
-An open list shows the fields of its element, lists and all, indented under
-it. A command that cannot run is off and says why on hover (`form::buttons`
-over `TagDoc::block_refusal`). Which bars are open and the element each
-shows is `form::Shown`, by tag and list path (`parts[0].bones`), kept in
-`App::tag_fields` for the session, so the window and `tag.form` drive the
-same state. A field named by the navigation opens the bars over it on its
-element.
-
-**The first edit brings a disc tag into the project.** Nothing is asked
-per tag: the edit is an undo step and an edit line like any other
-(`app/edit_target.rs`), and `TagDoc::in_project` is true from then on,
-which `tag.form` reports as `in_project`; the head's scope chip and the Changes tab show its edits. Undoing to the disc's
-bytes takes the tag out again, its edit lines with it.
-
-The inspector uses the same list line, stepper and commands, with
-**More → Show bytes** and no strip. Embedded tool panels
-(`fields::panel`) draw lists in rows:
-
-A list (block) row reads `Parts    2 items` (`2 items, room for 4`) with
-**Add**. An empty one is that one line and does not open. A list of one
-element shows its fields directly. A longer one shows a row per element,
-`1  scope` (`fields::row::element_text`), titled by the block's `title=`
-field, else by its first named name or tag reference, else the index
-alone (`fields::row::element_title`); one element is open at a time,
-below its row, the rows are clipped, and past 12 elements a filter box
-narrows them by their words (`fields::row::matching`). While the list
-scrolls past its head with rows of it still in view, the filter stands
-pinned at the top of the view over the rows, a rule under it
-(`fields::Cx::filter`). Each element row
-is one line, so the clipper keeps one row height: Duplicate, Remove and
-**Show bytes** sit at its end while its title keeps 120 pt (or its own
-width), else behind **More** (`fields::element_title_room`). The list
-line's commands wrap at the row's edge. Add, Duplicate and Remove are
-disabled with the reason as tooltip.
-
-**Open alone** (the form's, on the open map) navigates to the element (`NavAction::Go` with `element`,
-kept in `NavLocation::element`, so Back returns to it): the panel shows
-it as the whole element (`fields::panel`'s `path`) under breadcrumbs,
-the tag then each list step (`Parts 1  scope`, `fields::row::breadcrumbs`),
-each a button back. `tag.elements` returns a display title for each row,
-using its name field, string ID, palette or element type where needed.
-`tag.view path` shows one element alone.
-
-`app/tag_api.rs` is the same editor as plain functions, for scripts and
-the agent API: `read_tag(doc, tag)` (the fields as JSON by name),
-`resolve(doc, tag, "parts[1].speed")`, `set_field(doc, tag, path, json)`
-and `block(doc, tag, path, BlockOp)` build the `TagAction` to dispatch,
-`find_tag(doc, "weap:objects\\...")`.
-
-| Form action | Method |
-|---|---|
-| Add, Duplicate, Delete | `tag.block.add`, `tag.block.duplicate`, `tag.block.remove` |
-| Insert before, Insert after | `tag.block.insert {tag, path, index}` (`index + 1` for after) |
-| Delete all | `tag.block.clear {tag, path}` |
-| Delete a chunk | `tag.block.remove {tag, path, indices}` or `{from, to}` |
-| Move up, down, to first, to last; a dragged chip | `tag.block.move {tag, path, from, to}` |
-| Copy, Cut an element or a chunk | `clipboard.copy`, `clipboard.cut` with `what: element` (`path: parts[1]`) or `what: elements` (`path: parts`, `indices` or `from` and `to`) |
-| Copy all | `clipboard.copy {what: field, path: parts}` |
-| Paste before, after, over, at end | `clipboard.paste` with `to: element`, `after`, `over` (`path: parts[1]`) or `to: field` (`path: parts`) |
-| Fold or open a bar, pick its element, read the bars and notes | `tag.form {tag, path?, open?, close?, all?, element?}` |
-| A reference row's actions, including Clear | `tag.reference {tag, path, clear?}` |
-| **Choose tag...** on a reference | `tag.choices` lists the dialog, `tag.set` picks |
-| **Import...** on a reference | `tag.import {path, tag}` |
-| Open alone | `tag.view {path}` |
-
-Tests: `tags::registry::tests` (every schema group's fields tile every
-byte of every element at every depth with the schema's fields at their
-offsets; the definitions merge with no conflict; named definition fields
-sit at their offsets; an invented group), `tests/tag_registry.rs`
-(opt-in, `H2_DISC`: every tag of every disc map walks through the
-registry with its blocks inside the metadata),
-`scenario_edit::tests::other_tags_patches_save_with_the_scenario_s`,
-`scenario_edit::tests::another_tags_grown_block_is_appended_and_repointed`,
-`scenario_edit::tests::new_string_ids_save_with_the_patches_that_use_them`,
-`editor_core::tag_bundle::tests` (the JSON format, base64, refusals of
-another format or version, file names), `app::tag_tree::tests` (search,
-groups, the path tree), `app::kinds::tests` (one unique word per known
-group, lower-case code for an unnamed one), `ui::library::tests` and
-`ui::sidebar_tags::tests` (mixed-case groups folded together, search by
-code, word and extension), `headless::tag_types_shots` (both Type views),
-`map::tests::added_string_ids_follow_the_maps_own`,
-`app::tag_tests` (listing and refusals, a field edit saved byte-exactly
-then undone, drag merging, blocks within capacity, a full block grown
-and saved appended, a new string ID added, saved and undone; opt-in
-`disc_a_retail_tag_field_saves_byte_exactly`; tag bundles: a round
-trip through a file as one undo step, references by name, a missing
-reference rolled back, missing tags refused or skipped, a stale layout
-refused, growth only when allowed, exports kept out of Git; a shared
-cache browsed and edited beside the open map, undone, kept when left
-and selected from Maps; resources and lookups),
-`api::tests::edit_target_tests::a_browsed_maps_edit_is_pending_then_saved_over_it_and_the_disc_is_kept`,
-`api::tests::tags_browse_a_shared_cache_and_round_trip_through_a_bundle`,
-`fields::row::tests` (labels, type words, read-only sentences, paths, a
-changed row's file value, chips only with a game, the Unnamed fields
-group's order, summary and open rules; choice, switches and reference
-summaries), `fields::tests` (Show as keys and the settings' ini section),
-`fields::picker::tests` (named values and search, every bit, typed
-numbers, a 5,000-tag invented map listed with no cap),
-`app::tag_doc::form_tests` (Insert at an index, at the count and past
-it, in a grown block; Delete all keeping the block's room; the first
-edit bringing a tag into the project and an undo taking it out),
-`fields::hierarchy::tests` (the scope line's words, which element's
-rail takes the accent), `fields::form::tests` (folded on the first element at first, Collapse
-all under one element, the element shown after each command, a bar's
-commands on a full and an empty list, a section's note),
-`fields::reference::tests` (the actions on a set, an empty and a
-missing reference; Clear as one undo step that keeps the kind),
-`api::tests::tag_form_tests` (`tag.block.insert`, `tag.block.clear`,
-`tag.block.move`, a chunk's `tag.block.remove`, `tag.reference` and
-`tag.form`), `api::tests::interact_tests` (a chunk copied, cut, pasted
-over and after), `headless::tests::block_toolbar_copies_reorders_and_pastes_into_an_empty_list`
-(the strip, **More**'s menu and an empty list's **Paste**),
-`headless::tests::a_list_opens_one_element_and_shows_it_alone` (a bar
-opened, the drop-down's pick, Open alone and Back),
-`api::tests::tag_view_folds_unnamed_fields_and_opens_them_on_request`,
-`api::tests::tag_choices_lists_the_pick_dialogs_choices`,
-`headless::tests::the_pick_dialog_sets_choices_references_and_unnamed_bits`,
-`headless::tests::the_unnamed_fields_group_folds_and_opens_on_focus_and_change`,
-`headless::tests::the_tags_tool_edits_a_field_through_its_widgets`,
-which clicks the tree and a flag through the test-engine hooks, and
-`headless::tests::tag_rows_match_tag_fields_and_chips_need_a_game`
-(the drawn rows equal `tag.data`, with no chip unpaired and the
-list's chip with the fake game viewing).
+See [Tag form actions and tests](tag-form-actions.md) for navigation,
+the agent API and the tests for the tag editor.

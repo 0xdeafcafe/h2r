@@ -76,7 +76,7 @@ fits from 368 pt of form width. A choice needs the width of its segments
 or dropdown, and a switch grid needs 64 pt per column.
 A wider control starts below its label.
 
-The 24 pt wells sit 2 pt apart on a 26 pt pitch. Each has 2 pt corners,
+The 24 pt wells sit 4 pt apart on a 28 pt pitch. Each has 2 pt corners,
 a `PANE` fill and a 1 pt `LINE` border. Set values use `TEXT` and unset
 values use `DIM`.
 

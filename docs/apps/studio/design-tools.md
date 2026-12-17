@@ -35,7 +35,7 @@ Use `controls::action_off` for a disabled command with a reason.
 | `controls::auto_dialog` | A form that sizes to its contents and manages its own edits and close logic. It stays centred for its first four frames while its size settles, then holds still so a drag keeps. A content-sized form uses it, not a fixed `dialog` size. A form that can outgrow a short window scrolls its body and keeps its footer and blocking reason in view | Edit target, new map, field pickers, lightmaps |
 | `controls::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt. A data view uses `section_column` ([Data views](design-standards.md#data-views)) | Exposure, Play setup |
 | `controls::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
-| `controls::list_row` and `ListRow` | Give a choice one full-width hit area, its label `row_inset` (the control inset, 8 or 6) in from the fill on every state and on the row's centre line. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
+| `controls::list_row` and `ListRow` | Give a choice one full-width hit area, its label `row_inset` (the control inset, 8) in from the fill on every state and on the row's centre line. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
 | `controls::option_row` | Size a menu or combo option from its text. Keep the full ID and the list row pitch at either density | Rules, Play, models, voices and VR |
 | `controls::list_heading_space` | Reserve one row in a scrolling list for a heading with custom paint | Cmd+K sections |
 | `controls::card`, `card_filling` and `card_filling_above` | Hold one group of controls that belong together on a panel ([Cards](design-standards.md#cards)) | Pose |
@@ -53,10 +53,10 @@ load.
 |---|---:|---:|---:|
 | Pane inset, horizontal × vertical | 12 × 8 | 12 × 8 | 12 × 8 |
 | Control height | 26 | 24 | 22 |
-| Row pitch with vertical gap | 30 | 26 | 24 |
-| Horizontal × vertical gap | 6 × 4 | 6 × 2 | 6 × 2 |
+| Row pitch with vertical gap | 30 | 28 | 26 |
+| Horizontal × vertical gap | 8 × 4 | 8 × 4 | 8 × 4 |
 | Section gap | 8 | 8 | 8 |
-| Horizontal inset for a secondary button | 10 | 10 | 8 |
+| Horizontal inset for a secondary button | 8 | 8 | 8 |
 
 Give each control area one inset. A pane supplies it even when the host
 strip has zero padding. Draw the first heading or button directly at the
