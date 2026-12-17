@@ -626,6 +626,18 @@ fn procedural_sites_bind_distinct_reversible_paths_on_either_bank() {
             assert_eq!(route.intel.last(), Some(&site.stores_point()));
             assert_eq!(!route.drive.is_empty(), environment.is_coast());
             let checks = &site.report["checks"];
+            if environment == Environment::Island {
+                assert_eq!(site.patches.len(), 52);
+                assert_eq!(checks["sea_drive"]["via"], "seafront");
+                let wet = checks["sea_drive"]["minimum_wet_metres"].as_f64().unwrap();
+                assert!((798. ..=805.).contains(&wet), "{wet}");
+                let saddle = agent_proto::hot::ISLAND_V - 3.;
+                assert_eq!(checks["sea_drive"]["waypoints"][3][1], site.yard[1].signum() * saddle);
+                assert!(checks["sea_drive"]["max_grade_deg"].as_f64().unwrap() <= 15.);
+            } else {
+                assert_eq!(site.patches.len(), 48);
+                assert!(checks.get("sea_drive").is_none());
+            }
             assert!(checks["native_corridor"]["walk"].is_object());
             assert!(checks["max_walk_grade_deg"].is_number());
         }

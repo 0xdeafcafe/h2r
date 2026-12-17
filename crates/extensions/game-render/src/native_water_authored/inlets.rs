@@ -4,8 +4,8 @@
 //! Ick brief 80e7eae959ca, forerunner-terrain (article, no approved cards).
 use super::{Pack, Texture, authored, surfaces};
 use agent::hot::{instances::Instance, patches::Patch};
-use agent_proto::hot::{COAST_BOUNDS, SEA_LEVEL};
-use level_packs::water_pack::param;
+use agent_proto::hot::{COAST_BOUNDS, ISLAND_HALF, ISLAND_U, ISLAND_V, SEA_LEVEL};
+use level_packs::water_pack::{Surface, param};
 use native_render::water::reference;
 use native_render::world::Aabb;
 use sim_collision::patches::{CELL, CELLS, Grid};
@@ -15,16 +15,36 @@ use std::sync::atomic::{AtomicU32, Ordering};
 pub(crate) type Mask = u32;
 const RIVER: u8 = 8;
 pub(super) const COAST: u8 = 16;
-const COUNT: u8 = COAST + 8;
+const OPEN: u8 = COAST + 8;
+const COUNT: u8 = OPEN + 2;
+const HORIZON: f32 = 4096.;
+
+// Each bank shares one offshore mesh. Only the near strip belongs to a
+// particular destination, so neighbouring seas cannot overlap at z=0.
+fn with_ocean(mask: Mask) -> Mask {
+    let south = Mask::from(mask & (0x55 << COAST) != 0);
+    let north = Mask::from(mask & (0xaa << COAST) != 0);
+    mask | (south << OPEN) | (north << (OPEN + 1))
+}
 
 pub(crate) fn without_slot(mask: Mask, slot: u8) -> Mask {
     let banks: Mask = 3 << (2 * (slot - 1));
-    mask & !(banks | (banks << RIVER) | (banks << COAST))
+    let remaining = mask & !(banks | (banks << RIVER) | (banks << COAST));
+    let local = remaining & ((1 << OPEN) - 1);
+    remaining & with_ocean(local)
 }
 
 pub(super) fn bounds(i: u8) -> Aabb {
     let x = 224. + 256. * f32::from((i % RIVER) / 2);
-    let (start, end, near, far, height) = if i >= COAST {
+    let (start, end, near, far, height) = if i >= OPEN {
+        (
+            -HORIZON - x,
+            HORIZON - x,
+            COAST_BOUNDS[3],
+            HORIZON,
+            SEA_LEVEL,
+        )
+    } else if i >= COAST {
         let [west, south, east, north] = COAST_BOUNDS;
         (west, east, south, north, SEA_LEVEL)
     } else if i < RIVER {
@@ -40,6 +60,53 @@ pub(super) fn bounds(i: u8) -> Aabb {
     Aabb {
         min: [x + start, a, height],
         max: [x + end, b, height],
+    }
+}
+
+// Water fog, shadows and ripple displacement are vertex inputs. A single
+// quad spanning the horizon would fog out even the water under the wheels.
+// Put identical vertices on both sides of the v=96 seam. Beyond the
+// playable banks spread the grid out toward the horizon.
+fn ocean_mesh(sheet: &mut Surface) {
+    let (lo, hi) = sheet.bounds().unwrap();
+    let mut xs = vec![lo[0]];
+    for slot in 0..4 {
+        let x = 224. + 256. * slot as f32;
+        let mut u = COAST_BOUNDS[0];
+        while u <= COAST_BOUNDS[2] {
+            if x + u > lo[0] && x + u < hi[0] {
+                xs.push(x + u);
+            }
+            u += 16.;
+        }
+    }
+    xs.push(hi[0]);
+    let mut ys = vec![lo[1]];
+    let end = ISLAND_V + 4. * ISLAND_HALF;
+    let mut y = -end;
+    while y <= end {
+        if y > lo[1] && y < hi[1] {
+            ys.push(y);
+        }
+        y += 16.;
+    }
+    ys.push(hi[1]);
+    let mut vertex = sheet.vertices[0];
+    sheet.vertices.clear();
+    sheet.triangles.clear();
+    let stride = xs.len() as u32;
+    for (r, y) in ys.into_iter().enumerate() {
+        for (c, &x) in xs.iter().enumerate() {
+            vertex.position = [x, y, SEA_LEVEL];
+            vertex.uv = [x * authored::UV_PER_UNIT, y * authored::UV_PER_UNIT];
+            let i = sheet.vertices.len() as u32;
+            sheet.vertices.push(vertex);
+            if r > 0 && c > 0 {
+                sheet
+                    .triangles
+                    .extend([[i - stride - 1, i - stride, i], [i - stride - 1, i, i - 1]]);
+            }
+        }
     }
 }
 
@@ -86,7 +153,7 @@ impl Inlets {
         }
         // The pool preset always shows the entire bed. Use the scene depth
         // to lose it gradually across the shingle and into the channel.
-        // All four corners are on dry land, so a vertex depth would be zero.
+        // A vertex depth alone misses the shoreline between corners.
         for look in &mut pack.looks[start..] {
             *look = surfaces::freshwater(look);
             // Keep the preset's sky cube. A planar mirror built from all
@@ -120,17 +187,22 @@ impl Inlets {
             pack.looks.push(ocean);
             for sheet in &mut pack.surfaces[coast_start..] {
                 sheet.look = index;
+                ocean_mesh(sheet);
             }
         }
         textures.extend(extra);
-        if pack.looks.len() > start {
+        let add_wakes = pack.looks.len() > start && pack.ripples.is_none();
+        if add_wakes {
             super::interaction::bind_pattern(pack, textures);
+            // Only extend the texture we just created. A package can
+            // supply a single layer with its own artwork.
+            super::interaction::generated::add_wakes(textures.last_mut().unwrap());
         }
         Self {
             placed,
             only_inlets,
             active: AtomicU32::new(0),
-            effects: Default::default(),
+            effects: super::interaction::generated::Effects::new(add_wakes),
         }
     }
 
@@ -139,11 +211,12 @@ impl Inlets {
     }
 
     pub(crate) fn snapshot(&self) -> Mask {
-        self.placed | self.active.load(Ordering::Acquire)
+        self.placed | with_ocean(self.active.load(Ordering::Acquire))
     }
 
     pub(crate) fn generated(&self, mask: Mask) -> Mask {
-        mask & !self.placed
+        // Effects keep a slot-local identity, including on the shared ocean.
+        mask & !self.placed & ((1 << OPEN) - 1)
     }
 }
 
@@ -153,7 +226,7 @@ pub(crate) fn visible(mask: Mask, b: &Aabb) -> bool {
 
 // The sheet ends on grid lines. If an edit cuts through its rim, hide it
 // instead of showing the straight end of the water above the new ground.
-fn buried(grid: &Grid, b: Aabb) -> bool {
+fn buried(grid: &Grid, b: Aabb, open: bool) -> bool {
     let (lo, _) = grid.bounds();
     let x = [b.min[0], b.max[0]].map(|x| ((x - lo[0]) / CELL) as i32);
     let y = [b.min[1], b.max[1]].map(|y| ((y - lo[1]) / CELL) as i32);
@@ -165,7 +238,10 @@ fn buried(grid: &Grid, b: Aabb) -> bool {
             return false;
         }
     }
-    for r in y {
+    for (r, edge) in y.into_iter().zip([b.min[1], b.max[1]]) {
+        if open && edge.abs() == COAST_BOUNDS[3] {
+            continue;
+        }
         if (0..=CELLS as i32).contains(&r)
             && samples(x).any(|c| grid.z(c as usize, r as usize) <= b.min[2])
         {
@@ -177,17 +253,19 @@ fn buried(grid: &Grid, b: Aabb) -> bool {
 
 const TILE: f32 = CELLS as f32 * CELL;
 
-// Both generated coasts have a submerged bay beyond the old pier's rim.
-// Check the actual bed before selecting a sheet. The two shapes overlap,
-// so never draw the small inlet under a partially formed coast.
-fn coastal(patches: &[Patch], slot: u8, origin: f32, north: bool) -> bool {
-    let [x, y] = [origin + 92., if north { 73. } else { -73. }];
-    let at = [x, y].map(|v| (v / TILE).floor() as i32);
+// The mouth lies on the final sample of the last dry-land tile. Sample
+// from inside the bank on both signs, never from a hypothetical next row.
+fn submerged(patches: &[Patch], slot: u8, x: f32, y: f32) -> bool {
+    let at = [
+        (x / TILE).floor() as i32,
+        ((y - y.signum() * CELL) / TILE).floor() as i32,
+    ];
     patches.iter().any(|p| {
         if p.grid.at != at || crate::instance_draw::incursion_ground(&p.id) != Some(slot) {
             return false;
         }
-        let [c, r] = [x, y].map(|v| (v.rem_euclid(TILE) / CELL) as usize);
+        let c = ((x - at[0] as f32 * TILE) / CELL) as usize;
+        let r = ((y - at[1] as f32 * TILE) / CELL) as usize;
         p.grid.z(c, r) < SEA_LEVEL
     })
 }
@@ -195,7 +273,7 @@ fn coastal(patches: &[Patch], slot: u8, origin: f32, north: bool) -> bool {
 // Legacy inlets and the gorge span 4 × 2 tiles. The coast spans 6 × 3.
 // Track occupied cells, not the number of submitted patches, so a duplicate
 // cannot hide a missing tile or expose a straight water edge.
-fn covered(patches: &[Patch], slot: u8, sheet: Aabb) -> bool {
+fn covered(patches: &[Patch], slot: u8, sheet: Aabb, open: bool) -> bool {
     let [west, south, _] = sheet.min.map(|v| (v / TILE).floor() as i32);
     let [east, north, _] = sheet.max.map(|v| (v / TILE).ceil() as i32);
     let width = east - west;
@@ -208,7 +286,7 @@ fn covered(patches: &[Patch], slot: u8, sheet: Aabb) -> bool {
             && p.reveal == 1.
             && p.grid.holes == [0; CELLS]
             && crate::instance_draw::incursion_ground(&p.id) == Some(slot)
-            && buried(&p.grid, sheet)
+            && buried(&p.grid, sheet, open)
         {
             cells |= 1 << ((cy - south) * width + (cx - west));
         }
@@ -259,13 +337,21 @@ pub(crate) fn active(instances: &[Instance], patches: &[Patch]) -> Mask {
         {
             continue;
         }
-        let family = if offset == 0 && coastal(patches, slot, x, north) {
-            COAST
-        } else {
-            offset
-        };
+        let mut family = offset;
+        if offset == 0 {
+            let sign = if north { 1. } else { -1. };
+            if submerged(patches, slot, x + ISLAND_U, sign * COAST_BOUNDS[3]) {
+                family = COAST;
+            } else if submerged(patches, slot, x + ISLAND_U - CELL, sign * COAST_BOUNDS[3])
+                || submerged(patches, slot, x + 92., sign * 73.)
+            {
+                // The mouth straddles two columns. Losing its east tile
+                // must not expose the legacy rectangle on a dry beach.
+                continue;
+            }
+        }
         let i = family + 2 * (slot - 1) + u8::from(north);
-        if covered(patches, slot, bounds(i)) {
+        if covered(patches, slot, bounds(i), family == COAST) {
             mask |= 1 << i;
         }
     }
@@ -336,7 +422,7 @@ mod tests {
                 for (i, h) in heights.iter_mut().enumerate() {
                     let u = (cx - start) as f32 * TILE + (i % SAMPLES) as f32 * CELL;
                     let v = (cy as f32 * TILE + (i / SAMPLES) as f32 * CELL).abs();
-                    if (u - 92.).hypot(v - 73.) < 8. {
+                    if (u - ISLAND_U).abs() < 28. && v >= 80. {
                         *h = 0;
                     }
                 }
@@ -414,7 +500,7 @@ mod tests {
         );
         assert!(pack.looks[0].options.cube_reflection);
         assert!(!textures.is_empty());
-        for i in 0..COUNT {
+        for i in 0..OPEN {
             let slot = (i % RIVER) / 2 + 1;
             let north = i % 2 == 1;
             let (landmark, mut patches) = if i >= COAST {
@@ -426,14 +512,18 @@ mod tests {
             assert_eq!(active(instances, &patches[1..]), 0);
             water.publish(active(instances, &patches));
             let snapshot = water.snapshot();
-            assert_eq!(snapshot, 1 << i);
+            assert_eq!(snapshot, with_ocean(1 << i));
+            assert_eq!(water.generated(snapshot), 1 << i);
             assert_eq!(without_slot(snapshot, slot), 0);
             assert_eq!(without_slot(snapshot, slot % 4 + 1), snapshot);
             water.publish(active(&[], &patches));
             assert_eq!(water.snapshot(), 0);
             for (j, surface) in pack.surfaces.iter().enumerate() {
                 let (min, max) = surface.bounds().unwrap();
-                assert_eq!(visible(snapshot, &Aabb { min, max }), j == usize::from(i));
+                assert_eq!(
+                    visible(snapshot, &Aabb { min, max }),
+                    snapshot & (1 << j) != 0
+                );
             }
             patches[0].solid = false;
             assert_eq!(active(instances, &patches), 0);
@@ -442,7 +532,7 @@ mod tests {
             // The western bank at x=68, |y|=16 or x=70, |y|=56.
             if i >= COAST {
                 // First tile starts at u=32, v=0 or -96.
-                grid.heights[32 * SAMPLES + 40] = 512;
+                grid.heights[32 * SAMPLES + 16] = 512;
             } else if i < RIVER {
                 grid.heights[32 * SAMPLES + 8] = 0;
             } else {
@@ -454,6 +544,68 @@ mod tests {
     }
 
     #[test]
+    fn adjacent_coasts_share_one_continuous_ocean_until_the_last_retires() {
+        let mut pack = Pack::default();
+        let water = Inlets::bind(&mut pack, &mut vec![]);
+        assert_eq!(water.snapshot(), 0);
+        for north in [false, true] {
+            let (a, mut patches) = coast(1, north);
+            let (b, next) = coast(2, north);
+            patches.extend(next);
+            let bank = u8::from(north);
+            let mask = active(&[a, b], &patches);
+            water.publish(mask);
+            let live = water.snapshot();
+            assert_eq!(live.count_ones(), 3);
+            let offshore = OPEN + bank;
+            assert!(visible(live, &bounds(offshore)));
+            assert!(!visible(live, &bounds(offshore ^ 1)));
+            let ocean = &pack.surfaces[usize::from(offshore)];
+            let v = if north {
+                COAST_BOUNDS[3]
+            } else {
+                -COAST_BOUNDS[3]
+            };
+            for i in [COAST + bank, COAST + bank + 2] {
+                let beach = &pack.surfaces[usize::from(i)];
+                assert_eq!(ocean.look, beach.look);
+                let edge: Vec<_> = beach
+                    .vertices
+                    .iter()
+                    .filter(|p| p.position[1] == v)
+                    .collect();
+                assert!(edge.len() > 2);
+                assert!(edge.iter().all(|p| ocean.vertices.contains(p)));
+            }
+            assert!(
+                ocean
+                    .vertices
+                    .iter()
+                    .any(|p| p.position[1].abs() > ISLAND_V + ISLAND_HALF)
+            );
+            let remaining = without_slot(live, 1);
+            assert!(visible(remaining, &bounds(offshore)));
+            assert_eq!(without_slot(remaining, 2), 0);
+        }
+    }
+
+    #[test]
+    fn a_closed_mouth_never_exposes_open_sea_on_either_bank() {
+        for north in [false, true] {
+            let (pier, mut patches) = coast(1, north);
+            let row = if north { CELLS } else { 0 };
+            let tile = patches
+                .iter_mut()
+                .find(|p| p.grid.at == [11, if north { 2 } else { -3 }])
+                .unwrap();
+            Arc::make_mut(&mut tile.grid).heights[row * SAMPLES] = 512;
+            assert_eq!(active(std::slice::from_ref(&pier), &patches), 0);
+            patches.retain(|p| p.grid.at != [11, if north { 2 } else { -3 }]);
+            assert_eq!(active(&[pier], &patches), 0);
+        }
+    }
+
+    #[test]
     fn full_coast_excludes_the_legacy_pier_and_does_not_hide_another_slot() {
         let (pier, mut coast) = coast(1, false);
         let (other, legacy) = bank(4, true, false);
@@ -461,8 +613,8 @@ mod tests {
         coast.extend(legacy);
         let both = active(&instances, &coast);
         assert_eq!(both, (1 << COAST) | (1 << 7));
-        assert_eq!(bounds(COAST).min, [276., -90., SEA_LEVEL]);
-        assert_eq!(bounds(COAST).max, [428., -12., SEA_LEVEL]);
+        assert_eq!(bounds(COAST).min, [264., -96., SEA_LEVEL]);
+        assert_eq!(bounds(COAST).max, [440., -14., SEA_LEVEL]);
         assert_eq!(without_slot(both, 1), 1 << 7);
         assert_eq!(without_slot(both, 4), 1 << COAST);
         // The small rectangle is complete even without this outer tile.

@@ -547,9 +547,17 @@ fn fs_main(v: V) -> Out {
         spot_rgb = water_degamma(spot.rgb, 1.0) * look.colour.y * exposure;
     }
     let sun = spot_rgb * clamp(spot.a - look.colour.z, 0.0, 1.0) * lighting.glint;
-    let probe = textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp, xps_ssr_probe_dir(r), 0.0);
-    var reflection = sky + sun;
     let local_scene = look.reflect.w > 0.5;
+    // On generated sheets the depth ray below supplies nearby geometry.
+    // The probe supplies distant scenery, so always use its sky direction
+    // (cube faces invert Z). Projecting onto the room sphere would read
+    // the bed just inside its radius, then jump to sky just outside.
+    var probe_dir = vec3f(r.xy, -r.z);
+    if (!local_scene) {
+        probe_dir = xps_ssr_probe_dir(r);
+    }
+    let probe = textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp, probe_dir, 0.0);
+    var reflection = sky + sun;
     let river = look.reflect.z > 0.5 || local_scene;
     if (local_scene) {
         let live = look.modes.y > 0.5 && xps_ssr.eye.w > 0.5;

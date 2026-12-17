@@ -330,6 +330,23 @@ fn generated_sheets_reflect_the_scene_without_scheduling_mirrors() {
 }
 
 #[test]
+fn generated_sheets_keep_the_sky_across_the_room_probe_radius() {
+    // Eye one unit above a flat crossing. Close to the probe sphere,
+    // the projected point is still below the eye even though the ray
+    // reflects upwards. The sky direction must not switch hemispheres.
+    let radius = crate::frame_graph::probe::RADIUS;
+    let edge = (radius * radius - 1.0).sqrt();
+    for x in [edge - 0.01, edge + 0.01] {
+        let length = x.hypot(1.0);
+        let dir = shaders::psh::ssr::probe_direction([x / length, 0., 1. / length]);
+        assert!(dir[2] < 0.);
+    }
+    let code = WGSL.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(code.contains("var probe_dir = vec3f(r.xy, -r.z); if (!local_scene) { probe_dir = xps_ssr_probe_dir(r); }"));
+    assert!(code.contains("textureSampleLevel(xps_ssr_probe, xps_ssr_probe_samp, probe_dir, 0.0)"));
+}
+
+#[test]
 fn scene_reflections_fade_at_edges_and_reject_foreground_occluders() {
     assert_eq!(scene_hit_weight(0.01, 4.0, 0.4, 0.2), 1.0);
     assert_eq!(scene_hit_weight(1.0, 4.0, 0.4, 0.2), 0.0);

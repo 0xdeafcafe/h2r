@@ -447,7 +447,9 @@ impl GameLink for Game {
                         assert_eq!(status["history"][index - 1], status["current"]["design"]);
                         assert_eq!(status["geometry"]["design"], status["current"]["design"]);
                         assert_eq!(status["counts"]["at"]["map_ticks"], settled - 3);
-                        assert_eq!(status["journey_counts"]["patches"], (index + 1) * 48);
+                        let islands = status["history"].as_array().unwrap().iter()
+                            .filter(|design| design["environment"] == "island").count();
+                        assert_eq!(status["journey_counts"]["patches"], (index + 1) * 48 + islands * 4);
                         assert!(handle.observe(false).is_null());
                         return Err("session.when: timed out before the condition held".into());
                     }
@@ -1374,7 +1376,8 @@ fn composed_designs_replay_with_the_same_reports_and_only_accepted_history() {
         patches += replay["report"]["patches"].as_u64().unwrap();
         instances += replay["report"]["instances"].as_u64().unwrap();
     }
-    assert_eq!(patches, 240);
+    let islands = journey.iter().filter(|leg| leg["plan"]["design"]["environment"] == "island").count();
+    assert_eq!(patches, 240 + 4 * islands as u64);
     assert!(instances <= 1024);
     assert_eq!(
         result["counts"],
@@ -1397,10 +1400,6 @@ fn neural_traversal_revises_through_the_gate_and_remembers_only_publications() {
         result.unwrap();
         assert_eq!(game.redirects, 0);
         assert_eq!(game.starts.len(), 2);
-        assert_eq!(
-            game.shared.lock().unwrap().info["journey_counts"]["patches"],
-            144
-        );
         assert!(
             game.starts
                 .iter()
@@ -1435,6 +1434,11 @@ fn neural_traversal_revises_through_the_gate_and_remembers_only_publications() {
             }
         }
         assert_eq!(history.len(), 2);
+        let islands = history.iter().filter(|d| d["environment"] == "island").count();
+        assert_eq!(
+            game.shared.lock().unwrap().info["journey_counts"]["patches"],
+            144 + islands * 4
+        );
     }
 }
 

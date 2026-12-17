@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod interior;
+mod sea;
 mod valley;
 pub(crate) use valley::survey;
 
@@ -32,6 +33,8 @@ impl World<'_> {
             .cells
             .get(&[i, j])
             .or_else(|| self.cells.get(&[i - 1, j]))
+            .or_else(|| self.cells.get(&[i, j - 1]))
+            .or_else(|| self.cells.get(&[i - 1, j - 1]))
             .ok_or_else(|| format!("no ground at {x},{y}"))?;
         let u = (x - (patch.at[0] * 32) as f32) * 2.;
         let v = (y - (patch.at[1] * 32) as f32) * 2.;
@@ -472,7 +475,9 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         gate: Vec::new(),
     };
     let mut ids = BTreeSet::new();
-    if place.patches.len() > 48 || place.instances.len() > INSTANCE_LIMIT {
+    let island = place.instances.iter().any(|i| i.id.ends_with(".shoal:0"));
+    let reservation = if island { 52 } else { 48 };
+    if place.patches.len() > reservation || place.instances.len() > INSTANCE_LIMIT {
         return Err("place exceeds its reservation".into());
     }
     for p in &place.patches {
@@ -660,8 +665,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
             grade = grade.max(world.environment_walk(line, labels)?);
         }
         if !route.drive.is_empty() {
-            // The deck carries the wheel tracks over the tidal cut.
-            // Check the installed slab instead of requiring a land bridge.
+            // The slab can cover the upper strand at the dismount.
             let pier: Vec<_> = place.instances.iter()
                 .filter(|i| i.id.ends_with(".pier:0"))
                 .flat_map(|i| &i.hulls)
@@ -757,6 +761,9 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
     }
     if let Some(interior) = world.interior(place)? {
         checks["interior"] = interior;
+    }
+    if island || world.cells.keys().any(|p| !(-3..3).contains(&p[1])) {
+        checks["sea_drive"] = sea::crossing(&world, place)?;
     }
     Ok(checks)
 }

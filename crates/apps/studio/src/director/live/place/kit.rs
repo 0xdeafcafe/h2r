@@ -103,6 +103,12 @@ impl Layout {
             self.sanctuary(&mut kit, first, shape);
         }
         let gate = self.monuments(&mut kit)?;
+        if let Some(env) = self.design.environment.filter(|env| env.is_coast()) {
+            let island = env == super::Environment::Island;
+            let name = if island { "shoal" } else { "strand" };
+            let bed = site::seabed(self.x + agent_proto::hot::ISLAND_U, self.side(), island)?;
+            kit.items.push(Instance { id: format!("{}.{name}:0", kit.prefix), hulls: vec![bed] });
+        }
         Ok((kit.items, gate))
     }
 }

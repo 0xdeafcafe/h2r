@@ -8,6 +8,7 @@ use crate::director::{
     terrain::{CELLS, SAMPLES, Z_UNITS},
 };
 use forge_shapes::noise::{fbm, value};
+use agent_proto::hot::{ISLAND_HALF, ISLAND_U, ISLAND_V};
 
 mod coast;
 mod environment;
@@ -233,6 +234,13 @@ impl Layout {
 
     // Height, paving, exposed stone, gravel and earth-coloured beds.
     fn sample(&self, u: f32, y: f32) -> [f32; 5] {
+        if self.design.environment == Some(super::Environment::Island)
+            && let Some(shape) = self.design.shape
+            && (u - ISLAND_U).abs() <= ISLAND_HALF
+            && (y * self.side() - ISLAND_V).abs() <= ISLAND_HALF
+        {
+            return coast::island(shape, u, y * self.side());
+        }
         let [x, a, za] = self.line(u, false);
         let [_, b, zb] = self.line(u, true);
         let coastal = self.design.environment.is_some_and(super::Environment::is_coast);
@@ -637,8 +645,8 @@ impl Layout {
             let station = |surface| {
                 environment::surface(kind, shape, [u, y * self.side()], [stone, crag, peak], surface)
             };
-            // The coast reaches past the first bend. Cut the channel after
-            // the pass so its shoulder cannot reconnect the island by land.
+            // The coast reaches past the first bend. Set the beach after
+            // the pass so the shoulder cannot lift the edge over the shoal.
             if coastal {
                 return station(pass(surface));
             }
@@ -663,8 +671,28 @@ impl Layout {
         } else {
             (self.x / 32.) as i32
         };
-        for cx in first..((self.x + self.len) / 32.) as i32 {
-            for cy in -3..3 {
+        let last = ((self.x + self.len) / 32.) as i32;
+        let mut columns: Vec<_> = (first..last).map(|cx| (cx, -3..3)).collect();
+        if self.design.environment == Some(super::Environment::Island) {
+            let x = self.x + ISLAND_U;
+            let y = self.side() * ISLAND_V;
+            let span = |centre: f32| {
+                ((centre - ISLAND_HALF) / 32.) as i32..((centre + ISLAND_HALF) / 32.) as i32
+            };
+            columns.extend(span(x).map(|cx| (cx, span(y))));
+        }
+        let sand = self.design.environment
+            .filter(|kind| kind.is_coast())
+            .map(|_| roles.resolve("role:ground.sand"))
+            .transpose()?;
+        for (cx, rows) in columns {
+            for cy in rows {
+                let mut materials = mats.clone();
+                if let Some(sand) = &sand
+                    && coast::sand_tile((cx * 32 + 16) as f32 - self.x, self.side() * (cy * 32 + 16) as f32)
+                {
+                    materials[3] = sand.clone();
+                }
                 let mut values = Vec::with_capacity(SAMPLES * SAMPLES);
                 for r in 0..SAMPLES {
                     for c in 0..SAMPLES {
@@ -698,7 +726,7 @@ impl Layout {
                     z0,
                     heights,
                     holes: vec![0; 512],
-                    materials: mats.clone(),
+                    materials,
                     weights,
                 });
             }

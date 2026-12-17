@@ -15,7 +15,8 @@ pub(crate) mod neural;
 type Point = [f32; 3];
 
 // Six rows, from the cell behind the start pad through column 38, use
-// 240 of the 256 live patches. The final destination has a turning court.
+// 240 of the 256 live patches. Each seafront can host a four-patch
+// offshore island. The level seabed uses one convex hull per crossing.
 pub(super) const MAX_INDEX: u32 = 4;
 const CANYON: f32 = 224.;
 const WIDTH: f32 = 256.;

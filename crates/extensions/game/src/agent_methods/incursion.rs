@@ -269,7 +269,7 @@ impl Plan {
             .chain([&self.yard, &self.deck, &self.exit])
         {
             if !(-32.0..=1312.0).contains(&x)
-                || !(-224.0..=224.0).contains(&y)
+                || !(-480.0..=480.0).contains(&y)
                 || !(-32.0..=160.0).contains(&z)
             {
                 return Err(invalid("encounter point outside the Incursion play volume"));

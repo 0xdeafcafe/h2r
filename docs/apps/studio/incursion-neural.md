@@ -252,8 +252,8 @@ as the host. The road sits at elevation 4 in world units.
 | Kind | Environment | Approach and return | Lower floor / control |
 |---|---|---|---|
 | Freight | `gorge` | Descend under two rock arches to a river vault and climb out upstream | −4 / −0.5 |
-| Shore | `island` | Cross the pier to a temple surrounded by water and loop back on the sea bridge | 4 / 11 |
-| Shore | `seafront` | Cross the pier to a temple connected by beach to a raised headland | 4 / 11 |
+| Shore | `island` | Leave the seafront by vehicle and cross the shallows to an offshore island | 4 / 11 on the mainland |
+| Shore | `seafront` | Visit the coastal temple and descend the sand beach to the sea | 4 / 11 |
 | Landing | `ridge` | Double back through a cave, cross the high walk and descend through the basement | 6 / 11 |
 
 The [interior kit](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment/interior.rs)
@@ -286,7 +286,9 @@ nonterminal exit, `checks.return_drive` lists the 17 checked points
 from the seam back through both mouths of the passage.
 
 For Shore the sixth shape logit selects the seafront when negative and the island otherwise.
-The [coast generator](../../../crates/apps/studio/src/director/live/place/ground/coast.rs) cuts a channel behind the island temple and leaves a dry approach on the seafront. Both use the same pier route.
+The [coast generator](../../../crates/apps/studio/src/director/live/place/ground/coast.rs) places the road, pier and encounter on the mainland seafront in both cases. The island adds four offshore grids and a submerged floor. The two beach grids are 256 world units apart, with the wet sand at each end bringing the crossing to about 800 metres.
+
+The [crossing check](../../../crates/apps/studio/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. The renderer reads the sand shader from the installed Zanzibar map.
 
 Ocean water stays at world elevation 0 across slots and banks, independent
 of bed depth, relief and travel history. The inland gorge river sits at −5.5.
@@ -458,7 +460,7 @@ deck underneath the centre and both wheels in both directions. Inspect
 The generated opening uses the same crossing choices. Terminal sites
 end at a turning court.
 
-An open pass carries the wheel tracks around a bend. An island strand,
+An open pass carries the wheel tracks around a bend. A coastal strand,
 gorge bench or ridge shoulder blends into the common boundary. Up to
 three of the ten reserved tree positions sit on that bench. Both joins
 preserve the connecting profile before the next selection is known.

@@ -189,6 +189,35 @@ fn fold(seed: u64) -> u32 {
     (seed ^ (seed >> 32)) as u32
 }
 
+/// A broad submerged shelf. A single convex support avoids wheel contacts
+/// with the side walls of a succession of abutting floor slabs.
+pub(super) fn seabed(x: f32, side: f32, island: bool) -> Result<Hull, String> {
+    use agent_proto::hot::{BEACH_SAND, COAST_BOUNDS, ISLAND_HALF, ISLAND_V, SHOAL_Z};
+    let (x, side, top) = (f64::from(x), f64::from(side), f64::from(SHOAL_Z));
+    let near = f64::from(COAST_BOUNDS[3]);
+    let far = if island { f64::from(ISLAND_V - ISLAND_HALF) } else { near + 16. };
+    let outer = if island { f64::from(ISLAND_V + ISLAND_HALF) } else { far };
+    let limit = outer + 48.;
+    let mut poly = parts::Poly::cuboid(
+        [x, side * (near + limit) * 0.5, top - 8.], 0.,
+        [112., (limit - near) * 0.5, 8.],
+    );
+    // Let the sand fall away down both shoulders and behind the island.
+    // Under the landing, a slight slope keeps it below the terrain mesh.
+    for (a, b, c, d) in [
+        (1., 0., 3., x + 64.),
+        (-1., 0., 3., -x + 64.),
+        (0., side, 3., outer),
+        (0., side, 72., far),
+    ] {
+        let len = (a * a + b * b + c * c).sqrt();
+        poly = poly.clip([a / len, b / len, c / len], (d + c * top) / len)
+            .ok_or("seabed clip removed the whole shelf")?;
+    }
+    let solid = Solid { poly, role: Role::Floor };
+    hull(&solid, &Materials { floor: BEACH_SAND.into(), ..Default::default() })
+}
+
 fn hull(solid: &Solid, materials: &Materials) -> Result<Hull, String> {
     let material = materials.of(solid.role);
     let mut faces = Vec::with_capacity(solid.poly.faces.len());

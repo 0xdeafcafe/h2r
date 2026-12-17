@@ -1,150 +1,164 @@
 //! Studio plan brief bfe84520e83a, valley-landmarks, forerunner-architecture
 //! and forerunner-terrain (articles only). Positive v points out to sea.
-//! The pier spans a cut. The land beyond it either stands alone or joins
-//! a long beach rising into a headland behind the temple.
+//! Both temple sites have the same continuous mainland. The distant
+//! island occupies a separate four-patch square on the same height datum.
 use super::{BED, ease, mix, window};
 use crate::director::live::place::Environment;
-use agent_proto::hot::{COAST_BOUNDS, SEA_LEVEL};
+use agent_proto::hot::{COAST_BOUNDS, ISLAND_HALF, ISLAND_U, ISLAND_V, SEA_LEVEL, SHOAL_Z};
+use forge_shapes::noise::{fbm, value};
+
+/// The beach tiles have no built floors. Keep all other material channels
+/// consistent with their neighbours. Both sand masks end before the road.
+pub(super) fn sand_tile(u: f32, v: f32) -> bool {
+    let [west, _, east, _] = COAST_BOUNDS;
+    v >= 32. && u >= west && u <= east
+}
 
 pub(super) fn surface(
-    kind: Environment,
+    _kind: Environment,
     shape: [u8; 8],
     [u, v]: [f32; 2],
     [stone, crag, peak]: [f32; 3],
     original: [f32; 5],
 ) -> [f32; 5] {
     let [west, near, east, far] = COAST_BOUNDS;
-    if v <= 3. || u <= west || u >= east + 8. {
+    if v <= 3. || u <= west || u >= east {
         return original;
     }
-    // Leave the fork, kiosk, and both doors on the connecting bend seated.
-    // The sea reaches round the back of the last abutment, clear of the road.
+
+    // Leave the fork, kiosk and fortress doors on their existing grade.
+    // The full outer edge between 64 and 192 meets the ocean bed exactly.
     let apron = 15. * (1. - ease((u - 68.) / 14.)) + 15. * ease((u - 158.) / 16.);
-    let reach = window(u, west, west + 24., east - 5., east + 8.) * ease((v - 3. - apron) / 5.);
+    let reach = window(u, west, 64., 192., east) * ease((v - 3. - apron) / 5.);
     if reach == 0. {
         return original;
     }
-
     let relief = f32::from(shape[4]) / 255.;
     let cut = f32::from(shape[5]) / 255.;
-    let island = kind == Environment::Island;
-    // The exposed west point has a broken, tall face above a deeper inlet.
-    // Across the bay the sky drops into a notch behind the return bridge.
-    let point = window(u + 6. * crag, west, west + 13., 77. + cut * 9., 111.);
-    let point_foot = window(u, west, west + 4., west + 13., 90.) * point;
-    let cove = window(u, 75., 91., 101. + 5. * cut, 116.);
-    let break_line = (stone * 4. + peak * 2. + crag * 3.).clamp(-5., 5.);
-    let strand = near + 1. + cove * (2. + crag) + 10. * ease((u - 158.) / 16.);
-    let strand = strand + (3. + break_line * 0.6) * window(u, 76., 84., 88., 98.);
-    // Two projecting tongues pinch the mouth of the cove. Keep the
-    // small-scale irregularities off the deck and the navigable channel.
-    let west_spit = window(v + break_line, 24., 37., 42., 56.);
-    let east_spit = window(v + break_line, 57., 69., 75., 93.);
-    let w = west + 5. + 13. * west_spit + break_line;
-    let e = if island {
-        // Keep the channel open past the end of the temple footing.
-        east - 5. + (break_line - 2. * east_spit).clamp(-2., 2.)
-    } else {
-        east - 8. - 10. * east_spit + break_line
-    };
-    let wet = window(u, w, w + 19., e, east) * ease((v - strand) / (4. + 0.7 * stone));
-    let depth = SEA_LEVEL - 3.5 + 0.5 * stone + 0.4 * peak - 2. * cove;
-    let mut z = mix(BED, depth, wet);
-    let far_bank = ease(1. - (far - v) / (12. - break_line));
-    let spur = window(u + 4. * peak, 115., 134., 146. + 9. * cut, 181.);
-    let bluff = far_bank * (point + if island { 0.68 * spur } else { 0. });
-    z = mix(z, 2. + 1.2 * stone + 2. * far_bank, far_bank);
-    z += (bluff + point_foot) * (12. + 20. * relief + 4. * peak);
+    let lane = window(u, 79., 88., 105., 112.);
+    let fracture = (stone * 4. + peak * 2. + crag * 3.).clamp(-5., 5.);
+    // The mooring, lower aisle and temple share one continuous shelf.
+    // Along the launch lane the same grade runs under all four wheels.
+    let shelf = window(u, 105., 112., 192., 208.);
+    let toe = mix(near + 5. + fracture, 64. + 0.45 * fracture, shelf);
+    let toe = mix(toe, near, lane);
+    // Two shallow arcs run out beyond the low points of the strand.
+    // Let their ends vary with the cut, keeping the launch grade fixed.
+    let bight = window(u, 107., 120. + 6. * cut, 131., 156.);
+    let point_bar = window(u, 53., 66., 72. + 5. * cut, 88.);
+    let shore = 5.
+        + 8. * bight
+        + 6. * point_bar
+        + 3.5 * ((u - 119.) * 0.099 + 4. * cut).sin()
+        + 0.55 * fracture;
+    let bottom = far - (1. - lane) * shore.clamp(1., 16.);
+    // Keep a gentle grade down to the wet sand instead of flattening
+    // the whole launch lane just below the waterline.
+    let t = ((v - toe) / (bottom - toe)).clamp(0., 1.);
+    let tide = mix(ease(t), t, 0.6 * lane);
+    let mut z = mix(BED, SHOAL_Z, tide);
 
-    // A fractured ridge runs out from the western bluff on the island
-    // side. The mainland has a low shingle bar instead. Both taper away
-    // before the route round the tower and leave deep water in the cove.
-    let tooth = |x: f32, y: f32, a: f32, b: f32| {
-        let t = (v - y) / b;
-        let s = (u - x + 0.48 * (v - y) + 0.55 * break_line) / a;
-        ease((1. - s.hypot(t) + 0.12 * stone) * 1.22)
-    };
-    let reef = tooth(85., 47., 11., 16.).max(0.75 * tooth(81., 62., 7., 8.));
-    if island {
-        z += reef * (15. + 7. * relief + 3. * stone);
-    } else {
-        let bar = tooth(85., 29., 12., 22.).max(tooth(85., 44., 9., 15.));
-        z = mix(z, 1.2 + 0.8 * stone, bar);
-    }
-
-    // From the sea-facing return, the mainland beach sweeps away from
-    // the pier. The raised cape is beyond both the temple and its ramp.
-    let mut cape = 0.;
-    let mut beach = 0.;
-    if !island {
-        let shore = 131. + 0.32 * (v - 25.) + 4. * cut + break_line;
-        let inland = ease((u - shore.max(131.)) / 16.);
-        beach = inland * ease((v - near) / 10.);
-        let sand = 0.85 + 2.2 * inland + 0.9 * stone + 0.6 * crag;
-        z = mix(z, sand, beach);
-        let edge = u + (v - 70.) * (0.25 + 0.3 * cut) + 4. * crag;
-        cape = window(edge, 143., 165., 179. + 9. * cut, 208.) * ease((v - 70.) / 10.);
-        z += cape * (11. + 15. * relief + 4. * peak);
-    }
-
-    // Only the real drive slab crosses the water at v=18..24. Behind
-    // that channel three different footprints carry the arrivals, the
-    // dismount, and the walk from the end of the pier onto the island.
-    let posts = window(u, 110., 112., 132., 133.5) * window(v, 24., 29., 31., 35.);
-    let quay = window(u, 113., 117., 127., 131.) * window(v, 27., 33., 43., 47.);
-    let neck = window(u, 116., 119., 125., 128.) * window(v, 27., 31., 51., 56.);
-    // The inner strand runs level from the intel aisle at v=48 through
-    // both storeys. The east tip falls away before the far abutment.
-    let inner = 40. + break_line + 2. * cut;
-    let outer = (66. + break_line + 2. * cut).clamp(63., 71.);
-    let shelf =
-        window(u, 106. + break_line, 119., 192., 196.) * window(v, inner.min(45.), 47., 61., outer);
-    let land = posts.max(quay).max(neck).max(shelf);
-    let cache = window(u, 133.5, 135., 146., 151.) * (1. - ease((v - 25.) / 8.));
-    z = mix(z, BED, land.max(cache));
-
-    // Gravel at the wash line, weathered stone on exposed faces and
-    // grass on the dry shoulders. Avoid a uniform band around the bay.
-    let skerry = if island { reef } else { 0. };
-    let rock = point_foot.max(bluff).max(cape).max(skerry).clamp(0., 1.);
-    let paving = cache * window(v, 12., 16., 22., 25.);
-    let dry = ease((z - SEA_LEVEL - 0.6 + 0.45 * stone) / 2.7);
-    let gravel = 0.34 + 0.27 * stone + 0.11 * peak - dry * (0.53 + 0.17 * land + 0.07 * beach);
-    let warm = (1. - rock) * (1. - ease((v - far + 12.) / 10.));
-    let target = [z, paving, rock, gravel.max(rock - 0.25), warm];
+    // An angled sandstone point flanks the long approach on the west.
+    // Opposite it a lower spur shelters the temple from the exit bend.
+    let point = window(
+        u + 0.24 * (v - 46.) + fracture,
+        41.,
+        53.,
+        65. + 5. * cut,
+        87.,
+    );
+    let point = point * window(v, 21., 38., 52. + 9. * cut, 90.) * (1. - lane);
+    let ridge = window(u, 192., 201., 209., 216.) * window(v + fracture, 25., 42., 56., 85.);
+    z += point * (9. + 15. * relief + 3. * peak) + ridge * (6. + 8. * cut + 2. * stone);
+    let rock = point.max(ridge);
+    let cache = window(u, 131., 135., 146., 151.) * window(v, 12., 16., 22., 25.);
+    let sand = ease((v - 37. + 0.5 * fracture) / 13.)
+        * (1. - ease((z - SEA_LEVEL - 1.65 + 0.16 * fracture) / 2.35))
+        * (1. - rock);
+    let gravel = -0.32 + 0.18 * stone + 0.07 * peak + 0.18 * lane;
+    let target = [z, cache.max(sand), rock, gravel.max(rock - 0.25), 1. - rock];
     std::array::from_fn(|i| mix(original[i], target[i], reach))
+}
+
+/// A shallow, straight landfall leads to a grass saddle. The broken crown
+/// rises behind its west shoulder, leaving a lower return on the east.
+pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
+    let x = u - ISLAND_U;
+    let y = v - ISLAND_V;
+    let h = ISLAND_HALF;
+    let cut = f32::from(shape[5]) / 255.;
+    let relief = f32::from(shape[4]) / 255.;
+    let stone = fbm(379, [x / 13., y / 12., cut], 3);
+    let crag = value(81, [x / 8., y / 9., relief]);
+    let bend = (3.4 * stone + 1.9 * crag).clamp(-4., 4.);
+    let drive = 1. - ease((x.abs() - 6.) / 10.);
+    let strand = window(x, -h, -19. + 0.5 * bend, 19. + 0.5 * bend, h)
+        * window(y, -h, -8. + (1. - drive) * bend * 0.4, 17. + bend, h);
+    let axis = x + 0.38 * (y - 11.) + bend;
+    let crown = window(axis, -29., -19., -12. + 4. * cut, 1.) * window(y, 3., 11., 16., 29.);
+    let face = window(axis, -24., -16., -9., 0.) * window(y, 7., 9.5, 14., 18.);
+    let hill = window(x, -5., 7., 10. + 6. * cut, 29.) * window(y, 3., 16., 19., 30.);
+    let spur = window(x, 15., 21., 24., 31.) * window(y + bend, -19., -8., -3., 8.);
+    let relief_z = crown * (9. + 8. * relief + 2. * crag)
+        + face * 4.
+        + hill * (4. + 2.5 * cut + stone)
+        + spur * (3. + relief);
+    let z = mix(SHOAL_Z, 2.5 + relief_z, strand);
+    let rock = face.max(crown * 0.70).max(spur * 0.48);
+    let sand = 1. - ease((z - SEA_LEVEL - 1.15 + 0.09 * bend) / 1.05);
+    let gravel = -0.37 + 0.18 * crag + 0.12 * stone;
+    [z, sand, rock, gravel.max(rock - 0.25), 0.65 * (1. - rock)]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::director::live::place::{Approach, Design, Exit, Kind, Layout, Scale, Side};
+    use agent_proto::hot::BEACH_SAND;
 
-    fn coasts(kind: Environment) -> impl Iterator<Item = Layout> {
-        [Side::North, Side::South]
-            .into_iter()
-            .flat_map(move |side| {
-                [
-                    (1, Exit::Tunnel, Scale::Compact, Approach::Split, 0),
-                    (2, Exit::Pass, Scale::Wide, Approach::Switchback, 255),
-                    (4, Exit::Tunnel, Scale::Wide, Approach::Switchback, 128),
-                ]
-                .map(|(index, exit, scale, approach, byte)| {
-                    Layout::destination(
-                        index,
-                        Design {
-                            kind: Kind::Shore,
-                            environment: Some(kind),
-                            side,
-                            exit,
-                            scale,
-                            approach,
-                            shape: Some([byte; 8]),
-                            ..Design::default()
-                        },
-                    )
-                })
-            })
+    fn sites(kind: Environment) -> impl Iterator<Item = Layout> {
+        [
+            (
+                1,
+                Side::North,
+                Exit::Tunnel,
+                Scale::Compact,
+                Approach::Split,
+                0,
+            ),
+            (
+                2,
+                Side::South,
+                Exit::Pass,
+                Scale::Wide,
+                Approach::Switchback,
+                255,
+            ),
+            (
+                4,
+                Side::South,
+                Exit::Tunnel,
+                Scale::Wide,
+                Approach::Split,
+                128,
+            ),
+        ]
+        .into_iter()
+        .map(move |(index, side, exit, scale, approach, byte)| {
+            Layout::destination(
+                index,
+                Design {
+                    kind: Kind::Shore,
+                    environment: Some(kind),
+                    side,
+                    exit,
+                    scale,
+                    approach,
+                    shape: Some([byte; 8]),
+                    ..Design::default()
+                },
+            )
+        })
     }
 
     fn half_steps(a: f32, b: f32) -> impl Iterator<Item = f32> {
@@ -152,14 +166,17 @@ mod tests {
     }
 
     #[test]
-    fn both_coasts_end_on_land_and_the_pier_spans_the_cut() {
+    fn both_mainland_beaches_open_at_the_shoal_and_keep_the_temple_dry() {
         let [west, near, east, far] = COAST_BOUNDS;
         for kind in [Environment::Island, Environment::Seafront] {
-            for site in coasts(kind) {
+            for site in sites(kind) {
                 let z = |u, v| site.ground_height(u, site.side() * v);
                 for u in half_steps(west, east) {
-                    for v in [near, far] {
-                        assert!(z(u, v) > SEA_LEVEL, "{kind:?} wet edge {u},{v}");
+                    assert!(z(u, near) > SEA_LEVEL, "{kind:?} wet edge {u},{near}");
+                    if (64. ..=192.).contains(&u) {
+                        assert_eq!(z(u, far), SHOAL_Z, "{kind:?} open edge {u},{far}");
+                    } else {
+                        assert!(z(u, far) >= SHOAL_Z);
                     }
                 }
                 for v in half_steps(near, far) {
@@ -167,65 +184,105 @@ mod tests {
                         assert!(z(u, v) > SEA_LEVEL, "{kind:?} wet edge {u},{v}");
                     }
                 }
-                assert!(z(92., 73.) < SEA_LEVEL - 1.);
-                assert!(z(92., -73.) > SEA_LEVEL);
-                for u in half_steps(116., 128.) {
-                    for v in half_steps(18., 24.) {
-                        assert!(z(u, v) < SEA_LEVEL, "{kind:?} land under the pier {u},{v}");
+                // Reach the outer edge across a broad, gently graded lane.
+                for u in half_steps(88., 105.) {
+                    let mut last = BED;
+                    for v in half_steps(0., far) {
+                        let h = z(u, v);
+                        assert!((h - last).abs() <= 0.055, "steep beach at {u},{v}");
+                        assert!((h - z(96., v)).abs() < 0.001, "cross slope at {u},{v}");
+                        last = h;
+                    }
+                    assert!(z(u, far - 3.) < SEA_LEVEL);
+                }
+                for u in half_steps(112., 192.) {
+                    for v in [14., 18., 24., 29., 30., 31., 38., 48., 56., 61.] {
+                        assert!(z(u, v) > SEA_LEVEL, "channel at {u},{v}");
                     }
                 }
-                for u in half_steps(112., 132.) {
-                    for v in half_steps(29., 31.) {
-                        assert_eq!(z(u, v), BED, "{kind:?} arrival {u},{v}");
-                    }
+                for v in half_steps(0., 48.) {
+                    assert_eq!(z(122., v), BED, "pier grade at {v}");
                 }
-                for u in half_steps(168., 192.) {
-                    for v in half_steps(48., 61.) {
-                        assert_eq!(z(u, v), BED, "{kind:?} temple {u},{v}");
-                    }
-                }
+                let waterline = |u| {
+                    half_steps(near, far)
+                        .find(|&v| z(u, v) <= SEA_LEVEL)
+                        .unwrap()
+                };
+                let line: Vec<_> = half_steps(88., 192.).map(waterline).collect();
+                let low = line.iter().copied().fold(f32::INFINITY, f32::min);
+                let high = line.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+                assert!(high - low >= 5., "straight shoreline {low}..{high}");
             }
         }
     }
 
     #[test]
-    fn only_the_island_has_a_closed_water_channel_around_the_temple() {
-        // Follow a closed chain of half-unit grid edges. A path on the
-        // heightfield alone cannot reach land across this channel.
-        let ring = [
-            (98., 22.),
-            // The landing extends through 132. Trace the trench between
-            // it and the supply pad, which starts at 135.
-            (133.5, 22.),
-            (133.5, 36.),
-            (197., 36.),
-            (197., 72.),
-            (98., 72.),
-            (98., 22.),
-        ];
-        for site in coasts(Environment::Island) {
-            for pair in ring.windows(2) {
-                let [(x, y), (a, b)] = [pair[0], pair[1]];
-                for u in half_steps(f32::min(x, a), f32::max(x, a)) {
-                    for v in half_steps(f32::min(y, b), f32::max(y, b)) {
-                        assert!(
-                            site.ground_height(u, site.side() * v) < SEA_LEVEL,
-                            "land bridge at {u},{v}"
-                        );
+    fn the_four_remote_tiles_share_the_shoal_and_keep_their_landing_clear() {
+        for site in sites(Environment::Island).take(2) {
+            let patches = site.ground().unwrap();
+            assert_eq!(patches.len(), 52);
+            let mut corners = std::collections::BTreeMap::new();
+            for p in &patches {
+                let [cx, cy] = p.at;
+                if (-3..3).contains(&cy) {
+                    if (cx * 32) as f32 == site.x + 96. {
+                        let row = if site.side() > 0. { 2 } else { -3 };
+                        if cy == row {
+                            assert_eq!(p.materials[3], BEACH_SAND);
+                            let r = if site.side() > 0. { 63 } else { 0 };
+                            assert_eq!(p.weights[(r * 64 + 1) * 4 + 3], 255);
+                        }
+                        if cy == 0 {
+                            assert_eq!(p.materials[3], "starter/forerunner_floor");
+                        }
+                    }
+                    continue;
+                }
+                assert_eq!(p.materials[3], BEACH_SAND);
+                for j in 0..=64 {
+                    for i in 0..=64 {
+                        let x = cx * 64 + i as i32 - (site.x * 2.) as i32;
+                        let y = (cy * 64 + j as i32) * site.side() as i32;
+                        let z = p.z(i, j);
+                        if let Some(other) = corners.insert((x, y), z) {
+                            assert_eq!(z, other, "remote seam at {x},{y}");
+                        }
+                        if (x as f32 * 0.5 - ISLAND_U).abs() == ISLAND_HALF
+                            || (y as f32 * 0.5 - ISLAND_V).abs() == ISLAND_HALF
+                        {
+                            assert_eq!(z, SHOAL_Z, "remote perimeter at {x},{y}");
+                        }
                     }
                 }
             }
-        }
-        for site in coasts(Environment::Seafront) {
-            for u in half_steps(168., 172.) {
-                for v in half_steps(12., 56.) {
+            assert_eq!(corners.len(), 129 * 129);
+            let centre_v = ISLAND_V as i32;
+            let height = |u: i32, v: i32| corners[&(2 * u, 2 * v)];
+            for u in 122..=134 {
+                let mut last = SHOAL_Z;
+                for v in (2 * (centre_v - ISLAND_HALF as i32))..=(2 * (centre_v + 2)) {
+                    let h = corners[&(2 * u, v)];
                     assert!(
-                        site.ground_height(u, site.side() * v) > SEA_LEVEL,
-                        "broken beach at {u},{v}"
+                        (last..=last + 0.085).contains(&h),
+                        "landing at {u},{}",
+                        v as f32 / 2.
                     );
+                    assert_eq!(h, corners[&(256, v)]);
+                    last = h;
+                }
+                assert_eq!(last, 2.5);
+            }
+            for centre in [116, 140] {
+                for u in centre - 2..=centre + 2 {
+                    for v in centre_v - 6..=centre_v - 2 {
+                        assert_eq!(height(u, v), 2.5, "prop footing {u},{v}");
+                    }
                 }
             }
-            assert!(site.ground_height(170., site.side() * 81.) > BED + 4.);
+            assert!(height(112, centre_v + 13) > height(142, centre_v + 13) + 2.);
+            assert!(height(142, centre_v + 13) > 3.5);
         }
+        let mainland = sites(Environment::Seafront).next().unwrap();
+        assert_eq!(mainland.ground().unwrap().len(), 48);
     }
 }

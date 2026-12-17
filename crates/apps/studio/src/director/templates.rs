@@ -218,6 +218,10 @@ pub fn roles_for(map: &str) -> Roles {
             table.insert(role, format!("shad:{path}"));
         }
     }
+    if last.eq_ignore_ascii_case("incursion") {
+        // This live material comes from the installed Zanzibar map.
+        table.insert("ground.sand".into(), agent_proto::hot::BEACH_SAND.into());
+    }
     Roles(table)
 }
 

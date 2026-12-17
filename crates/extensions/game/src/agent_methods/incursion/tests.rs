@@ -19,6 +19,17 @@ fn plan() -> Plan {
 }
 
 #[test]
+fn island_arrivals_fit_both_banks_but_stop_at_the_level_body() {
+    for side in [-1., 1.] {
+        let mut p = plan();
+        p.arrivals[0][1] = side * agent_proto::hot::ISLAND_V;
+        p.check().unwrap();
+        p.arrivals[0][1] = side * 481.;
+        assert!(p.check().is_err());
+    }
+}
+
+#[test]
 fn bounded_start_forbids_overlaps_and_client_authored_progress() {
     let mut p = plan();
     p.check().unwrap();

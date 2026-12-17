@@ -59,11 +59,12 @@ fn the_volume_is_on_the_lattice_and_holds_five_places_and_a_patch_of_relief() {
             assert_eq!(edge % CELL, 0.0, "{edge} is on the lattice");
         }
     }
-    // Five places of eight by six cells end to end from the pad, with room
-    // for one to sit a place's depth to either side, and a cell of margin.
-    let (long, deep) = (5.0 * 8.0 * CELL, 6.0 * CELL);
+    // Five places end to end. On either bank the island spans cells
+    // 11..13 and its submerged skirt extends another 48 world units.
+    // The fixed body must reach it even before the Havok world margin.
+    let (long, deep) = (5.0 * 8.0 * CELL, 13.0 * CELL);
     assert!(v.min[0] <= -CELL && v.max[0] >= long + CELL, "x {} to {}", v.min[0], v.max[0]);
-    assert!(v.min[1] <= -deep - CELL && v.max[1] >= deep + CELL, "y {} to {}", v.min[1], v.max[1]);
+    assert!(v.min[1] <= -deep - 48. && v.max[1] >= deep + 48., "y {} to {}", v.min[1], v.max[1]);
     // A patch whose lowest sample is the pad's plane has its 128 units of
     // relief and a vehicle's height of air; ground may also drop below it.
     assert!(v.max[2] >= RELIEF + 16.0, "z max {}", v.max[2]);

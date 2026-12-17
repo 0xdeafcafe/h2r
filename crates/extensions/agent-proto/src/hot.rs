@@ -8,9 +8,18 @@
 
 /// Island and Seafront share one sea plane in Incursion world units.
 pub const SEA_LEVEL: f32 = 0.0;
-/// Coast sheet [min u, min v, max u, max v] relative to the section.
-/// Positive v points toward the pier on either bank.
-pub const COAST_BOUNDS: [f32; 4] = [52., 12., 204., 90.];
+/// Local [west, inland, east, offshore] limits of the beach water.
+/// The outer edge joins open ocean on either bank.
+pub const COAST_BOUNDS: [f32; 4] = [40., 14., 216., 96.];
+/// Height of the driveable seabed relative to the common tide line.
+pub const SHOAL_Z: f32 = SEA_LEVEL - 0.125;
+/// Centre of the island relative to its mainland section, with positive
+/// V always pointing seaward. Only the sign of world Y changes by bank.
+pub const ISLAND_U: f32 = 128.;
+pub const ISLAND_V: f32 = 384.;
+pub const ISLAND_HALF: f32 = 32.;
+/// Keep the donor material name identical on the two beaches and the seabed.
+pub const BEACH_SAND: &str = r"shad:scenarios\shaders\multi\zanzibar\zanzibar_ground_beach";
 
 /// Method names.
 pub mod method {

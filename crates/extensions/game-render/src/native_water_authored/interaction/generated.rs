@@ -1,8 +1,9 @@
 //! Incursion water. Read the local root when terrain is published. At seal
 //! the same game frame supplies the effects and clock. Each drawn BSP owns
 //! its trails, so a queued world swap cannot put spray on the next map.
-use super::super::inlets::{Mask, bounds};
+use super::super::inlets::{COAST, Mask, bounds};
 use super::{Motion, Mover, local_root};
+use agent_proto::hot::{COAST_BOUNDS, ISLAND_HALF, ISLAND_U, ISLAND_V, SEA_LEVEL, SHOAL_Z};
 use frame_scene::{
     FrameScene,
     effect::{PartEvent, PartKind},
@@ -25,8 +26,36 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-#[derive(Default)]
-pub(crate) struct Effects(Arc<Mutex<Trails>>);
+pub(crate) struct Effects {
+    trails: Arc<Mutex<Trails>>,
+    wake_layers: bool,
+}
+
+// The GPU sums the alpha envelopes independently of stamp strength.
+// Repeated full-strength impact discs would paint two solid white bands.
+// Keep the first slice for impacts. The two wake slices retain a smooth
+// red height impulse, with a much sparser broken rim of foam in alpha.
+pub(crate) fn add_wakes(texture: &mut super::Texture) {
+    let side = texture.width;
+    let bytes = &mut texture.levels[0];
+    for phase in [0., 2.4] {
+        for y in 0..side {
+            for x in 0..side {
+                let i = (4 * (y * side + x)) as usize;
+                let axis = |k| (2. * k as f32 + 1.) / side as f32 - 1.;
+                let (u, v) = (axis(x), axis(y));
+                let rim = (1. - ((u.hypot(v) - 0.48) / 0.36).abs()).max(0.);
+                let fleck = (0.50
+                    + 0.34 * (19. * u - 11. * v + phase).sin()
+                    + 0.32 * (8. * u + 25. * v + phase).cos())
+                .clamp(0., 1.);
+                let alpha = (38. * rim * fleck) as u8;
+                bytes.extend([bytes[i], 0, 0, alpha]);
+            }
+        }
+    }
+    texture.height = 3 * side;
+}
 
 struct Pending {
     epoch: u64,
@@ -82,6 +111,13 @@ impl Magazine {
 static NEXT: Mutex<Option<Pending>> = Mutex::new(None);
 
 impl Effects {
+    pub(crate) fn new(wake_layers: bool) -> Self {
+        Self {
+            trails: Arc::default(),
+            wake_layers,
+        }
+    }
+
     pub(crate) fn prepare(&self, mask: Mask, mem: &dyn GuestMemory) {
         let water = (mask != 0)
             .then(patches::current)
@@ -92,13 +128,13 @@ impl Effects {
                 obstacles: hulls::current(),
             });
         if water.is_none() {
-            *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Trails::default();
+            *self.trails.lock().unwrap_or_else(|e| e.into_inner()) = Trails::default();
         }
         let next = water.map(|water| {
             let actor = local_root(mem);
             Pending {
                 epoch: render_bridge::native_map_work::generation(),
-                effects: Arc::clone(&self.0),
+                effects: Arc::clone(&self.trails),
                 actor,
                 weapon: actor.and_then(|m| Magazine::read(mem, m)),
                 water,
@@ -108,8 +144,13 @@ impl Effects {
     }
 
     pub(crate) fn draw(&self, mask: Mask, tick: u32, ripples: &ripple::Ripples) {
-        let mut trails = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        trails.drain(mask, tick, |s| ripples.spawn(s));
+        let mut trails = self.trails.lock().unwrap_or_else(|e| e.into_inner());
+        trails.drain(mask, tick, |mut s| {
+            if !self.wake_layers {
+                s.pattern = 0;
+            }
+            ripples.spawn(s);
+        });
     }
 }
 
@@ -176,8 +217,36 @@ impl Water {
         None
     }
 
-    // All four sides of a candidate sheet extend under dry ground. Test
-    // the same collision triangle the player stands on, including holes.
+    // Both shelves fall away beyond their flat swash. At the island the
+    // 128-unit crossing slopes under the narrower landing. Only the wet
+    // terrain and horizontal shoal top support wheel spray.
+    fn offshore_bed(&self, x: f32, y: f32, centre: f32) -> Option<f32> {
+        let u = (x - centre).abs();
+        let v = y.abs();
+        let landing = ISLAND_V - ISLAND_HALF;
+        if u <= ISLAND_HALF
+            && (landing..=ISLAND_V + ISLAND_HALF).contains(&v)
+            && let Some(point) = patches::height(&self.bed, x, y)
+        {
+            return (!point.hole).then_some(point.z);
+        }
+        if u > 2. * ISLAND_HALF || !(COAST_BOUNDS[3]..=landing).contains(&v) {
+            return None;
+        }
+        // Sim collision publishes hulls without their authoring IDs. Require
+        // the live crossing's horizontal top at the specified shoal depth.
+        let hit = hulls::segment(
+            self.obstacles.as_ref()?,
+            [x, y, SEA_LEVEL],
+            [0., 0., -1.],
+            1.,
+        )?;
+        let top = SEA_LEVEL - hit.fraction;
+        (hit.plane[2] > 0.999 && (top - SHOAL_Z).abs() <= 1. / 512.).then_some(top)
+    }
+
+    // The shared ocean inherits the near sheet's identity so the last
+    // frame of a retired crossing cannot stamp the next destination.
     fn surface(&self, x: f32, y: f32) -> Option<Hit> {
         if !x.is_finite() || !y.is_finite() {
             return None;
@@ -187,15 +256,21 @@ impl Water {
             let i = sheets.trailing_zeros() as u8;
             sheets &= sheets - 1;
             let b = bounds(i);
-            if x < b.min[0] || x > b.max[0] || y < b.min[1] || y > b.max[1] {
-                continue;
-            }
-            let bed = patches::height(&self.bed, x, y)?;
-            if !bed.hole && bed.z < b.min[2] {
+            let bed = if i >= COAST && y.abs() > COAST_BOUNDS[3] && y.signum() == b.min[1].signum()
+            {
+                self.offshore_bed(x, y, b.min[0] - COAST_BOUNDS[0] + ISLAND_U)
+            } else if x >= b.min[0] && x <= b.max[0] && y >= b.min[1] && y <= b.max[1] {
+                patches::height(&self.bed, x, y)
+                    .filter(|p| !p.hole)
+                    .map(|p| p.z)
+            } else {
+                None
+            };
+            if let Some(bed) = bed.filter(|&z| z < b.min[2]) {
                 return Some(Hit {
                     sheet: 1 << i,
                     at: [x, y, b.min[2]],
-                    bed: bed.z,
+                    bed,
                 });
             }
         }
@@ -215,20 +290,27 @@ struct Trails {
 impl Trails {
     fn emit(&mut self, tick: u32, hit: Hit, radius: f32, strength: f32, outward: [f32; 2]) {
         let [x, y, _] = hit.at;
+        let wheel = outward != [0., 0.];
         if self.rings.len() == ripple::MAX_CONTACTS {
             self.rings.pop_front();
         }
+        // Alternate the flecks even when simulation steps arrive in pairs.
+        let side = u32::from(outward[0] < 0. || (outward[0] == 0. && outward[1] < 0.));
         self.rings.push_back((
             tick,
             hit.sheet,
             Stamp {
                 position: [x, y],
                 radius,
-                strength,
-                rings: ripple::RING_CYCLES,
-                pattern: 0,
-                life: 0.96,
-                spread: 2.4,
+                strength: if wheel { strength * 0.36 } else { strength },
+                rings: if wheel { 1.25 } else { ripple::RING_CYCLES },
+                pattern: if wheel {
+                    1 + ((tick ^ (tick >> 1) ^ side) & 1)
+                } else {
+                    0
+                },
+                life: if wheel { 0.58 } else { 0.96 },
+                spread: if wheel { 2.1 } else { 2.4 },
             },
         ));
         if self.bursts.len() == 32 {
@@ -326,7 +408,10 @@ impl Trails {
         let (dx, dy) = (x - old.at[0], y - old.at[1]);
         let travel = dx.hypot(dy);
         let speed = (travel / dt / 6.).clamp(0., 1.);
-        if now.vehicle && travel > 0.01 {
+        if now.vehicle {
+            if travel <= 0.01 {
+                return;
+            }
             // Launch two fans perpendicular to the actual wheel track.
             // At a river's edge only the wet side displaces water.
             for side in [-1., 1.] {
@@ -335,7 +420,7 @@ impl Trails {
                     continue;
                 };
                 if (-0.34..=0.56).contains(&(hit.at[2] - z)) {
-                    self.emit(tick, hit, 0.48 + 0.35 * speed, 0.24 + 0.34 * speed, outward);
+                    self.emit(tick, hit, 0.28 + 0.17 * speed, 0.24 + 0.34 * speed, outward);
                 }
             }
         } else if let Some(hit) = water.surface(x, y) {
@@ -407,7 +492,19 @@ impl Burst {
                 continue;
             }
             let fade = 1. - t / life;
-            let travel = 0.035 + t * speed;
+            // Stagger the release along the wet tread. Give spray a mix
+            // of small glints and fine mist rather than one opaque streak.
+            let grain = 0.5 + 0.5 * (phase * 2.17 + f * 4.12).sin();
+            let (radius, alpha, start) = if fan {
+                (
+                    0.018 + 0.082 * self.strength * grain,
+                    0.24 + 0.34 * grain,
+                    0.025 + 0.12 * grain,
+                )
+            } else {
+                (0.033 + 0.17 * self.strength, 0.90, 0.035)
+            };
+            let travel = start + t * speed;
             let velocity = [speed * cos, speed * sin, up - GRAVITY * t];
             drops.push(Spawn {
                 id: drops.len() as u32,
@@ -421,12 +518,7 @@ impl Burst {
                 age: t,
                 lifetime: life,
                 tint: u32::from_le_bytes([202, 234, 240, 255]),
-                random: [
-                    (0.033 + 0.17 * self.strength) * fade.sqrt(),
-                    0.90 * fade,
-                    0.,
-                    0.,
-                ],
+                random: [radius * fade.sqrt(), alpha * fade, 0., 0.],
                 ..Spawn::default()
             });
         }
@@ -466,7 +558,7 @@ mod tests {
 
     #[test]
     fn coast_wakes_and_shots_reach_the_outer_bay_only_while_its_sheet_is_live() {
-        use super::super::super::inlets::{COAST, without_slot};
+        use super::super::super::inlets::without_slot;
         // Slot four, north bank. The bay is beyond the old pier rectangle.
         let tile = Grid::new([33, 2], -128, vec![0; SAMPLES * SAMPLES], [0; 64]).unwrap();
         let mut water = Water {
@@ -485,7 +577,7 @@ mod tests {
         let hit = water.crossing(shot).unwrap();
         assert_eq!(hit.at, [x, 73., agent_proto::hot::SEA_LEVEL]);
         assert_eq!(hit.sheet, water.mask);
-        assert!(water.surface(x, 90.1).is_none());
+        assert!(water.surface(x, 96.1).is_none());
         let mut trails = Trails::default();
         trails.advance(1, &water, actor(x, 73., true), None, &[]);
         let spray = trails.advance(3, &water, actor(x + 0.5, 73., true), None, &[]);
@@ -495,6 +587,60 @@ mod tests {
         assert!(water.crossing(shot).is_none());
         assert!(trails.advance(4, &water, None, None, &[]).is_empty());
         assert!(trails.rings.is_empty());
+    }
+
+    #[test]
+    fn both_shoals_throw_spray_until_the_narrow_landing_or_a_missing_hull() {
+        let centre = 224. + ISLAND_U;
+        let end = ISLAND_V - ISLAND_HALF;
+        let middle = (end + COAST_BOUNDS[3]) * 0.5;
+        let landing_tile = (end / 32.) as i32;
+        for sign in [-1., 1.] {
+            let north = sign > 0.;
+            let mut heights = vec![0; SAMPLES * SAMPLES];
+            for (i, h) in heights.iter_mut().enumerate() {
+                if i % SAMPLES < 6 {
+                    *h = 512;
+                }
+            }
+            let row = if north {
+                landing_tile
+            } else {
+                -landing_tile - 1
+            };
+            let patch = Grid::new([10, row], -64, heights, [0; 64]).unwrap();
+            let slab = hulls::Hull {
+                planes: vec![
+                    [-1., 0., 0., -(centre - 64.)],
+                    [1., 0., 0., centre + 64.],
+                    [0., -sign, 0., -COAST_BOUNDS[3]],
+                    [0., sign, 0., end],
+                    [0., 0., 1., SHOAL_Z],
+                    [0., 0., -1., 1.],
+                ],
+            };
+            let mut water = Water {
+                mask: 1 << (COAST + u8::from(north)),
+                bed: Arc::new(Set::new().with(&[Arc::new(patch)])),
+                obstacles: Some(Arc::new(vec![slab])),
+            };
+            let at = |u, v| water.surface(centre + u, v * sign);
+            assert_eq!(at(0., middle).unwrap().bed, SHOAL_Z);
+            assert_eq!(at(-64., end).unwrap().bed, SHOAL_Z);
+            assert!(at(-64.1, middle).is_none());
+            assert!(at(-40., end + 0.1).is_none());
+            assert!(at(-31., end + 1.).is_none(), "dry island");
+            assert!(at(-15., end + 1.).is_some(), "wet landing");
+            assert!(at(0., -middle).is_none(), "opposite bank");
+            let mut trails = Trails::default();
+            let next = (middle + 1.) * sign;
+            trails.advance(1, &water, actor(centre, middle * sign, true), None, &[]);
+            let drops = trails.advance(3, &water, actor(centre, next, true), None, &[]);
+            assert_eq!(drops.len(), 24);
+            assert_eq!(trails.rings.len(), 2);
+            water.obstacles = None;
+            assert!(water.surface(centre, next).is_none());
+        }
     }
 
     #[test]
@@ -536,6 +682,58 @@ mod tests {
                 .is_empty()
         );
         assert!(trails.rings.is_empty());
+    }
+
+    #[test]
+    fn overlapping_wheel_stamps_keep_the_water_visible_between_crests() {
+        let mut texture = super::super::pattern(3);
+        let impact = texture.levels[0].clone();
+        add_wakes(&mut texture);
+        assert_eq!(texture.height, texture.width * ripple::PATTERN_SLICES);
+        assert!(texture.levels[0].starts_with(&impact));
+        let side = texture.width as usize;
+        let water = inlet();
+        let mut trails = Trails::default();
+        let mut waves = ripple::Particles::default();
+        // A stamp on each wet wheel at every tick, in a straight line.
+        for tick in 0..18 {
+            let x = 330. + 0.32 * tick as f32;
+            waves.advance(game_seconds(1));
+            let spray = trails.advance(tick, &water, actor(x, 20., true), None, &[]);
+            assert!(
+                spray
+                    .iter()
+                    .all(|p| p.random[0] < 0.07 && p.random[1] < 0.6)
+            );
+            trails.drain(water.mask, tick, |s| waves.spawn(s));
+        }
+        let stamps = waves.gpu();
+        assert!(stamps.len() >= 20);
+        assert!(stamps.iter().all(|s| matches!(s.c[0] as u32, 1 | 2)));
+        // Use the native stamp pass's alpha accumulation before clamping.
+        let mut peak = 0f32;
+        for i in 0..128 {
+            for j in -28..=28 {
+                let at = [332. + i as f32 / 32., 20. + j as f32 / 32.];
+                let mut foam = 0.;
+                for s in &stamps {
+                    let uv = [0, 1].map(|k| 0.5 + (at[k] - s.a[k]) / (2. * s.a[2]));
+                    if !uv.iter().all(|u| (0.0..1.0).contains(u)) {
+                        continue;
+                    }
+                    let [x, y] = uv.map(|v| (v * side as f32) as usize);
+                    let index = 4 * ((s.c[0] as usize * side + y) * side + x);
+                    let rgba = &texture.levels[0][index..];
+                    foam += ripple::stamp_texel(
+                        [f32::from(rgba[0]) / 255., f32::from(rgba[3]) / 255.],
+                        uv,
+                        s,
+                    )[1];
+                }
+                peak = peak.max(foam);
+            }
+        }
+        assert!((0.05..0.5).contains(&peak), "foam peak {peak}");
     }
 
     #[test]

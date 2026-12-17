@@ -11,7 +11,7 @@
 
 name: incursion
 title: Incursion
-description: A start pad under the sky in a play volume of 42 by 14 cells, for ground laid live.
+description: A start pad under the sky in a play volume of 42 by 30 cells, for ground laid live.
 
 # The sun, the sky fill and the sky: a stage layout of one bay
 # (content_kit::stage::layout, docs/apps/studio/content-stage.md). The level
@@ -43,13 +43,13 @@ structure:
     - { id: pad, kind: floor, shape: floor_plate, size: [1280, 1280, 16], at: [-6.4, -6.4, -0.16] }
 
 # The play volume: the structure's world box (content_kit::stage::kit::world_box).
-# Lattice cells of 32 units, x cells -1 to 40 and y cells -7 to 6: forty by
-# twelve cells of ground east of the pad (five places of eight by six cells
-# end to end, with room beside them) and one cell of margin all round. z
+# Lattice cells of 32 units, x cells -1 to 40 and y cells -15 to 14. Five
+# places sit end to end. Either bank can extend to an island at cell 12
+# with room for its outer beach and shelf inside the level body. z
 # takes a patch's 128 units of relief above the pad's plane, 32 below it and
 # 32 of air over the highest ground. Havok's world reaches 64 further on
 # every side; a body past that is deleted.
-volume: { min: [-32, -224, -32], max: [1312, 224, 160] }
+volume: { min: [-32, -480, -32], max: [1312, 480, 160] }
 
 multiplayer:
   # The disc map whose globals, shaders and objects the map is built over.

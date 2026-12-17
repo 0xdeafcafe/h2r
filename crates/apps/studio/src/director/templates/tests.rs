@@ -141,6 +141,7 @@ fn incursion_uses_its_kept_shaders_and_defaults_for_missing_roles() {
         assert_eq!(roles.0[&role], format!("shad:{path}"));
     }
     assert!(roles.0["ground.rock"].ends_with("coag_rocks"));
+    assert_eq!(roles.0["ground.sand"], agent_proto::hot::BEACH_SAND);
     assert_eq!(roles.0["ground.snow"], plain.0["ground.snow"]);
     assert_eq!(roles.0["road.dirt"], plain.0["road.dirt"]);
 }

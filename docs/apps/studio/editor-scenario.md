@@ -455,7 +455,7 @@ The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yam
 | `courtyard` (default) | a walled yard with a ramp, a platform, two pillars and three cover crates; every retail mode starts |
 | `empty` | a floor plate under the sky; every retail mode starts |
 | `range` | the weapon range: a lit floor 20 u wide and 61 u long with low side walls, a waist-high bench across the lane 2 u ahead of the spawn with every multiplayer weapon of the base laid on it 0.6 u apart, target walls and pillars at 10, 25 and 45 u, four cover crates and a Warthog at the far end. Slayer starts (it claims no other mode). `h2 vr --range` builds it with no Studio and serves it for its base's level ([vr-head-look.md](../../extensions/game/vr-head-look.md#the-weapon-range)) |
-| `incursion` | Incursion's scenario: a start pad 12.8 u square under the sky and nothing else built, in a [play volume](#the-play-volume) of 42 by 14 cells of 32 u for ground laid live as terrain patches (`world.patch.set`, [agent-api-edit.md](../../extensions/agent/agent-api-edit.md)). 8 respawns, a battle rifle and a Warthog on the pad; Slayer starts (it claims no other mode). It keeps the base kit’s Elite biped for the parked class, a Ghost, a Scorpion, the base's sky and three ground shaders of the base |
+| `incursion` | Incursion's scenario: a start pad 12.8 u square under the sky and nothing else built, in a [play volume](#the-play-volume) of 42 by 30 cells of 32 u for ground laid live as terrain patches (`world.patch.set`, [agent-api-edit.md](../../extensions/agent/agent-api-edit.md)). 8 respawns, a battle rifle and a Warthog on the pad; Slayer starts (it claims no other mode). It keeps the base kit’s Elite biped for the parked class, a Ghost, a Scorpion, the base's sky and three ground shaders of the base |
 
 | Step | What it makes | Code |
 |---|---|---|
@@ -594,10 +594,10 @@ Incursion's volume, lattice cells of 32 u with the pad at the origin:
 | Axis | Volume | Cells | Bodies live to |
 |---|---|---|---|
 | x | -32 to 1312 | -1 to 40 | -96 to 1376 |
-| y | -224 to 224 | -7 to 6 | -288 to 288 |
+| y | -480 to 480 | -15 to 14 | -544 to 544 |
 | z | -32 to 160 | | -96 to 224 |
 
-Forty cells east of the pad hold five places of eight by six cells end to end; seven cells to each side let a place sit a place's depth north or south of the line. z holds a patch's 128 u of relief above the pad's plane with 32 u of air, and 32 u below it.
+Forty cells east of the pad hold five places of eight by six cells end to end. Fifteen cells on each bank keep the offshore island and its submerged approach inside the fixed collision body. The z axis holds a patch's 128 u of relief above the pad's plane with 32 u of air, and 32 u below it.
 
 | Not built for ground laid live | Effect |
 |---|---|

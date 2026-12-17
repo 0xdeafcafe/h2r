@@ -286,19 +286,32 @@ Under water two things run, both `fog + 0.5 T (scene - fog)`, `T = exp(-murkines
 ## Ripples
 
 The pier and the gorge's lower stores floor identify the water sheet for
-each generated bank. A submerged outer cove distinguishes the full coast
-from the short pier inlet. The renderer checks the full bank and its dry
-perimeter before exposing the sheet.
+each generated bank. A submerged outer edge distinguishes the full coast
+from the short pier inlet. The coast requires all 18 near-shore tiles
+and dry land on three sides. Its seaward edge meets the shared offshore
+sheet at |y| = 96 with matching positions and texture coordinates.
 
 The island, seafront and short pier share `agent_proto::hot::SEA_LEVEL`
 at world z = 0 on both banks in every slot. The generator and water pass
 use the same `COAST_BOUNDS` for the two full coasts. The ocean has longer
 wind streaks and a bluer deep tint. The inland gorge river sits at −5.5.
 
+Each bank draws one ocean to the horizon while any of its coasts is active.
+The mesh uses closer spacing around the crossing and the island for fog
+and shadow sampling. Generated sheets reflect nearby objects with scene
+depth and sample the distant sky along the reflected ray. This keeps the
+sky continuous across the local reflection probe's radius.
+
+Wakes follow the submerged collision hull across the shallows and the
+terrain grid at the landing. The shelf slopes away along its sides and
+beyond the beach. Open water without a floor does not support vehicles.
+
 Generated Incursion inlets use the existing ripple texture and particle
 pass. The first local player's steps disturb submerged ground. A vehicle
-leaves two tracks and throws spray. Nearby impact lights and decals can
-produce a splash, including a bed decal projected to the sheet.
+throws spray and alternates two low-opacity foam patterns along each
+wheel track when the generator supplies the ripple texture. Nearby impact
+lights and decals can produce a splash, including a bed decal projected
+to the sheet.
 
 For a primary weapon that spends ammunition without an impact effect,
 the renderer tests the player's aiming ray against the water, terrain

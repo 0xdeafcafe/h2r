@@ -341,7 +341,8 @@ impl Layout {
             step: 0.5,
             z: vec![None; width * 385],
         };
-        for p in patches {
+        // Only the mainland participates in the cliff-foot height raster.
+        for p in patches.iter().filter(|p| (-3..3).contains(&p.at[1])) {
             let x = (p.at[0] * 32 - left as i32) as usize * 2;
             let y = (p.at[1] * 32 + 96) as usize * 2;
             for j in 0..=64 {

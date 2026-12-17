@@ -67,6 +67,7 @@ pub(crate) fn natural_surface(name: &str) -> bool {
         r"shad:scenarios\shaders\multi\halo\coagulation\coag_ground"
         | r"shad:scenarios\shaders\multi\halo\coagulation\coag_rocks"
         | r"shad:scenarios\shaders\multi\halo\coagulation\blood_cliffs"
+        | agent_proto::hot::BEACH_SAND
         | "starter/covenant_rock"
     )
 }
@@ -217,7 +218,12 @@ fn built_groups(
 pub fn shader_sources(starter: &Starter, material: &str, running: Option<&str>) -> Option<(String, Vec<String>)> {
     let Resolved::Base(path) = starter.resolve(material).ok()? else { return None };
     let mut maps: Vec<String> = running.map(str::to_owned).into_iter().collect();
-    if let Some(picked) = starter.map_of_path(&path)
+    let source = if material == agent_proto::hot::BEACH_SAND {
+        Some("zanzibar")
+    } else {
+        starter.map_of_path(&path)
+    };
+    if let Some(picked) = source
         && !maps.iter().any(|m| m.eq_ignore_ascii_case(picked))
     {
         maps.push(picked.to_owned());
@@ -389,7 +395,7 @@ fn incursion_pictures(
     let mut pictures = Images::new();
     let kit = starter.sets.get("forerunner").into_iter().flatten()
         .map(|role| format!("starter/{role}"));
-    for name in kit.chain(std::iter::once(FIELD_PANEL.to_owned())) {
+    for name in kit.chain([FIELD_PANEL.to_owned(), agent_proto::hot::BEACH_SAND.to_owned()]) {
         let Some((path, maps)) = shader_sources(starter, &name, Some(running)) else { continue };
         let image = maps.iter().find_map(|source| read(source, &path));
         if image.is_none() {
@@ -908,6 +914,10 @@ mod tests {
                 assert_eq!(source, "03a_oldmombasa");
                 return Some(Image::solid([64, 80, 110, 255]));
             }
+            if source == "zanzibar" {
+                assert_eq!(format!("shad:{path}"), agent_proto::hot::BEACH_SAND);
+                return Some(Image::solid([176, 158, 114, 255]));
+            }
             assert_eq!(source, "08a_deltacliffs");
             assert_ne!(path, wall);
             donor_reads += 1;
@@ -926,6 +936,7 @@ mod tests {
         assert!(cache.complete(wall_key, Slot::Ready(None)));
         let revision = cache.publish(Some(Preload(pictures)));
         assert_eq!(revision, 1);
+        assert_eq!(cache.image(level, agent_proto::hot::BEACH_SAND, false).unwrap().rgba, [176, 158, 114, 255]);
         assert!(!cache.begin(&floor), "terrain reuses the preloaded floor");
         let panels = groups(group_rev(1, revision), &[one_box(FIELD_PANEL, "quick")], None, None,
             &|name| cache.image(level, name, true));
