@@ -14,6 +14,30 @@ pub(super) fn sand_tile(u: f32, v: f32) -> bool {
     v >= 32. && u >= west && u <= east
 }
 
+// Break up the bright sand detail with the existing fine rock layer.
+// Follow the local tide height through zero, then fade back to the pure
+// sand of the submerged support before either wheel track crosses it.
+fn strand_paint(
+    z: f32,
+    sand: f32,
+    gravel: f32,
+    lane: f32,
+    [stone, ripple, eddy]: [f32; 3],
+) -> (f32, f32) {
+    let streak = ease(0.5 + 0.52 * ripple + 0.31 * stone + 0.17 * eddy);
+    let dry = 0.04 + 0.11 * streak;
+    let height = z - SEA_LEVEL + 0.075 * ripple;
+    let wet = 1. - ease((height - 0.32) / 0.52);
+    let shingle = window(height, -0.02, 0.1, 0.32, 0.72)
+        * ease(0.68 + 0.55 * stone + 0.31 * ripple + 0.35 * eddy);
+    let tint = mix(dry, 0.19 + 0.055 * streak, wet) + 0.39 * shingle * (1. - lane);
+    let shore = ease((z - SHOAL_Z - 0.025) / 0.09);
+    // On the strand the remaining weight belongs to stone. Allow grass
+    // to reappear gradually at the inland edge of the sand.
+    let grain = gravel.max(mix(-0.25, 0.25, ease((sand - 0.36) / 0.56)));
+    (sand * (1. - tint * shore), grain)
+}
+
 pub(super) fn surface(
     _kind: Environment,
     shape: [u8; 8],
@@ -114,19 +138,13 @@ pub(super) fn surface(
     z += drift * (0.65 + 0.5 * cut);
 
     let cache = window(u, 131., 135., 146., 151.) * window(v, 12., 16., 22., 25.);
-    // Patches of shingle break up the high-water mark. Use the same
-    // gravel channel as the talus, so the two meet at the rocky points.
-    let swash = window(z + 0.09 * ripple, 0., 0.09, 0.30, 0.79)
-        * ease(0.68 + 0.55 * stone + 0.31 * ripple + 0.35 * eddy)
-        * (1. - 0.63 * lane);
     let sand = ease((v - 33. + 0.2 * fracture) / 14.)
         * window(u, 32., 48., 208., 224.)
         * (1. - ease((z - SEA_LEVEL - 2.15 + 0.13 * fracture + 0.32 * ripple) / 1.85))
-        * (1. - rock)
-        * (1. - 0.65 * swash);
-    let gravel = (-0.32 + 0.18 * stone + 0.07 * peak + 0.18 * lane)
-        .max(1.6 * swash - 0.32)
-        .max(0.56 * bed.max(rubble * fan) - 0.24);
+        * (1. - rock);
+    let gravel =
+        (-0.32 + 0.18 * stone + 0.07 * peak + 0.18 * lane).max(0.56 * bed.max(rubble * fan) - 0.24);
+    let (sand, gravel) = strand_paint(z, sand, gravel, lane, [stone, ripple, eddy]);
     let target = [z, cache.max(sand), rock, gravel.max(rock - 0.25), 1. - rock];
     std::array::from_fn(|i| mix(original[i], target[i], reach))
 }
@@ -185,6 +203,8 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
     let rock = ease(crown.max(tooth).max(spur * 0.7) * 1.65) * (1. - reserve);
     let sand = 1. - ease((z - SEA_LEVEL - 1.1 + 0.16 * bend) / 1.15);
     let gravel = -0.38 + 0.32 * crag + 0.19 * stone;
+    let ripple = value(241, [x / 6.8, (y + x * 0.18) / 3.2, cut]);
+    let (sand, gravel) = strand_paint(z, sand, gravel, lane, [stone, ripple, crag]);
     [z, sand, rock, gravel.max(rock - 0.25), 0.65 * (1. - rock)]
 }
 
@@ -241,6 +261,68 @@ mod tests {
 
     fn half_steps(a: f32, b: f32) -> impl Iterator<Item = f32> {
         ((2. * a) as i32..=(2. * b) as i32).map(|i| i as f32 * 0.5)
+    }
+
+    #[test]
+    fn strand_paint_varies_across_dry_sand_darkens_at_the_tide_and_meets_the_seabed() {
+        use super::super::{SAMPLES, cell_weights};
+
+        for side in [Side::North, Side::South] {
+            for byte in [0, 64, 128, 192, 255] {
+                let site = Layout::destination(
+                    2,
+                    Design {
+                        kind: Kind::Shore,
+                        side,
+                        environment: Some(Environment::Island),
+                        shape: Some([byte; 8]),
+                        ..Design::default()
+                    },
+                );
+                // Sample only the four corners that the real patch painter
+                // reads, in world row order even on the mirrored bank.
+                let paint = |u, v| {
+                    let y = site.side() * v;
+                    let mut cell = [[0.; 5]; SAMPLES + 2];
+                    cell[0] = site.sample(u, y);
+                    cell[1] = site.sample(u + 0.5, y);
+                    cell[SAMPLES] = site.sample(u, y + 0.5);
+                    cell[SAMPLES + 1] = site.sample(u + 0.5, y + 0.5);
+                    cell_weights(&cell, 0)
+                };
+                let band = |start, end| {
+                    let mut low = 255;
+                    let mut high = 0;
+                    let mut total = 0.;
+                    let mut count = 0.;
+                    for u in half_steps(88., 104.5) {
+                        for v in half_steps(start, end) {
+                            let [grass, grain, cliff, sand] = paint(u, v);
+                            assert_eq!((grass, cliff), (0, 0), "{side:?} {byte}: {u},{v}");
+                            assert!(sand >= 191 && grain > 0);
+                            low = low.min(grain);
+                            high = high.max(grain);
+                            total += f32::from(grain);
+                            count += 1.;
+                        }
+                    }
+                    (low, high, total / (255. * count))
+                };
+                let (low, high, dry) = band(64., 71.5);
+                let (_, _, wet) = band(85., 92.);
+                assert!(high - low >= 12, "uniform sand: {side:?} {byte}");
+                assert!(
+                    (0.04..=0.16).contains(&dry) && wet > dry + 0.05,
+                    "{dry} {wet}"
+                );
+                for u in half_steps(88., 104.5) {
+                    assert_eq!(paint(u, 95.5), [0, 0, 0, 255]);
+                }
+                for u in half_steps(ISLAND_U - 5., ISLAND_U + 5.) {
+                    assert_eq!(paint(u, ISLAND_V - ISLAND_HALF + 0.5), [0, 0, 0, 255]);
+                }
+            }
+        }
     }
 
     #[test]

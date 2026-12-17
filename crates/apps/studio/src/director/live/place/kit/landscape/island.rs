@@ -310,7 +310,6 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
     let cut = f32::from(shape[5]) / 255.;
     let mut rng = Stream::new(u32::from_le_bytes([shape[4], shape[5], shape[6], shape[7]]));
     let roles = templates::roles_for("incursion");
-    let grey = roles.resolve("starter/covenant_rock")?;
     let warm = roles.resolve("role:cliff.rock")?;
     let wet = roles.resolve("role:ground.rock")?;
     // The highest stone stands behind the western tooth. Split beds walk
@@ -318,21 +317,24 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
     // the eastern sand hook, leaving both flat equipment sites untouched.
     let mut hulls = Vec::new();
     for (u, v, span, rise, mat) in [
-        (-17., 13. + 2. * cut, 6., 6. + 2. * relief, &grey),
-        (-20., 9., 6.7, 5., &grey),
+        (-17., 13. + 2. * cut, 6., 6. + 2. * relief, &warm),
+        (-20., 9., 6.7, 5., &warm),
         (-13., 9., 5., 3.6, &warm),
-        (-10., 6., 3.2, 3. + cut, &grey),
+        (-10., 6., 3.2, 3. + cut, &warm),
         (-21., 3., 5., 2.8, &warm),
         (-25., -1., 4.5, 2.1, &warm),
         (-22., -3., 3.4, 1.1, &wet),
         (-19., -8., 2.5, 1.2, &warm),
         (-17., -9., 1.6, 0.6, &wet),
-        (18., 11., 5.4, 3.3, &grey),
+        (18., 11., 5.4, 3.3, &warm),
         (21., 8., 4., 1.6, &warm),
         (20., -8. - 4. * cut, 4.1, 2.7, &warm),
         (18., -12. - 4. * cut, 3., 1.7, &warm),
         (17., -14. - 4. * cut, 2.5, 0.8, &wet),
         (14., -19. - 4. * cut, 2., 0.9, &wet),
+        // Cover for a dismount on the exposed side below the west post.
+        // Keep the central turn, both equipment pads and the patrol free.
+        (-7.5, -10.5, 2.2, 0.75, &warm),
     ] {
         let x = centre[0] + u;
         let y = centre[1] + side * v;
