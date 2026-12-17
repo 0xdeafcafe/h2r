@@ -87,6 +87,8 @@ fn kit_map_at(probe: bool, classes: &[&str], park: Option<[f32; 3]>) -> Map<Curs
     };
     add(*b"bipd", ELITE_UNIT);
     add(*b"weap", WEAPONS[0]);
+    add(*b"weap", PLASMA_PISTOL);
+    add(*b"weap", BATTLE_RIFLE);
     let placed = add(*b"weap", r"invented\sprayer");
     let beam = classes.contains(&"jackal_sniper")
         .then(|| add(*b"weap", crate::open::equipment::BEAM));
@@ -168,6 +170,36 @@ fn faction_of(name: &str) -> Faction {
 fn tag_bytes(map: &mut Map<Cursor<Vec<u8>>>, id: TagId) -> (Vec<u8>, u32) {
     let address = map.tag(id).unwrap().location.unwrap().address;
     (map.read_tag_bytes(id).unwrap(), address)
+}
+
+#[test]
+fn incursion_class_primaries_reuse_the_base_palette_without_a_sniper() {
+    let mut map = kit_map(false);
+    let id = map.scenario().unwrap().id;
+    let (root, _) = tag_bytes(&mut map, id);
+    let rifle = map.tag(WEAPONS[0]).unwrap().id;
+    let mut fields = ScenarioBlocks { fields: Vec::new() };
+    let (default, roles) = weapon_slots(&mut map, &root, rifle, None, true, &mut fields).unwrap();
+    assert_eq!(default, 1);
+    assert_eq!(roles, [("grunt", 2), ("marine", 3)]);
+    let [(field, count, block)] = fields.fields.as_slice() else { panic!("expected weapon palette") };
+    assert_eq!((*field, *count), (0x98, 4));
+    let rows = block.bytes.chunks_exact(h1_campaign::scenario::PALETTE);
+    for (row, path) in rows.zip([r"invented\sprayer", WEAPONS[0]]) {
+        assert_eq!(row[4..8], map.tag(path).unwrap().id.0.to_le_bytes());
+    }
+    assert_eq!(block.fixups.len(), 2);
+    for (fixup, path) in block.fixups.iter().zip([PLASMA_PISTOL, BATTLE_RIFLE]) {
+        let id = map.tag(path).unwrap().id;
+        assert_eq!(fixup.kind, map::build::FixupKind::TagRef(id));
+    }
+
+    let pistol = map.tag(PLASMA_PISTOL).unwrap().id;
+    let mut fields = ScenarioBlocks { fields: Vec::new() };
+    let (default, roles) = weapon_slots(&mut map, &root, pistol, None, true, &mut fields).unwrap();
+    assert_eq!(default, 2);
+    assert_eq!(roles, [("grunt", 2), ("marine", 3)]);
+    assert_eq!(fields.fields[0].1, 4);
 }
 
 #[test]

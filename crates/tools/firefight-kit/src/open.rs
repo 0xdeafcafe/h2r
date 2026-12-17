@@ -221,14 +221,17 @@ fn validate_open(
             )
         } else {
             let (label, _, _, faction) = extra[i - slots - 1];
-            if label == equipment::SNIPER.0 {
-                equipment::check_weapon(&mut map, squad.initial_weapon)?;
+            let primary = ai::CAMPAIGN_PRIMARIES.into_iter()
+                .chain([(equipment::SNIPER.0, equipment::BEAM)])
+                .find(|(class, _)| *class == label);
+            if let Some((_, path)) = primary {
+                equipment::check_weapon(&mut map, squad.initial_weapon, path)?;
                 ensure!(
                     squad
                         .starting_locations
                         .iter()
                         .all(|p| p.initial_weapon == -1),
-                    "sniper starts must inherit the class weapon"
+                    "{label} starts must inherit the class weapon"
                 );
             }
             (

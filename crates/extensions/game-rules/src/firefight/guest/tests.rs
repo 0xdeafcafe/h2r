@@ -409,6 +409,28 @@ fn a_map_without_kit_squads_has_no_kit() {
 }
 
 #[test]
+fn incursion_restores_a_reused_slots_primary_without_the_optional_sniper() {
+    let mut m = scenario();
+    pair(&mut m, SCNR + 0x178, 4, 0x2_6000);
+    fake_characters(&mut m, 0x2_6000, 4);
+    pair(&mut m, SCNR + 0x98, 3, 0x2_7000);
+    for (i, label, weapon) in [(1, "marine", 2), (2, "campaign_elite", 0), (3, "grunt", 1)] {
+        let at = SQUADS + (3 + i) * 0x74;
+        named(&mut m, at, &format!("ff_class_{label}"));
+        m.put_u16(at + 0x36, i as u16)
+            .put_u16(at + 0x24, if i == 1 { 2 } else { 3 })
+            .put_u16(at + 0x3c, weapon);
+        m.put_u32(0x2_7004 + 0x28 * u32::from(weapon), 0xe111_0000 + i);
+    }
+    let kit = read_kit(&m).unwrap().unwrap();
+    for (row, weapon) in [(3, 1), (2, 0), (1, 2), (3, 1)] {
+        assert_eq!(class_weapon(&m, &kit, row).unwrap(), Some(weapon));
+    }
+    m.put_u32(0x2_702c, u32::MAX);
+    assert!(class_weapon(&m, &kit, 3).is_err());
+}
+
+#[test]
 fn a_sniper_takes_its_own_primary_and_reused_slots_restore_the_class_default() {
     let mut m = scenario();
     pair(&mut m, SCNR + 0x178, 5, 0x2_6000);

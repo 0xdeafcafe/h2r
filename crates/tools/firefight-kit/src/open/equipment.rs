@@ -155,8 +155,8 @@ pub fn inventory(bytes: &[u8]) -> Result<Vec<&'static str>> {
     Ok(names)
 }
 
-pub(super) fn check_weapon(map: &mut Map<Cursor<&[u8]>>, row: i16) -> Result<()> {
-    let beam = map.tag(TagQuery::NameInGroup(BEAM, FourCC(*b"weap")))?.id;
+pub(super) fn check_weapon(map: &mut Map<Cursor<&[u8]>>, row: i16, path: &str) -> Result<()> {
+    let weapon = map.tag(TagQuery::NameInGroup(path, FourCC(*b"weap")))?.id;
     let id = map
         .scenario()
         .ok_or_else(|| anyhow::anyhow!("missing scenario"))?
@@ -167,8 +167,8 @@ pub(super) fn check_weapon(map: &mut Map<Cursor<&[u8]>>, row: i16) -> Result<()>
     ensure!(
         weapons
             .get(usize::try_from(row)?)
-            .is_some_and(|r| r[4..8] == beam.0.to_le_bytes()),
-        "sniper class does not carry the beam rifle"
+            .is_some_and(|r| r[4..8] == weapon.0.to_le_bytes()),
+        "class weapon palette row {row} does not carry {path}"
     );
     Ok(())
 }

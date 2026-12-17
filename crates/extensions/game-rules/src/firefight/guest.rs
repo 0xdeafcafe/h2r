@@ -755,11 +755,13 @@ fn placement_parts<'a>(cx: &Cx, kit: &'a KitLayout, p: &Placement) -> anyhow::Re
     Ok(Parts { squad, team, primary, zone })
 }
 
-// In a kit with a sniper, restore the requested class weapon on *every*
-// placement. A slot can go from a marksman to a Grunt on the next visit.
+// Restore the requested class weapon on every Incursion placement, even
+// if the optional sniper did not fit. The same slot can serve both teams.
 // The immutable class records sit outside the reusable slot banks.
 fn class_weapon(m: &dyn GuestMemory, kit: &KitLayout, row: u16) -> anyhow::Result<Option<u16>> {
-    if !kit.classes.iter().any(|(name, r)| name == "jackal_sniper" && *r == 4) {
+    if !kit.classes.iter().any(|(name, r)| {
+        matches!((name.as_str(), *r), ("campaign_elite", 2) | ("jackal_sniper", 4))
+    }) {
         return Ok(None);
     }
     let (label, _) = kit.classes.iter().find(|(_, r)| *r == row)

@@ -160,6 +160,9 @@ fn snapshot(m: &dyn GuestMemory, movement: bool) -> Result<Vec<Value>, MemFault>
             "sector": (cached && (0..count).contains(&sector)).then_some(sector),
         });
         if movement {
+            // sim_ai::actors::unit_control (0x1e4390) passes actor +0x810
+            // to the unit. The biped's consumed flags can differ.
+            row["requested_flags"] = json!(m.u32(a.addr + 0x810)?);
             row["command"] = active_command(m, a)?;
             row["movement"] = match unit {
                 Some(id) => match objects::get(m, id)? {
@@ -359,10 +362,14 @@ mod tests {
             .put_u32(a.addr + 0x858, u32::MAX)
             .put_u16(a.addr + 0x190, 4)
             .put_u32(a.addr + 0x18, unit.raw())
+            .put_u32(a.addr + 0x810, 0x0800_0010)
             .put_u16(0x30000 + sim_objects::ObjectCore::ANIMATION_MANAGER.offset, u16::MAX)
             .put_f32(0x30000 + sim_objects::unit_part::BODY_OFFSET as u32 + sim_objects::UnitPart::THROTTLE.offset, 0.75);
         assert!(snapshot(&m, false).unwrap()[0].get("movement").is_none());
+        assert!(snapshot(&m, false).unwrap()[0].get("requested_flags").is_none());
+        assert_eq!(snapshot(&m, true).unwrap()[0]["requested_flags"], 0x0800_0010u32);
         let row = &snapshot(&m, true).unwrap()[0]["movement"];
+        assert_eq!(row["control"]["flags"], 0);
         assert_eq!(row["control"]["throttle"], json!([0.75, 0., 0.]));
         assert!(row["animation"].is_null());
         header.set_kind(&mut m, objects::VEHICLE).unwrap();

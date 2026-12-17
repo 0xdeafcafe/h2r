@@ -514,6 +514,12 @@ the same biped fields as [`probe.move`](agent-api.md), including the
 unit's throttle and aim under `control`, the playing animation channels,
 position, velocity and ground support. The sample sends no input.
 
+`requested_flags` is the actor's unsigned control word at `+0x810`,
+copied into the unit packet by `sim_ai::actors::unit_control`.
+Compare it with `movement.control.flags` on the biped to distinguish
+an actor that never requests an action from a change at the handoff.
+Neither word alone confirms that a weapon discharged.
+
 The same option includes `command` beside `movement`. It reports the live
 command datum, script index, numeric kind, actor origin and facing vector.
 Kind 1 includes the destination point reference and radius. Kind 4 includes

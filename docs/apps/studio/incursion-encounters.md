@@ -65,6 +65,11 @@ One Marine starts at the foot of the approach. The table counts physical
 posts at deployment. The Director assigns teams across those posts.
 The marked officer is the landing Elite with normal campaign stats.
 
+Grunts carry plasma pistols and the Marine carries a battle rifle.
+Elites keep the kit rifle. A sniper Jackal carries a beam rifle. Every
+placement restores its class weapon, including when a reinforcement
+reuses an earlier casualty's slot.
+
 | Pacing and scale | Enemies | Elites | Grunts | Landing | Stores | Ramp |
 |---|---:|---:|---:|---:|---:|---:|
 | Relief, either | 6 | 2 | 4 | 3 | 2 | 1 |
@@ -144,7 +149,9 @@ Reaching the lookout awards no score and leaves the mainland objective active.
 On a supported island saddle, one Grunt watches the approach. From eight
 mainland defenders, a second Grunt joins the watch. At eleven or more an
 Elite takes the first post. Their four firing positions flank the driving
-line. The guards use local perception and retire with the encounter.
+line.
+
+The guards use local perception and retire with the encounter.
 Bypassing them costs no Merit and leaves both reinforcement seats free.
 
 On landing, a nearby loose rifle takes the place of the mainland marker.

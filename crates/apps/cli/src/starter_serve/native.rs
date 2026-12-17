@@ -31,7 +31,7 @@ fn campaign_key(base_key: &str, tree: &Path) -> Result<(String, Vec<&'static str
     use tags::repo::{TagKey, TagRepo};
     let repo = TagRepo::for_map(tree, open::CAMPAIGN_DONOR)?;
     let mut hash = Sha256::new();
-    hash.update(b"incursion-campaign-outskirts-v7");
+    hash.update(b"incursion-campaign-outskirts-v8");
     let mut expected = Vec::new();
     // The optional crate can become available after a partial tag install.
     // Treat its absence as a distinct input, so it never pins a stale kit.

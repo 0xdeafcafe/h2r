@@ -35,12 +35,16 @@ impl<'a> From<&'a character::EliteRows> for Elite<'a> {
     }
 }
 
+const PLASMA_PISTOL: &str = r"objects\weapons\pistol\plasma_pistol\plasma_pistol";
+const BATTLE_RIFLE: &str = r"objects\weapons\rifle\battle_rifle\battle_rifle";
 const WEAPONS: &[&str] = &[
     r"objects\weapons\rifle\plasma_rifle\plasma_rifle",
     r"objects\weapons\pistol\needler\needler",
-    r"objects\weapons\pistol\plasma_pistol\plasma_pistol",
-    r"objects\weapons\rifle\battle_rifle\battle_rifle",
+    PLASMA_PISTOL,
+    BATTLE_RIFLE,
 ];
+pub(crate) const CAMPAIGN_PRIMARIES: [(&str, &str); 2] =
+    [("grunt", PLASMA_PISTOL), ("marine", BATTLE_RIFLE)];
 const PROBE_SCRIPT: &str = "ff_probe_place";
 const PROBE_SQUAD: &str = "ff_probe_elites";
 const SQUAD_SLOTS: usize = 16;
@@ -130,17 +134,18 @@ pub(crate) fn prepare<R: Read + Seek>(
     let character =
         character::elite(unit, weapon, body.rows).map_err(|e| format!("author Elite: {e}"))?;
     let mut fields = ScenarioBlocks { fields: Vec::new() };
-    let (weapon_index, beam_index) = weapon_slots(map, &root, weapon, beam, &mut fields)?;
+    let (weapon_index, primaries) =
+        weapon_slots(map, &root, weapon, beam, body.incursion, &mut fields)?;
     let mut squads = squads(&drops, weapon_index, probe, stands, park, body.incursion)?;
     if !probe {
         let names: Vec<(&str, Faction)> = std::iter::once(("elite", Faction::Covenant))
             .chain(classes.iter().map(|(name, _, faction)| (*name, *faction)))
             .collect();
         squads.extend(class_squads(&drops, weapon_index, &names, park)?);
-        if let Some(index) = beam_index {
-            let name = format!("{CLASS_PREFIX}{}", crate::open::equipment::SNIPER.0);
+        for (class, index) in primaries {
+            let name = format!("{CLASS_PREFIX}{class}");
             let record = squads.iter_mut().find(|s| s.name == name)
-                .ok_or("beam rifle requested without a sniper class")?;
+                .ok_or_else(|| format!("primary weapon requested without a {class} class"))?;
             record.initial_weapon = index;
         }
     }
@@ -202,8 +207,9 @@ fn weapon_slots<R: Read + Seek>(
     root: &[u8],
     weapon: TagId,
     beam: Option<TagId>,
+    incursion: bool,
     fields: &mut ScenarioBlocks,
-) -> Result<(i16, Option<i16>), String> {
+) -> Result<(i16, Vec<(&'static str, i16)>), String> {
     use h1_campaign::scenario::PALETTE;
     let (_, field, _) = tags::object::OBJECT_TYPES[2]
         .placement
@@ -215,6 +221,12 @@ fn weapon_slots<R: Read + Seek>(
         if let Some(i) = rows.iter().position(|row| row[4..8] == id.0.to_le_bytes()) {
             return i16::try_from(i).map_err(|_| "weapon palette index overflow".into());
         }
+        // The builder writes a new reference only when it packs the map.
+        // A class can share the default if the base lacks a plasma rifle.
+        if let Some(f) = palette.fixups.iter().find(|f| f.kind == map::build::FixupKind::TagRef(id)) {
+            return i16::try_from(f.offset as usize / PALETTE)
+                .map_err(|_| "weapon palette index overflow".into());
+        }
         let at = palette.bytes.len();
         let index = i16::try_from(at / PALETTE).map_err(|_| "weapon palette index overflow")?;
         palette.bytes.resize(at + PALETTE, 0);
@@ -222,12 +234,22 @@ fn weapon_slots<R: Read + Seek>(
         Ok(index)
     };
     let default = slot(weapon)?;
-    let sniper = beam.map(slot).transpose()?;
+    let mut primaries = Vec::new();
+    if let Some(id) = beam {
+        primaries.push((crate::open::equipment::SNIPER.0, slot(id)?));
+    }
+    if incursion {
+        for (class, path) in CAMPAIGN_PRIMARIES {
+            let id = map.tag(TagQuery::NameInGroup(path, FourCC(*b"weap")))
+                .map_err(|e| format!("required Incursion {class} weapon {path}: {e}"))?.id;
+            primaries.push((class, slot(id)?));
+        }
+    }
     let count = palette.bytes.len() / PALETTE;
     if count > rows.len() {
         fields.fields.push((u32::from(field), count as u32, palette));
     }
-    Ok((default, sniper))
+    Ok((default, primaries))
 }
 
 /// The scenario order's force combat status (`scnr` order `+0x28`, an
