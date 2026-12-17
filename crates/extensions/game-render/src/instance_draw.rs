@@ -75,6 +75,8 @@ pub(crate) fn natural_surface(name: &str) -> bool {
 // Only fabric replaces its bitmap. Rocks and lamps retain their source.
 fn surface_channel(name: &str) -> Option<u8> {
     match name {
+        // The ocean shelf needs its physical depth even at grazing angles.
+        agent_proto::hot::BEACH_SAND => Some(15),
         _ if natural_surface(name) => Some(11),
         "starter/forerunner_light" => Some(12),
         _ => fabric_channel(name),
@@ -807,13 +809,14 @@ mod tests {
             one_box(cliff, "quick"),
             one_box("starter/human_wall", "quick"),
             one_box("starter/covenant_rock", "quick"),
+            one_box(agent_proto::hot::BEACH_SAND, "quick"),
         ], None, None, &|_| None);
         bind_surfaces(false, &mut built);
         assert!(built[0].1.formation.spans.is_empty());
         bind_surfaces(true, &mut built);
         let mut spans = built[0].1.formation.spans.to_vec();
         spans.sort_by_key(|(_, r, _)| r.start);
-        assert_eq!(spans, [(0, 0..24, 11), (0, 48..72, 11)]);
+        assert_eq!(spans, [(0, 0..24, 11), (0, 48..72, 11), (0, 72..96, 15)]);
     }
 
     #[test]

@@ -277,11 +277,11 @@ pub struct Baked {
 /// under the sun towards `to_light`. Points that are a `lattice` by
 /// `lattice` grid in row order (a patch's samples) take the sky at every
 /// other sample both ways and the mean of their neighbours between, the sun
-/// at every one.
+/// at every one. Any additional rim vertices use their own positions and normals.
 pub fn bake(scene: &Scene, points: &[([f32; 3], [f32; 3])], lattice: Option<usize>, to_light: [f32; 3]) -> Baked {
     let n = points.len();
     let mut sky = vec![1.0f32; n];
-    match lattice.filter(|s| *s >= 3 && s % 2 == 1 && s * s == n) {
+    let tail = match lattice.filter(|s| *s >= 3 && s % 2 == 1 && s * s <= n) {
         Some(side) => {
             for r in (0..side).step_by(2) {
                 for c in (0..side).step_by(2) {
@@ -299,12 +299,12 @@ pub fn bake(scene: &Scene, points: &[([f32; 3], [f32; 3])], lattice: Option<usiz
                     sky[i] = 0.5 * (sky[i - side] + sky[i + side]);
                 }
             }
+            side * side
         }
-        None => {
-            for (i, (at, normal)) in points.iter().enumerate() {
-                sky[i] = scene.sky(*at, *normal, 1);
-            }
-        }
+        None => 0,
+    };
+    for (sample, &(at, normal)) in sky[tail..].iter_mut().zip(&points[tail..]) {
+        *sample = scene.sky(at, normal, 1);
     }
     let sun: Vec<f32> = points.iter().map(|(at, normal)| scene.sun(*at, *normal, to_light)).collect();
     let mean = |v: &[f32]| if v.is_empty() { 0.0 } else { v.iter().sum::<f32>() / v.len() as f32 };
@@ -327,7 +327,7 @@ pub enum Key {
 pub struct Item {
     pub key: Key,
     pub model: Arc<BodyModel>,
-    /// The side of the vertices' grid, for a patch.
+    /// Side of the regular grid at the start of a patch's vertices.
     pub lattice: Option<usize>,
     pub lo: [f32; 3],
     pub hi: [f32; 3],
@@ -941,6 +941,23 @@ mod tests {
             let expected = (light.upper[i] + light.ground[i]) * 0.5 * ambient;
             assert!((object.ambient[i] - expected).abs() < 1.0 / 255.0);
         }
+    }
+
+    #[test]
+    fn shore_lighting_keeps_grid_interpolation_and_bakes_the_rim_directly() {
+        let roof = cube("roof", [-20., -20., 1.], [20., 20., 2.]);
+        let scene = Scene::new(&[], &[roof], None);
+        let mut points = vec![([0.; 3], UP); 9];
+        // A non-lattice sample sees the open sky when evaluated directly.
+        points[1].0[0] = 100.;
+        let grid = bake(&scene, &points, Some(3), UP);
+        assert_ne!(grid.light[1], bake(&scene, &points, None, UP).light[1]);
+        let rim = [([0.; 3], UP), ([100., 0., 0.], [1., 0., 0.])];
+        let direct = bake(&scene, &rim, None, UP);
+        points.extend(rim);
+        let combined = bake(&scene, &points, Some(3), UP);
+        assert_eq!(combined.light[..9], grid.light);
+        assert_eq!(combined.light[9..], direct.light);
     }
 
     #[test]

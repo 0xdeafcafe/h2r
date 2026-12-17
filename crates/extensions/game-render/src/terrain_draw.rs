@@ -20,6 +20,7 @@ use crate::built_light::{Item, Key};
 use crate::instance_draw;
 
 mod blend;
+mod shore;
 
 /// World units a material's base map repeats over: the structure's and the
 /// live instances' tile, so a patch's ground lines up with them.
@@ -116,24 +117,27 @@ struct Entry {
     patch: Patch,
     paint: Vec<[u8; 4]>,
     border: Border,
+    exposed: [bool; 4],
+    skirt: Aabb,
     model: Arc<BodyModel>,
     bounds: Aabb,
     visible: SectionVisibility,
 }
 
-fn visibility(section: Arc<Section>) -> SectionVisibility {
+fn visibility(section: Arc<Section>, skirt: Aabb) -> SectionVisibility {
     Arc::new(move |frustum, offset| {
-        section.any_visible(|min, max| frustum.may_see(&Aabb {
+        let visible = |min: [f32; 3], max: [f32; 3]| frustum.may_see(&Aabb {
             min: std::array::from_fn(|i| min[i] + offset[i]),
             max: std::array::from_fn(|i| max[i] + offset[i]),
-        }))
+        });
+        (!skirt.is_empty() && visible(skirt.min, skirt.max)) || section.any_visible(visible)
     })
 }
 
 impl Entry {
-    fn matches(&self, p: &Patch, edge: &Border, images: &[Option<Image>]) -> bool {
+    fn matches(&self, p: &Patch, edge: &Border, exposed: [bool; 4], images: &[Option<Image>]) -> bool {
         self.patch.grid == p.grid && self.patch.weights == p.weights
-            && self.patch.materials == p.materials && self.border == *edge
+            && self.patch.materials == p.materials && self.border == *edge && self.exposed == exposed
             && self.model.terrain_layers.iter().all(|&id| {
                 let i = usize::from(id);
                 let old = self.model.bases.iter().find(|(m, _)| *m == id);
@@ -195,6 +199,7 @@ impl Meshes {
         let mut old: HashMap<_, _> = self.entries.drain(..).map(|e| (e.patch.id.clone(), e)).collect();
         let mut entries = Vec::new();
         let by_at: HashMap<_, _> = all.iter().map(|p| (p.grid.at, p)).collect();
+        let banks = shore::banks(all);
         // A repaint or retirement can change the four edges and the four
         // corners. Avoid re-solving the whole valley on each texture load.
         let mut dirty = HashSet::new();
@@ -215,17 +220,19 @@ impl Meshes {
                 by_at.get(&[x.checked_add(dx)?, y.checked_add(dy)?]).map(|p| p.grid.as_ref())
             });
             let edge = border(&p.grid, &adjacent);
+            // A level neighbour can close an edge without changing a single normal.
+            let exposed = shore::exposed(p, banks, &adjacent);
             let changed = (-1..=1).any(|dy| (-1..=1).any(|dx| {
                 x.checked_add(dx).zip(y.checked_add(dy))
                     .is_some_and(|(c, r)| dirty.contains(&[c, r]))
             }));
             let paint = changed.then(|| blend::weights(p, &by_at));
             let entry = if let Some(mut existing) = old.remove(&p.id)
-                && existing.matches(p, &edge, &images)
+                && existing.matches(p, &edge, exposed, &images)
                 && paint.as_ref().is_none_or(|w| existing.paint == *w)
             {
                 if !Arc::ptr_eq(&existing.patch.grid, &p.grid) {
-                    existing.visible = visibility(p.grid.section());
+                    existing.visible = visibility(p.grid.section(), existing.skirt);
                     existing.patch = p.clone();
                 }
                 existing
@@ -237,16 +244,21 @@ impl Meshes {
                     .chain(p.materials.is_empty().then_some("dev")).map(|name| {
                     materials.iter().position(|m| m == name).expect("patch palette") as u16
                 }).collect();
-                let input = mesh_with_edges(p, &source, &adjacent, &paint, terrain_layers[0]);
+                let mut input = mesh_with_edges(p, &source, &adjacent, &paint, terrain_layers[0]);
+                let skirt = shore::append(p, exposed, &mut input.sections[0]);
                 let mut model = Model::build(&input);
-                let bounds = Aabb { min, max };
+                let mut bounds = Aabb { min, max };
+                if !skirt.is_empty() {
+                    bounds.add(skirt.min);
+                    bounds.add(skirt.max);
+                }
                 model.bounds = Some(bounds);
                 let bases = terrain_layers.iter().filter_map(|&id| {
                     Some((id, images[usize::from(id)].clone()?))
                 }).collect();
                 let parts = native_render::instances::part_boxes(&model);
-                Entry { patch: p.clone(), border: edge, paint, model: Arc::new(BodyModel { model, bases, parts, terrain_layers }),
-                    bounds, visible: visibility(source) }
+                Entry { patch: p.clone(), border: edge, exposed, skirt, paint, model: Arc::new(BodyModel { model, bases, parts, terrain_layers }),
+                    bounds, visible: visibility(source, skirt) }
             };
             entries.push(entry);
         }
@@ -588,7 +600,7 @@ mod tests {
         let mut holes = [u64::MAX; CELLS];
         holes[0] = !(1 | (1 << 63));
         let p = patch(vec![0; SAMPLES * SAMPLES], holes);
-        let visible = visibility(p.grid.section());
+        let visible = visibility(p.grid.section(), Aabb::EMPTY);
         let mut f = native_render::cull::Frustum { planes: [[0., 0., 0., 1.]; 6] };
         f.planes[0] = [1., 0., 0., -8.];
         f.planes[1] = [-1., 0., 0., 20.];

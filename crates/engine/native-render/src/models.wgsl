@@ -245,12 +245,15 @@ struct Out {
     @builtin(frag_depth) depth: f32,
 };
 
-fn w_depth(position: vec4<f32>) -> f32 {
+fn w_depth(position: vec4<f32>, seabed: bool) -> f32 {
     let w = 1.0 / position.w;
     // The polygon offset, as the structure's programs add theirs: units
     // plus slope times the fragment's slope, to the W depth.
     let slope = max(abs(dpdx(w)), abs(dpdy(w)));
-    let z = (w + frame.offset.x + frame.offset.y * slope) * frame.depth.x * frame.depth.y;
+    // At a grazing angle a pixel of slope can pull a whole sandbar
+    // through the ocean. Only coplanar overlays need that offset.
+    let biased = w + frame.offset.x + frame.offset.y * slope;
+    let z = select(biased, w, seabed) * frame.depth.x * frame.depth.y;
     let q = select(z, floor(z), frame.depth.z != 0.0);
     return clamp(q / frame.depth.x, 0.0, 1.0);
 }
@@ -655,7 +658,7 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
         hole = !front || base.a == 0.0;
     } else {
         // Cliff hulls use their face UVs and the original flat channel.
-        base = ground_sample(base_map, v.uv.xy, dx.xy, dy.xy, channel == 11u, true);
+        base = ground_sample(base_map, v.uv.xy, dx.xy, dy.xy, channel == 11u || channel == 15u, true);
     }
     var lit = frame.ambient.rgb + frame.light.w * facing;
     if (v.light.a > 0.5 && frame.sun.w > 0.5) {
@@ -744,7 +747,7 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
         c = painted.rgb;
         hole = hole || painted.a == 0.0;
     }
-    let depth = w_depth(v.position);
+    let depth = w_depth(v.position, channel == 15u);
     if (hole) {
         discard;
     }
