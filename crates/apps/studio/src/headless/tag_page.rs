@@ -146,7 +146,7 @@ fn the_tag_page_lays_out_at_each_reference_window() {
         assert!(h.scene.find("tag-path-bar-copy").is_ok(), "{size:?}: Copy path beside a selected field");
 
         // One left edge: the first tab's words and the path bar's first
-        // crumb stand on it (a tab's hit area reaches half its 20 pt gap
+        // crumb stand on it (a tab's hit area reaches half its 16 pt gap
         // left of its words, a crumb's hover fill its own padding); on a
         // narrow page **Jump to** stands there instead.
         let tab = h.scene.find("##tag-tab-weapon").map(|(r, _)| r);
@@ -154,7 +154,7 @@ fn the_tag_page_lays_out_at_each_reference_window() {
         if let (Ok(tab), Ok(crumb), false) = (tab, crumb, class == Class::Narrow) {
             let compact = crate::theme::Density::Compact.space().bar_control_pad;
             assert!(
-                ((tab[0] + 10.0) - (crumb[0] + compact)).abs() < 0.5,
+                ((tab[0] + crate::theme::GROUP_GAP * 0.5) - (crumb[0] + compact)).abs() < 0.5,
                 "{size:?}: the tabs and the crumbs share one edge: {tab:?} {crumb:?}"
             );
         }

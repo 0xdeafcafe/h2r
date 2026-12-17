@@ -19,6 +19,9 @@ const LABEL: f32 = 104.0;
 const LABEL_SHARE: f32 = 0.45;
 /// The narrowest a value is beside its label; a row with less stacks.
 const VALUE_MIN: f32 = 120.0;
+/// The widest a value menu asks to keep beside its label before the row
+/// stacks it underneath; a longer name still elides inside the well.
+const MENU_STACK_MAX: f32 = 200.0;
 /// The reset mark's slot at the label's left, kept when there is no mark
 /// so the labels never move: as wide as the narrowest control
 /// (`layout_check::MIN_WIDTH`), since the mark is a button.
@@ -45,8 +48,14 @@ fn column(avail: f32) -> f32 {
 /// and unit) needs `need`: beside it while the label fits the column and
 /// the value keeps [`VALUE_MIN`], else under it. A label is never cut.
 fn place(avail: f32, need: f32) -> Place {
+    place_for(avail, need, VALUE_MIN)
+}
+
+/// As [`place`], with a control that needs `minimum` beside the label to
+/// show its value whole (a reference menu's mark, text, chevron and tools).
+fn place_for(avail: f32, need: f32, minimum: f32) -> Place {
     let col = column(avail);
-    if need <= col && avail - col >= VALUE_MIN { Place::Beside(col) } else { Place::Under }
+    if avail - col < minimum || need > col { Place::Under } else { Place::Beside(col) }
 }
 
 /// One row's label.
@@ -89,12 +98,20 @@ pub(super) fn transform_label(ui: &Ui, id: &str, l: &Label) -> LabelHit {
     label_with_room(ui, id, l, 3.0 * (AXIS_GUTTER + AXIS_NUMBER) + 2.0 * AXIS_GAP)
 }
 
+/// A reference value's menu: its glyph, name, chevron and the row's
+/// commands need room beside the label, or the row stacks the menu under it.
+pub(super) fn menu_label(ui: &Ui, id: &str, l: &Label, shown: &str, mark: Mark, reserve: f32) -> LabelHit {
+    let text = format!("{}{shown}", mark_room(ui, mark));
+    let minimum = (ui.calc_text_size(&text)[0] + theme::FIELD_TRAIL_SPACE + reserve).min(MENU_STACK_MAX);
+    label_with_room(ui, id, l, minimum.max(VALUE_MIN))
+}
+
 fn label_with_room(ui: &Ui, id: &str, l: &Label, minimum: f32) -> LabelHit {
     let x0 = ui.cursor_pos()[0];
     let avail = ui.content_region_avail()[0].max(1.0);
     let unit_w = if l.unit.is_empty() { 0.0 } else { ui.calc_text_size(l.unit)[0] + UNIT_GAP };
     let need = MARK + ui.calc_text_size(l.text)[0] + unit_w + UNIT_GAP;
-    let place = if avail - column(avail) < minimum { Place::Under } else { place(avail, need) };
+    let place = place_for(avail, need, minimum);
     let mut hit = LabelHit::default();
     let h = ui.frame_height();
     let [mx, my] = ui.cursor_screen_pos();
@@ -366,8 +383,9 @@ pub(super) fn dial(ui: &Ui, id: &str, degrees: f32, step: f32, size: f32) -> (Op
 }
 
 /// What a value menu's swatch or glyph is.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum Mark {
+    #[default]
     None,
     /// A team colour (display sRGB).
     Swatch([f32; 3]),
@@ -517,6 +535,10 @@ mod tests {
         assert_eq!(column(220.0), 99.0);
         assert_eq!(place(220.0, 90.0), Place::Beside(99.0));
         assert_eq!(place(210.0, 90.0), Place::Under);
+        // A reference menu with a glyph, trail and two command buttons
+        // stacks in a narrow Properties row rather than cutting its name.
+        assert_eq!(place_for(233.0, 80.0, 178.0), Place::Under);
+        assert_eq!(place_for(340.0, 80.0, 178.0), Place::Beside(LABEL));
         // Notes and commands follow the same column, or the mark's slot.
         assert_eq!(value_x(340.0), LABEL);
         assert_eq!(value_x(200.0), MARK);
