@@ -38,9 +38,6 @@ impl Crossing {
     }
 
     fn observe(&mut self, sample: &Sample) {
-        if self.landed {
-            return;
-        }
         let previous = self.previous.take();
         let Some(p @ [x, y, z]) = sample.pos.filter(|_| !sample.dead) else {
             return;
@@ -56,7 +53,9 @@ impl Crossing {
         // path to the dry strip, including the actual floor elevation.
         let [left, near, floor] = self.west;
         let [right, far, _] = self.east;
-        if let Some((_, from)) = continuous {
+        if !self.landed
+            && let Some((_, from)) = continuous
+        {
             let planes = [
                 [-1., 0., 0., -left],
                 [1., 0., 0., right],
@@ -68,9 +67,18 @@ impl Crossing {
             self.landed = pathfind::incursion::intersects(&planes, from, p, 0., 0., 0.);
         }
         let v = y * near.signum();
+        let aligned = (x - (left + right) * 0.5).abs() <= ISLAND_HALF;
+        if self.landed {
+            // Landing still counts for pacing after leaving. Recovery lasts
+            // only for the uninterrupted life that made the crossing.
+            if continuous.is_some() && aligned && (v - ISLAND_V).abs() <= ISLAND_HALF && z >= 0.5 {
+                self.previous = Some((sample.tick, p));
+            }
+            return;
+        }
         let at_sea = v <= ISLAND_V - 2. * ISLAND_HALF && (z - SHOAL_Z).abs() <= 1.5;
         if (at_sea || continuous.is_some())
-            && (x - (left + right) * 0.5).abs() <= ISLAND_HALF
+            && aligned
             && (ISLAND_V - 4. * ISLAND_HALF..=ISLAND_V + ISLAND_HALF).contains(&v)
             && (SHOAL_Z - 1. ..=floor + 1.5).contains(&z)
         {
@@ -106,6 +114,14 @@ impl Tempo {
 
     pub(super) fn landed(&self) -> bool {
         self.crossing.as_ref().is_some_and(|c| c.landed)
+    }
+
+    // Called at the first dead sample, before travel clears the last fix.
+    pub(super) fn beach_return(&self, tick: u64) -> Option<[f32; 2]> {
+        let c = self.crossing.as_ref()?;
+        let (last, _) = c.previous?;
+        (c.landed && (1..=MAX_GAP).contains(&tick.checked_sub(last)?))
+            .then_some([(c.west[0] + c.east[0]) * 0.5, c.west[1].signum() * ISLAND_V])
     }
 
     pub(super) fn next(
@@ -300,6 +316,48 @@ mod tests {
                 dead: false,
             }
         })
+    }
+
+    #[test]
+    fn beach_return_needs_a_recent_unbroken_life_on_the_same_island() {
+        for y in [56i32, -56] {
+            let side = y.signum() as f32;
+            let crossed = || {
+                let mut tempo = Tempo::for_walk(&island(y));
+                for step in drive(side) {
+                    tempo.travel(&step);
+                }
+                tempo
+            };
+            let mut tempo = crossed();
+            let centre = Some([608., side * ISLAND_V]);
+            assert_eq!(tempo.beach_return(145), centre);
+            assert_eq!(tempo.beach_return(144 + MAX_GAP + 1), None);
+            let mut step = Sample {
+                pos: Some([612., side * 395., 11.]),
+                ..sample(158)
+            };
+            tempo.travel(&step);
+            assert_eq!(tempo.beach_return(160), centre);
+            tempo.travel(&Sample {
+                dead: true,
+                ..sample(160)
+            });
+            step.tick = 165;
+            tempo.travel(&step);
+            assert_eq!(tempo.beach_return(166), None);
+            for pos in [
+                None,
+                Some([608., side * 366., 0.]),
+                Some([643., side * 380., 2.5]),
+            ] {
+                let mut tempo = crossed();
+                tempo.travel(&Sample { pos, ..sample(170) });
+                assert!(tempo.landed());
+                assert_eq!(tempo.beach_return(171), None);
+            }
+            assert_eq!(Tempo::for_walk(&island(y)).beach_return(1), None);
+        }
     }
 
     #[test]

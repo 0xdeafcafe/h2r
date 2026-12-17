@@ -1585,6 +1585,7 @@ impl Run {
         mut tick: u64,
     ) -> Result<(), String> {
         let mut respawn = false;
+        let mut beach = None;
         let mut checkpoint = [-4.5, 0., 1.];
         while shared.lock().unwrap().active() {
             let Some((mut sample, vitality)) = driver::next_live(link, self.epoch, tick)? else {
@@ -1601,13 +1602,22 @@ impl Run {
             tick = sample.tick;
             if !config.observe_only {
                 if respawn && !sample.dead && sample.pos.is_some() {
-                    if !driver::restore(link, self.epoch, checkpoint)? {
+                    let sheltered = match beach.take() {
+                        Some(center) => driver::recover_beach(link, self.epoch, center)?,
+                        None => false,
+                    };
+                    if sheltered {
+                        self.watch.event(tick, "recovered_on_beach");
+                    } else if !driver::restore(link, self.epoch, checkpoint)? {
                         self.watch.event(tick, "recovered_on_foot");
                     }
                     respawn = false;
                     continue;
                 }
-                respawn |= sample.dead;
+                if sample.dead && !respawn {
+                    beach = self.tempo.beach_return(tick);
+                    respawn = true;
+                }
                 if self.index > 0 && sample.pos.is_some_and(|p| p[0] >= self.place.entry[0]) {
                     checkpoint = self.place.entry;
                 }

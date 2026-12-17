@@ -7,6 +7,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
+mod beach;
+pub(in crate::director) use beach::recover_beach;
+
 const HOG: &str = r"objects\vehicles\warthog\warthog";
 const PAD: [f32; 3] = [2.0, 0.0, 0.8];
 const WAIT_TIMEOUT: &str = "session.when: timed out before the condition held";
@@ -155,7 +158,11 @@ fn handle(v: &Value) -> Option<&str> {
 }
 
 fn position(row: &Value) -> Option<[f32; 3]> {
-    let xyz = serde_json::from_value::<[f32; 3]>(row["position"].clone()).ok()?;
+    vector(&row["position"])
+}
+
+fn vector(value: &Value) -> Option<[f32; 3]> {
+    let xyz = <[f32; 3]>::deserialize(value).ok()?;
     xyz.iter().all(|v| v.is_finite()).then_some(xyz)
 }
 
@@ -379,13 +386,18 @@ pub(in crate::director) fn restore(
     ensure_ride(link, expected, car)
 }
 
-fn ensure_ride(link: &mut dyn GameLink, expected: u64, at: [f32; 3]) -> Result<bool, String> {
+fn warthog(link: &mut dyn GameLink) -> Result<String, String> {
     let tags = link.call("edit.tags", json!({"group": "vehi", "name": "warthog"}))?;
-    let tag = tags["tags"]
+    tags["tags"]
         .as_array()
         .and_then(|tags| tags.iter().find(|t| t["name"] == HOG))
         .and_then(|t| t["tag"].as_str())
-        .ok_or("Incursion has no Warthog definition")?;
+        .map(str::to_owned)
+        .ok_or_else(|| "Incursion has no Warthog definition".into())
+}
+
+fn ensure_ride(link: &mut dyn GameLink, expected: u64, at: [f32; 3]) -> Result<bool, String> {
+    let tag = warthog(link)?;
     let objects = link.call("sim.objects", json!({"kinds": ["vehi", "bipd"]}))?;
     // The pad and each entrance have room for another bay a car length
     // ahead if a wreck or the player is still in the first one.
@@ -487,6 +499,136 @@ mod tests {
                 }
                 _ => panic!("unexpected method {method}"),
             })
+        }
+    }
+
+    struct Beach {
+        game: Link,
+        side: f32,
+        reads: Vec<String>,
+        exposed: bool,
+        water: bool,
+        blocked: bool,
+    }
+
+    impl Beach {
+        fn new(side: f32) -> Self {
+            let mut game = Link::default();
+            game.objects[0]["definition"] = json!("0xe0010011");
+            game.objects[0]["scale"] = json!(1.);
+            game.objects.push(json!({
+                "id":"0xe0020002","kind":"vehi","definition":"0xe1230004",
+                "position":[608.,side*380.,2.8],"up":[0,0,1],"velocity":[0,0,0],
+                "vitality":{"depleted":false,"body":1.}
+            }));
+            for (id, x) in [("0xe0030003", 604.), ("0xe0040004", 612.)] {
+                game.objects.push(json!({
+                    "id":id,"kind":"bipd","definition":"0xe0020022","scale":1.5,
+                    "position":[x,side*382.,2.5],"vitality":{"depleted":false}
+                }));
+            }
+            game.objects
+                .push(json!({"kind":"bipd","position":[607.,0.,4.]}));
+            Self {
+                game,
+                side,
+                reads: vec![],
+                exposed: false,
+                water: false,
+                blocked: false,
+            }
+        }
+
+        fn recover(&mut self) -> Result<bool, String> {
+            let center = [608., self.side * 384.];
+            recover_beach(self, 1, center)
+        }
+    }
+
+    impl GameLink for Beach {
+        fn has(&self, _: &str) -> bool {
+            true
+        }
+        fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+            Ok(match method {
+                "edit.get" => {
+                    assert_eq!(params["epoch"], 1);
+                    assert_eq!(params["path"], "standing_camera_height");
+                    self.reads.push(params["tag"].as_str().unwrap().to_owned());
+                    json!({"value":if params["tag"] == "0xe0010011" {0.6} else {0.5}})
+                }
+                "world.patch.at" => {
+                    let z = if params["at"][0] == 608. {
+                        2.5
+                    } else if self.water {
+                        0.
+                    } else {
+                        1.6
+                    };
+                    json!({"solid":true,"hole":false,"normal":[0,0,1],"z":z})
+                }
+                "collision.trace" => {
+                    assert_eq!(params["flags"], 5);
+                    let [x, _, z] = vector(&params["start"]).unwrap();
+                    let [dx, dy, dz] = vector(&params["delta"]).unwrap();
+                    if dx == 0. && dy == 0. {
+                        json!({"hit_type":u8::from(self.blocked)})
+                    } else {
+                        assert!((z + dz - 2.28).abs() < 0.001);
+                        if x != 608. {
+                            assert_eq!(z, 3.25)
+                        }
+                        if self.exposed && x == 612. {
+                            json!({"hit_type":0,"fraction":1.})
+                        } else {
+                            json!({"hit_type":1,"fraction":0.7})
+                        }
+                    }
+                }
+                "sim.state.set" => {
+                    assert_eq!(params["exact"], true);
+                    assert_eq!(vector(&params["facing"]), Some([0., self.side, 0.]));
+                    self.game.restored = Some(params["pos"].clone());
+                    json!({"teleport":{"faced":true,"pos":params["pos"],"unit":"e0010001"}})
+                }
+                _ => return self.game.call(method, params),
+            })
+        }
+    }
+
+    #[test]
+    fn beach_return_screens_each_guard_and_reuses_the_parked_car() {
+        for side in [1., -1.] {
+            let mut link = Beach::new(side);
+            link.game
+                .objects
+                .push(json!({"kind":"bloc","position":[615.75,side*368.,1.6]}));
+            assert!(link.recover().unwrap());
+            assert_eq!(link.reads, ["0xe0010011", "0xe0020022"]);
+            let p = vector(link.game.restored.as_ref().unwrap()).unwrap();
+            assert_eq!([p[0], p[1]], [598., side * 370.5]);
+            assert_eq!(link.game.spawn_count, 0);
+        }
+    }
+
+    #[test]
+    fn unsafe_beaches_leave_the_respawn_untouched() {
+        for scenario in 0..9 {
+            let mut link = Beach::new(1.);
+            match scenario {
+                0 => link.game.objects[1]["vitality"]["depleted"] = json!(true),
+                1 => link.game.objects[1]["velocity"] = json!([2, 0, 0]),
+                2 => link.game.objects[1]["up"] = json!([0, 0, -1]),
+                3 => link.game.objects[1]["position"] = json!([608., 0., 2.8]),
+                4 => link.game.objects[2]["parent"] = json!("0xe0020002"),
+                5 => link.water = true,
+                6 => link.exposed = true,
+                7 => link.game.objects[1]["flags"] = json!(["deleting"]),
+                _ => link.blocked = true,
+            }
+            assert!(!link.recover().unwrap(), "scenario {scenario}");
+            assert!(link.game.restored.is_none());
+            assert_eq!(link.game.spawn_count, 0);
         }
     }
 

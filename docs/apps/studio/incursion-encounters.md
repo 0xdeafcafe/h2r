@@ -160,6 +160,16 @@ line.
 The guards use local perception and retire with the encounter.
 Bypassing them costs no Merit and leaves both reinforcement seats free.
 
+After a continuous crossing onto the saddle, the first death on the island
+can return the player behind a rock on the beach. The
+[recovery check](../../../crates/apps/studio/src/director/expedition/driver/beach.rs)
+requires a parked, upright, empty Warthog on dry ground. It checks clearance
+and traces sight lines from the saddle and nearby live bipeds.
+
+An exposed or occupied landing sends the player back to the road. Returning
+to the beach adds no vehicle, ammunition or Merit. Losing the position fix,
+leaving the island or dying again uses ordinary road recovery.
+
 On landing, a nearby loose rifle takes the place of the mainland marker.
 Inside 0.4 world units the pickup prompt has the view to itself. Leaving
 the island or taking the weapon restores the challenge cue. Delivery
