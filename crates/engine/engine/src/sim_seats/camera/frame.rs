@@ -21,6 +21,7 @@ const DIRECTOR_STRIDE: u32 = 0x140;
 const BLEND_REMAINING: u32 = 4;
 const CAMERA_CALLBACK: u32 = 0xc;
 const CAMERA_STATE: u32 = 0x10;
+const DIRECTOR_CURSOR: u32 = 0x56;
 const COMMAND: u32 = 0x5c;
 const COMMAND_BYTES: usize = 0xac;
 const COMMAND_DURATION: usize = 0x88;
@@ -68,6 +69,23 @@ pub const OBSERVER_CALLS: &[u32] = &[READ_COMMAND, ADVANCE, PLACE, LISTENER, PRE
 
 fn director_record(user: LocalUser) -> u32 {
     DIRECTORS + user.index() as u32 * DIRECTOR_STRIDE
+}
+
+fn camera_call(callback: u32, user: LocalUser, input: u32, output: u32) -> GuestCall {
+    // At 1555fc the director calls [ebx-4a]. EBX holds the seat cursor
+    // (1554da, 1556c9), with the camera state at ebx-46. EDI has
+    // advanced past the command cleared by rep stosd at 15556e.
+    let record = director_record(user);
+    let state = record + CAMERA_STATE;
+    GuestCall::new(callback)
+        .reserve(FRAME)
+        .eax(input)
+        .ecx(state)
+        .edx(output)
+        .ebx(record + DIRECTOR_CURSOR)
+        .esi(user.index() as u32)
+        .edi(output + COMMAND_BYTES as u32)
+        .args([state, input, output])
 }
 
 fn observer_record(user: LocalUser) -> u32 {
@@ -123,7 +141,7 @@ impl DirectorServices for Frame<'_> {
             let record = director_record(user);
             let (input, _) = self.scratch();
             m.write(input, &[0; 0x2c])?;
-            m.set_u16(record + 0x55, 0)?;
+            m.set_u16(record + DIRECTOR_CURSOR - 1, 0)?;
             m.set_u32(input, user.index() as u32)?;
             m.set_u32(input + 8, m.u32(DIRECTOR_DT)?)?;
             Ok(DirectorSetup::select(
@@ -177,14 +195,8 @@ impl DirectorServices for Frame<'_> {
         self.cx.write(|m| m.write(output, &[0; COMMAND_BYTES]))?;
         if run_camera {
             let callback = self.camera_callback(user)?;
-            // All callbacks use the same three stack inputs. The camera's
-            // mutable private state stays in the director record.
             self.cx
-                .call(self.call(callback).args([
-                    director_record(user) + CAMERA_STATE,
-                    input,
-                    output,
-                ]))
+                .call(camera_call(callback, user, input, output))
                 .await?;
         }
         Ok(self.cx.read(|m| -> Result<_, MemFault> {
@@ -380,4 +392,24 @@ pub async fn observer(cx: Cx) -> EntryResult {
     }
     camera::observer(&mut Frame { cx: &cx }, f32::from_bits(cx.arg(0)?)).await?;
     Ok(Ret::new(0, 4))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vehicle_camera_receives_the_director_cursor_for_each_local_user() {
+        for (index, user) in LocalUser::ALL.into_iter().enumerate() {
+            let cursor = 0x4e8c9a + index as u32 * 0x140;
+            let call = camera_call(0x23cbb0, user, 0x8000, 0x802c);
+            assert_eq!(call.ebx, Some(cursor));
+            assert_eq!(call.esi, Some(index as u32));
+            assert_eq!(call.edi, Some(0x80d8));
+            assert_eq!(call.eax, Some(0x8000));
+            assert_eq!(call.ecx, Some(cursor - 0x46));
+            assert_eq!(call.edx, Some(0x802c));
+            assert_eq!(call.args.as_slice(), &[cursor - 0x46, 0x8000, 0x802c]);
+        }
+    }
 }

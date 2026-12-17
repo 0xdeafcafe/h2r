@@ -34,13 +34,16 @@ struct Call {
 struct Input {
     eax: u32,
     ecx: u32,
+    edx: u32,
+    ebx: u32,
+    esi: u32,
     edi: u32,
     args: [u32; 3],
 }
 
 impl Input {
     fn original(cpu: &Cpu, m: &ir::interp::FlatMemory, target: u32) -> (Self, u32) {
-        let [eax, ecx, _, _, esp, _, _, edi] = cpu.gpr;
+        let [eax, ecx, edx, ebx, esp, _, esi, edi] = cpu.gpr;
         let count = match target {
             0x23c110 | 0x16c840 | 0x23cbb0 | 0x23d090 | 0x23de50 => 3,
             0x16f570 | 0x170fd0 => 1,
@@ -54,6 +57,9 @@ impl Input {
             Self {
                 eax,
                 ecx,
+                edx,
+                ebx,
+                esi,
                 edi,
                 args,
             },
@@ -65,6 +71,9 @@ impl Input {
         Self {
             eax: call.eax.unwrap_or(0),
             ecx: call.ecx.unwrap_or(0),
+            edx: call.edx.unwrap_or(0),
+            ebx: call.ebx.unwrap_or(0),
+            esi: call.esi.unwrap_or(0),
             edi: call.edi.unwrap_or(0),
             args: [0, 1, 2].map(|i| call.args.get(i).copied().unwrap_or(0)),
         }
@@ -94,6 +103,11 @@ fn service(
         0x23c110 | 0x16c840 | 0x23cbb0 | 0x23d090 | 0x23de50 => {
             let [state, input, output] = call.args;
             let user = m.u32(input).unwrap();
+            // Scratch addresses differ across the two frames. Compare
+            // their register aliases here and the seat cursor in the trace.
+            assert_eq!([call.ecx, call.eax, call.edx], call.args);
+            assert_eq!(call.edi, output + 0xac);
+            assert_eq!(call.esi, user);
             let dt = m.u32(input + 8).unwrap();
             let command = [0x91u32 | ((user + 1) << 16); 0x2b];
             for (i, word) in command.into_iter().enumerate() {
@@ -105,7 +119,7 @@ fn service(
                 // A later user's map is consulted after this callback.
                 m.set_u32(LOCAL_MAP + 12, 12).unwrap();
             }
-            vec![state, user, dt]
+            vec![state, user, dt, call.ebx]
         }
         0x16f570 => {
             let user = call.args[0];
