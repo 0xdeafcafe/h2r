@@ -263,8 +263,8 @@ jobs:
     like: 0
     style: mode-silhouette
     references: [{bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 0}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 1}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 3}]
-    prompt: "A lone armoured soldier in profile striding to the right through a tall angular doorway, with a second, smaller doorway open beyond it."
-    review: {note: "A lone soldier striding through a doorway, a second beyond it. Beside Slayer and Oddball at 256 by 128."}
+    prompt: "A lone armoured soldier in profile striding to the right toward a tall angular doorway. Inside the doorway the view is split into four different terrains, like a portal to one of them: a mountain range, a forest, a canyon and a shoreline, each cut as a bold shape."
+    review: {note: "The Director's map as a portal: a lone soldier walking toward a doorway split into four terrains. Beside Slayer and Oddball at 256 by 128."}
 
   - id: icon-incursion
     title: Incursion icon
@@ -274,8 +274,8 @@ jobs:
     like: 0
     style: mode-icon
     references: [{bitmap: mp_games2, image: 0}, {bitmap: mp_games2, image: 1}, {bitmap: mp_games2, image: 2}]
-    prompt: "A tall doorway seen from the front: a thick white frame with a peaked top and straight sides, its black opening empty."
-    review: {note: "A doorway: the exit the expedition takes. At 40 pixels beside the Skull and Crown icons."}
+    prompt: "A doorway with a thick white frame and a peaked top. Its black opening is quartered: a white mountain range fills the upper left quarter, a white pine tree the upper right, a white canyon wall the lower left and white waves the lower right: a portal to four different terrains."
+    review: {note: "A doorway that is a portal to four terrains. At 40 pixels beside the Skull and Crown icons."}
 
   # Xbox Live hub pane pictures: images added to the xbox_live bitmap, shaped
   # like its image 2. custom_games.rs PANE_PICTURES maps each id to its pane;
