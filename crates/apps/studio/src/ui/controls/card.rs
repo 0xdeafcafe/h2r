@@ -51,10 +51,11 @@ pub fn card_gap() -> f32 {
 
 /// The head band's height and the body's padding at the density drawn.
 pub fn card_metrics() -> (f32, [f32; 2]) {
-    match theme::current_density() {
-        theme::Density::Comfortable | theme::Density::Form => (theme::CARD_HEAD_H, theme::CARD_PAD),
-        theme::Density::Compact => (theme::CARD_HEAD_H_COMPACT, theme::CARD_PAD_COMPACT),
-    }
+    let height = match theme::current_density() {
+        theme::Density::Comfortable | theme::Density::Form => theme::CARD_HEAD_H,
+        theme::Density::Compact => theme::CARD_HEAD_H_COMPACT,
+    };
+    (height, theme::CARD_PAD)
 }
 
 /// A card as tall as its body, at the cursor across the room left; the
@@ -78,13 +79,7 @@ pub fn card_filling_above(ui: &Ui, id: &str, head: CardHead<'_>, below: f32, bod
 /// `fill`: the card takes the pane's height left but this much under it;
 /// `None` sizes it to its body.
 fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnOnce()) -> Option<usize> {
-    let spacing = ui.clone_style().item_spacing()[1];
-    if ui.cursor_pos()[1] > ui.cursor_start_pos()[1] + ui.scroll_y() + spacing {
-        let h = card_gap() - 2.0 * spacing;
-        if h > 0.0 {
-            ui.dummy([0.0, h]);
-        }
-    }
+    theme::section_gap(ui);
     let (band, pad) = card_metrics();
     let [x, y] = ui.cursor_screen_pos();
     let [w, room] = ui.content_region_avail();
@@ -147,7 +142,7 @@ fn band_parts(
     open: bool,
     toggled: &mut bool,
 ) -> Option<usize> {
-    const GAP: f32 = 8.0;
+    const GAP: f32 = theme::GAP;
     const CHEVRON: f32 = 16.0;
     let acts_w = super::page_head::acts_width(ui, head.acts);
     let acts_x = x + w - pad[0] - acts_w;

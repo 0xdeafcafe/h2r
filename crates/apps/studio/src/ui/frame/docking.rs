@@ -456,14 +456,14 @@ mod tests {
         assert_eq!(rail_rect(leaf.rect, area).pos[0], 0.0);
     }
 
-    /// Ten tools need 346 points. Squeezed to 160 by the drawer, the rail
+    /// Ten tools need 364 points. Squeezed to 160 by the drawer, the rail
     /// keeps an overflow control under its list, scrolls Playtest (the
     /// ninth) into view, and the control counts the rest. A tall rail has
     /// no control and hides nothing.
     #[test]
     fn a_squeezed_rail_scrolls_to_its_front_tool_and_counts_the_hidden() {
         let n = 10;
-        assert_eq!(rail_list_h(n), 346.0);
+        assert_eq!(rail_list_h(n), 364.0);
         let tall = Rect::new(0.0, 0.0, RAIL_W, 400.0);
         assert_eq!(rail_split(tall, n), (tall, None));
         assert!(rail_hidden(0.0, 400.0, n).is_empty());

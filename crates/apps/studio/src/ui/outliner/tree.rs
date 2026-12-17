@@ -314,8 +314,6 @@ pub struct Out {
 
 /// The eye's width at a group's right.
 const EYE_W: f32 = 18.0;
-/// One indent level of `drawer::Row`: its glyph column and gap.
-const CHEVRON_STEP: f32 = 22.0;
 
 /// Draw `lines` at the cursor in the pane that scrolls them, rows touching.
 /// `reveal` is a row to bring into view. `on_row` runs after each row,
@@ -383,7 +381,7 @@ pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize
             };
             on_row(l, &hit);
             if hit.clicked {
-                let chevron_end = hit.min[0] + crate::ui::controls::row_inset() + f32::from(l.depth) * CHEVRON_STEP + 18.0;
+                let chevron_end = hit.min[0] + crate::ui::controls::row_inset() + f32::from(l.depth) * drawer::GLYPH_STEP + 18.0;
                 let on_chevron = l.open.is_some() && ui.io().mouse_pos()[0] < chevron_end;
                 if l.hit.is_head() || on_chevron {
                     state.set_open(&l.key, !l.open.unwrap_or(false));

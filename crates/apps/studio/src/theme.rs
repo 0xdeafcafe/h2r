@@ -825,7 +825,7 @@ pub const BAR_BG: [f32; 4] = CHROME;
 pub const DRAWER_ROW: f32 = 36.0;
 /// The bar's, the chain row's and the drawer row's padding at their left
 /// and right ends.
-pub const BAR_PAD_X: f32 = 10.0;
+pub const BAR_PAD_X: f32 = EDGE;
 /// A control's height in the comfortable density: a button, an input, a
 /// combo. [`control_h`] is the current density's.
 pub const CONTROL_H: f32 = 26.0;
@@ -989,9 +989,8 @@ pub const CARD_GAP: f32 = WINDOW_PADDING[1];
 /// A card's head band, comfortable and compact.
 pub const CARD_HEAD_H: f32 = 30.0;
 pub const CARD_HEAD_H_COMPACT: f32 = 26.0;
-/// A card body's padding, comfortable and compact.
-pub const CARD_PAD: [f32; 2] = [12.0, 10.0];
-pub const CARD_PAD_COMPACT: [f32; 2] = [10.0, 8.0];
+/// A card body uses the pane inset at every density.
+pub const CARD_PAD: [f32; 2] = WINDOW_PADDING;
 /// A disabled block's opacity (`disabled_alpha`).
 pub const DISABLED_ALPHA: f32 = 0.5;
 
@@ -1140,7 +1139,7 @@ pub fn density(ui: &Ui, d: Density) -> DensityGuard {
     DensityGuard { prev: DENSITY.with(|c| c.replace(d)) }
 }
 /// The room kept clear at a tab strip's ends (the level's tab rows).
-pub const STRIP_EDGE: f32 = 6.0;
+pub const STRIP_EDGE: f32 = EDGE;
 
 #[cfg(feature = "native")]
 pub fn link_colour(tone: LinkTone) -> [f32; 4] {
@@ -2482,8 +2481,8 @@ fn control_baseline(ui: &Ui, h: f32) {
 
 /// The next item takes no text baseline. A table cell starts on the row's
 /// baseline, which a button in an earlier cell raised, and Dear ImGui
-/// lowers a selectable by it: a row's hit box then sat under its own wells
-/// and every row of the element table was 36 pt, not 26.
+/// lowers a selectable by it. Keep the hit box level with the wells so
+/// the row pitch stays at the control height plus both cell insets.
 pub(crate) fn level_with_cell(ui: &Ui) {
     // SAFETY: the current window on the UI thread inside a frame (`ui`
     // borrows it); null outside a window.
@@ -2953,7 +2952,7 @@ pub const RAIL_W: f32 = 40.0;
 /// One rail tab's square: its hit box. The glyph is [`ICON_BUTTON_SIZE`].
 pub const RAIL_ICON: f32 = 32.0;
 /// From one rail tab's top to the next's.
-pub const RAIL_STEP: f32 = RAIL_ICON + 2.0;
+pub const RAIL_STEP: f32 = RAIL_ICON + TIGHT;
 /// A rail's tabs start this far below its top.
 pub const RAIL_INSET: f32 = 4.0;
 /// A rail's surface: the frame's chrome.
@@ -4629,7 +4628,7 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     let room = (right - left).max(0.0);
     // The label keeps its words: the note goes first, then the label is
     // cut at its end; what was cut or dropped is the row's tooltip.
-    let note_w = row.note.map_or(0.0, |n| caption_width(ui, n) + 6.0);
+    let note_w = row.note.map_or(0.0, |n| caption_width(ui, n) + TIGHT);
     let (lw, cut) = {
         // A selected row's label is Medium.
         let _medium = row.selected.then(|| MEDIUM_FONT.with(Cell::get)).flatten().map(|f| ui.push_font(f));
@@ -4640,7 +4639,7 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     let mut dropped = false;
     if let Some(note) = row.note {
         if !cut && left + lw + note_w <= right {
-            caption_text(ui, &dl, [left + lw + 6.0, y + (row_h() - CAPTION_SIZE) * 0.5 + 1.0], ink(FAINT), note);
+            caption_text(ui, &dl, [left + lw + TIGHT, y + (row_h() - CAPTION_SIZE) * 0.5 + 1.0], ink(FAINT), note);
         } else {
             dropped = true;
         }
@@ -4682,7 +4681,7 @@ fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> 
     let x = ui.cursor_screen_pos()[0];
     let right = x + ui.content_region_avail()[0];
     let count_text = count.map(thousands);
-    let count_w = count_text.as_deref().map_or(0.0, |n| ui.calc_text_size(n)[0] + 6.0);
+    let count_w = count_text.as_deref().map_or(0.0, |n| ui.calc_text_size(n)[0] + TIGHT);
     push_colour(StyleColor::Text, rgba(0, 0, 0, 0.0));
     push_colour(StyleColor::Header, rgba(0, 0, 0, 0.0));
     // The hover and press fills are painted after the item, eased.
@@ -4721,7 +4720,7 @@ fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> 
     }
     drop(bold);
     if let Some(n) = count_text {
-        paint().add_text([x + 20.0 + tw + 6.0, ty], ink(FAINT), n);
+        paint().add_text([x + 20.0 + tw + TIGHT, ty], ink(FAINT), n);
     }
     open
 }
@@ -6115,7 +6114,7 @@ mod tests {
     /// a pitch, an inset and a surface.
     #[test]
     fn every_rail_is_one_rail() {
-        assert_eq!((RAIL_W, RAIL_ICON, RAIL_STEP, RAIL_INSET), (40.0, 32.0, 34.0, 4.0));
+        assert_eq!((RAIL_W, RAIL_ICON, RAIL_STEP, RAIL_INSET), (40.0, 32.0, 36.0, 4.0));
         assert_eq!(RAIL_BG, CHROME);
         assert_eq!(crate::app::frame::LibraryState::STRIP, RAIL_W, "the tag library's strip is a rail wide");
         assert_eq!(crate::ui::controls::dock::RAIL, RAIL_W, "a folded column is a rail wide");

@@ -74,6 +74,8 @@ pub fn count_pill_width(ui: &Ui, mark: &Mark) -> f32 {
 pub const GAP: f32 = theme::GAP;
 /// The glyph column of a head and a row.
 const GLYPH: f32 = 16.0;
+/// One level of row indentation, also used to locate the fold target.
+pub(crate) const GLYPH_STEP: f32 = GLYPH + theme::TIGHT;
 /// The selected row's leading rule.
 const RULE_W: f32 = 2.0;
 
@@ -420,12 +422,12 @@ impl<'ui> Head<'ui> {
     pub fn end(self) {
         let ui = self.ui;
         let below = grid::head_inset(theme::control_h());
-        let gap = grid::GAP - theme::space().item_spacing[1];
+        let gap = grid::GAP - ui.clone_style().item_spacing()[1];
         let y = (self.bottom + below).round() + 0.5;
         let left = ui.window_pos()[0];
         let w = ui.window_size()[0];
         theme::paint().add_line([left, y], [left + w, y], theme::LINE_STRONG).build();
-        ui.set_cursor_screen_pos([self.left, y + gap + 1.0]);
+        ui.set_cursor_screen_pos([self.left, y + gap + 0.5]);
         ui.dummy([0.0, 0.0]);
     }
 }
@@ -545,7 +547,7 @@ pub fn section_note(ui: &Ui, title: &str, count: Option<usize>, note: &str) {
     if !note.is_empty() {
         // Its right edge is the rows' own, inside the row inset.
         let right = end - super::row_inset();
-        let shown = theme::fit(ui, note, (right - at - 2.0 * GAP).max(0.0));
+        let shown = theme::fit(ui, note, (right - at - GAP).max(0.0));
         if !shown.is_empty() {
             let nw = ui.calc_text_size(&shown)[0];
             end = right - nw;
@@ -746,29 +748,29 @@ impl<'a> Row<'a> {
         }
         let inset = super::row_inset();
         let ty = text_y(ui, y, h);
-        let mut left = x + inset + f32::from(self.indent) * (GLYPH + GAP);
+        let mut left = x + inset + f32::from(self.indent) * GLYPH_STEP;
         if let Some(open) = self.fold {
             let dir = if open { theme::Chevron::Down } else { theme::Chevron::Right };
             theme::chevron_on(&dl, [left + GLYPH * 0.5, y + h * 0.5], dir, 6.0, theme::DIM);
-            left += GLYPH + GAP;
+            left += GLYPH_STEP;
         }
         if let Some((glyph, tone)) = self.glyph {
             let gw = ui.calc_text_size(glyph)[0];
             dl.add_text([(left + (GLYPH - gw) * 0.5).round(), ty], tone, glyph);
-            left += GLYPH + GAP;
+            left += GLYPH_STEP;
         }
         let right = x + hit_w - inset;
         let meta_w = if self.meta.is_empty() { 0.0 } else { ui.calc_text_size(self.meta)[0].min((right - left) * 0.45) };
         let meta = if meta_w > 0.0 { (self.meta_fit)(ui, self.meta, meta_w) } else { String::new() };
-        let title_room = (right - left - if meta_w > 0.0 { meta_w + 2.0 * GAP } else { 0.0 }).max(0.0);
-        let note_w = if self.note.is_empty() { 0.0 } else { ui.calc_text_size(self.note)[0] + GAP };
+        let title_room = (right - left - if meta_w > 0.0 { meta_w + theme::EDGE } else { 0.0 }).max(0.0);
+        let note_w = if self.note.is_empty() { 0.0 } else { ui.calc_text_size(self.note)[0] + theme::TIGHT };
         let noted = note_w > 0.0 && title_room - note_w >= title_room * 0.5;
         let title = (self.title_fit)(ui, self.title, if noted { title_room - note_w } else { title_room });
         mark_matches(ui, &dl, self.title, &title, self.marks, [left, y], h);
         dl.add_text([left, ty], self.title_ink, &title);
         if noted {
             let tw = ui.calc_text_size(&title)[0];
-            dl.add_text([left + tw + GAP, ty], self.note_ink, self.note);
+            dl.add_text([left + tw + theme::TIGHT, ty], self.note_ink, self.note);
         }
         if !meta.is_empty() {
             let mw = ui.calc_text_size(&meta)[0];

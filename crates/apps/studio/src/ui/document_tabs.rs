@@ -31,9 +31,9 @@ const CLOSE_HINT: &str = " · Middle-click to close";
 /// The strip's width under which the chain's links are left out.
 const CHAIN_NEEDS: f32 = 640.0;
 /// The gap after the switch, with the rule in its middle.
-const HOME_RULE: f32 = 13.0;
+const HOME_RULE: f32 = controls::strip_rule_width();
 /// The gap between the switch and the map's name.
-const NOTE_GAP: f32 = 20.0;
+const NOTE_GAP: f32 = theme::GROUP_GAP;
 /// The widest a document's name or the map's name is drawn.
 const TAB_TEXT_MAX: f32 = 160.0;
 const NOTE_MAX: f32 = 200.0;

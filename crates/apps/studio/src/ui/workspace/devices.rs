@@ -1033,7 +1033,7 @@ impl Panel {
 
 /// How far a step's details sit in from its row: under its title.
 fn details_indent() -> f32 {
-    controls::row_inset() + 2.0 * (16.0 + drawer::GAP)
+    controls::row_inset() + 2.0 * drawer::GLYPH_STEP
 }
 
 /// **Show command**, folded: the exact command in the code face on one

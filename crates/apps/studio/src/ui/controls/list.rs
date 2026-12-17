@@ -192,24 +192,24 @@ pub fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
             }
         }
         dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::LINE_STRONG).rounding(theme::container_r(theme::CONTROL_R)).build();
-        left += THUMB + 10.0;
+        left += THUMB + theme::GAP;
     }
-    let right = x + width - inset - if r.trailing.is_some() { trail + 6.0 } else { 0.0 };
+    let right = x + width - inset - if r.trailing.is_some() { trail + theme::GAP } else { 0.0 };
     let room = (right - left).max(1.0);
     let line = ui.text_line_height();
-    let top = y + ((THUMB_ROW_H - 2.0 * line - 2.0) * 0.5).round();
+    let top = y + ((THUMB_ROW_H - 2.0 * line - theme::TIGHT) * 0.5).round();
     dl.add_text([left, top], theme::TEXT, &theme::fit_key(ui, r.title, room));
     let meta = theme::fit(ui, r.meta, room);
-    dl.add_text([left, top + line + 2.0], theme::DIM, &meta);
+    dl.add_text([left, top + line + theme::TIGHT], theme::DIM, &meta);
     let mut cx = left + ui.calc_text_size(&meta)[0] + 8.0;
     for chip in r.chips {
-        let cw = theme::caption_width(ui, chip) + 10.0;
+        let cw = theme::caption_width(ui, chip) + 2.0 * theme::BADGE_PAD;
         if cx + cw > right {
             break;
         }
-        let cy = top + line + 2.0;
+        let cy = top + line + theme::TIGHT;
         dl.add_rect([cx, cy], [cx + cw, cy + line], theme::WELL).filled(true).rounding(theme::pill_r(theme::CONTROL_R, line)).build();
-        theme::caption_text(ui, &dl, [cx + 5.0, cy + ((line - theme::CAPTION_SIZE) * 0.5).round() - 1.0], theme::FAINT, chip);
+        theme::caption_text(ui, &dl, [cx + theme::BADGE_PAD, cy + ((line - theme::CAPTION_SIZE) * 0.5).round() - 1.0], theme::FAINT, chip);
         cx += cw + 4.0;
     }
     drop(dl);
@@ -219,6 +219,7 @@ pub fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
         if hit.trailing {
             hit.row = false;
         }
+        let _flush = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
         ui.set_cursor_screen_pos(after);
         ui.dummy([0.0, 0.0]);
     }

@@ -24,12 +24,12 @@ use crate::theme;
 
 /// A folded column's width: a rail's.
 pub const RAIL: f32 = theme::RAIL_W;
-/// A column's inset: its cards stand this far in from its edges.
-pub const EDGE: f32 = 12.0;
+/// A column's horizontal inset.
+pub const EDGE: f32 = theme::EDGE;
 /// How far a corner bar stands in from its host's corner.
 pub const CORNER_INSET: f32 = 8.0;
 /// A corner bar's padding round its controls.
-const BAR_PAD: f32 = 3.0;
+const BAR_PAD: f32 = theme::TIGHT;
 
 /// Which side of the page a column is docked to: its hairline is on the
 /// other side, facing the middle.
@@ -68,7 +68,7 @@ pub fn column(ui: &Ui, id: &str, size: [f32; 2], side: Side, body: impl FnOnce()
     {
         let _bg = ui.push_style_color(StyleColor::ChildBg, theme::SIDEBAR);
         let _pane = ui.push_style_var(StyleVar::ChildRounding(theme::pane_r()));
-        let _pad = ui.push_style_var(StyleVar::WindowPadding([EDGE, EDGE]));
+        let _pad = ui.push_style_var(StyleVar::WindowPadding([EDGE, theme::GAP]));
         crate::theme::scroll_region(ui, id, [inner[0], body_h], dear_imgui_rs::WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING, "the dock's body, which scrolls", || {
             let _face = theme::panel_face(ui, false);
             let _wells = ui.push_style_var(StyleVar::ChildRounding(theme::control_r(theme::CHILD_R)));

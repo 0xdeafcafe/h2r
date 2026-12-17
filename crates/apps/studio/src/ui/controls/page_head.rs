@@ -25,11 +25,11 @@ use super::{Kind, record};
 use crate::theme::{self, type_glyph::Glyph};
 
 /// The gap between the parts of the band.
-pub const GAP: f32 = 8.0;
+pub const GAP: f32 = theme::GAP;
 /// The gap between the title and the subtitle.
-const SUB_GAP: f32 = 10.0;
+const SUB_GAP: f32 = GAP;
 /// The gap between the glyph and the title.
-const GLYPH_GAP: f32 = 6.0;
+const GLYPH_GAP: f32 = theme::TIGHT;
 /// The gap under the rule before the body.
 const BODY_GAP: f32 = grid::GAP;
 
@@ -246,7 +246,8 @@ impl Band<'_> {
         let ui = self.ui;
         let y = (self.top + band_h()).round() + 0.5;
         theme::paint().add_line([self.left, y], [self.right, y], theme::LINE_STRONG).build();
-        ui.set_cursor_screen_pos([self.left, y + 0.5 + BODY_GAP]);
+        let gap = BODY_GAP - ui.clone_style().item_spacing()[1];
+        ui.set_cursor_screen_pos([self.left, y + 0.5 + gap]);
         ui.dummy([0.0, 0.0]);
         keep(ui, self.drawn);
     }

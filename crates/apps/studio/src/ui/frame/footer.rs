@@ -7,9 +7,9 @@ use crate::app::activity::Task;
 use crate::theme::{self, icon};
 use dear_imgui_rs::{StyleColor, StyleVar, Ui, WindowFlags};
 
-const PAD: f32 = 9.0;
-const GAP: f32 = 6.0;
-const BETWEEN: f32 = 3.0;
+const PAD: f32 = theme::GAP;
+const GAP: f32 = theme::GAP;
+const BETWEEN: f32 = theme::TIGHT;
 const ICON: f32 = 16.0;
 const H: f32 = theme::CONTROL_H;
 

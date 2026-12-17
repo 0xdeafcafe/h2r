@@ -71,16 +71,17 @@ fn empty_view_in(
 ) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let cx = x + w * 0.5;
-    let width = (w - 24.0).clamp(1.0, 360.0);
-    let height = (h - 24.0).max(0.0);
+    let pad = if card { theme::GROUP_GAP } else { theme::EDGE };
+    let width = (w - 2.0 * pad).clamp(1.0, 360.0);
+    let height = (h - 2.0 * pad).max(0.0);
     let line = ui.text_line_height();
     let heading = line + 3.0;
     let button = action.as_ref().map_or(0.0, |_| theme::control_h());
-    let gap = if action.is_some() { 14.0 } else { 0.0 };
+    let gap = if action.is_some() { theme::GROUP_GAP } else { 0.0 };
     let room = height - button - gap;
     let mut rows = Vec::<String>::new();
     let mut cut = false;
-    let max_rows = (((room - heading - 6.0) / line).floor() as usize).min(3);
+    let max_rows = (((room - heading - theme::GAP) / line).floor() as usize).min(3);
     for word in hint.split_whitespace() {
         if let Some(row) = rows.last_mut() {
             let next = format!("{row} {word}");
@@ -100,7 +101,7 @@ fn empty_view_in(
         cut |= fitted != word;
         rows.push(fitted);
     }
-    let text_h = if room < heading { 0.0 } else if rows.is_empty() { heading } else { heading + 6.0 + rows.len() as f32 * line };
+    let text_h = if room < heading { 0.0 } else if rows.is_empty() { heading } else { heading + theme::GAP + rows.len() as f32 * line };
     let icon_h = if !glyph.is_empty() && room >= text_h + 42.0 { 42.0 } else { 0.0 };
     let total = icon_h + text_h + if text_h > 0.0 { gap } else { 0.0 } + button;
     let mut top = y + ((h - total) * 0.5).round();
@@ -112,9 +113,8 @@ fn empty_view_in(
         };
         let button_w = action.as_ref().map_or(0.0, |c| theme::action_width(ui, c.label, theme::ButtonKind::Primary));
         let used = rows.iter().map(|r| ui.calc_text_size(r)[0]).fold(title_w.max(button_w), f32::max).max(icon_h);
-        let (pad_x, pad_y) = (20.0, 16.0);
-        let a = [(cx - used * 0.5 - pad_x).max(x).round(), (top - pad_y).max(y).round()];
-        let b = [(cx + used * 0.5 + pad_x).min(x + w).round(), (top + total + pad_y).min(y + h).round()];
+        let a = [(cx - used * 0.5 - pad).max(x).round(), (top - pad).max(y).round()];
+        let b = [(cx + used * 0.5 + pad).min(x + w).round(), (top + total + pad).min(y + h).round()];
         theme::paint().add_rect(a, b, theme::CANVAS).filled(true).rounding(theme::container_r(8.0)).build();
         theme::paint().add_rect(a, b, theme::RULE).rounding(theme::container_r(8.0)).thickness(1.0).build();
         CARD.with(|c| c.set(Some((ui.frame_count(), [a[0], a[1], b[0], b[1]]))));
@@ -139,7 +139,7 @@ fn empty_view_in(
             draw(&fitted, top, theme::TEXT);
         }
         for (i, row) in rows.iter().enumerate() {
-            draw(row, top + heading + 6.0 + i as f32 * line, theme::DIM);
+            draw(row, top + heading + theme::GAP + i as f32 * line, theme::DIM);
         }
         top += text_h + gap;
     }
