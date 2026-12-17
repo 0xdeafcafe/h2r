@@ -7,6 +7,39 @@ Switch: none.
 [Tag editing](tag-editing.md) covers the sheet layout and the editor API.
 The [field grid](design-standards.md#the-sheet-row) sets the size and position of each control.
 
+## Tag data summary
+
+The root form starts with a read-only summary (`fields/summary.rs`).
+Click a tile or focus it with Tab and press Enter to select its field
+and scroll there. The form opens the layer and list element on the way.
+Edit the value on its row.
+
+| Kind | Facts in display order |
+|---|---|
+| Weapon | Class, magazine, autoaim, zoom levels, triggers, barrels, with the cached model beside them |
+| Biped | Model picture, default team, bounding radius, camera FOV, seats, weapons |
+| Style | Attitude, decay, behaviours on, special movement |
+| Sound | Class, sample rate, encoding, compression, pitch ranges, duration |
+| Bitmap | Layout, usage, import format, requested mips, sequences, images |
+| Effect | Events, locations, loop start, looping sound, always play distance, never play distance |
+
+The definition supplies each path. A missing path leaves out its tile.
+Magazine shows rounds per load times the number of full loads in the
+maximum total, plus any remainder. Autoaim pairs the angle with the range.
+
+Other kinds show each list and its count, the number of references set
+where there are references, and the first four set scalars. The arrows
+page through six facts at a time. The references tile goes to the first
+set reference or, when all are empty, the first reference.
+
+The last line counts changes across the tag and set fields among the
+named root rows, including inherited rows and excluding storage.
+Click **n changed** to clear the query and show [Changed](#finding-a-field)
+for the whole tag.
+
+When the kind has fields of its own, its inherited sections start folded.
+Each fold shows its field count. Click the title to open it.
+
 ## One row model
 
 `fields::rows` (new, `crates/apps/studio/src/fields/row.rs`) turns one

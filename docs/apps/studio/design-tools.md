@@ -203,7 +203,13 @@ Every tool and editor page is built from the controls below
 | No row for a value that is not there | A control with no value is not drawn. A section with none shows one quiet line, or waits |
 | A colour is one swatch | A red, green and blue triple is never three rows |
 
-**Tag data** keeps number boxes for direct editing. Its
+**Tag data** keeps the [summary](tag-fields.md#tag-data-summary) and
+sections in one left-aligned scrolling form up to 800 pt wide.
+Spare width goes to the open aside. The summary uses a pane face, a
+26 pt title row and a hairline. Up to six square, lined tiles wrap
+above the change and field counts.
+
+The form keeps number boxes for direct editing. Its
 [Sheet rows](design-standards.md#the-sheet-row) share one grid across sections.
 Three or more empty lists fold behind **Show empty (n)**.
 See [The form](editor-tags.md#the-form) for element controls.
