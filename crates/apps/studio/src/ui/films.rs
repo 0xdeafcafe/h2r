@@ -183,7 +183,7 @@ fn cover(ui: &Ui, texture: TextureId, pic: [u32; 2], a: [f32; 2], b: [f32; 2], t
         let keep = pic_aspect / box_aspect;
         ([0.0, (1.0 - keep) * 0.5], [1.0, (1.0 + keep) * 0.5])
     };
-    ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, tint);
+    ui.get_window_draw_list().add_image_rounded(texture, a, b, uv0, uv1, tint, theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL);
 }
 
 /// A poster for a film with no picture: a dark wash in the map's own tint
@@ -194,6 +194,7 @@ fn poster(ui: &Ui, a: [f32; 2], b: [f32; 2], seed: &str, rounding: f32) {
     let top = hsv(hue, 0.35, 0.30);
     let bottom = hsv((hue + 0.08) % 1.0, 0.45, 0.14);
     let dl = ui.get_window_draw_list();
+    let rounding = theme::container_r(rounding);
     dl.add_rect(a, b, bottom).rounding(rounding).filled(true).build();
     dl.add_rect_filled_multicolor([a[0], a[1] + rounding], [b[0], b[1] - rounding], top, top, bottom, bottom);
     let c = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
@@ -238,7 +239,7 @@ fn pill(ui: &Ui, fonts: &Fonts, right_bottom: [f32; 2], text: &str) {
     let [w, h] = ui.calc_text_size(text);
     let a = [right_bottom[0] - w - 12.0, right_bottom[1] - h - 6.0];
     let dl = ui.get_window_draw_list();
-    dl.add_rect(a, right_bottom, theme::black(0.72)).rounding(4.0).filled(true).build();
+    dl.add_rect(a, right_bottom, theme::black(0.72)).rounding(theme::pill_r(4.0, h + 6.0)).filled(true).build();
     dl.add_text([a[0] + 6.0, a[1] + 3.0], theme::white(0.95), text);
 }
 
@@ -300,8 +301,8 @@ fn delete_row(ui: &Ui, app: &mut App, fonts: &Fonts, path: &Path, what: &str, af
     let h = 96.0;
     {
         let dl = ui.get_window_draw_list();
-        dl.add_rect([x, y], [x + width, y + h], theme::faded(theme::ERROR, 0.10)).rounding(6.0).filled(true).build();
-        dl.add_rect([x, y], [x + width, y + h], theme::faded(theme::ERROR, 0.55)).rounding(6.0).build();
+        dl.add_rect([x, y], [x + width, y + h], theme::faded(theme::ERROR, 0.10)).rounding(theme::container_r(6.0)).filled(true).build();
+        dl.add_rect([x, y], [x + width, y + h], theme::faded(theme::ERROR, 0.55)).rounding(theme::container_r(6.0)).build();
     }
     ui.set_cursor_screen_pos([x + 12.0, y + 10.0]);
     ui.text(format!("Delete this {what}?"));
@@ -619,7 +620,7 @@ fn card(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, fon
     let (a, b) = ([x, y], [x + size[0], y + size[1]]);
     {
         let dl = theme::paint();
-        theme::paint_face(&dl, a, b, Face::Bare, Press { selected, hovered, held });
+        theme::paint_card_face(&dl, a, b, Face::Bare, Press { selected, hovered, held });
     }
     let (ta, tb) = ([x + 6.0, y + 6.0], [x + size[0] - 6.0, y + 6.0 + thumb_h - 6.0]);
     // The picture.
@@ -633,12 +634,12 @@ fn card(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, fon
     let tex = pic.as_ref().and_then(|(key, p)| texture(gpu, pictures, key, p).map(|t| (t, [p.width, p.height])));
     match (tex, item) {
         (Some((t, px)), _) => {
-            ui.get_window_draw_list().add_rect(ta, tb, STAGE).rounding(4.0).filled(true).build();
+            ui.get_window_draw_list().add_rect(ta, tb, STAGE).rounding(theme::container_r(4.0)).filled(true).build();
             cover(ui, t, px, ta, tb, theme::white(1.0));
         }
         (None, OwnedItem::Film(film)) => poster(ui, ta, tb, &film.map, 4.0),
         (None, OwnedItem::Shot(_)) => {
-            ui.get_window_draw_list().add_rect(ta, tb, theme::INPUT).rounding(4.0).filled(true).build();
+            ui.get_window_draw_list().add_rect(ta, tb, theme::INPUT).rounding(theme::container_r(4.0)).filled(true).build();
         }
     }
     // Over the picture: the kind at the top left, the length or size at the
@@ -693,7 +694,7 @@ fn card(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, fon
     }
     let border = if selected { theme::ACCENT } else if hovered { theme::CONTROL_BORDER_HOVER } else { [0.0; 4] };
     if border[3] > 0.0 {
-        ui.get_window_draw_list().add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], border).rounding(theme::CONTROL_R + 2.0).thickness(if selected { 2.0 } else { 1.0 }).build();
+        ui.get_window_draw_list().add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], border).rounding(theme::container_r(theme::CONTROL_R + 2.0)).thickness(if selected { 2.0 } else { 1.0 }).build();
     }
     if hovered {
         ui.set_mouse_cursor(Some(MouseCursor::Hand));
@@ -723,7 +724,7 @@ fn preview(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, pic: Option<(St
     ui.dummy([w, h]);
     match pic.and_then(|(key, p)| texture(gpu, pictures, &key, &p).map(|t| (t, [p.width, p.height]))) {
         Some((t, px)) => {
-            ui.get_window_draw_list().add_rect(a, b, STAGE).rounding(6.0).filled(true).build();
+            ui.get_window_draw_list().add_rect(a, b, STAGE).rounding(theme::container_r(6.0)).filled(true).build();
             cover(ui, t, px, a, b, theme::white(1.0));
         }
         None => poster(ui, a, b, seed, 6.0),
@@ -1158,7 +1159,7 @@ fn player(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures:
 #[allow(clippy::too_many_arguments)]
 fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures: &mut MapListUi, game_view: &mut GameViewUi, fonts: &Fonts, film: &FilmRow, at: [f32; 2], size: [f32; 2]) {
     let b = [at[0] + size[0], at[1] + size[1]];
-    ui.get_window_draw_list().add_rect(at, b, STAGE).rounding(8.0).filled(true).build();
+    ui.get_window_draw_list().add_rect(at, b, STAGE).rounding(theme::container_r(8.0)).filled(true).build();
     ui.invisible_button("##films-stage", size);
     let hovered = ui.is_item_hovered();
     let active = ui.is_item_active();
@@ -1174,7 +1175,7 @@ fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures: 
             let scale = (size[0] / w).min(size[1] / h);
             let (dw, dh) = (w * scale, h * scale);
             let a = [at[0] + (size[0] - dw) * 0.5, at[1] + (size[1] - dh) * 0.5];
-            ui.get_window_draw_list().add_image(tex, a, [a[0] + dw, a[1] + dh], [0.0, 0.0], [1.0, 1.0], theme::white(1.0));
+            ui.get_window_draw_list().add_image_rounded(tex, a, [a[0] + dw, a[1] + dh], [0.0, 0.0], [1.0, 1.0], theme::white(1.0), theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL);
             drawn = true;
         }
     }
@@ -1206,11 +1207,11 @@ fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures: 
         let a = [at[0] + (size[0] - w) * 0.5, at[1] + 18.0];
         let bb = [a[0] + w, a[1] + 54.0];
         let dl = ui.get_window_draw_list();
-        dl.add_rect(a, bb, theme::PICTURE_BAR).rounding(8.0).filled(true).build();
+        dl.add_rect(a, bb, theme::PICTURE_BAR).rounding(theme::container_r(8.0)).filled(true).build();
         dl.add_text([a[0] + 20.0, a[1] + 11.0], theme::TEXT, &text);
         let (ba, bw) = ([a[0] + 20.0, a[1] + 36.0], w - 40.0);
-        dl.add_rect(ba, [ba[0] + bw, ba[1] + 4.0], theme::white(0.15)).rounding(2.0).filled(true).build();
-        dl.add_rect(ba, [ba[0] + bw * seek.progress, ba[1] + 4.0], theme::ACCENT).rounding(2.0).filled(true).build();
+        dl.add_rect(ba, [ba[0] + bw, ba[1] + 4.0], theme::white(0.15)).rounding(theme::pill_r(2.0, 4.0)).filled(true).build();
+        dl.add_rect(ba, [ba[0] + bw * seek.progress, ba[1] + 4.0], theme::ACCENT).rounding(theme::pill_r(2.0, 4.0)).filled(true).build();
     }
     // The camera's name at the top left of the picture.
     if drawn && let Some(state) = &player.state {
@@ -1223,7 +1224,7 @@ fn stage(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures: 
         let _font = ui.push_font(fonts.caption);
         let w = ui.calc_text_size(&name)[0];
         let dl = ui.get_window_draw_list();
-        dl.add_rect([at[0] + 12.0, at[1] + 12.0], [at[0] + 28.0 + w, at[1] + 34.0], theme::black(0.6)).rounding(4.0).filled(true).build();
+        dl.add_rect([at[0] + 12.0, at[1] + 12.0], [at[0] + 28.0 + w, at[1] + 34.0], theme::black(0.6)).rounding(theme::pill_r(4.0, 22.0)).filled(true).build();
         dl.add_text([at[0] + 20.0, at[1] + 16.0], theme::white(0.92), &name);
     }
     // The free camera: drag to look, W A S D to move, Q and E to rise.
@@ -1253,8 +1254,8 @@ fn centre_card(ui: &Ui, fonts: &Fonts, at: [f32; 2], size: [f32; 2], title: &str
     let a = [at[0] + (size[0] - w) * 0.5, at[1] + (size[1] - h) * 0.5];
     let b = [a[0] + w, a[1] + h];
     let dl = ui.get_window_draw_list();
-    dl.add_rect(a, b, theme::PICTURE_CARD).rounding(10.0).filled(true).build();
-    dl.add_rect(a, b, theme::white(0.08)).rounding(10.0).build();
+    dl.add_rect(a, b, theme::PICTURE_CARD).rounding(theme::container_r(10.0)).filled(true).build();
+    dl.add_rect(a, b, theme::white(0.08)).rounding(theme::container_r(10.0)).build();
     {
         let _f = ui.push_font(fonts.title);
         dl.add_text([a[0] + (w - tw) * 0.5, a[1] + 20.0], theme::TEXT, title);
@@ -1266,13 +1267,13 @@ fn centre_card(ui: &Ui, fonts: &Fonts, at: [f32; 2], size: [f32; 2], title: &str
     if busy {
         let bw = w - 80.0;
         let ba = [a[0] + 40.0, b[1] - 18.0];
-        dl.add_rect(ba, [ba[0] + bw, ba[1] + 3.0], theme::white(0.12)).rounding(1.5).filled(true).build();
+        dl.add_rect(ba, [ba[0] + bw, ba[1] + 3.0], theme::white(0.12)).rounding(theme::pill_r(1.5, 3.0)).filled(true).build();
         let t = (ui.time() as f32 * 0.6).fract();
         let seg = bw * 0.28;
         let x0 = ba[0] + (bw + seg) * t - seg;
         let (l, r) = (x0.max(ba[0]), (x0 + seg).min(ba[0] + bw));
         if r > l {
-            dl.add_rect([l, ba[1]], [r, ba[1] + 3.0], theme::ACCENT).rounding(1.5).filled(true).build();
+            dl.add_rect([l, ba[1]], [r, ba[1] + 3.0], theme::ACCENT).rounding(theme::pill_r(1.5, 3.0)).filled(true).build();
         }
     }
 }
@@ -1333,7 +1334,7 @@ fn transport(ui: &Ui, app: &mut App, st: &mut FilmsUi, fonts: &Fonts, film: &Fil
         let at_tick = |t: u64| bx + bw * (t as f32 / length.max(1) as f32).clamp(0.0, 1.0);
         if let Some(c) = &player.clip {
             let (l, r) = (at_tick(c.clip.from_tick), at_tick(c.clip.to_tick));
-            dl.add_rect([l, y - 4.0], [r, y + h + 4.0], theme::faded(theme::ACCENT, 0.3)).rounding(2.0).filled(true).build();
+            dl.add_rect([l, y - 4.0], [r, y + h + 4.0], theme::faded(theme::ACCENT, 0.3)).rounding(theme::control_r(2.0)).filled(true).build();
         }
         if let Some((path, from)) = &st.mark_in
             && *path == film.path
@@ -1361,7 +1362,7 @@ fn transport(ui: &Ui, app: &mut App, st: &mut FilmsUi, fonts: &Fonts, film: &Fil
             let _font = ui.push_font(fonts.caption);
             let w = ui.calc_text_size(&label)[0];
             let x = (bx + bw * under - w * 0.5 - 6.0).clamp(bx, bx + bw - w - 12.0);
-            dl.add_rect([x, bar_y - 34.0], [x + w + 12.0, bar_y - 14.0], theme::PICTURE_TIP).rounding(4.0).filled(true).build();
+            dl.add_rect([x, bar_y - 34.0], [x + w + 12.0, bar_y - 14.0], theme::PICTURE_TIP).rounding(theme::tooltip_r(4.0)).filled(true).build();
             dl.add_text([x + 6.0, bar_y - 31.0], theme::TEXT, &label);
         }
     }
@@ -1599,7 +1600,7 @@ fn viewer(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures:
     let pic_at = [at[0], at[1] + 52.0];
     let pic_size = [stage_w, size[1] - 52.0];
     let b = [pic_at[0] + pic_size[0], pic_at[1] + pic_size[1]];
-    ui.get_window_draw_list().add_rect(pic_at, b, STAGE).rounding(8.0).filled(true).build();
+    ui.get_window_draw_list().add_rect(pic_at, b, STAGE).rounding(theme::container_r(8.0)).filled(true).build();
     ui.set_cursor_screen_pos(pic_at);
     ui.invisible_button("##films-view", pic_size);
     let hovered = ui.is_item_hovered();
@@ -1648,7 +1649,7 @@ fn viewer(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures:
         Some(t) => {
             let dl = ui.get_window_draw_list();
             let _clip = dl.push_clip_rect(pic_at, b, true);
-            dl.add_image(t, a, [a[0] + dw, a[1] + dh], [0.0, 0.0], [1.0, 1.0], theme::white(1.0));
+            dl.add_image_rounded(t, a, [a[0] + dw, a[1] + dh], [0.0, 0.0], [1.0, 1.0], theme::white(1.0), theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL);
         }
         None => match &full {
             Some(Err(why)) => centre_card(ui, fonts, pic_at, pic_size, "The picture could not be read", why, false),

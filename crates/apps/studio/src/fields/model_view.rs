@@ -580,8 +580,8 @@ fn scrub(ui: &Ui, at: f32, last: f32, width: f32) -> Option<f32> {
     let cy = y + h * 0.5;
     let frac = if last > 0.0 { (at / last).clamp(0.0, 1.0) } else { 0.0 };
     let dl = ui.get_window_draw_list();
-    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::INPUT).rounding(2.0).filled(true).build();
-    dl.add_rect([x, cy - 2.0], [x + w * frac, cy + 2.0], theme::ACCENT).rounding(2.0).filled(true).build();
+    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::INPUT).rounding(theme::pill_r(2.0, 4.0)).filled(true).build();
+    dl.add_rect([x, cy - 2.0], [x + w * frac, cy + 2.0], theme::ACCENT).rounding(theme::pill_r(2.0, 4.0)).filled(true).build();
     dl.add_circle([x + w * frac, cy], 5.0, theme::TEXT).filled(true).build();
     (ui.is_item_active() && last > 0.0).then(|| {
         let f = ((ui.io().mouse_pos()[0] - x) / w).clamp(0.0, 1.0);

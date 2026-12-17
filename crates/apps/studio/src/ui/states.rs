@@ -313,7 +313,7 @@ fn banner(
     let bottom = ui.item_rect_max()[1];
     theme::paint()
         .add_rect([x, y], [x + BANNER_RULE, bottom], colour)
-        .rounding(1.0)
+        .rounding(theme::pill_r(1.0, BANNER_RULE))
         .filled(true)
         .build();
     pressed

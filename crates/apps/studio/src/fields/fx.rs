@@ -503,7 +503,7 @@ impl Canvas {
         };
         let dl = ui.get_window_draw_list();
         dl.add_rect(origin, c.corner(), theme::INPUT)
-            .rounding(6.0)
+            .rounding(theme::control_r(6.0))
             .filled(true)
             .build();
         (c, hovered, active)
@@ -995,7 +995,7 @@ fn tracks(
     let origin = ui.cursor_screen_pos();
     let dl = ui.get_window_draw_list();
     dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::INPUT)
-        .rounding(6.0)
+        .rounding(theme::control_r(6.0))
         .filled(true)
         .build();
     let length = e.length() * 1.05;

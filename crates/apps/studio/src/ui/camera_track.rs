@@ -165,7 +165,7 @@ fn scrub_bar(ui: &Ui, pitch: f32) -> Option<f32> {
     let cy = y + h * 0.5;
     let frac = ((pitch + 90.0) / 180.0).clamp(0.0, 1.0);
     let dl = ui.get_window_draw_list();
-    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::INPUT).rounding(2.0).filled(true).build();
+    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::INPUT).rounding(theme::pill_r(2.0, 4.0)).filled(true).build();
     dl.add_line([x + w * 0.5, cy - 5.0], [x + w * 0.5, cy + 5.0], theme::DIM).build();
     dl.add_circle([x + w * frac, cy], 5.0, theme::OK).filled(true).build();
     let mut out = None;

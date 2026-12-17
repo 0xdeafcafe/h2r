@@ -475,7 +475,7 @@ fn outline(ui: &Ui, colour: [f32; 4]) {
     let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
     ui.get_foreground_draw_list()
         .add_rect(min, max, colour)
-        .rounding(2.0)
+        .rounding(theme::control_r(2.0))
         .thickness(2.0)
         .build();
 }
@@ -579,7 +579,7 @@ pub(crate) fn files_overlay(ui: &Ui) {
     let size = ui.io().display_size();
     let list = ui.get_foreground_draw_list();
     list.add_rect([3.0, 3.0], [size[0] - 3.0, size[1] - 3.0], theme::ACCENT)
-        .rounding(6.0)
+        .rounding(theme::container_r(6.0))
         .thickness(3.0)
         .build();
     let text = "Drop to import: .wav, .png, a model .yaml, or a map, disc image or folder to open";
@@ -587,7 +587,7 @@ pub(crate) fn files_overlay(ui: &Ui) {
     let at = [(size[0] - w) / 2.0, size[1] - 48.0];
     list.add_rect([at[0] - 10.0, at[1] - 6.0], [at[0] + w + 10.0, at[1] + 24.0], theme::CHROME)
         .filled(true)
-        .rounding(4.0)
+        .rounding(theme::container_r(4.0))
         .build();
     list.add_text(at, theme::TEXT, text);
 }

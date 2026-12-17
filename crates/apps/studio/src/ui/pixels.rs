@@ -264,7 +264,7 @@ fn strip(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
                 if let Some(Some(pic)) = st.thumbs.get(k)
                     && let Some(tex) = st.pictures.picture(gpu, &format!("pixels-strip-{k}"), pic)
                 {
-                    dl.add_image(tex, [x, at[1]], [x + w, at[1] + STRIP], [0.0, 0.0], [1.0, 1.0], theme::IMAGE);
+                    dl.add_image_rounded(tex, [x, at[1]], [x + w, at[1] + STRIP], [0.0, 0.0], [1.0, 1.0], theme::IMAGE, theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL);
                 }
                 let on = st.picked == k;
                 dl.add_rect([x, at[1]], [x + w, at[1] + STRIP], if on { theme::ACCENT } else { theme::HAIRLINE })
@@ -506,7 +506,7 @@ fn canvas(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
         [well_origin[0] + well[0], well_origin[1] + well[1]],
         theme::INPUT,
     )
-    .rounding(6.0)
+    .rounding(theme::control_r(6.0))
     .filled(true)
     .build();
     let end = [origin[0] + size[0], origin[1] + size[1]];
@@ -736,13 +736,13 @@ fn in_use(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
     let dl = ui.get_window_draw_list();
     let end = [origin[0] + view[0], origin[1] + view[1]];
     dl.add_rect(origin, end, theme::INPUT)
-        .rounding(6.0)
+        .rounding(theme::container_r(6.0))
         .filled(true)
         .build();
     match &drawn {
         Ok(shown) => {
             if let Some(id) = st.pictures.picture(gpu, "pixels-preview", &shown.picture) {
-                dl.add_image(id, origin, end, [0.0, 0.0], [1.0, 1.0], theme::IMAGE);
+                dl.add_image_rounded(id, origin, end, [0.0, 0.0], [1.0, 1.0], theme::IMAGE, theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL);
             }
             for (i, note) in shown.notes.iter().enumerate() {
                 let y = end[1] - 8.0 - (shown.notes.len() - i) as f32 * ui.text_line_height();
@@ -907,13 +907,15 @@ fn image(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
         ui.set_item_tooltip(format!("Mip {i}: {} x {}", pic.width, pic.height));
         let dl = ui.get_window_draw_list();
         if let Some(id) = st.pictures.picture(gpu, &format!("pixels-mip-{i}"), pic) {
-            dl.add_image(
+            dl.add_image_rounded(
                 id,
                 at,
                 [at[0] + tw, at[1] + THUMB],
                 [0.0, 0.0],
                 [1.0, 1.0],
                 theme::IMAGE,
+                theme::container_r(0.0),
+                dear_imgui_rs::DrawFlags::ROUND_ALL,
             );
         }
         let ring = if app.pixels.mip == i {
@@ -922,6 +924,7 @@ fn image(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
             theme::HAIRLINE
         };
         dl.add_rect(at, [at[0] + tw, at[1] + THUMB], ring)
+            .rounding(theme::container_r(0.0))
             .thickness(if app.pixels.mip == i { 2.0 } else { 1.0 })
             .build();
     }

@@ -232,7 +232,7 @@ pub fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
     let ty = y + ((h - ui.text_line_height()) * 0.5).round();
     let dot = [x + CHIP_PAD + 4.0, y + h * 0.5];
     let dl = theme::paint();
-    theme::paint_face(&dl, [x, y], [x + width, y + h], theme::Face::Well, theme::Press { selected: false, hovered: false, held: false });
+    theme::paint_pill_face(&dl, [x, y], [x + width, y + h], theme::Face::Well, theme::Press { selected: false, hovered: false, held: false });
     let text = match *w {
         WriteChip::ReadOnly(_) => {
             dl.add_text([x + CHIP_PAD, ty], ink(ui, theme::INFO), icon::EYE);

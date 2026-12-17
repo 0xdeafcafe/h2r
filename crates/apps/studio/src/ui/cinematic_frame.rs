@@ -147,7 +147,7 @@ pub fn frame(ui: &Ui, app: &App, rect: [f32; 4], shot: bool, hot: bool) {
         let [shot_name, time, scene, lens] = burn_in(app);
         let chip = |at: [f32; 2], text: &str, colour: [f32; 4]| {
             let w = ui.calc_text_size(text)[0];
-            dl.add_rect(at, [at[0] + w + 10.0, at[1] + line + 4.0], theme::BURN_IN_CHIP).rounding(2.0).filled(true).build();
+            dl.add_rect(at, [at[0] + w + 10.0, at[1] + line + 4.0], theme::BURN_IN_CHIP).rounding(theme::pill_r(2.0, line + 4.0)).filled(true).build();
             dl.add_text([at[0] + 5.0, at[1] + 2.0], colour, text);
         };
         chip([action[0][0], action[0][1]], &shot_name, theme::TEXT);
@@ -165,8 +165,8 @@ pub fn frame(ui: &Ui, app: &App, rect: [f32; 4], shot: bool, hot: bool) {
     // The step-out switch.
     let label = step_label(app);
     let [a, z] = step_rect(ui, rect, label);
-    dl.add_rect(a, z, if hot { theme::faded(theme::RAISED, 1.0) } else { theme::OVER_PICTURE_SWITCH }).rounding(theme::CONTROL_R).filled(true).build();
-    dl.add_rect(a, z, theme::faded(theme::TEXT, if hot { 0.6 } else { 0.25 })).rounding(theme::CONTROL_R).build();
+    dl.add_rect(a, z, if hot { theme::faded(theme::RAISED, 1.0) } else { theme::OVER_PICTURE_SWITCH }).rounding(theme::control_r(theme::CONTROL_R)).filled(true).build();
+    dl.add_rect(a, z, theme::faded(theme::TEXT, if hot { 0.6 } else { 0.25 })).rounding(theme::control_r(theme::CONTROL_R)).build();
     drop(_clip);
     drop(dl);
     let glyph = crate::theme::tool_glyph::ToolGlyph::StepOut;

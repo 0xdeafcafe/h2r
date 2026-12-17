@@ -401,7 +401,7 @@ fn draw_waveform(ui: &Ui, origin: [f32; 2], width: f32, peaks: &[[i16; 2]]) {
         [origin[0] + width, origin[1] + WAVE_HEIGHT],
         theme::BG,
     )
-    .rounding(6.0)
+    .rounding(theme::container_r(6.0))
     .filled(true)
     .build();
     let mid = origin[1] + WAVE_HEIGHT * 0.5;

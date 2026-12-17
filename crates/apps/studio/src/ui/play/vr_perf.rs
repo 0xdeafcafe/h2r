@@ -239,9 +239,9 @@ fn stage_row(ui: &Ui, name: &str, colour: Option<[f32; 4]>, m: VrStageMs, scale:
         None => 24.0,
     };
     paint.add_text([rx + indent, ry], if colour.is_some() { theme::DIM } else { theme::FAINT }, name);
-    paint.add_rect([rx + name_w, mid - 3.0], [rx + name_w + bar, mid + 3.0], theme::faded(theme::RULE, 0.5)).rounding(3.0).filled(true).build();
+    paint.add_rect([rx + name_w, mid - 3.0], [rx + name_w + bar, mid + 3.0], theme::faded(theme::RULE, 0.5)).rounding(theme::pill_r(3.0, 6.0)).filled(true).build();
     if let Some(p50) = m.p50 {
-        paint.add_rect([rx + name_w, mid - 3.0], [rx + name_w + (p50 / scale * bar).max(2.0), mid + 3.0], colour.unwrap_or(theme::FAINT)).rounding(3.0).filled(true).build();
+        paint.add_rect([rx + name_w, mid - 3.0], [rx + name_w + (p50 / scale * bar).max(2.0), mid + 3.0], colour.unwrap_or(theme::FAINT)).rounding(theme::pill_r(3.0, 6.0)).filled(true).build();
     }
     if let Some(p95) = m.p95 {
         let tx = rx + name_w + p95 / scale * bar;

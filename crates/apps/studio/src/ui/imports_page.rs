@@ -491,7 +491,7 @@ fn running_band(ui: &Ui, title: &str, share: Option<f32>, detail: &str) {
     let [x, y] = ui.cursor_screen_pos();
     ui.dummy([w, h]);
     let dl = theme::paint();
-    dl.add_rect([x, y], [x + w, y + h], theme::ACCENT_SOFT).filled(true).rounding(theme::CARD_R).build();
+    dl.add_rect([x, y], [x + w, y + h], theme::ACCENT_SOFT).filled(true).rounding(theme::container_r(theme::CARD_R)).build();
     dl.add_rect([x, y], [x + 3.0, y + h], theme::ACCENT).filled(true).build();
     let inner = x + 3.0 + pad;
     let room = w - 3.0 - 2.0 * pad;
@@ -608,10 +608,10 @@ fn source_block(ui: &Ui, s: &SourceRow, busy: Option<&(String, Option<f32>)>, pr
     if running.is_none() {
         let track = [x, bar_y];
         let end = [x + left, bar_y + 4.0];
-        theme::paint().add_rect(track, end, theme::RULE).filled(true).rounding(2.0).build();
+        theme::paint().add_rect(track, end, theme::RULE).filled(true).rounding(theme::pill_r(2.0, 4.0)).build();
         match share {
             Some(f) if f > 0.0 => {
-                theme::paint().add_rect(track, [x + left * f.clamp(0.0, 1.0), bar_y + 4.0], tone).filled(true).rounding(2.0).build();
+                theme::paint().add_rect(track, [x + left * f.clamp(0.0, 1.0), bar_y + 4.0], tone).filled(true).rounding(theme::pill_r(2.0, 4.0)).build();
             }
             _ => {}
         }
@@ -995,7 +995,7 @@ fn header(ui: &Ui, app: &mut App, game: Game, row: &MapRow, source: Option<&Sour
         let drawn = match (picture, preview) {
             (Some(pic), Some(preview)) => preview.pictures.picture(preview.gpu, &format!("imports-map-{}-{}", game.dir(), row.stem), &pic).map(|texture| {
                 let (uv0, uv1) = theme::welcome::cover([pic.width, pic.height], [PREVIEW_W, ph]);
-                ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, theme::IMAGE);
+                ui.get_window_draw_list().add_image_rounded(texture, a, b, uv0, uv1, theme::IMAGE, theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL);
             }),
             _ => None,
         };
@@ -1005,9 +1005,9 @@ fn header(ui: &Ui, app: &mut App, game: Game, row: &MapRow, source: Option<&Sour
                 Group::Multiplayer => level_sources::Mode::Multiplayer,
                 Group::Other => level_sources::Mode::Shared,
             };
-            theme::welcome::poster(ui, &theme::paint(), a, b, theme::welcome::poster_of(game.dir(), mode), "", 6.0);
+            theme::welcome::poster(ui, &theme::paint(), a, b, theme::welcome::poster_of(game.dir(), mode), "", theme::container_r(6.0));
         }
-        theme::paint().add_rect(a, b, theme::RULE).rounding(6.0).build();
+        theme::paint().add_rect(a, b, theme::RULE).rounding(theme::container_r(6.0)).build();
         ui.set_cursor_screen_pos([text_x, y]);
     }
     let right = ui.content_region_avail()[0].max(60.0);

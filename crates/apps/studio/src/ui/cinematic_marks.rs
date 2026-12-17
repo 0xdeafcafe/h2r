@@ -98,7 +98,7 @@ pub(super) fn overview(
         dl.add_line([p, top], [p, bot], theme::ACCENT).thickness(1.5).build();
         let edge = if hot_bar { 0.8 } else { 0.45 };
         dl.add_rect([x0 + wa, top + 1.0], [x0 + wz, bot - 1.0], theme::faded(theme::TEXT, 0.08)).filled(true).build();
-        dl.add_rect([x0 + wa, top + 1.0], [x0 + wz, bot - 1.0], theme::faded(theme::TEXT, edge)).rounding(2.0).build();
+        dl.add_rect([x0 + wa, top + 1.0], [x0 + wz, bot - 1.0], theme::faded(theme::TEXT, edge)).rounding(theme::control_r(2.0)).build();
         if hot_bar {
             for x in [x0 + wa + 2.0, x0 + wz - 2.0] {
                 dl.add_line([x, top + 3.0], [x, bot - 3.0], theme::TEXT).thickness(2.0).build();
@@ -295,7 +295,7 @@ pub(super) fn ghost(ui: &Ui, dl: &DrawListMut<'_>, tool: &CinematicsTool, view: 
         let w = ui.calc_text_size(&text)[0] + 8.0;
         let line = ui.text_line_height();
         let a = (x - w * 0.5).clamp(x0, (x0 + width - w).max(x0));
-        dl.add_rect([a, top], [a + w, top + line + 2.0], theme::faded(theme::RAISED, 0.95)).rounding(2.0).filled(true).build();
+        dl.add_rect([a, top], [a + w, top + line + 2.0], theme::faded(theme::RAISED, 0.95)).rounding(theme::tooltip_r(2.0)).filled(true).build();
         dl.add_text([a + 4.0, top + 1.0], theme::TEXT, &text);
     }
 }

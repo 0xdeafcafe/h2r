@@ -189,10 +189,10 @@ fn share_bar(ui: &Ui, width: f32, fraction: f32, shown: &str, widest: &str, tip:
     let track = (width - well - 6.0).max(8.0);
     let (top, bottom) = (y + ((h - SHARE_BAR_H) * 0.5).round(), y + ((h + SHARE_BAR_H) * 0.5).round());
     let dl = theme::paint();
-    dl.add_rect([x, top], [x + track, bottom], theme::BG).rounding(2.0).filled(true).build();
+    dl.add_rect([x, top], [x + track, bottom], theme::BG).rounding(theme::pill_r(2.0, SHARE_BAR_H)).filled(true).build();
     if fraction > 0.0 {
         let end = x + (track * fraction).max(2.0);
-        dl.add_rect([x, top], [end.min(x + track), bottom], theme::faded(theme::ACCENT, 0.6)).rounding(2.0).filled(true).build();
+        dl.add_rect([x, top], [end.min(x + track), bottom], theme::faded(theme::ACCENT, 0.6)).rounding(theme::pill_r(2.0, SHARE_BAR_H)).filled(true).build();
     }
     let text_w = ui.calc_text_size(shown)[0];
     dl.add_text([x + width - text_w, y + ((h - ui.text_line_height()) * 0.5).round()], theme::DIM, shown);
@@ -364,7 +364,7 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
                 })
                 .collect();
             let picked = controls::thumbnail_grid(ui, &tiles, None, [96.0, 44.0], |dl, _, a, b| {
-                dl.add_rect(a, b, theme::RAISED).rounding(theme::CONTROL_R).filled(true).build();
+                dl.add_rect(a, b, theme::RAISED).rounding(theme::container_r(theme::CONTROL_R)).filled(true).build();
                 controls::paint_mark(ui, dl, Mark::Font(icon::USERS), [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5], theme::DIM);
             });
             if let Some(t) = picked.and_then(|i| kinds.get(i)) {

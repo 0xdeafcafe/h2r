@@ -193,7 +193,7 @@ pub fn show(ui: &Ui, app: &mut App, st: &mut GalleryUi, gpu: &mut Gpu<'_>, at: B
             let dl = ui.get_window_draw_list();
             dl.add_rect(min, max, theme::RAISED)
                 .filled(true)
-                .rounding(4.0)
+                .rounding(theme::container_r(4.0))
                 .build();
             let thumb = app.ui_screens.gallery.thumb(&tile.pick);
             let mut message = None;
@@ -206,13 +206,15 @@ pub fn show(ui: &Ui, app: &mut App, st: &mut GalleryUi, gpu: &mut Gpu<'_>, at: B
                     Some((id, w, h)) => {
                         let size = [w as f32 * zoom, h as f32 * zoom];
                         let pos = [min[0] + (tw - size[0]) * 0.5, min[1] + (th - size[1]) * 0.5];
-                        dl.add_image(
+                        dl.add_image_rounded(
                             id,
                             pos,
                             [pos[0] + size[0], pos[1] + size[1]],
                             [0.0, 0.0],
                             [1.0, 1.0],
                             theme::IMAGE,
+                            theme::container_r(0.0),
+                            dear_imgui_rs::DrawFlags::ROUND_TOP,
                         );
                     }
                     None => message = Some(t.error.clone().unwrap_or_else(|| "no texture".into())),
@@ -230,7 +232,7 @@ pub fn show(ui: &Ui, app: &mut App, st: &mut GalleryUi, gpu: &mut Gpu<'_>, at: B
             } else {
                 (theme::RULE, 1.0)
             };
-            dl.add_rect(min, max, edge).rounding(4.0).thickness(width).build();
+            dl.add_rect(min, max, edge).rounding(theme::container_r(4.0)).thickness(width).build();
 
             // The name, and a badge: how many checks found something.
             let badge = thumb.filter(|t| t.checked).map(|t| {

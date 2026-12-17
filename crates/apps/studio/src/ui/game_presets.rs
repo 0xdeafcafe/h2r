@@ -260,7 +260,7 @@ fn excerpt(ui: &Ui, fonts: &Fonts, text: &str, line: u32, col: u32) {
     let h = rows * ui.text_line_height_with_spacing() + pad + bar;
     // A well behind the lines, as the Rules lens's text sits in.
     let [x, y] = ui.cursor_screen_pos();
-    theme::paint().add_rect([x, y], [x + w, y + h], theme::INPUT).rounding(theme::CONTROL_R).filled(true).build();
+    theme::paint().add_rect([x, y], [x + w, y + h], theme::INPUT).rounding(theme::control_r(theme::CONTROL_R)).filled(true).build();
     theme::code_pane(ui, "##presets-error-lines", h, || {
         ui.set_cursor_pos([ui.cursor_pos()[0], ui.cursor_pos()[1] + pad * 0.5]);
         let left = ui.cursor_pos()[0] + pad;
