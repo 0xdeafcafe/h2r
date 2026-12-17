@@ -436,6 +436,7 @@ fn shown(path: &Path) -> String {
 /// picked row beside it, each pane with a scroll of its own. `dialogs`
 /// lets the page open the system's file pickers.
 pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut GamesUi, dialogs: bool, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
+    let _tips = ui.push_style_var(dear_imgui_rs::StyleVar::WindowRounding(theme::tooltip_r(0.0)));
     app.poll_content();
     if let Some(source) = app.take_games_source() {
         // A repair must show the source even if the last visit was a search.

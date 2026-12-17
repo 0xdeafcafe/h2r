@@ -70,6 +70,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         size: [viewport.work_size()[0], height + 2.0 * theme::STRIP_INSET_Y],
     };
     let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
+    let _frame = ui.push_style_var(StyleVar::WindowRounding(theme::pane_r()));
     let _pad = ui.push_style_var(StyleVar::WindowPadding([super::bar::EDGE, theme::STRIP_INSET_Y]));
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
     let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
@@ -79,6 +80,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
     )
     .build(|| {
+        let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::tooltip_r(0.0)));
         let mut room = ui.content_region_avail()[0];
         // The chain's links keep the strip's right end, when it is wide
         // enough for both; the tabs overflow into the +n menu before they

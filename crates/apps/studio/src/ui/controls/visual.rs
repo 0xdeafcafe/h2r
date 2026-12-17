@@ -1094,6 +1094,7 @@ pub fn last_op(ui: &Ui, id: &str, corner: [f32; 2], mark: Mark, title: &str, not
     ui.set_cursor_screen_pos([corner[0], corner[1] - height]);
     {
         let _bg = ui.push_style_color(StyleColor::ChildBg, theme::POPUP);
+        let _radius = ui.push_style_var(dear_imgui_rs::StyleVar::ChildRounding(theme::container_r(theme::CHILD_R)));
         let _edge = ui.push_style_color(StyleColor::Border, theme::RULE_STRONG);
         let flags = ChildFlags::BORDERS
             | ChildFlags::AUTO_RESIZE_X

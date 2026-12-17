@@ -224,6 +224,7 @@ impl Studio {
         let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         pinned(ui.window("##drawer-row"), row, flags).build(|| {
+            let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::tooltip_r(0.0)));
             let _popups = theme::popup_padding(ui);
             // The Console in front shows the newest error: it is seen.
             if app.frame.drawer == Some(Drawer::Console) {

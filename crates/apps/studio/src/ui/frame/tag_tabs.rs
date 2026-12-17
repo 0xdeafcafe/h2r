@@ -87,7 +87,7 @@ impl Studio {
         let (sx, sy) = (wx + x0, wy + y0);
         {
             let dl = theme::paint();
-            dl.add_rect([wx, sy], [wx + full, sy + TABS_H], theme::HEADER).filled(true).build();
+            dl.add_rect([wx, sy], [wx + full, sy + TABS_H], theme::HEADER).rounding(theme::pane_r()).filled(true).build();
         }
         let tab = frame::tab_of(&l.address, &l.lens);
         let kind = frame::kind_tab_of(&l.address);
