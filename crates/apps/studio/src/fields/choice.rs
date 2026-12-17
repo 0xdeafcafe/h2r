@@ -84,10 +84,29 @@ impl Cx<'_, '_> {
                 if list.is_empty() {
                     ui.text_disabled("No matching choices");
                 }
+                if ui.is_window_appearing() {
+                    self.st.choice_index = list.iter().position(|c| c.value == current).unwrap_or_default();
+                }
+                let last = list.len().saturating_sub(1);
+                self.st.choice_index = self.st.choice_index.min(last);
+                let up = ui.is_key_pressed(Key::UpArrow);
+                let down = ui.is_key_pressed(Key::DownArrow);
+                if up {
+                    self.st.choice_index = self.st.choice_index.saturating_sub(1);
+                } else if down {
+                    self.st.choice_index = (self.st.choice_index + 1).min(last);
+                }
                 let mut picked = None;
-                for c in list {
-                    if controls::option_row(ui, format!("{}##pick-{}", c.name, c.value), c.value == current) {
+                for (i, c) in list.into_iter().enumerate() {
+                    let selected = i == self.st.choice_index;
+                    if controls::option_row(ui, format!("{}##pick-{}", c.name, c.value), selected)
+                        || (selected && !ui.is_window_appearing() && ui.is_key_pressed(Key::Enter))
+                    {
                         picked = Some(c.value);
+                        ui.close_current_popup();
+                    }
+                    if selected && (up || down) {
+                        ui.set_scroll_here_y(0.5);
                     }
                 }
                 picked
@@ -109,7 +128,11 @@ impl Cx<'_, '_> {
         if pending.is_some() {
             self.st.choice_focus = None;
         }
-        let keys = r.read_only.is_none() && ui.is_window_focused() && !ui.io().want_text_input();
+        let keys = r.read_only.is_none() && !ui.io().want_text_input() && if self.form {
+            self.st.cursor.field(r.address) && !self.st.block_keys
+        } else {
+            ui.is_window_focused()
+        };
         let mut picked = None;
         let widths = segment_widths(choices, room, |name| ui.calc_text_size(name)[0]);
         for (i, (c, width)) in choices.iter().zip(widths).enumerate() {
@@ -122,11 +145,11 @@ impl Cx<'_, '_> {
             if theme::field_segment(ui, c.value, &c.name, width, current == c.value, unset) {
                 picked = Some(c.value);
             }
-            if keys && ui.is_item_focused() {
+            if keys && if self.form { c.value == current || (i == 0 && !choices.iter().any(|c| c.value == current)) } else { ui.is_item_focused() } {
                 theme::key_ring(ui);
-                let next = if ui.is_key_pressed(Key::LeftArrow) {
+                let next = if self.row_key(r, "left") || (!self.form && ui.is_key_pressed(Key::LeftArrow)) {
                     i.saturating_sub(1)
-                } else if ui.is_key_pressed(Key::RightArrow) {
+                } else if self.row_key(r, "right") || (!self.form && ui.is_key_pressed(Key::RightArrow)) {
                     (i + 1).min(choices.len() - 1)
                 } else {
                     continue;

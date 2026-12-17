@@ -1,5 +1,5 @@
 //! A reference is one well. Its name opens the picker and its inset
-//! arrow follows the target. Clear, Copy name and Import live in the
+//! arrow follows the target. Choose, Clear and Import live in the
 //! row menu (docs/apps/studio/tag-fields.md, "Choices, switches and references").
 //! A reserved zero is shown only. A missing target has no arrow and
 //! its menu copies the stored kind and id instead of the name.
@@ -392,33 +392,14 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let Some(bytes) = self.doc.read(self.tag, r.address, r.field.kind.width()) else { return };
         let Some(id) = datum(&r.field.kind, &bytes) else { return };
-        if id == 0 || id == u32::MAX {
-            return;
-        }
         let doc = self.doc;
         let target = doc.tag(TagId(id));
-        let full = target.map(|t| format!("{}:{}", tags::defs::fourcc_text(t.group), t.name));
         let mut b = buttons(self.doc, r.read_only, id);
         if b.import.is_none() && !self.st.dialogs {
             b.import = Some(NO_DIALOG);
         }
         if menu_row(ui, "Choose tag...##ref-choose", b.pick, "Pick another tag by name, path or kind") {
             self.open_picker(r, picker::What::Reference);
-        }
-        if menu_row(ui, "Open in new tab##ref-beside", b.open, "Open the referenced tag in a tab beside this one")
-            && let Some(target) = target
-        {
-            self.actions.push(Action::OpenTagBeside(target.id));
-        }
-        if let Some(full) = &full
-            && menu_row(ui, "Copy name##ref-copy-name", None, "Copy the tag's group and path")
-        {
-            crate::ui::interact::set_system_text(ui, full);
-        }
-        if target.is_none() && menu_row(ui, "Copy missing id##ref-copy", None, "Copy the missing tag's kind and id") {
-            let word = matches!(r.field.kind, Kind::TagRef { .. })
-                .then(|| FourCC::from_u32(super::le(&bytes, 0, 4) as u32));
-            crate::ui::interact::set_system_text(ui, &missing_id(id, word));
         }
         let clear = clear_action(doc, self.tag, &r.path);
         let why = b.clear.or_else(|| clear.as_ref().err().map(String::as_str));
@@ -428,7 +409,6 @@ impl Cx<'_, '_> {
             self.actions.push(Action::Tag(action));
             self.actions.push(Action::Tag(TagAction::Seal));
         }
-        ui.separator();
         if menu_row(
             ui,
             "Import...##ref-import",

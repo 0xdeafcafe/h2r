@@ -67,7 +67,7 @@ hides the extension ([tag-definitions.md](../../formats/tags/tag-definitions.md)
 
 Each section starts with a 26 pt title row and a hairline. Its
 [Sheet rows](design-standards.md#the-sheet-row) have a change bar,
-a label with `?`, a typed control and space for a note. The label column
+a label, a typed control and space for a note. The label column
 is 220 pt across all sections, 180 below 720 pt of form width. Each control stays beside its label if it fits before the action slots.
 
 At 380 pt the section leaves 108 pt for the control. A 96 pt number
@@ -82,19 +82,17 @@ values use `DIM`.
 Every row ends in a faint `⋯` that brightens on hover or selection.
 Changed editable rows have a reset in the slot before it.
 
-The description, type, storage and range, path, offset and length,
-the Disc and Saved values (`row::values`) and the evidence are in the `?`
-popover and the Field details pane, not on the row; a field the preview
-reads (`row::fed_by`: an object's model, a model's render model) carries
-an eye there. Saved is the loaded file's value (`row::saved_bytes`, the
-seam the change records fill), so Edited and **Reset to disc** wait on
-packages that change a field.
+The [row cursor](tag-editing.md#keys) puts the description, storage,
+range, default and Disc and Saved values under the toolbar
+(`Cx::help_body`, `row::baseline`). Field details holds the evidence.
+Saved includes the enabled packages. Disc reads the map as shipped.
 
-The row menu (`⋯`, or a right-click on the label) holds **Copy value**
-(the whole value, an angle in degrees), **Copy path**, **Copy n fields**
-and **Paste**, **Reset to saved** (`tag.reset`), **Reset to disc**, **View
-as** for a float run, **Show as...** for an unnamed value and **Show in
-Bytes**.
+Open the row menu with `⋯`, ⌥Enter or a right-click anywhere on the row.
+It offers **Copy value**, **Copy path**, **Copy field** (or the picked
+fields), **Paste**, **Reset to saved** (`tag.reset`) and **Reset to disc**.
+References add **Choose tag**, **Clear** and **Import**, float runs add
+**View as** and unnamed values offer **Show as**. **Show in Bytes**
+comes last.
 
 Type words, shown in tooltips, details and `tag.data`:
 
@@ -206,7 +204,7 @@ field without a range takes its storage type's.
 |---|---|
 | `tag.data` row | `range: {min, max, step, unit, words}` or null; `out_of_range` true when a component of the value lies outside |
 | `tag.set` | refuses a number outside: `<field>: <value> is out of range: <words> (force: true writes it anyway)`; `force: true` writes it |
-| The form | the range in the row's `?` (`0 to 1`, `-90 to 90 degrees`); a whole number's box takes only whole numbers inside it (`row::int_bounds`); a typed number outside is refused, the box outlined in the error tone and `1.5 is out of range: must be 0 to 1.` under the row; a stored value outside reads `Outside its range (0 to 1): kept as it is.` in amber |
+| The form | the range in the help line (`0 to 1`, `-90 to 90 degrees`); a whole number's box takes only whole numbers inside it (`row::int_bounds`); a typed number outside is refused, the box outlined in the error tone and `1.5 is out of range: must be 0 to 1.` under the row; a stored value outside reads `Outside its range (0 to 1): kept as it is.` in amber |
 | `step` | a slider hint; no value is refused for it |
 
 A value out of range is flagged, never clamped: a retail value outside
@@ -254,22 +252,22 @@ disables **+ Add** with the reason on hover.
 
 ```text
 v Parts                 2 of 4                    + Add   ⋯
-  0  kit      1                         Duplicate   Delete
+  0  kit      1                         Duplicate   Delete   ⋯
   Parts 0  kit · edits need Export map
   Item                  [kit · Item collection]           ⋯
 ```
 
 | Elements | Tag data opens the list as |
 |---|---|
-| 0 | A single line. **Paste at end** is in the head menu |
+| 0 | A single line. **Paste elements** is in the head menu |
 | 1 | The element's fields without tabs |
 | 2 to 8 | Underlined tabs that wrap as needed, with **Duplicate** and **Delete** for the shown element |
 | 9 and up | A filter and a scrolling table, initially eight rows tall. The shown element's fields follow when the table cannot edit them all |
 
-The head menu opens with **Open alone** and **Show bytes** for the shown
-element. List commands, element edits and field actions follow.
-Right-clicking the head opens the same menu.
-Right-click a tab or use a table row's `⋯` for that element alone.
+The head menu offers **Paste elements**, **Delete all**, **Copy all**,
+**Open alone** and **Show bytes**. Right-clicking the head opens the
+same menu. Right-click a tab or table row, or use the element's `⋯`,
+for insert, copy, cut, paste, move and compare.
 [The form](editor-tags.md#the-form) lists the commands.
 
 Element titles use the definition's `title=`, then a fixed text field,
@@ -306,7 +304,6 @@ with `tag.choices`. Each edit is one undo step.
 
   A group code such as `weap` reads as its kind name, `Weapon`. An
   unnamed value reads `Unknown (7)` in amber and stays intact until edited.
-  **Enter a number...** in the row menu accepts a value that fits the word.
   A field with no named options opens numeric entry directly.
 
 - **Switches (flags).** Up to twelve named bits appear as checkboxes
@@ -325,14 +322,12 @@ with `tag.choices`. Each edit is one undo step.
 - **Tag reference.** One well holds the kind glyph, name, type and
   `↗` to follow the tag. Click the name to choose a tag or drop one of
   an allowed type onto the well. Hover for the full path. The row menu
-  offers **Choose tag...**, **Open in new tab**, **Copy name**,
-  **Import...** and **Clear**.
+  offers **Choose tag...**, **Clear** and **Import...**.
 
   **Clear** stores `0xffffffff` and keeps the kind word. An empty well
   shows `None` with a **Choose…** hint. A reserved zero reads
   `Unused (0)` and cannot be changed. A missing target keeps its id,
-  with a red border, a reason below the well and **Copy missing id**
-  in the menu.
+  with a red border and a reason below the well.
 
   The picker lists matching tags as you type. Up and Down move the
   highlight and Enter picks a result. An empty result leaves the value
@@ -380,7 +375,7 @@ ten) or drag sideways past 3 pt to scrub.
 A whole number refuses a fraction: `2.75` stays in the box,
 outlined in the error tone, with `2.75 is not a whole number` under the
 row, and is never stored as `2` (`sheet::integer`); `tag.set` refuses it
-too. Its range is the storage type's (`row::int_range`, shown in `?`).
+too. Its range is the storage type's (`row::int_range`, shown in the help line).
 
 An angle is stored in radians and shown in degrees with the `°` unit;
 `tag.data` answers `value` in degrees and `raw` in radians, and
@@ -445,9 +440,10 @@ After a hairline come two chips, lit while on: **Changed** (`Changed 3`,
 the unsaved count, while the tag has changes) and **Unnamed** (show the
 unnamed fields). After another hairline, **Compare** (Off, Saved, Disc;
 [Compare](#compare)); at the right end, two chevrons open or fold every
-list when the element has lists. Where they do not all fit, **Unnamed**,
-**Compare** and the lists' buttons go into `⋯` at the right
-(`tag-toolbar-more`) and the search keeps at least 160.
+list when the element has lists.
+
+On narrow pages **Unnamed** and the list buttons move to `⋯`.
+**Compare** stays on the toolbar and wraps to a second line when needed.
 
 | Toolbar at 1440 | |
 |---|---|
@@ -578,14 +574,17 @@ reads `tag · breadcrumb · reason`, without addresses.
 The toolbar's **Compare** sets a layer the form reads each row against
 (`fields::Compare`, kept with the tab's view): **Off**, **Saved** (the
 packages' value, `TagDoc::read_origin`) or **Disc** (the map as shipped,
-`TagDoc::read_disc`). The other value appears in faint text
-in the room after the well. Reset writes the comparison value in
-one undo step (`Cx::compared`, `Cx::reset_button`).
+`TagDoc::read_disc`). Each row shows `was` and the other value beside
+the well or underneath when space is short (`Cx::compared`).
+
+The reset arrow restores Saved for an unsaved edit and Disc for a
+package edit. With **Disc** selected it restores Disc in either case.
+Both targets use one undo step (`Cx::reset_button`, `tag_api::reset_to`).
 
 ```text
  Weight          [ 0.85 kg]    was 1.2    ↺  ⋯
- Zoom levels     [       2]    disc 1     ↺  ⋯
+ Zoom levels     [       2]    was 1      ↺  ⋯
 ```
 
-Read-only rows omit reset. The comparison text drops when space runs out.
+Read-only rows omit reset.
 **Changed** still means changed from Saved.
