@@ -1502,7 +1502,6 @@ pub(crate) fn editing_input(ui: &Ui, id: &str) -> bool {
 
 /// Scope the well to the input, leaving its popup and nearby commands alone.
 pub(crate) fn field_input<T>(ui: &Ui, id: &str, draw: impl FnOnce() -> T) -> T {
-    use dear_imgui_rs::StyleVar;
     if current_density() != Density::Form {
         return draw();
     }
@@ -1511,14 +1510,21 @@ pub(crate) fn field_input<T>(ui: &Ui, id: &str, draw: impl FnOnce() -> T) -> T {
     let editing = editing_input(ui, id);
     let hot = editing || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], end));
     let (fill, line) = form_well(hot);
-    let _round = ui.push_style_var(StyleVar::FrameRounding(FORM_R));
-    let _border = ui.push_style_var(StyleVar::FrameBorderSize(1.0));
-    let _edge = ui.push_style_color(StyleColor::Border, line);
-    let _shadow = ui.push_style_color(StyleColor::BorderShadow, FLAT_BUTTON);
-    let _rest = ui.push_style_color(StyleColor::FrameBg, fill);
-    let _hover = ui.push_style_color(StyleColor::FrameBgHovered, fill);
-    let _active = ui.push_style_color(StyleColor::FrameBgActive, fill);
-    draw()
+    // The raw stacks, not tokens: a combo begun in `draw` returns with its
+    // list still open, and a token may not be dropped in another window's
+    // scope. The box is drawn by the time `draw` is back, so these come off
+    // at once, inside the list if it is open.
+    push_frame(dear_imgui_rs::sys::ImGuiStyleVar_FrameRounding, FORM_R);
+    push_frame(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, 1.0);
+    push_colour(StyleColor::Border, line);
+    push_colour(StyleColor::BorderShadow, FLAT_BUTTON);
+    push_colour(StyleColor::FrameBg, fill);
+    push_colour(StyleColor::FrameBgHovered, fill);
+    push_colour(StyleColor::FrameBgActive, fill);
+    let out = draw();
+    pop_vars(2);
+    pop_colours(5);
+    out
 }
 
 // ---- Off: a control that cannot be used now, and why ----
@@ -2240,6 +2246,25 @@ fn pop_colours(n: i32) {
 fn push_padding(var: dear_imgui_rs::sys::ImGuiStyleVar, v: [f32; 2]) {
     // SAFETY: on the UI thread's context; popped by the caller in the same frame.
     unsafe { dear_imgui_rs::sys::igPushStyleVar_Vec2(var, dear_imgui_rs::sys::ImVec2_c { x: v[0], y: v[1] }) };
+}
+
+/// Push a one-number style variable by raw call, popped by [`pop_vars`]
+/// (the float twin of [`push_padding`]).
+fn push_frame(var: dear_imgui_rs::sys::ImGuiStyleVar, v: f32) {
+    // SAFETY: on the UI thread's context; popped by the caller in the same frame.
+    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(var, v) };
+}
+
+/// A table's cell padding by raw call: for a table that begins right after
+/// and is its own window scope (a scrolling one), where a token may not be
+/// dropped. Popped by [`pop_cell_padding`] once it has begun.
+pub(crate) fn push_cell_padding(v: [f32; 2]) {
+    push_padding(dear_imgui_rs::sys::ImGuiStyleVar_CellPadding, v);
+}
+
+/// Pops [`push_cell_padding`].
+pub(crate) fn pop_cell_padding() {
+    pop_vars(1);
 }
 
 fn pop_vars(n: i32) {
@@ -3268,7 +3293,9 @@ fn combo_face<'ui>(ui: &'ui Ui, id: &str, preview: &str, w: f32, tone: Option<[f
     // Keyed before the list opens: inside it the ID scope is the list's.
     let key = ui.get_id(&hidden(id)).raw();
     let token = if let Some(colour) = tone {
-        let _ink = ui.push_style_color(StyleColor::Text, colour);
+        // On the raw stack with the rest: the list opens in here, and its
+        // rows take the plain style.
+        push_colour(StyleColor::Text, colour);
         field_input(ui, &hidden(id), || ui.begin_combo_with_flags(hidden(id), preview, options))
     } else {
         ui.begin_combo_with_flags(hidden(id), preview, options)
@@ -3276,7 +3303,7 @@ fn combo_face<'ui>(ui: &'ui Ui, id: &str, preview: &str, w: f32, tone: Option<[f
     // Popped inside the list when it is open: Dear ImGui only refuses a
     // pop past the whole stack, and the list's rows take the plain style.
     pop_vars(1);
-    pop_colours(3);
+    pop_colours(if tone.is_some() { 4 } else { 3 });
     let h = ui.frame_height();
     // The box's own item is the last one only while its list is shut.
     let hovered = token.is_none() && ui.is_item_hovered();

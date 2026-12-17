@@ -516,9 +516,12 @@ impl Cx<'_, '_> {
         let mut enter = keyboard && matches!(self.st.cursor.key, Some("edit" | "tab_edit"));
         let vertical = keyboard && self.st.cursor.editing && matches!(self.st.cursor.key, Some("up" | "down"));
         let mut from_cell = None;
-        let cell_pad = ui.push_style_var(dear_imgui_rs::StyleVar::CellPadding([gap, gap * 0.5]));
-        if let Some(_t) = ui.begin_table_with_sizing("##element-table", ncols, flags, [0.0, height], 0.0) {
-            drop(cell_pad);
+        // On the raw stack: a scrolling table is its own window scope the
+        // moment it begins, where a token may not be dropped.
+        theme::push_cell_padding([gap, gap * 0.5]);
+        let begun = ui.begin_table_with_sizing("##element-table", ncols, flags, [0.0, height], 0.0);
+        theme::pop_cell_padding();
+        if let Some(_t) = begun {
             ui.table_setup_scroll_freeze(0, 1);
             ui.table_setup_column("##grip", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(grip_w)));
             ui.table_setup_column("#", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(index_w)));

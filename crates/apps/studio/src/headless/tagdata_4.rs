@@ -21,6 +21,7 @@ fn down_five_edit_tab_and_escape_keeps_the_value_and_cursor() -> Result<()> {
   0x10 u32 fifth
   0x14 u32 sixth
   0x18 u32 seventh
+  0x1c unknown 0x24
 ").unwrap();
         Registry::build(&schema, &defs)
     });
