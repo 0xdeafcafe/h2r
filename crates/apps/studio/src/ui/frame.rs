@@ -724,6 +724,8 @@ impl Studio {
     fn page(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: LinkPage, r: Rect) {
         let _t = crate::perf::span("ui.page");
         let title = format!("{}###page-body-{}", page.title(), page.key());
+        // Games has two inset panes below its head. They own the page edges.
+        let _flush = (page == LinkPage::Games).then(|| ui.push_style_var(StyleVar::WindowPadding([0.0; 2])));
         let window = pinned(ui.window(&title), r, WindowFlags::empty());
         let (workspace, fonts, dialogs, pose, map_list) = (&mut self.workspace, &self.fonts, self.dialogs, &mut self.pose, &mut self.map_list);
         window.build(|| match page {
@@ -739,7 +741,10 @@ impl Studio {
             }
             LinkPage::Devices => super::workspace::devices_page(ui, app, workspace, fonts, dialogs),
             LinkPage::Imports => super::imports_page::draw(ui, app, Some(super::imports_page::Preview { gpu, pictures: map_list }), dialogs),
-            LinkPage::Games => super::games_page::draw(ui, app, &mut workspace.games, dialogs, gpu, map_list),
+            LinkPage::Games => {
+                let _usual = theme::popup_padding(ui);
+                super::games_page::draw(ui, app, &mut workspace.games, dialogs, gpu, map_list);
+            }
             LinkPage::Pose => super::pose::draw(ui, app, gpu, pose),
             LinkPage::Extract => super::extract_page::draw(ui, app, dialogs),
             // The others draw their link on the Bench (`LinkPage::body`).

@@ -95,6 +95,7 @@ pub struct Band<'ui> {
     ui: &'ui Ui,
     left: f32,
     right: f32,
+    body_padding: [f32; 2],
     top: f32,
     centre: f32,
     /// Where the next right-hand part goes, screen x.
@@ -108,9 +109,17 @@ pub struct Band<'ui> {
 /// places next. Static words only: a count or a state that changes goes in
 /// the body's [`stat_line`].
 pub fn page_head<'ui>(ui: &'ui Ui, glyph: Glyph, title: &str, subtitle: &str, right_w: f32) -> Band<'ui> {
-    let left = ui.cursor_screen_pos()[0];
+    page_head_with_body_padding(ui, glyph, title, subtitle, right_w, [0.0; 2])
+}
+
+/// In a flush host the panes below supply their own inset. Align the
+/// head with their content and count their top padding towards the gap.
+pub fn page_head_with_body_padding<'ui>(
+    ui: &'ui Ui, glyph: Glyph, title: &str, subtitle: &str, right_w: f32, body_padding: [f32; 2],
+) -> Band<'ui> {
+    let left = ui.cursor_screen_pos()[0] + body_padding[0];
     let top = grid::head_top(ui);
-    let avail = ui.content_region_avail()[0].max(1.0);
+    let avail = (ui.content_region_avail()[0] - 2.0 * body_padding[0]).max(1.0);
     let right = left + avail;
     let h = band_h();
     let centre = top + h * 0.5;
@@ -147,7 +156,7 @@ pub fn page_head<'ui>(ui: &'ui Ui, glyph: Glyph, title: &str, subtitle: &str, ri
         }
     }
     let x = (right - right_w).max(left).round();
-    Band { ui, left, right, top, centre, x, drawn }
+    Band { ui, left, right, body_padding, top, centre, x, drawn }
 }
 
 impl Band<'_> {
@@ -246,8 +255,8 @@ impl Band<'_> {
         let ui = self.ui;
         let y = (self.top + band_h()).round() + 0.5;
         theme::paint().add_line([self.left, y], [self.right, y], theme::LINE_STRONG).build();
-        let gap = BODY_GAP - ui.clone_style().item_spacing()[1];
-        ui.set_cursor_screen_pos([self.left, y + 0.5 + gap]);
+        let gap = BODY_GAP - self.body_padding[1] - ui.clone_style().item_spacing()[1];
+        ui.set_cursor_screen_pos([self.left - self.body_padding[0], y + 0.5 + gap]);
         ui.dummy([0.0, 0.0]);
         keep(ui, self.drawn);
     }

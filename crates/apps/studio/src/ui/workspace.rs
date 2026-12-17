@@ -115,15 +115,18 @@ pub(super) fn first_start(
     // setup page keeps a reading column.
     let home = matches!(st.page, Page::Home);
     let width = ui.content_region_avail()[0];
+    let [px, py] = theme::WINDOW_PADDING;
+    // The scrolling child supplies the last part of each margin.
     let column = if home {
         use theme::welcome::{HOME_MARGIN, HOME_MAX_W};
-        (width - 2.0 * HOME_MARGIN).clamp(width.min(320.0), HOME_MAX_W)
+        let inner = (width - 2.0 * HOME_MARGIN).clamp(320.0, HOME_MAX_W);
+        (inner + 2.0 * px).min(width)
     } else {
         width.min(680.0)
     };
     let [x, y] = ui.cursor_pos();
-    ui.set_cursor_pos([x + (width - column) / 2.0, y + if home { 6.0 } else { 20.0 }]);
-    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, 10.0]));
+    let top = if home { theme::GAP } else { theme::GROUP_GAP };
+    ui.set_cursor_pos([x + (width - column) / 2.0, y + top - py]);
     let mut exit = None;
     theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
         if home {

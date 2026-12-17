@@ -516,7 +516,9 @@ fn head(ui: &Ui, app: &mut App, st: &mut GamesUi, model: &Model, dialogs: bool, 
         .tip("Open a disc image or a map from anywhere")];
     use controls::page_head::{GAP, acts_width};
     let right = acts_width(ui, &folder_acts) + SEARCH_W + acts_width(ui, &open_acts) + 2.0 * GAP;
-    let mut band = controls::page_head(ui, (icon::DISC, theme::DIM), "Games", &folder, right);
+    let mut band = controls::page_head::page_head_with_body_padding(
+        ui, (icon::DISC, theme::DIM), "Games", &folder, right, theme::WINDOW_PADDING,
+    );
     let changed = band.acts(&folder_acts);
     st.focus_search |= super::interact::find_asked(super::interact::Panel::Page);
     if sidebar_has_keys(app) {
@@ -563,6 +565,11 @@ fn list_pane(ui: &Ui, st: &mut GamesUi, list: &[Entry], cur: &Pick, filter: &str
     let mut group = "";
     for e in list {
         if e.group != group {
+            if !group.is_empty() {
+                // Drawer rows are flush, including the last one in a group.
+                let _flush = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0; 2]));
+                ui.dummy([0.0, theme::GAP]);
+            }
             group = e.group;
             welcome::heading(ui, group, None);
         }
@@ -605,13 +612,15 @@ fn list_pane(ui: &Ui, st: &mut GamesUi, list: &[Entry], cur: &Pick, filter: &str
 /// Rows of the list's width at rest, while the first look is read.
 fn skeleton(ui: &Ui) {
     let dl = theme::paint();
+    let _flush = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0; 2]));
     for n in 0..6 {
         let w = ui.content_region_avail()[0];
         let [x, y] = ui.cursor_screen_pos();
         let h = theme::row_h();
         ui.dummy([w, h]);
         let share = [0.8, 0.6, 0.7, 0.5, 0.75, 0.55][n];
-        dl.add_rect([x + 8.0, y + 6.0], [x + 8.0 + (w - 16.0) * share, y + h - 6.0], theme::INPUT).rounding(theme::control_r(theme::CONTROL_R)).filled(true).build();
+        let inset = (h - ui.text_line_height()) * 0.5;
+        dl.add_rect([x + 8.0, y + inset], [x + 8.0 + (w - 16.0) * share, y + h - inset], theme::INPUT).rounding(theme::control_r(theme::CONTROL_R)).filled(true).build();
     }
 }
 
@@ -776,7 +785,7 @@ fn header(ui: &Ui, app: &mut App, st: &mut GamesUi, src: &Src, actions: &mut Vec
     let install_w = theme::action_width(ui, "Install", ButtonKind::Secondary);
     let chip_at = right - slot - gap - chip_w - if check { install_w + gap } else { 0.0 };
     ui.align_text_to_frame_padding();
-    let name = controls::fit_text(ui, src.s.kind.label(), (chip_at - left - 2.0 * gap).max(48.0));
+    let name = controls::fit_text(ui, src.s.kind.label(), (chip_at - left - theme::EDGE).max(48.0));
     {
         let _bold = theme::push_bold(ui);
         ui.text(&name);
@@ -863,7 +872,7 @@ fn facts(ui: &Ui, app: &mut App, src: &Src) {
         crate::app::frame::plural(src.s.maps.len(), "map", "maps"),
     );
     ui.align_text_to_frame_padding();
-    let fitted = controls::fit_text(ui, &line, (right - left - reveal - 12.0).max(48.0));
+    let fitted = controls::fit_text(ui, &line, (right - left - reveal - theme::EDGE).max(48.0));
     ui.text_disabled(&fitted);
     if fitted != line && ui.is_item_hovered() {
         controls::tooltip_data(ui, &[src.s.path.display().to_string()]);
@@ -872,7 +881,7 @@ fn facts(ui: &Ui, app: &mut App, src: &Src) {
     if controls::ghost(ui, "Reveal", "games-reveal") {
         app.reveal_path(&src.s.path.display().to_string());
     }
-    ui.spacing();
+    theme::gap_after_item(ui, theme::GAP);
 }
 
 /// The one notice a source has: the install running, how the last one
@@ -962,7 +971,7 @@ fn unread(ui: &Ui, app: &mut App, model: &Model) {
         let (left, right) = (ui.cursor_pos()[0], ui.cursor_pos()[0] + ui.content_region_avail()[0]);
         let name = u.path.file_name().unwrap_or_default().to_string_lossy();
         ui.align_text_to_frame_padding();
-        let line = controls::fit_text(ui, &format!("{} {name} \u{b7} {}", icon::FILE, u.reason), (right - left - reveal - 12.0).max(48.0));
+        let line = controls::fit_text(ui, &format!("{} {name} \u{b7} {}", icon::FILE, u.reason), (right - left - reveal - theme::EDGE).max(48.0));
         ui.text(&line);
         ui.same_line_with_pos(right - reveal);
         let tip = controls::tooltip(&format!("Reveal {name} in Finder"));
@@ -985,7 +994,7 @@ fn search_results(ui: &Ui, app: &mut App, st: &mut GamesUi, filter: &str, cards:
             actions.push(Action::OpenSource(path));
             st.query.clear();
         }
-        ui.spacing();
+        theme::gap_after_item(ui, theme::GAP);
     }
     if cards.is_empty() {
         if !exists
@@ -1049,7 +1058,10 @@ fn card_grid(ui: &Ui, app: &mut App, st: &mut GamesUi, groups: &[Group<'_>], gpu
     let ch = welcome::card_h(ui, cw);
     let mut flat = 0;
     let mut go = None;
-    for group in groups {
+    for (index, group) in groups.iter().enumerate() {
+        if index > 0 {
+            theme::gap_after_item(ui, theme::GAP);
+        }
         if !group.heading.is_empty() {
             welcome::heading(ui, &format!("{} \u{b7} {}", group.heading, group.items.len()), None);
         }
@@ -1097,7 +1109,6 @@ fn card_grid(ui: &Ui, app: &mut App, st: &mut GamesUi, groups: &[Group<'_>], gpu
         let rows = group.items.len().div_ceil(cols) as f32;
         ui.set_cursor_screen_pos([x, y]);
         ui.dummy([w, rows * (ch + step) - step]);
-        ui.spacing();
     }
     st.open_card = false;
     if let Some(item) = go {

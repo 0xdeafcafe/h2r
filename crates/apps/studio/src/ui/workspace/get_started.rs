@@ -152,11 +152,9 @@ fn portrait(pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<TextureId> {
     pictures.picture(gpu, "get-started:portrait", pic)
 }
 
-/// The room between Home's blocks on a page of [`welcome::tallness`]
-/// `tall`, over the item spacing on each side.
-fn gap(ui: &Ui, tall: f32) {
-    let spacing = ui.clone_style().item_spacing()[1];
-    ui.dummy([0.0, (welcome::home_gap(tall) - 2.0 * spacing).max(0.0)]);
+/// Separate the hero, recent levels and Start, including the native gap.
+fn gap(ui: &Ui) {
+    theme::gap_after_item(ui, welcome::HOME_GAP);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -208,10 +206,8 @@ pub(super) fn draw(
         return exit;
     }
     before_safe_start(ui, app);
-    if !compact {
-        gap(ui, tall);
-    }
-    if let Some(exit) = recent(ui, app, actions, tall, pictures, gpu, compact) {
+    gap(ui);
+    if let Some(exit) = recent(ui, app, actions, pictures, gpu, compact) {
         return Some(exit);
     }
     start_tiles(ui, app, st, !greeting)
@@ -626,7 +622,6 @@ fn recent(
     ui: &Ui,
     app: &mut App,
     actions: &mut Vec<Action>,
-    tall: f32,
     pictures: &mut MapListUi,
     gpu: &mut Gpu<'_>,
     compact: bool,
@@ -645,7 +640,7 @@ fn recent(
         if app.continue_check().is_none() && !app.session.is_open() {
             welcome::heading(ui, "Recent levels", None);
             ui.text_disabled("The levels you open show here.");
-            gap(ui, tall);
+            gap(ui);
         }
         return None;
     }
@@ -684,7 +679,7 @@ fn recent(
     let rows = cards.len().div_ceil(cols) as f32;
     ui.set_cursor_screen_pos([x, y]);
     ui.dummy([w, rows * (ch + step) - step]);
-    gap(ui, tall);
+    gap(ui);
     let with = open?;
     app.frame.chain.restore(None);
     actions.push(open_action(with));
