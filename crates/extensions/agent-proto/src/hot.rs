@@ -18,6 +18,15 @@ pub const SHOAL_Z: f32 = SEA_LEVEL - 0.125;
 pub const ISLAND_U: f32 = 128.;
 pub const ISLAND_V: f32 = 384.;
 pub const ISLAND_HALF: f32 = 32.;
+/// Horizontal run per unit of descent beneath the island terrain.
+pub const ISLAND_BED_RUN: f32 = 72.;
+
+/// Height of the supporting sand shelf under the offshore terrain grid.
+/// Measure v seaward on either bank.
+pub fn island_bed(v: f32) -> f32 {
+    SHOAL_Z - (v - (ISLAND_V - ISLAND_HALF)).max(0.) / ISLAND_BED_RUN
+}
+
 /// Keep the donor material name identical on the two beaches and the seabed.
 pub const BEACH_SAND: &str = r"shad:scenarios\shaders\multi\zanzibar\zanzibar_ground_beach";
 

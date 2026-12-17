@@ -286,9 +286,9 @@ nonterminal exit, `checks.return_drive` lists the 17 checked points
 from the seam back through both mouths of the passage.
 
 For Shore the sixth shape logit selects the seafront when negative and the island otherwise.
-The [coast generator](../../../crates/apps/studio/src/director/live/place/ground/coast.rs) places the road, pier and encounter on the mainland seafront in both cases. The island adds four offshore grids and a submerged floor. The two beach grids are 256 world units apart, with the wet sand at each end bringing the crossing to about 800 metres.
+The [coast generator](../../../crates/apps/studio/src/director/live/place/ground/coast.rs) places the pier and encounter between two headlands. [Shore rocks](../../../crates/apps/studio/src/director/live/place/kit/landscape/shorefront.rs) follow the waterline on either side of the launch. The [island](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs) adds a split ridge, reefs and a lookout above the landing about 800 metres across the water.
 
-The [crossing check](../../../crates/apps/studio/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. The renderer reads the sand shader from the installed Zanzibar map.
+The [crossing check](../../../crates/apps/studio/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. The shelf curves around the island and covers the outer edges of its four terrain grids. The sand detail takes its tint from the brightest tenth of the installed Zanzibar beach texture, leaving shadows to live lighting.
 
 Ocean water stays at world elevation 0 across slots and banks, independent
 of bed depth, relief and travel history. The inland gorge river sits at −5.5.

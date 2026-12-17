@@ -7,7 +7,9 @@ use crate::director::{templates, terrain::Ground};
 use forge_shapes::noise::Stream;
 use std::f32::consts::TAU;
 
+mod island;
 mod overhang;
+mod shorefront;
 
 /// Split stone. All rings use the same irregular angles, so the sides
 /// between the broad waist and each narrower end stay planar. Shear the
@@ -352,6 +354,12 @@ impl Layout {
             }
         }
 
+        if let Some(env) = self.design.environment.filter(|env| env.is_coast()) {
+            shorefront::dress(self, kit, &ground)?;
+            if env == Environment::Island {
+                island::dress(self, kit, patches)?;
+            }
+        }
         let shore = self.index != 0 && self.design.kind == Kind::Shore;
         let mut parts = Vec::new();
         let mut strand = 0..0;

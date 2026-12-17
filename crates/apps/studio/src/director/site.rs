@@ -202,17 +202,24 @@ pub(super) fn seabed(x: f32, side: f32, island: bool) -> Result<Hull, String> {
         [x, side * (near + limit) * 0.5, top - 8.], 0.,
         [112., (limit - near) * 0.5, 8.],
     );
-    // Let the sand fall away down both shoulders and behind the island.
-    // Under the landing, a slight slope keeps it below the terrain mesh.
-    for (a, b, c, d) in [
-        (1., 0., 3., x + 64.),
-        (-1., 0., 3., -x + 64.),
-        (0., side, 3., outer),
-        (0., side, 72., far),
-    ] {
-        let len = (a * a + b * b + c * c).sqrt();
-        poly = poly.clip([a / len, b / len, c / len], (d + c * top) / len)
+    // Clip a fan of tangent planes around the end of the sandbank. Keep
+    // the whole width up to landfall, then curve the shoulders beyond it.
+    // Six units of run per unit of depth soften the transition to open sea.
+    let radius = if island { 30. } else { 14. };
+    for i in -5..=5 {
+        let (u, v) = (f64::from(i) * std::f64::consts::PI / 10.).sin_cos();
+        let d = x * u + (64. - radius) * u.abs() + (outer - radius) * v + radius;
+        let len = 37_f64.sqrt();
+        poly = poly.clip([u / len, side * v / len, 6. / len], (d + 6. * top) / len)
             .ok_or("seabed clip removed the whole shelf")?;
+    }
+    if island {
+        // The beach apron meets the shelf at the near edge, then sinks
+        // through it at the outer perimeter to hide the square tile seam.
+        let run = f64::from(agent_proto::hot::ISLAND_BED_RUN);
+        let len = run.hypot(1.);
+        poly = poly.clip([0., side / len, run / len], (far + run * top) / len)
+            .ok_or("island clip removed the whole shelf")?;
     }
     let solid = Solid { poly, role: Role::Floor };
     hull(&solid, &Materials { floor: BEACH_SAND.into(), ..Default::default() })

@@ -4,6 +4,34 @@ use serde_json::{Value, json};
 
 use super::*;
 
+#[test]
+fn curved_shoal_supports_the_landing_on_both_banks() {
+    use agent_proto::hot::{COAST_BOUNDS, ISLAND_HALF, ISLAND_V, SHOAL_Z, island_bed};
+    for side in [-1., 1.] {
+        let x = 1120.;
+        let bed = seabed(x, side, true).unwrap();
+        assert_hull("island shoal", &bed);
+        assert_hull("beach apron", &seabed(x, side, false).unwrap());
+        let supported = |u, v, z| hits(&bed, [x + u, side * v, 1.], [x + u, side * v, z]);
+        let near = ISLAND_V - ISLAND_HALF;
+        let far = ISLAND_V + ISLAND_HALF;
+        for u in [-63., 0., 63.] {
+            for v in [COAST_BOUNDS[3], near] {
+                assert!(supported(u, v, SHOAL_Z - 0.001));
+                assert!(!supported(u, v, SHOAL_Z + 0.001));
+            }
+        }
+        for u in [-ISLAND_HALF, 0., ISLAND_HALF] {
+            for v in [near, ISLAND_V, far] {
+                assert!(supported(u, v, island_bed(v) - 0.001));
+                assert!(!supported(u, v, island_bed(v) + 0.001));
+            }
+        }
+        // Outside the island footprint the corners have already deepened.
+        assert!(!supported(63., far, island_bed(far) - 0.1));
+    }
+}
+
 fn spec(v: Value) -> Spec {
     serde_json::from_value(v).unwrap()
 }

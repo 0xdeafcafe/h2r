@@ -380,7 +380,7 @@ fn picture_from(
     if detail
         && let Some(base) = names.iter().position(|n| !n.is_empty() && native_render::load::is_base_map_name(n))
         && let Some(base) = native_render::load::decode_first(map, files, bitmaps[base])
-        && let Some(tint) = mean_colour(&base.rgba)
+        && let Some(tint) = detail_tint(path, &base.rgba)
     {
         image = tinted(&image, tint);
     }
@@ -429,6 +429,35 @@ pub(crate) fn preload_incursion(
         picture_from(map, files, path).map(|(image, _)| image)
     });
     Some(Preload(pictures))
+}
+
+// The beach atlas includes dark margins, cliff shadows and weed beds.
+// Use its sunlit sand for the dry albedo. Live lights supply the shade
+// and the ocean pass attenuates the same material below the waterline.
+fn detail_tint(path: &str, rgba: &[u8]) -> Option<[f32; 3]> {
+    if agent_proto::hot::BEACH_SAND.strip_prefix("shad:") != Some(path) {
+        return mean_colour(rgba);
+    }
+    let mut bins = [[0u64; 4]; 256];
+    for p in rgba.chunks_exact(4) {
+        let luma = (54 * usize::from(p[0]) + 183 * usize::from(p[1]) + 19 * usize::from(p[2])) >> 8;
+        let bin = &mut bins[luma];
+        for i in 0..3 {
+            bin[i] += u64::from(p[i]);
+        }
+        bin[3] += 1;
+    }
+    // Average the brightest tenth instead of picking a single highlight.
+    let mut sum = [0u64; 4];
+    for bin in bins.iter().rev() {
+        for i in 0..4 {
+            sum[i] += bin[i];
+        }
+        if sum[3] > 0 && sum[3] * 10 >= (rgba.len() / 4) as u64 {
+            return Some(std::array::from_fn(|i| sum[i] as f32 / (255. * sum[3] as f32)));
+        }
+    }
+    None
 }
 
 /// The mean colour of RGBA8 pixels, 0 to 1; `None` for none.
@@ -980,6 +1009,16 @@ mod tests {
         assert!(cache.image("level", "face", true).is_none());
         assert_eq!(cache.publish(None), revision + 1);
         assert_eq!(cache.image("level", "face", true).unwrap().rgba[0], 42);
+    }
+
+    #[test]
+    fn beach_sand_uses_the_exposed_part_of_its_atlas_only() {
+        let path = agent_proto::hot::BEACH_SAND.strip_prefix("shad:").unwrap();
+        let mut pixels = [40, 35, 29, 255].repeat(18);
+        pixels.extend([190, 160, 130, 0, 210, 180, 150, 255]);
+        assert_eq!(detail_tint(path, &pixels), Some([200., 170., 140.].map(|c| c / 255.)));
+        assert_eq!(detail_tint("other", &pixels), mean_colour(&pixels));
+        assert_eq!(detail_tint(path, &[]), None);
     }
 
     #[test]
