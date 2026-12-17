@@ -2502,12 +2502,12 @@ mod tests {
         check_y("first field", first, row);
         let speed = h.scene.find("Speed##label").expect("the first field's row").0;
         let form = panes.form.expect("the form pane");
-        if form[2] - form[0] < sheet::STACK_UNDER {
-            check_y("Speed", speed[1], row);
-        } else {
-            let centre = first + crate::theme::Density::Form.space().control_h * 0.5;
-            assert!(speed[1] <= centre && centre <= speed[3], "Speed is outside the first row: {speed:?}");
-        }
+        assert!(form[2] - form[0] >= 368.0, "room for a number beside its label: {form:?}");
+        let centre = first + crate::theme::Density::Form.space().control_h * 0.5;
+        assert!(speed[1] <= centre && centre <= speed[3], "Speed is outside the first row: {speed:?}");
+        let number = h.scene.find("##tag-form>##v-0").expect("Speed's control").0;
+        check_y("Speed control", number[1], row);
+        assert!(number[0] > speed[2], "Speed fits beside its label: {speed:?} {number:?}");
         // The destination is never hidden: the chip lies whole in the head
         // and on screen, and names the package edits go to.
         let (chip, words) = drawn.chip.clone().expect("the write chip");

@@ -205,6 +205,8 @@ Every tool and editor page is built from the controls below
 
 **Tag data** keeps number boxes for direct editing. Its
 [Sheet rows](design-standards.md#the-sheet-row) share one grid across sections.
+Only a control that needs more room than its column goes below its label.
+
 Three or more empty lists fold behind **Show empty (n)**.
 See [The form](editor-tags.md#the-form) for element controls.
 

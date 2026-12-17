@@ -25,8 +25,12 @@ fn find_tag(app: &App, group: [u8; 4], name: &str) -> Option<TagId> {
 }
 
 fn page(h: &mut Headless, app: &mut App, id: TagId, path: &Path) -> Result<()> {
+    capture_page(h, app, id, path, false)
+}
+
+fn capture_page(h: &mut Headless, app: &mut App, id: TagId, path: &Path, beside: bool) -> Result<()> {
     let address = app.tag_address(id).ok_or_else(|| anyhow!("no address for {id:?}"))?;
-    app.frame.world_beside = Some(false);
+    app.frame.world_beside = Some(beside);
     app.frame.chain.restore(None);
     app.frame.chain.hop(Link { address, lens: "data".into(), selection: None, scope: Scope::Everywhere });
     h.frames(app, 2)?;
@@ -43,6 +47,43 @@ fn page(h: &mut Headless, app: &mut App, id: TagId, path: &Path) -> Result<()> {
     let form = app.tag_views.live.drawn.form.ok_or_else(|| anyhow!("no form"))?;
     anyhow::ensure!(form[2] - form[0] <= 800.5, "form too wide: {form:?}");
     anyhow::ensure!(h.scene.items.iter().any(|i| i.label.contains("row-more") || i.label.contains("block-more")), "no row menus");
+    Ok(())
+}
+
+/// The review window, with the library folded and World beside the
+/// inspector. Keep the opening view too, then fold the switch grid so
+/// the first numbers are visible at the same scroll position.
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn disc_tag_data_narrow_inspector() -> Result<()> {
+    use crate::script::{Button, Step};
+
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let iso = super::cine_shots::disc().ok_or_else(|| anyhow!("missing disc/halo2.iso or H2_DISC"))?;
+    let (_temp, mut app) = disc_map(&iso, "lockout");
+    let id = find_tag(&app, *b"weap", "sniper_rifle").ok_or_else(|| anyhow!("missing sniper_rifle on lockout"))?;
+    let out = super::frame_shots::out_dir().join("tagdata-2");
+    std::fs::create_dir_all(&out)?;
+    let mut h = Headless::new([1100.0, 760.0], 1.0)?;
+    h.frames(&mut app, 4)?;
+    let opened = capture_page(&mut h, &mut app, id, &out.join("tag-data-1100-initial.png"), true);
+    let fold = if h.scene.find("##tag-form>##b0").is_ok() {
+        h.step(&mut app, &Step::Click("##tag-form>flags-well".into(), Button::Left))
+    } else {
+        Ok(())
+    };
+    let path = out.join("tag-data-1100-rows.png");
+    h.screenshot(&mut app, 4, &path)?;
+    eprintln!("Narrow inspector in {}", path.display());
+    opened?;
+    fold?;
+    let form = app.tag_views.live.drawn.form.ok_or_else(|| anyhow!("no form"))?;
+    anyhow::ensure!((368.0..480.0).contains(&(form[2] - form[0])), "expected the narrow inspector: {form:?}");
+    let turn = h.scene.find("##tag-form>Turn on time##label")?.0;
+    let ready = h.scene.find("##tag-form>Ready time##label")?.0;
+    let number = h.scene.find("##tag-form>##v-0")?.0;
+    anyhow::ensure!(number[0] > turn[2] && number[1] < turn[3] && number[3] > turn[1], "{turn:?} {number:?}");
+    anyhow::ensure!((ready[1] - turn[1] - 26.0).abs() < 0.5, "expected 26 pt pitch: {turn:?} {ready:?}");
     Ok(())
 }
 

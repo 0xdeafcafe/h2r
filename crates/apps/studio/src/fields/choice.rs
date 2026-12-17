@@ -9,26 +9,53 @@ use dear_imgui_rs::Key;
 const SEGMENTS: usize = 4;
 const FILTER_AFTER: usize = 12;
 
+fn segment_width(text: f32) -> f32 {
+    (text + 16.0).ceil()
+}
+
+fn display(names: &[String], current: u32) -> (String, bool) {
+    if names.get(current as usize).is_some_and(|s| row::is_name(s)) {
+        (row::choice_text(names, current), true)
+    } else {
+        (format!("Unknown ({current})"), false)
+    }
+}
+
+/// Fit the whole strip, or the widest dropdown entry with its chevron.
+/// The same limit applies on the line below a label.
+pub(super) fn width(ui: &dear_imgui_rs::Ui, names: &[String], current: u32) -> f32 {
+    let measure = |s: &str| ui.calc_text_size(s)[0];
+    let limit = super::sheet::VALUE;
+    match names.iter().filter(|name| row::is_name(name)).take(SEGMENTS + 1).count() {
+        0 => segment_width(measure(&display(names, current).0)).min(limit),
+        1..=SEGMENTS => picker::values(names, "")
+            .iter()
+            .map(|c| segment_width(measure(&c.name)))
+            .sum::<f32>()
+            .min(limit),
+        _ => choice_width(names, &display(names, current).0, limit, measure),
+    }
+}
+
 impl Cx<'_, '_> {
     pub(super) fn choice(
         &mut self,
         r: &Row,
         current: u32,
         names: &[String],
-        room: f32,
+        width: f32,
         default: Option<f64>,
     ) -> Option<(String, [f32; 4])> {
         let ui = self.ui;
         // A closed dropdown never needs a copy of every option. Count
         // actual names so empty slots do not affect either threshold.
         let count = names.iter().filter(|name| row::is_name(name)).count();
-        let known = names.get(current as usize).is_some_and(|name| row::is_name(name));
-        let shown = if known { row::choice_text(names, current) } else { format!("Unknown ({current})") };
+        let (shown, known) = display(names, current);
         let unset = current == 0 || Some(f64::from(current)) == default || matches!(shown.as_str(), "None" | "Default");
         let mut note = None;
         let pick = match count {
             0 => {
-                if theme::field_button(ui, "choose-number", &shown, theme::Trail::None, room) {
+                if theme::field_button(ui, "choose-number", &shown, theme::Trail::None, width) {
                     self.open_picker(r, picker::What::Number);
                 }
                 None
@@ -38,10 +65,9 @@ impl Cx<'_, '_> {
                     note = Some((shown, theme::WARN));
                 }
                 let options = picker::values(names, "");
-                self.segments(r, &options, current, unset, room)
+                self.segments(r, &options, current, unset, width)
             }
             _ => {
-                let width = choice_width(names, &shown, room, |s| ui.calc_text_size(s)[0]);
                 let tone = if !known { theme::WARN } else if unset { theme::DIM } else { theme::TEXT };
                 let _combo = theme::field_combo(ui, "enum-dropdown", &shown, width, tone)?;
                 let list = if count > FILTER_AFTER {
@@ -117,7 +143,7 @@ impl Cx<'_, '_> {
 /// Give short words their natural width and share the remaining space
 /// among the longer words. Rounding down keeps every segment in the row.
 fn segment_widths(choices: &[picker::Choice], room: f32, measure: impl Fn(&str) -> f32) -> Vec<f32> {
-    let mut widths: Vec<_> = choices.iter().map(|c| (measure(&c.name) + 16.0).ceil()).collect();
+    let mut widths: Vec<_> = choices.iter().map(|c| segment_width(measure(&c.name))).collect();
     let mut indices: Vec<_> = (0..widths.len()).collect();
     indices.sort_by(|&a, &b| widths[a].total_cmp(&widths[b]));
     let mut left = room;

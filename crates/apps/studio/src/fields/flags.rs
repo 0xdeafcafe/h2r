@@ -32,10 +32,19 @@ fn starts_open(layout: &Layout, section: &str) -> bool {
         .is_none()
 }
 
+const CELL_MIN: f32 = 64.0;
+
+/// Give a grid enough room for the columns it would use below the label.
+pub(super) fn minimum(bytes: u8, names: &[String], form_width: f32) -> f32 {
+    let len = grid_len(bytes, names);
+    // A single named bit can use the whole column on its own.
+    columns(len, form_width, sheet::WIDE).min(len) as f32 * CELL_MIN
+}
+
 fn columns(len: usize, form_width: f32, width: f32) -> usize {
     let wanted = if len > INLINE || form_width >= sheet::SMALL_FORM { 3 } else { 2 };
     // A very narrow inspector still needs room for a tick and a word.
-    wanted.min((width / 64.0).floor() as usize).max(1)
+    wanted.min((width / CELL_MIN).floor() as usize).max(1)
 }
 
 /// Bulk edits address exactly the visible switches, preserving unnamed
@@ -251,6 +260,9 @@ mod tests {
         assert_eq!(grid_len(4, &names), 2);
         assert_eq!(grid_len(4, &[]), 32);
         assert_eq!(grid_len(2, &["_".into()]), 16);
+        assert_eq!(minimum(2, &["loud".into()], 380.0), 64.0);
+        assert_eq!(minimum(2, &names, 380.0), 128.0);
+        assert_eq!(minimum(2, &[], 380.0), 192.0);
         assert_eq!(columns(12, 719.0, 400.0), 2);
         assert_eq!(columns(12, 720.0, 400.0), 3);
         assert_eq!(columns(13, 480.0, 206.0), 3);

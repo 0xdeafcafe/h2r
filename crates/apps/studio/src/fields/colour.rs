@@ -212,6 +212,12 @@ pub fn hex(c: Colour) -> String {
 
 /// The alpha box of a colour row with alpha, in points.
 const ALPHA_BOX: f32 = 64.0;
+const ALPHA_GAP: f32 = 4.0;
+
+/// One swatch and six hex digits, or eight digits and the alpha box.
+pub(super) fn minimum(form: FieldView) -> f32 {
+    if has_alpha(form) { super::VALUE_MIN + ALPHA_GAP + ALPHA_BOX } else { super::sheet::S }
+}
 
 /// What a colour row shows inside the well with the swatch: the hex (`#rrggbb`, `#aarrggbb` for a form with alpha), the
 /// alpha of a form with one, in its own box, and an HDR colour's
@@ -504,10 +510,9 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
     };
     let c = decode(form, b);
     let parts = row_parts(form, c);
-    let gap = 4.0;
     let room = cx.value_width(r);
     let alpha_w = if parts.alpha.is_some() { ALPHA_BOX.min(room * 0.4) } else { 0.0 };
-    let width = if parts.alpha.is_some() { room - alpha_w - gap } else { room };
+    let width = if parts.alpha.is_some() { room - alpha_w - ALPHA_GAP } else { room };
     if preview(ui, c, &parts, width.max(1.0)) {
         cx.st.colour = Open::new(cx.doc, cx.tag, r.address, f, &r.label);
     }
@@ -552,7 +557,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
         }
     }
     if let Some(mut a) = parts.alpha {
-        ui.same_line_with_spacing(0.0, gap);
+        ui.same_line_with_spacing(0.0, ALPHA_GAP);
         if theme::number_f32_lettered(ui, "##alpha", &mut a, alpha_w, 0.005, 3, Some("A")) {
             let mut rgba = c.rgba;
             rgba[3] = a.clamp(0.0, 1.0);
