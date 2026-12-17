@@ -441,3 +441,6 @@ fn image(ui: &Ui, (id, [w, h]): Picture, [x, y]: [f32; 2], [width, height]: [f32
     let p = [x + (width - a) * 0.5, y + (height - b) * 0.5];
     ui.get_window_draw_list().add_image(id, p, [p[0] + a, p[1] + b], [0.0; 2], [1.0; 2], theme::IMAGE);
 }
+
+#[cfg(test)]
+mod tests;
