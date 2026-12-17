@@ -1,5 +1,5 @@
 //! A reference is one well. Its name opens the picker and its inset
-//! arrow follows the target. Clear, Copy name and Import live in the
+//! arrow follows the target. Choose, Clear and Import live in the
 //! row menu (docs/apps/studio/tag-fields.md, "Choices, switches and references").
 //! A reserved zero is shown only. A missing target has no arrow and
 //! its menu copies the stored kind and id instead of the name.

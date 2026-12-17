@@ -7,8 +7,8 @@
 //! [`row::rows`] on the Sheet grid ([`sheet`], docs/apps/studio/
 //! design-standards.md, "The Sheet row"): a change bar (Unsaved, Edited or
 //! an unnamed value, [`row::mark`]), the label in words cut to its column
-//! with a `?` beside it (the field's help, its storage and range, its Disc
-//! and Saved values, an eye where the preview reads it), the control at its
+//! with help for the cursor row under the toolbar (storage, range, Disc
+//! and Saved values), the control at its
 //! type's width class ([`size_of`]: S, M or L), the unit in the number well
 //! and a `⋯` row menu (copy, paste, reset to saved or disc, View as, Show
 //! in Bytes). A control that cannot fit in the shared column
@@ -1020,7 +1020,7 @@ struct RowAt {
     place: sheet::Place,
     control_y: f32,
     mark: sheet::Mark,
-    /// Under the pointer, selected or with its menu open: `?` and `⋯` show.
+    /// Brighten the menu under the pointer, when selected or while open.
     hot: bool,
 }
 
@@ -1356,7 +1356,8 @@ impl Cx<'_, '_> {
         }
         let paste = self.doc.refusal(self.tag).or_else(||
             clip.as_ref().is_none_or(|g| g.fields.is_empty()).then_some("Copy matching fields first"));
-        let reset = (!named.iter().any(|r| r.edited && r.read_only.is_none() && names.contains(&r.field.name)))
+        let can_reset = |r: &Row| r.edited && r.read_only.is_none() && !matches!(r.field.kind, Kind::Block(_) | Kind::Data);
+        let reset = (!named.iter().chain(foot).any(|r| can_reset(r)))
             .then_some("No unsaved fields in this section");
         let mut command = None;
         let outer_x = self.body_x;
@@ -1394,7 +1395,7 @@ impl Cx<'_, '_> {
                 }
             }
             Some("Reset section to saved") => {
-                for r in named.iter().filter(|r| r.edited && r.read_only.is_none() && names.contains(&r.field.name)) {
+                for r in named.iter().chain(foot).filter(|r| can_reset(r)) {
                     if let Ok(Some(action)) = crate::app::tag_api::reset(self.doc, self.tag, &r.path) {
                         self.actions.push(Action::Tag(action));
                     }
@@ -1677,7 +1678,7 @@ impl Cx<'_, '_> {
     /// The row's lead on the Sheet grid ([`sheet::Grid`]): the label in
     /// its fixed column (a selectable: a click selects the row, a
     /// right-click opens its menu), cut to the column with its whole text
-    /// as a tooltip; `?` at the column's right edge and `⋯` at the row's,
+    /// as a tooltip, with `⋯` at the row's right edge,
     /// the menu bright while hovered or selected, then the
     /// cursor where the control goes ([`sheet::Grid::place`]), the next
     /// item's width the control's. A control that does not fit beside the
@@ -3780,6 +3781,8 @@ group weap 0x10
             assert_eq!(app.tags.read(weap, flags, 2).unwrap(), before, "Escape cancels the grid edit");
             assert!(h.studio.tags.panel.cursor_on(tag_tests::WEAP + 4));
             assert!(!h.studio.tags.panel.editing_row());
+            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+            assert!(!h.studio.tags.panel.cursor_on(tag_tests::WEAP + 4), "a second Escape clears the cursor");
 
             app.go(Dest::Key(key(&app, kit))).unwrap();
             h.step(&mut app, &Step::Wait(3)).unwrap();

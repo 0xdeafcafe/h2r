@@ -833,7 +833,7 @@ pub fn flags_well_text(bits: &[String], v: u64, width: u32, open: bool) -> Strin
     out
 }
 
-/// Whether the tag's preview reads the field (the `?` popover's eye,
+/// Whether the tag's preview reads the field (the preview indicator,
 /// docs/apps/studio/editor-tags.md, "The side"): an object's model
 /// reference, which the preview draws, and a model's render model. `group`
 /// is the tag's.

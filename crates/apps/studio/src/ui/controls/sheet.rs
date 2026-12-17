@@ -22,7 +22,7 @@ pub const LABEL: f32 = 220.0;
 pub const LABEL_SMALL: f32 = 180.0;
 pub const SMALL_FORM: f32 = 720.0;
 pub const LABEL_GAP: f32 = 12.0;
-/// The `?` slot at the label column's right edge.
+/// Space for a read-only indicator at the label column's right edge.
 pub const HELP: f32 = 16.0;
 /// One number's control: always this wide, beside its label or under it.
 pub const S: f32 = 96.0;
@@ -53,7 +53,7 @@ pub enum Size {
 pub struct Grid {
     pub stacked: bool,
     pub avail: f32,
-    /// The label column: from `label_x`, `label_w` wide, `?` in its last
+    /// The label column: from `label_x`, `label_w` wide, the indicator in its last
     /// [`HELP`] points.
     pub label_x: f32,
     pub label_w: f32,
@@ -512,7 +512,7 @@ mod tests {
         }
     }
 
-    /// Every row protects help, reset and menu, including the last point
+    /// Every row protects the indicator, reset and menu, including the last point
     /// before and the first point at which a number fits beside its label.
     #[test]
     fn the_rows_parts_never_overlap() {

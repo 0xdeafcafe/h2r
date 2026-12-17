@@ -45,13 +45,36 @@ fn down_five_edit_tab_and_escape_keeps_the_value_and_cursor() -> Result<()> {
     assert_eq!(app.tags.read(tag, base + 0x18, 4).unwrap(), 7u32.to_le_bytes());
     assert!(h.studio.tags.panel.cursor_on(base + 0x18));
     assert!(!h.studio.tags.panel.editing_row());
+    Ok(())
+}
+
+#[test]
+fn jump_to_flags_then_shift_tab_edits_speed() -> Result<()> {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1100.0, 800.0], 1.0) else { return Ok(()) };
+    let temp = crate::app::shell_tests::Temp::new("tagdata-4-jump");
+    let (mut app, ..) = tag_tests::app(&temp.0);
+    h.frames(&mut app, 4)?;
+    open_data(&mut h, &mut app, tag_tests::weap_id(), false)?;
+    h.frames(&mut app, 6)?;
+    h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
+    h.step(&mut app, &Step::Key(Key::J, 1))?;
+    h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
+    h.frames(&mut app, 3)?;
+    h.scene.find("##jump-filter")?;
+    h.step(&mut app, &Step::Type("flags".into()))?;
+    h.step(&mut app, &Step::Key(Key::Enter, 1))?;
+    h.frames(&mut app, 5)?;
+    assert!(h.studio.tags.panel.cursor_on(tag_tests::WEAP + 4));
     h.ctx.io_mut().add_key_event(Key::ModShift, true);
     h.step(&mut app, &Step::Key(Key::Tab, 1))?;
     h.ctx.io_mut().add_key_event(Key::ModShift, false);
-    assert!(h.studio.tags.panel.cursor_on(base + 0x14));
+    h.frames(&mut app, 2)?;
+    assert!(h.studio.tags.panel.cursor_on(tag_tests::WEAP));
+    assert!(h.studio.tags.panel.editing_row());
+    h.step(&mut app, &Step::Type("19".into()))?;
     h.step(&mut app, &Step::Key(Key::Escape, 1))?;
-    h.step(&mut app, &Step::Key(Key::Escape, 1))?;
-    assert!(!h.studio.tags.panel.cursor_on(base + 0x14));
+    assert_eq!(app.tags.read(tag_tests::weap_id(), tag_tests::WEAP, 4).unwrap(), 2.5f32.to_le_bytes());
     Ok(())
 }
 
@@ -138,7 +161,7 @@ fn every_visible_more_opens_at_least_two_items_on_three_tags() -> Result<()> {
                     assert!(has("element"), "{name}: {buttons:?}");
                 }
                 for (menu, at) in buttons {
-                    popup(&mut h, &mut app, &at, Button::Left).with_context(|| format!("{name} {path:?} {menu}"))?;
+                    popup(&mut h, &mut app, &at, Button::Left).map_err(|e| anyhow!("{name} {path:?} {menu}: {e:#}"))?;
                     dismiss(&mut h, &mut app)?;
                 }
             }
