@@ -164,9 +164,9 @@ Death or two seconds at or below 20% shield takes priority. Relief
 reduces an unplaced squad to six. Ordinary compact and wide groups have
 ten and twelve defenders respectively.
 
-Pressure can add one and request
-hostile traffic. Consecutive groups cannot both escalate. The Director
-leaves actors already in view in place.
+Pressure can add one and request hostile traffic. Consecutive groups cannot both escalate. The Director leaves actors already in view in place.
+
+On reveal or revisit, `island_visit` records continuous travel from the shallows onto the previous island's dry patrol strip. This prevents a vehicle bypass from increasing pressure by itself. Combat can still earn rewards or trigger relief.
 
 A reward or relief opens a stocked side room from anywhere once the
 player is alive. Exploring the passage on foot can also open it on a
@@ -278,17 +278,17 @@ forerunner-buried-works. The interior details follow model brief
 architecture, lighting, materials and glyphs. All three use articles
 without approved cards.
 
-The [vehicle road](../../../crates/apps/studio/src/director/live/place/ground/road.rs)
-bends away from the station after the dismount or pier junction.
+The [vehicle road](../../../crates/apps/studio/src/director/live/place/ground/road.rs) bends away from the station after the dismount or pier junction.
 The same curve guides both wheel tracks and the exposed outer bank.
-The road returns to the centre before the next passage. For each
-nonterminal exit, `checks.return_drive` lists the 17 checked points
-from the seam back through both mouths of the passage.
+The road returns to the centre before the next passage. At nonterminal exits,
+`checks.return_drive` lists the 17 checked points from the seam back through both mouths of the passage.
 
 For Shore the sixth shape logit selects the seafront when negative and the island otherwise.
 The [coast generator](../../../crates/apps/studio/src/director/live/place/ground/coast.rs) places the pier between two rocky slopes. [Shingle and rocks](../../../crates/apps/studio/src/director/live/place/kit/landscape/shorefront.rs) follow the tide on either side of the launch. About 800 metres offshore, a switchback climbs from the [island](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs) saddle to a glazed lookout facing the launch.
 
-The [crossing check](../../../crates/apps/studio/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. The shelf curves around the island, where `checks.lookout_walk` verifies the climb from the dismount to both lookout positions and back. The sand detail takes its tint from the brightest tenth of the installed Zanzibar beach texture, leaving shadows to live lighting.
+The [crossing check](../../../crates/apps/studio/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. The shelf curves around the island, where `checks.lookout_walk` verifies the climb from the dismount to both lookout positions and back.
+
+The sand detail takes its tint from the brightest tenth of the installed Zanzibar beach texture. Streaks of fine rock darken the wet strand and fade to sand at both ends of the crossing. Live lighting supplies the shadows.
 
 Ocean water stays at world elevation 0 across slots and banks, independent
 of bed depth, relief and travel history. The inland gorge river sits at −5.5.

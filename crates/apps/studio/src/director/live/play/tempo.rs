@@ -3,15 +3,86 @@
 //! During combat a confirmed cache can open without moving anybody.
 use super::{NativeActor, Pacing, Run, Sample, Shared, defenders, driver::Vitality, json};
 use crate::director::live::watch::MAX_GAP;
+use agent_proto::hot::{ISLAND_HALF, ISLAND_V, SHOAL_Z};
+use serde_json::Value;
 use std::collections::VecDeque;
 
 const LOW_TICKS: u64 = 60;
 const BURST_TICKS: u64 = 360;
 const COOLDOWN: u64 = 300;
 
+// Only the offshore component of a published walk has these posts. The
+// physical site can differ from the visit number on a return.
+struct Crossing {
+    west: [f32; 3],
+    east: [f32; 3],
+    previous: Option<(u64, [f32; 3])>,
+    landed: bool,
+}
+
+impl Crossing {
+    fn bound(walk: &Value) -> Option<Self> {
+        let index = u8::try_from(walk["index"].as_u64()?).ok()?;
+        let y = i32::try_from(walk["y"].as_i64()?).ok()?;
+        let posts: [[f32; 3]; 4] = serde::Deserialize::deserialize(&walk["beach"]["posts"]).ok()?;
+        if posts != pathfind::incursion::beach_posts(index, y).ok()? {
+            return None;
+        }
+        let [west, east] = pathfind::incursion::beach_quads(index, y).ok()?;
+        Some(Self {
+            west: west[0],
+            east: east[2],
+            previous: None,
+            landed: false,
+        })
+    }
+
+    fn observe(&mut self, sample: &Sample) {
+        if self.landed {
+            return;
+        }
+        let previous = self.previous.take();
+        let Some(p @ [x, y, z]) = sample.pos.filter(|_| !sample.dead) else {
+            return;
+        };
+        // Require continuous travel from open water onto the dry patrol
+        // strip. Apply the same speed and gap limits as motion evidence.
+        let continuous = previous.filter(|&(tick, [a, b, c])| {
+            let dt = sample.tick.saturating_sub(tick);
+            (1..=MAX_GAP).contains(&dt)
+                && (x - a).hypot(y - b).hypot(z - c) <= dt as f32 * 1.5 + 0.5
+        });
+        // A vehicle can cross both edges between observations. Clip its
+        // path to the dry strip, including the actual floor elevation.
+        let [left, near, floor] = self.west;
+        let [right, far, _] = self.east;
+        if let Some((_, from)) = continuous {
+            let planes = [
+                [-1., 0., 0., -left],
+                [1., 0., 0., right],
+                [0., -1., 0., -near],
+                [0., 1., 0., far],
+                [0., 0., -1., 1.5 - floor],
+                [0., 0., 1., floor + 1.5],
+            ];
+            self.landed = pathfind::incursion::intersects(&planes, from, p, 0., 0., 0.);
+        }
+        let v = y * near.signum();
+        let at_sea = v <= ISLAND_V - 2. * ISLAND_HALF && (z - SHOAL_Z).abs() <= 1.5;
+        if (at_sea || continuous.is_some())
+            && (x - (left + right) * 0.5).abs() <= ISLAND_HALF
+            && (ISLAND_V - 4. * ISLAND_HALF..=ISLAND_V + ISLAND_HALF).contains(&v)
+            && (SHOAL_Z - 1. ..=floor + 1.5).contains(&z)
+        {
+            self.previous = Some((sample.tick, p));
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Tempo {
     pub(super) response: Pacing,
+    crossing: Option<Crossing>,
     last_tick: Option<u64>,
     low_since: Option<u64>,
     nearby: u16,
@@ -20,6 +91,23 @@ pub(super) struct Tempo {
 }
 
 impl Tempo {
+    pub(super) fn for_walk(walk: &Value) -> Self {
+        Self {
+            crossing: Crossing::bound(walk),
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn travel(&mut self, sample: &Sample) {
+        if let Some(crossing) = &mut self.crossing {
+            crossing.observe(sample);
+        }
+    }
+
+    pub(super) fn landed(&self) -> bool {
+        self.crossing.as_ref().is_some_and(|c| c.landed)
+    }
+
     pub(super) fn next(
         &self,
         current: Pacing,
@@ -37,7 +125,9 @@ impl Tempo {
         if self.response.pressure() && !current.pressure() && !explored {
             return Pacing::Pressure;
         }
-        current.choose(false, clean, riding, explored)
+        // A driver who took the optional crossing did not rush past the
+        // site. Only the ordinary combat and exploration rules grant rewards.
+        current.choose(false, clean, riding && !self.landed(), explored)
     }
 
     pub(super) fn interrupt(&mut self) {
@@ -192,6 +282,140 @@ mod tests {
 
     fn vitality(shield: f32) -> Option<Vitality> {
         Some(Vitality { body: 1., shield })
+    }
+
+    fn island(y: i32) -> Value {
+        let posts = pathfind::incursion::beach_posts(2, y).unwrap();
+        json!({"index":2, "y":y, "beach":{"posts":posts}})
+    }
+
+    fn drive(side: f32) -> impl Iterator<Item = Sample> {
+        (0..=24).map(move |step| {
+            let v = 308. + 3. * step as f32;
+            let grade = ((v - 352.) / 24.).clamp(0., 1.);
+            Sample {
+                tick: step * 6,
+                pos: Some([608., side * v, SHOAL_Z + (2.5 - SHOAL_Z) * grade]),
+                in_vehicle: true,
+                dead: false,
+            }
+        })
+    }
+
+    #[test]
+    fn island_landing_prevents_rush_pressure_without_granting_a_reward() {
+        for y in [56i32, -56] {
+            let receipt = island(y);
+            let mut tempo = Tempo::for_walk(&receipt);
+            for step in drive(y.signum() as f32) {
+                tempo.travel(&step);
+            }
+            assert!(tempo.landed());
+            tempo.travel(&sample(600));
+            let bypass = tempo.next(Pacing::Hold, false, false, true, false);
+            assert_eq!(bypass, Pacing::Hold);
+            assert!(!bypass.support());
+            assert_eq!(tempo.response, Pacing::Hold);
+            assert_eq!(
+                tempo.next(Pacing::Hold, true, false, true, false),
+                Pacing::Relief
+            );
+            for response in [Pacing::Reward, Pacing::Pressure, Pacing::Relief] {
+                tempo.response = response;
+                assert_eq!(
+                    tempo.next(Pacing::Hold, false, false, true, false),
+                    response
+                );
+            }
+            // A new visit can reuse the same bound walk without its pacing.
+            let again = Tempo::for_walk(&receipt);
+            assert!(!again.landed());
+            assert_eq!(
+                again.next(Pacing::Hold, false, false, true, false),
+                Pacing::Pressure
+            );
+        }
+    }
+
+    #[test]
+    fn island_fast_crossing_requires_the_dry_strip_between_samples() {
+        for y in [56i32, -56] {
+            let side = y.signum() as f32;
+            for (dx, z, expected) in [
+                (0., 2.5, true),
+                (5.49, 2.5, true),
+                (-5.51, 2.5, false),
+                (5.51, 2.5, false),
+                (0., 0.99, false),
+                (0., 4.01, false),
+            ] {
+                let mut tempo = Tempo::for_walk(&island(y));
+                for mut step in drive(side).take(23) {
+                    let p = step.pos.as_mut().unwrap();
+                    p[0] += dx;
+                    if step.tick == 132 {
+                        p[2] = z;
+                    }
+                    tempo.travel(&step);
+                }
+                assert!(!tempo.landed());
+                // Last observed at |y| = 374. The next sample is beyond
+                // the entire strip (378.5 through 383) on either bank.
+                tempo.travel(&Sample {
+                    tick: 156,
+                    pos: Some([608. + dx, side * 404., z]),
+                    in_vehicle: true,
+                    dead: false,
+                });
+                assert_eq!(tempo.landed(), expected, "bank {y}, offset {dx}, z {z}");
+            }
+        }
+    }
+
+    #[test]
+    fn island_skips_teleports_and_unbound_shores_do_not_count() {
+        fn rejected(receipt: &Value, samples: impl Iterator<Item = Sample>) {
+            let mut tempo = Tempo::for_walk(receipt);
+            for step in samples {
+                tempo.travel(&step);
+            }
+            assert!(!tempo.landed());
+            assert_eq!(
+                tempo.next(Pacing::Hold, false, false, true, false),
+                Pacing::Pressure
+            );
+        }
+        for y in [56i32, -56] {
+            let side = y.signum() as f32;
+            let receipt = island(y);
+            rejected(&island(-y), drive(side));
+            rejected(&json!({"index":2,"y":y}), drive(side));
+            rejected(
+                &receipt,
+                drive(side).map(|mut step| {
+                    step.pos.as_mut().unwrap()[0] += 12.;
+                    step
+                }),
+            );
+            rejected(
+                &receipt,
+                drive(side).map(|s| Sample {
+                    dead: s.tick == 90,
+                    ..s
+                }),
+            );
+            // Same two readings, first separated by a telemetry gap and
+            // then by a single six-tick frame with an impossible jump.
+            let gap = || drive(side).filter(|s| s.tick <= 24 || s.tick == 144);
+            rejected(&receipt, gap());
+            rejected(
+                &receipt,
+                gap().map(|s| Sample {
+                    tick: s.tick.min(30),
+                    ..s
+                }),
+            );
+        }
     }
 
     fn roster(down: usize) -> Vec<NativeActor> {

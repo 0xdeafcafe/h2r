@@ -707,6 +707,7 @@ impl Run {
     // Director thinks, even when the plan revision hasn't changed.
     fn track(&mut self, sample: &Sample, observe_only: bool) {
         self.died_since_reveal |= sample.dead;
+        self.tempo.travel(sample);
         let zone = self.zone(sample, observe_only);
         let forced = self.exclude_visit(sample);
         self.watch.sample(sample, zone, forced);
@@ -1190,10 +1191,11 @@ impl Run {
             });
         let died = std::mem::take(&mut self.died_since_reveal);
         let earned = clean || self.tempo.response == Pacing::Reward;
+        let island_visit = self.tempo.landed();
         if self.native {
             self.pacing = self.tempo.next(self.pacing, died, clean, sample.in_vehicle,
                 signals[2] >= 0.6 && why != "bypass_exit");
-            self.tempo = tempo::Tempo::default();
+            self.tempo = tempo::Tempo::for_walk(&counts["walk"]);
             plan.squad_size = defenders(plan.design.scale, self.pacing);
             self.reward_room = place.side_room.is_some()
                 && place.report["side_room"]["release_attempted"] != true
@@ -1233,7 +1235,7 @@ impl Run {
             state.record(
                 json!({"kind":if returning {"revisit"} else {"reveal"},"tick":tick,"index":index,"site":site,"source":source,
                 "decision":decision,"revision":self.revision,"plan":plan,"why":why,"activity":activity,
-                "pacing":pacing,"formation":self.native.then_some(layout),"signals":signals,"clean":clean,"died":died,"reward_room":self.reward_room,"discovery":self.discovery,
+                "pacing":pacing,"formation":self.native.then_some(layout),"signals":signals,"clean":clean,"died":died,"island_visit":island_visit,"reward_room":self.reward_room,"discovery":self.discovery,
                 "released":self.place.gate,"counts":counts,"journey_counts":total}),
             );
             state.info["pacing"] = json!(pacing);
