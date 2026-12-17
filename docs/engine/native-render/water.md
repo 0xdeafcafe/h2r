@@ -296,6 +296,12 @@ at world z = 0 on both banks in every slot. The generator and water pass
 use the same `COAST_BOUNDS` for the two full coasts. The ocean has longer
 wind streaks and a bluer deep tint. The inland gorge river sits at −5.5.
 
+The ocean uses `water::COAST_LOOK` on both sides of the mesh seam. The
+water pass projects the distance to the unbent scene onto the vertical
+axis. A thin film over sand fades into the beach and the moving wave slopes
+break up the foam. The effect ends at 0.105 world units of depth, short of
+the 0.125-unit driving shelf where the wake keeps its own ripple mask.
+
 Each bank draws one ocean to the horizon while any of its coasts is active.
 The mesh uses closer spacing around the crossing and the island for fog
 and shadow sampling. Generated sheets reflect nearby objects with scene

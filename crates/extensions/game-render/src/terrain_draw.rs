@@ -175,8 +175,12 @@ fn natural_mask(p: &Patch) -> u8 {
     if instance_draw::incursion_ground(&p.id).is_none() {
         return 0;
     }
-    p.materials.iter().enumerate().fold(0, |mask, (i, name)| {
-        mask | (u8::from(instance_draw::natural_surface(name)) << i)
+    // Two four-bit masks in the terrain highlight byte. The upper one
+    // follows the sand material even when a patch reorders its layers.
+    p.materials.iter().take(4).enumerate().fold(0, |mask, (i, name)| {
+        let varied = u8::from(instance_draw::natural_surface(name));
+        let sand = u8::from(name == agent_proto::hot::BEACH_SAND);
+        mask | ((varied | (sand << 4)) << i)
     })
 }
 
@@ -483,6 +487,21 @@ mod tests {
         assert_eq!(weights(31), [1., 0., 0., 0.]);
         assert_eq!(weights(32), [128. / 255., 127. / 255., 0., 0.]);
         assert_eq!(weights(33), [0., 1., 0., 0.]);
+    }
+
+    #[test]
+    fn shore_detail_follows_the_painted_layer_only_in_live_terrain() {
+        let mut p = flat();
+        p.id = "live.2.ground.19.-12".into();
+        p.materials = vec!["starter/forerunner_floor".into(); 4];
+        for i in 0..4 {
+            p.materials[i] = agent_proto::hot::BEACH_SAND.into();
+            assert_eq!(natural_mask(&p), 0x11 << i);
+            p.materials[i] = "starter/forerunner_floor".into();
+        }
+        p.materials[3] = agent_proto::hot::BEACH_SAND.into();
+        p.id = "hand-painted".into();
+        assert_eq!(natural_mask(&p), 0);
     }
 
     #[test]

@@ -527,11 +527,20 @@ fn ground_sample(image: texture_2d<f32>, coord: vec2f, gx: vec2f, gy: vec2f, var
 
 // Mesh-space projections (+X,-Y), (+Y,-Z) and (+X,-Z) stay attached
 // during reveal. Skip inactive axes and layers using explicit gradients.
-fn ground_layer(image: texture_2d<f32>, varied: bool, axis: vec3f,
+fn ground_layer(image: texture_2d<f32>, flags: u32, fine: f32, axis: vec3f,
                 uv: vec3f, dx: vec3f, dy: vec3f) -> vec4f {
+    let varied = (flags & 1u) != 0u;
     var colour = vec4f(0.0);
     if (axis.z > 0.0) {
-        colour += axis.z * ground_sample(image, uv.xy, dx.xy, dy.xy, varied, false);
+        var top = ground_sample(image, uv.xy, dx.xy, dy.xy, varied, false);
+        if ((flags & 16u) != 0u && fine > 0.0) {
+            // Sand already uses the level's tinted detail as its base.
+            // Blend a finer copy to keep that tint and the wet edge intact.
+            let rate = vec2f(6.7, 7.3);
+            let grains = textureSampleGrad(image, linear, uv.xy * rate, dx.xy * rate, dy.xy * rate);
+            top = vec4f(mix(top.rgb, grains.rgb, fine), top.a);
+        }
+        colour += axis.z * top;
     }
     if (axis.x > 0.0) {
         colour += axis.x * ground_sample(image, vec2f(-uv.y, uv.z),
@@ -549,26 +558,26 @@ fn ground_blend(v: V, n: vec3f, dx: vec3f, dy: vec3f) -> vec4f {
         let a = max(n * n - vec3f(0.1), vec3f(0.0));
         axis = a * a / dot(a, a);
     }
-    // Terrain has zero highlight alpha. Its red byte identifies the
-    // layers with varied ground tiling, leaving paved UVs intact.
+    // Low four bits vary the broad patches. High four add close grain.
     let mask = u32(round(v.highlight.r * 255.0));
+    let fine = 0.57 * (1.0 - smoothstep(2.5, 12.0, distance(frame.eye.xyz, v.world)));
     let w = max(v.layers, vec4f(0.0));
     let total = dot(w, vec4f(1.0));
     if (total <= 0.0) {
-        return ground_layer(base_map, (mask & 1u) != 0u, axis, v.uv, dx, dy);
+        return ground_layer(base_map, mask, fine, axis, v.uv, dx, dy);
     }
     var colour = vec4f(0.0);
     if (w.x > 0.0) {
-        colour += w.x * ground_layer(base_map, (mask & 1u) != 0u, axis, v.uv, dx, dy);
+        colour += w.x * ground_layer(base_map, mask, fine, axis, v.uv, dx, dy);
     }
     if (w.y > 0.0) {
-        colour += w.y * ground_layer(layer_1, (mask & 2u) != 0u, axis, v.uv, dx, dy);
+        colour += w.y * ground_layer(layer_1, mask >> 1u, fine, axis, v.uv, dx, dy);
     }
     if (w.z > 0.0) {
-        colour += w.z * ground_layer(layer_2, (mask & 4u) != 0u, axis, v.uv, dx, dy);
+        colour += w.z * ground_layer(layer_2, mask >> 2u, fine, axis, v.uv, dx, dy);
     }
     if (w.w > 0.0) {
-        colour += w.w * ground_layer(layer_3, (mask & 8u) != 0u, axis, v.uv, dx, dy);
+        colour += w.w * ground_layer(layer_3, mask >> 3u, fine, axis, v.uv, dx, dy);
     }
     return colour / total;
 }

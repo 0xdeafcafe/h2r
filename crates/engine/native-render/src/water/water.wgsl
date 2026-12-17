@@ -60,7 +60,7 @@ struct Look {
     layers: array<vec4<f32>, 4>,
     // x 1 for cube or live probe instead of a scheduled mirror.
     // y is the slope map mip bias, z enables continuous river reflections.
-    // w enables local reflections from the water pass's scene copy.
+    // w 1 and 2 enable local reflections. Only 2 has surf.
     reflect: vec4<f32>,
     facing: vec4<f32>,
     grazing: vec4<f32>,
@@ -645,6 +645,20 @@ fn fs_main(v: V) -> Out {
         // break through its envelope instead of painting a solid disc.
         let crest = smoothstep(0.50, 0.545, rip.x);
         froth *= 0.08 + 0.57 * crest;
+    }
+    if (look.reflect.w > 1.5) {
+        // Project the unbent depth onto the vertical. Along the beach the
+        // water film thins to zero. At grazing angles a distant sandbar
+        // can occupy that pixel, so let the ordinary reflection take over.
+        let depth_here = thick0 * max(view.z, 0.0);
+        let visible = smoothstep(0.035, 0.16, view.z);
+        bank *= mix(1.0, smoothstep(0.0, 0.045, depth_here), visible);
+        // Break the line with the two live wave layers. Ignore the wake
+        // slope and stop short of the entire 0.125-unit drive shelf.
+        let swell = dot(bent - rip_slope, vec2f(0.65, 0.76));
+        let wash = smoothstep(0.012, 0.04, depth_here) * (1.0 - smoothstep(0.04, 0.105, depth_here));
+        let crest = smoothstep(-0.02, 0.065, swell);
+        amount = max(amount, 0.21 * visible * wash * crest);
     }
     amount = clamp(max(amount, froth), 0.0, 1.0);
     amount = clamp(amount * foam_t.a * foam_d.a, 0.0, 1.0);

@@ -319,6 +319,10 @@ fn generated_sheets_reflect_the_scene_without_scheduling_mirrors() {
     for mode in [Mode::Retail, Mode::Planar, Mode::Full] {
         assert_eq!(flag(&sheet, mode), 1.0);
     }
+    sheet.name = COAST_LOOK.into();
+    for mode in [Mode::Retail, Mode::Planar, Mode::Full] {
+        assert_eq!(flag(&sheet, mode), 2.0);
+    }
     let pack = Pack { looks: vec![sheet.clone()], surfaces: vec![quad([0.0; 4]), quad([-5.5; 4])], ..Default::default() };
     assert!(planes(&pack).is_empty());
     assert!(mirror::bounds(&pack).is_empty());

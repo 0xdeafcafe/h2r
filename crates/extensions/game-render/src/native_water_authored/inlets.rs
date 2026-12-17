@@ -188,6 +188,7 @@ impl Inlets {
             && let Ok(index) = u16::try_from(pack.looks.len())
         {
             let mut ocean = pack.looks[usize::from(first.look)].clone();
+            ocean.name = native_render::water::COAST_LOOK.into();
             let p = &mut ocean.params;
             p[param::SLOPE_XFORM..param::SLOPE_XFORM + 2].copy_from_slice(&[0.24, 0.53]);
             p[param::SLOPE_SCROLL..param::SLOPE_SCROLL + 2].copy_from_slice(&[-0.012, 0.024]);
@@ -511,6 +512,10 @@ mod tests {
             native_render::water::SCENE_REFLECTION_LOOK
         );
         assert!(pack.looks[0].options.cube_reflection);
+        assert_eq!(pack.looks[1].name, native_render::water::COAST_LOOK);
+        for (i, sheet) in pack.surfaces.iter().enumerate() {
+            assert_eq!(sheet.look == 1, i >= usize::from(COAST));
+        }
         assert!(!textures.is_empty());
         for i in 0..OPEN {
             let slot = (i % RIVER) / 2 + 1;
