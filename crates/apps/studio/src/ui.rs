@@ -1882,7 +1882,7 @@ impl Studio {
         actions: &mut Vec<Action>,
     ) {
         // No window padding: the picture runs to the pane's edges, and the
-        // strip pads itself (8 pt in, 4 above and below its 26 pt row).
+        // strip pads itself (12 pt in, 4 above and below its 26 pt row).
         let padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let key = self.keys.panels(Scope::Level).viewport.clone();
         frame::pinned(ui.window(&key), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)

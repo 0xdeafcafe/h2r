@@ -834,14 +834,14 @@ pub const CONTROL_H_COMPACT: f32 = 22.0;
 /// A list, tree or menu row in the comfortable density. Form rows are
 /// [`CONTROL_H`] plus 4 of spacing. [`row_h`] is the current density's.
 pub const ROW_H: f32 = 26.0;
-/// A row in the compact density: form rows are 22 plus 2 of spacing.
+/// A row in the compact density: form rows are 22 plus 4 of spacing.
 pub const ROW_H_COMPACT: f32 = 22.0;
 /// The viewport's tool strip and the bench's head rows.
 pub const STRIP_H: f32 = 34.0;
 /// The gap between two panes: a 1 pt hairline.
 pub const PANE_GAP: f32 = 1.0;
 /// Insets on a one-row viewport strip, in logical points.
-pub const STRIP_INSET_X: f32 = 8.0;
+pub const STRIP_INSET_X: f32 = STRIP_EDGE;
 pub const STRIP_INSET_Y: f32 = (STRIP_H - CONTROL_H) * 0.5;
 /// Space between adjacent choices in a segmented control.
 pub const SEGMENT_GAP: f32 = TIGHT;
@@ -6107,7 +6107,36 @@ mod tests {
         }
         assert_eq!(current_density(), Density::Comfortable);
         assert_eq!((BAR, STRIP_H, DRAWER_ROW), (32.0, 34.0, 36.0));
+        assert_eq!(STRIP_INSET_X, 12.0);
         assert_eq!(STRIP_INSET_Y, 4.0);
+    }
+
+    #[test]
+    fn section_and_page_gaps_include_the_preceding_item_spacing_once() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = crate::headless::Headless::new([640.0, 480.0], 1.0) else {
+            return;
+        };
+        h.draw(|ui| {
+            ui.window("Gaps###gap-test").size([420.0, 360.0], dear_imgui_rs::Condition::Always).build(|| {
+                let origin = ui.cursor_screen_pos();
+                section_gap(ui);
+                assert_eq!(ui.cursor_screen_pos(), origin);
+                for d in [Density::Comfortable, Density::Form, Density::Compact] {
+                    let _density = density(ui, d);
+                    ui.dummy([20.0, control_h()]);
+                    let bottom = ui.item_rect_max()[1];
+                    section_gap(ui);
+                    assert_eq!(ui.cursor_screen_pos()[1] - bottom, 8.0, "{d:?}");
+                    ui.dummy([20.0, control_h()]);
+                    let bottom = ui.item_rect_max()[1];
+                    gap_after_item(ui, PAGE_MARGIN);
+                    assert_eq!(ui.cursor_screen_pos()[1] - bottom, 24.0, "{d:?}");
+                    assert_eq!(ui.clone_style().item_spacing(), d.space().item_spacing);
+                }
+            });
+        })
+        .unwrap();
     }
 
     /// One rail: the World's tools, the tag library's strip, the Pose

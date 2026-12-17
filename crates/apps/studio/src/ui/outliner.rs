@@ -460,15 +460,15 @@ mod tests {
     fn the_card_keeps_its_text_and_leaves_a_narrow_rows_thumbnail_to_the_details() {
         let wide = [400, 225];
         // A side panel: 30 % of the row, its aspect kept.
-        assert_eq!(thumb_size(300.0, Some(wide), 6.0), Some([90.0, 51.0]));
+        assert_eq!(thumb_size(300.0, Some(wide), theme::EDGE), Some([90.0, 51.0]));
         // Never wider than 96 nor taller than 64.
-        assert_eq!(thumb_size(900.0, Some(wide), 6.0), Some([96.0, 54.0]));
-        assert_eq!(thumb_size(900.0, Some([100, 200]), 6.0), Some([32.0, 64.0]));
+        assert_eq!(thumb_size(900.0, Some(wide), theme::EDGE), Some([96.0, 54.0]));
+        assert_eq!(thumb_size(900.0, Some([100, 200]), theme::EDGE), Some([32.0, 64.0]));
         // A row that would keep the text under 120 pt has no thumbnail.
-        assert_eq!(thumb_size(179.0, Some(wide), 6.0), None);
-        assert!(thumb_size(180.0, Some(wide), 6.0).is_some());
-        assert_eq!(thumb_size(300.0, None, 6.0), None);
-        assert_eq!(thumb_size(300.0, Some([0, 10]), 6.0), None);
+        assert_eq!(thumb_size(188.0, Some(wide), theme::EDGE), None);
+        assert!(thumb_size(189.0, Some(wide), theme::EDGE).is_some());
+        assert_eq!(thumb_size(300.0, None, theme::EDGE), None);
+        assert_eq!(thumb_size(300.0, Some([0, 10]), theme::EDGE), None);
     }
 
     #[test]
