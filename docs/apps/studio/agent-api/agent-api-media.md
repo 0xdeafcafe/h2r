@@ -289,7 +289,15 @@ owner's side is [Reviewing agent work](../guide/editor-guide-content.md#reviewin
 | `review.wait` | `id` or `any` (with `after?`), `timeout_ms` | `{resolved, item, seq, waited_ms}` |
 
 An item is `{id, kind, title, note, target, state, comment, image_job,
-candidate, prompt, created_unix, seq}`. `kind` and `target` go together:
+candidate, prompt, created_unix, seq, map}`. `map` is the map that was
+open when the item was added, `null` in a list written before it was
+kept. `kind` and `target` go together:
+
+A picture for a bitmap slot lives in a map. With no map open, opening,
+regenerating or accepting the item opens the map it was queued in (an
+older item's: the main menu map, where the interface art lives). The
+image an earlier session added for the picture is not in the map until
+the picture is accepted: it is added back, empty, for the item to open in.
 
 | `kind` | `target` | Opening it shows |
 |---|---|---|

@@ -55,6 +55,7 @@ use super::shell::Dest;
 use super::{Action, App, Doc, Pick, UiScreens, tag_api};
 use crate::device_build::android_key::{self, KeyOp, Refusal};
 use crate::imagegen::{Alpha, RefOrigin};
+use map::TagId;
 
 /// The list's file name, in the project's package or the workspace.
 pub const FILE: &str = "review.json";
@@ -388,6 +389,9 @@ pub struct Item {
     /// The list's verdict count when this one was given (0 before one):
     /// what `review.wait {any}` orders the verdicts by.
     pub seq: u64,
+    /// The map that was open when the item was added: where the bitmap
+    /// an image item is for lives. An item read from an older list has none.
+    pub map: Option<String>,
 }
 
 impl Item {
@@ -408,6 +412,7 @@ impl Item {
             "prompt": c.map(|c| c.prompt.clone()),
             "created_unix": self.created,
             "seq": self.seq,
+            "map": self.map,
         })
     }
 
@@ -439,6 +444,7 @@ impl Item {
             image,
             created: v["created_unix"].as_u64().unwrap_or(0),
             seq: v["seq"].as_u64().unwrap_or(0),
+            map: text("map").map(str::to_owned),
         })
     }
 }
@@ -776,6 +782,7 @@ impl App {
             image,
             created: now(),
             seq: 0,
+            map: self.loaded_map().map(str::to_owned),
         });
         self.save_reviews();
         self.info(format!("review {id}: {} waits for a verdict", title.trim()));
@@ -1038,6 +1045,44 @@ impl App {
         }
     }
 
+    /// The bitmap of an image item, with the image the item is for in it.
+    /// A Studio that has just started has no map open, and a picture for a
+    /// bitmap slot is opened, regenerated and accepted in the map its
+    /// bitmap lives in: with no map open, that map is opened here (the one
+    /// the item was queued in; an older item's, the main menu's, where the
+    /// interface art lives). A map that is open stays: the message then
+    /// names the one the picture belongs to. An image an earlier session
+    /// added for the picture is not in the map until the picture is
+    /// accepted, so a kept candidate's slot is added back, empty.
+    fn review_bitmap(&mut self, item: &Item) -> Result<TagId, String> {
+        let Some(Target::Bitmap { bitmap, image }) = &item.target else {
+            return Err(format!("review {} is not a picture for a bitmap slot", item.id));
+        };
+        let (bitmap, image) = (bitmap.clone(), *image);
+        if !self.session.is_open() {
+            let map = item.map.clone().unwrap_or_else(|| super::cinematics::MENU_MAP.to_owned());
+            self.dispatch(Action::SelectMap(map.clone()));
+            if self.loaded_map() != Some(map.as_str()) {
+                return Err(format!(
+                    "no map is open, and {map} did not open: it holds the bitmap this picture is for"
+                ));
+            }
+        }
+        let tag = self.resolve_bitmap(&bitmap).map_err(|e| match &item.map {
+            Some(map) if self.loaded_map() != Some(map.as_str()) => {
+                format!("{e}: the picture belongs to the {map} map, which is not the one open")
+            }
+            _ => e,
+        })?;
+        // The bitmap is read into the Textures tool first: its image count
+        // is known there, and nowhere else, once the map has changed.
+        self.ensure_bitmap(tag)?;
+        while self.textures.open.get(&tag).is_some_and(|t| t.images.len() <= image as usize) {
+            self.image_new_slot(&bitmap, 0, None)?;
+        }
+        Ok(tag)
+    }
+
     /// Accepts a candidate whose job is gone (an earlier session's): its
     /// picture imported into the slot as one Textures undo step.
     fn review_import(&mut self, id: u64, item: &Item, c: &Candidate) -> Result<String, String> {
@@ -1053,7 +1098,7 @@ impl App {
                 path.display()
             ));
         }
-        let tag = self.resolve_bitmap(bitmap)?;
+        let tag = self.review_bitmap(item)?;
         self.bitmap_action(BitmapAction::Select { tag, image: *image })?;
         self.bitmap_action(BitmapAction::Import {
             tag,
@@ -1082,6 +1127,7 @@ impl App {
         if prompt.trim().is_empty() {
             return Err("the prompt is empty".to_owned());
         }
+        self.review_bitmap(&item)?;
         let previous = item
             .image
             .as_ref()
@@ -1139,7 +1185,7 @@ impl App {
         self.reviews.focus = true;
         match &item.target {
             Some(Target::Bitmap { bitmap, image }) => {
-                let tag = self.resolve_bitmap(bitmap)?;
+                let tag = self.review_bitmap(&item)?;
                 self.go(Dest::Doc(Doc::Tag(tag)))?;
                 self.bitmap_action(BitmapAction::Select { tag, image: *image })?;
             }
