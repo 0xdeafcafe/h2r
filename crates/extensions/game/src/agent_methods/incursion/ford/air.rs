@@ -319,6 +319,7 @@ pub(in super::super) mod live {
         flights: Flights,
         object: Option<u32>,
         pending: Option<(Action, PendingCall)>,
+        on_station: bool,
         error: Option<String>,
     }
 
@@ -344,12 +345,13 @@ pub(in super::super) mod live {
                 flights: Flights::default(),
                 object: None,
                 pending: None,
+                on_station: false,
                 error: None,
             })
         }
 
         pub(super) fn overhead(&self) -> bool {
-            self.stage == Stage::Hover && self.error.is_none()
+            self.stage == Stage::Hover && self.on_station && self.error.is_none()
         }
 
         pub(super) fn view(&self) -> Value {
@@ -371,14 +373,15 @@ pub(in super::super) mod live {
         }
 
         fn check_hover(&mut self, m: &dyn GuestMemory) {
-            if self.overhead()
-                && let Some(id) = self.object
-                && (!matches!(owned(m, id, self.tag), Ok(true))
-                    || !ship::ship_position(m, id)
-                        .is_some_and(|p| distance2(p, self.route.hover) < 1.))
-            {
-                self.error = Some("ford ship off station".into());
-            }
+            // Physics runs between acknowledged transforms. A missed
+            // sample closes the bay for this tick. Keep flying the path
+            // and let Action recheck ownership before every move.
+            self.on_station = self.stage == Stage::Hover
+                && self.object.is_some_and(|id| {
+                    matches!(owned(m, id, self.tag), Ok(true))
+                        && ship::ship_position(m, id)
+                            .is_some_and(|p| distance2(p, self.route.hover) < 1.)
+                });
         }
 
         // A rejected put still owes the world a checked removal. Retain the
@@ -472,6 +475,7 @@ pub(in super::super) mod live {
                 flights: Flights::default(),
                 object: Some(5),
                 pending: None,
+                on_station: false,
                 error: None,
             }
         }
@@ -486,9 +490,16 @@ pub(in super::super) mod live {
                 assert_eq!(at.steps[0].at, f.route.hover);
                 assert!(!f.overhead());
                 f.next(5, 180).unwrap(); // the final inbound put returned late
+                assert!(!f.overhead());
+                f.on_station = true;
                 assert!(f.overhead());
                 assert_eq!(f.since, 180);
                 for t in 0..HOVER {
+                    if t == HOVER - 15 {
+                        f.check_hover(&guest_layout::testing::FakeGuest::new());
+                        assert!(!f.overhead());
+                        assert!(f.error.is_none());
+                    }
                     let s = f.flights.step(t);
                     assert_eq!(s.steps[0].at, f.route.hover);
                     assert_eq!(s.steps[0].forward, EAST);

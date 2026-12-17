@@ -361,7 +361,8 @@ and a manifest of up to two Elites or Grunts. Six or fewer initial defenders
 keep the delayed Grunt pair.
 
 Only a verified hover over clear ramp posts
-permits deployment. Completion closes deployment. Relic pickup also directs
+permits deployment. Drift pauses deployment while the flight continues.
+Completion closes deployment. Relic pickup also directs
 surviving upper landing and ramp sentries to intercept at the approach.
 
 Track `native.flyover` for direction, phase, object handle, hover point,

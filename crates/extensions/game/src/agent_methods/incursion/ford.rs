@@ -370,7 +370,7 @@ impl Ford {
                 w.landed = true;
             }
         }
-        if tick < w.next_at {
+        if tick < w.next_at || (self.air.busy() && !self.air.overhead()) {
             return Ok(());
         }
         let Some(troop) = w.next(self.grunts.is_some()) else {

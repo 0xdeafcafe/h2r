@@ -354,8 +354,9 @@ impl Response {
         if self.pending.is_some() || self.error.is_some() {
             return Ok(());
         }
-        if let Err(e) = station.check(m) {
-            self.error = Some(e);
+        // A transient correction must not discard the remaining seats.
+        // The guest verifies the actual hover again at deployment.
+        if station.check(m).is_err() {
             return Ok(());
         }
         if craft == Some(Craft::Pelican) && active && self.pod.is_none() {
