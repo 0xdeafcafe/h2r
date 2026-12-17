@@ -252,6 +252,38 @@ fn overlapping_returns_only_the_faces_a_box_touches_ascending() {
 }
 
 #[test]
+fn region_edits_keep_box_hits_in_slot_order_across_freed_and_reused_slots() {
+    let mut state = State::new();
+    let mut hulls: Vec<_> = (0..107).map(|i| cube((i * 13 % 107) as f32 - 40., 1.)).collect();
+    for edit in 0..4 {
+        match edit {
+            1 => hulls.retain(|h| h.planes[0][3] as i32 % 3 == 0),
+            2 => hulls.extend((0..40).map(|i| cube(3. * i as f32 - 90., 2.))),
+            3 => hulls.clear(),
+            _ => {}
+        }
+        state.publish(&hulls);
+        for i in -90..90 {
+            for width in [0., 0.125, 4., 180.] {
+                let min = [i as f32, 0.5, 1.];
+                let max = [i as f32 + width, 1., 2.];
+                let mut expected = vec![42];
+                for (idx, slot) in state.slots.iter().enumerate() {
+                    if let Some(f) = &slot.face
+                        && (0..3).all(|a| f.min[a] <= max[a] && f.max[a] >= min[a])
+                    {
+                        expected.push(key(idx as u16, slot.generation));
+                    }
+                }
+                let mut got = vec![42];
+                state.overlapping(min, max, &mut got);
+                assert_eq!(got, expected, "edit {edit}, {min:?}..{max:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn an_empty_publish_makes_overlapping_write_nothing() {
     let mut s = State::new();
     s.publish(&[cube(0.0, 2.0)]);

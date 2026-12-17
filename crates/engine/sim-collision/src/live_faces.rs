@@ -24,6 +24,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::hulls::Hull;
 use crate::patches::{self, Set};
 
+mod index;
+
 /// One face of a hull: a convex polygon on one plane.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Face {
@@ -135,6 +137,7 @@ struct Held {
 
 struct State {
     slots: Vec<Slot>,
+    index: index::Index,
     free: BTreeSet<u16>,
     held: Vec<Held>,
     stats: Stats,
@@ -144,6 +147,7 @@ impl State {
     const fn new() -> Self {
         State {
             slots: Vec::new(),
+            index: index::Index::new(),
             free: BTreeSet::new(),
             held: Vec::new(),
             stats: Stats {
@@ -208,6 +212,7 @@ impl State {
         self.stats.faces = kept.iter().map(|h| h.slots.len() as u32).sum();
         self.stats.dropped = kept.iter().map(|h| (h.total - h.slots.len()) as u32).sum();
         self.held = kept;
+        self.index.rebuild(&self.slots);
     }
 
     fn allocate(&mut self) -> Option<u16> {
@@ -226,12 +231,7 @@ impl State {
 
     fn overlapping(&mut self, min: [f32; 3], max: [f32; 3], out: &mut Vec<u32>) {
         let before = out.len();
-        for (i, s) in self.slots.iter().enumerate() {
-            let Some(f) = &s.face else { continue };
-            if (0..3).all(|a| f.min[a] <= max[a] && f.max[a] >= min[a]) {
-                out.push(key(i as u16, s.generation));
-            }
-        }
+        self.index.query(&self.slots, min, max, out);
         self.stats.queries += 1;
         self.stats.keys += (out.len() - before) as u64;
     }

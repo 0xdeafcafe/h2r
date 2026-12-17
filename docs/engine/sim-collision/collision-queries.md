@@ -515,10 +515,15 @@ The same publish hands the hulls to `sim_collision::live_faces`, which
 turns every hull's planes into convex face polygons (`hulls::faces`: a
 ring wound counter-clockwise seen from outside, at most 8 corners, a
 larger face cut into fans) and gives each a key,
-`6 << 29 | generation << 16 | slot` (generation 13 bits, slot 16 bits, the
-split retail uses for a level key's part field; retail emits types 1 to 5).
+`6 << 29 | generation << 16 | slot` (12 generation bits and 16 slot bits).
+Bit 28 distinguishes terrain triangles from hull faces.
 A hull identical to one held, by its planes' bits, keeps its slots and
 keys.
+
+Each publication rebuilds the [bounds index](../../../crates/engine/sim-collision/src/live_faces/index.rs)
+over blocks of eight slots and groups of sixteen blocks.
+Box and swept queries skip groups outside the query bounds and test the
+remaining faces in slot order. Terrain keys follow the hull keys.
 
 A hull that went frees its slots and bumps their generation, so a
 key still held for it answers stale, even when a new hull takes the slot.
