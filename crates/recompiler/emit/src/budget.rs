@@ -1,11 +1,9 @@
 //! The machine's compile budget for the image build's workers
-//! (docs/dev/build-speed.md, "The job pool").
+//! (docs/dev/build-worktrees.md, "The job pool").
 //!
-//! When `CARGO_MAKEFLAGS` (or `MAKEFLAGS`) names a jobserver, as the agents'
-//! job pool hook sets for `h2` and cargo commands, every worker but the
-//! first takes a token before each item and gives it back after. The first
-//! runs on the process's implicit token. With no jobserver nothing is
-//! taken and the workers run as before.
+//! Each item runs on the process's implicit worker or borrows a jobserver
+//! token. Workers can share the implicit worker even when every extra token
+//! has been withdrawn. Without a jobserver they run unrestricted.
 //!
 //! ```ignore
 //! let seats = budget::Seats::new();
@@ -22,8 +20,7 @@
 //! });
 //! ```
 
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 fn client() -> Option<&'static jobserver::Client> {
     static CLIENT: OnceLock<Option<jobserver::Client>> = OnceLock::new();
@@ -36,54 +33,56 @@ fn client() -> Option<&'static jobserver::Client> {
         .as_ref()
 }
 
-/// Hands each worker of one pool its seat.
+/// The implicit permit belongs to the pool, not to the first thread.
+/// Pinning it to one thread can strand the last chunks on other threads
+/// when the scheduler reduces a running build to one worker.
 #[derive(Default)]
-pub struct Seats(AtomicUsize);
+pub struct Seats(Mutex<()>);
 
 impl Seats {
     pub const fn new() -> Self {
-        Self(AtomicUsize::new(0))
+        Self(Mutex::new(()))
     }
 
-    /// This worker's seat; the first taken runs free.
-    pub fn take(&self) -> Seat {
-        Seat { free: self.0.fetch_add(1, Ordering::Relaxed) == 0 }
+    pub fn take(&self) -> Seat<'_> {
+        Seat { implicit: &self.0, client: client() }
     }
 }
 
-/// One worker's place in the budget.
-pub struct Seat {
-    free: bool,
+pub struct Seat<'a> {
+    implicit: &'a Mutex<()>,
+    client: Option<&'a jobserver::Client>,
 }
 
-impl Seat {
-    /// A token for one item, held until dropped; none for the free seat or
-    /// with no jobserver (or one that fails, which then limits nothing).
-    pub fn token(&self) -> Option<jobserver::Acquired> {
-        if self.free {
-            return None;
+pub enum Permit<'a> {
+    Implicit(MutexGuard<'a, ()>),
+    Borrowed(jobserver::Acquired),
+}
+
+impl Seat<'_> {
+    /// Hold until this item finishes. If every token is in use, wait on
+    /// the local lock, which always comes back even with an empty FIFO.
+    pub fn token(&self) -> Option<Permit<'_>> {
+        let client = self.client?;
+        if let Ok(guard) = self.implicit.try_lock() {
+            return Some(Permit::Implicit(guard));
         }
-        client()?.acquire().ok()
+        if let Ok(Some(token)) = client.try_acquire() {
+            return Some(Permit::Borrowed(token));
+        }
+        Some(Permit::Implicit(self.implicit.lock().unwrap_or_else(|e| e.into_inner())))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_first_seat_is_free() {
-        let seats = Seats::new();
-        assert!(seats.take().free);
-        assert!(!seats.take().free);
-        assert!(!seats.take().free);
-    }
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[cfg(unix)]
     #[test]
     fn a_jobserver_caps_the_workers_at_its_tokens_plus_the_free_seat() {
         use std::io::Write;
-        use std::sync::atomic::AtomicUsize;
         let path = std::env::temp_dir().join(format!("emit-budget-{}", std::process::id()));
         let _ = std::fs::remove_file(&path);
         assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
@@ -107,6 +106,10 @@ mod tests {
                 });
             }
         });
+        // Withdraw the only spare token. A worker other than the first
+        // still has to finish the final item.
+        let _withdrawn = client().unwrap().try_acquire().unwrap().unwrap();
+        assert!(matches!(seats.take().token(), Some(Permit::Implicit(_))));
         let _ = std::fs::remove_file(&path);
         assert!(client().is_some(), "the fifo jobserver was not read");
         assert_eq!(most.load(Ordering::SeqCst), 2, "one token plus the free seat");

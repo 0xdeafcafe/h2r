@@ -3,6 +3,27 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd -P)
 src="$root/scripts/agent-build.rs"
+cache="${H2_CACHE_DIR:-$HOME/Library/Caches/h2recomp}"
+pool="$cache/bin/h2-jobpool"
+# Use the installed service for all agent harnesses, even without Bash hooks.
+# Older installations have no adaptive status file.
+if [ "${1:-}" = --admitted ]; then
+    # The service starts this script again under the same PID. Bootstrap
+    # the Rust launcher inside the reservation on a cold worktree.
+    shift
+elif [ -x "$pool" ] && [ -f "$cache/jobpool/adaptive.json" ]; then
+    case "${1:-}" in
+        --status) "$pool" status && exit 0 ;;
+        --worker) shift; exec "$pool" worker "$@" ;;
+        *) exec "$pool" exec "$root/scripts/agent-build" --admitted "$@" ;;
+    esac
+elif [ "${1:-}" = --worker ]; then
+    shift
+    [ "$#" -gt 0 ] || { echo "usage: scripts/agent-build --worker COMMAND ..." >&2; exit 2; }
+    echo "agent-build: no shared service, running one local worker" >&2
+    export CARGO_BUILD_JOBS=1 RAYON_NUM_THREADS=1 RUST_TEST_THREADS=1 NEXTEST_TEST_THREADS=1
+    exec nice -n 10 "$@"
+fi
 # A status query must not create target/ before the worktree's first
 # Cargo command links and seeds it.
 uid=$(id -u)

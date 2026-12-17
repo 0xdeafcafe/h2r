@@ -73,7 +73,10 @@ See [docs/dev/multi-game.md](docs/dev/multi-game.md).
   current job budget. Prefix local agent builds, checks and tests with
   `scripts/agent-build`, as in `scripts/agent-build cargo check -p cli --tests`
   or `scripts/agent-build cargo xtask test -p cli`. Run one build at a time
-  in each worktree. Leave the owner's direct builds and play commands alone.
+  in each worktree. Run standalone compilers, replays and other CPU-heavy
+  helpers with `scripts/agent-build --worker COMMAND [ARGS...]`. Give each
+  concurrent worker its own invocation. Leave the owner's direct builds
+  and play commands alone.
 - **Idle lab.** To check the CLI and game image on another machine, use
   `h2 lab build --host NAME --branch NAME --build-env H2_OPT=2 --wait`
   with the idle host and a local branch containing the changes. Check the

@@ -393,30 +393,29 @@ It runs the target's own `debug/xtask` when it exists.
 
 The coordinator batches checks for the affected packages and finishes
 each command before starting another build or test in the same worktree.
-Other worktrees can start immediately. Only commands prefixed with
-`scripts/agent-build` use the launcher, so the owner's direct builds and
-play commands keep their usual settings.
+Worktrees share the [job pool](#the-job-pool) through `scripts/agent-build`.
+The owner's direct builds and play commands keep their usual settings.
 
 ```sh
 scripts/agent-build --status
 scripts/agent-build cargo check -p game -p cli --tests
 scripts/agent-build cargo xtask test -p game -E 'test(mailbox)'
 scripts/agent-build cargo build -p cli --bin h2
+scripts/agent-build --worker ./replay "$image"
 ```
 
-`--status` reports the CPU count, active Cargo and nextest processes,
-compiler and linker counts, and the estimated job budget. The launcher
-takes a fresh snapshot at each invocation. It reserves
-two CPUs where possible, shares up to eight jobs across builds, and
-allows at least one job even when busy. Simultaneous starts can see the
-same snapshot, so this is an estimate.
+`--status` shows worker reservations, the current budget, running and
+waiting commands, game detection and outside workers. With no installation,
+the Rust launcher estimates the next command's budget from a process
+snapshot. A sandbox that denies process listing gets one local worker.
 
-The launcher supports `cargo check`, `build`, `clippy`, `xtask` and
-`h2 build` or `h2 emit`. It caps Cargo jobs and test threads, keeps
-smaller limits, and supplies a job count for the image tools. It leaves
-arguments after `--` and nextest filters alone. The shell script caches a
-standalone Rust helper outside the worktree's Cargo target so a status
-query can run while that target is busy.
+Use the launcher for `cargo check`, `build`, `clippy`, `xtask`, `h2 build`,
+`h2 emit` and `scripts/game-web.sh`. Use `--worker` for one standalone
+compiler, replay or sequential script. Launch parallel helpers separately
+so each gets a slot.
+
+The launcher preserves arguments after `--` and
+nextest filters. It caches the Rust helper outside the worktree target.
 
 An idle lab host can check the CLI and game image for a committed local
 branch. Supply the host and branch names, then compare the reported
@@ -504,33 +503,43 @@ branches.
 
 #### The job pool
 
-Environments with the job pool hook installed also share a compile
-budget across processes. `h2-jobpool` (`scripts/jobpool`, Go) is a
-launchd daemon that holds two GNU make jobserver FIFOs in
-`~/Library/Caches/h2recomp/jobpool/`. Its PreToolUse hook puts
-`CARGO_MAKEFLAGS=--jobserver-auth=fifo:<pool>` before each cargo or `h2` in a
-Bash command. cargo and rustc take a token per job from that pool, and so do
-the image build's workers: lifting, C output and its clang shards, and the
-Cranelift shards (`emit::budget`, used by `emit::par`, `emit::compile`,
-`clif`). In a pool of workers the first runs on the process's own token
-and each other takes one per item.
+The per-user macOS service `h2-jobpool` in `scripts/jobpool` assigns a
+single budget across worktrees. It reserves two CPUs where possible,
+with a ceiling of eight workers. During `h2 play`, `run`, `sim`, `serve`
+or a bundled game it caps the budget at three.
 
-The hook also starts each compile under `nice -n 10`: cargo (but not
-`cargo h2` or `cargo run`, which start the game) and `h2 build` or
-`h2 emit`. A compile can fill every token while the machine is idle, and
-the user's apps and a running game still get their cores first.
+Compilers, linkers and
+replays outside the pool reduce that allowance to a minimum of one.
+These are job counts. A compiler may use multiple threads.
 
-| Pool | Who | Tokens (10 cores) |
-|---|---|---|
-| `lane` | subagents and lane worktrees | 6, fixed |
-| `batch` | the coordinator (main checkout, `COORDINATOR_WORKTREES`) | 9 while no lane compiles, 2 while one does |
+Each command registers its PID and a private GNU make jobserver FIFO under
+`h2-jobpool/` in the installation checkout's common Git directory.
+Worktrees can reach this directory even with a private temporary directory
+and no access to process listings.
 
-Each cargo also runs one job on its own implicit token. A lane's check
-never queues behind the coordinator's batch, so it ends inside the
-lane's prompt-cache window. The daemon rebalances every 2 s and resets
-both pools while no cargo or rustc runs, which returns tokens a killed
-cargo held. With the daemon down the hook changes nothing and cargo uses
-its own `-j`.
+The service publishes status in
+`~/Library/Caches/h2recomp/jobpool/adaptive.json`. A stale service leaves
+the launcher in single-worker mode. The agent Bash hook wraps direct
+compile commands. The launcher works independently of the hook.
+
+The scheduler counts each command's implicit worker, interleaves requests
+by session, then divides the remaining capacity among commands up to their
+job limits. Cargo, rustc and image workers borrow extras through
+`CARGO_MAKEFLAGS`. Nested builds inherit the FIFO. Test runners and
+standalone helpers use one worker each.
+
+On macOS the launcher requests
+nice 10 and utility QoS for agent work. The shell's own commands keep
+their normal priority.
+
+Every 250 ms the service reclaims exited commands and removes excess
+tokens when they return. It checks for gameplay each second during builds.
+Existing workers finish their items. If the running commands alone exceed
+the new budget, new commands wait for an exit.
+
+Image workers share their
+implicit permit in `crates/recompiler/emit/src/budget.rs` so they can
+finish even with zero extra tokens.
 
 Two hooks that both rewrite one command race, and only one rewrite
 runs. rtk's global hook (`rtk hook claude`, which turns `cargo build`
@@ -540,11 +549,11 @@ cargo alone, and this hook makes the whole rewrite:
 | Step | Where |
 |---|---|
 | rtk skips cargo | `~/Library/Application Support/rtk/config.toml`: `[hooks]` `exclude_commands = ["^cargo"]` |
-| `rtk` before `cargo build/check/test/clippy/fmt` | `rtkFilters` |
+| `rtk` before `cargo build/check/test/clippy` | `rtkFilters` |
 | rtk's rewrite of the command's other parts (`git`, `ls`) | `rtkRewrite` (`rtk rewrite`) |
 
 ```sh
-go run ./scripts/jobpool install   # build, copy to the cache's bin, start under launchd
+go -C scripts/jobpool run . install
 ~/Library/Caches/h2recomp/bin/h2-jobpool status
 (cd scripts/jobpool && go test ./...)
 ```
