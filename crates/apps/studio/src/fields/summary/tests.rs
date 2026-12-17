@@ -168,3 +168,110 @@ group trak 0x38
     assert_eq!((facts.set, facts.total), (6, 10));
     assert_eq!(facts.tiles[2].value, "1");
 }
+
+use crate::app::{Action, Doc, frame::{Link, Scope}};
+use crate::headless::{Headless, ONE_CONTEXT};
+use crate::script::{Button, Step};
+
+fn open(h: &mut Headless, app: &mut App) {
+    let tag = tag_tests::weap_id();
+    app.frame.world_beside = Some(false);
+    h.step(app, &Step::Wait(4)).unwrap();
+    let address = app.tag_address(tag).unwrap();
+    app.frame.chain.restore(None);
+    app.frame.chain.hop(Link { address, lens: "data".into(), selection: None, scope: Scope::Everywhere });
+    h.step(app, &Step::Wait(2)).unwrap();
+    if app.front_doc() != Some(Doc::Tag(tag)) {
+        app.dispatch(Action::OpenDoc(Doc::Tag(tag)));
+    }
+    crate::api::Api::new().call(app, "tag.view", serde_json::json!({"tag": tag.0, "tab": "data"})).unwrap();
+    h.step(app, &Step::Wait(6)).unwrap();
+}
+
+fn click(h: &mut Headless, app: &mut App, label: &str) {
+    h.step(app, &Step::Click(label.into(), Button::Left)).unwrap();
+}
+
+fn landed(h: &Headless, app: &App, path: &str) {
+    let panel = &h.studio.tags.panel;
+    let selected = panel.selected.as_ref().unwrap();
+    assert_eq!(selected.path, path);
+    let focus = tag_api::field_focus(&app.tags, tag_tests::weap_id(), path).unwrap();
+    assert_eq!(selected.address, focus.address);
+    let index = panel.drawn.iter().position(|r| r.path == path).expect("target row drawn");
+    let y = panel.drawn_y[index];
+    let form = app.tag_views.live.drawn.form.unwrap();
+    assert!(form[1] <= y && y < form[3], "{path} at {y} outside {form:?}");
+    assert!(app.tag_views.live.scroll.form > 0.0);
+}
+
+#[test]
+fn tag_data_summary_jump_opens_the_magazine_and_scrolls_to_rounds() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1100.0, 800.0], 1.0) else { return };
+    let (_dir, mut app) = weapon("summary-jump");
+    open(&mut h, &mut app);
+    click(&mut h, &mut app, "###summary-magazines[0].rounds_loaded_maximum");
+    landed(&h, &app, LOADED);
+    assert!(app.tag_fields.form.is_open(tag_tests::weap_id(), "magazines"));
+}
+
+#[test]
+fn tag_data_summary_enter_reveals_an_inherited_field() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1100.0, 800.0], 1.0) else { return };
+    let (_dir, mut app) = fixture(*b"bipd", "summary-enter", Registry::builtin(), |_, _| {});
+    open(&mut h, &mut app);
+    let form = app.tag_views.live.drawn.form.unwrap();
+    // Give the form window focus in the Summary title row.
+    click(&mut h, &mut app, &format!("{},{}", form[0] + 30.0, form[1] + 10.0));
+    h.step(&mut app, &Step::Key(Key::Tab, 2)).unwrap();
+    h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+    h.step(&mut app, &Step::Wait(3)).unwrap();
+    landed(&h, &app, "default_team");
+}
+
+#[test]
+fn tag_data_summary_changed_filters_the_whole_tag() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else { return };
+    let dir = Temp::new("summary-changed");
+    let (mut app, ..) = tag_tests::app(&dir.0);
+    let action = tag_api::set_field(&app.tags, tag_tests::weap_id(), "speed", &serde_json::json!(4.0)).unwrap();
+    app.dispatch(Action::Tag(action));
+    open(&mut h, &mut app);
+    assert!(!app.tag_fields.changed);
+    click(&mut h, &mut app, "1 changed###summary-changed");
+    assert!(app.tag_fields.changed);
+    assert!(!app.tag_views.live.find.hidden);
+    assert!(!h.studio.tags.search_drawn.rows.is_empty());
+}
+
+#[test]
+fn tag_data_summary_inherited_layer_starts_folded_and_opens_on_click() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1100.0, 800.0], 1.0) else { return };
+    static REGISTRY: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    let registry = REGISTRY.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into("layers", "\
+struct item 0x4
+  0x0 f32 speed
+group weap 0x8
+  0x0 struct item item
+  0x4 u32 magnification_levels
+").unwrap();
+        Registry::build(&schema, &defs)
+    });
+    let dir = Temp::new("summary-layer");
+    let (mut app, ..) = tag_tests::app_with_registry(&dir.0, tag_tests::map(), registry);
+    let action = tag_api::set_field(&app.tags, tag_tests::weap_id(), "speed", &serde_json::json!(5.0)).unwrap();
+    app.dispatch(Action::Tag(action));
+    open(&mut h, &mut app);
+    let drawn = |h: &Headless, path: &str| h.studio.tags.panel.drawn.iter().any(|d| d.path == path);
+    assert!(drawn(&h, "magnification_levels"));
+    assert!(!drawn(&h, "speed"));
+    click(&mut h, &mut app, "Item section###card-fold");
+    assert!(drawn(&h, "speed"));
+}
