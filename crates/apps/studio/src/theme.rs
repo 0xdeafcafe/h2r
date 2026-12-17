@@ -6700,9 +6700,9 @@ fn value_well_left(ui: &Ui, x0: f32, x1: f32, number_w: f32, bar: Option<&ValueB
 }
 
 /// The end of a value control's track before a well for a number
-/// `widest` points wide, padded 6 points each side; at least half way.
+/// `widest` points wide with the control inset on both sides. The track keeps at least half the width.
 fn value_track_end(x0: f32, x1: f32, widest: f32) -> f32 {
-    (x1 - widest - 12.0).max(x0 + (x1 - x0) * 0.5).round()
+    (x1 - widest - 2.0 * GAP).max(x0 + (x1 - x0) * 0.5).round()
 }
 
 /// A slider `width` wide with its value beside the track rather than on
@@ -6718,7 +6718,7 @@ pub fn slider_f32(ui: &Ui, label: &str, v: &mut f32, lo: f32, hi: f32, decimals:
     let typing = unsafe { dear_imgui_rs::sys::igTempInputIsActive(dear_imgui_rs::sys::igGetID_Str(cid.as_ptr())) };
     let widest = [lo, hi, *v].iter().map(|&e| ui.calc_text_size(format!("{e:.decimals$}"))[0]).fold(0.0, f32::max);
     let gap = space().item_spacing[0];
-    let well_w = widest + 12.0;
+    let well_w = widest + 2.0 * GAP;
     let track_w = (width - well_w - gap).max(width * 0.5).max(24.0);
     let format = format!("%.{decimals}f");
     ui.set_next_item_width(track_w);
@@ -6744,7 +6744,7 @@ pub fn slider_f32(ui: &Ui, label: &str, v: &mut f32, lo: f32, hi: f32, decimals:
     {
         let dl = paint();
         dl.add_rect([x, y0], [x + well_w, y0 + h], ink(INPUT)).rounding(control_r(CONTROL_R)).filled(true).build();
-        dl.add_text([x + well_w - 6.0 - number_w, text_top(ui, y0, h)], ink(TEXT), number);
+        dl.add_text([x + well_w - GAP - number_w, text_top(ui, y0, h)], ink(TEXT), number);
     }
     ui.dummy([well_w, h]);
     let visible = shown(label);
@@ -6862,12 +6862,12 @@ pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar
         dl.add_line([right, y0 + 3.0], [right, y1 - 3.0], ink(if active { ACCENT } else { DIM })).thickness(2.0).build();
     }
     let top = text_top(ui, y0, y1 - y0);
-    let label_room = track_x1 - x0 - 12.0;
+    let label_room = track_x1 - x0 - 2.0 * GAP;
     if !bar.label.is_empty() && label_room > 12.0 {
         let text = fit(ui, bar.label, label_room);
-        dl.add_text([x0 + 6.0, top], ink(if active || hovered { TEXT } else { DIM }), text);
+        dl.add_text([x0 + GAP, top], ink(if active || hovered { TEXT } else { DIM }), text);
     }
-    dl.add_text([x1 - 6.0 - number_w, top], ink(TEXT), number);
+    dl.add_text([x1 - GAP - number_w, top], ink(TEXT), number);
     drop(dl);
     if hovered {
         ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
@@ -6992,8 +6992,8 @@ mod visual_tool_tests {
 
     #[test]
     fn a_value_keeps_its_own_well_beside_the_track() {
-        // A 40-point number in a 200-point bar: the track ends 52 short.
-        assert_eq!(value_track_end(0.0, 200.0, 40.0), 148.0);
+        // A 40-point number in a 200-point bar: the track ends 56 short.
+        assert_eq!(value_track_end(0.0, 200.0, 40.0), 144.0);
         // A narrow bar keeps half its width for the track.
         assert_eq!(value_track_end(0.0, 60.0, 40.0), 30.0);
     }

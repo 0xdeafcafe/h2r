@@ -166,6 +166,7 @@ pub fn page_header(ui: &Ui, head: &PageHead<'_>) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
     theme::paint().add_line([x, y + 0.5], [x + avail, y + 0.5], ink(ui, theme::LINE_STRONG)).build();
     ui.dummy([avail, 1.0]);
+    theme::gap_after_item(ui, theme::GAP);
     clicked
 }
 
@@ -213,7 +214,7 @@ fn chip_tip(w: &WriteChip<'_>) -> String {
 /// The width a write chip asks for, at most [`CHIP_MAX`].
 pub fn write_chip_width(ui: &Ui, w: &WriteChip<'_>) -> f32 {
     let (target, count) = chip_words(w);
-    let count_w = count.map_or(0.0, |c| ui.calc_text_size(&c)[0] + 6.0);
+    let count_w = count.map_or(0.0, |c| ui.calc_text_size(&c)[0] + theme::TIGHT);
     (2.0 * CHIP_PAD + DOT_ROOM + ui.calc_text_size(&target)[0] + count_w).ceil().min(CHIP_MAX)
 }
 
@@ -226,7 +227,7 @@ pub fn write_chip(ui: &Ui, w: &WriteChip<'_>, width: f32) {
     let h = theme::control_h();
     let [x, y] = ui.cursor_screen_pos();
     let count_w = count.as_ref().map_or(0.0, |c| ui.calc_text_size(c)[0]);
-    let gap_w = if count.is_some() { 6.0 } else { 0.0 };
+    let gap_w = if count.is_some() { theme::TIGHT } else { 0.0 };
     let room = (width - 2.0 * CHIP_PAD - DOT_ROOM - count_w - gap_w).max(1.0);
     let shown = theme::fit_middle(ui, &target, room);
     let ty = y + ((h - ui.text_line_height()) * 0.5).round();
@@ -425,7 +426,7 @@ fn band(ui: &Ui, glyph: &str, (tone, soft): ([f32; 4], [f32; 4]), title: &str, b
     let line = ui.text_line_height();
     let control_h = theme::control_h();
     let inner_x = x + RAIL_W + BAND_PAD;
-    let glyph_w = if glyph.is_empty() { 0.0 } else { ui.calc_text_size(glyph)[0] + 6.0 };
+    let glyph_w = if glyph.is_empty() { 0.0 } else { ui.calc_text_size(glyph)[0] + theme::TIGHT };
     let text_x = inner_x + glyph_w;
     let text_room = x + w - BAND_PAD - text_x;
     let button_w = action.map(|a| theme::action_width(ui, a, ButtonKind::Secondary));
@@ -507,15 +508,15 @@ mod tests {
 
     #[test]
     fn header_commands_stay_beside_the_title_while_it_keeps_its_room() {
-        assert_eq!(row_width(&[60.0, 70.0], 6.0), 136.0);
-        assert_eq!(row_width(&[], 6.0), 0.0);
+        assert_eq!(row_width(&[60.0, 70.0], theme::GAP), 138.0);
+        assert_eq!(row_width(&[], theme::GAP), 0.0);
         // No commands: always beside.
-        assert!(actions_beside(10.0, 400.0, 0.0, 6.0));
+        assert!(actions_beside(10.0, 400.0, 0.0, theme::GAP));
         // A short title keeps its own width; a long one keeps TITLE_MIN.
-        assert!(actions_beside(80.0 + 136.0 + 6.0, 80.0, 136.0, 6.0));
-        assert!(!actions_beside(79.0 + 136.0 + 6.0, 80.0, 136.0, 6.0));
-        assert!(actions_beside(TITLE_MIN + 136.0 + 6.0, 900.0, 136.0, 6.0));
-        assert!(!actions_beside(TITLE_MIN + 135.0 + 6.0, 900.0, 136.0, 6.0));
+        assert!(actions_beside(80.0 + 138.0 + theme::GAP, 80.0, 138.0, theme::GAP));
+        assert!(!actions_beside(79.0 + 138.0 + theme::GAP, 80.0, 138.0, theme::GAP));
+        assert!(actions_beside(TITLE_MIN + 138.0 + theme::GAP, 900.0, 138.0, theme::GAP));
+        assert!(!actions_beside(TITLE_MIN + 137.0 + theme::GAP, 900.0, 138.0, theme::GAP));
     }
 
     #[test]
@@ -545,9 +546,9 @@ mod tests {
 
     #[test]
     fn a_band_puts_its_action_under_the_text_when_narrow() {
-        assert_eq!(band_layout(400.0, Some(80.0), 6.0), (true, 314.0));
-        assert_eq!(band_layout(BAND_TEXT_MIN + 85.0, Some(80.0), 6.0), (false, BAND_TEXT_MIN + 85.0));
-        assert_eq!(band_layout(200.0, None, 6.0), (false, 200.0));
+        assert_eq!(band_layout(400.0, Some(80.0), theme::GAP), (true, 312.0));
+        assert_eq!(band_layout(BAND_TEXT_MIN + 87.0, Some(80.0), theme::GAP), (false, BAND_TEXT_MIN + 87.0));
+        assert_eq!(band_layout(200.0, None, theme::GAP), (false, 200.0));
     }
 
     #[test]

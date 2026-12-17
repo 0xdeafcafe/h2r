@@ -255,7 +255,7 @@ See [The form](editor-tags.md#the-form) for element controls.
 | Property | Value |
 |---|---|
 | Icon | 16 pt in a `control_h` square. Lucide where the cut has the shape; a drawn `ToolGlyph` where it has not (mesh, sky, weather). One glyph, one meaning |
-| Bar | `control_h` high, 120 to 220 wide, never the pane's width. Label 6 pt in from the left; the number right, faint, only on hover or drag |
+| Bar | `control_h` high, 120 to 220 wide, never the pane’s width. Inset the label 8 pt from the left and the number 8 pt from the right. Keep the number visible in its own well |
 | Fill | `#3E3E3E`, `#4A4A4A` under the pointer, the accent at 42 % while dragged, with a 2 pt handle at the value |
 | Dial | 40 pt face, caption under it, the number in its middle on hover or drag |
 | Density | Labels one or two words. Sections are icon tabs, not a scrolling form. Options show after or while a tool is used, never before |

@@ -164,7 +164,7 @@ fn band_parts(
         left += CHEVRON;
     }
     let count = head.count.map(|n| n.to_string());
-    let count_w = count.as_deref().map_or(0.0, |c| ui.calc_text_size(c)[0] + 6.0);
+    let count_w = count.as_deref().map_or(0.0, |c| ui.calc_text_size(c)[0] + theme::TIGHT);
     let room = (acts_x - GAP - left - count_w).max(1.0);
     let line = ui.text_line_height();
     let top = y + ((band - line) * 0.5).round();
@@ -175,7 +175,7 @@ fn band_parts(
         left + ui.calc_text_size(&text)[0]
     };
     if let Some(c) = &count {
-        theme::paint().add_text([title_end + 6.0, top], theme::FAINT, c);
+        theme::paint().add_text([title_end + theme::TIGHT, top], theme::FAINT, c);
     }
     let mut pressed = None;
     let mut at = acts_x.round();

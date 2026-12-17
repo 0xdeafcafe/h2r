@@ -1038,17 +1038,16 @@ pub fn size_cell(ui: &Ui, id: &str, text: &str, share: f32, selected: bool, fain
 /// kind, a state). Not a control.
 pub fn mark_badge(ui: &Ui, mark: Mark, text: &str, colour: [f32; 4]) {
     let h = theme::CONTROL_H_COMPACT;
-    let tw = theme::caption_width(ui, text);
-    let w = 6.0 + 16.0 + 3.0 + tw + 7.0;
+    let w = count_badge_width(ui, text);
     let [x, y] = ui.cursor_screen_pos();
     ui.dummy([w, h]);
     let dl = theme::paint();
     dl.add_rect([x, y + 1.0], [x + w, y + h - 1.0], ink(ui, colour)).rounding(theme::pill_r(theme::CONTROL_R, h - 2.0)).filled(true).build();
-    paint_mark(ui, &dl, mark, [x + 6.0 + 8.0, y + h * 0.5], ink(ui, theme::geo::BADGE_INK));
+    paint_mark(ui, &dl, mark, [x + theme::BADGE_PAD + 8.0, y + h * 0.5], ink(ui, theme::geo::BADGE_INK));
     theme::caption_text(
         ui,
         &dl,
-        [x + 6.0 + 16.0 + 3.0, y + ((h - theme::CAPTION_SIZE) * 0.5).round() - 1.0],
+        [x + theme::BADGE_PAD + 16.0 + theme::TIGHT, y + ((h - theme::CAPTION_SIZE) * 0.5).round() - 1.0],
         ink(ui, theme::geo::BADGE_INK),
         text,
     );
@@ -1057,7 +1056,7 @@ pub fn mark_badge(ui: &Ui, mark: Mark, text: &str, colour: [f32; 4]) {
 
 /// The width a [`count_badge`] of `text` takes.
 pub fn count_badge_width(ui: &Ui, text: &str) -> f32 {
-    6.0 + 16.0 + 3.0 + theme::caption_width(ui, text) + 7.0
+    2.0 * theme::BADGE_PAD + 16.0 + theme::TIGHT + theme::caption_width(ui, text)
 }
 
 /// A passive count or fact (`39 built-in`): `mark` and `text` in the dim
@@ -1071,11 +1070,11 @@ pub fn count_badge(ui: &Ui, mark: Mark, text: &str) {
     ui.dummy([w, h]);
     let dl = theme::paint();
     dl.add_rect([x + 0.5, y + 1.5], [x + w - 0.5, y + h - 1.5], ink(ui, theme::RULE_STRONG)).rounding(theme::pill_r(theme::CONTROL_R, h - 2.0)).build();
-    paint_mark(ui, &dl, mark, [x + 6.0 + 8.0, y + h * 0.5], ink(ui, theme::FAINT));
+    paint_mark(ui, &dl, mark, [x + theme::BADGE_PAD + 8.0, y + h * 0.5], ink(ui, theme::FAINT));
     theme::caption_text(
         ui,
         &dl,
-        [x + 6.0 + 16.0 + 3.0, y + ((h - theme::CAPTION_SIZE) * 0.5).round() - 1.0],
+        [x + theme::BADGE_PAD + 16.0 + theme::TIGHT, y + ((h - theme::CAPTION_SIZE) * 0.5).round() - 1.0],
         ink(ui, theme::DIM),
         text,
     );
@@ -1126,7 +1125,7 @@ pub fn last_op_head(ui: &Ui, mark: Mark, title: &str, note: Option<&str>) {
     ui.dummy([16.0, line.max(16.0)]);
     let dl = theme::paint();
     paint_mark(ui, &dl, mark, [x + 8.0, y + line.max(16.0) * 0.5], ink(ui, theme::DIM));
-    ui.same_line_with_spacing(0.0, 6.0);
+    ui.same_line_with_spacing(0.0, theme::TIGHT);
     ui.text_colored(theme::TEXT, title);
     record(Kind::Readout, title);
     if let Some(note) = note {
