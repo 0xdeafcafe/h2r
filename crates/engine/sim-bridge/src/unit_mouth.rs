@@ -17,6 +17,9 @@ pub async fn run(cx: &Cx, args: [u32; 6]) -> Result<(), EntryError> {
     let regs = cx
         .call(
             GuestCall::new(CACHE_TOUCH)
+                // 0x18c77a..0x18c78a keeps the extra-info row in ebx
+                // while passing its embedded resource in ecx.
+                .ebx(pending.extra)
                 .ecx(pending.resource())
                 .eax(TOUCH_FLAGS),
         )

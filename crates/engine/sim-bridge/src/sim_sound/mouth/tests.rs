@@ -212,6 +212,30 @@ fn the_permutation_index_is_the_record_s_place_in_its_range() {
 }
 
 #[test]
+fn speaking_unit_passes_the_extra_row_and_resource_to_the_cache() {
+    use guest_layout::entry::{self, Cx, EntryFuture, Regs, Ret};
+    let mut g = guest();
+    g.put_u8(RESOURCE + 0x1e, 0)
+        .put_u32(RESOURCE + 0x20, NONE)
+        .put_u32(RESOURCE + 8, 0x100);
+    let speak = |cx: Cx| -> EntryFuture {
+        Box::pin(async move {
+            let args = [UNIT, 0, TAG, RANGE, record(1), 0.1_f32.to_bits()];
+            crate::unit_mouth::run(&cx, args).await?;
+            Ok(Ret::new(0, 0))
+        })
+    };
+    let run = entry::testing::run(&speak, g, Regs::default(), |_, _| Regs::default());
+    run.result.unwrap();
+    assert_eq!(run.calls.len(), 1);
+    let touch = &run.calls[0];
+    assert_eq!(touch.target, CACHE_TOUCH);
+    assert_eq!(touch.ebx, Some(EXTRA));
+    assert_eq!(touch.ecx, Some(RESOURCE));
+    assert_eq!(touch.eax, Some(TOUCH_FLAGS));
+}
+
+#[test]
 fn an_unloaded_resource_without_a_request_goes_to_the_guest_cache() {
     let mut g = guest();
     g.put_u8(RESOURCE + 0x1e, 0)
