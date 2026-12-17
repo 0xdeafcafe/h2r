@@ -840,11 +840,11 @@ pub const STRIP_INSET_Y: f32 = (STRIP_H - CONTROL_H) * 0.5;
 /// Space between adjacent choices in a segmented control.
 pub const SEGMENT_GAP: f32 = 2.0;
 
-// ---- Shape (docs/apps/studio/frame.md, "Surfaces and controls") ----
+// ---- Shape (docs/apps/studio/frame-content.md, "Surfaces and controls") ----
 
 /// A control's radius: buttons of every kind, icon buttons, field
 /// buttons, inputs, combos, number fields, tabs and the focus ring.
-/// Panes and full-width list rows stay square.
+/// These constants are the defaults, including for compile-time uses.
 pub const CONTROL_R: f32 = 5.0;
 /// Native frames outside Tag data.
 const FRAME_R: f32 = 0.0;
@@ -866,6 +866,114 @@ pub const BADGE_R: f32 = 9.0;
 /// The scrollbar (a pill, half its 10 pt width), its grab and a slider's grab.
 pub const SCROLLBAR_R: f32 = 5.0;
 pub const GRAB_R: f32 = 3.0;
+
+/// Temporary capture comparison. Each painter supplies its original radius
+/// so the default keeps even the one-off shapes of the framed look.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shape {
+    Default,
+    Round,
+    Even,
+    Square,
+}
+
+#[cfg(test)]
+thread_local! {
+    static SHOT_SHAPE: Cell<Option<Shape>> = const { Cell::new(None) };
+}
+
+/// Wrap both style installation and drawing, without changing another test's look.
+#[cfg(test)]
+pub(crate) fn with_shape<T>(look: Shape, draw: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Shape>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SHOT_SHAPE.set(self.0);
+        }
+    }
+    let _restore = Restore(SHOT_SHAPE.replace(Some(look)));
+    draw()
+}
+
+pub(crate) fn shape() -> Shape {
+    #[cfg(test)]
+    if let Some(look) = SHOT_SHAPE.get() {
+        return look;
+    }
+    static LOOK: std::sync::LazyLock<Shape> = std::sync::LazyLock::new(|| {
+        match std::env::var("H2_SHAPE").as_deref() {
+            Ok("round") => Shape::Round,
+            Ok("even") => Shape::Even,
+            Ok("square") => Shape::Square,
+            _ => Shape::Default,
+        }
+    });
+    *LOOK
+}
+
+pub(crate) fn control_r(default: f32) -> f32 {
+    match shape() {
+        Shape::Default => default,
+        Shape::Round => 6.0,
+        Shape::Even => 3.0,
+        Shape::Square => 0.0,
+    }
+}
+
+pub(crate) fn container_r(default: f32) -> f32 {
+    match shape() {
+        Shape::Default => default,
+        Shape::Round => 8.0,
+        Shape::Even => 4.0,
+        Shape::Square => 0.0,
+    }
+}
+
+pub(crate) fn pane_r() -> f32 {
+    container_r(0.0)
+}
+
+pub(crate) fn row_r() -> f32 {
+    control_r(0.0)
+}
+
+pub(crate) fn pill_r(default: f32, height: f32) -> f32 {
+    if shape() == Shape::Default { default } else { height * 0.5 }
+}
+
+pub(crate) fn tooltip_r(default: f32) -> f32 {
+    if shape() == Shape::Square { TOOLTIP_R } else { container_r(default) }
+}
+
+#[cfg(test)]
+#[test]
+fn shape_comparison_preserves_defaults_and_scopes_captures() {
+    with_shape(Shape::Default, || {
+        for (look, control, container, tip) in [
+            (Shape::Round, 6.0, 8.0, 8.0),
+            (Shape::Even, 3.0, 4.0, 4.0),
+            (Shape::Square, 0.0, 0.0, TOOLTIP_R),
+        ] {
+            with_shape(look, || {
+                for r in [CONTROL_R, FRAME_R, FORM_R, CHILD_R, CHECK_R, GRAB_R] {
+                    assert_eq!(control_r(r), control);
+                }
+                assert_eq!(row_r(), control);
+                assert_eq!(container_r(POPUP_R), container);
+                assert_eq!(container_r(CARD_R), container);
+                assert_eq!(pane_r(), container);
+                assert_eq!(tooltip_r(0.0), tip);
+                assert_eq!(pill_r(FRAME_R, BADGE_H), BADGE_R);
+            });
+            assert_eq!(shape(), Shape::Default);
+        }
+        assert_eq!(control_r(FORM_R), FORM_R);
+        assert_eq!(container_r(CARD_R), CARD_R);
+        assert_eq!(tooltip_r(0.0), 0.0);
+        assert_eq!(pill_r(FRAME_R, BADGE_H), FRAME_R);
+    });
+}
+
 /// Keyboard focus is a 2 pt accent ring inside the hit area, in place of
 /// the control's border.
 pub const FOCUS_RING_W: f32 = 2.0;
