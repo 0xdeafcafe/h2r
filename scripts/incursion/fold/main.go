@@ -63,6 +63,16 @@ func writeJSON(name string, v any) {
 	}
 }
 func main() {
+	if len(os.Args) == 4 && os.Args[1] == "ford" {
+		var report aiReport
+		readJSON(os.Args[2], &report)
+		ops, err := report.ford()
+		if err != nil {
+			panic(err)
+		}
+		writeJSON(os.Args[3], ops)
+		return
+	}
 	if len(os.Args) == 5 && os.Args[1] == "rechart" {
 		rechart(os.Args[2], os.Args[3], os.Args[4])
 		return

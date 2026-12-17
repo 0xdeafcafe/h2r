@@ -1,8 +1,8 @@
 # Encounters on generated ground
 
-Fold is a [landscape study](README.md). Its fixtures are static. Use them
-to test reusable site choices. A player can ignore every offer, double back
-or stay with one group. The route stays open.
+The [south ford](README.md#play-the-south-ford) in Fold Cascade is playable.
+The other sites below are proposals. A player can ignore an offer, double
+back or stay with one group. The route stays open.
 
 Studio brief `80e7eae959ca` supplies the valley landmarks, terrain and
 buried works articles. It contains no cards.

@@ -27,6 +27,7 @@ use crate::{agent_glue, editor_bots, hud_kit};
 
 mod activity;
 mod adviser;
+mod ford;
 #[cfg(any(feature = "gpu", test))]
 mod headlights;
 mod native;
@@ -1077,6 +1078,7 @@ fn apply(
 pub(super) fn install(agent: &Agent, calls: Shared) {
     #[cfg(feature = "gpu")]
     headlights::install(agent);
+    let ford = ford::install(agent, calls.clone());
     let slot = Arc::new(Mutex::new(None::<Encounter>));
     let status = Arc::clone(&slot);
     let status_calls = calls.clone();
@@ -1089,6 +1091,9 @@ pub(super) fn install(agent: &Agent, calls: Shared) {
         }
         let Query { epoch, index } =
             serde_json::from_value(p).map_err(|e| invalid(format!("incursion.status: {e}")))?;
+        if ford::matches(&ctx.at) {
+            return ford.lock().unwrap_or_else(|e| e.into_inner()).status(epoch, index);
+        }
         apply(
             &mut status.lock().unwrap_or_else(|e| e.into_inner()),
             Request::Status { epoch, index },

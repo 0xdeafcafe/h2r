@@ -182,7 +182,20 @@ live collision.
 | `incursion.encounter` | act | `{epoch, index, action: "redirect", target}` |
 | `incursion.encounter` | act | `{epoch, index, action: "stop", commit?}` or `{epoch, index, action: "status"}` |
 
-`index` increases with each encounter, including return visits. Finish the current objective or stop
+In the solo campaign map `incursion_fold_cascade`, the game starts the
+[ford encounter](../../../scripts/incursion/fold/README.md#play-the-south-ford)
+on its own. Read `incursion.status` with the current `edit.map` epoch and
+`index: 1`. The result includes `phase` (waiting, placing, active, complete
+or failed), `members` with unit handles and defeat flags, `alive`,
+`overshield_awarded` and `error`. The campaign encounter has no start,
+redirect or stop command.
+
+`pace` reports recent strain, contact timers, `reinforcement_requested`
+and `relieved`. While the Director looks for an unseen reserve post,
+`reserve_until` gives the last eligible tick. A request can expire.
+Only a third member confirms placement.
+
+On a procedural route, `index` increases with each encounter, including return visits. Finish the current objective or stop
 its encounter before starting another. `target` and `objective` each
 select `yard` or `deck`. Coordinates are world XYZ at the walking surface.
 `to_deck` takes up to 24 ramp waypoints from yard to deck.

@@ -7,7 +7,9 @@ ground cover. [Encounters](encounters.md) describes how to move from
 this study to live choices and persistent visits. The valley, two
 tributaries, lake, winding outflow and ravine are authored in metres, Z up.
 Studio positions use 3.048 metres per world unit. The roads are graded terrain.
-There is no vehicle AI, active encounter or mission script in this pass.
+The campaign variant Incursion Fold Cascade has one optional guard detail
+at the south ford. The host tracks it while the player explores freely.
+The startup script releases the campaign fade. There is no vehicle AI.
 
 ## Survey and replay
 
@@ -174,3 +176,31 @@ set to that directory, run the full suite from here.
 ```sh
 FOLD_EXPORTS="$survey" go test *.go -v -fold-survey "$survey"
 ```
+
+## Play the south ford
+
+Use a Cascade campaign package with the unmodified starter encounter
+layout. Verify the one starter squad is `courtyard_elites`, the first
+character and equipment palette slots match the starter and zone 0 has
+six posts. Generate the Studio edits from the [AI survey](ai.md).
+
+```sh
+"$TMPDIR/fold" ford posts.json ford-stage.json
+```
+
+Replay each method with its params in Studio. Run `check.run` for
+`encounters` and inspect the results. The campaign import lacks navigation
+sectors, so this is a stationary encounter. Save with `doc.save` and
+start a fresh solo Play session with the agent-enabled game.
+
+[The ford host](../../../crates/extensions/game/src/agent_methods/incursion/ford.rs)
+places guards at the two furthest separated posts. Within 15 world units
+of a live guard it tracks health, shields and recent damage each tick.
+After a strong opening defeat it has three seconds to add one guard at
+an unused post behind the player. A retreat or low shields cancels that
+opportunity. A hit followed by two seconds in danger grants a one-time
+shield boost and rules out further escalation.
+
+Defeating the entire detail grants one overshield. A missing unit without
+a recorded defeat fails the encounter. Leaving the area keeps the road
+open and the objective active.
