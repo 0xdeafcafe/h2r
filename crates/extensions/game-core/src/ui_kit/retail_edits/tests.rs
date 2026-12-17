@@ -263,6 +263,7 @@ fn a_bad_file_is_refused_with_its_name_and_the_edit() {
         ),
         ("  - op: set_string\n    block: bitmap.0\n    name: a\n", "no string ID"),
         ("  - op: set_list_rows\n    block: text.0\n    rows: 10\n", "not the list"),
+        ("  - op: set_list_y\n    block: bitmap.0\n    y: 121\n", "not the list"),
         ("  - op: set_list_rows\n    block: list\n    rows: 0\n", "1 to 12"),
         ("  - op: set_list_rows\n    block: list\n    rows: 13\n", "1 to 12"),
         ("  - op: set_list_skin\n    block: text.0\n    skin: 2\n", "not the list"),
@@ -545,6 +546,25 @@ fn a_lists_rows_are_set_in_every_pane_that_has_one() {
     m.validate_checksum().unwrap();
     assert_eq!(check_map(&mut m).failures, Vec::<String>::new());
     // Another screen's list is as it was.
+    assert_eq!(decoded(&edited.map, OTHER), decoded(&original, OTHER));
+}
+
+#[test]
+fn set_list_y_moves_only_the_vertical_anchor_even_when_the_named_pane_has_no_list() {
+    let original = menu();
+    let mut want = decoded(&original, LOBBY);
+    assert!(want.panes[1].lists.is_empty());
+    let edit = Edit::SetListY { block: b("list"), y: -12 };
+    let source = PaneBytes { list_y: Some(87), ..PaneBytes::default() };
+    let now = PaneBytes { list_y: Some(-12), ..PaneBytes::default() };
+    let diff = diff_pane(LOBBY, "mainmenu", 1, &source, &now, &|_| None);
+    let f = file(LOBBY, 1, vec![edit]);
+    assert_eq!(diff.file.as_ref(), Some(&f));
+    assert_eq!(parse("lobby", &to_yaml(&f, "")).unwrap(), f);
+    let edited = apply_one(&original, f);
+    assert_eq!(edited.failed, vec![]);
+    want.panes[0].lists[0].anchor.y = -12;
+    assert_eq!(decoded(&edited.map, LOBBY).panes, want.panes);
     assert_eq!(decoded(&edited.map, OTHER), decoded(&original, OTHER));
 }
 
@@ -856,10 +876,10 @@ fn the_choose_rules_lists_show_every_row() {
         assert_eq!(f.map, "mainmenu");
         assert_eq!(
             f.edits,
-            vec![Edit::SetListRows {
-                block: BlockName::List,
-                rows,
-            }],
+            vec![
+                Edit::SetListRows { block: BlockName::List, rows },
+                Edit::SetListY { block: BlockName::List, y: 121 },
+            ],
             "{}",
             f.screen
         );
@@ -925,6 +945,9 @@ fn the_shipped_edits_apply_to_the_disc_mainmenu() {
         };
         assert_eq!(shown(&was), vec![9; lists], "{name}");
         assert_eq!(shown(&is), vec![rows; lists], "{name}");
+        for list in is.panes.iter().flat_map(|p| &p.lists) {
+            assert_eq!(list.anchor, ui::Point { x: -224, y: 121 }, "{name}");
+        }
     }
     let mut m = Map::from_reader(Cursor::new(edited.map.clone())).unwrap();
     m.validate_checksum().unwrap();

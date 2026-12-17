@@ -647,7 +647,7 @@ mod tests {
         for id in ["engine-session", "engine-rendering", "engine-objects", "engine-vr"] {
             assert_eq!(menu_of(id), Some("Game"), "{id}");
         }
-        // Go owns Get Started, the history and the tab moves.
+        // Go owns Home, the history and the tab moves.
         for id in ["home", "back", "forward", "next-tab", "previous-tab"] {
             assert_eq!(menu_of(id), Some("Go"), "{id}");
         }

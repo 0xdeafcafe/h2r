@@ -1,11 +1,12 @@
-//! Get Started: the page every ordinary launch opens on, and Home after it
-//! (docs/apps/studio/home.md, "Get Started"). A first-time user reaches a
+//! Home, the pinned first tab and the page every ordinary launch opens on
+//! (docs/apps/studio/home.md, "Home"). A first-time user reaches a
 //! level without knowing about tags, packages or scenarios:
 //!
 //! - An open in flight, with what it is waiting on, while it lasts.
 //! - Calm notices: the safe start after a run that did not end, unsaved
 //!   text that run left (`app::draft_journal`), and where the install
 //!   stands (`App::content_summary`).
+//! - Needs attention: the current problems with an action to repair each.
 //! - The hero: the held session with **Continue** (`App::continue_check`),
 //!   else the level open in the editor with **Return to editor**, else a
 //!   welcome with **Open level** (the one level picker, `ui::chain_row`,
@@ -14,18 +15,18 @@
 //!   designed poster for a level with no picture.
 //! - **Start**: tiles for **Open level** (when the hero holds another
 //!   action), **New scenario**, **Devices**, **Packages**, **Game
-//!   content**, **Tag library** and **Disc and maps**.
+//!   content** and **Games**.
 //!
 //! The painting is `theme::welcome`.
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use cmd_import::Game;
-use dear_imgui_rs::{TextureId, Ui};
+use dear_imgui_rs::{StyleVar, TextureId, Ui};
 use level_sources::Mode;
 
-use super::{HomeExit, Page, WorkspaceUi};
-use crate::app::level_catalog::{Entry, OpenWith, StartState, What};
+use super::{HomeExit, WorkspaceUi};
+use crate::app::level_catalog::{ContentSummary, Entry, OpenWith, StartState, What};
 use crate::app::map_pack::Picture;
 use crate::app::tags_side::{self as recents, RECENT_SHOWN};
 use crate::app::{Action, App};
@@ -38,6 +39,9 @@ use crate::viewport::Gpu;
 
 /// Recent levels shown: the last one too, since Continue is the session.
 const RECENT_MAX: usize = RECENT_SHOWN + 1;
+/// Between Home's own notices (the library's and the install's): one
+/// block, so the hero and the Start tiles stay in view below them.
+const NOTICE_GAP: f32 = 4.0;
 
 /// A level as the hero and its card show it, read from the level catalog.
 struct Level {
@@ -52,7 +56,6 @@ struct Level {
     game: Game,
     mode: Mode,
     glyph: &'static str,
-    current: bool,
     open: OpenWith,
 }
 
@@ -69,7 +72,6 @@ impl Level {
             game,
             mode: e.mode,
             glyph: entry_glyph(e).0,
-            current: e.current,
             open: open.clone(),
         }
     }
@@ -164,6 +166,7 @@ pub(super) fn draw(
     st: &mut WorkspaceUi,
     actions: &mut Vec<Action>,
     can_resume: bool,
+    dialogs: bool,
     pictures: &mut MapListUi,
     gpu: &mut Gpu<'_>,
 ) -> Option<HomeExit> {
@@ -182,27 +185,91 @@ pub(super) fn draw(
     let tall = welcome::tallness(ui.content_region_avail()[1]);
     opening(ui, app);
     interrupted(ui, app);
+    needs_attention(ui, app, dialogs);
     recovered_text(ui, app);
-    // A welcome with no level to pick up says where the install stands itself.
-    if !greeting || level.is_some() {
-        install_state(ui, app);
+    let summary = app.content_summary();
+    {
+        let spacing = ui.clone_style().item_spacing();
+        let _tight = ui.push_style_var(StyleVar::ItemSpacing([spacing[0], NOTICE_GAP]));
+        library_notice(ui, app);
+        if !greeting || level.is_some() || summary.state() == StartState::MissingContent {
+            install_state(ui, app, st, &summary);
+        }
     }
+    let compact = can_resume && !held && ui.window_size()[1] < welcome::HOME_TALL[0];
     let exit = if held {
         continue_hero(ui, app, st, can_resume, tall, level.as_ref(), art).flatten()
     } else if can_resume {
-        return_hero(ui, app, tall, level.as_ref(), art)
+        return_hero(ui, app, tall, level.as_ref(), art, compact)
     } else {
-        welcome_hero(ui, app, level.as_ref(), actions, tall, art)
+        welcome_hero(ui, app, level.as_ref(), actions, tall, art, &summary)
     };
     if exit.is_some() {
         return exit;
     }
     before_safe_start(ui, app);
-    gap(ui, tall);
-    if let Some(exit) = recent(ui, app, actions, tall, pictures, gpu) {
+    if !compact {
+        gap(ui, tall);
+    }
+    if let Some(exit) = recent(ui, app, actions, tall, pictures, gpu, compact) {
         return Some(exit);
     }
     start_tiles(ui, app, st, !greeting)
+}
+
+/// No tag tree: the library's empty state used to say so beside Home. A
+/// notice above the hero, one line like the others there, with the way in:
+/// Home's own Set up tag library page.
+fn library_notice(ui: &Ui, app: &mut App) {
+    if !app.no_tag_library() {
+        return;
+    }
+    if controls::notice(
+        ui,
+        theme::type_glyph::tags_home().0,
+        "No tag library yet",
+        "Set up the library to browse tags across maps.",
+        Some("Set up tag library###home-tags-setup"),
+    ) {
+        app.frame.home_extract = true;
+    }
+    controls::name_last_control("Set up tag library · No tag library yet");
+}
+
+/// Repairs use the same commands as the pages that own each problem.
+fn needs_attention(ui: &Ui, app: &mut App, dialogs: bool) {
+    use crate::app::home_attention::Repair;
+    use crate::ui::games_page;
+
+    let rows = app.home_attention();
+    if rows.is_empty() {
+        return;
+    }
+    welcome::heading(ui, "Needs attention", None);
+    for (i, row) in rows.into_iter().enumerate() {
+        let picker = matches!(row.action, Repair::ChooseFolder);
+        let off = match &row.action {
+            Repair::ChooseFolder if !dialogs => Some(games_page::NO_WINDOW),
+            Repair::Retry(_) | Repair::Update(_) if app.content_progress().is_some() => {
+                Some("Wait for the current installation to finish")
+            }
+            _ => None,
+        };
+        if controls::repair_band(
+            ui,
+            &row.message,
+            row.action.is_stale(),
+            row.action.label(),
+            &format!("home-attention-{i}"),
+            off,
+        ) {
+            if picker {
+                games_page::choose_folder(app);
+            } else {
+                row.action.run(app);
+            }
+        }
+    }
 }
 
 /// The one level picker, the bar's (`shell.dialog {id: "scenarios"}`): it
@@ -324,10 +391,9 @@ fn before_safe_start(ui: &Ui, app: &mut App) {
 
 /// What the welcome hero says for the install: looking, empty, installing
 /// or missing content, else that a level is a pick away.
-fn install_words(app: &App) -> (&'static str, String) {
-    let summary = app.content_summary();
+fn install_words(summary: &ContentSummary) -> (&'static str, String) {
     match summary.state() {
-        StartState::Ready => (
+        StartState::Ready | StartState::MissingContent => (
             "Open a level",
             "Pick a level from your discs, maps and packages, or start a scenario of your own.".to_owned(),
         ),
@@ -336,13 +402,6 @@ fn install_words(app: &App) -> (&'static str, String) {
             let (_, line) = summary.installing.as_ref().expect("installing");
             ("Installing your content", format!("Installing: {line}"))
         }
-        StartState::MissingContent => (
-            "Import your levels",
-            format!(
-                "{} found and not imported yet. Open level to import them.",
-                crate::app::frame::plural(summary.to_import, "source is", "sources are"),
-            ),
-        ),
         StartState::Empty => (
             "Bring in your Halo content",
             "ick has no Halo content yet. Open level to open a disc image, a map or a folder of maps.".to_owned(),
@@ -352,8 +411,7 @@ fn install_words(app: &App) -> (&'static str, String) {
 
 /// Where the install stands as a calm band, when the hero holds a level
 /// (the welcome hero says it itself). Nothing when it is ready.
-fn install_state(ui: &Ui, app: &App) {
-    let summary = app.content_summary();
+fn install_state(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, summary: &ContentSummary) {
     let (title, detail) = match summary.state() {
         StartState::Ready => return,
         StartState::Looking => ("Looking in the disc folder\u{2026}".to_owned(), String::new()),
@@ -361,13 +419,18 @@ fn install_state(ui: &Ui, app: &App) {
             let (_, line) = summary.installing.as_ref().expect("installing");
             ("Installing".to_owned(), line.clone())
         }
-        StartState::MissingContent => (
-            format!(
-                "{} found and not imported yet",
-                crate::app::frame::plural(summary.to_import, "source is", "sources are"),
-            ),
-            "Open level to import them.".to_owned(),
-        ),
+        StartState::MissingContent => {
+            let count = crate::app::frame::plural(summary.to_import, "source", "sources");
+            let title = format!("{count} available to convert");
+            let names = app.conversion_sources().map(|s| app.source_display_name(s)).collect::<Vec<_>>().join(", ");
+            let clicked = controls::notice(ui, icon::DISC, &title, &names, Some("View in Games###home-conversions"));
+            controls::name_last_control(&format!("View in Games · {title} · {names}"));
+            if clicked {
+                st.games.show_conversions(app.conversion_sources().map(crate::app::content_sources::source_id).collect());
+                app.dispatch(Action::OpenPage("games".into()));
+            }
+            return;
+        }
         StartState::Empty => (
             "ick has no Halo content yet".to_owned(),
             "Open level to open a disc image, a map or a folder of maps.".to_owned(),
@@ -395,16 +458,17 @@ fn welcome_hero(
     actions: &mut Vec<Action>,
     tall: f32,
     art: welcome::HeroArt,
+    summary: &ContentSummary,
 ) -> Option<HomeExit> {
     let (title, about, eyebrow) = match latest {
         Some(l) => (
             format!("Pick up {}", l.title),
             "Or open another level from your discs, maps and packages.".to_owned(),
-            format!("Get Started \u{b7} {}", l.kind()),
+            format!("Home \u{b7} {}", l.kind()),
         ),
         None => {
-            let (title, about) = install_words(app);
-            (title.to_owned(), about, "Get Started".to_owned())
+            let (title, about) = install_words(summary);
+            (title.to_owned(), about, "Home".to_owned())
         }
     };
     let room = welcome::hero(
@@ -418,6 +482,7 @@ fn welcome_hero(
             about: &about,
             lines: &[],
             tall,
+            compact: false,
         },
     );
     ui.set_cursor_screen_pos(room.actions);
@@ -440,7 +505,7 @@ fn welcome_hero(
 }
 
 /// Back on Home with a level open: that level, with **Return to editor**.
-fn return_hero(ui: &Ui, app: &App, tall: f32, level: Option<&Level>, art: welcome::HeroArt) -> Option<HomeExit> {
+fn return_hero(ui: &Ui, app: &App, tall: f32, level: Option<&Level>, art: welcome::HeroArt, compact: bool) -> Option<HomeExit> {
     let title = match &level {
         Some(l) => l.title.clone(),
         None => app.loaded_map().map_or_else(|| "Pick up where you were".to_owned(), str::to_owned),
@@ -456,9 +521,10 @@ fn return_hero(ui: &Ui, app: &App, tall: f32, level: Option<&Level>, art: welcom
             glyph: level.map_or(icon::FOLDER_OPEN, |l| l.glyph),
             eyebrow: &eyebrow,
             title: &title,
-            about: &about,
-            lines: &lines,
+            about: if compact { "" } else { &about },
+            lines: if compact { &[] } else { &lines },
             tall,
+            compact,
         },
     );
     ui.set_cursor_screen_pos(room.actions);
@@ -515,6 +581,7 @@ fn continue_hero(
             about: &about,
             lines: &shown,
             tall,
+            compact: false,
         },
     );
     ui.set_cursor_screen_pos(room.actions);
@@ -526,7 +593,7 @@ fn continue_hero(
                 st.continue_note = None;
                 exit = if done.repository {
                     Some(HomeExit::Repository)
-                } else if done.opens() || !app.frame.home {
+                } else if done.opens() || !app.home_front() {
                     Some(HomeExit::Editor)
                 } else {
                     None
@@ -554,7 +621,7 @@ fn continue_hero(
 
 /// The levels last opened, as a gallery of cards: each its picture, or a
 /// poster in its game's and mode's tone with its name; when it was opened
-/// on a pill, the open one marked.
+/// on a pill. The open level already has the banner.
 fn recent(
     ui: &Ui,
     app: &mut App,
@@ -562,18 +629,20 @@ fn recent(
     tall: f32,
     pictures: &mut MapListUi,
     gpu: &mut Gpu<'_>,
+    compact: bool,
 ) -> Option<HomeExit> {
     let list = app.recent_levels();
     let cards: Vec<(Level, u64)> = {
         let catalog = app.level_catalog("");
         recents::resolve(&list, &catalog)
             .into_iter()
+            .filter(|s| !s.entry.current)
             .take(RECENT_MAX)
             .map(|s| (Level::of(s.entry, &s.with), s.recent.at))
             .collect()
     };
     if cards.is_empty() {
-        if app.continue_check().is_none() {
+        if app.continue_check().is_none() && !app.session.is_open() {
             welcome::heading(ui, "Recent levels", None);
             ui.text_disabled("The levels you open show here.");
             gap(ui, tall);
@@ -591,21 +660,21 @@ fn recent(
     let cw = welcome::column_w(w, cols, step);
     let ch = welcome::card_h(ui, cw);
     // Whole rows only: no card alone on a row; the rest are in the picker.
-    let cards = &cards[..welcome::whole_rows(cards.len(), cols, welcome::CARD_MAX_ROWS)];
+    let max_rows = if compact { 1 } else { welcome::CARD_MAX_ROWS };
+    let cards = &cards[..welcome::whole_rows(cards.len(), cols, max_rows)];
     let mut open = None;
     for (i, (card, at)) in cards.iter().enumerate() {
         let (col, row) = ((i % cols) as f32, (i / cols) as f32);
         ui.set_cursor_screen_pos([x + col * (cw + step), y + row * (ch + step)]);
         let ago = recents::opened_ago(now, *at);
-        let badge = if card.current { "Open now".to_owned() } else { ago.clone() };
         let look = CardLook {
             picture: texture(card, pictures, gpu),
             poster: card.poster(),
+            poster_title: Some(&card.title),
             glyph: card.glyph,
             title: &card.title,
             line: &card.line,
-            badge: &badge,
-            current: card.current,
+            badge: &ago,
         };
         if welcome::level_card(ui, &format!("{}###get-started-recent-{}", card.title, card.id), cw, &look) {
             open = Some(card.open.clone());
@@ -630,8 +699,7 @@ enum Start {
     Devices,
     Packages,
     GameContent,
-    TagLibrary,
-    DiscAndMaps,
+    Games,
 }
 
 /// One start tile: where it leads, its whole label (its stable ID), its
@@ -646,20 +714,13 @@ struct Tile {
 }
 
 /// The start tiles: Open level (unless the hero holds it), New scenario,
-/// Devices, Packages, Game content, Tag library (or its first-run Set up
-/// tag library) and Disc and maps (the disc folder by game, its installs,
-/// and paths to open), in rows as even as the width allows.
+/// Devices, Packages, Game content and Games (the disc folder by game, its installs
+/// and your packages), in rows as even as the width allows.
 fn start_tiles(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, with_open: bool) -> Option<HomeExit> {
     let devices = if app.device_build.busy() {
         "A device job is running. View its output or cancel it."
     } else {
         "Build, install and debug on iPhone, iPad, Apple TV, Quest or Xbox."
-    };
-    let ready = app.tags_root().join("repo.txt").is_file() || app.workspace.progress().is_some();
-    let repo = if ready {
-        "Browse tags and inspect their references."
-    } else {
-        "Set up the tag library to browse every map's tags. New tag works without it."
     };
     let inks = theme::RIBBON_INKS;
     let mut tiles = Vec::new();
@@ -707,20 +768,12 @@ fn start_tiles(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, with_open: bool) ->
             about: "Game types, scripts, variants, map variants and films.",
         },
         Tile {
-            to: Start::TagLibrary,
-            label: "Tag library###home-repository",
-            glyph: theme::type_glyph::tags_home().0,
-            tint: inks[1],
-            title: "Tag library",
-            about: repo,
-        },
-        Tile {
-            to: Start::DiscAndMaps,
-            label: "Disc and maps###home-maps",
+            to: Start::Games,
+            label: "Games###home-games",
             glyph: icon::DISC,
             tint: inks[2],
-            title: "Disc and maps",
-            about: "The disc folder by game, its imports, and a path to open.",
+            title: "Games",
+            about: "The disc folder by game, its installs, and your packages.",
         },
     ]);
     welcome::heading(ui, "Start", None);
@@ -755,13 +808,8 @@ fn start_tiles(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, with_open: bool) ->
         }
         Start::Packages => Some(HomeExit::Packages),
         Start::GameContent => Some(HomeExit::GameTypes),
-        Start::TagLibrary if ready => Some(HomeExit::Repository),
-        Start::TagLibrary => {
-            st.page = Page::Extract;
-            None
-        }
-        Start::DiscAndMaps => {
-            st.page = Page::Maps;
+        Start::Games => {
+            app.dispatch(Action::OpenPage(crate::app::shell::LinkPage::Games.key().into()));
             None
         }
     }

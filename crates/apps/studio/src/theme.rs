@@ -117,16 +117,11 @@ pub const TERMINAL_SYMBOLS: &[(u32, u32)] = &[
     (0xE0D8, 0xF8FF),     // Nerd Font: Devicons, Font Awesome, Octicons, Seti, Weather, Codicons
 ];
 
-/// Every window's padding in the comfortable density. A bar or strip that
-/// pushes its own takes it back for the popups and tooltips it opens
-/// ([`popup_padding`]).
-pub const WINDOW_PADDING: [f32; 2] = [10.0, 8.0];
-/// The padding of every floating surface: a popup, a menu list, a combo's
-/// list, a context menu and a tooltip.
+/// The pane grid shared by all densities, dialogs and the tag sheet.
+pub const WINDOW_PADDING: [f32; 2] = [12.0, 8.0];
+pub const PANE_HEAD_H: f32 = 56.0;
+/// Padding inside menus, combo lists and tooltips.
 pub const POPUP_PADDING: [f32; 2] = [10.0, 8.0];
-/// Dialog bodies line up with the title and clear the pinned header.
-pub(crate) const DIALOG_PADDING: [f32; 2] = [16.0, 14.0];
-pub(crate) const DIALOG_HEADER_H: f32 = 40.0;
 
 /// The 16-bit codepoints outside [`TERMINAL_SYMBOLS`], as inclusive ranges.
 pub fn terminal_symbol_excludes() -> Vec<(u32, u32)> {
@@ -272,6 +267,7 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     MEDIUM_FONT.with(|f| f.set(Some(medium)));
     BOLD_FONT.with(|f| f.set(Some(bold)));
     CAPTION_FONT.with(|f| f.set(Some(caption)));
+    CODE_FONT.with(|f| f.set(Some(code)));
     TITLE_FONT.with(|f| f.set(Some(title)));
     ICON_FONT.with(|f| f.set(Some(icons)));
     Fonts {
@@ -298,6 +294,8 @@ thread_local! {
     static ICON_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The bold font [`fold`] and the headers push, set by [`load_fonts`].
     static BOLD_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
+    /// The 12 pt Mono face for numbers and storage values.
+    static CODE_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The caption font the row notes and key caps draw in.
     static CAPTION_FONT: Cell<Option<FontId>> = const { Cell::new(None) };
     /// The SemiBold 18 font of a page header's title, set by [`load_fonts`].
@@ -326,23 +324,20 @@ const fn rgba(r: u8, g: u8, b: u8, a: f32) -> [f32; 4] {
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a]
 }
 
-// Surfaces get lighter toward the content: BG (the clear, the empty dock)
-// < WELL (cut back below everything) < CHROME (bars) < SIDEBAR = HEADER <
-// CANVAS (a document's body) < CARD < OVERLAY < CONTROL (things to press).
-// Blue-slate steel in real steps; two regions differ by a step and a 1 pt
-// line. docs/apps/studio/frame.md, "Surfaces and controls".
-
 /// The swapchain clear and the empty dock space.
 pub const BG: [f32; 4] = rgb(8, 10, 14);
-/// The bars: the menu bar, the global bar, the home strip, the drawer's
-/// tab row and the status row.
+/// The menu bar, global bar, document strip and footer.
 pub const CHROME: [f32; 4] = rgb(16, 20, 26);
-/// A sidebar: the tag tree, the outliner, an inspector, the drawer's body.
-pub const SIDEBAR: [f32; 4] = rgb(22, 27, 35);
-/// A document's title band and its lens tab bar: the sidebar's fill.
-pub const HEADER: [f32; 4] = SIDEBAR;
-/// The content canvas: a document's body, a page (`WindowBg`).
+/// A document's view strip below its title.
+pub const HEADER: [f32; 4] = rgb(22, 27, 35);
+/// The page behind the panes.
 pub const CANVAS: [f32; 4] = rgb(29, 35, 45);
+/// The library, outline, inspector, drawer and other docked panes.
+pub const PANE: [f32; 4] = rgb(40, 49, 62);
+pub const SIDEBAR: [f32; 4] = PANE;
+/// Focus and floating surfaces lift the pane halfway to the control face.
+pub const FRONT_PANE: [f32; 4] = premix(RAISED, PANE, 0.5);
+
 /// A raised card on the canvas, its 30 pt head band, and the 1 pt light
 /// along its top edge inside the border.
 pub const CARD: [f32; 4] = rgb(39, 47, 59);
@@ -388,7 +383,7 @@ pub const PRIMARY_PRESS: [f32; 4] = rgb(84, 67, 196);
 pub const PRIMARY_INK: [f32; 4] = rgb(255, 255, 255);
 /// Overlays: popups, menu lists, combo lists, tooltips, toasts, the
 /// palette, dialogs; and a row under the pointer on one.
-pub const POPUP: [f32; 4] = rgb(43, 52, 66);
+pub const POPUP: [f32; 4] = FRONT_PANE;
 pub const OVERLAY: [f32; 4] = POPUP;
 pub const POPUP_HOVER: [f32; 4] = rgb(54, 65, 83);
 /// Row separators, a waveform's centre line, table cell lines. Never on a
@@ -441,9 +436,7 @@ pub const VIEWPORT_BG: [f32; 4] = rgb(13, 16, 21);
 pub const SCRIM: [f32; 4] = rgba(8, 10, 14, 0.66);
 /// The dim behind a modal (`ModalWindowDimBg`).
 pub const MODAL_DIM: [f32; 4] = rgba(8, 10, 14, 0.55);
-/// The colour of a floating thing's shadow rings (each ring sets its own
-/// alpha, [`float_shadows`]), of a card's or a raised control's 1 pt drop
-/// edge and of a well's inner top shade.
+/// The drop edge under a raised button and the inner shade of a well.
 pub const SHADOW: [f32; 4] = rgb(3, 4, 6);
 
 /// The surface a pane or a region is drawn on, so a bare control, a row
@@ -454,7 +447,7 @@ pub enum Surface {
     /// The bars ([`CHROME`]).
     Chrome,
     /// Sidebars, inspectors, the drawer's body and a document's header
-    /// ([`SIDEBAR`], [`HEADER`]).
+    /// ([`PANE`]).
     Sidebar,
     /// A document's body, a page ([`CANVAS`]).
     #[default]
@@ -481,10 +474,9 @@ impl Surface {
     pub const fn hover(self) -> [f32; 4] {
         match self {
             Surface::Chrome => rgb(26, 32, 41),
-            Surface::Sidebar => rgb(31, 38, 49),
+            Surface::Sidebar | Surface::Overlay => POPUP_HOVER,
             Surface::Canvas => rgb(38, 46, 58),
             Surface::Card => rgb(49, 59, 74),
-            Surface::Overlay => POPUP_HOVER,
         }
     }
 
@@ -492,10 +484,9 @@ impl Surface {
     pub const fn press(self) -> [f32; 4] {
         match self {
             Surface::Chrome => rgb(21, 26, 34),
-            Surface::Sidebar => rgb(26, 32, 41),
+            Surface::Sidebar | Surface::Overlay => RAISED,
             Surface::Canvas => rgb(33, 40, 51),
             Surface::Card => rgb(44, 53, 66),
-            Surface::Overlay => rgb(48, 58, 73),
         }
     }
 
@@ -503,7 +494,7 @@ impl Surface {
     /// no stripes: their own fill.
     pub const fn stripe(self) -> [f32; 4] {
         match self {
-            Surface::Sidebar => rgb(26, 32, 41),
+            Surface::Sidebar => FRONT_PANE,
             Surface::Canvas => rgb(35, 42, 53),
             Surface::Card => rgb(43, 51, 64),
             Surface::Chrome | Surface::Overlay => self.fill(),
@@ -855,15 +846,19 @@ pub const SEGMENT_GAP: f32 = 2.0;
 /// buttons, inputs, combos, number fields, tabs and the focus ring.
 /// Panes and full-width list rows stay square.
 pub const CONTROL_R: f32 = 5.0;
+/// Native frames outside Tag data.
+const FRAME_R: f32 = 0.0;
+/// Tag data wells and their focus rings.
+pub(crate) const FORM_R: f32 = 2.0;
 /// A check box's radius.
 pub const CHECK_R: f32 = 4.0;
 /// A child well's radius (`panel_body`, a well inside a pane; a waveform,
 /// hex or code block).
-pub const CHILD_R: f32 = 6.0;
+pub const CHILD_R: f32 = 0.0;
 /// A card's radius on the canvas.
 pub const CARD_R: f32 = 8.0;
 /// A popup's, a menu's, a combo list's, a dialog's and a toast's radius.
-pub const POPUP_R: f32 = 8.0;
+pub const POPUP_R: f32 = 0.0;
 /// A tooltip's radius.
 pub const TOOLTIP_R: f32 = 6.0;
 /// A chip's and a badge's radius: a pill, half its 18 pt height.
@@ -875,7 +870,7 @@ pub const GRAB_R: f32 = 3.0;
 /// the control's border.
 pub const FOCUS_RING_W: f32 = 2.0;
 /// The space between two cards on the canvas.
-pub const CARD_GAP: f32 = 12.0;
+pub const CARD_GAP: f32 = WINDOW_PADDING[1];
 /// A card's head band, comfortable and compact.
 pub const CARD_HEAD_H: f32 = 30.0;
 pub const CARD_HEAD_H_COMPACT: f32 = 26.0;
@@ -922,17 +917,15 @@ pub const ANIM_DONE_FADE: f32 = 0.2;
 /// A preview's picture fading in over its skeleton ([`preview_slot`]).
 pub const ANIM_PREVIEW: f32 = 0.12;
 
-// ---- Space: two densities, chosen by the surface ----
+// ---- Space, chosen by the surface ----
 
-/// How tight a surface is. Comfortable is the default: chrome, lists,
-/// panels, popups, dialogs, settings. Compact is for data only: the field
-/// sheet (Tag data, Bytes, Live and Changes lenses), tables, the outliner and
-/// tag trees, the hex and terminal views, the Problems list. Compact is the
-/// same look at another size, not a second look.
+/// Comfortable for chrome, panels and dialogs, Form for Tag data,
+/// Compact for dense tables, trees and the other data lenses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Density {
     #[default]
     Comfortable,
+    Form,
     Compact,
 }
 
@@ -964,12 +957,19 @@ impl Density {
                 frame_padding: [8.0, (CONTROL_H - FONT_SIZE) * 0.5],
                 item_spacing: [6.0, 4.0],
                 item_inner_spacing: [6.0, 4.0],
-                window_padding: [10.0, 8.0],
+                window_padding: WINDOW_PADDING,
                 cell_padding: [6.0, 3.0],
                 indent_spacing: 16.0,
-                section_gap: 14.0,
+                section_gap: WINDOW_PADDING[1],
                 bar_control_pad: 8.0,
                 raised_button_pad: 10.0,
+            },
+            Density::Form => Space {
+                control_h: 24.0,
+                row_h: 24.0,
+                frame_padding: [8.0, (24.0 - FONT_SIZE) * 0.5],
+                item_spacing: [6.0, 2.0],
+                ..Density::Comfortable.space()
             },
             Density::Compact => Space {
                 control_h: CONTROL_H_COMPACT,
@@ -977,10 +977,10 @@ impl Density {
                 frame_padding: [6.0, (CONTROL_H_COMPACT - FONT_SIZE) * 0.5],
                 item_spacing: [6.0, 2.0],
                 item_inner_spacing: [4.0, 2.0],
-                window_padding: [8.0, 6.0],
+                window_padding: WINDOW_PADDING,
                 cell_padding: [5.0, 2.0],
                 indent_spacing: 14.0,
-                section_gap: 8.0,
+                section_gap: WINDOW_PADDING[1],
                 bar_control_pad: 6.0,
                 raised_button_pad: 8.0,
             },
@@ -1003,12 +1003,12 @@ pub fn space() -> Space {
     current_density().space()
 }
 
-/// A control's height in the current density (26, or 22 compact).
+/// A control's height in the current density (26, 24 or 22).
 pub fn control_h() -> f32 {
     space().control_h
 }
 
-/// A list or tree row's height in the current density (26, or 22 compact).
+/// A list or tree row's height in the current density (26, 24 or 22).
 pub fn row_h() -> f32 {
     space().row_h
 }
@@ -1289,7 +1289,7 @@ pub fn apply(style: &mut Style) {
     // in `Border`; the button primitives paint their own.
     style.set_window_rounding(0.0);
     style.set_child_rounding(CHILD_R);
-    style.set_frame_rounding(CONTROL_R);
+    style.set_frame_rounding(FRAME_R);
     style.set_popup_rounding(POPUP_R);
     style.set_scrollbar_rounding(SCROLLBAR_R);
     style.set_grab_rounding(GRAB_R);
@@ -1341,9 +1341,9 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         (C::PopupBg, POPUP),
         (C::Border, RULE_STRONG),
         (C::BorderShadow, clear),
-        (C::FrameBg, INPUT),
-        (C::FrameBgHovered, WELL_HOVER),
-        (C::FrameBgActive, WELL_HOVER),
+        (C::FrameBg, RAISED),
+        (C::FrameBgHovered, RAISED_HOVER),
+        (C::FrameBgActive, RAISED_HOVER),
         (C::TitleBg, CHROME),
         (C::TitleBgActive, CHROME),
         (C::TitleBgCollapsed, CHROME),
@@ -1399,10 +1399,9 @@ pub fn faded(colour: [f32; 4], alpha: f32) -> [f32; 4] {
 
 /// A read-only scope (docs/apps/studio/design-standards.md, "Control
 /// states"): the widgets drawn while it lives take no input and look it.
-/// Their text reads [`FAINT`], they draw no frame and no hover, and the
-/// pointer over them is the not-allowed cursor, so a value that cannot
-/// change never looks like an input. Number boxes lose their scrub handle
-/// and field buttons their face ([`read_only_now`]).
+/// Tag data keeps the lined well and its value ink. Elsewhere the text
+/// reads [`FAINT`] without a frame. Both use the not-allowed cursor and
+/// lose the scrub handle and choice chevron ([`read_only_now`]).
 pub struct ReadOnly<'ui> {
     on: Option<(&'ui Ui, [f32; 2])>,
     _off: Option<dear_imgui_rs::DisabledToken<'ui>>,
@@ -1454,14 +1453,11 @@ impl Drop for QuietFields {
     }
 }
 
-/// Draw a data view's values quietly while the guard lives (the tag
-/// form's rows): an input or a field button keeps the input fill and loses
-/// its border at rest, which comes back under the pointer ([`Face::Field`]),
-/// so a column of values reads as values, not a stack of boxes.
+/// Give values in kind editors the same square, lined face as native inputs.
 pub fn quiet_fields(ui: &Ui) -> QuietFields {
     let _ = ui;
     // SAFETY: pushed on the UI thread, popped by the guard in the same frame.
-    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, 0.0) };
+    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, 1.0) };
     QUIET.with(|q| q.set(q.get() + 1));
     QuietFields
 }
@@ -1470,6 +1466,65 @@ pub fn quiet_fields(ui: &Ui) -> QuietFields {
 /// scope, else [`Face::Raised`].
 fn field_face() -> Face {
     if QUIET.with(Cell::get) > 0 { Face::Field } else { Face::Raised }
+}
+
+thread_local! {
+    static ROW_SELECTED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A list can draw nested field rows. Restore the parent selection on exit.
+pub(crate) fn field_row(selected: bool) -> impl Drop {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ROW_SELECTED.set(self.0);
+        }
+    }
+    Restore(ROW_SELECTED.replace(selected))
+}
+
+pub(crate) fn unset_ink() -> [f32; 4] {
+    if current_density() == Density::Form { DIM } else { FAINT }
+}
+
+/// Native inputs and painted choices share the same face and 1 pt line.
+pub(crate) fn form_well(hot: bool) -> ([f32; 4], [f32; 4]) {
+    let strong = hot || ROW_SELECTED.get();
+    (PANE, if strong { LINE_HOVER } else { LINE })
+}
+
+/// Whether the input in this ID scope owns the current edit.
+pub(crate) fn editing_input(ui: &Ui, id: &str) -> bool {
+    // SAFETY: reads the active widget in this UI thread's current frame.
+    let active = unsafe { dear_imgui_rs::sys::igGetActiveID() };
+    active == ui.get_id(id).raw()
+}
+
+/// Scope the well to the input, leaving its popup and nearby commands alone.
+pub(crate) fn field_input<T>(ui: &Ui, id: &str, draw: impl FnOnce() -> T) -> T {
+    if current_density() != Density::Form {
+        return draw();
+    }
+    let [x, y] = ui.cursor_screen_pos();
+    let end = [x + ui.calc_item_width(), y + control_h()];
+    let editing = editing_input(ui, id);
+    let hot = editing || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], end));
+    let (fill, line) = form_well(hot);
+    // The raw stacks, not tokens: a combo begun in `draw` returns with its
+    // list still open, and a token may not be dropped in another window's
+    // scope. The box is drawn by the time `draw` is back, so these come off
+    // at once, inside the list if it is open.
+    push_frame(dear_imgui_rs::sys::ImGuiStyleVar_FrameRounding, FORM_R);
+    push_frame(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, 1.0);
+    push_colour(StyleColor::Border, line);
+    push_colour(StyleColor::BorderShadow, FLAT_BUTTON);
+    push_colour(StyleColor::FrameBg, fill);
+    push_colour(StyleColor::FrameBgHovered, fill);
+    push_colour(StyleColor::FrameBgActive, fill);
+    let out = draw();
+    pop_vars(2);
+    pop_colours(5);
+    out
 }
 
 // ---- Off: a control that cannot be used now, and why ----
@@ -1707,7 +1762,7 @@ pub fn read_only(ui: &Ui, on: bool) -> ReadOnly<'_> {
     unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_DisabledAlpha, 1.0) };
     // SAFETY: as above.
     unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize, 0.0) };
-    push_colour(StyleColor::Text, FAINT);
+    push_colour(StyleColor::Text, if current_density() == Density::Form { TEXT } else { FAINT });
     push_colour(StyleColor::FrameBg, rgba(0, 0, 0, 0.0));
     push_colour(StyleColor::FrameBgHovered, rgba(0, 0, 0, 0.0));
     READ_ONLY.with(|d| d.set(d.get() + 1));
@@ -1765,7 +1820,7 @@ pub fn panel_body(ui: &Ui, id: &str, body: impl FnOnce()) {
 /// [`panel_body`] with additional child flags.
 pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()) {
     let height = panel_height(ui, 0.0);
-    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, body);
+    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, true, body);
 }
 
 /// A short list fits its contents, up to the caller's next-window size constraints.
@@ -1801,7 +1856,7 @@ pub fn placed_pane(
 /// with window `flags`.
 pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl FnOnce()) {
     let height = panel_height(ui, 0.0);
-    inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, body);
+    inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, false, body);
 }
 
 fn panel_height(ui: &Ui, reserve: f32) -> f32 {
@@ -1848,10 +1903,10 @@ pub fn fixed_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
     ui.child_window(id).size(size).build(ui, body);
 }
 
-/// A control column owns one density-aware inset. Nested lists and canvases
+/// A control column owns one inset. Nested lists and canvases
 /// use fixed_pane so the edges line up without a second inset.
 pub fn inset_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
-    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, body);
+    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, false, body);
 }
 
 fn inset_pane_with(
@@ -1860,6 +1915,7 @@ fn inset_pane_with(
     size: [f32; 2],
     flags: WindowFlags,
     child_flags: ChildFlags,
+    front: bool,
     body: impl FnOnce(),
 ) {
     // A strip can have zero padding. Borderless children also drop the
@@ -1869,7 +1925,10 @@ fn inset_pane_with(
         .size(size)
         .flags(flags)
         .child_flags(child_flags | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
-        .build(ui, body);
+        .build(ui, || {
+            let _face = panel_face(ui, front);
+            body();
+        });
 }
 
 /// A list with a scroll of its own, in a dialog or popup: `rows` rows of
@@ -1886,7 +1945,10 @@ pub fn bounded_list(
 ) {
     let ceiling = ui.main_viewport().work_size()[1] * 0.5;
     let height = (row_height * rows.min(cap_rows).max(1) as f32).min(ceiling.max(row_height));
-    ui.child_window(id).size([width, height]).build(ui, body);
+    ui.child_window(id).size([width, height]).build(ui, || {
+        let _face = panel_face(ui, false);
+        body();
+    });
 }
 
 /// The current window's draw list, drawn on through raw calls. The
@@ -1894,6 +1956,52 @@ pub fn bounded_list(
 /// may hold the window's wrapper while it draws a control, and the crate
 /// panics on a second wrapper of one list.
 pub(crate) struct Paint(*mut dear_imgui_rs::sys::ImDrawList);
+
+/// Square one-point strips land on whole pixels at 1x. The dark return
+/// stays inside the panel, leaving the splitter and its hit box alone.
+fn panel_edge(dl: &Paint, [x, y]: [f32; 2], [r, b]: [f32; 2]) {
+    let (light, dark) = (LINE_STRONG, CHROME);
+    dl.add_rect([x, y], [r, y + PANE_GAP], light).filled(true).build();
+    dl.add_rect([x, y + PANE_GAP], [x + PANE_GAP, b], light).filled(true).build();
+    dl.add_rect([x, b - PANE_GAP], [r, b], dark).filled(true).build();
+    dl.add_rect([r - PANE_GAP, y], [r, b], dark).filled(true).build();
+}
+
+/// A panel drawn directly into a page, such as a pinned preview.
+pub(crate) fn panel_rect(at: [f32; 2], size: [f32; 2], front: bool) {
+    let dl = paint();
+    let end = [at[0] + size[0], at[1] + size[1]];
+    dl.add_rect(at, end, if front { FRONT_PANE } else { PANE }).filled(true).build();
+    panel_edge(&dl, at, end);
+}
+
+/// First thing inside a pane. Use its own draw list so a popup or an
+/// overlapping window covers the frame as well as the contents.
+pub(crate) fn panel_face(ui: &Ui, front: bool) -> SurfaceGuard {
+    use dear_imgui_rs::sys;
+    let front = front || ui.is_window_focused_with_flags(dear_imgui_rs::FocusedFlags::CHILD_WINDOWS);
+    let [x, y] = ui.window_pos();
+    let [w, h] = ui.window_size();
+    let dl = paint();
+    // SAFETY: the current window lives through this Begin/End pair. Its
+    // outer clip respects the parent, its inner bounds spare scrollbars.
+    unsafe {
+        let window = sys::igGetCurrentWindow();
+        let clip = (*window).OuterRectClipped;
+        let end = (*window).InnerRect.Max;
+        sys::ImDrawList_PushClipRect(dl.0, clip.Min, clip.Max, false);
+        dl.add_rect([x, y], [end.x, end.y], if front { FRONT_PANE } else { PANE }).filled(true).build();
+        panel_edge(&dl, [x, y], [x + w, y + h]);
+        sys::ImDrawList_PopClipRect(dl.0);
+    }
+    surface(ui, if front { Surface::Overlay } else { Surface::Sidebar })
+}
+
+pub(crate) fn chrome_rule(ui: &Ui) {
+    let [x, y] = ui.window_pos();
+    let [w, h] = ui.window_size();
+    paint().add_rect([x, y + h - PANE_GAP], [x + w, y + h], LINE_STRONG).filled(true).build();
+}
 
 /// The current window's [`Paint`]. Take it after any popup or child the
 /// helper begins, or before (a combo), so it is the window drawn in.
@@ -2140,6 +2248,32 @@ fn push_padding(var: dear_imgui_rs::sys::ImGuiStyleVar, v: [f32; 2]) {
     unsafe { dear_imgui_rs::sys::igPushStyleVar_Vec2(var, dear_imgui_rs::sys::ImVec2_c { x: v[0], y: v[1] }) };
 }
 
+/// Push a one-number style variable by raw call, popped by [`pop_vars`]
+/// (the float twin of [`push_padding`]).
+fn push_frame(var: dear_imgui_rs::sys::ImGuiStyleVar, v: f32) {
+    // SAFETY: on the UI thread's context; popped by the caller in the same frame.
+    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(var, v) };
+}
+
+/// A table's cell padding on the raw stack, for a table that is its own
+/// window scope (a scrolling one), where a token may not be dropped. Dear
+/// ImGui reads the padding at Begin and again at every row, so it stays
+/// until [`CellPadding`] is dropped.
+pub(crate) fn push_cell_padding(v: [f32; 2]) -> CellPadding {
+    push_padding(dear_imgui_rs::sys::ImGuiStyleVar_CellPadding, v);
+    CellPadding
+}
+
+/// That the cell padding is on the raw stack: dropping it pops it, on an
+/// early return too.
+pub(crate) struct CellPadding;
+
+impl Drop for CellPadding {
+    fn drop(&mut self) {
+        pop_vars(1);
+    }
+}
+
 fn pop_vars(n: i32) {
     // SAFETY: pops vars pushed by `push_padding` and friends in this frame.
     unsafe { dear_imgui_rs::sys::igPopStyleVar(n) };
@@ -2180,6 +2314,21 @@ fn control_baseline(ui: &Ui, h: f32) {
         if !window.is_null() {
             let dc = &mut (*window).DC;
             dc.PrevLineTextBaseOffset = dc.PrevLineTextBaseOffset.max(offset);
+        }
+    }
+}
+
+/// The next item takes no text baseline. A table cell starts on the row's
+/// baseline, which a button in an earlier cell raised, and Dear ImGui
+/// lowers a selectable by it: a row's hit box then sat under its own wells
+/// and every row of the element table was 36 pt, not 26.
+pub(crate) fn level_with_cell(ui: &Ui) {
+    // SAFETY: the current window on the UI thread inside a frame (`ui`
+    // borrows it); null outside a window.
+    unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindow();
+        if !window.is_null() {
+            (*window).DC.CurrLineTextBaseOffset = 0.0;
         }
     }
 }
@@ -2238,8 +2387,7 @@ pub(crate) enum Face {
     Primary,
     /// A chip on the input well, bordered.
     Well,
-    /// A value in a data view's rows ([`quiet_fields`]): the input fill
-    /// and no border at rest, the border under the pointer.
+    /// A square, lined value in a data view ([`quiet_fields`]).
     Field,
 }
 
@@ -2260,7 +2408,11 @@ pub(crate) fn face_colours(face: Face, s: Press) -> (Option<[f32; 4]>, Option<[f
             let fill = control_fill(s.selected, s.hovered, s.held);
             ((fill != FLAT_BUTTON).then_some(fill), None)
         }
-        Face::Raised => {
+        Face::Well if s.selected => {
+            let fill = if s.held { PRESS } else if s.hovered { SELECT_HOVER } else { SELECT };
+            (Some(fill), Some(border))
+        }
+        Face::Raised | Face::Field | Face::Well => {
             let fill = if s.held { RAISED_PRESS } else if s.hovered { RAISED_HOVER } else { RAISED };
             (Some(fill), Some(border))
         }
@@ -2269,41 +2421,32 @@ pub(crate) fn face_colours(face: Face, s: Press) -> (Option<[f32; 4]>, Option<[f
             // PRIMARY is 2.8:1 on the canvas, so its border carries the edge.
             (Some(fill), Some(if s.hovered || s.held { ACCENT_BRIGHT } else { ACCENT }))
         }
-        Face::Field => {
-            let fill = if s.held { PRESS } else if s.hovered { HOVER } else { INPUT };
-            (Some(fill), (s.hovered || s.held).then_some(border))
-        }
-        Face::Well => {
-            let fill = match (s.held, s.selected, s.hovered) {
-                (true, ..) => PRESS,
-                (_, true, true) => SELECT_HOVER,
-                (_, true, _) => SELECT,
-                (_, _, true) => HOVER,
-                _ => INPUT,
-            };
-            (Some(fill), Some(border))
-        }
     }
 }
 
 /// Paint a control's surface over `a`..`b` on `dl`: its fill, its border
-/// and, for a raised face at rest, the drop edge 1 pt under it. Every
-/// corner is [`CONTROL_R`]; the style alpha fades it in a disabled block.
+/// and the drop edge under raised buttons. Fields and wells stay square.
+/// The style alpha fades the face in a disabled block.
 /// The hover and press eases from rest to hovered to held (`motion`,
 /// keyed by the last item), so a fill and border slide between their
 /// states rather than flip.
 pub(crate) fn paint_face(dl: &Paint, a: [f32; 2], b: [f32; 2], face: Face, s: Press) {
     let (h, p) = motion::item_states(s.hovered, s.held);
     let (fill, border) = eased_face(face, s.selected, h, p);
+    let radius = if matches!(face, Face::Well | Face::Field) {
+        if current_density() == Density::Form { FORM_R } else { FRAME_R }
+    } else {
+        CONTROL_R
+    };
     if matches!(face, Face::Raised | Face::Primary) && p < 1.0 {
         let edge = faded(SHADOW, 0.6 * (1.0 - p));
         dl.add_line([a[0] + CONTROL_R, b[1] + 0.5], [b[0] - CONTROL_R, b[1] + 0.5], ink(edge)).build();
     }
     if let Some(fill) = fill {
-        dl.add_rect(a, b, ink(fill)).rounding(CONTROL_R).filled(true).build();
+        dl.add_rect(a, b, ink(fill)).rounding(radius).filled(true).build();
     }
     if let Some(border) = border {
-        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(border)).rounding(CONTROL_R).build();
+        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(border)).rounding(radius).build();
     }
 }
 
@@ -2531,7 +2674,7 @@ impl ButtonKind {
         }
         if self == Self::Primary {
             if keyboard_focus(ui) {
-                focus_ring_ink(ui, TEXT);
+                primary_key_ring(ui);
             }
         } else {
             nav_ring(ui);
@@ -2626,23 +2769,45 @@ pub fn more_button(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
     clicked
 }
 
-/// One icon of a vertical rail (the Map home's tools): a `size` square
-/// under `label` (`<glyph>###<id>`: the glyph drawn is all it shows),
-/// the glyph in its own colour, and a 2 pt accent bar at the left edge
-/// while it is the one shown.
-pub(crate) fn rail_tab(ui: &Ui, label: &str, (glyph, colour): (&'static str, [f32; 4]), size: f32, selected: bool) -> bool {
+/// A rail: a column of icon tabs down an edge of the window, whichever
+/// side (the World's tools, the tag library's strip, the Pose page's
+/// tools). Its width.
+pub const RAIL_W: f32 = 40.0;
+/// One rail tab's square: its hit box. The glyph is [`ICON_BUTTON_SIZE`].
+pub const RAIL_ICON: f32 = 32.0;
+/// From one rail tab's top to the next's.
+pub const RAIL_STEP: f32 = RAIL_ICON + 2.0;
+/// A rail's tabs start this far below its top.
+pub const RAIL_INSET: f32 = 4.0;
+/// A rail's surface: the frame's chrome.
+pub const RAIL_BG: [f32; 4] = CHROME;
+
+/// A rail tab's box, [`RAIL_ICON`] square under `label`: nothing at rest,
+/// the hover and press fills, the selection fill and a 2 pt accent bar at
+/// the left edge while it is the one shown. Whether it was clicked, its
+/// hover and press, and the box's corner.
+pub(crate) fn rail_face(ui: &Ui, label: &str, selected: bool) -> (bool, bool, bool, [f32; 2]) {
+    let size = RAIL_ICON;
     let (clicked, hovered, held) = press_box(ui, label, [size, size]);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
     paint_face(&dl, [x, y], [x + size, y + size], Face::Bare, Press { selected, hovered, held });
+    if selected {
+        dl.add_rect([x, y + 4.0], [x + 2.0, y + size - 4.0], ink(ACCENT)).filled(true).build();
+    }
+    (clicked, hovered, held, [x, y])
+}
+
+/// One tab of a rail with a glyph of its own (`<glyph>###<id>` under
+/// `label`: the glyph drawn is all it shows): the glyph dim at rest and in
+/// its colour on hover and while it is the one shown.
+pub(crate) fn rail_tab(ui: &Ui, label: &str, (glyph, colour): (&'static str, [f32; 4]), selected: bool) -> bool {
+    let (clicked, hovered, held, [x, y]) = rail_face(ui, label, selected);
     {
         let _icon = icon_size(ui, ICON_BUTTON_SIZE);
         let w = ui.calc_text_size(glyph)[0];
         let ink_colour = if selected { colour } else { eased_ink(DIM, colour, hovered, held) };
-        dl.add_text([x + ((size - w) * 0.5).round(), text_top(ui, y, size)], ink(ink_colour), glyph);
-    }
-    if selected {
-        dl.add_rect([x, y + 4.0], [x + 2.0, y + size - 4.0], ink(ACCENT)).filled(true).build();
+        paint().add_text([x + ((RAIL_ICON - w) * 0.5).round(), text_top(ui, y, RAIL_ICON)], ink(ink_colour), glyph);
     }
     nav_ring(ui);
     clicked
@@ -3127,9 +3292,17 @@ pub fn chevron(dl: &DrawListMut<'_>, centre: [f32; 2], dir: Chevron, size: f32, 
 /// filters goes in the preview, `All types`). The list's body is drawn
 /// while the token lives.
 pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<ComboBoxToken<'ui>> {
-    let w = width.max(96.0);
+    combo_face(ui, id, preview, width.max(96.0), None)
+}
+
+/// A content-sized dropdown sharing the Sheet input's face and focus line.
+pub(crate) fn field_combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32, tone: [f32; 4]) -> Option<ComboBoxToken<'ui>> {
+    combo_face(ui, id, preview, width.max(1.0), Some(tone))
+}
+
+fn combo_face<'ui>(ui: &'ui Ui, id: &str, preview: &str, w: f32, tone: Option<[f32; 4]>) -> Option<ComboBoxToken<'ui>> {
     let [x, y] = ui.cursor_screen_pos();
-    let preview = fit(ui, preview, w - 8.0 - 24.0);
+    let preview = fit(ui, preview, (w - FIELD_TRAIL_SPACE).max(0.0));
     ui.set_next_item_width(w);
     push_colour(StyleColor::FrameBg, RAISED);
     push_colour(StyleColor::FrameBgHovered, RAISED_HOVER);
@@ -3141,11 +3314,25 @@ pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<Co
     let options = ComboBoxOptions::new().preview_mode(ComboBoxPreviewMode::PreviewNoArrowButton);
     // Keyed before the list opens: inside it the ID scope is the list's.
     let key = ui.get_id(&hidden(id)).raw();
-    let token = ui.begin_combo_with_flags(hidden(id), preview, options);
+    let token = if let Some(colour) = tone {
+        // On the raw stack with the rest: the list opens in here, and its
+        // rows take the plain style.
+        push_colour(StyleColor::Text, colour);
+        field_input(ui, &hidden(id), || ui.begin_combo_with_flags(hidden(id), preview, options))
+    } else {
+        ui.begin_combo_with_flags(hidden(id), preview, options)
+    };
     // Popped inside the list when it is open: Dear ImGui only refuses a
     // pop past the whole stack, and the list's rows take the plain style.
     pop_vars(1);
-    pop_colours(3);
+    pop_colours(if tone.is_some() { 4 } else { 3 });
+    // Escape closes the open list: Dear ImGui's own cancel does not reach a
+    // popup in Studio (as every anchored menu has found), so the list
+    // would stay open and eat the click meant for what lies under it. A
+    // text field in the list (its filter) keeps the key for itself.
+    if token.is_some() && ui.is_key_pressed(dear_imgui_rs::Key::Escape) && !ui.io().want_text_input() {
+        ui.close_current_popup();
+    }
     let h = ui.frame_height();
     // The box's own item is the last one only while its list is shut.
     let hovered = token.is_none() && ui.is_item_hovered();
@@ -3153,12 +3340,41 @@ pub fn combo<'ui>(ui: &'ui Ui, id: &str, preview: &str, width: f32) -> Option<Co
         ui.set_mouse_cursor(Some(MouseCursor::Hand));
     }
     let t = motion::hover_key(ui, key, hovered || token.is_some());
-    if t > 0.0 {
+    if t > 0.0 && tone.is_none() {
         let border = faded(CONTROL_BORDER_HOVER, t);
         dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(CONTROL_R).build();
     }
     chevron_on(&dl, [x + w - 12.0, y + h * 0.5], Chevron::Down, 6.0, motion::blend(DIM, TEXT, t));
     token
+}
+
+/// A choice in a short row. The hit target retains the whole name even
+/// when the column only has room for the start of the word.
+pub(crate) fn field_segment(ui: &Ui, value: u32, name: &str, width: f32, selected: bool, unset: bool) -> bool {
+    let h = control_h();
+    let (pick, hover, held) = press_box(ui, &format!("{name}###choose-{value}"), [width, h]);
+    let [x, y] = ui.item_rect_min();
+    let (base, line) = form_well(hover || held);
+    let fill = if selected { ACCENT_SOFT } else if hover { RAISED } else { base };
+    let dl = paint();
+    dl.add_rect([x, y], [x + width, y + h], ink(fill)).rounding(FORM_R).filled(true).build();
+    let border = if selected { ACCENT } else { line };
+    dl.add_rect([x + 0.5, y + 0.5], [x + width - 0.5, y + h - 0.5], ink(border)).rounding(FORM_R).build();
+    let text = fit(ui, name, (width - 8.0).max(0.0));
+    let tw = ui.calc_text_size(&text)[0];
+    if tw <= width {
+        let pos = [x + ((width - tw) * 0.5).round(), y + ((h - ui.text_line_height()) * 0.5).round()];
+        dl.add_text(pos, ink(if selected && (!unset || hover) { TEXT } else { DIM }), &text);
+    }
+    if name != text {
+        #[cfg(feature = "native")]
+        crate::probe::shown_last_item(&text);
+        if hover {
+            ui.set_item_tooltip(name);
+        }
+    }
+    nav_ring(ui);
+    pick
 }
 
 /// What ends a [`field_button`]'s text.
@@ -3167,26 +3383,35 @@ pub enum Trail {
     None,
     Chevron,
     Ellipsis,
+    View,
 }
+
+/// Left inset and space for the trailing chevron or ellipsis.
+pub(crate) const FIELD_TRAIL_SPACE: f32 = 32.0;
 
 /// A field's value as a button (an enum value, a reference): a combo's
 /// look, the text left, the `trail` at the right. `width` 0 or less fills
 /// the column.
 pub fn field_button(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> bool {
-    field_button_inked(ui, id, None, text, None, trail, width, false, 0.0)
+    field_button_inked(ui, id, None, text, None, trail, width, false, 0.0, 0.0)
 }
 
-/// [`field_button`] with its text in [`FAINT`] (a value that is not set:
-/// `None`).
+/// [`field_button`] in the unset ink (for example `None`).
 pub fn field_button_faint(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> bool {
-    field_button_inked(ui, id, None, text, None, trail, width, true, 0.0)
+    field_button_inked(ui, id, None, text, None, trail, width, true, 0.0, 0.0)
 }
 
 /// A field button with `glyph` drawn on its own at x + 8 (16 wide), `text`
 /// at x + 30 followed by `note` in [`FAINT`] (a kind word), and `reserve`
 /// points at its right end left clear for controls drawn over it.
 pub fn field_button_glyph(ui: &Ui, id: &str, glyph: (&str, [f32; 4]), text: &str, note: &str, width: f32, reserve: f32) -> bool {
-    field_button_inked(ui, id, Some(glyph), text, Some(note), Trail::None, width, false, reserve)
+    field_button_inked(ui, id, Some(glyph), text, Some(note), Trail::None, width, false, reserve, 22.0)
+}
+
+/// One hit target and one outline, leaving space inside for the caller's
+/// preview. The secondary text drops out first on narrow rows.
+pub(crate) fn field_preview(ui: &Ui, id: &str, text: &str, note: &str, width: f32, lead: f32, trail: Trail) -> bool {
+    field_button_inked(ui, id, None, text, Some(note), trail, width, false, 0.0, lead)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3200,39 +3425,62 @@ fn field_button_inked(
     width: f32,
     faint: bool,
     reserve: f32,
+    lead: f32,
 ) -> bool {
     let w = if width > 0.0 { width } else { ui.content_region_avail()[0] }.max(control_h());
     let label = format!("{text}###{}", id.trim_start_matches('#'));
     let (clicked, hovered, held) = press_box(ui, &label, [w, control_h()]);
     let [x, y] = ui.item_rect_min();
-    let lead = if glyph.is_some() { 22.0 } else { 0.0 };
-    let room = if trail == Trail::None { 16.0 } else { 32.0 } + reserve + lead;
-    let shown_text = fit(ui, text, w - room);
+    let room = match trail {
+        Trail::None => 16.0,
+        Trail::View => 24.0 + ui.calc_text_size("View")[0],
+        _ => FIELD_TRAIL_SPACE,
+    } + reserve + lead;
+    let shown_text = fit(ui, text, (w - room).max(0.0));
     let dl = paint();
-    // Read only: no face and no trail, the text faint (`ReadOnly`).
+    // Read-only values lose the trail. Tag data keeps the well and value ink.
     let locked = read_only_now();
     let trail = if locked { Trail::None } else { trail };
-    if !locked {
+    let form = current_density() == Density::Form;
+    if form {
+        let end = [x + w, y + control_h()];
+        let (fill, line) = form_well(hovered || held);
+        dl.add_rect([x, y], end, ink(fill)).rounding(FORM_R).filled(true).build();
+        dl.add_rect([x + 0.5, y + 0.5], [end[0] - 0.5, end[1] - 0.5], ink(line))
+            .rounding(FORM_R)
+            .build();
+    } else if !locked {
         paint_face(&dl, [x, y], [x + w, y + control_h()], field_face(), Press { selected: false, hovered, held });
     }
-    let faint = faint || locked;
+    let faint = faint || (locked && !form);
     let ty = text_top(ui, y, control_h());
+    #[cfg(feature = "native")]
+    if form && shown_text != text {
+        crate::probe::shown_last_item(&shown_text);
+    }
     if let Some((glyph, colour)) = glyph {
         dl.add_text([x + 8.0, ty], ink(colour), glyph);
     }
     let tx = x + 8.0 + lead;
-    dl.add_text([tx, ty], ink(if faint { FAINT } else { TEXT }), &shown_text);
+    dl.add_text([tx, ty], ink(if faint { unset_ink() } else { TEXT }), &shown_text);
     if let Some(note) = note {
         let tw = ui.calc_text_size(&shown_text)[0];
         let nw = ui.calc_text_size(note)[0];
         let at = tx + tw + 8.0;
-        if at + nw <= x + w - room + 8.0 {
+        if at + nw <= x + w - room + lead + 8.0 {
             dl.add_text([at, ty], ink(FAINT), note);
         }
     }
     match trail {
         Trail::None => {}
-        Trail::Chevron => chevron_on(&dl, [x + w - 12.0, y + control_h() * 0.5], Chevron::Down, 6.0, DIM),
+        Trail::Chevron => {
+            let ink = if form { FAINT } else { DIM };
+            chevron_on(&dl, [x + w - 12.0, y + control_h() * 0.5], Chevron::Down, 6.0, ink);
+        }
+        Trail::View => {
+            let at = x + w - 8.0 - ui.calc_text_size("View")[0];
+            dl.add_text([at, ty], ink(if hovered { TEXT } else { DIM }), "View");
+        }
         Trail::Ellipsis => {
             let ew = ui.calc_text_size(ELLIPSIS)[0];
             dl.add_text([x + w - 8.0 - ew, ty], ink(DIM), ELLIPSIS);
@@ -3246,7 +3494,17 @@ fn field_button_inked(
 /// dots as its glyph (the More menu; the icon font has no ellipsis): dim,
 /// the hover and press fills. Whether it was clicked.
 pub fn inset_dots(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
+    dots(ui, id, tip, size, None)
+}
+
+/// Always present in the sheet's menu column, bright on the active row.
+pub(crate) fn row_dots(ui: &Ui, id: &str, tip: &str, size: f32, hot: bool) -> bool {
+    dots(ui, id, tip, size, Some(if hot { TEXT } else { FAINT }))
+}
+
+fn dots(ui: &Ui, id: &str, tip: &str, size: f32, row: Option<[f32; 4]>) -> bool {
     bare_square(ui, id, tip, size, |dl, [cx, cy], colour| {
+        let colour = row.map_or(colour, |ink| if ui.is_item_hovered() { TEXT } else { ink });
         for dx in [-4.0, 0.0, 4.0] {
             dl.add_circle([cx + dx, cy], 1.25, ink(colour)).filled(true).build();
         }
@@ -3327,9 +3585,39 @@ fn focus_ring_ink(ui: &Ui, colour: [f32; 4]) {
     let inset = FOCUS_RING_W * 0.5;
     paint()
         .add_rect([x0 + inset, y0 + inset], [x1 - inset, y1 - inset], ink(colour))
-        .rounding(CONTROL_R)
+        .rounding(if current_density() == Density::Form { FORM_R } else { CONTROL_R })
         .thickness(FOCUS_RING_W)
         .build();
+}
+
+/// The focus stroke on the last item, for a page whose own keys move the
+/// focus (`ui::games_page`): Dear ImGui's keyboard navigation is off, so a
+/// row or card the page's keys moved the cursor to shows it through here,
+/// until the mouse clicks.
+pub(crate) fn key_ring(ui: &Ui) {
+    focus_ring(ui);
+}
+
+/// A primary button needs the same contrast for page keys and native navigation.
+pub(crate) fn primary_key_ring(ui: &Ui) {
+    focus_ring_ink(ui, TEXT);
+}
+
+/// Let go of the text box that has the keyboard, so the keys that follow
+/// are the page's, not the box's.
+pub(crate) fn leave_text() {
+    // SAFETY: on the UI thread; lets go of the active item this frame.
+    unsafe { dear_imgui_rs::sys::igClearActiveID() };
+}
+
+/// Release a panel's keyboard capture so page shortcuts can run. The
+/// no-argument SetWindowFocus focuses the current window. Only the named
+/// overload with a null name releases the window as well as the item.
+pub(crate) fn leave_panel() {
+    leave_text();
+    // SAFETY: called during a frame on the UI thread. ImGui accepts a
+    // null window name to clear focus.
+    unsafe { dear_imgui_rs::sys::igSetWindowFocus_Str(std::ptr::null()) };
 }
 
 /// A dialog's Enter target: the focus stroke on the button Enter runs
@@ -3386,6 +3674,20 @@ pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) -> b
 /// `ui::interact::find_asked`): the input itself, not the clear button
 /// drawn before it.
 pub fn search_focus(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32, focus: bool) -> bool {
+    search_with_flags(ui, id, hint, text, width, focus, dear_imgui_rs::InputTextFlags::empty())
+}
+
+/// A search whose input owns its editing keys, including any page-specific
+/// behaviour for Escape.
+pub(crate) fn search_with_flags(
+    ui: &Ui,
+    id: &str,
+    hint: &str,
+    text: &mut String,
+    width: f32,
+    focus: bool,
+    flags: dear_imgui_rs::InputTextFlags,
+) -> bool {
     let w = width.max(60.0);
     let [x, y] = ui.cursor_screen_pos();
     let clear_at = [x + w - 20.0, y + (control_h() - 16.0) * 0.5];
@@ -3411,7 +3713,7 @@ pub fn search_focus(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32
     if focus {
         ui.set_keyboard_focus_here();
     }
-    let changed = ui.input_text(hidden(id).into_owned(), text).hint(hint).build();
+    let changed = ui.input_text(hidden(id).into_owned(), text).hint(hint).flags(flags).build();
     pop_colours(1);
     pop_vars(1);
     let active = ui.is_item_active();
@@ -3452,6 +3754,11 @@ thread_local! {
     static NUMBER_REFOCUS: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
+/// Enter a number by keyboard through the same path as a click.
+pub(crate) fn focus_number(ui: &Ui, id: &str) {
+    NUMBER_REFOCUS.with(|r| r.set(Some(ui.get_id(id).raw())));
+}
+
 /// Whether a number box holds the keys, what is typed in it (tests).
 #[cfg(test)]
 pub(crate) fn number_typing() -> Option<String> {
@@ -3487,6 +3794,42 @@ pub fn number_step(up: bool, shift: bool) -> f64 {
 pub fn scrub_value(start: f64, travel: f32, speed: f32, whole: bool) -> f64 {
     let v = start + f64::from(travel) * f64::from(speed);
     if whole { v.round() } else { v }
+}
+
+#[derive(Clone, Copy)]
+struct SheetNumbers {
+    unit: Option<&'static str>,
+    default: Option<f64>,
+}
+
+thread_local! {
+    static SHEET_NUMBERS: Cell<Option<SheetNumbers>> = const { Cell::new(None) };
+}
+
+/// Only sheet wells use the mono face and an inset unit. The input
+/// keeps the full value, so display rounding never changes an edit.
+pub(crate) fn sheet_numbers(unit: Option<&'static str>, default: Option<f64>) -> impl Drop {
+    struct Restore(Option<SheetNumbers>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SHEET_NUMBERS.set(self.0);
+        }
+    }
+    Restore(SHEET_NUMBERS.replace(Some(SheetNumbers { unit, default })))
+}
+
+fn sheet_float(v: f32) -> String {
+    if v == 0.0 {
+        return "0".into();
+    }
+    if !v.is_finite() || v.abs() >= 10000.0 || v.abs() < 0.0001 {
+        return v.to_string();
+    }
+    let mut text = format!("{v:.4}");
+    while text.ends_with('0') && text.len() > text.find('.').unwrap() + 3 {
+        text.pop();
+    }
+    text
 }
 
 /// What a number box edits: its value as a number (for a scrub and a
@@ -3591,15 +3934,41 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     let mut text = NUMBER_EDIT
         .with(|e| e.borrow().as_ref().filter(|(at, _)| *at == item).map(|(_, t)| t.clone()))
         .unwrap_or_else(|| n.rest.clone());
+    let sheet = SHEET_NUMBERS.get();
+    let _code = sheet.and_then(|_| push_code(ui));
     let inset = match letter {
         Some(l) if !l.is_empty() => ui.calc_text_size(l)[0] + 4.0,
         _ => 0.0,
     };
-    let pad_y = ui.clone_style().frame_padding()[1];
+    let pad_y = if sheet.is_some() { (h - ui.text_line_height()) * 0.5 } else { ui.clone_style().frame_padding()[1] };
     push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [8.0 + inset, pad_y]);
+    let editing = typing || NUMBER_EDIT.with(|e| e.borrow().as_ref().is_some_and(|(at, _)| *at == item));
+    let hidden_text = (sheet.is_some() && !editing).then(|| ui.push_style_color(StyleColor::Text, faded(TEXT, 0.0)));
     ui.set_next_item_width(w);
-    ui.input_text(&label, &mut text).auto_select_all(true).build();
+    field_input(ui, &label, || ui.input_text(&label, &mut text).auto_select_all(true).build());
+    drop(hidden_text);
     pop_vars(1);
+    if let Some(style) = sheet && !editing {
+        let dl = paint();
+        let top = text_top(ui, y, h);
+        let mut right = x + w - 6.0;
+        let left = x + 6.0 + inset;
+        if let Some(unit) = style.unit {
+            let width = ui.calc_text_size(unit)[0];
+            if right - left >= width + 12.0 {
+                right -= width;
+                dl.add_text([right, top], ink(FAINT), unit);
+                right -= 4.0;
+            }
+        }
+        let value = if n.whole { n.rest.clone() } else { sheet_float(n.value as f32) };
+        let shown = fit(ui, &value, (right - left).max(0.0));
+        let colour = if n.value == 0.0 || style.default == Some(n.value) { unset_ink() } else { TEXT };
+        dl.add_text([right - ui.calc_text_size(&shown)[0], top], ink(colour), &shown);
+        if shown != value && ui.is_item_hovered() {
+            ui.set_item_tooltip(&n.rest);
+        }
+    }
     if let Some(l) = letter.filter(|l| !l.is_empty()) {
         let [x0, y0] = ui.item_rect_min();
         paint().add_text([x0 + 6.0, text_top(ui, y0, h)], ink(FAINT), l);
@@ -3714,7 +4083,9 @@ fn number_f32_box(
         letter,
         NumberBox {
             value: f64::from(*v),
-            rest: shown.map_or_else(|| format!("{:.*}", decimals, *v), str::to_owned),
+            rest: shown.map_or_else(|| {
+                if SHEET_NUMBERS.get().is_some() { v.to_string() } else { format!("{:.*}", decimals, *v) }
+            }, str::to_owned),
             speed,
             whole: false,
             parse: &parse_number,
@@ -4186,7 +4557,7 @@ pub fn group_header_reserving(ui: &Ui, label: &str, reserve: f32) {
 /// splitter's grip).
 pub fn splitter_line(dl: &DrawListMut<'_>, a: [f32; 2], b: [f32; 2], hot: bool, active: bool) {
     let (h, p) = motion::item_states(hot, active);
-    let colour = motion::blend(motion::blend(RULE, CONTROL_BORDER_HOVER, h), ACCENT, p);
+    let colour = motion::blend(motion::blend(LINE_STRONG, CONTROL_BORDER_HOVER, h), ACCENT, p);
     dl.add_line(a, b, ink(colour)).thickness(1.0 + h).build();
 }
 
@@ -4198,7 +4569,12 @@ const EMPTY_GLYPH: f32 = 24.0;
 /// Nothing to show here: centred in the room left, a 24 pt glyph faint,
 /// the title bold, the hint dim and wrapped at 280. No card fill.
 pub fn empty_state(ui: &Ui, icon: &str, title: &str, hint: &str) {
-    empty_block(ui, icon, title, hint, None, Some(ui.content_region_avail()[1]), None);
+    empty_state_in(ui, icon, title, hint, ui.content_region_avail()[1]);
+}
+
+/// Centre the glyph and wrapped text within a fixed-height preview.
+pub(crate) fn empty_state_in(ui: &Ui, icon: &str, title: &str, hint: &str, height: f32) {
+    empty_block(ui, icon, title, hint, None, Some(height), None);
 }
 
 /// [`empty_state`] with one secondary button under it. Whether it was
@@ -4682,7 +5058,7 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     clicked
 }
 
-// ---- Get Started (docs/apps/studio/design-standards.md, "Get Started") ----
+// ---- Home (docs/apps/studio/design-standards.md, "Home") ----
 
 pub mod welcome;
 
@@ -4775,6 +5151,11 @@ pub(crate) fn push_bold(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
     BOLD_FONT.with(Cell::get).map(|f| ui.push_font(f))
 }
 
+/// JetBrains Mono for numbers and stored bytes.
+pub(crate) fn push_code(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
+    CODE_FONT.with(Cell::get).map(|f| ui.push_font(f))
+}
+
 /// Push the caption font (12) while the token lives.
 pub(crate) fn push_caption(ui: &Ui) -> Option<dear_imgui_rs::FontStackToken<'_>> {
     CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f))
@@ -4857,13 +5238,14 @@ pub(crate) fn dialog_surface<'ui>(
     // for modals. The title uses frame padding and the font at Begin.
     let regular = ui.current_font();
     let _title = ui.push_font_with_size(BOLD_FONT.with(Cell::get), PANE_TITLE_SIZE);
-    let _bar = ui.push_style_color(StyleColor::TitleBg, CHROME);
-    let _active = ui.push_style_color(StyleColor::TitleBgActive, CHROME);
+    let _bar = ui.push_style_color(StyleColor::TitleBg, FRONT_PANE);
+    let _active = ui.push_style_color(StyleColor::TitleBgActive, FRONT_PANE);
     let _edge = ui.push_style_color(StyleColor::Border, RULE_STRONG);
     let _radius = ui.push_style_var(StyleVar::WindowRounding(POPUP_R));
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(1.0));
-    let _inset = ui.push_style_var(StyleVar::WindowPadding(DIALOG_PADDING));
-    let _header = ui.push_style_var(StyleVar::FramePadding([DIALOG_PADDING[0], (DIALOG_HEADER_H - PANE_TITLE_SIZE) * 0.5]));
+    let (padding, height) = (WINDOW_PADDING, PANE_HEAD_H);
+    let _inset = ui.push_style_var(StyleVar::WindowPadding(padding));
+    let _header = ui.push_style_var(StyleVar::FramePadding([padding[0], (height - PANE_TITLE_SIZE) * 0.5]));
     // Centred on the main window every frame and never dragged
     // (docs/apps/studio/design-standards.md, "Views are anchored").
     if ui.is_popup_open(id) {
@@ -4911,20 +5293,15 @@ pub fn popup_padding(ui: &Ui) -> impl Drop + '_ {
     ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding(WINDOW_PADDING))
 }
 
-/// How many 1 pt rings a floating surface's shadow has, and the first
-/// ring's opacity (each further ring fades).
-const SHADOW_RINGS: usize = 10;
-const SHADOW_ALPHA: f32 = 0.30;
-
 /// The focus stroke of the text field being typed in, in whichever window
 /// holds it: every `input_text` gets the search box's outline
 /// ([`focus_ring`]) for as long as it has the keys, steady between the
 /// caret's blinks and painted inside its frame, so focus moves neither its
 /// width nor its text. Call once after the frame's last window has ended
-/// (`ui::Studio::frame`), as [`float_shadows`].
+/// (`ui::Studio::frame`), as [`float_edges`].
 pub fn active_field_ring() {
     use dear_imgui_rs::sys;
-    // SAFETY: as `float_shadows`: reads the UI thread's context after every
+    // SAFETY: as `float_edges`: reads the UI thread's context after every
     // window of the frame has ended and appends to the live draw list of
     // the active field's window before the frame is rendered; the clip
     // push is popped in turn.
@@ -4961,12 +5338,9 @@ pub fn active_field_ring() {
     }
 }
 
-/// Draw a soft shadow round every popup, menu, combo list, context menu
-/// and tooltip shown this frame, so each reads as a surface floating over
-/// the panes. Call once after the frame's last window has ended
-/// (`ui::Studio::frame`): the rings go on each popup's own draw list,
-/// outside its rectangle, a little lower than they are wide.
-pub fn float_shadows() {
+/// Finish each popup, dialog and tooltip with its own square bevel.
+/// Draw after the last window ends so each edge stays above its contents.
+pub fn float_edges() {
     use dear_imgui_rs::sys;
     let floating = sys::ImGuiWindowFlags_Tooltip | sys::ImGuiWindowFlags_Popup;
     // SAFETY: reads the UI thread's context after every window of the
@@ -4992,16 +5366,9 @@ pub fn float_shadows() {
             }
             let (p, s) = ((*w).Pos, (*w).Size);
             let (a, b) = ([p.x, p.y], [p.x + s.x, p.y + s.y]);
-            let rounding = (*w).WindowRounding;
             let dl = Paint((*w).DrawList);
             sys::ImDrawList_PushClipRectFullScreen(dl.0);
-            for ring in 1..=SHADOW_RINGS {
-                let r = ring as f32;
-                let alpha = SHADOW_ALPHA * (1.0 - (r - 1.0) / SHADOW_RINGS as f32);
-                dl.add_rect([a[0] - r + 0.5, a[1] - r * 0.5 + 0.5], [b[0] + r - 0.5, b[1] + r * 2.0 - 0.5], faded(SHADOW, alpha))
-                    .rounding(rounding + r)
-                    .build();
-            }
+            panel_edge(&dl, a, b);
             sys::ImDrawList_PopClipRect(dl.0);
         }
     }
@@ -5026,7 +5393,7 @@ thread_local! {
 /// its first shown frame (an auto-sized popup's hidden measuring frame is
 /// not drawn, so the fade starts where it lands). A tooltip within
 /// [`TOOLTIP_SWAP`] of the last shows at once. Called after
-/// [`float_shadows`], so the shadow fades with its surface.
+/// [`float_edges`], so the bevel fades with its surface.
 pub fn fade_floating() {
     use dear_imgui_rs::sys;
     let floating = sys::ImGuiWindowFlags_Tooltip | sys::ImGuiWindowFlags_Popup;
@@ -5287,19 +5654,18 @@ mod tests {
         }
     }
 
-    /// Surfaces get lighter toward the content, bars darkest and raised
-    /// controls lightest; wells cut back down below everything but the clear.
+    /// Pin the four faces and the lighter face of the front pane.
     #[test]
-    fn surfaces_step_from_dark_to_light() {
+    fn depth_steps_rise_from_chrome_to_controls() {
         let lum = |c: [f32; 4]| c[0] + c[1] + c[2];
-        assert_eq!(BAR_BG, CHROME);
-        assert_eq!(HEADER, SIDEBAR);
-        let order = [BG, WELL, CHROME, SIDEBAR, CANVAS, CARD, OVERLAY, CONTROL, CONTROL_HOVER];
-        for pair in order.windows(2) {
-            assert!(lum(pair[0]) < lum(pair[1]), "{pair:?}");
+        let steps = [CHROME, CANVAS, PANE, RAISED];
+        assert_eq!(steps.map(bytes), [[16, 20, 26], [29, 35, 45], [40, 49, 62], [48, 58, 73]]);
+        for pair in steps.windows(2) {
+            assert!((0..3).all(|c| pair[0][c] < pair[1][c]), "{pair:?}");
         }
-        // Each step tells two regions apart before their line does.
-        for (a, b, min) in [(CHROME, SIDEBAR, 1.06), (SIDEBAR, CANVAS, 1.08), (CANVAS, CARD, 1.15), (WELL, CANVAS, 1.2)] {
+        assert_eq!(FRONT_PANE, premix(RAISED, PANE, 0.5));
+        assert_eq!((BAR_BG, SIDEBAR, OVERLAY, CONTROL), (CHROME, PANE, FRONT_PANE, RAISED));
+        for (a, b, min) in [(CHROME, CANVAS, 1.15), (CANVAS, PANE, 1.15), (PANE, CONTROL, 1.1), (WELL, CANVAS, 1.2)] {
             assert!(contrast(a, b) >= min, "{a:?} to {b:?}: {:.2}", contrast(a, b));
         }
         // Lines step up in strength.
@@ -5348,8 +5714,7 @@ mod tests {
             assert!(lum(border(false)) < lum(border(true)), "{face:?}");
         }
         assert_eq!(face_colours(Face::Bare, Press::default()), (None, None));
-        // A quiet value: the fill alone at rest, its border under the pointer.
-        assert_eq!(face_colours(Face::Field, Press::default()), (Some(INPUT), None));
+        assert_eq!(face_colours(Face::Field, Press::default()), (Some(RAISED), Some(CONTROL_BORDER)));
         assert!(face_colours(Face::Field, Press { hovered: true, ..Press::default() }).1.is_some());
     }
 
@@ -5511,19 +5876,52 @@ mod tests {
         }
     }
 
+    /// Display precision keeps significant small fractions and two
+    /// decimals on ordinary values without a column of trailing zeros.
+    #[test]
+    fn tag_data_numbers_trim_only_display_zeros() {
+        for (v, text) in [(0.0, "0"), (-0.0, "0"), (1.0, "1.00"), (0.38, "0.38"),
+            (1.5, "1.50"), (0.001, "0.001"), (0.00001, "0.00001"), (10000.0, "10000")] {
+            assert_eq!(sheet_float(v), text);
+        }
+    }
+
     /// Each density's frame padding makes 13 pt text its control height;
-    /// form rows are 30 and 24 apart; the bars are 32 and 34.
+    /// Tag data has a 26 pt pitch. The bars are 32 and 34.
     #[test]
     fn densities_size_their_controls() {
-        for (d, h, pitch) in [(Density::Comfortable, 26.0, 30.0), (Density::Compact, 22.0, 24.0)] {
+        for (d, h, pitch) in [(Density::Comfortable, 26.0, 30.0), (Density::Form, 24.0, 26.0), (Density::Compact, 22.0, 24.0)] {
             let sp = d.space();
             assert_eq!(sp.control_h, h, "{d:?}");
             assert_eq!(FONT_SIZE + 2.0 * sp.frame_padding[1], h, "{d:?}");
-            assert_eq!(sp.row_h + if d == Density::Comfortable { 4.0 } else { 2.0 }, pitch, "{d:?}");
+            assert_eq!(sp.row_h + sp.item_spacing[1], pitch, "{d:?}");
         }
         assert_eq!(current_density(), Density::Comfortable);
         assert_eq!((BAR, STRIP_H, DRAWER_ROW), (32.0, 34.0, 36.0));
         assert_eq!(STRIP_INSET_Y, 4.0);
+    }
+
+    /// One rail: the World's tools, the tag library's strip, the Pose
+    /// page's tools and the tag page's folded aside share a width, a tab,
+    /// a pitch, an inset and a surface.
+    #[test]
+    fn every_rail_is_one_rail() {
+        assert_eq!((RAIL_W, RAIL_ICON, RAIL_STEP, RAIL_INSET), (40.0, 32.0, 34.0, 4.0));
+        assert_eq!(RAIL_BG, CHROME);
+        assert_eq!(crate::app::frame::LibraryState::STRIP, RAIL_W, "the tag library's strip is a rail wide");
+        assert_eq!(crate::ui::controls::dock::RAIL, RAIL_W, "a folded column is a rail wide");
+        assert_eq!(crate::ui::frame::docking::RAIL_W, RAIL_W, "the World's tool rail");
+        assert_eq!(crate::ui::tags::grid::RAIL_W, RAIL_W, "the tag page's folded aside");
+    }
+
+    /// Tag data keeps a line at rest and brightens it on hover or selection.
+    #[test]
+    fn tag_data_wells_are_square_with_a_persistent_line() {
+        assert_eq!(FORM_R, 2.0);
+        assert_eq!(form_well(false), (PANE, LINE));
+        assert_eq!(form_well(true), (PANE, LINE_HOVER));
+        let _selected = field_row(true);
+        assert_eq!(form_well(false), (PANE, LINE_HOVER));
     }
 
     /// The canvas stands off the clear by more than a pane's own step.
@@ -6121,9 +6519,9 @@ pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) 
     value_bar_shown(ui, id, v, width, bar, None)
 }
 
-/// [`value_bar`] whose number is `shown`, for a value the bar moves through
-/// a scale (a distance dragged as its power of ten, shown in km).
-pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>, shown: Option<&str>) -> bool {
+/// Common drag and exact input for the full bar and the short Transform fields.
+/// Returns whether the value changed and whether the text input owns the field.
+fn bar_input(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) -> (bool, bool) {
     let span = (bar.hi - bar.lo).max(f32::EPSILON);
     let format = format!("%.{}f", bar.decimals);
     let label = hidden(id).into_owned();
@@ -6152,11 +6550,48 @@ pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar
     }
     // SAFETY: as above.
     let typing = unsafe { dear_imgui_rs::sys::igTempInputIsActive(dear_imgui_rs::sys::igGetID_Str(cid.as_ptr())) };
-    let active = ui.is_item_active();
     if typing {
         focus_ring(ui);
+    }
+    (changed, typing)
+}
+
+/// A Transform number gets the whole well. Its track runs along the foot,
+/// clear of the digits and of the separate axis gutter.
+pub(crate) fn axis_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>, mixed: bool) -> bool {
+    let (changed, typing) = bar_input(ui, id, v, width, bar);
+    if typing {
         return changed;
     }
+    let (active, hovered) = (ui.is_item_active(), ui.is_item_hovered());
+    let [x, y] = ui.item_rect_min();
+    let [right, bottom] = ui.item_rect_max();
+    let dl = paint();
+    let fill = if active { VALUE_FILL_DRAG } else if hovered { VALUE_FILL_HOVER } else { VALUE_FILL };
+    let number = if mixed { "Mixed".into() } else { hint_number(*v, bar.decimals, bar.unit) };
+    let w = ui.calc_text_size(&number)[0];
+    dl.add_text([(x + (right - x - w) * 0.5).round(), text_top(ui, y, bottom - y)], ink(TEXT), number);
+    if !mixed {
+        let end = x + 1.0 + (right - x - 2.0) * bar_fraction(*v, bar.lo, bar.hi);
+        dl.add_rect([x + 1.0, bottom - 3.0], [end, bottom - 1.0], ink(fill)).filled(true).build();
+    }
+    if hovered {
+        ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+    }
+    if active {
+        focus_ring(ui);
+    }
+    changed
+}
+
+/// [`value_bar`] whose number is `shown`, for a value the bar moves through
+/// a scale (a distance dragged as its power of ten, shown in km).
+pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>, shown: Option<&str>) -> bool {
+    let (changed, typing) = bar_input(ui, id, v, width, bar);
+    if typing {
+        return changed;
+    }
+    let active = ui.is_item_active();
     let hovered = ui.is_item_hovered();
     let [x0, y0] = ui.item_rect_min();
     let [x1, y1] = ui.item_rect_max();

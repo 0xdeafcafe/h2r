@@ -1,6 +1,6 @@
 //! `view.aim`: where the owner is looking in the viewport
-//! (docs/apps/studio/agent-api/agent-api-methods.md, "Where the owner
-//! looks"): the open map, the camera's eye and facing, the ground point
+//! (docs/apps/studio/agent-api/agent-api-methods-editor.md, "Where the owner looks"):
+//! the open map, the camera's eye and facing, the ground point
 //! under the view's centre and the selection. The Chat panel gives the
 //! model this answer as context every turn (`api/chat.rs`), so "place 10
 //! elites" lands where the owner looks.

@@ -317,9 +317,9 @@ fn parent_bone_identity_is_required_not_an_ordinal_or_root_default() {
         scale: [1.; 3],
     };
     let mut component = component();
-    assert_eq!(rigid_attachment(&component, &[bone.clone()]).unwrap().0, 0);
+    assert_eq!(rigid_attachment(&component, std::slice::from_ref(&bone)).unwrap().0, 0);
     component.parent_bone = Some("some_other_bone".into());
-    assert!(rigid_attachment(&component, &[bone.clone()]).is_err());
+    assert!(rigid_attachment(&component, std::slice::from_ref(&bone)).is_err());
     component.parent_bone = None;
     assert!(
         rigid_attachment(&component, &[bone])

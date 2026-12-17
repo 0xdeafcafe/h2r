@@ -320,8 +320,8 @@ impl MapParts {
         let mut seeded = false;
         if let Some(before) = before.filter(|b| read(b).is_some()) {
             for stem in sources {
-                if !parts.by_map.contains_key(&stem) {
-                    parts.by_map.insert(stem, before.to_owned());
+                if let std::collections::btree_map::Entry::Vacant(entry) = parts.by_map.entry(stem) {
+                    entry.insert(before.to_owned());
                     seeded = true;
                 }
             }

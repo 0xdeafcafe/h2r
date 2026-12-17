@@ -183,6 +183,7 @@ pub mod activity;
 pub mod jobs;
 pub mod extract;
 pub mod imports;
+pub mod home_attention;
 pub mod campaign_evolved_import;
 pub mod imports_titles;
 pub mod cross_game;
@@ -1490,7 +1491,7 @@ impl App {
             rules: Default::default(),
             rules_view: Default::default(),
             shader_overrides: Default::default(),
-            tabs: Default::default(),
+            tabs: shell::Tabs::starting(),
             command_panel: None,
             workspace: Default::default(),
             graph: Default::default(),
@@ -1510,6 +1511,7 @@ impl App {
         self.session.set_data_root(root.clone());
         self.hoppers.set_data_root(root.clone());
         self.data_root = Some(root);
+        self.imports_forget();
         self.refresh_packages();
     }
 
@@ -1797,7 +1799,8 @@ impl App {
     pub fn dispatch(&mut self, action: Action) {
         // The Playlists page is a Live admin's: the Live menu shows its
         // row to an admin alone, and a page route asks again.
-        let playlists = matches!(&action, Action::OpenPage(key) if key == "playlists");
+        let playlists = matches!(&action, Action::OpenPage(key) if key == "playlists")
+            || matches!(&action, Action::Show(Surface::Playlists));
         if playlists && let Some(why) = self.playlists_refusal() {
             self.error(why);
             return;
@@ -1915,8 +1918,7 @@ impl App {
             && frame::sync::off_chain(front)
             && !open_before.contains(&front)
         {
-            self.frame.home = false;
-            self.frame.repository = false;
+            self.leave_home();
             // As `sync_bench` does once the frame sees it: a document with
             // no address shows at Here, unless the link in front brought it.
             if !self.frame.chain.current().is_some_and(|link| frame::sync::brought_by(link, front)) {
@@ -1934,12 +1936,8 @@ impl App {
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
             | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenClips | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::Go(_) | Action::OpenCinematicDrafts { .. }
-        ) {
-            self.frame.home = false;
-            if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
-                self.frame.chain.restore(self.scenario_link());
-            }
-            self.frame.repository = false;
+        ) && !matches!(&action, Action::OpenPage(key) if key == "tags") {
+            self.leave_home();
         }
         match action {
             Action::OpenSource(path) => self.open_source(&path),
@@ -2099,10 +2097,7 @@ impl App {
             Action::OpenTagBeside(id) => {
                 self.open_tag_beside(id);
             }
-            Action::ShowHome => {
-                self.frame.home = true;
-                self.show_home();
-            }
+            Action::ShowHome => self.show_home(),
             Action::CloseDoc(doc) => self.close_doc(doc),
             Action::UndoDoc(doc) => self.undo_redo_doc(doc, true),
             Action::RedoDoc(doc) => self.undo_redo_doc(doc, false),
@@ -2368,6 +2363,15 @@ impl App {
                 self.set_tool(tool);
                 self.follow_tool(tool);
                 self.leave_script_for(tool);
+            }
+            // These editors have a page even before a file is picked.
+            // Switching the backing tool alone leaves Home in front.
+            Action::Show(
+                surface @ (Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Textures),
+            ) => {
+                if let Err(why) = self.go(shell::Dest::Tool(surface.tool())) {
+                    self.error(why);
+                }
             }
             Action::Show(surface) => {
                 let tool = surface.tool();

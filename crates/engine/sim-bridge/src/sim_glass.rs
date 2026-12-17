@@ -357,7 +357,7 @@ pub struct Break {
 pub(crate) async fn pane_break(cx: &Cx, esp: u32, call: Break) -> bool {
     let Break { instance, breakable, packet, seed } = call;
     let done = || false;
-    let g = G(&cx);
+    let g = G(cx);
     let frame = Frame { entry: cx.entry().esp, base: esp.wrapping_sub(BREAK_FRAME) };
 
     let table = g.u32(GLASS);
@@ -373,10 +373,10 @@ pub(crate) async fn pane_break(cx: &Cx, esp: u32, call: Break) -> bool {
     // The shatter floods from the seed found; peers get the caller's word
     // as it came (`a87a0` below), `NONE` on a wide map.
     let caller_seed = seed;
-    let Some((seed, material)) = seed_surface(&cx, header, breakable, seed) else { return done() };
+    let Some((seed, material)) = seed_surface(cx, header, breakable, seed) else { return done() };
     let row = g.u32(s + 0x10).wrapping_add((material as u32).wrapping_mul(0x14));
     let global = u32::from(g.u16(row.wrapping_add(8)));
-    let definition = callouts::call(&cx, "pane break 188690", frame.below(GuestCall::new(MATERIAL).args([global]))).await.eax;
+    let definition = callouts::call(cx, "pane break 188690", frame.below(GuestCall::new(MATERIAL).args([global]))).await.eax;
     let effect = g.u32(definition.wrapping_add(0x34));
     if effect == NONE {
         return done();
@@ -410,7 +410,7 @@ pub(crate) async fn pane_break(cx: &Cx, esp: u32, call: Break) -> bool {
         .ecx(damage.general_damage.0)
         .edx(damage.specific_damage.0)
         .args([g.u32(definition + 0x10), g.u32(definition + 0x14)]);
-    let scale = f32::from_bits(callouts::call(&cx, "pane break d5bc0", frame.below(call)).await.xmm0 as u32);
+    let scale = f32::from_bits(callouts::call(cx, "pane break d5bc0", frame.below(call)).await.xmm0 as u32);
     let ratio = div(mul(scale, amount), health);
     if g.u32(packet + 4) >> 8 & 1 != 0 {
         if !Sse::new().at_least(g.f(FORCED), health) {
@@ -436,11 +436,11 @@ pub(crate) async fn pane_break(cx: &Cx, esp: u32, call: Break) -> bool {
     g.put(word, &[g.u32(word) & !(1 << (breakable & 31))]);
     // `0x184440` is called with four arguments from the frame.
     let shatter_esp = frame.base.wrapping_sub(16 + 4);
-    shatter(&cx, shatter_esp, Shatter { instance, breakable, packet, seed }).await;
+    shatter(cx, shatter_esp, Shatter { instance, breakable, packet, seed }).await;
     g.put_u8(MONITOR_BYTE, 0);
     let call = GuestCall::new(MESSAGE).edx(packet).args([instance, breakable, caller_seed]);
-    callouts::call(&cx, "pane break a87a0", frame.below(call)).await;
-    callouts::call(&cx, "pane break a8ee0", frame.below(GuestCall::new(NOTIFY).edx(breakable).esi(instance))).await;
+    callouts::call(cx, "pane break a87a0", frame.below(call)).await;
+    callouts::call(cx, "pane break a8ee0", frame.below(GuestCall::new(NOTIFY).edx(breakable).esi(instance))).await;
 
     let s = g.u32(STRUCTURE);
     let count = g.u32(s + 0x20c) as i32;
@@ -449,7 +449,7 @@ pub(crate) async fn pane_break(cx: &Cx, esp: u32, call: Break) -> bool {
         let row = rows.wrapping_add(i * 0x20);
         let same = |o: u32| g.u16(row.wrapping_add(o)) as i16 as i32 as u32;
         if same(0) == instance && same(2) == breakable {
-            callouts::call(&cx, "pane break 1c55e0", frame.below(GuestCall::new(KEY_ROW).eax(row + 8))).await;
+            callouts::call(cx, "pane break 1c55e0", frame.below(GuestCall::new(KEY_ROW).eax(row + 8))).await;
             break;
         }
     }

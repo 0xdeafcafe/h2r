@@ -14,7 +14,7 @@ The name lives in one place, `crates/apps/studio/src/brand.rs`: `PRODUCT`
 is the window title (`<front tab> — ick · <commit>`, the front tab named as the
 strip shows it, `App::front_tab_name`, `brand::title`; the desktop window
 adds the build's short commit, `window_title` in `crates/apps/studio/src/main.rs`), the macOS app
-menu, the About window, the process name, the browser tab, Get Started's
+menu, the About window, the process name, the browser tab, Home's
 wordmark (`theme::wordmark`) and `h2 studio --help`. The docs call it
 Studio.
 
@@ -122,7 +122,7 @@ no menu bar of its own: the menus are the system's
   Agent panel ([studio-chat.md](studio-chat.md#one-bar)).
   Cmd/Ctrl+P opens it in navigation mode. Keys: [studio-redesign.md](studio-redesign.md#the-shell),
   "Command bar".
-- **Go → Get Started** (Cmd+1) opens the start page. The strip below the global bar
+- **Go → Home** (Cmd+1) brings the pinned first tab forward. The strip below the global bar
   switches between the open level, tags and other documents. The level menu on
   the bar, named for the open level, opens the level picker.
 - **The game link** shows the paired session and whether it accepts edits.
@@ -395,12 +395,13 @@ UI; `ui/ui_screens.rs` draws it.
   the preview, thumbnails, `ui.check` and `check.run`. It checks for changes
   on source sync, screen reload and the preview's file poll.
   Missing or unreadable required icons remain errors.
-- **Overlays**, clipped to the picture: widget rectangles
-  (`Widget::pixels`), the rules' title-safe and reserved areas, and the
-  findings' widgets (`layout::Issue::ids`) in red; a finding hovered in
-  the inspector outlines its widgets thicker. The widget under the mouse
-  is the topmost whose rectangle holds it (`UiScreens::widget_at`); the
-  inspector shows its entry of `View::json`.
+- **Overlays** start with just the selection and its handles.
+  **Rects** outlines widgets (`Widget::pixels`) and marks findings
+  (`layout::Issue::ids`) in red. **Title safe** and **Reserved** show
+  the corresponding areas independently. Hovering a finding highlights
+  its widgets even with the guides off.
+- **Hover** finds the topmost widget under the pointer
+  (`UiScreens::widget_at`) and shows its `View::json` entry in the inspector.
 - **The pad** sends `Action::UiPress(Input)` to the `Live` page; the
   effect goes to the log. Above it the screen's title, then the focused
   row (`Focus · row n` faint, then its label). The keys keep the
@@ -429,9 +430,11 @@ UI; `ui/ui_screens.rs` draws it.
   `ui.set_string` are tag edits past a rect (`edit::retail_tag`). The design, the
   refusals and the `ui.*` edit methods are in docs/extensions/game/ui-builder.md
   "Editing in the editor".
-- **The transport** (`ui/ui_screens/transport.rs`): the kit's Open and
-  Close transitions played, looped or scrubbed, 0.25 to 2 times, with
-  an onion skin; `ui.animate` writes the same transition as a filmstrip.
+- **The transport** (`ui/ui_screens/transport.rs`) keeps the transition,
+  Play or Pause, Loop, Tick, Speed, Onion and Rest on one row below the
+  guides. Tick gives up width first, then Speed, Onion and Rest wrap
+  together in a narrower pane. Zoom, Tick and Speed keep their labels
+  outside the fills. `ui.animate` writes the same transition as a filmstrip.
 
 **Why the studio depends on `boot`.** The pure parts (view, spec,
 preview, checks) could move to a crate of their own, but the pages can't:

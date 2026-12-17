@@ -689,7 +689,7 @@ pub fn save_dialog(dialogs: bool, app: &App) -> Option<PathBuf> {
         .as_ref()
         .map(|s| format!("{}_hud.map", s.name.split(' ').next().unwrap_or("map")))
         .unwrap_or_else(|| "hud.map".into());
-    rfd::FileDialog::new()
+    crate::ui::file_dialog::FileDialog::new()
         .set_title("Save map with HUD edits as")
         .add_filter("Map", &["map"])
         .set_file_name(name)

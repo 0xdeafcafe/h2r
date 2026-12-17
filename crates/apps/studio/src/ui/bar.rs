@@ -243,6 +243,7 @@ pub(super) fn draw(
                 None => ui.set_item_tooltip("The engine link: controls, aim selection and sending edits"),
             }
             play.session_menu(ui, app, &view, clicked);
+            theme::chrome_rule(ui);
         });
     command
 }

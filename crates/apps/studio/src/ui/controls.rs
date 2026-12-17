@@ -9,7 +9,7 @@
 //! semantics, stable IDs and probe records to the widgets.
 use std::cell::RefCell;
 
-use dear_imgui_rs::{Key, PopupToken, Ui};
+use dear_imgui_rs::{Key, Ui};
 
 use crate::theme;
 
@@ -81,9 +81,7 @@ pub struct Drawn {
     /// Whether what it shows is a label [`fit_text`] cut, so its … is the
     /// cut mark and not a picker's.
     pub cut: bool,
-    /// A form field's control: the field it edits, which names it in place
-    /// of the value it shows ([`field_menu_w`]), so two fields showing one
-    /// value are not one name.
+    /// A control named by its row, such as a field's value or a repair action.
     pub field: Option<String>,
 }
 
@@ -287,13 +285,13 @@ pub fn tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
     navigation(ui, text, id, selected, Kind::Tab)
 }
 
-/// A tool of the Map home, one icon of its rail: the accent bar marks
+/// A tool of the Map home, one tab of its rail: the accent bar marks
 /// the tool shown, and the tooltip names it. Its label is the glyph it
 /// draws, so the probe's text checks measure the icon, not the name.
-pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, size: f32, selected: bool, tip: &str) -> bool {
+pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected: bool, tip: &str) -> bool {
     let glyph = theme::type_glyph::level_tab(tab);
     let label = format!("{}###level-tab-{}", glyph.0, tab.label());
-    let clicked = theme::rail_tab(ui, &label, glyph, size, selected);
+    let clicked = theme::rail_tab(ui, &label, glyph, selected);
     record(Kind::Tab, &label);
     ui.set_item_tooltip(tip);
     clicked
@@ -399,6 +397,17 @@ pub(super) fn bar_bottom_rule(ui: &Ui) {
 /// Tabs side by side as one segmented control; the index clicked.
 pub fn segmented(ui: &Ui, options: &[&str], id: &str, selected: usize) -> Option<usize> {
     segmented_off(ui, options, &[], id, selected)
+}
+
+/// A name field that can submit on Enter.
+pub(super) fn name_input(ui: &Ui, id: &str, name: &mut String, hint: &str, width: f32, focus: bool) -> bool {
+    if focus {
+        ui.set_keyboard_focus_here();
+    }
+    ui.set_next_item_width(width);
+    let enter = ui.input_text(id, name).hint(hint).auto_select_all(true).enter_returns_true(true).build();
+    record(Kind::Tool, id);
+    enter
 }
 
 /// [`segmented`] with options that are off: `off[i]` is `Some(reason)` when
@@ -517,7 +526,7 @@ pub fn ghost(ui: &Ui, text: &str, id: &str) -> bool {
 /// A menu or dropdown ending in ▾ that opens a list. The
 /// list's body is drawn while the returned token lives. `tip` is its
 /// tooltip ("" for none).
-pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
+pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     dropdown(ui, text, id, tip, None, || false, || {})
 }
 
@@ -525,30 +534,34 @@ pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupTo
 /// checks the last item's bounds after the button is drawn.
 pub(super) fn drop_menu<'ui>(
     ui: &'ui Ui, text: &str, id: &str, tip: &str, drag_over: impl FnOnce() -> bool,
-) -> Option<PopupToken<'ui>> {
+) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     dropdown(ui, text, id, tip, None, drag_over, || {})
 }
 
 /// A labelled property's editable value fills its inspector column.
-pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
+pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]), || false, || {})
 }
 
 /// [`field_menu`] `width` wide, for a form whose fields share one width,
 /// named by `field`, the label of the row it edits: two rows may show one
 /// value ("Map Default").
-pub(super) fn field_menu_w<'ui>(ui: &'ui Ui, field: &str, text: &str, id: &str, tip: &str, width: f32) -> Option<PopupToken<'ui>> {
+pub(super) fn field_menu_w<'ui>(ui: &'ui Ui, field: &str, text: &str, id: &str, tip: &str, width: f32) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     let list = dropdown(ui, text, id, tip, Some(width.min(ui.content_region_avail()[0])), || false, || {});
     // The menu's own record is the last one drawn: the list's rows come after.
+    name_last_control(field);
+    list
+}
+
+pub(super) fn name_last_control(field: &str) {
     DRAWN.with(|d| {
         if let Some(last) = d.borrow_mut().as_mut().and_then(|v| v.last_mut()) {
             last.field = Some(field.to_owned());
         }
     });
-    list
 }
 
-fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool, prepare: impl FnOnce()) -> Option<PopupToken<'ui>> {
+fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool, prepare: impl FnOnce()) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     let label = format!("{text}###{id}");
     let list = format!("##{id}-list");
     let clicked = match field_width {
@@ -574,7 +587,7 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
     // with no vertical padding of its own, and the list's rows keep the
     // controls' border.
     let style = theme::popup_style(ui);
-    let popup = ui.begin_popup(&list);
+    let popup = popup_anchor::begin_placed(ui, &list);
     drop(style);
     popup
 }
@@ -583,14 +596,14 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
 /// field): opened against that item, never over it
 /// ([`popup_anchor::place`]), with the menus' look and padding. Its rows
 /// are [`theme::MenuEntry`]s. `id` names the menu, one per item.
-pub fn context_menu<'ui>(ui: &'ui Ui, id: &str) -> Option<PopupToken<'ui>> {
+pub fn context_menu<'ui>(ui: &'ui Ui, id: &str) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     let list = format!("##{id}-context");
     if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
         popup_anchor::open_popup_below(ui, &list);
     }
     popup_anchor::place_next_popup(ui, &list);
     let style = theme::popup_style(ui);
-    let popup = ui.begin_popup(&list);
+    let popup = popup_anchor::begin_placed(ui, &list);
     drop(style);
     popup
 }
@@ -1222,7 +1235,13 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         && !d.label.contains("###here-tabs-")
         // So are the Imports page's: Halo 1 and Halo 3.
         && !d.label.contains("###imports-game-")) {
-        let n = d.field.as_deref().map_or_else(|| name(&d.shown), name);
+        let n = match (d.kind, d.field.as_deref()) {
+            // The number in a repair's subject (Halo 1, Halo 3) is part of
+            // the name. Only captions with trailing counts lose the number.
+            (Kind::Action | Kind::Picker, Some(row)) => row.trim().to_lowercase(),
+            (_, Some(field)) => name(field),
+            (_, None) => name(&d.shown),
+        };
         if n.is_empty() {
             continue;
         }
@@ -1263,7 +1282,7 @@ const DIALOG_MARGIN: f32 = 16.0;
 /// Width available to a content-sized form before its first layout.
 /// Keep a practical minimum for inputs. Narrower screens can scroll.
 pub(crate) fn dialog_width(ui: &Ui, preferred: f32) -> f32 {
-    let outer = DIALOG_MARGIN + theme::DIALOG_PADDING[0];
+    let outer = DIALOG_MARGIN + theme::WINDOW_PADDING[0];
     (ui.main_viewport().work_size()[0] - 2.0 * outer).max(180.0).min(preferred)
 }
 
@@ -1405,10 +1424,12 @@ mod tests {
                     let font = ui.current_font();
                     let parent = auto_dialog(ui, outer, None).expect("still awaiting an explicit answer");
                     assert_eq!(ui.current_font(), font);
-                    assert_eq!(dialog_width(ui, 760.0), 436.0);
+                    // Inside the 16 pt work area margin, each dialog has
+                    // a 12 by 8 pt inset below its 56 pt head.
+                    assert_eq!(dialog_width(ui, 760.0), 444.0);
                     assert_eq!(dialog_width(ui, 300.0), 300.0);
                     let origin = ui.cursor_pos();
-                    assert_eq!(origin, [16.0, 54.0]);
+                    assert_eq!(origin, [12.0, 64.0]);
                     ui.dummy([310.0, 30.0]);
                     let next = ui.cursor_pos();
                     if frame == 0 {
@@ -1461,9 +1482,11 @@ mod tests {
                         assert_eq!(theme::current_density(), theme::Density::Comfortable);
                         assert_eq!(ui.current_font(), font);
                         let [x, y] = ui.window_pos();
-                        let [px, py] = theme::DIALOG_PADDING;
+                        let [px, py] = theme::WINDOW_PADDING;
+                        let height = theme::PANE_HEAD_H;
+                        assert_eq!(([px, py], height), ([12.0, 8.0], 56.0));
                         theme::section(ui, "Maps");
-                        assert_eq!(ui.item_rect_min(), [x + px, y + theme::DIALOG_HEADER_H + py]);
+                        assert_eq!(ui.item_rect_min(), [x + px, y + height + py]);
                         ui.dummy([1.0, 800.0]);
                         if frame == 2 {
                             assert_eq!(ui.window_size(), [468.0, 328.0]);
@@ -1492,6 +1515,17 @@ mod tests {
 
     fn item(label: &str, window: &str) -> crate::probe::Item {
         crate::probe::Item { label: label.into(), window: window.into(), rect: [0.0; 4] }
+    }
+
+    #[test]
+    fn repair_buttons_are_named_by_the_problem_they_fix() {
+        let repair = |id: &str, source: &str| Drawn {
+            field: Some(format!("Update · {source} is out of date")),
+            ..d(Kind::Action, &format!("Update###{id}"), "home")
+        };
+        let a = repair("a", "Halo 1 disc");
+        assert!(check(&[], &[a.clone(), repair("b", "Halo 3 disc")]).is_empty());
+        assert_eq!(check(&[], &[a, repair("b", "Halo 1 disc")]).len(), 1);
     }
 
     #[test]

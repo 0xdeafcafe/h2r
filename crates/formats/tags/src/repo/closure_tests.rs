@@ -52,7 +52,7 @@ fn a_structure_brings_its_wgeo_and_a_missing_one_is_no_gap() {
         (k(b"wgeo", "levels\\wide"), Vec::new()),
         (k(b"wgeo", "levels\\elsewhere"), Vec::new()),
     ]);
-    let c = closure(&mut src, &[scnr.clone()]).unwrap();
+    let c = closure(&mut src, std::slice::from_ref(&scnr)).unwrap();
     let got: Vec<&TagKey> = c.tags.iter().map(|t| &t.key).collect();
     assert_eq!(got, [&scnr, &wide, &narrow, &k(b"wgeo", "levels\\wide")]);
     assert_eq!(c.missing.len(), 1);

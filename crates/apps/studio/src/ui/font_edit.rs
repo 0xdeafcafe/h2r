@@ -133,7 +133,7 @@ fn font_path(origin: &Origin, name: &str) -> String {
 fn save_as_dialog(app: &App) -> Option<std::path::PathBuf> {
     let fe = &app.font_edit;
     let name = fe.open.as_ref()?.name.clone();
-    let mut dialog = rfd::FileDialog::new().set_title(format!("Save {name} as")).set_file_name(name);
+    let mut dialog = crate::ui::file_dialog::FileDialog::new().set_title(format!("Save {name} as")).set_file_name(name);
     let out = output_file(fe);
     if let Some(dir) = out.as_deref().map(std::path::Path::new).and_then(std::path::Path::parent).filter(|d| d.is_dir()) {
         dialog = dialog.set_directory(dir);

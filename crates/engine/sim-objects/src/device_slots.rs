@@ -309,9 +309,6 @@ const ANIMATION_MANAGER: u32 = 0x12a;
 /// The animation block's graph tag and the three words the find takes.
 const GRAPH: u32 = 0x68;
 const GRAPH_WORDS: [u32; 3] = [0x70, 0x74, 0x78];
-/// The channel mask both calls take.
-const CHANNEL_MASK: u32 = 0x40;
-
 /// `1086e0` and `1087c0 (eax: name; object: stack 0) -> al`; `ret 4`, the
 /// two the same but for the channel record (`channel`: body `+18c` or
 /// `+1ac`). No object, or a body with no animation block, answers 0 at

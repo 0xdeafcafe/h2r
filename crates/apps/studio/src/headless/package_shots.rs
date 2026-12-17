@@ -126,12 +126,44 @@ fn the_save_receipt_says_where_the_save_applies() {
         // `App::package_name` does (`receipt_lines`' own test).
         assert_eq!(app.package_name("reach-br"), "Reach BR", "{w}: the receipt names the package");
         let words = h.studio.tags.drawn.chip.clone().expect("the chip").1;
-        assert_eq!(words, "Package: Reach BR", "{w}: the head's chip names the package alone");
+        assert_eq!(words, "Package: Reach BR · example only", "{w}: the head's chip names the package and reach");
         h.screenshot(&mut app, 4, &shots().join(format!("receipt-{w}.png"))).unwrap();
         click(&mut h, &mut app, "###tag-receipt-reach");
         assert!(h.scene.find("tag-reach-all").is_ok(), "{w}: every map is offered");
         h.screenshot(&mut app, 4, &shots().join(format!("receipt-reach-{w}.png"))).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn the_tag_package_chip_keeps_map_scope_when_the_package_is_long() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut labels = Vec::new();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let w = size[0];
+        let dir = temp(&format!("tag-scope-{w}"));
+        let (mut app, ..) = crate::app::tag_tests::app(&dir);
+        open_weapon(&mut h, &mut app);
+        h.screenshot(&mut app, 4, &shots().join(format!("tag-scope-{w}.png"))).unwrap();
+        let unsorted = h.studio.tags.drawn.chip.as_ref().map(|(_, label)| label.clone());
+
+        let data = app.data_root();
+        let name = "Balance changes for the example map ".repeat(7).trim_end().to_owned();
+        crate::app::package_doc::new(&data, "balance", &name).unwrap();
+        crate::app::package_doc::edit_target(&data, Some("balance"), false).unwrap();
+        app.packages_changed();
+        h.screenshot(&mut app, 4, &shots().join(format!("tag-scope-long-package-{w}.png"))).unwrap();
+        let long = h.studio.tags.drawn.chip.as_ref().map(|(_, label)| label.clone());
+        labels.push((w, unsorted, long));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    for (w, unsorted, long) in labels {
+        assert_eq!(unsorted.as_deref(), Some("Package: Unsorted · example only"), "{w}");
+        let long = long.expect("the package chip");
+        assert!(long.starts_with("Package: ") && long.contains('…') && long.ends_with(" · example only"), "{w}: {long}");
     }
 }
 
@@ -158,6 +190,67 @@ fn changes_app(t: &crate::app::graph::tests::Temp) -> App {
     crate::app::package_doc::edit_target(&data, Some("br"), false).unwrap();
     app.packages_changed();
     app
+}
+
+#[test]
+fn the_unsorted_release_guidance_at_both_sizes() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut move_buttons = Vec::new();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let w = size[0];
+        let t = crate::app::graph::tests::Temp::new(&format!("unsorted-release-{w}"));
+        let mut app = changes_app(&t);
+        crate::ui::changes_page::reset();
+        app.frame.world_beside = Some(false);
+        app.open_page("packages").unwrap();
+        h.frames(&mut app, 4).unwrap();
+        crate::ui::changes_page::show(crate::app::patch_store::SCRATCH);
+        h.screenshot(&mut app, 8, &shots().join(format!("unsorted-release-{w}.png"))).unwrap();
+        move_buttons.push((w, h.scene.find("###changes-move-to").is_ok()));
+        crate::ui::changes_page::reset();
+    }
+    for (w, drawn) in move_buttons {
+        assert!(drawn, "{w}: Now offers the move named in the guidance");
+    }
+}
+
+#[test]
+fn the_changes_panes_use_the_standard_content_inset() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut findings = Vec::new();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let w = size[0];
+        let t = crate::app::graph::tests::Temp::new(&format!("changes-inset-{w}"));
+        let mut app = changes_app(&t);
+        crate::ui::changes_page::reset();
+        app.frame.world_beside = Some(false);
+        app.open_page("packages").unwrap();
+        h.screenshot(&mut app, 8, &shots().join(format!("changes-inset-{w}.png"))).unwrap();
+        for (pane, control, headings) in [
+            ("##changes-packages", "##changes-filter", &["Packages"][..]),
+            ("##changes-body", "###changes-move-to", &["Unsaved → Reach BR", "In this package"][..]),
+        ] {
+            let inset = h.scene.find(&format!("win:{pane}")).ok()
+                .zip(h.scene.find(control).ok())
+                .map(|((pane, _), (control, _))| control[0] - pane[0]);
+            if !inset.is_some_and(|x| (x - crate::theme::WINDOW_PADDING[0]).abs() <= 0.5) {
+                findings.push(format!("{w}: {control} inset in {pane} is {inset:?}"));
+            }
+            for heading in headings {
+                if !h.controls.iter().any(|c| c.label == *heading && c.window.contains(pane)) {
+                    findings.push(format!("{w}: {heading} is absent from {pane}"));
+                }
+            }
+        }
+        crate::ui::changes_page::reset();
+    }
+    assert!(findings.is_empty(), "{findings:?}");
 }
 
 #[test]

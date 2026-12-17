@@ -1,4 +1,4 @@
-//! The Map home's **Scenario tags** tool (docs/apps/studio/frame.md, "Map
+//! The tag library sidebar's **This scenario** scope (docs/apps/studio/frame.md, "Map
 //! tags"): the tags the open map holds, its scenario among them, as one
 //! list in one scroll. With nothing narrowing it the list opens on what a
 //! person reaches for first, **Recent**, **Edited** and **This level**
@@ -11,9 +11,8 @@
 //! placements selected in the view are marked. The tag under the pointer
 //! (else the one being edited) shows its relations: the rows that use it
 //! and the rows it uses are marked, and its placements are outlined in the
-//! viewport. A click edits the tag under the list, beside the World, with
-//! no page or tab change ([`edit_pane`]); **Open in a tab** and Cmd/Ctrl-click
-//! give it a tab of its own, and a row drags to a reference field, the
+//! viewport. A click opens the tag in the preview tab (the next click
+//! replaces it); **Open in a tab** and Cmd/Ctrl-click give it a tab of its own, and a row drags to a reference field, the
 //! viewport or a palette. The state is `app.frame.map_tags`
 //! (`app::map_tags`), which `chain.layout` sets too.
 use std::collections::{BTreeMap, HashSet};
@@ -57,7 +56,6 @@ pub struct SidebarTagsUi {
     /// The words in the type picker's search box.
     type_query: String,
     by_type: ByType,
-    edit: Edit,
     views: views::State,
 }
 
@@ -107,15 +105,11 @@ const LEVEL_GROUPS: [[u8; 4]; 3] = [*b"weap", *b"vehi", *b"bipd"];
 /// The most tags **Recent** lists.
 const RECENT: usize = 5;
 
-/// The editor's share of the tool's height under the list.
-const EDIT_SHARE: f32 = 0.6;
-
 /// What a row asked for, applied once the list is drawn.
 enum Pick {
-    /// A click: the tag's fields under the list, beside the World.
+    /// A click: the tag in the preview tab.
     Edit(TagId),
-    /// **Open in a tab** (the row's menu, the editor's head): the tag's
-    /// whole editor in a kept tab.
+    /// **Open in a tab** (the row's menu): the tag's whole editor in a kept tab.
     Tab { address: String, id: TagId },
     /// Cmd/Ctrl-click: a kept tab beside the front one.
     Beside(TagId),
@@ -126,9 +120,7 @@ enum Pick {
 }
 
 impl super::Studio {
-    /// The Map home's Scenario tags tool: the map's name and count, the
-    /// search, the arrangement and the type chips, then the list and,
-    /// while a tag is being edited, its fields under it.
+    /// This scenario lists the map's tags below its filters.
     pub(super) fn map_tags_tool(&mut self, ui: &Ui, app: &mut App) {
         let count = app.tags.tags().len();
         let map = crate::app::places::here_map(app).unwrap_or_default();
@@ -136,7 +128,7 @@ impl super::Studio {
         self.map_tag_list(ui, app);
     }
 
-    /// The controls, the list at the height left, and the editor.
+    /// The controls and the list at the height left.
     fn map_tag_list(&mut self, ui: &Ui, app: &mut App) {
         app.sync_tags();
         if let Some(error) = &app.tags.error {
@@ -155,12 +147,11 @@ impl super::Studio {
             app.frame.map_tags.uses_of = None;
             app.set_highlighted_uses(Vec::new());
         }
-        if st.edit.tag.is_some_and(|id| app.tags.tag(id).is_none()) {
-            st.edit.close();
-        }
 
         let width = ui.content_region_avail()[0];
-        theme::search(ui, "##sidebar-tags-filter", "Path, type · h1 / h3", &mut app.frame.map_tags.text, width);
+        // Cmd+L and Cmd+F in the sidebar take this filter.
+        let focus = std::mem::take(&mut app.frame.library.focus);
+        theme::search_focus(ui, "##sidebar-tags-filter", "Path, type · h1 / h3", &mut app.frame.map_tags.text, width, focus);
         if let Some(game) = super::library::converted::game(&app.frame.map_tags.text) {
             st.release(app);
             let query = app.frame.map_tags.text.clone();
@@ -209,10 +200,8 @@ impl super::Studio {
         let reveal = selection != st.selection_seen;
         st.selection_seen = selection;
 
-        // The tag being edited under the list is its selected row.
-        let front = st.edit.tag;
-        // Relations: the row under the pointer, else the tag being edited.
-        let focus = st.hover.take().or(front).filter(|id| app.tags.tag(*id).is_some());
+        // Relations: the row under the pointer.
+        let focus = st.hover.take().filter(|id| app.tags.tag(*id).is_some());
         if let Some(id) = focus {
             let key = (app.tags.rev(), id);
             if st.related.as_ref().is_none_or(|(k, _)| *k != key) {
@@ -253,7 +242,6 @@ impl super::Studio {
             }
             _ => None,
         })
-        .or(front)
         .or_else(|| st.views.last.filter(|id| app.tags.tag(*id).is_some()));
         let anchor = if app.frame.map_tags.arrange.anchored() {
             views::settle(&mut app.frame.map_tags, app.tags.tags(), active)
@@ -266,13 +254,12 @@ impl super::Studio {
             marks: st.package_marks.as_ref().map(|(_, m)| m),
             related,
             placed: &placed,
-            front,
+            front: active,
             narrow: width < SCOPE_AT,
         };
         let mut out = Out::default();
         let prefix = "sidebar-tags";
-        // The editor's room under the list.
-        let reserve = if front.is_some() { (ui.content_region_avail()[1] * EDIT_SHARE).round() } else { 0.0 };
+        let reserve = 0.0;
 
         match app.frame.map_tags.arrange {
             Arrange::Path => st.views.path(ui, app, only.as_ref(), &cx, active, prefix, reserve, &mut out),
@@ -294,21 +281,23 @@ impl super::Studio {
         if hovered.is_some() {
             app.frame.hovered = hovered;
         }
-        let pick = pick.or(edit_pane(ui, app, &mut st.edit));
 
         match pick {
             Some(Pick::Edit(id)) => {
                 st.views.last = Some(id);
-                st.edit.open(id);
                 // The open map's selected tag, kept among the recent ones.
                 app.dispatch(Action::InspectorTag(TagAction::Select(id)));
+                // A click opens the tag in the preview tab: the next click
+                // replaces it; Enter, a double-click or an edit keeps it.
+                if let Some(address) = app.tags.tag(id).map(views::address_of) {
+                    let map = crate::app::places::here_map(app);
+                    super::library::pick_tag(app, &address, map.as_deref(), Some(id), false, ui.io().key_alt());
+                }
             }
             Some(Pick::Tab { address, id }) => {
                 st.views.last = Some(id);
-                app.pin_doc(Doc::Tag(id));
-                app.frame.tab_open = crate::app::frame::TabOpen::Keep;
                 let map = crate::app::places::here_map(app);
-                super::library::open_editor(app, &address, map.as_deref());
+                super::library::pick_tag(app, &address, map.as_deref(), Some(id), true, ui.io().key_alt());
             }
             Some(Pick::Beside(id)) => {
                 app.open_tag_beside(id);
@@ -504,17 +493,24 @@ fn by_type(
                     ui.unindent_by(inset);
                 }
                 Line::Group(g, open) => {
-                    let kind = plural_title(&group_title(&crate::fields::row::kind_name(doc, g.group), g.group));
+                    let title = group_title(&crate::fields::row::kind_name(doc, g.group), g.group);
+                    let kind = plural_title(&title);
+                    let code = crate::app::kinds::group_code_text(g.group);
+                    let named = crate::app::kinds::group_word(g.group).is_some();
                     let count = super::library::grouped(g.tags.len());
                     let bytes: u64 = g.tags.iter().filter_map(|&i| doc.tags().get(i)).map(|t| u64::from(t.size)).sum();
                     let total = total_text(bytes);
-                    let id = format!("{kind}###sidebar-tags-{}", crate::app::kinds::group_id(g.group));
+                    // A named type carries its code faintly beside its
+                    // plural name, then the count; hover gives the code.
+                    let beside = if named { format!("{code}  {count}") } else { count };
+                    let id = format!("{kind}###sidebar-tags-{code}");
                     let (shape, tone) = muted(theme::type_glyph::tag(g.group));
                     let hit = drawer::Row::new(&id, &kind)
                         .fold(*open)
                         .glyph(shape, tone)
-                        .note(&count, theme::FAINT)
+                        .note(&beside, theme::FAINT)
                         .meta(&total, theme::FAINT)
+                        .tip(if named { code.as_str() } else { "" })
                         .draw(ui);
                     if hit.clicked {
                         toggle = Some(g.group);
@@ -562,138 +558,6 @@ fn by_type(
     }
 }
 
-/// The tag edited under the list, beside the World.
-#[derive(Default)]
-struct Edit {
-    tag: Option<TagId>,
-    /// The tags a reference's **Open** left, for Back.
-    trail: Vec<TagId>,
-    panel: crate::fields::PanelState,
-    /// The document the panel's state was drawn for.
-    panel_for: Option<u64>,
-}
-
-impl Edit {
-    /// Edit `id`, picked in the list.
-    fn open(&mut self, id: TagId) {
-        if self.tag != Some(id) {
-            self.trail.clear();
-        }
-        self.tag = Some(id);
-    }
-
-    /// Follow a reference to `id`; Back returns.
-    fn hop(&mut self, id: TagId) {
-        if let Some(now) = self.tag.filter(|now| *now != id) {
-            self.trail.push(now);
-        }
-        self.tag = Some(id);
-    }
-
-    fn close(&mut self) {
-        self.tag = None;
-        self.trail.clear();
-    }
-}
-
-/// The tag a field panel's command goes to when it opens a tag (a
-/// reference's **Open**): the editor follows it in place, no tab opens.
-fn hop_target(app: &App, action: &Action) -> Option<TagId> {
-    use crate::app::shell::Dest;
-    let id = match action {
-        Action::Tag(TagAction::Select(id)) | Action::InspectorTag(TagAction::Select(id)) => Some(*id),
-        Action::Navigate(NavAction::Go { tag, .. } | NavAction::Follow { tag, .. }) => Some(*tag),
-        Action::Go(Dest::Doc(Doc::Tag(id))) => Some(*id),
-        Action::Go(Dest::Key(key)) => match Address::parse(key).ok()? {
-            Address::Tag { key, .. } => {
-                app.tags.tags().iter().find(|t| t.group == key.group && t.name == key.path).map(|t| t.id)
-            }
-            _ => None,
-        },
-        _ => None,
-    };
-    id.filter(|id| app.tags.tag(*id).is_some())
-}
-
-/// The editor under the list: a rule, then a head with Back (after a
-/// reference was followed), the type glyph and name, **Open in a tab** and
-/// Close, a faint line of type, size and path, then the tag's fields in a
-/// scroll of their own. Every edit goes to the open map's document as the
-/// inspector's do (`Action::InspectorTag`), so the World shows it live.
-fn edit_pane(ui: &Ui, app: &mut App, ed: &mut Edit) -> Option<Pick> {
-    let id = ed.tag?;
-    let Some(t) = app.tags.tag(id).cloned() else {
-        ed.close();
-        return None;
-    };
-    if ed.panel_for != app.tags.for_rev {
-        ed.panel_for = app.tags.for_rev;
-        ed.panel = crate::fields::PanelState::default();
-    }
-    let mut pick = None;
-    let h = theme::control_h();
-    {
-        let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0].max(1.0);
-        let y = y.round() + 0.5;
-        theme::paint().add_line([x, y], [x + w, y], theme::RULE).build();
-        ui.dummy([w, 1.0]);
-    }
-    let mut back = false;
-    if !ed.trail.is_empty() {
-        back = theme::chevron_button(ui, "sidebar-tag-edit-back", "Back to the tag this one was opened from", theme::Chevron::Left);
-        ui.same_line_with_spacing(0.0, GAP);
-    }
-    let [x, y] = ui.cursor_screen_pos();
-    let room = (ui.content_region_avail()[0] - 2.0 * (h + GAP)).max(1.0);
-    ui.dummy([room, h]);
-    {
-        let dl = theme::paint();
-        let ty = (y + (h - ui.text_line_height()) * 0.5).round();
-        let (shape, tone) = theme::type_glyph::tag(t.group);
-        let gw = ui.calc_text_size(shape)[0];
-        dl.add_text([x, ty], tone, shape);
-        let left = x + gw.max(16.0) + GAP;
-        let _medium = theme::push_medium(ui);
-        let name = theme::fit(ui, crate::app::tag_tree::leaf(&t.name), (x + room - left).max(0.0));
-        dl.add_text([left, ty], theme::TEXT, &name);
-    }
-    ui.same_line_with_spacing(0.0, GAP);
-    if theme::icon_button(ui, theme::icon::MAXIMIZE, "sidebar-tag-edit-tab", "Open in a tab: the tag's whole editor", false) {
-        pick = Some(Pick::Tab { address: views::address_of(&t), id });
-    }
-    ui.same_line_with_spacing(0.0, GAP);
-    if theme::icon_button(ui, theme::icon::CLOSE, "sidebar-tag-edit-close", "Close the editor", false) {
-        ed.close();
-        return pick;
-    }
-    let detail = format!("{} · {} · {}", t.group_label(), map_tags::size_text(t.size), t.name);
-    controls::readout(ui, &theme::fit_middle(ui, &detail, ui.content_region_avail()[0]), Some(theme::FAINT));
-    match t.access {
-        Access::Edit => {}
-        Access::Read(why) | Access::None(why) => controls::note(ui, why, Some(theme::WARN)),
-    }
-
-    let mut actions = Vec::new();
-    ed.panel.follow(app);
-    {
-        let doc = &app.tags;
-        let panel = &mut ed.panel;
-        theme::panel_body(ui, "##map-tags-form", || crate::fields::panel(ui, doc, id, &[], panel, &mut actions));
-    }
-    ed.panel.store(app);
-    for action in actions {
-        match hop_target(app, &action) {
-            Some(next) => ed.hop(next),
-            None => app.dispatch(super::inspector::tag_action(action)),
-        }
-    }
-    if back && let Some(prev) = ed.trail.pop() {
-        ed.tag = Some(prev);
-    }
-    pick
-}
-
 /// Which of the chips of `widths` stand in one row `room` points wide, in
 /// order: every chip when they fit; else, leaving `more` points for the
 /// picker's button, the ones that are on first, then the others as they
@@ -716,21 +580,13 @@ fn row_chips(widths: &[f32], on: &[bool], room: f32, more: f32) -> Vec<usize> {
     shown
 }
 
-/// A tag group's name for its header: the registry's or the kind's word,
-/// else (where `name` is only the raw group code) its file kind in words,
-/// else the code without padding.
+/// A tag group's name for its header: the registry's title or the group
+/// table's word, else its lower-case code.
 fn group_title(name: &str, group: map::FourCC) -> String {
     if name != tags::defs::fourcc_text(group) {
         return name.to_owned();
     }
-    let Some(known) = crate::app::kinds::extension_known(group) else {
-        return String::from_utf8_lossy(&group.0).trim().to_owned();
-    };
-    let mut words = known.replace('_', " ");
-    if let Some(first) = words.get_mut(0..1) {
-        first.make_ascii_uppercase();
-    }
-    words
+    crate::app::kinds::group_label(group)
 }
 
 /// The header's plural; fog has none.
@@ -766,11 +622,11 @@ fn chips(ui: &Ui, app: &mut App, query: &mut String, prefix: &str) {
     };
     let widths: Vec<f32> = held.iter().map(|c| GAP + width(c)).collect();
     let on: Vec<bool> = held.iter().map(|c| view.classes.contains(c.id)).collect();
-    let all = controls::filter_chip_width(ui, None, "All");
+    let all = controls::filter_chip_width(ui, None, "All types");
     // The picker's button at its longest: text, chevron and padding.
     let more = GAP + controls::menu_width(ui, "+99 (9 on)");
     let shown = row_chips(&widths, &on, room - all, more);
-    if controls::filter_chip(ui, None, "All", &format!("{prefix}-type-all"), view.classes.is_empty()) {
+    if controls::filter_chip(ui, None, "All types", &format!("{prefix}-type-all"), view.classes.is_empty()) {
         click = Some(None);
     }
     let chip = |c: &map_tags::Class, id: String, on: bool| {
@@ -844,5 +700,45 @@ mod tests {
         assert_eq!(title(b"MGS2"), "Light volumes");
         assert_eq!(title(b"zz  "), "zzs");
         assert_eq!(group_title("Bitmap", map::FourCC(*b"bitm")), "Bitmap");
+        assert_eq!(title(b"BIPD"), "Bipeds");
+        assert_eq!(title(b"bsdt"), "Breakable surfaces");
+    }
+
+    #[test]
+    fn by_type_groups_bipd_bipd_and_trailing_space_under_one_header() {
+        let entry = |id: u32, code: &[u8; 4], name: &str| TagEntry {
+            id: TagId(id),
+            group: map::FourCC(*code),
+            name: name.into(),
+            address: 0,
+            size: 16,
+            access: Access::Edit,
+            bsp: None,
+            elsewhere: None,
+            format: Default::default(),
+        };
+        let tags = [
+            entry(1, b"BIPD", "characters\\elite"),
+            entry(2, b"bipd", "characters\\grunt"),
+            entry(3, b"bipd", "characters\\marine"),
+            entry(4, b"zz  ", "misc\\thing"),
+        ];
+        // A trailing space past four bytes in a stored string is trimmed.
+        assert_eq!(crate::app::kinds::normalise_group("bipd "), "bipd");
+        let label = |g: map::FourCC| group_title(&tags::defs::fourcc_text(g), g);
+        let groups = map_tags::groups(&tags, &MapTags::default(), None, label);
+        assert_eq!(groups.len(), 2);
+        // The first tag's raw group is upper-case; the header still shows `bipd`.
+        let biped = groups.iter().find(|g| g.group.0 == *b"BIPD").expect("one biped group");
+        assert_eq!(biped.tags, vec![0, 1, 2]);
+        let header = |g: &map_tags::Group| {
+            let title = group_title(&crate::fields::row::kind_name(&TagDoc::new(tags::registry::Registry::builtin()), g.group), g.group);
+            let plural = plural_title(&title);
+            let code = crate::app::kinds::group_code_text(g.group);
+            if crate::app::kinds::group_word(g.group).is_some() { format!("{plural}  {code}  {}", g.tags.len()) } else { format!("{plural}  {}", g.tags.len()) }
+        };
+        assert_eq!(header(biped), "Bipeds  bipd  3");
+        let other = groups.iter().find(|g| g.group.0 == *b"zz  ").expect("the unnamed group");
+        assert_eq!(header(other), "zzs  1");
     }
 }

@@ -263,11 +263,27 @@ fn session_safe_start_restores_or_keeps_the_defaults_and_needs_an_offer() {
 }
 
 #[test]
-fn get_started_reads_the_held_session_and_continues_it_only_when_it_checks_out() {
+fn home_reports_the_actions_shown_for_current_problems() {
+    let t = Temp::new("home-attention");
+    let mut api = Api::new();
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    assert_eq!(call(&mut api, &mut app, m::GET_STARTED_READ, json!({}))["attention"], json!([]));
+    crate::app::home_attention::failed_import_fixture(&mut app);
+    let read = call(&mut api, &mut app, m::GET_STARTED_READ, json!({}));
+    assert_eq!(read["attention"], json!([{
+        "message": "Halo 3 disc: 3 maps could not be converted",
+        "action": "Open Imports",
+    }]));
+    assert!(app.home_front(), "reading the repairs opens no page");
+}
+
+#[test]
+fn home_reads_the_held_session_and_continues_it_only_when_it_checks_out() {
     let t = Temp::new("gate1-get-started");
     let mut api = Api::new();
 
-    // An empty install: Get Started shows, nothing is held, Continue is refused.
+    // An empty install: Home shows, nothing is held, Continue is refused.
     let mut empty = App::new();
     empty.set_data_root(t.path("empty"));
     empty.load_session_snapshot();

@@ -78,10 +78,11 @@ to keep: **stop at `review.add`** and hand the item to the owner.
 | Key, picks, Keep, confirm outline, Settle | read them back from `concept.result`, `look.result` |
 | Approving a reference card; `package.enable`, `package.export` | cite cards as `proposed`; leave the rest |
 | A spend confirmation (`confirm`, caps) | report the estimate; never set `confirm: true` |
+| Moving the Android debug key to or from another Mac (`device.signing` export or import) | `device.signing {"op":"import","path":"/absolute/file"}` puts up a `device_key` item, then `review.wait`; read the key after with `device.signing {"op":"status"}` |
 | `director.start`, `director.act`, `director.rate`, `director.template`: a run that opens a model session on the owner's Rush account, a change to the game, a stamped place and a rating | read `director.status`, `director.plans`, `director.places`, `director.templates` and `director.runs`; leave these four to the owner |
 
-`review.resolve` refuses `plan_read`, `concept_set`, `look_proposal` and
-an accepted `reference`. `look.accept` and `concept.settle` always refuse
+`review.resolve` refuses `plan_read`, `concept_set`, `look_proposal`,
+`device_key` and an accepted `reference`. `look.accept` and `concept.settle` always refuse
 the socket. Do not call `plan.accept` on a read you staged, or
 `image.accept` / `image.apply` / `make.like.keep` / `make.code.keep` / `asset.new.keep` / `codex.sign_in` / `codex.sign_out`, to finish a review-gated flow; leave them
 for the owner's Accept in the window.

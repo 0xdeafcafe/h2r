@@ -115,6 +115,8 @@ the domain is sparse (level containers leave holes). Reading a chunk
 ([`ucas.rs`](../../../crates/games/campaign-evolved-map/src/ucas.rs)) walks those
 blocks, skipping the padding the store leaves between them. Blocks with
 method 0 are stored; method 1 is the toc's method name 0, `Oodle`.
+`Ucas::len` reports the backing file's byte count; `Ucas::is_empty`
+reports whether that count is zero.
 
 `Oodle` blocks are Kraken-family streams that [`lztans`][lztans]
 decodes in pure Rust, so no native Oodle library is needed. The seed

@@ -82,7 +82,6 @@ impl Panel {
             return;
         }
         if let Some(drawer) = crate::app::frame::Drawer::parse(self.id) {
-            app.frame.home = false;
             app.frame.drawer = Some(drawer);
             app.command_panel = None;
             return;
@@ -165,7 +164,7 @@ pub(crate) const PANELS: &[Panel] = &[
         "Forge variant",
         Location::Document(Doc::Forge),
     ),
-    Panel::new("browser", "Tags home", Shared),
+    Panel::new("browser", "Tag library", Shared),
     Panel::new("packages", "Packages", Shared),
     Panel::new("vr-poses", "VR poses", Shared),
     Panel::new("live-vr-poses", "Live VR controls", Shared),

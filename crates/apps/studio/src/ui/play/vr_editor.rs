@@ -362,12 +362,15 @@ impl super::PlayUi {
         // Seven rows show; more scroll, so the list never runs off the window.
         let shown = self.play.vr.recordings.len().min(7);
         if shown > 0 {
-            let height = shown as f32 * ui.text_line_height_with_spacing() + 4.0;
-            theme::fixed_pane(ui, "##vr-rec-list", [0.0, height], || {
+            // The rows are the shared list rows, one pitch each: they fill
+            // the pane and reach no further than its edge.
+            let _off = theme::off(ui, self.play.bench.playing.then_some("Stop the replay first"));
+            theme::fixed_pane(ui, "##vr-rec-list", [0.0, shown as f32 * theme::row_h()], || {
                 for f in self.play.vr.recordings.clone() {
                     let replaying = self.play.bench.playing && file.as_deref() == Some(f.name.as_str());
                     let line = format!("{}  ·  {:.0} s{}##vr-rec-{}", f.name, f.span_s, if replaying { "  ·  replaying" } else { "" }, f.name);
-                    if ui.selectable_config(line).selected(file.as_deref() == Some(f.name.as_str())).disabled(self.play.bench.playing).build() {
+                    // The menu stays open: Speed and Replay follow the pick.
+                    if controls::ListRow::new(&line, file.as_deref() == Some(f.name.as_str())).keep_open().draw(ui) {
                         self.play.vr.picked = Some(f.name.clone());
                         self.play.request(R::Bench(BenchOp::Source { mode: SourceMode::Replay, file: Some(f.name), speed: None }));
                     }

@@ -1688,6 +1688,9 @@ pub(crate) fn export(data: &Path, store: &Path, id: &str, out: &Path) -> Res {
 #[derive(Default)]
 pub(crate) struct Document {
     pub read: Option<Value>,
+    /// An item selected by a failed package check on Home.
+    pub picked_item: Option<String>,
+    pub reveal_item: bool,
     pub result: Option<(&'static str, Result<Value, String>)>,
     /// What the last command did, in words ([`receipt`]); the page shows it
     /// in place of the reply.
@@ -1713,6 +1716,8 @@ impl super::App {
         match read_with(&self.data_root(), id, Some(&self.tags_root())) {
             Ok(read) => {
                 self.package_document.read = Some(read);
+                self.package_document.picked_item = None;
+                self.package_document.reveal_item = false;
                 self.package_document.result = None;
                 self.open_doc(super::Doc::Package);
             }
@@ -1726,6 +1731,8 @@ impl super::App {
             && let Ok(read) = read_with(&self.data_root(), id, Some(&self.tags_root()))
         {
             self.package_document.read = Some(read);
+            self.package_document.picked_item = None;
+            self.package_document.reveal_item = false;
         }
     }
 

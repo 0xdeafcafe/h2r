@@ -163,7 +163,7 @@ pub(crate) fn read_enemies_shared(
         |old| crate::tick_reads::actors(old, |found| read_enemies(m, found)),
         |a| {
             out.extend_from_slice(&a.found);
-            a.result.clone()
+            a.result
         },
     )
 }

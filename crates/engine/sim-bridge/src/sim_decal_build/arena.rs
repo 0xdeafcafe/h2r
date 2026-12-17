@@ -149,11 +149,6 @@ pub(crate) fn scatter(m: &mut dyn GuestMemory, a: &Arena, d: &Decals) -> Result<
 }
 
 impl Arena {
-    /// The record array header's address (`[0x4ea950]`).
-    pub(crate) fn header(&self) -> u32 {
-        self.header
-    }
-
     /// The guest address of slot `handle`'s record.
     pub(crate) fn record_at(&self, handle: u32) -> u32 {
         self.data + (handle & 0xffff) * RECORD_SIZE as u32

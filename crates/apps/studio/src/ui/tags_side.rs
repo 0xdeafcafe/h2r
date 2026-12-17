@@ -3,7 +3,7 @@
 //! and models as pictures, sounds as a waveform, the rest as their group
 //! glyph. A picture is drawn on a worker thread and kept
 //! (`app::tags_side::ThumbCache`); a card shows its glyph until it is
-//! ready. A click selects the tag, a double-click opens it. Get Started
+//! ready. A click selects the tag, a double-click opens it. Home
 //! draws the recent levels (`ui/workspace/get_started.rs`).
 //!
 //! The cache is `app::tags_side`; this file draws the gallery.
@@ -71,13 +71,13 @@ impl super::Studio {
                     _ => (None, false),
                 };
                 waiting |= drawing;
-                let kind = crate::app::kinds::group_word(code).unwrap_or(group.as_str());
+                let kind = crate::app::kinds::group_label(code);
                 let look = theme::MapCardLook {
                     picture,
                     poster: None,
                     glyph: theme::type_glyph::tag(code),
                     title: leaf,
-                    line: kind,
+                    line: &kind,
                     current: selected.as_deref() == Some(address.as_str()),
                 };
                 let clicked = theme::map_card(ui, &format!("{leaf}###tags-card-{address}"), &look);

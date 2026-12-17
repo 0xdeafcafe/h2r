@@ -155,7 +155,7 @@ fn widen(args: &[String]) -> Result<()> {
     let map = map.ok_or_else(|| help.error("name a map: a disc map or a .map file"))?;
     let out = out.ok_or_else(|| help.error("--out names the twin's file"))?;
     if out.exists() && !force {
-        return Err(help.error(&format!("{} exists; --force replaces it", out.display())));
+        return Err(help.error(format!("{} exists; --force replaces it", out.display())));
     }
     if Path::new(&map).is_file() && std::fs::canonicalize(&map).ok() == std::fs::canonicalize(&out).ok() {
         return Err(help.error("--out is the source map"));

@@ -170,7 +170,7 @@ fn source_bitmap_material_and_model_stage_as_shared_dependency_keys() {
             &streams,
             &sections,
             &bones,
-            &[material.shader.clone()],
+            std::slice::from_ref(&material.shader),
             options,
             &ModelLinks::default(),
         )
@@ -465,7 +465,7 @@ fn unrelated_marker_cosmetics_are_neither_mapped_by_ordinal_nor_discarded() {
                 &streams,
                 &sections,
                 &bones,
-                &[shader.clone()],
+                std::slice::from_ref(&shader),
                 options,
                 &ModelLinks::default(),
                 Some(MarkerInput {
@@ -489,7 +489,7 @@ fn unrelated_marker_cosmetics_are_neither_mapped_by_ordinal_nor_discarded() {
                 &streams,
                 &sections,
                 &bones,
-                &[shader.clone()],
+                std::slice::from_ref(&shader),
                 options,
                 &ModelLinks::default(),
                 Some(MarkerInput {

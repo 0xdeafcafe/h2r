@@ -385,6 +385,7 @@ impl Panel {
     /// The page under its head; `refresh`: the head's Refresh was pressed.
     pub(super) fn draw(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool, refresh: bool) {
         app.device_build.scan.poll();
+        self.signing.tick();
         // The first look starts when the page opens; tests never run xcrun.
         if !cfg!(test)
             && !app.device_build.busy()
@@ -415,6 +416,7 @@ impl Panel {
             device_discovery::refresh(app);
             self.fresh = true;
         }
+        self.signing.android_dialog(ui);
     }
 
     fn flow(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
@@ -650,6 +652,13 @@ impl Panel {
         let mine = action.is_some_and(|a| job.target == target && job.action == Some(a));
         let running = mine && job.busy();
         let failed = mine && job.state == State::Failed;
+        // The one install a recipe refuses without touching the device: an
+        // app another Mac's debug key signed.
+        let other_key = failed
+            && job
+                .log
+                .iter()
+                .any(|line| line.contains("INSTALL_FAILED_UPDATE_INCOMPATIBLE"));
         let plan = action.map(|a| self.plan(app, a));
         let is_next = next == Some(step);
         let blocked = plan.as_ref().is_some_and(|p| p.reason.is_some());
@@ -744,11 +753,18 @@ impl Panel {
                 controls::note(ui, note, None);
                 let signed = self.signing.summary(target, Action::Install);
                 controls::readout(ui, &format!("Signing  {signed}"), None);
-                if target.apple() || target == Target::Xbox {
-                    controls::same_line_if_fits(ui, "Change signing");
-                    if controls::ghost(ui, "Change signing", "device-signing-open") {
-                        self.open[2] = Some(true);
-                    }
+                controls::same_line_if_fits(ui, "Change signing");
+                if controls::ghost(ui, "Change signing", "device-signing-open") {
+                    self.open[2] = Some(true);
+                }
+                if other_key {
+                    controls::note(
+                        ui,
+                        "The app on this device keeps its data only for the debug key that signed \
+                         it. Export that key on its Mac's Devices page, Import key under Build \
+                         here, then install again.",
+                        Some(theme::WARN),
+                    );
                 }
             }
             Step::Run => controls::note(ui, "Launches the installed app without rebuilding.", None),
@@ -896,7 +912,7 @@ impl Panel {
                 };
                 let checkout = self.root();
                 if content::source_row(ui, "Screen", "device-screen", "Screen YAML · content/ui/screens/skulls.yaml", &mut self.screen, &state, dialogs, || {
-                    let dialog = rfd::FileDialog::new().add_filter("UI screen", &["yaml"]);
+                    let dialog = crate::ui::file_dialog::FileDialog::new().add_filter("UI screen", &["yaml"]);
                     match checkout {
                         Some(root) => dialog.set_directory(root.join("content/ui/screens")),
                         None => dialog,
@@ -1240,6 +1256,21 @@ mod tests {
         assert!(h.scene.find("##device-destination").is_ok());
         assert!(has(&h, "Transfer Quest pack###device-start-data"));
         assert!(has(&h, "Build APK###device-start-build"));
+        // The Android debug key moves from the Build step, and Install's
+        // Change signing leads back to it.
+        h.step(&mut app, &click("Build###device-step-build"))
+            .unwrap();
+        assert!(has(&h, "Export key…###device-key-export"));
+        assert!(has(&h, "Import key…###device-key-import"));
+        h.step(&mut app, &click("Install###device-step-install"))
+            .unwrap();
+        assert!(has(&h, "Change signing###device-signing-open"));
+        h.step(&mut app, &click("Change signing###device-signing-open"))
+            .unwrap();
+        assert!(has(&h, "Import key…###device-key-import"));
+        // Fold Build again: the Xbox part below opens it itself.
+        h.step(&mut app, &click("Build###device-step-build"))
+            .unwrap();
         h.step(&mut app, &click("Xbox###device-target-4")).unwrap();
         assert!(h.scene.find("Data###device-tool-data").is_err());
         assert!(has(&h, "Build signed MSIX###device-start-build"));

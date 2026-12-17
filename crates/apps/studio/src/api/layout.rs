@@ -1,5 +1,5 @@
 //! `layout.*` (docs/apps/studio/agent-api/agent-api-workspace.md, "Layout"):
-//! the window's three fixed regions (main, side panel, drawer), read and
+//! the window's four fixed regions (library, main, side panel, drawer), read and
 //! set. View → Layout and Panels, a drag of a divider and these calls all change
 //! the same `app::dock::Dock` and frame widths, so a layout an agent sets
 //! is the one the window draws.
@@ -21,15 +21,14 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
 }
 
 /// The keys `layout.set` takes.
-const KEYS: [&str; 7] = ["side", "side_open", "side_width", "drawer", "drawer_height", "world_mode", "world_beside"];
+const KEYS: [&str; 9] = ["side", "side_open", "side_width", "drawer", "drawer_height", "world_mode", "world_beside", "library_open", "library_width"];
 
 fn rect(a: crate::app::dock::Area) -> Value {
     json!([a.x, a.y, a.w, a.h])
 }
 
 fn get(app: &App) -> Value {
-    let index = app.dock_index();
-    let dock = &app.frame.docks[index];
+    let dock = &app.frame.dock;
     let seen = |panel: Panel| app.frame.dock_seen.iter().find(|(p, _)| *p == panel).map(|(_, r)| *r);
     let regions: Vec<Value> = Region::ALL
         .into_iter()
@@ -56,12 +55,13 @@ fn get(app: &App) -> Value {
         })
         .collect();
     json!({
-        "workspace": if index == 0 { "repository" } else { "map" },
-        "locked": app.frame.panels[index].locked,
+        "workspace": if app.on_repository() { "repository" } else { "map" },
+        "library": super::chain::library_json(app),
+        "locked": app.frame.panel.locked,
         "side": dock.side.id(),
         "side_open": dock.side_open(),
         "side_width": dock.side_width,
-        "drawer": (!app.frame.home).then_some(app.frame.drawer).flatten().map(Drawer::id),
+        "drawer": app.frame.drawer.map(Drawer::id),
         "drawer_height": app.frame.widths.drawer,
         "world_mode": app.level_tab().map(LevelTab::id),
         "world_beside": app.frame.world_beside,
@@ -75,7 +75,7 @@ fn invalid(why: impl Into<String>) -> super::RpcError {
 }
 
 /// A size in points: a positive number, or null for the window's own.
-fn size(p: &P, key: &str) -> Result<Option<Option<f32>>, super::RpcError> {
+pub(super) fn size(p: &P, key: &str) -> Result<Option<Option<f32>>, super::RpcError> {
     match p.0.get(key) {
         None => Ok(None),
         Some(Value::Null) => Ok(Some(None)),
@@ -127,16 +127,19 @@ fn set(app: &mut App, p: &P) -> Reply {
         Some(Value::Bool(b)) => Some(Some(*b)),
         Some(v) => return Err(invalid(format!("world_beside: true, false or null, not {v}"))),
     };
-    let index = app.dock_index();
-    let moves = side.is_some() || side_open == Some(false) || side_width.is_some() || drawer_height.is_some();
-    if app.frame.panels[index].locked && moves {
+    let library_open = p.0.get("library_open")
+        .map(|v| v.as_bool().ok_or_else(|| invalid("library_open: true or false")))
+        .transpose()?;
+    let library_width = size(p, "library_width")?;
+    let moves = side.is_some() || side_open == Some(false) || side_width.is_some() || drawer_height.is_some() || library_width.is_some();
+    if app.frame.panel.locked && moves {
         return Err(err(code::REFUSED, "the layout is locked: unlock it in View → Layout first"));
     }
     if world_mode.is_some() && app.level_tab().is_none() {
         return Err(err(code::REFUSED, "world_mode: open a level first; its tools are the World's"));
     }
 
-    let dock = &mut app.frame.docks[index];
+    let dock = &mut app.frame.dock;
     if let Some(side) = side {
         dock.side = side;
     }
@@ -152,9 +155,6 @@ fn set(app: &mut App, p: &P) -> Reply {
         app.frame.widths.drawer = h;
     }
     if let Some(d) = drawer {
-        if d.is_some() {
-            app.frame.home = false;
-        }
         app.frame.drawer = d;
     }
     if let Some(beside) = world_beside {
@@ -164,8 +164,17 @@ fn set(app: &mut App, p: &P) -> Reply {
         // A tool chosen brings the World forward and shows the side panel
         // it lives in.
         app.choose_level_tab(tab);
-        let world = app.dock_index();
-        app.frame.docks[world].side_hidden = false;
+        app.frame.dock.side_hidden = false;
+    }
+    match library_width {
+        Some(Some(w)) => app.frame.library.set_width(w),
+        Some(None) => app.frame.library.width = None,
+        None => {}
+    }
+    match library_open {
+        Some(true) => app.frame.library.show_beside(app.library_beside()),
+        Some(false) => app.frame.library.fold(),
+        None => {}
     }
     Ok(get(app))
 }

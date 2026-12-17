@@ -1,7 +1,6 @@
-//! The Maps page's content library (docs/apps/studio/home.md, "The Maps
-//! page"): everything ick can open, as cards in three sections. No UI here:
-//! `ui::workspace` and `ui::content_home` draw it and `content.list`
-//! (`api::content`) reads it.
+//! The Games page's content library (docs/apps/studio/home.md, "Games"):
+//! everything ick can open, as cards in three sections. No UI here:
+//! `ui::games_page` draws it and `content.list` (`api::content`) reads it.
 //!
 //! | Section | Holds | Decided by |
 //! |---|---|---|
@@ -312,7 +311,7 @@ fn package_item(section: Section, e: &PackageEntry, source: String) -> Item {
 // ---- Official content ----------------------------------------------------
 
 /// A source kind's short name, for a card's chip.
-fn short(kind: Kind) -> &'static str {
+pub fn short(kind: Kind) -> &'static str {
     match kind {
         Kind::Halo2Xbox => "Halo 2 disc",
         Kind::MapPack => "Map Pack",
@@ -323,6 +322,26 @@ fn short(kind: Kind) -> &'static str {
         Kind::Halo1Pc => "Halo PC",
         Kind::Halo3Xbox => "Halo 3 disc",
         Kind::Halo3XboxDlc => "Halo 3 DLC",
+    }
+}
+
+impl App {
+    /// Games and Home distinguish copies by folder or disc image. Include
+    /// the relative path when even the last component is the same.
+    pub(crate) fn source_display_name(&self, source: &Source) -> String {
+        let name = short(source.kind);
+        let Some(found) = self.content() else { return name.to_owned() };
+        let others = found.scan.sources.iter().filter(|s| short(s.kind) == name && s.path != source.path);
+        if others.clone().next().is_none() {
+            return name.to_owned();
+        }
+        let leaf = source.path.file_name();
+        let path = match leaf {
+            Some(file) if !others.into_iter().any(|s| s.path.file_name() == leaf) => Path::new(file),
+            _ => source.path.strip_prefix(&found.folder).unwrap_or(&source.path),
+        };
+        let file = path.to_string_lossy().split_whitespace().collect::<Vec<_>>().join(" ");
+        format!("{name} ({file})")
     }
 }
 
@@ -348,6 +367,16 @@ fn named<'a>(app: &'a App, s: &Source, map: &str) -> (Option<String>, Option<&'a
     }
 }
 
+/// What the finders (`level_sources`) read of level `map` of `s`: its mode.
+fn level_mode(app: &App, s: &Source, map: &str) -> Option<&'static str> {
+    let found = app.content()?.levels.iter().find(|l| l.path == s.path)?;
+    match found.levels.iter().find(|l| l.stem.eq_ignore_ascii_case(map))?.mode {
+        level_sources::Mode::Campaign => Some("Campaign"),
+        level_sources::Mode::Multiplayer => Some("Multiplayer"),
+        level_sources::Mode::Shared => None,
+    }
+}
+
 /// The cards of one source of the disc folder; `at` is its place in the scan
 /// (the card's widget id, `content-{at}-{map}`).
 pub fn source_items(app: &App, s: &Source, at: usize) -> Vec<Item> {
@@ -356,10 +385,13 @@ pub fn source_items(app: &App, s: &Source, at: usize) -> Vec<Item> {
         .iter()
         .map(|map| {
             let (name, card) = named(app, s, map);
+            // The open source's card says it; else the finders' own read of the level.
             let mode = match (s.kind, card) {
                 (_, Some(c)) => mode_of(c.kind),
-                (Kind::MapPack | Kind::Halo2XboxDlc, _) => "Multiplayer",
-                _ => "",
+                _ => level_mode(app, s, map).unwrap_or(match s.kind {
+                    Kind::MapPack | Kind::Halo2XboxDlc => "Multiplayer",
+                    _ => "",
+                }),
             };
             Item {
                 section: Section::Official,

@@ -300,6 +300,7 @@ candidate, prompt, created_unix, seq}`. `kind` and `target` go together:
 | `plan_read` | `{draft, digest?}`: a `plan.draft` draft; Studio pins its `map` and `digest` now (a `digest` given must be that one) | block-out mode on the draft's package, with the sketch and the marks in the World's Plan layer |
 | `concept_set` | `{concept_set}`, a set of this session ([Concepts](#concepts)) | the board: a row a view, its clay then its paintings, with the owner's Key, Pick, Keep, Drop and Settle |
 | `look_proposal` | `{look_proposal}`, a `look.generate` id of this session ([Look](#look)) | the painting beside the before and after previews, the patch, what is kept and repainted, each outline with the owner's Confirm outline |
+| `device_key` | `{device_key, path, fingerprint}`: an export or an import of the Android debug key that [`device.signing`](agent-api-workspace.md#devicesigning) checked and put up | what Accept does with the file ([Device builds](agent-api-workspace.md#device-builds)) |
 
 `image_job` (kind `image`) makes an `image.generate` job's picture the
 item's candidate. `target` may then be null: the job's slot is the
@@ -336,6 +337,12 @@ A `look_proposal` item is the owner's alone, like `plan_read`:
 `review.resolve` refuses it. Its Accept in the Review panel, once every
 measured outline is confirmed, writes the look into the package
 ([Look](#look)); its Discard drops the proposal and writes nothing.
+
+A `device_key` item is the owner's alone in the same way:
+`review.add` refuses the kind, and `review.resolve` refuses the item.
+Its Accept copies or replaces the key on the file as it was checked; one
+that changed since is `REFUSED`, and the agent asks again. Its Discard
+moves nothing.
 
 An accepted or discarded item takes no other verdict (`REFUSED`). A
 candidate still being generated cannot be accepted (`REFUSED`).

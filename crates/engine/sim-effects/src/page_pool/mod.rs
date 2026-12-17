@@ -257,7 +257,7 @@ pub fn renumber(m: &mut dyn GuestMemory, at: u32) -> R<u32> {
     loop {
         i = i.wrapping_add(1);
         let Some(at) = next_live(m, array, i)? else {
-            return Ok(stop(m, array, i)?);
+            return stop(m, array, i);
         };
         i = at;
         let size = m.i32(array + 0x24)?;
@@ -267,7 +267,7 @@ pub fn renumber(m: &mut dyn GuestMemory, at: u32) -> R<u32> {
             return Ok(i as u32);
         }
         let d = STAMP_MAX.wrapping_sub(m.u32(rec + block::STAMP)?);
-        m.set_u32(rec + block::STAMP, if d > 0x100 { 0 } else { 0x100 - d })?;
+        m.set_u32(rec + block::STAMP, 0x100_u32.saturating_sub(d))?;
     }
 }
 

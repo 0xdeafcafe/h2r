@@ -2,7 +2,7 @@
 //! [`super::seams`]): `lsnd.read`, `lsnd.set`, `lsnd.play` and
 //! `lsnd.save` over `app::music`, the same path as the Music window.
 //! docs/apps/studio/rich-editors.md, "Music: looping sounds";
-//! docs/apps/studio/agent-api/agent-api-methods.md.
+//! docs/apps/studio/agent-api/agent-api-methods-assets.md.
 
 use std::path::PathBuf;
 

@@ -139,7 +139,7 @@ fn the_tag_actions_and_scope_menus_open_from_the_head() {
     for id in ["tag-scope-scratch", "tag-scope-new"] {
         assert!(h.scene.find(id).is_ok(), "the package menu has {id}");
     }
-    // The chip is the package alone: where saves apply is the receipt's.
+    // The chip shows the reach; the package menu chooses the destination.
     for id in ["tag-scope-level", "tag-scope-all"] {
         assert!(h.scene.find(id).is_err(), "no reach row in the package menu: {id}");
     }

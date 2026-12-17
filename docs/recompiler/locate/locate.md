@@ -139,6 +139,8 @@ Machine wake (`0x115b10`) and its pose helper (`0x20a9a0`) preserve entry EBX, u
 
 The aim cone flood (`0x14a6d0`) saves EDI but uses only DI after loading it from its local cluster queue. It makes no calls and preserves the unused high word. The exception excludes EDI while retaining the starting cluster in EDX and the real register arguments of adjacent cluster queries.
 
+The UI sound call (`0x236299`) saves EBX, ESI and EDI and writes each before any operational read: ESI takes the sound index, EDI is loaded from the widget globals tag, and EBX is zeroed where a sound's permutations are searched. Until then the saved values reach only callees that leave them alone, so the exception lists all three and a `GuestCall` to it passes the index in EAX alone.
+
 ## Rules and limits
 
 ### Assumptions

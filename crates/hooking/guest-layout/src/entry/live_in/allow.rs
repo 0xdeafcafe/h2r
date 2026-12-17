@@ -454,6 +454,11 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         "eax: eax is first written by the 0x19028d and 0x8d7c0 calls (live in []), of which only al is tested; then mov eax,[ebp+0Ch] at 0x2308f9, 0x230941 or 0x2309c6 writes it on every path; 0x22eeee reads only edx",
     ),
     n(
+        0x00236299,
+        EBX | ESI | EDI,
+        "esi: push esi at 0x2362a0 saves it; mov esi,eax at 0x2362a1 writes it before any read; pop esi at 0x2363ac. ebx: push ebx at 0x23629f saves it; xor ebx,ebx at 0x236339 writes it before its first own read (incl ebx at 0x236360, push ebx at 0x23636a); pop ebx at 0x2363ad. Until then the entry ebx reaches only 0x148350 (0x2362a3), whose own code and its one callee 0x1482e8 touch eax, ecx and edx alone, 0x11cae0 (0x2362ec; live in [ecx]) and 0x1896c0 (0x2363a6), which hands it to 0x189fe0 alone: push ebx at 0x189fea saves it and mov ebx,eax at 0x189feb writes it. edi: push edi at 0x2362de saves it; mov edi,[ecx+edx+8] at 0x2362df writes it before any read (test byte ptr [edi],80h at 0x2362e3); pop edi at 0x2363ab",
+    ),
+    n(
         0x0023643f,
         EBX | ESI,
         "ebx: push ebx at 0x23648a saves it; xor ebx,ebx at 0x2364b2 writes it before own reads; pop ebx at 0x236547. Caveat: the entry ebx reaches 0x163b20 (0x23647c; its own code reads [], all through 0x213f10, no dump) and 0x138110 (0x236492; own code reads [esi] only, then 0x7ad80, no dump). Rust already calls CACHE_STATE 0x163b20 with only eax elsewhere; esi: push esi at 0x23648b, then lea esi,[ebp-1128h] at 0x23648c before 0x138110 reads it; pop esi at 0x236546. The entry esi reaches only 0x163b20 (0x23647c), whose own code reads []",

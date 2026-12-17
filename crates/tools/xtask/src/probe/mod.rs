@@ -5,7 +5,6 @@
 
 mod attribute;
 mod coop_roster;
-mod disc;
 mod engine_map;
 mod fp_rig;
 mod gametype_settings;

@@ -909,7 +909,7 @@ fn check_motion(seed: u32, which: Motion) -> bool {
     put(&mut w, BODY + 0x14, r.pick(&[NONE, NONE, NONE, other]));
     let flags = r.next() as u8 & !1;
     byte(&mut w, BODY + 0xd8, flags | r.pick(&[1, 1, 1, 0]) as u8);
-    let index = r.next() & !0x3ff | r.next() % 4;
+    let index = (r.next() & !0x3ff) | (r.next() % 4);
     put(&mut w, BODY + 0xd4, r.pick(&[index, index, index, NONE]));
     put(&mut w, motion::STATE, GLOBALS);
     put(&mut w, GLOBALS + 4, MOTION_RECORDS);

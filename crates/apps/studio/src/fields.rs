@@ -7,29 +7,22 @@
 //! [`row::rows`] on the Sheet grid ([`sheet`], docs/apps/studio/
 //! design-standards.md, "The Sheet row"): a change bar (Unsaved, Edited or
 //! an unnamed value, [`row::mark`]), the label in words cut to its column
-//! with a `?` beside it (the field's help, its storage and range, its Disc
-//! and Saved values, an eye where the preview reads it), the control at its
-//! type's width class ([`size_of`]: S, M or L), the unit in its own column
+//! with help for the cursor row under the toolbar (storage, range, Disc
+//! and Saved values), the control at its
+//! type's width class ([`size_of`]: S, M or L), the unit in the number well
 //! and a `⋯` row menu (copy, paste, reset to saved or disc, View as, Show
-//! in Bytes). Where the column is too narrow for an S control the control
+//! in Bytes). A control that cannot fit in the shared column
 //! goes under its label. The selected row, list header and element share
 //! one accent ([`hierarchy`]). `tag.data` returns the same rows.
-//! Numbers drag, one undo step a drag; a whole number refuses a fraction
-//! ([`sheet::integer`]); a vector's boxes carry their axis letters; a
-//! reversed range gets a note under it; an enum shows its value's name
-//! and opens the pick dialog ([`picker`]), an unnamed value as
-//! `Unknown (n)`; switches are a well (`3 of 12 on`) that opens to their
-//! checkboxes, a filter over a long list and the unnamed bits folded; a
-//! colour shows its swatch and numbers and opens the picker ([`colour`]);
-//! angles show degrees; a string ID's box suggests the map's strings as
-//! it is typed in and adds new text only on **Add as new string ID**
-//! ([`string_id`]); a tag reference shows its kind chip and name on one
-//! line, with **Open** (the target's tab, through [`App::go`];
-//! [`reference_jump`]), **Clear** and **...** (**Choose tag...**, the dialog on
-//! every tag of the allowed kinds; **Open in new tab**; **Copy name**;
-//! **Import...**) ([`reference`]);
-//! data shows (and edits) as hex, a `view=function` data reference as its
-//! curve ([`curve`]). A section whose struct has a note shows it in a box
+//! Numbers drag, one undo step per drag. Vectors carry their axis letters
+//! and a reversed range gets a note. Fixed text occupies one box with a
+//! byte counter. Short choices use segments and longer ones a dropdown
+//! ([`choice`]). Switch grids ([`flags`]) fold and filter when long.
+//! A string ID suggests the map's strings as it is typed ([`string_id`]).
+//! A reference has a picker and inset arrow, with Clear in the row menu
+//! ([`reference`]). Colour and curve wells include their own previews
+//! ([`colour`], [`curve`]). Other data opens in Bytes or expands for hex
+//! editing. A section whose struct has a note shows it in a box
 //! ([`form::note`]). Counts, addresses
 //! and resource pointers are shown, never edited. Fields nothing names are
 //! labelled by type and offset and shown as their value suggests (a
@@ -46,10 +39,14 @@
 //! duplicate and remove: one line each, so a long list clips, its commands at
 //! the row's end or behind **More** where the row is too narrow.
 mod block_bar;
+mod choice;
+mod cursor;
+use cursor::Place;
 pub mod colour;
 pub mod compare;
 pub mod curve;
 pub mod find;
+mod flags;
 pub mod form;
 pub mod fx;
 mod hierarchy;
@@ -61,6 +58,7 @@ pub mod rich;
 pub mod row;
 pub mod shader;
 mod string_id;
+mod summary;
 pub mod table;
 pub mod titles;
 pub mod view_as;
@@ -70,7 +68,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use dear_imgui_rs::{
-    ListClipper, StyleColor, TreeNodeToken, Ui,
+    ListClipper, StyleColor, TreeNodeToken, Ui, WindowHoveredFlags,
 };
 use map::{FourCC, TagId};
 use scenario_edit::{Role, Scenario};
@@ -87,6 +85,7 @@ use crate::play::issues::IssueIndex;
 use crate::play::{LinkTone, tag_sync::Effect};
 use crate::theme::{self, icon};
 use crate::ui::controls;
+use crate::ui::tags::keys;
 use crate::ui::controls::sheet;
 
 /// How an unnamed span is shown.
@@ -380,6 +379,13 @@ pub struct Element {
 /// The panel's UI state (one per place the panel is drawn).
 #[derive(Default)]
 pub struct PanelState {
+    summary: summary::State,
+    cursor: cursor::Cursor,
+    pub(crate) block_keys: bool,
+    pub(crate) play_reference: Option<TagId>,
+    /// Section fold overrides, scoped to this tag and element.
+    sections: HashMap<(TagId, u32, String), bool>,
+    storage_order: bool,
     /// The element open per list, by the address of its `(count,
     /// address)` pair; a list with none open is not in it.
     index: HashMap<(TagId, u32), u32>,
@@ -455,10 +461,18 @@ pub struct PanelState {
     /// The math popover's working copy of a float run, by field address
     /// ([`view_as::Draft`]).
     math: HashMap<(TagId, u32), view_as::Draft>,
-    /// The switches wells open under their row, by field address.
-    open_wells: HashSet<(TagId, u32)>,
-    /// The row whose `?` popover a click pinned open.
-    help_pinned: Option<(TagId, u32)>,
+    /// One dropdown can be open at a time. Reset its query when it opens.
+    choice_filter: String,
+    choice_index: usize,
+    /// Focus follows a left or right step across a segmented choice.
+    choice_focus: Option<(TagId, u32, u32)>,
+    /// Overrides for large switch grids, keyed by field address.
+    flag_open: HashMap<(TagId, u32), bool>,
+    /// The switch to focus on the next frame, by tag, field and bit.
+    flag_focus: Option<(TagId, u32, u32)>,
+    reveal_foot: Option<(TagId, u32)>,
+    /// One pinned line on the tag page, updated by the cursor row.
+    pub help_line: String,
 }
 
 /// The part of a [`PanelState`] one tab's view owns: the open elements,
@@ -467,6 +481,8 @@ pub struct PanelState {
 /// (`app::tag_view`).
 #[derive(Clone, Debug, Default)]
 pub struct PanelView {
+    cursor: cursor::Cursor,
+    sections: HashMap<(TagId, u32, String), bool>,
     index: HashMap<(TagId, u32), u32>,
     pub selected: Option<Selected>,
     pub bytes: Option<Element>,
@@ -482,10 +498,14 @@ impl PanelState {
         self.text.clear();
         self.math.clear();
         self.problem = None;
+        self.cursor.editing = false;
+        self.help_line.clear();
         PanelView {
+            cursor: std::mem::take(&mut self.cursor),
             index: std::mem::take(&mut self.index),
             selected: self.selected.take(),
             bytes: self.bytes.take(),
+            sections: std::mem::take(&mut self.sections),
             auto_opened: std::mem::take(&mut self.auto_opened),
             filters: std::mem::take(&mut self.filters),
             show_empty: std::mem::take(&mut self.show_empty),
@@ -494,9 +514,11 @@ impl PanelState {
 
     /// Put a parked tab's view back into the panel.
     pub fn put_view(&mut self, view: PanelView) {
+        self.cursor = view.cursor;
         self.index = view.index;
         self.selected = view.selected;
         self.bytes = view.bytes;
+        self.sections = view.sections;
         self.auto_opened = view.auto_opened;
         self.filters = view.filters;
         self.show_empty = view.show_empty;
@@ -518,6 +540,7 @@ impl PanelState {
         if !self.settings_changed {
             self.settings = app.tag_fields.clone();
         }
+        self.storage_order = !app.tag_views.live.own_first;
         self.link = Link::of(app);
         self.browsing = app.browsing().is_some();
         self.recent = app.saved_tags(true);
@@ -599,6 +622,9 @@ impl PanelState {
             crate::ui::interact::moved_field(tag, &old, None);
             return;
         };
+        if self.cursor.field(s.address) && s.address != at + f.offset {
+            self.cursor.choose(Place::Field(at + f.offset));
+        }
         let moved = self.bytes.as_ref().is_some_and(|b| b.tag == tag && b.at == s.at);
         s.prefix = path.rfind('.').map_or_else(String::new, |dot| path[..=dot].to_owned());
         s.origin = doc.element_origin(tag, at).ok();
@@ -673,17 +699,6 @@ fn shifted_index(k: u32, op: &BlockOp) -> Option<u32> {
     }
 }
 
-/// The widest the label column is, in points: room for most names whole.
-pub(crate) const LABEL: f32 = 220.0;
-/// The narrowest the label column is, in points.
-const LABEL_MIN: f32 = 96.0;
-
-/// The least x a form list's count starts at (`fields/block_bar.rs`): just
-/// over a third of the panel, from [`LABEL_MIN`] up to [`LABEL`]. Field rows
-/// measure their own label column ([`Cx::column_of`]).
-pub(crate) fn label_col(ui: &Ui) -> f32 {
-    (ui.window_size()[0] * 0.36).clamp(LABEL_MIN, LABEL)
-}
 /// Width of the change bar's lead column, in points ([`sheet::LEAD`]).
 const DOT: f32 = sheet::LEAD;
 /// The width of a string ID's text box and its suggestion list, in
@@ -693,12 +708,22 @@ const TEXT_BOX: f32 = sheet::M;
 /// **Show empty (n)**.
 const EMPTY_FOLD: usize = 3;
 /// The gap between the boxes of a run.
-const RUN_GAP: f32 = 4.0;
+const RUN_GAP: f32 = sheet::GAP;
+const RUN_MIN: f32 = 64.0;
+
+/// Keep long arrays within the value column, including fields whose
+/// bytes fail the fixed-text check. Each new line starts at the same x.
+fn run_layout(count: usize, width: f32) -> (usize, f32) {
+    let columns = ((width + RUN_GAP) / (RUN_MIN + RUN_GAP)).floor() as usize;
+    let columns = columns.clamp(1, count.max(1));
+    let each = (width - RUN_GAP * (columns - 1) as f32) / columns as f32;
+    (columns, each.max(1.0))
+}
 
 /// A field's control width on the Sheet grid ([`sheet::Size`]): a number
-/// is S ([`sheet::S`], 96); a choice, switches, a name, a colour, a range
+/// is S ([`sheet::S`], 96); a choice, text, a name, a colour, a range
 /// and a vector of up to three are M ([`sheet::VALUE`], 280); a reference,
-/// a longer run and internal words are L ([`sheet::WIDE`], 560).
+/// switches, a longer run and internal words are L ([`sheet::WIDE`], 560).
 fn size_of(f: &Field) -> sheet::Size {
     use sheet::Size;
     if colour::form(f).is_some() {
@@ -706,9 +731,24 @@ fn size_of(f: &Field) -> sheet::Size {
     }
     match &f.kind {
         Kind::Int { count: 0 | 1, .. } | Kind::Float { count: 0 | 1, .. } | Kind::Word | Kind::Unknown { .. } => Size::S,
-        Kind::Int { count: 2 | 3, .. } | Kind::Float { count: 2 | 3, .. } | Kind::Enum { .. } | Kind::Flags { .. } | Kind::StringId => Size::M,
+        Kind::Int { count: 2 | 3, .. } | Kind::Float { count: 2 | 3, .. } | Kind::Enum { .. } | Kind::Text { .. } | Kind::StringId => Size::M,
         _ => Size::L,
     }
+}
+
+/// Keep the choice stable as its value changes. An unknown current value
+/// needs room too. Stop measuring once the column is full.
+fn choice_width(values: &[String], shown: &str, room: f32, measure: impl Fn(&str) -> f32) -> f32 {
+    let mut width = measure(shown) + theme::FIELD_TRAIL_SPACE;
+    for (i, name) in values.iter().enumerate() {
+        if width >= room {
+            return room;
+        }
+        if row::is_name(name) {
+            width = width.max(measure(&row::choice_text(values, i as u32)) + theme::FIELD_TRAIL_SPACE);
+        }
+    }
+    width.ceil().min(room)
 }
 
 /// Whether the row is a list with no elements.
@@ -716,28 +756,13 @@ fn empty_list(r: &Row) -> bool {
     matches!(r.field.kind, Kind::Block(_)) && r.list.is_some_and(|l| l.count == 0)
 }
 /// Space between a widget and its unit or chip, in points.
-const GAP: f32 = 8.0;
+const GAP: f32 = sheet::GAP;
 /// The button that picks how an unnamed value is shown.
 const SHOW_AS: &str = "Show as";
-/// Why a row's **Reset to saved** is off on a field that has its
-/// value in the loaded file.
-const UNCHANGED: &str = "It has its value in the loaded file.";
-/// Why **Reset to disc** is off where no package changes the field.
-const SAVED_IS_DISC: &str = "Saved is the disc's value: Reset to saved puts it back.";
-/// The `?` popover's text width, in points.
-const HELP_W: f32 = 360.0;
-
-/// A menu row that is off with `why` as its tooltip. Whether it was
-/// clicked.
-fn menu_off(ui: &Ui, label: &str, why: Option<&str>) -> bool {
-    theme::MenuEntry::new(label).icon(icon::UNDO).why(why).danger().show(ui)
-}
 /// Bytes of a data reference shown and editable as hex.
 const DATA_SHOWN: u32 = 4096;
 /// Elements a list has before it gets a filter box.
 const FILTER_AFTER: u32 = 12;
-/// Named switches a flags well has before its list gets a filter box.
-const FLAG_FILTER_AFTER: usize = 16;
 /// The title a list's element row keeps beside its commands (or its whole
 /// width, when shorter) before they go behind **More**.
 const ELEMENT_TITLE_MIN: f32 = 120.0;
@@ -895,9 +920,9 @@ fn panel_inner(
         mark_field,
         prefix: element_prefix(doc, tag, path),
         trailing: 0.0,
-        column: 0.0,
-        label_need: 0.0,
-        controls_at: None,
+        form_width: ui.content_region_avail()[0],
+        body_x: ui.cursor_screen_pos()[0],
+        jump_y: None,
         ops_right: 0.0,
         scope: Vec::new(),
         form,
@@ -907,10 +932,16 @@ fn panel_inner(
     };
     let _id = ui.push_id(tag.0 as usize);
     if form {
+        cx.st.begin_rows(ui, tag);
         cx.form_head(&layout);
-    }
-    {
-        // Keep the existing input targets. Trim only space between rows.
+        let _density = theme::density(ui, theme::Density::Form);
+        cx.element(at, &layout);
+        cx.st.cursor.finish();
+        if let Some(y) = cx.jump_y {
+            ui.set_scroll_from_pos_y(y - ui.window_pos()[1], 0.5);
+        }
+    } else {
+        // Embedded panels keep their own density.
         let [x, y] = crate::theme::space().item_spacing;
         let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([x, (y - 1.0).max(1.0)]));
         cx.element(at, &layout);
@@ -955,15 +986,12 @@ struct Cx<'a, 'm> {
     /// Width kept after the current row's widget for its chip and **Show
     /// as**.
     trailing: f32,
-    /// The label column the rows drawn now share ([`Cx::column_of`]): the
-    /// section's, measured from the label's start past the change bar.
-    column: f32,
-    /// What the section's widest label needs, its `?` slot included: the
-    /// rows' label column is as wide as this ([`sheet::Grid::fitted`]).
-    label_need: f32,
-    /// The screen x the controls of the section drawn now start at, for an
-    /// element opened inside it to stand its own on ([`Cx::column_of`]).
-    controls_at: Option<f32>,
+    /// Measured once outside the sections. An element's indent comes out
+    /// of its label column, never out of the control's left edge.
+    form_width: f32,
+    body_x: f32,
+    /// A target in a section scrolls the outer form.
+    jump_y: Option<f32>,
     /// The screen x a list row's commands end by ([`Cx::op_line`]).
     ops_right: f32,
     /// The open elements the rows drawn now are inside, outermost first
@@ -994,7 +1022,7 @@ struct RowAt {
     place: sheet::Place,
     control_y: f32,
     mark: sheet::Mark,
-    /// Under the pointer, selected or with its menu open: `?` and `⋯` show.
+    /// Brighten the menu under the pointer, when selected or while open.
     hot: bool,
 }
 
@@ -1121,28 +1149,75 @@ impl<'a> Cx<'a, '_> {
     ) -> Option<TreeNodeToken<'a>> {
         let ui = self.ui;
         hierarchy::row_backdrop(ui, self.is_selected(r));
+        let grid = self.grid(VALUE_MIN);
+        let [x, y] = ui.cursor_screen_pos();
+        let hot = self.is_selected(r) || ui.is_mouse_hovering_rect([x, y], [x + grid.avail, y + theme::control_h()]);
+        self.reset_button(r, [x + grid.reset_x, y]);
+        if sheet::menu(ui, "##row-more", [x + grid.menu_x, y], hot) || self.row_key(r, "menu") {
+            controls::open_popup_below(ui, "##row-menu");
+        }
+        self.row_menu(at, layout, r);
         self.dot(r);
-        let lead = self.node_lead(&r.label);
+        let mut lead = self.node_lead(grid, DOT);
+        lead.stop = lead.stop.min(x + grid.reset_x - GAP);
+        lead.room = lead.room.min((lead.stop - x - DOT - ui.frame_height()).max(1.0));
         if open {
             ui.set_next_item_open(true);
+        }
+        if self.form && matches!(r.field.kind, Kind::Data) && self.st.cursor.field(r.address) {
+            match self.st.cursor.key {
+                Some("edit") => {
+                    let id = ui.get_id(&id).raw();
+                    // SAFETY: queue activation of the tree node on this UI thread.
+                    unsafe { dear_imgui_rs::sys::igActivateItemByID(id) };
+                }
+                Some("left") => ui.set_next_item_open(false),
+                Some("right") => ui.set_next_item_open(true),
+                _ => {}
+            }
         }
         let node = tree_row(ui, &lead, &id, &r.label, None);
         self.hover(at, layout, r);
         if let Some(summary) = &r.summary {
             lead.to_summary(ui);
-            ui.text_disabled(summary);
+            let room = (x + grid.reset_x - GAP - ui.cursor_screen_pos()[0]).max(1.0);
+            if matches!(r.field.kind, Kind::Data) {
+                let width = room.min(sheet::WIDE);
+                let preview = self.doc.pair(self.tag, r.address).and_then(|(n, address)| {
+                    self.doc.read(self.tag, address, n.min(4)).map(|b| {
+                        let more = if n > 4 { " …" } else { "" };
+                        format!("{}{more}", hex(&b).to_ascii_uppercase())
+                    })
+                }).unwrap_or_default();
+                let view = if summary == "0 bytes" {
+                    theme::field_button_faint(ui, "data-view", summary, theme::Trail::View, width)
+                } else {
+                    theme::field_preview(ui, "data-view", summary, &preview, width, 0.0, theme::Trail::View)
+                };
+                ui.set_item_tooltip("Show in Bytes");
+                if view {
+                    self.select(at, layout, r);
+                    self.st.open_bytes.set(true);
+                }
+            } else {
+                let ink = if r.list.is_some_and(|l| l.count == 0) { theme::unset_ink() } else { theme::TEXT };
+                ui.text_colored(ink, controls::fit_text(ui, summary, room));
+            }
             self.hover(at, layout, r);
         }
         self.tail(r);
+        if matches!(r.field.kind, Kind::Data) && self.st.settings.compare != Compare::Off {
+            let disc = self.st.settings.compare == Compare::Disc;
+            let value = row::baseline(self.doc, self.tag, at, r.field, disc).unwrap_or_else(|| "–".to_owned());
+            ui.set_cursor_pos_x(lead.value_x);
+            let _caption = theme::push_caption(ui);
+            ui.text_colored(theme::FAINT, format!("was {value}"));
+        }
         node
     }
 }
 
-/// Where a tree-node row's parts go (a list, switches, data, the Unnamed
-/// fields group), as [`controls::FieldPlace`] places a field row's: the
-/// summary at the section's value column beside the label, or under the
-/// label from the row's start when the label and its fold arrow are wider
-/// than the column or the summary would have less than [`VALUE_MIN`].
+/// Node labels clip to the grid. Their summary follows the other values.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct NodeLead {
     beside: bool,
@@ -1160,10 +1235,10 @@ const VALUE_MIN: f32 = 120.0;
 
 impl NodeLead {
     /// A node row from window x `lead` (screen x `screen`) with `avail`
-    /// points, its label `label_w` and its fold arrow `arrow` wide, in a
+    /// points and a fold arrow `arrow` wide, in a
     /// label column `column` wide.
-    fn measured(lead: f32, screen: f32, avail: f32, arrow: f32, label_w: f32, column: f32) -> Self {
-        let beside = arrow + label_w + GAP <= column && avail - column >= VALUE_MIN;
+    fn measured(lead: f32, screen: f32, avail: f32, arrow: f32, stacked: bool, column: f32) -> Self {
+        let beside = !stacked && column > arrow + GAP && avail - column >= VALUE_MIN;
         if beside {
             Self { beside, room: column - arrow - GAP, stop: screen + column - GAP, value_x: lead + column }
         } else {
@@ -1199,6 +1274,9 @@ fn tree_row<'a>(ui: &'a Ui, lead: &NodeLead, id: &str, label: &str, ink: Option<
 
 impl Cx<'_, '_> {
     fn write(&mut self, address: u32, bytes: Vec<u8>, label: &str) {
+        if self.form {
+            self.st.cursor.step(self.doc, self.tag, address, &bytes);
+        }
         self.actions.push(write_action(self.tag, address, bytes, label));
     }
 
@@ -1211,7 +1289,6 @@ impl Cx<'_, '_> {
     }
 
     fn element(&mut self, at: u32, layout: &Arc<Layout>) {
-        let ui = self.ui;
         let only = self.only.take();
         let shown = row::rows(
             self.doc,
@@ -1225,42 +1302,155 @@ impl Cx<'_, '_> {
             named.retain(|r| only.contains(&r.field.name.as_str()));
             unnamed.clear();
         }
-        // The form folds an element's empty lists behind one line, unless
-        // a focused field is one of them.
-        let empties: Vec<String> = if self.form {
-            named.iter().filter(|r| empty_list(r)).map(|r| r.label.clone()).collect()
+        if self.form && (self.scope.is_empty() || named.iter().any(|r| !r.field.section.is_empty())) {
+            // Keep definition order within the two runs of each section.
+            named.sort_by_key(|r| matches!(r.field.kind, Kind::Block(_)));
+            if self.prefix.is_empty() {
+                self.summary(at, layout, &named);
+            }
+            let own = named.iter().any(|r| r.field.section.is_empty());
+            for section in crate::ui::tags::outline::section_order(&layout.fields, !self.st.storage_order) {
+                let here: Vec<_> = named.iter().copied().filter(|r| r.field.section == section).collect();
+                let foot: Vec<_> = unnamed.iter().copied().filter(|r| r.field.section == section).collect();
+                if !here.is_empty() || !foot.is_empty() {
+                    self.section(at, layout, &section, &here, &foot, own);
+                }
+            }
+            return;
+        }
+        self.section_rows(at, layout, &named, &unnamed, false);
+    }
+
+    /// One root section per struct. Navigation into a folded layer opens
+    /// that layer before drawing its target, including a nested list.
+    fn section(&mut self, at: u32, layout: &Arc<Layout>, name: &str, named: &[&Row], foot: &[&Row], own: bool) {
+        let ui = self.ui;
+        let title = if name.is_empty() {
+            self.doc.tag(self.tag).map_or_else(|| "Fields".to_owned(), |t| row::kind_name(self.doc, t.group))
         } else {
-            Vec::new()
+            row::section_label(self.doc, layout, name)
         };
-        let key = (self.tag, at);
-        let no_names = named.is_empty();
-        let focus = self
-            .st
-            .focus_target
-            .filter(|(tag, _)| *tag == self.tag)
-            .map(|(_, a)| a);
+        let key = (self.tag, at, name.to_owned());
+        let target = named.iter().chain(foot).any(|r| {
+            self.st.focus_target == Some((self.tag, r.address))
+                || (self.st.has_field_focus(self.tag) && self.st.focus_blocks.contains(&r.address))
+        });
+        let changed = named.iter().chain(foot).filter(|r| r.edited || r.saved_edited).count();
+        let mut open = target || self.st.sections.get(&key).copied().unwrap_or(!own || name.is_empty());
+        let place = Place::Section(at, name.to_owned());
+        let here = self.st.cursor.visit(place.clone());
+        let keypress = self.st.cursor.key.filter(|_| here);
+        match keypress {
+            Some("left") => open = false,
+            Some("right") => open = true,
+            Some("edit") => open = !open,
+            _ => {}
+        }
+        let section = sheet::Section {
+            fields: named.len(),
+            changed,
+            menu_requested: keypress == Some("menu"),
+            cursor: here && self.st.cursor.by_keys,
+            reveal: here && self.st.cursor.moved,
+        };
+        let names: Vec<_> = named.iter().filter(|r| !matches!(r.field.kind, Kind::Block(_) | Kind::Data))
+            .map(|r| r.field.name.clone()).collect();
+        let mut clip = crate::ui::interact::fields_clip();
+        if let Some(group) = &mut clip {
+            group.fields.retain(|f| names.contains(&f.path));
+        }
+        let paste = self.doc.refusal(self.tag).or_else(||
+            clip.as_ref().is_none_or(|g| g.fields.is_empty()).then_some("Copy matching fields first"));
+        let can_reset = |r: &Row| r.edited && r.read_only.is_none() && !matches!(r.field.kind, Kind::Block(_) | Kind::Data);
+        let reset = (!named.iter().chain(foot).any(|r| can_reset(r)))
+            .then_some("No unsaved fields in this section");
+        let mut command = None;
+        let outer_x = self.body_x;
+        let toggled = section.draw(ui, &format!("section-{at:x}-{name}"), &title, &mut open, || {
+            for (label, why) in [
+                ("Copy section", names.is_empty().then_some("No fields to copy")),
+                ("Paste into section", paste),
+                ("Reset section to saved", reset),
+                ("Fold all others", (!layout.fields.iter().any(|f| f.section != name)).then_some("Only one section")),
+                ("Show unnamed here", foot.is_empty().then_some("No unnamed fields")),
+            ] {
+                if theme::MenuEntry::new(label).why(why).show(ui) {
+                    command = Some(label);
+                }
+            }
+        }, || {
+            self.body_x = ui.cursor_screen_pos()[0];
+            if let Some(text) = form::note(layout, name) {
+                form::note_box(ui, text);
+            }
+            self.section_rows(at, layout, named, foot, true);
+        });
+        self.body_x = outer_x;
+        if toggled {
+            self.st.cursor.choose(place.clone());
+        }
+        if self.st.cursor.here.as_ref() == Some(&place) && self.st.cursor.marked {
+            self.st.help_line = format!("{title} · {} fields · {changed} changed", named.len());
+        }
+        match command {
+            Some("Copy section") => self.copy_section(names),
+            Some("Paste into section") => {
+                if let Some(group) = clip {
+                    crate::ui::interact::ask_review(self.tag, self.prefix.trim_end_matches('.').to_owned(), group);
+                }
+            }
+            Some("Reset section to saved") => {
+                for r in named.iter().chain(foot).filter(|r| can_reset(r)) {
+                    if let Ok(Some(action)) = crate::app::tag_api::reset(self.doc, self.tag, &r.path) {
+                        self.actions.push(Action::Tag(action));
+                    }
+                }
+                self.actions.push(Action::Tag(TagAction::Seal));
+            }
+            Some("Fold all others") => {
+                for other in crate::ui::tags::outline::section_order(&layout.fields, true) {
+                    self.st.sections.insert((self.tag, at, other), false);
+                }
+                open = true;
+            }
+            Some("Show unnamed here") => {
+                open = true;
+                self.st.reveal_foot = foot.first().map(|r| (self.tag, r.address));
+            }
+            _ => {}
+        }
+        self.st.sections.insert(key, open);
+    }
+
+    fn copy_section(&mut self, names: Vec<String>) {
+        self.actions.push(Action::Clipboard(crate::app::interact::ClipAction::Copy(
+            crate::app::interact::Source::Fields {
+                tag: self.tag,
+                element: self.prefix.trim_end_matches('.').to_owned(),
+                names,
+            },
+        )));
+    }
+
+    fn section_rows(&mut self, at: u32, layout: &Arc<Layout>, named: &[&Row], unnamed: &[&Row], root_section: bool) {
+        let ui = self.ui;
+        let empties: Vec<String> = named.iter().filter(|r| self.form && empty_list(r)).map(|r| r.label.clone()).collect();
+        let key = (self.tag, named.first().map_or(at, |r| r.address));
         let fold = empties.len() >= EMPTY_FOLD;
         let hidden = fold
             && !self.st.show_empty.contains(&key)
-            && !named.iter().any(|r| empty_list(r) && focus == Some(r.address));
-        if hidden {
-            named.retain(|r| !empty_list(r));
-        }
+            && !named.iter().any(|r| empty_list(r) && self.st.focus_target == Some((self.tag, r.address)));
         let mut section = String::new();
-        // Each section's rows share one label column; a nested element
-        // measures its own and gives this one back.
-        let outer_column = (self.column, self.label_need, self.controls_at);
-        let enclosing = self.controls_at;
-        let in_section = |s: &str| named.iter().filter(|row| row.field.section == s).copied().collect::<Vec<_>>();
-        self.column = self.column_of(&in_section(""), enclosing);
         // Lists and folds read as labels: dim, under the section titles.
-        let _ink = crate::theme::tree_label_ink(crate::theme::DIM);
+        let _ink = theme::tree_label_ink(theme::DIM);
         let mut i = 0;
         while i < named.len() {
             let r = named[i];
             i += 1;
-            if r.field.section != section {
-                self.column = self.column_of(&in_section(&r.field.section), enclosing);
+            if hidden && empty_list(r) {
+                continue;
+            }
+            if !root_section && r.field.section != section {
                 // Back to the element's own fields: a rule ends the
                 // section above.
                 if r.field.section.is_empty() {
@@ -1275,27 +1465,25 @@ impl Cx<'_, '_> {
                     ui.indent_by(DOT);
                     let label = row::section_label(self.doc, layout, &section);
                     let rows = named.iter().filter(|row| row.field.section == section).count();
-                    let names: Vec<String> = named.iter()
-                        .filter(|row| row.field.section == section && !matches!(row.field.kind, Kind::Block(_)))
-                        .map(|row| row.field.name.clone())
-                        .collect();
                     let _id = ui.push_id(r.field.offset as usize);
                     if sheet::section_head(ui, "##section-more", &label, rows) {
-                        crate::ui::controls::open_popup_below(ui, "##section-menu");
+                        controls::open_popup_below(ui, "##section-menu");
                     }
-                    if let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "##section-menu") {
-                        let none = names.is_empty().then_some("This section has no fields to copy");
-                        let copy = theme::MenuEntry::new("Copy section").icon(icon::COPY).why(none).show(ui);
-                        if copy {
-                            self.actions.push(Action::Clipboard(crate::app::interact::ClipAction::Copy(
-                                crate::app::interact::Source::Fields {
-                                    tag: self.tag,
-                                    element: self.prefix.trim_end_matches('.').to_owned(),
-                                    names,
-                                },
-                            )));
+                    if let Some(_menu) = controls::begin_popup_below(ui, "##section-menu") {
+                        let names: Vec<_> = named.iter()
+                            .filter(|row| row.field.section == section && !matches!(row.field.kind, Kind::Block(_) | Kind::Data))
+                            .map(|row| row.field.name.clone()).collect();
+                        if theme::MenuEntry::new("Copy section").why(names.is_empty().then_some("No fields to copy")).show(ui) {
+                            self.copy_section(names.clone());
                         }
-                        ui.set_item_tooltip("Copy this section's fields for review and paste");
+                        let mut clip = crate::ui::interact::fields_clip();
+                        if let Some(group) = &mut clip {
+                            group.fields.retain(|f| names.contains(&f.path));
+                        }
+                        let why = clip.as_ref().is_none_or(|g| g.fields.is_empty()).then_some("Copy matching fields first");
+                        if theme::MenuEntry::new("Paste into section").why(why).show(ui) && let Some(group) = clip {
+                            crate::ui::interact::ask_review(self.tag, self.prefix.trim_end_matches('.').to_owned(), group);
+                        }
                     }
                     drop(_id);
                     ui.unindent_by(DOT);
@@ -1310,46 +1498,24 @@ impl Cx<'_, '_> {
             self.empty_toggle(key, &empties, hidden);
         }
         if !unnamed.is_empty() {
-            self.column = self.column_of(&unnamed, enclosing);
-            self.unnamed(at, layout, &unnamed, no_names);
+            self.unnamed(at, layout, unnamed, named.is_empty());
         }
-        (self.column, self.label_need, self.controls_at) = outer_column;
     }
 
-    /// The label column `rows` share: the Sheet grid's ([`sheet::Grid`]),
-    /// only as wide as their widest label needs (a list's with its arrow),
-    /// from the label's start past the change bar to where every control
-    /// starts, so a list's or data's summary starts at the controls' x.
-    /// Keeps the need for the rows' own grids ([`Cx::label`]). Inside an
-    /// open element, `enclosing` is where the controls around it start:
-    /// the column widens to put its controls on that x where the grid has
-    /// the room, so an element's fields line up with the list's own.
-    fn column_of(&mut self, rows: &[&Row], enclosing: Option<f32>) -> f32 {
-        let ui = self.ui;
-        let arrow = ui.frame_height();
-        let widest = rows
-            .iter()
-            .map(|r| ui.calc_text_size(&r.label)[0] + if matches!(r.field.kind, Kind::Block(_) | Kind::Data) { arrow } else { 0.0 })
-            .fold(0.0, f32::max);
-        let x = ui.cursor_screen_pos()[0];
-        let own = widest + sheet::HELP + 4.0;
-        self.label_need = enclosing.map_or(own, |at| own.max(at - x - sheet::LEAD - sheet::GAP));
-        let grid = sheet::Grid::fitted(ui.content_region_avail()[0], ui.io().display_size()[0], self.label_need);
-        self.controls_at = Some(x + grid.control_x);
-        grid.control_x - grid.label_x
+    fn grid(&self, minimum: f32) -> sheet::Grid {
+        let inset = (self.ui.cursor_screen_pos()[0] - self.body_x).max(0.0);
+        sheet::Grid::inset(self.ui.content_region_avail()[0], self.form_width, inset, minimum)
     }
 
-    /// Where a tree-node row labelled `label` puts its parts, from the
-    /// cursor past its change bar, in the section's label column.
-    fn node_lead(&self, label: &str) -> NodeLead {
+    fn node_lead(&self, grid: sheet::Grid, gutter: f32) -> NodeLead {
         let ui = self.ui;
         NodeLead::measured(
             ui.cursor_pos()[0],
             ui.cursor_screen_pos()[0],
             ui.content_region_avail()[0],
             ui.frame_height(),
-            ui.calc_text_size(label)[0],
-            self.column,
+            grid.stacked,
+            grid.control_x - gutter,
         )
     }
 
@@ -1383,12 +1549,66 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let focused = self.st.focus_target == Some((self.tag, r.address));
         let _id = ui.push_id(r.field.offset as usize);
+        if self.form {
+            let here = self.st.cursor.visit(Place::Field(r.address));
+            if focused || (here && self.st.cursor.moved) {
+                self.select(at, layout, r);
+            }
+            if here && self.st.cursor.moved {
+                self.st.cursor.moved = false;
+                let y = ui.cursor_screen_pos()[1];
+                let top = ui.window_pos()[1];
+                if y < top || y + theme::control_h() > top + ui.window_size()[1] {
+                    self.jump_y = Some(y);
+                }
+            }
+        }
+        let _selected = theme::field_row(self.is_selected(r));
         self.st.drawn.push(r.drawn());
         self.st.drawn_y.push(ui.cursor_screen_pos()[1]);
+        let [x, y] = ui.cursor_screen_pos();
+        let right = x + ui.content_region_avail()[0];
         self.field(at, layout, r);
+        if !matches!(r.field.kind, Kind::Block(_)) {
+            let bottom = ui.cursor_screen_pos()[1].max(y + theme::control_h());
+            // A click reaches the row while another control is held or being
+            // typed in: Dear ImGui's plain window hover is off then.
+            let over = ui.is_window_hovered_with_flags(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM)
+                && ui.is_mouse_hovering_rect([x, y], [right, bottom]);
+            if self.form && over && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left) {
+                if !self.st.cursor.field(r.address) {
+                    self.st.cursor.choose(Place::Field(r.address));
+                }
+            }
+            if over && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right) {
+                self.select(at, layout, r);
+                controls::open_popup_from(ui, "##row-menu", controls::popup_anchor::Rect {
+                    min: [right - sheet::MENU, y], max: [right, y + sheet::MENU],
+                });
+            }
+        }
+        if self.form && self.st.cursor.field(r.address) {
+            let bottom = if matches!(r.field.kind, Kind::Block(_)) {
+                y + 30.0
+            } else {
+                (ui.cursor_screen_pos()[1] - theme::space().item_spacing[1]).max(y + theme::control_h())
+            };
+            // The outline comes with a key and goes with a click; the help
+            // line stays for a row the pointer made current.
+            if self.st.cursor.by_keys {
+                cursor::ring(ui, [x, y], right, bottom);
+            }
+            if self.st.cursor.marked {
+                self.st.help_line = self.help_body(at, r);
+            }
+        }
         (self.mark_field)(self.tag, r.address);
         if focused {
-            ui.set_scroll_here_y(0.5);
+            if self.form {
+                self.jump_y = Some(y);
+            } else {
+                ui.set_scroll_here_y(0.5);
+            }
             self.st.clear_field_focus();
         }
     }
@@ -1398,10 +1618,11 @@ impl Cx<'_, '_> {
     /// opens it once, so it can be folded again.
     fn unnamed(&mut self, at: u32, layout: &Arc<Layout>, group: &[&Row], no_names: bool) {
         let ui = self.ui;
+        let no_names = no_names && group.iter().any(|r| !row::storage(r));
         if no_names {
             ui.text_disabled(row::NO_NAMES);
         }
-        let key = (self.tag, at);
+        let key = (self.tag, group[0].address);
         let focus = self
             .st
             .focus_target
@@ -1410,37 +1631,28 @@ impl Cx<'_, '_> {
         let marked = group.iter().any(|r| r.edited || r.live.is_some());
         // The toggle, an element nothing names and a focus open it every
         // frame (row::opens with the marks left out).
-        let forced = row::opens(&[], self.st.settings.unnamed, no_names, None)
+        let forced = self.st.settings.unnamed || no_names
             || group.iter().any(|r| focus == Some(r.address));
-        let open = forced || (marked && !self.st.auto_opened.contains(&key));
+        let reveal = self.st.reveal_foot == Some(key);
+        if reveal {
+            self.st.reveal_foot = None;
+        }
+        let open = forced || reveal || (marked && !self.st.auto_opened.contains(&key));
         if marked {
             self.st.auto_opened.insert(key);
         } else {
             self.st.auto_opened.remove(&key);
         }
-        // The group is a dim footer under the named rows.
-        if !no_names {
-            ui.spacing();
-            ui.separator();
-        }
-        // Straight before the node: the spacer and rule above would take it.
+        // Keep the footer's hit target inside the section and the rows it
+        // reveals on the same grid as the named fields.
         if open {
             ui.set_next_item_open(true);
         }
-        // Its summary at the group's value column, as its rows' values (it
-        // has no change bar, so its column takes the bar's too).
-        let full = row::group_label(group.len());
-        let lead = NodeLead::measured(
-            ui.cursor_pos()[0],
-            ui.cursor_screen_pos()[0],
-            ui.content_region_avail()[0],
-            ui.frame_height(),
-            ui.calc_text_size(&full)[0],
-            self.column + DOT,
-        );
+        let full = hierarchy::foot(group);
+        let mut lead = self.node_lead(self.grid(VALUE_MIN), 0.0);
+        lead.room = (ui.content_region_avail()[0] - ui.frame_height()).max(1.0);
+        lead.stop = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
         let node = tree_row(ui, &lead, &format!("unnamed{at:x}"), &full, Some(theme::FAINT));
-        lead.to_summary(ui);
-        ui.text_disabled(row::summary(group.iter().map(|r| r.field)));
         let Some(_node) = node else { return };
         for r in group {
             self.draw_row(at, layout, r);
@@ -1457,55 +1669,73 @@ impl Cx<'_, '_> {
         ui.same_line_with_pos(x + DOT);
     }
 
+    /// Room to keep this control beside its label, before any live chip.
+    /// Runs need at least two or three usable boxes. Text, previews and
+    /// names share the minimum used for a node's value.
+    fn minimum(&self, f: &Field, b: &[u8]) -> f32 {
+        if let Some(form) = colour::form(f) {
+            return colour::minimum(form);
+        }
+        match &f.kind {
+            Kind::Enum { bytes, values } => choice::width(self.ui, values, le(b, 0, *bytes as usize) as u32),
+            Kind::Flags { bytes, bits } => flags::minimum(*bytes, bits, self.form_width),
+            Kind::TagRef { .. } | Kind::Datum { .. } => reference::minimum(self.ui, self.doc, &f.kind, b),
+            Kind::Int { count, .. } | Kind::Float { count, .. } if *count > 1 => {
+                let n = (*count).min(3) as f32;
+                n * RUN_MIN + (n - 1.0) * RUN_GAP
+            }
+            _ if size_of(f) == sheet::Size::S => sheet::S,
+            _ => VALUE_MIN,
+        }
+    }
+
     /// The row's lead on the Sheet grid ([`sheet::Grid`]): the label in
     /// its fixed column (a selectable: a click selects the row, a
     /// right-click opens its menu), cut to the column with its whole text
-    /// as a tooltip; `?` at the column's right edge and `⋯` at the row's,
-    /// shown while the row is under the pointer or selected; then the
+    /// as a tooltip, with `⋯` at the row's right edge,
+    /// the menu bright while hovered or selected, then the
     /// cursor where the control goes ([`sheet::Grid::place`]), the next
     /// item's width the control's. A control that does not fit beside the
     /// label goes under it, and the label wraps over the row rather than
-    /// being cut. [`Cx::tail`] ends the row: its unit, chip and change bar.
-    fn label(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
+    /// being cut. [`Cx::tail`] ends the row with its chip and change bar.
+    fn label(&mut self, at: u32, layout: &Arc<Layout>, r: &Row, minimum: f32) {
         let ui = self.ui;
         let selected = self.is_selected(r);
         hierarchy::row_backdrop(ui, selected);
         let [x, top] = ui.cursor_screen_pos();
         let wx = ui.cursor_pos()[0];
         let avail = ui.content_region_avail()[0];
-        // A row drawn outside a measured section takes the widest column.
-        let page = ui.io().display_size()[0];
-        let grid = if self.label_need > 0.0 { sheet::Grid::fitted(avail, page, self.label_need) } else { sheet::Grid::of(avail, page) };
         let size = size_of(r.field);
+        // Keep a live chip after a control that fills the column.
+        let chip = if size == sheet::Size::L {
+            r.chip.map_or(0.0, |chip| ui.calc_text_size(chip)[0] + 18.0 + GAP)
+        } else {
+            0.0
+        };
+        let grid = self.grid(minimum + chip);
         let mut place = grid.place(size);
-        // A game's chip keeps its room after a control that fills the row.
-        if size == sheet::Size::L
-            && let Some(chip) = r.chip
-        {
-            let chip_w = ui.calc_text_size(chip)[0] + 18.0 + GAP;
-            place.w = (place.w - chip_w).max(sheet::S.min(place.w));
+        if matches!(r.field.kind, Kind::Enum { .. }) {
+            place.w = place.w.min(minimum);
+        }
+        if chip > 0.0 {
+            place.w = (place.w - chip).max(sheet::S.min(place.w));
         }
         // A run of two or three numbers (bounds, a point) is that many
-        // number boxes, each a number's width, so they stand on the single
-        // numbers' grid.
+        // boxes up to 88 pt wide, 8 pt apart.
         if let Kind::Int { count: k @ 2..=3, .. } | Kind::Float { count: k @ 2..=3, .. } = r.field.kind
             && colour::form(r.field).is_none()
         {
             let k = k as f32;
-            place.w = place.w.min(k * sheet::S + (k - 1.0) * RUN_GAP);
+            place.w = place.w.min(k * 88.0 + (k - 1.0) * RUN_GAP);
         }
-        // A named field's label is dim, an unnamed one's faint.
-        let ink = if r.field.named { theme::DIM } else { theme::FAINT };
+        let bright = selected || r.edited || r.saved_edited;
+        let ink = if bright { theme::TEXT } else { theme::DIM };
         // A selectable's rectangle takes half the item spacing above it:
         // a label over its control starts that much down, so it stays in
         // its own row (beside, the frame padding keeps it there).
         let lead_y = if place.under { (ui.clone_style().item_spacing()[1] * 0.5).floor() } else { 0.0 };
         ui.set_cursor_screen_pos([x + grid.label_x, top + lead_y]);
-        let room = if place.under {
-            (grid.menu_x - grid.label_x - sheet::HELP - 4.0).max(1.0)
-        } else {
-            grid.label_room()
-        };
+        let room = grid.label_room();
         let lines = if place.under {
             controls::wrap_value(&r.label, room, |s| ui.calc_text_size(s)[0])
         } else {
@@ -1545,45 +1775,22 @@ impl Cx<'_, '_> {
         if ui.is_item_clicked() {
             self.click(at, layout, r);
         }
-        let block = matches!(r.field.kind, Kind::Block(_));
-        if !block && ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
-            ui.open_popup("##row-menu");
-        }
         let below = ui.cursor_screen_pos()[1];
-        // `?` and `⋯` show while the row is hot: under the pointer,
-        // selected, or with its menu open.
+        // Brighten the menu while the row is hot:
+        // hovered, selected or with its menu open.
+        let control_y = if place.under { below.max(top + theme::control_h()) } else { top };
         let hot = selected
-            || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, top], [x + avail, top + theme::control_h()]))
+            || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, top], [x + avail, control_y + theme::control_h()]))
             || ui.is_popup_open("##row-menu");
-        let key = (self.tag, r.address);
-        let pinned = self.st.help_pinned == Some(key);
-        // A label over its control runs on to the menu's slot less the `?`
-        // (its `room` above), so the `?` stands after it there, not over it.
-        let help_x = if place.under { (grid.menu_x - sheet::HELP).max(grid.label_x) } else { grid.help_x() };
-        let (help_hovered, help_clicked) = sheet::help(ui, "##help", [x + help_x, top], hot || pinned);
-        if help_clicked {
-            self.st.help_pinned = if pinned { None } else { Some(key) };
-            if !pinned {
-                crate::ui::controls::open_popup_below(ui, "##row-help");
-            }
-        }
-        if help_hovered && !pinned && !help_clicked {
-            ui.tooltip(|| self.help_body(at, r));
-        }
-        if let Some(_help) = crate::ui::controls::begin_popup_below(ui, "##row-help") {
-            self.help_body(at, r);
-        } else if self.st.help_pinned == Some(key) && !help_clicked {
-            // Closed by a click outside it.
-            self.st.help_pinned = None;
-        }
-        if sheet::menu(ui, "##row-more", [x + grid.menu_x, top], hot && !block) {
+        self.reset_button(r, [x + grid.reset_x, top]);
+        if sheet::menu(ui, "##row-more", [x + grid.menu_x, top], hot) || self.row_key(r, "menu") {
+            self.select(at, layout, r);
             crate::ui::controls::open_popup_below(ui, "##row-menu");
         }
         self.row_menu(at, layout, r);
-        let control_y = if place.under { below } else { top };
         ui.set_cursor_screen_pos([x + place.x, control_y]);
         self.trailing = (ui.content_region_avail()[0] - place.w).max(0.0);
-        self.row = Some(RowAt { x, top, wx, grid, place, control_y, mark: row::mark(r), hot: hot || pinned });
+        self.row = Some(RowAt { x, top, wx, grid, place, control_y, mark: row::mark(r), hot });
         ui.set_next_item_width(place.w);
     }
 
@@ -1596,45 +1803,18 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// What a row keeps after its control on the control's line: the chip
-    /// and **Show as**, and on a node row (a list, data), which has no
-    /// unit column, its unit.
-    fn tail_width(&self, r: &Row) -> f32 {
-        let ui = self.ui;
-        let unit = if self.row.is_none() {
-            row::suffix(r.field).map_or(0.0, |u| ui.calc_text_size(u)[0] + GAP)
-        } else {
-            0.0
-        };
-        let chip = r.chip.map_or(0.0, |c| ui.calc_text_size(c)[0] + 18.0 + GAP);
-        let show_as = if matches!(r.field.kind, Kind::Unknown { .. }) {
-            ui.calc_text_size(SHOW_AS)[0] + 2.0 * ui.clone_style().frame_padding()[0] + GAP
-        } else {
-            0.0
-        };
-        unit + chip + show_as
-    }
-
-    /// After the control: the unit in the grid's unit column on the
-    /// control's line (a node row's after its summary), the chip, and the
-    /// change bar down the row's height. The type and the rest are in the
-    /// row's `?` ([`Cx::help_body`]).
+    /// After the control, draw the live chip and change bar. Only tree
+    /// nodes have a suffix outside the well.
     fn tail(&mut self, r: &Row) {
         let ui = self.ui;
         let row = self.row.take();
-        match (row, row::suffix(r.field)) {
-            (Some(row), Some(unit)) => {
-                let h = ui.calc_text_size(unit)[1];
-                let y = (row.control_y + (theme::control_h() - h) * 0.5).round();
-                ui.get_window_draw_list().add_text([row.x + row.grid.unit_at(row.place), y], theme::FAINT, unit);
-            }
-            (None, Some(unit)) => {
-                ui.same_line();
-                ui.text_disabled(unit);
-            }
-            _ => {}
+        if row.is_none() && let Some(unit) = row::suffix(r.field) {
+            ui.same_line();
+            ui.text_disabled(unit);
         }
-        if let Some(chip) = r.chip {
+        if let Some(chip) = r.chip
+            && row.is_none_or(|p| ui.item_rect_max()[0] + GAP + ui.calc_text_size(chip)[0] + 18.0 <= p.x + p.grid.reset_x)
+        {
             ui.same_line();
             let warn = r.effect == Effect::Reload || r.sending == Some(row::Sending::NotSent);
             let tone = if warn {
@@ -1658,35 +1838,60 @@ impl Cx<'_, '_> {
         self.trailing = 0.0;
     }
 
-    /// The compare column (the toolbar's **Compare**, [`Compare`]): where
-    /// the row's value differs from the one compared with, that value,
-    /// faint (`was 1200`, `disc 1100`), and **Revert** to it, one undo
-    /// step. Nothing where they agree, on a read-only row, or where the
-    /// row has no room after its unit.
-    fn compared(&mut self, r: &Row, row: RowAt) {
-        let compare = self.st.settings.compare;
-        if compare == Compare::Off || r.read_only.is_some() {
+    /// One reset in the reserved slot, including when Compare is off.
+    /// Package-only edits reset to disc. An unsaved value normally goes
+    /// back to Saved, or to Disc when that is the comparison target.
+    fn reset_button(&mut self, r: &Row, at: [f32; 2]) {
+        if !(r.edited || r.saved_edited) || r.read_only.is_some() || matches!(r.field.kind, Kind::Block(_) | Kind::Data) {
             return;
         }
         let ui = self.ui;
-        let f = r.field;
-        let at = r.address.wrapping_sub(f.offset);
-        let Some(values) = row::values(self.doc, self.tag, at, f) else { return };
-        let (word, other) = match compare {
-            Compare::Saved => ("was", values.saved.as_deref()),
-            Compare::Disc => ("disc", values.disc.as_deref()),
-            Compare::Off => return,
-        };
-        let Some(other) = other.filter(|o| Some(*o) != values.draft.as_deref()) else { return };
+        let back = ui.cursor_screen_pos();
+        let disc = !r.edited || self.st.settings.compare == Compare::Disc;
+        let tip = if disc { keys::tip("Reset to disc", "revert_disc") } else { keys::tip("Reset to saved", "revert") };
+        let size = sheet::RESET.min(theme::control_h());
+        ui.set_cursor_screen_pos(at);
+        let id = format!("compare-revert-{:x}", r.address);
+        if theme::icon_button_sized(ui, icon::UNDO, &id, &tip, false, size) {
+            self.reset_row(r, disc);
+        }
+        ui.set_cursor_screen_pos(back);
+    }
+
+    fn reset_row(&mut self, r: &Row, disc: bool) {
+        if r.read_only.is_none() {
+            match crate::app::tag_api::reset_to(self.doc, self.tag, &r.path, disc) {
+                Ok(Some(action)) => {
+                    self.actions.push(Action::Tag(action));
+                    self.actions.push(Action::Tag(TagAction::Seal));
+                }
+                Ok(None) => {}
+                Err(why) => self.st.problem = Some(why),
+            }
+        }
+    }
+
+    /// Comparison text takes only space left after the value and chip.
+    fn compared(&mut self, r: &Row, row: RowAt) {
+        let compare = self.st.settings.compare;
+        if compare == Compare::Off {
+            return;
+        }
+        let ui = self.ui;
+        let at = r.address - r.field.offset;
+        let other = row::baseline(self.doc, self.tag, at, r.field, compare == Compare::Disc).unwrap_or_else(|| "–".into());
         let h = theme::control_h();
-        // After the unit where the row has one, else right after the control.
-        let x = match row::suffix(f) {
-            Some(unit) => row.grid.unit_at(row.place) + ui.calc_text_size(unit)[0] + GAP,
-            None => row.place.x + row.place.w + GAP,
-        };
-        let text = format!("{word} {other}");
-        let room = row.grid.menu_x - GAP - h - x;
-        if room < 40.0 {
+        let x = (row.place.x + row.place.w).max(ui.item_rect_max()[0] - row.x) + GAP;
+        let text = format!("was {other}");
+        let room = row.grid.reset_x - GAP - x;
+        if room < 48.0 {
+            ui.set_cursor_pos_x(row.wx + row.place.x);
+            let _caption = theme::push_caption(ui);
+            let shown = controls::fit_text(ui, &text, (row.grid.reset_x - row.place.x).max(1.0));
+            ui.text_colored(theme::FAINT, &shown);
+            if shown != text {
+                ui.set_item_tooltip(&text);
+            }
             return;
         }
         let shown = controls::fit_text(ui, &text, room - GAP);
@@ -1695,43 +1900,15 @@ impl Cx<'_, '_> {
         if shown != text && ui.is_mouse_hovering_rect([row.x + x, row.control_y], [row.x + x + room, row.control_y + h]) {
             ui.tooltip_text(&text);
         }
-        let back = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([row.x + x + ui.calc_text_size(&shown)[0] + GAP, row.control_y]);
-        let tip = match compare {
-            Compare::Disc => "Revert to the disc's value",
-            _ => "Revert to the saved value",
-        };
-        if theme::icon_button(ui, theme::icon::UNDO, &format!("##compare-revert-{:x}", r.address), tip, false) {
-            match compare {
-                Compare::Disc => {
-                    if let Some(bytes) = row::disc_bytes(self.doc, self.tag, at, f) {
-                        self.write(r.address, bytes, &f.name);
-                        self.actions.push(Action::Tag(TagAction::Seal));
-                    }
-                }
-                _ => {
-                    if let Ok(Some(action)) = crate::app::tag_api::reset(self.doc, self.tag, &r.path) {
-                        self.actions.push(Action::Tag(action));
-                        self.actions.push(Action::Tag(TagAction::Seal));
-                    }
-                }
-            }
-        }
-        // Back to where the next row starts, through an item: a bare
-        // SetCursorPos at the form's end trips ImGui's boundary check. The
-        // empty item lands one item spacing up, so the rows keep their pitch.
-        let spacing = ui.clone_style().item_spacing()[1];
-        ui.set_cursor_screen_pos([back[0], back[1] - spacing]);
-        ui.dummy([0.0, 0.0]);
     }
 
     /// A row's details in words: its type and offset, unit, description,
     /// why it is read-only, when a change takes effect and the evidence.
-    /// A node row's tooltip; a Sheet row's `?` says more ([`Cx::help_body`]).
+    /// A node row's tooltip; the pinned line says more ([`Cx::help_body`]).
     fn details(&self, r: &Row) -> String {
         let f = r.field;
         // A named field says its type; its offset is the Bytes tab's and the
-        // `?` popover's. An unnamed one is known by its offset.
+        // status bar's. An unnamed one is known by its offset.
         let mut tip = if f.named { r.type_words.to_string() } else { format!("{} at +{:#x}", r.type_words, f.offset) };
         if let Some(unit) = r.unit {
             tip.push_str(&format!(", in {unit}"));
@@ -1758,13 +1935,13 @@ impl Cx<'_, '_> {
     }
 
     /// The last item's details when it is hovered (a node row's; a Sheet
-    /// row has its `?`); a click on it selects the row.
+    /// row has the help line); a click on it selects the row.
     fn hover(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
         let ui = self.ui;
         if !ui.is_item_hovered() {
             return;
         }
-        if self.row.is_none() {
+        if !self.form && self.row.is_none() {
             ui.set_item_tooltip(self.details(r));
         }
         if ui.is_item_clicked() {
@@ -1772,54 +1949,30 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// The `?` popover (hover; a click pins it): what the field does, its
-    /// type, storage and range, its unit, its `FieldAddr` path, offset and
-    /// length, its Disc and Saved values, whether the preview reads it,
-    /// why it is read-only, when a change takes effect and the evidence.
-    fn help_body(&self, at: u32, r: &Row) {
-        let ui = self.ui;
+    /// Keep help in one place even for rows taller than the viewport.
+    fn help_body(&self, at: u32, r: &Row) -> String {
         let f = r.field;
-        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + HELP_W);
-        ui.text(&r.label);
-        if let Some(doc) = f.doc.as_deref().filter(|s| !s.is_empty()) {
-            ui.text(doc);
-        }
-        let mut kind = format!("{} · {}", r.type_words, row::storage_words(&f.kind));
-        // The definition's range, in the shown unit, else the storage's.
-        if let Some(words) = crate::app::field_range::words(f) {
-            kind.push_str(&format!(" · {words}"));
-        } else if let Some((lo, hi)) = row::int_range(&f.kind) {
-            kind.push_str(&format!(" · {} to {}", sheet::grouped(lo), sheet::grouped(hi)));
-        }
-        if let Some(unit) = r.unit {
-            kind.push_str(&format!(" · in {unit}"));
-        }
-        ui.text_disabled(kind);
-        ui.text_disabled(format!("{}  ·  +{:#x}, {} bytes", r.path, f.offset, f.kind.width()));
-        if let Some(values) = row::values(self.doc, self.tag, at, f) {
-            let disc = values.disc.as_deref().unwrap_or("-");
-            let saved = values.saved.as_deref().unwrap_or(disc);
-            ui.text_disabled(format!("Disc {disc}"));
-            ui.same_line();
-            let tone = if saved != disc { theme::ACCENT } else { theme::DIM };
-            ui.text_colored(tone, format!("Saved {saved}"));
-        }
-        let group = self.doc.tag(self.tag).map(|t| t.group);
-        if row::fed_by(group, f) {
-            ui.text_colored(theme::ACCENT, format!("{}  The preview reads this field.", theme::icon::EYE));
-        }
-        if !f.named {
-            ui.text_disabled("No definition names this field yet.");
-        }
+        let mut parts = Vec::new();
         if let Some(why) = r.read_only {
-            ui.text_colored(theme::WARN, why);
+            parts.push(why.trim_end_matches('.').to_owned());
         }
-        if self.st.link.connected() {
-            ui.text_disabled(format!("{} {}", r.effect.sentence(), r.why));
+        if let Some(text) = f.doc.as_deref().filter(|s| !s.is_empty()) {
+            parts.push(text.replace(['\n', '\r'], " "));
         }
-        if !f.meaning.is_empty() {
-            ui.text_disabled(&f.meaning);
+        parts.push(row::storage_words(&f.kind));
+        if let Some(range) = crate::app::field_range::words(f) {
+            parts.push(range);
+        } else if let Some((lo, hi)) = row::int_range(&f.kind) {
+            parts.push(format!("{} to {}", sheet::grouped(lo), sheet::grouped(hi)));
         }
+        if let Some(default) = self.numeric_default(f) {
+            parts.push(format!("default {default}"));
+        }
+        for (label, disc) in [("Disc", true), ("Saved", false)] {
+            let value = row::baseline(self.doc, self.tag, at, f, disc).unwrap_or_else(|| "–".to_owned());
+            parts.push(format!("{label} {value}"));
+        }
+        parts.join(" · ")
     }
 
     /// A click on the row's label: Cmd/Ctrl adds or drops the row from
@@ -1870,19 +2023,35 @@ impl Cx<'_, '_> {
     fn row_menu(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
         use crate::app::interact::{ClipAction, Source};
         use crate::ui::interact as pick;
-        if matches!(r.field.kind, Kind::Block(_)) {
-            return;
-        }
         let ui = self.ui;
         let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "##row-menu") else {
             return;
         };
         let f = r.field;
-        if theme::MenuEntry::new("Copy value").icon(icon::COPY).show(ui) {
-            pick::set_system_text(ui, &row::value_text(self.doc, self.tag, at, f));
+        if matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. }) {
+            self.reference_menu(r);
+        }
+        if matches!(f.kind, Kind::Enum { .. })
+            && theme::MenuEntry::new("Enter a number...##pick-number").why(r.read_only).show(ui)
+        {
+            self.open_picker(r, picker::What::Number);
+        }
+        if let Kind::Block(child) = &f.kind {
+            // A list's row menu is the list's own: its commands and the
+            // clipboard ones, together and in reach on a short menu.
+            if let Some(list) = r.list {
+                let shown = self.st.settings.form.element(self.tag, &r.path).min(list.count.saturating_sub(1));
+                let b = form::buttons(self.doc, self.tag, r.address, child, shown, r.read_only);
+                self.list_menu(r, &list, child, shown, b);
+            }
+            return;
+        }
+        if theme::MenuEntry::new("Copy value").icon(icon::COPY).key(&keys::keys("copy")).show(ui) {
+            let value = row::value_text(self.doc, self.tag, at, f);
+            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Text(value))));
         }
         if theme::MenuEntry::new("Copy path").icon(icon::COPY).show(ui) {
-            pick::set_system_text(ui, &r.path);
+            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Text(r.path.clone()))));
         }
         let element = self.prefix.trim_end_matches('.').to_owned();
         let names = match pick::picked_rows() {
@@ -1890,49 +2059,42 @@ impl Cx<'_, '_> {
             _ => vec![f.name.clone()],
         };
         let n = names.len();
-        let copy_label = format!("Copy {n} field{}", if n == 1 { "" } else { "s" });
-        if theme::MenuEntry::new(&copy_label).icon(icon::COPY).key(&shortcuts::text(K::Copy)).show(ui) {
+        let copy_label = if n == 1 { "Copy field".to_owned() } else { format!("Copy {n} fields") };
+        if theme::MenuEntry::new(&copy_label).icon(icon::COPY).show(ui) {
             self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Fields {
                 tag: self.tag,
                 element: element.clone(),
                 names,
             })));
         }
-        if let Some(group) = pick::fields_clip() {
-            let k = group.fields.len();
-            let paste_label = format!("Paste {k} field{}", if k == 1 { "" } else { "s" });
-            let key = shortcuts::text(K::Paste);
-            let paste = theme::MenuEntry::new(&paste_label).icon(icon::PLUS).key(&key).why(r.read_only);
-            if paste.show(ui) {
+        let group = pick::fields_clip();
+        let system = pick::system_text(ui);
+        let empty = group.is_none() && !pick::value_clip() && system.as_deref().is_none_or(str::is_empty);
+        let why = r.read_only.or(empty.then_some("Copy a value, field or section first"));
+        if theme::MenuEntry::new("Paste").icon(icon::PLUS).key(&keys::keys("paste")).why(why).show(ui) {
+            if let Some(group) = group {
                 pick::ask_review(self.tag, element, group);
+            } else {
+                self.actions.push(Action::Clipboard(ClipAction::Paste {
+                    to: crate::app::interact::PasteTo::Field { tag: self.tag, path: r.path.clone() },
+                    system,
+                }));
             }
         }
         ui.separator();
-        // The field's Saved value (the loaded file's), as `tag.reset` puts
-        // it back.
-        let reset = crate::app::tag_api::reset(self.doc, self.tag, &r.path);
-        let why = match &reset {
-            Ok(Some(_)) => None,
-            Ok(None) => Some(UNCHANGED.to_owned()),
-            Err(why) => Some(why.clone()),
-        };
-        if menu_off(ui, "Reset to saved", why.as_deref()) && let Ok(Some(action)) = reset {
-            self.actions.push(Action::Tag(action));
-            self.actions.push(Action::Tag(TagAction::Seal));
+        for (label, key, disc) in [("Reset to saved", "revert", false), ("Reset to disc", "revert_disc", true)] {
+            let reset = crate::app::tag_api::reset_to(self.doc, self.tag, &r.path, disc);
+            let why = r.read_only.or(match &reset {
+                Ok(Some(_)) => None,
+                Ok(None) => Some("Already at this value"),
+                Err(why) => Some(why.as_str()),
+            });
+            if theme::MenuEntry::new(label).icon(icon::UNDO).key(&keys::keys(key)).why(why).show(ui) {
+                self.reset_row(r, disc);
+            }
         }
-        // The disc's value: apart from Saved only where a package changes
-        // the field (`row::values`).
-        let values = row::values(self.doc, self.tag, at, f);
-        let disc = row::disc_bytes(self.doc, self.tag, at, f);
-        let why = match (&values, &disc) {
-            _ if r.read_only.is_some() => r.read_only.map(str::to_owned),
-            (Some(v), Some(_)) if v.saved.is_some() && v.saved != v.disc => None,
-            (_, Some(_)) => Some(SAVED_IS_DISC.to_owned()),
-            (_, None) => Some("The disc has no value for this field.".to_owned()),
-        };
-        if menu_off(ui, "Reset to disc", why.as_deref()) && let Some(bytes) = disc {
-            self.write(r.address, bytes, &f.name);
-            self.actions.push(Action::Tag(TagAction::Seal));
+        if matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. }) {
+            self.reference_menu(r);
         }
         // A float run's other views, and its math popover.
         if let Kind::Float { count, .. } = f.kind
@@ -1956,6 +2118,9 @@ impl Cx<'_, '_> {
     /// Select the row: the Bytes lens details it and shows its
     /// element's bytes.
     fn select(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
+        if self.form {
+            self.st.cursor.choose(Place::Field(r.address));
+        }
         // What Cmd+C, Cmd+X, Cmd+V and Cmd+D act on in a field panel.
         crate::ui::interact::pick_field(self.tag, &r.path, matches!(r.field.kind, Kind::Block(_)));
         self.st.selected = Some(Selected {
@@ -1983,6 +2148,27 @@ impl Cx<'_, '_> {
             || crate::ui::interact::row_picked(self.tag, &self.prefix, &r.field.name)
     }
 
+    /// Resolve the definition of the current list element, then the
+    /// embedded struct. The registry records a range but not default=.
+    fn numeric_default(&self, f: &Field) -> Option<f64> {
+        let group = self.doc.tag(self.tag)?.group;
+        let mut def = tags::defs::Defs::builtin().group(group)?;
+        for part in self.prefix.trim_end_matches('.').split('.').filter(|p| !p.is_empty()) {
+            def = def.child(part.split('[').next()?)?;
+        }
+        if !f.section.is_empty() {
+            def = def.child(&f.section)?;
+        }
+        let text = def.field(&f.name)?.default.as_deref()?;
+        match f.kind {
+            Kind::Float { hint, .. } => {
+                let v = text.parse::<f32>().ok()?;
+                Some(f64::from(if hint == Hint::Angle { v.to_degrees() } else { v }))
+            }
+            _ => text.parse().ok(),
+        }
+    }
+
     fn field(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
         let ui = self.ui;
         let f = r.field;
@@ -2001,54 +2187,51 @@ impl Cx<'_, '_> {
         // parts (a wrapped label, a control under it, a note), so no row
         // overlaps its neighbour (finding 17).
         let _row = ui.begin_group();
-        self.label(at, layout, r);
+        self.label(at, layout, r, self.minimum(f, &b));
         if let Some(why) = f.storage_refusal() {
             let hex = b.iter().take(8).map(|v| format!("{v:02X}")).collect::<Vec<_>>().join(" ");
             let more = if b.len() > 8 { " …" } else { "" };
-            ui.text_disabled(format!("{hex}{more}"));
+            let _mono = theme::push_code(ui);
+            let text = controls::fit_text(ui, &format!("{hex}{more}"), self.value_width(r));
+            ui.text_colored(theme::unset_ink(), text);
             ui.set_item_tooltip(format!("{why}  {} bytes", b.len()));
             self.tail(r);
             return;
         }
+        self.field_key(r);
         let value_width = self.value_width(r);
+        let default = self.numeric_default(f);
+        let _numbers = theme::sheet_numbers(row::suffix(f), default);
         // A reference's Open works on a read-only tag, its Change says why
-        // it does not; a switches well opens to its list, whose boxes are off.
+        // it does not. A read-only grid can still expand and filter.
         let is_ref = matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. });
-        let well = matches!(f.kind, Kind::Flags { .. });
-        let off = crate::theme::read_only(ui, r.read_only.is_some() && !is_ref && !well);
+        let switches = matches!(f.kind, Kind::Flags { .. });
+        let off = crate::theme::read_only(ui, r.read_only.is_some() && !is_ref && !switches);
         // A line under the control: an integer's refused input, a range
         // whose min is above its max.
         let mut note: Option<(String, [f32; 4])> = None;
         match &f.kind {
             // A colour field: its swatch, numbers and picker.
             _ if colour::form(f).is_some() => colour::row(self, r, &b),
-            // A fixed text field (`u8[32]`, `u8[256]`) is one text box.
-            Kind::Int { count, .. } if row::fixed_text(&f.kind, &b).is_some() => {
-                note = self.fixed_text(a, f, &b, *count, value_width);
-            }
+            Kind::Text { len } => note = self.fixed_text(a, f, &b, *len, value_width),
             Kind::Int { bytes, signed, count } => {
                 note = self.integers(a, f, &b, *bytes, *signed, *count, value_width);
             }
             Kind::Float { count, hint } => {
                 note = self.float(a, f, &b, *count, *hint, value_width);
             }
-            Kind::Enum { .. } => {
-                // A value the definition does not name reads `Unknown (7)`,
-                // its bar amber (`row::mark`), kept until it is changed.
-                let summary = r.summary.as_deref().unwrap_or_default();
-                let shown = row::unnamed_choice(summary).map_or_else(|| summary.to_owned(), |n| format!("Unknown ({n})"));
-                if crate::theme::field_button(ui, "choose", &shown, crate::theme::Trail::Chevron, value_width.max(1.0)) {
-                    self.open_picker(r, picker::What::Choice);
-                }
+            Kind::Enum { bytes, values } => {
+                let current = le(&b, 0, *bytes as usize) as u32;
+                note = self.choice(r, current, values, value_width, default);
             }
-            Kind::Flags { bytes, bits } => self.flags_well(r, &b, *bytes, bits, value_width),
+            Kind::Flags { bytes, bits } => self.flags(at, layout, r, &b, *bytes, bits, value_width),
             Kind::StringId => self.string_id(a, f, &b),
             // The id the row draws is the one `tag.reference` answers with.
             Kind::TagRef { groups } | Kind::Datum { groups } => {
                 let id = reference::datum(&f.kind, &b).unwrap_or(u32::MAX);
                 // A tag reference's kind word, which a missing tag's well names.
                 let word = matches!(f.kind, Kind::TagRef { .. }).then(|| FourCC::from_u32(le(&b, 0, 4) as u32));
-                self.reference(r, groups, id, word);
+                note = self.reference(r, groups, id, word);
             }
             Kind::Word => {
                 let mut v = le(&b, 0, 4);
@@ -2061,27 +2244,31 @@ impl Cx<'_, '_> {
                 let words: Vec<String> = (0..w as usize / 4)
                     .map(|i| format!("{:#010x}", le(&b, 4 * i, 4)))
                     .collect();
-                ui.text(words.join(" "));
+                let _mono = theme::push_code(ui);
+                let ink = if b.iter().all(|v| *v == 0) { theme::unset_ink() } else { theme::TEXT };
+                ui.text_colored(ink, controls::fit_text(ui, &words.join(" "), value_width));
             }
             Kind::Pad { .. } => {
-                ui.text_disabled(hex(&b));
+                let _mono = theme::push_code(ui);
+                ui.text_colored(theme::unset_ink(), controls::fit_text(ui, &hex(&b), value_width));
             }
             Kind::Unknown { len } => self.unknown(r, &b, *len),
             Kind::Block(_) | Kind::Data => unreachable!(),
         }
-        if !is_ref {
+        drop(_numbers);
+        if !is_ref && !switches {
             self.hover(at, layout, r);
         }
         off.end();
         // A value that cannot change here: a faint eye in the label column's
-        // `?` slot (the `?` there while the row is hot), why on hover.
+        // spare slot, with the reason on hover.
         if let (Some(why), Some(row)) = (r.read_only, self.row)
             && !is_ref
-            && !well
+            && !switches
         {
             let h = theme::control_h();
             if !row.hot {
-                let y = (row.control_y + (h - ui.text_line_height()) * 0.5).round();
+                let y = (row.top + (h - ui.text_line_height()) * 0.5).round();
                 ui.get_window_draw_list().add_text([row.x + row.grid.help_x(), y], theme::FAINT, theme::icon::EYE);
             }
             let lo = [row.x + row.place.x, row.control_y];
@@ -2099,17 +2286,34 @@ impl Cx<'_, '_> {
             note = Some((format!("Outside its range ({words}): kept as it is."), theme::WARN));
         }
         let place = self.row;
+        if self.form && place.is_some() {
+            // A control the pointer edits (a number box enters typing on its
+            // release, a frame after the click) keeps the row in edit while
+            // it is active, so Tab and Escape are the row's.
+            if self.st.cursor.field(a) {
+                let typed = r.read_only.is_none()
+                    && matches!(f.kind, Kind::Int { .. } | Kind::Float { .. } | Kind::Word | Kind::Unknown { .. }
+                        | Kind::Text { .. } | Kind::StringId | Kind::Flags { .. })
+                    && ui.is_item_active();
+                let cursor = &mut self.st.cursor;
+                if typed && !cursor.by_keys {
+                    cursor.editing = true;
+                    cursor.by_pointer = true;
+                } else if cursor.by_pointer || (!cursor.by_keys && cursor.key.is_none()) {
+                    // The pointer's edit ended with its control, and a key's
+                    // edit ended with a click elsewhere.
+                    cursor.editing = typed;
+                    cursor.by_pointer = typed;
+                }
+            }
+        }
         self.tail(r);
         if let (Some(row), Some((text, tone))) = (place, note) {
             let y = ui.cursor_screen_pos()[1];
             ui.set_cursor_screen_pos([row.x + row.place.x, y]);
-            let _wrap = ui.push_text_wrap_pos(row.wx + row.place.x + row.place.w.max(sheet::M));
+            let _caption = theme::push_caption(ui);
+            let _wrap = ui.push_text_wrap_pos(row.wx + row.grid.reset_x - GAP);
             ui.text_colored(tone, text);
-        }
-        if let Kind::Flags { bytes, bits } = &f.kind
-            && self.st.open_wells.contains(&(self.tag, a))
-        {
-            self.flag_list(at, layout, r, &b, *bytes, bits, place);
         }
     }
 
@@ -2118,128 +2322,6 @@ impl Cx<'_, '_> {
         let group = self.doc.tag(self.tag).map_or(FourCC(*b"????"), |t| t.group);
         let kept = show_as_key(group, &self.prefix, r.field.offset);
         self.st.pick = Some(picker::Open::new(self.tag, r.address, r.field, &r.label, kept, what));
-    }
-
-    /// A switches row's well (an M control): `2 of 13 on: Does not cast
-    /// shadow +1 unnamed` ([`row::flags_well_text`]). A click opens the
-    /// check list under the row ([`Cx::flag_list`]); again closes it.
-    fn flags_well(&mut self, r: &Row, b: &[u8], bytes: u8, names: &[String], width: f32) {
-        let ui = self.ui;
-        let n = usize::from(bytes);
-        let text = row::flags_well_text(names, le(b, 0, n), 8 * n as u32);
-        let key = (self.tag, r.address);
-        let open = self.st.open_wells.contains(&key);
-        let trail = if open { crate::theme::Trail::None } else { crate::theme::Trail::Chevron };
-        if crate::theme::field_button(ui, "flags-well", &text, trail, width.max(1.0)) {
-            if open {
-                self.st.open_wells.remove(&key);
-            } else {
-                self.st.open_wells.insert(key);
-            }
-        }
-    }
-
-    /// A switches row's check list, under the row from its control's x:
-    /// the named bits in two columns, then the rest folded as **Unnamed
-    /// bits** with how many are on (shown directly when none is named),
-    /// each `Bit 2`; over [`FLAG_FILTER_AFTER`] switches a filter box
-    /// leads it.
-    #[allow(clippy::too_many_arguments)]
-    fn flag_list(
-        &mut self,
-        at: u32,
-        layout: &Arc<Layout>,
-        r: &Row,
-        b: &[u8],
-        bytes: u8,
-        names: &[String],
-        place: Option<RowAt>,
-    ) {
-        let ui = self.ui;
-        let value_x = place.map_or(ui.cursor_pos()[0], |row| row.wx + row.place.x);
-        let width = place.map_or(ui.content_region_avail()[0], |row| row.grid.room_under());
-        let n = usize::from(bytes);
-        let v = le(b, 0, n);
-        let all = picker::bits(names, 8 * n as u32);
-        let mut list: Vec<&picker::Bit> = all.iter().collect();
-        if all.len() > FLAG_FILTER_AFTER {
-            ui.set_cursor_pos_x(value_x);
-            let query = {
-                let text = self.st.text.entry((self.tag, r.address)).or_default();
-                crate::theme::search(ui, &format!("flag-filter{:x}", r.address), "Filter switches", text, width.min(sheet::M));
-                text.to_lowercase()
-            };
-            if !query.is_empty() {
-                list.retain(|bit| bit.label.to_lowercase().contains(&query));
-            }
-        }
-        let (named, rest): (Vec<&picker::Bit>, Vec<&picker::Bit>) =
-            list.into_iter().partition(|bit| bit.name.is_some());
-        let _off = theme::off(ui, r.read_only);
-        if named.is_empty() {
-            return self.bit_columns(at, layout, r, n, v, &rest, value_x);
-        }
-        self.bit_columns(at, layout, r, n, v, &named, value_x);
-        if rest.is_empty() {
-            return;
-        }
-        // Their count at the bits' column.
-        let label = format!("Unnamed bits ({})", rest.len());
-        ui.set_cursor_pos_x(value_x);
-        let start = ui.cursor_pos()[0];
-        let lead = NodeLead::measured(
-            start,
-            ui.cursor_screen_pos()[0],
-            ui.content_region_avail()[0],
-            ui.frame_height(),
-            ui.calc_text_size(&label)[0],
-            ui.calc_text_size(&label)[0] + ui.frame_height() + GAP,
-        );
-        let open = tree_row(ui, &lead, &format!("ubits{:x}", r.address), &label, None);
-        let set = rest.iter().filter(|bit| v >> bit.bit & 1 == 1).count();
-        lead.to_summary(ui);
-        ui.text_disabled(if set == 0 { "none on".to_owned() } else { format!("{set} on") });
-        if open.is_some() {
-            self.bit_columns(at, layout, r, n, v, &rest, value_x);
-        }
-    }
-
-    /// Bits as checkboxes from the switches' value column (window x
-    /// `value_x`), two to a line where each keeps [`VALUE_MIN`], else one;
-    /// from the indent where the value column has no room. A click flips
-    /// one, one undo step.
-    #[allow(clippy::too_many_arguments)]
-    fn bit_columns(
-        &mut self,
-        at: u32,
-        layout: &Arc<Layout>,
-        r: &Row,
-        n: usize,
-        v: u64,
-        list: &[&picker::Bit],
-        value_x: f32,
-    ) {
-        let ui = self.ui;
-        let start = ui.cursor_pos()[0];
-        let avail = ui.content_region_avail()[0];
-        let x = if value_x > start && avail - (value_x - start) >= VALUE_MIN { value_x } else { start };
-        let width = avail - (x - start);
-        let two = width >= 2.0 * VALUE_MIN;
-        let half = (width * 0.5).floor();
-        for (i, bit) in list.iter().enumerate() {
-            if two && i % 2 == 1 {
-                ui.same_line_with_pos(x + half);
-            } else {
-                ui.set_cursor_pos_x(x);
-            }
-            let mut on = v >> bit.bit & 1 == 1;
-            if crate::theme::checkbox(ui, &format!("{}##b{}", bit.label, bit.bit), &mut on) {
-                let flipped = v ^ (1 << bit.bit);
-                self.write(r.address, flipped.to_le_bytes()[..n].to_vec(), &r.field.name);
-                self.actions.push(Action::Tag(TagAction::Seal));
-            }
-            self.hover(at, layout, r);
-        }
     }
 
     /// An integer run: a box each ([`sheet::integer`]) with its component
@@ -2266,13 +2348,15 @@ impl Cx<'_, '_> {
                 if signed { sign(u, n) } else { u as i64 }
             })
             .collect();
-        let k = v.len().max(1);
-        let each = ((width - RUN_GAP * (k - 1) as f32) / k as f32).max(1.0);
+        let start = ui.cursor_pos()[0];
+        let (columns, each) = run_layout(v.len(), width);
         let mut out = v.clone();
         let (mut changed, mut seal, mut refused) = (false, false, None);
         for (i, x) in v.iter().enumerate() {
-            if i > 0 {
+            if i % columns != 0 {
                 ui.same_line_with_spacing(0.0, RUN_GAP);
+            } else if i > 0 {
+                ui.set_cursor_pos_x(start);
             }
             let axis = row::axis(f, i);
             let got = sheet::integer(ui, &format!("##v{i}"), *x, each, 0.2, lo, hi, axis);
@@ -2299,37 +2383,55 @@ impl Cx<'_, '_> {
         refused.map(|why| (why, theme::ERROR))
     }
 
-    /// A fixed text field (`row::fixed_text`): one box of its characters,
+    /// A fixed text field (`char[n]`): one box of its characters,
     /// written NUL padded when the typing ends. Text it cannot hold is
     /// refused under the box (the note returned) and nothing is written.
     fn fixed_text(&mut self, a: u32, f: &Field, b: &[u8], count: u32, width: f32) -> Option<(String, [f32; 4])> {
         let ui = self.ui;
         let key = (self.tag, a);
-        let current = row::fixed_text(&f.kind, b).unwrap_or_default();
+        let current = tags::registry::text(b);
         let text = self.st.text.entry(key).or_insert_with(|| current.clone());
-        ui.set_next_item_width(width.max(1.0));
-        let entered = ui.input_text("##v", text).hint("no text").enter_returns_true(true).build();
+        // Keep the counter on this line. Reserve its space only while
+        // editing, leaving the full column for the value at rest.
+        let editing = theme::editing_input(ui, "##v");
+        let reserve = if editing {
+            (ui.calc_text_size(format!("{count} / {count}"))[0] + GAP).min(width * 0.5)
+        } else {
+            0.0
+        };
+        ui.set_next_item_width((width - reserve).max(1.0));
+        let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::unset_ink());
+        let entered = theme::field_input(ui, "##v", || ui.input_text("##v", text).auto_select_all(true).hint("None").enter_returns_true(true).build());
         let active = ui.is_item_active();
-        let typed = text.clone();
-        let refused = row::fixed_text_bytes(&typed, count).err();
-        if (entered || ui.is_item_deactivated_after_edit()) && typed != current {
-            match row::fixed_text_bytes(&typed, count) {
+        let edited = !ui.is_key_pressed(dear_imgui_rs::Key::Escape)
+            && (entered || ui.is_item_deactivated_after_edit() || (active && ui.is_key_pressed(dear_imgui_rs::Key::Tab)));
+        if edited && *text != current {
+            match tags::registry::text_bytes(text, count) {
                 Ok(bytes) => {
                     self.write(a, bytes, &f.name);
                     self.actions.push(Action::Tag(TagAction::Seal));
                 }
-                Err(_) => {
-                    self.st.text.insert(key, current);
+                Err(why) => {
+                    *text = current;
+                    return Some((why, theme::ERROR));
                 }
             }
-        } else if !active {
-            // Follow the field (undo, another element) while not typing.
-            self.st.text.insert(key, current);
+        } else if active {
+            if editing {
+                let _caption = theme::push_caption(ui);
+                let counter = format!("{} / {count}", text.len());
+                ui.same_line_with_spacing(0.0, GAP);
+                ui.text_colored(theme::DIM, controls::fit_text(ui, &counter, (reserve - GAP).max(1.0)));
+            }
+            return tags::registry::text_bytes(text, count).err().map(|why| (why, theme::ERROR));
+        } else {
+            // Follow undo and edits made elsewhere.
+            *text = current;
         }
-        refused.filter(|_| active).map(|why| (why, theme::ERROR))
+        None
     }
 
-    /// A float run: a box each, four decimals (an angle two, in degrees;
+    /// A float run: a box each, trimmed at rest (an angle in degrees;
     /// stored in radians), its component letter inside (`X Y Z`, `min
     /// max`) and no colour bars. A run of 2 to 6 viewed another way
     /// (**View as** in the row menu) is its summary, which opens the math
@@ -2353,11 +2455,13 @@ impl Cx<'_, '_> {
         } else {
             let degrees = hint == Hint::Angle;
             let (speed, precision) = if degrees { (0.5, 2) } else { (0.01, 4) };
-            let k = v.len().max(1);
-            let each = ((width - RUN_GAP * (k - 1) as f32) / k as f32).max(1.0);
+            let start = ui.cursor_pos()[0];
+            let (columns, each) = run_layout(v.len(), width);
             for (i, value) in v.iter_mut().enumerate() {
-                if i > 0 {
+                if i % columns != 0 {
                     ui.same_line_with_spacing(0.0, RUN_GAP);
+                } else if i > 0 {
+                    ui.set_cursor_pos_x(start);
                 }
                 let axis = row::axis(f, i);
                 let mut shown = if degrees { value.to_degrees() } else { *value };
@@ -2433,7 +2537,12 @@ impl Cx<'_, '_> {
             }
         }
         self.after();
-        ui.same_line();
+        let show = ui.calc_text_size(SHOW_AS)[0] + 2.0 * ui.clone_style().frame_padding()[0] + GAP;
+        if let Some(row) = self.row && ui.item_rect_max()[0] + show > row.x + row.grid.reset_x {
+            ui.set_cursor_pos_x(row.wx + row.place.x);
+        } else {
+            ui.same_line();
+        }
         if crate::ui::controls::ghost(ui, SHOW_AS, "show-as") {
             self.open_picker(r, picker::What::ShowAs);
         }
@@ -2467,17 +2576,17 @@ impl Cx<'_, '_> {
         // The header's commands wrap at the row's right edge.
         self.ops_right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
         if n == 0 {
-            self.label(at, layout, r);
+            self.label(at, layout, r, VALUE_MIN);
             ui.text_disabled(r.summary.as_deref().unwrap_or_default());
             self.hover(at, layout, r);
-            self.list_op(pair, child, n, &format!("{} Add##add", icon::PLUS), BlockOp::Add);
+            self.list_op(pair, child, n, "+ Add##add", BlockOp::Add);
             self.scene_button(at, r, open.unwrap_or(0));
             self.tail(r);
             return;
         }
         let focused = self.st.has_field_focus(tag) && self.st.focus_blocks.contains(&pair);
         let opened = self.node(at, layout, r, format!("blk{pair:x}"), focused);
-        self.list_op(pair, child, n, &format!("{} Add##add", icon::PLUS), BlockOp::Add);
+        self.list_op(pair, child, n, "+ Add##add", BlockOp::Add);
         self.scene_button(at, r, open.unwrap_or(0));
         let Some(_node) = opened else {
             return;
@@ -2547,10 +2656,7 @@ impl Cx<'_, '_> {
             ui.set_cursor_screen_pos([slot[0], view_min[1] + inset]);
         }
         let text = self.st.filters.entry(key).or_default();
-        ui.set_next_item_width(width);
-        ui.input_text(format!("##filter{:x}", key.1), text)
-            .hint(format!("{} Filter {} by title", icon::SEARCH, r.label))
-            .build();
+        sheet::search(ui, &format!("##filter{:x}", key.1), &format!("Filter {} by title", r.label), text, width);
         if !pinned {
             return None;
         }
@@ -2597,17 +2703,13 @@ impl Cx<'_, '_> {
                 self.st.index.remove(&(self.tag, pair));
             }
         }
+        let context = ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right);
         if inline {
-            // At the row's end, after a cut title as after a whole one: the
-            // node's item is as wide as its whole label.
             ui.same_line();
-            let [_, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([self.ops_right - ops, y]);
-            ui.dummy([0.0, 0.0]);
+            ui.set_cursor_screen_pos([self.ops_right - ops, ui.cursor_screen_pos()[1]]);
             self.element_ops(r, list, child, i, true);
-        } else {
-            self.element_more(r, list, child, i);
         }
+        self.element_more(r, list, child, i, inline, context);
         if expanded.is_some() {
             self.open_element(r, list, child, i);
         }
@@ -2619,82 +2721,79 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let gap = ui.clone_style().item_spacing()[0];
         let ghost = |text: &str| theme::action_width(ui, text, theme::ButtonKind::Ghost);
-        let mut texts = vec![
-            format!("{} Duplicate", icon::COPY),
-            format!("{} Remove", icon::TRASH),
-            "Show bytes".to_owned(),
-        ];
-        if self.st.open_alone && self.trail.is_none() {
-            texts.insert(0, "Open alone".to_owned());
-        }
-        texts.iter().map(|t| ghost(t.as_str()) + gap).sum()
+        let extra = if self.st.open_alone { theme::control_h() } else { ghost("Show bytes") };
+        ghost("Duplicate") + gap + ghost("Delete") + gap + extra
     }
 
-    /// An element's commands: **Open alone** (in the Tags tool), Duplicate,
-    /// Remove and **Show bytes**; from the row's line when `same_line`,
-    /// each wrapping to a line of its own where it would cross the row's
-    /// right edge ([`Cx::op_line`]).
-    fn element_ops(
-        &mut self,
-        r: &Row,
-        list: &row::List,
-        child: &Arc<Layout>,
-        i: u32,
-        same_line: bool,
-    ) {
+    /// Keep the destructive command in words when there is room.
+    fn element_ops(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32, inline: bool) {
         let ui = self.ui;
         let pair = r.address;
-        let path = format!("{}{}[{i}]", self.prefix, r.field.name);
-        if self.st.open_alone && self.trail.is_none() {
-            if same_line {
-                self.op_line("Open alone");
-            }
-            if crate::ui::controls::ghost(ui, "Open alone", &format!("alone{i}")) {
-                self.open_alone(path);
-            }
-            if ui.is_item_hovered() {
-                ui.set_item_tooltip("Show this element as the whole panel");
-            }
-        } else if !same_line {
+        if !inline {
             ui.dummy([0.0, 0.0]);
         }
-        let n = list.count;
-        let duplicate = format!("{} Duplicate##dup{i}", icon::COPY);
-        self.list_op(pair, child, n, &duplicate, BlockOp::Duplicate(i));
-        let remove = format!("{} Remove##rm{i}", icon::TRASH);
-        self.list_op(pair, child, n, &remove, BlockOp::Remove(i));
-        self.op_line("Show bytes");
-        if crate::ui::controls::ghost(ui, "Show bytes", &format!("show-bytes{i}")) {
-            self.show_bytes(list, child, i);
+        for (label, op) in [
+            (format!("Duplicate##dup{i}"), BlockOp::Duplicate(i)),
+            (format!("Delete##rm{i}"), BlockOp::Remove(i)),
+        ] {
+            let why = r.read_only.or_else(|| self.doc.block_refusal(self.tag, pair, child, &op));
+            if !inline {
+                self.op_line(label.split_once("##").unwrap().0);
+            } else if matches!(op, BlockOp::Remove(_)) {
+                ui.same_line();
+            }
+            if command(ui, &label, why, "Edit this element") {
+                self.run_list_op(pair, child, list.count, op);
+            }
         }
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip("Show this element's bytes in the Bytes lens");
+        if !inline {
+            self.op_line("Show bytes");
+            if controls::ghost(ui, "Show bytes", &format!("show-bytes{i}")) {
+                self.show_bytes(list, child, i);
+            }
+            if self.st.open_alone {
+                self.op_line("Open alone");
+                if controls::ghost(ui, "Open alone", &format!("alone{i}")) {
+                    self.open_alone(format!("{}[{i}]", r.path));
+                }
+            }
         }
     }
 
-    /// **More** at the end of element `i`'s line, for a row too narrow for
-    /// its commands: a menu of the same commands, each off with its reason
-    /// as [`Cx::element_ops`] has them.
-    fn element_more(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32) {
+    /// A single remaining command gets its own button. A right-click
+    /// opens the same menu as More, whether the edit verbs fit or not.
+    fn element_more(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32, inline: bool, context: bool) {
         let ui = self.ui;
         let pair = r.address;
-        let dots = theme::control_h();
         ui.same_line();
+        if inline && !self.st.open_alone {
+            if controls::ghost(ui, "Show bytes", &format!("show-bytes{i}")) {
+                self.show_bytes(list, child, i);
+            }
+            return;
+        }
+        let dots = theme::control_h();
         let [_, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([self.ops_right - dots, y]);
         let id = format!("el-more-{pair:x}-{i}");
-        if theme::inset_dots(ui, &id, "Open alone, Duplicate, Remove, Show bytes", dots) {
-            crate::ui::controls::open_popup_below(ui, &id);
+        if theme::row_dots(ui, &id, "Element actions", dots, ui.is_popup_open(&id)) || context {
+            controls::open_popup_below(ui, &id);
         }
-        let Some(_menu) = crate::ui::controls::begin_popup_below(ui, &id) else {
+        let Some(_menu) = controls::begin_popup_below(ui, &id) else {
             return;
         };
-        if self.st.open_alone && self.trail.is_none() && theme::MenuEntry::new("Open alone").icon(icon::MAXIMIZE).show(ui) {
-            self.open_alone(format!("{}{}[{i}]", self.prefix, r.field.name));
+        if self.st.open_alone && theme::MenuEntry::new("Open alone").icon(icon::MAXIMIZE).show(ui) {
+            self.open_alone(format!("{}[{i}]", r.path));
+        }
+        if theme::MenuEntry::new("Show bytes").icon(icon::BINARY).show(ui) {
+            self.show_bytes(list, child, i);
+        }
+        if inline {
+            return;
         }
         let n = list.count;
-        for (text, op) in [("Duplicate", BlockOp::Duplicate(i)), ("Remove", BlockOp::Remove(i))] {
-            let why = self.doc.block_refusal(self.tag, pair, child, &op);
+        for (text, op) in [("Duplicate", BlockOp::Duplicate(i)), ("Delete", BlockOp::Remove(i))] {
+            let why = r.read_only.or_else(|| self.doc.block_refusal(self.tag, pair, child, &op));
             let entry = theme::MenuEntry::new(text).why(why);
             let (entry, key) = if text == "Duplicate" {
                 (entry.icon(icon::COPY), shortcuts::text(K::Duplicate))
@@ -2705,9 +2804,6 @@ impl Cx<'_, '_> {
             if clicked {
                 self.run_list_op(pair, child, n, op);
             }
-        }
-        if theme::MenuEntry::new("Show bytes").icon(icon::BINARY).show(ui) {
-            self.show_bytes(list, child, i);
         }
     }
 
@@ -2855,13 +2951,11 @@ impl Cx<'_, '_> {
             .entry((self.tag, a))
             .or_insert_with(|| current.clone());
         let lines = (shown as f32 / 16.0).ceil().clamp(2.0, 16.0);
-        ui.input_text_multiline(
-            "##hex",
-            text,
-            [-1.0, lines * ui.text_line_height_with_spacing()],
-        )
-        .read_only(!editable)
-        .build();
+        theme::field_input(ui, "##hex", || {
+            ui.input_text_multiline("##hex", text, [-1.0, lines * ui.text_line_height_with_spacing()])
+                .read_only(!editable)
+                .build()
+        });
         let done = ui.is_item_deactivated_after_edit();
         let active = ui.is_item_active();
         if n > DATA_SHOWN {
@@ -3029,24 +3123,6 @@ mod tests {
         );
     }
 
-    /// Choices, references and Show as open the pick dialog: the panel
-    /// draws no combo.
-    #[test]
-    fn the_panel_has_no_combos() {
-        let combo = concat!("begin", "_combo");
-        for (file, text) in [
-            ("fields.rs", include_str!("fields.rs")),
-            ("fields/picker.rs", include_str!("fields/picker.rs")),
-            ("fields/row.rs", include_str!("fields/row.rs")),
-            ("fields/form.rs", include_str!("fields/form.rs")),
-            ("fields/block_bar.rs", include_str!("fields/block_bar.rs")),
-            ("fields/hierarchy.rs", include_str!("fields/hierarchy.rs")),
-            ("fields/reference.rs", include_str!("fields/reference.rs")),
-        ] {
-            assert!(!text.contains(combo), "{file} draws a combo");
-        }
-    }
-
     #[test]
     fn hex_round_trips() {
         let b: Vec<u8> = (0..40).collect();
@@ -3069,21 +3145,29 @@ mod tests {
         assert_eq!(shifted_index(0, &BlockOp::Clear), None);
     }
 
-    /// A tree-node row keeps its summary beside the label at the section's
-    /// column while label and arrow fit it and the summary keeps 120 pt;
-    /// else the summary goes under the label from the row's start.
+    /// An array of numbers wraps before reaching the action slots.
+    #[test]
+    fn tag_data_number_runs_fit_the_control() {
+        assert_eq!(run_layout(3, 280.0), (3, 88.0));
+        assert_eq!(run_layout(2, 184.0), (2, 88.0));
+        for width in [62.0, 96.0, 164.0, 280.0, 560.0] {
+            let (columns, each) = run_layout(32, width);
+            assert!(columns < 32 && each >= 62.0);
+            assert!(each * columns as f32 + RUN_GAP * (columns - 1) as f32 <= width + 0.01);
+        }
+    }
+
+    /// A long label clips before the summary. Only a stacked row or
+    /// lack of room moves the summary to a second line.
     #[test]
     fn a_node_rows_summary_sits_at_the_column_or_under_its_label() {
-        let beside = NodeLead::measured(30.0, 130.0, 500.0, 20.0, 50.0, 100.0);
+        let beside = NodeLead::measured(30.0, 130.0, 500.0, 24.0, false, 232.0);
         assert!(beside.beside);
-        assert_eq!((beside.value_x, beside.stop, beside.room), (130.0, 230.0 - GAP, 80.0 - GAP));
-        // A label wider than the column: under it, the label the row's.
-        let long = NodeLead::measured(30.0, 130.0, 500.0, 20.0, 90.0, 100.0);
-        assert!(!long.beside);
-        assert_eq!((long.value_x, long.stop, long.room), (30.0, 630.0, 480.0));
-        // Narrow: the summary would have less than VALUE_MIN.
-        let narrow = NodeLead::measured(30.0, 130.0, 100.0 + VALUE_MIN - 1.0, 20.0, 50.0, 100.0);
-        assert!(!narrow.beside);
+        assert_eq!((beside.value_x, beside.stop, beside.room), (262.0, 362.0 - GAP, 208.0 - GAP));
+        let panel = NodeLead::measured(30.0, 130.0, 380.0, 24.0, true, 192.0);
+        assert!(!panel.beside);
+        assert_eq!(panel.value_x, 30.0);
+        assert!(!NodeLead::measured(30.0, 130.0, 240.0, 24.0, false, 192.0).beside);
     }
 
     #[test]
@@ -3093,6 +3177,9 @@ mod tests {
         assert_eq!(element_title_room(310.0, 60.0, 250.0, 30.0), Ok(60.0));
         assert_eq!(element_title_room(309.0, 60.0, 250.0, 30.0), Err(279.0));
         assert_eq!(element_title_room(250.0 + ELEMENT_TITLE_MIN, 900.0, 250.0, 30.0), Ok(ELEMENT_TITLE_MIN));
+        // "Show bytes" alone replaces the menu when both edit verbs fit.
+        assert_eq!(element_title_room(370.0, 120.0, 250.0, 30.0), Ok(120.0));
+        assert_eq!(element_title_room(369.0, 120.0, 250.0, 30.0), Err(339.0));
         assert_eq!(element_title_room(20.0, 900.0, 250.0, 30.0), Err(1.0));
     }
 
@@ -3183,6 +3270,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn choice_fits_the_longest_name_or_unknown_value_up_to_the_column_width() {
+        let names = ["off".into(), "_".into(), "automatic".into()];
+        let width = |shown, room| choice_width(&names, shown, room, |s| s.len() as f32 * 8.0);
+        assert_eq!(width("Off", 280.0), 104.0);
+        assert_eq!(width("Automatic", 280.0), 104.0);
+        assert_eq!(width("Unknown (23)", 280.0), 128.0);
+        assert_eq!(width("Off", 90.0), 90.0);
+    }
+
     mod drawn {
         //! The panel drawn in a real frame (skipped without a wgpu adapter).
         use dear_imgui_rs::{Condition, WindowFlags};
@@ -3221,8 +3318,9 @@ mod tests {
             actions
         }
 
+        #[track_caller]
         fn rect(h: &Headless, label: &str) -> [f32; 4] {
-            h.scene.find(label).unwrap_or_else(|e| panic!("{label}: {e}")).0
+            h.scene.find(label).expect(label).0
         }
 
         /// The items the window drew.
@@ -3254,8 +3352,78 @@ mod tests {
             dir
         }
 
-        /// Wide, every value starts at one column right of its label, on
-        /// its line; narrow, the value goes under its label, from the
+        /// Five or more named options open a real list below the button.
+        /// Picking a row writes its original value and closes the list.
+        #[test]
+        fn a_combo_opens_under_its_button() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("combo");
+            let (mut app, ..) = tag_tests::app_with_registry(&dir, tag_tests::kinds_source(), tag_tests::kinds_registry());
+            let mut st = PanelState::default();
+            crate::probe::want(vec!["##enum-dropdown".into()]);
+            let frame = |h: &mut Headless, app: &mut crate::App, st: &mut PanelState| {
+                let mut actions = Vec::new();
+                h.draw(|ui| {
+                    ui.window("Fields###fields-test")
+                        .position([0.0, 0.0], Condition::Always)
+                        .size([800.0, 900.0], Condition::Always)
+                        .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
+                        .build(|| tag_panel(ui, &app.tags, tag_tests::weap_id(), None, st, &mut actions));
+                }).unwrap();
+                for action in actions {
+                    app.dispatch(action);
+                }
+            };
+            for _ in 0..3 {
+                frame(&mut h, &mut app, &mut st);
+            }
+            let button = rect(&h, "##enum-dropdown");
+            assert!(h.scene.find("Shotgun##pick-1").is_err());
+            let click = |h: &mut Headless, app: &mut crate::App, st: &mut PanelState, label: &str| {
+                let pos = h.scene.find(label).expect(label).1;
+                for down in [false, true, false, false, false] {
+                    h.mouse(pos, down);
+                    frame(h, app, st);
+                }
+            };
+            click(&mut h, &mut app, &mut st, "##enum-dropdown");
+            let first = rect(&h, "Undefined##pick-0");
+            assert!(first[1] >= button[3] - 1.0 && first[1] <= button[3] + 20.0, "{button:?} {first:?}");
+            assert!(first[0] >= button[0] - 1.0 && first[0] < button[2], "{button:?} {first:?}");
+            click(&mut h, &mut app, &mut st, "Shotgun##pick-1");
+            crate::probe::want(Vec::new());
+            assert!(h.scene.find("Shotgun##pick-1").is_err());
+            let read = |app: &crate::App| app.tags.read(tag_tests::weap_id(), tag_tests::WEAP + 6, 2).unwrap();
+            assert_eq!(read(&app), [1, 0]);
+            app.dispatch(Action::Undo);
+            assert_eq!(read(&app), [2, 0]);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn a_single_remaining_command_is_a_button_and_a_narrow_row_has_one_menu() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("element-actions");
+            let (app, ..) = tag_tests::app(&dir);
+            let mut st = PanelState::default();
+            let tag = tag_tests::weap_id();
+            st.open_alone = false;
+            st.focus_field(tag, crate::app::tag_api::field_focus(&app.tags, tag, "parts[0].value").unwrap());
+            draw(&mut h, &app.tags, &[], &mut st, 700.0, 0.0);
+            let wide = items(&h);
+            assert!(wide.iter().any(|i| i.label == "Show bytes###show-bytes0"));
+            assert!(!wide.iter().any(|i| i.label.contains("el-more-")));
+            draw(&mut h, &app.tags, &[], &mut st, 240.0, 0.0);
+            let narrow = items(&h);
+            for k in 0..2 {
+                let menu = format!("el-more-{:x}-{k}", tag_tests::WEAP + 8);
+                assert_eq!(narrow.iter().filter(|i| i.label.ends_with(&menu)).count(), 1);
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// A wide form uses a fixed label width for every control. On
+        /// a 320 pt panel the value goes under its label, from the
         /// label's start, and nothing runs past the window. A reference row
         /// is as wide filled as empty, at the same column.
         #[test]
@@ -3267,14 +3435,14 @@ mod tests {
 
             draw(&mut h, &app.tags, &[], &mut st, 700.0, 0.0);
             let (speed, mode) = (rect(&h, "Speed##label"), rect(&h, "Mode##label"));
-            let (speed_v, choose) = (rect(&h, "##v-0"), rect(&h, "Auto###choose"));
+            let (speed_v, choose) = (rect(&h, "##v-0"), rect(&h, "Off###choose-0"));
             assert!(choose[0] >= mode[2] && choose[1] < mode[3], "beside: {mode:?} {choose:?}");
             assert!((speed_v[0] - choose[0]).abs() < 0.5, "one value column: {speed_v:?} {choose:?}");
             assert!((speed[0] - mode[0]).abs() < 0.5);
             inside(&h, 700.0);
 
-            draw(&mut h, &app.tags, &[], &mut st, 170.0, 0.0);
-            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Auto###choose"));
+            draw(&mut h, &app.tags, &[], &mut st, 320.0, 0.0);
+            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Off###choose-0"));
             assert!(choose[1] >= mode[3] - 0.5, "stacked: {mode:?} {choose:?}");
             // A selectable's rectangle may take half the item spacing each side.
             let half = h_spacing() * 0.5;
@@ -3282,7 +3450,7 @@ mod tests {
                 choose[0] >= mode[0] - 0.5 && choose[0] <= mode[0] + half + 0.5,
                 "from the label's start: {mode:?} {choose:?}"
             );
-            inside(&h, 170.0);
+            inside(&h, 320.0);
 
             // A part's item names the kit; the second part's names no tag.
             let parts = tag_tests::WEAP + 8 - app.tags.tag(tag_tests::weap_id()).unwrap().address;
@@ -3294,13 +3462,21 @@ mod tests {
                 assert!(button[0] >= item[2] && button[1] < item[3], "beside its label: {item:?} {button:?}");
                 assert!((button[0] - value[0]).abs() < 0.5, "the section's column: {button:?} {value:?}");
                 inside(&h, 600.0);
-                widths.push(button[2] - button[0]);
+                let end = if index == 0 {
+                    let arrow = rect(&h, "##ref-open");
+                    assert_eq!((arrow[0], arrow[1], arrow[3]), (button[2], button[1], button[3]));
+                    arrow[2]
+                } else {
+                    assert!(h.scene.find("##ref-open").is_err());
+                    button[2]
+                };
+                widths.push(end - button[0]);
             }
             assert!((widths[0] - widths[1]).abs() < 0.5, "filled and empty alike: {widths:?}");
             let _ = std::fs::remove_dir_all(&dir);
         }
 
-        /// Rows indented deep into a narrow window stack, their labels
+        /// Deep rows keep the reset and menu slots, stack with their labels
         /// whole (never the cut `###label-` id), and stay inside it.
         #[test]
         fn deep_indentation_stacks_the_rows_inside_the_window() {
@@ -3309,41 +3485,99 @@ mod tests {
             let (app, ..) = tag_tests::app(&dir);
             let mut st = PanelState::default();
             draw(&mut h, &app.tags, &[], &mut st, 420.0, 250.0);
-            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Auto###choose"));
+            let (mode, choose) = (rect(&h, "Mode##label"), rect(&h, "Off###choose-0"));
             assert!(mode[0] >= 250.0, "indented: {mode:?}");
             assert!(choose[1] >= mode[3] - 0.5, "stacked: {mode:?} {choose:?}");
+            let menu = rect(&h, "##row-more");
+            let last = rect(&h, "Auto###choose-2");
+            assert!(last[2] <= menu[0] - sheet::RESET, "{choose:?} {menu:?}");
             inside(&h, 420.0);
             let rows: Vec<_> = st.drawn.iter().map(|d| d.path.as_str()).collect();
             assert_eq!(rows, ["speed", "flags", "mode", "parts"]);
             let _ = std::fs::remove_dir_all(&dir);
         }
 
-        /// One control x a width class (docs/apps/studio/design-standards.md,
-        /// "The Sheet row"): at 260 and 440 (a side panel) and 900 (a page),
-        /// every control beside its label starts at one x, S, M and L alike,
-        /// and every control under its label at the label's x. A number is
-        /// S, a choice and a switches well M (`sheet::Size`): at 440 and 900
-        /// all three sit beside, at 260 all three under.
+        /// Use the exact form width, without the host window's padding.
+        fn draw_form(h: &mut Headless, doc: &TagDoc, st: &mut PanelState, width: f32) {
+            for _ in 0..5 {
+                h.draw(|ui| {
+                    let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([0.0; 2]));
+                    ui.window("Fields###fields-test")
+                        .position([0.0, 0.0], Condition::Always)
+                        .size([width, 1000.0], Condition::Always)
+                        .flags(WindowFlags::NO_TITLE_BAR | WindowFlags::NO_SAVED_SETTINGS)
+                        .build(|| tag_panel(ui, doc, tag_tests::weap_id(), None, st, &mut Vec::new()));
+                }).unwrap();
+            }
+        }
+
+        /// The 108 pt left at 380 fits the number. The four named segments
+        /// need a full line, still clear of both action slots.
+        #[test]
+        fn a_number_fits_beside_its_label_while_a_wide_choice_stacks_at_380() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("mixed");
+            let (app, ..) = tag_tests::app_with_registry(&dir, tag_tests::kinds_source(), tag_tests::kinds_registry());
+            draw_form(&mut h, &app.tags, &mut PanelState::default(), 380.0);
+            let (label, number) = (rect(&h, "Speed##label"), rect(&h, "##v-0"));
+            assert_eq!(number[0], 208.0);
+            assert_eq!(number[2] - number[0], 96.0);
+            assert!(number[0] > label[2] && number[1] < label[3] && number[3] > label[1], "{label:?} {number:?}");
+            let mode = rect(&h, "Multiplayer weapon type##label");
+            let first = rect(&h, "None###choose-0");
+            let last = rect(&h, "###choose-4");
+            assert!(first[1] >= mode[3] && first[0] == 16.0, "{mode:?} {first:?}");
+            assert!(last[2] - first[0] > 108.0 && last[2] <= 316.0, "{first:?} {last:?}");
+            inside(&h, 380.0);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        /// The inherited number and the kind's short choice keep one x.
+        /// At 380 the two-column switch grid alone needs a second line.
         #[test]
         fn one_control_x_per_width_class() {
             let Some((_turn, mut h)) = headless() else { return };
             let dir = temp("classes");
-            let (app, ..) = tag_tests::app(&dir);
+            static REGISTRY: std::sync::OnceLock<tags::registry::Registry> = std::sync::OnceLock::new();
+            let registry = REGISTRY.get_or_init(|| {
+                let schema = tags::schema::Schema::parse(
+                    "group scnr 0x10 align 4\ngroup weap 0x10 align 4\n  0x8 block 0xc align 4\n    0x0 tagref\n",
+                ).unwrap();
+                let mut defs = tags::defs::Defs::default();
+                defs.parse_into("sections", "\
+struct item 0x4
+  0x0 f32 speed
+group weap 0x10
+  0x0 struct item item
+  0x4 flags16 flags bits=loud|quiet
+  0x6 enum16 mode values=off|on
+  0x8 block parts 0xc align 4
+    0x0 tagref item groups=itmc
+    0x8 u32 value
+").unwrap();
+                tags::registry::Registry::build(&schema, &defs)
+            });
+            let (app, ..) = tag_tests::app_with_registry(&dir, tag_tests::map(), registry);
+            let tag = tag_tests::weap_id();
             let mut st = PanelState::default();
-            let half = h_spacing() * 0.5;
-            for (width, beside) in [(260.0, [false; 3]), (440.0, [true; 3]), (900.0, [true; 3])] {
-                draw(&mut h, &app.tags, &[], &mut st, width, 0.0);
-                let controls = [rect(&h, "##v-0"), rect(&h, "Auto###choose"), rect(&h, "flags-well")];
+            st.sections.insert((tag, app.tags.tag(tag).unwrap().address, "item".into()), true);
+            for width in [260.0, 380.0, 440.0, 480.0, 620.0, 719.0, 720.0, 800.0] {
+                draw_form(&mut h, &app.tags, &mut st, width);
+                assert_eq!(st.sections.len(), 2);
+                for item in items(&h).iter().filter(|i| i.label.ends_with("##label")) {
+                    assert!(!item.window.contains('/'), "nested field row at {width}: {}", item.window);
+                }
+                let controls = [rect(&h, "##v-0"), rect(&h, "Off###choose-0"), rect(&h, "Loud##b0")];
                 let labels = [rect(&h, "Speed##label"), rect(&h, "Mode##label"), rect(&h, "Flags##label")];
-                let mut column = None;
-                for ((c, l), beside) in controls.iter().zip(&labels).zip(beside) {
-                    if beside {
-                        assert!(c[0] > l[2] && c[1] < l[3], "{width}: beside: {l:?} {c:?}");
-                        let x = *column.get_or_insert(c[0]);
-                        assert!((c[0] - x).abs() < 0.5, "{width}: one control x {x}: {c:?}");
-                    } else {
+                let label = if width < 720.0 { 180.0 } else { 220.0 };
+                for ((c, l), at_380) in controls.iter().zip(&labels).zip([false, false, true]) {
+                    let under = width == 260.0 || (width == 380.0 && at_380);
+                    let expected = sheet::SECTION_PAD[0] + sheet::LEAD + if under { 0.0 } else { label + sheet::LABEL_GAP };
+                    assert!((c[0] - expected).abs() < 0.5, "{width}: expected x {expected}: {c:?}");
+                    if under {
                         assert!(c[1] >= l[3] - 0.5, "{width}: under: {l:?} {c:?}");
-                        assert!(c[0] >= l[0] - 0.5 && c[0] <= l[0] + half + 0.5, "{width}: from the label's x: {l:?} {c:?}");
+                    } else {
+                        assert!(c[0] > l[2] && c[1] < l[3], "{width}: beside: {l:?} {c:?}");
                     }
                 }
                 inside(&h, width);
@@ -3384,7 +3618,7 @@ mod tests {
         }
 
         /// A field no definition names is a row of its own in the Unnamed
-        /// fields group, in the group's column, with **Show as**.
+        /// fields footer. Its Show as command clears the row menu.
         #[test]
         fn an_unnamed_field_is_a_row_with_show_as() {
             let Some((_turn, mut h)) = headless() else { return };
@@ -3398,6 +3632,8 @@ mod tests {
             let label = rect(&h, &format!("{}##label", row.label));
             let show_as = rect(&h, "show-as");
             assert!(show_as[0] > label[2] && show_as[1] < label[3], "{label:?} {show_as:?}");
+            let menu = items(&h).into_iter().find(|i| i.label.contains("row-more") && (i.rect[1] - show_as[1]).abs() < 1.0).unwrap();
+            assert!(show_as[2] <= menu.rect[0] - sheet::RESET);
             inside(&h, 600.0);
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -3452,7 +3688,12 @@ mod tests {
                 draw(&mut h, &app.tags, &[], &mut st, width, 0.0);
                 let rows: Vec<_> = st.drawn.iter().map(|d| d.path.as_str()).collect();
                 assert_eq!(rows, ["speed", "flags", "mode", "parts", "parts[150].item", "parts[150].value"], "{width}");
-                assert!(items(&h).len() < 300, "{width}: {} items for 300 elements", items(&h).len());
+                let visible = items(&h);
+                let menus = visible.iter().filter(|i| i.label.contains("el-more-")).count();
+                if width < 300.0 {
+                    assert!(menus > 0 && menus < 60, "only visible rows have a menu: {menus}");
+                }
+                assert!(visible.len() < 300, "{width}: {} items for 300 elements", items(&h).len());
                 let at = rect(&h, &filter);
                 assert!(at[3] <= rect(&h, "Item##label")[1], "{width}: the filter heads the list: {at:?}");
                 inside(&h, width);
@@ -3499,6 +3740,8 @@ mod tests {
             draw(&mut h, &app.tags, &[], &mut st, 600.0, 0.0);
             draw(&mut h, &app.tags, &[], &mut st, 600.0, 0.0);
             let pinned = rect(&h, &filter);
+            assert_eq!(items(&h).iter().filter(|i| i.label == filter).count(), 1, "one pinned filter");
+            assert_eq!(pinned[3] - pinned[1], head[3] - head[1]);
             assert!(pinned[1] < 40.0, "pinned at the top: {pinned:?}");
             let item = rect(&h, "Item##label");
             assert!(item[1] >= pinned[3], "the fields stay under it: {pinned:?} {item:?}");
@@ -3517,9 +3760,9 @@ mod tests {
             format!("tag:{}:{}", group_text(t.group), t.name)
         }
 
-        /// The Tags tool's form, in the whole studio: a drag on Speed is one
-        /// undo step; one click types a value that Tab keeps; and the
-        /// edit is there, marked, after a trip to another tab and back.
+        /// Speed fits beside its label with the library and World present
+        /// and after parking World. A drag is one undo step, Tab keeps a
+        /// typed value and the edit survives a tab trip.
         #[test]
         fn a_number_row_drags_types_and_keeps_its_edit_over_a_tab_trip() {
             use crate::script::{Button, Step};
@@ -3535,11 +3778,14 @@ mod tests {
             h.step(&mut app, &Step::Click("##tag-tab-data".into(), Button::Left)).unwrap();
             h.step(&mut app, &Step::Wait(3)).unwrap();
 
-            // The value is on its label's line, at the grid's control x.
+            let form = app.tag_views.live.drawn.form.expect("the form beside World");
+            let narrow = form[2] - form[0];
+            assert!((368.0..480.0).contains(&narrow), "narrow form: {form:?}");
             let label = rect(&h, "Speed##label");
             let value = rect(&h, "##v-0");
-            let y = (label[1] + label[3]) * 0.5;
-            assert!(value[0] > label[2] && value[1] < y && value[3] > y, "beside its label: {label:?} {value:?}");
+            let y = (value[1] + value[3]) * 0.5;
+            assert!(value[0] > label[2] && label[1] < y && label[3] > y, "beside: {label:?} {value:?}");
+            assert_eq!(value[2] - value[0], sheet::S);
             let x = value[0] + 24.0;
             h.step(&mut app, &Step::Move(format!("{x},{y}"))).unwrap();
             h.step(&mut app, &Step::Down).unwrap();
@@ -3558,14 +3804,51 @@ mod tests {
             h.step(&mut app, &Step::Wait(2)).unwrap();
             assert_eq!(speed(&app), 4.0, "Tab keeps the typed value; still typing: {:?}", crate::theme::number_typing());
 
+            assert!(
+                h.studio.tags.panel.cursor_on(tag_tests::WEAP + 4),
+                "Tab reaches Flags; cursor at {}, editing {}, outline {}, typing {:?}",
+                h.studio.tags.panel.cursor_at(),
+                h.studio.tags.panel.editing_row(),
+                h.studio.tags.panel.cursor_by_keys(),
+                crate::theme::number_typing()
+            );
+            assert!(h.studio.tags.panel.editing_row());
+            let help = &h.studio.tags.panel.help_line;
+            assert!(help.contains("Disc ") && help.contains("Saved "), "{help}");
+            let flags = tag_tests::WEAP + 4;
+            let before = app.tags.read(weap, flags, 2).unwrap();
+            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Space, 1)).unwrap();
+            assert_ne!(app.tags.read(weap, flags, 2).unwrap(), before);
+            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+            assert_eq!(app.tags.read(weap, flags, 2).unwrap(), before, "Escape cancels the grid edit");
+            assert!(h.studio.tags.panel.cursor_on(tag_tests::WEAP + 4));
+            assert!(!h.studio.tags.panel.editing_row());
+            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+            assert!(!h.studio.tags.panel.cursor_on(tag_tests::WEAP + 4), "a second Escape clears the cursor");
+
             app.go(Dest::Key(key(&app, kit))).unwrap();
             h.step(&mut app, &Step::Wait(3)).unwrap();
             assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
-            app.go(Dest::Key(key(&app, weap))).unwrap();
-            h.step(&mut app, &Step::Wait(3)).unwrap();
+            // Return to the open document. A map-less asset key opens
+            // the kind editor and can leave the last form's rows cached.
+            app.go(Dest::Doc(crate::app::Doc::Tag(weap))).unwrap();
+            app.show_tag_tab(weap, "data", None).unwrap();
+            h.step(&mut app, &Step::Wait(4)).unwrap();
+            assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(weap)));
+            assert!(app.tag_tab_shown(weap).is_some_and(|t| t.tab == "data"));
+            rect(&h, "Speed##label");
             assert_eq!(speed(&app), 4.0);
             let row = h.studio.tags.panel.drawn.iter().find(|d| d.path == "speed").expect("the form is drawn again");
             assert!(row.edited, "marked edited after the trip");
+
+            app.frame.world_beside = Some(false);
+            h.step(&mut app, &Step::Wait(4)).unwrap();
+            let form = app.tag_views.live.drawn.form.expect("the form with World parked");
+            assert!(form[2] - form[0] > narrow, "parking World widens the form: {form:?}");
+            let label = rect(&h, "Speed##label");
+            let value = rect(&h, "##v-0");
+            let y = (label[1] + label[3]) * 0.5;
+            assert!(value[0] > label[2] && value[1] < y && value[3] > y, "beside its label: {label:?} {value:?}");
             drop(turn);
             let _ = std::fs::remove_dir_all(&dir);
         }

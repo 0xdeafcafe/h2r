@@ -28,7 +28,7 @@ group scnr 0x3e0 align 4
   0x38 u8[8] comments_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
   0x40 u8[8] environment_objects_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
   0x48 block object_names 0x24 align 4 -- scenario-edit/src/layout.rs (OBJECT_NAMES); scenario-edit/src/scenario.rs
-    0x0 u8[32] name -- formats/ui.md (HS object name resolver); h1-campaign/src/scenario.rs
+    0x0 char[32] name -- formats/ui.md (HS object name resolver); h1-campaign/src/scenario.rs
     0x20 i16 object_type -- scenario-edit/src/layout.rs (OBJECT_NAME_TYPE)
     0x22 i16 placement_index -- scenario-edit/src/layout.rs (OBJECT_NAME_PLACEMENT)
   0x50 block scenery 0x5c align 4 -- scenario-edit/src/layout.rs (BLOCKS); E object type table 0x00468630
@@ -141,7 +141,7 @@ group scnr 0x3e0 align 4
     0x0 tagref object groups=weap -- scenario-edit/src/layout.rs; scenario-editor.md §2
     0x8 pad 0x20
   0xa0 block device_groups 0x28 align 4
-    0x0 u8[32] name
+    0x0 char[32] name
     0x20 f32 initial_value
     0x24 flags32 flags bits=can_change_only_once
   0xa8 block machines 0x48 align 4 -- scenario-edit/src/layout.rs (BLOCKS); E object type table 0x00468630
@@ -247,7 +247,7 @@ group scnr 0x3e0 align 4
     0x0 tagref light groups=ligh -- h1-convert/src/convert.rs
     0x8 pad 0x20
   0xf8 block player_starting_profiles 0x44 align 4
-    0x0 u8[32] name
+    0x0 char[32] name
     0x20 f32 starting_health_damage
     0x24 f32 starting_shield_damage
     0x28 tagref primary_weapon
@@ -346,11 +346,11 @@ group scnr 0x3e0 align 4
   0x150 block style_palette 0x8 align 4
     0x0 tagref style
   0x158 block squad_groups 0x24 align 4
-    0x0 u8[32] name
+    0x0 char[32] name
     0x20 i16 parent
     0x22 i16 initial_orders
   0x160 block squads 0x74 align 4 -- E 0x00201539 (scales the squad index by 0x74 over +0x164); h1-campaign/src/ai/h2.rs (layout::SQUADS); tools/h1/ai/notes/2026-12-05-ai-reference.md (Halo 2 block layouts)
-    0x0 u8[32] name
+    0x0 char[32] name
     0x20 u32 squad_flags
     0x24 u16 team -- game-rules/src/firefight/guest.rs (scenario::SQUAD_TEAM)
     0x26 i16 squad_group -- an index into +0x158, -1 none
@@ -388,14 +388,14 @@ group scnr 0x3e0 align 4
       0x38 f32 initial_movement_distance min=0
       0x3c i16 emitter_vehicle -- E 0x002016e1 (read at +0x3c of the start)
       0x3e u16 movement_mode
-      0x40 u8[32] placement_script
+      0x40 char[32] placement_script
       0x60 i16 placement_script_index min=-1 -- -1 none; the compiled script the name resolves to
       0x62 pad 0x2
-    0x50 u8[32] placement_script
+    0x50 char[32] placement_script
     0x70 i16 placement_script_index min=-1 -- -1 on retail
     0x72 pad 0x2
   0x168 block zones 0x38 align 4 -- E 0x00204fbc (scales the zone index by 0x38 over +0x16c); h1-campaign/src/ai/h2.rs (layout::ZONES)
-    0x0 u8[32] name
+    0x0 char[32] name
     0x20 u32 zone_flags
     0x24 i16 manual_bsp
     0x26 pad 0x2
@@ -408,7 +408,7 @@ group scnr 0x3e0 align 4
       0x14 u32 sector -- all ones when unassigned
       0x18 f32[2] normal -- yaw, pitch
     0x30 block areas 0x88 align 4 -- E 0x00204647, 0x0020520e (bound by +0x30, scale by 0x88 over +0x34)
-      0x0 u8[32] name
+      0x0 char[32] name
       0x20 u32 area_flags
       0x24 f32[3] mean -- of the area's firing positions
       0x30 i16 reference_frame
@@ -463,12 +463,12 @@ group scnr 0x3e0 align 4
   0x1a8 u8[8] script_syntax_data_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
   0x1b0 data script_strings align 4 -- hs/src/scenario.rs; formats/haloscript.md
   0x1b8 block scripts 0x28 align 4 -- hs/src/scenario.rs; formats/haloscript.md
-    0x0 u8[32] name -- hs/src/wire.rs
+    0x0 char[32] name -- hs/src/wire.rs
     0x20 u16 kind -- hs/src/wire.rs
     0x22 u16 return_type -- hs/src/wire.rs
     0x24 word root_node -- hs/src/wire.rs; formats/haloscript.md
   0x1c0 block script_globals 0x28 align 4 -- hs/src/scenario.rs; formats/haloscript.md
-    0x0 u8[32] name -- hs/src/wire.rs
+    0x0 char[32] name -- hs/src/wire.rs
     0x20 u16 value_type -- hs/src/wire.rs
     0x22 pad 0x2
     0x24 word root_node -- hs/src/wire.rs; formats/haloscript.md
@@ -477,9 +477,9 @@ group scnr 0x3e0 align 4
   0x1d0 u8[8] source_files_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
   0x1d8 block scripting_data 0x80 align 4
     0x0 block point_sets 0x30 align 4
-      0x0 u8[32] name
+      0x0 char[32] name
       0x20 block points 0x3c align 4
-        0x0 u8[32] name
+        0x0 char[32] name
         0x20 f32[3] position
         0x2c i16 reference_frame
         0x2e pad 0x2
@@ -491,13 +491,13 @@ group scnr 0x3e0 align 4
     0x8 pad 0x78
   0x1e0 block cutscene_flags 0x38 align 4
     0x0 pad 0x4
-    0x4 u8[32] name
+    0x4 char[32] name
     0x24 f32[3] position
     0x30 f32[2] facing
   0x1e8 block cutscene_camera_points 0x40 align 4
     0x0 flags16 flags bits=edit_as_relative
     0x2 enum16 kind values=normal|ignore_target_orientation|dolly|ignore_target_updates
-    0x4 u8[32] name
+    0x4 char[32] name
     0x24 u32 camera_point_cache_word reserved=1 label="Camera point cache data (unverified)" -- Nonzero in the Xbox camera record before position, where the editor layout has padding. Purpose unverified.
     0x28 f32[3] position
     0x34 f32[3] orientation
@@ -555,13 +555,13 @@ group scnr 0x3e0 align 4
     0xc u32 string_offset -- hs/src/wire.rs
     0x10 nodedata data -- hs/src/wire.rs; E 0x00209a88 passes it to the cast 0x0020a290, which returns it unchanged for the same type (0x0020a293); object_type_predict 0x002a2400 indexes the tag entries [0x004e3b44] with its low word; V 01b/03a/05a: every tag-typed atom holds a salted tag datum, each in script_tag_references (formats/hs/haloscript.md)
   0x240 block orders 0x7c align 4
-    0x0 u8[32] name
+    0x0 char[32] name
     0x20 i16 style
     0x22 pad 0x2
     0x24 flags32 flags bits=locked|always_active|debug_on|strict_area_def|follow_closest_player|follow_squad|active_camo|suppress_combat_until_engaged|inhibit_vehicle_use
     0x28 enum16 force_combat_status values=none|asleep|idle|alert|combat
     0x2a pad 0x2
-    0x2c u8[32] entry_script
+    0x2c char[32] entry_script
     0x4c i16 script_index
     0x4e i16 follow_squad
     0x50 f32 follow_radius min=0
@@ -595,7 +595,7 @@ group scnr 0x3e0 align 4
         0x4 i16 trigger
         0x6 pad 0x2
   0x248 block ai_triggers 0x30 align 4
-    0x0 u8[32] name
+    0x0 char[32] name
     0x20 flags32 trigger_flags bits=latch_on_when_triggered
     0x24 enum16 combination_rule values=or|and
     0x26 pad 0x2
@@ -607,12 +607,12 @@ group scnr 0x3e0 align 4
       0x8 f32 x
       0xc i16 trigger_volume_index
       0xe pad 0x2
-      0x10 u8[32] exit_condition_script
+      0x10 char[32] exit_condition_script
       0x30 i16 exit_condition_script_index
       0x32 pad 0x2
       0x34 flags32 flags bits=not
   0x250 block background_sound_palette 0x64 align 4 -- h1-convert/src/ambience.rs (write_palette)
-    0x0 u8[32] name -- h1-convert/src/ambience.rs
+    0x0 char[32] name -- h1-convert/src/ambience.rs
     0x20 tagref sound groups=lsnd -- h1-convert/src/ambience.rs
     0x28 tagref inside_sound groups=lsnd -- h1-convert/src/ambience.rs
     0x30 pad 0x14
@@ -624,20 +624,20 @@ group scnr 0x3e0 align 4
     0x58 f32 interpolation_speed -- h1-convert/src/ambience.rs
     0x5c pad 0x8
   0x258 block sound_environment_palette 0x48 align 4 -- h1-convert/src/ambience.rs (write_palette)
-    0x0 u8[32] name -- h1-convert/src/ambience.rs
+    0x0 char[32] name -- h1-convert/src/ambience.rs
     0x20 tagref environment groups=snde -- h1-convert/src/ambience.rs
     0x28 f32 cutoff_distance min=0 -- h1-convert/src/ambience.rs
     0x2c f32 interpolation_speed -- h1-convert/src/ambience.rs
     0x30 pad 0x18
   0x260 block weather_palette 0x88 align 4
-    0x0 u8[32] name
+    0x0 char[32] name
     0x20 tagref weather_system
     0x28 pad 0x24
     0x4c u8[8] wind_reference reserved=1 -- V null on Xbox, no cache fixup
     0x54 f32[3] wind_direction
     0x60 f32 wind_magnitude
     0x64 pad 0x4
-    0x68 u8[32] wind_scale_function
+    0x68 char[32] wind_scale_function
   0x268 u8[32] null_block_descriptors reserved=1 -- Four unused block headers preceding the scavenger hunt list
   0x288 u8[8] scavenger_hunt_objects_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
   0x290 block scenario_cluster_data 0x34 align 4
@@ -843,7 +843,7 @@ group scnr 0x3e0 align 4
       0x0 f32[3] position
   0x390 block editor_folders 0x104 align 4
     0x0 i32 parent_folder
-    0x4 u8[256] name -- V NUL-terminated editor folder name
+    0x4 char[256] name -- V NUL-terminated editor folder name
   0x398 block level_data 0x18 align 4 -- V level entries match matg +0x178 (ui_levels.rs)
     0x0 tagref level_description
     0x8 block campaign_levels 0xb50 align 4
@@ -867,7 +867,7 @@ group scnr 0x3e0 align 4
       0x978 u16[30] chinese_description_middle
       0x9b4 word chinese_description_pair_52
       0x9b8 u16[202] remaining_descriptions
-      0xb4c u8[256] scenario_path
+      0xb4c char[256] scenario_path
       0xc4c i32 sort_order
       0xc50 flags8 flags bits=unlockable
       0xc51 pad 0x3

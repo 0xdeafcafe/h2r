@@ -3,7 +3,7 @@
 //! every change of the string drafts to `<data>/studio/drafts.json`
 //! (`StringDrafts::persist`), each with its map, package, language, key and
 //! when it changed. The next run sets a journal it finds aside as a
-//! timestamped file under `<data>/studio/recovered/` and Get Started lists
+//! timestamped file under `<data>/studio/recovered/` and Home lists
 //! what those files hold, apart from the workspace restore: **Restore**
 //! puts a draft back, **Discard** drops it, and either takes it out of its
 //! file.
@@ -133,8 +133,7 @@ pub fn take(item: &Recovered) -> std::io::Result<()> {
 }
 
 impl App {
-    /// A window run's start: a journal a run left is set aside for Get
-    /// Started's recovery list, and this run's drafts are journaled from
+    /// A window run's start: a journal a run left is set aside for Home's recovery list, and this run's drafts are journaled from
     /// now on.
     pub fn start_draft_journal(&mut self) {
         let studio = self.data_root().join("studio");

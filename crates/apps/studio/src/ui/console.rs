@@ -165,7 +165,7 @@ impl ConsoleUi {
             && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
             && ui.is_key_pressed_with_repeat(Key::R, false)
         {
-            app.frame.home = false;
+            app.leave_home();
             app.frame.drawer = Some(Drawer::Jobs);
             self.form.open();
             self.focus = 3;
@@ -193,6 +193,7 @@ impl ConsoleUi {
             self.focus = self.focus.saturating_sub(1);
         }
         super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).focused(focus).build(|| {
+            let _face = theme::panel_face(ui, false);
             if !held {
                 self.focus = 0;
             }
@@ -218,6 +219,7 @@ impl ConsoleUi {
         self.shell_focused = false;
         super::frame::pane(ui.window("Jobs###studio-jobs"), WindowFlags::empty())
             .focused(self.focus > 0).build(|| {
+                let _face = theme::panel_face(ui, false);
                 self.focus = 0;
                 self.output(ui, app, fonts);
             });

@@ -215,7 +215,7 @@ fn body(ui: &Ui, b: &Bench, fonts: &Fonts, dialogs: bool) -> Option<Edit> {
     {
         let _off = theme::off_if(ui, !dialogs, "File dialogs are not available here");
         if controls::picker(ui, "Import sketch", "plan-import") && dialogs {
-            let file = rfd::FileDialog::new()
+            let file = crate::ui::file_dialog::FileDialog::new()
                 .set_title("Choose a sketch")
                 .add_filter("PNG or JPEG", &["png", "jpg", "jpeg"])
                 .pick_file();

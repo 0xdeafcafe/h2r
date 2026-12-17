@@ -51,6 +51,12 @@ pub struct ChangeRef {
     pub name: String,
 }
 
+impl ChangeRef {
+    pub(crate) fn new(package: &str, change: &Change) -> Self {
+        Self { package: package.to_owned(), id: change.id.clone(), name: change.name.clone() }
+    }
+}
+
 /// The change the last package write recorded on this thread.
 pub fn last_change() -> Option<ChangeRef> {
     LAST.with(|l| l.borrow().clone())
@@ -63,7 +69,7 @@ pub(crate) fn record(pkg: &str, dir: &Path, note: Note, rows: Vec<Row>) -> Resul
         .map_err(|e| format!("{pkg} was written, but its journal was not: {e}"))?;
     if let Some(c) = &c {
         LAST.with(|l| {
-            *l.borrow_mut() = Some(ChangeRef { package: pkg.to_owned(), id: c.id.clone(), name: c.name.clone() })
+            *l.borrow_mut() = Some(ChangeRef::new(pkg, c))
         });
     }
     Ok(c)

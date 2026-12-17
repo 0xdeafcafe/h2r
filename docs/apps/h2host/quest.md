@@ -59,6 +59,14 @@ The installer creates the disc and staged boot cache directories with
 `remote secure_mkdirs failed` error on nested paths. After a successful
 APK install, `just quest-data` followed by `just quest-run` needs no rebuild.
 
+After the copies, and before the stamp is published, `push-game.sh` runs
+`chmod -R a+rX` over the disc and the staged boot cache and `chmod a+r`
+on the stamp. The app is neither the owner of those files nor in their
+`ext_data_rw` group, and reads them from the real filesystem, where every
+directory the USB shell makes under `Android/data/<package>` is
+`drwxrws---`. Without this the app cannot enter the pushed directories
+and the card says `Permission denied (os error 13)`.
+
 The installer compares SHA-256 hashes for each disc and boot cache file
 on the Mac and headset. It recopies mismatches once and checks again.
 A failed check leaves the game locked until a successful transfer.
@@ -103,7 +111,11 @@ maps at boot as it does on a Mac. Existing saves and player variants stay
 in place. Omitting a game or map leaves prior installed data intact.
 
 Close the game before replacing its data. Use the same signing key for
-updates to keep the app's saved data.
+updates to keep the app's saved data: the key is this Mac's
+`~/.android/debug.keystore`, and `adb install` refuses an update signed
+with another one. To build the update on another Mac, **Export key** on
+the first Mac's Devices page in Studio and **Import key** on the other
+([Android signing](../studio/home.md#device-builds)).
 
 ### Install from another Mac
 
@@ -227,15 +239,19 @@ virtual filesystem.
 
 | Under `/sdcard/Android/data/com.h2recomp.quest.game/files` | Owner |
 | --- | --- |
-| `disc/`, `bootcache/` | The packer and `push-game.sh` |
+| `disc/`, `bootcache/` | The packer and `push-game.sh`, opened to the app by the transfer |
 | `libh2game.so.stamp` | Published after both copies succeed |
 | `quest-launch.txt` | Last guest startup attempt, first non-loading present or error and elapsed milliseconds, read by Studio |
 | `h2data/`, `h2boot-cache/` | Local saves, settings and writable caches, preserved by the transfer |
 
 If the first copy is missing, finish the transfer and press A to retry.
 B closes an error card and exits. A mismatched installation needs the
-matching APK and pack. The `h2quest` Android log records adapter details,
-the first local present and failures.
+matching APK and pack.
+
+A card that says the game files are not readable by this app means a
+directory of the pushed trees is closed to the app, as a copy made by hand
+leaves it: close the game and run `just quest-data`. The `h2quest` Android
+log records adapter details, the first local present and failures.
 
 ## Risks
 

@@ -176,7 +176,7 @@ impl Facts {
                 // to claim it by content.
                 let mut head = Vec::with_capacity(TOC_HEAD_LEN);
                 if File::open(&path)
-                    .and_then(|mut f| f.take(TOC_HEAD_LEN as u64).read_to_end(&mut head))
+                    .and_then(|f| f.take(TOC_HEAD_LEN as u64).read_to_end(&mut head))
                     .is_err()
                 {
                     head.clear();

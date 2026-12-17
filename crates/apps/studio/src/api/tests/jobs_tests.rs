@@ -1,5 +1,213 @@
 use super::*;
 
+/// The Android debug key is reported, and an export or an import names
+/// one absolute file on one line.
+#[test]
+fn device_signing_reports_the_debug_key_and_checks_what_an_ask_names() {
+    let t = Temp::new("device-signing");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    let key = call(
+        &mut api,
+        &mut app,
+        m::DEVICE_SIGNING,
+        json!({"op": "status"}),
+    );
+    assert_eq!(key["op"], "status");
+    assert!(
+        key["path"]
+            .as_str()
+            .unwrap()
+            .ends_with(".android/debug.keystore"),
+        "{key}"
+    );
+    match key["state"].as_str().unwrap() {
+        "missing" => assert!(key["fingerprint"].is_null()),
+        "unusable" => {
+            assert!(key["fingerprint"].is_null());
+            assert!(!key["why"].as_str().unwrap().is_empty());
+        }
+        "present" => {
+            let fingerprint = key["fingerprint"].as_str().unwrap();
+            assert_eq!(fingerprint.len(), 64);
+            assert!(
+                fingerprint
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            );
+            assert_eq!(key["from"].as_str().unwrap().len(), 10);
+            assert_eq!(key["until"].as_str().unwrap().len(), 10);
+            assert!(key["why"].is_null());
+        }
+        other => panic!("state {other}"),
+    }
+    for params in [
+        json!({"op": "export"}),
+        json!({"op": "import", "path": ""}),
+        json!({"op": "export", "path": "relative.keystore"}),
+        json!({"op": "import", "path": "a\nb"}),
+        json!({"op": "copy"}),
+        json!({"op": "status", "path": "x"}),
+        json!({"op": "import", "path": "x", "extra": 1}),
+        json!({}),
+    ] {
+        let code = code_of(api.call(&mut app, m::DEVICE_SIGNING, params.clone()));
+        assert_eq!(code, code::INVALID_PARAMS, "{params}");
+    }
+    assert!(!t.path("quest-debug.keystore").exists());
+}
+
+/// An export or an import of the debug key is the owner's: the call
+/// checks the file and puts it to review, only the window's Accept moves
+/// the key, and a file that changed since the ask is refused.
+#[cfg(target_os = "macos")]
+#[test]
+fn device_signing_asks_the_owner_before_the_debug_key_moves() {
+    use crate::app::review::State;
+    use crate::device_build::android_key;
+    use std::path::Path;
+    let t = Temp::new("device-signing-ask");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    // This test's own key: never the user's.
+    let key = t.path("home/.android/debug.keystore");
+    let _own_key = android_key::use_key_for_test(key.clone());
+    let (a, b, c) = (
+        android_key::test_keystore(&t.0, "a", "android"),
+        android_key::test_keystore(&t.0, "b", "android"),
+        android_key::test_keystore(&t.0, "c", "android"),
+    );
+    let ask = |api: &mut Api, app: &mut App, op: &str, path: &Path| {
+        call(
+            api,
+            app,
+            m::DEVICE_SIGNING,
+            json!({"op": op, "path": path.display().to_string()}),
+        )
+    };
+    let get =
+        |api: &mut Api, app: &mut App, id: u64| call(api, app, m::REVIEW_GET, json!({"id": id}));
+    // No key on this Mac: an import waits for the owner and moves nothing.
+    let asked = ask(&mut api, &mut app, "import", &b);
+    let id = asked["review"].as_u64().unwrap();
+    assert_eq!(
+        (asked["op"].as_str(), asked["state"].as_str()),
+        (Some("import"), Some("pending"))
+    );
+    assert_eq!(
+        asked["fingerprint"],
+        android_key::read(&b).unwrap().fingerprint
+    );
+    let item = &asked["item"];
+    assert_eq!(
+        (item["kind"].as_str(), item["target"]["device_key"].as_str()),
+        (Some("device_key"), Some("import"))
+    );
+    assert_eq!(item["target"]["path"], b.display().to_string());
+    assert!(!key.exists());
+    // No call gives it a verdict, and no review.add puts one up by hand.
+    for verdict in ["accepted", "changes_asked", "discarded"] {
+        let e = api
+            .call(
+                &mut app,
+                m::REVIEW_RESOLVE,
+                json!({"id": id, "verdict": verdict, "comment": "go on"}),
+            )
+            .unwrap_err();
+        assert_eq!(e.code, code::REFUSED, "{verdict}");
+        assert!(e.to_string().contains("Review panel"), "{e}");
+    }
+    let by_hand = json!({
+        "kind": "device_key",
+        "title": "key",
+        "note": "",
+        "target": {"device_key": "import", "path": b.display().to_string(), "fingerprint": "0".repeat(64)},
+    });
+    assert_eq!(
+        code_of(api.call(&mut app, m::REVIEW_ADD, by_hand)),
+        code::INVALID_PARAMS
+    );
+    assert!(!key.exists());
+    // The next session still holds the question, and the owner's Accept
+    // in the window does the import.
+    drop(app);
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    assert_eq!(get(&mut api, &mut app, id)["state"], "pending");
+    let line = app.review_resolve(id, State::Accepted, None).unwrap();
+    assert!(line.contains("is this Mac's"), "{line}");
+    assert_eq!(std::fs::read(&key).unwrap(), std::fs::read(&b).unwrap());
+    let status = call(
+        &mut api,
+        &mut app,
+        m::DEVICE_SIGNING,
+        json!({"op": "status"}),
+    );
+    assert_eq!(status["path"], key.display().to_string());
+    assert_eq!(
+        status["fingerprint"],
+        android_key::read(&b).unwrap().fingerprint
+    );
+    // The file that is this Mac's key already is no question.
+    assert_eq!(ask(&mut api, &mut app, "import", &b)["done"], true);
+    // One that changed since its ask is refused at Accept, and the item
+    // stays open.
+    let asked = ask(&mut api, &mut app, "import", &a);
+    let stale = asked["review"].as_u64().unwrap();
+    std::fs::write(&a, std::fs::read(&c).unwrap()).unwrap();
+    let refused = app
+        .review_resolve(stale, State::Accepted, None)
+        .unwrap_err();
+    assert!(refused.contains("changed since"), "{refused}");
+    assert_eq!(get(&mut api, &mut app, stale)["state"], "pending");
+    assert_eq!(std::fs::read(&key).unwrap(), std::fs::read(&b).unwrap());
+    // Asked again as it is now, it is accepted; the key that was there is
+    // kept beside it.
+    let asked = ask(&mut api, &mut app, "import", &a);
+    let again = asked["review"].as_u64().unwrap();
+    app.review_resolve(again, State::Accepted, None).unwrap();
+    assert_eq!(get(&mut api, &mut app, again)["state"], "accepted");
+    assert_eq!(std::fs::read(&key).unwrap(), std::fs::read(&c).unwrap());
+    let backup = key.with_file_name("debug.keystore.backup");
+    assert_eq!(std::fs::read(&backup).unwrap(), std::fs::read(&b).unwrap());
+    // An export waits too. A destination inside Git is refused when asked,
+    // one in a folder that is not there fails, and Discard writes nothing.
+    std::fs::create_dir_all(t.path("repo/.git")).unwrap();
+    let in_git = t.path("repo/quest.keystore");
+    assert_eq!(
+        code_of(api.call(
+            &mut app,
+            m::DEVICE_SIGNING,
+            json!({"op": "export", "path": in_git.display().to_string()})
+        )),
+        code::REFUSED
+    );
+    let nowhere = t.path("nowhere/quest.keystore");
+    assert_eq!(
+        code_of(api.call(
+            &mut app,
+            m::DEVICE_SIGNING,
+            json!({"op": "export", "path": nowhere.display().to_string()})
+        )),
+        code::FAILED
+    );
+    std::fs::create_dir_all(t.path("out")).unwrap();
+    let to = t.path("out/quest-debug.keystore");
+    let asked = ask(&mut api, &mut app, "export", &to);
+    let export = asked["review"].as_u64().unwrap();
+    assert_eq!(asked["item"]["target"]["device_key"], "export");
+    assert!(!to.exists());
+    app.review_resolve(export, State::Discarded, None).unwrap();
+    assert!(!to.exists());
+    let asked = ask(&mut api, &mut app, "export", &to);
+    let export = asked["review"].as_u64().unwrap();
+    app.review_resolve(export, State::Accepted, None).unwrap();
+    assert_eq!(std::fs::read(&to).unwrap(), std::fs::read(&c).unwrap());
+}
+
 #[test]
 fn job_methods_expose_forms_and_validate_requests() {
     let t = Temp::new("job-methods");

@@ -23,6 +23,8 @@ pub struct PaneBytes {
     pub bitmaps: Vec<u8>,
     /// The skin index of the pane's list, `None` for a pane with no list.
     pub skin: Option<i16>,
+    /// Vertical anchor of the first list, if the pane has one.
+    pub list_y: Option<i16>,
 }
 
 impl PaneBytes {
@@ -181,6 +183,11 @@ pub fn diff_pane(
             }
         }
     }
+    if let Some(y) = now.list_y
+        && now.list_y != source.list_y
+    {
+        places.push(Edit::SetListY { block: BlockName::List, y });
+    }
     let mut skins = Vec::new();
     if now.skin != source.skin {
         match now.skin {
@@ -188,7 +195,7 @@ pub fn diff_pane(
                 block: BlockName::List,
                 skin,
             }),
-            None => skipped.push("list: removed; a file only sets its skin".to_owned()),
+            None => skipped.push("list: a file cannot remove the list".to_owned()),
         }
     }
     let edits: Vec<Edit> = copies

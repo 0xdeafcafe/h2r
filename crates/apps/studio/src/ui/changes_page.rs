@@ -3,7 +3,7 @@
 //! from the package chip. The packages at the left (Unsorted first, the
 //! working one marked, a filter), then the shown package's tabs: **Now**
 //! (the unsaved edits and the package's rows, each with a tick, and what
-//! the ticked rows can do), **History** and **Against disc** (coming), and
+//! the ticked rows can do), **History**, **Against disc** (coming), and
 //! **Stack** (the load order, `package_bar::stack_body`).
 //!
 //! The rows and what they do are `app::changes_rows`'; this file draws
@@ -11,13 +11,17 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{Ui, WindowFlags};
 
 use crate::app::changes::Summary;
 use crate::app::changes_rows::{PackageRows, RowKey};
+use crate::app::graph::Address;
+use crate::app::package_journal::ChangeRef;
 use crate::app::{Action, App, EditChoice};
 use crate::theme::{self, ButtonKind, icon};
 use crate::ui::controls::{self, drawer};
+
+pub(super) mod history;
 
 /// The Move dialog's popup.
 const MOVE: &str = "Move rows##changes-move";
@@ -41,18 +45,49 @@ pub struct PageState {
     open: BTreeSet<String>,
     moving: Option<MoveOpen>,
     /// The `pkg:` address last drawn: a new one shows the package it names.
-    address: Option<String>,
+    address: (Option<String>, Option<String>),
+    history: history::History,
 }
 
 /// The Move dialog while it is open.
-#[derive(Clone, Debug, Default)]
-struct MoveOpen {
+pub(super) struct MoveOpen {
     from: String,
-    rows: Vec<RowKey>,
+    selection: MoveSelection,
     /// The package picked; empty for a new one.
     to: String,
     new_name: String,
     error: Option<String>,
+}
+
+enum MoveSelection {
+    Rows(Vec<RowKey>),
+    Save { id: String, rows: Vec<String> },
+}
+
+impl MoveOpen {
+    fn new(app: &App, from: &str, selection: MoveSelection) -> Self {
+        let working = app.working_summary().id;
+        let to = if working != from {
+            working
+        } else {
+            app.package_summaries().iter().find(|s| s.id != from).map_or_else(String::new, |s| s.id.clone())
+        };
+        Self { from: from.to_owned(), to, selection, new_name: String::new(), error: None }
+    }
+
+    pub(super) fn from_save(app: &App, saved: &ChangeRef) -> Result<Self, String> {
+        use ::workspace::journal::Row;
+        let change = app.change_read(&saved.package, &saved.id)?;
+        let rows: Vec<_> = change.rows.iter().filter(|row| match row {
+            Row::Field(f) => f.after.is_some(),
+            Row::Patch(p) => p.after.is_some(),
+            Row::File(_) => false,
+        }).map(Row::what).collect();
+        if rows.is_empty() {
+            return Err(format!("{} adds no saved rows to move", saved.id));
+        }
+        Ok(Self::new(app, &saved.package, MoveSelection::Save { id: saved.id.clone(), rows }))
+    }
 }
 
 thread_local! {
@@ -92,18 +127,40 @@ pub(crate) fn status_line(s: &Summary, working: bool) -> String {
     parts.join(" \u{b7} ")
 }
 
+fn heading_status(s: &Summary, working: bool) -> String {
+    let mut status = format!("{} · {}", s.name, status_line(s, working));
+    if s.unsorted() {
+        status.push_str(" · Move saved changes to a named package to release them. On Now, tick rows and choose Move to…");
+    }
+    status
+}
+
 /// The page, in the Bench. `named` is the package its `pkg:` address names.
-pub(super) fn screen(ui: &Ui, app: &mut App, named: Option<&str>, dialogs: bool, actions: &mut Vec<Action>) {
+pub(super) fn screen(ui: &Ui, app: &mut App, named: Option<&str>, lens: &str, dialogs: bool, actions: &mut Vec<Action>) {
     STATE.with(|s| {
         let mut st = s.borrow_mut();
-        if st.address.as_deref() != named {
-            st.address = named.map(str::to_owned);
+        let change = lens.strip_prefix("change/");
+        if (st.address.0.as_deref(), st.address.1.as_deref()) != (named, change) {
+            st.address = (named.map(str::to_owned), change.map(str::to_owned));
             if let Some(id) = named.filter(|id| !id.is_empty()) {
+                st.ticked.clear();
+                st.history.select(None);
                 st.shown = Some(id.to_owned());
+            }
+            if let Some(change) = change {
+                st.tab = 1;
+                st.history.open(change);
             }
         }
         draw(ui, app, &mut st, dialogs, actions);
     });
+}
+
+/// Open the exact journal entry, even when two packages use the same id.
+pub(super) fn open_change(app: &mut App, package: &str, change: &str) {
+    STATE.with(|s| s.borrow_mut().address = (None, None));
+    let address = Address::Other { kind: "pkg".into(), rest: package.into() };
+    app.hop_to(address, &format!("change/{change}"));
 }
 
 fn draw(ui: &Ui, app: &mut App, st: &mut PageState, dialogs: bool, actions: &mut Vec<Action>) {
@@ -112,10 +169,11 @@ fn draw(ui: &Ui, app: &mut App, st: &mut PageState, dialogs: bool, actions: &mut
     let id = shown(st, &list, &working.id);
     if st.shown.as_deref() != Some(id.as_str()) {
         st.ticked.clear();
+        st.history.select(None);
     }
     st.shown = Some(id.clone());
     let summary = list.iter().find(|s| s.id == id).cloned().unwrap_or_else(|| working.clone());
-    let path = format!("{} \u{b7} {}", summary.name, status_line(&summary, summary.id == working.id));
+    let path = heading_status(&summary, summary.id == working.id);
     let commands = [
         controls::HeadAction { text: "Import\u{2026}", id: "changes-import", kind: ButtonKind::Secondary, off: (!dialogs).then_some("File pickers open in the window only") },
         controls::HeadAction { text: "New package\u{2026}", id: "changes-new", kind: ButtonKind::Secondary, off: None },
@@ -126,16 +184,18 @@ fn draw(ui: &Ui, app: &mut App, st: &mut PageState, dialogs: bool, actions: &mut
         _ => {}
     }
     let mut ask = None;
-    let h = ui.content_region_avail()[1].max(1.0);
-    ui.child_window("##changes-packages").size([LIST_W, h]).build(ui, || packages(ui, st, &list, &working.id, &id, &mut ask));
-    ui.same_line();
-    ui.child_window("##changes-body").size([0.0, h]).build(ui, || {
+    let width = (ui.content_region_avail()[0] * 0.21).clamp(128.0, LIST_W);
+    theme::panel_pane(ui, "##changes-packages", width, WindowFlags::empty(), || {
+        packages(ui, st, &list, &working.id, &id, &mut ask);
+    });
+    drawer::beside(ui);
+    theme::panel_body(ui, "##changes-body", || {
         if let Some(t) = controls::section_tabs(ui, "changes-tabs", &TABS, st.tab) {
             ask = Some(Ask::Tab(t));
         }
         match st.tab {
             0 => now(ui, app, st, &summary, &working, &mut ask),
-            1 => coming(ui, "History", "Each package's changes, newest first, with who made them and what each did. Coming next."),
+            1 => history::draw(ui, app, &mut st.history, &id),
             2 => coming(ui, "Against disc", "Everything this package does to each map, against the disc. Coming next."),
             _ => super::package_bar::stack_body(ui, app, dialogs, actions),
         }
@@ -143,7 +203,9 @@ fn draw(ui: &Ui, app: &mut App, st: &mut PageState, dialogs: bool, actions: &mut
     if let Some(ask) = ask {
         run(app, st, &id, ask);
     }
-    move_dialog(ui, app, st);
+    if move_dialog(ui, app, &mut st.moving) {
+        st.ticked.clear();
+    }
 }
 
 /// A tab that is not built yet: what it will hold.
@@ -155,8 +217,7 @@ fn coming(ui: &Ui, title: &str, hint: &str) {
 /// marked, each with its count.
 fn packages(ui: &Ui, st: &mut PageState, list: &[Summary], working: &str, shown: &str, ask: &mut Option<Ask>) {
     drawer::section(ui, "Packages", Some(list.len()));
-    ui.set_next_item_width(-1.0);
-    ui.input_text("##changes-filter", &mut st.filter).hint(format!("{} Filter", icon::SEARCH)).build();
+    theme::search(ui, "changes-filter", "Filter", &mut st.filter, ui.content_region_avail()[0]);
     let needle = st.filter.trim().to_lowercase();
     for s in list.iter().filter(|s| needle.is_empty() || s.name.to_lowercase().contains(&needle) || s.id.contains(&needle)) {
         let _id = ui.push_id(s.id.as_str());
@@ -317,6 +378,7 @@ fn run(app: &mut App, st: &mut PageState, pkg: &str, ask: Ask) {
         Ask::Show(id) => {
             st.shown = Some(id);
             st.ticked.clear();
+            st.history.select(None);
             Ok(())
         }
         Ask::Tab(t) => {
@@ -345,14 +407,7 @@ fn run(app: &mut App, st: &mut PageState, pkg: &str, ask: Ask) {
             app.info(format!("{}: reverted {}", app.package_name(pkg), crate::app::frame::plural(n, "row", "rows")));
         }),
         Ask::Move(rows) => {
-            // The working package first, else the first other one.
-            let working = app.working_summary().id;
-            let to = if working != pkg {
-                working
-            } else {
-                app.package_summaries().iter().find(|s| s.id != pkg).map_or_else(String::new, |s| s.id.clone())
-            };
-            st.moving = Some(MoveOpen { from: pkg.to_owned(), rows, to, ..MoveOpen::default() });
+            st.moving = Some(MoveOpen::new(app, pkg, MoveSelection::Rows(rows)));
             Ok(())
         }
         Ask::SaveAll => {
@@ -378,34 +433,30 @@ fn run(app: &mut App, st: &mut PageState, pkg: &str, ask: Ask) {
 }
 
 /// **Move N rows**: from, to (another package or a new one), and Move.
-fn move_dialog(ui: &Ui, app: &mut App, st: &mut PageState) {
-    let Some(mut open) = st.moving.take() else { return };
+pub(super) fn move_dialog(ui: &Ui, app: &mut App, slot: &mut Option<MoveOpen>) -> bool {
+    let Some(mut open) = slot.take() else { return false };
     if !ui.is_popup_open(MOVE) {
         ui.open_popup(MOVE);
     }
     let mut shown = true;
     let done = {
-        let Some(_modal) = controls::auto_dialog(ui, MOVE, Some(&mut shown)) else {
-            if shown {
-                st.moving = Some(open);
-            }
-            return;
-        };
-        move_body(ui, app, &mut open)
+        controls::auto_dialog(ui, MOVE, Some(&mut shown)).map(|_modal| move_body(ui, app, &mut open))
     };
-    if done {
-        st.ticked.clear();
-    } else if shown {
-        st.moving = Some(open);
+    if done.is_none_or(|(closed, _)| !closed) && shown {
+        *slot = Some(open);
     }
+    done.is_some_and(|(_, moved)| moved)
 }
 
-/// The Move dialog's body. Whether it closed.
-fn move_body(ui: &Ui, app: &mut App, open: &mut MoveOpen) -> bool {
+/// The Move dialog's body. Whether it closed and whether it moved rows.
+fn move_body(ui: &Ui, app: &mut App, open: &mut MoveOpen) -> (bool, bool) {
     let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 420.0));
-    theme::section(ui, format!("Move {}", crate::app::frame::plural(open.rows.len(), "row", "rows")));
-    let words: Vec<String> = open.rows.iter().take(4).map(RowKey::word).collect();
-    let more = open.rows.len().saturating_sub(4);
+    let (n, words): (_, Vec<String>) = match &open.selection {
+        MoveSelection::Rows(rows) => (rows.len(), rows.iter().take(4).map(RowKey::word).collect()),
+        MoveSelection::Save { rows, .. } => (rows.len(), rows.iter().take(4).cloned().collect()),
+    };
+    theme::section(ui, format!("Move {}", crate::app::frame::plural(n, "row", "rows")));
+    let more = n.saturating_sub(4);
     ui.text_disabled(if more > 0 { format!("{} and {more} more", words.join(", ")) } else { words.join(", ") });
     ui.text(format!("From  {}", app.package_name(&open.from)));
     let list = app.package_summaries();
@@ -423,7 +474,7 @@ fn move_body(ui: &Ui, app: &mut App, open: &mut MoveOpen) -> bool {
         }
     }
     if open.to.is_empty() {
-        ui.input_text("##move-new-name", &mut open.new_name).hint("New package name").build();
+        controls::name_input(ui, "##move-new-name", &mut open.new_name, "New package name", controls::dialog_width(ui, 260.0), false);
     }
     ui.text_disabled("The rows leave one package and join the other. Both say it in the Log.");
     if let Some(e) = &open.error {
@@ -439,34 +490,43 @@ fn move_body(ui: &Ui, app: &mut App, open: &mut MoveOpen) -> bool {
     });
     if cancel {
         ui.close_current_popup();
-        return true;
+        return (true, false);
     }
     if !go {
-        return false;
+        return (false, false);
     }
     let to = if open.to.is_empty() {
         let name = open.new_name.trim().to_owned();
         let id = crate::app::edit_target::slug_of(&name);
         if let Err(e) = crate::app::package_doc::new(&app.data_root(), &id, &name) {
             open.error = Some(e.to_string());
-            return false;
+            return (false, false);
         }
         app.packages_changed();
         id
     } else {
         open.to.clone()
     };
-    match app.move_rows(&open.from, &to, &open.rows) {
-        Ok(moved) => {
+    let result = match &open.selection {
+        MoveSelection::Rows(rows) => app.move_rows(&open.from, &to, rows).map(|moved| {
+            let mut errors = Vec::new();
             for (k, why) in &moved.left {
-                app.error(format!("{}: {why}", k.word()));
+                errors.push(format!("{}: {why}", k.word()));
             }
+            for e in errors {
+                app.error(e);
+            }
+        }),
+        MoveSelection::Save { id, .. } => app.move_tag_save(&open.from, &to, id),
+    };
+    match result {
+        Ok(()) => {
             ui.close_current_popup();
-            true
+            (true, true)
         }
         Err(e) => {
             open.error = Some(e);
-            false
+            (false, false)
         }
     }
 }
@@ -504,5 +564,16 @@ mod tests {
         assert_eq!(status_line(&s, true), "working \u{b7} on \u{b7} 12 changes \u{b7} v2");
         let u = Summary { id: SCRATCH.into(), name: "Unsorted".into(), changes: 1, on: true, release: None, written: None };
         assert_eq!(status_line(&u, false), "on \u{b7} 1 change \u{b7} cannot be released");
+    }
+
+    #[test]
+    fn the_unsorted_heading_explains_how_to_release_saved_changes() {
+        let unsorted = Summary { id: SCRATCH.into(), name: "Unsorted".into(), changes: 0, on: true, release: None, written: None };
+        assert_eq!(
+            heading_status(&unsorted, true),
+            "Unsorted · working · on · 0 changes · cannot be released · Move saved changes to a named package to release them. On Now, tick rows and choose Move to…"
+        );
+        let named = Summary { id: "br".into(), name: "Reach BR".into(), ..unsorted };
+        assert_eq!(heading_status(&named, true), "Reach BR · working · on · 0 changes");
     }
 }

@@ -26,6 +26,9 @@ const RESCAN: Duration = Duration::from_secs(5);
 pub struct Found {
     snapshot: Arc<Snapshot>,
     states: Vec<(Kind, Install)>,
+    /// An unreadable folder and an empty folder both produce an empty
+    /// scan. Keep the worker's result so the UI can tell them apart.
+    pub(super) folder_error: Option<std::io::ErrorKind>,
 }
 
 impl std::ops::Deref for Found {
@@ -44,7 +47,7 @@ impl Found {
         snapshot.folder = folder;
         snapshot.scan = scan;
         snapshot.levels = levels;
-        Self { snapshot: Arc::new(snapshot), states: Vec::new() }
+        Self { snapshot: Arc::new(snapshot), states: Vec::new(), folder_error: None }
     }
 
     /// Set a kind's install state (tests).
@@ -93,6 +96,8 @@ struct Watch {
 #[derive(Default)]
 pub struct ContentSources {
     folder: Option<PathBuf>,
+    /// A repair from Home brings this source into view on the Games page.
+    pub(super) reveal: Option<String>,
     found: Option<Arc<Found>>,
     watch: Option<Watch>,
     install: Option<Arc<Mutex<Progress>>>,
@@ -108,6 +113,8 @@ pub struct ContentSources {
     store: Option<Arc<dyn StoreLevels>>,
     /// A level whose source is installing: it opens when the install ends.
     open_after: Option<OpenWith>,
+    /// A look was asked for ([`App::content_rescan`]) and has not landed.
+    rescanning: bool,
 }
 
 /// The folder Studio looks in: the folder of `H2_DISC`, else the
@@ -148,11 +155,12 @@ fn watch(mut folder: PathBuf, data: PathBuf, ask: Receiver<Ask>, found: Sender<F
     let mut force = true;
     loop {
         let snapshot = Arc::new(Snapshot::gather(&folder, None));
-        let fp = snapshot.scan.fingerprint();
+        let folder_error = std::fs::read_dir(&folder).err().map(|e| e.kind());
+        let fp = (snapshot.scan.fingerprint(), folder_error);
         if force || last != Some(fp) {
             let ark = ark_install::Ark::from_snapshot(snapshot.clone(), data.clone());
             let states = Kind::ALL.map(|k| (k, ark.state(k))).to_vec();
-            let look = Found { snapshot, states };
+            let look = Found { snapshot, states, folder_error };
             if found.send(look).is_err() {
                 return;
             }
@@ -179,6 +187,7 @@ impl App {
 
     /// Look in `folder` from now on (the agent API, tests).
     pub fn set_content_folder(&mut self, folder: PathBuf) {
+        self.imports.home_rows = None;
         self.content.found = None;
         self.content.folder = Some(folder.clone());
         if let Some(w) = &self.content.watch
@@ -188,9 +197,25 @@ impl App {
         }
     }
 
+    /// Ask the worker to look at the folder again now (the Games page's
+    /// **Rescan**); its look replaces the last one when it lands.
+    pub fn content_rescan(&mut self) {
+        if let Some(w) = &self.content.watch
+            && w.ask.send(Ask::Rescan).is_ok()
+        {
+            self.content.rescanning = true;
+        }
+    }
+
+    /// A look at the folder is on its way: the first one, or one asked for.
+    pub fn content_scanning(&self) -> bool {
+        self.content.rescanning || (self.content.found.is_none() && self.content_folder().is_some())
+    }
+
     /// Show `found` as the last look at the folder (tests).
     #[cfg(test)]
     pub(crate) fn set_content_for_test(&mut self, found: Found) {
+        self.imports.home_rows = None;
         self.content.folder = Some(found.folder.clone());
         self.content.found = Some(Arc::new(found));
     }
@@ -198,6 +223,10 @@ impl App {
     /// The last look at the folder; `None` until the first lands.
     pub fn content(&self) -> Option<&Found> {
         self.content.found.as_deref()
+    }
+
+    pub(crate) fn take_games_source(&mut self) -> Option<String> {
+        self.content.reveal.take()
     }
 
     /// The install in flight.
@@ -243,6 +272,8 @@ impl App {
             }
         }
         if landed {
+            self.imports.home_rows = None;
+            self.content.rescanning = false;
             self.read_level_pictures();
         }
         self.take_level_pictures();
@@ -251,6 +282,7 @@ impl App {
             p.finished.clone().map(|r| (p.source.clone(), r))
         });
         if let Some((source, result)) = ended {
+            self.imports_forget();
             self.content.install = None;
             let after = self.content.open_after.take();
             if let Some(open) = after {
@@ -279,6 +311,7 @@ impl App {
             let Ok(look) = w.found.recv_timeout(left) else { return false };
             if self.content.folder.as_ref().is_none_or(|f| *f == look.folder) {
                 self.content.found = Some(Arc::new(look));
+                self.imports.home_rows = None;
                 self.read_level_pictures();
                 self.poll_content();
                 return true;
@@ -427,6 +460,7 @@ impl App {
             job,
             ..Progress::default()
         }));
+        self.imports.home_rows = None;
         self.content.install = Some(Arc::clone(&progress));
         self.content.last = None;
         Ok((s, snapshot, self.data_root(), progress))
@@ -557,6 +591,26 @@ impl App {
         let (_, look) = mpsc::channel();
         self.content.watch = Some(Watch { found: look, ask });
         self.set_content_for_test(found);
+    }
+
+    /// Observe the real rescan requests without reading a fixture from disk.
+    #[cfg(test)]
+    pub(crate) fn listen_for_rescan(&mut self) -> impl Fn() -> bool + use<> {
+        let (ask, requests) = mpsc::channel();
+        let (_, found) = mpsc::channel();
+        self.content.watch = Some(Watch { found, ask });
+        move || matches!(requests.try_recv(), Ok(Ask::Rescan))
+    }
+
+    /// A first look at `folder` that has not landed (shot tests): the page
+    /// says it is reading the folder.
+    #[cfg(test)]
+    pub(crate) fn set_scanning_for_shot(&mut self, folder: PathBuf) {
+        let (ask, _) = mpsc::channel();
+        let (_, look) = mpsc::channel();
+        self.content.watch = Some(Watch { found: look, ask });
+        self.content.folder = Some(folder);
+        self.content.found = None;
     }
 
     /// Give level `stem` of the source at `path` a picture (shot tests).

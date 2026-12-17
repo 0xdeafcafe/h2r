@@ -260,6 +260,7 @@ impl Gen {
                 };
                 array(&t, rd, o, *bytes as usize, *count)
             }
+            Kind::Text { len } => array("u8", "u8_at", o, 1, *len),
             Kind::Float { count } => array("f32", "f32_at", o, 4, *count),
             Kind::Enum { bytes, .. } | Kind::Flags { bytes, .. } => {
                 let (t, rd) = match bytes {
