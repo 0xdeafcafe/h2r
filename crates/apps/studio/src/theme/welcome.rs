@@ -12,7 +12,8 @@ use dear_imgui_rs::{DrawFlags, TextureId, Ui};
 use super::{
     ACCENT, BOLD_FONT, CAPTION_FONT, CONTROL_BORDER, CONTROL_BORDER_HOVER, CONTROL_R, Chevron, DIM, FAINT, Face,
     IMAGE, MEDIUM_FONT, PICTURE_TIP, Paint, Press, RULE, TEXT, black, caption_line, chevron_on, control_h, faded,
-    fit, icon_size, ink, nav_ring, paint, paint_face, press_box, rgb, white, wrap_lines,
+    card_nav_ring, container_r, fit, icon_size, ink, nav_ring, paint, paint_card_face, pill_r, press_box, rgb, white,
+    wrap_lines,
 };
 
 /// Home's column: the work area less [`HOME_MARGIN`] each side, at most
@@ -304,8 +305,8 @@ pub fn heading(ui: &Ui, text: &str, link: Option<&str>) -> bool {
 /// picture wherever a level is shown ([`poster_of`] gives its tone): its
 /// tone's wash from lit at the top to deep at the foot, a sheen at the top
 /// left, a ring's arc on the horizon and `glyph` faint at the top right.
-/// `round_top` rounds its top corners (a card's picture); the hero's is
-/// square.
+/// `round_top` rounds the picture at the top of a card. The hero clips
+/// the complete composition after painting the scrim and rail.
 pub(crate) fn poster(ui: &Ui, dl: &Paint, a: [f32; 2], b: [f32; 2], p: Poster, glyph: &str, round_top: f32) {
     let (w, h) = (b[0] - a[0], b[1] - a[1]);
     if round_top > 0.0 {
@@ -535,17 +536,30 @@ pub fn hero(ui: &Ui, look: &HeroLook<'_>) -> HeroRoom {
             }
         }
         dl.add_rect(a, [x + HERO_RAIL, b[1]], ink(accent)).filled(true).build();
+        // The gradients and portrait quad have no corner flags. Cover only
+        // the outside of each corner with the surrounding page colour.
+        let r = container_r(0.0).min(w * 0.5).min(h * 0.5);
+        if r > 0.0 {
+            let _clip = dl.clip(a, b);
+            let (left, right, top, bottom) = (x + r, b[0] - r, y + r, b[1] - r);
+            let centres = [[right, bottom], [left, bottom], [left, top], [right, top]];
+            for (i, centre) in centres.into_iter().enumerate() {
+                let from = i as f32 * PI * 0.5;
+                dl.add_arc(centre, 1.5 * r, from, from + PI * 0.5, ink(super::CANVAS), r);
+            }
+        }
     }
     if let Some((texture, size, fw, fh)) = frame {
         let at = [x + w - pad - fw, (y + (h - fh) * 0.5).round()];
         let end = [at[0] + fw, at[1] + fh];
+        let radius = container_r(CONTROL_R);
         dl.add_rect([at[0] + 2.0, at[1] + 6.0], [end[0] + 2.0, end[1] + 6.0], ink(black(0.45)))
-            .rounding(CONTROL_R)
+            .rounding(radius)
             .filled(true)
             .build();
         let (uv0, uv1) = cover(size, [fw, fh]);
-        ui.get_window_draw_list().add_image_rounded(texture, at, end, uv0, uv1, ink(IMAGE), CONTROL_R, DrawFlags::ROUND_ALL);
-        dl.add_rect([at[0] + 0.5, at[1] + 0.5], [end[0] - 0.5, end[1] - 0.5], ink(white(0.18))).rounding(CONTROL_R).build();
+        ui.get_window_draw_list().add_image_rounded(texture, at, end, uv0, uv1, ink(IMAGE), radius, DrawFlags::ROUND_ALL);
+        dl.add_rect([at[0] + 0.5, at[1] + 0.5], [end[0] - 0.5, end[1] - 0.5], ink(white(0.18))).rounding(radius).build();
     }
     let tx = x + pad;
     let mut ty = (y + (h - text_h) * 0.5).round();
@@ -634,9 +648,9 @@ pub fn level_card(ui: &Ui, label: &str, w: f32, card: &CardLook<'_>) -> bool {
     let (clicked, hovered, held) = press_box(ui, label, [w, h]);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
-    paint_face(&dl, [x, y], [x + w, y + h], Face::Well, Press { selected: false, hovered, held });
+    paint_card_face(&dl, [x, y], [x + w, y + h], Face::Well, Press { selected: false, hovered, held });
     let (a, b) = ([x + 1.0, y + 1.0], [x + w - 1.0, y + 1.0 + card_picture_h(w)]);
-    let round = 0.0;
+    let round = (container_r(0.0) - 1.0).max(0.0);
     match card.picture {
         Some((texture, size)) => {
             let (uv0, uv1) = cover(size, [b[0] - a[0], b[1] - a[1]]);
@@ -667,8 +681,8 @@ pub fn level_card(ui: &Ui, label: &str, w: f32, card: &CardLook<'_>) -> bool {
         dl.add_text([left, top + title_h + 3.0], ink(DIM), fit(ui, card.line, room));
     }
     let border = if hovered { CONTROL_BORDER_HOVER } else { CONTROL_BORDER };
-    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).build();
-    nav_ring(ui);
+    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(container_r(0.0)).build();
+    card_nav_ring(ui);
     clicked
 }
 
@@ -690,7 +704,7 @@ pub fn tile_h(ui: &Ui, w: f32, about: &str) -> f32 {
     (TILE_PAD + TILE_BADGE + 10.0 + lines as f32 * caption_line(ui) + TILE_PAD).round()
 }
 
-/// A start tile at the cursor, `size` big: a square tile with
+/// A start tile at the cursor, `size` big: a card with
 /// its icon badge and title, a chevron, and what
 /// it opens under them. `label` is its ID. Whether it was clicked.
 pub fn start_tile(ui: &Ui, label: &str, size: [f32; 2], tile: &TileLook<'_>) -> bool {
@@ -698,14 +712,15 @@ pub fn start_tile(ui: &Ui, label: &str, size: [f32; 2], tile: &TileLook<'_>) -> 
     let (clicked, hovered, held) = press_box(ui, label, size);
     let [x, y] = ui.item_rect_min();
     let dl = paint();
-    paint_face(&dl, [x, y], [x + w, y + h], Face::Well, Press { selected: false, hovered, held });
+    paint_card_face(&dl, [x, y], [x + w, y + h], Face::Well, Press { selected: false, hovered, held });
     let (bx, by) = (x + TILE_PAD, y + TILE_PAD);
+    let badge_radius = pill_r(TILE_BADGE_R, TILE_BADGE);
     dl.add_rect([bx, by], [bx + TILE_BADGE, by + TILE_BADGE], ink(faded(tile.tint, 0.16)))
-        .rounding(TILE_BADGE_R)
+        .rounding(badge_radius)
         .filled(true)
         .build();
     dl.add_rect([bx + 0.5, by + 0.5], [bx + TILE_BADGE - 0.5, by + TILE_BADGE - 0.5], ink(faded(tile.tint, 0.35)))
-        .rounding(TILE_BADGE_R)
+        .rounding(badge_radius)
         .build();
     {
         let _icon = icon_size(ui, TILE_ICON);
@@ -737,8 +752,8 @@ pub fn start_tile(ui: &Ui, label: &str, size: [f32; 2], tile: &TileLook<'_>) -> 
         }
     }
     let border = if hovered || held { CONTROL_BORDER_HOVER } else { CONTROL_BORDER };
-    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).build();
-    nav_ring(ui);
+    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(container_r(0.0)).build();
+    card_nav_ring(ui);
     clicked
 }
 
