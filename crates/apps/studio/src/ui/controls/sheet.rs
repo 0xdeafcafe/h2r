@@ -13,7 +13,7 @@ use crate::theme;
 
 /// A section's title row and the horizontal and vertical insets below it.
 pub const TITLE_H: f32 = 26.0;
-pub const SECTION_PAD: [f32; 2] = [8.0, 6.0];
+pub const SECTION_PAD: [f32; 2] = [GAP; 2];
 /// The lead column: the change bar and the gap after it.
 pub const LEAD: f32 = 8.0;
 /// The change bar's width.
@@ -34,7 +34,7 @@ pub const M: f32 = VALUE;
 pub const WIDE: f32 = 560.0;
 pub const MENU: f32 = 24.0;
 pub const RESET: f32 = 24.0;
-pub const GAP: f32 = 8.0;
+pub const GAP: f32 = theme::GAP;
 
 /// A control's width class: S is [`S`] (96), M the room up to [`VALUE`]
 /// (280), L the room up to [`WIDE`] (560).
@@ -559,10 +559,10 @@ mod tests {
     }
 
     /// The 13 pt title, facts and menu share the 26 pt row's centre.
-    /// Each section leaves 8 pt beside the fields and 6 pt above and below.
+    /// The fields have an 8 pt inset on all four sides.
     #[test]
     fn a_section_heads_parts_share_one_centre_line() {
-        assert_eq!((TITLE_H, SECTION_PAD), (26.0, [8.0, 6.0]));
+        assert_eq!((TITLE_H, SECTION_PAD), (26.0, [8.0, 8.0]));
         for height in [theme::FONT_SIZE, theme::CAPTION_SIZE, MENU] {
             let centre = Section::top(100.0, TITLE_H, height) + height * 0.5;
             assert!((centre - 113.0).abs() <= 0.5);

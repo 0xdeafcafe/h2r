@@ -69,7 +69,7 @@ struct Part {
 
 /// The live part's dot, and the gap after it.
 const DOT: f32 = 6.0;
-const DOT_GAP: f32 = 5.0;
+const DOT_GAP: f32 = theme::TIGHT;
 
 /// Under this document width the bar drops the size and the format.
 const NARROW: f32 = 720.0;

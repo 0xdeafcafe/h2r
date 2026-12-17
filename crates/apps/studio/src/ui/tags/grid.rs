@@ -152,6 +152,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!((ROW_GAP, SECTION_GAP), (2.0, 8.0));
+        assert_eq!((ROW_GAP, SECTION_GAP), (4.0, 8.0));
+        assert_eq!((ASIDE_ROW_GAP, ASIDE_SECTION_GAP), (4.0, 8.0));
     }
 }

@@ -356,7 +356,7 @@ pub fn notes(layout: &Layout) -> Vec<Value> {
 }
 
 /// Space inside a note's box, in points.
-const NOTE_PAD: f32 = 6.0;
+const NOTE_PAD: f32 = theme::GAP;
 
 /// A section's note in a box, under the section's rule.
 pub(super) fn note_box(ui: &Ui, text: &str) {
@@ -366,7 +366,9 @@ pub(super) fn note_box(ui: &Ui, text: &str) {
     ui.indent_by(NOTE_PAD);
     {
         let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
-        ui.text_wrapped(text);
+        let right = ui.cursor_pos()[0] + (width - 2.0 * NOTE_PAD).max(1.0);
+        let _wrap = ui.push_text_wrap_pos(right);
+        ui.text(text);
     }
     ui.unindent_by(NOTE_PAD);
     let bottom = ui.item_rect_max()[1] + NOTE_PAD;
@@ -374,7 +376,8 @@ pub(super) fn note_box(ui: &Ui, text: &str) {
         .add_rect([x, y], [x + width, bottom], theme::RULE)
         .rounding(theme::container_r(3.0))
         .build();
-    ui.dummy([0.0, NOTE_PAD]);
+    ui.set_cursor_screen_pos([x, bottom]);
+    ui.dummy([width, 0.0]);
 }
 
 impl Cx<'_, '_> {

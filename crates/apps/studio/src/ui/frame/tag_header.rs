@@ -36,7 +36,7 @@ const CHIP_R: f32 = 11.0;
 const CHIP_PAD: f32 = 8.0;
 /// A chip's dot and the gap after it; a chip's chevron and the gap before it.
 const DOT: f32 = 6.0;
-const DOT_GAP: f32 = 6.0;
+const DOT_GAP: f32 = theme::TIGHT;
 const CHEVRON: f32 = 8.0;
 /// The least the scope chip is cut to: it never drops.
 const MIN_SCOPE: f32 = 72.0;
@@ -45,7 +45,7 @@ const MIN_SCOPE: f32 = 72.0;
 const COMMAND_H: f32 = 26.0;
 const SAVE_W: f32 = 64.0;
 const NAV: f32 = 26.0;
-const NAV_GAP: f32 = 2.0;
+const NAV_GAP: f32 = theme::TIGHT;
 const DIVIDER_H: f32 = 16.0;
 /// Copy path's button side, and the gap before it.
 const COPY: f32 = 18.0;

@@ -361,7 +361,7 @@ fn aside_head(ui: &Ui, app: &mut App, at: [f32; 2], w: f32, sound: bool) -> f32 
     if theme::chevron_button(ui, "tag-aside-fold", FOLD_TIP, theme::Chevron::Right) {
         app.frame.aside_folded = true;
     }
-    grid::HEAD_H + grid::ASIDE_ROW_GAP
+    grid::HEAD_H + grid::ASIDE_SECTION_GAP
 }
 
 /// The folded side panel: a rail ([`layout::RAIL`]) at screen `at`, `h`
@@ -1311,7 +1311,7 @@ pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId,
         + super::controls::filter_chip_width(ui, None, "Unnamed")
         + divider_w
         + compare_w
-        + if lists { grid::GAP + 2.0 * h + 2.0 } else { 0.0 };
+        + if lists { grid::GAP + 2.0 * h + theme::TIGHT } else { 0.0 };
     let folded = FIND_W.min(room * 0.5) + divider_w + changed_w + rest_w > room;
     let available = room - divider_w - changed_w - 2.0 * grid::GAP - h;
     let wrap = folded && available < 140.0 + compare_w;
@@ -1380,11 +1380,11 @@ pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId,
     // At the right edge: the lists' open and fold.
     if lists && !folded {
         let right = x0 + width - grid::EDGE;
-        ui.set_cursor_screen_pos([right - 2.0 * h - 2.0, y0]);
+        ui.set_cursor_screen_pos([right - 2.0 * h - theme::TIGHT, y0]);
         if theme::chevron_button(ui, "tag-expand-all", "Open every list", theme::Chevron::Down) {
             expand = Some(fields::form::Expand::All);
         }
-        ui.same_line_with_spacing(0.0, 2.0);
+        ui.same_line_with_spacing(0.0, theme::TIGHT);
         if theme::chevron_button(ui, "tag-collapse-all", "Fold every list", theme::Chevron::Up) {
             expand = Some(fields::form::Expand::None);
         }

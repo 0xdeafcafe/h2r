@@ -304,12 +304,13 @@ impl Cx<'_, '_> {
 
 const TILE_H: f32 = 44.0;
 const PAD: f32 = sheet::GAP;
+const EDGE: f32 = theme::WINDOW_PADDING[0];
 
 impl State {
     fn draw<'a>(&mut self, ui: &Ui, facts: &'a Facts, changed: usize, group: FourCC) -> Option<&'a str> {
         let [x, y] = ui.cursor_screen_pos();
         let width = ui.content_region_avail()[0].max(1.0);
-        let inner = (width - 2.0 * PAD).max(1.0);
+        let inner = (width - 2.0 * EDGE).max(1.0);
         let pages = facts.tiles.len().div_ceil(PAGE).max(1);
         self.page = self.page.min(pages - 1);
         let tiles = &facts.tiles[self.page * PAGE..facts.tiles.len().min((self.page + 1) * PAGE)];
@@ -332,13 +333,13 @@ impl State {
         let _clip = dl.clip([x, y], [x + width, y + height]);
         {
             let _title = theme::push_title_at(ui, theme::PANE_TITLE_SIZE);
-            dl.add_text([x + PAD, y + ((sheet::TITLE_H - ui.text_line_height()) * 0.5).round()], theme::TEXT, "Summary");
+            dl.add_text([x + EDGE, y + ((sheet::TITLE_H - ui.text_line_height()) * 0.5).round()], theme::TEXT, "Summary");
         }
         let rule = y + sheet::TITLE_H - 0.5;
         dl.add_line([x + 1.0, rule], [x + width - 1.0, rule], theme::LINE).build();
         if pages > 1 {
             let size = theme::control_h();
-            let right = x + width - PAD - size;
+            let right = x + width - EDGE - size;
             ui.set_cursor_screen_pos([right - size, y + 1.0]);
             if theme::chevron_button(ui, "summary-prev", "Previous facts", theme::Chevron::Left) {
                 self.page = (self.page + pages - 1) % pages;
@@ -352,7 +353,7 @@ impl State {
             dl.add_text([right - size - PAD - ui.calc_text_size(&page)[0], y + 7.0], theme::DIM, page);
         }
         if portrait && let Some(pic) = picture {
-            image(ui, pic, [x + PAD, top], [lead - PAD, foot - top - PAD]);
+            image(ui, pic, [x + EDGE, top], [lead - PAD, foot - top - PAD]);
         }
         // Scope Tab to this pane. The application does not enable global
         // ImGui keyboard navigation. Leave text edits and other panes alone.
@@ -379,7 +380,7 @@ impl State {
         }
         let mut jump = None;
         for (i, tile) in tiles.iter().enumerate() {
-            let left = x + PAD + lead + (step * (i % cols) as f32).round();
+            let left = x + EDGE + lead + (step * (i % cols) as f32).round();
             let y = top + (TILE_H + PAD) * (i / cols) as f32;
             ui.set_cursor_screen_pos([left, y]);
             if tab && self.focus == Some(i) {
@@ -390,7 +391,7 @@ impl State {
                 jump = Some(tile.path.as_str());
             }
         }
-        ui.set_cursor_screen_pos([x + PAD, foot]);
+        ui.set_cursor_screen_pos([x + EDGE, foot]);
         {
             let _caption = theme::push_caption(ui);
             let text = if changed == controls::UNCOUNTED { "Changed".into() } else { format!("{changed} changed") };
@@ -401,14 +402,14 @@ impl State {
             }
             let (click, hot, _) = theme::press_box(ui, &format!("{text}###summary-changed"), [w.min(inner), h]);
             let baseline = foot + ((h - ui.text_line_height()) * 0.5).round();
-            dl.add_text([x + PAD, baseline], theme::ACCENT_BRIGHT, &text);
+            dl.add_text([x + EDGE, baseline], theme::ACCENT_BRIGHT, &text);
             if hot {
-                dl.add_line([x + PAD, foot + h - 2.0], [x + w, foot + h - 2.0], theme::ACCENT_BRIGHT).build();
+                dl.add_line([x + EDGE, foot + h - 2.0], [x + EDGE + w - PAD, foot + h - 2.0], theme::ACCENT_BRIGHT).build();
             }
             ui.set_item_tooltip("Show changed fields in this tag");
             self.filtered = click || enter(ui, self.focus == Some(n), false);
             let count = format!("{} of {} set", facts.set, facts.total);
-            dl.add_text([x + PAD + w + PAD, baseline], theme::DIM, count);
+            dl.add_text([x + EDGE + w + PAD, baseline], theme::DIM, count);
         }
         if jump.is_some() || self.filtered {
             self.focus = None;
@@ -432,16 +433,18 @@ impl Tile {
         dl.add_rect([x + 0.5, y + 0.5], [end[0] - 0.5, end[1] - 0.5], line).rounding(theme::container_r(0.0)).build();
         let room = (w - 2.0 * PAD).max(1.0);
         if let Some(pic) = model {
-            image(ui, pic, [x + PAD, y + 2.0], [room, TILE_H - 4.0]);
+            image(ui, pic, [x + PAD, y + theme::TIGHT], [room, TILE_H - 2.0 * theme::TIGHT]);
         } else {
+            let pair_h = theme::MICRO_SIZE + theme::TIGHT + theme::PANE_TITLE_SIZE;
+            let top = y + ((TILE_H - pair_h) * 0.5).round();
             {
                 let _medium = theme::push_medium(ui);
                 let _small = ui.push_font_with_size(None, theme::MICRO_SIZE);
-                dl.add_text([x + PAD, y + 6.0], theme::FAINT, controls::fit_text(ui, &self.label, room));
+                dl.add_text([x + PAD, top], theme::FAINT, controls::fit_text(ui, &self.label, room));
             }
             let _value = theme::push_title_at(ui, theme::PANE_TITLE_SIZE);
             let ink = if self.set { theme::TEXT } else { theme::DIM };
-            dl.add_text([x + PAD, y + 22.0], ink, controls::fit_text(ui, &self.value, room));
+            dl.add_text([x + PAD, top + theme::MICRO_SIZE + theme::TIGHT], ink, controls::fit_text(ui, &self.value, room));
         }
         let value = self.value.trim_end_matches('.').replace(['\n', '\r'], " ");
         ui.set_item_tooltip(format!("Go to {} · {value}", self.label));

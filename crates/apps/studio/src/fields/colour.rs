@@ -36,7 +36,7 @@ pub const RECENT: usize = 12;
 /// Saved colours kept, in the order they were saved.
 pub const SAVED: usize = 24;
 /// Inset between the preview and the well's outline.
-const INSET: f32 = 3.0;
+const INSET: f32 = theme::TIGHT;
 /// A recent or saved colour's swatch in the dialog, in points.
 const CHIP: [f32; 2] = [20.0, 20.0];
 /// The largest intensity the dialog's drag reaches.

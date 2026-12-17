@@ -403,7 +403,8 @@ fn menu_row(ui: &Ui, app: &mut App) {
     if theme::inset_dots(ui, "##tag-outline-more", "The outline's order", h) {
         crate::ui::controls::open_popup_below(ui, "##tag-outline-menu");
     }
-    ui.set_cursor_screen_pos([at[0], at[1] + super::grid::HEAD_H]);
+    let gap = super::grid::GAP - ui.clone_style().item_spacing()[1];
+    ui.set_cursor_screen_pos([at[0], at[1] + super::grid::HEAD_H + gap]);
     ui.dummy([1.0, 0.0]);
     if let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "##tag-outline-menu") {
         for (label, own) in [("Own fields first##outline-own-first", true), ("Storage order", false)] {

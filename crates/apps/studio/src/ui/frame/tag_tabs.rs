@@ -13,11 +13,11 @@ use crate::ui::tags::grid::{GAP, TABS_H};
 use crate::ui::tags::keys;
 
 /// The gap between two tabs' words, and the selected tab's underline.
-const TAB_GAP: f32 = 20.0;
+const TAB_GAP: f32 = theme::GROUP_GAP;
 const UNDERLINE: f32 = 2.0;
 /// A mark's dot after a tab's words, and the gap before it.
 const MARK: f32 = 6.0;
-const MARK_GAP: f32 = 5.0;
+const MARK_GAP: f32 = theme::TIGHT;
 /// The side panel's fold at the row's right end.
 const FOLD: f32 = 26.0;
 
@@ -103,7 +103,7 @@ impl Studio {
                 Some(Mark::Unsaved(n)) => n.to_string(),
                 _ => String::new(),
             };
-            let count_w = if count.is_empty() { 0.0 } else { ui.calc_text_size(&count)[0] + 2.0 };
+            let count_w = if count.is_empty() { 0.0 } else { ui.calc_text_size(&count)[0] + MARK_GAP };
             let mark_w = if m.is_some() { MARK_GAP + MARK + count_w } else { 0.0 };
             let w = words + mark_w;
             // The hit area reaches half a gap either side of the words.
@@ -124,7 +124,7 @@ impl Studio {
                 };
                 dl.add_circle(c, MARK * 0.5, ink).filled(true).build();
                 if !count.is_empty() {
-                    dl.add_text([x + words + MARK_GAP + MARK + 2.0, text_y], theme::DIM, &count);
+                    dl.add_text([x + words + MARK_GAP + MARK + MARK_GAP, text_y], theme::DIM, &count);
                 }
             }
             if on {
