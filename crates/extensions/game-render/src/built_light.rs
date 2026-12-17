@@ -347,13 +347,25 @@ struct Entry {
     /// The newest job's generation and how many keys its change relit.
     asked: (u64, usize),
     lit: Option<Lit>,
-    vertices: usize,
+    model: Arc<BodyModel>,
+}
+
+// Vertices are grouped by material. Changing one face can move a sample
+// without changing the number of vertices. Compare only after a rebuild.
+fn same_samples(a: &Arc<BodyModel>, b: &Arc<BodyModel>) -> bool {
+    if Arc::ptr_eq(a, b) {
+        return true;
+    }
+    let (a, b) = (&a.model.vertices, &b.model.vertices);
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.position == b.position && a.normal == b.normal)
 }
 
 #[derive(Default)]
 struct State {
     map: Option<String>,
     entries: HashMap<Key, Entry>,
+    /// Map epoch, terrain mesh revision and live instance revision.
+    revision: Option<(u64, u64, u64)>,
     /// The patches' grids and the instances the scene was made of.
     grids: HashMap<String, Arc<Grid>>,
     instances: Vec<Instance>,
@@ -452,9 +464,17 @@ fn instance_box(i: &Instance) -> ([f32; 3], [f32; 3]) {
     (lo, hi)
 }
 
-/// The boxes of what changed between two sets of patches and instances:
-/// each patch whose grid is another, new or gone, and each instance that
-/// differs, new or gone, as it was and as it is.
+/// Geometry and fully glazed hulls determine which rays a piece blocks.
+/// Paint and lamp colour have no effect on a visibility ray.
+fn same_caster(a: &Instance, b: &Instance) -> bool {
+    a.hulls.len() == b.hulls.len() && a.hulls.iter().zip(&b.hulls).all(|(a, b)| {
+        a.faces.len() == b.faces.len()
+            && solids::opaque(a) == solids::opaque(b)
+            && a.faces.iter().zip(&b.faces).all(|(a, b)| a.ring == b.ring)
+    })
+}
+
+/// The old and new boxes of changed shadow casters, including arrivals and removals.
 pub fn changed(
     old_grids: &HashMap<String, Arc<Grid>>,
     new_grids: &HashMap<String, Arc<Grid>>,
@@ -464,7 +484,7 @@ pub fn changed(
     let mut out = Vec::new();
     for (id, g) in new_grids {
         match old_grids.get(id) {
-            Some(was) if Arc::ptr_eq(was, g) => {}
+            Some(was) if was == g => {}
             Some(was) => out.extend([was.bounds(), g.bounds()]),
             None => out.push(g.bounds()),
         }
@@ -472,7 +492,7 @@ pub fn changed(
     out.extend(old_grids.iter().filter(|(id, _)| !new_grids.contains_key(*id)).map(|(_, g)| g.bounds()));
     for i in new {
         match old.iter().find(|o| o.id == i.id) {
-            Some(was) if was == i => {}
+            Some(was) if same_caster(was, i) => {}
             Some(was) => out.extend([instance_box(was), instance_box(i)]),
             None => out.push(instance_box(i)),
         }
@@ -490,7 +510,8 @@ pub fn changed(
 /// triangles, the map, or the sun moved [`SUN_STEP_COS`]). An item with no
 /// bake that fits its vertices draws open to the whole sky and sun.
 pub fn frame(
-    running: Option<&str>, grids: &HashMap<String, Arc<Grid>>, instances: &[Instance], items: &[Item], sun: [f32; 3],
+    running: Option<&str>, revision: (u64, u64, u64),
+    grids: &HashMap<String, Arc<Grid>>, instances: &[Instance], items: &[Item], sun: [f32; 3],
 ) -> (Vec<ModelLight>, bool) {
     static REGISTER: std::sync::Once = std::sync::Once::new();
     REGISTER.call_once(|| engine::render::level_light::register(Box::new(BuiltGround)));
@@ -525,10 +546,18 @@ pub fn frame(
         _ => false,
     };
     let all = !same_level || state.scene.is_none() || state.sun.is_none_or(|was| dot(was, sun) < SUN_STEP_COS);
-    let boxes = changed(&state.grids, grids, &state.instances, instances);
-    if all || !boxes.is_empty() {
-        state.grids = grids.clone();
-        state.instances = instances.to_vec();
+    let edited = state.revision != Some(revision);
+    let mut boxes = Vec::new();
+    let mut fixtures_changed = false;
+    if edited {
+        boxes = changed(&state.grids, grids, &state.instances, instances);
+        fixtures_changed = fixtures(&state.instances).ne(fixtures(instances));
+        state.grids.clone_from(grids);
+        instances.clone_into(&mut state.instances);
+        state.revision = Some(revision);
+        reported = true;
+    }
+    if !same_level || state.scene.is_none() || !boxes.is_empty() || fixtures_changed {
         state.level = level.clone();
         let all_grids: Vec<Arc<Grid>> = grids.values().cloned().collect();
         let scene = Arc::new(Scene { balance: Balance::for_map(running), ..Scene::new(&all_grids, instances, level) });
@@ -544,17 +573,23 @@ pub fn frame(
     let dirty: Vec<&Item> = items
         .iter()
         .filter(|i| {
-            let entry = state.entries.get(&i.key);
-            all || entry.is_none_or(|e| e.vertices != i.model.model.vertices.len()) || boxes.iter().any(|b| box_near(*b, (i.lo, i.hi)))
+            let Some(entry) = state.entries.get_mut(&i.key) else { return true };
+            if all || boxes.iter().any(|b| box_near(*b, (i.lo, i.hi))) || !same_samples(&entry.model, &i.model) {
+                return true;
+            }
+            // Remember a repaint so the following frames take the pointer fast path.
+            if !Arc::ptr_eq(&entry.model, &i.model) {
+                entry.model = Arc::clone(&i.model);
+            }
+            false
         })
         .collect();
     if let Some(scene) = state.scene.clone() {
         for item in &dirty {
             state.generation += 1;
             let generation = state.generation + 1;
-            let vertices = item.model.model.vertices.len();
             let lit = state.entries.remove(&item.key).and_then(|e| e.lit);
-            state.entries.insert(item.key.clone(), Entry { asked: (generation, dirty.len()), lit, vertices });
+            state.entries.insert(item.key.clone(), Entry { asked: (generation, dirty.len()), lit, model: Arc::clone(&item.model) });
             send(Job {
                 key: item.key.clone(),
                 generation,
@@ -589,13 +624,14 @@ pub fn report(key: &Key, sky: &BuiltLight) -> Option<Report> {
     let held = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let state = held.as_ref()?;
     let entry = state.entries.get(key)?;
-    let lit = entry.lit.as_ref().filter(|l| l.light.len() == entry.vertices);
+    let vertices = entry.model.model.vertices.len();
+    let lit = entry.lit.as_ref().filter(|l| l.light.len() == vertices);
     Some(Report {
         source: if lit.is_some() { "rebake" } else { "pending" },
         sun: lit.map(|l| l.sun).or(state.sun)?,
         sun_colour: sky.sun,
         sky: sky.upper,
-        vertices: entry.vertices,
+        vertices,
         sky_seen: lit.map_or(1.0, |l| l.sky_seen),
         sun_seen: lit.map_or(1.0, |l| l.sun_seen),
         ms: lit.map_or(0.0, |l| l.ms),
@@ -960,6 +996,43 @@ mod tests {
         let scene = Scene::new(&[g], &[], Some(Arc::new(roof)));
         assert_eq!(scene.sun([16.0, 16.0, 0.0], UP, UP), 0.0);
         assert_eq!(scene.sky([16.0, 16.0, 0.0], UP, 1), SKY_FLOOR, "never black");
+    }
+
+    #[test]
+    fn repaint_keeps_shares_but_holes_glazing_and_reordered_samples_do_not() {
+        let g = grid([0, 0], |_, _| 10);
+        let old = [("a".to_owned(), g.clone())].into();
+        let mut copy = (*g).clone();
+        let mut new: HashMap<_, _> = [("a".to_owned(), Arc::new(copy.clone()))].into();
+        assert!(changed(&old, &new, &[], &[]).is_empty());
+        copy.holes[13] = 4;
+        new.insert("a".to_owned(), Arc::new(copy));
+        assert_eq!(changed(&old, &new, &[], &[]).len(), 2);
+
+        let unit = cube("a", [0.; 3], [1.; 3]);
+        let mut paint = unit.clone();
+        let draw = |items: &[Instance]| {
+            let groups = crate::instance_draw::groups(1, items, None, None, &|_| None);
+            Arc::clone(&groups[0].1.set.models[0])
+        };
+        let original = draw(std::slice::from_ref(&unit));
+        for face in &mut paint.hulls[0].faces {
+            face.material = "starter/human_floor".into();
+        }
+        assert!(same_caster(&unit, &paint));
+        assert!(same_samples(&original, &draw(std::slice::from_ref(&paint))));
+        paint.hulls[0].faces[0].material = "starter/forerunner_light".into();
+        assert!(same_caster(&unit, &paint));
+        assert!(fixtures(std::slice::from_ref(&unit)).ne(fixtures(std::slice::from_ref(&paint))));
+        for face in &mut paint.hulls[0].faces {
+            face.material = "starter/forerunner_glass".into();
+        }
+        assert!(!same_caster(&unit, &paint));
+        let next = cube("b", [2.; 3], [3.; 3]);
+        let a = draw(&[unit.clone(), next.clone()]);
+        let b = draw(&[next, unit]);
+        assert_eq!(a.model.vertices.len(), b.model.vertices.len());
+        assert!(!same_samples(&a, &b));
     }
 
     #[test]

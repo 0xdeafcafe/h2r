@@ -116,7 +116,7 @@ appended keys in ascending order. The cap applies only to this call.
 `game-render` `terrain_draw` draws a patch as one model on the world pass ([native-objects-programs.md](../native-render/objects/native-objects-programs.md#terrain-patches)). Built ground (the patches, and the `quick` live instances) is lit by the sun and the sky directly, baked against the ground as it stands (`built_light`). It reads no lightmap: a level made on demand has none, and one under new ground is wrong for it.
 
 ```
- a patch or instance set or removed, or the sun moved 2 degrees
+ a change to the ground or a shadow caster, or the sun moved 2 degrees
       │ the patches and instance groups within 64 wu of the change        built_light::frame, game thread
       ▼
  "built-light" thread: bake(points, Scene, to_light)
@@ -143,6 +143,11 @@ appended keys in ascending order. The cap applies only to this call.
 | Sky floor | 0.2: a crevice is never black; a face turned straight down takes 0.5 | `SKY_FLOOR`, `SKY_UNDER` |
 | Until a first bake comes back | the model draws open to the whole sky and sun (`source: "pending"`); a patch edited keeps its last bake until the next lands | `built_light::frame` |
 | `draft` instances | flat, no light a vertex | `instance_draw::lighting` |
+
+Repainting a surface keeps its sky and sun shares when the vertex positions
+and normals match in order. A reordered model gets a fresh bake. Heights,
+holes and changes to a hull's opacity affect nearby receivers. Moving a
+fixture updates the light on objects without retracing the sky.
 
 Incursion builds rooms outside the start pad's lightmap. For that map,
 `built_light::Balance` keeps 55% of the outdoor record's direct sun and

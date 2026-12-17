@@ -664,7 +664,7 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
         .collect();
     let lit_groups = items.len();
     items.extend(patch_items);
-    let (lights, reported) = built_light::frame(running.as_deref(), &grids, &all, &items, to_light);
+    let (lights, reported) = built_light::frame(running.as_deref(), (map_epoch, mesh_rev, rev), &grids, &all, &items, to_light);
     let mut out: Vec<InstanceGroup> = out
         .into_iter()
         .map(|(light, mut group)| {

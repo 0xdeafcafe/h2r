@@ -10,6 +10,10 @@ struct Solid {
     hi: [f32; 3],
 }
 
+pub(super) fn opaque(piece: &agent::hot::instances::Hull) -> bool {
+    piece.faces.iter().any(|f| f.material != "starter/forerunner_glass")
+}
+
 impl Solid {
     /// The solid of `faces` (rings, counter-clockwise seen from outside);
     /// `None` with no face of three points.
@@ -18,10 +22,7 @@ impl Solid {
         let mut planes = Vec::new();
         // A window frame can share the instance with its panes. Only a
         // wholly glazed hull passes light. Keep its planes for footing.
-        let opaque = piece
-            .faces
-            .iter()
-            .any(|f| f.material != "starter/forerunner_glass");
+        let opaque = opaque(piece);
         for face in &piece.faces {
             let ring = &face.ring;
             if ring.len() < 3 {
