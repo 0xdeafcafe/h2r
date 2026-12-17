@@ -1,14 +1,14 @@
 //! Local composition for both the owner API and unpublished live destinations.
 //! Studio brief 723de5383bf16760cbc73f9bbee1a3da9fddffa8fc14a8e5fc9a11973fe9df8f
 //! supplies article guidance only. There are no approved cards.
-pub(super) mod policy;
+pub mod policy;
 
 use super::{
     gate::{Plan, Sequence},
     place::{self, Design, MAX_INDEX, Place},
     watch::{MAX_GAP, Watch},
 };
-use crate::director::expedition::driver::Sample;
+use crate::director::obs::Sample;
 use serde_json::{Value, json};
 
 const ATTEMPTS: u32 = 4;
@@ -17,7 +17,7 @@ type Signals = [f32; 6];
 // Conservative totals, including the opening and all gates even when
 // publication removes one. Trying another design never spends capacity.
 #[derive(Clone, Copy, Debug, Default, serde::Serialize)]
-pub(super) struct Counts {
+pub struct Counts {
     patches: usize,
     instances: usize,
 }
@@ -48,7 +48,7 @@ impl Counts {
     }
 }
 
-pub(super) fn opening(seed: u32) -> Result<(Place, Design), String> {
+pub fn opening(seed: u32) -> Result<(Place, Design), String> {
     let mut rejected = Vec::new();
     for attempt in 0..ATTEMPTS {
         let (design, receipt) = policy::opening(seed, attempt);
@@ -64,7 +64,7 @@ pub(super) fn opening(seed: u32) -> Result<(Place, Design), String> {
     Err(format!("opening rejected all proposals: {rejected:?}"))
 }
 
-pub(super) fn compose(p: &Value) -> Result<Value, String> {
+pub fn compose(p: &Value) -> Result<Value, String> {
     let seed = p["seed"]
         .as_u64()
         .and_then(|n| u32::try_from(n).ok())
@@ -284,7 +284,7 @@ fn discretionary(place: &Place, old: [f32; 3], pos: [f32; 3], status: &Value) ->
 }
 
 #[derive(Default)]
-pub(super) struct Director {
+pub struct Director {
     pub opening: Option<Design>,
     pub menu: super::MenuOptions,
     pub history: Vec<Design>,

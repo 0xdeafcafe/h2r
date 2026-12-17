@@ -212,9 +212,8 @@ pub fn roles_for(map: &str) -> Roles {
     }
     // A built starter map reports its own name through edit.map. Use the
     // same shader paths the builder keeps, even when its base differs.
-    if starter_map::TEMPLATES.iter().any(|(name, _)| name.eq_ignore_ascii_case(last)) {
-        let template = starter_map::Template::named(last).expect("valid built-in map template");
-        for (role, path) in template.multiplayer.roles {
+    if let Some(roles) = starter_templates::roles(last) {
+        for (role, path) in roles {
             table.insert(role, format!("shad:{path}"));
         }
     }

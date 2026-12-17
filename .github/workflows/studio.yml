@@ -9,6 +9,10 @@ on:
     paths:
       - 'crates/apps/studio/**'
       - 'crates/apps/studio-proto/**'
+      - 'crates/apps/studio-director/**'
+      - 'crates/tools/starter-templates/**'
+      - 'content/new-map/**'
+      - 'content/incursion/**'
       - 'crates/engine/native-render/**'
       - 'crates/extensions/game-render/**'
       - 'crates/formats/tags-material/**'
@@ -64,7 +68,7 @@ jobs:
         env:
           H2_GAPS: panic
         run: >-
-          cargo nextest archive --locked --timings --profile xtask -p studio -p studio-proto
+          cargo nextest archive --locked --timings --profile xtask -p studio -p studio-director -p studio-proto
           --archive-file "$RUNNER_TEMP/nextest/studio.tar.zst"
       # Use the same nextest binary to read the archive, including on reruns.
       - id: upload
@@ -123,9 +127,9 @@ jobs:
           - group: headless
             filter: "package(=studio) & test(/^headless::/)"
           - group: director
-            filter: "package(=studio) & test(/^director::/)"
+            filter: "package(=studio-director) | (package(=studio) & test(/^director::/))"
           - group: rest
-            filter: "package(=studio-proto) | not (test(/^api::/) | test(/^headless::/) | test(/^director::/))"
+            filter: "package(=studio-proto) | (package(=studio) & not (test(/^api::/) | test(/^headless::/) | test(/^director::/)))"
     steps:
       # Tests read sources and LFS fixtures from the workspace.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2

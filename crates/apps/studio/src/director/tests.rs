@@ -702,3 +702,18 @@ fn director_places_lists_a_maps_bank_without_the_spec() {
     assert_eq!(e.code, code::INVALID_PARAMS);
 }
 
+
+#[test]
+fn director_shader_roles_match_the_full_map_builder() {
+    for (name, _) in starter_map::TEMPLATES {
+        let template = starter_map::Template::named(name).unwrap();
+        let roles = super::templates::roles_for(name);
+        for (role, path) in template.multiplayer.roles {
+            assert_eq!(
+                roles.resolve(&format!("role:{role}")).unwrap(),
+                format!("shad:{path}"),
+                "{name}: {role}"
+            );
+        }
+    }
+}

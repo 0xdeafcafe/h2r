@@ -11,6 +11,7 @@ doc = ["apps/studio/editor.md"]
 status = "in progress"
 
 [dependencies]
+starter-templates = { path = "../starter-templates" }
 # The template (content/new-map/*.yaml).
 serde.workspace = true
 serde_yaml_ng.workspace = true

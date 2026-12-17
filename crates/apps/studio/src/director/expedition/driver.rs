@@ -10,13 +10,7 @@ const HOG: &str = r"objects\vehicles\warthog\warthog";
 const PAD: [f32; 3] = [2.0, 0.0, 0.8];
 const WAIT_TIMEOUT: &str = "session.when: timed out before the condition held";
 
-#[derive(Debug)]
-pub(in crate::director) struct Sample {
-    pub tick: u64,
-    pub pos: Option<[f32; 3]>,
-    pub in_vehicle: bool,
-    pub dead: bool,
-}
+pub(in crate::director) use crate::director::obs::Sample;
 
 pub(in crate::director) fn epoch(link: &mut dyn GameLink) -> Result<u64, String> {
     let map = link.call("edit.map", json!({}))?;
