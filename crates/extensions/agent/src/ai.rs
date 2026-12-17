@@ -112,6 +112,42 @@ fn movement_requested(p: &Value) -> Result<bool, RpcError> {
     Err(RpcError::new(code::INVALID_PARAMS, "world.ai accepts only an optional movement boolean"))
 }
 
+// 0x1fd406 dispatches the firing state. 0x1fd478 blends weapon patterns
+// and 0x1fd77d advances the burst offset. Between bursts the aim vectors
+// still contain the last shot, so do not report them as current.
+fn firing(m: &dyn GuestMemory, actor: Actor) -> Result<Value, MemFault> {
+    let at = actor.addr;
+    let state = m.u16(at + 0x6fe)? as i16;
+    let phase = match state {
+        0 => "idle",
+        1 => "delay",
+        2 => "burst",
+        3 => "pause",
+        4 => "direct",
+        _ => "unknown",
+    };
+    let mut result = json!({"state": state, "phase": phase});
+    if matches!(state, 1..=3) {
+        result["ticks_left"] = json!(m.u16(at + 0x700)? as i16);
+        result["pattern_blend"] = json!(m.f32(at + 0x710)?);
+    }
+    if state == 2 {
+        // 0x1fddd0 uses the solved direction only when +0x7a8 is set.
+        let direction = (m.u8(at + 0x7a8)? != 0)
+            .then(|| m.vec3(at + 0x7b0))
+            .transpose()?;
+        result["burst"] = json!({
+            "tracked": m.vec3(at + 0x778)?,
+            "offset": m.vec3(at + 0x784)?,
+            "step": m.vec3(at + 0x790)?,
+            "target": m.vec3(at + 0x79c)?,
+            "direction": direction,
+            "error_radians": m.f32(at + 0x7bc)?,
+        });
+    }
+    Ok(result)
+}
+
 fn snapshot(m: &dyn GuestMemory, movement: bool) -> Result<Vec<Value>, MemFault> {
     let Some(pool) = Datums::<Actor>::from_global(m, ACTORS.base)? else {
         return Ok(Vec::new());
@@ -163,6 +199,7 @@ fn snapshot(m: &dyn GuestMemory, movement: bool) -> Result<Vec<Value>, MemFault>
             // sim_ai::actors::unit_control (0x1e4390) passes actor +0x810
             // to the unit. The biped's consumed flags can differ.
             row["requested_flags"] = json!(m.u32(a.addr + 0x810)?);
+            row["firing"] = firing(m, a)?;
             row["command"] = active_command(m, a)?;
             row["movement"] = match unit {
                 Some(id) => match objects::get(m, id)? {
@@ -339,6 +376,40 @@ mod tests {
     }
 
     #[test]
+    fn movement_limits_firing_vectors_to_the_live_burst() {
+        let mut m = FakeGuest::new();
+        let pool = fake::datums::<Actor>(&mut m, 0x10000, 4);
+        let (_, actor) = fake::push(&mut m, &pool);
+        let at = actor.addr;
+        m.put_u16(at + 0x6fe, 2)
+            .put_u16(at + 0x700, 9)
+            .put_f32(at + 0x710, 0.25)
+            .put_f32(at + 0x778, 12.)
+            .put_f32(at + 0x784, 0.5)
+            .put_f32(at + 0x790, -0.03125)
+            .put_f32(at + 0x79c, 12.5)
+            .put_f32(at + 0x7b0, 1.);
+        let sample = firing(&m, actor).unwrap();
+        assert_eq!(sample["phase"], "burst");
+        assert_eq!(sample["ticks_left"], 9);
+        assert_eq!(sample["pattern_blend"], 0.25);
+        let burst = &sample["burst"];
+        assert_eq!(burst["tracked"][0], 12.);
+        assert_eq!(burst["offset"][0], 0.5);
+        assert_eq!(burst["step"][0], -0.03125);
+        assert_eq!(burst["target"][0], 12.5);
+        assert!(burst["direction"].is_null());
+        m.put_u8(at + 0x7a8, 1);
+        assert_eq!(firing(&m, actor).unwrap()["burst"]["direction"], json!([1., 0., 0.]));
+        for state in [0, 1, 3, 4, u16::MAX] {
+            m.put_u16(at + 0x6fe, state);
+            let sample = firing(&m, actor).unwrap();
+            assert!(sample.get("burst").is_none());
+            assert_eq!(sample.get("pattern_blend").is_some(), matches!(state, 1 | 3));
+        }
+    }
+
+    #[test]
     fn movement_is_opt_in_and_follows_only_the_live_biped() {
         assert!(!movement_requested(&Value::Null).unwrap());
         assert!(!movement_requested(&json!({})).unwrap());
@@ -367,6 +438,8 @@ mod tests {
             .put_f32(0x30000 + sim_objects::unit_part::BODY_OFFSET as u32 + sim_objects::UnitPart::THROTTLE.offset, 0.75);
         assert!(snapshot(&m, false).unwrap()[0].get("movement").is_none());
         assert!(snapshot(&m, false).unwrap()[0].get("requested_flags").is_none());
+        assert!(snapshot(&m, false).unwrap()[0].get("firing").is_none());
+        assert_eq!(snapshot(&m, true).unwrap()[0]["firing"]["phase"], "idle");
         assert_eq!(snapshot(&m, true).unwrap()[0]["requested_flags"], 0x0800_0010u32);
         let row = &snapshot(&m, true).unwrap()[0]["movement"];
         assert_eq!(row["control"]["flags"], 0);

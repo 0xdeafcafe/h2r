@@ -520,6 +520,24 @@ Compare it with `movement.control.flags` on the biped to distinguish
 an actor that never requests an action from a change at the handoff.
 Neither word alone confirms that a weapon discharged.
 
+With `movement` enabled, `firing` describes the actor's current firing
+pattern (`0x1fd406`). It has a numeric `state` and a `phase` of `idle`,
+`delay`, `burst`, `pause`, `direct` or `unknown`. Delay, burst and pause
+also report `ticks_left` and `pattern_blend`. The latter interpolates
+between weapon patterns and does not give a chance to hit.
+
+Only a live burst includes `firing.burst` (`0x1fd77d`, `0x1fddd0`).
+
+| Field | Meaning |
+|---|---|
+| `tracked`, `target` | Tracked point before the burst offset, then intended shot point in world units |
+| `offset`, `step` | Current aim offset in world units and its change per tick |
+| `direction` | Solved ballistic direction, null for a direct shot |
+| `error_radians` | Pattern error in radians before barrel spread |
+
+Use `world.query` with `{"kind":["projectile"]}` to compare actual
+trajectories with the intended shots.
+
 The same option includes `command` beside `movement`. It reports the live
 command datum, script index, numeric kind, actor origin and facing vector.
 Kind 1 includes the destination point reference and radius. Kind 4 includes
