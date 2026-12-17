@@ -48,9 +48,10 @@ pub const TABS_H: f32 = 32.0;
 pub const TOOLBAR_H: f32 = 34.0;
 pub const STATUS_H: f32 = 24.0;
 /// The head's second row, where the commands go on a document under
-/// [`HEAD_TWO_ROWS_UNDER`] wide.
+/// [`HEAD_TWO_ROWS_UNDER`] wide. The folded aside's rail took 12 pt more
+/// from the document when every rail became one, so this moved with it.
 pub const HEAD_ROW2_H: f32 = 34.0;
-pub const HEAD_TWO_ROWS_UNDER: f32 = 560.0;
+pub const HEAD_TWO_ROWS_UNDER: f32 = 560.0 + (theme::RAIL_W - 28.0);
 /// The gap between the parts of a row.
 pub const GAP: f32 = sheet::GAP;
 /// The gap between two rows: the form density's item spacing.

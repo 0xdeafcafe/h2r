@@ -22,7 +22,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use cmd_import::Game;
-use dear_imgui_rs::{TextureId, Ui};
+use dear_imgui_rs::{StyleVar, TextureId, Ui};
 use level_sources::Mode;
 
 use super::{HomeExit, WorkspaceUi};
@@ -39,6 +39,9 @@ use crate::viewport::Gpu;
 
 /// Recent levels shown: the last one too, since Continue is the session.
 const RECENT_MAX: usize = RECENT_SHOWN + 1;
+/// Between Home's own notices (the library's and the install's): one
+/// block, so the hero and the Start tiles stay in view below them.
+const NOTICE_GAP: f32 = 4.0;
 
 /// A level as the hero and its card show it, read from the level catalog.
 struct Level {
@@ -185,8 +188,13 @@ pub(super) fn draw(
     needs_attention(ui, app, dialogs);
     recovered_text(ui, app);
     let summary = app.content_summary();
-    if !greeting || level.is_some() || summary.state() == StartState::MissingContent {
-        install_state(ui, app, st, &summary);
+    {
+        let spacing = ui.clone_style().item_spacing();
+        let _tight = ui.push_style_var(StyleVar::ItemSpacing([spacing[0], NOTICE_GAP]));
+        library_notice(ui, app);
+        if !greeting || level.is_some() || summary.state() == StartState::MissingContent {
+            install_state(ui, app, st, &summary);
+        }
     }
     let compact = can_resume && !held && ui.window_size()[1] < welcome::HOME_TALL[0];
     let exit = if held {
@@ -209,12 +217,31 @@ pub(super) fn draw(
     start_tiles(ui, app, st, !greeting)
 }
 
+/// No tag tree: the library's empty state used to say so beside Home. A
+/// notice above the hero, one line like the others there, with the way in:
+/// Home's own Set up tag library page.
+fn library_notice(ui: &Ui, app: &mut App) {
+    if !app.no_tag_library() {
+        return;
+    }
+    if controls::notice(
+        ui,
+        theme::type_glyph::tags_home().0,
+        "No tag library yet",
+        "Set up the library to browse tags across maps.",
+        Some("Set up tag library###home-tags-setup"),
+    ) {
+        app.frame.home_extract = true;
+    }
+    controls::name_last_control("Set up tag library · No tag library yet");
+}
+
 /// Repairs use the same commands as the pages that own each problem.
 fn needs_attention(ui: &Ui, app: &mut App, dialogs: bool) {
     use crate::app::home_attention::Repair;
     use crate::ui::games_page;
 
-    let rows = app.home_needs();
+    let rows = app.home_attention();
     if rows.is_empty() {
         return;
     }

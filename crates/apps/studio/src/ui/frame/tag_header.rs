@@ -53,9 +53,12 @@ const COPY_GAP: f32 = 4.0;
 /// Under these document widths the head gives way: the Ask and Tag
 /// actions buttons go icon-only, then the path drops its middle crumbs and
 /// the kind chip drops; under [`HEAD_TWO_ROWS_UNDER`] the commands take a
-/// second row.
-const ICONS_UNDER: f32 = 900.0;
-const SHORT_UNDER: f32 = 720.0;
+/// second row. The folded aside's rail took 12 pt more from the document
+/// when every rail became one ([`theme::RAIL_W`], 28 pt before), so each
+/// breakpoint moved with it: the head gives way where it used to.
+const RAIL_GROWTH: f32 = theme::RAIL_W - 28.0;
+const ICONS_UNDER: f32 = 900.0 + RAIL_GROWTH;
+const SHORT_UNDER: f32 = 720.0 + RAIL_GROWTH;
 const TAG_ACTIONS: &str = "Tag actions";
 const SAVE: &str = "Save";
 /// The scope chip's menu's ID (`controls::popup_anchor`).
@@ -94,6 +97,12 @@ pub(super) fn reach_words(scope: &Scope, maps: Option<usize>) -> String {
 fn fit_package_scope(ui: &Ui, package: &str, reach: &str, room: f32) -> String {
     let prefix = "Package: ";
     let separator = " · ";
+    let whole = format!("{prefix}{package}{separator}{reach}");
+    // The whole words are measured as they will be drawn. Measured piece by
+    // piece they round to a point more, and a name that fit was cut.
+    if theme::caption_width(ui, &whole) <= room {
+        return whole;
+    }
     let package_room = room - theme::caption_width(ui, &format!("{prefix}{separator}{reach}"));
     if package_room < theme::caption_width(ui, theme::ELLIPSIS) && theme::caption_width(ui, package) > package_room {
         return theme::caption_fit_middle(ui, reach, room);

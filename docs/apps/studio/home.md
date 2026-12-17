@@ -13,10 +13,11 @@ closes. Cmd+W, Close others and middle-click leave Home in the strip.
 
 The [tag library sidebar](frame.md#the-tag-library-sidebar) does not stand
 beside Home: the page has the whole width, and Cmd+L opens the sidebar over
-its left edge. With no tag tree yet, **Needs attention** offers **Set up
-tag library** (`App::home_needs`), which opens Home on its setup page. The
-page is one column, centred, as wide as the work area less 24 pt each side
-and at most 1400 pt (`theme::welcome::HOME_MAX_W`).
+its left edge. With no tag tree yet, a notice above the hero, **No tag
+library yet**, offers **Set up tag library** (`App::no_tag_library`), which
+opens Home on its setup page. The page is one column, centred, as wide as
+the work area less 24 pt each side and at most 1400 pt
+(`theme::welcome::HOME_MAX_W`).
 
 ```text
  ick  │  HALO 2 EDITING KIT

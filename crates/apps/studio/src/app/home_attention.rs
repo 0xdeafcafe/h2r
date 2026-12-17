@@ -27,8 +27,6 @@ pub enum Repair {
     ChooseFolder,
     Package(String),
     Script(usize),
-    /// No tag tree to index: Home opens on its Set up tag library page.
-    SetUpLibrary,
 }
 
 impl Repair {
@@ -40,7 +38,6 @@ impl Repair {
             Self::ChooseFolder => "Choose folder…",
             Self::Package(_) => "Open package",
             Self::Script(_) => "Open script",
-            Self::SetUpLibrary => "Set up tag library",
         }
     }
 
@@ -52,7 +49,6 @@ impl Repair {
     pub fn run(self, app: &mut App) {
         match self {
             Self::ChooseFolder => app.error("Choose the disc folder in the Studio window"),
-            Self::SetUpLibrary => app.frame.home_extract = true,
             Self::Imports { game, map } => {
                 app.imports_show(true, Some(game));
                 app.imports.query.clear();
@@ -143,26 +139,13 @@ impl App {
         rows
     }
 
-    /// What Home draws: [`Self::home_attention`], and last the row that
-    /// opens Home's Set up tag library page when there is no tag tree. The
-    /// tag library stands beside the document's pages, not beside Home, so
-    /// Home says this itself: the sidebar's empty state used to.
-    pub fn home_needs(&mut self) -> Vec<Row> {
-        let mut rows = self.home_attention();
-        if self.no_tag_library() {
-            rows.push(Row {
-                message: "No tag library yet. Set up the library to browse tags across maps.".into(),
-                action: Repair::SetUpLibrary,
-            });
-        }
-        rows
-    }
-
-    /// Whether there is no tag tree to index. [`App::index`] also starts
-    /// the Index's build when a tree exists, as the library's list did on
-    /// every draw. A build in flight or a failed one is the library's own
-    /// page's to say.
-    fn no_tag_library(&mut self) -> bool {
+    /// Whether there is no tag tree to index. The tag library stands beside
+    /// the document's pages, not beside Home, so Home says this itself with
+    /// a notice above its hero: the sidebar's empty state used to.
+    /// [`App::index`] also starts the Index's build when a tree exists, as
+    /// the library's list did on every draw. A build in flight or a failed
+    /// one is the library's own page's to say.
+    pub(crate) fn no_tag_library(&mut self) -> bool {
         matches!(self.index(), Err(n) if n.0["state"] == "none")
     }
 
@@ -397,16 +380,11 @@ mod tests {
     }
 
     #[test]
-    fn no_tag_library_opens_the_setup_page_from_home() {
+    fn no_tag_tree_is_not_a_repair_route_but_home_is_told() {
         let (_root, mut app) = scratch();
         assert!(app.home_attention().is_empty(), "no tag tree is not a repair route");
-        let rows = app.home_needs();
-        assert!(matches!(rows.as_slice(), [Row { action: Repair::SetUpLibrary, .. }]), "{rows:?}");
-        assert_eq!(rows[0].message, "No tag library yet. Set up the library to browse tags across maps.");
-        assert_eq!(rows[0].action.label(), "Set up tag library");
-        assert!(!app.frame.home_extract);
-        rows.into_iter().next().unwrap().action.run(&mut app);
-        assert!(app.frame.home_extract, "Home opens on its Set up tag library page");
+        assert!(app.no_tag_library(), "Home's notice above its hero says so");
+        assert!(!app.frame.home_extract, "only its button opens the setup page");
     }
 
     #[test]
