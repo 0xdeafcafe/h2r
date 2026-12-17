@@ -455,8 +455,17 @@ pub fn fields(
         let [x, y] = ui.cursor_screen_pos();
         let row = theme::control_h();
         ui.set_cursor_screen_pos([x, y + ((grid::TOOLBAR_H - row) * 0.5).round()]);
-        toolbar(ui, app, st, id, width);
-        ui.set_cursor_screen_pos([x, y + grid::TOOLBAR_H]);
+        let extra = toolbar(ui, app, st, id, width);
+        let help_y = y + grid::TOOLBAR_H + extra;
+        let _caption = theme::push_caption(ui);
+        ui.set_cursor_screen_pos([x, help_y]);
+        let line = &st.panel.help_line;
+        let shown = super::controls::fit_text(ui, line, width);
+        ui.text_colored(theme::DIM, &shown);
+        if shown != *line {
+            ui.set_item_tooltip(line);
+        }
+        ui.set_cursor_screen_pos([x, help_y + ui.text_line_height_with_spacing()]);
     }
     if form {
         let [x, y] = ui.cursor_screen_pos();
@@ -1209,7 +1218,7 @@ const FIND_W: f32 = 280.0;
 /// user's, saved with the layout. Where they do not all fit, **Unnamed**,
 /// **Compare** and the lists' open and fold go into `⋯` at the right
 /// (`tag-toolbar-more`), and the search keeps at least 160.
-pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, width: f32) {
+pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, width: f32) -> f32 {
     let mut settings = st.panel.settings.clone();
     let lists = st.panel.expandable(id);
     let [x0, y0] = ui.cursor_screen_pos();
@@ -1227,16 +1236,17 @@ pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId,
     let owned: Vec<String> = labels.iter().map(|s| (*s).to_owned()).collect();
     let divider_w = 2.0 * grid::GAP + 1.0;
     let changed_w = super::controls::filter_chip_width(ui, None, &changed);
+    let compare_w = ui.calc_text_size("Compare:")[0] + 3.0 * grid::GAP + super::controls::segmented_width(ui, &owned);
     let rest_w = grid::GAP
         + super::controls::filter_chip_width(ui, None, "Unnamed")
         + divider_w
-        + ui.calc_text_size("Compare")[0]
-        + grid::GAP
-        + super::controls::segmented_width(ui, &owned)
+        + compare_w
         + if lists { grid::GAP + 2.0 * h + 2.0 } else { 0.0 };
     let folded = FIND_W.min(room * 0.5) + divider_w + changed_w + rest_w > room;
+    let available = room - divider_w - changed_w - 2.0 * grid::GAP - h;
+    let wrap = folded && available < 140.0 + compare_w;
     let find_w = if folded {
-        FIND_W.min(room - divider_w - changed_w - grid::GAP - h).max(160.0)
+        FIND_W.min(available - if wrap { 0.0 } else { compare_w }).max(72.0)
     } else {
         FIND_W.min((room * 0.5).max(160.0))
     };
@@ -1258,19 +1268,15 @@ pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId,
         let right = x0 + width - grid::EDGE;
         ui.set_cursor_screen_pos([right - h, y0]);
         let menu = "##tag-toolbar-menu";
-        if theme::inset_dots(ui, "##tag-toolbar-more", "Unnamed fields, Compare and the lists", h) {
+        if theme::inset_dots(ui, "##tag-toolbar-more", "Field and list visibility", h) {
             super::controls::open_popup_below(ui, menu);
         }
         if let Some(_popup) = super::controls::begin_popup_below(ui, menu) {
             if theme::menu_item(ui, "Show unnamed fields", None, settings.unnamed, None) {
                 settings.unnamed = !settings.unnamed;
             }
-            ui.separator();
-            ui.text_disabled("Compare");
-            for c in fields::Compare::ALL {
-                if theme::menu_item(ui, format!("{}##compare-{}", c.label(), c.id()), None, settings.compare == c, None) {
-                    settings.compare = c;
-                }
+            if theme::menu_item(ui, "Show changed fields only", None, settings.changed, None) {
+                settings.changed = !settings.changed;
             }
             if lists {
                 ui.separator();
@@ -1282,26 +1288,27 @@ pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId,
                 }
             }
         }
-        if let Some(what) = expand {
-            st.panel.apply_expand(id, &mut settings, what);
+        ui.set_cursor_screen_pos(if wrap { [x0, y0 + grid::TOOLBAR_H] } else { [right - h - grid::GAP - compare_w, y0] });
+    } else {
+        ui.same_line_with_spacing(0.0, grid::GAP);
+        if super::controls::filter_chip(ui, None, "Unnamed", "filter-unnamed", settings.unnamed) {
+            settings.unnamed = !settings.unnamed;
         }
-        st.panel.set_settings(settings);
-        return;
+        ui.set_item_tooltip("Show unnamed fields and padding");
+        divider(ui);
     }
-    ui.same_line_with_spacing(0.0, grid::GAP);
-    if super::controls::filter_chip(ui, None, "Unnamed", "filter-unnamed", settings.unnamed) {
-        settings.unnamed = !settings.unnamed;
-    }
-    ui.set_item_tooltip("Show the fields no definition names yet, and padding, in place");
-    divider(ui);
     let on = fields::Compare::ALL.iter().position(|c| *c == settings.compare).unwrap_or(0);
-    ui.text_disabled("Compare");
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + grid::GAP, y]);
+    ui.align_text_to_frame_padding();
+    ui.text_disabled("Compare:");
     ui.same_line_with_spacing(0.0, grid::GAP);
     if let Some(i) = super::controls::segmented(ui, &labels, "tag-compare", on) {
         settings.compare = fields::Compare::ALL[i];
     }
+    theme::paint().add_rect([x + 0.5, y + 0.5], [x + compare_w - 0.5, y + h - 0.5], theme::LINE).build();
     // At the right edge: the lists' open and fold.
-    if lists {
+    if lists && !folded {
         let right = x0 + width - grid::EDGE;
         ui.set_cursor_screen_pos([right - 2.0 * h - 2.0, y0]);
         if theme::chevron_button(ui, "tag-expand-all", "Open every list", theme::Chevron::Down) {
@@ -1316,6 +1323,7 @@ pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId,
         st.panel.apply_expand(id, &mut settings, what);
     }
     st.panel.set_settings(settings);
+    if wrap { grid::TOOLBAR_H } else { 0.0 }
 }
 
 fn resource_list(ui: &Ui, doc: &TagDoc, id: TagId) {

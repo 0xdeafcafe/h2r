@@ -668,6 +668,21 @@ pub fn values(doc: &TagDoc, tag: TagId, at: u32, f: &Field) -> Option<Values> {
     Some(Values { disc, saved, draft })
 }
 
+/// Show saved and disc values in the same units as the form. Structural
+/// fields show their count or length, never an address.
+pub fn baseline(doc: &TagDoc, tag: TagId, at: u32, f: &Field, disc: bool) -> Option<String> {
+    let bytes = if disc { disc_bytes(doc, tag, at, f) } else { saved_bytes(doc, tag, at, f) }?;
+    match f.kind {
+        Kind::Block(_) => Some(format!("{} elements", le(bytes.get(..4)?))),
+        Kind::Data => Some(format!("{} bytes", le(bytes.get(..4)?))),
+        Kind::Pad { .. } => Some(format!("{} bytes", bytes.len())),
+        _ => {
+            let value = tag_api::value_of(doc, tag, at, f, &bytes);
+            Some(if is_angle(f) { json_line(&degrees_json(&value)) } else { json_line(&value) })
+        }
+    }
+}
+
 /// The Disc bytes of the field `f` of the element at `at`: the map as
 /// shipped, under the enabled packages' patches (`TagDoc::read_disc`).
 /// None for a field of an element the disc does not have.

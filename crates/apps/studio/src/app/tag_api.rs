@@ -793,6 +793,11 @@ pub fn block(doc: &TagDoc, tag: TagId, path: &str, op: BlockOp) -> Result<TagAct
 /// made has none, and is refused with that reason. A list or data is put
 /// back by its elements or its bytes, not as one value.
 pub fn reset(doc: &TagDoc, tag: TagId, path: &str) -> Result<Option<TagAction>, String> {
+    reset_to(doc, tag, path, false)
+}
+
+/// The row button, menu and keyboard share the same structural and access checks.
+pub fn reset_to(doc: &TagDoc, tag: TagId, path: &str, disc: bool) -> Result<Option<TagAction>, String> {
     if let Some(why) = doc.refusal(tag) {
         return Err(why.into());
     }
@@ -808,16 +813,18 @@ pub fn reset(doc: &TagDoc, tag: TagId, path: &str) -> Result<Option<TagAction>, 
     }
     let a = at + f.offset;
     let w = f.kind.width();
-    let file = doc
-        .read_origin(tag, at, f.offset, w)?
-        .ok_or("the loaded file has no value here")?;
-    if doc.read(tag, a, w).as_deref() == Some(file) {
+    let file = if disc {
+        crate::fields::row::disc_bytes(doc, tag, at, &f).ok_or("No disc value for this field")?
+    } else {
+        doc.read_origin(tag, at, f.offset, w)?.ok_or("No saved value for this field")?.to_vec()
+    };
+    if doc.read(tag, a, w).as_deref() == Some(file.as_slice()) {
         return Ok(None);
     }
     Ok(Some(TagAction::Write(TagWrite {
         tag,
         address: a,
-        bytes: file.to_vec(),
+        bytes: file,
         label: format!("Reset {}", f.name),
         merge: None,
     })))
