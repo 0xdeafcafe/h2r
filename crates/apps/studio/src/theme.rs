@@ -3825,9 +3825,14 @@ pub(crate) fn nav_ring(ui: &Ui) {
     }
 }
 
+/// A card focused by the page's own keys, as on Games.
+pub(crate) fn card_key_ring(ui: &Ui) {
+    focus_ring_at_radius(ui, ACCENT, container_r(default_focus_r()));
+}
+
 pub(crate) fn card_nav_ring(ui: &Ui) {
     if keyboard_focus(ui) {
-        focus_ring_at_radius(ui, ACCENT, container_r(default_focus_r()));
+        card_key_ring(ui);
     }
 }
 
