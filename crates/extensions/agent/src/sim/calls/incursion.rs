@@ -15,9 +15,9 @@ struct Publication {
 }
 
 impl Publication {
-    fn advance(&mut self, epoch: u64, tick: u64, shutter: bool) -> u64 {
+    fn advance(&mut self, epoch: u64, tick: u64, retained_walk: bool) -> u64 {
         self.latest = self.latest.wrapping_add(1).max(1);
-        if !shutter || self.epoch != epoch || self.latest == 1 {
+        if !retained_walk || self.epoch != epoch || self.latest == 1 {
             self.first = self.latest;
         }
         self.epoch = epoch;
@@ -30,8 +30,8 @@ static REGION: Mutex<Publication> = Mutex::new(Publication { epoch: 0, tick: 0, 
 
 /// Only a successful world.region.set may advance this counter. The
 /// receipt of the final web removal supersedes the main publication.
-pub fn incursion_commit(epoch: u64, map_tick: u64, shutter: bool) -> u64 {
-    REGION.lock().unwrap_or_else(|e| e.into_inner()).advance(epoch, map_tick, shutter)
+pub fn incursion_commit(epoch: u64, map_tick: u64, retained_walk: bool) -> u64 {
+    REGION.lock().unwrap_or_else(|e| e.into_inner()).advance(epoch, map_tick, retained_walk)
 }
 
 #[derive(Clone)]
@@ -61,8 +61,8 @@ impl IncursionRegion {
         self.commit == r.latest && self.continues(r)
     }
 
-    // A validated reward shutter removes one obstacle. The existing job
-    // keeps its walk and flight, but a new job must bind the latest nonce.
+    // Existing jobs also verify their own site and walk generation on use.
+    // A new job must bind the latest nonce even on a retained walk.
     fn continues(&self, r: Publication) -> bool {
         self.commit != 0 && (r.first..=r.latest).contains(&self.commit)
             && r.epoch == self.epoch && self.same_map()
@@ -130,8 +130,11 @@ mod tests {
         p.advance(5, 24, true);
         assert!(r.continues(p));
         assert!(!r.matches(p));
-        p.advance(5, 25, false);
-        p.advance(5, 26, true);
+        p.advance(5, 25, true);
+        assert!(r.continues(p));
+        assert!(!r.matches(p));
+        p.advance(5, 26, false);
+        p.advance(5, 27, true);
         assert!(!r.continues(p));
         assert!(r.same_map());
         r.lifetime.store(6, Ordering::Release);

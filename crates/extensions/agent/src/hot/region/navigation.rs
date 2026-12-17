@@ -307,7 +307,7 @@ fn bind(
     ))
 }
 
-pub(super) fn web(changes: &Changes) -> Option<&str> {
+fn web(changes: &Changes) -> Option<&str> {
     let [id] = changes.remove_instances.as_slice() else {
         return None;
     };
@@ -425,6 +425,14 @@ pub(super) struct Prepared {
     bsp: u32,
     walks: Vec<Walk>,
     floors: Vec<Floor>,
+}
+
+impl Prepared {
+    // Only the exact, remeasured walks in Pending::check keep a generation.
+    // A replacement for the same site gets its new nonce at publication.
+    pub(super) fn retains_walk(&self) -> bool {
+        self.walks.iter().any(|w| w.generation != 0)
+    }
 }
 
 pub(super) fn publish(prepared: Option<Prepared>, epoch: u64, nonce: u64) -> Option<Walk> {
@@ -601,6 +609,10 @@ mod tests {
         let (before, old) = bind(req, flight, &ground, &hulls, &names).unwrap();
         let (after, floors) = bind(req, flight, &ground, &hulls[1..], &names[1..]).unwrap();
         assert_eq!(before, after);
+        let mut prepared = Prepared { structure: 0, bsp: 0, walks: vec![after], floors: vec![] };
+        assert!(!prepared.retains_walk());
+        prepared.walks.push(Walk { generation: 11, ..before });
+        assert!(prepared.retains_walk());
         assert!((after.start[2] - 4.051).abs() < EPS && (after.deck[2] - 7.518).abs() < EPS);
         assert!((after.below[2] - 4.03).abs() < EPS);
         assert_eq!(after.crew[..2], [323.5, 23.]);

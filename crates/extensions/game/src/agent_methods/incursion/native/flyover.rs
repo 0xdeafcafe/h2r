@@ -393,7 +393,7 @@ impl Pass {
         launch: Option<Point>,
     ) -> Result<bool, String> {
         let tick = tick as u32;
-        let stop = job.cancelled.load(Ordering::Acquire) || !job.region.current();
+        let stop = job.cancelled.load(Ordering::Acquire) || !job.region.current() || job.binding().is_err();
         if let Some((action, ticket)) = &self.pending {
             let Some(answer) = ticket.outcome() else {
                 return Ok(false);
