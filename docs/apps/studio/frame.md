@@ -25,7 +25,7 @@ The words, one each across the window and the guide:
 | Global bar | global | **Maps**, **Modes**, **Assets**, [**Devices**](agent-api/agent-api-workspace.md#device-builds), **Live**, the package chip (`Package: <name> · <n>  ● <k> unsaved`, [The package chip](#the-package-chip)), reload status, **Search** (⌘K), and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
 | Documents | open pages and editors | one row with **Home** first, then **World**, Scripts and Cinematics with a level open, followed by other pages and documents. The page in front is raised with an accent rule. The tag library is not a tab: it is the sidebar at the window's left ([The tag library sidebar](#the-tag-library-sidebar)). The Scenarios picker is in the bar's Maps menu |
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
-| Here | the page in front | the scenario viewport, or the page the strip lights; the tag library sidebar stands beside it |
+| Here | the page in front | the scenario viewport, or the page the strip lights; the tag library sidebar stands beside the document's pages and the tag tools |
 | Bench | one asset | the active editor. A tag page is the whole Bench: the head's write chip and **Save**, the tabs, the toolbar and its search, the path bar, then the outline, the fields and the aside by width ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
 | Drawer | work waiting or running | Jobs (background tasks and logs), Game sync (what the running game has and waits for, and one line to the [Changes page](changes-page.md) while anything is unsaved; generation), Problems, Console, Review (agents' work for your verdict, [Reviewing agent work](guide/editor-guide-content.md#reviewing-agent-work)) |
 
@@ -111,11 +111,11 @@ and its receipt says so. Nothing asks first. What is in it is saved and
 applied to builds; Export refuses it, "Move these into a package first:
 Unsorted cannot be released".
 
-A tag page's head chip names the same package (`Package: Unsorted`), and its
-menu picks another. Where a save applies is not the chip's: the Save
-receipt says it, **Applies to: this map (lockout) ▾** or **every map that
-has this tag (32)**, and a pick there moves what the package saved for the
-tag to the other reach ([tag-editing.md](tag-editing.md#save-and-live)).
+A tag page's head chip names the package and where saves apply
+(`Package: Unsorted · Lockout only`). Its menu picks another package.
+The Save receipt's **Applies to** menu moves the tag's saved changes
+between this map and every map that has the tag
+([tag-editing.md](tag-editing.md#save-and-live)).
 
 ### Menus
 
@@ -236,7 +236,7 @@ of each page; opening one that is open brings it forward.
 | File > Imports... | `imports` | no disc folder or store: its list says the folder and the store hold no maps |
 | Assets > Pose | `pose` | no map, or no character yet: the page says which and offers **Choose character...** (`ui::pose`) |
 | Assets > Extract | `extract` | no map in front: the list says there is nothing to extract |
-| Assets > Tag library | `tags` | shows the sidebar and focuses its search; the front page stays. Indexing or empty, the sidebar says so |
+| Assets > Tag library | `tags` | shows the sidebar and focuses its search; the front page stays. Indexing or empty, the sidebar says so. On a page the sidebar does not stand beside (Home, Games, Devices...) it opens over the page's left edge |
 | Assets > Strings, Fonts, Captures | `strings`, `fonts`, `films` | their own empty states |
 | Modes > Skulls, Campaigns, Rules script, Playlists (a Live admin's; also Live > Playlists...) | `skulls`, `campaigns`, `playlists`, `rules` | the tab opens empty and stays until it is closed |
 | Modes > Game types | `game-content` | Game content, every row |
@@ -406,7 +406,7 @@ presets.
 
 | Region | Holds | Chosen by |
 |---|---|---|
-| Library | the tag library sidebar | `frame.library`; folded it is a 28 pt strip ([The tag library sidebar](#the-tag-library-sidebar)) |
+| Library | the tag library sidebar | `frame.library`; folded it is a 40 pt rail ([The tag library sidebar](#the-tag-library-sidebar)) |
 | Main | World | the page strip ([Pages and focus](#pages-and-focus)); it never hides |
 | Side | the Inspector (the Bench), or one of the World's tools: Outliner, Environment, Geometry, Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
 | Drawer | one of Console, Problems, Jobs, Game sync and Review, under both | the drawer row (`frame.drawer`); no drawer while none is chosen |
@@ -760,7 +760,7 @@ never scrolls, so no two scrollbars stand side by side.
 | Pinned head | While a group's rows scroll, its head stays at the pane's top; a click closes the group (`tree::sticky`) |
 | Keys | Up and Down move along the rows and select a placement; Right opens a fold or steps in; Left closes it or goes to its head (`tree::step`) |
 | Eye | A group's eye shows or hides the kind in the World (`LayerId::Placement`, the volume layers, the block-out layer). Single placements have no eye or lock: the World hides by kind |
-| Properties | A split under the tree: the tree keeps 38 % until the grip is dragged, never under five rows; Properties keep at least 280 points (`outliner::split_height`) |
+| Properties | The tree starts at 38 % above the grip. Allow five tree rows and 280 pt for Properties where possible. In a short panel the level card folds into **Level details** first, then the tree can shrink to three rows to leave six rows under the Properties heading (`outliner::split_height`) |
 | Elsewhere | The placing options are the toolbar's **Options**; **Scatter** and **Launcher** are in the toolbar's **Add placement** list; **Modeling** is in the Place inspector and the Geometry tool |
 
 Agent-API labels: a group is `{name}###block-{Kind}` (`Volumes###block-volumes`,
@@ -776,9 +776,11 @@ and scrolls its row into view.
 ### The tag library sidebar
 
 The tag library is a fixed region at the window's left edge, from the page
-strip down to the drawer, beside every page (`ui/frame/sidebar.rs`, state
-`frame.library` in `app/frame.rs`, region `Region::Library` in `app/dock.rs`).
-It is no tab and no page: showing it never changes the page in front.
+strip down to the drawer, beside the document's pages and the tag tools
+(`ui/frame/sidebar.rs`, state `frame.library` in `app/frame.rs`, region
+`Region::Library` in `app/dock.rs`). On any other page it lies over the
+page's left edge when it is asked. It is no tab and no page: showing it never
+changes the page in front.
 
 ```text
 +-----------+--------------------------+     +-+------------------------+
@@ -787,16 +789,16 @@ It is no tab and no page: showing it never changes the page in front.
 | [ search ]  [type] [origin]          |     |g| edge, a scrim past it   |
 | tree ...                             |     |s|                         |
 +-----------+--------------------------+     +-+------------------------+
-  docked (window 1200 pt and over)            folded strip, 28 pt
+  docked (window 1200 pt and over)            folded strip, 40 pt
 ```
 
 | Rule | Behaviour |
 |---|---|
 | Width | 280 pt; a drag on the divider sets 220 to 420, a double-click gives 280 back (`library.width`, kept in the session) |
-| Scope | **This scenario** lists the open level's tags (`map_tags_tool`) and is off with no level open; **Everything** is the library's tree (`ui/library.rs`) |
-| Fold | Use « in the sidebar head to fold it to a 28 pt strip. Click the Tags icon on the strip to open it |
+| Scope | **This scenario** lists the open level's tags (`map_tags_tool`) and is off with no level open. **Everything** lists the library's tree (`ui/library.rs`). Both offer **Path** and **Type** |
+| Fold | Use « in the sidebar head to fold it to its strip, a rail 40 pt wide like every rail ([Docked columns and stage corners](design-standards.md#docked-columns-and-stage-corners)). Click the Tags icon on the strip to open it |
 | Narrow window | under 1200 pt the sidebar starts folded; a click on the strip opens it over the page, with a hairline and a scrim at its right edge. A click on the page, Escape or a tag opened folds it |
-| Pages | the sidebar stands beside Home, World, Scripts, Cinematics, a tag's tab and the link pages alike |
+| Pages | the sidebar stands beside World, Scripts, Cinematics, a tag's tab, a document's editor and the tag tools (Textures, Strings, Fonts, Make, the Image editor, the Model editor and Clouds; `LinkPage::library_beside`). Every other page (Home, Games, Devices, Imports, the Engine pages, Pose, Extract, VR, the films, the packages, History, Shortcuts, New picture, Lightmaps) takes the whole width. Cmd+L or **Assets > Tag library** there opens the sidebar over the page's left edge, and a click on the page, Escape or a tag opened closes it. Home itself offers **Set up tag library** in a notice above its hero when there is no tag tree |
 | Tag with no tab | a tag opened from the library with no level and no tab shows as the `tag` page, in the strip only while in front |
 
 Both scopes name a tag type from one table (`app/kinds.rs` `GROUP_WORDS`,
@@ -807,18 +809,21 @@ scenario, and **Biped** on a row or search result. A group with no word
 shows its lower-case code, and a folder's tooltip gives the code. Search
 takes the code in any case, the word or Guerilla's extension ([Tag browser](frame-content.md#tag-browser)).
 
+In Path, sibling tags with the same name show their class codes in a
+muted column at the right of their rows.
+
 Keys in the sidebar (`App::library_key`, `ui/library.rs`, `ui/sidebar_tags.rs`):
 
 | Key | Does |
 |---|---|
-| Cmd+L | Shows the sidebar and focuses its search. With focus in the sidebar it returns the keyboard to the page and leaves the sidebar open |
+| Cmd+L | Shows the sidebar and focuses its search; over a page it does not stand beside. With focus in the sidebar it returns the keyboard to the page and leaves the sidebar open |
 | Cmd+F | in the sidebar, takes the search |
 | Tab | moves from the scope switch to the search box |
 | Up, Down | move the cursor through the rows |
 | Enter | opens the row's tag in a kept tab; Alt+Enter opens its fields |
 | Click, Down/Up to a row | opens the tag in the **preview** tab; the next click replaces it |
 | Double-click | keeps the tab |
-| Escape | folds the overlay of a narrow window |
+| Escape | folds the overlay: of a narrow window, or one over a page the sidebar does not stand beside |
 | Cmd+W | closes an unpinned page in front and leaves the sidebar alone |
 
 `shell.open {page: "tags"}` focuses the current scope. `shell.panel {panel: "library" | "tags-home" | "repository"}` shows the sidebar on Everything, `scenario-tags` and `map-tags` on This scenario (`REFUSED` with no level open); the page in front stays and the answer carries `library: {open, width, scope, overlay}`. `chain.layout {library}` and `layout.set {library_open, library_width}` set it ([agent-api-workspace.md](agent-api/agent-api-workspace.md)).

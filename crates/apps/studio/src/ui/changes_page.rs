@@ -11,7 +11,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{ChildFlags, Ui, WindowFlags};
+use dear_imgui_rs::{Ui, WindowFlags};
 
 use crate::app::changes::Summary;
 use crate::app::changes_rows::{PackageRows, RowKey};
@@ -127,6 +127,14 @@ pub(crate) fn status_line(s: &Summary, working: bool) -> String {
     parts.join(" \u{b7} ")
 }
 
+fn heading_status(s: &Summary, working: bool) -> String {
+    let mut status = format!("{} · {}", s.name, status_line(s, working));
+    if s.unsorted() {
+        status.push_str(" · Move saved changes to a named package to release them. On Now, tick rows and choose Move to…");
+    }
+    status
+}
+
 /// The page, in the Bench. `named` is the package its `pkg:` address names.
 pub(super) fn screen(ui: &Ui, app: &mut App, named: Option<&str>, lens: &str, dialogs: bool, actions: &mut Vec<Action>) {
     STATE.with(|s| {
@@ -165,7 +173,7 @@ fn draw(ui: &Ui, app: &mut App, st: &mut PageState, dialogs: bool, actions: &mut
     }
     st.shown = Some(id.clone());
     let summary = list.iter().find(|s| s.id == id).cloned().unwrap_or_else(|| working.clone());
-    let path = format!("{} \u{b7} {}", summary.name, status_line(&summary, summary.id == working.id));
+    let path = heading_status(&summary, summary.id == working.id);
     let commands = [
         controls::HeadAction { text: "Import\u{2026}", id: "changes-import", kind: ButtonKind::Secondary, off: (!dialogs).then_some("File pickers open in the window only") },
         controls::HeadAction { text: "New package\u{2026}", id: "changes-new", kind: ButtonKind::Secondary, off: None },
@@ -176,14 +184,12 @@ fn draw(ui: &Ui, app: &mut App, st: &mut PageState, dialogs: bool, actions: &mut
         _ => {}
     }
     let mut ask = None;
-    let h = ui.content_region_avail()[1].max(1.0);
     let width = (ui.content_region_avail()[0] * 0.21).clamp(128.0, LIST_W);
-    theme::scroll_region(ui, "##changes-packages", [width, h], WindowFlags::empty(), ChildFlags::NONE, "Package picker", || {
-        let _face = theme::panel_face(ui, false);
+    theme::panel_pane(ui, "##changes-packages", width, WindowFlags::empty(), || {
         packages(ui, st, &list, &working.id, &id, &mut ask);
     });
     drawer::beside(ui);
-    theme::scroll_region(ui, "##changes-body", [0.0, h], WindowFlags::empty(), ChildFlags::NONE, "Selected package", || {
+    theme::panel_body(ui, "##changes-body", || {
         if let Some(t) = controls::section_tabs(ui, "changes-tabs", &TABS, st.tab) {
             ask = Some(Ask::Tab(t));
         }
@@ -558,5 +564,16 @@ mod tests {
         assert_eq!(status_line(&s, true), "working \u{b7} on \u{b7} 12 changes \u{b7} v2");
         let u = Summary { id: SCRATCH.into(), name: "Unsorted".into(), changes: 1, on: true, release: None, written: None };
         assert_eq!(status_line(&u, false), "on \u{b7} 1 change \u{b7} cannot be released");
+    }
+
+    #[test]
+    fn the_unsorted_heading_explains_how_to_release_saved_changes() {
+        let unsorted = Summary { id: SCRATCH.into(), name: "Unsorted".into(), changes: 0, on: true, release: None, written: None };
+        assert_eq!(
+            heading_status(&unsorted, true),
+            "Unsorted · working · on · 0 changes · cannot be released · Move saved changes to a named package to release them. On Now, tick rows and choose Move to…"
+        );
+        let named = Summary { id: "br".into(), name: "Reach BR".into(), ..unsorted };
+        assert_eq!(heading_status(&named, true), "Reach BR · working · on · 0 changes");
     }
 }

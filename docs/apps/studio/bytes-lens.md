@@ -82,6 +82,9 @@ to a paired game like any field edit.
   title (`12 reticle_sniper`), the field by its label. A crumb selects its
   node; the copy button copies the `FieldAddr` path. The tree names
   elements the same way (`ByteMap::words`).
+- **Float values.** Structure shows the shortest decimal that reads
+  back to the stored float, for example `0.4125` for a radius. The
+  Inspector shows the full-precision value and copies it in full.
 - **Descriptor / Data.** A data reference has two places: its descriptor
   (size and pointer) and its bytes. **Showing ( Descriptor │ Data N
   bytes )** moves the selection between them (`ByteMap::data_pair`).
@@ -137,8 +140,8 @@ to a paired game like any field edit.
 ## Interfaces
 
 `tag.bytes` gives an agent what the lens shows
-([agent-api-methods.md](agent-api/agent-api-methods.md), "Bytes and
-reset"); it and the lens share `app::byte_map`.
+([Bytes and reset](agent-api/agent-api-methods-tags.md#bytes-and-reset)).
+The method and the lens share `app::byte_map`.
 
 | Param | What it adds |
 |---|---|

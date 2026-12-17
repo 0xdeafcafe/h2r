@@ -93,6 +93,8 @@ impl Headless {
         let mut studio = Studio::new(fonts);
         studio.dialogs = false;
         studio.play.dialogs = false;
+        // Nor may a page reach for one itself (`ui::file_dialog`).
+        crate::ui::file_dialog::set(false);
         // A command runs in the frame it is given.
         studio.defer_slow = false;
         // Dear ImGui's errors fail the frame (`build`) rather than log.
@@ -653,6 +655,12 @@ mod tag_types_shots;
 
 #[cfg(all(test, unix))]
 mod tagdata_1;
+
+#[cfg(all(test, unix))]
+mod tagdata_3;
+
+#[cfg(all(test, unix))]
+mod tagdata_4;
 
 #[cfg(all(test, unix))]
 mod tag_bsp_shots;
@@ -2129,7 +2137,7 @@ mod tests {
         // The head says where edits go and holds Tag actions; the side
         // panel's fold is on the panel's own top edge, under them.
         let (chip, words) = h.studio.tags.drawn.chip.clone().expect("the write chip is drawn");
-        assert!(words.starts_with("Package: "), "the chip names the package alone: {words}");
+        assert!(words.starts_with("Package: ") && words.contains(" · every map"), "the chip names the package and its reach: {words}");
         let (menu, _) = h.scene.find("###tag-head-more").unwrap();
         if let Ok((fold, _)) = h.scene.find("##tag-aside-fold") {
             assert!(fold[1] >= menu[3] && fold[1] >= chip[3], "{fold:?} {menu:?} {chip:?}");
@@ -2140,8 +2148,7 @@ mod tests {
             h.frames(&mut app, 2).unwrap();
             assert!(!app.frame.aside_folded);
         }
-        // The switches open from their well (dca467a827), not the label.
-        h.step(&mut app, &click("flags-well")).unwrap();
+        // Short grids expose their named switches immediately.
         h.step(&mut app, &click("Quiet##b1")).unwrap();
         h.frames(&mut app, 2).unwrap();
         let flags = app
@@ -2195,7 +2202,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The pick dialog through its widgets: an enum value, a number
+    /// The field controls through their widgets: a segment, a number
     /// outside the names, a reference's No tag and then a tag, and an
     /// unnamed bit. Each pick is one undo step, and the dialog lists what
     /// `tag.choices` returns. Skipped without a wgpu adapter.
@@ -2227,22 +2234,26 @@ mod tests {
         };
         let bytes_at = |app: &App, at: u32, n: u32| app.tags.read(weap, at, n).unwrap();
 
-        // An enum: its named values, one picked.
-        h.step(&mut app, &click("Auto###choose")).unwrap();
+        // A short enum offers the same names as the API, without a popup.
         let mode = api
             .call(&mut app, m::TAG_CHOICES, serde_json::json!({"tag": id, "path": "mode"}))
             .unwrap();
-        assert_eq!(h.studio.tags.panel.listed, names(&mode, "values"));
-        assert_eq!(h.studio.tags.panel.listed, ["Off", "On", "Auto"]);
-        h.step(&mut app, &click("On##pick-1")).unwrap();
+        let segments: Vec<_> = h.scene.items.iter().filter_map(|i| i.label.split_once("###choose-").map(|(name, _)| name)).collect();
+        assert_eq!(segments, names(&mode, "values"));
+        assert_eq!(segments, ["Off", "On", "Auto"]);
+        h.step(&mut app, &click("On###choose-1")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::WEAP + 6, 2), [1, 0]);
-        assert!(h.studio.tags.panel.listed.is_empty(), "the dialog closed");
+        assert!(h.studio.tags.panel.listed.is_empty(), "a segment needs no dialog");
 
-        // A number no name has.
-        h.step(&mut app, &click("On###choose")).unwrap();
-        h.step(&mut app, &click("Enter a number...##pick-number")).unwrap();
-        h.step(&mut app, &Step::Type("9".into())).unwrap();
-        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
+        // The entire segment opens the same field menu as the label.
+        h.step(&mut app, &Step::Click("On###choose-1".into(), Button::Right)).unwrap();
+        h.scene.find("Reset to saved").unwrap();
+        h.scene.find("Copy field").unwrap();
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        // An unnamed number from a tag edit survives the segmented control.
+        let edit = crate::app::tag_api::set_field(&app.tags, weap, "mode", &serde_json::json!(9)).unwrap();
+        app.dispatch(Action::Tag(edit));
+        app.dispatch(Action::Tag(crate::app::TagAction::Seal));
         h.frames(&mut app, 2).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::WEAP + 6, 2), [9, 0]);
         let drawn = &h.studio.tags.panel.drawn;
@@ -2251,7 +2262,6 @@ mod tests {
 
         // A reference in the list's first element: No tag, then the kit
         // again.
-        // The header's left end: the element's title shares its row.
         h.step(&mut app, &click("Parts@8,8")).unwrap();
         h.step(&mut app, &click("###ref-pick")).unwrap();
         let item = api
@@ -2267,7 +2277,8 @@ mod tests {
         h.step(&mut app, &click("objects\\test\\kit##pick-t0")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
-        // The direct Clear button preserves the tag kind and is one undo step.
+        // Clear in the row menu preserves the tag kind and is one undo step.
+        h.step(&mut app, &Step::Click("Item##label".into(), Button::Right)).unwrap();
         h.step(&mut app, &click("Clear###ref-clear")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS, 8), none);
         app.dispatch(Action::Undo);
@@ -2275,8 +2286,6 @@ mod tests {
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
         // An unnamed bit, in the folded group.
-        // The switches open from their well (dca467a827), not the label.
-        h.step(&mut app, &click("flags-well")).unwrap();
         h.step(&mut app, &click("Unnamed bits")).unwrap();
         h.step(&mut app, &click("Bit 5##b5")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::WEAP + 4, 2), [0x21, 0]);
@@ -2350,9 +2359,8 @@ mod tests {
         assert_eq!(speed["effect"]["id"], "not_known");
     }
 
-    /// A list is a bar that folds, showing the element its stepper names
-    /// (`1 of 2`, the element's title its tooltip); Open
-    /// alone shows an element as the whole panel under breadcrumbs, a
+    /// A two-element list opens on tabs. Open alone from the head's
+    /// menu shows the selected element under breadcrumbs, a
     /// crumb returns to the root, and Back restores the element. Skipped
     /// without a wgpu adapter.
     #[test]
@@ -2375,15 +2383,31 @@ mod tests {
         // The bar opens on the list's first element, its two elements
         // as tabs, with no stepper beside them.
         assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "folded at first");
-        // The header's left end: the element's title shares its row.
+        crate::probe::want(vec!["##block-move-to".into()]);
+        // The full list still offers Add while folded, with the refusal
+        // on hover. Clicking it must leave the count and fold alone.
+        h.step(&mut app, &Step::Hover("###block-add".into())).unwrap();
+        assert!(h.scene.windows.iter().any(|w| w.name.starts_with("##Tooltip")));
+        h.step(&mut app, &click("###block-add")).unwrap();
+        assert_eq!(crate::app::tag_structure::list(&app.tags, tag_tests::weap_id(), "parts").unwrap().count, 2);
+        assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")));
         h.step(&mut app, &click("Parts@8,8")).unwrap();
         assert!(h.scene.items.iter().any(|i| i.label.ends_with("###strip1")), "a tab per element");
         assert!(!h.scene.items.iter().any(|i| i.label.ends_with("##element")), "tabs, no stepper");
         assert!(!h.scene.items.iter().any(|i| i.label.starts_with("element")), "no number box");
-        // The list's commands sit at the line's right end, open or not.
-        for id in ["##block-add", "##block-duplicate", "##block-delete", "###block-up", "###block-down", "###block-more"] {
-            assert!(h.scene.items.iter().any(|i| i.label.ends_with(id)), "{id} on the line");
-        }
+        // One permanent menu on the head, word buttons on the tab row.
+        let find = |suffix: &str| h.scene.items.iter().find(|i| i.label.ends_with(suffix)).unwrap().rect;
+        let add = find("+ Add###block-add");
+        let more = find("###block-more");
+        assert_eq!(add[1], more[1]);
+        assert!(add[2] <= more[0]);
+        assert_eq!(h.scene.items.iter().filter(|i| {
+            (i.rect[1] - more[1]).abs() < 1.0 && (i.label.ends_with("block-more") || i.label.ends_with("row-more"))
+        }).count(), 1);
+        let duplicate = find("Duplicate###block-duplicate");
+        let delete = find("Delete###block-delete");
+        assert!(duplicate[1] > more[1] && duplicate[2] <= delete[0]);
+        assert_eq!(duplicate[1], delete[1]);
         let open = drawn(&h);
         assert!(open.contains(&"parts[0].item".to_owned()), "{open:?}");
 
@@ -2393,8 +2417,16 @@ mod tests {
         let open = drawn(&h);
         assert!(open.contains(&"parts[1].item".to_owned()), "{open:?}");
         assert!(!open.iter().any(|p| p.starts_with("parts[0]")), "one element shown");
-        // The element's menu, from the line's More.
-        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
+        h.step(&mut app, &click("##element-more")).unwrap();
+        for word in ["Insert before", "Compare with element 0", "##block-move-to", "Paste over"] {
+            assert!(h.scene.items.iter().any(|i| i.label.contains(word)), "{word} in More");
+        }
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        h.step(&mut app, &click("###block-more")).unwrap();
+        for word in ["Show bytes", "Copy all", "Paste elements"] {
+            assert!(h.scene.items.iter().any(|i| i.label.contains(word)), "{word} in list menu");
+        }
+        crate::probe::want(Vec::new());
         h.step(&mut app, &click("Open alone")).unwrap();
         assert_eq!(app.nav_location().element.as_deref(), Some("parts[1]"));
         assert_eq!(drawn(&h), ["parts[1].item", "parts[1].value"]);
@@ -2409,6 +2441,46 @@ mod tests {
     }
 
     #[test]
+    fn nine_elements_have_one_menu_per_table_row_and_one_on_the_head() {
+        use crate::app::{BlockOp, tag_structure, tag_tests};
+        use crate::script::{Button, Step};
+        let Some((_turn, mut h)) = tags_headless() else { return };
+        let dir = crate::app::shell_tests::Temp::new("table-menus");
+        let (mut app, ..) = tag_tests::app_with_registry(&dir.0, tag_tests::map_at_end(), tag_tests::registry());
+        let tag = tag_tests::weap_id();
+        app.dispatch(Action::SetAllowGrowth(true));
+        let list = tag_structure::list(&app.tags, tag, "parts").unwrap();
+        for _ in list.count..9 {
+            app.tags.block_op(tag, list.pair, &list.child, &BlockOp::Add).unwrap();
+        }
+        h.frames(&mut app, 4).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        crate::probe::want(vec!["##table-filter".into(), "##cell0-8".into()]);
+        h.step(&mut app, &click("Parts@8,8")).unwrap();
+        crate::probe::want(Vec::new());
+        h.scene.find("##table-filter").unwrap();
+        h.scene.find("##cell0-8").unwrap();
+        let items = &h.scene.items;
+        assert_eq!(items.iter().filter(|i| i.label.ends_with("###block-more")).count(), 1);
+        let mut rows = 0;
+        for grip in items.iter().filter(|i| i.label.starts_with("##grip")) {
+            let Some(index) = grip.label.strip_prefix("##grip").and_then(|s| s.parse::<u32>().ok()) else { continue };
+            let menus = items.iter().filter(|i| {
+                (i.rect[1] - grip.rect[1]).abs() < 1.0 && i.label.starts_with("##element-more-")
+            }).collect::<Vec<_>>();
+            assert_eq!(menus.len(), 1);
+            assert_eq!(menus[0].label, format!("##element-more-{index}"));
+            rows += 1;
+        }
+        assert!(rows >= 2);
+        // The second row's menu targets that row even while the first is shown.
+        h.step(&mut app, &click("##element-more-1")).unwrap();
+        h.step(&mut app, &click("Compare with element 0")).unwrap();
+        assert_eq!(app.tag_fields.form.table(tag, "parts").compare, Some(1));
+    }
+
+    #[test]
     fn block_toolbar_copies_reorders_and_pastes_into_an_empty_list() {
         use crate::app::tag_tests;
         use crate::script::{Button, Step};
@@ -2419,7 +2491,7 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        for label in ["Parts@8,8", "\u{2026}###block-more", "Copy list"] {
+        for label in ["Parts@8,8", "\u{2026}###block-more", "Copy all"] {
             h.step(&mut app, &click(label)).unwrap();
         }
         let values = |app: &App| {
@@ -2429,9 +2501,9 @@ mod tests {
         };
         let original = values(&app);
         assert!(original.is_array(), "{original:?}");
-        // The strip has a chip for each element.
+        // The strip has a tab for each element.
         assert!(h.scene.items.iter().any(|i| i.label.ends_with("###strip1")), "the element strip");
-        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
+        h.step(&mut app, &click("##element-more")).unwrap();
         h.step(&mut app, &click("Move down")).unwrap();
         assert_ne!(values(&app), original);
         assert_eq!(app.tag_fields.form.element(tag_tests::weap_id(), "parts"), 1);
@@ -2440,15 +2512,15 @@ mod tests {
         assert_eq!(values(&app), original);
         let shown = app.tag_fields.form.element(tag_tests::weap_id(), "parts");
         let _ = shown;
-        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
-        h.step(&mut app, &click("Delete element")).unwrap();
+        h.step(&mut app, &click("###block-delete")).unwrap();
         assert_eq!(values(&app).as_array().unwrap().len(), 1);
         app.dispatch(Action::Undo);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(values(&app), original);
         h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
         h.step(&mut app, &click("Delete all##clear")).unwrap();
-        h.step(&mut app, &click("Paste###paste-empty")).unwrap();
+        h.step(&mut app, &click("…###block-more")).unwrap();
+        h.step(&mut app, &click("Paste elements")).unwrap();
         assert_eq!(values(&app), original);
     }
 
@@ -2495,21 +2567,27 @@ mod tests {
         check_y("toolbar", head[3], toolbar);
         let panes = &app.tag_views.live.drawn;
         let path = panes.path_bar.expect("the path bar");
-        check_y("path bar", path[1], toolbar + grid::TOOLBAR_H);
-        let section = toolbar + grid::TOOLBAR_H + grid::PATH_BAR_H;
+        let compare = h.scene.find("tag-compare").expect("Compare stays on the toolbar").0;
+        let tools = if compare[1] >= search[3] { 2.0 } else { 1.0 };
+        let under_help = toolbar + tools * grid::TOOLBAR_H + grid::HELP_H;
+        check_y("path bar", path[1], under_help);
+        let section = under_help + grid::PATH_BAR_H;
         check_y("end of path bar", path[3], section);
-        check_y("section", first_row, section);
-        let row = section + sheet::TITLE_H + sheet::SECTION_PAD[1];
+        check_y("summary", first_row, section);
+        let changed = h.scene.find("###summary-changed").expect("the summary's second line").0;
+        let fold = h.scene.find("Weapon section###card-fold").expect("the first section").0;
+        assert!(first_row < changed[1] && changed[3] < fold[1], "{first_row} {changed:?} {fold:?}");
+        let row = fold[3] - drawn.top + sheet::SECTION_PAD[1];
         let first = *h.studio.tags.panel.drawn_y.first().expect("a field in the section");
         check_y("first field", first, row);
         let speed = h.scene.find("Speed##label").expect("the first field's row").0;
         let form = panes.form.expect("the form pane");
-        if form[2] - form[0] < sheet::STACK_UNDER {
-            check_y("Speed", speed[1], row);
-        } else {
-            let centre = first + crate::theme::Density::Form.space().control_h * 0.5;
-            assert!(speed[1] <= centre && centre <= speed[3], "Speed is outside the first row: {speed:?}");
-        }
+        assert!(form[2] - form[0] >= 368.0, "room for a number beside its label: {form:?}");
+        let centre = first + crate::theme::Density::Form.space().control_h * 0.5;
+        assert!(speed[1] <= centre && centre <= speed[3], "Speed is outside the first row: {speed:?}");
+        let number = h.scene.find("##tag-form>##v-0").expect("Speed's control").0;
+        check_y("Speed control", number[1], row);
+        assert!(number[0] > speed[2], "Speed fits beside its label: {speed:?} {number:?}");
         // The destination is never hidden: the chip lies whole in the head
         // and on screen, and names the package edits go to.
         let (chip, words) = drawn.chip.clone().expect("the write chip");
@@ -3108,7 +3186,14 @@ mod tests {
             h.scene.find("##document-tabs>###page-home").unwrap();
             h.scene.find("win:##first-start").unwrap();
             h.scene.find("###get-started-open").unwrap();
+            // The library does not stand beside Home: asked for, it lies over the page.
+            assert!(!h.scene.windows.iter().any(|w| w.name.contains("tag-library")), "the library does not stand beside Home");
+            app.show_library(None);
+            h.frames(&mut app, 2).unwrap();
             h.scene.find("tag-library>###tag-library-scope-1").unwrap();
+            assert!(app.home_front(), "showing the library changes no page");
+            app.frame.library.fold();
+            h.frames(&mut app, 1).unwrap();
             assert!(h.scene.find("win:bench-empty").is_err());
             assert!(h.scene.find("win:bench-head").is_err());
             check_panels(&app, &h);
@@ -3350,7 +3435,7 @@ mod tests {
 
     /// The tag tree holds the invented tree's tags on the Repository (one
     /// for a shared tag, one for a tag the maps hold differently). Words in
-    /// folder order (Results: Folders) keep the tree to the matches with
+    /// folder order (Results: Path) keep the tree to the matches with
     /// their folders open, and clearing them gives back the folders; by
     /// default, and by type, they list ranked hits flat. A click opens the result as fields, and Reveal in tree opens
     /// the result's folders in the tree by folder and selects it.
@@ -3365,6 +3450,9 @@ mod tests {
         app.set_data_root(data);
         app.start_index();
         app.wait_index();
+        // Nothing is open, so Home is in front and the library does not stand
+        // beside it: shown, it lies over the page.
+        app.show_library(None);
         h.frames(&mut app, 4).unwrap();
         h.scene.find("win:tag-library").unwrap();
         assert_eq!(
@@ -3387,7 +3475,7 @@ mod tests {
         assert!(!h.scene.items.iter().any(|i| i.label.contains("##lib-here-dir-objects")), "no folder rows");
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Backspace, 3)).unwrap();
         h.frames(&mut app, 3).unwrap();
-        // As a tree (Results: Folders) a partial name keeps the tree to its
+        // As a tree (Results: Path) a partial name keeps the tree to its
         // match, the match's folders open; clearing it gives back the
         // closed folders.
         app.frame.tags_home.search_tree = true;

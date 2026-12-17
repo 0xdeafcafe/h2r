@@ -131,6 +131,9 @@ what Continue reopens (`title`, `line`, `source`, `level`, `package`,
 `repository`, `tool`, `tabs`), `interrupted`, `ok`, the `blockers` that
 keep it off and the parts `left_out`.
 
+`to_import` counts sources available for a first conversion in Games.
+Updates and failed checks appear under `attention` instead.
+
 `attention` lists the [Needs attention](../home.md#needs-attention) rows
 in display order. Each has a `message` and an `action` (the button label).
 An empty array means the section is hidden. Reading it starts no repairs.
@@ -207,7 +210,7 @@ What goes through actions, from both sides:
 | Any tag's field or block | `Tag(TagAction)` built by `app::tag_api::{set_field, block}`; named field writes can be packaged from the document with `package.patch.add`; Save files the draft in the edit target (`tag.save` for one tag) | the Tags tool | `tag.set`, `tag.block.*`, `tag.reference {clear}` |
 | Inspect tag fields | read the registry layout | the Bench's Tag data tab and the inspector | `tag.data {tag, path?, unnamed?}` |
 | Show unnamed fields, Show as, focus a field, the filter row | `App::tag_fields` (`fields::Settings`), `Navigate(Go)`, `fields::find` | the Tags tool's **Show unnamed fields**, **Show as**, **Find a field** and **Changed only** | `tag.view`, `tag.find` |
-| What a field's pick dialog lists | `fields::picker::{values, bits, kinds, tags, views}` | the field panel's pick dialog | `tag.choices {tag, path, query?, kind?, limit?}` |
+| Choices for a field | `fields::picker::{values, bits, kinds, tags, views}` | segments, dropdowns, switch grids and pickers | `tag.choices {tag, path, query?, kind?, limit?}` |
 | An element's, field's or range's bytes with their fields, readings, finds and changes; put a field back to the file's value | `byte_map::bytes_json`, `tag_api::reset` | the Bytes lens ([bytes-lens.md](../bytes-lens.md)), **Reset to file value** | `tag.bytes {tag, path?, offset?, len?, structure?, at?, big?, find?, find_as?}`, `tag.reset {tag, path}` |
 | Snap to ground, face a point | `SnapToGround {align}`, `FacePoint(Option<point>)` (the camera's eye when none): every selected placement, one step each | End, the toolbar's **To ground**, Edit > Snap to ground, the Snap popover, the Properties panel's **Snap to ground** and **Face camera**, and its rows' right-click menus | `tool.drop`, `tool.face` |
 | Slide along the ground | `GestureSlide {ray, grab, offsets, opts}`, `EndGesture` (a drag: one step) | the move gizmo in slide mode (the Snap popover's switch, or Shift held) dispatches it every frame of a drag | `place.slide` |

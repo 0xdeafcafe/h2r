@@ -35,8 +35,8 @@ use crate::theme;
 pub const RECENT: usize = 12;
 /// Saved colours kept, in the order they were saved.
 pub const SAVED: usize = 24;
-/// The row's swatch, in points.
-const SWATCH: [f32; 2] = [36.0, 0.0];
+/// Inset between the preview and the well's outline.
+const INSET: f32 = 3.0;
 /// A recent or saved colour's swatch in the dialog, in points.
 const CHIP: [f32; 2] = [20.0, 20.0];
 /// The largest intensity the dialog's drag reaches.
@@ -212,9 +212,14 @@ pub fn hex(c: Colour) -> String {
 
 /// The alpha box of a colour row with alpha, in points.
 const ALPHA_BOX: f32 = 64.0;
+const ALPHA_GAP: f32 = 4.0;
 
-/// What a colour row shows on the Sheet grid (an M control, beside its
-/// swatch): the hex (`#rrggbb`, `#aarrggbb` for a form with alpha), the
+/// One swatch and six hex digits, or eight digits and the alpha box.
+pub(super) fn minimum(form: FieldView) -> f32 {
+    if has_alpha(form) { super::VALUE_MIN + ALPHA_GAP + ALPHA_BOX } else { super::sheet::S }
+}
+
+/// What a colour row shows inside the well with the swatch: the hex (`#rrggbb`, `#aarrggbb` for a form with alpha), the
 /// alpha of a form with one, in its own box, and an HDR colour's
 /// multiplier (`×2.50`) for the unit column, none at 1.
 #[derive(Clone, Debug, PartialEq)]
@@ -478,12 +483,20 @@ fn swatch(c: Colour) -> [f32; 4] {
     ]
 }
 
-fn button_flags(form: FieldView) -> ColorButtonFlags {
-    if has_alpha(form) {
-        ColorButtonFlags::ALPHA_PREVIEW_HALF
-    } else {
-        ColorButtonFlags::NO_ALPHA
-    }
+/// Preview the opaque colour and its actual alpha side by side, inside
+/// the button that opens the picker.
+fn preview(ui: &Ui, c: Colour, parts: &RowParts, width: f32) -> bool {
+    let edge = (theme::control_h() - 2.0 * INSET).min((width - 2.0 * INSET).max(0.0));
+    let [red, green, blue, alpha] = swatch(c);
+    let channels = format!("{}  {}  {}", byte(red), byte(green), byte(blue));
+    let _mono = theme::push_code(ui);
+    let pressed = theme::field_preview(ui, "swatch", &parts.hex, &channels, width, edge + INSET, theme::Trail::None);
+    let [x, y] = ui.item_rect_min().map(|n| n + INSET);
+    let dl = theme::paint();
+    let mid = x + (edge * 0.5).floor();
+    dl.add_rect([x, y], [mid, y + edge], [red, green, blue, 1.0]).filled(true).build();
+    dl.add_rect([mid, y], [x + edge, y + edge], [red, green, blue, alpha]).filled(true).build();
+    pressed
 }
 
 /// The row's own widget for a colour field: the swatch (a click opens the
@@ -496,25 +509,24 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
         return;
     };
     let c = decode(form, b);
-    if ui
-        .color_button_config("##swatch", swatch(c))
-        .flags(button_flags(form) | ColorButtonFlags::NO_TOOLTIP)
-        .size(SWATCH)
-        .build()
-    {
+    let parts = row_parts(form, c);
+    let room = cx.value_width(r);
+    let alpha_w = if parts.alpha.is_some() { ALPHA_BOX.min(room * 0.4) } else { 0.0 };
+    let width = if parts.alpha.is_some() { room - alpha_w - ALPHA_GAP } else { room };
+    if preview(ui, c, &parts, width.max(1.0)) || (cx.form && r.read_only.is_none() && cx.st.cursor.entering(r.address)) {
         cx.st.colour = Open::new(cx.doc, cx.tag, r.address, f, &r.label);
     }
     if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         let tip = r
             .read_only
-            .unwrap_or("click to edit, right-click to copy or paste");
+            .unwrap_or("Click to edit");
         ui.set_item_tooltip(format!(
             "{} ({}): {tip}",
             hex(c),
             super::rich::stored_form(form)
         ));
     }
-    if let Some(_menu) = controls::context_menu(ui, &format!("colour-{}", r.path)) {
+    if !cx.form && let Some(_menu) = controls::context_menu(ui, &format!("colour-{}", r.path)) {
         let copy_label = format!("Copy {}", hex(c));
         if theme::MenuEntry::new(&copy_label).icon(crate::theme::icon::COPY).key(&shortcuts::text(K::Copy)).show(ui) {
             let mut s = cx.st.settings.clone();
@@ -544,23 +556,8 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
             cx.st.set_settings(s);
         }
     }
-    // An M control: the swatch, the hex (a click opens the dialog, with its
-    // RGB, HSV and hex entry) and a form's alpha; an HDR colour's
-    // multiplier uses the note space.
-    let parts = row_parts(form, c);
-    let gap = 4.0;
-    let room = (cx.value_width(r) - SWATCH[0] - gap).max(1.0);
-    let alpha_w = if parts.alpha.is_some() { ALPHA_BOX.min(room * 0.4) } else { 0.0 };
-    ui.same_line_with_spacing(0.0, gap);
-    let hex_w = (room - if parts.alpha.is_some() { alpha_w + gap } else { 0.0 }).max(1.0);
-    if theme::field_button(ui, "hex", &parts.hex, theme::Trail::None, hex_w) {
-        cx.st.colour = Open::new(cx.doc, cx.tag, r.address, f, &r.label);
-    }
-    if ui.is_item_hovered() {
-        ui.set_item_tooltip(format!("{} · click for the colour dialog", super::rich::stored_form(form)));
-    }
     if let Some(mut a) = parts.alpha {
-        ui.same_line_with_spacing(0.0, gap);
+        ui.same_line_with_spacing(0.0, ALPHA_GAP);
         if theme::number_f32_lettered(ui, "##alpha", &mut a, alpha_w, 0.005, 3, Some("A")) {
             let mut rgba = c.rgba;
             rgba[3] = a.clamp(0.0, 1.0);

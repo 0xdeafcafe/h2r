@@ -54,6 +54,25 @@ impl LinkPage {
     pub fn is_tool(self) -> bool {
         TOOL_PAGES.contains(&self)
     }
+
+    /// Whether the tag library stands beside this page: the tools that
+    /// open and edit tags. Every other link page (Home, Games, Devices,
+    /// Imports, the Engine pages, Pose, Extract, VR, the films, the
+    /// packages, History, Shortcuts, New picture, Lightmaps) takes the
+    /// whole width, and the library opens over its left edge when it is
+    /// asked (`App::show_library`).
+    pub fn library_beside(self) -> bool {
+        matches!(
+            self,
+            LinkPage::Make
+                | LinkPage::ImageEditor
+                | LinkPage::ModelEditor
+                | LinkPage::Clouds
+                | LinkPage::Textures
+                | LinkPage::Strings
+                | LinkPage::Fonts
+        )
+    }
 }
 
 impl App {

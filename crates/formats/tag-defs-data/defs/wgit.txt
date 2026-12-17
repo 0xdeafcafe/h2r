@@ -67,9 +67,9 @@ group wgit 0x68 align 4
       0x8 i16 render_depth_bias -- E draw-order key after depth; ui.rs:774
       0xa pad 0x2 -- V zero on Xbox
       0xc block object_names 0x20 align 4 -- E 0x002b0baa: scenario objects looked up by name (resolver 0x000bb760); ui.rs:776
-        0x0 u8[32] name -- E scenario object name, NUL padded; ui.rs:753
+        0x0 char[32] name -- E scenario object name, NUL padded; ui.rs:753
       0x14 block secondary_object_names 0x20 align 4 -- E a second name list (resolver 0x000c38e0); ui.rs:778
-        0x0 u8[32] name -- E scenario object name, NUL padded; ui.rs:753
+        0x0 char[32] name -- E scenario object name, NUL padded; ui.rs:753
       0x1c f32[3] camera_scale -- E multiplied with a widget vector and subtracted from camera; ui.rs:780
       0x28 f32[3] camera -- E camera position; ui.rs:782
       0x34 f32 fov -- E field of view, clamped to at least 1 and scaled; ui.rs:783

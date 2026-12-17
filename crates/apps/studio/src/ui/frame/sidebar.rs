@@ -1,6 +1,8 @@
 //! The tag library sidebar (docs/apps/studio/frame.md, "The tag library
 //! sidebar"): a fixed region at the window's left edge, from the strip down
-//! to the drawer, beside every page.
+//! to the drawer, beside the document's pages and the tag tools
+//! (`App::library_beside`). Any other page takes the whole width, and the
+//! library opens over its left edge when it is asked (Cmd+L).
 //!
 //! ```text
 //! +---------+------------------------------+      +-+--------------------+
@@ -9,15 +11,18 @@
 //! | [ search ] [type] [origin]              |      |g| its left edge      |
 //! | tree ...                                |      |s|                    |
 //! +---------+------------------------------+      +-+--------------------+
-//!    docked, 1200 pt of window and over          folded strip, 28 pt
+//!    docked, 1200 pt of window and over          folded strip, 40 pt
 //! ```
 //!
 //! Docked, it takes its width off the page (280 pt; a drag sets 220 to 420,
-//! a double-click on the divider gives 280 back). Folded, it is a strip of
-//! [`LibraryState::STRIP`] points with the Tags icon. Under
+//! a double-click on the divider gives 280 back). Folded, it is a rail of
+//! [`LibraryState::STRIP`] points with the Tags icon as its one tab, the
+//! same rail as the World's tools (`theme::RAIL_W`). Under
 //! [`LibraryState::NARROW`] points of window it starts folded and a click on
 //! the strip opens it over the page, with a hairline and a scrim at its right
-//! edge; a click on the page, Escape, or a tag opened folds it again.
+//! edge; a click on the page, Escape, or a tag opened folds it again. Over a
+//! page it does not stand beside (Home, Games, Devices...) it opens the same
+//! way and closes the same ways.
 //!
 //! The head holds the scope: **This scenario** lists the open level's tags
 //! ([`SidebarTagsUi`](super::super::sidebar_tags::SidebarTagsUi)), **Everything**
@@ -50,14 +55,21 @@ pub(super) fn width(app: &App) -> f32 {
     }
 }
 
-/// The sidebar's and the page's rectangles in `main`.
-pub(super) fn places(app: &App, main: Rect) -> Places {
-    let (sidebar, page) = main.split_x(width(app));
-    let overlay = match app.frame.library.mode() {
-        LibraryMode::Overlay(w) => Some(Rect::new(page.pos[0], page.pos[1], w.min(page.size[0]), page.size[1])),
-        _ => None,
+/// The sidebar's and the page's rectangles in `main`. A page the library
+/// does not stand beside (`beside` false) keeps all of `main`: the library
+/// opened over its left edge is the overlay, and `sidebar` is nothing.
+pub(super) fn places(app: &App, main: Rect, beside: bool) -> Places {
+    let over = |page: Rect| {
+        match app.frame.library.mode() {
+            LibraryMode::Overlay(w) => Some(Rect::new(page.pos[0], page.pos[1], w.min(page.size[0]), page.size[1])),
+            _ => None,
+        }
     };
-    Places { sidebar, page, overlay }
+    if !beside {
+        return Places { sidebar: Rect::default(), page: main, overlay: over(main) };
+    }
+    let (sidebar, page) = main.split_x(width(app));
+    Places { sidebar, page, overlay: over(page) }
 }
 
 impl Studio {
@@ -70,22 +82,26 @@ impl Studio {
         }
     }
 
-    /// The folded strip: the Tags icon, which shows the sidebar.
+    /// The folded strip: a rail with one tab, the Tags icon, lit while the
+    /// library is open over the page. A click shows the sidebar.
     fn sidebar_strip(&mut self, ui: &Ui, app: &mut App, r: Rect) {
         if !app.frame.library.overlay {
             app.frame.library.inside = false;
         }
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
-        let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
+        let _bg = ui.push_style_color(StyleColor::WindowBg, theme::RAIL_BG);
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         pinned(ui.window(STRIP), r, flags).build(|| {
             let _face = theme::panel_face(ui, false);
             let _popups = theme::popup_padding(ui);
-            let side = theme::control_h().min(r.size[0]);
-            ui.set_cursor_pos([((r.size[0] - side) * 0.5).max(0.0), theme::STRIP_INSET_Y]);
-            if theme::icon_button_sized(ui, theme::type_glyph::tags_home().0, "tag-library-open", "Tag library (Cmd+L)", false, side) {
+            let left = ((r.size[0] - theme::RAIL_ICON) * 0.5).max(0.0).round();
+            ui.set_cursor_pos([left, theme::RAIL_INSET]);
+            let (glyph, colour) = theme::type_glyph::tags_home();
+            let label = format!("{glyph}###tag-library-open");
+            if theme::rail_tab(ui, &label, (glyph, colour), app.frame.library.overlay) {
                 app.show_library(None);
             }
+            ui.set_item_tooltip("Tag library (Cmd+L)");
         });
     }
 

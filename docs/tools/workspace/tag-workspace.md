@@ -181,6 +181,7 @@ of the tag:
 | Line | Says | Guard (`from`) |
 |---|---|---|
 | `set` of a field | its value, as `tag.read` shows it | the value it replaces |
+| `set` of `char[n]` | a string of up to `n - 1` printable ASCII characters, padded with NULs | the visible string up to the first NUL |
 | `set` of `<element>.+0x<offset>` | raw bytes at that offset of the element, hex: a field the definition has no name for | the bytes it replaces, hex |
 | `set` of `<field>#data` | a data reference's payload (a curve, a blob), hex, at any length | the SHA-256 of the payload it replaces |
 | `block` `add` / `remove` / `move` | a new element (a copy of `like`, else defaults), a removed one, element `index` moved to slot `to` | none |

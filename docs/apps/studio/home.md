@@ -11,10 +11,13 @@ It opens in front on an ordinary launch and when the last other page
 closes. Cmd+W, Close others and middle-click leave Home in the strip.
 **Go → Home** (Cmd+1) brings it forward without closing any work.
 
-The [tag library sidebar](frame.md#the-tag-library-sidebar) on the left
-offers **Set up tag library** when needed. The page is one
-column, centred, as wide as the work area less 24 pt each side and at
-most 1400 pt (`theme::welcome::HOME_MAX_W`).
+The [tag library sidebar](frame.md#the-tag-library-sidebar) does not stand
+beside Home: the page has the whole width, and Cmd+L opens the sidebar over
+its left edge. With no tag tree yet, a notice above the hero, **No tag
+library yet**, offers **Set up tag library** (`App::no_tag_library`), which
+opens Home on its setup page. The page is one column, centred, as wide as
+the work area less 24 pt each side and at most 1400 pt
+(`theme::welcome::HOME_MAX_W`).
 
 ```text
  ick  │  HALO 2 EDITING KIT
@@ -23,8 +26,8 @@ most 1400 pt (`theme::welcome::HOME_MAX_W`).
  ┃  Nothing was reopened and no game started. Continue shows ...
  NEEDS ATTENTION ────────────────────────────────────────────────────────
  ┃ Halo 3 disc: 3 maps could not be converted              [Open Imports]
- ┃◉ 2 sources are found and not imported yet
- ┃  Open level to import them.
+ ┃◉ 2 sources available to convert                         [View in Games]
+ ┃  Custom Edition, Halo 3 disc
  ┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
  ┃ (the level's picture, full bleed, under a scrim dark at the left)    ┃
  ┃ CONTINUE · HALO 2 · MULTIPLAYER                  ┌─────────────────┐ ┃
@@ -37,9 +40,9 @@ most 1400 pt (`theme::welcome::HOME_MAX_W`).
  RECENT LEVELS ──────────────────────────────────────────── More levels…
  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐
  │ picture  │ │░poster░◇░│ │ picture  │ │░poster░◇░│ │ picture  │
- │   2h ago │ │Hang 'Em  │ │ Open now │ │Blood     │ │yesterday │
+ │   2h ago │ │Hang 'Em  │ │   3h ago │ │Blood     │ │yesterday │
  │          │ │High      │ │          │ │Gulch     │ │          │
- │Lockout   │ │Hang 'Em H│ │Ascension │ │Blood Gulc│ │Midship   │
+ │Lockout   │ │Hang 'Em H│ │Zanzibar  │ │Blood Gulc│ │Midship   │
  │Halo 2 · …│ │Halo 1 · …│ │Halo 2 · …│ │Halo 1 · …│ │Halo 2 · …│
  └──────────┘ └──────────┘ └──────────┘ └──────────┘ └──────────┘
  START ─────────────────────────────────────────────────────────────────
@@ -57,13 +60,13 @@ most 1400 pt (`theme::welcome::HOME_MAX_W`).
 | Safe start | After a run that did not end: a calm blue band (`controls::notice`) saying Studio did not close properly, with **Start safe** at its right. With no session left it says so and withdraws the offer |
 | [Needs attention](#needs-attention) | One line per current problem, with a repair button. Hidden when there are no problems |
 | Unsaved text | Strings a run that did not end left unsaved, apart from Continue: a band, then each with its text, map, language, key, package and when it changed, with **Restore** and **Discard**, and **Restore all** and **Discard all** for more than one ([Recover unsaved text](#recover-unsaved-text)) |
-| Install state | `App::content_summary` (`StartState`): looking in the disc folder, an empty install, an install running, sources not imported (missing content), else nothing. A band while the hero holds a level; the welcome hero's own words otherwise |
-| Hero | One of three, each with one primary action. **Continue** while a session is held (below). **Return to editor** (`workspace-resume`) when Home is shown over an open level: that level, and "Your tabs and edits are as you left them". Else the welcome. With a level opened before, it picks up the last one over its picture ("Pick up Beaver Creek", "Or open another level ..."): **Open <level>** (`get-started-pick-up`) opens it, **Open level** beside it. With none, it says what the install needs next alongside Cortana or over the compact Halo 2 poster, and **Open level** is its action |
-| Hero look | The level's picture full bleed, cropped to fill (`welcome::cover`), a step darker and softened across 16 pt so a small picture shows no pixels (`welcome::backdrop`, `HERO_BACKDROP`, `HERO_BLUR`), under a scrim dark where the words are (`HERO_SCRIM`); on a hero 720 pt or wider the picture again, framed at the right. Without a picture, Cortana leans down from the top of a dark blue banner at 640 pt and up. A narrower banner uses the poster. A 3 pt rail in the banner’s accent at the left, an eyebrow of tracked capitals (`Continue · Halo 2 · Multiplayer`), the name in SemiBold 34, the game's description of the level, then the status lines and the actions. Its height is 22 % of its width between 196 and 260 pt, growing on a tall page (`welcome::tallness`, 720 to 1000 pt) to 26 % and 340 pt, or what its words need; the framed picture never makes it taller |
+| Install state | `App::content_summary` (`StartState`) reports a scan, an empty install or an install in progress. Home names and counts sources available for a first conversion. **View in Games** lists just those sources with the first selected. **Show all sources** restores the full list |
+| Hero | A held session offers **Continue**. An open level offers **Return to editor** (`workspace-resume`). Otherwise the welcome offers the last level and **Open level**, or **Open level** alone |
+| Hero look | The level picture fills the banner under a dark scrim, with a framed copy at the right from 720 pt wide (`welcome::hero`). The usual height starts at 22 % of the width, between 196 and 260 pt, and grows with the page and its text. On a page under 720 pt tall the open level gets a compact banner with its name and return action, and a single row of other recent levels keeps Start in view |
 | **Open level** | The one level picker (the bar's, `shell.dialog {id: "scenarios"}`). It imports sources and opens levels. Campaign Evolved IoStore levels open their read-only inventory (`campaign-evolved-view`). With nothing to list, its empty state takes a path, or **Choose disc or map…** (which has the focus as the picker opens) and **Choose maps folder…** side by side. A typed path is checked before it opens (`chain_row::source_problem`: not found, or not a disc image or map); a path that does not open stays in the field with why under it, and the picker stays open (`App::take_source_outcome`). It is in the welcome hero, else the first start tile; one `get-started-open` is drawn either way |
 | **New scenario** | The New scenario dialog |
 | **Continue** | The session the last run left, held, not applied. The hero names the level (its game's name, else the level, package or tool), the source, tool and level tabs, and its check (`App::continue_check`). "Checked" is said only when the level is found: in the open source, the Map Pack, the tag store, or the saved folder's or loose map's own list of maps (`LevelCheck::Found`). A disc image that is not open, or a folder that does not list it, gives "Found its folder; <level> is checked when it opens" (`LevelCheck::Unchecked`, `ContinuePlan::check_line`); the open then checks it and a level that does not land brings Home back with why. Blockers carry a red glyph, a failed Continue an amber one |
-| Recent levels | The levels last opened (`app::tags_side::resolve`) as a gallery: cards at least 184 pt wide, up to six a row, 12 pt apart, in whole rows only: one row when they fill it, else at most two full rows (`welcome::whole_rows`), never a card alone. **More levels…** (`get-started-more-levels`) at the heading's end opens the level picker. A menu or shared map goes by its own name (`mainmenu` is **Main menu**, `map_cards::shared_map_name`), on the card and in the picker. Each is a 16:9 picture over its name and `game · file` line, with when it was opened on a pill (**Open now**, and an accent border, for the open level); the tooltip has its description. A level with no picture gets a poster, the one placeholder the Open level picker and the Games page draw too (`welcome::poster`, `poster_of`) |
+| Recent levels | The gallery leaves out the open level (`app::tags_side::resolve`). Each card shows a picture or poster, the name, game, file and time opened. Cards fill at most two rows and **More levels…** opens the level picker. Shared maps and menus use their own names (`map_cards::shared_map_name`) |
 | Poster | A designed stand-in, never a lone glyph: a wash from its tone's lit top to its deep foot, a sheen, a ring's arc on its horizon, the level kind's glyph faint at the top right and its name in SemiBold 20 at the foot. The tone is its game and mode (`welcome::POSTER_*`): Halo 2 blue and bronze, Halo 1 teal and olive, Halo 3 violet and rose, campaign and multiplayer; slate for anything else |
 | Start | Tiles, at least 184 pt wide, up to six a row (one row at 1400 pt) and the rows as even as they fall (`welcome::balanced`): **Open level** (unless the hero holds it), **New scenario**, **Devices**, **Packages** (packages, patches and their load order), **Game content** (the game types, scripts, variants, map variants and films), **Games** (the Games page below). Each is one raised target: an icon badge in its accent, its title, a chevron, what it opens under them, and a wash of the accent at its top left |
 
@@ -77,15 +80,17 @@ conversion and expected losses do not count as errors.
 | Problem | Where it comes from | Action |
 |---|---|---|
 | A map failed to convert, has errors or has refused tags | The [Imports](imports.md) report, grouped by source | **Open Imports** selects the game and the most serious affected map, clears the search and shows problems only |
-| An installation failed or could not be checked | The last install result or the Games source check | **Retry** selects the source in Games and starts the install again |
+| An installation failed | The last install result | **Retry** selects the source in Games and starts the install again |
+| Studio could not check an installation | The Games source check | **Retry** selects the source in Games and repeats the check. **Install** is a separate action in Games |
 | An installation is out of date | The Games source check | **Update** selects the source in Games and installs the update |
 | The disc folder is missing or unreadable | The folder scan | **Choose folder…** opens the same picker as Games |
 | A package check failed | Current package errors in Problems | **Open package** shows the package and selects the affected item when the check names one |
 | A rules script has errors | The editor's analysis of the current text | **Open script** goes to the first error |
 
-If several discs have the same kind, the row includes the path within
-the disc folder. **Retry** and **Update** wait until the current install
-finishes.
+When sources share a name, each row includes the folder or disc image
+name. If those names match too, the row shows the path within the disc
+folder. Retrying an installation or starting an update waits until the
+current installation finishes. A failed check can be repeated independently.
 
 Home keeps its usual tab mark. The rows disappear as the checks clear.
 Job history stays in Jobs. Agents can read the same list with
@@ -432,25 +437,31 @@ source on the right (`app::content_library`, `app::content_sources`).
 | Part | Shows |
 |---|---|
 | Head | the title, the disc folder path as its subtitle, the search, **Change...** (a folder picker; its tooltip has the full path) and **Rescan** |
-| Source list | 260 pt wide (220 under 760 pt of page). The disc folder's sources appear by game (Halo 2, Halo 1, Halo 3), each with its state mark, then **My content**, **Downloaded**, **Converted from Halo 1** and **Unread files**. When only unread files exist, their row stands alone |
+| Source list | 260 pt wide (220 under 760 pt of page). The disc folder's sources appear by game (Halo 2, Halo 1, Halo 3), with folder or disc names beside repeated names and a state mark on each row, then **My content**, **Downloaded**, **Converted from Halo 1** and **Unread files**. When only unread files exist, their row stands alone |
 | Default pick | Keep the last pick while it is listed. Otherwise choose the first failed source, then the first out of date, then the first new, then the first row. A folder with no sources or unread files shows its own state |
 | Detail | a source: its name, size and map count, its chip (**Installed**, **Out of date**, **Not installed**, **Installing**, **Probe failed**, **Not supported**), **Install**, **Update**, **Retry** or **Cancel**, the install's progress and last error (**Show log** opens the Jobs drawer), **Reveal in Finder**, then its map cards (150 x 30 wells, a picture, the map's name and its Campaign or Multiplayer mode). A package list: its cards, or an empty state (**New scenario** for Mine, what lands there for Downloaded). Unread files: each file and why it was not read |
 | Halo 3 | cards read **Install Halo 3 first** while the source is not installed |
 | Search | filters every row's cards at once, grouped under the row's name; a typed path that exists gives an **Open <path>** row |
 | Disc folder states | **Looking in ...** while scanning, **No disc folder yet** with **Choose folder...**, **Nothing found in ...** |
 
+A map card keeps the map name and file name below its picture. If the
+picture is missing, the illustration above them has no lettering.
+
 A card opens its map in the editor (`Action::OpenContent`); a content
 package opens the Packages page and a game type script the Game Types
 hub. **Install** and **Update** run the installer `h2 import` runs.
+After **Probe failed**, **Retry** rescans the disc folder without installing
+anything. After **Install failed**, **Retry** repeats the installation.
+
 **File → Imports...** lists Halo 1 and Halo 3 maps with their state,
 errors and gaps ([imports.md](imports.md)). Opening a Campaign Evolved
 container folder starts a read-only background inventory there.
 
-Keys (the page draws its own focus ring, `theme::key_ring`):
+Keys (the page draws its own focus ring, `theme::key_ring`: a row the mouse picks keeps its fill alone, the ring comes with the first key and goes with the next click):
 
 | Key | Does |
 |---|---|
-| Tab, Shift+Tab | move forwards or backwards through the search, the source list, the detail's action button and the cards, skipping absent controls |
+| Tab, Shift+Tab | move forwards or backwards through the search, the source list, the detail's actions and the cards, skipping absent controls |
 | Up, Down | in the list, the previous or next source; in the cards, a row up or down, across groups by column |
 | Left, Right | in the cards, the previous or next card |
 | Enter | move from a source to its cards, run the focused button or open the focused card |

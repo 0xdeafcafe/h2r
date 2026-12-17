@@ -7,6 +7,40 @@ Switch: none.
 [Tag editing](tag-editing.md) covers the sheet layout and the editor API.
 The [field grid](design-standards.md#the-sheet-row) sets the size and position of each control.
 
+## Tag data summary
+
+The root form starts with a read-only summary (`fields/summary.rs`).
+Click a tile to select its field and scroll there, or reach it with Tab
+(from no row, or ⇧Tab off the form's first row) and press Enter. The
+form opens the layer and list element on the way. Edit the value on its
+row ([Keys](tag-editing.md#keys)).
+
+| Kind | Facts in display order |
+|---|---|
+| Weapon | Class, magazine, autoaim, zoom levels, triggers, barrels, with the cached model beside them |
+| Biped | Model picture, default team, bounding radius, camera FOV, seats, weapons |
+| Style | Attitude, decay, behaviours on, special movement |
+| Sound | Class, sample rate, encoding, compression, pitch ranges, duration |
+| Bitmap | Layout, usage, import format, requested mips, sequences, images |
+| Effect | Events, locations, loop start, looping sound, always play distance, never play distance |
+
+The definition supplies each path. A missing path leaves out its tile.
+Magazine shows rounds per load times the number of full loads in the
+maximum total, plus any remainder. Autoaim pairs the angle with the range.
+
+Other kinds show each list and its count, the number of references set
+where there are references, and the first four set scalars. The arrows
+page through six facts at a time. The references tile goes to the first
+set reference or, when all are empty, the first reference.
+
+The last line counts changes across the tag and set fields among the
+named root rows, including inherited rows and excluding storage.
+Click **n changed** to clear the query and show [Changed](#finding-a-field)
+for the whole tag.
+
+When the kind has fields of its own, its inherited sections start folded.
+Each fold shows its field count. Click the title to open it.
+
 ## One row model
 
 `fields::rows` (new, `crates/apps/studio/src/fields/row.rs`) turns one
@@ -34,30 +68,33 @@ hides the extension ([tag-definitions.md](../../formats/tags/tag-definitions.md)
 
 Each section starts with a 26 pt title row and a hairline. Its
 [Sheet rows](design-standards.md#the-sheet-row) have a change bar,
-a label with `?`, a typed control and space for a note. The label column
-is 220 pt across all sections, 180 below 720 pt of form width. A form
-under 480 pt puts every control below its label.
+a label, a typed control and space for a note. The label column
+is 220 pt across all sections, 180 below 720 pt of form width. Each control stays beside its label if it fits before the action slots.
 
-The 24 pt wells sit 2 pt apart on a 26 pt pitch. Each has a square
-1 pt line around a `RAISED` fill. Set values use `TEXT` and unset
+At 380 pt the section leaves 108 pt for the control. A 96 pt number
+fits from 368 pt of form width. A choice needs the width of its segments
+or dropdown, and a switch grid needs 64 pt per column.
+A wider control starts below its label.
+
+The 24 pt wells sit 2 pt apart on a 26 pt pitch. Each has 2 pt corners,
+a `PANE` fill and a 1 pt `LINE` border. Set values use `TEXT` and unset
 values use `DIM`.
 
 Every row ends in a faint `⋯` that brightens on hover or selection.
 Changed editable rows have a reset in the slot before it.
 
-The description, type, storage and range, path, offset and length,
-the Disc and Saved values (`row::values`) and the evidence are in the `?`
-popover and the Field details pane, not on the row; a field the preview
-reads (`row::fed_by`: an object's model, a model's render model) carries
-an eye there. Saved is the loaded file's value (`row::saved_bytes`, the
-seam the change records fill), so Edited and **Reset to disc** wait on
-packages that change a field.
+The [row cursor](tag-editing.md#keys) puts the description, storage,
+range, default and Disc and Saved values of the current row under the
+toolbar (`Cx::help_body`, `row::baseline`): a row a key moved to, or one
+clicked. Field details holds the evidence.
+Saved includes the enabled packages. Disc reads the map as shipped.
 
-The row menu (`⋯`, or a right-click on the label) holds **Copy value**
-(the whole value, an angle in degrees), **Copy path**, **Copy n fields**
-and **Paste**, **Reset to saved** (`tag.reset`), **Reset to disc**, **View
-as** for a float run, **Show as...** for an unnamed value and **Show in
-Bytes**.
+Open the row menu with `⋯`, ⌥Enter or a right-click anywhere on the row.
+It offers **Copy value**, **Copy path**, **Copy field** (or the picked
+fields), **Paste**, **Reset to saved** (`tag.reset`) and **Reset to disc**.
+References add **Choose tag**, **Clear** and **Import**, float runs add
+**View as** and unnamed values offer **Show as**. **Show in Bytes**
+comes last.
 
 Type words, shown in tooltips, details and `tag.data`:
 
@@ -68,6 +105,7 @@ Type words, shown in tooltips, details and `tag.data`:
 | `Float`, `Hint::Angle` | `Angle` |
 | `Float`, `Hint::Colour`; any field with a colour `view=` word | `Colour` |
 | `Float`, `Hint::Bounds` | `Range` |
+| `Text` | `Text` |
 | `Enum` | `Choice` |
 | `Flags` | `Switches` |
 | `StringId` | `Name` |
@@ -78,11 +116,11 @@ Type words, shown in tooltips, details and `tag.data`:
 | `Unknown` | `Unnamed value` |
 | `Pad` | `Padding` |
 
-A `u8[32]` or `u8[256]` (Halo's `string` and `long string`) that holds
-printable ASCII up to its first NUL, and only NULs after, is one text box
-(`fields::row::fixed_text`), written back NUL padded with one NUL at least
-(`fixed_text_bytes`); other runs and bytes that are not text stay a box a
-number.
+A `char[n]` field uses one text box. While it has focus, the counter
+shows the typed bytes and the field size, for example `3 / 32`.
+Writing allows up to `n - 1` printable ASCII characters and fills the
+rest with NULs (`tags::registry::text_bytes`). A `u8[n]` array stays
+numeric regardless of its contents.
 
 Numeric arrays use the definition's `axes=` labels. Two-value bounds
 default to `min` and `max`. Each label is faint inside its box's left
@@ -168,7 +206,7 @@ field without a range takes its storage type's.
 |---|---|
 | `tag.data` row | `range: {min, max, step, unit, words}` or null; `out_of_range` true when a component of the value lies outside |
 | `tag.set` | refuses a number outside: `<field>: <value> is out of range: <words> (force: true writes it anyway)`; `force: true` writes it |
-| The form | the range in the row's `?` (`0 to 1`, `-90 to 90 degrees`); a whole number's box takes only whole numbers inside it (`row::int_bounds`); a typed number outside is refused, the box outlined in the error tone and `1.5 is out of range: must be 0 to 1.` under the row; a stored value outside reads `Outside its range (0 to 1): kept as it is.` in amber |
+| The form | the range in the help line (`0 to 1`, `-90 to 90 degrees`); a whole number's box takes only whole numbers inside it (`row::int_bounds`); a typed number outside is refused, the box outlined in the error tone and `1.5 is out of range: must be 0 to 1.` under the row; a stored value outside reads `Outside its range (0 to 1): kept as it is.` in amber |
 | `step` | a slider hint; no value is refused for it |
 
 A value out of range is flagged, never clamped: a retail value outside
@@ -208,117 +246,94 @@ header opens the element's bytes there with the selected field lit.
 
 ## Lists (blocks)
 
-Each list starts with its name, its count and its commands at the right
-in a fixed order (`Cx::bar_cluster`). Tag data uses the field row's
-background. The inspector gives the list a header band.
+A 30 pt head keeps the name, count, **+ Add** and one `⋯` visible
+whether the list is open or folded. The count shows occupied slots
+and capacity, such as `2 of 4`. After growth past the original allocation
+it shows the element count. A full list marks the count in amber and
+disables **+ Add** with the reason on hover.
 
 ```text
-v Parts   2 elements · 0–1  of 4   [0  kit] [1]       [+][⧉][🗑][↑][↓][…][⋯]
-|   Parts 0  kit  ·  edits need Export map
-|   Item        [kit · Item collection        ] [Open] [Clear] […]
+v Parts                 2 of 4                    + Add   ⋯
+  0  kit      1                         Duplicate   Delete   ⋯
+  Parts 0  kit · edits need Export map
+  Item                  [kit · Item collection]           ⋯
 ```
 
-| Button | Does | Label |
-|---|---|---|
-| **+** | Add a blank element at the end | `##block-add` |
-| **⧉** | Duplicate the element shown | `##block-duplicate` |
-| **🗑** | Delete the element shown, or the picked chunk | `##block-delete` |
-| **↑** **↓** | Move the element shown, or the chunk, one place | `###block-up`, `###block-down` |
-| **…** | **More** for the shown element. The form offers insert, copy, cut, paste, moves, delete, list commands, comparison with other tabs, **Show bytes** and **Open alone** on the open map. The inspector offers **Show bytes** | `…###block-more` |
-| **⋯** | Field actions, including **Copy list** and **Paste at end**. Reset individual fields inside the list | `##row-more` |
-
-The field menu stays visible. An open list shows the element commands
-always, a folded one while its line is hovered. An empty list has **+**
-and, on the form, **Paste**. A disabled command says why on hover.
-
-The icon buttons are
-`theme::icon_button` squares one control high, 2 points apart
-(`theme::SEGMENT_GAP`). A list too long for tabs has the stepper
-(`< 2 of 5 >`) after the count, whose button lists the elements, with a
-filter past 12.
-
-A list a tab has not opened or folded yet opens as the last list of its
-kind was left (`Settings::open_lists`, by group and path without indices,
-`weap:parts.bones`, saved with the layout); opening or folding one
-remembers it for the next tag of the group.
-
-The list line reads the count, the indices and the room apart
-(`893 elements · 0–892   of 2,048`). An open list shows by its count
-(`fields::table::Opens`):
-
-| Elements | Opens as |
+| Elements | Tag data opens the list as |
 |---|---|
-| 0 | `No elements`, with **Add** and **Paste** on its line |
-| 1 | the element's rows, no strip |
-| 2 to 8 | tabs, a chip each (`0  kit`), on the line when they fit, else under it, and the element's rows; a strip too long for its own line adds the stepper |
-| 9 and up | the element table, 8 rows tall, with the element's rows under it |
+| 0 | A single line. **Paste elements** is in the head menu |
+| 1 | The element's fields without tabs |
+| 2 to 8 | Underlined tabs that wrap as needed, with **Duplicate** and **Delete** for the shown element |
+| 9 and up | A filter and a scrolling table, initially eight rows tall. The shown element's fields follow when the table cannot edit them all |
 
-The element table builds only the rows in view, so a list of 19,365
-costs what 8 rows do. It has a filter (`=0.65` matches a value), a jump
-box, header sorts that keep the real indices, changed marks, picked
-rows and typed cells. Equal titles are told apart by the first field
-that differs (`fields::titles`). The line over the element says where a list change is
-kept, a full list's Add and Duplicate say `(full)` on hover, and runs each command
-as one undo step that copies nested lists deep and renumbers the fields
-holding an index into the list (`app/tag_structure.rs`).
-[The form](editor-tags.md#the-form) lists each control.
+The head menu offers **Paste elements**, **Delete all**, **Copy all**,
+**Open alone** and **Show bytes**. Right-clicking the head opens the
+same menu. Right-click a tab or table row, or use the element's `⋯`,
+for insert, copy, cut, paste, move and compare.
+[The form](editor-tags.md#the-form) lists the commands.
 
-Embedded tool panels show elements in rows labelled `index  title`.
+Element titles use the definition's `title=`, then a fixed text field,
+a string ID, a referenced tag's leaf name or the index. Equal titles
+gain the first differing field when one exists. Drag a tab or a table
+grip to reorder. Shift-click picks a range and Cmd/Ctrl-click toggles
+an element in the selection.
 
-- The title is the value of the block's `title=` field. Without one it is
-  the first named `Name` or `Tag reference` field's value. Without either
-  the row shows the index alone.
-- A list of one element shows that element's fields directly.
-- With more, one element is open at a time, below its row. A long list is
-  clipped (`ListClipper`) and has a filter box over titles once it has
-  more than 12 elements.
-- **Open alone** on an element shows that element as the whole panel and
-  adds it to the breadcrumbs. This is `fields::panel`'s existing `path`
-  argument, which the Tags tool passes as empty.
-- The Tags form also offers reorder and clipboard commands.
-  [The form](editor-tags.md#the-form)
-- **Add**, **Duplicate** and **Remove** stay, on the list's header row and
-  on each element's row. A disabled one says why in its tooltip
-  (`TagDoc::block_refusal`).
+The table draws only the rows in view. **Filter** matches the index,
+title and cells, with `=0.65` for a value. Sorting keeps the real indices.
+**Columns** chooses named scalar and fixed text fields.
 
-Empty lists fold to one line, `Parts    empty`, and do not expand.
+The form spends a single 12 pt inset from the label column for all
+nested lists. A list opens as its kind was last left until the tab
+chooses a fold state (`Settings::open_lists`, by group and path
+without indices, such as `weap:parts.bones`).
+
+The inspector has a position picker and a direct **Show bytes** button.
+Other embedded panels show one open element among rows labelled
+`index  title`. Past 12 elements a filter stays pinned while the rows
+scroll. When the commands would squeeze the title they share one menu,
+and a single remaining command has its own button.
 
 ## Choices, switches and references
 
-A choice opens a picker dialog: a modal with a search box, the list, and
-Cancel. In the search box, Up and Down highlight matches and Enter
-applies the highlighted result. An empty result never clears a reference.
-Choose **No tag** explicitly to clear it.
+The controls use the names and indices from `fields::picker`, shared
+with `tag.choices`. Each edit is one undo step.
 
-- **Choice (enum).** The well fits the longest named option and current
-  value plus the chevron, up to 280 pt or the available width.
-  The picker lists every named value. A value named by a tag group's code
-  (`weap`) shows the group's kind name (`Weapon`). A value with no name
-  reads `Unknown (7)` with an amber bar, kept until it is changed (the row
-  model's text, and the picker's, is `Value 7 (not named)`), and **Enter a
-  number...** sets any value the field's width holds.
-- **Switches (flags).** The row is an L well that counts named and
-  unnamed apart (`2 of 13 on: Does not cast shadow, Hidden +1 unnamed`,
-  `row::flags_well_text`); a click opens the check list under the row,
-  from the control's x, and closes it again. Named bits are checkboxes in
-  two columns, then **Unnamed bits (n)** folded (`3 on`), with every
-  remaining bit as `Bit 7`, set or not. Over 16 switches the list leads
-  with a filter box. The row model's `summary` keeps the long text for
-  `tag.data`. The hex word is in details.
-- **Tag reference.** The row is an L well: the kind's glyph, the tag's
-  name and kind, the whole path in the tooltip, then **Open** and
-  **Clear** at fixed x. Click the well for the picker, **Open** to follow
-  the reference with Back, or **Clear** to set it to the format's empty
-  value (`0xffffffff`, its kind word kept). A tag dragged from the tag
-  list onto the well sets it when the field takes its kind. The row menu on Tag data
-  (`⋯`) holds **Choose tag...**, **Open in new tab**,
-  **Copy name** and **Import...** ([editor-tags.md](editor-tags.md), "The
-  windows and the panel"). A reference is in one of four states (`reference::State`,
-  `tag.reference`'s `state`): a tag; `None`; `Unused (0)`, a reserved zero
-  the format keeps where a definition has a bare datum over an empty
-  block's address, shown only, with no Clear (`clear` refuses it); or a
-  tag the map lacks, a red well naming its kind and id with **Copy** in
-  Open's place. The picker is one dialog, no second step:
+- **Choice (enum).** Up to four named options share a segmented control.
+  Click a segment or move left and right with the arrow keys. Five or more
+  open a dropdown beneath the value, with a filter above twelve options.
+  The well fits the longest name and current value plus the chevron,
+  up to the column width or 280 pt.
+
+  A group code such as `weap` reads as its kind name, `Weapon`. An
+  unnamed value reads `Unknown (7)` in amber and stays intact until edited.
+  A field with no named options opens numeric entry directly.
+
+- **Switches (flags).** Up to twelve named bits appear as checkboxes
+  in two columns, three at a form width of 720 pt. Narrow columns can
+  reduce the grid to one checkbox per line. Arrow keys move between
+  switches and Space toggles the focused switch. **Unnamed bits** holds
+  the remaining bits, or the grid shows every bit as `Bit N` when none
+  has a name.
+
+  Longer grids have three columns where space permits. The count opens
+  and folds the grid, with active names on the folded line and a separate
+  count of unnamed bits. A section with more than six long grids starts
+  them folded. A filter appears above sixteen switches, and **All on**
+  and **All off** affect the switches visible in the main grid.
+
+- **Tag reference.** One well holds the kind glyph, name, type and
+  `↗` to follow the tag. Click the name to choose a tag or drop one of
+  an allowed type onto the well. Hover for the full path. The row menu
+  offers **Choose tag...**, **Clear** and **Import...**.
+
+  **Clear** stores `0xffffffff` and keeps the kind word. An empty well
+  shows `None` with a **Choose…** hint. A reserved zero reads
+  `Unused (0)` and cannot be changed. A missing target keeps its id,
+  with a red border and a reason below the well.
+
+  The picker lists matching tags as you type. Up and Down move the
+  highlight and Enter picks a result. An empty result leaves the value
+  alone. Choose **No tag** to clear it.
 
   ```text
   Now   itmc:objects\test\kit
@@ -331,18 +346,20 @@ Choose **No tag** explicitly to clear it.
   [Open in tab]  Cancel
   ```
 
-  It lists the map's tags of the allowed groups with no cap (clipped),
-  **No tag** first, and opens scrolled to the tag the field holds. The
-  search matches every word against the tag's group, path and kind name
-  (`weapon rifle`); a tag whose name starts with the first word comes
-  first, then one whose name holds a word, then the rest, each in the
-  map's order (`picker::tags`, which `tag.choices` answers too). The kinds
-  are tabs in place (`controls::choice`, `pick-kind-n`). With no search,
-  **Recent** offers up to 8 of the open map's recently visited tags the
-  field takes (`App::saved_tags`, `picker::recent`, `pick-recent-n`), one
-  click each. A click or Enter picks; **Open in tab** opens the
-  highlighted tag, else the field's, in a tab beside and leaves the field
-  as it is.
+  The list starts with **No tag** and scrolls to the current tag.
+  Search matches words against the group, path and kind name.
+  Matches at the start of the name come first, followed by matches
+  elsewhere in the name, then matches in the path or kind
+  (`picker::tags`).
+
+  Use the kind tabs to narrow the results. **Recent** offers up to
+  eight recently visited tags when the search is empty. **Open in tab**
+  opens the highlighted or current tag alongside the form and leaves
+  the field unchanged.
+- **Data.** The well shows the length and, where space permits, the first
+  four bytes. **View** opens Bytes. Expand the row for the hex editor.
+  A recognised function has a sparkline inside the well and opens its
+  curve editor.
 - **Name (string ID).** An M text box. Text the map lacks says `New
   string` inside the box before it is committed; **Add as new string
   ID** writes it.
@@ -360,7 +377,7 @@ ten) or drag sideways past 3 pt to scrub.
 A whole number refuses a fraction: `2.75` stays in the box,
 outlined in the error tone, with `2.75 is not a whole number` under the
 row, and is never stored as `2` (`sheet::integer`); `tag.set` refuses it
-too. Its range is the storage type's (`row::int_range`, shown in `?`).
+too. Its range is the storage type's (`row::int_range`, shown in the help line).
 
 An angle is stored in radians and shown in degrees with the `°` unit;
 `tag.data` answers `value` in degrees and `raw` in radians, and
@@ -425,9 +442,10 @@ After a hairline come two chips, lit while on: **Changed** (`Changed 3`,
 the unsaved count, while the tag has changes) and **Unnamed** (show the
 unnamed fields). After another hairline, **Compare** (Off, Saved, Disc;
 [Compare](#compare)); at the right end, two chevrons open or fold every
-list when the element has lists. Where they do not all fit, **Unnamed**,
-**Compare** and the lists' buttons go into `⋯` at the right
-(`tag-toolbar-more`) and the search keeps at least 160.
+list when the element has lists.
+
+On narrow pages **Unnamed** and the list buttons move to `⋯`.
+**Compare** stays on the toolbar and wraps to a second line when needed.
 
 | Toolbar at 1440 | |
 |---|---|
@@ -558,14 +576,17 @@ reads `tag · breadcrumb · reason`, without addresses.
 The toolbar's **Compare** sets a layer the form reads each row against
 (`fields::Compare`, kept with the tab's view): **Off**, **Saved** (the
 packages' value, `TagDoc::read_origin`) or **Disc** (the map as shipped,
-`TagDoc::read_disc`). The other value appears in faint text
-in the room after the well. Reset writes the comparison value in
-one undo step (`Cx::compared`, `Cx::reset_button`).
+`TagDoc::read_disc`). Each row shows `was` and the other value beside
+the well or underneath when space is short (`Cx::compared`).
+
+The reset arrow restores Saved for an unsaved edit and Disc for a
+package edit. With **Disc** selected it restores Disc in either case.
+Both targets use one undo step (`Cx::reset_button`, `tag_api::reset_to`).
 
 ```text
  Weight          [ 0.85 kg]    was 1.2    ↺  ⋯
- Zoom levels     [       2]    disc 1     ↺  ⋯
+ Zoom levels     [       2]    was 1      ↺  ⋯
 ```
 
-Read-only rows omit reset. The comparison text drops when space runs out.
+Read-only rows omit reset.
 **Changed** still means changed from Saved.

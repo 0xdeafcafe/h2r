@@ -50,6 +50,8 @@ enum Media {
 #[derive(Default)]
 pub(in crate::ui) struct Visual {
     current: Option<(PreviewKey, Result<Media, String>)>,
+    /// A resize can replace a texture the summary already drew this frame.
+    retired: Option<ExternalTextureId>,
     /// The height of the well the picture is centred in, while one is drawn.
     well: Option<f32>,
     /// The well's pixel size the picture is not yet rendered at, and how
@@ -65,6 +67,23 @@ const HOVER_SIZE: [u32; 2] = [384, 288];
 const RESIZE_DEBOUNCE: f32 = 0.2;
 
 impl Visual {
+    /// Borrow the aside's model for this frame. Without an aside, populate
+    /// the same cache at thumbnail size so the page needs no second render.
+    pub(super) fn summary_model(
+        &mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, aside: bool,
+    ) -> Option<(dear_imgui_rs::TextureId, [u32; 2])> {
+        if !aside {
+            self.prepare(app, key, gpu, pictures, "tag-form", HOVER_SIZE);
+        }
+        if self.is_cold(app, key) {
+            return None;
+        }
+        match &self.current {
+            Some((_, Ok(Media::Model { id, size, .. }))) => Some((id.texture_id(), *size)),
+            _ => None,
+        }
+    }
+
     /// The picture in a well as wide as the pane and `height` high: filled,
     /// rounded, the picture centred and fitted (the stacked sheet's preview).
     #[allow(clippy::too_many_arguments)]
@@ -180,6 +199,9 @@ impl Visual {
     /// Read the picture for `key` (rendered at `size` pixels) unless it is
     /// the one held. A render takes a moment: the frame it runs in stalls.
     fn prepare(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, size: [u32; 2]) {
+        if let Some(id) = self.retired.take() {
+            let _ = gpu.renderer.unregister_external_texture(id);
+        }
         let cache_key = preview_key(app, key);
         if self.current.as_ref().is_none_or(|(old, _)| old != &cache_key) {
             if let Some((_, Ok(Media::Model { id, .. }))) = self.current.take() {
@@ -260,7 +282,7 @@ impl Visual {
                 self.resize = Some((wanted, held));
                 if held >= RESIZE_DEBOUNCE {
                     if let Some((cache_key, Ok(Media::Model { id, .. }))) = self.current.take() {
-                        let _ = gpu.renderer.unregister_external_texture(id);
+                        self.retired = Some(id);
                         self.current = Some((cache_key, read(app, key, bitmap, gpu, wanted)));
                     }
                     self.resize = None;
@@ -475,7 +497,7 @@ impl Sound {
     }
 
     /// Read the sound `id` if it is not the one held.
-    fn load(&mut self, app: &mut App, id: TagId, looping: bool) {
+    pub(super) fn load(&mut self, app: &mut App, id: TagId, looping: bool) {
         if self.is_cold(app, id) {
             let key = sound_key(app, id);
             self.current = Some((key, audio(app, id, looping)));

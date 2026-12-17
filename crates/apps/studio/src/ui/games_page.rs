@@ -20,15 +20,16 @@
 //! as an [`Item`]). Opening a card pushes its actions; the level opens as
 //! World, and this page stays in the strip behind it.
 //!
-//! Keys (focus is one of four zones, [`Zone`]): Up and Down move in the
+//! Keys (focus follows [`Zone`]): Up and Down move in the
 //! focused pane, Left and Right go between the list and the cards, Enter
 //! goes into the cards, runs the header button or opens a card, Escape
 //! clears the search, else steps back out, Tab cycles the zones, Cmd+F
-//! takes the search, and typing a name jumps to it.
+//! takes the search, and typing a name jumps to it. The row or card the keys
+//! are on wears a ring from the first key until the mouse clicks.
 use std::path::{Path, PathBuf};
 
 use cmd_import::{Game, Kind, Source, Unknown};
-use dear_imgui_rs::{Key, StyleColor, Ui, WindowFlags};
+use dear_imgui_rs::{Key, MouseButton, StyleColor, Ui, WindowFlags};
 
 use super::controls::{self, ViewState, drawer};
 use super::map_list::MapListUi;
@@ -121,6 +122,8 @@ enum Zone {
     List,
     /// The detail's header button.
     Button,
+    /// An explicit install alongside a failed check's Retry.
+    Install,
     Cards,
 }
 
@@ -129,6 +132,8 @@ enum Zone {
 pub struct GamesUi {
     /// The row last picked; none until the first look lands.
     pick: Option<Pick>,
+    /// The sources named by Home, kept while an install changes their state.
+    conversions: Vec<String>,
     query: String,
     zone: Zone,
     /// The card the keys are on, among every card shown.
@@ -145,24 +150,40 @@ pub struct GamesUi {
     reveal: bool,
     /// The letters typed to jump to a name, and when the last came.
     ahead: (String, f64),
+    /// The keys last placed the cursor, so it wears the ring. A click of the
+    /// mouse clears it: a row the mouse picked keeps its fill alone.
+    by_keys: bool,
 }
 
 #[cfg(test)]
 impl GamesUi {
-    /// Where the keys are: the zone, the card, the search typed and the
-    /// row picked (tests).
-    pub(crate) fn probe(&self) -> (&'static str, usize, String, Option<String>) {
+    /// Where the keys are: the zone, the card, the search typed, the row
+    /// picked and whether the keys placed it (tests).
+    pub(crate) fn probe(&self) -> (&'static str, usize, String, Option<String>, bool) {
         let zone = match self.zone {
             Zone::Search => "search",
             Zone::List => "list",
             Zone::Button => "button",
+            Zone::Install => "install",
             Zone::Cards => "cards",
         };
-        (zone, self.card, self.query.clone(), self.pick.as_ref().map(Pick::key))
+        (zone, self.card, self.query.clone(), self.pick.as_ref().map(Pick::key), self.by_keys)
     }
 }
 
 impl GamesUi {
+    pub(super) fn show_conversions(&mut self, sources: Vec<String>) {
+        *self = Self { conversions: sources, reveal: true, ..Default::default() };
+    }
+
+    fn rows(&self, model: &Model, filter: &str) -> Vec<Entry> {
+        let mut rows = entries(model, filter);
+        if !self.conversions.is_empty() {
+            rows.retain(|e| matches!(&e.pick, Pick::Source(id) if self.conversions.contains(id)));
+        }
+        rows
+    }
+
     /// The row in front: the pick while it is still listed, else the first
     /// source that needs something (failed, out of date, not installed),
     /// else the first.
@@ -177,11 +198,18 @@ impl GamesUi {
 /// One source of the scan, with its state and its maps as cards.
 struct Src {
     s: Source,
+    name: String,
     id: String,
     mark: Mark,
     /// The installer's last error, while it stands.
     fail: Option<String>,
     items: Vec<Item>,
+}
+
+impl Src {
+    fn check_failed(&self) -> bool {
+        self.mark == Mark::Failed && self.fail.is_none()
+    }
 }
 
 /// What the page shows, read from the app each frame.
@@ -230,7 +258,7 @@ impl Model {
                         item.off = Some("Install Halo 3 first");
                     }
                 }
-                sources.push(Src { s: s.clone(), id, mark, fail, items });
+                sources.push(Src { s: s.clone(), name: app.source_display_name(s), id, mark, fail, items });
             }
             unknown = found.scan.unknown.clone();
         }
@@ -302,9 +330,10 @@ fn entries(model: &Model, filter: &str) -> Vec<Entry> {
     let mut out = Vec::new();
     for game in [Game::Halo2, Game::Halo1, Game::Halo3] {
         for src in model.sources.iter().filter(|s| s.s.kind.game() == game) {
-            let name = library::short(src.s.kind).to_owned();
+            let name = src.name.clone();
             let file = src.s.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let state = match src.mark {
+                Mark::Failed if src.check_failed() => "Probe failed",
                 Mark::Failed => "Install failed",
                 other => other.word(),
             };
@@ -312,7 +341,7 @@ fn entries(model: &Model, filter: &str) -> Vec<Entry> {
                 pick: Pick::Source(src.id.clone()),
                 group: game.label(),
                 glyph: if src.s.path.is_file() { icon::DISC } else { icon::FOLDER },
-                tip: format!("{name} \u{b7} {file} \u{b7} {state}"),
+                tip: format!("{} \u{b7} {file} \u{b7} {state}", library::short(src.s.kind)),
                 name,
                 mark: src.mark,
                 count: src.items.len(),
@@ -412,20 +441,28 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut GamesUi, dialogs: bool, gpu:
         // A repair must show the source even if the last visit was a search.
         *st = GamesUi { pick: Some(Pick::Source(source)), reveal: true, ..Default::default() };
     }
+    // The ring is the keys': a click of the mouse takes it off the row it
+    // picked, and the next key of the page puts it back.
+    if ui.is_mouse_clicked(MouseButton::Left) || ui.is_mouse_clicked(MouseButton::Right) {
+        st.by_keys = false;
+    }
     let mut actions: Vec<Action> = Vec::new();
     let model = Model::build(app);
+    if model.looked && !st.conversions.is_empty() && !st.conversions.iter().any(|id| model.src(id).is_some()) {
+        st.conversions.clear();
+    }
     // The keys act on what the last frame drew: the rows and cards the
     // search kept then.
     {
         let filter = st.query.trim().to_lowercase();
-        let list = entries(&model, &filter);
+        let list = st.rows(&model, &filter);
         let cur = st.current(&model, &list);
         // A rescan can remove the picked row or replace the folder's empty
         // state. Remember the same replacement the list and detail show.
         if (model.looked || model.folder.is_none()) && st.pick.as_ref() != Some(&cur) {
             st.pick = Some(cur.clone());
             st.card = 0;
-            if matches!(st.zone, Zone::Button | Zone::Cards) {
+            if matches!(st.zone, Zone::Button | Zone::Install | Zone::Cards) {
                 st.zone = Zone::List;
             }
         }
@@ -439,7 +476,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut GamesUi, dialogs: bool, gpu:
     }
     head(ui, app, st, &model, dialogs, &mut actions);
     let filter = st.query.trim().to_lowercase();
-    let list = entries(&model, &filter);
+    let list = st.rows(&model, &filter);
     let cur = st.current(&model, &list);
     let cards = groups(&model, &list, &cur, &filter);
 
@@ -507,7 +544,7 @@ fn head(ui: &Ui, app: &mut App, st: &mut GamesUi, model: &Model, dialogs: bool, 
 
 /// Pick the disc folder in the system's dialog.
 pub(super) fn choose_folder(app: &mut App) {
-    if let Some(folder) = rfd::FileDialog::new().set_title("Choose the folder holding your Halo discs or maps").pick_folder() {
+    if let Some(folder) = crate::ui::file_dialog::FileDialog::new().set_title("Choose the folder holding your Halo discs or maps").pick_folder() {
         app.set_content_folder(folder);
     }
 }
@@ -515,6 +552,10 @@ pub(super) fn choose_folder(app: &mut App) {
 // ---- The list ------------------------------------------------------------
 
 fn list_pane(ui: &Ui, st: &mut GamesUi, list: &[Entry], cur: &Pick, filter: &str, scanning: bool, focused: bool) {
+    if !st.conversions.is_empty() && controls::action(ui, "Show all sources", "games-show-all-sources") {
+        st.conversions.clear();
+        st.zone = Zone::List;
+    }
     if scanning {
         skeleton(ui);
     }
@@ -529,6 +570,7 @@ fn list_pane(ui: &Ui, st: &mut GamesUi, list: &[Entry], cur: &Pick, filter: &str
         let meta = n.to_string();
         let dim = !filter.is_empty() && e.hits == 0;
         let mut row = drawer::Row::new(&id, &e.name)
+            .title_fit(theme::fit_key)
             .glyph(e.glyph, theme::DIM)
             .meta(&meta, theme::FAINT)
             .selected(e.pick == *cur)
@@ -543,7 +585,7 @@ fn list_pane(ui: &Ui, st: &mut GamesUi, list: &[Entry], cur: &Pick, filter: &str
             draw_mark(centre, e.mark);
         }
         if e.pick == *cur {
-            if focused && st.zone == Zone::List {
+            if focused && st.by_keys && st.zone == Zone::List {
                 theme::key_ring(ui);
             }
             if st.reveal && st.zone == Zone::List {
@@ -716,7 +758,7 @@ fn source(ui: &Ui, app: &mut App, st: &mut GamesUi, src: &Src, cards: &[Group<'_
     card_grid(ui, app, st, cards, gpu, pictures, actions);
 }
 
-/// The source's name, its chip and its one button at a fixed right edge.
+/// A failed check can be repeated without starting an install.
 fn header(ui: &Ui, app: &mut App, st: &mut GamesUi, src: &Src, actions: &mut Vec<Action>) {
     let (word, tone) = chip(app, src);
     let verb = verb_of(src.mark);
@@ -729,7 +771,9 @@ fn header(ui: &Ui, app: &mut App, st: &mut GamesUi, src: &Src, actions: &mut Vec
     let gap = theme::space().item_spacing[0];
     let (left, right) = (ui.cursor_pos()[0], ui.cursor_pos()[0] + ui.content_region_avail()[0]);
     let chip_w = theme::caption_width(ui, &word) + 2.0 * theme::BADGE_PAD;
-    let chip_at = right - slot - gap - chip_w;
+    let check = src.check_failed();
+    let install_w = theme::action_width(ui, "Install", ButtonKind::Secondary);
+    let chip_at = right - slot - gap - chip_w - if check { install_w + gap } else { 0.0 };
     ui.align_text_to_frame_padding();
     let name = controls::fit_text(ui, src.s.kind.label(), (chip_at - left - 2.0 * gap).max(48.0));
     {
@@ -739,15 +783,39 @@ fn header(ui: &Ui, app: &mut App, st: &mut GamesUi, src: &Src, actions: &mut Vec
     ui.same_line_with_pos(chip_at.max(left));
     theme::link_badge(ui, tone, &word);
     let Some(verb) = verb else { return };
-    ui.same_line_with_pos(right - theme::action_width(ui, verb, ButtonKind::Secondary));
     let other = app
         .content_progress()
         .filter(|p| p.finished.is_none() && p.source != src.id)
         .and_then(|p| app.content_source(&p.source).ok())
         .map(|s| format!("{} is installing", s.kind.game().label()));
     let cancel = src.mark == Mark::Installing;
-    let id = if cancel { format!("games-cancel-{}", src.id) } else { format!("content-install-{}", src.id) };
-    let off = if cancel { None } else { other.as_deref() };
+    let install_id = format!("content-install-{}", src.id);
+    let keyboard = std::mem::take(&mut st.press);
+    if check {
+        ui.same_line_with_pos(right - slot - gap - install_w);
+        let install = controls::action_off(ui, "Install", &install_id, other.as_deref());
+        if st.by_keys && st.zone == Zone::Install && !sidebar_has_keys(app) {
+            theme::key_ring(ui);
+        }
+        if other.is_none() && (install || (keyboard && st.zone == Zone::Install)) {
+            actions.push(Action::InstallContent(src.id.clone()));
+        }
+    }
+    ui.same_line_with_pos(right - theme::action_width(ui, verb, ButtonKind::Secondary));
+    let id = if cancel {
+        format!("games-cancel-{}", src.id)
+    } else if check {
+        format!("games-recheck-{}", src.id)
+    } else {
+        install_id
+    };
+    let off = if check {
+        app.content_scanning().then_some("Checking the disc folder")
+    } else if cancel {
+        None
+    } else {
+        other.as_deref()
+    };
     let pressed = if cancel {
         controls::action_off(ui, verb, &id, off)
     } else {
@@ -756,24 +824,28 @@ fn header(ui: &Ui, app: &mut App, st: &mut GamesUi, src: &Src, actions: &mut Vec
     if off.is_none() && ui.is_item_hovered() {
         let tip = if cancel {
             "Stop the install".to_owned()
+        } else if check {
+            "Check the disc folder again without installing anything".to_owned()
         } else {
             format!("Converts the levels of {} into the tag store at {}", library::short(src.s.kind), shown(&app.data_root()))
         };
         ui.set_item_tooltip(controls::tooltip(&tip));
     }
-    if st.zone == Zone::Button && !sidebar_has_keys(app) {
+    if st.by_keys && st.zone == Zone::Button && !sidebar_has_keys(app) {
         if cancel {
             theme::key_ring(ui);
         } else {
             theme::primary_key_ring(ui);
         }
     }
-    if pressed || std::mem::take(&mut st.press) {
+    if off.is_none() && (pressed || (keyboard && st.zone == Zone::Button)) {
         if cancel {
             if let Some(p) = app.content_progress() {
                 let _ = app.jobs.stop(p.job);
             }
-        } else if off.is_none() {
+        } else if check {
+            app.content_rescan();
+        } else {
             actions.push(Action::InstallContent(src.id.clone()));
         }
     }
@@ -947,6 +1019,24 @@ fn source_of(item: &Item) -> Option<&Path> {
     }
 }
 
+fn card_look(item: &Item, picture: Option<(dear_imgui_rs::TextureId, [u32; 2])>) -> CardLook<'_> {
+    let mode = match item.mode {
+        "Campaign" => level_sources::Mode::Campaign,
+        "Multiplayer" => level_sources::Mode::Multiplayer,
+        _ => level_sources::Mode::Shared,
+    };
+    let level = matches!(item.pic, Pic::Level(..));
+    CardLook {
+        picture,
+        poster: welcome::poster_of(item.game.map_or("", Game::key), mode),
+        poster_title: (!level).then_some(item.title.as_str()),
+        glyph: if level { icon::MAP } else { icon::PACKAGE },
+        title: &item.title,
+        line: &item.detail,
+        badge: badge_of(item),
+    }
+}
+
 /// The groups of cards, a heading and a wrapping grid each, the keys' card
 /// ringed. A click or Enter on one pushes its actions.
 fn card_grid(ui: &Ui, app: &mut App, st: &mut GamesUi, groups: &[Group<'_>], gpu: &mut Gpu<'_>, pictures: &mut MapListUi, actions: &mut Vec<Action>) {
@@ -968,26 +1058,13 @@ fn card_grid(ui: &Ui, app: &mut App, st: &mut GamesUi, groups: &[Group<'_>], gpu
             ui.set_cursor_screen_pos([x + col * (cw + step), y + row * (ch + step)]);
             let picture = library::picture(app, &item.pic)
                 .and_then(|pic| pictures.picture(gpu, &format!("library-{}", item.id), &pic).map(|t| (t, [pic.width, pic.height])));
-            let mode = match item.mode {
-                "Campaign" => level_sources::Mode::Campaign,
-                "Multiplayer" => level_sources::Mode::Multiplayer,
-                _ => level_sources::Mode::Shared,
-            };
-            let look = CardLook {
-                picture,
-                poster: welcome::poster_of(item.game.map_or("", Game::key), mode),
-                glyph: if matches!(item.pic, Pic::Level(..)) { icon::MAP } else { icon::PACKAGE },
-                title: &item.title,
-                line: &item.detail,
-                badge: badge_of(item),
-                current: false,
-            };
+            let look = card_look(item, picture);
             let label = format!("{}###{}", item.title, item.widget);
             let clicked = {
                 let _off = theme::off(ui, item.off);
                 welcome::level_card(ui, &label, cw, &look)
             };
-            let here = st.zone == Zone::Cards && flat == st.card && !sidebar_has_keys(app);
+            let here = st.by_keys && st.zone == Zone::Cards && flat == st.card && !sidebar_has_keys(app);
             if here {
                 theme::key_ring(ui);
                 if st.reveal {
@@ -1111,6 +1188,10 @@ fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: 
     }
     let once = |key: Key| ui.is_key_pressed_with_repeat(key, false);
     let again = |key: Key| ui.is_key_pressed(key);
+    // A key of the page places the cursor, so it wears the ring.
+    if [Key::DownArrow, Key::UpArrow, Key::LeftArrow, Key::RightArrow, Key::Enter, Key::Tab, Key::Escape].into_iter().any(|k| again(k)) {
+        st.by_keys = true;
+    }
     if st.zone == Zone::Search {
         // The input handles Escape. Clearing the active ID here would
         // write the old edit buffer back over the cleared query in head().
@@ -1129,12 +1210,16 @@ fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: 
     }
     let cards = lens.iter().sum::<usize>() > 0;
     let button = has_button && matches!(cur, Pick::Source(_));
+    let install = button && matches!(cur, Pick::Source(id) if model.src(id).is_some_and(Src::check_failed));
+    if st.zone == Zone::Install && !install {
+        st.zone = Zone::List;
+    }
     let at = list.iter().position(|e| e.pick == *cur);
     // Escape: the search, else back out of the cards.
     if once(Key::Escape) {
         if !st.query.is_empty() {
             st.query.clear();
-        } else if matches!(st.zone, Zone::Cards | Zone::Button) {
+        } else if matches!(st.zone, Zone::Cards | Zone::Button | Zone::Install) {
             st.zone = Zone::List;
         }
         return;
@@ -1143,6 +1228,7 @@ fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: 
         let ring: Vec<Zone> = [Zone::Search, Zone::List]
             .into_iter()
             .chain(button.then_some(Zone::Button))
+            .chain(install.then_some(Zone::Install))
             .chain(cards.then_some(Zone::Cards))
             .collect();
         let here = ring.iter().position(|z| *z == st.zone).unwrap_or(1);
@@ -1179,12 +1265,13 @@ fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: 
                 if !letters.is_empty() {
                     let names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
                     if let Some(i) = ahead(st, ui.time(), &letters, &names) {
+                        st.by_keys = true;
                         step(Some(i), st);
                     }
                 }
             }
         }
-        Zone::Button => {
+        Zone::Button | Zone::Install => {
             if once(Key::Enter) {
                 st.press = true;
             } else if again(Key::DownArrow) && cards {
@@ -1215,6 +1302,7 @@ fn keys(ui: &Ui, app: &App, st: &mut GamesUi, list: &[Entry], cur: &Pick, lens: 
                     if !letters.is_empty() {
                         let names: Vec<&str> = card_names(model, list, cur, &st.query).collect();
                         if let Some(i) = ahead(st, ui.time(), &letters, &names) {
+                            st.by_keys = true;
                             st.card = i;
                             st.reveal = true;
                         }
@@ -1244,6 +1332,21 @@ fn ahead(st: &mut GamesUi, now: f64, letters: &str, names: &[&str]) -> Option<us
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_map_without_a_picture_keeps_its_caption_and_file_name_off_the_poster() {
+        let source = Source {
+            kind: Kind::Halo1Ce,
+            path: "h1pc".into(),
+            maps: vec!["timberland".into()],
+            bytes: 42,
+            mtime: 1,
+        };
+        let items = library::source_items(&App::new(), &source, 0);
+        let look = card_look(&items[0], None);
+        assert!(look.poster_title.is_none());
+        assert_eq!((look.title, look.line), ("timberland", "timberland.map"));
+    }
 
     /// Down and Up keep the column across the rows of a group and across
     /// headings; Left and Right step by one.

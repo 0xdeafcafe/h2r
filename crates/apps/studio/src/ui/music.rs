@@ -471,7 +471,7 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
     }
     match controls::icon_toolbar(ui, &[verbs.as_slice()]) {
         Some((_, 0)) => {
-            if let Some(file) = rfd::FileDialog::new()
+            if let Some(file) = crate::ui::file_dialog::FileDialog::new()
                 .set_title("Swap this piece for a WAV or FLAC file")
                 .add_filter("Audio", &["wav", "flac"])
                 .pick_file()

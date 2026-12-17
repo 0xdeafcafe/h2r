@@ -312,7 +312,7 @@ fn toolbar(ui: &Ui, app: &mut App, st: &mut UiScreensUi) -> bool {
         if shot.from_disc {
             format!("{} from the disc", icon::DISC)
         } else {
-            format!("{} synthetic (no disc)", icon::INFO)
+            format!("{} Synthetic", icon::INFO)
         }
     });
     controls::action_group(ui, |row| {
@@ -322,6 +322,7 @@ fn toolbar(ui: &Ui, app: &mut App, st: &mut UiScreensUi) -> bool {
         }
         if let Some(source) = &source {
             row.item(row.ui().calc_text_size(source)[0], |ui| controls::readout(ui, source, None));
+            ui.set_item_tooltip("The preview uses disc art when available and placeholders otherwise");
         }
     });
     if matches!(s.pick.as_ref(), Some(Pick::Native { .. })) {
@@ -421,7 +422,7 @@ fn preview_picture(
             let r = w.pixels();
             if hot.contains(&w.id) {
                 boxed(r, theme::WIDGET_ERROR, 3.0);
-            } else if bad.contains(&w.id.as_str()) {
+            } else if rects && bad.contains(&w.id.as_str()) {
                 boxed(r, theme::WIDGET_ERROR, 1.5);
             } else if rects {
                 boxed(r, theme::SCREEN_WIDGET, 1.0);
@@ -631,7 +632,7 @@ pub fn inspector(
     );
     if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Export…", icon::SAVE))
         && dialogs
-        && let Some(dir) = rfd::FileDialog::new()
+        && let Some(dir) = crate::ui::file_dialog::FileDialog::new()
             .set_title("Export the screen into a folder")
             .pick_folder()
     {

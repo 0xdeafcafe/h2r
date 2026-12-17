@@ -1163,7 +1163,7 @@ fn tree(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId, fonts: &Fonts) {
         let (name, value) = if n.kind == NodeKind::Element {
             (v.map.words(doc, id, i), String::new())
         } else {
-            (n.label.clone(), byte_map::value_text(doc, id, n))
+            (n.label.clone(), byte_map::structure_value_text(doc, id, n))
         };
         let room = (right - tx - 4.0).max(0.0);
         let bold = (n.kind == NodeKind::Element).then(|| ui.push_font(fonts.bold));

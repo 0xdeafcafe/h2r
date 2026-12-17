@@ -20,7 +20,7 @@ use std::sync::{Mutex, MutexGuard};
 use variants::record::{self, GameType, GameVariant, MAX_NAME_UNITS, SettingId, all_settings};
 
 use super::store::Store;
-use crate::community_variants::{Mem, NewEntry};
+use crate::community_variants::{self, Mem, NewEntry};
 use crate::ui_kit::ids::Family;
 
 /// Our string ids: names at `+i`, descriptions at `+0x80 + i`.
@@ -273,8 +273,9 @@ pub fn entries(
     store: &Store,
     offered: &HashMap<u32, Vec<i32>>,
     room: usize,
+    builtin_ids: impl IntoIterator<Item = u32>,
 ) -> (Vec<NewEntry>, Vec<String>) {
-    let (out, l, lines) = listing(store, offered, room, &[]);
+    let (out, l, lines) = listing(store, offered, room, &[], builtin_ids);
     *listed() = l;
     (out, lines)
 }
@@ -288,9 +289,10 @@ pub fn more_entries(
     store: &Store,
     offered: &HashMap<u32, Vec<i32>>,
     room: usize,
+    builtin_ids: impl IntoIterator<Item = u32>,
 ) -> (Vec<NewEntry>, Vec<Listed>, Vec<String>) {
     let now = listed().clone();
-    listing(store, offered, room, &now)
+    listing(store, offered, room, &now, builtin_ids)
 }
 
 /// Lists [`more_entries`]' variants after the listed ones, once their
@@ -306,16 +308,22 @@ fn is_listed(l: &[Listed], id: &str) -> bool {
 }
 
 /// [`entries`] and [`more_entries`]: the store's variants that `before`
-/// does not list, numbered after it.
+/// does not list, numbered after it. A built-in named by `builtin_ids`
+/// takes precedence when both the name and the full script hash match.
 fn listing(
     store: &Store,
     offered: &HashMap<u32, Vec<i32>>,
     room: usize,
     before: &[Listed],
+    builtin_ids: impl IntoIterator<Item = u32>,
 ) -> (Vec<NewEntry>, Vec<Listed>, Vec<String>) {
     let mut out = Vec::new();
     let mut l: Vec<Listed> = Vec::new();
     let mut lines = Vec::new();
+    let builtins: Vec<_> = builtin_ids
+        .into_iter()
+        .filter_map(community_variants::listed_by_name_id)
+        .collect();
     for e in store.entries() {
         let name = &e.bundle.name;
         let Ok(v) = GameVariant::from_bytes(&e.record) else {
@@ -323,6 +331,15 @@ fn listing(
         };
         let id = e.bundle.id();
         if is_listed(before, &id) {
+            continue;
+        }
+        if let Some(hash) = e.hash
+            && builtins.iter().any(|b| b.name == *name && b.script_hash == Some(hash))
+        {
+            logging::info_once!(
+                target: "game_variants",
+                "skipped {name:?}: a listed built-in has the same name and script hash ({hash})"
+            );
             continue;
         }
         if out.len() >= room.min(MAX_LISTED.saturating_sub(before.len())) {

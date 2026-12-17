@@ -31,6 +31,9 @@ pub const HOME_TALL: [f32; 2] = [720.0, 1000.0];
 /// The hero's inset; [`HERO_PAD_NARROW`] under [`HERO_NARROW`] wide.
 pub const HERO_PAD: f32 = 28.0;
 pub const HERO_PAD_NARROW: f32 = 20.0;
+/// Leave the Start row in view below a short page's open level.
+pub const RETURN_COMPACT_H: f32 = 108.0;
+const RETURN_COMPACT_PAD: f32 = 12.0;
 pub const HERO_NARROW: f32 = 640.0;
 /// The hero's least height: [`HERO_MIN_SHARE`] of its width, between
 /// these; on a tall page up to [`HERO_MIN_SHARE_TALL`] and
@@ -454,6 +457,8 @@ pub struct HeroLook<'a> {
     pub lines: &'a [HeroLine<'a>],
     /// The page's [`tallness`]: a taller page, a taller hero.
     pub tall: f32,
+    /// Just the open level and its return action on a short page.
+    pub compact: bool,
 }
 
 /// Where the hero was drawn, and where its row of actions goes.
@@ -470,9 +475,13 @@ pub struct HeroRoom {
 pub fn hero(ui: &Ui, look: &HeroLook<'_>) -> HeroRoom {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(1.0);
-    let pad = if w < HERO_NARROW { HERO_PAD_NARROW } else { HERO_PAD };
+    let pad = if look.compact { RETURN_COMPACT_PAD } else if w < HERO_NARROW { HERO_PAD_NARROW } else { HERO_PAD };
     let share = lerp(HERO_MIN_SHARE, HERO_MIN_SHARE_TALL, look.tall);
-    let least = (w * share).clamp(HERO_MIN_H[0], lerp(HERO_MIN_H[1], HERO_MIN_H_TALL, look.tall)).round();
+    let least = if look.compact {
+        RETURN_COMPACT_H
+    } else {
+        (w * share).clamp(HERO_MIN_H[0], lerp(HERO_MIN_H[1], HERO_MIN_H_TALL, look.tall)).round()
+    };
     let frame = if let HeroArt::Level(texture, size) = look.art && w >= HERO_FRAME_FROM {
         let fw = (w * 0.34).clamp(HERO_FRAME_W[0], HERO_FRAME_W[1]).min((least - 2.0 * pad) * 1.6).round();
         Some((texture, size, fw, (fw * 10.0 / 16.0).round()))
@@ -501,7 +510,8 @@ pub fn hero(ui: &Ui, look: &HeroLook<'_>) -> HeroRoom {
     if !status.is_empty() {
         text_h += 12.0 + status_h;
     }
-    text_h += 20.0 + control_h();
+    let action_gap = if look.compact { 8.0 } else { 20.0 };
+    text_h += action_gap + control_h();
     let h = (text_h + 2.0 * pad).max(least).max(frame.map_or(0.0, |f| f.3 + 2.0 * pad)).round();
     let (a, b) = ([x, y], [x + w, y + h]);
     let dl = paint();
@@ -576,7 +586,7 @@ pub fn hero(ui: &Ui, look: &HeroLook<'_>) -> HeroRoom {
             }
         }
     }
-    ty += 20.0;
+    ty += action_gap;
     HeroRoom { at: a, size: [w, h], actions: [tx, ty] }
 }
 
@@ -592,14 +602,14 @@ pub struct CardLook<'a> {
     /// Its picture and its size in pixels; None draws its poster.
     pub picture: Option<(TextureId, [u32; 2])>,
     pub poster: Poster,
+    /// Optional lettering over the illustration, independent of the caption.
+    pub poster_title: Option<&'a str>,
     /// The level kind's glyph, faint on the poster.
     pub glyph: &'a str,
     pub title: &'a str,
     pub line: &'a str,
     /// A caption pill at the picture's top right ("2 h ago"); empty for none.
     pub badge: &'a str,
-    /// The level open now: an accent border and an accent pill.
-    pub current: bool,
 }
 
 /// A card's picture height at width `w` (16:9).
@@ -635,12 +645,14 @@ pub fn level_card(ui: &Ui, label: &str, w: f32, card: &CardLook<'_>) -> bool {
         }
         None => {
             poster(ui, &dl, a, b, card.poster, card.glyph, round);
-            poster_name(ui, &dl, a, b, card.title);
+            if let Some(title) = card.poster_title {
+                poster_name(ui, &dl, a, b, title);
+            }
         }
     }
     dl.add_line([a[0], b[1] + 0.5], [b[0], b[1] + 0.5], ink(black(0.35))).build();
     if !card.badge.is_empty() {
-        pill(ui, &dl, [b[0] - 8.0, a[1] + 8.0], if card.current { ACCENT } else { TEXT }, card.badge);
+        pill(ui, &dl, [b[0] - 8.0, a[1] + 8.0], TEXT, card.badge);
     }
     let left = x + CARD_PAD;
     let room = (w - 2.0 * CARD_PAD).max(1.0);
@@ -654,7 +666,7 @@ pub fn level_card(ui: &Ui, label: &str, w: f32, card: &CardLook<'_>) -> bool {
         let _caption = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
         dl.add_text([left, top + title_h + 3.0], ink(DIM), fit(ui, card.line, room));
     }
-    let border = if card.current { ACCENT } else if hovered { CONTROL_BORDER_HOVER } else { CONTROL_BORDER };
+    let border = if hovered { CONTROL_BORDER_HOVER } else { CONTROL_BORDER };
     dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).build();
     nav_ring(ui);
     clicked

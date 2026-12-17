@@ -128,12 +128,12 @@ rule:
 
 ### Colours
 
-Every colour field is an M control: a swatch, its hex (`#rrggbb`, or
-`#aarrggbb` for a form with alpha) and, for a form with alpha, the alpha
-in a box of its own (`fields::colour::row_parts`). An HDR colour's
-multiplier (`×2.50`) sits in the row's unit column. Click the swatch or
-the hex to open the picker,
-which has a saturation and value square, a hue bar, an alpha bar over
+A colour well contains its swatch, hex value (`#rrggbb` or `#aarrggbb`)
+and the RGB channels where space permits. Alpha has a number box alongside
+the well (`fields::colour::row_parts`). An HDR colour's multiplier
+(`×2.50`) sits in the row's unit column.
+
+Click the well to open the picker. It has a saturation and value square, a hue bar, an alpha bar over
 a checkerboard when the field has alpha, RGB, HSV and hex entry, the
 original and current values as `#aarrggbb`. **Set hex** or Enter applies
 `#aarrggbb` or opaque `#rrggbb` in the same order as `tag.set`.
@@ -217,13 +217,15 @@ rest colour is a packed schema word at `hudg +0xa4`.
 
 ### Curves (function data)
 
-**What the user does.** A function field's row shows a 96 pt sparkline
-of its curve and a well with its type and output range (`Transition ·
-0.00 to 1.00`); a click on either opens the editor. On a tag's page the
-editor is a panel beside the form, never over the fields that feed it:
-in the aside, or in the drawer on a page under 1100 pt
-(`fields::curve::panel`); elsewhere it is a dialog. Its title names the
-owning element and the field (`parts[1] › Falloff`). The plot takes the
+**What the user does.** A function field's well holds its sparkline
+(up to 96 pt wide), type and output range (`Transition · 0.00 to 1.00`).
+Click anywhere in the well to open the editor.
+
+The editor opens in the aside or, below 1100 pt, in the drawer
+(`fields::curve::panel`). Other pages use a dialog. Its title names
+the owning element and the field (`parts[1] › Falloff`).
+
+The plot takes the
 panel's width less its measured tick labels, with the input named along
 the bottom, the output named at the side, a readout of the input and
 output under the pointer, both sets when the function is ranged and a

@@ -290,6 +290,31 @@ pub fn icon_tool(ui: &Ui, item: &ToolItem) -> bool {
     clicked
 }
 
+/// One tool of a rail ([`super::dock::rail`]): the rail's tab
+/// (`theme::rail_face`), the tool's mark dim at rest and bright on hover
+/// and while it is the tool in use, the accent bar then; greyed with its
+/// reason when off.
+pub fn rail_tool(ui: &Ui, item: &ToolItem) -> bool {
+    let label = format!("###{}", item.id);
+    let clicked = {
+        let _off = theme::off(ui, item.off.as_deref());
+        let (clicked, hovered, held, [x, y]) = theme::rail_face(ui, &label, item.on);
+        let colour = if item.on { theme::TEXT } else { theme::eased_ink(theme::DIM, theme::TEXT, hovered, held) };
+        let half = theme::RAIL_ICON * 0.5;
+        paint_mark(ui, &theme::paint(), item.mark, [x + half, y + half], ink(ui, colour));
+        theme::nav_ring(ui);
+        clicked
+    };
+    record(Kind::Tool, &label);
+    if item.off.is_some() {
+        return false;
+    }
+    if !item.tip.is_empty() {
+        ui.set_item_tooltip(&item.tip);
+    }
+    clicked
+}
+
 /// Tools as icons in groups, a hairline between groups, wrapping to the
 /// width left. The (group, item) clicked.
 pub fn icon_toolbar(ui: &Ui, groups: &[&[ToolItem]]) -> Option<(usize, usize)> {

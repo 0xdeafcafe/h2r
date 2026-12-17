@@ -121,12 +121,14 @@ Studio places it against the button instead
 | Across | left edges level; right edges level when the button's centre is in the viewport's right half or a left-aligned popup would cross its right edge |
 | Edges | kept 4 pt inside the viewport's work area |
 | Width | never narrower than the button; a caller's own size bounds still hold |
+| Closing | **Escape** closes it, in the frame the key is pressed (`controls::popup_anchor::AnchoredPopup`, returned by every popup's Begin: `begin_popup_below` and `begin_placed`, which the menu, dropdown, context menu and pane-dot helpers go through; a dropdown's list closes the same way in `theme::combo_face`). A body with an Escape of its own sees the key first, and a text field in it (a filter) keeps the key. Dear ImGui's own cancel does not close a popup in Studio: before this, only bodies that handled the key themselves closed |
 
 `controls::menu`, `drop_menu`, `field_menu`, `ribbon` and the pane menus
 do this for every menu they draw. A site with its own popup opens it with
 `controls::open_popup_below` (which keeps the last item as the anchor)
-and begins it with `controls::begin_popup_below` (or calls
-`popup_anchor::place_next_popup` before a Begin of its own). A button drawn
+and begins it with `controls::begin_popup_below`, or places the popup and
+begins it with `controls::begin_placed` (never Dear ImGui's own
+`begin_popup`, which Escape would not close). A button drawn
 on a draw list with its own hit test opens with
 `controls::open_popup_from` and its rectangle. A helper that draws
 layout items after its button wraps them in
@@ -294,6 +296,12 @@ in place of its border; a primary button's is `#E8EDF4`, as violet on
 violet would vanish. Text inputs and number fields keep the well and take
 the ring while editing.
 
+A ring a page draws for a cursor of its own (the Games page's rows, Tag
+data's [row cursor](tag-editing.md#keys)) comes with a key press and goes
+with any mouse click: a ring that stays after a click reads as a stuck
+focus. The row a click picked stays the cursor's, so the next key moves
+on from it.
+
 A number field is a text box (`theme::number_box`): one click puts the
 caret in with the value selected, ready to type: Enter, Tab or a click
 away commits, Escape puts the value back, and Up and Down step it by one,
@@ -303,8 +311,10 @@ faster, Alt a tenth); Escape during the drag puts back the value it
 started from. The wheel never changes it. A whole drag or one committed
 typing is one undo step (`theme::number_settled`).
 
-A disabled control always says why: hovering it shows the reason as its
-tooltip, even while it is greyed.
+A disabled control explains why on hover, even while it is greyed.
+In [New scenario](editor-scenario.md#new-maps), mark the name as required
+and keep the example in the field's faint hint ink. Show the first missing
+step under the starters and in the **Build map** tooltip.
 
 | Control | Takes its reason from |
 |---|---|

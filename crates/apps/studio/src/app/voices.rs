@@ -146,9 +146,22 @@ impl JobCtl {
         self.with(|s| s.feed.found = clips);
     }
 
-    /// What kills the job's sidecar on a cancel.
+    /// What kills the job's sidecar on a cancel. A cancel asked before
+    /// this found no stopper to call ([`Voices::cancel_job`]), and the
+    /// sidecar outlived the job it was started for: on a busy machine that
+    /// was one fine-tune in five. It is called here instead.
     pub(crate) fn stop_with(&self, stop: Option<crate::voice::sidecar::Stopper>) {
-        self.with(|s| s.stop = stop);
+        let mut late = None;
+        self.with(|s| {
+            s.stop = stop;
+            if self.cancel.load(Ordering::SeqCst) {
+                late = s.stop.take();
+            }
+        });
+        // Outside the lock, as `cancel_job` calls it.
+        if let Some(stop) = late {
+            stop();
+        }
     }
 }
 

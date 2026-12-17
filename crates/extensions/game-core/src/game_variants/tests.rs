@@ -264,7 +264,7 @@ fn store_of(names: &[&str]) -> Store {
     s
 }
 
-/// The listing is process-wide, so everything that reads it is here.
+/// The listing is process-wide, so checks that depend on changing it are here.
 #[test]
 fn the_merged_block_holds_retail_community_and_store_entries() {
     // A community entry for each listed script, as `cv::entries` makes them.
@@ -282,7 +282,7 @@ fn the_merged_block_holds_retail_community_and_store_entries() {
     // A value the editor does not offer leaves the variant out, by name.
     let mut s = store_of(&["Tag", "Hunt"]);
     s.add(Origin::Imported, bundle("Odd", 7, None)).unwrap();
-    let (stored, lines) = inject::entries(&s, &offered, 101);
+    let (stored, lines) = inject::entries(&s, &offered, 101, []);
     assert_eq!(stored.len(), 2);
     assert!(lines.iter().any(|l| l.contains("Odd") && l.contains("does not offer")), "{lines:?}");
     assert_eq!(stored[0].name_id, inject::name_id(0));
@@ -365,7 +365,7 @@ fn the_merged_block_holds_retail_community_and_store_entries() {
     let mut both = Store::in_memory();
     both.add(Origin::Imported, retail).unwrap();
     both.add(Origin::Imported, variants::portable::read(&source.canonical()).unwrap()).unwrap();
-    let (rows, omitted) = inject::entries(&both, &offered, 2);
+    let (rows, omitted) = inject::entries(&both, &offered, 2, []);
     assert!(omitted.is_empty(), "{omitted:?}");
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].list_type, rows[1].list_type);
@@ -391,7 +391,7 @@ fn the_merged_block_holds_retail_community_and_store_entries() {
     let names: Vec<String> = (0..60).map(|i| format!("V{i}")).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let many = store_of(&names);
-    let (stored, _) = inject::entries(&many, &offered, 101);
+    let (stored, _) = inject::entries(&many, &offered, 101, []);
     assert_eq!(stored.len(), 60);
     let mut m = world(39);
     let groups = [
@@ -415,7 +415,7 @@ fn the_merged_block_holds_retail_community_and_store_entries() {
     // place, numbered after the listed ones; the listed ones are not
     // staged again.
     const LIST: u32 = 0x8200_0000;
-    let (_, _) = inject::entries(&s, &offered, 101);
+    let (_, _) = inject::entries(&s, &offered, 101, []);
     let mut m = world(39);
     let groups = [Group { entries: &stored[..2], start: super::PAIRS_BASE, end: super::PAIRS_BASE + super::PAIRS_SIZE }];
     cv::extend_with(&mut m, GOOF, &groups, ENTRIES).unwrap();
@@ -450,7 +450,7 @@ fn the_merged_block_holds_retail_community_and_store_entries() {
     // A store variant is listed by its bundle's id, not its name: "Rush
     // Pro", with Rush's engine and block, is not Rush, and is appended.
     let rush = store_of(&["Rush"]);
-    let (_, _) = inject::entries(&rush, &offered, 101);
+    let (_, _) = inject::entries(&rush, &offered, 101, []);
     let mut both = store_of(&["Rush"]);
     both.add(Origin::Live, bundle("Rush Pro", 10, Some(self::ir(1)))).unwrap();
     let (a, b) = (both.entries()[0].record, both.entries()[1].record);
@@ -461,6 +461,47 @@ fn the_merged_block_holds_retail_community_and_store_entries() {
     assert_eq!(plan.entries, 1);
     assert_eq!(plan.listed[0].display, "Rush Pro \u{e007}");
     assert!(cv::plan_append(&mut m, GOOF, ENTRIES, &rush, &offered).is_none(), "Rush itself is listed");
+}
+
+#[test]
+fn append_skips_a_listed_builtin_only_when_name_and_full_script_hash_match() {
+    const LIST: u32 = 0x8200_0000;
+    let offered = HashMap::new();
+    let (mut community, _) = cv::entries(&offered);
+    community.retain(|entry| cv::text(entry.name_id).as_deref() == Some("Gun Game \u{e006}"));
+    assert_eq!(community.len(), 1);
+    let mut m = world(0);
+    assert_eq!(cv::extend_builtins(&mut m, GOOF, &community, cv::DATA_BASE, ENTRIES), Some(true));
+    m.set_u32(crate::tweakers::BUILTIN_LIST, LIST);
+    m.set_u32(LIST, 1);
+
+    let source = ::rules::builtin::GUN_GAME;
+    let gun_game = ::rules::compile(source).unwrap();
+    let builtin = cv::listed_named("Gun Game").unwrap();
+    assert_eq!(builtin.script_hash, Some(gun_game.id()));
+    let copy = variants::portable::from_script(&gun_game, Some(source), &[]).unwrap();
+    let mut store = Store::in_memory();
+    assert!(store.add(Origin::Live, copy).unwrap());
+    assert!(cv::plan_append(&mut m, GOOF, ENTRIES, &store, &offered).is_none());
+    assert_eq!(m.u32(LIST), Some(1));
+
+    let revised_source = source.replace("suicide_demotes: bool = true", "suicide_demotes: bool = false");
+    let revised = ::rules::compile(&revised_source).unwrap();
+    assert_ne!(gun_game.id(), revised.id());
+    let different_script = variants::portable::from_script(&revised, Some(&revised_source), &[]).unwrap();
+    assert!(store.add(Origin::Live, different_script).unwrap());
+    let plan = cv::plan_append(&mut m, GOOF, ENTRIES, &store, &offered).unwrap();
+    assert_eq!(plan.entries, 1);
+    assert_eq!(plan.listed[0].display, "Gun Game \u{e007}");
+    assert_eq!(m.u32(LIST).unwrap() as usize + plan.entries, 2);
+
+    let preset_source = format!("{source}\npreset \"Gun Game Pro\" {{\n    suicide_demotes = false\n}}\n");
+    let presets = ::rules::lang::diagnose(&preset_source).presets;
+    let preset = variants::game_type::from_preset(&gun_game, Some(&preset_source), &presets[0]).unwrap();
+    assert!(store.add(Origin::Live, preset).unwrap());
+    let plan = cv::plan_append(&mut m, GOOF, ENTRIES, &store, &offered).unwrap();
+    assert_eq!(plan.entries, 2);
+    assert_eq!(plan.listed[1].display, "Gun Game Pro \u{e007}");
 }
 
 #[test]

@@ -98,27 +98,27 @@ The tag form uses one grid across all sections
 ```text
 ▾ Weapon                                    3 fields   1 changed  ⋯
 ───────────────────────────────────────────────────────────────────
-  Spread                ?   [    1.00 °]                          ⋯
-  Mode                  ?   [Auto   v]                            ⋯
-▌ Mass                  ?   [   0.85 kg]        was 1.20     ↺    ⋯
+  Spread                    [    1.00 °]                          ⋯
+  Mode                      [Auto   v]                            ⋯
+▌ Mass                      [   0.85 kg]        was 1.20     ↺    ⋯
 ```
 
 | Part | Rule |
 |---|---|
 | Change bar | A 2 pt bar in the 8 pt gutter. Amber marks Unsaved or an unknown choice, accent marks Edited. `tag.data` reports the same `mark` |
 | Label | A 220 pt column, 180 below 720 pt of form width. Nested indents come out of this column. Regular 13 in `DIM`, bright on changed and selected rows. A cut label appears in full on hover |
-| Help | The last 16 pt of the label hold `?` on hover or selection. Hover gives the description, storage, range, path, offset, length, Disc and Saved values and preview use. Click to pin |
-| Control | Starts 12 pt after the column. A number takes 96 pt, a name, colour or short run up to 280, a reference, curve or data up to 560. Below 480 pt, controls start under their labels and labels wrap |
-| Choice | Fit the longest named option and the current value, including 32 pt for the left inset and faint chevron. Stop at the column edge or 280 pt, whichever comes first |
-| Well | Square corners, a `RAISED` face and a 1 pt `LINE_STRONG` border. The border becomes `LINE_HOVER` on hover, selection or editing |
+| Help | A 1 pt accent outline marks the cursor row. Its description, storage, range and Disc and Saved values sit on one line beneath the toolbar ([Keys](tag-editing.md#keys)) |
+| Control | Starts 12 pt after the column. A number takes 96 pt, a name, text, colour or short run up to 280, a reference, switch grid, curve or data up to 560. Each row checks the space up to the 8 pt gap before reset. If its control needs more room, the label wraps and the control starts below it |
+| Choice | Use segments for up to four named options. Fit a longer list's dropdown to the longest name and current value, including 32 pt for the left inset and faint chevron. Stop at the column edge or 280 pt, whichever comes first |
+| Well | Use 2 pt corners, a `PANE` fill and a 1 pt `LINE` border. The border becomes `LINE_HOVER` on hover, selection or editing |
 | Value | Set values use `TEXT`. Zero, defaults and empty values use `DIM`. Numbers align right in 12 pt Mono with the unit in `FAINT` inside the right edge. Other values use Regular 13 |
 | Note | Live and comparison notes use spare space before the actions. Refused input and reversed ranges appear below the control |
-| Actions | Two fixed 24 pt slots at the right. Only changed editable rows show reset. Every row shows `⋯` in `FAINT`, rising to `TEXT` on hover or selection. A right-click on the label also opens the menu |
+| Actions | Two fixed 24 pt slots at the right. Only changed editable rows show reset. Every row shows `⋯` in `FAINT`, rising to `TEXT` on hover or selection. A right-click anywhere on the row also opens the menu |
 
 Each root struct starts with a 26 pt title row on the canvas, with a
 hairline underneath. A small fold chevron precedes the 13 pt SemiBold
 title. At the right sit the faint 12 pt field count, the changed count
-in `ACCENT_BRIGHT` and a quiet `⋯` menu with **Copy section**.
+in `ACCENT_BRIGHT` and a quiet `⋯` menu for [section commands](editor-tags.md#the-form).
 
 The rows have 8 pt side insets and 6 pt above and below the run.
 Each 24 pt control has a 2 pt gap to the next row, a 26 pt pitch.
@@ -137,14 +137,15 @@ value rules, and the aside's one width.
 
 ```text
  EDGE 12                                                              EDGE 12
-A│▣ sound_name  snd!  (● Package: Unsorted ▾)  3 unsaved              ‹ › │ Ask  Tag actions ▾  Save│ HEAD_H 56
+A│▣ sound_name  snd!  (● Package: Unsorted · Lockout only ▾)  3 unsaved              ‹ › │ Ask  Tag actions ▾  Save│ HEAD_H 56
  │  sound › weapons › … › sound_name ⎘                                                            │
 B│Wave   Tag data   Bytes   Live ●   Changes ● 3                     [Overview|VR poses]        ⟩│ TABS_H 32
 C│(the tab's tools: Find a field, filters)                                                       │ TOOLBAR_H 34
+ │Description · storage · range · Disc · Saved                                                      │ HELP_H 20
 D│Sound › Flags                                                                                 ⎘│ PATH_BAR_H 28
 E├─ outline 200 ─┬1┬──────────────── form ──────────────────┬1┬──── aside 320 ────┐  one top edge
- │Outline      ⋯ │ │▌Label ..... ? │ [    1.00 °]  │ ↺  │ ⋯ │ │Preview ────────── ⟩│
- │▾ Sound     13 │ │▌Label ..... ? │ [Auto   v]  │      │ ⋯ │ │ well, Links        │
+ │Outline      ⋯ │ │▌Label .....   │ [    1.00 °]  │ ↺  │ ⋯ │ │Preview ────────── ⟩│
+ │▾ Sound     13 │ │▌Label .....   │ [Auto   v]  │      │ ⋯ │ │ well, Links        │
 F│Flags · 2 selected       ! 1 problem       ● Live edits   Halo 2 · 4.2 KB · 3 maps                │ STATUS_H 24
 ```
 
@@ -153,8 +154,8 @@ with up to 800 pt for the form on the left.
 
 ```text
 ├─ outline 200 ─┬1┬──────────────────────── form ──────────────────────────┬1┬28┐
-│Outline      ⋯ │ │▌Label ..... ? │ [    1.00 °]  │    │                 ⋯ │ │ ⟨│  unfold
-│▾ Weapon    61 │ │▌Label ..... ? │ [Auto   v]  │      │                 ⋯ │ │ ◉│  preview (a sound: its player)
+│Outline      ⋯ │ │▌Label .....   │ [    1.00 °]  │    │                 ⋯ │ │ ⟨│  unfold
+│▾ Weapon    61 │ │▌Label .....   │ [Auto   v]  │      │                 ⋯ │ │ ◉│  preview (a sound: its player)
 │               │ │                                                      │ │ ⋔│  Links
 │               │ │                                                      │ │ ≡│  History
 └───────────────┴─┴──────────────────────────────────────────────────────┴─┴──┘
@@ -165,7 +166,8 @@ with up to 800 pt for the form on the left.
 | The edge, left and right | 12 | `grid::EDGE` |
 | Head, one row of commands | 56 (+34 for a second row under 560 wide) | `HEAD_H`, `HEAD_ROW2_H`, `HEAD_TWO_ROWS_UNDER` |
 | Tabs | 32 | `TABS_H` |
-| Toolbar | 34 | `TOOLBAR_H` |
+| Toolbar | 34 per line | `TOOLBAR_H` |
+| Tag data help | 20 | `HELP_H` |
 | Path bar | 28 | `PATH_BAR_H` |
 | Status bar | 24 | `STATUS_H` |
 | A grip between panes | a 1 pt line, a 7 pt target | `GRIP`, `GRIP_HIT` |
@@ -176,7 +178,7 @@ with up to 800 pt for the form on the left.
 | Band | Rule |
 |---|---|
 | Edge | The head's kind tile, first tab, toolbar, first crumb, leftmost pane and status bar start at `grid::EDGE`. Each section title row spans the form. Inside the section's 8 pt inset, an 8 pt gutter holds the change bar |
-| A, head | `ui/frame/tag_header.rs`. Left, on the title's centre line: the kind tile (32, corner 8), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the package chip (`● Package: <name> ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 900 wide Ask and Tag actions are icons; under 720 the path drops its middle crumbs and the kind chip drops; under 560 the commands take a second row |
+| A, head | `ui/frame/tag_header.rs`. Left, on the title's centre line: the kind tile (32, corner 8), the title, the kind chip (`snd!`; `· Halo 1` for another game's tag), the package chip (`● Package: <name> · <scope> ▾`, its dot amber while unsaved, green once saved into the package; **Read only** with an eye glyph when nothing can change, the reason on hover) and **3 unsaved**, which opens Changes. Under them, the path cut in its middle (whole on hover) and Copy. Right: Back and Forward (a right-click lists the page's history), a divider, Ask, **Tag actions** and **Save** (64 wide, the primary button while there is something to save). Under 900 wide Ask and Tag actions are icons; under 720 the path drops its middle crumbs and the kind chip drops; under 560 the commands take a second row |
 | B, tabs | `ui/frame/tag_tabs.rs`. Underline tabs from the edge, 20 between them, the selected one's words in text colour over a 2 pt accent line: the kind tab, then **Tag data**, **Bytes**, **Live** and **Changes** (`frame::tag_tabs`). Changes carries an amber dot and the unsaved count; Live a green dot while a game takes edits (blue while one is on its way). At the right: the fold of the side panel, the drawer's buttons on a narrow page, and a kind tab's views as a segmented switch (a weapon's **Overview** and **VR poses**) |
 | C, toolbar | The tab's own tools: on Tag data Find a field (280 at most), the **Changed** and **Unnamed** chips, **Compare** as a segmented control, hairlines between the groups, open and fold all at the right (`tags::toolbar`) |
 | D, path bar | The selected field's crumbs and **Copy path** at the right, or the kind name alone in `FAINT` while nothing is selected. Under 960 **Jump to** leads it if the outline has at least two destinations. The last crumb is plain emphasised text, never a tab's underline |
@@ -185,9 +187,9 @@ with up to 800 pt for the form on the left.
 | F, status bar | `ui/tags/status.rs`, `##bench-status`. Left the selected field in words (`Parts 0 › Value`; on the Bytes tab with its offset and size), middle the problems' count, right the live state in a word with its sentence on hover (`tag_header::delivery`; a click opens Live), then the format, the size and the maps holding the tag. Under 720 wide the format and the size drop |
 | Rows | [Sheet rows](#the-sheet-row) use 24 pt lined wells on a 26 pt pitch in Tag data. A 26 pt title row and a hairline start each section |
 
-No hint, count or selection stands anywhere the grid does not put one:
-a count belongs to its section head or outline node, and a row or node
-is selected only when the author selected it.
+The [summary](tag-fields.md#tag-data-summary) leads the scrolling form
+with the tag's facts and totals. Section counts sit on the section head
+or outline node. Only a row or node the author selects is highlighted.
 
 The page's key words come from one table, `ui/tags/keys.rs`
 (`keys::TAG_PAGE`): each command's tooltip says its keys from there
@@ -203,16 +205,17 @@ beside it.
 
 | Chip | Says | When |
 |---|---|---|
-| `WriteChip::To` with `unsaved > 0` | Amber dot, `package · scope` (a tag page: `Package: <name>`), **3 unsaved** | Changes not yet written |
-| `WriteChip::To` with `unsaved == 0` | Faint ring, `package · scope` (a tag page: `Package: <name>`) | The document matches its file |
+| `WriteChip::To` with `unsaved > 0` | Amber dot, `package · scope`, **3 unsaved** | Changes not yet written |
+| `WriteChip::To` with `unsaved == 0` | Faint ring, `package · scope` | The document matches its file |
 | `WriteChip::ReadOnly(why)` | Eye glyph, **Read only**; `why` on hover | Nothing here can change. The page turns Save off with the same reason |
 
 `unsaved` comes from comparing the document with its file, never from a
 flag that can go stale. The package is named by `patch_store::package_label`: the
 local `scratch` package is **Unsorted**. The scope names who the write reaches (**This
 map**, **All scenarios**), so two views that write to different places
-never show the same chip. A tag page names the package alone: where its
-saves apply is the Save receipt's **Applies to** ([tag-editing.md](tag-editing.md#save-and-live)).
+never show the same chip. A tag page shows `Package: <name> · <scope>`
+and shortens the package name first to keep the scope visible
+([tag-editing.md](tag-editing.md#save-and-live)).
 
 ### States
 
@@ -276,7 +279,7 @@ and right edges.
 | Part | Rule |
 |---|---|
 | Column | `dock::column` puts its content 12 pt in. Align the 56 pt head with its neighbours. When the body scrolls, reserve a 28 pt gutter below it and show a down chevron while more remains below |
-| Rail | `dock::rail` folds the column to 28 pt. Stack the tools and mark the active one |
+| Rail | One rail everywhere (`theme::RAIL_W`, `RAIL_ICON`, `RAIL_STEP`, `RAIL_INSET`, `RAIL_BG`): 40 pt wide on the chrome surface, 32 pt tabs at a 34 pt pitch from 4 pt down, a 16 pt glyph dim at rest and in its colour on hover, a 2 pt accent bar at the left edge of the one shown, a hairline down the edge that faces the page. `dock::rail` folds a column to it (Pose), `docking::dock_rail` holds the World's tools, the tag library's strip (`LibraryState::STRIP`) and the tag page's folded aside (`tags::layout::RAIL`) are it too |
 | Corner bar | `dock::corner` places controls on the lighter front face 8 pt from the stage corner. Grow away from the corner and keep clicks inside its rectangle off the picture |
 
 ## Scrub bar
@@ -402,8 +405,8 @@ face and keep the bevel neutral.
 | Scenario tags | One scroll region of drawer kit rows: no list inside it scrolls on its own. With nothing narrowing it, lead with **Recent**, **Edited** and **This level**, then fold every other type under **All types**. A group header carries its chevron, type glyph, name, faint count and total size; its rows are in by one glyph column, names bright, sizes faint in the total's column, one mark in its tone. Keep filter chips on one line with a searchable **+N** picker. A picked tag is edited under the list, beside the World, never on another page. Narrow columns keep scope on the hover card so the name stays readable |
 | Scalar | Align label, unit and value across rows. The label carries the schema help as its tooltip; the unit (**wu**, **deg**) shows once, faint, at the label column's end. A dim label is the map's value; an edited one is bright with an accent square that puts the map's value back. A selection that differs reads **Mixed**. See [Properties](editor-scenario.md#properties) |
 | Transform | Position and rotation each have three inline fields. Axis letters identify each component alongside its colour. Keep units outside editable numbers. A facing has a dial beside its number |
-| Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available. Every reference row keeps the trailing menu's slot, so Open and Clear hold their columns whether set, cleared or off. A reserved zero reads `Unused (0)`, shown only, with no Clear; a tag the map lacks is a red well with its kind, id and **Copy** |
-| Tag fields | [Sheet rows](#the-sheet-row) share a label column and stack under 480 pt |
+| Reference | Show the type glyph, name, kind and an inset `↗` in one well. The name opens the picker and the arrow follows the target, even on a read-only tag. Put **Clear** in the row menu. Show a reserved zero as `Unused (0)` and mark a missing target with a red border and a reason |
+| Tag fields | [Sheet rows](#the-sheet-row) share a label column and stack only the controls that need more room |
 | Links | A name repeated in a list is shortened before its distinguishing note (the field). Identical links are one row with ×N. A group's total shows once, on its chip |
 | Block | A filled header names the list and counts its elements. Its commands sit at the header's right end in one order on every list: **Add**, **Duplicate**, **Delete**, **↑**, **↓** as icon squares, then **…** for the rest (insert, clipboard, move to an index). Two to eight elements are tabs; longer lists step and list. An open element has a leading rail and a line naming the nested selection and where a list change is kept. A list opens as its kind was last left |
 | Tree state | Neutral label tints distinguish writable and read-only tags. Mark changed tags in text as well. The selected row retains its blue rule |
@@ -473,10 +476,10 @@ and live. Keep pane edges and title bands neutral.
 
 | Surface | Token | sRGB | Regions |
 |---|---|---|---|
-| Chrome | `CHROME` | `#10141A` | Menu bar, global bar, document strip and footer |
+| Chrome | `CHROME` | `#10141A` | Menu bar, global bar, document strip, footer and the rails (`RAIL_BG`) |
 | Page | `CANVAS` | `#1D232D` | Document body and page behind the panes |
 | Pane | `PANE` | `#28313E` | Sidebar, outline, inspector, drawer and floating panels |
-| Control | `RAISED` | `#303A49` | Buttons, inputs and lined field wells |
+| Control | `RAISED` | `#303A49` | Buttons and raised controls |
 
 The front pane, popovers and dialogs use `FRONT_PANE`, halfway between
 the pane and control faces. Give each pane and dialog a square 1 pt
@@ -485,7 +488,7 @@ bottom and right. Use a 1 pt hairline between regions, including below
 each bar and above the footer.
 
 The [frame controls](frame-content.md#surfaces-and-controls) use the
-same surfaces at every density. Tag data keeps 24 pt square lined wells
+same layout at each density. Tag data uses 24 pt lined wells
 on a 26 pt pitch.
 
 | Means | Token | sRGB | Soft fill (16 % on the canvas) |

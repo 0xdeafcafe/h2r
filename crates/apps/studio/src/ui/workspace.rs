@@ -186,14 +186,14 @@ fn extract(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, dialogs: bool) -> Optio
     if dialogs {
         let mut picked = None;
         if controls::picker(ui, "Choose file", "workspace-browse") {
-            picked = rfd::FileDialog::new()
+            picked = crate::ui::file_dialog::FileDialog::new()
                 .set_title("Choose the Halo 2 source")
                 .add_filter("Disc image or map", &["iso", "xiso", "map"])
                 .pick_file();
         }
         ui.same_line();
         if controls::picker(ui, "Choose folder", "workspace-disc-folder") {
-            picked = rfd::FileDialog::new()
+            picked = crate::ui::file_dialog::FileDialog::new()
                 .set_title("Choose a folder of maps")
                 .pick_folder();
         }
@@ -471,8 +471,15 @@ mod tests {
         assert!(h.scene.find("win:bench-packages").is_ok());
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        h.step(&mut app, &click("###tags-setup"))
-            .unwrap();
+        // No tag tree: Home's own Needs attention row opens its setup page.
+        let setup = h
+            .scene
+            .items
+            .iter()
+            .find(|i| i.label.starts_with("Set up tag library###home-tags-setup"))
+            .map(|i| i.label.clone())
+            .expect("no tag tree: a notice on Home");
+        h.step(&mut app, &click(&setup)).unwrap();
         assert!(h.scene.find("Extract every map").is_ok());
         h.step(&mut app, &click("Home###workspace-home-back"))
             .unwrap();
@@ -499,6 +506,10 @@ mod tests {
         // Back with a level open: the hero returns to it, Open level is a tile.
         assert!(h.scene.find("Return to editor###workspace-resume").is_ok());
         assert_eq!(drawn(&h, "###get-started-open"), 1);
+        // The library does not stand beside Home: shown, it lies over the page.
+        assert!(!h.scene.windows.iter().any(|w| w.name.contains("tag-library")), "the library does not stand beside Home");
+        app.show_library(None);
+        h.capture(&mut app, 2).unwrap();
         h.step(&mut app, &click("###tag-library-scope-1")).unwrap();
         assert!(app.home_front());
         assert_eq!(app.loaded_map(), Some("loose"));

@@ -21,9 +21,8 @@ pub const BAR: f32 = 2.0;
 pub const LABEL: f32 = 220.0;
 pub const LABEL_SMALL: f32 = 180.0;
 pub const SMALL_FORM: f32 = 720.0;
-pub const STACK_UNDER: f32 = 480.0;
 pub const LABEL_GAP: f32 = 12.0;
-/// The `?` slot at the label column's right edge.
+/// Space for a read-only indicator at the label column's right edge.
 pub const HELP: f32 = 16.0;
 /// One number's control: always this wide, beside its label or under it.
 pub const S: f32 = 96.0;
@@ -54,7 +53,7 @@ pub enum Size {
 pub struct Grid {
     pub stacked: bool,
     pub avail: f32,
-    /// The label column: from `label_x`, `label_w` wide, `?` in its last
+    /// The label column: from `label_x`, `label_w` wide, the indicator in its last
     /// [`HELP`] points.
     pub label_x: f32,
     pub label_w: f32,
@@ -76,19 +75,21 @@ pub struct Place {
 
 impl Grid {
     pub fn of(avail: f32, form_width: f32) -> Self {
-        Self::inset(avail, form_width, 0.0)
+        Self::inset(avail, form_width, 0.0, S)
     }
 
     /// The form width includes the section padding. The row width excludes
     /// it, and any extra inset of a nested element.
-    pub fn inset(avail: f32, form_width: f32, indent: f32) -> Self {
+    /// Keep the common control edge if this row's minimum fits between
+    /// it and the action slots. Only this row gives its label a full line.
+    pub fn inset(avail: f32, form_width: f32, indent: f32, minimum: f32) -> Self {
         let avail = avail.max(1.0);
         let menu_x = (avail - MENU).max(0.0);
         let reset_x = (menu_x - RESET).max(0.0);
         let label = if form_width < SMALL_FORM { LABEL_SMALL } else { LABEL };
         let label_w = (label - indent).clamp(HELP, (reset_x - LEAD).max(HELP));
         let control_x = LEAD + label_w + LABEL_GAP;
-        let stacked = form_width < STACK_UNDER || reset_x - GAP - control_x < S || label - indent < HELP;
+        let stacked = reset_x - GAP - control_x < minimum || label - indent < HELP;
         Self { avail, stacked, label_x: LEAD, label_w, control_x, reset_x, menu_x }
     }
 
@@ -168,27 +169,6 @@ pub fn bar(ui: &Ui, mark: Mark, top: [f32; 2], height: f32) {
     }
 }
 
-/// The `?` glyph at screen `at`, a [`HELP`] square as tall as a control,
-/// drawn when `shown` (the row hovered or focused) or `pinned`; its slot is
-/// kept either way. Whether it is hovered, and whether it was clicked.
-pub fn help(ui: &Ui, id: &str, at: [f32; 2], shown: bool) -> (bool, bool) {
-    let h = theme::control_h();
-    let back = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos(at);
-    let clicked = ui.invisible_button(id, [HELP, h]);
-    let hovered = ui.is_item_hovered();
-    if shown || hovered {
-        let centre = [at[0] + HELP * 0.5, at[1] + h * 0.5];
-        let ink = if hovered { theme::TEXT } else { theme::FAINT };
-        let dl = ui.get_window_draw_list();
-        dl.add_circle(centre, 6.5, ink).thickness(1.0).build();
-        let q = ui.calc_text_size("?");
-        dl.add_text([centre[0] - q[0] * 0.5, centre[1] - q[1] * 0.5], ink, "?");
-    }
-    ui.set_cursor_screen_pos(back);
-    (hovered, clicked)
-}
-
 /// The menu stays clickable at rest, with the same hit area on every row.
 pub fn menu(ui: &Ui, id: &str, at: [f32; 2], hot: bool) -> bool {
     let back = ui.cursor_screen_pos();
@@ -196,6 +176,20 @@ pub fn menu(ui: &Ui, id: &str, at: [f32; 2], hot: bool) -> bool {
     let clicked = theme::row_dots(ui, id, "Field actions", theme::control_h().min(MENU), hot);
     ui.set_cursor_screen_pos(back);
     clicked
+}
+
+/// A list filter in the same lined well as its cells.
+pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) {
+    ui.set_next_item_width(width.max(1.0));
+    theme::field_input(ui, id, || theme::search(ui, id, hint, text, width));
+}
+
+/// Text committed with Enter in a sheet well, including compact cells
+/// and the index boxes next to a list. A blank well shows its hint.
+pub fn entry(ui: &Ui, id: &str, text: &mut String, hint: &str, width: f32) -> bool {
+    ui.set_next_item_width(width.max(1.0));
+    let _hint = ui.push_style_color(dear_imgui_rs::StyleColor::TextDisabled, theme::DIM);
+    theme::field_input(ui, id, || ui.input_text(id, text).hint(hint).auto_select_all(true).enter_returns_true(true).build())
 }
 
 /// A whole number typed or dragged into an integer box, checked: a
@@ -312,12 +306,14 @@ pub fn bounds_note(lo: f32, hi: f32) -> Option<String> {
     (lo > hi).then(|| format!("Min {lo} is above max {hi}. Saved as it is; check the order."))
 }
 
-/// Facts on a Tag data title row. Its menu offers Copy section.
+/// Facts on a Tag data title row.
 #[derive(Clone, Copy)]
 pub struct Section {
     pub fields: usize,
     pub changed: usize,
-    pub can_copy: bool,
+    pub menu_requested: bool,
+    pub cursor: bool,
+    pub reveal: bool,
 }
 
 impl Section {
@@ -326,8 +322,8 @@ impl Section {
     }
 
     /// Draw in the form's own scroll, including off-screen rows used by
-    /// outline jumps and path tracking. Returns whether to copy the section.
-    pub fn draw(self, ui: &Ui, id: &str, title: &str, open: &mut bool, body: impl FnOnce()) -> bool {
+    /// outline jumps and path tracking. The caller supplies the section commands.
+    pub fn draw(self, ui: &Ui, id: &str, title: &str, open: &mut bool, menu: impl FnOnce(), body: impl FnOnce()) -> bool {
         theme::section_gap(ui);
         let _id = ui.push_id(id);
         let [x, y] = ui.cursor_screen_pos();
@@ -343,7 +339,23 @@ impl Section {
         let dir = if *open { theme::Chevron::Down } else { theme::Chevron::Right };
         let ink = if ui.is_item_hovered() { theme::TEXT } else { theme::DIM };
         theme::chevron_on(&theme::paint(), [x + 6.0, y + TITLE_H * 0.5], dir, 6.0, ink);
-        let copy = self.title(ui, title, x + 16.0, dots, y);
+        if self.reveal {
+            ui.set_scroll_here_y(0.5);
+        }
+        let context = ui.is_window_hovered() && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right)
+            && ui.is_mouse_hovering_rect([x, y], [x + w, y + TITLE_H]);
+        self.title(ui, title, x + 16.0, dots, y);
+        if theme::row_dots(ui, "##section-more", "Section actions", MENU, ui.is_popup_open("##section-menu"))
+            || context || self.menu_requested
+        {
+            super::open_popup_below(ui, "##section-menu");
+        }
+        if let Some(_menu) = super::begin_popup_below(ui, "##section-menu") {
+            menu();
+        }
+        if self.cursor {
+            theme::paint().add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + TITLE_H - 0.5], theme::ACCENT).build();
+        }
         let line = y + TITLE_H - 0.5;
         theme::paint().add_line([x, line], [x + w, line], theme::RULE).build();
         ui.set_cursor_screen_pos([x, y + TITLE_H]);
@@ -365,10 +377,10 @@ impl Section {
         if toggled {
             *open = !*open;
         }
-        copy
+        toggled
     }
 
-    fn title(self, ui: &Ui, title: &str, left: f32, dots: f32, y: f32) -> bool {
+    fn title(self, ui: &Ui, title: &str, left: f32, dots: f32, y: f32) {
         let band = TITLE_H;
         let mut end = dots - GAP;
         {
@@ -398,12 +410,6 @@ impl Section {
             theme::paint().add_text([left, top], theme::TEXT, &shown);
         }
         ui.set_cursor_screen_pos([dots, Self::top(y, band, MENU)]);
-        if theme::row_dots(ui, "##section-more", "Copy section", MENU, ui.is_popup_open("##section-menu")) {
-            super::open_popup_below(ui, "##section-menu");
-        }
-        let Some(_menu) = super::begin_popup_below(ui, "##section-menu") else { return false };
-        let why = (!self.can_copy).then_some("This section has no fields to copy");
-        theme::MenuEntry::new("Copy section").icon(theme::icon::COPY).why(why).show(ui)
     }
 }
 
@@ -467,7 +473,7 @@ pub fn section_head(ui: &Ui, id: &str, title: &str, count: usize) -> bool {
     ui.set_cursor_screen_pos(place.count);
     ui.text_colored(theme::FAINT, &count);
     ui.set_cursor_screen_pos(place.dots);
-    let clicked = theme::inset_dots(ui, id, "Copy section", h);
+    let clicked = theme::inset_dots(ui, id, "Section actions", h);
     // The dots stay the last item: the section's menu opens under them.
     super::popup_anchor::keep_last_item(|| {
         ui.set_cursor_screen_pos([at[0], at[1] + h]);
@@ -484,11 +490,11 @@ mod tests {
     /// independent of the width class and the labels in that section.
     #[test]
     fn one_control_x_per_width_class() {
-        for form in [480.0, 620.0, 719.0, 720.0, 800.0] {
+        for form in [368.0, 380.0, 480.0, 620.0, 719.0, 720.0, 800.0] {
             let body = form - 2.0 * SECTION_PAD[0];
             let expected = if form < 720.0 { 200.0 } else { 240.0 };
             for inset in [0.0, 16.0, 48.0] {
-                let grid = Grid::inset(body - inset, form, inset);
+                let grid = Grid::inset(body - inset, form, inset, S);
                 for size in [Size::S, Size::M, Size::L] {
                     let p = grid.place(size);
                     assert!(!p.under);
@@ -506,19 +512,20 @@ mod tests {
         }
     }
 
-    /// A 380 pt panel stacks every class. Label, help, control, reset
-    /// and menu stay in separate slots on their respective lines.
+    /// Every row protects the indicator, reset and menu, including the last point
+    /// before and the first point at which a number fits beside its label.
     #[test]
     fn the_rows_parts_never_overlap() {
-        for form in [170.0, 260.0, 380.0, 479.0, 480.0, 560.0, 720.0, 800.0] {
-            let g = Grid::of(form - 2.0 * SECTION_PAD[0], form);
-            assert!(g.label_x + g.label_room() <= g.help_x());
-            assert!(g.help_x() + HELP <= g.reset_x);
-            assert_eq!(g.reset_x + RESET, g.menu_x);
-            assert_eq!(g.menu_x + MENU, g.avail);
-            for size in [Size::S, Size::M, Size::L] {
+        for form in [170.0, 260.0, 367.0, 368.0, 380.0, 479.0, 480.0, 560.0, 720.0, 800.0] {
+            for (size, minimum) in [(Size::S, 96.0), (Size::M, 108.0), (Size::M, 109.0), (Size::L, 192.0)] {
+                let g = Grid::inset(form - 2.0 * SECTION_PAD[0], form, 0.0, minimum);
+                assert!(g.label_x + g.label_room() <= g.help_x());
+                assert!(g.help_x() + HELP <= g.reset_x);
+                assert_eq!(g.reset_x + RESET, g.menu_x);
+                assert_eq!(g.menu_x + MENU, g.avail);
                 let p = g.place(size);
-                assert_eq!(p.under, form < 480.0);
+                let reserved = if form < 720.0 { 272.0 } else { 312.0 };
+                assert_eq!(p.under, form < reserved + minimum);
                 assert!(p.x + p.w + GAP <= g.reset_x);
                 if p.under {
                     assert_eq!(p.x, g.label_x);

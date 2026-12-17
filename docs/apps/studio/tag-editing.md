@@ -1,6 +1,6 @@
 # Tag editing: the field panel in plain words
 
-Status: Design. T1 (effect words, `play::tag_sync::Effect`), T2 (the row model, `fields::rows`, and the extended `tag.data`), T3 (the Unnamed fields group, **Show unnamed fields**, **Show as** and `tag.view`), T4 (`label=`, `unit=`, `title=`, `axes=` and section titles in the definitions), T6 (the pick dialog, `fields::picker`, the switches summary and unnamed bits, and `tag.choices`), T7 (the filter row, the hit list, the budget message and `tag.find`), T8 (the Bytes lens following the selected row, **Reset to file value**, **Show bytes**, `tag.bytes` and `tag.reset`), T9 (the header's kind title, path and unsaved count, the link lines, the changed rows' `Sent`, `Waiting`, `Not sent` and `Sent · Not known`, the developer facts folded, and section titles), T10's `tag.names` (`api/tag_names.rs`) T5 (element rows with titles, one open at a time, the filter, **Open alone** and breadcrumbs, `element` in `nav.*`, `tag.elements`) T11 for `shad` (a bitmap slot's `image` and `lod_offset` with the `bitmap` datum; every other group has no `applies` yet) and T13 (`theme::panel_body`, `theme::bounded_list` and every panel in "Panels on short windows") are built; the rest is not. A switches field's hex word is in Field details, under Developer details. `tag.view` takes `tag`, `path`, `field`, `search`, `changed`, `unnamed` and `show_as`. "The built panel" describes the panel before T1, the code the slices replace.
+Status: Design. T1 (effect words, `play::tag_sync::Effect`), T2 (the row model, `fields::rows`, and the extended `tag.data`), T3 (the Unnamed fields group, **Show unnamed fields**, **Show as** and `tag.view`), T4 (`label=`, `unit=`, `title=`, `axes=` and section titles in the definitions), T6 (choice controls, the reference picker, switch grids and `tag.choices`), T7 (the filter row, the hit list, the budget message and `tag.find`), T8 (the Bytes lens following the selected row, **Reset to file value**, **Show bytes**, `tag.bytes` and `tag.reset`), T9 (the header's kind title, path and unsaved count, the link lines, the changed rows' `Sent`, `Waiting`, `Not sent` and `Sent · Not known`, the developer facts folded, and section titles), T10's `tag.names` (`api/tag_names.rs`) T5 (element rows with titles, one open at a time, the filter, **Open alone** and breadcrumbs, `element` in `nav.*`, `tag.elements`) T11 for `shad` (a bitmap slot's `image` and `lod_offset` with the `bitmap` datum; every other group has no `applies` yet) and T13 (`theme::panel_body`, `theme::bounded_list` and every panel in "Panels on short windows") are built; the rest is not. A switches field's hex word is in Field details, under Developer details. `tag.view` takes `tag`, `path`, `field`, `search`, `changed`, `unnamed` and `show_as`. "The built panel" describes the panel before T1, the code the slices replace.
 Code: `crates/apps/studio/src/fields.rs` (`panel_with_marks`), `crates/apps/studio/src/fields/row.rs` (`rows`), `crates/apps/studio/src/fields/find.rs` (`find`), `crates/apps/studio/src/ui/tags.rs` (`fields`, `hex`), `crates/apps/studio/src/play/tag_sync.rs` (`effect`), `crates/apps/studio/src/api/tag_fields.rs`. Tests: `crates/apps/studio/src/app/tag_tests.rs`, `headless::tests::the_tags_tool_edits_a_field_through_its_widgets`.
 Switch: none.
 
@@ -143,8 +143,9 @@ toolbar, the path bar, the body and the status bar (`ui/tags.rs` `fields`,
 [design-standards.md](design-standards.md#the-tag-document-grid)). Back,
 Forward, the history menu and the tag library (Cmd+L) find the next tag.
 
-With no notice above the toolbar, the first section starts 150 pt down
-the page, or 184 pt when the commands wrap below 560 pt of page width.
+With no notice above the toolbar, the first section starts 170 pt down
+the page. Add 34 pt when the head commands wrap below 560 pt of page
+width and 34 pt when Compare takes a second toolbar line.
 The title and top inset put the first field 32 pt below that
 (`headless.rs`, `headless/tag_page.rs`).
 
@@ -152,7 +153,8 @@ The title and top inset put the first field 32 pt below that
 |---|---|---|
 | Head | 56 (90 under 560 wide) | The kind tile, the title, the kind chip, the scope chip and the unsaved count, the path with **Copy**; Back and Forward (a right-click lists the chain's last 12 places, `battle_rifle › Tag data`), Ask, **Tag actions** and **Save** |
 | Tabs | 32 | The kind tab, Tag data, Bytes, Live and Changes ([Tabs](#tabs)); at the right a kind tab's views, the drawer's buttons (narrow) and the side panel's fold |
-| Toolbar | 34 | The tab's tools: on Tag data the search, the **Changed** and **Unnamed** chips, **Compare**, and open and fold all ([Finding a field](tag-fields.md#finding-a-field)) |
+| Toolbar | 34 per line | The tab's tools: on Tag data the search, the **Changed** and **Unnamed** chips, **Compare**, and open and fold all ([Finding a field](tag-fields.md#finding-a-field)) |
+| Help | 20 | Description, storage, range, Disc and Saved for the cursor's row; the row keys until one is current |
 | Path bar | 28, pinned | Where the form is (`ui/tags/path_bar.rs`) |
 | Body | the rest | The outline, the form, the second pane and the aside by width; each scrolls on its own and the page never does |
 | Status bar | 24 | The selection, the problems, the live state (a click opens Live), the format, the size and the maps holding the tag |
@@ -187,17 +189,17 @@ Tag data stays against the left edge of its space. Its sections take the
 room up to 800 pt (`grid::fit_form`). The open aside gets any surplus
 after the second pane.
 
-The folded aside leaves a rail 28 pt wide at the right edge
-(`layout::RAIL`, `tags::aside_rail`). The fold `⟩` is on
-the aside's head, on the body's top edge; the rail's `⟨` and its icons
-(the preview or a sound's player, Links, History) open it again, as
-Alt+Cmd+0 and `tag.view {aside_folded}` do. The fold is the user's for
-every tag, kept in the layout's file (`frame::aside_ini`).
+The folded aside leaves a rail at the right edge, 40 pt wide like every
+rail of the app (`layout::RAIL`, `theme::RAIL_W`; `tags::aside_rail`).
+The fold `⟩` is on the aside's head, on the body's top edge; the rail's
+`⟨` and its tabs (the preview or a sound's player, Links, History) open
+it again, as Alt+Cmd+0 and `tag.view {aside_folded}` do. The fold is
+the user's for every tag, kept in the layout's file (`frame::aside_ini`).
 
 | Part | What it holds |
 |---|---|
 | Identity | From the grid's edge, on the title's centre line: the kind tile (the group's glyph on its colour), the title, the kind chip (the group code; `· Halo 1` for another game's tag), then the package chip and **3 unsaved**. Under them the path, cut in its middle (whole on hover), and **Copy**, which takes `group:path` |
-| Package chip | Where saves go: `● Package: <name> ▾` ([The package chip](frame.md#the-package-chip)), the dot amber while the draft holds unsaved changes, green once a package holds the tag's. A click opens its menu: **Package** (Unsorted, each local package, **New package…**), with a sentence under them saying what Save writes. Where a save applies (this map or every map) is the receipt's **Applies to**, not the chip's. **Read only** with an eye glyph for a tag nothing here may change, the whole reason its tooltip; **Save** is off with the same reason |
+| Package chip | Where saves go and which maps they affect, for example `● Package: Unsorted · Lockout only ▾` ([The package chip](frame.md#the-package-chip)). The chip shortens the package name first to keep the scope visible. The dot is amber while the draft holds unsaved changes and green once a package holds the tag's changes. Click to choose a package, or hover over **Read only** to see why **Save** is off |
 | Commands | At the right: Back and Forward (a right-click lists the chain's links, newest first, `tag_header::history_menu`), a divider, [Ask Agent](studio-chat.md), **Tag actions** and **Save** (`Action::Save`; the primary button while something is unsaved, off saying **Nothing to save** otherwise). Under 900 wide Ask and Tag actions are icons; under 560 the commands take a second row |
 | Tag actions | Plain rows in groups (`ui/frame/tag_actions.rs`): **Open** (in a new tab, reveal in the tag tree, the tag in the World, [World beside](frame.md#docking)), **Copy** (the path, the tag id, a reference `tag:group:path`), **Make** (**New from this…**, **Bring into <map>…**, favourite), **Files** (**Export…**, **Import over this tag…**, off with the reason on a read-only tag), **Draft** (**New checkpoint…**, off with **No changes to keep**, and each checkpoint's **Restore**), then the tag's facts: its size, BSP and a shared map's note. A row that needs more opens a dialog |
 | Read-only band | Only when the tag cannot be edited here (`tags::access_band`): a band (`controls::view_state`, Read only) with the whole reason, never cut, under it, when the reason is the layout (`tag_doc::TOO_SHORT`), **Editable tags beside it**: up to 8 editable tags of the open map with the same leaf name, a leaf that extends it or the same folder (`tags::related_path`), each opening as a tag list click does. A browsed map's tag is edited as the open map's is, with no band |
@@ -333,6 +335,40 @@ v Parts            2 items   [0  kit] [1]   After reload   [+][⧉][🗑][↑][�
 With no game the two `Game` lines are one, `Changes are saved with the
 map.`, and no row has a chip.
 
+## Keys
+
+Tag data opens with no cursor row, and the help line under the toolbar
+holds the row keys. The first row key puts a 1 pt accent outline on the
+cursor's row and its description, storage, range, Disc and Saved in the
+help line. The outline follows the cursor through the rows the form
+draws, including folded heads.
+
+A click moves the cursor to the row clicked and takes the outline off:
+the help line keeps that row, and the next key moves on from it. Enter
+starts an edit. Tab commits to the draft and starts editing the next
+row.
+
+| Key | On a row | In a control |
+|---|---|---|
+| ↑ ↓ | From no row, the first or last field; then the previous or next row | Step a number or move in a list or grid |
+| ← → | Fold or open a section or list, change tabs or choose a segment | Move the caret or move across a grid |
+| Enter | Edit the value, open a picker or toggle a head | Commit and return to the row |
+| Space | Toggle a switch or play a sound reference. With no row outlined, peek the row under the pointer, as Space does everywhere | Type a space in text |
+| Tab, ⇧Tab | Edit the next or previous field. From no row Tab goes through the [Summary](tag-fields.md#tag-data-summary) first, its tiles then **n changed**; Tab off that edits the first field, and ⇧Tab off the first field returns to the Summary | Commit and move the same way |
+| Esc | Clear the cursor, or the Summary's focus | Cancel and return to the row |
+| ⌥Enter | Open the row menu | |
+| ⌘⌫, ⌥⌘⌫ | Reset to Saved or Disc | |
+| ⌥⌘↑, ⌥⌘↓ | Previous or next section | |
+| ⌘J | Filter sections, lists and fields in **Jump to** | |
+| ⌘F, ⌘G, ⇧⌘G | Find a field, next hit, previous hit | |
+| +, ⌫, ⌘D | Add, delete or duplicate on a list or element | |
+| ⌥↑, ⌥↓ | Move the element up or down | |
+| ? | Show the three-column shortcut sheet. Esc closes it | Type a question mark in text |
+
+Use Ctrl for ⌘ and Alt for ⌥ outside macOS. The sheet, buttons and
+menus use `ui/tags/keys.rs` (`TAG_PAGE`). The bindings come from
+`app/shortcuts.rs`, also read by `shortcut.list` with context `data`.
+
 ## Panels on short windows
 
 This rule covers every studio panel, not only the Tags tool (**Design**):
@@ -449,7 +485,7 @@ by `session.methods` and documented in [agent-api.md](agent-api/agent-api.md).
 | `tag.data` (extended) | `{tag, path?, unnamed?}` (`unnamed` default true) | each row gains `label`, `named`, `type`, `unit`, `range`, `out_of_range`, `editable`, `read_only`, `edited`, `file_value`, `effect: {id, text, why}`, `live`, `path`, `choices` or `bits` or `groups`; a `List` row gains `count`, `capacity` |
 | `tag.elements` | `{tag, path, filter?, offset?, limit?}` | `{count, capacity, elements: [{index, title, path}], truncated}` |
 | `tag.find` | `{tag, query?, path?, changed?, unnamed?, ranked?, limit?, mode?, from?, budget?}` | `{hits: [{path, breadcrumbs, label, type, value, value_text, matched, on}], truncated, why}`; with `mode`: `names` adds `fields`, `values` and `refs` add `searched`, `total`, `next`, `changed` adds `changes` ([Finding a field](tag-fields.md#finding-a-field)) |
-| `tag.choices` | `{tag, path, query?, kind?, limit?}` | what the picker lists: `{values: [{value, name}]}`, `{bits: [...]}` or `{kinds, tags: [{id, group, name}], truncated}` |
+| `tag.choices` | `{tag, path, query?, kind?, limit?}` | the available options, `{values: [{value, name}]}`, `{bits: [...]}` or `{kinds, tags: [{id, group, name}], truncated}` |
 | `tag.bytes` | `{tag, path?}` (an element or a field), or a range and the lens's extras ([bytes-lens.md](bytes-lens.md)) | `{address, offset, size, hex, file_hex, spans: [{offset, size, name, named}], changed}` |
 | `tag.reset` | `{tag, path}` | `{value}`; one undo step that writes the file's bytes back |
 | `tag.view` | `{tag?, path?, field?, search?, changed?, unnamed?, show_as?, compare?}` (all optional; none reads) | `{tag, path, breadcrumbs, field, search, changed, unnamed, compare, rows, unnamed_hidden, header: [string]}` |
@@ -516,7 +552,7 @@ or `docs`.
 | T3 | **Unnamed fields.** The folded group, its summary, auto-open rules, padding inside it, the toggle, `Show as` picker, `tag.view` | S | T2 | `fields.rs`, `fields/row.rs`, `ui/tags.rs`, `api/tag_fields.rs`, `crates/apps/studio-proto/src/lib.rs` | row tests: grouping and summary counts; headless: the group is folded, opens on a changed unnamed field and on focus; `tag.view {"unnamed": true}` raises `rows` by `unnamed_hidden` | a tag with no definition shows the named line and its fields |
 | T4 | **Definition attributes.** `label`, `unit`, `axes`, `title`, inherited `applies`; `Field::label`, `Field::unit` | M | none | `crates/formats/tags/src/defs.rs`, `crates/formats/tags/src/registry.rs`, `crates/formats/tags/src/defs/tests.rs`, `docs/formats/tags/tag-definitions.md` | parse and round-trip of each attribute; a refused word for each; inheritance with a field's own value winning; an invented group through the registry | `defs` text round-trips byte for byte; no retail definition changes meaning |
 | T5 | **Lists.** Element rows with titles, one open at a time, the filter, Open alone, breadcrumbs, element paths in `nav.*`; `tag.elements` | M | T2, T4 | `fields.rs`, `ui/tags.rs`, `app/navigation.rs`, `api/nav.rs`, `api/tag_fields.rs` | `tag.elements` titles from `title=`, from the first name field, and bare; headless: open element 1, Open alone, the breadcrumb returns; Back restores the element | the `element` number box is gone |
-| T6 | **Pickers.** The modal picker for choices, references and `Show as`; switches summary and unnamed bits; `tag.choices` | M | T2 | `fields.rs`, `fields/picker.rs` (new), `api/tag_fields.rs` | headless: pick an enum value and a tag through the dialog, set an unnamed bit, enter a number outside the names; `tag.choices` equals the dialog's list; a 5,000-tag invented map lists without a cap | no `begin_combo` is left in `fields.rs` |
+| T6 | **Pickers.** Segments and dropdowns for choices, a checkbox grid for switches, dialogs for references and **Show as**, `tag.choices` | M | T2 | `fields/choice.rs`, `fields/flags.rs`, `fields/picker.rs`, `api/tag_fields.rs` | Pick a segment, a dropdown option and a tag, set an unnamed bit and enter a number outside the names | `tag.choices` agrees with the names and indices the controls show |
 | T7 | **Search and Changed only.** The filter row, the hit list, the budget message; `tag.find` | M | T2, T5 | `fields.rs`, `fields/find.rs` (new), `ui/tags.rs`, `api/tag_fields.rs` | `tag.find` by label, description, choice name and referenced tag; `changed` after an edit and after its undo; the budget on an invented 6,000-element list gives `truncated` and `why` | choosing a hit focuses the field inside nested lists |
 | T8 | **Details and bytes.** The pane follows the selected row; Reset to file value; Show bytes; `tag.bytes`, `tag.reset` | S | T2 | `ui/tags.rs`, `fields.rs`, `app/tag_api.rs`, `api/tag_fields.rs` | `tag.reset` is one undo step and clears `edited`; `tag.bytes` spans tile the element; headless: the pane keeps its field while the mouse moves | `PanelState::hovered` no longer drives the pane |
 | T9 | **Header and status.** Kind title, name, unsaved count, the link lines, `Sent`, `Waiting`, `Not sent` on rows; developer facts move to details | S | T1, T2 | `ui/tags.rs`, `fields.rs`, `play/issues.rs` | headless with the fake game (`play/testing/fake`): the three link states give the three header lines; a changed `not_known` field reads `Sent · Not known`; `tag.view` `header` equals the drawn lines | no address or datum is on screen until Developer details is opened |

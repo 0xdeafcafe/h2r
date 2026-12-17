@@ -108,6 +108,45 @@ fn shot(h: &mut Headless, app: &mut App, found_in: &mut Findings, name: &str) {
     found_in.0.extend(found.into_iter().map(|f| format!("{name} at {size:?}: {f}")));
 }
 
+#[test]
+fn shared_maps_count_once_in_the_overview_and_once_per_conversion_source() {
+    use h1_store::key::Game;
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("imports-shared");
+    let mut found = Findings::default();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else { return };
+        let mut app = page(&t, "shared", Game::Halo1, false);
+        let source = |kind, file: &str, maps: &[&str]| Source {
+            kind, path: format!("/Volumes/discs/{file}").into(),
+            maps: maps.iter().copied().map(String::from).collect(), bytes: 42, mtime: 1,
+        };
+        let disc = source(Kind::Halo1Xbox, "halo1.iso", &[
+            "a10", "a30", "a50", "b30", "b40", "c10", "c20", "c40", "d20", "d40",
+            "beavercreek", "bloodgulch", "boardingaction", "carousel", "chillout", "damnation",
+            "hangemhigh", "longest", "prisoner", "putput", "ratrace", "sidewinder", "wizard", "ui",
+        ]);
+        let ce = source(Kind::Halo1Ce, "custom", &[
+            "dangercanyon", "deathisland", "gephyrophobia", "icefields", "infinity", "timberland", "custom", "ui",
+        ]);
+        let scan = Scan { sources: vec![disc, ce], unknown: vec![] };
+        app.set_content_for_shot(Found::for_test("/Volumes/discs".into(), scan, vec![]));
+        shot(&mut h, &mut app, &mut found, "shared-maps");
+        // The stat line is a readout; a frame after the shot leaves it the
+        // last thing drawn, as the page's own checks read it.
+        h.frames(&mut app, 1).unwrap();
+        assert!(h.controls.iter().any(|c| c.label.starts_with("31 unique maps") && c.label.contains("shared by sources count once")));
+        h.scene.find("Convert disc (24 maps)").unwrap();
+        h.scene.find("Convert source (8 maps)").unwrap();
+        let list = || h.controls.iter().filter(|c| c.window.contains("##imports-maps-"));
+        for title in ["Truth and Reconciliation", "The Silent Cartographer", "Assault on the Control Room"] {
+            assert!(list().any(|c| c.shown == title && !c.cut), "{size:?} clipped {title}");
+        }
+        assert_eq!(list().filter(|c| c.shown == "Not converted").count(), 2, "one per expanded group");
+    }
+    assert!(found.0.is_empty(), "{:#?}", found.0);
+}
+
 /// Draw every state at both sizes.
 #[test]
 fn the_imports_page_in_each_state() {

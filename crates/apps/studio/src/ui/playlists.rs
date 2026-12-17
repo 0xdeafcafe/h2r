@@ -264,7 +264,7 @@ pub fn open_dialog(dialogs: bool) -> Option<PathBuf> {
     if !dialogs {
         return None;
     }
-    rfd::FileDialog::new()
+    crate::ui::file_dialog::FileDialog::new()
         .set_title("Open a playlist file")
         .add_filter("Playlist file", &["dat"])
         .pick_file()
@@ -280,7 +280,7 @@ pub fn save_dialog(dialogs: bool, app: &App) -> Option<PathBuf> {
         .and_then(|p| p.file_name())
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "multiplayer_hopper.dat".into());
-    rfd::FileDialog::new()
+    crate::ui::file_dialog::FileDialog::new()
         .set_title("Export the playlist file")
         .add_filter("Playlist file", &["dat"])
         .set_file_name(name)
@@ -882,7 +882,7 @@ fn import_dialog(dialogs: bool) -> Option<PathBuf> {
     if !dialogs {
         return None;
     }
-    rfd::FileDialog::new()
+    crate::ui::file_dialog::FileDialog::new()
         .set_title("Load a game variant")
         .add_filter("Game variant", &[variants::portable::EXTENSION])
         .pick_file()

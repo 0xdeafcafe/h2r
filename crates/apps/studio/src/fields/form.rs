@@ -523,6 +523,9 @@ mod tests {
             bar.buttons,
             Buttons { add: full, insert: full, duplicate: full, delete: None, delete_all: None }
         );
+        // The list head counts slots, the picker counts from the shown tab.
+        assert_eq!(crate::app::tag_structure::count_words(bar.count, bar.capacity), "2 of 2");
+        assert_eq!(bar.json()["buttons"]["add"], full.unwrap());
         assert_eq!(bar.json()["position"], "1 of 2");
         assert_eq!(bar.json()["opens"], "chips");
         assert_eq!(bar.json()["buttons"]["delete"], Value::Null);
@@ -537,6 +540,8 @@ mod tests {
         app.dispatch(crate::app::Action::Tag(clear));
         let bar = page(&app, &shown).remove(0);
         assert_eq!((bar.count, bar.open, bar.element.clone()), (0, false, None));
+        assert_eq!(crate::app::tag_structure::count_words(bar.count, bar.capacity), "0 of 2");
+        assert!(bar.json()["buttons"]["add"].is_null());
         assert_eq!(
             bar.buttons,
             Buttons {

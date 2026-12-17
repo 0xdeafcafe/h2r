@@ -182,7 +182,7 @@ fn output(ui: &Ui, app: &mut App, dialogs: bool) {
     } else {
         controls::action_off(ui, "Choose\u{2026}", "extract-choose", Some("File pickers open in the window only"))
     };
-    if choose && let Some(dir) = rfd::FileDialog::new().set_title("Choose the output folder").pick_folder() {
+    if choose && let Some(dir) = crate::ui::file_dialog::FileDialog::new().set_title("Choose the output folder").pick_folder() {
         app.extract.out = dir.display().to_string();
     }
     ui.same_line();

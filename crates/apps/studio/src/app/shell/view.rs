@@ -1007,12 +1007,25 @@ impl App {
         Ok(())
     }
 
+    /// Whether the tag library stands beside the page in front: a
+    /// document's own pages and the tag tools ([`LinkPage::library_beside`]).
+    /// Any other page has the whole width, and the library opens over its
+    /// left edge.
+    pub fn library_beside(&self) -> bool {
+        match self.front_page() {
+            Page::Link(link) => link.library_beside(),
+            _ => true,
+        }
+    }
+
     /// The tag library sidebar shown and its search focused (Assets > Tag
     /// library, Cmd+L, `shell.open {page: "tags"}`): docked open in a wide
-    /// window, over the page in a narrow one. The page in front stays.
+    /// window, over the page in a narrow one or on a page it does not
+    /// stand beside. The page in front stays.
     /// `scope` sets what it lists; This scenario needs a level open.
     pub fn show_library(&mut self, scope: Option<frame::LibraryScope>) {
-        self.frame.library.show();
+        let beside = self.library_beside();
+        self.frame.library.show_beside(beside);
         self.frame.library.focus = true;
         if let Some(scope) = scope {
             self.set_library_scope(scope);

@@ -45,7 +45,7 @@ fn check(path: &str, l: &Layout, s: Option<&schema::Struct>, bad: &mut Vec<Strin
         if matches!(sf, S::Word) {
             for byte in *o..*o + 4 {
                 if !covering(&l.fields, byte)
-                    .is_some_and(|f| matches!(f.kind, Kind::Word | Kind::Int { .. }))
+                    .is_some_and(|f| matches!(f.kind, Kind::Word | Kind::Int { .. } | Kind::Text { .. }))
                 {
                     bad.push(format!("{p}: missing inline data at {byte:#x}"));
                 }
@@ -154,13 +154,39 @@ fn named_definition_fields_sit_at_their_offsets() {
 
 #[test]
 fn coverage_counts_every_byte_once() {
-    let c = Registry::builtin().coverage();
+    let registry = Registry::builtin();
+    let c = registry.coverage();
     eprintln!(
         "registry: {} named fields, {} unnamed; bytes named {} typed {} pad {} unknown {}",
         c.named_fields, c.unnamed_fields, c.named, c.typed, c.pad, c.unknown
     );
     assert!(c.named_fields > 500, "{c:?}");
     assert_eq!((c.unnamed_fields, c.typed, c.unknown), (0, 0, 0), "{c:?}");
+
+    // The style name occupies 32 named bytes as one field. An equally
+    // long span of unused scenario block headers remains numeric storage.
+    let style = registry.group(FourCC(*b"styl")).unwrap();
+    let name = &style.fields[0];
+    assert_eq!(name.name, "name");
+    assert!(name.named);
+    assert_eq!(name.kind, Kind::Text { len: 32 });
+    assert_eq!(name.kind.label(), "char[32]");
+    assert_eq!(name.kind.width(), style.fields[1].offset);
+    let scenario = registry.group(FourCC(*b"scnr")).unwrap();
+    let headers = scenario.fields.iter().find(|f| f.name == "null_block_descriptors").unwrap();
+    assert!(headers.reserved);
+    assert_eq!(headers.kind.label(), "u8[32]");
+}
+
+#[test]
+fn fixed_text_reserves_a_terminator_and_ignores_trailing_storage() {
+    assert_eq!(text(b"all\0junk"), "all");
+    assert_eq!(text(b"full"), "full");
+    assert_eq!(text_bytes("all", 4).unwrap(), b"all\0");
+    assert_eq!(text_bytes("", 4).unwrap(), b"\0\0\0\0");
+    for bad in ["full", "a\0b", "é", "a\nb"] {
+        assert!(text_bytes(bad, 4).is_err());
+    }
 }
 
 #[test]

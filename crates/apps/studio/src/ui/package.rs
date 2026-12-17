@@ -241,7 +241,7 @@ pub(super) fn window(
             }
             Some(1) => command(actions, m::PACKAGE_PLAY, json!({"id": id, "map": map})),
             Some(3) => {
-                if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                if let Some(path) = crate::ui::file_dialog::FileDialog::new().pick_folder() {
                     command(actions, m::PACKAGE_EXPORT, json!({"id": id, "out": path.join(id)}));
                 }
             }

@@ -35,7 +35,7 @@ and drawer and `RAISED` for controls.
 | Type | Inter: micro Medium 11 (chips, badges, key caps; `fonts.micro`), caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, pane title SemiBold 15 (`Tags`, `Imports`, a dialog's title; `fonts.pane_title`), title SemiBold 18 (a page's or a document's, one per region), hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
 | Controls and rows | 26 high comfortable, 24 on Tag data, 22 compact (`theme::control_h`, `theme::row_h`). Row pitches are 30, 26 and 24 respectively. The global bar with its breadcrumbs 32 (`BAR`), document strip the height of one control, viewport strip and bench head rows 34 (`STRIP_H`), footer 36 (`DRAWER_ROW`), their ends padded 10 |
-| Radius | Zero for panes, dialogs, popups and field wells. Buttons and tabs use 5 pt, checkboxes 4 pt, slider grabs 3 pt and badges 9 pt |
+| Radius | Zero for panes, dialogs, popups and ordinary field wells. Tag data wells use 2 pt. Buttons and tabs use 5 pt, checkboxes 4 pt, slider grabs 3 pt and badges 9 pt |
 | Heads | Pages, panels and dialogs share a 56 pt head and a 12 pt left inset |
 | Cards | 8 pt apart (`CARD_GAP`). A single rule separates the 30 pt head (26 compact) from the body. The body has 12 × 10 pt padding (10 × 8 compact) |
 | Spacing, comfortable | item [6, 4], inner [6, 4], window [12, 8], indent 16, section gap 8, toolbar pad x 8, raised command pad x 10 |
@@ -44,7 +44,7 @@ and drawer and `RAISED` for controls.
 | Other spacing | every popup, menu, combo list, context menu and tooltip [10, 8] (`POPUP_PADDING`), compact table cells [5, 2] |
 
 The surface chooses the density. Tag data uses `Density::Form` for
-24 pt square lined wells on a 26 pt pitch. Lists, trees and tables use
+24 pt wells with a `PANE` fill and 1 pt `LINE` border on a 26 pt pitch. Lists, trees and tables use
 `Density::Compact`. Bars, panels and dialogs use comfortable controls.
 
 `theme::apply` sets the frame borders. Keyboard focus draws a 2 pt ring
@@ -168,7 +168,7 @@ or closes a folder.
 The rows are the Index's (`api::bench::library_tags`, the
 filters of `library.list`).
 
-The tag library lays out from the top left: the heading, the search and its
+The tag library lays out from the top left: the tag count when available, the search and its
 filters, then the rows, with no centred block (an index still building is
 a heading and a wrapped line from the same corner). With no tag library, or
 one still building, and no tag open, the list stays quiet and the bench
@@ -188,7 +188,7 @@ reads tokens: `bipd:` (a tag group and a colon) keeps that group, and
 `map:name` keeps the tags that map holds (it may repeat); the rest is the name
 search.
 
-**View by** (Folders or Type) groups the rows by the tag path's folders, or
+**View by** (Path or Type) groups the rows by the tag path's folders, or
 under each tag type's folder. A named type's folder shows its word with its
 code as a faint caption beside it (**Biped  bipd**), and its tooltip gives
 the code; a type with no word shows its lower-case code alone. Both the
@@ -200,12 +200,12 @@ Search words match a tag's name, its full path or its type (`ui/library.rs`
 `ranked`). It reads the group code in any case (`BIPD`), the type word
 (`Biped`) and Guerilla's file extension (`.biped`), as well as pasted paths
 (`path.vehicle`, `tag:vehi:path`), and ignores `halo 2`/`h2`. While words are typed, **View by**
-gives way to **Results** (List or Folders, `TagsHome::search_tree`, the
+gives way to **Results** (List or Path, `TagsHome::search_tree`, the
 API's `results`), and List is the default:
 
 | Results | While words are typed |
 |---|---|
-| Folders | The tree keeps only the matching tags. Every folder on a match's path is open; a folder with no match under it is gone. A folder can still be shut, and stays shut until the words change. Clearing the words gives back the folders open before (`ui/tag_tree.rs` `Folds`). The heading counts matches against the tags searched |
+| Path | The tree keeps only the matching tags and counts them against the tags searched. Every folder on a match's path opens. A folder stays shut if you close it, until the search changes. Clearing the search restores the open folders (`ui/tag_tree.rs` `Folds`) |
 | List | A flat ranked list (View by Type gives it too): exact names, then exact paths and name prefixes, then the named type, then where in the path the words are, then tags the open level holds. The line above counts matches against the tags searched. Each result has its type word beside the name and its normalised code and folder under it. Up and Down move the selection, Enter opens it, and **Reveal in tree** opens its folders in the tree by folder. Once the words hold still for 0.4 s (`library::SETTLE`), the top match opens beside the list unless the tag in front is one of the matches, so the page never shows a tag the search left behind |
 
 A click, double-click or Enter opens a tag in its editor
@@ -419,7 +419,7 @@ the full chain.
 
 | Key | Does (`shortcuts::TABLE`, everywhere) |
 |---|---|
-| Space | peek: the card of the chip or row the mouse is over (the bench in front's when none is); Space again, Esc, any click or the pointer on another row closes it. The chain does not move |
+| Space | peek: the card of the chip or row the mouse is over (the bench in front's when none is); Space again, Esc, any click or the pointer on another row closes it. The chain does not move. On Tag data an outlined row takes Space first ([Keys](tag-editing.md#keys)); with no row outlined Space peeks |
 | Cmd+[ , Cmd+], mouse buttons 4 and 5, the tag head's two arrows | Back and Forward through what the Bench showed (`ui::frame::step`): along the chain first (`Chain::back`, `Chain::forward`), else through the tags visited in the open map (`NavAction::Back`, `NavAction::Forward`); nothing closes |
 
 The chain row's links are the chips Space reaches today (`Frame::hovered`).

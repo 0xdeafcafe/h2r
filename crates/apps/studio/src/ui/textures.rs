@@ -2410,7 +2410,7 @@ pub fn import_dialog(dialogs: bool) -> Option<PathBuf> {
     if !dialogs {
         return None;
     }
-    rfd::FileDialog::new()
+    crate::ui::file_dialog::FileDialog::new()
         .set_title("Import a PNG")
         .add_filter("PNG", &["png"])
         .pick_file()
@@ -2421,7 +2421,7 @@ pub fn export_dialog(dialogs: bool, name: &str) -> Option<PathBuf> {
     if !dialogs {
         return None;
     }
-    rfd::FileDialog::new()
+    crate::ui::file_dialog::FileDialog::new()
         .set_title("Export as PNG")
         .add_filter("PNG", &["png"])
         .set_file_name(format!("{name}.png"))

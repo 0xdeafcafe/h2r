@@ -331,7 +331,7 @@ fn sheet_specimen(ui: &Ui, i: usize) {
         }),
         ("Flags", Mark::None, Size::L, None, |ui, w| {
             let bits: Vec<String> = ["does_not_cast_shadow", "hidden", "_", "fixed"].iter().map(|s| (*s).to_owned()).collect();
-            let text = crate::fields::row::flags_well_text(&bits, 0b1_0000_0011, 16);
+            let text = crate::fields::row::flags_well_text(&bits, 0b1_0000_0011, 16, false);
             theme::field_button(ui, "flags", &text, theme::Trail::Chevron, w);
         }),
         ("Model", Mark::Unsaved, Size::L, None, |ui, w| {
@@ -384,7 +384,6 @@ fn sheet_row(ui: &Ui, page: f32, label: &str, mark: super::sheet::Mark, size: su
         }
         let room = grid.label_room();
         ui.text_colored(theme::DIM, super::fit_text(ui, label, room));
-        sheet::help(ui, "##help", [x + grid.help_x(), top], true);
         sheet::menu(ui, "##more", [x + grid.menu_x, top], false);
         let y = if place.under { ui.cursor_screen_pos()[1].max(top + theme::control_h()) } else { top };
         ui.set_cursor_screen_pos([x + place.x, y]);

@@ -34,6 +34,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use ::rules::types::Type;
+use content_hash::Sha256;
 use runtime::guest::Permissions;
 use runtime::{Guest, TransferAbi, abi};
 use variants::ext::{self, Ext};
@@ -215,6 +216,8 @@ pub struct Listed {
     pub list_type: u32,
     /// The category selected by the script, independent of its loader template.
     pub game_type: Type,
+    /// The full rules script hash, shared by its presets.
+    pub script_hash: Option<Sha256>,
     /// The record of the script (`variants::portable::record_for`, the
     /// default options) or of the preset (`record_for_preset`): its
     /// settings, and the `hx` block that names the script.
@@ -232,6 +235,7 @@ impl Listed {
             about: e.about,
             list_type,
             game_type: e.ir.header.game_type,
+            script_hash: Some(e.ir.id()),
             record: e.record,
         })
     }
@@ -337,6 +341,7 @@ pub fn listed() -> &'static [Result<Listed, String>] {
                 name: def.name.clone(),
                 list_type: goof_type(record.game_type()).unwrap(),
                 game_type: Type::Firefight,
+                script_hash: None,
                 record,
             })
         });
@@ -352,6 +357,7 @@ pub fn listed() -> &'static [Result<Listed, String>] {
                 name: name.to_owned(),
                 list_type: goof_type(record.game_type()).unwrap(),
                 game_type: Type::Firefight,
+                script_hash: None,
                 record,
             })
         });
@@ -439,6 +445,15 @@ pub fn is_ours(id: u32) -> bool {
 pub fn name_id(i: usize) -> u32 {
     ID_BASE | i as u32
 }
+
+/// The built-in entry named by a `goof` name id.
+pub(crate) fn listed_by_name_id(id: u32) -> Option<&'static Listed> {
+    if !is_ours(id) {
+        return None;
+    }
+    listed().get((id & 0xff) as usize)?.as_ref().ok()
+}
+
 pub fn description_id(i: usize) -> u32 {
     ID_BASE | 0x80 | i as u32
 }
@@ -848,7 +863,10 @@ pub fn plan_append<M: Mem>(
         return None;
     }
     let room = MAX_BUILTINS.saturating_sub(m.u32(list)?) as usize;
-    let (entries, listed, lines) = crate::game_variants::inject::more_entries(store, offered, room);
+    let count = m.u32(goof + GOOF_BUILTINS)?.min(MAX_BUILTINS);
+    let builtin_ids = (0..count).filter_map(|i| m.u32(merged_at + i * ENTRY_SIZE));
+    let (entries, listed, lines) =
+        crate::game_variants::inject::more_entries(store, offered, room, builtin_ids);
     if entries.is_empty() {
         return None;
     }
@@ -1131,11 +1149,17 @@ pub fn install_with_live(
                     remember_offered(&offer);
                     LOADED_GOOF.store(goof, Ordering::SeqCst);
                     let retail = mem.u32(goof + GOOF_BUILTINS).unwrap_or(0);
-                    let room = (MAX_BUILTINS.saturating_sub(retail) as usize).saturating_sub(ours.len());
+                    let room = MAX_BUILTINS.saturating_sub(retail) as usize;
+                    let builtin_ids = ours.iter().take(room).map(|entry| entry.name_id);
                     let (stored, lines) = {
                         let store = crate::game_variants::store();
                         let store = store.lock().unwrap_or_else(|e| e.into_inner());
-                        crate::game_variants::inject::entries(&store, &offer, room)
+                        crate::game_variants::inject::entries(
+                            &store,
+                            &offer,
+                            room.saturating_sub(ours.len()),
+                            builtin_ids,
+                        )
                     };
                     for line in lines {
                         eprintln!("{line}");

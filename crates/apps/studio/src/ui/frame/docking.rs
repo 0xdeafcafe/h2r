@@ -73,11 +73,13 @@ pub(super) fn front_of(app: &App, region: Region) -> Option<Panel> {
 }
 
 /// The rail of tool icons at the side panel's outer edge, and one icon in it.
-pub(crate) const RAIL_W: f32 = 40.0;
-const RAIL_ICON: f32 = 32.0;
+/// A rail's numbers are the theme's (`theme::RAIL_W`), shared with the tag
+/// library's strip and the Pose page's tools.
+pub(crate) const RAIL_W: f32 = theme::RAIL_W;
+const RAIL_ICON: f32 = theme::RAIL_ICON;
 /// From one icon's top to the next's, and the list's inset at each end.
-const RAIL_STEP: f32 = RAIL_ICON + 2.0;
-const RAIL_INSET: f32 = 4.0;
+const RAIL_STEP: f32 = theme::RAIL_STEP;
+const RAIL_INSET: f32 = theme::RAIL_INSET;
 /// The overflow control under a rail too short for its icons.
 const RAIL_MORE: f32 = 26.0;
 /// The overflow control's list of the tools out of view.
@@ -163,7 +165,13 @@ impl Studio {
             let vis = |p: Panel| available(app, p);
             let front = |r: Region| front_of(app, r);
             let share = main_share(app, area.size[0]);
-            let drawer_h = drawer_height(app, area.size[1]);
+            let mut drawer_h = drawer_height(app, area.size[1]);
+            if !app.frame.dock.side_hidden && front(Region::Side) == Some(Panel::Outliner)
+                && crate::ui::inspector::has_scene_pick(app)
+            {
+                let left = area.size[1] - GAP - crate::ui::outliner::SELECTED_MIN;
+                drawer_h = drawer_h.min(left.max(DRAWER_MIN));
+            }
             let library_w = sidebar::width(app);
             app.frame.dock.place(area_of(area), &vis, &front, share, drawer_h, library_w)
         };
@@ -255,7 +263,7 @@ impl Studio {
         let flags = WindowFlags::NO_SCROLLBAR;
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-        let _surface = ui.push_style_color(StyleColor::WindowBg, theme::INPUT);
+        let _surface = ui.push_style_color(StyleColor::WindowBg, theme::RAIL_BG);
         let (mut out, scroll) = pinned(ui.window("##side-rail"), list, flags)
             .build(|| {
                 let _face = theme::panel_face(ui, false);
@@ -264,7 +272,7 @@ impl Studio {
                 for (n, panel) in tools.iter().enumerate() {
                     let Some(tab) = panel.tool() else { continue };
                     ui.set_cursor_pos([x, rail_icon_span(n)[0]]);
-                    if controls::level_tab(ui, tab, RAIL_ICON, *panel == active, tab.label()) {
+                    if controls::level_tab(ui, tab, *panel == active, tab.label()) {
                         out = Some(*panel);
                     }
                 }

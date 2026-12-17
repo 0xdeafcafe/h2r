@@ -39,7 +39,7 @@ Use `controls::action_off` for a disabled command with a reason.
 | `controls::option_row` | Size a menu or combo option from its text. Keep the full ID and the list row pitch at either density | Rules, Play, models, voices and VR |
 | `controls::list_heading_space` | Reserve one row in a scrolling list for a heading with custom paint | Cmd+K sections |
 | `controls::card`, `card_filling` and `card_filling_above` | Hold one group of controls that belong together on a panel ([Cards](design-standards.md#cards)) | Pose |
-| `controls::dock::column`, `rail` and `corner` | Dock a column on the sidebar surface with its inner hairline, fold it to a 28 pt rail of icons, pin a bar in a corner of a stage ([Docked columns and stage corners](design-standards.md#docked-columns-and-stage-corners)) | Pose |
+| `controls::dock::column`, `rail` and `corner` | Dock a column on the sidebar surface with its inner hairline, fold it to a 40 pt rail (the one rail, `theme::RAIL_W`), pin a bar in a corner of a stage ([Docked columns and stage corners](design-standards.md#docked-columns-and-stage-corners)) | Pose |
 | `controls::scrub_bar` and `transport` | Scrub through frames or a sound in a 28 pt well; Play, Loop, the readout and the speed before it ([Scrub bar](#scrub-bar)) | Animation, Pose |
 | `controls::thumb_row` | A two-line row with a 36 pt picture, a meta line, chips and a trailing command ([Thumb row](#thumb-row)) | the components page |
 | `theme::group_header` and `controls::section_tabs` | Separate a group of controls or switch inspector pages | Pose channels, Environment |
@@ -125,7 +125,10 @@ speed menu before it on one line, and says which was used
 `controls::thumb_row` (`ui/controls/list.rs`) is a 44 pt list row: an
 optional 36 pt picture (a texture, or a glyph on the well), the title,
 a dim meta line with chips after it, and an optional trailing icon
-button. Both lines are cut with … to the row.
+button. The meta line ends in … when space runs out. The Outliner,
+sidebar, list and thumb rows use `theme::fit_key` for names. It keeps
+the last component, as in `plasma_sc…_lower`, or cuts through the
+middle when that component alone is too wide.
 
 ## Toolbar controls
 
@@ -150,9 +153,9 @@ A fixed-size picture (the UI Screens and HUD previews, 640 by 480) is framed the
 | Part | Rule |
 |---|---|
 | **Fit \| 100%** | Fit shows the whole picture, aspect kept, as large as the room under the toolbar allows. 100% draws a picture pixel to a point. Editors open in Fit |
-| **Zoom** bar | Beside the segments. Its number is the scale shown (`75%`); a drag sets a pixel scale from 25% to 300% |
+| **Zoom** bar | Beside the segments, with its label outside the fill. Its number is the scale shown (`75%`). A drag sets a pixel scale from 25% to 300% |
 | Placement | Centred on each axis where the picture is smaller than its room. Larger, it scrolls in a pane of its own under the toolbar, which stays in view |
-| Toolbar | Wraps before a control that would cross the pane's edge (`action_group`); no control is cut |
+| Toolbar | Wrap before a control that would cross the pane's edge (`action_group`). Keep each label beside its bar (`ActionGroup::labelled_bar`). UI Screens gives playback a row of its own and lets the timeline shrink first |
 
 ## Type glyphs
 
@@ -203,8 +206,16 @@ Every tool and editor page is built from the controls below
 | No row for a value that is not there | A control with no value is not drawn. A section with none shows one quiet line, or waits |
 | A colour is one swatch | A red, green and blue triple is never three rows |
 
-**Tag data** keeps number boxes for direct editing. Its
+**Tag data** keeps the [summary](tag-fields.md#tag-data-summary) and
+sections in one left-aligned scrolling form up to 800 pt wide.
+Spare width goes to the open aside. The summary uses a pane face, a
+26 pt title row and a hairline. Up to six square, lined tiles wrap
+above the change and field counts.
+
+The form keeps number boxes for direct editing. Its
 [Sheet rows](design-standards.md#the-sheet-row) share one grid across sections.
+Only a control that needs more room than its column goes below its label.
+
 Three or more empty lists fold behind **Show empty (n)**.
 See [The form](editor-tags.md#the-form) for element controls.
 

@@ -495,7 +495,8 @@ impl Walk<'_> {
                     }
                 }
                 Kind::Undefined if matches!(size, 1 | 2 | 4) => Type::Unknown { len: size },
-                Kind::Undefined | Kind::Ascii | Kind::Unknown(_) => Type::Int {
+                Kind::Ascii => Type::Text { len: size },
+                Kind::Undefined | Kind::Unknown(_) => Type::Int {
                     bytes: 1,
                     signed: false,
                     count: size,
@@ -705,6 +706,7 @@ fn compatible(ours: &Type, f: &Field) -> bool {
         | (Type::Enum { .. }, Kind::Enum)
         | (Type::Data, Kind::DataRef)
         | (Type::TagRef { .. }, Kind::TagRef)
+        | (Type::Text { .. }, Kind::Ascii)
         | (Type::StringId, Kind::StringId) => true,
         _ => false,
     }

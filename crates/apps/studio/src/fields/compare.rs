@@ -48,7 +48,7 @@ fn cell(doc: &TagDoc, side: Side, f: &Field) -> String {
             Some((len, _)) => format!("{len} bytes"),
             None => "outside the tag".to_owned(),
         },
-        _ => titles::value_words(&tag_api::value(doc, side.tag, side.at, f)),
+        _ => titles::value_words(&titles::cell(doc, side.tag, side.at, f)),
     }
 }
 

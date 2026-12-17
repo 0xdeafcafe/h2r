@@ -343,7 +343,7 @@ fn sub_popup(tool: Tool) -> Option<&'static str> {
 }
 
 /// A list a row opened, in the popups' look.
-fn begin_sub<'ui>(ui: &'ui Ui, id: &str) -> Option<dear_imgui_rs::PopupToken<'ui>> {
+fn begin_sub<'ui>(ui: &'ui Ui, id: &str) -> Option<crate::ui::controls::popup_anchor::AnchoredPopup<'ui>> {
     let _style = theme::popup_style(ui);
     crate::ui::controls::begin_popup_below(ui, id)
 }

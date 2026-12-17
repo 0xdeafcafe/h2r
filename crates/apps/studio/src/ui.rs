@@ -52,6 +52,7 @@ mod campaign_evolved_scan;
 pub(crate) mod camera_track;
 mod new_tag;
 mod new_map_dialog;
+pub mod file_dialog;
 mod dialog_sync;
 mod text;
 mod font_edit;
@@ -672,6 +673,10 @@ impl Studio {
         if !matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs)) {
             self.console.hidden();
         }
+        // A popup can have closed on Escape before the frame starts.
+        self.tags.panel.block_keys = self.popup_was_open
+            || app.pairing.input.captured() || app.rules_view.focus_owner == "editor"
+            || self.palette.is_open(ui) || self.console.keyboard_active() || self.viewport.modal_active();
         self.shortcuts(ui, app, &mut actions);
         // The add and pie menus and the More lists a key opened, at the cursor.
         viewport_menus::draw(ui, app, &mut self.viewport, &mut actions);
@@ -974,6 +979,8 @@ impl Studio {
         if self.viewport.modal_active() {
             return;
         }
+        use crate::app::interact::Clip;
+        interact::note_value_clip(matches!(app.clip(), Some(Clip::Field { .. } | Clip::Text(_) | Clip::TagPath(_))));
         interact::note_fields_clip(match app.clip() {
             Some(crate::app::interact::Clip::Fields(group)) => Some(group),
             _ => None,
@@ -1016,6 +1023,13 @@ impl Studio {
             let Some(command) = shortcuts::resolve(context, chord) else {
                 continue;
             };
+            // The form dispatches these against its cursor, even when it
+            // opened without a pointer click to focus the panel.
+            if self.tags.data_active && app.surface() == Surface::Tags
+                && matches!(command, C::Duplicate | C::Peek | C::StepOut)
+            {
+                continue;
+            }
             // A text field has the keys but Cmd+P.
             if typing && !matches!(command, C::Palette | C::CommandBar) {
                 continue;
@@ -1101,16 +1115,9 @@ impl Studio {
                 C::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 C::TagTab(n) => frame::pick_tag_tab(app, usize::from(n)),
                 C::Peek => {
-                    app.frame.peek = match app.frame.peek {
-                        Some(_) => None,
-                        None => app
-                            .frame
-                            .hovered
-                            .clone()
-                            .or_else(|| app.frame.chain.current().map(|l| l.address.clone())),
-                    };
-                    // The card opens where the pointer is (`chain_row::peek_card`).
-                    app.frame.peek_at = app.frame.peek.is_some().then(|| ui.io().mouse_pos());
+                    let (hovered, current) =
+                        (app.frame.hovered.clone(), app.frame.chain.current().map(|l| l.address.clone()));
+                    crate::app::frame::peek_toggle(&mut app.frame, hovered, current, ui.io().mouse_pos());
                 }
                 // The chain's own hops; a refusal (nothing behind, nothing
                 // ahead) leaves it where it is.
@@ -1285,7 +1292,7 @@ impl Studio {
         if !self.dialogs {
             return;
         }
-        if let Some(p) = rfd::FileDialog::new()
+        if let Some(p) = crate::ui::file_dialog::FileDialog::new()
             .set_title("Open a folder of maps")
             .pick_folder()
         {
@@ -1297,7 +1304,7 @@ impl Studio {
         if !self.dialogs {
             return None;
         }
-        rfd::FileDialog::new()
+        crate::ui::file_dialog::FileDialog::new()
             .set_title("Export map")
             .add_filter("Map", &["map"])
             .set_file_name(app.suggested_save_name())
@@ -2422,7 +2429,7 @@ fn map_is_visible(app: &App) -> bool {
 }
 
 fn open_source_dialog(actions: &mut Vec<Action>) {
-    if let Some(path) = rfd::FileDialog::new()
+    if let Some(path) = crate::ui::file_dialog::FileDialog::new()
         .set_title("Open a disc image or map")
         .add_filter("Disc image or map", &["iso", "xiso", "map"])
         .pick_file()

@@ -47,6 +47,18 @@ impl<'ui> ActionGroup<'ui> {
         out
     }
 
+    /// A label and its bar wrap together. The width includes the label,
+    /// which stays outside the drag target and its fill.
+    pub fn labelled_bar(&mut self, id: &str, value: &mut f32, width: f32, bar: theme::ValueBar<'_>, shown: Option<&str>) -> bool {
+        let label_w = self.ui.calc_text_size(bar.label)[0] + 4.0;
+        self.item(width, |ui| {
+            ui.align_text_to_frame_padding();
+            super::readout(ui, bar.label, None);
+            ui.same_line_with_spacing(0.0, 4.0);
+            theme::value_bar_shown(ui, id, value, width - label_w, theme::ValueBar { label: "", ..bar }, shown)
+        })
+    }
+
     /// A [`theme::button`].
     pub fn button(&mut self, label: &str, kind: ButtonKind) -> bool {
         let width = action_width(self.ui, label, kind);

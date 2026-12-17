@@ -352,7 +352,7 @@ pub fn keys(
     }
     super::sound::track_same_line(ui, origin[0] + width, "Auto from a file…");
     if crate::theme::ButtonKind::Secondary.draw(ui, "Auto from a file…##lipsync-file")
-        && let Some(path) = rfd::FileDialog::new()
+        && let Some(path) = crate::ui::file_dialog::FileDialog::new()
             .set_title("Draw the mouth from a WAV or FLAC file")
             .add_filter("Audio", &["wav", "flac"])
             .pick_file()

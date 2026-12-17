@@ -310,10 +310,11 @@ fn a_tag_with_one_section_has_no_outline_and_one_edge() {
     assert!((speed[0] - edge).abs() <= half + 0.5, "the labels share the section inset: {speed:?} {crumb:?} {crumbs:?}");
     assert!((speed[0] - mode[0]).abs() < 0.5);
     // One control x; a number 96 wide, a choice up to 280.
-    let (number, choice) = (rect("##v-0"), rect("Auto###choose"));
+    let (number, choice) = (rect("##v-0"), rect("Off###choose-0"));
     assert!((number[0] - choice[0]).abs() < 0.5, "one value column: {number:?} {choice:?}");
     assert!(((number[2] - number[0]) - crate::ui::controls::sheet::S).abs() < 0.5, "a number is 96: {number:?}");
-    assert!(choice[2] - choice[0] <= crate::ui::controls::sheet::VALUE + 0.5, "no value runs the page: {choice:?}");
+    let end = rect("Auto###choose-2")[2];
+    assert!(end - choice[0] <= crate::ui::controls::sheet::VALUE + 0.5, "no value runs the page: {choice:?}");
     assert!(choice[2] - choice[0] < number[2] - number[0], "short choices fit their names: {choice:?}");
     let _ = std::fs::remove_dir_all(&dir);
     drop(turn);
@@ -365,12 +366,52 @@ fn the_bytes_lens_lays_out_at_each_width() {
     drop(turn);
 }
 
+#[test]
+fn bytes_structure_and_inspector_show_the_same_float_at_each_precision() {
+    use scenario_edit::fixture::{META_FILE, putf};
+
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut missing = Vec::new();
+    for size in [[1440.0, 900.0], [1100.0, 760.0]] {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let [w, height] = size;
+        let dir = temp(&format!("bytes-float-{w}"));
+        let mut source = crate::app::tag_tests::map();
+        putf(&mut source, META_FILE + 0x1100, 0.4125);
+        let (mut app, ..) = crate::app::tag_tests::app_with_registry(&dir, source, crate::app::tag_tests::registry());
+        open_weapon(&mut h, &mut app);
+        let c = app.frame.chain.cursor.expect("the weapon's link");
+        app.frame.chain.links[c].lens = "bytes".into();
+        let shots = super::frame_shots::out_dir();
+        std::fs::create_dir_all(&shots).unwrap();
+        h.screenshot(&mut app, 6, &shots.join(format!("bytes-structure-float-{w}x{height}.png"))).unwrap();
+        if h.scene.find("##bytes-node-0").is_err() {
+            missing.push(format!("{size:?}: Structure's speed field"));
+        }
+
+        let inspector = "###bytes-side-1";
+        if h.scene.find(inspector).is_ok()
+            && let Err(error) = h.step(&mut app, &Step::Click(inspector.into(), crate::script::Button::Left))
+        {
+            missing.push(format!("{size:?}: {error}"));
+        }
+        h.screenshot(&mut app, 4, &shots.join(format!("bytes-inspector-float-{w}x{height}.png"))).unwrap();
+        if h.scene.find("##bytes-kv-copy-value").is_err() {
+            missing.push(format!("{size:?}: Inspector's Value row"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    assert!(missing.is_empty(), "{missing:?}");
+}
+
 /// The side panel folds to its rail and back (docs/apps/studio/design-standards.md,
 /// "The tag document grid"): its fold stands on the panel's top edge;
 /// folded, the form grows to 800 at most, the rail stays at the right
 /// edge and its top lines up with the form. Its unfold
-/// brings the panel back at its width. One PNG of the folded page in `<temp>/studio-frame-shots/`
-/// (`tag-page-folded-1440x900.png`).
+/// brings the panel back at its width. Speed fits beside its label in
+/// both widths, at the label edge for that width.
 #[test]
 fn folding_the_side_panel_frees_its_width_for_the_body() {
     use crate::ui::tags::layout::RAIL;
@@ -385,10 +426,18 @@ fn folding_the_side_panel_frees_its_width_for_the_body() {
     app.frame.aside_folded = false;
     h.frames(&mut app, 4).unwrap();
     open_weapon(&mut h, &mut app);
+    let check_number = |h: &Headless, form: [f32; 4]| {
+        let label = h.scene.find("Speed##label").unwrap().0;
+        let number = h.scene.find("##tag-form>##v-0").unwrap().0;
+        let edge = if form[2] - form[0] < 720.0 { 208.0 } else { 248.0 };
+        assert!((number[0] - form[0] - edge).abs() < 0.5, "control column: {form:?} {number:?}");
+        assert!(number[1] < label[3] && number[3] > label[1], "beside: {label:?} {number:?}");
+    };
     let open = app.tag_views.live.drawn;
     let bar = open.path_bar.expect("the path bar");
     assert_eq!(Class::of(bar[2] - bar[0]), Class::Medium, "the page beside the library");
     let (form, aside) = (open.form.expect("the form"), open.aside.expect("the side panel on a medium page"));
+    check_number(&h, form);
     assert!(open.rail.is_none(), "no rail beside an open panel: {open:?}");
     let (fold, _) = h.scene.find("##tag-aside-fold").expect("the fold on the panel's head");
     let offset = crate::ui::tags::grid::head_inset(fold[3] - fold[1]);
@@ -405,6 +454,7 @@ fn folding_the_side_panel_frees_its_width_for_the_body() {
     assert!(folded.aside.is_none(), "folded: {folded:?}");
     let rail = folded.rail.expect("the rail");
     let wide = folded.form.expect("the form");
+    check_number(&h, wide);
     assert!((rail[2] - rail[0] - RAIL).abs() < 0.5 && (rail[2] - aside[2]).abs() < 0.5, "the rail at the right edge: {rail:?}");
     assert!((rail[1] - wide[1]).abs() < 0.5, "the rail's top on the form's: {rail:?} {wide:?}");
     assert!(wide[2] + GRIP <= rail[0] + 0.5, "the form stops before the rail: {wide:?} {rail:?}");
@@ -422,6 +472,7 @@ fn folding_the_side_panel_frees_its_width_for_the_body() {
     let back = app.tag_views.live.drawn;
     assert_eq!(back.aside.map(|a| a[2] - a[0]), Some(aside[2] - aside[0]), "the panel comes back at its width");
     assert_eq!(back.form, Some(form), "unfolding restores the form");
+    check_number(&h, form);
     assert!(back.rail.is_none());
     let _ = std::fs::remove_dir_all(&dir);
     drop(turn);
@@ -449,8 +500,8 @@ fn the_toolbar_and_compare_at_1440_and_900() {
         open_weapon(&mut h, &mut app);
         let w = size[0] as u32;
         let shown: &[&str] = if w < 700 {
-            // Narrow: Unnamed, Compare and the lists' buttons in `⋯`.
-            &["##field-search", "filter-changed", "tag-toolbar-more"]
+            // Narrow: Unnamed and the lists' buttons in `⋯`.
+            &["##field-search", "filter-changed", "tag-compare", "tag-toolbar-more"]
         } else {
             &["##field-search", "filter-changed", "filter-unnamed", "tag-compare"]
         };

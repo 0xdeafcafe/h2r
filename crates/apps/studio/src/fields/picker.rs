@@ -1,5 +1,5 @@
-//! The field panel's pick dialog: one modal for a choice (an enum's named
-//! values and **Enter a number...**), a tag reference (**No tag**, then
+//! The field panel's dialog for a raw enum number, a tag reference
+//! (**No tag**, then
 //! every tag of the allowed kinds, with a chip per kind when several are
 //! allowed and a **Recent** row of the tags last picked) and an unnamed
 //! value's `Show as`. A search box narrows the list by words (a tag's
@@ -21,8 +21,8 @@ use crate::theme;
 /// What the dialog picks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum What {
-    /// An enum's value.
-    Choice,
+    /// A raw value entered from the row menu.
+    Number,
     /// A tag reference's tag.
     Reference,
     /// How an unnamed value is shown.
@@ -45,11 +45,10 @@ pub struct Open {
     /// The kind a reference's list is narrowed to.
     pub kind: Option<FourCC>,
     /// The number being typed, once **Enter a number...** is pressed.
-    pub number: Option<String>,
+    number: String,
     /// Why the typed number was not taken.
     pub problem: Option<String>,
     opening: bool,
-    focus_number: bool,
     cursor: Option<usize>,
 }
 
@@ -71,16 +70,15 @@ impl Open {
             what,
             query: String::new(),
             kind: None,
-            number: None,
+            number: String::new(),
             problem: None,
             opening: true,
-            focus_number: false,
             cursor: None,
         }
     }
 }
 
-/// An enum value the dialog lists.
+/// A named value in a segmented row or dropdown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     pub value: u32,
@@ -114,9 +112,9 @@ pub fn values(names: &[String], query: &str) -> Vec<Choice> {
         .iter()
         .enumerate()
         .filter(|(_, n)| row::is_name(n))
-        .map(|(i, n)| Choice {
+        .map(|(i, _)| Choice {
             value: i as u32,
-            name: row::words(n),
+            name: row::choice_text(names, i as u32),
         })
         .filter(|c| hit(&format!("{} {}", c.name, c.value), query))
         .collect()
@@ -269,23 +267,8 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
         .read(open.tag, open.address, open.field.kind.width())
         .unwrap_or_default();
     match (open.what, open.field.kind.clone()) {
-        (
-            What::Choice,
-            Kind::Enum {
-                bytes,
-                values: names,
-            },
-        ) => {
-            done |= choice(
-                ui,
-                &mut open,
-                &names,
-                usize::from(bytes),
-                &now,
-                st,
-                actions,
-                opening,
-            );
+        (What::Number, Kind::Enum { bytes, .. }) => {
+            done |= number_dialog(ui, &mut open, usize::from(bytes), &now, actions, opening);
         }
         (What::Reference, Kind::TagRef { groups } | Kind::Datum { groups }) => {
             done |= reference(ui, doc, &mut open, &groups, &now, st, actions, opening);
@@ -384,76 +367,31 @@ fn pick(open: &Open, bytes: Vec<u8>, actions: &mut Vec<Action>) {
     actions.push(Action::Tag(TagAction::Seal));
 }
 
-/// An enum's dialog; true when it is done.
-fn choice(
-    ui: &Ui,
-    open: &mut Open,
-    names: &[String],
-    n: usize,
-    now: &[u8],
-    st: &mut PanelState,
-    actions: &mut Vec<Action>,
-    opening: bool,
-) -> bool {
-    let current = le(now, 0, n.min(now.len())) as u32;
-    if !names.get(current as usize).is_some_and(|s| row::is_name(s)) {
-        ui.text_disabled(format!("Now: {}", row::choice_text(names, current)));
+/// The row menu can still set an unnamed value without adding a numeric
+/// option to a list of names.
+fn number_dialog(ui: &Ui, open: &mut Open, n: usize, now: &[u8], actions: &mut Vec<Action>, opening: bool) -> bool {
+    if opening {
+        open.number = le(now, 0, n.min(now.len())).to_string();
+        ui.set_keyboard_focus_here();
     }
-    let keys = search(ui, open, opening);
-    let list = values(names, &open.query);
-    st.listed = list.iter().map(|c| c.name.clone()).collect();
-    let mut chosen = keys.step(&mut open.cursor, list.len()).map(|i| u64::from(list[i].value));
-    let height = theme::row_h();
-    theme::bounded_list(ui, "##pick-list", controls::dialog_width(ui, WIDTH), height, list.len(), ROWS, || {
-        keys.reveal(ui, open.cursor, 0);
-        if list.is_empty() {
-            ui.text_disabled("No named value matches.");
-        }
-        for i in ListClipper::new(list.len())
-            .items_height(height)
-            .begin(ui)
-            .iter()
-        {
-            let c = &list[i];
-            let label = format!("{}##pick-{}", c.name, c.value);
-            if controls::list_row(ui, &label, open.cursor.map_or(c.value == current, |at| at == i)) {
-                chosen = Some(u64::from(c.value));
+    ui.set_next_item_width(controls::dialog_width(ui, WIDTH * 0.5));
+    let entered = ui.input_text("##pick-number-text", &mut open.number)
+        .auto_select_all(true)
+        .enter_returns_true(true)
+        .build();
+    if entered | theme::button(ui, "Set##pick-number-set", theme::ButtonKind::Primary) {
+        match number(&open.number, n) {
+            Ok(v) => {
+                pick(open, v.to_le_bytes()[..n].to_vec(), actions);
+                return true;
             }
-        }
-    });
-    match open.number.as_mut() {
-        None => {
-            if theme::button(ui, "Enter a number...##pick-number", theme::ButtonKind::Secondary) {
-                open.number = Some(current.to_string());
-                open.focus_number = true;
-            }
-        }
-        Some(text) => {
-            if std::mem::take(&mut open.focus_number) {
-                ui.set_keyboard_focus_here();
-            }
-            ui.set_next_item_width(WIDTH * 0.5);
-            let entered = ui
-                .input_text("##pick-number-text", text)
-                .enter_returns_true(true)
-                .build();
-            ui.same_line();
-            if entered | theme::button(ui, "Set##pick-number-set", theme::ButtonKind::Primary) {
-                match number(text, n) {
-                    Ok(v) => chosen = Some(v),
-                    Err(why) => open.problem = Some(why),
-                }
-            }
+            Err(why) => open.problem = Some(why),
         }
     }
+    ui.same_line();
+    let cancel = theme::button(ui, "Cancel##pick-cancel", theme::ButtonKind::Ghost);
     if let Some(why) = &open.problem {
         ui.text_colored(theme::WARN, why);
-    }
-    ui.separator();
-    let cancel = theme::button(ui, "Cancel##pick-cancel", theme::ButtonKind::Ghost);
-    if let Some(v) = chosen {
-        pick(open, v.to_le_bytes()[..n].to_vec(), actions);
-        return true;
     }
     cancel
 }

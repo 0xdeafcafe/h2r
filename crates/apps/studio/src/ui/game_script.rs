@@ -955,7 +955,7 @@ fn save_game_variant(app: &mut App, dialogs: bool) {
     if !dialogs {
         return;
     }
-    let Some(path) = rfd::FileDialog::new()
+    let Some(path) = crate::ui::file_dialog::FileDialog::new()
         .set_title("Save the script as a game variant")
         .add_filter("Game variant", &[variants::portable::EXTENSION])
         .set_file_name(name)
@@ -980,7 +980,7 @@ fn open_dialog(dialogs: bool) -> Option<PathBuf> {
     if !dialogs {
         return None;
     }
-    rfd::FileDialog::new()
+    crate::ui::file_dialog::FileDialog::new()
         .set_title("Open a game type script")
         .add_filter("Game type script", &[rules_edit::EXTENSION])
         .pick_file()
@@ -991,7 +991,7 @@ fn save_dialog(dialogs: bool, r: &RulesEditor) -> Option<PathBuf> {
         return None;
     }
     let name = rules_edit::script_file_name(&r.title);
-    rfd::FileDialog::new()
+    crate::ui::file_dialog::FileDialog::new()
         .set_title("Export the game type script")
         .add_filter("Game type script", &[rules_edit::EXTENSION])
         .set_file_name(name)

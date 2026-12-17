@@ -1,0 +1,312 @@
+# The editor's agent API: assets and media
+
+Status: Built. Code: `crates/apps/studio/src/api`, `crates/apps/studio-proto/src`. Tests: in-source unit tests.
+Switch: `H2_STUDIO` (the socket path).
+
+[Method index](agent-api-methods.md).
+
+| Namespace | Methods |
+|---|---|
+| `sound` | `read {tag, range?, permutation?, bins?}`, `play {tag, range?, permutation?, from_ms?}`, `stop`, `measure {tag \| clip \| path, range?, permutation?, class?, limit?}` ([Content checks](agent-api-media.md#content-checks)) |
+| `ui` | `palette {query, run?}`, `screens`, `pick {screen, state \| retail}`, `press {input}`, `widgets`, `render {out}`, `select_folder {folder \| root}`, `sheet {folder?, root?, states?, columns?, out?}`; the shown screen's edits, of our screens or a retail one: `select {id?}`, `move {id, dx, dy}`, `set_rect {id, rect}`, `set_text {id, text}`, `revert {id?}`, `undo`, `redo`, `edits`, `save`, `animate {phase, frames?, out?}` ([ui-builder.md](../../../extensions/game/ui-builder.md#editing-in-the-editor)); `check {screen?, state?, aspect?}` ([Content checks](agent-api-media.md#content-checks)) |
+| `card` | `list {store?}`, `render {level, camera?, out?, size?, store?, discard?}`: Halo 1 levels' menu pictures, built from the tag store and drawn from their card cameras at 880x828; `NO_GPU` with no renderer ([level-cards.md](../../../games/h1/level-cards.md)) |
+| `fx` | `read {tag}`: an `effe`, `prt3`, `deca`, `sky `, `lens` or `ligh` as its Studio tab shows it, each value with its `tag.set` path (an effect's events with `start` and `end`, parts, systems and emitters; a particle's curves and sprites; a sky's fog and lights with their direction), or a scenario's placed decals ([rich-editors.md](../rich-editors.md#effects-particles-decals-and-sky)) |
+| `font` | `list {disc?, path?}`, `read {font?, units?, text?, out?}`, `glyph.set {unit, pixels? \| png?, advance?, x_offset?, y_offset?, kerning?}`, `import {ttf?, size?, range?, italic?}`, `save {out}`: Halo 2's packed fonts (files under `maps/fonts`, not tags), a glyph's pixels and metrics, the kerning table, a TTF or OTF import and the italic slant ([fonts.md](../fonts.md)) |
+| `strings` | `list {tag?, language?, query?, limit?, offset?}`: every `unic` string of the open map by name and language, with the write target's overrides laid over; `set {id, language, text, package?}`, `reset {id, language, package?}`: override a string in a package's `strings` item, or take the override out ([rich-editors.md](../rich-editors.md#strings)) |
+| `hud` | `list {map \| package}`, `read {hud, state}`, `set {hud, widget, field, value, merge}`, `move {hud, widget, x, y, mode, merge}`, `render {hud, state, out}`, `check {hud, state}`, `save_as {path}` |
+| `geometry` | `list {model?}`, `open {target}`, `close {target?}`, `read {target?}`, `check {target?}`, `survey {map?, bsp?, box?}` (each material's surface area and share, for the visual bible: [Reference cards](agent-api-media.md#reference-cards)) |
+| `check` | `run {what?, target?}`: every content check in one list ([Content checks](agent-api-media.md#content-checks)); `sweep {kind, subject, over?, tier, views?, out?, workers?}`, `sweep.result {id, wait_ms?}`, `sweep.kinds`: one check over many items as a job ([agent-api-sweep.md](agent-api-sweep.md)) |
+| `image` | `generate {prompt, references, bitmap?, image?, size?, alpha?, out?, from?, review?, brief?}`, `result {id?}`, `apply {id}`, `accept {id, save?}`, `discard {id}`: a picture made for a bitmap image from a prompt and the references the user picks ([Generating images](agent-api-media.md#generating-images)) |
+| `review` | `add {kind, title, note, target, image_job?}`, `list {state?}`, `get {id, open?}`, `resolve {id, verdict, comment?}`, `wait {id \| any, after?, timeout_ms}`: work left for the owner's verdict in the Review panel ([Reviews](agent-api-media.md#reviews)) |
+| `mesh` | `mode {mode}`, `select {ids, op \| all \| none \| invert}`, `transform {translate \| matrix, pivot?, merge?}`, `ops`, `apply {ops}`; each with `target?` |
+| `reference` | `list {faction?, kind?, state?, use?, dir?}`, `read {id, dir?}`, `check {id?, dir?}`, `capture {id, only?, dir?}`, `sample {path, regions?, palette?, picks?}`, `measure {id, key, value, unit, source, method, capture?, region?, note?, dir?}`, `brief {for, cards?, plan?, budget?, allow_proposed?, faction?, index?, freeze?, dir?}`, `sources {query?, file?}` ([Reference cards](agent-api-media.md#reference-cards)) |
+| `model` | `list {group?}`, `read {tag, variant?}`, `render {tag, view?, variant?, character?, biped?, pose?, hands?, size?, camera?, out?}`, `check {tag, variant?}`, each with `map?` and `pogo?` ([Models and customisation](agent-api-models.md#models-and-customisation)); `setup.read {tag}`, `setup.set {tag, ...}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)); `colors`, `emblem` (planned) |
+| `anim` | `list {tag}`, `pose {tag, animation, frame?, overlay?, model?, size?, out?}`, `read`, `new`, `duplicate`, `key`, `nodes {doc, query?, filter?}`, `key_pose {doc, frame, nodes?, channels?, model?}`, `keys {doc, op, from, to?, by?, at?}`, `check`, `save`, `retarget`, `import` ([Model poses](agent-api-models.md#model-poses)); `play {tag, animation?, frame?, ...}`, `sample {tag, ...}`, `port {from, to, animations, map?, labels?, save?}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)) |
+| `pose` | `open {character?}`, `get`, `set {node, rotation?, angles?, translation?, select?}`, `reset {node?}`, `mirror {node?}`, `undo {redo?}`, `presets`, `preset.save {name}`, `preset.apply {name}`, `mouth {weight}`, `lipsync {sound, at_ms}`, `render {path?, size?, view?, background?, light?, renderer?}`, `lights`, `light {preset?, ..., save_as?}`, `background {kind?, colour?, floor?, wall?, floor_shown?, shadow?, sky?, reset?}`, `skies {query?}` ([The Pose page](agent-api-pose.md)) |
+| `custom` (planned) | `list`, `set` |
+
+Notes on some:
+
+- **Shaders.** `shader.read {tag, time?}` reads a `shad` as the Shader tab shows
+  it ([rich-editors.md](../rich-editors.md), "Shaders"; `api/shader.rs`):
+  the template, the level of detail shown (0) and how many there are, the
+  bitmap, colour and vector slots of the compiled postprocess (each with
+  its `tag.set` path, value, and `used_by`: the layer, pass,
+  implementation and register or stage the template's binding puts it
+  in), the animated properties (each with the `path` of its function
+  curve, which `function.read`, `function.set` and `function.sample`
+  take, the kinds of target it drives, a `refusal` when it drives a
+  target the layer plan does not animate, and its `value` at `time` on
+  the preview clock or `no_value` with the reason, such as a missing
+  object function, an invalid period or a wave requiring an engine table), `time` and `clock_length`,
+  the passes per layer, `names_known` (false until the template's parameter names are
+  read), `read_only` and the bindings that did not read (`refusals`).
+  `shader.set {tag, slot: {kind, index}, value}` writes one slot: the
+  `tag.set` at the slot's path with the same value, one undo step,
+  refused as `tag.set` refuses. Both methods return `REFUSED` when the
+  slot's bytes lie outside the shader's own payload. Use
+  [`asset.fork`](agent-api-workspace.md) with the slot's `path` to give the
+  shader an independent, map-scoped edit. A slot past the shader's is
+  `INVALID_PARAMS`. `shader.preview {tag, shape?, object?, rig?, tile?, size?, time?, out?}`
+  draws the shader alone on a sphere (the default), a flat square
+  (`quad`) or an object tag's model, unlit, to a PNG outside Git; it
+  answers `passes_drawn`, each left-out layer in `refusals` with its pass
+  count and reason, `base` when layer 3 draws nothing, and
+  `covered`, the pixels that differ from the background. For an object,
+  the shader is drawn only on the model's materials that are it, and
+  `coverage {materials, painted, total, test_shape}` gives their indices
+  and the triangles of the default variant drawn with the shader, out of
+  all of them (`app::shader::Picture::coverage`). With no matching
+  material, `materials` is empty, `test_shape` is true and the shader lies
+  over every face. A matching material that draws no triangle is
+  `REFUSED`. `coverage` is null for `sphere`, `quad` and a Halo 1 shader.
+  `time` (0 to 86400 seconds, default 0) is the preview
+  clock: the answer repeats it and lists each animated property's value
+  there in `animation`. The drawn layer passes use the pixel constants,
+  vertex constants and vertex defaults sampled at that time. A bitmap
+  frame change or a missing texture-transform input appears in `refusals`.
+  `rig: "neutral"` (with `shape: "quad"`, a square `size`, default 256 by
+  256) draws the square square-on through an orthographic camera, lit by
+  nothing (Flat), `tile` world units across (default 1), so swatches compare
+  between cards; the answer adds `rig` (`id`, `lighting`, `projection`,
+  `exposure`, `tile`), `texels_per_wu` (the base map's width in texels over
+  `tile`; the base map is mapped once over the square, so the shader's own
+  repeat scale is `shader.read`'s) and `sha256` of the PNG.
+  With no renderer `png` is null and the counts
+  still answer. A tag of one of Halo 1's nine shader groups answers with
+  its family's look in `h1` (`group`, `family`, `placeholder`, `slot`, `sort`,
+  `blend`, `fade`, `depth_write`) and no picture (`png` null): the level draws it in the
+  world pass, and a group still on the placeholder is one `refusals` row
+  ([h1-shaders.md](../../../engine/native-render/h1-shaders.md#checks)).
+  `shader.code {tag, pass?, implementation?}` reads one pass's programs
+  as text (`native_view::code`, the Shader tab's Code section): `pass`
+  counts the passes across the layers of the first level of detail in
+  layer order (default 0), `implementation` picks one of the pass's
+  (default 0). The answer gives `passes`, `layer`, `pass_in_layer`,
+  `pass_tag`, `implementations`, and for `vertex` (the world
+  classification, `classification: "world"`) and `pixel` each
+  `{listing, wgsl, warnings}`: the disassembly, the WGSL the translator
+  makes of it and the translator's warnings. A state program has its
+  listing, a null `wgsl` and the refusal in `warnings`; a program that
+  does not decode has a null `listing` too. A pass or implementation the
+  shader lacks, or a tag that is not a `shad`, is `REFUSED`. It reads
+  with the document's edits and writes nothing.
+  `shader.override {tag, pass?, implementation?, text?}` reads or edits the
+  WGSL of a pass's program (slice S5; `app::shader_override`): `base` is the
+  vertex and pixel programs linked into one module (`vs_main`, `fs_main`;
+  default options), `text` the draft (a string sets it, null discards it),
+  `check` the draft as the game parses it (`{ok: true}`, or `{ok: false,
+  error, line, column}`; null with no draft), `edited` whether it differs
+  from `base` and `pushed` the overrides sent from it, each
+  `{program, file, state, why}` with `state` one of `queued`, `sent`,
+  `loaded`, `refused` and `reverting`. `shader.push {tag, pass?,
+  implementation?, program, dir?}` queues the draft as the override of the
+  game program `program` (16 hex digits from `render.programs`): a missing
+  or unparsable draft is `REFUSED` with its line; the link then writes
+  `<program>_studio.wgsl` in `dir` (default the game's default override
+  directory on this machine) and calls `render.reload {dir}` on the paired
+  game. Not paired, or a game without `render.reload`, ends as `refused` and
+  writes no file. `shader.revert {tag, pass?, implementation?, program?}`
+  queues deleting the pass's pushed files (or the one `program`) and the
+  same reload; a program with no override pushed from here is `REFUSED`.
+  An override changes the game's renderer only; nothing is written into a
+  map.
+- **Curves.** `function.read {tag, path}` reads the function blob a
+  `view=function` data field points at
+  ([rich-editors.md](../rich-editors.md), "Curves"; `api/curves.rs`):
+  the type word (`identity`, `constant`, `transition`, `periodic`,
+  `linear`, `linear_key`, `multi_linear_key`, `spline`, `multi_spline`,
+  `exponent`, `spline_2`, `unknown_<byte>`), whether it is ranged, the
+  two sub-type bytes (set 0's and set 1's wave or shape), the output
+  range, the blob's length, and `sets`: the two sets' typed values, the
+  words the engine's evaluator reads named as the curve editor's
+  handles (`shape`, `from`, `to` for a transition; `wave`,
+  `frequency`, `phase`, `minimum`, `maximum` for a periodic; `slope`,
+  `intercept`; `base` and three `keys` of `value`, `position`,
+  `inverse_span`; `points` and `coefficients`; `minimum`, `maximum`,
+  `power`; a constant's, type 6's and type 8's words as `words`; `{}`
+  for identity), null for a type with no layout. `editable` is false
+  and `read_only` says why for a type the game evaluates as 0 or a
+  tag that may not be written. `function.set {tag, path, type?,
+  ranged?, range?, stops?, sets?}` edits the curve as one undo step through the
+  Tags tool's own command: `type` changes the type (any of `identity`,
+  `constant`, `transition`, `periodic`, `linear`, `linear_key`,
+  `spline`, `spline_2`, `exponent`), rebuilding the blob at the new
+  type's `blob_len` with defaults (`Function::with_kind`: a transition
+  from 0 to 1, a periodic cosine of one cycle, a line of slope 1, a
+  ramp, a cubic that is `t`, an exponent that is `x`, a constant of 0,
+  the flags, output range and unread header bytes kept) and writing it
+  as a resize of the data, so a longer blob grows the tag only when
+  growth is on and is refused by name when it is off; `sets` in the
+  same call apply to the new type. `ranged` turns the second
+  set on or off, `range` sets the output range, and each set object's
+  keys present are written (its `shape` or `wave` writes the header
+  byte, as the dialog's picker rows do); the answer is the new
+  `function.read`. A change to a type the game evaluates as 0 (`multi_linear_key`,
+  `multi_spline`, an unknown byte) is refused, and so is anything the
+  Curves section refuses.
+  For a direct-output colour property, `stops` supplies one hex value
+  (`#aarrggbb` or opaque `#rrggbb`) per existing stop in
+  `function.colours` order. A wrong count or invalid hex value rejects
+  the entire edit. Direct-output modes refuse scalar `range` edits,
+  and modes without packed stops refuse `stops`.
+  `function.sample {tag, path, inputs, range_input?}` returns
+  `{outputs}` from `Function::evaluate` itself (the ported engine
+  evaluator) at each input, `range_input` blending the two sets of a
+  ranged function (default 0, set 0); types the engine does not
+  evaluate give 0. A path that is not a function curve field is
+  `REFUSED`. `function.colours {tag, path, samples?}` reads the blob as a
+  shader colour property (the engine's reader at `0x0013bc00`,
+  `Function::output_colour` and `colour_stops`): `mode` (`grey`,
+  `single`, `two`, `three`, `four`, `white`, from the flags' high
+  nibble), `stops` as `#aarrggbb`, and `gradient`, `samples` (2 to 256,
+  default 16) rows of `{at, colour}` over the input 0 to 1. The blob
+  does not say it is a colour, so the caller picks the field.
+- **Sounds.** `sound.read` lists a `snd!` tag of the map the Tags tool
+  shows: its header (`flags`, `class`, `class_name`, and `fields`: the
+  playback row's `gain_db`, `gain_range_db`, `pitch_cents` and `distance`,
+  null when the gestalt has none), every pitch range with its permutations
+  (`encoded_bytes`, `chunks`, `gain_db`, `skip_fraction`), and for the permutation asked for (range 0,
+  permutation 0 by default) its decoded `channels`, `rate`, `frames`,
+  `duration_ms` and `bins` waveform columns of `[low, high]` 16-bit
+  peaks, and its `mouth` curve. A permutation that cannot be decoded
+  gives `refusal` in place of those (a codec stream without the game's
+  executable says `This sound needs the game's executable to decode.`)
+  or `error` (a bad length, a missing resource file); `mouth` is given
+  either way, because the curve needs no executable. It also gives
+  `playback`: whether something plays, which, `position_ms` and the
+  `output`. `sound.play` plays a permutation from `from_ms` through the
+  host's default audio output, opened on the first call, and returns at
+  once; a refusal is `REFUSED`, no device or an unreadable resource
+  `FAILED`. With `loop` (true, or `[start_ms, end_ms]`) it repeats the
+  permutation or that part until stopped; with `replacement` it plays the
+  last `sound.replace` of the permutation. With `package` and `source`
+  instead of `tag`, it renders and plays the package WAV's current edit
+  list; `permutation` selects an additional permutation and `loop: true`
+  repeats it. A `sound.edit` or `sound.permutation` change refreshes an
+  active draft loop from the beginning; a one-shot stops. Playback starts
+  only on an explicit play call. `sound.stop` stops it. Audio already
+  queued at the device can remain audible for under 60 ms.
+  `sound.replace` puts a WAV or FLAC `file` (from `start_ms` to `end_ms`)
+  in a permutation's place as a package patch (`package`, else the write
+  target, else `scratch`): each permutation's WAV, a sidecar with
+  `replace: true`, and a `raw` patch of the tag, which the package build
+  writes over the sound in place as Xbox ADPCM. It answers `package`,
+  `patch`, `files`, `permutations`, `duration_ms` and `mouth_ticks` (the
+  new curve of a voiced permutation). A sound of more than one pitch range,
+  or one whose other permutations do not decode here, is `REFUSED` by
+  name (rich-editors.md, "Replace a permutation"). `sound.mouth` reads one permutation's
+  mouth curve from the sound's extra-info resource in the map's `ugh!`:
+  `{ticks, curve}` with one aperture value, 0 to 1, per 30 Hz tick, or
+  `curve: null` for an unvoiced permutation (the sound has no extra
+  info, its descriptor index is negative, or the mouth entry is
+  zero-length). With `curve` (one value 0 to 1 per tick, exactly the
+  stored count), `from_sound` (`{gain?, smoothing?}`: the curve of the
+  sound's own loudness), `revert` or `undo` (the last redraw of the shown
+  map; no `tag` needed; the reply's `undone` names it or is null)
+  `sound.mouth` redraws the curve in place: one undo step, shown by every
+  read at once (`edited` is true while it differs from the file), saved
+  with the map as a patch of those bytes in the raw data, the checksum
+  aside. `written` is `{ticks, changed, edited}`. It is `REFUSED`, by
+  name, for a sound whose data is in a shared cache, a permutation that
+  is a split chain, an unvoiced one, a curve of another length and a
+  browsed map; `INVALID_PARAMS` for a value outside 0 to 1 or more than
+  one of `curve`, `from_sound` and `revert`. The window's Sound window
+  draws the same curve under the waveform, draws with a drag on it and
+  calls the same `App::sound_*` methods. `sound.face`
+  is the face preview: the weight the curve gives `at_ms` into a
+  permutation (the byte of that 30 Hz tick over 255, 0 past the end;
+  the playhead by default while that permutation plays), or a `weight`
+  given in place of the sound, and with `on` (an object, a biped) the
+  object posed with its graph's `talk` overlay at that weight over its
+  `idle`, answered as `anim.pose` answers and drawn to a PNG outside
+  Git. `overlay` names another of the graph's animations in place of
+  `talk`; a graph with no `talk` at `combat:any:any` or `any:any:any`
+  is `REFUSED` by name. The
+  executable comes from the source: the disc's `default.xbe`, or the one
+  beside a loose map or folder (`H2_XBE` names another).
+- **Lipsync.** `lipsync.read` gives a voiced permutation's mouth curve as
+  `keys` (`[{tick, value}]`: the fewest points whose lines redraw it
+  within `tolerance`, default 0.02), the `shapes` each tick draws as
+  (`closed`, `narrow`, `mid`, `open`), `ticks`, `hz` (30) and `edited`.
+  `lipsync.set` redraws the curve from `keys` (the whole list) or one of
+  `add` `{tick, value}`, `remove` (an index) and `move`
+  `{index, tick, value}`; the write is `sound.mouth`'s, with its undo step
+  and refusals, and the reply adds `written`. `lipsync.auto` draws the
+  curve from audio with our own method: the permutation's (default), a
+  WAV or FLAC `file`, or a said `line` of the Voices batch. It takes
+  `gain`, `smoothing` and `phonemes` (default true; under 8 kHz, energy
+  alone), and adds `method` (`phonemes` or `energy`) and the ticks per
+  class (`silence`, `vowel`, `fricative`, `closure`). An unvoiced
+  permutation is `REFUSED`; more than one edit, or a key outside 0 to 1,
+  is `INVALID_PARAMS`. `lipsync.read` and `lipsync.set` take `actor` (a
+  biped whose face the Sound window shows for the sound; null or `""`
+  goes back to the default) and answer `actor` `{tag, source}`, source
+  `chosen`, `dialogue` (a `udlg` naming the sound that the biped's
+  `dialogue_variants` name) or `path` (its name in the sound's path);
+  `lipsync.read` lists `actors` (bipeds, and characters whose `unit` is
+  one); `lipsync.set` with `actor` alone only chooses.
+  `lipsync.face` writes the actor's head close up to a PNG outside Git:
+  the mouth at the weight the curve gives at `tick` (or `at_ms`, default
+  the playhead), or at a `weight` in place of the sound; `actor` (else the
+  sound's), `overlay` (in place of `talk`), `yaw` and `pitch` (degrees,
+  0 0 by default), `zoom`, `size` (default 1080 by 1080, drawn at twice that
+  and filtered down), `cpu` (grey on the CPU), `out`. It answers `png`,
+  `width`, `height`, `drawn`, `renderer` (`gpu` or `cpu`), `covered`,
+  `actor`, `weight`, `tick`, `ticks`, `byte`, `voiced`, `drive`
+  `{kind: talk|overlay|jaw|none, what, schematic}`, `base`, `framing`
+  `{by: head_vertices|head_node|top, node}` and `notes`. The mouth moves
+  over the rest pose. A separate hat or helmet is hidden when the selected
+  head has its own geometry. A missing actor or a sound with no mouth
+  ticks returns `REFUSED`. Combining `tag` with `weight`, a weight outside 0 to 1 or a zoom of 0
+  or less is `INVALID_PARAMS`.
+- **Music.** `lsnd.read` gives an `lsnd` tag as the Music window draws
+  it: its `tracks`, each with its flags (and `flag_names`), gain, fades,
+  alternate crossfade, `muted` and `soloed`, and its seven `pieces` in
+  the engine's segment order. Each piece has its `sound`, `length_ms`
+  and `source`: `decoded`, `swap`, or `schematic` with `why` (timed by
+  `max_play_time`, silent in a play). The reply also has `details`, the
+  `plan` and `spans`: every sound the engine would start under the plan,
+  with `track`, `piece`, `start_ms`, `length_ms`, `overlay` and `fade`
+  `[at_ms, over_ms]`. `alternate_at_ms` and `stop_at_ms` (default 30000,
+  at most 180000) set the plan for the read. `lsnd.set` changes a
+  track's `field` (`flags`, `gain`, `fade_in`, `fade_out`,
+  `alternate_crossfade`, `alternate_fade_out`, or a piece set to a `snd!`
+  path or null) as a tag write with an undo step. It also takes the
+  remix: `swap` `{track, piece, file, start_ms?, end_ms?, crossfade_ms?,
+  snap?}`, `unswap` `{track, piece}`, `mute` and `solo` (one boolean per
+  track) and `plan`, and answers as `lsnd.read`. `lsnd.play` mixes the
+  plan as the engine sequences it and plays it, answering `output`,
+  `rate`, `length_ms`, `sounds` and the `silent` pieces. `lsnd.save`
+  writes the remix to a package: `raw` patches of the swapped pieces'
+  sounds and `set` patches of the changed fields (rich-editors.md,
+  "Music: looping sounds").
+
+## `fx.render`
+
+- **Effects.** `fx.read {tag}` reads an effects-family tag as its tab
+  shows it ([rich-editors.md](../rich-editors.md#effects-particles-decals-and-sky);
+  `api/fx.rs`). `fx.render {tag, map?, effect?, time?, size?, yaw?, pitch?, distance?, background?, out?}`
+  draws an `effe` or a `prt3` as the tab's **Rendered** stage draws it, to
+  a PNG outside Git (default `fx/<name>_<time>.png` in the output folder;
+  `app/fx/render_picture.rs`):
+
+  | Param | Meaning |
+  |---|---|
+  | `map` | none or the shown map: that map with the document's edits, `tag` as `fx.read` takes it; another map of the open source: as on disk, `tag` as `group:path` or `path.group` |
+  | `time` | the effect's clock in seconds; default its first burst |
+  | `effect` | for a `prt3`: an `effe` to play it in; without it the particle is drawn alone, eight births across one life, side on |
+  | `yaw`, `pitch`, `distance` | the orbit in degrees and world units; default the tab's angles, the distance fitted to the particles |
+  | `size`, `background` | `[w, h]` 16 to 2048 (default 480 by 320); `dark` (default) or `light` |
+
+  The answer gives `png`, `width`, `height`, `sha256`, `covered` (pixels
+  off the background), `tag`, `map`, `edited`, `kind`, `effect`, `time`,
+  `length`, `first_burst`, `framing` (`orbit` or `alone`), `camera`
+  (`yaw`, `pitch`, `distance`, `fitted`, `eye`, `fov`), `particles`,
+  `systems` (each drawn `prt3`: `births`, `template`, `blend`, `bitmap`,
+  `sprites`), `refused` (each the game's particle path would not draw,
+  `why` in words with the game's name), `warnings` (no particles at that
+  time, parts that are not particles, a capped count, a picture of the
+  background alone) and `approximations`. Without a GPU `png` is null,
+  the systems are still built and a warning says why. A group other than
+  `effe` and `prt3` is `REFUSED`.

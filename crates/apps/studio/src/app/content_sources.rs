@@ -593,6 +593,15 @@ impl App {
         self.set_content_for_test(found);
     }
 
+    /// Observe the real rescan requests without reading a fixture from disk.
+    #[cfg(test)]
+    pub(crate) fn listen_for_rescan(&mut self) -> impl Fn() -> bool + use<> {
+        let (ask, requests) = mpsc::channel();
+        let (_, found) = mpsc::channel();
+        self.content.watch = Some(Watch { found, ask });
+        move || matches!(requests.try_recv(), Ok(Ask::Rescan))
+    }
+
     /// A first look at `folder` that has not landed (shot tests): the page
     /// says it is reading the folder.
     #[cfg(test)]

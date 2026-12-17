@@ -273,6 +273,7 @@ impl Walk<'_> {
                 }
                 Kind::Data => self.data(&path, a, tw, guarded, fresh),
                 Kind::Int { .. }
+                | Kind::Text { .. }
                 | Kind::Float { .. }
                 | Kind::Enum { .. }
                 | Kind::Flags { .. }
