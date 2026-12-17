@@ -6029,10 +6029,11 @@ mod tests {
         assert_eq!(crate::ui::tags::grid::RAIL_W, RAIL_W, "the tag page's folded aside");
     }
 
-    /// Tag data keeps a line at rest and brightens it on hover or selection.
+    /// Tag data wells share the control radius and keep a line at rest,
+    /// brightening it on hover or selection.
     #[test]
-    fn tag_data_wells_are_square_with_a_persistent_line() {
-        assert_eq!(FORM_R, 2.0);
+    fn tag_data_wells_have_a_control_radius_and_a_persistent_line() {
+        assert_eq!(FORM_R, CONTROL_R);
         assert_eq!(form_well(false), (PANE, LINE));
         assert_eq!(form_well(true), (PANE, LINE_HOVER));
         let _selected = field_row(true);
