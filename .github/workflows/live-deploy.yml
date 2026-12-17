@@ -3,7 +3,7 @@ name: Live deploy
 # Deploys the Live Worker, the web, h2r in the browser at /halo2/ and the
 # dedicated host image to production, at most hourly and on demand
 # (docs/live/live-worker/live-worker-deploy.md, "Deploy from CI"). It deploys
-# the newest master commit the Linux workflow passed, not the branch tip.
+# the newest master commit that passed CI's Linux job.
 # The host image holds public code only: the linux-h2 job builds the Linux
 # h2 (ship/deploy/host/build.sh --h2, glibc 2.36 through cargo-zigbuild) and
 # deploy.sh pushes the image by content tag. The game module compiled from
@@ -17,7 +17,7 @@ name: Live deploy
 # Scheduled and manual runs start from master in this repository only.
 
 on:
-  # At most hourly: the newest master commit the Linux workflow passed,
+  # At most hourly: the newest master commit that passed CI's Linux job,
   # unless that commit is already deployed. A burst of pushes ships once.
   schedule:
     - cron: "17 * * * *"
@@ -26,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       sha:
-        description: "Commit to deploy (default: the newest master commit the Linux workflow passed)"
+        description: "Commit to deploy (default: the newest master commit that passed Linux in CI)"
         required: false
         default: ""
 
@@ -48,22 +48,18 @@ jobs:
     outputs:
       token: ${{ steps.token.outputs.set }}
       sha: ${{ steps.pick.outputs.sha }}
+      bundle: ${{ steps.stage.outcome }}
     steps:
-      # The commit to deploy: the one asked for, else the newest master push
-      # the Linux workflow passed.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          sparse-checkout: scripts/ci
+          persist-credentials: false
       - id: pick
         env:
           GH_TOKEN: ${{ github.token }}
           ASKED: ${{ inputs.sha }}
-        run: |
-          sha="$ASKED"
-          if [ -z "$sha" ]; then
-            sha=$(gh run list -R "$GITHUB_REPOSITORY" --workflow linux.yml --branch master \
-              --event push --status success -L 1 --json headSha -q '.[0].headSha')
-          fi
-          [ -n "$sha" ] || { echo "no master commit has passed the Linux workflow"; exit 1; }
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "deploying $sha"
+        shell: bash
+        run: scripts/ci/live-commit.sh "$ASKED" | tee -a "$GITHUB_OUTPUT"
       # A scheduled run skips a commit an earlier deploy shipped (the
       # deploy job leaves this cache entry); a manual run always deploys.
       - id: shipped
@@ -85,6 +81,27 @@ jobs:
           else
             echo "CLOUDFLARE_API_TOKEN is not set; nothing deployed"
           fi
+      # Stage a validated copy in this run. An expired or incomplete bundle
+      # falls through to the parallel module builds below.
+      - id: reuse
+        if: steps.token.outputs.set == 'true' && steps.pick.outputs.web_run != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.pick.outputs.web_run }}
+        run: |
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n web-modules -D "$RUNNER_TEMP/modules"
+          scripts/ci/check-web-modules.sh "$RUNNER_TEMP/modules"
+      - id: stage
+        if: steps.reuse.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: web-modules
+          path: ${{ runner.temp }}/modules/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
 
   # The Linux h2 for the host image. sccache keeps every compiled crate in
   # the Actions cache, the workspace's included; rust-cache keeps only the
@@ -155,7 +172,7 @@ jobs:
   # build is one the page says isn't in this build.
   web:
     needs: gate
-    if: needs.gate.outputs.token == 'true'
+    if: needs.gate.outputs.token == 'true' && needs.gate.outputs.bundle != 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -212,6 +229,7 @@ jobs:
         if: matrix.module == 'studio'
         continue-on-error: true
         run: |
+          # shellcheck source=/dev/null
           source ~/emsdk/emsdk_env.sh
           scripts/studio-web.sh
           for f in studio-web.js studio-web_bg.wasm imgui-sys-v1.js imgui-sys-v1.wasm imgui-sys-v1-wrapper.js; do
@@ -272,19 +290,28 @@ jobs:
       # An artifact drops the executable bit.
       - name: Mark the Linux h2 executable
         run: chmod +x ship/deploy/host/stage/h2
+      - name: Fetch the complete CI browser build
+        if: needs.gate.outputs.bundle == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: web-modules
+          path: web/public/halo2
       - name: Fetch h2r's Rust module for the browser
+        if: needs.gate.outputs.bundle != 'success'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           name: web-h2-web
           path: web/public/halo2
       - name: Fetch the lifted game's modules for the browser
+        if: needs.gate.outputs.bundle != 'success'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           name: web-game
           path: web/public/halo2/game
       - name: Fetch Studio for the browser
+        if: needs.gate.outputs.bundle != 'success'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
