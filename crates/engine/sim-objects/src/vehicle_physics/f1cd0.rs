@@ -126,9 +126,12 @@ pub async fn f1cd0<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32) 
     }
 
     let raw = h.read_u32(l(0xc));
-    let load = h.call("tread engine load f1740", GuestCall::new(ENGINE_LOAD).eax(object).args([raw])).await;
+    // At f1da4/f1db0 ESI still holds the body and EDI the byte
+    // displacement in the array of 12-byte headers (f1cf0..f1cf6).
+    let offset = (object & 0xffff) * 12;
+    let load = h.call("tread engine load f1740", GuestCall::new(ENGINE_LOAD).eax(object).esi(body).args([raw])).await;
     let raw = h.read_u32(l(0x10));
-    let engine = h.call("tread engine f1950", GuestCall::new(ENGINE).args([object, raw, load.eax])).await;
+    let engine = h.call("tread engine f1950", GuestCall::new(ENGINE).edi(offset).args([object, raw, load.eax])).await;
 
     // The gear's power (none without a gear) and its size.
     let gear = h.read_u8(body.wrapping_add(0x38b)) as i8 as i16 as u16;

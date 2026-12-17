@@ -97,9 +97,12 @@ pub async fn f1f80<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32) 
     let size = if s.below(speed, zero) { s.sub(zero, h.f32_at(body.wrapping_add(0x1b0))) } else { speed };
     let raw = h.read_u32(body.wrapping_add(0x1b0));
     h.put_f32(l(0x18), size);
-    let load = h.call("wheel engine load f1740", GuestCall::new(ENGINE_LOAD).eax(object).args([raw])).await;
+    // f1f9a..f1fa8 keeps the handle in EDI and the byte displacement
+    // in the header array in ESI through the two engine calls.
+    let offset = (object & 0xffff) * 12;
+    let load = h.call("wheel engine load f1740", GuestCall::new(ENGINE_LOAD).eax(object).esi(offset).args([raw])).await;
     let raw = h.read_u32(l(0x18));
-    let engine = h.call("wheel engine f1950", GuestCall::new(ENGINE).args([object, raw, load.eax])).await;
+    let engine = h.call("wheel engine f1950", GuestCall::new(ENGINE).edi(object).args([object, raw, load.eax])).await;
 
     // The spin at `a + 18`: none while coasting or without a gear.
     if h.read_u8(l(0x13)) != 0 {
