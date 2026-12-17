@@ -239,7 +239,7 @@ impl Signing {
             None
         };
         if controls::action_off(ui, "Export key…", "device-key-export", export_off) && dialogs {
-            let picked = rfd::FileDialog::new()
+            let picked = crate::ui::file_dialog::FileDialog::new()
                 .set_file_name(EXPORTED_NAME)
                 .add_filter("Android debug keystore", KEY_FILES)
                 .save_file();
@@ -256,7 +256,7 @@ impl Signing {
             "device-key-import",
             busy.then_some("Working on the key"),
         ) && dialogs
-            && let Some(from) = rfd::FileDialog::new()
+            && let Some(from) = crate::ui::file_dialog::FileDialog::new()
                 .add_filter("Android debug keystore", KEY_FILES)
                 .pick_file()
         {
@@ -347,7 +347,7 @@ impl Signing {
         if target == Target::Xbox {
             theme::group_header(ui, "Xbox signing");
             if dialogs && controls::picker(ui, "Key folder", "device-keys-browse") {
-                if let Some(path) = rfd::FileDialog::new()
+                if let Some(path) = crate::ui::file_dialog::FileDialog::new()
                     .set_title("Xbox development signing folder")
                     .pick_folder()
                 {

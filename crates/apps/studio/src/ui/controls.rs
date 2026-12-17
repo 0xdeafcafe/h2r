@@ -9,7 +9,7 @@
 //! semantics, stable IDs and probe records to the widgets.
 use std::cell::RefCell;
 
-use dear_imgui_rs::{Key, PopupToken, Ui};
+use dear_imgui_rs::{Key, Ui};
 
 use crate::theme;
 
@@ -526,7 +526,7 @@ pub fn ghost(ui: &Ui, text: &str, id: &str) -> bool {
 /// A menu or dropdown ending in ▾ that opens a list. The
 /// list's body is drawn while the returned token lives. `tip` is its
 /// tooltip ("" for none).
-pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
+pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     dropdown(ui, text, id, tip, None, || false, || {})
 }
 
@@ -534,19 +534,19 @@ pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupTo
 /// checks the last item's bounds after the button is drawn.
 pub(super) fn drop_menu<'ui>(
     ui: &'ui Ui, text: &str, id: &str, tip: &str, drag_over: impl FnOnce() -> bool,
-) -> Option<PopupToken<'ui>> {
+) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     dropdown(ui, text, id, tip, None, drag_over, || {})
 }
 
 /// A labelled property's editable value fills its inspector column.
-pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
+pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]), || false, || {})
 }
 
 /// [`field_menu`] `width` wide, for a form whose fields share one width,
 /// named by `field`, the label of the row it edits: two rows may show one
 /// value ("Map Default").
-pub(super) fn field_menu_w<'ui>(ui: &'ui Ui, field: &str, text: &str, id: &str, tip: &str, width: f32) -> Option<PopupToken<'ui>> {
+pub(super) fn field_menu_w<'ui>(ui: &'ui Ui, field: &str, text: &str, id: &str, tip: &str, width: f32) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     let list = dropdown(ui, text, id, tip, Some(width.min(ui.content_region_avail()[0])), || false, || {});
     // The menu's own record is the last one drawn: the list's rows come after.
     name_last_control(field);
@@ -561,7 +561,7 @@ pub(super) fn name_last_control(field: &str) {
     });
 }
 
-fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool, prepare: impl FnOnce()) -> Option<PopupToken<'ui>> {
+fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool, prepare: impl FnOnce()) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     let label = format!("{text}###{id}");
     let list = format!("##{id}-list");
     let clicked = match field_width {
@@ -587,7 +587,7 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
     // with no vertical padding of its own, and the list's rows keep the
     // controls' border.
     let style = theme::popup_style(ui);
-    let popup = ui.begin_popup(&list);
+    let popup = popup_anchor::begin_placed(ui, &list);
     drop(style);
     popup
 }
@@ -596,14 +596,14 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
 /// field): opened against that item, never over it
 /// ([`popup_anchor::place`]), with the menus' look and padding. Its rows
 /// are [`theme::MenuEntry`]s. `id` names the menu, one per item.
-pub fn context_menu<'ui>(ui: &'ui Ui, id: &str) -> Option<PopupToken<'ui>> {
+pub fn context_menu<'ui>(ui: &'ui Ui, id: &str) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     let list = format!("##{id}-context");
     if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
         popup_anchor::open_popup_below(ui, &list);
     }
     popup_anchor::place_next_popup(ui, &list);
     let style = theme::popup_style(ui);
-    let popup = ui.begin_popup(&list);
+    let popup = popup_anchor::begin_placed(ui, &list);
     drop(style);
     popup
 }

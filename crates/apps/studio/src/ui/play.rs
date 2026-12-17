@@ -360,7 +360,7 @@ impl PlayUi {
         if ui.is_popup_open(LINK_POPUP) {
             super::controls::next_popup_under_right(anchor);
         }
-        let Some(_popup) = ui.begin_popup(LINK_POPUP) else {
+        let Some(_popup) = super::controls::popup_anchor::begin_placed(ui, LINK_POPUP) else {
             return;
         };
         use super::controls::{MenuItem, MenuRow};
@@ -1199,7 +1199,7 @@ impl PlayUi {
             app.error("name the h2 binary under Advanced in the Game panel");
             return false;
         }
-        let Some(path) = rfd::FileDialog::new().set_title("Locate h2").pick_file() else {
+        let Some(path) = crate::ui::file_dialog::FileDialog::new().set_title("Locate h2").pick_file() else {
             return false;
         };
         self.play.h2_path = path.display().to_string();

@@ -544,7 +544,7 @@ fn head(ui: &Ui, app: &mut App, st: &mut GamesUi, model: &Model, dialogs: bool, 
 
 /// Pick the disc folder in the system's dialog.
 pub(super) fn choose_folder(app: &mut App) {
-    if let Some(folder) = rfd::FileDialog::new().set_title("Choose the folder holding your Halo discs or maps").pick_folder() {
+    if let Some(folder) = crate::ui::file_dialog::FileDialog::new().set_title("Choose the folder holding your Halo discs or maps").pick_folder() {
         app.set_content_folder(folder);
     }
 }

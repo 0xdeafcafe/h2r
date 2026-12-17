@@ -1338,6 +1338,18 @@ pub fn peek_stays(peek: &Address, hovered: Option<&Address>, clicked: bool) -> b
     !clicked && hovered.is_none_or(|h| h == peek)
 }
 
+/// Space where the page under the pointer has no claim on it: the peek
+/// card of the chip or row hovered (`hovered`), else of the chain's place
+/// (`current`), opening beside `at`. Space again closes it.
+pub fn peek_toggle(frame: &mut Frame, hovered: Option<Address>, current: Option<Address>, at: [f32; 2]) {
+    frame.peek = match &frame.peek {
+        Some(_) => None,
+        None => hovered.or(current),
+    };
+    // The card opens where Space was pressed (`chain_row::peek_card`).
+    frame.peek_at = frame.peek.as_ref().map(|_| at);
+}
+
 /// Which way the peek card opens from the point it stands at (`at`, the
 /// pointer when Space was pressed) inside the area `pos`, `size`: to the
 /// left of it in the right half, above it in the bottom half, so the card

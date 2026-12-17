@@ -93,6 +93,8 @@ impl Headless {
         let mut studio = Studio::new(fonts);
         studio.dialogs = false;
         studio.play.dialogs = false;
+        // Nor may a page reach for one itself (`ui::file_dialog`).
+        crate::ui::file_dialog::set(false);
         // A command runs in the frame it is given.
         studio.defer_slow = false;
         // Dear ImGui's errors fail the frame (`build`) rather than log.

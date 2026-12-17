@@ -201,7 +201,7 @@ fn structure_command(app: &mut App, dialogs: bool, item: WindowItem) {
     }
     match item {
         ImportMesh | ReplaceStructure => {
-            let Some(file) = rfd::FileDialog::new()
+            let Some(file) = crate::ui::file_dialog::FileDialog::new()
                 .set_title("Choose a mesh")
                 .add_filter("Mesh", &["glb", "gltf", "obj"])
                 .pick_file()
@@ -221,7 +221,7 @@ fn structure_command(app: &mut App, dialogs: bool, item: WindowItem) {
                 .opened_package()
                 .map(str::to_owned)
                 .unwrap_or_else(|| "structure".to_owned());
-            let Some(mut file) = rfd::FileDialog::new()
+            let Some(mut file) = crate::ui::file_dialog::FileDialog::new()
                 .set_title("Export the structure as GLB")
                 .set_file_name(format!("{name}.glb"))
                 .add_filter("GLB", &["glb"])

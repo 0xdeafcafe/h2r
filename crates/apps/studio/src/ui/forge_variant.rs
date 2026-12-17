@@ -139,7 +139,7 @@ fn header(ui: &Ui, app: &App, head: &Head, actions: &mut Vec<Action>) -> bool {
         row.ui().set_item_tooltip("Another Forge variant, of this map or any other");
         if picker(row, "Export", "forge-export") {
             let name = format!("{}.{}", head.file, forge::files::variants::VARIANT_EXT);
-            let picked = rfd::FileDialog::new()
+            let picked = crate::ui::file_dialog::FileDialog::new()
                 .set_title("Export the map variant")
                 .add_filter("Map variant", &[forge::files::variants::VARIANT_EXT])
                 .set_file_name(name)

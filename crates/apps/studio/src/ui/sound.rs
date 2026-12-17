@@ -568,7 +568,7 @@ fn replace_row(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
         (replace, listen, preview)
     });
     if replace
-        && let Some(path) = rfd::FileDialog::new()
+        && let Some(path) = crate::ui::file_dialog::FileDialog::new()
             .set_title("Replace this permutation with a WAV or FLAC file")
             .add_filter("Audio", &["wav", "flac"])
             .pick_file()

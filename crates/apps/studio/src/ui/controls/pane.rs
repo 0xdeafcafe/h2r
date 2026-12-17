@@ -2,7 +2,7 @@
 //! worded inspector tabs, a status pill that opens its details, a labelled
 //! value row whose number sits beside the bar, a sparkline, and a capture
 //! cell that waits for a press.
-use dear_imgui_rs::{PopupToken, Ui};
+use dear_imgui_rs::Ui;
 
 use super::{CHEVRON, Kind, anchor_below, record, record_shown};
 use crate::theme::{self, Face, Press, ValueBar};
@@ -82,7 +82,7 @@ pub fn dot_menu_width(ui: &Ui, text: &str) -> f32 {
 /// workspace (its details in the list) or a bare bar menu such as
 /// **● Rec**. It ends in its chevron as every menu does; the list's body
 /// is drawn while the returned token lives.
-pub fn dot_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, dot: Dot) -> Option<PopupToken<'ui>> {
+pub fn dot_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, dot: Dot) -> Option<super::popup_anchor::AnchoredPopup<'ui>> {
     let label = format!("{text}###{id}");
     let list = format!("##{id}-list");
     let open = ui.is_popup_open(&list);
@@ -122,7 +122,7 @@ pub fn dot_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, dot: Dot) -> 
         anchor_below(ui, &list);
     }
     let style = theme::popup_style(ui);
-    let popup = ui.begin_popup(&list);
+    let popup = super::popup_anchor::begin_placed(ui, &list);
     drop(style);
     popup
 }

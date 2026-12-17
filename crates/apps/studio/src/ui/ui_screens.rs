@@ -632,7 +632,7 @@ pub fn inspector(
     );
     if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Export…", icon::SAVE))
         && dialogs
-        && let Some(dir) = rfd::FileDialog::new()
+        && let Some(dir) = crate::ui::file_dialog::FileDialog::new()
             .set_title("Export the screen into a folder")
             .pick_folder()
     {

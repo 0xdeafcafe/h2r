@@ -186,14 +186,14 @@ fn extract(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, dialogs: bool) -> Optio
     if dialogs {
         let mut picked = None;
         if controls::picker(ui, "Choose file", "workspace-browse") {
-            picked = rfd::FileDialog::new()
+            picked = crate::ui::file_dialog::FileDialog::new()
                 .set_title("Choose the Halo 2 source")
                 .add_filter("Disc image or map", &["iso", "xiso", "map"])
                 .pick_file();
         }
         ui.same_line();
         if controls::picker(ui, "Choose folder", "workspace-disc-folder") {
-            picked = rfd::FileDialog::new()
+            picked = crate::ui::file_dialog::FileDialog::new()
                 .set_title("Choose a folder of maps")
                 .pick_folder();
         }

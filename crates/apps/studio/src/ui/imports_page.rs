@@ -257,7 +257,7 @@ fn empty_page(ui: &Ui, app: &mut App, game: Game, dialogs: bool) {
                 app.reveal_path(&folder.display().to_string());
             }
         } else {
-            match dialogs.then(|| rfd::FileDialog::new().set_title(format!("Choose the folder holding your {label} disc or maps")).pick_folder()).flatten() {
+            match dialogs.then(|| crate::ui::file_dialog::FileDialog::new().set_title(format!("Choose the folder holding your {label} disc or maps")).pick_folder()).flatten() {
                 Some(path) => app.set_content_folder(path),
                 None if !dialogs => app.imports.note = Some("File pickers open in the window only".to_owned()),
                 None => {}
@@ -396,19 +396,19 @@ fn evolved_sources(ui: &Ui, app: &mut App, dialogs: bool) {
     }
     match clicked {
         Some(0) => {
-            if let Some(path) = rfd::FileDialog::new().add_filter("Campaign Evolved containers", &["utoc", "pak"]).pick_file()
+            if let Some(path) = crate::ui::file_dialog::FileDialog::new().add_filter("Campaign Evolved containers", &["utoc", "pak"]).pick_file()
                 && let Some(map) = path.file_stem().and_then(|s| s.to_str()).map(str::to_owned)
             {
                 app.dispatch(crate::app::Action::SelectEvolvedMap { path, map });
             }
         }
         Some(1) => {
-            if let Some(path) = rfd::FileDialog::new().set_title("Choose the Paks folder").pick_folder() {
+            if let Some(path) = crate::ui::file_dialog::FileDialog::new().set_title("Choose the Paks folder").pick_folder() {
                 app.dispatch(crate::app::Action::SelectEvolvedMap { path, map: String::new() });
             }
         }
         Some(2) => {
-            if let Some(path) = rfd::FileDialog::new().set_title("Choose schema JSON folder (haloce_evolved)").pick_folder() {
+            if let Some(path) = crate::ui::file_dialog::FileDialog::new().set_title("Choose schema JSON folder (haloce_evolved)").pick_folder() {
                 match app.campaign_evolved_remember_definitions(&path) {
                     Ok(()) => {
                         if let Some(source) = app.campaign_evolved_scan().map(|s| s.source().to_owned()) {
@@ -1038,17 +1038,17 @@ fn header(ui: &Ui, app: &mut App, game: Game, row: &MapRow, source: Option<&Sour
 /// Select the source for this map and ask for definitions only on first use.
 fn start_evolved_content(app: &mut App, dialogs: bool) -> Option<String> {
     let container = app.campaign_evolved_content_source().or_else(|| {
-        dialogs.then(|| rfd::FileDialog::new().set_title("Choose shared pakchunk0-Windows.utoc")
+        dialogs.then(|| crate::ui::file_dialog::FileDialog::new().set_title("Choose shared pakchunk0-Windows.utoc")
             .add_filter("IoStore container", &["utoc"]).pick_file()).flatten()
     })?;
     let definitions = app.campaign_evolved_definitions().or_else(|| {
-        dialogs.then(|| rfd::FileDialog::new().set_title("Choose schema JSON folder (haloce_evolved)").pick_folder()).flatten()
+        dialogs.then(|| crate::ui::file_dialog::FileDialog::new().set_title("Choose schema JSON folder (haloce_evolved)").pick_folder()).flatten()
     })?;
     app.campaign_evolved_content_start(&container.to_string_lossy(), None, Some(&definitions.to_string_lossy())).err()
 }
 
 fn start_evolved(app: &mut App, stem: &str, dialogs: bool) -> Option<String> {
-    let pick = |title: &str| dialogs.then(|| rfd::FileDialog::new().set_title(title));
+    let pick = |title: &str| dialogs.then(|| crate::ui::file_dialog::FileDialog::new().set_title(title));
     let container = app
         .campaign_evolved_import_source(stem)
         .or_else(|| pick("Choose the Campaign Evolved container")?.add_filter("IoStore container", &["utoc"]).pick_file())?;

@@ -213,7 +213,7 @@ fn popup_at(ui: &Ui, id: &str, at: [f32; 2], body: impl FnOnce() -> Option<Pick>
     controls::next_popup_size([PICKER_WIDTH, 0.0], [PICKER_WIDTH, h.max(240.0)]);
     controls::next_popup_at(at, ui);
     let style = theme::popup_style(ui);
-    let popup = ui.begin_popup(id);
+    let popup = controls::popup_anchor::begin_placed(ui, id);
     drop(style);
     let _popup = popup?;
     body()
@@ -307,7 +307,7 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
         ui.set_keyboard_focus_here();
     }
     if controls::picker(ui, "Choose disc or map", "here-source-choose")
-        && let Some(p) = rfd::FileDialog::new()
+        && let Some(p) = crate::ui::file_dialog::FileDialog::new()
             .set_title("Open a disc image or map")
             .add_filter("Disc image or map", &["iso", "xiso", "map"])
             .pick_file()
@@ -316,7 +316,7 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
     }
     ui.same_line();
     if controls::picker(ui, "Choose maps folder", "here-source-folder")
-        && let Some(p) = rfd::FileDialog::new().set_title("Open a folder of maps").pick_folder()
+        && let Some(p) = crate::ui::file_dialog::FileDialog::new().set_title("Open a folder of maps").pick_folder()
     {
         pick = Some(Pick::Source(p));
     }

@@ -912,7 +912,7 @@ impl Panel {
                 };
                 let checkout = self.root();
                 if content::source_row(ui, "Screen", "device-screen", "Screen YAML · content/ui/screens/skulls.yaml", &mut self.screen, &state, dialogs, || {
-                    let dialog = rfd::FileDialog::new().add_filter("UI screen", &["yaml"]);
+                    let dialog = crate::ui::file_dialog::FileDialog::new().add_filter("UI screen", &["yaml"]);
                     match checkout {
                         Some(root) => dialog.set_directory(root.join("content/ui/screens")),
                         None => dialog,

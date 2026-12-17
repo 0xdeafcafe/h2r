@@ -6,7 +6,7 @@
 //! verdicts as read-outs. Each change is one step of the window's Undo.
 
 use blockout_build::Form;
-use dear_imgui_rs::{PopupToken, StyleColor, Ui, WindowFlags};
+use dear_imgui_rs::{StyleColor, Ui, WindowFlags};
 
 use super::{Rect, pinned};
 use crate::app::App;
@@ -94,7 +94,7 @@ fn field_label(ui: &Ui, label: &str) {
     }
 }
 
-fn value_menu<'ui>(ui: &'ui Ui, value: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
+fn value_menu<'ui>(ui: &'ui Ui, value: &str, id: &str, tip: &str) -> Option<controls::popup_anchor::AnchoredPopup<'ui>> {
     let width = ui.content_region_avail()[0] - controls::menu_width(ui, "");
     let text = controls::fit_text(ui, value, width.max(0.0));
     if text != value {

@@ -7,8 +7,9 @@
 //! under it with a gap, left edges level, or right edges level when the
 //! button sits in the right half or near the right edge; above it when
 //! there is no room below; kept inside the viewport's work area; never
-//! narrower than the button. Context menus keep the mouse. Escape closes
-//! one ([`AnchoredPopup`]).
+//! narrower than the button. Context menus keep the mouse. A site that
+//! places its popup itself begins it with [`begin_placed`]. Escape closes
+//! every popup ([`AnchoredPopup`]).
 use std::cell::RefCell;
 
 use dear_imgui_rs::{Key, PopupToken, Ui, sys};
@@ -145,25 +146,33 @@ pub fn keep_last_item<R>(layout: impl FnOnce() -> R) -> R {
 /// stays there. [`Escape`](AnchoredPopup) closes it.
 pub fn begin_popup_below<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
     place_next_popup(ui, id);
+    begin_placed(ui, id)
+}
+
+/// Dear ImGui's own Begin, for a popup its site places itself (a menu's
+/// list under its button, a picker at a point). What it returns ends the
+/// popup when dropped, and **Escape** closes it, as [`begin_popup_below`]
+/// does: every popup of Studio begins with one of the two.
+pub fn begin_placed<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
     // Read before the Begin: a body with an Escape of its own reads it there too.
     let escape = ui.is_key_pressed(Key::Escape) && !ui.io().want_text_input();
     // The popup's id as its opener's window hashes it: inside the popup the
     // same name hashes to another id.
     let popup = popup_id(ui, id);
-    Some(AnchoredPopup { ui, popup, escape, token: ui.begin_popup(id)? })
+    Some(AnchoredPopup { ui, popup, escape, _token: ui.begin_popup(id)? })
 }
 
-/// A popup begun by [`begin_popup_below`]: it ends when dropped. **Escape**
-/// closes it, at the end of the frame the key was pressed in, after its body
-/// drew: the body sees the key first, and a text field in it keeps it.
-/// Dear ImGui's own cancel does not reach a popup anchored here (measured
-/// on master: only a combo's list closed), so every menu used to need an
-/// Escape of its own.
+/// A popup begun by [`begin_popup_below`] or [`begin_placed`]: it ends when
+/// dropped. **Escape** closes it, at the end of the frame the key was
+/// pressed in, after its body drew: the body sees the key first, and a
+/// text field in it keeps it. Dear ImGui's own cancel does not close a
+/// popup in Studio (measured on master: only a combo's list closed), so
+/// every menu used to need an Escape of its own.
 pub struct AnchoredPopup<'ui> {
     ui: &'ui Ui,
     popup: sys::ImGuiID,
     escape: bool,
-    token: PopupToken<'ui>,
+    _token: PopupToken<'ui>,
 }
 
 impl Drop for AnchoredPopup<'_> {
