@@ -224,7 +224,7 @@ impl Studio {
         let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         pinned(ui.window("##drawer-row"), row, flags).build(|| {
-            let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::tooltip_r(0.0)));
+            let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
             let _popups = theme::popup_padding(ui);
             // The Console in front shows the newest error: it is seen.
             if app.frame.drawer == Some(Drawer::Console) {
@@ -333,7 +333,7 @@ fn activity(ui: &Ui, app: &mut App, room: Cell, work: &Work) -> f32 {
     } else {
         theme::SELECT
     };
-    dl.add_rect(cell.min(), cell.max(), fill).rounding(theme::control_r(theme::CONTROL_R)).filled(true).build();
+    dl.add_rect(cell.min(), cell.max(), fill).rounding(theme::CONTROL_R).filled(true).build();
     let mut x = cell.x + PAD;
     drawer::bar(ui, [x, cell.cy - BAR_H * 0.5], [x + BAR_W, cell.cy + BAR_H * 0.5], lead.amount.share());
     x += BAR_W;
@@ -415,12 +415,12 @@ fn alert(ui: &Ui, app: &mut App, room: Cell, full: &str) -> f32 {
     let width = body + DISMISS_W + PAD * 0.5;
     let start = room.x + room.w - width;
     let whole = Cell { x: start, cy: room.cy, w: width };
-    theme::paint().add_rect(whole.min(), whole.max(), theme::ERROR_SOFT).rounding(theme::control_r(theme::CONTROL_R)).filled(true).build();
+    theme::paint().add_rect(whole.min(), whole.max(), theme::ERROR_SOFT).rounding(theme::CONTROL_R).filled(true).build();
     let main = Cell { x: start, cy: room.cy, w: body };
     let (clicked, hover, held) = main.hit(ui, "##footer-status");
     if hover || held {
         let fill = if held { theme::PRESS } else { theme::HOVER };
-        theme::paint().add_rect(main.min(), main.max(), fill).rounding(theme::control_r(theme::CONTROL_R)).filled(true).build();
+        theme::paint().add_rect(main.min(), main.max(), fill).rounding(theme::CONTROL_R).filled(true).build();
     }
     error_glyph([start + PAD + ICON * 0.5, room.cy], theme::ERROR);
     theme::paint().add_text([start + PAD + ICON + GAP, main.text_y(ui.text_line_height())], theme::TEXT, &label);

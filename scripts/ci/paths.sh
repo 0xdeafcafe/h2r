@@ -8,7 +8,8 @@ while IFS= read -r -d '' path; do
         .github/workflows/ci.yml|scripts/ci/paths.sh|Cargo.lock|Cargo.toml|rust-toolchain.toml)
             pages=true
             studio=true ;;
-        .github/workflows/studio.yml|crates/apps/studio-proto/*|crates/engine/native-render/*|\
+        crates/tools/starter-templates/*|content/new-map/*|content/incursion/*|\
+        .github/workflows/studio.yml|crates/apps/studio-director/*|crates/apps/studio-proto/*|crates/engine/native-render/*|\
         crates/extensions/game-render/*|crates/formats/tags-material/*|crates/runtime/background/*|\
         crates/runtime/timeline/*|crates/tools/hud-kit/*|crates/engine/hud-kit-core/*|\
         crates/tools/scenario-edit/*|crates/tools/geometry-edit/*)

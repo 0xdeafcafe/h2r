@@ -202,7 +202,7 @@ fn photo_card(ui: &Ui, height: f32, texture: Option<TextureId>, picture: Option<
     let (a, b) = ([x, y], [x + w, y + height]);
     let split = y + photo_h;
     let dl = ui.get_window_draw_list();
-    let radius = theme::container_r(0.0);
+    let radius = theme::CONTAINER_R;
     let clip = dl.push_clip_rect(a, b, true);
     match (texture, picture) {
         (Some(tex), Some(p)) => {

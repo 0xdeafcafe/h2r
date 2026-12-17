@@ -33,7 +33,9 @@ into the same numbered frame. A row appears after both threads reach its
 boundary; the game thread keeps running. Renderer phases overlap the
 game thread, so their sum can exceed the frame's wall time. `render-wait_us`
 is the game thread's own wait, including queue backlog, CPU encoding and
-GPU work needed for a reply. The CSV's `read_bytes` is file I/O, not GPU
+GPU work needed for a reply.
+
+The CSV's `read_bytes` is file I/O, not GPU
 readback bytes. An incomplete render-thread tail at shutdown is omitted
 and counted in the exit report. See [gameplay-budget.md](../../live/sim-bench/notes/gameplay-budget.md).
 
@@ -65,7 +67,8 @@ Both panels sit on the same bottom margin; the live panel grows upwards.
   commit, the branch (`detached` off a branch, `unknown` without git) and
   the time the build script last ran (it reruns when HEAD moves or
   `crates/apps/app/src` changes). `H2_BUILD_SHA`, `H2_BUILD_BRANCH` and
-  `SOURCE_DATE_EPOCH` override them.
+  `SOURCE_DATE_EPOCH` override them. Supplying both revision fields
+  removes the Git dependency for [Studio tests](../../dev/build-speed.md#5-the-gate).
 - The live panel's `game` line is the game's own frames (the frame
   clock, one a sealed frame step) from the frame stats' rolling window
   (`timeline::phase::window_summary`): fps and the mean frame time, then

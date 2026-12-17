@@ -372,7 +372,7 @@ fn aside_head(ui: &Ui, app: &mut App, at: [f32; 2], w: f32, sound: bool) -> f32 
 /// Links and History.
 fn aside_rail(ui: &Ui, app: &mut App, [x, y]: [f32; 2], w: f32, h: f32, sound: bool) {
     let dl = ui.get_window_draw_list();
-    dl.add_rect([x, y], [x + w, y + h], theme::RAIL_BG).rounding(theme::pane_r()).filled(true).build();
+    dl.add_rect([x, y], [x + w, y + h], theme::RAIL_BG).rounding(theme::PANE_R).filled(true).build();
     dl.add_line([x + 0.5, y], [x + 0.5, y + h], theme::RULE).build();
     let left = x + ((w - theme::RAIL_ICON) * 0.5).round();
     // The chevron is a control: centred where a tab's glyph sits.
@@ -1376,7 +1376,7 @@ pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId,
     if let Some(i) = super::controls::segmented(ui, &labels, "tag-compare", on) {
         settings.compare = fields::Compare::ALL[i];
     }
-    theme::paint().add_rect([x + 0.5, y + 0.5], [x + compare_w - 0.5, y + h - 0.5], theme::LINE).rounding(theme::control_r(0.0)).build();
+    theme::paint().add_rect([x + 0.5, y + 0.5], [x + compare_w - 0.5, y + h - 0.5], theme::LINE).rounding(theme::CONTROL_R).build();
     // At the right edge: the lists' open and fold.
     if lists && !folded {
         let right = x0 + width - grid::EDGE;

@@ -1042,7 +1042,7 @@ fn footer(ui: &Ui, v: &BytesView, fonts: &Fonts) {
     for t in &shown {
         let sy = y + ((h - swatch) * 0.5).round();
         dl.add_rect([lx, sy], [lx + swatch, sy + swatch], with_alpha(tone_colour(*t), 0.75))
-            .rounding(theme::control_r(2.0))
+            .rounding(theme::CONTROL_R)
             .filled(true)
             .build();
         dl.add_text([lx + swatch + 4.0, ty], theme::FAINT, t.word());
@@ -1151,7 +1151,7 @@ fn tree(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId, fonts: &Fonts) {
         } else {
             let s = 7.0;
             dl.add_rect([mark + 2.0, cy - s * 0.5], [mark + 2.0 + s, cy + s * 0.5], with_alpha(tone_colour(n.tone()), 0.8))
-                .rounding(theme::control_r(2.0))
+                .rounding(theme::CONTROL_R)
                 .filled(true)
                 .build();
         }
@@ -1379,7 +1379,7 @@ fn grid(
             }
             let outline = |c: [f32; 4]| {
                 for (a, b) in [cell, text_cell] {
-                    list.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], c).rounding(theme::control_r(2.0)).build();
+                    list.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], c).rounding(theme::CONTROL_R).build();
                 }
             };
             if off == v.cursor {
@@ -1598,7 +1598,7 @@ fn kv_row(ui: &Ui, fonts: &Fonts, id: &str, key: &str, value: &str, tone: [f32; 
     {
         let dl = ui.get_window_draw_list();
         if hovered {
-            dl.add_rect([x - 4.0, y], [x + w, y + h], theme::HOVER).rounding(theme::control_r(theme::CONTROL_R)).filled(true).build();
+            dl.add_rect([x - 4.0, y], [x + w, y + h], theme::HOVER).rounding(theme::CONTROL_R).filled(true).build();
         }
         let ky = y + ((KV_ROW - ui.text_line_height()) * 0.5).round();
         dl.add_text([x, ky], theme::DIM, theme::fit(ui, key, KV_KEY - 8.0));

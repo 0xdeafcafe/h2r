@@ -10,9 +10,9 @@ use std::f32::consts::PI;
 use dear_imgui_rs::{DrawFlags, TextureId, Ui};
 
 use super::{
-    ACCENT, BOLD_FONT, CAPTION_FONT, CONTROL_BORDER, CONTROL_BORDER_HOVER, CONTROL_R, Chevron, DIM, FAINT, Face,
+    ACCENT, BOLD_FONT, CAPTION_FONT, CONTAINER_R, CONTROL_BORDER, CONTROL_BORDER_HOVER, Chevron, DIM, FAINT, Face,
     IMAGE, MEDIUM_FONT, PICTURE_TIP, Paint, Press, RULE, TEXT, black, caption_line, chevron_on, control_h, faded,
-    card_nav_ring, container_r, fit, icon_size, ink, nav_ring, paint, paint_card_face, pill_r, press_box, rgb, white,
+    card_nav_ring, fit, icon_size, ink, nav_ring, paint, paint_card_face, pill_r, press_box, rgb, white,
     wrap_lines, BADGE_PAD, EDGE, GAP, GROUP_GAP, PAGE_MARGIN, TIGHT, WINDOW_PADDING,
 };
 
@@ -529,7 +529,7 @@ pub fn hero(ui: &Ui, look: &HeroLook<'_>) -> HeroRoom {
         dl.add_rect(a, [x + HERO_RAIL, b[1]], ink(accent)).filled(true).build();
         // The gradients and portrait quad have no corner flags. Cover only
         // the outside of each corner with the surrounding page colour.
-        let r = container_r(0.0).min(w * 0.5).min(h * 0.5);
+        let r = CONTAINER_R.min(w * 0.5).min(h * 0.5);
         if r > 0.0 {
             let _clip = dl.clip(a, b);
             let (left, right, top, bottom) = (x + r, b[0] - r, y + r, b[1] - r);
@@ -543,7 +543,7 @@ pub fn hero(ui: &Ui, look: &HeroLook<'_>) -> HeroRoom {
     if let Some((texture, size, fw, fh)) = frame {
         let at = [x + w - pad - fw, (y + (h - fh) * 0.5).round()];
         let end = [at[0] + fw, at[1] + fh];
-        let radius = container_r(CONTROL_R);
+        let radius = CONTAINER_R;
         dl.add_rect([at[0] + 2.0, at[1] + 6.0], [end[0] + 2.0, end[1] + 6.0], ink(black(0.45)))
             .rounding(radius)
             .filled(true)
@@ -641,7 +641,7 @@ pub fn level_card(ui: &Ui, label: &str, w: f32, card: &CardLook<'_>) -> bool {
     let dl = paint();
     paint_card_face(&dl, [x, y], [x + w, y + h], Face::Well, Press { selected: false, hovered, held });
     let (a, b) = ([x + 1.0, y + 1.0], [x + w - 1.0, y + 1.0 + card_picture_h(w)]);
-    let round = (container_r(0.0) - 1.0).max(0.0);
+    let round = (CONTAINER_R - 1.0).max(0.0);
     match card.picture {
         Some((texture, size)) => {
             let (uv0, uv1) = cover(size, [b[0] - a[0], b[1] - a[1]]);
@@ -672,7 +672,7 @@ pub fn level_card(ui: &Ui, label: &str, w: f32, card: &CardLook<'_>) -> bool {
         dl.add_text([left, top + title_h + TIGHT], ink(DIM), fit(ui, card.line, room));
     }
     let border = if hovered { CONTROL_BORDER_HOVER } else { CONTROL_BORDER };
-    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(container_r(0.0)).build();
+    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(CONTAINER_R).build();
     card_nav_ring(ui);
     clicked
 }
@@ -705,7 +705,7 @@ pub fn start_tile(ui: &Ui, label: &str, size: [f32; 2], tile: &TileLook<'_>) -> 
     let dl = paint();
     paint_card_face(&dl, [x, y], [x + w, y + h], Face::Well, Press { selected: false, hovered, held });
     let (bx, by) = (x + TILE_PAD[0], y + TILE_PAD[1]);
-    let badge_radius = pill_r(TILE_BADGE_R, TILE_BADGE);
+    let badge_radius = pill_r(TILE_BADGE);
     dl.add_rect([bx, by], [bx + TILE_BADGE, by + TILE_BADGE], ink(faded(tile.tint, 0.16)))
         .rounding(badge_radius)
         .filled(true)
@@ -744,7 +744,7 @@ pub fn start_tile(ui: &Ui, label: &str, size: [f32; 2], tile: &TileLook<'_>) -> 
         }
     }
     let border = if hovered || held { CONTROL_BORDER_HOVER } else { CONTROL_BORDER };
-    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(container_r(0.0)).build();
+    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(CONTAINER_R).build();
     card_nav_ring(ui);
     clicked
 }

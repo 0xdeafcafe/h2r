@@ -30,7 +30,7 @@ or hull supplies the position and plane in both cases.
 ## Incursion corridor
 
 Studio checks the route to dispatch on every solved Incursion destination
-in `crates/apps/studio/src/director/live/place/native.rs`. The canyon has
+in `crates/apps/studio-director/src/director/live/place/native.rs`. The canyon has
 no dispatch.
 
 Call `director.incursion` on the [Studio socket](../../apps/studio/director.md#incursion-api).
@@ -69,6 +69,7 @@ sequences and the measured points. A failed check rejects the proposal.
 The line from the seam approach to the dispatch control runs into the
 crest. The ally starts 4.5 wu short of the crest in sector 2. Defenders
 stand in sector 3 at 2, 5 and 8 wu from the control toward the ramp.
+
 Studio and the host clip all three lines from the ally against every solid at an
 assumed eye height of 0.6 wu. The report gives `crew`, `defender` and
 `eye_height`. Native perception and response remain up to the game.

@@ -2,11 +2,12 @@
 use winit::event::{ElementState, WindowEvent};
 use winit::window::WindowId;
 
-use super::{Runner, rules_web::Child};
+use super::Runner;
+use studio::RulesChild;
 
 #[derive(Default)]
 pub(super) struct RulesWindow {
-    pub(super) child: Child,
+    pub(super) child: RulesChild,
     pub(super) occluded: bool,
     editor_focus: bool,
     cursor: Option<[f32; 2]>,

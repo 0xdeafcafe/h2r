@@ -9,6 +9,10 @@ on:
     paths:
       - 'crates/apps/studio/**'
       - 'crates/apps/studio-proto/**'
+      - 'crates/apps/studio-director/**'
+      - 'crates/tools/starter-templates/**'
+      - 'content/new-map/**'
+      - 'content/incursion/**'
       - 'crates/engine/native-render/**'
       - 'crates/extensions/game-render/**'
       - 'crates/formats/tags-material/**'
@@ -51,6 +55,7 @@ jobs:
         run: scripts/ci/install-rust.sh
       - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
         with:
+          shared-key: build
           cache-on-failure: true
       - &install-nextest
         name: Install nextest
@@ -62,8 +67,13 @@ jobs:
       - name: Archive Studio and protocol tests
         env:
           H2_GAPS: panic
+          # Match xtask's Studio-only test identity. The launcher check
+          # still compiles against the actual revision.
+          H2_BUILD_SHA: unknown
+          H2_BUILD_BRANCH: unknown
+          SOURCE_DATE_EPOCH: "0"
         run: >-
-          cargo nextest archive --locked --profile xtask -p studio -p studio-proto
+          cargo nextest archive --locked --timings --profile xtask -p studio -p studio-director -p studio-proto
           --archive-file "$RUNNER_TEMP/nextest/studio.tar.zst"
       # Use the same nextest binary to read the archive, including on reruns.
       - id: upload
@@ -77,6 +87,31 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+      - name: Save Cargo test build timings
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: studio-build-timings
+          path: target/cargo-timings/cargo-timing.html
+          overwrite: true
+          retention-days: 7
+
+  # Neither check produces inputs for the test groups. Run alongside the
+  # archive and let only the builder save the shared dependency cache.
+  check:
+    name: Native launcher and web
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/lfs
+      - name: Install Rust
+        run: scripts/ci/install-rust.sh
+      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+        with:
+          shared-key: build
+          save-if: "false"
+      - name: Check the native Studio launcher
+        run: cargo check --locked -p studio --bin h2studio
       - name: Check Studio with web features
         if: ${{ !cancelled() }}
         run: cargo check --locked -p studio --no-default-features --features web
@@ -84,7 +119,7 @@ jobs:
   studio:
     name: Studio (${{ matrix.group }})
     needs: build
-    # A web feature error still leaves the native tests runnable.
+    # A timings upload failure still leaves the test archive usable.
     if: ${{ !cancelled() && needs.build.outputs.archive != '' }}
     runs-on: macos-latest
     timeout-minutes: 90
@@ -97,9 +132,9 @@ jobs:
           - group: headless
             filter: "package(=studio) & test(/^headless::/)"
           - group: director
-            filter: "package(=studio) & test(/^director::/)"
+            filter: "package(=studio-director) | (package(=studio) & test(/^director::/))"
           - group: rest
-            filter: "package(=studio-proto) | not (test(/^api::/) | test(/^headless::/) | test(/^director::/))"
+            filter: "package(=studio-proto) | (package(=studio) & not (test(/^api::/) | test(/^headless::/) | test(/^director::/)))"
     steps:
       # Tests read sources and LFS fixtures from the workspace.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -145,10 +180,9 @@ jobs:
         include:
           - name: Map loading
             packages: -p native-render -p game-render -p tags-material
-          - name: Scheduling and timing
-            packages: -p background -p timeline
           - name: Content tools
             packages: -p hud-kit -p hud-kit-core -p scenario-edit -p geometry-edit
+            scheduling: true
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: ./.github/actions/lfs
@@ -160,4 +194,10 @@ jobs:
           cache-on-failure: true
       - *install-nextest
       - name: Run disc-free tests
+        id: suite
         run: cargo xtask test --no-ledger ${{ matrix.packages }}
+      # These two small crates have no external dependencies. Reuse the
+      # checkout and xtask without unifying features with the tools.
+      - name: Scheduling and timing
+        if: ${{ !cancelled() && matrix.scheduling && steps.suite.outcome != 'skipped' }}
+        run: cargo xtask test --no-ledger -p background -p timeline

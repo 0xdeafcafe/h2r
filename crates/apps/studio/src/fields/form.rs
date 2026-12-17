@@ -374,7 +374,7 @@ pub(super) fn note_box(ui: &Ui, text: &str) {
     let bottom = ui.item_rect_max()[1] + NOTE_PAD;
     ui.get_window_draw_list()
         .add_rect([x, y], [x + width, bottom], theme::RULE)
-        .rounding(theme::container_r(3.0))
+        .rounding(theme::CONTAINER_R)
         .build();
     ui.set_cursor_screen_pos([x, bottom]);
     ui.dummy([width, 0.0]);

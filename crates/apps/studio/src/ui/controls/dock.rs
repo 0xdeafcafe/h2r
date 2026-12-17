@@ -67,11 +67,11 @@ pub fn column(ui: &Ui, id: &str, size: [f32; 2], side: Side, body: impl FnOnce()
     let mut more = false;
     {
         let _bg = ui.push_style_color(StyleColor::ChildBg, theme::SIDEBAR);
-        let _pane = ui.push_style_var(StyleVar::ChildRounding(theme::pane_r()));
+        let _pane = ui.push_style_var(StyleVar::ChildRounding(theme::PANE_R));
         let _pad = ui.push_style_var(StyleVar::WindowPadding([EDGE, theme::GAP]));
         crate::theme::scroll_region(ui, id, [inner[0], body_h], dear_imgui_rs::WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING, "the dock's body, which scrolls", || {
             let _face = theme::panel_face(ui, false);
-            let _wells = ui.push_style_var(StyleVar::ChildRounding(theme::control_r(theme::CHILD_R)));
+            let _wells = ui.push_style_var(StyleVar::ChildRounding(theme::CONTROL_R));
             body();
             let overflows = ui.scroll_max_y() > 1.0;
             more = ui.scroll_max_y() - ui.scroll_y() > 1.0;
@@ -108,7 +108,7 @@ const CUE_H: f32 = 28.0;
 /// cue covers no control.
 fn more_below([x, y]: [f32; 2], [w, h]: [f32; 2], more: bool) {
     let dl = theme::paint();
-    dl.add_rect([x, y], [x + w, y + h], theme::PANE).rounding(theme::pane_r()).filled(true).build();
+    dl.add_rect([x, y], [x + w, y + h], theme::PANE).rounding(theme::PANE_R).filled(true).build();
     dl.add_line([x, y + 0.5], [x + w, y + 0.5], theme::LINE).build();
     if more {
         let [cx, cy] = [(x + w * 0.5).round(), (y + h * 0.5).round()];
@@ -127,7 +127,7 @@ pub fn rail(ui: &Ui, id: &str, h: f32, side: Side, items: &[ToolItem]) -> Option
     let mut picked = None;
     {
         let _bg = ui.push_style_color(StyleColor::ChildBg, theme::RAIL_BG);
-        let _pane = ui.push_style_var(StyleVar::ChildRounding(theme::pane_r()));
+        let _pane = ui.push_style_var(StyleVar::ChildRounding(theme::PANE_R));
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         crate::theme::scroll_region(ui, id, [theme::RAIL_W - 1.0, h], WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE, ChildFlags::ALWAYS_USE_WINDOW_PADDING, "the rail", || {
                 let _face = theme::panel_face(ui, false);

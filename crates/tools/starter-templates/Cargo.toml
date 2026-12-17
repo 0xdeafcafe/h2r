@@ -1,0 +1,14 @@
+[package]
+name = "starter-templates"
+description = "Built-in map template sources and their multiplayer shader roles"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+serde.workspace = true
+serde_yaml_ng.workspace = true
+
+[lints]
+workspace = true

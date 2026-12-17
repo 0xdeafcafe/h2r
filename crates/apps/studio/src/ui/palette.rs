@@ -1463,7 +1463,7 @@ fn chip_at(ui: &Ui, draw: &DrawListMut<'_>, right: f32, y: f32, h: f32, text: &s
     let chip_h = ui.text_line_height() + 2.0 * theme::TIGHT;
     let top = y + (h - chip_h) * 0.5;
     draw.add_rect([x, top], [x + w, top + chip_h], fill)
-        .rounding(theme::pill_r(theme::CONTROL_R, chip_h))
+        .rounding(theme::pill_r(chip_h))
         .filled(true)
         .build();
     draw.add_text([x + theme::BADGE_PAD, top + theme::TIGHT], ink, text);

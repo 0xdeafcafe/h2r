@@ -428,9 +428,9 @@ impl Tile {
         let dl = theme::paint();
         let end = [x + w, y + TILE_H];
         let fill = if held { theme::CONTROL_PRESS } else if hot { theme::CONTROL_HOVER } else { theme::PANE };
-        dl.add_rect([x, y], end, fill).rounding(theme::container_r(0.0)).filled(true).build();
+        dl.add_rect([x, y], end, fill).rounding(theme::CONTAINER_R).filled(true).build();
         let line = if hot { theme::LINE_HOVER } else { theme::LINE };
-        dl.add_rect([x + 0.5, y + 0.5], [end[0] - 0.5, end[1] - 0.5], line).rounding(theme::container_r(0.0)).build();
+        dl.add_rect([x + 0.5, y + 0.5], [end[0] - 0.5, end[1] - 0.5], line).rounding(theme::CONTAINER_R).build();
         let room = (w - 2.0 * PAD).max(1.0);
         if let Some(pic) = model {
             image(ui, pic, [x + PAD, y + theme::TIGHT], [room, TILE_H - 2.0 * theme::TIGHT]);
@@ -466,7 +466,7 @@ fn image(ui: &Ui, (id, [w, h]): Picture, [x, y]: [f32; 2], [width, height]: [f32
     let fit = (width / w.max(1) as f32).min(height / h.max(1) as f32);
     let (a, b) = (w as f32 * fit, h as f32 * fit);
     let p = [x + (width - a) * 0.5, y + (height - b) * 0.5];
-    ui.get_window_draw_list().add_image_rounded(id, p, [p[0] + a, p[1] + b], [0.0; 2], [1.0; 2], theme::IMAGE, theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL);
+    ui.get_window_draw_list().add_image_rounded(id, p, [p[0] + a, p[1] + b], [0.0; 2], [1.0; 2], theme::IMAGE, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
 }
 
 #[cfg(test)]

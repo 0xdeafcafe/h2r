@@ -170,7 +170,7 @@ impl Visual {
     fn well_box(ui: &Ui, origin: [f32; 2], width: f32, height: f32) {
         let dl = ui.get_window_draw_list();
         dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::INPUT)
-            .rounding(theme::container_r(6.0))
+            .rounding(theme::CONTAINER_R)
             .filled(true)
             .build();
         dl.add_rect(
@@ -178,7 +178,7 @@ impl Visual {
             [origin[0] + width - 0.5, origin[1] + height - 0.5],
             theme::RULE,
         )
-        .rounding(theme::container_r(6.0))
+        .rounding(theme::CONTAINER_R)
         .build();
     }
 
@@ -229,16 +229,16 @@ impl Visual {
             Some(Ok(Media::Image(pic))) => {
                 if let Some(tex) = pictures.picture(gpu, slot, pic) {
                     let (p0, p1) = fitted(pic.width as f32, pic.height as f32);
-                    dl.add_image_rounded(tex, p0, p1, [0.0, 0.0], [1.0, 1.0], tint, theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL);
+                    dl.add_image_rounded(tex, p0, p1, [0.0, 0.0], [1.0, 1.0], tint, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
                 }
             }
             Some(Ok(Media::Model { id, size, .. })) => {
                 let (p0, p1) = fitted(size[0] as f32, size[1] as f32);
-                dl.add_image_rounded(id.texture_id(), p0, p1, [0.0, 0.0], [1.0, 1.0], tint, theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL);
+                dl.add_image_rounded(id.texture_id(), p0, p1, [0.0, 0.0], [1.0, 1.0], tint, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
             }
             Some(Err(message)) => {
                 let (title, hint) = no_preview(message);
-                dl.add_rect(a, b, theme::faded(theme::INPUT, alpha)).rounding(theme::container_r(theme::CONTROL_R)).filled(true).build();
+                dl.add_rect(a, b, theme::faded(theme::INPUT, alpha)).rounding(theme::CONTAINER_R).filled(true).build();
                 let line = ui.text_line_height();
                 let mid = ((a[1] + b[1]) * 0.5 - line).round();
                 let room = b[0] - a[0] - 16.0;
@@ -292,7 +292,7 @@ impl Visual {
             }
         }
         // What the picture draws and what it does not, under it in a well.
-        let _image = ui.push_style_var(dear_imgui_rs::StyleVar::ImageRounding(theme::container_r(0.0)));
+        let _image = ui.push_style_var(dear_imgui_rs::StyleVar::ImageRounding(theme::CONTAINER_R));
         let covers = coverage(key.group, pixel_doc(app, key).is_some());
         match self.current.as_ref().map(|(_, value)| value) {
             Some(Ok(Media::Image(pic))) => {
@@ -576,7 +576,7 @@ impl Sound {
             Some(Ok(audio)) => wave_at(&ui.get_window_draw_list(), &audio.waveform, a, [b[0] - a[0], b[1] - a[1]], alpha),
             Some(Err(message)) => {
                 let dl = ui.get_window_draw_list();
-                dl.add_rect(a, b, theme::faded(theme::INPUT, alpha)).rounding(theme::container_r(6.0)).filled(true).build();
+                dl.add_rect(a, b, theme::faded(theme::INPUT, alpha)).rounding(theme::CONTAINER_R).filled(true).build();
                 let ty = ((a[1] + b[1] - ui.text_line_height()) * 0.5).round();
                 dl.add_text([a[0] + 8.0, ty], theme::faded(theme::DIM, alpha), theme::fit(ui, message, width - 16.0));
             }
@@ -608,7 +608,7 @@ fn wave_at(dl: &dear_imgui_rs::DrawListMut<'_>, peaks: &[[i16; 2]], origin: [f32
     let mid = origin[1] + height * 0.5;
     let step = width / peaks.len().max(1) as f32;
     dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::faded(theme::INPUT, alpha))
-        .rounding(theme::container_r(6.0))
+        .rounding(theme::CONTAINER_R)
         .filled(true)
         .build();
     dl.add_line([origin[0], mid.round() + 0.5], [origin[0] + width, mid.round() + 0.5], theme::faded(theme::RULE, alpha)).build();

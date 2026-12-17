@@ -61,10 +61,10 @@ struct Preference {
 }
 
 #[derive(Serialize)]
-pub(crate) struct Preferences(Vec<Preference>);
+pub struct Preferences(Vec<Preference>);
 
 impl Preferences {
-    pub(crate) fn parse(value: Option<&Value>) -> Result<Self, String> {
+    pub fn parse(value: Option<&Value>) -> Result<Self, String> {
         let defaults;
         let data = match value {
             Some(v) => v,
@@ -211,7 +211,7 @@ fn features(p: &Place) -> Result<Vector, String> {
     }))
 }
 
-pub(in crate::director::live) fn inspect(
+pub fn inspect(
     p: &Place,
     model: Option<&Value>,
 ) -> Result<Value, String> {

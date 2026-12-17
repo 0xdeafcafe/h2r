@@ -130,7 +130,7 @@ pub fn list_heading_space(ui: &Ui) {
 /// A picture in the editor. Scope its corners to this item so tiled textures
 /// and the game view keep all their pixels.
 pub(crate) fn media_image(ui: &Ui, texture: dear_imgui_rs::TextureId, size: [f32; 2]) {
-    let _image = ui.push_style_var(StyleVar::ImageRounding(theme::container_r(0.0)));
+    let _image = ui.push_style_var(StyleVar::ImageRounding(theme::CONTAINER_R));
     ui.image(texture, size);
 }
 
@@ -183,15 +183,15 @@ pub fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
         let top = y + ((THUMB_ROW_H - THUMB) * 0.5).round();
         let (a, b) = ([left, top], [left + THUMB, top + THUMB]);
         match t {
-            RowThumb::Image(tex) => ui.get_window_draw_list().add_image_rounded(tex, a, b, [0.0; 2], [1.0; 2], theme::IMAGE, theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL),
+            RowThumb::Image(tex) => ui.get_window_draw_list().add_image_rounded(tex, a, b, [0.0; 2], [1.0; 2], theme::IMAGE, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL),
             RowThumb::Glyph(glyph, colour) => {
-                dl.add_rect(a, b, theme::WELL).filled(true).rounding(theme::container_r(theme::CONTROL_R)).build();
+                dl.add_rect(a, b, theme::WELL).filled(true).rounding(theme::CONTAINER_R).build();
                 let _icon = theme::icon_size(ui, theme::ICON_BUTTON_SIZE);
                 let [gw, gh] = ui.calc_text_size(glyph);
                 dl.add_text([(left + (THUMB - gw) * 0.5).round(), (top + (THUMB - gh) * 0.5).round()], colour, glyph);
             }
         }
-        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::LINE_STRONG).rounding(theme::container_r(theme::CONTROL_R)).build();
+        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::LINE_STRONG).rounding(theme::CONTAINER_R).build();
         left += THUMB + theme::GAP;
     }
     let right = x + width - inset - if r.trailing.is_some() { trail + theme::GAP } else { 0.0 };
@@ -208,7 +208,7 @@ pub fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
             break;
         }
         let cy = top + line + theme::TIGHT;
-        dl.add_rect([cx, cy], [cx + cw, cy + line], theme::WELL).filled(true).rounding(theme::pill_r(theme::CONTROL_R, line)).build();
+        dl.add_rect([cx, cy], [cx + cw, cy + line], theme::WELL).filled(true).rounding(theme::pill_r(line)).build();
         theme::caption_text(ui, &dl, [cx + theme::BADGE_PAD, cy + ((line - theme::CAPTION_SIZE) * 0.5).round() - 1.0], theme::FAINT, chip);
         cx += cw + 4.0;
     }

@@ -436,7 +436,7 @@ fn shown(path: &Path) -> String {
 /// picked row beside it, each pane with a scroll of its own. `dialogs`
 /// lets the page open the system's file pickers.
 pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut GamesUi, dialogs: bool, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
-    let _tips = ui.push_style_var(dear_imgui_rs::StyleVar::WindowRounding(theme::tooltip_r(0.0)));
+    let _tips = ui.push_style_var(dear_imgui_rs::StyleVar::WindowRounding(theme::TOOLTIP_R));
     app.poll_content();
     if let Some(source) = app.take_games_source() {
         // A repair must show the source even if the last visit was a search.
@@ -618,7 +618,7 @@ fn skeleton(ui: &Ui) {
         ui.dummy([w, h]);
         let share = [0.8, 0.6, 0.7, 0.5, 0.75, 0.55][n];
         let inset = (h - ui.text_line_height()) * 0.5;
-        dl.add_rect([x + 8.0, y + inset], [x + 8.0 + (w - 16.0) * share, y + h - inset], theme::INPUT).rounding(theme::control_r(theme::CONTROL_R)).filled(true).build();
+        dl.add_rect([x + 8.0, y + inset], [x + 8.0 + (w - 16.0) * share, y + h - inset], theme::INPUT).rounding(theme::CONTROL_R).filled(true).build();
     }
 }
 

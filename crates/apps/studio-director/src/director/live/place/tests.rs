@@ -298,7 +298,7 @@ fn native_corridor_requires_real_support_and_headroom_even_with_unchanged_marker
         .unwrap();
     let mut ceiling = p.instances[walk].clone();
     ceiling.id = "obstruction".into();
-    crate::director::expedition::crossing::place_on_chord(
+    crate::director::site::place_on_chord(
         std::slice::from_mut(&mut ceiling),
         [0., 0., 1.],
         [0.; 2],

@@ -353,5 +353,32 @@ fn read_ground(link: &mut dyn GameLink, spec: &Spec, prefix: &str) -> Result<Gro
     Ground::read(link, [x0, y0], [nx, ny], true)
 }
 
+
+/// Place a straight site on a chord of the road. The shear keeps both ends
+/// in planes of constant x, so a bend leaves no wedge between wall panels.
+/// Apply the inverse transpose to the collision normals and keep them unit.
+pub fn place_on_chord(
+    instances: &mut [Instance],
+    origin: [f32; 3],
+    slope: [f32; 2],
+) {
+    let [x, y, z] = origin;
+    let [dy, dz] = slope;
+    for hull in instances.iter_mut().flat_map(|i| &mut i.hulls) {
+        for p in hull.faces.iter_mut().flat_map(|f| &mut f.ring) {
+            p[1] += y + dy * p[0];
+            p[2] += z + dz * p[0];
+            p[0] += x;
+        }
+        for plane in &mut hull.planes {
+            let [a, b, c, d] = *plane;
+            let a = a - dy * b - dz * c;
+            let d = d + a * x + b * y + c * z;
+            let len = a.hypot(b).hypot(c);
+            *plane = [a, b, c, d].map(|v| v / len);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

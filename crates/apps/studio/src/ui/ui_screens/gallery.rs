@@ -193,7 +193,7 @@ pub fn show(ui: &Ui, app: &mut App, st: &mut GalleryUi, gpu: &mut Gpu<'_>, at: B
             let dl = ui.get_window_draw_list();
             dl.add_rect(min, max, theme::RAISED)
                 .filled(true)
-                .rounding(theme::container_r(4.0))
+                .rounding(theme::CONTAINER_R)
                 .build();
             let thumb = app.ui_screens.gallery.thumb(&tile.pick);
             let mut message = None;
@@ -213,7 +213,7 @@ pub fn show(ui: &Ui, app: &mut App, st: &mut GalleryUi, gpu: &mut Gpu<'_>, at: B
                             [0.0, 0.0],
                             [1.0, 1.0],
                             theme::IMAGE,
-                            theme::container_r(0.0),
+                            theme::CONTAINER_R,
                             dear_imgui_rs::DrawFlags::ROUND_TOP,
                         );
                     }
@@ -232,7 +232,7 @@ pub fn show(ui: &Ui, app: &mut App, st: &mut GalleryUi, gpu: &mut Gpu<'_>, at: B
             } else {
                 (theme::RULE, 1.0)
             };
-            dl.add_rect(min, max, edge).rounding(theme::container_r(4.0)).thickness(width).build();
+            dl.add_rect(min, max, edge).rounding(theme::CONTAINER_R).thickness(width).build();
 
             // The name, and a badge: how many checks found something.
             let badge = thumb.filter(|t| t.checked).map(|t| {

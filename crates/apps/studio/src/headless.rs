@@ -502,7 +502,7 @@ fn draw_callouts(ui: &dear_imgui_rs::Ui, scene: &Scene, callouts: &[(String, Str
         let (p0, p1) = ([r[0] + 2.0, r[1] + 2.0], [r[2] - 2.0, r[3] - 2.0]);
         dl.add_rect(p0, p1, CALLOUT)
             .thickness(3.0)
-            .rounding(crate::theme::control_r(4.0))
+            .rounding(crate::theme::CONTROL_R)
             .build();
         if badge.is_empty() {
             continue;

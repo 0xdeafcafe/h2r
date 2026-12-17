@@ -9,21 +9,13 @@
 //! `api/director.rs`. World units throughout; ticks are game ticks at 30
 //! a second.
 
-pub mod actions;
+pub use studio_director::director::{actions, gate, places, plan, policy, site, templates, terrain, trace};
 pub mod brain;
 pub mod expedition;
-pub mod gate;
 pub mod live;
 pub mod obs;
-pub mod places;
-pub mod plan;
-pub mod policy;
 pub mod replay;
 pub mod run;
-pub mod site;
-pub mod templates;
-pub mod terrain;
-pub mod trace;
 
 pub use run::Handle;
 

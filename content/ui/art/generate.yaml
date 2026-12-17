@@ -230,8 +230,8 @@ jobs:
     like: 0
     style: mode-silhouette
     references: [{bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 0}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 1}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 3}]
-    prompt: "A single chunky die bouncing on one corner, with a star cut through its front face and three round pips on the side. Two short impact ticks kick out beneath it."
-    review: {note: "Check that the star and the bounce read at panel size."}
+    prompt: "Two open-topped armoured jeeps in profile charging toward each other from left and right, their front bumpers almost touching in the centre, a rider standing up in each. Large, filling the frame."
+    review: {note: "Jousting: two open jeeps charging each other, a rider in each. Beside Slayer and Oddball at 256 by 128."}
 
   - id: picture-firefight-2
     title: Firefight Select Game picture
@@ -241,8 +241,8 @@ jobs:
     like: 0
     style: mode-silhouette
     references: [{bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 0}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 1}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 3}]
-    prompt: "A wave of three angular alien helmets facing forwards. One looms large in front, with two smaller helmets rising behind it on either side. Cut a single deep V-shaped eye slit through each face."
-    review: {note: "Keep the three heads distinct at 256 by 128, with the front one dominant."}
+    prompt: "A tall alien warrior standing front, full length, in angular armour: a long crested helmet swept back over the neck, a four-part split jaw, broad pointed shoulder plates and a narrow waist."
+    review: {note: "The armoured alien that comes in waves, beside Slayer and Oddball at 256 by 128."}
 
   - id: picture-siege-2
     title: Siege Select Game picture
@@ -252,8 +252,8 @@ jobs:
     like: 0
     style: mode-silhouette
     references: [{bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 0}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 1}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 3}]
-    prompt: "A squat fortress with a split down the middle and a short pennant flying over one tower. A broad arrow cut through the wall points straight up through the breach."
-    review: {note: "Check that the breach reads as an advance through the wall."}
+    prompt: "An armoured soldier seen from the side, from the knees up, pushing a tall banner flag on a pole into a low rounded mound; the flag streams to the right. One large shape."
+    review: {note: "A soldier planting the banner on the site. Beside Slayer and Oddball at 256 by 128."}
 
   - id: picture-incursion
     title: Incursion Select Game picture
@@ -263,8 +263,8 @@ jobs:
     like: 0
     style: mode-silhouette
     references: [{bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 0}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 1}, {bitmap: 'ui\screens\game_shell\mp_game_select\mp_games', image: 3}]
-    prompt: "A folding map opening in three bold zigzag panels, the last panel still floating a little way off to the right. Cut one broad compass needle through the centre, pointing into the gap."
-    review: {note: "The lone needle and the unfolding edge should read together at panel size."}
+    prompt: "A lone armoured soldier in profile striding to the right toward a tall angular doorway. Inside the doorway the view is split into four different terrains, like a portal to one of them: a mountain range, a forest, a canyon and a shoreline, each cut as a bold shape."
+    review: {note: "The Director's map as a portal: a lone soldier walking toward a doorway split into four terrains. Beside Slayer and Oddball at 256 by 128."}
 
   - id: icon-incursion
     title: Incursion icon
@@ -274,8 +274,8 @@ jobs:
     like: 0
     style: mode-icon
     references: [{bitmap: mp_games2, image: 0}, {bitmap: mp_games2, image: 1}, {bitmap: mp_games2, image: 2}]
-    prompt: "A compact folded map with a zigzag top and bottom edge. Cut one large compass needle through the middle, pointing up and right."
-    review: {note: "Check the needle at 40 pixels beside the other menu icons and against the Incursion picture."}
+    prompt: "A doorway with a thick white frame and a peaked top. Its black opening is quartered: a white mountain range fills the upper left quarter, a white pine tree the upper right, a white canyon wall the lower left and white waves the lower right: a portal to four different terrains."
+    review: {note: "A doorway that is a portal to four terrains. At 40 pixels beside the Skull and Crown icons."}
 
   # Xbox Live hub pane pictures: images added to the xbox_live bitmap, shaped
   # like its image 2. custom_games.rs PANE_PICTURES maps each id to its pane;

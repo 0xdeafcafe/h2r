@@ -248,8 +248,8 @@ impl Cx<'_, '_> {
 fn draw_picture(ui: &Ui, kind: ViewAs, v: &[f32], at: [f32; 2], size: [f32; 2]) {
     let dl = ui.get_window_draw_list();
     let end = [at[0] + size[0], at[1] + size[1]];
-    dl.add_rect(at, end, theme::INPUT).rounding(theme::container_r(6.0)).filled(true).build();
-    dl.add_rect([at[0] + 0.5, at[1] + 0.5], [end[0] - 0.5, end[1] - 0.5], theme::RULE).rounding(theme::container_r(6.0)).build();
+    dl.add_rect(at, end, theme::INPUT).rounding(theme::CONTAINER_R).filled(true).build();
+    dl.add_rect([at[0] + 0.5, at[1] + 0.5], [end[0] - 0.5, end[1] - 0.5], theme::RULE).rounding(theme::CONTAINER_R).build();
     let pad = 14.0;
     let centre = [at[0] + size[0] * 0.5, at[1] + size[1] * 0.5];
     let reach = (size[0].min(size[1]) * 0.5 - pad).max(1.0);

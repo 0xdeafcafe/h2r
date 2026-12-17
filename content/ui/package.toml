@@ -190,6 +190,7 @@ inputs = [
     "art/icon-siege.png",
     "art/icon-forge.png",
     "art/icon-party-games.png",
+    "art/icon-incursion.png",
 ]
 
 # VR prompts share a 128 px bitmap in the menu and gameplay maps.
@@ -285,7 +286,7 @@ inputs = [
     "art/picture-voice.png",
 ]
 
-# The large Select Game pictures for the three script game types.
+# Select Game pictures. Keep the original three slots in place.
 [[item]]
 kind = "bitmap-images"
 tag = 'ui\screens\game_shell\mp_game_select\mp_games'
@@ -295,6 +296,10 @@ inputs = [
     "art/picture-party-games.png",
     "art/picture-firefight.png",
     "art/picture-siege.png",
+    "art/picture-party-games-2.png",
+    "art/picture-firefight-2.png",
+    "art/picture-siege-2.png",
+    "art/picture-incursion.png",
 ]
 
 # The campaign loading screen as primitive data: the game bakes the same file

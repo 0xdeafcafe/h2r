@@ -805,9 +805,9 @@ fn cards(ui: &Ui, report: &Report, clicks: &mut Vec<Click>) {
         for (top, _, verdict) in drawn {
             let (colour, _, _) = verdict_look(verdict);
             let max = [top[0] + width, bottom];
-            dl.add_rect(top, max, theme::RULE).rounding(theme::container_r(theme::CONTROL_R)).build();
+            dl.add_rect(top, max, theme::RULE).rounding(theme::CONTAINER_R).build();
             dl.add_rect(top, [top[0] + 3.0, bottom], colour)
-                .rounding(theme::pill_r(1.0, 3.0))
+                .rounding(theme::pill_r(3.0))
                 .filled(true)
                 .build();
         }

@@ -410,7 +410,7 @@ fn flag_lane(
     let live = committed.map_or_else(Vec::new, |c| edit::spans(&c.keys, ticks));
     for (s, z) in edit::spans(&c.keys, ticks) {
         let (a, b) = (g.at(s as f32), g.at(z as f32));
-        dl.add_rect([a, ly + 3.0], [b, ly + LANE - 3.0], theme::faded(theme::OK, 0.8)).rounding(theme::control_r(3.0)).filled(true).build();
+        dl.add_rect([a, ly + 3.0], [b, ly + LANE - 3.0], theme::faded(theme::OK, 0.8)).rounding(theme::CONTROL_R).filled(true).build();
     }
     for (si, &(s, z)) in live.iter().enumerate() {
         let (a, b) = (g.at(s as f32), g.at(z as f32));

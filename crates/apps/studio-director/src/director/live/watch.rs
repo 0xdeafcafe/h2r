@@ -1,12 +1,12 @@
 //! A small rolling route, including changes of mind between pushes.
-use crate::director::expedition::driver::Sample;
+use crate::director::obs::Sample;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 
 // Map ticks, independent of wall time and the cadence of model turns.
 const DWELL: u64 = 120;
 const SETTLE: u64 = 30;
-pub(super) const MAX_GAP: u64 = 30;
+pub const MAX_GAP: u64 = 30;
 
 struct Stay {
     id: u64,
@@ -32,7 +32,7 @@ fn moved([x, y, z]: [f32; 3], pos: [f32; 3]) -> bool {
 }
 
 #[derive(Default)]
-pub(super) struct Watch {
+pub struct Watch {
     pub sequence: u64,
     pub route: VecDeque<Value>,
     pub events: VecDeque<Value>,
@@ -49,7 +49,7 @@ pub(super) struct Watch {
     seen: BTreeMap<&'static str, Seen>,
 }
 
-pub(super) fn remember(list: &mut VecDeque<Value>, max: usize, row: Value) {
+pub fn remember(list: &mut VecDeque<Value>, max: usize, row: Value) {
     if list.len() >= max {
         list.pop_front();
     }
