@@ -1,9 +1,13 @@
 //! Read-only facts at the head of Tag data. Paths are the form's own,
 //! including list indices. No offsets or pointers come from the table.
-use super::{Row, find, row, titles};
+use super::{Cx, PanelState, Row, empty_list, find, row, titles};
 use crate::app::{TagDoc, tag_api};
+use crate::theme;
+use crate::ui::controls::{self, sheet};
+use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 use map::{FourCC, TagId};
-use tags::registry::Kind;
+use std::sync::Arc;
+use tags::registry::{Field, Kind, Layout};
 
 const PAGE: usize = 6;
 const LOADED: &str = "magazines[0].rounds_loaded_maximum";
@@ -63,7 +67,7 @@ struct Root<'a> {
 }
 
 impl Root<'_> {
-    fn facts(&self, group: FourCC, default: impl Fn(&tags::registry::Field) -> Option<f64>) -> Facts {
+    fn facts(&self, group: FourCC, default: impl Fn(&Field) -> Option<f64>) -> Facts {
         let table = curated(group);
         let mut tiles = Vec::new();
         let mut scalars = Vec::new();
@@ -118,7 +122,7 @@ impl Root<'_> {
         Facts { tiles, set, total: self.rows.len() }
     }
 
-    fn is_set(&self, r: &Row, default: &impl Fn(&tags::registry::Field) -> Option<f64>) -> bool {
+    fn is_set(&self, r: &Row, default: &impl Fn(&Field) -> Option<f64>) -> bool {
         if let Some(list) = r.list {
             return list.count > 0;
         }
@@ -219,13 +223,6 @@ fn decimal(n: f64) -> String {
     format!("{n:.2}").trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
-use super::{Cx, PanelState, empty_list};
-use crate::theme;
-use crate::ui::controls::{self, sheet};
-use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
-use std::sync::Arc;
-use tags::registry::Layout;
-
 type Picture = (TextureId, [u32; 2]);
 
 #[derive(Default)]
@@ -314,7 +311,7 @@ impl State {
         let lead = if portrait { TILE_H + 2.0 * PAD } else { 0.0 };
         let room = inner - lead;
         let n = tiles.len();
-        let across = ((room / sheet::S) as usize).max(1).min(n.max(1));
+        let across = (((room + PAD) / (sheet::S + 3.0 * PAD)) as usize).max(1).min(n.max(1));
         let lines = n.div_ceil(across);
         let cols = n.div_ceil(lines.max(1)).max(1);
         let step = (room + PAD) / cols as f32;
@@ -350,12 +347,15 @@ impl State {
         }
         // Scope Tab to this pane. The application does not enable global
         // ImGui keyboard navigation. Leave text edits and other panes alone.
+        let io = ui.io();
+        let tab = ui.is_key_pressed_with_repeat(Key::Tab, false)
+            && !io.want_text_input() && !io.key_super() && !io.key_ctrl() && !io.key_alt();
         if !ui.is_window_focused() || ui.is_any_item_active() || ui.is_mouse_clicked(MouseButton::Left)
-            || ui.is_key_pressed(Key::Escape) || ui.scroll_y() >= foot - y
+            || ui.is_key_pressed(Key::Escape) || ui.scroll_y() >= foot - y + theme::control_h()
         {
             self.focus = None;
-        } else if ui.is_key_pressed(Key::Tab) && !ui.io().want_text_input() {
-            self.focus = if ui.io().key_shift() {
+        } else if tab {
+            self.focus = if io.key_shift() {
                 self.focus.map_or(Some(n), |i| i.checked_sub(1))
             } else {
                 self.focus.map_or(Some(0), |i| (i < n).then_some(i + 1))
@@ -366,6 +366,9 @@ impl State {
             let left = x + PAD + lead + (step * (i % cols) as f32).round();
             let y = top + (TILE_H + PAD) * (i / cols) as f32;
             ui.set_cursor_screen_pos([left, y]);
+            if tab && self.focus == Some(i) {
+                ui.set_keyboard_focus_here();
+            }
             let model = if tile.path == "model" { picture } else { None };
             if tile.draw(ui, (step - PAD).floor().max(1.0), model, self.focus == Some(i)) {
                 jump = Some(tile.path.as_str());
@@ -377,6 +380,9 @@ impl State {
             let text = if changed == controls::UNCOUNTED { "Changed".into() } else { format!("{changed} changed") };
             let w = ui.calc_text_size(&text)[0] + PAD;
             let h = theme::control_h();
+            if tab && self.focus == Some(n) {
+                ui.set_keyboard_focus_here();
+            }
             let (click, hot, _) = theme::press_box(ui, &format!("{text}###summary-changed"), [w.min(inner), h]);
             let baseline = foot + ((h - ui.text_line_height()) * 0.5).round();
             dl.add_text([x + PAD, baseline], theme::ACCENT_BRIGHT, &text);
@@ -421,7 +427,8 @@ impl Tile {
             let ink = if self.set { theme::TEXT } else { theme::DIM };
             dl.add_text([x + PAD, y + 22.0], ink, controls::fit_text(ui, &self.value, room));
         }
-        ui.set_item_tooltip(format!("Go to {} · {}", self.label, self.value.replace(['\n', '\r'], " ")));
+        let value = self.value.trim_end_matches('.').replace(['\n', '\r'], " ");
+        ui.set_item_tooltip(format!("Go to {} · {value}", self.label));
         clicked || enter(ui, focus)
     }
 }
