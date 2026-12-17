@@ -123,7 +123,7 @@ appended keys in ascending order. The cap applies only to this call.
       │ a vertex:  sky share = open rays / 16 cosine-spread rays on its side     (every other patch sample,
       │            sun share = 1 ray towards the light that casts                 the rest from neighbours)
       │ against:   every patch (the height grids)   patches::segment
-      │            the instances' hulls             hulls::enter
+      │            instance hulls in a box tree    hulls::enter
       │            the level's drawn triangles      sky_view::Occluders
       ▼
  bodies::ModelLight, 4 bytes a vertex [sky, sun, 0, 255]         its buffer alone is made again

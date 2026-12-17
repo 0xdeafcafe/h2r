@@ -32,7 +32,8 @@ use native_render::bodies::{BodyModel, ModelLight};
 use native_render::level_world::sky_view::{self, Occluders};
 use native_render::model_gpu::{self, BuiltLight, Lighting};
 use native_render::sun_tiles_gpu::SunMesh;
-use sim_collision::hulls::{self, Hull};
+mod solids;
+use solids::Solids;
 use sim_collision::patches::{self as grids, Grid, Set};
 
 /// How far a caster shades, in world units: a ray looks this far for built
@@ -100,58 +101,6 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// One convex solid of an instance and its box.
-struct Solid {
-    hull: Hull,
-    opaque: bool,
-    lo: [f32; 3],
-    hi: [f32; 3],
-}
-
-impl Solid {
-    /// The solid of `faces` (rings, counter-clockwise seen from outside);
-    /// `None` with no face of three points.
-    fn of(piece: &agent::hot::instances::Hull) -> Option<Self> {
-        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
-        let mut planes = Vec::new();
-        // A window frame can share the instance with its panes. Only a
-        // wholly glazed hull passes light. Keep its planes for footing.
-        let opaque = piece.faces.iter().any(|f| f.material != "starter/forerunner_glass");
-        for face in &piece.faces {
-            let ring = &face.ring;
-            if ring.len() < 3 {
-                continue;
-            }
-            for p in ring {
-                for k in 0..3 {
-                    lo[k] = lo[k].min(p[k]);
-                    hi[k] = hi[k].max(p[k]);
-                }
-            }
-            let (a, b, c) = (ring[0], ring[1], ring[2]);
-            let (u, v) = (sub(b, a), sub(c, a));
-            let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-            let len = dot(n, n).sqrt();
-            if len > 1e-9 && len.is_finite() {
-                let n = n.map(|x| x / len);
-                planes.push([n[0], n[1], n[2], dot(n, a)]);
-            }
-        }
-        (planes.len() >= 4).then_some(Self { hull: Hull { planes }, opaque, lo, hi })
-    }
-
-    /// Whether the segment `from + t * delta`, `t` in 0 to 1, enters it.
-    fn meets(&self, from: [f32; 3], delta: [f32; 3]) -> bool {
-        for k in 0..3 {
-            let (a, b) = (from[k], from[k] + delta[k]);
-            if a.max(b) < self.lo[k] || a.min(b) > self.hi[k] {
-                return false;
-            }
-        }
-        hulls::enter(&self.hull, from, delta, 1.0).is_some()
-    }
-}
-
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -177,7 +126,7 @@ pub(crate) fn fixtures(instances: &[Instance]) -> impl Iterator<Item = [f32; 3]>
 /// instance's hulls and the level's drawn triangles where it has any.
 pub struct Scene {
     patches: Set,
-    solids: Vec<Solid>,
+    solids: Solids,
     level: Option<Arc<Occluders>>,
     balance: Balance,
     fixtures: Vec<[f32; 3]>,
@@ -185,11 +134,7 @@ pub struct Scene {
 
 impl Scene {
     pub fn new(grids: &[Arc<Grid>], instances: &[Instance], level: Option<Arc<Occluders>>) -> Self {
-        let solids = instances
-            .iter()
-            .flat_map(|i| i.hulls.iter())
-            .filter_map(Solid::of)
-            .collect();
+        let solids = Solids::new(instances);
         Self { patches: Set::new().with(grids), solids, level, balance: Balance::Level, fixtures: fixtures(instances).collect() }
     }
 
@@ -207,7 +152,7 @@ impl Scene {
 
     fn built_blocks(&self, from: [f32; 3], delta: [f32; 3]) -> bool {
         grids::segment(&self.patches, from, delta, 1.0).is_some()
-            || self.solids.iter().any(|s| s.opaque && s.meets(from, delta))
+            || self.solids.blocks(from, delta)
     }
 
     /// The share of the sun (towards `to_light`) the point `at` with unit
@@ -248,12 +193,7 @@ impl Scene {
         let depth = radius.max(0.0) + STAND;
         let delta = [0.0, 0.0, -depth];
         let patch = grids::segment(&self.patches, centre, delta, 1.0).map(|h| h.fraction);
-        let solid = self
-            .solids
-            .iter()
-            .filter(|s| s.meets(centre, delta))
-            .filter_map(|s| hulls::enter(&s.hull, centre, delta, 1.0).map(|h| h.fraction))
-            .fold(None, |best: Option<f32>, f| Some(best.map_or(f, |b| b.min(f))));
+        let solid = self.solids.nearest(centre, delta);
         let Some(built) = [patch, solid].into_iter().flatten().reduce(f32::min) else { return false };
         let level = self.level.as_ref().and_then(|l| l.nearest(centre, [0.0, 0.0, -1.0])).map(|h| h.distance);
         level.is_none_or(|d| d >= built * depth)
@@ -678,7 +618,7 @@ pub fn object_light(scene: &Scene, sky: &BuiltLight, centre: [f32; 3], to_light:
         for &p in &scene.fixtures {
             let d = sub(p, centre);
             let d2 = dot(d, d);
-            if d[2] > 0. && d2 < 49. && !scene.solids.iter().any(|s| s.opaque && s.meets(centre, d)) {
+            if d[2] > 0. && d2 < 49. && !scene.solids.blocks(centre, d) {
                 let t = ((d[2] / d2.sqrt() - 0.22) / 0.63).clamp(0., 1.);
                 spill += t * t * (3. - 2. * t) * (1. - d2 / 49.).powi(2);
             }
@@ -771,7 +711,7 @@ mod tests {
     }
 
     /// A box from `lo` to `hi`, its faces counter-clockwise from outside.
-    fn cube(id: &str, lo: [f32; 3], hi: [f32; 3]) -> Instance {
+    pub(super) fn cube(id: &str, lo: [f32; 3], hi: [f32; 3]) -> Instance {
         let p = |x: usize, y: usize, z: usize| [[lo[0], hi[0]][x], [lo[1], hi[1]][y], [lo[2], hi[2]][z]];
         let q = |a, b, c, d| Face { ring: vec![a, b, c, d], material: "dev".into() };
         Instance {
