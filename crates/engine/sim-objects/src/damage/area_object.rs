@@ -75,8 +75,9 @@ fn below(low: u32, args: u32) -> u32 {
 }
 
 /// `30bf0 (eax: vector)`: normalised in place, the length in `xmm0`.
-async fn normalize<H: Callout + Send>(h: &mut H, v: u32) -> f32 {
-    f32::from_bits(h.call("damage area normalise 30bf0", GuestCall::new(NORMALIZE).eax(v)).await.xmm0 as u32)
+async fn normalize<H: Callout + Send>(h: &mut H, v: u32) -> (f32, u32) {
+    let r = h.call("damage area normalise 30bf0", GuestCall::new(NORMALIZE).eax(v)).await;
+    (f32::from_bits(r.xmm0 as u32), r.ecx)
 }
 
 fn f3<H: Callout>(h: &H, at: u32) -> [f32; 3] {
@@ -131,20 +132,25 @@ async fn hit<H: Callout + Send>(h: &mut H, e: u32, record: u32, object: u32, wal
     h.write_u8(e.wrapping_add(4), 0);
     let (nearest, vector) = (e.wrapping_sub(0x3c), e.wrapping_sub(0x30));
     let point = record.wrapping_add(0x30);
-    let c = GuestCall::new(NEAREST).eax(object).ebx(nearest).edi(vector).args([point]);
+    // d7566: ESI holds the same point that the caller pushes.
+    let c = GuestCall::new(NEAREST).eax(object).ebx(nearest).esi(point).edi(vector).args([point]);
     h.call("damage area nearest baff0", c).await;
     let to_near = record.wrapping_add(0x3c);
     for k in 0..3u32 {
         let d = h.f32_at(nearest.wrapping_add(4 * k)) - h.f32_at(point.wrapping_add(4 * k));
         h.put_f32(to_near.wrapping_add(4 * k), d);
     }
-    let length = normalize(h, to_near).await;
+    let (length, _) = normalize(h, to_near).await;
     h.put_f32(record.wrapping_add(0x60), length);
 
     // `d75bd`: the direction to the centre.
     let to_centre = record.wrapping_add(0x48);
     let element = h.read_u32(body.wrapping_add(0xb4));
+    // The walk path skips d6f90. ECX comes from the copy at d75d1
+    // or the last guest call along the cone and falloff path.
+    let mut ecx;
     if element == u32::MAX {
+        ecx = h.read_u32(to_near.wrapping_add(4));
         for k in 0..3u32 {
             let v = h.read_u32(to_near.wrapping_add(4 * k));
             h.write_u32(to_centre.wrapping_add(4 * k), v);
@@ -173,7 +179,7 @@ async fn hit<H: Callout + Send>(h: &mut H, e: u32, record: u32, object: u32, wal
             let d = v - h.f32_at(point.wrapping_add(4 * k as u32));
             h.put_f32(to_centre.wrapping_add(4 * k as u32), d);
         }
-        normalize(h, to_centre).await;
+        ecx = normalize(h, to_centre).await.1;
         let (p, n) = (f3(h, point), f3(h, nearest));
         let (dz, dy, dx) = (p[2] - n[2], p[1] - n[1], p[0] - n[0]);
         let squared = dz * dz + dy * dy + dx * dx;
@@ -189,7 +195,7 @@ async fn hit<H: Callout + Send>(h: &mut H, e: u32, record: u32, object: u32, wal
                 let v = h.f32_at(to_centre.wrapping_add(4 * k)) + h.f32_at(to_near.wrapping_add(4 * k));
                 h.put_f32(to_centre.wrapping_add(4 * k), v);
             }
-            normalize(h, to_centre).await;
+            ecx = normalize(h, to_centre).await.1;
         }
     }
 
@@ -206,6 +212,7 @@ async fn hit<H: Callout + Send>(h: &mut H, e: u32, record: u32, object: u32, wal
             let low = h.f32_at(MINUS_ONE);
             let clamped = if low > dot { low } else if dot > one { one } else { dot };
             let r = h.call("damage area arc cosine 322bd8", GuestCall::new(ARC_COSINE).st(f80_from_f32(clamped))).await;
+            ecx = r.ecx;
             let angle = f32_from_f80(r.st0.unwrap_or_else(|| panic!("damage area: arc cosine 322bd8 left nothing in st(0)")));
             let inner = f64::from(h.f32_at(def.wrapping_add(0x28))) + f64::from(h.f32_at(SMALL));
             if !(inner > f64::from(angle)) {
@@ -248,7 +255,9 @@ async fn hit<H: Callout + Send>(h: &mut H, e: u32, record: u32, object: u32, wal
         h.put_f32(record.wrapping_add(0x54), weight);
     }
     if h.f32_at(def.wrapping_add(0x64)) > 0.0 {
-        let found = h.call("damage area lookup badc0", GuestCall::new(LOOKUP).eax(object).args([3])).await.eax;
+        let lookup = h.call("damage area lookup badc0", GuestCall::new(LOOKUP).eax(object).args([3])).await;
+        ecx = lookup.ecx;
+        let found = lookup.eax;
         let v = if found != 0 && h.read_u32(found.wrapping_add(0x13c)) != u32::MAX {
             let q = h.f32_at(record.wrapping_add(0x60)) / h.f32_at(def.wrapping_add(0x64));
             one - if 0.0 > q { 0.0 } else if q > one { one } else { q }
@@ -264,14 +273,19 @@ async fn hit<H: Callout + Send>(h: &mut H, e: u32, record: u32, object: u32, wal
     }
 
     // `d7961`: the hit.
+    let mut esi = def;
     if walk as u8 == 0 {
         // `d6f90` runs as Rust, entered below the frame and the record.
-        if area_test::blocked(h, below(e.wrapping_sub(FRAME), 1), object, nearest, record).await & 0xff != 0 {
+        esi = nearest;
+        let (blocked, cast_ecx) = area_test::blocked_regs(h, below(e.wrapping_sub(FRAME), 1), object, nearest, record).await;
+        if blocked & 0xff != 0 {
             return false;
         }
+        ecx = cast_ecx;
     }
     if h.mode() != MODE_SILENT {
-        let c = GuestCall::new(INSTANCE).args([record, object, u32::MAX, u32::MAX, u32::MAX, 0]);
+        let c = GuestCall::new(INSTANCE).eax(object).ecx(ecx).esi(esi)
+            .args([record, object, u32::MAX, u32::MAX, u32::MAX, 0]);
         h.call("damage area instance d7b80", c).await;
         if marked {
             let flags = h.read_u32(record.wrapping_add(4)) | 0x40;

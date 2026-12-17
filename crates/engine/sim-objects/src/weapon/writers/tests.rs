@@ -45,10 +45,12 @@ impl WriterHost for Fake {
         self.calls.push(format!("rounds {magazine}"));
         self.count
     }
-    async fn set_state(&mut self, _: &mut ObjectRecord, _: u32, state: u32) {
+    async fn set_state(&mut self, _: &mut ObjectRecord, _: u32, state: u32) -> u32 {
         self.calls.push(format!("state {state}"));
+        0x1234_5678
     }
-    async fn notify(&mut self, _: &mut ObjectRecord, code: u32, _: u32, magazine: u32) -> u32 {
+    async fn notify(&mut self, _: &mut ObjectRecord, code: u32, ecx: u32, _: u32, magazine: u32) -> u32 {
+        assert_eq!(ecx, 0x1234_5678);
         self.calls.push(format!("notify {code} {magazine:#x}"));
         self.notify
     }

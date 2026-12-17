@@ -43,6 +43,12 @@ pub struct Stub {
     pub args: usize,
     pub pop: u32,
     pub eax: u32,
+    /// Optional ECX clobber on both sides, for callers that carry it to
+    /// another call. Different answers distinguish paths between calls.
+    pub ecx_out: Option<u32>,
+    /// Check that the port supplied every register the callee reads.
+    /// Comparing only the supplied registers misses a dropped argument.
+    pub check_live_in: bool,
     /// A word the callee writes (address, value), on both sides.
     pub effect: Option<(u32, u32)>,
     /// The callee reads only `dl`: the typed call's `edx` is compared on
@@ -58,6 +64,8 @@ pub struct Stub {
     pub second: Option<(u32, u32)>,
     /// The low lane of the `xmm0` the callee answers.
     pub xmm0: u32,
+    /// An integer-only callee may leave a caller's live XMM0 intact.
+    pub preserve_xmm0: bool,
     /// What the callee answers on its 1st, 2nd, ... call, on both sides
     /// (the last repeats): a stepping callee, such as a child iterator.
     /// Empty: every call answers `eax` and `effect`.
@@ -110,7 +118,7 @@ impl Stub {
 
 impl Stub {
     pub const fn new(target: u32, args: usize, pop: u32, eax: u32) -> Self {
-        Stub { target, args, pop, eax, effect: None, edx_low: false, eax_low: false, ecx_low: false, second: None, xmm0: 0, script: &[], st0: None, ported_esi: None, st_pops: 0, reads: &[] }
+        Stub { target, args, pop, eax, ecx_out: None, check_live_in: false, effect: None, edx_low: false, eax_low: false, ecx_low: false, second: None, xmm0: 0, preserve_xmm0: false, script: &[], st0: None, ported_esi: None, st_pops: 0, reads: &[] }
     }
 }
 
@@ -318,7 +326,12 @@ fn run(
             cpu.eip = word(&mut ram, esp);
             cpu.gpr[4] = esp + 4 + stub.pop;
             cpu.gpr[0] = eax;
-            cpu.xmm[0] = u128::from(stub.xmm0);
+            if let Some(ecx) = stub.ecx_out {
+                cpu.gpr[1] = ecx;
+            }
+            if !stub.preserve_xmm0 {
+                cpu.xmm[0] = u128::from(stub.xmm0);
+            }
             if let Some(v) = stub.st0 {
                 // Push: TOP down one, the register valid.
                 let top = ((cpu.x87.status >> 11) & 7).wrapping_add(7) & 7;
@@ -394,11 +407,17 @@ fn run(
         }
         // A stub leaves `xmm3..xmm7` as the caller passed them.
         let xmm_hi = std::array::from_fn(|i| c.xmm_hi[i].unwrap_or(0));
-        // The lifted stub writes only EAX among the general registers.
+        // By default the lifted stub only writes EAX among the general registers.
         // Pass through an explicit ECX and EDX for callers that read them
         // back, e.g. e0ef0's state gate followed by the two animation
         // queries, and the item's transform `142570` (its out in `edx`).
-        Regs { eax, ecx: c.ecx.unwrap_or_default(), edx: c.edx.unwrap_or_default(), xmm0: u128::from(stub.xmm0), st0: stub.st0, xmm_hi, ..Default::default() }
+        if stub.check_live_in {
+            use guest_layout::entry::live_in;
+            let missing = live_in::missing(c.target, live_in::set_by(c)).own;
+            assert_eq!(missing, 0, "{name}: {:#x} missing {}", c.target, live_in::names(missing));
+        }
+        let xmm0 = if stub.preserve_xmm0 { c.xmm0.unwrap_or_default() } else { u128::from(stub.xmm0) };
+        Regs { eax, ecx: stub.ecx_out.or(c.ecx).unwrap_or_default(), edx: c.edx.unwrap_or_default(), xmm0, st0: stub.st0, xmm_hi, ..Default::default() }
     });
     let ret = run.result.clone().unwrap_or_else(|e| panic!("{name}: the typed entry: {e}"));
     assert_eq!(

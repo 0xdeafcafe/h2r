@@ -67,14 +67,15 @@ pub trait WriterHost {
     /// `1008f0(eax: magazine; weapon, 0)`: its `eax`, the rounds the weapon
     /// can load.
     fn rounds(&mut self, body: &mut ObjectRecord, weapon: u32, magazine: i32) -> impl Future<Output = u32> + Send;
-    /// `1058b0(weapon, state, 0)`: sets the magazine state.
-    fn set_state(&mut self, body: &mut ObjectRecord, weapon: u32, state: u32) -> impl Future<Output = ()> + Send;
-    /// `105a80(eax: code; weapon, magazine)`: its `eax`. `magazine` is the
+    /// `1058b0(weapon, state, 0)`: ECX flows through to 102b60 and 102d4a.
+    fn set_state(&mut self, body: &mut ObjectRecord, weapon: u32, state: u32) -> impl Future<Output = u32> + Send;
+    /// `105a80(eax: code, ecx: from set_state; weapon, magazine)`: its `eax`. `magazine` is the
     /// stack word as the caller had it.
     fn notify(
         &mut self,
         body: &mut ObjectRecord,
         code: u32,
+        ecx: u32,
         weapon: u32,
         magazine: u32,
     ) -> impl Future<Output = u32> + Send;
@@ -166,8 +167,8 @@ pub async fn magazine_start<H: WriterHost>(host: &mut H, body: &mut ObjectRecord
     if (count as i32) <= 0 || body.weapon_at::<i16>(part::magazine(index, 8)) >= capacity_of(host, body, index) {
         return count & !0xff;
     }
-    host.set_state(body, weapon, (index + 5) as u32).await;
-    host.notify(body, code, weapon, magazine_word).await;
+    let ecx = host.set_state(body, weapon, (index + 5) as u32).await;
+    host.notify(body, code, ecx, weapon, magazine_word).await;
     let effect = host.magazine(body, index, magazine_at::START_EFFECT, 4);
     let eax = host.start_effect(body, effect, weapon).await;
     eax & !0xff | 1
@@ -217,8 +218,8 @@ pub async fn magazine_begin<H: WriterHost>(host: &mut H, body: &mut ObjectRecord
     }
     let effect = host.magazine(body, index, magazine_at::RELOAD_EFFECT, 4);
     host.start_effect(body, effect, weapon).await;
-    host.set_state(body, weapon, (index + 3) as u32).await;
-    host.notify(body, 6, weapon, magazine_word).await
+    let ecx = host.set_state(body, weapon, (index + 3) as u32).await;
+    host.notify(body, 6, ecx, weapon, magazine_word).await
 }
 
 /// `101e80` over the body: 1 when its bytes `+20c` and `+218` and dword

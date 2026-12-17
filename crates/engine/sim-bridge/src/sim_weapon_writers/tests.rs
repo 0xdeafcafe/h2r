@@ -97,8 +97,8 @@ const WATCH: &[(u32, u32)] = &[(BODY + 0x12c, 0x128)];
 fn stubs(count: u32, notify: u32, effect: u32, replicate: u32) -> Vec<Stub> {
     vec![
         Stub::new(ROUNDS, 2, 8, count),
-        Stub::new(SET_STATE, 3, 12, 0x1111),
-        Stub::new(NOTIFY, 2, 8, notify),
+        Stub { ecx_out: Some(0x1058b0), ..Stub::new(SET_STATE, 3, 12, 0x1111) },
+        Stub { check_live_in: true, ..Stub::new(NOTIFY, 2, 8, notify) },
         Stub::new(START_EFFECT, 3, 12, effect),
         Stub::new(ROUNDS_CHANGED, 2, 8, 0x2222),
         Stub::new(REPLICATE, 0, 0, replicate),

@@ -182,6 +182,12 @@ async fn cast<H: Callout + Send>(h: &mut H, flags: u32, start: u32, delta: u32, 
 /// nearest, ignoring the object's root (`baf80`). `eax` is the last
 /// cast's answer.
 pub async fn blocked<H: Callout + Send>(h: &mut H, e: u32, object: u32, nearest: u32, record: u32) -> u32 {
+    blocked_regs(h, e, object, nearest, record).await.0
+}
+
+/// d7241 and the single cast leave ECX from the cast on a clear ray.
+/// Four blocked rays leave the incremented loop counter (d724a).
+pub(super) async fn blocked_regs<H: Callout + Send>(h: &mut H, e: u32, object: u32, nearest: u32, record: u32) -> (u32, u32) {
     let f = e.wrapping_sub(BLOCKED_FRAME);
     h.enter(f);
     let def = h.definition(h.read_u32(record));
@@ -195,7 +201,8 @@ pub async fn blocked<H: Callout + Send>(h: &mut H, e: u32, object: u32, nearest:
         let root = h.call("damage area blocked root baf80", GuestCall::new(ROOT).ecx(object)).await.eax;
         let (n, p) = (f3(h, nearest), f3(h, point));
         put3(h, delta, [n[0] - p[0], n[1] - p[1], n[2] - p[2]]);
-        return cast(h, BACK_FLAGS, point, delta, root, second, result).await.eax;
+        let answer = cast(h, BACK_FLAGS, point, delta, root, second, result).await;
+        return (answer.eax, answer.ecx);
     }
     let (n, p) = (f3(h, nearest), f3(h, point));
     put3(h, offset, [n[0] - p[0], n[1] - p[1], n[2] - p[2]]);
@@ -222,10 +229,11 @@ pub async fn blocked<H: Callout + Send>(h: &mut H, e: u32, object: u32, nearest:
         let at = f3(h, hit);
         put3(h, delta, [n[0] - at[0], n[1] - at[1], n[2] - at[2]]);
         let second = h.read_u32(record.wrapping_add(0x18));
-        last = cast(h, BACK_FLAGS, hit, delta, root, second, result).await.eax;
+        let answer = cast(h, BACK_FLAGS, hit, delta, root, second, result).await;
+        last = answer.eax;
         if last & 0xff == 0 {
-            return last;
+            return (last, answer.ecx);
         }
     }
-    last
+    (last, 4)
 }

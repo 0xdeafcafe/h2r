@@ -23,9 +23,10 @@
 //! | `d6800` depletion | stack: object, owner, 1, 0 | none |
 //! | `b9d20` root flag, `b8b70` announce, `bef30` wake | `eax` / `esi` object; stack: object, 1, 0, 0, 0 | `al` |
 //! | `b7360`, the seat callback `[[0x467840]]`, `1e6980` request | `eax` child; stack: child, block; `eax` request, stack: two words | `al` |
-//! | `baff0` nearest | `eax` object, `ebx`, `edi` two vectors; stack: point | the vectors |
+//! | `baff0` nearest | `eax` object, `ebx`, `edi` two vectors, `esi` point; stack: point | the vectors |
 //! | `30bf0`, `322bd8`, `badc0` | `eax` vector / `st0` / `eax` object; stack: 3 | `xmm0` / `st0` / `eax` |
-//! | `14de90`, `153d10`, `d7b80` | `eax` object / seven words / six words | `eax` / none / none |
+//! | `14de90`, `153d10` | `eax` object / seven words | `eax` / none |
+//! | `d7b80` | `eax` object, `ecx` carry, `esi` nearest or definition; stack: six words | none |
 //!
 //! `d9e70`, `d9ff0` and `da860` (under `da110`) and `d72e0`, `d73c0` and
 //! `d6f90` (under `d74e0`) run as Rust, entered where their calls enter;

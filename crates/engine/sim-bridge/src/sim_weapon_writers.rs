@@ -12,8 +12,8 @@
 //! | Callee | Registers in (all others dead) | Out |
 //! |---|---|---|
 //! | `1008f0` rounds | `eax` magazine; stack: weapon, 0 | `eax` |
-//! | `1058b0` set state | stack: weapon, state, 0 | none |
-//! | `105a80` notify | `eax` code; stack: weapon, magazine | `eax` |
+//! | `1058b0` set state | stack: weapon, state, 0 | `ecx` |
+//! | `105a80` notify | `eax` code, `ecx` from set state; stack: weapon, magazine | `eax` |
 //! | `1039a0` start effect | `eax` effect, `ecx` weapon; stack: none, 0, 0 | `eax` |
 //! | `100b80` rounds changed | `eax` magazine; stack: weapon, delta | none |
 //! | `a7cd0` replicate | `eax` weapon | `eax` |
@@ -96,13 +96,13 @@ impl WriterHost for WriterCalls {
         self.0.on(body, "weapon rounds 1008f0", call).await.eax
     }
 
-    async fn set_state(&mut self, body: &mut ObjectRecord, weapon: u32, state: u32) {
+    async fn set_state(&mut self, body: &mut ObjectRecord, weapon: u32, state: u32) -> u32 {
         let call = GuestCall::new(SET_STATE).args([weapon, state, 0]);
-        self.0.on(body, "weapon set state 1058b0", call).await;
+        self.0.on(body, "weapon set state 1058b0", call).await.ecx
     }
 
-    async fn notify(&mut self, body: &mut ObjectRecord, code: u32, weapon: u32, magazine: u32) -> u32 {
-        let call = GuestCall::new(NOTIFY).eax(code).args([weapon, magazine]);
+    async fn notify(&mut self, body: &mut ObjectRecord, code: u32, ecx: u32, weapon: u32, magazine: u32) -> u32 {
+        let call = GuestCall::new(NOTIFY).eax(code).ecx(ecx).args([weapon, magazine]);
         self.0.on(body, "weapon notify 105a80", call).await.eax
     }
 

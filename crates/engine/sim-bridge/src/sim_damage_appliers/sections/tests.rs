@@ -508,15 +508,17 @@ fn the_typed_area_object_matches_the_lifted_one() {
             // on the other: their callees.
             Stub::new(area_test::TEAM, 0, 0, r.pick(&[0, 1, 0x100])),
             Stub { xmm0: r.pick(&[0, 0x3f00_0000, 0x4000_0000]), ..Stub::new(area_test::DIFFICULTY, 1, 4, 0x9700) },
-            Stub::new(area_test::CAST, 6, 0x18, r.pick(&[0, 1, 0x100])),
+            Stub { ecx_out: Some(0x1697c0), ..Stub::new(area_test::CAST, 6, 0x18, r.pick(&[0, 1, 0x100])) },
             Stub::new(area_test::ROOT, 0, 0, r.pick(&[MAX, handle(4)])),
-            Stub { effect: Some((STACK - 0x3c, r.pick(&[0x3fa0_0000, 0x3f80_0000]))), ..Stub::new(area_object::NEAREST, 1, 4, 0xaff0) },
-            Stub { xmm0: r.pick(&[0, 0x3f80_0000, 0x4000_0000]), ..Stub::new(area_object::NORMALIZE, 0, 0, 0x0bf0) },
-            Stub { st0: Some(guest_layout::entry::f80_from_f32(angle)), ..Stub::new(area_object::ARC_COSINE, 0, 0, 0x2bd8) },
-            Stub::new(area_object::LOOKUP, 1, 4, r.pick(&[0, body(1)])),
+            Stub { check_live_in: true, effect: Some((STACK - 0x3c, r.pick(&[0x3fa0_0000, 0x3f80_0000]))), ..Stub::new(area_object::NEAREST, 1, 4, 0xaff0) },
+            Stub { ecx_out: Some(0x30bf0), xmm0: r.pick(&[0, 0x3f80_0000, 0x4000_0000]), ..Stub::new(area_object::NORMALIZE, 0, 0, 0x0bf0) },
+            Stub { ecx_out: Some(0x322bd8), st0: Some(guest_layout::entry::f80_from_f32(angle)), ..Stub::new(area_object::ARC_COSINE, 0, 0, 0x2bd8) },
+            // badc0..bae18 only touches integer registers. d7947 still
+            // tests the distance weight in XMM0 after the d78ec lookup.
+            Stub { preserve_xmm0: true, ecx_out: Some(0xbadc0), ..Stub::new(area_object::LOOKUP, 1, 4, r.pick(&[0, body(1)])) },
             Stub::new(area_object::PLAYER_OF, 0, 0, r.pick(&[MAX, 0xe001_0001])),
             Stub::new(area_object::PLAYER_DAMAGE, 7, 0x1c, 0x3d10),
-            Stub::new(area_object::INSTANCE, 6, 0x18, 0x7b80),
+            Stub { check_live_in: true, ..Stub::new(area_object::INSTANCE, 6, 0x18, 0x7b80) },
         ];
         let walk = r.pick(&[0, 1, 0x100]);
         let stack = [RECORD, handle(1), walk];
