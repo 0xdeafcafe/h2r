@@ -27,7 +27,7 @@
 //! | `b9a90` | `ebx` the grenade | none |
 //! | `a76b0` | `edx` 1, stack: unit | `al` |
 //! | `a91c0` | `ebx` `&position`, `edi` `&aim`; stack: unit, key | none |
-//! | `cafc0` | `eax` out, `ecx` unit | the eye |
+//! | `cafc0` | `eax` out, `ecx` unit, `ebx/esi/edi` per release path | the eye |
 //! | `b8540` | stack: object | none |
 //! | `d0e60` | `eax` unit; stack: 0, 0 | `eax` |
 //! | `b9dd0` | `eax` object, `esi` out | the world position |
@@ -205,7 +205,9 @@ async fn release(cx: &Cx, a: Args) -> u32 {
     let remote =
         call(cx, "grenade release remote a76b0", reserve.below(GuestCall::new(REMOTE).edx(1).args([a.unit]))).await.eax as u8;
     if remote != 0 {
-        call(cx, "grenade release eye cafc0", reserve.below(GuestCall::new(EYE).eax(at(AT_POSITION)).ecx(a.unit))).await;
+        // e7a49, remote. The two bodies are still the ones from the hand.
+        let eye = GuestCall::new(EYE).eax(at(AT_POSITION)).ecx(a.unit).ebx(a.unit).esi(body).edi(gbody);
+        call(cx, "grenade release eye cafc0", reserve.below(eye)).await;
         put3(&m, at(AT_SECOND), get3(&m, body + AIM));
         let throw = GuestCall::new(NET_THROW).ebx(at(AT_POSITION)).edi(at(AT_SECOND)).args([a.unit, u32::from(key)]);
         call(cx, "grenade release network a91c0", reserve.below(throw)).await;
@@ -235,7 +237,9 @@ async fn release(cx: &Cx, a: Args) -> u32 {
         put3(&m, at(AT_VELOCITY), d);
         call(cx, "grenade release impulse fa820", reserve.below(GuestCall::new(IMPULSE).ebx(grenade).esi(at(AT_VELOCITY))))
             .await;
-        call(cx, "grenade release eye cafc0", reserve.below(GuestCall::new(EYE).eax(at(AT_SECOND)).ecx(a.unit))).await;
+        // e7f19, after the impulse. The path test keeps the same handles.
+        let eye = GuestCall::new(EYE).eax(at(AT_SECOND)).ecx(a.unit).ebx(grenade).esi(a.unit).edi(grenade);
+        call(cx, "grenade release eye cafc0", reserve.below(eye)).await;
         let path = GuestCall::new(CLEAR_PATH).ecx(at(AT_SECOND)).ebx(grenade).esi(a.unit).edi(grenade).args([a.unit]);
         if call(cx, "grenade release path bc1d0", reserve.below(path)).await.eax as u8 == 0 {
             return delete_and_finish(cx, &reserve, a.unit, grenade, state).await;
@@ -345,7 +349,9 @@ async fn velocity(cx: &Cx, reserve: &Scratch, a: &Args, body: u32, definition: u
         let (p, d) = if a.position != 0 && a.vector != 0 {
             (get3(&m, a.position), get3(&m, a.vector))
         } else {
-            call(cx, "grenade release eye cafc0", reserve.below(GuestCall::new(EYE).eax(at(AT_POSITION)).ecx(a.unit))).await;
+            // e7b37, no explicit origin. EBX holds the absent actor from e7ab9.
+            let eye = GuestCall::new(EYE).eax(at(AT_POSITION)).ecx(a.unit).ebx(actor).esi(body).edi(m.body(grenade));
+            call(cx, "grenade release eye cafc0", reserve.below(eye)).await;
             (get3(&m, at(AT_POSITION)), get3(&m, body + AIM))
         };
         put3(&m, at(AT_POSITION), p);

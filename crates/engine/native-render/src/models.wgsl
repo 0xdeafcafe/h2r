@@ -413,28 +413,45 @@ fn reveal_paint(c: vec3f, v: V, n: vec3f, terrain: bool, outline_width: vec3f, l
     return vec4f(c + ice * (wire * 1.6 * exp(-age * 2.2) + 0.2 * exp(-age * 4.0)), 1.0);
 }
 
-// Use the same image at a second orientation and scale. The broad bands
-// follow mesh coordinates so they meet across patches and stay fixed when
-// the ground rises. Keep one sample dominant outside the transition bands.
-fn ground_turn(uv: vec2f) -> vec2f {
-    return vec2f(0.57 * uv.x - 0.39 * uv.y, 0.39 * uv.x + 0.57 * uv.y);
+// Each lattice point owns a view of the same installed bitmap. Transform
+// the pixel footprint with it, so a change of cell cannot bias the mip.
+fn ground_tile(key: vec2f, uv: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
+    let h = fract(key.xyx * vec3f(0.1031, 0.1030, 0.0973));
+    let r = h + vec3f(dot(h, h.yzx + vec3f(33.33)));
+    let seed = fract((r.xxy + r.yzz) * r.zyx);
+    let angle = 6.2831853 * seed.z;
+    let axis = vec2f(cos(angle), sin(angle)) * mix(0.62, 1.0, seed.x);
+    let turn = mat2x2f(axis, vec2f(-axis.y, axis.x));
+    return textureSampleGrad(base_map, linear, turn * uv + seed.xy, turn * dx, turn * dy);
 }
 
-fn ground_blend(p: vec3f) -> f32 {
-    let field = sin(dot(p, vec3f(0.72, 0.31, -0.65)))
-              + sin(dot(p, vec3f(-0.43, 0.83, 0.26)))
-              + 0.6 * sin(dot(p, vec3f(1.09, -0.57, 0.92)));
-    return mix(0.10, 0.90, smoothstep(-1.0, 1.0, field));
-}
-
-fn ground_sample(uv: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
-    return textureSampleGrad(base_map, linear, ground_turn(uv) + vec2f(0.37, 0.61), ground_turn(dx), ground_turn(dy));
+fn ground_sample(uv: vec2f, dx: vec2f, dy: vec2f, varied: bool) -> vec4f {
+    if (!varied) {
+        return textureSampleGrad(base_map, linear, uv, dx, dy);
+    }
+    // Equilateral triangles in mesh space. Along an edge the opposite
+    // weight goes to zero and the adjacent triangles share both samples.
+    let p = vec2f(uv.x - 0.57735027 * uv.y, 1.15470054 * uv.y) * 0.8;
+    let f = fract(p);
+    let upper = f.x + f.y > 1.0;
+    let corner = select(vec2f(0.0), vec2f(1.0), upper);
+    let key = floor(p) + corner;
+    let d = select(1.0, -1.0, upper);
+    let v = abs(f - corner);
+    let w = vec3f(max(0.0, 1.0 - v.x - v.y), v);
+    let k = w * w / dot(w, w);
+    return k.x * ground_tile(key, uv, dx, dy)
+         + k.y * ground_tile(key + vec2f(d, 0.0), uv, dx, dy)
+         + k.z * ground_tile(key + vec2f(0.0, d), uv, dx, dy);
 }
 
 @fragment
 fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
-    var base = textureSample(base_map, linear, v.uv.xy);
     let channel = v.tags.x;
+    let dx = dpdx(v.uv);
+    let dy = dpdy(v.uv);
+    let varied = frame.ambient.w > 0.0 && channel == 11u;
+    var base = ground_sample(v.uv.xy, dx.xy, dy.xy, varied);
     let pixel = fwidth(v.uv.xy);
     let outline_width = fwidth(v.reveal.xyz);
     let lattice_width = fwidth(v.world.xy * 0.5);
@@ -459,26 +476,14 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
     // used on upright wall faces. Low grades need only the top projection.
     // Take derivatives before the slope branch so each side can filter
     // by its own projected texel footprint even at a change of slope.
-    let dx = dpdx(v.uv);
-    let dy = dpdy(v.uv);
-    let varied = frame.ambient.w > 0.0 && channel == 11u;
-    var blend = 0.0;
-    if (varied) {
-        blend = ground_blend(v.uv);
-        base = mix(base, ground_sample(v.uv.xy, dx.xy, dy.xy), blend);
-    }
     if (frame.ambient.w > 0.0 && abs(n.z) < 0.95) {
         let a = max(n * n - vec3<f32>(0.1), vec3<f32>(0.0));
         let weights = a * a;
         let u = vec2f(-v.uv.y, v.uv.z);
         let ux = vec2f(-dx.y, dx.z);
         let uy = vec2f(-dy.y, dy.z);
-        var side_x = textureSampleGrad(base_map, linear, u, ux, uy);
-        var side_y = textureSampleGrad(base_map, linear, v.uv.xz, dx.xz, dy.xz);
-        if (varied) {
-            side_x = mix(side_x, ground_sample(u, ux, uy), blend);
-            side_y = mix(side_y, ground_sample(v.uv.xz, dx.xz, dy.xz), blend);
-        }
+        let side_x = ground_sample(u, ux, uy, varied);
+        let side_y = ground_sample(v.uv.xz, dx.xz, dy.xz, varied);
         base = (side_x * weights.x + side_y * weights.y + base * weights.z)
              / (weights.x + weights.y + weights.z);
     }

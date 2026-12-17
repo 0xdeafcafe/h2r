@@ -165,7 +165,7 @@ Normals use central differences across matching patch edges. Where a neighbour i
 
 The terrain group sets `terrain_frequency` to one repeat per 2.56 world units. On steep slopes `models.wgsl` blends the top view with two side views by the surface normal. All three projections use the mesh coordinates so a patch keeps its texture while rising. The group uses the instances' pictures (`instance_draw::request`, `image_of`) with no depth offset.
 
-On Incursion grass and rock, a second rotated projection samples the same texture at a larger scale. The blend follows continuous world coordinates across patch boundaries. Paving uses the primary projection alone.
+Incursion grass and rock use a triangular grid in mesh coordinates on each projection. Each grid point rotates, scales and offsets the installed texture. Squared barycentric weights blend the three samples and share the same two views along each edge, including across patch boundaries. Paving uses the primary sample alone.
 
 `model_gpu::GpuModels` shares each terrain material's texture and sampler binding across patches in the group. Terrain uses the source mip chain, including the tint on every level of a detail map. Each projection filters between levels using its own screen-space gradients. The side views take their gradients before the slope branch so adjacent pixels can use different projections.
 
