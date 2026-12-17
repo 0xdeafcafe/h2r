@@ -17,6 +17,24 @@ type aiSite struct {
 	Approach point
 	Posts    []point
 	Paths    [][]point
+	Pursuit  [][]point `json:",omitempty"`
+}
+
+const fordGuards = 6
+
+// Keep the same six starting choices regardless of the pursuit survey.
+func (a aiReport) fordSite() *aiSite {
+	bank := drives[2][0]
+	var site *aiSite
+	best := 45.
+	for i := range a.Sites {
+		s := &a.Sites[i]
+		d := dist(bank, s.Approach)
+		if s.Road == 0 && s.Approach.Y < bank.Y && d < best && len(s.Posts) >= fordGuards {
+			best, site = d, s
+		}
+	}
+	return site
 }
 
 type aiReport struct {
@@ -180,6 +198,18 @@ func (a aiArea) walk(start, end point) ([]point, string) {
 	return path, ""
 }
 
+// A spur that cuts across the ford still obstructs a drive even when
+// both ends are clear of the road.
+func (a aiArea) spur(start, end point) ([]point, string) {
+	path, why := a.walk(start, end)
+	for _, p := range path {
+		if d, _ := drive(p); d < 5.4 {
+			return nil, "road"
+		}
+	}
+	return path, why
+}
+
 func (a aiArea) posts(r runout, side int, rejected map[string]int) aiSite {
 	var s aiSite
 	start := r.at(0, float64(side)*6)
@@ -190,15 +220,7 @@ func (a aiArea) posts(r runout, side int, rejected map[string]int) aiSite {
 				rejected["road"]++
 				continue
 			}
-			path, why := a.walk(start, end)
-			// A spur that cuts across the ford still obstructs a drive,
-			// even when both ends are clear of the road.
-			for _, p := range path {
-				if d, _ := drive(p); d < 5.4 {
-					why = "road"
-					break
-				}
-			}
+			path, why := a.spur(start, end)
 			if why != "" {
 				rejected[why]++
 				continue
@@ -209,6 +231,37 @@ func (a aiArea) posts(r runout, side int, rejected map[string]int) aiSite {
 		}
 	}
 	return s
+}
+
+// Walk toward the crossing from the nearest guard. Keep a continuous
+// chain of reversible four-metre legs, bending around scenery as needed.
+func (a aiArea) pursuit(posts []point, bank point) [][]point {
+	start := posts[0]
+	for _, p := range posts[1:] {
+		if dist(p, bank) < dist(start, bank) {
+			start = p
+		}
+	}
+	var paths [][]point
+	for step := 0; step < 3; step++ {
+		heading := math.Atan2(bank.Y-start.Y, bank.X-start.X)
+		for _, turn := range []float64{0, -15, 15, -30, 30, -45, 45, -60, 60} {
+			r := runout{start, heading + turn*math.Pi/180}
+			end := r.at(4, 0)
+			if dist(end, bank) > dist(start, bank)-1 {
+				continue
+			}
+			if path, why := a.spur(start, end); why == "" {
+				paths = append(paths, path)
+				start = path[len(path)-1]
+				break
+			}
+		}
+		if len(paths) == step {
+			break
+		}
+	}
+	return paths
 }
 
 func (m surfaceMesh) ai(plan scenePlan, saved []planting) (aiReport, error) {
@@ -243,6 +296,9 @@ func (m surfaceMesh) ai(plan scenePlan, saved []planting) (aiReport, error) {
 				}
 			}
 		}
+	}
+	if site := out.fordSite(); site != nil {
+		site.Pursuit = a.pursuit(site.Posts[:fordGuards], drives[2][0])
 	}
 	return out, nil
 }

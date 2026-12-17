@@ -4,11 +4,16 @@ use super::*;
 use agent::sim::ai::{block, scenario, squads};
 use guest_layout::{DatumHandle, object::DEPLETED};
 use hud_kit::{IncursionObjective, IncursionTarget};
+#[cfg(test)]
+mod combat_tests;
 mod pace;
 mod post;
 use pace::{Decision, Pace};
 
 const NAME: &str = "ford_guard";
+// scenario_edit::encounters::layout::POSITION_AREA. Only the original
+// bank is a spawn area. Forward firing positions are for movement.
+const POSITION_AREA: u32 = 0x10;
 
 #[derive(Default)]
 pub(super) struct Ford {
@@ -75,12 +80,12 @@ impl Ford {
         let zone = m.u16(squad + 0x38).map_err(read)?;
         let zones = block(m, scnr, (0x168, 0x38)).map_err(read)?;
         let z = *zones.get(usize::from(zone)).ok_or("guard zone missing")?;
-        let posts = block(m, z, (0x28, 0x20))
-            .map_err(read)?
-            .into_iter()
-            .map(|p| m.vec3(p))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(read)?;
+        let mut posts = Vec::new();
+        for p in block(m, z, (0x28, 0x20)).map_err(read)? {
+            if m.u16(p + POSITION_AREA).map_err(read)? == 0 {
+                posts.push(m.vec3(p).map_err(read)?);
+            }
+        }
         let points = pair(&posts).ok_or("need two separated guard posts")?;
         self.posts = posts;
         self.squad = row.index;
@@ -232,7 +237,7 @@ impl Ford {
         let Some(deadline) = self.reserve_until else {
             return Ok(());
         };
-        if tick > deadline || !near || shield < 0.7 || health < 0.85 {
+        if tick > deadline || !self.pace.reserve_allowed() {
             self.reserve_until = None;
             return Ok(());
         }
@@ -240,7 +245,9 @@ impl Ford {
             return Ok(());
         };
         let used = [self.members[0].position, self.members[1].position];
-        if let Some(at) = post::reserve(&self.posts, &used, player.at, view) {
+        if let Some(at) = post::reserve(&self.posts, &used, player.at, view, |at| {
+            native::clear_post(m, at).is_ok()
+        }) {
             let call = Call::AiPlace {
                 squad: self.squad,
                 points: vec![at],

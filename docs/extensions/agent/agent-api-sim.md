@@ -195,6 +195,11 @@ and `relieved`. While the Director looks for an unseen reserve post,
 `reserve_until` gives the last eligible tick. A request can expire.
 Only a third member confirms placement.
 
+A fresh hit, retreat or loss of contact cancels the request.
+Guards can move into the forward area, while
+initial and reserve spawns use area 0. Reserves skip posts blocked by a
+unit, vehicle or crate.
+
 On a procedural route, `index` increases with each encounter, including return visits. Finish the current objective or stop
 its encounter before starting another. `target` and `objective` each
 select `yard` or `deck`. Coordinates are world XYZ at the walking surface.

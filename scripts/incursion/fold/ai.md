@@ -21,6 +21,7 @@ Sites are alternatives. Their search areas can overlap.
 | `Seed`, `Sites[].ID` | Rule seed and a key including road, segment and side |
 | `Road`, `Approach` | Index in `drives` (0 south, 1 north) and common foot position, metres with Z up |
 | `Posts[i]`, `Paths[i]` | Candidate position and ground samples from the approach to it. Divide XYZ by 3.048 for Studio |
+| `Pursuit[i]` | Optional south ford legs in order. Each array holds ground samples from the previous post to a new firing position at its last sample |
 | `Rejected` | First failed check per rejected path across the search, including discarded approaches |
 
 The [planner](ai.go) indexes the saved faces. Every 0.75 m or less it
@@ -30,8 +31,21 @@ changes in grade across or along the strip must stay within 15°. The
 route must clear surface water, jump and pod reservations, rock and
 fixture bounds and a continuous one-metre setback from scenery origins
 beyond the walking radius. The sampled terrain must leave the line
-between the two eye heights clear. Posts stay at least nine metres
+between the two eye heights clear. Guard posts stay at least nine metres
 from road centrelines. The base planner shares the ground and walk tests.
+
+The south ford survey starts at the closest of its six guard posts to
+the crossing. It tries up to three four-metre legs toward the south bank,
+turning up to 60° to clear obstacles. Each leg passes the same walk tests,
+keeps sampled centres at least 5.4 m from every drive and gains at least
+one metre toward the crossing. If no direction passes, the route ends
+there. The planner leaves scenery in place. These checks measure clearance
+and terrain visibility along each leg. Protection from incoming fire needs
+a separate cover check.
+
+The [navigation stage](README.md#play-the-south-ford) adds the endpoints
+to a separate area on the same primary order. The native AI chooses
+whether to use them. A survey without `Pursuit` keeps the six-post layout.
 
 To reproduce the saved-map check, put the three named inputs in one
 directory and run from this directory.

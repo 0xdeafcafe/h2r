@@ -32,7 +32,7 @@ impl Provider for NavMesh {
             def(
                 m::NAV_BUILD,
                 "Build campaign pathfinding from the open derived map's static collision. Keep the connected floor under anchor, bind all firing positions and save a new inactive package. Requires one structure without pathfinding or instances. The original document stays open and untouched.",
-                r#"{"dir":"string (new map package directory)","anchor":"[x,y,z] in world units"}"#,
+                r#"{"dir":"string (new map package directory)","anchor":"[x,y,z] in world units","title?":"string (Custom Maps display name)"}"#,
                 r#"{"dir":"string","map":"string","map_id":"string","ground":"{surfaces,generated,sectors,links,bound,kept}"}"#,
                 r#"{"dir":"valley-nav","anchor":[0,0,0]}"#,
             ),
@@ -75,6 +75,10 @@ impl Provider for NavMesh {
 fn build(app: &mut App, p: &P) -> Reply {
     let dir = p.str("dir")?;
     let anchor = p.vec3("anchor")?;
+    let title = p.opt_str("title")?.map(str::trim);
+    if title == Some("") {
+        return Err(err(code::INVALID_PARAMS, "expected a nonempty map title"));
+    }
     open(app)?;
     if !app.session.is_derived() {
         return Err(err(code::REFUSED, "open a derived campaign map"));
@@ -89,7 +93,11 @@ fn build(app: &mut App, p: &P) -> Reply {
         .map_err(|why| err(code::REFUSED, why))?;
     copy.set_data_root(app.data_root());
     let mut form = app.session.form_defaults();
-    form.name.push_str(" (navigation)");
+    if let Some(title) = title {
+        form.name = title.to_owned();
+    } else {
+        form.name.push_str(" (navigation)");
+    }
     form.dir = dir.to_owned();
     form.activate = false;
     let saved = copy

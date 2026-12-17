@@ -623,9 +623,11 @@ build made. Nothing builds at open or while placing.
   placed in the window and one placed here are one document. The label
   belongs to its flag, as an area does, so a swap-removal moves it with the
   flag and an undo brings it back.
-- `nav.build {dir, anchor:[x,y,z]}` saves a separate inactive package
+- `nav.build {dir, anchor:[x,y,z], title?}` saves a separate inactive package
   for an open derived campaign map. Give a new directory name and a point
-  on the desired floor in world units. The map needs one structure with
+  on the desired floor in world units. Set `title` to distinguish variants
+  in Custom Maps. The default adds ` (navigation)` to the source title.
+  The map needs one structure with
   one collision BSP, no instanced geometry and no existing pathfinding.
   Studio keeps the walkable surfaces connected to the anchor by shared
   edges. It reads back the result, binds every firing position and refuses

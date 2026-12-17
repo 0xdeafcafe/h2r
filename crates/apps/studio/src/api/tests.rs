@@ -6568,6 +6568,9 @@ fn nav_build_requires_a_floor_and_a_derived_map() {
         code::NO_DOCUMENT
     );
     open_map(&mut api, &mut app, &t, "base.map", fixture::fixture_with_pathfinding());
+    let mut blank = args.clone();
+    blank["title"] = json!("  ");
+    assert_eq!(code_of(api.call(&mut app, m::NAV_BUILD, blank)), code::INVALID_PARAMS);
     assert_eq!(
         code_of(api.call(&mut app, m::NAV_BUILD, json!({"dir":"new-ground","anchor":[0,0]}))),
         code::INVALID_PARAMS

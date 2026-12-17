@@ -507,8 +507,7 @@ fn slots(site: u8) -> [u8; MAX_DEFENDERS + 1] {
 
 // Region binding already sweeps a standing body against the entire live
 // ramp and landing. Check movable objects too, including unoccupied vehicles.
-#[cfg(any(feature = "rules", test))]
-fn clear_post(m: &dyn GuestMemory, point: Point) -> Result<(), String> {
+pub(super) fn clear_post(m: &dyn GuestMemory, point: Point) -> Result<(), String> {
     use guest_layout::{ObjectHeader, object::ObjectType};
     let read = |e| format!("native clearance read: {e:?}");
     let pool = objects::array(m).map_err(read)?.ok_or("missing native object pool")?;

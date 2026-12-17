@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 )
 
 // Tag indices can move after a structure import. Stage changes by full
@@ -130,19 +131,11 @@ func (plan scenePlan) checkScenery(saved []planting) error {
 // start. Keep their indices stable. Choose the closest surveyed south
 // approach to the ford and let the game choose its two separated posts.
 func (a aiReport) ford(destination string) ([]studioEdit, error) {
-	const count = 6
-	bank := drives[2][0]
-	var posts []point
-	best := 45.
-	for _, s := range a.Sites {
-		d := dist(bank, s.Approach)
-		if s.Road == 0 && s.Approach.Y < bank.Y && d < best && len(s.Posts) >= count {
-			best, posts = d, s.Posts[:count]
-		}
-	}
-	if len(posts) == 0 {
+	site := a.fordSite()
+	if site == nil {
 		return nil, fmt.Errorf("no surveyed south ford site for seed %d", a.Seed)
 	}
+	posts := site.Posts[:fordGuards]
 	var edits []studioEdit
 	set := func(target, fields op) {
 		edits = append(edits, studioEdit{"encounters.edit", op{"op": "set", "target": target, "fields": fields}, nil})
@@ -160,6 +153,22 @@ func (a aiReport) ford(destination string) ([]studioEdit, error) {
 		}
 		set(op{"kind": "position", "zone": 0, "index": i}, op{"position": pos})
 	}
+	if destination != "" && len(site.Pursuit) > 0 {
+		edit := func(params op) {
+			edits = append(edits, studioEdit{"encounters.edit", params, nil})
+		}
+		edit(op{"op": "add", "kind": "area", "zone": 0, "name": "ford_approach"})
+		var previous point
+		for i, path := range site.Pursuit {
+			if len(path) < 2 || (i == 0 && !slices.Contains(posts, path[0])) ||
+				(i > 0 && path[0] != previous) {
+				return nil, fmt.Errorf("disconnected pursuit leg %d at %s", i, site.ID)
+			}
+			previous = path[len(path)-1]
+			edit(op{"op": "add", "kind": "position", "zone": 0, "area": 1, "position": position(previous)})
+		}
+		edit(op{"op": "order", "order": 0, "set": "primary", "add": op{"zone": 0, "area": 1, "kind": 0}})
+	}
 	// A campaign starts behind a held fade. The empty template has no
 	// builtin names. End the cinematic and release the camera before fading in.
 	edits = append(edits, studioEdit{"script.compile", op{
@@ -167,9 +176,11 @@ func (a aiReport) ford(destination string) ([]studioEdit, error) {
 		"apply":  true,
 	}, nil})
 	if destination != "" {
-		edits = append(edits, studioEdit{"nav.build", op{
-			"dir": destination, "anchor": position(posts[0]),
-		}, nil})
+		params := op{"dir": destination, "anchor": position(posts[0])}
+		if len(site.Pursuit) > 0 {
+			params["title"] = fmt.Sprintf("Incursion Fold - Ford pursuit (%d)", a.Seed)
+		}
+		edits = append(edits, studioEdit{"nav.build", params, nil})
 	}
 	return edits, nil
 }

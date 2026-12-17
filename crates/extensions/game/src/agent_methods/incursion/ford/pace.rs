@@ -14,6 +14,8 @@ pub(super) enum Decision {
 #[derive(Default, Serialize)]
 pub(super) struct Pace {
     reinforcement_requested: bool,
+    #[serde(skip)]
+    reserve_allowed: bool,
     relieved: bool,
     // Slow average of missing vitality across observed contact, including
     // earlier approaches. A retreat or a missing sample cannot heal it.
@@ -28,6 +30,12 @@ pub(super) struct Pace {
 }
 
 impl Pace {
+    // Ford owns the deadline and placement. Once a pending request loses
+    // eligibility, recovery cannot revive it during the same visit.
+    pub(super) fn reserve_allowed(&self) -> bool {
+        self.reserve_allowed && !self.relieved
+    }
+
     // Sample every tick, including when outside contact. "near" means in
     // reach of a surviving guard. Defeats are cumulative for this visit.
     pub(super) fn observe(
@@ -50,6 +58,7 @@ impl Pace {
             .take()
             .filter(|&(last, _, _)| tick > last && tick - last <= 5);
         if !valid || previous.is_none() {
+            self.reserve_allowed = false;
             self.first_loss = None;
             self.steady_since = None;
             self.danger_since = None;
@@ -69,6 +78,8 @@ impl Pace {
         let weight = 1. - 0.5_f32.powf((tick - last) as f32 / (6 * SECOND) as f32);
         self.strain += (deficit - self.strain) * weight;
         let hit = old_shield - shield > 0.001 || old_health - health > 0.001;
+        let steady = shield >= 0.7 && health >= 0.85 && !hit;
+        self.reserve_allowed &= steady && defeats == 1;
         if shield <= 0.2 || (health <= 0.35 && shield <= 0.45) {
             // Merely arriving with a low shield never earns relief. Start
             // the clock only on a measured loss while close to the detail.
@@ -86,7 +97,7 @@ impl Pace {
         if self.reinforcement_requested || self.defeats > 1 {
             return Hold;
         }
-        if shield < 0.7 || health < 0.85 || hit {
+        if !steady {
             self.steady_since = None;
             self.first_loss = None;
             return Hold;
@@ -106,6 +117,7 @@ impl Pace {
             && self.strain < 0.18
         {
             self.reinforcement_requested = true;
+            self.reserve_allowed = defeats == 1;
             return Reinforce;
         }
         Hold
@@ -115,6 +127,51 @@ impl Pace {
 #[cfg(test)]
 mod tests {
     use super::{Decision::*, *};
+
+    #[test]
+    fn a_pending_reserve_needs_unbroken_contact_until_placement() {
+        for interruption in [
+            None,
+            Some((0.99, 1., true, 1)),
+            Some((1., 0.99, true, 1)),
+            Some((1., 1., false, 1)),
+            Some((f32::NAN, 1., true, 1)),
+            Some((1., 1., true, 2)),
+        ] {
+            let mut p = Pace::default();
+            let request = SECOND;
+            let check = request + 2 * SECOND;
+            for t in 0..=request + 3 * SECOND {
+                let normal = (1., 1., true, usize::from(t >= request));
+                let (shield, health, near, defeats) = if t == check {
+                    interruption.unwrap_or(normal)
+                } else {
+                    normal
+                };
+                let decision = p.observe(t, shield, health, near, defeats);
+                assert_eq!(decision, if t == request { Reinforce } else { Hold });
+                assert_eq!(
+                    p.reserve_allowed(),
+                    t >= request && (t < check || interruption.is_none()),
+                    "tick {t}, interruption {interruption:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_gap_in_observations_cancels_the_pending_reserve() {
+        let mut p = Pace::default();
+        for t in 0..SECOND {
+            assert_eq!(p.observe(t, 1., 1., true, 0), Hold);
+        }
+        assert_eq!(p.observe(SECOND, 1., 1., true, 1), Reinforce);
+        assert!(p.reserve_allowed());
+        for t in SECOND + 6..=4 * SECOND {
+            assert_eq!(p.observe(t, 1., 1., true, 1), Hold);
+            assert!(!p.reserve_allowed());
+        }
+    }
 
     #[test]
     fn only_a_fresh_nearby_loss_can_raise_pressure_once() {
@@ -164,6 +221,7 @@ mod tests {
                 };
                 let shield = if (50..140).contains(&t) { 0.15 } else { 1. };
                 assert_eq!(p.observe(t, shield, 1., true, defeats), expected);
+                assert_eq!(p.reserve_allowed(), pressured && (35..50).contains(&t));
             }
         }
     }

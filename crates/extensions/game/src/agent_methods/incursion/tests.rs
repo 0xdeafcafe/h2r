@@ -187,7 +187,7 @@ fn a_redirect_reverses_the_ramp_without_revisiting_the_far_end() {
 }
 
 // Only datum records. No real seats, guest calls or spawned patrols.
-fn roster(bot: Option<PhantomHandle>) -> (FakeGuest, objects::Body, Option<objects::Body>) {
+pub(super) fn roster(bot: Option<PhantomHandle>) -> (FakeGuest, objects::Body, Option<objects::Body>) {
     let mut m = FakeGuest::new();
     m.put_u32(guest_layout::points::PLAYERS.base, 0x8000_0000);
     m.put_u32(guest_layout::points::OBJECTS.base, 0x8010_0000);

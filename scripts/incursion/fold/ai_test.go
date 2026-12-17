@@ -111,6 +111,31 @@ func TestAISavedFold(t *testing.T) {
 	if roads[0] == 0 || roads[1] == 0 {
 		t.Fatal("missing bank")
 	}
+	site := got.fordSite()
+	if site == nil || len(site.Pursuit) != 3 {
+		t.Fatal("missing seed 73 ford pursuit")
+	}
+	g, err := m.aiIndex()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := aiArea{g, plan, s}
+	last, bank := site.Posts[2], drives[2][0]
+	for i, path := range site.Pursuit {
+		end := path[len(path)-1]
+		if path[0] != last || math.Abs(dist(last, end)-4) > 1e-6 || dist(end, bank) >= dist(last, bank) {
+			t.Fatalf("disconnected or retreating leg %d: %v", i, path)
+		}
+		if _, why := a.spur(end, last); why != "" {
+			t.Fatalf("no return from leg %d: %s", i, why)
+		}
+		last = end
+	}
+	stage, err := got.ford("patrol")
+	if err != nil || len(stage) != 17 {
+		t.Fatal("missing pursuit edits", err)
+	}
+	t.Logf("%s pursuit ends %.1f m from the bank", site.ID, dist(last, bank))
 	again, err := m.ai(plan, s)
 	if err != nil || !reflect.DeepEqual(got, again) {
 		t.Fatal("not reproducible", err)
@@ -147,5 +172,35 @@ func TestFordRequiresLocalPosts(t *testing.T) {
 	last := withGround[len(ops)]
 	if last.Method != "nav.build" || last.Params["dir"] != "patrol" || last.Params["anchor"] != ops[4].Params["fields"].(op)["position"] {
 		t.Fatal("navigation must use the first surveyed post", last)
+	}
+	end := near.add(point{Y: 4})
+	site := report.fordSite()
+	site.Pursuit = [][]point{{near, end}}
+	plain, err := report.ford("")
+	if err != nil || !reflect.DeepEqual(plain, ops) {
+		t.Fatal("added pursuit without navigation", err)
+	}
+	pursuit, err := report.ford("patrol")
+	wantNav := studioEdit{"nav.build", op{
+		"dir": "patrol", "anchor": last.Params["anchor"], "title": "Incursion Fold - Ford pursuit (0)",
+	}, nil}
+	if err != nil || len(pursuit) != 15 || !reflect.DeepEqual(pursuit[:10], ops[:10]) ||
+		!reflect.DeepEqual(pursuit[13], ops[10]) || !reflect.DeepEqual(pursuit[14], wantNav) {
+		t.Fatal("pursuit changed the guard layout, startup or anchor", err)
+	}
+	for i, want := range []op{
+		{"op": "add", "kind": "area", "zone": 0, "name": "ford_approach"},
+		{"op": "add", "kind": "position", "zone": 0, "area": 1, "position": [3]float64{end.X / metres, end.Y / metres, end.Z/metres + .04}},
+		{"op": "order", "order": 0, "set": "primary", "add": op{"zone": 0, "area": 1, "kind": 0}},
+	} {
+		if edit := pursuit[10+i]; edit.Method != "encounters.edit" || !reflect.DeepEqual(edit.Params, want) {
+			t.Fatalf("pursuit edit %d: %+v", i, edit)
+		}
+	}
+	for _, invalid := range [][][]point{{nil}, {{end, near}}, {{near, end}, {near, end}}} {
+		site.Pursuit = invalid
+		if _, err := report.ford("patrol"); err == nil {
+			t.Fatal("accepted disconnected pursuit", invalid)
+		}
 	}
 }

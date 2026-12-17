@@ -25,6 +25,7 @@ pub(super) fn reserve(
     used: &[Point],
     player: Point,
     forward: Point,
+    clear: impl Fn(Point) -> bool,
 ) -> Option<Point> {
     if posts.len() > 64 || used.len() > 64 || !valid(&player) || !used.iter().all(valid) {
         return None;
@@ -53,14 +54,28 @@ pub(super) fn reserve(
         }) {
             continue;
         }
-        best = Some((facing, post));
+        if clear(post) {
+            best = Some((facing, post));
+        }
     }
     best.map(|(_, post)| post)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::Point;
+
+    fn reserve(posts: &[Point], used: &[Point], player: Point, view: Point) -> Option<Point> {
+        super::reserve(posts, used, player, view, |_| true)
+    }
+
+    #[test]
+    fn occupied_rear_post_falls_back_to_another_hidden_post() {
+        let posts = [[-8., 0., 0.], [-8., 3., 0.], [8., 0., 0.]];
+        let choose = |allowed| super::reserve(&posts, &[], [0.; 3], [1., 0., 0.], |p| p == allowed);
+        assert_eq!(choose(posts[1]), Some(posts[1]));
+        assert_eq!(choose(posts[2]), None);
+    }
 
     #[test]
     fn ford_reserve_requires_a_clear_rear_post() {

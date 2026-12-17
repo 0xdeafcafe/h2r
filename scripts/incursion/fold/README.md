@@ -182,28 +182,38 @@ FOLD_EXPORTS="$survey" go test *.go -v -fold-survey "$survey"
 Use a Cascade campaign package with the unmodified starter encounter
 layout. Verify the one starter squad is `courtyard_elites`, the first
 character and equipment palette slots match the starter and zone 0 has
-six posts. Generate the Studio edits from the [AI survey](ai.md).
+one area with six posts. Generate the Studio edits from the [AI survey](ai.md).
 
 ```sh
-"$TMPDIR/fold" ford posts.json ford-stage.json incursion_fold_patrol
+"$TMPDIR/fold" ford posts.json ford-stage.json incursion_fold_pursuit
 ```
+
+The optional package argument includes surveyed pursuit posts when
+available. With **Edit > Allow growing full blocks** enabled, the edits
+append area 1 (`ford_approach`) and its positions to zone 0 and add the
+area to order 0's primary set. Apply those additions only once. The
+original six positions stay in area 0. Omitting the package argument
+or using a survey without pursuit legs leaves the order unchanged.
 
 Replay the edits through `script.compile` in Studio and save with
 `doc.save`. The unmodified import lacks navigation sectors. The optional
 last argument names a new package directory and adds a final `nav.build`
 call to the stage. Run it on the saved map. Its anchor follows the first
 south ford post in the survey for this seed.
+With pursuit posts, Custom Maps lists the result as
+`Incursion Fold - Ford pursuit (<seed>)`.
 
-Open the new package with `doc.open`, verify the six posts with
+Open the new package with `doc.open`, verify all posts with
 `encounters.check` and inspect `nav.pathfinding` before starting a fresh
 solo Play session with the agent-enabled game. The original package
 remains available for editing.
 
 [The ford host](../../../crates/extensions/game/src/agent_methods/incursion/ford.rs)
-places guards at the two furthest separated posts. Within 15 world units
+places guards at the two furthest separated posts in area 0. Within 15 world units
 of a live guard it tracks health, shields and recent damage each tick.
 After a strong opening defeat it has three seconds to add one guard at
-an unused post behind the player. A retreat or low shields cancels that
+an unused area 0 post behind the player. Units, vehicles and crates
+can block a post. A fresh hit, retreat or loss of contact cancels that
 opportunity. A hit followed by two seconds in danger grants a one-time
 shield boost and rules out further escalation.
 
