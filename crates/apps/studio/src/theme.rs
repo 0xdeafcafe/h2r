@@ -1884,13 +1884,15 @@ pub(crate) fn section_gap(ui: &Ui) {
     gap_after_item(ui, space().section_gap);
 }
 
-/// Complete the gap after an item. The cursor already includes one
-/// ItemSpacing, so suppress the second one normally added by Dummy.
+/// Complete the gap after an item. A flush row may already have popped
+/// its zero spacing. Count only the space the cursor actually advanced
+/// past the item, and suppress the spacing Dummy would add.
 pub(crate) fn gap_after_item(ui: &Ui, gap: f32) {
     let [x, y] = ui.clone_style().item_spacing();
-    if gap > y {
+    let used = (ui.cursor_screen_pos()[1] - ui.item_rect_max()[1]).clamp(0.0, y.max(0.0));
+    if gap > used {
         let _flush = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([x, 0.0]));
-        ui.dummy([0.0, gap - y]);
+        ui.dummy([0.0, gap - used]);
     }
 }
 
@@ -6118,7 +6120,7 @@ mod tests {
             return;
         };
         h.draw(|ui| {
-            ui.window("Gaps###gap-test").size([420.0, 360.0], dear_imgui_rs::Condition::Always).build(|| {
+            ui.window("Gaps###gap-test").size([420.0, 420.0], dear_imgui_rs::Condition::Always).build(|| {
                 let origin = ui.cursor_screen_pos();
                 section_gap(ui);
                 assert_eq!(ui.cursor_screen_pos(), origin);
@@ -6132,6 +6134,13 @@ mod tests {
                     let bottom = ui.item_rect_max()[1];
                     gap_after_item(ui, PAGE_MARGIN);
                     assert_eq!(ui.cursor_screen_pos()[1] - bottom, 24.0, "{d:?}");
+                    {
+                        let _flush = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0; 2]));
+                        ui.dummy([20.0, row_h()]);
+                    }
+                    let bottom = ui.item_rect_max()[1];
+                    section_gap(ui);
+                    assert_eq!(ui.cursor_screen_pos()[1] - bottom, 8.0, "flush {d:?}");
                     assert_eq!(ui.clone_style().item_spacing(), d.space().item_spacing);
                 }
             });

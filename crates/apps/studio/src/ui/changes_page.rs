@@ -267,6 +267,7 @@ fn now(ui: &Ui, app: &mut App, st: &PageState, s: &Summary, working: &Summary, a
         }
     }
     let rows = app.package_rows(&s.id);
+    theme::section_gap(ui);
     in_package(ui, st, s, working, &rows, ask);
 }
 

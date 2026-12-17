@@ -429,7 +429,7 @@ impl Panel {
             states::failed(ui, "Device command failed", why);
         }
         self.destination(ui, app, target);
-        ui.dummy([0.0, 6.0]);
+        theme::section_gap(ui);
         let (next, blocked) = self.next_step(app, target);
         drawer::section_note(
             ui,
@@ -453,7 +453,7 @@ impl Panel {
                 _ => true,
             })
             .collect();
-        ui.dummy([0.0, 6.0]);
+        theme::section_gap(ui);
         drawer::section_note(ui, "More", None, "");
         for (i, action) in tools {
             self.tool_row(ui, app, fonts, i, action, dialogs);

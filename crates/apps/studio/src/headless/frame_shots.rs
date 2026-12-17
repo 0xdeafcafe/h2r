@@ -797,8 +797,8 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         .filter(|i| i.window == menu.name && !i.label.is_empty() && !i.label.starts_with("##Popup"))
         .collect();
     let stack = rows.iter().find(|i| i.label.contains("All packages")).expect("the All packages row");
-    // A selectable's box reaches half the item spacing (3) past its row.
-    assert!(stack.rect[2] <= menu.rect[2] + 0.5 && stack.rect[3] <= menu.rect[3] + 3.5, "{:?} in {:?}", stack.rect, menu.rect);
+    // Rich rows have flush hit boxes, with no extra reach below the row.
+    assert!(stack.rect[2] <= menu.rect[2] + 0.5 && stack.rect[3] <= menu.rect[3] + 0.5, "{:?} in {:?}", stack.rect, menu.rect);
     for (n, a) in rows.iter().enumerate() {
         for b in &rows[n + 1..] {
             let over = a.rect[1].max(b.rect[1]) < a.rect[3].min(b.rect[3]) - 0.5;

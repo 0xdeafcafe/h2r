@@ -1424,6 +1424,9 @@ impl PlayUi {
                 hit.end(ui);
             }
             if !app.pairing.journal.is_empty() {
+                if unsaved > 0 {
+                    theme::section_gap(ui);
+                }
                 drawer::section(ui, "Already in the game", Some(app.pairing.journal.len()));
                 for (i, c) in app.pairing.journal.iter().enumerate() {
                     let title = format!("{}  {}", c["tag"], c["path"]);
@@ -1445,6 +1448,9 @@ impl PlayUi {
                 let effect = crate::play::tag_sync::Effect::of_row(r);
                 let next = effect.map_or("Waiting.", |e| e.sentence());
                 if heading != next {
+                    if !heading.is_empty() || unsaved > 0 || !app.pairing.journal.is_empty() {
+                        theme::section_gap(ui);
+                    }
                     drawer::section(ui, next.trim_end_matches('.'), None);
                     heading = next;
                 }

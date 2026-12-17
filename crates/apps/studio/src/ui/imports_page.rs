@@ -1081,6 +1081,9 @@ fn detail_body(ui: &Ui, app: &mut App, row: &MapRow, source: Option<&SourceRow>)
         && log.game == game
         && log.map == app.imports.picked
     {
+        if is_evolved(game) {
+            theme::section_gap(ui);
+        }
         drawer::section(ui, &format!("Import log \u{b7} {}", log.map.as_deref().unwrap_or(game.dir())), Some(log.lines.len()));
         let mut back = false;
         let mut refresh = false;

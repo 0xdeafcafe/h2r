@@ -566,9 +566,7 @@ fn list_pane(ui: &Ui, st: &mut GamesUi, list: &[Entry], cur: &Pick, filter: &str
     for e in list {
         if e.group != group {
             if !group.is_empty() {
-                // Drawer rows are flush, including the last one in a group.
-                let _flush = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0; 2]));
-                ui.dummy([0.0, theme::GAP]);
+                theme::gap_after_item(ui, theme::GAP);
             }
             group = e.group;
             welcome::heading(ui, group, None);

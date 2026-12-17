@@ -334,6 +334,7 @@ impl ConsoleUi {
                 }
             }
             if !rows.is_empty() {
+                theme::section_gap(ui);
                 drawer::section(ui, "Jobs", Some(rows.len()));
             }
         };

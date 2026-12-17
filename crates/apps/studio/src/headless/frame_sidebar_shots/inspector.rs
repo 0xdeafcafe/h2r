@@ -91,7 +91,8 @@ fn problems_leaves_six_rows_below_the_properties_heading() {
         // In a pane this narrow its long labels are cut, as they were before
         // the drawer gave room: not what this test is about.
         below_the_fold(found, h, "outliner-properties");
-        let min = crate::theme::PANE_HEAD_H + crate::ui::tags::grid::GAP + 6.0 * crate::theme::ROW_H_COMPACT;
+        let min = crate::theme::PANE_HEAD_H + 1.0 + crate::ui::tags::grid::GAP
+            + 6.0 * crate::theme::ROW_H_COMPACT + 5.0 * crate::theme::TIGHT;
         let pane = h.scene.find("win:##outliner-properties");
         if !matches!(pane, Ok((r, _)) if r[3] - r[1] >= min) {
             found.0.push(format!("Properties needs at least {min} pt"));

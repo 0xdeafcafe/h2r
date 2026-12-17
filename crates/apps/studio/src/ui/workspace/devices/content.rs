@@ -249,7 +249,7 @@ impl Panel {
         let groups = groups(found, root);
         let total: usize = groups.iter().map(|g| g.count).sum();
         let bytes: u64 = groups.iter().map(|g| g.bytes).sum();
-        ui.dummy([0.0, 4.0]);
+        theme::section_gap(ui);
         drawer::section_note(ui, "Detected content", Some(total), &if bytes > 0 { size_words(bytes) } else { String::new() });
         for g in &groups {
             let open = self.groups_open.contains(&g.key);
