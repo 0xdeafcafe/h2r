@@ -100,7 +100,9 @@ layout of `error_dialog_large` and `dialog_live_password` (header layout
 2, about 536 wide): that dialog's own `dialog1`/`dialog2` panel art, the
 digit cells and the legend. The retail dialog tags draw nothing behind
 the panel; the window stack's render dims the screen under a dialog
-("A dialog is an overlay on its opener", below). A modal may cover the logo, as retail dialogs
+("A dialog is an overlay on its opener", below).
+
+A modal may cover the logo, as retail dialogs
 do, so for a modal the reserved-area check ignores what the panel covers.
 Everything in it must still sit inside the panel and inside the safe
 area. The preview draws a modal over the screen that opened it (its
@@ -122,7 +124,9 @@ header layout's second rectangle) as `<glyph> WORDS` with two spaces
 between prompts, as retail does. When a header layout has no second
 rectangle, the legend is a text block on the panel's bottom edge, which
 the checks treat the same way. For a list with commands that depend on
-focus, a row can supply its own `RowSpec::prompts`. In game its
+focus, a row can supply its own `RowSpec::prompts`.
+
+In game its
 `Rows::focused_footer` returns a string slot to set on the widget after
 focus moves or `live_text` asks for a redraw. Changing the string in
 memory alone leaves the previous legend on screen.
@@ -189,7 +193,9 @@ The kit uses the retail pane, list and skin animation tracks. The pane's
 track moves and fades its panel art, title, description, footer and other
 text together. Rows and the selection bar use the list and skin tracks.
 Dialogs and pickers animate over the existing page, including their body,
-status and icons. `ListClass::animation` and `KitScreen::animation` set a
+status and icons.
+
+`ListClass::animation` and `KitScreen::animation` set a
 page's preference. `TransitionStyle::Default` inherits the source tracks,
 `Off` disables the pane and list transitions, and `Retail { pane, rows }`
 selects one-based slots from the active map's interface tag. A zero slot
@@ -211,7 +217,9 @@ to the same lengths, whatever the retail tracks it borrows ask for
 transition is its delay (`+0x44`) and length (`+0x54`) in milliseconds
 from its start (`+0x4c`), with state bit 0 set while it comes in and
 bit 1 while it goes out (`+0x42`), and the window frees a closing
-screen once they have passed. Row text (asked at every draw) holds an
+screen once they have passed.
+
+Row text (asked at every draw) holds an
 opening or closing screen of ours to its budget, and so do a close
 through `dialog_tag::close` and a press that closes one; a transition is
 only ever shortened (`lifecycle::capped`). So the editor's animation
@@ -284,11 +292,15 @@ that read one view), each with its check, kind, widget ids and line.
 `h2 ui preview` prints them per state, writes them into the state's JSON
 as `findings` (with `notes`, and each widget's footprint as `drawn`), and
 with `--strict` exits non-zero when any state has one, so a run shows
-the problems without opening the PNG. The editor's picture and gallery
+the problems without opening the PNG.
+
+The editor's picture and gallery
 use the same list. Page-model tests check bounds
 after every input from every named state, including the visible window
 of a scrolling dialog. The agent's `ui.screen` applies the same
-rectangle checks to instantiated widgets. The builder also uses font
+rectangle checks to instantiated widgets.
+
+The builder also uses font
 metrics to catch text that exceeds its text box. The tests:
 
 - unit tests with synthetic metrics, plus one with a solid-image source
@@ -315,7 +327,9 @@ widgets, shared description slots, or a value awaiting its source.
 The content tests visit every registered page and named state, traverse
 focus in both directions, and probe advertised buttons on fresh offline
 models. Worker-backed or external actions use the authored action
-contract. The live watcher examines the current widget tree and registered
+contract.
+
+The live watcher examines the current widget tree and registered
 Rust list models without sending input. It can inspect resolved text from
 stock screens that have no authored model and uses installed font
 metrics for authored text when available.
@@ -334,7 +348,9 @@ the bottom of its image, and its visible art ends sooner, about the fourth
 row. Nothing is flagged, and that is right: the bracket is a top-left
 corner piece, not a box. The level select itself lays out 16 rows at the
 same anchor under the same bracket (its list block's visible count), so
-rows running past it are retail's own composition. A "list longer than
+rows running past it are retail's own composition.
+
+A "list longer than
 its frame" check would flag the game's screen, so there is none.
 `ListPlace::Moved` carries the layout's visible count, and both
 geometries (synthetic and disc) draw that many rows. The bracket joins
@@ -402,11 +418,15 @@ See [UI builder: the settings dialog and Game Setup](ui-builder-settings-dialog.
 
 ## Behaviour
 
-See [UI builder: the settings dialog and Game Setup](ui-builder-settings-dialog.md#behaviour).
+See [UI builder: pages and list behaviour](ui-builder-behaviour.md#behaviour).
+
+### Item count
+
+See [UI builder: pages and list behaviour](ui-builder-behaviour.md#item-count).
 
 ### Scroll arrows
 
-See [UI builder: the settings dialog and Game Setup](ui-builder-settings-dialog.md#scroll-arrows).
+See [UI builder: pages and list behaviour](ui-builder-behaviour.md#scroll-arrows).
 
 ## Screens in YAML
 
