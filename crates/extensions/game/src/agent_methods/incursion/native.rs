@@ -405,7 +405,7 @@ impl Roster {
         {
             return Err("native placement did not supply all requested squads".into());
         }
-        let away = if home == 0 { 1 } else { 0 };
+        let away = agent_proto::hot::incursion_defender_team(home);
         for (i, (member, slot)) in self.members.iter().zip(slots(index)).enumerate() {
             if self.attempted[i] != (slot, member.squad)
                 || member.slot != slot
@@ -1201,6 +1201,16 @@ mod tests {
     }
 
     #[test]
+    fn defenders_are_hostile_to_the_player_and_outside_the_player_protection_team() {
+        for home in 0..8 {
+            let team = agent_proto::hot::incursion_defender_team(home);
+            assert_ne!(team, home);
+            assert_ne!(team, 1);
+            assert!(team < 8);
+        }
+    }
+
+    #[test]
     #[cfg(feature = "rules")]
     fn only_a_generated_relay_with_intel_requests_a_flag() {
         let mut p = environment_plan(5, 2, -62);
@@ -1556,7 +1566,7 @@ mod tests {
             .put_u32(global::OBJECTS.base, units.array.addr);
         let intent = plan().native.unwrap();
         let mut roster: [Member; N] = std::array::from_fn(|i| {
-            let team = u8::from(i != 0);
+            let team = if i == 0 { 0 } else { 2 };
             let (id, actor) = fake::push(&mut m, &pool);
             let (handle, header) = fake::push(&mut m, &units);
             let body = Object::at(0x3_0000 + i as u32 * 0x1000);
@@ -1695,6 +1705,9 @@ mod tests {
             ..Default::default()
         };
         roster.verify_placement(1, 0, 1).unwrap();
+        roster.members[1].team = 1;
+        assert!(roster.verify_placement(1, 0, 1).is_err());
+        roster.members[1] = pair[1].clone();
         roster.members[1].character = pair[0].character;
         assert!(roster.verify_placement(1, 0, 1).is_err());
         roster.members[1] = pair[1].clone();
@@ -1788,7 +1801,7 @@ mod tests {
         other.set(&mut m, Unit::TEAM, 0).unwrap();
         assert!(sample_members(&m, &mut roster, intent, false).is_err());
         assert!(roster[0].alive);
-        other.set(&mut m, Unit::TEAM, 1).unwrap();
+        other.set(&mut m, Unit::TEAM, i16::from(roster[1].team)).unwrap();
         sample_members(&m, &mut roster, intent, false).unwrap();
         assert!(!roster[0].alive && roster[1].alive);
         body.set(&mut m, Object::DAMAGE_FLAGS, 0).unwrap();

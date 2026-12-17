@@ -132,6 +132,9 @@ fn firing(m: &dyn GuestMemory, actor: Actor) -> Result<Value, MemFault> {
         result["pattern_blend"] = json!(m.f32(at + 0x710)?);
     }
     if state == 2 {
+        // 0x1fd98d holds the countdown while the friendly-fire check
+        // rejects the shot. Aim can keep moving during the hold.
+        result["blocked_ticks"] = json!(m.u16(at + 0x706)? as i16);
         // 0x1fddd0 uses the solved direction only when +0x7a8 is set.
         let direction = (m.u8(at + 0x7a8)? != 0)
             .then(|| m.vec3(at + 0x7b0))
@@ -383,6 +386,7 @@ mod tests {
         let at = actor.addr;
         m.put_u16(at + 0x6fe, 2)
             .put_u16(at + 0x700, 9)
+            .put_u16(at + 0x706, 17)
             .put_f32(at + 0x710, 0.25)
             .put_f32(at + 0x778, 12.)
             .put_f32(at + 0x784, 0.5)
@@ -392,6 +396,7 @@ mod tests {
         let sample = firing(&m, actor).unwrap();
         assert_eq!(sample["phase"], "burst");
         assert_eq!(sample["ticks_left"], 9);
+        assert_eq!(sample["blocked_ticks"], 17);
         assert_eq!(sample["pattern_blend"], 0.25);
         let burst = &sample["burst"];
         assert_eq!(burst["tracked"][0], 12.);
@@ -405,6 +410,7 @@ mod tests {
             m.put_u16(at + 0x6fe, state);
             let sample = firing(&m, actor).unwrap();
             assert!(sample.get("burst").is_none());
+            assert!(sample.get("blocked_ticks").is_none());
             assert_eq!(sample.get("pattern_blend").is_some(), matches!(state, 1 | 3));
         }
     }

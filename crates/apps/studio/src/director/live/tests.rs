@@ -706,7 +706,7 @@ impl GameLink for Game {
                     for j in 0..defenders {
                         let class_row = if matches!(j, 0 | 4 | 7) { 2 } else { 3 };
                         actors.as_array_mut().unwrap().push(json!({
-                            "role":"defender","slot":slot+1+j,"squad":slot+8+j,"team":1,
+                            "role":"defender","slot":slot+1+j,"squad":slot+8+j,"team":2,
                             "opposed_to_player":true,"class_row":class_row,"character":class_row+1,
                             "actor":salt+2+j,"unit":salt+0x10003+j,
                             "position":posts[j as usize],"alive":true
@@ -967,6 +967,7 @@ fn native_crossings_size_defenders_and_require_every_identity_before_completion(
                 assert_eq!(actors[j]["slot"], (i % 2) * 14 + j);
                 assert_eq!(actors[j]["class_row"], [1, 2, 3, 3, 3, 2, 3, 3, 2, 3, 3, 3, 3, 3][j]);
                 assert_eq!(actors[j]["opposed_to_player"], j != 0);
+                assert_eq!(actors[j]["team"], if j == 0 { 0 } else { 2 });
                 assert_eq!(actors[j]["alive"], true);
                 if j > 0 {
                     assert_eq!(point(&actors[j]["position"]), posts[j - 1]);

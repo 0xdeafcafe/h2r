@@ -6,6 +6,13 @@
 //! Params and results are JSON objects, documented per method below and
 //! in the design page; tag and program ids are hex strings.
 
+/// Native Incursion squad allegiance, shared by placement and Studio receipts.
+/// The campaign friendly-fire query (0x1c89b0) protects every player from
+/// actors allied with team 1, even in a multiplayer round with a red player.
+pub const fn incursion_defender_team(home: u8) -> u8 {
+    if home == 0 { 2 } else { 0 }
+}
+
 /// Island and Seafront share one sea plane in Incursion world units.
 pub const SEA_LEVEL: f32 = 0.0;
 /// Local [west, inland, east, offshore] limits of the beach water.

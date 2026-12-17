@@ -179,7 +179,7 @@ impl NativeEncounter {
         let first = NATIVE_SLOTS * ((self.site - 1) % 2);
         let alive = actors.iter().filter(|a| a.alive).count();
         let salted = |id: u32| id >> 16 != 0 && id as u16 != u16::MAX;
-        let enemy = if crew.team == 0 { 1 } else { 0 };
+        let enemy = agent_proto::hot::incursion_defender_team(crew.team);
         if crew.team >= 8
             || actors.iter().enumerate().any(|(i, a)| {
                 let expected = if i == 0 {

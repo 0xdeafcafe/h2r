@@ -281,11 +281,12 @@ impl Job {
             .read(|m| body(m, None).map(|b| b.at))
             .ok_or("missing native player at approach")?;
         let slots = slots(bank);
-        let away = if self.home == 0 { 1 } else { 0 };
+        let away = agent_proto::hot::incursion_defender_team(self.home);
         if opposed(cx, self.home, self.home).await?
             || (self.defenders > 1 && opposed(cx, away, away).await?)
             || !opposed(cx, self.home, away).await?
             || !opposed(cx, away, self.home).await?
+            || (self.home != 1 && !opposed(cx, away, 1).await?)
         {
             return Err("game allegiance did not confirm both native sides".into());
         }

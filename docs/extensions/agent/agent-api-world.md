@@ -527,6 +527,9 @@ also report `ticks_left` and `pattern_blend`. The latter interpolates
 between weapon patterns and does not give a chance to hit.
 
 Only a live burst includes `firing.burst` (`0x1fd77d`, `0x1fddd0`).
+During a burst, `firing.blocked_ticks` counts consecutive ticks held by
+the friendly-fire check. The aim offset keeps moving while the countdown
+is held. A clear shot resets the counter.
 
 | Field | Meaning |
 |---|---|

@@ -330,6 +330,11 @@ The Marine holds the flat start. The `crew` point on the upper ramp
 is a sightline witness. The host checks all distinct selectable positions
 when binding the walk and checks the chosen ones again at placement.
 
+The Marine's `team` matches the player. Native defenders, landing guards
+and reinforcements use team 2 against a team 0 player and team 0 otherwise.
+This keeps hostile actors outside the game's friendly-fire protection for
+team 1. Flag designators remain separate from actor teams.
+
 | Formation | Arrival | First three sentry depths below the crest in world units |
 |---|---|---|
 | 0 (default) | Early, deck or relay | 12, 21, 30 |

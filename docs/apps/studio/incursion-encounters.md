@@ -65,6 +65,12 @@ One Marine starts at the foot of the approach. The table counts physical
 posts at deployment. The Director assigns teams across those posts.
 The marked officer is the landing Elite with normal campaign stats.
 
+Native defenders use team 2 against a team 0 player and team 0 otherwise.
+The [friendly-fire test](../../../crates/engine/sim-ai/src/friendly.rs)
+protects every player from shots by team 1 allies, even if a player belongs
+to another team. The Marine stays on the player's team. The host checks
+both sides against the game's allegiance rules before deployment.
+
 Grunts carry plasma pistols and the Marine carries a battle rifle.
 Elites keep the kit rifle. A sniper Jackal carries a beam rifle. Every
 placement restores its class weapon, including when a reinforcement
