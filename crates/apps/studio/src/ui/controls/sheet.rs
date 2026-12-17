@@ -169,27 +169,6 @@ pub fn bar(ui: &Ui, mark: Mark, top: [f32; 2], height: f32) {
     }
 }
 
-/// The `?` glyph at screen `at`, a [`HELP`] square as tall as a control,
-/// drawn when `shown` (the row hovered or focused) or `pinned`; its slot is
-/// kept either way. Whether it is hovered, and whether it was clicked.
-pub fn help(ui: &Ui, id: &str, at: [f32; 2], shown: bool) -> (bool, bool) {
-    let h = theme::control_h();
-    let back = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos(at);
-    let clicked = ui.invisible_button(id, [HELP, h]);
-    let hovered = ui.is_item_hovered();
-    if shown || hovered {
-        let centre = [at[0] + HELP * 0.5, at[1] + h * 0.5];
-        let ink = if hovered { theme::TEXT } else { theme::FAINT };
-        let dl = ui.get_window_draw_list();
-        dl.add_circle(centre, 6.5, ink).thickness(1.0).build();
-        let q = ui.calc_text_size("?");
-        dl.add_text([centre[0] - q[0] * 0.5, centre[1] - q[1] * 0.5], ink, "?");
-    }
-    ui.set_cursor_screen_pos(back);
-    (hovered, clicked)
-}
-
 /// The menu stays clickable at rest, with the same hit area on every row.
 pub fn menu(ui: &Ui, id: &str, at: [f32; 2], hot: bool) -> bool {
     let back = ui.cursor_screen_pos();
@@ -333,6 +312,8 @@ pub struct Section {
     pub fields: usize,
     pub changed: usize,
     pub menu_requested: bool,
+    pub cursor: bool,
+    pub reveal: bool,
 }
 
 impl Section {
@@ -358,6 +339,9 @@ impl Section {
         let dir = if *open { theme::Chevron::Down } else { theme::Chevron::Right };
         let ink = if ui.is_item_hovered() { theme::TEXT } else { theme::DIM };
         theme::chevron_on(&theme::paint(), [x + 6.0, y + TITLE_H * 0.5], dir, 6.0, ink);
+        if self.reveal {
+            ui.set_scroll_here_y(0.5);
+        }
         let context = ui.is_window_hovered() && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right)
             && ui.is_mouse_hovering_rect([x, y], [x + w, y + TITLE_H]);
         self.title(ui, title, x + 16.0, dots, y);
@@ -368,6 +352,9 @@ impl Section {
         }
         if let Some(_menu) = super::begin_popup_below(ui, "##section-menu") {
             menu();
+        }
+        if self.cursor {
+            theme::paint().add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + TITLE_H - 0.5], theme::ACCENT).build();
         }
         let line = y + TITLE_H - 0.5;
         theme::paint().add_line([x, line], [x + w, line], theme::RULE).build();

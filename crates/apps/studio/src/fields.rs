@@ -40,6 +40,8 @@
 //! the row's end or behind **More** where the row is too narrow.
 mod block_bar;
 mod choice;
+mod cursor;
+use cursor::Place;
 pub mod colour;
 pub mod compare;
 pub mod curve;
@@ -376,6 +378,9 @@ pub struct Element {
 /// The panel's UI state (one per place the panel is drawn).
 #[derive(Default)]
 pub struct PanelState {
+    cursor: cursor::Cursor,
+    pub(crate) block_keys: bool,
+    pub(crate) play_reference: Option<TagId>,
     /// Section fold overrides, scoped to this tag and element.
     sections: HashMap<(TagId, u32, String), bool>,
     storage_order: bool,
@@ -456,6 +461,7 @@ pub struct PanelState {
     math: HashMap<(TagId, u32), view_as::Draft>,
     /// One dropdown can be open at a time. Reset its query when it opens.
     choice_filter: String,
+    choice_index: usize,
     /// Focus follows a left or right step across a segmented choice.
     choice_focus: Option<(TagId, u32, u32)>,
     /// Overrides for large switch grids, keyed by field address.
@@ -473,6 +479,7 @@ pub struct PanelState {
 /// (`app::tag_view`).
 #[derive(Clone, Debug, Default)]
 pub struct PanelView {
+    cursor: cursor::Cursor,
     sections: HashMap<(TagId, u32, String), bool>,
     index: HashMap<(TagId, u32), u32>,
     pub selected: Option<Selected>,
@@ -489,7 +496,10 @@ impl PanelState {
         self.text.clear();
         self.math.clear();
         self.problem = None;
+        self.cursor.editing = false;
+        self.help_line.clear();
         PanelView {
+            cursor: std::mem::take(&mut self.cursor),
             index: std::mem::take(&mut self.index),
             selected: self.selected.take(),
             bytes: self.bytes.take(),
@@ -502,6 +512,7 @@ impl PanelState {
 
     /// Put a parked tab's view back into the panel.
     pub fn put_view(&mut self, view: PanelView) {
+        self.cursor = view.cursor;
         self.index = view.index;
         self.selected = view.selected;
         self.bytes = view.bytes;
@@ -916,9 +927,11 @@ fn panel_inner(
     };
     let _id = ui.push_id(tag.0 as usize);
     if form {
+        cx.st.begin_rows(ui, tag);
         cx.form_head(&layout);
         let _density = theme::density(ui, theme::Density::Form);
         cx.element(at, &layout);
+        cx.st.cursor.finish();
         if let Some(y) = cx.jump_y {
             ui.set_scroll_from_pos_y(y - ui.window_pos()[1], 0.5);
         }
@@ -1135,7 +1148,7 @@ impl<'a> Cx<'a, '_> {
         let [x, y] = ui.cursor_screen_pos();
         let hot = self.is_selected(r) || ui.is_mouse_hovering_rect([x, y], [x + grid.avail, y + theme::control_h()]);
         self.reset_button(r, [x + grid.reset_x, y]);
-        if sheet::menu(ui, "##row-more", [x + grid.menu_x, y], hot) {
+        if sheet::menu(ui, "##row-more", [x + grid.menu_x, y], hot) || self.row_key(r, "menu") {
             controls::open_popup_below(ui, "##row-menu");
         }
         self.row_menu(at, layout, r);
@@ -1145,6 +1158,18 @@ impl<'a> Cx<'a, '_> {
         lead.room = lead.room.min((lead.stop - x - DOT - ui.frame_height()).max(1.0));
         if open {
             ui.set_next_item_open(true);
+        }
+        if self.form && matches!(r.field.kind, Kind::Data) && self.st.cursor.field(r.address) {
+            match self.st.cursor.key {
+                Some("edit") => {
+                    let id = ui.get_id(&id).raw();
+                    // SAFETY: queue activation of the tree node on this UI thread.
+                    unsafe { dear_imgui_rs::sys::igActivateItemByID(id) };
+                }
+                Some("left") => ui.set_next_item_open(false),
+                Some("right") => ui.set_next_item_open(true),
+                _ => {}
+            }
         }
         let node = tree_row(ui, &lead, &id, &r.label, None);
         self.hover(at, layout, r);
@@ -1294,10 +1319,21 @@ impl Cx<'_, '_> {
         });
         let changed = named.iter().chain(foot).filter(|r| r.edited || r.saved_edited).count();
         let mut open = target || self.st.sections.get(&key).copied().unwrap_or(!own || name.is_empty() || changed > 0);
+        let place = Place::Section(name.to_owned());
+        let here = self.st.cursor.visit(place.clone());
+        let keypress = self.st.cursor.key.filter(|_| here);
+        match keypress {
+            Some("left") => open = false,
+            Some("right") => open = true,
+            Some("edit") => open = !open,
+            _ => {}
+        }
         let section = sheet::Section {
             fields: named.len(),
             changed,
-            menu_requested: false,
+            menu_requested: keypress == Some("menu"),
+            cursor: here,
+            reveal: here && self.st.cursor.moved,
         };
         let names: Vec<_> = named.iter().filter(|r| !matches!(r.field.kind, Kind::Block(_) | Kind::Data))
             .map(|r| r.field.name.clone()).collect();
@@ -1310,7 +1346,7 @@ impl Cx<'_, '_> {
         let reset = (!named.iter().any(|r| r.edited && r.read_only.is_none() && names.contains(&r.field.name)))
             .then_some("No unsaved fields in this section");
         let mut command = None;
-        section.draw(ui, &format!("section-{at:x}-{name}"), &title, &mut open, || {
+        let toggled = section.draw(ui, &format!("section-{at:x}-{name}"), &title, &mut open, || {
             for (label, why) in [
                 ("Copy section", names.is_empty().then_some("No fields to copy")),
                 ("Paste into section", paste),
@@ -1329,6 +1365,12 @@ impl Cx<'_, '_> {
             }
             self.section_rows(at, layout, named, foot, true);
         });
+        if toggled {
+            self.st.cursor.choose(place.clone());
+        }
+        if self.st.cursor.here.as_ref() == Some(&place) {
+            self.st.help_line = format!("{title} · {} fields · {changed} changed", named.len());
+        }
         match command {
             Some("Copy section") => self.copy_section(names),
             Some("Paste into section") => {
@@ -1486,6 +1528,20 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let focused = self.st.focus_target == Some((self.tag, r.address));
         let _id = ui.push_id(r.field.offset as usize);
+        if self.form {
+            let here = self.st.cursor.visit(Place::Field(r.address));
+            if focused || (here && self.st.cursor.moved) {
+                self.select(at, layout, r);
+            }
+            if here && self.st.cursor.moved {
+                self.st.cursor.moved = false;
+                let y = ui.cursor_screen_pos()[1];
+                let top = ui.window_pos()[1];
+                if y < top || y + theme::control_h() > top + ui.window_size()[1] {
+                    self.jump_y = Some(y);
+                }
+            }
+        }
         let _selected = theme::field_row(self.is_selected(r));
         self.st.drawn.push(r.drawn());
         self.st.drawn_y.push(ui.cursor_screen_pos()[1]);
@@ -1494,22 +1550,32 @@ impl Cx<'_, '_> {
         self.field(at, layout, r);
         if !matches!(r.field.kind, Kind::Block(_)) {
             let bottom = ui.cursor_screen_pos()[1].max(y + theme::control_h());
-            if ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], [right, bottom])
-                && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right)
-            {
+            let over = ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], [right, bottom]);
+            if self.form && over && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left) {
+                self.st.cursor.choose(Place::Field(r.address));
+                self.st.cursor.editing = ui.is_any_item_active() && matches!(r.field.kind,
+                    Kind::Int { .. } | Kind::Float { .. } | Kind::Word | Kind::Unknown { .. } | Kind::Text { .. } | Kind::StringId | Kind::Flags { .. });
+            }
+            if over && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right) {
                 self.select(at, layout, r);
                 controls::open_popup_from(ui, "##row-menu", controls::popup_anchor::Rect {
                     min: [right - sheet::MENU, y], max: [right, y + sheet::MENU],
                 });
             }
         }
-        if self.form && self.is_selected(r) {
+        if self.form && self.st.cursor.field(r.address) {
+            let bottom = if matches!(r.field.kind, Kind::Block(_)) {
+                y + 30.0
+            } else {
+                (ui.cursor_screen_pos()[1] - theme::space().item_spacing[1]).max(y + theme::control_h())
+            };
+            cursor::ring(ui, [x, y], right, bottom);
             self.st.help_line = self.help_body(at, r);
         }
         (self.mark_field)(self.tag, r.address);
         if focused {
             if self.form {
-                self.jump_y = Some(ui.item_rect_min()[1]);
+                self.jump_y = Some(y);
             } else {
                 ui.set_scroll_here_y(0.5);
             }
@@ -1687,7 +1753,8 @@ impl Cx<'_, '_> {
             || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, top], [x + avail, control_y + theme::control_h()]))
             || ui.is_popup_open("##row-menu");
         self.reset_button(r, [x + grid.reset_x, top]);
-        if sheet::menu(ui, "##row-more", [x + grid.menu_x, top], hot) {
+        if sheet::menu(ui, "##row-more", [x + grid.menu_x, top], hot) || self.row_key(r, "menu") {
+            self.select(at, layout, r);
             crate::ui::controls::open_popup_below(ui, "##row-menu");
         }
         self.row_menu(at, layout, r);
@@ -2003,6 +2070,9 @@ impl Cx<'_, '_> {
     /// Select the row: the Bytes lens details it and shows its
     /// element's bytes.
     fn select(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
+        if self.form {
+            self.st.cursor.choose(Place::Field(r.address));
+        }
         // What Cmd+C, Cmd+X, Cmd+V and Cmd+D act on in a field panel.
         crate::ui::interact::pick_field(self.tag, &r.path, matches!(r.field.kind, Kind::Block(_)));
         self.st.selected = Some(Selected {
@@ -2080,6 +2150,7 @@ impl Cx<'_, '_> {
             self.tail(r);
             return;
         }
+        self.field_key(r);
         let value_width = self.value_width(r);
         let default = self.numeric_default(f);
         let _numbers = theme::sheet_numbers(row::suffix(f), default);
@@ -2261,9 +2332,10 @@ impl Cx<'_, '_> {
         };
         ui.set_next_item_width((width - reserve).max(1.0));
         let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::unset_ink());
-        let entered = theme::field_input(ui, "##v", || ui.input_text("##v", text).hint("None").enter_returns_true(true).build());
+        let entered = theme::field_input(ui, "##v", || ui.input_text("##v", text).auto_select_all(true).hint("None").enter_returns_true(true).build());
         let active = ui.is_item_active();
-        let edited = entered || ui.is_item_deactivated_after_edit();
+        let edited = !ui.is_key_pressed(dear_imgui_rs::Key::Escape)
+            && (entered || ui.is_item_deactivated_after_edit() || (active && ui.is_key_pressed(dear_imgui_rs::Key::Tab)));
         if edited && *text != current {
             match tags::registry::text_bytes(text, count) {
                 Ok(bytes) => {

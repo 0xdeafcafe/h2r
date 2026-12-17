@@ -384,7 +384,6 @@ fn sheet_row(ui: &Ui, page: f32, label: &str, mark: super::sheet::Mark, size: su
         }
         let room = grid.label_room();
         ui.text_colored(theme::DIM, super::fit_text(ui, label, room));
-        sheet::help(ui, "##help", [x + grid.help_x(), top], true);
         sheet::menu(ui, "##more", [x + grid.menu_x, top], false);
         let y = if place.under { ui.cursor_screen_pos()[1].max(top + theme::control_h()) } else { top };
         ui.set_cursor_screen_pos([x + place.x, y]);
