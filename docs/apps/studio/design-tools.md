@@ -125,7 +125,10 @@ speed menu before it on one line, and says which was used
 `controls::thumb_row` (`ui/controls/list.rs`) is a 44 pt list row: an
 optional 36 pt picture (a texture, or a glyph on the well), the title,
 a dim meta line with chips after it, and an optional trailing icon
-button. Both lines are cut with … to the row.
+button. The meta line ends in … when space runs out. The Outliner,
+sidebar, list and thumb rows use `theme::fit_key` for names. It keeps
+the last component, as in `plasma_sc…_lower`, or cuts through the
+middle when that component alone is too wide.
 
 ## Toolbar controls
 
@@ -150,9 +153,9 @@ A fixed-size picture (the UI Screens and HUD previews, 640 by 480) is framed the
 | Part | Rule |
 |---|---|
 | **Fit \| 100%** | Fit shows the whole picture, aspect kept, as large as the room under the toolbar allows. 100% draws a picture pixel to a point. Editors open in Fit |
-| **Zoom** bar | Beside the segments. Its number is the scale shown (`75%`); a drag sets a pixel scale from 25% to 300% |
+| **Zoom** bar | Beside the segments, with its label outside the fill. Its number is the scale shown (`75%`). A drag sets a pixel scale from 25% to 300% |
 | Placement | Centred on each axis where the picture is smaller than its room. Larger, it scrolls in a pane of its own under the toolbar, which stays in view |
-| Toolbar | Wraps before a control that would cross the pane's edge (`action_group`); no control is cut |
+| Toolbar | Wrap before a control that would cross the pane's edge (`action_group`). Keep each label beside its bar (`ActionGroup::labelled_bar`). UI Screens gives playback a row of its own and lets the timeline shrink first |
 
 ## Type glyphs
 

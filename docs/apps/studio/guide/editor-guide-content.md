@@ -36,26 +36,28 @@ move, resize or retype its widgets.
   opens in Fit); **100%** draws a picture pixel to a point, and the
   **Zoom** bar any scale from 25% to 300%, its number the scale shown.
   Larger than the room, the picture scrolls under the toolbar and the
-  transport, which stay in view. The toolbar wraps rather than cut a
-  control. **Rects** outlines every widget, **Title safe** the
-  area a TV always shows (green), and **Reserved** the areas a screen
-  must leave alone (amber). Widgets a check complains about are outlined
-  in red. Hover a widget to see its name. With a disc open the pictures
-  use the disc's own art and fonts; without one they are placeholders
-  ("synthetic"), and the checks that need the art are skipped.
-  - **Transport** (the row above the picture): pick **Open** or
-    **Close** and press **Play** to watch the screen's transition.
-    **Loop** repeats it, the **Tick** bar scrubs it (its number the
-    seconds in), **Speed** runs it at 0.25 to 2 times, and **Onion** outlines the widgets a moment
-    before and after. **Rest** shows the screen settled.
+  transport, which stay in view.
+  - **Guides** start off, leaving the selected widget outlined.
+    **Rects** outlines every widget and marks problems in red.
+    **Title safe** shows the area a TV always shows in green.
+    **Reserved** marks areas to leave clear in amber.
+  - Hover a widget to see its name. With a disc open the pictures use
+    its art and fonts. Without one they use placeholders ("synthetic")
+    and skip checks that need the art.
+  - **Playback** has its own row above the picture. Pick **Open** or
+    **Close** and press **Play** to watch the transition, or **Loop** to
+    repeat it. Drag **Tick** to scrub through time or **Speed** to play
+    at 0.25 to 2 times the usual rate. **Onion** outlines the widgets a
+    moment before and after the current pose, and **Rest** shows the
+    settled screen.
   - **Editing**: click a widget to select it. Drag it to move it, or drag
     one of its eight handles to resize it. It snaps to other widgets'
     edges and centres; hold Shift to place it freely. The arrow keys
     nudge it a unit at a time (Shift: 10). Double-click a text to retype
     it in place: Enter keeps it, Esc cancels. Esc on its own clears the
     selection. **Undo** and **Redo** step back through your edits, and a
-    whole drag is one step. Each edit is checked at once, so a widget
-    dragged off the title-safe area turns red.
+    whole drag is one step. Each edit is checked at once. With **Rects**
+    on, a widget dragged off the title-safe area turns red.
 - **Inspector** (right):
   - **Page**: what the screen shows, and a pad: **Up**, **Down**,
     **Left**, **Right**, **A**, **B**, **X**, **Y**, **Start** and

@@ -163,7 +163,13 @@ impl Studio {
             let vis = |p: Panel| available(app, p);
             let front = |r: Region| front_of(app, r);
             let share = main_share(app, area.size[0]);
-            let drawer_h = drawer_height(app, area.size[1]);
+            let mut drawer_h = drawer_height(app, area.size[1]);
+            if !app.frame.dock.side_hidden && front(Region::Side) == Some(Panel::Outliner)
+                && crate::ui::inspector::has_scene_pick(app)
+            {
+                let left = area.size[1] - GAP - crate::ui::outliner::SELECTED_MIN;
+                drawer_h = drawer_h.min(left.max(DRAWER_MIN));
+            }
             let library_w = sidebar::width(app);
             app.frame.dock.place(area_of(area), &vis, &front, share, drawer_h, library_w)
         };

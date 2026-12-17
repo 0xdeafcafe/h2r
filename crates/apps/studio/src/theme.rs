@@ -6422,9 +6422,9 @@ pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) 
     value_bar_shown(ui, id, v, width, bar, None)
 }
 
-/// [`value_bar`] whose number is `shown`, for a value the bar moves through
-/// a scale (a distance dragged as its power of ten, shown in km).
-pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>, shown: Option<&str>) -> bool {
+/// Common drag and exact input for the full bar and the short Transform fields.
+/// Returns whether the value changed and whether the text input owns the field.
+fn bar_input(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) -> (bool, bool) {
     let span = (bar.hi - bar.lo).max(f32::EPSILON);
     let format = format!("%.{}f", bar.decimals);
     let label = hidden(id).into_owned();
@@ -6453,11 +6453,48 @@ pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar
     }
     // SAFETY: as above.
     let typing = unsafe { dear_imgui_rs::sys::igTempInputIsActive(dear_imgui_rs::sys::igGetID_Str(cid.as_ptr())) };
-    let active = ui.is_item_active();
     if typing {
         focus_ring(ui);
+    }
+    (changed, typing)
+}
+
+/// A Transform number gets the whole well. Its track runs along the foot,
+/// clear of the digits and of the separate axis gutter.
+pub(crate) fn axis_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>, mixed: bool) -> bool {
+    let (changed, typing) = bar_input(ui, id, v, width, bar);
+    if typing {
         return changed;
     }
+    let (active, hovered) = (ui.is_item_active(), ui.is_item_hovered());
+    let [x, y] = ui.item_rect_min();
+    let [right, bottom] = ui.item_rect_max();
+    let dl = paint();
+    let fill = if active { VALUE_FILL_DRAG } else if hovered { VALUE_FILL_HOVER } else { VALUE_FILL };
+    let number = if mixed { "Mixed".into() } else { hint_number(*v, bar.decimals, bar.unit) };
+    let w = ui.calc_text_size(&number)[0];
+    dl.add_text([(x + (right - x - w) * 0.5).round(), text_top(ui, y, bottom - y)], ink(TEXT), number);
+    if !mixed {
+        let end = x + 1.0 + (right - x - 2.0) * bar_fraction(*v, bar.lo, bar.hi);
+        dl.add_rect([x + 1.0, bottom - 3.0], [end, bottom - 1.0], ink(fill)).filled(true).build();
+    }
+    if hovered {
+        ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+    }
+    if active {
+        focus_ring(ui);
+    }
+    changed
+}
+
+/// [`value_bar`] whose number is `shown`, for a value the bar moves through
+/// a scale (a distance dragged as its power of ten, shown in km).
+pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>, shown: Option<&str>) -> bool {
+    let (changed, typing) = bar_input(ui, id, v, width, bar);
+    if typing {
+        return changed;
+    }
+    let active = ui.is_item_active();
     let hovered = ui.is_item_hovered();
     let [x0, y0] = ui.item_rect_min();
     let [x1, y1] = ui.item_rect_max();

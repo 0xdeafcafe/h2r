@@ -151,9 +151,9 @@ impl Default for UiScreens {
             animation: Phase::Rest,
             last: None,
             framing: crate::ui::controls::Framing::Fit,
-            show_rects: true,
-            show_safe: true,
-            show_reserved: true,
+            show_rects: false,
+            show_safe: false,
+            show_reserved: false,
             gallery: Gallery::default(),
             edit: edit::UiEdit::default(),
             made: Vec::new(),
@@ -567,6 +567,16 @@ mod tests {
             screen: screen.into(),
             state: state.into(),
         }
+    }
+
+    #[test]
+    fn guides_start_off_and_keep_the_users_choice_across_screen_picks() {
+        let mut s = UiScreens::default();
+        s.select(native("campaigns", "focus-0")).unwrap();
+        assert!(!s.show_rects && !s.show_safe && !s.show_reserved);
+        s.show_safe = true;
+        s.select(native("campaigns", "focus-1")).unwrap();
+        assert!(!s.show_rects && s.show_safe && !s.show_reserved);
     }
 
     /// The tree lists every screen of ours with its states.

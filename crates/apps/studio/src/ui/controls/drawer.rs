@@ -613,7 +613,7 @@ impl<'a> Row<'a> {
             progress: None,
             fold: None,
             indent: 0,
-            title_fit: theme::fit,
+            title_fit: theme::fit_key,
             meta_fit: theme::fit,
             marks: &[],
         }
@@ -764,7 +764,7 @@ impl<'a> Row<'a> {
         let note_w = if self.note.is_empty() { 0.0 } else { ui.calc_text_size(self.note)[0] + GAP };
         let noted = note_w > 0.0 && title_room - note_w >= title_room * 0.5;
         let title = (self.title_fit)(ui, self.title, if noted { title_room - note_w } else { title_room });
-        mark_matches(ui, &dl, &title, self.marks, [left, y], h);
+        mark_matches(ui, &dl, self.title, &title, self.marks, [left, y], h);
         dl.add_text([left, ty], self.title_ink, &title);
         if noted {
             let tw = ui.calc_text_size(&title)[0];
@@ -807,15 +807,13 @@ impl<'a> Row<'a> {
 /// Mark `ranges` (bytes of the whole title) behind `shown`, the title as
 /// cut, drawn at `[left, top]` in a row `h` high: a cut title keeps the
 /// marks in the part it still shows.
-fn mark_matches(ui: &Ui, dl: &theme::Paint, shown: &str, ranges: &[(usize, usize)], [left, top]: [f32; 2], h: f32) {
+fn mark_matches(ui: &Ui, dl: &theme::Paint, title: &str, shown: &str, ranges: &[(usize, usize)], [left, top]: [f32; 2], h: f32) {
     if ranges.is_empty() {
         return;
     }
-    let kept = shown.strip_suffix(theme::ELLIPSIS).unwrap_or(shown).len();
-    for &(a, b) in ranges {
-        let b = b.min(kept);
+    let paint = |a: usize, b: usize| {
         if a >= b || !shown.is_char_boundary(a) || !shown.is_char_boundary(b) {
-            continue;
+            return;
         }
         let x0 = left + ui.calc_text_size(&shown[..a])[0];
         let x1 = left + ui.calc_text_size(&shown[..b])[0];
@@ -823,6 +821,20 @@ fn mark_matches(ui: &Ui, dl: &theme::Paint, shown: &str, ranges: &[(usize, usize
             .rounding(2.0)
             .filled(true)
             .build();
+    };
+    // Match offsets refer to the uncut title. Never highlight the ellipsis.
+    let cut = shown.match_indices(theme::ELLIPSIS).find(|&(at, _)| {
+        title != shown && title.starts_with(&shown[..at]) && title.ends_with(&shown[at + theme::ELLIPSIS.len()..])
+    });
+    for &(a, b) in ranges {
+        if let Some((head, _)) = cut {
+            let tail = head + theme::ELLIPSIS.len();
+            let start = title.len() - (shown.len() - tail);
+            paint(a, b.min(head));
+            paint(tail + a.saturating_sub(start), tail + b.saturating_sub(start));
+        } else {
+            paint(a, b);
+        }
     }
 }
 

@@ -303,8 +303,10 @@ faster, Alt a tenth); Escape during the drag puts back the value it
 started from. The wheel never changes it. A whole drag or one committed
 typing is one undo step (`theme::number_settled`).
 
-A disabled control always says why: hovering it shows the reason as its
-tooltip, even while it is greyed.
+A disabled control explains why on hover, even while it is greyed.
+In [New scenario](editor-scenario.md#new-maps), mark the name as required
+and keep the example in the field's faint hint ink. Show the first missing
+step under the starters and in the **Build map** tooltip.
 
 | Control | Takes its reason from |
 |---|---|
