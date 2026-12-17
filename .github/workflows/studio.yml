@@ -51,6 +51,7 @@ jobs:
         run: scripts/ci/install-rust.sh
       - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
         with:
+          shared-key: build
           cache-on-failure: true
       - &install-nextest
         name: Install nextest
@@ -84,10 +85,23 @@ jobs:
           path: target/cargo-timings/cargo-timing.html
           overwrite: true
           retention-days: 7
-      # The launcher has no test harness. Check its calls into the library
-      # without generating a second copy of the native editor's machine code.
+
+  # Neither check produces inputs for the test groups. Run alongside the
+  # archive and let only the builder save the shared dependency cache.
+  check:
+    name: Native launcher and web
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/lfs
+      - name: Install Rust
+        run: scripts/ci/install-rust.sh
+      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+        with:
+          shared-key: build
+          save-if: "false"
       - name: Check the native Studio launcher
-        if: ${{ !cancelled() }}
         run: cargo check --locked -p studio --bin h2studio
       - name: Check Studio with web features
         if: ${{ !cancelled() }}
@@ -96,7 +110,7 @@ jobs:
   studio:
     name: Studio (${{ matrix.group }})
     needs: build
-    # A launcher or web feature error still leaves the native tests runnable.
+    # A timings upload failure still leaves the test archive usable.
     if: ${{ !cancelled() && needs.build.outputs.archive != '' }}
     runs-on: macos-latest
     timeout-minutes: 90

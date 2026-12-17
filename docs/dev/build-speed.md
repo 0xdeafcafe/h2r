@@ -347,8 +347,9 @@ nextest archive for `studio` and `studio-proto`. Both CI and
 The optional macOS Rules web view tests live there too.
 
 The launcher has no test harness and the library has no doctests, so a Studio test
-run only needs one compilation of the editor. CI checks the native
-launcher and the web feature set separately with `cargo check`.
+run only needs one compilation of the editor. A parallel CI job runs
+`cargo check` for the native launcher and the web feature set. It reads
+the builder's dependency cache. Only the builder saves it.
 
 The `studio-build-timings` artifact holds Cargo's HTML report for the
 test build for seven days. To collect the same timings locally, use
