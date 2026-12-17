@@ -66,7 +66,7 @@ impl FxUi {
                 ui.dummy(size);
                 let dl = ui.get_window_draw_list();
                 dl.add_rect(c.origin, c.corner(), crate::theme::RULE_STRONG)
-                    .filled(true)
+                    .rounding(crate::theme::container_r(0.0)).filled(true)
                     .build();
                 let half = 0.46 * size[1] / size[0];
                 dl.add_image(

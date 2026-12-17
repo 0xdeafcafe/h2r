@@ -1067,7 +1067,7 @@ fn card_grid(ui: &Ui, app: &mut App, st: &mut GamesUi, groups: &[Group<'_>], gpu
             };
             let here = st.by_keys && st.zone == Zone::Cards && flat == st.card && !sidebar_has_keys(app);
             if here {
-                theme::key_ring(ui);
+                theme::card_key_ring(ui);
                 if st.reveal {
                     ui.set_scroll_here_y(0.5);
                 }

@@ -258,7 +258,7 @@ fn picture(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut
     let hovered = ui.is_item_hovered();
     let active = ui.is_item_active();
     let dl = ui.get_window_draw_list();
-    dl.add_rect(origin, [origin[0] + view[0], origin[1] + view[1]], theme::INPUT).filled(true).build();
+    dl.add_rect(origin, [origin[0] + view[0], origin[1] + view[1]], theme::INPUT).rounding(theme::container_r(0.0)).filled(true).build();
     let Some((_, drawn)) = &st.shown else { return };
     let drawn = match drawn {
         Ok(d) => d,
@@ -272,7 +272,7 @@ fn picture(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mut
         Texture::Cpu(pic) => pictures.picture(gpu, "model-view", pic),
     };
     if let Some(id) = id {
-        dl.add_image(id, origin, [origin[0] + view[0], origin[1] + view[1]], [0.0, 0.0], [1.0, 1.0], [1.0; 4]);
+        dl.add_image_rounded(id, origin, [origin[0] + view[0], origin[1] + view[1]], [0.0, 0.0], [1.0, 1.0], [1.0; 4], theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL);
     }
     let at = |uv: [f32; 2]| [origin[0] + uv[0] * view[0], origin[1] + uv[1] * view[1]];
     let bone = ink(model_view::raster::BONE);

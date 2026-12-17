@@ -354,7 +354,7 @@ impl Section {
             menu();
         }
         if self.cursor {
-            theme::paint().add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + TITLE_H - 0.5], theme::ACCENT).build();
+            theme::paint().add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + TITLE_H - 0.5], theme::ACCENT).rounding(theme::row_r()).build();
         }
         let line = y + TITLE_H - 0.5;
         theme::paint().add_line([x, line], [x + w, line], theme::RULE).build();

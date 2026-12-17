@@ -768,7 +768,7 @@ pub fn range_bar(ui: &Ui, id: &str, lo: &mut f32, hi: &mut f32, bounds: [f32; 2]
     let dl = theme::paint();
     dl.add_rect([x, y + 4.0], [x + width, y + h - 4.0], ink(ui, theme::INPUT)).rounding(theme::control_r(theme::CONTROL_R)).filled(true).build();
     let fill = if active { theme::VALUE_FILL_DRAG } else if hovered { theme::VALUE_FILL_HOVER } else { theme::VALUE_FILL };
-    dl.add_rect([to_x(*lo), y + 5.0], [to_x(*hi), y + h - 5.0], ink(ui, fill)).filled(true).build();
+    dl.add_rect([to_x(*lo), y + 5.0], [to_x(*hi), y + h - 5.0], ink(ui, fill)).rounding(theme::control_r(0.0)).filled(true).build();
     for (v, upper) in [(*lo, false), (*hi, true)] {
         let held = active && RANGE_UPPER.with(Cell::get) == upper;
         let colour = if held { theme::ACCENT } else if hovered { theme::TEXT } else { theme::DIM };
@@ -871,7 +871,7 @@ pub(crate) fn thumbnail_grid(
         let tw = theme::caption_width(ui, &text);
         let colour = if on || hovered { theme::TEXT } else { theme::DIM };
         theme::caption_text(ui, &dl, [(x + (size[0] - tw) * 0.5).round(), y + size[1] + 2.0], ink(ui, colour), &text);
-        theme::nav_ring(ui);
+        theme::card_nav_ring(ui);
         record(Kind::Tool, &label);
         if !tile.tip.is_empty() {
             ui.set_item_tooltip(&tile.tip);

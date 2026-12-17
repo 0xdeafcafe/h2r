@@ -406,7 +406,7 @@ impl State {
                 dl.add_line([x + PAD, foot + h - 2.0], [x + w, foot + h - 2.0], theme::ACCENT_BRIGHT).build();
             }
             ui.set_item_tooltip("Show changed fields in this tag");
-            self.filtered = click || enter(ui, self.focus == Some(n));
+            self.filtered = click || enter(ui, self.focus == Some(n), false);
             let count = format!("{} of {} set", facts.set, facts.total);
             dl.add_text([x + PAD + w + PAD, baseline], theme::DIM, count);
         }
@@ -427,9 +427,9 @@ impl Tile {
         let dl = theme::paint();
         let end = [x + w, y + TILE_H];
         let fill = if held { theme::CONTROL_PRESS } else if hot { theme::CONTROL_HOVER } else { theme::PANE };
-        dl.add_rect([x, y], end, fill).filled(true).build();
+        dl.add_rect([x, y], end, fill).rounding(theme::container_r(0.0)).filled(true).build();
         let line = if hot { theme::LINE_HOVER } else { theme::LINE };
-        dl.add_rect([x + 0.5, y + 0.5], [end[0] - 0.5, end[1] - 0.5], line).build();
+        dl.add_rect([x + 0.5, y + 0.5], [end[0] - 0.5, end[1] - 0.5], line).rounding(theme::container_r(0.0)).build();
         let room = (w - 2.0 * PAD).max(1.0);
         if let Some(pic) = model {
             image(ui, pic, [x + PAD, y + 2.0], [room, TILE_H - 4.0]);
@@ -445,15 +445,16 @@ impl Tile {
         }
         let value = self.value.trim_end_matches('.').replace(['\n', '\r'], " ");
         ui.set_item_tooltip(format!("Go to {} · {value}", self.label));
-        clicked || enter(ui, focus)
+        clicked || enter(ui, focus, true)
     }
 }
 
-fn enter(ui: &Ui, focus: bool) -> bool {
-    if focus {
-        theme::key_ring(ui);
-    } else {
-        theme::nav_ring(ui);
+fn enter(ui: &Ui, focus: bool, card: bool) -> bool {
+    match (card, focus) {
+        (true, true) => theme::card_key_ring(ui),
+        (true, false) => theme::card_nav_ring(ui),
+        (false, true) => theme::key_ring(ui),
+        (false, false) => theme::nav_ring(ui),
     }
     focus && ui.is_item_visible() && controls::enter_pressed(ui)
 }
@@ -462,7 +463,7 @@ fn image(ui: &Ui, (id, [w, h]): Picture, [x, y]: [f32; 2], [width, height]: [f32
     let fit = (width / w.max(1) as f32).min(height / h.max(1) as f32);
     let (a, b) = (w as f32 * fit, h as f32 * fit);
     let p = [x + (width - a) * 0.5, y + (height - b) * 0.5];
-    ui.get_window_draw_list().add_image(id, p, [p[0] + a, p[1] + b], [0.0; 2], [1.0; 2], theme::IMAGE);
+    ui.get_window_draw_list().add_image_rounded(id, p, [p[0] + a, p[1] + b], [0.0; 2], [1.0; 2], theme::IMAGE, theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL);
 }
 
 #[cfg(test)]
