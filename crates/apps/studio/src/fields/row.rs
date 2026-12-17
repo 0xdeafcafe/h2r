@@ -934,21 +934,19 @@ pub fn section_label(doc: &TagDoc, layout: &Layout, section: &str) -> String {
     section_title(layout, section)
 }
 
-/// An element's title: the value of its block's `title=` field, else of
-/// its first named name or tag reference; none when that has no value or
-/// the element has neither (the row shows the index alone).
+/// Prefer the definition's title. Empty names and missing references
+/// fall through to the next usable field, finally to the row index.
 pub fn element_title(doc: &TagDoc, tag: TagId, at: u32, layout: &Layout) -> Option<String> {
-    let by_title = match &layout.title {
-        Some(tags::registry::Title::Field(name)) => layout.fields.iter().find(|f| &f.name == name),
-        _ => None,
-    };
-    let f = by_title.or_else(|| {
-        layout
-            .fields
-            .iter()
-            .find(|f| f.named && matches!(f.kind, Kind::Text { .. } | Kind::StringId | Kind::TagRef { .. }))
-    })?;
-    title_text(doc, tag, at, f)
+    let read = |f: &Field| title_text(doc, tag, at, f).filter(|s| !s.trim().is_empty());
+    if let Some(tags::registry::Title::Field(name)) = &layout.title
+        && let Some(title) = layout.fields.iter().find(|f| &f.name == name).and_then(read)
+    {
+        return Some(title);
+    }
+    let named = || layout.fields.iter().filter(|f| f.named && !f.reserved);
+    named().filter(|f| super::titles::text_kind(&f.kind)).find_map(read)
+        .or_else(|| named().filter(|f| matches!(f.kind, Kind::StringId)).find_map(read))
+        .or_else(|| named().filter(|f| matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. })).find_map(read))
 }
 
 /// A field's value as an element title: a name's text, a tag's last path

@@ -269,19 +269,28 @@ Notes on some:
 
   `tag.table` reads a page of the element table
   ([editor-tags.md](../editor-tags.md), "The form") without drawing
-  it. `filter` matches the row words, or `=value` a cell's value;
-  `changed: true` keeps the changed elements; `columns` are field names
-  of the element (default: its first four scalars); `sort` is `index`,
-  `title` or a column name, `-` first for descending, and rows keep
-  their real `index`; `from` and `count` (default 50) page the matched
-  rows. Each row is `{index, title, changed, cells}`. `opens` is
-  `empty`, `element`, `chips` or `table` by the count; `head` is the
-  count line ("893 elements · 0–892 of 2,048"); `destination` is
-  `package` or `export_map`; `full` is whether the list is at its
-  capacity with no room to grow; `commands` is each list command's
-  refusal or null (`{add, insert, duplicate, delete}`, the last three
-  on element `at`, 0 by default); `index_fields` is `[{path, value}]`,
-  the fields that index this list. `compare: [a, b]` adds `{differing, rows}` for
+  it. `filter` matches the row words, or `=value` a cell's value.
+  `changed: true` keeps the changed elements. `columns` are field names
+  of the element, by default its first four scalar or fixed text fields.
+
+  `sort` is `index`, `title` or a column name, with `-` first for descending.
+  Rows keep their real `index`. `from` and `count` (default 50) page
+  the matched rows.
+
+  Each row is `{index, title, changed, cells}`. A title falls back to
+  the index as text. Fixed strings appear as text in `cells`.
+
+  `opens` is `empty`, `element`, `chips` or `table` by the count.
+  `head` gives the count and room (`893 of 2,048`, or `2,049 elements`
+  after growth). `destination` is `package` or `export_map`. `full` means
+  the list is at capacity with no room to grow.
+
+  `commands` gives each list command's refusal or null
+  (`{add, insert, duplicate, delete}`, the last three on element `at`,
+  0 by default). `index_fields` lists the fields that index this list
+  as `[{path, value}]`.
+
+  `compare: [a, b]` adds `{differing, rows}` for
   those two elements, each row `{field, label, left, right, differs}`.
   A bad column, sort or index is `INVALID_PARAMS`. `tag.form`'s blocks
   carry `opens` too.

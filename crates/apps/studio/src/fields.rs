@@ -1159,6 +1159,9 @@ impl<'a> Cx<'a, '_> {
         }
         let node = tree_row(ui, &lead, &id, &r.label, None);
         self.hover(at, layout, r);
+        if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
+            controls::open_popup_below(ui, "##row-menu");
+        }
         if let Some(summary) = &r.summary {
             lead.to_summary(ui);
             let room = (x + grid.reset_x - GAP - ui.cursor_screen_pos()[0]).max(1.0);
@@ -1270,6 +1273,8 @@ impl Cx<'_, '_> {
         );
         let (mut named, mut unnamed) = row::split(&shown);
         if self.form && self.scope.is_empty() {
+            // Keep definition order within the two runs of each section.
+            named.sort_by_key(|r| matches!(r.field.kind, Kind::Block(_)));
             let own = named.iter().any(|r| r.field.section.is_empty());
             for section in crate::ui::tags::outline::section_order(&layout.fields, !self.st.storage_order) {
                 let here: Vec<_> = named.iter().copied().filter(|r| r.field.section == section).collect();
@@ -1618,8 +1623,7 @@ impl Cx<'_, '_> {
         if ui.is_item_clicked() {
             self.click(at, layout, r);
         }
-        let block = matches!(r.field.kind, Kind::Block(_));
-        if !block && ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
+        if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
             ui.open_popup("##row-menu");
         }
         let below = ui.cursor_screen_pos()[1];
@@ -1668,25 +1672,6 @@ impl Cx<'_, '_> {
             Some(row) => row.place.w,
             None => (self.ui.content_region_avail()[0] - self.trailing).max(1.0),
         }
-    }
-
-    /// What a row keeps after its control on the control's line: the chip
-    /// and **Show as**, and on a node row (a list, data), which has no
-    /// unit column, its unit.
-    fn tail_width(&self, r: &Row) -> f32 {
-        let ui = self.ui;
-        let unit = if self.row.is_none() {
-            row::suffix(r.field).map_or(0.0, |u| ui.calc_text_size(u)[0] + GAP)
-        } else {
-            0.0
-        };
-        let chip = r.chip.map_or(0.0, |c| ui.calc_text_size(c)[0] + 18.0 + GAP);
-        let show_as = if matches!(r.field.kind, Kind::Unknown { .. }) {
-            ui.calc_text_size(SHOW_AS)[0] + 2.0 * ui.clone_style().frame_padding()[0] + GAP
-        } else {
-            0.0
-        };
-        unit + chip + show_as
     }
 
     /// After the control, draw the live chip and change bar. Only tree
@@ -1941,22 +1926,16 @@ impl Cx<'_, '_> {
         {
             self.open_picker(r, picker::What::Number);
         }
+        if let Kind::Block(child) = &f.kind {
+            let add = r.read_only.or_else(|| self.doc.block_refusal(self.tag, r.address, child, &BlockOp::Add));
+            self.list_clipboard(r, add);
+            return self.list_field_entries(at, layout, r);
+        }
         if theme::MenuEntry::new("Copy value").icon(icon::COPY).show(ui) {
             pick::set_system_text(ui, &row::value_text(self.doc, self.tag, at, f));
         }
         if theme::MenuEntry::new("Copy path").icon(icon::COPY).show(ui) {
             pick::set_system_text(ui, &r.path);
-        }
-        if let Kind::Block(child) = &f.kind {
-            let add = r.read_only.or_else(|| self.doc.block_refusal(self.tag, r.address, child, &BlockOp::Add));
-            self.list_clipboard(r, add);
-            // A block's count and address cannot be reset as a scalar.
-            menu_off(ui, "Reset to saved", Some("Reset individual fields in each element"));
-            if theme::MenuEntry::new("Show in Bytes").icon(icon::BINARY).show(ui) {
-                self.select(at, layout, r);
-                self.st.open_bytes.set(true);
-            }
-            return;
         }
         let element = self.prefix.trim_end_matches('.').to_owned();
         let names = match pick::picked_rows() {
@@ -2465,14 +2444,14 @@ impl Cx<'_, '_> {
             self.label(at, layout, r, VALUE_MIN);
             ui.text_disabled(r.summary.as_deref().unwrap_or_default());
             self.hover(at, layout, r);
-            self.list_op(pair, child, n, &format!("{} Add##add", icon::PLUS), BlockOp::Add);
+            self.list_op(pair, child, n, "+ Add##add", BlockOp::Add);
             self.scene_button(at, r, open.unwrap_or(0));
             self.tail(r);
             return;
         }
         let focused = self.st.has_field_focus(tag) && self.st.focus_blocks.contains(&pair);
         let opened = self.node(at, layout, r, format!("blk{pair:x}"), focused);
-        self.list_op(pair, child, n, &format!("{} Add##add", icon::PLUS), BlockOp::Add);
+        self.list_op(pair, child, n, "+ Add##add", BlockOp::Add);
         self.scene_button(at, r, open.unwrap_or(0));
         let Some(_node) = opened else {
             return;
@@ -2542,10 +2521,7 @@ impl Cx<'_, '_> {
             ui.set_cursor_screen_pos([slot[0], view_min[1] + inset]);
         }
         let text = self.st.filters.entry(key).or_default();
-        ui.set_next_item_width(width);
-        ui.input_text(format!("##filter{:x}", key.1), text)
-            .hint(format!("{} Filter {} by title", icon::SEARCH, r.label))
-            .build();
+        sheet::search(ui, &format!("##filter{:x}", key.1), &format!("Filter {} by title", r.label), text, width);
         if !pinned {
             return None;
         }
@@ -2592,17 +2568,13 @@ impl Cx<'_, '_> {
                 self.st.index.remove(&(self.tag, pair));
             }
         }
+        let context = ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right);
         if inline {
-            // At the row's end, after a cut title as after a whole one: the
-            // node's item is as wide as its whole label.
             ui.same_line();
-            let [_, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([self.ops_right - ops, y]);
-            ui.dummy([0.0, 0.0]);
+            ui.set_cursor_screen_pos([self.ops_right - ops, ui.cursor_screen_pos()[1]]);
             self.element_ops(r, list, child, i, true);
-        } else {
-            self.element_more(r, list, child, i);
         }
+        self.element_more(r, list, child, i, inline, context);
         if expanded.is_some() {
             self.open_element(r, list, child, i);
         }
@@ -2614,82 +2586,79 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let gap = ui.clone_style().item_spacing()[0];
         let ghost = |text: &str| theme::action_width(ui, text, theme::ButtonKind::Ghost);
-        let mut texts = vec![
-            format!("{} Duplicate", icon::COPY),
-            format!("{} Remove", icon::TRASH),
-            "Show bytes".to_owned(),
-        ];
-        if self.st.open_alone && self.trail.is_none() {
-            texts.insert(0, "Open alone".to_owned());
-        }
-        texts.iter().map(|t| ghost(t.as_str()) + gap).sum()
+        let extra = if self.st.open_alone { theme::control_h() } else { ghost("Show bytes") };
+        ghost("Duplicate") + gap + ghost("Delete") + gap + extra
     }
 
-    /// An element's commands: **Open alone** (in the Tags tool), Duplicate,
-    /// Remove and **Show bytes**; from the row's line when `same_line`,
-    /// each wrapping to a line of its own where it would cross the row's
-    /// right edge ([`Cx::op_line`]).
-    fn element_ops(
-        &mut self,
-        r: &Row,
-        list: &row::List,
-        child: &Arc<Layout>,
-        i: u32,
-        same_line: bool,
-    ) {
+    /// Keep the destructive command in words when there is room.
+    fn element_ops(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32, inline: bool) {
         let ui = self.ui;
         let pair = r.address;
-        let path = format!("{}{}[{i}]", self.prefix, r.field.name);
-        if self.st.open_alone && self.trail.is_none() {
-            if same_line {
-                self.op_line("Open alone");
-            }
-            if crate::ui::controls::ghost(ui, "Open alone", &format!("alone{i}")) {
-                self.open_alone(path);
-            }
-            if ui.is_item_hovered() {
-                ui.set_item_tooltip("Show this element as the whole panel");
-            }
-        } else if !same_line {
+        if !inline {
             ui.dummy([0.0, 0.0]);
         }
-        let n = list.count;
-        let duplicate = format!("{} Duplicate##dup{i}", icon::COPY);
-        self.list_op(pair, child, n, &duplicate, BlockOp::Duplicate(i));
-        let remove = format!("{} Remove##rm{i}", icon::TRASH);
-        self.list_op(pair, child, n, &remove, BlockOp::Remove(i));
-        self.op_line("Show bytes");
-        if crate::ui::controls::ghost(ui, "Show bytes", &format!("show-bytes{i}")) {
-            self.show_bytes(list, child, i);
+        for (label, op) in [
+            (format!("Duplicate##dup{i}"), BlockOp::Duplicate(i)),
+            (format!("Delete##rm{i}"), BlockOp::Remove(i)),
+        ] {
+            let why = r.read_only.or_else(|| self.doc.block_refusal(self.tag, pair, child, &op));
+            if !inline {
+                self.op_line(label.split_once("##").unwrap().0);
+            } else if matches!(op, BlockOp::Remove(_)) {
+                ui.same_line();
+            }
+            if command(ui, &label, why, "Edit this element") {
+                self.run_list_op(pair, child, list.count, op);
+            }
         }
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip("Show this element's bytes in the Bytes lens");
+        if !inline {
+            self.op_line("Show bytes");
+            if controls::ghost(ui, "Show bytes", &format!("show-bytes{i}")) {
+                self.show_bytes(list, child, i);
+            }
+            if self.st.open_alone {
+                self.op_line("Open alone");
+                if controls::ghost(ui, "Open alone", &format!("alone{i}")) {
+                    self.open_alone(format!("{}[{i}]", r.path));
+                }
+            }
         }
     }
 
-    /// **More** at the end of element `i`'s line, for a row too narrow for
-    /// its commands: a menu of the same commands, each off with its reason
-    /// as [`Cx::element_ops`] has them.
-    fn element_more(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32) {
+    /// A single remaining command gets its own button. A right-click
+    /// opens the same menu as More, whether the edit verbs fit or not.
+    fn element_more(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32, inline: bool, context: bool) {
         let ui = self.ui;
         let pair = r.address;
-        let dots = theme::control_h();
         ui.same_line();
+        if inline && !self.st.open_alone {
+            if controls::ghost(ui, "Show bytes", &format!("show-bytes{i}")) {
+                self.show_bytes(list, child, i);
+            }
+            return;
+        }
+        let dots = theme::control_h();
         let [_, y] = ui.cursor_screen_pos();
         ui.set_cursor_screen_pos([self.ops_right - dots, y]);
         let id = format!("el-more-{pair:x}-{i}");
-        if theme::inset_dots(ui, &id, "Open alone, Duplicate, Remove, Show bytes", dots) {
-            crate::ui::controls::open_popup_below(ui, &id);
+        if theme::row_dots(ui, &id, "Element actions", dots, ui.is_popup_open(&id)) || context {
+            controls::open_popup_below(ui, &id);
         }
-        let Some(_menu) = crate::ui::controls::begin_popup_below(ui, &id) else {
+        let Some(_menu) = controls::begin_popup_below(ui, &id) else {
             return;
         };
-        if self.st.open_alone && self.trail.is_none() && theme::MenuEntry::new("Open alone").icon(icon::MAXIMIZE).show(ui) {
-            self.open_alone(format!("{}{}[{i}]", self.prefix, r.field.name));
+        if self.st.open_alone && theme::MenuEntry::new("Open alone").icon(icon::MAXIMIZE).show(ui) {
+            self.open_alone(format!("{}[{i}]", r.path));
+        }
+        if theme::MenuEntry::new("Show bytes").icon(icon::BINARY).show(ui) {
+            self.show_bytes(list, child, i);
+        }
+        if inline {
+            return;
         }
         let n = list.count;
-        for (text, op) in [("Duplicate", BlockOp::Duplicate(i)), ("Remove", BlockOp::Remove(i))] {
-            let why = self.doc.block_refusal(self.tag, pair, child, &op);
+        for (text, op) in [("Duplicate", BlockOp::Duplicate(i)), ("Delete", BlockOp::Remove(i))] {
+            let why = r.read_only.or_else(|| self.doc.block_refusal(self.tag, pair, child, &op));
             let entry = theme::MenuEntry::new(text).why(why);
             let (entry, key) = if text == "Duplicate" {
                 (entry.icon(icon::COPY), shortcuts::text(K::Duplicate))
@@ -2700,9 +2669,6 @@ impl Cx<'_, '_> {
             if clicked {
                 self.run_list_op(pair, child, n, op);
             }
-        }
-        if theme::MenuEntry::new("Show bytes").icon(icon::BINARY).show(ui) {
-            self.show_bytes(list, child, i);
         }
     }
 
@@ -3076,6 +3042,9 @@ mod tests {
         assert_eq!(element_title_room(310.0, 60.0, 250.0, 30.0), Ok(60.0));
         assert_eq!(element_title_room(309.0, 60.0, 250.0, 30.0), Err(279.0));
         assert_eq!(element_title_room(250.0 + ELEMENT_TITLE_MIN, 900.0, 250.0, 30.0), Ok(ELEMENT_TITLE_MIN));
+        // "Show bytes" alone replaces the menu when both edit verbs fit.
+        assert_eq!(element_title_room(370.0, 120.0, 250.0, 30.0), Ok(120.0));
+        assert_eq!(element_title_room(369.0, 120.0, 250.0, 30.0), Err(339.0));
         assert_eq!(element_title_room(20.0, 900.0, 250.0, 30.0), Err(1.0));
     }
 
@@ -3293,6 +3262,28 @@ mod tests {
             assert_eq!(read(&app), [1, 0]);
             app.dispatch(Action::Undo);
             assert_eq!(read(&app), [2, 0]);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn a_single_remaining_command_is_a_button_and_a_narrow_row_has_one_menu() {
+            let Some((_turn, mut h)) = headless() else { return };
+            let dir = temp("element-actions");
+            let (app, ..) = tag_tests::app(&dir);
+            let mut st = PanelState::default();
+            let tag = tag_tests::weap_id();
+            st.open_alone = false;
+            st.focus_field(tag, crate::app::tag_api::field_focus(&app.tags, tag, "parts[0].value").unwrap());
+            draw(&mut h, &app.tags, &[], &mut st, 700.0, 0.0);
+            let wide = items(&h);
+            assert!(wide.iter().any(|i| i.label == "Show bytes###show-bytes0"));
+            assert!(!wide.iter().any(|i| i.label.contains("el-more-")));
+            draw(&mut h, &app.tags, &[], &mut st, 240.0, 0.0);
+            let narrow = items(&h);
+            for k in 0..2 {
+                let menu = format!("el-more-{:x}-{k}", tag_tests::WEAP + 8);
+                assert_eq!(narrow.iter().filter(|i| i.label.ends_with(&menu)).count(), 1);
+            }
             let _ = std::fs::remove_dir_all(&dir);
         }
 
@@ -3562,7 +3553,12 @@ group weap 0x10
                 draw(&mut h, &app.tags, &[], &mut st, width, 0.0);
                 let rows: Vec<_> = st.drawn.iter().map(|d| d.path.as_str()).collect();
                 assert_eq!(rows, ["speed", "flags", "mode", "parts", "parts[150].item", "parts[150].value"], "{width}");
-                assert!(items(&h).len() < 300, "{width}: {} items for 300 elements", items(&h).len());
+                let visible = items(&h);
+                let menus = visible.iter().filter(|i| i.label.contains("el-more-")).count();
+                if width < 300.0 {
+                    assert!(menus > 0 && menus < 60, "only visible rows have a menu: {menus}");
+                }
+                assert!(visible.len() < 300, "{width}: {} items for 300 elements", items(&h).len());
                 let at = rect(&h, &filter);
                 assert!(at[3] <= rect(&h, "Item##label")[1], "{width}: the filter heads the list: {at:?}");
                 inside(&h, width);
@@ -3609,6 +3605,8 @@ group weap 0x10
             draw(&mut h, &app.tags, &[], &mut st, 600.0, 0.0);
             draw(&mut h, &app.tags, &[], &mut st, 600.0, 0.0);
             let pinned = rect(&h, &filter);
+            assert_eq!(items(&h).iter().filter(|i| i.label == filter).count(), 1, "one pinned filter");
+            assert_eq!(pinned[3] - pinned[1], head[3] - head[1]);
             assert!(pinned[1] < 40.0, "pinned at the top: {pinned:?}");
             let item = rect(&h, "Item##label");
             assert!(item[1] >= pinned[3], "the fields stay under it: {pinned:?} {item:?}");

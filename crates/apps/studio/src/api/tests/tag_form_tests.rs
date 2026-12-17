@@ -222,6 +222,7 @@ fn form_drives_the_bars_and_says_when_the_tag_is_in_the_project() {
         (bar["element"].clone(), bar["element_text"].clone(), bar["position"].clone()),
         (json!(0), json!("0  kit"), json!("1 of 2"))
     );
+    assert_eq!(bar["opens"], "chips");
     // Full: the commands that add say so; the deletions are on.
     assert!(bar["buttons"]["add"].as_str().unwrap().contains("full"));
     assert!(bar["buttons"]["insert"].is_string() && bar["buttons"]["duplicate"].is_string());
@@ -241,6 +242,8 @@ fn form_drives_the_bars_and_says_when_the_tag_is_in_the_project() {
         (json!(true), json!("1")),
         "a pick opens the bar"
     );
+    assert_eq!(picked["blocks"][0]["position"], "2 of 2");
+    assert_eq!(picked["blocks"][0]["buttons"]["add"], crate::app::tag_doc::GROWTH_REFUSAL);
     let folded = call(&mut api, &mut app, m::TAG_FORM, json!({"tag": weap, "close": ["parts"]}));
     assert_eq!(folded["blocks"][0]["open"], false);
     assert_eq!(folded["blocks"][0]["element"], 1, "the pick is kept");
@@ -406,7 +409,8 @@ fn table_reads_a_page_with_its_head() {
     assert_eq!(v["columns"], json!(["item", "value"]));
     assert_eq!(v["rows"][0]["title"], "kit");
     assert_eq!(v["rows"][1]["cells"][1], 9);
-    assert_eq!(v["head"], "2 elements \u{b7} 0\u{2013}1");
+    assert_eq!(v["rows"][1]["title"], "1", "index fallback for an unset reference");
+    assert_eq!(v["head"], "2 of 2");
     assert_eq!(v["destination"], "export_map");
     assert_eq!(v["full"], true);
     assert!(v["commands"]["add"].as_str().unwrap().contains("full"));

@@ -6,7 +6,7 @@ use map::{FourCC, TagId};
 
 const MAPS: [&str; 4] = ["03a_oldmombasa", "01b_spacestation", "lockout", "05a_deltaapproach"];
 
-fn disc_map(iso: &Path, map: &str) -> (crate::app::shell_tests::Temp, App) {
+pub(super) fn disc_map(iso: &Path, map: &str) -> (crate::app::shell_tests::Temp, App) {
     let temp = crate::app::shell_tests::Temp::new(&format!("tagdata-1-{map}"));
     let mut app = App::new();
     app.set_data_root(temp.0.join("data"));
@@ -17,7 +17,7 @@ fn disc_map(iso: &Path, map: &str) -> (crate::app::shell_tests::Temp, App) {
     (temp, app)
 }
 
-fn find_tag(app: &App, group: [u8; 4], name: &str) -> Option<TagId> {
+pub(super) fn find_tag(app: &App, group: [u8; 4], name: &str) -> Option<TagId> {
     app.tags.tags().iter().find(|t| {
         t.group == FourCC(group)
             && (t.name.eq_ignore_ascii_case(name) || t.name.rsplit('\\').next().is_some_and(|s| s.eq_ignore_ascii_case(name)))
