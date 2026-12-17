@@ -77,7 +77,9 @@ in every state with its spec still passing the kit's checks.
 When a closing kit screen sees its closing press again within 50 ms,
 `lifecycle::while_closing` consumes it. For a later press, it checks the
 active screen on the same slot, starting with that window and continuing
-underneath the closing screen. A pending replacement or an unsettled
+underneath the closing screen.
+
+A pending replacement or an unsettled
 active screen consumes the press. A settled screen can receive it when
 the channel's focused widget belongs to that screen. The first widget
 on the focus path that accepts the pressing controller receives the event
