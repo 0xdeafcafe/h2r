@@ -3735,6 +3735,14 @@ group weap 0x10
             h.step(&mut app, &Step::Wait(2)).unwrap();
             assert_eq!(speed(&app), 4.0, "Tab keeps the typed value; still typing: {:?}", crate::theme::number_typing());
 
+            assert!(h.studio.tags.panel.cursor_on(tag_tests::WEAP + 4), "Tab reaches Flags");
+            assert!(h.studio.tags.panel.editing_row());
+            let help = &h.studio.tags.panel.help_line;
+            assert!(help.contains("Disc ") && help.contains("Saved "), "{help}");
+            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+            assert!(h.studio.tags.panel.cursor_on(tag_tests::WEAP + 4));
+            assert!(!h.studio.tags.panel.editing_row());
+
             app.go(Dest::Key(key(&app, kit))).unwrap();
             h.step(&mut app, &Step::Wait(3)).unwrap();
             assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));

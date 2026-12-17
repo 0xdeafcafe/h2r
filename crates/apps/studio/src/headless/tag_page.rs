@@ -460,8 +460,8 @@ fn the_toolbar_and_compare_at_1440_and_900() {
         open_weapon(&mut h, &mut app);
         let w = size[0] as u32;
         let shown: &[&str] = if w < 700 {
-            // Narrow: Unnamed, Compare and the lists' buttons in `⋯`.
-            &["##field-search", "filter-changed", "tag-toolbar-more"]
+            // Narrow: Unnamed and the lists' buttons in `⋯`.
+            &["##field-search", "filter-changed", "tag-compare", "tag-toolbar-more"]
         } else {
             &["##field-search", "filter-changed", "filter-unnamed", "tag-compare"]
         };
