@@ -258,6 +258,8 @@ fn home_is_pinned_first_in_each_state() {
 
 /// The same Home at both widths, with and without a conversion failure.
 /// The repair button must leave any old search behind and show the cause.
+/// With no tag tree the last row opens Home's Set up tag library page: the
+/// sidebar that used to offer it does not stand beside Home.
 #[test]
 fn home_shows_only_current_repairs_and_opens_the_failed_import() {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -273,8 +275,11 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
         std::fs::create_dir_all(&folder).unwrap();
         app.set_content_for_shot(crate::app::content_sources::Found::for_test(folder, Default::default(), vec![]));
         snap(&mut h, &mut app, &mut found, "home-ready");
-        let repairs = |h: &Headless| h.controls.iter().filter(|c| c.label.contains("###home-attention-")).count();
+        let band = |h: &Headless, word: &str| h.controls.iter().any(|c| c.label.contains(word) && c.label.contains("###home-attention-"));
+        let repairs = |h: &Headless| h.controls.iter().filter(|c| c.label.contains("###home-attention-") && !c.label.starts_with("Set up tag library")).count();
         assert_eq!(repairs(&h), 0);
+        assert!(band(&h, "Set up tag library"), "no tag tree is one row on Home");
+        assert!(!window(&h, "tag-library"), "nothing of the library stands beside Home");
         crate::app::home_attention::failed_import_fixture(&mut app);
         app.imports.query = "old search".into();
         snap(&mut h, &mut app, &mut found, "home-failed-import");
@@ -289,6 +294,13 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
         assert_eq!(app.imports.picked.as_deref(), Some("010_jungle"));
         assert!(app.imports.only_problems);
         assert!(app.imports.query.is_empty());
+
+        // Home's last row opens its Set up tag library page.
+        app.dispatch(Action::ShowHome);
+        snap(&mut h, &mut app, &mut found, "home-back-from-imports");
+        h.step(&mut app, &Step::Click("Set up tag library###home-attention-1".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find("Extract every map").is_ok(), "Home's Set up tag library page");
     }
     found.done();
 }
@@ -398,12 +410,19 @@ fn body_width(h: &Headless) -> Option<f32> {
     h.scene.windows.iter().find(|w| w.name == "Tags###tag-library").map(|w| w.rect[2] - w.rect[0])
 }
 
-/// The tag library is beside every page: World, a tag's tab, Home and
-/// Devices. Folded it is a strip; in a window under 1200 points it starts
-/// folded and a click on the strip opens it over the page. With no tag store
-/// or nothing open it says so. The front page never changes by showing it.
+/// Whether the page window `title` starts at the window's left edge.
+fn page_is_whole(h: &Headless, title: &str) -> bool {
+    h.scene.windows.iter().find(|w| w.name == title).is_some_and(|w| w.rect[0] < 1.0)
+}
+
+/// The tag library stands beside the document: World and a tag's tab. Folded
+/// it is a strip; in a window under 1200 points it starts folded and a click
+/// on the strip opens it over the page. Home, Games and Devices are app
+/// pages: they take the whole width with no library, and showing it opens the
+/// library over the page's left edge until a click on the page. With no tag
+/// store or nothing open it says so. The front page never changes by it.
 #[test]
-fn the_tag_library_is_a_sidebar_beside_each_page() {
+fn the_tag_library_stands_beside_the_document_and_opens_over_an_app_page() {
     use crate::app::frame::{LibraryMode, LibraryScope};
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let t = crate::app::shell_tests::Temp::new("sidebar-beside");
@@ -414,18 +433,23 @@ fn the_tag_library_is_a_sidebar_beside_each_page() {
         };
         let narrow = size[0] < 1200.0;
 
-        // Nothing open, no tag store: Home with the sidebar saying so.
+        // Nothing open, no tag store: Home with the whole width. Shown, the
+        // library lies over it and says so.
         let mut bare = App::new();
         bare.set_data_root(t.0.join("bare"));
         bare.load_session_snapshot();
         snap(&mut h, &mut bare, &mut found, "nothing-open-no-store");
         assert_eq!(bare.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Home));
-        if narrow {
-            assert!(window(&h, "tag-library-strip"), "under 1200 pt it starts as a strip");
-            assert_eq!(bare.frame.library.mode(), LibraryMode::Strip);
-        } else {
-            assert!(body_width(&h).is_some_and(|w| (w - 280.0).abs() < 1.0), "280 pt docked: {:?}", body_width(&h));
-        }
+        assert!(body_width(&h).is_none() && !window(&h, "tag-library-strip"), "Home has the whole width");
+        assert!(page_is_whole(&h, "##first-start"), "{:?}", h.scene.windows.iter().map(|w| &w.name).take(8).collect::<Vec<_>>());
+        bare.show_library(None);
+        snap(&mut h, &mut bare, &mut found, "nothing-open-over-home");
+        assert!(matches!(bare.frame.library.mode(), LibraryMode::Overlay(_)), "shown over Home at any width");
+        assert!(body_width(&h).is_some());
+        assert_eq!(bare.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Home));
+        bare.frame.library.fold();
+        snap(&mut h, &mut bare, &mut found, "nothing-open-closed");
+        assert!(body_width(&h).is_none(), "closing the overlay leaves nothing over Home");
 
         let mut app = opened_level(&t);
         // The strip is the way in a narrow window; show the body to draw the pages with it.
@@ -441,26 +465,45 @@ fn the_tag_library_is_a_sidebar_beside_each_page() {
         snap(&mut h, &mut app, &mut found, "everything-scope");
         assert!(!h.studio.library.shown().is_empty(), "the tree lists the store");
 
-        // A tag's tab, Home and Devices keep it beside them.
+        // A tag's tab keeps it beside.
         app.dispatch(Action::OpenDoc(Doc::Tag(crate::app::shell_tests::kit_id())));
         app.show_library(None);
         snap(&mut h, &mut app, &mut found, "beside-a-tag-tab");
         assert!(body_width(&h).is_some());
-        app.dispatch(Action::ShowHome);
-        app.show_library(None);
-        snap(&mut h, &mut app, &mut found, "beside-home");
-        assert!(body_width(&h).is_some());
-        app.open_page("games").unwrap();
-        app.show_library(None);
-        snap(&mut h, &mut app, &mut found, "beside-games");
-        assert_eq!(app.front_page(), crate::app::shell::Page::Link(crate::app::shell::LinkPage::Games));
-        assert!(body_width(&h).is_some());
-        app.open_page("devices").unwrap();
-        app.show_library(None);
-        snap(&mut h, &mut app, &mut found, "beside-devices");
-        assert!(body_width(&h).is_some());
 
-        // Folded: a strip of 28 points; narrow, a click on it opens it over the page.
+        // Home, Games and Devices take the whole width; shown, the library
+        // lies over each until a click on the page.
+        app.frame.library.fold();
+        app.dispatch(Action::ShowHome);
+        snap(&mut h, &mut app, &mut found, "app-home");
+        assert!(body_width(&h).is_none() && !window(&h, "tag-library-strip"), "Home has the whole width");
+        assert!(page_is_whole(&h, "##first-start"));
+        app.show_library(None);
+        snap(&mut h, &mut app, &mut found, "over-home");
+        assert!(matches!(app.frame.library.mode(), LibraryMode::Overlay(_)) && body_width(&h).is_some());
+        app.frame.library.fold();
+        for (key, title) in [("games", "Games###page-body-games"), ("devices", "Devices###page-body-devices")] {
+            app.open_page(key).unwrap();
+            snap(&mut h, &mut app, &mut found, &format!("app-{key}"));
+            assert!(!app.frame.library.overlay, "nothing asked for the library on {key}");
+            assert!(body_width(&h).is_none() && !window(&h, "tag-library-strip"), "{key} has the whole width");
+            assert!(page_is_whole(&h, title), "{title} does not start at the window's edge");
+            app.show_library(None);
+            snap(&mut h, &mut app, &mut found, &format!("over-{key}"));
+            assert!(matches!(app.frame.library.mode(), LibraryMode::Overlay(_)), "shown over {key}");
+            assert!(body_width(&h).is_some_and(|w| (w - 280.0).abs() < 1.0), "280 over the page: {:?}", body_width(&h));
+            assert!(page_is_whole(&h, title), "{title} keeps the whole width under the library");
+            // A click on the page just past the library's edge closes it.
+            let away = format!("{},{}", 287.0_f32.round(), (size[1] * 0.62).round());
+            h.step(&mut app, &Step::Move(away)).unwrap();
+            h.step(&mut app, &Step::Down).unwrap();
+            h.step(&mut app, &Step::Up).unwrap();
+            snap(&mut h, &mut app, &mut found, &format!("closed-{key}"));
+            assert!(!app.frame.library.overlay, "a click on {key} closes the library");
+            assert!(body_width(&h).is_none());
+        }
+
+        // Folded on World: a strip of 28 points; narrow, a click on it opens it over the page.
         app.open_page("world").unwrap();
         app.frame.library.fold();
         snap(&mut h, &mut app, &mut found, "folded");

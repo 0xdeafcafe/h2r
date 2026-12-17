@@ -172,7 +172,7 @@ fn set(app: &mut App, p: &P) -> Reply {
         None => {}
     }
     match library_open {
-        Some(true) => app.frame.library.show(),
+        Some(true) => app.frame.library.show_beside(app.library_beside()),
         Some(false) => app.frame.library.fold(),
         None => {}
     }

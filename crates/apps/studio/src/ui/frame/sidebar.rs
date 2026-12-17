@@ -1,6 +1,8 @@
 //! The tag library sidebar (docs/apps/studio/frame.md, "The tag library
 //! sidebar"): a fixed region at the window's left edge, from the strip down
-//! to the drawer, beside every page.
+//! to the drawer, beside the document's pages and the tag tools
+//! (`App::library_beside`). Any other page takes the whole width, and the
+//! library opens over its left edge when it is asked (Cmd+L).
 //!
 //! ```text
 //! +---------+------------------------------+      +-+--------------------+
@@ -17,7 +19,9 @@
 //! [`LibraryState::STRIP`] points with the Tags icon. Under
 //! [`LibraryState::NARROW`] points of window it starts folded and a click on
 //! the strip opens it over the page, with a hairline and a scrim at its right
-//! edge; a click on the page, Escape, or a tag opened folds it again.
+//! edge; a click on the page, Escape, or a tag opened folds it again. Over a
+//! page it does not stand beside (Home, Games, Devices...) it opens the same
+//! way and closes the same ways.
 //!
 //! The head holds the scope: **This scenario** lists the open level's tags
 //! ([`SidebarTagsUi`](super::super::sidebar_tags::SidebarTagsUi)), **Everything**
@@ -50,14 +54,21 @@ pub(super) fn width(app: &App) -> f32 {
     }
 }
 
-/// The sidebar's and the page's rectangles in `main`.
-pub(super) fn places(app: &App, main: Rect) -> Places {
-    let (sidebar, page) = main.split_x(width(app));
-    let overlay = match app.frame.library.mode() {
-        LibraryMode::Overlay(w) => Some(Rect::new(page.pos[0], page.pos[1], w.min(page.size[0]), page.size[1])),
-        _ => None,
+/// The sidebar's and the page's rectangles in `main`. A page the library
+/// does not stand beside (`beside` false) keeps all of `main`: the library
+/// opened over its left edge is the overlay, and `sidebar` is nothing.
+pub(super) fn places(app: &App, main: Rect, beside: bool) -> Places {
+    let over = |page: Rect| {
+        match app.frame.library.mode() {
+            LibraryMode::Overlay(w) => Some(Rect::new(page.pos[0], page.pos[1], w.min(page.size[0]), page.size[1])),
+            _ => None,
+        }
     };
-    Places { sidebar, page, overlay }
+    if !beside {
+        return Places { sidebar: Rect::default(), page: main, overlay: over(main) };
+    }
+    let (sidebar, page) = main.split_x(width(app));
+    Places { sidebar, page, overlay: over(page) }
 }
 
 impl Studio {

@@ -537,7 +537,8 @@ impl super::App {
                 if self.frame.library.showing() {
                     self.frame.library.fold();
                 } else {
-                    self.frame.library.show();
+                    let beside = self.library_beside();
+                    self.frame.library.show_beside(beside);
                 }
             }
             Region::Main => {}

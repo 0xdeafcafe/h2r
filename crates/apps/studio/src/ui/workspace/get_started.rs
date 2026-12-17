@@ -214,7 +214,7 @@ fn needs_attention(ui: &Ui, app: &mut App, dialogs: bool) {
     use crate::app::home_attention::Repair;
     use crate::ui::games_page;
 
-    let rows = app.home_attention();
+    let rows = app.home_needs();
     if rows.is_empty() {
         return;
     }

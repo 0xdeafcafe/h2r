@@ -543,8 +543,11 @@ impl LibraryScope {
 
 /// The tag library sidebar (docs/apps/studio/frame.md, "The tag library
 /// sidebar"): a fixed region at the window's left edge, from the strip down to
-/// the drawer. Wide windows dock it; under [`LibraryState::NARROW`] it is a
-/// strip that opens over the page.
+/// the drawer, beside the document's pages and the tag tools
+/// ([`LinkPage::library_beside`](super::LinkPage::library_beside)). Wide
+/// windows dock it; under [`LibraryState::NARROW`] it is a strip that opens
+/// over the page. On any other page it lies over the page's left edge when it
+/// is asked and takes nothing from the page.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LibraryState {
     /// Docked open. Folded, it is a strip of [`Self::STRIP`] points.
@@ -552,7 +555,8 @@ pub struct LibraryState {
     /// The width a drag set, points; `None` is [`Self::WIDTH`].
     pub width: Option<f32>,
     pub scope: LibraryScope,
-    /// Open over the page, in a window narrower than [`Self::NARROW`].
+    /// Open over the page: in a window narrower than [`Self::NARROW`], or on
+    /// a page the library does not stand beside.
     pub overlay: bool,
     /// The sidebar's search takes the keys at the next draw (Cmd+L, `shell.open {page: "tags"}`).
     pub focus: bool,
@@ -616,12 +620,12 @@ impl LibraryState {
 
     /// How it shows in the window as the last frame saw it.
     pub fn mode(&self) -> LibraryMode {
-        if self.narrow() {
-            if self.overlay { LibraryMode::Overlay(self.open_width()) } else { LibraryMode::Strip }
-        } else if self.open {
-            LibraryMode::Docked(self.open_width())
-        } else {
+        if self.overlay {
+            LibraryMode::Overlay(self.open_width())
+        } else if self.narrow() || !self.open {
             LibraryMode::Strip
+        } else {
+            LibraryMode::Docked(self.open_width())
         }
     }
 
@@ -640,13 +644,31 @@ impl LibraryState {
         }
     }
 
-    /// Fold it to the strip, or close its overlay.
+    /// Show it over the page's left edge, whatever the window's width: a
+    /// page it does not stand beside keeps the whole width
+    /// (`App::show_library`).
+    pub fn float(&mut self) {
+        self.overlay = true;
+    }
+
+    /// [`Self::show`] on a page the library stands beside (`beside`),
+    /// [`Self::float`] on any other.
+    pub fn show_beside(&mut self, beside: bool) {
+        if beside {
+            self.show();
+        } else {
+            self.float();
+        }
+    }
+
+    /// Fold it to the strip, or close what lies over a page. Closing an
+    /// overlay leaves whether it stands open beside the page as it was.
     pub fn fold(&mut self) {
         self.focus = false;
         self.inside = false;
-        if self.narrow() {
+        if self.overlay {
             self.overlay = false;
-        } else {
+        } else if !self.narrow() {
             self.open = false;
         }
     }
@@ -669,7 +691,7 @@ pub struct Frame {
     /// Last evaluated gameplay overlay, shared by the Level view and snapshots.
     gameplay: std::cell::RefCell<gameplay::LastFrame>,
     /// The tag library sidebar (`ui/frame.rs`, `sidebar`): fixed at the
-    /// window's left edge, beside every page.
+    /// window's left edge, beside the document's pages and the tag tools.
     pub library: LibraryState,
     pub chain: Chain,
     pub level_tabs: std::collections::BTreeMap<String, super::level_tab::LevelTab>,

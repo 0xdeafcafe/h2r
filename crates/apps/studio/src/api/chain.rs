@@ -207,7 +207,7 @@ fn read_library(app: &App, v: &Value) -> Result<frame::LibraryState, RpcError> {
         }
     }
     match fields.get("open") {
-        Some(Value::Bool(true)) => library.show(),
+        Some(Value::Bool(true)) => library.show_beside(app.library_beside()),
         Some(Value::Bool(false)) => library.fold(),
         Some(_) => return Err(err(code::INVALID_PARAMS, "library.open: true or false")),
         None => {}
@@ -218,7 +218,7 @@ fn read_library(app: &App, v: &Value) -> Result<frame::LibraryState, RpcError> {
 /// The tag library sidebar: whether it shows, its width, scope and overlay.
 pub(super) fn library_json(app: &App) -> Value {
     let l = &app.frame.library;
-    json!({"open": l.showing(), "width": l.open_width(), "scope": app.library_scope().id(), "overlay": l.narrow() && l.overlay})
+    json!({"open": l.showing(), "width": l.open_width(), "scope": app.library_scope().id(), "overlay": l.overlay})
 }
 
 /// The frame's home, the Map home's tool, the divider, the drawer and the

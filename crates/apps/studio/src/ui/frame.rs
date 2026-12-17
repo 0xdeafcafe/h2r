@@ -576,14 +576,20 @@ impl Studio {
         app.sync_bench();
         self.library.follow(app);
         app.frame.library.window = ui.main_viewport().work_size()[0];
-        if !app.frame.library.narrow() {
+        if !app.frame.library.narrow() && app.library_beside() {
+            // Over a page it does not stand beside, the library stays until
+            // it is folded. Elsewhere a wide window has it docked or folded.
             app.frame.library.overlay = false;
-        } else if app.frame.library.focus {
+        } else if app.frame.library.focus && app.frame.library.narrow() {
             // A request before the first frame did not yet know the width.
             app.frame.library.show();
         }
         self.frame_keys(ui, app);
         app.sync_pages();
+        if app.frame.library.overlay && !app.frame.library.narrow() && app.library_beside() {
+            // The page changed under it to one the library stands beside.
+            app.frame.library.overlay = false;
+        }
         // The page in front and the body it draws: the one description the
         // strip lights and `shell.tabs` answers (docs/apps/studio/frame.md,
         // "Pages and focus"). The body is drawn from it, never picked here.
@@ -604,17 +610,24 @@ impl Studio {
             )
             .filled(true)
             .build();
-        let places = sidebar::places(app, r.main);
-        // A page with no dock takes the sidebar's place off its left edge.
-        let body_main = if docked { r.main } else { places.page };
+        // The tag library stands beside the document's pages and the tag
+        // tools, docked or folded to its strip (`App::library_beside`). Any
+        // other page takes the whole width, and Cmd+L opens the library over
+        // its left edge.
+        let beside = app.library_beside();
+        let places = sidebar::places(app, r.main, beside);
+        // A page with no dock takes the sidebar's width off its left edge.
+        let body_main = if docked || !beside { r.main } else { places.page };
         if !docked {
             app.frame.dock_seen.clear();
             if let (Some(drawer), Some(rect)) = (active_drawer(app), r.drawer) {
                 use crate::app::dock::{Area, Panel};
                 app.frame.dock_seen.push((Panel::of_drawer(drawer), Area::new(rect.pos[0], rect.pos[1], rect.size[0], rect.size[1])));
             }
-            self.sidebar(ui, app, gpu, places.sidebar, actions);
-            self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
+            if beside {
+                self.sidebar(ui, app, gpu, places.sidebar, actions);
+                self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
+            }
         }
         match shown {
             Body::Page(LinkPage::Home) => self.get_started(ui, app, gpu, body_main, actions),
@@ -640,9 +653,12 @@ impl Studio {
         }
         app.frame.body_drawn = Some(shown.id());
         self.sidebar_overlay(ui, app, gpu, &places, actions);
-        if !docked || places.overlay.is_some() {
+        // Where the library was drawn, for View > Panels and the agent API:
+        // over the page when it is open there, else its strip or body beside
+        // the page, and nowhere on a page it was not asked on.
+        let drawn = if !docked || places.overlay.is_some() { places.overlay.or_else(|| beside.then_some(places.sidebar)) } else { None };
+        if let Some(rect) = drawn {
             use crate::app::dock::{Area, Panel};
-            let rect = places.overlay.unwrap_or(places.sidebar);
             app.frame.dock_seen.retain(|(panel, _)| *panel != Panel::Library);
             app.frame.dock_seen.push((Panel::Library, Area::new(rect.pos[0], rect.pos[1], rect.size[0], rect.size[1])));
         }
