@@ -7,8 +7,8 @@
 //! so a ray, a box query and a drawn mesh agree. The editor's agent API
 //! publishes the grids ([`publish`]); the readers take a [`Set`] ([`current`])
 //! and call the pure queries ([`height`], [`segment`], [`in_box`], [`along`],
-//! [`face`]). No triangle is stored: a key is `(slot, generation, cell,
-//! triangle)` and the face is computed from the grid when asked.
+//! [`face`]). Each [`Section`] owns the indexed surface and a binary space
+//! partition. Keys stay `(slot, generation, cell, triangle)` across compaction.
 //!
 //! Not retail and not bit-exact: float maths, run only when a set is
 //! published, so a game with none answers every query as it did.
@@ -19,6 +19,9 @@ use std::sync::{Arc, Mutex};
 
 use crate::hulls::HullHit;
 use crate::live_faces::Face;
+
+mod section;
+pub use section::{Leaf, Section};
 
 /// A patch's side, in world units: one lattice cell.
 pub const SIZE: f32 = 32.0;
@@ -125,7 +128,7 @@ impl Grid {
 #[derive(Clone, Debug)]
 pub struct Set {
     lattice: HashMap<[i32; 2], u8>,
-    grids: Vec<Option<Arc<Grid>>>,
+    sections: Vec<Option<Arc<Section>>>,
     generations: [u8; MAX_PATCHES],
     lo: [i32; 2],
     hi: [i32; 2],
@@ -142,7 +145,7 @@ impl Set {
     pub fn new() -> Set {
         Set {
             lattice: HashMap::new(),
-            grids: vec![None; MAX_PATCHES],
+            sections: vec![None; MAX_PATCHES],
             generations: [0; MAX_PATCHES],
             lo: [0, 0],
             hi: [0, 0],
@@ -160,7 +163,12 @@ impl Set {
 
     /// The grid in `slot`.
     pub fn grid(&self, slot: u8) -> Option<&Arc<Grid>> {
-        self.grids[usize::from(slot)].as_ref()
+        self.section(slot).map(|s| &s.grid)
+    }
+
+    /// The indexed geometry and BSP installed in this slot.
+    pub fn section(&self, slot: u8) -> Option<&Arc<Section>> {
+        self.sections[usize::from(slot)].as_ref()
     }
 
     /// The slot of the patch at lattice cell `at`.
@@ -175,7 +183,7 @@ impl Set {
 
     /// Every held patch's slot, ascending.
     pub fn slots(&self) -> impl Iterator<Item = u8> + '_ {
-        (0..MAX_PATCHES).filter(|&s| self.grids[s].is_some()).map(|s| s as u8)
+        (0..MAX_PATCHES).filter(|&s| self.sections[s].is_some()).map(|s| s as u8)
     }
 
     /// The set after `grids` replace this one's. A cell keeps its slot; the
@@ -197,25 +205,27 @@ impl Set {
             match self.lattice.get(&g.at) {
                 Some(&slot) => {
                     let s = usize::from(slot);
-                    if !self.grids[s].as_ref().is_some_and(|old| Arc::ptr_eq(old, g)) {
+                    if self.grid(slot).is_some_and(|old| Arc::ptr_eq(old, g)) {
+                        next.sections[s] = self.sections[s].clone();
+                    } else {
                         next.generations[s] = next.generations[s].wrapping_add(1) & GENERATION_MASK;
+                        next.sections[s] = Some(g.section());
                     }
-                    next.grids[s] = Some(Arc::clone(g));
                     next.lattice.insert(g.at, slot);
                 }
                 None => fresh.push(g),
             }
         }
-        for (s, old) in self.grids.iter().enumerate() {
-            if old.is_some() && next.grids[s].is_none() {
+        for (s, old) in self.sections.iter().enumerate() {
+            if old.is_some() && next.sections[s].is_none() {
                 next.generations[s] = next.generations[s].wrapping_add(1) & GENERATION_MASK;
             }
         }
-        let free: Vec<usize> = (0..MAX_PATCHES).filter(|&s| next.grids[s].is_none()).collect();
+        let free: Vec<usize> = (0..MAX_PATCHES).filter(|&s| next.sections[s].is_none()).collect();
         let mut free = free.into_iter();
         for g in fresh {
             let Some(s) = free.next() else { break };
-            next.grids[s] = Some(Arc::clone(g));
+            next.sections[s] = Some(g.section());
             next.lattice.insert(g.at, s as u8);
         }
         let mut cells = next.lattice.keys();
@@ -238,9 +248,14 @@ impl Set {
         if self.is_empty() {
             return Vec::new();
         }
+        if min == max {
+            return lattice_candidates(min).find_map(|at| self.slot_at(at)).into_iter().collect();
+        }
         let size = f64::from(SIZE);
         let range = |a: usize| {
-            let lo = (min[a] / size).floor().max(f64::from(self.lo[a])) as i64;
+            // A retired neighbour can leave the preceding patch's high
+            // edge as the only support for a box starting on the seam.
+            let lo = ((min[a] / size).ceil() - 1.).max(f64::from(self.lo[a])) as i64;
             let hi = ((max[a] / size).floor().min(f64::from(self.hi[a]))) as i64;
             (lo, hi)
         };
@@ -252,7 +267,7 @@ impl Set {
         let mut out: Vec<u8> = if area > self.len() as u64 {
             self.slots()
                 .filter(|&s| {
-                    let at = self.grids[usize::from(s)].as_ref().map_or([0, 0], |g| g.at);
+                    let at = self.grid(s).map_or([0, 0], |g| g.at);
                     (i0..=i1).contains(&i64::from(at[0])) && (j0..=j1).contains(&i64::from(at[1]))
                 })
                 .collect()
@@ -267,6 +282,17 @@ impl Set {
             }
             v
         };
+        if min.iter().any(|v| v % size == 0.) {
+            out.retain(|&slot| {
+                let Some(grid) = self.grid(slot) else { return false };
+                let edge = [0, 1].map(|a| min[a] == (f64::from(grid.at[a]) + 1.) * size);
+                if edge == [false; 2] {
+                    return true;
+                }
+                let owner = [0, 1].map(|a| grid.at[a].saturating_add(i32::from(edge[a])));
+                neighbours(owner, edge).find_map(|at| self.slot_at(at)) == Some(slot)
+            });
+        }
         out.sort_unstable();
         out
     }
@@ -294,7 +320,9 @@ pub fn current() -> Option<Arc<Set>> {
     if !ANY.load(Ordering::Acquire) {
         return None;
     }
-    CURRENT.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    // A clear can finish between the fast check and acquiring the lock.
+    // Its empty generation ledger is private to the next publisher.
+    CURRENT.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|s| !s.is_empty()).cloned()
 }
 
 /// Whether a set is published: one atomic load.
@@ -345,27 +373,46 @@ fn normal_of(tri: &[[f32; 3]; 3]) -> [f64; 3] {
     [n[0] / len, n[1] / len, n[2] / len]
 }
 
-fn patch_at(set: &Set, x: f64, y: f64) -> Option<(&Arc<Grid>, usize, usize, f64, f64)> {
+// Prefer the positive side, then west, south and southwest, only along
+// axes lying exactly on a seam. An installed hole still owns its edge.
+fn neighbours(at: [i32; 2], edge: [bool; 2]) -> impl Iterator<Item = [i32; 2]> {
+    let [x, y] = at;
+    let west = x.checked_sub(1).filter(|_| edge[0]);
+    let south = y.checked_sub(1).filter(|_| edge[1]);
+    [Some(at), west.map(|i| [i, y]), south.map(|j| [x, j]), west.zip(south).map(|(i, j)| [i, j])]
+        .into_iter().flatten()
+}
+
+/// Candidate patches at an exact point in ownership order. Stop at the
+/// first installed grid, even if its cell is a hole.
+pub fn lattice_candidates([x, y]: [f64; 2]) -> impl Iterator<Item = [i32; 2]> {
     let size = f64::from(SIZE);
-    let (i, j) = ((x / size).floor(), (y / size).floor());
-    if i.abs() > 1e9 || j.abs() > 1e9 {
-        return None;
-    }
-    let slot = *set.lattice.get(&[i as i32, j as i32])?;
-    let grid = set.grids[usize::from(slot)].as_ref()?;
+    let at = [x, y].map(|v| (v / size).floor() as i32);
+    neighbours(at, [x % size == 0., y % size == 0.])
+}
+
+fn patch_at(set: &Set, x: f64, y: f64) -> Option<(&Section, usize, usize, f64, f64)> {
+    let size = f64::from(SIZE);
+    if !(x.abs() <= 1e9 * size && y.abs() <= 1e9 * size) { return None; }
+    let slot = lattice_candidates([x, y]).find_map(|at| set.slot_at(at))?;
+    let section = set.section(slot)?;
+    let [i, j] = section.grid.at.map(f64::from);
     let cell = f64::from(CELL);
     let (lx, ly) = ((x - i * size) / cell, (y - j * size) / cell);
     let c = (lx.floor() as usize).min(CELLS - 1);
     let r = (ly.floor() as usize).min(CELLS - 1);
-    Some((grid, c, r, lx - c as f64, ly - r as f64))
+    Some((section, c, r, lx - c as f64, ly - r as f64))
 }
 
-/// The ground at `(x, y)`: one lattice lookup, one triangle. A point on a
-/// patch's far edge belongs to the next patch.
+/// The ground at `(x, y)`. A far edge belongs to the next patch while
+/// present, or to the remaining patch when its neighbour retires.
 pub fn height(set: &Set, x: f32, y: f32) -> Option<Point> {
-    let (grid, c, r, u, v) = patch_at(set, f64::from(x), f64::from(y))?;
+    let (section, c, r, u, v) = patch_at(set, f64::from(x), f64::from(y))?;
+    let grid = &section.grid;
     let tri = usize::from(u < v);
-    let tris = grid.triangles(c, r);
+    // The editor can inspect a hole's interpolated height and normal even
+    // though its triangles are absent from the compiled surface.
+    let tris = section.cell(c, r).unwrap_or_else(|| grid.triangles(c, r));
     let (h00, h10, h01, h11) = (grid.h(c, r), grid.h(c + 1, r), grid.h(c, r + 1), grid.h(c + 1, r + 1));
     let hz = if tri == 0 {
         f64::from(h00) + u * f64::from(h10 - h00) + v * f64::from(h11 - h10)
@@ -434,8 +481,8 @@ fn z_misses(s_z: f64, d_z: f64, a: f64, b: f64, zlo: f64, zhi: f64) -> bool {
 }
 
 /// The first triangle of the cell the segment crosses from above.
-fn cell_hit(grid: &Grid, c: usize, r: usize, s: [f64; 3], d: [f64; 3], limit: f64) -> Option<(f64, [f32; 4])> {
-    let tris = grid.triangles(c, r);
+fn cell_hit(section: &Section, c: usize, r: usize, s: [f64; 3], d: [f64; 3], limit: f64) -> Option<(f64, [f32; 4])> {
+    let tris = section.cell(c, r)?;
     let p00 = wide(tris[0][0]);
     let mut best: Option<(f64, [f32; 4])> = None;
     for (k, tri) in tris.iter().enumerate() {
@@ -487,26 +534,30 @@ pub fn segment_indexed(set: &Set, start: [f32; 3], delta: [f32; 3], limit: f32) 
     let from = [s[0] + d[0] * t0, s[1] + d[1] * t0];
     walk([0.0; 2], size, from, [d[0], d[1]], t1 - t0, |lat, la, lb| {
         let (i, j) = (i32::try_from(lat[0]).ok()?, i32::try_from(lat[1]).ok()?);
-        let slot = *set.lattice.get(&[i, j])?;
-        let grid = set.grids[usize::from(slot)].as_ref()?;
+        let edge = [0, 1].map(|k| d[k] == 0. && s[k] == lat[k] as f64 * size);
+        let slot = neighbours([i, j], edge).find_map(|at| set.slot_at(at))?;
+        let section = set.section(slot)?;
+        let grid = &section.grid;
         let (ta, tb) = (t0 + la, t0 + lb);
-        let (gmin, gmax) = grid.bounds();
-        if z_misses(s[2], d[2], ta, tb, f64::from(gmin[2]), f64::from(gmax[2])) {
+        let candidates = section.ray(s, d, ta, tb);
+        if candidates.empty() {
             return None;
         }
+        let (gmin, _) = grid.bounds();
         let origin = [f64::from(gmin[0]), f64::from(gmin[1])];
         let inner = [s[0] + d[0] * ta, s[1] + d[1] * ta];
         walk(origin, f64::from(CELL), inner, [d[0], d[1]], tb - ta, |cell, ca, cb| {
-            let (c, r) = (usize::try_from(cell[0]).ok()?, usize::try_from(cell[1]).ok()?);
-            if c >= CELLS || r >= CELLS || grid.hole(c, r) {
+            let c = if grid.at[0] == i { usize::try_from(cell[0]).ok()? } else { CELLS - 1 };
+            let r = if grid.at[1] == j { usize::try_from(cell[1]).ok()? } else { CELLS - 1 };
+            if c >= CELLS || r >= CELLS || !candidates.contains(c, r) || grid.hole(c, r) {
                 return None;
             }
             let (zlo, zhi) = grid.cell_z(c, r);
             if z_misses(s[2], d[2], ta + ca, ta + cb, zlo, zhi) {
                 return None;
             }
-            let (t, plane) = cell_hit(grid, c, r, s, d, limit)?;
-            Some(([i, j], HullHit { fraction: t as f32, plane }))
+            let (t, plane) = cell_hit(section, c, r, s, d, limit)?;
+            Some((grid.at, HullHit { fraction: t as f32, plane }))
         })
     })
 }
@@ -542,10 +593,10 @@ impl Sink<'_> {
 fn cell_range(lo: f64, hi: f64, origin: f64) -> Option<(usize, usize)> {
     let cell = f64::from(CELL);
     let (a, b) = (((lo - origin) / cell).floor(), ((hi - origin) / cell).floor());
-    if b < 0.0 || a > (CELLS - 1) as f64 {
+    if b < 0.0 || lo > origin + f64::from(SIZE) {
         return None;
     }
-    Some((a.max(0.0) as usize, (b as usize).min(CELLS - 1)))
+    Some(((a as usize).min(CELLS - 1), (b as usize).min(CELLS - 1)))
 }
 
 /// Appends the keys of the cells the box `min..max` meets to `out`: skips
@@ -557,11 +608,13 @@ pub fn in_box(set: &Set, min: [f32; 3], max: [f32; 3], cap: usize, out: &mut Vec
     let mut sink = Sink { start: out.len(), out, cap, clipped: 0 };
     let (bmin, bmax) = (wide(min), wide(max));
     for slot in set.slots_in([bmin[0], bmin[1]], [bmax[0], bmax[1]]) {
-        let Some(grid) = set.grids[usize::from(slot)].as_ref() else { continue };
-        let (gmin, gmax) = grid.bounds();
-        if f64::from(gmax[2]) < bmin[2] - Z_SLACK || f64::from(gmin[2]) > bmax[2] + Z_SLACK {
+        let Some(section) = set.section(slot) else { continue };
+        let candidates = section.region(bmin, bmax);
+        if candidates.empty() {
             continue;
         }
+        let grid = &section.grid;
+        let (gmin, _) = grid.bounds();
         let (Some((c0, c1)), Some((r0, r1))) =
             (cell_range(bmin[0], bmax[0], f64::from(gmin[0])), cell_range(bmin[1], bmax[1], f64::from(gmin[1])))
         else {
@@ -569,7 +622,7 @@ pub fn in_box(set: &Set, min: [f32; 3], max: [f32; 3], cap: usize, out: &mut Vec
         };
         let generation = set.generation(slot);
         for r in r0..=r1 {
-            for c in c0..=c1 {
+            for c in candidates.columns(r, c0, c1) {
                 if grid.hole(c, r) {
                     continue;
                 }
@@ -597,11 +650,13 @@ pub fn along(set: &Set, from: [f32; 3], to: [f32; 3], radius: f32, cap: usize, o
     let (ylo, yhi) = (a[1].min(b[1]) - radius, a[1].max(b[1]) + radius);
     let (zlo, zhi) = (a[2].min(b[2]) - radius, a[2].max(b[2]) + radius);
     for slot in set.slots_in([xlo, ylo], [xhi, yhi]) {
-        let Some(grid) = set.grids[usize::from(slot)].as_ref() else { continue };
-        let (gmin, gmax) = grid.bounds();
-        if f64::from(gmax[2]) < zlo - Z_SLACK || f64::from(gmin[2]) > zhi + Z_SLACK {
+        let Some(section) = set.section(slot) else { continue };
+        let candidates = section.region([xlo, ylo, zlo], [xhi, yhi, zhi]);
+        if candidates.empty() {
             continue;
         }
+        let grid = &section.grid;
+        let (gmin, _) = grid.bounds();
         let Some((r0, r1)) = cell_range(ylo, yhi, f64::from(gmin[1])) else { continue };
         let generation = set.generation(slot);
         for r in r0..=r1 {
@@ -614,7 +669,7 @@ pub fn along(set: &Set, from: [f32; 3], to: [f32; 3], radius: f32, cap: usize, o
             };
             let (za, zb) = (a[2] + d[2] * ta, a[2] + d[2] * tb);
             let (rz_lo, rz_hi) = (za.min(zb) - radius, za.max(zb) + radius);
-            for c in c0..=c1 {
+            for c in candidates.columns(r, c0, c1) {
                 if grid.hole(c, r) {
                     continue;
                 }
@@ -634,19 +689,17 @@ pub fn along(set: &Set, from: [f32; 3], to: [f32; 3], radius: f32, cap: usize, o
 /// facing up. `None` when the generation is not the slot's, the slot or cell is
 /// empty, the cell is a hole, or the triangle is the second of a planar cell.
 pub fn face(set: &Set, slot: u8, generation: u8, cell: u16, triangle: u8) -> Option<Face> {
-    let grid = set.grid(slot)?;
+    let section = set.section(slot)?;
+    let grid = &section.grid;
     if set.generation(slot) != generation || triangle > 1 || usize::from(cell) >= CELLS * CELLS {
         return None;
     }
     let (c, r) = (usize::from(cell) % CELLS, usize::from(cell) / CELLS);
-    if grid.hole(c, r) {
-        return None;
-    }
+    let tris = section.cell(c, r)?;
     let planar = grid.planar(c, r);
     if planar && triangle == 1 {
         return None;
     }
-    let tris = grid.triangles(c, r);
     let ring: Vec<[f32; 3]> = if planar {
         vec![tris[0][0], tris[0][1], tris[0][2], tris[1][2]]
     } else {

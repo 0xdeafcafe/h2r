@@ -230,10 +230,10 @@ pub fn latest() -> (u64, Vec<Instance>) {
 /// The map is now epoch `epoch`: the instances of another map go, from the
 /// renderer's and the collision world's reads as well.
 pub fn at_epoch(epoch: u64) {
-    at_epoch_locked(&mut lock(), epoch);
+    super::region::at_epoch(epoch);
 }
 
-fn at_epoch_locked(set: &mut Set, epoch: u64) {
+pub(super) fn at_epoch_locked(set: &mut Set, epoch: u64) {
     let before = set.rev();
     set.at_epoch(epoch);
     if set.rev() != before {

@@ -3,11 +3,14 @@
 //! publishes collision, so no simulation step sees half a region.
 
 mod navigation;
-pub use navigation::{Walk, walk};
+mod stream;
+mod support;
+pub use navigation::{Join, Walk, joins, walk};
 pub use pathfind::incursion::{
     FLIGHTS, FORMATIONS, LANDING_GUARDS, MAX_DEFENDERS, OFFSETS, RAMP_START, STORES_OFFSETS,
     checked_posts, defender_surface, defenders, environment, formation, profile,
 };
+pub use stream::{drawn, set_render_stats, snapshot};
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -21,6 +24,16 @@ use serde_json::{Value, json};
 
 use super::{Stages, WithGuest, instances, invalid, patches, permit, with};
 use crate::{Access, Agent, ConnId};
+
+/// Map changes, checkpoint restores and rewinds take the same two locks
+/// in the same order as commit and the renderer's region snapshot.
+pub(crate) fn at_epoch(epoch: u64) {
+    let mut terrain = patches::lock();
+    let mut objects = instances::lock();
+    patches::at_epoch_locked(&mut terrain, epoch);
+    instances::at_epoch_locked(&mut objects, epoch);
+    stream::at_epoch(epoch);
+}
 
 /// The authored scenario, including the path form from a map load.
 pub fn is_incursion(map: Option<&str>) -> bool {
@@ -98,26 +111,36 @@ fn requested_walk<'de, D: serde::Deserializer<'de>>(
     navigation::Request::deserialize(d).map(Some)
 }
 
-fn decode(mut p: Value, conn: ConnId, stages: &Stages) -> Result<(Wire, Option<u64>), RpcError> {
+fn staged_wire(bytes: &[u8], id: u64) -> Result<Wire, RpcError> {
+    if !bytes.trim_ascii_start().starts_with(b"{") {
+        return Err(invalid(format!("stage {id}: expected a region object")));
+    }
+    serde_json::from_slice(bytes).map_err(|e| invalid(format!("stage {id}: {e}")))
+}
+
+fn stage_id(p: &Value) -> Result<Option<u64>, RpcError> {
+    let fields = p.as_object().ok_or_else(|| invalid("expected an object"))?;
+    let Some(stage) = fields.get("stage") else {
+        return Ok(None);
+    };
+    if fields.keys().any(|k| k != "stage" && k != "epoch") {
+        return Err(invalid("stage takes the place of all four region arrays"));
+    }
+    stage
+        .as_u64()
+        .map(Some)
+        .ok_or_else(|| invalid("stage: a stage id"))
+}
+
+fn inline(mut p: Value) -> Result<Changes, RpcError> {
     let fields = p
         .as_object_mut()
         .ok_or_else(|| invalid("expected an object"))?;
     fields.remove("epoch");
-    let Some(stage) = fields.remove("stage") else {
-        return serde_json::from_value(p)
-            .map(|v| (v, None))
-            .map_err(|e| invalid(e.to_string()));
-    };
-    if !fields.is_empty() {
-        return Err(invalid("stage takes the place of all four region arrays"));
-    }
-    let id = stage.as_u64().ok_or_else(|| invalid("stage: a stage id"))?;
-    let bytes = stages.bytes(conn, id)?;
-    if !bytes.trim_ascii_start().starts_with(b"{") {
-        return Err(invalid(format!("stage {id}: expected a region object")));
-    }
-    let wire = serde_json::from_slice(bytes).map_err(|e| invalid(format!("stage {id}: {e}")))?;
-    Ok((wire, Some(id)))
+    serde_json::from_value::<Wire>(p)
+        .map_err(|e| invalid(e.to_string()))?
+        .check()
+        .map_err(invalid)
 }
 
 struct Changes {
@@ -219,7 +242,32 @@ impl Changes {
             .count();
         let (patches, instances) = (self.patches.len(), self.instances.len());
         if !self.patches.is_empty() {
-            ground.put_all(self.patches)?;
+            let mut updates = self.patches;
+            // Repainting must not invalidate live contact keys. The renderer
+            // still sees the new material revision even with identical geometry.
+            for p in &mut updates {
+                if let Some(old) = ground.get(&p.id)
+                    && old.grid == p.grid
+                {
+                    p.grid = Arc::clone(&old.grid);
+                }
+            }
+            let tiled: Vec<_> = updates
+                .iter()
+                .filter(|p| generated(&p.id))
+                .map(|p| p.id.clone())
+                .collect();
+            ground.put_all(updates)?;
+            if let Some(seam) = ground
+                .seams(&tiled)
+                .into_iter()
+                .find(|seam| generated(&seam.a) && generated(&seam.b))
+            {
+                return Err(format!(
+                    "open terrain seam between {} and {} ({} samples)",
+                    seam.a, seam.b, seam.samples
+                ));
+            }
         }
         for instance in self.instances {
             built.put(instance)?;
@@ -255,6 +303,90 @@ impl Changes {
     }
 }
 
+fn generated(id: &str) -> bool {
+    id.strip_prefix("live.")
+        .and_then(|s| s.split_once('.'))
+        .is_some_and(|(slot, name)| slot.parse::<u32>().is_ok() && name.starts_with("ground."))
+}
+
+fn commit(
+    g: &WithGuest,
+    ctx: &crate::GameCtx<'_>,
+    changes: Changes,
+    waker: &instances::Waker,
+) -> Result<Value, RpcError> {
+    let pending =
+        with(g, |g| navigation::Pending::read(g, ctx.map_epoch, &changes)).map_err(invalid)?;
+    let support = with(g, |g| support::read(g)).map_err(invalid)?;
+    let (reply, moved) = {
+        let mut terrain = patches::lock();
+        let mut objects = instances::lock();
+        let before = (terrain.state_rev(), objects.rev());
+        let (mut reply, moved, prepared) = changes
+            .apply_checked(
+                ctx.map_epoch,
+                &mut terrain,
+                &mut objects,
+                |ground, built| {
+                    support.check(ground, built)?;
+                    pending.map(|p| p.check(ground, built)).transpose()
+                },
+            )
+            .map_err(invalid)?;
+        if before.0 != terrain.state_rev() {
+            patches::publish_collision(&terrain);
+        }
+        if before.1 != objects.rev() {
+            instances::publish_collision(&objects);
+        }
+        let keep_flight = prepared
+            .as_ref()
+            .is_some_and(navigation::Prepared::retains_walk);
+        let nonce =
+            crate::sim::calls::incursion_commit(ctx.edit_epoch(), ctx.at.map_ticks, keep_flight);
+        reply["commit"] = json!(nonce);
+        reply["mesh_rev"] = json!(terrain.mesh_rev());
+        if let Some(nav) = prepared.as_ref() {
+            reply["joins"] = json!(nav.joins());
+        }
+        if let Some(walk) = navigation::publish(prepared, ctx.map_epoch, nonce) {
+            reply["walk"] = json!(walk);
+        }
+        (reply, moved)
+    };
+
+    instances::wake_near(waker, moved);
+    Ok(reply)
+}
+
+fn check_writer(
+    g: &WithGuest,
+    probe: &impl Fn(&Guest, &crate::GameCtx<'_>) -> SessionView,
+    p: &Value,
+    ctx: &crate::GameCtx<'_>,
+) -> Result<(), RpcError> {
+    with(g, |g| {
+        let mut session = probe(g, ctx);
+        if !solo(g, &session) {
+            return Err(RpcError::new(
+                code::INVALID_REQUEST,
+                "Incursion requires a solo host",
+            ));
+        }
+        if session.kind == SessionKind::MpHost {
+            session.peers = Some(1);
+        }
+        authorize(
+            p,
+            ctx.epoch,
+            ctx.at.map.as_deref(),
+            ctx.at.boundary,
+            session,
+            ctx.live_session.is_some_and(|live| live(g)),
+        )
+    })
+}
+
 pub(super) fn add_methods<S>(
     agent: &Agent,
     guest: &WithGuest,
@@ -265,67 +397,48 @@ pub(super) fn add_methods<S>(
 {
     let (g, probe, stages) = (Arc::clone(guest), Arc::clone(session), Arc::clone(stages));
     let waker = agent.instance_waker();
+    let worker = Arc::new(());
+    agent.add_game_method(method::WORLD_REGION_STATUS, Access::Read, stream::status);
     agent.refuse_while_loading(method::WORLD_REGION_SET);
     agent.add_game_method(method::WORLD_REGION_SET, Access::Act, move |p, ctx| {
-        with(&g, |g| {
-            let mut session = probe(g, ctx);
-            if !solo(g, &session) {
-                return Err(RpcError::new(
-                    code::INVALID_REQUEST,
-                    "Incursion requires a solo host",
-                ));
-            }
-            if session.kind == SessionKind::MpHost {
-                // The only peer needing edit confirmation is this console.
-                session.peers = Some(1);
-            }
-            authorize(
-                &p,
-                ctx.epoch,
-                ctx.at.map.as_deref(),
-                ctx.at.boundary,
-                session,
-                ctx.live_session.is_some_and(|live| live(g)),
-            )
-        })?;
-        let mut stages = stages.lock().unwrap_or_else(|e| e.into_inner());
-        let (wire, stage) = decode(p, ctx.conn, &stages)?;
-        let changes = wire.check().map_err(invalid)?;
-        let pending = with(&g, |g| {
-            navigation::Pending::read(g, ctx.map_epoch, &changes)
-        })
-        .map_err(invalid)?;
-        let (reply, moved) = {
-            let mut terrain = patches::lock();
-            let mut objects = instances::lock();
-            let before = (terrain.state_rev(), objects.rev());
-            let (mut reply, moved, prepared) = changes
-                .apply_checked(
-                    ctx.map_epoch,
-                    &mut terrain,
-                    &mut objects,
-                    |ground, built| pending.map(|p| p.check(ground, built)).transpose(),
-                )
-                .map_err(invalid)?;
-            if before.0 != terrain.state_rev() {
-                patches::publish_collision(&terrain);
-            }
-            if before.1 != objects.rev() {
-                instances::publish_collision(&objects);
-            }
-            let keep_flight = prepared.as_ref().is_some_and(navigation::Prepared::retains_walk);
-            let nonce = crate::sim::calls::incursion_commit(ctx.edit_epoch(), ctx.at.map_ticks, keep_flight);
-            reply["commit"] = json!(nonce);
-            if let Some(walk) = navigation::publish(prepared, ctx.map_epoch, nonce) {
-                reply["walk"] = json!(walk);
-            }
-            (reply, moved)
+        check_writer(&g, &*probe, &p, ctx)?;
+        let Some(id) = stage_id(&p)? else {
+            // Door cuts need no worker. Keep the synchronous small-edit path.
+            return commit(&g, ctx, inline(p)?, &waker);
         };
-        if let Some(id) = stage {
-            stages.bufs.remove(&id);
-        }
-        instances::wake_near(&waker, moved);
-        Ok(reply)
+        let upload = {
+            let stages = stages.lock().unwrap_or_else(|e| e.into_inner());
+            stream::Upload::capture(&stages, id, ctx)?
+        };
+        let rx = upload.dispatch(&worker)?;
+        let (g, probe, stages, waker) = (g.clone(), probe.clone(), stages.clone(), waker.clone());
+        ctx.defer_file(Box::new(move |ctx| {
+            if ctx.at.boundary != Boundary::Tick {
+                return None;
+            }
+            let candidate = match rx.try_recv() {
+                Ok(Ok(next)) => next,
+                Ok(Err(e)) => return Some(Err(e)),
+                Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+                Err(_) => {
+                    return Some(Err(RpcError::new(
+                        code::UNAVAILABLE,
+                        "section preparation stopped",
+                    )));
+                }
+            };
+            Some((|| {
+                ctx.check_act()?;
+                check_writer(&g, &*probe, &p, ctx)?;
+                let mut stages = stages.lock().unwrap_or_else(|e| e.into_inner());
+                upload.check(&stages, ctx)?;
+                let mut reply = commit(&g, ctx, candidate.changes, &waker)?;
+                reply["prepared_sections"] = json!(candidate.sections.len());
+                stages.bufs.remove(&id);
+                Ok(reply)
+            })())
+        }));
+        Ok(Value::Null)
     });
 }
 
@@ -334,10 +447,7 @@ mod tests {
     use super::*;
 
     fn changes(p: Value) -> Result<Changes, String> {
-        decode(p, 1, &Stages::default())
-            .map_err(|e| e.message)?
-            .0
-            .check()
+        inline(p).map_err(|e| e.message)
     }
 
     fn object(id: &str) -> Value {
@@ -395,9 +505,10 @@ mod tests {
             .unwrap();
         stages.put(1, Some(stage), bytes[50..].to_vec()).unwrap();
         let req = json!({"epoch":1,"stage":stage});
-        assert!(decode(req.clone(), 2, &stages).is_err());
-        assert!(decode(json!({"stage":stage,"patches":[]}), 1, &stages).is_err());
-        let (wire, used) = decode(req, 1, &stages).unwrap();
+        assert!(stages.bytes(2, stage).is_err());
+        assert!(stage_id(&json!({"stage":stage,"patches":[]})).is_err());
+        let used = stage_id(&req).unwrap();
+        let wire = staged_wire(stages.bytes(1, stage).unwrap(), stage).unwrap();
         assert_eq!(used, Some(stage));
         let (reply, moved) = wire
             .check()

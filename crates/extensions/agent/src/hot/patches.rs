@@ -249,6 +249,10 @@ impl Set {
         self.map.values().find(|p| p.grid.at == at)
     }
 
+    fn at_point(&self, at: [f64; 2]) -> Option<&Patch> {
+        terrain::lattice_candidates(at).find_map(|cell| self.at_cell(cell))
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &Patch> {
         self.map.values()
     }
@@ -416,10 +420,10 @@ pub fn latest() -> (u64, u64, Vec<Patch>) {
 /// The map is now epoch `epoch`: the patches of another map go, from the
 /// renderer's and the collision world's reads as well.
 pub fn at_epoch(epoch: u64) {
-    at_epoch_locked(&mut lock(), epoch);
+    super::region::at_epoch(epoch);
 }
 
-fn at_epoch_locked(set: &mut Set, epoch: u64) {
+pub(super) fn at_epoch_locked(set: &mut Set, epoch: u64) {
     let before = set.state_rev();
     set.at_epoch(epoch);
     if set.state_rev() != before {
@@ -903,8 +907,9 @@ where
         let at = pair(object(&p)?.get("at").ok_or_else(|| invalid("at: [x, y]"))?, "at").map_err(invalid)?;
         let mut set = lock();
         at_epoch_locked(&mut set, ctx.map_epoch);
-        let cell = [(at[0] / f64::from(SIZE)).floor() as i32, (at[1] / f64::from(SIZE)).floor() as i32];
-        let Some(p) = set.at_cell(cell) else { return Ok(json!({"id": null})) };
+        let Some(p) = set.at_point(at) else {
+            return Ok(json!({"id": null}));
+        };
         let one = terrain::Set::new().with(&[Arc::clone(&p.grid)]);
         let Some(hit) = terrain::height(&one, at[0] as f32, at[1] as f32) else { return Ok(json!({"id": null})) };
         Ok(json!({"id": p.id, "cell": hit.cell, "z": hit.z, "normal": hit.normal, "hole": hit.hole, "solid": p.solid}))
@@ -1209,6 +1214,20 @@ mod tests {
         assert!(out.grids.is_empty() && out.samples == 0 && out.range.is_none());
         let out = set.stroke(&stroke(call("flatten", [16.0, 16.0], 3.0, json!({"z": 1.0}))).unwrap()).unwrap();
         assert!(out.grids.is_empty(), "flattening what is already at z changes nothing");
+    }
+
+    #[test]
+    fn patch_at_keeps_the_shared_edge_when_the_positive_side_retires() {
+        let mut set = Set::default();
+        put(&mut set, "west", [-1, 0], 1.);
+        put(&mut set, "east", [0, 0], 1.);
+        assert_eq!(set.at_point([0., 8.]).unwrap().id, "east");
+        assert!(set.remove("east"));
+        let patch = set.at_point([0., 8.]).unwrap();
+        assert_eq!(patch.id, "west");
+        let one = terrain::Set::new().with(std::slice::from_ref(&patch.grid));
+        assert_eq!(terrain::height(&one, 0., 8.).unwrap().cell, [63, 16]);
+        assert!(set.at_point([0.01, 8.]).is_none());
     }
 
     #[test]

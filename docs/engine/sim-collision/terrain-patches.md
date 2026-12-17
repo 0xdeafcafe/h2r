@@ -1,10 +1,15 @@
 # Terrain patches
 
-Status: Partly built. The grid, the set and the point, ray, box and track queries are built; the wire, the query's extra arm and the Havok keys are separate slices; the draw is built (`game-render` `terrain_draw` and `built_light`, "Draw", [native-objects-programs.md](../native-render/objects/native-objects-programs.md#terrain-patches)).
-Code: `crates/engine/sim-collision/src/patches.rs` (`Grid`, `Set`, `publish`, `height`, `segment`, `in_box`, `along`, `face`). Tests: `crates/engine/sim-collision/src/patches/tests.rs`.
+Status: Runtime terrain sections feed collision queries, Havok faces,
+visibility and the [world pass](../native-render/objects/native-objects-programs.md#terrain-patches).
+Code: `crates/engine/sim-collision/src/patches.rs` and `patches/section.rs`. Tests: `crates/engine/sim-collision/src/patches/tests.rs`.
 Switch: none.
 
-A patch is a 32 wu square of ground held as 65 x 65 heights, 0.5 wu apart. Every consumer reads the same two triangles a cell, so a ray, a Havok box query and a drawn mesh agree. Nothing stores a triangle: a key is `(slot, generation, cell, triangle)` and the face is computed from the grid. Float maths, not retail; with no patch published every query answers as it did.
+A patch is a 32 wu square of ground held as 65 x 65 heights, 0.5 wu apart.
+Each grid compiles to an indexed surface shared by collision, lighting and
+drawing. Keys remain `(slot, generation, cell, triangle)`, independent of
+the order of the surviving triangles. With no patch published the extra
+collision path stays idle.
 
 ## Data
 
@@ -30,9 +35,43 @@ A patch is a 32 wu square of ground held as 65 x 65 heights, 0.5 wu apart. Every
 | `holes` | 64 words; word `r`, bit `c` set means no ground in cell `(c, r)`: no hit, no key, no face |
 | `min`, `max` | lowest and highest sample, the patch's z range |
 
+## Runtime sections
+
+`Grid::section` in `patches/section.rs` builds an immutable `Section`.
+Its axial BSP splits the longer horizontal axis on cell boundaries. Each
+leaf covers at most eight by eight cells (128 triangles). Holes contribute
+no triangles.
+
+The compiler drops empty branches, folds single-child splits
+and takes bounds only from vertices used by solid cells. A full grid has
+127 nodes including 64 leaves. A grid of holes has no nodes or bounds.
+This tree belongs to the streamed patch.
+
+The scenario's loaded structure
+and its navigation records stay in place.
+
+| Read | Result |
+|---|---|
+| `positions()` | 4,225 world positions in sample order |
+| `triangles()` | Two triples of `u16` indices per solid cell, in row order. Both begin at the lower-left sample |
+| `bounds()`, `node_count()` | Optional world bounds and total nodes including leaves |
+| `leaves()`, `leaf_triangles(leaf)` | Leaf bounds and the subset of the shared indices inside each leaf |
+| `visit_leaves(test, visit)` | Skip every descendant of a rejected box |
+| `any_visible(test)` | Stop at the first accepted leaf |
+
+Staging can compile sections before the game tick and hold their
+`Arc<Section>` handles until publication. A weak cache keyed by the
+source grid allocation shares the result with the renderer and other
+collision snapshots. A section keeps its source grid alive, preventing
+address reuse while the section is held. An old snapshot remains valid
+after a replacement and releases its geometry when the last reader drops it.
+
 ## Set and publish
 
-`Set` is immutable: a lattice map from `[i, j]` to slot, a grid a slot and a 7-bit generation a slot. `Set::with` builds the next set from a list of grids.
+`Set` is an immutable lattice map from `[i, j]` to a slot holding one
+section and a 7-bit generation. `Set::with` reuses every retained section.
+Read `current()`, then `slot_at(at)` and `section(slot)` on the same
+snapshot to inspect the installed mesh and BSP.
 
 | Change to a cell | Slot | Generation |
 |---|---|---|
@@ -47,15 +86,30 @@ The first grid for a lattice cell wins; grids past 256 are dropped. `publish` ap
 
 | Function | Answer | Notes |
 |---|---|---|
-| `height(set, x, y)` | `Point {z, normal, cell, hole}` | one lattice lookup, one triangle; a point on a patch's far edge belongs to the next patch |
+| `height(set, x, y)` | `Point {z, normal, cell, hole}` | one triangle with the seam ownership described below |
 | `segment(set, start, delta, limit)` | `HullHit` of the first triangle crossed from above | `delta . n < 0` only, so a patch that appears over a body does not trap it; fraction below `limit` |
 | `in_box(set, min, max, cap, out)` | keys of the cells the box meets; returns the keys dropped past `cap` | a planar cell is key triangle 0 alone, a bent cell triangles 0 and 1 |
 | `along(set, from, to, radius, cap, out)` | the same for the cells within `radius` of a track | a row at a time, so a long diagonal ray yields its cells, not its box |
 | `face(set, slot, generation, cell, triangle)` | `Face` (4 corners for a planar quad, else 3) | `None` for a stale generation, an empty slot, a hole, a bad cell, or triangle 1 of a planar cell |
 
-`segment` clips the track to the set's lattice box, walks the lattice cells the xy track crosses (32 wu), skips a patch whose z range the segment misses, then walks the grid cells (0.5 wu) in order, skipping holes and cells whose four corners miss the segment's z range. The first cell with a hit answers. A hit on a shared edge counts on both sides (`EDGE` slack).
+At an exact seam, the positive side owns the sample, including an explicit
+hole. When that side retires, the remaining patch still supplies its outer
+edge. At a corner the lookup tries northeast, northwest, southeast and
+southwest in that order. Height, rays
+along the seam, box and track contacts and `world.patch.at` use this rule.
 
-`in_box` and `along` append keys `(slot, generation, cell, triangle)` as `(u8, u8, u16, u8)`, with cell `r * 64 + c`. They keep the first `cap` keys found and sort what the call appended, ascending, the order of the live key. `cap` counts this call's keys, not those already in `out`. Both reject by z at patch and cell.
+`segment` clips the track to the lattice box and walks the 32 wu
+patches it crosses in XY. Within a patch, each BSP split clips the ray
+interval for the two children. A missed height range rejects an entire
+subtree. The resulting 64-bit leaf mask filters the 0.5 wu cell walk.
+The first hit wins in traversal order, including ties on a shared edge
+(`EDGE` slack).
+
+`in_box` and `along` intersect the query box with the tree and visit
+the surviving column runs in row order. They append keys
+`(slot, generation, cell, triangle)` as `(u8, u8, u16, u8)`, with cell
+`r * 64 + c`. They keep the first `cap` keys found and sort the newly
+appended keys in ascending order. The cap applies only to this call.
 
 ## Draw
 
@@ -141,6 +195,9 @@ A shader on a `detail_blend` template draws its first detail map times twice its
 | Claim | Label |
 |---|---|
 | Queries, keys and generations behave as above | Test: `crates/engine/sim-collision/src/patches/tests.rs` |
+| BSP traversal covers exactly the indexed surface | `the_section_mesh_and_leaves_partition_exactly_the_non_hole_triangles`, `split_plane_rays_and_diagonal_crossings_match_an_exhaustive_surface_walk` |
+| Visibility skips empty nodes and stops on a visible leaf | `bsp_bounds_ignore_unused_peaks_and_frustum_checks_stop_at_the_first_visible_leaf` |
+| Edge contacts survive a neighbour's retirement | `retiring_a_patch_preserves_edge_contacts_and_invalidates_only_retired_box_keys`, `patch_at_keeps_the_shared_edge_when_the_positive_side_retires` in the agent |
 | Slot, generation and key layout | Design |
 | The rays, the shares, the reach of a change, the object's light and the shader's arithmetic | Test: `game-render` `built_light::tests`, `terrain_draw::tests`, `instance_draw::tests`; `native-render` `model_gpu::tests`; `agent` `hot::patches` tests. Written, not run |
 | The cluster stage's light: `hemisphere(n) + bounce + sun x n.l x lit`, in the page's units | Code: `shaders::psh::DYNAMIC_LIGHT_WGSL` (`xps_dl_light`) |

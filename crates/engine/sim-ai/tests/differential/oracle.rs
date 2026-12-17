@@ -39,6 +39,8 @@ use sim_world::{Rng, Tick};
 
 use crate::all_cases;
 
+mod incursion;
+
 /// Where the entry's stack starts: the return address, then the arguments.
 const STACK: u32 = 0x0070_0800;
 /// Where pointer blocks go, below the stack.

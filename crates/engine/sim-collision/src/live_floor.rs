@@ -65,10 +65,11 @@ impl Floor {
 /// used to index its hulls. Readers already in flight can finish safely.
 pub struct Snapshot {
     pub epoch: u64,
+    pub bsp_index: i16,
     pub structure: u32,
     pub bsp: u32,
     pub floors: Vec<Floor>,
-    hulls: Arc<Vec<Hull>>,
+    hulls: Option<Arc<Vec<Hull>>>,
     patches: Arc<patches::Set>,
 }
 
@@ -82,17 +83,24 @@ pub(crate) fn clear() {
 }
 
 /// Called by the sole tick-boundary publisher after swapping both sets.
-pub fn publish(epoch: u64, structure: u32, bsp: u32, floors: Vec<Floor>) -> Option<Arc<Snapshot>> {
+pub fn publish(
+    epoch: u64,
+    bsp_index: i16,
+    structure: u32,
+    bsp: u32,
+    floors: Vec<Floor>,
+) -> Option<Arc<Snapshot>> {
     clear();
-    if floors.is_empty() {
+    if floors.is_empty() || bsp_index < 0 {
         return None;
     }
     let snapshot = Arc::new(Snapshot {
         epoch,
+        bsp_index,
         structure,
         bsp,
         floors,
-        hulls: hulls::current()?,
+        hulls: hulls::current(),
         patches: patches::current()?,
     });
     *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = Some(snapshot.clone());
@@ -108,8 +116,17 @@ pub fn current() -> Option<Arc<Snapshot>> {
 }
 
 impl Snapshot {
-    pub fn owns(&self, hulls: &Arc<Vec<Hull>>, patches: &Arc<patches::Set>) -> bool {
-        Arc::ptr_eq(hulls, &self.hulls) && Arc::ptr_eq(patches, &self.patches)
+    pub fn owns(&self, hulls: Option<&Arc<Vec<Hull>>>, patches: &Arc<patches::Set>) -> bool {
+        Arc::ptr_eq(patches, &self.patches)
+            && match (hulls, &self.hulls) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+
+    pub fn active(&self, index: i16, structure: u32, bsp: u32) -> bool {
+        index == self.bsp_index && structure == self.structure && bsp == self.bsp
     }
 
     pub fn surface(&self, hit: Hit, point: [f32; 3]) -> Option<u16> {
@@ -117,5 +134,37 @@ impl Snapshot {
             .iter()
             .find(|f| f.matches(hit, point))
             .map(|f| f.surface)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terrain_only_bindings_match_the_exact_structure_and_collision_snapshot() {
+        let patches = Arc::new(patches::Set::new());
+        let mut s = Snapshot {
+            epoch: 5,
+            bsp_index: 2,
+            structure: 0x3000,
+            bsp: 0x4000,
+            floors: Vec::new(),
+            hulls: None,
+            patches: patches.clone(),
+        };
+        assert!(s.active(2, 0x3000, 0x4000));
+        assert!(!s.active(0, 0x3000, 0x4000));
+        assert!(!s.active(2, 0x3000, 0x5000));
+        assert!(!s.active(2, 0x5000, 0x4000));
+        assert!(s.owns(None, &patches));
+        let other = Arc::new((*patches).clone());
+        assert!(!s.owns(None, &other));
+        let hulls = Arc::new(Vec::new());
+        assert!(!s.owns(Some(&hulls), &patches));
+        s.hulls = Some(hulls.clone());
+        assert!(s.owns(Some(&hulls), &patches));
+        assert!(!s.owns(None, &patches));
+        assert!(!s.owns(Some(&Arc::new(Vec::new())), &patches));
     }
 }

@@ -313,8 +313,8 @@ fn extra_hit(g: &impl GuestRead, ray: &Ray, record: &mut Record) -> Result<Optio
         return Ok(None);
     };
     record.write_extra(&hit.1, g.u16(DEFAULT_MATERIAL)?);
-    let snapshot = hulls.as_ref().zip(patches.as_ref()).and_then(|(h,p)| {
-        live_floor::current().filter(|s| s.owns(h,p))
+    let snapshot = patches.as_ref().and_then(|p| {
+        live_floor::current().filter(|s| s.owns(hulls.as_ref(), p))
     });
     Ok(Some(Extra { hit, snapshot }))
 }
@@ -558,7 +558,7 @@ fn plan_with(
     if let Some(extra) = extra {
         let managed = (ray.flags & PATHFINDING != 0 || ray.flags == 0x800001)
             && extra.snapshot.is_some_and(|s| {
-                index == 0 && s.structure == structure && s.bsp == addr
+                s.active(index, structure, addr)
                     && record.bind_floor(&s.floors, extra.hit)
             });
         if !managed && ray.flags & PATHFINDING != 0 {

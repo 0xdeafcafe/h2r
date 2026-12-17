@@ -72,6 +72,8 @@ pub mod method {
     /// `{epoch, patches?, instances?, remove_patches?, remove_instances?}`
     /// or `{epoch, stage}` with the four arrays staged as a JSON object.
     pub const WORLD_REGION_SET: &str = "world.region.set";
+    /// Committed section bounds, generations, native joins and renderer residency.
+    pub const WORLD_REGION_STATUS: &str = "world.region.status";
     /// A brush over the patches: `{tool: "raise", "flatten" or "hole", at: [x, y],
     /// radius, amount?, z?, open?, epoch?}` -> `{patches, samples, min, max, drawn,
     /// collides, bodies}`.
@@ -176,6 +178,7 @@ pub mod method {
         WORLD_INSTANCES,
         WORLD_PATCH_SET,
         WORLD_REGION_SET,
+        WORLD_REGION_STATUS,
         WORLD_PATCH_STROKE,
         WORLD_PATCH_STATE,
         WORLD_PATCH_REMOVE,

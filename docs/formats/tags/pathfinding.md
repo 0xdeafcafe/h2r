@@ -209,7 +209,9 @@ caller compiles static collision before appending these records.
 
 `crates/formats/pathfind/src/incursion.rs` reserves ten strips per
 destination. The 40 strips add 200 surfaces, 200 sectors and 680 links
-to the starter pad. Each offset selects a profile in world units.
+to the starter pad. Four [road joins](../../engine/sim-ai/actors-on-live-ground.md#two-way-road-joins)
+follow the strips and add eight surfaces, eight sectors and 28 links.
+Each strip offset selects a profile in world units.
 
 | Signed y | Turn x from slot origin | Foundation z | Ramp rise |
 |---|---:|---:|---:|

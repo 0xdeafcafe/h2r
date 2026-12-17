@@ -11,6 +11,9 @@ pub type Quad = [[f32; 3]; 4];
 /// the campaign kit's zones and orders.
 pub const OFFSETS: [i32; 10] = [23, -23, 34, -34, 48, -48, 56, -56, 62, -62];
 pub const FLIGHTS: usize = 4 * OFFSETS.len();
+pub const JOINS: u8 = 4;
+const JOIN_SURFACES: usize = JOINS as usize * 2;
+pub const LIVE_SURFACES: usize = FLIGHTS * 5 + JOIN_SURFACES;
 
 /// Local x of the approach turn, foundation elevation and ramp rise.
 /// The first patch seam is always two units beyond the turn.
@@ -209,13 +212,61 @@ pub fn quads(index: u8, y: i32) -> Result<[Quad; 5], String> {
     ])
 }
 
+/// A pair of adjacent road sectors at the common entrance to a section.
+/// The west sector spans the last bridge deck or the flat pass. Both
+/// road forks leave the east sector at the same elevation.
+#[derive(Clone, Copy, Debug)]
+pub struct Join {
+    pub quads: [Quad; 2],
+    pub surfaces: [u16; 2],
+    pub sectors: [u16; 2],
+}
+
+pub fn join_quads(index: u8) -> Result<[Quad; 2], String> {
+    if !(1..=JOINS).contains(&index) {
+        return Err("unknown Incursion road join".into());
+    }
+    let x = 224. + 256. * f32::from(index - 1);
+    Ok([x - 8., x].map(|a| {
+        [[a, -1., 4.], [a + 8., -1., 4.], [a + 8., 1., 4.], [a, 1., 4.]]
+    }))
+}
+
+/// Resolve the two real surface refs. Neither a shared position nor two
+/// separately valid sector rings establish a usable portal.
+pub fn join(pf: &PathfindingData, index: u8) -> Result<Join, String> {
+    let quads = join_quads(index)?;
+    let west = pf.refs.len().checked_sub(JOIN_SURFACES).ok_or("missing road refs")?
+        + 2 * usize::from(index - 1);
+    let east = west + 1;
+    if east >= 0x7fff {
+        return Err("road surface overflow".into());
+    }
+    let sectors = corridor::walk(pf, &[west, east], 1.1)?;
+    corridor::walk(pf, &[east, west], 1.1)?;
+    if sectors[0] == sectors[1] || sectors.iter().any(|&s| {
+        s >= 0xffff || pf.sectors[s].flags & 1 == 0
+    }) {
+        return Err("invalid Incursion road sectors".into());
+    }
+    Ok(Join {
+        quads,
+        surfaces: [west as u16, east as u16],
+        sectors: [sectors[0] as u16, sectors[1] as u16],
+    })
+}
+
 /// Run only after compiling the pad's physical collision.
 pub fn append(bsp: &mut Bsp) -> Result<(), String> {
-    let mut rows = Vec::with_capacity(FLIGHTS * 5);
+    let mut rows = Vec::with_capacity(LIVE_SURFACES);
     for index in 1..=4 {
         for y in OFFSETS {
             rows.extend(quads(index, y)?);
         }
+    }
+    // Appending after the flights preserves the existing squad sector IDs.
+    for index in 1..=JOINS {
+        rows.extend(join_quads(index)?);
     }
     corridor::append_quads(bsp, &rows, 0)?;
     Ok(())
@@ -225,14 +276,14 @@ pub fn append(bsp: &mut Bsp) -> Result<(), String> {
 /// suffix (including winding, planes and offsets) matches this layout.
 pub fn tables(bsp: &Bsp, checksum: u32) -> Result<PathfindingData, String> {
     let mut pad = bsp.clone();
-    let prefix = |n: usize, per: usize| {
-        n.checked_sub(FLIGHTS * per)
+    let prefix = |n: usize, flight: usize, join: usize| {
+        n.checked_sub(FLIGHTS * flight + JOINS as usize * join)
             .ok_or("missing Incursion surface records")
     };
-    pad.planes.truncate(prefix(bsp.planes.len(), 5)?);
-    pad.surfaces.truncate(prefix(bsp.surfaces.len(), 5)?);
-    pad.edges.truncate(prefix(bsp.edges.len(), 17)?);
-    pad.vertices.truncate(prefix(bsp.vertices.len(), 14)?);
+    pad.planes.truncate(prefix(bsp.planes.len(), 5, 2)?);
+    pad.surfaces.truncate(prefix(bsp.surfaces.len(), 5, 2)?);
+    pad.edges.truncate(prefix(bsp.edges.len(), 17, 7)?);
+    pad.vertices.truncate(prefix(bsp.vertices.len(), 14, 6)?);
     let errors = pad.validate(1);
     if pad.surfaces.is_empty() || !errors.is_empty() {
         return Err(format!("invalid Incursion pad: {}", errors.join(", ")));
@@ -248,6 +299,7 @@ pub fn tables(bsp: &Bsp, checksum: u32) -> Result<PathfindingData, String> {
         return Err(errors.join(", "));
     }
     for index in 1..=4 {
+        join(&pf, index)?;
         for y in OFFSETS {
             flight(&pf, index, y)?;
         }
@@ -262,7 +314,7 @@ pub fn flight(pf: &PathfindingData, index: u8, y: i32) -> Result<Flight, String>
     let first = pf
         .refs
         .len()
-        .checked_sub(FLIGHTS * 5)
+        .checked_sub(LIVE_SURFACES)
         .ok_or("missing flight refs")?
         + 5 * (usize::from(index - 1) * OFFSETS.len() + offset);
     if first + 5 > 0x7fff {

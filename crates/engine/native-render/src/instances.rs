@@ -143,7 +143,17 @@ pub fn cull_parts<'a>(frame: &mut FrameObjects, boxes: &dyn Fn(u32) -> Option<&'
     frame.draws.retain(|d| {
         boxes(d.model)
             .and_then(|all| all.iter().find(|b| b.first_index == d.first_index))
-            .is_none_or(|b| frustum.may_see(&Aabb { min: b.min, max: b.max }))
+            .is_none_or(|b| {
+                // World parts have one identity node except for the
+                // translation of a section being revealed.
+                let offset = frame.instances.get(d.instance as usize)
+                    .and_then(|i| frame.nodes.get(i.node_base as usize))
+                    .map_or([0.; 3], |n| n.position);
+                frustum.may_see(&Aabb {
+                    min: std::array::from_fn(|i| b.min[i] + offset[i]),
+                    max: std::array::from_fn(|i| b.max[i] + offset[i]),
+                })
+            })
     });
     (before - frame.draws.len()) as u32
 }
@@ -326,5 +336,7 @@ mod tests {
         assert_eq!(f.draws.iter().map(|d| d.first_index).collect::<Vec<_>>(), [0]);
         let mut g = pack(&get, &objects, None);
         assert_eq!(cull_parts(&mut g, &|_| None, &frustum()), 0, "a model with no boxes keeps its draws");
+        g.nodes[0].position[2] = -30.;
+        assert_eq!(cull_parts(&mut g, &by_model, &frustum()), 2, "reveal moves both part boxes");
     }
 }

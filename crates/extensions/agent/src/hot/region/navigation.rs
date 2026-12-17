@@ -16,6 +16,9 @@ use tags::{
     pathfinding::PathfindingData,
 };
 
+mod road;
+pub use road::Join;
+
 type Point = [f32; 3];
 const EPS: f32 = 0.002;
 const SEGMENT_BSP: u32 = 0x004e_0340;
@@ -44,24 +47,38 @@ pub struct Walk {
 // The physical publisher retires its snapshot on any standalone edit or
 // map reset. A receipt must refer to the current allocation, even on reuse
 // of identical geometry, slots and guest addresses.
-static WALKS: Mutex<Option<(Weak<Snapshot>, Vec<Walk>)>> = Mutex::new(None);
+#[derive(Default, Clone)]
+struct Routes {
+    walks: Vec<Walk>,
+    joins: Vec<Join>,
+}
 
-fn current(epoch: u64) -> Vec<Walk> {
+static ROUTES: Mutex<Option<(Weak<Snapshot>, Routes)>> = Mutex::new(None);
+
+fn current(epoch: u64) -> Routes {
     let Some(snapshot) = live_floor::current().filter(|s| s.epoch == epoch) else {
-        return Vec::new();
+        return Routes::default();
     };
-    let held = WALKS.lock().unwrap_or_else(|e| e.into_inner());
+    let held = ROUTES.lock().unwrap_or_else(|e| e.into_inner());
     held.as_ref()
         .filter(|(key, _)| key.ptr_eq(&Arc::downgrade(&snapshot)))
-        .map(|(_, walks)| walks.clone())
+        .map(|(_, routes)| routes.clone())
         .unwrap_or_default()
 }
 
 pub fn walk(map_epoch: u64, index: u8) -> Option<Walk> {
-    current(map_epoch).into_iter().find(|w| w.index == index)
+    current(map_epoch)
+        .walks
+        .into_iter()
+        .find(|w| w.index == index)
+}
+
+pub fn joins(map_epoch: u64) -> Vec<Join> {
+    current(map_epoch).joins
 }
 
 struct Loaded {
+    bsp_index: i16,
     structure: u32,
     bsp: u32,
     pf: PathfindingData,
@@ -83,11 +100,14 @@ impl Loaded {
         };
         let structure = get(layout::ACTIVE_STRUCTURE)?;
         let bsp = get(SEGMENT_BSP)?;
+        let bsp_index = g
+            .u16(layout::BSP_INDEX)
+            .map_err(|e| format!("reading BSP index: {e:?}"))? as i16;
         let mut root = [0; 0x148];
         read(structure, &mut root)?;
         if structure == 0
             || bsp == 0
-            || g.u16(layout::BSP_INDEX).ok() != Some(0)
+            || bsp_index < 0
             || word(&root, 0x14) != 1
             || word(&root, 0x18) != bsp
             || word(&root, 0xc4) != 1
@@ -143,7 +163,12 @@ impl Loaded {
         if loaded.as_slice() != expected.bytes {
             return Err("unexpected native flight header".into());
         }
-        Ok(Self { structure, bsp, pf })
+        Ok(Self {
+            bsp_index,
+            structure,
+            bsp,
+            pf,
+        })
     }
 }
 
@@ -274,7 +299,10 @@ fn bind(
     };
     let start = sample(0, [q[0][0][0] + 1., y, bed])?;
     sample(1, [q[1][0][0] + 1., y, bed])?;
-    sample(2, [(q[2][0][0] + q[2][1][0]) * 0.5, y, (bed + landing_z) * 0.5])?;
+    sample(
+        2,
+        [(q[2][0][0] + q[2][1][0]) * 0.5, y, (bed + landing_z) * 0.5],
+    )?;
     let deck = sample(3, [deck_x, y, landing_z])?;
     let below = sample(4, below)?;
     let [ramp, landing] = incursion::posts(&q);
@@ -282,7 +310,11 @@ fn bind(
     let defender = sample(3, landing)?;
     for (i, point) in incursion::checked_posts(landing) {
         let post = sample(incursion::defender_surface(i), point)?;
-        let from = if incursion::defender_surface(i) == 4 { below } else { crew };
+        let from = if incursion::defender_surface(i) == 4 {
+            below
+        } else {
+            crew
+        };
         if hulls
             .iter()
             .any(|h| incursion::obscures_posts(&h.planes, [from, post]))
@@ -307,22 +339,10 @@ fn bind(
     ))
 }
 
-fn web(changes: &Changes) -> Option<&str> {
-    let [id] = changes.remove_instances.as_slice() else {
-        return None;
-    };
-    (changes.walk.is_none()
-        && changes.instances.is_empty()
-        && changes.patches.is_empty()
-        && changes.remove_patches.is_empty()
-        && ((0..4).any(|p| (0..3).any(|i| id == &format!("live.{p}.web.{i}:0")))
-            || (1..=4).any(|p| id == &format!("live.{p}.shutter:0"))))
-    .then_some(id.as_str())
-}
-
 pub(super) struct Pending {
     loaded: Loaded,
     requests: Vec<(Request, Option<Walk>)>,
+    previous_joins: Vec<Join>,
 }
 
 impl Pending {
@@ -330,6 +350,23 @@ impl Pending {
         g: &dyn GuestMemory,
         epoch: u64,
         changes: &Changes,
+    ) -> Result<Option<Self>, String> {
+        let Some(pending) = Self::prepare(g, changes, current(epoch))? else {
+            return Ok(None);
+        };
+        let loaded = &pending.loaded;
+        if live_floor::current().is_some_and(|s| {
+            s.epoch == epoch && !s.active(loaded.bsp_index, loaded.structure, loaded.bsp)
+        }) {
+            return Err("live navigation belongs to a different active structure".into());
+        }
+        Ok(Some(pending))
+    }
+
+    fn prepare(
+        g: &dyn GuestMemory,
+        changes: &Changes,
+        routes: Routes,
     ) -> Result<Option<Self>, String> {
         let mut requests = Vec::new();
         if let Some(req) = changes.walk {
@@ -356,29 +393,37 @@ impl Pending {
             }
             requests.push((req, None));
         }
-        // Only a checked flight or a single portal or shutter cut carries
-        // earlier generations forward. Rebuild the hull indices in either
-        // case. Any other geometry transaction retires the bindings.
-        if changes.walk.is_some() || web(changes).is_some() {
-            for w in current(epoch) {
-                if changes.walk.is_some_and(|r| r.index == w.index) {
-                    continue;
-                }
-                requests.push((
-                    Request {
-                        index: w.index,
-                        y: w.y,
-                    },
-                    Some(w),
-                ));
+        // A section can arrive in multiple edits. Remeasure every surviving
+        // strip, including after unrelated insertions which renumber hulls.
+        for w in routes.walks {
+            if changes.walk.is_some_and(|r| r.index == w.index) {
+                continue;
+            }
+            requests.push((
+                Request {
+                    index: w.index,
+                    y: w.y,
+                },
+                Some(w),
+            ));
+        }
+        if requests.is_empty() && routes.joins.is_empty() {
+            // Ordinary traversal has no Open kit. Only look for its tables
+            // when adding generated terrain or exposing a passage.
+            if !road::candidate(changes) {
+                return Ok(None);
+            }
+            let read = |at| g.u32(at).map_err(|e| format!("reading active BSP: {e:?}"));
+            let structure = read(layout::ACTIVE_STRUCTURE)?;
+            if structure == 0 || read(structure.checked_add(0xc4).ok_or("bad active BSP")?)? == 0 {
+                return Ok(None);
             }
         }
-        if requests.is_empty() {
-            return Ok(None);
-        }
+        let loaded = Loaded::read(g)?;
         Ok(Some(Self {
-            loaded: Loaded::read(g)?,
+            loaded,
             requests,
+            previous_joins: routes.joins,
         }))
     }
 
@@ -399,12 +444,19 @@ impl Pending {
             })
             .collect();
         let mut prepared = Prepared {
+            bsp_index: self.loaded.bsp_index,
             structure: self.loaded.structure,
             bsp: self.loaded.bsp,
             walks: Vec::new(),
+            joins: Vec::new(),
             floors: Vec::new(),
         };
         for (req, previous) in self.requests {
+            if previous.is_some() && !road::resident(ground, req.index) {
+                // Whole-section retirement. A partial cut must still pass
+                // all support checks and cannot discard a live generation.
+                continue;
+            }
             let flight = incursion::flight(&self.loaded.pf, req.index, req.y)?;
             let (mut walk, floors) = bind(req, flight, &grids, &hulls, &names)?;
             if let Some(old) = previous {
@@ -416,18 +468,40 @@ impl Pending {
             prepared.floors.extend(floors);
             prepared.walks.push(walk);
         }
+        for index in 1..=incursion::JOINS {
+            let old = self.previous_joins.iter().any(|j| j.index == index);
+            if let Some((join, floors)) = road::bind(
+                index,
+                old,
+                &self.loaded,
+                ground,
+                built,
+                &grids,
+                &hulls,
+                &names,
+            )? {
+                prepared.floors.extend(floors);
+                prepared.joins.push(join);
+            }
+        }
         Ok(prepared)
     }
 }
 
 pub(super) struct Prepared {
+    bsp_index: i16,
     structure: u32,
     bsp: u32,
     walks: Vec<Walk>,
+    joins: Vec<Join>,
     floors: Vec<Floor>,
 }
 
 impl Prepared {
+    pub(super) fn joins(&self) -> &[Join] {
+        &self.joins
+    }
+
     // Only the exact, remeasured walks in Pending::check keep a generation.
     // A replacement for the same site gets its new nonce at publication.
     pub(super) fn retains_walk(&self) -> bool {
@@ -436,13 +510,19 @@ impl Prepared {
 }
 
 pub(super) fn publish(prepared: Option<Prepared>, epoch: u64, nonce: u64) -> Option<Walk> {
-    let mut held = WALKS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut held = ROUTES.lock().unwrap_or_else(|e| e.into_inner());
     *held = None;
     let Some(mut prepared) = prepared else {
-        live_floor::publish(epoch, 0, 0, Vec::new());
+        live_floor::publish(epoch, -1, 0, 0, Vec::new());
         return None;
     };
-    let snapshot = live_floor::publish(epoch, prepared.structure, prepared.bsp, prepared.floors)?;
+    let snapshot = live_floor::publish(
+        epoch,
+        prepared.bsp_index,
+        prepared.structure,
+        prepared.bsp,
+        prepared.floors,
+    )?;
     let result = prepared
         .walks
         .iter_mut()
@@ -451,7 +531,13 @@ pub(super) fn publish(prepared: Option<Prepared>, epoch: u64, nonce: u64) -> Opt
             w.generation = nonce;
             *w
         });
-    *held = Some((Arc::downgrade(&snapshot), prepared.walks));
+    *held = Some((
+        Arc::downgrade(&snapshot),
+        Routes {
+            walks: prepared.walks,
+            joins: prepared.joins,
+        },
+    ));
     result
 }
 
@@ -558,7 +644,9 @@ mod tests {
                 let cells = (x as i32 / 32..=(x as i32 + 60) / 32)
                     .map(|column| {
                         let at = [column, offset.div_euclid(32)];
-                        Arc::new(Grid::new(at, (bed * 512.) as i32, vec![0; 65 * 65], [0; 64]).unwrap())
+                        Arc::new(
+                            Grid::new(at, (bed * 512.) as i32, vec![0; 65 * 65], [0; 64]).unwrap(),
+                        )
                     })
                     .collect::<Vec<_>>();
                 let ground = Terrain::new().with(&cells);
@@ -609,9 +697,19 @@ mod tests {
         let (before, old) = bind(req, flight, &ground, &hulls, &names).unwrap();
         let (after, floors) = bind(req, flight, &ground, &hulls[1..], &names[1..]).unwrap();
         assert_eq!(before, after);
-        let mut prepared = Prepared { structure: 0, bsp: 0, walks: vec![after], floors: vec![] };
+        let mut prepared = Prepared {
+            bsp_index: 0,
+            structure: 0,
+            bsp: 0,
+            walks: vec![after],
+            joins: vec![],
+            floors: vec![],
+        };
         assert!(!prepared.retains_walk());
-        prepared.walks.push(Walk { generation: 11, ..before });
+        prepared.walks.push(Walk {
+            generation: 11,
+            ..before
+        });
         assert!(prepared.retains_walk());
         assert!((after.start[2] - 4.051).abs() < EPS && (after.deck[2] - 7.518).abs() < EPS);
         assert!((after.below[2] - 4.03).abs() < EPS);
@@ -639,7 +737,11 @@ mod tests {
                 .contains("unbound flight hit")
         );
         plated[0] = slab(344.9, 345.1, 4.08, 4.08);
-        assert!(bind(req, flight, &ground, &plated, &names).unwrap_err().contains("unbound flight hit"));
+        assert!(
+            bind(req, flight, &ground, &plated, &names)
+                .unwrap_err()
+                .contains("unbound flight hit")
+        );
         let hit = live_floor::nearest(
             Some(&hulls[1..]),
             Some(&ground),
@@ -670,34 +772,325 @@ mod tests {
         assert!(bind(req, flight, &ground, &hulls, &missing).is_err());
     }
 
+    fn ground(index: u8, at: [i32; 2], bed: i32) -> patches::Patch {
+        let [x, y] = at;
+        patches::Patch {
+            id: format!("live.{index}.ground.{x}.{y}"),
+            grid: Arc::new(Grid::new(at, bed * 512, vec![0; 65 * 65], [0; 64]).unwrap()),
+            materials: vec!["dev".into()],
+            weights: None,
+            solid: true,
+            reveal: 1.,
+        }
+    }
+
+    fn component(name: &str, body: Hull) -> instances::Instance {
+        instances::Instance {
+            id: name.into(),
+            light: "quick".into(),
+            hulls: vec![instances::Hull {
+                faces: Vec::new(),
+                planes: body.planes,
+            }],
+        }
+    }
+
+    fn update() -> Changes {
+        serde_json::from_value::<super::super::Wire>(json!({"remove_instances":["live.0.web.2:0"]}))
+            .unwrap()
+            .check()
+            .unwrap()
+    }
+
     #[test]
-    fn only_a_pure_known_portal_or_shutter_delta_qualifies_for_rebinding() {
-        let edit = |v| {
-            serde_json::from_value::<super::super::Wire>(v)
+    fn road_candidates_ignore_unrelated_publications_and_require_a_navigation_kit() {
+        let mut changes = update();
+        changes.remove_instances[0] = "live.0.web.unrelated:0".into();
+        changes.patches.push(ground(0, [5, -1], 4));
+        changes.patches.push(ground(2, [7, 0], 4));
+        let mut guest = FakeGuest::new();
+        assert!(!road::candidate(&changes));
+        assert!(
+            Pending::prepare(&guest, &changes, Routes::default())
                 .unwrap()
-                .check()
+                .is_none()
+        );
+        changes.patches.push(ground(1, [7, 0], 4));
+        assert!(road::candidate(&changes));
+        guest
+            .put_u32(layout::ACTIVE_STRUCTURE, 0x10000)
+            .put_u32(0x10000 + 0xc4, 0);
+        assert!(
+            Pending::prepare(&guest, &changes, Routes::default())
                 .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn native_road_join_waits_for_the_web_and_checks_both_level_and_bridge_hits() {
+        let (mut guest, _) = loaded();
+        guest.put_u16(layout::BSP_INDEX, 3);
+        let mut built = instances::Set::default();
+        let mut terrain = patches::Set::default();
+        terrain
+            .put_all(vec![ground(0, [6, -1], 4), ground(0, [6, 0], 4)])
+            .unwrap();
+        let prepare = |before: Vec<Join>| {
+            Pending::prepare(
+                &guest,
+                &update(),
+                Routes {
+                    walks: vec![],
+                    joins: before,
+                },
+            )
+            .unwrap()
+            .unwrap()
         };
-        for p in 0..4 {
-            for i in 0..3 {
-                let id = format!("live.{p}.web.{i}:0");
-                let changes = edit(json!({"remove_instances":[id]}));
-                assert_eq!(web(&changes), Some(id.as_str()));
+        assert!(
+            prepare(vec![])
+                .check(&terrain, &built)
+                .unwrap()
+                .joins()
+                .is_empty()
+        );
+        terrain
+            .put_all(vec![ground(1, [7, -1], 4), ground(1, [7, 0], 4)])
+            .unwrap();
+        built
+            .put(component(
+                "live.0.web.2:0",
+                floor_slab(0., 221., 221.1, 5., 5.),
+            ))
+            .unwrap();
+        assert!(
+            prepare(vec![])
+                .check(&terrain, &built)
+                .unwrap()
+                .joins()
+                .is_empty()
+        );
+        built.remove("live.0.web.2:0");
+        let open = prepare(vec![]).check(&terrain, &built).unwrap();
+        let [join] = open.joins() else {
+            panic!("expected exactly one road join")
+        };
+        assert_eq!(join.bsp_index, 3);
+        assert_eq!(join.seam, [224., 0., 4.]);
+        assert_eq!(join.west, [220., 0., 4.]);
+        assert_eq!(join.east, [228., 0., 4.]);
+        assert_ne!(join.sectors[0], join.sectors[1]);
+        // Route from the measured hits on the complete native tables. The
+        // path must take the actual walk portal, with no synthetic jump.
+        use bots::nav::{Build, Kind, NavMesh};
+        let mesh = NavMesh::from_pathfinding(&Loaded::read(&guest).unwrap().pf, &Build::default());
+        let [w, e] = join.sectors.map(u32::from);
+        for (from, to, start, end) in [(w, e, join.west, join.east), (e, w, join.east, join.west)] {
+            assert_eq!(mesh.locate(start, 0.25), Some(from));
+            assert_eq!(mesh.locate(end, 0.25), Some(to));
+            let route = mesh.corridor(from, to).expect("reachable road join");
+            let [id] = route.as_slice() else {
+                panic!("expected one portal between {from} and {to}, got {route:?}");
+            };
+            let edge = &mesh.edges[*id as usize];
+            assert_eq!((edge.from, edge.to, edge.kind), (from, to, Kind::Walk));
+            assert!(mesh.path(start, end).is_some());
+        }
+        let check = |terrain: &patches::Set, built: &instances::Set| {
+            prepare(vec![*join]).check(terrain, built)
+        };
+        let mut missing = terrain.clone();
+        missing.remove("live.1.ground.7.-1");
+        assert!(check(&missing, &built).is_err());
+        let mut partial = built.clone();
+        partial
+            .put(component("unrelated", floor_slab(0., 221., 221.1, 5., 5.)))
+            .unwrap();
+        assert!(
+            prepare(vec![])
+                .check(&missing, &partial)
+                .unwrap()
+                .joins()
+                .is_empty()
+        );
+        terrain
+            .put_all(vec![ground(0, [6, -1], -7), ground(0, [6, 0], -7)])
+            .unwrap();
+        assert!(check(&terrain, &built).is_err());
+        built
+            .put(component(
+                "live.0.bridge.deck.7:0",
+                floor_slab(0., 216., 224., 4., 4.),
+            ))
+            .unwrap();
+        let bridge = check(&terrain, &built).unwrap();
+        assert_eq!(open.joins(), bridge.joins());
+        let grids = Terrain::new().with(&patches::collision_grids(&terrain));
+        let hulls = instances::collision_hulls(&built);
+        for (i, p) in [join.west, join.east].into_iter().enumerate() {
+            let hit = live_floor::nearest(
+                Some(&hulls),
+                Some(&grids),
+                [p[0], 0., 4.5],
+                [0., 0., -1.],
+                1.,
+            )
+            .unwrap();
+            assert_eq!(matches!(hit.0, Source::Hull(_)), i == 0);
+            let floor = bridge.floors.iter().find(|f| f.matches(hit, p)).unwrap();
+            assert_eq!(floor.surface, join.surfaces[i]);
+        }
+        // A thin ledge between all the samples must still block the swap.
+        built
+            .put(component(
+                "unrelated",
+                floor_slab(0., 225.15, 225.17, 4.05, 4.05),
+            ))
+            .unwrap();
+        assert!(check(&terrain, &built).is_err());
+        guest.put_u16(layout::BSP_INDEX, u16::MAX);
+        assert!(Loaded::read(&guest).is_err());
+    }
+
+    #[test]
+    fn fortress_approach_ties_bind_on_both_bends_at_every_road_join() {
+        // Studio Layout::bend, fortress::fortress and place_on_chord.
+        // Recreate the two sheared trapezoids in world coordinates, not
+        // the wider rectangular footprint of a straight road.
+        let deck = |x: f32, back: f32, side: f32| {
+            let bend = |offset: f32| {
+                let t = ((offset - 4.) / 28.).clamp(0., 1.);
+                side * 14. * t * t * (3. - 2. * t)
+            };
+            let y = bend(back);
+            let slope = (bend(back - 8.) - y) / 8.;
+            let origin = x - back;
+            let mut planes = vec![
+                [-1., 0., 0., -origin],
+                [1., 0., 0., origin + 8.],
+                [0., 0., 1., 4.],
+                [0., 0., -1., -3.25],
+            ];
+            for b in [-0.75, 0.75] {
+                let a = -slope * b;
+                let d = 0.75 * 5. + a * origin + b * y - 0.9 * 4.;
+                let n = a.hypot(b).hypot(0.9);
+                planes.push([a, b, -0.9, d].map(|v| v / n));
+            }
+            Hull { planes }
+        };
+        let (guest, _) = loaded();
+        for index in 1..=incursion::JOINS {
+            let west = index - 1;
+            let x = incursion::join_quads(index).unwrap()[1][0][0];
+            let col = x as i32 / 32;
+            let mut ground_set = patches::Set::default();
+            for row in [-1, 0] {
+                ground_set
+                    .put_all(vec![
+                        ground(west, [col - 1, row], -7),
+                        ground(index, [col, row], 4),
+                    ])
+                    .unwrap();
+            }
+            for side in [-1., 1.] {
+                let mut built = instances::Set::default();
+                let check = |built: &instances::Set| {
+                    Pending::prepare(&guest, &update(), Routes::default())
+                        .unwrap()
+                        .unwrap()
+                        .check(&ground_set, built)
+                };
+                built
+                    .put(component(
+                        &format!("live.{west}.bridge.deck.6:0"),
+                        deck(x, 16., side),
+                    ))
+                    .unwrap();
+                assert!(
+                    check(&built).is_err(),
+                    "approach alone cannot support the strip"
+                );
+                built
+                    .put(component(
+                        &format!("live.{west}.bridge.deck.7:0"),
+                        deck(x, 8., side),
+                    ))
+                    .unwrap();
+                let prepared = check(&built).unwrap();
+                let [join] = prepared.joins() else {
+                    panic!("expected exactly one open join")
+                };
+                assert_eq!(join.index, index);
+                let hulls = instances::collision_hulls(&built);
+                for (u, source) in [(x - 8., 0), (x, 1)] {
+                    let hit =
+                        live_floor::nearest(Some(&hulls), None, [u, 0., 4.5], [0., 0., -1.], 1.)
+                            .unwrap();
+                    assert_eq!(hit.0, Source::Hull(source));
+                    assert!(prepared.floors[0].matches(hit, [u, 0., 4.]));
+                }
             }
         }
-        for i in 1..=4 {
-            let id = format!("live.{i}.shutter:0");
-            let changes = edit(json!({"remove_instances":[id]}));
-            assert_eq!(web(&changes), Some(id.as_str()));
+    }
+
+    #[test]
+    fn incremental_geometry_preserves_checked_generations_and_rejects_partial_loss() {
+        let (guest, _) = loaded();
+        let mut terrain = patches::Set::default();
+        let cells = (8..=10).map(|x| ground(1, [x, 0], 4)).collect::<Vec<_>>();
+        let mut built = instances::Set::default();
+        let parts = vec![
+            component("live.1.walk:0", slab(292., 328., 4., 7.5)),
+            component("live.1.walk:1", slab(328., 350., 7.5, 7.5)),
+            component("live.1.stores_floor:0", slab(330., 350., 4.03, 4.03)),
+        ];
+        terrain.put_all(cells.clone()).unwrap();
+        for part in &parts {
+            built.put(part.clone()).unwrap();
         }
-        for v in [
-            json!({"remove_instances":["live.0.shutter:0"]}),
-            json!({"remove_instances":["live.1.shutter:0","live.1.walk:0"]}),
-            json!({"remove_instances":["live.2.walk:0"]}),
-            json!({"remove_instances":["live.2.web.3:0"]}),
-            json!({"remove_instances":["live.2.web.0:0"],"remove_patches":["ground"]}),
-        ] {
-            assert_eq!(web(&edit(v)), None);
-        }
+        let first = Changes {
+            walk: Some(Request { index: 1, y: 23 }),
+            patches: cells,
+            instances: parts,
+            remove_instances: vec![],
+            remove_patches: vec![],
+        };
+        let initial = Pending::prepare(&guest, &first, Routes::default())
+            .unwrap()
+            .unwrap()
+            .check(&terrain, &built)
+            .unwrap();
+        let old = Walk {
+            generation: 51,
+            ..initial.walks[0]
+        };
+        let mut delta = update();
+        delta
+            .instances
+            .push(component("a.new.section", slab(73., 74., 4., 4.)));
+        built.put(delta.instances[0].clone()).unwrap();
+        let recheck = |terrain: &patches::Set, built: &instances::Set| {
+            Pending::prepare(
+                &guest,
+                &delta,
+                Routes {
+                    walks: vec![old],
+                    joins: vec![],
+                },
+            )
+            .unwrap()
+            .unwrap()
+            .check(terrain, built)
+        };
+        let after = recheck(&terrain, &built).unwrap();
+        assert!(after.retains_walk());
+        assert_eq!(after.walks, [old]);
+        assert_ne!(initial.floors[2].faces, after.floors[2].faces);
+        built.remove("live.1.walk:0");
+        assert!(recheck(&terrain, &built).is_err());
+        terrain.clear();
+        assert!(recheck(&terrain, &built).unwrap().walks.is_empty());
     }
 }

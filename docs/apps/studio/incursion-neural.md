@@ -100,8 +100,18 @@ turn around. In native play, after 15 seconds on the fourth or a later
 visit, returning along another generated site's road can bring a new
 challenge. It keeps the terrain, navigation and open doors.
 
-Only the
-task and population are reconsidered. The host must confirm retirement
+The host prepares each staged stretch as a set of terrain BSPs while
+the starter map stays loaded. Collision and drawing share each tile's
+indexed triangles. The host checks shared edges and publishes the land,
+structures and navigation at a tick boundary. The renderer keeps unchanged
+sections resident and uploads replacements on the next draw.
+
+The starter map reserves paired navigation sectors for each road crossing.
+Opening the passage binds these to live ground on both sides.
+[`world.region.status`](../../extensions/agent/agent-api-edit.md#incursion-regions)
+reports the bindings, collision trees and render residency.
+
+On a return visit only the task and population are reconsidered. The host must confirm retirement
 before another squad starts. The run stays open until stopped or failed.
 
 Native play also requires `incursion.status.native_ready`. Check

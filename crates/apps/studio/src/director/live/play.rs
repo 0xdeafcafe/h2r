@@ -520,6 +520,11 @@ fn open_portal(
         counts["at"] = receipt["at"].clone();
         counts["commit"] = receipt["commit"].clone();
         counts["live_instances"] = receipt["live_instances"].clone();
+        // The last web can open a native sector link. Keep it with the
+        // matching commit, including an empty set while still sealed.
+        if let Some(joins) = receipt.get("joins") {
+            counts["joins"] = joins.clone();
+        }
         let mut state = shared.lock().unwrap();
         state.info["counts"] = counts.clone();
         state.record(json!({"kind":"portal","index":index,"released":id,"counts":receipt}));

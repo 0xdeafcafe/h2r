@@ -122,6 +122,7 @@ pub(crate) fn live_edit_refusal(
 pub struct GameCtx<'a> {
     /// The connection owning this request and any input it queues.
     pub conn: ConnId,
+    controller: Option<ConnId>,
     pub(crate) epoch: u64,
     pub(crate) map_epoch: u64,
     /// A queued edit reads the current epoch without taking the executor lock.
@@ -224,6 +225,12 @@ impl GameCtx<'_> {
     /// dropped. A paused game holds the answer until it steps.
     pub fn defer(&mut self, ticks: u64, poll: Later) {
         self.defer_for(ticks, DEFER_WALL, poll);
+    }
+
+    /// Recheck authority before a deferred write. Control can change while
+    /// the request is preparing on another thread.
+    pub(crate) fn check_act(&self) -> Result<(), RpcError> {
+        Access::Act.check(self.controller, self.conn)
     }
 
     /// File preparation runs in wall time. A fast host may advance hundreds of
@@ -896,8 +903,7 @@ impl Agent {
         let mut s = self.lock();
         s.advance_live_epoch();
         s.map_epoch = s.live_epoch;
-        crate::hot::instances::at_epoch(s.map_epoch);
-        crate::hot::patches::at_epoch(s.map_epoch);
+        crate::hot::region::at_epoch(s.map_epoch);
         input::lock(&s.input).clear_routes("checkpoint_restored");
     }
 
@@ -940,8 +946,7 @@ impl Agent {
         s.activation = 0;
         s.advance_live_epoch();
         s.map_epoch = s.live_epoch;
-        crate::hot::instances::at_epoch(s.map_epoch);
-        crate::hot::patches::at_epoch(s.map_epoch);
+        crate::hot::region::at_epoch(s.map_epoch);
         input::lock(&s.input).clear_routes("snapshot_loaded");
         Ok(())
     }
@@ -1419,8 +1424,7 @@ impl State {
             self.advance_live_epoch();
             if map_changed || rewound {
                 self.map_epoch = self.live_epoch;
-                crate::hot::instances::at_epoch(self.map_epoch);
-                crate::hot::patches::at_epoch(self.map_epoch);
+                crate::hot::region::at_epoch(self.map_epoch);
             }
         }
         if map_changed {
@@ -1586,6 +1590,7 @@ impl State {
         for f in tickers.values_mut() {
             let mut ctx = GameCtx {
                 conn: TICKER_CONN,
+                controller: self.controller,
                 epoch: self.live_epoch,
                 map_epoch: self.map_epoch,
                 map_lifetime: &mut self.map_lifetime,
@@ -1630,6 +1635,7 @@ impl State {
             } else {
                 let mut ctx = GameCtx {
                     conn: d.conn,
+                    controller: self.controller,
                     epoch: self.live_epoch,
                     map_epoch: self.map_epoch,
                     map_lifetime: &mut self.map_lifetime,
@@ -1797,6 +1803,7 @@ impl State {
             let (_, f) = self.game_methods.get_mut(m)?;
             let mut ctx = GameCtx {
                 conn,
+                controller: self.controller,
                 epoch: self.live_epoch,
                 map_epoch: self.map_epoch,
                 map_lifetime: &mut self.map_lifetime,

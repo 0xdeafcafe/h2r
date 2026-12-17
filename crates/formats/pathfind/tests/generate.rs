@@ -651,8 +651,8 @@ fn incursion_rebases_every_flight_and_rejects_a_severed_portal() {
         &pad.vertices[..prefix.vertices.len()],
         prefix.vertices.as_slice()
     );
-    assert_eq!(pad.surfaces.len(), prefix.surfaces.len() + 200);
-    assert_eq!(pad.edges.len(), prefix.edges.len() + 680);
+    assert_eq!(pad.surfaces.len(), prefix.surfaces.len() + 208);
+    assert_eq!(pad.edges.len(), prefix.edges.len() + 708);
     let pf = round_trip(&tables(&pad, 19).unwrap());
     let mut used = std::collections::HashSet::new();
     for index in 1..=4 {
@@ -667,6 +667,21 @@ fn incursion_rebases_every_flight_and_rejects_a_severed_portal() {
         }
     }
     assert_eq!(used.len(), 200);
+    for index in 1..=4 {
+        let join = pathfind::incursion::join(&pf, index).unwrap();
+        assert!(join.sectors.iter().all(|&s| used.insert(s)));
+        let [a, b] = join.surfaces.map(usize::from);
+        for route in [[a, b], [b, a]] {
+            assert!(pathfind::corridor::walk(&pf, &route, 2.).is_ok());
+            assert!(pathfind::corridor::walk(&pf, &route, 2.01).is_err());
+        }
+        let cut = pf.links.iter().map(|l| {
+            [l.left_sector, l.right_sector] == join.sectors
+        }).collect::<Vec<_>>();
+        let broken = pathfind::trim::cut_links(&pf, &cut);
+        assert!(pathfind::incursion::join(&broken, index).is_err());
+        assert!(flight(&broken, index, 23).is_ok());
+    }
     let f = flight(&pf, 4, -62).unwrap();
     let cut = pf
         .links

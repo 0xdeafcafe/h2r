@@ -104,7 +104,9 @@ const STAGE_MAX: usize = 256 << 20;
 #[derive(Default)]
 struct Stages {
     next: u64,
-    bufs: std::collections::BTreeMap<u64, (ConnId, Vec<u8>)>,
+    // A region worker can hold an immutable stage without keeping this
+    // mutex locked. Appending to that stage invalidates its old snapshot.
+    bufs: std::collections::BTreeMap<u64, (ConnId, Arc<Vec<u8>>)>,
 }
 
 impl Stages {
@@ -136,12 +138,12 @@ impl Stages {
                 if *owner != conn {
                     return Err(invalid(format!("stage {id} belongs to another connection")));
                 }
-                buf.extend_from_slice(&bytes);
+                Arc::make_mut(buf).extend_from_slice(&bytes);
                 id
             }
             None => {
                 self.next += 1;
-                self.bufs.insert(self.next, (conn, bytes));
+                self.bufs.insert(self.next, (conn, Arc::new(bytes)));
                 self.next
             }
         };

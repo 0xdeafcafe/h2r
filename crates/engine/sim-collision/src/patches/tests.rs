@@ -399,3 +399,189 @@ fn a_published_set_is_read_and_a_cleared_one_is_gone() {
     register();
     assert!(registered());
 }
+
+#[test]
+fn the_section_mesh_and_leaves_partition_exactly_the_non_hole_triangles() {
+    let mut grid = ramp([-2, 1]);
+    grid.holes[0..8].fill(0xff);
+    grid.holes[16] = 0x100;
+    let grid = Arc::new(grid);
+    let section = grid.section();
+    assert_eq!(section.positions().len(), N);
+    assert_eq!(section.leaves().len(), 63);
+    assert_eq!(section.node_count(), 125);
+    let mut indexed = section.triangles().chunks_exact(2);
+    for r in 0..CELLS {
+        for c in 0..CELLS {
+            if grid.hole(c, r) {
+                continue;
+            }
+            let pair = indexed.next().unwrap();
+            let positions = |tri: [u16; 3]| tri.map(|v| section.positions()[usize::from(v)]);
+            assert_eq!([positions(pair[0]), positions(pair[1])], grid.triangles(c, r));
+        }
+    }
+    assert!(indexed.next().is_none());
+    let mut from_leaves = Vec::new();
+    for leaf in section.leaves() {
+        let start = from_leaves.len();
+        for tri in section.leaf_triangles(leaf) {
+            for index in tri {
+                let v = section.positions()[usize::from(index)];
+                assert!((0..3).all(|k| leaf.min[k] <= v[k] && v[k] <= leaf.max[k]));
+            }
+            from_leaves.push(tri);
+        }
+        assert!((2..=128).contains(&(from_leaves.len() - start)));
+    }
+    let mut source = section.triangles().to_vec();
+    source.sort_unstable();
+    from_leaves.sort_unstable();
+    assert_eq!(from_leaves, source);
+}
+
+#[test]
+fn bsp_bounds_ignore_unused_peaks_and_frustum_checks_stop_at_the_first_visible_leaf() {
+    let mut grid = grid_with([0, 0], 0, |c, r| if c == 0 && r == 0 { u16::MAX } else { 512 });
+    grid.holes.fill(u64::MAX);
+    let empty = Arc::new(grid.clone()).section();
+    assert!(empty.bounds().is_none() && empty.triangles().is_empty());
+    assert_eq!(empty.node_count(), 0);
+    assert!(!empty.any_visible(|_, _| true));
+    grid.holes[5] ^= 1 << 14;
+    let one = Arc::new(grid).section();
+    assert_eq!(one.bounds(), Some(([7., 2.5, 1.], [7.5, 3., 1.])));
+    assert_eq!((one.leaves().len(), one.node_count(), one.triangles().len()), (1, 1, 2));
+
+    let full = Arc::new(flat([0, 0], 0, 0)).section();
+    assert_eq!((full.leaves().len(), full.node_count()), (64, 127));
+    let mut checks = 0;
+    assert!(full.any_visible(|_, _| { checks += 1; true }));
+    assert_eq!(checks, 7);
+    let mut visits = 0;
+    full.visit_leaves(|lo, _| lo[0] < 4. && lo[1] < 4., |_| visits += 1);
+    assert_eq!(visits, 1);
+    assert!(!full.any_visible(|lo, hi| lo[2] <= 4. && hi[2] >= 4.));
+}
+
+#[test]
+fn staged_sections_are_shared_and_replaced_topology_expires_only_its_own_keys() {
+    let a = Arc::new(flat([0, 0], 0, 0));
+    let b = Arc::new(flat([1, 0], 0, 0));
+    let staged = a.section();
+    let before = Set::new().with(&[a.clone(), b.clone()]);
+    assert!(Arc::ptr_eq(&staged, before.section(0).unwrap()));
+    let mut change = (*b).clone();
+    change.holes.fill(u64::MAX);
+    let after = before.with(&[Arc::new(change), a]);
+    assert!(Arc::ptr_eq(before.section(0).unwrap(), after.section(0).unwrap()));
+    assert!(!Arc::ptr_eq(before.section(1).unwrap(), after.section(1).unwrap()));
+    assert!(after.section(1).unwrap().bounds().is_none());
+    assert_eq!((after.generation(0), after.generation(1)), (0, 1));
+    assert!(face(&before, 1, 0, 0, 0).is_some());
+    assert!(face(&after, 1, 0, 0, 0).is_none());
+    assert!(face(&after, 0, 0, 0, 0).is_some());
+    let hit = |set: &Set, x| segment_indexed(set, [x, 0.25, 1.], [0., 0., -2.], 1.);
+    assert_eq!(hit(&before, 32.).unwrap().0, [1, 0]);
+    assert!(hit(&after, 32.).is_none());
+    assert_eq!(hit(&after, 31.99).unwrap().0, [0, 0]);
+    assert!(height(&after, 32., 0.25).unwrap().hole);
+}
+
+#[test]
+fn split_plane_rays_and_diagonal_crossings_match_an_exhaustive_surface_walk() {
+    let mut g = grid_with([0, 0], -512, |c, r| ((c * 37 + r * 41 + c * r * 7) % 2048) as u16);
+    for (r, row) in g.holes.iter_mut().enumerate() {
+        *row = 0x0000_0101_0404_1111u64.rotate_left(r as u32);
+    }
+    // Both sides of the central split have ground. Otherwise an exhaustive
+    // triangle test at the exact corner could count a neighbour's edge while
+    // the lattice owner of the vertical ray is a hole.
+    g.holes[31..=32].fill(0);
+    let set = set_of(vec![g]);
+    let section = set.section(0).unwrap();
+    for (start, delta) in [
+        ([0.125, 3.875, 4.], [31.5, 19.5, -8.]),
+        ([31.875, 23.375, 4.], [-31.5, -19.5, -8.]),
+        ([30., 0.125, 4.], [-25., 31., -7.]),
+        ([1., 31.875, 4.], [22., -31., -7.]),
+        ([16., 16., 5.], [0., 0., -9.]),
+    ] {
+        let mut closest = None::<f64>;
+        for r in 0..CELLS {
+            for c in 0..CELLS {
+                if let Some((t, _)) = cell_hit(section, c, r, wide(start), wide(delta), 1.) {
+                    closest = Some(closest.map_or(t, |prior| prior.min(t)));
+                }
+            }
+        }
+        let first = segment(&set, start, delta, 1.).map(|hit| hit.fraction);
+        assert_eq!(first, closest.map(|t| t as f32), "{start:?} {delta:?}");
+    }
+}
+
+#[test]
+fn sparse_leaf_clipping_preserves_the_first_box_and_track_keys() {
+    let mut g = flat([0, 0], 0, 0);
+    g.holes.fill(u64::MAX);
+    for (c, r) in [(0, 0), (16, 0), (63, 0), (0, 32)] {
+        g.holes[r] ^= 1u64 << c;
+    }
+    let set = set_of(vec![g]);
+    let expected = vec![(0, 0, 0, 0), (0, 0, 16, 0)];
+    let (found, clipped) = keys(&set, [0., 0., -1.], [32., 32., 1.], 2);
+    assert_eq!(found, expected);
+    assert_eq!(clipped, 2);
+    let mut track = Vec::new();
+    assert_eq!(along(&set, [31.99, 0.25, 0.], [0., 0.25, 0.], 0.1, 2, &mut track), 1);
+    assert_eq!(track, expected);
+}
+
+#[test]
+fn retiring_a_patch_preserves_edge_contacts_and_invalidates_only_retired_box_keys() {
+    let west = Arc::new(flat([0, 0], 0, 0));
+    let east = Arc::new(flat([1, 0], 0, 0));
+    let before = Set::new().with(&[west.clone(), east]);
+    let after = before.with(&[west.clone(), Arc::new(flat([2, 0], 0, 512))]);
+    let at = |s: &Set, x| segment_indexed(s, [x, 5.25, 1.], [0., 0., -2.], 1.);
+    assert_eq!(at(&before, 32.).unwrap().0, [1, 0]);
+    assert_eq!(at(&after, 32.).unwrap().0, [0, 0]);
+    assert!(at(&after, 32.01).is_none());
+    for (set, slot, c) in [(&before, 1, 0), (&after, 0, 63)] {
+        let expected = vec![(slot, 0, 10 * 64 + c, 0)];
+        let (found, clipped) = keys(set, [32., 5.25, -1.], [32., 5.25, 1.], 4);
+        assert_eq!((found, clipped), (expected.clone(), 0));
+        let mut track = Vec::new();
+        assert_eq!(along(set, [32., 5.25, 1.], [32., 5.25, -1.], 0., 4, &mut track), 0);
+        assert_eq!(track, expected);
+        let (found, _) = keys(set, [32., 5.1, -1.], [32.1, 5.2, 1.], 4);
+        assert_eq!(found, expected);
+    }
+    assert!(face(&after, 1, 0, 640, 0).is_none(), "retired key");
+    assert!(face(&after, 1, 1, 640, 0).is_some(), "new owner of slot");
+    assert!(face(&after, 0, 0, 703, 0).is_some(), "west retained");
+    assert_eq!(height(&after, 32., 5.25).unwrap().cell, [63, 10]);
+    let hit = segment_indexed(&after, [32., 2., 1.], [0., 6., -2.], 1.).unwrap();
+    assert_eq!(hit.0, [0, 0]);
+    assert!(near(hit.1.fraction, 0.5));
+
+    let mut hole = flat([1, 0], 0, 0);
+    hole.holes[10] = 1;
+    let restored = after.with(&[west, Arc::new(hole)]);
+    assert!(height(&restored, 32., 5.25).unwrap().hole);
+    assert!(at(&restored, 32.).is_none(), "an explicit hole stays open");
+    assert!(keys(&restored, [32., 5.1, -1.], [32.1, 5.2, 1.], 4).0.is_empty());
+}
+
+#[test]
+fn an_exposed_northeast_corner_is_closed_only_at_the_exact_sample() {
+    let set = set_of(vec![ramp([-1, -1])]);
+    let hit = height(&set, 0., 0.).unwrap();
+    assert_eq!((hit.z, hit.cell), (32., [63, 63]));
+    assert_eq!(height(&set, 0.01, 0.), None);
+    assert_eq!(height(&set, 0., 0.01), None);
+    let at = segment_indexed(&set, [0., 0., 33.], [0., 0., -2.], 1.).unwrap();
+    assert_eq!(at.0, [-1, -1]);
+    assert!(near(at.1.fraction, 0.5));
+    assert_eq!(keys(&set, [0., 0., 31.], [0., 0., 33.], 8).0, [(0, 0, 4095, 0)]);
+}

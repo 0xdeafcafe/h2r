@@ -58,7 +58,8 @@ fn handshake(sha: &str, mut input: impl Read, mut output: impl Write) -> Result<
         "Incursion requires a known h2studio build revision"
     );
     let hello = format!(
-        "incursion-native-v6 {} {} {} {} {sha}\n",
+        "{} {} {} {} {} {sha}\n",
+        starter_map::INCURSION_PROTOCOL,
         env!("CARGO_PKG_VERSION"),
         agent_proto::PROTOCOL,
         starter_map::VERSION,

@@ -756,6 +756,27 @@ impl GpuModels {
         self.models.len()
     }
 
+    /// Drop only the tentative tail of an unsuccessful terrain upload.
+    /// The previous models still own their bindings. Discard the lookup
+    /// cache so a later upload cannot reuse a refused binding.
+    pub(crate) fn discard_sections_after(&mut self, previous: usize) {
+        self.models.truncate(previous);
+        self.part_boxes.retain(|i, _| (*i as usize) < previous);
+        self.terrain_materials.clear();
+    }
+
+    /// Compact only the generated world stream. A kept section moves its
+    /// handles together, including its light buffer and material bindings.
+    pub(crate) fn retain_sections(&mut self, remap: &[Option<u32>]) {
+        debug_assert_eq!(remap.len(), self.models.len());
+        let mut next = remap.iter();
+        self.models.retain(|_| next.next().unwrap().is_some());
+        self.part_boxes = self.part_boxes.drain().filter_map(|(i, b)| {
+            Some((remap[i as usize]?, b))
+        }).collect();
+        self.terrain_materials.retain(|id, _| self.models.iter().any(|m| m.materials.contains_key(id)));
+    }
+
     /// The view: packs and culls `objects`, writes the uniform, the node
     /// matrices and the instance records (growing their buffers when
     /// needed). Returns what was packed (draws, culled, mismatched).

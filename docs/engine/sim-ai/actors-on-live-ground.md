@@ -24,7 +24,7 @@ query's extra arm ([collision-queries.md](../sim-collision/collision-queries.md)
 "Extra hulls"). The diagram shows the default rule. A pathfinding cast
 keeps the live position and borrows keys from the level beneath it.
 
-A bound Incursion strip uses its own surface records. The winning patch
+A bound Incursion strip or road join uses its own surface records. The winning patch
 or hull supplies the position and plane in both cases.
 
 ## Incursion corridor
@@ -84,18 +84,20 @@ the destination and its signed lateral offset, for example
 
 | Stage | Check |
 |---|---|
-| Starter | `crates/tools/starter-map/src/incursion.rs` packs the pad and all 40 strips after the Open kit trims unreachable sectors. The pad tree and MOPP contain no path to a strip. |
+| Starter | `crates/tools/starter-map/src/incursion.rs` packs the pad, all 40 strips and four road joins after the Open kit trims unreachable sectors. The pad tree and MOPP contain no path to a strip or join. |
 | Before the swap | `crates/extensions/agent/src/hot/region/navigation.rs` compares the active collision rows and loaded navigation blocks with the checked layout. It checks the candidate's cells, support faces and clearance. |
 | At the swap | `world.region.set` returns a commit nonce. A requested walk adds its generation, five global surfaces, five global sectors, navigation witnesses (`crew`, `deck`, `below`) and squad anchors (`start`, `defender`). |
 | On a hit | `crates/engine/sim-collision/src/live_floor.rs` checks the collision snapshot, winning source, plane, footprint and height. Only the supported crossing paint and control plate can supply shallow detail. |
 
-The host binds a walk only on a successful swap. A failed check leaves
-the previous region intact. Removing one portal web or cache shutter updates the commit
-nonce and rechecks the surviving walk under its original generation.
+Each region transaction remeasures all surviving strips, including when a
+new section, portal opening or shutter changes the live hull indices. An
+unchanged walk keeps its original generation. A fresh request for the same
+slot receives a new one.
 
-A new checked destination rechecks earlier strips. Other region changes,
-standalone collision edits and map resets retire the bindings. The host
-looks up a current walk by map epoch and destination.
+Removing an entire section retires its bindings.
+A partial cut that breaks a walk fails before publication, leaving the
+previous region intact. Standalone collision edits and map resets retire
+the snapshot. The host looks up a walk by map epoch and destination.
 
 For a matched place cast or alternate biped cast (`0x800001`), the query
 sets `+0x50` to the flight's global surface. Instance and object stay
@@ -103,6 +105,46 @@ empty. An unmatched live hit in the bound layout gets no keys.
 
 The check excludes the rest of the yard, the other descent and moving
 obstructions. A walk receipt establishes floor bindings only.
+
+### Two-way road joins
+
+The starter reserves one pair of sectors for each shared road entrance.
+For incoming slot `i` from 1 through 4, the seam is at
+`[224 + 256 * (i - 1), 0, 4]` in world units. The two sectors extend
+eight units west and east. Their full two-unit edge is shared in XYZ.
+
+`pathfind::incursion::join` follows both native rings in both directions
+with a 1.1-unit body diameter. The loader compares those tables with
+the active structure. A hit also has to match its current BSP index,
+structure and collision pointers and the exact published grid and hull sets.
+
+`crates/extensions/agent/src/hot/region/navigation/road.rs` waits for
+the four solid patches meeting at the seam and the removal of both gate
+leaves and three webs. It checks every road cell and the strip's headroom.
+The west half may span a ravine when the final bridge deck supports its
+whole footprint.
+
+The winning collision hits must match the checked sources
+on both sides and on the shared edge. A broken open join refuses the edit.
+
+`world.region.status` lists the active `joins`. Each entry gives the
+incoming `index`, `bsp_index`, the `west`, `seam` and `east` witness positions,
+and two surface and sector keys in west-to-east order. A cast at each
+witness can identify the native sector on that side.
+
+These local road
+sectors remain separate from the pad and dispatch flights. A route between
+the road and a dispatch still needs intervening ground sectors and orders.
+
+The agent test `native_road_join_waits_for_the_web_and_checks_both_level_and_bridge_hits`
+routes between both witness positions using the complete starter tables.
+In `sim-ai`, `incursion_road_search_crosses_both_ways_and_rejects_a_cut`
+runs the native and lifted `0x2715a0` searches on a two-sector fixture with
+the same dimensions. Both directions must reach the far sector through the
+shared edge and fail with two coincident, independent edges.
+Physical movement and pursuit still require an actor in play.
+
+### Campaign orders
 
 The campaign starter supplies one zone for each of the 40 possible
 flights. `crates/tools/firefight-kit/src/ai/flights.rs` generates these
@@ -261,8 +303,8 @@ do, by what each need reads:
 | a path to anywhere | the actor's own sector: `0x2713f0` through `0x2715a0` | a path, when the actor has a sector | **none**: the path start is refused, `0x1f8a70` runs `0x1f8750` and leaves the move state (`+0x504`) at 3. A ground actor has no straight-to-goal move; the path kind without sectors (1, `0x29e730`) is taken only by an actor with byte `+0x229` set |
 | a place to fire from | the zone's firing positions | none to choose; whether it fires from where it stands is not read | the same |
 
-Incursion has static ground only at the pad. On a published flight an
-actor can obtain a sector from live ground. Elsewhere the path start
+Incursion has static ground only at the pad. On a published flight or
+road join an actor can obtain a sector from live ground. Elsewhere the path start
 still needs a valid sector. The native crew uses local perception.
 
 An area order would also need a zone and firing positions at the

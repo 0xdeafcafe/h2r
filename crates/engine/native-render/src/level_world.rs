@@ -34,6 +34,11 @@ use crate::program::{self, MaterialProgram, ProgramSet, ViewInputs};
 use crate::stage_images::{LayeredImages, StageDecoder, StageImages, layered_dimension};
 use crate::world::{LightmapKey, Owner, World};
 
+/// Last generated terrain revision prepared by the native world pass.
+pub fn section_stats() -> serde_json::Value {
+    crate::frame_graph::bodies::section_stats()
+}
+
 /// What one layer-3 compile reads beside the map: the shader library, the
 /// rasterizer data's engine textures 1 and 18, and each stage bitmap's
 /// shape, read once.

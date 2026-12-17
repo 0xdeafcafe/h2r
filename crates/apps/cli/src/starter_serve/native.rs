@@ -13,7 +13,7 @@ pub(super) fn directory(data: &Path) -> PathBuf {
 
 fn key(base: &[u8], unit: &str, rows: &EliteRows) -> String {
     let mut hash = Sha256::new();
-    hash.update(b"incursion-open-v1");
+    hash.update(b"incursion-open-v2");
     hash.update(starter_map::VERSION.to_le_bytes());
     hash.update(firefight_kit::KIT_VERSION.to_le_bytes());
     hash.update(Sha256::digest(base));

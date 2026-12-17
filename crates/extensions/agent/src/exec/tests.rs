@@ -497,6 +497,26 @@ fn control_needs_a_claim_and_only_one_holds_it() {
     assert_eq!(next(&rx2)["result"]["controller"], true);
 }
 
+#[test]
+fn region_writer_loses_authority_during_preparation() {
+    let a = Agent::new();
+    a.add_game_method("test.region", Access::Act, |_, ctx| {
+        ctx.defer_file(Box::new(|ctx| Some(ctx.check_act().map(|_| Value::Null))));
+        Ok(Value::Null)
+    });
+    let (writer, pending) = client(&a);
+    let (owner, claimed) = client(&a);
+    let mut g = level();
+    ask(&a, writer, 1, "test.region", Value::Null);
+    a.on_tick(&mut g);
+    none(&pending);
+    ask(&a, owner, 2, method::CLAIM, Value::Null);
+    g.status.tick = Some(101);
+    a.on_tick(&mut g);
+    assert_eq!(next(&claimed)["result"]["controller"], true);
+    assert_eq!(next(&pending)["error"]["code"], code::NOT_CONTROLLER);
+}
+
 /// Runs the "game thread" until `stop`: ticks, as a game would.
 fn game_thread(a: &Agent, ticks: u64) -> thread::JoinHandle<u64> {
     let a = a.clone();

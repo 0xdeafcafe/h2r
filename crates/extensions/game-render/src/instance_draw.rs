@@ -198,6 +198,7 @@ fn built_groups(
                 },
                 lighting: lighting(light, to_sun, ambient),
                 terrain_frequency: None,
+                sections: Vec::new(),
                 built: None,
                 lights: Vec::new(),
                 lamp: None,
@@ -530,7 +531,10 @@ pub fn frame() {
 
 pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn guest_layout::GuestMemory>) -> crate::native_water_authored::inlets::Mask {
     instances::consumers().set_drawn(true);
-    let (rev, all, preview) = instances::formation::frame();
+    static REGISTER: std::sync::Once = std::sync::Once::new();
+    REGISTER.call_once(|| agent::hot::region::set_render_stats(native_render::level_world::section_stats));
+    let (map_epoch, (rev, all, preview), terrain) = agent::hot::region::snapshot();
+    let mesh_rev = terrain.0;
     let to_sun = native_render::glamour::sun();
     let ambient = instance_models::ambient();
     let running = crate::native_map::running_name();
@@ -577,7 +581,9 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
     let balance = built_light::Balance::for_map(running.as_deref());
     let to_light = built_light::to_light(balance);
     let sky = balance.light(built_light::sky());
-    let (patches, patch_items, grids, mut inlets) = crate::terrain_draw::frame(to_light, running.as_deref(), &all);
+    let (patches, patch_items, grids, mut inlets) = crate::terrain_draw::frame(to_light, running.as_deref(), &all, terrain);
+    let sections = patch_items.len();
+    let gpu_revision = patches.as_ref().map(|g| g.rev);
     let mut items: Vec<Item> = out
         .iter()
         .filter(|(light, _)| *light == "quick")
@@ -656,6 +662,10 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
             group.lamp = lamp;
             group.formation.shape[3] = seconds;
         }
+    }
+    if !agent::hot::region::drawn(map_epoch, mesh_rev, sections, gpu_revision) {
+        bodies::publish_instances(Vec::new());
+        return 0;
     }
     bodies::publish_instances(out);
     if let Some((batch, ticks)) = preview.zip(drawn) {

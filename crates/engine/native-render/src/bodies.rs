@@ -227,6 +227,9 @@ mod published {
         /// Live heightfields supply XY texture coordinates and the number
         /// of repeats per world unit for the cliff projections.
         pub terrain_frequency: Option<f32>,
+        /// A generated section per model, in set order. Each tests its
+        /// spatial tree against the view at its current reveal offset.
+        pub sections: Vec<SectionVisibility>,
         /// The light the group's vertices with a light of their own draw
         /// with (`lights`); `None` lights every vertex by `lighting`.
         pub built: Option<crate::model_gpu::BuiltLight>,
@@ -244,6 +247,8 @@ mod published {
         /// ([`crate::instance_models::DEPTH_OFFSET`]).
         pub depth_offset: Option<crate::pass_state::DepthOffset>,
     }
+
+    pub type SectionVisibility = Arc<dyn Fn(&crate::cull::Frustum, [f32; 3]) -> bool + Send + Sync>;
 
     /// The light a vertex of one model of an [`InstanceGroup`]
     /// (`model_gpu::vertex_light`, in the model's vertex order).
@@ -267,6 +272,9 @@ mod published {
         let groups: Vec<_> = groups.into_iter().filter(|g| !g.set.bodies.is_empty()).map(Arc::new).collect();
         if groups.is_empty() && !HAS_INSTANCES.swap(false, Ordering::AcqRel) {
             return;
+        }
+        if !groups.iter().any(|g| !g.sections.is_empty()) {
+            crate::frame_graph::bodies::release_sections();
         }
         HAS_INSTANCES.store(!groups.is_empty(), Ordering::Release);
         *INSTANCES.lock().unwrap_or_else(|e| e.into_inner()) = groups;

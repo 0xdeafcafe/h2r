@@ -98,6 +98,7 @@ connection to hold `session.claim`.
 | `world.patches`, `world.patch.at` | read | [Live terrain patches](agent-api-edit.md#live-terrain-patches) |
 | `world.ground` | read | [Live terrain patches](agent-api-edit.md#live-terrain-patches) |
 | `world.region.set` | act | [Incursion regions](agent-api-edit.md#incursion-regions) |
+| `world.region.status` | read | [Incursion regions](agent-api-edit.md#incursion-regions) |
 | `edit.collision.pairs` | read | [Collision edits](agent-api-edit.md#collision-edits) |
 | `edit.collision.stage`, `edit.collision.commit` | act | [Collision edits](agent-api-edit.md#collision-edits) |
 | `log.read` | read | [Reading the log](../../runtime/logging/logging.md#reading-the-log) |

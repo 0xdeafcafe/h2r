@@ -183,7 +183,7 @@ The front follows the host clock since the approach, so a slow frame skips ahead
 
 The tags change only the upload copy of the light stream. `formation` folds a stamp into the tagged lights' change count, so the device uploads the stream again when the paint-in starts and ends. Models, bodies, the agent's sets and collision are unchanged (test `the_paint_changes_only_light_tags_and_rows_never_a_piece_or_its_collision`).
 
-Once underway the fill follows the monotonic host clock, even if the player turns back. Instances and patches have separate reads, so a slow frame can miss a web removal or the entire gate sequence. The draw has no presentation acknowledgement, and the effect can expire while paused. Geometry edits still rebuild the affected group and lighting can finish later.
+Once underway the fill follows the monotonic host clock, even if the player turns back. The renderer reads the instances, formation preview and terrain in one region snapshot. A slow frame can skip an intermediate revision. The effect can expire while paused and lighting can finish later.
 
 #### Fold site batches
 
@@ -197,7 +197,13 @@ Committed pieces persist on return visits and leave with the map's instance set.
 
 ## Terrain patches
 
-The live terrain patches (`world.patch.*`, [agent-api-edit.md](../../../extensions/agent/agent-api-edit.md), "Live terrain patches") draw in the same world pass as one more group. `game::terrain_draw::frame` runs from `instance_draw::frame`, which appends its group to the instances' before the one `bodies::publish_instances` call, and sets the patches' `drawn` switch. A patch is one model and one body: 4,225 shared vertices, a part a material holding the cells that material has the most weight in, the two triangles a cell that collision reads (`Grid::triangles`, [terrain-patches.md](../../sim-collision/terrain-patches.md)), no hole cell, one LOD.
+Each live terrain patch (`world.patch.*`, [agent-api-edit.md](../../../extensions/agent/agent-api-edit.md), "Live terrain patches") supplies one independently resident section. `game_render::instance_draw::frame_with_preload` takes one `agent::hot::region::snapshot`. `terrain_draw::frame` builds the terrain group from that snapshot. `bodies::publish_instances` publishes the groups together.
+
+`level_world::encoded_world` submits terrain once in the opaque world pass alongside the starter BSP. The starter BSP, its cluster tables and its visibility data stay resident.
+
+The renderer and collision share `Grid::section()` ([terrain-patches.md](../../sim-collision/terrain-patches.md)). The section supplies the 4,225 sample positions, two upward triangles per solid cell and tight bounds over the referenced vertices. Terrain groups triangles by the material with the highest cell weight. A section made entirely of holes has no draw.
+
+Each view tests the same section tree as collision against its frustum. The first visible leaf admits the section, then material boxes cull individual draws. A rising section translates both tests by its reveal offset.
 
 Normals use central differences across matching patch edges. Where a neighbour is missing or at a different height, the patch uses its own one-sided slope.
 
@@ -211,7 +217,15 @@ Incursion grass and rock use a triangular grid in mesh coordinates on each proje
 
 Built ground is lit by the sun and the sky at each vertex's baked shares (`game::built_light`, [terrain-patches.md](../../sim-collision/terrain-patches.md), "Draw"). `instance_draw::frame` hands every patch's model and the `quick` instances' model to `built_light::frame`, which answers a light a vertex for each (the last bake, or open until one lands) and asks the "built-light" thread for the bakes a change reaches. The group carries them as `InstanceGroup::lights` and the frame's sky and sun as `InstanceGroup::built` (`built_light::sky`), its direction the light that casts (`built_light::to_light`). `world.patches` and `world.instances` report each through `Consumers::set_lights`.
 
-The meshes are built again when the set's mesh change count or the picture loads move, and the group's `rev` takes both, so the device uploads every patch again; a bake uploads its model's light buffer alone (`frame_graph::bodies`, `Uploaded::light`, by `ModelLight::rev`). A `reveal` under 1 lowers the body by the patch's height range plus half a world unit times the missing share: it changes no mesh and uploads nothing. The pass draws after the world's post stages over its colour and depth, so a patch has no fog or water reflection. Under Lighting Dynamic it casts into and reads the live sun's maps; under every other lighting its shadow is the baked sun share.
+`terrain_draw::Meshes` keeps a section while its grid, border normals, material weights, names and bound pictures match. Material slots stay stable across insertions and removals. Each device has one terrain stream independent of the order of the instance groups. Triangle counts may change independently.
+
+`frame_graph::bodies::sections` uploads new and replaced sections while their predecessors still hold the shared material bindings. After native GPU validation, it retires missing sections and compacts geometry, material boxes and light handles together. A validation refusal keeps the preceding draw until a new revision arrives. Collision publication is independent of GPU validation.
+
+A new light bake updates only its vertex light buffer. A `reveal` under 1 lowers the body by the patch's height range plus half a world unit times the missing share, without rebuilding the mesh. Under Lighting Dynamic the section casts into and reads the live sun's maps.
+
+`world.region.status` reports the last snapshot published by the renderer under `frame` and the last prepared native world view under `gpu`. The latter is null before preparation, when the view’s revision is stale or when there is no drawable terrain. `revision` combines the mesh and picture revisions.
+
+`resident`, `uploaded`, `retained` and `retired` count sections at the last revision change. `visible` and `triangles` count sections and triangles after culling for the latest view. These counts describe render preparation and do not certify display presentation.
 
 
 ## Object programs

@@ -22,6 +22,9 @@ use crate::model_gpu::GpuModels;
 use crate::program::ViewInputs;
 use crate::stage::{FrameOp, Stage, StageWork};
 
+mod sections;
+pub(crate) use sections::{release_sections, section_stats};
+
 /// One device's uploaded models, kept across frames. The published
 /// `BodyModel`s are held here as long as the device is, so a pointer match
 /// is never a different model.
@@ -34,13 +37,18 @@ pub(crate) struct Uploaded {
     /// The change count of the light a vertex each model was last given
     /// (`bodies::ModelLight::rev`), by GPU index.
     lights: Vec<(u32, u64)>,
+    residency: sections::Residency,
+    sections: Arc<Vec<Placed>>,
+    refused: Option<u64>,
 }
 
-/// A device's models: the monitors' bodies (`None`) or one group of live
-/// instances (`Some(index)`), each with its own upload.
-static DEVICES: Mutex<Vec<(Option<usize>, Arc<Mutex<Uploaded>>)>> = Mutex::new(Vec::new());
+/// Terrain keeps its slot when an ordinary group appears or disappears.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stream { Monitor, Instances(usize), Terrain }
 
-fn uploaded_for(device: &wgpu::Device, queue: &wgpu::Queue, group: Option<usize>) -> Arc<Mutex<Uploaded>> {
+static DEVICES: Mutex<Vec<(Stream, Arc<Mutex<Uploaded>>)>> = Mutex::new(Vec::new());
+
+fn uploaded_for(device: &wgpu::Device, queue: &wgpu::Queue, group: Stream) -> Arc<Mutex<Uploaded>> {
     let mut all = DEVICES.lock().unwrap_or_else(|e| e.into_inner());
     for (key, slot) in all.iter() {
         if *key == group && slot.lock().unwrap_or_else(|e| e.into_inner()).device == *device {
@@ -53,6 +61,9 @@ fn uploaded_for(device: &wgpu::Device, queue: &wgpu::Queue, group: Option<usize>
         models: Vec::new(),
         rev: 0,
         lights: Vec::new(),
+        residency: Default::default(),
+        sections: Default::default(),
+        refused: None,
     }));
     all.push((group, Arc::clone(&made)));
     made
@@ -138,11 +149,13 @@ impl Stage for BodyStage {
 }
 
 /// One body ready to draw: its GPU model, its nodes at the pose.
+#[derive(Clone)]
 struct Placed {
     model: u32,
     nodes: Vec<NodeMatrix>,
     sphere: ([f32; 3], f32),
     highlight: [u8; 4],
+    visible: Option<bodies::SectionVisibility>,
 }
 
 impl BodyStage {
@@ -187,7 +200,7 @@ impl BodyStage {
 /// Hold each group's draw list until the pass consumes it.
 pub(crate) struct Batch {
     slot: Arc<Mutex<Uploaded>>,
-    placed: Vec<Placed>,
+    placed: Arc<Vec<Placed>>,
     pane: Option<u16>,
     glazing: bool,
 }
@@ -196,12 +209,24 @@ impl Batch {
     pub(crate) fn len(&self) -> usize { self.placed.len() }
 
     pub(crate) fn new(target: &ExternalAttachments, set: &Set, instances: Option<(usize, &bodies::InstanceGroup)>) -> Result<Self, &'static str> {
-        let slot = uploaded_for(&target.device, &target.queue, instances.as_ref().map(|(n, _)| *n));
+        let stream = match instances {
+            Some((_, group)) if !group.sections.is_empty() => Stream::Terrain,
+            Some((index, _)) => Stream::Instances(index),
+            None => Stream::Monitor,
+        };
+        let slot = uploaded_for(&target.device, &target.queue, stream);
         let mut placed = Vec::new();
         {
             let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());
             if let Some((_, group)) = &instances {
-                if held.rev != group.rev {
+                if stream == Stream::Terrain {
+                    if !held.place_sections(&target.queue, group) {
+                        if held.sections.is_empty() {
+                            return Err("terrain section upload refused");
+                        }
+                        return Ok(Self { slot: Arc::clone(&slot), placed: Arc::clone(&held.sections), pane: None, glazing: false });
+                    }
+                } else if held.rev != group.rev {
                     // The instances changed: this device's old models go,
                     // so edits do not pile up in the GPU's memory.
                     held.gpu = GpuModels::new(&target.device, &target.queue);
@@ -220,9 +245,16 @@ impl Batch {
                 // buffer is made again.
                 for light in &group.lights {
                     if let Some(model) = set.models.get(light.model) {
-                        let index = held.index_of(&target.queue, model);
+                        let index = if stream == Stream::Terrain {
+                            held.sections[light.model].model
+                        } else {
+                            held.index_of(&target.queue, model)
+                        };
                         held.light(index, light, &group.formation);
                     }
+                }
+                if stream == Stream::Terrain {
+                    return Ok(Self { slot: Arc::clone(&slot), placed: Arc::clone(&held.sections), pane: None, glazing: false });
                 }
             }
             for body in &set.bodies {
@@ -237,26 +269,37 @@ impl Batch {
                     nodes,
                     sphere: body.sphere,
                     highlight: body.highlight,
+                    visible: None,
                 });
             }
         }
         if placed.is_empty() {
             return Err("body stage has no body it can place");
         }
-        Ok(Self { slot, placed, pane: instances.and_then(|(_, g)| g.glazing), glazing: false })
+        Ok(Self { slot, placed: Arc::new(placed), pane: instances.and_then(|(_, g)| g.glazing), glazing: false })
     }
 
     pub(crate) fn prepare(&self, device: &wgpu::Device, queue: &wgpu::Queue,
         arena: &gfx::ring::SubmissionUploads, encoder: &mut wgpu::CommandEncoder,
         camera: &RenderCamera) -> std::sync::MutexGuard<'_, Uploaded> {
         let mut held = self.slot.lock().unwrap_or_else(|e| e.into_inner());
-        let objects: Vec<_> = self.placed.iter().map(|p| ObjectInput {
+        let terrain = !held.models.is_empty() && held.gpu.terrain_frequency.is_some();
+        let frustum = terrain.then(|| crate::cull::Frustum::from_view_projection(
+            &crate::immersive::cull_camera_for(*camera).view_projection()));
+        let objects: Vec<_> = self.placed.iter().filter(|p| {
+            p.visible.as_ref().zip(frustum.as_ref()).is_none_or(|(visible, f)| visible(f, p.nodes[0].position))
+        }).map(|p| ObjectInput {
             model: p.model, nodes: &p.nodes, sphere: p.sphere, highlight: p.highlight,
         }).collect();
         let mut uploads = gfx::ring::EncoderUploads { arena, device, queue, encoder };
         held.gpu.glazing = self.glazing;
         held.gpu.pane = self.pane;
-        held.gpu.prepare(device, &mut uploads, camera, DepthRule::D24, &objects);
+        let residency = held.residency;
+        let published = held.models.len();
+        let frame = held.gpu.prepare(device, &mut uploads, camera, DepthRule::D24, &objects);
+        if terrain {
+            residency.report(published, frame);
+        }
         held
     }
 }

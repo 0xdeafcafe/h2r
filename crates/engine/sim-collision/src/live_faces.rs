@@ -12,8 +12,8 @@
 //! A terrain patch's triangles ([`crate::patches`]) are keys of the same type
 //! with [`PATCH_BIT`] set: `KEY_TYPE << 29 | 1 << 28 | slot << 20 |
 //! generation << 13 | cell << 1 | triangle` (slot 8 bits, generation 7, cell 12,
-//! triangle 1). Nothing stores a patch triangle: [`overlapping`], [`along`] and
-//! [`face`] compute them from the published set.
+//! triangle 1). [`overlapping`], [`along`] and [`face`] use the published
+//! set's indexed surface without storing one polygon per terrain face.
 //!
 //! Not retail: float math, run only when there are hulls or patches.
 

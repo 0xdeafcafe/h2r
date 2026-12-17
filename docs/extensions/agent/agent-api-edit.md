@@ -515,9 +515,11 @@ that would be solid and not fully revealed. `world.patches` with an `id`
 lists that patch alone, and with `data: true` adds `heights`, `holes` (the
 512 bytes, replacing the count) and `weights` (or `null`) in base64. `rev`
 counts every change. `slot` is the patch's collision slot, `null` while it
-is not solid. `world.patch.at` reads the patch's own grid, solid or not:
-`z` and `normal` are those of the triangle under the point, and the point on
-a patch's far edge belongs to the next patch. `body` is as in
+is not solid. `world.patch.at` reads the patch's own grid even for a
+non-solid patch. `z` and `normal` come from the triangle under the point.
+An exact seam belongs to the positive side while it is present, including
+holes. If that patch retires, the surviving edge owns the point.
+`body` is as in
 `world.instances`, with `patch_keys` (the keys of patch triangles among
 `keys`) and `clipped` (patch keys a query left out at its cap).
 
@@ -606,6 +608,12 @@ Each omitted array is empty. The two removal arrays take IDs. Missing IDs
 do nothing. Removals run before replacements, which take the same entries
 as `world.patch.set` and `world.instance.set`.
 
+At the commit tick, inline and staged edits check the local player's current
+footprint, or the chassis footprint while seated. If an existing sampled
+patch or hull floor disappears or drops more than 0.10 world units, the
+entire edit is refused. Replacing the floor at the same height or removing
+an unrelated shutter is allowed. Move clear before retiring occupied ground.
+
 Each patch array and the resulting set may hold up to 256 entries.
 The limit for instances is 1,024. Duplicate replacement IDs, two patches in one cell, a cell
 held by an unrelated patch or any invalid entry leave both sets unchanged.
@@ -617,19 +625,37 @@ Pass the returned stage ID alongside `epoch`. A successful call consumes
 the stage, publishes collision for both sets and queues a wake around the
 old and new solids that changed.
 
+For staged uploads a worker parses the bytes and builds terrain BSPs while
+the game runs. The host checks the writer, map and edit epochs, terrain and
+instance revisions and stage identity again at the committing tick.
+A stale upload returns `MISMATCH` and leaves the live region untouched.
+Generated ground tiles must agree on the heights along shared edges.
+
 For [native encounters](agent-api-sim.md#incursion-encounters), supply
 `walk: {index, y}` to bind the [front ramp](../../engine/sim-ai/actors-on-live-ground.md#binding-a-published-flight).
 The result includes `commit` and, on a new binding, a `walk` receipt with
 measured `crew` and `defender` posts.
 
-A region edit removing just one known portal web or cache shutter
-rechecks the remaining flight floors and preserves their generations.
+Region edits recheck existing flight floors and open road joins.
+Intact flights keep their generations.
 Keep the original encounter commit for cleanup. A standalone instance
 removal instead invalidates the live navigation binding.
 
 The result gives counts in `patches`, `instances`, `removed_patches`,
-`removed_instances`, `live_patches` and `live_instances`. The implementation
-is in `crates/extensions/agent/src/hot/region.rs`.
+`removed_instances`, `live_patches` and `live_instances`. The receipt includes
+`mesh_rev`, plus `prepared_sections` for staged uploads and `joins` when
+checking navigation. See `crates/extensions/agent/src/hot/region.rs`.
+
+`world.region.status` (read) takes `{}` or an optional `id` to filter
+only the `sections` array. An unknown ID gives an empty array.
+Each section has `id`, tile coordinates `at`, `solid` and `reveal`.
+When collision owns that grid, `bsp` gives its slot, generation, bounds
+and counts of nodes, leaves and triangles.
+
+The reply includes `epoch`, `mesh_rev`, `state_rev`, `instance_rev` and
+the open navigation `joins`. Check `frame` for the terrain revision drawn
+and `gpu` for retained, uploaded, retired, resident and visible section counts.
+Rendering can trail publication until the next draw. Reports without a sample are null.
 
 ### Collision edits
 

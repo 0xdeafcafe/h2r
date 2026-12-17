@@ -58,7 +58,10 @@ pub use coverage::Census;
 pub use template::{FlagKind, Kind, Mode, Template, Volume};
 
 /// The starter map's build version: part of every build key.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
+
+/// Shared by the game and Director when negotiating live region support.
+pub const INCURSION_PROTOCOL: &str = "incursion-native-v7";
 
 /// The template shipped with the repository: the courtyard, walls, a ramp
 /// and a platform as structure and cover as crates.

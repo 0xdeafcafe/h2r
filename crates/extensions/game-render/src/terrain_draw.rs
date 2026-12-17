@@ -1,23 +1,16 @@
-//! Live terrain patches in the native renderer (docs/engine/native-render/objects/native-objects.md,
-//! "Terrain patches"; docs/engine/sim-collision/terrain-patches.md): once a
-//! frame the agent's patch set (`agent::hot::patches::latest`,
-//! `world.patch.*`) goes to the bodies stage as one more
-//! [`InstanceGroup`], appended to the live instances' in
-//! `instance_draw::frame`: one model and one body a patch, one LOD, a part a
-//! material (a cell draws the material with the most weight), the two
-//! triangles a cell that collision reads (`Grid::triangles`), lit by the
-//! sun and the sky at each vertex's baked shares (`built_light`). A hole
-//! cell is not drawn. Meshes are built again only when the set's mesh
-//! change count or the base map loads move; `reveal` moves the body, not
-//! the mesh, and a bake moves a model's light alone.
+//! Generated ground in the native world pass. Each patch supplies one
+//! indexed section shared with collision. Replacing topology leaves all
+//! unaffected sections resident, including their GPU light streams.
+//! See docs/engine/native-render/objects/native-objects-programs.md.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use agent::hot::patches::{self, Patch};
-use native_render::bodies::{Body, BodyModel, InstanceGroup, Set};
+use native_render::bodies::{Body, BodyModel, InstanceGroup, SectionVisibility, Set};
 use native_render::model_gpu::Lighting;
-use sim_collision::patches::Grid;
+use sim_collision::patches::{Grid, Section};
+use native_render::world::Aabb;
 use native_render::gpu::Image;
 use native_render::instance_models;
 use native_render::model::{Model, ModelInput, ModelPartInput, ModelSectionInput, NodeMatrix};
@@ -35,6 +28,7 @@ pub const UNITS_PER_REPEAT: f32 = instance_models::UNITS_PER_REPEAT;
 pub const HIDDEN_MARGIN: f32 = 0.5;
 
 /// The vertex of sample `(c, r)`: `r * 65 + c`.
+#[cfg(test)]
 fn vertex(c: usize, r: usize) -> u16 {
     (r * SAMPLES + c) as u16
 }
@@ -69,15 +63,15 @@ fn normal(g: &Grid, adjacent: &[Option<&Grid>; 4], c: usize, r: usize) -> [f32; 
 /// cell a hole has no part.
 #[cfg(test)]
 pub fn mesh(p: &Patch, material_of: &mut dyn FnMut(&str) -> u16) -> ModelInput {
-    mesh_with_edges(p, &[None; 4], material_of)
+    mesh_with_edges(p, &p.grid.section(), &[None; 4], material_of)
 }
 
-fn mesh_with_edges(p: &Patch, adjacent: &[Option<&Grid>; 4], material_of: &mut dyn FnMut(&str) -> u16) -> ModelInput {
+fn mesh_with_edges(p: &Patch, source: &Section, adjacent: &[Option<&Grid>; 4], material_of: &mut dyn FnMut(&str) -> u16) -> ModelInput {
     let g = &p.grid;
     let mut section = ModelSectionInput::default();
     for r in 0..SAMPLES {
         for c in 0..SAMPLES {
-            let at = g.corner(c, r);
+            let at = source.positions()[r * SAMPLES + c];
             section.positions.push(at);
             section.uvs.push([at[0] / UNITS_PER_REPEAT, -at[1] / UNITS_PER_REPEAT]);
             section.normals.push(normal(g, adjacent, c, r));
@@ -85,16 +79,10 @@ fn mesh_with_edges(p: &Patch, adjacent: &[Option<&Grid>; 4], material_of: &mut d
     }
     let kinds = p.materials.len().clamp(1, 4);
     let mut triangles: Vec<Vec<[u16; 3]>> = vec![Vec::new(); kinds];
-    for r in 0..CELLS {
-        for c in 0..CELLS {
-            if g.hole(c, r) {
-                continue;
-            }
-            let k = p.cell_material(c, r).min(kinds - 1);
-            let (i00, i10, i11, i01) = (vertex(c, r), vertex(c + 1, r), vertex(c + 1, r + 1), vertex(c, r + 1));
-            triangles[k].push([i00, i10, i11]);
-            triangles[k].push([i00, i11, i01]);
-        }
+    for &triangle in source.triangles() {
+        let v = usize::from(triangle[0]);
+        let k = p.cell_material(v % SAMPLES, v / SAMPLES).min(kinds - 1);
+        triangles[k].push(triangle);
     }
     for (k, triangles) in triangles.into_iter().enumerate() {
         if triangles.is_empty() {
@@ -107,8 +95,7 @@ fn mesh_with_edges(p: &Patch, adjacent: &[Option<&Grid>; 4], material_of: &mut d
 }
 
 /// A sphere around the patch's box.
-fn sphere(p: &Patch) -> ([f32; 3], f32) {
-    let (lo, hi) = p.grid.bounds();
+fn sphere(Aabb { min: lo, max: hi }: Aabb) -> ([f32; 3], f32) {
     let c: [f32; 3] = std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0);
     let d: [f32; 3] = std::array::from_fn(|k| hi[k] - c[k]);
     (c, (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt())
@@ -121,10 +108,69 @@ pub fn reveal_drop(p: &Patch) -> f32 {
     (1.0 - p.reveal.clamp(0.0, 1.0)) * (hi[2] - lo[2] + HIDDEN_MARGIN)
 }
 
-/// One patch's built model.
+// Only a matching border's one sample beyond the seam affects normals.
+// Comparing the actual normals keeps an interior edit local to its section.
+type Border = [[[f32; 3]; SAMPLES]; 4];
+
+fn border(g: &Grid, adjacent: &[Option<&Grid>; 4]) -> Border {
+    std::array::from_fn(|edge| std::array::from_fn(|i| {
+        let (c, r) = [(0, i), (CELLS, i), (i, 0), (i, CELLS)][edge];
+        normal(g, adjacent, c, r)
+    }))
+}
+
 struct Entry {
-    id: String,
+    patch: Patch,
+    border: Border,
     model: Arc<BodyModel>,
+    bounds: Aabb,
+    visible: SectionVisibility,
+}
+
+fn visibility(section: Arc<Section>) -> SectionVisibility {
+    Arc::new(move |frustum, offset| {
+        section.any_visible(|min, max| frustum.may_see(&Aabb {
+            min: std::array::from_fn(|i| min[i] + offset[i]),
+            max: std::array::from_fn(|i| max[i] + offset[i]),
+        }))
+    })
+}
+
+impl Entry {
+    fn matches(&self, p: &Patch, edge: &Border, images: &[Option<Image>]) -> bool {
+        self.patch.grid == p.grid && self.patch.weights == p.weights
+            && self.patch.materials == p.materials && self.border == *edge
+            && self.model.model.draws.iter().all(|d| {
+                let i = usize::from(d.material);
+                let old = self.model.bases.iter().find(|(m, _)| *m == d.material);
+                match (old, images.get(i)) {
+                    (Some((_, a)), Some(Some(b))) => std::ptr::eq(&**a, &**b),
+                    (None, Some(None)) => true,
+                    _ => false,
+                }
+            })
+    }
+}
+
+// Reuse vacated palette slots without renumbering a resident section.
+fn palette(mut names: Vec<String>, all: &[Patch]) -> Vec<String> {
+    let want: HashSet<_> = all.iter().flat_map(|p| p.materials.iter().map(String::as_str)
+        .chain(p.materials.is_empty().then_some("dev"))).collect();
+    for name in &mut names {
+        if !want.contains(name.as_str()) { name.clear(); }
+    }
+    for p in all {
+        for name in p.materials.iter().map(String::as_str).chain(p.materials.is_empty().then_some("dev")) {
+            if names.iter().any(|n| n == name) { continue; }
+            if let Some(slot) = names.iter_mut().find(|n| n.is_empty()) {
+                *slot = name.to_owned();
+            } else {
+                names.push(name.to_owned());
+            }
+        }
+    }
+    while names.last().is_some_and(String::is_empty) { names.pop(); }
+    names
 }
 
 // Both triangles of a cell start at i00. The shader reads the channel
@@ -164,15 +210,13 @@ pub struct Meshes {
 }
 
 impl Meshes {
-    /// Builds every patch's model again when `mesh_rev` or `loads` moved
-    /// since the last call, each material's base map as `image_of` has it
-    /// (none draws white). Says whether it built.
+    /// Compare each patch once per committed generation or texture change.
+    /// Draw order is independent of the order in which sections reached the device.
     pub fn refresh(&mut self, mesh_rev: u64, loads: u64, all: &[Patch], image_of: &dyn Fn(&str) -> Option<Image>) -> bool {
-        if self.at == Some((mesh_rev, loads)) {
-            return false;
-        }
-        self.at = Some((mesh_rev, loads));
-        let mut materials: Vec<String> = Vec::new();
+        if self.at == Some((mesh_rev, loads)) { return false; }
+        let materials = palette(std::mem::take(&mut self.materials), all);
+        let images: Vec<_> = materials.iter().map(|m| if m.is_empty() { None } else { image_of(m) }).collect();
+        let mut old: HashMap<_, _> = self.entries.drain(..).map(|e| (e.patch.id.clone(), e)).collect();
         let mut entries = Vec::new();
         let mut ground = Vec::new();
         let grids: HashMap<_, _> = all.iter().map(|p| (p.grid.at, p.grid.as_ref())).collect();
@@ -181,28 +225,37 @@ impl Meshes {
             let adjacent = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(|[dx, dy]| {
                 grids.get(&[x.checked_add(dx)?, y.checked_add(dy)?]).copied()
             });
-            let input = mesh_with_edges(p, &adjacent, &mut |name| match materials.iter().position(|m| m == name) {
-                Some(i) => i as u16,
-                None => {
-                    materials.push(name.to_owned());
-                    (materials.len() - 1) as u16
+            let edge = border(&p.grid, &adjacent);
+            let entry = if let Some(mut existing) = old.remove(&p.id)
+                && existing.matches(p, &edge, &images)
+            {
+                if !Arc::ptr_eq(&existing.patch.grid, &p.grid) {
+                    existing.visible = visibility(p.grid.section());
+                    existing.patch = p.clone();
                 }
-            });
-            if input.sections[0].parts.is_empty() {
-                continue;
-            }
-            let model = Model::build(&input);
+                existing
+            } else {
+                let source = p.grid.section();
+                let Some((min, max)) = source.bounds() else { continue };
+                let input = mesh_with_edges(p, &source, &adjacent, &mut |name| {
+                    materials.iter().position(|m| m == name).expect("patch palette") as u16
+                });
+                let mut model = Model::build(&input);
+                let bounds = Aabb { min, max };
+                model.bounds = Some(bounds);
+                let bases = model.draws.iter().filter_map(|d| {
+                    Some((d.material, images[usize::from(d.material)].clone()?))
+                }).collect();
+                let parts = native_render::instances::part_boxes(&model);
+                Entry { patch: p.clone(), border: edge, model: Arc::new(BodyModel { model, bases, parts }),
+                    bounds, visible: visibility(source) }
+            };
             if instance_draw::incursion_ground(&p.id).is_some() {
-                ground_spans(&mut ground, entries.len(), &model, &materials);
+                ground_spans(&mut ground, entries.len(), &entry.model.model, &materials);
             }
-            let used: std::collections::BTreeSet<u16> = model.draws.iter().map(|d| d.material).collect();
-            let bases = used
-                .into_iter()
-                .filter_map(|m| Some((m, image_of(materials.get(usize::from(m))?)?)))
-                .collect();
-            let parts = native_render::instances::part_boxes(&model);
-            entries.push(Entry { id: p.id.clone(), model: Arc::new(BodyModel { model, bases, parts }) });
+            entries.push(entry);
         }
+        self.at = Some((mesh_rev, loads));
         self.materials = materials;
         self.entries = entries;
         self.ground = ground.into();
@@ -217,12 +270,14 @@ impl Meshes {
     pub fn group(&self, rev: u64, all: &[Patch], to_light: [f32; 3]) -> (InstanceGroup, Vec<Item>) {
         let mut set = Set::default();
         let mut items = Vec::new();
+        let mut sections = Vec::new();
         for p in all {
-            let Some(entry) = self.entries.iter().find(|e| e.id == p.id) else { continue };
+            let Some(entry) = self.entries.iter().find(|e| e.patch.id == p.id) else { continue };
             let drop = reveal_drop(p);
-            let (mut centre, radius) = sphere(p);
+            let (mut centre, radius) = sphere(entry.bounds);
             centre[2] -= drop;
-            let (lo, hi) = p.grid.bounds();
+            let Aabb { min: lo, max: hi } = entry.bounds;
+            sections.push(Arc::clone(&entry.visible));
             items.push(Item { key: Key::Patch(p.id.clone()), model: entry.model.clone(), lattice: Some(SAMPLES), lo, hi });
             set.models.push(entry.model.clone());
             set.bodies.push(Body {
@@ -238,6 +293,7 @@ impl Meshes {
             rev,
             materials: self.materials.clone(),
             glazing: None,
+            sections,
             set,
             lighting: Lighting { direction: to_light, ..Lighting::DEFAULT },
             terrain_frequency: Some(1.0 / UNITS_PER_REPEAT),
@@ -260,10 +316,11 @@ static BUILT: Mutex<Option<Meshes>> = Mutex::new(None);
 /// (`instance_draw::request`, `image_of`). With the group come what
 /// `built_light` lights its models by, in their order, and every patch's
 /// grid by id (drawn or not: each shades the others).
-pub fn frame(to_light: [f32; 3], running: Option<&str>, instances: &[agent::hot::instances::Instance]) -> (Option<InstanceGroup>, Vec<Item>, HashMap<String, Arc<Grid>>, crate::native_water_authored::inlets::Mask) {
+pub fn frame(to_light: [f32; 3], running: Option<&str>, instances: &[agent::hot::instances::Instance], terrain: (u64, u64, Vec<Patch>)) -> (Option<InstanceGroup>, Vec<Item>, HashMap<String, Arc<Grid>>, crate::native_water_authored::inlets::Mask) {
     patches::consumers().set_drawn(true);
-    let (mesh_rev, _state_rev, all) = patches::latest();
+    let (mesh_rev, _state_rev, all) = terrain;
     if all.is_empty() {
+        *BUILT.lock().unwrap_or_else(|e| e.into_inner()) = None;
         return (None, Vec::new(), HashMap::new(), 0);
     }
     let grids = all.iter().map(|p| (p.id.clone(), Arc::clone(&p.grid))).collect();
@@ -455,7 +512,7 @@ mod tests {
     }
 
     #[test]
-    fn the_mesh_is_built_again_only_when_the_mesh_count_or_the_loads_move() {
+    fn an_unrelated_revision_keeps_the_mesh_until_its_own_texture_arrives() {
         let mut m = Meshes::default();
         let all = [flat()];
         let none = |_: &str| None;
@@ -464,8 +521,71 @@ mod tests {
         assert!(!m.refresh(1, 0, &all, &none), "the same counts build nothing");
         assert!(Arc::ptr_eq(&first, &m.entries[0].model));
         assert!(m.refresh(2, 0, &all, &none));
-        assert!(!Arc::ptr_eq(&first, &m.entries[0].model));
-        assert!(m.refresh(2, 1, &all, &none), "a base map load builds again");
+        assert!(Arc::ptr_eq(&first, &m.entries[0].model));
+        assert!(m.refresh(2, 1, &all, &none));
+        assert!(Arc::ptr_eq(&first, &m.entries[0].model));
+        let image = Image::solid([0x42; 4]);
+        let picture = |m: &str| (m == "a").then(|| image.clone());
+        assert!(m.refresh(2, 2, &all, &picture));
+        let loaded = m.entries[0].model.clone();
+        assert!(!Arc::ptr_eq(&first, &loaded));
+        assert_eq!(loaded.bases.len(), 1);
+        assert!(m.refresh(2, 3, &all, &picture));
+        assert!(Arc::ptr_eq(&loaded, &m.entries[0].model));
+    }
+
+    #[test]
+    fn replacing_an_adjacent_section_keeps_the_road_and_its_material_slot() {
+        let mut west = flat();
+        west.materials = vec!["road".into()];
+        let mut east = flat();
+        east.id = "east".into();
+        east.materials = vec!["meadow".into()];
+        Arc::make_mut(&mut east.grid).at = [1, 0];
+        let mut m = Meshes::default();
+        let none = |_: &str| None;
+        m.refresh(1, 0, &[east.clone(), west.clone()], &none);
+        let road = m.entries[1].model.clone();
+        let old = m.entries[0].model.clone();
+        let mut holes = [u64::MAX; CELLS];
+        holes[5] &= !(1 << 10);
+        Arc::make_mut(&mut east.grid).holes = holes;
+        east.materials = vec!["ledge".into()];
+        let all = [west.clone(), east.clone()];
+        m.refresh(2, 0, &all, &none);
+        let (group, items) = m.group(2, &all, [0., 0., 1.]);
+        assert_eq!(group.set.models.len(), 2);
+        assert_eq!(group.set.bodies.len(), 2);
+        assert_eq!(group.sections.len(), 2);
+        assert!(Arc::ptr_eq(&road, &group.set.models[0]));
+        assert_eq!(group.materials[road.model.draws[0].material as usize], "road");
+        let ledge = &group.set.models[1];
+        assert!(!Arc::ptr_eq(&old, ledge));
+        assert_eq!(ledge.model.indices.len(), 6);
+        let section = east.grid.section();
+        assert_eq!(Some((items[1].lo, items[1].hi)), section.bounds());
+        assert_eq!(ledge.model.indices, section.triangles().iter().flatten().copied().map(u32::from).collect::<Vec<_>>());
+        Arc::make_mut(&mut east.grid).holes = [u64::MAX; CELLS];
+        m.refresh(3, 0, &[west, east], &none);
+        assert_eq!(m.entries.len(), 1);
+        assert!(Arc::ptr_eq(&road, &m.entries[0].model));
+    }
+
+    #[test]
+    fn section_cull_rejects_an_empty_strip_and_follows_reveal() {
+        let mut holes = [u64::MAX; CELLS];
+        holes[0] = !(1 | (1 << 63));
+        let p = patch(vec![0; SAMPLES * SAMPLES], holes);
+        let visible = visibility(p.grid.section());
+        let mut f = native_render::cull::Frustum { planes: [[0., 0., 0., 1.]; 6] };
+        f.planes[0] = [1., 0., 0., -8.];
+        f.planes[1] = [-1., 0., 0., 20.];
+        assert!(!visible(&f, [0.; 3]), "between two surviving leaves");
+        f.planes[0][3] = 0.;
+        assert!(visible(&f, [0.; 3]));
+        f.planes[2] = [0., 0., -1., -0.25];
+        assert!(!visible(&f, [0.; 3]));
+        assert!(visible(&f, [0., 0., -0.5]));
     }
 
     #[test]

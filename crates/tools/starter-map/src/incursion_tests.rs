@@ -270,7 +270,7 @@ fn pack_restores_flights_after_open_trim_without_connecting_the_pad() {
     assert_eq!(bsp.refs, original.refs);
     assert_eq!(bsp.nodes_2d, original.nodes_2d);
     let all = pathfind::incursion::tables(&bsp, 123).unwrap();
-    let pad = all.sectors.len() - 5 * pathfind::incursion::FLIGHTS;
+    let pad = all.sectors.len() - pathfind::incursion::LIVE_SURFACES;
     let keep: Vec<_> = (0..all.sectors.len()).map(|i| i < pad).collect();
     let (trimmed,_) = pathfind::trim::keep_sectors(&all,&keep).unwrap();
     let name = "scenarios\\multi\\incursion\\incursion";
