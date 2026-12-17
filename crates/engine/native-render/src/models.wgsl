@@ -450,7 +450,8 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
     let channel = v.tags.x;
     let dx = dpdx(v.uv);
     let dy = dpdy(v.uv);
-    let varied = frame.ambient.w > 0.0 && channel == 11u;
+    // Cliff hulls use face UVs. Only heightfields have a terrain frequency.
+    let varied = channel == 11u;
     var base = ground_sample(v.uv.xy, dx.xy, dy.xy, varied);
     let pixel = fwidth(v.uv.xy);
     let outline_width = fwidth(v.reveal.xyz);

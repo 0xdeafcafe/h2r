@@ -45,9 +45,20 @@ fn fabric_channel(name: &str) -> Option<u8> {
     }
 }
 
-// Channel 11 belongs to terrain. The lamp keeps its installed bitmap.
+// Both the heightfield and the freestanding cliff hulls use these roles.
+pub(crate) fn natural_surface(name: &str) -> bool {
+    matches!(name,
+        r"shad:scenarios\shaders\multi\halo\coagulation\coag_ground"
+        | r"shad:scenarios\shaders\multi\halo\coagulation\coag_rocks"
+        | r"shad:scenarios\shaders\multi\halo\coagulation\blood_cliffs"
+        | "starter/covenant_rock"
+    )
+}
+
+// Only fabric replaces its bitmap. Rocks and lamps retain their source.
 fn surface_channel(name: &str) -> Option<u8> {
     match name {
+        _ if natural_surface(name) => Some(11),
         "starter/forerunner_light" => Some(12),
         _ => fabric_channel(name),
     }
@@ -677,6 +688,23 @@ mod tests {
         assert!(built.iter().find(|(light, _)| *light == "draft").unwrap().1.formation.spans.is_empty());
         assert_eq!(fabric_channel("incursion/mesh_trim"), None);
         assert_eq!(fabric_channel("starter/human_wall"), None);
+    }
+
+    #[test]
+    fn cliff_hulls_share_the_ground_channel_without_tagging_the_structure() {
+        let cliff = r"shad:scenarios\shaders\multi\halo\coagulation\blood_cliffs";
+        assert_eq!(fabric_channel(cliff), None);
+        let mut built = groups(1, &[
+            one_box(cliff, "quick"),
+            one_box("starter/human_wall", "quick"),
+            one_box("starter/covenant_rock", "quick"),
+        ], None, None, &|_| None);
+        bind_surfaces(false, &mut built);
+        assert!(built[0].1.formation.spans.is_empty());
+        bind_surfaces(true, &mut built);
+        let mut spans = built[0].1.formation.spans.to_vec();
+        spans.sort_by_key(|(_, r, _)| r.start);
+        assert_eq!(spans, [(0, 0..24, 11), (0, 48..72, 11)]);
     }
 
     #[test]

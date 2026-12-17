@@ -172,7 +172,7 @@ pub async fn run<H: Callout>(h: &mut H, fr: &Frame, set: u32) -> bool {
                         )
                         .await;
                     if r.eax as u8 != 0 {
-                        lift_under(h, &mut s, &mut f, fr, set, e, row, r.esi).await;
+                        lift_under(h, &mut s, &mut f, fr, set, e, row, shape).await;
                     }
                     up = h.read_u32(UP);
                 }
@@ -215,7 +215,7 @@ pub async fn run<H: Callout>(h: &mut H, fr: &Frame, set: u32) -> bool {
 /// `20640b` to `206654`: the probe hit; the spring under the hover band,
 /// rippled, along the hit's normal (`a + 104`), into `e + 40`.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-async fn lift_under<H: Callout>(h: &mut H, s: &mut Sse, f: &mut Fpu, fr: &Frame, set: u32, e: u32, row: u32, esi: u32) {
+async fn lift_under<H: Callout>(h: &mut H, s: &mut Sse, f: &mut Fpu, fr: &Frame, set: u32, e: u32, row: u32, shape: u32) {
     let (buffer, l) = (fr.buffer, |o: u32| fr.l(o));
     let p = move |o: i32| e.wrapping_add(o as u32);
     let zero = 0.0f32;
@@ -314,8 +314,8 @@ async fn lift_under<H: Callout>(h: &mut H, s: &mut Sse, f: &mut Fpu, fr: &Frame,
         f.faddp();
         h.write_u32(l(0x14), f.store(true));
         let phase = h.read_u32(l(0x14));
-        // 2065cd keeps ESI from the probe and ECX from the clock read at 206568.
-        let noise = GuestCall::new(NOISE).eax(8).ecx(clock).esi(esi).args([phase]);
+        // 2065cd keeps the probe shape in ESI (2063e6) and the clock in ECX (206568).
+        let noise = GuestCall::new(NOISE).eax(8).ecx(clock).esi(shape).args([phase]);
         let r = h.call("contact forces noise 17c900", noise).await;
         let n = s.mul(f32::from_bits(r.xmm0 as u32), h.f32_at(K_RIPPLE_SCALE));
         let n = s.add(n, h.f32_at(K_RIPPLE_BIAS));

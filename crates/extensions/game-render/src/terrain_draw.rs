@@ -134,11 +134,8 @@ type SurfaceSpan = (usize, std::ops::Range<usize>, u8);
 
 fn ground_spans(spans: &mut Vec<SurfaceSpan>, index: usize, model: &Model, materials: &[String]) {
     for draw in &model.draws {
-        match materials[usize::from(draw.material)].as_str() {
-            r"shad:scenarios\shaders\multi\halo\coagulation\coag_ground"
-            | r"shad:scenarios\shaders\multi\halo\coagulation\coag_rocks"
-            | "starter/covenant_rock" => {}
-            _ => continue,
+        if !instance_draw::natural_surface(&materials[usize::from(draw.material)]) {
+            continue;
         }
         let start = draw.first_index as usize;
         for cell in model.indices[start..start + draw.index_count as usize].chunks_exact(6) {
