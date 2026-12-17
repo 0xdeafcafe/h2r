@@ -2243,11 +2243,15 @@ mod tests {
         assert_eq!(bytes_at(&app, tag_tests::WEAP + 6, 2), [1, 0]);
         assert!(h.studio.tags.panel.listed.is_empty(), "a segment needs no dialog");
 
-        // A number no name has, via the row menu.
-        h.step(&mut app, &Step::Click("Mode##label".into(), Button::Right)).unwrap();
-        h.step(&mut app, &click("Enter a number...##pick-number")).unwrap();
-        h.step(&mut app, &Step::Type("9".into())).unwrap();
-        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
+        // The entire segment opens the same field menu as the label.
+        h.step(&mut app, &Step::Click("On###choose-1".into(), Button::Right)).unwrap();
+        h.scene.find("Reset to saved").unwrap();
+        h.scene.find("Copy field").unwrap();
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+        // An unnamed number from a tag edit survives the segmented control.
+        let edit = crate::app::tag_api::set_field(&app.tags, weap, "mode", &serde_json::json!(9)).unwrap();
+        app.dispatch(Action::Tag(edit));
+        app.dispatch(Action::Tag(crate::app::TagAction::Seal));
         h.frames(&mut app, 2).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::WEAP + 6, 2), [9, 0]);
         let drawn = &h.studio.tags.panel.drawn;

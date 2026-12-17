@@ -978,6 +978,8 @@ impl Studio {
         if self.viewport.modal_active() {
             return;
         }
+        use crate::app::interact::Clip;
+        interact::note_value_clip(matches!(app.clip(), Some(Clip::Field { .. } | Clip::Text(_) | Clip::TagPath(_))));
         interact::note_fields_clip(match app.clip() {
             Some(crate::app::interact::Clip::Fields(group)) => Some(group),
             _ => None,

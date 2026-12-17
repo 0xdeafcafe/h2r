@@ -2007,10 +2007,11 @@ impl Cx<'_, '_> {
             return;
         }
         if theme::MenuEntry::new("Copy value").icon(icon::COPY).key(&keys::keys("copy")).show(ui) {
-            pick::set_system_text(ui, &row::value_text(self.doc, self.tag, at, f));
+            let value = row::value_text(self.doc, self.tag, at, f);
+            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Text(value))));
         }
         if theme::MenuEntry::new("Copy path").icon(icon::COPY).show(ui) {
-            pick::set_system_text(ui, &r.path);
+            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Text(r.path.clone()))));
         }
         let element = self.prefix.trim_end_matches('.').to_owned();
         let names = match pick::picked_rows() {
@@ -2027,11 +2028,18 @@ impl Cx<'_, '_> {
             })));
         }
         let group = pick::fields_clip();
-        let why = r.read_only.or(group.is_none().then_some("Copy a field or section first"));
-        if theme::MenuEntry::new("Paste").icon(icon::PLUS).key(&keys::keys("paste")).why(why).show(ui)
-            && let Some(group) = group
-        {
-            pick::ask_review(self.tag, element, group);
+        let system = pick::system_text(ui);
+        let empty = group.is_none() && !pick::value_clip() && system.as_deref().is_none_or(str::is_empty);
+        let why = r.read_only.or(empty.then_some("Copy a value, field or section first"));
+        if theme::MenuEntry::new("Paste").icon(icon::PLUS).key(&keys::keys("paste")).why(why).show(ui) {
+            if let Some(group) = group {
+                pick::ask_review(self.tag, element, group);
+            } else {
+                self.actions.push(Action::Clipboard(ClipAction::Paste {
+                    to: crate::app::interact::PasteTo::Field { tag: self.tag, path: r.path.clone() },
+                    system,
+                }));
+            }
         }
         ui.separator();
         for (label, key, disc) in [("Reset to saved", "revert", false), ("Reset to disc", "revert_disc", true)] {
