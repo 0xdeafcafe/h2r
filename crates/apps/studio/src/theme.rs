@@ -3698,6 +3698,11 @@ thread_local! {
     static NUMBER_REFOCUS: Cell<Option<u32>> = const { Cell::new(None) };
 }
 
+/// Enter a number by keyboard through the same path as a click.
+pub(crate) fn focus_number(ui: &Ui, id: &str) {
+    NUMBER_REFOCUS.with(|r| r.set(Some(ui.get_id(id).raw())));
+}
+
 /// Whether a number box holds the keys, what is typed in it (tests).
 #[cfg(test)]
 pub(crate) fn number_typing() -> Option<String> {

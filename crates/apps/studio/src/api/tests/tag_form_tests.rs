@@ -386,6 +386,18 @@ fn a_rows_reset_puts_the_file_value_back() {
     assert_eq!(crate::app::tag_api::reset(&app.tags, weap, "speed"), Ok(None), "nothing to put back");
     app.dispatch(Action::Undo);
     assert_eq!(speed(&app), 4.0, "the reset is one step");
+
+    // A package changes Saved, leaving Disc untouched.
+    app.tags.fold_base();
+    let reset = |app: &App, disc| crate::app::tag_api::reset_to(&app.tags, weap, "speed", disc).unwrap();
+    assert_eq!(reset(&app, false), None);
+    app.dispatch(Action::Tag(reset(&app, true).unwrap()));
+    app.dispatch(Action::Tag(crate::app::TagAction::Seal));
+    assert_eq!(speed(&app), 2.5);
+    assert_eq!(reset(&app, true), None);
+    app.dispatch(Action::Tag(reset(&app, false).unwrap()));
+    assert_eq!(speed(&app), 4.0);
+    assert!(crate::app::tag_api::reset_to(&app.tags, weap, "parts", true).is_err());
 }
 
 /// `tag.table` reads a page of a list's element table with its head: the

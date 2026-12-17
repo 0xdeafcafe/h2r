@@ -12,10 +12,11 @@
 //!  │  sound › weapons › name ⎘                                                 │
 //! B│Wave  Tag data  Bytes  Live ●  Changes ●3                               ⟩│ TABS_H 32
 //! C│(the tab's tools: search, views, filters)                                │ TOOLBAR_H 34
+//!  │Description · storage · range · Disc · Saved                              │ HELP_H 20
 //! D│Sound › Flags                                                           ⎘│ PATH_BAR_H 28
 //! E├──────────────┬───────────────────────────────────────┬────────────────┤
-//!  │Outline     ⋯ │▌Label ......... ? │ value ≤ 280  unit ⋯│Preview ──── ⟩  │
-//!  │▾ Sound    13 │▌Label ......... ? │ value ≤ 280       ⋯│                │
+//!  │Outline     ⋯ │▌Label .........   │ value ≤ 280  unit ⋯│Preview ──── ⟩  │
+//!  │▾ Sound    13 │▌Label .........   │ value ≤ 280       ⋯│                │
 //! F│path · +0x4C · 8 bytes        ! 1 problem      ● Live · lockout  Halo 2 Xbox│ STATUS_H 24
 //! ```
 //!   every pane's first row on one top edge; panes have no inset; a grip
@@ -46,6 +47,8 @@ pub const EDGE: f32 = theme::WINDOW_PADDING[0];
 pub const HEAD_H: f32 = theme::PANE_HEAD_H;
 pub const TABS_H: f32 = 32.0;
 pub const TOOLBAR_H: f32 = 34.0;
+/// One caption below the tools, also reserved while the cursor is clear.
+pub const HELP_H: f32 = 20.0;
 pub const STATUS_H: f32 = 24.0;
 /// The head's second row, where the commands go on a document under
 /// [`HEAD_TWO_ROWS_UNDER`] wide.
