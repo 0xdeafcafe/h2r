@@ -4366,6 +4366,49 @@ impl Provider for Colors {
 }
 
 #[test]
+fn indexed_methods_match_the_provider_overlay_in_listing_order() {
+    let api = Api::new();
+    let mut expected = METHODS.to_vec();
+    for provider in &api.providers {
+        for definition in provider.methods() {
+            if let Some(slot) = expected.iter_mut().find(|d| d.name == definition.name) {
+                *slot = definition;
+            } else {
+                expected.push(definition);
+            }
+        }
+    }
+    let table = api.method_table();
+    assert_eq!(table.ordered, expected);
+    for d in &expected {
+        assert_eq!(table.get(d.name), Some(d));
+    }
+}
+
+#[test]
+fn late_provider_shapes_are_live_and_local_to_their_api() {
+    struct Dynamic(std::rc::Rc<std::cell::Cell<bool>>);
+    impl Provider for Dynamic {
+        fn methods(&self) -> Vec<MethodDef> {
+            if self.0.get() { Colors.methods() } else { Vec::new() }
+        }
+        fn call(&mut self, _: &mut App, _: &str, _: &Value) -> Option<Reply> {
+            None
+        }
+    }
+    let enabled = std::rc::Rc::new(std::cell::Cell::new(false));
+    let ready = |api: &Api| api.method_table().get(m::MODEL_COLORS).unwrap().planned.is_none();
+    let mut api = Api::new();
+    api.register(Box::new(Dynamic(enabled.clone())));
+    assert!(!ready(&api));
+    enabled.set(true);
+    assert!(ready(&api));
+    assert!(!ready(&Api::new()));
+    enabled.set(false);
+    assert!(!ready(&api));
+}
+
+#[test]
 fn a_registered_provider_answers_a_planned_method() {
     let t = Temp::new("provider");
     let mut app = app(&t);

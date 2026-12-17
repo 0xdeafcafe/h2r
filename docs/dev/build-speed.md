@@ -346,6 +346,11 @@ nextest archive for `studio`, `studio-director` and `studio-proto`. Both CI and
 `cargo xtask test -p studio` run the companion tests in the library.
 The optional macOS Rules web view tests live there too.
 
+The API suite runs every method example against a fresh editor.
+`Api::call` in `crates/apps/studio/src/api/mod.rs` looks up built-in
+method definitions in a shared index. Each editor keeps its own
+handlers and applies any extra registrations on each call.
+
 The archive and Studio-only `cargo xtask test` runs use a fixed test
 identity (unknown commit and branch, Unix time zero). Moving HEAD alone
 leaves the test build reusable. This applies to the normal test tier

@@ -102,7 +102,9 @@ pub trait Provider {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply>;
 }
 
-/// Registers every tool's provider. Each lane adds its line here.
+/// Registers every tool's provider. These providers' method definitions
+/// are shared across API instances. Keep their shapes independent of
+/// per-session state. Handlers still belong to one instance.
 pub fn register(api: &mut Api) {
     api.register(Box::new(super::campaign_evolved_scan::EvolvedScanApi));
     // studio-tags: every field of any tag through the Tags tool's commands.
