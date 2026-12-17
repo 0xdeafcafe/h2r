@@ -495,9 +495,11 @@ Tags tool. A field named by the navigation (`nav.go`, `tag.view`) is
 focused in the Tags tool as in the inspector.
 
 Numbers drag. A `char[n]` field edits one string, with a byte counter
-while typing. Up to four named options appear as segments and longer
-lists open beneath the value. A choice with no named options opens a
-number box. Unknown values stay intact until edited.
+while typing.
+
+Up to four named options appear as segments and longer lists open beneath
+the value. A choice with no named options opens a number box. Unknown
+values stay intact until edited.
 
 A switches field shows a checkbox grid. Grids with more than twelve
 switches fold to a count and the active names. See

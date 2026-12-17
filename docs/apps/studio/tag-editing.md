@@ -154,7 +154,7 @@ The title and top inset put the first field 32 pt below that
 | Head | 56 (90 under 560 wide) | The kind tile, the title, the kind chip, the scope chip and the unsaved count, the path with **Copy**; Back and Forward (a right-click lists the chain's last 12 places, `battle_rifle › Tag data`), Ask, **Tag actions** and **Save** |
 | Tabs | 32 | The kind tab, Tag data, Bytes, Live and Changes ([Tabs](#tabs)); at the right a kind tab's views, the drawer's buttons (narrow) and the side panel's fold |
 | Toolbar | 34 per line | The tab's tools: on Tag data the search, the **Changed** and **Unnamed** chips, **Compare**, and open and fold all ([Finding a field](tag-fields.md#finding-a-field)) |
-| Help | 20 | Description, storage, range, Disc and Saved for the cursor row |
+| Help | 20 | Description, storage, range, Disc and Saved for the cursor's row; the row keys until one is current |
 | Path bar | 28, pinned | Where the form is (`ui/tags/path_bar.rs`) |
 | Body | the rest | The outline, the form, the second pane and the aside by width; each scrolls on its own and the page never does |
 | Status bar | 24 | The selection, the problems, the live state (a click opens Live), the format, the size and the maps holding the tag |
@@ -337,19 +337,25 @@ map.`, and no row has a chip.
 
 ## Keys
 
-Tag data opens with the cursor on the first field. A 1 pt accent outline
-follows it through the rows the form draws, including folded heads.
-Enter starts an edit. Tab commits to the draft and starts editing the
-next row.
+Tag data opens with no cursor row, and the help line under the toolbar
+holds the row keys. The first row key puts a 1 pt accent outline on the
+cursor's row and its description, storage, range, Disc and Saved in the
+help line. The outline follows the cursor through the rows the form
+draws, including folded heads.
+
+A click moves the cursor to the row clicked and takes the outline off:
+the help line keeps that row, and the next key moves on from it. Enter
+starts an edit. Tab commits to the draft and starts editing the next
+row.
 
 | Key | On a row | In a control |
 |---|---|---|
-| ↑ ↓ | Previous or next row | Step a number or move in a list or grid |
+| ↑ ↓ | From no row, the first or last field; then the previous or next row | Step a number or move in a list or grid |
 | ← → | Fold or open a section or list, change tabs or choose a segment | Move the caret or move across a grid |
 | Enter | Edit the value, open a picker or toggle a head | Commit and return to the row |
-| Space | Toggle a switch or play a sound reference | Type a space in text |
-| Tab, ⇧Tab | Edit the next or previous field | Commit and move the same way |
-| Esc | Clear the cursor | Cancel and return to the row |
+| Space | Toggle a switch or play a sound reference. With no row outlined, peek the row under the pointer, as Space does everywhere | Type a space in text |
+| Tab, ⇧Tab | Edit the next or previous field. From no row Tab goes through the [Summary](tag-fields.md#tag-data-summary) first, its tiles then **n changed**; Tab off that edits the first field, and ⇧Tab off the first field returns to the Summary | Commit and move the same way |
+| Esc | Clear the cursor, or the Summary's focus | Cancel and return to the row |
 | ⌥Enter | Open the row menu | |
 | ⌘⌫, ⌥⌘⌫ | Reset to Saved or Disc | |
 | ⌥⌘↑, ⌥⌘↓ | Previous or next section | |

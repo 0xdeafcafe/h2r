@@ -71,6 +71,12 @@ pub fn keys(id: &str) -> String {
     TAG_PAGE.iter().find(|k| k.id == id).map_or_else(String::new, |k| platform(k.keys))
 }
 
+/// The help line while no row is current: the keys that drive the rows,
+/// each from this table as the platform writes it.
+pub fn hint() -> String {
+    format!("{} {} rows · {} edits · {} next row · {} every key", keys("up"), keys("down"), keys("edit"), keys("next"), keys("help"))
+}
+
 /// `words` and the keys of `id`, as a tooltip shows them: `Save  ⌘S`.
 pub fn tip(words: &str, id: &str) -> String {
     match keys(id) {

@@ -134,7 +134,8 @@ impl Cx<'_, '_> {
         let toggled = theme::press_box(ui, &r.label, [(add - GAP - x).max(1.0), head]).0
             || (head_key && (key == Some("edit")
                 || (open && key == Some("left")) || (!open && matches!(key, Some("right" | "tab_edit")))));
-        let context = ui.is_window_hovered() && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right)
+        let context = ui.is_window_hovered_with_flags(dear_imgui_rs::WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM)
+            && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right)
             && ui.is_mouse_hovering_rect(top, [right, y + head + if stacked { h } else { 0.0 }]);
         if ui.is_item_clicked() {
             self.click(at, layout, r);
@@ -244,8 +245,11 @@ impl Cx<'_, '_> {
                 }
                 if matches!(key, Some("edit" | "tab_edit")) {
                     self.st.cursor.editing = table;
+                    self.st.cursor.by_pointer = false;
                 }
-                self.st.help_line = format!("{} · {}", r.label, titles::text(&titles, shown));
+                if self.st.cursor.marked {
+                    self.st.help_line = format!("{} · {}", r.label, titles::text(&titles, shown));
+                }
             }
             let element_top = ui.cursor_screen_pos();
             if table && let Some(i) = self.element_table(r, &list, child, shown) {
@@ -260,7 +264,7 @@ impl Cx<'_, '_> {
                 }
                 self.element_actions(r, &list, child, shown, n > 1);
             }
-            if element && !table {
+            if element && !table && self.st.cursor.by_keys {
                 super::cursor::ring(ui, element_top, right, ui.cursor_screen_pos()[1] - theme::space().item_spacing[1]);
             }
             self.scope_line(r, shown, n, table);

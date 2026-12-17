@@ -307,7 +307,19 @@ pub(crate) fn path_bar_trail(doc: &TagDoc, tag: TagId, path: &str, selected: boo
 /// pane has no inset: its first row's top and its text's left stand on
 /// the document grid (`grid`), as every other pane's do.
 fn pane(ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], restore: bool, scroll: &mut f32, body: impl FnOnce()) {
-    theme::placed_pane(ui, id, at, size, WindowFlags::empty(), ChildFlags::NONE, || {
+    placed_pane(ui, id, at, size, WindowFlags::empty(), restore, scroll, body)
+}
+
+/// [`pane`] with the window's own flags. The form's rows own Tab, Enter
+/// and the arrows (`fields::cursor`), so its pane takes no Dear ImGui
+/// navigation inputs: Dear ImGui's own Tab would move the keys into the
+/// first text box it finds as well.
+#[allow(clippy::too_many_arguments)]
+fn placed_pane(
+    ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], flags: WindowFlags, restore: bool, scroll: &mut f32,
+    body: impl FnOnce(),
+) {
+    theme::placed_pane(ui, id, at, size, flags, ChildFlags::NONE, || {
         if restore {
             ui.set_scroll_y(*scroll);
         }
@@ -446,7 +458,19 @@ pub fn fields(
     {
         match keys::pressed(ui) {
             Some("help") => st.shortcut_sheet = true,
-            Some("jump") => st.jump.open = true,
+            // A jump from the keyboard lands on a row: it wears the outline.
+            Some("jump") => {
+                st.jump.open = true;
+                st.panel.cursor_from_keys();
+            }
+            // Space is the outlined row's (a switch, a sound). With no row
+            // outlined the pointer drives the page: Space peeks the row under
+            // it, the chip under the mouse everywhere else.
+            Some("play") if !st.panel.cursor_by_keys() => {
+                let (hovered, current) =
+                    (app.frame.hovered_before.clone(), app.frame.chain.current().map(|l| l.address.clone()));
+                crate::app::frame::peek_toggle(&mut app.frame, hovered, current, ui.io().mouse_pos());
+            }
             _ => {}
         }
     }
@@ -531,7 +555,7 @@ pub fn fields(
         st.panel.prepare_summary(id, changed, picture);
     }
     let f = panes.form;
-    pane(ui, "##tag-form", [ox + f.x, oy], [f.w, height], restore, &mut scroll.form, || {
+    placed_pane(ui, "##tag-form", [ox + f.x, oy], [f.w, height], WindowFlags::NO_NAV_INPUTS, restore, &mut scroll.form, || {
         let _quiet = (!form).then(|| theme::quiet_fields(ui));
         // A narrow page has no outline column: the results stand in the
         // form, under the toolbar's search.
@@ -1543,7 +1567,7 @@ pub(crate) fn export_dialog(dialogs: bool, t: &TagEntry) -> Option<PathBuf> {
     if !dialogs {
         return None;
     }
-    rfd::FileDialog::new()
+    crate::ui::file_dialog::FileDialog::new()
         .set_title("Export a tag")
         .add_filter("Tag bundle", &[tag_bundle::EXTENSION])
         .set_file_name(tag_bundle::default_file_name(&group_text(t.group), &t.name))
@@ -1554,7 +1578,7 @@ pub(crate) fn import_dialog(dialogs: bool) -> Option<PathBuf> {
     if !dialogs {
         return None;
     }
-    rfd::FileDialog::new()
+    crate::ui::file_dialog::FileDialog::new()
         .set_title("Import a tag bundle")
         .add_filter("Tag bundle", &[tag_bundle::EXTENSION])
         .pick_file()

@@ -229,10 +229,19 @@ type Picture = (TextureId, [u32; 2]);
 pub(super) struct State {
     tag: Option<TagId>,
     page: usize,
-    focus: Option<usize>,
+    pub(super) focus: Option<usize>,
     picture: Option<Picture>,
     changed: Option<usize>,
     filtered: bool,
+    /// The Changed button's index: the last place Tab stops at.
+    pub(super) last: usize,
+    /// The card is scrolled out of the form: Tab passes it by.
+    pub(super) out: bool,
+    /// Set by the form before the card draws: this frame's Tab moves
+    /// inside the card.
+    pub(super) takes: bool,
+    /// The rows handed the keys back: the card takes them at its end.
+    pub(super) enter_end: bool,
 }
 
 impl PanelState {
@@ -350,16 +359,23 @@ impl State {
         let io = ui.io();
         let tab = ui.is_key_pressed_with_repeat(Key::Tab, false)
             && !io.want_text_input() && !io.key_super() && !io.key_ctrl() && !io.key_alt();
+        // The form (`PanelState::begin_rows`) says whose key Tab is this
+        // frame: the card's, or the rows' once Tab has left the card.
+        self.out = ui.scroll_y() >= foot - y + theme::control_h();
+        self.last = n;
         if !ui.is_window_focused() || ui.is_any_item_active() || ui.is_mouse_clicked(MouseButton::Left)
-            || ui.is_key_pressed(Key::Escape) || ui.scroll_y() >= foot - y + theme::control_h()
+            || ui.is_key_pressed(Key::Escape) || self.out
         {
             self.focus = None;
-        } else if tab {
+        } else if tab && self.takes {
             self.focus = if io.key_shift() {
                 self.focus.map_or(Some(n), |i| i.checked_sub(1))
             } else {
                 self.focus.map_or(Some(0), |i| (i < n).then_some(i + 1))
             };
+        }
+        if std::mem::take(&mut self.enter_end) {
+            self.focus = Some(n);
         }
         let mut jump = None;
         for (i, tile) in tiles.iter().enumerate() {

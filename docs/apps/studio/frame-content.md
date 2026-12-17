@@ -419,7 +419,7 @@ the full chain.
 
 | Key | Does (`shortcuts::TABLE`, everywhere) |
 |---|---|
-| Space | peek: the card of the chip or row the mouse is over (the bench in front's when none is); Space again, Esc, any click or the pointer on another row closes it. The chain does not move |
+| Space | peek: the card of the chip or row the mouse is over (the bench in front's when none is); Space again, Esc, any click or the pointer on another row closes it. The chain does not move. On Tag data an outlined row takes Space first ([Keys](tag-editing.md#keys)); with no row outlined Space peeks |
 | Cmd+[ , Cmd+], mouse buttons 4 and 5, the tag head's two arrows | Back and Forward through what the Bench showed (`ui::frame::step`): along the chain first (`Chain::back`, `Chain::forward`), else through the tags visited in the open map (`NavAction::Back`, `NavAction::Forward`); nothing closes |
 
 The chain row's links are the chips Space reaches today (`Frame::hovered`).

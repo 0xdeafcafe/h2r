@@ -68,7 +68,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use dear_imgui_rs::{
-    ListClipper, StyleColor, TreeNodeToken, Ui,
+    ListClipper, StyleColor, TreeNodeToken, Ui, WindowHoveredFlags,
 };
 use map::{FourCC, TagId};
 use scenario_edit::{Role, Scenario};
@@ -1336,7 +1336,7 @@ impl Cx<'_, '_> {
                 || (self.st.has_field_focus(self.tag) && self.st.focus_blocks.contains(&r.address))
         });
         let changed = named.iter().chain(foot).filter(|r| r.edited || r.saved_edited).count();
-        let mut open = target || self.st.sections.get(&key).copied().unwrap_or(!own || name.is_empty() || changed > 0);
+        let mut open = target || self.st.sections.get(&key).copied().unwrap_or(!own || name.is_empty());
         let place = Place::Section(at, name.to_owned());
         let here = self.st.cursor.visit(place.clone());
         let keypress = self.st.cursor.key.filter(|_| here);
@@ -1350,7 +1350,7 @@ impl Cx<'_, '_> {
             fields: named.len(),
             changed,
             menu_requested: keypress == Some("menu"),
-            cursor: here,
+            cursor: here && self.st.cursor.by_keys,
             reveal: here && self.st.cursor.moved,
         };
         let names: Vec<_> = named.iter().filter(|r| !matches!(r.field.kind, Kind::Block(_) | Kind::Data))
@@ -1389,7 +1389,7 @@ impl Cx<'_, '_> {
         if toggled {
             self.st.cursor.choose(place.clone());
         }
-        if self.st.cursor.here.as_ref() == Some(&place) {
+        if self.st.cursor.here.as_ref() == Some(&place) && self.st.cursor.marked {
             self.st.help_line = format!("{title} · {} fields · {changed} changed", named.len());
         }
         match command {
@@ -1571,7 +1571,10 @@ impl Cx<'_, '_> {
         self.field(at, layout, r);
         if !matches!(r.field.kind, Kind::Block(_)) {
             let bottom = ui.cursor_screen_pos()[1].max(y + theme::control_h());
-            let over = ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], [right, bottom]);
+            // A click reaches the row while another control is held or being
+            // typed in: Dear ImGui's plain window hover is off then.
+            let over = ui.is_window_hovered_with_flags(WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM)
+                && ui.is_mouse_hovering_rect([x, y], [right, bottom]);
             if self.form && over && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left) {
                 if !self.st.cursor.field(r.address) {
                     self.st.cursor.choose(Place::Field(r.address));
@@ -1590,8 +1593,14 @@ impl Cx<'_, '_> {
             } else {
                 (ui.cursor_screen_pos()[1] - theme::space().item_spacing[1]).max(y + theme::control_h())
             };
-            cursor::ring(ui, [x, y], right, bottom);
-            self.st.help_line = self.help_body(at, r);
+            // The outline comes with a key and goes with a click; the help
+            // line stays for a row the pointer made current.
+            if self.st.cursor.by_keys {
+                cursor::ring(ui, [x, y], right, bottom);
+            }
+            if self.st.cursor.marked {
+                self.st.help_line = self.help_body(at, r);
+            }
         }
         (self.mark_field)(self.tag, r.address);
         if focused {
@@ -2277,15 +2286,26 @@ impl Cx<'_, '_> {
             note = Some((format!("Outside its range ({words}): kept as it is."), theme::WARN));
         }
         let place = self.row;
-        if self.form && let Some(row) = place
-            && ui.is_window_hovered() && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left)
-            && ui.is_mouse_hovering_rect([row.x + row.place.x, row.control_y],
-                [row.x + row.place.x + row.place.w, ui.cursor_screen_pos()[1].max(row.control_y + theme::control_h())])
-        {
-            self.st.cursor.choose(Place::Field(a));
-            self.st.cursor.editing = ui.is_any_item_active() && r.read_only.is_none()
-                && matches!(f.kind, Kind::Int { .. } | Kind::Float { .. } | Kind::Word | Kind::Unknown { .. }
-                    | Kind::Text { .. } | Kind::StringId | Kind::Flags { .. });
+        if self.form && place.is_some() {
+            // A control the pointer edits (a number box enters typing on its
+            // release, a frame after the click) keeps the row in edit while
+            // it is active, so Tab and Escape are the row's.
+            if self.st.cursor.field(a) {
+                let typed = r.read_only.is_none()
+                    && matches!(f.kind, Kind::Int { .. } | Kind::Float { .. } | Kind::Word | Kind::Unknown { .. }
+                        | Kind::Text { .. } | Kind::StringId | Kind::Flags { .. })
+                    && ui.is_item_active();
+                let cursor = &mut self.st.cursor;
+                if typed && !cursor.by_keys {
+                    cursor.editing = true;
+                    cursor.by_pointer = true;
+                } else if cursor.by_pointer || (!cursor.by_keys && cursor.key.is_none()) {
+                    // The pointer's edit ended with its control, and a key's
+                    // edit ended with a click elsewhere.
+                    cursor.editing = typed;
+                    cursor.by_pointer = typed;
+                }
+            }
         }
         self.tail(r);
         if let (Some(row), Some((text, tone))) = (place, note) {
@@ -3784,7 +3804,14 @@ group weap 0x10
             h.step(&mut app, &Step::Wait(2)).unwrap();
             assert_eq!(speed(&app), 4.0, "Tab keeps the typed value; still typing: {:?}", crate::theme::number_typing());
 
-            assert!(h.studio.tags.panel.cursor_on(tag_tests::WEAP + 4), "Tab reaches Flags");
+            assert!(
+                h.studio.tags.panel.cursor_on(tag_tests::WEAP + 4),
+                "Tab reaches Flags; cursor at {}, editing {}, outline {}, typing {:?}",
+                h.studio.tags.panel.cursor_at(),
+                h.studio.tags.panel.editing_row(),
+                h.studio.tags.panel.cursor_by_keys(),
+                crate::theme::number_typing()
+            );
             assert!(h.studio.tags.panel.editing_row());
             let help = &h.studio.tags.panel.help_line;
             assert!(help.contains("Disc ") && help.contains("Saved "), "{help}");

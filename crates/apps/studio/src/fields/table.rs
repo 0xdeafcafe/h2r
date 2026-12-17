@@ -664,9 +664,10 @@ impl Cx<'_, '_> {
                 ui.table_next_column();
                 let menu = format!("##element-actions-{i}");
                 let right = ui.cursor_screen_pos()[0] + sheet::MENU;
-                let context = ui.is_window_hovered() && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right)
+                let context = ui.is_window_hovered_with_flags(dear_imgui_rs::WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM)
+                    && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right)
                     && ui.is_mouse_hovering_rect_with_clip([x, y], [right, y + h], false);
-                if keyboard && i == shown {
+                if keyboard && i == shown && self.st.cursor.by_keys {
                     super::cursor::ring(ui, [x, y], right, y + h);
                 }
                 if theme::row_dots(ui, &format!("##element-more-{i}"), "Element actions", h, on)

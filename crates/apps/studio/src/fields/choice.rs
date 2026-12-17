@@ -129,7 +129,7 @@ impl Cx<'_, '_> {
             self.st.choice_focus = None;
         }
         let keys = r.read_only.is_none() && !ui.io().want_text_input() && if self.form {
-            self.st.cursor.field(r.address) && !self.st.block_keys
+            self.st.cursor.field(r.address) && !self.st.block_keys && self.st.cursor.by_keys
         } else {
             ui.is_window_focused()
         };

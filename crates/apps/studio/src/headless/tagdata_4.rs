@@ -34,18 +34,77 @@ fn down_five_edit_tab_and_escape_keeps_the_value_and_cursor() -> Result<()> {
     h.frames(&mut app, 4)?;
     open_data(&mut h, &mut app, tag, false)?;
     h.frames(&mut app, 6)?;
-    assert!(h.studio.tags.panel.cursor_on(base));
+    // The page opens with no cursor row: no outline, and the help line
+    // holds the row keys.
+    assert!(!h.studio.tags.panel.cursor_on(base), "a row is the cursor's at open");
+    assert!(!h.studio.tags.panel.cursor_by_keys());
+    assert!(h.studio.tags.panel.help_line.contains("every key"), "{}", h.studio.tags.panel.help_line);
     h.step(&mut app, &Step::Key(Key::DownArrow, 5))?;
-    assert!(h.studio.tags.panel.cursor_on(base + 0x14));
+    // From no row, five steps land on the fifth field, outlined.
+    assert!(h.studio.tags.panel.cursor_on(base + 0x10));
+    assert!(h.studio.tags.panel.cursor_by_keys());
+    let sixth = app.tags.read(tag, base + 0x14, 4).unwrap();
     h.step(&mut app, &Step::Key(Key::Enter, 1))?;
     h.step(&mut app, &Step::Type("42".into()))?;
     h.step(&mut app, &Step::Key(Key::Tab, 1))?;
     assert!(h.studio.tags.panel.editing_row());
     h.step(&mut app, &Step::Key(Key::Escape, 1))?;
-    assert_eq!(app.tags.read(tag, base + 0x14, 4).unwrap(), 42u32.to_le_bytes());
-    assert_eq!(app.tags.read(tag, base + 0x18, 4).unwrap(), 7u32.to_le_bytes());
-    assert!(h.studio.tags.panel.cursor_on(base + 0x18));
+    assert_eq!(app.tags.read(tag, base + 0x10, 4).unwrap(), 42u32.to_le_bytes());
+    assert_eq!(app.tags.read(tag, base + 0x14, 4).unwrap(), sixth, "Escape cancels the next row's edit");
+    assert!(h.studio.tags.panel.cursor_on(base + 0x14));
     assert!(!h.studio.tags.panel.editing_row());
+    Ok(())
+}
+
+/// The row outline comes with a key and goes with a click, as on the Games
+/// page. A clicked row stays the cursor's, so the next key moves on from it,
+/// and its help stays in the line.
+#[test]
+fn a_clicked_row_wears_no_outline_until_a_key_moves_the_cursor() -> Result<()> {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else { return Ok(()) };
+    let temp = crate::app::shell_tests::Temp::new("tagdata-4-outline");
+    let (mut app, ..) = tag_tests::app(&temp.0);
+    let tag = tag_tests::weap_id();
+    let base = tag_tests::WEAP;
+    let out = std::env::var_os("RUSH_KEEP").map(std::path::PathBuf::from)
+        .unwrap_or_else(super::frame_shots::out_dir).join("tagdata-4");
+    std::fs::create_dir_all(&out)?;
+    let file = |name: &str| out.join(format!("outline-{name}.png"));
+    let row = |h: &Headless, at: u32, outline: bool| {
+        let p = &h.studio.tags.panel;
+        assert!(p.cursor_on(at), "cursor at {}", p.cursor_at());
+        assert_eq!(p.cursor_by_keys(), outline, "outline");
+    };
+    h.frames(&mut app, 4)?;
+    open_data(&mut h, &mut app, tag, false)?;
+    h.screenshot(&mut app, 6, &file("rest"))?;
+    assert_eq!(h.studio.tags.panel.cursor_at(), "None", "a row is the cursor's at open");
+
+    // A click on the Speed label makes that row current: its help shows,
+    // with no outline.
+    h.step(&mut app, &Step::Click("Speed##label".into(), Button::Left))?;
+    h.screenshot(&mut app, 2, &file("off-after-click"))?;
+    assert!(h.studio.tags.panel.cursor_on(base), "the clicked row is the cursor's");
+    assert!(!h.studio.tags.panel.cursor_by_keys(), "a clicked row wears no outline");
+    let help = h.studio.tags.panel.help_line.clone();
+    assert!(help.contains("Disc ") && help.contains("Saved "), "{help}");
+
+    // Down moves the cursor from the clicked row: the Flags row wears the outline.
+    h.step(&mut app, &Step::Key(Key::DownArrow, 1))?;
+    h.screenshot(&mut app, 2, &file("on-after-key"))?;
+    row(&h, base + 4, true);
+
+    // A click takes the outline off; its row is the cursor's again.
+    h.step(&mut app, &Step::Click("Speed##label".into(), Button::Left))?;
+    assert!(h.studio.tags.panel.cursor_on(base));
+    assert!(!h.studio.tags.panel.cursor_by_keys(), "a click hides the outline");
+
+    // Escape clears the cursor, and the line holds the row keys again.
+    h.step(&mut app, &Step::Key(Key::DownArrow, 1))?;
+    h.step(&mut app, &Step::Key(Key::Escape, 1))?;
+    assert_eq!(h.studio.tags.panel.cursor_at(), "None", "Escape clears the cursor");
+    assert!(h.studio.tags.panel.help_line.contains("every key"), "{}", h.studio.tags.panel.help_line);
     Ok(())
 }
 
@@ -127,8 +186,17 @@ fn popup(h: &mut Headless, app: &mut App, at: &str, button: Button) -> Result<Ve
 fn dismiss(h: &mut Headless, app: &mut App) -> Result<()> {
     h.step(app, &Step::Key(Key::Escape, 1))?;
     h.frames(app, 3)?;
-    anyhow::ensure!(!h.scene.windows.iter().any(|w| w.name.starts_with("##Popup") || w.name.contains("tag-shortcuts")),
-        "Escape left a popup open");
+    let left: Vec<String> = h
+        .scene
+        .windows
+        .iter()
+        .filter(|w| w.name.starts_with("##Popup") || w.name.contains("tag-shortcuts"))
+        .map(|w| {
+            let first: Vec<String> = h.scene.items.iter().filter(|i| i.window == w.name && !i.label.starts_with("##Popup") && !i.label.is_empty()).map(|i| i.label.clone()).take(3).collect();
+            format!("{} at {:?} {:?}", w.name, w.rect, first)
+        })
+        .collect();
+    anyhow::ensure!(left.is_empty(), "Escape left a popup open: {left:?}");
     Ok(())
 }
 
@@ -163,7 +231,7 @@ fn every_visible_more_opens_at_least_two_items_on_three_tags() -> Result<()> {
                 }
                 for (menu, at) in buttons {
                     popup(&mut h, &mut app, &at, Button::Left).map_err(|e| anyhow!("{name} {path:?} {menu}: {e:#}"))?;
-                    dismiss(&mut h, &mut app)?;
+                    dismiss(&mut h, &mut app).map_err(|e| anyhow!("{name} {path:?} {menu} opened at {at}: {e:#}"))?;
                 }
             }
             pending.retain(|p| p.0 != group);
@@ -189,7 +257,12 @@ fn cursor_help_menus_and_shortcuts_at_1440_and_1100() -> Result<()> {
         let file = |name| out.join(format!("{w}x{height}-{name}.png"));
         h.frames(&mut app, 4)?;
         open_data(&mut h, &mut app, tag, false)?;
-        h.screenshot(&mut app, 8, &file("cursor-help"))?;
+        // At rest no row is the cursor's: the line under the toolbar holds the row keys.
+        h.screenshot(&mut app, 8, &file("rest"))?;
+        assert!(h.studio.tags.panel.help_line.contains("every key"), "{}", h.studio.tags.panel.help_line);
+        // A key brings the outline and the row's help.
+        h.step(&mut app, &Step::Key(Key::DownArrow, 1))?;
+        h.screenshot(&mut app, 2, &file("cursor-help"))?;
         assert!(h.studio.tags.panel.help_line.contains("Saved "));
         for name in ["page", "section", "row", "shortcuts", "list", "element"] {
             if name == "list" {

@@ -187,7 +187,7 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let pitch = ((width + GAP) / cols as f32).floor();
         let room = (pitch - GAP - 24.0).max(0.0);
-        let keyboard = self.form && self.st.cursor.field(r.address) && !self.st.block_keys;
+        let keyboard = self.form && self.st.cursor.field(r.address) && !self.st.block_keys && self.st.cursor.by_keys;
         let keys = r.read_only.is_none() && (if self.form { keyboard } else { ui.is_window_focused() })
             && !ui.io().want_text_input();
         if keyboard && self.st.cursor.bit.is_none() {

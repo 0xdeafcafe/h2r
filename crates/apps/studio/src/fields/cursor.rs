@@ -13,6 +13,13 @@ pub(super) enum Place {
     Element(u32),
 }
 
+/// The keys that act on the cursor's row. One of them brings its outline;
+/// the shell's chords (Save, Undo, Find) leave the outline as it is.
+const ROW_KEYS: &[&str] = &[
+    "up", "down", "left", "right", "next", "previous", "section_up", "section_down", "escape", "edit",
+    "menu", "play", "revert", "revert_disc", "add", "remove", "duplicate", "move_up", "move_down",
+];
+
 #[derive(Clone, Default, Debug)]
 pub(super) struct Cursor {
     tag: Option<TagId>,
@@ -24,7 +31,17 @@ pub(super) struct Cursor {
     pub bit: Option<u32>,
     /// Column offset to focus after moving vertically in a table.
     pub column: Option<u32>,
-    first: bool,
+    /// The keys put the cursor on its row, so its 1 pt outline is drawn.
+    /// Any click takes the outline off; the row stays the cursor's, and the
+    /// next key moves on from it.
+    pub by_keys: bool,
+    /// A row is current, by the keys or by a click: the help line
+    /// describes it. Until one is, the line holds the row keys.
+    pub marked: bool,
+    /// The pointer put the row's control in edit (a number box enters
+    /// typing on its release): the edit lasts as long as the control is
+    /// active. An edit a key started lasts until a key or a click ends it.
+    pub by_pointer: bool,
     /// Before and after a live keyboard step, so Escape can put the
     /// value back without overwriting an edit made elsewhere.
     stepped: Option<(u32, Vec<u8>, Vec<u8>)>,
@@ -34,12 +51,17 @@ pub(super) struct Cursor {
 impl Cursor {
     pub fn begin(&mut self, tag: TagId, key: Option<&'static str>) {
         if self.tag != Some(tag) {
-            *self = Self { tag: Some(tag), first: true, ..Self::default() };
+            *self = Self { tag: Some(tag), ..Self::default() };
         }
         self.moved = false;
         if !self.editing {
             self.stepped = None;
             self.column = None;
+        }
+        // The page opens with no cursor row, and a click leaves the cursor's
+        // row without its outline: the first key that acts on a row brings it.
+        if key.is_some_and(|k| ROW_KEYS.contains(&k)) {
+            self.by_keys = true;
         }
         self.key = key;
         match key {
@@ -49,7 +71,8 @@ impl Cursor {
             }
             Some("escape") => {
                 self.here = None;
-                self.first = false;
+                self.by_keys = false;
+                self.marked = false;
                 crate::ui::interact::clear_rows();
             }
             Some(k @ ("next" | "previous" | "up" | "down" | "section_up" | "section_down"))
@@ -62,7 +85,10 @@ impl Cursor {
                 let from = self.order.iter().position(|p| Some(p) == self.here.as_ref());
                 let mut candidates = self.order.iter().enumerate().filter(|(i, p)| {
                     let head = matches!(p, Place::Section(..));
-                    (!sections || head) && (!tab || !head)
+                    // From no row the arrows start at the first or last field;
+                    // a head is reached by moving through it, as Tab skips them.
+                    let fields_only = !sections && (tab || from.is_none());
+                    (!sections || head) && (!fields_only || !head)
                         && from.is_none_or(|n| if back { *i < n } else { *i > n })
                 });
                 let next = if back { candidates.next_back() } else { candidates.next() };
@@ -79,21 +105,21 @@ impl Cursor {
             }
             _ => {}
         }
+        if self.here.is_some() {
+            self.marked = true;
+        }
         self.order.clear();
     }
 
     pub fn visit(&mut self, place: Place) -> bool {
-        if self.first && matches!(place, Place::Field(_)) {
-            self.first = false;
-            self.here = Some(place.clone());
-        }
         let here = self.here.as_ref() == Some(&place);
         self.order.push(place);
         here
     }
 
+    /// The cursor goes to `place` (a click, a jump, a focus): that row is
+    /// current. A click's row shows no outline until a key moves.
     pub fn choose(&mut self, place: Place) {
-        self.first = false;
         if self.here.as_ref() != Some(&place) {
             self.bit = None;
         }
@@ -101,6 +127,7 @@ impl Cursor {
         self.column = None;
         self.stepped = None;
         self.editing = false;
+        self.marked = true;
     }
 
     pub fn step(&mut self, doc: &super::TagDoc, tag: TagId, address: u32, bytes: &[u8]) {
@@ -123,12 +150,19 @@ impl Cursor {
                 }
             }
         }
-        if self.here.as_ref().is_none_or(|p| !self.order.contains(p)) && (self.first || self.here.is_some()) {
+        // The cursor's row left the form (its section folded, its element
+        // closed): the form's first row takes it, its outline as it was.
+        if self.here.as_ref().is_some_and(|p| !self.order.contains(p)) {
             self.here = self.order.first().cloned();
-            self.first = false;
             self.editing = false;
         }
         self.key = None;
+    }
+
+    /// A key started an edit of the cursor's row.
+    pub fn edit_by_keys(&mut self) {
+        self.editing = true;
+        self.by_pointer = false;
     }
 
     pub fn field(&self, address: u32) -> bool {
@@ -160,13 +194,76 @@ impl super::PanelState {
         self.cursor.editing
     }
 
+    /// Where the cursor is, for a test's message.
+    #[cfg(test)]
+    pub(crate) fn cursor_at(&self) -> String {
+        format!("{:?}", self.cursor.here)
+    }
+
+    /// Whether a key has put the cursor on its row: its outline is on.
+    pub fn cursor_by_keys(&self) -> bool {
+        self.cursor.by_keys
+    }
+
+    /// A key of the page outside the rows (a jump) is about to name a row.
+    pub fn cursor_from_keys(&mut self) {
+        self.cursor.by_keys = true;
+    }
+
     pub(super) fn begin_rows(&mut self, ui: &Ui, tag: TagId) {
+        use dear_imgui_rs::MouseButton;
+        let typing = ui.io().want_text_input();
         let blocked = self.block_keys || ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
-            || (ui.io().want_text_input() && !self.cursor.editing);
-        let key = if blocked { None } else { keys::pressed(ui) }.filter(|k| {
-            !ui.io().want_text_input() || matches!(*k, "next" | "previous" | "edit" | "escape" | "up" | "down")
+            || (typing && !self.cursor.editing);
+        let mut key = if blocked { None } else { keys::pressed(ui) }.filter(|k| {
+            !typing || matches!(*k, "next" | "previous" | "edit" | "escape" | "up" | "down")
         });
+        // A click takes the outline off the cursor's row, which stays the
+        // cursor's, and ends the current row until the click names one.
+        if [MouseButton::Left, MouseButton::Right].into_iter().any(|b| ui.is_mouse_clicked(b)) {
+            self.cursor.by_keys = false;
+            self.cursor.marked = false;
+        }
+        // Space toggles or plays the outlined row. With no row outlined the
+        // pointer drives the page, and Space peeks the row under it
+        // (`ui::tags`), as it does everywhere else.
+        if key == Some("play") && !self.cursor.by_keys {
+            key = None;
+        }
+        // The Summary card and the rows take turns with Tab. Inside the
+        // card it is the card's; off the card's last item it edits the
+        // form's first row; with no row outlined and none in edit it enters
+        // the card first. While the card holds it, the rows get no key.
+        let tabbed = matches!(key, Some("next" | "previous"));
+        self.summary.takes = false;
+        match (key, self.summary.focus) {
+            (_, Some(i)) if tabbed && i < self.summary.last => {
+                self.summary.takes = true;
+                key = None;
+            }
+            (Some("next"), Some(_)) => {
+                self.summary.focus = None;
+                self.cursor.here = None;
+            }
+            (_, Some(_)) => {
+                self.summary.takes = tabbed;
+                key = None;
+            }
+            (Some("next" | "previous"), None)
+                if !self.cursor.by_keys && !self.cursor.editing && !self.summary.out =>
+            {
+                self.summary.takes = true;
+                key = None;
+            }
+            _ => {}
+        }
         self.cursor.begin(tag, key);
+        // ⇧Tab off the rows' first field hands the keys back to the card.
+        if key == Some("previous") && !self.cursor.moved && !self.summary.out {
+            self.summary.enter_end = true;
+            self.cursor.by_keys = false;
+            self.cursor.marked = false;
+        }
         if matches!(key, Some("next" | "previous")) {
             // SAFETY: the focused control belongs to this UI thread.
             let active = unsafe { dear_imgui_rs::sys::igGetActiveID() };
@@ -179,7 +276,9 @@ impl super::PanelState {
             self.selected = None;
             self.bytes = None;
         }
-        self.help_line.clear();
+        // A current row's help is written by the row as it draws. Until one
+        // is current, the line says how the keys drive the rows.
+        self.help_line = if self.cursor.marked { String::new() } else { keys::hint() };
     }
 }
 
@@ -225,7 +324,7 @@ impl Cx<'_, '_> {
                     }
                     Kind::Flags { .. } => {
                         self.st.flag_open.insert((self.tag, r.address), true);
-                        self.st.cursor.editing = true;
+                        self.st.cursor.edit_by_keys();
                     }
                     Kind::Enum { values, .. } => {
                         let count = values.iter().filter(|v| super::row::is_name(v)).count();
@@ -237,19 +336,19 @@ impl Cx<'_, '_> {
                             // SAFETY: this is the current UI thread and a live ImGui context.
                             unsafe { dear_imgui_rs::sys::igActivateItemByID(id) };
                         } else {
-                            self.st.cursor.editing = true;
+                            self.st.cursor.edit_by_keys();
                         }
                     }
                     _ if super::colour::form(r.field).is_some() => {}
                     Kind::Text { .. } | Kind::StringId => {
-                        self.st.cursor.editing = true;
+                        self.st.cursor.edit_by_keys();
                         self.ui.set_keyboard_focus_here();
                     }
                     Kind::Float { count, .. } if self.chosen_view(r.field, *count as usize).is_some() => {
                         self.math_asked = Some(r.address);
                     }
                     Kind::Int { .. } | Kind::Float { .. } | Kind::Word | Kind::Unknown { .. } => {
-                        self.st.cursor.editing = true;
+                        self.st.cursor.edit_by_keys();
                         let id = match r.field.kind {
                             Kind::Int { .. } => "##v0",
                             Kind::Float { .. } => "##v-0",

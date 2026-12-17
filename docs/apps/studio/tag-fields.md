@@ -10,9 +10,10 @@ The [field grid](design-standards.md#the-sheet-row) sets the size and position o
 ## Tag data summary
 
 The root form starts with a read-only summary (`fields/summary.rs`).
-Click a tile or focus it with Tab and press Enter to select its field
-and scroll there. The form opens the layer and list element on the way.
-Edit the value on its row.
+Click a tile to select its field and scroll there, or reach it with Tab
+(from no row, or ⇧Tab off the form's first row) and press Enter. The
+form opens the layer and list element on the way. Edit the value on its
+row ([Keys](tag-editing.md#keys)).
 
 | Kind | Facts in display order |
 |---|---|
@@ -83,8 +84,9 @@ Every row ends in a faint `⋯` that brightens on hover or selection.
 Changed editable rows have a reset in the slot before it.
 
 The [row cursor](tag-editing.md#keys) puts the description, storage,
-range, default and Disc and Saved values under the toolbar
-(`Cx::help_body`, `row::baseline`). Field details holds the evidence.
+range, default and Disc and Saved values of the current row under the
+toolbar (`Cx::help_body`, `row::baseline`): a row a key moved to, or one
+clicked. Field details holds the evidence.
 Saved includes the enabled packages. Disc reads the map as shipped.
 
 Open the row menu with `⋯`, ⌥Enter or a right-click anywhere on the row.
