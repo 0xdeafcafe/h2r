@@ -47,7 +47,7 @@ pub fn scrub_bar(ui: &Ui, id: &str, s: Scrub<'_>, width: f32) -> Option<f32> {
     let (x, tw) = (x0 + INSET, (w - 2.0 * INSET).max(1.0));
     let at = |v: f32| x + tw * if s.length > 0.0 { (v / s.length).clamp(0.0, 1.0) } else { 0.0 };
     let p = theme::paint();
-    let r = theme::CONTROL_R;
+    let r = theme::control_r(theme::CONTROL_R);
     p.add_rect([x0, y0], [x0 + w, y0 + SCRUB_H], theme::WELL).filled(true).rounding(r).build();
     if let Some((a, b)) = s.range {
         p.add_rect([at(a), y0 + 1.0], [at(b), y0 + SCRUB_H - 1.0], theme::SELECT_HOVER).filled(true).build();

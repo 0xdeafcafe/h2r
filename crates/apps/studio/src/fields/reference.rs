@@ -258,9 +258,9 @@ fn pick_well(
     let dl = theme::paint();
     let (fill, edge) = theme::form_well(hover || held);
     let line = if state == State::Missing { theme::ERROR } else { edge };
-    dl.add_rect([x, y], [x + width, y + h], fill).rounding(theme::FORM_R).filled(true).build();
+    dl.add_rect([x, y], [x + width, y + h], fill).rounding(theme::control_r(theme::FORM_R)).filled(true).build();
     dl.add_rect([x + 0.5, y + 0.5], [x + width - 0.5, y + h - 0.5], line)
-        .rounding(theme::FORM_R)
+        .rounding(theme::control_r(theme::FORM_R))
         .build();
     let ty = y + ((h - ui.text_line_height()) * 0.5).round();
     let mut left = x + 8.0;

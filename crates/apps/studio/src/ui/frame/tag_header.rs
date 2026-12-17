@@ -389,9 +389,9 @@ impl Chip<'_> {
         let dl = theme::paint();
         let [x, y] = at;
         let fill = if hot && self.chevron { theme::CONTROL_HOVER } else { self.fill };
-        dl.add_rect([x, y], [x + w, y + CHIP_H], fill).rounding(CHIP_R).filled(true).build();
+        dl.add_rect([x, y], [x + w, y + CHIP_H], fill).rounding(theme::pill_r(CHIP_R, CHIP_H)).filled(true).build();
         if let Some(edge) = self.edge {
-            dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + CHIP_H - 0.5], edge).rounding(CHIP_R).build();
+            dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + CHIP_H - 0.5], edge).rounding(theme::pill_r(CHIP_R, CHIP_H)).build();
         }
         let mid = y + CHIP_H * 0.5;
         let mut tx = x + CHIP_PAD;
@@ -551,8 +551,8 @@ impl Studio {
         let tile = [sx + EDGE, sy + TILE_TOP];
         {
             let dl = theme::paint();
-            dl.add_rect([sx, sy], [sx + width, sy + head.height], theme::FRONT_PANE).filled(true).build();
-            dl.add_rect(tile, [tile[0] + TILE, tile[1] + TILE], soft(ink)).rounding(TILE_R).filled(true).build();
+            dl.add_rect([sx, sy], [sx + width, sy + head.height], theme::FRONT_PANE).rounding(theme::pane_r()).filled(true).build();
+            dl.add_rect(tile, [tile[0] + TILE, tile[1] + TILE], soft(ink)).rounding(theme::container_r(TILE_R)).filled(true).build();
         }
         {
             let _icon = theme::icon_size(ui, TILE_GLYPH);
@@ -761,7 +761,7 @@ fn copy_button(ui: &Ui, id: &str, at: [f32; 2]) -> bool {
     let hot = ui.is_item_hovered();
     let dl = theme::paint();
     if hot {
-        dl.add_rect(at, [at[0] + COPY, at[1] + COPY], theme::CONTROL_HOVER).rounding(4.0).filled(true).build();
+        dl.add_rect(at, [at[0] + COPY, at[1] + COPY], theme::CONTROL_HOVER).rounding(theme::control_r(4.0)).filled(true).build();
     }
     let _icon = theme::icon_size(ui, 13.0);
     let size = ui.calc_text_size(icon::COPY);

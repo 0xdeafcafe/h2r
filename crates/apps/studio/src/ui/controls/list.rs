@@ -176,15 +176,15 @@ pub fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
         let top = y + ((THUMB_ROW_H - THUMB) * 0.5).round();
         let (a, b) = ([left, top], [left + THUMB, top + THUMB]);
         match t {
-            RowThumb::Image(tex) => ui.get_window_draw_list().add_image(tex, a, b, [0.0; 2], [1.0; 2], theme::IMAGE),
+            RowThumb::Image(tex) => ui.get_window_draw_list().add_image_rounded(tex, a, b, [0.0; 2], [1.0; 2], theme::IMAGE, theme::container_r(0.0), dear_imgui_rs::DrawFlags::ROUND_ALL),
             RowThumb::Glyph(glyph, colour) => {
-                dl.add_rect(a, b, theme::WELL).filled(true).rounding(theme::CONTROL_R).build();
+                dl.add_rect(a, b, theme::WELL).filled(true).rounding(theme::container_r(theme::CONTROL_R)).build();
                 let _icon = theme::icon_size(ui, theme::ICON_BUTTON_SIZE);
                 let [gw, gh] = ui.calc_text_size(glyph);
                 dl.add_text([(left + (THUMB - gw) * 0.5).round(), (top + (THUMB - gh) * 0.5).round()], colour, glyph);
             }
         }
-        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::LINE_STRONG).rounding(theme::CONTROL_R).build();
+        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::LINE_STRONG).rounding(theme::container_r(theme::CONTROL_R)).build();
         left += THUMB + 10.0;
     }
     let right = x + width - inset - if r.trailing.is_some() { trail + 6.0 } else { 0.0 };
@@ -201,7 +201,7 @@ pub fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
             break;
         }
         let cy = top + line + 2.0;
-        dl.add_rect([cx, cy], [cx + cw, cy + line], theme::WELL).filled(true).rounding(theme::CONTROL_R).build();
+        dl.add_rect([cx, cy], [cx + cw, cy + line], theme::WELL).filled(true).rounding(theme::pill_r(theme::CONTROL_R, line)).build();
         theme::caption_text(ui, &dl, [cx + 5.0, cy + ((line - theme::CAPTION_SIZE) * 0.5).round() - 1.0], theme::FAINT, chip);
         cx += cw + 4.0;
     }

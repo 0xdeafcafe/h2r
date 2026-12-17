@@ -106,7 +106,7 @@ const CUE_H: f32 = 28.0;
 /// cue covers no control.
 fn more_below([x, y]: [f32; 2], [w, h]: [f32; 2], more: bool) {
     let dl = theme::paint();
-    dl.add_rect([x, y], [x + w, y + h], theme::PANE).filled(true).build();
+    dl.add_rect([x, y], [x + w, y + h], theme::PANE).rounding(theme::pane_r()).filled(true).build();
     dl.add_line([x, y + 0.5], [x + w, y + 0.5], theme::LINE).build();
     if more {
         let [cx, cy] = [(x + w * 0.5).round(), (y + h * 0.5).round()];

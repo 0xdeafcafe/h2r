@@ -36,7 +36,7 @@ pub fn section_tabs(ui: &Ui, id: &str, names: &[&str], selected: usize) -> Optio
         let dl = theme::paint();
         if (hovered || held) && !on {
             dl.add_rect([x + 1.0, y0 + 2.0], [x + w - 1.0, y0 + h - 3.0], ink(ui, theme::HOVER))
-                .rounding(theme::CONTROL_R)
+                .rounding(theme::control_r(theme::CONTROL_R))
                 .filled(true)
                 .build();
         }
@@ -265,7 +265,7 @@ pub fn capture_cell(ui: &Ui, id: &str, text: &str, listening: bool, width: f32) 
     theme::paint_face(&dl, [x, y], [x + width, y + h], Face::Well, Press { selected: listening, hovered, held });
     if listening {
         dl.add_rect([x + 0.5, y + 0.5], [x + width - 0.5, y + h - 0.5], ink(ui, theme::ACCENT))
-            .rounding(theme::CONTROL_R)
+            .rounding(theme::control_r(theme::CONTROL_R))
             .build();
     }
     let ty = y + ((h - ui.text_line_height()) * 0.5).round();

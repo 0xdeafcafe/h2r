@@ -610,7 +610,7 @@ fn skeleton(ui: &Ui) {
         let h = theme::row_h();
         ui.dummy([w, h]);
         let share = [0.8, 0.6, 0.7, 0.5, 0.75, 0.55][n];
-        dl.add_rect([x + 8.0, y + 6.0], [x + 8.0 + (w - 16.0) * share, y + h - 6.0], theme::INPUT).rounding(theme::CONTROL_R).filled(true).build();
+        dl.add_rect([x + 8.0, y + 6.0], [x + 8.0 + (w - 16.0) * share, y + h - 6.0], theme::INPUT).rounding(theme::control_r(theme::CONTROL_R)).filled(true).build();
     }
 }
 

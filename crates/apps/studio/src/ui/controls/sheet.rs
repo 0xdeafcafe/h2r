@@ -278,7 +278,7 @@ pub fn checked(ui: &Ui, verdict: Option<Result<(), String>>) -> Option<String> {
         let [x1, y1] = ui.item_rect_max();
         ui.get_window_draw_list()
             .add_rect([x0, y0], [x1, y1], theme::ERROR)
-            .rounding(3.0)
+            .rounding(theme::control_r(3.0))
             .build();
         if ui.is_item_hovered() {
             ui.set_item_tooltip(why);

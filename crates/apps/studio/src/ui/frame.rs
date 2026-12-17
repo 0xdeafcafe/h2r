@@ -597,7 +597,7 @@ impl Studio {
         let shown = app.page_body(page);
         let r = regions(ui, app, top);
         let docked = shown == Body::Dock;
-        let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
+        let _rounding = ui.push_style_var(StyleVar::WindowRounding(theme::pane_r()));
         // The panes sit PANE_GAP apart over one RULE rectangle, so every
         // gap between two of them is one hairline.
         let vp = ui.main_viewport();

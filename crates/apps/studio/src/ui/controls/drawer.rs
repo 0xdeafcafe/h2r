@@ -172,7 +172,7 @@ pub fn head_tabs<'ui>(ui: &'ui Ui, glyph: &str, id: &str, names: &[&str], select
         record(Kind::Tab, &label);
         let dl = theme::paint();
         if let Some(fill) = theme::eased_fill(None, (!on).then_some(theme::HOVER), (!on).then_some(theme::PRESS), hovered, held) {
-            dl.add_rect([at, y + 2.0], [at + w, y + h - 2.0], fill).rounding(theme::CONTROL_R).filled(true).build();
+            dl.add_rect([at, y + 2.0], [at + w, y + h - 2.0], fill).rounding(theme::control_r(theme::CONTROL_R)).filled(true).build();
         }
         let medium = on.then(|| theme::push_medium(ui)).flatten();
         let shown_w = ui.calc_text_size(name)[0];
@@ -460,8 +460,8 @@ pub fn segments(ui: &Ui, id: &str, options: &[Segment<'_>], selected: usize) -> 
     let w = segments_width(ui, options);
     {
         let dl = theme::paint();
-        dl.add_rect([x, y], [x + w, y + h], theme::INPUT).rounding(theme::CONTROL_R).filled(true).build();
-        dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], theme::CONTROL_BORDER).rounding(theme::CONTROL_R).build();
+        dl.add_rect([x, y], [x + w, y + h], theme::INPUT).rounding(theme::control_r(theme::CONTROL_R)).filled(true).build();
+        dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], theme::CONTROL_BORDER).rounding(theme::control_r(theme::CONTROL_R)).build();
     }
     let mut picked = None;
     let pill = ui.get_id(&format!("##{id}-pill")).raw();
@@ -493,7 +493,7 @@ pub fn segments(ui: &Ui, id: &str, options: &[Segment<'_>], selected: usize) -> 
                 (ix + 2.0, ix + sw - 2.0)
             };
             layers.fills();
-            dl.add_rect([l, iy + 2.0], [r, iy + h - 2.0], fill).rounding(theme::CONTROL_R - 1.0).filled(true).build();
+            dl.add_rect([l, iy + 2.0], [r, iy + h - 2.0], fill).rounding((theme::control_r(theme::CONTROL_R) - 1.0).max(0.0)).filled(true).build();
             layers.labels();
         }
         let ty = text_y(ui, iy, h);
@@ -739,7 +739,7 @@ impl<'a> Row<'a> {
             held,
         );
         if let Some(fill) = fill {
-            dl.add_rect(min, max, fill).filled(true).build();
+            dl.add_rect(min, max, fill).rounding(theme::row_r()).filled(true).build();
         }
         if self.selected {
             dl.add_rect(min, [x + RULE_W, y + h], theme::ACCENT).filled(true).build();
@@ -778,7 +778,7 @@ impl<'a> Row<'a> {
             let foot = y + h - 2.0;
             match share {
                 Some(s) => {
-                    dl.add_rect([x, foot], [x + w * s.clamp(0.0, 1.0), y + h], theme::ACCENT).filled(true).build();
+                    dl.add_rect([x, foot], [x + w * s.clamp(0.0, 1.0), y + h], theme::ACCENT).rounding(theme::pill_r(0.0, y + h - foot)).filled(true).build();
                 }
                 None => {
                     let span = w * 0.3;
@@ -786,7 +786,7 @@ impl<'a> Row<'a> {
                     let a = x + (w + span) * phase - span;
                     let (a, b) = (a.max(x), (a + span).min(x + w));
                     if b > a {
-                        dl.add_rect([a, foot], [b, y + h], theme::ACCENT).filled(true).build();
+                        dl.add_rect([a, foot], [b, y + h], theme::ACCENT).rounding(theme::pill_r(0.0, y + h - foot)).filled(true).build();
                     }
                 }
             }
@@ -818,7 +818,7 @@ fn mark_matches(ui: &Ui, dl: &theme::Paint, title: &str, shown: &str, ranges: &[
         let x0 = left + ui.calc_text_size(&shown[..a])[0];
         let x1 = left + ui.calc_text_size(&shown[..b])[0];
         dl.add_rect([x0 - 1.0, top + 3.0], [x1 + 1.0, top + h - 3.0], theme::FILTER_MARK)
-            .rounding(2.0)
+            .rounding(theme::control_r(2.0))
             .filled(true)
             .build();
     };

@@ -45,7 +45,7 @@ pub(super) fn draw(ui: &Ui, play: &Play, [x, y, w, h]: [f32; 4]) {
         let bottom = top + th + 2.0 * pad;
         list.add_rect([left, top], [right, bottom], theme::BAR_BG)
             .filled(true)
-            .rounding(3.0)
+            .rounding(theme::container_r(3.0))
             .build();
         let stripe = if problem { theme::ERROR } else { theme::OK };
         list.add_rect([left, top], [left + 2.0, bottom], stripe).filled(true).build();
