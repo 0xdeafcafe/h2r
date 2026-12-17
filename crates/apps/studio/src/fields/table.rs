@@ -514,6 +514,8 @@ impl Cx<'_, '_> {
         let mut write: Option<(String, Result<Value, String>)> = None;
         let keyboard = self.st.cursor.element(r.address) && !self.st.block_keys;
         let mut enter = keyboard && matches!(self.st.cursor.key, Some("edit" | "tab_edit"));
+        let vertical = keyboard && self.st.cursor.editing && matches!(self.st.cursor.key, Some("up" | "down"));
+        let mut from_cell = None;
         let cell_pad = ui.push_style_var(dear_imgui_rs::StyleVar::CellPadding([gap, gap * 0.5]));
         if let Some(_t) = ui.begin_table_with_sizing("##element-table", ncols, flags, [0.0, height], 0.0) {
             drop(cell_pad);
@@ -615,13 +617,17 @@ impl Cx<'_, '_> {
                     if can_edit {
                         let id = format!("##cell{i}-{}", f.offset);
                         let hint = if fixed { "None" } else { "" };
-                        if enter && i == shown {
+                        if keyboard && i == shown && (enter || self.st.cursor.column == Some(f.offset)) {
                             ui.set_keyboard_focus_here();
+                            self.st.cursor.column = None;
                             enter = false;
                         }
-                        if sheet::entry(ui, &id, &mut text, hint, width)
-                            || (ui.is_item_active() && ui.is_key_pressed(Key::Tab))
-                        {
+                        let commit = sheet::entry(ui, &id, &mut text, hint, width);
+                        let active = ui.is_item_active();
+                        if vertical && active && i == shown {
+                            from_cell = Some(f.offset);
+                        }
+                        if commit || (active && (vertical || ui.is_key_pressed(Key::Tab))) {
                             let name = tag_api::step_name(child, f);
                             let value = if fixed {
                                 Ok(Value::String(text))
@@ -668,13 +674,14 @@ impl Cx<'_, '_> {
                     view.compare = self.st.settings.form.table(tag, &r.path).compare;
                 }
             }
-            // Keys, while the table has focus and nothing is typed in.
-            if keyboard && self.st.cursor.editing && !ui.is_any_item_active() {
+            // Enter edits a cell. Up and Down keep its column across
+            // the filtered order, including a move past a clipped edge.
+            if keyboard && self.st.cursor.editing && (!ui.is_any_item_active() || from_cell.is_some()) {
                 let io = ui.io();
                 let cmd = io.key_super() || io.key_ctrl();
                 let at = order.iter().position(|&o| o == shown);
-                let up = ui.is_key_pressed(Key::UpArrow);
-                let down = ui.is_key_pressed(Key::DownArrow);
+                let up = self.st.cursor.key == Some("up") || (cmd && ui.is_key_pressed(Key::UpArrow));
+                let down = self.st.cursor.key == Some("down") || (cmd && ui.is_key_pressed(Key::DownArrow));
                 if io.key_alt() {
                     // Reordering belongs to the list head and its shown element.
                 } else if cmd && up {
@@ -689,6 +696,11 @@ impl Cx<'_, '_> {
                 if let Some(i) = to
                     && let Some(k) = order.iter().position(|&o| o == i)
                 {
+                    if let Some(column) = from_cell {
+                        self.st.cursor.column = Some(column);
+                        // SAFETY: the cell has submitted its text on this UI thread.
+                        unsafe { dear_imgui_rs::sys::igClearActiveID() };
+                    }
                     let (lo, hi) = ((k as f32 + 1.0 - shown_rows as f32) * row_h, k as f32 * row_h);
                     ui.set_scroll_y(ui.scroll_y().clamp(lo.min(hi), hi));
                 }

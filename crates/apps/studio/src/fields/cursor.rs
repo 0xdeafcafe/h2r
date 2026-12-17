@@ -22,6 +22,8 @@ pub(super) struct Cursor {
     pub key: Option<&'static str>,
     pub moved: bool,
     pub bit: Option<u32>,
+    /// Column offset to focus after moving vertically in a table.
+    pub column: Option<u32>,
     first: bool,
     /// Before and after a live keyboard step, so Escape can put the
     /// value back without overwriting an edit made elsewhere.
@@ -37,6 +39,7 @@ impl Cursor {
         self.moved = false;
         if !self.editing {
             self.stepped = None;
+            self.column = None;
         }
         self.key = key;
         match key {
@@ -65,6 +68,7 @@ impl Cursor {
                 let next = if back { candidates.next_back() } else { candidates.next() };
                 self.key = None;
                 if let Some((_, place)) = next {
+                    self.column = None;
                     self.here = Some(place.clone());
                     self.moved = true;
                     self.bit = None;
@@ -94,6 +98,7 @@ impl Cursor {
             self.bit = None;
         }
         self.here = Some(place);
+        self.column = None;
         self.stepped = None;
         self.editing = false;
     }

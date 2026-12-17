@@ -94,7 +94,7 @@ impl Cx<'_, '_> {
         let element = self.form && self.st.cursor.element(pair);
         let head_key = self.form && self.st.cursor.field(pair);
         let key = self.st.cursor.key.filter(|_| element || head_key);
-        if element && n > 0 {
+        if element && Opens::of(n) == Opens::Chips {
             let to = match key {
                 Some("left") => shown.saturating_sub(1),
                 Some("right") => (shown + 1).min(n - 1),
@@ -132,8 +132,8 @@ impl Cx<'_, '_> {
         }
         sheet::bar(ui, row::mark(r), top, head);
         let toggled = theme::press_box(ui, &r.label, [(add - GAP - x).max(1.0), head]).0
-            || (head_key && (matches!(key, Some("edit" | "tab_edit"))
-                || (open && key == Some("left")) || (!open && key == Some("right"))));
+            || (head_key && (key == Some("edit")
+                || (open && key == Some("left")) || (!open && matches!(key, Some("right" | "tab_edit")))));
         let context = ui.is_window_hovered() && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right)
             && ui.is_mouse_hovering_rect(top, [right, y + head + if stacked { h } else { 0.0 }]);
         if ui.is_item_clicked() {
@@ -828,13 +828,15 @@ impl Cx<'_, '_> {
             ui.text_disabled("Pasted elements start with empty nested lists and data");
         }
         let shown = self.st.settings.form.element(tag, &r.path).min(n.saturating_sub(1));
-        if i != shown {
+        if n < 2 {
+            theme::MenuEntry::new("Compare with element").why(Some("The list has one element")).show(ui);
+        } else if i != shown {
             self.compare_entry(r, shown, i);
         } else if Opens::of(n) == Opens::Chips {
             for other in (0..n).filter(|&k| k != shown) {
                 self.compare_entry(r, other, other);
             }
-        } else if n > 1 && let Some(_pick) = controls::menu(ui, "Compare with element", "compare-element", "Pick the other element") {
+        } else if let Some(_pick) = controls::menu(ui, "Compare with element", "compare-element", "Pick the other element") {
             let titles = titles::of_list(self.doc, tag, r.address, list, child);
             theme::bounded_list(ui, "##compare-list", PICKER_WIDTH, theme::row_h(), n as usize, PICKER_ROWS, || {
                 for k in ListClipper::new(n as usize).items_height(theme::row_h()).begin(ui).iter() {

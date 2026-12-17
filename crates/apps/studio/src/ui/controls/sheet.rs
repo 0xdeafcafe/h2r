@@ -189,7 +189,7 @@ pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) {
 pub fn entry(ui: &Ui, id: &str, text: &mut String, hint: &str, width: f32) -> bool {
     ui.set_next_item_width(width.max(1.0));
     let _hint = ui.push_style_color(dear_imgui_rs::StyleColor::TextDisabled, theme::DIM);
-    theme::field_input(ui, id, || ui.input_text(id, text).hint(hint).enter_returns_true(true).build())
+    theme::field_input(ui, id, || ui.input_text(id, text).hint(hint).auto_select_all(true).enter_returns_true(true).build())
 }
 
 /// A whole number typed or dragged into an integer box, checked: a
