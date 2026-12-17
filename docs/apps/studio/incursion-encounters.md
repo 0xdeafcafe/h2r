@@ -132,6 +132,19 @@ checks the floor and nearby occupants before placing each group.
 
 The tower is an observation structure. The sniper holds the connected
 landing. The Director never counts an optional vehicle or tower as a kill.
+On either coast the [outpost search](../../../crates/apps/studio/src/director/live/play/scenery.rs)
+keeps the beach launch clear and leaves four world units between each
+candidate and the routes to the pier, stores and return road.
+
+The offshore lookout offers a detour for a rifle in the rear bay.
+The host checks the route and tries a sniper rifle, carbine, then battle
+rifle, using a loaded weapon distinct from the approach and side room.
+Reaching the lookout awards no score and leaves the mainland objective active.
+
+On landing, a nearby loose rifle takes the place of the mainland marker.
+Inside two world units the pickup prompt has the view to itself. Leaving
+the island or taking the weapon restores the challenge cue. Delivery
+guidance takes priority while carrying an objective.
 
 Success grants an overshield and the base plus 25 per assigned defender.
 Each consecutive win with the Marine alive adds another 50 to the rescue

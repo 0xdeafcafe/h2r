@@ -27,6 +27,27 @@ pub fn island_bed(v: f32) -> f32 {
     SHOAL_Z - (v - (ISLAND_V - ISLAND_HALF)).max(0.) / ISLAND_BED_RUN
 }
 
+/// Start at the dismount at the end of sea_drive. Follow the actual pitch
+/// breaks, including the inclined section of the return landing.
+pub fn lookout_path(x: f32, side: f32) -> [[f32; 3]; 13] {
+    let at = |u, v, z| [x + ISLAND_U + u, side * (ISLAND_V + v + 0.19 * u), z];
+    [
+        at(0., -3., 2.5),
+        at(4.25, -2., 2.5),
+        at(4.25, 1.5, 2.5),
+        at(4.25, 26.5, 7.75),
+        at(4.25, 27.65, 7.75),
+        at(5.5, 27.65, 7.75),
+        at(8.5, 27.65, 8.37),
+        at(9.75, 27.65, 8.37),
+        at(9.75, 26.5, 8.37),
+        at(9.75, 11.9, 11.4),
+        at(9.75, 7., 11.4),
+        at(6.5, 7., 11.4),
+        at(6.5, 10.1, 11.4),
+    ]
+}
+
 /// Keep the donor material name identical on the two beaches and the seabed.
 pub const BEACH_SAND: &str = r"shad:scenarios\shaders\multi\zanzibar\zanzibar_ground_beach";
 

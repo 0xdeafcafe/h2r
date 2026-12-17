@@ -286,9 +286,9 @@ nonterminal exit, `checks.return_drive` lists the 17 checked points
 from the seam back through both mouths of the passage.
 
 For Shore the sixth shape logit selects the seafront when negative and the island otherwise.
-The [coast generator](../../../crates/apps/studio/src/director/live/place/ground/coast.rs) places the pier and encounter between two headlands. [Shore rocks](../../../crates/apps/studio/src/director/live/place/kit/landscape/shorefront.rs) follow the waterline on either side of the launch. The [island](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs) adds a split ridge, reefs and a lookout above the landing about 800 metres across the water.
+The [coast generator](../../../crates/apps/studio/src/director/live/place/ground/coast.rs) places the pier between two rocky slopes. [Shingle and rocks](../../../crates/apps/studio/src/director/live/place/kit/landscape/shorefront.rs) follow the tide on either side of the launch. About 800 metres offshore, a switchback climbs from the [island](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs) saddle to a glazed lookout facing the launch.
 
-The [crossing check](../../../crates/apps/studio/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. The shelf curves around the island and covers the outer edges of its four terrain grids. The sand detail takes its tint from the brightest tenth of the installed Zanzibar beach texture, leaving shadows to live lighting.
+The [crossing check](../../../crates/apps/studio/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. The shelf curves around the island, where `checks.lookout_walk` verifies the climb from the dismount to both lookout positions and back. The sand detail takes its tint from the brightest tenth of the installed Zanzibar beach texture, leaving shadows to live lighting.
 
 Ocean water stays at world elevation 0 across slots and banks, independent
 of bed depth, relief and travel history. The inland gorge river sits at −5.5.

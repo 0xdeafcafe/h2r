@@ -422,10 +422,12 @@ instead.
 (polygons built), `stale` (stale keys answered with the empty shape) and
 `dropped` (faces past 65,536).
 
-An instance is drawn with a small polygon offset toward the camera, so a
-face coplanar with structure wins its depth test, and with its material's
-base map (the structure's shader of that name; `dev` and a shader no map
-holds draw white). Where no consumer runs (a headless
+Instances use a small polygon offset toward the camera so a face coplanar
+with structure wins its depth test. Incursion's quick-lit sand shelf keeps
+its physical depth so it stays below the sea at grazing angles. The shader
+uses the material's base map. Missing shaders and `dev` draw white.
+
+Where no consumer runs (a headless
 host with no renderer, a game with no native collision), the switch
 stays `false`.
 
@@ -636,6 +638,11 @@ For [native encounters](agent-api-sim.md#incursion-encounters), supply
 The result includes `commit` and, on a new binding, a `walk` receipt with
 measured `crew` and `defender` posts.
 
+A clear island switchback adds
+`walk.lookout_cache`, the measured floor point in the rear bay. The host
+checks headroom and support on the walk from the dismount to the bay.
+The offshore post is for player equipment. AI retains its mainland sectors.
+
 Region edits recheck existing flight floors and open road joins.
 Intact flights keep their generations.
 Keep the original encounter commit for cleanup. A standalone instance
@@ -651,6 +658,11 @@ only the `sections` array. An unknown ID gives an empty array.
 Each section has `id`, tile coordinates `at`, `solid` and `reveal`.
 When collision owns that grid, `bsp` gives its slot, generation, bounds
 and counts of nodes, leaves and triangles.
+
+On generated coasts the renderer closes exposed dry edges down past sea
+level with rock faces. A neighboring section replaces those faces while
+resident. The extra faces affect draw bounds and rendered triangle counts.
+The collision BSP keeps the original grid.
 
 The reply includes `epoch`, `mesh_rev`, `state_rev`, `instance_rev` and
 the open navigation `joins`. Check `frame` for the terrain revision drawn

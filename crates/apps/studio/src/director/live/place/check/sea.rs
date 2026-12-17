@@ -4,6 +4,15 @@ use super::{Place, World};
 use agent_proto::hot::{COAST_BOUNDS, ISLAND_HALF, ISLAND_U, ISLAND_V, SEA_LEVEL, SHOAL_Z};
 use serde_json::{Value, json};
 
+pub(super) fn lookout(world: &World<'_>, place: &Place) -> Result<Value, String> {
+    let walk = agent_proto::hot::lookout_path(place.entry[0] - 8., place.yard[1].signum());
+    let grade = world.environment_walk(&walk, ["up to lookout", "down to landing"])?;
+    Ok(json!({
+        "waypoints": walk, "max_grade_deg": grade, "reversible": true,
+        "console": walk[10], "rear_bay": walk[12],
+    }))
+}
+
 pub(super) fn crossing(world: &World<'_>, place: &Place) -> Result<Value, String> {
     let bed = place
         .instances

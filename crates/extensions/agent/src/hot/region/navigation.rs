@@ -16,6 +16,7 @@ use tags::{
     pathfinding::PathfindingData,
 };
 
+mod lookout;
 mod road;
 pub use road::Join;
 
@@ -42,6 +43,9 @@ pub struct Walk {
     pub below: Point,
     pub crew: Point,
     pub defender: Point,
+    /// Optional player equipment post. The AI stays on the five bound sectors.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lookout_cache: Option<Point>,
 }
 
 // The physical publisher retires its snapshot on any standalone edit or
@@ -334,6 +338,7 @@ fn bind(
             below,
             crew,
             defender,
+            lookout_cache: lookout::post(req, &prefix, grids, hulls, names),
         },
         floors,
     ))

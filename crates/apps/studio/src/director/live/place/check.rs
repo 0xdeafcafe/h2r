@@ -764,6 +764,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
     }
     if island || world.cells.keys().any(|p| !(-3..3).contains(&p[1])) {
         checks["sea_drive"] = sea::crossing(&world, place)?;
+        checks["lookout_walk"] = sea::lookout(&world, place)?;
     }
     Ok(checks)
 }

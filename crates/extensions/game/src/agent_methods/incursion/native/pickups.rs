@@ -1,4 +1,4 @@
-//! A pair on the level strip before the climb, plus the optional side room.
+//! A pair before the climb, plus the optional side room and offshore lookout.
 //! Keep placement receipts through Stop so partial starts can be retired.
 use super::*;
 use crate::firefight::guest;
@@ -17,10 +17,14 @@ const REWARD: [&str; 3] = [
     r"objects\weapons\rifle\sniper_rifle\sniper_rifle",
     r"objects\weapons\rifle\brute_plasma_rifle\brute_plasma_rifle",
 ];
+// Reward the detour with a sighted rifle. Only use loaded kit weapons,
+// and leave the post vacant if none differ from the closer pickups.
+const LOOKOUT: [&str; 3] = [REWARD[1], APPROACH[2], APPROACH[0]];
 
 #[derive(Clone, Serialize)]
 pub(super) struct Pickup {
     room: bool,
+    lookout: bool,
     position: Point,
     item: Option<&'static str>,
     tag: Option<u32>,
@@ -51,7 +55,11 @@ pub(super) fn available(m: &dyn GuestMemory, path: &str) -> Option<u32> {
 impl Job {
     pub(super) async fn place_pickups(&self, cx: &Cx, scratch: u32) -> Result<(), String> {
         let mut used = Vec::new();
-        for (mut position, room) in sites(self.intent.deck, self.reward_room) {
+        let cache = self.binding()?.lookout_cache;
+        let posts = sites(self.intent.deck, self.reward_room)
+            .map(|(p, room)| (p, room, false))
+            .chain(cache.map(|p| (p, false, true)));
+        for (mut position, room, lookout) in posts {
             cx.read(|m| self.authorize(m, true))?;
             let start = usize::from(self.site - 1);
             let mut choices = APPROACH;
@@ -59,10 +67,18 @@ impl Job {
             let mut special = REWARD;
             special.rotate_left(start % REWARD.len());
             let item = cx.read(|m| {
-                room.then_some(special)
-                    .into_iter()
-                    .flatten()
-                    .chain(choices)
+                let preferred: &[&'static str] = if lookout {
+                    &LOOKOUT
+                } else if room {
+                    &special
+                } else {
+                    &[]
+                };
+                let fallback: &[&'static str] = if lookout { &[] } else { &choices };
+                preferred
+                    .iter()
+                    .chain(fallback)
+                    .copied()
                     .find_map(|path| {
                         let tag = available(m, path)?;
                         (!used.contains(&tag)).then_some((path, tag))
@@ -90,6 +106,7 @@ impl Job {
             // Optional equipment never gates an otherwise playable crossing.
             self.roster().pickups.push(Pickup {
                 room,
+                lookout,
                 position,
                 item: item.map(|p| p.0),
                 tag: item.map(|p| p.1),
@@ -128,34 +145,90 @@ fn loose(m: &dyn GuestMemory, id: u32, tag: u32) -> Result<bool, String> {
     loose_object(m, id, tag, objects::WEAPON)
 }
 
+impl Native {
+    /// Once the player chooses the island, point at the actual loose rifle
+    /// instead of a mainland control nearly a kilometre behind them.
+    pub fn lookout_guidance(
+        &self,
+        m: &dyn GuestMemory,
+        player: Point,
+    ) -> Option<crate::hud_kit::IncursionObjective> {
+        if player[1].abs() < agent_proto::hot::ISLAND_V - agent_proto::hot::ISLAND_HALF {
+            return None;
+        }
+        let pickup = self.job.roster().pickups.iter().find(|p| p.lookout)?.clone();
+        let body = loose_body(m, pickup.object?, pickup.tag?, objects::WEAPON).ok()??;
+        let at = body.position(m).ok()?;
+        lookout_cue(player, at, pickup.item?)
+    }
+}
+
+fn lookout_cue(player: Point, at: Point, item: &str) -> Option<crate::hud_kit::IncursionObjective> {
+    let label = match LOOKOUT.iter().position(|&path| path == item)? {
+        0 => "Sniper rifle",
+        1 => "Carbine",
+        _ => "Battle rifle",
+    };
+    let range = distance2(player, at);
+    if !(0. ..=48. * 48.).contains(&range) {
+        return None;
+    }
+    let mut cue = crate::objective_hud::incursion("Lookout cache", Some(player), (label, at), None, None);
+    // Let the pickup prompt take over and keep the weapon itself visible.
+    if range < 2. * 2. {
+        cue.targets = [None; 2];
+        cue.text = "";
+    }
+    Some(cue)
+}
+
 pub(super) fn loose_object(m: &dyn GuestMemory, id: u32, tag: u32, kind: u8) -> Result<bool, String> {
+    Ok(loose_body(m, id, tag, kind)?.is_some())
+}
+
+fn loose_body(m: &dyn GuestMemory, id: u32, tag: u32, kind: u8) -> Result<Option<objects::Body>, String> {
     let read = |e| format!("pickup ownership: {e:?}");
     let pool = objects::array(m)
         .map_err(read)?
         .ok_or("missing pickup pool")?;
     let Some(header) = pool.get(m, DatumHandle(id)).map_err(read)? else {
-        return Ok(false);
+        return Ok(None);
     };
     // OBJECT_DELETE schedules the second finalize pass. The salted slot
     // still exists until then and must not be queued for deletion twice.
     if guest_layout::ObjectHeader::at(header.addr).flags(m).map_err(read)? & guest_layout::object::header::DELETE != 0
         || header.kind(m).map_err(read)? != kind
     {
-        return Ok(false);
+        return Ok(None);
     }
     let addr = header.body(m).map_err(read)?;
     if addr == 0 {
         return Err("missing pickup body".into());
     }
     let body = objects::Body::at(addr);
-    Ok(body.definition(m).map_err(read)? == Some(DatumHandle(tag))
-        && body.parent(m).map_err(read)?.is_none())
+    Ok((body.definition(m).map_err(read)? == Some(DatumHandle(tag))
+        && body.parent(m).map_err(read)?.is_none()).then_some(body))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use guest_layout::{global, testing::FakeGuest, view::fake};
+
+    #[test]
+    fn lookout_cache_marks_only_the_local_rifle_and_yields_to_pickup() {
+        for side in [-1., 1.] {
+            let at = [614.5, side * 395.3, 11.4];
+            assert!(lookout_cue([608., side * 56., 4.], at, LOOKOUT[0]).is_none());
+            assert!(lookout_cue(at, at, APPROACH[3]).is_none());
+            for item in LOOKOUT {
+                let cue = lookout_cue([608., side * 381., 2.5], at, item).unwrap();
+                assert_eq!(cue.targets[0].as_ref().unwrap().at, at);
+                let close = lookout_cue(at, at, item).unwrap();
+                assert!(close.targets.iter().all(Option::is_none));
+            }
+        }
+    }
 
     #[test]
     fn approach_stays_inside_level_strip_and_only_room_runs_get_a_third_site() {

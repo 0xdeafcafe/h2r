@@ -626,6 +626,8 @@ fn procedural_sites_bind_distinct_reversible_paths_on_either_bank() {
             assert_eq!(route.intel.last(), Some(&site.stores_point()));
             assert_eq!(!route.drive.is_empty(), environment.is_coast());
             let checks = &site.report["checks"];
+            assert!(checks["native_corridor"]["walk"].is_object());
+            assert!(checks["max_walk_grade_deg"].is_number());
             if environment == Environment::Island {
                 assert_eq!(site.patches.len(), 52);
                 assert_eq!(checks["sea_drive"]["via"], "seafront");
@@ -634,12 +636,18 @@ fn procedural_sites_bind_distinct_reversible_paths_on_either_bank() {
                 let saddle = agent_proto::hot::ISLAND_V - 3.;
                 assert_eq!(checks["sea_drive"]["waypoints"][3][1], site.yard[1].signum() * saddle);
                 assert!(checks["sea_drive"]["max_grade_deg"].as_f64().unwrap() <= 15.);
+                let walk = &checks["lookout_walk"];
+                assert_eq!(walk["waypoints"][0], checks["sea_drive"]["waypoints"][3]);
+                assert_eq!(walk["reversible"], true);
+                assert!(walk["max_grade_deg"].as_f64().unwrap() <= 15.);
+                let mut cut = site;
+                cut.instances.retain(|i| !i.id.ends_with(".island_access:0"));
+                assert!(check::verify(&cut, &cut.alternative).unwrap_err().contains("up to lookout"));
             } else {
                 assert_eq!(site.patches.len(), 48);
                 assert!(checks.get("sea_drive").is_none());
+                assert!(checks.get("lookout_walk").is_none());
             }
-            assert!(checks["native_corridor"]["walk"].is_object());
-            assert!(checks["max_walk_grade_deg"].is_number());
         }
     }
 }

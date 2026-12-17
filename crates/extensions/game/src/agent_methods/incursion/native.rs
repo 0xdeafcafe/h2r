@@ -638,13 +638,13 @@ fn clearance(
 }
 
 impl Job {
-    fn binding(&self) -> Result<(), String> {
+    fn binding(&self) -> Result<agent::hot::region::Walk, String> {
         let w = agent::hot::region::walk(self.region.map_epoch, self.site)
             .ok_or("missing native crossing on the live region")?;
         if !self.intent.matches_walk(self.site, &w) {
             return Err("native crossing generation or floor changed".into());
         }
-        Ok(())
+        Ok(w)
     }
 
     fn authorize(&self, m: &dyn GuestMemory, placing: bool) -> Result<(), String> {
@@ -1234,6 +1234,7 @@ mod tests {
             y: -62,
             start: intent.start,
             defender: intent.deck,
+            lookout_cache: None,
             deck: p.deck,
             crew: [0.; 3],
             below: [0.; 3],

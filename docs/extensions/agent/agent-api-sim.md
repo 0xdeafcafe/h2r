@@ -341,8 +341,9 @@ Other values are refused. Formation changes preserve the squad bank,
 class assignments and the separate orders for each floor.
 
 Native `reward_room` requests an extra pickup behind the shutter.
-`native.pickups` records room, position, item, tag, object and error for
-each attempt. Only an acknowledged room object can release the shutter.
+`native.pickups` records `room`, `lookout`, position, item, tag, object and
+error for each attempt. A measured `walk.lookout_cache` adds an optional
+rifle at that post. Only an acknowledged room object can release the shutter.
 
 Streaming ahead or removing one known shutter or portal web keeps an
 active flight and pursuit orders alive when the host rechecks the same

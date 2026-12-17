@@ -875,9 +875,19 @@ impl Encounter {
             let pos = local.map(|b| b.at);
             hud_kit::set_incursion((!hidden).then(|| match &defenders {
                 Some(alive) => {
-                    let mut cue = if complete { None } else {
-                        self.challenge.guidance(&self.plan, pos, !self.objective.secured.is_empty())
-                    }.unwrap_or_else(|| self.objective.native_guidance(&self.plan, pos, alive));
+                    let cache = match (&self.native, pos) {
+                        (Some(n), Some(p)) if self.plan.optional_challenge() && !carrying
+                            && !flag.is_some_and(|(holder, _)| holder.is_some()) =>
+                        {
+                            n.lookout_guidance(m, p)
+                        }
+                        _ => None,
+                    };
+                    let mut cue = cache.or_else(|| {
+                        if complete { None } else {
+                            self.challenge.guidance(&self.plan, pos, !self.objective.secured.is_empty())
+                        }
+                    }).unwrap_or_else(|| self.objective.native_guidance(&self.plan, pos, alive));
                     cue.merit = Some(self.merit.total);
                     cue
                 }

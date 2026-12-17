@@ -6,26 +6,38 @@
 use super::{Ground, Kit, Layout, Patch, Stream, ledge, loft, shore_bed, site, templates};
 use agent_proto::hot::{ISLAND_HALF, ISLAND_U, ISLAND_V};
 
+const SHELL: &str = "starter/forerunner_wall";
+const CORE: &str = "starter/forerunner_metal";
+const EDGE: &str = "starter/forerunner_panel";
+const FLOOR: &str = "starter/forerunner_floor";
+const LIGHT: &str = "starter/forerunner_light";
+
+fn deck(mut hull: site::Hull) -> site::Hull {
+    for (face, plane) in hull.faces.iter_mut().zip(&hull.planes) {
+        if plane[2] > 0.9 {
+            face.material = FLOOR.into();
+        }
+    }
+    hull
+}
+
 // Extrude a counterclockwise elevation across the slope. The small skew
 // opens the mouth towards the beach and shows the soffit on the return.
-fn lookout(at: [f32; 3], side: f32, reach: f32) -> Vec<site::Hull> {
-    fn cut<const N: usize>(
-        at: [f32; 3],
-        side: f32,
-        material: &str,
-        ends: [f32; 2],
-        profile: [[f32; 2]; N],
-    ) -> site::Hull {
-        let mut rings = ends.map(|v| profile.map(|[u, z]| [u, side * (v + 0.19 * u), z]));
-        if side > 0. {
-            rings.reverse();
-        }
-        loft(at, rings, material)
+fn cut<const N: usize>(
+    at: [f32; 3],
+    side: f32,
+    material: &str,
+    ends: [f32; 2],
+    profile: [[f32; 2]; N],
+) -> site::Hull {
+    let mut rings = ends.map(|v| profile.map(|[u, z]| [u, side * (v + 0.19 * u), z]));
+    if side > 0. {
+        rings.reverse();
     }
+    loft(at, rings, material)
+}
 
-    const SHELL: &str = "starter/forerunner_wall";
-    const CORE: &str = "starter/forerunner_metal";
-    const EDGE: &str = "starter/forerunner_panel";
+fn lookout(at: [f32; 3], side: f32, reach: f32) -> Vec<site::Hull> {
     let tip = 3. - reach;
     let mut parts = vec![
         // A battered root and sloping knee carry the overhanging gallery.
@@ -41,11 +53,11 @@ fn lookout(at: [f32; 3], side: f32, reach: f32) -> Vec<site::Hull> {
             side,
             CORE,
             [5.4, 10.6],
-            [[5., 9.5], [12., 5.], [15., 9.5], [14., 11.5], [5., 11.5]],
+            [[5., 9.5], [12., 5.], [15., 9.5], [14., 11.3], [5., 11.3]],
         ),
         // Carry the floor out over the saddle. The glass sits back from
         // the bevel so the sky shows through between the angled piers.
-        cut(
+        deck(cut(
             at,
             side,
             SHELL,
@@ -58,7 +70,7 @@ fn lookout(at: [f32; 3], side: f32, reach: f32) -> Vec<site::Hull> {
                 [18., 11.4],
                 [tip, 11.4],
             ],
-        ),
+        )),
         cut(
             at,
             side,
@@ -125,7 +137,7 @@ fn lookout(at: [f32; 3], side: f32, reach: f32) -> Vec<site::Hull> {
         parts.push(cut(
             at,
             side,
-            "starter/forerunner_light",
+            LIGHT,
             [4.04, 4.14],
             [
                 [left, 11.03],
@@ -135,7 +147,139 @@ fn lookout(at: [f32; 3], side: f32, reach: f32) -> Vec<site::Hull> {
             ],
         ));
     }
+    // The operator stands between the raked windows, looking back along
+    // the crossing. Recess the illuminated sight into the sloped binnacle.
+    parts.push(cut(
+        at,
+        side,
+        CORE,
+        [5.1, 6.05],
+        [
+            [8.8, 11.36],
+            [10.6, 11.36],
+            [10.95, 11.72],
+            [10.8, 11.81],
+            [8.65, 11.81],
+            [8.5, 11.72],
+        ],
+    ));
+    parts.push(cut(
+        at,
+        side,
+        LIGHT,
+        [5.68, 5.93],
+        [[8.88, 11.8], [10.53, 11.8], [10.46, 11.85], [8.95, 11.85]],
+    ));
+    // Leave the rear bay open as a second, sheltered firing position.
+    parts.push(cut(
+        at,
+        side,
+        EDGE,
+        [11.4, 11.74],
+        [
+            [tip + 1., 11.38],
+            [8., 11.38],
+            [7.6, 11.86],
+            [tip + 1.2, 11.86],
+        ],
+    ));
     parts
+}
+
+// Two flights share a sloping turn on the seaward side of the gallery.
+// The lower one starts flush with the saddle and passes under the glazed
+// cantilever. The upper one lands between the rear pier and the core.
+fn access(at: [f32; 3], side: f32) -> Vec<site::Hull> {
+    let flight = |material: &str, span: [f32; 2], [a, b]: [f32; 2], z: [f32; 2], depth: f32| {
+        let mut rings = span.map(|u| {
+            let v = |y: f32| side * (y + 0.19 * u);
+            [
+                [u, v(a), z[0] - depth],
+                [u, v(b), z[1] - depth],
+                [u, v(b), z[1]],
+                [u, v(a), z[0]],
+            ]
+        });
+        if side < 0. {
+            rings.reverse();
+        }
+        loft(at, rings, material)
+    };
+    let turn = |material: &str, span: [f32; 2], [a, b, c, d]: [f32; 4], depth: f32| {
+        cut(
+            at,
+            side,
+            material,
+            span,
+            [[a, b - depth], [c, d - depth], [c, d], [a, b]],
+        )
+    };
+    // Let each sloped slab run slightly under the landing. At the outer
+    // slots the two independently translated end planes can round apart.
+    let lower = [1.5, 26.51];
+    let upper = [11.89, 26.51];
+    let landing = [26.5, 28.9];
+    vec![
+        deck(flight(SHELL, [3., 5.5], lower, [2.5, 7.75], 0.6)),
+        deck(flight(SHELL, [8.5, 11.], upper, [11.4, 8.37], 0.6)),
+        deck(turn(SHELL, landing, [3., 7.75, 5.5, 7.75], 0.6)),
+        deck(turn(SHELL, landing, [5.5, 7.75, 8.5, 8.37], 0.6)),
+        deck(turn(SHELL, landing, [8.5, 8.37, 11., 8.37], 0.6)),
+        // The footing extends through the sand shelf below low water.
+        // The top flares into both landings without reaching the deck.
+        cut(
+            at,
+            side,
+            SHELL,
+            [26.15, 28.55],
+            [[5.55, -1.6], [8.5, -1.6], [10.88, 7.9], [3.15, 7.25]],
+        ),
+        cut(
+            at,
+            side,
+            CORE,
+            [15.1, 17.],
+            [[4., -1.6], [5.35, -1.6], [5.35, 4.93], [3.1, 4.93]],
+        ),
+        // Project the curbs beyond the fascia to keep the faces separate.
+        flight(EDGE, [2.96, 3.22], lower, [2.89, 8.14], 0.68),
+        flight(EDGE, [5.28, 5.54], lower, [2.89, 8.14], 0.68),
+        flight(EDGE, [8.46, 8.72], upper, [11.79, 8.76], 0.68),
+        flight(EDGE, [10.78, 11.04], upper, [11.79, 8.76], 0.68),
+        turn(EDGE, [28.58, 28.94], [2.96, 8.14, 11.04, 8.76], 0.72),
+        // The marker at the foot faces the driver. Continue its light
+        // along the inner return to pick out the entrance from the turn.
+        cut(
+            at,
+            side,
+            CORE,
+            [1.6, 3.1],
+            [
+                [5.25, 1.55],
+                [6.4, 1.55],
+                [6.25, 4.15],
+                [5.75, 4.15],
+                [5.25, 3.1],
+            ],
+        ),
+        cut(
+            at,
+            side,
+            LIGHT,
+            [1.54, 1.62],
+            [[5.86, 2.85], [6.12, 2.85], [6.05, 4.], [5.86, 4.]],
+        ),
+        flight(LIGHT, [8.52, 8.68], upper, [11.82, 8.79], 0.05),
+        // Continue the guide lights under the roof, above the rifle bay.
+        // Keep the bottom face exposed so the fixture lights the floor.
+        cut(
+            at,
+            side,
+            LIGHT,
+            [9.9, 10.3],
+            [[5.55, 13.94], [7.45, 13.94], [7.55, 14.02], [5.45, 14.02]],
+        ),
+    ]
 }
 
 pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result<(), String> {
@@ -206,6 +350,10 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
         id: format!("{}.island_lookout:0", kit.prefix),
         hulls: lookout(centre, side, 4. * cut),
     });
+    kit.items.push(site::Instance {
+        id: format!("{}.island_access:0", kit.prefix),
+        hulls: access(centre, side),
+    });
     Ok(())
 }
 
@@ -233,7 +381,8 @@ mod tests {
                 items: Vec::new(),
             };
             dress(&layout, &mut kit, &layout.ground().unwrap()).unwrap();
-            assert_eq!(kit.items.len(), 2);
+            assert_eq!(kit.items.len(), 3);
+            assert!(kit.items.iter().all(|i| i.hulls.len() <= site::MAX_HULLS));
             let cx = layout.x + ISLAND_U;
             let point = |u: f32, v: f32| [cx + u, layout.side() * (ISLAND_V + v), 2.5];
             for h in kit.items.iter().flat_map(|i| &i.hulls) {
@@ -249,11 +398,80 @@ mod tests {
                 for (from, to, radius) in [
                     (point(0., -8.), point(0., 11.), 1.5),
                     (point(0., -4.), point(0., -4.), 5.),
+                    (point(-12., -4.), point(-12., -4.), 2.),
+                    (point(12., -4.), point(12., -4.), 2.),
                 ] {
                     assert!(!pathfind::incursion::intersects(
                         &h.planes, from, to, 0., 2.5, radius
                     ));
                 }
+            }
+            check_gallery(&layout, &kit);
+        }
+    }
+
+    fn check_gallery(layout: &Layout, kit: &Kit) {
+        use pathfind::incursion::{blocks_walk, intersects, obscures_posts};
+        let aisle = agent_proto::hot::lookout_path(layout.x, layout.side());
+        let hulls = || kit.items.iter().flat_map(|i| &i.hulls);
+        // From the console the entire line back to the launch must pass
+        // through a single pane, above the sight and between the piers.
+        let mut eye = aisle[10];
+        eye[2] += pathfind::incursion::EYE_HEIGHT;
+        let beach = [
+            layout.x + 96.,
+            layout.side() * agent_proto::hot::COAST_BOUNDS[3],
+            0.,
+        ];
+        let through: Vec<_> = hulls()
+            .filter(|h| intersects(&h.planes, eye, beach, 0., 0., 0.))
+            .collect();
+        assert_eq!(through.len(), 1);
+        assert!(
+            through[0]
+                .faces
+                .iter()
+                .all(|face| face.material == "starter/forerunner_glass")
+        );
+        // The rear parapet shields a standing player from the return
+        // ramp. A sidestep onto the entrance aisle must clear the line
+        // of fire, without walking through a pier or shooting through glass.
+        let bay = aisle[12];
+        let under_lamp = [bay[0], bay[1], bay[2] + 0.1];
+        let ceiling = [bay[0], bay[1], 13.98];
+        let above: Vec<_> = hulls()
+            .filter(|h| intersects(&h.planes, under_lamp, ceiling, 0., 0., 0.))
+            .collect();
+        assert_eq!(above.len(), 1);
+        assert!(above[0].faces.iter().all(|face| face.material == LIGHT));
+        let peek = [aisle[9][0], bay[1], bay[2]];
+        assert!(hulls().all(|h| !blocks_walk(&h.planes, bay, peek)));
+        let midpoint = std::array::from_fn(|i| (aisle[8][i] + aisle[9][i]) * 0.5);
+        for ramp in [aisle[8], midpoint] {
+            assert!(hulls().any(|h| obscures_posts(&h.planes, [ramp, bay])));
+            assert!(hulls().all(|h| !obscures_posts(&h.planes, [peek, ramp])));
+        }
+        for segment in aisle.windows(2) {
+            let [a, b] = [segment[0], segment[1]];
+            let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+            assert!((b[2] - a[2]).abs() <= len * 15f32.to_radians().tan());
+            for h in hulls() {
+                assert!(
+                    !blocks_walk(&h.planes, a, b) && !blocks_walk(&h.planes, b, a),
+                    "obstructed gallery approach {segment:?} at {:?}",
+                    h.faces[0].ring
+                );
+            }
+            let n = (len * 4.).ceil() as usize;
+            for i in 0..=n {
+                let p = std::array::from_fn(|j| a[j] + (b[j] - a[j]) * i as f32 / n as f32);
+                let z = layout.ground_height(p[0] - layout.x, p[1]);
+                assert!(z <= p[2] + 0.02, "buried flight at {p:?}");
+                assert!(
+                    z >= p[2] - 0.02
+                        || hulls().any(|h| intersects(&h.planes, p, p, -0.02, 0.04, 0.)),
+                    "unsupported walk at {p:?}"
+                );
             }
         }
     }
