@@ -67,7 +67,10 @@ Both panels sit on the same bottom margin; the live panel grows upwards.
   commit, the branch (`detached` off a branch, `unknown` without git) and
   the time the build script last ran (it reruns when HEAD moves or
   `crates/apps/app/src` changes). `H2_BUILD_SHA`, `H2_BUILD_BRANCH` and
-  `SOURCE_DATE_EPOCH` override them. Supplying both revision fields
+  `H2_BUILD_UNIX` override them. The timestamp defaults to
+  `SOURCE_DATE_EPOCH` when set.
+
+  Supplying both revision fields
   removes the Git dependency for [Studio tests](../../dev/build-speed.md#5-the-gate).
 - The live panel's `game` line is the game's own frames (the frame
   clock, one a sealed frame step) from the frame stats' rolling window

@@ -1,7 +1,7 @@
 //! Bakes the commit, branch and build time into the watermark
 //! (`app::watermark::BuildInfo`). Without git (a source tarball) they read
-//! `unknown`. `H2_BUILD_SHA`, `H2_BUILD_BRANCH` and `SOURCE_DATE_EPOCH`
-//! override them, for reproducible builds.
+//! `unknown`. `H2_BUILD_SHA`, `H2_BUILD_BRANCH` and `H2_BUILD_UNIX`
+//! override them. The timestamp also honours `SOURCE_DATE_EPOCH`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -22,7 +22,12 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
 
 fn main() {
     let dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
-    for v in ["H2_BUILD_SHA", "H2_BUILD_BRANCH", "SOURCE_DATE_EPOCH"] {
+    for v in [
+        "H2_BUILD_SHA",
+        "H2_BUILD_BRANCH",
+        "H2_BUILD_UNIX",
+        "SOURCE_DATE_EPOCH",
+    ] {
         println!("cargo:rerun-if-env-changed={v}");
     }
     // Rerun when HEAD moves (a commit, a checkout) and when the crate's
@@ -70,9 +75,11 @@ fn main() {
                 "detached".into()
             }
         });
-    let time = std::env::var("SOURCE_DATE_EPOCH")
-        .ok()
-        .and_then(|s| s.parse::<u64>().ok())
+    // Keep a test-only watermark out of the compiler environment watched
+    // by cc-rs. A project-wide reproducible build still uses SOURCE_DATE_EPOCH.
+    let time = ["H2_BUILD_UNIX", "SOURCE_DATE_EPOCH"]
+        .into_iter()
+        .find_map(|key| std::env::var(key).ok()?.parse::<u64>().ok())
         .unwrap_or_else(|| {
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)

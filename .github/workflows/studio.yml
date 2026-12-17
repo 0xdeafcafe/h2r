@@ -71,7 +71,7 @@ jobs:
           # still compiles against the actual revision.
           H2_BUILD_SHA: unknown
           H2_BUILD_BRANCH: unknown
-          SOURCE_DATE_EPOCH: "0"
+          H2_BUILD_UNIX: "0"
         run: >-
           cargo nextest archive --locked --timings --profile xtask -p studio -p studio-director -p studio-proto
           --archive-file "$RUNNER_TEMP/nextest/studio.tar.zst"
