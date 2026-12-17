@@ -481,12 +481,13 @@ fn fit_within(
     if elite.incursion && kinds == 2 {
         attempts.push_front((total, kinds, asked_pods, true));
     }
+    let mut equipment = if elite.incursion { open::EQUIPMENT.to_vec() } else { Vec::new() };
     while let Some((keep, ships, pod, supply)) = attempts.pop_front() {
         for steps in 0..=Fit::ALL.len() {
             let fit = &Fit::ALL[..steps];
             match assemble(
                 base, base_name, mode, config, labels, classes, elite, keep, ships, pod, supply, fit,
-                available,
+                available, &equipment,
             ) {
                 Ok(mut built) => {
                     if let Some(c) = classes {
@@ -518,7 +519,20 @@ fn fit_within(
                     }
                     return Ok(built);
                 }
-                Err(e) if e.downcast_ref::<transplant::Overflow>().is_some() => over = Some(e),
+                Err(e) if e.downcast_ref::<open::equipment::Omitted>().is_some() => {
+                    let reason = e.downcast_ref::<open::equipment::Omitted>().unwrap();
+                    eprintln!("Incursion omitted {reason}");
+                    equipment.retain(|group| group.name != reason.0);
+                    attempts.push_front((keep, ships, pod, supply));
+                    break;
+                }
+                Err(e) if e.downcast_ref::<transplant::Overflow>().is_some() => {
+                    if steps == Fit::ALL.len() && let Some(last) = equipment.pop() {
+                        eprintln!("Incursion omitted {}: over the tag headroom", last.name);
+                        attempts.push_front((keep, ships, pod, supply));
+                    }
+                    over = Some(e);
+                }
                 // `auto` goes without a ship it cannot get; a ship asked
                 // for by name is an error.
                 Err(e)
@@ -571,6 +585,7 @@ fn assemble(
     supply: bool,
     fit: &[Fit],
     available: u32,
+    equipment: &[open::Equipment],
 ) -> Result<Built> {
     let mut map = Map::from_reader(Cursor::new(base))?;
     ensure!(
@@ -715,7 +730,7 @@ fn assemble(
         _ => None,
     };
     let added = match classes {
-        Some(c) => transplant::add(&mut set, c, keep, &copies, copy_pod, supply)?,
+        Some(c) => transplant::add(&mut set, c, keep, &copies, copy_pod, supply, equipment)?,
         None if !copies.is_empty() => {
             let phantom_copied = picks
                 .iter()
@@ -781,6 +796,7 @@ fn assemble(
         elite,
         body,
         &named,
+        added.beam,
         mode == Mode::Probe,
         &labels.stands,
         park,
@@ -868,7 +884,7 @@ fn assemble(
         sectors_generated: nav.trim.generated,
         sectors_kept: nav.trim.kept,
         sectors_merged: nav.trim.merged,
-        classes: added.costs.iter().map(|c| c.bytes).sum(),
+        classes: added.costs.iter().map(|c| c.bytes).sum::<usize>() + added.equipment_bytes,
         ..Costs::default()
     };
     let mut squads = 0;

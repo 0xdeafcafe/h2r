@@ -8,6 +8,8 @@ use std::io::Cursor;
 use tags::geometry::TagView;
 
 pub use super::ai::ELITE_UNIT;
+pub(crate) mod equipment;
+pub use equipment::{EQUIPMENT, Equipment, inventory};
 
 /// All three classes share one campaign map, including its resource and sound tables.
 /// Row zero remains reserved for the stage-one kit class and is never deployed.
@@ -119,7 +121,11 @@ pub fn validate(bytes: &[u8], name: &str, unit_path: &str) -> Result<()> {
 
 /// Verify campaign character and biped identities as well as parked slot records.
 pub fn validate_campaign(bytes: &[u8], name: &str) -> Result<()> {
-    validate_open(bytes, name, ELITE_UNIT, &CAMPAIGN)
+    let mut classes = CAMPAIGN.to_vec();
+    if inventory(bytes)?.contains(&equipment::SNIPER.0) {
+        classes.push(equipment::SNIPER);
+    }
+    validate_open(bytes, name, ELITE_UNIT, &classes)
 }
 
 fn validate_open(
@@ -215,6 +221,16 @@ fn validate_open(
             )
         } else {
             let (label, _, _, faction) = extra[i - slots - 1];
+            if label == equipment::SNIPER.0 {
+                equipment::check_weapon(&mut map, squad.initial_weapon)?;
+                ensure!(
+                    squad
+                        .starting_locations
+                        .iter()
+                        .all(|p| p.initial_weapon == -1),
+                    "sniper starts must inherit the class weapon"
+                );
+            }
             (
                 format!("{}{label}", ai::CLASS_PREFIX),
                 faction,

@@ -89,6 +89,7 @@ pub(crate) fn prepare<R: Read + Seek>(
     elite: TagId,
     body: Elite<'_>,
     classes: &[(&str, TagId, Faction)],
+    beam: Option<TagId>,
     probe: bool,
     stands: &[Marker],
     park: Option<[f32; 3]>,
@@ -129,13 +130,19 @@ pub(crate) fn prepare<R: Read + Seek>(
     let character =
         character::elite(unit, weapon, body.rows).map_err(|e| format!("author Elite: {e}"))?;
     let mut fields = ScenarioBlocks { fields: Vec::new() };
-    let weapon_index = weapon_slot(map, &root, weapon, &mut fields)?;
+    let (weapon_index, beam_index) = weapon_slots(map, &root, weapon, beam, &mut fields)?;
     let mut squads = squads(&drops, weapon_index, probe, stands, park, body.incursion)?;
     if !probe {
         let names: Vec<(&str, Faction)> = std::iter::once(("elite", Faction::Covenant))
             .chain(classes.iter().map(|(name, _, faction)| (*name, *faction)))
             .collect();
         squads.extend(class_squads(&drops, weapon_index, &names, park)?);
+        if let Some(index) = beam_index {
+            let name = format!("{CLASS_PREFIX}{}", crate::open::equipment::SNIPER.0);
+            let record = squads.iter_mut().find(|s| s.name == name)
+                .ok_or("beam rifle requested without a sniper class")?;
+            record.initial_weapon = index;
+        }
     }
     // The base zones follow the drop zones, so a squad's zone index is a
     // drop zone and base N's zone is `drops.len() + N`.
@@ -190,34 +197,37 @@ pub(crate) fn prepare<R: Read + Seek>(
 
 /// A squad refers to a weapon by palette index, its char by tag datum.
 /// Keep every byte and index of the base palette if the weapon needs a new row.
-fn weapon_slot<R: Read + Seek>(
+fn weapon_slots<R: Read + Seek>(
     map: &mut Map<R>,
     root: &[u8],
     weapon: TagId,
+    beam: Option<TagId>,
     fields: &mut ScenarioBlocks,
-) -> Result<i16, String> {
+) -> Result<(i16, Option<i16>), String> {
     use h1_campaign::scenario::PALETTE;
     let (_, field, _) = tags::object::OBJECT_TYPES[2]
         .placement
         .expect("weapon palette");
     let rows = scenario_edit::scene::metadata_block(map, root, usize::from(field), PALETTE)
         .map_err(|e| format!("scenario weapon palette: {e}"))?;
-    if let Some(i) = rows
-        .iter()
-        .position(|row| row[4..8] == weapon.0.to_le_bytes())
-    {
-        return i16::try_from(i).map_err(|_| "weapon palette index overflow".into());
+    let mut palette = Block::new(rows.concat());
+    let mut slot = |id: TagId| -> Result<i16, String> {
+        if let Some(i) = rows.iter().position(|row| row[4..8] == id.0.to_le_bytes()) {
+            return i16::try_from(i).map_err(|_| "weapon palette index overflow".into());
+        }
+        let at = palette.bytes.len();
+        let index = i16::try_from(at / PALETTE).map_err(|_| "weapon palette index overflow")?;
+        palette.bytes.resize(at + PALETTE, 0);
+        palette.tag_ref(at as u32, id);
+        Ok(index)
+    };
+    let default = slot(weapon)?;
+    let sniper = beam.map(slot).transpose()?;
+    let count = palette.bytes.len() / PALETTE;
+    if count > rows.len() {
+        fields.fields.push((u32::from(field), count as u32, palette));
     }
-    let index = i16::try_from(rows.len()).map_err(|_| "weapon palette index overflow")?;
-    let mut bytes = rows.concat();
-    let at = bytes.len();
-    bytes.resize(at + PALETTE, 0);
-    let mut palette = Block::new(bytes);
-    palette.tag_ref(at as u32, weapon);
-    fields
-        .fields
-        .push((u32::from(field), index as u32 + 1, palette));
-    Ok(index)
+    Ok((default, sniper))
 }
 
 /// The scenario order's force combat status (`scnr` order `+0x28`, an

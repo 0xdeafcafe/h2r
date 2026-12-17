@@ -230,6 +230,44 @@ fn clump(place: &Place, seed: usize) -> Vec<[f32; 3]> {
     trees
 }
 
+// A lookout needs level footing and a view back down the approach.
+// The supply stack sits nearer the base, clear of the return drive.
+pub(super) fn outpost(place: &Place) -> serde_json::Value {
+    let [x, y, _] = place.deck;
+    let bank = y.signum() as i32;
+    let site = |back: i32, across: i32| seat(place, x as i32 - back, bank * across);
+    let supply = [29, 34, 24, 39, 44, 18, 51].into_iter().find_map(|back| {
+        [12, 16, 20, 25, 30].into_iter().find_map(|inset| {
+            let across = y.abs() as i32 - inset;
+            let a = site(back, across)?;
+            let b = site(back - 2, across + 1)?;
+            (a[2].min(b[2]) >= 1. && (a[2] - b[2]).abs() < 0.32).then_some([a,b])
+        })
+    });
+    let mut lookout = None;
+    for back in [69, 78, 61, 86, 56] {
+        for across in [23, 29, 19, 37, 43, 13] {
+            let Some([a,b,z]) = site(back, across) else { continue };
+            if z < 3. || ![(-2,0),(2,0),(0,2),(0,-2)].into_iter().all(|(u,v)|
+                site(back+u,across+v).is_some_and(|p| (p[2]-z).abs() < 0.28)) { continue }
+            let eye = [a,b,z+3.4];
+            let Some(road) = place.waypoints.iter().rev().find(|p| p[0] < a - 19.) else { continue };
+            let target = [road[0],road[1],road[2]+1.];
+            if place.instances.iter().flat_map(|i| &i.hulls).any(|h|
+                pathfind::incursion::intersects(&h.planes, eye, target, 0., 0.1, 0.1)) { continue }
+            if (1..16).any(|i| {
+                let t = i as f32 / 16.;
+                let [u,v,w] = std::array::from_fn(|k| eye[k] + t*(target[k]-eye[k]));
+                let (u,v) = ((2.*u).round() as i32, (2.*v).round() as i32);
+                place.patches.iter().find(|p| p.at == [u.div_euclid(64),v.div_euclid(64)])
+                    .is_none_or(|p| p.z(u.rem_euclid(64) as usize,v.rem_euclid(64) as usize) >= w)
+            }) { continue }
+            if lookout.is_none_or(|p: [f32;3]| p[2] < z) { lookout = Some([a,b,z]); }
+        }
+    }
+    json!({"lookout":lookout, "supply":supply})
+}
+
 fn seat(place: &Place, x: i32, y: i32) -> Option<[f32; 3]> {
     let at = [x.div_euclid(32), y.div_euclid(32)];
     let patch = place.patches.iter().find(|p| p.at == at)?;

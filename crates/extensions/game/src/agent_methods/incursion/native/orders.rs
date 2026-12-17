@@ -1,7 +1,7 @@
 //! A fireteam owns one decision across the individual scenario slots.
 //! Members keep their original native identities for scoring and cleanup.
 use super::{
-    column::{Area, Column, Mode},
+    column::{Area, Chase, Column, Mode},
     *,
 };
 
@@ -40,6 +40,24 @@ pub(super) enum Target {
     Attack(Area),
 }
 
+impl Chase {
+    fn order(&self, current: Target) -> Target {
+        let Some(area) = self.target else {
+            return current;
+        };
+        // A radioed target can make a distant actor stop on the ramp to
+        // shoot. Travel under the ordinary area order until contact range.
+        // Changing ends after that never renews the squad's sighting.
+        if current == Target::Attack(area)
+            || (!self.radioed && self.nearest.is_some_and(|gap| gap <= 16.))
+        {
+            Target::Attack(area)
+        } else {
+            Target::Calm(area)
+        }
+    }
+}
+
 pub(super) fn initial(count: u8, i: usize) -> Target {
     match duty(count, i) {
         Duty::Patrol | Duty::Escort => Target::Calm(Area::Approach),
@@ -52,6 +70,7 @@ pub(super) fn initial(count: u8, i: usize) -> Target {
 #[derive(Default)]
 struct Contact {
     officer_lost: Option<u64>,
+    last_seen: Option<u64>,
     strike: bool,
     avenge: bool,
 }
@@ -60,6 +79,9 @@ impl Contact {
     fn observe(&mut self, tick: u64, count: u8, officer_alive: bool, near: bool, hurt: bool) {
         if !officer_alive {
             self.officer_lost.get_or_insert(tick);
+        }
+        if near {
+            self.last_seen = Some(tick);
         }
         // Already deployed guards react to a real loss. Never attach a
         // second response to a single death, or pile on a new wave.
@@ -81,6 +103,8 @@ pub(super) struct Squads {
     patrol: Column,
     transit: Column,
     contact: Contact,
+    strike: Chase,
+    revenge: Chase,
     responders: [bool; MAX_DEFENDERS + 1],
     pursuit: bool,
     pending: Option<PendingCall>,
@@ -94,6 +118,8 @@ impl Squads {
             patrol: Column::new(Mode::Patrol, Area::Approach),
             transit: Column::new(Mode::Transit, Area::Landing),
             contact: Contact::default(),
+            strike: Chase::default(),
+            revenge: Chase::default(),
             responders: [false; MAX_DEFENDERS + 1],
             pursuit: false,
             pending: None,
@@ -137,6 +163,7 @@ impl Squads {
         for duty_needed in [Duty::Patrol, Duty::Guard, Duty::Strike] {
             for i in 2..=usize::from(count) {
                 if duty(count, i) == duty_needed
+                    && !(duty_needed == Duty::Strike && self.contact.strike)
                     && !matches!(self.applied[i], Target::Attack(_))
                     && available(i)
                 {
@@ -150,6 +177,21 @@ impl Squads {
         }
     }
 
+    fn stand_down(&mut self, tick: u64) {
+        if self
+            .contact
+            .last_seen
+            .is_some_and(|last| tick.saturating_sub(last) >= column::SEARCH_TICKS)
+        {
+            self.contact.last_seen = None;
+            self.contact.strike = false;
+            self.responders.fill(false);
+            self.strike = Chase::default();
+            self.revenge = Chase::default();
+            // Keep the officer-loss latch. One death still buys one response.
+        }
+    }
+
     pub fn advance(&mut self, m: &dyn GuestMemory, job: &Job, calls: &Shared, tick: u64) {
         let free = self.drain();
         let count = job.defenders;
@@ -159,7 +201,12 @@ impl Squads {
                 r.members
                     .iter()
                     .enumerate()
-                    .filter(|(i, a)| a.alive && a.rider_squad.is_none() && duty(count, *i) == role)
+                    .filter(|(i, a)| {
+                        a.alive
+                            && a.driver_of.is_none()
+                            && a.rider_squad.is_none()
+                            && duty(count, *i) == role
+                    })
                     .map(|(_, a)| a.position)
                     .collect::<Vec<_>>()
             };
@@ -174,16 +221,16 @@ impl Squads {
             return;
         }
         let local = body(m, None);
-        let near = local.is_some_and(|p| {
-            [job.intent.start, job.intent.deck]
-                .iter()
-                .any(|&anchor| distance2(anchor, p.at) < 32. * 32.)
-        });
+        let player = local
+            .map(|p| p.at)
+            .filter(|&p| column::contact(job.intent, p));
         let hurt = local.is_none_or(|p| {
             p.body.shield(m).unwrap_or(0.) < 0.35 || p.body.health(m).unwrap_or(0.) < 0.6
         });
         let decided = self.contact.avenge;
-        self.contact.observe(tick, count, leader, near, hurt);
+        self.stand_down(tick);
+        self.contact
+            .observe(tick, count, leader, player.is_some(), hurt);
         if self.contact.avenge && !decided {
             let r = job.roster();
             self.mobilize(count, |i| {
@@ -192,8 +239,38 @@ impl Squads {
                     .is_some_and(|a| a.alive && a.opposed_to_player && a.rider_squad.is_none())
             });
         }
-        if !self.contact.avenge {
+        if !self.responders.contains(&true) {
             self.patrol.observe(tick, job.intent, &patrol);
+        }
+        {
+            let r = job.roster();
+            let walking = || {
+                r.members
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, a)| {
+                        a.alive
+                            && a.opposed_to_player
+                            && a.driver_of.is_none()
+                            && a.rider_squad.is_none()
+                    })
+                    .map(|(i, a)| (i, a.position))
+            };
+            let responding = &self.responders;
+            if self.contact.strike {
+                self.strike.observe(
+                    job.intent,
+                    player,
+                    walking().filter(|(i, _)| !responding[*i] && duty(count, *i) == Duty::Strike),
+                );
+            }
+            if responding.contains(&true) {
+                self.revenge.observe(
+                    job.intent,
+                    player,
+                    walking().filter(|(i, _)| responding[*i]),
+                );
+            }
         }
         if !free {
             return;
@@ -202,21 +279,12 @@ impl Squads {
         for i in 1..=usize::from(count) {
             let desired = match self.task(count, i) {
                 Duty::Patrol => Target::Calm(self.patrol.target()),
-                Duty::Strike if self.contact.strike => Target::Attack(Area::Approach),
-                Duty::Retaliation => Target::Attack(
-                    if local.is_some_and(|p| {
-                        distance2(p.at, job.intent.deck) < distance2(p.at, job.intent.start)
-                    }) {
-                        Area::Landing
-                    } else {
-                        Area::Approach
-                    },
-                ),
+                Duty::Strike if self.contact.strike => self.strike.order(self.applied[i]),
+                Duty::Retaliation => self.revenge.order(self.applied[i]),
+                Duty::Guard | Duty::Strike => initial(count, i),
                 _ => continue,
             };
-            // One sighting on dispatch. Subsequent detection and pursuit
-            // belong to native AI, even if the player breaks line of sight.
-            if self.applied[i] != desired && !matches!(self.applied[i], Target::Attack(_)) {
+            if self.applied[i] != desired {
                 changes[i] = Some(desired);
             }
         }
@@ -235,6 +303,15 @@ impl Squads {
         });
         match ticket {
             Ok(ticket) => {
+                for (i, change) in changes.iter().enumerate() {
+                    if matches!(change, Some(Target::Attack(_))) {
+                        if self.responders[i] {
+                            self.revenge.radioed = true;
+                        } else {
+                            self.strike.radioed = true;
+                        }
+                    }
+                }
                 for (active, new) in self.applied.iter_mut().zip(changes) {
                     if let Some(new) = new {
                         *active = new;
@@ -272,18 +349,74 @@ impl Squads {
             if members.is_empty() {
                 continue;
             }
-            groups.push(json!({"role":role,"actors":members.iter().map(|a|a.actor).collect::<Vec<_>>(),
+            groups.push(
+                json!({"role":role,"actors":members.iter().map(|a|a.actor).collect::<Vec<_>>(),
                 "alive":members.iter().filter(|a|a.alive).count(),
-                "route":match role{Duty::Patrol=>Some(&self.patrol),Duty::Transit=>Some(&self.transit),_=>None}}));
+                "route":match role {
+                    Duty::Patrol => json!(self.patrol),
+                    Duty::Transit => json!(self.transit),
+                    Duty::Strike if self.contact.strike => json!(self.strike),
+                    Duty::Retaliation => json!(self.revenge),
+                    _ => Value::Null,
+                }}),
+            );
         }
         json!({"groups":groups,"pending":self.pending.is_some(),"error":self.error,
-            "officer_lost_tick":self.contact.officer_lost,"strike":self.contact.strike,"retaliation":self.responders.contains(&true)})
+            "officer_lost_tick":self.contact.officer_lost,"last_contact_tick":self.contact.last_seen,
+            "strike":self.contact.strike,"retaliation":self.responders.contains(&true)})
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ridge_strike_closes_uphill_before_a_single_radio_sighting() {
+        let w = Intent {
+            site: Some(1),
+            commit: 1,
+            generation: 1,
+            start: [319., -62., 6.],
+            deck: [370., -62., 11.],
+            formation: 0,
+        };
+        let player = [376., -62., 11.2];
+        let mut team = Chase::default();
+        let advance = Target::Calm(Area::Landing);
+        let attack = Target::Attack(Area::Landing);
+        let pair = [(11, [345.36, -61.95, 8.98]), (12, [336., -62., 7.67])];
+        team.observe(w, Some(player), pair.into_iter());
+        assert_eq!(team.order(initial(12, 11)), advance);
+        let crest = [(11, [361., -62., 11.]), (12, [358., -62., 10.7])];
+        team.observe(w, Some(player), crest.into_iter());
+        assert_eq!(team.order(advance), attack);
+        team.radioed = true;
+        team.observe(w, Some(w.start), crest.into_iter());
+        let chase = Target::Calm(Area::Approach);
+        assert_eq!(team.order(attack), chase);
+        team.observe(w, Some(w.start), [(11, w.start)].into_iter());
+        assert_eq!(team.order(chase), chase);
+    }
+
+    #[test]
+    fn losing_contact_releases_both_teams_without_a_second_revenge_wave() {
+        let mut squads = Squads::new(12);
+        squads.contact.observe(1, 12, true, true, false);
+        squads.contact.observe(2, 12, false, true, false);
+        squads.contact.observe(62, 12, false, true, false);
+        squads.mobilize(12, |_| true);
+        squads.stand_down(62 + column::SEARCH_TICKS - 1);
+        assert!(squads.contact.strike);
+        assert_eq!(squads.task(12, 2), Duty::Retaliation);
+        squads.stand_down(62 + column::SEARCH_TICKS);
+        assert!(!squads.contact.strike);
+        assert_eq!(squads.task(12, 2), Duty::Patrol);
+        assert!(squads.contact.avenge);
+        squads.contact.observe(600, 12, false, true, false);
+        assert!(!squads.contact.strike);
+        assert!(!squads.responders.contains(&true));
+    }
+
     #[test]
     fn traveling_and_patrolling_teams_have_separate_calm_destinations() {
         for count in 1..=MAX_DEFENDERS as u8 {

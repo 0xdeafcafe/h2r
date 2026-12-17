@@ -5,6 +5,8 @@ use super::*;
 use crate::rules::world::objects::{Place, put};
 use guest_layout::{DatumHandle, ObjectHeader, object::header::DELETE};
 
+mod departure;
+
 const RELEASE: f32 = 1.75;
 const STEP: f32 = 0.65;
 
@@ -41,6 +43,7 @@ pub(super) struct Lift {
     target: Point,
     order: u16,
     phase: Phase,
+    departure: departure::Playback,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
@@ -123,7 +126,7 @@ impl Job {
         height: f32,
         order: u16,
     ) -> Result<(), String> {
-        let mut lift = cx.read(|m| -> Result<Lift, String> {
+        let (mut lift, row) = cx.read(|m| -> Result<_, String> {
             self.authorize(m, true)?;
             runtime::active(m)?;
             let mut r = self.roster();
@@ -142,6 +145,7 @@ impl Job {
                 target: ground,
                 order,
                 phase: Phase::Descending,
+                departure: departure::Playback::Unavailable,
             };
             if !(distance2(lift.verify(m, member)?, ground) <= 0.25)
                 || !owned_slot(m, member.squad, &r.reserve.members)?
@@ -156,7 +160,7 @@ impl Job {
                 height - ground[2] + 1.6,
                 Some(member.unit),
             )?;
-            Ok(lift)
+            Ok((lift, member.class_row))
         })?;
         if let Err(e) = lift.move_to(cx, lift.start).await {
             // Placement succeeded but the engine refused the airborne pose.
@@ -165,6 +169,9 @@ impl Job {
             runtime::set_order(cx, squad, order).await?;
             return Err(e);
         }
+        // One stock exit on the reserve biped. Its animation manager remains
+        // under unit control, including when a hit interrupts the animation.
+        lift.departure = departure::start(cx, lift.unit, ordinal, row).await;
         self.roster().reserve.lifts.push(lift);
         Ok(())
     }
@@ -177,6 +184,7 @@ impl Job {
             sample_members(m, &mut r.reserve.members, self.intent, false)?;
             let member = &r.reserve.members[index];
             let at = lift.verify(m, member)?;
+            lift.departure.observe(m, lift.unit);
             let next = lift
                 .next(at)
                 .filter(|p| clearance(m, *p, false, at[2] - p[2] + 1.6, Some(lift.unit)).is_ok());
@@ -265,7 +273,7 @@ mod tests {
         view::fake,
     };
 
-    fn passenger() -> (FakeGuest, Member, Lift, objects::Body, objects::Header) {
+    pub(super) fn passenger() -> (FakeGuest, Member, Lift, objects::Body, objects::Header) {
         let mut m = FakeGuest::new();
         let units = fake::datums::<objects::Header>(&mut m, 0x2_0000, 4);
         m.put_u32(global::OBJECTS.base, units.array.addr);
@@ -286,6 +294,7 @@ mod tests {
             slot: 14,
             squad: 14,
             rider_squad: None,
+            driver_of: None,
             team: 1,
             class_row: 2,
             character: 2,
@@ -301,6 +310,7 @@ mod tests {
             target: start,
             order: 3,
             phase: Phase::Descending,
+            departure: departure::Playback::Unavailable,
         };
         (m, member, lift, body, header)
     }

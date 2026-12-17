@@ -87,16 +87,47 @@ perception and pathfinding.
 |---|---|
 | Guard | Defend the officer's landing or the separate stores floor |
 | Patrol | Two landing guards travel to the approach. Reverse after every surviving walker stays in the destination area for two continuous seconds |
-| Transit | At nine or more enemies, three ramp posts travel uphill to the landing. The column has no player target and finishes on observed arrival |
+| Transit | At nine or more enemies, three ramp posts head uphill or drive the main road. The column has its own destination |
 | Strike | At twelve or more enemies, dispatch two or three sentries once a healthy player closes within 32 units of the approach or deck |
 | Retaliation | If the player is nearby, losing the officer redirects up to two surviving patrol members or available guards after two seconds, or six during relief or injury |
 | Intercept | A relic pickup redirects the surviving connected garrison to the approach. Transit keeps its own destination |
 | Reinforce | A separate pair arrives by air when the Director selects a Phantom and contact warrants it |
 
-Strike and retaliation teams receive one radioed sighting on dispatch.
+Strike and retaliation teams choose the approach or landing from their
+position relative to the player. They receive one radioed sighting within
+16 world units. Three seconds out of contact end the search. Troops above
+the disconnected stores cannot follow the player onto that floor.
+
 The three transit members can fight on contact. Their deaths contribute
 neither to objective progress nor to the trigger for another Phantom.
-Their route is a local infantry supply run along the flight.
+
+On a first visit with ten or more enemies the Director can give them
+a westbound Ghost route. The host checks the launch floor, vehicle and
+driver. An unavailable seat leaves its assigned actor on foot.
+
+Drivers follow the checked bends and yield to the player. When the kit
+provides a compatible cargo Shadow, a Grunt leads in the Shadow
+with a Ghost in its cargo seat. The Elite and second Grunt escort it
+on Ghosts.
+
+The route stays inside one valley. The cargo stays aboard at the
+destination.
+
+### Occupied approaches
+
+The [placement search](../../../crates/apps/studio/src/director/live/play/scenery.rs)
+reserves two dry positions for crates and checks a lookout's footing,
+clearance and sightline back to the drive. The [native garrison](../../../crates/extensions/game/src/agent_methods/incursion/native/bastion.rs)
+checks the floor and nearby occupants before placing each group.
+
+| First visit | Available defenses |
+|---|---|
+| Relief | Six defenders, no additional outpost equipment or convoy |
+| Ten or eleven enemies | The upper corner guard can use a plasma turret overlooking the ramp |
+| Twelve or thirteen enemies | A sniper Jackal with a beam rifle replaces that guard when available. A clear lookout can host a deployed watchtower |
+
+The tower is an observation structure. The sniper holds the connected
+landing. The Director never counts an optional vehicle or tower as a kill.
 
 Success grants an overshield and the base plus 25 per assigned defender.
 Each consecutive win with the Marine alive adds another 50 to the rescue
@@ -150,6 +181,7 @@ slots and earn no additional Merit.
 | Response | Trigger | Arrival |
 |---|---|---|
 | Phantom | A defender falls during contact or the relic is taken | A verified hover over the exposed ramp releases up to two troops at clear posts from any checked formation |
+| Capital ship | First eligible fortress exit into an open island on a selected run | Slipspace opens and the ship's gravity beam covers the two staggered drops |
 | Banshee | A pressure encounter with a narrow approach selected by the Director | One overhead crossing |
 | Pelican | Clean win or a healthy burst of nearby losses during the previous encounter | On contact at the next site, a capsule drops beyond the entrance roof on the inside shoulder of the ramp. It yields a battle rifle after it settles |
 
@@ -157,9 +189,21 @@ The Phantom waits one second for a strong player, three for a mixed
 fight or seven during relief. Its pair is respectively two Elites, a
 Grunt and an Elite, or two Grunts. Injury can ease the remaining seats.
 
-Each passenger starts beneath the hull over a clear column. A guided
-descent hands movement to native gravity and combat AI 1.75 units above
+Each passenger starts beneath the hull over a clear column. The host
+requests a Phantom exit clip from the passenger's animation graph, with
+an airborne clip as a fallback. The ship stays unoccupied.
+
+A guided descent hands movement to native gravity and combat AI 1.75 units above
 the ramp. A displaced, boarded or dead passenger leaves lift control.
+
+One quarter of run seeds allow the carrier opportunity. It replaces a
+pressure Phantom and cannot replace a reward, fighter or relief pass.
+The host requires both the ship exterior and slipspace effect. A missing
+pair leaves the normal pressure pass available.
+
+The carrier uses the same reserve as a Phantom. The objective remains
+on the ground. The crew cannot board the ship. The ship withdraws after
+the drops or after the landing window expires.
 
 ## Proposed combinations
 

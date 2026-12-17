@@ -152,6 +152,9 @@ impl Run {
             plan.squad_size = defenders(plan.design.scale, self.pacing);
             owned.landings.truncate(usize::from(plan.squad_size) + 1);
             request["squad_size"] = json!(plan.squad_size);
+            request.as_object_mut().unwrap().remove("convoy");
+            request.as_object_mut().unwrap().remove("outpost");
+            request.as_object_mut().unwrap().remove("carrier");
             // The revealed task stays stable on approach. Change only a
             // scheduled pass, never enable aircraft in a ground-only run.
             if self.director.is_some() && plan.design.environment.is_some() {
@@ -313,7 +316,7 @@ mod tests {
                 placement: None,
                 roster: None,
             },
-            json!({"squad_size":10,"flyover_role":"none","native":{"commit":11}}),
+            json!({"squad_size":10,"convoy":[[408,0,4]],"flyover_role":"none","native":{"commit":11}}),
         ));
         for tick in [0, 30, 66, 96] {
             run.adapt(&shared, &sample(tick), vitality(0.1));
@@ -326,6 +329,7 @@ mod tests {
         assert_eq!(request["flyover_role"], "none");
         assert!(request.get("flyover").is_none());
         assert_eq!(request["squad_size"], 6);
+        assert!(request.get("convoy").is_none());
         assert_eq!(shared.lock().unwrap().info["current"]["squad_size"], 6);
     }
 }

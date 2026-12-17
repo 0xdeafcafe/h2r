@@ -116,10 +116,11 @@ pub(in crate::director) fn remove_web(
     epoch: u64,
     id: &str,
 ) -> Result<Value, String> {
-    let receipt = link.call(
-        WORLD_REGION_SET,
+    let receipt = commit_region(
+        link,
         json!({"epoch":epoch, "remove_instances":[id]}),
-    )?;
+        || true,
+    )?.ok_or("cancelled portal removal")?;
     if receipt["removed_instances"] != 1 || receipt["at"]["map_ticks"].as_u64().is_none() {
         return Err(format!("unconfirmed portal removal {id}"));
     }
@@ -168,12 +169,60 @@ fn stage_while(
     if !active() {
         return Ok(None);
     }
-    link.call(WORLD_REGION_SET, commit).map(Some)
+    commit_region(link, commit, active)
+}
+
+// A frame boundary can service the socket while a camera is being drawn.
+// The host checks this before reading or consuming the staged region.
+// Never repeat an ambiguous commit (timeout, disconnect or other error).
+fn commit_region(
+    link: &mut dyn GameLink,
+    request: Value,
+    active: impl Fn() -> bool,
+) -> Result<Option<Value>, String> {
+    const REFUSED: &str = "world.region.set: world.region.set requires a tick boundary";
+    for attempt in 0..=2 {
+        if !active() {
+            return Ok(None);
+        }
+        match link.call(WORLD_REGION_SET, request.clone()) {
+            Err(reason) if reason == REFUSED && attempt < 2 => {
+                link.call("session.when", json!({"until":{"ticks":1},"timeout_ms":5000}))?;
+            }
+            other => return other.map(Some),
+        }
+    }
+    unreachable!()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frame_refusal_keeps_the_stage_but_a_lost_receipt_is_final() {
+        #[derive(Default)]
+        struct Frames(Vec<String>);
+        impl GameLink for Frames {
+            fn has(&self, _: &str) -> bool { true }
+            fn call(&mut self, method: &str, p: Value) -> Result<Value, String> {
+                self.0.push(method.into());
+                if method == "session.when" {
+                    assert_eq!(p["until"]["ticks"], 1);
+                    return Ok(json!({}));
+                }
+                assert_eq!(p, json!({"epoch":3,"stage":9}));
+                if self.0.len() == 1 {
+                    return Err("world.region.set: world.region.set requires a tick boundary".into());
+                }
+                Err("lost receipt".into())
+            }
+        }
+        let mut link = Frames::default();
+        let result = commit_region(&mut link, json!({"epoch":3,"stage":9}), || true);
+        assert_eq!(result.unwrap_err(), "lost receipt");
+        assert_eq!(link.0, [WORLD_REGION_SET, "session.when", WORLD_REGION_SET]);
+    }
     use crate::director::{
         site::{Face, Hull},
         terrain::{CELLS, SAMPLES},

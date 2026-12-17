@@ -72,6 +72,9 @@ pub mod scenario {
     /// Squad: zone, `i16`, the squad's areas while it has no order
     /// (`0x204f93`).
     pub const SQUAD_ZONE: u32 = 0x38;
+    /// Squad primary weapon index and the scenario's weap palette.
+    pub const SQUAD_WEAPON: u32 = 0x3c;
+    pub const WEAPON_PALETTE: (u32, u32) = (0x98, 0x28);
     /// Squad: starting locations (`0x2016c7`).
     pub const SQUAD_STARTS: (u32, u32) = (0x48, 0x64);
     /// Starting location: position, then the reference frame `i16`.
@@ -711,6 +714,7 @@ fn squad_actors(cx: &Cx, squad: u16) -> anyhow::Result<usize> {
 struct Parts<'a> {
     squad: u16,
     team: u8,
+    primary: Option<u16>,
     zone: Option<&'a KitZone>,
 }
 
@@ -747,7 +751,35 @@ fn placement_parts<'a>(cx: &Cx, kit: &'a KitLayout, p: &Placement) -> anyhow::Re
         kit.characters
     );
     cx.read(|m| character_ready(m, p.character))?;
-    Ok(Parts { squad, team, zone })
+    let primary = cx.read(|m| class_weapon(m, kit, p.character))?;
+    Ok(Parts { squad, team, primary, zone })
+}
+
+// In a kit with a sniper, restore the requested class weapon on *every*
+// placement. A slot can go from a marksman to a Grunt on the next visit.
+// The immutable class records sit outside the reusable slot banks.
+fn class_weapon(m: &dyn GuestMemory, kit: &KitLayout, row: u16) -> anyhow::Result<Option<u16>> {
+    if !kit.classes.iter().any(|(name, r)| name == "jackal_sniper" && *r == 4) {
+        return Ok(None);
+    }
+    let (label, _) = kit.classes.iter().find(|(_, r)| *r == row)
+        .ok_or_else(|| anyhow::anyhow!("no class for weapon selection in row {row}"))?;
+    let expected = format!("{CLASS_PREFIX}{label}");
+    let root = m.u32(points::SCENARIO.base).map_err(guest)?;
+    for at in block(m, root, scenario::SQUADS).map_err(guest)? {
+        if m.u16(at + scenario::SQUAD_CHARACTER).map_err(guest)? != row
+            || name(m, at).map_err(guest)? != expected {
+            continue;
+        }
+        let weapon = m.u16(at + scenario::SQUAD_WEAPON).map_err(guest)?;
+        let palette = block(m, root, scenario::WEAPON_PALETTE).map_err(guest)?;
+        let entry = *palette.get(usize::from(weapon))
+            .ok_or_else(|| anyhow::anyhow!("invalid primary weapon {weapon} for {label}"))?;
+        anyhow::ensure!(m.u32(entry + 4).map_err(guest)? != u32::MAX,
+            "empty primary weapon {weapon} for {label}");
+        return Ok(Some(weapon));
+    }
+    anyhow::bail!("missing primary weapon record {expected}")
 }
 
 /// The scenario squad's record.
@@ -779,6 +811,9 @@ async fn place_at_starts(
     cx.write(|m| {
         let at = squad_record(m, squad)?;
         m.set_u16(at + scenario::SQUAD_CHARACTER, p.character)?;
+        if let Some(primary) = parts.primary {
+            m.set_u16(at + scenario::SQUAD_WEAPON, primary)?;
+        }
         m.set_u16(at + scenario::SQUAD_ZONE, zone)?;
         for (i, start) in block(m, at, scenario::SQUAD_STARTS)?
             .into_iter()
@@ -829,7 +864,7 @@ async fn place_at_starts(
 /// the counted `ai_place` does, then set their team: the class's faction's
 /// ([`KitLayout::placement_team`]). The scenario writes
 /// are the same on every machine that applies the entry. The placement's
-/// weapon tier is not applied: the stage-one kit authors one weapon. A
+/// weapon tier is not applied. The kit can supply a class-specific primary. A
 /// placement that adds no actor to the squad is an error naming the slot,
 /// the class row and the zone, so a wave is never silently empty. The
 /// starts are the zone's firing positions; [`place_squad_around`] places a

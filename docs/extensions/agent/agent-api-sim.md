@@ -365,6 +365,10 @@ Shield, health and recent losses set a launch delay of 30, 90 or 210 ticks
 and a manifest of up to two Elites or Grunts. Six or fewer initial defenders
 keep the delayed Grunt pair.
 
+`native.reinforcement.lifts[].departure` records animation availability,
+refusal or start. A started clip reports the graph, index, length and
+last observed frame. `replaced` records a change on the primary channel.
+
 Only a verified hover over clear ramp posts
 permits deployment. Drift pauses deployment while the flight continues.
 Completion closes deployment. Relic pickup also directs
@@ -443,9 +447,32 @@ count and optional route. The route records its target, departure,
 dwell tick and completed legs. `native.squads` reports the officer loss
 tick, strike and retaliation decisions, pending work and dispatch error.
 
+Strike and retaliation routes track a fixed `dispatch` point.
+`nearest` measures live range to the player. Positive `closed` means
+surviving members have reduced their mean distance to the dispatch point.
+`radioed` records a sighting order within 16 world units.
+
 At nine or more enemies the transit column uses posts 4, 8 and 9.
 It counts toward the population only. Clearance, Merit and the rules
 VM's loss count use the remaining garrison.
+
+For native environmental encounters 1 to 4 with ten or more enemies,
+`convoy` may supply 29 main road points at four-unit intervals from
+local X 184 down to 72. Studio takes them from its checked drive.
+`native.convoy.vehicles` reports each post, unit, vehicle, position,
+waypoint and phase. Check `native.convoy.error` for a refused start or
+failed steering call. A mounted actor keeps its placement identity and
+records the vehicle handle in `driver_of`.
+
+The optional `outpost` request accompanies that drive. It holds a
+`lookout` point and a `supply` pair, each nullable. The host reports
+placed pieces, the turret gunner and placement refusals in `native.outpost`.
+The sniper uses class row 4 in post ten of a large garrison.
+
+With `carrier: true`, the first visit to an island may replace a pressure
+transport with a capital ship. Inspect `native.reinforcement.carrier` for
+the phase, beam position, owned scenery and any error. The two passengers
+remain in the reserve.
 
 Order submission does not prove travel. Compare
 the current positions against `native.placement` for that. `native.mobile`

@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use std::{collections::VecDeque, sync::mpsc::SyncSender};
 
 mod activities;
+mod arrival;
 mod exploration;
 mod returning;
 mod scenery;
@@ -189,6 +190,8 @@ impl NativeEncounter {
                 let class_row = match i {
                     0 => 1,
                     1 => 2,
+                    _ if i == pathfind::incursion::RAMP_START + 3 && a.id.class_row == 4
+                        && actors.len() >= 13 && self.landings[1][1].abs() >= 48. => 4,
                     _ if i == pathfind::incursion::LANDING_GUARDS + 1
                         || i == pathfind::incursion::RAMP_START + 1 => 2,
                     _ => 3,
@@ -536,6 +539,7 @@ fn open_portal(
 
 struct Run {
     scenery: Option<scenery::Grove>,
+    carrier_available: bool,
     epoch: u64,
     pacing: Pacing,
     tempo: tempo::Tempo,
@@ -580,6 +584,7 @@ impl Run {
         };
         Ok(Self {
             scenery: None,
+            carrier_available: config.neural_seed.is_some_and(|s| s.rotate_right(11) & 3 == 0),
             epoch,
             pacing: Pacing::Hold,
             tempo: tempo::Tempo::default(),
@@ -1253,6 +1258,7 @@ impl Run {
         let mut counts = counts;
         let webs = std::mem::take(&mut self.place.webs);
         let previous = std::mem::replace(&mut self.place, place);
+        let fortress_exit = previous.report["design"]["exit"] == "tunnel";
         if let Some(old) = self.current.replace(plan.clone())
             && self.native
             && self.director.is_some()
@@ -1338,6 +1344,24 @@ impl Run {
             }
             request["native"] = json!({"commit":owned.commit,"generation":owned.generation,
                 "start":owned.landings[0],"deck":owned.landings[1],"formation":layout});
+            // Use the main drive already swept on both wheel tracks. Leave
+            // the portal and its bridge open. Light sites keep foot traffic.
+            if plan.squad_size >= 10 && plan.design.environment.is_some()
+                && pacing != Pacing::Relief && !returning
+            {
+                request["convoy"] = json!(self.place.waypoints[18..=46].iter().rev().collect::<Vec<_>>());
+                request["outpost"] = scenery::outpost(&self.place);
+                // One opportunity per selected run. The capital ship needs
+                // the island's open sky. Never displace a reward or fighter.
+                if self.carrier_available && fortress_exit
+                    && plan.design.environment == Some(place::Environment::Island)
+                    && request["flyover_role"] == "pressure"
+                    && request["flyover_variant"].as_u64().is_some_and(|v| v >= 128)
+                {
+                    request["carrier"] = json!(true);
+                    self.carrier_available = false;
+                }
+            }
             if returning {
                 request["native"]["site"] = json!(site);
             }
@@ -1362,10 +1386,11 @@ impl Run {
     }
 
     fn approach(&mut self, link: &mut dyn GameLink, shared: &Shared, sample: &Sample) -> Result<(), String> {
-        let Some((owned, _)) = &self.awaiting_crew else { return Ok(()) };
+        let Some((owned, request)) = &self.awaiting_crew else { return Ok(()) };
         // Stage both groups as the player enters the destination, before
         // either fork reaches the foot of the ramp. No lateral penalty.
-        if !approaching_post(sample.pos, sample.dead, sample.in_vehicle, owned.landings[0]) {
+        let emerging = request["carrier"] == true && !sample.dead && sample.pos.is_some();
+        if !emerging && !approaching_post(sample.pos, sample.dead, sample.in_vehicle, owned.landings[0]) {
             return Ok(());
         }
         let (owned, request) = self.awaiting_crew.take().unwrap();
@@ -1515,6 +1540,9 @@ pub(super) fn drive(
             return Ok(());
         }
         driver::start(link, epoch)?;
+        if let (Some(seed), Some(endpoint)) = (config.neural_seed, scenery_endpoint) {
+            arrival::supply(endpoint, shared, &run.place, epoch, seed);
+        }
         if let Some(endpoint) = scenery_endpoint {
             run.scenery = scenery::Grove::connect(endpoint, shared);
             run.plant(shared);

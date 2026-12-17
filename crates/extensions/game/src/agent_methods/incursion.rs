@@ -91,6 +91,12 @@ struct Plan {
     #[serde(default)]
     native: Option<native::Intent>,
     #[serde(default)]
+    convoy: Vec<Point>,
+    #[serde(default)]
+    outpost: Option<native::Outpost>,
+    #[serde(default)]
+    carrier: bool,
+    #[serde(default)]
     flyover: i8,
     #[serde(default)]
     flyover_role: Option<FlyoverRole>,
@@ -198,6 +204,17 @@ impl Plan {
     }
 
     fn check(&self) -> Result<(), RpcError> {
+        if !self.convoy.is_empty() {
+            native::check_drive(self)?;
+        }
+        if self.carrier && (self.outpost.is_none() || self.deck[1].abs() != 56.
+            || self.flyover_role != Some(FlyoverRole::Pressure) || self.flyover_variant < 128)
+        {
+            return Err(invalid("carrier needs a first island visit with a pressure transport"));
+        }
+        if self.outpost.is_some_and(|o| self.convoy.is_empty() || !o.valid(self.deck)) {
+            return Err(invalid("outpost needs checked positions beside this site's drive"));
+        }
         if self.activity.is_some_and(|task| !cfg!(feature = "rules") || !task.compatible(self)) {
             return Err(invalid("activity needs a compatible native sequence, rules and at least six defenders"));
         }

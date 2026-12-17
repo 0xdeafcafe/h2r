@@ -401,6 +401,37 @@ fn a_map_without_kit_squads_has_no_kit() {
 }
 
 #[test]
+fn a_sniper_takes_its_own_primary_and_reused_slots_restore_the_class_default() {
+    let mut m = scenario();
+    pair(&mut m, SCNR + 0x178, 5, 0x2_6000);
+    fake_characters(&mut m, 0x2_6000, 5);
+    let class = SQUADS + 6 * 0x74;
+    named(&mut m, class, "ff_class_jackal_sniper");
+    m.put_u16(class + 0x36, 4).put_u16(class + 0x3c, 1);
+    pair(&mut m, SCNR + 0x98, 2, 0x2_7000);
+    m.put_u32(0x2_7004, 0xe111_0001).put_u32(0x2_702c, 0xe222_0002);
+    let kit = read_kit(&m).unwrap().unwrap();
+    let slot = SQUADS + 0x74 + 0x3c;
+    for (row, primary) in [(4,1),(1,0)] {
+        let (guest, actor) = with_an_idle_actor(m);
+        let k = kit.clone();
+        let (result, _, after) = drive(
+            guest,
+            move |cx| {
+                let k = k.clone();
+                Box::pin(async move { place_squad(&cx, &k, placement(0,row,0)).await })
+            },
+            joins_squad(actor, 1),
+        );
+        result.unwrap();
+        assert_eq!(after.u16(slot).unwrap(),primary);
+        m = after;
+    }
+    m.put_u16(class + 0x3c, 2);
+    assert!(class_weapon(&m, &kit, 4).is_err());
+}
+
+#[test]
 fn a_placement_sets_the_squad_then_places_and_sets_the_team() {
     let kit = layout();
     let (guest, actor) = with_an_idle_actor(scenario());

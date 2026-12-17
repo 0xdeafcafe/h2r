@@ -459,6 +459,7 @@ fn roomy(base: &[u8], fit: &[Fit]) -> Built {
         false,
         fit,
         u32::MAX,
+        &[],
     )
     .unwrap()
 }

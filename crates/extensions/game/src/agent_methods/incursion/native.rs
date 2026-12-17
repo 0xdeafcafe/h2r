@@ -11,6 +11,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "rules")]
 mod column;
 #[cfg(feature = "rules")]
+mod convoy;
+#[cfg(feature = "rules")]
+mod bastion;
+#[cfg(feature = "rules")]
+mod carrier;
+#[cfg(feature = "rules")]
 mod orders;
 #[cfg(feature = "rules")]
 mod flag;
@@ -22,6 +28,35 @@ mod lift;
 mod pickups;
 #[cfg(feature = "rules")]
 mod reinforcement;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Outpost {
+    lookout: Option<Point>,
+    supply: Option<[Point; 2]>,
+}
+
+impl Outpost {
+    pub(super) fn valid(self, [x, y, _]: Point) -> bool {
+        let valid = |p: Point| (1. ..=16.).contains(&p[2]) && (10. ..=54.).contains(&(p[1] * y.signum()));
+        self.lookout.is_none_or(|p| valid(p) && (56. ..=86.).contains(&(x - p[0])))
+            && self.supply.is_none_or(|[a, b]| valid(a) && valid(b) && (18. ..=51.).contains(&(x-a[0]))
+                && b[0] == a[0]+2. && b[1] == a[1]+y.signum() && (b[2]-a[2]).abs() < 0.32)
+    }
+}
+
+// A westbound delivery on the middle of this site's checked drive.
+// The course cannot extend across the next streaming boundary.
+pub(super) fn check_drive(p: &Plan) -> Result<(), RpcError> {
+    let valid = cfg!(feature = "rules") && p.optional_challenge() && p.squad_size >= 10
+        && (1..=4).contains(&p.index) && p.convoy.len() == 29
+        && p.convoy.iter().enumerate().all(|(i, &[x,y,z])| {
+            x == 224. + 256. * (p.index - 1) as f32 + 184. - 4. * i as f32
+                && y.abs() <= 60. && (-8. ..=16.).contains(&z)
+        })
+        && p.convoy.windows(2).all(|p| distance2(p[0],p[1]) <= 144.);
+    if valid { Ok(()) } else { Err(invalid("invalid native convoy drive")) }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -201,6 +236,11 @@ struct Job {
 
 #[derive(Clone, Default)]
 struct Roster {
+    sniper: bool,
+    #[cfg(feature = "rules")]
+    bastion: bastion::Station,
+    #[cfg(feature = "rules")]
+    convoy: convoy::Traffic,
     #[cfg(feature = "rules")]
     flag: Option<flag::Flag>,
     #[cfg(feature = "rules")]
@@ -222,6 +262,8 @@ struct Member {
     squad: u16,
     #[serde(skip_serializing_if = "Option::is_none")]
     rider_squad: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    driver_of: Option<u32>,
     actor: u32,
     unit: u32,
     team: u8,
@@ -246,7 +288,7 @@ impl Member {
     fn verified_rider(&self, m: &dyn GuestMemory, a: &sim_state::ActorView) -> Result<bool, String> {
         use guest_layout::{DatumHandle, Unit, object::DEPLETED};
         let read = |e| format!("native rider read: {e:?}");
-        if self.role != "crew" || !self.same_pair(a)
+        if (self.role != "crew" && self.driver_of.is_none()) || !self.same_pair(a)
             || self.team != a.team || self.character != a.character
         {
             return Ok(false);
@@ -265,6 +307,9 @@ impl Member {
         let Some(parent) = body.parent(m).map_err(read)? else {
             return Ok(false);
         };
+        if self.driver_of.is_some_and(|id| parent.raw() != id) {
+            return Ok(false);
+        }
         let Some((objects::VEHICLE, vehicle)) = objects::get(m, parent).map_err(read)? else {
             return Ok(false);
         };
@@ -285,6 +330,12 @@ fn class_row(i: usize) -> u16 {
 }
 
 impl Roster {
+    // Post ten guards the last corner of the upper landing, facing down
+    // the flight. Preserve the officer, patrol and mobile team budgets.
+    fn post_class(&self, i: usize) -> u16 {
+        if self.sniper && i == RAMP_START + 3 { 4 } else { class_row(i) }
+    }
+
     fn officer(&self) -> Option<Point> {
         // The first defender owns the role for this visit. A surviving
         // stores or ramp Elite never inherits it when the officer dies.
@@ -342,7 +393,7 @@ impl Roster {
                 || member.role != (if i == 0 { "crew" } else { "defender" })
                 || member.team != (if i == 0 { home } else { away })
                 || member.opposed_to_player != (i != 0)
-                || member.class_row != class_row(i)
+                || member.class_row != self.post_class(i)
                 || member.character == u16::MAX
                 || self.members[..i].iter().any(|other| {
                     (member.class_row == other.class_row) != (member.character == other.character)
@@ -576,6 +627,10 @@ fn clearance(
         let [x, y, z] = point;
         let closest = [x, y, centre[2].clamp(z, z + height)];
         if distance2(centre, closest) <= (radius + 0.55).powi(2) {
+            #[cfg(feature = "rules")]
+            if kind == Some(ObjectType::Scenery) && carrier::visual(m, id.raw()) {
+                continue;
+            }
             return Err("native start blocked by a unit or crate".into());
         }
     }
@@ -731,6 +786,8 @@ struct Ticket {
 }
 
 pub(super) struct Native {
+    #[cfg(feature = "rules")]
+    traffic: convoy::Control,
     job: Job,
     #[cfg(feature = "rules")]
     squads: orders::Squads,
@@ -818,6 +875,10 @@ impl Native {
             completed: Arc::default(),
             owned: Arc::new(Mutex::new(Roster {
                 #[cfg(feature = "rules")]
+                convoy: convoy::Traffic::new(&p.convoy),
+                #[cfg(feature = "rules")]
+                bastion: bastion::Station::new(p.outpost),
+                #[cfg(feature = "rules")]
                 flag: flag::Flag::planned(p, home),
                 ..Default::default()
             })),
@@ -828,6 +889,8 @@ impl Native {
         let pending = Self::queue(calls, job.clone(), Work::Place).map_err(unavailable)?;
         Ok(Self {
             job,
+            #[cfg(feature = "rules")]
+            traffic: convoy::Control::default(),
             #[cfg(feature = "rules")]
             squads: orders::Squads::new(p.squad_size),
             #[cfg(feature = "rules")]
@@ -848,7 +911,7 @@ impl Native {
                     let result = match work {
                         Work::Erase => job.erase(&cx).await,
                         Work::Place => job.place(&cx, scratch).await,
-                        Work::Orders => job.order(&cx).await,
+                        Work::Orders => job.order(&cx, scratch).await,
                         Work::FinishFlag => job.erase_flag(&cx).await,
                     };
                     result
@@ -914,7 +977,7 @@ impl Native {
         }
         if self.job.cancelled.load(Ordering::Acquire) {
             #[cfg(feature = "rules")]
-            if !self.squads.drain() || !self.reinforcement.drain(m, &self.job, calls, tick)? {
+            if !self.traffic.drain(&self.job) || !self.squads.drain() || !self.reinforcement.drain(m, &self.job, calls, tick)? {
                 return Ok(());
             }
             if self.job.roster().attempted.is_empty() {
@@ -938,6 +1001,8 @@ impl Native {
         #[cfg(feature = "rules")]
         self.squads.advance(m, &self.job, calls, tick);
         #[cfg(feature = "rules")]
+        self.traffic.advance(m, &self.job, calls, tick);
+        #[cfg(feature = "rules")]
         self.reinforcement.advance(m, &self.job, calls, tick)?;
         Ok(())
     }
@@ -959,6 +1024,14 @@ impl Native {
         let members = &roster.members;
         #[cfg(feature = "rules")]
         let squads = self.squads.view(self.job.defenders, &roster);
+        #[cfg(feature = "rules")]
+        let convoy = &roster.convoy;
+        #[cfg(not(feature = "rules"))]
+        let convoy = Value::Null;
+        #[cfg(feature = "rules")]
+        let outpost = &roster.bastion;
+        #[cfg(not(feature = "rules"))]
+        let outpost = Value::Null;
         #[cfg(not(feature = "rules"))]
         let squads = Value::Null;
         #[cfg(feature = "rules")]
@@ -979,7 +1052,7 @@ impl Native {
         let flag = Value::Null;
         json!({"phase":phase,"site":self.job.site,"commit":self.commit(),"generation":self.job.intent.generation,
             "flyover":flyover,"reinforcement":reinforcement,"pickups":pickups,"flag":flag,
-            "placement":roster.placement.as_ref(),"squads":squads,
+            "placement":roster.placement.as_ref(),"squads":squads,"convoy":convoy,"outpost":outpost,
             "mobile":false,"area_orders":self.activated,"actors":members,"retired":self.retired(),
             "alive":members.iter().filter(|a|a.alive && !self.retired()).count(),
             "error":error})
@@ -1025,6 +1098,57 @@ mod tests {
         intent.start = [foot + 1., y, floor];
         intent.deck = [foot + 52., y, floor + rise];
         p
+    }
+
+    #[test]
+    fn outpost_requires_the_station_bank_and_a_tight_supply_pair() {
+        let deck = [404., -56., 11.];
+        let mut outpost = Outpost {
+            lookout: Some([326., -29., 6.]),
+            supply: Some([[375., -36., 4.], [377., -37., 4.1]]),
+        };
+        assert!(outpost.valid(deck));
+        assert!(!outpost.valid([404., 56., 11.]));
+        outpost.lookout = Some([400., -29., 6.]);
+        assert!(!outpost.valid(deck));
+        outpost.lookout = None;
+        outpost.supply.as_mut().unwrap()[1][2] = 5.;
+        assert!(!outpost.valid(deck));
+    }
+
+    #[test]
+    fn a_sniper_replaces_only_the_upper_corner_guard() {
+        let normal = Roster::default();
+        let sniper = Roster { sniper: true, ..Default::default() };
+        for i in 0..=MAX_DEFENDERS {
+            if i == 10 {
+                assert_eq!(agent::hot::region::defender_surface(i-1), 3);
+                assert_eq!(normal.post_class(i), 3);
+                assert_eq!(sniper.post_class(i), 4);
+            } else {
+                assert_eq!(sniper.post_class(i), normal.post_class(i));
+            }
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "rules")]
+    fn convoy_needs_a_full_local_drive_and_transit_roster() {
+        let mut p = environment_plan(1, 1, 62);
+        p.squad_size = 10;
+        p.convoy = (0..29).map(|i| [408. - 4. * i as f32, 0., 4.]).collect();
+        assert!(check_drive(&p).is_ok());
+        p.squad_size = 6;
+        assert!(check_drive(&p).is_err());
+        p.squad_size = 10;
+        p.convoy[8][1] = -38.;
+        assert!(check_drive(&p).is_err());
+        p.convoy[8][1] = 0.;
+        p.index = 2;
+        assert!(check_drive(&p).is_err());
+        p.index = 1;
+        p.convoy.pop();
+        assert!(check_drive(&p).is_err());
     }
 
     #[test]
@@ -1366,6 +1490,7 @@ mod tests {
             slot: 0,
             squad: 7,
             rider_squad: None,
+            driver_of: None,
             actor: 0x10001,
             unit: 0x20002,
             team: 0,
@@ -1675,6 +1800,31 @@ mod tests {
         assert!(sample_members(&m, &mut roster, plan().native.unwrap(), false).is_err());
         assert!(owned_slot(&m, 8, &roster).is_err());
         assert!(owned_slot(&m, 7, &roster).unwrap());
+    }
+
+    #[test]
+    fn a_convoy_transfer_requires_the_exact_vehicle_and_keeps_the_placement_identity() {
+        let (mut m, pool, units, mut roster) = active_roster::<10>();
+        let intent = plan().native.unwrap();
+        let actor = pool.get(&m, DatumHandle(roster[8].actor)).unwrap().unwrap();
+        let driver = Object::at(0x3_8000);
+        let (parent, header) = fake::push(&mut m, &units);
+        let vehicle = Object::at(0x4_0000);
+        m.map(vehicle.addr, Unit::SIZE);
+        header.set_body(&mut m, vehicle.addr).unwrap();
+        header.set_kind(&mut m, objects::VEHICLE).unwrap();
+        actor.set_squad(&mut m, 23).unwrap();
+        driver.set(&mut m, Object::PARENT, Datum(parent.raw())).unwrap();
+        driver.as_unit().set(&mut m, Unit::SEAT, 0).unwrap();
+        assert!(sample_members(&m, &mut roster, intent, false).is_err());
+        roster[8].driver_of = Some(parent.raw() ^ 0x10000);
+        assert!(sample_members(&m, &mut roster, intent, false).is_err());
+        roster[8].driver_of = Some(parent.raw());
+        sample_members(&m, &mut roster, intent, false).unwrap();
+        assert_eq!(roster[8].role, "defender");
+        assert_eq!(roster[8].squad, 15);
+        assert_eq!(roster[8].rider_squad, Some(23));
+        assert!(owned_slot(&m, 23, &roster).is_err());
     }
 
     #[test]

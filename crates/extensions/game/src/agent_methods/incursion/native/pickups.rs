@@ -128,7 +128,7 @@ fn loose(m: &dyn GuestMemory, id: u32, tag: u32) -> Result<bool, String> {
     loose_object(m, id, tag, objects::WEAPON)
 }
 
-fn loose_object(m: &dyn GuestMemory, id: u32, tag: u32, kind: u8) -> Result<bool, String> {
+pub(super) fn loose_object(m: &dyn GuestMemory, id: u32, tag: u32, kind: u8) -> Result<bool, String> {
     let read = |e| format!("pickup ownership: {e:?}");
     let pool = objects::array(m)
         .map_err(read)?

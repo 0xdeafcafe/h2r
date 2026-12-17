@@ -200,6 +200,8 @@ pub(crate) struct Copied {
     /// The drop pod's `vehi` tag and what it added.
     pub pod: Option<(TagId, ClassCost)>,
     pub supply: Option<ClassCost>,
+    pub beam: Option<TagId>,
+    pub equipment_bytes: usize,
 }
 
 /// Donors opened once, and the sounds merged into the base's gestalt
@@ -314,10 +316,16 @@ pub(crate) fn add(
     ships: &[&str],
     pod: Option<&str>,
     supply: bool,
+    equipment: &[crate::open::Equipment],
 ) -> Result<Copied> {
     let mut donors = all.donors.clone();
     if supply {
         donors.push(crate::open::SUPPLY_DONOR);
+    }
+    for group in equipment {
+        if !donors.contains(&group.donor) {
+            donors.push(group.donor);
+        }
     }
     let mut copier = Copier::new(all.tree, &donors);
     let mut out = Copied::default();
@@ -364,6 +372,29 @@ pub(crate) fn add(
             .copy(set, "supply", all.donors.len(), FourCC(*b"bloc"), crate::open::SUPPLY_CRATE)
             .map_err(|e| PodRefused(format!("Incursion supply crate: {e:#}")))?;
         out.supply = Some(cost);
+    }
+    // Keep sound indices in the same donor session as the campaign classes.
+    // A failed group discards the entire in-progress TagSet in fit_within.
+    for group in equipment {
+        let donor = donors.iter().position(|d| *d == group.donor).expect("equipment donor added");
+        for &(kind, path) in group.roots {
+            let (id, cost) = copier.copy(set, group.name, donor, kind, path)
+                .map_err(|e| crate::open::equipment::Omitted(group.name, format!("{e:#}")))?;
+            if group.name == "shadow" {
+                crate::open::equipment::cargo_variant(set, id)
+                    .map_err(|e| crate::open::equipment::Omitted(group.name, format!("{e:#}")))?;
+            }
+            if kind == CHAR {
+                out.ids.push(id);
+                out.factions.push(Faction::Covenant);
+                out.costs.push(cost);
+            } else {
+                if path == crate::open::equipment::BEAM {
+                    out.beam = Some(id);
+                }
+                out.equipment_bytes += cost.bytes;
+            }
+        }
     }
     copier.finish(set)?;
     Ok(out)

@@ -13,6 +13,7 @@ use guest_layout::{DatumHandle, object::ObjectType, tags::GroupTag, view::Tags};
 
 #[derive(Clone, Default)]
 pub(super) struct Reserve {
+    pub carrier: Vec<carrier::Piece>,
     pub lifts: Vec<lift::Lift>,
     pub attempted: Vec<(u8, u16)>,
     pub members: Vec<Member>,
@@ -25,7 +26,29 @@ pub(super) struct Seat {
     pub post: usize,
     pub at: Point,
     troop: Troop,
-    station: Station,
+    station: Source,
+}
+
+#[derive(Clone, Copy)]
+enum Source {
+    Transport(Station),
+    Carrier(carrier::Piece),
+}
+
+impl Source {
+    fn check(self, m: &dyn GuestMemory) -> Result<(), String> {
+        match self {
+            Self::Transport(s) => s.check(m),
+            Self::Carrier(s) => s.check(m),
+        }
+    }
+
+    fn release_height(self, m: &dyn GuestMemory, floor: f32) -> Result<f32, String> {
+        match self {
+            Self::Transport(s) => s.release_height(m, floor),
+            Self::Carrier(s) => s.release_height(m, floor),
+        }
+    }
 }
 
 impl Seat {
@@ -172,6 +195,7 @@ struct Schedule {
     pace: Pace,
     wave: Option<Wave>,
     pursuit: bool,
+    carrier: bool,
 }
 
 impl Schedule {
@@ -192,7 +216,7 @@ impl Schedule {
         };
         if let Some(w) = &mut self.wave {
             w.adapt(tier);
-        } else if (losses > 0 && near || self.pursuit) && losses < usize::from(defenders) {
+        } else if (losses > 0 && near || self.pursuit || self.carrier) && losses < usize::from(defenders) {
             self.wave = Some(Wave::new(1, tick, tier));
         }
     }
@@ -200,6 +224,7 @@ impl Schedule {
 
 pub(super) struct Response {
     pub flight: Pass,
+    carrier: Option<carrier::Pass>,
     lift: lift::Controller,
     schedule: Schedule,
     pending: Option<(PendingCall, Option<Seat>)>,
@@ -211,10 +236,18 @@ pub(super) struct Response {
 
 impl Response {
     pub(super) fn new(p: &Plan) -> Self {
+        // A package without both scenery tags keeps its ordinary pressure pass.
+        let carrier = carrier::Pass::new(p.carrier);
+        let flight = if carrier.is_some() {
+            Pass::new(0, Some(FlyoverRole::None), 0)
+        } else {
+            Pass::new(p.flyover, p.flyover_role, p.flyover_variant)
+        };
         Self {
-            flight: Pass::new(p.flyover, p.flyover_role, p.flyover_variant),
+            flight,
             lift: lift::Controller::default(),
-            schedule: Schedule::default(),
+            schedule: Schedule { carrier: carrier.is_some(), ..Schedule::default() },
+            carrier,
             pending: None,
             interceptors: None,
             pursuit_error: None,
@@ -229,6 +262,7 @@ impl Response {
 
     pub(super) fn view(&self, reserve: &Reserve) -> Value {
         json!({"pace":self.schedule.pace,"wave":self.schedule.wave,"pursuit":self.schedule.pursuit,
+            "carrier":self.carrier.as_ref().map(|pass| pass.view(&reserve.carrier)),
             "ordered":self.interceptors.is_some_and(|n| n > 0),
             "interceptors":self.interceptors,"pursuit_error":self.pursuit_error,
             "pending":self.pending.is_some(),"actors":reserve.members,
@@ -269,9 +303,10 @@ impl Response {
     ) -> Result<bool, String> {
         self.receipt(tick);
         let air = self.flight.advance(m, job, calls, tick, None)?;
+        let carrier = self.carrier.as_mut().is_none_or(|pass| pass.drain(tick));
         let pod = self.pod.as_mut().is_none_or(Pod::drain);
         let lift = self.lift.drain();
-        Ok(air && pod && lift && self.pending.is_none())
+        Ok(air && carrier && pod && lift && self.pending.is_none())
     }
 
     fn submit(&mut self, job: &Job, calls: &Shared, seat: Option<Seat>) {
@@ -331,8 +366,9 @@ impl Response {
         let defenders = garrison(job.defenders);
         let active = !complete && losses < usize::from(defenders) && player.is_some();
         let craft = self.flight.select();
+        let pressure = craft == Some(Craft::Phantom) || self.carrier.is_some();
         if let Some(p) = player
-            && craft == Some(Craft::Phantom)
+            && pressure
         {
             let shield = p.body.shield(m).unwrap_or(f32::NAN);
             let health = p.body.health(m).unwrap_or(f32::NAN);
@@ -355,24 +391,36 @@ impl Response {
             Some(Craft::Banshee) if active => Some([x + 16., y, z]),
             // Studio requests support only for a reward earned on the last visit.
             Some(Craft::Pelican) if active && near => Some(supply),
-            Some(Craft::Phantom) if active && (near || self.schedule.pursuit) => self
+            _ if active && pressure && (near || self.schedule.pursuit || self.schedule.carrier) => self
                 .schedule
                 .wave
                 .as_mut()
                 .filter(|w| !w.launched && tick >= w.launch_at)
                 .map(|w| {
                     w.launched = true;
-                    [drop_axis(job.intent), y, z]
+                    // Set the beam's foot on the actual ramp, below the deck.
+                    if self.schedule.carrier {
+                        landing(job.intent).next().map_or([drop_axis(job.intent), y, z], |p| p.1)
+                    } else {
+                        [drop_axis(job.intent), y, z]
+                    }
                 }),
             _ => None,
         };
-        self.flight.advance(m, job, calls, tick, launch)?;
+        let station = if let Some(pass) = &mut self.carrier {
+            let delivered = self.schedule.wave.as_ref().is_some_and(|w| w.sent == 2)
+                && !job.roster().reserve.lifts.iter().any(lift::Lift::active);
+            pass.advance(job, calls, tick, launch, active, delivered).map(Source::Carrier)
+        } else {
+            self.flight.advance(m, job, calls, tick, launch)?;
+            self.flight.station().map(Source::Transport)
+        };
         if let Some(pod) = &mut self.pod
             && let Err(e) = pod.advance(m, calls, tick)
         {
             self.error = Some(e);
         }
-        let Some(station) = self.flight.station() else {
+        let Some(station) = station else {
             return Ok(());
         };
         if self.pending.is_some() || self.error.is_some() {
@@ -383,13 +431,15 @@ impl Response {
         if station.check(m).is_err() {
             return Ok(());
         }
-        if craft == Some(Craft::Pelican) && active && self.pod.is_none() {
-            let mut pod = job.pod(station, supply);
+        if let Source::Transport(hover) = station
+            && craft == Some(Craft::Pelican) && active && self.pod.is_none()
+        {
+            let mut pod = job.pod(hover, supply);
             if let Err(e) = pod.start(m, calls, supply, tick) {
                 self.error = Some(e);
             }
             self.pod = Some(pod);
-        } else if craft == Some(Craft::Phantom)
+        } else if pressure
             && active
             && let Some(w) = &mut self.schedule.wave
         {
@@ -431,6 +481,22 @@ impl Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn carrier_arrival_uses_the_same_staggered_pair_before_first_contact() {
+        let mut schedule = Schedule { carrier: true, ..Schedule::default() };
+        schedule.observe(10, 6, 0, false, 1., 1.);
+        let wave = schedule.wave.as_mut().unwrap();
+        assert_eq!(wave.launch_at, 220);
+        assert_eq!(wave.next(true), Some(Troop::Grunt));
+        wave.deployed(260, [374., 56., 7.5]);
+        assert_eq!(wave.next_at, 300);
+        assert_eq!(wave.next(true), Some(Troop::Grunt));
+        wave.deployed(300, [377., 56., 8.08]);
+        schedule.pursuit = true;
+        schedule.observe(340, 6, 1, true, 1., 1.);
+        assert_eq!(schedule.wave.unwrap().next(true), None);
+    }
 
     #[test]
     fn supply_lands_beyond_the_ridge_portal_on_either_bank() {

@@ -1,9 +1,95 @@
 //! A group receives one native order per leg. Only observed positions
 //! can finish a crossing. Combat can interrupt travel for any length of time.
-use super::{Intent, Point};
+use super::{Intent, MAX_DEFENDERS, Point, distance2};
 use serde::Serialize;
 
 const DWELL_TICKS: u64 = 2 * 30;
+
+/// Keep the last direction briefly through a gap in contact. The two
+/// packed endpoints are the only orders available on this connected flight.
+pub(super) const SEARCH_TICKS: u64 = 3 * 30;
+
+/// A nearby player below the dispatch deck is in the disconnected stores
+/// area. Do not send a column to the floor overhead to follow them.
+pub(super) fn contact(intent: Intent, p: Point) -> bool {
+    let [x, y, z] = intent.deck;
+    let below = p[0] >= x - 4. && (p[1] - y).abs() <= 6. && p[2] < z - 2.;
+    !below
+        && [intent.start, intent.deck]
+            .iter()
+            .any(|&anchor| distance2(anchor, p) < 32. * 32.)
+}
+
+/// Measure the same surviving actors against the fixed dispatch point.
+/// A player running towards them or a fallen straggler earns no travel.
+#[derive(Default, Serialize)]
+pub(super) struct Chase {
+    pub target: Option<Area>,
+    pub radioed: bool,
+    pub nearest: Option<f32>,
+    closed: Option<f32>,
+    dispatch: Option<Point>,
+    #[serde(skip)]
+    last_turn: Option<f32>,
+    #[serde(skip)]
+    initial: [Option<f32>; MAX_DEFENDERS + 1],
+}
+
+impl Chase {
+    pub(super) fn observe(
+        &mut self,
+        intent: Intent,
+        player: Option<Point>,
+        members: impl Iterator<Item = (usize, Point)>,
+    ) {
+        let mut total = 0.;
+        let mut closed = 0.;
+        let mut count = 0.;
+        self.nearest = None;
+        if self.dispatch.is_none() {
+            self.dispatch = player;
+        }
+        let Some(dispatch) = self.dispatch else {
+            return;
+        };
+        for (i, p) in members {
+            let gap = distance2(p, dispatch).sqrt();
+            closed += *self.initial[i].get_or_insert(gap) - gap;
+            count += 1.;
+            total += p[0];
+            if let Some(at) = player {
+                let range = distance2(p, at).sqrt();
+                self.nearest = Some(self.nearest.map_or(range, |old| old.min(range)));
+            }
+        }
+        self.closed = (count > 0.).then(|| closed / count);
+        let Some(at) = player else { return };
+        if count == 0. {
+            return;
+        }
+        // A player on the slope can be nearer the approach while still
+        // uphill of the responders. Choose a direction from their actual
+        // positions. Hold it in close combat to prevent order oscillation.
+        let delta = at[0] - total / count;
+        if self
+            .last_turn
+            .is_some_and(|x| (x - at[0]).abs() < 6. || delta.abs() <= 8.)
+        {
+            return;
+        }
+        let next = if at[0] >= intent.deck[0] - 10. {
+            Area::Landing
+        } else if at[0] <= intent.start[0] + 3. || delta < 0. {
+            Area::Approach
+        } else {
+            Area::Landing
+        };
+        if self.target != Some(next) {
+            self.last_turn = Some(at[0]);
+            self.target = Some(next);
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -135,6 +221,45 @@ mod tests {
             deck: [x + 52., y as f32, floor + rise],
             formation: 0,
         }
+    }
+
+    #[test]
+    fn pursuit_turns_on_the_flight_without_following_players_into_stores() {
+        for y in OFFSETS {
+            let w = walk(y);
+            assert!(contact(w, w.start) && contact(w, w.deck));
+            let stores = [w.deck[0] + 2., w.deck[1], w.start[2] + 0.03];
+            assert!(!contact(w, stores));
+            assert!(!contact(w, [w.start[0] - 33., w.start[1], w.start[2]]));
+
+            let mut team = Chase::default();
+            let ramp = |dx| [w.start[0] + dx, w.start[1], w.start[2] + 1.];
+            // Both are closer to the lower end, but the actor needs to
+            // travel uphill to close the gap.
+            team.observe(w, Some(ramp(20.)), [(11, ramp(9.))].into_iter());
+            assert_eq!(team.target, Some(Area::Landing));
+            team.observe(w, Some(ramp(19.)), [(11, ramp(21.))].into_iter());
+            assert_eq!(team.target, Some(Area::Landing));
+            team.observe(w, Some(w.start), [(11, ramp(21.))].into_iter());
+            assert_eq!(team.target, Some(Area::Approach));
+            team.observe(w, None, [(11, ramp(21.))].into_iter());
+            assert_eq!(team.nearest, None);
+            assert_eq!(team.target, Some(Area::Approach));
+        }
+    }
+
+    #[test]
+    fn pursuit_measures_surviving_walkers_independently_of_player_motion() {
+        let w = walk(-62);
+        let mut team = Chase::default();
+        let pos = |gap| [w.deck[0] - gap, w.deck[1], w.deck[2]];
+        team.observe(w, Some(w.deck), [(2, pos(10.)), (3, pos(8.))].into_iter());
+        team.observe(w, Some(pos(4.)), [(3, pos(8.))].into_iter());
+        assert_eq!((team.nearest, team.closed), (Some(4.), Some(0.)));
+        team.observe(w, Some(pos(4.)), [(3, pos(5.))].into_iter());
+        assert_eq!((team.nearest, team.closed), (Some(1.), Some(3.)));
+        team.observe(w, Some(pos(4.)), std::iter::empty());
+        assert_eq!((team.nearest, team.closed), (None, None));
     }
 
     #[test]

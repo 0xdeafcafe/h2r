@@ -27,29 +27,30 @@ fn key(base: &[u8], unit: &str, rows: &EliteRows) -> String {
 
 // Bind the cache to the installed donor variant, character roots and actual
 // bipeds. The map hash separately checks the complete packed result.
-fn campaign_key(base_key: &str, tree: &Path) -> Result<String> {
+fn campaign_key(base_key: &str, tree: &Path) -> Result<(String, Vec<&'static str>)> {
     use tags::repo::{TagKey, TagRepo};
     let repo = TagRepo::for_map(tree, open::CAMPAIGN_DONOR)?;
     let mut hash = Sha256::new();
-    hash.update(b"incursion-campaign-traffic-v5");
+    hash.update(b"incursion-campaign-outskirts-v7");
+    let mut expected = Vec::new();
     // The optional crate can become available after a partial tag install.
     // Treat its absence as a distinct input, so it never pins a stale kit.
     hash.update(open::SUPPLY_DONOR.as_bytes());
     hash.update(open::SUPPLY_CRATE.as_bytes());
-    let manifest = tree.join("maps").join(format!("{}.txt", open::SUPPLY_DONOR));
-    let reward = || -> Result<_> {
-        let index = std::fs::read(manifest)?;
-        let supply = TagRepo::for_map(tree, open::SUPPLY_DONOR)?;
-        let tag = TagKey::new(map::FourCC(*b"bloc"), open::SUPPLY_CRATE);
-        let bytes = supply.file(&tag)?.context("missing supply crate")?;
-        Ok((index, bytes))
-    };
-    match reward() {
-        Ok((index, bytes)) => {
-            hash.update(Sha256::digest(index));
+    let manifest = tree
+        .join("maps")
+        .join(format!("{}.txt", open::SUPPLY_DONOR));
+    let supply = std::fs::read(manifest).ok().and_then(|index| {
+        hash.update(Sha256::digest(index));
+        TagRepo::for_map(tree, open::SUPPLY_DONOR).ok()
+    });
+    let tag = TagKey::new(map::FourCC(*b"bloc"), open::SUPPLY_CRATE);
+    match supply.as_ref().and_then(|r| r.file(&tag).ok().flatten()) {
+        Some(bytes) => {
+            expected.push("supply");
             hash.update(Sha256::digest(bytes));
         }
-        Err(_) => hash.update(b"supply-unavailable"),
+        None => hash.update(b"supply-unavailable"),
     }
     hash.update(base_key.as_bytes());
     hash.update(open::CAMPAIGN_DONOR.as_bytes());
@@ -67,7 +68,31 @@ fn campaign_key(base_key: &str, tree: &Path) -> Result<String> {
             hash.update(Sha256::digest(bytes));
         }
     }
-    Ok(format!("{:x}", hash.finalize()))
+    for group in open::EQUIPMENT {
+        hash.update(group.name.as_bytes());
+        hash.update(group.donor.as_bytes());
+        let donor = match group.donor {
+            open::CAMPAIGN_DONOR => Some(&repo),
+            open::SUPPLY_DONOR => supply.as_ref(),
+            _ => None,
+        };
+        let mut installed = true;
+        for &(kind, path) in group.roots {
+            hash.update(kind.0);
+            hash.update(path.as_bytes());
+            match donor.and_then(|r| r.file(&TagKey::new(kind, path)).ok().flatten()) {
+                Some(bytes) => hash.update(Sha256::digest(bytes)),
+                None => {
+                    installed = false;
+                    hash.update(b"unavailable");
+                }
+            }
+        }
+        if installed {
+            expected.push(group.name);
+        }
+    }
+    Ok((format!("{:x}", hash.finalize()), expected))
 }
 
 fn receipt(key: &str, map: &[u8]) -> String {
@@ -124,7 +149,7 @@ pub(crate) fn prepare(data: &Path, kit_data: &Path) -> Result<()> {
                 tree.display()
             )
         })?;
-    let input = campaign_key(&key(&base, unit, &rows), &tree).with_context(|| {
+    let (input, expected) = campaign_key(&key(&base, unit, &rows), &tree).with_context(|| {
         format!(
             "Incursion campaign classes unavailable in {}",
             tree.display()
@@ -138,8 +163,9 @@ pub(crate) fn prepare(data: &Path, kit_data: &Path) -> Result<()> {
         && saved == receipt(&input, &bytes)
         && open::validate_campaign(&bytes, INCURSION).is_ok()
     {
+        let equipment = open::inventory(&bytes)?.join(", ");
         eprintln!(
-            "play: verified cached Incursion Open kit {} (28 slots, 8 starts each, campaign Marine, Elite and Grunt, ramp and stores orders, input {input})",
+            "play: verified cached Incursion Open kit {} (28 slots, 8 starts each, campaign Marine, Elite and Grunt, ramp and stores orders, {equipment}, input {input})",
             output.display()
         );
         return Ok(());
@@ -164,10 +190,16 @@ pub(crate) fn prepare(data: &Path, kit_data: &Path) -> Result<()> {
         "Incursion cache readback differs at {}",
         output.display()
     );
-    write_atomic(&stamp, receipt(&input, &saved).as_bytes())
+    let inventory = open::inventory(&saved)?;
+    // A donor can have a manifest and root but lack a model, sound or raw
+    // resource. A usable partial build must not pin that omission after repair.
+    let reusable = expected.iter().all(|name| inventory.contains(name));
+    let key = if reusable { &input } else { "partial" };
+    write_atomic(&stamp, receipt(key, &saved).as_bytes())
         .with_context(|| format!("saving {}", stamp.display()))?;
+    let equipment = inventory.join(", ");
     eprintln!(
-        "play: built and verified Incursion Open kit {} (28 slots, 8 starts each, campaign Marine, Elite and Grunt, ramp and stores orders, input {input})",
+        "play: built and verified Incursion Open kit {} (28 slots, 8 starts each, campaign Marine, Elite and Grunt, ramp and stores orders, {equipment}, input {input})",
         output.display()
     );
     Ok(())

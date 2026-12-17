@@ -88,6 +88,8 @@ fn kit_map_at(probe: bool, classes: &[&str], park: Option<[f32; 3]>) -> Map<Curs
     add(*b"bipd", ELITE_UNIT);
     add(*b"weap", WEAPONS[0]);
     let placed = add(*b"weap", r"invented\sprayer");
+    let beam = classes.contains(&"jackal_sniper")
+        .then(|| add(*b"weap", crate::open::equipment::BEAM));
     let mut root = Block::zeroed(layout::SCENARIO_MIN);
     let mut palette = Block::zeroed(h1_campaign::scenario::PALETTE);
     palette.tag_ref(0, placed);
@@ -140,6 +142,7 @@ fn kit_map_at(probe: bool, classes: &[&str], park: Option<[f32; 3]>) -> Map<Curs
         elite,
         (&character::invented_rows()).into(),
         &tags,
+        beam,
         probe,
         &[],
         park,
@@ -165,6 +168,24 @@ fn faction_of(name: &str) -> Faction {
 fn tag_bytes(map: &mut Map<Cursor<Vec<u8>>>, id: TagId) -> (Vec<u8>, u32) {
     let address = map.tag(id).unwrap().location.unwrap().address;
     (map.read_tag_bytes(id).unwrap(), address)
+}
+
+#[test]
+fn sniper_weapon_is_in_the_class_record_without_replacing_slot_defaults() {
+    let mut map = kit_map_at(false, &["marine","campaign_elite","grunt","jackal_sniper"], Some([0.;3]));
+    let ai = ScenarioAi::read_map(&mut map).unwrap();
+    let sniper = ai.squads.last().unwrap();
+    assert_eq!(sniper.name, "ff_class_jackal_sniper");
+    assert_eq!((sniper.character, sniper.initial_weapon), (4, 2));
+    assert!(sniper.starting_locations.iter().all(|s| s.initial_weapon == -1));
+    assert!(ai.squads[..ai.squads.len()-1].iter().all(|s| s.initial_weapon == 1));
+    let id = map.scenario().unwrap().id;
+    let (bytes, address) = tag_bytes(&mut map, id);
+    let view = TagView::new(&bytes, address);
+    let palette = view.block(&bytes, 0x98, h1_campaign::scenario::PALETTE).unwrap();
+    assert_eq!(palette.len(), 3);
+    assert_eq!(palette[2][4..8], map.tag(crate::open::equipment::BEAM).unwrap().id.0.to_le_bytes());
+    assert_eq!(palette[0][0xc..0x10], 37u32.to_le_bytes());
 }
 
 #[test]

@@ -277,6 +277,70 @@ pub(in crate::director) fn start(link: &mut dyn GameLink, expected: u64) -> Resu
     }
 }
 
+/// One optional loose weapon after the ride is secured. The grid's pad
+/// extends to ±6.5. Keep both Warthog bays on y=0, the Ghost on the
+/// north shoulder, and the scenario's own rifle at (0, -4.5) clear.
+pub(in crate::director) fn starter_supply(
+    link: &mut dyn GameLink,
+    expected: u64,
+    choices: &[&str],
+    rear_first: bool,
+    active: impl Fn() -> bool,
+) -> Result<Value, String> {
+    let catalogue = link.call("edit.tags", json!({"group":"weap","limit":128}))?;
+    let weapons = catalogue["tags"].as_array().ok_or("missing weapon catalogue")?;
+    let weapon = choices.iter().find_map(|&path| {
+        weapons.iter().find(|row| {
+            row["group"] == "weap" && row["name"] == path
+                && handle(&row["tag"]).is_some_and(|s| u32::from_str_radix(s, 16).is_ok_and(|v| v != u32::MAX))
+                && handle(&row["address"]).is_some_and(|s| u32::from_str_radix(s, 16).is_ok_and(|v| v != 0))
+                && row["size"].as_u64().is_some_and(|n| n > 0)
+        })
+    }).ok_or("no matching loaded weapon")?;
+    let objects = link.call("sim.objects", json!({"kinds":["vehi","bipd","weap","eqip","bloc","scen"]}))?;
+    let mut spots = [[5.25_f32, -4.25_f32], [2.25, -4.25]];
+    if rear_first {
+        spots.reverse();
+    }
+    let mut clear = [true; 2];
+    for row in rows(&objects)? {
+        if !row["parent"].is_null() {
+            continue;
+        }
+        let [x, y, z] = position(row).ok_or("unreadable object on launch pad")?;
+        if z.abs() > 3. {
+            continue;
+        }
+        let radius = if row["kind"] == "vehi" { 3. } else { 1.5 };
+        for (free, [a, b]) in clear.iter_mut().zip(spots) {
+            *free &= (x - a).hypot(y - b) >= radius;
+        }
+    }
+    let xy = spots.into_iter().zip(clear).find_map(|(xy, free)| free.then_some(xy))
+        .ok_or("supply shoulder occupied")?;
+    let patch = link.call("world.patch.at", json!({"at":xy}))?;
+    let z = patch["z"].as_f64().filter(|z| z.abs() < 0.2).ok_or("missing launch pad floor")?;
+    if patch["solid"] != true || patch["hole"] != false
+        || !patch["id"].as_str().is_some_and(|id| id.starts_with("live.0.ground."))
+    {
+        return Err("unavailable launch pad floor".into());
+    }
+    let pos = [xy[0], xy[1], z as f32 + 0.12];
+    // A changed epoch, pause or stop skips optional work. No retries on
+    // ambiguous replies: the game may already have placed the weapon.
+    let map = check_identity(link, expected)?;
+    require_gameplay(&map)?;
+    if map["at"]["paused"] == true || !active() {
+        return Err("arrival no longer active".into());
+    }
+    let reply = link.call("sim.spawn", json!({"tag":weapon["tag"],"pos":pos,"yaw":90}))?;
+    handle(&reply["object"]).ok_or("missing starter weapon handle")?;
+    if epoch(link)? != expected {
+        return Err("map changed during arrival".into());
+    }
+    Ok(json!({"weapon":weapon["name"],"object":reply["object"],"pos":pos}))
+}
+
 /// False means the player recovered safely, but both vehicle bays were
 /// obstructed. Leave wrecks in place and continue on foot.
 pub(in crate::director) fn restore(
@@ -424,6 +488,55 @@ mod tests {
                 _ => panic!("unexpected method {method}"),
             })
         }
+    }
+
+    struct Arrival {
+        game: Link,
+        floor: Value,
+    }
+
+    impl GameLink for Arrival {
+        fn has(&self, _: &str) -> bool {
+            true
+        }
+
+        fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+            match method {
+                "edit.tags" if params["group"] == "weap" => Ok(json!({"tags":[
+                    {"name":"unloaded","group":"weap","tag":"0x0001","address":"0x00000000","size":320},
+                    {"name":"smg","group":"weap","tag":"0x0002","address":"0x80000000","size":320}
+                ]})),
+                "world.patch.at" => Ok(self.floor.clone()),
+                _ => self.game.call(method, params),
+            }
+        }
+    }
+
+    #[test]
+    fn arrival_preserves_the_ride_and_checks_the_shoulder_before_spawning() {
+        let mut link = Arrival {
+            game: Link::default(),
+            floor: json!({"solid":true,"hole":false,"id":"live.0.ground.0.-1","z":0.03125}),
+        };
+        start(&mut link, 1).unwrap();
+        let ride = link.game.objects[1].clone();
+        let kit = ["absent", "unloaded", "smg"];
+        assert!(starter_supply(&mut link, 1, &kit[..2], false, || true).is_err());
+        assert!(starter_supply(&mut link, 7, &kit, false, || true).is_err());
+        assert!(starter_supply(&mut link, 1, &kit, false, || false).is_err());
+        link.floor["hole"] = json!(true);
+        assert!(starter_supply(&mut link, 1, &kit, false, || true).is_err());
+        link.floor["hole"] = json!(false);
+        assert_eq!(link.game.spawn_count, 1);
+        link.game.objects.push(json!({"kind":"bipd","position":[5.25,-4.25,0.]}));
+        let item = starter_supply(&mut link, 1, &kit, false, || true).unwrap();
+        assert_eq!(item["weapon"], "smg");
+        assert_eq!(item["pos"][0], 2.25);
+        assert_eq!(item["pos"][1], -4.25);
+        assert_eq!(link.game.objects[1], ride);
+        assert_eq!(link.game.objects.last().unwrap()["definition"], "0x0002");
+        assert!(starter_supply(&mut link, 1, &kit, false, || true).is_err());
+        assert_eq!(link.game.spawn_count, 2);
     }
 
     #[test]

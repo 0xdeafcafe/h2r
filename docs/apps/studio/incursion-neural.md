@@ -251,17 +251,26 @@ The road sits at elevation 4 in world units.
 The [interior kit](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment/interior.rs)
 fits a wall complex in the gorge and a relic temple on the island. The
 gorge control gallery has a screened flank behind the gun line and a
-service room below. The temple has a split roof over the return bridge
-and a second porch entrance to the relic room.
+service room with a river window below.
+
+The temple has a split roof over
+the return bridge, a glazed upper gallery and a second porch entrance to
+the relic room. The lower window frames a faceted socket behind the pickup.
+The socket stays in place when the player removes the relic.
 
 The [proposal check](../../../crates/apps/studio/src/director/live/place/check/interior.rs)
 walks each flank in both directions, checks cover between the aisles and
 requires 1.2 world units of clearance at the interaction. The report's
 `checks.interior` gives the player routes and anchors in world coordinates.
 The guards use the packed flight and lower aisle, with the verified
-positions in `checks.native_corridor.defense`. The two interiors follow
+positions in `checks.native_corridor.defense`.
+
+The two interiors follow
 Ick brief `80e7eae959ca` using valley-landmarks, forerunner-terrain and
-forerunner-buried-works, with no approved cards.
+forerunner-buried-works. The interior details follow model brief
+`7046b6de02e5` and material brief `f71a6b8f5188` from Forerunner
+architecture, lighting, materials and glyphs. All three use articles
+without approved cards.
 
 The [vehicle road](../../../crates/apps/studio/src/director/live/place/ground/road.rs)
 bends away from the station after the dismount or pier junction.
@@ -300,6 +309,26 @@ Studio checks
 the spawn, routes and join before publishing. The opening counts as
 history for the first destination. Later draws use published destinations.
 The offline `opening` report includes the design, scores and rejected tries.
+
+On a seeded live start, the game keeps its player spawn, variant loadout
+and vehicle bays. After securing the Warthog, Studio's `play/arrival.rs`
+offers one loose secondary weapon on the south shoulder of the pad.
+The seed chooses between the first two weapons for that profile.
+
+| Opening | Preferred extra equipment |
+|---|---|
+| Facility | SMG or plasma rifle |
+| Terrace | Plasma pistol or carbine |
+| Beach | Needler or SMG |
+| Alpine | Carbine or plasma rifle |
+
+`expedition/driver.rs` checks the loaded weapon catalogue, free space,
+the solid opening patch and the current map epoch before spawning.
+It can use another available secondary from the profile. A missing kit,
+blocked pad or failed placement leaves the regular start intact.
+
+The `arrival` trace row records the pickup handle and position or the
+reason for skipping it. The game owns the pickup through map teardown.
 
 | Policy field | Selection rule per attempt |
 |---|---|
@@ -394,11 +423,21 @@ The [offline scorer](incursion-scorer.md) is a separate model.
 For a tunnel exit in slots 1–3 the network proposes `design.section`
 separately from `design.shape`. Each entry is an integer from 0 to 255.
 
-Generated valleys use the
-[fortress](../../../crates/apps/studio/src/director/live/place/kit/forerunner/fortress.rs).
-The mouth leads to a guardroom and a taller power hall. A flank behind
-the screens connects the rooms on foot. The central drive passes under
-the lintel onto three open spans over a cut in the ground.
+The [fortress entrance](../../../crates/apps/studio/src/director/live/place/kit/forerunner/fortress.rs)
+leads to a skylit guard station and a taller power hall. A window above
+the desk faces the drive. The instrument on the desk is decorative.
+
+The lookout frames the crossing. Each pane occupies its own
+collision hull and transmits [daylight](../../engine/sim-collision/terrain-patches.md#draw).
+
+The desk projects a schematic of the crossing. The temple's socket
+projects the relic. Both use a solid lens and a translucent, camera-facing
+image without collision. The projection brief `9348a871adef` uses holograms,
+Forerunner lighting and Covenant architecture, with no approved cards.
+
+A flank behind the screens connects the rooms on foot. The central drive passes under
+the lintel onto three open spans over a cut in the ground. Raked piers
+support the ends. The seal carries its latch light away when it opens.
 
 Projection controls pier depth, position shifts the entry bend and
 selects an extra skylight, and width controls the roof aperture.

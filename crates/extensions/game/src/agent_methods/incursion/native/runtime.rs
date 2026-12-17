@@ -74,14 +74,14 @@ fn kit(m: &dyn GuestMemory, index: u8) -> Result<KitLayout, String> {
 
 // Palette row zero belongs to the stage-one multiplayer kit. Never use it
 // as a substitute for missing campaign data.
-fn campaign_classes(m: &dyn GuestMemory, k: &KitLayout) -> Result<[u16; 3], String> {
+fn campaign_classes(m: &dyn GuestMemory, k: &KitLayout) -> Result<[u16; 4], String> {
     use ::firefight::Faction::{Covenant, Human};
     let root = m
         .u32(guest_layout::points::SCENARIO.base)
         .map_err(|e| format!("{e:?}"))?;
     let rows =
         guest::block(m, root, guest::scenario::CHARACTER_PALETTE).map_err(|e| format!("{e:?}"))?;
-    let mut ids = [u16::MAX; 3];
+    let mut ids = [u16::MAX; 4];
     for (i, (name, faction)) in [
         ("marine", Human),
         ("campaign_elite", Covenant),
@@ -105,6 +105,17 @@ fn campaign_classes(m: &dyn GuestMemory, k: &KitLayout) -> Result<[u16; 3], Stri
             return Err(format!("invalid or duplicate campaign character {name}"));
         }
         ids[i] = id;
+    }
+    // The optional donor kit supplies a shieldless Jackal with a beam
+    // rifle. The three ordinary classes still work on smaller installs.
+    if k.classes.iter().any(|(n, r)| n == "jackal_sniper" && *r == 4)
+        && k.factions.get(&4) == Some(&Covenant)
+        && guest::character_ready(m, 4).is_ok()
+        && let Some(&entry) = rows.get(4)
+        && let Ok(tag) = m.u32(entry + 4)
+        && !ids.contains(&(tag as u16))
+    {
+        ids[3] = tag as u16;
     }
     Ok(ids)
 }
@@ -195,6 +206,10 @@ impl Job {
             kit(m, bank)
         })?;
         let classes = cx.read(|m| campaign_classes(m, &k))?;
+        if reserve.is_none() {
+            self.roster().sniper = classes[3] != u16::MAX && self.defenders >= 12
+                && self.intent.deck[1].abs() >= 48.;
+        }
         let zone = zone_for(self.intent.deck, &k.zones)?;
         // Face the arriving fork once. Native perception owns all later turns.
         let approach = cx
@@ -213,7 +228,7 @@ impl Job {
         for local in span {
             let slot = slots[local];
             let i = reserve.map_or(local, |s| s.post);
-            let row = reserve.map_or_else(|| class_row(i), |s| s.row());
+            let row = reserve.map_or_else(|| self.roster().post_class(i), |s| s.row());
             let character = classes[usize::from(row - 1)];
             let team = if i == 0 { self.home } else { away };
             let squad = guest::squad_index(&k, local as u8).map_err(|e| e.to_string())?;
@@ -291,6 +306,7 @@ impl Job {
                     slot,
                     squad,
                     rider_squad: None,
+                    driver_of: None,
                     actor: a.datum,
                     unit: a.unit,
                     team,
@@ -333,8 +349,11 @@ impl Job {
         Ok(())
     }
 
-    pub(super) async fn order(&self, cx: &Cx) -> Result<(), String> {
-        self.assign(cx, false).await.map(|_| ())
+    pub(super) async fn order(&self, cx: &Cx, scratch: u32) -> Result<(), String> {
+        self.assign(cx, false).await?;
+        self.deploy_outpost(cx, scratch).await;
+        self.launch_convoy(cx, scratch).await;
+        Ok(())
     }
 
     pub(super) async fn assign(&self, cx: &Cx, pursuit: bool) -> Result<usize, String> {
@@ -398,6 +417,7 @@ impl Job {
     }
 
     pub(super) async fn erase(&self, cx: &Cx) -> Result<(), String> {
+        self.erase_carrier(cx).await?;
         self.erase_flag(cx).await?;
         let roster = self.roster().clone();
         self.erase_bank(
@@ -409,6 +429,8 @@ impl Job {
         .await?;
         self.erase_bank(cx, self.site, &roster.attempted, &roster.members)
             .await?;
+        self.erase_convoy(cx).await?;
+        self.erase_outpost(cx).await?;
         self.erase_pickups(cx).await
     }
 
