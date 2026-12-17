@@ -206,6 +206,21 @@ mod tests {
     }
 
     #[test]
+    fn each_panel_update_replaces_the_previous_game_type_icon() {
+        let mut g = guest(32);
+        for (ty, image) in [
+            (GameType::Assault, icon::BOMB),
+            (GameType::Slayer, icon::SPARTAN),
+            (GameType::Assault, icon::BOMB),
+        ] {
+            put(&mut g, &GameVariant::blank(ty));
+            show(&mut g, VARIANT, WIDGET).unwrap();
+            assert_eq!(g.u16(WIDGET + WIDGET_IMAGE).unwrap(), image);
+            assert_eq!(g.u8(WIDGET + WIDGET_VISIBLE).unwrap(), 1);
+        }
+    }
+
+    #[test]
     fn a_firefight_script_on_slayers_template_shows_firefights_icon() {
         let record = firefight();
         let want = icon::for_mode("firefight").unwrap();
