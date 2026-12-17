@@ -739,6 +739,16 @@ impl Cx<'_, '_> {
         if item("Duplicate", icon::COPY, &dup_key, false, duplicate.as_deref()) {
             self.bar_op(r, child, n, i, BlockOp::Duplicate(i));
         }
+        // Delete beside Duplicate: this menu runs long, and the commands
+        // an element is edited with come before it has to scroll.
+        if item(&format!("Delete {words}"), icon::TRASH, "", true, b.delete) {
+            if many {
+                self.actions.push(Action::Clipboard(ClipAction::Delete(source())));
+                pick::clear_elements();
+            } else {
+                self.bar_op(r, child, n, i, BlockOp::Remove(i));
+            }
+        }
         ui.separator();
         if item(&format!("Copy {words}"), icon::COPY, &copy_key, false, None) {
             self.actions.push(Action::Clipboard(ClipAction::Copy(source())));
@@ -771,14 +781,6 @@ impl Cx<'_, '_> {
         ui.separator();
         self.move_entries(r, list, child, i, &chunk);
         ui.separator();
-        if item(&format!("Delete {words}"), icon::TRASH, "", true, b.delete) {
-            if many {
-                self.actions.push(Action::Clipboard(ClipAction::Delete(source())));
-                pick::clear_elements();
-            } else {
-                self.bar_op(r, child, n, i, BlockOp::Remove(i));
-            }
-        }
         if child.fields.iter().any(|field| {
             matches!(
                 field.kind,
