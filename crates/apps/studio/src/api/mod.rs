@@ -220,7 +220,7 @@ pub use seams::Provider;
 /// type (`"string"`, `"integer"`, `"number"`, `"boolean"`, `"[x,y,z]"`,
 /// `"any"`, or a nested shape). [`Api::call`] refuses a param the shape
 /// does not name, and a missing required one.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MethodDef {
     pub name: &'static str,
     pub summary: &'static str,
@@ -1367,11 +1367,40 @@ pub fn err(code: i64, message: impl Into<String>) -> RpcError {
 /// A call's outcome.
 pub type Reply = Result<Value, RpcError>;
 
+/// Keep the first position of a name and the last definition of it.
+/// The vector is the public listing order. Calls only need the index.
+#[derive(Clone, Default)]
+struct MethodTable {
+    ordered: Vec<MethodDef>,
+    index: std::collections::HashMap<&'static str, usize>,
+}
+
+impl MethodTable {
+    fn extend(&mut self, definitions: impl IntoIterator<Item = MethodDef>) {
+        use std::collections::hash_map::Entry;
+        for d in definitions {
+            match self.index.entry(d.name) {
+                Entry::Occupied(slot) => self.ordered[*slot.get()] = d,
+                Entry::Vacant(slot) => {
+                    slot.insert(self.ordered.len());
+                    self.ordered.push(d);
+                }
+            }
+        }
+    }
+
+    fn get(&self, name: &str) -> Option<&MethodDef> {
+        self.index.get(name).map(|&i| &self.ordered[i])
+    }
+}
+
 /// The API's state over an [`App`]: its providers and a GPU for renders.
 pub struct Api {
     commands: command::CommandBar,
     /// Answer ahead of the built-in methods (the seams' lanes).
     providers: Vec<Box<dyn Provider>>,
+    /// Only the providers installed by `new` have fixed definitions.
+    builtin_count: usize,
     /// The offscreen renderer, made on the first render.
     gpu: Option<Result<view::Gpu, String>>,
     /// Whether a window shows the edits (`session.status`).
@@ -1413,6 +1442,7 @@ impl Api {
         let mut api = Api {
             commands: Default::default(),
             providers: Vec::new(),
+            builtin_count: 0,
             gpu: None,
             window: false,
             waits: Vec::new(),
@@ -1425,6 +1455,7 @@ impl Api {
         };
         seams::register(&mut api);
         api.register(Box::new(physics_lab::PhysicsLabApi));
+        api.builtin_count = api.providers.len();
         api
     }
 
@@ -1437,16 +1468,26 @@ impl Api {
 
     /// Every method: the table, with providers' definitions over it.
     pub fn methods(&self) -> Vec<MethodDef> {
-        let mut out: Vec<MethodDef> = METHODS.to_vec();
-        for p in &self.providers {
-            for d in p.methods() {
-                match out.iter_mut().find(|x| x.name == d.name) {
-                    Some(x) => *x = d,
-                    None => out.push(d),
-                }
+        self.method_table().ordered.clone()
+    }
+
+    fn method_table(&self) -> std::borrow::Cow<'static, MethodTable> {
+        // Share only the immutable shapes. Each Api owns its handlers,
+        // and a later registration can change its answers between calls.
+        static BUILTINS: std::sync::OnceLock<MethodTable> = std::sync::OnceLock::new();
+        let (builtins, extra) = self.providers.split_at(self.builtin_count);
+        let mut table = std::borrow::Cow::Borrowed(BUILTINS.get_or_init(|| {
+            let mut table = MethodTable::default();
+            table.extend(METHODS.iter().cloned());
+            for provider in builtins {
+                table.extend(provider.methods());
             }
+            table
+        }));
+        for provider in extra {
+            table.to_mut().extend(provider.methods());
         }
-        out
+        table
     }
 
     /// Answers one request; `None` for a notification (no id).
@@ -1464,8 +1505,8 @@ impl Api {
     /// asks the providers, then the built-in methods.
     pub fn call(&mut self, app: &mut App, method: &str, params: Value) -> Reply {
         let _scope = mem_watch::scope("agent.request");
-        let methods = self.methods();
-        let Some(d) = methods.iter().find(|d| d.name == method) else {
+        let methods = self.method_table();
+        let Some(d) = methods.get(method) else {
             return Err(err(
                 code::METHOD_NOT_FOUND,
                 format!("no method {method} (session.methods lists them)"),
@@ -1538,7 +1579,7 @@ impl Api {
             "get_started" => get_started(app, method),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
-            "command" => self.command(app, method, &p, &methods),
+            "command" => self.command(app, method, &p, &methods.ordered),
             "shell" if method == m::SHELL_MENU => self.shell_menu(app, &p),
             "shell" if method == m::SHELL_MENUS => crate::app::commands::menu_bar::list(app, &p),
             "shell" if method == m::SHELL_COMMAND => self.shell_command(app, &p),
@@ -1620,7 +1661,7 @@ impl Api {
                 "safe_start": app.frame.safe_start.as_ref().map(|offer| offer.json()),
             })),
             m::SESSION_SAFE_START => safe_start(app, p),
-            m::METHODS => methods_list(&self.methods(), p),
+            m::METHODS => methods_list(&self.method_table().ordered, p),
             // A grant is checked on the agent listener (`scope::gate`).
             // Here it binds nothing: a client that meant to bind has the
             // wrong socket, and must not run its call with the owner's
