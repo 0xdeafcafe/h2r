@@ -22,7 +22,7 @@ pub const LABEL: f32 = 220.0;
 pub const LABEL_SMALL: f32 = 180.0;
 pub const SMALL_FORM: f32 = 720.0;
 pub const LABEL_GAP: f32 = 12.0;
-/// Space for a read-only indicator at the label column's right edge.
+/// The `?` slot at the label column's right edge.
 pub const HELP: f32 = 16.0;
 /// One number's control: always this wide, beside its label or under it.
 pub const S: f32 = 96.0;
@@ -53,7 +53,7 @@ pub enum Size {
 pub struct Grid {
     pub stacked: bool,
     pub avail: f32,
-    /// The label column: from `label_x`, `label_w` wide, the indicator in its last
+    /// The label column: from `label_x`, `label_w` wide, `?` in its last
     /// [`HELP`] points.
     pub label_x: f32,
     pub label_w: f32,
@@ -169,6 +169,27 @@ pub fn bar(ui: &Ui, mark: Mark, top: [f32; 2], height: f32) {
     }
 }
 
+/// The `?` glyph at screen `at`, a [`HELP`] square as tall as a control,
+/// drawn when `shown` (the row hovered or focused) or `pinned`; its slot is
+/// kept either way. Whether it is hovered, and whether it was clicked.
+pub fn help(ui: &Ui, id: &str, at: [f32; 2], shown: bool) -> (bool, bool) {
+    let h = theme::control_h();
+    let back = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos(at);
+    let clicked = ui.invisible_button(id, [HELP, h]);
+    let hovered = ui.is_item_hovered();
+    if shown || hovered {
+        let centre = [at[0] + HELP * 0.5, at[1] + h * 0.5];
+        let ink = if hovered { theme::TEXT } else { theme::FAINT };
+        let dl = ui.get_window_draw_list();
+        dl.add_circle(centre, 6.5, ink).thickness(1.0).build();
+        let q = ui.calc_text_size("?");
+        dl.add_text([centre[0] - q[0] * 0.5, centre[1] - q[1] * 0.5], ink, "?");
+    }
+    ui.set_cursor_screen_pos(back);
+    (hovered, clicked)
+}
+
 /// The menu stays clickable at rest, with the same hit area on every row.
 pub fn menu(ui: &Ui, id: &str, at: [f32; 2], hot: bool) -> bool {
     let back = ui.cursor_screen_pos();
@@ -189,7 +210,7 @@ pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) {
 pub fn entry(ui: &Ui, id: &str, text: &mut String, hint: &str, width: f32) -> bool {
     ui.set_next_item_width(width.max(1.0));
     let _hint = ui.push_style_color(dear_imgui_rs::StyleColor::TextDisabled, theme::DIM);
-    theme::field_input(ui, id, || ui.input_text(id, text).hint(hint).auto_select_all(true).enter_returns_true(true).build())
+    theme::field_input(ui, id, || ui.input_text(id, text).hint(hint).enter_returns_true(true).build())
 }
 
 /// A whole number typed or dragged into an integer box, checked: a
@@ -306,14 +327,12 @@ pub fn bounds_note(lo: f32, hi: f32) -> Option<String> {
     (lo > hi).then(|| format!("Min {lo} is above max {hi}. Saved as it is; check the order."))
 }
 
-/// Facts on a Tag data title row.
+/// Facts on a Tag data title row. Its menu offers Copy section.
 #[derive(Clone, Copy)]
 pub struct Section {
     pub fields: usize,
     pub changed: usize,
-    pub menu_requested: bool,
-    pub cursor: bool,
-    pub reveal: bool,
+    pub can_copy: bool,
 }
 
 impl Section {
@@ -322,8 +341,8 @@ impl Section {
     }
 
     /// Draw in the form's own scroll, including off-screen rows used by
-    /// outline jumps and path tracking. The caller supplies the section commands.
-    pub fn draw(self, ui: &Ui, id: &str, title: &str, open: &mut bool, menu: impl FnOnce(), body: impl FnOnce()) -> bool {
+    /// outline jumps and path tracking. Returns whether to copy the section.
+    pub fn draw(self, ui: &Ui, id: &str, title: &str, open: &mut bool, body: impl FnOnce()) -> bool {
         theme::section_gap(ui);
         let _id = ui.push_id(id);
         let [x, y] = ui.cursor_screen_pos();
@@ -339,23 +358,7 @@ impl Section {
         let dir = if *open { theme::Chevron::Down } else { theme::Chevron::Right };
         let ink = if ui.is_item_hovered() { theme::TEXT } else { theme::DIM };
         theme::chevron_on(&theme::paint(), [x + 6.0, y + TITLE_H * 0.5], dir, 6.0, ink);
-        if self.reveal {
-            ui.set_scroll_here_y(0.5);
-        }
-        let context = ui.is_window_hovered() && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right)
-            && ui.is_mouse_hovering_rect([x, y], [x + w, y + TITLE_H]);
-        self.title(ui, title, x + 16.0, dots, y);
-        if theme::row_dots(ui, "##section-more", "Section actions", MENU, ui.is_popup_open("##section-menu"))
-            || context || self.menu_requested
-        {
-            super::open_popup_below(ui, "##section-menu");
-        }
-        if let Some(_menu) = super::begin_popup_below(ui, "##section-menu") {
-            menu();
-        }
-        if self.cursor {
-            theme::paint().add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + TITLE_H - 0.5], theme::ACCENT).build();
-        }
+        let copy = self.title(ui, title, x + 16.0, dots, y);
         let line = y + TITLE_H - 0.5;
         theme::paint().add_line([x, line], [x + w, line], theme::RULE).build();
         ui.set_cursor_screen_pos([x, y + TITLE_H]);
@@ -377,10 +380,10 @@ impl Section {
         if toggled {
             *open = !*open;
         }
-        toggled
+        copy
     }
 
-    fn title(self, ui: &Ui, title: &str, left: f32, dots: f32, y: f32) {
+    fn title(self, ui: &Ui, title: &str, left: f32, dots: f32, y: f32) -> bool {
         let band = TITLE_H;
         let mut end = dots - GAP;
         {
@@ -410,6 +413,12 @@ impl Section {
             theme::paint().add_text([left, top], theme::TEXT, &shown);
         }
         ui.set_cursor_screen_pos([dots, Self::top(y, band, MENU)]);
+        if theme::row_dots(ui, "##section-more", "Copy section", MENU, ui.is_popup_open("##section-menu")) {
+            super::open_popup_below(ui, "##section-menu");
+        }
+        let Some(_menu) = super::begin_popup_below(ui, "##section-menu") else { return false };
+        let why = (!self.can_copy).then_some("This section has no fields to copy");
+        theme::MenuEntry::new("Copy section").icon(theme::icon::COPY).why(why).show(ui)
     }
 }
 
@@ -473,7 +482,7 @@ pub fn section_head(ui: &Ui, id: &str, title: &str, count: usize) -> bool {
     ui.set_cursor_screen_pos(place.count);
     ui.text_colored(theme::FAINT, &count);
     ui.set_cursor_screen_pos(place.dots);
-    let clicked = theme::inset_dots(ui, id, "Section actions", h);
+    let clicked = theme::inset_dots(ui, id, "Copy section", h);
     // The dots stay the last item: the section's menu opens under them.
     super::popup_anchor::keep_last_item(|| {
         ui.set_cursor_screen_pos([at[0], at[1] + h]);
@@ -512,7 +521,7 @@ mod tests {
         }
     }
 
-    /// Every row protects the indicator, reset and menu, including the last point
+    /// Every row protects help, reset and menu, including the last point
     /// before and the first point at which a number fits beside its label.
     #[test]
     fn the_rows_parts_never_overlap() {

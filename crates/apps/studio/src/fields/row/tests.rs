@@ -658,7 +658,7 @@ fn a_flags_well_says_how_many_are_on_and_which() {
     assert!(flags_well_text(&[], 0b100, 8, false).starts_with("1 of 8 on: "));
 }
 
-/// The help line's storage words and an integer's range come from the
+/// The `?` popover's storage line and an integer's range come from the
 /// storage type.
 #[test]
 fn storage_words_and_integer_ranges_follow_the_storage() {
@@ -673,7 +673,7 @@ fn storage_words_and_integer_ranges_follow_the_storage() {
 }
 
 /// The preview reads an object's model reference and a model's render
-/// model (the preview indicator); nothing else.
+/// model (the `?` popover's eye); nothing else.
 #[test]
 fn the_preview_feeds_on_an_objects_model_and_a_models_render_model() {
     use map::FourCC;

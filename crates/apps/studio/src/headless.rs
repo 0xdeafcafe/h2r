@@ -658,9 +658,6 @@ mod tagdata_1;
 mod tagdata_3;
 
 #[cfg(all(test, unix))]
-mod tagdata_4;
-
-#[cfg(all(test, unix))]
 mod tag_bsp_shots;
 
 #[cfg(all(test, unix))]
@@ -2243,15 +2240,11 @@ mod tests {
         assert_eq!(bytes_at(&app, tag_tests::WEAP + 6, 2), [1, 0]);
         assert!(h.studio.tags.panel.listed.is_empty(), "a segment needs no dialog");
 
-        // The entire segment opens the same field menu as the label.
-        h.step(&mut app, &Step::Click("On###choose-1".into(), Button::Right)).unwrap();
-        h.scene.find("Reset to saved").unwrap();
-        h.scene.find("Copy field").unwrap();
-        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-        // An unnamed number from a tag edit survives the segmented control.
-        let edit = crate::app::tag_api::set_field(&app.tags, weap, "mode", &serde_json::json!(9)).unwrap();
-        app.dispatch(Action::Tag(edit));
-        app.dispatch(Action::Tag(crate::app::TagAction::Seal));
+        // A number no name has, via the row menu.
+        h.step(&mut app, &Step::Click("Mode##label".into(), Button::Right)).unwrap();
+        h.step(&mut app, &click("Enter a number...##pick-number")).unwrap();
+        h.step(&mut app, &Step::Type("9".into())).unwrap();
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::WEAP + 6, 2), [9, 0]);
         let drawn = &h.studio.tags.panel.drawn;
@@ -2415,14 +2408,10 @@ mod tests {
         let open = drawn(&h);
         assert!(open.contains(&"parts[1].item".to_owned()), "{open:?}");
         assert!(!open.iter().any(|p| p.starts_with("parts[0]")), "one element shown");
-        h.step(&mut app, &click("##element-more")).unwrap();
-        for word in ["Insert before", "Compare with element 0", "##block-move-to", "Paste over"] {
+        // The element's menu, from the line's More.
+        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
+        for word in ["Show bytes", "Compare with element 0", "##block-move-to", "Copy list"] {
             assert!(h.scene.items.iter().any(|i| i.label.contains(word)), "{word} in More");
-        }
-        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-        h.step(&mut app, &click("###block-more")).unwrap();
-        for word in ["Show bytes", "Copy all", "Paste elements"] {
-            assert!(h.scene.items.iter().any(|i| i.label.contains(word)), "{word} in list menu");
         }
         crate::probe::want(Vec::new());
         h.step(&mut app, &click("Open alone")).unwrap();
@@ -2474,8 +2463,8 @@ mod tests {
         assert!(rows >= 2);
         // The second row's menu targets that row even while the first is shown.
         h.step(&mut app, &click("##element-more-1")).unwrap();
-        h.step(&mut app, &click("Compare with element 0")).unwrap();
-        assert_eq!(app.tag_fields.form.table(tag, "parts").compare, Some(1));
+        h.step(&mut app, &click("Open alone")).unwrap();
+        assert_eq!(app.nav_location().element.as_deref(), Some("parts[1]"));
     }
 
     #[test]
@@ -2489,7 +2478,7 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        for label in ["Parts@8,8", "\u{2026}###block-more", "Copy all"] {
+        for label in ["Parts@8,8", "\u{2026}###block-more", "Copy list"] {
             h.step(&mut app, &click(label)).unwrap();
         }
         let values = |app: &App| {
@@ -2501,7 +2490,7 @@ mod tests {
         assert!(original.is_array(), "{original:?}");
         // The strip has a tab for each element.
         assert!(h.scene.items.iter().any(|i| i.label.ends_with("###strip1")), "the element strip");
-        h.step(&mut app, &click("##element-more")).unwrap();
+        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
         h.step(&mut app, &click("Move down")).unwrap();
         assert_ne!(values(&app), original);
         assert_eq!(app.tag_fields.form.element(tag_tests::weap_id(), "parts"), 1);
@@ -2510,7 +2499,8 @@ mod tests {
         assert_eq!(values(&app), original);
         let shown = app.tag_fields.form.element(tag_tests::weap_id(), "parts");
         let _ = shown;
-        h.step(&mut app, &click("###block-delete")).unwrap();
+        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
+        h.step(&mut app, &click("Delete element")).unwrap();
         assert_eq!(values(&app).as_array().unwrap().len(), 1);
         app.dispatch(Action::Undo);
         h.frames(&mut app, 2).unwrap();
@@ -2518,7 +2508,7 @@ mod tests {
         h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
         h.step(&mut app, &click("Delete all##clear")).unwrap();
         h.step(&mut app, &click("…###block-more")).unwrap();
-        h.step(&mut app, &click("Paste elements")).unwrap();
+        h.step(&mut app, &click("Paste at end")).unwrap();
         assert_eq!(values(&app), original);
     }
 
@@ -2565,11 +2555,8 @@ mod tests {
         check_y("toolbar", head[3], toolbar);
         let panes = &app.tag_views.live.drawn;
         let path = panes.path_bar.expect("the path bar");
-        let compare = h.scene.find("tag-compare").expect("Compare stays on the toolbar").0;
-        let tools = if compare[1] >= search[3] { 2.0 } else { 1.0 };
-        let under_help = toolbar + tools * grid::TOOLBAR_H + grid::HELP_H;
-        check_y("path bar", path[1], under_help);
-        let section = under_help + grid::PATH_BAR_H;
+        check_y("path bar", path[1], toolbar + grid::TOOLBAR_H);
+        let section = toolbar + grid::TOOLBAR_H + grid::PATH_BAR_H;
         check_y("end of path bar", path[3], section);
         check_y("summary", first_row, section);
         let changed = h.scene.find("###summary-changed").expect("the summary's second line").0;

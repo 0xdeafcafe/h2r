@@ -28,7 +28,7 @@ fn page(h: &mut Headless, app: &mut App, id: TagId, path: &Path) -> Result<()> {
     capture_page(h, app, id, path, false)
 }
 
-pub(super) fn open_data(h: &mut Headless, app: &mut App, id: TagId, beside: bool) -> Result<()> {
+fn capture_page(h: &mut Headless, app: &mut App, id: TagId, path: &Path, beside: bool) -> Result<()> {
     let address = app.tag_address(id).ok_or_else(|| anyhow!("no address for {id:?}"))?;
     app.frame.world_beside = Some(beside);
     app.frame.chain.restore(None);
@@ -40,13 +40,8 @@ pub(super) fn open_data(h: &mut Headless, app: &mut App, id: TagId, beside: bool
     // Opening the document can choose its kind tab. Request Tag data
     // through the same command a capture session uses.
     let tab = crate::api::Api::new().call(app, "tag.view", serde_json::json!({"tag": id.0, "tab": "data"}));
-    tab.map_err(|e| anyhow!("tag.view: {e:?}"))?;
-    Ok(())
-}
-
-fn capture_page(h: &mut Headless, app: &mut App, id: TagId, path: &Path, beside: bool) -> Result<()> {
-    open_data(h, app, id, beside)?;
     h.screenshot(app, 8, path)?;
+    tab.map_err(|e| anyhow!("tag.view: {e:?}"))?;
     anyhow::ensure!(app.front_doc() == Some(Doc::Tag(id)), "wrong document");
     anyhow::ensure!(app.tag_tab_shown(id).is_some_and(|s| s.tab == "data"), "wrong tab");
     let form = app.tag_views.live.drawn.form.ok_or_else(|| anyhow!("no form"))?;

@@ -497,7 +497,7 @@ impl Sound {
     }
 
     /// Read the sound `id` if it is not the one held.
-    pub(super) fn load(&mut self, app: &mut App, id: TagId, looping: bool) {
+    fn load(&mut self, app: &mut App, id: TagId, looping: bool) {
         if self.is_cold(app, id) {
             let key = sound_key(app, id);
             self.current = Some((key, audio(app, id, looping)));

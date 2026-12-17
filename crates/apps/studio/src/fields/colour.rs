@@ -513,20 +513,20 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
     let room = cx.value_width(r);
     let alpha_w = if parts.alpha.is_some() { ALPHA_BOX.min(room * 0.4) } else { 0.0 };
     let width = if parts.alpha.is_some() { room - alpha_w - ALPHA_GAP } else { room };
-    if preview(ui, c, &parts, width.max(1.0)) || (cx.form && r.read_only.is_none() && cx.st.cursor.entering(r.address)) {
+    if preview(ui, c, &parts, width.max(1.0)) {
         cx.st.colour = Open::new(cx.doc, cx.tag, r.address, f, &r.label);
     }
     if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         let tip = r
             .read_only
-            .unwrap_or("Click to edit");
+            .unwrap_or("click to edit, right-click to copy or paste");
         ui.set_item_tooltip(format!(
             "{} ({}): {tip}",
             hex(c),
             super::rich::stored_form(form)
         ));
     }
-    if !cx.form && let Some(_menu) = controls::context_menu(ui, &format!("colour-{}", r.path)) {
+    if let Some(_menu) = controls::context_menu(ui, &format!("colour-{}", r.path)) {
         let copy_label = format!("Copy {}", hex(c));
         if theme::MenuEntry::new(&copy_label).icon(crate::theme::icon::COPY).key(&shortcuts::text(K::Copy)).show(ui) {
             let mut s = cx.st.settings.clone();

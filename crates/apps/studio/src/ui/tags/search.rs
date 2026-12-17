@@ -145,8 +145,7 @@ pub fn results(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, action
     // on the page, Escape gives the outline back.
     let keys: Vec<&str> = lines.iter().flat_map(|(_, l)| l.iter().map(|x| x.key.as_str())).collect();
     let mut go: Option<String> = None;
-    let step = if st.panel.block_keys { None } else { keyboard(ui) };
-    st.panel.block_keys |= step.is_some();
+    let step = keyboard(ui);
     if let Some(by) = step
         && !keys.is_empty()
     {
@@ -160,8 +159,7 @@ pub fn results(ui: &Ui, app: &mut App, st: &mut super::TagsUi, id: TagId, action
         find.selected = Some(keys[next].to_owned());
         go = lines.iter().flat_map(|(_, l)| l.iter()).find(|l| l.key == keys[next]).and_then(|l| l.path.clone());
     }
-    if !st.panel.block_keys && ui.is_key_pressed(Key::Escape) && !ui.io().want_text_input() && ui.is_window_focused() {
-        st.panel.block_keys = true;
+    if ui.is_key_pressed(Key::Escape) && !ui.io().want_text_input() && ui.is_window_focused() {
         app.tag_views.live.find.hidden = true;
     }
     let selected = app.tag_views.live.find.selected.clone();
@@ -241,13 +239,9 @@ fn head(ui: &Ui, app: &mut App, st: &mut super::TagsUi, inside: bool) {
 /// Up or Down with the list focused, Cmd+G or Shift+Cmd+G: the step.
 fn keyboard(ui: &Ui) -> Option<isize> {
     let io = ui.io();
-    if ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP) {
-        return None;
-    }
-    match super::keys::pressed(ui) {
-        Some("find_next") => return Some(1),
-        Some("find_previous") => return Some(-1),
-        _ => {}
+    let cmd = io.key_super() || io.key_ctrl();
+    if cmd && ui.is_key_pressed(Key::G) {
+        return Some(if io.key_shift() { -1 } else { 1 });
     }
     if io.want_text_input() || !ui.is_window_focused() {
         return None;

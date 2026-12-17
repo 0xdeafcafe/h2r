@@ -32,7 +32,7 @@ use tags::registry::{Field, Kind, Layout};
 
 use super::{Cx, GAP, Row, row, titles};
 use crate::app::interact::{Payload, Target, doc_drop_check};
-use crate::app::tag_structure::thousands;
+use crate::app::tag_structure::{self as structure, Op, thousands};
 use crate::app::{Action, TagDoc, tag_api};
 use crate::theme::{self, icon};
 use crate::ui::controls::{self, sheet};
@@ -512,10 +512,7 @@ impl Cx<'_, '_> {
         let mut sorted: Option<SortBy> = None;
         let mut moved: Option<(Action, u32)> = None;
         let mut write: Option<(String, Result<Value, String>)> = None;
-        let keyboard = self.st.cursor.element(r.address) && !self.st.block_keys;
-        let mut enter = keyboard && matches!(self.st.cursor.key, Some("edit" | "tab_edit"));
-        let vertical = keyboard && self.st.cursor.editing && matches!(self.st.cursor.key, Some("up" | "down"));
-        let mut from_cell = None;
+        let mut key_move: Option<u32> = None;
         // On the raw stack: a scrolling table is its own window scope the
         // moment it begins, where a token may not be dropped.
         theme::push_cell_padding([gap, gap * 0.5]);
@@ -620,17 +617,7 @@ impl Cx<'_, '_> {
                     if can_edit {
                         let id = format!("##cell{i}-{}", f.offset);
                         let hint = if fixed { "None" } else { "" };
-                        if keyboard && i == shown && (enter || self.st.cursor.column == Some(f.offset)) {
-                            ui.set_keyboard_focus_here();
-                            self.st.cursor.column = None;
-                            enter = false;
-                        }
-                        let commit = sheet::entry(ui, &id, &mut text, hint, width);
-                        let active = ui.is_item_active();
-                        if vertical && active && i == shown {
-                            from_cell = Some(f.offset);
-                        }
-                        if commit || (active && (vertical || ui.is_key_pressed(Key::Tab))) {
+                        if sheet::entry(ui, &id, &mut text, hint, width) {
                             let name = tag_api::step_name(child, f);
                             // Fixed text is written as the string it is: the set
                             // path keeps it to the slot's printable characters.
@@ -660,13 +647,7 @@ impl Cx<'_, '_> {
                 let right = ui.cursor_screen_pos()[0] + sheet::MENU;
                 let context = ui.is_window_hovered() && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right)
                     && ui.is_mouse_hovering_rect_with_clip([x, y], [right, y + h], false);
-                if keyboard && i == shown {
-                    super::cursor::ring(ui, [x, y], right, y + h);
-                }
-                if theme::row_dots(ui, &format!("##element-more-{i}"), "Element actions", h, on)
-                    || context || (keyboard && i == shown && self.st.cursor.key == Some("menu"))
-                {
-                    self.st.cursor.choose(super::Place::Element(r.address));
+                if theme::row_dots(ui, &format!("##element-more-{i}"), "Element actions", h, on) || context {
                     controls::open_popup_below(ui, &menu);
                 }
                 if let Some(_menu) = controls::begin_popup_below(ui, &menu) {
@@ -675,16 +656,15 @@ impl Cx<'_, '_> {
                     view.compare = self.st.settings.form.table(tag, &r.path).compare;
                 }
             }
-            // Enter edits a cell. Up and Down keep its column across
-            // the filtered order, including a move past a clipped edge.
-            if keyboard && self.st.cursor.editing && (!ui.is_any_item_active() || from_cell.is_some()) {
+            // Keys, while the table has focus and nothing is typed in.
+            if ui.is_window_focused() && !ui.is_any_item_active() {
                 let io = ui.io();
                 let cmd = io.key_super() || io.key_ctrl();
                 let at = order.iter().position(|&o| o == shown);
-                let up = self.st.cursor.key == Some("up") || (cmd && ui.is_key_pressed(Key::UpArrow));
-                let down = self.st.cursor.key == Some("down") || (cmd && ui.is_key_pressed(Key::DownArrow));
-                if io.key_alt() {
-                    // Reordering belongs to the list head and its shown element.
+                let up = ui.is_key_pressed(Key::UpArrow);
+                let down = ui.is_key_pressed(Key::DownArrow);
+                if io.key_alt() && r.read_only.is_none() && (up || down) && view.sort.is_none() && view.filter.trim().is_empty() {
+                    key_move = if up { shown.checked_sub(1) } else { (shown + 1 < n).then_some(shown + 1) };
                 } else if cmd && up {
                     to = order.first().copied();
                 } else if cmd && down {
@@ -697,11 +677,6 @@ impl Cx<'_, '_> {
                 if let Some(i) = to
                     && let Some(k) = order.iter().position(|&o| o == i)
                 {
-                    if let Some(column) = from_cell {
-                        self.st.cursor.column = Some(column);
-                        // SAFETY: the cell has submitted its text on this UI thread.
-                        unsafe { dear_imgui_rs::sys::igClearActiveID() };
-                    }
                     let (lo, hi) = ((k as f32 + 1.0 - shown_rows as f32) * row_h, k as f32 * row_h);
                     ui.set_scroll_y(ui.scroll_y().clamp(lo.min(hi), hi));
                 }
@@ -729,8 +704,6 @@ impl Cx<'_, '_> {
             };
         }
         if let Some((i, how)) = clicked {
-            self.st.cursor.choose(super::Place::Element(r.address));
-            self.st.cursor.editing = true;
             match how {
                 Some(how) => pick::pick_element(tag, &r.path, i, how, shown),
                 None => {
@@ -753,6 +726,11 @@ impl Cx<'_, '_> {
                 }
                 Err(why) => self.st.problem = Some(format!("{path}: {why}")),
             }
+        }
+        if let Some(dest) = key_move {
+            let order = super::form::moved_order(n, &[shown], dest);
+            self.actions.push(Action::Structure(structure::Command { tag, path: r.path.clone(), op: Op::Move(order) }));
+            to = Some(dest);
         }
         if self.st.settings.form.table(tag, &r.path) != view {
             self.st.settings.form.set_table(tag, &r.path, view);

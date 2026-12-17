@@ -7,8 +7,8 @@
 //! [`row::rows`] on the Sheet grid ([`sheet`], docs/apps/studio/
 //! design-standards.md, "The Sheet row"): a change bar (Unsaved, Edited or
 //! an unnamed value, [`row::mark`]), the label in words cut to its column
-//! with help for the cursor row under the toolbar (storage, range, Disc
-//! and Saved values), the control at its
+//! with a `?` beside it (the field's help, its storage and range, its Disc
+//! and Saved values, an eye where the preview reads it), the control at its
 //! type's width class ([`size_of`]: S, M or L), the unit in the number well
 //! and a `⋯` row menu (copy, paste, reset to saved or disc, View as, Show
 //! in Bytes). A control that cannot fit in the shared column
@@ -40,8 +40,6 @@
 //! the row's end or behind **More** where the row is too narrow.
 mod block_bar;
 mod choice;
-mod cursor;
-use cursor::Place;
 pub mod colour;
 pub mod compare;
 pub mod curve;
@@ -85,7 +83,6 @@ use crate::play::issues::IssueIndex;
 use crate::play::{LinkTone, tag_sync::Effect};
 use crate::theme::{self, icon};
 use crate::ui::controls;
-use crate::ui::tags::keys;
 use crate::ui::controls::sheet;
 
 /// How an unnamed span is shown.
@@ -380,9 +377,6 @@ pub struct Element {
 #[derive(Default)]
 pub struct PanelState {
     summary: summary::State,
-    cursor: cursor::Cursor,
-    pub(crate) block_keys: bool,
-    pub(crate) play_reference: Option<TagId>,
     /// Section fold overrides, scoped to this tag and element.
     sections: HashMap<(TagId, u32, String), bool>,
     storage_order: bool,
@@ -463,16 +457,14 @@ pub struct PanelState {
     math: HashMap<(TagId, u32), view_as::Draft>,
     /// One dropdown can be open at a time. Reset its query when it opens.
     choice_filter: String,
-    choice_index: usize,
     /// Focus follows a left or right step across a segmented choice.
     choice_focus: Option<(TagId, u32, u32)>,
     /// Overrides for large switch grids, keyed by field address.
     flag_open: HashMap<(TagId, u32), bool>,
     /// The switch to focus on the next frame, by tag, field and bit.
     flag_focus: Option<(TagId, u32, u32)>,
-    reveal_foot: Option<(TagId, u32)>,
-    /// One pinned line on the tag page, updated by the cursor row.
-    pub help_line: String,
+    /// The row whose `?` popover a click pinned open.
+    help_pinned: Option<(TagId, u32)>,
 }
 
 /// The part of a [`PanelState`] one tab's view owns: the open elements,
@@ -481,7 +473,6 @@ pub struct PanelState {
 /// (`app::tag_view`).
 #[derive(Clone, Debug, Default)]
 pub struct PanelView {
-    cursor: cursor::Cursor,
     sections: HashMap<(TagId, u32, String), bool>,
     index: HashMap<(TagId, u32), u32>,
     pub selected: Option<Selected>,
@@ -498,10 +489,7 @@ impl PanelState {
         self.text.clear();
         self.math.clear();
         self.problem = None;
-        self.cursor.editing = false;
-        self.help_line.clear();
         PanelView {
-            cursor: std::mem::take(&mut self.cursor),
             index: std::mem::take(&mut self.index),
             selected: self.selected.take(),
             bytes: self.bytes.take(),
@@ -514,7 +502,6 @@ impl PanelState {
 
     /// Put a parked tab's view back into the panel.
     pub fn put_view(&mut self, view: PanelView) {
-        self.cursor = view.cursor;
         self.index = view.index;
         self.selected = view.selected;
         self.bytes = view.bytes;
@@ -622,9 +609,6 @@ impl PanelState {
             crate::ui::interact::moved_field(tag, &old, None);
             return;
         };
-        if self.cursor.field(s.address) && s.address != at + f.offset {
-            self.cursor.choose(Place::Field(at + f.offset));
-        }
         let moved = self.bytes.as_ref().is_some_and(|b| b.tag == tag && b.at == s.at);
         s.prefix = path.rfind('.').map_or_else(String::new, |dot| path[..=dot].to_owned());
         s.origin = doc.element_origin(tag, at).ok();
@@ -759,6 +743,19 @@ fn empty_list(r: &Row) -> bool {
 const GAP: f32 = sheet::GAP;
 /// The button that picks how an unnamed value is shown.
 const SHOW_AS: &str = "Show as";
+/// Why a row's **Reset to saved** is off on a field that has its
+/// value in the loaded file.
+const UNCHANGED: &str = "It has its value in the loaded file.";
+/// Why **Reset to disc** is off where no package changes the field.
+const SAVED_IS_DISC: &str = "Saved is the disc's value: Reset to saved puts it back.";
+/// The `?` popover's text width, in points.
+const HELP_W: f32 = 360.0;
+
+/// A menu row that is off with `why` as its tooltip. Whether it was
+/// clicked.
+fn menu_off(ui: &Ui, label: &str, why: Option<&str>) -> bool {
+    theme::MenuEntry::new(label).icon(icon::UNDO).why(why).danger().show(ui)
+}
 /// Bytes of a data reference shown and editable as hex.
 const DATA_SHOWN: u32 = 4096;
 /// Elements a list has before it gets a filter box.
@@ -932,11 +929,9 @@ fn panel_inner(
     };
     let _id = ui.push_id(tag.0 as usize);
     if form {
-        cx.st.begin_rows(ui, tag);
         cx.form_head(&layout);
         let _density = theme::density(ui, theme::Density::Form);
         cx.element(at, &layout);
-        cx.st.cursor.finish();
         if let Some(y) = cx.jump_y {
             ui.set_scroll_from_pos_y(y - ui.window_pos()[1], 0.5);
         }
@@ -1022,7 +1017,7 @@ struct RowAt {
     place: sheet::Place,
     control_y: f32,
     mark: sheet::Mark,
-    /// Brighten the menu under the pointer, when selected or while open.
+    /// Under the pointer, selected or with its menu open: `?` and `⋯` show.
     hot: bool,
 }
 
@@ -1153,7 +1148,7 @@ impl<'a> Cx<'a, '_> {
         let [x, y] = ui.cursor_screen_pos();
         let hot = self.is_selected(r) || ui.is_mouse_hovering_rect([x, y], [x + grid.avail, y + theme::control_h()]);
         self.reset_button(r, [x + grid.reset_x, y]);
-        if sheet::menu(ui, "##row-more", [x + grid.menu_x, y], hot) || self.row_key(r, "menu") {
+        if sheet::menu(ui, "##row-more", [x + grid.menu_x, y], hot) {
             controls::open_popup_below(ui, "##row-menu");
         }
         self.row_menu(at, layout, r);
@@ -1164,20 +1159,11 @@ impl<'a> Cx<'a, '_> {
         if open {
             ui.set_next_item_open(true);
         }
-        if self.form && matches!(r.field.kind, Kind::Data) && self.st.cursor.field(r.address) {
-            match self.st.cursor.key {
-                Some("edit") => {
-                    let id = ui.get_id(&id).raw();
-                    // SAFETY: queue activation of the tree node on this UI thread.
-                    unsafe { dear_imgui_rs::sys::igActivateItemByID(id) };
-                }
-                Some("left") => ui.set_next_item_open(false),
-                Some("right") => ui.set_next_item_open(true),
-                _ => {}
-            }
-        }
         let node = tree_row(ui, &lead, &id, &r.label, None);
         self.hover(at, layout, r);
+        if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
+            controls::open_popup_below(ui, "##row-menu");
+        }
         if let Some(summary) = &r.summary {
             lead.to_summary(ui);
             let room = (x + grid.reset_x - GAP - ui.cursor_screen_pos()[0]).max(1.0);
@@ -1206,13 +1192,6 @@ impl<'a> Cx<'a, '_> {
             self.hover(at, layout, r);
         }
         self.tail(r);
-        if matches!(r.field.kind, Kind::Data) && self.st.settings.compare != Compare::Off {
-            let disc = self.st.settings.compare == Compare::Disc;
-            let value = row::baseline(self.doc, self.tag, at, r.field, disc).unwrap_or_else(|| "–".to_owned());
-            ui.set_cursor_pos_x(lead.value_x);
-            let _caption = theme::push_caption(ui);
-            ui.text_colored(theme::FAINT, format!("was {value}"));
-        }
         node
     }
 }
@@ -1274,9 +1253,6 @@ fn tree_row<'a>(ui: &'a Ui, lead: &NodeLead, id: &str, label: &str, ink: Option<
 
 impl Cx<'_, '_> {
     fn write(&mut self, address: u32, bytes: Vec<u8>, label: &str) {
-        if self.form {
-            self.st.cursor.step(self.doc, self.tag, address, &bytes);
-        }
         self.actions.push(write_action(self.tag, address, bytes, label));
     }
 
@@ -1298,11 +1274,7 @@ impl Cx<'_, '_> {
             &self.st.context(&self.prefix),
         );
         let (mut named, mut unnamed) = row::split(&shown);
-        if let Some(only) = only {
-            named.retain(|r| only.contains(&r.field.name.as_str()));
-            unnamed.clear();
-        }
-        if self.form && (self.scope.is_empty() || named.iter().any(|r| !r.field.section.is_empty())) {
+        if self.form && self.scope.is_empty() {
             // Keep definition order within the two runs of each section.
             named.sort_by_key(|r| matches!(r.field.kind, Kind::Block(_)));
             if self.prefix.is_empty() {
@@ -1317,6 +1289,10 @@ impl Cx<'_, '_> {
                 }
             }
             return;
+        }
+        if let Some(only) = only {
+            named.retain(|r| only.contains(&r.field.name.as_str()));
+            unnamed.clear();
         }
         self.section_rows(at, layout, &named, &unnamed, false);
     }
@@ -1336,90 +1312,24 @@ impl Cx<'_, '_> {
                 || (self.st.has_field_focus(self.tag) && self.st.focus_blocks.contains(&r.address))
         });
         let changed = named.iter().chain(foot).filter(|r| r.edited || r.saved_edited).count();
-        let mut open = target || self.st.sections.get(&key).copied().unwrap_or(!own || name.is_empty() || changed > 0);
-        let place = Place::Section(at, name.to_owned());
-        let here = self.st.cursor.visit(place.clone());
-        let keypress = self.st.cursor.key.filter(|_| here);
-        match keypress {
-            Some("left") => open = false,
-            Some("right") => open = true,
-            Some("edit") => open = !open,
-            _ => {}
-        }
+        let mut open = target || self.st.sections.get(&key).copied().unwrap_or(!own || name.is_empty());
         let section = sheet::Section {
             fields: named.len(),
             changed,
-            menu_requested: keypress == Some("menu"),
-            cursor: here,
-            reveal: here && self.st.cursor.moved,
+            can_copy: named.iter().any(|r| !matches!(r.field.kind, Kind::Block(_))),
         };
-        let names: Vec<_> = named.iter().filter(|r| !matches!(r.field.kind, Kind::Block(_) | Kind::Data))
-            .map(|r| r.field.name.clone()).collect();
-        let mut clip = crate::ui::interact::fields_clip();
-        if let Some(group) = &mut clip {
-            group.fields.retain(|f| names.contains(&f.path));
-        }
-        let paste = self.doc.refusal(self.tag).or_else(||
-            clip.as_ref().is_none_or(|g| g.fields.is_empty()).then_some("Copy matching fields first"));
-        let can_reset = |r: &Row| r.edited && r.read_only.is_none() && !matches!(r.field.kind, Kind::Block(_) | Kind::Data);
-        let reset = (!named.iter().chain(foot).any(|r| can_reset(r)))
-            .then_some("No unsaved fields in this section");
-        let mut command = None;
-        let outer_x = self.body_x;
-        let toggled = section.draw(ui, &format!("section-{at:x}-{name}"), &title, &mut open, || {
-            for (label, why) in [
-                ("Copy section", names.is_empty().then_some("No fields to copy")),
-                ("Paste into section", paste),
-                ("Reset section to saved", reset),
-                ("Fold all others", (!layout.fields.iter().any(|f| f.section != name)).then_some("Only one section")),
-                ("Show unnamed here", foot.is_empty().then_some("No unnamed fields")),
-            ] {
-                if theme::MenuEntry::new(label).why(why).show(ui) {
-                    command = Some(label);
-                }
-            }
-        }, || {
+        let copy = section.draw(ui, &format!("section-{at:x}-{name}"), &title, &mut open, || {
             self.body_x = ui.cursor_screen_pos()[0];
             if let Some(text) = form::note(layout, name) {
                 form::note_box(ui, text);
             }
             self.section_rows(at, layout, named, foot, true);
         });
-        self.body_x = outer_x;
-        if toggled {
-            self.st.cursor.choose(place.clone());
-        }
-        if self.st.cursor.here.as_ref() == Some(&place) {
-            self.st.help_line = format!("{title} · {} fields · {changed} changed", named.len());
-        }
-        match command {
-            Some("Copy section") => self.copy_section(names),
-            Some("Paste into section") => {
-                if let Some(group) = clip {
-                    crate::ui::interact::ask_review(self.tag, self.prefix.trim_end_matches('.').to_owned(), group);
-                }
-            }
-            Some("Reset section to saved") => {
-                for r in named.iter().chain(foot).filter(|r| can_reset(r)) {
-                    if let Ok(Some(action)) = crate::app::tag_api::reset(self.doc, self.tag, &r.path) {
-                        self.actions.push(Action::Tag(action));
-                    }
-                }
-                self.actions.push(Action::Tag(TagAction::Seal));
-            }
-            Some("Fold all others") => {
-                for other in crate::ui::tags::outline::section_order(&layout.fields, true) {
-                    self.st.sections.insert((self.tag, at, other), false);
-                }
-                open = true;
-            }
-            Some("Show unnamed here") => {
-                open = true;
-                self.st.reveal_foot = foot.first().map(|r| (self.tag, r.address));
-            }
-            _ => {}
-        }
         self.st.sections.insert(key, open);
+        if copy {
+            let names = named.iter().filter(|r| !matches!(r.field.kind, Kind::Block(_))).map(|r| r.field.name.clone()).collect();
+            self.copy_section(names);
+        }
     }
 
     fn copy_section(&mut self, names: Vec<String>) {
@@ -1465,25 +1375,21 @@ impl Cx<'_, '_> {
                     ui.indent_by(DOT);
                     let label = row::section_label(self.doc, layout, &section);
                     let rows = named.iter().filter(|row| row.field.section == section).count();
+                    let names: Vec<String> = named.iter()
+                        .filter(|row| row.field.section == section && !matches!(row.field.kind, Kind::Block(_)))
+                        .map(|row| row.field.name.clone())
+                        .collect();
                     let _id = ui.push_id(r.field.offset as usize);
                     if sheet::section_head(ui, "##section-more", &label, rows) {
-                        controls::open_popup_below(ui, "##section-menu");
+                        crate::ui::controls::open_popup_below(ui, "##section-menu");
                     }
-                    if let Some(_menu) = controls::begin_popup_below(ui, "##section-menu") {
-                        let names: Vec<_> = named.iter()
-                            .filter(|row| row.field.section == section && !matches!(row.field.kind, Kind::Block(_) | Kind::Data))
-                            .map(|row| row.field.name.clone()).collect();
-                        if theme::MenuEntry::new("Copy section").why(names.is_empty().then_some("No fields to copy")).show(ui) {
-                            self.copy_section(names.clone());
+                    if let Some(_menu) = crate::ui::controls::begin_popup_below(ui, "##section-menu") {
+                        let none = names.is_empty().then_some("This section has no fields to copy");
+                        let copy = theme::MenuEntry::new("Copy section").icon(icon::COPY).why(none).show(ui);
+                        if copy {
+                            self.copy_section(names);
                         }
-                        let mut clip = crate::ui::interact::fields_clip();
-                        if let Some(group) = &mut clip {
-                            group.fields.retain(|f| names.contains(&f.path));
-                        }
-                        let why = clip.as_ref().is_none_or(|g| g.fields.is_empty()).then_some("Copy matching fields first");
-                        if theme::MenuEntry::new("Paste into section").why(why).show(ui) && let Some(group) = clip {
-                            crate::ui::interact::ask_review(self.tag, self.prefix.trim_end_matches('.').to_owned(), group);
-                        }
+                        ui.set_item_tooltip("Copy this section's fields for review and paste");
                     }
                     drop(_id);
                     ui.unindent_by(DOT);
@@ -1549,54 +1455,14 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let focused = self.st.focus_target == Some((self.tag, r.address));
         let _id = ui.push_id(r.field.offset as usize);
-        if self.form {
-            let here = self.st.cursor.visit(Place::Field(r.address));
-            if focused || (here && self.st.cursor.moved) {
-                self.select(at, layout, r);
-            }
-            if here && self.st.cursor.moved {
-                self.st.cursor.moved = false;
-                let y = ui.cursor_screen_pos()[1];
-                let top = ui.window_pos()[1];
-                if y < top || y + theme::control_h() > top + ui.window_size()[1] {
-                    self.jump_y = Some(y);
-                }
-            }
-        }
         let _selected = theme::field_row(self.is_selected(r));
         self.st.drawn.push(r.drawn());
         self.st.drawn_y.push(ui.cursor_screen_pos()[1]);
-        let [x, y] = ui.cursor_screen_pos();
-        let right = x + ui.content_region_avail()[0];
         self.field(at, layout, r);
-        if !matches!(r.field.kind, Kind::Block(_)) {
-            let bottom = ui.cursor_screen_pos()[1].max(y + theme::control_h());
-            let over = ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], [right, bottom]);
-            if self.form && over && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left) {
-                if !self.st.cursor.field(r.address) {
-                    self.st.cursor.choose(Place::Field(r.address));
-                }
-            }
-            if over && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right) {
-                self.select(at, layout, r);
-                controls::open_popup_from(ui, "##row-menu", controls::popup_anchor::Rect {
-                    min: [right - sheet::MENU, y], max: [right, y + sheet::MENU],
-                });
-            }
-        }
-        if self.form && self.st.cursor.field(r.address) {
-            let bottom = if matches!(r.field.kind, Kind::Block(_)) {
-                y + 30.0
-            } else {
-                (ui.cursor_screen_pos()[1] - theme::space().item_spacing[1]).max(y + theme::control_h())
-            };
-            cursor::ring(ui, [x, y], right, bottom);
-            self.st.help_line = self.help_body(at, r);
-        }
         (self.mark_field)(self.tag, r.address);
         if focused {
             if self.form {
-                self.jump_y = Some(y);
+                self.jump_y = Some(ui.item_rect_min()[1]);
             } else {
                 ui.set_scroll_here_y(0.5);
             }
@@ -1624,11 +1490,7 @@ impl Cx<'_, '_> {
         // frame (row::opens with the marks left out).
         let forced = self.st.settings.unnamed || no_names
             || group.iter().any(|r| focus == Some(r.address));
-        let reveal = self.st.reveal_foot == Some(key);
-        if reveal {
-            self.st.reveal_foot = None;
-        }
-        let open = forced || reveal || (marked && !self.st.auto_opened.contains(&key));
+        let open = forced || (marked && !self.st.auto_opened.contains(&key));
         if marked {
             self.st.auto_opened.insert(key);
         } else {
@@ -1683,7 +1545,7 @@ impl Cx<'_, '_> {
     /// The row's lead on the Sheet grid ([`sheet::Grid`]): the label in
     /// its fixed column (a selectable: a click selects the row, a
     /// right-click opens its menu), cut to the column with its whole text
-    /// as a tooltip, with `⋯` at the row's right edge,
+    /// as a tooltip; `?` at the column's right edge and `⋯` at the row's,
     /// the menu bright while hovered or selected, then the
     /// cursor where the control goes ([`sheet::Grid::place`]), the next
     /// item's width the control's. A control that does not fit beside the
@@ -1766,22 +1628,45 @@ impl Cx<'_, '_> {
         if ui.is_item_clicked() {
             self.click(at, layout, r);
         }
+        if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
+            ui.open_popup("##row-menu");
+        }
         let below = ui.cursor_screen_pos()[1];
-        // Brighten the menu while the row is hot:
+        // Show help and brighten the menu while the row is hot:
         // hovered, selected or with its menu open.
         let control_y = if place.under { below.max(top + theme::control_h()) } else { top };
         let hot = selected
             || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, top], [x + avail, control_y + theme::control_h()]))
             || ui.is_popup_open("##row-menu");
+        let key = (self.tag, r.address);
+        let pinned = self.st.help_pinned == Some(key);
+        // A label over its control runs on to the menu's slot less the `?`
+        // (its `room` above), so the `?` stands after it there, not over it.
+        let help_x = grid.help_x();
+        let (help_hovered, help_clicked) = sheet::help(ui, "##help", [x + help_x, top], hot || pinned);
+        if help_clicked {
+            self.st.help_pinned = if pinned { None } else { Some(key) };
+            if !pinned {
+                crate::ui::controls::open_popup_below(ui, "##row-help");
+            }
+        }
+        if help_hovered && !pinned && !help_clicked {
+            ui.tooltip(|| self.help_body(at, r));
+        }
+        if let Some(_help) = crate::ui::controls::begin_popup_below(ui, "##row-help") {
+            self.help_body(at, r);
+        } else if self.st.help_pinned == Some(key) && !help_clicked {
+            // Closed by a click outside it.
+            self.st.help_pinned = None;
+        }
         self.reset_button(r, [x + grid.reset_x, top]);
-        if sheet::menu(ui, "##row-more", [x + grid.menu_x, top], hot) || self.row_key(r, "menu") {
-            self.select(at, layout, r);
+        if sheet::menu(ui, "##row-more", [x + grid.menu_x, top], hot) {
             crate::ui::controls::open_popup_below(ui, "##row-menu");
         }
         self.row_menu(at, layout, r);
         ui.set_cursor_screen_pos([x + place.x, control_y]);
         self.trailing = (ui.content_region_avail()[0] - place.w).max(0.0);
-        self.row = Some(RowAt { x, top, wx, grid, place, control_y, mark: row::mark(r), hot });
+        self.row = Some(RowAt { x, top, wx, grid, place, control_y, mark: row::mark(r), hot: hot || pinned });
         ui.set_next_item_width(place.w);
     }
 
@@ -1839,50 +1724,45 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let back = ui.cursor_screen_pos();
         let disc = !r.edited || self.st.settings.compare == Compare::Disc;
-        let tip = if disc { keys::tip("Reset to disc", "revert_disc") } else { keys::tip("Reset to saved", "revert") };
+        let tip = if disc { "Reset to disc" } else { "Reset to saved" };
         let size = sheet::RESET.min(theme::control_h());
         ui.set_cursor_screen_pos(at);
         let id = format!("compare-revert-{:x}", r.address);
-        if theme::icon_button_sized(ui, icon::UNDO, &id, &tip, false, size) {
-            self.reset_row(r, disc);
-        }
-        ui.set_cursor_screen_pos(back);
-    }
-
-    fn reset_row(&mut self, r: &Row, disc: bool) {
-        if r.read_only.is_none() {
-            match crate::app::tag_api::reset_to(self.doc, self.tag, &r.path, disc) {
-                Ok(Some(action)) => {
-                    self.actions.push(Action::Tag(action));
+        if theme::icon_button_sized(ui, icon::UNDO, &id, tip, false, size) {
+            if disc {
+                if let Some(bytes) = row::disc_bytes(self.doc, self.tag, r.address - r.field.offset, r.field) {
+                    self.write(r.address, bytes, &r.field.name);
                     self.actions.push(Action::Tag(TagAction::Seal));
                 }
-                Ok(None) => {}
-                Err(why) => self.st.problem = Some(why),
+            } else if let Ok(Some(action)) = crate::app::tag_api::reset(self.doc, self.tag, &r.path) {
+                self.actions.push(Action::Tag(action));
+                self.actions.push(Action::Tag(TagAction::Seal));
             }
         }
+        ui.set_cursor_screen_pos(back);
     }
 
     /// Comparison text takes only space left after the value and chip.
     fn compared(&mut self, r: &Row, row: RowAt) {
         let compare = self.st.settings.compare;
-        if compare == Compare::Off {
+        if compare == Compare::Off || r.read_only.is_some() {
             return;
         }
         let ui = self.ui;
-        let at = r.address - r.field.offset;
-        let other = row::baseline(self.doc, self.tag, at, r.field, compare == Compare::Disc).unwrap_or_else(|| "–".into());
+        let f = r.field;
+        let at = r.address.wrapping_sub(f.offset);
+        let Some(values) = row::values(self.doc, self.tag, at, f) else { return };
+        let (word, other) = match compare {
+            Compare::Saved => ("was", values.saved.as_deref()),
+            Compare::Disc => ("disc", values.disc.as_deref()),
+            Compare::Off => return,
+        };
+        let Some(other) = other.filter(|o| Some(*o) != values.draft.as_deref()) else { return };
         let h = theme::control_h();
         let x = (row.place.x + row.place.w).max(ui.item_rect_max()[0] - row.x) + GAP;
-        let text = format!("was {other}");
+        let text = format!("{word} {other}");
         let room = row.grid.reset_x - GAP - x;
-        if room < 48.0 {
-            ui.set_cursor_pos_x(row.wx + row.place.x);
-            let _caption = theme::push_caption(ui);
-            let shown = controls::fit_text(ui, &text, (row.grid.reset_x - row.place.x).max(1.0));
-            ui.text_colored(theme::FAINT, &shown);
-            if shown != text {
-                ui.set_item_tooltip(&text);
-            }
+        if room < 40.0 {
             return;
         }
         let shown = controls::fit_text(ui, &text, room - GAP);
@@ -1895,11 +1775,11 @@ impl Cx<'_, '_> {
 
     /// A row's details in words: its type and offset, unit, description,
     /// why it is read-only, when a change takes effect and the evidence.
-    /// A node row's tooltip; the pinned line says more ([`Cx::help_body`]).
+    /// A node row's tooltip; a Sheet row's `?` says more ([`Cx::help_body`]).
     fn details(&self, r: &Row) -> String {
         let f = r.field;
         // A named field says its type; its offset is the Bytes tab's and the
-        // status bar's. An unnamed one is known by its offset.
+        // `?` popover's. An unnamed one is known by its offset.
         let mut tip = if f.named { r.type_words.to_string() } else { format!("{} at +{:#x}", r.type_words, f.offset) };
         if let Some(unit) = r.unit {
             tip.push_str(&format!(", in {unit}"));
@@ -1926,13 +1806,13 @@ impl Cx<'_, '_> {
     }
 
     /// The last item's details when it is hovered (a node row's; a Sheet
-    /// row has the help line); a click on it selects the row.
+    /// row has its `?`); a click on it selects the row.
     fn hover(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
         let ui = self.ui;
         if !ui.is_item_hovered() {
             return;
         }
-        if !self.form && self.row.is_none() {
+        if self.row.is_none() {
             ui.set_item_tooltip(self.details(r));
         }
         if ui.is_item_clicked() {
@@ -1940,30 +1820,54 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// Keep help in one place even for rows taller than the viewport.
-    fn help_body(&self, at: u32, r: &Row) -> String {
+    /// The `?` popover (hover; a click pins it): what the field does, its
+    /// type, storage and range, its unit, its `FieldAddr` path, offset and
+    /// length, its Disc and Saved values, whether the preview reads it,
+    /// why it is read-only, when a change takes effect and the evidence.
+    fn help_body(&self, at: u32, r: &Row) {
+        let ui = self.ui;
         let f = r.field;
-        let mut parts = Vec::new();
-        if let Some(why) = r.read_only {
-            parts.push(why.trim_end_matches('.').to_owned());
+        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + HELP_W);
+        ui.text(&r.label);
+        if let Some(doc) = f.doc.as_deref().filter(|s| !s.is_empty()) {
+            ui.text(doc);
         }
-        if let Some(text) = f.doc.as_deref().filter(|s| !s.is_empty()) {
-            parts.push(text.replace(['\n', '\r'], " "));
-        }
-        parts.push(row::storage_words(&f.kind));
-        if let Some(range) = crate::app::field_range::words(f) {
-            parts.push(range);
+        let mut kind = format!("{} · {}", r.type_words, row::storage_words(&f.kind));
+        // The definition's range, in the shown unit, else the storage's.
+        if let Some(words) = crate::app::field_range::words(f) {
+            kind.push_str(&format!(" · {words}"));
         } else if let Some((lo, hi)) = row::int_range(&f.kind) {
-            parts.push(format!("{} to {}", sheet::grouped(lo), sheet::grouped(hi)));
+            kind.push_str(&format!(" · {} to {}", sheet::grouped(lo), sheet::grouped(hi)));
         }
-        if let Some(default) = self.numeric_default(f) {
-            parts.push(format!("default {default}"));
+        if let Some(unit) = r.unit {
+            kind.push_str(&format!(" · in {unit}"));
         }
-        for (label, disc) in [("Disc", true), ("Saved", false)] {
-            let value = row::baseline(self.doc, self.tag, at, f, disc).unwrap_or_else(|| "–".to_owned());
-            parts.push(format!("{label} {value}"));
+        ui.text_disabled(kind);
+        ui.text_disabled(format!("{}  ·  +{:#x}, {} bytes", r.path, f.offset, f.kind.width()));
+        if let Some(values) = row::values(self.doc, self.tag, at, f) {
+            let disc = values.disc.as_deref().unwrap_or("-");
+            let saved = values.saved.as_deref().unwrap_or(disc);
+            ui.text_disabled(format!("Disc {disc}"));
+            ui.same_line();
+            let tone = if saved != disc { theme::ACCENT } else { theme::DIM };
+            ui.text_colored(tone, format!("Saved {saved}"));
         }
-        parts.join(" · ")
+        let group = self.doc.tag(self.tag).map(|t| t.group);
+        if row::fed_by(group, f) {
+            ui.text_colored(theme::ACCENT, format!("{}  The preview reads this field.", theme::icon::EYE));
+        }
+        if !f.named {
+            ui.text_disabled("No definition names this field yet.");
+        }
+        if let Some(why) = r.read_only {
+            ui.text_colored(theme::WARN, why);
+        }
+        if self.st.link.connected() {
+            ui.text_disabled(format!("{} {}", r.effect.sentence(), r.why));
+        }
+        if !f.meaning.is_empty() {
+            ui.text_disabled(&f.meaning);
+        }
     }
 
     /// A click on the row's label: Cmd/Ctrl adds or drops the row from
@@ -2028,21 +1932,15 @@ impl Cx<'_, '_> {
             self.open_picker(r, picker::What::Number);
         }
         if let Kind::Block(child) = &f.kind {
-            // A list's row menu is the list's own: its commands and the
-            // clipboard ones, together and in reach on a short menu.
-            if let Some(list) = r.list {
-                let shown = self.st.settings.form.element(self.tag, &r.path).min(list.count.saturating_sub(1));
-                let b = form::buttons(self.doc, self.tag, r.address, child, shown, r.read_only);
-                self.list_menu(r, &list, child, shown, b);
-            }
-            return;
+            let add = r.read_only.or_else(|| self.doc.block_refusal(self.tag, r.address, child, &BlockOp::Add));
+            self.list_clipboard(r, add);
+            return self.list_field_entries(at, layout, r);
         }
-        if theme::MenuEntry::new("Copy value").icon(icon::COPY).key(&keys::keys("copy")).show(ui) {
-            let value = row::value_text(self.doc, self.tag, at, f);
-            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Text(value))));
+        if theme::MenuEntry::new("Copy value").icon(icon::COPY).show(ui) {
+            pick::set_system_text(ui, &row::value_text(self.doc, self.tag, at, f));
         }
         if theme::MenuEntry::new("Copy path").icon(icon::COPY).show(ui) {
-            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Text(r.path.clone()))));
+            pick::set_system_text(ui, &r.path);
         }
         let element = self.prefix.trim_end_matches('.').to_owned();
         let names = match pick::picked_rows() {
@@ -2050,42 +1948,49 @@ impl Cx<'_, '_> {
             _ => vec![f.name.clone()],
         };
         let n = names.len();
-        let copy_label = if n == 1 { "Copy field".to_owned() } else { format!("Copy {n} fields") };
-        if theme::MenuEntry::new(&copy_label).icon(icon::COPY).show(ui) {
+        let copy_label = format!("Copy {n} field{}", if n == 1 { "" } else { "s" });
+        if theme::MenuEntry::new(&copy_label).icon(icon::COPY).key(&shortcuts::text(K::Copy)).show(ui) {
             self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Fields {
                 tag: self.tag,
                 element: element.clone(),
                 names,
             })));
         }
-        let group = pick::fields_clip();
-        let system = pick::system_text(ui);
-        let empty = group.is_none() && !pick::value_clip() && system.as_deref().is_none_or(str::is_empty);
-        let why = r.read_only.or(empty.then_some("Copy a value, field or section first"));
-        if theme::MenuEntry::new("Paste").icon(icon::PLUS).key(&keys::keys("paste")).why(why).show(ui) {
-            if let Some(group) = group {
+        if let Some(group) = pick::fields_clip() {
+            let k = group.fields.len();
+            let paste_label = format!("Paste {k} field{}", if k == 1 { "" } else { "s" });
+            let key = shortcuts::text(K::Paste);
+            let paste = theme::MenuEntry::new(&paste_label).icon(icon::PLUS).key(&key).why(r.read_only);
+            if paste.show(ui) {
                 pick::ask_review(self.tag, element, group);
-            } else {
-                self.actions.push(Action::Clipboard(ClipAction::Paste {
-                    to: crate::app::interact::PasteTo::Field { tag: self.tag, path: r.path.clone() },
-                    system,
-                }));
             }
         }
         ui.separator();
-        for (label, key, disc) in [("Reset to saved", "revert", false), ("Reset to disc", "revert_disc", true)] {
-            let reset = crate::app::tag_api::reset_to(self.doc, self.tag, &r.path, disc);
-            let why = r.read_only.or(match &reset {
-                Ok(Some(_)) => None,
-                Ok(None) => Some("Already at this value"),
-                Err(why) => Some(why.as_str()),
-            });
-            if theme::MenuEntry::new(label).icon(icon::UNDO).key(&keys::keys(key)).why(why).show(ui) {
-                self.reset_row(r, disc);
-            }
+        // The field's Saved value (the loaded file's), as `tag.reset` puts
+        // it back.
+        let reset = crate::app::tag_api::reset(self.doc, self.tag, &r.path);
+        let why = match &reset {
+            Ok(Some(_)) => None,
+            Ok(None) => Some(UNCHANGED.to_owned()),
+            Err(why) => Some(why.clone()),
+        };
+        if menu_off(ui, "Reset to saved", why.as_deref()) && let Ok(Some(action)) = reset {
+            self.actions.push(Action::Tag(action));
+            self.actions.push(Action::Tag(TagAction::Seal));
         }
-        if matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. }) {
-            self.reference_menu(r);
+        // The disc's value: apart from Saved only where a package changes
+        // the field (`row::values`).
+        let values = row::values(self.doc, self.tag, at, f);
+        let disc = row::disc_bytes(self.doc, self.tag, at, f);
+        let why = match (&values, &disc) {
+            _ if r.read_only.is_some() => r.read_only.map(str::to_owned),
+            (Some(v), Some(_)) if v.saved.is_some() && v.saved != v.disc => None,
+            (_, Some(_)) => Some(SAVED_IS_DISC.to_owned()),
+            (_, None) => Some("The disc has no value for this field.".to_owned()),
+        };
+        if menu_off(ui, "Reset to disc", why.as_deref()) && let Some(bytes) = disc {
+            self.write(r.address, bytes, &f.name);
+            self.actions.push(Action::Tag(TagAction::Seal));
         }
         // A float run's other views, and its math popover.
         if let Kind::Float { count, .. } = f.kind
@@ -2109,9 +2014,6 @@ impl Cx<'_, '_> {
     /// Select the row: the Bytes lens details it and shows its
     /// element's bytes.
     fn select(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
-        if self.form {
-            self.st.cursor.choose(Place::Field(r.address));
-        }
         // What Cmd+C, Cmd+X, Cmd+V and Cmd+D act on in a field panel.
         crate::ui::interact::pick_field(self.tag, &r.path, matches!(r.field.kind, Kind::Block(_)));
         self.st.selected = Some(Selected {
@@ -2189,7 +2091,6 @@ impl Cx<'_, '_> {
             self.tail(r);
             return;
         }
-        self.field_key(r);
         let value_width = self.value_width(r);
         let default = self.numeric_default(f);
         let _numbers = theme::sheet_numbers(row::suffix(f), default);
@@ -2252,7 +2153,7 @@ impl Cx<'_, '_> {
         }
         off.end();
         // A value that cannot change here: a faint eye in the label column's
-        // spare slot, with the reason on hover.
+        // `?` slot (the `?` there while the row is hot), why on hover.
         if let (Some(why), Some(row)) = (r.read_only, self.row)
             && !is_ref
             && !switches
@@ -2277,16 +2178,6 @@ impl Cx<'_, '_> {
             note = Some((format!("Outside its range ({words}): kept as it is."), theme::WARN));
         }
         let place = self.row;
-        if self.form && let Some(row) = place
-            && ui.is_window_hovered() && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Left)
-            && ui.is_mouse_hovering_rect([row.x + row.place.x, row.control_y],
-                [row.x + row.place.x + row.place.w, ui.cursor_screen_pos()[1].max(row.control_y + theme::control_h())])
-        {
-            self.st.cursor.choose(Place::Field(a));
-            self.st.cursor.editing = ui.is_any_item_active() && r.read_only.is_none()
-                && matches!(f.kind, Kind::Int { .. } | Kind::Float { .. } | Kind::Word | Kind::Unknown { .. }
-                    | Kind::Text { .. } | Kind::StringId | Kind::Flags { .. });
-        }
         self.tail(r);
         if let (Some(row), Some((text, tone))) = (place, note) {
             let y = ui.cursor_screen_pos()[1];
@@ -2381,10 +2272,9 @@ impl Cx<'_, '_> {
         };
         ui.set_next_item_width((width - reserve).max(1.0));
         let _hint = ui.push_style_color(StyleColor::TextDisabled, theme::unset_ink());
-        let entered = theme::field_input(ui, "##v", || ui.input_text("##v", text).auto_select_all(true).hint("None").enter_returns_true(true).build());
+        let entered = theme::field_input(ui, "##v", || ui.input_text("##v", text).hint("None").enter_returns_true(true).build());
         let active = ui.is_item_active();
-        let edited = !ui.is_key_pressed(dear_imgui_rs::Key::Escape)
-            && (entered || ui.is_item_deactivated_after_edit() || (active && ui.is_key_pressed(dear_imgui_rs::Key::Tab)));
+        let edited = entered || ui.is_item_deactivated_after_edit();
         if edited && *text != current {
             match tags::registry::text_bytes(text, count) {
                 Ok(bytes) => {
@@ -3783,21 +3673,6 @@ group weap 0x10
             h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Tab, 1)).unwrap();
             h.step(&mut app, &Step::Wait(2)).unwrap();
             assert_eq!(speed(&app), 4.0, "Tab keeps the typed value; still typing: {:?}", crate::theme::number_typing());
-
-            assert!(h.studio.tags.panel.cursor_on(tag_tests::WEAP + 4), "Tab reaches Flags");
-            assert!(h.studio.tags.panel.editing_row());
-            let help = &h.studio.tags.panel.help_line;
-            assert!(help.contains("Disc ") && help.contains("Saved "), "{help}");
-            let flags = tag_tests::WEAP + 4;
-            let before = app.tags.read(weap, flags, 2).unwrap();
-            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Space, 1)).unwrap();
-            assert_ne!(app.tags.read(weap, flags, 2).unwrap(), before);
-            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-            assert_eq!(app.tags.read(weap, flags, 2).unwrap(), before, "Escape cancels the grid edit");
-            assert!(h.studio.tags.panel.cursor_on(tag_tests::WEAP + 4));
-            assert!(!h.studio.tags.panel.editing_row());
-            h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-            assert!(!h.studio.tags.panel.cursor_on(tag_tests::WEAP + 4), "a second Escape clears the cursor");
 
             app.go(Dest::Key(key(&app, kit))).unwrap();
             h.step(&mut app, &Step::Wait(3)).unwrap();

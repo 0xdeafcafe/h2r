@@ -108,7 +108,6 @@ struct State {
     rows: RowPick,
     /// The field group the clipboard holds, for the row menu's Paste.
     fields_clip: Option<FieldsClip>,
-    value_clip: bool,
     /// The list elements picked on an element strip ([`ElementPick`]).
     elements: ElementPick,
     /// The list elements the clipboard holds, for an element's Paste.
@@ -409,15 +408,6 @@ pub(crate) fn note_elements_clip(clip: Option<ElementsClip>) {
 
 pub(crate) fn elements_clip() -> Option<ElementsClip> {
     with(|s| s.elements_clip.clone())
-}
-
-/// A scalar can also come from the system clipboard outside Studio.
-pub(crate) fn note_value_clip(available: bool) {
-    with(|s| s.value_clip = available);
-}
-
-pub(crate) fn value_clip() -> bool {
-    with(|s| s.value_clip)
 }
 
 /// The field group the clipboard holds this frame.

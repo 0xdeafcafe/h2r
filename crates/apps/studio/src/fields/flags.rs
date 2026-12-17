@@ -86,9 +86,6 @@ impl Cx<'_, '_> {
         let word = u32::from(bytes) * 8;
         let len = grid_len(bytes, names);
         let _grid = ui.begin_group();
-        if self.row_key(r, "play") && r.read_only.is_none() {
-            self.st.flag_open.insert(key, true);
-        }
         if len > INLINE {
             let mut open = self.st.flag_open.get(&key).copied()
                 .unwrap_or_else(|| starts_open(layout, &r.field.section));
@@ -187,13 +184,7 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let pitch = ((width + GAP) / cols as f32).floor();
         let room = (pitch - GAP - 24.0).max(0.0);
-        let keyboard = self.form && self.st.cursor.field(r.address) && !self.st.block_keys;
-        let keys = r.read_only.is_none() && (if self.form { keyboard } else { ui.is_window_focused() })
-            && !ui.io().want_text_input();
-        if keyboard && self.st.cursor.bit.is_none() {
-            self.st.cursor.bit = bits.first().map(|b| b.bit);
-        }
-        let bit_at_start = self.st.cursor.bit;
+        let keys = r.read_only.is_none() && ui.is_window_focused() && !ui.io().want_text_input();
         let pending = self.st.flag_focus;
         for (line_index, line) in bits.chunks(cols).enumerate() {
             for (i, bit) in line.iter().enumerate() {
@@ -210,12 +201,7 @@ impl Cx<'_, '_> {
                     self.st.flag_focus = None;
                 }
                 let clicked = theme::checkbox(ui, &format!("{label}##b{}", bit.bit), &mut on);
-                if clicked && self.form {
-                    self.st.cursor.bit = Some(bit.bit);
-                }
-                let focused = keys && if self.form {
-                    self.st.cursor.editing && bit_at_start == Some(bit.bit)
-                } else { ui.is_item_focused() };
+                let focused = keys && ui.is_item_focused();
                 if focused {
                     theme::key_ring(ui);
                     let index = line_index * cols + i;
@@ -224,15 +210,9 @@ impl Cx<'_, '_> {
                         && let Some(to) = neighbour(index, bits.len(), cols, key)
                     {
                         self.st.flag_focus = Some((self.tag, r.address, bits[to].bit));
-                        self.st.cursor.bit = Some(bits[to].bit);
                     }
                 }
-                let space = if self.form {
-                    keys && bit_at_start == Some(bit.bit) && self.row_key(r, "play")
-                } else {
-                    focused && ui.is_key_pressed_with_repeat(Key::Space, false)
-                };
-                if clicked || space {
+                if clicked || (focused && ui.is_key_pressed_with_repeat(Key::Space, false)) {
                     *value ^= 1 << bit.bit;
                 }
                 if label != bit.label && r.read_only.is_none() {

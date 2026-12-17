@@ -11,7 +11,7 @@ use super::table::Opens;
 use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, hierarchy, row, titles};
 use crate::app::interact::{ClipAction, PasteTo, Payload, Source, Target, doc_drop_check};
 use crate::app::tag_structure::{self as structure, Op};
-use crate::ui::tags::keys;
+use crate::app::shortcuts::{self, Command as K};
 use crate::app::{Action, BlockOp, TagAction};
 use crate::theme::{self, icon};
 use crate::ui::controls::{self, sheet};
@@ -84,25 +84,13 @@ impl Cx<'_, '_> {
         // A list this view has not set yet opens as its kind was last left.
         let remembered = self.remembered_open(r);
         self.st.settings_changed |= self.st.settings.form.decide(tag, &r.path, remembered);
-        let mut shown = self
+        let shown = self
             .st
             .settings
             .form
             .element(tag, &r.path)
             .min(n.saturating_sub(1));
         let open = n > 0 && self.st.settings.form.is_open(tag, &r.path);
-        let element = self.form && self.st.cursor.element(pair);
-        let head_key = self.form && self.st.cursor.field(pair);
-        let key = self.st.cursor.key.filter(|_| element || head_key);
-        if element && Opens::of(n) == Opens::Chips {
-            let to = match key {
-                Some("left") => shown.saturating_sub(1),
-                Some("right") => (shown + 1).min(n - 1),
-                _ => shown,
-            };
-            self.st.settings_changed |= self.st.settings.form.set_element(tag, &r.path, to);
-            shown = to;
-        }
         let top = ui.cursor_screen_pos();
         let [x, y] = top;
         let grid = self.grid(sheet::S);
@@ -114,12 +102,7 @@ impl Cx<'_, '_> {
         let dots = right - sheet::MENU;
         let add = dots - GAP - ghost_width(ui, "+ Add");
         let b = form::buttons(self.doc, tag, pair, child, shown, r.read_only);
-        let mut count = structure::count_words(n, list.capacity);
-        if self.st.settings.compare != super::Compare::Off {
-            let disc = self.st.settings.compare == super::Compare::Disc;
-            let old = row::baseline(self.doc, tag, at, r.field, disc).unwrap_or_else(|| "–".into());
-            count.push_str(&format!("  ·  was {old}"));
-        }
+        let count = structure::count_words(n, list.capacity);
         let count_w = theme::caption_width(ui, &count);
         let limit = add - GAP - count_w;
         let stacked = limit < x + 72.0;
@@ -131,44 +114,10 @@ impl Cx<'_, '_> {
             hierarchy::header_band(ui, top, right, self.is_selected(r));
         }
         sheet::bar(ui, row::mark(r), top, head);
-        let toggled = theme::press_box(ui, &r.label, [(add - GAP - x).max(1.0), head]).0
-            || (head_key && (key == Some("edit")
-                || (open && key == Some("left")) || (!open && matches!(key, Some("right" | "tab_edit")))));
-        let context = ui.is_window_hovered() && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right)
-            && ui.is_mouse_hovering_rect(top, [right, y + head + if stacked { h } else { 0.0 }]);
+        let toggled = theme::press_box(ui, &r.label, [(add - GAP - x).max(1.0), head]).0;
+        let context = ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right);
         if ui.is_item_clicked() {
             self.click(at, layout, r);
-        }
-        if self.form && r.read_only.is_none() {
-            let picked = pick::picked_elements(tag, &r.path);
-            let mut chunk: Vec<_> = picked.into_iter().filter(|&i| i < n).collect();
-            if chunk.len() < 2 || !chunk.contains(&shown) {
-                chunk = vec![shown];
-            }
-            match key {
-                Some("add") if b.add.is_none() => self.bar_op(r, child, n, shown, BlockOp::Add),
-                Some("duplicate") if n > 0 && b.duplicate.is_none() && chunk.len() == 1 => {
-                    self.bar_op(r, child, n, shown, BlockOp::Duplicate(shown));
-                }
-                Some("remove") if n > 0 && b.delete.is_none() => {
-                    if chunk.len() == 1 {
-                        self.bar_op(r, child, n, shown, BlockOp::Remove(shown));
-                    } else {
-                        self.actions.push(Action::Clipboard(ClipAction::Delete(Source::Elements {
-                            tag, path: r.path.clone(), indices: chunk,
-                        })));
-                        pick::clear_elements();
-                    }
-                }
-                Some("move_up" | "move_down") if n > 1 => {
-                    let first = chunk.iter().copied().min().unwrap_or(shown);
-                    let to = if key == Some("move_up") { first.checked_sub(1) } else { first.checked_add(1) };
-                    if let Some(to) = to.filter(|&i| i <= n - chunk.len() as u32) {
-                        self.move_chunk(r, &list, child, &chunk, shown, to);
-                    }
-                }
-                _ => {}
-            }
         }
         if n > 0 && toggled {
             self.st.settings.form.set_open(tag, &r.path, !open);
@@ -207,18 +156,27 @@ impl Cx<'_, '_> {
             theme::paint().add_text([count_x, cy], ink, &count);
         }
         ui.set_cursor_screen_pos([add, centre(h)]);
-        if command(ui, "+ Add##block-add", b.add, &keys::tip("Add a blank element at the end", "add")) {
+        if command(ui, "+ Add##block-add", b.add, "Add a blank element at the end") {
             self.bar_op(r, child, n, shown, BlockOp::Add);
         }
         ui.set_cursor_screen_pos([dots, centre(sheet::MENU)]);
         let menu = "##block-actions-menu";
         let hot = self.is_selected(r) || ui.is_popup_open(menu);
-        if theme::row_dots(ui, "…###block-more", "List actions", sheet::MENU, hot) || context || (head_key && key == Some("menu")) {
-            self.select(at, layout, r);
+        if theme::row_dots(ui, "…###block-more", "List actions", sheet::MENU, hot) || context {
             controls::open_popup_below(ui, menu);
         }
         if let Some(_menu) = controls::begin_popup_below(ui, menu) {
+            if n > 0 && self.form {
+                self.element_open(r, &list, child, shown);
+                ui.separator();
+            }
             self.list_menu(r, &list, child, shown, b);
+            ui.separator();
+            if n > 0 && self.form {
+                self.element_edits(r, &list, child, shown);
+                ui.separator();
+            }
+            self.list_field_entries(at, layout, r);
         }
         theme::paint().add_line([x, bottom - 0.5], [right, bottom - 0.5], theme::RULE).build();
         ui.set_cursor_screen_pos([x, bottom]);
@@ -237,17 +195,6 @@ impl Cx<'_, '_> {
             let titles = titles::of_list(self.doc, tag, pair, &list, child);
             self.scope.push(hierarchy::step(&r.label, shown, titles::title(&titles, shown)));
             let table = self.form && Opens::of(n) == Opens::Table;
-            if self.form && self.st.cursor.visit(super::Place::Element(pair)) {
-                if self.st.cursor.moved {
-                    pick::pick_field(tag, &r.path, true);
-                    self.jump_y = Some(ui.cursor_screen_pos()[1]);
-                }
-                if matches!(key, Some("edit" | "tab_edit")) {
-                    self.st.cursor.editing = table;
-                }
-                self.st.help_line = format!("{} · {}", r.label, titles::text(&titles, shown));
-            }
-            let element_top = ui.cursor_screen_pos();
             if table && let Some(i) = self.element_table(r, &list, child, shown) {
                 self.st.settings.form.set_element(tag, &r.path, i);
                 self.st.settings_changed = true;
@@ -259,9 +206,6 @@ impl Cx<'_, '_> {
                     self.stepper(r, &list, child, shown);
                 }
                 self.element_actions(r, &list, child, shown, n > 1);
-            }
-            if element && !table {
-                super::cursor::ring(ui, element_top, right, ui.cursor_screen_pos()[1] - theme::space().item_spacing[1]);
             }
             self.scope_line(r, shown, n, table);
             let other = self.st.settings.form.table(tag, &r.path).compare.filter(|&o| o < n && o != shown);
@@ -387,28 +331,17 @@ impl Cx<'_, '_> {
     }
 
     /// Put whole-list commands near the top, even in a short popup.
-    pub(super) fn list_menu(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32, b: form::Buttons) {
+    fn list_menu(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32, b: form::Buttons) {
         let ui = self.ui;
-        let clip = pick::elements_clip().filter(|c| c.layout == child.name && c.size == child.size);
-        let paste = b.add.or(clip.is_none().then_some("Copy matching elements first"));
-        if theme::MenuEntry::new("Paste elements").why(paste).show(ui) {
-            self.paste(PasteTo::Field { tag: self.tag, path: r.path.clone() });
+        self.list_clipboard(r, b.add);
+        if theme::MenuEntry::new("Add at end").icon(icon::PLUS).why(b.add).show(ui) {
+            self.bar_op(r, child, list.count, shown, BlockOp::Add);
         }
-        if theme::MenuEntry::new("Delete all##clear").icon(icon::TRASH).danger().why(b.delete_all).show(ui) {
+        if self.form && theme::MenuEntry::new("Delete all##clear").icon(icon::TRASH).danger().why(b.delete_all).show(ui) {
             self.bar_op(r, child, list.count, shown, BlockOp::Clear);
         }
-        let empty = (list.count == 0).then_some("The list is empty");
-        if theme::MenuEntry::new("Copy all").icon(icon::COPY).why(empty).show(ui) {
-            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Field {
-                tag: self.tag, path: r.path.clone(),
-            })));
-        }
-        let alone = empty.or((!self.st.open_alone).then_some("Open the list on the tag page"));
-        if theme::MenuEntry::new("Open alone").icon(icon::MAXIMIZE).why(alone).show(ui) {
-            self.open_alone(format!("{}[{shown}]", r.path));
-        }
-        if theme::MenuEntry::new("Show bytes").icon(icon::BINARY).why(empty).show(ui) {
-            self.show_bytes(list, child, shown);
+        if !self.form && list.count > 1 {
+            self.move_entries(r, list, child, shown, &[shown]);
         }
     }
 
@@ -418,8 +351,7 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let (doc, tag, n) = (self.doc, self.tag, list.count);
         let gap = theme::space().item_spacing[0];
-        let width = ghost_width(ui, "Duplicate") + gap + ghost_width(ui, "Delete")
-            + if self.form && Opens::of(n) != Opens::Table { gap + sheet::MENU } else { 0.0 };
+        let width = ghost_width(ui, "Duplicate") + gap + ghost_width(ui, "Delete");
         let left = ui.cursor_screen_pos()[0];
         let right = left + ui.content_region_avail()[0];
         let x = (right - width).max(left);
@@ -451,12 +383,12 @@ impl Cx<'_, '_> {
                 .and_then(|l| structure::copy_plan(doc, tag, l, shown).ok())
                 .and_then(|c| c.words())
                 .map_or(String::new(), |w| format!(": {w}"));
-            keys::tip(&self.renumber_tip(
+            self.renumber_tip(
                 r,
                 &Op::Block(BlockOp::Duplicate(shown)),
                 n,
                 format!("Duplicate element {shown} to index {}{copies}", shown + 1),
-            ), "duplicate")
+            )
         }) {
             self.bar_op(r, child, n, shown, BlockOp::Duplicate(shown));
         }
@@ -471,7 +403,7 @@ impl Cx<'_, '_> {
         };
         let what = if many { format!("Delete the {} picked elements", chunk.len()) } else { format!("Delete element {shown}") };
         if verb(ui, "Delete", "block-delete", delete.as_deref(), || {
-            keys::tip(&self.renumber_tip(r, &Op::Block(BlockOp::Remove(shown)), n, what.clone()), "remove")
+            self.renumber_tip(r, &Op::Block(BlockOp::Remove(shown)), n, what.clone())
         }) {
             if many {
                 self.actions.push(Action::Clipboard(ClipAction::Delete(Source::Elements {
@@ -485,20 +417,6 @@ impl Cx<'_, '_> {
             }
         }
 
-        if self.form && Opens::of(n) != Opens::Table {
-            if ui.item_rect_max()[0] + gap + sheet::MENU <= right {
-                ui.same_line();
-            }
-            if theme::row_dots(ui, "##element-more", "Element actions", sheet::MENU, ui.is_popup_open("##element-actions"))
-                || (self.st.cursor.element(r.address) && self.st.cursor.key == Some("menu"))
-            {
-                self.st.cursor.choose(super::Place::Element(r.address));
-                controls::open_popup_below(ui, "##element-actions");
-            }
-            if let Some(_menu) = controls::begin_popup_below(ui, "##element-actions") {
-                self.element_menu(r, list, child, shown);
-            }
-        }
         if !self.form {
             self.ops_right = right;
             self.op_line("Show bytes");
@@ -699,7 +617,7 @@ impl Cx<'_, '_> {
         let width = ui.content_region_avail()[0];
         let right = ui.cursor_screen_pos()[0] + width;
         let gap = theme::space().item_spacing[0];
-        let actions = ghost_width(ui, "Duplicate") + ghost_width(ui, "Delete") + sheet::MENU + 3.0 * gap;
+        let actions = ghost_width(ui, "Duplicate") + ghost_width(ui, "Delete") + 2.0 * gap;
         let share = (width - actions) / n as f32 - theme::SEGMENT_GAP;
         let tab = share.clamp(64.0, 164.0).min(width);
         let mut clicked = None;
@@ -737,7 +655,6 @@ impl Cx<'_, '_> {
         }
         self.element_actions(r, list, child, shown, true);
         if let Some(i) = clicked {
-            self.st.cursor.choose(super::Place::Element(r.address));
             let io = ui.io();
             if io.key_shift() {
                 pick::pick_element(tag, &r.path, i, Pick::Range, shown);
@@ -760,8 +677,26 @@ impl Cx<'_, '_> {
         }
     }
 
-    /// Only commands for this element or its picked chunk.
+    /// The menu of element `i` of an open list: a tab or row, and
+    /// the line's **More**. Open alone; Insert before and after, Duplicate; Copy, Cut
+    /// and Delete of the element or picked chunk, Paste before, after
+    /// and over, moves, comparison and the element's bytes.
     pub(super) fn element_menu(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32) {
+        self.element_open(r, list, child, i);
+        self.ui.separator();
+        self.element_edits(r, list, child, i);
+    }
+
+    fn element_open(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32) {
+        if self.st.open_alone && theme::MenuEntry::new("Open alone").icon(icon::MAXIMIZE).show(self.ui) {
+            self.open_alone(format!("{}[{i}]", r.path));
+        }
+        if theme::MenuEntry::new("Show bytes").icon(icon::BINARY).show(self.ui) {
+            self.show_bytes(list, child, i);
+        }
+    }
+
+    fn element_edits(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32) {
         let ui = self.ui;
         let tag = self.tag;
         let n = list.count;
@@ -782,7 +717,7 @@ impl Cx<'_, '_> {
                 Source::Element { tag, path: element(i) }
             }
         };
-        let (copy_key, cut_key) = (keys::keys("copy"), keys::keys("cut"));
+        let (copy_key, cut_key, dup_key) = (shortcuts::text(K::Copy), shortcuts::text(K::Cut), shortcuts::text(K::Duplicate));
         let item = |label: &str, ic: &str, key: &str, danger: bool, why: Option<&str>| {
             let entry = theme::MenuEntry::new(label).icon(ic).key(key).why(why);
             (if danger { entry.danger() } else { entry }).show(ui)
@@ -793,6 +728,16 @@ impl Cx<'_, '_> {
         }
         if item("Insert after", icon::PLUS, "", false, b.insert) {
             self.bar_op(r, child, n, i, BlockOp::Insert(i + 1));
+        }
+        let duplicate = if many {
+            Some("Copy the picked elements and paste them together".to_owned())
+        } else {
+            structure::list(self.doc, tag, &r.path).ok()
+                .and_then(|l| structure::refusal(self.doc, tag, &l, &Op::Block(BlockOp::Duplicate(i))))
+                .or_else(|| r.read_only.map(str::to_owned))
+        };
+        if item("Duplicate", icon::COPY, &dup_key, false, duplicate.as_deref()) {
+            self.bar_op(r, child, n, i, BlockOp::Duplicate(i));
         }
         ui.separator();
         if item(&format!("Copy {words}"), icon::COPY, &copy_key, false, None) {
@@ -805,20 +750,35 @@ impl Cx<'_, '_> {
         // What the clipboard holds for this list: elements of its layout,
         // from this tag or another.
         let held = pick::elements_clip().filter(|c| c.layout == child.name && c.size == child.size);
-        let missing = held.is_none().then_some("Copy matching elements first");
-        if item("Paste before", "", "", false, b.insert.or(missing)) {
+        if item("Paste before", "", "", false, b.insert) {
             self.paste(PasteTo::Element { tag, path: element(i) });
         }
-        if item("Paste after", "", "", false, b.insert.or(missing)) {
+        if item("Paste after", "", "", false, b.insert) {
             self.paste(PasteTo::Element { tag, path: element(i + 1) });
         }
         let over = held.as_ref().is_none_or(|c| i as usize + c.count <= n as usize);
-        if item("Paste over", "", "", false, locked.or(missing).or((!over).then_some("The clipboard holds more elements than follow this one"))) {
+        if item("Paste over", "", "", false, locked.or((!over).then_some("The clipboard holds more elements than follow this one"))) {
             self.paste(PasteTo::Over { tag, path: element(i) });
+        }
+        match &held {
+            Some(c) => ui.text_disabled(format!(
+                "The clipboard holds {} element{} of this list",
+                c.count,
+                if c.count == 1 { "" } else { "s" }
+            )),
+            None => ui.text_disabled("Copy elements of this list, here or in another tag, to paste"),
         }
         ui.separator();
         self.move_entries(r, list, child, i, &chunk);
         ui.separator();
+        if item(&format!("Delete {words}"), icon::TRASH, "", true, b.delete) {
+            if many {
+                self.actions.push(Action::Clipboard(ClipAction::Delete(source())));
+                pick::clear_elements();
+            } else {
+                self.bar_op(r, child, n, i, BlockOp::Remove(i));
+            }
+        }
         if child.fields.iter().any(|field| {
             matches!(
                 field.kind,
@@ -828,15 +788,13 @@ impl Cx<'_, '_> {
             ui.text_disabled("Pasted elements start with empty nested lists and data");
         }
         let shown = self.st.settings.form.element(tag, &r.path).min(n.saturating_sub(1));
-        if n < 2 {
-            theme::MenuEntry::new("Compare with element").why(Some("The list has one element")).show(ui);
-        } else if i != shown {
+        if i != shown {
             self.compare_entry(r, shown, i);
         } else if Opens::of(n) == Opens::Chips {
             for other in (0..n).filter(|&k| k != shown) {
                 self.compare_entry(r, other, other);
             }
-        } else if let Some(_pick) = controls::menu(ui, "Compare with element", "compare-element", "Pick the other element") {
+        } else if n > 1 && let Some(_pick) = controls::menu(ui, "Compare with element", "compare-element", "Pick the other element") {
             let titles = titles::of_list(self.doc, tag, r.address, list, child);
             theme::bounded_list(ui, "##compare-list", PICKER_WIDTH, theme::row_h(), n as usize, PICKER_ROWS, || {
                 for k in ListClipper::new(n as usize).items_height(theme::row_h()).begin(ui).iter() {
@@ -866,6 +824,35 @@ impl Cx<'_, '_> {
         self.st.settings_changed = true;
     }
 
+    /// Clipboard and byte commands on a list field.
+    pub(super) fn list_field_entries(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
+        let ui = self.ui;
+        if theme::MenuEntry::new("Copy value").icon(icon::COPY).show(ui) {
+            pick::set_system_text(ui, &row::value_text(self.doc, self.tag, at, r.field));
+        }
+        if theme::MenuEntry::new("Copy path").icon(icon::COPY).show(ui) {
+            pick::set_system_text(ui, &r.path);
+        }
+        super::menu_off(ui, "Reset to saved", Some("Reset individual fields in each element"));
+        if theme::MenuEntry::new("Show list in Bytes").icon(icon::BINARY).show(ui) {
+            self.select(at, layout, r);
+            self.st.open_bytes.set(true);
+        }
+    }
+
+    pub(super) fn list_clipboard(&mut self, r: &Row, add: Option<&str>) {
+        let tag = self.tag;
+        if theme::MenuEntry::new("Copy list").icon(icon::COPY).show(self.ui) {
+            self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Field {
+                tag,
+                path: r.path.clone(),
+            })));
+        }
+        if theme::MenuEntry::new("Paste at end").why(add).show(self.ui) {
+            self.paste(PasteTo::Field { tag, path: r.path.clone() });
+        }
+    }
+
     fn move_entries(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32, chunk: &[u32]) {
         let first = chunk.iter().copied().min().unwrap_or(i);
         let last = list.count.saturating_sub(chunk.len() as u32);
@@ -873,10 +860,11 @@ impl Cx<'_, '_> {
         for (label, to) in [
             ("Move up", first.checked_sub(1)),
             ("Move down", (first < last).then_some(first + 1)),
+            ("Move to first", (first > 0).then_some(0)),
+            ("Move to last", (first < last).then_some(last)),
         ] {
             let why = locked.or(to.is_none().then_some("Already there"));
-            let key = keys::keys(if label == "Move up" { "move_up" } else { "move_down" });
-            if theme::MenuEntry::new(label).key(&key).why(why).show(self.ui) && let Some(to) = to {
+            if theme::MenuEntry::new(label).why(why).show(self.ui) && let Some(to) = to {
                 self.move_chunk(r, list, child, chunk, i, to);
             }
         }

@@ -332,7 +332,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, at: u32, layout: &Arc<Layout>, r: &Row, f
     plot(ui, origin, size, &f, blend, ROW_COLUMNS, false);
     cx.hover(at, layout, r);
     ui.set_item_tooltip("Open the curve editor");
-    if well || (cx.form && cx.st.cursor.entering(r.address)) {
+    if well {
         let element = cx.prefix.trim_end_matches('.');
         let title = if element.is_empty() { r.label.clone() } else { format!("{element} › {}", r.label) };
         cx.st.curve = Some(Open::new(cx.tag, r.address, r.field, layout, &title));
