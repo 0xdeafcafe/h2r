@@ -141,10 +141,11 @@ A│▣ sound_name  snd!  (● Package: Unsorted ▾)  3 unsaved              �
  │  sound › weapons › … › sound_name ⎘                                                            │
 B│Wave   Tag data   Bytes   Live ●   Changes ● 3                     [Overview|VR poses]        ⟩│ TABS_H 32
 C│(the tab's tools: Find a field, filters)                                                       │ TOOLBAR_H 34
+ │Description · storage · range · Disc · Saved                                                      │ HELP_H 20
 D│Sound › Flags                                                                                 ⎘│ PATH_BAR_H 28
 E├─ outline 200 ─┬1┬──────────────── form ──────────────────┬1┬──── aside 320 ────┐  one top edge
- │Outline      ⋯ │ │▌Label ..... ? │ [    1.00 °]  │ ↺  │ ⋯ │ │Preview ────────── ⟩│
- │▾ Sound     13 │ │▌Label ..... ? │ [Auto   v]  │      │ ⋯ │ │ well, Links        │
+ │Outline      ⋯ │ │▌Label .....   │ [    1.00 °]  │ ↺  │ ⋯ │ │Preview ────────── ⟩│
+ │▾ Sound     13 │ │▌Label .....   │ [Auto   v]  │      │ ⋯ │ │ well, Links        │
 F│Flags · 2 selected       ! 1 problem       ● Live edits   Halo 2 · 4.2 KB · 3 maps                │ STATUS_H 24
 ```
 
@@ -153,8 +154,8 @@ with up to 800 pt for the form on the left.
 
 ```text
 ├─ outline 200 ─┬1┬──────────────────────── form ──────────────────────────┬1┬28┐
-│Outline      ⋯ │ │▌Label ..... ? │ [    1.00 °]  │    │                 ⋯ │ │ ⟨│  unfold
-│▾ Weapon    61 │ │▌Label ..... ? │ [Auto   v]  │      │                 ⋯ │ │ ◉│  preview (a sound: its player)
+│Outline      ⋯ │ │▌Label .....   │ [    1.00 °]  │    │                 ⋯ │ │ ⟨│  unfold
+│▾ Weapon    61 │ │▌Label .....   │ [Auto   v]  │      │                 ⋯ │ │ ◉│  preview (a sound: its player)
 │               │ │                                                      │ │ ⋔│  Links
 │               │ │                                                      │ │ ≡│  History
 └───────────────┴─┴──────────────────────────────────────────────────────┴─┴──┘
@@ -165,7 +166,8 @@ with up to 800 pt for the form on the left.
 | The edge, left and right | 12 | `grid::EDGE` |
 | Head, one row of commands | 56 (+34 for a second row under 560 wide) | `HEAD_H`, `HEAD_ROW2_H`, `HEAD_TWO_ROWS_UNDER` |
 | Tabs | 32 | `TABS_H` |
-| Toolbar | 34 | `TOOLBAR_H` |
+| Toolbar | 34 per line | `TOOLBAR_H` |
+| Tag data help | 20 | `HELP_H` |
 | Path bar | 28 | `PATH_BAR_H` |
 | Status bar | 24 | `STATUS_H` |
 | A grip between panes | a 1 pt line, a 7 pt target | `GRIP`, `GRIP_HIT` |

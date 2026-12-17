@@ -143,8 +143,9 @@ toolbar, the path bar, the body and the status bar (`ui/tags.rs` `fields`,
 [design-standards.md](design-standards.md#the-tag-document-grid)). Back,
 Forward, the history menu and the tag library (Cmd+L) find the next tag.
 
-With no notice above the toolbar, the first section starts 150 pt down
-the page, or 184 pt when the commands wrap below 560 pt of page width.
+With no notice above the toolbar, the first section starts 170 pt down
+the page. Add 34 pt when the head commands wrap below 560 pt of page
+width and 34 pt when Compare takes a second toolbar line.
 The title and top inset put the first field 32 pt below that
 (`headless.rs`, `headless/tag_page.rs`).
 
@@ -153,7 +154,7 @@ The title and top inset put the first field 32 pt below that
 | Head | 56 (90 under 560 wide) | The kind tile, the title, the kind chip, the scope chip and the unsaved count, the path with **Copy**; Back and Forward (a right-click lists the chain's last 12 places, `battle_rifle › Tag data`), Ask, **Tag actions** and **Save** |
 | Tabs | 32 | The kind tab, Tag data, Bytes, Live and Changes ([Tabs](#tabs)); at the right a kind tab's views, the drawer's buttons (narrow) and the side panel's fold |
 | Toolbar | 34 per line | The tab's tools: on Tag data the search, the **Changed** and **Unnamed** chips, **Compare**, and open and fold all ([Finding a field](tag-fields.md#finding-a-field)) |
-| Help | One line | Description, storage, range, Disc and Saved for the cursor row |
+| Help | 20 | Description, storage, range, Disc and Saved for the cursor row |
 | Path bar | 28, pinned | Where the form is (`ui/tags/path_bar.rs`) |
 | Body | the rest | The outline, the form, the second pane and the aside by width; each scrolls on its own and the page never does |
 | Status bar | 24 | The selection, the problems, the live state (a click opens Live), the format, the size and the maps holding the tag |

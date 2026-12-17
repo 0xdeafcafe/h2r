@@ -2565,8 +2565,11 @@ mod tests {
         check_y("toolbar", head[3], toolbar);
         let panes = &app.tag_views.live.drawn;
         let path = panes.path_bar.expect("the path bar");
-        check_y("path bar", path[1], toolbar + grid::TOOLBAR_H);
-        let section = toolbar + grid::TOOLBAR_H + grid::PATH_BAR_H;
+        let compare = h.scene.find("tag-compare").expect("Compare stays on the toolbar").0;
+        let tools = if compare[1] >= search[3] { 2.0 } else { 1.0 };
+        let under_help = toolbar + tools * grid::TOOLBAR_H + grid::HELP_H;
+        check_y("path bar", path[1], under_help);
+        let section = under_help + grid::PATH_BAR_H;
         check_y("end of path bar", path[3], section);
         check_y("section", first_row, section);
         let row = section + sheet::TITLE_H + sheet::SECTION_PAD[1];

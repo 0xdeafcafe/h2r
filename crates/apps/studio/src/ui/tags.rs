@@ -477,14 +477,14 @@ pub fn fields(
         let extra = toolbar(ui, app, st, id, width);
         let help_y = y + grid::TOOLBAR_H + extra;
         let _caption = theme::push_caption(ui);
-        ui.set_cursor_screen_pos([x, help_y]);
+        ui.set_cursor_screen_pos([x, help_y + ((grid::HELP_H - ui.text_line_height()) * 0.5).round()]);
         let line = &st.panel.help_line;
         let shown = super::controls::fit_text(ui, line, width);
         ui.text_colored(theme::DIM, &shown);
         if shown != *line {
             ui.set_item_tooltip(line);
         }
-        ui.set_cursor_screen_pos([x, help_y + ui.text_line_height_with_spacing()]);
+        ui.set_cursor_screen_pos([x, help_y + grid::HELP_H]);
     }
     if form {
         let [x, y] = ui.cursor_screen_pos();
@@ -1242,9 +1242,9 @@ const FIND_W: f32 = 280.0;
 /// divider, **Compare** (Off, Saved, Disc: `fields::Compare`), and at the
 /// right **Open every list** and **Fold every list** where the tag has
 /// lists. No hint text. The filters are the tab's; **Unnamed** is the
-/// user's, saved with the layout. Where they do not all fit, **Unnamed**,
-/// **Compare** and the lists' open and fold go into `⋯` at the right
-/// (`tag-toolbar-more`), and the search keeps at least 160.
+/// user's, saved with the layout. Where they do not all fit, **Unnamed**
+/// and the lists' open and fold go into `⋯` at the right. Compare
+/// keeps its own line where needed.
 pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, width: f32) -> f32 {
     let mut settings = st.panel.settings.clone();
     let lists = st.panel.expandable(id);
