@@ -3,10 +3,7 @@
 //! continuous ramp, whatever the landmark and side the Director chooses.
 
 use super::{BED, DECK, Exit, Instance, Kind, Layout, MAX_INDEX, Opening, Patch};
-use crate::director::{
-    expedition::crossing::place_on_chord,
-    site::{self, Part},
-};
+use crate::director::site::{self, Part, place_on_chord};
 
 mod forerunner;
 mod human;

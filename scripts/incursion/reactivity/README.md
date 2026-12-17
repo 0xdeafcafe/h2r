@@ -1,7 +1,7 @@
 # Incursion reactivity audit
 
 From the repository root, generate a fresh JSONL file using the ignored
-[Studio audit](../../../crates/apps/studio/src/director/live/creative/policy/audit.rs)
+[Studio audit](../../../crates/apps/studio-director/src/director/live/creative/policy/audit.rs)
 and score it. Each seed supplies 96 places across four strategies, six
 fixed synthetic profiles and four destinations. Set the output to a new
 path for each run. Keep the confirmation seeds separate from development.
@@ -9,7 +9,7 @@ path for each run. Keep the confirmation seeds separate from development.
 ```sh
 export INCURSION_AUDIT_OUT="$RUSH_KEEP/audit.jsonl"
 export INCURSION_AUDIT_START=0 INCURSION_AUDIT_COUNT=64
-scripts/agent-build cargo nextest run -p studio --run-ignored ignored-only -E 'test(audit_runs_slow)'
+scripts/agent-build cargo nextest run -p studio-director --run-ignored ignored-only -E 'test(audit_runs_slow)'
 GO111MODULE=off go run ./scripts/incursion/reactivity < "$INCURSION_AUDIT_OUT" > "$RUSH_KEEP/audit.json"
 GO111MODULE=off go test ./scripts/incursion/reactivity
 ```

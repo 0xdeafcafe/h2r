@@ -11,7 +11,6 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use studio::app::rules_view::{RulesView, RulesViewCommand};
 use winit::window::Window;
 use wry::dpi::{LogicalPosition, LogicalSize};
 use wry::{
@@ -19,6 +18,7 @@ use wry::{
     WebViewExtMacOS,
 };
 
+use crate::app::rules_view::{RulesView, RulesViewCommand};
 use crate::rules_web_assets::{ENTRY, response};
 
 const MAX_TEXT: usize = 256 * 1024;
@@ -97,7 +97,7 @@ impl Inbox {
 }
 
 #[derive(Default)]
-pub(crate) struct Child {
+pub struct Child {
     view: Option<WebView>,
     inbox: Rc<RefCell<Inbox>>,
     booted: bool,
@@ -146,12 +146,12 @@ impl Child {
                     } else {
                         inbox.borrow_mut().push(message);
                     }
-                    studio::api::server::wake();
+                    crate::api::server::wake();
                 })
                 .with_on_web_content_process_terminate_handler(move || {
                     process_inbox.borrow_mut().failure =
                         Some("The Rules WebKit process terminated");
-                    studio::api::server::wake();
+                    crate::api::server::wake();
                 })
                 .with_url(ENTRY)
                 .build_as_child(window)?,
@@ -160,7 +160,7 @@ impl Child {
         Ok(())
     }
 
-    pub(crate) fn owns_focus(&self) -> bool {
+    pub fn owns_focus(&self) -> bool {
         self.view
             .as_ref()
             .is_some_and(|view| view.ns_window().isKeyWindow() && Self::has_child_responder(view))
@@ -184,7 +184,7 @@ impl Child {
         }
     }
 
-    pub(crate) fn blur(&self, state: &mut RulesView) {
+    pub fn blur(&self, state: &mut RulesView) {
         if let Some(view) = self.view.as_ref()
             && Self::has_child_responder(view)
         {
@@ -216,14 +216,14 @@ impl Child {
 
     /// The window invalidated its geometry/surface between frames. Even an
     /// unchanged slot at the next scale must acknowledge a fresh layout.
-    pub(crate) fn hide(&mut self, state: &mut RulesView, reason: &'static str) {
+    pub fn hide(&mut self, state: &mut RulesView, reason: &'static str) {
         self.conceal(state, reason);
         self.placed = None;
         self.ready = false;
         self.deadline = None;
     }
 
-    pub(crate) fn retry(&mut self, state: &mut RulesView) {
+    fn retry(&mut self, state: &mut RulesView) {
         self.conceal(state, "retry");
         *self = Self::default();
         state.error = None;
@@ -266,7 +266,7 @@ impl Child {
         Ok(())
     }
 
-    pub(crate) fn place(
+    pub fn place(
         &mut self,
         window: &Arc<Window>,
         state: &mut RulesView,
@@ -353,7 +353,7 @@ impl Child {
 
     /// Called between frames, also on the existing idle tick. A page that
     /// cannot even run its bootstrap under CSP reaches a visible Retry.
-    pub(crate) fn drain(&mut self, state: &mut RulesView) -> bool {
+    pub fn drain(&mut self, state: &mut RulesView) -> bool {
         let mut inbox = std::mem::take(&mut *self.inbox.borrow_mut());
         let mut changed = !inbox.messages.is_empty();
         for message in inbox.messages.drain(..) {

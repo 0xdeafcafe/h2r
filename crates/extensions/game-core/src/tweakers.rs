@@ -545,12 +545,7 @@ pub async fn pane(
         let text = cx.read(|m| pane_text(m, screen, block)).unwrap_or(0);
         set_text(&cx, screen, text, id).await?;
     }
-    let picture = match ours {
-        Row::PartyGames => "picture-party-games",
-        Row::Firefight | Row::Incursion => "picture-firefight",
-        Row::Siege => "picture-siege",
-    };
-    if let Some(image) = crate::ui_art::MP_GAMES.image(picture) {
+    if let Some(image) = crate::game_type_picture::pane_image(ours) {
         // The lobby pane puts mp_games first. The Settings pane draws four
         // decorative bitmaps before it.
         let block = if id == CATEGORY_SCREENS[0] { 0 } else { 4 };
@@ -563,7 +558,7 @@ pub async fn pane(
             .await?
             .eax;
         if widget != 0 {
-            cx.write(|m| list_class::set_image(m, widget, image as u16))?;
+            cx.write(|m| list_class::set_image(m, widget, image))?;
         }
     }
     Ok(Ret::new(0, 4))

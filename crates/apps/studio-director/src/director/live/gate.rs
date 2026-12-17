@@ -9,14 +9,14 @@ use std::collections::VecDeque;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Zone {
+pub enum Zone {
     Yard,
     Deck,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Sequence {
+pub enum Sequence {
     #[default]
     Single,
     Relay,
@@ -52,7 +52,7 @@ impl TryFrom<u32> for MenuOptions {
 }
 
 impl MenuOptions {
-    pub(super) fn apply(self, index: u32, plan: &mut Plan, section: Option<[u8; 3]>) {
+    pub fn apply(self, index: u32, plan: &mut Plan, section: Option<[u8; 3]>) {
         if let Some(sequence) = self.objectives {
             plan.sequence = sequence;
         }
@@ -67,7 +67,7 @@ impl MenuOptions {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Plan {
+pub struct Plan {
     pub design: Design,
     pub squad_size: u8,
     pub target: Zone,
@@ -99,14 +99,14 @@ impl Plan {
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
-pub(super) enum Action {
+pub enum Action {
     Plan(Plan),
     Redirect { target: Zone },
     Wait {},
 }
 
 #[derive(Debug, Deserialize)]
-pub(super) struct Request {
+pub struct Request {
     pub run: String,
     pub epoch: u64,
     pub revision: u64,
@@ -116,7 +116,7 @@ pub(super) struct Request {
     pub action: Action,
 }
 
-pub(super) struct Decision {
+pub struct Decision {
     pub id: u64,
     pub source: &'static str,
     pub request: Request,
@@ -145,7 +145,7 @@ struct Stamp {
 }
 
 #[derive(Default)]
-pub(super) struct Gate {
+pub struct Gate {
     // Observation id and tick for this revision only. At five samples per
     // second this fits the entire 90-second reply window.
     available: VecDeque<Stamp>,

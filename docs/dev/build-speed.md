@@ -96,9 +96,9 @@ find `ffmpeg` on `PATH` and track the executable. Changing shells leaves
   `crates/extensions/game-core/build.rs` packages the announcer clips and
   retail screen samples.
 - `boot` bakes `content/` except in native `dev` and `play` builds.
-- `crates/apps/app/build.rs` bakes the commit and build time and reruns when
-  `HEAD` moves. That is correct, and costs a rebuild of `app` and `cli`
-  on every commit or checkout (see follow-up 5).
+- `crates/apps/app/build.rs` bakes the commit and build time for the
+  application. When both revision fields are supplied, it skips Git
+  and watches only the source and build inputs.
 - `crates/formats/tags/build.rs` follows `schema.rs` and itself.
 
 ### Grouped integration tests (`tests/it.rs`)
@@ -342,15 +342,43 @@ new key for every crate. xtask does not use it.
 ### 5. The gate
 
 **Studio checks** (`.github/workflows/studio.yml`) builds one macOS
-nextest archive for `studio` and `studio-proto` and checks Studio's web
-features once. Four runners download the archive and its nextest binary.
+nextest archive for `studio`, `studio-director` and `studio-proto`. Both CI and
+`cargo xtask test -p studio` run the companion tests in the library.
+The optional macOS Rules web view tests live there too.
+
+The archive and Studio-only `cargo xtask test` runs use a fixed test
+identity (unknown commit and branch, Unix time zero). Moving HEAD alone
+leaves the test build reusable. This applies to the normal test tier
+when the selection includes `studio` and only the three packages above.
+An explicit build override takes precedence.
+
+The launcher check, playable builds and mixed suites keep their usual
+revision. Switching between build identities can trigger a rebuild.
+
+Run `cargo xtask test -p studio-director` for the offline Director suite.
+Its observation and planning tests use the game link trait, without
+compiling the editor, game shell or map builder. Include `-p studio`
+for the live session, socket, UI and API tests.
+
+The launcher has no test harness and the library has no doctests, so a Studio test
+run only needs one compilation of the editor. A parallel CI job runs
+`cargo check` for the native launcher and the web feature set. It reads
+the builder's dependency cache. Only the builder saves it.
+
+The `studio-build-timings` artifact holds Cargo's HTML report for the
+test build for seven days. To collect the same timings locally, use
+`H2_BUILD_SHA=unknown H2_BUILD_BRANCH=unknown SOURCE_DATE_EPOCH=0 cargo nextest archive --locked --timings --profile xtask -p studio -p studio-director -p studio-proto --archive-file target/studio.tar.zst`
+and open `target/cargo-timings/cargo-timing.html`.
+
+Four runners download the archive and its nextest binary.
 They run `api`, `headless`, `director` and the remaining tests (including
 the protocol suite) with the `xtask` profile and `H2_GAPS=panic`. The
 archive and each group's JUnit report last one day.
 
-Rerun the builder
-as well if the archive has expired. Map loading, scheduling and timing,
-and content tools run independently on three more macOS runners.
+Rerun the builder as well if the archive has expired. Map loading and
+content tools run on two more macOS runners. Scheduling and timing
+run in a separate step on the content tools runner and reuse its
+checkout, dependencies and xtask binary.
 
 CI selects master pushes with `scripts/ci/paths.sh`. The active Studio
 run finishes while the newest matching push waits. On `checks/studio/`

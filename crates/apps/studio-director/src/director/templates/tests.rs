@@ -136,8 +136,7 @@ fn a_map_overrides_the_default_roles() {
 fn incursion_uses_its_kept_shaders_and_defaults_for_missing_roles() {
     let roles = roles_for("scenarios\\multi\\incursion\\Incursion.map");
     let plain = roles_for("");
-    let source = starter_map::Template::named("incursion").unwrap();
-    for (role, path) in source.multiplayer.roles {
+    for (role, path) in starter_templates::roles("incursion").unwrap() {
         assert_eq!(roles.0[&role], format!("shad:{path}"));
     }
     assert!(roles.0["ground.rock"].ends_with("coag_rocks"));

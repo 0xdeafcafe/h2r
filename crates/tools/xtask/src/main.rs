@@ -408,8 +408,23 @@ enum Tier {
     Disc,
 }
 
+// The Studio archive contains only test harnesses. Keep their inputs
+// stable across commits without changing the identity of a playable build
+// or overriding a caller's explicit (even partial) build stamp.
+fn studio_test_stamp(c: &mut Command, packages: &BTreeSet<String>, has: impl Fn(&str) -> bool) {
+    if packages.contains("studio")
+        && packages.iter().all(|p| matches!(p.as_str(), "studio" | "studio-director" | "studio-proto"))
+        && !["H2_BUILD_SHA", "H2_BUILD_BRANCH", "SOURCE_DATE_EPOCH"].into_iter().any(has)
+    {
+        c.env("H2_BUILD_SHA", "unknown").env("H2_BUILD_BRANCH", "unknown").env("SOURCE_DATE_EPOCH", "0");
+    }
+}
+
 fn nextest_command(ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, list: bool, filter: Option<&str>) -> Command {
     let mut c = proc::cargo(&ws.root);
+    if tier == Tier::Normal {
+        studio_test_stamp(&mut c, packages, |key| std::env::var_os(key).is_some());
+    }
     // A named gap logs and carries on in a game; in a test it panics, so a
     // gap never passes (logging::gap, docs/runtime/switches.md `H2_GAPS`).
     c.env("H2_GAPS", "panic");
@@ -1057,6 +1072,23 @@ mod tests {
 
     fn args(s: &str) -> Vec<String> {
         s.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn only_unstamped_studio_suites_get_a_fixed_revision() {
+        let stamp = |names: &str, supplied: &str| {
+            let mut c = Command::new("cargo");
+            studio_test_stamp(&mut c, &args(names).into_iter().collect(), |key| key == supplied);
+            proc::show(&c)
+        };
+        let fixed = "H2_BUILD_BRANCH=unknown H2_BUILD_SHA=unknown SOURCE_DATE_EPOCH=0 cargo";
+        assert_eq!(stamp("studio", ""), fixed);
+        assert_eq!(stamp("studio studio-proto studio-director", ""), fixed);
+        assert_eq!(stamp("studio-director", ""), "cargo");
+        assert_eq!(stamp("studio cli", ""), "cargo");
+        for key in ["H2_BUILD_SHA", "H2_BUILD_BRANCH", "SOURCE_DATE_EPOCH"] {
+            assert_eq!(stamp("studio", key), "cargo");
+        }
     }
 
     #[test]

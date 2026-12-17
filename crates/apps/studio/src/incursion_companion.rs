@@ -2,6 +2,7 @@
 //! never opens an editor, creates a host or searches for a game to control.
 mod startup;
 
+use crate::director::live::{Config, Handle, MenuOptions};
 use agent_proto::Endpoint;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
@@ -10,7 +11,6 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, SystemTime};
-use studio::director::live::{Config, Handle, MenuOptions};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shutdown {
@@ -182,7 +182,8 @@ fn menu_options(arg: Option<std::ffi::OsString>) -> Result<MenuOptions> {
     MenuOptions::try_from(bits).map_err(anyhow::Error::msg)
 }
 
-pub(super) fn run() -> Result<()> {
+/// Run the companion selected by the launcher's `--incursion-companion` mode.
+pub fn run() -> Result<()> {
     let mut args = std::env::args_os().skip(2);
     let endpoint = Endpoint::Unix(PathBuf::from(args.next().context("missing game socket")?));
     let data = PathBuf::from(args.next().context("missing game data root")?);
@@ -199,7 +200,7 @@ pub(super) fn run() -> Result<()> {
         "unexpected Incursion companion arguments"
     );
     handshake(
-        app::BuildInfo::baked().sha,
+        ::app::BuildInfo::baked().sha,
         std::io::stdin().lock(),
         std::io::stdout().lock(),
     )?;
