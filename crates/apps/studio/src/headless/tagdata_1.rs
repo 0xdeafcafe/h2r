@@ -84,6 +84,10 @@ fn disc_tag_data_narrow_inspector() -> Result<()> {
     fold?;
     let form = app.tag_views.live.drawn.form.ok_or_else(|| anyhow!("no form"))?;
     anyhow::ensure!((368.0..480.0).contains(&(form[2] - form[0])), "expected the narrow inspector: {form:?}");
+    // At 28 pt pitch, Ready time sits one row below the fold at 1100x760.
+    h.mouse([(form[0] + form[2]) * 0.5, (form[1] + form[3]) * 0.5], false);
+    h.step(&mut app, &Step::Wheel(-1.0))?;
+    h.frames(&mut app, 2)?;
     let turn = h.scene.find("##tag-form>Turn on time##label")?.0;
     let ready = h.scene.find("##tag-form>Ready time##label")?.0;
     let number = h.scene.find("##tag-form>##v-0")?.0;
