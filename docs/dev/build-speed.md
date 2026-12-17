@@ -370,6 +370,8 @@ run only needs one compilation of the editor. A parallel CI job runs
 `cargo check` for the native launcher and the web feature set. It reads
 the builder's dependency cache. Only the builder saves it.
 
+Studio tests use Cargo's default number of codegen units
+([compiler measurements](notes/not-adopted.md#studio-tests-on-2026-12-17)).
 The `studio-build-timings` artifact holds Cargo's HTML report for the
 test build for seven days. To collect the same timings locally, use
 `H2_BUILD_SHA=unknown H2_BUILD_BRANCH=unknown H2_BUILD_UNIX=0 cargo nextest archive --locked --timings --profile xtask -p studio -p studio-director -p studio-proto --archive-file target/studio.tar.zst`
