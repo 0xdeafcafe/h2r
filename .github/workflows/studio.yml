@@ -67,6 +67,11 @@ jobs:
       - name: Archive Studio and protocol tests
         env:
           H2_GAPS: panic
+          # Match xtask's Studio-only test identity. The launcher check
+          # still compiles against the actual revision.
+          H2_BUILD_SHA: unknown
+          H2_BUILD_BRANCH: unknown
+          SOURCE_DATE_EPOCH: "0"
         run: >-
           cargo nextest archive --locked --timings --profile xtask -p studio -p studio-director -p studio-proto
           --archive-file "$RUNNER_TEMP/nextest/studio.tar.zst"
@@ -175,10 +180,9 @@ jobs:
         include:
           - name: Map loading
             packages: -p native-render -p game-render -p tags-material
-          - name: Scheduling and timing
-            packages: -p background -p timeline
           - name: Content tools
             packages: -p hud-kit -p hud-kit-core -p scenario-edit -p geometry-edit
+            scheduling: true
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: ./.github/actions/lfs
@@ -190,4 +194,10 @@ jobs:
           cache-on-failure: true
       - *install-nextest
       - name: Run disc-free tests
+        id: suite
         run: cargo xtask test --no-ledger ${{ matrix.packages }}
+      # These two small crates have no external dependencies. Reuse the
+      # checkout and xtask without unifying features with the tools.
+      - name: Scheduling and timing
+        if: ${{ !cancelled() && matrix.scheduling && steps.suite.outcome != 'skipped' }}
+        run: cargo xtask test --no-ledger -p background -p timeline

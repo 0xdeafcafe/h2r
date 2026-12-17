@@ -28,31 +28,40 @@ fn main() {
     // Rerun when HEAD moves (a commit, a checkout) and when the crate's
     // sources change, so the build time follows a rebuild of the shell.
     println!("cargo:rerun-if-changed=src");
-    if let Some(git_dir) = git(&dir, &["rev-parse", "--absolute-git-dir"]) {
-        let git_dir = PathBuf::from(git_dir);
-        println!("cargo:rerun-if-changed={}", git_dir.join("HEAD").display());
-        let common = git(&dir, &["rev-parse", "--git-common-dir"])
-            .map(|c| {
-                let c = PathBuf::from(c);
-                if c.is_absolute() { c } else { dir.join(c) }
-            })
-            .unwrap_or_else(|| git_dir.clone());
-        println!(
-            "cargo:rerun-if-changed={}",
-            common.join("packed-refs").display()
-        );
-        if let Some(r) = git(&dir, &["symbolic-ref", "-q", "HEAD"]) {
-            println!("cargo:rerun-if-changed={}", common.join(r).display());
-        }
-    }
-    let sha = std::env::var("H2_BUILD_SHA")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .or_else(|| git(&dir, &["rev-parse", "--short=7", "HEAD"]))
-        .unwrap_or_else(|| "unknown".into());
+    let sha = std::env::var("H2_BUILD_SHA").ok().filter(|s| !s.is_empty());
     let branch = std::env::var("H2_BUILD_BRANCH")
         .ok()
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty());
+    if (sha.is_none() || branch.is_none())
+        && let Some(git_dir) = git(&dir, &["rev-parse", "--absolute-git-dir"])
+    {
+        let git_dir = PathBuf::from(git_dir);
+        println!("cargo:rerun-if-changed={}", git_dir.join("HEAD").display());
+        if sha.is_none()
+            && let Some(r) = git(&dir, &["symbolic-ref", "-q", "HEAD"])
+        {
+            let common = git(&dir, &["rev-parse", "--git-common-dir"])
+                .map(|c| {
+                    let c = PathBuf::from(c);
+                    if c.is_absolute() { c } else { dir.join(c) }
+                })
+                .unwrap_or_else(|| git_dir.clone());
+            // A loose ref wins over packed-refs. Packing it removes the
+            // watched file and makes Cargo rerun this script.
+            let head = common.join(r);
+            println!("cargo:rerun-if-changed={}", head.display());
+            if !head.is_file() {
+                println!(
+                    "cargo:rerun-if-changed={}",
+                    common.join("packed-refs").display()
+                );
+            }
+        }
+    }
+    let sha = sha
+        .or_else(|| git(&dir, &["rev-parse", "--short=7", "HEAD"]))
+        .unwrap_or_else(|| "unknown".into());
+    let branch = branch
         .or_else(|| git(&dir, &["symbolic-ref", "-q", "--short", "HEAD"]))
         .unwrap_or_else(|| {
             if sha == "unknown" {

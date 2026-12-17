@@ -62,9 +62,9 @@ What does miss:
   day, plus a 16 GB incremental directory.
 - **Feature sets and profile settings.** Each distinct set is a
   distinct key, correctly. See [the target directory](build-measurements.md#what-the-target-directory-shows).
-- **`app` and `cli`.** `crates/apps/app/build.rs` bakes the commit hash and
-  the wall-clock build time, so no two builds of `app`, or of `cli`
-  above it, are ever the same input ([follow-up 5](build-measurements.md#follow-ups-ranked)).
+- **`app` and `cli`.** `crates/apps/app/build.rs` bakes the revision and
+  build time. Commits invalidate these builds unless both revision fields
+  are supplied, as in the [Studio test suite](build-speed.md#5-the-gate).
 - **`PATH`** affects [build scripts](build-speed.md#build-scripts).
 
 A hit is not free either: 1.2 s each, so a new target directory filled
