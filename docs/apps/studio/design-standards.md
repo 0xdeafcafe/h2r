@@ -36,6 +36,21 @@ Skeleton and Pose without moving the playhead.
 
 [Shared components](design-tools.md#shared-components).
 
+### Corners
+
+Choose the radius by [role](frame-content.md#corner-roles) in `theme.rs`.
+Use the control radius for buttons, tabs, checkboxes, inputs and lined wells,
+including child wells. Carry the same shape through the fill, border and focus ring.
+Full-width rows use the row radius, while a row presented as a card uses the container radius.
+
+Containers include pictures, cards, menus, combo lists, popups, dialogs and toasts.
+Follow the pane radius around the outer bevel. Keep chips, badges, meters and scrollbars
+pill-shaped in each comparison. Tooltips keep a soft edge even in the square comparison.
+
+Use the temporary [`H2_SHAPE` switch](../../runtime/switches.md#tools) to compare
+`round`, `even` and `square` at the same density and window size.
+Without a recognised value, each surface keeps its default corners.
+
 ### Inspect the native kit
 
 [Inspect the native kit](design-tools.md#inspect-the-native-kit).
@@ -110,7 +125,8 @@ The tag form uses one grid across all sections
 | Help | A 1 pt accent outline marks the cursor row. Its description, storage, range and Disc and Saved values sit on one line beneath the toolbar ([Keys](tag-editing.md#keys)) |
 | Control | Starts 12 pt after the column. A number takes 96 pt, a name, text, colour or short run up to 280, a reference, switch grid, curve or data up to 560. Each row checks the space up to the 8 pt gap before reset. If its control needs more room, the label wraps and the control starts below it |
 | Choice | Use segments for up to four named options. Fit a longer list's dropdown to the longest name and current value, including 32 pt for the left inset and faint chevron. Stop at the column edge or 280 pt, whichever comes first |
-| Well | Use 2 pt corners, a `PANE` fill and a 1 pt `LINE` border. The border becomes `LINE_HOVER` on hover, selection or editing |
+| Well | Control radius (2 pt by default), `PANE` fill and a 1 pt `LINE` border |
+| Well state | Use `LINE_HOVER` on hover, selection or editing |
 | Value | Set values use `TEXT`. Zero, defaults and empty values use `DIM`. Numbers align right in 12 pt Mono with the unit in `FAINT` inside the right edge. Other values use Regular 13 |
 | Note | Live and comparison notes use spare space before the actions. Refused input and reversed ranges appear below the control |
 | Actions | Two fixed 24 pt slots at the right. Only changed editable rows show reset. Every row shows `⋯` in `FAINT`, rising to `TEXT` on hover or selection. A right-click anywhere on the row also opens the menu |
@@ -259,8 +275,8 @@ visible.
 ## Cards
 
 A card (`ui/controls/card.rs`) groups controls on the pane's own face.
-A single rule separates its title from the body. Keep the corners square
-and leave the title band untinted.
+A single rule separates its untinted title from the body.
+Keep this group flat. A card with its own face uses the container radius.
 
 | Part | Rule |
 |---|---|
@@ -273,7 +289,7 @@ and leave the title band untinted.
 
 Dock the columns beside the stage with `ui/controls/dock.rs`. Use the
 [panel colours](#colour) and a 1 pt hairline at each join. Each pane
-has a square 1 pt bevel with light top and left edges and dark bottom
+has a 1 pt bevel with light top and left edges and dark bottom
 and right edges.
 
 | Part | Rule |
@@ -334,7 +350,7 @@ same height on each page.
 
 Console, Problems, Jobs, Game sync and Review use `ui/controls/drawer.rs`.
 A hairline separates the drawer from the page above it and from the footer
-below. Each pane has the [square bevel](#colour) and the pane in front
+below. Each pane has the [pane bevel](#colour) and the pane in front
 has a lighter face.
 
 Start each title 12 pt in and centre it in a 56 pt head. Align the rules
@@ -358,9 +374,19 @@ page and [Outliner](frame.md#the-outliner) share these rows.
 | Filter | `Head::filter` | One well of text segments, the current one raised, each with its row count. Segments that do not fit become a menu (**Source: UI 3 ▾**). Segment ids are `{id}-{i}` |
 | Commands | `Head::actions`, `Act` | Buttons, switches and passive notes at the right edge. One primary at most |
 | Section | `drawer::section`, `section_note` | A row-high head inside the body: the title in Medium dim, the faint count, a hairline. A note at the hairline's right end says what the rows reach together (`1 map · 2 skipped`), never the count again |
-| Row | `drawer::Row` | `row_h` high, square, the control inset. A glyph in its tone, the title (cut, whole on hover), a faint detail at the right. A detail that is a name cuts with `Row::meta_fit(theme::fit_key)` so its distinctive end shows; a filter's words are marked in the title (`Row::marks`). Hover fill under the pointer; selected is the select fill with a 2 pt accent rule at the left. A row that folds others has a chevron in a glyph column of its own; the rows it folds are indented one glyph column, so their glyphs and titles line up under its own (`Row::note` puts a faint word, a count or a mark, after a title). A running job's row fills a 2 pt bar along its foot to its share, or sweeps it with no share ([activity.md](activity.md)) |
+| Row | `drawer::Row` | `row_h` high, with the row radius and control inset |
 | Row controls | `Row::trailing`, `RowHit::trailing`, `RowHit::end` | A row's own controls (a switch, **Revert**, **Review**) sit at its right in room the row leaves; the row's hover covers them |
 | Empty | `drawer::empty` | One state for the panel, centred in the body: glyph, bold title, a dim hint naming the next step and at most one button |
+
+A drawer row has a glyph in its tone, a title and a faint detail at the right.
+Show the full title on hover and mark filter matches with `Row::marks`.
+Keep the distinctive end of a name with `Row::meta_fit(theme::fit_key)`.
+Use the hover fill under the pointer and the select fill with a 2 pt left accent for selection.
+
+Give the fold chevron its own column. Indent children one glyph column so their glyphs
+and titles line up with the parent. Use `Row::note` for a faint word, count or mark after
+the title. A running job fills a 2 pt bar along the foot of the row or
+[sweeps it](activity.md) when its share is unknown.
 
 | Pattern | Rule | Examples |
 |---|---|---|
@@ -482,10 +508,10 @@ and live. Keep pane edges and title bands neutral.
 | Control | `RAISED` | `#303A49` | Buttons and raised controls |
 
 The front pane, popovers and dialogs use `FRONT_PANE`, halfway between
-the pane and control faces. Give each pane and dialog a square 1 pt
+the pane and control faces. Give each pane and dialog a 1 pt
 bevel with `LINE_STRONG` along the top and left and `CHROME` along the
 bottom and right. Use a 1 pt hairline between regions, including below
-each bar and above the footer.
+each bar and above the footer. The bevel follows the [corners](#corners).
 
 The [frame controls](frame-content.md#surfaces-and-controls) use the
 same layout at each density. Tag data uses 24 pt lined wells

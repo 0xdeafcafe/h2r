@@ -35,7 +35,7 @@ and drawer and `RAISED` for controls.
 | Type | Inter: micro Medium 11 (chips, badges, key caps; `fonts.micro`), caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, pane title SemiBold 15 (`Tags`, `Imports`, a dialog's title; `fonts.pane_title`), title SemiBold 18 (a page's or a document's, one per region), hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
 | Controls and rows | 26 high comfortable, 24 on Tag data, 22 compact (`theme::control_h`, `theme::row_h`). Row pitches are 30, 26 and 24 respectively. The global bar with its breadcrumbs 32 (`BAR`), document strip the height of one control, viewport strip and bench head rows 34 (`STRIP_H`), footer 36 (`DRAWER_ROW`), their ends padded 10 |
-| Radius | Zero for panes, dialogs, popups and ordinary field wells. Tag data wells use 2 pt. Buttons and tabs use 5 pt, checkboxes 4 pt, slider grabs 3 pt and badges 9 pt |
+| Radius | Use the [corner roles](#corner-roles) in `theme.rs` |
 | Heads | Pages, panels and dialogs share a 56 pt head and a 12 pt left inset |
 | Cards | 8 pt apart (`CARD_GAP`). A single rule separates the 30 pt head (26 compact) from the body. The body has 12 × 10 pt padding (10 × 8 compact) |
 | Spacing, comfortable | item [6, 4], inner [6, 4], window [12, 8], indent 16, section gap 8, toolbar pad x 8, raised command pad x 10 |
@@ -73,7 +73,7 @@ strokes (`theme::chevron`), never filled triangles or `>` and `v` text.
 | `group_header` | Medium `DIM` text, then a 1 pt `RULE` to the right edge |
 | `empty_state`, `empty_state_action` | centred in the pane: a faint glyph, the title, a dim hint wrapped at 280, one secondary button; no card |
 | `kv`, `kv_link`, `key_hint` | label and value rows; key caps |
-| `popup_style` | the overlay fill, the overlay border (`CONTROL_BORDER_HOVER`), `POPUP_R` and `POPUP_PADDING`, pushed around a popup's Begin |
+| `popup_style` | Overlay fill and border, container radius and `POPUP_PADDING` at Begin |
 
 Breadcrumbs and toolbar menus sit directly on their surface and gain a
 fill on hover. Property values have their own surface inside the inspector.
@@ -85,6 +85,27 @@ The viewport groups test, placement, and editing controls on a single rail
 at wide widths. This takes its direction from [Prometheus's live map and
 placement workflow](https://connortumbleson.com/2025/02/03/halo-2-map-editor-prometheus/).
 The tag browser and inline inspection draw on [Baboon](https://github.com/Zoephie/Baboon).
+
+### Corner roles
+
+Set [`H2_SHAPE`](../../runtime/switches.md#tools) before starting Studio for a
+temporary comparison. `theme::shape` reads it once when the style is installed.
+An unset or unrecognised value keeps each painter's own default.
+The radii below are in points. The comparison leaves spacing and hit areas alone.
+
+| Role | Default examples | `round` | `even` | `square` |
+|---|---|---:|---:|---:|
+| Control | Buttons and tabs 5, checks 4, slider grabs 3 | 6 | 3 | 0 |
+| Well | Native and child 0, Tag data 2 | 6 | 3 | 0 |
+| Container | Popups and dialogs 0, Home tiles 0, card token 8 | 8 | 4 | 0 |
+| Pane | 0 | 8 | 4 | 0 |
+| Full-width row | Tree and drawer rows 0 | 6 | 3 | 0 |
+| Pill | Badge outline 5, scrollbar 5 | Half height | Half height | Half height |
+| Tooltip | Native 0, painted tips vary | 8 | 4 | 6 |
+
+Use the [same role](design-standards.md#corners) for the face, border and focus ring.
+For a vertical pill use half its width. A picture inside a card follows the container,
+allowing for the inset of the picture. Keep the 1 pt bevel around the pane and popup corners.
 
 ## Content
 
