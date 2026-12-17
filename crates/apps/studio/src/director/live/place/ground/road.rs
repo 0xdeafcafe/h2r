@@ -25,7 +25,9 @@ pub(super) fn bank(
     if kind != Environment::Island {
         let relief = f32::from(shape[4]) / 255.;
         let fault = offset + 1.6 * stone + 2. * crag;
-        let face = reach * window(fault, 9., 13., 15., 22.);
+        // The arrival strip is eight units off the axis, with a one-unit
+        // standing radius. Noise can vary the cut beyond that footprint.
+        let face = reach * ease((offset - 9.) / 3.) * window(fault, 9., 13., 15., 22.);
         let shelf = BED + 3.5 + 5. * relief + 1.5 * stone + crag;
         surface[0] = mix(surface[0], surface[0].max(shelf), face);
         surface[2] = surface[2].max(face);
@@ -53,6 +55,18 @@ pub(super) fn bank(
 mod tests {
     use super::*;
     use crate::director::live::place::{Design, Kind, Layout, Side};
+
+    #[test]
+    fn a_noisy_cut_preserves_the_full_arrival_strip() {
+        for kind in [Environment::Gorge, Environment::Ridge] {
+            for u in [96., 100., 104., 108., 112., 116., 120.] {
+                for v in [-7., -8., -9.] {
+                    let surface = bank(kind, [255; 8], [u, v], 0., [1.; 3], [BED, 0., 0., 0., 0.]);
+                    assert_eq!(surface[0], BED);
+                }
+            }
+        }
+    }
 
     #[test]
     fn curved_banks_keep_the_tracks_level_and_the_junctions_on_axis() {

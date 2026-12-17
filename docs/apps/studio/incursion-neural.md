@@ -11,6 +11,7 @@ See the [encounter matrix](incursion-encounters.md) for squads, controls and rew
 
 Players select Incursion through [Change Rules](../../extensions/game/party-lobby.md).
 The game type supplies the world without a map selection or preview.
+
 For a development run use `h2 play --level incursion`. The [private host](editor-scenario.md#new-maps)
 uses the local Open kit and packed navigation. A matching `h2studio`
 runs the Director headlessly and prints the seed and trace directory.
@@ -251,8 +252,9 @@ The [interior kit](../../../crates/apps/studio/src/director/live/place/kit/forer
 fits a wall complex in the gorge and a relic temple on the island. The
 gorge control gallery has a screened flank behind the gun line and a
 service room below. The temple has a split roof over the return bridge
-and a second porch entrance to the relic room. The
-[proposal check](../../../crates/apps/studio/src/director/live/place/check/interior.rs)
+and a second porch entrance to the relic room.
+
+The [proposal check](../../../crates/apps/studio/src/director/live/place/check/interior.rs)
 walks each flank in both directions, checks cover between the aisles and
 requires 1.2 world units of clearance at the interaction. The report's
 `checks.interior` gives the player routes and anchors in world coordinates.
@@ -271,6 +273,7 @@ from the seam back through both mouths of the passage.
 The gorge river and island inlet use rendered water at −5.5 and 0.
 Scene depth keeps the bed visible in the shallows and attenuates
 light toward deep teal in the channel. Two ripple layers cross the cut.
+
 The bed has terrain collision. Water adds no swimming or vehicle physics.
 
 The blockouts follow Ick brief

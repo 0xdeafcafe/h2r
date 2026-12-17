@@ -358,17 +358,22 @@ hulls. A missing asset or unsafe route skips the optional flight.
 The Phantom responds to a confirmed loss during contact or a relic pickup.
 Shield, health and recent losses set a launch delay of 30, 90 or 210 ticks
 and a manifest of up to two Elites or Grunts. Six or fewer initial defenders
-keep the delayed Grunt pair. Only a verified hover over clear ramp posts
+keep the delayed Grunt pair.
+
+Only a verified hover over clear ramp posts
 permits deployment. Completion closes deployment. Relic pickup also directs
 surviving upper landing and ramp sentries to intercept at the approach.
 
 Track `native.flyover` for direction, phase, object handle, hover point,
 `overhead` and error. A Banshee crosses in 300 ticks. A transport flies
 two 165-tick legs with a 90-tick hover after confirmed arrival.
+
 `native.reinforcement` reports `pace`, `wave`, `actors`, `alive`, `pod`,
 `pursuit`, `ordered`, `interceptors`, `pursuit_error`, `pending` and `error`.
 `interceptors` counts orders accepted during pursuit. A pursuit error
-leaves the aircraft response independent. Reserves use separate squad
+leaves the aircraft response independent.
+
+Reserves use separate squad
 slots and never alter the objective roster, loss counts or Merit.
 Stop drains pending calls and retires the owned squads, loose supplies
 and empty aircraft. Boarded or destroyed vehicles pass to the game.

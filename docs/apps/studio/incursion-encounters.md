@@ -9,6 +9,7 @@ Switch: none.
 
 Select Incursion under Change Rules. The game type owns the generated
 world. Setup shows no map name, preview or map picker.
+
 Drive past a fight, take a side path, or head back to a familiar landmark.
 The main road stays open. Only the current visit can pay out.
 A later visit can use the same ground with another task.
@@ -37,9 +38,11 @@ The Director offers each site's task on a first visit or after sustained
 exploration or backtracking. A familiar approach can draw another task.
 Relief favours the officer at selection time. Damage on approach can
 reduce an unplaced force while keeping the revealed objective intact.
+
 The menu can pin Sweep, Recover or Extract.
 If the flag cannot be installed cleanly, use Action on foot by the
 unguarded relic. The same player must reach the yard.
+
 On a hill or territory a living player must occupy the marked volume.
 A defender within 24 world units of the centre on this sample or the preceding
 occupied sample establishes contact.

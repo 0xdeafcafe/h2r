@@ -105,8 +105,10 @@ The light is local to the face and does not illuminate adjacent walls.
 
 When a destination arrives, `formation` shows wire at the join. The fill begins
 when the first web (`live.P.web.N:0`) is gone and the player or their vehicle
-comes within 18 world units along the road. Without a local player the
-first cut starts the fill. A first observation more than four units beyond
+comes within 18 world units along the road.
+
+Without a local player the first cut starts the fill.
+A first observation more than four units beyond
 the join draws the road whole. Only the newest destination paints.
 
 ```mermaid
