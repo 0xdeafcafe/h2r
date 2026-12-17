@@ -256,7 +256,7 @@ pub(crate) async fn add_chain(cx: Cx, env: Env, services: Services) -> EntryResu
         // `0x17fc34..0x17fca2`: the residency refusal, with the texture
         // cache's two calls when the image's stamp is old.
         if let Some((bitmap, image)) = asked.filter(|_| !call.scenario) {
-            if !resident(&cx, &call, bitmap, image).await? {
+            if !resident(&cx, &call, tag, bitmap, image).await? {
                 break;
             }
         }
@@ -368,23 +368,28 @@ fn direction(m: &dyn GuestMemory, at: u32, tag: u32) -> Result<Option<[u32; 3]>,
 /// when its stamp (`+0x70`) is past `[0x4e6488]` and its texture (`+0x50`)
 /// is set; otherwise the texture cache's get `0x12ccf0` and, when that
 /// fails, its request `0x12ce00`.
-async fn resident(cx: &Cx, call: &Call, bitmap: u32, image: i16) -> Result<bool, EntryError> {
-    let img = cx.read(|m: &dyn GuestMemory| -> Result<u32, MemFault> {
+async fn resident(cx: &Cx, call: &Call, tag: u32, bitmap: u32, image: i16) -> Result<bool, EntryError> {
+    let (base, img, texture, fresh) = cx.read(|m: &dyn GuestMemory| -> Result<_, MemFault> {
         let data = tag_data(m, bitmap)?;
-        Ok(m.u32(data + 0x48)?.wrapping_add((i32::from(image) * 0x74) as u32))
+        let base = m.u32(data + 0x48)?;
+        let img = base.wrapping_add((i32::from(image) * 0x74) as u32);
+        let texture = m.u32(img + 0x50)?;
+        Ok((base, img, texture, m.i32(img + 0x70)? > m.i32(TEXTURE_STAMP)?))
     })?;
-    let fresh = cx.read(|m: &dyn GuestMemory| -> Result<bool, MemFault> {
-        Ok(m.i32(img + 0x70)? > m.i32(TEXTURE_STAMP)? && m.u32(img + 0x50)? != 0)
-    })?;
-    if fresh {
+    if fresh && texture != 0 {
         return Ok(true);
     }
     let r = reserve(call.entry, call.a.wrapping_sub(depth::RESIDENCY));
-    let got = cx.call(GuestCall::new(TEXTURE_GET).esi(img).edx(2).xmm1(0).reserve(r)).await?;
+    // 17fc69 loads eax even when the stamp is stale and the texture is null.
+    let got = cx.call(GuestCall::new(TEXTURE_GET).eax(texture).esi(img).edx(2).xmm1(0).reserve(r)).await?;
     if got.eax != 0 {
         return Ok(true);
     }
-    let asked = cx.call(GuestCall::new(TEXTURE_REQUEST).args([img, 2]).xmm1(0).reserve(r)).await?;
+    // 17ef26 loads this link's decal definition. 17fc4f..5c keeps the
+    // bitmap's image array in edi and the selected image in esi.
+    let decal = cx.read(|m: &dyn GuestMemory| tag_data(m, tag))?;
+    let request = GuestCall::new(TEXTURE_REQUEST).ebx(decal).esi(img).edi(base).args([img, 2]);
+    let asked = cx.call(request.xmm1(0).reserve(r)).await?;
     Ok(asked.eax != 0)
 }
 
