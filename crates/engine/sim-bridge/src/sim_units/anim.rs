@@ -10,7 +10,8 @@
 //! | `e6a20` | `eax` subject, `esi` unit, stack: count, argument | |
 //! | `1c6440` | `ecx` block | `eax` pointer |
 //! | `e6b00` | `ebx` unit, stack: key, `&A`, `&B` (each may be 0) | the two names |
-//! | `bfc90`, `c7070` | `ecx` unit | `al` |
+//! | `bfc90` | `ecx` unit | `al` |
+//! | `c7070` | `ecx` unit, `eax` from `111010` | `al` |
 //! | `1c7380` | `eax` block, `edi` `&vector` | |
 //! | `13e420` | stack: the vector's tail (`10ee70`), seat + 1 | `eax` |
 //! | `ba160` | `eax` unit, stack: `&frame` | |
@@ -198,14 +199,14 @@ impl AnimHost for UnitCalls {
     async fn c_d6bc0(&mut self, unit: Datum) {
         self.callout("animation d6bc0", GuestCall::new(0x000d_6bc0).args([unit.raw()])).await;
     }
-    async fn c_111010(&mut self, unit: Datum) -> bool {
+    async fn c_111010(&mut self, unit: Datum) -> u32 {
         let (mut rt, _) = self.leaf(0, anim_leaves::OVERLAY_FRAME);
         let allows = anim_leaves::overlay_allows(&mut rt, unit).await;
         self.reload();
         allows
     }
-    async fn c_c7070(&mut self, unit: Datum) -> bool {
-        self.callout("animation c7070", GuestCall::new(0x000c_7070).ecx(unit.raw())).await.eax as u8 != 0
+    async fn c_c7070(&mut self, unit: Datum, eax: u32) -> bool {
+        self.callout("animation c7070", GuestCall::new(0x000c_7070).eax(eax).ecx(unit.raw())).await.eax as u8 != 0
     }
     async fn c_1103a0(&mut self, unit: Datum, b: u32, byte: u8) -> bool {
         let (mut rt, entry) = self.leaf(12, anim_state::FRAME);

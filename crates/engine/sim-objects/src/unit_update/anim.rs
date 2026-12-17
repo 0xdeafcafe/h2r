@@ -79,10 +79,10 @@ pub trait AnimHost: UnitHost {
     async fn c_a7670(&mut self, unit: Datum) -> bool;
     /// `d6bc0(stack unit)`.
     async fn c_d6bc0(&mut self, unit: Datum);
-    /// `111010(ecx unit) -> al`.
-    async fn c_111010(&mut self, unit: Datum) -> bool;
-    /// `c7070(ecx unit) -> al`.
-    async fn c_c7070(&mut self, unit: Datum) -> bool;
+    /// `111010(ecx unit) -> eax`, with the answer in AL.
+    async fn c_111010(&mut self, unit: Datum) -> u32;
+    /// `c7070(ecx unit, eax result of 111010) -> al`.
+    async fn c_c7070(&mut self, unit: Datum, eax: u32) -> bool;
     /// `1103a0(stack: unit, B, byte) -> al`.
     async fn c_1103a0(&mut self, unit: Datum, b: u32, byte: u8) -> bool;
     /// `10f430(eax flags, stack: unit, A, k, k, B, 0, 0) -> al`.
@@ -340,14 +340,15 @@ pub async fn animation_state<H: AnimHost>(h: &mut H, unit: Datum, request: u32) 
         }
 
         // The common close.
-        if !h.c_111010(unit).await {
+        let overlay = h.c_111010(unit).await;
+        if overlay as u8 == 0 {
             changed = true;
             if b == imm(h, 0x111bcf + 4) {
                 b = imm(h, 0x111bde + 4);
             }
         }
         let parent = r(h, unit).field(ObjectCore::PARENT);
-        if !parent.is_none() && h.c_c7070(unit).await {
+        if !parent.is_none() && h.c_c7070(unit, overlay).await {
             let (pdef, seat) = {
                 let pr = rec(h.table(), WHO, parent.raw());
                 (pr.field(ObjectCore::DEFINITION), i32::from(r(h, unit).unit_field(UnitPart::SEAT)))

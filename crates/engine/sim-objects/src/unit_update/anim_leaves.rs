@@ -276,21 +276,31 @@ const OVERLAY_STOPS: [u32; 58] = [
     0x1100_0076, 0x1400_05b3,
 ];
 
-/// `111010`: 0 when `c7070` answers (the overlay is one of the image's
+/// `111010` returns the full register. AL is 0 when `c7070` answers (the overlay is one of the image's
 /// five) or the overlay name `A+7c` is one of `OVERLAY_STOPS`; 1
 /// otherwise. The body is read before the call, as retail keeps it in
 /// `esi`.
-pub async fn overlay_allows<H: Callout>(h: &mut H, unit: Datum) -> bool {
+pub async fn overlay_allows<H: Callout>(h: &mut H, unit: Datum) -> u32 {
     let body = h.body(unit);
     // `eax` is the slot times 3, as retail leaves it; `c7070` keeps its
     // upper bytes in its answer.
     let g = GuestCall::new(addr::OVERLAY_LINK).eax((unit.raw() & 0xffff) * 3).ecx(unit.raw());
     let linked = h.call("unit overlay link c7070", g).await;
     if linked.eax as u8 != 0 {
-        return false;
+        return linked.eax & !0xff;
     }
     let name = h.read_u32(anim_block(h, body).wrapping_add(0x7c));
-    !OVERLAY_STOPS.contains(&name)
+    // At 111bf4 the parented unit calls c7070 with this entire result.
+    // Most paths compare the name. Three branches subtract two switch
+    // keys in sequence before the common return replaces AL only.
+    let eax = match name {
+        0x0700_000d | 0x0a00_002d | 0x0c00_0075 => 0,
+        0x0600_06ad..=0x0700_0542 => name.wrapping_sub(0x0700_002c),
+        0x0a00_0014..=0x0a00_003f => name.wrapping_sub(0x0a00_003e),
+        0x0c00_0074..=0x0c00_06b2 => name.wrapping_sub(0x0c00_0077),
+        _ => name,
+    };
+    (eax & !0xff) | u32::from(!OVERLAY_STOPS.contains(&name))
 }
 
 /// `113910`: `1d9320` on each of the five timers `C+80`, `C+84`, ...,

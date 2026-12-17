@@ -102,11 +102,12 @@ impl AnimHost for Host {
     async fn c_d6bc0(&mut self, _: Datum) {
         self.log.push("d6bc0".into());
     }
-    async fn c_111010(&mut self, _: Datum) -> bool {
+    async fn c_111010(&mut self, _: Datum) -> u32 {
         self.log.push("111010".into());
-        !self.anim.state_yes
+        0xaaff_0000 | u32::from(!self.anim.state_yes)
     }
-    async fn c_c7070(&mut self, _: Datum) -> bool {
+    async fn c_c7070(&mut self, _: Datum, eax: u32) -> bool {
+        assert_eq!(eax, 0xaaff_0000 | u32::from(!self.anim.state_yes));
         self.log.push("c7070".into());
         false
     }

@@ -114,7 +114,7 @@ pub async fn channel_name_test_entry(cx: Cx) -> EntryResult {
 pub async fn overlay_allows_entry(cx: Cx) -> EntryResult {
     let e = cx.entry();
     let mut rt = Rt::new(&cx, e.esp.wrapping_sub(anim_leaves::OVERLAY_FRAME));
-    Ok(Ret::new(u32::from(anim_leaves::overlay_allows(&mut rt, Datum(e.ecx)).await), 0))
+    Ok(Ret::new(anim_leaves::overlay_allows(&mut rt, Datum(e.ecx)).await, 0))
 }
 
 /// `113910 (unit: eax) -> al`.

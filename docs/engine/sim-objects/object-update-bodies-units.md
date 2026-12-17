@@ -540,7 +540,9 @@ signed `cmp` ladder on B before chooses the seat vector (`bfc90`,
 `b8bd0`, then `e5840`), the three channel marks (`or byte [ebp+11|31|51],
 1`), `e4300`, `11b710`, or the kill test (`10f5f0`, `a7670`, `d6bc0`).
 
-Then `111010` and, with a parent, `c7070` and the parent's seat flags.
+The low byte of `111010` decides whether to restart. With a parent,
+`111bf4` passes the full result in `eax` to `c7070` before testing seat flags.
+
 A change of names restarts them (`1103a0` unless given, `10f430`,
 `1ccba0`, `10ee20`); otherwise once in 16 ticks per unit (the counter
 `[55e70c]`) `1ce180` and `1060a0` for each held weapon (`+218..224`).

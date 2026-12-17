@@ -27,7 +27,8 @@ const C: u32 = 0x2c0;
 /// and the stack words it pops.
 fn live(target: u32) -> (u8, usize) {
     match target {
-        0x1d9320 | 0xc7070 => (2, 0),
+        0x1d9320 => (2, 0),
+        0xc7070 => (1 | 2, 0),
         0x1ce180 => (2 | 4 | 32, 3),
         t => panic!("anim_leaves_diff: no stub for callee {t:#x}"),
     }
@@ -368,7 +369,10 @@ fn overlay_world(ram: &ir::interp::FlatMemory, seed: u64) -> Guest {
         0x0400_004a, 0x0400_076c, 0x0400_076d, 0x0500_0768, 0x0500_076b, 0x0600_00cc, 0x0600_00cd, 0x0700_000d, 0x0900_001f,
         0x0900_0020, 0x0a00_000f, 0x0a00_0010, 0x0a00_0040, 0x0d00_022c, 0x0e00_00c2, 0x0e00_00c3, 0x1400_05b3,
     ];
-    let others = [0x0400_076b, 0x0400_076e, 0x0500_0767, 0x0500_076c, 0x0600_00cb, 0x0600_00ce, 0x0a00_0011, 0x0e00_00c1, NONE, 0x55];
+    let others = [
+        0x0400_076b, 0x0400_076e, 0x0500_0767, 0x0500_076c, 0x0600_00cb, 0x0600_00ce, 0x0a00_0011, 0x0e00_00c1, NONE, 0x55,
+        0x0600_06ad, 0x0700_002b, 0x0700_0542, 0x0a00_002e, 0x0c00_0074, 0x0c00_06b2,
+    ];
     let name = if r.chance(2) { r.pick(&stops) } else { r.pick(&others) };
     w32(&mut g, body_at(UNIT) + u32::from(ANIM_AT) + 0x7c, name);
     g
@@ -381,7 +385,7 @@ fn the_typed_overlay_allows_matches_111010() {
         r[1] = handle(UNIT);
         r
     };
-    let (yes, all, _) = run(0x0011_1010, "111010", regs, &[], 0, Reads::Al, overlay_world, anim_leaves::overlay_allows_entry);
+    let (yes, all, _) = run(0x0011_1010, "111010", regs, &[], 0, Reads::Eax, overlay_world, anim_leaves::overlay_allows_entry);
     assert!(all == 0 || (yes > 30 && yes < all - 50), "the cases answer both ways ({yes} of {all})");
 }
 
