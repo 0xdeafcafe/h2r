@@ -364,7 +364,7 @@ pub fn crumb_separator(ui: &Ui) {
 
 const RULE_WIDTH: f32 = 1.0;
 const RULE_HEIGHT: f32 = 16.0;
-const RULE_GAP: f32 = 6.0;
+const RULE_GAP: f32 = theme::GAP;
 
 /// The total horizontal space between controls in adjacent toolbar groups.
 pub(super) const fn strip_rule_width() -> f32 {
@@ -1101,7 +1101,7 @@ const SWITCH_W: f32 = 28.0;
 const SWITCH_H: f32 = 16.0;
 /// From the track to its label: tighter than any gap between controls,
 /// so a label reads with its own switch.
-const SWITCH_LABEL_GAP: f32 = 5.0;
+const SWITCH_LABEL_GAP: f32 = theme::TIGHT;
 /// The clear space a labelled switch keeps after its label (part of its
 /// hit area), so the next control on the line stands well apart from
 /// the label: with the item spacing after it, at least 14 pt against the

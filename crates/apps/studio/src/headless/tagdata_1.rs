@@ -88,7 +88,7 @@ fn disc_tag_data_narrow_inspector() -> Result<()> {
     let ready = h.scene.find("##tag-form>Ready time##label")?.0;
     let number = h.scene.find("##tag-form>##v-0")?.0;
     anyhow::ensure!(number[0] > turn[2] && number[1] < turn[3] && number[3] > turn[1], "{turn:?} {number:?}");
-    anyhow::ensure!((ready[1] - turn[1] - 26.0).abs() < 0.5, "expected 26 pt pitch: {turn:?} {ready:?}");
+    anyhow::ensure!((ready[1] - turn[1] - 28.0).abs() < 0.5, "expected 28 pt pitch: {turn:?} {ready:?}");
     Ok(())
 }
 
@@ -226,7 +226,7 @@ fn check_summary(h: &Headless, app: &App, stem: &str) -> Result<()> {
 }
 
 /// The real weapon at both widths. Save both pictures before reporting
-/// any wrong page, missing control or departure from the 26 pt pitch.
+/// any wrong page, missing control or departure from the 28 pt pitch.
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
 fn disc_tag_data_lined() -> Result<()> {
@@ -258,8 +258,8 @@ fn disc_tag_data_lined() -> Result<()> {
             continue;
         }
         let rows = &h.studio.tags.panel.drawn_y;
-        if !rows.windows(2).any(|p| (p[1] - p[0] - 26.0).abs() < 0.5) {
-            failures.push(format!("{}: no rows at 26 pt pitch", path.display()));
+        if !rows.windows(2).any(|p| (p[1] - p[0] - 28.0).abs() < 0.5) {
+            failures.push(format!("{}: no rows at 28 pt pitch", path.display()));
         }
     }
     eprintln!("Lined Tag data shots in {}", out.display());

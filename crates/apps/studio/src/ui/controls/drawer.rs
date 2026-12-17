@@ -71,7 +71,7 @@ pub fn count_pill_width(ui: &Ui, mark: &Mark) -> f32 {
 }
 
 /// The gap between the parts of a head and a row.
-pub const GAP: f32 = 6.0;
+pub const GAP: f32 = theme::GAP;
 /// The glyph column of a head and a row.
 const GLYPH: f32 = 16.0;
 /// The selected row's leading rule.
@@ -112,7 +112,7 @@ pub fn head<'ui>(ui: &'ui Ui, title: &str, mark: Option<&Mark>) -> Head<'ui> {
         let _medium = theme::push_medium(ui);
         ui.calc_text_size(title)[0]
     };
-    let glyph_w = if mark.is_some() { GLYPH + GAP } else { 0.0 };
+    let glyph_w = if mark.is_some() { GLYPH + theme::TIGHT } else { 0.0 };
     let pill_w = mark.map_or(0.0, |m| count_pill_width(ui, m));
     let w = glyph_w + title_w + if pill_w > 0.0 { GAP + pill_w } else { 0.0 };
     ui.dummy([w, h]);
@@ -134,7 +134,7 @@ pub fn head<'ui>(ui: &'ui Ui, title: &str, mark: Option<&Mark>) -> Head<'ui> {
 }
 
 /// A tab's inset either side of its word in [`head_tabs`].
-const TAB_PAD: f32 = 6.0;
+const TAB_PAD: f32 = theme::GAP;
 
 /// Start the head of a pane that shows one of several views (Console's
 /// Terminal, Agent and Director): `glyph` in the accent where a head's mark
@@ -164,7 +164,7 @@ pub fn head_tabs<'ui>(ui: &'ui Ui, glyph: &str, id: &str, names: &[&str], select
             ui.calc_text_size(name)[0]
         };
         let w = tw + 2.0 * TAB_PAD;
-        let at = if i == 0 { x + GLYPH + GAP - TAB_PAD } else { end };
+        let at = if i == 0 { x + GLYPH + theme::TIGHT - TAB_PAD } else { end };
         ui.same_line_with_spacing(0.0, 0.0);
         ui.set_cursor_screen_pos([at, y]);
         let label = format!("{name}###{id}-{i}");
@@ -273,8 +273,8 @@ impl<'ui> Head<'ui> {
     /// Put the next part, `width` wide, beside the last one when it fits,
     /// else at the start of a new line.
     fn place(&mut self, width: f32) {
-        if self.fits(width, 2.0 * GAP) {
-            self.ui.same_line_with_spacing(0.0, 2.0 * GAP);
+        if self.fits(width, GAP) {
+            self.ui.same_line_with_spacing(0.0, GAP);
         }
     }
 
@@ -367,7 +367,7 @@ impl<'ui> Head<'ui> {
         let ui = self.ui;
         let widths: Vec<f32> = acts.iter().map(|a| a.width(ui)).collect();
         let total = widths.iter().sum::<f32>() + GAP * (acts.len() - 1) as f32;
-        if self.fits(total, 2.0 * GAP) {
+        if self.fits(total, GAP) {
             ui.same_line();
         }
         let y = ui.cursor_screen_pos()[1];
@@ -438,8 +438,8 @@ fn seg_text(s: Segment<'_>) -> String {
 }
 
 /// A segment's inset either side of its words, and the gap before a count.
-const SEG_PAD: f32 = 10.0;
-const SEG_COUNT_GAP: f32 = 5.0;
+const SEG_PAD: f32 = theme::GAP;
+const SEG_COUNT_GAP: f32 = theme::TIGHT;
 
 fn segment_width(ui: &Ui, (text, count): Segment<'_>) -> f32 {
     let count_w = count.map_or(0.0, |n| SEG_COUNT_GAP + ui.calc_text_size(n.to_string())[0]);

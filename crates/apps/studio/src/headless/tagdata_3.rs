@@ -97,9 +97,9 @@ impl Shot {
                     h.scene.find(label)?;
                 }
                 let dots = |i| h.scene.find(&format!("##element-more-{i}")).map(|(r, _)| r);
-                // The form's pitch: a row's hit boxes sit level with its wells.
+                // A 24 pt well with 4 pt above and below in each cell.
                 let pitch = dots(1)?[1] - dots(0)?[1];
-                if (pitch - 26.0).abs() >= 0.5 {
+                if (pitch - 32.0).abs() >= 0.5 {
                     let (top, bottom) = (dots(0)?[1] - 20.0, dots(1)?[1]);
                     let in_row: Vec<String> = h
                         .scene

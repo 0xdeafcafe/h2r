@@ -117,8 +117,14 @@ pub const TERMINAL_SYMBOLS: &[(u32, u32)] = &[
     (0xE0D8, 0xF8FF),     // Nerd Font: Devicons, Font Awesome, Octicons, Seti, Weather, Codicons
 ];
 
+/// Studio spacing in logical points, shared by every density.
+pub const TIGHT: f32 = 4.0;
+pub const GAP: f32 = 8.0;
+pub const EDGE: f32 = 12.0;
+pub const GROUP_GAP: f32 = 16.0;
+pub const PAGE_MARGIN: f32 = 24.0;
 /// The pane grid shared by all densities, dialogs and the tag sheet.
-pub const WINDOW_PADDING: [f32; 2] = [12.0, 8.0];
+pub const WINDOW_PADDING: [f32; 2] = [EDGE, GAP];
 pub const PANE_HEAD_H: f32 = 56.0;
 /// Padding inside menus, combo lists and tooltips.
 pub const POPUP_PADDING: [f32; 2] = [10.0, 8.0];
@@ -838,7 +844,7 @@ pub const PANE_GAP: f32 = 1.0;
 pub const STRIP_INSET_X: f32 = 8.0;
 pub const STRIP_INSET_Y: f32 = (STRIP_H - CONTROL_H) * 0.5;
 /// Space between adjacent choices in a segmented control.
-pub const SEGMENT_GAP: f32 = 2.0;
+pub const SEGMENT_GAP: f32 = TIGHT;
 
 // ---- Shape (docs/apps/studio/frame-content.md, "Surfaces and controls") ----
 
@@ -1059,40 +1065,23 @@ pub struct Space {
 
 impl Density {
     pub const fn space(self) -> Space {
-        match self {
-            Density::Comfortable => Space {
-                control_h: CONTROL_H,
-                row_h: ROW_H,
-                frame_padding: [8.0, (CONTROL_H - FONT_SIZE) * 0.5],
-                item_spacing: [6.0, 4.0],
-                item_inner_spacing: [6.0, 4.0],
-                window_padding: WINDOW_PADDING,
-                cell_padding: [6.0, 3.0],
-                indent_spacing: 16.0,
-                section_gap: WINDOW_PADDING[1],
-                bar_control_pad: 8.0,
-                raised_button_pad: 10.0,
-            },
-            Density::Form => Space {
-                control_h: 24.0,
-                row_h: 24.0,
-                frame_padding: [8.0, (24.0 - FONT_SIZE) * 0.5],
-                item_spacing: [6.0, 2.0],
-                ..Density::Comfortable.space()
-            },
-            Density::Compact => Space {
-                control_h: CONTROL_H_COMPACT,
-                row_h: ROW_H_COMPACT,
-                frame_padding: [6.0, (CONTROL_H_COMPACT - FONT_SIZE) * 0.5],
-                item_spacing: [6.0, 2.0],
-                item_inner_spacing: [4.0, 2.0],
-                window_padding: WINDOW_PADDING,
-                cell_padding: [5.0, 2.0],
-                indent_spacing: 14.0,
-                section_gap: WINDOW_PADDING[1],
-                bar_control_pad: 6.0,
-                raised_button_pad: 8.0,
-            },
+        let (control_h, row_h) = match self {
+            Density::Comfortable => (CONTROL_H, ROW_H),
+            Density::Form => (24.0, 24.0),
+            Density::Compact => (CONTROL_H_COMPACT, ROW_H_COMPACT),
+        };
+        Space {
+            control_h,
+            row_h,
+            frame_padding: [GAP, (control_h - FONT_SIZE) * 0.5],
+            item_spacing: [GAP, TIGHT],
+            item_inner_spacing: [TIGHT; 2],
+            window_padding: WINDOW_PADDING,
+            cell_padding: [GAP, TIGHT],
+            indent_spacing: GROUP_GAP,
+            section_gap: GAP,
+            bar_control_pad: GAP,
+            raised_button_pad: GAP,
         }
     }
 }
@@ -1233,7 +1222,7 @@ pub fn reload_colour(tone: crate::app::rules_edit::Tone) -> [f32; 4] {
 
 /// A badge's height and its text's inset.
 const BADGE_H: f32 = 18.0;
-pub(crate) const BADGE_PAD: f32 = 7.0;
+pub(crate) const BADGE_PAD: f32 = GAP;
 
 /// A badge's text width in the caption font.
 pub(crate) fn caption_width(ui: &Ui, text: &str) -> f32 {
@@ -1303,7 +1292,7 @@ const TOGGLE_PAD: f32 = 8.0;
 pub fn toggle_button_width(ui: &Ui, glyph: Option<&str>, text: &str) -> f32 {
     let glyph_w = glyph.map_or(0.0, |g| {
         let _icon = icon_size(ui, ICON_BUTTON_SIZE - 2.0);
-        ui.calc_text_size(g)[0] + 6.0
+        ui.calc_text_size(g)[0] + TIGHT
     });
     2.0 * TOGGLE_PAD + glyph_w + ui.calc_text_size(text)[0]
 }
@@ -1325,7 +1314,7 @@ pub fn toggle_button(ui: &Ui, glyph: Option<&str>, text: &str, id: &str, on: boo
         let _icon = icon_size(ui, ICON_BUTTON_SIZE - 2.0);
         let colour = if on { ACCENT } else { eased_ink(DIM, TEXT, hovered, held) };
         dl.add_text([tx, text_top(ui, y, h)], ink(colour), g);
-        tx += ui.calc_text_size(g)[0] + 6.0;
+        tx += ui.calc_text_size(g)[0] + TIGHT;
     }
     let colour = if on { TEXT } else { eased_ink(DIM, TEXT, hovered, held) };
     dl.add_text([tx, text_top(ui, y, h)], ink(colour), text);
@@ -1427,14 +1416,13 @@ pub fn apply(style: &mut Style) {
     style.set_item_spacing(sp.item_spacing);
     style.set_item_inner_spacing(sp.item_inner_spacing);
     style.set_indent_spacing(sp.indent_spacing);
-    // Every table is a data surface: the compact cells by default.
-    style.set_cell_padding(Density::Compact.space().cell_padding);
+    style.set_cell_padding(sp.cell_padding);
     style.set_scrollbar_size(SCROLLBAR_W);
     style.set_grab_min_size(24.0);
     style.set_window_title_align([0.0, 0.5]);
     style.set_separator_text_border_size(1.0);
     style.set_separator_text_align([0.0, 0.5]);
-    style.set_separator_text_padding([0.0, 6.0]);
+    style.set_separator_text_padding([0.0, GAP]);
     style.set_disabled_alpha(DISABLED_ALPHA);
     style.set_docking_separator_size(1.0);
 
@@ -1888,16 +1876,22 @@ pub fn read_only(ui: &Ui, on: bool) -> ReadOnly<'_> {
 /// The section gap of the current density (`Space::section_gap`) above
 /// the next item, unless it is the first in its window.
 pub(crate) fn section_gap(ui: &Ui) {
-    let style = ui.clone_style();
-    let spacing = style.item_spacing()[1];
+    let spacing = ui.clone_style().item_spacing()[1];
     // The content origin already includes the title bar and the actual
     // inset of this window. GetCursorPos also includes the scroll offset.
     if ui.cursor_pos()[1] <= ui.cursor_start_pos()[1] + ui.scroll_y() + spacing {
         return;
     }
-    let h = space().section_gap - 2.0 * spacing;
-    if h > 0.0 {
-        ui.dummy([0.0, h]);
+    gap_after_item(ui, space().section_gap);
+}
+
+/// Complete the gap after an item. The cursor already includes one
+/// ItemSpacing, so suppress the second one normally added by Dummy.
+pub(crate) fn gap_after_item(ui: &Ui, gap: f32) {
+    let [x, y] = ui.clone_style().item_spacing();
+    if gap > y {
+        let _flush = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([x, 0.0]));
+        ui.dummy([0.0, gap - y]);
     }
 }
 
@@ -3008,8 +3002,8 @@ fn search_button_parts(ui: &Ui) -> (f32, f32) {
     let cap = {
         let _icon = icon_size(ui, CAPTION_SIZE);
         ui.calc_text_size(SEARCH_KEY)[0]
-    } + 10.0;
-    (8.0 + glyph + 6.0 + cap + 4.0, cap)
+    } + 2.0 * TIGHT;
+    (GAP + glyph + TIGHT + cap + TIGHT, cap)
 }
 
 /// The width of a [`search_button`].
@@ -3036,10 +3030,10 @@ pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
     };
     let cx = x + w - cap - 4.0;
     if wide {
-        let start = x + 8.0 + glyph_w + 6.0;
+        let start = x + 8.0 + glyph_w + TIGHT;
         let hint = [SEARCH_SCOPE, "Search ick", "Search"]
             .into_iter()
-            .find(|text| ui.calc_text_size(text)[0] <= cx - start - 6.0)
+            .find(|text| ui.calc_text_size(text)[0] <= cx - start - TIGHT)
             .unwrap_or("");
         dl.add_text([start, text_top(ui, y, h)], ink(colour), hint);
     }
@@ -3050,7 +3044,7 @@ pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
         .build();
     {
         let _icon = icon_size(ui, CAPTION_SIZE);
-        dl.add_text([cx + 5.0, top + ((BADGE_H - ui.text_line_height()) * 0.5).round()], ink(colour), SEARCH_KEY);
+        dl.add_text([cx + TIGHT, top + ((BADGE_H - ui.text_line_height()) * 0.5).round()], ink(colour), SEARCH_KEY);
     }
     nav_ring(ui);
     if !tip.is_empty() {
@@ -3270,13 +3264,13 @@ pub(crate) fn document_tab_marked(
         }
     }
     if let Some(chip) = chip {
-        let left = at + name_w + 6.0;
-        let w = caption_width(ui, chip) + 8.0;
+        let left = at + name_w + TIGHT;
+        let w = caption_width(ui, chip) + 2.0 * BADGE_PAD;
         let top = y + ((control_h() - 16.0) * 0.5).round();
         dl.add_rect([left, top], [left + w, top + 16.0], ink(colour))
             .rounding(pill_r(2.0, 16.0))
             .build();
-        caption_text(ui, &dl, [left + 4.0, top + (16.0 - CAPTION_SIZE) * 0.5], ink(colour), chip);
+        caption_text(ui, &dl, [left + BADGE_PAD, top + (16.0 - CAPTION_SIZE) * 0.5], ink(colour), chip);
     }
     if selected && keyboard_focus(ui) {
         dl.add_rect([x + 1.5, y + 1.5], [x + width - 1.5, y + control_h() - 1.5], ink(TEXT)).rounding(control_r(0.0)).build();
@@ -3295,7 +3289,7 @@ fn glyph_gap(text: &str) -> f32 {
 /// The width [`document_tab_marked`] takes, without the spacing after it.
 pub(crate) fn document_tab_marked_width(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>, chip: Option<&str>) -> f32 {
     let glyph_w = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + glyph_gap(text));
-    let chip_w = chip.map_or(0.0, |c| caption_width(ui, c) + 8.0 + 6.0);
+    let chip_w = chip.map_or(0.0, |c| caption_width(ui, c) + 2.0 * BADGE_PAD + TIGHT);
     // Measured in the selected face, so a tab keeps its width when picked.
     let _medium = MEDIUM_FONT.with(Cell::get).map(|f| ui.push_font(f));
     ui.calc_text_size(text)[0] + glyph_w + chip_w + 2.0 * space().bar_control_pad
@@ -3909,7 +3903,8 @@ pub(crate) fn search_with_flags(
         }
         ui.set_cursor_screen_pos([x, y]);
     }
-    push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [26.0, (control_h() - FONT_SIZE) * 0.5]);
+    let icon_slot = ui.calc_text_size(icon::SEARCH)[0] + TIGHT;
+    push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [GAP + icon_slot, (control_h() - FONT_SIZE) * 0.5]);
     push_colour(StyleColor::TextDisabled, FAINT);
     ui.set_next_item_width(w);
     if focus {
@@ -3923,7 +3918,7 @@ pub(crate) fn search_with_flags(
         focus_ring(ui);
     }
     let dl = paint();
-    dl.add_text([x + 8.0, text_top(ui, y, control_h())], ink(FAINT), icon::SEARCH);
+    dl.add_text([x + GAP, text_top(ui, y, control_h())], ink(FAINT), icon::SEARCH);
     if had_text && !cleared {
         let gw = ui.calc_text_size(icon::CLOSE)[0];
         if clear_hot {
@@ -4143,7 +4138,7 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
         _ => 0.0,
     };
     let pad_y = if sheet.is_some() { (h - ui.text_line_height()) * 0.5 } else { ui.clone_style().frame_padding()[1] };
-    push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [8.0 + inset, pad_y]);
+    push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [GAP + inset, pad_y]);
     let editing = typing || NUMBER_EDIT.with(|e| e.borrow().as_ref().is_some_and(|(at, _)| *at == item));
     let hidden_text = (sheet.is_some() && !editing).then(|| ui.push_style_color(StyleColor::Text, faded(TEXT, 0.0)));
     ui.set_next_item_width(w);
@@ -4153,8 +4148,8 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     if let Some(style) = sheet && !editing {
         let dl = paint();
         let top = text_top(ui, y, h);
-        let mut right = x + w - 6.0;
-        let left = x + 6.0 + inset;
+        let mut right = x + w - GAP;
+        let left = x + GAP + inset;
         if let Some(unit) = style.unit {
             let width = ui.calc_text_size(unit)[0];
             if right - left >= width + 12.0 {
@@ -4173,7 +4168,7 @@ fn number_box(ui: &Ui, id: &str, width: f32, letter: Option<&str>, n: NumberBox<
     }
     if let Some(l) = letter.filter(|l| !l.is_empty()) {
         let [x0, y0] = ui.item_rect_min();
-        paint().add_text([x0 + 6.0, text_top(ui, y0, h)], ink(FAINT), l);
+        paint().add_text([x0 + GAP, text_top(ui, y0, h)], ink(FAINT), l);
     }
     let active = ui.is_item_active();
     if active {
@@ -4938,14 +4933,14 @@ fn kv_row(ui: &Ui, id: Option<&str>, label: &str, value: &str) -> bool {
 
 /// Width of a complete key hint, excluding the gap to its neighbour.
 pub fn key_hint_width(ui: &Ui, key: &str, what: &str) -> f32 {
-    caption_width(ui, key) + 10.0 + 4.0 + ui.calc_text_size(what)[0]
+    caption_width(ui, key) + 2.0 * TIGHT + 4.0 + ui.calc_text_size(what)[0]
 }
 
 /// A key hint: the key on a raised cap (h 18, caption font), the word
 /// faint 4 pt after it. Hints sit 12 pt apart
 /// (`same_line_with_spacing(0.0, 12.0)` between them).
 pub fn key_hint(ui: &Ui, key: &str, what: &str) {
-    let kw = caption_width(ui, key) + 10.0;
+    let kw = caption_width(ui, key) + 2.0 * TIGHT;
     let ww = ui.calc_text_size(what)[0];
     let (x, y) = {
         let [x, y] = ui.cursor_screen_pos();
@@ -4958,7 +4953,7 @@ pub fn key_hint(ui: &Ui, key: &str, what: &str) {
     dl.add_rect([x + 0.5, top + 0.5], [x + kw - 0.5, top + BADGE_H - 0.5], ink(CONTROL_BORDER))
         .rounding(control_r(CONTROL_R))
         .build();
-    caption_text(ui, &dl, [x + 5.0, top + (BADGE_H - CAPTION_SIZE) * 0.5], ink(TEXT), key);
+    caption_text(ui, &dl, [x + TIGHT, top + (BADGE_H - CAPTION_SIZE) * 0.5], ink(TEXT), key);
     dl.add_text([x + kw + 4.0, text_top(ui, y, control_h())], ink(FAINT), what);
 }
 
@@ -6098,14 +6093,17 @@ mod tests {
     }
 
     /// Each density's frame padding makes 13 pt text its control height;
-    /// Tag data has a 26 pt pitch. The bars are 32 and 34.
+    /// Tag data has a 28 pt pitch. The bars are 32 and 34.
     #[test]
     fn densities_size_their_controls() {
-        for (d, h, pitch) in [(Density::Comfortable, 26.0, 30.0), (Density::Form, 24.0, 26.0), (Density::Compact, 22.0, 24.0)] {
+        for (d, h, pitch) in [(Density::Comfortable, 26.0, 30.0), (Density::Form, 24.0, 28.0), (Density::Compact, 22.0, 26.0)] {
             let sp = d.space();
             assert_eq!(sp.control_h, h, "{d:?}");
             assert_eq!(FONT_SIZE + 2.0 * sp.frame_padding[1], h, "{d:?}");
             assert_eq!(sp.row_h + sp.item_spacing[1], pitch, "{d:?}");
+            assert_eq!(sp.item_spacing, [8.0, 4.0]);
+            assert_eq!(sp.item_inner_spacing, [4.0; 2]);
+            assert_eq!(sp.cell_padding, [8.0, 4.0]);
         }
         assert_eq!(current_density(), Density::Comfortable);
         assert_eq!((BAR, STRIP_H, DRAWER_ROW), (32.0, 34.0, 36.0));

@@ -490,8 +490,8 @@ impl Cx<'_, '_> {
         // The rows.
         let cols: Vec<Field> = columns(child, view.columns.as_deref()).into_iter().cloned().collect();
         let h = theme::control_h();
-        let gap = theme::space().item_spacing[1];
-        let row_h = h + gap;
+        let cell = theme::space().cell_padding;
+        let row_h = h + 2.0 * cell[1];
         let shown_rows = if view.whole {
             ((ui.content_region_avail()[1] / row_h) as u32).max(ROWS)
         } else {
@@ -519,7 +519,7 @@ impl Cx<'_, '_> {
         // On the raw stack: a scrolling table is its own window scope the
         // moment it begins, where a token may not be dropped, and Dear
         // ImGui reads the padding again at every row. Held to the table's end.
-        let _cell_pad = theme::push_cell_padding([gap, gap * 0.5]);
+        let _cell_pad = theme::push_cell_padding(cell);
         let begun = ui.begin_table_with_sizing("##element-table", ncols, flags, [0.0, height], 0.0);
         if let Some(_t) = begun {
             ui.table_setup_scroll_freeze(0, 1);
@@ -575,7 +575,7 @@ impl Cx<'_, '_> {
                 let [x, y] = ui.cursor_screen_pos();
                 if element_changed(doc, tag, at, child) {
                     ui.get_window_draw_list()
-                        .add_rect([x - 4.0, y], [x - 4.0 + MARK, y + row_h], theme::WARN)
+                        .add_rect([x - 4.0, y - cell[1]], [x - 4.0 + MARK, y - cell[1] + row_h], theme::WARN)
                         .filled(true)
                         .build();
                 }
