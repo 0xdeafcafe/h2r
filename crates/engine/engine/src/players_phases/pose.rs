@@ -29,7 +29,8 @@
 //! [`crate::animation_manager`].
 //!
 //! **Registers.** Each call sets what its callee reads: `1cd590` reads `esi`
-//! (the node count), `1c6f60` and `1c7100` read `ebx` and `esi` (the channel),
+//! (the node count), `1c6f60` and `1c7100` take the channel in `ebx` and `esi`
+//! respectively. The other saved values at `1c6f60` are listed at [`evaluate`].
 //! `1cb490` reads `eax` (the manager) and `ebx` (0), `1cbd80`/`1cbd50`/`1cc2b0`
 //! pass their `eax`, `ecx` and `edx` on as arguments, so each is set as retail
 //! holds it (`ecx` of `1cbd80` is `S+2fc` in its low half over the third word
@@ -291,14 +292,14 @@ pub async fn run(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(),
         cx.write(|m| restart_timer(m, b.wrapping_add(0x202c), seconds, !live))?;
 
         // Step 5.
-        let mut weight = 0u32;
-        let mut weighed = false;
-        if cx.read(|m| m.u8(b.wrapping_add(0x202d)))? != 0 {
+        let weighed = if cx.read(|m| m.u8(b.wrapping_add(0x202d)))? != 0 {
             let regs = cx.call(call(TIMER_WEIGHT).eax(b.wrapping_add(0x202c))).await?;
-            weight = regs.xmm0 as u32;
-            weighed = fp("the weight", sse.above(weight, word(cx, SMALL)?));
-        }
-        if weighed {
+            let weight = regs.xmm0 as u32;
+            fp("the weight", sse.above(weight, word(cx, SMALL)?)).then_some((weight, regs.ecx))
+        } else {
+            None
+        };
+        if let Some((weight, mut ecx)) = weighed {
             for channel in [s.wrapping_add(0x98), s.wrapping_add(0xb8)] {
                 if !cx.read(|m| Channel(channel).is_bound(m))? {
                     continue;
@@ -310,7 +311,9 @@ pub async fn run(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(),
                     let sum = fp("the weapon offset", sse.add(base, word(cx, OFFSET)?));
                     fp("the weapon offset", sse.mul(sum, weight))
                 };
-                evaluate(cx, inner, channel, value, s, bank).await?;
+                // The channel check (b6760) only writes eax. Each evaluation
+                // inherits ecx from the timer or the previous evaluation.
+                ecx = evaluate(cx, inner, channel, value, [b, s, ecx], bank).await?;
             }
 
             // Step 6: `b11` is retail's flag byte `[ebp+0b]`.
@@ -339,7 +342,7 @@ pub async fn run(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(),
                         put_half(cx, s.wrapping_add(0xdc), u16::MAX)?;
                         put_half(cx, s.wrapping_add(0xde), u16::MAX)?;
                     } else {
-                        axes(cx, inner, &mut sse, [b, s, tmp, bank, weight], b11).await?;
+                        axes(cx, inner, &mut sse, [b, s, tmp, bank, weight, element], b11).await?;
                     }
                 }
             }
@@ -353,7 +356,7 @@ pub async fn run(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(),
                 let frame = reload_frame(cx, inner, &mut sse, [t, w, mgr, unit, element]).await?;
                 let seconds = fp("the frame", sse.int(frame));
                 Channel(tmp).set_frame(cx, inner, seconds).await?;
-                evaluate(cx, inner, tmp, F_ONE, s, bank).await?;
+                evaluate(cx, inner, tmp, F_ONE, [b, s, event_count(cx, element)?], bank).await?;
             }
         }
 
@@ -406,12 +409,19 @@ pub async fn run(cx: &impl Host, below: u32, user: u32, slot: u32) -> Result<(),
     Ok(())
 }
 
-/// `1c6f60(ebx channel; value, 0, nodes, bank)`: the channel evaluated into
-/// the bank with the node count `S+300` as it is now.
-async fn evaluate(cx: &impl Host, inner: u32, channel: u32, value: u32, s: u32, bank: u32) -> Result<(), EntryError> {
+/// The bound channel's set-frame (1c6560) ends with 1c69b0. It stores
+/// the event count over the saved ecx at 1c6a1f and pops it at 1c6ba1.
+fn event_count(cx: &impl Host, element: u32) -> Result<u32, EntryError> {
+    Ok(word(cx, element.wrapping_add(0x4c))?)
+}
+
+/// At 1678d7 through 167d67 the caller keeps the user block in esi
+/// (167888), slot in edi (1678b1 or 167c46) and channel in ebx. The
+/// weight overwrites the pushed ecx on the stack, not the register.
+async fn evaluate(cx: &impl Host, inner: u32, channel: u32, value: u32, [b, s, ecx]: [u32; 3], bank: u32) -> Result<u32, EntryError> {
     let nodes = word(cx, s.wrapping_add(0x300))?;
-    cx.call(GuestCall::new(EVALUATE).reserve(inner).ebx(channel).args([value, 0, nodes, bank])).await?;
-    Ok(())
+    let call = GuestCall::new(EVALUATE).reserve(inner).ebx(channel).esi(b).edi(s).ecx(ecx);
+    Ok(cx.call(call.args([value, 0, nodes, bank])).await?.ecx)
 }
 
 /// The four axes then the aim channel: each live axis sets a frame on
@@ -420,7 +430,7 @@ async fn axes(
     cx: &impl Host,
     inner: u32,
     sse: &mut Sse,
-    [b, s, tmp, bank, weight]: [u32; 5],
+    [b, s, tmp, bank, weight, element]: [u32; 6],
     skip_last: bool,
 ) -> Result<(), EntryError> {
     let constant = |c: &Frame| -> Result<u32, EntryError> {
@@ -448,14 +458,14 @@ async fn axes(
             fp("an axis", sse.mul(axis, weight))
         };
         let value = if up { product } else { fp("an axis", sse.sub(0, product)) };
-        evaluate(cx, inner, tmp, value, s, bank).await?;
+        evaluate(cx, inner, tmp, value, [b, s, event_count(cx, element)?], bank).await?;
     }
     let position = word(cx, s.wrapping_add(0xe4))?;
     if fp("the position", sse.above(position, word(cx, AIM_FLOOR)?)) {
         let frame = spill(word(cx, AIM_FRAME)?);
         Channel(tmp).set_frame(cx, inner, frame).await?;
         let value = fp("the position", sse.mul(position, weight));
-        evaluate(cx, inner, tmp, value, s, bank).await?;
+        evaluate(cx, inner, tmp, value, [b, s, event_count(cx, element)?], bank).await?;
     }
     Ok(())
 }

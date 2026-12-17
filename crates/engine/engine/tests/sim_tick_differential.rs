@@ -365,9 +365,16 @@ fn rust_phase(
 
 /// Every byte of `lifted` and `ours` outside the stack page under `STACK`.
 fn same_ram(lifted: &FlatMemory, ours: &FakeGuest, why: &str) {
+    same_live_ram(lifted, ours, STACK + 4, why);
+}
+
+fn same_live_ram(lifted: &FlatMemory, ours: &FakeGuest, after_frame: u32, why: &str) {
     let mut got = vec![0u8; lifted.bytes.len()];
     ours.read(0, &mut got).unwrap();
-    let dead = (STACK as usize - 0x1000)..(STACK as usize + 4);
+    let dead = (STACK as usize - 0x1000)..after_frame as usize;
+    if lifted.bytes[..dead.start] == got[..dead.start] && lifted.bytes[dead.end..] == got[dead.end..] {
+        return;
+    }
     let first = lifted.bytes.iter().zip(&got).enumerate().find(|(i, (a, b))| a != b && !dead.contains(i));
     assert_eq!(first.map(|(i, _)| format!("{i:#x}")), None, "{why}: first differing byte");
 }
@@ -954,15 +961,20 @@ mod players {
     /// up. The slot clear `168311`, the seat id `166561`, the channel reset
     /// `1c63f0`, the slot's last step `16840e` and the CRT `fmod` `373b6a` are Rust
     /// on our side and run lifted on the other.
-    pub const FINISH: [Leaf; 17] = [
+    pub const FINISH: [Leaf; 21] = [
         Leaf(fin::SLOT_EVENT, "", 2, 8),
-        Leaf(0x1dbc80, "a", 8, 32),
+        // graph_lookup and transition run on both sides. Stub their guest leaves.
+        Leaf(0x1236f0, "ac", 0, 0),
+        Leaf(0x1cc3f0, "acd", 6, 24),
+        Leaf(0x1ccda0, "b", 4, 16),
+        Leaf(0x1cccd0, "cb", 5, 20),
+        Leaf(0x1ce010, "b", 0, 0),
+        Leaf(0x1ce180, "cdi", 3, 12),
         // The clip resolution (`1daea0`, `1cb3b0`) and the event dispatcher `1c7450` are Rust
         // (`graph_clips`, `animation_manager::dispatch_events`); what they call stays guest.
         Leaf(0x1dd9d0, "d", 1, 4),
         // The slot callbacks `166d50` and `166d62` are Rust (`slot::event_callback`); the sound start is theirs.
         Leaf(0x0018_9060, "acb", 3, 12),
-        Leaf(0x1cd070, "ac", 5, 20),
         // What the slot events (`166992`, `16e5e0`, `1776e0`, Rust in `players_phases::events`) call.
         Leaf(0x126360, "b", 0, 0),
         Leaf(0x178360, "ac", 4, 16),
@@ -980,7 +992,7 @@ mod players {
 
     /// The pose `16760c` is Rust (`players_phases::pose`), so the finish's
     /// step 6 calls what the pose calls: the evaluators and matrix builders
-    /// below, and the slot refresh's leaves ([`SLOT`]). The registers are
+    /// below, and the refresh calls already listed in [`FINISH`]. The registers are
     /// those retail sets and the callee reads; `edx` of the matrix calls is
     /// a frame address, which [`norm`] makes equal.
     pub const POSE: [Leaf; 10] = [
@@ -988,7 +1000,7 @@ mod players {
         Leaf(pose::BASE_POSE, "s", 7, 28),
         Leaf(pose::WEAPON_LAYERS, "", 6, 24),
         Leaf(pose::TIMER_WEIGHT, "a", 0, 0),
-        Leaf(pose::EVALUATE, "b", 4, 16),
+        Leaf(pose::EVALUATE, "bcsi", 4, 16),
         Leaf(pose::EVALUATE_AIM, "sb", 6, 24),
         Leaf(pose::RELOAD_FRAME, "d", 1, 4),
         Leaf(pose::BLEND_POSE, "acd", 2, 8),
@@ -1034,17 +1046,42 @@ mod players {
         w(0) ^ w(4) ^ u32::from(u16::from_le_bytes([v[8], v[9]])) << 16
     }
 
+    const TRACK_GRAPH: u32 = 0x56;
+    const TRACK_CLIP: u32 = 0x0000_ffff;
+
     /// Seeds what the finish reads beyond [`first_person_world`]: the game
     /// time, the seat inputs, the session's idle range, the random seed,
     /// the block's axes and the slots' channels, timers and clips, the
     /// objects' vectors and the weapon tags' bounds.
     fn finish_world(mem: &mut FlatMemory, r: &mut Rng) {
+        // The pose indexes even the empty tag (low word 0xffff).
+        // Keep the entire 16-byte tag table starting at 0x740000 mapped.
+        mem.bytes.resize(0x0084_0000, 0);
         let w = |mem: &mut FlatMemory, at: u32, v: u32| put(mem, at, &v.to_le_bytes());
         let f = |r: &mut Rng, of: &[f32]| r.pick(of).to_bits();
         const CLOCK: u32 = 0x0078_0000;
         const INPUTS: u32 = 0x0078_1000;
         const RANGE: u32 = 0x0078_2000;
         const SEED: u32 = 0x0078_3000;
+        // A successful FIND_TRACK binds the temporary channel. Exercise
+        // set-frame's nonzero event count in ecx with a real clip.
+        const GRAPH: u32 = 0x0077_2000;
+        const ELEMENT: u32 = 0x0077_2100;
+        w(mem, 0x0074_0000 + 16 * TRACK_GRAPH + 8, GRAPH);
+        w(mem, GRAPH + 0x30, ELEMENT);
+        w(mem, ELEMENT + 0x14, 9);
+        w(mem, ELEMENT + 0x4c, 1);
+        w(mem, ELEMENT + 0x50, ELEMENT + 0x80);
+        w(mem, ELEMENT + 0x80, 2 << 16);
+        // The weapon graphs also have two local clips. A zero-frame
+        // divisor sends the phased channel into the CRT domain-error path.
+        for data in [0x0075_0000, 0x0075_1000, 0x0077_1000] {
+            w(mem, data + 0x30, 0x0077_3000);
+        }
+        for element in [0x0077_3000, 0x0077_306c] {
+            w(mem, element + 0x14, 9);
+            w(mem, element + 0x30, u32::MAX);
+        }
         w(mem, 0x0051_0c54, CLOCK);
         put(mem, 0x14, &[9, 0, 0]);
         put(mem, 0x18, &[0, 0]);
@@ -1137,6 +1174,7 @@ mod players {
                 let s = ub + 0xc + slot * 0x1010;
                 for off in [0x98u32, 0xb8] {
                     w(mem, s + off, r.pick(&[u32::MAX, 0, 1]));
+                    put(mem, s + off + 4, &u16::MAX.to_le_bytes());
                     put(mem, s + off + 6, &r.pick(&[0xffffu16, 0, 1]).to_le_bytes());
                 }
                 put(mem, s + 8 + 0x60, &[r.pick(&[0u8, 1, 3, 0xff]), r.pick(&[0u8, 1, 3, 0x7f]), 0, r.pick(&[0u8, 1, 2, 3])]);
@@ -1175,9 +1213,17 @@ mod players {
 
     /// [`compare_args`] for the finish: its leaves also answer in `xmm0` and
     /// `st(0)`, and the lifted body runs under the tick's x87 control word.
-    fn compare_finish(seed: u32, user: u32, mem: &mut FlatMemory, why: &str) -> usize {
-        let leaves: Vec<&Leaf> = FINISH.iter().chain(POSE.iter()).chain(SLOT.iter()).collect();
+    fn compare_finish(seed: u32, user: u32, slot: Option<u32>, mem: &mut FlatMemory, why: &str) -> (usize, Vec<u32>) {
+        // FINISH includes the refresh calls. Stubbing the clip resolvers
+        // from SLOT here would skip their actual preload on the lifted side.
+        let leaves: Vec<&Leaf> = FINISH.iter().chain(POSE.iter()).collect();
         let get = |t: u32| leaves.iter().copied().find(|l| l.0 == t);
+        // Distinct nonzero results expose a missing timer or previous
+        // channel ECX at the next evaluation. Both stubs leave the same value.
+        let ecx_out = |t: u32| match t {
+            pose::TIMER_WEIGHT | pose::EVALUATE => Some(t ^ 0x5a00_0000),
+            _ => None,
+        };
         let xmm0 = |t: u32| {
             XMM0_OUT
                 .contains(&t)
@@ -1202,13 +1248,24 @@ mod players {
             };
         assert!(mem.load(STACK, &EXIT.to_le_bytes()));
         assert!(mem.load(STACK + 4, &user.to_le_bytes()));
+        let entry_pc = if let Some(slot) = slot {
+            assert!(mem.load(STACK + 8, &slot.to_le_bytes()));
+            0x0016_760c
+        } else {
+            fin_entry()
+        };
         // Ours.
         let mut g = FakeGuest::new();
         g.put(0, &mem.bytes);
         let f = move |cx: entry::Cx| -> EntryFuture {
             Box::pin(async move {
-                fin::run(&cx, 0, user).await?;
-                Ok(entry::Ret::new(0, 4))
+                if let Some(slot) = slot {
+                    pose::run(&cx, 0, user, slot).await?;
+                    Ok(entry::Ret::new(0, 8))
+                } else {
+                    fin::run(&cx, 0, user).await?;
+                    Ok(entry::Ret::new(0, 4))
+                }
             })
         };
         let run = entry::testing::run(
@@ -1219,12 +1276,14 @@ mod players {
                 ..Default::default()
             },
             |c, memory| {
-                let eax = if c.target == 0x1cb3b0 { c.esi.unwrap() } else { int_answer(seed, c.target) };
-                if let Some((address, clip)) = clip_write(c.target, eax, |n| c.args[n]) {
-                    memory.set_u32(address, clip).unwrap();
+                let eax = int_answer(seed, c.target);
+                if c.target == pose::FIND_TRACK && eax != 0 {
+                    memory.set_u32(c.args[0], TRACK_GRAPH).unwrap();
+                    memory.set_u32(c.args[0] + 4, TRACK_CLIP).unwrap();
                 }
                 Regs {
                     eax,
+                    ecx: ecx_out(c.target).unwrap_or_default(),
                     // The reload frame leaves `xmm0` as it finds it.
                     xmm0: if c.target == pose::RELOAD_FRAME {
                         c.xmm0.unwrap_or(0)
@@ -1264,10 +1323,10 @@ mod players {
         // The lifted body.
         let image = lifted::image::Image::get().expect("image");
         let mut code = image.original();
-        code.prime(fin_entry());
+        code.prime(entry_pc);
         let mut cpu = Cpu {
             gpr: [0, 0, 0, 0, STACK, 0, 0, 0],
-            eip: fin_entry(),
+            eip: entry_pc,
             eflags: 0x2,
             mxcsr: 0x1fa0,
             ..Default::default()
@@ -1275,7 +1334,7 @@ mod players {
         cpu.x87.control = 0x027f;
         let mut lifted_calls = Vec::new();
         for _ in 0..4_000_000 {
-            match lifted::code::step(&mut code, &mut cpu, mem).unwrap_or_else(|e| panic!("{e}")) {
+            match lifted::code::step(&mut code, &mut cpu, mem).unwrap_or_else(|e| panic!("{why}: {e}")) {
                 Flow::Call { target, .. } if get(target).is_some() => {
                     let l = get(target).unwrap();
                     let sp = cpu.gpr[4];
@@ -1294,13 +1353,18 @@ mod players {
                         _ => cpu.gpr[7],
                     };
                     lifted_calls.push(shape(l, &reg, &w));
-                    let eax = if target == 0x1cb3b0 { cpu.gpr[6] } else { int_answer(seed, target) };
-                    if let Some((address, clip)) = clip_write(target, eax, w) {
-                        put(mem, address, &clip.to_le_bytes());
+                    let eax = int_answer(seed, target);
+                    if target == pose::FIND_TRACK && eax != 0 {
+                        let tmp = w(0);
+                        put(mem, tmp, &TRACK_GRAPH.to_le_bytes());
+                        put(mem, tmp + 4, &TRACK_CLIP.to_le_bytes());
                     }
                     cpu.eip = mem.read_u32(sp).unwrap();
                     cpu.gpr[4] = sp + 4 + l.3;
                     cpu.gpr[0] = eax;
+                    if let Some(ecx) = ecx_out(target) {
+                        cpu.gpr[1] = ecx;
+                    }
                     if let Some(v) = xmm0(target) {
                         cpu.xmm[0] = u128::from(v);
                     }
@@ -1318,8 +1382,13 @@ mod players {
         }
         assert_eq!(cpu.eip, EXIT, "{why}: the lifted body returned");
         assert_eq!(ours, lifted_calls, "{why}: the leaves' calls");
-        same_ram(mem, &run.guest, why);
-        ours.len()
+        // The pose reuses its popped arguments for locals, including
+        // the aim flag at [ebp+0xb]. Compare through the caller's live stack.
+        let after_frame = STACK + if slot.is_some() { 12 } else { 8 };
+        assert_eq!(cpu.gpr[4], after_frame, "{why}: returned stack pointer");
+        same_live_ram(mem, &run.guest, after_frame, why);
+        let evaluations = ours.iter().filter(|call| call[0] == pose::EVALUATE).map(|call| call[2]).collect();
+        (ours.len(), evaluations)
     }
 
     #[test]
@@ -1674,12 +1743,50 @@ mod players {
             let user = r.next() % 4;
             let seed = r.next();
             let why = format!("case {case}: user {user} seed {seed:#x}");
-            let n = compare_finish(seed, user, &mut mem, &why);
+            let (n, _) = compare_finish(seed, user, None, &mut mem, &why);
             calls += n;
             deep += usize::from(n >= 10);
         }
         assert!(calls > 1000, "the cases called the leaves: {calls}");
         assert!(deep > 10, "the cases reached both slots' channels: {deep}");
+    }
+
+    #[test]
+    fn first_person_finish_pose_channels_match_lifted() {
+        let Some(ram) = image_ram() else { return };
+        let mut r = Rng(0x5a17_c0de);
+        let mut observed = std::collections::BTreeSet::new();
+        for case in 0..64 {
+            let mut mem = ram.clone();
+            first_person_world(&mut mem, &mut r);
+            finish_world(&mut mem, &mut r);
+            let user = (case / 2) % 4;
+            let slot = case % 2;
+            let b = FP_BLOCK + user * 0x20cc;
+            let s = b + 0xc + slot * 0x1010;
+            // A live weapon and matching model counts keep the pose on
+            // its normal movement path, without rebuilding the slot.
+            for (addr, value) in [
+                (b + 8, 0), (s + 4, handle(2)), (0x0073_0800, 0),
+                (0x0071_1004, 0), (0x0076_0004, 0), (0x0076_0014, 0),
+                (0x0075_0048, 0), (s + 0xf4, 0), (s + 0xf8, 0),
+                (s + 0x70, TRACK_GRAPH), (0x0077_200c, 3),
+                (0x0078_0000, 30 << 16), (b + 0x202c, 0x0000_0501),
+            ] {
+                put(&mut mem, addr, &value.to_le_bytes());
+            }
+            for at in [s + 8, s + 0x98, s + 0xb8] {
+                put(&mut mem, at, &TRACK_GRAPH.to_le_bytes());
+                put(&mut mem, at + 4, &TRACK_CLIP.to_le_bytes());
+            }
+            let seed = r.next();
+            let why = format!("pose {case}: user {user} slot {slot} seed {seed:#x}");
+            let (_, ecx) = compare_finish(seed, user, Some(slot), &mut mem, &why);
+            observed.extend(ecx);
+        }
+        for expected in [pose::TIMER_WEIGHT ^ 0x5a00_0000, pose::EVALUATE ^ 0x5a00_0000, 1] {
+            assert!(observed.contains(&expected), "missing ecx {expected:#x} in {observed:#x?}");
+        }
     }
 
     /// Phase 28's four callees: the two updates, the user state (`ret 4`,
