@@ -71,18 +71,25 @@ fn receipt(call: &PendingCall) -> Result<Option<u32>, String> {
         .ok_or_else(|| "missing supply object handle".into())
 }
 
-fn live(m: &dyn GuestMemory, id: u32, kind: ObjectType, tag: u32) -> Result<objects::Body, String> {
+fn loose_supply(
+    m: &dyn GuestMemory,
+    id: u32,
+    kind: ObjectType,
+    tag: u32,
+) -> Result<Option<objects::Body>, String> {
     let read = |e| format!("supply object: {e:?}");
     let (ty, b) = objects::get(m, DatumHandle(id))
         .map_err(read)?
         .ok_or("lost supply object")?;
-    if ty != kind as u8
-        || b.definition(m).map_err(read)? != Some(DatumHandle(tag))
-        || b.parent(m).map_err(read)?.is_some()
-    {
-        return Err("supply object changed or attached".into());
+    if ty != kind as u8 || b.definition(m).map_err(read)? != Some(DatumHandle(tag)) {
+        return Err("supply object changed".into());
     }
-    Ok(b)
+    if b.parent(m).map_err(read)?.is_some()
+        || (ty == objects::WEAPON && local_weapon_slots(m)?.contains(&id))
+    {
+        return Ok(None);
+    }
+    Ok(Some(b))
 }
 
 impl Pod {
@@ -195,7 +202,7 @@ impl Pod {
         if let Stage::Delivered(_) = self.stage {
             self.stage = self
                 .pickup
-                .and_then(|id| live(m, id, ObjectType::Weapon, self.weapon_tag).ok())
+                .and_then(|id| loose_supply(m, id, ObjectType::Weapon, self.weapon_tag).ok()?)
                 .and_then(|b| b.position(m).ok())
                 .filter(|pos| pos.iter().all(|v| v.is_finite()))
                 .map_or(Stage::Gone, Stage::Delivered);
@@ -245,7 +252,8 @@ impl Pod {
             }
             Stage::Falling => {
                 let id = self.crate_id.ok_or("missing capsule handle")?;
-                let b = live(m, id, ObjectType::Crate, self.capsule)?;
+                let b = loose_supply(m, id, ObjectType::Crate, self.capsule)?
+                    .ok_or("supply capsule attached")?;
                 let at = b.position(m).map_err(|_| "missing capsule position")?;
                 let v = Object::at(b.addr)
                     .velocity(m)
@@ -278,7 +286,12 @@ impl Pod {
             }
             Stage::Dispensing(ticket) => {
                 if let Some(id) = receipt(ticket)? {
-                    let b = live(m, id, ObjectType::Weapon, self.weapon_tag)?;
+                    let Some(b) = loose_supply(m, id, ObjectType::Weapon, self.weapon_tag)? else {
+                        // The player can pick up the weapon before the receipt arrives.
+                        self.pickup = Some(id);
+                        self.stage = Stage::Gone;
+                        return Ok(());
+                    };
                     let at = b.position(m).map_err(|_| "missing pickup position")?;
                     if !at.iter().all(|v| v.is_finite()) {
                         return Err("invalid pickup position".into());
@@ -336,7 +349,7 @@ mod tests {
         calls: &Shared,
         kind: ObjectType,
         expected: u32,
-    ) -> objects::Body {
+    ) -> (u32, objects::Body) {
         let batch = calls::lock(calls).drain();
         let [(ticket, Call::Spawn { tag, pos, .. })] = batch.as_slice() else {
             panic!("expected exactly one native spawn");
@@ -355,14 +368,38 @@ mod tests {
         o.set(m, Object::BOUND_CENTER, *pos).unwrap();
         o.set(m, Object::BOUND_RADIUS, 0.52).unwrap();
         calls::lock(calls).finish(*ticket, Ok(json!({"object":format!("{:08x}",id.raw())})));
-        b
+        (id.raw(), b)
+    }
+
+    #[test]
+    fn slinging_the_delivery_retires_its_marker_even_before_receipt() {
+        use guest_layout::{Datum, Unit};
+
+        for immediate in [false, true] {
+            let (mut m, calls, mut pod) = waiting();
+            pod.stage = Stage::Dispensing(spawn(&calls, pod.weapon_tag, pod.ground).unwrap());
+            let (id, _) = finish_spawn(&mut m, &calls, ObjectType::Weapon, pod.weapon_tag);
+            if !immediate {
+                pod.advance(&m, &calls, 1).unwrap();
+                assert_eq!(pod.weapon(), Some(pod.ground));
+            }
+            let local = body(&m, None).unwrap();
+            let mut slots = [Datum::NONE; 4];
+            slots[1] = Datum(id);
+            Unit::at(local.body.addr).set(&mut m, Unit::WEAPONS, slots).unwrap();
+            pod.advance(&m, &calls, 2).unwrap();
+            assert_eq!(pod.view()["phase"], "gone");
+            assert_eq!(pod.pickup, Some(id));
+            assert!(pod.weapon().is_none());
+            assert!(!calls::lock(&calls).has_pending());
+        }
     }
 
     #[test]
     fn only_a_stationary_landed_capsule_releases_a_single_pickup() {
         let (mut m, calls, mut pod) = waiting();
         pod.advance(&m, &calls, 0).unwrap();
-        let b = finish_spawn(&mut m, &calls, ObjectType::Crate, pod.capsule);
+        let (_, b) = finish_spawn(&mut m, &calls, ObjectType::Crate, pod.capsule);
         assert_eq!(b.position(&m).unwrap(), [5., 0., 9.]);
         pod.advance(&m, &calls, 1).unwrap();
         pod.advance(&m, &calls, 30).unwrap();
@@ -382,7 +419,7 @@ mod tests {
         }
         pod.advance(&m, &calls, 54).unwrap();
         assert!(pod.weapon().is_none());
-        let pickup = finish_spawn(&mut m, &calls, ObjectType::Weapon, pod.weapon_tag);
+        let (_, pickup) = finish_spawn(&mut m, &calls, ObjectType::Weapon, pod.weapon_tag);
         pod.advance(&m, &calls, 55).unwrap();
         assert_eq!(pod.weapon(), Some(pickup.position(&m).unwrap()));
         #[cfg(feature = "rules")]
@@ -411,7 +448,7 @@ mod tests {
     fn missing_capsule_or_wrong_definition_cannot_award_a_weapon() {
         let (mut m, calls, mut pod) = waiting();
         pod.advance(&m, &calls, 0).unwrap();
-        let b = finish_spawn(&mut m, &calls, ObjectType::Crate, pod.capsule);
+        let (_, b) = finish_spawn(&mut m, &calls, ObjectType::Crate, pod.capsule);
         pod.advance(&m, &calls, 1).unwrap();
         b.set_definition(&mut m, None).unwrap();
         assert!(pod.advance(&m, &calls, 2).is_err());

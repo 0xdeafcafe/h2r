@@ -15,6 +15,32 @@ pub(super) enum Activity {
     Relic,
 }
 
+impl super::Encounter {
+    // The first active tick knows whether a relay registered a real flag.
+    // A pickup or award on that tick takes precedence over this invitation.
+    pub(super) fn challenge_cue(&self, started: bool, flag: bool) -> Option<&'static str> {
+        if !started || self.stopped || self.complete() || !self.plan.optional_challenge() {
+            return None;
+        }
+        Some(match self.plan.activity {
+            Some(Activity::Hill) => "Route open. Defeat two guards from the hill for Merit.",
+            Some(Activity::Territory) => "Route open. Hold territory as two guards fall for Merit.",
+            Some(Activity::Officer) => "Route open. Kill the marked officer for Merit.",
+            Some(Activity::Stores) => "Route open. Defeat the guards assigned to stores for Merit.",
+            Some(Activity::Controls) => {
+                "Route open. Kill the officer and use the controls for Merit."
+            }
+            Some(Activity::Relic) => "Route open. Carry the relic back to the yard for Merit.",
+            None => match self.plan.sequence {
+                Sequence::Single => "Route open. Clear the garrison and secure the deck for Merit.",
+                Sequence::Either => "Route open. Clear the garrison and extract for Merit.",
+                Sequence::Relay if flag => "Route open. Return the flag to the yard for Merit.",
+                Sequence::Relay => "Route open. Clear guards and deliver the intel for Merit.",
+            },
+        })
+    }
+}
+
 impl Activity {
     pub fn compatible(self, plan: &Plan) -> bool {
         plan.optional_challenge()
@@ -328,6 +354,86 @@ mod tests {
             plan.guide_walk = Some(route.intel);
         }
         plan
+    }
+
+    #[test]
+    fn optional_start_names_the_activity_and_fits_the_native_message() {
+        use super::super::Encounter;
+        use Activity::*;
+
+        for (task, action) in [
+            (Hill, "Defeat two guards from the hill"),
+            (Territory, "Hold territory as two guards fall"),
+            (Officer, "Kill the marked officer"),
+            (Stores, "Defeat the guards assigned to stores"),
+            (Controls, "Kill the officer and use the controls"),
+            (Relic, "Carry the relic back to the yard"),
+        ] {
+            let mut plan = site(if task == Controls { -48 } else { 56 }, task);
+            if task == Territory {
+                plan.sequence = Sequence::Either;
+            }
+            assert!(task.compatible(&plan));
+            assert_eq!(plan.start_cue(), None);
+            let encounter = Encounter::new(plan, 1, 0);
+            for flag in [false, true] {
+                let cue = encounter.challenge_cue(true, flag).unwrap();
+                assert_eq!(cue, format!("Route open. {action} for Merit."));
+                crate::hud_kit::note_fits(0, cue).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn optional_sequence_cue_uses_the_live_pickup_only_on_activation() {
+        use super::super::{Encounter, HOLD};
+
+        for (sequence, flag, action) in [
+            (
+                Sequence::Single,
+                false,
+                "Clear the garrison and secure the deck",
+            ),
+            (Sequence::Either, false, "Clear the garrison and extract"),
+            (Sequence::Relay, true, "Return the flag to the yard"),
+            (Sequence::Relay, false, "Clear guards and deliver the intel"),
+        ] {
+            let mut plan = site(
+                -56,
+                if sequence == Sequence::Relay {
+                    Activity::Relic
+                } else {
+                    Activity::Officer
+                },
+            );
+            plan.sequence = sequence;
+            plan.activity = None;
+            assert_eq!(plan.start_cue(), None);
+            let mut encounter = Encounter::new(plan, 1, 0);
+            assert_eq!(encounter.challenge_cue(false, flag), None);
+            let cue = encounter.challenge_cue(true, flag).unwrap();
+            assert_eq!(cue, format!("Route open. {action} for Merit."));
+            crate::hud_kit::note_fits(0, cue).unwrap();
+            encounter.stopped = true;
+            assert_eq!(encounter.challenge_cue(true, flag), None);
+            encounter.stopped = false;
+            encounter.objective.held = HOLD;
+            assert_eq!(encounter.challenge_cue(true, flag), None);
+        }
+    }
+
+    #[test]
+    fn required_traversal_and_pilot_keep_their_start_cues() {
+        let mut plan = site(56, Activity::Officer);
+        plan.activity = None;
+        plan.deck[1] = 23.;
+        assert_eq!(plan.start_cue(), Some("Incursion. Securing the crossing."));
+        plan.native = None;
+        assert_eq!(plan.start_cue(), Some("Incursion traversal. No patrols."));
+        plan.traversal = false;
+        assert_eq!(plan.start_cue(), Some("Patrol inbound to the yard"));
+        plan.target = Zone::Deck;
+        assert_eq!(plan.start_cue(), Some("Patrol inbound to the upper deck"));
     }
 
     #[cfg(feature = "rules")]

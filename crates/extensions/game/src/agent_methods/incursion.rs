@@ -151,6 +151,22 @@ impl Plan {
         self.native.is_some() && [48., 56., 62.].contains(&self.deck[1].abs())
     }
 
+    fn start_cue(&self) -> Option<&'static str> {
+        if self.optional_challenge() {
+            // Wait for the roster and the actual flag or intel pickup.
+            None
+        } else if self.native.is_some() {
+            Some("Incursion. Securing the crossing.")
+        } else if self.traversal {
+            Some("Incursion traversal. No patrols.")
+        } else {
+            Some(match self.target {
+                Zone::Yard => "Patrol inbound to the yard",
+                Zone::Deck => "Patrol inbound to the upper deck",
+            })
+        }
+    }
+
     // A region can host several visits without a new terrain commit.
     // A delayed Start or Stop must still name this precise encounter.
     fn matches_receipt(&self, epoch: u64, index: u32, commit: Option<u64>) -> bool {
@@ -331,6 +347,33 @@ struct Body {
     unit: u32,
     body: objects::Body,
     at: Point,
+}
+
+// A slung weapon can have no parent. Compare full salted object handles,
+// never just tags (a spare on the ground can be the same model).
+fn weapon_slots(m: &dyn GuestMemory, unit: objects::Body) -> Result<[u32; 4], String> {
+    guest_layout::Unit::at(unit.addr)
+        .weapons(m)
+        .map(|slots| slots.map(|slot| slot.raw()))
+        .map_err(|e| format!("weapon slots: {e:?}"))
+}
+
+// Cleanup must also protect a rider's weapons and must not interpret a
+// failed player or unit read as permission to delete a pickup.
+fn local_weapon_slots(m: &dyn GuestMemory) -> Result<[u32; 4], String> {
+    let read = |e| format!("weapon owner: {e:?}");
+    let seats = players::array(m).map_err(read)?.ok_or("missing players")?;
+    for (_, player) in seats.live(m, 16).map_err(read)? {
+        if !player.listed(m).map_err(read)? || player.local_user(m).map_err(read)? != 0 {
+            continue;
+        }
+        let Some(id) = player.unit(m).map_err(read)? else { break };
+        let Some((objects::BIPED, unit)) = objects::get(m, id).map_err(read)? else {
+            return Err("missing weapon owner".into());
+        };
+        return weapon_slots(m, unit);
+    }
+    Ok([u32::MAX; 4])
 }
 
 fn body(m: &dyn GuestMemory, bot: Option<PhantomHandle>) -> Option<Body> {
@@ -865,6 +908,8 @@ impl Encounter {
             } else {
                 hud_kit::notify(0, self.objective.notification(defenders.is_some(), zone));
             }
+        } else if let Some(cue) = self.challenge_cue(native_started, flag.is_some()) {
+            hud_kit::notify(0, cue);
         }
         #[cfg(feature = "rules")]
         {
@@ -1083,19 +1128,9 @@ fn apply(
             if let Some(e) = current.as_mut() {
                 e.stop()
             }
-            let cue = if plan.optional_challenge() {
-                "Optional challenge. Keep moving or earn Merit here."
-            } else if native.is_some() {
-                "Incursion. Securing the crossing."
-            } else if plan.traversal {
-                "Incursion traversal. No patrols."
-            } else {
-                match plan.target {
-                    Zone::Yard => "Patrol inbound to the yard",
-                    Zone::Deck => "Patrol inbound to the upper deck",
-                }
-            };
-            hud_kit::notify(0, cue);
+            if let Some(cue) = plan.start_cue() {
+                hud_kit::notify(0, cue);
+            }
             let mut next = Encounter::new(plan, tick, team);
             if native.is_some()
                 && let Some(prev) = current.as_ref()

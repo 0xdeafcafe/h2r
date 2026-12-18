@@ -83,14 +83,14 @@ impl Delivery for Owner {
         // rifle and any dropped equipment clear as well.
         let read = |e| format!("starter pickup check: {e:?}");
         let pool = objects::array(m).map_err(read)?.ok_or("missing object pool")?;
+        let slots = local_weapon_slots(m)?;
         for entry in pool.live_iter_all(m).map_err(read)? {
-            let (_, header) = entry.map_err(read)?;
+            let (id, header) = entry.map_err(read)?;
             let h = ObjectHeader::at(header.addr);
-            if !matches!(
-                h.object_type(m).map_err(read)?,
-                Some(ObjectType::Weapon | ObjectType::Equipment)
-            ) {
-                continue;
+            match h.object_type(m).map_err(read)? {
+                Some(ObjectType::Weapon) if !slots.contains(&id.raw()) => {}
+                Some(ObjectType::Equipment) => {}
+                _ => continue,
             }
             let item = h.object(m).map_err(read)?.ok_or("missing pickup body")?;
             if item.parent(m).map_err(read)?.is_none() {

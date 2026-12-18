@@ -39,6 +39,11 @@ exploration or backtracking. A familiar approach can draw another task.
 Relief favours the officer at selection time. Damage on approach can
 reduce an unplaced force while keeping the revealed objective intact.
 
+When the squad activates, the player sees which action earns Merit and
+that the route stays open. Recovery names the flag or intel according to
+the pickup that actually spawned. A pickup or award on that first tick
+takes priority over the invitation.
+
 The menu can pin Sweep, Recover or Extract.
 If the flag cannot be installed cleanly, use Action on foot by the
 unguarded relic. The same player must reach the yard.
