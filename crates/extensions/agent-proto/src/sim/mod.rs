@@ -151,6 +151,8 @@ pub mod method {
     /// Seat a unit in a vehicle through the guest's own seat entry
     /// ([`super::UnitEnterParams`]): host only, never in a co-op session.
     pub const UNIT_ENTER: &str = "sim.unit.enter";
+    /// Ask the vehicle to release its occupants. Host only, outside co-op.
+    pub const VEHICLE_UNLOAD: &str = "sim.vehicle.unload";
 
     /// The edit methods above.
     pub const EDITS: &[&str] =
@@ -193,6 +195,7 @@ pub mod method {
         PLACEMENT_FILL,
         OBJECT_ANIMATE,
         UNIT_ENTER,
+        VEHICLE_UNLOAD,
     ];
 }
 
@@ -715,6 +718,14 @@ pub struct UnitEnterParams {
     /// loaded map names. Default: the vehicle's first seat, the driver's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seat: Option<String>,
+}
+
+/// `sim.vehicle.unload` requests an exit from every occupied seat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VehicleUnloadParams {
+    /// A vehicle object ID such as `vehicle.12340000`.
+    pub vehicle: String,
 }
 
 /// `recording.play`: a recorded animation of the loaded scenario

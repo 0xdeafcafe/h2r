@@ -193,6 +193,7 @@ pub const GUEST_CALLS: &[u32] = &[
     super::possess::abilities::BERSERK,
     super::possess::abilities::VELOCITY,
     guest_layout::points::UNIT_ENTER_VEHICLE.base,
+    guest_layout::points::VEHICLE_UNLOAD.base,
     addr::PLAYER_PLACE_NEAR,
     addr::SOUND_START_AT_MARKER,
     addr::RECORDING_PLAYER,
@@ -454,6 +455,8 @@ pub enum Call {
     /// Seat `unit` in `vehicle`'s seat labelled `seat` (a string ID; none
     /// is the vehicle's first seat) by `UNIT_ENTER_VEHICLE` (`sim.unit.enter`).
     UnitEnter { unit: u32, vehicle: u32, seat: Option<u32> },
+    /// Ask every occupied seat to release its occupant.
+    VehicleUnload { vehicle: u32 },
     /// Start the `snd!` tag `sound` at `unit`'s head marker
     /// (`audio.play`).
     Sound { unit: u32, sound: u32 },
@@ -1763,6 +1766,22 @@ async fn run_call(
                 Err(e) => return Ok(Err(e)),
             };
             Ok(cx.write(|m| crate::probe::animation::start(m, body.addr, name)))
+        }
+        Call::VehicleUnload { vehicle } => {
+            // Revalidate the salt and kind at execution, even for an ID
+            // that the caller spelled as a vehicle.
+            if !cx.read(|m| matches!(
+                objects::get(m, DatumHandle(vehicle)), Ok(Some((objects::VEHICLE, _)))
+            )) {
+                return Ok(Err(unavailable("the vehicle is gone or has the wrong type")));
+            }
+            let result = cx.call(
+                GuestCall::new(guest_layout::points::VEHICLE_UNLOAD.base)
+                    .edx(vehicle)
+                    .ecx(u32::MAX),
+            ).await?;
+            // AX counts accepted requests. Exit animations can run later.
+            Ok(Ok(json!({ "vehicle": hex(vehicle), "accepted": result.eax as u16 })))
         }
         Call::UnitEnter { unit, vehicle, seat } => {
             if cx.read(|m| body_of(m, unit)).is_none() {

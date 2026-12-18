@@ -257,6 +257,7 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
     add(method::AUDIO_PLAY, Access::Act, Sim::audio_play);
     add(method::OBJECT_ANIMATE, Access::Act, Sim::object_animate);
     add(method::UNIT_ENTER, Access::Act, Sim::unit_enter);
+    add(method::VEHICLE_UNLOAD, Access::Act, Sim::vehicle_unload);
     add(method::RECORDING_PLAY, Access::Act, Sim::recording_play);
     add(method::OBJECTS, Access::Read, Sim::objects_method);
     add(method::EVENTS, Access::Read, Sim::events_method);
@@ -870,6 +871,28 @@ impl Sim {
                 Some(out.map(|mut seated| {
                     seated["session"] = session.clone();
                     seated
+                }))
+            }),
+        );
+        Ok(Value::Null)
+    }
+
+    fn vehicle_unload(&mut self, v: Value, ctx: &mut GameCtx<'_>) -> R {
+        let p: wire::VehicleUnloadParams = params(v)?;
+        let vehicle = edits::object_id(&p.vehicle)?;
+        if vehicle.kind != agent_proto::Kind::Vehicle {
+            return Err(invalid(format!("{}: a vehicle.<8 hex digits>", p.vehicle)));
+        }
+        let session = self.host_write(ctx)?;
+        let ticket = calls::submit(&self.calls()?, Call::VehicleUnload { vehicle: vehicle.key })
+            .map_err(unavailable)?;
+        let session = serde_json::to_value(session).expect("serialises");
+        ctx.defer(
+            CALL_TICKS,
+            Box::new(move |_: &mut GameCtx<'_>| {
+                Some(ticket.outcome()?.map(|mut result| {
+                    result["session"] = session.clone();
+                    result
                 }))
             }),
         );

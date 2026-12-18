@@ -2273,6 +2273,33 @@ fn object_animate_queues_the_named_animation_on_the_object_and_refuses_what_it_c
 }
 
 #[test]
+fn vehicle_unload_is_host_only_and_queues_a_whole_vehicle() {
+    let (h, q) = with_calls();
+    let mut game = game();
+    for bad in [
+        json!({"vehicle":"actor.12340000"}),
+        json!({"vehicle":"vehicle.12340000","seat":"pelican_lc"}),
+        json!({}),
+    ] {
+        h.err(&mut game, method::VEHICLE_UNLOAD, bad);
+    }
+    let p = json!({"vehicle":"vehicle.12340000"});
+    h.deferred(&mut game, method::VEHICLE_UNLOAD, p.clone());
+    let calls = the_game_makes(&q, |c| {
+        assert_eq!(*c, super::calls::Call::VehicleUnload { vehicle: 0x1234_0000 });
+        Ok(json!({"vehicle":"12340000","accepted":1}))
+    });
+    assert_eq!(calls.len(), 1);
+    h.agent.on_tick(&mut game);
+    let r = h.reply();
+    assert_eq!(r["result"]["accepted"], 1, "{r}");
+    assert!(r["result"]["session"].is_object());
+    *h.kind.lock().unwrap() = SessionKind::CoopHost;
+    let error = h.err(&mut game, method::VEHICLE_UNLOAD, p);
+    assert_eq!(error["code"], code::INVALID_REQUEST);
+}
+
+#[test]
 fn unit_enter_queues_the_seat_entry_by_name_and_refuses_what_it_cannot_resolve() {
     let (h, q) = with_calls();
     let mut game = game();

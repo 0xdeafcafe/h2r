@@ -1105,6 +1105,7 @@ boundary while the game ticks. The wire types are `agent_proto::sim`.
 | `sim.give` | act | `{player, weapon, ammo?, keep?}`: the game makes a weapon from a `weap` tag (datum or name) and gives it to the player's unit; answered after the next tick |
 | `sim.spawn` | act | `{tag, pos, yaw?}`: the game makes an object from its tag at `pos`; answered after the next tick |
 | `sim.unit.enter` | act | `{unit, vehicle, seat?}`: the game's seat entry puts a unit in a vehicle; answered after the next tick ([below](#simunitenter-seat-a-unit-in-a-vehicle)) |
+| `sim.vehicle.unload` | act | `{vehicle}` requests an exit from every occupied seat |
 | `sim.bsp.switch` | act | `{bsp, queue?}`: switches the structure BSP as HaloScript `switch_bsp` does; answered after the switch with `{from, to, bsp}`, or with `queue` at once with `{from, to, queued}` ([BSP switch](#the-games-own-functions-teleport-give-spawn)) |
 | `sim.map_cache` | read | `{}` returns `current`, copier `state` (0 idle), `destination` and six `slots` with `slot`, `path` and numeric header `checksum`. Missing indices and an idle destination are null. An empty path prevents reuse even if the slot still holds a checksum. Compare the current slot with `edit.map` after a sandbox switch. See [cache slots](../../runtime/cache-slots.md#changed-maps). |
 | `sim.bsps` | read | `{}`: `{loaded, active, count, pending}`, the loaded and active structure BSP (-1 for none), the scenario's count, and `pending` the BSP of a switch the game has not serviced yet (null for none); the debug menu's World > Switch BSP lists them |
@@ -1620,6 +1621,19 @@ h2 agent sim.objects '{"kinds":["vehi"]}'            # the vehicle's id
 h2 agent sim.unit.enter '{"unit":"player.0","vehicle":"vehicle.12340000"}'
 h2 agent sim.unit.enter '{"unit":"player.0","vehicle":"vehicle.12340000","seat":"warthog_p"}'
 ```
+
+### `sim.vehicle.unload`
+
+`sim.vehicle.unload {"vehicle":"vehicle.12340000"}` asks the host to
+unload all seats through `VEHICLE_UNLOAD`. The host checks the vehicle
+handle and type again when the call executes. Co-op sessions refuse
+the operation.
+
+The reply includes `session`, the hexadecimal `vehicle`
+handle and `accepted`, the number of exit requests the game accepted.
+
+An exit animation can take several ticks. Check each occupant's
+`parent` in `sim.objects` to confirm release.
 
 ### AI squads: `sim.ai.squads` and `sim.ai.place`
 
