@@ -16,7 +16,7 @@ from the source scenario and the exported Halo 2 gameplay tags.
 |---|---|
 | Halo 1 scenario | Spawns, flags, starting equipment, objects, light fixtures and skies |
 | Halo 1 structure | Collision, geometry, lightmap pages, sound palettes and clusters |
-| `h1_objects::base::Base::from_repo` | Shared gameplay templates, global material indices and shader programs |
+| `h1_objects::base::Base::from_repo` | Shared gameplay templates, global material indices and shader programs; tags under any store game's prefix (`halo1\`, `halo3\`, a registered one such as `campaign-evolved\`) are left out |
 | `h1_objects::sandbox::Objects::for_store` | Object and collection references by key, including the objects' sounds |
 
 `convert::structure_mopp` builds the MOPP over the final collision, including

@@ -164,7 +164,7 @@ impl Base {
         let mut needed = BTreeMap::new();
         let mut templates = Vec::new();
         for key in repo.scan().map_err(invalid)? {
-            if Game::ALL.iter().any(|g| g.owns(&key)) {
+            if Game::all().iter().any(|g| g.owns(&key)) {
                 continue;
             }
             if reads_fields(&key) {
@@ -183,7 +183,7 @@ impl Base {
                 .ok_or_else(|| Error::NoTemplate(key.to_string()))?;
             for target in tag.references() {
                 if matches!(&target.group.0, b"scnr" | b"sbsp" | b"ltmp")
-                    || Game::ALL.iter().any(|g| g.owns(&target))
+                    || Game::all().iter().any(|g| g.owns(&target))
                 {
                     return Err(Error::Invalid(format!(
                         "{key} references unexpected template {target}"
@@ -323,6 +323,25 @@ mod tests {
         let again = Base::from_repo(&mut repo).unwrap();
         assert_eq!(base.fingerprint(), again.fingerprint());
         assert_eq!(base.tags, again.tags);
+
+        // A registered game's store (a sandbox such as campaign-evolved)
+        // shares the repo; its tags, aliases among them, are its own.
+        Game::register(Game::new(
+            "base-store-sandbox",
+            "base-store-sandbox\\",
+            tags::repo::TagFormat::Halo2,
+            "Sandbox",
+        ));
+        repo.put(&LooseTag {
+            key: TagKey::new(FourCC(*b"eqip"), r"base-store-sandbox\borrowed\grenade"),
+            body: Body::Alias {
+                owner: TagKey::new(FourCC(*b"weap"), "item"),
+                offset: 0,
+            },
+        })
+        .unwrap();
+        let sandboxed = Base::from_repo(&mut repo).unwrap();
+        assert_eq!(base.tags, sandboxed.tags);
     }
 
     #[test]
