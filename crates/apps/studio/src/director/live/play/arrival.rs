@@ -28,7 +28,9 @@ fn choices(profile: &str, seed: u32) -> Option<[&'static str; 4]> {
     Some(order)
 }
 
-pub(super) fn supply(endpoint: &Endpoint, shared: &Shared, place: &Place, epoch: u64, seed: u32) {
+/// `seed` picks the weapon; `delivery` carries the seed bits for the flight,
+/// with any forced Pelican, Warthog or Marine set.
+pub(super) fn supply(endpoint: &Endpoint, shared: &Shared, place: &Place, epoch: u64, seed: u32, delivery: u32) {
     let Some(profile) = place.report["opening"].as_str() else {
         return;
     };
@@ -54,7 +56,7 @@ pub(super) fn supply(endpoint: &Endpoint, shared: &Shared, place: &Place, epoch:
                 return Err(format!("missing {method}"));
             }
         }
-        driver::starter_supply(&mut link, epoch, &order, seed, active)
+        driver::starter_supply(&mut link, epoch, &order, delivery, active)
     };
     let pickup = attempt().unwrap_or_else(|reason| json!({"skipped":reason}));
     shared.lock().unwrap().record(json!({

@@ -8,7 +8,7 @@ mod play;
 
 use super::obs::ClientLink;
 use agent_proto::Endpoint;
-pub use brain::Config;
+pub use brain::{Config, Force};
 pub use gate::MenuOptions;
 use gate::{Gate, Plan};
 use serde_json::{Value, json};

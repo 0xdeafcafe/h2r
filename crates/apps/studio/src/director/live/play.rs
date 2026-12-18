@@ -20,6 +20,7 @@ use std::{collections::VecDeque, sync::mpsc::SyncSender};
 mod activities;
 mod arrival;
 mod exploration;
+mod finish;
 mod returning;
 mod scenery;
 mod tempo;
@@ -623,6 +624,10 @@ struct Run {
     recent: VecDeque<Value>,
     // Fallback rows not yet written to the trace.
     fallback_log: Vec<Value>,
+    force: super::Force,
+    // The run ends at an extraction after destination 4.
+    extraction: Option<finish::Extraction>,
+    ledger: finish::Ledger,
 }
 
 impl Run {
@@ -644,7 +649,8 @@ impl Run {
         };
         Ok(Self {
             scenery: None,
-            carrier_available: config.neural_seed.is_some_and(|s| s.rotate_right(11) & 3 == 0),
+            carrier_available: config.force.carrier
+                || config.neural_seed.is_some_and(|s| s.rotate_right(11) & 3 == 0),
             epoch,
             pacing: Pacing::Hold,
             tempo: tempo::Tempo::default(),
@@ -673,6 +679,9 @@ impl Run {
             redirect_zone: None,
             recent: VecDeque::new(),
             fallback_log,
+            force: config.force,
+            extraction: None,
+            ledger: finish::Ledger::default(),
         })
     }
 
@@ -1018,6 +1027,9 @@ impl Run {
             return Ok(());
         }
         let status = link.call(STATUS, json!({"epoch":self.epoch,"index":self.index}))?;
+        if let Some(site) = self.place.report["index"].as_u64() {
+            self.ledger.encounter(site as u32, &self.encounter, &status);
+        }
         if let Some(owned) = &mut self.native_encounter {
             owned.sample(&status, self.epoch)?;
         } else if self.traversal {
@@ -1352,6 +1364,7 @@ impl Run {
         self.index = index;
         self.activated = tick;
         let site = place.report["index"].as_u64().ok_or("missing site")? as u32;
+        self.ledger.visit(site);
         let returning = index > MAX_INDEX;
         self.journey_counts = total;
         self.watch.interrupt();
@@ -1493,12 +1506,25 @@ impl Run {
                 request["convoy"] = json!(self.place.waypoints[18..=46].iter().rev().collect::<Vec<_>>());
                 request["outpost"] = scenery::outpost(&self.place);
                 // One opportunity per selected run. The capital ship needs
-                // the open sky over the coast. Never displace a reward or fighter.
-                if self.carrier_available && fortress_exit
+                // the open sky over the coast. Never displace a reward or fighter,
+                // unless forced: then the first island visit the host accepts
+                // (coastal deck and outpost) takes it with a pressure transport.
+                let forced = self.force.carrier
+                    && plan.design.environment == Some(place::Environment::Island)
+                    && self.place.deck[1].abs() == 56.
+                    && !request["outpost"].is_null();
+                if self.carrier_available
                     && plan.design.environment.is_some_and(place::Environment::is_coast)
-                    && request["flyover_role"] == "pressure"
-                    && request["flyover_variant"].as_u64().is_some_and(|v| v >= 128)
+                    && (forced
+                        || fortress_exit
+                            && request["flyover_role"] == "pressure"
+                            && request["flyover_variant"].as_u64().is_some_and(|v| v >= 128))
                 {
+                    if forced {
+                        let variant = request["flyover_variant"].as_u64().unwrap_or(0);
+                        request["flyover_role"] = json!("pressure");
+                        request["flyover_variant"] = json!(variant | 128);
+                    }
                     request["carrier"] = json!(true);
                     self.carrier_available = false;
                 }
@@ -1695,9 +1721,21 @@ pub(super) fn drive(
         if !driver::after_publish(link, epoch, &counts, || shared.lock().unwrap().active())? {
             return Ok(());
         }
-        driver::start_seeded(link, epoch, config.neural_seed)?;
-        if let (Some(seed), Some(endpoint)) = (config.neural_seed, scenery_endpoint) {
-            arrival::supply(endpoint, shared, &run.place, epoch, seed);
+        let delivery = config.neural_seed.map(|s| config.force.arrival(s));
+        driver::start_seeded(link, epoch, delivery)?;
+        if let Some(seed) = config.neural_seed {
+            // The pause screen and the summary show the seed. Optional.
+            let shown = if link.has("incursion.run") {
+                link.call("incursion.run", json!({"epoch":epoch,"seed":seed}))
+            } else {
+                Err("missing incursion.run".into())
+            };
+            if let Err(error) = shown {
+                shared.lock().unwrap().record(json!({"kind":"seed_error","error":error}));
+            }
+        }
+        if let (Some(seed), Some(delivery), Some(endpoint)) = (config.neural_seed, delivery, scenery_endpoint) {
+            arrival::supply(endpoint, shared, &run.place, epoch, seed, delivery);
         }
         if let Some(endpoint) = scenery_endpoint {
             run.scenery = scenery::Grove::connect(endpoint, shared);
@@ -1783,6 +1821,11 @@ impl Run {
                             "kind":"side_room_error","index":self.index,"tick":tick,"error":error,
                         }));
                     }
+                }
+                if self.finish(link, shared, config.neural_seed, &sample)? {
+                    self.watch.event(tick, "route_complete");
+                    self.observe(shared, config, &sample, tx);
+                    break;
                 }
             }
             self.track(&sample, config.observe_only);

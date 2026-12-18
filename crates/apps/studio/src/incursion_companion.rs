@@ -2,10 +2,10 @@
 //! never opens an editor, creates a host or searches for a game to control.
 mod startup;
 
-use crate::director::live::{Config, Handle, MenuOptions};
+use crate::director::live::{Config, Force, Handle, MenuOptions};
 use agent_proto::Endpoint;
 use anyhow::{Context, Result, bail, ensure};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::hash::{BuildHasher, RandomState};
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -168,11 +168,10 @@ fn drain(director: Handle) -> Result<Value> {
         .context("waiting for final Incursion Director status")
 }
 
-fn menu_options(arg: Option<std::ffi::OsString>) -> Result<MenuOptions> {
-    let Some(arg) = arg else {
+fn menu_options(arg: Option<&str>) -> Result<MenuOptions> {
+    let Some(text) = arg else {
         return Ok(MenuOptions::default());
     };
-    let text = arg.to_str().context("invalid Incursion menu options")?;
     ensure!(
         text.bytes().all(|b| b.is_ascii_digit()),
         "expected decimal Incursion menu options"
@@ -181,6 +180,39 @@ fn menu_options(arg: Option<std::ffi::OsString>) -> Result<MenuOptions> {
         .parse::<u32>()
         .context("invalid Incursion menu options")?;
     MenuOptions::try_from(bits).map_err(anyhow::Error::msg)
+}
+
+/// What h2 passes after the pid: the menu options, then `--seed N` and
+/// `--force LIST` from `h2 play --level incursion`.
+#[derive(Debug, Default, PartialEq)]
+struct Launch {
+    menu: MenuOptions,
+    seed: Option<u32>,
+    force: Force,
+}
+
+fn launch(args: impl IntoIterator<Item = std::ffi::OsString>) -> Result<Launch> {
+    let args = args
+        .into_iter()
+        .map(|a| a.into_string().map_err(|_| anyhow::anyhow!("invalid Incursion companion argument")))
+        .collect::<Result<Vec<_>>>()?;
+    let mut rest = args.iter().map(String::as_str).peekable();
+    let options = rest.next_if(|a| !a.starts_with("--"));
+    let mut out = Launch { menu: menu_options(options)?, ..Launch::default() };
+    while let Some(flag) = rest.next() {
+        let value = rest.next().with_context(|| format!("{flag} needs a value"))?;
+        match flag {
+            "--seed" if out.seed.is_none() => {
+                ensure!(value.bytes().all(|b| b.is_ascii_digit()), "expected a decimal Incursion seed");
+                out.seed = Some(value.parse().context("the Incursion seed must fit in 32 bits")?);
+            }
+            "--force" if !out.force.any() => {
+                out.force = Force::parse(value).map_err(anyhow::Error::msg)?;
+            }
+            _ => bail!("unexpected Incursion companion argument {flag}"),
+        }
+    }
+    Ok(out)
 }
 
 /// Run the companion selected by the launcher's `--incursion-companion` mode.
@@ -195,11 +227,7 @@ pub fn run() -> Result<()> {
         .context("invalid game pid")?
         .parse::<std::num::NonZeroU32>()?
         .get();
-    let menu = menu_options(args.next())?;
-    ensure!(
-        args.next().is_none(),
-        "unexpected Incursion companion arguments"
-    );
+    let Launch { menu, seed, force } = launch(args)?;
     handshake(
         ::app::BuildInfo::baked().sha,
         std::io::stdin().lock(),
@@ -227,10 +255,11 @@ pub fn run() -> Result<()> {
         .duration_since(SystemTime::UNIX_EPOCH)?
         .as_nanos();
     let run_id = format!("play-{}-{time}", std::process::id());
-    let seed = RandomState::new().hash_one(&run_id) as u32;
+    let seed = seed.unwrap_or_else(|| RandomState::new().hash_one(&run_id) as u32);
     let dir = data.join("director").join("incursion").join(&run_id);
     eprintln!(
-        "play: neural Incursion with native crews, responsive ranking, seed {seed}, trace {}",
+        "play: neural Incursion with native crews, responsive ranking, seed {seed}{}, trace {}",
+        if force.any() { format!(", forcing {}", json!(force)) } else { String::new() },
         dir.display()
     );
     let mut director = Handle::default();
@@ -241,7 +270,8 @@ pub fn run() -> Result<()> {
                 run_id,
                 dir,
                 neural_seed: Some(seed),
-                menu,
+                force,
+                menu: menu.with_forced_coast(force.island, force.causeway),
                 traversal: true,
                 native: true,
                 ..Config::default()
@@ -256,25 +286,97 @@ pub fn run() -> Result<()> {
             return final_status(&drain(director)?, Some(reason), &stop);
         }
     }
-    final_status(&director.status(), None, &stop)
+    let status = director.status();
+    if let Some(line) = summary_line(&status) {
+        eprintln!("{line}");
+    }
+    final_status(&status, None, &stop)
+}
+
+// The extraction's Merit summary, as the log's one closing line.
+fn summary_line(status: &Value) -> Option<String> {
+    let s = status.get("summary")?;
+    let legs: Vec<_> = s["destinations"]
+        .as_array()?
+        .iter()
+        .map(|d| format!("{}:{}{}", d["index"], d["merit"], if d["objective"] == true { "" } else { " (skipped)" }))
+        .collect();
+    Some(format!(
+        "play: Incursion extraction complete, seed {}, {} Merit [{}], {} objectives, {} deaths, {}s",
+        s["seed"], s["merit"], legs.join(", "), s["objectives"], s["deaths"], s["seconds"]
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+
+    #[test]
+    fn seed_and_force_follow_the_menu_options_in_any_order() {
+        let args = |list: &[&str]| launch(list.iter().map(|s| std::ffi::OsString::from(*s)));
+        assert_eq!(args(&[]).unwrap(), Launch::default());
+        let full = args(&["5", "--seed", "42", "--force", "warthog,island"]).unwrap();
+        assert_eq!(full.menu, MenuOptions::try_from(5).unwrap());
+        assert_eq!(full.seed, Some(42));
+        assert!(full.force.warthog && full.force.island && !full.force.carrier);
+        let reordered = args(&["--force", "carrier", "--seed", "4294967295"]).unwrap();
+        assert_eq!((reordered.menu, reordered.seed), (MenuOptions::default(), Some(u32::MAX)));
+        assert!(reordered.force.carrier);
+        for bad in [
+            &["--seed"][..],
+            &["--seed", "-1"],
+            &["--seed", "4294967296"],
+            &["--seed", "0x10"],
+            &["--seed", "1", "--seed", "2"],
+            &["--force", "boat"],
+            &["0", "1"],
+            &["--speed", "2"],
+        ] {
+            assert!(args(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn each_force_sets_only_its_own_delivery_bits() {
+        let force = |list| Force::parse(list).unwrap();
+        assert_eq!(Force::parse("").unwrap(), Force::default());
+        assert!(Force::parse("pelican,jet").unwrap_err().contains("causeway"));
+        for name in starter_map::INCURSION_FORCES {
+            assert!(force(name).any(), "{name}");
+        }
+        // Seed 0 has no delivery of its own; seed 1 keeps its other bits.
+        for seed in [0, 1, 0xffff_ff00] {
+            assert_eq!(force("pelican").arrival(seed), seed | 4);
+            assert_eq!(force("warthog").arrival(seed), seed | 0x14);
+            assert_eq!(force("marine").arrival(seed), seed | 0x34);
+            for other in ["island", "causeway", "carrier"] {
+                assert_eq!(force(other).arrival(seed), seed);
+            }
+        }
+    }
+
+    #[test]
+    fn the_log_closes_with_the_extraction_summary() {
+        assert_eq!(summary_line(&json!({"state":"completed"})), None);
+        let status = json!({"summary":{"seed":42,"merit":600,"objectives":1,"deaths":2,"seconds":95,
+            "destinations":[{"index":1,"merit":600,"objective":true},{"index":2,"merit":0,"objective":false}]}});
+        assert_eq!(
+            summary_line(&status).unwrap(),
+            "play: Incursion extraction complete, seed 42, 600 Merit [1:600, 2:0 (skipped)], 1 objectives, 2 deaths, 95s"
+        );
+    }
 
     #[test]
     fn menu_options_are_optional_and_bounded() {
         assert_eq!(menu_options(None).unwrap(), MenuOptions::default());
         for word in 0u32..12 {
             assert_eq!(
-                menu_options(Some(word.to_string().into())).unwrap(),
+                menu_options(Some(&word.to_string())).unwrap(),
                 MenuOptions::try_from(word).unwrap()
             );
         }
         for bad in ["", "+1", "0x04", "-1", "12", "16", "4294967296"] {
-            assert!(menu_options(Some(bad.into())).is_err());
+            assert!(menu_options(Some(bad)).is_err());
         }
     }
 

@@ -61,7 +61,10 @@ pub use template::{FlagKind, Kind, Mode, Template, Volume};
 pub const VERSION: u32 = 10;
 
 /// Shared by the game and Director when negotiating live region support.
-pub const INCURSION_PROTOCOL: &str = "incursion-native-v7";
+pub const INCURSION_PROTOCOL: &str = "incursion-native-v8";
+
+/// Test-only features `h2 play --level incursion --incursion-force` can turn on.
+pub const INCURSION_FORCES: [&str; 6] = ["pelican", "warthog", "marine", "island", "causeway", "carrier"];
 
 pub use starter_templates::{EMPTY, INCURSION, RANGE, SOURCE, TEMPLATES};
 

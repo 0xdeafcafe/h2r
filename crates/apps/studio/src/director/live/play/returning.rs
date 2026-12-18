@@ -90,6 +90,7 @@ impl Run {
     /// immediately turning back cannot churn the roster.
     pub(super) fn revisit(&mut self, seed: u32, sample: &Sample) -> Option<Approach> {
         if self.index < MAX_INDEX
+            || self.extraction.is_some()
             || self.native_encounter.is_none()
             || self.awaiting_crew.is_some()
             || sample.dead
