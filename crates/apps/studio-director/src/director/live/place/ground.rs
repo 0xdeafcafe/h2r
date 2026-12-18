@@ -16,6 +16,7 @@ mod fork;
 mod opening;
 mod pass;
 mod road;
+pub(super) mod rubble;
 mod sediment;
 pub(super) use coast::{CAMP_DRY, CAMP_TRAIL, IslandFrame, island_extent, island_frame, island_sides};
 pub(super) use coast::{causeway_sections, peninsula};
@@ -69,7 +70,7 @@ fn cell_weights(values: &[[f32; 5]], k: usize) -> [u8; 4] {
 // fourth layer is the floor (not sand, which feathers on purpose), keep
 // only a narrow edge, which the terrain shader breaks up, and give the
 // rest back to the other layers in their own proportions.
-fn lay_floor([grass, stone, cliff, road]: [u8; 4]) -> [u8; 4] {
+fn lay_floor([_, stone, cliff, road]: [u8; 4]) -> [u8; 4] {
     let laid = (ease((f32::from(road) / 255. - 0.42) / 0.16) * 255.).round() as u8;
     let (rest, left) = (u32::from(255 - road), u32::from(255 - laid));
     if rest == 0 {

@@ -7,6 +7,7 @@ use crate::director::site::Hull;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod footing;
 mod interior;
 mod sea;
 mod valley;
@@ -834,6 +835,14 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
             checks["causeway_guard"] = sea::causeway_guard(&world, place)?;
         }
     }
+    // Every rock stands on the ground or a support and none cuts into
+    // another structure (`footing`). Routes are judged first, so a moved
+    // solid reports the route it blocks.
+    if let Some(f) = footing::findings(place, &world).first() {
+        return Err(format!("{} rock {}#{} by {:.2} at {:?}{}", f.kind, f.instance, f.hull, f.by, f.at,
+            f.other.as_deref().map(|o| format!(" into {o}")).unwrap_or_default()));
+    }
+    checks["footing"] = json!({"seat":footing::SEAT,"cut":footing::CUT});
     Ok(checks)
 }
 
@@ -1414,4 +1423,16 @@ mod tests {
             );
         }
     }
+}
+
+/// Rock standing clear of its support and rock cutting into another
+/// structure on a solved place ([`footing`]).
+#[cfg(test)]
+pub fn footing_findings(place: &Place) -> Vec<footing::Finding> {
+    let world = World {
+        cells: place.patches.iter().map(|p| (p.at, p)).collect(),
+        solids: Vec::new(),
+        gate: Vec::new(),
+    };
+    footing::findings(place, &world)
 }

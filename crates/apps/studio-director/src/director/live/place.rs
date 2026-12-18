@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 mod check;
 mod ground;
+mod settle;
 mod kit;
 mod native;
 pub mod neural;
@@ -265,10 +266,12 @@ impl Layout {
         self.with_ground(self.ground()?)
     }
 
-    fn with_ground(&self, patches: Vec<Patch>) -> Result<Place, String> {
+    fn with_ground(&self, mut patches: Vec<Patch>) -> Result<Place, String> {
         let canyon = self.index == 0;
         let terminal = self.index == MAX_INDEX;
-        let (instances, gate) = self.structures(&patches)?;
+        let (mut instances, gate) = self.structures(&patches)?;
+        settle::part(&mut instances, &|x, y| ground::rubble::z_at(&patches, x, y));
+        ground::rubble::paint(&mut patches, &instances);
         if gate.is_empty() != terminal {
             return Err("incorrect gate for slot".into());
         }
