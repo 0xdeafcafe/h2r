@@ -268,7 +268,7 @@ mod tests {
     // check. Five hundred seeds take about forty minutes across ten cores
     // in a debug build, in shards of five that stay inside the five-minute
     // test limit, so the sweep runs on request:
-    // `cargo xtask test -p studio-director -E 'test(/footing::tests::seeds_/)' --run-ignored only`.
+    // `cargo xtask test -p studio-director --disc -E 'test(/footing::tests::seeds_/)'`.
     fn sweep(seeds: std::ops::Range<u32>) {
         let mut failures = Vec::new();
         for seed in seeds {
