@@ -31,6 +31,37 @@ pub(super) struct Pickup {
     tag: Option<u32>,
     object: Option<u32>,
     error: Option<String>,
+    // Taking ammunition from another copy leaves the original rifle
+    // attached. Remember only the local unit that reached this shelf.
+    #[serde(skip)]
+    visited_with_rifle: Option<u32>,
+}
+
+// Include the slung weapon, even while the player is driving. Only inspect
+// the four unit slots and resolve their salted handles against this tick.
+fn inventory(m: &dyn GuestMemory, local: Body) -> [Option<u32>; 4] {
+    let Ok(slots) = guest_layout::Unit::at(local.body.addr).weapons(m) else {
+        return [None; 4];
+    };
+    slots.map(|slot| {
+        let id = DatumHandle::from_raw(slot.raw())?;
+        let (objects::WEAPON, weapon) = objects::get(m, id).ok()?? else {
+            return None;
+        };
+        if weapon.parent(m).ok()??.raw() != local.unit {
+            return None;
+        }
+        weapon.definition(m).ok()?.map(|tag| tag.raw())
+    })
+}
+
+fn lookout_rifle(
+    candidates: impl Iterator<Item = (&'static str, u32)>,
+    carried: [Option<u32>; 4],
+) -> Option<(&'static str, u32)> {
+    // Preserve the kit's preference order within each group. A duplicate
+    // can still supply rounds when no other sighted rifle is available.
+    candidates.min_by_key(|&(_, tag)| carried.contains(&Some(tag)))
 }
 
 fn sites([x, y, _]: Point, room: bool) -> impl Iterator<Item = (Point, bool)> {
@@ -76,14 +107,20 @@ impl Job {
                     &[]
                 };
                 let fallback: &[&'static str] = if lookout { &[] } else { &choices };
-                preferred
+                let mut candidates = preferred
                     .iter()
                     .chain(fallback)
                     .copied()
-                    .find_map(|path| {
+                    .filter_map(|path| {
                         let tag = available(m, path)?;
                         (!used.contains(&tag)).then_some((path, tag))
-                    })
+                    });
+                if lookout {
+                    let carried = body(m, None).map_or([None; 4], |p| inventory(m, p));
+                    lookout_rifle(candidates, carried)
+                } else {
+                    candidates.next()
+                }
             });
             let result = async {
                 let (_, tag) = item.ok_or("no distinct pickup tag")?;
@@ -113,6 +150,7 @@ impl Job {
                 tag: item.map(|p| p.1),
                 object: result.as_ref().ok().copied(),
                 error: result.err(),
+                visited_with_rifle: None,
             });
         }
         Ok(())
@@ -147,7 +185,6 @@ fn loose(m: &dyn GuestMemory, id: u32, tag: u32) -> Result<bool, String> {
 }
 
 impl Native {
-    /// Only the player who took the rifle gets directions back down.
     fn lookout_guidance(
         &self,
         m: &dyn GuestMemory,
@@ -157,17 +194,45 @@ impl Native {
         if player[1].abs() < agent_proto::hot::ISLAND_V - agent_proto::hot::ISLAND_HALF {
             return None;
         }
-        let pickup = self.job.roster().pickups.iter().find(|p| p.lookout)?.clone();
-        let body = pickup_body(m, pickup.object?, pickup.tag?, objects::WEAPON).ok()??;
-        let held = match body.parent(m).ok()? {
-            None => false,
-            Some(owner) if owner.raw() == local.unit && local.body.parent(m).ok()?.is_none() => true,
-            Some(_) => return None,
-        };
+        let mut roster = self.job.roster();
+        let pickup = roster.pickups.iter_mut().find(|p| p.lookout)?;
         let origin = 224. + 256. * f32::from(self.job.site - 1);
         let path = agent_proto::hot::lookout_path(origin, pickup.position[1].signum());
-        let rifle = if held { None } else { Some((body.position(m).ok()?, pickup.item?)) };
-        route_cue(player, &path, rifle)
+        pickup.guidance(m, local, &path)
+    }
+}
+
+impl Pickup {
+    fn guidance(
+        &mut self,
+        m: &dyn GuestMemory,
+        local: Body,
+        path: &[Point; 13],
+    ) -> Option<crate::hud_kit::IncursionObjective> {
+        let tag = self.tag?;
+        let rifle = pickup_body(m, self.object?, tag, objects::WEAPON).ok()?;
+        let on_foot = local.body.parent(m).ok()?.is_none();
+        let visited = self.visited_with_rifle.take() == Some(local.unit);
+        if let Some(weapon) = rifle
+            && let Some(owner) = weapon.parent(m).ok()?
+        {
+            if owner.raw() != local.unit || !on_foot {
+                return None;
+            }
+            return route_cue(local.at, path, None);
+        }
+        // A spare can disappear on contact or stay loose at full ammo.
+        // A matching tag alone must never turn a player around on arrival.
+        if (visited || on_foot && distance2(local.at, self.position) < 1.)
+            && inventory(m, local).contains(&Some(tag))
+        {
+            self.visited_with_rifle = Some(local.unit);
+            if !on_foot {
+                return None;
+            }
+            return route_cue(local.at, path, None);
+        }
+        route_cue(local.at, path, Some((rifle?.position(m).ok()?, self.item?)))
     }
 }
 
@@ -284,6 +349,73 @@ fn pickup_body(m: &dyn GuestMemory, id: u32, tag: u32, kind: u8) -> Result<Optio
 mod tests {
     use super::*;
     use guest_layout::{global, testing::FakeGuest, view::fake};
+
+    #[test]
+    fn lookout_prefers_an_uncarried_rifle_but_keeps_ammo_as_a_fallback() {
+        let rifles = [(LOOKOUT[0], 10), (LOOKOUT[1], 11), (LOOKOUT[2], 12)];
+        let carried = [Some(10), None, Some(11), None];
+        assert_eq!(lookout_rifle(rifles.into_iter(), [None; 4]), Some(rifles[0]));
+        assert_eq!(lookout_rifle(rifles.into_iter(), carried), Some(rifles[2]));
+        assert_eq!(lookout_rifle(rifles.into_iter().take(2), carried), Some(rifles[0]));
+        assert_eq!(lookout_rifle(std::iter::empty(), carried), None);
+    }
+
+    #[test]
+    fn spare_rifle_guides_its_owner_down_after_the_shelf_even_if_consumed() {
+        use guest_layout::{Datum, Unit};
+
+        let mut m = FakeGuest::new();
+        let pool = fake::datums::<objects::Header>(&mut m, 0x1_0000, 2);
+        m.put_u32(global::OBJECTS.base, pool.array.addr);
+        let path = agent_proto::hot::lookout_path(480., -1.);
+        let unit = 0x9000_0004;
+        let tag = 0x9000_0005;
+        let mut local = Body {
+            player: 1, team: 0, unit, body: objects::Body::at(0x2_0000), at: path[0],
+        };
+        m.map(local.body.addr, 0x400);
+        local.body.set_parent(&mut m, None).unwrap();
+        let mut weapon = |addr, owner| {
+            let (id, header) = fake::push(&mut m, &pool);
+            header.set_kind(&mut m, objects::WEAPON).unwrap();
+            header.set_body(&mut m, addr).unwrap();
+            m.map(addr, 0x400);
+            let w = objects::Body::at(addr);
+            w.set_definition(&mut m, Some(DatumHandle(tag))).unwrap();
+            w.set_parent(&mut m, owner).unwrap();
+            w.set_position(&mut m, path[12]).unwrap();
+            id
+        };
+        let carried = weapon(0x3_0000, Some(DatumHandle(unit)));
+        let spare = weapon(0x4_0000, None);
+        let mut slots = [Datum::NONE; 4];
+        slots[3] = Datum(carried.raw());
+        Unit::at(local.body.addr).set(&mut m, Unit::WEAPONS, slots).unwrap();
+        assert_eq!(inventory(&m, local), [None, None, None, Some(tag)]);
+        let mut pickup = Pickup {
+            room: false, lookout: true, position: path[12], item: Some(LOOKOUT[0]),
+            tag: Some(tag), object: Some(spare.raw()), error: None, visited_with_rifle: None,
+        };
+        let target = |cue: crate::hud_kit::IncursionObjective| cue.targets[0].unwrap().at;
+        assert_eq!(target(pickup.guidance(&m, local, &path).unwrap()), path[1]);
+        local.at = path[12];
+        let mut consumed = pickup.clone();
+        assert_eq!(target(pickup.guidance(&m, local, &path).unwrap()), path[10]);
+        local.at = path[0];
+        // A full-ammo spare still on the shelf must not send us back up.
+        assert!(pickup.guidance(&m, local, &path).is_none());
+        assert!(pickup.guidance(&m, local, &path).is_none());
+        local.at = path[12];
+        assert!(!loose(&m, carried.raw(), tag).unwrap());
+        assert!(loose(&m, spare.raw(), tag).unwrap());
+        pool.array.delete(&mut m, spare).unwrap();
+        assert_eq!(target(consumed.guidance(&m, local, &path).unwrap()), path[10]);
+        local.at = path[8];
+        assert_eq!(target(consumed.guidance(&m, local, &path).unwrap()), path[7]);
+        local.unit += 1;
+        assert!(consumed.guidance(&m, local, &path).is_none());
+        assert_eq!(inventory(&m, local), [None; 4]);
+    }
 
     #[test]
     fn lookout_markers_follow_each_flight_and_release_on_the_saddle() {

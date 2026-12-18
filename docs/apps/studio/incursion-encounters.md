@@ -167,6 +167,11 @@ active captures and existing second targets.
 The offshore lookout offers a detour for a rifle in the rear bay.
 The host checks the route and tries a sniper rifle, carbine, then battle
 rifle, using a loaded weapon distinct from the approach and side room.
+It prefers a rifle absent from the player's inventory, including slung weapons.
+
+If only a duplicate is available, it serves as spare ammunition. A player
+already carrying that rifle gets directions back to the landing on reaching
+the shelf, even with full magazines.
 Reaching the lookout awards no score and leaves the mainland objective active.
 
 On a supported island saddle, one Grunt watches the approach. From eight
