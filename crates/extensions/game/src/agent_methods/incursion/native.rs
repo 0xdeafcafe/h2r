@@ -800,6 +800,8 @@ struct Ticket {
 }
 
 pub(super) struct Native {
+    // Local driver and last tick of deliberate travel toward the mainland.
+    homeward: Option<(u32, u64)>,
     #[cfg(feature = "rules")]
     traffic: convoy::Control,
     job: Job,
@@ -903,6 +905,7 @@ impl Native {
         let pending = Self::queue(calls, job.clone(), Work::Place).map_err(unavailable)?;
         Ok(Self {
             job,
+            homeward: None,
             #[cfg(feature = "rules")]
             traffic: convoy::Control::default(),
             #[cfg(feature = "rules")]

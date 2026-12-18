@@ -7,27 +7,38 @@ use guest_layout::{Object, Unit, object::DEPLETED};
 const SADDLE_END: f32 = ISLAND_V + 11.;
 
 impl Native {
-    pub fn guide_crossing(
-        &self,
+    pub fn island_guidance(
+        &mut self,
         m: &dyn GuestMemory,
         local: Body,
-        cue: &mut hud_kit::IncursionObjective,
-    ) {
-        if local.at[1].abs() > COAST_BOUNDS[3] && local.at[1].abs() <= SADDLE_END {
-            add_marker(cue, || self.crossing_target(m, local));
-        }
+        tick: u64,
+        mainland: impl FnOnce() -> hud_kit::IncursionObjective,
+    ) -> hud_kit::IncursionObjective {
+        let target = self.crossing_target(m, local, tick);
+        guidance(target, || self.lookout_guidance(m, local), mainland)
     }
 
     fn crossing_target(
-        &self,
+        &mut self,
         m: &dyn GuestMemory,
         local: Body,
+        tick: u64,
     ) -> Option<hud_kit::IncursionTarget> {
+        let last = self.homeward.take();
+        let v = local.at[1].abs();
+        if v <= COAST_BOUNDS[3] || v > SADDLE_END {
+            return None;
+        }
         let velocity = driver_velocity(m, local.body)?;
         let walk = self.job.binding().ok()?;
         let side = walk.lookout_cache?[1].signum();
         let origin = 224. + 256. * f32::from(walk.index - 1);
-        crossing(origin, side, local.at, velocity)
+        let mut last_tick = last
+            .filter(|(driver, _)| *driver == local.unit)
+            .map(|(_, t)| t);
+        let marker = steer(origin, side, local.at, velocity, tick, &mut last_tick)?;
+        self.homeward = last_tick.map(|t| (local.unit, t));
+        Some(marker)
     }
 }
 
@@ -47,20 +58,40 @@ fn driver_velocity(m: &dyn GuestMemory, rider: objects::Body) -> Option<Point> {
     Object::at(vehicle.addr).velocity(m).ok()
 }
 
-fn add_marker(
-    cue: &mut hud_kit::IncursionObjective,
-    marker: impl FnOnce() -> Option<hud_kit::IncursionTarget>,
-) {
+// A crossing target on dry land means the driver is heading home.
+// Sending them back up the ramp for a loose rifle contradicts that turn.
+fn guidance(
+    marker: Option<hud_kit::IncursionTarget>,
+    lookout: impl FnOnce() -> Option<hud_kit::IncursionObjective>,
+    mainland: impl FnOnce() -> hud_kit::IncursionObjective,
+) -> hud_kit::IncursionObjective {
+    let Some(marker) = marker else {
+        return lookout().unwrap_or_else(mainland);
+    };
+    let mut cue = mainland();
     if cue.targets[1].is_none() && !cue.capture.is_some_and(|p| p > 0.) {
-        cue.targets[1] = marker();
+        cue.targets[1] = Some(marker);
     }
+    cue
 }
 
+#[cfg(test)]
 fn crossing(
+    origin: f32,
+    side: f32,
+    at: Point,
+    velocity: Point,
+) -> Option<hud_kit::IncursionTarget> {
+    steer(origin, side, at, velocity, 0, &mut None)
+}
+
+fn steer(
     origin: f32,
     side: f32,
     [x, y, z]: Point,
     velocity: Point,
+    tick: u64,
+    last_home: &mut Option<u64>,
 ) -> Option<hud_kit::IncursionTarget> {
     // The two offshore joins of Studio's sea_drive, check/sea.rs::crossing.
     const LAUNCH_U: f32 = 96.;
@@ -69,15 +100,29 @@ fn crossing(
     let v = y * side;
     let offset = x - (origin + ISLAND_U);
     let along = velocity[1] * side;
-    if !velocity[0].is_finite() || !along.is_finite() || along.abs() <= velocity[0].abs().max(0.5) {
+    if !velocity[0].is_finite() || !along.is_finite() {
         return None;
     }
+    // On the landing a Warthog can yaw sideways for a moment. A skid
+    // may retain an existing return cue, never initiate or renew one.
+    let returning = if along.abs() > velocity[0].abs().max(0.5) {
+        *last_home = (along < 0.).then_some(tick);
+        along < 0.
+    } else if v >= far
+        && velocity[0].abs() > 0.5
+        && last_home.is_some_and(|t| tick.checked_sub(t).is_some_and(|dt| dt <= 24))
+    {
+        true
+    } else {
+        *last_home = None;
+        return None;
+    };
     if v >= far {
         // A driver can remount well inland of the water. Stay within the
         // flat saddle and graded landing in ground/coast.rs::island.
         // Arriving drivers already have the lookout cue here.
         let half_width = if v > ISLAND_V + 3. { 2. } else { 6. };
-        if !(along < 0.
+        if !(returning
             && v <= SADDLE_END
             && offset.abs() <= half_width
             && (SHOAL_Z - 1.5..=2.5 + 1.5).contains(&z))
@@ -90,7 +135,7 @@ fn crossing(
             return None;
         }
     }
-    let (label, u, end) = if along > 0. {
+    let (label, u, end) = if !returning {
         ("Island landing", ISLAND_U, far)
     } else if v >= far && offset.hypot(v - far) > 3. {
         // The mainland lies west of the turn. Pointing directly at it
@@ -139,7 +184,7 @@ mod tests {
             // come from the separate reverse run across the shoal.
             let parked = [351.987, side * 386.219, 2.533];
             let home = [0.12, -side * 4., 0.];
-            let mut cue =
+            let cue =
                 crate::objective_hud::incursion("Optional", None, ("Relic", [0.; 3]), None, None);
             let mut expected = cue;
             expected.targets[1] = crossing(224., side, parked, home);
@@ -153,9 +198,10 @@ mod tests {
                 [352.184, side * 365.676, 1.494],
                 [352.186, side * 357.351, 0.243],
             ] {
-                cue.targets[1] = None;
-                add_marker(&mut cue, || crossing(224., side, at, home));
-                assert_eq!(cue, expected);
+                assert_eq!(
+                    guidance(crossing(224., side, at, home), || None, || cue),
+                    expected
+                );
                 for v in [[0.; 3], [0., side * 6., 0.], [3., -side, 0.]] {
                     assert!(crossing(224., side, at, v).is_none());
                 }
@@ -168,6 +214,57 @@ mod tests {
             ] {
                 assert!(crossing(224., side, at, home).is_none());
             }
+        }
+    }
+
+    #[test]
+    fn crossing_skid_preserves_a_recent_return_but_cannot_extend_it() {
+        for side in [-1., 1.] {
+            let at = [352.48, side * 368.03, 1.86];
+            let mut last = None;
+            let mut drive = |tick, x, v| {
+                steer(224., side, at, [x, side * v, 0.], tick, &mut last).map(|t| t.label)
+            };
+            assert_eq!(drive(30, 3., -1.), None);
+            assert_eq!(drive(31, 0., -5.), Some("Shoal crossing"));
+            assert_eq!(drive(55, 3., -1.), Some("Shoal crossing"));
+            assert_eq!(drive(56, 3., -1.), None);
+            assert_eq!(drive(57, 0., -5.), Some("Shoal crossing"));
+            assert_eq!(drive(58, 0., 0.), None);
+            assert_eq!(drive(59, 3., -1.), None);
+            assert_eq!(drive(60, 0., -5.), Some("Shoal crossing"));
+            assert_eq!(drive(61, 0., 5.), None);
+            assert_eq!(drive(62, 3., -1.), None);
+        }
+    }
+
+    #[test]
+    fn crossing_home_releases_the_loose_rifle_cue_on_both_banks() {
+        for side in [-1., 1.] {
+            // Recorded departure after remounting at the island saddle.
+            let at = [351.851, side * 383.924, 2.533];
+            let path = agent_proto::hot::lookout_path(224., side);
+            let lookout = || route_cue(at, &path, Some((path[12], LOOKOUT[0])));
+            let mainland = || {
+                crate::objective_hud::incursion(
+                    "Optional - Take the relic",
+                    Some(at),
+                    ("Relic", [402., side * 56., 4.]),
+                    None,
+                    None,
+                )
+            };
+            for v in [[0.; 3], [0., side * 5., 0.], [3., -side, 0.]] {
+                let cue = guidance(crossing(224., side, at, v), lookout, mainland);
+                assert_eq!(cue.text, "Lookout cache");
+                assert_eq!(cue.targets[0].unwrap().label, "Lookout ramp");
+                assert!(cue.targets[1].is_none());
+            }
+            let home = crossing(224., side, at, [-0.5, -side * 5., 0.]);
+            let cue = guidance(home, || panic!("driver already heading home"), mainland);
+            assert_eq!(cue.text, "Optional - Take the relic");
+            assert_eq!(cue.targets[0], mainland().targets[0]);
+            assert_eq!(cue.targets[1].unwrap().label, "Shoal crossing");
         }
     }
 
@@ -235,11 +332,10 @@ mod tests {
         cue.merit = Some(3);
         let mut expected = cue;
         expected.targets[1] = target;
-        add_marker(&mut cue, || target);
-        assert_eq!(cue, expected);
-        add_marker(&mut cue, || panic!("existing second target"));
-        cue.targets[1] = None;
+        assert_eq!(guidance(target, || None, || cue), expected);
+        let home = crossing(480., 1., [608., 381., 2.5], [0., -5., 0.]);
+        assert_eq!(guidance(home, || None, || expected), expected);
         cue.capture = Some(0.4);
-        add_marker(&mut cue, || panic!("capture in progress"));
+        assert_eq!(guidance(home, || None, || cue), cue);
     }
 }

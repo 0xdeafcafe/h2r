@@ -160,8 +160,9 @@ On the way back, “Shoal crossing” points between the rocks as soon as
 the vehicle heads home, including in reverse. Within three world units of
 the crossing or once at sea, “Mainland beach” takes over.
 
-The second marker leaves the current objective in place
-and yields to deliveries, active captures and existing second targets.
+As the driver heads home, the mainland objective replaces any directions
+to an uncollected lookout rifle. A skid on the landing can keep that route for up to 24 ticks. The crossing marker yields to deliveries,
+active captures and existing second targets.
 
 The offshore lookout offers a detour for a rifle in the rear bay.
 The host checks the route and tries a sniper rifle, carbine, then battle

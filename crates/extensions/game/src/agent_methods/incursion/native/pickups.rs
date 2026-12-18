@@ -148,7 +148,7 @@ fn loose(m: &dyn GuestMemory, id: u32, tag: u32) -> Result<bool, String> {
 
 impl Native {
     /// Only the player who took the rifle gets directions back down.
-    pub fn lookout_guidance(
+    fn lookout_guidance(
         &self,
         m: &dyn GuestMemory,
         local: Body,
