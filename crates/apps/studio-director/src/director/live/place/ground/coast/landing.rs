@@ -151,16 +151,6 @@ mod tests {
         }
     }
 
-    fn weights(byte: u8, x: f32, y: f32) -> [u8; 4] {
-        let sample = |x, y| island([byte; 8], ISLAND_U + x, ISLAND_V + y);
-        let mut cell = [[0.; 5]; SAMPLES + 2];
-        cell[0] = sample(x, y);
-        cell[1] = sample(x + 0.5, y);
-        cell[SAMPLES] = sample(x, y + 0.5);
-        cell[SAMPLES + 1] = sample(x + 0.5, y + 0.5);
-        cell_weights(&cell, 0)
-    }
-
     // Turns of at least `step` in a walk up the beach, ignoring smaller jitter.
     fn swings(seq: impl Iterator<Item = u8>, step: i32) -> usize {
         let (mut turns, mut rising, mut pivot) = (0, None, None::<i32>);

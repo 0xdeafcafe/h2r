@@ -17,6 +17,8 @@ mod opening;
 mod pass;
 mod road;
 mod sediment;
+#[cfg(test)]
+pub(super) use coast::island_sides;
 pub(super) use fork::CROSSING;
 
 fn ease(t: f32) -> f32 {
@@ -237,8 +239,9 @@ impl Layout {
     fn sample(&self, u: f32, y: f32) -> [f32; 5] {
         if self.design.environment == Some(super::Environment::Island)
             && let Some(shape) = self.design.shape
-            && (u - ISLAND_U).abs() <= ISLAND_HALF
-            && (y * self.side() - ISLAND_V).abs() <= ISLAND_HALF
+            && let (wide, far) = coast::island_extent(shape)
+            && (u - ISLAND_U).abs() <= wide
+            && (ISLAND_V - ISLAND_HALF..=far).contains(&(y * self.side()))
         {
             return coast::island(shape, u, y * self.side());
         }
@@ -684,13 +687,17 @@ impl Layout {
         };
         let last = ((self.x + self.len) / 32.) as i32;
         let mut columns: Vec<_> = (first..last).map(|cx| (cx, -3..3)).collect();
-        if self.design.environment == Some(super::Environment::Island) {
+        if self.design.environment == Some(super::Environment::Island)
+            && let Some(shape) = self.design.shape
+        {
+            // The island grows outward from the fixed near edge.
+            let (wide, far) = coast::island_extent(shape);
             let x = self.x + ISLAND_U;
-            let y = self.side() * ISLAND_V;
-            let span = |centre: f32| {
-                ((centre - ISLAND_HALF) / 32.) as i32..((centre + ISLAND_HALF) / 32.) as i32
-            };
-            columns.extend(span(x).map(|cx| (cx, span(y))));
+            let near = ISLAND_V - ISLAND_HALF;
+            let [a, b] = [near, far].map(|v| self.side() * v);
+            let cell = |w: f32| (w / 32.).round() as i32;
+            let rows = cell(a.min(b))..cell(a.max(b));
+            columns.extend((cell(x - wide)..cell(x + wide)).map(|cx| (cx, rows.clone())));
         }
         let gorge = self.design.environment == Some(super::Environment::Gorge);
         let beach = self.opening() == Some(Opening::Beach);

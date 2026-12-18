@@ -629,7 +629,8 @@ fn procedural_sites_bind_distinct_reversible_paths_on_either_bank() {
             assert!(checks["native_corridor"]["walk"].is_object());
             assert!(checks["max_walk_grade_deg"].is_number());
             if environment == Environment::Island {
-                assert_eq!(site.patches.len(), 52);
+                let sides = usize::from(super::ground::island_sides([byte; 8]));
+                assert_eq!(site.patches.len(), 48 + sides * sides);
                 assert_eq!(checks["sea_drive"]["via"], "seafront");
                 let wet = checks["sea_drive"]["minimum_wet_metres"].as_f64().unwrap();
                 assert!((798. ..=805.).contains(&wet), "{wet}");

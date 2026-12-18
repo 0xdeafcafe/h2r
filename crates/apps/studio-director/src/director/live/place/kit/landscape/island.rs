@@ -533,7 +533,9 @@ mod tests {
                 } else {
                     Side::North
                 },
-                shape: Some([255; 8]),
+                // Four small islands (byte 3 low) fill the same 16 spare
+                // patches that one large island may take.
+                shape: Some([255, 255, 255, 0, 255, 255, 255, 255]),
                 ..Design::default()
             };
             let destination = place::build(index, &design).unwrap();

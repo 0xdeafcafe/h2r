@@ -27,8 +27,11 @@ pub const SEA_LEVEL: f32 = 0.0;
 pub const COAST_BOUNDS: [f32; 4] = [40., 14., 216., 96.];
 /// Height of the driveable seabed relative to the common tide line.
 pub const SHOAL_Z: f32 = SEA_LEVEL - 0.125;
-/// Centre of the island relative to its mainland section, with positive
-/// V always pointing seaward. Only the sign of world Y changes by bank.
+/// Centre of the island's landing frame relative to its mainland section,
+/// with positive V always pointing seaward. Only the sign of world Y changes
+/// by bank. The landing frame is the smallest (two-patch) island; a larger
+/// one keeps its near edge at `ISLAND_V - ISLAND_HALF` and grows wider and
+/// farther out. The game reads the size from the island patches it gets.
 pub const ISLAND_U: f32 = 128.;
 pub const ISLAND_V: f32 = 384.;
 pub const ISLAND_HALF: f32 = 32.;

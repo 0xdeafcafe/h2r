@@ -476,7 +476,7 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
     };
     let mut ids = BTreeSet::new();
     let island = place.instances.iter().any(|i| i.id.ends_with(".shoal:0"));
-    let reservation = if island { 52 } else { 48 };
+    let reservation = super::MAINLAND_PATCHES + if island { super::ISLAND_PATCHES_MAX } else { 0 };
     if place.patches.len() > reservation || place.instances.len() > INSTANCE_LIMIT {
         return Err("place exceeds its reservation".into());
     }

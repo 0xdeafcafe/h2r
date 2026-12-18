@@ -293,7 +293,7 @@ The lookout bend has a broad downhill shoulder where drivers can steer back onto
 
 The eastern reef tapers towards the water. A sentry covers the turn at the foot of the switchback. With eight or more mainland defenders, sentries flank the dismount lane on both sides.
 
-On the seafront, wind exposes shingle along the shoulders of the dune jump. The crest stays pale and the scoured patches fade before the surf. On the island [landing beach](../../../crates/apps/studio-director/src/director/live/place/ground/coast/landing.rs), dark ebb lines band the wet sand between clean swash, broken shingle marks the berm and warm sandstone tints the dry upper beach beside the wheel lane. When shape byte 1 is 128 or more the island is grassy: turf comes down to a narrow sand rim over a band of shingle, and only the wheel lane keeps its sand.
+On the seafront, wind exposes shingle along the shoulders of the dune jump. The crest stays pale and the scoured patches fade before the surf. On the island [landing beach](../../../crates/apps/studio-director/src/director/live/place/ground/coast/landing.rs), dark ebb lines band the wet sand between clean swash, broken shingle marks the berm and warm sandstone tints the dry upper beach beside the wheel lane. Shape byte 1 at 128 or more makes the island grassy, with turf down to a narrow sand rim over shingle and sand only in the wheel lane; byte 3 sizes it at 2, 3 or 4 patches a side, and a larger island keeps the landing and grows outward around a cliff-bound ridge, with a bay behind the lookout and beaches all round.
 
 At both ends of the crossing, paired tyre marks bend inland across the sand and fade before the foam. They change the surface blend and leave the driving surface level.
 

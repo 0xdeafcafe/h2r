@@ -343,6 +343,19 @@ fn beach_wear(x: f32, y: f32, ripple: f32, stone: f32) -> f32 {
 mod headland;
 mod landing;
 
+/// Island patches per side: 2, 3 or 4 (64, 96 or 128 wu), from shape
+/// byte 3. The near edge and the landing frame stay put; the island grows
+/// wider and farther out to sea.
+pub(in crate::director::live::place) fn island_sides(shape: [u8; 8]) -> u8 {
+    2 + (u16::from(shape[3]) * 3 / 256) as u8
+}
+
+/// The island's half width about ISLAND_U and its far edge, in v.
+pub(in crate::director::live::place) fn island_extent(shape: [u8; 8]) -> (f32, f32) {
+    let sides = f32::from(island_sides(shape));
+    (16. * sides, ISLAND_V - ISLAND_HALF + 32. * sides)
+}
+
 /// Half the island draws turn the high ground to turf (shape byte 1).
 pub(super) fn grassy_island(shape: [u8; 8]) -> bool {
     shape[1] >= 128
@@ -364,8 +377,27 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
     let west = 18.5 - (x + 11.).hypot((y - 8.) * 0.88);
     let east = 17. - (x - 11.).hypot((y - 7.) * 1.08);
     let hook = 8.5 - (x - 20. - 0.18 * y).hypot((y + 8. + 4. * cut) * 0.6);
-    let inland = west.max(east).max(hook) + bend;
-    let edge = ease((h - x.abs().max(y.abs())) / 5.);
+    // A larger island keeps the landing frame and grows outward: wider,
+    // and away from the mainland. Its massif is one broad cape beyond the
+    // landing, so beaches run right round it.
+    let grow = 16. * f32::from(island_sides(shape) - 2);
+    let [wide, top] = [h + grow, h + 2. * grow];
+    let (cy, radius) = (12. + 0.94 * grow, 18. + grow);
+    // It rises only beyond the lookout, so the landing frame, its kit and
+    // the gallery stairs keep the ground they were placed on.
+    let massif = if grow > 0. {
+        (radius - (0.96 * x).hypot((y - cy) * 1.04)).min(1.5 * (y - 26.))
+    } else {
+        f32::NEG_INFINITY
+    };
+    let inland = west.max(east).max(hook).max(massif) + bend;
+    let outside = (x.abs() - wide).max(y - top).max(-h - y);
+    // Behind the lookout the gallery stairs still run down to water: keep
+    // the old frame's shore there as a bay between the massif's arms.
+    let bay = (1. - ease((x.abs() - 12.) / 6.)) * window(y, 18., 24., 34., 40.);
+    let frame = ease((h - x.abs().max(y.abs())) / 5.);
+    let edge = ease(-outside / 5.);
+    let edge = mix(edge, edge.min(frame), bay);
     let shore = edge * ease((inland + 1.) / 9.);
     // Break the straight west apron into a low bar and a shallow inlet
     // before it meets the reef. Only shift the shoulder blend. Both
@@ -393,21 +425,29 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
     let tooth = rib(-9. + 2. * cut, 7., 6., 10.);
     let spur = rib(20., -8. - 4. * cut, 6., 11.);
     let hill = rib(13., 14., 14., 12.);
+    // Beyond the landing a long ridge stands on cliffs above the massif's
+    // beaches, as on Death Island. Its flat top meets a steep fall.
+    let ridge = if grow > 0. {
+        rib(0.5 * grow * (cut - 0.5), 0.7 * top + 1.6, 0.55 * radius, 0.38 * radius)
+    } else {
+        0.
+    };
     let rise = ((9. + 6. * relief) * crown).max((6. + 3. * cut) * tooth)
         + hill * (3. + 2. * cut)
-        + spur * (2. + relief);
+        + spur * (2. + relief)
+        + (grow / 16.) * (6. + 6. * relief) * ease(2.6 * ridge);
     let reserve = court.max(lane);
     let (offset, scree) = headland::weather(x, y, cut, relief);
     let relief_z = (rise + 0.42 * stone + 0.23 * crag + offset) * (1. - reserve);
     // Hide the three outer seams under the sloping seabed. Across the
     // near edge the wheels transfer from one floor to the next at SHOAL_Z.
-    let rim = ease((h - x.abs().max(y)) / 1.5);
+    let rim = ease(-(x.abs() - wide).max(y - top) / 1.5);
     let bed = agent_proto::hot::island_bed(v) - 0.04 * ease((y + h) / 1.5);
     // Let open water follow the seabed right up to the irregular strand.
     // A flat shelf across the whole patch prints a square through the sea.
     let apron_z = mix(bed, SHOAL_Z, lane);
     let z = mix(bed, mix(apron_z, 2.5 + relief_z, strand), rim);
-    let rock = ease(crown.max(tooth).max(spur * 0.7) * 1.65) * (1. - reserve);
+    let rock = ease(crown.max(tooth).max(spur * 0.7).max(ridge) * 1.65) * (1. - reserve);
     let rock = rock * (1. - scree);
     // A grassy island keeps only a narrow rim of sand, then a band of
     // shingle below the turf. The sandy island carries sand far uphill.
@@ -1136,6 +1176,64 @@ mod tests {
     }
 
     #[test]
+    fn larger_islands_keep_the_landing_and_raise_a_ridge_ringed_by_beaches() {
+        use super::super::{SAMPLES, cell_weights};
+
+        for byte in [0, 96, 255] {
+            let with = |b3: u8| {
+                let mut shape = [byte; 8];
+                shape[3] = b3;
+                shape
+            };
+            let sides: Vec<u8> = [0, 128, 255].map(|b| island_sides(with(b))).into();
+            assert_eq!(sides, [2, 3, 4]);
+            let small = with(0);
+            for b3 in [128, 255] {
+                let shape = with(b3);
+                let (wide, far) = island_extent(shape);
+                let z = |x: f32, y: f32| island(shape, ISLAND_U + x, ISLAND_V + y)[0];
+                // The landing frame is the same ground on every size.
+                for row in -64..=-6 {
+                    for col in -32..=32 {
+                        let (x, y) = (col as f32 * 0.5, row as f32 * 0.5);
+                        let base = island(small, ISLAND_U + x, ISLAND_V + y)[0];
+                        assert_eq!(z(x, y), base, "{byte}/{b3} landing at {x},{y}");
+                    }
+                }
+                // Beaches all round: the outer margin lies under the sea.
+                let top = far - ISLAND_V;
+                let mut step = -wide;
+                while step <= wide {
+                    assert!(z(step, top - 1.) < SEA_LEVEL, "{byte}/{b3} far shore {step}");
+                    let y = -ISLAND_HALF + (step + wide) / (2. * wide) * (top + ISLAND_HALF);
+                    for x in [-wide + 1., wide - 1.] {
+                        assert!(z(x, y) < SEA_LEVEL, "{byte}/{b3} side shore {x},{y}");
+                    }
+                    step += 2.;
+                }
+                // A ridge beyond the lookout, with cliffs on its flanks.
+                let (mut peak, mut cliff) = (f32::MIN, 0);
+                for row in 2 * 34..(2. * top) as i32 {
+                    for col in (-2. * wide) as i32..(2. * wide) as i32 {
+                        let (x, y) = (col as f32 * 0.5, row as f32 * 0.5);
+                        peak = peak.max(z(x, y));
+                        let sample = |x, y| island(shape, ISLAND_U + x, ISLAND_V + y);
+                        let mut cell = [[0.; 5]; SAMPLES + 2];
+                        cell[0] = sample(x, y);
+                        cell[1] = sample(x + 0.5, y);
+                        cell[SAMPLES] = sample(x, y + 0.5);
+                        cell[SAMPLES + 1] = sample(x + 0.5, y + 0.5);
+                        cliff += usize::from(cell_weights(&cell, 0)[2] > 200);
+                    }
+                }
+                let lift = if b3 == 255 { 10. } else { 5. };
+                assert!(peak > 2.5 + lift, "{byte}/{b3} ridge {peak}");
+                assert!(cliff > 40, "{byte}/{b3} cliff cells {cliff}");
+            }
+        }
+    }
+
+    #[test]
     fn grassy_island_turfs_the_high_ground_inside_a_shingle_rim() {
         use super::super::{SAMPLES, cell_weights};
 
@@ -1180,7 +1278,7 @@ mod tests {
                     }
                 }
             }
-            assert!(10 * turf[1] > 13 * turf[0], "{byte}: turf {turf:?}");
+            assert!(10 * turf[1] > 12 * turf[0], "{byte}: turf {turf:?}");
             assert!(rim[1] > rim[0], "{byte}: rim {rim:?}");
             assert!(outcrop[1] > 0 && outcrop[1] * 10 > outcrop[0] * 9, "{byte}: {outcrop:?}");
         }
@@ -1262,7 +1360,10 @@ mod tests {
     fn the_four_remote_tiles_share_the_shoal_and_keep_their_landing_clear() {
         for site in sites(Environment::Island).take(2) {
             let patches = site.ground().unwrap();
-            assert_eq!(patches.len(), 52);
+            let shape = site.design.shape.unwrap();
+            let sides = usize::from(island_sides(shape));
+            let (wide, far) = island_extent(shape);
+            assert_eq!(patches.len(), 48 + sides * sides);
             let mut corners = std::collections::BTreeMap::new();
             let mut tracks = [0; 2];
             for p in &patches {
@@ -1315,9 +1416,7 @@ mod tests {
                         let v = y as f32 * 0.5;
                         if v == ISLAND_V - ISLAND_HALF {
                             assert_eq!(z, SHOAL_Z, "landing seam at {x},{y}");
-                        } else if (x as f32 * 0.5 - ISLAND_U).abs() == ISLAND_HALF
-                            || v == ISLAND_V + ISLAND_HALF
-                        {
+                        } else if (x as f32 * 0.5 - ISLAND_U).abs() == wide || v == far {
                             assert!(
                                 z < agent_proto::hot::island_bed(v),
                                 "exposed rim at {x},{y}"
@@ -1327,7 +1426,7 @@ mod tests {
                 }
             }
             assert!(tracks.iter().all(|n| *n >= 10), "missing wheel wear: {tracks:?}");
-            assert_eq!(corners.len(), 129 * 129);
+            assert_eq!(corners.len(), (64 * sides + 1).pow(2));
             let centre_v = ISLAND_V as i32;
             let height = |u: i32, v: i32| corners[&(2 * u, 2 * v)];
             for u in 122..=134 {

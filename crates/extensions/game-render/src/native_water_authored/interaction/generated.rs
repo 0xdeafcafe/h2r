@@ -219,12 +219,13 @@ impl Water {
 
     // At the island the 128-unit crossing slopes under the narrower
     // landing. The water still covers the shoulders alongside the beach.
+    // Past the near edge any island patch answers: a larger island grows
+    // wider and farther out, and its patches are the only record of that.
     fn offshore_bed(&self, x: f32, y: f32, centre: f32) -> Option<f32> {
         let u = (x - centre).abs();
         let v = y.abs();
         let landing = ISLAND_V - ISLAND_HALF;
-        if u <= ISLAND_HALF
-            && (landing..=ISLAND_V + ISLAND_HALF).contains(&v)
+        if v >= landing
             && let Some(point) = patches::height(&self.bed, x, y)
         {
             return (!point.hole).then_some(point.z);
