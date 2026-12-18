@@ -56,8 +56,10 @@ pub(super) fn sediment([x, y, z]: [f32; 3], cut: f32, sand: f32, gravel: f32) ->
 
 /// Each ebb leaves a dark line of wet stone along the beach, with clean
 /// sand washed smooth between the lines. Bend them with the swash and
-/// break them up. Nothing changes at or below the waterline, so the
-/// seabed and the submerged crossing keep their sand.
+/// break them up now and then. The lines are wide and fully dark, and a
+/// dark wet margin runs along the water, so the banding still reads from
+/// the approach, far out at sea. Nothing changes at or below the
+/// waterline, so the seabed and the submerged crossing keep their sand.
 pub(super) fn ebb_lines([x, y, z]: [f32; 3], cut: f32, sand: f32, gravel: f32) -> (f32, f32) {
     let height = z - SEA_LEVEL;
     if !(0. ..0.75).contains(&height) {
@@ -65,16 +67,19 @@ pub(super) fn ebb_lines([x, y, z]: [f32; 3], cut: f32, sand: f32, gravel: f32) -
     }
     let bend = value(821, [x / 6.3, y / 4.1, 2. * cut]);
     let swash = height + 0.06 * bend;
-    let line = [0.12, 0.32, 0.52]
-        .map(|h| 1. - ease((swash - h).abs() / 0.06))
+    let line = [0.3, 0.52]
+        .map(|h| 1. - ease(((swash - h).abs() - 0.03) / 0.07))
         .into_iter()
         .fold(0., f32::max);
-    let broken = ease(0.55 + 0.6 * value(823, [x / 2.7, y / 1.9, 3. * cut]));
-    let shore = ease(height / 0.05) * (1. - ease((height - 0.6) / 0.15));
-    let dark = line * broken * shore;
-    let clean = (1. - line) * 0.5 * shore;
-    let sand = mix(sand, 1., clean) * (1. - 0.8 * dark);
-    (sand, gravel.max(mix(-0.25, 0.3, dark)))
+    let broken = ease(0.8 + 0.6 * value(823, [x / 4.1, y / 2.9, 3. * cut]));
+    let shore = ease(height / 0.04) * (1. - ease((height - 0.6) / 0.15));
+    let margin = 1. - ease((swash - 0.13) / 0.06);
+    // A little sand always shows through, so the wash never closes
+    // into solid stone.
+    let dark = 0.8 * (line * broken).max(margin) * shore;
+    let clean = (1. - line.max(margin)) * 0.7 * shore;
+    let sand = mix(sand, 1., clean) * (1. - dark);
+    (sand, gravel.max(mix(-0.25, 1., dark)))
 }
 
 /// The share of sand to warm with the sandstone layer on the dry upper
@@ -190,10 +195,15 @@ mod tests {
             // Ebb lines: up the swash zone the sand weight dips and
             // recovers again and again, across the whole beach face.
             let mut turns = 0;
+            let mut strong = Vec::new();
             for x in [-16., -11., -7., 7., 11., 16.] {
-                let rows = (-64..=-40).map(|row| paint(x, row as f32 * 0.5).1[3]);
-                turns += swings(rows, 40);
+                let rows: Vec<u8> = (-64..=-40).map(|row| paint(x, row as f32 * 0.5).1[3]).collect();
+                // Strong enough to read from the approach, far out.
+                let (lo, hi) = rows.iter().fold((255, 0), |(a, b), &s| (a.min(s), b.max(s)));
+                strong.push(hi - lo);
+                turns += swings(rows.into_iter(), 40);
             }
+            assert!(strong.iter().filter(|r| **r >= 170).count() >= 4, "{byte}: faint ebb lines {strong:?}");
             // Without the lines these columns turn at most twice.
             assert!(turns >= 12, "{byte}: {turns} ebb lines");
             bands += turns;
