@@ -689,6 +689,17 @@ pub fn along(set: &Set, from: [f32; 3], to: [f32; 3], radius: f32, cap: usize, o
 /// facing up. `None` when the generation is not the slot's, the slot or cell is
 /// empty, the cell is a hole, or the triangle is the second of a planar cell.
 pub fn face(set: &Set, slot: u8, generation: u8, cell: u16, triangle: u8) -> Option<Face> {
+    let mut out = Face::empty();
+    face_into(set, slot, generation, cell, triangle, &mut out).then_some(out)
+}
+
+/// Whether [`face`] answers a face for the key, building none.
+pub fn is_face(set: &Set, slot: u8, generation: u8, cell: u16, triangle: u8) -> bool {
+    cell_of(set, slot, generation, cell, triangle).is_some()
+}
+
+/// The section's cell and whether it is planar, when [`face`] answers one.
+fn cell_of(set: &Set, slot: u8, generation: u8, cell: u16, triangle: u8) -> Option<([[[f32; 3]; 3]; 2], bool)> {
     let section = set.section(slot)?;
     let grid = &section.grid;
     if set.generation(slot) != generation || triangle > 1 || usize::from(cell) >= CELLS * CELLS {
@@ -700,21 +711,35 @@ pub fn face(set: &Set, slot: u8, generation: u8, cell: u16, triangle: u8) -> Opt
     if planar && triangle == 1 {
         return None;
     }
-    let ring: Vec<[f32; 3]> = if planar {
-        vec![tris[0][0], tris[0][1], tris[0][2], tris[1][2]]
-    } else {
-        tris[usize::from(triangle)].to_vec()
+    Some((tris, planar))
+}
+
+/// [`face`] into `out`, reusing its ring's allocation: `false`, with `out`
+/// unspecified, where [`face`] answers `None`.
+pub fn face_into(set: &Set, slot: u8, generation: u8, cell: u16, triangle: u8, out: &mut Face) -> bool {
+    let Some((tris, planar)) = cell_of(set, slot, generation, cell, triangle) else {
+        return false;
     };
+    out.ring.clear();
+    if planar {
+        out.ring.extend_from_slice(&[tris[0][0], tris[0][1], tris[0][2], tris[1][2]]);
+    } else {
+        out.ring.extend_from_slice(&tris[usize::from(triangle)]);
+    }
+    let ring = &out.ring;
     let n = normal_of(&tris[usize::from(triangle)]);
     let d = dot(n, wide(ring[0]));
     let (mut lo, mut hi) = (ring[0], ring[0]);
-    for p in &ring {
+    for p in ring {
         for a in 0..3 {
             lo[a] = lo[a].min(p[a]);
             hi[a] = hi[a].max(p[a]);
         }
     }
-    Some(Face { ring, plane: [n[0] as f32, n[1] as f32, n[2] as f32, d as f32], min: lo, max: hi })
+    out.plane = [n[0] as f32, n[1] as f32, n[2] as f32, d as f32];
+    out.min = lo;
+    out.max = hi;
+    true
 }
 
 #[cfg(test)]

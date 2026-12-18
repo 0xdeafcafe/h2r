@@ -751,7 +751,7 @@ pub fn level_key_in(g: &impl Memory, wide: Option<&StructureGeo>, key: u32) -> R
         }
         // A live hull's face ([`sim_collision::live_faces`]), not retail's: only
         // the ray collector's live keys have this type.
-        6 => Ok(matches!(sim_collision::live_faces::face(key), sim_collision::live_faces::Lookup::Live(_))),
+        6 => Ok(sim_collision::live_faces::is_live(key)),
         // Types 0 and 7 index past retail's jump table.
         // Retail jumps through garbage for these (table[-1], table[6]).
         kind => Err(data_bail("level_key", format_args!("key {key:#010x} has type {kind}, retail's jump table covers 1..=5"))),
@@ -888,7 +888,7 @@ fn level_child_counted(
     if key >> 29 != sim_collision::live_faces::KEY_TYPE {
         return level_child(g, fp, key, buffer);
     }
-    let stale = matches!(sim_collision::live_faces::face(key), sim_collision::live_faces::Lookup::Stale);
+    let stale = !sim_collision::live_faces::is_live(key);
     let child = level_child(g, fp, key, buffer);
     world.count_live(match (&child, stale) {
         (Err(_), _) => LiveEvent::Bail,

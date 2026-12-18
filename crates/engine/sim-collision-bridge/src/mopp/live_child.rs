@@ -35,7 +35,7 @@ use crate::glue::Memory;
 use crate::preflight::CollisionMemory;
 use runtime::{CpuAbi, GuestFault, TransferAbi};
 use sim_collision::layout;
-use sim_collision::live_faces::{self, KEY_TYPE, Lookup};
+use sim_collision::live_faces::{self, KEY_TYPE};
 use sim_havok::mem::{Journal, Words};
 use sim_collision::wide_level::StructureGeo;
 use sim_havok::structure::build_live;
@@ -53,6 +53,11 @@ const DEFAULT_MATERIAL: u32 = 0x0047_d8e0;
 /// `0xffff`, negative or not below the global count. The first row with a
 /// valid id, or the first with the [`DEFAULT_MATERIAL`] id if there is one.
 /// `None` for no table, no valid row or an unreadable table.
+///
+/// Each live child asks, and the scan reads every row of a table that is tag
+/// data, fixed while the map is loaded: the answer is kept against the words
+/// that locate the table ([`MaterialKey`]), and the row it named is read
+/// again to check it still holds the id it was chosen for.
 fn material_row(g: &impl CollisionMemory) -> Option<u16> {
     let structure = g.u32(layout::ACTIVE_STRUCTURE).ok()?;
     let count = g.u32(structure.wrapping_add(layout::STRUCTURE_MATERIAL_COUNT)).ok()? as i32;
@@ -60,6 +65,54 @@ fn material_row(g: &impl CollisionMemory) -> Option<u16> {
     let scenario = g.u32(layout::SCENARIO).ok()?;
     let globals = g.u32(scenario.wrapping_add(layout::GLOBAL_MATERIAL_COUNT)).ok()? as i32;
     let preferred = g.u16(DEFAULT_MATERIAL).ok()? as i16;
+    let key = MaterialKey { structure, count, table, globals, preferred };
+    let row_id = |row: u16| {
+        g.u16(table.wrapping_add(u32::from(row) * layout::STRUCTURE_MATERIAL_ROW + layout::STRUCTURE_MATERIAL_ID))
+            .ok()
+    };
+    if let Some((held, answer)) = MATERIAL_ROW.get()
+        && held == key
+        && answer.is_none_or(|(row, id)| row_id(row) == Some(id))
+    {
+        return answer.map(|(row, _)| row);
+    }
+    let answer = material_row_scan(g, key);
+    let answer = match answer {
+        Some(row) => Some((row, row_id(row)?)),
+        None => None,
+    };
+    MATERIAL_ROW.set(Some((key, answer)));
+    answer.map(|(row, _)| row)
+}
+
+/// The words [`material_row`]'s answer depends on, besides the table's rows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct MaterialKey {
+    structure: u32,
+    count: i32,
+    table: u32,
+    globals: i32,
+    preferred: i16,
+}
+
+thread_local! {
+    /// The last [`material_row`] answer: its key, and the row with the id it held.
+    static MATERIAL_ROW: std::cell::Cell<Option<(MaterialKey, Option<(u16, u16)>)>> = const { std::cell::Cell::new(None) };
+    /// The face [`write_face`] builds into, kept between calls.
+    static FACE: std::cell::RefCell<live_faces::Face> = const {
+        std::cell::RefCell::new(live_faces::Face::empty())
+    };
+}
+
+/// Forgets the kept [`material_row`] answer (the tests' tables change under it).
+#[cfg(test)]
+pub(crate) fn forget_material_row() {
+    MATERIAL_ROW.set(None);
+}
+
+/// [`material_row`]'s scan of the table, uncached.
+fn material_row_scan(g: &impl CollisionMemory, key: MaterialKey) -> Option<u16> {
+    let MaterialKey { count, table, globals, preferred, .. } = key;
     let mut first = None;
     // The polygon's row is an `i16`: at most 0x8000 rows.
     for row in 0..count.clamp(0, 0x8000) {
@@ -96,30 +149,38 @@ pub(crate) fn write_face(
     key: u32,
     buffer: u32,
 ) -> Result<bool, GuestFault> {
-    match live_faces::face(key) {
-        Lookup::Live(face) => {
-            let Some(material) = material_row(&*g) else {
-                live_faces::note_declined();
-                return Ok(empty_shape(g, buffer).is_ok());
-            };
-            let writes = {
-                let view = View(&*g);
-                let mut j = Journal::new(&view);
-                if build_live(&mut j, buffer, key, &face.ring, material).is_err() {
-                    return Ok(false);
-                }
-                j.finish()
-            };
-            if writes.keys().any(|&at| !g.writable(at, 4)) {
-                return Ok(false);
-            }
-            for (at, v) in writes {
-                g.write_bytes(at, &v.to_le_bytes(), 1)?;
-            }
-            Ok(true)
-        }
-        Lookup::Stale => Ok(empty_shape(g, buffer).is_ok()),
+    // The face is built into the thread's buffer, not a new ring a call.
+    FACE.with_borrow_mut(|face| write_face_in(g, key, buffer, face))
+}
+
+fn write_face_in(
+    g: &mut impl CollisionMemory,
+    key: u32,
+    buffer: u32,
+    face: &mut live_faces::Face,
+) -> Result<bool, GuestFault> {
+    if !live_faces::face_into(key, face) {
+        return Ok(empty_shape(g, buffer).is_ok());
     }
+    let Some(material) = material_row(&*g) else {
+        live_faces::note_declined();
+        return Ok(empty_shape(g, buffer).is_ok());
+    };
+    let writes = {
+        let view = View(&*g);
+        let mut j = Journal::new(&view);
+        if build_live(&mut j, buffer, key, &face.ring, material).is_err() {
+            return Ok(false);
+        }
+        j.finish()
+    };
+    if writes.keys().any(|&at| !g.writable(at, 4)) {
+        return Ok(false);
+    }
+    for (at, v) in writes {
+        g.write_bytes(at, &v.to_le_bytes(), 1)?;
+    }
+    Ok(true)
 }
 
 /// `0x001ef950` at its entry. On a retail map, `Ok(None)` for a key that
@@ -166,6 +227,7 @@ pub fn level_child_on(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use sim_collision::live_faces::Lookup;
     use crate::mopp::ray::callbacks::data;
     use runtime::Guest;
     use runtime::guest::Permissions;
@@ -211,6 +273,8 @@ pub(crate) mod tests {
     /// Invented: the structure at `STRUCTURE`, its table at `TABLE` with one
     /// row per id, and a global table of `GLOBALS_COUNT` materials.
     fn material_table(g: &mut Guest, ids: &[u16]) {
+        // The tests rewrite one table in place, which a map never does.
+        forget_material_row();
         g.set_u32(layout::ACTIVE_STRUCTURE, STRUCTURE).unwrap();
         g.set_u32(STRUCTURE + layout::STRUCTURE_MATERIAL_COUNT, ids.len() as u32)
             .unwrap();
@@ -354,6 +418,32 @@ pub(crate) mod tests {
         // (unchecked table reads in retail) are clear, type byte 1.
         assert_eq!(g.u32(SHAPE + 0x18).unwrap(), 1 << 24 | 3);
         assert_eq!(g.u32(SHAPE + 0x18).unwrap() >> 16 & 0xff, 0);
+    }
+
+    /// The kept answer is the scan's: asked again it is the same row, a moved
+    /// table or a new preferred id is scanned again, and a row that no
+    /// longer holds the id it was chosen for is scanned again.
+    #[test]
+    fn the_kept_material_row_is_the_scans_answer() {
+        let mut g = guest();
+        material_table(&mut g, &[0xffff, 5, 6, 9]);
+        let key = |g: &Guest| MaterialKey {
+            structure: STRUCTURE,
+            count: g.u32(STRUCTURE + layout::STRUCTURE_MATERIAL_COUNT).unwrap() as i32,
+            table: g.u32(STRUCTURE + layout::STRUCTURE_MATERIALS).unwrap(),
+            globals: GLOBALS_COUNT as i32,
+            preferred: g.u16(DEFAULT_MATERIAL).unwrap() as i16,
+        };
+        assert_eq!(material_row(&g), Some(1));
+        assert_eq!(material_row(&g), material_row_scan(&g, key(&g)));
+        g.set_u16(DEFAULT_MATERIAL, 9).unwrap();
+        assert_eq!(material_row(&g), Some(3), "a new preferred id");
+        g.set_u16(TABLE + 3 * layout::STRUCTURE_MATERIAL_ROW + layout::STRUCTURE_MATERIAL_ID, 0xffff).unwrap();
+        assert_eq!(material_row(&g), Some(1), "the kept row changed");
+        assert_eq!(material_row(&g), material_row_scan(&g, key(&g)));
+        let moved = TABLE + 0x80;
+        g.set_u32(STRUCTURE + layout::STRUCTURE_MATERIALS, moved).unwrap();
+        assert_eq!(material_row(&g), material_row_scan(&g, key(&g)), "a moved table");
     }
 
     #[test]

@@ -39,6 +39,13 @@ pub struct Face {
     pub max: [f32; 3],
 }
 
+impl Face {
+    /// No corners: a buffer for [`face_into`] to fill.
+    pub const fn empty() -> Self {
+        Face { ring: Vec::new(), plane: [0.0; 4], min: [0.0; 3], max: [0.0; 3] }
+    }
+}
+
 /// The key's type bits (`key >> 29`). Retail emits 1 to 5.
 pub const KEY_TYPE: u32 = 6;
 /// Faces held at once: the slot is 16 bits.
@@ -286,40 +293,46 @@ impl State {
         self.patches_into(set, min, max, Some((from, to, radius)), before, out);
     }
 
-    /// [`State::face`] for a hull key, or a patch key answered from `set`.
+    /// What `key` answers: a hull key from the held faces, a patch key from `set`.
     fn face_in(&mut self, set: Option<&Set>, key: u32) -> Lookup {
-        let Some((slot, generation, cell, triangle)) = decode_patch(key) else {
-            return self.face(key);
-        };
-        match set.and_then(|s| patches::face(s, slot, generation, cell, triangle)) {
-            Some(face) => {
-                self.stats.children += 1;
-                Lookup::Live(face)
-            }
-            None => {
-                self.stats.stale += 1;
-                Lookup::Stale
-            }
-        }
+        let mut out = Face::empty();
+        if self.lookup(set, key, Some(&mut out)) { Lookup::Live(out) } else { Lookup::Stale }
     }
 
+    #[cfg(test)]
     fn face(&mut self, key: u32) -> Lookup {
-        let live = decode(key).and_then(|(slot, generation)| {
-            let s = self.slots.get(usize::from(slot))?;
-            (s.generation == generation)
-                .then(|| s.face.clone())
-                .flatten()
-        });
-        match live {
-            Some(face) => {
-                self.stats.children += 1;
-                Lookup::Live(face)
-            }
+        self.face_in(None, key)
+    }
+
+    /// [`State::face_in`] with the face built, or not built (`out` none):
+    /// a hull key from the held faces, a patch key from `set`. Whether it
+    /// is live, counted as a child or stale either way.
+    fn lookup(&mut self, set: Option<&Set>, key: u32, out: Option<&mut Face>) -> bool {
+        let live = match decode_patch(key) {
+            Some((slot, generation, cell, triangle)) => set.is_some_and(|s| match out {
+                Some(out) => patches::face_into(s, slot, generation, cell, triangle, out),
+                None => patches::is_face(s, slot, generation, cell, triangle),
+            }),
             None => {
-                self.stats.stale += 1;
-                Lookup::Stale
+                let held = decode(key).and_then(|(slot, generation)| {
+                    let s = self.slots.get(usize::from(slot))?;
+                    (s.generation == generation).then_some(s.face.as_ref()).flatten()
+                });
+                match (held, out) {
+                    (Some(face), Some(out)) => {
+                        out.clone_from(face);
+                        true
+                    }
+                    (held, _) => held.is_some(),
+                }
             }
+        };
+        if live {
+            self.stats.children += 1;
+        } else {
+            self.stats.stale += 1;
         }
+        live
     }
 }
 
@@ -374,6 +387,20 @@ pub fn along(from: [f32; 3], to: [f32; 3], radius: f32, out: &mut Vec<u32>) {
 pub fn face(key: u32) -> Lookup {
     let set = patches::current();
     state().face_in(set.as_deref(), key)
+}
+
+/// [`face`] into `out`, reusing its ring's allocation: whether the key is
+/// live (`out` unspecified when not). Counted as [`face`] counts.
+pub fn face_into(key: u32, out: &mut Face) -> bool {
+    let set = patches::current();
+    state().lookup(set.as_deref(), key, Some(out))
+}
+
+/// Whether [`face`] answers [`Lookup::Live`] for `key`, with no face built.
+/// Counted as [`face`] counts.
+pub fn is_live(key: u32) -> bool {
+    let set = patches::current();
+    state().lookup(set.as_deref(), key, None)
 }
 
 /// The collision world's installer says it reads the faces' bodies.

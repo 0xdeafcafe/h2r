@@ -471,3 +471,44 @@ mod patch_keys {
         assert!(MAX_PATCHES > usize::from(da.0));
     }
 }
+
+/// `face_into` and `is_live` answer as `face` does, for hull and patch keys,
+/// live and stale, into a buffer that held another face, and count the same.
+#[test]
+fn face_into_and_is_live_agree_with_face() {
+    use crate::patches::{Grid, Set};
+    use std::sync::Arc;
+    let heights = (0..65 * 65).map(|i| ((i % 65) * (i / 65 % 3)) as u16 * 4).collect();
+    let flat = vec![512u16; 65 * 65];
+    let set = Set::new().with(&[
+        Arc::new(Grid::new([0, 0], 0, heights, [0; 64]).expect("4,225 samples")),
+        Arc::new(Grid::new([1, 0], 0, flat, [0; 64]).expect("4,225 samples")),
+    ]);
+    let mut s = State::new();
+    s.publish(&[cube(0.0, 2.0), prism(12)]);
+    let mut keys = Vec::new();
+    s.query(Some(&set), [0.0, 0.0, -1.0], [40.0, 2.0, 100.0], &mut keys);
+    s.publish(&[prism(12)]);
+    keys.extend([3 << 29 | 1, key(60_000, 0), patch_key(0, 5, 0, 0), patch_key(1, 0, 3, 1)]);
+    let mut buffer = Face::empty();
+    let (mut live, mut stale) = (0, 0);
+    for k in keys {
+        let want = s.face_in(Some(&set), k);
+        let before = s.stats;
+        let got = s.lookup(Some(&set), k, Some(&mut buffer));
+        assert_eq!(s.lookup(Some(&set), k, None), got, "{k:#x}");
+        assert_eq!((s.stats.children - before.children, s.stats.stale - before.stale), if got { (2, 0) } else { (0, 2) });
+        match want {
+            Lookup::Live(f) => {
+                assert!(got, "{k:#x}");
+                assert_eq!(buffer, f, "{k:#x}");
+                live += 1;
+            }
+            Lookup::Stale => {
+                assert!(!got, "{k:#x}");
+                stale += 1;
+            }
+        }
+    }
+    assert!(live > 0 && stale > 4, "{live} live, {stale} stale");
+}

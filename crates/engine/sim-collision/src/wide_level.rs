@@ -392,10 +392,8 @@ impl KeyAnswer {
                 }
             }
             physics::KEY_TYPE => Self::Unknown,
-            crate::live_faces::KEY_TYPE => match crate::live_faces::face(key) {
-                crate::live_faces::Lookup::Live(_) => Self::Live,
-                crate::live_faces::Lookup::Stale => Self::Stale,
-            },
+            crate::live_faces::KEY_TYPE if crate::live_faces::is_live(key) => Self::Live,
+            crate::live_faces::KEY_TYPE => Self::Stale,
             kind => Self::Foreign(kind),
         }
     }
