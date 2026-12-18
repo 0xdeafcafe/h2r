@@ -251,18 +251,7 @@ impl Layout {
                         &[[25., -3.], [57., -3.], [57., 10.], [25., 4.]],
                     );
                 }
-                basement.cut(
-                    "starter/covenant_rock",
-                    [87., 106.],
-                    s,
-                    &[[13., 5.], [21., 2.], [30., 2.], [30., 8.], [13., 10.]],
-                );
-                basement.cut(
-                    "starter/covenant_rock",
-                    [87., 106.],
-                    s,
-                    &[[25., -4.], [32., -4.], [30., 8.], [26., 6.]],
-                );
+                basement.0.extend(super::super::landscape::overhang::ridge_cave(s, shape)?);
                 basement.place(&mut local, "undercroft", [0.; 3], 0.);
             }
         }

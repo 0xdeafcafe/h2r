@@ -177,7 +177,13 @@ fn ridge(u: f32, v: f32, floor: f32, relief: f32, cut: f32, noise: [f32; 3]) -> 
     let saddle = window(fault, 96., 109., 121. + 15. * cut, 152.);
     z += gulf * (-12. + 2. * stone)
         + ledge * (16. + 8. * peak + (1. - saddle) * (18. + relief * 25.));
-    [z, spur.max(ledge), -0.3 + gulf * 0.7]
+    // Grass gives way to loose earth under the overhanging beds.
+    // Follow the path through the opening, leaving its grade alone.
+    let shade = window(u + stone, 81., 89., 105., 114.)
+        * window(v + crag, 8., 14., 28., 34.);
+    let tread = strip(v + 0.46 * stone, 22., 1.1, 2.4);
+    let gravel = -0.3 + gulf * 0.7 + shade * (0.63 + 0.4 * tread + 0.18 * crag);
+    [z, spur.max(ledge), gravel]
 }
 
 #[cfg(test)]

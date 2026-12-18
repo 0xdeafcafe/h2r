@@ -10,7 +10,7 @@ use std::f32::consts::TAU;
 mod cove;
 mod gorge;
 mod island;
-mod overhang;
+pub(super) mod overhang;
 mod shorefront;
 mod strand;
 

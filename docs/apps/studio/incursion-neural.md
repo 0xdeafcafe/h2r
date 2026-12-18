@@ -252,7 +252,7 @@ as the host. The road sits at elevation 4 in world units.
 | Freight | `gorge` | Descend under two rock arches to a river vault and climb out upstream | −4 / −0.5 |
 | Shore | `island` | Leave the seafront by vehicle and cross the shallows to an offshore island | 4 / 11 on the mainland |
 | Shore | `seafront` | Visit the coastal temple and descend the sand beach to the sea | 4 / 11 |
-| Landing | `ridge` | Double back through a cave, cross the high walk and descend through the basement | 6 / 11 |
+| Landing | `ridge` | Double back under a [split rock roof](../../../crates/apps/studio/src/director/live/place/kit/landscape/overhang.rs), cross the high walk and descend through the basement | 6 / 11 |
 
 The [interior kit](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment/interior.rs)
 fits a wall complex in the gorge and a relic temple on either coast. The
