@@ -650,3 +650,48 @@ fn five_hundred_routes_keep_the_rules_and_their_variety() {
     let islands: usize = table.iter().map(|row| row[1]).sum();
     assert!(islands >= 100, "{islands} islands in 500 runs");
 }
+
+#[test]
+fn a_forced_island_or_causeway_follows_a_forced_seafront_for_every_seed() {
+    use crate::director::live::creative::{ATTEMPTS, Counts, fallbacks, opening};
+    let build = |seed, slot, history: &[Design], previous, counts: Counts, menu| {
+        (0..ATTEMPTS)
+            .find_map(|attempt| {
+                let (plan, _) = propose_with_menu(seed, slot, NEUTRAL, history, attempt, menu, None);
+                let (place, total) = counts.checked(previous, slot, &plan).ok()?;
+                Some((plan, place, total))
+            })
+            .unwrap_or_else(|| panic!("seed {seed} rejected every forced slot {slot}"))
+    };
+    for causeway in [false, true] {
+        let menu = MenuOptions::default().with_forced_coast(!causeway, causeway);
+        for seed in [0, 1, 7, 42, 1234, 0xdead_beef] {
+            let (start, opening_design) = opening(seed).unwrap();
+            let counts = Counts::default().including(&start).unwrap();
+            let (first, shore, counts) = build(seed, 1, &[opening_design], &start, counts, menu);
+            assert_eq!(first.design.environment, Some(Environment::Seafront), "{seed}");
+            assert!(first.design.shape.unwrap()[5] < 128);
+            let history = [first.design];
+            let (second, island, _) = build(seed, 2, &history, &shore, counts, menu);
+            assert_eq!(second.design.environment, Some(Environment::Island), "{seed}");
+            assert_eq!(second.design.shape.unwrap()[1] & 64 != 0, causeway, "{seed}");
+            assert!(route_allows(&second.design, 2, &history));
+            let via = &island.report["checks"]["sea_drive"]["via"];
+            assert_eq!(via == "causeway", causeway, "{seed}: {via}");
+        }
+    }
+    let forced = MenuOptions::default().with_forced_coast(true, false);
+    // A destination 1 fallback still keeps the island slot valid.
+    let ladder = fallbacks(1, &[], forced);
+    assert_eq!(ladder[0].design.environment, Some(Environment::Seafront));
+    let mut island = Plan::default().design;
+    forced.force_coast(2, &mut island, &[ladder[0].design]);
+    assert_eq!(island.environment, Some(Environment::Island));
+    // Never against the rules: no island after a gorge, nothing past slot 2.
+    let gorge = Design { environment: Some(Environment::Gorge), ..Plan::default().design };
+    let mut design = gorge;
+    forced.force_coast(2, &mut design, &[gorge]);
+    assert_eq!(design, gorge);
+    forced.force_coast(3, &mut design, &[island]);
+    assert_eq!(design, gorge);
+}

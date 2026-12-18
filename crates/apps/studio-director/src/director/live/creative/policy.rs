@@ -400,6 +400,7 @@ fn select(
         // draw's section even when its unconstrained exit was a pass.
         menu.apply(slot, &mut plan, Some(section(&y)));
         follow_route(&mut plan.design, &y, slot, history);
+        menu.force_coast(slot, &mut plan.design, history);
         (plan, y, travel_weight)
     };
     let score = |plan: Plan, y: Output, travel_weight: f32| {

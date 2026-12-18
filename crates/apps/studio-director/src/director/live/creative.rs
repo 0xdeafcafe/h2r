@@ -68,7 +68,7 @@ pub fn fallbacks(slot: u32, history: &[Design], menu: super::MenuOptions) -> Vec
         ]
         .map(|(environment, kind)| (environment, kind, scale))
     });
-    rungs
+    let mut plans: Vec<_> = rungs
         .filter_map(|(environment, kind, scale)| {
             let mut plan = Plan::default();
             plan.design = Design {
@@ -81,8 +81,14 @@ pub fn fallbacks(slot: u32, history: &[Design], menu: super::MenuOptions) -> Vec
             menu.apply(slot, &mut plan, None);
             policy::route_allows(&plan.design, slot, history).then_some(plan)
         })
-        .take(FALLBACK_TRIES)
-        .collect()
+        .collect();
+    // A forced coast tries its seafront first, so destination 2 can still
+    // raise the island after a fallback.
+    if menu.forces_coast() && slot == 1 {
+        plans.sort_by_key(|p| p.design.environment != Some(Environment::Seafront));
+    }
+    plans.truncate(FALLBACK_TRIES);
+    plans
 }
 
 pub fn opening(seed: u32) -> Result<(Place, Design), String> {

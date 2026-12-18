@@ -468,6 +468,51 @@ fn check_webs(place: &Place, world: &World<'_>) -> Result<(), String> {
     )
 }
 
+/// Radius of the pickup zone the host checks around the extraction spot
+/// (game `incursion/native/extraction.rs`, `ZONE`).
+const EXTRACTION_ZONE: f32 = 6.;
+// Open air the held transport needs over the zone, and the court's
+// candidate offsets from the exit point, nearest first.
+const EXTRACTION_SKY: f32 = 30.;
+const EXTRACTION_SPOTS: [[f32; 2]; 9] =
+    [[2., 0.], [-2., 0.], [6., 0.], [2., 5.], [2., -5.], [-2., 5.], [-2., -5.], [6., 5.], [6., -5.]];
+
+/// The run's finish line on the turning court: a level spot the player
+/// can stand on, walked to from the exit and back, with a clear column
+/// of air for the Pelican to hold over the whole zone.
+fn extraction(world: &World<'_>, place: &Place) -> Result<Value, String> {
+    let [ex, ey, _] = place.exit;
+    let mut why = String::new();
+    for [dx, dy] in EXTRACTION_SPOTS {
+        let spot = |world: &World<'_>| -> Result<Value, String> {
+            let (x, y) = (ex + dx, ey + dy);
+            let z = world.z(x, y)?;
+            for k in 0..8 {
+                let a = k as f32 * std::f32::consts::FRAC_PI_4;
+                let rim = world.z(x + 3. * a.cos(), y + 3. * a.sin())?;
+                if (rim - z).abs() > 0.5 {
+                    return Err(format!("uneven pickup at {x},{y}"));
+                }
+            }
+            world.clear([x, y, z], 1.5, 2.)?;
+            world.clear([x, y, z + 2.], EXTRACTION_ZONE, EXTRACTION_SKY)?;
+            let from = [ex, ey, world.z(ex, ey)?];
+            let at = [x, y, z];
+            let grade = if (dx, dy) == (0., 0.) {
+                0.
+            } else {
+                world.walk_both_ways(&[from, at], ["extraction walk", "extraction return"])?
+            };
+            Ok(json!({"pickup":at, "zone":EXTRACTION_ZONE, "sky":EXTRACTION_SKY, "walk_grade_deg":grade}))
+        };
+        match spot(world) {
+            Ok(found) => return Ok(found),
+            Err(e) => why = e,
+        }
+    }
+    Err(format!("no clear extraction spot on the turning court: {why}"))
+}
+
 pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, String> {
     let mut world = World {
         cells: BTreeMap::new(),
@@ -755,6 +800,9 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         "exit_sealed": !world.gate.is_empty(),
         "portal_webs": place.webs.len(),
     });
+    if place.gate.is_empty() {
+        checks["extraction"] = extraction(&world, place)?;
+    }
     if let Some(shape) = place.shape
         && let Some(walk) = world.fork(place, alternative, shape[6] >= 128)?
     {

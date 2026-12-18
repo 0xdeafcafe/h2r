@@ -826,3 +826,44 @@ fn larger_islands_hold_a_level_camp_with_cover_and_a_trail_and_a_peninsula_guard
     }
     assert_eq!(seen, [8, 8, 8]);
 }
+
+#[test]
+fn every_terminal_place_offers_a_checked_extraction_on_its_turning_court() {
+    use super::{Environment, Kind, Scale, Side};
+    let mut seen = 0;
+    for environment in [None, Some(Environment::Gorge), Some(Environment::Island), Some(Environment::Seafront), Some(Environment::Ridge)] {
+        let kind = match environment {
+            Some(Environment::Gorge) => Kind::Freight,
+            Some(Environment::Island | Environment::Seafront) => Kind::Shore,
+            Some(Environment::Ridge) => Kind::Landing,
+            None => Kind::default(),
+        };
+        for side in [Side::North, Side::South] {
+            for scale in [Scale::Compact, Scale::Wide] {
+                for shape in [None, Some([128; 8]), Some([40, 200, 90, 220, 10, 170, 60, 250])] {
+                    if environment.is_some() && shape.is_none() {
+                        continue;
+                    }
+                    let design = Design { environment, kind, side, scale, shape, ..Design::default() };
+                    let place = match build(MAX_INDEX, &design) {
+                        Ok(place) => place,
+                        Err(e) => {
+                            assert!(!e.contains("extraction"), "{design:?}: {e}");
+                            continue;
+                        }
+                    };
+                    let pickup = &place.report["checks"]["extraction"];
+                    let at: [f32; 3] = serde_json::from_value(pickup["pickup"].clone()).unwrap();
+                    let [end, centre, floor] = place.exit;
+                    assert!((place.reveal_x..=end + 6.).contains(&at[0]), "{design:?} {at:?}");
+                    assert!((at[1] - centre).abs() <= 11. && (at[2] - floor).abs() <= 1.5, "{design:?} {at:?}");
+                    assert_eq!(pickup["zone"], 6.);
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert!(seen >= 20, "{seen}");
+    // Nonterminal places end in a portal, not a pickup.
+    assert!(build(3, &Design::default()).unwrap().report["checks"]["extraction"].is_null());
+}

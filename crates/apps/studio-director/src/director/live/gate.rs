@@ -2,7 +2,7 @@
 //! when a newer sample arrived while the model was thinking. The game
 //! worker checks the same stamp again immediately before acting.
 
-use super::place::{Design, Exit, MAX_INDEX};
+use super::place::{Design, Environment, Exit, Kind, MAX_INDEX};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -29,6 +29,12 @@ pub enum Sequence {
 pub struct MenuOptions {
     objectives: Option<Sequence>,
     exits: Option<Exit>,
+    /// Test-only forcing from `h2 play --incursion-force`: the run's one
+    /// island on destination 2 after a seafront, with or without a causeway.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    island: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    causeway: bool,
 }
 
 impl TryFrom<u32> for MenuOptions {
@@ -47,13 +53,51 @@ impl TryFrom<u32> for MenuOptions {
             2 => Some(Exit::Pass),
             _ => return Err("unsupported Incursion variant options"),
         };
-        Ok(Self { objectives, exits })
+        Ok(Self { objectives, exits, ..Self::default() })
     }
 }
 
 impl MenuOptions {
     pub fn director_objectives(self) -> bool {
         self.objectives.is_none()
+    }
+
+    /// Force the run's one island: a seafront on destination 1 and the
+    /// island straight after it on destination 2, as the route rules
+    /// require. A causeway implies the island. Both stay off the
+    /// Incursion variant's option bits.
+    pub fn with_forced_coast(mut self, island: bool, causeway: bool) -> Self {
+        self.island = island || causeway;
+        self.causeway = causeway;
+        self
+    }
+
+    pub fn forces_coast(self) -> bool {
+        self.island
+    }
+
+    /// Applied to every candidate after the route rules. Each keeps the
+    /// drawn shape, with the cut control on the forced side. The island
+    /// is forced only where the rules allow it: straight after a
+    /// published seafront (a fallback on destination 1 can break that).
+    pub fn force_coast(self, slot: u32, design: &mut Design, history: &[Design]) {
+        let (environment, cut) = match slot {
+            1 if self.island => (Environment::Seafront, false),
+            2 if self.island => (Environment::Island, true),
+            _ => return,
+        };
+        let mut forced = Design { kind: Kind::Shore, environment: Some(environment), ..*design };
+        if let Some(shape) = &mut forced.shape {
+            shape[5] = if cut { shape[5].max(128) } else { shape[5].min(127) };
+            if cut && self.causeway {
+                shape[1] |= 64;
+            } else if cut {
+                shape[1] &= !64;
+            }
+        }
+        if super::creative::policy::route_allows(&forced, slot, history) {
+            *design = forced;
+        }
     }
 
     pub fn apply(self, index: u32, plan: &mut Plan, section: Option<[u8; 3]>) {
