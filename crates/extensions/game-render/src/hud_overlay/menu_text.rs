@@ -26,7 +26,7 @@ impl MenuText {
         let face = self.fonts.font(i16::try_from(font).ok()?)?;
         let laid = shape_label_wrap(
             &face, units, rect, alignment, true, &TextLayout::default(),
-            &crate::icons::shown_unit_now, wrap, self.sprites.as_deref(),
+            &crate::icons::shown_unit_now, wrap, self.sprites.as_deref(), true,
         )?;
         Some(laid.into_iter().map(|g| g.glyph).collect())
     }
@@ -130,12 +130,20 @@ fn shape_label(
     layout: &TextLayout,
     shown: &dyn Fn(u16) -> u16,
 ) -> Option<Vec<UiGlyph>> {
-    shape_label_wrap(font, units, rect, alignment, buttons, layout, shown, true, None)
+    shape_label_wrap(font, units, rect, alignment, buttons, layout, shown, true, None, false)
 }
 
 /// What stops a label before its glyph metrics are read. The font's
 /// pictures (swatches, medals) are characters too, drawn as they are: no
 /// active-device replacement.
+///
+/// With `scanner` (the string draw `0x0001f070`, and the HUD text that
+/// draws through it) every unit is a character, as the line scanner
+/// `0x0013f5a0` takes it: only the end (0), a tab (9), a line feed (10,
+/// skipped), a return (13) and the alignment units (`0xe405`..`0xe407`)
+/// are its own, and any other unit draws the glyph the font's character
+/// map gives it (record 0, the font's stand-in, for a unit it lacks).
+#[allow(clippy::too_many_arguments)]
 fn unlaid_before_metrics(
     font: &Font<'_>,
     units: &[u16],
@@ -143,6 +151,7 @@ fn unlaid_before_metrics(
     buttons: bool,
     layout: &TextLayout,
     sprites: Option<&Glyphs>,
+    scanner: bool,
 ) -> Option<&'static str> {
     let button = |u: &u16| buttons && BUTTON_GLYPHS.contains(u);
     let icon = |u: &u16| buttons && scene_extract::ui::is_icon(*u);
@@ -157,7 +166,7 @@ fn unlaid_before_metrics(
     };
     if font.header.unknown[0] != 0 {
         Some("font_header")
-    } else if !units.iter().all(|u| laid(u) || button(u) || icon(u) || picture(u)) {
+    } else if !scanner && !units.iter().all(|u| laid(u) || button(u) || icon(u) || picture(u)) {
         Some("text_unit")
     } else if !rect.iter().all(|v| v.is_finite() && v.fract() == 0.0 && v.abs() < 65536.0) || !layout.scale.is_finite() {
         Some("rect")
@@ -168,7 +177,7 @@ fn unlaid_before_metrics(
 
 /// Why [`shape_label`] gave `None`, as a `scene_extract::ui::UNLAID` name.
 fn unlaid(font: &Font<'_>, units: &[u16], rect: [f32; 4], buttons: bool, layout: &TextLayout) -> &'static str {
-    unlaid_before_metrics(font, units, rect, buttons, layout, None).unwrap_or("metrics")
+    unlaid_before_metrics(font, units, rect, buttons, layout, None, false).unwrap_or("metrics")
 }
 
 /// [`shape_label`] with the font state's wrap bit: clear, a line never
@@ -184,9 +193,10 @@ fn shape_label_wrap(
     shown: &dyn Fn(u16) -> u16,
     wrap: bool,
     sprites: Option<&Glyphs>,
+    scanner: bool,
 ) -> Option<Vec<UiGlyph>> {
     let button = |u: &u16| buttons && BUTTON_GLYPHS.contains(u);
-    if unlaid_before_metrics(font, units, rect, buttons, layout, sprites).is_some() {
+    if unlaid_before_metrics(font, units, rect, buttons, layout, sprites, scanner).is_some() {
         return None;
     }
     let [left, top, right, bottom] = rect;
@@ -304,11 +314,51 @@ mod tests {
         assert_eq!(shape(&face, &[0xe100], [0.; 4], Justify::Left, true, &plain, &|u| u), Some(Vec::new()), "the font's empty glyph");
         assert!(shape(&face, &[0xe501], [0.; 4], Justify::Left, true, &plain, &|u| u).is_none(), "not a button");
         for (medal, _) in font::medals::MEDALS {
-            assert_eq!(unlaid_before_metrics(&face, &[medal], [0.; 4], true, &plain, None), None);
+            assert_eq!(unlaid_before_metrics(&face, &[medal], [0.; 4], true, &plain, None, false), None);
         }
         // A refused label names why: the unit, a fractional rectangle.
         assert_eq!(unlaid(&face, &[0xe501], [0.; 4], true, &plain), "text_unit");
         assert_eq!(unlaid(&face, &[u16::from(b'x')], [0.5, 0., 1., 1.], true, &plain), "rect");
+    }
+
+    /// The string draw's scanner (`0x0013f5a0`) takes every unit but its
+    /// own controls as a character: a bar, a dash past the menus' range, a
+    /// private unit past the buttons each draw the
+    /// glyph the character map gives them (here the stand-in, record 0,
+    /// with no pixels), so the line around them still lays out. A menu
+    /// label keeps refusing them by name.
+    #[test]
+    fn the_string_scanner_lays_out_every_unit_but_its_controls() {
+        let data = font::RECORDS_OFFSET + 2 * font::RECORD_LEN;
+        let mut bytes = vec![0; data + 1];
+        let h = font::HEADER_OFFSET;
+        bytes[h..h + 4].copy_from_slice(&font::MAGIC.to_le_bytes());
+        bytes[h + 4] = 3; // ascent
+        bytes[h + 6] = 1; // descent
+        bytes[h + 12] = 2; // records
+        bytes[h + 24] = 1; // pixel stream bytes
+        bytes[font::CHARMAP_OFFSET + usize::from(b'x') * 4] = 1;
+        bytes[font::RECORDS_OFFSET] = 1; // the stand-in advances one pixel
+        let r = font::RECORDS_OFFSET + font::RECORD_LEN;
+        bytes[r] = 2; // advance
+        bytes[r + 2] = 1; // stream length
+        bytes[r + 4] = 1; // width
+        bytes[r + 6] = 1; // height
+        bytes[r + 10] = 2; // distance above baseline
+        bytes[r + 12..r + 16].copy_from_slice(&(data as u32).to_le_bytes());
+        let face = Font::parse(&bytes).unwrap();
+        let plain = TextLayout::default();
+        let rect = [10., 20., 100., 40.];
+        for odd in [u16::from(b'|'), 0x2014, 0xe417] {
+            let units = [u16::from(b'x'), odd, u16::from(b'x')];
+            let laid = shape_label_wrap(&face, &units, rect, Justify::Left, true, &plain, &|u| u, false, None, true)
+                .unwrap_or_else(|| panic!("{odd:#x} is a character of the scanner"));
+            let at: Vec<f32> = laid.iter().map(|g| g.glyph.rect[0]).collect();
+            // The stand-in moves the pen one pixel between the two x's.
+            assert_eq!(at, [10., 13.], "{odd:#x}");
+            assert!(shape_label_wrap(&face, &units, rect, Justify::Left, true, &plain, &|u| u, false, None, false).is_none());
+            assert_eq!(unlaid(&face, &units, rect, true, &plain), "text_unit");
+        }
     }
 
     #[test]

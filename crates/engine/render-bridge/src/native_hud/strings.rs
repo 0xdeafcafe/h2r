@@ -130,15 +130,62 @@ impl StringCall {
 pub struct StringRun {
     /// The engine font.
     pub font: u16,
-    /// The glyph quads in the guest's order, in the window's pixels.
+    /// The glyph quads in the guest's order, in the window's pixels: with
+    /// [`StringRun::shadowed`], each glyph's shadow then the glyph.
     pub quads: Vec<GlyphQuad>,
     /// The window's left and top in the frame: the quads' origin.
     pub origin: [f32; 2],
+    /// The cut (`0x0013f700`): left, top, right, bottom in the window's
+    /// pixels. A glyph draws only inside it; its shadow, one pixel right
+    /// and down of the cut glyph, inside it moved by one ([`Self::cut_of`]).
+    pub clip: [f32; 4],
+    /// The quads come in pairs, the shadow first.
+    pub shadowed: bool,
     /// The batch's blend.
     pub blend: OverlayBlend,
     /// The line is the user's prompt ("Hold X to pick up ...", [`is_prompt`]):
     /// the headset draw stands it where it is read.
     pub prompt: bool,
+}
+
+impl StringRun {
+    /// The cut quad `n` draws inside, in the window's pixels: the run's
+    /// [`clip`](Self::clip), or for a shadow that clip one pixel right and
+    /// down (the guest draws the shadow at the cut glyph plus one, so the
+    /// shadow of a glyph cut at the clip's right edge reaches one past it).
+    pub fn cut_of(&self, n: usize) -> [f32; 4] {
+        if self.shadowed && n % 2 == 0 {
+            self.clip.map(|v| v + 1.0)
+        } else {
+            self.clip
+        }
+    }
+}
+
+/// `0x0001f0ca`..`0x0001f1ce`: the cut the draw hands the line renderer,
+/// top, left, bottom, right in the window's pixels. With no clip
+/// rectangle (EAX 0) the whole window, `(0, 0)` to its height and width;
+/// with one, its top and left no less than 0 and its bottom and right no
+/// more than the window's height and width.
+pub fn cut(window: [i16; 4], clip: Option<[i16; 4]>) -> [i16; 4] {
+    let [wt, wl, wb, wr] = window.map(i32::from);
+    let (height, width) = (wb - wt, wr - wl);
+    match clip {
+        None => [0, 0, height as i16, width as i16],
+        Some([t, l, b, r]) => {
+            let [t, l, b, r] = [t, l, b, r].map(i32::from);
+            [t.max(0) as i16, l.max(0) as i16, b.min(height) as i16, r.min(width) as i16]
+        }
+    }
+}
+
+/// Whether `0x0013f700` draws the glyph at `rect` (`[x0, y0, x1, y1]`)
+/// inside `clip` (left, top, right, bottom): what is left of it after the
+/// cut has a width and a height above 0 (`0x0013f9b3`..`0x0013f9bb`).
+pub fn survives(rect: [f32; 4], clip: [f32; 4]) -> bool {
+    let width = rect[2].min(clip[2]) - rect[0].max(clip[0]);
+    let height = rect[3].min(clip[3]) - rect[1].max(clip[1]);
+    width > 0.0 && height > 0.0
 }
 
 fn four(mem: &dyn GuestMemory, at: u32) -> Option<[f32; 4]> {
@@ -192,9 +239,6 @@ pub fn lay_out(mem: &dyn GuestMemory, call: &StringCall, fonts: &dyn UiText) -> 
     if call.extra != [0; 2] {
         return Err("extra");
     }
-    if call.clip != 0 {
-        return Err("clip");
-    }
     let font = u16::try_from(read(mem.u32(FONT).ok())?).map_err(|_| "font")?;
     if read(mem.u16(TABS).ok())? != 0 {
         return Err("tabs");
@@ -232,7 +276,7 @@ pub fn lay_out(mem: &dyn GuestMemory, call: &StringCall, fonts: &dyn UiText) -> 
         return Err("icon");
     }
     let screen = read(hud::screen(mem))?;
-    let [wt, wl, wb, wr] = screen.window;
+    let [wt, wl, _, _] = screen.window;
     // `0x0001f0da`: the frame less the window's corner.
     let [top, left, bottom, right] = if call.rect != 0 {
         read(shorts(mem, call.rect))?
@@ -241,9 +285,13 @@ pub fn lay_out(mem: &dyn GuestMemory, call: &StringCall, fonts: &dyn UiText) -> 
         [f[0].wrapping_sub(wt), f[1].wrapping_sub(wl), f[2].wrapping_sub(wt), f[3].wrapping_sub(wl)]
     };
     let rect = [left, top, right, bottom].map(f32::from);
+    // `0x0001f0ca`: the cut, the window's or the clip rectangle's inside it.
+    let clip = if call.clip != 0 { Some(read(shorts(mem, call.clip))?) } else { None };
+    let [ct, cl, cb, cr] = cut(screen.window, clip).map(f32::from);
+    let clip = [cl, ct, cr, cb];
     // With the wrap bit clear the line never breaks (`0x0013f061` skips
     // the break, `0x0013f089` scans on): a glyph past the right edge is
-    // drawn where it falls, cut only by the window (`clipped`).
+    // drawn where it falls, cut only by the cut.
     let glyphs = if wrap {
         fonts.shape_buttons(font, &units, rect, justify)
     } else {
@@ -253,22 +301,19 @@ pub fn lay_out(mem: &dyn GuestMemory, call: &StringCall, fonts: &dyn UiText) -> 
     let colour = read(four(mem, COLOUR))?;
     let shadow = if read(mem.u8(SHADOW_ON).ok())? != 0 { Some(read(four(mem, SHADOW))?) } else { None };
     let (main, shadow) = walk::text_colours(&colour, shadow.as_ref()).ok_or("colour")?;
-    let glyphs: Vec<(u32, [f32; 4])> = glyphs.iter().map(|g| (g.index, g.rect)).collect();
+    // `0x0013f700` cuts each glyph to the cut and leaves out one with
+    // nothing left, its shadow with it; the host scissors the rest
+    // (`StringRun::cut_of`), which covers the cut glyph's pixels.
+    let glyphs: Vec<(u32, [f32; 4])> = glyphs.iter().filter(|g| survives(g.rect, clip)).map(|g| (g.index, g.rect)).collect();
     // `0x0001f490`: an untinted button glyph is white at the string's alpha.
     let white: Vec<u32> = units.iter().filter(|&&u| walk::untinted(u)).map(|&u| fonts.glyph(font, u).ok_or("shape")).collect::<Result<_, _>>()?;
     let quads = walk::text_quads(&glyphs, &white, main, shadow);
-    // `0x0013f700` cuts a glyph to the window: Rust draws none it would.
-    let (width, height) = (f32::from(wr.wrapping_sub(wl)), f32::from(wb.wrapping_sub(wt)));
-    let inside = |q: &GlyphQuad| q.rect[0] >= 0.0 && q.rect[1] >= 0.0 && q.rect[2] <= width && q.rect[3] <= height;
-    if !quads.iter().all(inside) {
-        return Err("clipped");
-    }
     let blend = OverlayBlend::On {
         source: read(mem.u32(BLEND_SOURCE).ok())?,
         dest: read(mem.u32(BLEND_DEST).ok())?,
         equation: read(mem.u32(BLEND_EQUATION).ok())?,
     };
-    Ok(StringRun { font, quads, origin: [f32::from(wl), f32::from(wt)], blend, prompt: is_prompt(mem, call) })
+    Ok(StringRun { font, quads, origin: [f32::from(wl), f32::from(wt)], clip, shadowed: shadow.is_some(), blend, prompt: is_prompt(mem, call) })
 }
 
 /// The wrapper `0x0001fa30` (a plain string at the default scale) and its
@@ -575,7 +620,6 @@ mod tests {
         assert_eq!(refusal(&|_, c| c.leading = 2), "leading");
         assert_eq!(refusal(&|_, c| c.scale = 0.5), "scale");
         assert_eq!(refusal(&|_, c| c.extra = [0, 4]), "extra");
-        assert_eq!(refusal(&|_, c| c.clip = 0x10), "clip");
         assert_eq!(refusal(&|m, _| { m.put_u32(FONT, 0x1_0000); }), "font");
         assert_eq!(refusal(&|m, _| { m.put_u16(TABS, 2); }), "tabs");
         assert_eq!(refusal(&|m, _| { m.put_u16(INDENTS[1], 4); }), "indent");
@@ -593,8 +637,6 @@ mod tests {
         // A button glyph the host's fonts do not lay out.
         assert_eq!(refusal(&|m, _| { m.put_u32(UNITS, 0xe100); }), "shape");
         assert_eq!(refusal(&|m, _| { m.put_f32(COLOUR + 4, 2.0); }), "colour");
-        // Past the window: the guest cuts the glyph.
-        assert_eq!(refusal(&|m, _| { m.put_u16(RECT + 2, 0xfffc); }), "clipped");
         // Past the rectangle with no wrap: the line does not break, the
         // glyphs are drawn where they fall.
         let mut m = plain();
@@ -672,6 +714,57 @@ mod tests {
         let laid = lay_out(&m, &call(&m), &Cells).unwrap();
         assert_eq!(go(&mut m), Ok(Entry::Draw(laid)));
         assert_eq!(go(&mut m).map(|_| draws(&m)), Ok(2));
+    }
+
+    /// The cut `0x0001f0ca` hands the line renderer: the window's whole
+    /// size, or the clip rectangle with its top and left no less than 0
+    /// and its bottom and right no more than the window's.
+    #[test]
+    fn the_cut_is_the_window_or_the_clip_inside_it() {
+        let window = [8, 16, 488, 656];
+        assert_eq!(cut(window, None), [0, 0, 480, 640]);
+        assert_eq!(cut(window, Some([-3, -9, 700, 900])), [0, 0, 480, 640]);
+        assert_eq!(cut(window, Some([21, 45, 100, 300])), [21, 45, 100, 300]);
+        assert_eq!(cut([240, 0, 480, 640], Some([10, 10, 400, 400])), [10, 10, 240, 400], "a lower split view");
+    }
+
+    /// A glyph past the cut is drawn cut (`0x0013f700`), not refused: one
+    /// with something left keeps its quad and the host scissors it to the
+    /// cut, its shadow to the cut one pixel right and down; one with
+    /// nothing left is left out with its shadow.
+    #[test]
+    fn a_glyph_past_the_cut_is_cut_and_one_wholly_out_is_left_out() {
+        // "hi" from 4 left of the window: the h is cut, the i whole.
+        let mut m = plain();
+        m.put_u16(RECT + 2, 0xfffc);
+        let run = lay_out(&m, &call(&m), &Cells).unwrap();
+        assert_eq!(run.quads.len(), 4);
+        assert_eq!(run.quads[1].rect, [-4.0, 22.0, 4.0, 32.0]);
+        assert_eq!(run.clip, [0.0, 0.0, 640.0, 480.0]);
+        assert!(run.shadowed);
+        assert_eq!(run.cut_of(0), [1.0, 1.0, 641.0, 481.0], "the shadow's");
+        assert_eq!(run.cut_of(1), run.clip, "the glyph's");
+        // A clip rectangle (EAX): the h, 40 to 48, has nothing left right of
+        // 49, so it and its shadow are left out.
+        const CLIP: u32 = 0x3900;
+        let mut m = plain();
+        for (i, v) in [25i16, 49, 100, 700].into_iter().enumerate() {
+            m.put_u16(CLIP + 2 * i as u32, v as u16);
+        }
+        let c = StringCall { clip: CLIP, ..call(&m) };
+        let run = lay_out(&m, &c, &Cells).unwrap();
+        assert_eq!(run.clip, [49.0, 25.0, 640.0, 100.0]);
+        let indices: Vec<u32> = run.quads.iter().map(|q| q.index).collect();
+        assert_eq!(indices, [u32::from(b'i'); 2]);
+        // An empty cut draws nothing.
+        m.put_u16(CLIP + 6, 30);
+        assert!(lay_out(&m, &c, &Cells).unwrap().quads.is_empty());
+        // Without a shadow every quad is a glyph and takes the cut itself.
+        let mut m = plain();
+        m.put_u8(SHADOW_ON, 0);
+        let run = lay_out(&m, &call(&m), &Cells).unwrap();
+        assert!(!run.shadowed);
+        assert_eq!(run.cut_of(0), run.clip);
     }
 
     #[test]

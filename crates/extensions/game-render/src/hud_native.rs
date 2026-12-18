@@ -400,6 +400,39 @@ fn runs(quads: &[GlyphQuad], origin: [f32; 2]) -> Vec<([f32; 4], Vec<OverlayGlyp
         .collect()
 }
 
+/// A string's runs as [`runs`] makes them, a run also ending where the
+/// quads' cut changes (a shadow's is the glyph's one pixel right and
+/// down): each run's colour, its cut in the frame and its glyphs.
+fn string_runs(run: &StringRun) -> Vec<([f32; 4], ClipRect, Vec<OverlayGlyph>)> {
+    let [x, y] = run.origin;
+    let mut out: Vec<(u32, ClipRect, Vec<OverlayGlyph>)> = Vec::new();
+    for (n, quad) in run.quads.iter().enumerate() {
+        let [x0, y0, x1, y1] = quad.rect;
+        let glyph = OverlayGlyph { index: quad.index, rect: [x0 + x, y0 + y, x1 + x, y1 + y] };
+        let [l, t, r, b] = run.cut_of(n);
+        let cut = frame_clip([l + x, t + y, r + x, b + y]);
+        match out.last_mut() {
+            Some((colour, at, glyphs)) if *colour == quad.colour && *at == cut => glyphs.push(glyph),
+            _ => out.push((quad.colour, cut, vec![glyph])),
+        }
+    }
+    out.into_iter()
+        .map(|(colour, cut, glyphs)| {
+            let [b, g, r, a] = colour.to_le_bytes();
+            ([r, g, b, a].map(|v| f32::from(v) / 255.0), cut, glyphs)
+        })
+        .collect()
+}
+
+/// A rectangle (left, top, right, bottom, frame pixels) as the overlay's
+/// scissor: the part of it right of and below the frame's corner, whole
+/// pixels (the cut's edges are the guest's `i16`s).
+fn frame_clip([l, t, r, b]: [f32; 4]) -> ClipRect {
+    let at = |v: f32| v.round().max(0.0) as u32;
+    let (x0, y0, x1, y1) = (at(l), at(t), at(r), at(b));
+    ClipRect { x: x0, y: y0, width: x1.saturating_sub(x0), height: y1.saturating_sub(y0) }
+}
+
 /// The text as overlay runs over the glyph pages of its font, drawn by
 /// its shader's words with each run's colour as the diffuse.
 pub fn build_text(m: &TextMaterial, text: &WalkText, size: [u32; 2], clip: ClipRect) -> Option<Overlay> {
@@ -463,11 +496,17 @@ pub fn draw_text(
 /// A string of the string draw (`render_bridge::native_hud::strings`)
 /// as overlay runs over the glyph pages of its font: the batch's glyph
 /// material (the glyphs' coverage times each run's colour) with its
-/// blend, each run's colour the quads' packed colour.
+/// blend, each run's colour the quads' packed colour. Each run draws
+/// inside `clip` and its quads' cut (`StringRun::cut_of`, the guest's
+/// `0x0013f700`), so a glyph past the cut shows only its part inside.
 pub fn build_string(run: &StringRun, size: [u32; 2], clip: ClipRect) -> Option<Overlay> {
     let material = OverlayMaterial { blend: run.blend, ..OverlayMaterial::text(run.font) };
     let mut overlay = Overlay::new(size);
-    for (colour, glyphs) in runs(&run.quads, run.origin) {
+    for (colour, cut, glyphs) in string_runs(run) {
+        let clip = clip.intersect(&cut);
+        if clip.is_empty() {
+            continue;
+        }
         overlay.push_text_run(material, clip, colour, &glyphs).ok()?;
     }
     // The prompt's runs (and their shadows) are one line: the headset
@@ -738,7 +777,7 @@ mod text_tests {
     #[test]
     fn a_plain_strings_runs_are_its_glyph_quads_place_glyph_and_colour() {
         let t = text();
-        let run = StringRun { font: 8, quads: t.quads.clone(), origin: t.origin, blend: frame_scene::OverlayBlend::ALPHA, prompt: false };
+        let run = StringRun { font: 8, quads: t.quads.clone(), origin: t.origin, clip: [0.0, 0.0, 540.0, 480.0], shadowed: false, blend: frame_scene::OverlayBlend::ALPHA, prompt: false };
         let clip = ClipRect { x: 0, y: 0, width: 640, height: 480 };
         let overlay = build_string(&run, [640, 480], clip).unwrap();
         let mut drawn = Vec::new();
@@ -762,6 +801,38 @@ mod text_tests {
         assert!(build_string(&prompt, [640, 480], clip).unwrap().items.iter().all(|i| i.prompt));
         let blended = StringRun { blend: frame_scene::OverlayBlend::Off, ..run };
         assert_eq!(build_string(&blended, [640, 480], clip).unwrap().items[0].material.blend, frame_scene::OverlayBlend::Off);
+    }
+
+    /// A string past its cut (`0x0013f700`) keeps its glyphs whole and
+    /// draws each run inside the cut placed in the frame: a glyph's run
+    /// inside the cut, its shadow's inside the cut one pixel right and
+    /// down, as the guest draws the shadow of the cut glyph. A split
+    /// view's window moves the cut with its quads.
+    #[test]
+    fn a_cut_strings_runs_are_scissored_to_the_cut_its_shadows_one_pixel_on() {
+        let shadow = 0x8000_0000;
+        let face = 0xffff_ffff;
+        let quad = |index: u32, x: f32, colour: u32| GlyphQuad { index, rect: [x, 20.0, x + 8.0, 30.0], colour };
+        let run = StringRun {
+            font: 8,
+            quads: vec![quad(1, -3.0, shadow), quad(1, -4.0, face), quad(2, 7.0, shadow), quad(2, 6.0, face)],
+            origin: [320.0, 240.0],
+            clip: [0.0, 0.0, 320.0, 240.0],
+            shadowed: true,
+            blend: frame_scene::OverlayBlend::ALPHA,
+            prompt: false,
+        };
+        let overlay = build_string(&run, [640, 480], ClipRect::full([640, 480])).unwrap();
+        let clips: Vec<ClipRect> = overlay.items.iter().map(|i| i.clip).collect();
+        let cut = ClipRect { x: 320, y: 240, width: 320, height: 240 };
+        let moved = ClipRect { x: 321, y: 241, width: 319, height: 239 };
+        assert_eq!(clips, [moved, cut, moved, cut], "the frame's edge bounds the shadow's");
+        let first = overlay.glyphs_of(&overlay.items[1])[0];
+        assert_eq!(first.rect, [316.0, 260.0, 324.0, 270.0], "the glyph whole; the scissor cuts it");
+        // An outer clip still bounds every run.
+        let outer = ClipRect { x: 0, y: 0, width: 330, height: 480 };
+        let overlay = build_string(&run, [640, 480], outer).unwrap();
+        assert!(overlay.items.iter().all(|i| i.clip.x + i.clip.width <= 330));
     }
 
     /// A refused prediction is counted by its cause; the map loading is
