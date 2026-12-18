@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func incGoodTrace(seed float64) []Obj {
@@ -123,5 +124,31 @@ func TestIncursionFlagsNeedASeedAndAPairedAttach(t *testing.T) {
 	}
 	if _, err := incParse("incursion-suite", []string{"--seed", "1"}, true); err == nil {
 		t.Error("the suite took a seed")
+	}
+}
+
+// A slow game gets its limit in game seconds, not wall seconds.
+func TestIncWindowCountsGameTime(t *testing.T) {
+	ticks := 0.0
+	r := &incRun{call: func(method string, _ Obj) Obj {
+		return Obj{"at": Obj{"ticks": ticks}}
+	}}
+	w := r.window(1)
+	w.wall = w.wall.Add(-2 * time.Second) // two wall seconds gone
+	ticks = 15                            // half a game second
+	if r.over(w) {
+		t.Fatal("over after half a game second")
+	}
+	ticks = 30
+	if !r.over(w) {
+		t.Fatal("not over after a game second")
+	}
+	w.wall = w.wall.Add(-10 * time.Second) // the game stopped ticking
+	ticks = 0
+	if !r.over(w) {
+		t.Fatal("no wall cap")
+	}
+	if r.over(window{wall: time.Now(), secs: 5}) {
+		t.Fatal("a wall window closed early")
 	}
 }

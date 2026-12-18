@@ -398,8 +398,52 @@ func (r *incRun) logf(format string, a ...any) {
 
 // waitUntil polls check every 250 ms for up to seconds, failing when the
 // game exits or the run's deadline passes first.
+// window is a time limit in game seconds: a slow build (a debug h2 runs
+// at a fifth of real time) gets the same game time as a fast one. Wall
+// time caps it at ten times the limit, for a game that stops ticking.
+type window struct {
+	wall time.Time
+	game float64
+	ok   bool
+	secs float64
+}
+
+func (r *incRun) window(secs float64) window {
+	g, ok := r.gameSeconds()
+	return window{wall: time.Now(), game: g, ok: ok, secs: secs}
+}
+
+func (r *incRun) over(w window) bool {
+	wall := time.Since(w.wall).Seconds()
+	if wall < w.secs {
+		return false
+	}
+	if !w.ok || wall > 10*w.secs {
+		return true
+	}
+	g, ok := r.gameSeconds()
+	return !ok || g-w.game >= w.secs
+}
+
+// gameSeconds reads the game's tick count, at 30 ticks a second.
+func (r *incRun) gameSeconds() (float64, bool) {
+	if r.call == nil {
+		return 0, false
+	}
+	var s Obj
+	if try(func() { s = r.call("session.status", nil) }) != nil {
+		return 0, false
+	}
+	t, ok := opt(s, "at", "ticks").(float64)
+	return t / 30, ok
+}
+
 func (r *incRun) waitUntil(what string, seconds float64, check func() bool) {
-	end := time.Now().Add(time.Duration(seconds * float64(time.Second)))
+	r.waitFor(what, r.window(seconds), check)
+}
+
+// waitFor waits for check until the window closes.
+func (r *incRun) waitFor(what string, w window, check func() bool) {
 	for {
 		if r.trace != nil {
 			r.trace.poll()
@@ -415,7 +459,7 @@ func (r *incRun) waitUntil(what string, seconds float64, check func() bool) {
 				fail("the Director ended (%s: %v) while waiting for %s", strOr(end[0]["state"]), end[0]["error"], what)
 			}
 		}
-		if time.Now().After(end) || time.Now().After(r.deadline) {
+		if r.over(w) || time.Now().After(r.deadline) {
 			fail("timed out waiting for %s", what)
 		}
 		sleepMs(250)
@@ -442,7 +486,8 @@ func (r *incRun) player() Obj {
 }
 
 func (r *incRun) play() {
-	r.waitUntil("a gameplay tick", 900, func() bool {
+	// Loading does not tick: wall time.
+	r.waitFor("a gameplay tick", window{wall: time.Now(), secs: 900}, func() bool {
 		return try(func() { r.call("session.wait", Obj{"until": Obj{"phase": "gameplay"}, "timeout_ms": 5000}) }) == nil
 	})
 	canyon := r.row("canyon", 600, nil)
@@ -927,7 +972,7 @@ func (r *incRun) botRoute(i int, points [][]float64, engage bool) {
 	}
 	start(route)
 	skipped, deaths, teleports := 0.0, 0.0, 0
-	limit := time.Now().Add(time.Duration(60+12*len(route)) * time.Second)
+	limit := r.window(float64(60 + 12*len(route)))
 	for {
 		r.trace.poll()
 		if r.game != nil && !r.game.alive() {
@@ -953,7 +998,7 @@ func (r *incRun) botRoute(i int, points [][]float64, engage bool) {
 			r.finding("handback", i, Obj{"off": off, "route": rt})
 			break
 		}
-		if time.Now().After(limit) || time.Now().After(r.deadline) {
+		if r.over(limit) || time.Now().After(r.deadline) {
 			// Teleport to the waypoint it heads for, then go on from there.
 			idx := intv(orNum(rt["index"]))
 			if idx >= len(route) {
@@ -968,7 +1013,7 @@ func (r *incRun) botRoute(i int, points [][]float64, engage bool) {
 			}
 			route = route[idx+1:]
 			start(route)
-			limit = time.Now().Add(time.Duration(60+12*len(route)) * time.Second)
+			limit = r.window(float64(60 + 12*len(route)))
 		}
 		sleepMs(1000)
 	}

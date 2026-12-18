@@ -810,7 +810,7 @@ The suite runs seed 20 with `warthog`, seed 42, and seed 7 with
 |---|---|
 | Walk | `player.bot` plays the seat on a route along each place's road `waypoints`, over the [live mesh](../../live/bots/navigation/bots-navigation.md#the-live-mesh). A skipped waypoint is a `stuck` finding. With no progress it teleports to the waypoint and logs a `teleport` finding. `--drive route` uses `input.route` and teleports instead. |
 | Warthog | `sim.unit.enter` seat `warthog_d`, then `input.pad` steering. An 8-second stall moves the vehicle to the next point. It gets out at destination 1. |
-| Encounters | It waits for each crew and watches it move, then the bot fights through the yard and deck for up to 150 seconds. An objective left undone is an `objective_not_taken` finding. `--god` turns the god cheat on. |
+| Encounters | It waits for each crew and watches it move, then the bot fights through the yard and deck for up to 150 game seconds. An objective left undone is an `objective_not_taken` finding. `--god` turns the god cheat on. |
 | Finish | Walks to the pickup and boards the Pelican with `sim.unit.enter`, else stands in the zone. |
 
 `--record FILE` records `--record-ticks` (default 1,800, 60 seconds) with game
@@ -819,6 +819,8 @@ sound after the arrival, through `scripts/agent-hook record` with
 session, so the bot gets destination 1's route first and plays on while
 the recorder steps the game. `report.json` lists
 the bot's `findings`: deaths, stuck spots, teleports and objectives left.
+Limits count game seconds (ticks over 30), so a slow debug build gets the
+same play time as an optimised one; wall time caps each at ten times.
 
 Each run writes `report.json`, `game.log` and four captures per place to
 `--out`. It exits 1 when any check fails:
