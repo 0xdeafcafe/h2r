@@ -358,13 +358,33 @@ impl LayerEntry {
     }
 
     /// The render states from `states`, by guest slot, and the W buffer
-    /// their `ZENABLE` sets ([`device_state::w_buffered_with`]).
+    /// their `ZENABLE` sets ([`device_state::w_buffered_with`]). A fill
+    /// mode word never stored reads as the device's solid fill
+    /// ([`device_fill_mode`]).
     fn read_with(states: &dyn Fn(u32) -> Option<u32>) -> Self {
         let table = &*STATE_TABLE;
         Self {
-            states: EntryStates::read(|t| table.canonical_to_guest(t.index()).and_then(states)),
+            states: EntryStates::read(|t| device_fill_mode(t, table.canonical_to_guest(t.index()).and_then(states))),
             w_buffered: device_state::w_buffered_with(states),
         }
+    }
+}
+
+/// The fill mode a draw takes from a shadow word `word` of state `t`. Only
+/// `SetRenderState_FillMode` (`0x003f5ba0`, slot 139, `[0x004076c4]`) and
+/// `SetRenderState_BackFillMode` (`0x003f5bf0`, slot 140, `[0x004076c8]`)
+/// store those words, and only a pass's render-state list calls them
+/// (`0x00017b60`, `0x00018ee0`, `0x0001a170`, `0x000222d0`): neither
+/// `Direct3D_CreateDevice` (`0x003f5240`) nor its device set-up writes
+/// them, and the shadow is not in the image's file (zero at load). A word
+/// still 0 has never been pushed, so the hardware fills as it was set up:
+/// solid (`D3DFILL_SOLID`, `0x1b02`). Any other word, and every other
+/// state, is the shadow's as it stands.
+fn device_fill_mode(t: gfx::state::RenderStateType, word: Option<u32>) -> Option<u32> {
+    use gfx::state::{FillMode, RenderStateType as R};
+    match (t, word) {
+        (R::FillMode | R::BackFillMode, Some(0)) => Some(FillMode::Solid.xbox_value()),
+        _ => word,
     }
 }
 
@@ -4719,6 +4739,50 @@ mod tests {
             assert_eq!(LayerEntry::read(&g).w_buffered, w);
         }
         assert!(!device_state::w_buffered(&guest_layout::testing::FakeGuest::new()), "an unread shadow");
+    }
+
+    /// The menu's `FillMode is inherited and the device's does not read or
+    /// decode`: a fill mode word nothing stored (0) is the device's solid
+    /// fill; a stored one stands, and an undecodable non-zero one is still
+    /// refused.
+    #[test]
+    fn a_fill_mode_never_stored_is_the_devices_solid_fill() {
+        use engine::render_loop::states::SHADOW;
+        use gfx::state::{FillMode, RenderStateType as R};
+        assert_eq!(SHADOW + 4 * 139, 0x0040_76c4, "SetRenderState_FillMode's store");
+        assert_eq!(SHADOW + 4 * 140, 0x0040_76c8, "SetRenderState_BackFillMode's store");
+        let mut g = draw_state();
+        g.put_u32(SHADOW + 4 * 139, 0).put_u32(SHADOW + 4 * 140, 0);
+        let entry = LayerEntry::read(&g);
+        assert_eq!(entry.states.get(R::FillMode), Some(FillMode::Solid.xbox_value()));
+        assert_eq!(entry.states.get(R::BackFillMode), Some(FillMode::Solid.xbox_value()));
+        g.put_u32(SHADOW + 4 * 139, FillMode::Wireframe.xbox_value()).put_u32(SHADOW + 4 * 140, 7);
+        let entry = LayerEntry::read(&g);
+        assert_eq!(entry.states.get(R::FillMode), Some(FillMode::Wireframe.xbox_value()));
+        assert_eq!(entry.states.get(R::BackFillMode), Some(7));
+        assert_eq!(device_fill_mode(R::ZEnable, Some(0)), Some(0), "only the fill modes");
+        assert_eq!(device_fill_mode(R::FillMode, None), None, "an unread word stays unread");
+    }
+
+    /// A model view's pass that sets no fill mode resolves over a shadow
+    /// whose fill mode words were never stored.
+    #[test]
+    fn a_pass_without_a_fill_mode_resolves_over_an_unstored_shadow() {
+        use engine::render_loop::states::SHADOW;
+        let mut g = draw_state();
+        g.put_u32(SHADOW + 4 * 139, 0).put_u32(SHADOW + 4 * 140, 0);
+        let mut states = frame::opaque_states();
+        let read = LayerEntry::read(&g).states;
+        for t in [gfx::state::RenderStateType::FillMode, gfx::state::RenderStateType::BackFillMode] {
+            states.0.retain(|(s, _)| *s != t);
+            states.0.push((t, read.get(t).expect("read")));
+        }
+        let sets_nothing: [tags::shader::RenderStateValue; 0] = [];
+        assert!(native_render::object_state::resolve_layer(&sets_nothing, &states, None).is_ok());
+        states.0.retain(|(s, _)| *s != gfx::state::RenderStateType::FillMode);
+        states.0.push((gfx::state::RenderStateType::FillMode, 0));
+        let refused = native_render::object_state::resolve_layer(&sets_nothing, &states, None);
+        assert!(refused.is_err_and(|why| why.contains("FillMode is inherited")));
     }
 
     /// Texture-stage states read `D3D__TextureState` as

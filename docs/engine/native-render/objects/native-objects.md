@@ -91,6 +91,8 @@ Every drawn part an item key can name (index below 256) is lit, with its layer p
 
 The native opaque stage supplies W depth, depth writes and clockwise culling. Each mounted shader supplies its own state overrides. The stage owns its planned draws until the graph records them for the view's targets. The layer items take the same states (`ObjectLayerEntry`), with the setup context's `c[18]` row for layers 1 and 17 and for any pass that reads the register unset (`entry_states`, [native-objects-programs.md](native-objects-programs.md#layer-inputs)).
 
+An entry read from the guest's render-state shadow (`LayerEntry::read`) takes a `FILLMODE` or `BACKFILLMODE` word still 0, never stored, as the hardware's solid fill (`device_fill_mode`; [native-menus-overlay.md](../ui/native-menus-overlay.md#model-views)).
+
 #### The layers a part draws in
 
 The main view's record walk `0x00044ac0` gives each record's parts to `0x000449e0`, `0x00045ce0`, `0x000460d0` and `0x00041040` (kind 0, group 31, and-mask -1, or-mask 0; `0x00044bb0`..`0x00044c5c`). These are the first person's record-loop calls, so `setup::record_parts` runs that port (`first_person_items::records`) over the overlay's records, 32 at a time, with an empty sorted list. Per part it gives the shader (the record's override, else the material's), the level `0x0001bf50` picks by pixel size, and that level's layer word. A part the loop skips draws nothing: kind 0 or 5, no shader, no visible subpart, or the bit-21 skip.
