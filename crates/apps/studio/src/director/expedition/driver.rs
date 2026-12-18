@@ -276,8 +276,21 @@ fn reading(
 }
 
 pub(in crate::director) fn start(link: &mut dyn GameLink, expected: u64) -> Result<(), String> {
+    start_seeded(link, expected, None)
+}
+
+fn ride_flight(seed: u32) -> bool {
+    seed & 0x14 == 0x14
+}
+
+pub(in crate::director) fn start_seeded(
+    link: &mut dyn GameLink,
+    expected: u64,
+    seed: Option<u32>,
+) -> Result<(), String> {
     check(link, expected)?;
-    if ensure_ride(link, expected, PAD)? {
+    let flight = seed.filter(|s| ride_flight(*s)).map(|s| if s & 8 == 0 { 1 } else { -1 });
+    if ensure_ride(link, expected, PAD, flight)? {
         Ok(())
     } else {
         Err("both Incursion vehicle bays are obstructed".into())
@@ -345,7 +358,7 @@ pub(in crate::director) fn starter_supply(
     };
     check_active(link)?;
     let mut pickup = json!({"weapon":weapon["name"],"pos":pos});
-    if seed & 4 != 0 && link.has("incursion.arrival") {
+    if seed & 4 != 0 && !ride_flight(seed) && link.has("incursion.arrival") {
         let dir: i8 = if seed & 8 == 0 { 1 } else { -1 };
         let delivery = link.call("incursion.arrival", json!({
             "epoch":expected, "weapon":weapon["name"], "rear":xy[0] == 2.25, "dir":dir
@@ -406,7 +419,7 @@ pub(in crate::director) fn restore(
             "player": "player.0", "pos": player, "exact": true, "facing": [1, 0, 0]
         }),
     )?;
-    ensure_ride(link, expected, car)
+    ensure_ride(link, expected, car, None)
 }
 
 fn warthog(link: &mut dyn GameLink) -> Result<String, String> {
@@ -419,7 +432,12 @@ fn warthog(link: &mut dyn GameLink) -> Result<String, String> {
         .ok_or_else(|| "Incursion has no Warthog definition".into())
 }
 
-fn ensure_ride(link: &mut dyn GameLink, expected: u64, at: [f32; 3]) -> Result<bool, String> {
+fn ensure_ride(
+    link: &mut dyn GameLink,
+    expected: u64,
+    at: [f32; 3],
+    flight: Option<i8>,
+) -> Result<bool, String> {
     let tag = warthog(link)?;
     let objects = link.call("sim.objects", json!({"kinds": ["vehi", "bipd"]}))?;
     // The pad and each entrance have room for another bay a car length
@@ -449,6 +467,24 @@ fn ensure_ride(link: &mut dyn GameLink, expected: u64, at: [f32; 3]) -> Result<b
         check(link, expected)?;
         return Ok(false);
     };
+    // Let the host choose between both bays only when the near one
+    // is free for diversion. Acceptance hands off the single vehicle.
+    if let Some(dir) = flight
+        && *at == PAD
+        && link.has("incursion.arrival")
+    {
+        check(link, expected)?;
+        let reply = link.call("incursion.arrival", json!({
+            "epoch":expected, "vehicle":true, "rear":false, "dir":dir
+        }))?;
+        if reply["accepted"].as_bool().ok_or("ambiguous vehicle delivery reply")? {
+            if !reply["ride"].is_object() {
+                return Err("missing vehicle reservation".into());
+            }
+            check(link, expected)?;
+            return Ok(true);
+        }
+    }
     // sim.spawn and sim.state.set don't accept an epoch. Check immediately
     // before the write as well as after it.
     check(link, expected)?;
@@ -710,6 +746,41 @@ mod tests {
                 _ => self.game.call(method, params),
             }
         }
+    }
+
+    #[test]
+    fn ride_flights_reserve_one_bay_and_never_request_a_second_flight() {
+        assert_eq!((0..256).filter(|s| ride_flight(*s)).count(), 64);
+        for (seed, dir) in [(20, 1), (28, -1)] {
+            let mut link = Arrival {
+                delivery: Some(Ok(json!({"accepted":true,"ride":{"phase":"reserved"}}))),
+                ..Arrival::default()
+            };
+            start_seeded(&mut link, 1, Some(seed)).unwrap();
+            assert_eq!(link.requested, Some(json!({"epoch":1,"vehicle":true,"dir":dir,"rear":false})));
+            assert_eq!(link.game.spawn_count, 0);
+            link.delivery = Some(Err("no second flight".into()));
+            starter_supply(&mut link, 1, &["smg"], seed, || true).unwrap();
+            assert_eq!(link.game.spawn_count, 1);
+        }
+        let mut declined = Arrival {
+            delivery: Some(Ok(json!({"accepted":false}))),
+            ..Arrival::default()
+        };
+        start_seeded(&mut declined, 1, Some(20)).unwrap();
+        assert_eq!(declined.game.spawn_count, 1);
+        let mut lost = Arrival {
+            delivery: Some(Err("reply lost".into())),
+            ..Arrival::default()
+        };
+        assert!(start_seeded(&mut lost, 1, Some(20)).is_err());
+        assert_eq!(lost.game.spawn_count, 0);
+        let mut missing = Arrival {
+            delivery: Some(Ok(json!({"accepted":true,"ride":null}))),
+            ..Arrival::default()
+        };
+        assert!(start_seeded(&mut missing, 1, Some(20)).is_err());
+        assert_eq!(missing.game.spawn_count, 0);
     }
 
     #[test]

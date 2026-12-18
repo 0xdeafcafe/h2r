@@ -252,7 +252,7 @@ as the host. The road sits at elevation 4 in world units.
 | Freight | `gorge` | Descend under two rock arches to a river vault and climb out upstream | −4 / −0.5 |
 | Shore | `island` | Leave the seafront by vehicle and cross the shallows to an offshore island | 4 / 11 on the mainland |
 | Shore | `seafront` | Visit the coastal temple and descend the sand beach to the sea | 4 / 11 |
-| Landing | `ridge` | Double back under a [split rock roof](../../../crates/apps/studio/src/director/live/place/kit/landscape/overhang.rs), cross the high walk and descend through the basement | 6 / 11 |
+| Landing | `ridge` | Double back under a [split rock roof](../../../crates/apps/studio/src/director/live/place/kit/landscape/overhang.rs), take the high walk through two [lit gateways](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment/summits.rs) and descend through the basement | 6 / 11 |
 
 The [interior kit](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment/interior.rs)
 fits a wall complex in the gorge and a relic temple on either coast. The
@@ -285,9 +285,7 @@ For Shore the sixth shape logit selects the seafront when negative and the islan
 
 A dune west of the launch offers a jump beside a [sand-capped shelf](../../../crates/apps/studio/src/director/live/place/kit/landscape/strand.rs) that shelters infantry. Where windblown sand feathers into grass, worn tracks break across the jump, resume on the sand and turn back inland. Two outcrops in the grass screen a vehicle west of the tree pair and back the alder against the slope. The roadside veranda, headlands and three sloped bands on the high cuts share the bank’s rock.
 
-About 800 metres offshore, low rocks frame the [island landing](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs) and shelter dismounts. Two stone supports follow the switchback grade and a tapered pier carries the lookout on a sloping sandstone bed.
-
-A [lit crest](../../../crates/apps/studio/src/director/live/place/kit/landscape/island/signal.rs) rises above the roof. An arrow on the console points through the window toward the mainland launch. A guard light marks the turn and a downlight marks the lookout entrance. Recessed lights frame the [rifle bay](../../../crates/apps/studio/src/director/live/place/kit/landscape/island/cache.rs).
+About 800 metres offshore, low rocks frame the [island landing](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs) and shelter dismounts. A tapered pier carries the lookout and its [lit crest](../../../crates/apps/studio/src/director/live/place/kit/landscape/island/signal.rs) above the switchback. The console points through the window toward the mainland launch. Recessed lights frame the [rifle bay](../../../crates/apps/studio/src/director/live/place/kit/landscape/island/cache.rs).
 
 In the [opening cove](../../../crates/apps/studio/src/director/live/place/kit/landscape/cove.rs), the first dry sample on the outer headland anchors a spur with two smaller stones stepping down into the surf. Two smaller groups follow the waterline back toward the beach. The wet stones sit on the sampled seabed, with open water between the groups. The [southern cliffs](../../../crates/apps/studio/src/director/live/place/kit/landscape.rs) rise to staggered crests that vary with the seed while their bases stay clear of the route.
 
@@ -327,7 +325,7 @@ next run and can leave an unidentified tree until map teardown.
 
 Studio checks the spawn, routes and join before publishing. The opening counts as history for the first destination. Later draws use published destinations. The offline `opening` report includes the design, scores and rejected tries.
 
-On a seeded live start, the game keeps its player spawn, variant loadout and vehicle bays. After securing the Warthog, Studio's `play/arrival.rs` offers one secondary weapon on the south shoulder of the pad. The seed chooses between the first two weapons for that profile.
+On a seeded live start, the game keeps its player spawn, variant loadout and vehicle bays. Studio's `play/arrival.rs` offers one secondary weapon on the south shoulder of the pad. The seed chooses between the first two weapons for that profile.
 
 | Opening | Preferred extra equipment |
 |---|---|
@@ -338,11 +336,11 @@ On a seeded live start, the game keeps its player spawn, variant loadout and veh
 
 `expedition/driver.rs` checks the loaded weapon catalogue, free space, solid ground and current map epoch. It can substitute another secondary from the profile. A missing kit, blocked pad or failed placement leaves the regular start intact.
 
-Seed bit 2 requests a Pelican from the private host and bit 3 picks its direction. Play continues as the aircraft approaches. The capsule must land and settle before the selected weapon appears beside it.
+Seed bit 2 requests a Pelican and bit 3 picks its direction. With bit 4 set too, the [opening flight](../../../crates/extensions/game/src/agent_methods/incursion/native/arrival/ride.rs) carries the Warthog and Studio places the weapon loose on the shoulder. Both bodies share the wireframe reveal. The Pelican lowers the vehicle over the forward bay and releases it facing the road.
 
-The aircraft forms from the survey grid as it approaches the pad. A single marker follows the aircraft, the falling pod and the loose weapon until departure. It yields to encounter guidance and disappears when the player boards a vehicle, leaves the pad area or gets within reach of the weapon.
+The aircraft forms from the survey grid as it approaches the pad. On weapon flights the capsule must settle before the selected weapon appears beside it. One marker tracks the aircraft and its payload until departure. It yields to encounter guidance and disappears when the player boards, leaves the pad or reaches the pickup.
 
-Hosts without the method or a safe equipped flight can place the loose weapon directly. Once the host accepts or the reply is uncertain, Studio cannot issue another spawn. The `arrival` trace records the delivery receipt, loose pickup or reason for skipping.
+Hosts without the method or a safe equipped flight use the parked vehicle and loose weapon. After acceptance or an uncertain reply Studio cannot spawn the same payload again. The `arrival` trace records the secondary weapon choice.
 
 | Policy field | Selection rule per attempt |
 |---|---|

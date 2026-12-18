@@ -6,6 +6,9 @@ use flyover::{FlightOwner, Pass};
 use guest_layout::{ObjectHeader, object::ObjectType};
 use reinforcement::Delivery;
 
+mod ride;
+use ride::Ride;
+
 const METHOD: &str = "incursion.arrival";
 const LOADOUT: [&str; 5] = [
     r"objects\weapons\rifle\smg\smg",
@@ -19,19 +22,30 @@ const LOADOUT: [&str; 5] = [
 #[serde(deny_unknown_fields)]
 struct Request {
     epoch: u64,
+    #[serde(default)]
     weapon: String,
+    #[serde(default)]
+    vehicle: bool,
     rear: bool,
     dir: i8,
 }
 
 impl Request {
-    fn weapon(&self) -> Result<&'static str, RpcError> {
+    fn weapon(&self) -> Result<Option<&'static str>, RpcError> {
         if !matches!(self.dir, -1 | 1) {
             return Err(invalid("arrival direction must be 1 or -1"));
+        }
+        if self.vehicle {
+            return if self.weapon.is_empty() && !self.rear {
+                Ok(None)
+            } else {
+                Err(invalid("vehicle delivery requires the main bay and no pod"))
+            };
         }
         LOADOUT
             .into_iter()
             .find(|&w| w == self.weapon)
+            .map(Some)
             .ok_or_else(|| invalid("expected an opening secondary weapon"))
     }
 }
@@ -109,7 +123,9 @@ struct Arrival {
     owner: Owner,
     flight: Pass,
     departed: bool,
-    weapon: &'static str,
+    weapon: Option<&'static str>,
+    ride: Option<Ride>,
+    hover: Point,
     pod: Option<Pod>,
     error: Option<String>,
 }
@@ -123,10 +139,12 @@ impl Arrival {
         if player.body.parent(m).ok()?.is_some() || !within(player.at, self.owner.ground, 18.) {
             return None;
         }
-        let (label, at) = if let Some(pod) = &self.pod {
+        let (label, at) = if let Some(ride) = &self.ride {
+            ride.marker(m, &self.flight)?
+        } else if let Some(pod) = &self.pod {
             if let Some(at) = pod.weapon() {
                 let names = ["SMG", "Plasma rifle", "Carbine", "Needler", "Plasma pistol"];
-                (names[LOADOUT.iter().position(|&w| w == self.weapon)?], at)
+                (names[LOADOUT.iter().position(|&w| Some(w) == self.weapon)?], at)
             } else {
                 ("Weapon pod", pod.falling()?)
             }
@@ -143,17 +161,18 @@ impl Arrival {
     fn view(&self) -> Value {
         json!({"accepted":true, "epoch":self.epoch, "weapon":self.weapon, "ground":self.owner.ground,
             "flight":self.flight.view(), "departed":self.departed, "pod":self.pod.as_ref().map(Pod::view),
-            "error":self.error})
+            "ride":self.ride.as_ref().map(Ride::view), "error":self.error})
     }
 
     fn active(&self) -> bool {
         !self.departed || self.pod.as_ref().is_some_and(Pod::busy)
+            || self.ride.as_ref().is_some_and(Ride::busy)
     }
 
     fn advance(&mut self, m: &dyn GuestMemory, calls: &Shared, tick: u64) {
         let ground = self.owner.ground;
         if !self.departed {
-            match self.flight.advance(m, &self.owner, calls, tick, Some(ground)) {
+            match self.flight.advance(m, &self.owner, calls, tick, Some(self.hover)) {
                 Ok(done) => self.departed = done,
                 Err(reason) => {
                     self.error = Some(reason);
@@ -161,14 +180,19 @@ impl Arrival {
                 }
             }
         }
-        if let Some(pod) = &mut self.pod {
+        if let Some(ride) = &mut self.ride {
+            if let Err(e) = ride.advance(m, calls, &mut self.owner, &mut self.flight, self.departed, tick as u32) {
+                self.error = Some(e);
+            }
+        } else if let Some(pod) = &mut self.pod {
             if let Err(e) = pod.advance(m, calls, tick) {
                 self.error = Some(e);
             }
         } else if !self.departed
             && let Some(station) = self.flight.station()
         {
-            let mut pod = self.owner.pod(station, ground).starter(self.weapon);
+            let Some(weapon) = self.weapon else { return };
+            let mut pod = self.owner.pod(station, ground).starter(weapon);
             if let Err(e) = pod.start(m, calls, ground, tick) {
                 self.error = Some(e);
             }
@@ -200,33 +224,41 @@ pub(in super::super) fn install(agent: &Agent, calls: Shared) {
             return Ok(active.view());
         }
         if ctx.at.map_ticks > 600 {
-            return Err(unavailable("the opening delivery window has closed"));
+            // A cold starter can finish publishing after the fly-in window.
+            // No flight exists for this epoch, so Studio may park the car.
+            return Ok(json!({"accepted":false,"reason":"opening delivery window closed"}));
         }
-        let Some(ground) = pad(req.rear) else {
+        let Some(ground) = (if req.vehicle { ride::bay() } else { pad(req.rear) }) else {
             return Err(unavailable("missing starter pad"));
         };
+        let hover = if req.vehicle { ride::hover(ground, req.dir) } else { ground };
         let owner = Owner {
             current: Arc::new(ctx.edit_epoch_guard()),
             team,
             rear: req.rear,
             ground,
         };
-        let flight = ctx
+        let ready = ctx
             .read_guest(|m| {
                 let player = body(m, None).ok_or("missing local player")?;
                 if !within(player.at, ground, 24.) {
-                    return Err("player left the starter pad".to_owned());
+                    return Ok(None);
                 }
-                clear_drop(m, ground)?;
-                owner.check_site(m, ground)?;
-                Ok::<_, String>(
-                    Pod::available(m, weapon)
-                        .then(|| Pass::arrival(m, ground, req.dir))
-                        .flatten(),
-                )
+                let ride = if let Some(weapon) = weapon {
+                    clear_drop(m, ground)?;
+                    owner.check_site(m, ground)?;
+                    if !Pod::available(m, weapon) {
+                        return Ok(None);
+                    }
+                    None
+                } else {
+                    let Some(ride) = Ride::prepare(m, ground) else { return Ok(None) };
+                    Some(ride)
+                };
+                Ok::<_, String>(Pass::arrival(m, hover, req.dir, req.vehicle).map(|flight| (flight, ride)))
             })?
             .map_err(unavailable)?;
-        let Some(flight) = flight else {
+        let Some((flight, ride)) = ready else {
             return Ok(json!({"accepted":false,"reason":"no equipped flight or safe approach"}));
         };
         let delivery = Arrival {
@@ -235,6 +267,8 @@ pub(in super::super) fn install(agent: &Agent, calls: Shared) {
             flight,
             departed: false,
             weapon,
+            ride,
+            hover,
             pod: None,
             error: None,
         };
@@ -265,7 +299,7 @@ pub(in super::super) fn install(agent: &Agent, calls: Shared) {
         if ctx.edit_epoch() != a.epoch || !is_incursion(ctx.at.map.as_deref()) {
             hud_kit::set_incursion_supply(None);
             #[cfg(feature = "gpu")]
-            crate::native_objects_glue::set_opening_formation(None);
+            crate::native_objects_glue::set_opening_formation(None, None);
             *slot = None;
             return;
         }
@@ -275,12 +309,12 @@ pub(in super::super) fn install(agent: &Agent, calls: Shared) {
             && a.active()
         {
             let tick = ctx.at.ticks;
-            let marker = ctx.read_guest(|m| {
+            let (marker, _load) = ctx.read_guest(|m| {
                 a.advance(m, &calls, tick);
-                a.marker(m)
+                (a.marker(m), a.ride.as_ref().and_then(|r| r.attached(m)))
             }).unwrap_or_else(|e| {
                 a.error = Some(e.message);
-                None
+                (None, None)
             });
             hud_kit::set_incursion_supply(marker);
             #[cfg(feature = "gpu")]
@@ -290,6 +324,7 @@ pub(in super::super) fn install(agent: &Agent, calls: Shared) {
                 } else {
                     a.flight.formation(tick as u32)
                 },
+                _load,
             );
         }
     });
@@ -304,6 +339,7 @@ mod tests {
         let mut r = Request {
             epoch: 3,
             weapon: String::new(),
+            vehicle: false,
             rear: false,
             dir: 1,
         };
@@ -311,13 +347,19 @@ mod tests {
             r.weapon = w.into();
             for dir in [1, -1] {
                 r.dir = dir;
-                assert_eq!(r.weapon().unwrap(), w);
+                assert_eq!(r.weapon().unwrap(), Some(w));
             }
             r.dir = 0;
             assert!(r.weapon().is_err());
         }
         r.dir = 1;
         r.weapon = r"objects\weapons\rifle\battle_rifle\battle_rifle".into();
+        assert!(r.weapon().is_err());
+        r.vehicle = true;
+        assert!(r.weapon().is_err());
+        r.weapon.clear();
+        assert_eq!(r.weapon().unwrap(), None);
+        r.rear = true;
         assert!(r.weapon().is_err());
         assert!(
             serde_json::from_value::<Request>(json!({"epoch":3,"weapon":LOADOUT[0],"rear":true,

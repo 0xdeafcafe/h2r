@@ -7,6 +7,7 @@ use crate::director::live::place::Environment;
 
 mod architecture;
 mod interior;
+mod summits;
 
 // The return stands less than one unit from the launch. Face the steep
 // bank with a single battered wall, flared under the three slab bearings.
@@ -203,29 +204,7 @@ impl Layout {
                 }
             }
             Environment::Ridge => {
-                let mut crown = Section::default();
-                // Separate buildings at opposite ends of the high walk.
-                // The eastern wing turns down into the return tunnel.
-                for (a, h) in [(93., 9. + 9. * relief), (141., 14. + 6. * span)] {
-                    for side in [-1., 1.] {
-                        let v = d * side;
-                        crown.cut(
-                            MASS,
-                            [a, a + 6.],
-                            s * side,
-                            &[[v + 3., -4.], [v + 8., -4.], [v + 6., h], [v + 3., h - 2.]],
-                        );
-                    }
-                    crown.bevel(
-                        PANEL,
-                        [a - 1., a + 7.],
-                        s,
-                        [d - 6., d + 6.],
-                        [h - 3., h],
-                        1.,
-                    );
-                }
-                crown.place(&mut local, "summits", [0.; 3], 0.);
+                summits::gates(&mut local, s, d, rise, relief, span);
                 local.add(
                     "return",
                     FLOOR,

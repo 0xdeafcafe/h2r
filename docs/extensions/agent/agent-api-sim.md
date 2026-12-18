@@ -178,7 +178,7 @@ live collision.
 | Method | Access | Params |
 |---|---|---|
 | `incursion.status` | read | `{epoch, index}` |
-| `incursion.arrival` | act | `{epoch, weapon, rear, dir}` |
+| `incursion.arrival` | act | `{epoch, weapon, rear, dir}` or `{epoch, vehicle: true, rear: false, dir}` |
 | `incursion.arrival.status` | read | `{epoch}` |
 | `incursion.encounter` | act | `{epoch, index, action: "start", yard, deck, exit, arrivals?, to_deck?, guide_walk?, squad_size, target, objective, sequence?, activity?, traversal?, native?, flyover?, flyover_role?, flyover_variant?, reward_room?, intel?}` |
 | `incursion.encounter` | act | `{epoch, index, action: "redirect", target}` |
@@ -190,10 +190,25 @@ the [opening profiles](../../apps/studio/incursion-neural.md), `rear` for
 the near shoulder and `dir` of 1 or −1 for the flight along Y. The game
 selects and checks the ground, aircraft clearance and release position.
 
-A repeated request returns the same delivery's current state. Only an
-explicit `accepted: false` on the act call allows a loose pickup instead.
-Read `incursion.arrival.status` for `flight`, `departed`, `pod` and `error`.
+A repeated request returns the same delivery's current state. If the
+window closed without a delivery, the host declines. Only an explicit
+`accepted: false` on the act call allows a parked vehicle or loose pickup instead.
+
+Read `incursion.arrival.status` for `flight`, `departed`, `pod`, `ride` and `error`.
 The receipt persists through the map epoch, independently of encounters.
+
+For a Warthog, pass `vehicle: true`, set `rear: false` and omit `weapon`.
+The host reserves the forward bay and checks the aircraft’s large cargo seat.
+The Pelican descends vertically for release. If it cannot approach within
+eight world units of the pad, the host declines the flight before launch.
+
+If the forward bay stays obstructed for 42 ticks, the Pelican can slide
+to the clear near bay. The receipt's `ground` follows that change.
+
+The host slows the released vehicle before touchdown and gives up control
+when the vehicle is occupied or leaves its descent path.
+`ride.vehicle` and `ride.carrier` identify the vehicle and its Pelican.
+Check the position and parent in `sim.objects` before boarding.
 
 In the solo campaign map `incursion_fold_cascade`, the game starts the
 [ford encounter](../../../scripts/incursion/fold/README.md#play-the-south-ford)

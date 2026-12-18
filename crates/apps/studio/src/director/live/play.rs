@@ -1555,7 +1555,7 @@ pub(super) fn drive(
         if !driver::after_publish(link, epoch, &counts, || shared.lock().unwrap().active())? {
             return Ok(());
         }
-        driver::start(link, epoch)?;
+        driver::start_seeded(link, epoch, config.neural_seed)?;
         if let (Some(seed), Some(endpoint)) = (config.neural_seed, scenery_endpoint) {
             arrival::supply(endpoint, shared, &run.place, epoch, seed);
         }
