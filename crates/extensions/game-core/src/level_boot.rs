@@ -29,10 +29,10 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use agent::sim::calls::{Arg, GameStep};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use runtime::exec::OriginalHandler;
 use runtime::guest::Permissions;
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
@@ -178,7 +178,7 @@ impl fmt::Display for Difficulty {
 pub enum Kind {
     #[default]
     Campaign,
-    /// A local game, one player, default Slayer.
+    /// A local game of [`local_players`], default Slayer.
     Multiplayer,
 }
 
@@ -1098,6 +1098,7 @@ impl PerfFrom {
 
 static LOADED_AT: AtomicU64 = AtomicU64::new(u64::MAX);
 
+static LOCAL_PLAYERS: AtomicU32 = AtomicU32::new(1);
 static EDITOR: AtomicBool = AtomicBool::new(false);
 static HOLD: AtomicBool = AtomicBool::new(false);
 static HOLDER: std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = std::sync::Mutex::new(None);
@@ -1114,6 +1115,25 @@ pub fn set_editor(hold: bool) {
     EDITOR.store(true, Ordering::Relaxed);
     HOLD.store(hold, Ordering::Relaxed);
     render_bridge::loading_share::set_quiet(true);
+}
+
+/// Most local players a level boot seats: the guest's four controller ports.
+pub const MAX_LOCAL_PLAYERS: u32 = 4;
+
+/// `h2 play --players N`: every level boot seats `n` local players, split
+/// screen when more than one (`OPTIONS_PLAYERS(n, options)`, and a
+/// campaign's `OPT_SPLIT`). Retail's options check passes a campaign of
+/// one or two; three or four never start ticking, and `h2 play` refuses them
+/// on a campaign level (docs/apps/app/level-boot.md, "Local players").
+pub fn set_local_players(n: u32) -> Result<()> {
+    ensure!((1..=MAX_LOCAL_PLAYERS).contains(&n), "local players must be 1 to {MAX_LOCAL_PLAYERS}, not {n}");
+    LOCAL_PLAYERS.store(n, Ordering::Relaxed);
+    Ok(())
+}
+
+/// The local players a level boot seats ([`set_local_players`]), 1 unless set.
+pub fn local_players() -> u32 {
+    LOCAL_PLAYERS.load(Ordering::Relaxed)
 }
 
 /// Campaign walkthrough is selected before the local editor game starts.
@@ -1187,8 +1207,8 @@ pub fn fill_options<M: Gm>(m: &mut M, buf: u32, req: &Request) -> bool {
             Kind::Campaign => {
                 m.set_u32(buf + OPT_MODE, MODE_CAMPAIGN)
                     && m.set_u16(buf + OPT_DIFFICULTY, req.difficulty.index())
-                    && m.wr(buf + OPT_SPLIT, &[0])
-                    && m.wr(buf + OPT_SINGLE, &[1])
+                    && m.wr(buf + OPT_SPLIT, &[u8::from(local_players() > 1)])
+                    && m.wr(buf + OPT_SINGLE, &[u8::from(local_players() == 1)])
             }
             Kind::Multiplayer => {
                 m.set_u32(buf + OPT_MODE, MODE_MULTIPLAYER)
@@ -1222,7 +1242,8 @@ pub enum Step {
     Fill,
     /// `VARIANT_DEFAULTS(options + OPT_VARIANT, GAME_TYPE_SLAYER)`.
     Variant,
-    /// `OPTIONS_PLAYERS(1, options)` after the mode is written.
+    /// `OPTIONS_PLAYERS(n, options)` after the mode is written, `n` the
+    /// [`local_players`].
     Players,
     /// `OPTIONS_CHECK(options)`, reported only.
     Check,
@@ -1279,7 +1300,7 @@ pub fn call_of(step: Step, buf: u32) -> Option<GuestCall> {
         Step::New => (OPTIONS_NEW, vec![], None, Some(buf)),
         Step::Fill => return None,
         Step::Variant => (VARIANT_DEFAULTS, vec![buf + OPT_VARIANT, GAME_TYPE_SLAYER], None, None),
-        Step::Players => (OPTIONS_PLAYERS, vec![1, buf], None, Some(buf)),
+        Step::Players => (OPTIONS_PLAYERS, vec![local_players(), buf], None, Some(buf)),
         Step::Check => (OPTIONS_CHECK, vec![buf], None, None),
         Step::Queue => (OPTIONS_QUEUE, vec![], Some(buf), None),
     };
@@ -1348,7 +1369,7 @@ pub fn game_steps(req: &Request) -> Option<Vec<GameStep>> {
             ),
             Step::Players => call(
                 OPTIONS_PLAYERS,
-                vec![Arg::Value(1), opts],
+                vec![Arg::Value(local_players()), opts],
                 None,
                 Some(opts),
                 None,
@@ -2142,6 +2163,28 @@ mod tests {
         for req in [request(Difficulty::Normal), mp_request()] {
             assert!(game_steps(&req).unwrap().contains(&players));
         }
+    }
+
+    /// Nextest runs each test in its own process, so the setting stays here.
+    #[test]
+    fn split_screen_seats_the_local_players_and_marks_a_campaign_split() {
+        assert!(set_local_players(0).is_err());
+        assert!(set_local_players(5).is_err());
+        assert_eq!(local_players(), 1);
+        set_local_players(4).unwrap();
+        assert_eq!(call_of(Step::Players, BUFFER).unwrap().args, vec![4, BUFFER]);
+        let players = GameStep::Call {
+            target: OPTIONS_PLAYERS,
+            args: vec![Arg::Value(4), Arg::Options(0)],
+            eax: None,
+            esi: Some(Arg::Options(0)),
+            report: None,
+        };
+        assert!(game_steps(&mp_request()).unwrap().contains(&players));
+        let mut w = Writes::default();
+        assert!(fill_options(&mut w, 0, &request(Difficulty::Normal)));
+        assert!(w.0.contains(&(OPT_SPLIT, vec![1])));
+        assert!(w.0.contains(&(OPT_SINGLE, vec![0])));
     }
 
     #[test]

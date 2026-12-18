@@ -710,7 +710,8 @@ printf 'claim\npress start\nwait {"ticks":30}\ncapture 300\n' | h2 agent -
   one-shot `h2 agent press` works) and are emptied when the map changes,
   since the tick starts again. The reply says `open: false` when the game
   has not opened that controller: the steps are kept, but nothing reads
-  them.
+  them. `h2 play --players N` opens ports 1 to N - 1 on neutral pads
+  ([input.md](../../platform/input/input.md#neutral-pads)).
 - **`input.release {player}`** empties one port's queue, or all of them.
 - **`input.state`** gives `pad` (player one), `pads` (every port: `active`,
   `queued`, `done`, what is held), `open` ports, `tick`, and the recording

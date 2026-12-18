@@ -512,6 +512,18 @@ player one on port 0 (buttons add, triggers and the move stick take the
 stronger, look adds to the mouse's). Using it marks the last-used device as
 a pad, for pad prompts. See docs/apps/h2host/ios.md, "Controls".
 
+### Neutral pads
+
+`backend/neutral.rs`'s `NeutralPads::new(first, count)` is a connected pad on each of ports
+`first` to `first + count - 1` that reads released buttons and centred
+sticks, asks for its own port, and has no motors. Ports past the fourth are
+dropped. `h2 play --players N` adds one after port 0's backend for each
+extra local player (`AppConfig::neutral_pads`,
+[level-boot.md](../../apps/app/level-boot.md#local-players)), so the guest
+opens ports 1 to N - 1 with no controller attached and the agent API's
+`input.pad` steps merge over their reads. A port another pad holds first
+sends its neutral pad to the lowest free port.
+
 ## Button layouts
 
 Halo 2's retail layouts (Default, Southpaw, Boxer, Green Thumb), the added

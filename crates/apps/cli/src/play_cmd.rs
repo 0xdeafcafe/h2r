@@ -87,6 +87,7 @@ static HELP: Help = Help {
                 ("--seed <N>", "with --level incursion: the Director's seed, 0 to 4294967295 (default: random)"),
                 ("--incursion-force <LIST>", "with --level incursion, for tests: force seed-gated features on (pelican, warthog, marine, island, causeway, carrier)"),
                 ("--lab-companion", "with --level incursion in a lab job: run the Director companion anyway (scripts/agent-drive incursion-run)"),
+                ("--players <N>", "seat N local players (1 to 4) in split screen, the extra ones on neutral pads"),
             ],
         ),
         (
@@ -681,6 +682,7 @@ pub(crate) fn run_with_theater(
     let mut difficulty_flag: Option<String> = None;
     let mut tier: Option<boot::tier::Choice> = None;
     let mut editor_flag = false;
+    let mut players_flag: Option<u32> = None;
     let mut bots_flag: Option<String> = None;
     let mut bot_difficulty_flag: Option<String> = None;
     let mut forge_flag = false;
@@ -812,6 +814,10 @@ pub(crate) fn run_with_theater(
                     Some(v.parse().with_context(|| format!("--time-limit {v:?} is not a number of seconds"))?);
             }
             "--endless" => variant_flags.endless = true,
+            "--players" => {
+                let v = val()?;
+                players_flag = Some(v.parse().with_context(|| format!("--players {v:?} is not a number"))?);
+            }
             "--bots" => bots_flag = Some(val()?),
             "--bot-difficulty" => bot_difficulty_flag = Some(val()?),
             "--difficulty" => difficulty_flag = Some(val()?),
@@ -1103,6 +1109,19 @@ pub(crate) fn run_with_theater(
         ensure!(game_variant.is_none(), "--game-variant is a whole variant file; --variant, --time-limit and --endless are not given with it");
         let req = level.as_mut().context("--variant, --time-limit and --endless need --level")?;
         variant_flags.apply(req)?;
+    }
+    if let Some(n) = players_flag {
+        let req = level.as_ref().context("--players needs --level")?;
+        // Retail's options check passes a campaign of one or two; three or
+        // four load the map and never start ticking.
+        ensure!(
+            n <= 2 || req.kind != boot::level_boot::Kind::Campaign,
+            "--players {n}: a campaign level seats at most 2 local players"
+        );
+        // Every level boot seats them; the extra ones read neutral pads
+        // the agent API drives (docs/apps/app/level-boot.md, "Local players").
+        boot::level_boot::set_local_players(n)?;
+        config.neutral_pads = n as usize - 1;
     }
     if let Some(path) = game_variant {
         let req = level.as_mut().context("--game-variant needs --level")?;

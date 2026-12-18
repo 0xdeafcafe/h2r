@@ -232,7 +232,7 @@ time limit and no score to win) build that variant
 There is no session at boot, so the level boot fills those fields itself,
 builds the variant with the game's own defaults for a game type
 (`0x19d220`, game type 0, Slayer: what `0x1489b5` starts from before the
-built-in's tag pairs), and adds the one default player through
+built-in's tag pairs), and adds the default players ([Local players](#local-players)) through
 `0x138640`, which marks players differently for mode 2 and so runs after
 the mode is written. Each default-player call keeps the options address
 in ESI and passes it as the second stack argument, matching the retail
@@ -250,6 +250,32 @@ game globals' active options name the scenario that loaded.
 The same steps for a multiplayer map run from a game tick for the agent
 API's `maps.test.load`, over an options block of the agent's
 (`test_maps::game_steps`, [test-maps.md](../../tools/scenario-edit/test-maps.md)).
+
+### Local players
+
+`h2 play --level MAP --players N` (1 to 4) starts the level in split
+screen with N local players and no menu. `level_boot::set_local_players`
+holds the count for the run, and every options block the level boot
+builds uses it: the default players call is `OPTIONS_PLAYERS(N, options)`
+(`0x138640`), and a campaign writes `OPT_SPLIT` (`+0x12c`) as N > 1 and
+`OPT_SINGLE` as its inverse. A rendered retail campaign's loading widget
+seats the same default players in place of the signed-in profile's
+(`loading_widget::start_campaign`). `game.load` builds its steps from the
+same count (`level_boot::game_steps`).
+
+Retail's options check (`OPTIONS_CHECK`, `0x138180`) passes a campaign
+with one player, or two with `OPT_SPLIT`. Three or four fail it, and a
+queued block of them loads the map and never starts ticking, so `h2 play`
+refuses `--players` above 2 on a campaign level. Multiplayer takes 1 to 4.
+
+The extra players need controllers the guest can open. The flag gives the
+window a neutral pad on each of ports 1 to N - 1
+(`AppConfig::neutral_pads`, [input.md](../../platform/input/input.md#neutral-pads)),
+so `h2 agent input.pad` with `player` 1 to 3 drives them. Player one keeps
+the keyboard and the first physical pad.
+
+Frame cost by player count, for multiplayer and co-op:
+[notes/2026-12-18-split-screen-perf.md](notes/2026-12-18-split-screen-perf.md).
 
 ### Incursion from Split Screen
 

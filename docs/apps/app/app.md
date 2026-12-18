@@ -121,7 +121,7 @@ or has failed. Restart to use the finished clang build.
 Flags: `--out DIR`, `--data DIR`, `--slices N` (unlimited by
 default), `--transfers N`, `--aspect 4:3|16:9|source` (default play shape follows the drawable), `--scaling
 fit|integer|stretch`, `--nearest`, `--fullscreen`, `--no-audio`,
-`--no-gamepads`, `--no-vsync`, `--unpaced`, `--speed X` ([Pacing](#pacing)), `--fps 30|60|120|uncapped`,
+`--no-gamepads`, `--no-vsync`, `--unpaced`, `--players N` (split screen with N local players, [level-boot.md](level-boot.md#local-players)), `--speed X` ([Pacing](#pacing)), `--fps 30|60|120|uncapped`,
 `--no-watermark`, `--no-mappack` (or `H2_MAPPACK=0`; a `mappack.iso` beside the
 disc is otherwise installed into `--data` once, docs/formats/content/map-pack.md), `--bindings FILE` (docs/platform/input/input.md
 TOML), `--icons auto|xbox|xbox360|playstation|keyboard|remote|steam` (button pictures in

@@ -162,8 +162,12 @@ fn choose_widget(
 }
 
 async fn start_campaign(cx: Cx, writes: Writes, local_profile: bool) -> Result<Ret, EntryError> {
-    let player = if local_profile {
+    if local_profile {
         cx.write(clear_temporary_sign_in)?;
+    }
+    // Split screen seats default players on every port, as the level boot's
+    // other paths do: the profile builder lists the signed-in ones only.
+    let player = if local_profile && local_players() == 1 {
         match profile::sign_in_campaign(&cx, PROFILE_SCRATCH).await {
             Ok(player) => Some(player),
             Err(e) => {
@@ -199,7 +203,7 @@ async fn start_campaign(cx: Cx, writes: Writes, local_profile: bool) -> Result<R
             })?;
         }
         None => {
-            cx.call(GuestCall::new(OPTIONS_PLAYERS).esi(BUFFER).args([1, BUFFER])).await?;
+            cx.call(GuestCall::new(OPTIONS_PLAYERS).esi(BUFFER).args([local_players(), BUFFER])).await?;
         }
     }
     let checked = cx.call(GuestCall::new(OPTIONS_CHECK).args([BUFFER])).await?;

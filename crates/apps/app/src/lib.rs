@@ -125,6 +125,12 @@ pub struct AppConfig {
     /// Exclusive timeline source, replacing all live backends. Retain a clone
     /// and call advance_to(guest_ticks) before pump_input. Polls never advance it.
     pub scripted_input: Option<ScriptedInput>,
+    /// Neutral pads on the ports after the first, one per extra local
+    /// player (`h2 play --players N` gives N - 1): connected whether or not
+    /// anyone holds a controller, for the agent API to drive
+    /// ([`input::backend::neutral::NeutralPads`]). A port another pad holds
+    /// sends its neutral pad to the lowest free port.
+    pub neutral_pads: usize,
     /// Open the default audio device. Off (or no device) still gives the
     /// guest a mixer, at [`audio_out::FALLBACK_RATE`].
     pub audio: bool,
@@ -187,6 +193,7 @@ impl Default for AppConfig {
             keyboard: true,
             bindings: Bindings::default(),
             scripted_input: None,
+            neutral_pads: 0,
             audio: true,
             pacing: PacePolicy::default(),
             keep_open_on_guest_exit: true,
@@ -551,6 +558,10 @@ fn build_input(config: &AppConfig) -> (InputManager, Option<KeyboardMouse>) {
         }
         None
     };
+    if config.neutral_pads > 0 {
+        // After port 0's backend, so player one stays the keyboard and pad.
+        manager.add_backend(Box::new(input::backend::neutral::NeutralPads::new(1, config.neutral_pads)));
+    }
     (manager, keyboard)
 }
 
