@@ -232,7 +232,8 @@ pub(super) fn surface(
     // The dry streaks carry on across the drive as grain alone. On the
     // two shoulders they lift a few centimetres before the wash takes
     // them away. Leave the wheel tracks and the waterline undisturbed.
-    let blown = window(u, 81., 84., 103., 105.) * window(v, 38., 53., 78., 84.);
+    let drive = window(u, 81., 84., 103., 105.);
+    let blown = drive * window(v, 38., 53., 78., 84.);
     let wind = blown * (0.53 * v + 0.28 * (u - 96.) + 0.68 * eddy + 4. * cut).sin();
     let flanks = window(u, 88., 90., 103., 105.) * ease(((u - 96.).abs() - 1.5) / 3.5);
     z += 0.02 * wind * flanks * ease((v - 72.) / 4.);
@@ -273,6 +274,12 @@ pub(super) fn surface(
     // Studio material brief 6bdfd9ea182e. Sand still caps the raised
     // crest, with fine stone showing through along the wind streaks.
     let sand = sand.max(blown * (1. - rock));
+    // Break the straight inland edge of the windblown sand into broad
+    // tongues over the turf. Bias only the mixed cells, retaining the
+    // slope mask and fading out before the road palette and dune crest.
+    let fringe = drive * window(v, 32., 36., 49., 54.);
+    let gust = (1.45 * eddy + 0.37 * ripple + 0.48 * stone).clamp(-1., 1.);
+    let sand = sand + fringe * gust * sand * (1. - sand);
     let (sand, gravel) = strand_paint(z, sand, gravel, lane, [stone + wind, ripple, eddy]);
     // At the wash the tidal gravel already takes its share of the sand.
     // Add wind-scoured seams only above that band.
@@ -453,6 +460,47 @@ mod tests {
         cell[SAMPLES] = site.sample(u, y + 0.5);
         cell[SAMPLES + 1] = site.sample(u + 0.5, y + 0.5);
         cell_weights(&cell, 0)
+    }
+
+    #[test]
+    fn mainland_grass_edge_varies_across_the_drive_and_feathers_down_both_banks() {
+        for side in [Side::North, Side::South] {
+            for byte in [0, 128, 255] {
+                let site = Layout::destination(
+                    3,
+                    Design {
+                        kind: Kind::Shore,
+                        environment: Some(Environment::Seafront),
+                        side,
+                        shape: Some([byte; 8]),
+                        ..Design::default()
+                    },
+                );
+                // Between the dune and return tracks, before tyre wear.
+                // Follow the half-sand contour instead of a fixed row.
+                let mut first = 54_f32;
+                let mut last = 32_f32;
+                for u in half_steps(88., 101.) {
+                    let sand = |v| bare_cell(&site, u, v * site.side())[3];
+                    let mut prev = sand(32.);
+                    assert_eq!(prev, 0, "sand crossed the road tile");
+                    let mut edge = None;
+                    for v in half_steps(32.5, 54.) {
+                        let amount = sand(v);
+                        assert!(prev.abs_diff(amount) <= 32, "hard edge at {u},{v}");
+                        if amount >= 128 && edge.is_none() {
+                            edge = Some(v);
+                        }
+                        prev = amount;
+                    }
+                    assert!(prev >= 191, "grass reached the dune at {u}");
+                    let edge = edge.unwrap();
+                    first = first.min(edge);
+                    last = last.max(edge);
+                }
+                assert!(last - first >= 2., "{side:?} {byte}: {first}..{last}");
+            }
+        }
     }
 
     #[test]

@@ -6,6 +6,8 @@ use crate::director::obs::ClientLink;
 use agent_proto::{Endpoint, Kind, ObjectId};
 use std::time::Duration;
 
+const TREE_LIMIT: usize = 10;
+
 fn available(tags: &serde_json::Value) -> Result<Vec<String>, String> {
     let rows = tags["tags"].as_array().ok_or("missing scenery catalogue")?;
     let template = starter_map::Template::named("incursion").map_err(|e| e.to_string())?;
@@ -100,11 +102,11 @@ impl Run {
         let seed = self.place.report["design"]["shape"][5]
             .as_u64()
             .unwrap_or_default() as usize;
-        for (i, pos) in clump(&self.place, seed).into_iter().enumerate() {
+        for (tag, pos) in planting(&self.place, seed, &grove.names) {
             if !shared.lock().unwrap().active() {
                 break;
             }
-            let name = &grove.names[(seed + i) % grove.names.len()];
+            let name = &grove.names[tag];
             let yaw = (pos[0] * 37. + pos[1] * 13.).rem_euclid(360.);
             match spawn(&mut grove.link, self.epoch, name, pos, yaw) {
                 Ok(id) => {
@@ -202,6 +204,47 @@ fn island_clump(place: &Place, origin: i32, seed: usize) -> Option<[[f32; 3]; 2]
     ])
 }
 
+// Keep the low sapling beside the gallery's solid end and the taller
+// alder against the west reef. These are separate pockets, outside both
+// equipment pads. Leave an unsuitable pocket bare. Never substitute a
+// tall cedar in front of the lookout if the sapling tag is unavailable.
+fn planting(place: &Place, seed: usize, names: &[String]) -> Vec<(usize, [f32; 3])> {
+    use agent_proto::hot::{ISLAND_U, ISLAND_V};
+
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let mut trees: Vec<_> = clump(place, seed)
+        .into_iter()
+        .enumerate()
+        .map(|(i, pos)| ((seed + i) % names.len(), pos))
+        .collect();
+    if place.report["design"]["environment"] == "island"
+        && let Some(start) = place.waypoints.first()
+    {
+        let x = start[0] as i32 + ISLAND_U as i32;
+        let side = place.deck[1].signum() as i32;
+        let mut pockets = Vec::new();
+        for (role, sites) in [
+            (r"\redalder_saplingm", [(16, 2), (17, 1), (17, 2)]),
+            (r"\redalder_s", [(-19, -3), (-18, -3), (-18, -2)]),
+        ] {
+            if let Some(tag) = names.iter().position(|name| name.ends_with(role))
+                && let Some(pos) = sites.into_iter().find_map(|(u, v)| {
+                    seat_on(place, x + u, side * (ISLAND_V as i32 + v), 192)
+                })
+            {
+                pockets.push((tag, pos));
+            }
+        }
+        // The bend, back ridge and mainland pairs take at most seven
+        // slots. Spend only the last two approach slots on the landing.
+        trees.truncate(TREE_LIMIT - pockets.len());
+        trees.extend(pockets);
+    }
+    trees
+}
+
 // On both coasts the bluff shelters a grass strip just inland of the
 // sand. The outer crown ends at u=83, a unit short of the swept dune
 // approach. If either root would sit on scree, leave the strip bare.
@@ -258,8 +301,8 @@ fn clump(place: &Place, seed: usize) -> Vec<[f32; 3]> {
                     }
                 }
                 if group.len() >= 2 {
-                    trees.extend(group.drain(..).take(10 - trees.len()));
-                    if trees.len() == 10 {
+                    trees.extend(group.drain(..).take(TREE_LIMIT - trees.len()));
+                    if trees.len() == TREE_LIMIT {
                         return trees;
                     }
                     break;
@@ -505,6 +548,74 @@ mod tests {
             }
             assert!(seat(&place, pair[1][0] as i32, pair[1][1] as i32).is_some());
             assert!(clump(&place, 128).iter().all(|p| p[1].abs() < 96.));
+        }
+    }
+
+    #[test]
+    fn island_landing_alder_and_sapling_frame_the_drive_inside_the_tree_budget() {
+        use super::super::place::{Design, Environment, Exit, Kind, Side, build};
+        use agent_proto::hot::{ISLAND_U, ISLAND_V};
+        let names = available(&json!({"tags":[
+            {"name":r"scenarios\objects\nature\trees\tree_redalder\redalder_s\redalder_s"},
+            {"name":r"scenarios\objects\nature\trees\tree_redalder\redalder_saplingm\redalder_saplingm"}
+        ]})).unwrap();
+        for side in [Side::North, Side::South] {
+            let mut place = build(2, &Design {
+                environment: Some(Environment::Island),
+                kind: Kind::Shore,
+                side,
+                shape: Some([128; 8]),
+                exit: Exit::Pass,
+                ..Default::default()
+            }).unwrap();
+            let origin = place.waypoints[0][0];
+            let centre = origin + ISLAND_U;
+            let sign = place.deck[1].signum();
+            let plan = planting(&place, 128, &names);
+            assert_eq!(plan, planting(&place, 128, &names));
+            assert!(plan.len() <= 10);
+            let positions: Vec<_> = plan.iter().map(|&(_, p)| p).collect();
+            let original = clump(&place, 128);
+            assert!(positions.starts_with(&original[..original.len().min(8)]));
+            let landing = &plan[plan.len() - 2..];
+            for (&(tag, p), (role, u, v)) in landing.iter().zip([
+                (r"\redalder_saplingm", 16., 2.),
+                (r"\redalder_s", -19., -3.),
+            ]) {
+                assert!(names[tag].ends_with(role));
+                let [x, y, _] = p;
+                assert_eq!([x, y], [centre + u, sign * (ISLAND_V + v)]);
+                assert_eq!(seat_on(&place, x as i32, y as i32, 192), Some(p));
+                // The four-unit canopy clears the radius-two equipment
+                // pad and stays outside every lateral extremum of the
+                // switchback, the patrol and the driver's turning circle.
+                assert!((u.abs() - 12.).hypot(v + 4.) > 6.);
+                assert!(u.abs() - 4. > 6.);
+                for post in agent_proto::hot::lookout_path(origin, sign) {
+                    assert!((x - post[0]).abs() > 5.5);
+                }
+            }
+
+            let east = landing[0].1;
+            let west = landing[1].1;
+            let without = |place: &Place, names: &[String]| {
+                let plan = planting(place, 128, names);
+                assert!(!plan.iter().any(|&(_, p)| p == east));
+                assert!(plan.iter().any(|&(_, p)| p == west));
+            };
+            let alder: Vec<_> = names
+                .iter()
+                .filter(|n| n.ends_with(r"\redalder_s"))
+                .cloned()
+                .collect();
+            without(&place, &alder);
+            // Same terrain and collision, but no grass on the east shelf.
+            let at = [(east[0] as i32).div_euclid(32), (east[1] as i32).div_euclid(32)];
+            let patch = place.patches.iter_mut().find(|p| p.at == at).unwrap();
+            for weights in patch.weights.chunks_exact_mut(4) {
+                weights.copy_from_slice(&[0, 255, 0, 0]);
+            }
+            without(&place, &names);
         }
     }
 
