@@ -1,6 +1,7 @@
 //! A pair before the climb, plus the optional side room and offshore lookout.
 //! Keep placement receipts through Stop so partial starts can be retired.
 use super::*;
+mod crossing;
 use crate::firefight::guest;
 use guest_layout::{DatumHandle, entry::GuestCall, tags::GroupTag, view::Tags};
 

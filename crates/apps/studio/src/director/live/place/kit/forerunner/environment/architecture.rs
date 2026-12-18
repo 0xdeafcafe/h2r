@@ -62,18 +62,20 @@ pub(super) fn river_window(room: &mut Section, s: f32, top: f32) {
 
 /// A deep reveal around the incoming ramp. The bright edge is recessed
 /// between a dark inner frame and the ledge projecting past the cheeks.
-fn gateway(frame: &mut Section, s: f32, top: f32) {
+fn gateway(frame: &mut Section, s: f32, top: f32, recess: f32) {
     for edge in [-s, s] {
+        // Cut back the two inner cheeks together, keeping the outer
+        // silhouette and the bearing beneath the lintel in place.
         frame.cut(
             PANEL,
             [-12.55, -11.12],
             edge,
             &[
-                [2.85, top - 0.38],
+                [2.85 + recess, top - 0.38],
                 [4.6, top - 0.38],
                 [5.4, top + 4.65],
-                [2.8, top + 4.65],
-                [1.65, top + 3.2],
+                [2.8 + recess, top + 4.65],
+                [1.65 + recess, top + 3.2],
             ],
         );
         frame.cut(
@@ -81,10 +83,10 @@ fn gateway(frame: &mut Section, s: f32, top: f32) {
             [-12.8, -12.48],
             edge,
             &[
-                [2.93, top + 0.09],
-                [3.42, top + 0.09],
-                [2.27, top + 3.45],
-                [1.93, top + 3.23],
+                [2.93 + recess, top + 0.09],
+                [3.42 + recess, top + 0.09],
+                [2.27 + recess, top + 3.45],
+                [1.93 + recess, top + 3.23],
             ],
         );
     }
@@ -122,7 +124,7 @@ fn gateway(frame: &mut Section, s: f32, top: f32) {
 pub(super) fn vault(kit: &mut Kit, [x, y, top]: [f32; 3], h: f32, span: f32) {
     let s = y.signum();
     let mut roof = Section::default();
-    gateway(&mut roof, s, top);
+    gateway(&mut roof, s, top, 0.);
     // Opposed spans cast different shadows. Leave an open cut over the
     // controls, including at the narrowest draw.
     let slot = 1.25 + 0.85 * span;
@@ -225,7 +227,7 @@ pub(super) fn vault(kit: &mut Kit, [x, y, top]: [f32; 3], h: f32, span: f32) {
 pub(super) fn relay(kit: &mut Kit, [x, y, top]: [f32; 3], relief: f32, span: f32) {
     let s = y.signum();
     let mut crown = Section::default();
-    gateway(&mut crown, s, top);
+    gateway(&mut crown, s, top, temple::RECESS);
     for (edge, h) in [(-s, 18. + 6. * relief), (s, 28. + 9. * span)] {
         // The tall fork is wider at the buried foot in both axes. The
         // narrow return face is set inside the dark rebate on its nose.
@@ -332,6 +334,60 @@ mod tests {
     use super::*;
     use crate::director::live::place::{Design, Environment, Layout, Side};
     use pathfind::incursion::{blocks_walk, intersects, obscures_posts, profile};
+
+    #[test]
+    fn coastal_gateway_clears_the_native_turret_and_its_view_down_the_ramp() {
+        use pathfind::incursion::{RAMP_START, defenders, posts, quads};
+
+        for side in [Side::North, Side::South] {
+            for (env, index, shape) in [
+                (Environment::Island, 1, [74, 75, 43, 130, 149, 142, 32, 36]),
+                (Environment::Seafront, 3, [0; 8]),
+                (Environment::Island, 4, [255; 8]),
+            ] {
+                let layout = Layout::destination(
+                    index,
+                    Design {
+                        side,
+                        environment: Some(env),
+                        shape: Some(shape),
+                        ..Default::default()
+                    },
+                );
+                let mut kit = Kit {
+                    origin: [0.; 3],
+                    prefix: "battery".into(),
+                    items: vec![],
+                };
+                layout.station(&mut kit, env).unwrap();
+                let offset = layout.side() as i32 * env.offset();
+                let [watch, landing] = posts(&quads(index as u8, offset).unwrap());
+                // Native slot zero is the crew. Slot ten is the fourth
+                // landing guard in every formation, one unit past the crest.
+                let guard = defenders(landing)[RAMP_START + 2];
+                for bank in [layout.side(), -layout.side()] {
+                    let [x, y, z] = guard;
+                    let bay = [x, y + bank * 1.46, z];
+                    for item in &kit.items {
+                        for hull in &item.hulls {
+                            // Match native/bastion.rs::battery exactly.
+                            // Its plane expansion includes the sloped trim.
+                            assert!(
+                                hull.planes.iter().any(|&[a, b, c, d]| {
+                                    a * x + b * bay[1] + c * (z + 0.12) + c.min(0.) * 1.65
+                                        > d + 0.82 * a.hypot(b)
+                                }),
+                                "{} obstructs the turret at {bay:?}",
+                                item.id
+                            );
+                            assert!(!blocks_walk(&hull.planes, guard, bay));
+                            assert!(!obscures_posts(&hull.planes, [bay, watch]));
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn both_gateways_leave_the_axis_and_a_cut_of_sky_open() {

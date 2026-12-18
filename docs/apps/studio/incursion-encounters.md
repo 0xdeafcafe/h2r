@@ -150,6 +150,16 @@ On either coast the [outpost search](../../../crates/apps/studio/src/director/li
 keeps the beach launch clear and leaves four world units between each
 candidate and the routes to the pier, stores and return road.
 
+The [coastal gateway](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment/architecture.rs)
+recesses both sides of the arch to clear the turret and leave the centre
+of the landing open. The gunner faces down the approach ramp.
+
+On the submerged [crossing](../../../crates/extensions/game/src/agent_methods/incursion/native/pickups/crossing.rs),
+a moving driver can see a second marker at the far end of the shallows.
+The marker follows vehicle motion, including when reversing. It leaves
+the current objective in place and yields to deliveries, active captures
+and existing second targets.
+
 The offshore lookout offers a detour for a rifle in the rear bay.
 The host checks the route and tries a sniper rifle, carbine, then battle
 rifle, using a loaded weapon distinct from the approach and side room.

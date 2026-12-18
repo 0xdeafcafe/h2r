@@ -17,9 +17,14 @@ fn relief(room: &mut Section, mat: &str, s: f32, depth: [f32; 2], xz: &[[f32; 2]
     }
 }
 
+// The gunner stands off the walking line at the crest. Carry the wider
+// opening through the backing, inset and lip on both sides of the nave.
+pub(super) const RECESS: f32 = 0.36;
+
 // Carry the fork through the gateway. A sloping return on the inner
 // face of each pier tucks behind a projecting, chamfered lip.
 pub(in super::super) fn throat(nave: &mut Section, s: f32, top: f32) {
+    let setback = |[v, z]: [f32; 2]| [v + RECESS, z];
     for side in [-s, s] {
         let span = [-10.65, -4.92];
         nave.cut(
@@ -32,7 +37,8 @@ pub(in super::super) fn throat(nave: &mut Section, s: f32, top: f32) {
                 [3.25, top + 3.9],
                 [2.42, top + 3.9],
                 [2.42, top + 1.15],
-            ],
+            ]
+            .map(setback),
         );
         nave.cut(
             PANEL,
@@ -44,7 +50,8 @@ pub(in super::super) fn throat(nave: &mut Section, s: f32, top: f32) {
                 [2.75, top + 3.46],
                 [2.04, top + 3.46],
                 [2.04, top + 3.03],
-            ],
+            ]
+            .map(setback),
         );
         nave.cut(
             TRIM,
@@ -55,7 +62,8 @@ pub(in super::super) fn throat(nave: &mut Section, s: f32, top: f32) {
                 [2.75, top + 0.85],
                 [2.75, top + 1.14],
                 [2.24, top + 1.14],
-            ],
+            ]
+            .map(setback),
         );
     }
 }
