@@ -375,15 +375,18 @@ pub struct IncursionTarget {
 struct IncursionHud {
     objective: Option<IncursionObjective>,
     supply: Option<IncursionObjective>,
+    extraction: Option<IncursionObjective>,
 }
 
 impl IncursionHud {
+    // The run's finish line outranks a finished or skipped encounter.
     fn visible(&self) -> Option<IncursionObjective> {
-        self.objective.or(self.supply)
+        self.extraction.or(self.objective).or(self.supply)
     }
 }
 
-static INCURSION: Mutex<IncursionHud> = Mutex::new(IncursionHud { objective: None, supply: None });
+static INCURSION: Mutex<IncursionHud> =
+    Mutex::new(IncursionHud { objective: None, supply: None, extraction: None });
 
 pub fn set_incursion(objective: Option<IncursionObjective>) {
     lock(&INCURSION).objective = objective;
@@ -394,15 +397,89 @@ pub fn set_incursion_supply(supply: Option<IncursionObjective>) {
     lock(&INCURSION).supply = supply;
 }
 
+/// The extraction marker replaces every other Incursion marker while set.
+pub fn set_incursion_extraction(extraction: Option<IncursionObjective>) {
+    lock(&INCURSION).extraction = extraction;
+}
+
 pub fn incursion() -> Option<IncursionObjective> {
     lock(&INCURSION).visible()
+}
+
+/// One destination's line on the run summary.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IncursionLeg {
+    pub index: u32,
+    pub merit: i32,
+    pub objective: bool,
+}
+
+/// The Merit summary shown after extraction, until the map changes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IncursionSummary {
+    pub seed: Option<u32>,
+    pub merit: i32,
+    pub legs: Vec<IncursionLeg>,
+    pub objectives: u32,
+    pub deaths: u32,
+    pub seconds: u32,
+}
+
+impl IncursionSummary {
+    /// The panel's lines, title first. The overlay draws them as given.
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines = vec!["Extraction complete".to_owned(), format!("{} Merit", self.merit)];
+        for leg in &self.legs {
+            let done = if leg.objective { "objective done" } else { "objective skipped" };
+            lines.push(format!("Destination {}   {} Merit   {done}", leg.index, leg.merit));
+        }
+        lines.push(format!("Objectives {}   Deaths {}", self.objectives, self.deaths));
+        let (m, s) = (self.seconds / 60, self.seconds % 60);
+        lines.push(format!("Run time {m}:{s:02}"));
+        if let Some(seed) = self.seed {
+            lines.push(format!("Seed {seed}"));
+        }
+        lines
+    }
+}
+
+struct IncursionRun {
+    seed: Option<u32>,
+    paused: bool,
+    summary: Option<IncursionSummary>,
+}
+
+static INCURSION_RUN: Mutex<IncursionRun> =
+    Mutex::new(IncursionRun { seed: None, paused: false, summary: None });
+
+/// The Director's seed, shown on the pause screen and the summary.
+pub fn set_incursion_seed(seed: Option<u32>) {
+    lock(&INCURSION_RUN).seed = seed;
+}
+
+pub fn set_incursion_paused(paused: bool) {
+    lock(&INCURSION_RUN).paused = paused;
+}
+
+pub fn set_incursion_summary(summary: Option<IncursionSummary>) {
+    lock(&INCURSION_RUN).summary = summary;
+}
+
+/// The seed while the game is paused, for the pause screen's line.
+pub fn incursion_paused_seed() -> Option<u32> {
+    let run = lock(&INCURSION_RUN);
+    run.seed.filter(|_| run.paused)
+}
+
+pub fn incursion_summary() -> Option<IncursionSummary> {
+    lock(&INCURSION_RUN).summary.clone()
 }
 
 #[test]
 fn incursion_supply_yields_to_an_encounter_in_either_tick_order() {
     let delivery = IncursionObjective { merit: None, text: "", targets: [None; 2], capture: None };
     let fight = IncursionObjective { text: "Defend", ..delivery };
-    let mut hud = IncursionHud { objective: None, supply: Some(delivery) };
+    let mut hud = IncursionHud { objective: None, supply: Some(delivery), extraction: None };
     assert_eq!(hud.visible(), Some(delivery));
     hud.objective = Some(fight);
     assert_eq!(hud.visible(), Some(fight));
@@ -410,6 +487,44 @@ fn incursion_supply_yields_to_an_encounter_in_either_tick_order() {
     assert_eq!(hud.visible(), Some(fight));
     hud.objective = None;
     assert_eq!(hud.visible(), None);
+}
+
+#[test]
+fn extraction_outranks_a_finished_encounter_and_the_summary_lists_each_destination() {
+    let fight = IncursionObjective { merit: None, text: "Defend", targets: [None; 2], capture: None };
+    let pickup = IncursionObjective { text: "Extraction", ..fight };
+    let hud = IncursionHud { objective: Some(fight), supply: Some(fight), extraction: Some(pickup) };
+    assert_eq!(hud.visible(), Some(pickup));
+    let summary = IncursionSummary {
+        seed: Some(42),
+        merit: 975,
+        legs: vec![
+            IncursionLeg { index: 1, merit: 300, objective: true },
+            IncursionLeg { index: 2, merit: 0, objective: false },
+        ],
+        objectives: 1,
+        deaths: 2,
+        seconds: 754,
+    };
+    assert_eq!(
+        summary.lines(),
+        [
+            "Extraction complete",
+            "975 Merit",
+            "Destination 1   300 Merit   objective done",
+            "Destination 2   0 Merit   objective skipped",
+            "Objectives 1   Deaths 2",
+            "Run time 12:34",
+            "Seed 42",
+        ]
+    );
+    set_incursion_seed(Some(7));
+    set_incursion_paused(false);
+    assert_eq!(incursion_paused_seed(), None);
+    set_incursion_paused(true);
+    assert_eq!(incursion_paused_seed(), Some(7));
+    set_incursion_seed(None);
+    set_incursion_paused(false);
 }
 
 /// A registered HUD.

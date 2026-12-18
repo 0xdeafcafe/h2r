@@ -173,11 +173,74 @@ fn caption_top([x, y]: [f32; 2], first: Option<[f32; 2]>) -> f32 {
     }
 }
 
+// The run's ending and the pause screen's seed line sit above menus
+// and the game view alike. Both are text only, over a dark plate.
+fn run_screen(summary: Option<&game_core::hud_kit::IncursionSummary>, seed: Option<u32>) {
+    let lines = match (summary, seed) {
+        (Some(summary), _) => summary.lines(),
+        (None, Some(seed)) => vec![format!("Incursion seed {seed}")],
+        (None, None) => return,
+    };
+    let Some(fonts) = super::fonts() else { return };
+    let output = crate::render_aspect::layout_output();
+    let width = (HEIGHT * output.0 as f32 / output.1.max(1) as f32)
+        .round()
+        .max(640.);
+    let size = [width as u32, HEIGHT as u32];
+    let mut c = Canvas {
+        fonts: &fonts,
+        overlay: Overlay::new(size),
+        clip: ClipRect::full(size),
+    };
+    let (plate, rows) = panel(&lines, width);
+    let [x, y, w, h] = plate;
+    c.fill(x, y, w, h, SHADOW);
+    for row in rows {
+        label(&mut c, row.text, row.centre[0], row.centre[1], row.height, w - 24., row.colour);
+    }
+    c.overlay.set_slot(ViewSlot::Ui);
+    canvas::submit(c.overlay.into(), &fonts, output, "Incursion run");
+}
+
+struct Row<'a> {
+    text: &'a str,
+    centre: [f32; 2],
+    height: f32,
+    colour: Colour,
+}
+
+// A summary is a centred plate with a title, the total and one row per
+// line. A lone line is the pause screen's seed, low on the left. The
+// plate is x, y, width and height in the 720-line layout.
+fn panel(lines: &[String], width: f32) -> ([f32; 4], Vec<Row<'_>>) {
+    if let [only] = lines {
+        let row = Row { text: only, centre: [134., HEIGHT - 58.], height: 22., colour: ICE };
+        return ([24., HEIGHT - 64., 220., 34.], vec![row]);
+    }
+    let height = 72. + 30. * lines.len() as f32;
+    let top = (HEIGHT - height) / 2.;
+    let rows = lines.iter().enumerate().map(|(i, text)| {
+        let (y, height, colour) = match i {
+            0 => (top + 16., 34., TEXT),
+            1 => (top + 56., 28., ICE),
+            _ => (top + 36. + 30. * i as f32, 20., TEXT),
+        };
+        Row { text, centre: [width / 2., y], height, colour }
+    });
+    ([width / 2. - 300., top, 600., height], rows.collect())
+}
+
 pub(crate) fn draw(scene: &FrameScene) {
     if AUTO_LOBBY.swap(false, Ordering::Relaxed) && game_core::incursion_menu::private_loading() {
         loading_screen();
         return;
     }
+    let summary = game_core::hud_kit::incursion_summary();
+    if summary.is_some() {
+        run_screen(summary.as_ref(), None);
+        return;
+    }
+    run_screen(None, game_core::hud_kit::incursion_paused_seed());
     let Some(objective) = game_core::hud_kit::incursion() else {
         return;
     };
@@ -274,6 +337,34 @@ mod tests {
         assert_eq!(face.len(), 4);
         for (s, f) in shadow.iter().zip(face) {
             assert_eq!(s.rect.map(|coord| coord - 1.), f.rect);
+        }
+    }
+
+    #[test]
+    fn the_summary_and_the_seed_line_keep_every_row_inside_their_plate() {
+        let summary = game_core::hud_kit::IncursionSummary {
+            seed: Some(42),
+            merit: 1350,
+            legs: (1..=4)
+                .map(|index| game_core::hud_kit::IncursionLeg { index, merit: 300, objective: index != 3 })
+                .collect(),
+            objectives: 3,
+            deaths: 1,
+            seconds: 900,
+        };
+        let lines = summary.lines();
+        for width in [960., 1280.] {
+            for lines in [&lines[..], &["Incursion seed 42".to_owned()][..]] {
+                let ([x, y, w, h], rows) = panel(lines, width);
+                assert_eq!(rows.len(), lines.len());
+                assert!(x >= 0. && x + w <= width && y >= 0. && y + h <= HEIGHT);
+                let mut last = y;
+                for row in rows {
+                    assert!(row.centre[1] >= last && row.centre[1] + row.height <= y + h, "{}", row.text);
+                    assert!((x..=x + w).contains(&row.centre[0]));
+                    last = row.centre[1] + row.height;
+                }
+            }
         }
     }
 

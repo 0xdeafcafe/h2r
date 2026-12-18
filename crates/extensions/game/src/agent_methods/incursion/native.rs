@@ -14,6 +14,8 @@ mod column;
 #[cfg(feature = "rules")]
 pub(super) mod arrival;
 #[cfg(feature = "rules")]
+pub(super) mod extraction;
+#[cfg(feature = "rules")]
 mod convoy;
 #[cfg(feature = "rules")]
 mod bastion;

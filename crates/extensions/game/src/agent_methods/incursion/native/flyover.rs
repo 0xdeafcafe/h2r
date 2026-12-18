@@ -401,6 +401,8 @@ pub(super) struct Pass {
     pending: Option<(Action, PendingCall)>,
     flights: Flights,
     error: Option<String>,
+    // A pickup keeps hovering until the player reaches it.
+    hold: bool,
 }
 
 impl Pass {
@@ -426,6 +428,7 @@ impl Pass {
             pending: None,
             flights: Flights::default(),
             error: None,
+            hold: false,
         }
     }
 
@@ -441,6 +444,33 @@ impl Pass {
         pass.vehicle = vehicle;
         pass.route = Some(pass.survey(m, at, craft)?);
         Some(pass)
+    }
+
+    /// The run's extraction: the starter's surveyed transport, held over a
+    /// checked spot until the player reaches it. The low cargo hover is
+    /// preferred; a tall neighbour leaves the high one.
+    pub(super) fn pickup(m: &dyn GuestMemory, at: Point, dir: i8) -> Option<Self> {
+        if !matches!(dir, -1 | 1) || !at.iter().all(|v| v.is_finite()) {
+            return None;
+        }
+        let mut pass = Self::new(dir, Some(FlyoverRole::Support), 0);
+        let craft = pass.select()?;
+        pass.arrival = Some(at);
+        pass.hold = true;
+        for vehicle in [true, false] {
+            pass.vehicle = vehicle;
+            pass.approach = None;
+            if let Some(route) = pass.survey(m, at, craft) {
+                pass.route = Some(route);
+                return Some(pass);
+            }
+        }
+        None
+    }
+
+    /// End a held hover. The transport leaves on its surveyed departure.
+    pub(super) fn release(&mut self) {
+        self.hold = false;
     }
 
     fn survey(&mut self, m: &dyn GuestMemory, at: Point, craft: Aircraft) -> Option<Route> {
@@ -545,6 +575,11 @@ impl Pass {
     fn next(&mut self, object: u32, tick: u32) -> Result<(), String> {
         let craft = self.aircraft.ok_or("no selected craft")?;
         let route = self.route.ok_or("no flight path")?;
+        if self.hold && self.stage == Stage::Hover {
+            return self.flights
+                .begin(object, &[route.hover, route.hover], tick, HOVER)
+                .map_err(|e| e.to_string());
+        }
         let travel = if self.arrival.is_some() && self.stage == Stage::Launch {
             self.arrival_tick = Some(tick);
             ARRIVAL_TICKS
@@ -828,6 +863,35 @@ mod tests {
                 assert!(pass.flights.is_empty());
             }
         }
+    }
+
+    #[test]
+    fn a_pickup_holds_its_hover_until_released_then_leaves_on_the_full_departure() {
+        let at = [1216., 0., 4.];
+        let [start, end] = route(at[0], 1, 4.).unwrap();
+        let approach = final_approach(Route { start, hover: [at[0], at[1], MARGIN], end }, at[2], 1);
+        let mut pass = Pass::new(1, Some(FlyoverRole::Support), 0);
+        pass.arrival = Some(at);
+        pass.hold = true;
+        pass.route = Some(approach);
+        pass.aircraft = Some(Aircraft::Pelican);
+        pass.object = Some(9);
+        pass.next(9, 0).unwrap();
+        assert_eq!(pass.flights.step(48).arrived, [9]);
+        let mut tick = 49;
+        for _ in 0..5 {
+            pass.next(9, tick).unwrap();
+            assert_eq!(pass.station().unwrap().hover, approach.hover);
+            tick += HOVER;
+            assert_eq!(pass.flights.step(tick).arrived, [9]);
+            tick += 1;
+        }
+        pass.release();
+        pass.next(9, tick).unwrap();
+        assert!(pass.station().is_none());
+        assert_eq!(pass.phase, "outbound");
+        assert!(Pass::pickup(&FakeGuest::new(), [f32::NAN; 3], 1).is_none());
+        assert!(Pass::pickup(&FakeGuest::new(), at, 0).is_none());
     }
 
     #[test]
