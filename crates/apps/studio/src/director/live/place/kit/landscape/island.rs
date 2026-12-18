@@ -211,7 +211,7 @@ const UPPER: ([f32; 2], [f32; 2]) = ([11.89, 26.51], [11.4, 8.37]);
 // Two flights share a sloping turn on the seaward side of the gallery.
 // The lower one starts flush with the saddle and passes under the glazed
 // cantilever. The upper one lands between the rear pier and the core.
-fn access(at: [f32; 3], side: f32) -> (Vec<site::Hull>, [site::Hull; 2]) {
+fn access(at: [f32; 3], side: f32) -> (Vec<site::Hull>, [site::Hull; 4]) {
     let flight = |material: &str, span: [f32; 2], [a, b]: [f32; 2], z: [f32; 2], depth: f32| {
         let mut rings = span.map(|u| {
             let v = |y: f32| side * (y + 0.19 * u);
@@ -296,10 +296,22 @@ fn access(at: [f32; 3], side: f32) -> (Vec<site::Hull>, [site::Hull; 2]) {
             [[5.86, 2.85], [6.12, 2.85], [6.05, 4.], [5.86, 4.]],
         ),
     ];
-    // Keep the walk and both guards in one 16-hull instance. The two
-    // gallery lights share the cache fittings' existing instance.
+    // Keep the walk and both guards in one 16-hull instance. The
+    // guide lights share the cache fittings' existing instance.
     let lights = [
+        // A thin line across the inside of the guard joins the two
+        // flights. Follow the guard's rake, clear of the landing.
+        turn(LIGHT, [28.53, 28.62], [3.75, 8.11, 10.25, 8.61], 0.075),
         flight(LIGHT, [8.52, 8.68], upper, [11.82, 8.79], 0.05),
+        // The beach fascia faces away from the turn. Pick out just
+        // the opening at the top of the ramp, under the rear eave.
+        cut(
+            at,
+            side,
+            LIGHT,
+            [11.6, 11.96],
+            [[8.6, 13.84], [10.9, 13.84], [11.1, 14.02], [8.4, 14.02]],
+        ),
         // Continue the guide lights under the roof, above the rifle bay.
         // Keep the bottom face exposed so the fixture lights the floor.
         cut(
@@ -714,6 +726,21 @@ mod tests {
         use pathfind::incursion::{blocks_walk, intersects, obscures_posts};
         let aisle = agent_proto::hot::lookout_path(layout.x, layout.side());
         let hulls = || kit.items.iter().flat_map(|i| &i.hulls);
+        // See the turn from either approach, and the lintel from the
+        // upper bend. Stop each ray in the lens, before its backing.
+        for (index, v, z) in [(3, 28.55, 8.11), (8, 28.55, 8.53), (8, 11.94, 13.91)] {
+            let mut eye = aisle[index];
+            eye[2] += pathfind::incursion::EYE_HEIGHT;
+            let u = eye[0] - (layout.x + ISLAND_U);
+            let lens = [eye[0], layout.side() * (ISLAND_V + v + 0.19 * u), z];
+            let mut hits = hulls().filter(|h| intersects(&h.planes, eye, lens, 0., 0., 0.));
+            let lamp = hits.next().expect("missing switchback guide light");
+            assert!(lamp.faces.iter().all(|f| f.material == LIGHT));
+            assert!(
+                hits.next().is_none(),
+                "obstructed light {eye:?} -> {lens:?}"
+            );
+        }
         // From the console the entire line back to the launch must pass
         // through a single pane, above the sight and between the piers.
         let mut eye = aisle[10];

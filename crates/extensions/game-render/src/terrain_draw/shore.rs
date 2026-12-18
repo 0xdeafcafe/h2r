@@ -65,6 +65,26 @@ fn flank(rim @ [x, y, z]: Point, sign: f32) -> [Point; 4] {
     ]
 }
 
+// Viewed from the island, break the long front into projecting ribs,
+// steep cuts and a darker fan of rubble. The low beach and the entire
+// shoal join stay plumb. Even the tallest cut ends within 14 units.
+// Only world X and the shared rim determine a profile at a patch seam.
+fn front(rim @ [x, y, z]: Point, sign: f32) -> ([Point; 4], [f32; 4]) {
+    let reach = ((z - 9.) * 0.36).clamp(0., 14.);
+    let fold = (0.18 * x + 1.1 * (0.061 * x).sin()).cos();
+    let joint = (0.57 * x + 0.8 * fold).sin();
+    let rib = 0.5 + 0.32 * fold + 0.18 * joint;
+    let bed = (0.27 * x - 0.65 * joint).sin();
+    let at = |out, down| [x, y + sign * reach * out, z + (foot(rim)[2] - z) * down];
+    let points = [
+        rim,
+        at(0.09 + 0.18 * rib, 0.19 + 0.05 * bed),
+        at(0.22 + 0.29 * rib, 0.60 - 0.09 * fold + 0.05 * joint),
+        at(0.53 + 0.47 * rib, 1.),
+    ];
+    (points, [1., 0.74 + 0.24 * bed, 0.08 + 0.53 * rib, 0.])
+}
+
 /// Duplicate the rim so the rock faces have their own normals, UVs and
 /// stone blend. The regular lattice remains first for light interpolation.
 pub(super) fn append(p: &Patch, exposed: [bool; 4], section: &mut ModelSectionInput) -> Aabb {
@@ -80,13 +100,16 @@ pub(super) fn append(p: &Patch, exposed: [bool; 4], section: &mut ModelSectionIn
     let last = p.materials.len().saturating_sub(1);
     stone[1.min(last)] = 1.;
     cliff[2.min(last)] = 1.;
-    let mut vertex = |position: Point, normal: Point, weights, u| {
+    let mut vertex = |position: Point, normal: Point, weights| {
         bounds.add(position);
         section.positions.push(position);
         section.normals.push(normal);
-        section
-            .uvs
-            .push([u / UNITS_PER_REPEAT, -position[2] / UNITS_PER_REPEAT]);
+        // The terrain shader supplies mesh Z itself. Give all three
+        // projections the same XY coordinates as the adjoining lattice.
+        section.uvs.push([
+            position[0] / UNITS_PER_REPEAT,
+            -position[1] / UNITS_PER_REPEAT,
+        ]);
         section.node_indices.push([0; 4]);
         section.node_weights.push(weights);
         (section.positions.len() - 1) as u16
@@ -101,21 +124,31 @@ pub(super) fn append(p: &Patch, exposed: [bool; 4], section: &mut ModelSectionIn
             let k = if matches!(edge, 1 | 2) { CELLS - i } else { i };
             [(0, k), (CELLS, k), (k, 0), (k, CELLS)][edge]
         };
-        let bands: u16 = if edge < 2 { 3 } else { 1 };
         let mut strip = |rim: Point| {
-            if edge >= 2 {
-                let first = vertex(rim, normal, cliff, rim[0]);
-                vertex(foot(rim), normal, stone, rim[0]);
-                return first;
-            }
-            let points = flank(rim, normal[0]);
+            let (points, blend) = if edge < 2 {
+                (flank(rim, normal[0]), [1., 1., 0., 0.])
+            } else {
+                front(rim, normal[1])
+            };
+            // Differentiate the folds at a common rim height so the
+            // end normals agree even before the next patch is resident.
+            let cross = (edge >= 2)
+                .then(|| [-0.25, 0.25].map(|dx| front([rim[0] + dx, rim[1], rim[2]], normal[1]).0));
             let mut first = 0;
             for (k, &p) in points.iter().enumerate() {
                 let a = points[k.saturating_sub(1)];
                 let b = points[(k + 1).min(3)];
-                let slope = (b[0] - a[0]).abs() / (a[2] - b[2]);
-                let n = [normal[0], 0., slope].map(|v| v / slope.hypot(1.));
-                let idx = vertex(p, n, if k < 2 { cliff } else { stone }, p[1]);
+                let axis = edge / 2;
+                let slope = (b[axis] - a[axis]).abs() / (a[2] - b[2]);
+                let mut n = [normal[0], normal[1], slope];
+                if let Some([l, r]) = &cross {
+                    let dy = normal[1] * (r[k][1] - l[k][1]);
+                    let dz = slope * (r[k][2] - l[k][2]);
+                    n[0] = (-2. * (dy + dz)).clamp(-1., 1.);
+                }
+                let len = n[0].hypot(n[1]).hypot(n[2]);
+                let paint = std::array::from_fn(|i| stone[i] + (cliff[i] - stone[i]) * blend[k]);
+                let idx = vertex(p, n.map(|v| v / len), paint);
                 if k == 0 {
                     first = idx;
                 }
@@ -136,16 +169,15 @@ pub(super) fn append(p: &Patch, exposed: [bool; 4], section: &mut ModelSectionIn
             }
             let start = last.unwrap_or_else(|| strip(a));
             let end = strip(b);
-            for k in 0..bands {
+            for k in 0..3 {
                 let (s, t) = (start + k, end + k);
                 part.triangles.extend([[s, t, s + 1], [t, t + 1, s + 1]]);
             }
             last = Some(end);
         }
     }
-    // At a seaward corner the flat front ends on the plumb line while
-    // the flank runs out past it. Join the two profiles in the front
-    // plane, with matching UVs and the same winding as the front.
+    // Both profiles share the rim. Stitch each pair of lower breaks
+    // across the diagonal, including a vertical front on a low coast.
     for (i, c, dx) in [(0, 0, -1.), (1, CELLS, 1.)] {
         for (j, r, dy) in [(2, 0, -1.), (3, CELLS, 1.)] {
             if !exposed[i] || !exposed[j] || g.hole(c.min(CELLS - 1), r.min(CELLS - 1)) {
@@ -156,17 +188,21 @@ pub(super) fn append(p: &Patch, exposed: [bool; 4], section: &mut ModelSectionIn
             if points[3][0] == rim[0] {
                 continue;
             }
-            let normal = [0., dy, 0.];
-            let pivot = vertex(foot(rim), normal, stone, rim[0]);
-            let mut prev = vertex(rim, normal, cliff, rim[0]);
-            for (p, paint) in points[1..].iter().zip([cliff, stone, stone]) {
-                let next = vertex(*p, normal, paint, p[0]);
-                part.triangles.push(if dx == dy {
-                    [pivot, prev, next]
-                } else {
-                    [pivot, next, prev]
-                });
-                prev = next;
+            let (sea, _) = front(rim, dy);
+            let normal = [dx, dy, 0.5].map(|v| v / 1.5);
+            let tip = vertex(rim, normal, cliff);
+            let mut prev = [tip, tip];
+            for k in 1..4 {
+                let paint = if k == 1 { cliff } else { stone };
+                let mut pair = [points[k], sea[k]].map(|p| vertex(p, normal, paint));
+                if dx != dy {
+                    pair.reverse();
+                }
+                if k > 1 {
+                    part.triangles.push([prev[0], pair[0], prev[1]]);
+                }
+                part.triangles.push([prev[1], pair[0], pair[1]]);
+                prev = pair;
             }
         }
     }
@@ -232,8 +268,9 @@ mod tests {
                 .map(u32::from)
                 .collect();
             assert_eq!(model.indices[..prefix.len()], prefix);
-            // Three bands per flank, one seaward face and two end fans.
-            assert_eq!(model.indices.len() - prefix.len(), 7 * CELLS * 6 + 2 * 9);
+            // Three bands per edge, five triangles per corner.
+            assert_eq!(model.indices.len() - prefix.len(), 9 * CELLS * 6 + 2 * 15);
+            assert_eq!(model.vertices.len(), SAMPLES * SAMPLES + 12 * SAMPLES + 14);
             assert_eq!(entry.bounds.min[2], SHOAL_Z - 8.);
             assert_eq!((entry.bounds.min[0], entry.bounds.max[0]), (449., 543.));
             assert_eq!(model.bounds, Some(entry.bounds));
@@ -243,7 +280,7 @@ mod tests {
                     .vertices
                     .iter()
                     .any(|v| v.position == [480., 96. * sign, 53.]
-                        && v.normal == [0., sign, 0.]
+                        && v.normal[1] * sign > 0.8
                         && v.weights == [0., 0., 1., 0.])
             );
             for tri in model.indices[prefix.len()..].chunks_exact(3) {
@@ -253,7 +290,8 @@ mod tests {
                 let [d, e, f] = v(2).position;
                 let [nx, ny, nz] = v(0).normal;
                 assert!((0.0..0.65).contains(&nz));
-                assert!(ny == 0. || ny == sign);
+                assert!(ny == 0. || ny * sign > 0.);
+                assert!((nx.hypot(ny).hypot(nz) - 1.).abs() < 0.001);
                 assert!(
                     nx * ((b - y) * (f - z) - (c - z) * (e - y))
                         + ny * ((c - z) * (d - x) - (a - x) * (f - z))
@@ -266,7 +304,8 @@ mod tests {
             for (x, dx) in [(480., -1.), (512., 1.)] {
                 let rim = [x, sign * 96., 53.];
                 let profile = flank(rim, dx);
-                for pair in profile.windows(2).chain([&[rim, foot(rim)][..]]) {
+                let sea = front(rim, sign).0;
+                for pair in profile.windows(2).chain(sea.windows(2)) {
                     let mut counts = [0; 2];
                     for tri in model.indices[prefix.len()..].chunks_exact(3) {
                         for k in 0..3 {
@@ -281,6 +320,83 @@ mod tests {
                     assert_eq!(counts, [1, 1], "open corner {pair:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn shore_front_keeps_the_shoal_clear_and_breaks_up_the_high_cut() {
+        for sign in [-1., 1.] {
+            let mut run = [f32::INFINITY, 0_f32];
+            for i in 0..=512 {
+                let x = 224. + i as f32 * 0.5;
+                for z in [SHOAL_Z, 0., 4., 9., 14., 28., 53., 96.] {
+                    let rim = [x, sign * 96., z];
+                    let (profile, paint) = front(rim, sign);
+                    assert_eq!(profile[0], rim);
+                    assert_eq!(profile[3][2], SHOAL_Z - 8.);
+                    let out = (profile[3][1] - rim[1]) * sign;
+                    assert!((0. ..=14.).contains(&out));
+                    if z <= 9. {
+                        assert_eq!(out, 0.);
+                    }
+                    if z == 53. {
+                        run = [run[0].min(out), run[1].max(out)];
+                    }
+                    for pair in profile.windows(2) {
+                        assert_eq!(pair[0][0], pair[1][0]);
+                        let spread = sign * (pair[1][1] - pair[0][1]);
+                        let drop = pair[0][2] - pair[1][2];
+                        assert!(spread >= 0. && spread < drop, "shallow shelf {pair:?}");
+                    }
+                    assert!(paint.into_iter().all(|w| (0. ..=1.).contains(&w)));
+                }
+            }
+            assert!(run[1] - run[0] > 5.);
+        }
+    }
+
+    #[test]
+    fn shore_front_shares_normals_and_stone_across_the_join_on_both_banks() {
+        for (row, sign) in [(2, 1.), (-3, -1.)] {
+            let mut meshes = Meshes::default();
+            let pair = [patch(15, row, 53), patch(16, row, 53)];
+            meshes.refresh(1, 0, &pair, &|_| None);
+            let (breaks, _) = front([512., 96. * sign, 53.], sign);
+            for point in breaks {
+                let shared = meshes
+                    .entries
+                    .iter()
+                    .map(|e| {
+                        let v = e
+                            .model
+                            .model
+                            .vertices
+                            .iter()
+                            .find(|v| v.position == point && v.normal[1] * sign > 0.)
+                            .expect("shared front vertex");
+                        (v.normal, v.weights)
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(shared[0], shared[1]);
+            }
+            let mut slopes = [false; 2];
+            for e in &meshes.entries {
+                let extent = if sign < 0. {
+                    -e.bounds.min[1]
+                } else {
+                    e.bounds.max[1]
+                };
+                assert!((103. ..=110.).contains(&extent));
+                for v in &e.model.model.vertices[SAMPLES * SAMPLES..] {
+                    if v.position[1] * sign > 96. && (480. ..512.).contains(&v.position[0]) {
+                        assert_eq!((v.weights[0], v.weights[3]), (0., 0.));
+                        if v.normal[0].abs() > 0.35 {
+                            slopes[usize::from(v.normal[0] > 0.)] = true;
+                        }
+                    }
+                }
+            }
+            assert_eq!(slopes, [true; 2]);
         }
     }
 
