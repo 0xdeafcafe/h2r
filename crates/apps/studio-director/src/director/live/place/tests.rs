@@ -924,3 +924,35 @@ fn an_island_leg_does_not_repeat_the_seafront_before_it() {
         assert!(island.len() > sea.len() && 4 * same < island.len(), "{byte}: {same} of {} repeat", island.len());
     }
 }
+
+// The yard's margins dress most legs, stay inside one batch and never
+// cost a leg its checks.
+#[test]
+fn margins_rise_beside_the_route_on_most_legs() {
+    let mut dressed = Vec::new();
+    for (index, environment, kind) in [
+        (1, Environment::Gorge, Kind::Freight),
+        (2, Environment::Ridge, Kind::Landing),
+        (3, Environment::Seafront, Kind::Shore),
+        (4, Environment::Island, Kind::Shore),
+        (2, Environment::Gorge, Kind::Freight),
+        (3, Environment::Ridge, Kind::Landing),
+    ] {
+        for byte in [40, 200] {
+            let design = Design {
+                environment: Some(environment),
+                kind,
+                shape: Some([byte; 8]),
+                ..Design::default()
+            };
+            let place = build(index, &design).unwrap();
+            assert!(place.report["checks"]["margin"].is_null(), "{environment:?} {byte}: {}", place.report["checks"]["margin"]);
+            let margin = place.instances.iter().find(|i| i.id == format!("live.{index}.margin:0"));
+            if let Some(batch) = margin {
+                assert!(batch.hulls.len() <= crate::director::site::MAX_HULLS);
+            }
+            dressed.push((environment, byte, margin.map_or(0, |b| b.hulls.len())));
+        }
+    }
+    assert!(dressed.iter().filter(|d| d.2 > 0).count() * 3 >= dressed.len() * 2, "{dressed:?}");
+}

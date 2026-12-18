@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 mod check;
 mod ground;
+mod margin;
 mod settle;
 mod kit;
 mod native;
@@ -266,14 +267,29 @@ impl Layout {
         self.with_ground(self.ground()?)
     }
 
-    fn with_ground(&self, mut patches: Vec<Patch>) -> Result<Place, String> {
+    fn with_ground(&self, patches: Vec<Patch>) -> Result<Place, String> {
+        // The yard's margins stay clear of everything the checks walk, but
+        // if one still fails with them, build the leg bare and say so.
+        match self.assemble(patches.clone(), true) {
+            Ok(place) => Ok(place),
+            Err((why, true)) => {
+                let mut place = self.assemble(patches, false).map_err(|(why, _)| why)?;
+                place.report["checks"]["margin"] = json!({ "dropped": why });
+                Ok(place)
+            }
+            Err((why, false)) => Err(why),
+        }
+    }
+
+    /// Build the place; an error says whether the margins were dressed.
+    fn assemble(&self, mut patches: Vec<Patch>, margins: bool) -> Result<Place, (String, bool)> {
+        let mut dressed = false;
+        let fail = |why: String| (why, false);
         let canyon = self.index == 0;
         let terminal = self.index == MAX_INDEX;
-        let (mut instances, gate) = self.structures(&patches)?;
-        settle::part(&mut instances, &|x, y| ground::rubble::z_at(&patches, x, y));
-        ground::rubble::paint(&mut patches, &instances);
+        let (mut instances, gate) = self.structures(&patches).map_err(fail)?;
         if gate.is_empty() != terminal {
-            return Err("incorrect gate for slot".into());
+            return Err(fail("incorrect gate for slot".into()));
         }
         let x = self.x;
         let y = self.side() * self.depth();
@@ -285,7 +301,7 @@ impl Layout {
                     self.index as u8,
                     environment.offset() * self.side() as i32,
                 )
-                .ok_or("unpacked environment")
+                .ok_or_else(|| fail("unpacked environment".into()))
             })
             .transpose()?;
         let yard = if let Some(path) = &route {
@@ -336,6 +352,20 @@ impl Layout {
             .step_by(4)
             .map(|u| self.line(u as f32, true))
             .collect::<Vec<_>>();
+        if margins {
+            let mut keep = margin::Keep { lines: vec![&waypoints, &alternative, &to_deck], stops: arrivals.clone() };
+            if let Some(path) = &route {
+                keep.lines.extend([&path.outbound[..], &path.back, &path.intel, &path.drive]);
+            }
+            let side = self.side();
+            keep.stops.extend([yard, deck, [x, 0., BED], [x + 140., side * 16., BED], [x + self.len, 0., BED]]);
+            if let Some(batch) = margin::dress(self, &mut patches, &instances, &keep).map_err(fail)? {
+                instances.push(batch);
+                dressed = true;
+            }
+        }
+        settle::part(&mut instances, &|x, y| ground::rubble::z_at(&patches, x, y));
+        ground::rubble::paint(&mut patches, &instances);
         let mut result = Place {
             route,
             patches,
@@ -373,10 +403,10 @@ impl Layout {
             to_deck,
             report: Value::Null,
         };
-        let mut checks = check::verify(&result, &result.alternative)?;
+        let mut checks = check::verify(&result, &result.alternative).map_err(|why| (why, dressed))?;
         if !canyon {
-            checks["native_corridor"] =
-                native::verify(&result).map_err(|why| format!("front ramp navigation: {why}"))?;
+            checks["native_corridor"] = native::verify(&result)
+                .map_err(|why| (format!("front ramp navigation: {why}"), dressed))?;
         }
         result.report = json!({
             "index":self.index, "design":(!canyon).then_some(self.design), "terminal":terminal,

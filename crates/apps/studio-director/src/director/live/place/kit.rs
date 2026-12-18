@@ -7,7 +7,7 @@ use crate::director::site::{self, Part, place_on_chord};
 
 mod forerunner;
 mod human;
-mod landscape;
+pub(super) mod landscape;
 
 const CONCRETE: &str = "starter/human_concrete";
 const STEEL: &str = "starter/human_wall";

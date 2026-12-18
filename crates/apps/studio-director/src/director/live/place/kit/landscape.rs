@@ -14,6 +14,7 @@ mod island;
 pub(super) mod overhang;
 mod shorefront;
 mod strand;
+pub(in crate::director::live::place) use shorefront::fragment;
 
 /// Split stone. All rings use the same irregular angles, so the sides
 /// between the broad waist and each narrower end stay planar. Shear the
