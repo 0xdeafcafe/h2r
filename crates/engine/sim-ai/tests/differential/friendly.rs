@@ -1,7 +1,8 @@
-//! Differential cases for `friendly`. The objects a case names (a biped for `df5f0` to place) are
-//! the harness's to add, as in `swarms`; the actors and the clump are seeded here.
+//! Differential cases for `friendly`. Seed the bipeds alongside the actors so
+//! the lifted and typed reads of a clump mate see the same live object.
 
-use sim_ai::case::{Case, Cmp, Fixture};
+use super::seed;
+use sim_ai::case::{Case, Cmp, Fixture, RAW_BASE};
 use sim_ai::entry::{Args, Reg, Slot};
 use sim_ai::records::{Actor, Clump};
 
@@ -14,10 +15,11 @@ fn clump_mates(f: &mut Fixture) {
     let first = f.ai.actors.alloc(Actor::default()).expect("room");
     let second = f.ai.actors.alloc(Actor::default()).expect("room");
     f.ai.clumps.get_mut(clump).expect("live").set_first_actor(first.raw());
-    for (h, unit, next) in [(first, 0u32, second.raw()), (second, 1, u32::MAX)] {
+    for (h, next) in [(first, second.raw()), (second, u32::MAX)] {
+        let unit = seed::object(f, 0, 0);
         let a = f.ai.actors.get_mut(h).expect("live");
         a.set_clump(clump.raw());
-        a.set_unit(unit);
+        a.set_unit(unit.raw());
         a.set_next_in_clump(next);
         a.set_o26c(u32::MAX);
         a.set_prop_refs(u32::MAX);
@@ -30,10 +32,51 @@ fn lone_actor(f: &mut Fixture) {
     f.ai.globals.set_on(1);
     f.ai.globals.set_enabled(1);
     let h = f.ai.actors.alloc(Actor::default()).expect("room");
+    let unit = seed::object(f, 0, 0);
     let a = f.ai.actors.get_mut(h).expect("live");
+    a.set_unit(unit.raw());
     a.set_clump(u32::MAX);
     a.set_prop_refs(u32::MAX);
     a.set_team(-1);
+    open_space(f);
+}
+
+fn open_space(f: &mut Fixture) {
+    // The arc cases cast every step against the structure. Give the
+    // lifted segment walk open space on both sides of one plane. A
+    // zeroed node would follow its own index forever.
+    use sim_collision::{layout, synth::{Builder, Portals, References, leaf}};
+    let bsp = Builder {
+        planes: vec![[0., 0., 1., 0.]],
+        nodes: vec![(0, leaf(0), leaf(0))],
+        leaves: vec![(0, 0, 0)],
+        ..Default::default()
+    };
+    bsp.write(RAW_BASE, |at, bytes| f.raw.push((at, bytes.to_vec())));
+    // The point locator and the segment query have separate pointers.
+    const SEGMENT_BSP: u32 = 0x004e_0340;
+    const STRUCTURE: u32 = RAW_BASE + 0x1000;
+    const LEAVES: u32 = STRUCTURE + 0xc00;
+    let portals = Portals { clusters: vec![Vec::new()], planes: bsp.planes, ..Default::default() };
+    portals.write(STRUCTURE, |at, bytes| f.raw.push((at, bytes.to_vec())));
+    f.ai.word_4686c4 = 0;
+    f.raw.push((LEAVES, vec![0; 8]));
+    for (ptr, value) in [
+        (layout::STRUCTURE_BSP, RAW_BASE), (SEGMENT_BSP, RAW_BASE),
+        (layout::ACTIVE_STRUCTURE, STRUCTURE), (STRUCTURE + 0x30, LEAVES),
+    ] {
+        f.raw.push((ptr, value.to_le_bytes().to_vec()));
+    }
+    // Both object chains in cluster zero terminate at NONE, even in an empty scene.
+    let empty = References { clusters: vec![Vec::new()] };
+    for (at, heads, array) in [
+        (RAW_BASE + 0x2000, layout::COLLIDEABLE_HEADS, layout::COLLIDEABLE_ARRAY),
+        (RAW_BASE + 0x3000, layout::OTHER_HEADS, layout::OTHER_ARRAY),
+    ] {
+        empty.write(at, at + 0x100, at + 0x200, |p, bytes| f.raw.push((p, bytes.to_vec())));
+        f.raw.push((heads, at.to_le_bytes().to_vec()));
+        f.raw.push((array, (at + 0x100).to_le_bytes().to_vec()));
+    }
 }
 
 fn vec3(x: f32, y: f32, z: f32) -> [u32; 3] {
