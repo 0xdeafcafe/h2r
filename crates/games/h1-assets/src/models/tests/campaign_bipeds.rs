@@ -102,8 +102,9 @@ fn an_actors_biped_keeps_halo_1s_kill_animations() {
     // h-ping, s-kill, h-kill. Only s-kill front gut (region 0) is filled.
     let mut table = vec![-1i16; 2 * 44 + 1];
     table[2 * 44] = 1;
+    let slots = table.len();
     let damage = img.alloc(&table.into_iter().flat_map(i16::to_le_bytes).collect::<Vec<_>>());
-    block(&mut img.0[(at - BASE) as usize..], 0x3c, 2, damage);
+    block(&mut img.0[(at - BASE) as usize..], 0x3c, slots, damage);
     let mut g = h1::Graph::read(&img, at).unwrap();
     g.animations[0].name = "idle".into();
     g.units = vec![h1::UnitSlots {
