@@ -17,7 +17,7 @@ mod opening;
 mod pass;
 mod road;
 mod sediment;
-pub(super) use coast::{CAMP_TRAIL, IslandFrame, island_extent, island_frame, island_sides};
+pub(super) use coast::{CAMP_DRY, CAMP_TRAIL, IslandFrame, island_extent, island_frame, island_sides};
 pub(super) use coast::{causeway_sections, peninsula};
 pub(super) use fork::CROSSING;
 

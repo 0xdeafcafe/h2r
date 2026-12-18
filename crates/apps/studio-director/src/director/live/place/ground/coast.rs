@@ -392,19 +392,23 @@ pub(in crate::director::live::place) fn island_frame(shape: [u8; 8]) -> IslandFr
     }
 }
 
+/// The camp pad and the trail's full graded width stand at least this
+/// high above the sea, so no walk to the camp floods.
+pub(in crate::director::live::place) const CAMP_DRY: f32 = 1.5;
+
 /// The graded trail from the dry passage behind the beach saddle to the
 /// camp on a larger island: local (x, y) and the height it is cut or
-/// built to. It rounds the bay over the neck west of it, passes north of
-/// the lookout stair's footing on the bay's south rim and climbs to the
-/// camp's level margin.
+/// built to. It crosses the neck west of the lookout's cove, passes north
+/// of the stair's footing on a low bank and runs nearly level to the
+/// camp's margin.
 pub(in crate::director::live::place) const CAMP_TRAIL: [[f32; 3]; 8] = [
     [-2., 12., 2.5],
-    [-3., 18., 2.],
-    [-7., 23., 1.6],
-    [-9., 27.5, 1.3],
-    [-1., 30.2, 1.],
-    [12., 31.8, 1.],
-    [18., 32.2, 1.4],
+    [-3., 18., 2.45],
+    [-7., 23., 2.4],
+    [-9., 27.5, 2.4],
+    [-1., 30.2, 2.4],
+    [12., 31.8, 2.4],
+    [18., 32.2, 2.45],
     [23., 35.5, 2.5],
 ];
 
@@ -494,8 +498,10 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
     let inland = west.max(east).max(hook).max(massif) + bend;
     let outside = ((x - mid).abs() - wide).max(y - top).max(-h - y);
     // Behind the lookout the gallery stairs still run down to water: keep
-    // the old frame's shore there as a bay between the massif's arms.
-    let bay = (1. - ease((x.abs() - 12.) / 6.)) * window(y, 18., 24., 34., 40.);
+    // the old frame's shore there as a cove below the massif. It closes
+    // just past the stair's footing, so the plain beyond stays whole and
+    // no flooded cut runs into it beside the camp.
+    let bay = (1. - ease((x.abs() - 12.) / 6.)) * window(y, 18., 24., 29., 32.);
     let frame = ease((h - x.abs().max(y.abs())) / 5.);
     let edge = ease(-outside / 5.);
     let edge = mix(edge, edge.min(frame), bay);
@@ -1390,8 +1396,17 @@ mod tests {
                         let (x, y) = (a + t * (c - a), b + t * (e - b));
                         let want = za + t * (zc - za);
                         assert!((z(x, y) - want).abs() < 1e-4, "{byte}/{b3} trail at {x},{y}");
+                        // Its full graded width stays clear of the sea.
+                        let across = [e - b, a - c];
+                        let norm = across[0].hypot(across[1]);
+                        for w in [-1.5, 1.5] {
+                            let (p, q) = (x + w * across[0] / norm, y + w * across[1] / norm);
+                            let wet = format!("{byte}/{b3} wet trail at {p},{q}");
+                            assert!(z(p, q) >= SEA_LEVEL + CAMP_DRY, "{wet}");
+                        }
                     }
                 }
+                assert!(CAMP_Z >= SEA_LEVEL + CAMP_DRY);
             }
         }
     }

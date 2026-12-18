@@ -3,7 +3,7 @@
 use super::{Place, Point, World};
 use crate::director::site::Hull;
 use agent_proto::hot::{COAST_BOUNDS, ISLAND_HALF, ISLAND_U, ISLAND_V, SEA_LEVEL, SHOAL_Z};
-use crate::director::live::place::ground::CAMP_TRAIL;
+use crate::director::live::place::ground::{CAMP_DRY, CAMP_TRAIL};
 use pathfind::incursion::{CAMP_OFFSET, CROSSING_POST};
 use serde_json::{Value, json};
 
@@ -258,14 +258,27 @@ pub(super) fn camp(world: &World<'_>, place: &Place, cover: &[&Hull]) -> Result<
         .collect();
     let local = |[u, v]: [f32; 2]| [x + ISLAND_U + u, side * (ISLAND_V + v)];
     let mut line: Vec<Point> = Vec::new();
+    // Across the trail's full graded width the ground stays dry.
+    let mut dry = CAMP_Z - SEA_LEVEL;
     for pair in trail.windows(2) {
         let ([a, b], [c, d]) = (local(pair[0]), local(pair[1]));
-        let steps = ((c - a).hypot(d - b) * 2.).ceil() as usize;
+        let length = (c - a).hypot(d - b);
+        let across = [(b - d) / length, (c - a) / length];
+        let steps = (length * 2.).ceil() as usize;
         for n in 0..steps {
             let t = n as f32 / steps as f32;
             let [u, v] = [a + t * (c - a), b + t * (d - b)];
-            line.push([u, v, world.z(u, v)?]);
+            for w in [-1.5, 1.5] {
+                let [p, q] = [u + w * across[0], v + w * across[1]];
+                dry = dry.min(world.z(p, q)? - SEA_LEVEL);
+            }
+            let z = world.z(u, v)?;
+            dry = dry.min(z - SEA_LEVEL);
+            line.push([u, v, z]);
         }
+    }
+    if dry < CAMP_DRY {
+        return Err(format!("camp trail only {dry:.2} above the sea"));
     }
     let [u, v] = local(trail[trail.len() - 1]);
     line.push([u, v, world.z(u, v)?]);
@@ -279,7 +292,10 @@ pub(super) fn camp(world: &World<'_>, place: &Place, cover: &[&Hull]) -> Result<
         .collect::<Result<_, _>>()?;
     Ok(json!({
         "posts": posts, "quads": quads, "cover": cover.len(),
-        "trail": {"waypoints": waypoints, "max_grade_deg": grade, "reversible": true},
+        "trail": {
+            "waypoints": waypoints, "max_grade_deg": grade, "reversible": true,
+            "dry_margin": dry,
+        },
     }))
 }
 
