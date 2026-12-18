@@ -1214,6 +1214,9 @@ pub struct RenderObjectGpuDraw {
     pub section: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section_part: Option<u8>,
+    /// The draw's packed ARGB colours, [c0, c1] with nine slots each.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixel_argb: Option<[[u32; 9]; 2]>,
     pub implementation: usize,
     /// Indices into the model's lit programs and buffers.
     pub program: usize,
@@ -2661,6 +2664,7 @@ mod tests {
                 pass: "objects:view0:opaque".into(),
                 outcome: "dropped".into(),
                 reason: Some("object pipeline pending or invalid".into()),
+                pixel_argb: Some([[0xff00_107f; 9], [0x8010_2020; 9]]),
                 ranges: vec![[0, 36]],
                 ..Default::default()
             }],
@@ -2670,6 +2674,7 @@ mod tests {
         assert_eq!(serde_json::from_value::<RenderObjectGpu>(v).unwrap(), g);
         let ok = serde_json::to_value(RenderObjectGpuDraw { outcome: "encoded".into(), ..Default::default() }).unwrap();
         assert!(ok.get("reason").is_none(), "no reason, no key");
+        assert!(ok.get("pixel_argb").is_none());
     }
 
     #[test]

@@ -82,6 +82,7 @@ fn gpu_stage(draws: &[native_render::object_tap::DrawTap], view: u8, was_armed: 
             part: d.part,
             section: d.key.map(|k| k.0),
             section_part: d.key.map(|k| k.1),
+            pixel_argb: d.pixel_argb,
             implementation: d.implementation,
             program: d.program,
             buffer: d.buffer,
@@ -1201,6 +1202,7 @@ mod tests {
             packets: 1,
             ranges: vec![(0, 36)],
             target: (640, 480),
+            pixel_argb: Some([[0x7f01_0000; 9], [0xff00_0044; 9]]),
             ..Default::default()
         };
         let other = DrawTap { pass: "objects:view1:opaque".into(), outcome: "dropped".into(), reason: Some("x".into()), ..Default::default() };
@@ -1213,6 +1215,7 @@ mod tests {
         assert_eq!(data.draws.len(), 1, "only this view's draws");
         assert_eq!(data.draws[0].ranges, vec![[0, 36]]);
         assert_eq!(data.draws[0].target, [640, 480]);
+        assert_eq!(data.draws[0].pixel_argb, encoded.pixel_argb);
         // Every draw dropped: the stage fails and names the stop.
         let dropped = DrawTap { outcome: "dropped".into(), reason: Some("object pipeline pending or invalid".into()), ..encoded };
         let mut out = explain(&s, None, 0xe591_027a, None, Ok(facts(3))).unwrap();

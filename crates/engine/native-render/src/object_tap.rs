@@ -47,9 +47,18 @@ pub struct DrawTap {
     pub depth_compare: String,
     pub blend: String,
     pub alpha_test: bool,
+    /// Packed ARGB values of c0 and c1 for the eight combiner stages
+    /// and final combiner. A plan with no draw has no pixel uniforms.
+    pub pixel_argb: Option<[[u32; 9]; 2]>,
     pub color_writes: u32,
     pub stencil: bool,
     pub stipple: bool,
+}
+
+impl DrawTap {
+    pub(crate) fn set_pixel(&mut self, pixel: &shaders::psh::PixelUniforms) {
+        self.pixel_argb = Some([pixel.c0.map(crate::light_look::repack), pixel.c1.map(crate::light_look::repack)]);
+    }
 }
 
 struct Tap {

@@ -1768,6 +1768,7 @@ impl PlannedDraw {
             depth_compare: format!("{depth_compare:?}"),
             blend: format!("{:?}", s.blend),
             alpha_test: s.alpha_test.is_some(),
+            pixel_argb: None,
             color_writes: s.color_writes.bits(),
             stencil: s.stencil.enable,
             stipple: self.stipple.is_some(),
@@ -2925,16 +2926,18 @@ impl LitObjects {
         require_pipeline: bool,
     ) -> Result<ExternalDraws, &'static str> {
         let Some(armed) = crate::object_tap::armed() else {
-            return self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, atmosphere, live, require_pipeline);
+            return self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, atmosphere, live, require_pipeline, None);
         };
-        // An armed object: note its draws, then what the encode made of them
-        // ([`crate::object_tap`]).
+        // Keep the plan even if the pass fails. Only the issued uniforms
+        // include the live light, which may replace the plan's colours.
         let label = crate::object_tap::pass_label();
+        let mut records: Vec<_> = draws.iter().filter(|(_, d)| d.instance.0 == armed)
+            .map(|(_, d)| d.tapped(&label, target_size, Some(depth_format))).collect();
+        let made = self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, atmosphere, live, require_pipeline, Some((armed, &mut records)));
         let start = crate::object_tap::len();
-        for (_, d) in draws.iter().filter(|(_, d)| d.instance.0 == armed) {
-            crate::object_tap::note(d.tapped(&label, target_size, Some(depth_format)));
+        for record in records {
+            crate::object_tap::note(record);
         }
-        let made = self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, atmosphere, live, require_pipeline);
         match &made {
             Ok(_) => crate::object_tap::encoded_from(start),
             Err(why) => crate::object_tap::drop_from(start, why),
@@ -2961,6 +2964,7 @@ impl LitObjects {
         atmosphere: Option<crate::surface_fog::Atmosphere>,
         live: Option<&LiveLighting<'_>>,
         require_pipeline: bool,
+        tap: Option<(u32, &mut [crate::object_tap::DrawTap])>,
     ) -> Result<ExternalDraws, &'static str> {
         if draws.is_empty() {
             return Err("no object draws");
@@ -2991,6 +2995,11 @@ impl LitObjects {
                 }
             }
             issued.push((d, blocks));
+        }
+        if let Some((armed, records)) = tap {
+            for (record, (_, (_, pixel))) in records.iter_mut().zip(issued.iter().filter(|(d, _)| d.1.instance.0 == armed)) {
+                record.set_pixel(pixel);
+            }
         }
         // Whether each draw found its pipeline and texture group resident.
         let mut resident = Vec::with_capacity(issued.len());
@@ -7052,6 +7061,12 @@ mod tests {
         let d = &plan(&mem).unwrap()[0];
         assert_eq!(d.vertex.constants[18], [0.25, 0.5, 1.0, -0.5]);
         assert_eq!(crate::light_look::repack(d.pixel.c0[0]) & 0x00ff_ffff, 0x0040_80ff);
+        let mut draw = d.tapped("objects:view0:opaque", (640, 480), None);
+        assert!(draw.pixel_argb.is_none());
+        draw.set_pixel(&d.pixel);
+        let [c0, c1] = draw.pixel_argb.unwrap();
+        assert_eq!(c0[0] & 0x00ff_ffff, 0x0040_80ff);
+        assert_eq!(c1, d.pixel.c1.map(crate::light_look::repack));
 
         mem.0.remove(&layer_inputs::FOG_VECTOR);
         assert!(plan(&mem).unwrap_err().to_string().contains("view vector 41"));
