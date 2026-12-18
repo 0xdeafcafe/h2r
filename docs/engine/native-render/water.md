@@ -287,7 +287,9 @@ Under water two things run, both `fog + 0.5 T (scene - fog)`, `T = exp(-murkines
 
 The opening beach has a south-facing cove at sea level. The renderer
 looks for the beach palette, a submerged mouth at (48, −96) and all 24
-solid bank tiles. The sheet appears when the opening survey finishes.
+solid bank tiles. The sheet appears as the opening survey reaches the
+playable ground height, while the material reveal spreads outward.
+Later destinations keep water hidden until their reveal finishes.
 Removing the cove leaves the ocean visible while another south-facing
 coast is active.
 

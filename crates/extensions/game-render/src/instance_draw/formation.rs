@@ -362,7 +362,7 @@ impl State {
     /// One frame: the dust rows; the paint-in's keys on its pieces' light
     /// streams (each tagged light's change count moves with them, so the
     /// device uploads it again) and its rows. Nothing else in `groups`
-    /// changes.
+    /// changes. Returns the slot whose water must still be withheld.
     fn step<'a>(
         &mut self,
         generation: u64,
@@ -371,7 +371,7 @@ impl State {
         pieces: &[Piece],
         groups: &mut [InstanceGroup],
         now: Instant,
-    ) {
+    ) -> Option<u8> {
         let mask = ground_ids.filter_map(ground).fold(0u8, |bits, i| bits | (1 << i));
         let mut webs = [0u8; 4];
         for slot in instance_ids.filter_map(web) {
@@ -392,7 +392,10 @@ impl State {
             if let Some(p) = &self.paint {
                 p.apply(p.run.rows(t), pieces, groups);
             }
-            return;
+            // The opening grid settles onto its published heights before
+            // the front leaves the pad. Cover the bed with the validated
+            // sea then, while the wire and panels keep sweeping outward.
+            return (t < SURVEY).then_some(0);
         }
         let mut rows = None;
         match step.paint {
@@ -420,8 +423,9 @@ impl State {
                 }
             }
         }
-        let Some(p) = &self.paint else { return };
+        let p = self.paint.as_ref()?;
         p.apply(rows, pieces, groups);
+        Some(p.slot)
     }
 }
 
@@ -492,7 +496,7 @@ pub(super) fn frame<'a>(
     state.tracker.player_x = player_x.filter(|x| x.is_finite());
     let now = Instant::now();
     let generation = render_bridge::native_map_work::generation();
-    state.step(
+    let withheld = state.step(
         generation,
         ground_ids,
         instance_ids,
@@ -505,7 +509,7 @@ pub(super) fn frame<'a>(
     {
         groups.push(survey::grid(generation, elapsed));
     }
-    state.paint.as_ref().map(|p| p.slot)
+    withheld
 }
 
 #[cfg(test)]
@@ -589,6 +593,30 @@ mod tests {
     }
 
     #[test]
+    fn opening_water_returns_at_the_zero_crossing_while_paint_continues() {
+        let t = Instant::now();
+        for preview in [0., 8.] {
+            let mut state = State::default();
+            state.tracker.player_x = Some(0.);
+            state.tracker.step(1, 0, [0; 4], t);
+            assert_eq!(state.tracker.preview(true, t), Some(0.));
+            let installed = t + Duration::from_secs_f32(preview);
+            let lead = state.tracker.preview(true, installed).unwrap();
+            let crossing = SURVEY - lead;
+            let mut frame = |seconds| {
+                let now = installed + Duration::from_secs_f32(seconds);
+                let withheld = state.step(1, ["live.0.ground.0.0"].into_iter(), std::iter::empty(), &[], &mut [], now);
+                (withheld, state.paint.is_some())
+            };
+            assert_eq!(frame(0.), (Some(0), true));
+            assert_eq!(frame(crossing - 1. / 30.), (Some(0), true));
+            assert_eq!(frame(crossing), (None, true));
+            assert_eq!(frame(crossing + 3.), (None, true));
+            assert_eq!(frame(crossing + 6.), (None, false));
+        }
+    }
+
+    #[test]
     fn survey_shares_ground_tags_and_leaves_other_geometry_alone() {
         use native_render::bodies::ModelLight;
         use native_render::model_gpu::vertex_light;
@@ -605,9 +633,9 @@ mod tests {
         let mut state = State::default();
         state.tracker.player_x = Some(0.);
         let mut frame = |group: &mut InstanceGroup, at| {
-            state.step(1, ids.into_iter(), std::iter::empty(), &pieces, std::slice::from_mut(group), t + Duration::from_secs(at));
+            state.step(1, ids.into_iter(), std::iter::empty(), &pieces, std::slice::from_mut(group), t + Duration::from_secs(at))
         };
-        frame(&mut group, 0);
+        assert_eq!(frame(&mut group, 0), Some(0));
         let keys = &group.formation.keys;
         assert_eq!(keys.len(), 2);
         assert!(Arc::ptr_eq(&keys[0].keys, &keys[1].keys));
@@ -616,8 +644,12 @@ mod tests {
         assert!(Arc::ptr_eq(&group.lights[0].light, &open));
         assert_eq!(group.set.bodies, pristine.set.bodies);
         assert!(Arc::ptr_eq(&group.set.models[0], &pristine.set.models[0]));
+        let mut filling = pristine.clone();
+        assert_eq!(frame(&mut filling, 6), None);
+        assert!(filling.formation.reveal[0] > 0.);
+        assert_eq!(filling.formation.keys.len(), 2);
         let mut late = pristine;
-        frame(&mut late, 12);
+        assert_eq!(frame(&mut late, 12), None);
         assert!(late.formation.keys.is_empty());
         assert_eq!(late.formation.reveal, [0.; 4]);
         assert_eq!(late.lights[0].rev, 5);
@@ -811,14 +843,15 @@ mod tests {
                 .filter(|(i, _)| ids.contains(&i.id.as_str()))
                 .map(|(i, r)| Piece { id: &i.id, group: 0, model: 0, vertices: r.clone(), instance: Some(i) })
                 .collect();
-            state.step(1, grounds.iter().copied(), ids.iter().copied(), &pieces, &mut fresh, now);
+            let withheld = state.step(1, grounds.iter().copied(), ids.iter().copied(), &pieces, &mut fresh, now);
             *groups = fresh;
+            withheld
         };
         let every: Vec<&str> = all.iter().map(|i| i.id.as_str()).collect();
-        frame(&mut groups, &every[..4], &ground[..1], t0);
+        assert_eq!(frame(&mut groups, &every[..4], &ground[..1], t0), None);
         assert!(groups[0].formation.keys.is_empty());
         // Installed behind three webs: tagged, wire at the join.
-        frame(&mut groups, &every, &ground, t0);
+        assert_eq!(frame(&mut groups, &every, &ground, t0), Some(1));
         let g = &groups[0];
         assert_eq!(g.formation.reveal[0], 0.);
         assert!(g.formation.reveal[1] > 0.);
@@ -828,8 +861,8 @@ mod tests {
         assert_ne!(g.lights[0].rev, 5, "the tagged stream uploads again");
         // The first web down: the fill runs.
         let cut = [&every[..1], &every[2..]].concat();
-        frame(&mut groups, &cut, &ground, t0 + Duration::from_secs(1));
-        frame(&mut groups, &cut, &ground, t0 + Duration::from_secs(2));
+        assert_eq!(frame(&mut groups, &cut, &ground, t0 + Duration::from_secs(1)), Some(1));
+        assert_eq!(frame(&mut groups, &cut, &ground, t0 + Duration::from_secs(2)), Some(1));
         let g = &groups[0];
         assert!(g.formation.reveal[0] > 0. && g.formation.reveal[1] > 70., "{:?}", g.formation.reveal);
         assert_eq!(g.formation.shape[2], NOISE);
@@ -849,7 +882,7 @@ mod tests {
         };
         same(&groups[0]);
         // A slow frame long after: whole again, the stream untagged.
-        frame(&mut groups, &cut, &ground, t0 + Duration::from_secs(60));
+        assert_eq!(frame(&mut groups, &cut, &ground, t0 + Duration::from_secs(60)), None);
         let g = &groups[0];
         assert!(g.formation.keys.is_empty() && g.formation.reveal == [0.; 4]);
         assert_eq!(g.lights[0].rev, 5);
