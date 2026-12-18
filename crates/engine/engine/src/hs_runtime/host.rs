@@ -14,6 +14,7 @@ pub mod eye;
 mod generated;
 mod hud_timer;
 mod leaves;
+pub use leaves::try_set_object_function;
 mod unit_actions;
 mod unit_lists;
 

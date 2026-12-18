@@ -265,6 +265,9 @@ pressure Phantom and cannot replace a reward, fighter or relief pass.
 The host requires both the ship exterior and slipspace effect. A missing
 pair leaves the normal pressure pass available.
 
+The hull drives its lift materials through `grav_lift_control`. A missing
+control leaves passenger guidance active.
+
 The carrier uses the same reserve as a Phantom. The objective remains
 on the ground. The crew cannot board the ship. The ship withdraws after
 the drops or after the landing window expires.

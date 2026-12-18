@@ -57,6 +57,7 @@ pub fn set_editor_walkthrough() {
 pub(crate) use builtins::volume_marker;
 
 pub use animation::Animation;
+pub use host::try_set_object_function;
 pub use device_steps::Pending as DeviceWalk;
 pub use light_link::Relink;
 #[cfg(feature = "runtime-glue")]

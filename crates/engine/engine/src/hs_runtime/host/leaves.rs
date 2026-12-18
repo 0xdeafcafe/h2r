@@ -84,6 +84,33 @@ pub fn leaf_000bc070(m: &mut dyn GuestMemory, yaw: u32, pitch: u32, r: u32, g: u
     Ok(())
 }
 
+/// Apply an immediate script override to a live object without displacing
+/// a different object's animation when the shared variable table is full.
+pub fn try_set_object_function(
+    m: &mut dyn GuestMemory,
+    object: guest_layout::DatumHandle,
+    name: u32,
+    value: f32,
+) -> Result<bool, MemFault> {
+    if matches!(name, 0 | u32::MAX) || !value.is_finite()
+        || guest_layout::view::objects::get(m, object)?.is_none()
+    {
+        return Ok(false);
+    }
+    let table = m.u32(FUNCTION_VARIABLES)?;
+    if matches!(table, 0 | u32::MAX) {
+        return Ok(false);
+    }
+    for row in 0..32 {
+        let owner = m.u32(table.wrapping_add(0x280 + row * 4))?;
+        if owner == u32::MAX || (owner == object.raw() && m.u32(table.wrapping_add(row * 0x14))? == name) {
+            leaf_0010ab80(m, object.raw(), name, value.to_bits(), 0)?;
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// `0x0010ab80(object, name, value, seconds)` (`seconds` in xmm4): start an
 /// object function variable easing to `value` over `seconds * 1/30`
 /// seconds. The table at `[0x005107f4]` holds 32 slots of `0x14` bytes
@@ -2279,6 +2306,42 @@ mod cinematic_light_tests {
         assert_eq!(vector(&m, 0x48), [0.0; 3]);
         assert_eq!(vector(&m, 0x28), [0.0; 3]);
         assert_eq!(m.u16(BLOCK + 0x6c).unwrap(), 0);
+    }
+}
+
+#[cfg(test)]
+mod variable_tests {
+    use super::*;
+    use guest_layout::{DatumHandle, testing::FakeGuest, view::{fake, objects}};
+
+    #[test]
+    fn object_function_requires_a_live_handle_and_never_evicts_another_variable() {
+        let mut m = FakeGuest::new();
+        let pool = fake::datums::<objects::Header>(&mut m, 0x1_0000, 1);
+        m.put_u32(OBJECTS, pool.array.addr);
+        let (id, header) = fake::push(&mut m, &pool);
+        let body = 0x2_0000;
+        header.set_body(&mut m, body).unwrap();
+        let table = 0x3_0000;
+        m.map(body, 0x200).map(table, 0x300);
+        m.put_u32(FUNCTION_VARIABLES, table)
+            .put_u32(GAME_TIME, 0x4_0000)
+            .put_u16(0x4_0002, 30)
+            .put_u32(0x4_0008, 200)
+            .put_f32(THIRTIETH, 1. / 30.);
+        // All rows owned except the first one.
+        m.put_u32(table + 0x280, u32::MAX);
+        let stale = DatumHandle(id.raw() ^ 0x10000);
+        assert!(!try_set_object_function(&mut m, stale, 77, 1.).unwrap());
+        assert!(try_set_object_function(&mut m, id, 77, 1.).unwrap());
+        assert_eq!(m.u32(table + 0x280).unwrap(), id.raw());
+        assert_eq!(m.u32(table).unwrap(), 77);
+        assert_eq!(m.u8(body + 0xc1).unwrap() & 2, 2);
+        assert!(!try_set_object_function(&mut m, id, 78, 0.).unwrap());
+        assert_eq!(m.u32(table + 8).unwrap(), 1f32.to_bits());
+        assert!(try_set_object_function(&mut m, id, 77, 0.25).unwrap());
+        assert_eq!(m.u32(table + 8).unwrap(), 0.25f32.to_bits());
+        assert_eq!(m.u32(table + 0x10).unwrap(), 0);
     }
 }
 

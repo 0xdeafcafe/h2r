@@ -38,6 +38,8 @@ pub(super) struct Piece {
     tag: u32,
     ship: bool,
     position: Point,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lift_control: Option<bool>,
 }
 
 impl Piece {
@@ -105,12 +107,30 @@ impl Job {
             .map_err(|e| format!("carrier spawn: {e:?}"))?
             .map_err(|e| e.message)?;
         // Record inside the guest job, even if Stop overtakes its answer.
-        self.roster().reserve.carrier.push(Piece {
+        let piece = Piece {
             object,
             tag,
             ship,
             position: at,
-        });
+            lift_control: None,
+        };
+        self.roster().reserve.carrier.push(piece);
+        if ship {
+            // Both transparent lift materials read this script input. Keep
+            // the reserve moving even if a map lacks the optional effect.
+            let enabled = cx.write(|m| -> Result<bool, String> {
+                self.authorize(m, true)?;
+                piece.check(m)?;
+                let Some(name) = sim_bridge::step_structure::string_id(m, "grav_lift_control").flatten() else {
+                    return Ok(false);
+                };
+                engine::hs_runtime::try_set_object_function(m, DatumHandle(object), name, 1.)
+                    .map_err(|e| format!("carrier lift control: {e:?}"))
+            })?;
+            if let Some(hull) = self.roster().reserve.carrier.iter_mut().find(|p| p.object == object) {
+                hull.lift_control = Some(enabled);
+            }
+        }
         Ok(())
     }
 
@@ -333,6 +353,7 @@ mod tests {
             tag: 0x9000_0001,
             ship: true,
             position: [0.; 3],
+            lift_control: None,
         };
         body.set_definition(&mut m, Some(DatumHandle(piece.tag)))
             .unwrap();

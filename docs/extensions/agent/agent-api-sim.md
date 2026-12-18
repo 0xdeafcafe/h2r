@@ -482,8 +482,8 @@ The sniper uses class row 4 in post ten of a large garrison.
 
 With `carrier: true`, a first visit to either coast may replace a pressure
 transport with a capital ship. Inspect `native.reinforcement.carrier` for
-the phase, beam position, owned scenery and any error. The two passengers
-remain in the reserve.
+the phase, beam position, owned scenery and any error. The hull reports `lift_control`
+when setting its lift variable. Both passengers remain in the reserve.
 
 Order submission does not prove travel. Compare
 the current positions against `native.placement` for that. `native.mobile`
