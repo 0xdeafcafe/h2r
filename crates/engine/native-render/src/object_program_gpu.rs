@@ -3360,6 +3360,20 @@ pub fn plan_layer_part<'a>(
     plan_layer_part_at_entry(layers, at, pass_of, instance, layer, rows, pass, item, entry, None, None, None, LayerState::GuestPrefix)
 }
 
+/// Whether a draw of `compiled` in `layer` binds the material `c[18]` row
+/// its layer entry carries ([`MaterialConstant18::apply`]). Layers 1 and
+/// 17 bind it for every pass. Any other layer binds it for a pass that
+/// reads the register without its material setting it
+/// ([`ObjectPass::inherits_c18`]): hardware `c[18]` holds what the last
+/// upload left there, as `0x00018e80` uploads only bank 1's dirty rows
+/// (at `c[18 + i]`), so the draw reads the row the draws before it left
+/// ([`LitObjects::c18_after`]), whichever layer drew them. A pass of
+/// those layers that writes the row or does not read it takes its own
+/// block.
+fn binds_material_c18(layer: u8, compiled: &ObjectPass) -> bool {
+    matches!(layer, 1 | crate::layer_pass::BLOOM_LAYER) || compiled.inherits_c18
+}
+
 #[allow(clippy::too_many_arguments)]
 fn plan_layer_part_at_entry<'a>(
     layers: &[LitLayerPart], at: Option<usize>,
@@ -3434,7 +3448,10 @@ fn plan_layer_part_at_entry<'a>(
         let compiled = pass_of(program).ok_or(R::Program)?;
         let (vertex_base, pixel_base, frames) = animated_blocks(compiled, pass.inputs.time, item.lighting.as_ref()).map_err(R::Animation)?;
         let mut vertex = object_vertex_uniforms(&vertex_base, &compiled.implementation, &inputs, rows, p.decompression).map_err(R::Constants)?;
-        if matches!(layer, 1 | 17) && let Some(c18) = c18 {
+        // The row the entry carries from draw to draw
+        // ([`LitObjects::c18_after`]), where the layer binds it
+        // ([`binds_material_c18`]).
+        if let Some(c18) = c18.filter(|_| binds_material_c18(layer, compiled)) {
             c18.apply(compiled, &mut vertex).map_err(R::Constants)?;
         } else if compiled.inherits_c18 {
             return Err(R::Constants("the inherited c[18] needs the draw's material state".into()));
@@ -4637,11 +4654,11 @@ fn compile_layer_sections(
         let compiled = if made.contains_key(&program_key) {
             None
         } else {
+        // A read of `c[18]` the pass does not set compiles in every layer:
+        // the draw takes the row the layer's entry carries to it
+        // ([`MaterialConstant18::apply`]), or is refused at the plan.
         let mut compiled = object_layer_pass_in(layer, pass, imp, properties, &microcode, registers(&full), input_fetch(&full), prt.is_some(), &mut |b, i| image.dimension(b, i))
             .map_err(|e| format!("section {}: {}", s.index, name_unsupplied(e, &semantics, registers(&full))))?;
-        if compiled.inherits_c18 && !matches!(layer, 1 | crate::layer_pass::BLOOM_LAYER) {
-            return Err(format!("section {}: layer {layer} does not capture inherited c[18]", s.index));
-        }
         if prt.is_some() {
             compiled.prt = Some(PrtInput {
                 semantics: semantics.clone(),
@@ -6900,7 +6917,7 @@ mod tests {
     }
 
     #[test]
-    fn layers_1_and_17_read_the_material_register_left_on_the_device() {
+    fn every_layer_reads_the_material_register_left_on_the_device() {
         use crate::object_program::tests::rigid_program;
         use frame_scene::{InstanceKey, LayerInputs};
         let mut imp = additive(0);
@@ -6921,7 +6938,9 @@ mod tests {
         states.0.push((RenderStateType::BlendOp, 0x8006));
         let device: Row = [-0.0, -4.0, 2.5, 0.75];
         let stale_bank = Some([0; 4]);
-        for layer in [1, 17] {
+        // Every layer the scene plans, 7 with them (a warthog part's
+        // layer-7 pass reads the row unset).
+        for layer in crate::layer_pass::planned_layers() {
             let parts = [LitLayerPart {
                 layer, level: 0, section: 4, part: 0, shader_tag: item.key.shader, shader: Default::default(),
                 decompression: [[0.0; 4]; 3], indices: 0..3, subparts: None, listed: None,
@@ -6936,6 +6955,27 @@ mod tests {
             assert_eq!(plan(Some(false)).unwrap()[0].vertex.constants[18].map(f32::to_bits), device.map(f32::to_bits));
             assert!(plan(Some(true)).unwrap_err().to_string().contains("pending c[18] upload"));
             assert!(plan(None).is_err());
+            // No material state at all: refused by name, not drawn with a
+            // zero row.
+            let bare = plan_layer_part_at_entry(&parts, Some(0), &|_| Some(&compiled), instance,
+                layer, &[[0.0; 4]; 3], &pass, &item, &states, None, None, None, LayerState::GuestPrefix);
+            assert!(bare.unwrap_err().to_string().contains("inherited c[18]"), "layer {layer}");
+        }
+    }
+
+    /// Only layers 1 and 17 bind the carried row for a pass that writes
+    /// `c[18]`; every layer binds it for a pass that reads it unset.
+    #[test]
+    fn a_layer_binds_the_carried_row_for_a_pass_that_reads_it_unset() {
+        use crate::object_program::tests::rigid_program;
+        let writer = object_layer_pass(map::TagId(1), &additive(0), &[], &rigid_program(),
+            crate::program::INPUT_MASK, [shaders::vsh::InputFetch::Float; 16]).unwrap();
+        assert!(!writer.inherits_c18);
+        let reader = ObjectPass { inherits_c18: true, ..object_layer_pass(map::TagId(1), &additive(0), &[], &rigid_program(),
+            crate::program::INPUT_MASK, [shaders::vsh::InputFetch::Float; 16]).unwrap() };
+        for layer in OBJECT_LAYERS {
+            assert!(binds_material_c18(layer, &reader), "layer {layer}");
+            assert_eq!(binds_material_c18(layer, &writer), matches!(layer, 1 | 17), "layer {layer}");
         }
     }
 

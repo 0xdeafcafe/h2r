@@ -22,7 +22,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use frame_scene::{FrameScene, Instance, InstanceKey, LayerOwner, ObjectPlanInputs, View};
-use native_render::object_program_gpu::{LayerPlanRefusal, LitObjects, ObjectLayerEntry, PipelineState, PlannedDraw};
+use native_render::object_program_gpu::{
+    LayerPlanRefusal, LitObjects, MaterialConstant18, ObjectLayerEntry, PipelineState, PlannedDraw,
+};
 use native_render::object_streams::StreamFormats;
 use native_render::stage::{FrameOp, Plan};
 use scene_extract::layout::structure_lit::{NO_PLACEMENT, Stream, Streams, adds_streams};
@@ -92,23 +94,36 @@ impl Plan for ObjectsPlan {
 
     fn plan(self: Box<Self>, scene: &FrameScene) -> Vec<FrameOp> {
         let ObjectsPlan { models, formation, plan, view, token, own_body, layers, h1, world } = *self;
-        let LayerPlans { passes, entry, sorted_of, sorted } = layers;
+        let LayerPlans { passes, mut entry, sorted_of, sorted } = layers;
         let frame = scene.id.frame;
         let Some((scene_view, instances, inputs)) = scene.object_plan(plan) else {
             log_render_gap(format!("objects: plan {plan} is not in frame {frame}'s scene"));
             return Vec::new();
         };
-        // The layers besides 3 first: no mounted geometry drops the whole
-        // objects pass, the sorted list's entries with it, as it did when
-        // the frame step planned them.
-        let layered = match layered(&models, scene, &passes, entry, inputs) {
-            Outcome::Draws(layered) => layered,
+        // In retail's order (`render_scene_passes`, `0x0002bcd0`): layer
+        // 1, then layer 3's parts, then the later layers, the material
+        // bank's `c[18]` and `c[20]` rows carried through all three
+        // ([`layer_order`]). No mounted geometry drops the whole objects
+        // pass, the sorted list's entries with it, as it did when the
+        // frame step planned them.
+        let (first, later) = layer_order(passes);
+        let mut drawn = match layered(&models, scene, &first, &mut entry, inputs) {
+            Outcome::Draws(drawn) => drawn,
             Outcome::Dropped => {
                 render_bridge::frame_wait::planned(frame, "objects", false);
                 return Vec::new();
             }
         };
-        let opaque = opaque(&models, scene, scene_view, instances, inputs, crate::native_world_glue::pipeline_target);
+        let opaque =
+            opaque_from(&models, scene, scene_view, instances, inputs, &mut entry.c18, crate::native_world_glue::pipeline_target);
+        match layered(&models, scene, &later, &mut entry, inputs) {
+            Outcome::Draws(more) => drawn.extend(more),
+            Outcome::Dropped => {
+                render_bridge::frame_wait::planned(frame, "objects", false);
+                return Vec::new();
+            }
+        }
+        let layered = drawn;
         // An object whose layer 1 or 3 pipeline is still compiling is held
         // whole, in every layer: drawing the parts whose pipelines were
         // resident showed a cold boot's vehicles as a few dark fragments.
@@ -225,6 +240,18 @@ pub(super) fn opaque(
     models: &Models, scene: &FrameScene, view: &View, instances: &[Instance], inputs: &ObjectPlanInputs,
     target: impl FnOnce() -> (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
 ) -> Opaque {
+    let mut c18 = MaterialConstant18::new([0.0; 4], None, None).with_row20(inputs.row20);
+    opaque_from(models, scene, view, instances, inputs, &mut c18, target)
+}
+
+/// [`opaque`] from the material bank's rows `c18` (its `c[20]` row the
+/// one the first part reads), left as the parts leave them
+/// ([`LitObjects::c18_after`]): a part whose pass writes `c[18]` leaves
+/// its row to the layers drawn after layer 3.
+pub(super) fn opaque_from(
+    models: &Models, scene: &FrameScene, view: &View, instances: &[Instance], inputs: &ObjectPlanInputs,
+    c18: &mut MaterialConstant18, target: impl FnOnce() -> (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
+) -> Opaque {
     let entry = opaque_states();
     let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
     let Some(lit) = lit.as_mut() else {
@@ -232,7 +259,6 @@ pub(super) fn opaque(
         return Opaque::Dropped;
     };
     let formats = inputs.stream_formats.as_deref().map(StreamFormats::from_bytes);
-    let mut row20 = inputs.row20;
     let mut draws = Vec::new();
     native_render::object_tap::begin_frame(scene.id.frame);
     for instance in instances {
@@ -265,7 +291,7 @@ pub(super) fn opaque(
                     inputs.time,
                     view.structure_parameters.as_ref(),
                     structure_lit,
-                    row20,
+                    c18.row20(),
                 )
                 .and_then(|mut draw| {
                     if structure_lit {
@@ -287,7 +313,7 @@ pub(super) fn opaque(
                 }
             };
             draw.stipple = inputs.fade(instance.key.0, part.key.section);
-            row20 = lit.row20_after(model, row20, &draw);
+            *c18 = lit.c18_after(model, *c18, std::slice::from_ref(&draw));
             draws.push((model, draw));
         }
     }
@@ -374,15 +400,26 @@ pub(super) enum Outcome {
     Dropped,
 }
 
+/// `passes` (in [`LayerPlans::passes`]' order) as the plan draws them
+/// around layer 3's parts: layer 1's before them, every other layer's
+/// after, each side in its order. Retail's scene passes draw layer 1, then
+/// 3, then 5, 8, 20, 7 and the rest (`render_scene_passes`, `0x0002bcd0`),
+/// so the `c[18]` row a layer-3 part's pass writes is what a later layer's
+/// pass that reads the register unset takes.
+fn layer_order(passes: Vec<(u8, u32, Vec<usize>)>) -> (Vec<(u8, u32, Vec<usize>)>, Vec<(u8, u32, Vec<usize>)>) {
+    passes.into_iter().partition(|(layer, ..)| *layer == 1)
+}
+
 /// Plans each of `passes` from `scene`, item by item in the passes'
-/// order, from `entry`: a pass that writes `c[18]` leaves its row to the
-/// items after it, in this layer and the later ones; layer 1's draws of a
+/// order, from `entry`, which it leaves as the last draw does: a pass that
+/// writes `c[18]` leaves its row to the items after it, in this layer and
+/// the later ones; layer 1's draws of a
 /// faded record take its stipple rows (`inputs`' layer 3 rows, the same
 /// pattern; the stipple is off for the later layers). Then every pipeline
 /// each layer's draws take is asked for, each draw's state returned with
 /// it for [`issue`].
 pub(super) fn layered(
-    models: &Models, scene: &FrameScene, passes: &[(u8, u32, Vec<usize>)], mut entry: ObjectLayerEntry,
+    models: &Models, scene: &FrameScene, passes: &[(u8, u32, Vec<usize>)], entry: &mut ObjectLayerEntry,
     inputs: &ObjectPlanInputs,
 ) -> Outcome {
     if passes.is_empty() {
@@ -407,7 +444,7 @@ pub(super) fn layered(
         let mut planned = Vec::new();
         let mut from = Vec::new();
         for (item, &owner) in scene.items_of(pass).iter().zip(owners) {
-            let mut made = match lit.plan_layer_item(item.model, layer, scene, pass, item, &entry) {
+            let mut made = match lit.plan_layer_item(item.model, layer, scene, pass, item, entry) {
                 Ok(made) => made,
                 // Retail's draw returns before drawing: nothing to match.
                 Err(LayerPlanRefusal::InputsUnsupplied(_)) => continue,
@@ -624,6 +661,20 @@ mod tests {
         assert_eq!(admit(&[Ready, Warming, Ready], &[a, b, b], &held), [false, false, true]);
         assert!(holds_object(1) && holds_object(3));
         assert!(!holds_object(7) && !holds_object(15) && !holds_object(20));
+    }
+
+    /// Layer 1 plans before layer 3's parts and every other layer after
+    /// them, each in its pass order, as retail's scene passes draw them:
+    /// the `c[18]` row a layer-3 part leaves reaches layer 7.
+    #[test]
+    fn layer_1_plans_before_layer_3_and_the_rest_after_it() {
+        let passes: Vec<(u8, u32, Vec<usize>)> =
+            super::super::frame::ITEM_LAYERS.iter().enumerate().map(|(i, &l)| (l, i as u32, vec![i])).collect();
+        let (first, later) = layer_order(passes);
+        assert_eq!(first, [(1, 0, vec![0])]);
+        let later: Vec<u8> = later.iter().map(|p| p.0).collect();
+        assert_eq!(later, &super::super::frame::ITEM_LAYERS[1..]);
+        assert!(later.contains(&7), "layer 7 is planned after layer 3");
     }
 }
 

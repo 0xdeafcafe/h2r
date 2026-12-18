@@ -383,7 +383,8 @@ impl Host for Glue {
         let mut draws = Vec::new();
         // The view's layers besides 3 (`FIRST_PERSON_ITEM_LAYERS`), each
         // with its items' draws. Layers 1 and 17 bind the material bank's
-        // c[18] row, as the scene's objects' do.
+        // c[18] row, and every layer for a pass that reads it unset, as the
+        // scene's objects' do.
         let mut layered: Vec<(u8, Vec<(u32, PlannedDraw)>)> = Vec::new();
         // Each draw's model, part and shader, in draw order over `draws`
         // then `layered`, for a gap that names one.
@@ -424,7 +425,16 @@ impl Host for Glue {
             }
             let lit = lit.as_mut().expect("one_frame: first-person geometry unavailable");
             let mut layer_names = Vec::new();
+            // Layer 3's parts draw after layer 1 and before the later
+            // layers: the `c[18]` row a part's pass writes is what a later
+            // layer's pass that reads the register unset takes.
+            let mut layer3 = Some(&draws);
             for pass in scene.layers_of(view) {
+                if pass.layer != 1 && let Some(parts) = layer3.take() {
+                    for (model, draw) in parts {
+                        layer_entry.c18 = lit.c18_after(*model, layer_entry.c18, std::slice::from_ref(draw));
+                    }
+                }
                 let mut planned = Vec::new();
                 for item in scene.items_of(pass) {
                     match lit.plan_layer_item(item.model, pass.layer, scene, pass, item, &layer_entry) {

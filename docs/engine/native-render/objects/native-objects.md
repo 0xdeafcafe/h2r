@@ -89,7 +89,7 @@ Every drawn part an item key can name (index below 256) is lit, with its layer p
 
 #### The entry state
 
-The native opaque stage supplies W depth, depth writes and clockwise culling. Each mounted shader supplies its own state overrides. The stage owns its planned draws until the graph records them for the view's targets. The layer items take the same states (`ObjectLayerEntry`), with the setup context's `c[18]` row for layer 1 (`entry_states`).
+The native opaque stage supplies W depth, depth writes and clockwise culling. Each mounted shader supplies its own state overrides. The stage owns its planned draws until the graph records them for the view's targets. The layer items take the same states (`ObjectLayerEntry`), with the setup context's `c[18]` row for layers 1 and 17 and for any pass that reads the register unset (`entry_states`, [native-objects-programs.md](native-objects-programs.md#layer-inputs)).
 
 #### The layers a part draws in
 

@@ -614,8 +614,10 @@ impl Glue {
         let scene = builder.scene().expect("one_frame: objects outside a scene");
         let view = builder.view().expect("one_frame: objects outside a view");
         let (_, end_instance) = builder.open_at().expect("one_frame: objects outside a view");
-        // Layers 1 and 17 bind the material bank's c[18] row; the plan
-        // carries it from item to item through the layers in order.
+        // Layers 1 and 17 bind the material bank's c[18] row, and every
+        // layer for a pass that reads it unset; the plan carries it from
+        // draw to draw through layer 1, layer 3's parts and the later
+        // layers, in retail's order (`plan::layer_order`).
         let layer_entry = ObjectLayerEntry {
             states: opaque_states(),
             c18: entry_states(mem).0.c18,
