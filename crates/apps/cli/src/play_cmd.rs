@@ -86,6 +86,7 @@ static HELP: Help = Help {
                 ("--endless", "no time limit or score to win (multiplayer)"),
                 ("--seed <N>", "with --level incursion: the Director's seed, 0 to 4294967295 (default: random)"),
                 ("--incursion-force <LIST>", "with --level incursion, for tests: force seed-gated features on (pelican, warthog, marine, island, causeway, carrier)"),
+                ("--lab-companion", "with --level incursion in a lab job: run the Director companion anyway (scripts/agent-drive incursion-run)"),
             ],
         ),
         (
@@ -705,6 +706,7 @@ pub(crate) fn run_with_theater(
     };
     let mut lobby = None;
     let mut direct = incursion::Direct::default();
+    let mut lab_companion = false;
     #[cfg(unix)]
     let mut replay = incursion_menu::Replay::default();
     let mut it = args.iter().cloned();
@@ -801,6 +803,7 @@ pub(crate) fn run_with_theater(
             }
             "--seed" => direct.seed(&val()?)?,
             "--incursion-force" => direct.force(&val()?)?,
+            "--lab-companion" => lab_companion = true,
             "--game-variant" => game_variant = Some(PathBuf::from(val()?)),
             "--variant" => variant_flags.name = Some(val()?),
             "--time-limit" => {
@@ -1023,9 +1026,15 @@ pub(crate) fn run_with_theater(
     } else {
         None
     };
+    // Lab jobs run their own external Director unless a harness opts in.
+    let lab_without_companion = env_set("H2_LAB_JOB_ID") && !lab_companion;
     ensure!(
-        !direct.is_set() || native_incursion && !env_set("H2_LAB_JOB_ID"),
-        "--seed and --incursion-force need private h2 play --level incursion with no editor, variant or lab"
+        !lab_companion || native_incursion,
+        "--lab-companion needs private h2 play --level incursion with no editor or variant"
+    );
+    ensure!(
+        !direct.is_set() || native_incursion && !lab_without_companion,
+        "--seed and --incursion-force need private h2 play --level incursion with no editor or variant, and --lab-companion in a lab job"
     );
     if let (Some(levels), Some((name, _))) = (&lab_levels, &requested)
         && boot::level_boot::names_disc_level(levels, name)
@@ -1273,7 +1282,7 @@ pub(crate) fn run_with_theater(
         Some(replay.install(closer.clone(), banner, opts.disc.clone(), opts.data_root.clone()))
     };
     // Lab games have their own external Director and lifetime.
-    let companion = if native_incursion && !env_set("H2_LAB_JOB_ID") {
+    let companion = if native_incursion && !lab_without_companion {
         let banner = config.banner.get_or_insert_with(app::Banner::new).clone();
         Some(incursion::Companion::start(&opts.data_root, banner, lobby.map(|c| c.options), &direct)?)
     } else {

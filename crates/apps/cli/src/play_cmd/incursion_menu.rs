@@ -287,6 +287,7 @@ impl Replay {
                 | "--incursion-lobby"
                 | "--seed"
                 | "--incursion-force"
+                | "--lab-companion"
         ) {
             return;
         }
