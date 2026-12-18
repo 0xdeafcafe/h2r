@@ -1087,10 +1087,12 @@ mod tests {
         assert_eq!(laid[1].index, map_glyphs::index(unit));
         assert_eq!(laid[1].rect, [12., 30., 14., 31.]);
         assert_eq!(laid[2].rect[0], 17., "advance includes the sprite's signed offset");
-        assert!(text.shape_buttons(0, &[unit + 1], rect, Justify::Left).is_none());
+        // The string scanner (`0x0013f5a0`) draws every unit: one with no
+        // sprite and no glyph of its own takes the font's stand-in.
+        assert!(text.shape_buttons(0, &[unit + 1], rect, Justify::Left).is_some());
         let installed = text.shape_buttons(0, &[0xe700], rect, Justify::Left).unwrap();
         assert_eq!(installed[0].index, fonts.font(0).unwrap().glyph_index(0xe700));
-        assert!(text.shape_buttons(0, &[0xe701], rect, Justify::Left).is_none());
+        assert!(text.shape_buttons(0, &[0xe701], rect, Justify::Left).is_some());
 
         let mut overlay = Overlay::new([640, 480]);
         overlay.push_text_run(frame_scene::OverlayMaterial::text(0), ClipRect::full(overlay.size), [1.; 4], &laid).unwrap();
