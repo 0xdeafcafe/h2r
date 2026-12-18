@@ -298,7 +298,14 @@ pub fn selected_light_look(
 /// with the animation to sample at each draw's clock
 /// ([`crate::layer_pass::PassAnimation`]), as a world layer's or an
 /// object's pass does. Without the instance's `properties` an animated
-/// pass is refused ([`LightRefusal::Animated`]).
+/// pass is refused ([`LightRefusal::Animated`]). The baseline takes every
+/// object function value as 0 (an object's pass's), since one program
+/// draws both the structure's parts and a model's: each draw samples with
+/// the provider its part has (`sample_with_inputs`), none for the
+/// structure's, whose draws make no lighting current, so `0x0001b230`
+/// makes no provider call and every function input reads 0, and its
+/// object's function values for a model's part
+/// (`object_program::with_lighting_inputs`).
 pub fn animated_light_look(
     material: &Material,
     layer: usize,
@@ -333,7 +340,7 @@ pub fn animated_light_look(
         (true, _) => (None, None),
         (false, None) => return Err(LightRefusal::Animated),
         (false, Some(properties)) => {
-            let (base, animation) = crate::layer_pass::PassAnimation::baseline(found, properties, false, pass.index)
+            let (base, animation) = crate::layer_pass::PassAnimation::baseline(found, properties, true, pass.index)
                 .map_err(|r| LightRefusal::AnimationSample(r.name()))?;
             (Some(base), animation)
         }
@@ -899,6 +906,32 @@ pub(crate) mod tests {
         );
         let still = material(DIFFUSE_LAYER, vec![implementation(3, TextureSource::Engine(10))]);
         assert!(animated_light_look(&still, DIFFUSE_LAYER, 3, None, Some(&props)).unwrap().1.is_none());
+    }
+
+    /// A light pass whose property an object function drives compiles
+    /// from a zero baseline (it was refused `object_animation`): a
+    /// structure part's draw reads every function input as 0 (no lighting
+    /// is current), a model part's its object's value of the name.
+    #[test]
+    fn an_object_function_driven_light_pass_compiles_and_samples_its_parts_values() {
+        const NAME: u32 = 0x0300_0123;
+        let (target, mut props) = crate::layer_pass::tests::animated_z();
+        props[0].input = NAME;
+        let mut animated = implementation(3, TextureSource::Engine(10));
+        animated.animated = vec![target];
+        let m = material(DIFFUSE_LAYER, vec![animated]);
+        let (_, animation) = animated_light_look(&m, DIFFUSE_LAYER, 3, None, Some(&props)).expect("compiles from its baseline");
+        let animation = animation.expect("the animation to sample");
+        let z = |at: crate::fog_gpu::LayerConstants| at.vertex(&VertexUniforms::default()).constants[18][2];
+        let (structure, _) = animation.sample_with_inputs(Some(11.0), &|_| Some(0.0)).unwrap();
+        assert_eq!(z(structure), 0.0, "no lighting: the function's input is 0, not the clock's 0.75");
+        let (object, _) = animation.sample_with_inputs(Some(11.0), &|name| (name == NAME).then_some(0.5)).unwrap();
+        assert_eq!(z(object), 1.0, "0.5 of 0..2: the object's value");
+        assert_eq!(
+            animation.sample(Some(11.0)).unwrap_err(),
+            crate::layer_pass::LayerRefusal::ObjectAnimation { property: 0 },
+            "a model part whose values were not taken"
+        );
     }
 
     #[test]

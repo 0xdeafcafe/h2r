@@ -25,10 +25,13 @@ impl Sample {
     }
 
     /// `0x0001b230`. With an input provider (`inputs`) both of its calls
-    /// run: `x` is the provider's value of `input` and the range input
-    /// `y` its value of `input_a`; a property driven by game time
-    /// (`input` 0) then takes `x` from the clock. Without one `x` must be
-    /// the clock's and `y` is 0.
+    /// run (`0x0001b25d`, `0x0001b272`): `x` is the provider's value of
+    /// `input` and the range input `y` its value of `input_a`; a property
+    /// driven by game time (`input` 0) then takes `x` from the clock
+    /// (`0x0001b27b`). The function reads `y` only when it is ranged
+    /// (`Function::evaluate_with`), so only a ranged function asks the
+    /// provider for it: a name an unranged one never reads costs nothing.
+    /// Without one `x` must be the clock's and `y` is 0.
     fn read_with(
         property: &AnimatedProperty,
         index: usize,
@@ -47,7 +50,7 @@ impl Sample {
         }
         let (x, y) = match inputs {
             Some(provider) => {
-                let y = provider(property.input_a).ok_or_else(|| unread.clone())?;
+                let y = if function.is_ranged() { provider(property.input_a).ok_or_else(|| unread.clone())? } else { 0.0 };
                 let x = if property.input != 0 {
                     provider(property.input).ok_or(unread)?
                 } else {

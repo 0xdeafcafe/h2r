@@ -59,8 +59,12 @@ impl Memory for Read<'_> {
 
 /// The non-zero function inputs of the properties of `shader` (a tag
 /// datum): the names `0x0001b230` asks the callback. A shader whose
-/// blocks do not read names none.
-pub(super) fn names(m: &dyn GuestMemory, tags: u32, shader: u32, out: &mut Vec<u32>) {
+/// blocks do not read names none. Whether the shader has an animated
+/// property at all: `0x0001b230` asks the callback for each one's input
+/// and range input even when they are 0 (`0x0001b25d`, `0x0001b272`),
+/// so such a shader reads the zero name whatever names it carries.
+pub(super) fn names(m: &dyn GuestMemory, tags: u32, shader: u32, out: &mut Vec<u32>) -> bool {
+    let mut animated = false;
     let mut walk = || -> Result<()> {
         let root = tag(m, tags, shader)?;
         let (count, block) = (m.u32(at(root, POSTPROCESS)?)?, m.u32(at(root, POSTPROCESS + 4)?)?);
@@ -71,6 +75,7 @@ pub(super) fn names(m: &dyn GuestMemory, tags: u32, shader: u32, out: &mut Vec<u
         if count == 0 || block == 0 {
             return Ok(());
         }
+        animated = true;
         for i in 0..count.min(0x1000) {
             let property = at(block, i * PROPERTY_STRIDE)?;
             for name in [m.u32(property)?, m.u32(at(property, 4)?)?] {
@@ -82,6 +87,7 @@ pub(super) fn names(m: &dyn GuestMemory, tags: u32, shader: u32, out: &mut Vec<u
         Ok(())
     };
     let _ = walk();
+    animated
 }
 
 /// Gives each model's lighting the function values of the names its
@@ -106,13 +112,7 @@ pub(super) fn fill(m: &dyn GuestMemory, tags: u32, published: Option<&ObjectReco
         if lighting.word(4) != CALLBACK {
             continue;
         }
-        let mut wanted = Vec::new();
-        for &shader in &shaders {
-            names(m, tags, shader, &mut wanted);
-        }
-        if wanted.is_empty() {
-            continue;
-        }
+        let Some(wanted) = read_names(m, tags, &shaders) else { continue };
         let object = lighting.word(0);
         lighting.functions = take(records, object, &wanted);
     }
@@ -159,19 +159,31 @@ pub(super) fn published_value(records: &ObjectRecords, object: u32, name: u32) -
 /// Gives `lighting` the function values of the names the properties of
 /// `shaders` read: the object's values at `m`, which holds its body and the
 /// tags. A lighting whose callback is not `0x000be8b0` keeps none, as does
-/// one whose shaders name none. The first person's arms and weapon take
-/// theirs here too (`viewmodels::extract`): their parts' shaders animate by
-/// the same names. Returns the names, which the Jackal shield's draw
-/// drives ([`drive`]).
+/// one whose shaders animate nothing ([`read_names`]). The first person's
+/// arms and weapon take theirs here too (`viewmodels::extract`): their
+/// parts' shaders animate by the same names. Returns the names, which the
+/// Jackal shield's draw drives ([`drive`]).
 pub(super) fn give(m: &dyn GuestMemory, tags: u32, shaders: &[u32], lighting: &mut frame_scene::Lighting) -> Vec<u32> {
-    let mut wanted = Vec::new();
-    for &shader in shaders {
-        names(m, tags, shader, &mut wanted);
-    }
-    if lighting.word(4) == CALLBACK && !wanted.is_empty() {
+    let Some(wanted) = read_names(m, tags, shaders) else { return Vec::new() };
+    if lighting.word(4) == CALLBACK {
         lighting.functions = evaluate(m, lighting.word(0), &wanted);
     }
     wanted
+}
+
+/// The names the properties of `shaders` read ([`names`]), or `None`
+/// when none of them has an animated property. A shader that animates
+/// by game time alone gives an empty list, not `None`: each of its
+/// properties still asks the callback for its range input, the zero
+/// name, which a ranged curve blends by, so its lighting takes the zero
+/// name's value ([`evaluate`], [`take`]).
+fn read_names(m: &dyn GuestMemory, tags: u32, shaders: &[u32]) -> Option<Vec<u32>> {
+    let mut wanted = Vec::new();
+    let mut animated = false;
+    for &shader in shaders {
+        animated |= names(m, tags, shader, &mut wanted);
+    }
+    animated.then_some(wanted)
 }
 
 /// Sets every name in `wanted` (the names the shield's shaders read, as
@@ -261,7 +273,39 @@ mod tests {
             w.push((0x4000 + i as u32 * PROPERTY_STRIDE, input));
             w.push((0x4000 + i as u32 * PROPERTY_STRIDE + 4, input_a));
         }
+        // Tag entry 2: a shader (0x5000) whose one property is driven by
+        // game time with no range input name.
+        w.extend([
+            (0x1020 + 4, GAME_TIME_ONLY),
+            (0x1020 + 8, 0x5000),
+            (0x5000 + POSTPROCESS, 1),
+            (0x5000 + POSTPROCESS + 4, 0x6000),
+            (0x6000 + PROPERTIES, 1),
+            (0x6000 + PROPERTIES + 4, 0x7000),
+            (0x7000, 0),
+            (0x7000 + 4, 0),
+        ]);
         Words(w)
+    }
+
+    /// The shader of [`memory`]'s tag entry 2.
+    const GAME_TIME_ONLY: u32 = 0x8000_0002;
+
+    /// A shader that animates by game time alone names nothing, yet its
+    /// property asks the callback for its range input, the zero name
+    /// (`0x0001b272`): its object takes the zero name's value, where a
+    /// shader with no animated property takes none.
+    #[test]
+    fn a_shader_animated_by_game_time_alone_still_reads_the_zero_name() {
+        let mut out = Vec::new();
+        assert!(names(&memory(), 0x1000, GAME_TIME_ONLY, &mut out));
+        assert!(out.is_empty());
+        assert!(!names(&memory(), 0x1000, 0x8000_0001, &mut out), "no such shader: nothing animated");
+        assert_eq!(read_names(&memory(), 0x1000, &[GAME_TIME_ONLY]), Some(Vec::new()));
+        assert_eq!(read_names(&memory(), 0x1000, &[0x8000_0001]), None);
+        assert_eq!(read_names(&memory(), 0x1000, &[GAME_TIME_ONLY, 0x8000_0000]), Some(vec![7, 9]));
+        let values = take(&published(), OBJECT, &[]);
+        assert_eq!(values.get(0), Some(1.0), "the zero name, published for every object");
     }
 
     #[test]

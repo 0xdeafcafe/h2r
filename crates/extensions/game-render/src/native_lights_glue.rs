@@ -178,7 +178,7 @@ impl Glue {
         mem: &dyn GuestMemory,
         ready: Arc<Ready>,
         constants: LightConstants,
-        mut draws: Vec<Planned>,
+        draws: Vec<Planned>,
         binding: Option<Binding>,
         typed_rect: Option<[u32; 4]>,
     ) -> Result<PreparedLight, Keep> {
@@ -194,13 +194,35 @@ impl Glue {
             .iter()
             .any(|p| p.compiled.program.animation.is_some())
             .then(|| native_render::layer_pass::render_time(&memory));
-        for p in &mut draws {
+        // A structure part draws with no lighting current, so every object
+        // function input reads 0 (`0x0001b230` makes no provider call); a
+        // model part with its object's, whose function values it samples
+        // by (`with_lighting_inputs`). A model part whose values were not
+        // taken costs its draw, not the light.
+        let mut sampled = Vec::with_capacity(draws.len());
+        for mut p in draws {
             if let (Some(a), Some(time)) = (&p.compiled.program.animation, time) {
-                p.sample = Some(a.sample(time).map_err(|_| {
-                    Keep::Unsupported("a light pass's animation does not sample at the render clock")
-                })?);
+                let at = match &p.model {
+                    None => a.sample_with_inputs(time, &|_| Some(0.0)),
+                    Some(m) => native_render::object_program::with_lighting_inputs(m.lighting.as_ref(), |inputs| match inputs {
+                        Some(inputs) => a.sample_with_inputs(time, inputs),
+                        None => a.sample_with_frames(time),
+                    }),
+                };
+                match at {
+                    Ok((at, _)) => p.sample = Some(at),
+                    Err(why) if p.model.is_some() && why.name() == "object_animation" => {
+                        part_refused(&Keep::Refused(format!("animated constants: {why:?}").into()));
+                        continue;
+                    }
+                    Err(_) => {
+                        return Err(Keep::Unsupported("a light pass's animation does not sample at the render clock"));
+                    }
+                }
             }
+            sampled.push(p);
         }
+        let mut draws = sampled;
         let scissor = match typed_rect {
             Some(rect) => rect,
             None => return Err(Keep::Unsupported("a light scissor from the device")),
@@ -734,6 +756,10 @@ struct ModelDraw {
     /// frame's, re-based onto its blended camera
     /// (`native_render::stage::Stage::set_aux_depth`).
     aux_shown: Option<frame_scene::AuxDepth>,
+    /// The object's lighting, whose function values an animated pass
+    /// samples by ([`Glue::prepare_planned`]); `None` when the part was
+    /// met without one.
+    lighting: Option<frame_scene::Lighting>,
 }
 
 impl std::fmt::Debug for ModelDraw {
@@ -951,7 +977,9 @@ impl LightsWorld {
     /// section's buffer of the program the pass names at the entry's
     /// classification, with the entry's node rows. The visible subparts
     /// at an odd strip start are a draw of their own, with the front
-    /// face reversed.
+    /// face reversed. `lighting` is the object's, whose function values
+    /// an animated pass samples by.
+    #[allow(clippy::too_many_arguments)]
     fn resolve_model(
         &self,
         c: &LightConstants,
@@ -962,6 +990,7 @@ impl LightsWorld {
         selection: Option<(u8, u8)>,
         produced_gel: bool,
         aux_depth: Option<frame_scene::AuxDepth>,
+        lighting: Option<&frame_scene::Lighting>,
     ) -> Result<Vec<Planned>, Keep> {
         let (section, wound) = lights.models.part_wound(entry).ok_or(Keep::Unsupported(
             "scene group entry has no native light stream",
@@ -1014,6 +1043,7 @@ impl LightsWorld {
                 rows: Vec::new(),
                 aux_depth,
                 aux_shown: None,
+                lighting: lighting.copied(),
             }),
             inherited: None,
         };
@@ -1168,6 +1198,7 @@ impl LightsWorld {
                     rows: Vec::new(),
                     aux_depth: None,
                     aux_shown: None,
+                    lighting: None,
                 }),
                 inherited: None,
             },

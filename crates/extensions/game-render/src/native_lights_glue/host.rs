@@ -569,7 +569,10 @@ impl Glue {
         }
         counts.planned = planned.len() as u32;
         note(counts);
-        let objects: Vec<FirstPersonPart> = open_objects(light, open)?.into_iter().map(|(_, part)| part).collect();
+        // Each part with its object's lighting, whose function values an
+        // animated pass samples by.
+        let (objects, lightings): (Vec<FirstPersonPart>, Vec<Option<frame_scene::Lighting>>) =
+            open_objects(light, open)?.into_iter().map(|(_, part, lighting)| (part, lighting)).unzip();
         counts.objects = objects.len() as u32;
         note(counts);
         if !objects.is_empty() {
@@ -580,7 +583,9 @@ impl Glue {
                 let entry = first_person::model_entry(&models, part, imp as u8)
                     .ok_or(Keep::Unsupported("object light stream unavailable"))?;
                 planned.extend(
-                    super::skip_refused(world.resolve_model(c, &models, layer, &entry, &part.rows, None, false, part.aux_depth))?
+                    super::skip_refused(world.resolve_model(
+                        c, &models, layer, &entry, &part.rows, None, false, part.aux_depth, lightings[k].as_ref(),
+                    ))?
                         .into_iter()
                         .flatten(),
                 );
@@ -631,7 +636,7 @@ impl Glue {
         let models = if objects.is_empty() { None } else { Some(self.model_lights(mem, ready)?) };
         let rows: Vec<shadow::ObjectRow> = objects
             .iter()
-            .map(|(key, part)| shadow::ObjectRow {
+            .map(|(key, part, _)| shadow::ObjectRow {
                 owner: shadow::owner_match(owner, *key),
                 material: models.as_ref().and_then(|m| {
                     let layers = *m.layers.get(&part.shader)?;
@@ -751,14 +756,15 @@ fn view_draws<'a>(
 }
 
 /// The open view's object parts whose instance's sphere meets `light`'s,
-/// with their instance; `open` is the scene and view when the caller holds
+/// with their instance and its lighting (whose function values an animated
+/// light pass samples by); `open` is the scene and view when the caller holds
 /// the builder already (the scene step's lock is not taken again). A part
 /// whose subpart spans or auxiliary depth were not read is named once and
 /// left out.
 fn open_objects(
     light: Sphere<'_>,
     open: Option<(&frame_scene::FrameScene, &frame_scene::View)>,
-) -> Result<Vec<(frame_scene::InstanceKey, FirstPersonPart)>, Keep> {
+) -> Result<Vec<(frame_scene::InstanceKey, FirstPersonPart, Option<frame_scene::Lighting>)>, Keep> {
     let from = |scene: &frame_scene::FrameScene, view: &frame_scene::View| {
         let mut parts = Vec::new();
         for instance in scene.instances_of(view) {
@@ -792,6 +798,7 @@ fn open_objects(
                         emissions: part.emissions.clone().filter(|_| part.subparts.is_some()),
                         aux_depth: aux_depth.flatten(),
                     },
+                    instance.lighting,
                 ));
             }
         }

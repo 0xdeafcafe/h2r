@@ -523,9 +523,22 @@ view does not hold`) and left out, and the light draws over the rest.
   `LightProgram::animation`, `layer_pass::PassAnimation`); each light's
   preparation samples it at the render clock (`prepare_planned`), and the
   draw puts the sampled constants under the light's colours
-  (`LightDraw::sample`). A pass the sampler cannot apply is refused by its
-  name (`LightRefusal::AnimationSample`) and the guest's passes draw the
-  light; the shadow layers' passes are not sampled. Test: `an_animated_pass_is_refused_unless_sampled_and_then_compiles_from_its_baseline`
+  (`LightDraw::sample`). A property an object function drives (`+0x3c`
+  input non-zero, or a ranged curve's range input) compiles from a
+  baseline where every function value is 0, as an object's pass does. A
+  structure part draws with no lighting current, so `0x0001b230` makes no
+  provider call (`0x0001b24c`) and every function input reads 0. A
+  model part draws with its object's lighting (`0x0004d9c0` makes the
+  render record's `+0x10` current through `0x0001bd50`) and samples the
+  function values the setup took for its instance
+  (`object_program::with_lighting_inputs`, the open objects' `Instance::lighting`);
+  a model part whose values were not taken is left out by name
+  (`animated constants: ObjectAnimation`), the light's other parts drawn.
+  A pass the sampler cannot apply is refused by its name
+  (`LightRefusal::AnimationSample`) and the guest's passes draw the
+  light; the shadow layers' passes are not sampled. Tests:
+  `an_animated_pass_is_refused_unless_sampled_and_then_compiles_from_its_baseline`,
+  `an_object_function_driven_light_pass_compiles_and_samples_its_parts_values`
   (`light_look.rs`).
 - **Device state a pass reads.** Two reads of the device are supplied at the light's call (`prepare_planned`, `LightDevice`), not refused:
   - **Fog.** A pass whose pixel shader reads the fog register (`program::reads_fog`) takes the fog unit and colour of its own fog words over the device's (`LightLook::fog`, `LightProgram::fog_unit`: `FogWords::resolve`, then `native_render::guest_shader::d3d_fog`, as the water and fog layers do) in `pixel.fog` and `pixel.fog_color`. A pass without a final combiner stays refused.

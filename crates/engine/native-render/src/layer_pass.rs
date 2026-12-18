@@ -29,8 +29,10 @@
 //!   game-time one (`+0` zero) at the render time over its period (`+8`,
 //!   an `f32`), wrapped into `[0, 1)` (`fmod` by 1.0, the double at
 //!   `0x0045dcc0`) unless its function is periodic (type 3); the range
-//!   input is 0 without a lighting record, else the record's callback's
-//!   (not carried: a ranged function on an object item refuses). The
+//!   input is 0 without a lighting record, else the record's callback's,
+//!   read only by a ranged function (an object item's draw takes it from
+//!   its lighting's function values, `object_program::animated_blocks`;
+//!   a plan here without them refuses). The
 //!   function `0x0013b390` ([`tags::effects::function::Function::evaluate`]), then, unless the
 //!   function's flags have a bit of `0xf0`, the result clamped to 0..1
 //!   and mapped onto the function's range. A property driven by an object
@@ -1369,6 +1371,37 @@ pub(crate) mod tests {
             animation.sample_with_inputs(Some(11.0), &|_| None).unwrap_err(),
             LayerRefusal::ObjectAnimation { property: 0 }
         );
+    }
+
+    /// `0x0001b230` asks the provider for the range input whatever the
+    /// function, but only a ranged function reads it: an unranged
+    /// game-time property samples from the clock with a provider that
+    /// gives no name at all, and a ranged one takes the provider's value
+    /// of its range input (name 0 here) as `y`.
+    #[test]
+    fn only_a_ranged_function_asks_the_provider_for_its_range_input() {
+        let (target, props) = animated_z();
+        let imp = implementation(0, InputReads::default(), vec![target]);
+        let (_, animation) = PassAnimation::baseline(&imp, &props, true, 0).unwrap();
+        let animation = animation.unwrap();
+        let (at, _) = animation.sample_with_inputs(Some(11.0), &|_| None).unwrap();
+        assert_eq!(at.vertex(&shaders::vsh::VertexUniforms::default()).constants[18][2], 1.5, "the clock's 0.75 of 0..2");
+
+        let mut ranged = props.clone();
+        ranged[0].function[1] = 1;
+        let (_, animation) = PassAnimation::baseline(&imp, &ranged, true, 0).unwrap();
+        let animation = animation.unwrap();
+        assert_eq!(
+            animation.sample_with_inputs(Some(11.0), &|_| None).unwrap_err(),
+            LayerRefusal::ObjectAnimation { property: 0 },
+            "a ranged curve needs its range input's value"
+        );
+        let asked = std::cell::RefCell::new(Vec::new());
+        animation.sample_with_inputs(Some(11.0), &|name| {
+            asked.borrow_mut().push(name);
+            Some(0.0)
+        }).unwrap();
+        assert_eq!(*asked.borrow(), [0], "the range input, name 0, and nothing for the clock's x");
     }
 
     #[test]

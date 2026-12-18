@@ -749,12 +749,28 @@ pub fn animated_blocks<'a>(
     time: Option<f64>,
     lighting: Option<&Lighting>,
 ) -> Result<(std::borrow::Cow<'a, VertexUniforms>, PixelUniforms, [Option<u32>; 4]), String> {
+    with_lighting_inputs(lighting, |inputs| animated_blocks_with(pass, time, inputs))
+}
+
+/// Calls `f` with the provider an object's draw reads its function
+/// values through (`0x0001b230` asks the lighting's callback, which the
+/// object's render record made current: `0x0004d9c0` hands its `+0x10`
+/// to `0x0001bd50`): the values the setup took into `lighting`
+/// (`frame_scene::Lighting::functions`), or `None` when it took none or
+/// there is no lighting, so a property that needs a value refuses. Every
+/// object draw that samples an animation takes its provider here: the
+/// layers' and layer 3's ([`animated_blocks`]) and the lights' over a
+/// model's part.
+pub fn with_lighting_inputs<R>(
+    lighting: Option<&Lighting>,
+    f: impl FnOnce(Option<crate::layer_pass::ObjectInputs<'_>>) -> R,
+) -> R {
     match lighting.map(|l| &l.functions).filter(|f| !f.is_empty()) {
         Some(functions) => {
             let inputs: crate::layer_pass::ObjectInputs<'_> = &|name| functions.get(name);
-            animated_blocks_with(pass, time, Some(inputs))
+            f(Some(inputs))
         }
-        None => animated_blocks_with(pass, time, None),
+        None => f(None),
     }
 }
 
