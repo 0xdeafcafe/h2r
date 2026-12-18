@@ -3,6 +3,8 @@
 //! The eastern cantilever points back over the sheltered landing. The
 //! natural headland opposite it stays taller, with sky between the two.
 
+mod cache;
+
 use super::shorefront::fragment;
 use super::{Ground, Kit, Layout, Patch, Stream, ledge, loft, shore_bed, site, templates};
 use agent_proto::hot::{ISLAND_HALF, ISLAND_U, ISLAND_V, SEA_LEVEL};
@@ -479,6 +481,10 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
         id: format!("{}.island_access:0", kit.prefix),
         hulls: access(centre, side),
     });
+    kit.items.push(site::Instance {
+        id: format!("{}.island_cache:0", kit.prefix),
+        hulls: cache::fittings(centre, side),
+    });
     Ok(())
 }
 
@@ -544,7 +550,7 @@ mod tests {
                 items: Vec::new(),
             };
             dress(&layout, &mut kit, &layout.ground().unwrap()).unwrap();
-            assert_eq!(kit.items.len(), 5);
+            assert_eq!(kit.items.len(), 6);
             assert!(kit.items.iter().all(|i| i.hulls.len() <= site::MAX_HULLS));
             let cx = layout.x + ISLAND_U;
             let point = |u: f32, v: f32| [cx + u, layout.side() * (ISLAND_V + v), 2.5];

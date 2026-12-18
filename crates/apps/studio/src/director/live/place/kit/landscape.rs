@@ -11,6 +11,7 @@ mod gorge;
 mod island;
 mod overhang;
 mod shorefront;
+mod strand;
 
 /// Split stone. All rings use the same irregular angles, so the sides
 /// between the broad waist and each narrower end stay planar. Shear the
@@ -267,6 +268,16 @@ fn buried_arc() -> Vec<site::Hull> {
 }
 
 impl Layout {
+    // The veranda, rock arches and road cuts expose the same stone as
+    // the valley walls. Keep the cooler rock on the alpine routes.
+    pub(super) fn bank_rock(&self) -> Result<String, String> {
+        let role = match self.design.environment {
+            Some(Environment::Gorge | Environment::Island | Environment::Seafront) => "role:ground.rock",
+            _ => "starter/covenant_rock",
+        };
+        templates::roles_for("incursion").resolve(role)
+    }
+
     // Local u, signed setback, half-length and rise. Leave breaks between
     // overlapping runs of cliff. Positive is the station side, negative
     // the far shore. Keep tall stone off the pier's line to the horizon.
@@ -360,6 +371,7 @@ impl Layout {
         }
         if let Some(env) = self.design.environment.filter(|env| env.is_coast()) {
             shorefront::dress(self, kit, &ground)?;
+            strand::dress(self, kit, &ground)?;
             if env == Environment::Island {
                 island::dress(self, kit, patches)?;
             }
@@ -448,13 +460,7 @@ impl Layout {
         let roles = templates::roles_for("incursion");
         let earth = roles.resolve("role:ground.rock")?;
         let sandstone = roles.resolve("role:cliff.rock")?;
-        // Continue the terrain's stone through the road cut. The grey
-        // alpine rock reads as a separate slab against these warm banks.
-        let sedimentary = matches!(
-            self.design.environment,
-            Some(Environment::Gorge | Environment::Island | Environment::Seafront)
-        );
-        let cap = roles.resolve(if sedimentary { "role:ground.rock" } else { "starter/covenant_rock" })?;
+        let cap = self.bank_rock()?;
         let anchor = |u: f32, y: f32| {
             let x = self.x + u;
             ground
@@ -585,14 +591,20 @@ impl Layout {
                 // The western bluff drops through the entire height of a
                 // cliff rib. Seat each bed on its own step down to the pool
                 // so the exposed end broadens at the foot of the wall.
-                let [middle, low] = if v > 50. {
-                    [anchor(u + 0.72 * span, y - 3. * s)?, anchor(u + span, y + 3. * s)?]
+                let (middle, low, bed) = if v > 50. {
+                    // This face exposes a whole vertical section. The
+                    // sandstone bands repeat up its full height.
+                    (
+                        anchor(u + 0.72 * span, y - 3. * s)?,
+                        anchor(u + span, y + 3. * s)?,
+                        &earth,
+                    )
                 } else {
-                    [back, foot]
+                    (back, foot, &sandstone)
                 };
                 vec![
-                    shore_bed(&mut rng, &ground, main, span, rise * 0.52, &sandstone)?,
-                    shore_bed(&mut rng, &ground, middle, span * 0.64, rise * 0.45, &sandstone)?,
+                    shore_bed(&mut rng, &ground, main, span, rise * 0.52, bed)?,
+                    shore_bed(&mut rng, &ground, middle, span * 0.64, rise * 0.45, bed)?,
                     shore_bed(&mut rng, &ground, low, span * 0.51, rise * 0.30, &earth)?,
                 ]
             } else if self.opening() == Some(Opening::Beach) {

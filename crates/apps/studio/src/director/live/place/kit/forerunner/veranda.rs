@@ -4,12 +4,13 @@
 
 use super::{Kit, Layout, MASS, PANEL, SLOT, Section};
 
+mod footing;
+
 impl Layout {
-    pub(super) fn veranda(&self, kit: &mut Kit, shape: [u8; 8]) {
+    pub(super) fn veranda(&self, kit: &mut Kit, shape: [u8; 8], rock: &str) {
         let s = -self.side();
         let rim = self.line(64., self.design.approach == super::Approach::Split)[1].abs();
         let unit = |i: usize| f32::from(shape[i]) / 255.;
-        let rock = "starter/covenant_rock";
         let lip = rim * 0.8;
         let half = 1.15 + 0.65 * unit(1);
         let roof = 3.05 + 0.8 * unit(7);
@@ -159,6 +160,7 @@ impl Layout {
                 [13., 4.],
             ],
         );
+        footing::seat(&mut cut, s, rock);
         cut.place(kit, "veranda", [0.; 3], 0.);
     }
 }

@@ -48,7 +48,6 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
     let cut = f32::from(shape[5]) / 255.;
     let mut rng = Stream::new(u32::from_le_bytes([shape[0], shape[2], shape[4], shape[5]]));
     let roles = templates::roles_for("incursion");
-    let grey = roles.resolve("starter/covenant_rock")?;
     let warm = roles.resolve("role:cliff.rock")?;
     let wet = roles.resolve("role:ground.rock")?;
     let anchor = |u: f32, v: f32| {
@@ -69,7 +68,7 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
             anchor(66., 62.)?,
             11.,
             3.8 + 3. * relief,
-            &grey,
+            &wet,
         )?,
         ledge(
             &mut rng,
@@ -77,7 +76,7 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
             anchor(196., 74.)?,
             9.,
             3.2 + 2. * cut,
-            &grey,
+            &wet,
         )?,
     ];
     for (u, v, span, rise, mat) in [
@@ -113,7 +112,7 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
         (114. + 4. * cut, -1.4, 3.5, 1.1, &warm),
         (116. + 4. * cut, 0.5, 2.1, 0.54, &wet),
         (111. + 4. * cut, -1., 1., 0.29, &wet),
-        (168. - 6. * relief, -1., 4.5, 1.4, &grey),
+        (168. - 6. * relief, -1., 4.5, 1.4, &warm),
         (165. - 6. * relief, 0.3, 2.4, 0.55, &wet),
     ] {
         hulls.push(tide(u, offset, span, rise, mat)?);

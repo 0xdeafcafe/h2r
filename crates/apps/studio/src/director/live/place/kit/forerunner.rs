@@ -236,7 +236,7 @@ impl Layout {
         } else if let Some(shape) = self.design.shape {
             self.buried_fork(kit, shape);
             if self.design.scale == super::super::Scale::Compact {
-                self.veranda(kit, shape);
+                self.veranda(kit, shape, &self.bank_rock()?);
             }
         } else {
             let (a, b) = (self.line(FORK, false), self.line(FORK, true));

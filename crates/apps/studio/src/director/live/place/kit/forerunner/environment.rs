@@ -135,14 +135,14 @@ impl Layout {
                 interior::wall_complex(&mut local, landing, h, shape);
                 // The stone lintels over the descending path have independent
                 // ends so the sky reappears between them.
+                let rock = self.bank_rock()?;
                 for (i, u) in [12., 27.].into_iter().enumerate() {
                     let top = 14. + span * 4. - i as f32 * 3.;
-                    let rock = "starter/covenant_rock";
                     let range = [s * u, s * (u + 9.)];
                     let range = [range[0].min(range[1]), range[0].max(range[1])];
                     local.longitudinal(
                         &format!("arch{i}"),
-                        rock,
+                        &rock,
                         range,
                         &[
                             [77., top - 2.],
@@ -154,7 +154,7 @@ impl Layout {
                     );
                     local.longitudinal(
                         &format!("buttress{i}"),
-                        rock,
+                        &rock,
                         range,
                         &[[93., -3.], [100., -3.], [98., top + 3.], [91., top - 1.]],
                     );
