@@ -437,6 +437,10 @@ A [larger island](../../../crates/apps/studio-director/src/director/live/place/g
 
 Every rock hull is [seated](../../../crates/apps/studio-director/src/director/live/place/check/footing.rs). `verify` refuses a place if a rock's base stands more than `SEAT` (0.35 units) above the ground or a supporting hull, or if a rock cuts more than `CUT` (0.3 units) into a hull of another structure. A structure's batches (`name:0`, `name:1`) and the cliff ribs that form each bank (`wall:N`) overlap by design, as do overlays, beach slabs, overhangs, caves and arches; architecture is judged by its own kit. Before the check, [`settle`](../../../crates/apps/studio-director/src/director/live/place/settle.rs) narrows a cutting rock about its foot or draws it back, then sinks it until its foot is in the ground again. Only rock moves; of two rocks, the smaller. The landscape kit sinks each rock's toe at least a tenth of its height below the lowest ground under it. [Rubble paint](../../../crates/apps/studio-director/src/director/live/place/ground/rubble.rs) moves the turf's share of each cell in a ragged ring round every rock's foot to the ground-rock layer. The ring grows with the rock's height. Cliff ribs end in tilted benches, not cones, and their backing is a broad block no taller than the rib, not a tall column.
 
+The island leg's mainland shore differs from the seafront before it even with the same shape (`coast::surface` by environment, `sea_stack`): its beach swings in the other phase, the tall west point is a low terrace with a sea stack off its nose ringed by fallen blocks, the east ridge stands taller and farther out, and its shore stones come from a stream of their own. `an_island_leg_does_not_repeat_the_seafront_before_it` builds both legs from one design and holds the ground and stones apart.
+
+The yard's [margins](../../../crates/apps/studio-director/src/director/live/place/margin.rs) break up open turf beside the route: up to five low swells (half a unit to a unit high, four to six across, turned at random) on a shuffled, jittered grid, each with two or three stones of mixed size off its crown, at least 15 units from every route line and stop (so the ground within six of the route keeps its grade), 7 from any structure and 17 apart. If a leg fails a check with its margins, it is built bare and `checks.margin.dropped` says why.
+
 Bit 6 of shape byte 1 makes the island a peninsula: the same landmass, joined to the mainland by a [causeway](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/causeway.rs) that costs no patches.
 
 The spit is a tombolo of sand 0.35 above the sea, built from 14 convex [slices](../../../crates/apps/studio-director/src/director/site.rs) that share their crown corners. It runs 4 units past the mainland join and the landing, with 1 in 6 ramps buried in both beaches. Shape bytes 0 and 2 bend it into an S of 6 to 12 units, and byte 5 sets where the crown swells between 8 and 15 units across. Both sides shelve into the sea at 1 in 4, and five clusters of sandstone and wet stone sit at the waterline with open sand between them.
@@ -455,6 +459,10 @@ The [facility](../../../crates/apps/studio-director/src/director/live/place/kit/
 
 The [scenery pass](../../../crates/apps/studio/src/director/live/play/scenery.rs)
 seats up to ten native cedars and alders on dry ground off the routes.
+Each takes its size from the ground over it (`species`): a mature cedar
+where ground within twelve units rises more than seven above its root, a
+young alder under a lower bank, saplings and alders in the open, so no
+sapling stands at a cliff foot.
 A pair can grow behind the dune and another behind the western island ridge.
 An alder and a sapling can frame the landing if each clears rock and
 traffic. The Director keeps acknowledged trees for the return trip.
@@ -590,7 +598,10 @@ keeps its cut when it can and otherwise takes the other side of the same
 control: an island cut becomes a seafront, and a seafront cut right after
 a seafront carries on to the island. Right after a seafront each draw is
 also ranked as the same layout out on the island, so the coast continues
-when play favours it. Gorge and ridge differ, so a legal environment
+when play favours it. An island that would keep the seafront's template
+(approach and scale) takes the other approach, so its yard and structures
+stand elsewhere (`part_from_seafront`), and its mainland shore is its own
+(see the island leg's shore under the coast). Gorge and ridge differ, so a legal environment
 always exists.
 
 `five_hundred_routes_keep_the_rules_and_their_variety` composes 500 seeds
