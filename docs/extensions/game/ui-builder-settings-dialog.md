@@ -1,6 +1,6 @@
 # UI builder: the settings dialog and Game Setup
 
-The settings dialog, the value picker, a page header, Game Setup picture and description, Quick Options and behaviour. Part of [ui-builder.md](ui-builder.md).
+The settings dialog, the value picker, a page header, Game Setup picture and description and Quick Options. Pages and lists are in [UI builder: pages and list behaviour](ui-builder-behaviour.md). Part of [ui-builder.md](ui-builder.md).
 
 ## The settings dialog
 
@@ -31,9 +31,10 @@ widget. The name is Quick Options' variant-name block
 (`dialog::QUICK_NAME_TEXT`). The about block is Quick Options' help
 line, one line (`dialog::SETTINGS_ABOUT_TEXT`): a row's cap rises 33
 above its item's anchor, so row 0's reaches y 120, under the help
-line's bottom at 123, and a second line would sit on it. The list is
-Quick Options' own at (-254, 87). The help block sits between the last
-row and the legend, its left on the row labels' left
+line's bottom at 123, and a second line would sit on it.
+
+The list is Quick Options' own at (-254, 87). The help block sits
+between the last row and the legend, its left on the row labels' left
 (`dialog::SETTINGS_HELP_TEXT`). The disc test holds the name to the
 tag's text block 1 and the about to its text block 0.
 
@@ -169,10 +170,14 @@ The tag is in `mainmenu.map` only (not in `shared.map` or
 held to the disc by the disc test). Two classes show it: `kit.picker`
 on `low_level_settings` and `kit.picker.game` on the large dialog with
 the same list, skin and description block; `list_class::open` takes the
-second in a game. A row sets the process-wide `Pick` (title, values,
-held value, description, its setter) and opens `kit.picker`. The pane
-claims that offer when it sets its opening focus. The destructor releases
-the offer if it still belongs to this screen. The description is the row's explanation (`Row::explain`), else its
+second in a game.
+
+A row sets the process-wide `Pick` (title, values, held value,
+description, its setter) and opens `kit.picker`. The pane claims that
+offer when it sets its opening focus. The destructor releases the offer
+if it still belongs to this screen.
+
+The description is the row's explanation (`Row::explain`), else its
 description. On a settings dialog both come from the doc (a row's
 `explain`, else its `help`), and the kit titles a pick row's picker by
 the row and gives it that text, whatever the binding's pick says
@@ -184,8 +189,10 @@ A on a value sets it through the row's own setter (the settings store:
 saved, its change callbacks run) and closes; B closes and changes
 nothing; X, Start, left and right do nothing there. Left and right on
 the row itself still step. A kit value row can open a picker with one
-option. Pickers with many options reuse text slots as the list scrolls.
-The legend is `(A) SELECT (B) CANCEL`; the pages' own legends include
+option.
+
+Pickers with many options reuse text slots as the list scrolls. The
+legend is `(A) SELECT (B) CANCEL`; the pages' own legends include
 `(A) SELECT`.
 
 Theater uses `picker::offer_list` for Sort, Map and Game type. Each opens
@@ -279,15 +286,16 @@ only ours shows there.
 `dialog::icon` names all eleven `mp_games2` icons by what they show:
 Spartan, crown on a hill, lightning bolt, skull, helmet in a sunburst,
 sack, flag, bomb, four squares, banner of three stars, question mark.
-Our eleven follow them (`ui_art::MP_GAMES2`, image 11 and up): a doc
+Our twelve follow them (`ui_art::MP_GAMES2`, image 11 and up). A doc
 names one by its id with or without `icon-` (`firefight`, `clankers`,
 `clankermatch`, `halo1`, `filters`, `quick-options`, `video`, `voice`,
-`siege`, `forge`, `party-games`), through `dialog::icon::named`.
+`siege`, `forge`, `party-games`, `incursion`), through `dialog::icon::named`.
+
 `dialog::icon::for_mode` gives a rules-script mode's own icon (Siege,
-Firefight, Forge, Clankermatch, Party Games) for a list that shows a
+Firefight, Forge, Clankermatch, Party Games, Incursion) for a list that shows a
 game type's picture. The lobby's game type picture calls it for Siege,
-Firefight and Party Games records ("The game type picture"); Forge and
-Clankermatch are lobby modes and playlists, not record types, so their
+Firefight, Party Games and Incursion records ("The game type picture"). Forge and
+Clankermatch are lobby modes and playlists, so their
 icons show only where a page names them.
 
 ### The game type picture
@@ -306,13 +314,13 @@ image.
 `game_type_picture` is that function in Rust over the table
 (`GAME_TYPE_PICTURE`, installed with `lobby-options`). It reads the
 record, takes the type the record files under
-(`community_variants::filed_type`) and, for Siege, Firefight or Party
-Games, shows that mode's `icon::for_mode` image through
-`list_class::set_image`; a script record of any other type gets the image
-of that type's engine index (a Slayer script the Spartan, never the
-question mark); every other record gets retail's image. An icon
-the user's `mainmenu.map` lacks leaves the widget's own image. No other
-caller of `0x2b0a14` picks a game type's image.
+(`community_variants::filed_type`) and, for Siege, Firefight, Party Games
+or Incursion, shows that mode's `icon::for_mode` image through
+`list_class::set_image`. Other scripts use their type's engine index
+(a Slayer script gets the Spartan) and other records use retail's image.
+An icon the user's `mainmenu.map` lacks leaves the widget's own image.
+
+No other caller of `0x2b0a14` picks a game type's image.
 
 | Page | Icon | Name | About |
 |---|---|---|---|
@@ -334,12 +342,15 @@ in their style from the
 icons the user picks as references
 ([editor-guide.md](../../apps/studio/guide/editor-guide.md#generating-an-image),
 `image.generate` in [agent-api.md](../../apps/studio/agent-api/agent-api.md#generating-images)).
+
 It goes into an image of the user's `mainmenu` map, fitted
 to its 40 by 40 and its format, and shows in the UI Screens picture and a
 paired game before it is kept; a bitmap that gained an image saves with
 its whole tag written again, so the saved map still loads. A picture
 made at `size [40, 40]` with no slot is kept as art with its
-provenance (`image.accept {save}`). The doc names a stock icon
+provenance (`image.accept {save}`).
+
+The doc names a stock icon
 (`settings.icon`, one of [`NAMES`]) or an added one as `image-N`; an
 index the map does not have leaves the picture's image as the widget
 made it (0, the Spartan), `list_class::set_image` refusing it. A game
@@ -384,6 +395,7 @@ Quick Options shows its game type, "Bots in this game" in white beside
 the icon's upper half, and "Add bots: how many..." in pale blue
 beneath it, both over the panel. Move down: the icon, the name and the
 about stay as they are; the help under the rows changes with each row.
+
 A on a row: the value picker's title is the row's name and its right
 side explains the option. Halo 1 Options: the helmet. Open Quick Options
 to compare the places.
@@ -439,7 +451,9 @@ The custom game information panel on Xbox Live, System Link and Split
 Screen uses pane 0 of screen 14 (`pregame_lobby`). In the lobby update,
 `LOBBY_VARIANT_PANEL` (`0x2501c0`) calls the formatter at `0x25092c` for
 five option rows. Text widgets 6 through 10 use the pane's text blocks
-4 through 8. The last of these rows ends at y −171, above the footer.
+4 through 8.
+
+The last of these rows ends at y −171, above the footer.
 The next widget sits below the Quick Options box and is excluded from
 the summary. `ui.screen` checks both the five rows and the spare widget
 against the Quick Options box when they are visible.
@@ -458,7 +472,9 @@ formatter's rows give way to the script's Quick Options marks
 "Label: value" line a mark, in the script's order, from the top, and the
 slots past the last mark hidden. A script with no `quick` line shows no
 rows. A variant with no script, or naming one this machine lacks, keeps
-the formatter's rows. The labels and value texts are ours, from
+the formatter's rows.
+
+The labels and value texts are ours, from
 `rules::settings::TABLE` and the script's options. The lines are five
 ids of the `variant quick` family (`ui_kit::ids`), written to their
 slots at each panel update (`variant_quick::panel_ids`).
@@ -470,162 +486,3 @@ text widget through `TEXT_SET` and the shared locale table
 (`layout_glue::StringsFeature`, IDs from `ui_kit::ids`). The read-only
 [`ui.lobby_options` agent method](../agent/agent-api-host.md#ui-what-the-menus-show)
 reads those widgets in display order.
-
-## Behaviour
-
-Each native screen's `Page` is proven by table tests: an input sequence
-from a named state, then the expected state summary and effects. For
-sign-in that covers:
-
-- digits wrapping and the cursor stopping at either end;
-- A submitting, and B cancelling from every page;
-- an error showing, and clearing on the next edit;
-- Checking ignoring edits;
-- the new-account pages handing off to the keyboard;
-- a taken gamertag turning into the code page.
-
-The glue (`list_class` events, `TEXT_SET`, tints) keeps its runner tests
-(`engine::entry::testing::run`).
-
-`ui_kit::page`:
-
-- **`Page`**: `step(&mut State, Event) -> Effect`, `spec(&State)` (the
-  `ScreenSpec` the preview turns into a `View`), `states()` and a
-  `summary(&State)` line for tables. Events are at least the pad's
-  `Input`s; pages that wait on the keyboard or a server take those too.
-  `Live` drives any page behind one type (`Driven<P>`), for the editor and
-  `h2 ui preview --press`. `screens::live(name)` is every native screen's
-  page, and `screens::states` and `sample` come from it, so the sheet
-  draws exactly the states the tables start from.
-  Theater's and the Forge screens' pages come from the registry the
-  leaf features fill at install (`ui_kit::screens::register`,
-  `ui_kit/screen_registry.rs`); the names the checks need are in
-  `ui_kit::screen_ids`.
-- **`ListPage`**: every list screen (the skulls pages, the Halo 1
-  options, the three co-op screens, the kit's example) is its real
-  `ListClass` stepped offline. An event goes through the class's own
-  hook, then `list_class::route` (the same pure function the runtime's
-  `event_with` uses: action buttons, then sideways steps), then the
-  Controls handler: up and down move the focus, A presses the row
-  (`Rows::press`), B and Back close. Effects: `Focus`, `Hook`, `Action`,
-  `Stepped(line)`, `Open(screen)`, `Retail(line)`, `Close`. The rows keep
-  their own state (an in-memory profile store, a lobby without Live), so
-  each table case builds a fresh page. The page stops the focus at
-  either end. The game stops it there too, or wraps it to the other end
-  when the list block's flag bit 0 is set (`0x24c1c5`, below); the
-  value picker's `default6` list has the flag.
-- **`StackPage`**: list screens that open one another, walked as the
-  player walks them: an `Open(screen)` it has pushes that screen, B or Back
-  pops it, and the summary names the screen on top (`closed` once the
-  first one closes). A state is the presses since the first screen, and
-  `spec` replays them on the rows first, so a named state (given as
-  presses, `.state(name, &[Down, A])`) shows what its presses chose. That
-  holds for rows whose presses only choose; rows that toggle a store are
-  stepped through their own `ListPage`. The map select's model is the first
-  ([map-select.md](map-select.md)).
-- **`AccountPage`**: the account screen (`AccountScreen`, already pure),
-  with typed text and server answers as events.
-- **`SigninPage`** (`signin_screen`): the prompt plus the code being
-  typed. A press goes through `CodeEntry::press` as on the screen; what the
-  HLE then does follows `live_hle::signin`'s own transitions, pure
-  functions the HLE uses too: `typed` (keyboard text on a page), `refused`
-  (a code that isn't six digits) and `settled` (the page after a server
-  call ends). Typed text and server answers are events.
-
-The tables (`ui_kit/page/tests.rs`, `live_hle::signin` tests) cover every
-row of the list above, plus the campaign pages (Skulls opens Sandbox,
-Sandbox opens Review Mission, A on Play runs the action, X and Start don't, A opens the picker on a collected skull and
-does nothing on a locked one, left and right do nothing, each row kind's
-legend the same on both pages), the co-op screens (Start starts or readies, Invite a Friend opens
-the friends list), the account menu, and every screen taking every input
-in every state with its spec still passing the kit's checks.
-
-**Closing.** The first occupied window receives the input dispatch.
-When a closing kit screen sees its closing press again within 50 ms,
-`lifecycle::while_closing` consumes it. For a later press, it checks the
-active screen on the same slot, starting with that window and continuing
-underneath the closing screen. A pending replacement or an unsettled
-active screen consumes the press. A settled screen can receive it when
-the channel's focused widget belongs to that screen. The first widget
-on the focus path that accepts the pressing controller receives the event
-through its own slot (`lifecycle::hand_down`). The tests
-`lifecycle::tests::a_closing_dialog_only_forwards_to_the_next_active_widgets`
-and `list_class::tests::a_press_while_a_dialog_closes_goes_to_the_screen_beneath`
-cover this dispatch.
-
-Rules the tables hold:
-
-- **An error clears on the next edit** (`CodeEntry::error`), and shows again with the next answer, the same error included.
-- **Back cancels sign-in.** The hook takes Back as B, so the HLE's logon does not stay pending.
-- **Only A and Start submit the code**, matching the legend (`signin_screen::ACTION_BUTTONS`, Start alone); X does nothing.
-
-`h2 ui preview <screen> [--state S] --press up,right,a` steps a page,
-prints each effect and the summary, and draws where it ends as
-`<state>-pressed`.
-
-### Item count
-
-A list shows one row per item widget linked to its handler, and the
-game is given exactly the rows our list lays out
-([ui.md](../../formats/tags/ui.md) "Item widgets, scrolling and spacing"):
-
-- **Linking.** "Add items" (`0x24bb60`, list slot 17) links as many of
-  the handler's embedded items as slot 19 says. The Controls list's
-  slot 19 (`0x2b198a`) says six whatever its tag lays out. Our list
-  vtable's slot 19 (`list_class::item_count`) reads the visible count
-  of the list block the screen's pane was built from (the tag the
-  screen-tag function `0x22f871` serves, `list_class::laid_out`) and
-  links that many, less the item widgets of ours a list taller than six
-  gets (`list_class::item_widgets`). Embedded items an earlier call
-  linked past that count are unlinked first.
-- **What was wrong.** The layout (`0x24bc12`, called from the pane
-  builder at `0x22f828` with its "drop the rest" argument 0) places
-  children up to the visible count and leaves the rest. Rows go to
-  every child in order (`0x24c0c4`), so on a list laid out shorter than
-  six a row landed on a child never placed: not drawn, but Down reached
-  it, A pressed it, and past it the list scrolled. Every list of ours
-  built on the in-game Controller Settings tag (screen 200 lays out
-  five) with six rows or more had one; so did the theater film page
-  (four laid out, six actions).
-- **Focus.** Down (`0x24c1c5`) moves to the next child when it has a
-  row (`0x24ac76`); at the last child it scrolls while a row follows.
-  At the end it wraps to the first row (`0x24c0c4`) when the list
-  block's flag bit 0 is set (`0x24bc12` copies it to `+0x7c`), else it
-  stops. Up is the same back. A presses the focused child's row
-  (`0x24c024`); Start does too.
-- **Model.** `list_class::game_list::GameList` is the list as the game
-  holds it: item widgets, laid-out rows, rows, focus, scroll and arrows.
-  `game_list::tests::a_list_laid_out_shorter_than_its_six_items_had_a_phantom_row`
-  shows the retail count's phantom row, and
-  `consistency::tests::every_list_links_the_rows_it_lays_out_and_the_focus_stays_on_them`
-  holds every list of `NAMES` in every state: the item widgets are the
-  rows laid out, the focus stays on placed rows, A presses only a real
-  row, and a list whose rows all fit never scrolls.
-
-A dialog with no layout of its own takes its visible count from its
-row count when the class is built. A dialog whose rows outgrow that
-count scrolls to the rest.
-
-### Scroll arrows
-
-The list draw (`0x24bda2`) shows the up arrow while the first item
-widget's row has a row before it (`0x24c63e`) and the down arrow while
-the last one's has a row after it (`0x24c676`), so a list whose rows all
-fit shows neither. It places both from the list's top-left at the
-skin's two points (`skin +0xc` and `+0x10`), at the size of the skin
-`bitm`'s images 0 and 1. The down point is fixed: the `default` family
-puts it beside the last row of the skin's own list, `(rows - 2) × 22`
-below the anchor (`default5` -66 for five rows, `default6` -88 for
-six, `default` -44 for four), and `setting_lists` puts it under the
-Controls list's six. `list_class::SKIN_ARROWS` holds those numbers from
-the disc. In the game every list draws them at its skin's offsets
-(`ui_overlay::list::arrows`), so a moved list of another length keeps the
-skin's down arrow where the skin has it; a list that wants them by its
-last row is on a skin of ours (`content/ui/skins/`, the `skin` item:
-[adding-ui.md](adding-ui.md), "Put a list's scroll arrows elsewhere").
-
-The preview draws a list of ours with the down arrow moved to its last
-row, as a skin made for that length would (`SkinArrows::placed`,
-`view::scroll_arrows`, widgets
-`scroll.up` and `scroll.down`, art `Art::Arrow`), and the `items` and
-`scroll` consistency rules hold them.

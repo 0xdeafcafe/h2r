@@ -408,8 +408,23 @@ enum Tier {
     Disc,
 }
 
+// The Studio archive contains only test harnesses. Keep their inputs
+// stable across commits without changing the identity of a playable build
+// or overriding a caller's explicit (even partial) build stamp.
+fn studio_test_stamp(c: &mut Command, packages: &BTreeSet<String>, has: impl Fn(&str) -> bool) {
+    if packages.contains("studio")
+        && packages.iter().all(|p| matches!(p.as_str(), "studio" | "studio-director" | "studio-proto"))
+        && !["H2_BUILD_SHA", "H2_BUILD_BRANCH", "H2_BUILD_UNIX", "SOURCE_DATE_EPOCH"].into_iter().any(has)
+    {
+        c.env("H2_BUILD_SHA", "unknown").env("H2_BUILD_BRANCH", "unknown").env("H2_BUILD_UNIX", "0");
+    }
+}
+
 fn nextest_command(ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, list: bool, filter: Option<&str>) -> Command {
     let mut c = proc::cargo(&ws.root);
+    if tier == Tier::Normal {
+        studio_test_stamp(&mut c, packages, |key| std::env::var_os(key).is_some());
+    }
     // A named gap logs and carries on in a game; in a test it panics, so a
     // gap never passes (logging::gap, docs/runtime/switches.md `H2_GAPS`).
     c.env("H2_GAPS", "panic");
@@ -574,6 +589,12 @@ struct NextestRun {
     superseded: superseded::Outcome,
 }
 
+// Listing invokes Cargo again and can rebuild the test binaries. Hosted
+// runners discard the workspace and nextest already reports the total skipped.
+fn list_for_cleanup() -> bool {
+    std::env::var_os("GITHUB_ACTIONS").is_none()
+}
+
 /// `drop` deletes the run's own executables after it (`prune::drop_ran`);
 /// a run another tier follows keeps them for it.
 fn run_nextest(
@@ -594,7 +615,7 @@ fn run_nextest(
     let mut skipped = None;
     let mut pruned = (0, 0);
     let mut dropped = superseded::Outcome::default();
-    if cases.is_some() {
+    if cases.is_some() && list_for_cleanup() {
         let mut l = nextest_command(ws, packages, tier, true, filter);
         l.envs(env);
         if let Ok((true, out)) = proc::output(&mut l)
@@ -667,10 +688,16 @@ fn add_libtest(summary: &mut Summary, blocks: &[report::LibtestBlock], prefix: &
         if b.passed + b.failed + b.ignored == 0 && b.failures.is_empty() {
             continue;
         }
-        let s = summary.entry(package_of(b)).or_default();
+        // A doctest count cannot fill in an unknown nextest skip count.
+        let s = summary.entry(package_of(b)).or_insert_with(|| report::PackageSummary {
+            skipped: Some(0),
+            ..Default::default()
+        });
         s.passed += b.passed;
         s.failed += b.failed.max(b.failures.len());
-        *s.skipped.get_or_insert(0) += b.ignored;
+        if let Some(skipped) = &mut s.skipped {
+            *skipped += b.ignored;
+        }
         for (name, out) in &b.failures {
             s.failures.push((format!("{prefix}{name}"), out.clone()));
         }
@@ -762,7 +789,9 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
         }
         if !to_run.is_empty() {
             println!("  {}", proc::show(&nextest_command(ws, &to_run, Tier::Normal, false, filter)));
-            println!("  {}", proc::show(&nextest_command(ws, &to_run, Tier::Normal, true, filter)));
+            if list_for_cleanup() {
+                println!("  {}", proc::show(&nextest_command(ws, &to_run, Tier::Normal, true, filter)));
+            }
         }
         if !docs.is_empty() {
             println!("  {}", proc::show(&doc_command(ws, &docs)));
@@ -1043,6 +1072,23 @@ mod tests {
 
     fn args(s: &str) -> Vec<String> {
         s.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn only_unstamped_studio_suites_get_a_fixed_revision() {
+        let stamp = |names: &str, supplied: &str| {
+            let mut c = Command::new("cargo");
+            studio_test_stamp(&mut c, &args(names).into_iter().collect(), |key| key == supplied);
+            proc::show(&c)
+        };
+        let fixed = "H2_BUILD_BRANCH=unknown H2_BUILD_SHA=unknown H2_BUILD_UNIX=0 cargo";
+        assert_eq!(stamp("studio", ""), fixed);
+        assert_eq!(stamp("studio studio-proto studio-director", ""), fixed);
+        assert_eq!(stamp("studio-director", ""), "cargo");
+        assert_eq!(stamp("studio cli", ""), "cargo");
+        for key in ["H2_BUILD_SHA", "H2_BUILD_BRANCH", "H2_BUILD_UNIX", "SOURCE_DATE_EPOCH"] {
+            assert_eq!(stamp("studio", key), "cargo");
+        }
     }
 
     #[test]

@@ -7,7 +7,7 @@ use dear_imgui_rs::Ui;
 use crate::theme;
 
 /// The inset of a hairline from the strip's top and bottom.
-const HAIR_INSET: f32 = 7.0;
+const HAIR_INSET: f32 = theme::GAP;
 /// The rule's inset after the switch.
 const RULE_INSET: f32 = 4.0;
 /// The chip's height (`theme::document_tab_marked` draws it 16 pt high).
@@ -51,14 +51,14 @@ pub(super) fn draw_hairlines(tabs: &[Drawn]) {
 /// colour: the tag is shared, and an edit reaches every map that uses it.
 pub(super) fn shared_chip(ui: &Ui, chip: &str) {
     let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-    let w = theme::caption_width(ui, chip) + 8.0;
+    let w = theme::caption_width(ui, chip) + 2.0 * theme::BADGE_PAD;
     let right = max[0] - theme::space().bar_control_pad;
     let left = right - w;
     let top = min[1] + ((max[1] - min[1] - CHIP_H) * 0.5).round();
     let dl = theme::paint();
-    dl.add_rect([left, top], [right, top + CHIP_H], theme::WARN_SOFT).rounding(2.0).filled(true).build();
-    dl.add_rect([left, top], [right, top + CHIP_H], theme::WARN).rounding(2.0).build();
-    theme::caption_text(ui, &dl, [left + 4.0, top + (CHIP_H - theme::CAPTION_SIZE) * 0.5], theme::WARN, chip);
+    dl.add_rect([left, top], [right, top + CHIP_H], theme::WARN_SOFT).rounding(theme::pill_r(CHIP_H)).filled(true).build();
+    dl.add_rect([left, top], [right, top + CHIP_H], theme::WARN).rounding(theme::pill_r(CHIP_H)).build();
+    theme::caption_text(ui, &dl, [left + theme::BADGE_PAD, top + (CHIP_H - theme::CAPTION_SIZE) * 0.5], theme::WARN, chip);
 }
 
 #[cfg(test)]

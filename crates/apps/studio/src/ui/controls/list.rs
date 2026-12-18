@@ -93,7 +93,7 @@ impl<'a> ListRow<'a> {
         }
         if !shown.is_empty() && ui.is_item_visible() {
             let room = ui.item_rect_size()[0];
-            let text = theme::fit(ui, shown, (room - 2.0 * inset).max(0.0));
+            let text = theme::fit_key(ui, shown, (room - 2.0 * inset).max(0.0));
             let top = y + ((self.height - ui.text_line_height()) * 0.5).round();
             ui.get_window_draw_list().add_text([x + inset, top], theme::faded(ink, ui.clone_style().alpha()), &*text);
         }
@@ -125,6 +125,13 @@ pub fn row_inset() -> f32 {
 pub fn list_heading_space(ui: &Ui) {
     let _spacing = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
     ui.dummy([ui.content_region_avail()[0].max(1.0), theme::row_h()]);
+}
+
+/// A picture in the editor. Scope its corners to this item so tiled textures
+/// and the game view keep all their pixels.
+pub(crate) fn media_image(ui: &Ui, texture: dear_imgui_rs::TextureId, size: [f32; 2]) {
+    let _image = ui.push_style_var(StyleVar::ImageRounding(theme::CONTAINER_R));
+    ui.image(texture, size);
 }
 
 /// A [`thumb_row`]'s picture: a texture, or a glyph in its colour on the
@@ -176,33 +183,33 @@ pub fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
         let top = y + ((THUMB_ROW_H - THUMB) * 0.5).round();
         let (a, b) = ([left, top], [left + THUMB, top + THUMB]);
         match t {
-            RowThumb::Image(tex) => ui.get_window_draw_list().add_image(tex, a, b, [0.0; 2], [1.0; 2], theme::IMAGE),
+            RowThumb::Image(tex) => ui.get_window_draw_list().add_image_rounded(tex, a, b, [0.0; 2], [1.0; 2], theme::IMAGE, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL),
             RowThumb::Glyph(glyph, colour) => {
-                dl.add_rect(a, b, theme::WELL).filled(true).rounding(theme::CONTROL_R).build();
+                dl.add_rect(a, b, theme::WELL).filled(true).rounding(theme::CONTAINER_R).build();
                 let _icon = theme::icon_size(ui, theme::ICON_BUTTON_SIZE);
                 let [gw, gh] = ui.calc_text_size(glyph);
                 dl.add_text([(left + (THUMB - gw) * 0.5).round(), (top + (THUMB - gh) * 0.5).round()], colour, glyph);
             }
         }
-        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::LINE_STRONG).rounding(theme::CONTROL_R).build();
-        left += THUMB + 10.0;
+        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::LINE_STRONG).rounding(theme::CONTAINER_R).build();
+        left += THUMB + theme::GAP;
     }
-    let right = x + width - inset - if r.trailing.is_some() { trail + 6.0 } else { 0.0 };
+    let right = x + width - inset - if r.trailing.is_some() { trail + theme::GAP } else { 0.0 };
     let room = (right - left).max(1.0);
     let line = ui.text_line_height();
-    let top = y + ((THUMB_ROW_H - 2.0 * line - 2.0) * 0.5).round();
-    dl.add_text([left, top], theme::TEXT, &theme::fit(ui, r.title, room));
+    let top = y + ((THUMB_ROW_H - 2.0 * line - theme::TIGHT) * 0.5).round();
+    dl.add_text([left, top], theme::TEXT, &theme::fit_key(ui, r.title, room));
     let meta = theme::fit(ui, r.meta, room);
-    dl.add_text([left, top + line + 2.0], theme::DIM, &meta);
+    dl.add_text([left, top + line + theme::TIGHT], theme::DIM, &meta);
     let mut cx = left + ui.calc_text_size(&meta)[0] + 8.0;
     for chip in r.chips {
-        let cw = theme::caption_width(ui, chip) + 10.0;
+        let cw = theme::caption_width(ui, chip) + 2.0 * theme::BADGE_PAD;
         if cx + cw > right {
             break;
         }
-        let cy = top + line + 2.0;
-        dl.add_rect([cx, cy], [cx + cw, cy + line], theme::WELL).filled(true).rounding(theme::CONTROL_R).build();
-        theme::caption_text(ui, &dl, [cx + 5.0, cy + ((line - theme::CAPTION_SIZE) * 0.5).round() - 1.0], theme::FAINT, chip);
+        let cy = top + line + theme::TIGHT;
+        dl.add_rect([cx, cy], [cx + cw, cy + line], theme::WELL).filled(true).rounding(theme::pill_r(line)).build();
+        theme::caption_text(ui, &dl, [cx + theme::BADGE_PAD, cy + ((line - theme::CAPTION_SIZE) * 0.5).round() - 1.0], theme::FAINT, chip);
         cx += cw + 4.0;
     }
     drop(dl);
@@ -212,6 +219,7 @@ pub fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
         if hit.trailing {
             hit.row = false;
         }
+        let _flush = ui.push_style_var(StyleVar::ItemSpacing([0.0; 2]));
         ui.set_cursor_screen_pos(after);
         ui.dummy([0.0, 0.0]);
     }
@@ -242,7 +250,7 @@ mod tests {
                         let mut check = || {
                             let [x, y] = ui.window_pos();
                             let [w, h] = ui.window_size();
-                            let [px, py] = density.space().window_padding;
+                            let [px, py] = theme::WINDOW_PADDING;
                             assert_eq!(ui.cursor_screen_pos(), [x + px, y + py]);
                             assert_eq!(ui.content_region_avail(), [w - 2.0 * px, h - 2.0 * py]);
                             list_row(ui, "Select", false);
@@ -273,7 +281,7 @@ mod tests {
                     for density in [Density::Compact, Density::Comfortable] {
                         let _density = theme::density(ui, density);
                         let start = ui.cursor_screen_pos();
-                        let [px, py] = density.space().window_padding;
+                        let [px, py] = theme::WINDOW_PADDING;
                         let pitch = density.space().row_h;
                         let gap = ui.clone_style().item_spacing();
                         theme::inset_pane(ui, &format!("rows-{density:?}"), [360., 180.], || {

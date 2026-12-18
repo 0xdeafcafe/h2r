@@ -160,9 +160,10 @@ generations, and `stock` for the active generation. The request's `state`
 is `pending`, `applied` or `rejected`, with `error` on rejection.
 The active generation stays available after rejection.
 
-Values: numbers or hex strings for integers; arrays for several values
-(`f32[3]`); enum names; flag names as an array; datums as `"0x…"` or null;
-unknown bytes as hex.
+Integers take numbers or hex strings. Arrays such as `f32[3]` take several
+values, enums take names and flags take an array of names. A `char[n]` field
+takes one string of at most n − 1 printable ASCII characters. Datums use
+`"0x…"` or null and unknown bytes use hex.
 
 ## Where the pieces are
 

@@ -1,22 +1,18 @@
-//! A tag reference's row (docs/apps/studio/editor-tags.md, "The form"): one
-//! line, the referenced tag as a well (its group glyph, name and kind; a
-//! click is **Choose tag…**), **Open**, and **Clear**, in one of four
-//! states ([`State`]): a tag, `None`, a reserved zero shown only as
-//! `Unused (0)`, or a missing tag's red well with **Copy**.
-//! The pick dialog ([`super::picker`]) lists tags of
-//! the allowed kinds. **More** holds **Import...**, which replaces the
-//! referenced tag with a bundle's (the Tags tool only, where a file dialog
-//! can open); **Clear** sets the reference to no tag, keeping its kind.
+//! A reference is one well. Its name opens the picker and its inset
+//! arrow follows the target. Choose, Clear and Import live in the
+//! row menu (docs/apps/studio/tag-fields.md, "Choices, switches and references").
+//! A reserved zero is shown only. A missing target has no arrow and
+//! its menu copies the stored kind and id instead of the name.
 //!
-//! [`buttons`] is why each is off, for the window and `tag.reference`
-//! alike; [`clear_action`] is the command **Clear** and `tag.reference
-//! {clear}` both run.
+//! [`buttons`] gives the availability of the four actions for both the
+//! window and `tag.reference`. Both use [`clear_action`] to clear the
+//! datum in one undo step without changing the kind word.
 use map::{FourCC, TagId};
 use serde_json::{Value, json};
 use tags::registry::Kind;
 use tags::repo::TagKey;
 
-use super::{Cx, Row, command, picker, reference_jump, row};
+use super::{Cx, Row, picker, reference_jump, row};
 use crate::app::tag_bundle::ImportOptions;
 use crate::app::{Action, TagAction, TagDoc, TagWrite, tag_api};
 use crate::theme;
@@ -29,12 +25,12 @@ pub const MISSING: &str = "The tag it names is not in this scenario.";
 /// Why Import is off where no file dialog can open.
 pub const NO_DIALOG: &str = "Import a bundle over the tag from the Tags tool, or with tag.import.";
 
-/// Why every button is off on a reserved zero: the format keeps a zero
+/// Why every action is off on a reserved zero: the format keeps a zero
 /// word there, which names no tag (finding 14).
 pub const RESERVED_ZERO: &str = "Unused (0): the format keeps a zero here, never a tag. Shown only.";
 
-/// What a reference's datum names (docs/apps/studio/tag-editing.md,
-/// "References"): a tag the map has; no tag (`None`, the format's empty
+/// What a reference's datum names (docs/apps/studio/tag-fields.md,
+/// "Choices, switches and references"): a tag the map has; no tag (`None`, the format's empty
 /// value `0xffffffff`); a reserved zero (`Unused (0)`, read-only, no
 /// Clear); or a tag the map lacks (`Missing`, a red well with its group
 /// and id, **Copy** and **Pick**).
@@ -71,8 +67,7 @@ impl State {
     }
 }
 
-/// Why each of a reference row's four buttons is off, none for one that
-/// is on.
+/// Why each reference action is off. The API calls these `buttons`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Buttons {
     /// **Choose tag...** opens the pick dialog.
@@ -82,7 +77,7 @@ pub struct Buttons {
     pub clear: Option<&'static str>,
 }
 
-/// The buttons of a reference to datum `id` (`u32::MAX` for no tag) on a
+/// The actions of a reference to datum `id` (`u32::MAX` for no tag) on a
 /// row that is `read_only` for that reason. Open works on a read-only
 /// tag; Import needs the referenced tag itself to be one the map writes. A
 /// reserved zero has none ([`RESERVED_ZERO`]); a missing tag keeps Pick
@@ -167,7 +162,7 @@ pub fn clear_action(doc: &TagDoc, tag: TagId, path: &str) -> Result<Option<TagAc
 }
 
 /// The reference row at `path` as `tag.reference` answers it: the tag it
-/// names, the row's text, the kinds it takes and why each button is off.
+/// names, the row's text, the kinds it takes and why each action is off.
 pub fn row_json(doc: &TagDoc, tag: TagId, path: &str) -> Result<Value, String> {
     let (at, _, f) = tag_api::resolve(doc, tag, path)?;
     let groups: &[FourCC] = match &f.kind {
@@ -207,70 +202,147 @@ fn import_file(dialogs: bool) -> Option<std::path::PathBuf> {
     crate::ui::tags::import_dialog(dialogs)
 }
 
+/// A missing reference still has an identity to copy even when the map
+/// has no target to open. Only a TagRef carries a group word.
+fn missing_id(id: u32, word: Option<FourCC>) -> String {
+    match word {
+        Some(g) => format!("{}:{id:#010x}", tags::defs::fourcc_text(g)),
+        None => format!("{id:#010x}"),
+    }
+}
+
+/// The name on the left and the quieter type or picking hint at the right.
+/// The picker and the API keep the full path.
+fn well_text(doc: &TagDoc, id: u32, word: Option<FourCC>) -> (String, String) {
+    match State::of(doc, id) {
+        State::None => ("None".into(), "Choose…".into()),
+        State::Unused => ("Unused (0)".into(), String::new()),
+        State::Missing => (format!("Missing {}", missing_id(id, word)), String::new()),
+        State::Set => {
+            let tag = doc.tag(TagId(id)).expect("a set reference has a target");
+            (tag_api::display_name(doc, tag.id), row::kind_name(doc, tag.group))
+        }
+    }
+}
+
+/// Allow both words and their insets. A set value also carries a glyph
+/// and an Open square. Very long names still elide in a normal column.
+pub(super) fn minimum(ui: &dear_imgui_rs::Ui, doc: &TagDoc, kind: &Kind, bytes: &[u8]) -> f32 {
+    let id = datum(kind, bytes).unwrap_or(u32::MAX);
+    let word = matches!(kind, Kind::TagRef { .. }).then(|| FourCC::from_u32(super::le(bytes, 0, 4) as u32));
+    let (name, note) = well_text(doc, id, word);
+    let mut width = 16.0 + ui.calc_text_size(&name)[0];
+    if !note.is_empty() {
+        width += 8.0 + ui.calc_text_size(&note)[0];
+    }
+    if State::of(doc, id) == State::Set {
+        width += 22.0 + theme::control_h();
+    }
+    width.ceil().clamp(super::sheet::S, super::sheet::VALUE)
+}
+
+/// One lined well. Its picker stops at the inset arrow so their mouse and
+/// keyboard targets never overlap. A narrow well shortens both words.
+fn pick_well(
+    ui: &dear_imgui_rs::Ui,
+    width: f32,
+    state: State,
+    name: &str,
+    note: &str,
+    group: Option<FourCC>,
+) -> bool {
+    let h = theme::control_h();
+    let pick_w = if group.is_some() { (width - h).max(1.0) } else { width };
+    let (pick, hover, held) = theme::press_box(ui, &format!("{name}###ref-pick"), [pick_w, h]);
+    let [x, y] = ui.item_rect_min();
+    let dl = theme::paint();
+    let (fill, edge) = theme::form_well(hover || held);
+    let line = if state == State::Missing { theme::ERROR } else { edge };
+    dl.add_rect([x, y], [x + width, y + h], fill).rounding(theme::CONTROL_R).filled(true).build();
+    dl.add_rect([x + 0.5, y + 0.5], [x + width - 0.5, y + h - 0.5], line)
+        .rounding(theme::CONTROL_R)
+        .build();
+    let ty = y + ((h - ui.text_line_height()) * 0.5).round();
+    let mut left = x + 8.0;
+    let right = x + pick_w - 8.0;
+    if let Some(group) = group && right - left >= 70.0 {
+        let (glyph, ink) = theme::type_glyph::tag(group);
+        dl.add_text([left, ty], ink, glyph);
+        left += 22.0;
+    }
+    let mut room = right - left;
+    if !note.is_empty() && room >= 48.0 {
+        // A short name leaves more than half the well for the type.
+        let available = room - 8.0;
+        let name_w = ui.calc_text_size(name)[0].min(available * 0.5);
+        let note = theme::fit(ui, note, available - name_w);
+        let width = ui.calc_text_size(&note)[0];
+        dl.add_text([right - width, ty], theme::FAINT, note);
+        room -= width + 8.0;
+    }
+    let ink = match state {
+        State::None | State::Unused => theme::DIM,
+        State::Missing | State::Set => theme::TEXT,
+    };
+    let shown = if room >= ui.calc_text_size(theme::ELLIPSIS)[0] {
+        theme::fit(ui, name, room)
+    } else {
+        String::new()
+    };
+    if shown != name {
+        crate::probe::shown_last_item(&shown);
+    }
+    dl.add_text([left, ty], ink, shown);
+    theme::nav_ring(ui);
+    pick
+}
+
+/// The arrow has the well's last square to itself. It remains enabled on
+/// a read-only reference, even though its picker is disabled.
+fn open_arrow(ui: &dear_imgui_rs::Ui) -> bool {
+    let h = theme::control_h();
+    ui.same_line_with_spacing(0.0, 0.0);
+    let (open, hover, held) = theme::press_box(ui, "↗##ref-open", [h, h]);
+    let [x, y] = ui.item_rect_min();
+    let dx = ((h - ui.calc_text_size("↗")[0]) * 0.5).round();
+    let dy = ((h - ui.text_line_height()) * 0.5).round();
+    let ink = theme::eased_ink(theme::DIM, theme::TEXT, hover, held);
+    theme::paint().add_text([x + dx, y + dy], ink, "↗");
+    theme::nav_ring(ui);
+    ui.set_item_tooltip("Open the tag · Cmd-click or middle-click opens a new tab");
+    open
+}
+
 impl Cx<'_, '_> {
-    /// A reference's well (an L control, [`State`]): the tag's glyph, name
-    /// and kind, a click is **Pick**; then **Open** and **Clear** at fixed
-    /// x. No tag reads `None`; a reserved zero is a faint `Unused (0)` well
-    /// with no buttons; a tag the map lacks is a red well naming its kind
-    /// and id, with **Copy** in Open's place. `word` is a tag reference's
-    /// kind word.
-    pub(super) fn reference(&mut self, r: &Row, groups: &[FourCC], id: u32, word: Option<FourCC>) {
+    /// Pick on the name and follow on the arrow. A missing target has an
+    /// error line and a note beneath the well, a reserved zero is read-only.
+    pub(super) fn reference(
+        &mut self,
+        r: &Row,
+        groups: &[FourCC],
+        id: u32,
+        word: Option<FourCC>,
+    ) -> Option<(String, [f32; 4])> {
         let ui = self.ui;
         let doc = self.doc;
         let state = State::of(doc, id);
-        if state == State::Unused {
-            let room = (ui.content_region_avail()[0] - self.trailing).max(1.0);
-            {
-                let _off = theme::off(ui, Some(RESERVED_ZERO));
-                theme::field_button_faint(ui, "ref-pick", "Unused (0)", theme::Trail::None, room);
-            }
-            return;
-        }
-        let target = doc.tag(TagId(id));
-        let missing = word.map_or_else(|| format!("Missing {id:#010x}"), |g| {
-            format!("Missing {}:{id:#010x}", tags::defs::fourcc_text(g))
-        });
-        let (name, kind) = match target {
-            Some(t) => {
-                let name = t.name.rsplit('\\').next().unwrap_or(&t.name);
-                (name.to_owned(), Some(row::kind_name(doc, t.group)))
-            }
-            None if id == u32::MAX => ("None".to_owned(), None),
-            None => (missing.clone(), None),
-        };
-        let empty = id == u32::MAX;
+        let target = doc.tag(TagId(id)).filter(|_| state == State::Set);
+        let (name, note) = well_text(doc, id, word);
         let b = buttons(doc, r.read_only, id);
-        let gap = theme::SEGMENT_GAP;
-        let padding = 2.0 * theme::space().bar_control_pad;
-        let actions_width = ui.calc_text_size("Open")[0] + ui.calc_text_size("Clear")[0]
-            + 2.0 * (padding + gap);
-        let room = (ui.content_region_avail()[0] - self.trailing).max(1.0);
-        // Keep the path legible in a narrow inspector. Actions wrap to a
-        // second line, still aligned with the value column.
-        let inline = room >= actions_width + 80.0;
-        let field_w = if inline { room - actions_width } else { room };
-        let value_x = ui.cursor_pos()[0];
-        let full = target.map(|t| format!("{}:{}", tags::defs::fourcc_text(t.group), t.name));
-        let fits = full.as_ref().is_some_and(|s| ui.calc_text_size(s)[0] + 42.0 <= field_w);
-        let shown = if fits { full.as_deref().unwrap_or(&name) } else { &name };
+        let room = self.value_width(r);
         {
-            let _off = theme::off(ui, b.pick);
-            let clicked = if empty {
-                theme::field_button_faint(ui, "ref-pick", &name, theme::Trail::None, field_w)
-            } else {
-                let glyph = target.map_or((theme::icon::FILE, theme::FAINT), |t| theme::type_glyph::tag(t.group));
-                theme::field_button_glyph(ui, "ref-pick", glyph, shown, kind.as_deref().unwrap_or(""), field_w, 0.0)
+            let reason = match state {
+                State::Unused => Some("Reserved zero, shown only"),
+                _ => b.pick.map(|why| why.trim_end_matches('.')),
             };
-            if clicked {
+            let _off = theme::off(ui, reason);
+            let note = if state == State::None && reason.is_some() { "" } else { &note };
+            if pick_well(ui, room, state, &name, note, target.map(|t| t.group)) {
                 self.open_picker(r, picker::What::Reference);
             }
         }
-        if state == State::Missing {
-            // The red well: the map lacks the tag its datum names.
-            ui.get_window_draw_list()
-                .add_rect(ui.item_rect_min(), ui.item_rect_max(), theme::ERROR)
-                .rounding(3.0)
-                .build();
+        if state == State::Unused {
+            return None;
         }
         let takes = (!groups.is_empty()).then(|| {
             let kinds: Vec<String> = groups.iter().map(|g| row::kind_name(doc, *g)).collect();
@@ -280,12 +352,9 @@ impl Cx<'_, '_> {
             // The shared card says which tag this is and shows it.
             let note = card_note(takes.as_deref(), b.pick);
             preview::offer(ui, &TagKey::new(t.group, &t.name), &note);
-        } else if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-            let mut tip = doc.tag_label(id);
-            if let Some(takes) = &takes {
-                tip.push_str(&format!(" · {takes}"));
-            }
-            ui.set_item_tooltip(b.pick.map_or(tip, |why| why.to_owned()));
+        } else if b.pick.is_none() && ui.is_item_hovered() {
+            let tip = takes.map_or_else(|| "Choose a tag".to_owned(), |kinds| format!("Choose a tag · {kinds}"));
+            ui.set_item_tooltip(tip);
         }
         // A tag dragged from the Browser sets the reference, when the
         // field takes its kind.
@@ -302,62 +371,20 @@ impl Cx<'_, '_> {
             },
             |p, t| crate::app::interact::doc_drop_check(doc, p, t),
         ));
-        if inline {
-            ui.same_line_with_spacing(0.0, gap);
-        } else {
-            ui.set_cursor_pos_x(value_x);
-        }
-        // A missing tag's Copy takes Open's place: its kind and id, to look
-        // for it elsewhere.
-        if state == State::Missing {
-            if command(ui, "Copy##ref-copy", None, "Copy the missing tag's kind and id") {
-                crate::ui::interact::set_system_text(ui, missing.trim_start_matches("Missing "));
+        if let Some(target) = target {
+            let open = open_arrow(ui);
+            let middle = ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Middle);
+            if open || middle {
+                let io = ui.io();
+                if middle || io.key_ctrl() || io.key_super() {
+                    self.actions.push(Action::OpenTagBeside(target.id));
+                } else {
+                    let jump = reference_jump(doc, self.trail, &self.prefix, &r.field.name, target.id, self.st.browsing);
+                    self.actions.push(jump);
+                }
             }
         }
-        let open = state != State::Missing
-            && command(ui, "Open##ref-open", b.open, "Open the referenced tag · Cmd-click or middle-click opens a new tab");
-        let middle = state != State::Missing
-            && b.open.is_none()
-            && ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Middle);
-        if (open || middle)
-            && let Some(target) = target
-        {
-            // Its tab through App::go (the inspector: along its trail, with
-            // Back to return); or, Cmd-clicked, in a tab beside this one.
-            let io = ui.io();
-            if middle || io.key_ctrl() || io.key_super() {
-                self.actions.push(Action::OpenTagBeside(target.id));
-            } else {
-                let jump = reference_jump(doc, self.trail, &self.prefix, &r.field.name, target.id, self.st.browsing);
-                self.actions.push(jump);
-            }
-        }
-        ui.same_line_with_spacing(0.0, gap);
-        if command(
-            ui,
-            "Clear##ref-clear",
-            b.clear,
-            "Set the reference to no tag",
-        ) && let Some((to, bytes)) = cleared(&r.field.kind, r.address)
-        {
-            self.actions.push(Action::Tag(TagAction::Write(TagWrite {
-                tag: self.tag,
-                address: to,
-                bytes,
-                label: format!("Clear {}", r.field.name),
-                merge: None,
-            })));
-            self.actions.push(Action::Tag(TagAction::Seal));
-        }
-        if !fits && let Some(full) = &full {
-            ui.set_cursor_pos_x(value_x);
-            let _wrap = ui.push_text_wrap_pos(value_x + room);
-            ui.text_disabled(full);
-            if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
-                crate::ui::interact::set_system_text(ui, full);
-            }
-            ui.set_item_tooltip("Right-click to copy the full tag name");
-        }
+        (state == State::Missing).then(|| (MISSING.to_owned(), theme::ERROR))
     }
 
     /// The reference's commands share the row menu and its hit target.
@@ -365,35 +392,28 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let Some(bytes) = self.doc.read(self.tag, r.address, r.field.kind.width()) else { return };
         let Some(id) = datum(&r.field.kind, &bytes) else { return };
-        if id == 0 || id == u32::MAX {
-            return;
-        }
         let doc = self.doc;
         let target = doc.tag(TagId(id));
-        let full = target.map(|t| format!("{}:{}", tags::defs::fourcc_text(t.group), t.name));
         let mut b = buttons(self.doc, r.read_only, id);
         if b.import.is_none() && !self.st.dialogs {
             b.import = Some(NO_DIALOG);
         }
-        if menu_row(ui, "Choose tag...##ref-choose", b.pick, "Pick another tag: search by name, path or kind") {
+        if menu_row(ui, "Choose tag...##ref-choose", b.pick, "Pick another tag by name, path or kind") {
             self.open_picker(r, picker::What::Reference);
         }
-        if menu_row(ui, "Open in new tab##ref-beside", b.open, "Open the referenced tag in a tab beside this one")
-            && let Some(target) = target
+        let clear = clear_action(doc, self.tag, &r.path);
+        let why = b.clear.or_else(|| clear.as_ref().err().map(String::as_str));
+        if menu_row(ui, "Clear###ref-clear", why, "Set the reference to no tag")
+            && let Ok(Some(action)) = clear
         {
-            self.actions.push(Action::OpenTagBeside(target.id));
+            self.actions.push(Action::Tag(action));
+            self.actions.push(Action::Tag(TagAction::Seal));
         }
-        if let Some(full) = &full
-            && menu_row(ui, "Copy name##ref-copy-name", None, "Copy the tag's group and path")
-        {
-            crate::ui::interact::set_system_text(ui, full);
-        }
-        ui.separator();
         if menu_row(
             ui,
             "Import...##ref-import",
             b.import,
-            "Replace the tag it names with a bundle's: one undo step",
+            "Replace this tag from a bundle in one undo step",
         ) && let Some(target) = target.map(|t| t.id)
             && let Some(path) = import_file(self.st.dialogs)
         {
@@ -411,11 +431,8 @@ impl Cx<'_, '_> {
 
 /// One row of the reference menu: off with `why` on hover when it cannot
 /// run. True when clicked.
-fn menu_row(ui: &dear_imgui_rs::Ui, label: &str, why: Option<&'static str>, tip: &str) -> bool {
-    let clicked = {
-        let _off = theme::off(ui, why);
-        ui.selectable_config(label).build()
-    };
+fn menu_row(ui: &dear_imgui_rs::Ui, label: &str, why: Option<&str>, tip: &str) -> bool {
+    let clicked = theme::MenuEntry::new(label).why(why.map(|s| s.trim_end_matches('.'))).show(ui);
     if why.is_none() && ui.is_item_hovered() {
         ui.set_item_tooltip(tip);
     }
@@ -433,17 +450,18 @@ mod tests {
         assert_eq!(card_note(None, None), "");
     }
 
-    /// The invented weapon's first part names the kit and its second no
-    /// tag: the buttons of each, a clear as one undo step, and nothing to
-    /// do for a reference already cleared.
+    /// The set well pairs a short name with its type, the empty one offers
+    /// the picker. The arrow and menu commands respect read-only and
+    /// missing targets. Clear keeps the kind and takes one undo step.
     #[test]
-    fn a_reference_row_has_four_buttons_and_clear_is_one_step() {
+    fn a_reference_well_names_the_tag_and_type_and_menu_clear_is_one_step() {
         let dir = std::env::temp_dir().join(format!("h2studio-reference-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (mut app, ..) = tag_tests::app(&dir);
         let weap = tag_tests::weap_id();
         let kit = scenario_edit::fixture::id(3);
 
+        assert_eq!(well_text(&app.tags, kit.0, None), ("kit".into(), "Item collection".into()));
         let set = row_json(&app.tags, weap, "parts[0].item").unwrap();
         assert_eq!(set["target"]["name"], "objects\\test\\kit");
         assert_eq!(set["missing"], false);
@@ -462,6 +480,7 @@ mod tests {
             }
         );
 
+        assert_eq!(well_text(&app.tags, u32::MAX, None), ("None".into(), "Choose…".into()));
         let none = row_json(&app.tags, weap, "parts[1].item").unwrap();
         assert_eq!(none["target"], Value::Null);
         assert_eq!(none["text"], "No tag");
@@ -482,6 +501,12 @@ mod tests {
         assert_eq!(shown_only.open, None);
         // A datum the map has no tag for.
         let missing = buttons(&app.tags, None, 0x1234_5678);
+        assert_eq!(missing.pick, None, "a missing target can be replaced");
+        assert_eq!(well_text(&app.tags, 0x1234_5678, None).0, "Missing 0x12345678");
+        assert_eq!(
+            well_text(&app.tags, 0x1234_5678, Some(FourCC(*b"itmc"))).0,
+            "Missing itmc:0x12345678"
+        );
         assert_eq!(
             (missing.open, missing.import, missing.clear),
             (Some(MISSING), Some(MISSING), None)
@@ -553,6 +578,7 @@ mod tests {
             merge: None,
         })));
         assert_eq!(State::of(&app.tags, 0), State::Unused);
+        assert_eq!(well_text(&app.tags, 0, None), ("Unused (0)".into(), String::new()));
         assert_eq!(State::of(&app.tags, u32::MAX), State::None);
         assert_eq!(State::of(&app.tags, 0x1234_5678), State::Missing);
         assert_eq!(State::of(&app.tags, scenario_edit::fixture::id(3).0), State::Set);

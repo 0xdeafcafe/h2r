@@ -18,10 +18,9 @@ use crate::ui::tags as sheet;
 use crate::ui::tags::grid::{EDGE, GAP, HEAD_H, HEAD_ROW2_H, HEAD_TWO_ROWS_UNDER};
 use crate::ui::tags::keys;
 
-/// The kind tile: its side, its top, its corner and its glyph's size.
+/// The kind tile: its side, its top and its glyph's size.
 const TILE: f32 = 32.0;
 const TILE_TOP: f32 = 12.0;
-const TILE_R: f32 = 8.0;
 const TILE_GLYPH: f32 = 18.0;
 /// The title line's top and height, and the path line's.
 const TITLE_TOP: f32 = 8.0;
@@ -30,13 +29,12 @@ const PATH_TOP: f32 = TITLE_TOP + TITLE_H;
 const PATH_H: f32 = 18.0;
 /// The least of the title kept before the chips give way.
 const MIN_TITLE: f32 = 112.0;
-/// A chip's height, its corner and its inner padding.
+/// A chip's height and its inner padding.
 const CHIP_H: f32 = 22.0;
-const CHIP_R: f32 = 11.0;
 const CHIP_PAD: f32 = 8.0;
 /// A chip's dot and the gap after it; a chip's chevron and the gap before it.
 const DOT: f32 = 6.0;
-const DOT_GAP: f32 = 6.0;
+const DOT_GAP: f32 = theme::TIGHT;
 const CHEVRON: f32 = 8.0;
 /// The least the scope chip is cut to: it never drops.
 const MIN_SCOPE: f32 = 72.0;
@@ -45,7 +43,7 @@ const MIN_SCOPE: f32 = 72.0;
 const COMMAND_H: f32 = 26.0;
 const SAVE_W: f32 = 64.0;
 const NAV: f32 = 26.0;
-const NAV_GAP: f32 = 2.0;
+const NAV_GAP: f32 = theme::TIGHT;
 const DIVIDER_H: f32 = 16.0;
 /// Copy path's button side, and the gap before it.
 const COPY: f32 = 18.0;
@@ -53,9 +51,12 @@ const COPY_GAP: f32 = 4.0;
 /// Under these document widths the head gives way: the Ask and Tag
 /// actions buttons go icon-only, then the path drops its middle crumbs and
 /// the kind chip drops; under [`HEAD_TWO_ROWS_UNDER`] the commands take a
-/// second row.
-const ICONS_UNDER: f32 = 900.0;
-const SHORT_UNDER: f32 = 720.0;
+/// second row. The folded aside's rail took 12 pt more from the document
+/// when every rail became one ([`theme::RAIL_W`], 28 pt before), so each
+/// breakpoint moved with it: the head gives way where it used to.
+const RAIL_GROWTH: f32 = theme::RAIL_W - 28.0;
+const ICONS_UNDER: f32 = 900.0 + RAIL_GROWTH;
+const SHORT_UNDER: f32 = 720.0 + RAIL_GROWTH;
 const TAG_ACTIONS: &str = "Tag actions";
 const SAVE: &str = "Save";
 /// The scope chip's menu's ID (`controls::popup_anchor`).
@@ -90,6 +91,23 @@ pub(super) fn reach_words(scope: &Scope, maps: Option<usize>) -> String {
     }
 }
 
+/// Keep the reach whole while there is room for it, giving up the package first.
+fn fit_package_scope(ui: &Ui, package: &str, reach: &str, room: f32) -> String {
+    let prefix = "Package: ";
+    let separator = " · ";
+    let whole = format!("{prefix}{package}{separator}{reach}");
+    // The whole words are measured as they will be drawn. Measured piece by
+    // piece they round to a point more, and a name that fit was cut.
+    if theme::caption_width(ui, &whole) <= room {
+        return whole;
+    }
+    let package_room = room - theme::caption_width(ui, &format!("{prefix}{separator}{reach}"));
+    if package_room < theme::caption_width(ui, theme::ELLIPSIS) && theme::caption_width(ui, package) > package_room {
+        return theme::caption_fit_middle(ui, reach, room);
+    }
+    let package = theme::caption_fit_middle(ui, package, package_room);
+    format!("{prefix}{package}{separator}{reach}")
+}
 
 /// The scope chip as `tag.view` says it, for tag `id`: the package edits
 /// are saved into (`package` its id, `label` its name), the maps they reach
@@ -341,9 +359,8 @@ struct Chip<'a> {
 }
 
 impl Chip<'_> {
-    /// The chip's width with its words whole.
-    fn width(&self, ui: &Ui) -> f32 {
-        let mut w = 2.0 * CHIP_PAD + theme::caption_width(ui, self.text);
+    fn decoration_width(&self, ui: &Ui) -> f32 {
+        let mut w = 2.0 * CHIP_PAD;
         if self.dot.is_some() {
             w += DOT + DOT_GAP;
         }
@@ -353,7 +370,12 @@ impl Chip<'_> {
         if self.chevron {
             w += DOT_GAP + CHEVRON;
         }
-        w.ceil()
+        w
+    }
+
+    /// The chip's width with its words whole.
+    fn width(&self, ui: &Ui) -> f32 {
+        (self.decoration_width(ui) + theme::caption_width(ui, self.text)).ceil()
     }
 
     /// Draw it `w` wide at screen `at` (its top-left) under `id`; its words
@@ -365,9 +387,9 @@ impl Chip<'_> {
         let dl = theme::paint();
         let [x, y] = at;
         let fill = if hot && self.chevron { theme::CONTROL_HOVER } else { self.fill };
-        dl.add_rect([x, y], [x + w, y + CHIP_H], fill).rounding(CHIP_R).filled(true).build();
+        dl.add_rect([x, y], [x + w, y + CHIP_H], fill).rounding(theme::pill_r(CHIP_H)).filled(true).build();
         if let Some(edge) = self.edge {
-            dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + CHIP_H - 0.5], edge).rounding(CHIP_R).build();
+            dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + CHIP_H - 0.5], edge).rounding(theme::pill_r(CHIP_H)).build();
         }
         let mid = y + CHIP_H * 0.5;
         let mut tx = x + CHIP_PAD;
@@ -399,7 +421,7 @@ impl Chip<'_> {
 /// The soft fill of a kind's ink: the tile's and the kind chip's.
 fn soft(ink: [f32; 4]) -> [f32; 4] {
     let t = 0.2;
-    let [r, g, b, _] = theme::HEADER;
+    let [r, g, b, _] = theme::FRONT_PANE;
     [r + (ink[0] - r) * t, g + (ink[1] - g) * t, b + (ink[2] - b) * t, 1.0]
 }
 
@@ -475,10 +497,14 @@ impl Studio {
             None => group.clone(),
         };
         let kind_chip = Chip { fill: soft(ink), edge: None, dot: None, glyph: None, text: &kind_text, chevron: false };
-        // The chip names the package alone: where a save applies (this map
-        // or every map) is said on the Save receipt (`ui/tags/receipt.rs`).
+        let reach = match (&target, &scope) {
+            (Writes::To(reach), Scope::Level(map)) => app.halo2_card(map)
+                .map_or_else(|| reach.clone(), |card| format!("{} only", card.name)),
+            (Writes::To(reach), Scope::Everywhere) => reach.clone(),
+            (Writes::ReadOnly(_), _) => String::new(),
+        };
         let scope_text = match &target {
-            Writes::To(_) => format!("Package: {package}"),
+            Writes::To(_) => format!("Package: {package} · {reach}"),
             Writes::ReadOnly(_) => "Read only".to_owned(),
         };
         let scope_chip = match &target {
@@ -523,8 +549,8 @@ impl Studio {
         let tile = [sx + EDGE, sy + TILE_TOP];
         {
             let dl = theme::paint();
-            dl.add_rect([sx, sy], [sx + width, sy + head.height], theme::HEADER).filled(true).build();
-            dl.add_rect(tile, [tile[0] + TILE, tile[1] + TILE], soft(ink)).rounding(TILE_R).filled(true).build();
+            dl.add_rect([sx, sy], [sx + width, sy + head.height], theme::FRONT_PANE).rounding(theme::PANE_R).filled(true).build();
+            dl.add_rect(tile, [tile[0] + TILE, tile[1] + TILE], soft(ink)).rounding(theme::CONTAINER_R).filled(true).build();
         }
         {
             let _icon = theme::icon_size(ui, TILE_GLYPH);
@@ -553,13 +579,18 @@ impl Studio {
             ui.set_item_tooltip(format!("{kind_word} ({group})"));
         }
         let scope_at = [sx + head.scope.x, chip_top];
+        let shown = match &target {
+            Writes::To(_) => fit_package_scope(ui, &package, &reach, (head.scope.w - scope_chip.decoration_width(ui)).max(0.0) + 0.5),
+            Writes::ReadOnly(_) => scope_text.clone(),
+        };
+        let scope_chip = Chip { text: &shown, ..scope_chip };
         let scope_clicked = scope_chip.draw(ui, "##tag-scope", scope_at, head.scope.w);
         let scope_rect = controls::popup_anchor::last_item_rect(ui);
         match &target {
-            Writes::To(_) => ui.set_item_tooltip(format!("Saves go to {package}. Click to choose another package")),
+            Writes::To(_) => ui.set_item_tooltip(format!("Package: {package} · {reach} · Click to choose another package")),
             Writes::ReadOnly(why) => ui.set_item_tooltip(why),
         }
-        self.tags.drawn.chip = Some(([scope_at[0], scope_at[1], scope_at[0] + head.scope.w, scope_at[1] + CHIP_H], scope_text.clone()));
+        self.tags.drawn.chip = Some(([scope_at[0], scope_at[1], scope_at[0] + head.scope.w, scope_at[1] + CHIP_H], shown));
         if scope_clicked && matches!(target, Writes::To(_)) {
             controls::open_popup_from(ui, SCOPE_MENU, scope_rect);
         }
@@ -728,7 +759,7 @@ fn copy_button(ui: &Ui, id: &str, at: [f32; 2]) -> bool {
     let hot = ui.is_item_hovered();
     let dl = theme::paint();
     if hot {
-        dl.add_rect(at, [at[0] + COPY, at[1] + COPY], theme::CONTROL_HOVER).rounding(4.0).filled(true).build();
+        dl.add_rect(at, [at[0] + COPY, at[1] + COPY], theme::CONTROL_HOVER).rounding(theme::CONTROL_R).filled(true).build();
     }
     let _icon = theme::icon_size(ui, 13.0);
     let size = ui.calc_text_size(icon::COPY);

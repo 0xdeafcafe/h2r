@@ -166,10 +166,12 @@ fn tag_types_read_one_way_in_both_by_type_lists() {
         app.frame.map_tags.classes.clear();
         app.frame.map_tags.uses_of = None;
         h.frames(&mut app, 5).unwrap();
-        let biped_header = "Bipeds  bipd  3###sidebar-tags-bipd";
+        // A type header's row is its plural name; the code and the count
+        // are a faint note drawn beside it.
+        let biped_header = "Bipeds###sidebar-tags-bipd";
         expect(&h, biped_header, "the sidebar's one Biped header", size, &mut missing);
-        expect(&h, "Breakable surfaces  bsdt  1###sidebar-tags-bsdt", "the sidebar's Breakable surfaces", size, &mut missing);
-        expect(&h, "Light volumes  mgs2  1###sidebar-tags-mgs2", "the sidebar's Light volumes", size, &mut missing);
+        expect(&h, "Breakable surfaces###sidebar-tags-bsdt", "the sidebar's Breakable surfaces", size, &mut missing);
+        expect(&h, "Light volumes###sidebar-tags-mgs2", "the sidebar's Light volumes", size, &mut missing);
         if h.scene.find(biped_header).is_ok() {
             let _ = h.step(&mut app, &Step::Click(biped_header.to_owned(), Button::Left));
             h.frames(&mut app, 3).unwrap();
@@ -201,14 +203,15 @@ fn tag_types_read_one_way_in_both_by_type_lists() {
     assert!(missing.is_empty(), "every shot is in {}; findings:\n{}", out().display(), missing.join("\n"));
 }
 
-/// The map fixture holds three biped groups and two formerly unnamed ones.
+/// The map fixture holds three biped tags, two stored as `bipd` and one as
+/// `BIPD`, and two that had no word in `group_word`.
 #[test]
 fn the_fixture_map_holds_mixed_case_and_unnamed_groups() {
     let dir = temp("check");
     let app = open_map(&dir);
     let tags = app.tags.tags();
     let count = |code: &[u8; 4]| tags.iter().filter(|t| t.group.0 == *code).count();
-    assert_eq!(count(b"bipd"), 1);
+    assert_eq!(count(b"bipd"), 2);
     assert_eq!(count(b"BIPD"), 1);
     assert_eq!(count(b"bsdt"), 1);
     assert_eq!(count(b"MGS2"), 1);

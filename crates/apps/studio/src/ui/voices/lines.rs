@@ -192,7 +192,7 @@ pub(super) fn character(ui: &Ui, app: &mut App, st: &mut VoicesUi, id: &str, dia
         ui,
         &format!("{} Import a text file...##voices-import", icon::FOLDER),
         (!dialogs).then_some("File dialogs are off here: use voice.say_batch {file}"),
-    ) && let Some(p) = rfd::FileDialog::new()
+    ) && let Some(p) = crate::ui::file_dialog::FileDialog::new()
         .set_title("A text file, one line per row")
         .add_filter("Text", &["txt"])
         .pick_file()

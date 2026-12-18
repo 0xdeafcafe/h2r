@@ -110,6 +110,11 @@ naming its window, and a headless frame fails on one
 ([ui-quality-gate.md](ui-quality-gate.md#dear-imgui-errors);
 `headless::frame_shots::a_recoverable_imgui_error_fails_the_frame_naming_the_window`).
 
+**Beside the picture** the [Outliner](frame.md#the-outliner) shares its
+height with Properties. With a selection in view, dragging the drawer
+up leaves room for the filter, three tree rows and six rows below the
+Properties heading when the window allows it (`ui/frame/docking.rs`).
+
 **The foot of the picture** is one stack with no overlap
 (`viewport/status_rows.rs`): the time-of-day bar lowest, the status line
 (the BSP editor's "Editing BSP: ..." or the selection) above it. Each is

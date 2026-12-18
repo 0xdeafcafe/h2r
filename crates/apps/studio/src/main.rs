@@ -17,10 +17,6 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
 #[cfg(all(target_os = "macos", feature = "rules-web"))]
-mod rules_web;
-#[cfg(all(target_os = "macos", feature = "rules-web"))]
-mod rules_web_assets;
-#[cfg(all(target_os = "macos", feature = "rules-web"))]
 mod rules_window;
 
 // Counted for `studio.perf`'s allocations per frame (studio::perf).
@@ -308,14 +304,12 @@ fn ini_path() -> PathBuf {
     content::store::default_data_root().join("h2studio.ini")
 }
 
-mod incursion_companion;
-
 fn main() -> Result<()> {
     // The games, before any subcommand runs: a sandbox file names its games
     // by their keys, and the level store's games are theirs.
     boot::register_games();
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--incursion-companion")) {
-        return incursion_companion::run();
+        return studio::run_incursion_companion();
     }
     // The agent API's client: `h2studio call <call> [args]`.
     if std::env::args().nth(1).as_deref() == Some("call") {
@@ -449,7 +443,7 @@ fn main() -> Result<()> {
         None => {}
     }
     if let Some(tool) = args.tool.filter(|_| refused.is_none() || args.tool != Some(ToolKind::Playlists)) {
-        app.dispatch(Action::SetTool(tool));
+        app.dispatch(Action::Show(tool.into()));
     }
     if let Some(pick) = &args.ui_screen {
         let (screen, state) = pick.split_once('/').unwrap_or((pick, ""));

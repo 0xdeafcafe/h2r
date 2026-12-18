@@ -314,8 +314,6 @@ pub struct Out {
 
 /// The eye's width at a group's right.
 const EYE_W: f32 = 18.0;
-/// One indent level of `drawer::Row`: its glyph column and gap.
-const CHEVRON_STEP: f32 = 22.0;
 
 /// Draw `lines` at the cursor in the pane that scrolls them, rows touching.
 /// `reveal` is a row to bring into view. `on_row` runs after each row,
@@ -323,35 +321,38 @@ const CHEVRON_STEP: f32 = 22.0;
 pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize>, mut on_row: impl FnMut(&Line, &drawer::RowHit)) -> Out {
     let mut out = Out::default();
     let row_h = theme::row_h();
-    let [x, _] = ui.cursor_screen_pos();
+    let [x, start_y] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0].max(1.0);
     let top = ui.cursor_pos()[1];
     let scroll = ui.scroll_y();
     let view_h = ui.window_size()[1];
     let first = (scroll > top).then(|| ((scroll - top) / row_h).floor() as usize).filter(|&i| i < lines.len());
-    let pinned = sticky(lines, first);
-    let band_y = ui.window_pos()[1];
+    // The pinned head occupies the topmost row's slot. The next group
+    // pushes it up as it enters, keeping that group's eye fully exposed.
+    let pinned = sticky(lines, first).zip(first).map(|(g, i)| {
+        let y = if lines.get(i + 1).is_some_and(|next| next.group == g) {
+            ui.window_pos()[1]
+        } else {
+            start_y + i as f32 * row_h
+        };
+        (g, i, y)
+    });
     let focused = ui.is_window_focused();
     let at = state.cursor.as_deref().and_then(|c| lines.iter().position(|l| l.key == c)).or_else(|| lines.iter().position(|l| l.selected));
-
-    // The pinned head's hit goes first, so it takes the pointer over the
-    // rows that scroll under it; it is painted last, over them.
-    let mut pinned_hit = false;
-    if pinned.is_some() {
-        let back = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([x, band_y]);
-        pinned_hit = theme::press_box(ui, "##outline-pinned", [w, row_h]).0;
-        ui.set_cursor_screen_pos(back);
-    }
 
     // Rows touch: each row's own item takes no spacing after it
     // (`drawer::Row::draw`), so a row's menu keeps the usual spacing.
     {
-        let mut clipper = ListClipper::new(lines.len()).begin(ui);
+        let mut clipper = ListClipper::new(lines.len()).items_height(row_h).begin(ui);
         if let Some(r) = reveal.filter(|&r| r < lines.len()) {
             clipper.include_item_by_index(r);
         }
         for i in clipper.iter() {
+            if pinned.is_some_and(|(_, slot, _)| i == slot) {
+                let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0; 2]));
+                ui.dummy([w, row_h]);
+                continue;
+            }
             let l = &lines[i];
             let label = l.label();
             let cursor_here = focused && at == Some(i) && l.hit.is_head();
@@ -374,10 +375,13 @@ pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize
             if l.eye.is_some() {
                 row = row.trailing(drawer::trailing_width(&[EYE_W]));
             }
-            let hit = row.draw(ui);
+            let hit = match pinned {
+                Some((_, slot, y)) if i == slot + 1 => row.draw_below(ui, y + row_h),
+                _ => row.draw(ui),
+            };
             on_row(l, &hit);
             if hit.clicked {
-                let chevron_end = hit.min[0] + crate::ui::controls::row_inset() + f32::from(l.depth) * CHEVRON_STEP + 18.0;
+                let chevron_end = hit.min[0] + crate::ui::controls::row_inset() + f32::from(l.depth) * drawer::GLYPH_STEP + 18.0;
                 let on_chevron = l.open.is_some() && ui.io().mouse_pos()[0] < chevron_end;
                 if l.hit.is_head() || on_chevron {
                     state.set_open(&l.key, !l.open.unwrap_or(false));
@@ -432,22 +436,22 @@ pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize
         }
     }
 
-    if let Some(g) = pinned {
+    if let Some((g, _, band_y)) = pinned {
         let l = &lines[g];
-        if pinned_hit {
-            state.set_open(&l.key, false);
-            ui.set_scroll_y((top + g as f32 * row_h).max(0.0));
-        }
         let back = ui.cursor_screen_pos();
-        theme::paint().add_rect([x, band_y], [x + w, band_y + row_h], theme::CANVAS).filled(true).build();
         ui.set_cursor_screen_pos([x, band_y]);
-        let mut row = drawer::Row::new("##outline-pinned-row", &l.title).meta(&l.meta, theme::FAINT).fold(true).tip("Close the group");
+        let mut row = drawer::Row::new("##outline-pinned", &l.title).meta(&l.meta, theme::FAINT).fold(true).tip("Close the group");
         if let Some((glyph, tone)) = l.glyph {
             row = row.glyph(glyph, tone);
         }
         let hit = row.draw(ui);
+        if hit.clicked {
+            state.set_open(&l.key, false);
+            ui.set_scroll_y((top + g as f32 * row_h).max(0.0));
+        }
         theme::paint().add_line([x, hit.max[1] - 0.5], [x + w, hit.max[1] - 0.5], theme::RULE).build();
         ui.set_cursor_screen_pos(back);
+        let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0; 2]));
         ui.dummy([0.0, 0.0]);
     }
     out
@@ -533,6 +537,51 @@ mod tests {
         assert_eq!(sticky(&lines, Some(0)), None);
         assert_eq!(sticky(&lines, Some(2)), Some(0));
         assert_eq!(sticky(&lines, Some(3)), None);
+    }
+
+    #[test]
+    fn a_partial_scroll_leaves_separate_targets_for_the_pin_the_next_row_and_its_eye() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = crate::headless::Headless::new([500.0, 360.0], 1.0) else {
+            return;
+        };
+        let mut lines = [
+            line("Scenery", 0, Some(true), 0),
+            line("a", 1, None, 0),
+            line("b", 1, None, 0),
+            line("Weapons", 0, Some(false), 3),
+        ];
+        lines[3].eye = Some((Eye::Block(BlockKind::Weapons), true));
+        let mut state = TreeState::default();
+        for frame in 0..3 {
+            h.draw(|ui| {
+                let _compact = theme::density(ui, theme::Density::Compact);
+                ui.window("Outline").size([380.0, 240.0], dear_imgui_rs::Condition::Always).build(|| {
+                    theme::inset_pane(ui, "##tree", [0.0, 120.0], || {
+                        let top = ui.cursor_pos()[1];
+                        draw(ui, &mut state, &lines, None, |_, _| {});
+                        ui.dummy([1.0, 160.0]);
+                        // Scroll 12 pt into a, then b, the group's last row.
+                        ui.set_scroll_y(top + (frame + 1) as f32 * theme::row_h() + 12.0);
+                    });
+                });
+            }).unwrap();
+            if frame == 0 {
+                continue;
+            }
+            let rect = |id: &str| h.scene.items.iter().find(|i| i.label == id).unwrap().rect;
+            let pin = rect("##outline-pinned");
+            let next = rect("Weapons###Weapons");
+            assert_eq!(rect("##eye-Weapons")[1], next[1]);
+            if frame == 1 {
+                let child = rect("b###b");
+                assert_eq!(pin[3], child[1]);
+                assert_eq!(child[3], next[1]);
+                assert_eq!(child[3] - child[1], theme::ROW_H_COMPACT - 12.0);
+            } else {
+                assert_eq!(pin[3], next[1]);
+            }
+        }
     }
 
     #[test]

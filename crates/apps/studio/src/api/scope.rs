@@ -690,7 +690,7 @@ impl Api {
             m::METHODS => {
                 grants.record(Some(&b.session), b.conn, method, Ok(None));
                 Ok(Value::Array(
-                    self.methods()
+                    self.method_table().ordered
                         .iter()
                         .filter(|d| ADMITTED.contains(&d.name))
                         .map(describe)
@@ -705,7 +705,7 @@ impl Api {
                 // The params' shape first: a malformed call is the
                 // handler's INVALID_PARAMS, journalled as `params`.
                 let which = (|| {
-                    if let Some(d) = self.methods().iter().find(|d| d.name == method) {
+                    if let Some(d) = self.method_table().get(method) {
                         super::check_params(d, &params)?;
                     }
                     let p = P(&params);

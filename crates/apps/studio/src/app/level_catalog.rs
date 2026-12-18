@@ -686,7 +686,7 @@ pub struct ContentSummary {
     pub scanned: bool,
     /// Levels and packages Studio opens now.
     pub levels: usize,
-    /// Sources to import or update (`Import`, `Update`, `Retry` cards).
+    /// Sources available for a first conversion in Games.
     pub to_import: usize,
     /// The install running: its source id and last line.
     pub installing: Option<(String, String)>,
@@ -724,12 +724,23 @@ impl ContentSummary {
 }
 
 impl App {
-    /// Home's count of the install: the catalog's cards that open
-    /// and those that import, and the install in flight.
+    /// Sources with an Install button in Games. Updates and failed checks
+    /// have their own actions in Needs attention.
+    pub(crate) fn conversion_sources(&self) -> impl Iterator<Item = &cmd_import::Source> {
+        self.content().into_iter().flat_map(|found| &found.scan.sources).filter(move |s| {
+            opens(s.kind).is_ok() && !s.maps.is_empty() && self.content_state(s) == "new"
+                && !self.content_last_install().is_some_and(|(id, result)| {
+                    result.is_err() && *id == super::content_sources::source_id(s)
+                })
+        })
+    }
+
+    /// Home's counts of openable levels and sources available to convert.
     pub fn content_summary(&self) -> ContentSummary {
         let catalog = self.level_catalog("");
         let mut summary = ContentSummary {
             scanned: self.content().is_some(),
+            to_import: self.conversion_sources().count(),
             installing: self.content_progress().map(|p| (p.source, p.line)),
             source_open: self.source().is_some() || self.halo1_source().is_some(),
             ..ContentSummary::default()
@@ -737,8 +748,7 @@ impl App {
         for entry in catalog.tabs.iter().flat_map(|t| &t.groups).flat_map(|g| &g.entries) {
             match entry.what {
                 What::Open(_) | What::Package(_) => summary.levels += 1,
-                What::Import { .. } => summary.to_import += 1,
-                What::ImportOpen { .. } | What::Locked(_) | What::Unsupported(_) => {}
+                What::Import { .. } | What::ImportOpen { .. } | What::Locked(_) | What::Unsupported(_) => {}
             }
         }
         summary

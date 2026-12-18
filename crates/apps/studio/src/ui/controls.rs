@@ -9,7 +9,7 @@
 //! semantics, stable IDs and probe records to the widgets.
 use std::cell::RefCell;
 
-use dear_imgui_rs::{Key, PopupToken, Ui};
+use dear_imgui_rs::{Key, Ui};
 
 use crate::theme;
 
@@ -285,13 +285,13 @@ pub fn tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
     navigation(ui, text, id, selected, Kind::Tab)
 }
 
-/// A tool of the Map home, one icon of its rail: the accent bar marks
+/// A tool of the Map home, one tab of its rail: the accent bar marks
 /// the tool shown, and the tooltip names it. Its label is the glyph it
 /// draws, so the probe's text checks measure the icon, not the name.
-pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, size: f32, selected: bool, tip: &str) -> bool {
+pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected: bool, tip: &str) -> bool {
     let glyph = theme::type_glyph::level_tab(tab);
     let label = format!("{}###level-tab-{}", glyph.0, tab.label());
-    let clicked = theme::rail_tab(ui, &label, glyph, size, selected);
+    let clicked = theme::rail_tab(ui, &label, glyph, selected);
     record(Kind::Tab, &label);
     ui.set_item_tooltip(tip);
     clicked
@@ -364,7 +364,7 @@ pub fn crumb_separator(ui: &Ui) {
 
 const RULE_WIDTH: f32 = 1.0;
 const RULE_HEIGHT: f32 = 16.0;
-const RULE_GAP: f32 = 6.0;
+const RULE_GAP: f32 = theme::GAP;
 
 /// The total horizontal space between controls in adjacent toolbar groups.
 pub(super) const fn strip_rule_width() -> f32 {
@@ -526,7 +526,7 @@ pub fn ghost(ui: &Ui, text: &str, id: &str) -> bool {
 /// A menu or dropdown ending in ▾ that opens a list. The
 /// list's body is drawn while the returned token lives. `tip` is its
 /// tooltip ("" for none).
-pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
+pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     dropdown(ui, text, id, tip, None, || false, || {})
 }
 
@@ -534,26 +534,26 @@ pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupTo
 /// checks the last item's bounds after the button is drawn.
 pub(super) fn drop_menu<'ui>(
     ui: &'ui Ui, text: &str, id: &str, tip: &str, drag_over: impl FnOnce() -> bool,
-) -> Option<PopupToken<'ui>> {
+) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     dropdown(ui, text, id, tip, None, drag_over, || {})
 }
 
 /// A labelled property's editable value fills its inspector column.
-pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupToken<'ui>> {
+pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]), || false, || {})
 }
 
 /// [`field_menu`] `width` wide, for a form whose fields share one width,
 /// named by `field`, the label of the row it edits: two rows may show one
 /// value ("Map Default").
-pub(super) fn field_menu_w<'ui>(ui: &'ui Ui, field: &str, text: &str, id: &str, tip: &str, width: f32) -> Option<PopupToken<'ui>> {
+pub(super) fn field_menu_w<'ui>(ui: &'ui Ui, field: &str, text: &str, id: &str, tip: &str, width: f32) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     let list = dropdown(ui, text, id, tip, Some(width.min(ui.content_region_avail()[0])), || false, || {});
     // The menu's own record is the last one drawn: the list's rows come after.
     name_last_control(field);
     list
 }
 
-fn name_last_control(field: &str) {
+pub(super) fn name_last_control(field: &str) {
     DRAWN.with(|d| {
         if let Some(last) = d.borrow_mut().as_mut().and_then(|v| v.last_mut()) {
             last.field = Some(field.to_owned());
@@ -561,7 +561,7 @@ fn name_last_control(field: &str) {
     });
 }
 
-fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool, prepare: impl FnOnce()) -> Option<PopupToken<'ui>> {
+fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool, prepare: impl FnOnce()) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     let label = format!("{text}###{id}");
     let list = format!("##{id}-list");
     let clicked = match field_width {
@@ -587,7 +587,7 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
     // with no vertical padding of its own, and the list's rows keep the
     // controls' border.
     let style = theme::popup_style(ui);
-    let popup = ui.begin_popup(&list);
+    let popup = popup_anchor::begin_placed(ui, &list);
     drop(style);
     popup
 }
@@ -596,14 +596,14 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
 /// field): opened against that item, never over it
 /// ([`popup_anchor::place`]), with the menus' look and padding. Its rows
 /// are [`theme::MenuEntry`]s. `id` names the menu, one per item.
-pub fn context_menu<'ui>(ui: &'ui Ui, id: &str) -> Option<PopupToken<'ui>> {
+pub fn context_menu<'ui>(ui: &'ui Ui, id: &str) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     let list = format!("##{id}-context");
     if ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Right) {
         popup_anchor::open_popup_below(ui, &list);
     }
     popup_anchor::place_next_popup(ui, &list);
     let style = theme::popup_style(ui);
-    let popup = ui.begin_popup(&list);
+    let popup = popup_anchor::begin_placed(ui, &list);
     drop(style);
     popup
 }
@@ -858,7 +858,7 @@ pub fn rich_rows<K: Clone>(ui: &Ui, rows: &[MenuRow<K>], fill: bool) -> Option<K
         width = width.max(ui.content_region_avail()[0]);
     }
     let spacing = ui.clone_style().item_spacing()[0];
-    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([spacing, 1.0]));
+    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([spacing, 0.0]));
     let mut picked = None;
     let mut close = false;
     for row in rows {
@@ -1101,7 +1101,7 @@ const SWITCH_W: f32 = 28.0;
 const SWITCH_H: f32 = 16.0;
 /// From the track to its label: tighter than any gap between controls,
 /// so a label reads with its own switch.
-const SWITCH_LABEL_GAP: f32 = 5.0;
+const SWITCH_LABEL_GAP: f32 = theme::TIGHT;
 /// The clear space a labelled switch keeps after its label (part of its
 /// hit area), so the next control on the line stands well apart from
 /// the label: with the item spacing after it, at least 14 pt against the
@@ -1277,12 +1277,12 @@ pub fn check_glyphs(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String
     out
 }
 
-const DIALOG_MARGIN: f32 = 16.0;
+const DIALOG_MARGIN: f32 = theme::GROUP_GAP;
 
 /// Width available to a content-sized form before its first layout.
 /// Keep a practical minimum for inputs. Narrower screens can scroll.
 pub(crate) fn dialog_width(ui: &Ui, preferred: f32) -> f32 {
-    let outer = DIALOG_MARGIN + theme::DIALOG_PADDING[0];
+    let outer = DIALOG_MARGIN + theme::WINDOW_PADDING[0];
     (ui.main_viewport().work_size()[0] - 2.0 * outer).max(180.0).min(preferred)
 }
 
@@ -1424,10 +1424,12 @@ mod tests {
                     let font = ui.current_font();
                     let parent = auto_dialog(ui, outer, None).expect("still awaiting an explicit answer");
                     assert_eq!(ui.current_font(), font);
-                    assert_eq!(dialog_width(ui, 760.0), 436.0);
+                    // Inside the 16 pt work area margin, each dialog has
+                    // a 12 by 8 pt inset below its 56 pt head.
+                    assert_eq!(dialog_width(ui, 760.0), 444.0);
                     assert_eq!(dialog_width(ui, 300.0), 300.0);
                     let origin = ui.cursor_pos();
-                    assert_eq!(origin, [16.0, 54.0]);
+                    assert_eq!(origin, [12.0, 64.0]);
                     ui.dummy([310.0, 30.0]);
                     let next = ui.cursor_pos();
                     if frame == 0 {
@@ -1480,9 +1482,11 @@ mod tests {
                         assert_eq!(theme::current_density(), theme::Density::Comfortable);
                         assert_eq!(ui.current_font(), font);
                         let [x, y] = ui.window_pos();
-                        let [px, py] = theme::DIALOG_PADDING;
+                        let [px, py] = theme::WINDOW_PADDING;
+                        let height = theme::PANE_HEAD_H;
+                        assert_eq!(([px, py], height), ([12.0, 8.0], 56.0));
                         theme::section(ui, "Maps");
-                        assert_eq!(ui.item_rect_min(), [x + px, y + theme::DIALOG_HEADER_H + py]);
+                        assert_eq!(ui.item_rect_min(), [x + px, y + height + py]);
                         ui.dummy([1.0, 800.0]);
                         if frame == 2 {
                             assert_eq!(ui.window_size(), [468.0, 328.0]);

@@ -159,7 +159,7 @@ On either coast the [outpost search](../../../crates/apps/studio/src/director/li
 keeps the beach launch clear and leaves four world units between each
 candidate and the routes to the pier, stores and return road.
 
-The [coastal gateway](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment/architecture.rs)
+The [coastal gateway](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner/environment/architecture.rs)
 recesses both sides of the arch to clear the turret and leave the centre
 of the landing open. The gunner faces down the approach ramp.
 

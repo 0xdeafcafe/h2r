@@ -139,6 +139,8 @@ pub fn page(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             }
             if first {
                 head_row(ui, layout);
+            } else {
+                theme::section_gap(ui);
             }
             drawer::section(ui, group_title(o), Some(of.len()));
             table(ui, app, o.word(), &of, false, layout, actions);

@@ -24,6 +24,7 @@ use super::image_gen::{picture, sample};
 use super::map_list::MapListUi;
 use crate::app::map_pack::Picture;
 use crate::app::review::{Item, Kind, ReviewAction, State, Target};
+use crate::device_build::android_key::KeyOp;
 use crate::app::frame::Drawer;
 use crate::app::{Action, App, Pick};
 use crate::ui::controls::drawer;
@@ -86,6 +87,7 @@ fn kind_label(k: Kind) -> &'static str {
         Kind::PlanRead => "Sketch read",
         Kind::ConceptSet => "Concepts",
         Kind::LookProposal => "Look",
+        Kind::DeviceKey => "Debug key",
     }
 }
 
@@ -228,6 +230,23 @@ fn detail(
         Some(Target::LookProposal(id)) => {
             ready = super::look::draw(ui, app, &mut st.look, id, actions, gpu);
         }
+        Some(Target::DeviceKey { op, path, .. }) => {
+            theme::section(ui, "Debug key");
+            ui.text_wrapped(match op {
+                KeyOp::Export => format!(
+                    "Accept copies this Mac's Android debug key to {path}. Move that file to \
+                     the other Mac and import it there."
+                ),
+                KeyOp::Import => format!(
+                    "Accept makes the keystore at {path} this Mac's Android debug key, so \
+                     Quest APKs built here update an app it installed. The key this Mac has \
+                     is kept beside it as a backup."
+                ),
+            });
+            ui.text_disabled(
+                "The file is checked again at Accept: one that changed since is refused.",
+            );
+        }
         Some(Target::Card(_)) => {
             ui.text_disabled("Its card is open in the frame: the evidence, the numbers and the rules are there.");
         }
@@ -258,7 +277,7 @@ fn detail(
             theme::section(ui, "Picture");
             let made = candidate(ui, app, st, item, gpu);
             if let Some((tex, size)) = made {
-                ui.image(tex, size);
+                super::controls::media_image(ui, tex, size);
             }
             ready = made.is_some();
         }
@@ -287,6 +306,11 @@ fn detail(
         "Write the candidate into its slot and keep it: it saves with the map"
     } else if item.kind == Kind::PlanRead {
         "Approve the read as it is: the agent may generate the block-out from it"
+    } else if let Some(Target::DeviceKey { op, .. }) = &item.target {
+        match op {
+            KeyOp::Export => "Copy this Mac's debug key to that file",
+            KeyOp::Import => "Make that file this Mac's debug key",
+        }
     } else {
         "Keep the work as it is"
     });
@@ -296,6 +320,8 @@ fn detail(
     }
     ui.set_item_tooltip(if item.image.is_some() {
         "Drop the candidate: the slot keeps what it holds"
+    } else if matches!(item.target, Some(Target::DeviceKey { .. })) {
+        "Nothing moves: the agent reads the verdict"
     } else {
         "Say the work is not wanted: the agent takes its edits out"
     });
@@ -412,20 +438,20 @@ fn pictures(
     };
     if item.image.is_none() {
         if let Some((tex, size)) = now {
-            ui.image(tex, size);
+            super::controls::media_image(ui, tex, size);
             ui.text_disabled("In the slot now: the work is this picture.");
         }
         return true;
     }
     let made = candidate(ui, app, st, item, gpu);
     if let Some((tex, size)) = now {
-        ui.image(tex, size);
+        super::controls::media_image(ui, tex, size);
         if made.is_some() {
             ui.same_line();
         }
     }
     if let Some((tex, size)) = made {
-        ui.image(tex, size);
+        super::controls::media_image(ui, tex, size);
         ui.text_disabled(if item.state == State::Accepted {
             "The slot holds the candidate now."
         } else {
@@ -516,7 +542,7 @@ fn screen(
     if let Some((_, pic)) = &st.screen
         && let Some(tex) = st.pictures.picture(gpu, "review/screen", pic)
     {
-        ui.image(tex, sized(pic));
+        super::controls::media_image(ui, tex, sized(pic));
     }
     ui.text_disabled(format!(
         "As ui.render draws it; {findings} finding{} from its checks.",

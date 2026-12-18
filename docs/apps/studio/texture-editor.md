@@ -8,6 +8,11 @@ A bitmap tag of the open map opens in the texture editor on the Bench (from Scen
 
 ## Layout
 
+**Open editor: Textures** opens the `textures` tab. It lists the open
+scenario's bitmaps beside the canvas and inspector. With no scenario
+open, the canvas offers to open one. Closing the tab leaves the
+scenario and its edits open.
+
 The canvas is the middle of the page. Every value is a bar, a dial, a
 swatch or a picture dragged in place
 ([design-standards.md](design-standards.md#visual-tools)); nothing is a

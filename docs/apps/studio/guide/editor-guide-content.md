@@ -36,26 +36,28 @@ move, resize or retype its widgets.
   opens in Fit); **100%** draws a picture pixel to a point, and the
   **Zoom** bar any scale from 25% to 300%, its number the scale shown.
   Larger than the room, the picture scrolls under the toolbar and the
-  transport, which stay in view. The toolbar wraps rather than cut a
-  control. **Rects** outlines every widget, **Title safe** the
-  area a TV always shows (green), and **Reserved** the areas a screen
-  must leave alone (amber). Widgets a check complains about are outlined
-  in red. Hover a widget to see its name. With a disc open the pictures
-  use the disc's own art and fonts; without one they are placeholders
-  ("synthetic"), and the checks that need the art are skipped.
-  - **Transport** (the row above the picture): pick **Open** or
-    **Close** and press **Play** to watch the screen's transition.
-    **Loop** repeats it, the **Tick** bar scrubs it (its number the
-    seconds in), **Speed** runs it at 0.25 to 2 times, and **Onion** outlines the widgets a moment
-    before and after. **Rest** shows the screen settled.
+  transport, which stay in view.
+  - **Guides** start off, leaving the selected widget outlined.
+    **Rects** outlines every widget and marks problems in red.
+    **Title safe** shows the area a TV always shows in green.
+    **Reserved** marks areas to leave clear in amber.
+  - Hover a widget to see its name. With a disc open the pictures use
+    its art and fonts. Without one they use placeholders ("synthetic")
+    and skip checks that need the art.
+  - **Playback** has its own row above the picture. Pick **Open** or
+    **Close** and press **Play** to watch the transition, or **Loop** to
+    repeat it. Drag **Tick** to scrub through time or **Speed** to play
+    at 0.25 to 2 times the usual rate. **Onion** outlines the widgets a
+    moment before and after the current pose, and **Rest** shows the
+    settled screen.
   - **Editing**: click a widget to select it. Drag it to move it, or drag
     one of its eight handles to resize it. It snaps to other widgets'
     edges and centres; hold Shift to place it freely. The arrow keys
     nudge it a unit at a time (Shift: 10). Double-click a text to retype
     it in place: Enter keeps it, Esc cancels. Esc on its own clears the
     selection. **Undo** and **Redo** step back through your edits, and a
-    whole drag is one step. Each edit is checked at once, so a widget
-    dragged off the title-safe area turns red.
+    whole drag is one step. Each edit is checked at once. With **Rects**
+    on, a widget dragged off the title-safe area turns red.
 - **Inspector** (right):
   - **Page**: what the screen shows, and a pad: **Up**, **Down**,
     **Left**, **Right**, **A**, **B**, **X**, **Y**, **Start** and
@@ -420,23 +422,22 @@ How to change things:
 
 - **Numbers**: drag left or right, or double-click and type. Angles show
   in degrees.
-- **Choices**: click the value to open the picker, type to narrow it and
-  pick a named value. **Enter a number...** sets a value no name covers;
-  such a value reads `Value 7 (not named)`.
-- **Switches (flags)**: the row says how many are on (`2 of 9 on: Loud,
-  Quiet`). Open it to tick named switches; the rest are under **Unnamed
-  bits**, each `Bit 7`.
-- **Colours**: click the swatch.
+- **Text** shows a byte counter while you type. Leave one byte for the
+  end of the string.
+- **Choices** offer buttons for up to four names and a dropdown for
+  longer lists. The row menu has **Enter a number...** for values outside
+  the list. An unnamed value reads `Unknown (7)`.
+- **Switches (flags)** have a checkbox per named bit. Click the count to
+  fold or expand a long grid. **Unnamed bits** shows the rest.
+- **Colours** open their picker when you click the well.
 - **Names (string IDs)**: type a name and press Enter. A name the map
   doesn't have yet is added to it when you save (under 128 characters).
   Undo takes it back. Maps with new names have not been tried in the game
   yet.
-- **References to other tags**: the row shows the kind and the tag's
-  name (hover for its full path). **...** opens the picker: type to
-  narrow it and pick a tag, or **No tag**. Only tags of the right kind are
-  listed, all of them; when several kinds fit, **Kind** narrows to one.
-  **Open** jumps to that tag, **Import...** replaces that tag with a tag
-  bundle, and **Clear** sets the reference to no tag.
+- **References to other tags** show the name and kind. Click the name to
+  choose a tag or the arrow to open it. Hover for the full path.
+  In the row menu, **Import...** replaces the target from a tag bundle
+  and **Clear** removes the reference.
 - **Lists inside a tag (blocks)**: each list is a bar on the page. Click
   the bar to open it: it shows one entry's fields, and the button beside
   the list's name (`1  scope`, the entry's number and its title or name)

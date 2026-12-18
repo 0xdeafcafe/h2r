@@ -1,8 +1,8 @@
 # Incursion valley survey
 
 Status: Offline through the [Studio Director](director.md#incursion-api).
-Code: `crates/apps/studio/src/director/live/place/check/valley.rs`, `crates/apps/studio/src/director/live/place/check/valley/mesh.rs` and `web/incursion/survey.mjs`.
-Tests: `crates/apps/studio/src/api/director.rs`, `crates/apps/studio/src/director/live/place/check/valley/mesh.rs` and `web/incursion/valley-bsp.test.mjs`.
+Code: `crates/apps/studio-director/src/director/live/place/check/valley.rs`, `crates/apps/studio-director/src/director/live/place/check/valley/mesh.rs` and `web/incursion/survey.mjs`.
+Tests: `crates/apps/studio/src/api/director.rs`, `crates/apps/studio-director/src/director/live/place/check/valley/mesh.rs` and `web/incursion/valley-bsp.test.mjs`.
 Switch: none.
 
 Choose **Structures → Save survey** in the [valley preview](../../../web/incursion/README.md#check-walking-routes).

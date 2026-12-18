@@ -40,6 +40,10 @@ pub fn draw(ui: &Ui) {
         | WindowFlags::NO_NAV
         | WindowFlags::ALWAYS_AUTO_RESIZE;
     let _fill = ui.push_style_color(StyleColor::WindowBg, theme::POPUP);
+    let _radius = ui.push_style_var(dear_imgui_rs::StyleVar::WindowRounding(theme::CONTAINER_R));
     crate::ui::controls::toast_window(ui, "##studio-toast", flags)
-        .build(|| ui.text(&text));
+        .build(|| {
+            let _face = theme::panel_face(ui, true);
+            ui.text(&text);
+        });
 }

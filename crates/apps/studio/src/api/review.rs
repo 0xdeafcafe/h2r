@@ -7,8 +7,8 @@
 //! `review.wait`. `review.resolve` gives a verdict as the panel's
 //! buttons do: both run [`App::review_resolve`] (`app::review`).
 //!
-//! A `plan_read`, `concept_set` or `look_proposal` item is the owner's
-//! alone: `review.resolve` refuses it,
+//! A `plan_read`, `concept_set`, `look_proposal` or `device_key` item is the
+//! owner's alone: `review.resolve` refuses it,
 //! and only the panel's buttons give its verdict (docs/apps/studio/concepts.md,
 //! "Ownership and Accept").
 //!
@@ -37,12 +37,12 @@ pub struct ReviewApi;
 /// The longest `review.wait` parks for: a longer wait calls again.
 pub const MAX_WAIT_MS: u64 = 600_000;
 
-const ITEM_SHAPE: &str = r#"{"id":"integer","kind":"image|screen|tag|reference|plan_read|concept_set|look_proposal","title":"string","note":"string","target":"{bitmap,image} | {screen,state} | {retail,sample?} | {tag} | {card} | {map,draft,digest} | {concept_set} | {look_proposal} | null","state":"pending|accepted|changes_asked|discarded","comment":"string|null","image_job":"integer|null","candidate":"path|null","prompt":"string|null","created_unix":"integer","seq":"integer","image_state?":"running|done|failed|kept|gone","image_why?":"string","opened?":"boolean"}"#;
+const ITEM_SHAPE: &str = r#"{"id":"integer","kind":"image|screen|tag|reference|plan_read|concept_set|look_proposal|device_key","title":"string","note":"string","target":"{bitmap,image} | {screen,state} | {retail,sample?} | {tag} | {card} | {map,draft,digest} | {concept_set} | {look_proposal} | {device_key,path,fingerprint} | null","state":"pending|accepted|changes_asked|discarded","comment":"string|null","image_job":"integer|null","candidate":"path|null","prompt":"string|null","created_unix":"integer","seq":"integer","map":"string|null","image_state?":"running|done|failed|kept|gone","image_why?":"string","opened?":"boolean"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
         m::REVIEW_ADD,
-        "Leave a piece of work for the owner's verdict in the Review panel: a picture for a bitmap slot (kind image), a screen (kind screen) or a tag (kind tag), a read of a sketch (kind plan_read), a reference card of the art bible that is `proposed` (kind reference, target {card}), a concept set (kind concept_set) or a look proposal (kind look_proposal, target {look_proposal}: look.generate's id), with a title and a note saying what was done and what to look at. `image_job` (an image.generate job) is the candidate the panel shows beside the slot's picture now; its slot is the target when `target` is null. The item is pending until review.resolve or the panel's buttons; the list saves with the project",
+        "Leave a piece of work for the owner's verdict in the Review panel: a picture for a bitmap slot (kind image), a screen (kind screen) or a tag (kind tag), a read of a sketch (kind plan_read), a reference card of the art bible that is `proposed` (kind reference, target {card}), a concept set (kind concept_set) or a look proposal (kind look_proposal, target {look_proposal}: look.generate's id), with a title and a note saying what was done and what to look at. `image_job` (an image.generate job) is the candidate the panel shows beside the slot's picture now; its slot is the target when `target` is null. The item is pending until review.resolve or the panel's buttons; the list saves with the project. A device_key item (an export or an import of the Android debug key) is not added here: device.signing checks the file and puts it up",
         r#"{"kind":"image|screen|tag|reference|plan_read|concept_set|look_proposal","title":"string","note":"string","target":"{bitmap,image?} | {screen,state?} | {retail,sample?} | {tag} | {card} | {draft,digest?} | {concept_set} | {look_proposal} | null","image_job?":"integer"}"#,
         r#"{"id":"integer","item":"review item (review.get)"}"#,
         r#"{"kind":"screen","title":"Lobby rows on the grid","note":"The rows sit on the 8 px grid now: check the spacing","target":{"screen":"$SCREEN"}}"#,
@@ -63,7 +63,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::REVIEW_RESOLVE,
-        "Give an item its verdict, as the panel's Accept, Comment and Discard do. REFUSED for a plan_read, concept_set or look_proposal item: its verdict is the owner's, in the window. accepted writes a picture's candidate into its slot and keeps it (image.accept: one Textures undo step, saved with the map); discarded drops the candidate (image.discard); changes_asked needs `comment` and leaves the item open for a new candidate. A screen's or a tag's verdict is the record the agent reads. A card's verdict moves its state in its file: accepted to approved (the owner's verdict only: an agent's call is REFUSED), changes_asked to measured, discarded to retired. An accepted or discarded item takes no other verdict",
+        "Give an item its verdict, as the panel's Accept, Comment and Discard do. REFUSED for a plan_read, concept_set, look_proposal or device_key item: its verdict is the owner's, in the window. accepted writes a picture's candidate into its slot and keeps it (image.accept: one Textures undo step, saved with the map); discarded drops the candidate (image.discard); changes_asked needs `comment` and leaves the item open for a new candidate. A screen's or a tag's verdict is the record the agent reads. A card's verdict moves its state in its file: accepted to approved (the owner's verdict only: an agent's call is REFUSED), changes_asked to measured, discarded to retired. An accepted or discarded item takes no other verdict",
         r#"{"id":"integer","verdict":"accepted|changes_asked|discarded","comment?":"string"}"#,
         r#"{"id":"integer","state":"string","seq":"integer","line":"string","item":"review item (review.get)"}"#,
         r#"{"id":1,"verdict":"changes_asked","comment":"Tighter spacing between the rows"}"#,
@@ -151,6 +151,12 @@ fn add(app: &mut App, p: &P) -> Reply {
     let note = p.str("note")?;
     let target = match kind {
         Kind::PlanRead => Some(app.plan_read_target(p.get("target")).map_err(bad)?),
+        // device.signing checks the key's file and puts the item up itself.
+        Kind::DeviceKey => {
+            return Err(bad(
+                "kind: a device_key item is put up by device.signing (op export or import)",
+            ));
+        }
         Kind::Image | Kind::Screen | Kind::Tag | Kind::Reference | Kind::ConceptSet | Kind::LookProposal => p
             .get("target")
             .map(|t| Target::from_json(t, true))

@@ -332,26 +332,10 @@ impl Focus {
     }
 }
 
-/// A tag group in words for a type chip: the kind's name where Studio has
-/// one (`Scenario`, `Shader`, `Biped`), else the Guerilla name spelled out
-/// (`Ai dialogue globals`), else the kind row's label, else the four
-/// letters.
+/// A tag group in words for a type chip: the group table's word
+/// (`Scenario`, `Biped`, `AI dialogue globals`), else its lower-case code.
 fn type_name(group: FourCC) -> String {
-    if let Some(word) = crate::app::kinds::group_word(group) {
-        return word.to_owned();
-    }
-    if let Some(name) = crate::app::kinds::extension_known(group) {
-        let mut words = name.replace('_', " ");
-        if let Some(first) = words.get_mut(..1) {
-            first.make_ascii_uppercase();
-        }
-        return words;
-    }
-    let row = crate::app::kinds::kind(group);
-    if !row.is_default() {
-        return row.label.to_owned();
-    }
-    crate::app::kinds::group_id(group)
+    crate::app::kinds::group_label(group)
 }
 
 /// A tag row's `tag:<map>:<group>:<path>` id, split.
@@ -734,8 +718,10 @@ impl PaletteUi {
     /// text changed (or on opening).
     fn search_field(&mut self, ui: &Ui, app: &mut App, api: &mut Api, width: f32, opening: bool) {
         let [x, y] = ui.cursor_screen_pos();
+        let inset = theme::GAP + ui.calc_text_size(icon::SEARCH)[0] + theme::TIGHT;
+        let pad_y = (31.0 - ui.text_line_height()) * 0.5;
         let changed = {
-            let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::FramePadding([30.0, 9.0]));
+            let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::FramePadding([inset, pad_y]));
             if self.focus.pending() {
                 ui.set_keyboard_focus_here();
             }
@@ -767,10 +753,10 @@ impl PaletteUi {
                 _ => StyleColor::FrameBg,
             };
             for colour in [ui.style_color(StyleColor::PopupBg), ui.style_color(face)] {
-                draw.add_rect([x + 2.0, y + 2.0], [x + 28.0, y + h - 2.0], colour).filled(true).build();
+                draw.add_rect([x + 2.0, y + 2.0], [x + inset - 2.0, y + h - 2.0], colour).filled(true).build();
             }
         }
-        draw.add_text([x + 10.0, y + (h - ui.text_line_height()) * 0.5], theme::DIM, icon::SEARCH);
+        draw.add_text([x + theme::GAP, y + (h - ui.text_line_height()) * 0.5], theme::DIM, icon::SEARCH);
         let stale = std::mem::take(&mut self.stale);
         if opening || changed || stale {
             self.error = None;
@@ -1235,7 +1221,7 @@ impl PaletteUi {
                 && let Some(tex) = pictures.picture(gpu, "palette-item", &pic)
             {
                 let fit = (width / pic.width.max(1) as f32).min(2.0);
-                ui.image(tex, [pic.width as f32 * fit, pic.height as f32 * fit]);
+                controls::media_image(ui, tex, [pic.width as f32 * fit, pic.height as f32 * fit]);
             }
             return;
         }
@@ -1255,7 +1241,7 @@ impl PaletteUi {
                     && let Some(tex) = pictures.picture(gpu, "palette-level", &pic)
                 {
                     let fit = (width / pic.width.max(1) as f32).min(1.0);
-                    ui.image(tex, [pic.width as f32 * fit, pic.height as f32 * fit]);
+                    controls::media_image(ui, tex, [pic.width as f32 * fit, pic.height as f32 * fit]);
                 }
                 ui.text_wrapped(description);
             }
@@ -1472,14 +1458,15 @@ fn marked(ui: &Ui, draw: &DrawListMut<'_>, x: f32, y: f32, text: &str, words: &[
 /// right edge at `right`; the x it starts at.
 #[allow(clippy::too_many_arguments)]
 fn chip_at(ui: &Ui, draw: &DrawListMut<'_>, right: f32, y: f32, h: f32, text: &str, fill: [f32; 4], ink: [f32; 4]) -> f32 {
-    let w = ui.calc_text_size(text)[0] + 12.0;
+    let w = ui.calc_text_size(text)[0] + 2.0 * theme::BADGE_PAD;
     let x = right - w;
-    let top = y + (h - ui.text_line_height() - 4.0) * 0.5;
-    draw.add_rect([x, top], [x + w, top + ui.text_line_height() + 4.0], fill)
-        .rounding(theme::CONTROL_R)
+    let chip_h = ui.text_line_height() + 2.0 * theme::TIGHT;
+    let top = y + (h - chip_h) * 0.5;
+    draw.add_rect([x, top], [x + w, top + chip_h], fill)
+        .rounding(theme::pill_r(chip_h))
         .filled(true)
         .build();
-    draw.add_text([x + 6.0, top + 2.0], ink, text);
+    draw.add_text([x + theme::BADGE_PAD, top + theme::TIGHT], ink, text);
     x
 }
 
@@ -1993,9 +1980,21 @@ mod tests {
         assert_eq!(name(b"shad"), "Shader");
         assert_eq!(name(b"bipd"), "Biped");
         assert_eq!(name(b"bitm"), "Bitmap");
-        // Not in the table of words: the Guerilla name, spelled out.
-        assert_eq!(name(b"adlg"), "Ai dialogue globals");
-        // Unknown to everything: the four letters.
+        // Every word with capitals past the first letter keeps its initialism.
+        for (code, word) in [
+            (b"adlg", "AI dialogue globals"),
+            (b"mdlg", "AI mission dialogue"),
+            (b"hmt ", "HUD messages"),
+            (b"hudg", "HUD globals"),
+            (b"nhdt", "HUD"),
+            (b"sbsp", "Structure BSP"),
+            (b"wgit", "UI screen"),
+            (b"wgtz", "UI globals"),
+            (b"wigl", "Shared UI globals"),
+        ] {
+            assert_eq!(name(code), word, "{}", String::from_utf8_lossy(code));
+        }
+        // Unknown to everything: the lower-case code.
         assert_eq!(name(b"zzzz"), "zzzz");
     }
 

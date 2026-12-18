@@ -2,14 +2,14 @@
 //! in `<temp>/studio-frame-shots/tag-fixes/` (`<name>-<w>x<h>.png`):
 //!
 //! - `peek`: the peek card open over the page (`chain_row::peek_card`);
-//! - `name-text`: a 32-byte text field (`u8[32]`, as styl `name`) as one
-//!   text box (`fields::row::fixed_text`);
+//! - `name-text`: a 32-byte text field (`char[32]`, as styl `name`) as one
+//!   text box (`fields::Cx::fixed_text`);
 //! - `status-data`, `status-bytes`: the status bar with a field selected,
 //!   in words on Tag data, with its offset and size on Bytes;
 //! - `weapon-types`: the weapon's `weapon_type` and
 //!   `multiplayer_weapon_type` rows by their names;
 //! - `search-list`, `search-folders`: the tag tree's `sniper` search,
-//!   flat (the default) and as Folders;
+//!   flat (the default) and by Path;
 //! - `hover-card`: the hover card on `sr_casing_par`.
 //!
 //! The tags are invented (no game data): a weapon whose layout carries the
@@ -21,47 +21,11 @@ use crate::app::frame::{Link, Scope};
 use crate::app::{Action, App, Doc};
 use crate::script::{Button, Step};
 use map::{FourCC, TagId};
-use tags::registry::Registry;
+use crate::app::tag_tests::{kinds_registry as registry, kinds_source as source};
 
 /// The reference windows.
 const SIZES: [[f32; 2]; 2] = [[1440.0, 900.0], [1100.0, 760.0]];
 
-/// The fixture's weapon (slot 2, 0x40 bytes) read with a text field and
-/// the two weapon types as the definitions name them (`item.txt`).
-fn registry() -> &'static Registry {
-    static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
-    R.get_or_init(|| {
-        let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\ngroup weap 0x40 align 4\n").unwrap();
-        let mut defs = tags::defs::Defs::default();
-        defs.parse_into(
-            "test",
-            "\
-group weap 0x40
-  0x0 f32 speed
-  0x4 enum16 multiplayer_weapon_type values=none|ctf_flag|oddball_ball|_|juggernaut_powerup
-  0x6 enum16 weapon_type values=undefined|shotgun|needler|plasma_pistol|plasma_rifle|rocket_launcher
-  0x8 pad 0x8
-  0x10 u8[32] name
-  0x30 pad 0x10
-",
-        )
-        .unwrap();
-        Registry::build(&schema, &defs)
-    })
-}
-
-/// The weapon's bytes: no multiplayer type, the needler's weapon type and
-/// the name `all`, NUL padded.
-fn source() -> Vec<u8> {
-    let mut b = crate::app::tag_tests::map();
-    let w = scenario_edit::fixture::META_FILE + 0x1100;
-    b[w + 4..w + 6].copy_from_slice(&0u16.to_le_bytes());
-    b[w + 6..w + 8].copy_from_slice(&2u16.to_le_bytes());
-    let mut name = b"all".to_vec();
-    name.resize(32, 0);
-    b[w + 0x10..w + 0x30].copy_from_slice(&name);
-    b
-}
 
 fn weap() -> TagId {
     crate::app::tag_tests::weap_id()
@@ -80,17 +44,18 @@ fn temp(name: &str) -> std::path::PathBuf {
     dir
 }
 
-/// The weapon's page in front on `lens`, alone, as a hop from Here.
-fn open(h: &mut Headless, app: &mut App, lens: &str) {
+/// The weapon's page in front on Tag data, alone, as a hop from Here.
+pub(super) fn tag_data(h: &mut Headless, app: &mut App) -> Result<()> {
+    h.frames(app, 4)?;
     app.frame.world_beside = Some(false);
     let address = app.tag_address(weap()).expect("the weapon");
     app.frame.chain.restore(None);
-    app.frame.chain.hop(Link { address, lens: lens.into(), selection: None, scope: Scope::Everywhere });
-    h.frames(app, 2).unwrap();
+    app.frame.chain.hop(Link { address, lens: "data".into(), selection: None, scope: Scope::Everywhere });
+    h.frames(app, 2)?;
     if app.front_doc() != Some(Doc::Tag(weap())) {
         app.dispatch(Action::OpenDoc(Doc::Tag(weap())));
     }
-    h.frames(app, 4).unwrap();
+    h.frames(app, 4)
 }
 
 /// A screenshot `name` at `size`, or why not in `missing`.
@@ -171,8 +136,7 @@ fn the_tag_page_fixes_at_two_windows() {
         // The weapon: its Tag data, the peek, the status bar.
         let dir = temp(&format!("weapon-{}", size[0]));
         let (mut app, ..) = crate::app::tag_tests::app_with_registry(&dir, source(), registry());
-        h.frames(&mut app, 4).unwrap();
-        open(&mut h, &mut app, "data");
+        tag_data(&mut h, &mut app).unwrap();
         expect(&h, "##bench-status", "the page", size, &mut missing);
         shot(&mut h, &mut app, "name-text", size, &mut missing);
         shot(&mut h, &mut app, "weapon-types", size, &mut missing);
@@ -204,7 +168,7 @@ fn the_tag_page_fixes_at_two_windows() {
         expect(&h, "win:##studio-peek", "the peek card", size, &mut missing);
         let _ = std::fs::remove_dir_all(&dir);
 
-        // The repository: the sniper search, flat and as Folders, and the
+        // The repository: the sniper search, flat and by Path, and the
         // hover card on a result.
         let dir = temp(&format!("repo-{}", size[0]));
         let data = dir.join("data");
@@ -214,10 +178,11 @@ fn the_tag_page_fixes_at_two_windows() {
         app.start_index();
         app.wait_index();
         h.frames(&mut app, 4).unwrap();
-        if app.frame.library.narrow() {
-            step(&mut h, &mut app, Step::Click("##tag-library-open".into(), Button::Left), "open library", &mut missing);
-            expect(&h, "win:tag-library", "the library overlay", size, &mut missing);
-        }
+        // Nothing is open, so Home is in front and the library does not
+        // stand beside it: shown, it lies over the page at any width.
+        app.show_library(None);
+        h.frames(&mut app, 2).unwrap();
+        expect(&h, "win:tag-library", "the library over the page", size, &mut missing);
         let casing = "tag:prt3:objects\\weapons\\rifle\\sniper_rifle\\sr_casing_par";
         let typed = h
             .step(&mut app, &Step::Click("##library-text-here".into(), Button::Left))
@@ -237,7 +202,7 @@ fn the_tag_page_fixes_at_two_windows() {
         app.frame.tags_home.search_tree = true;
         h.mouse([size[0] - 4.0, size[1] - 4.0], false);
         h.frames(&mut app, 4).unwrap();
-        expect(&h, "##lib-here-dir-objects", "the results as Folders", size, &mut missing);
+        expect(&h, "##lib-here-dir-objects", "the results by Path", size, &mut missing);
         shot(&mut h, &mut app, "search-folders", size, &mut missing);
         let _ = std::fs::remove_dir_all(&dir);
     }

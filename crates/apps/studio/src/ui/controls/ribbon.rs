@@ -60,7 +60,7 @@ pub fn ribbon<K: Clone>(
     )?;
     let layout = result?;
     let mut picked = None;
-    let _gap = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([GUTTER, 1.0]));
+    let _gap = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([GUTTER, 0.0]));
     for (i, ((title, ids), beside)) in groups.iter().zip(layout).enumerate() {
         if beside {
             ui.same_line();
@@ -69,7 +69,7 @@ pub fn ribbon<K: Clone>(
         ui.group(|| {
             // A ribbon of one list has no heading.
             if title.is_empty() {
-                ui.dummy([COLUMN, 2.0]);
+                ui.dummy([COLUMN, theme::TIGHT]);
             } else {
                 theme::menu_group(ui, title, COLUMN);
             }

@@ -7,9 +7,9 @@ use crate::app::activity::Task;
 use crate::theme::{self, icon};
 use dear_imgui_rs::{StyleColor, StyleVar, Ui, WindowFlags};
 
-const PAD: f32 = 9.0;
-const GAP: f32 = 6.0;
-const BETWEEN: f32 = 3.0;
+const PAD: f32 = theme::GAP;
+const GAP: f32 = theme::GAP;
+const BETWEEN: f32 = theme::TIGHT;
 const ICON: f32 = 16.0;
 const H: f32 = theme::CONTROL_H;
 
@@ -224,6 +224,7 @@ impl Studio {
         let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         pinned(ui.window("##drawer-row"), row, flags).build(|| {
+            let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
             let _popups = theme::popup_padding(ui);
             // The Console in front shows the newest error: it is seen.
             if app.frame.drawer == Some(Drawer::Console) {

@@ -1352,6 +1352,51 @@ fn collection_map() -> Vec<u8> {
     bytes
 }
 
+/// The retail flag word that appeared as 16416 has two named switches.
+/// An undocumented bit still has a stable name for a round trip.
+#[test]
+fn tag_data_names_the_retail_weapon_flags() {
+    use crate::app::tag_tests;
+    let t = Temp::new("weapon-flags");
+    let (app, ..) = tag_tests::app(&t.0);
+    let layout = ::tags::registry::Registry::builtin().group(map::FourCC(*b"weap")).unwrap();
+    let flags = layout.field_at(0x12c).unwrap();
+    assert_eq!(flags.name, "weapon_flags");
+    let read = |word: u32| {
+        crate::app::tag_api::value_of(&app.tags, tag_tests::weap_id(), tag_tests::WEAP, flags, &word.to_le_bytes())
+    };
+    assert_eq!(read(16416), json!(["aim_assists_only_when_zoomed", "enables_integrated_night_vision"]));
+    assert_eq!(read(1 << 13), json!(["bit13"]));
+}
+
+/// Text is a string in both snapshots of a row. A refused write cannot
+/// truncate the name or consume an undo step.
+#[test]
+fn tag_data_reads_and_writes_fixed_text() {
+    use crate::app::tag_tests;
+    let t = Temp::new("fixed-text");
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, tag_tests::kinds_source(), tag_tests::kinds_registry());
+    let mut api = Api::new();
+    let tag = format!("{:#010x}", tag_tests::weap_id().0);
+    let name = |api: &mut Api, app: &mut App| {
+        let data = call(api, app, m::TAG_DATA, json!({"tag": tag}));
+        data["fields"].as_array().unwrap().iter().find(|f| f["name"] == "name").unwrap().clone()
+    };
+    let original = name(&mut api, &mut app);
+    assert_eq!(original["kind"], "char[32]");
+    assert_eq!(original["type"], "Text");
+    assert_eq!(original["value"], "all");
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": tag, "path": "name", "value": "guard"}));
+    let changed = name(&mut api, &mut app);
+    assert_eq!(changed["value"], "guard");
+    assert_eq!(changed["file_value"], "all");
+    let long = json!({"tag": tag, "path": "name", "value": "x".repeat(32)});
+    assert!(api.call(&mut app, m::TAG_SET, long).is_err());
+    assert_eq!(name(&mut api, &mut app)["value"], "guard");
+    app.dispatch(Action::Undo);
+    assert_eq!(name(&mut api, &mut app)["value"], "all");
+}
+
 #[test]
 fn tag_fields_describe_root_and_nested_registry_fields() {
     let t = Temp::new("field-rows");
@@ -4320,6 +4365,49 @@ impl Provider for Colors {
     fn call(&mut self, _: &mut App, method: &str, _: &Value) -> Option<Reply> {
         (method == m::MODEL_COLORS).then(|| Ok(json!({"colors": [0, 1, 2, 3]})))
     }
+}
+
+#[test]
+fn indexed_methods_match_the_provider_overlay_in_listing_order() {
+    let api = Api::new();
+    let mut expected = METHODS.to_vec();
+    for provider in &api.providers {
+        for definition in provider.methods() {
+            if let Some(slot) = expected.iter_mut().find(|d| d.name == definition.name) {
+                *slot = definition;
+            } else {
+                expected.push(definition);
+            }
+        }
+    }
+    let table = api.method_table();
+    assert_eq!(table.ordered, expected);
+    for d in &expected {
+        assert_eq!(table.get(d.name), Some(d));
+    }
+}
+
+#[test]
+fn late_provider_shapes_are_live_and_local_to_their_api() {
+    struct Dynamic(std::rc::Rc<std::cell::Cell<bool>>);
+    impl Provider for Dynamic {
+        fn methods(&self) -> Vec<MethodDef> {
+            if self.0.get() { Colors.methods() } else { Vec::new() }
+        }
+        fn call(&mut self, _: &mut App, _: &str, _: &Value) -> Option<Reply> {
+            None
+        }
+    }
+    let enabled = std::rc::Rc::new(std::cell::Cell::new(false));
+    let ready = |api: &Api| api.method_table().get(m::MODEL_COLORS).unwrap().planned.is_none();
+    let mut api = Api::new();
+    api.register(Box::new(Dynamic(enabled.clone())));
+    assert!(!ready(&api));
+    enabled.set(true);
+    assert!(ready(&api));
+    assert!(!ready(&Api::new()));
+    enabled.set(false);
+    assert!(!ready(&api));
 }
 
 #[test]

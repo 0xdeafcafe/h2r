@@ -325,6 +325,26 @@ pub fn short(kind: Kind) -> &'static str {
     }
 }
 
+impl App {
+    /// Games and Home distinguish copies by folder or disc image. Include
+    /// the relative path when even the last component is the same.
+    pub(crate) fn source_display_name(&self, source: &Source) -> String {
+        let name = short(source.kind);
+        let Some(found) = self.content() else { return name.to_owned() };
+        let others = found.scan.sources.iter().filter(|s| short(s.kind) == name && s.path != source.path);
+        if others.clone().next().is_none() {
+            return name.to_owned();
+        }
+        let leaf = source.path.file_name();
+        let path = match leaf {
+            Some(file) if !others.into_iter().any(|s| s.path.file_name() == leaf) => Path::new(file),
+            _ => source.path.strip_prefix(&found.folder).unwrap_or(&source.path),
+        };
+        let file = path.to_string_lossy().split_whitespace().collect::<Vec<_>>().join(" ");
+        format!("{name} ({file})")
+    }
+}
+
 /// What the open source's lists say of `map` of source `s`: the game's name
 /// for it and its card. A source that is not the open one has neither, and
 /// its maps keep their file names.

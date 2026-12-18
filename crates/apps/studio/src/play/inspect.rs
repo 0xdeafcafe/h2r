@@ -76,6 +76,7 @@ impl Play {
         if asks.is_empty() {
             return;
         }
+        let rect = super::pane_size::pick_rect(app);
         let state = &mut app.pairing.inspect;
         if !self.is_paired() {
             state.note = Some("no game is paired".into());
@@ -89,7 +90,8 @@ impl Play {
                         continue;
                     }
                     state.pending.push((at, shift));
-                    let params = json!({"x": at[0], "y": at[1], "unit": "fraction"});
+                    let [x, y] = super::pane_size::in_frame(rect, at);
+                    let params = json!({"x": x, "y": y, "unit": "fraction"});
                     self.call(PICK, params, Purpose::Inspect);
                 }
                 Ask::Speed(i) => {

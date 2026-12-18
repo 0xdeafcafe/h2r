@@ -83,6 +83,8 @@ pub enum LinkPage {
     Strings,
     /// The font editor (`font:Fonts`).
     Fonts,
+    /// The standalone bitmap list, canvas and inspector (`tool:textures`).
+    Textures,
     /// Make's makers (`tool:make`; docs/apps/studio/asset-makers.md).
     Make,
     /// The image editor on a bitmap's slot (`tool:image-editor`).
@@ -102,7 +104,7 @@ pub enum LinkPage {
 }
 
 impl LinkPage {
-    pub const ALL: [LinkPage; 22] = [
+    pub const ALL: [LinkPage; 23] = [
         LinkPage::Home,
         LinkPage::Vr,
         LinkPage::Session,
@@ -117,6 +119,7 @@ impl LinkPage {
         LinkPage::Packages,
         LinkPage::Strings,
         LinkPage::Fonts,
+        LinkPage::Textures,
         LinkPage::Make,
         LinkPage::ImageEditor,
         LinkPage::ModelEditor,
@@ -148,6 +151,7 @@ impl LinkPage {
             ("pkg", _) => LinkPage::Packages,
             ("text", _) => LinkPage::Strings,
             ("font", _) => LinkPage::Fonts,
+            ("tool", "textures") => LinkPage::Textures,
             ("tool", "make") => LinkPage::Make,
             ("tool", "image-editor") => LinkPage::ImageEditor,
             ("tool", "model-editor") => LinkPage::ModelEditor,
@@ -178,6 +182,7 @@ impl LinkPage {
             LinkPage::Packages => "packages",
             LinkPage::Strings => "strings",
             LinkPage::Fonts => "fonts",
+            LinkPage::Textures => "textures",
             LinkPage::Make => "make",
             LinkPage::ImageEditor => "image-editor",
             LinkPage::ModelEditor => "model-editor",
@@ -215,6 +220,7 @@ impl LinkPage {
             LinkPage::Packages => "Changes",
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
+            LinkPage::Textures => "Textures",
             LinkPage::Make => "Make",
             LinkPage::ImageEditor => "Image editor",
             LinkPage::ModelEditor => "Model editor",
@@ -251,7 +257,12 @@ impl LinkPage {
             | LinkPage::Shortcuts
             | LinkPage::NewPicture
             | LinkPage::GenerateLightmaps => Body::Page(self),
-            LinkPage::Vr | LinkPage::Films | LinkPage::Packages | LinkPage::Strings | LinkPage::Fonts => Body::Bench,
+            LinkPage::Vr
+            | LinkPage::Films
+            | LinkPage::Packages
+            | LinkPage::Strings
+            | LinkPage::Fonts
+            | LinkPage::Textures => Body::Bench,
         }
     }
 
@@ -275,6 +286,7 @@ impl LinkPage {
             LinkPage::Strings => other("text", "Text"),
             LinkPage::Fonts => other("font", "Fonts"),
             LinkPage::Make => other("tool", "make"),
+            LinkPage::Textures => other("tool", "textures"),
             LinkPage::ImageEditor => other("tool", "image-editor"),
             LinkPage::ModelEditor => other("tool", "model-editor"),
             LinkPage::History => other("tool", "history"),
@@ -435,7 +447,8 @@ pub fn item_key(key: &str) -> Option<(&str, &str)> {
 /// The page a tool's document is on: the level's tools are World's.
 pub fn tool_key(tool: ToolKind) -> &'static str {
     match tool {
-        ToolKind::Scenario | ToolKind::Tags | ToolKind::Textures => "world",
+        ToolKind::Scenario | ToolKind::Tags => "world",
+        ToolKind::Textures => "textures",
         ToolKind::Scripts => "scripts",
         ToolKind::Playlists => "playlists",
         ToolKind::UiScreens => "ui",
@@ -798,6 +811,7 @@ impl App {
             },
             // The open font, as the header's Save writes it.
             Page::Link(LinkPage::Fonts) => self.font_save_off().map_or(Ok(Action::SaveFont), Err),
+            Page::Link(LinkPage::Textures) if self.session.is_open() => Ok(Action::Save),
             Page::Tag | Page::Link(_) => Err("The page in front has no document to save"),
             // The same reason File > Save playlist file gives.
             Page::Doc(Doc::Playlists) if !self.hoppers.is_open() => Err(NO_PLAYLIST_FILE),
@@ -993,12 +1007,25 @@ impl App {
         Ok(())
     }
 
+    /// Whether the tag library stands beside the page in front: a
+    /// document's own pages and the tag tools ([`LinkPage::library_beside`]).
+    /// Any other page has the whole width, and the library opens over its
+    /// left edge.
+    pub fn library_beside(&self) -> bool {
+        match self.front_page() {
+            Page::Link(link) => link.library_beside(),
+            _ => true,
+        }
+    }
+
     /// The tag library sidebar shown and its search focused (Assets > Tag
     /// library, Cmd+L, `shell.open {page: "tags"}`): docked open in a wide
-    /// window, over the page in a narrow one. The page in front stays.
+    /// window, over the page in a narrow one or on a page it does not
+    /// stand beside. The page in front stays.
     /// `scope` sets what it lists; This scenario needs a level open.
     pub fn show_library(&mut self, scope: Option<frame::LibraryScope>) {
-        self.frame.library.show();
+        let beside = self.library_beside();
+        self.frame.library.show_beside(beside);
         self.frame.library.focus = true;
         if let Some(scope) = scope {
             self.set_library_scope(scope);

@@ -153,7 +153,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, state: &mut History, package: &str) {
     let side_by_side = width >= 590.0;
     let list_width = (width * 0.35).clamp(195.0, 330.0);
     let reveal = std::mem::take(&mut state.reveal);
-    let list_body = || {
+    let mut list_body = || {
         for entry in &list {
             let selected = entry.change.id == open.change.id;
             if list_row(ui, entry, selected) {
@@ -165,8 +165,11 @@ pub(super) fn draw(ui: &Ui, app: &mut App, state: &mut History, package: &str) {
         }
     };
     if side_by_side {
-        theme::scroll_region(ui, "##history-list", [list_width, 0.0], WindowFlags::empty(), ChildFlags::NONE, "Package journal list", list_body);
-        ui.same_line();
+        theme::scroll_region(ui, "##history-list", [list_width, 0.0], WindowFlags::empty(), ChildFlags::NONE, "Package journal list", || {
+            let _face = theme::panel_face(ui, false);
+            list_body();
+        });
+        drawer::beside(ui);
     } else {
         theme::bounded_list(ui, "##history-list", 0.0, theme::row_h() + ui.text_line_height_with_spacing() * 2.0, list.len(), 3, list_body);
         ui.separator();

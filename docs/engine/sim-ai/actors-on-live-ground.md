@@ -30,7 +30,7 @@ or hull supplies the position and plane in both cases.
 ## Incursion corridor
 
 Studio checks the route to dispatch on every solved Incursion destination
-in `crates/apps/studio/src/director/live/place/native.rs`. The canyon has
+in `crates/apps/studio-director/src/director/live/place/native.rs`. The canyon has
 no dispatch.
 
 Call `director.incursion` on the [Studio socket](../../apps/studio/director.md#incursion-api).

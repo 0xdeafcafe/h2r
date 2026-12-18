@@ -112,13 +112,14 @@ pub(super) fn draw(
         | WindowFlags::NO_SCROLL_WITH_MOUSE
         | WindowFlags::NO_FOCUS_ON_APPEARING
         | WindowFlags::NO_NAV_FOCUS;
-    let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
+    let _rounding = ui.push_style_var(StyleVar::WindowRounding(theme::PANE_R));
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
     let _padding = ui.push_style_var(StyleVar::WindowPadding([EDGE, 0.0]));
     let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
     controls::anchored_window(ui, "##studio-bar", controls::Host::main(ui), controls::Anchor::TopLeft, [0.0, 0.0], flags)
         .size([width, bar_height], Condition::Always)
         .build(|| {
+            let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
             let _popups = theme::popup_padding(ui);
             // The bar's menus act as one: see `controls::Bar`.
             let _menus = controls::Bar::begin();
@@ -243,6 +244,7 @@ pub(super) fn draw(
                 None => ui.set_item_tooltip("The engine link: controls, aim selection and sending edits"),
             }
             play.session_menu(ui, app, &view, clicked);
+            theme::chrome_rule(ui);
         });
     command
 }

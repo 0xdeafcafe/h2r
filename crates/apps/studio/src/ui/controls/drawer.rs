@@ -11,6 +11,7 @@
 //! ▌⚠  Image missing                                          ui · screen/0
 //!  ⚠  Bitmap too large                                       tags · bitmap
 //! ```
+use crate::ui::tags::grid;
 use dear_imgui_rs::{MouseButton, StyleVar, Ui};
 
 use super::{Kind, record};
@@ -70,9 +71,11 @@ pub fn count_pill_width(ui: &Ui, mark: &Mark) -> f32 {
 }
 
 /// The gap between the parts of a head and a row.
-pub const GAP: f32 = 6.0;
+pub const GAP: f32 = theme::GAP;
 /// The glyph column of a head and a row.
 const GLYPH: f32 = 16.0;
+/// One level of row indentation, also used to locate the fold target.
+pub(crate) const GLYPH_STEP: f32 = GLYPH + theme::TIGHT;
 /// The selected row's leading rule.
 const RULE_W: f32 = 2.0;
 
@@ -100,6 +103,7 @@ pub struct Head<'ui> {
 /// Medium face and the mark's count pill, as its footer tab shows them.
 /// An empty `title` (a pane beside another's head) starts the bar bare.
 pub fn head<'ui>(ui: &'ui Ui, title: &str, mark: Option<&Mark>) -> Head<'ui> {
+    grid::head_row(ui);
     let [x, y] = ui.cursor_screen_pos();
     let right = x + ui.content_region_avail()[0];
     let h = theme::control_h();
@@ -110,7 +114,7 @@ pub fn head<'ui>(ui: &'ui Ui, title: &str, mark: Option<&Mark>) -> Head<'ui> {
         let _medium = theme::push_medium(ui);
         ui.calc_text_size(title)[0]
     };
-    let glyph_w = if mark.is_some() { GLYPH + GAP } else { 0.0 };
+    let glyph_w = if mark.is_some() { GLYPH + theme::TIGHT } else { 0.0 };
     let pill_w = mark.map_or(0.0, |m| count_pill_width(ui, m));
     let w = glyph_w + title_w + if pill_w > 0.0 { GAP + pill_w } else { 0.0 };
     ui.dummy([w, h]);
@@ -132,7 +136,7 @@ pub fn head<'ui>(ui: &'ui Ui, title: &str, mark: Option<&Mark>) -> Head<'ui> {
 }
 
 /// A tab's inset either side of its word in [`head_tabs`].
-const TAB_PAD: f32 = 6.0;
+const TAB_PAD: f32 = theme::GAP;
 
 /// Start the head of a pane that shows one of several views (Console's
 /// Terminal, Agent and Director): `glyph` in the accent where a head's mark
@@ -142,6 +146,7 @@ const TAB_PAD: f32 = 6.0;
 /// side line up. Each tab keeps the id `{id}-{i}`. The index picked, never
 /// the current one's.
 pub fn head_tabs<'ui>(ui: &'ui Ui, glyph: &str, id: &str, names: &[&str], selected: usize) -> (Head<'ui>, Option<usize>) {
+    grid::head_row(ui);
     let [x, y] = ui.cursor_screen_pos();
     let right = x + ui.content_region_avail()[0];
     let h = theme::control_h();
@@ -161,7 +166,7 @@ pub fn head_tabs<'ui>(ui: &'ui Ui, glyph: &str, id: &str, names: &[&str], select
             ui.calc_text_size(name)[0]
         };
         let w = tw + 2.0 * TAB_PAD;
-        let at = if i == 0 { x + GLYPH + GAP - TAB_PAD } else { end };
+        let at = if i == 0 { x + GLYPH + theme::TIGHT - TAB_PAD } else { end };
         ui.same_line_with_spacing(0.0, 0.0);
         ui.set_cursor_screen_pos([at, y]);
         let label = format!("{name}###{id}-{i}");
@@ -270,8 +275,8 @@ impl<'ui> Head<'ui> {
     /// Put the next part, `width` wide, beside the last one when it fits,
     /// else at the start of a new line.
     fn place(&mut self, width: f32) {
-        if self.fits(width, 2.0 * GAP) {
-            self.ui.same_line_with_spacing(0.0, 2.0 * GAP);
+        if self.fits(width, GAP) {
+            self.ui.same_line_with_spacing(0.0, GAP);
         }
     }
 
@@ -364,7 +369,7 @@ impl<'ui> Head<'ui> {
         let ui = self.ui;
         let widths: Vec<f32> = acts.iter().map(|a| a.width(ui)).collect();
         let total = widths.iter().sum::<f32>() + GAP * (acts.len() - 1) as f32;
-        if self.fits(total, 2.0 * GAP) {
+        if self.fits(total, GAP) {
             ui.same_line();
         }
         let y = ui.cursor_screen_pos()[1];
@@ -416,12 +421,13 @@ impl<'ui> Head<'ui> {
     /// body's gap.
     pub fn end(self) {
         let ui = self.ui;
-        let pad = theme::space().item_spacing[1].max(4.0);
-        let y = (self.bottom + pad).round() + 0.5;
+        let below = grid::head_inset(theme::control_h());
+        let gap = grid::GAP - ui.clone_style().item_spacing()[1];
+        let y = (self.bottom + below).round() + 0.5;
         let left = ui.window_pos()[0];
         let w = ui.window_size()[0];
-        theme::paint().add_line([left, y], [left + w, y], theme::RULE).build();
-        ui.set_cursor_screen_pos([self.left, y + pad + 1.0]);
+        theme::paint().add_line([left, y], [left + w, y], theme::LINE_STRONG).build();
+        ui.set_cursor_screen_pos([self.left, y + gap + 0.5]);
         ui.dummy([0.0, 0.0]);
     }
 }
@@ -434,8 +440,8 @@ fn seg_text(s: Segment<'_>) -> String {
 }
 
 /// A segment's inset either side of its words, and the gap before a count.
-const SEG_PAD: f32 = 10.0;
-const SEG_COUNT_GAP: f32 = 5.0;
+const SEG_PAD: f32 = theme::GAP;
+const SEG_COUNT_GAP: f32 = theme::TIGHT;
 
 fn segment_width(ui: &Ui, (text, count): Segment<'_>) -> f32 {
     let count_w = count.map_or(0.0, |n| SEG_COUNT_GAP + ui.calc_text_size(n.to_string())[0]);
@@ -489,7 +495,7 @@ pub fn segments(ui: &Ui, id: &str, options: &[Segment<'_>], selected: usize) -> 
                 (ix + 2.0, ix + sw - 2.0)
             };
             layers.fills();
-            dl.add_rect([l, iy + 2.0], [r, iy + h - 2.0], fill).rounding(theme::CONTROL_R - 1.0).filled(true).build();
+            dl.add_rect([l, iy + 2.0], [r, iy + h - 2.0], fill).rounding((theme::CONTROL_R - 1.0).max(0.0)).filled(true).build();
             layers.labels();
         }
         let ty = text_y(ui, iy, h);
@@ -541,7 +547,7 @@ pub fn section_note(ui: &Ui, title: &str, count: Option<usize>, note: &str) {
     if !note.is_empty() {
         // Its right edge is the rows' own, inside the row inset.
         let right = end - super::row_inset();
-        let shown = theme::fit(ui, note, (right - at - 2.0 * GAP).max(0.0));
+        let shown = theme::fit(ui, note, (right - at - GAP).max(0.0));
         if !shown.is_empty() {
             let nw = ui.calc_text_size(&shown)[0];
             end = right - nw;
@@ -576,6 +582,7 @@ pub struct Row<'a> {
     progress: Option<Option<f32>>,
     fold: Option<bool>,
     indent: u8,
+    title_fit: fn(&Ui, &str, f32) -> String,
     meta_fit: fn(&Ui, &str, f32) -> String,
     marks: &'a [(usize, usize)],
 }
@@ -608,6 +615,7 @@ impl<'a> Row<'a> {
             progress: None,
             fold: None,
             indent: 0,
+            title_fit: theme::fit_key,
             meta_fit: theme::fit,
             marks: &[],
         }
@@ -677,6 +685,12 @@ impl<'a> Row<'a> {
         self
     }
 
+    /// Keep a distinguishing suffix visible on long titles.
+    pub fn title_fit(mut self, fit: fn(&Ui, &str, f32) -> String) -> Self {
+        self.title_fit = fit;
+        self
+    }
+
     /// How the meta is cut where it does not fit: [`theme::fit`] (its end
     /// goes) by default; [`theme::fit_key`] keeps a name's distinctive end.
     pub fn meta_fit(mut self, fit: fn(&Ui, &str, f32) -> String) -> Self {
@@ -692,21 +706,32 @@ impl<'a> Row<'a> {
     }
 
     pub fn draw(self, ui: &Ui) -> RowHit {
+        self.draw_below(ui, f32::NEG_INFINITY)
+    }
+
+    /// Keep a partially visible row on its pitch, with both its ink and
+    /// its button starting below the pinned head at `top` in screen space.
+    pub(crate) fn draw_below(self, ui: &Ui, top: f32) -> RowHit {
         let h = theme::row_h();
         let [x, y] = ui.cursor_screen_pos();
+        let visible_y = y.max(top);
+        if visible_y > y {
+            ui.set_cursor_screen_pos([x, visible_y]);
+        }
         let w = ui.content_region_avail()[0].max(1.0);
         let hit_w = (w - self.trailing).max(1.0);
         let (clicked, hovered, held) = {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([theme::space().item_spacing[0], 0.0]));
-            theme::press_box(ui, self.id, [hit_w, h])
+            theme::press_box(ui, self.id, [hit_w, h - (visible_y - y)])
         };
         let double = hovered && ui.is_mouse_double_clicked(MouseButton::Left);
-        let over = hovered || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], [x + w, y + h]));
+        let over = hovered || (ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, visible_y], [x + w, y + h]));
         let (min, max) = ([x, y], [x + w, y + h]);
         if !ui.is_item_visible() {
             return RowHit { clicked, double, hovered: over, min, max, trailing: self.trailing };
         }
         let dl = theme::paint();
+        let _clip = (visible_y > y).then(|| dl.clip([x, visible_y], max));
         let sel = self.selected;
         let fill = theme::eased_fill(
             sel.then_some(theme::SELECT),
@@ -716,36 +741,36 @@ impl<'a> Row<'a> {
             held,
         );
         if let Some(fill) = fill {
-            dl.add_rect(min, max, fill).filled(true).build();
+            dl.add_rect(min, max, fill).rounding(theme::ROW_R).filled(true).build();
         }
         if self.selected {
             dl.add_rect(min, [x + RULE_W, y + h], theme::ACCENT).filled(true).build();
         }
         let inset = super::row_inset();
         let ty = text_y(ui, y, h);
-        let mut left = x + inset + f32::from(self.indent) * (GLYPH + GAP);
+        let mut left = x + inset + f32::from(self.indent) * GLYPH_STEP;
         if let Some(open) = self.fold {
             let dir = if open { theme::Chevron::Down } else { theme::Chevron::Right };
             theme::chevron_on(&dl, [left + GLYPH * 0.5, y + h * 0.5], dir, 6.0, theme::DIM);
-            left += GLYPH + GAP;
+            left += GLYPH_STEP;
         }
         if let Some((glyph, tone)) = self.glyph {
             let gw = ui.calc_text_size(glyph)[0];
             dl.add_text([(left + (GLYPH - gw) * 0.5).round(), ty], tone, glyph);
-            left += GLYPH + GAP;
+            left += GLYPH_STEP;
         }
         let right = x + hit_w - inset;
         let meta_w = if self.meta.is_empty() { 0.0 } else { ui.calc_text_size(self.meta)[0].min((right - left) * 0.45) };
         let meta = if meta_w > 0.0 { (self.meta_fit)(ui, self.meta, meta_w) } else { String::new() };
-        let title_room = (right - left - if meta_w > 0.0 { meta_w + 2.0 * GAP } else { 0.0 }).max(0.0);
-        let note_w = if self.note.is_empty() { 0.0 } else { ui.calc_text_size(self.note)[0] + GAP };
+        let title_room = (right - left - if meta_w > 0.0 { meta_w + theme::EDGE } else { 0.0 }).max(0.0);
+        let note_w = if self.note.is_empty() { 0.0 } else { ui.calc_text_size(self.note)[0] + theme::TIGHT };
         let noted = note_w > 0.0 && title_room - note_w >= title_room * 0.5;
-        let title = theme::fit(ui, self.title, if noted { title_room - note_w } else { title_room });
-        mark_matches(ui, &dl, &title, self.marks, [left, y], h);
+        let title = (self.title_fit)(ui, self.title, if noted { title_room - note_w } else { title_room });
+        mark_matches(ui, &dl, self.title, &title, self.marks, [left, y], h);
         dl.add_text([left, ty], self.title_ink, &title);
         if noted {
             let tw = ui.calc_text_size(&title)[0];
-            dl.add_text([left + tw + GAP, ty], self.note_ink, self.note);
+            dl.add_text([left + tw + theme::TIGHT, ty], self.note_ink, self.note);
         }
         if !meta.is_empty() {
             let mw = ui.calc_text_size(&meta)[0];
@@ -755,7 +780,7 @@ impl<'a> Row<'a> {
             let foot = y + h - 2.0;
             match share {
                 Some(s) => {
-                    dl.add_rect([x, foot], [x + w * s.clamp(0.0, 1.0), y + h], theme::ACCENT).filled(true).build();
+                    dl.add_rect([x, foot], [x + w * s.clamp(0.0, 1.0), y + h], theme::ACCENT).rounding(theme::pill_r(y + h - foot)).filled(true).build();
                 }
                 None => {
                     let span = w * 0.3;
@@ -763,7 +788,7 @@ impl<'a> Row<'a> {
                     let a = x + (w + span) * phase - span;
                     let (a, b) = (a.max(x), (a + span).min(x + w));
                     if b > a {
-                        dl.add_rect([a, foot], [b, y + h], theme::ACCENT).filled(true).build();
+                        dl.add_rect([a, foot], [b, y + h], theme::ACCENT).rounding(theme::pill_r(y + h - foot)).filled(true).build();
                     }
                 }
             }
@@ -784,22 +809,34 @@ impl<'a> Row<'a> {
 /// Mark `ranges` (bytes of the whole title) behind `shown`, the title as
 /// cut, drawn at `[left, top]` in a row `h` high: a cut title keeps the
 /// marks in the part it still shows.
-fn mark_matches(ui: &Ui, dl: &theme::Paint, shown: &str, ranges: &[(usize, usize)], [left, top]: [f32; 2], h: f32) {
+fn mark_matches(ui: &Ui, dl: &theme::Paint, title: &str, shown: &str, ranges: &[(usize, usize)], [left, top]: [f32; 2], h: f32) {
     if ranges.is_empty() {
         return;
     }
-    let kept = shown.strip_suffix(theme::ELLIPSIS).unwrap_or(shown).len();
-    for &(a, b) in ranges {
-        let b = b.min(kept);
+    let paint = |a: usize, b: usize| {
         if a >= b || !shown.is_char_boundary(a) || !shown.is_char_boundary(b) {
-            continue;
+            return;
         }
         let x0 = left + ui.calc_text_size(&shown[..a])[0];
         let x1 = left + ui.calc_text_size(&shown[..b])[0];
         dl.add_rect([x0 - 1.0, top + 3.0], [x1 + 1.0, top + h - 3.0], theme::FILTER_MARK)
-            .rounding(2.0)
+            .rounding(theme::CONTROL_R)
             .filled(true)
             .build();
+    };
+    // Match offsets refer to the uncut title. Never highlight the ellipsis.
+    let cut = shown.match_indices(theme::ELLIPSIS).find(|&(at, _)| {
+        title != shown && title.starts_with(&shown[..at]) && title.ends_with(&shown[at + theme::ELLIPSIS.len()..])
+    });
+    for &(a, b) in ranges {
+        if let Some((head, _)) = cut {
+            let tail = head + theme::ELLIPSIS.len();
+            let start = title.len() - (shown.len() - tail);
+            paint(a, b.min(head));
+            paint(tail + a.saturating_sub(start), tail + b.saturating_sub(start));
+        } else {
+            paint(a, b);
+        }
     }
 }
 
@@ -873,9 +910,9 @@ pub fn bar(ui: &Ui, min: [f32; 2], max: [f32; 2], share: Option<f32>) {
 /// against an edge rather than in the open.
 pub fn beside(ui: &Ui) {
     let ([_, top], [right, foot]) = (ui.item_rect_min(), ui.item_rect_max());
-    ui.same_line();
+    ui.same_line_with_spacing(0.0, theme::PANE_GAP);
     let x = ((right + ui.cursor_screen_pos()[0]) * 0.5).floor() + 0.5;
-    theme::paint().add_line([x, top], [x, foot], theme::RULE).build();
+    theme::paint().add_line([x, top], [x, foot], theme::LINE_STRONG).build();
 }
 
 /// A panel's scrolling body under its head: [`theme::panel_body`].

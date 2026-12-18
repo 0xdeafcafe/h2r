@@ -401,7 +401,7 @@ fn draw_waveform(ui: &Ui, origin: [f32; 2], width: f32, peaks: &[[i16; 2]]) {
         [origin[0] + width, origin[1] + WAVE_HEIGHT],
         theme::BG,
     )
-    .rounding(6.0)
+    .rounding(theme::CONTAINER_R)
     .filled(true)
     .build();
     let mid = origin[1] + WAVE_HEIGHT * 0.5;
@@ -568,7 +568,7 @@ fn replace_row(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
         (replace, listen, preview)
     });
     if replace
-        && let Some(path) = rfd::FileDialog::new()
+        && let Some(path) = crate::ui::file_dialog::FileDialog::new()
             .set_title("Replace this permutation with a WAV or FLAC file")
             .add_filter("Audio", &["wav", "flac"])
             .pick_file()

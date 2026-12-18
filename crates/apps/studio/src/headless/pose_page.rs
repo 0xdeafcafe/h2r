@@ -489,7 +489,25 @@ fn disc_pose_stage_by_the_game_renderer() {
     crate::headless::write_png(&side, &both, w * 2, hh).unwrap();
     eprintln!("pose shot: {}", side.display());
     // The page's own picture by the game's renderer, as the page shows it.
-    let (page, pw, ph) = h.studio.pose_game_picture(&h.gfx).expect("the page's game picture");
+    // A few frames after `until_game` returns, the page can still show a
+    // picture from before the flat colour was set (it does under the load
+    // of a whole run): give it time to show the one pose.render drew.
+    let want = tone(&game).0;
+    let mut seen = String::new();
+    let (mut page, mut pw, mut ph) = (Vec::new(), 0, 0);
+    for _ in 0..900 {
+        if let Ok((p, w, height)) = h.studio.pose_game_picture(&h.gfx) {
+            let (luma, white) = tone(&p);
+            seen = format!("page luma {luma:.3} white {white:.3}");
+            if (luma - want).abs() < 0.08 && white < 0.08 {
+                (page, pw, ph) = (p, w, height);
+                break;
+            }
+        }
+        h.frames(app, 1).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(!page.is_empty(), "the page's picture never took the flat colour's tone ({seen}; pose.render luma {want:.3})");
     let page_path = super::frame_shots::out_dir().join("pose").join("chief-page-game.png");
     crate::headless::write_png(&page_path, &page, pw, ph).unwrap();
     eprintln!("pose shot: {}", page_path.display());

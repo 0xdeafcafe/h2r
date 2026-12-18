@@ -119,7 +119,7 @@ pub(super) fn menu(ui: &Ui, app: &mut App, playing: bool) {
             ui,
             "##possess-units",
             width,
-            theme::MENU_ROW_H + ui.clone_style().item_spacing()[1],
+            theme::MENU_ROW_H,
             rows.len(),
             7,
             || {

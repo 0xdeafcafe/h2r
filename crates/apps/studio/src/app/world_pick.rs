@@ -110,6 +110,10 @@ impl WorldPicks {
     /// point when the hover is not already for it. None while one is in
     /// flight, until it is stale.
     pub fn next_call(&mut self, now: Instant) -> Option<(u64, Value)> {
+        self.next_call_in(now, crate::play::pane_size::WHOLE)
+    }
+
+    pub(crate) fn next_call_in(&mut self, now: Instant, rect: [f32; 4]) -> Option<(u64, Value)> {
         if self.in_flight.is_some_and(|(_, _, at)| now.duration_since(at) < STALE) {
             return None;
         }
@@ -121,7 +125,7 @@ impl WorldPicks {
         self.serial = self.serial.wrapping_add(1);
         self.in_flight = Some((ask, self.serial, now));
         self.stale_hover = false;
-        let [x, y] = ask.at();
+        let [x, y] = crate::play::pane_size::in_frame(rect, ask.at());
         Some((self.serial, json!({"x": x, "y": y, "unit": "fraction"})))
     }
 
@@ -389,6 +393,21 @@ mod tests {
                     "label": "Cluster 0 · bsp 0", "distance": 2.0, "point": [2.0, 0.0, 0.0],
                     "bsp": 0, "cluster": 0, "part": 0, "tested": "triangles"},
         })
+    }
+
+    #[test]
+    fn world_camera_overscan_keeps_hover_in_pane_coordinates() {
+        let mut w = WorldPicks::default();
+        let now = Instant::now();
+        let rect = crate::play::pane_size::crop([960., 600.], [1248, 780], 1.30);
+        w.point(Some([0., 1.]));
+        let (serial, params) = w.next_call_in(now, rect).unwrap();
+        assert!((params["x"].as_f64().unwrap() - 144. / 1248.).abs() < 1e-6);
+        assert!((params["y"].as_f64().unwrap() - 690. / 780.).abs() < 1e-6);
+        assert_eq!(params["unit"], "fraction");
+        w.answered(serial, Ok(answer("cluster")));
+        assert!(w.hover_at([0., 1.]).is_some());
+        assert!(w.next_call_in(now, rect).is_none());
     }
 
     #[test]

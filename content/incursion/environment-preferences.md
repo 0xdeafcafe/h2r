@@ -1,7 +1,7 @@
 # Incursion environment preferences
 
 [The seven defaults](environment-preferences.json) rank solved destinations for
-the [offline scorer](../../crates/apps/studio/src/director/live/place/neural.rs).
+the [offline scorer](../../crates/apps/studio-director/src/director/live/place/neural.rs).
 The targets and weights are original design judgments for Incursion. The
 studies suggest spatial relationships. They supply no measured dimensions,
 native AI behaviour, player preferences or approved visual bible rules.

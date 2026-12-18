@@ -162,7 +162,8 @@ impl Strip {
 
 /// More is already reserved. Every width includes a trailing gap, with
 /// a divider replacing that gap between groups. Keep Select, Move and
-/// Rotate together, then the active mode, before optional commands.
+/// Rotate together, then the active mode (without Block-out's Plan when
+/// tight), before the right-hand menus give up Camera.
 fn layout(
     mut room: f32,
     pitch: f32,
@@ -172,35 +173,45 @@ fn layout(
     view: f32,
     camera: f32,
 ) -> Strip {
-    let mut take = |width: f32| {
-        if room < width {
+    fn take(room: &mut f32, width: f32) -> bool {
+        if *room < width {
             return false;
         }
-        room -= width;
+        *room -= width;
         true
-    };
-    let core = take(3.0 * pitch);
-    let mode = if core && !mode.is_empty() && take(mode_width + divider) {
+    }
+    let core = take(&mut room, 3.0 * pitch);
+    let full_mode = mode_width + divider;
+    let menus_width = view + camera;
+    let mode = if !core || mode.is_empty() {
+        &[]
+    } else if room - full_mode >= menus_width && take(&mut room, full_mode) {
+        mode
+    } else if mode == BLOCKOUT && take(&mut room, full_mode - pitch) {
+        // Plan stays in More's Block-out group so Camera and View keep
+        // the strip's right end on a narrower wide rail.
+        &BLOCKOUT[..3]
+    } else if take(&mut room, full_mode) {
         mode
     } else {
         &[]
     };
-    let menus: &[Tool] = if take(view + camera) {
+    let menus: &[Tool] = if take(&mut room, view + camera) {
         &[Tool::Camera, Tool::View]
-    } else if take(view) {
+    } else if take(&mut room, view) {
         &[Tool::View]
     } else {
         &[]
     };
     let transform: &[Tool] = if !core {
         &[]
-    } else if take(pitch) {
+    } else if take(&mut room, pitch) {
         TRANSFORM
     } else {
         &TRANSFORM[..3]
     };
-    let placement: &[Tool] = if core && take(2.0 * pitch + divider) {
-        if take(pitch) { PLACEMENT } else { &PLACEMENT[..2] }
+    let placement: &[Tool] = if core && take(&mut room, 2.0 * pitch + divider) {
+        if take(&mut room, pitch) { PLACEMENT } else { &PLACEMENT[..2] }
     } else {
         &[]
     };
@@ -343,7 +354,7 @@ fn sub_popup(tool: Tool) -> Option<&'static str> {
 }
 
 /// A list a row opened, in the popups' look.
-fn begin_sub<'ui>(ui: &'ui Ui, id: &str) -> Option<dear_imgui_rs::PopupToken<'ui>> {
+fn begin_sub<'ui>(ui: &'ui Ui, id: &str) -> Option<crate::ui::controls::popup_anchor::AnchoredPopup<'ui>> {
     let _style = theme::popup_style(ui);
     crate::ui::controls::begin_popup_below(ui, id)
 }
@@ -1227,6 +1238,16 @@ mod tests {
     }
 
     #[test]
+    fn blockout_folds_plan_before_camera_leaves_the_rail() {
+        // Three core icons (90), Block-out with Plan (154) and Camera +
+        // View (118) need 362; without Plan on the strip, 328 is enough.
+        let strip = layout(340.0, 30.0, 9.0, BLOCKOUT, 145.0, 48.0, 70.0);
+        assert_eq!(strip.mode, &BLOCKOUT[..3]);
+        assert_eq!(strip.menus, &[Tool::Camera, Tool::View]);
+        assert_eq!(layout(370.0, 30.0, 9.0, BLOCKOUT, 145.0, 48.0, 70.0).mode, BLOCKOUT);
+    }
+
+    #[test]
     fn every_world_tool_is_on_the_strip_or_in_more_at_every_width() {
         const MODES: [(&[Tool], f32); 3] = [(&[], 0.0), (FORGE, 56.0), (BLOCKOUT, 145.0)];
         for (mode, width) in MODES {
@@ -1235,8 +1256,9 @@ mod tests {
                 let mut used = (strip.transform.len() + strip.placement.len()) as f32 * 30.0;
                 if !strip.placement.is_empty() { used += 9.0; }
                 if !strip.mode.is_empty() {
-                    assert_eq!(strip.mode, mode);
-                    used += width + 9.0;
+                    assert!(mode.starts_with(strip.mode));
+                    let kept = if strip.mode.len() == mode.len() { width } else { width - 30.0 };
+                    used += kept + 9.0;
                 }
                 if strip.menus.contains(&Tool::View) { used += 48.0; }
                 if strip.menus.contains(&Tool::Camera) { used += 70.0; }

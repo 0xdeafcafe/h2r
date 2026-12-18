@@ -22,11 +22,11 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use cmd_import::Game;
-use dear_imgui_rs::{TextureId, Ui};
+use dear_imgui_rs::{StyleVar, TextureId, Ui};
 use level_sources::Mode;
 
 use super::{HomeExit, WorkspaceUi};
-use crate::app::level_catalog::{Entry, OpenWith, StartState, What};
+use crate::app::level_catalog::{ContentSummary, Entry, OpenWith, StartState, What};
 use crate::app::map_pack::Picture;
 use crate::app::tags_side::{self as recents, RECENT_SHOWN};
 use crate::app::{Action, App};
@@ -39,6 +39,9 @@ use crate::viewport::Gpu;
 
 /// Recent levels shown: the last one too, since Continue is the session.
 const RECENT_MAX: usize = RECENT_SHOWN + 1;
+/// Between Home's own notices (the library's and the install's): one
+/// block, so the hero and the Start tiles stay in view below them.
+const NOTICE_GAP: f32 = 4.0;
 
 /// A level as the hero and its card show it, read from the level catalog.
 struct Level {
@@ -53,7 +56,6 @@ struct Level {
     game: Game,
     mode: Mode,
     glyph: &'static str,
-    current: bool,
     open: OpenWith,
 }
 
@@ -70,7 +72,6 @@ impl Level {
             game,
             mode: e.mode,
             glyph: entry_glyph(e).0,
-            current: e.current,
             open: open.clone(),
         }
     }
@@ -151,11 +152,9 @@ fn portrait(pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<TextureId> {
     pictures.picture(gpu, "get-started:portrait", pic)
 }
 
-/// The room between Home's blocks on a page of [`welcome::tallness`]
-/// `tall`, over the item spacing on each side.
-fn gap(ui: &Ui, tall: f32) {
-    let spacing = ui.clone_style().item_spacing()[1];
-    ui.dummy([0.0, (welcome::home_gap(tall) - 2.0 * spacing).max(0.0)]);
+/// Separate the hero, recent levels and Start, including the native gap.
+fn gap(ui: &Ui) {
+    theme::gap_after_item(ui, welcome::HOME_GAP);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -186,26 +185,51 @@ pub(super) fn draw(
     interrupted(ui, app);
     needs_attention(ui, app, dialogs);
     recovered_text(ui, app);
-    // A welcome with no level to pick up says where the install stands itself.
-    if !greeting || level.is_some() {
-        install_state(ui, app);
+    let summary = app.content_summary();
+    {
+        let spacing = ui.clone_style().item_spacing();
+        let _tight = ui.push_style_var(StyleVar::ItemSpacing([spacing[0], NOTICE_GAP]));
+        library_notice(ui, app);
+        if !greeting || level.is_some() || summary.state() == StartState::MissingContent {
+            install_state(ui, app, st, &summary);
+        }
     }
+    let compact = can_resume && !held && ui.window_size()[1] < welcome::HOME_TALL[0];
     let exit = if held {
         continue_hero(ui, app, st, can_resume, tall, level.as_ref(), art).flatten()
     } else if can_resume {
-        return_hero(ui, app, tall, level.as_ref(), art)
+        return_hero(ui, app, tall, level.as_ref(), art, compact)
     } else {
-        welcome_hero(ui, app, level.as_ref(), actions, tall, art)
+        welcome_hero(ui, app, level.as_ref(), actions, tall, art, &summary)
     };
     if exit.is_some() {
         return exit;
     }
     before_safe_start(ui, app);
-    gap(ui, tall);
-    if let Some(exit) = recent(ui, app, actions, tall, pictures, gpu) {
+    gap(ui);
+    if let Some(exit) = recent(ui, app, actions, pictures, gpu, compact) {
         return Some(exit);
     }
     start_tiles(ui, app, st, !greeting)
+}
+
+/// No tag tree: the library's empty state used to say so beside Home. A
+/// notice above the hero, one line like the others there, with the way in:
+/// Home's own Set up tag library page.
+fn library_notice(ui: &Ui, app: &mut App) {
+    if !app.no_tag_library() {
+        return;
+    }
+    if controls::notice(
+        ui,
+        theme::type_glyph::tags_home().0,
+        "No tag library yet",
+        "Set up the library to browse tags across maps.",
+        Some("Set up tag library###home-tags-setup"),
+    ) {
+        app.frame.home_extract = true;
+    }
+    controls::name_last_control("Set up tag library · No tag library yet");
 }
 
 /// Repairs use the same commands as the pages that own each problem.
@@ -363,10 +387,9 @@ fn before_safe_start(ui: &Ui, app: &mut App) {
 
 /// What the welcome hero says for the install: looking, empty, installing
 /// or missing content, else that a level is a pick away.
-fn install_words(app: &App) -> (&'static str, String) {
-    let summary = app.content_summary();
+fn install_words(summary: &ContentSummary) -> (&'static str, String) {
     match summary.state() {
-        StartState::Ready => (
+        StartState::Ready | StartState::MissingContent => (
             "Open a level",
             "Pick a level from your discs, maps and packages, or start a scenario of your own.".to_owned(),
         ),
@@ -375,13 +398,6 @@ fn install_words(app: &App) -> (&'static str, String) {
             let (_, line) = summary.installing.as_ref().expect("installing");
             ("Installing your content", format!("Installing: {line}"))
         }
-        StartState::MissingContent => (
-            "Import your levels",
-            format!(
-                "{} found and not imported yet. Open level to import them.",
-                crate::app::frame::plural(summary.to_import, "source is", "sources are"),
-            ),
-        ),
         StartState::Empty => (
             "Bring in your Halo content",
             "ick has no Halo content yet. Open level to open a disc image, a map or a folder of maps.".to_owned(),
@@ -391,8 +407,7 @@ fn install_words(app: &App) -> (&'static str, String) {
 
 /// Where the install stands as a calm band, when the hero holds a level
 /// (the welcome hero says it itself). Nothing when it is ready.
-fn install_state(ui: &Ui, app: &App) {
-    let summary = app.content_summary();
+fn install_state(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, summary: &ContentSummary) {
     let (title, detail) = match summary.state() {
         StartState::Ready => return,
         StartState::Looking => ("Looking in the disc folder\u{2026}".to_owned(), String::new()),
@@ -400,13 +415,18 @@ fn install_state(ui: &Ui, app: &App) {
             let (_, line) = summary.installing.as_ref().expect("installing");
             ("Installing".to_owned(), line.clone())
         }
-        StartState::MissingContent => (
-            format!(
-                "{} found and not imported yet",
-                crate::app::frame::plural(summary.to_import, "source is", "sources are"),
-            ),
-            "Open level to import them.".to_owned(),
-        ),
+        StartState::MissingContent => {
+            let count = crate::app::frame::plural(summary.to_import, "source", "sources");
+            let title = format!("{count} available to convert");
+            let names = app.conversion_sources().map(|s| app.source_display_name(s)).collect::<Vec<_>>().join(", ");
+            let clicked = controls::notice(ui, icon::DISC, &title, &names, Some("View in Games###home-conversions"));
+            controls::name_last_control(&format!("View in Games · {title} · {names}"));
+            if clicked {
+                st.games.show_conversions(app.conversion_sources().map(crate::app::content_sources::source_id).collect());
+                app.dispatch(Action::OpenPage("games".into()));
+            }
+            return;
+        }
         StartState::Empty => (
             "ick has no Halo content yet".to_owned(),
             "Open level to open a disc image, a map or a folder of maps.".to_owned(),
@@ -434,6 +454,7 @@ fn welcome_hero(
     actions: &mut Vec<Action>,
     tall: f32,
     art: welcome::HeroArt,
+    summary: &ContentSummary,
 ) -> Option<HomeExit> {
     let (title, about, eyebrow) = match latest {
         Some(l) => (
@@ -442,7 +463,7 @@ fn welcome_hero(
             format!("Home \u{b7} {}", l.kind()),
         ),
         None => {
-            let (title, about) = install_words(app);
+            let (title, about) = install_words(summary);
             (title.to_owned(), about, "Home".to_owned())
         }
     };
@@ -457,6 +478,7 @@ fn welcome_hero(
             about: &about,
             lines: &[],
             tall,
+            compact: false,
         },
     );
     ui.set_cursor_screen_pos(room.actions);
@@ -479,7 +501,7 @@ fn welcome_hero(
 }
 
 /// Back on Home with a level open: that level, with **Return to editor**.
-fn return_hero(ui: &Ui, app: &App, tall: f32, level: Option<&Level>, art: welcome::HeroArt) -> Option<HomeExit> {
+fn return_hero(ui: &Ui, app: &App, tall: f32, level: Option<&Level>, art: welcome::HeroArt, compact: bool) -> Option<HomeExit> {
     let title = match &level {
         Some(l) => l.title.clone(),
         None => app.loaded_map().map_or_else(|| "Pick up where you were".to_owned(), str::to_owned),
@@ -495,9 +517,10 @@ fn return_hero(ui: &Ui, app: &App, tall: f32, level: Option<&Level>, art: welcom
             glyph: level.map_or(icon::FOLDER_OPEN, |l| l.glyph),
             eyebrow: &eyebrow,
             title: &title,
-            about: &about,
-            lines: &lines,
+            about: if compact { "" } else { &about },
+            lines: if compact { &[] } else { &lines },
             tall,
+            compact,
         },
     );
     ui.set_cursor_screen_pos(room.actions);
@@ -554,6 +577,7 @@ fn continue_hero(
             about: &about,
             lines: &shown,
             tall,
+            compact: false,
         },
     );
     ui.set_cursor_screen_pos(room.actions);
@@ -593,29 +617,30 @@ fn continue_hero(
 
 /// The levels last opened, as a gallery of cards: each its picture, or a
 /// poster in its game's and mode's tone with its name; when it was opened
-/// on a pill, the open one marked.
+/// on a pill. The open level already has the banner.
 fn recent(
     ui: &Ui,
     app: &mut App,
     actions: &mut Vec<Action>,
-    tall: f32,
     pictures: &mut MapListUi,
     gpu: &mut Gpu<'_>,
+    compact: bool,
 ) -> Option<HomeExit> {
     let list = app.recent_levels();
     let cards: Vec<(Level, u64)> = {
         let catalog = app.level_catalog("");
         recents::resolve(&list, &catalog)
             .into_iter()
+            .filter(|s| !s.entry.current)
             .take(RECENT_MAX)
             .map(|s| (Level::of(s.entry, &s.with), s.recent.at))
             .collect()
     };
     if cards.is_empty() {
-        if app.continue_check().is_none() {
+        if app.continue_check().is_none() && !app.session.is_open() {
             welcome::heading(ui, "Recent levels", None);
             ui.text_disabled("The levels you open show here.");
-            gap(ui, tall);
+            gap(ui);
         }
         return None;
     }
@@ -630,21 +655,21 @@ fn recent(
     let cw = welcome::column_w(w, cols, step);
     let ch = welcome::card_h(ui, cw);
     // Whole rows only: no card alone on a row; the rest are in the picker.
-    let cards = &cards[..welcome::whole_rows(cards.len(), cols, welcome::CARD_MAX_ROWS)];
+    let max_rows = if compact { 1 } else { welcome::CARD_MAX_ROWS };
+    let cards = &cards[..welcome::whole_rows(cards.len(), cols, max_rows)];
     let mut open = None;
     for (i, (card, at)) in cards.iter().enumerate() {
         let (col, row) = ((i % cols) as f32, (i / cols) as f32);
         ui.set_cursor_screen_pos([x + col * (cw + step), y + row * (ch + step)]);
         let ago = recents::opened_ago(now, *at);
-        let badge = if card.current { "Open now".to_owned() } else { ago.clone() };
         let look = CardLook {
             picture: texture(card, pictures, gpu),
             poster: card.poster(),
+            poster_title: Some(&card.title),
             glyph: card.glyph,
             title: &card.title,
             line: &card.line,
-            badge: &badge,
-            current: card.current,
+            badge: &ago,
         };
         if welcome::level_card(ui, &format!("{}###get-started-recent-{}", card.title, card.id), cw, &look) {
             open = Some(card.open.clone());
@@ -654,7 +679,7 @@ fn recent(
     let rows = cards.len().div_ceil(cols) as f32;
     ui.set_cursor_screen_pos([x, y]);
     ui.dummy([w, rows * (ch + step) - step]);
-    gap(ui, tall);
+    gap(ui);
     let with = open?;
     app.frame.chain.restore(None);
     actions.push(open_action(with));

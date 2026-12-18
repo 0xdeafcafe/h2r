@@ -1,20 +1,6 @@
-//! The card (docs/apps/studio/design-standards.md, "Cards"): one group of
-//! controls that belong together, raised on its panel. The visual
-//! system's card: the `CARD` fill, a 1 pt `LINE_STRONG` edge, radius
-//! `CARD_R`, a `CARD_HEAD` band (`CARD_HEAD_H`, 26 compact) holding a
-//! fold chevron, the SemiBold title, a faint count and ghost commands
-//! anchored right; a `RULE` under the band; the body inside `CARD_PAD`;
-//! the drop edge under it. Cards stand [`card_gap`] apart, the first in a
-//! pane at its top.
-//!
-//! ```text
-//! ┌──────────────────────────────────────────┐
-//! │ ▾ Title  12                  [Act] [Act] │ ← head band, CARD_HEAD
-//! ├──────────────────────────────────────────┤ ← RULE
-//! │  body, CARD_PAD in                       │ ← CARD
-//! └──────────────────────────────────────────┘
-//!  ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔  ← drop edge
-//! ```
+//! The card (docs/apps/studio/design-standards.md, "Cards") groups
+//! controls under a title, optional fold, count and commands. A single
+//! rule separates the head from its body on the pane's own face.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -30,8 +16,6 @@ pub struct CardHead<'a> {
     pub title: &'a str,
     /// A faint count after the title (the rows the body lists).
     pub count: Option<usize>,
-    /// A field sheet adds its facts and Copy section menu to the band.
-    pub section: Option<super::sheet::Section>,
     /// Whether the body shows: with one, the band's chevron and a click on
     /// the band fold and unfold it.
     pub fold: Option<&'a mut bool>,
@@ -41,7 +25,7 @@ pub struct CardHead<'a> {
 
 impl<'a> CardHead<'a> {
     pub fn new(title: &'a str) -> Self {
-        CardHead { title, count: None, section: None, fold: None, acts: &[] }
+        CardHead { title, count: None, fold: None, acts: &[] }
     }
 
     pub fn count(mut self, n: usize) -> Self {
@@ -67,11 +51,11 @@ pub fn card_gap() -> f32 {
 
 /// The head band's height and the body's padding at the density drawn.
 pub fn card_metrics() -> (f32, [f32; 2]) {
-    match theme::current_density() {
-        theme::Density::Comfortable => (theme::CARD_HEAD_H, theme::CARD_PAD),
-        theme::Density::Form => (theme::CARD_HEAD_H, super::sheet::CARD_PAD),
-        theme::Density::Compact => (theme::CARD_HEAD_H_COMPACT, theme::CARD_PAD_COMPACT),
-    }
+    let height = match theme::current_density() {
+        theme::Density::Comfortable | theme::Density::Form => theme::CARD_HEAD_H,
+        theme::Density::Compact => theme::CARD_HEAD_H_COMPACT,
+    };
+    (height, theme::CARD_PAD)
 }
 
 /// A card as tall as its body, at the cursor across the room left; the
@@ -95,13 +79,7 @@ pub fn card_filling_above(ui: &Ui, id: &str, head: CardHead<'_>, below: f32, bod
 /// `fill`: the card takes the pane's height left but this much under it;
 /// `None` sizes it to its body.
 fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnOnce()) -> Option<usize> {
-    let spacing = ui.clone_style().item_spacing()[1];
-    if ui.cursor_pos()[1] > ui.cursor_start_pos()[1] + ui.scroll_y() + spacing {
-        let h = card_gap() - 2.0 * spacing;
-        if h > 0.0 {
-            ui.dummy([0.0, h]);
-        }
-    }
+    theme::section_gap(ui);
     let (band, pad) = card_metrics();
     let [x, y] = ui.cursor_screen_pos();
     let [w, room] = ui.content_region_avail();
@@ -137,32 +115,13 @@ fn draw(ui: &Ui, id: &str, head: CardHead<'_>, fill: Option<f32>, body: impl FnO
                 flags |= ChildFlags::AUTO_RESIZE_Y;
             }
             let h = fill.map_or(0.0, |below| (room - band - below).floor().max(band));
-            let mut window = dear_imgui_rs::WindowFlags::empty();
-            if head.section.is_some() {
-                // Off-screen rows still take part in outline jumps and
-                // path tracking. Only the enclosing form scrolls.
-                flags |= ChildFlags::ALWAYS_AUTO_RESIZE;
-                window |= dear_imgui_rs::WindowFlags::NO_SCROLLBAR | dear_imgui_rs::WindowFlags::NO_SCROLL_WITH_MOUSE;
-            }
+            let window = dear_imgui_rs::WindowFlags::empty();
             crate::theme::scroll_region(ui, "##card-body", [w, h], window, flags, "the card's body", body);
         },
-        |_, max| {
-            if unmeasured {
-                return;
+        |_, _| {
+            if !unmeasured {
+                theme::paint().add_line([x, y + band - 0.5], [x + w, y + band - 0.5], theme::RULE).build();
             }
-            let bottom = max[1].max(y + band);
-            let p = theme::paint();
-            let r = theme::CARD_R;
-            p.add_line([x + r, bottom + 0.5], [x + w - r, bottom + 0.5], theme::faded(theme::SHADOW, 0.6)).build();
-            p.add_rect([x, y], [x + w, bottom], theme::CARD).filled(true).rounding(r).build();
-            if open {
-                p.add_rect([x, y], [x + w, y + band], theme::CARD_HEAD).filled(true).rounding(r).build();
-                p.add_rect([x, y + band - r], [x + w, y + band], theme::CARD_HEAD).filled(true).build();
-                p.add_line([x + 1.0, y + band - 0.5], [x + w - 1.0, y + band - 0.5], theme::RULE).build();
-            } else {
-                p.add_rect([x, y], [x + w, bottom], theme::CARD_HEAD).filled(true).rounding(r).build();
-            }
-            p.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, bottom - 0.5], theme::LINE_STRONG).rounding(r).build();
         },
     );
     if toggled && let Some(o) = head.fold {
@@ -183,31 +142,20 @@ fn band_parts(
     open: bool,
     toggled: &mut bool,
 ) -> Option<usize> {
-    const GAP: f32 = 8.0;
+    const GAP: f32 = theme::GAP;
     const CHEVRON: f32 = 16.0;
-    let acts_w = if head.section.is_some() { super::sheet::MENU } else { super::page_head::acts_width(ui, head.acts) };
+    let acts_w = super::page_head::acts_width(ui, head.acts);
     let acts_x = x + w - pad[0] - acts_w;
     let mut left = x + pad[0];
     if head.fold.is_some() {
         // The band left of the commands is the fold's one hit area.
         ui.set_cursor_screen_pos([x, y]);
         let hit_w = (acts_x - GAP - x).max(1.0);
-        if head.section.is_some() {
-            // A tag type in the sidebar can have the same title as this
-            // section. Name the fold for its role and keep the short title.
-            let name = format!("{} section", head.title);
-            let label = format!("{name}###card-fold");
-            *toggled = theme::press_box(ui, &label, [hit_w, band]).0;
-            super::record_shown(Kind::Toggle, &label, head.title);
-            super::name_last_control(&name);
-        } else {
-            *toggled = ui.invisible_button("##card-fold", [hit_w, band]);
-            record(Kind::Toggle, head.title);
-        }
+        *toggled = ui.invisible_button("##card-fold", [hit_w, band]);
+        record(Kind::Toggle, head.title);
         if ui.is_item_hovered() {
             theme::paint()
-                .add_rect([x + 1.0, y + 1.0], [x + hit_w, y + band - 1.0], theme::Surface::Card.hover())
-                .rounding(theme::CARD_R)
+                .add_rect([x + 1.0, y + 1.0], [x + hit_w, y + band - 1.0], theme::Surface::Card.hover()).rounding(theme::ROW_R)
                 .filled(true)
                 .build();
         }
@@ -215,11 +163,8 @@ fn band_parts(
         theme::chevron_on(&theme::paint(), [left + CHEVRON * 0.5 - 2.0, y + band * 0.5], dir, 8.0, theme::DIM);
         left += CHEVRON;
     }
-    if let Some(section) = head.section {
-        return section.draw(ui, head.title, left, acts_x, y, band).then_some(0);
-    }
     let count = head.count.map(|n| n.to_string());
-    let count_w = count.as_deref().map_or(0.0, |c| ui.calc_text_size(c)[0] + 6.0);
+    let count_w = count.as_deref().map_or(0.0, |c| ui.calc_text_size(c)[0] + theme::TIGHT);
     let room = (acts_x - GAP - left - count_w).max(1.0);
     let line = ui.text_line_height();
     let top = y + ((band - line) * 0.5).round();
@@ -230,7 +175,7 @@ fn band_parts(
         left + ui.calc_text_size(&text)[0]
     };
     if let Some(c) = &count {
-        theme::paint().add_text([title_end + 6.0, top], theme::FAINT, c);
+        theme::paint().add_text([title_end + theme::TIGHT, top], theme::FAINT, c);
     }
     let mut pressed = None;
     let mut at = acts_x.round();

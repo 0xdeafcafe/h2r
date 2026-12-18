@@ -360,7 +360,7 @@ impl PlayUi {
         if ui.is_popup_open(LINK_POPUP) {
             super::controls::next_popup_under_right(anchor);
         }
-        let Some(_popup) = ui.begin_popup(LINK_POPUP) else {
+        let Some(_popup) = super::controls::popup_anchor::begin_placed(ui, LINK_POPUP) else {
             return;
         };
         use super::controls::{MenuItem, MenuRow};
@@ -1199,7 +1199,7 @@ impl PlayUi {
             app.error("name the h2 binary under Advanced in the Game panel");
             return false;
         }
-        let Some(path) = rfd::FileDialog::new().set_title("Locate h2").pick_file() else {
+        let Some(path) = crate::ui::file_dialog::FileDialog::new().set_title("Locate h2").pick_file() else {
             return false;
         };
         self.play.h2_path = path.display().to_string();
@@ -1355,6 +1355,7 @@ impl PlayUi {
             app.frame.drawer = Some(crate::app::frame::Drawer::Patches);
         }
         super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).build(|| {
+            let _face = theme::panel_face(ui, false);
             let mark = drawer::mark(app, crate::app::frame::Drawer::Patches);
             let waiting = app.pairing.pending.sorted().count();
             let has_reload = app.pairing.pending.sorted().any(crate::play::tag_sync::Effect::is_reload);
@@ -1423,6 +1424,9 @@ impl PlayUi {
                 hit.end(ui);
             }
             if !app.pairing.journal.is_empty() {
+                if unsaved > 0 {
+                    theme::section_gap(ui);
+                }
                 drawer::section(ui, "Already in the game", Some(app.pairing.journal.len()));
                 for (i, c) in app.pairing.journal.iter().enumerate() {
                     let title = format!("{}  {}", c["tag"], c["path"]);
@@ -1444,6 +1448,9 @@ impl PlayUi {
                 let effect = crate::play::tag_sync::Effect::of_row(r);
                 let next = effect.map_or("Waiting.", |e| e.sentence());
                 if heading != next {
+                    if !heading.is_empty() || unsaved > 0 || !app.pairing.journal.is_empty() {
+                        theme::section_gap(ui);
+                    }
                     drawer::section(ui, next.trim_end_matches('.'), None);
                     heading = next;
                 }

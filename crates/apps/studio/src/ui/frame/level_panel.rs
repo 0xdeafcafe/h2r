@@ -85,32 +85,32 @@ impl Studio {
                 let window = pinned(ui.window(&self.keys.light), body, WindowFlags::empty());
                 let light = &mut self.light;
                 let clouds_ui = &mut self.tags.clouds;
-                window.build(|| super::super::light::draw(ui, app, light, gpu, clouds_ui));
+                super::side_panel(ui, window, || super::super::light::draw(ui, app, light, gpu, clouds_ui));
             }
             LevelTab::Lighting => {
                 let window = pinned(ui.window("Lighting###level-lighting"), body, WindowFlags::empty());
-                window.build(|| super::super::lighting::draw(ui, app));
+                super::side_panel(ui, window, || super::super::lighting::draw(ui, app));
             }
             LevelTab::Geometry => {
                 let window = pinned(ui.window("Geometry###level-geometry"), body, WindowFlags::empty());
-                window.build(|| self.level_bsp(ui, app, gpu, actions));
+                super::side_panel(ui, window, || self.level_bsp(ui, app, gpu, actions));
             }
             LevelTab::Encounters => {
                 let window = pinned(ui.window("Encounters###level-encounters"), body, WindowFlags::empty());
-                window.build(|| self.level_encounters(ui, app, actions));
+                super::side_panel(ui, window, || self.level_encounters(ui, app, actions));
             }
             LevelTab::Firefight => {
                 let window = pinned(ui.window("Firefight###level-firefight"), body, WindowFlags::empty());
                 let gs = &mut self.game_setup;
-                window.build(|| super::super::game_setup::firefight_panel(ui, app, gs, actions));
+                super::side_panel(ui, window, || super::super::game_setup::firefight_panel(ui, app, gs, actions));
             }
             LevelTab::Siege => {
                 let window = pinned(ui.window("Siege###level-siege"), body, WindowFlags::empty());
-                window.build(|| super::super::game_setup::siege_panel(ui, app, actions));
+                super::side_panel(ui, window, || super::super::game_setup::siege_panel(ui, app, actions));
             }
             LevelTab::Playtest => {
                 let window = pinned(ui.window(&self.keys.playtest), body, WindowFlags::empty());
-                window.build(|| super::super::playtest::draw(ui, app, &mut self.playtest_ui, actions));
+                super::side_panel(ui, window, || super::super::playtest::draw(ui, app, &mut self.playtest_ui, actions));
             }
             LevelTab::Scripts => self.scripts_bench(ui, app, body, actions),
             LevelTab::Cinematics => self.cinematics_tool(ui, app, body, actions),

@@ -1,4 +1,5 @@
-//! Size an agent's next command once, without a daemon, queue or shared Cargo target.
+//! Dispatch one agent command. The installed jobserver controls concurrency
+//! during the build. Keep the local estimate for hosts without that service.
 use std::env;
 use std::ffi::OsString;
 use std::os::unix::process::CommandExt;
@@ -161,7 +162,15 @@ fn main() -> ExitCode {
         );
         return ExitCode::from(2);
     }
-    let mut jobs = budget();
+    // A one-time process count would prevent an admitted build from growing
+    // again when the game closes. The service caps jobs through its FIFO.
+    let mut jobs = if env::var("CARGO_MAKEFLAGS")
+        .is_ok_and(|flags| flags.split_whitespace().any(|arg| arg.starts_with("--jobserver-auth=fifo:")))
+    {
+        capped(env::var_os("CARGO_BUILD_JOBS"), 8)
+    } else {
+        budget()
+    };
     let mut cmd = if cargo
         && env::var_os("CARGO_TARGET_DIR").is_none()
         && env::var_os("CARGO_BUILD_TARGET_DIR").is_none()

@@ -359,7 +359,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
     let dl = theme::paint();
     {
         let _clip = dl.clip(a, b);
-        dl.add_rect(a, b, theme::BG).rounding(6.0).filled(true).build();
+        dl.add_rect(a, b, theme::BG).rounding(theme::CONTAINER_R).filled(true).build();
         let step = tick_step(length);
         let mut t = 0.0;
         while t <= length {
@@ -386,16 +386,16 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
             };
             // The fade's tail is lighter.
             let solid_end = sp.fade.map_or(bottom_right[0], |(at, _)| x_at(cx, width, length, at).clamp(top_left[0], bottom_right[0]));
-            dl.add_rect(top_left, [solid_end, bottom_right[1]], colour).rounding(2.0).filled(true).build();
+            dl.add_rect(top_left, [solid_end, bottom_right[1]], colour).rounding(theme::CONTROL_R).filled(true).build();
             if solid_end < bottom_right[0] {
                 let mut light = colour;
                 light[3] = 0.4;
-                dl.add_rect([solid_end, top_left[1]], bottom_right, light).rounding(2.0).filled(true).build();
+                dl.add_rect([solid_end, top_left[1]], bottom_right, light).rounding(theme::CONTROL_R).filled(true).build();
             }
             if st.pick == Some((sp.track, sp.piece)) {
-                dl.add_rect(top_left, bottom_right, theme::TEXT).rounding(2.0).thickness(2.0).build();
+                dl.add_rect(top_left, bottom_right, theme::TEXT).rounding(theme::CONTROL_R).thickness(2.0).build();
             } else {
-                dl.add_rect(top_left, bottom_right, theme::RULE).rounding(2.0).build();
+                dl.add_rect(top_left, bottom_right, theme::RULE).rounding(theme::CONTROL_R).build();
             }
         }
         for (x, colour, mine) in [(Some(stop_x), theme::TEXT, Grab::Stop), (alt_x, theme::WARN, Grab::Alternate)] {
@@ -471,7 +471,7 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
     }
     match controls::icon_toolbar(ui, &[verbs.as_slice()]) {
         Some((_, 0)) => {
-            if let Some(file) = rfd::FileDialog::new()
+            if let Some(file) = crate::ui::file_dialog::FileDialog::new()
                 .set_title("Swap this piece for a WAV or FLAC file")
                 .add_filter("Audio", &["wav", "flac"])
                 .pick_file()

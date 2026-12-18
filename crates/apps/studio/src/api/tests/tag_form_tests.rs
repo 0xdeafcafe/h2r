@@ -145,12 +145,16 @@ fn block_move_reorders_and_remove_takes_a_chunk() {
     assert_eq!(values(&mut api, &mut app, &weap), [json!(7)]);
 }
 
-/// `tag.reference` reads a reference row's buttons and presses Clear.
+/// The well's picker and arrow and the row menu's Import and Clear keep
+/// their API action keys. Clearing leaves the picker available, preserves
+/// the kind word and can be undone once.
 #[test]
 fn reference_reads_the_row_and_clears_it() {
     let t = Temp::new("form-reference");
     let (mut app, mut api, weap) = weapon(&t);
     let row = call(&mut api, &mut app, m::TAG_REFERENCE, json!({"tag": weap, "path": "parts[0].item"}));
+    assert_eq!(row["state"], "set");
+    assert_eq!(row["text"], "itmc  kit");
     assert_eq!(row["target"]["name"], "objects\\test\\kit");
     assert_eq!(row["target"]["group"], "itmc");
     assert_eq!(row["kinds"][0]["group"], "itmc");
@@ -168,8 +172,14 @@ fn reference_reads_the_row_and_clears_it() {
         json!({"tag": weap, "path": "parts[0].item", "clear": true}),
     );
     assert_eq!(cleared["cleared"], true);
+    assert_eq!(cleared["state"], "none");
     assert_eq!(cleared["target"], Value::Null);
     assert_eq!(cleared["text"], "No tag");
+    assert_eq!(cleared["buttons"]["pick"], Value::Null);
+    assert_eq!(
+        app.tags.read(tag_tests::weap_id(), tag_tests::PARTS, 4).unwrap(),
+        map::FourCC(*b"itmc").as_u32().to_le_bytes()
+    );
     assert!(cleared["buttons"]["clear"].is_string(), "nothing left to clear");
     assert!(cleared["buttons"]["open"].is_string());
     let again = call(
@@ -212,6 +222,7 @@ fn form_drives_the_bars_and_says_when_the_tag_is_in_the_project() {
         (bar["element"].clone(), bar["element_text"].clone(), bar["position"].clone()),
         (json!(0), json!("0  kit"), json!("1 of 2"))
     );
+    assert_eq!(bar["opens"], "chips");
     // Full: the commands that add say so; the deletions are on.
     assert!(bar["buttons"]["add"].as_str().unwrap().contains("full"));
     assert!(bar["buttons"]["insert"].is_string() && bar["buttons"]["duplicate"].is_string());
@@ -231,6 +242,8 @@ fn form_drives_the_bars_and_says_when_the_tag_is_in_the_project() {
         (json!(true), json!("1")),
         "a pick opens the bar"
     );
+    assert_eq!(picked["blocks"][0]["position"], "2 of 2");
+    assert_eq!(picked["blocks"][0]["buttons"]["add"], crate::app::tag_doc::GROWTH_REFUSAL);
     let folded = call(&mut api, &mut app, m::TAG_FORM, json!({"tag": weap, "close": ["parts"]}));
     assert_eq!(folded["blocks"][0]["open"], false);
     assert_eq!(folded["blocks"][0]["element"], 1, "the pick is kept");
@@ -373,6 +386,18 @@ fn a_rows_reset_puts_the_file_value_back() {
     assert_eq!(crate::app::tag_api::reset(&app.tags, weap, "speed"), Ok(None), "nothing to put back");
     app.dispatch(Action::Undo);
     assert_eq!(speed(&app), 4.0, "the reset is one step");
+
+    // A package changes Saved, leaving Disc untouched.
+    app.tags.fold_base();
+    let reset = |app: &App, disc| crate::app::tag_api::reset_to(&app.tags, weap, "speed", disc).unwrap();
+    assert_eq!(reset(&app, false), None);
+    app.dispatch(Action::Tag(reset(&app, true).unwrap()));
+    app.dispatch(Action::Tag(crate::app::TagAction::Seal));
+    assert_eq!(speed(&app), 2.5);
+    assert_eq!(reset(&app, true), None);
+    app.dispatch(Action::Tag(reset(&app, false).unwrap()));
+    assert_eq!(speed(&app), 4.0);
+    assert!(crate::app::tag_api::reset_to(&app.tags, weap, "parts", true).is_err());
 }
 
 /// `tag.table` reads a page of a list's element table with its head: the
@@ -396,7 +421,8 @@ fn table_reads_a_page_with_its_head() {
     assert_eq!(v["columns"], json!(["item", "value"]));
     assert_eq!(v["rows"][0]["title"], "kit");
     assert_eq!(v["rows"][1]["cells"][1], 9);
-    assert_eq!(v["head"], "2 elements \u{b7} 0\u{2013}1");
+    assert_eq!(v["rows"][1]["title"], "1", "index fallback for an unset reference");
+    assert_eq!(v["head"], "2 of 2");
     assert_eq!(v["destination"], "export_map");
     assert_eq!(v["full"], true);
     assert!(v["commands"]["add"].as_str().unwrap().contains("full"));

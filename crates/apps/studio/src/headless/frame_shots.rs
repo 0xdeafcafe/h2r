@@ -797,8 +797,8 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         .filter(|i| i.window == menu.name && !i.label.is_empty() && !i.label.starts_with("##Popup"))
         .collect();
     let stack = rows.iter().find(|i| i.label.contains("All packages")).expect("the All packages row");
-    // A selectable's box reaches half the item spacing (3) past its row.
-    assert!(stack.rect[2] <= menu.rect[2] + 0.5 && stack.rect[3] <= menu.rect[3] + 3.5, "{:?} in {:?}", stack.rect, menu.rect);
+    // Rich rows have flush hit boxes, with no extra reach below the row.
+    assert!(stack.rect[2] <= menu.rect[2] + 0.5 && stack.rect[3] <= menu.rect[3] + 0.5, "{:?} in {:?}", stack.rect, menu.rect);
     for (n, a) in rows.iter().enumerate() {
         for b in &rows[n + 1..] {
             let over = a.rect[1].max(b.rect[1]) < a.rect[3].min(b.rect[3]) - 0.5;
@@ -1011,7 +1011,7 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
     assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
     let (_, words) = h.studio.tags.drawn.chip.clone().expect("the write chip says where edits go");
-    assert_eq!(words, "Package: Unsorted", "the chip names the package alone");
+    assert_eq!(words, "Package: Unsorted · example only", "the chip names the package and this map");
     shot(&mut h, &mut app, &dir, "0j-level-tag-tab");
 
     // The next preview leaves the kept tag in the strip.

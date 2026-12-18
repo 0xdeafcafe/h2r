@@ -379,7 +379,8 @@ sealed scene at a tick, not whatever was last presented.
 | Session | a local game; Live, System Link, film and input recording are off, so every edit method is allowed. With `--bots N`, a System Link lobby on loopback XNet that only this Mac's phantoms join ([Bots](#bots)) |
 | Edits | the pairing starts in Edit, as a game Studio launches does |
 | Socket | the private socket Studio names (`H2_AGENT=<cache>/editor-<pid>-<n>.sock`), which other clients do not discover as the shared game |
-| Light | an editor launch passes `--no-audio` (no output device; the meters still read) unless the Game menu's **Game audio** is on (`Bridge::game_audio`, off by default, saved in the layout's `[Studio][Game]` section; `game.settings {game_audio}`): the device is opened at boot, so changing it ends a game at rest and starts it again, and a game being played keeps its sound until its next start and `--editor-size WxH`, the World picture area in physical pixels after removing the strip and footer, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
+| Audio | An editor launch passes `--no-audio` unless the Game menu's **Game audio** is on (`Bridge::game_audio`, off by default, saved in the layout's `[Studio][Game]` section, `game.settings {game_audio}`). The meters still read. Changing it restarts a game at rest. A playing game keeps its sound until its next start. |
+| Size | `--editor-size WxH` sizes the hidden window to the World picture in physical pixels, excluding the strip and footer and including any [overscan](#the-pictures-size) (`Launch::command`, `Play::world_size`). |
 | Loading screen | none, and Studio shows none of the load ([No loading screens](#no-loading-screens)) |
 | During the load | the game's status says it is loading, with the stage (`session.status`'s `load`, [agent-api-session.md](../../extensions/agent/agent-api-session.md#during-a-map-load)). The canvas shows the current stage and percentage from the game. Studio sends no `render.view`, `editor.link`, `editor.marks` or `edit.map` while `load` is set (`Play::game_load`), keeps quiet about `LOADING` refusals and the timeout of a call queued as the load began (`Play::quiet_refusal`), and sends the camera, the presence and the tag-index read once a status has no `load`. The camera waits for the game to name its map too; a refused `render.view` is sent again at most once a second (`camera::RETRY`), with one console line for a run of refusals |
 | Hold | `--editor-hold` (editor only): the level's load unmounts the simulation (`game_core::sim_mount`, set by `boot` as `level_boot::set_holder`) instead of pausing the game. The frame runs and draws every frame at the game's rate; only the tick count is answered 0 (a before-hook on `GAME_UPDATE_TICKS`, ordered last, as Theater's pause answers it), so no AI, physics, script or clock moves. The agent is told (`Agent::set_unmounted`): it serves game methods between frames as it does paused, and reports no load. `sim.mount {mounted: true}` runs the sim; `sim.mount {mounted: false}` puts it at rest again ([The game at rest](#the-game-at-rest)) |
@@ -1039,6 +1040,12 @@ Studio measures below the toolbar and above the footer for both launch
 and resize. The game takes the initial size in physical pixels. If the
 first frame already fits, Studio skips the initial resize request.
 
+The docked World on a Mac asks its own editor game for overscan when
+using shared surfaces. The held launch and settled resize reserve a
+margin on each side (`play/pane_size.rs`, `padded`). The window takes
+even dimensions up to 8192 on each axis. Player, pinned shots, the
+separate Game window and captured input use the ordinary lens.
+
 `view.stats`' `picture` gives the pane's pixels against the frame's
 (`pane`, `frame`, `shown` (the part of the frame on show), both aspects
 and `cropped`;
@@ -1079,6 +1086,31 @@ It sends a changed pose before submitting that UI frame. The next
 update skips a pose already sent. Camera motion and timing reads
 leave the package cache intact so the footer can reuse its patch count.
 
+Studio starts at 1.10× the pane size. `play/pane_size/margin.rs` matches
+the camera in the newest shared frame against the last 64 sent poses.
+It averages the delay of displayed moves, ignoring stalls of 500 ms or
+more.
+
+Studio smooths the turn rate over 100 ms and multiplies it by up to
+100 ms of the measured delay. Straight flight uses the base margin.
+The grid still accounts for travel at its assumed depth of 16 wu.
+
+For half-field h and angle a, the margin factor is tan(h + a) / tan(h).
+Studio takes the larger of the two axes and scales both the frame and
+the tangent of the lens half-angle in tenths from 1.10× to 1.30×.
+A turn beyond the margin can still stretch the outermost pixels.
+
+Studio widens the margin when demand exceeds the current factor by
+more than 0.04. It narrows the margin when a smaller size covers a
+full second of motion or rest. Changes are at least three seconds
+apart and follow the pane's 300 ms settling rule.
+
+`pane_size::crop` centres the editor view inside the aspect crop using
+the lens carried by the displayed frame, even during a resize.
+The grid samples that rectangle in the new pose and projects into the
+full old frame. `picture_camera` takes the same rectangle for overlay
+projection and local pick rays. Only the calls to `world.pick` and
+`render.pick` convert pane positions to fractions of the full frame.
 
 `game.status` reads the timing:
 
@@ -1096,28 +1128,62 @@ leave the package cache intact so the footer can reuse its patch count.
 
 #### Measure a moving World
 
-On macOS, with a matching `h2` and clang image, run this from the checkout.
-The test checks for another game, disables discovery and lets headless
-Studio launch its own hidden Lockout editor game. It closes the game after
-the sweep.
+On a quiet Mac, build the host and the Studio tests in the same checkout
+with Cargo's [release profile](../../dev/build-speed.md#playing-a-fix-quickly).
+The `play` profile splits the work into 256 units for quick rebuilds.
+The `xtask` profile sets nextest's time limits and reports.
+
+Run the test executable directly for player timings. `cargo xtask test`
+sets `H2_GAPS=panic`, which can stop a load at a material that uses baked
+vertex colour under Dynamic lighting. With `H2_GAPS` unset the game logs
+the gap and draws that material with its vertex light.
+
+From the checkout root, with `jq` and a matching clang image, use the
+disc image and the release host below. The test creates a fresh data
+root under the temporary directory and passes it to the child with
+`--data`. It checks for another game, disables discovery and closes its
+own hidden editor game after the sweep.
 
 ```sh
-export H2_DISC=/path/to/halo2.iso H2_BIN="$(command -v h2)"
+set -eo pipefail
+unset H2_GAPS H2_DATA
+export H2_DISC=/path/to/halo2.iso H2_BIN="$PWD/target/release/h2"
 export H2_IMAGE=/Volumes/Builds/h2recomp/image H2_TIER=clang H2_OPT=2
 export H2_OBJ_CACHE="$HOME/Library/Caches/h2recomp/obj"
 export CARGO_INCREMENTAL=0 RUST_MIN_STACK=33554432
-export H2_BENCH_WORLD="$(mktemp -d "$TMPDIR/world.XXXXXX")"
-scripts/agent-build cargo xtask test -p studio -E 'test(world_camera_latency)'
-cat "$H2_BENCH_WORLD/timings.txt"
+scripts/agent-build --status
+scripts/agent-build cargo build --locked --release -p cli --bin h2
+studio_test=$(scripts/agent-build cargo build --locked --release -p studio --tests \
+  --message-format=json-render-diagnostics | jq -er '
+  select(.target.name == "studio" and .profile.test and .executable) | .executable')
+export H2_BENCH_WORLD_MAP=lockout
+out=$(mktemp -d "${RUSH_KEEP:-$TMPDIR}/world.XXXXXX")
+for run in fixes-1 capped-1 capped-2 fixes-2 fixes-3 capped-3; do
+  export H2_BENCH_WORLD="$out/$run" H2_BENCH_WORLD_VARIANT="${run%-*}"
+  "$studio_test" --exact headless::world_latency::world_camera_latency --nocapture
+  cat "$H2_BENCH_WORLD/timings.txt"
+done
 ```
+
+The `fixes` runs use the ordinary pane and lens. The `capped` runs use
+adaptive overscan in the same binary. Lockout is the default. To use
+another retail map, set `H2_BENCH_WORLD_MAP` to its file stem, such as
+`beavercreek`, and repeat all six runs.
 
 `headless/world_latency.rs` draws a 1280 × 800 Studio at up to 120 Hz.
 After 180 warm frames, 360 `view.camera` calls turn the eye at up to
 1.2 rad/s (200 points/s at `camera::LOOK`). `moving.png` is the submitted
 Studio frame during the turn. `status.json` holds the final `game.status`.
+
 The clip count tests the projected grid before clamping. One point
-outside the source counts the draw once. The test records changes of
-frame size and the mean source pixel count weighted by Studio draws.
+outside the source counts the draw once. For each variant divide the
+sum of clipped draws by the sum of predicted draws. The mean source
+pixel count weights each frame by the number of draws that show it.
+
+For each interval compare the median of the three run p50s and the
+median of the three p95s, in milliseconds. Keep the sample counts
+alongside them. Check the map, variant, host path and draws by size in
+each `timings.txt`.
 
 | Interval in `timings.txt` | Endpoints |
 |---|---|

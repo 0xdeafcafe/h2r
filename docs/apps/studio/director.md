@@ -1,7 +1,7 @@
 # The Director
 
 Status: [Neural Incursion](incursion-neural.md) supports traversal and native actor placement. Studio also supports the Rush pilot, Firefight and the fixed Falls Road driving test. See [Not verified](#not-verified) for coverage.
-Code: `crates/apps/studio/src/director/` contains `live.rs` (adaptive Incursion), `run.rs` (Firefight), `expedition.rs` (Falls Road) and `brain/rush.rs` (shared session transport). The methods are in `crates/apps/studio/src/api/director.rs` and controls in `crates/apps/studio/src/ui/console/director.rs`.
+Code: `crates/apps/studio-director/src/director/` holds observations, terrain, site geometry and encounter policy. `crates/apps/studio/src/director/` contains `live.rs` (adaptive Incursion), `run.rs` (Firefight), `expedition.rs` (Falls Road) and `brain/rush.rs` (shared session transport). The methods are in `crates/apps/studio/src/api/director.rs` and controls in `crates/apps/studio/src/ui/console/director.rs`.
 Tests: `director/live/tests.rs`, `director/live/brain.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `api/director.rs`, `api/tests/director_scope_tests.rs`, `ui/console/director.rs`.
 Switch: none.
 

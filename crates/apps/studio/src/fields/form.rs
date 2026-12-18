@@ -356,7 +356,7 @@ pub fn notes(layout: &Layout) -> Vec<Value> {
 }
 
 /// Space inside a note's box, in points.
-const NOTE_PAD: f32 = 6.0;
+const NOTE_PAD: f32 = theme::GAP;
 
 /// A section's note in a box, under the section's rule.
 pub(super) fn note_box(ui: &Ui, text: &str) {
@@ -366,15 +366,18 @@ pub(super) fn note_box(ui: &Ui, text: &str) {
     ui.indent_by(NOTE_PAD);
     {
         let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
-        ui.text_wrapped(text);
+        let right = ui.cursor_pos()[0] + (width - 2.0 * NOTE_PAD).max(1.0);
+        let _wrap = ui.push_text_wrap_pos(right);
+        ui.text(text);
     }
     ui.unindent_by(NOTE_PAD);
     let bottom = ui.item_rect_max()[1] + NOTE_PAD;
     ui.get_window_draw_list()
         .add_rect([x, y], [x + width, bottom], theme::RULE)
-        .rounding(3.0)
+        .rounding(theme::CONTAINER_R)
         .build();
-    ui.dummy([0.0, NOTE_PAD]);
+    ui.set_cursor_screen_pos([x, bottom]);
+    ui.dummy([width, 0.0]);
 }
 
 impl Cx<'_, '_> {
@@ -523,6 +526,9 @@ mod tests {
             bar.buttons,
             Buttons { add: full, insert: full, duplicate: full, delete: None, delete_all: None }
         );
+        // The list head counts slots, the picker counts from the shown tab.
+        assert_eq!(crate::app::tag_structure::count_words(bar.count, bar.capacity), "2 of 2");
+        assert_eq!(bar.json()["buttons"]["add"], full.unwrap());
         assert_eq!(bar.json()["position"], "1 of 2");
         assert_eq!(bar.json()["opens"], "chips");
         assert_eq!(bar.json()["buttons"]["delete"], Value::Null);
@@ -537,6 +543,8 @@ mod tests {
         app.dispatch(crate::app::Action::Tag(clear));
         let bar = page(&app, &shown).remove(0);
         assert_eq!((bar.count, bar.open, bar.element.clone()), (0, false, None));
+        assert_eq!(crate::app::tag_structure::count_words(bar.count, bar.capacity), "0 of 2");
+        assert!(bar.json()["buttons"]["add"].is_null());
         assert_eq!(
             bar.buttons,
             Buttons {

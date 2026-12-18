@@ -278,6 +278,8 @@ the final result through that directory.
 | `H2_LIVE_*` | Live account, server and storage settings (`crates/apps/cli/src/play_live.rs`, `crates/live/live-server/src/standalone.rs`, `crates/live/live-worker/src/settings.rs`). |
 | `H2_XNET_*`, `H2_COOP_*` | XNet endpoint and network diagnostics, co-op overrides and test controls (`crates/live/live-hle/src/network_config.rs`, `crates/extensions/game-core/src/coop_live.rs`, `crates/apps/cmd-drive/src/coop_test_cmd.rs`). |
 | `H2_BENCH_WORLD` | Output directory for the [live World camera benchmark](../apps/studio/game-view.md#measure-a-moving-world). Enables the test’s own editor game. |
+| `H2_BENCH_WORLD_MAP` | Retail map stem for the World camera benchmark. Defaults to `lockout`. |
+| `H2_BENCH_WORLD_VARIANT` | The World camera benchmark uses `capped` for adaptive overscan (the default) or `fixes` for the same camera fixes with no overscan. |
 | `H2_DATA`, `H2_DISC`, `H2_XBE`, `H2_BENCH_*`, `H2_REPLACED_OUT`, `H2_DECLARED_OUT`, `H2_CENSUS_OUT` (the census test, lift-pruning.md), `H2_PLAYTEST_RETAIL_OUT` (a file the retail playtest-checks disc test writes its findings to), `H2_STRUCTURE_OUT` (a folder the structure import disc test keeps its log and GLB files in) and `H2_STRUCTURE_LEVEL` (the map that test sends out and back, by file stem; `crates/tools/starter-map/tests/disc.rs`) | Data directory, local disc and executable inputs, and parameters for individual test or benchmark harnesses. |
 | `H2_GUEST_LIVE_IN` | What a debug build does with a Rust call into a guest function that leaves a register the callee reads unset ([Live-in check](../recompiler/locate/locate.md#live-in-check)). Unset or `own`: panic when the callee's own code reads it, count the rest; `deep`: panic also when it passes the register to a callee that reads it; `strict`: panic on any register the analysis lists; `warn`: print each to stderr; `log:<path>`: append each to the file; `off`: nothing. Release builds check nothing. |
 | `H2_UPDATE_LIVE_IN=1` | The `guest_call_live_in` disc test (`crates/apps/boot`) writes the live-in check's table, `crates/hooking/guest-layout/src/entry/live_in/table.rs`, instead of failing when it is stale ([Live-in check](../recompiler/locate/locate.md#live-in-check)). |
@@ -361,7 +363,7 @@ Set by the platform scripts, the justfile and CI; the game reads none of them.
 
 | Switch | What |
 |---|---|
-| `H2_BUILD_SHA`, `H2_BUILD_BRANCH`, `H2_BUILD_UNIX` | Build identity shown in the watermark and the lab host's report. `H2_BUILD_SHA` and `H2_BUILD_BRANCH` override what `crates/apps/app/build.rs` reads from git; `H2_BUILD_UNIX` is the build time it records. |
+| `H2_BUILD_SHA`, `H2_BUILD_BRANCH`, `H2_BUILD_UNIX` | Build identity shown in the watermark and the lab host's report. The SHA and branch override what `crates/apps/app/build.rs` reads from Git. The time in Unix seconds overrides `SOURCE_DATE_EPOCH` for the app alone. |
 | `H2_ISO` | `just iso=PATH` default: the disc image, else `H2_DISC`, else `disc/halo2.iso` (`justfile`). |
 | `H2_IMAGE_LIB`, `H2_CENSUS_COMMIT` | `cargo xtask gen crash-census`: the image module whose pruned table the guest callouts are looked up in (default the agent image's fast module), and the commit label printed in the report (default `the working tree`). |
 | `H2_PARITY_BOOT_SECS`, `H2_PARITY_CALL_SECS` | `scripts/render-parity`: the bound on the game reaching gameplay (default 420) and on each other call (default 60), in seconds. |
@@ -481,7 +483,7 @@ The family rows in the tables here cover these names.
 | `H2_PROFILE*`, `H2_TIMELINE*`, `H2_FRAME_STATS*`, `H2_SAMPLE_*` | `H2_PROFILE` (output directory), `_HZ`, `_TOP`, `_CPU`; `H2_TIMELINE` (output file), `_CATS`; `H2_FRAME_STATS`, `_CSV`, `_FROM`; `H2_SAMPLE_DIR`, `H2_SAMPLE_SECONDS` ([profiling.md](../tools/perf/profiling.md)). |
 | `H2_PAD_*`, `H2_STEAM_*`, `H2_TOUCH_*`, `H2_VOICE_*` | Setting env names defined in `crates/extensions/game-core/src/setting_defs.rs`; `H2_PAD_SPEAKER*` and `H2_PAD_MUTE` are in [playstation-audio.md](../platform/audio/playstation-audio.md), `H2_PAD_CHECKPOINT` is a test input. |
 | `H2_OBJ_CACHE*` | `H2_OBJ_CACHE` (the object directory clang's objects and the fast tier's shard objects share; a leading `~/` is the home directory, `crates/recompiler/emit/src/compile.rs` `obj_dir_with`) and `H2_OBJ_CACHE_MAX` (its size cap: unset is 4 GiB, `off` keeps everything, [build-cache.md](../recompiler/emit/build-cache.md#stable-shards)). |
-| `H2_CACHE_DIR` | The cache directory `h2-jobpool` keeps its pools and binary in (`scripts/jobpool`; default `~/Library/Caches/h2recomp`); its tests point it at a temporary directory ([the job pool](../dev/build-speed.md#the-job-pool)). |
+| `H2_CACHE_DIR` | The cache directory for the `h2-jobpool` binary and service status (`scripts/jobpool`; default `~/Library/Caches/h2recomp`); its tests point it at a temporary directory ([the job pool](../dev/build-worktrees.md#the-job-pool)). |
 
 ## Waiting for a measurement
 

@@ -202,16 +202,17 @@ fn photo_card(ui: &Ui, height: f32, texture: Option<TextureId>, picture: Option<
     let (a, b) = ([x, y], [x + w, y + height]);
     let split = y + photo_h;
     let dl = ui.get_window_draw_list();
+    let radius = theme::CONTAINER_R;
     let clip = dl.push_clip_rect(a, b, true);
     match (texture, picture) {
         (Some(tex), Some(p)) => {
             let (uv0, uv1) = cover_uv(p.width as f32, p.height as f32);
-            dl.add_image(tex, a, [b[0], split], uv0, uv1, theme::IMAGE);
+            dl.add_image_rounded(tex, a, [b[0], split], uv0, uv1, theme::IMAGE, radius, dear_imgui_rs::DrawFlags::ROUND_TOP);
         }
         // The frame before the upload, or no picture.
-        _ => dl.add_rect(a, [b[0], split], theme::CANVAS).filled(true).build(),
+        _ => dl.add_rect(a, [b[0], split], theme::CANVAS).rounding(radius).flags(dear_imgui_rs::DrawFlags::ROUND_TOP).filled(true).build(),
     }
-    dl.add_rect([x, split], b, theme::BG).filled(true).build();
+    dl.add_rect([x, split], b, theme::BG).rounding(radius).flags(dear_imgui_rs::DrawFlags::ROUND_BOTTOM).filled(true).build();
     {
         let measured = {
             let _font = theme::push_title_at(ui, CAPTION_SIZE);
@@ -224,7 +225,7 @@ fn photo_card(ui: &Ui, height: f32, texture: Option<TextureId>, picture: Option<
     }
     // The rule between photo and band, then the card's edge, both inside it.
     dl.add_line([x, split + 0.5], [b[0], split + 0.5], theme::CONTROL_BORDER).build();
-    dl.add_rect([x + 0.5, y + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::CONTROL_BORDER).thickness(1.0).build();
+    dl.add_rect([x + 0.5, y + 0.5], [b[0] - 0.5, b[1] - 0.5], theme::CONTROL_BORDER).rounding(radius).thickness(1.0).build();
     drop(clip);
     drop(dl);
     if hovered {
@@ -275,10 +276,10 @@ fn version_text() -> String {
 pub(super) fn window(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let asked = app.dialogs.take_want("about");
     let mut want = asked.unwrap_or_else(|| ui.is_popup_open(POPUP));
-    let pad = theme::DIALOG_PADDING;
+    let (pad, header) = (theme::WINDOW_PADDING, theme::PANE_HEAD_H);
     let footer = theme::space().section_gap + theme::control_h();
     let content = [LEFT_W + GAP + MIDDLE_W + GAP + FRAME_W, COLUMN_H + footer];
-    let size = [content[0] + 2.0 * pad[0] + 4.0, content[1] + 2.0 * pad[1] + theme::DIALOG_HEADER_H + 4.0];
+    let size = [content[0] + 2.0 * pad[0] + 4.0, content[1] + 2.0 * pad[1] + header + 4.0];
     let still = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
     controls::dialog(ui, POPUP, &mut want, size, size, || {
         ABOUT_WANTED.with(|w| w.set(true));

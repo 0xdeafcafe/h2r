@@ -235,14 +235,13 @@ pub(super) fn details_text(s: &Screen<'_>) -> String {
     out.join("\n")
 }
 
-/// The screen's text column: `[left inset, top inset, width]` inside a
-/// `w` x `h` World. Narrow and short panes keep small insets.
-pub(super) fn column(w: f32, h: f32) -> [f32; 3] {
+/// The screen's text column: `[left inset, width]` inside a `w`-wide
+/// World. Narrow panes keep small insets.
+pub(super) fn column(w: f32) -> [f32; 2] {
     let margin = (w * 0.06).clamp(6.0, 24.0);
     let width = (w - 2.0 * margin).clamp(1.0, 620.0);
     let left = ((w - width) * 0.5).max(0.0).round();
-    let top = if h < COMPACT_H { 8.0 } else { (h * 0.15).min(72.0).round() };
-    [left, top, width]
+    [left, width]
 }
 
 /// Draw the screen over `[x, y, w, h]`, inside a pane of exactly that
@@ -272,7 +271,7 @@ thread_local! {
 
 /// The card's inset: a dialog body's, smaller in a short pane.
 pub(super) fn card_pad(compact: bool) -> [f32; 2] {
-    if compact { [8.0, 6.0] } else { [16.0, 14.0] }
+    if compact { [theme::GAP; 2] } else { theme::WINDOW_PADDING }
 }
 
 /// The card's top inside a pane `h` tall for a card `card_h` tall: a
@@ -289,7 +288,7 @@ pub(super) fn card_top(h: f32, card_h: f32, compact: bool) -> f32 {
 /// once.
 fn body(ui: &Ui, w: f32, h: f32, s: &Screen<'_>) -> Option<Act> {
     let compact = h < COMPACT_H;
-    let [left, _, width] = column(w, h);
+    let [left, width] = column(w);
     let top = card_top(h, CARD_H.with(Cell::get), compact);
     let [ox, oy] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([ox + left, oy + top]);
@@ -301,11 +300,12 @@ fn body(ui: &Ui, w: f32, h: f32, s: &Screen<'_>) -> Option<Act> {
     let (bg, edge, round, inset) = (
         ui.push_style_color(StyleColor::ChildBg, theme::POPUP),
         ui.push_style_color(StyleColor::Border, theme::RULE_STRONG),
-        ui.push_style_var(StyleVar::ChildRounding(6.0)),
+        ui.push_style_var(StyleVar::ChildRounding(theme::CONTAINER_R)),
         ui.push_style_var(StyleVar::WindowPadding(pad)),
     );
     let flags = ChildFlags::BORDERS | ChildFlags::AUTO_RESIZE_Y | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
     crate::theme::scroll_region(ui, CARD_ID, [width, 0.0], dear_imgui_rs::WindowFlags::empty(), flags, "the recovery card", || {
+        let _face = theme::panel_face(ui, true);
         act = card(ui, s, compact, (width - 2.0 * pad[0]).max(1.0));
         // The height the card asks for, measured this frame as AUTO_RESIZE_Y
         // will size it next frame: its rows and the inset below them. The
@@ -330,7 +330,7 @@ fn card(ui: &Ui, s: &Screen<'_>, compact: bool, width: f32) -> Option<Act> {
     // Every line wraps at the card's edge.
     let _wrap = ui.push_text_wrap_pos(0.0);
     head(ui, s, compact, width);
-    ui.dummy([0.0, if compact { 2.0 } else { 6.0 }]);
+    theme::gap_after_item(ui, theme::GAP);
     // The way out comes before the details, so it is in view in any pane.
     let act = actions(ui, s);
     let context = context_line(s.phase, s.map, s.run);
@@ -521,7 +521,7 @@ pub(super) fn starting_title(s: &Starting) -> String {
 /// the top of the World, over the picture, saying for how long and why
 /// (`play::recovery::busy`), so a still frame is never silent.
 pub(crate) fn busy(ui: &Ui, [x, y, w, _h]: [f32; 4], line: &str) {
-    let pad = [10.0, 6.0];
+    let pad = theme::WINDOW_PADDING;
     let text = theme::fit(ui, line, (w - 2.0 * pad[0] - 16.0).max(1.0));
     let [tw, th] = ui.calc_text_size(&text);
     let size = [tw + 2.0 * pad[0], th + 2.0 * pad[1]];
@@ -529,9 +529,9 @@ pub(crate) fn busy(ui: &Ui, [x, y, w, _h]: [f32; 4], line: &str) {
     let draw = ui.get_window_draw_list();
     draw.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::faded(theme::BG, 0.88))
         .filled(true)
-        .rounding(6.0)
+        .rounding(theme::CONTAINER_R)
         .build();
-    draw.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::WARN).rounding(6.0).build();
+    draw.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::WARN).rounding(theme::CONTAINER_R).build();
     let text_at = [at[0] + pad[0], at[1] + pad[1]];
     draw.add_text(text_at, theme::TEXT, &text);
     controls::record_overlay(&text, text_at, [tw, th]);
@@ -1049,13 +1049,11 @@ mod tests {
 
     #[test]
     fn the_column_stays_inside_the_world_at_every_size() {
-        for (w, h) in [(240.0, 160.0), (380.0, 480.0), (900.0, 640.0), (1440.0, 900.0), (12.0, 12.0)] {
-            let [left, top, width] = column(w, h);
-            assert!(left >= 0.0 && left + width <= w + 0.5, "{w}x{h}: {left} + {width}");
-            assert!(top < h, "{w}x{h}: top {top}");
+        for w in [240.0, 380.0, 900.0, 1440.0, 12.0] {
+            let [left, width] = column(w);
+            assert!(left >= 0.0 && left + width <= w + 0.5, "{w}: {left} + {width}");
             assert!(width <= 620.0);
         }
-        assert_eq!(column(240.0, 160.0)[1], 8.0, "a short pane starts near the top");
     }
 
     /// The primary action, Stop and More are drawn inside the World's
@@ -1160,6 +1158,8 @@ mod tests {
 
     #[test]
     fn the_card_sits_a_little_above_the_middle_and_scrolls_when_taller() {
+        assert_eq!(card_pad(true), [8.0, 8.0]);
+        assert_eq!(card_pad(false), [12.0, 8.0]);
         assert_eq!(card_top(600.0, 200.0, false), 180.0);
         assert_eq!(card_top(600.0, 900.0, false), 8.0, "taller than the pane: from the top, scrolling");
         assert_eq!(card_top(200.0, 100.0, true), 8.0, "a short pane starts near the top");

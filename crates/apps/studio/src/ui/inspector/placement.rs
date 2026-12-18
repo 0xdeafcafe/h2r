@@ -305,6 +305,30 @@ fn reset(ctx: &Ctx, f: &FieldDef, out: &mut Out) {
     }
 }
 
+/// A palette or tag reference's shown name and glyph mark, shared by the
+/// row's label placement and its value menu.
+fn reference_preview(ctx: &Ctx, f: &FieldDef, first: Value, mixed: bool) -> Option<(String, Mark)> {
+    if mixed {
+        return Some(("Mixed".to_owned(), Mark::None));
+    }
+    let shown = |r: TagRef| {
+        (tag_api::path_name(ctx.scenario.tag_name(r.id).unwrap_or(""), r.group), glyph(theme::type_glyph::tag(r.group)))
+    };
+    match (f.role, first) {
+        (Role::PaletteIndex, Value::Int(x)) => {
+            let palette = &ctx.scenario.block(ctx.kind).palette;
+            let entry = usize::try_from(x).ok().and_then(|i| palette.get(i)).filter(|r| !r.is_none());
+            Some(match entry {
+                Some(r) => shown(*r),
+                None if x < 0 => ("None".into(), Mark::None),
+                None => (format!("Missing entry {x}"), Mark::None),
+            })
+        }
+        (_, Value::Tag(r)) => Some(if r.is_none() { ("None".into(), Mark::None) } else { shown(r) }),
+        _ => None,
+    }
+}
+
 /// The row of field `f`, whose first selected value is `first`.
 #[allow(clippy::too_many_arguments)]
 fn row(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, values: &[Value], state: &mut InspectorState, out: &mut Out) {
@@ -342,7 +366,13 @@ fn row(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, values: &[Value],
         return;
     }
     let label = Label { text: &text, unit: words::unit(f), help: &help, mixed, shipped: was.as_deref() };
-    let hit = props::label(ui, f.name, &label);
+    let reserve = 2.0 * (theme::control_h() + 2.0);
+    let preview = reference_preview(ctx, f, first, mixed);
+    let hit = match (f.role, &preview) {
+        (Role::Position | Role::Rotation, _) => props::transform_label(ui, f.name, &label),
+        (_, Some((shown, mark))) => props::menu_label(ui, f.name, &label, shown, *mark, reserve),
+        _ => props::label(ui, f.name, &label),
+    };
     if hit.reset {
         reset(ctx, f, out);
     }
@@ -357,7 +387,7 @@ fn row(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, values: &[Value],
                 tip: "",
             };
             let decimals = if ctx.step < 0.05 { 3 } else { 2 };
-            let e = props::axes(ui, &[axis(0, "X"), axis(1, "Y"), axis(2, "Z")], (ctx.step * 0.5).max(0.001), decimals);
+            let e = props::transform_axes(ui, &[axis(0, "X"), axis(1, "Y"), axis(2, "Z")], (ctx.step * 0.5).max(0.001), decimals);
             take(e, out, |(k, x)| (f.name, FieldEdit::Component(k, x)));
             menu |= e.menu;
         }
@@ -373,7 +403,7 @@ fn row(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, values: &[Value],
                     tip: tips[axis],
                 }
             };
-            let e = props::axes(ui, &[axis(0, "X"), axis(1, "Y"), axis(2, "Z")], 0.5, 1);
+            let e = props::transform_axes(ui, &[axis(0, "X"), axis(1, "Y"), axis(2, "Z")], 0.5, 1);
             take(e, out, |(axis, x)| {
                 let (k, sign) = axis_component(true, axis);
                 (f.name, FieldEdit::Component(k, sign * x.to_radians()))
@@ -420,10 +450,8 @@ fn row(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, values: &[Value],
                 },
             };
             let choices: Vec<Choice> = (-1..palette.len() as i64).map(choice).collect();
-            let now = choice(x);
             let target = entry(x).copied().filter(|r| !mixed && ctx.scenario.tags.contains_key(&r.id));
-            let (shown_text, shown_mark) = if mixed { ("Mixed".to_owned(), Mark::None) } else { (now.text.clone(), now.mark) };
-            let reserve = 2.0 * (theme::control_h() + 2.0);
+            let (shown_text, shown_mark) = preview.clone().unwrap_or_default();
             if let Some(i) = props::menu(ui, &format!("{}-palette", f.name), &shown_text, shown_mark, "", (!mixed).then_some(x), &choices, &mut state.search, reserve) {
                 out.edits.push((f.name, FieldEdit::Set(Value::Int(i))));
                 out.done = true;
@@ -461,12 +489,7 @@ fn row(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, values: &[Value],
             }))
             .collect();
             let at = if r.is_none() { Some(-1) } else { tags.iter().position(|(o, _)| *o == r).map(|i| i as i64) };
-            let (shown_text, shown_mark) = match (mixed, r.is_none()) {
-                (true, _) => ("Mixed".to_owned(), Mark::None),
-                (false, true) => ("None".to_owned(), Mark::None),
-                (false, false) => (text(r), glyph(theme::type_glyph::tag(r.group))),
-            };
-            let reserve = 2.0 * (theme::control_h() + 2.0);
+            let (shown_text, shown_mark) = preview.unwrap_or_default();
             if let Some(i) = props::menu(ui, &format!("{}-tag", f.name), &shown_text, shown_mark, "", at.filter(|_| !mixed), &choices, &mut state.search, reserve) {
                 let picked = usize::try_from(i).ok().and_then(|i| tags.get(i)).map_or(TagRef::NONE, |t| t.0);
                 out.edits.push((f.name, FieldEdit::Set(Value::Tag(picked))));

@@ -7,13 +7,16 @@ Halo 2 ships with 39 built-in game variants (Slayer, Rockets, Ninjanaut,
 Crazy King and so on). This adds thirteen classics the community set up by
 hand in custom games, a practice mode (Superbounce) and four scripted
 modes (Siege, Gun Game, Race and VIP), as extra built-ins.
+
 Each is a script compiled into the game
 ([rules-variants.md](rules-variants.md#built-in-list-entries)): its list
 entry, its description and its row come from the script, and its record
 names the script. The script header files it in one of seven retail rows or three custom rows
 after Territories ([Tweakers](#tweakers)). Siege has its own row,
-and Hide and Seek and Superbounce appear in Party Games. Community variants carry a
-"two players" icon where the retail ones carry a padlock. Like the retail
+and Hide and Seek and Superbounce appear in Party Games.
+
+Community variants carry a "two players" icon where the retail ones
+carry a padlock. Like the retail
 built-ins they cannot be edited in place: choosing Edit asks for a name and
 makes a copy, which is an ordinary saved variant.
 
@@ -22,8 +25,10 @@ Code: `crates/extensions/game-core/src/community_variants.rs`, installed by the 
 No game data is in the repository. Addresses are guest virtual addresses of
 the retail XBE (SHA-256 `03215919…935d`), named only as hook points. The
 layouts below were read from the XBE with `h2 disasm` and checked against
-`mainmenu.map` with a scratch reader in `$TMPDIR`. The settings are named
-in each variant's script (`rules::settings` maps the names to the
+`mainmenu.map` with a scratch reader in `$TMPDIR`.
+
+The settings are named in each variant's script
+(`rules::settings` maps the names to the
 editor's setting and value numbers). They are the values a player picks,
 written out per variant; no retail table was copied.
 
@@ -81,8 +86,10 @@ entry it:
 The padlock is not drawn by the list. It is part of each built-in name in
 the `goof` tag's strings: the name, a space and U+E008, a private-use glyph
 every game font carries ([button-icons.md](../../platform/input/button-icons.md) on the
-`button-icons` branch lists the range). Built-in content is told apart from
-saved content by bit 21 of its content handle (tested at `0x148a2c` and
+`button-icons` branch lists the range).
+
+Built-in content is told apart from saved content by bit 21 of its
+content handle (tested at `0x148a2c` and
 `0x217300`), not by its name. A built-in can be played and copied but not
 edited or deleted: the game refuses deletion, and Edit first asks for a
 name for a copy. A copy is written as a normal saved variant.
@@ -115,7 +122,9 @@ U+E000 to U+E008 are small symbols every font maps: three faces, a box, a
 fourth face, a camera, two people (U+E006), a download arrow (U+E007) and the
 padlock (U+E008). Only one retail string uses U+E006 (a guest gamertag
 format). Two people means "made by players", so the community variants use
-it. The game-variant store's variants (rules-engine.md, "Live game
+it.
+
+The game-variant store's variants (rules-engine.md, "Live game
 variants in the game") carry the download arrow, U+E007, which no retail
 name uses: made elsewhere and brought in. No glyph is added or changed. If a purpose-made picture is wanted later,
 the `button-icons` branch shows how to add one at an unused code point
@@ -240,8 +249,10 @@ community variants' at `0xa0fd0000`, the store's at `0xa0fd8000`
 A store variant's entry (`game_variants::inject::entries`) is its list
 type, its record's value of every setting of its type that the `sily`
 pages offer, and a description number. A value the editor does not
-offer leaves the variant out, by name. Its ids are a private range of
-their own, `0x00ffe200..=0x00ffe2ff` (`ui_kit::ids` family "game
+offer leaves the variant out, by name.
+
+Its ids are a private range of their own, `0x00ffe200..=0x00ffe2ff`
+(`ui_kit::ids` family "game
 variants"): names at `+i`, descriptions at `+0x80 + i`, a shared line at
 `+0xff`. Description numbers 94 to 99 name the first six variants'
 descriptions and 100 the shared line ("A game variant from this
@@ -276,6 +287,7 @@ found by its list name and engine. From then the built-in names its
 script, so a game on it runs the script (every listed script is compiled
 in, `rules::runtime::compiled_in`), and a copy Edit makes keeps the
 block. Store entries have their bundle blocks restored at the same point.
+
 For index 6 the loader uses the Slayer template. The wrapper puts index 6
 back on the record and clears the type area before a player can select,
 copy or edit it. Common settings and the display name survive.
@@ -294,6 +306,10 @@ fetch is in the store, at the next screen request:
 | 3 | `0x149f88` on that copy, the wrapper's flag set | the game's own loader files them: defaults, the setter, the check, then `0x217080` appends each to the content list, at most 101 |
 | 4 | `write_blocks` | their bundle blocks on the new records |
 | 5 | the request (`Ret::tail` to `0x149f49`) | through the whole chain again, with its own return address, so the hooks inside see it as before |
+
+Both the initial load and the append skip a store variant when a listed
+built-in has the same name and full script hash, and log the reason once
+per name and hash.
 
 `0x149f88` and what it calls write nothing global but the content
 list, and `0x217080` only appends: the records already filed keep their
@@ -370,21 +386,27 @@ The list handler embeds nine item widgets (`0x2c55f8`) and a list scrolls when i
 has more rows than item widgets, so the "add items" hook (`0x24bb60`) links
 two extra widgets (`layout_glue::GAME_TYPE_VTABLE`, vtable `0x45cad8`).
 
-Both pickers show each row's picture from the UI package's images appended to
-`mp_games`. Incursion uses the Firefight picture and requires a lobby launch. The pause menu omits it.
+Each row has a 256 by 128 picture in both Select Game panes
+(`game_type_picture::pane_image`) and a 40 by 40 icon in the pregame
+lobby (`ui_kit::dialog::icon::for_mode`). The table gives the image
+indices in the [UI package](../../extensions/game/adding-ui.md#7-art-for-a-new-screen).
+If the map lacks an image the widget keeps its own picture.
+Incursion requires a lobby launch and the pause menu omits it.
 
-| Type | Row | Examples |
-|---|---|---|
-| `party` | Party Games | Zombies, Gun Game, Hide and Seek, Bounce Practice, Glitch Hunt, Superbounce |
-| `firefight` | Firefight | Director wave sets, including map-specific variants such as Basin on Beaver Creek |
-| `siege` | Siege | Siege |
-| `incursion` | Incursion | Solo expedition with a generated map |
+| Type | Row | Pane (`mp_games`) | Icon (`mp_games2`) | Examples |
+|---|---|---|---|---|
+| `party` | Party Games | 12 | 21 | Zombies, Gun Game, Hide and Seek, Bounce Practice, Glitch Hunt, Superbounce |
+| `firefight` | Firefight | 13 | 11 | Director wave sets, including map-specific variants such as Basin on Beaver Creek |
+| `siege` | Siege | 14 | 19 | Siege |
+| `incursion` | Incursion | 15 | 22 | Solo expedition with a generated map |
 
 `community_variants::filed_type` reads the type of the script named by
 the record's hash prefix. A renamed save stays in the same row. During
 loading, the listed name with its icon identifies a built-in before it
-has a script reference. A record whose script is unavailable uses its
-retail template's row. The script index uses Slayer as that template.
+has a script reference.
+
+A record whose script is unavailable uses its retail template's row.
+The script index uses Slayer as that template.
 
 The game stores a save's physical content category when it writes the
 save. For each visible row, `tweakers` enumerates the seven categories

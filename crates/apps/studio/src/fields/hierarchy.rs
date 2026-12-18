@@ -40,7 +40,7 @@ pub(super) fn row_backdrop(ui: &Ui, selected: bool) {
     }
 }
 
-/// A list's header line: a band the field rows do not have, from `top` to
+/// An embedded list's header line: a band the field rows do not have, from `top` to
 /// `right`.
 pub(super) fn header_band(ui: &Ui, top: [f32; 2], right: f32, selected: bool) {
     let max = [right, top[1] + ui.frame_height()];

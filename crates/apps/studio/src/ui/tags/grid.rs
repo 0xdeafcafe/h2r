@@ -12,10 +12,11 @@
 //!  │  sound › weapons › name ⎘                                                 │
 //! B│Wave  Tag data  Bytes  Live ●  Changes ●3                               ⟩│ TABS_H 32
 //! C│(the tab's tools: search, views, filters)                                │ TOOLBAR_H 34
+//!  │Description · storage · range · Disc · Saved                              │ HELP_H 20
 //! D│Sound › Flags                                                           ⎘│ PATH_BAR_H 28
 //! E├──────────────┬───────────────────────────────────────┬────────────────┤
-//!  │Outline     ⋯ │▌Label ......... ? │ value ≤ 280  unit ⋯│Preview ──── ⟩  │
-//!  │▾ Sound    13 │▌Label ......... ? │ value ≤ 280       ⋯│                │
+//!  │Outline     ⋯ │▌Label .........   │ value ≤ 280  unit ⋯│Preview ──── ⟩  │
+//!  │▾ Sound    13 │▌Label .........   │ value ≤ 280       ⋯│                │
 //! F│path · +0x4C · 8 bytes        ! 1 problem      ● Live · lockout  Halo 2 Xbox│ STATUS_H 24
 //! ```
 //!   every pane's first row on one top edge; panes have no inset; a grip
@@ -36,27 +37,33 @@ pub use sheet::{LABEL as LABEL_MAX, LABEL_SMALL as LABEL_MIN, VALUE, WIDE};
 /// The one left edge, points in from the document's window edge (and the
 /// same in from its right edge): the head's kind tile, the first tab's
 /// text, the toolbar's first control, the path bar's first crumb, the
-/// state bands, the status bar's first fact and the cards' outer left.
+/// state bands, the status bar's first fact and the first section title row.
 /// Every band and pane window of the document takes it as its horizontal
 /// padding, so a pane's own x 0 is on the edge.
-pub const EDGE: f32 = 12.0;
+pub const EDGE: f32 = theme::WINDOW_PADDING[0];
 /// The bands' heights, top to bottom (docs/apps/studio/design-standards.md,
 /// "The tag document grid"): A the head, B the tabs, C the toolbar, D the
 /// path bar ([`PATH_BAR_H`]), E the body (the rest), F the status bar.
-pub const HEAD_H: f32 = 56.0;
+pub const HEAD_H: f32 = theme::PANE_HEAD_H;
 pub const TABS_H: f32 = 32.0;
 pub const TOOLBAR_H: f32 = 34.0;
+/// One caption below the tools, also reserved while the cursor is clear.
+pub const HELP_H: f32 = 20.0;
 pub const STATUS_H: f32 = 24.0;
 /// The head's second row, where the commands go on a document under
-/// [`HEAD_TWO_ROWS_UNDER`] wide.
+/// [`HEAD_TWO_ROWS_UNDER`] wide. The folded aside's rail took 12 pt more
+/// from the document when every rail became one, so this moved with it.
 pub const HEAD_ROW2_H: f32 = 34.0;
-pub const HEAD_TWO_ROWS_UNDER: f32 = 560.0;
+pub const HEAD_TWO_ROWS_UNDER: f32 = 560.0 + (theme::RAIL_W - 28.0);
 /// The gap between the parts of a row.
 pub const GAP: f32 = sheet::GAP;
 /// The gap between two rows: the form density's item spacing.
 pub const ROW_GAP: f32 = theme::Density::Form.space().item_spacing[1];
-/// The gap between two section cards (`CARD_GAP`), and above a section.
-pub const SECTION_GAP: f32 = 12.0;
+/// Vertical gap between two sections.
+pub const SECTION_GAP: f32 = theme::Density::Form.space().section_gap;
+/// The aside and its folded rail keep their panel spacing.
+pub const ASIDE_ROW_GAP: f32 = theme::Density::Comfortable.space().item_spacing[1];
+pub const ASIDE_SECTION_GAP: f32 = theme::CARD_GAP;
 /// The change bar's gutter, left of the field labels: a field's label
 /// stands on the edge, its bar in the gutter.
 pub const GUTTER: f32 = sheet::LEAD;
@@ -65,6 +72,30 @@ pub const GUTTER: f32 = sheet::LEAD;
 /// 24 on Tag data, 22 compact).
 pub fn row() -> f32 {
     theme::control_h()
+}
+
+/// Centre the row inside the common pane head.
+pub fn head_inset(row: f32) -> f32 {
+    ((HEAD_H - row) * 0.5).round()
+}
+
+/// A head first in a window includes its top padding. Nested heads
+/// start at the cursor. Keep both in the window's scroll coordinates.
+pub fn head_top(ui: &dear_imgui_rs::Ui) -> f32 {
+    let y = ui.cursor_pos()[1];
+    let top = ui.cursor_screen_pos()[1];
+    if y <= EDGE { top - y } else { top }
+}
+
+/// Centre a normal control row without changing its hit height.
+pub fn head_row(ui: &dear_imgui_rs::Ui) {
+    ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], head_top(ui) + head_inset(row())]);
+}
+
+/// The outline and preview start flush. Inset their head contents once,
+/// leaving enough width for the menu or fold control at the far end.
+pub fn side_head([x, y]: [f32; 2], width: f32, row: f32) -> ([f32; 2], f32) {
+    ([x + EDGE, y + head_inset(row)], (width - 2.0 * EDGE).max(1.0))
 }
 
 /// Bound the sheet after reclaiming any unused outline column. The
@@ -84,6 +115,18 @@ pub fn fit_form(panes: &mut super::layout::Panes) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pane_heads_share_the_document_height_in_every_density() {
+        use theme::Density;
+        assert_eq!((HEAD_H, EDGE, GAP), (56.0, 12.0, 8.0));
+        assert_eq!(crate::ui::controls::page_head::band_h(), HEAD_H);
+        for d in [Density::Comfortable, Density::Form, Density::Compact] {
+            let row = d.space().control_h;
+            assert_eq!(row + 2.0 * head_inset(row), HEAD_H);
+            assert_eq!(d.space().window_padding, [EDGE, GAP]);
+        }
+    }
 
     /// One left edge and at most 800 pt, with all spare room given to
     /// the open aside, even if a single section needs no outline.
@@ -109,6 +152,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(ROW_GAP, 4.0);
+        assert_eq!((ROW_GAP, SECTION_GAP), (4.0, 8.0));
+        assert_eq!((ASIDE_ROW_GAP, ASIDE_SECTION_GAP), (4.0, 8.0));
     }
 }

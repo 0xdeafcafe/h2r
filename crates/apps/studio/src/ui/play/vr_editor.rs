@@ -362,12 +362,15 @@ impl super::PlayUi {
         // Seven rows show; more scroll, so the list never runs off the window.
         let shown = self.play.vr.recordings.len().min(7);
         if shown > 0 {
-            let height = shown as f32 * ui.text_line_height_with_spacing() + 4.0;
-            theme::fixed_pane(ui, "##vr-rec-list", [0.0, height], || {
+            // The rows are the shared list rows, one pitch each: they fill
+            // the pane and reach no further than its edge.
+            let _off = theme::off(ui, self.play.bench.playing.then_some("Stop the replay first"));
+            theme::fixed_pane(ui, "##vr-rec-list", [0.0, shown as f32 * theme::row_h()], || {
                 for f in self.play.vr.recordings.clone() {
                     let replaying = self.play.bench.playing && file.as_deref() == Some(f.name.as_str());
                     let line = format!("{}  ·  {:.0} s{}##vr-rec-{}", f.name, f.span_s, if replaying { "  ·  replaying" } else { "" }, f.name);
-                    if ui.selectable_config(line).selected(file.as_deref() == Some(f.name.as_str())).disabled(self.play.bench.playing).build() {
+                    // The menu stays open: Speed and Replay follow the pick.
+                    if controls::ListRow::new(&line, file.as_deref() == Some(f.name.as_str())).keep_open().draw(ui) {
                         self.play.vr.picked = Some(f.name.clone());
                         self.play.request(R::Bench(BenchOp::Source { mode: SourceMode::Replay, file: Some(f.name), speed: None }));
                     }
@@ -585,8 +588,8 @@ impl super::PlayUi {
         let end = [x + area[0], y + area[1]];
         {
             let dl = theme::paint();
-            dl.add_rect([x, y], end, theme::VIEWPORT_BG).rounding(6.0).filled(true).build();
-            dl.add_rect([x + 0.5, y + 0.5], [end[0] - 0.5, end[1] - 0.5], theme::HAIRLINE).rounding(6.0).build();
+            dl.add_rect([x, y], end, theme::VIEWPORT_BG).rounding(theme::CONTAINER_R).filled(true).build();
+            dl.add_rect([x + 0.5, y + 0.5], [end[0] - 0.5, end[1] - 0.5], theme::HAIRLINE).rounding(theme::CONTAINER_R).build();
         }
         match self.vr_texture(app, gpu, view) {
             Some((tex, uv0, uv1, aspect)) => {
@@ -598,6 +601,7 @@ impl super::PlayUi {
                 let (aw, ah) = (area[0] - 2.0 * inset, area[1] - 2.0 * inset);
                 let (pw, ph) = if aw / ah > aspect { (ah * aspect, ah) } else { (aw, aw / aspect) };
                 ui.set_cursor_screen_pos([x + inset + (aw - pw) * 0.5, y + inset + (ah - ph) * 0.5]);
+                let _image = ui.push_style_var(dear_imgui_rs::StyleVar::ImageRounding(theme::CONTAINER_R));
                 ui.image_config(tex, [pw.floor(), ph.floor()]).uv0(uv0).uv1(uv1).build();
             }
             None => {

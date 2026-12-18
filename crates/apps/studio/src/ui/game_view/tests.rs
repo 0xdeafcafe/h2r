@@ -384,12 +384,64 @@ fn overlay_and_pick_use_the_displayed_frame_even_when_input_is_ahead() {
         position: [1.0, 2.0, 3.0], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0],
         fov: std::f32::consts::FRAC_PI_2, near: 0.1, far: 500.0,
     };
-    let camera = picture_camera(requested, Some(drawn), [800, 800], [800.0, 400.0]);
+    let crop = crate::play::pane_size::cover([800., 400.], [800, 800]);
+    let camera = picture_camera(requested, Some(drawn), [800, 800], crop);
     assert_eq!(camera.eye(), drawn.position);
     assert_eq!(camera.forward(), drawn.forward);
     assert!((camera.fov_y - 2.0 * 0.5f32.atan()).abs() < 1e-5);
-    let old = picture_camera(requested, None, [800, 400], [800.0, 400.0]);
+    let full = [0., 0., 1., 1.];
+    let old = picture_camera(requested, None, [800, 400], full);
     assert_eq!(old, requested.camera(2.0));
     let invalid = agent_proto::picture::PictureCamera { fov: f32::NAN, ..drawn };
-    assert_eq!(picture_camera(requested, Some(invalid), [800, 400], [800.0, 400.0]), old);
+    assert_eq!(picture_camera(requested, Some(invalid), [800, 400], full), old);
+}
+
+#[test]
+fn world_camera_overscan_keeps_the_editor_lens_and_pick_rays() {
+    use crate::play::pane_size::{crop, drawn_scale, in_frame};
+    for frame in [[1248, 702], [702, 1248], [1300, 1300]] {
+        let aspect = frame[0] as f32 / frame[1] as f32;
+        let mut editor = looking_at([3., 2., 1.]).camera(aspect);
+        editor.fov_y = crate::camera::vertical_of(70.);
+        let wide = Pose::of(&editor, aspect).unwrap().padded(1.3);
+        let full = wide.camera(aspect);
+        // Even when the next request is already in flight, sample
+        // with the lens carried by the frame that's on screen.
+        let scale = drawn_scale(full.fov_y, (editor.fov_y * 0.5).tan());
+        assert!((scale - 1.3).abs() < 1e-5);
+        let rect = crop(frame.map(|s| s as f32), frame, scale);
+        let shown = picture_camera(wide, None, frame, rect);
+        assert!((shown.fov_y - editor.fov_y).abs() < 1e-5);
+        for uv in [[0., 0.], [0.2, 0.9], [0.5, 0.5], [1., 1.]] {
+            let [x, y] = in_frame(rect, uv);
+            let game = full.ray(x, y, aspect);
+            let pick = shown.ray(uv[0], uv[1], aspect);
+            for (a, b) in game.dir.into_iter().zip(pick.dir) {
+                assert!((a - b).abs() < 1e-5);
+            }
+        }
+    }
+}
+
+#[test]
+fn world_camera_overscan_supplies_real_pixels_during_turns_and_flight() {
+    use crate::play::{pane_size, predict::{View, warp}};
+    let frame = [1248, 780];
+    let aspect = 1.6;
+    let rect = pane_size::crop([960., 600.], frame, 1.30);
+    assert_eq!(pane_size::Drawn::cropped([960, 600], frame, rect).shown, [960, 600]);
+    let at = |eye, yaw: f32| {
+        let half = (crate::camera::vertical_of(70.) * 0.5).tan() * 1.30;
+        View::new(eye, [yaw.cos(), yaw.sin(), 0.], [0., 0., 1.], 2. * half.atan()).unwrap()
+    };
+    let drawn = at([0.; 3], 0.);
+    // 100 ms at 200 points/s or at the default 12 wu/s flight speed.
+    let turn = 0.10 * 1.2;
+    for now in [at([0.; 3], turn), at([0.; 3], -turn), at([0., 1.2, 0.], 0.)] {
+        let grid = warp(&drawn, &now, aspect, rect).unwrap();
+        assert!(grid.iter().all(|uv| uv.is_some_and(|p| p.into_iter().all(|x| (0.0..=1.0).contains(&x)))));
+    }
+    // At 170 ms the outer edge is beyond even the widest crop.
+    let grid = warp(&drawn, &at([0.; 3], 0.17 * 1.2), aspect, rect).unwrap();
+    assert!(grid.iter().flatten().any(|uv| !(0.0..=1.0).contains(&uv[0])));
 }

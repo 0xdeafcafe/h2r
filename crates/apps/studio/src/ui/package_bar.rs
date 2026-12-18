@@ -284,7 +284,7 @@ fn run(app: &mut App, ask: Ask, dialogs: bool, actions: &mut Vec<Action>) {
             if !dialogs {
                 return;
             }
-            match rfd::FileDialog::new()
+            match crate::ui::file_dialog::FileDialog::new()
                 .set_title("Import a package")
                 .add_filter("Package", &[::workspace::h2pkg::EXT])
                 .pick_file()

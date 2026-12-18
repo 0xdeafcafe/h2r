@@ -72,13 +72,15 @@ The job gives the source the prompt with the slot's needs added
 (`imagegen::compose_prompt`): its size, a transparent background when the
 format keeps alpha, and how the references are meant (match their style,
 palette, line weight and framing, not their subject). It keeps the
-source's picture as `generated.png`, then fits it (`imagegen::fit`). The
-picture is resampled with the Textures tool's filter: stretched when the
-aspects are within a tenth, else centred on transparent pixels. Then
+source's picture as `generated.png`, then fits it (`imagegen::fit`).
+
+The picture is resampled with the Textures tool's filter: stretched when
+the aspects are within a tenth, else centred on transparent pixels. Then
 each pixel is rounded to what the slot's format stores and its decoder
 gives back. The uncompressed formats round as `assets::encode` stores
 them and `gfx::convert` reads them. The DXT formats encode each 4 by 4
 block with `assets::encode::encode_block` and decode it with `gfx::dxt`.
+
 The fitted picture, `fitted.png`, is what the game shows. A slot of a
 format that is not a picture (`P8`, bump, float) is `REFUSED`, and so is
 a cube map or a volume. A slot with a `bitmap.reshape` asked for is
@@ -289,7 +291,15 @@ owner's side is [Reviewing agent work](../guide/editor-guide-content.md#reviewin
 | `review.wait` | `id` or `any` (with `after?`), `timeout_ms` | `{resolved, item, seq, waited_ms}` |
 
 An item is `{id, kind, title, note, target, state, comment, image_job,
-candidate, prompt, created_unix, seq}`. `kind` and `target` go together:
+candidate, prompt, created_unix, seq, map}`. `map` is the map that was
+open when the item was added, `null` in a list written before it was
+kept. `kind` and `target` go together:
+
+A picture for a bitmap slot lives in a map. With no map open, opening,
+regenerating or accepting the item opens the map it was queued in (an
+older item's: the main menu map, where the interface art lives). The
+image an earlier session added for the picture is not in the map until
+the picture is accepted: it is added back, empty, for the item to open in.
 
 | `kind` | `target` | Opening it shows |
 |---|---|---|
@@ -300,6 +310,7 @@ candidate, prompt, created_unix, seq}`. `kind` and `target` go together:
 | `plan_read` | `{draft, digest?}`: a `plan.draft` draft; Studio pins its `map` and `digest` now (a `digest` given must be that one) | block-out mode on the draft's package, with the sketch and the marks in the World's Plan layer |
 | `concept_set` | `{concept_set}`, a set of this session ([Concepts](#concepts)) | the board: a row a view, its clay then its paintings, with the owner's Key, Pick, Keep, Drop and Settle |
 | `look_proposal` | `{look_proposal}`, a `look.generate` id of this session ([Look](#look)) | the painting beside the before and after previews, the patch, what is kept and repainted, each outline with the owner's Confirm outline |
+| `device_key` | `{device_key, path, fingerprint}`: an export or an import of the Android debug key that [`device.signing`](agent-api-workspace.md#devicesigning) checked and put up | what Accept does with the file ([Device builds](agent-api-workspace.md#device-builds)) |
 
 `image_job` (kind `image`) makes an `image.generate` job's picture the
 item's candidate. `target` may then be null: the job's slot is the
@@ -336,6 +347,12 @@ A `look_proposal` item is the owner's alone, like `plan_read`:
 `review.resolve` refuses it. Its Accept in the Review panel, once every
 measured outline is confirmed, writes the look into the package
 ([Look](#look)); its Discard drops the proposal and writes nothing.
+
+A `device_key` item is the owner's alone in the same way:
+`review.add` refuses the kind, and `review.resolve` refuses the item.
+Its Accept copies or replaces the key on the file as it was checked; one
+that changed since is `REFUSED`, and the agent asks again. Its Discard
+moves nothing.
 
 An accepted or discarded item takes no other verdict (`REFUSED`). A
 candidate still being generated cannot be accepted (`REFUSED`).
@@ -617,7 +634,9 @@ area with no check registered. `what: "geometry.seams"` is not an area of
 `all`: it reads every cluster of the open level and answers the same shape
 for the seam findings of `mesh_edit::seams` (`code` `geometry.seams.<kind>`,
 `target` the face's `game:face/..` address, and `at`, `size`, `edge`; `counts.by_kind`), its `target`
-being none, `bsp:<n>` or `bsp:<n>/c<cluster>` ([inspect.md](../inspect.md#a-face)). `target` narrows every check to one
+being none, `bsp:<n>` or `bsp:<n>/c<cluster>` ([inspect.md](../inspect.md#a-face)).
+
+`target` narrows every check to one
 thing; a check it does not fit is skipped. With `asset` (an asset id)
 the Problems list is read again and the answer is
 `{asset, findings, counts, ran, skipped}` for only the rows about that
@@ -822,7 +841,9 @@ again, or `ids` (a done row too, asking the model again, not the cache).
 **`voice.batch.save {ids?, repo?, package?, replace?}`** saves done rows
 as `sound` items in the edit target or an explicit `package`. A row's
 `tag` or `clip` identifies the item to add or update. A row with neither
-fails with a reason. With neither a target nor a destination the rows go
+fails with a reason.
+
+With neither a target nor a destination the rows go
 to Unsorted (`scratch`), and the reply names it as `package`. An explicit `repo` exports untagged rows to
 `content/announcer/<clip>.wav`, overwriting an exported clip with `replace`.
 The reply contains `saved`, `failed` and each row's result.

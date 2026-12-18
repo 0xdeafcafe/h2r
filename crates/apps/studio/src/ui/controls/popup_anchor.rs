@@ -7,15 +7,17 @@
 //! under it with a gap, left edges level, or right edges level when the
 //! button sits in the right half or near the right edge; above it when
 //! there is no room below; kept inside the viewport's work area; never
-//! narrower than the button. Context menus keep the mouse.
+//! narrower than the button. Context menus keep the mouse. A site that
+//! places its popup itself begins it with [`begin_placed`]. Escape closes
+//! every popup ([`AnchoredPopup`]).
 use std::cell::RefCell;
 
-use dear_imgui_rs::{PopupToken, Ui, sys};
+use dear_imgui_rs::{Key, PopupToken, Ui, sys};
 
 /// The gap between a popup and the item it opens from.
-pub const POPUP_GAP: f32 = 2.0;
+pub const POPUP_GAP: f32 = crate::theme::TIGHT;
 /// The margin a popup keeps from the viewport's work area edges.
-const EDGE: f32 = 4.0;
+const EDGE: f32 = crate::theme::TIGHT;
 
 /// A screen rectangle.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -141,10 +143,56 @@ pub fn keep_last_item<R>(layout: impl FnOnce() -> R) -> R {
 
 /// Begin popup `id`, placed against the button that opened it through
 /// [`open_popup_below`]. A popup opened at the mouse (a right click)
-/// stays there.
-pub fn begin_popup_below<'ui>(ui: &'ui Ui, id: &str) -> Option<PopupToken<'ui>> {
+/// stays there. [`Escape`](AnchoredPopup) closes it.
+pub fn begin_popup_below<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
     place_next_popup(ui, id);
-    ui.begin_popup(id)
+    begin_placed(ui, id)
+}
+
+/// Dear ImGui's own Begin, for a popup its site places itself (a menu's
+/// list under its button, a picker at a point). What it returns ends the
+/// popup when dropped, and **Escape** closes it, as [`begin_popup_below`]
+/// does: every popup of Studio begins with one of the two.
+pub fn begin_placed<'ui>(ui: &'ui Ui, id: &str) -> Option<AnchoredPopup<'ui>> {
+    // Read before the Begin: a body with an Escape of its own reads it there too.
+    let escape = ui.is_key_pressed(Key::Escape) && !ui.io().want_text_input();
+    // The popup's id as its opener's window hashes it: inside the popup the
+    // same name hashes to another id.
+    let popup = popup_id(ui, id);
+    Some(AnchoredPopup { ui, popup, escape, _token: ui.begin_popup(id)? })
+}
+
+/// A popup begun by [`begin_popup_below`] or [`begin_placed`]: it ends when
+/// dropped. **Escape** closes it, at the end of the frame the key was
+/// pressed in, after its body drew: the body sees the key first, and a
+/// text field in it keeps it. Dear ImGui's own cancel does not close a
+/// popup in Studio (measured on master: only a combo's list closed), so
+/// every menu used to need an Escape of its own.
+pub struct AnchoredPopup<'ui> {
+    ui: &'ui Ui,
+    popup: sys::ImGuiID,
+    escape: bool,
+    _token: PopupToken<'ui>,
+}
+
+impl Drop for AnchoredPopup<'_> {
+    fn drop(&mut self) {
+        if !self.escape {
+            return;
+        }
+        // Only while this popup is still the one open: closed already by
+        // the body, or with a popup of its own above it, it is left alone.
+        // SAFETY: reads the context's open-popup stack on the UI thread,
+        // between the popup's Begin and End.
+        unsafe {
+            let g = sys::igGetCurrentContext();
+            let n = (*g).OpenPopupStack.Size;
+            let top = if n > 0 { (*(*g).OpenPopupStack.Data.add(n as usize - 1)).PopupId } else { 0 };
+            if top == self.popup {
+                self.ui.close_current_popup();
+            }
+        }
+    }
 }
 
 /// Place the next window, popup `id`, against the button that opened it
@@ -260,8 +308,8 @@ mod tests {
     #[test]
     fn popup_anchor_opens_below_left_aligned() {
         let button = Rect { min: [100.0, 50.0], max: [180.0, 74.0] };
-        let at = place(button, [200.0, 120.0], SCREEN, 2.0);
-        assert_eq!(at, Placement { pos: [100.0, 76.0], pivot: [0.0, 0.0], max_h: 724.0 });
+        let at = place(button, [200.0, 120.0], SCREEN, POPUP_GAP);
+        assert_eq!(at, Placement { pos: [100.0, 78.0], pivot: [0.0, 0.0], max_h: 722.0 });
     }
 
     #[test]

@@ -55,7 +55,7 @@ pub(crate) use tag_tabs::{live_mark, tabs_json};
 
 /// The gap between two parts: the hairline the frame's rule fill shows
 /// between panes (docs/apps/studio/frame.md).
-const PANE_GAP: f32 = 1.0;
+const PANE_GAP: f32 = theme::PANE_GAP;
 /// The pitch of a head row, points.
 const HEAD_ROW: f32 = theme::STRIP_H;
 /// The divider's hit width, centred on the gap.
@@ -128,6 +128,15 @@ pub(crate) fn pane<'ui>(w: Window<'ui>, extra: WindowFlags) -> Window<'ui> {
 pub(crate) fn pinned<'ui>(w: Window<'ui>, r: Rect, extra: WindowFlags) -> Window<'ui> {
     next(r);
     pane(w, extra)
+}
+
+/// Lists and inspectors flanking a work area. Keep the centre on the
+/// canvas and give keyboard focus to the same window as before.
+pub(crate) fn side_panel(ui: &Ui, window: Window<'_>, body: impl FnOnce()) {
+    window.build(|| {
+        let _face = theme::panel_face(ui, false);
+        body();
+    });
 }
 
 /// The parts' rectangles this frame.
@@ -428,6 +437,9 @@ fn inspector_views(ui: &Ui, labels: &[&str], id: &str, on: usize) -> Option<usiz
 }
 
 fn bench_of(app: &App) -> Bench {
+    if app.textures_in_front() {
+        return Bench::Tool;
+    }
     if let Some(l) = app.frame.chain.current() {
         return Bench::Link(l.clone());
     }
@@ -564,14 +576,20 @@ impl Studio {
         app.sync_bench();
         self.library.follow(app);
         app.frame.library.window = ui.main_viewport().work_size()[0];
-        if !app.frame.library.narrow() {
+        if !app.frame.library.narrow() && app.library_beside() {
+            // Over a page it does not stand beside, the library stays until
+            // it is folded. Elsewhere a wide window has it docked or folded.
             app.frame.library.overlay = false;
-        } else if app.frame.library.focus {
+        } else if app.frame.library.focus && app.frame.library.narrow() {
             // A request before the first frame did not yet know the width.
             app.frame.library.show();
         }
         self.frame_keys(ui, app);
         app.sync_pages();
+        if app.frame.library.overlay && !app.frame.library.narrow() && app.library_beside() {
+            // The page changed under it to one the library stands beside.
+            app.frame.library.overlay = false;
+        }
         // The page in front and the body it draws: the one description the
         // strip lights and `shell.tabs` answers (docs/apps/studio/frame.md,
         // "Pages and focus"). The body is drawn from it, never picked here.
@@ -579,7 +597,7 @@ impl Studio {
         let shown = app.page_body(page);
         let r = regions(ui, app, top);
         let docked = shown == Body::Dock;
-        let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
+        let _rounding = ui.push_style_var(StyleVar::WindowRounding(theme::PANE_R));
         // The panes sit PANE_GAP apart over one RULE rectangle, so every
         // gap between two of them is one hairline.
         let vp = ui.main_viewport();
@@ -588,21 +606,28 @@ impl Studio {
             .add_rect(
                 [origin[0], origin[1] + top],
                 [origin[0] + extent[0], origin[1] + extent[1]],
-                theme::RULE,
+                theme::LINE_STRONG,
             )
             .filled(true)
             .build();
-        let places = sidebar::places(app, r.main);
-        // A page with no dock takes the sidebar's place off its left edge.
-        let body_main = if docked { r.main } else { places.page };
+        // The tag library stands beside the document's pages and the tag
+        // tools, docked or folded to its strip (`App::library_beside`). Any
+        // other page takes the whole width, and Cmd+L opens the library over
+        // its left edge.
+        let beside = app.library_beside();
+        let places = sidebar::places(app, r.main, beside);
+        // A page with no dock takes the sidebar's width off its left edge.
+        let body_main = if docked || !beside { r.main } else { places.page };
         if !docked {
             app.frame.dock_seen.clear();
             if let (Some(drawer), Some(rect)) = (active_drawer(app), r.drawer) {
                 use crate::app::dock::{Area, Panel};
                 app.frame.dock_seen.push((Panel::of_drawer(drawer), Area::new(rect.pos[0], rect.pos[1], rect.size[0], rect.size[1])));
             }
-            self.sidebar(ui, app, gpu, places.sidebar, actions);
-            self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
+            if beside {
+                self.sidebar(ui, app, gpu, places.sidebar, actions);
+                self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
+            }
         }
         match shown {
             Body::Page(LinkPage::Home) => self.get_started(ui, app, gpu, body_main, actions),
@@ -628,9 +653,12 @@ impl Studio {
         }
         app.frame.body_drawn = Some(shown.id());
         self.sidebar_overlay(ui, app, gpu, &places, actions);
-        if !docked || places.overlay.is_some() {
+        // Where the library was drawn, for View > Panels and the agent API:
+        // over the page when it is open there, else its strip or body beside
+        // the page, and nowhere on a page it was not asked on.
+        let drawn = if !docked || places.overlay.is_some() { places.overlay.or_else(|| beside.then_some(places.sidebar)) } else { None };
+        if let Some(rect) = drawn {
             use crate::app::dock::{Area, Panel};
-            let rect = places.overlay.unwrap_or(places.sidebar);
             app.frame.dock_seen.retain(|(panel, _)| *panel != Panel::Library);
             app.frame.dock_seen.push((Panel::Library, Area::new(rect.pos[0], rect.pos[1], rect.size[0], rect.size[1])));
         }
@@ -696,6 +724,8 @@ impl Studio {
     fn page(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: LinkPage, r: Rect) {
         let _t = crate::perf::span("ui.page");
         let title = format!("{}###page-body-{}", page.title(), page.key());
+        // Games has two inset panes below its head. They own the page edges.
+        let _flush = (page == LinkPage::Games).then(|| ui.push_style_var(StyleVar::WindowPadding([0.0; 2])));
         let window = pinned(ui.window(&title), r, WindowFlags::empty());
         let (workspace, fonts, dialogs, pose, map_list) = (&mut self.workspace, &self.fonts, self.dialogs, &mut self.pose, &mut self.map_list);
         window.build(|| match page {
@@ -711,7 +741,10 @@ impl Studio {
             }
             LinkPage::Devices => super::workspace::devices_page(ui, app, workspace, fonts, dialogs),
             LinkPage::Imports => super::imports_page::draw(ui, app, Some(super::imports_page::Preview { gpu, pictures: map_list }), dialogs),
-            LinkPage::Games => super::games_page::draw(ui, app, &mut workspace.games, dialogs, gpu, map_list),
+            LinkPage::Games => {
+                let _usual = theme::popup_padding(ui);
+                super::games_page::draw(ui, app, &mut workspace.games, dialogs, gpu, map_list);
+            }
             LinkPage::Pose => super::pose::draw(ui, app, gpu, pose),
             LinkPage::Extract => super::extract_page::draw(ui, app, dialogs),
             // The others draw their link on the Bench (`LinkPage::body`).
@@ -845,6 +878,7 @@ impl Studio {
         };
         let head_h = match &bench {
             Bench::Link(l) if tag_head(l) => tag_header::height(l, r.size[0]) + crate::ui::tags::grid::TABS_H,
+            Bench::Link(l) if scenario_head(l) => crate::ui::tags::grid::HEAD_H,
             _ => head_lines * line + if tight { 0.0 } else { 8.0 },
         };
         let (head, body) = r.cut_top(head_h);
@@ -855,12 +889,13 @@ impl Studio {
         let pad = ui.push_style_var(StyleVar::WindowPadding(padding));
         let window = pinned(ui.window("##bench-head"), head, WindowFlags::NO_SCROLLBAR);
         window.build(|| {
+            let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
             let _popups = theme::popup_padding(ui);
             self.bench_head(ui, app, &bench, actions);
             // The head ends in a hairline at its bottom edge.
             let (x, y) = (head.pos[0], head.pos[1] + head.size[1] - 1.0);
             ui.get_window_draw_list()
-                .add_line([x, y + 0.5], [x + head.size[0], y + 0.5], theme::RULE)
+                .add_line([x, y + 0.5], [x + head.size[0], y + 0.5], theme::LINE_STRONG)
                 .build();
         });
         drop(pad);
@@ -886,8 +921,9 @@ impl Studio {
         let window = pinned(ui.window("##bench-status"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
         let mut click = None;
         window.build(|| {
+            let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
             let [x, y] = r.pos;
-            ui.get_window_draw_list().add_line([x, y + 0.5], [x + r.size[0], y + 0.5], theme::LINE).build();
+            ui.get_window_draw_list().add_line([x, y + 0.5], [x + r.size[0], y + 0.5], theme::LINE_STRONG).build();
             ui.set_cursor_screen_pos(r.pos);
             click = super::tags::status::bar(ui, app, &l.address, r.size[0]);
             // The bar places its parts with set_cursor_screen_pos; an
@@ -1037,8 +1073,9 @@ impl Studio {
         let width = ui.content_region_avail()[0];
         let gap = 12.0;
         // The picker centres by its frame; the text on the row by its line.
-        let centred = ((HEAD_ROW - ui.frame_height()) * 0.5).round();
-        let text_y = ((HEAD_ROW - ui.text_line_height()) * 0.5).round();
+        let row = crate::ui::tags::grid::HEAD_H;
+        let centred = ((row - ui.frame_height()) * 0.5).round();
+        let text_y = ((row - ui.text_line_height()) * 0.5).round();
         let tabs = views_width(ui, labels);
         let menu = controls::menu_width(ui, labels.get(on).copied().unwrap_or(""));
         let glyph = theme::type_glyph::tag(map::FourCC(*b"scnr"));
@@ -1334,7 +1371,7 @@ impl Studio {
 
     fn scenario_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let window = pinned(ui.window("Scenario###bench-scenario"), r, WindowFlags::empty());
-        window.build(|| self.scenario_panel(ui, app, gpu, actions));
+        side_panel(ui, window, || self.scenario_panel(ui, app, gpu, actions));
     }
 
     /// A tag's Changes lens (`tags::changes`): the account of what
@@ -1400,12 +1437,17 @@ impl Studio {
         let key = self.keys.panels(self.scope).inspector.clone();
         // The field sheet is data: the compact density.
         let _dense = theme::density(ui, theme::Density::Compact);
-        // Its panes stand on the document's edge (`grid::EDGE`).
+        // The toolbar supplies its own vertical inset directly under
+        // the tabs. Kind editors keep the panel's usual padding.
         let mut padding = theme::space().window_padding;
         padding[0] = super::tags::grid::EDGE;
+        if app.tag_fields.tab == crate::fields::rich::DATA_TAB {
+            padding[1] = 0.0;
+        }
         let pad = ui.push_style_var(StyleVar::WindowPadding(padding));
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
         window.build(|| {
+            let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
             // Only this window takes it, not its panes and popups: they
             // draw with the usual padding again (a token pushed outside the
             // window cannot end inside it).
@@ -1426,7 +1468,7 @@ impl Studio {
         let mut state = std::mem::take(&mut self.inspector);
         let _dense = theme::density(ui, theme::Density::Compact);
         let window = pinned(ui.window(&key), r, WindowFlags::empty());
-        window.build(|| {
+        side_panel(ui, window, || {
             super::interact::panel(ui, super::interact::Panel::TagData);
             if let Some(view) = app.campaign_evolved_view() {
                 self.campaign_evolved_inspector(ui, app, view);
@@ -1502,7 +1544,7 @@ impl Studio {
         let (list, source) = script_panes(r);
         let dialogs = self.dialogs;
         let window = pinned(ui.window(&self.keys.scripts), list, WindowFlags::empty());
-        window.build(|| {
+        side_panel(ui, window, || {
             super::interact::panel(ui, super::interact::Panel::Scripts);
             app.sync_scripts();
             super::scripts::list(ui, app, &mut self.scripts, &self.fonts, dialogs, actions);
@@ -1516,7 +1558,7 @@ impl Studio {
         let (list, rest) = r.split_x((r.size[0] * 0.24).clamp(160.0, 300.0));
         let (centre, side) = rest.split_x(rest.size[0] - (rest.size[0] * 0.32).clamp(220.0, 360.0));
         let three = [list, centre, side];
-        match (app.front_doc(), app.surface()) {
+        match (app.visible_doc(), app.surface()) {
             (Some(Doc::Voice), _) => {
                 next(r);
                 super::voices::window(ui, app, &mut self.voices, self.dialogs);
@@ -1550,7 +1592,10 @@ impl Studio {
             (_, Surface::Playlists) => self.playlist_windows(ui, app, three, actions),
             (_, Surface::UiScreens) => self.ui_screen_windows(ui, app, gpu, three, actions),
             (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),
-            (_, Surface::Textures) => self.textures_windows(ui, app, gpu, three, actions),
+            (_, Surface::Textures) => {
+                app.sync_textures();
+                self.textures_windows(ui, app, gpu, three, actions);
+            }
             _ => {}
         }
     }
@@ -1606,7 +1651,7 @@ impl Studio {
                 self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
                 let dialogs = self.dialogs;
                 let window = pinned(ui.window("Generate###drawer-generate"), generate, WindowFlags::empty());
-                window.build(|| super::image_gen::body(ui, app, dialogs, actions, &mut self.image_editor, gpu));
+                side_panel(ui, window, || super::image_gen::body(ui, app, dialogs, actions, &mut self.image_editor, gpu));
             }
             Drawer::Review => {
                 next(r);

@@ -26,9 +26,10 @@ pub const OUTLINE_RANGE: (f32, f32) = (160.0, 320.0);
 /// it in its range).
 pub const ASIDE: (f32, f32) = (320.0, 400.0);
 pub const ASIDE_RANGE: (f32, f32) = (240.0, 400.0);
-/// The rail the aside folds to: its unfold button and one icon for each
-/// of its parts, down the page's right edge.
-pub const RAIL: f32 = 28.0;
+/// The rail the aside folds to, 40 pt wide like every rail of the app
+/// (`theme::RAIL_W`): its unfold button and one tab for each of its parts,
+/// down the page's right edge.
+pub const RAIL: f32 = crate::theme::RAIL_W;
 /// The form's least and its rows' most.
 pub const FORM: (f32, f32) = (560.0, 800.0);
 /// The drawer's width over a narrow form.

@@ -129,14 +129,14 @@ enum Act {
 fn card(s: &Setup, min: [f32; 2], max: [f32; 2], now: Instant) {
     let dl = theme::paint();
     let tone = tone(&s.step);
-    dl.add_rect(min, max, theme::INPUT).rounding(theme::POPUP_R).filled(true).build();
+    dl.add_rect(min, max, theme::INPUT).rounding(theme::CONTAINER_R).filled(true).build();
     let wash = (max[1] - min[1]).min(72.0);
     let glow = match (&s.step, s.ended) {
         (Step::Ready, Some(at)) => 0.10 + 0.22 * (1.0 - settle(at, now, CELEBRATE)),
         _ => 0.10,
     };
     dl.add_rect_down([min[0] + 1.0, min[1] + 1.0], [max[0] - 1.0, min[1] + wash], theme::faded(tone, glow), theme::faded(tone, 0.0));
-    dl.add_rect(min, max, theme::faded(tone, 0.35)).rounding(theme::POPUP_R).build();
+    dl.add_rect(min, max, theme::faded(tone, 0.35)).rounding(theme::CONTAINER_R).build();
 }
 
 /// The colour of a chain's state: the accent while it runs, done's green
@@ -621,7 +621,7 @@ fn stat_tiles(ui: &Ui, tiles: &[(&str, String)], w: f32) {
     let dl = theme::paint();
     for (i, (label, value)) in tiles.iter().enumerate() {
         let (cx, cy) = (x0 + (i % per_row) as f32 * tw, y0 + (i / per_row) as f32 * (th + 4.0));
-        dl.add_rect([cx, cy], [cx + tw - 4.0, cy + th], theme::CANVAS).rounding(theme::CONTROL_R).filled(true).build();
+        dl.add_rect([cx, cy], [cx + tw - 4.0, cy + th], theme::CANVAS).rounding(theme::CONTAINER_R).filled(true).build();
         {
             let _t = theme::push_title(ui);
             dl.add_text([cx + 8.0, cy + 4.0], theme::TEXT, theme::fit(ui, value, tw - 20.0));
@@ -642,7 +642,7 @@ fn loss_curve(ui: &Ui, character: &str, losses: &[(u64, f32)], total: u64, w: f3
     let lh = ui.text_line_height();
     let [x0, y0] = ui.cursor_screen_pos();
     let dl = theme::paint();
-    dl.add_rect([x0, y0], [x0 + w, y0 + h + lh + 8.0], theme::CANVAS).rounding(theme::CONTROL_R).filled(true).build();
+    dl.add_rect([x0, y0], [x0 + w, y0 + h + lh + 8.0], theme::CANVAS).rounding(theme::CONTAINER_R).filled(true).build();
     let (cx0, cy0, cx1, cy1) = (x0 + 8.0, y0 + lh + 8.0, x0 + w - 8.0, y0 + h + lh);
     let Some(&(_, last)) = losses.last() else {
         dl.add_text([cx0, y0 + 4.0], theme::FAINT, theme::fit(ui, "The loss curve draws here from the first steps", w - 16.0));

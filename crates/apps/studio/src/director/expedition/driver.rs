@@ -8,19 +8,13 @@ use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
 mod beach;
-pub(in crate::director) use beach::{BEACH_PATHS, recover_beach};
+pub(in crate::director) use beach::recover_beach;
 
 const HOG: &str = r"objects\vehicles\warthog\warthog";
 const PAD: [f32; 3] = [2.0, 0.0, 0.8];
 const WAIT_TIMEOUT: &str = "session.when: timed out before the condition held";
 
-#[derive(Debug)]
-pub(in crate::director) struct Sample {
-    pub tick: u64,
-    pub pos: Option<[f32; 3]>,
-    pub in_vehicle: bool,
-    pub dead: bool,
-}
+pub(in crate::director) use crate::director::obs::Sample;
 
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
 pub(in crate::director) struct Vitality {

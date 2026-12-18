@@ -108,6 +108,7 @@ struct State {
     rows: RowPick,
     /// The field group the clipboard holds, for the row menu's Paste.
     fields_clip: Option<FieldsClip>,
+    value_clip: bool,
     /// The list elements picked on an element strip ([`ElementPick`]).
     elements: ElementPick,
     /// The list elements the clipboard holds, for an element's Paste.
@@ -410,6 +411,15 @@ pub(crate) fn elements_clip() -> Option<ElementsClip> {
     with(|s| s.elements_clip.clone())
 }
 
+/// A scalar can also come from the system clipboard outside Studio.
+pub(crate) fn note_value_clip(available: bool) {
+    with(|s| s.value_clip = available);
+}
+
+pub(crate) fn value_clip() -> bool {
+    with(|s| s.value_clip)
+}
+
 /// The field group the clipboard holds this frame.
 pub(crate) fn note_fields_clip(clip: Option<&FieldsClip>) {
     with(|s| {
@@ -465,7 +475,7 @@ fn outline(ui: &Ui, colour: [f32; 4]) {
     let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
     ui.get_foreground_draw_list()
         .add_rect(min, max, colour)
-        .rounding(2.0)
+        .rounding(theme::CONTROL_R)
         .thickness(2.0)
         .build();
 }
@@ -569,7 +579,7 @@ pub(crate) fn files_overlay(ui: &Ui) {
     let size = ui.io().display_size();
     let list = ui.get_foreground_draw_list();
     list.add_rect([3.0, 3.0], [size[0] - 3.0, size[1] - 3.0], theme::ACCENT)
-        .rounding(6.0)
+        .rounding(theme::CONTAINER_R)
         .thickness(3.0)
         .build();
     let text = "Drop to import: .wav, .png, a model .yaml, or a map, disc image or folder to open";
@@ -577,7 +587,7 @@ pub(crate) fn files_overlay(ui: &Ui) {
     let at = [(size[0] - w) / 2.0, size[1] - 48.0];
     list.add_rect([at[0] - 10.0, at[1] - 6.0], [at[0] + w + 10.0, at[1] + 24.0], theme::CHROME)
         .filled(true)
-        .rounding(4.0)
+        .rounding(theme::CONTAINER_R)
         .build();
     list.add_text(at, theme::TEXT, text);
 }

@@ -35,6 +35,11 @@ and block elements as fields tiling every byte, merged from:
 - the **definitions** (`tags::defs`, `defs/*.txt`): typed, named fields
   for groups used by the editor and converters, with their evidence.
 
+A `char[n]` definition gives the registry one text field of exactly
+`n` bytes. A `u8[n]` field holds numbers, even when its bytes happen to
+spell a word. The registry also keeps the original indices of named
+enum values and flag bits across gaps in a definition.
+
 A definition's field is used where its size matches the schema's
 element; its name counts as a name unless it is only its type and offset
 (`string_1c`). A schema field no definition covers keeps the schema's
@@ -455,7 +460,7 @@ the row. The label uses the definition's `label=` or the name in words,
 with acronyms such as LOD, HUD and FOV in capitals.
 
 An unnamed label gives the type and offset, such as `Value at +0x14`.
-Hover `?` for the type, range and description. The well holds the value
+The [row cursor](tag-editing.md#keys) shows help under the toolbar. The well holds the value
 and any unit (`wu` for world units or `°` for angles). A connected game
 can add a live chip at the right.
 
@@ -489,87 +494,83 @@ in `App::tag_fields`; without a choice it reads as its bits suggest
 Tags tool. A field named by the navigation (`nav.go`, `tag.view`) is
 focused in the Tags tool as in the inspector.
 
-Numbers drag. Choices, tag references and **Show as** open the pick
-dialog (`fields::picker`): a modal with a search box, the list (never
-capped; clipped as it scrolls) and Cancel, each pick one undo step. A
-choice's row shows its value's name (`Value 7 (not named)` when none
-names it); the dialog lists the named values and **Enter a number...**
-sets any value the field's width holds.
+Numbers drag. A `char[n]` field edits one string, with a byte counter
+while typing.
 
-A switches row shows `1 of 2 on:
-Loud` and opens to the named bits as checkboxes in two columns from
-the value column (one column where two would leave either under 120 pt),
-then the rest folded as **Unnamed bits**, each `Bit N` (shown directly
-when no bit is named). A list's, switches' or data's summary sits at the
-section's value column as a field's value does, and under its label when
-the label is wider than the column.
+Up to four named options appear as segments and longer lists open beneath
+the value. A choice with no named options opens a number box. Unknown
+values stay intact until edited.
 
-A tag reference or datum shows its full group and path. When space is
-tight, the button shows a short name and kind, with the full path wrapped
-below. Right-click that line to copy it. The [tag hover card](frame.md#tag-hover-card)
-shows the kinds the field takes and why it cannot be changed.
+A switches field shows a checkbox grid. Grids with more than twelve
+switches fold to a count and the active names. See
+[Choices, switches and references](tag-fields.md#choices-switches-and-references)
+for filtering, bulk edits and unnamed bits.
 
-Click the value to choose a tag. **Open** and **Clear** wrap together
-in a narrow pane. **More** holds **Choose tag...**, **Open in new tab**, **Copy name** and **Import...** in the Tags tool; an empty reference keeps its slot blank, so **Open** and **Clear** stay in one column down the form.
-See `fields/reference.rs`.
+A reference well shows the name, type and an arrow to open the tag.
+Click the name to pick another target or use **Clear** in the row menu.
+The [tag hover card](frame.md#tag-hover-card) gives the full path and
+the kinds the field takes. See `fields/reference.rs`.
 
-| Button | What it does | Off when |
+| Action | What it does | Off when |
 |---|---|---|
-| **Choose tag...** | a click on the value, or More: opens the pick dialog with **No tag** and the tags of the allowed groups (including child groups), searched by group, path and kind name, scrolled to the field's tag, with **Recent** (the map's recently visited tags it takes) and the kinds as tabs when the field takes several ([tag-editing.md](tag-editing.md#choices-switches-and-references)) | the row is read-only |
-| **Open in new tab** | More: the tag it names in a tab beside this one, as a Cmd-click on **Open** | it names no tag, or one the map lacks |
-| **Copy name** | More: the tag's group and path | it names no tag |
-| **Open** | opens the tag it names in its tab, through the one resolver (`App::go` with `tag:<group>:<path>`), as any other link to it does; in the inspector, follows the reference along its trail with Back to the field; on a browsed map, shows it in place | it names no tag, or one the map lacks |
+| **Choose tag...** | a click on the value, or More: opens the pick dialog with **No tag** and the tags of the allowed groups (including child groups), searched by group, path and kind name, scrolled to the field's tag, with **Recent** (the map's recently visited tags it takes) and the kinds as tabs when the field takes several ([Choices, switches and references](tag-fields.md#choices-switches-and-references)) | the row is read-only |
+| **↗** | opens the tag it names in its tab, through the one resolver (`App::go` with `tag:<group>:<path>`), as any other link to it does; in the inspector, follows the reference along its trail with Back to the field; on a browsed map, shows it in place | it names no tag, or one the map lacks |
 | **Import...** | replaces the tag it names with a bundle's (`Action::TagImport` with that tag as the target), one undo step. The Tags tool only | it names no tag, the tag it names is read-only, or no file dialog can open |
-| **Clear** | sets the reference to no tag and keeps its kind, one undo step | the row is read-only, or it names no tag already |
+| **Clear** | the row menu clears the reference and keeps its kind in one undo step | the row is read-only, or it names no tag already |
 
-A button that is off says why on hover (`fields::reference::buttons`).
-`tag.reference` returns the row and its buttons, and presses Clear.
-Colours pick; angles show degrees; bounds drag as a pair;
-string IDs are a searched text box ([string-ids.md](string-ids.md)); data is hex. `tag.choices` returns the dialog's
-lists.
+An unavailable action says why on hover (`fields::reference::buttons`).
+`tag.reference` returns the row and its actions, and can clear the target.
+[Colour and curve editors](rich-editors.md) open from their previews.
+[String IDs](string-ids.md) offer suggestions as you type.
 
 #### The form
 
 The Tags tool draws a tag on one scroll (`fields.rs`, `PanelRoot::Tags`).
-Each struct has one card. The tag's own card comes first by default.
-Inherited cards start folded when the tag has its own fields, unless they
-hold a change or the field in focus.
+The [summary](tag-fields.md#tag-data-summary) leads the root form.
+Each struct has its own section, with the tag's own fields first by default.
+When the tag has its own fields, inherited sections start folded until a
+click or a jump to a field opens them.
 
 ```text
  [Find a field]   [Changed] [Unnamed]   Compare [Off | Saved | Disc]
- v Weapon   5 fields   1 changed                                 ⋯
+ v Weapon                                  5 fields   1 changed  ⋯
+ ─────────────────────────────────────────────────────────────────
    Speed               [ 2.50 wu/s]                          ↺   ⋯
    Spread              [    0.25 °]                              ⋯
-   Mode                [ Auto                      v]            ⋯
+   Mode                [ Auto  v]                                ⋯
    Position            [ 1.00 ][ 2.00 ][ 3.00 ]                  ⋯
-   > Parts             2 elements                                ⋯
+   > Parts             2 of 2                        + Add       ⋯
    > 3 unnamed · 1 reserved · 5 bytes of padding
 
- > Item     22 fields                                            ⋯
- > Object   38 fields                                            ⋯
+ > Item                                              22 fields   ⋯
+ > Object                                            38 fields   ⋯
 ```
 
 | Piece | Behaviour | Code |
 |---|---|---|
-| Value width | A single number takes 96 pt. A short run, choice, colour or name uses up to 280 pt. A reference, curve or data uses up to 560 pt. Numbers align right in Mono, with the unit faint inside the well | `sheet::Size`, `Cx::value_width` |
-| Label column | The [Sheet row](design-standards.md#the-sheet-row) keeps 220 pt for labels, 180 below 720 pt of form width. Nested indents come out of the column. Under 480 pt, values go under their labels | `sheet::Grid::inset`, `Cx::label` |
-| Row menu | Every row ends with a faint `⋯`, bright on hover or selection. Right-clicking the label opens the same commands, including copy, paste and reset. The slot before it holds reset on changed editable rows | `Cx::row_menu`, `Cx::reset_button` |
+| Value width | A single number takes 96 pt. A short run, colour or name uses up to 280 pt. A choice fits its longest option and current value plus the chevron within the same limit. A reference, curve or data uses up to 560 pt | `sheet::Size`, `Cx::value_width`, `choice_width` |
+| Well | A 1 pt line and 2 pt corners surround the panel fill. Set values use `TEXT`, unset values use `DIM`. Numbers align right in Mono with a faint unit inside the right edge | `theme::form_well` |
+| Label column | The [Sheet row](design-standards.md#the-sheet-row) keeps 220 pt for labels, 180 below 720 pt of form width. Nested indents come out of the column. Only a value that needs more than the remaining space goes under its label | `sheet::Grid::inset`, `Cx::label` |
+| Row menu | Every row ends with a faint `⋯`, bright on hover or selection. Right-clicking anywhere on the row opens the same commands, including copy, paste and reset. The slot before it holds reset on changed editable rows | `Cx::row_menu`, `Cx::reset_button` |
 | Selection | a 2 pt accent bar and a fill mark the selected row (and every picked row) and the selected list's header; the rail of the element the selected field is in is drawn in the accent. A row under the pointer is filled faintly. The selected row keeps its field when a list changes under it: an insert, duplicate or removal before its element moves it with the element, an undo, redo or load finds the element again by where it lay in the file, and a removal of the element itself (or a new element those cannot follow) clears it. The keys' pick (what Cmd+C, Cmd+X, Cmd+V and Cmd+D act on), the picked rows and the picked elements move or clear with it, so a paste goes where the form shows the selection | `fields/hierarchy.rs`, `PanelState::keep_selection`, `TagDoc::block_ops_since`, `fields::refound_path`, `ui::interact::moved_field` |
-| Section header | A 30 pt band holds the fold, title, field count, changed count and **Copy section** menu | `Cx::section`, `sheet::Section` |
-| Section body | One run of rows at 28 pt pitch. The foot reveals unnamed fields, reserved values and padding | `Cx::section_rows`, `hierarchy::foot` |
-| List line | Click the name to fold. The header shows the count, range, capacity and a permanent field menu at the right edge. The element commands, including **More**, appear on hover or while the list is open. The open element sits beside an inset rail | `fields/block_bar.rs` (`Cx::bar_cluster`), `tag_structure::count_words` |
-| Opens by count | an open list shows: 1 element, its rows alone; 2 to 8, the chip strip and the element's rows; 9 and up, the element table and the element's rows under it | `table::Opens` |
-| Element table | 9 elements and up: a table 8 rows tall, built only as its rows scroll into view. `#` is the index the path and the API use, as narrow as the last index, centred on the row's line like the cells; the title is the element's, an equal one told apart by the first field that differs (`7 · item[kit]`), and the column goes when no element has one; then the first four one-value fields, or those **Columns** picks, each column's share following its header's words, a header too long cut with `…` and whole in its tooltip. **Filter** matches the index, title and columns (`=0.65` a value) and reads `3 of 893`; **Go to #** jumps to an index and refuses one past the end; a header click sorts (a view: the indices stay the list's); a bar marks a changed element and **Changed** lists only those; Shift- and Cmd-click pick elements; a number or choice cell takes a typed value (Enter); Up, Down, Cmd+Up and Cmd+Down select, Alt+Up and Alt+Down move the element shown; the lower edge drags the height and the maximize button gives it the form's. A row gap under the list's line; under the table the element's fields are headed by the table's name for their element, dim, then where a change of the list is kept, faint (`Row 1 · edits need Export map`), on the fields' inset | `fields/table.rs`, `fields/titles.rs` |
+| Section header | A 26 pt row above a hairline holds the fold chevron, 13 pt SemiBold title, field count, changed count and a menu with **Copy section**, **Paste into section**, **Reset section to saved**, **Fold all others** and **Show unnamed here** | `Cx::section`, `sheet::Section` |
+| Section body | One run of 24 pt controls at 28 pt pitch, inset 8 pt all round. The foot reveals unnamed fields, reserved values and padding | `Cx::section_rows`, `hierarchy::foot` |
+| List line | A 30 pt head with a fold arrow, title, occupied slots and capacity (`2 of 4`), **+ Add** and one faint `⋯`. After growth past capacity it reads `5 elements`. The open body has a rail and one 12 pt inset, shared by deeper lists | `fields/block_bar.rs`, `tag_structure::count_words` |
+| Opens by count | One element shows its fields directly, two to eight show tabs, nine or more show a table | `table::Opens` |
+| Element table | The grip reorders. The index, title, up to four default columns and one menu per element share a 32 pt pitch including the 8 × 4 pt cell inset. **Columns** picks scalar and fixed text fields. A list of names uses one editable name column | `fields/table.rs`, `fields/titles.rs` |
+| Titles | Use the definition's title, fixed text, string ID, reference leaf or index, in that order. Equal titles gain the first differing field where possible | `row::element_title`, `titles::read` |
+| Table tools | **Filter** matches the index, title and cells (`=0.65` for a value). **Go to #** jumps by index. **Changed** shows edits. Click a heading to sort without changing the indices | `table::order`, `table::jump` |
+| Table editing | Enter sets a number, choice or text cell. The remaining fields open under the table when the cells cannot edit the whole element. Up and Down select, Cmd+Up and Cmd+Down jump to the ends, Alt+Up and Alt+Down move an element. The table starts at eight rows, draws only visible rows and resizes by its lower edge or the maximise button | `Cx::element_table` |
 | Compare | **Compare with element** *n* (the element menu) shows the two elements side by side in the element's place: a bar on each field that differs, **Only differing**, **Back to element** | `fields/compare.rs` |
 | Scope line | over an open list's element, on its fields' inset a row gap under the list's line, a faint hint: `Parts 0  kit · edits need Export map`, with each element it is inside (`Parts 1 › Bones 0`, indices as in `parts[1]`) and, with a chunk picked, how many. The tooltip gives the `tag.set` path | `Cx::scope_line`, `hierarchy::scope_words` |
-| Empty lists | an empty list is one line, `No elements` with **Add** and **Paste**. An element with three or more folds them behind **Show empty (n)** (their names its tooltip), which **Hide empty (n)** puts back; a focused field among them shows them | `fields::EMPTY_FOLD`, `Cx::empty_toggle` |
-| Element strip | a list of 2 to 8 elements, under its line: a chip per element (`0  kit`), as many as fit about the one shown, with `…` and `+n` for the rest. A click shows the element. Shift-click picks the elements from the one shown, Cmd/Ctrl-click adds or drops one: the chunk that Copy, Cut and Delete act on (Cmd+C and Cmd+X too). A chip dragged onto another takes its place | `Cx::element_strip`, `ui::interact::pick_element` |
-| List commands | the list line's right end, icon squares one control high: **+** (Add at the end), **⧉** (Duplicate the element shown), **🗑** (Delete it), **↑** and **↓** (one place), **…** (More: the element menu, then **Move element** *n* **to** an index, Enter or **Move**). Where its changes are kept sits at the end of the scope line (**edits need Export map** while a package says field values only; `tag_structure::destination` is where package `block` and `data` ops make it **edits save to the package**). Each command is checked before it runs (`tag_structure::refusal`): an off one says why on hover, and a full list's Add and Duplicate say `(full)`. Delete, Insert and the moves name the index fields they renumber on hover. Indices count from 0, as the chips and `parts[0]` paths do, and the range that fits is beside the box. With a chunk picked, Delete and the moves take the whole chunk, in list order, so its first element lands at the index; Duplicate is off (copy and paste the chunk). Each is one undo step | `Cx::bar_cluster`, `Cx::move_box`, `form::move_index`, `form::moved_order`, `app/tag_structure.rs` |
-| Element menu | a chip's right-click, and **More** for the element shown. **Open alone** comes first on the open map. The commands are **Insert before**, **Insert after**, **Duplicate**; **Copy**, **Cut** (the element, or the picked chunk when it is one of it); **Paste before**, **Paste after**, **Paste over**; **Move up**, **Move down**, **Move to first**, **Move to last**; **Delete**; **Copy list**, **Paste at end**, **Delete all**, **Add at end**; **Compare with element** *n*; **Show bytes**. Each edit is one undo step | `Cx::element_menu` |
-| Copy and paste | copied elements paste into any list of the same element, in this tag or another: before or after an element, at the end, or into an empty list's **Paste**. Pasted elements start with empty nested lists and data. **Paste over** replaces the values of the element and the ones after it (as many as were copied; none is added) and keeps their own nested lists | `app/interact.rs` (`paste_elements`, `paste_over`, `copy_elements`, `remove_elements`) |
+| Empty lists | An empty list has one line with **+ Add** and **Paste elements** in its menu. Three or more empty lists fold behind **Show empty (n)**. A focused empty list stays visible | `fields::EMPTY_FOLD`, `Cx::empty_toggle` |
+| Element strip | Underlined tabs wrap below the head. **Duplicate** and **Delete** sit at the right, or below when narrow. Drag a tab to reorder. Shift-click picks a range and Cmd/Ctrl-click toggles a picked element | `Cx::element_strip`, `ui::interact::pick_element` |
+| List commands | **+ Add** stays visible and gives the reason on hover when off. The head's `⋯` and right-click offer **Paste elements**, **Delete all**, **Copy all**, **Open alone** and **Show bytes**. Reset individual fields inside the list | `Cx::block_bar`, `Cx::list_menu` |
+| Element menu | **Duplicate** and **Delete** stay beside the shown element. Right-click a tab or table row, or use the element's `⋯`, to insert before or after, copy, cut, paste before, after or over, move up, down or to an index, or compare with a peer | `Cx::element_menu` |
+| Moving elements | Indices count from zero. The move box shows the valid range. Delete and moves act on a picked chunk in list order as one undo step. Copy and paste a chunk to duplicate it | `Cx::move_box`, `form::moved_order`, `app/tag_structure.rs` |
+| Copy and paste | copied elements paste into any list of the same element, in this tag or another: before or after an element, at the end, or into an empty list with **Paste elements**. Pasted elements start with empty nested lists and data. **Paste over** replaces the values of the element and the ones after it (as many as were copied; none is added) and keeps their own nested lists | `app/interact.rs` (`paste_elements`, `paste_over`, `copy_elements`, `remove_elements`) |
 | Copy several fields | **Copy section** copies the named, non-list fields in a visible section. For a custom group, Cmd/Ctrl-click a row's label adds or drops it and Shift-click picks the range from the last row (lists are excluded); Cmd+C or **Copy N fields** copies the selection. The system clipboard includes the full source tag and element path, each field's relative path, label, kind and value. Cmd+V or **Paste N fields** shows the source and destination above wrapping Field, Old and New columns. Hover a field for both full paths. The review counts unchanged values and explains skipped fields. **Paste** applies the changes in one undo step, subject to the destination's edit scope. A plain click or Esc clears the selection. Fields match by name and kind, else by label and kind, so they can be pasted onto another element or tag | `fields.rs` (`Cx::element`, `Cx::click`, `Cx::row_menu`), `fields/paste.rs`, `app/field_clip.rs` |
-| Element drop-down | the button names the element shown (`0  kit`, `fields::row::element_text`); it opens a popup of the list's element rows, with a filter past 12 elements; a pick shows that element and opens the bar | `Cx::element_picker` |
-| Position | the tab of the element shown, or `1 of 2` on the stepper's button where there are no tabs (`Empty` in `tag.form`); the list's size and room on hover | `form::position` |
+| Position | The table and inspector have a stepper. Its button shows the position (`1 of 2`) and opens a picker with a filter past 12 elements | `Cx::element_picker`, `form::position` |
 | **Add** | a blank element at the end, which becomes the one shown | `BlockOp::Add` |
 | **Insert** | a blank element before the one shown | `BlockOp::Insert` |
 | **Duplicate** | a copy of the one shown, after it. The copy is deep: its nested lists and data are new room with the same bytes, never shared; the tooltip counts them (`copies 1 list, 2 elements`). An element with nested elements needs room in the list as it is and growing on, and nested elements with no lists of their own; else Duplicate is off and says which | `tag_structure::copy_plan` |
@@ -581,126 +582,5 @@ hold a change or the field in focus.
 | Section note | a section whose embedded struct has `doc="..."` shows that text in a box under the section's rule | `Layout::section_notes`, `form::note` |
 | Open-all and fold-all icon buttons | at the right end of the toolbar: open every list of the element shown; fold them and the lists inside them | `PanelState::apply_expand`, `Cx::form_head` |
 
-An open list shows the fields of its element, lists and all, indented under
-it. A command that cannot run is off and says why on hover (`form::buttons`
-over `TagDoc::block_refusal`). Which bars are open and the element each
-shows is `form::Shown`, by tag and list path (`parts[0].bones`), kept in
-`App::tag_fields` for the session, so the window and `tag.form` drive the
-same state. A field named by the navigation opens the bars over it on its
-element.
-
-**The first edit brings a disc tag into the project.** Nothing is asked
-per tag: the edit is an undo step and an edit line like any other
-(`app/edit_target.rs`), and `TagDoc::in_project` is true from then on,
-which `tag.form` reports as `in_project`; the head's scope chip and the Changes tab show its edits. Undoing to the disc's
-bytes takes the tag out again, its edit lines with it.
-
-The inspector uses the same list line, stepper and commands, with
-**More → Show bytes** and no strip. Embedded tool panels
-(`fields::panel`) draw lists in rows:
-
-A list (block) row reads `Parts    2 items` (`2 items, room for 4`) with
-**Add**. An empty one is that one line and does not open. A list of one
-element shows its fields directly. A longer one shows a row per element,
-`1  scope` (`fields::row::element_text`), titled by the block's `title=`
-field, else by its first named name or tag reference, else the index
-alone (`fields::row::element_title`); one element is open at a time,
-below its row, the rows are clipped, and past 12 elements a filter box
-narrows them by their words (`fields::row::matching`). While the list
-scrolls past its head with rows of it still in view, the filter stands
-pinned at the top of the view over the rows, a rule under it
-(`fields::Cx::filter`). Each element row
-is one line, so the clipper keeps one row height: Duplicate, Remove and
-**Show bytes** sit at its end while its title keeps 120 pt (or its own
-width), else behind **More** (`fields::element_title_room`). The list
-line's commands wrap at the row's edge. Add, Duplicate and Remove are
-disabled with the reason as tooltip.
-
-**Open alone** (the form's, on the open map) navigates to the element (`NavAction::Go` with `element`,
-kept in `NavLocation::element`, so Back returns to it): the panel shows
-it as the whole element (`fields::panel`'s `path`) under breadcrumbs,
-the tag then each list step (`Parts 1  scope`, `fields::row::breadcrumbs`),
-each a button back. `tag.elements` returns a display title for each row,
-using its name field, string ID, palette or element type where needed.
-`tag.view path` shows one element alone.
-
-`app/tag_api.rs` is the same editor as plain functions, for scripts and
-the agent API: `read_tag(doc, tag)` (the fields as JSON by name),
-`resolve(doc, tag, "parts[1].speed")`, `set_field(doc, tag, path, json)`
-and `block(doc, tag, path, BlockOp)` build the `TagAction` to dispatch,
-`find_tag(doc, "weap:objects\\...")`.
-
-| Form action | Method |
-|---|---|
-| Add, Duplicate, Delete | `tag.block.add`, `tag.block.duplicate`, `tag.block.remove` |
-| Insert before, Insert after | `tag.block.insert {tag, path, index}` (`index + 1` for after) |
-| Delete all | `tag.block.clear {tag, path}` |
-| Delete a chunk | `tag.block.remove {tag, path, indices}` or `{from, to}` |
-| Move up, down, to first, to last; a dragged chip | `tag.block.move {tag, path, from, to}` |
-| Copy, Cut an element or a chunk | `clipboard.copy`, `clipboard.cut` with `what: element` (`path: parts[1]`) or `what: elements` (`path: parts`, `indices` or `from` and `to`) |
-| Copy list | `clipboard.copy {what: field, path: parts}` |
-| Paste before, after, over, at end | `clipboard.paste` with `to: element`, `after`, `over` (`path: parts[1]`) or `to: field` (`path: parts`) |
-| Fold or open a bar, pick its element, read the bars and notes | `tag.form {tag, path?, open?, close?, all?, element?}` |
-| A reference row's buttons, and Clear | `tag.reference {tag, path, clear?}` |
-| **Choose tag...** on a reference | `tag.choices` lists the dialog, `tag.set` picks |
-| **Import...** on a reference | `tag.import {path, tag}` |
-| Open alone | `tag.view {path}` |
-
-Tests: `tags::registry::tests` (every schema group's fields tile every
-byte of every element at every depth with the schema's fields at their
-offsets; the definitions merge with no conflict; named definition fields
-sit at their offsets; an invented group), `tests/tag_registry.rs`
-(opt-in, `H2_DISC`: every tag of every disc map walks through the
-registry with its blocks inside the metadata),
-`scenario_edit::tests::other_tags_patches_save_with_the_scenario_s`,
-`scenario_edit::tests::another_tags_grown_block_is_appended_and_repointed`,
-`scenario_edit::tests::new_string_ids_save_with_the_patches_that_use_them`,
-`editor_core::tag_bundle::tests` (the JSON format, base64, refusals of
-another format or version, file names), `app::tag_tree::tests` (search,
-groups, the path tree), `app::kinds::tests` (one unique word per known
-group, lower-case code for an unnamed one), `ui::library::tests` and
-`ui::sidebar_tags::tests` (mixed-case groups folded together, search by
-code, word and extension), `headless::tag_types_shots` (both Type views),
-`map::tests::added_string_ids_follow_the_maps_own`,
-`app::tag_tests` (listing and refusals, a field edit saved byte-exactly
-then undone, drag merging, blocks within capacity, a full block grown
-and saved appended, a new string ID added, saved and undone; opt-in
-`disc_a_retail_tag_field_saves_byte_exactly`; tag bundles: a round
-trip through a file as one undo step, references by name, a missing
-reference rolled back, missing tags refused or skipped, a stale layout
-refused, growth only when allowed, exports kept out of Git; a shared
-cache browsed and edited beside the open map, undone, kept when left
-and selected from Maps; resources and lookups),
-`api::tests::edit_target_tests::a_browsed_maps_edit_is_pending_then_saved_over_it_and_the_disc_is_kept`,
-`api::tests::tags_browse_a_shared_cache_and_round_trip_through_a_bundle`,
-`fields::row::tests` (labels, type words, read-only sentences, paths, a
-changed row's file value, chips only with a game, the Unnamed fields
-group's order, summary and open rules; choice, switches and reference
-summaries), `fields::tests` (Show as keys and the settings' ini section),
-`fields::picker::tests` (named values and search, every bit, typed
-numbers, a 5,000-tag invented map listed with no cap),
-`app::tag_doc::form_tests` (Insert at an index, at the count and past
-it, in a grown block; Delete all keeping the block's room; the first
-edit bringing a tag into the project and an undo taking it out),
-`fields::hierarchy::tests` (the scope line's words, which element's
-rail takes the accent), `fields::form::tests` (folded on the first element at first, Collapse
-all under one element, the element shown after each command, a bar's
-commands on a full and an empty list, a section's note),
-`fields::reference::tests` (the four buttons on a set, an empty and a
-missing reference; Clear as one undo step that keeps the kind),
-`api::tests::tag_form_tests` (`tag.block.insert`, `tag.block.clear`,
-`tag.block.move`, a chunk's `tag.block.remove`, `tag.reference` and
-`tag.form`), `api::tests::interact_tests` (a chunk copied, cut, pasted
-over and after), `headless::tests::block_toolbar_copies_reorders_and_pastes_into_an_empty_list`
-(the strip, **More**'s menu and an empty list's **Paste**),
-`headless::tests::a_list_opens_one_element_and_shows_it_alone` (a bar
-opened, the drop-down's pick, Open alone and Back),
-`api::tests::tag_view_folds_unnamed_fields_and_opens_them_on_request`,
-`api::tests::tag_choices_lists_the_pick_dialogs_choices`,
-`headless::tests::the_pick_dialog_sets_choices_references_and_unnamed_bits`,
-`headless::tests::the_unnamed_fields_group_folds_and_opens_on_focus_and_change`,
-`headless::tests::the_tags_tool_edits_a_field_through_its_widgets`,
-which clicks the tree and a flag through the test-engine hooks, and
-`headless::tests::tag_rows_match_tag_fields_and_chips_need_a_game`
-(the drawn rows equal `tag.data`, with no chip unpaired and the
-list's chip with the fake game viewing).
+See [Tag form actions and tests](tag-form-actions.md) for navigation,
+the agent API and the tests for the tag editor.

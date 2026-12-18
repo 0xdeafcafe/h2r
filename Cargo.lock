@@ -10793,6 +10793,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "starter-templates",
  "structure-import",
  "tag-defs-data",
  "tag-repo-build",
@@ -10800,6 +10801,14 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "xiso",
+]
+
+[[package]]
+name = "starter-templates"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_yaml_ng",
 ]
 
 [[package]]
@@ -11079,6 +11088,7 @@ dependencies = [
  "sound-edit",
  "starter-map",
  "structure-import",
+ "studio-director",
  "studio-proto",
  "superbounce",
  "tag-defs-data",
@@ -11104,6 +11114,21 @@ dependencies = [
  "wry",
  "xbe",
  "xiso",
+]
+
+[[package]]
+name = "studio-director"
+version = "0.1.0"
+dependencies = [
+ "agent-proto",
+ "base64 0.22.1",
+ "forge-shapes",
+ "map",
+ "pathfind",
+ "scenario-edit",
+ "serde",
+ "serde_json",
+ "starter-templates",
 ]
 
 [[package]]

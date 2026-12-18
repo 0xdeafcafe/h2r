@@ -1,30 +1,10 @@
-// h2-jobpool: one compile budget for the whole machine
-// (docs/dev/build-speed.md, "The job pool").
-//
-// Every agent's cargo draws its rustc slots from a GNU make jobserver
-// given as a FIFO (CARGO_MAKEFLAGS=--jobserver-auth=fifo:PATH, which
-// cargo's jobserver client honours). Two pools:
-//
-//   - lane: subagents and lane worktrees. A fixed share, so a lane's
-//     `cargo check -p` never waits behind the coordinator's batch and ends
-//     inside the lane's prompt-cache window.
-//   - batch: the coordinator. It also gets the lane share while no lane
-//     is compiling, and gives it back within a tick when one starts.
-//
-// `run` is the daemon (launchd keeps it up). It holds both FIFOs open (a
-// FIFO with no holder loses its tokens) and rebalances every tick. While
-// no cargo or rustc runs it resets both pools, which returns tokens lost
-// to a killed cargo. `hook` is the agents' PreToolUse hook
-// (.claude/settings.json): it puts the pool's CARGO_MAKEFLAGS before each
-// cargo in a Bash command. With the daemon down it changes nothing and
-// cargo uses its own -j.
-//
-//	go run ./scripts/jobpool install   # build, install to the cache's bin, start under launchd
-//	h2-jobpool status                  # free tokens in each pool
+// h2-jobpool shares one adaptive jobserver budget across agent commands.
+// The launchd service alone needs process visibility. Clients register by
+// creating a private directory in the shared Git directory, which is writable
+// even in worktree sandboxes with separate TMPDIRs and no local sockets.
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,13 +19,7 @@ import (
 	"time"
 )
 
-const (
-	label = "red.forbes.h2recomp.jobpool"
-	tick  = 2 * time.Second
-)
-
-// The coordinator's worktrees.
-var coordinatorWorktrees = map[string]bool{"d3d-frame-tail": true, "coord-integ": true}
+const label = "red.forbes.h2recomp.jobpool"
 
 func cacheDir() string {
 	if d := os.Getenv("H2_CACHE_DIR"); d != "" {
@@ -55,27 +29,15 @@ func cacheDir() string {
 	return filepath.Join(home, "Library", "Caches", "h2recomp")
 }
 
-func dir() string             { return filepath.Join(cacheDir(), "jobpool") }
-func fifo(pool string) string { return filepath.Join(dir(), pool) }
-
-// sizes gives the lane pool and the batch pool's least and most. Each
-// cargo also runs one job on its implicit token, so the pools hold less
-// than the core count.
-func sizes() (lane, batchMin, batchMax int) {
-	cores := runtime.NumCPU()
-	lane = max(cores*6/10, 2)
-	batchMin = max(cores-lane-2, 1)
-	batchMax = max(cores-1, batchMin)
-	return
-}
+func dir() string { return filepath.Join(cacheDir(), "jobpool") }
 
 func main() {
-	cmd := "help"
-	if len(os.Args) > 1 {
-		cmd = os.Args[1]
-	}
 	var err error
-	switch cmd {
+	args := os.Args[1:]
+	if len(args) == 0 {
+		args = []string{"help"}
+	}
+	switch args[0] {
 	case "run":
 		err = run()
 	case "status":
@@ -84,15 +46,10 @@ func main() {
 		err = install()
 	case "hook":
 		err = hook(os.Stdin, os.Stdout)
-	case "env":
-		pool := "batch"
-		if len(os.Args) > 2 {
-			pool = os.Args[2]
-		}
-		fmt.Println(env(pool))
+	case "exec", "worker":
+		err = launch(args[1:], args[0] == "worker")
 	default:
-		fmt.Print("h2-jobpool run|status|install|hook|env <lane|batch>\n")
-		os.Exit(2)
+		fmt.Println("h2-jobpool run|status|install|hook|exec COMMAND...|worker COMMAND...")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "h2-jobpool:", err)
@@ -100,141 +57,192 @@ func main() {
 	}
 }
 
-func alive() bool {
-	b, err := os.ReadFile(filepath.Join(dir(), "pid"))
+func writeFile(path string, data []byte) error {
+	if err := os.WriteFile(path+".new", data, 0600); err != nil {
+		return err
+	}
+	return os.Rename(path+".new", path)
+}
+
+// The service publishes a heartbeat outside the queue so sandboxed clients
+// can distinguish a dead daemon from a full pool without signalling its PID.
+type snapshot struct {
+	Queue                                        string
+	Budget, Allocated, Running, Waiting, Outside int
+	Playing                                      bool
+}
+
+func readStatus() (snapshot, error) {
+	var s snapshot
+	name := filepath.Join(dir(), "adaptive.json")
+	st, err := os.Stat(name)
+	if err != nil || time.Since(st.ModTime()) > 6*time.Second {
+		return s, errors.New("adaptive service unavailable")
+	}
+	b, err := os.ReadFile(name)
 	if err != nil {
-		return false
+		return s, err
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil || syscall.Kill(pid, 0) != nil {
-		return false
-	}
-	for _, p := range []string{"lane", "batch"} {
-		if _, err := os.Stat(fifo(p)); err != nil {
-			return false
-		}
-	}
-	return true
-}
-
-// env is the CARGO_MAKEFLAGS value for a pool, empty when the daemon is
-// down. No spaces: the hook puts it on the command line unquoted.
-func env(pool string) string {
-	if (pool != "lane" && pool != "batch") || !alive() {
-		return ""
-	}
-	return "--jobserver-auth=fifo:" + fifo(pool)
-}
-
-func open(pool string) (int, error) {
-	return syscall.Open(fifo(pool), syscall.O_RDWR|syscall.O_NONBLOCK, 0)
-}
-
-// drain takes up to limit free tokens and says how many it took.
-func drain(fd, limit int) int {
-	buf := make([]byte, 256)
-	n := 0
-	for n < limit {
-		want := min(limit-n, len(buf))
-		got, err := syscall.Read(fd, buf[:want])
-		if errors.Is(err, syscall.EINTR) {
-			continue
-		}
-		if err != nil || got <= 0 {
-			break
-		}
-		n += got
-	}
-	return n
-}
-
-func put(fd, n int) {
-	if n > 0 {
-		syscall.Write(fd, bytes.Repeat([]byte{'+'}, n))
-	}
-}
-
-func compiling() bool {
-	return exec.Command("pgrep", "-x", "rustc|cargo|cargo-nextest").Run() == nil
-}
-
-func run() error {
-	if err := os.MkdirAll(dir(), 0o755); err != nil {
-		return err
-	}
-	fds := map[string]int{}
-	for _, p := range []string{"lane", "batch"} {
-		os.Remove(fifo(p))
-		if err := syscall.Mkfifo(fifo(p), 0o600); err != nil {
-			return fmt.Errorf("mkfifo %s: %w", fifo(p), err)
-		}
-		fd, err := open(p)
-		if err != nil {
-			return fmt.Errorf("open %s: %w", fifo(p), err)
-		}
-		fds[p] = fd
-	}
-	if err := os.WriteFile(filepath.Join(dir(), "pid"), []byte(strconv.Itoa(os.Getpid())), 0o644); err != nil {
-		return err
-	}
-	lane, batch := fds["lane"], fds["batch"]
-	laneSize, batchMin, batchMax := sizes()
-	put(lane, laneSize)
-	put(batch, batchMax)
-	batchTotal := batchMax
-	for {
-		time.Sleep(tick)
-		if !compiling() {
-			// Idle: reset both pools, which also returns leaked tokens.
-			drain(lane, 1<<16)
-			drain(batch, 1<<16)
-			put(lane, laneSize)
-			put(batch, batchMax)
-			batchTotal = batchMax
-			continue
-		}
-		free := drain(lane, laneSize+64)
-		put(lane, free)
-		want := batchMin
-		if free >= laneSize {
-			want = batchMax
-		}
-		if want > batchTotal {
-			put(batch, want-batchTotal)
-			batchTotal = want
-		} else if want < batchTotal {
-			// Shrink by the free tokens only; the ones in use come back
-			// and a later tick takes them.
-			batchTotal -= drain(batch, batchTotal-want)
-		}
-	}
+	err = json.Unmarshal(b, &s)
+	return s, err
 }
 
 func status() error {
-	if !alive() {
-		return errors.New("not running (cargo uses its own -j)")
+	s, err := readStatus()
+	if err != nil {
+		return err
 	}
-	for _, p := range []string{"lane", "batch"} {
-		fd, err := open(p)
-		if err != nil {
-			return err
-		}
-		n := drain(fd, 1<<16)
-		put(fd, n)
-		syscall.Close(fd)
-		fmt.Printf("%s: %d free\n", p, n)
-	}
-	l, lo, hi := sizes()
-	fmt.Printf("sizes: lane %d, batch %d..%d\n", l, lo, hi)
+	fmt.Printf("agent-build: %d/%d workers allocated, %d commands running, %d waiting, game active: %t, %d external workers\n", s.Allocated, s.Budget, s.Running, s.Waiting, s.Playing, s.Outside)
 	return nil
 }
 
+// Register before exec. The PID survives taskpolicy, cargo-after and Cargo,
+// so a signal or a failed exec releases the whole reservation on the next tick.
+func register(s snapshot, limit int) (string, error) {
+	path, err := os.MkdirTemp(s.Queue, fmt.Sprintf("job-%d-", os.Getpid()))
+	if err != nil {
+		return "", err
+	}
+	fifo := filepath.Join(path, "tokens")
+	if err := syscall.Mkfifo(fifo, 0600); err != nil {
+		return "", err
+	}
+	req := request{Limit: limit, Session: os.Getenv("RUSH_SESSION"), Start: time.Now().UnixNano()}
+	b, _ := json.Marshal(req)
+	if err := writeFile(filepath.Join(path, "request"), b); err != nil {
+		return "", err
+	}
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		<-ticker.C
+		if _, err := os.Stat(filepath.Join(path, "grant")); err == nil {
+			return fifo, nil
+		}
+		if current, err := readStatus(); err != nil || current.Queue != s.Queue {
+			return "", errors.New("service stopped while waiting")
+		}
+		if _, err := os.Stat(path); err != nil {
+			return "", err
+		}
+	}
+}
+
+// Cargo ignores explicit -j with an external jobserver. Cap the request
+// itself, including when a launcher or rtk sits before Cargo.
+func requested(args []string, limit int) int {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--":
+			return limit
+		case arg == "-E" || arg == "--filterset" || arg == "--filter":
+			i++
+			continue
+		case arg == "-j" || arg == "--jobs":
+			i++
+			if i >= len(args) {
+				return limit
+			}
+			arg = args[i]
+		case strings.HasPrefix(arg, "--jobs="):
+			arg = arg[len("--jobs="):]
+		case strings.HasPrefix(arg, "-j"):
+			arg = strings.TrimPrefix(arg[2:], "=")
+		default:
+			continue
+		}
+		if n, _ := strconv.Atoi(arg); n > 0 {
+			limit = min(n, limit)
+		}
+	}
+	return limit
+}
+
+func inPool(flags, queue string) bool {
+	for _, arg := range strings.Fields(flags) {
+		if strings.HasPrefix(arg, "--jobserver-auth=fifo:"+queue+"/job-") {
+			return true
+		}
+	}
+	return false
+}
+
+func launch(args []string, worker bool) error {
+	if len(args) == 0 {
+		return errors.New("missing command")
+	}
+	program, err := exec.LookPath(args[0])
+	if err != nil {
+		return err
+	}
+	s, err := readStatus()
+	limit := requested(args, budget(runtime.NumCPU(), false))
+	if n, _ := strconv.Atoi(os.Getenv("CARGO_BUILD_JOBS")); n > 0 {
+		limit = min(n, limit)
+	}
+	if worker {
+		limit = 1
+	}
+	// Nested launchers use the parent's implicit seat and FIFO.
+	inherited := err == nil && inPool(os.Getenv("CARGO_MAKEFLAGS"), s.Queue)
+	if !inherited && err == nil {
+		var fifo string
+		fifo, err = register(s, limit)
+		if err == nil {
+			os.Setenv("CARGO_MAKEFLAGS", "--jobserver-auth=fifo:"+fifo)
+		}
+	}
+	if err != nil {
+		if s.Queue != "" {
+			return fmt.Errorf("join shared budget: %w", err)
+		}
+		fmt.Fprintln(os.Stderr, "agent-build:", err, "using one worker")
+		limit = 1
+	}
+	os.Setenv("CARGO_BUILD_JOBS", strconv.Itoa(limit))
+	// Test processes don't take jobserver tokens. Use the implicit worker
+	// for the test phase, and allow the compile phase to borrow spare tokens.
+	for _, k := range []string{"RUST_TEST_THREADS", "NEXTEST_TEST_THREADS"} {
+		os.Setenv(k, "1")
+	}
+	if worker {
+		os.Setenv("RAYON_NUM_THREADS", "1")
+	}
+	if !inherited {
+		// Sandboxes may deny setpriority even for our own PID. The macOS QoS
+		// ceiling applies to descendants too, including the compiler behind kache.
+		if err := syscall.Setpriority(syscall.PRIO_PROCESS, 0, 10); err != nil && runtime.GOOS != "darwin" {
+			fmt.Fprintln(os.Stderr, "agent-build: priority:", err)
+		}
+		if runtime.GOOS == "darwin" {
+			return syscall.Exec("/usr/sbin/taskpolicy", append([]string{"taskpolicy", "-c", "utility", program}, args[1:]...), os.Environ())
+		}
+	}
+	return syscall.Exec(program, args, os.Environ())
+}
+
 func install() error {
+	common, err := exec.Command("git", "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	if err != nil {
+		return fmt.Errorf("install from the h2recomp checkout: %w", err)
+	}
+	queue := filepath.Join(strings.TrimSpace(string(common)), "h2-jobpool")
+	if strings.ContainsAny(queue, " \t\n") {
+		return errors.New("jobserver path cannot contain whitespace")
+	}
+	if err := os.MkdirAll(queue, 0700); err != nil {
+		return err
+	}
+
 	bin := filepath.Join(cacheDir(), "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(dir(), 0o755); err != nil {
+		return err
+	}
+	if err := writeFile(filepath.Join(dir(), "queue"), []byte(queue)); err != nil {
 		return err
 	}
 	exe := filepath.Join(bin, "h2-jobpool")
@@ -269,11 +277,12 @@ func install() error {
 	}
 	domain := fmt.Sprintf("gui/%d", os.Getuid())
 	exec.Command("launchctl", "bootout", domain+"/"+label).Run()
+	os.Remove(filepath.Join(dir(), "adaptive.json"))
 	if out, err := exec.Command("launchctl", "bootstrap", domain, plist).CombinedOutput(); err != nil {
 		return fmt.Errorf("launchctl bootstrap: %v: %s", err, out)
 	}
 	for range 20 {
-		if alive() {
+		if _, err := readStatus(); err == nil {
 			return status()
 		}
 		time.Sleep(250 * time.Millisecond)
@@ -282,25 +291,7 @@ func install() error {
 }
 
 type event struct {
-	AgentID   string         `json:"agent_id"`
-	AgentType string         `json:"agent_type"`
-	Cwd       string         `json:"cwd"`
 	ToolInput map[string]any `json:"tool_input"`
-}
-
-// pool is the pool an agent's cargo draws from: lane for a subagent or a
-// lane worktree, batch for the coordinator.
-func pool(e event) string {
-	if e.AgentID != "" || e.AgentType != "" {
-		return "lane"
-	}
-	if _, rest, ok := strings.Cut(e.Cwd, "/.claude/worktrees/"); ok {
-		name, _, _ := strings.Cut(rest, "/")
-		if !coordinatorWorktrees[name] {
-			return "lane"
-		}
-	}
-	return "batch"
 }
 
 func hook(in io.Reader, out io.Writer) error {
@@ -309,7 +300,14 @@ func hook(in io.Reader, out io.Writer) error {
 		return nil
 	}
 	command, _ := e.ToolInput["command"].(string)
-	pooled, ok := withPool(command, env(pool(e)))
+	if _, err := readStatus(); err != nil {
+		return nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	pooled, ok := withPool(command, "'"+strings.ReplaceAll(exe, "'", "'\\''")+"' exec")
 	if !ok {
 		return nil
 	}
@@ -323,11 +321,9 @@ func hook(in io.Reader, out io.Writer) error {
 	})
 }
 
-// withPool puts CARGO_MAKEFLAGS=<flags> before each simple command that
-// runs cargo or h2 (before its own assignments and any rtk). Quoted text and
-// heredoc commands are left alone: a cargo there is text, not a command.
-func withPool(command, flags string) (string, bool) {
-	if flags == "" || strings.Contains(command, "CARGO_MAKEFLAGS") || strings.Contains(command, "<<") {
+// Wrap only direct build commands. Leave play, run and the agent launcher alone.
+func withPool(command, prefix string) (string, bool) {
+	if prefix == "" || strings.Contains(command, "CARGO_MAKEFLAGS") || strings.Contains(command, "<<") {
 		return "", false
 	}
 	starts := []int{0}
@@ -355,18 +351,14 @@ func withPool(command, flags string) (string, bool) {
 			continue
 		}
 		at := s + len(command[s:]) - len(strings.TrimLeft(command[s:], " \t"))
-		if runsBuild(command[at:]) {
-			sb.WriteString(command[last:at])
-			sb.WriteString("CARGO_MAKEFLAGS=" + flags + " ")
-			last, changed = at, true
-			if word, ok := compiles(command[at:]); ok {
-				sb.WriteString(command[last : at+word])
-				sb.WriteString("nice -n 10 ")
-				if rtkFilters(command[at+word:]) {
-					sb.WriteString("rtk ")
-				}
-				last = at + word
+		if word, ok := compiles(command[at:]); ok {
+			sb.WriteString(command[last : at+word])
+			sb.WriteString(prefix + " ")
+			if rtkFilters(command[at+word:]) {
+				sb.WriteString("rtk ")
 			}
+			last = at + word
+			changed = true
 		}
 	}
 	sb.WriteString(command[last:])
@@ -403,29 +395,7 @@ func rtkRewrite(command string) string {
 	return command
 }
 
-// runsBuild says whether a simple command (assignments, then an optional
-// `rtk` or `rtk proxy`) runs cargo or h2, whose image build workers
-// (emit::budget) draw from the same pool.
-func runsBuild(cmd string) bool {
-	words := strings.Fields(cmd)
-	i := 0
-	for i < len(words) && isAssignment(words[i]) {
-		i++
-	}
-	if i < len(words) && words[i] == "rtk" {
-		i++
-		if i < len(words) && words[i] == "proxy" {
-			i++
-		}
-	}
-	return i < len(words) && (words[i] == "cargo" || words[i] == "h2")
-}
-
-// compiles gives the offset of a simple command's first word after its
-// assignments when the command compiles (cargo, but not `cargo h2` or
-// `cargo run`, which start the game; `h2 build`, `h2 emit`). Compiles run
-// under nice, so the user's apps and a running game keep their cores while
-// the pool's tokens fill the rest.
+// compiles returns the offset after leading assignments.
 func compiles(cmd string) (int, bool) {
 	at := 0
 	var words []string
@@ -457,7 +427,10 @@ func compiles(cmd string) (int, bool) {
 	}
 	switch words[i] {
 	case "cargo":
-		return at, words[i+1] != "h2" && words[i+1] != "run"
+		switch words[i+1] {
+		case "check", "test", "build", "xtask", "clippy", "rustc", "nextest":
+			return at, true
+		}
 	case "h2":
 		return at, words[i+1] == "build" || words[i+1] == "emit"
 	}

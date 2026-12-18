@@ -181,26 +181,14 @@ pub fn thousands(n: u32) -> String {
     out
 }
 
-/// The head's count words: `893 elements · 0–892   of 2,048` (the room
-/// past the count), `1 element · 0`, `No elements`. A list with no room
-/// left says nothing of it here: its **Add** is off and says why
-/// ([`crate::app::tag_doc::GROWTH_REFUSAL`]). The total and the range are
-/// apart: the range is the indices the path, the API and the bytes use.
+/// Occupied slots and room in the source. Once a list has grown past
+/// its allocation, the source size is no longer a useful denominator.
 pub fn count_words(count: u32, capacity: u32) -> String {
-    if count == 0 {
-        return "No elements".to_owned();
-    }
-    let noun = if count == 1 { "element" } else { "elements" };
-    let range = if count == 1 {
-        "0".to_owned()
+    if count <= capacity {
+        format!("{} of {}", thousands(count), thousands(capacity))
     } else {
-        format!("0\u{2013}{}", thousands(count - 1))
-    };
-    let base = format!("{} {noun} \u{b7} {range}", thousands(count));
-    if capacity > count {
-        format!("{base}   of {}", thousands(capacity))
-    } else {
-        base
+        let noun = if count == 1 { "element" } else { "elements" };
+        format!("{} {noun}", thousands(count))
     }
 }
 
@@ -692,12 +680,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_count_line_keeps_the_total_and_the_range_apart() {
-        assert_eq!(count_words(0, 4), "No elements");
-        assert_eq!(count_words(1, 1), "1 element \u{b7} 0");
-        assert_eq!(count_words(893, 2048), "893 elements \u{b7} 0\u{2013}892   of 2,048");
-        // A full list says no more than its count: Add says why it is off.
-        assert_eq!(count_words(17, 17), "17 elements \u{b7} 0\u{2013}16");
+    fn the_head_counts_used_slots_and_room_even_when_full() {
+        assert_eq!(count_words(0, 4), "0 of 4");
+        assert_eq!(count_words(0, 0), "0 of 0");
+        assert_eq!(count_words(1, 1), "1 of 1");
+        assert_eq!(count_words(893, 2048), "893 of 2,048");
+        assert_eq!(count_words(17, 17), "17 of 17");
+        assert_eq!(count_words(18, 17), "18 elements");
         assert_eq!(thousands(19365), "19,365");
         assert_eq!(thousands(999), "999");
     }

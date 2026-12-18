@@ -58,6 +58,10 @@ const LINK_ROWS: (usize, usize) = (8, 4);
 pub struct TagsUi {
     browser: disc::Browser,
     pub panel: PanelState,
+    pub(super) data_active: bool,
+    shortcut_sheet: bool,
+    jump: path_bar::Jump,
+    reference_sound: preview::Sound,
     /// The navigation's field last focused in the panel.
     focus: Option<(String, TagId, String)>,
     /// The header facts from the last frame (`tag.view`'s `header`).
@@ -303,7 +307,19 @@ pub(crate) fn path_bar_trail(doc: &TagDoc, tag: TagId, path: &str, selected: boo
 /// pane has no inset: its first row's top and its text's left stand on
 /// the document grid (`grid`), as every other pane's do.
 fn pane(ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], restore: bool, scroll: &mut f32, body: impl FnOnce()) {
-    theme::placed_pane(ui, id, at, size, WindowFlags::empty(), ChildFlags::NONE, || {
+    placed_pane(ui, id, at, size, WindowFlags::empty(), restore, scroll, body)
+}
+
+/// [`pane`] with the window's own flags. The form's rows own Tab, Enter
+/// and the arrows (`fields::cursor`), so its pane takes no Dear ImGui
+/// navigation inputs: Dear ImGui's own Tab would move the keys into the
+/// first text box it finds as well.
+#[allow(clippy::too_many_arguments)]
+fn placed_pane(
+    ui: &Ui, id: &str, at: [f32; 2], size: [f32; 2], flags: WindowFlags, restore: bool, scroll: &mut f32,
+    body: impl FnOnce(),
+) {
+    theme::placed_pane(ui, id, at, size, flags, ChildFlags::NONE, || {
         if restore {
             ui.set_scroll_y(*scroll);
         }
@@ -324,6 +340,7 @@ const UNFOLD_TIP: &str = "Show the side panel (Alt+Cmd+0)";
 /// under it.
 fn aside_head(ui: &Ui, app: &mut App, at: [f32; 2], w: f32, sound: bool) -> f32 {
     let h = theme::control_h();
+    let (at, w) = grid::side_head(at, w, h);
     let title = if sound { "Sound" } else { "Preview" };
     let title_w = {
         let _medium = theme::push_medium(ui);
@@ -344,27 +361,32 @@ fn aside_head(ui: &Ui, app: &mut App, at: [f32; 2], w: f32, sound: bool) -> f32 
     if theme::chevron_button(ui, "tag-aside-fold", FOLD_TIP, theme::Chevron::Right) {
         app.frame.aside_folded = true;
     }
-    h + grid::ROW_GAP
+    grid::HEAD_H + grid::ASIDE_SECTION_GAP
 }
 
-/// The folded side panel: a [`layout::RAIL`] at screen `at`, `h` tall,
-/// a hairline down its left edge, the unfold at its top
-/// (`##tag-aside-unfold`) and one icon for each part under it; any of
-/// them opens the panel again. The parts are the aside's
-/// (`aside::draw`): the preview (a sound's player), Links and History.
+/// The folded side panel: a rail ([`layout::RAIL`]) at screen `at`, `h`
+/// tall, on the rail's surface with a hairline down its left edge, the
+/// unfold centred in its first tab's place (`##tag-aside-unfold`) and one
+/// tab for each part under it; any of them opens the panel again. The
+/// parts are the aside's (`aside::draw`): the preview (a sound's player),
+/// Links and History.
 fn aside_rail(ui: &Ui, app: &mut App, [x, y]: [f32; 2], w: f32, h: f32, sound: bool) {
-    ui.get_window_draw_list().add_line([x + 0.5, y], [x + 0.5, y + h], theme::RULE).build();
-    let size = theme::control_h().min(w);
-    let left = x + ((w - size) * 0.5).round();
-    ui.set_cursor_screen_pos([left, y]);
+    let dl = ui.get_window_draw_list();
+    dl.add_rect([x, y], [x + w, y + h], theme::RAIL_BG).rounding(theme::PANE_R).filled(true).build();
+    dl.add_line([x + 0.5, y], [x + 0.5, y + h], theme::RULE).build();
+    let left = x + ((w - theme::RAIL_ICON) * 0.5).round();
+    // The chevron is a control: centred where a tab's glyph sits.
+    let fold = (theme::RAIL_ICON - theme::control_h()) * 0.5;
+    ui.set_cursor_screen_pos([(left + fold).round(), y + theme::RAIL_INSET + fold]);
     let mut open = theme::chevron_button(ui, "tag-aside-unfold", UNFOLD_TIP, theme::Chevron::Left);
     let preview = if sound { (icon::SOUND, "rail-preview", "Sound: its player") } else { (icon::EYE, "rail-preview", "Preview") };
     for (i, (glyph, id, tip)) in [preview, (icon::TREE, "rail-links", "Links"), (icon::SCROLL, "rail-history", "History")]
         .into_iter()
         .enumerate()
     {
-        ui.set_cursor_screen_pos([left, y + (size + grid::ROW_GAP) * (i + 1) as f32 + grid::SECTION_GAP]);
-        open |= theme::icon_button_sized(ui, glyph, &format!("tag-{id}"), tip, false, size);
+        ui.set_cursor_screen_pos([left, y + theme::RAIL_INSET + theme::RAIL_STEP * (i + 1) as f32]);
+        open |= theme::rail_tab(ui, &format!("{glyph}###tag-{id}"), (glyph, theme::TEXT), false);
+        ui.set_item_tooltip(tip);
     }
     if open {
         app.frame.aside_folded = false;
@@ -406,8 +428,10 @@ pub fn fields(
     let Some(t) = doc.tag(id).cloned() else { return };
     let mut heading = TagHeader::new(app, &t);
     // The window's count is the Changes account's, the write chip's number.
+    let mut changed = 0;
     if app.browsing().is_none() && t.access == Access::Edit {
-        heading.unsaved = fields::row::unsaved_words(Some(changes::unsaved(app, &mut st.changes, id)));
+        changed = changes::unsaved(app, &mut st.changes, id);
+        heading.unsaved = fields::row::unsaved_words(Some(changed));
     }
     st.header = heading.probe_lines();
     let key = TagKey::new(t.group, &t.name);
@@ -427,6 +451,33 @@ pub fn fields(
     let form = !matches!(t.access, Access::None(_))
         && coverage(app.shown_tags(), id).is_some()
         && fields::rich::tag_view(t.group, fields::rich::tab(t.group, &st.panel.settings.tab)).is_none();
+    st.data_active = form;
+    st.panel.block_keys |= app.tag_views.live.drawer.is_some() || fields::curve::is_open(&st.panel);
+    if form && !st.panel.block_keys && !ui.io().want_text_input()
+        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
+    {
+        match keys::pressed(ui) {
+            Some("help") => st.shortcut_sheet = true,
+            // A jump from the keyboard lands on a row: it wears the outline.
+            Some("jump") => {
+                st.jump.open = true;
+                st.panel.cursor_from_keys();
+            }
+            // Space is the outlined row's (a switch, a sound). With no row
+            // outlined the pointer drives the page: Space peeks the row under
+            // it, the chip under the mouse everywhere else.
+            Some("play") if !st.panel.cursor_by_keys() => {
+                let (hovered, current) =
+                    (app.frame.hovered_before.clone(), app.frame.chain.current().map(|l| l.address.clone()));
+                crate::app::frame::peek_toggle(&mut app.frame, hovered, current, ui.io().mouse_pos());
+            }
+            _ => {}
+        }
+    }
+    if form {
+        keys::sheet(ui, &mut st.shortcut_sheet);
+        path_bar::jump(ui, app, st, id, actions);
+    }
     let restore = st.restore > 0;
     st.restore = st.restore.saturating_sub(1);
     place_changes(app, st, id, form && width >= layout::WIDE_FROM);
@@ -454,8 +505,17 @@ pub fn fields(
         let [x, y] = ui.cursor_screen_pos();
         let row = theme::control_h();
         ui.set_cursor_screen_pos([x, y + ((grid::TOOLBAR_H - row) * 0.5).round()]);
-        toolbar(ui, app, st, id, width);
-        ui.set_cursor_screen_pos([x, y + grid::TOOLBAR_H]);
+        let extra = toolbar(ui, app, st, id, width);
+        let help_y = y + grid::TOOLBAR_H + extra;
+        let _caption = theme::push_caption(ui);
+        ui.set_cursor_screen_pos([x, help_y + ((grid::HELP_H - ui.text_line_height()) * 0.5).round()]);
+        let line = &st.panel.help_line;
+        let shown = super::controls::fit_text(ui, line, width);
+        ui.text_colored(theme::DIM, &shown);
+        if shown != *line {
+            ui.set_item_tooltip(line);
+        }
+        ui.set_cursor_screen_pos([x, help_y + grid::HELP_H]);
     }
     if form {
         let [x, y] = ui.cursor_screen_pos();
@@ -472,8 +532,12 @@ pub fn fields(
     // seam the field search fills, `outline::results`), else in the form.
     let filtering = !st.panel.settings.search.is_empty() || st.panel.settings.changed;
     let hits_in_form = filtering && panes.outline.is_none();
+    if filtering && matches!(keys::pressed(ui), Some("find_next" | "find_previous")) {
+        app.tag_views.live.find.hidden = false;
+    }
     let mut scroll = app.tag_views.live.scroll;
     if let Some(o) = panes.outline {
+        theme::panel_rect([ox + o.x, oy], [o.w, height], false);
         pane(ui, "##tag-outline", [ox + o.x, oy], [o.w, height], restore, &mut scroll.outline, || {
             if !outline::results(ui, app, st, id, actions) {
                 outline::draw(ui, app, st, id, actions);
@@ -483,10 +547,16 @@ pub fn fields(
     }
     if form && fields::rich::tab(t.group, &st.panel.settings.tab) == "data" {
         grid::fit_form(&mut panes);
+        let picture = if matches!(&t.group.0, b"weap" | b"bipd") {
+            st.visual.summary_model(app, &key, gpu, pictures, panes.aside.is_some())
+        } else {
+            None
+        };
+        st.panel.prepare_summary(id, changed, picture);
     }
     let f = panes.form;
-    pane(ui, "##tag-form", [ox + f.x, oy], [f.w, height], restore, &mut scroll.form, || {
-        let _quiet = theme::quiet_fields(ui);
+    placed_pane(ui, "##tag-form", [ox + f.x, oy], [f.w, height], WindowFlags::NO_NAV_INPUTS, restore, &mut scroll.form, || {
+        let _quiet = (!form).then(|| theme::quiet_fields(ui));
         // A narrow page has no outline column: the results stand in the
         // form, under the toolbar's search.
         let find = &app.tag_views.live.find;
@@ -497,7 +567,18 @@ pub fn fields(
             }
         }
         tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, in_head, actions);
+        if st.panel.summary_changed_clicked() {
+            let find = &mut app.tag_views.live.find;
+            find.hidden = false;
+            find.scope = crate::app::tag_view::FindScope::Tag;
+            find.selected = None;
+        }
     });
+    if let Some(target) = st.panel.play_reference.take() {
+        let looping = app.shown_tags().tag(target).is_some_and(|t| &t.group.0 == b"lsnd");
+        st.reference_sound.load(app, target, looping);
+        st.reference_sound.toggle(app);
+    }
     drawn.form = Some(rect(f));
     if let Some(s) = panes.second
         && let Some(second) = second_pane(st)
@@ -514,14 +595,18 @@ pub fn fields(
     if let Some(a) = panes.aside {
         // The head stays put over the aside's scroll, its fold on the
         // panel's top edge.
+        theme::panel_rect([ox + a.x, oy], [a.w, height], false);
         let head = aside_head(ui, app, [ox + a.x, oy], a.w, sound);
-        pane(ui, "##tag-aside", [ox + a.x, oy + head], [a.w, (height - head).max(1.0)], restore, &mut scroll.aside, || {
+        let inset = grid::EDGE;
+        let size = [(a.w - 2.0 * inset).max(1.0), (height - head).max(1.0)];
+        pane(ui, "##tag-aside", [ox + a.x + inset, oy + head], size, restore, &mut scroll.aside, || {
             fields::curve::panel(ui, app.shown_tags(), &mut st.panel, actions);
             aside::draw(ui, app, st, &t, &key, gpu, pictures, sound, LINK_ROWS.0, actions);
         });
         drawn.aside = Some(rect(a));
     }
     if let Some(r) = panes.rail {
+        theme::panel_rect([ox + r.x, oy], [r.w, height], false);
         aside_rail(ui, app, [ox + r.x, oy], r.w, height, sound);
         drawn.rail = Some(rect(r));
     }
@@ -543,6 +628,7 @@ pub fn fields(
         && (curve || app.tag_views.live.drawer.is_some())
     {
         theme::placed_pane(ui, "##tag-drawer", [ox + d.x, oy], [d.w, height], WindowFlags::empty(), ChildFlags::ALWAYS_USE_WINDOW_PADDING | ChildFlags::BORDERS, || {
+            let _face = theme::panel_face(ui, true);
             if curve {
                 fields::curve::panel(ui, app.shown_tags(), &mut st.panel, actions);
             } else if let Some(part) = app.tag_views.live.drawer {
@@ -1199,10 +1285,10 @@ const FIND_W: f32 = 280.0;
 /// divider, **Compare** (Off, Saved, Disc: `fields::Compare`), and at the
 /// right **Open every list** and **Fold every list** where the tag has
 /// lists. No hint text. The filters are the tab's; **Unnamed** is the
-/// user's, saved with the layout. Where they do not all fit, **Unnamed**,
-/// **Compare** and the lists' open and fold go into `⋯` at the right
-/// (`tag-toolbar-more`), and the search keeps at least 160.
-pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, width: f32) {
+/// user's, saved with the layout. Where they do not all fit, **Unnamed**
+/// and the lists' open and fold go into `⋯` at the right. Compare
+/// keeps its own line where needed.
+pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, width: f32) -> f32 {
     let mut settings = st.panel.settings.clone();
     let lists = st.panel.expandable(id);
     let [x0, y0] = ui.cursor_screen_pos();
@@ -1220,16 +1306,17 @@ pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId,
     let owned: Vec<String> = labels.iter().map(|s| (*s).to_owned()).collect();
     let divider_w = 2.0 * grid::GAP + 1.0;
     let changed_w = super::controls::filter_chip_width(ui, None, &changed);
+    let compare_w = ui.calc_text_size("Compare:")[0] + 3.0 * grid::GAP + super::controls::segmented_width(ui, &owned);
     let rest_w = grid::GAP
         + super::controls::filter_chip_width(ui, None, "Unnamed")
         + divider_w
-        + ui.calc_text_size("Compare")[0]
-        + grid::GAP
-        + super::controls::segmented_width(ui, &owned)
-        + if lists { grid::GAP + 2.0 * h + 2.0 } else { 0.0 };
+        + compare_w
+        + if lists { grid::GAP + 2.0 * h + theme::TIGHT } else { 0.0 };
     let folded = FIND_W.min(room * 0.5) + divider_w + changed_w + rest_w > room;
+    let available = room - divider_w - changed_w - 2.0 * grid::GAP - h;
+    let wrap = folded && available < 140.0 + compare_w;
     let find_w = if folded {
-        FIND_W.min(room - divider_w - changed_w - grid::GAP - h).max(160.0)
+        FIND_W.min(available - if wrap { 0.0 } else { compare_w }).max(72.0)
     } else {
         FIND_W.min((room * 0.5).max(160.0))
     };
@@ -1251,19 +1338,15 @@ pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId,
         let right = x0 + width - grid::EDGE;
         ui.set_cursor_screen_pos([right - h, y0]);
         let menu = "##tag-toolbar-menu";
-        if theme::inset_dots(ui, "##tag-toolbar-more", "Unnamed fields, Compare and the lists", h) {
+        if theme::inset_dots(ui, "##tag-toolbar-more", "Field and list visibility", h) {
             super::controls::open_popup_below(ui, menu);
         }
         if let Some(_popup) = super::controls::begin_popup_below(ui, menu) {
             if theme::menu_item(ui, "Show unnamed fields", None, settings.unnamed, None) {
                 settings.unnamed = !settings.unnamed;
             }
-            ui.separator();
-            ui.text_disabled("Compare");
-            for c in fields::Compare::ALL {
-                if theme::menu_item(ui, format!("{}##compare-{}", c.label(), c.id()), None, settings.compare == c, None) {
-                    settings.compare = c;
-                }
+            if theme::menu_item(ui, "Show changed fields only", None, settings.changed, None) {
+                settings.changed = !settings.changed;
             }
             if lists {
                 ui.separator();
@@ -1275,32 +1358,33 @@ pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId,
                 }
             }
         }
-        if let Some(what) = expand {
-            st.panel.apply_expand(id, &mut settings, what);
+        ui.set_cursor_screen_pos(if wrap { [x0, y0 + grid::TOOLBAR_H] } else { [right - h - grid::GAP - compare_w, y0] });
+    } else {
+        ui.same_line_with_spacing(0.0, grid::GAP);
+        if super::controls::filter_chip(ui, None, "Unnamed", "filter-unnamed", settings.unnamed) {
+            settings.unnamed = !settings.unnamed;
         }
-        st.panel.set_settings(settings);
-        return;
+        ui.set_item_tooltip("Show unnamed fields and padding");
+        divider(ui);
     }
-    ui.same_line_with_spacing(0.0, grid::GAP);
-    if super::controls::filter_chip(ui, None, "Unnamed", "filter-unnamed", settings.unnamed) {
-        settings.unnamed = !settings.unnamed;
-    }
-    ui.set_item_tooltip("Show the fields no definition names yet, and padding, in place");
-    divider(ui);
     let on = fields::Compare::ALL.iter().position(|c| *c == settings.compare).unwrap_or(0);
-    ui.text_disabled("Compare");
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + grid::GAP, y]);
+    ui.align_text_to_frame_padding();
+    ui.text_disabled("Compare:");
     ui.same_line_with_spacing(0.0, grid::GAP);
     if let Some(i) = super::controls::segmented(ui, &labels, "tag-compare", on) {
         settings.compare = fields::Compare::ALL[i];
     }
+    theme::paint().add_rect([x + 0.5, y + 0.5], [x + compare_w - 0.5, y + h - 0.5], theme::LINE).rounding(theme::CONTROL_R).build();
     // At the right edge: the lists' open and fold.
-    if lists {
+    if lists && !folded {
         let right = x0 + width - grid::EDGE;
-        ui.set_cursor_screen_pos([right - 2.0 * h - 2.0, y0]);
+        ui.set_cursor_screen_pos([right - 2.0 * h - theme::TIGHT, y0]);
         if theme::chevron_button(ui, "tag-expand-all", "Open every list", theme::Chevron::Down) {
             expand = Some(fields::form::Expand::All);
         }
-        ui.same_line_with_spacing(0.0, 2.0);
+        ui.same_line_with_spacing(0.0, theme::TIGHT);
         if theme::chevron_button(ui, "tag-collapse-all", "Fold every list", theme::Chevron::Up) {
             expand = Some(fields::form::Expand::None);
         }
@@ -1309,6 +1393,7 @@ pub(in crate::ui) fn toolbar(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId,
         st.panel.apply_expand(id, &mut settings, what);
     }
     st.panel.set_settings(settings);
+    if wrap { grid::TOOLBAR_H } else { 0.0 }
 }
 
 fn resource_list(ui: &Ui, doc: &TagDoc, id: TagId) {
@@ -1482,7 +1567,7 @@ pub(crate) fn export_dialog(dialogs: bool, t: &TagEntry) -> Option<PathBuf> {
     if !dialogs {
         return None;
     }
-    rfd::FileDialog::new()
+    crate::ui::file_dialog::FileDialog::new()
         .set_title("Export a tag")
         .add_filter("Tag bundle", &[tag_bundle::EXTENSION])
         .set_file_name(tag_bundle::default_file_name(&group_text(t.group), &t.name))
@@ -1493,7 +1578,7 @@ pub(crate) fn import_dialog(dialogs: bool) -> Option<PathBuf> {
     if !dialogs {
         return None;
     }
-    rfd::FileDialog::new()
+    crate::ui::file_dialog::FileDialog::new()
         .set_title("Import a tag bundle")
         .add_filter("Tag bundle", &[tag_bundle::EXTENSION])
         .pick_file()
@@ -1529,7 +1614,7 @@ fn data(
                 if let Some(tex) = pictures.picture(gpu, &format!("tag-{:x}", id.0), pic) {
                     let w = ui.content_region_avail()[0].max(64.0);
                     let scale = (w / pic.width.max(1) as f32).min(1.0);
-                    ui.image(tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
+                    super::controls::media_image(ui, tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
                 }
                 ui.text_disabled(format!("image 0: {} x {}", pic.width, pic.height));
             }

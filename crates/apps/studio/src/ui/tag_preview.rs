@@ -50,6 +50,8 @@ enum Media {
 #[derive(Default)]
 pub(in crate::ui) struct Visual {
     current: Option<(PreviewKey, Result<Media, String>)>,
+    /// A resize can replace a texture the summary already drew this frame.
+    retired: Option<ExternalTextureId>,
     /// The height of the well the picture is centred in, while one is drawn.
     well: Option<f32>,
     /// The well's pixel size the picture is not yet rendered at, and how
@@ -65,6 +67,23 @@ const HOVER_SIZE: [u32; 2] = [384, 288];
 const RESIZE_DEBOUNCE: f32 = 0.2;
 
 impl Visual {
+    /// Borrow the aside's model for this frame. Without an aside, populate
+    /// the same cache at thumbnail size so the page needs no second render.
+    pub(super) fn summary_model(
+        &mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, aside: bool,
+    ) -> Option<(dear_imgui_rs::TextureId, [u32; 2])> {
+        if !aside {
+            self.prepare(app, key, gpu, pictures, "tag-form", HOVER_SIZE);
+        }
+        if self.is_cold(app, key) {
+            return None;
+        }
+        match &self.current {
+            Some((_, Ok(Media::Model { id, size, .. }))) => Some((id.texture_id(), *size)),
+            _ => None,
+        }
+    }
+
     /// The picture in a well as wide as the pane and `height` high: filled,
     /// rounded, the picture centred and fitted (the stacked sheet's preview).
     #[allow(clippy::too_many_arguments)]
@@ -136,8 +155,7 @@ impl Visual {
         let width = ui.content_region_avail()[0];
         let origin = ui.cursor_screen_pos();
         Self::well_box(ui, origin, width, height);
-        ui.set_cursor_screen_pos([origin[0], origin[1] + (height * 0.25).round()]);
-        crate::theme::empty_inline(ui, crate::theme::icon::PACKAGE, title, hint, None);
+        theme::empty_state_in(ui, theme::icon::PACKAGE, title, hint, height);
         ui.set_cursor_screen_pos([origin[0], origin[1] + height]);
         ui.dummy([width, 0.0]);
     }
@@ -152,7 +170,7 @@ impl Visual {
     fn well_box(ui: &Ui, origin: [f32; 2], width: f32, height: f32) {
         let dl = ui.get_window_draw_list();
         dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::INPUT)
-            .rounding(6.0)
+            .rounding(theme::CONTAINER_R)
             .filled(true)
             .build();
         dl.add_rect(
@@ -160,7 +178,7 @@ impl Visual {
             [origin[0] + width - 0.5, origin[1] + height - 0.5],
             theme::RULE,
         )
-        .rounding(6.0)
+        .rounding(theme::CONTAINER_R)
         .build();
     }
 
@@ -181,6 +199,9 @@ impl Visual {
     /// Read the picture for `key` (rendered at `size` pixels) unless it is
     /// the one held. A render takes a moment: the frame it runs in stalls.
     fn prepare(&mut self, app: &mut App, key: &TagKey, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, slot: &str, size: [u32; 2]) {
+        if let Some(id) = self.retired.take() {
+            let _ = gpu.renderer.unregister_external_texture(id);
+        }
         let cache_key = preview_key(app, key);
         if self.current.as_ref().is_none_or(|(old, _)| old != &cache_key) {
             if let Some((_, Ok(Media::Model { id, .. }))) = self.current.take() {
@@ -208,16 +229,16 @@ impl Visual {
             Some(Ok(Media::Image(pic))) => {
                 if let Some(tex) = pictures.picture(gpu, slot, pic) {
                     let (p0, p1) = fitted(pic.width as f32, pic.height as f32);
-                    dl.add_image(tex, p0, p1, [0.0, 0.0], [1.0, 1.0], tint);
+                    dl.add_image_rounded(tex, p0, p1, [0.0, 0.0], [1.0, 1.0], tint, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
                 }
             }
             Some(Ok(Media::Model { id, size, .. })) => {
                 let (p0, p1) = fitted(size[0] as f32, size[1] as f32);
-                dl.add_image(id.texture_id(), p0, p1, [0.0, 0.0], [1.0, 1.0], tint);
+                dl.add_image_rounded(id.texture_id(), p0, p1, [0.0, 0.0], [1.0, 1.0], tint, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
             }
             Some(Err(message)) => {
                 let (title, hint) = no_preview(message);
-                dl.add_rect(a, b, theme::faded(theme::INPUT, alpha)).rounding(theme::CONTROL_R).filled(true).build();
+                dl.add_rect(a, b, theme::faded(theme::INPUT, alpha)).rounding(theme::CONTAINER_R).filled(true).build();
                 let line = ui.text_line_height();
                 let mid = ((a[1] + b[1]) * 0.5 - line).round();
                 let room = b[0] - a[0] - 16.0;
@@ -261,7 +282,7 @@ impl Visual {
                 self.resize = Some((wanted, held));
                 if held >= RESIZE_DEBOUNCE {
                     if let Some((cache_key, Ok(Media::Model { id, .. }))) = self.current.take() {
-                        let _ = gpu.renderer.unregister_external_texture(id);
+                        self.retired = Some(id);
                         self.current = Some((cache_key, read(app, key, bitmap, gpu, wanted)));
                     }
                     self.resize = None;
@@ -271,6 +292,7 @@ impl Visual {
             }
         }
         // What the picture draws and what it does not, under it in a well.
+        let _image = ui.push_style_var(dear_imgui_rs::StyleVar::ImageRounding(theme::CONTAINER_R));
         let covers = coverage(key.group, pixel_doc(app, key).is_some());
         match self.current.as_ref().map(|(_, value)| value) {
             Some(Ok(Media::Image(pic))) => {
@@ -476,7 +498,7 @@ impl Sound {
     }
 
     /// Read the sound `id` if it is not the one held.
-    fn load(&mut self, app: &mut App, id: TagId, looping: bool) {
+    pub(super) fn load(&mut self, app: &mut App, id: TagId, looping: bool) {
         if self.is_cold(app, id) {
             let key = sound_key(app, id);
             self.current = Some((key, audio(app, id, looping)));
@@ -554,7 +576,7 @@ impl Sound {
             Some(Ok(audio)) => wave_at(&ui.get_window_draw_list(), &audio.waveform, a, [b[0] - a[0], b[1] - a[1]], alpha),
             Some(Err(message)) => {
                 let dl = ui.get_window_draw_list();
-                dl.add_rect(a, b, theme::faded(theme::INPUT, alpha)).rounding(6.0).filled(true).build();
+                dl.add_rect(a, b, theme::faded(theme::INPUT, alpha)).rounding(theme::CONTAINER_R).filled(true).build();
                 let ty = ((a[1] + b[1] - ui.text_line_height()) * 0.5).round();
                 dl.add_text([a[0] + 8.0, ty], theme::faded(theme::DIM, alpha), theme::fit(ui, message, width - 16.0));
             }
@@ -586,7 +608,7 @@ fn wave_at(dl: &dear_imgui_rs::DrawListMut<'_>, peaks: &[[i16; 2]], origin: [f32
     let mid = origin[1] + height * 0.5;
     let step = width / peaks.len().max(1) as f32;
     dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::faded(theme::INPUT, alpha))
-        .rounding(6.0)
+        .rounding(theme::CONTAINER_R)
         .filled(true)
         .build();
     dl.add_line([origin[0], mid.round() + 0.5], [origin[0] + width, mid.round() + 0.5], theme::faded(theme::RULE, alpha)).build();

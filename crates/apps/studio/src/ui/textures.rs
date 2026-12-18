@@ -1662,7 +1662,7 @@ fn stroke_preview(ui: &Ui, brush: &Brush, colour: [u8; 4], erase: bool, width: f
     ui.dummy([width, H]);
     let alpha = ui.clone_style().alpha();
     let dl = theme::paint();
-    dl.add_rect([x, y], [x + width, y + H], ink(ui, theme::INPUT)).rounding(theme::CONTROL_R).filled(true).build();
+    dl.add_rect([x, y], [x + width, y + H], ink(ui, theme::INPUT)).rounding(theme::CONTAINER_R).filled(true).build();
     let _clip = dl.clip([x, y], [x + width, y + H]);
     let d = brush.size.clamp(4.0, H - 8.0);
     let r = d * 0.5;
@@ -2065,8 +2065,8 @@ fn size_box(ui: &Ui, id: &str, size: &mut [i32; 2], stored: [i32; 2]) -> bool {
         theme::VALUE_FILL
     };
     let b = corner(*size);
-    dl.add_rect(o, b, ink(ui, fill)).rounding(2.0).filled(true).build();
-    dl.add_rect(o, corner(stored), ink(ui, theme::FAINT)).rounding(2.0).build();
+    dl.add_rect(o, b, ink(ui, fill)).rounding(theme::CONTROL_R).filled(true).build();
+    dl.add_rect(o, corner(stored), ink(ui, theme::FAINT)).rounding(theme::CONTROL_R).build();
     let handle = if active {
         theme::ACCENT
     } else if hovered {
@@ -2074,7 +2074,7 @@ fn size_box(ui: &Ui, id: &str, size: &mut [i32; 2], stored: [i32; 2]) -> bool {
     } else {
         theme::DIM
     };
-    dl.add_rect([b[0] - 3.0, b[1] - 3.0], [b[0] + 3.0, b[1] + 3.0], ink(ui, handle)).rounding(1.0).filled(true).build();
+    dl.add_rect([b[0] - 3.0, b[1] - 3.0], [b[0] + 3.0, b[1] + 3.0], ink(ui, handle)).rounding(theme::CONTROL_R).filled(true).build();
     let border = if hovered || active { theme::BOX_HOVER } else { theme::CONTROL_BORDER };
     dl.add_rect([x + 0.5, y + 0.5], [x + s - 0.5, y + s - 0.5], ink(ui, border)).rounding(theme::CONTROL_R).build();
     theme::nav_ring(ui);
@@ -2126,8 +2126,8 @@ fn cost_bars(ui: &Ui, asked: u64, stored: u64, width: f32, tip: &str) {
         (8.0, asked, if asked > stored { theme::WARN } else { theme::ACCENT }),
     ] {
         let y0 = y + row;
-        dl.add_rect([x, y0], [x + width, y0 + 5.0], ink(ui, theme::INPUT)).rounding(2.0).filled(true).build();
-        dl.add_rect([x, y0], [x + width * (n as f32 / top), y0 + 5.0], ink(ui, colour)).rounding(2.0).filled(true).build();
+        dl.add_rect([x, y0], [x + width, y0 + 5.0], ink(ui, theme::INPUT)).rounding(theme::pill_r(5.0)).filled(true).build();
+        dl.add_rect([x, y0], [x + width * (n as f32 / top), y0 + 5.0], ink(ui, colour)).rounding(theme::pill_r(5.0)).filled(true).build();
     }
     ui.set_item_tooltip(tip);
 }
@@ -2410,7 +2410,7 @@ pub fn import_dialog(dialogs: bool) -> Option<PathBuf> {
     if !dialogs {
         return None;
     }
-    rfd::FileDialog::new()
+    crate::ui::file_dialog::FileDialog::new()
         .set_title("Import a PNG")
         .add_filter("PNG", &["png"])
         .pick_file()
@@ -2421,7 +2421,7 @@ pub fn export_dialog(dialogs: bool, name: &str) -> Option<PathBuf> {
     if !dialogs {
         return None;
     }
-    rfd::FileDialog::new()
+    crate::ui::file_dialog::FileDialog::new()
         .set_title("Export as PNG")
         .add_filter("PNG", &["png"])
         .set_file_name(format!("{name}.png"))
@@ -2723,7 +2723,7 @@ fn well(ui: &Ui, segs: &[Seg]) -> Option<usize> {
         let dl = theme::paint();
         if let Some(fill) = fill {
             dl.add_rect([ix + 2.0, iy + 2.0], [ix + h - 2.0, iy + h - 2.0], ink(ui, fill))
-                .rounding(theme::CONTROL_R - 1.0)
+                .rounding((theme::CONTROL_R - 1.0).max(0.0))
                 .filled(true)
                 .build();
         }

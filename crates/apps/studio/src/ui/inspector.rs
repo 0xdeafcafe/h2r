@@ -918,7 +918,7 @@ fn breadcrumbs(ui: &Ui, app: &App, location: &NavLocation, tag: TagId, actions: 
             actions.push(Action::Navigate(action));
         }
         off.end();
-        ui.same_line_with_spacing(0.0, 2.0);
+        ui.same_line_with_spacing(0.0, theme::TIGHT);
     }
     // The tag's document is the stack, as for every editor (docs/editor/
     // studio-flow.md, "Shared patterns"): its own writes and its editor's
@@ -936,7 +936,7 @@ fn breadcrumbs(ui: &Ui, app: &App, location: &NavLocation, tag: TagId, actions: 
         if on {
             ui.set_item_tooltip(tip);
         }
-        ui.same_line_with_spacing(0.0, 2.0);
+        ui.same_line_with_spacing(0.0, theme::TIGHT);
     }
     if location.trail.is_empty() {
         ui.new_line();

@@ -208,6 +208,7 @@ fn tag_structs(name: &str, source: &str, d: &tags::defs::StructDef, out: &mut Ve
         let child = format!("{name}_{}", f.name);
         let int = |bytes: u8, signed: bool| format!("{}{}", if signed { 'i' } else { 'u' }, u32::from(bytes) * 8);
         let (ty, count, size, of): (String, u32, u32, Option<String>) = match &f.kind {
+            Kind::Text { len } => ("u8".into(), *len, *len, None),
             Kind::Int { bytes, signed, count } => (int(*bytes, *signed), *count, u32::from(*bytes) * count, None),
             Kind::Float { count } => ("f32".into(), *count, 4 * count, None),
             Kind::Enum { bytes, .. } | Kind::Flags { bytes, .. } => (int(*bytes, false), 1, u32::from(*bytes), None),

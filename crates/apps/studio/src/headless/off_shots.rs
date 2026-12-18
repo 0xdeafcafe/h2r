@@ -52,6 +52,10 @@ fn an_off_menu_row_and_tool_show_why_on_hover() {
     app.dispatch(Action::Select(None));
     h.frames(&mut app, 3).unwrap();
     h.step(&mut app, &Step::Click("###toolbar-more".into(), Button::Left)).unwrap();
+    // More lists every group (~840 pt of rich rows), so on a 900 pt window
+    // Delete sits below the fold until the popup scrolls to it.
+    h.step(&mut app, &Step::Move("###more-volume".into())).unwrap();
+    h.step(&mut app, &Step::Wheel(-4.0)).unwrap();
     h.step(&mut app, &Step::Hover("###more-delete".into())).unwrap();
     h.screenshot(&mut app, 4, &dir.join("off-toolbar-delete.png")).unwrap();
     assert!(tooltips(&h) > 0, "the off Delete tool shows no tooltip");

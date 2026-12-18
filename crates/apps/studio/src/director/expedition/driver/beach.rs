@@ -5,10 +5,7 @@ use super::{GameLink, Value, check, handle, json, position, rows, vector, wartho
 use agent_proto::hot::{ISLAND_HALF, SEA_LEVEL};
 use std::collections::BTreeMap;
 
-/// Island-local shelter and the first exposed step around each shoulder.
-/// The same two segments guide the wear in the published sand.
-pub(in crate::director) const BEACH_PATHS: [[[f32; 2]; 2]; 2] =
-    [[[7.75, -16.], [3., -14.75]], [[-10., -13.5], [-3., -12.5]]];
+use studio_director::director::live::place::BEACH_PATHS;
 
 fn dry(link: &mut dyn GameLink, x: f32, y: f32) -> Result<Option<f32>, String> {
     let p = link.call("world.patch.at", json!({"at":[x,y]}))?;

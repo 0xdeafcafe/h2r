@@ -27,8 +27,16 @@ fn world_camera_latency() {
     };
     let disc = std::path::PathBuf::from(std::env::var_os("H2_DISC").unwrap());
     assert!(disc.is_file());
+    let map = std::env::var("H2_BENCH_WORLD_MAP").unwrap_or_else(|_| "lockout".into());
+    let variant = std::env::var("H2_BENCH_WORLD_VARIANT").unwrap_or_else(|_| "capped".into());
+    let unpadded = match variant.as_str() {
+        "fixes" => true,
+        "capped" => false,
+        _ => panic!("H2_BENCH_WORLD_VARIANT must be fixes or capped"),
+    };
     std::fs::create_dir_all(&dir).unwrap();
     let mut log = std::fs::File::create(dir.join("timings.txt")).unwrap();
+    writeln!(log, "map {map}, variant {variant}").unwrap();
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let t = crate::app::shell_tests::Temp::new("world-latency");
     let mut h = Headless::new([1280., 800.], 1.).unwrap();
@@ -45,8 +53,9 @@ fn world_camera_latency() {
         String::from_utf8_lossy(&games.stdout)
     );
     app.pairing.live_world = true;
+    app.pairing.pane.unpadded = unpadded;
     app.dispatch(Action::OpenSource(disc));
-    app.dispatch(Action::SelectMap("lockout".into()));
+    app.dispatch(Action::SelectMap(map.clone()));
     let start = Instant::now();
     let mut stable = 0;
     for i in 0.. {
@@ -82,6 +91,9 @@ fn world_camera_latency() {
     }
     let initial = status(&mut h, &mut app);
     assert_eq!(initial["session"]["origin"], "launched", "{initial}");
+    assert_eq!(initial["session"]["map"], map, "{initial}");
+    assert_eq!(app.pairing.pane.rect.is_some(), !unpadded);
+    writeln!(log, "host {}", initial["h2"]["path"]).unwrap();
     let baseline = &initial["live"]["camera"];
     let mut events = std::collections::BTreeMap::new();
     let mut moves = Vec::new();
@@ -163,18 +175,18 @@ fn world_camera_latency() {
         let shown = app.frame.world.drawn.unwrap();
         let aspect = f.width as f32 / f.height as f32;
         use crate::play::predict::{View, warp};
-        let u = shown.shown[0] as f32 / f.width as f32 * 0.5;
-        let v = shown.shown[1] as f32 / f.height as f32 * 0.5;
+        let pane = shown.pane.map(|n| n as f32);
+        let crop = app
+            .pairing
+            .pane
+            .rect
+            .unwrap_or_else(|| crate::play::pane_size::cover(pane, size));
         let drawn = View::of_picture(&c).unwrap();
         let current = View::new(cam.eye(), requested, cam.basis()[2], c.fov).unwrap();
-        if let Some(grid) = warp(
-            &drawn,
-            &current,
-            aspect,
-            [0.5 - u, 0.5 - v, 0.5 + u, 0.5 + v],
-        ) && grid
-            .iter()
-            .any(|uv| uv.is_none_or(|p| p.into_iter().any(|x| !(0.0..=1.0).contains(&x))))
+        if let Some(grid) = warp(&drawn, &current, aspect, crop)
+            && grid
+                .iter()
+                .any(|uv| uv.is_none_or(|p| p.into_iter().any(|x| !(0.0..=1.0).contains(&x))))
         {
             clipped += 1;
         }

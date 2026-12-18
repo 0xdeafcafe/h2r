@@ -648,7 +648,7 @@ fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics
         theme::caption_label(ui, &c.id);
         if let Some(tex) = pictures.picture(gpu, &format!("reference/{id}/{}", c.id), pic) {
             let scale = (ui.content_region_avail()[0].max(1.0) / pic.width as f32).min(PICTURE_HEIGHT / pic.height as f32).min(1.0);
-            ui.image(tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
+            controls::media_image(ui, tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
         }
     }
 }

@@ -623,13 +623,13 @@ fn ruler(
         let (xa, xz) = (px(wa as f32), px(wz as f32));
         if range.is_some() {
             dl.add_rect([xa, top], [xz, bot], theme::faded(theme::ACCENT, 0.10)).filled(true).build();
-            dl.add_rect([xa, marks_bot + 1.0], [xz, bot - 1.0], theme::faded(theme::ACCENT, 0.7)).rounding(2.0).filled(true).build();
+            dl.add_rect([xa, marks_bot + 1.0], [xz, bot - 1.0], theme::faded(theme::ACCENT, 0.7)).rounding(theme::CONTROL_R).filled(true).build();
             for (x, dir) in [(xa, 1.0), (xz, -1.0)] {
                 dl.add_line([x, top + 2.0], [x, bot], theme::ACCENT).thickness(2.0).build();
                 dl.add_line([x, top + 2.0], [x + 5.0 * dir, top + 2.0], theme::ACCENT).thickness(2.0).build();
             }
         } else {
-            dl.add_rect([xa, marks_bot + 1.0], [xz, bot - 1.0], theme::faded(theme::TEXT, 0.12)).rounding(2.0).filled(true).build();
+            dl.add_rect([xa, marks_bot + 1.0], [xz, bot - 1.0], theme::faded(theme::TEXT, 0.12)).rounding(theme::CONTROL_R).filled(true).build();
         }
         let (major, minor) = timeline::ruler_step(view.zoom);
         let first = (view.tick(0.0).max(0.0) as u32 / minor) * minor;
@@ -791,7 +791,7 @@ fn legend(ui: &Ui, at: [f32; 2], rh: f32, open: bool, teal: bool) {
     if open {
         {
             let dl = ui.get_window_draw_list();
-            dl.add_rect([x, top], [x + 22.0, top + h], theme::faded(theme::DIM, 0.45)).rounding(2.0).filled(true).build();
+            dl.add_rect([x, top], [x + 22.0, top + h], theme::faded(theme::DIM, 0.45)).rounding(theme::CONTROL_R).filled(true).build();
             for (p, q) in hatch([x, top], [x + 22.0, top + h], 4.0) {
                 dl.add_line(p, q, theme::faded(INK, 0.6)).build();
             }
@@ -809,7 +809,7 @@ fn legend(ui: &Ui, at: [f32; 2], rh: f32, open: bool, teal: bool) {
     if teal {
         {
             let dl = ui.get_window_draw_list();
-            dl.add_rect([x, top], [x + 22.0, top + h], theme::faded(theme::WARN, 0.8)).rounding(2.0).filled(true).build();
+            dl.add_rect([x, top], [x + 22.0, top + h], theme::faded(theme::WARN, 0.8)).rounding(theme::CONTROL_R).filled(true).build();
             dl.add_line([x, top + h - 1.0], [x + 22.0, top + h - 1.0], TEAL).thickness(2.0).build();
         }
         ui.set_cursor_screen_pos([x, at[1]]);
@@ -958,9 +958,9 @@ fn body(
     if let Some((a, [t, b], label, colour)) = opened_chip {
         let w = ui.calc_text_size(&label)[0];
         let [a, z] = opened(a, w);
-        dl.add_rect([a, t], [z, b], theme::RAISED).rounding(3.0).filled(true).build();
+        dl.add_rect([a, t], [z, b], theme::RAISED).rounding(theme::CONTROL_R).filled(true).build();
         dl.add_rect([a, t], [a + EDGE, b], colour).filled(true).build();
-        dl.add_rect([a, t], [z, b], theme::faded(colour, 0.8)).rounding(3.0).build();
+        dl.add_rect([a, t], [z, b], theme::faded(colour, 0.8)).rounding(theme::CONTROL_R).build();
         dl.add_text([a + EDGE + PAD, (t + b - ui.text_line_height()) * 0.5], theme::TEXT, &label);
     }
 
@@ -1236,7 +1236,7 @@ fn shot_edges(
             ui.set_tooltip(format!("Shot {}: {}", s.index, timeline::time_in(to(), tool.view.time)));
         } else if ui.is_item_hovered() {
             // The trim handle: a grip on the edge.
-            dl.add_rect([end - 1.5, y + 3.0], [end + 1.5, y + h - 3.0], theme::TEXT).rounding(1.0).filled(true).build();
+            dl.add_rect([end - 1.5, y + 3.0], [end + 1.5, y + h - 3.0], theme::TEXT).rounding(theme::CONTROL_R).filled(true).build();
             ui.set_item_tooltip(format!("Shot {}: {}. Drag to retime (rewrites its sleep)", s.index, timeline::time_in(s.ticks, tool.view.time)));
         }
         if ui.is_item_deactivated() && to() != s.ticks {
@@ -1305,7 +1305,7 @@ fn item_clip(
     let lift = if hovered || active { 1.0 } else { 0.85 };
     if c.timed {
         dl.add_rect([c.a, t], [c.z, b], theme::faded(base, lift * dim * if item.open { 0.6 } else { 1.0 }))
-            .rounding(3.0)
+            .rounding(theme::CONTROL_R)
             .filled(true)
             .build();
         if item.open {
@@ -1317,9 +1317,9 @@ fn item_clip(
     } else {
         // A mark: a quiet bar its name long, the solid edge at its tick.
         let body = if g.chip { 0.75 } else { 0.28 };
-        dl.add_rect([c.a, t], [c.z, b], theme::faded(base, body * lift * dim)).rounding(3.0).filled(true).build();
+        dl.add_rect([c.a, t], [c.z, b], theme::faded(base, body * lift * dim)).rounding(theme::CONTROL_R).filled(true).build();
         if item.open {
-            dl.add_rect([c.a, t], [c.z, b], theme::faded(base, 0.8 * dim)).rounding(3.0).build();
+            dl.add_rect([c.a, t], [c.z, b], theme::faded(base, 0.8 * dim)).rounding(theme::CONTROL_R).build();
         }
     }
     dl.add_rect([c.a, t], [(c.a + EDGE).min(c.z), b], theme::faded(base, dim)).filled(true).build();
@@ -1329,7 +1329,7 @@ fn item_clip(
         lead += 10.0;
     }
     if picked {
-        dl.add_rect([c.a - 1.0, t - 1.0], [c.z + 1.0, b + 1.0], theme::TEXT).rounding(3.0).thickness(2.0).build();
+        dl.add_rect([c.a - 1.0, t - 1.0], [c.z + 1.0, b + 1.0], theme::TEXT).rounding(theme::CONTROL_R).thickness(2.0).build();
     }
     // A timed clip's label keeps to the part of it on screen: one whose
     // start is panned off the left reads from the canvas's edge, not cut.
@@ -1533,7 +1533,7 @@ fn prop_row(
     let _clip = dl.push_clip_rect([x0, y], [x0 + width, y + TRACK], true);
     let (a, z) = (x0 + view.x(0.0), x0 + view.x(ticks as f32));
     dl.add_rect([a, y + 3.0], [z.max(a + 4.0), y + TRACK - 3.0], theme::faded(TEAL, 0.45))
-        .rounding(3.0)
+        .rounding(theme::CONTROL_R)
         .filled(true)
         .build();
     dl.add_rect([a, y + 3.0], [a + EDGE, y + TRACK - 3.0], TEAL).filled(true).build();

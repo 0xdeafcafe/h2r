@@ -67,7 +67,7 @@ pub fn framing_items(row: &mut ActionGroup<'_>, id: &str, framing: &mut Framing,
     let mut zoom = shown.clamp(ZOOM_LO, ZOOM_HI);
     let bar = ValueBar { label: "Zoom", lo: ZOOM_LO, hi: ZOOM_HI, decimals: 2, unit: "" };
     let words = percent(shown);
-    if row.item(ZOOM_W, |ui| super::value_bar_shown(ui, &format!("{id}-zoom"), &mut zoom, ZOOM_W, bar, &words)) {
+    if row.labelled_bar(&format!("{id}-zoom"), &mut zoom, ZOOM_W, bar, Some(&words)) {
         *framing = Framing::Scale(zoom);
         changed = true;
     }

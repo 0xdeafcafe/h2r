@@ -1,14 +1,18 @@
 name: Studio checks
 
 on:
+  workflow_call:
   workflow_dispatch:
-  # master: every push that touches a crate these jobs test (or this file);
-  # checks/studio/** branches: the same paths, pushed to try a change.
+  # CI selects master pushes. A checks/studio branch can run this alone.
   push:
-    branches: [master, 'checks/studio/**']
+    branches: ['checks/studio/**']
     paths:
       - 'crates/apps/studio/**'
       - 'crates/apps/studio-proto/**'
+      - 'crates/apps/studio-director/**'
+      - 'crates/tools/starter-templates/**'
+      - 'content/new-map/**'
+      - 'content/incursion/**'
       - 'crates/engine/native-render/**'
       - 'crates/extensions/game-render/**'
       - 'crates/formats/tags-material/**'
@@ -24,11 +28,10 @@ on:
 permissions:
   contents: read
 
-# Each branch has its own runners, apart from the master queue; a newer push
-# to the same branch, master included, cancels the run before it.
+# Finish the active master run and keep the latest push waiting behind it.
 concurrency:
   group: studio-checks-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 env:
   CARGO_BUILD_JOBS: 4
@@ -39,6 +42,134 @@ env:
   CXX: clang++
 
 jobs:
+  build:
+    name: Build Studio tests
+    runs-on: macos-latest
+    timeout-minutes: 90
+    outputs:
+      archive: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/lfs
+      - name: Install Rust
+        run: scripts/ci/install-rust.sh
+      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+        with:
+          shared-key: build
+          cache-on-failure: true
+      - &install-nextest
+        name: Install nextest
+        run: |
+          bin="$RUNNER_TEMP/nextest"
+          mkdir -p "$bin"
+          curl -LsSf https://get.nexte.st/0.9/mac | tar zxf - -C "$bin"
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Archive Studio and protocol tests
+        env:
+          H2_GAPS: panic
+          # Match xtask's Studio-only test identity. The launcher check
+          # still compiles against the actual revision.
+          H2_BUILD_SHA: unknown
+          H2_BUILD_BRANCH: unknown
+          H2_BUILD_UNIX: "0"
+        run: >-
+          cargo nextest archive --locked --timings --profile xtask -p studio -p studio-director -p studio-proto
+          --archive-file "$RUNNER_TEMP/nextest/studio.tar.zst"
+      # Use the same nextest binary to read the archive, including on reruns.
+      - id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: studio-tests
+          path: |
+            ${{ runner.temp }}/nextest/cargo-nextest
+            ${{ runner.temp }}/nextest/studio.tar.zst
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+      - name: Save Cargo test build timings
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: studio-build-timings
+          path: target/cargo-timings/cargo-timing.html
+          overwrite: true
+          retention-days: 7
+
+  # Neither check produces inputs for the test groups. Run alongside the
+  # archive and let only the builder save the shared dependency cache.
+  check:
+    name: Native launcher and web
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/lfs
+      - name: Install Rust
+        run: scripts/ci/install-rust.sh
+      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+        with:
+          shared-key: build
+          save-if: "false"
+      - name: Check the native Studio launcher
+        run: cargo check --locked -p studio --bin h2studio
+      - name: Check Studio with web features
+        if: ${{ !cancelled() }}
+        run: cargo check --locked -p studio --no-default-features --features web
+
+  studio:
+    name: Studio (${{ matrix.group }})
+    needs: build
+    # A timings upload failure still leaves the test archive usable.
+    if: ${{ !cancelled() && needs.build.outputs.archive != '' }}
+    runs-on: macos-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: api
+            filter: "package(=studio) & test(/^api::/)"
+          - group: headless
+            filter: "package(=studio) & test(/^headless::/)"
+          - group: director
+            filter: "package(=studio-director) | (package(=studio) & test(/^director::/))"
+          - group: rest
+            filter: "package(=studio-proto) | (package(=studio) & not (test(/^api::/) | test(/^headless::/) | test(/^director::/)))"
+    steps:
+      # Tests read sources and LFS fixtures from the workspace.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: ./.github/actions/lfs
+      # make.code runs its generators with Go (crates/apps/studio/src/asset_maker/code.rs,
+      # go_tool): its test and the method sweep's example need `go`, the
+      # repo's Go version (scripts/buck/go.mod).
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: scripts/buck/go.mod
+          cache: false
+      - name: Install Rust
+        run: scripts/ci/install-rust.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: studio-tests
+          path: ${{ runner.temp }}/nextest
+      - name: Run archived tests
+        env:
+          FILTER: ${{ matrix.filter }}
+          H2_GAPS: panic
+        run: |
+          chmod +x "$RUNNER_TEMP/nextest/cargo-nextest"
+          "$RUNNER_TEMP/nextest/cargo-nextest" nextest run \
+            --archive-file "$RUNNER_TEMP/nextest/studio.tar.zst" --workspace-remap "$GITHUB_WORKSPACE" \
+            --profile xtask --no-fail-fast --no-tests=warn --status-level pass --final-status-level pass -E "$FILTER"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: studio-junit-${{ matrix.group }}
+          path: target/nextest/xtask/junit.xml
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
   test:
     name: ${{ matrix.name }}
     runs-on: macos-latest
@@ -47,49 +178,26 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Studio runs past the timeout as one job: four runners, by module.
-          - name: Studio (api)
-            packages: -p studio
-            filter: "test(/^api::/)"
-          - name: Studio (headless)
-            packages: -p studio
-            filter: "test(/^headless::/)"
-          - name: Studio (director)
-            packages: -p studio
-            filter: "test(/^director::/)"
-          - name: Studio (rest)
-            packages: -p studio -p studio-proto
-            filter: "not (test(/^api::/) | test(/^headless::/) | test(/^director::/))"
           - name: Map loading
             packages: -p native-render -p game-render -p tags-material
-          - name: Scheduling and timing
-            packages: -p background -p timeline
           - name: Content tools
             packages: -p hud-kit -p hud-kit-core -p scenario-edit -p geometry-edit
+            scheduling: true
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - uses: ./.github/actions/lfs
-      # make.code runs its generators with Go (crates/apps/studio/src/asset_maker/code.rs,
-      # go_tool): its test and the method sweep's example need `go`, the
-      # repo's Go version (scripts/buck/go.mod).
-      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
-        if: startsWith(matrix.name, 'Studio')
-        with:
-          go-version-file: scripts/buck/go.mod
-          cache: false
       - name: Install Rust
         run: scripts/ci/install-rust.sh
       - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
         with:
           key: ${{ matrix.name }}
           cache-on-failure: true
-      - name: Install nextest
-        run: |
-          bin="$RUNNER_TEMP/nextest"
-          mkdir -p "$bin"
-          curl -LsSf https://get.nexte.st/0.9/mac | tar zxf - -C "$bin"
-          echo "$bin" >> "$GITHUB_PATH"
+      - *install-nextest
       - name: Run disc-free tests
-        env:
-          FILTER: ${{ matrix.filter }}
-        run: cargo xtask test --no-ledger ${{ matrix.packages }} ${FILTER:+-E "$FILTER"}
+        id: suite
+        run: cargo xtask test --no-ledger ${{ matrix.packages }}
+      # These two small crates have no external dependencies. Reuse the
+      # checkout and xtask without unifying features with the tools.
+      - name: Scheduling and timing
+        if: ${{ !cancelled() && matrix.scheduling && steps.suite.outcome != 'skipped' }}
+        run: cargo xtask test --no-ledger -p background -p timeline

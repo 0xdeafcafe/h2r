@@ -1,7 +1,7 @@
 //! What Studio holds of the other games' converted maps, and whether a tag
 //! of them can be used in a Halo 2 map
-//! (docs/apps/studio/agent-api/agent-api-methods.md, "Finding content by
-//! name" and "Taking from a converted map").
+//! (docs/apps/studio/agent-api/agent-api-methods-tags.md, "Finding content by name"
+//! and "Taking from a converted map").
 //!
 //! The converters keep their maps in the tags tree's store folders, apart
 //! from the Halo 2 manifests (`<tags>/maps/`) the Index and a take read

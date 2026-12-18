@@ -196,7 +196,7 @@ impl Editor {
                 .textures
                 .picture(gpu, &format!("editor/job/{}/", job.id), pic)
             {
-                ui.image(tex, [52., 52.]);
+                controls::media_image(ui, tex, [52., 52.]);
                 ui.set_item_tooltip(format!("Image {} · {}", job.id, job.spec.prompt));
                 if ui.is_item_clicked() {
                     app.image_panel.job = Some(job.id);

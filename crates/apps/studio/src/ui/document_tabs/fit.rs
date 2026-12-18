@@ -66,6 +66,9 @@ pub(super) struct Plan {
     pub note: bool,
     /// The switch's width as planned.
     pub switches: f32,
+    /// The gap between two switches: [`Need::gap`], or less when even the
+    /// glyphs alone would pass the strip's right edge.
+    pub gap: f32,
     /// The front tab's widest, when its name must be cut to stay on the strip.
     pub front_max: Option<f32>,
 }
@@ -82,7 +85,7 @@ pub(super) fn plan(need: &Need) -> Plan {
     let n = need.full.len();
     let full = switches_width(need, Words::all(n));
     if need.note > 0.0 && full + need.note + need.all <= need.room {
-        return Plan { words: Words::all(n), note: true, switches: full, front_max: None };
+        return Plan { words: Words::all(n), note: true, switches: full, gap: need.gap, front_max: None };
     }
     let front = need.front.map_or(0.0, |w| w + need.more);
     // One word at a time from the right end, so a document that needs a
@@ -93,12 +96,21 @@ pub(super) fn plan(need: &Need) -> Plan {
         let switches = switches_width(need, words);
         let left = need.room - switches;
         if need.all <= left || front <= left {
-            return Plan { words, note: false, switches, front_max: None };
+            return Plan { words, note: false, switches, gap: need.gap, front_max: None };
         }
     }
-    let switches = switches_width(need, Words::NONE);
+    let icons: f32 = need.icon.iter().sum();
+    let gaps = n.saturating_sub(1) as f32;
+    // Every link page open at once: the glyphs alone can pass the strip's
+    // edge. Pack them closer rather than clip the last destinations.
+    let gap = if icons + need.gap * gaps > need.room && gaps > 0.0 {
+        ((need.room - icons) / gaps).clamp(0.0, need.gap)
+    } else {
+        need.gap
+    };
+    let switches = icons + gap * gaps;
     let front_max = need.front.map(|_| (need.room - switches - need.more).max(MIN_FRONT));
-    Plan { words: Words::NONE, note: false, switches, front_max }
+    Plan { words: Words::NONE, note: false, switches, gap, front_max }
 }
 
 /// Keep the front tab on the strip when there is room for it. The list
@@ -140,7 +152,23 @@ mod tests {
     #[test]
     fn the_switch_reads_in_full_with_the_map_name_when_everything_fits() {
         let p = plan(&need(1200.0, Some(150.0), 600.0));
-        assert_eq!(p, Plan { words: Words::all(4), note: true, switches: 306.0, front_max: None });
+        assert_eq!(p, Plan { words: Words::all(4), note: true, switches: 306.0, gap: 2.0, front_max: None });
+    }
+
+    #[test]
+    fn many_glyphs_pack_closer_before_leaving_the_strip() {
+        // Every link page open at 900 pt: 26 glyphs of 31 pt with a 4 pt gap
+        // take 906 pt, past the 859 pt left after the strip's padding.
+        let full = [60.0; 26];
+        let icon = [31.0; 26];
+        let n = Need { full: &full, icon: &icon, current: Some(25), gap: 4.0, note: 0.0, all: 0.0, front: None, more: 0.0, room: 859.0 };
+        let p = plan(&n);
+        assert_eq!(p.words, Words::NONE);
+        assert!(p.switches <= 859.0);
+        assert!(p.gap > 2.0 && p.gap < 4.0);
+        // With room for the full 4 pt gap, the gap is kept.
+        let wide = Need { room: 920.0, ..n };
+        assert_eq!(plan(&wide).gap, 4.0);
     }
 
     #[test]

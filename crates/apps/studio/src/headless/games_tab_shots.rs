@@ -9,6 +9,7 @@
 //! | [`the_games_tab_opens_closes_and_stays_behind_a_level`] | the strip shows a Games tab; open, close, reopen; a card opens World and the tab stays |
 //! | [`the_games_tab_in_each_state`] | every row of the design's empty and error states, hover on a card and on Install, search, installing, failed |
 //! | [`the_games_tab_keys_move_and_ring_the_focus`] | the focus ring on list, button and card after scripted keys; Escape and Cmd+W |
+//! | [`a_clicked_row_wears_no_ring_until_the_keys_move_the_cursor`] | a row the mouse picks gets no ring; a key brings it and a click takes it off |
 use super::{Headless, ONE_CONTEXT};
 use crate::app::commands::catalogue;
 use crate::app::content_sources::{Found, Progress, source_id};
@@ -89,7 +90,7 @@ fn id_of(kind: Kind) -> String {
 }
 
 /// An app on the mock, with its own data folder.
-fn app(t: &crate::app::shell_tests::Temp, name: &str) -> App {
+pub(super) fn app(t: &crate::app::shell_tests::Temp, name: &str) -> App {
     let mut app = App::new();
     app.set_data_root(t.0.join(format!("data-{name}")));
     let (scan, levels) = mock();
@@ -319,14 +320,7 @@ fn the_games_tab_in_each_state() {
         assert_eq!(h.studio.workspace.games.probe().3, Some(format!("source-{h1}")), "a failed source is the first that needs something");
         shot(&mut h, &mut a, &mut found, "install-failed");
 
-        // Probe failed.
-        let mut a = App::new();
-        a.set_data_root(t.0.join(format!("data-probe-{w}")));
-        let (scan, levels) = mock();
-        a.set_content_for_shot(states(Found::for_test(FOLDER.into(), scan, levels)).with_state(Kind::Halo1Xbox, Install::Failed));
-        launch(&mut h, &mut a);
-        pick(&mut h, &mut a, Kind::Halo1Xbox);
-        shot(&mut h, &mut a, &mut found, "probe-failed");
+        h.scene.find(&format!("Retry###content-install-{h1}")).expect("retry the failed install");
 
         // Search: matches from every source under their headings, the list's
         // counts, rows with none dimmed; a miss; a path that exists.
@@ -388,6 +382,58 @@ fn the_games_tab_in_each_state() {
         }
     }
     drop(turn);
+    assert!(found.0.is_empty(), "{:#?}", found.0);
+}
+
+#[test]
+fn matching_source_names_show_the_folder_and_open_its_own_maps() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("games-folders");
+    let mut found = Findings::default();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else { return };
+        let mut a = App::new();
+        a.set_data_root(t.0.join(format!("data-{}", size[0])));
+        let sources = vec![
+            source(Kind::Halo1Ce, "h1pc", &["dangercanyon"], 42),
+            source(Kind::Halo1Ce, "custom", &["timberland"], 42),
+        ];
+        let ids = sources.iter().map(source_id).collect::<Vec<_>>();
+        let scan = Scan { sources, unknown: vec![] };
+        a.set_content_for_shot(Found::for_test(FOLDER.into(), scan, vec![]));
+        launch(&mut h, &mut a);
+        for (i, (folder, map)) in [("h1pc", "dangercanyon"), ("custom", "timberland")].into_iter().enumerate() {
+            let row = format!("Custom Edition ({folder})###games-row-source-{}", ids[i]);
+            h.step(&mut a, &click(&row)).unwrap();
+            h.scene.find(&format!("{map}###content-{i}-{map}")).unwrap();
+        }
+        shot(&mut h, &mut a, &mut found, "custom-edition-folders");
+    }
+    assert!(found.0.is_empty(), "{:#?}", found.0);
+}
+
+#[test]
+fn retry_after_a_failed_check_rescans_without_installing() {
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("games-recheck");
+    let mut found = Findings::default();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else { return };
+        let mut a = App::new();
+        a.set_data_root(t.0.join(format!("data-{}", size[0])));
+        let (scan, levels) = mock();
+        a.set_content_for_shot(states(Found::for_test(FOLDER.into(), scan, levels)).with_state(Kind::Halo3Xbox, Install::Failed));
+        let rescanned = a.listen_for_rescan();
+        launch(&mut h, &mut a);
+        pick(&mut h, &mut a, Kind::Halo3Xbox);
+        shot(&mut h, &mut a, &mut found, "probe-failed");
+        let id = id_of(Kind::Halo3Xbox);
+        h.scene.find(&format!("Install###content-install-{id}")).expect("separate installation");
+        assert!(!rescanned());
+        h.step(&mut a, &click(&format!("Retry###games-recheck-{id}"))).unwrap();
+        assert!(rescanned() && a.content_scanning());
+        assert!(a.content_progress().is_none() && a.content_last_install().is_none());
+    }
     assert!(found.0.is_empty(), "{:#?}", found.0);
 }
 
@@ -491,6 +537,46 @@ fn the_games_tab_keys_move_and_ring_the_focus() {
         assert_eq!(a.loaded_map(), Some("loose"));
         assert_eq!(a.front_page(), Page::World);
         assert!(a.strip_pages().contains(&Page::Link(LinkPage::Games)));
+    }
+    drop(turn);
+    assert!(found.0.is_empty(), "{:#?}", found.0);
+}
+
+/// The ring is the keys'. A row the mouse picks keeps its fill alone; the
+/// next key puts the ring on the row it moves to, and a click takes it off.
+#[test]
+fn a_clicked_row_wears_no_ring_until_the_keys_move_the_cursor() {
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = crate::app::shell_tests::Temp::new("games-tab-ring");
+    let mut found = Findings::default();
+    for size in SIZES {
+        let Some(mut h) = super::gate::renderer(size, 1.0) else {
+            return;
+        };
+        let w = size[0] as u32;
+        let mut a = app(&t, &format!("ring-{w}"));
+        launch(&mut h, &mut a);
+        let keyed = |h: &Headless| h.studio.workspace.games.probe().4;
+        assert!(!keyed(&h), "nothing has placed the cursor by key");
+
+        // A click picks a row; it keeps its fill and gets no ring.
+        pick(&mut h, &mut a, Kind::Halo2Vista);
+        assert_eq!(h.studio.workspace.games.probe().3, Some(format!("source-{}", id_of(Kind::Halo2Vista))));
+        assert!(!keyed(&h), "a row the mouse picked wears no ring");
+        shot(&mut h, &mut a, &mut found, "ring-off-after-click");
+
+        // A key moves the cursor: that row wears the ring.
+        h.step(&mut a, &Step::Key(Key::DownArrow, 1)).unwrap();
+        h.capture(&mut a, 2).unwrap();
+        assert!(keyed(&h), "the key puts the ring on the row it moved to");
+        assert_eq!(h.studio.workspace.games.probe().0, "list");
+        shot(&mut h, &mut a, &mut found, "ring-on-after-key");
+
+        // A click takes it off again, on whichever row it picks.
+        pick(&mut h, &mut a, Kind::MapPack);
+        assert_eq!(h.studio.workspace.games.probe().3, Some(format!("source-{}", id_of(Kind::MapPack))));
+        assert!(!keyed(&h), "a click hides the ring");
+        shot(&mut h, &mut a, &mut found, "ring-off-after-second-click");
     }
     drop(turn);
     assert!(found.0.is_empty(), "{:#?}", found.0);

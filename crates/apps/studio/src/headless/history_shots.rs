@@ -72,6 +72,29 @@ fn text_change(app: &App) {
     app.packages_changed();
 }
 
+pub(super) fn with_changes(h: &mut Headless, dir: &Path, context: &str, missing: &mut Vec<String>) -> App {
+    let (mut app, ..) = crate::app::tag_tests::app(dir);
+    app.frame.world_beside = Some(false);
+    app.frame.aside_folded = false;
+    crate::ui::changes_page::reset();
+    for (id, name) in [(PACKAGE, "Reach BR"), ("empty", "New tuning")] {
+        crate::app::package_doc::new(&app.data_root(), id, name).unwrap();
+    }
+    app.packages_changed();
+    open_tag(h, &mut app);
+    let first = save_speed(&mut app, 3.0, journal::OWNER);
+    let agent = save_speed(&mut app, 4.0, "agent:weapon-tuning");
+    if (first.as_deref(), agent.as_deref()) != (Some("c-0001"), Some("c-0002")) {
+        missing.push(format!("{context}: tag saves wrote {first:?} and {agent:?}"));
+    }
+    text_change(&app);
+    app
+}
+
+pub(super) fn show_history(h: &mut Headless, app: &mut App) {
+    open_history(h, app, PACKAGE, "c-0002");
+}
+
 #[test]
 fn the_package_history_tab_and_tag_links_at_two_windows() {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -82,21 +105,7 @@ fn the_package_history_tab_and_tag_links_at_two_windows() {
         let Some(mut h) = super::gate::renderer(size, 1.0) else { continue };
         let context = format!("{}x{}", size[0], size[1]);
         let fixture = Temp::new(&format!("history-shot-{}", size[0]));
-        let (mut app, ..) = crate::app::tag_tests::app(&fixture.path("."));
-        app.frame.world_beside = Some(false);
-        app.frame.aside_folded = false;
-        crate::ui::changes_page::reset();
-        for (id, name) in [(PACKAGE, "Reach BR"), ("empty", "New tuning")] {
-            crate::app::package_doc::new(&app.data_root(), id, name).unwrap();
-        }
-        app.packages_changed();
-        open_tag(&mut h, &mut app);
-        let first = save_speed(&mut app, 3.0, journal::OWNER);
-        let agent = save_speed(&mut app, 4.0, "agent:weapon-tuning");
-        if (first.as_deref(), agent.as_deref()) != (Some("c-0001"), Some("c-0002")) {
-            missing.push(format!("{context}: tag saves wrote {first:?} and {agent:?}"));
-        }
-        text_change(&app);
+        let mut app = with_changes(&mut h, &fixture.path("."), &context, &mut missing);
 
         shot(&mut h, &mut app, &dir, "receipt", size, &mut missing);
         for id in ["###tag-receipt-rename", "###tag-receipt-move", "###tag-receipt-history"] {
@@ -128,12 +137,28 @@ fn the_package_history_tab_and_tag_links_at_two_windows() {
         if h.scene.find("tag-drawer-preview").is_ok() {
             click(&mut h, &mut app, "tag-drawer-preview", &context, &mut missing);
         }
-        if h.scene.find("##tag-history-reach-br-c-0001").is_err() {
+        let older = "##tag-history-reach-br-c-0001";
+        if h.scene.find(older).is_err() {
             let fold = if h.scene.find("tag-history").is_ok() { "tag-history" } else { "History" };
             click(&mut h, &mut app, fold, &context, &mut missing);
         }
         shot(&mut h, &mut app, &dir, "tag-aside", size, &mut missing);
-        click(&mut h, &mut app, "##tag-history-reach-br-c-0001", &context, &mut missing);
+        // The probe also reports clipped items. Check the first entry
+        // before scrolling, then wheel over the aside to reach the older one.
+        let panes = &app.tag_views.live.drawn;
+        if let Some([left, top, right, bottom]) = panes.aside.or(panes.drawer) {
+            let first = h.scene.find("##tag-history-reach-br-c-0002");
+            if !first.is_ok_and(|(r, _)| r[1] >= top && r[3] <= bottom) {
+                missing.push(format!("{context}: first History row is outside the aside"));
+            }
+            if !h.scene.find(older).is_ok_and(|(r, _)| r[3] <= bottom) {
+                let at = format!("{},{}", (left + right) * 0.5, (top + bottom) * 0.5);
+                if let Err(e) = h.step(&mut app, &Step::Move(at)).and_then(|()| h.step(&mut app, &Step::Wheel(-3.0))) {
+                    missing.push(format!("{context}: scrolling the tag aside: {e}"));
+                }
+            }
+        }
+        click(&mut h, &mut app, older, &context, &mut missing);
         if app.frame.chain.current().map(|l| l.lens.as_str()) != Some("change/c-0001") {
             missing.push(format!("{context}: tag aside did not open the older change"));
             open_history(&mut h, &mut app, PACKAGE, "c-0001");

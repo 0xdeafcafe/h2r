@@ -1,4 +1,4 @@
-//! The game type picture on the pregame lobby's panel: `0x250a43`
+//! Select Game pane pictures and the pregame lobby's icon: `0x250a43`
 //! ported to Rust (docs/extensions/game/ui-builder-settings-dialog.md, "The game
 //! type picture").
 //!
@@ -10,9 +10,8 @@
 //! reload what they need after it.
 //!
 //! Script records take the picture of their filed type
-//! (`community_variants::filed_type`). Siege, Firefight and Party Games
-//! have their own icons (`ui_kit::dialog::icon::for_mode`). Incursion
-//! shares the Firefight artwork.
+//! (`community_variants::filed_type`). Each community row has its own
+//! pane picture ([`pane_image`]) and icon (`ui_kit::dialog::icon::for_mode`).
 //! `list_class::set_image` retains the widget's image if the bitmap tag
 //! lacks the requested index.
 
@@ -23,6 +22,7 @@ use guest_layout::points;
 use hooks::{BuildError, Builder};
 use variants::record::{ENGINE_AT, GameType, GameVariant, RECORD_SIZE};
 
+use crate::community_variants::Row;
 use crate::ui_kit::dialog::icon;
 
 /// A widget's visible byte (as `crate::lobby_options` has it).
@@ -42,14 +42,21 @@ pub fn retail_image(engine: i32) -> u16 {
     }
 }
 
+/// The large picture in both Select Game pickers. A missing image leaves
+/// the original pane's picture in place.
+pub(crate) fn pane_image(row: Row) -> Option<u16> {
+    let id = match row {
+        Row::PartyGames => "picture-party-games-2",
+        Row::Firefight => "picture-firefight-2",
+        Row::Siege => "picture-siege-2",
+        Row::Incursion => "picture-incursion",
+    };
+    u16::try_from(crate::ui_art::MP_GAMES.image(id)?).ok()
+}
+
 /// The `icon::for_mode` key of one of our game types.
 pub fn mode_key(ty: Type) -> Option<&'static str> {
-    match ty {
-        Type::Siege => Some("siege"),
-        Type::Firefight | Type::Incursion => Some("firefight"),
-        Type::Party => Some("party"),
-        _ => None,
-    }
+    Row::of_type(ty).map(|_| ty.name())
 }
 
 /// The image for the displayed game type. Script records use the script's
@@ -152,12 +159,41 @@ mod tests {
     }
 
     #[test]
-    fn our_types_have_keys_and_icons() {
-        assert_eq!(mode_key(Type::Slayer), None);
-        for ty in [Type::Siege, Type::Firefight, Type::Incursion, Type::Party] {
-            let key = mode_key(ty).unwrap();
-            assert!(icon::for_mode(key).is_some(), "{key}");
+    fn select_game_rows_have_their_own_pane_pictures_and_lobby_icons() {
+        for (row, picture, small) in [
+            (Row::PartyGames, 12, 21),
+            (Row::Firefight, 13, 11),
+            (Row::Siege, 14, 19),
+            (Row::Incursion, 15, 22),
+        ] {
+            let ty = row.game_type();
+            assert_eq!(pane_image(row), Some(picture), "{row:?}");
+            assert_eq!(mode_key(ty), Some(ty.name()));
+            assert_eq!(icon::for_mode(ty.name()), Some(small), "{row:?}");
+            let entry = crate::community_variants::listed()
+                .iter()
+                .flatten()
+                .find(|e| e.game_type == ty)
+                .unwrap();
+            assert_eq!(image_for(&entry.record), small, "{row:?}");
         }
+    }
+
+    #[test]
+    fn select_game_keeps_the_original_picture_when_the_bitmap_lacks_the_slot() {
+        let mut g = guest(12);
+        g.put_u16(WIDGET + WIDGET_IMAGE, 3);
+        for row in Row::ALL {
+            assert!(!crate::list_class::set_image(&mut g, WIDGET, pane_image(row).unwrap()).unwrap());
+            assert_eq!(g.u16(WIDGET + WIDGET_IMAGE).unwrap(), 3);
+        }
+    }
+
+    #[test]
+    fn select_game_scripts_without_their_own_picture_keep_the_retail_icon() {
+        assert_eq!(mode_key(Type::Juggernaut), None);
+        let entry = crate::community_variants::listed_named("Clint Eastwood").unwrap();
+        assert_eq!(image_for(&entry.record), icon::HELMET);
     }
 
     #[test]
@@ -167,6 +203,21 @@ mod tests {
         show(&mut g, VARIANT, WIDGET).unwrap();
         assert_eq!(g.u16(WIDGET + WIDGET_IMAGE).unwrap(), icon::BOMB);
         assert_eq!(g.u8(WIDGET + WIDGET_VISIBLE).unwrap(), 1);
+    }
+
+    #[test]
+    fn each_panel_update_replaces_the_previous_game_type_icon() {
+        let mut g = guest(32);
+        for (ty, image) in [
+            (GameType::Assault, icon::BOMB),
+            (GameType::Slayer, icon::SPARTAN),
+            (GameType::Assault, icon::BOMB),
+        ] {
+            put(&mut g, &GameVariant::blank(ty));
+            show(&mut g, VARIANT, WIDGET).unwrap();
+            assert_eq!(g.u16(WIDGET + WIDGET_IMAGE).unwrap(), image);
+            assert_eq!(g.u8(WIDGET + WIDGET_VISIBLE).unwrap(), 1);
+        }
     }
 
     #[test]

@@ -52,7 +52,7 @@ Agent docks on the right, opens from View or the toolbar and can move to a docum
 | `crates/apps/studio/src/main.rs`, `crates/apps/cli/src/main.rs` | Both CLI spellings call `studio_proto::cli::run`. One invocation opens a local connection. The client also supports short forms, a stdin script and socket/timeout overrides. It has no bind handshake. |
 | `api/server.rs::serve`, `api/mod.rs` | The socket thread answers `memory_serve` directly. Other requests queue as `Incoming {request, reply}`. The app pumps the queue, parks unresolved `review.wait` requests and calls providers or built-ins. Notifications can invoke methods. There is no connection actor. |
 | `Api::methods`, `Api::call`, `api/seams.rs` | Registered providers replace definitions or add methods. `session.methods` reports ready/planned. A planned method returns `NOT_YET`. Readiness says nothing about permission or a particular map, GPU or game. [Editor API](agent-api/agent-api.md) |
-| `api/review.rs`, `app/review.rs::Kind::owner_only`, `api/plan.rs`, `api/look.rs` | The socket refuses verdicts for `plan_read`, `concept_set` and `look_proposal`. Other review kinds can take a socket verdict. `look.accept` and `concept.settle` refuse the socket. Raw `plan.set`, `plan.accept` and image apply/accept routes exist. [Concepts](concepts.md) |
+| `api/review.rs`, `app/review.rs::Kind::owner_only`, `api/plan.rs`, `api/look.rs` | The socket refuses verdicts for `plan_read`, `concept_set`, `look_proposal` and `device_key`. Other review kinds can take a socket verdict. `look.accept` and `concept.settle` refuse the socket. Raw `plan.set`, `plan.accept` and image apply/accept routes exist. [Concepts](concepts.md) |
 
 ## Setup and Rush contract
 

@@ -272,10 +272,11 @@ The Live deploy (`crates/live/live-worker/deploy.sh`, run by
 `web/`), so the page ships with it as the Live Worker's static assets
 ([live-worker.md](../../live/live-worker/live-worker.md), "Deploy"). The
 room is at https://live.forbes.red/couch and Studio at /couch/halo2/edit/.
-The workflow builds the modules first, as the Pages workflow does (`bun run
-wasm`, `scripts/game-web.sh`, `scripts/studio-web.sh`), each in its own
-job, `continue-on-error`, and the deploy job fetches what they built into
-`web/public/halo2/`
+
+Live uses the complete `web-modules` artifact from the same commit's
+successful Pages job on master. Without it, three parallel jobs build
+the modules with `bun run wasm`, `scripts/game-web.sh` and
+`scripts/studio-web.sh`. The deploy job fetches the files into `web/public/halo2/`
 ([live-worker-deploy.md](../../live/live-worker/live-worker-deploy.md#deploy-from-ci));
 deploy.sh warns about
 each one `web/public/halo2/` lacks, moves the heavy files out of

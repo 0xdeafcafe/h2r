@@ -7,12 +7,13 @@
 //! trailing slots always stay free for reset and the row menu.
 use std::cell::RefCell;
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{StyleVar, TableFlags, Ui};
 
 use crate::theme;
 
-/// Section body insets, horizontal and vertical.
-pub const CARD_PAD: [f32; 2] = [16.0, 12.0];
+/// A section's title row and the horizontal and vertical insets below it.
+pub const TITLE_H: f32 = 26.0;
+pub const SECTION_PAD: [f32; 2] = [GAP; 2];
 /// The lead column: the change bar and the gap after it.
 pub const LEAD: f32 = 8.0;
 /// The change bar's width.
@@ -20,9 +21,8 @@ pub const BAR: f32 = 2.0;
 pub const LABEL: f32 = 220.0;
 pub const LABEL_SMALL: f32 = 180.0;
 pub const SMALL_FORM: f32 = 720.0;
-pub const STACK_UNDER: f32 = 480.0;
 pub const LABEL_GAP: f32 = 12.0;
-/// The `?` slot at the label column's right edge.
+/// Space for a read-only indicator at the label column's right edge.
 pub const HELP: f32 = 16.0;
 /// One number's control: always this wide, beside its label or under it.
 pub const S: f32 = 96.0;
@@ -34,7 +34,7 @@ pub const M: f32 = VALUE;
 pub const WIDE: f32 = 560.0;
 pub const MENU: f32 = 24.0;
 pub const RESET: f32 = 24.0;
-pub const GAP: f32 = 8.0;
+pub const GAP: f32 = theme::GAP;
 
 /// A control's width class: S is [`S`] (96), M the room up to [`VALUE`]
 /// (280), L the room up to [`WIDE`] (560).
@@ -53,7 +53,7 @@ pub enum Size {
 pub struct Grid {
     pub stacked: bool,
     pub avail: f32,
-    /// The label column: from `label_x`, `label_w` wide, `?` in its last
+    /// The label column: from `label_x`, `label_w` wide, the indicator in its last
     /// [`HELP`] points.
     pub label_x: f32,
     pub label_w: f32,
@@ -75,19 +75,21 @@ pub struct Place {
 
 impl Grid {
     pub fn of(avail: f32, form_width: f32) -> Self {
-        Self::inset(avail, form_width, 0.0)
+        Self::inset(avail, form_width, 0.0, S)
     }
 
-    /// The form width includes the card padding. The row width excludes
+    /// The form width includes the section padding. The row width excludes
     /// it, and any extra inset of a nested element.
-    pub fn inset(avail: f32, form_width: f32, indent: f32) -> Self {
+    /// Keep the common control edge if this row's minimum fits between
+    /// it and the action slots. Only this row gives its label a full line.
+    pub fn inset(avail: f32, form_width: f32, indent: f32, minimum: f32) -> Self {
         let avail = avail.max(1.0);
         let menu_x = (avail - MENU).max(0.0);
         let reset_x = (menu_x - RESET).max(0.0);
         let label = if form_width < SMALL_FORM { LABEL_SMALL } else { LABEL };
         let label_w = (label - indent).clamp(HELP, (reset_x - LEAD).max(HELP));
         let control_x = LEAD + label_w + LABEL_GAP;
-        let stacked = form_width < STACK_UNDER || reset_x - GAP - control_x < S || label - indent < HELP;
+        let stacked = reset_x - GAP - control_x < minimum || label - indent < HELP;
         Self { avail, stacked, label_x: LEAD, label_w, control_x, reset_x, menu_x }
     }
 
@@ -167,27 +169,6 @@ pub fn bar(ui: &Ui, mark: Mark, top: [f32; 2], height: f32) {
     }
 }
 
-/// The `?` glyph at screen `at`, a [`HELP`] square as tall as a control,
-/// drawn when `shown` (the row hovered or focused) or `pinned`; its slot is
-/// kept either way. Whether it is hovered, and whether it was clicked.
-pub fn help(ui: &Ui, id: &str, at: [f32; 2], shown: bool) -> (bool, bool) {
-    let h = theme::control_h();
-    let back = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos(at);
-    let clicked = ui.invisible_button(id, [HELP, h]);
-    let hovered = ui.is_item_hovered();
-    if shown || hovered {
-        let centre = [at[0] + HELP * 0.5, at[1] + h * 0.5];
-        let ink = if hovered { theme::TEXT } else { theme::FAINT };
-        let dl = ui.get_window_draw_list();
-        dl.add_circle(centre, 6.5, ink).thickness(1.0).build();
-        let q = ui.calc_text_size("?");
-        dl.add_text([centre[0] - q[0] * 0.5, centre[1] - q[1] * 0.5], ink, "?");
-    }
-    ui.set_cursor_screen_pos(back);
-    (hovered, clicked)
-}
-
 /// The menu stays clickable at rest, with the same hit area on every row.
 pub fn menu(ui: &Ui, id: &str, at: [f32; 2], hot: bool) -> bool {
     let back = ui.cursor_screen_pos();
@@ -195,6 +176,20 @@ pub fn menu(ui: &Ui, id: &str, at: [f32; 2], hot: bool) -> bool {
     let clicked = theme::row_dots(ui, id, "Field actions", theme::control_h().min(MENU), hot);
     ui.set_cursor_screen_pos(back);
     clicked
+}
+
+/// A list filter in the same lined well as its cells.
+pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) {
+    ui.set_next_item_width(width.max(1.0));
+    theme::field_input(ui, id, || theme::search(ui, id, hint, text, width));
+}
+
+/// Text committed with Enter in a sheet well, including compact cells
+/// and the index boxes next to a list. A blank well shows its hint.
+pub fn entry(ui: &Ui, id: &str, text: &mut String, hint: &str, width: f32) -> bool {
+    ui.set_next_item_width(width.max(1.0));
+    let _hint = ui.push_style_color(dear_imgui_rs::StyleColor::TextDisabled, theme::DIM);
+    theme::field_input(ui, id, || ui.input_text(id, text).hint(hint).auto_select_all(true).enter_returns_true(true).build())
 }
 
 /// A whole number typed or dragged into an integer box, checked: a
@@ -283,7 +278,7 @@ pub fn checked(ui: &Ui, verdict: Option<Result<(), String>>) -> Option<String> {
         let [x1, y1] = ui.item_rect_max();
         ui.get_window_draw_list()
             .add_rect([x0, y0], [x1, y1], theme::ERROR)
-            .rounding(3.0)
+            .rounding(theme::CONTROL_R)
             .build();
         if ui.is_item_hovered() {
             ui.set_item_tooltip(why);
@@ -311,12 +306,14 @@ pub fn bounds_note(lo: f32, hi: f32) -> Option<String> {
     (lo > hi).then(|| format!("Min {lo} is above max {hi}. Saved as it is; check the order."))
 }
 
-/// Facts on a Tag data card. The command returned by the band is Copy section.
+/// Facts on a Tag data title row.
 #[derive(Clone, Copy)]
 pub struct Section {
     pub fields: usize,
     pub changed: usize,
-    pub can_copy: bool,
+    pub menu_requested: bool,
+    pub cursor: bool,
+    pub reveal: bool,
 }
 
 impl Section {
@@ -324,7 +321,67 @@ impl Section {
         y + ((band - height) * 0.5).round()
     }
 
-    pub(super) fn draw(self, ui: &Ui, title: &str, left: f32, dots: f32, y: f32, band: f32) -> bool {
+    /// Draw in the form's own scroll, including off-screen rows used by
+    /// outline jumps and path tracking. The caller supplies the section commands.
+    pub fn draw(self, ui: &Ui, id: &str, title: &str, open: &mut bool, menu: impl FnOnce(), body: impl FnOnce()) -> bool {
+        theme::section_gap(ui);
+        let _id = ui.push_id(id);
+        let [x, y] = ui.cursor_screen_pos();
+        let w = ui.content_region_avail()[0];
+        let [side, vertical] = SECTION_PAD;
+        let dots = x + w - side - MENU;
+        // Distinguish the fold from the type filter in the library.
+        let name = format!("{title} section");
+        let label = format!("{name}###card-fold");
+        let toggled = theme::press_box(ui, &label, [(dots - GAP - x).max(1.0), TITLE_H]).0;
+        super::record_shown(super::Kind::Toggle, &label, title);
+        super::name_last_control(&name);
+        let dir = if *open { theme::Chevron::Down } else { theme::Chevron::Right };
+        let ink = if ui.is_item_hovered() { theme::TEXT } else { theme::DIM };
+        theme::chevron_on(&theme::paint(), [x + 6.0, y + TITLE_H * 0.5], dir, 6.0, ink);
+        if self.reveal {
+            ui.set_scroll_here_y(0.5);
+        }
+        let context = ui.is_window_hovered() && ui.is_mouse_clicked(dear_imgui_rs::MouseButton::Right)
+            && ui.is_mouse_hovering_rect([x, y], [x + w, y + TITLE_H]);
+        self.title(ui, title, x + 16.0, dots, y);
+        if theme::row_dots(ui, "##section-more", "Section actions", MENU, ui.is_popup_open("##section-menu"))
+            || context || self.menu_requested
+        {
+            super::open_popup_below(ui, "##section-menu");
+        }
+        if let Some(_menu) = super::begin_popup_below(ui, "##section-menu") {
+            menu();
+        }
+        if self.cursor {
+            theme::paint().add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + TITLE_H - 0.5], theme::ACCENT).rounding(theme::ROW_R).build();
+        }
+        let line = y + TITLE_H - 0.5;
+        theme::paint().add_line([x, line], [x + w, line], theme::RULE).build();
+        ui.set_cursor_screen_pos([x, y + TITLE_H]);
+        if *open {
+            // A single, non-scrolling cell bounds both edges without a
+            // child window. Keep the usual padding for nested list tables.
+            ui.indent_by(side);
+            let pad = ui.push_style_var(StyleVar::CellPadding([0.0, vertical]));
+            let size = [(w - 2.0 * side).max(1.0), 0.0];
+            if let Some(_cell) = ui.begin_table_with_sizing("##section", 1, TableFlags::NO_SAVED_SETTINGS, size, 0.0) {
+                ui.table_next_column();
+                drop(pad);
+                body();
+            }
+            ui.unindent_by(side);
+        } else {
+            ui.dummy([w, 0.0]);
+        }
+        if toggled {
+            *open = !*open;
+        }
+        toggled
+    }
+
+    fn title(self, ui: &Ui, title: &str, left: f32, dots: f32, y: f32) {
+        let band = TITLE_H;
         let mut end = dots - GAP;
         {
             let _caption = theme::push_caption(ui);
@@ -344,7 +401,7 @@ impl Section {
             }
         }
         {
-            let _title = theme::push_title_at(ui, theme::PANE_TITLE_SIZE);
+            let _title = theme::push_title_at(ui, theme::FONT_SIZE);
             let top = Self::top(y, band, ui.text_line_height());
             let shown = super::fit_text(ui, title, (end - left).max(1.0));
             // Measure the painted title, keeping the fold's full name for navigation.
@@ -353,12 +410,6 @@ impl Section {
             theme::paint().add_text([left, top], theme::TEXT, &shown);
         }
         ui.set_cursor_screen_pos([dots, Self::top(y, band, MENU)]);
-        if theme::inset_dots(ui, "##section-more", "Copy section", MENU) {
-            super::open_popup_below(ui, "##section-menu");
-        }
-        let Some(_menu) = super::begin_popup_below(ui, "##section-menu") else { return false };
-        let why = (!self.can_copy).then_some("This section has no fields to copy");
-        theme::MenuEntry::new("Copy section").icon(theme::icon::COPY).why(why).show(ui)
     }
 }
 
@@ -422,7 +473,7 @@ pub fn section_head(ui: &Ui, id: &str, title: &str, count: usize) -> bool {
     ui.set_cursor_screen_pos(place.count);
     ui.text_colored(theme::FAINT, &count);
     ui.set_cursor_screen_pos(place.dots);
-    let clicked = theme::inset_dots(ui, id, "Copy section", h);
+    let clicked = theme::inset_dots(ui, id, "Section actions", h);
     // The dots stay the last item: the section's menu opens under them.
     super::popup_anchor::keep_last_item(|| {
         ui.set_cursor_screen_pos([at[0], at[1] + h]);
@@ -435,15 +486,15 @@ pub fn section_head(ui: &Ui, id: &str, title: &str, count: usize) -> bool {
 mod tests {
     use super::*;
 
-    /// Every card and nested element shares the form's control x,
+    /// Every section and nested element shares the form's control x,
     /// independent of the width class and the labels in that section.
     #[test]
     fn one_control_x_per_width_class() {
-        for form in [480.0, 620.0, 719.0, 720.0, 800.0] {
-            let body = form - 2.0 * CARD_PAD[0];
+        for form in [368.0, 380.0, 480.0, 620.0, 719.0, 720.0, 800.0] {
+            let body = form - 2.0 * SECTION_PAD[0];
             let expected = if form < 720.0 { 200.0 } else { 240.0 };
             for inset in [0.0, 16.0, 48.0] {
-                let grid = Grid::inset(body - inset, form, inset);
+                let grid = Grid::inset(body - inset, form, inset, S);
                 for size in [Size::S, Size::M, Size::L] {
                     let p = grid.place(size);
                     assert!(!p.under);
@@ -453,27 +504,28 @@ mod tests {
         }
     }
 
-    /// The breakpoint is the outer form width, before card padding.
+    /// The breakpoint is the outer form width, before section padding.
     #[test]
     fn the_label_column_changes_only_at_720() {
         for (form, label) in [(380.0, 180.0), (719.0, 180.0), (720.0, 220.0), (800.0, 220.0)] {
-            assert_eq!(Grid::of(form - 32.0, form).label_w, label);
+            assert_eq!(Grid::of(form - 2.0 * SECTION_PAD[0], form).label_w, label);
         }
     }
 
-    /// A 380 pt panel stacks every class. Label, help, control, reset
-    /// and menu stay in separate slots on their respective lines.
+    /// Every row protects the indicator, reset and menu, including the last point
+    /// before and the first point at which a number fits beside its label.
     #[test]
     fn the_rows_parts_never_overlap() {
-        for form in [170.0, 260.0, 380.0, 479.0, 480.0, 560.0, 720.0, 800.0] {
-            let g = Grid::of(form - 32.0, form);
-            assert!(g.label_x + g.label_room() <= g.help_x());
-            assert!(g.help_x() + HELP <= g.reset_x);
-            assert_eq!(g.reset_x + RESET, g.menu_x);
-            assert_eq!(g.menu_x + MENU, g.avail);
-            for size in [Size::S, Size::M, Size::L] {
+        for form in [170.0, 260.0, 367.0, 368.0, 380.0, 479.0, 480.0, 560.0, 720.0, 800.0] {
+            for (size, minimum) in [(Size::S, 96.0), (Size::M, 108.0), (Size::M, 109.0), (Size::L, 192.0)] {
+                let g = Grid::inset(form - 2.0 * SECTION_PAD[0], form, 0.0, minimum);
+                assert!(g.label_x + g.label_room() <= g.help_x());
+                assert!(g.help_x() + HELP <= g.reset_x);
+                assert_eq!(g.reset_x + RESET, g.menu_x);
+                assert_eq!(g.menu_x + MENU, g.avail);
                 let p = g.place(size);
-                assert_eq!(p.under, form < 480.0);
+                let reserved = if form < 720.0 { 272.0 } else { 312.0 };
+                assert_eq!(p.under, form < reserved + minimum);
                 assert!(p.x + p.w + GAP <= g.reset_x);
                 if p.under {
                     assert_eq!(p.x, g.label_x);
@@ -482,7 +534,7 @@ mod tests {
                 }
             }
         }
-        let g = Grid::of(768.0, 800.0);
+        let g = Grid::of(800.0 - 2.0 * SECTION_PAD[0], 800.0);
         assert_eq!((g.place(Size::S).w, g.place(Size::M).w), (96.0, 280.0));
         assert_eq!(g.place(Size::L).x + g.place(Size::L).w + GAP, g.reset_x);
     }
@@ -506,15 +558,14 @@ mod tests {
         assert_eq!(bounds_note(2.0, 2.0), None);
     }
 
-    /// Card titles, both facts and the menu share the 30 pt band's
-    /// centre, including the half-point rounding of the 15 pt title.
+    /// The 13 pt title, facts and menu share the 26 pt row's centre.
+    /// The fields have an 8 pt inset on all four sides.
     #[test]
     fn a_section_heads_parts_share_one_centre_line() {
-        let band = theme::CARD_HEAD_H;
-        assert_eq!(band, 30.0);
-        for height in [theme::PANE_TITLE_SIZE, theme::CAPTION_SIZE, MENU] {
-            let centre = Section::top(100.0, band, height) + height * 0.5;
-            assert!((centre - 115.0).abs() <= 0.5);
+        assert_eq!((TITLE_H, SECTION_PAD), (26.0, [8.0, 8.0]));
+        for height in [theme::FONT_SIZE, theme::CAPTION_SIZE, MENU] {
+            let centre = Section::top(100.0, TITLE_H, height) + height * 0.5;
+            assert!((centre - 113.0).abs() <= 0.5);
         }
     }
 

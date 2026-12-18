@@ -373,14 +373,14 @@ fn skull_card(ui: &Ui, card: &Card, selected: bool, size: [f32; 2]) -> Option<Sk
     ui.set_cursor_screen_pos([x, y]);
     let (clicked, hovered, held) = theme::press_box(ui, &format!("###skull-card-{}", card.key), size);
     let dl = theme::paint();
-    theme::paint_face(&dl, [x, y], [x + size[0], y + size[1]], theme::Face::Raised, theme::Press { selected: false, hovered, held });
+    theme::paint_card_face(&dl, [x, y], [x + size[0], y + size[1]], theme::Face::Raised, theme::Press { selected: false, hovered, held });
     if card.on {
-        dl.add_rect([x, y], [x + size[0], y + size[1]], [theme::ACCENT[0], theme::ACCENT[1], theme::ACCENT[2], 0.16]).rounding(theme::CONTROL_R).filled(true).build();
-        dl.add_rect([x + 0.5, y + 0.5], [x + size[0] - 0.5, y + size[1] - 0.5], theme::ACCENT).rounding(theme::CONTROL_R).thickness(1.0).build();
+        dl.add_rect([x, y], [x + size[0], y + size[1]], [theme::ACCENT[0], theme::ACCENT[1], theme::ACCENT[2], 0.16]).rounding(theme::CONTAINER_R).filled(true).build();
+        dl.add_rect([x + 0.5, y + 0.5], [x + size[0] - 0.5, y + size[1] - 0.5], theme::ACCENT).rounding(theme::CONTAINER_R).thickness(1.0).build();
     }
     if selected {
         dl.add_rect([x + 1.0, y + 1.0], [x + size[0] - 1.0, y + size[1] - 1.0], theme::TEXT)
-            .rounding(theme::CONTROL_R)
+            .rounding(theme::CONTAINER_R)
             .thickness(2.0)
             .build();
     }
@@ -1465,7 +1465,7 @@ pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let hovered = ui.is_item_hovered();
         let dl = ui.get_window_draw_list();
         let fill = if p == phase { theme::SELECT } else if hovered { theme::HOVER } else { theme::INPUT };
-        dl.add_rect([x, y0], [x + col, y0 + rows], fill).rounding(3.0).filled(true).build();
+        dl.add_rect([x, y0], [x + col, y0 + rows], fill).rounding(theme::CONTAINER_R).filled(true).build();
         let count = |list: &[(u32, i32)]| list.iter().filter(|s| s.1 == p).count();
         let lines: Vec<(String, [f32; 4])> = if p > last {
             vec![("+ Phase".into(), theme::ACCENT), ("take a site".into(), theme::DIM)]

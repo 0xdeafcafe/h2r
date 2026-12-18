@@ -1,4 +1,4 @@
-//! The New scenario dialog (docs/apps/studio/editor-scenario.md, "New map"):
+//! The New scenario dialog (docs/apps/studio/editor-scenario.md, "New maps"):
 //! File > New scenario... and `shell.dialog {id: "new-map"}` open it. A name, a
 //! kind and a starter (the tiles `map.templates` lists, each with what it is
 //! and what a map made from it holds), then **Build map**. The build runs
@@ -26,7 +26,7 @@ const KINDS: [(Kind, &str, &str); 2] = [
 
 /// The clear margin a dialog keeps from the work area's edges
 /// (`controls::auto_dialog`).
-const DIALOG_MARGIN: f32 = 16.0;
+const DIALOG_MARGIN: f32 = theme::GROUP_GAP;
 
 /// The starter tiles in a row for `n` starters and `room` points: all on
 /// one row when they fit, else rows of equal length, so four make 2 × 2
@@ -58,6 +58,17 @@ fn glyph(name: &str) -> &'static str {
         "range" => icon::FOCUS,
         "incursion" => icon::MOUNTAIN,
         _ => icon::LAYERS,
+    }
+}
+
+/// The same first step appears under the starters and on the disabled button.
+fn build_reason(title: &str, valid: bool, refusal: Option<&str>) -> Option<String> {
+    if title.trim().is_empty() {
+        Some("Enter a scenario name".into())
+    } else if !valid {
+        Some("Start with a letter and use up to 31 letters, digits, spaces, underscores or hyphens".into())
+    } else {
+        refusal.map(|why| controls::tooltip(why.trim_end_matches('.')))
     }
 }
 
@@ -93,7 +104,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let width = tiles_width(columns);
     let left = ui.cursor_pos()[0];
 
-    theme::section(ui, "Name");
+    theme::section(ui, "Name (required)");
     ui.set_next_item_width(width);
     ui.input_text("##new-map-name", &mut form.title).hint("Hill").build();
 
@@ -114,7 +125,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     // short window, so the reason and Cancel and Build map stay in view.
     let line = ui.text_line_height_with_spacing();
     let spacing = ui.clone_style().item_spacing()[1];
-    let footer = 3.0 * line + theme::control_h() + 3.0 * spacing + theme::DIALOG_PADDING[1];
+    let footer = 3.0 * line + theme::control_h() + 3.0 * spacing + theme::WINDOW_PADDING[1];
     let tallest = ui.main_viewport().work_size()[1] - 2.0 * DIALOG_MARGIN;
     let body_max = (tallest - ui.cursor_pos()[1] - footer).max(theme::MENU_TILE_H);
     let rows = count.div_ceil(columns);
@@ -158,14 +169,14 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         });
 
     let name = starter_map::template::map_name(&form.title);
+    let reason = build_reason(&form.title, name.is_ok(), refusal.as_deref());
     ui.spacing();
     {
         let _wrap = ui.push_text_wrap_pos(left + width);
-        match (&name, &refusal) {
-            (_, Some(why)) => ui.text_disabled(why),
-            (Err(e), None) if !form.title.trim().is_empty() => ui.text_disabled(e.to_string()),
-            (Ok(n), None) => ui.text_disabled(format!("Made as maps/{n}/")),
-            _ => {}
+        if let Some(why) = &reason {
+            ui.text_disabled(why);
+        } else if let Ok(n) = name {
+            ui.text_disabled(format!("Made as maps/{n}/"));
         }
     }
     if let Some(secs) = running {
@@ -180,13 +191,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let building = running.is_some().then_some("The map is building");
     let cancel = (controls::action_off(ui, "Cancel", "new-map-cancel", building) || ui.is_key_pressed(Key::Escape)) && running.is_none();
     ui.same_line();
-    let why = match (&name, &refusal) {
-        _ if running.is_some() => Some("The map is building".to_owned()),
-        (_, Some(why)) => Some(why.clone()),
-        (Err(e), None) => Some(if form.title.trim().is_empty() { "Name the map".to_owned() } else { e.to_string() }),
-        (Ok(_), None) => None,
-    };
-    let build = controls::primary_action_off(ui, "Build map", "new-map-build", why.as_deref());
+    let build = controls::primary_action_off(ui, "Build map", "new-map-build", building.or(reason.as_deref()));
     if build {
         actions.push(Action::NewMap { title: form.title.clone(), kind: form.kind, template: form.template });
         form.built = true;
@@ -206,6 +211,17 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blank_name_explains_the_required_field_before_the_missing_base() {
+        let missing = Some("Open the source first.");
+        for title in ["", "  "] {
+            assert_eq!(build_reason(title, false, missing).as_deref(), Some("Enter a scenario name"));
+        }
+        assert!(build_reason("123", false, None).unwrap().starts_with("Start with a letter"));
+        assert_eq!(build_reason("Hill", true, missing).as_deref(), Some("Open the source first"));
+        assert_eq!(build_reason("Hill", true, None), None);
+    }
 
     #[test]
     fn starters_fill_one_row_or_rows_of_equal_length() {

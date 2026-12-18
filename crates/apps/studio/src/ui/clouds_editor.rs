@@ -473,14 +473,14 @@ fn bar(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds, field
     st.end(ui, &id);
     let dl = ui.get_window_draw_list();
     let max = [origin[0] + w, origin[1] + BAR_H];
-    dl.add_rect(origin, max, theme::INPUT).rounding(3.0).filled(true).build();
+    dl.add_rect(origin, max, theme::INPUT).rounding(theme::CONTROL_R).filled(true).build();
     let f = if hi > lo { ((v - lo) / (hi - lo)).clamp(0.0, 1.0) } else { 0.0 };
     let fill = [theme::ACCENT[0], theme::ACCENT[1], theme::ACCENT[2], if hovered || active { 0.55 } else { 0.4 }];
     if f > 0.0 {
-        dl.add_rect(origin, [origin[0] + w * f, max[1]], fill).rounding(3.0).filled(true).build();
+        dl.add_rect(origin, [origin[0] + w * f, max[1]], fill).rounding(theme::CONTROL_R).filled(true).build();
     }
     let border = if hovered || active { theme::BOX_HOVER } else { theme::HAIRLINE };
-    dl.add_rect(origin, max, border).rounding(3.0).build();
+    dl.add_rect(origin, max, border).rounding(theme::CONTROL_R).build();
     let text_y = origin[1] + (BAR_H - ui.text_line_height()) * 0.5;
     match labels.split_once('|') {
         Some((left, right)) => {

@@ -307,6 +307,9 @@ impl State {
                     Node::Tag { name, address, .. } => {
                         let Some(t) = path.at.get(address).and_then(|&i| doc.tags().get(i)) else { continue };
                         let (mark, selected) = cx.mark(doc, t);
+                        let code = path.tree.has_adjacent_namesake(&rows, i)
+                            .then(|| crate::app::kinds::group_code_text(t.group));
+                        let kind = t.group_label();
                         let clicked = theme::tree_row(
                             ui,
                             &format!("##{id}-{address}"),
@@ -316,8 +319,8 @@ impl State {
                                 selected: selected || current.is_some_and(|c| c.id == t.id),
                                 icon: Some(super::muted(theme::type_glyph::tag(t.group))),
                                 label: name,
-                                note: (!cx.narrow).then_some(&*t.group_label()),
-                                trailing: mark,
+                                note: if code.is_some() { mark } else { (!cx.narrow).then_some(&*kind) },
+                                trailing: code.as_deref().or(mark),
                             },
                         );
                         cx.gestures(ui, t, "", clicked, out);

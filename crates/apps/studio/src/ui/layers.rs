@@ -160,7 +160,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
 
     let spacing = ui.clone_style().item_spacing()[0];
-    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([spacing, 1.0]));
+    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([spacing, 0.0]));
     let mut grid_list = false;
     for row in &settings {
         match row {

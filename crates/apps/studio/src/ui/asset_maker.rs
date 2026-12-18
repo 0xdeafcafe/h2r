@@ -147,7 +147,7 @@ fn import_file(ui: &Ui, app: &mut App, kind: MakeKind, label: &str, dialogs: boo
         MakeKind::Model => ("Choose a model source", "Model source", &["yaml", "yml"]),
         _ => ("Import a PNG", "PNG", &["png"]),
     };
-    let Some(file) = dialogs.then(|| rfd::FileDialog::new().set_title(title).add_filter(name, exts).pick_file()).flatten() else {
+    let Some(file) = dialogs.then(|| crate::ui::file_dialog::FileDialog::new().set_title(title).add_filter(name, exts).pick_file()).flatten() else {
         return;
     };
     let (package, tag) = (app.maker.ui.package.clone(), app.maker.ui.tag.clone());

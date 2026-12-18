@@ -27,7 +27,7 @@ struct item 0x12c
   0x124 tagref detonation_effect -- S: effe group words on retail items; Halo 1 item +0x2f8
 group weap 0x3a0 retail=0x31c
   0x0 struct item item -- the item layer
-  0x12c u32 weapon_flags -- E: bit 16 suppresses binocular zoom (0xc89c1..0xc89df), bits 22 and 23 permit the off hand (0xcd8a8..0xcd8d7, 0xcdaee..0xcdb0d)
+  0x12c flags32 weapon_flags bits=vertical_heat_display|mutually_exclusive_triggers|attacks_automatically_on_bump|must_be_readied|doesn_t_count_toward_maximum|aim_assists_only_when_zoomed|prevents_grenade_throwing|must_be_picked_up|holds_triggers_when_dropped|prevents_melee_attack|detonates_when_dropped|cannot_fire_at_maximum_age|secondary_trigger_overrides_grenades|_|enables_integrated_night_vision|ais_use_weapon_melee_damage|forces_no_binoculars|loop_fp_firing_animation|_|cannot_fire_while_boosting|_|_|can_be_dual_wielded|can_only_be_dual_wielded|melee_only|can_t_fire_if_parent_dead|weapon_ages_with_each_kill|weapon_uses_old_dual_fire_error_code|_|cannot_be_used_by_player -- D: shared names (WEAPON_FLAGS_KEPT in h3-convert/src/arsenal.rs); E: bit 16 suppresses binocular zoom (0xc89c1..0xc89df), bits 22 and 23 permit the off hand (0xcd8a8..0xcd8d7, 0xcdaee..0xcdb0d)
   0x130 u32 legacy_string_id reserved=1 -- zero on Xbox without a string relocation
   0x134 enum16 secondary_trigger_mode values=normal|slaved_to_primary|inhibits_primary|loads_alternate_ammunition|loads_multiple_primary_ammunition
   0x136 i16 maximum_alternate_shots_loaded

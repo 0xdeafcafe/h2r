@@ -429,8 +429,8 @@ fn bit_strip(ui: &Ui, id: &str, v: &mut u16) -> bool {
             (false, false) => theme::INPUT,
         };
         let dl = theme::paint();
-        dl.add_rect([x, y], [x + 11.0, y + 18.0], fill).rounding(2.0).filled(true).build();
-        dl.add_rect([x + 0.5, y + 0.5], [x + 10.5, y + 17.5], theme::CONTROL_BORDER).rounding(2.0).build();
+        dl.add_rect([x, y], [x + 11.0, y + 18.0], fill).rounding(theme::CONTROL_R).filled(true).build();
+        dl.add_rect([x + 0.5, y + 0.5], [x + 10.5, y + 17.5], theme::CONTROL_BORDER).rounding(theme::CONTROL_R).build();
         ui.set_item_tooltip(format!("Bit {bit} ({:#06x})", 1u32 << bit));
         if clicked {
             *v = flip(*v, bit);
@@ -689,7 +689,7 @@ pub fn save_dialog(dialogs: bool, app: &App) -> Option<PathBuf> {
         .as_ref()
         .map(|s| format!("{}_hud.map", s.name.split(' ').next().unwrap_or("map")))
         .unwrap_or_else(|| "hud.map".into());
-    rfd::FileDialog::new()
+    crate::ui::file_dialog::FileDialog::new()
         .set_title("Save map with HUD edits as")
         .add_filter("Map", &["map"])
         .set_file_name(name)

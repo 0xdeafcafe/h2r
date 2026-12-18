@@ -201,15 +201,13 @@ impl Cx<'_, '_> {
             None => format!("#{v:#010x}"),
         };
         let text = self.st.text.entry(key).or_insert_with(|| current.clone());
-        let hint = ui.push_style_color(dear_imgui_rs::StyleColor::TextDisabled, crate::theme::FAINT);
-        let entered = ui
-            .input_text("##v", text)
-            .hint("None")
-            .enter_returns_true(true)
-            .build();
+        let hint = ui.push_style_color(dear_imgui_rs::StyleColor::TextDisabled, theme::unset_ink());
+        let entered = theme::field_input(ui, "##v", || {
+            ui.input_text("##v", text).auto_select_all(true).hint("None").enter_returns_true(true).build()
+        });
         drop(hint);
         let active = ui.is_item_active();
-        let left = ui.is_item_deactivated_after_edit();
+        let left = ui.is_item_deactivated_after_edit() || (ui.is_item_active() && ui.is_key_pressed(Key::Tab));
         let hovered = ui.is_item_hovered();
         let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
         let typed = text.clone();

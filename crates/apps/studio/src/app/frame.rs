@@ -543,8 +543,11 @@ impl LibraryScope {
 
 /// The tag library sidebar (docs/apps/studio/frame.md, "The tag library
 /// sidebar"): a fixed region at the window's left edge, from the strip down to
-/// the drawer. Wide windows dock it; under [`LibraryState::NARROW`] it is a
-/// strip that opens over the page.
+/// the drawer, beside the document's pages and the tag tools
+/// ([`LinkPage::library_beside`](super::LinkPage::library_beside)). Wide
+/// windows dock it; under [`LibraryState::NARROW`] it is a strip that opens
+/// over the page. On any other page it lies over the page's left edge when it
+/// is asked and takes nothing from the page.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LibraryState {
     /// Docked open. Folded, it is a strip of [`Self::STRIP`] points.
@@ -552,7 +555,8 @@ pub struct LibraryState {
     /// The width a drag set, points; `None` is [`Self::WIDTH`].
     pub width: Option<f32>,
     pub scope: LibraryScope,
-    /// Open over the page, in a window narrower than [`Self::NARROW`].
+    /// Open over the page: in a window narrower than [`Self::NARROW`], or on
+    /// a page the library does not stand beside.
     pub overlay: bool,
     /// The sidebar's search takes the keys at the next draw (Cmd+L, `shell.open {page: "tags"}`).
     pub focus: bool,
@@ -573,8 +577,9 @@ impl LibraryState {
     pub const WIDTH: f32 = 280.0;
     pub const MIN: f32 = 220.0;
     pub const MAX: f32 = 420.0;
-    /// The folded strip's width.
-    pub const STRIP: f32 = 28.0;
+    /// The folded strip's width: a rail's, with room for the Tags icon as
+    /// a rail tab.
+    pub const STRIP: f32 = 40.0;
     /// The window width under which it starts folded and opens over the page.
     pub const NARROW: f32 = 1200.0;
 
@@ -616,12 +621,12 @@ impl LibraryState {
 
     /// How it shows in the window as the last frame saw it.
     pub fn mode(&self) -> LibraryMode {
-        if self.narrow() {
-            if self.overlay { LibraryMode::Overlay(self.open_width()) } else { LibraryMode::Strip }
-        } else if self.open {
-            LibraryMode::Docked(self.open_width())
-        } else {
+        if self.overlay {
+            LibraryMode::Overlay(self.open_width())
+        } else if self.narrow() || !self.open {
             LibraryMode::Strip
+        } else {
+            LibraryMode::Docked(self.open_width())
         }
     }
 
@@ -640,13 +645,31 @@ impl LibraryState {
         }
     }
 
-    /// Fold it to the strip, or close its overlay.
+    /// Show it over the page's left edge, whatever the window's width: a
+    /// page it does not stand beside keeps the whole width
+    /// (`App::show_library`).
+    pub fn float(&mut self) {
+        self.overlay = true;
+    }
+
+    /// [`Self::show`] on a page the library stands beside (`beside`),
+    /// [`Self::float`] on any other.
+    pub fn show_beside(&mut self, beside: bool) {
+        if beside {
+            self.show();
+        } else {
+            self.float();
+        }
+    }
+
+    /// Fold it to the strip, or close what lies over a page. Closing an
+    /// overlay leaves whether it stands open beside the page as it was.
     pub fn fold(&mut self) {
         self.focus = false;
         self.inside = false;
-        if self.narrow() {
+        if self.overlay {
             self.overlay = false;
-        } else {
+        } else if !self.narrow() {
             self.open = false;
         }
     }
@@ -669,7 +692,7 @@ pub struct Frame {
     /// Last evaluated gameplay overlay, shared by the Level view and snapshots.
     gameplay: std::cell::RefCell<gameplay::LastFrame>,
     /// The tag library sidebar (`ui/frame.rs`, `sidebar`): fixed at the
-    /// window's left edge, beside every page.
+    /// window's left edge, beside the document's pages and the tag tools.
     pub library: LibraryState,
     pub chain: Chain,
     pub level_tabs: std::collections::BTreeMap<String, super::level_tab::LevelTab>,
@@ -1313,6 +1336,18 @@ pub fn peek_text(p: &Value) -> String {
 /// last frame drew it). The pointer off every row keeps it.
 pub fn peek_stays(peek: &Address, hovered: Option<&Address>, clicked: bool) -> bool {
     !clicked && hovered.is_none_or(|h| h == peek)
+}
+
+/// Space where the page under the pointer has no claim on it: the peek
+/// card of the chip or row hovered (`hovered`), else of the chain's place
+/// (`current`), opening beside `at`. Space again closes it.
+pub fn peek_toggle(frame: &mut Frame, hovered: Option<Address>, current: Option<Address>, at: [f32; 2]) {
+    frame.peek = match &frame.peek {
+        Some(_) => None,
+        None => hovered.or(current),
+    };
+    // The card opens where Space was pressed (`chain_row::peek_card`).
+    frame.peek_at = frame.peek.as_ref().map(|_| at);
 }
 
 /// Which way the peek card opens from the point it stands at (`at`, the

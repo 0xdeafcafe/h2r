@@ -369,10 +369,18 @@ impl Doc {
 }
 
 impl App {
-    /// What the window draws: the surface of the tool the front document
-    /// brings forward.
+    /// The standalone canvas leaves the document behind it intact.
+    pub(crate) fn textures_in_front(&self) -> bool {
+        self.frame.chain.current().and_then(|link| LinkPage::of(&link.address)) == Some(LinkPage::Textures)
+    }
+
+    /// The surface the front page brings forward.
     pub fn surface(&self) -> Surface {
-        Surface::from(self.tool)
+        if self.textures_in_front() {
+            Surface::Textures
+        } else {
+            Surface::from(self.tool)
+        }
     }
 
     /// The surface the guard's pending action asks about.

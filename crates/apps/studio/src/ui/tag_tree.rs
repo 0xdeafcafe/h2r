@@ -185,6 +185,18 @@ impl Tree {
     pub fn position(&self, rows: &[Row], address: &str) -> Option<usize> {
         rows.iter().position(|r| matches!(&self.nodes[r.node], Node::Tag { address: a, .. } if a == address))
     }
+
+    /// Whether this tag shares its displayed name with a sibling beside it.
+    pub fn has_adjacent_namesake(&self, rows: &[Row], index: usize) -> bool {
+        let row = rows[index];
+        let Node::Tag { name, .. } = &self.nodes[row.node] else { return false };
+        let before = index.checked_sub(1).and_then(|i| rows.get(i));
+        let after = rows.get(index + 1);
+        before.into_iter().chain(after).any(|other| {
+            other.depth == row.depth
+                && matches!(&self.nodes[other.node], Node::Tag { name: other_name, .. } if name.eq_ignore_ascii_case(other_name))
+        })
+    }
 }
 
 /// Which folders of a tag tree are open, kept across frames, as the
@@ -291,6 +303,24 @@ mod tests {
                 "globals.matg"
             ]
         );
+    }
+
+    #[test]
+    fn adjacent_namesakes_are_marked_in_their_own_folder_only() {
+        let tags = [
+            tag("weapons/sniper_rifle", "weap"),
+            tag("weapons/sniper_rifle", "hlmt"),
+            tag("weapons/sniper_rifle", "mode"),
+            tag("scenery/sniper_rifle", "scen"),
+            tag("weapons/smg", "weap"),
+        ];
+        let tree = Tree::build(&tags);
+        let rows = tree.rows(&tree.folders());
+        let namesakes: Vec<_> = (0..rows.len())
+            .filter(|&i| tree.has_adjacent_namesake(&rows, i))
+            .map(|i| label(&tree, rows[i]))
+            .collect();
+        assert_eq!(namesakes, [" sniper_rifle.hlmt", " sniper_rifle.mode", " sniper_rifle.weap"]);
     }
 
     #[test]

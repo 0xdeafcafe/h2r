@@ -52,6 +52,7 @@ mod campaign_evolved_scan;
 pub(crate) mod camera_track;
 mod new_tag;
 mod new_map_dialog;
+pub mod file_dialog;
 mod dialog_sync;
 mod text;
 mod font_edit;
@@ -672,6 +673,10 @@ impl Studio {
         if !matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs)) {
             self.console.hidden();
         }
+        // A popup can have closed on Escape before the frame starts.
+        self.tags.panel.block_keys = self.popup_was_open
+            || app.pairing.input.captured() || app.rules_view.focus_owner == "editor"
+            || self.palette.is_open(ui) || self.console.keyboard_active() || self.viewport.modal_active();
         self.shortcuts(ui, app, &mut actions);
         // The add and pie menus and the More lists a key opened, at the cursor.
         viewport_menus::draw(ui, app, &mut self.viewport, &mut actions);
@@ -758,8 +763,8 @@ impl Studio {
         self.perf.draw(ui);
         toast::draw(ui);
         self.busy_notice(ui);
-        // Every popup and tooltip of the frame floats on its shadow.
-        theme::float_shadows();
+        // Finish the square edges of popups and tooltips.
+        theme::float_edges();
         // The text field being typed in keeps one steady outline.
         theme::active_field_ring();
         // A popup or tooltip that opened fades in; then, while any
@@ -974,6 +979,8 @@ impl Studio {
         if self.viewport.modal_active() {
             return;
         }
+        use crate::app::interact::Clip;
+        interact::note_value_clip(matches!(app.clip(), Some(Clip::Field { .. } | Clip::Text(_) | Clip::TagPath(_))));
         interact::note_fields_clip(match app.clip() {
             Some(crate::app::interact::Clip::Fields(group)) => Some(group),
             _ => None,
@@ -1016,6 +1023,13 @@ impl Studio {
             let Some(command) = shortcuts::resolve(context, chord) else {
                 continue;
             };
+            // The form dispatches these against its cursor, even when it
+            // opened without a pointer click to focus the panel.
+            if self.tags.data_active && app.surface() == Surface::Tags
+                && matches!(command, C::Duplicate | C::Peek | C::StepOut)
+            {
+                continue;
+            }
             // A text field has the keys but Cmd+P.
             if typing && !matches!(command, C::Palette | C::CommandBar) {
                 continue;
@@ -1101,16 +1115,9 @@ impl Studio {
                 C::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 C::TagTab(n) => frame::pick_tag_tab(app, usize::from(n)),
                 C::Peek => {
-                    app.frame.peek = match app.frame.peek {
-                        Some(_) => None,
-                        None => app
-                            .frame
-                            .hovered
-                            .clone()
-                            .or_else(|| app.frame.chain.current().map(|l| l.address.clone())),
-                    };
-                    // The card opens where the pointer is (`chain_row::peek_card`).
-                    app.frame.peek_at = app.frame.peek.is_some().then(|| ui.io().mouse_pos());
+                    let (hovered, current) =
+                        (app.frame.hovered.clone(), app.frame.chain.current().map(|l| l.address.clone()));
+                    crate::app::frame::peek_toggle(&mut app.frame, hovered, current, ui.io().mouse_pos());
                 }
                 // The chain's own hops; a refusal (nothing behind, nothing
                 // ahead) leaves it where it is.
@@ -1285,7 +1292,7 @@ impl Studio {
         if !self.dialogs {
             return;
         }
-        if let Some(p) = rfd::FileDialog::new()
+        if let Some(p) = crate::ui::file_dialog::FileDialog::new()
             .set_title("Open a folder of maps")
             .pick_folder()
         {
@@ -1297,7 +1304,7 @@ impl Studio {
         if !self.dialogs {
             return None;
         }
-        rfd::FileDialog::new()
+        crate::ui::file_dialog::FileDialog::new()
             .set_title("Export map")
             .add_filter("Map", &["map"])
             .set_file_name(app.suggested_save_name())
@@ -1328,7 +1335,7 @@ impl Studio {
     /// missions, and the inspector.
     fn game_setup_windows(&mut self, ui: &Ui, app: &mut App, doc: Doc, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
         let gs = &mut self.game_setup;
-        frame::pinned(ui.window("Game setup###game-setup-list"), r[0], WindowFlags::empty()).build(|| match doc {
+        frame::side_panel(ui, frame::pinned(ui.window("Game setup###game-setup-list"), r[0], WindowFlags::empty()), || match doc {
             Doc::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
             _ => game_setup::skulls_list(ui, app, gs, actions),
         });
@@ -1347,7 +1354,7 @@ impl Studio {
         if !rail {
             return;
         }
-        frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match doc {
+        frame::side_panel(ui, frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()), || match doc {
             Doc::Campaigns => game_setup::campaign_inspector(ui, app, gs, actions),
             _ => game_setup::skulls_inspector(ui, app, actions),
         });
@@ -1381,14 +1388,14 @@ impl Studio {
         let dialogs = self.dialogs;
         let keys = &self.keys.playlists;
         let st = &mut self.playlists;
-        frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty())
-            .build(|| playlists::list(ui, app, st, fonts, dialogs, actions));
+        let window = frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty());
+        frame::side_panel(ui, window, || playlists::list(ui, app, st, fonts, dialogs, actions));
         frame::pinned(ui.window(&keys.center), r[1], WindowFlags::empty())
             .build(|| {
                 playlists::entries(ui, app, fonts, actions);
             });
-        frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty())
-            .build(|| playlists::inspector(ui, app, st, fonts, dialogs, actions));
+        let window = frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty());
+        frame::side_panel(ui, window, || playlists::inspector(ui, app, st, fonts, dialogs, actions));
     }
 
     fn ui_screen_windows(
@@ -1402,42 +1409,42 @@ impl Studio {
         let fonts = &self.fonts;
         let st = &mut self.ui_screens;
         let keys = &self.keys.screens;
-        frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty())
-            .build(|| ui_screens::tree(ui, app, st, fonts, actions));
+        let window = frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty());
+        frame::side_panel(ui, window, || ui_screens::tree(ui, app, st, fonts, actions));
         frame::pinned(ui.window(&keys.center), r[1], WindowFlags::HORIZONTAL_SCROLLBAR)
             .build(|| {
                 ui_screens::preview(ui, app, st, gpu, actions);
             });
-        frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty())
-            .build(|| ui_screens::inspector(ui, app, st, fonts, self.dialogs, actions));
+        let window = frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty());
+        frame::side_panel(ui, window, || ui_screens::inspector(ui, app, st, fonts, self.dialogs, actions));
     }
 
     fn hud_windows(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
         let fonts = &self.fonts;
         let st = &mut self.hud;
         let keys = &self.keys.hud;
-        frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty())
-            .build(|| hud::tree(ui, app, st, fonts, actions));
+        let window = frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty());
+        frame::side_panel(ui, window, || hud::tree(ui, app, st, fonts, actions));
         frame::pinned(ui.window(&keys.center), r[1], WindowFlags::HORIZONTAL_SCROLLBAR)
             .build(|| {
                 hud::preview(ui, app, st, fonts, gpu, actions);
             });
-        frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty())
-            .build(|| hud::inspector(ui, app, st, fonts, self.dialogs, actions));
+        let window = frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty());
+        frame::side_panel(ui, window, || hud::inspector(ui, app, st, fonts, self.dialogs, actions));
     }
 
     fn textures_windows(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
         let fonts = &self.fonts;
         let st = &mut self.textures;
         let keys = &self.keys.textures;
-        frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty())
-            .build(|| textures::list(ui, app, st, actions));
+        let window = frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty());
+        frame::side_panel(ui, window, || textures::list(ui, app, st, actions));
         frame::pinned(ui.window(&keys.center), r[1], WindowFlags::HORIZONTAL_SCROLLBAR)
             .build(|| {
                 textures::canvas(ui, app, st, fonts, gpu, actions);
             });
-        frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty())
-            .build(|| textures::inspector(ui, app, st, self.dialogs, actions));
+        let window = frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty());
+        frame::side_panel(ui, window, || textures::inspector(ui, app, st, self.dialogs, actions));
     }
 
     /// The placement list: the Outliner's tree (`hierarchy`, drawn in the
@@ -1875,7 +1882,7 @@ impl Studio {
         actions: &mut Vec<Action>,
     ) {
         // No window padding: the picture runs to the pane's edges, and the
-        // strip pads itself (8 pt in, 4 above and below its 26 pt row).
+        // strip pads itself (12 pt in, 4 above and below its 26 pt row).
         let padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let key = self.keys.panels(Scope::Level).viewport.clone();
         frame::pinned(ui.window(&key), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
@@ -2016,6 +2023,7 @@ impl Studio {
     fn log_window(&mut self, ui: &Ui, app: &mut App) {
         let key = self.keys.panels(self.scope).log.clone();
         frame::pane(ui.window(&key), WindowFlags::empty()).build(|| {
+            let _face = theme::panel_face(ui, false);
             let mark = controls::drawer::mark(app, crate::app::frame::Drawer::Console);
             let show_debug = self.log_debug;
             let log: Vec<_> = app.log().iter().filter(|l| show_debug || !l.debug).collect();
@@ -2077,6 +2085,7 @@ impl Studio {
         st.focus = st.focus.saturating_sub(1);
         let key = self.keys.panels(self.scope).problems.clone();
         frame::pane(ui.window(&key), WindowFlags::empty()).focused(focus).build(|| {
+            let _face = theme::panel_face(ui, false);
             problems::draw(ui, app, &mut st, actions);
         });
         self.problems = st;
@@ -2096,6 +2105,7 @@ impl Studio {
         st.focus = st.focus.saturating_sub(1);
         let key = self.keys.panels(self.scope).review.clone();
         frame::pane(ui.window(&key), WindowFlags::empty()).focused(focus).build(|| {
+            let _face = theme::panel_face(ui, false);
             review::draw(ui, app, &mut st, actions, gpu);
         });
         self.review = st;
@@ -2419,7 +2429,7 @@ fn map_is_visible(app: &App) -> bool {
 }
 
 fn open_source_dialog(actions: &mut Vec<Action>) {
-    if let Some(path) = rfd::FileDialog::new()
+    if let Some(path) = crate::ui::file_dialog::FileDialog::new()
         .set_title("Open a disc image or map")
         .add_filter("Disc image or map", &["iso", "xiso", "map"])
         .pick_file()

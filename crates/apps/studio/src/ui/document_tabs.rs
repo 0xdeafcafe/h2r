@@ -31,9 +31,9 @@ const CLOSE_HINT: &str = " · Middle-click to close";
 /// The strip's width under which the chain's links are left out.
 const CHAIN_NEEDS: f32 = 640.0;
 /// The gap after the switch, with the rule in its middle.
-const HOME_RULE: f32 = 13.0;
+const HOME_RULE: f32 = controls::strip_rule_width();
 /// The gap between the switch and the map's name.
-const NOTE_GAP: f32 = 20.0;
+const NOTE_GAP: f32 = theme::GROUP_GAP;
 /// The widest a document's name or the map's name is drawn.
 const TAB_TEXT_MAX: f32 = 160.0;
 const NOTE_MAX: f32 = 200.0;
@@ -70,6 +70,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         size: [viewport.work_size()[0], height + 2.0 * theme::STRIP_INSET_Y],
     };
     let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
+    let _frame = ui.push_style_var(StyleVar::WindowRounding(theme::PANE_R));
     let _pad = ui.push_style_var(StyleVar::WindowPadding([super::bar::EDGE, theme::STRIP_INSET_Y]));
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
     let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
@@ -79,12 +80,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
     )
     .build(|| {
+        let _tips = ui.push_style_var(StyleVar::WindowRounding(theme::TOOLTIP_R));
         let mut room = ui.content_region_avail()[0];
         // The chain's links keep the strip's right end, when it is wide
         // enough for both; the tabs overflow into the +n menu before they
         // take the links' room or leave the window.
         let crumbs = if app.home_front() { Vec::new() } else { super::chain_row::links(app) };
-        let chain_w = if crumbs.len() < 2 || room < CHAIN_NEEDS { 0.0 } else { (room * 0.3).clamp(120.0, 260.0).round() };
+        let mut chain_w = if crumbs.len() < 2 || room < CHAIN_NEEDS { 0.0 } else { (room * 0.3).clamp(120.0, 260.0).round() };
         room -= chain_w;
         let docs = app.tabs();
         // The map is the World switch's; the documents leave it out.
@@ -190,6 +192,13 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         }
         let full: Vec<_> = switches.iter().map(|s| theme::document_tab_marked_width(ui, s.word, Some(s.glyph), None)).collect();
         let icon: Vec<_> = switches.iter().map(|s| theme::document_tab_marked_width(ui, "", Some(s.glyph), None)).collect();
+        // Every link page open: when the switches alone as glyphs pass the
+        // strip's right edge, the chain's links yield rather than clip the
+        // last switch.
+        if chain_w > 0.0 && icon.iter().sum::<f32>() + theme::SEGMENT_GAP * icon.len().saturating_sub(1) as f32 > room {
+            room += chain_w;
+            chain_w = 0.0;
+        }
         let current = switches.iter().position(|s| s.on);
         // Measure in the same weight we draw. Keep the file extension and
         // the identifying tail of long store paths when the name is elided.
@@ -254,7 +263,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
         let mut closing = None;
         for (i, s) in switches.iter().enumerate() {
             if i > 0 {
-                ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+                ui.same_line_with_spacing(0.0, plan.gap);
             }
             let word = if plan.words.shows(i, current) { s.word } else { "" };
             // A glyph alone keeps its word as the control's hidden name,
@@ -403,6 +412,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, fonts: &theme::Fonts, top: f32, actio
             Some(StripClose::Link(link)) => app.close_link_page(link),
             None => {}
         }
+        theme::chrome_rule(ui);
     });
     rect.size[1]
 }
@@ -451,6 +461,7 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::Packages => "Changes: edits in your packages and their load order",
         LinkPage::Strings => "Strings: the string tables",
         LinkPage::Fonts => "Fonts: the fonts the menus and the HUD draw with",
+        LinkPage::Textures => "Textures: browse and edit the open scenario's bitmaps",
         LinkPage::Make => "Make: each kind's Classic and AI makers, and the one chosen",
         LinkPage::ImageEditor => "Image editor: generate and edit a bitmap's picture",
         LinkPage::ModelEditor => "Model editor: the model section in edit mode",

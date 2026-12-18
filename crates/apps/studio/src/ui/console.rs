@@ -193,6 +193,7 @@ impl ConsoleUi {
             self.focus = self.focus.saturating_sub(1);
         }
         super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).focused(focus).build(|| {
+            let _face = theme::panel_face(ui, false);
             if !held {
                 self.focus = 0;
             }
@@ -218,6 +219,7 @@ impl ConsoleUi {
         self.shell_focused = false;
         super::frame::pane(ui.window("Jobs###studio-jobs"), WindowFlags::empty())
             .focused(self.focus > 0).build(|| {
+                let _face = theme::panel_face(ui, false);
                 self.focus = 0;
                 self.output(ui, app, fonts);
             });
@@ -332,6 +334,7 @@ impl ConsoleUi {
                 }
             }
             if !rows.is_empty() {
+                theme::section_gap(ui);
                 drawer::section(ui, "Jobs", Some(rows.len()));
             }
         };

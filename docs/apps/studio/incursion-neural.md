@@ -1,7 +1,7 @@
 # Incursion with the neural Director
 
 Status: Direct play requests native actors. Studio supports offline route composition, traversal and native encounters. Squad travel remains a [design target](director.md#incursion-design-target).
-Code: [Composition and observations](../../../crates/apps/studio/src/director/live/creative.rs), [policy](../../../crates/apps/studio/src/director/live/creative/policy.rs) and [publication](../../../crates/apps/studio/src/director/live/play.rs).
+Code: [Composition and observations](../../../crates/apps/studio-director/src/director/live/creative.rs), [policy](../../../crates/apps/studio-director/src/director/live/creative/policy.rs) and [publication](../../../crates/apps/studio/src/director/live/play.rs).
 Tests: `incursion_compose_replays_checked_geometry_offline` and `incursion_neural_requires_seeded_live_traversal` in `crates/apps/studio/src/api/director.rs`.
 Switch: none.
 
@@ -117,7 +117,7 @@ Native play also requires `incursion.status.native_ready`. Check
 `native_refusal` if unavailable. The ground must be ready before crew activation.
 
 In native play, Studio sends an optional `guide_walk` from the destination
-checks in [place/check.rs](../../../crates/apps/studio/src/director/live/place/check.rs).
+checks in [place/check.rs](../../../crates/apps/studio-director/src/director/live/place/check.rs).
 Both walks start at the yard and must pass in both directions.
 
 | Task | Checked route used for guidance |
@@ -242,8 +242,8 @@ The opening uses a seeded draw with neutral travel signals and existing material
 A compact tunnel gives a facility, a wide tunnel a cliff terrace, a compact pass
 an alpine cut and a wide pass a dry shingle beach.
 
-The [procedural terrain](../../../crates/apps/studio/src/director/live/place/ground/environment.rs)
-and [structure builder](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment.rs)
+The [procedural terrain](../../../crates/apps/studio-director/src/director/live/place/ground/environment.rs)
+and [structure builder](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner/environment.rs)
 use the same [route](../../../crates/formats/pathfind/src/incursion/environment.rs)
 as the host. The road sits at elevation 4 in world units.
 
@@ -252,9 +252,9 @@ as the host. The road sits at elevation 4 in world units.
 | Freight | `gorge` | Descend under two rock arches to a river vault and climb out upstream | −4 / −0.5 |
 | Shore | `island` | Leave the seafront by vehicle and cross the shallows to an offshore island | 4 / 11 on the mainland |
 | Shore | `seafront` | Visit the coastal temple and descend the sand beach to the sea | 4 / 11 |
-| Landing | `ridge` | Double back under a [split rock roof](../../../crates/apps/studio/src/director/live/place/kit/landscape/overhang.rs), take the high walk through two [lit gateways](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment/summits.rs) and descend through the basement | 6 / 11 |
+| Landing | `ridge` | Double back under a [split rock roof](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/overhang.rs), take the high walk through two [lit gateways](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner/environment/summits.rs) and descend through the basement | 6 / 11 |
 
-The [interior kit](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment/interior.rs)
+The [interior kit](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner/environment/interior.rs)
 fits a wall complex in the gorge and a relic temple on either coast. The
 gorge control gallery has a screened flank behind the gun line and a
 service room with a river window below.
@@ -262,7 +262,7 @@ service room with a river window below.
 The temple has a split roof over the return bridge, a glazed upper gallery and a second porch entrance to the relic room.
 The lower window frames a faceted socket that remains after the player takes the relic.
 
-The [proposal check](../../../crates/apps/studio/src/director/live/place/check/interior.rs)
+The [proposal check](../../../crates/apps/studio-director/src/director/live/place/check/interior.rs)
 walks each flank in both directions, checks cover between the aisles and
 requires 1.2 world units of clearance at the interaction. The report's
 `checks.interior` gives the player routes and anchors in world coordinates.
@@ -276,18 +276,18 @@ forerunner-buried-works. The interior details follow model brief
 architecture, lighting, materials and glyphs. All three use articles
 without approved cards.
 
-The [vehicle road](../../../crates/apps/studio/src/director/live/place/ground/road.rs) bends away from the station after the dismount or pier junction.
+The [vehicle road](../../../crates/apps/studio-director/src/director/live/place/ground/road.rs) bends away from the station after the dismount or pier junction.
 The same curve guides both wheel tracks and the exposed outer bank.
 The road returns to the centre before the next passage. At nonterminal exits,
 `checks.return_drive` lists the 17 checked points from the seam back through both mouths of the passage.
 
-For Shore the sixth shape logit selects the seafront when negative and the island otherwise. The [coast generator](../../../crates/apps/studio/src/director/live/place/ground/coast.rs) banks sand under the pier return. A tapered [retaining wall](../../../crates/apps/studio/src/director/live/place/kit/forerunner/environment.rs) supports its outer edge. [Shingle and rocks](../../../crates/apps/studio/src/director/live/place/kit/landscape/shorefront.rs) follow the waterline as it curves inland beside the wheel tracks.
+For Shore the sixth shape logit selects the seafront when negative and the island otherwise. The [coast generator](../../../crates/apps/studio-director/src/director/live/place/ground/coast.rs) banks sand under the pier return. A tapered [retaining wall](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner/environment.rs) supports its outer edge. [Shingle and rocks](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/shorefront.rs) follow the waterline as it curves inland beside the wheel tracks.
 
-A dune west of the launch offers a jump beside a [sand-capped shelf](../../../crates/apps/studio/src/director/live/place/kit/landscape/strand.rs) that shelters infantry. Where windblown sand feathers into grass, worn tracks break across the jump, resume on the sand and turn back inland. Two outcrops in the grass screen a vehicle west of the tree pair and back the alder against the slope. The roadside veranda, headlands and three sloped bands on the high cuts share the bank’s rock.
+A dune west of the launch offers a jump beside a [sand-capped shelf](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/strand.rs) that shelters infantry. Where windblown sand feathers into grass, worn tracks break across the jump, resume on the sand and turn back inland. Two outcrops in the grass screen a vehicle west of the tree pair and back the alder against the slope. The roadside veranda, headlands and three sloped bands on the high cuts share the bank’s rock.
 
-About 800 metres offshore, low rocks frame the [island landing](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs) and shelter dismounts. A tapered pier carries the lookout and its [lit crest](../../../crates/apps/studio/src/director/live/place/kit/landscape/island/signal.rs) above the switchback. The console points through the window toward the mainland launch. Recessed lights frame the [rifle bay](../../../crates/apps/studio/src/director/live/place/kit/landscape/island/cache.rs).
+About 800 metres offshore, low rocks frame the [island landing](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/island.rs) and shelter dismounts. A tapered pier carries the lookout and its [lit crest](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/island/signal.rs) above the switchback. The console points through the window toward the mainland launch. Recessed lights frame the [rifle bay](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/island/cache.rs).
 
-In the [opening cove](../../../crates/apps/studio/src/director/live/place/kit/landscape/cove.rs), the first dry sample on the outer headland anchors a spur with two smaller stones stepping down into the surf. Two smaller groups follow the waterline back toward the beach. The wet stones sit on the sampled seabed, with open water between the groups. The [southern cliffs](../../../crates/apps/studio/src/director/live/place/kit/landscape.rs) rise to staggered crests that vary with the seed while their bases stay clear of the route.
+In the [opening cove](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/cove.rs), the first dry sample on the outer headland anchors a spur with two smaller stones stepping down into the surf. Two smaller groups follow the waterline back toward the beach. The wet stones sit on the sampled seabed, with open water between the groups. The [southern cliffs](../../../crates/apps/studio-director/src/director/live/place/kit/landscape.rs) rise to staggered crests that vary with the seed while their bases stay clear of the route.
 
 The lookout bend has a broad downhill shoulder where drivers can steer back onto the trail. Worn wheel tracks mark both routes from the fork.
 
@@ -297,19 +297,19 @@ On the seafront, wind exposes shingle along the shoulders of the dune jump. The 
 
 At both ends of the crossing, paired tyre marks bend inland across the sand and fade before the foam. They change the surface blend and leave the driving surface level.
 
-A [drainage channel](../../../crates/apps/studio/src/director/live/place/ground/coast/headland.rs) cuts into the western bluff above the island landing. Two [rock crowns](../../../crates/apps/studio/src/director/live/place/kit/landscape/island/crag.rs) step back from the edge.
+A [drainage channel](../../../crates/apps/studio-director/src/director/live/place/ground/coast/headland.rs) cuts into the western bluff above the island landing. Two [rock crowns](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/island/crag.rs) step back from the edge.
 
-The [crossing check](../../../crates/apps/studio/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. `checks.sea_drive.turnaround` checks the wheel tracks and body clearance as the driver backs east off the saddle, turns between the two cover rocks and drives home. The shelf curves around the island, where `checks.lookout_walk` verifies the climb from the dismount to both lookout positions and back.
+The [crossing check](../../../crates/apps/studio-director/src/director/live/place/check/sea.rs) follows the centre and wheel tracks down the beach and up the landing. Both join the same convex seabed 0.125 world units below sea level. `checks.sea_drive.turnaround` checks the wheel tracks and body clearance as the driver backs east off the saddle, turns between the two cover rocks and drives home. The shelf curves around the island, where `checks.lookout_walk` verifies the climb from the dismount to both lookout positions and back.
 
 The sand detail takes its tint from the brightest tenth of the installed Zanzibar beach texture. Wind streaks cross the launch and lift the shoulders outside the wheel tracks. Sand darkens near the waterline on each active bank. Live lighting supplies the shadows.
 
 Ocean water stays at world elevation 0 across slots and banks. The inland gorge river sits at −5.5. Scene depth keeps the bed visible in the shallows and attenuates light toward deep teal in the channel. On the ocean, two ripple layers follow broad curves shared across the beach and offshore meshes.
 
-The [gorge](../../../crates/apps/studio/src/director/live/place/ground/environment.rs) has a drivable gravel bar below the west approach. Sand follows the shallows and breaks up on steep rock. On the far wall two tilted rock beds expose shelves above three groups of stones. The cut ends above the river, clear of the ford and driving line.
+The [gorge](../../../crates/apps/studio-director/src/director/live/place/ground/environment.rs) has a drivable gravel bar below the west approach. Sand follows the shallows and breaks up on steep rock. On the far wall two tilted rock beds expose shelves above three groups of stones. The cut ends above the river, clear of the ford and driving line.
 
 The blockouts follow Ick brief `bfe84520e83ad98823c376f740ac421225e8d58a5920fc93f70211f47f6a3e4b` using the valley-landmarks, forerunner-architecture and forerunner-terrain articles. There are no approved cards.
 
-The [facility](../../../crates/apps/studio/src/director/live/place/kit/human.rs) keeps the radio and deck controls on an older structure. Tents, service yards and cranes belong to unshaped fixtures. The opening lookout keeps its radio when the Director chooses the facility or terrace.
+The [facility](../../../crates/apps/studio-director/src/director/live/place/kit/human.rs) keeps the radio and deck controls on an older structure. Tents, service yards and cranes belong to unshaped fixtures. The opening lookout keeps its radio when the Director chooses the facility or terrace.
 
 The [scenery pass](../../../crates/apps/studio/src/director/live/play/scenery.rs)
 seats up to ten native cedars and alders on dry ground off the routes.
@@ -362,7 +362,7 @@ Ranking uses the actual observations. The winning draw records its
 
 On shaped compact fixtures without `environment` the high road follows a cliff edge beyond the
 crossing. At 64 world units from the join, leave the vehicle and turn
-toward dispatch. The [covered passage](../../../crates/apps/studio/src/director/live/place/kit/forerunner/veranda.rs)
+toward dispatch. The [covered passage](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner/veranda.rs)
 turns under rock and opens across the yard at 76. Cross the wash to
 join the front ramp walk.
 
@@ -384,13 +384,13 @@ exploring on foot increases the preference for a low tunnel at the exit.
 Driving favours headroom and longer openings, while revisiting favours
 daylight farther around the turn.
 
-In fixture [stores](../../../crates/apps/studio/src/director/live/place/kit/human.rs),
+In fixture [stores](../../../crates/apps/studio-director/src/director/live/place/kit/human.rs),
 `shape[2]` moves the low ceiling along the main aisle. The bypass narrows
 overhead at the opposite end. The low stretch runs for 8 world units on
 compact sites and 5 on wide sites. `shape[7]` sets the underside between
 1.92 and 2.10 units above the yard.
 
-The [ranker](../../../crates/apps/studio/src/director/live/creative/policy.rs)
+The [ranker](../../../crates/apps/studio-director/src/director/live/creative/policy.rs)
 favours earlier cover on foot and a longer opening view when driving.
 With a neutral travel signal, the first destination favours a longer
 view after a facility and earlier cover after an outdoor start.
@@ -433,7 +433,7 @@ The [offline scorer](incursion-scorer.md) is a separate model.
 For a tunnel exit in slots 1–3 the network proposes `design.section`
 separately from `design.shape`. Each entry is an integer from 0 to 255.
 
-The [fortress entrance](../../../crates/apps/studio/src/director/live/place/kit/forerunner/fortress.rs)
+The [fortress entrance](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner/fortress.rs)
 leads to a skylit guard station and a taller power hall. A window above
 the desk faces the drive. The instrument on the desk is decorative.
 
@@ -464,7 +464,7 @@ three of the ten reserved tree positions sit on that bench. Both joins
 preserve the connecting profile before the next selection is known.
 
 For plans without a generated environment or opening, the
-[tunnel builder](../../../crates/apps/studio/src/director/live/place/kit/forerunner.rs)
+[tunnel builder](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner.rs)
 changes the five bays between the mouth and the sealed end.
 
 | Section entry | Geometry | Training preference |

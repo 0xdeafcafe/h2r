@@ -701,7 +701,7 @@ fn doc_row(ui: &Ui, app: &App, l: Option<&Loaded>, dialogs: bool, actions: &mut 
     }
     let pick = theme::off_if(ui, !dialogs, "File dialogs are not available here");
     if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Choose…##scripts-doc", icon::FOLDER_OPEN))
-        && let Some(p) = rfd::FileDialog::new()
+        && let Some(p) = crate::ui::file_dialog::FileDialog::new()
             .set_title("Script documentation (hs_doc)")
             .add_filter("Text", &["txt"])
             .pick_file()

@@ -254,8 +254,8 @@ images no pane shows.
 |---|---|---|---|---|
 | Xbox Live pane pictures | `ui\screens\game_shell\xbox_live\xbox_live_main_menu\xbox_live` | 8 | 2 | `live-clankermatch`, `live-coop`, `live-forge`, `live-firefight`, `live-browser`, `live-mods`, `live-custom-games` |
 | Settings pane pictures | `ui\screens\game_shell\settings_screen\settings` | 3 | 1 | `picture-video`, `picture-voice` |
-| Select Game pane pictures | `ui\screens\game_shell\mp_game_select\mp_games` | 9 | 0 | `picture-party-games`, `picture-firefight`, `picture-siege` |
-| Menu icons | `mp_games2` | 11 | 0 | `icon-firefight`, `icon-clankers`, `icon-clankermatch`, `icon-halo1`, `icon-filters`, `icon-quick-options`, `icon-video`, `icon-voice`, `icon-siege`, `icon-forge`, `icon-party-games` |
+| Select Game pane pictures | `ui\screens\game_shell\mp_game_select\mp_games` | 9 | 0 | `picture-party-games`, `picture-firefight`, `picture-siege`, `picture-party-games-2`, `picture-firefight-2`, `picture-siege-2`, `picture-incursion` |
+| Menu icons | `mp_games2` | 11 | 0 | `icon-firefight`, `icon-clankers`, `icon-clankermatch`, `icon-halo1`, `icon-filters`, `icon-quick-options`, `icon-video`, `icon-voice`, `icon-siege`, `icon-forge`, `icon-party-games`, `icon-incursion` |
 | VR HUD and menu controls | `ui\vr_controls` | 1 package image (neutral right controller) | 0 | 128 px masters in `content/ui/art/vr-controls/`, in `ui_art::VR_CONTROLS` order after image 0 |
 | Skull bases | `difficulty_options` | 4 | 3 | `skull-base-silver`, `skull-base-gold` |
 

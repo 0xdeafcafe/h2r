@@ -477,14 +477,21 @@ fn a_training_view_cancel_stops_the_fine_tune_where_it_is() {
     assert_eq!(r["cancelled"], true, "{r}");
     assert_eq!(r["setup"]["step"], "cancelled", "{r}");
     assert_eq!(r["setup"]["reached"], 4, "{r}");
-    // The sidecar was told to stop, and the job ends cancelled, not failed.
-    assert!(fake.stopped.load(Ordering::SeqCst));
+    // The sidecar is told to stop, and the job ends cancelled, not failed.
+    // Both are the job's thread's doing when the cancel lands before the
+    // sidecar has given it its stopper (`Voices::cancel_job` finds none
+    // to call): under load that is the common case, so both are waited for.
     let until = Instant::now() + Duration::from_secs(10);
-    while app.voice_job(job).unwrap()["state"] == "running" {
-        assert!(Instant::now() < until, "the fine-tune never stopped");
+    loop {
+        let stopped = fake.stopped.load(Ordering::SeqCst);
+        let job = app.voice_job(job).unwrap();
+        if stopped && job["state"] != "running" {
+            assert_eq!(job["state"], "cancelled");
+            break;
+        }
+        assert!(Instant::now() < until, "the fine-tune never stopped: sidecar stopped {stopped}, job {job}");
         std::thread::sleep(Duration::from_millis(2));
     }
-    assert_eq!(app.voice_job(job).unwrap()["state"], "cancelled");
     // No first line for a cancelled chain, and no weights.
     assert!(app.voices.new_lines.setup("cortana").unwrap().sample.is_none());
     fake.hold.store(false, Ordering::SeqCst);

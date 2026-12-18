@@ -73,17 +73,17 @@ pub(super) fn front_of(app: &App, region: Region) -> Option<Panel> {
 }
 
 /// The rail of tool icons at the side panel's outer edge, and one icon in it.
-pub(crate) const RAIL_W: f32 = 40.0;
-const RAIL_ICON: f32 = 32.0;
+/// A rail's numbers are the theme's (`theme::RAIL_W`), shared with the tag
+/// library's strip and the Pose page's tools.
+pub(crate) const RAIL_W: f32 = theme::RAIL_W;
+const RAIL_ICON: f32 = theme::RAIL_ICON;
 /// From one icon's top to the next's, and the list's inset at each end.
-const RAIL_STEP: f32 = RAIL_ICON + 2.0;
-const RAIL_INSET: f32 = 4.0;
+const RAIL_STEP: f32 = theme::RAIL_STEP;
+const RAIL_INSET: f32 = theme::RAIL_INSET;
 /// The overflow control under a rail too short for its icons.
 const RAIL_MORE: f32 = 26.0;
 /// The overflow control's list of the tools out of view.
 const RAIL_MORE_LIST: &str = "##side-rail-more-list";
-/// The head over a tool's body: the tool's name.
-const RAIL_HEAD: f32 = 28.0;
 
 /// The tools the side panel shows on its rail: two or more of the World's
 /// tools make a rail.
@@ -165,7 +165,13 @@ impl Studio {
             let vis = |p: Panel| available(app, p);
             let front = |r: Region| front_of(app, r);
             let share = main_share(app, area.size[0]);
-            let drawer_h = drawer_height(app, area.size[1]);
+            let mut drawer_h = drawer_height(app, area.size[1]);
+            if !app.frame.dock.side_hidden && front(Region::Side) == Some(Panel::Outliner)
+                && crate::ui::inspector::has_scene_pick(app)
+            {
+                let left = area.size[1] - GAP - crate::ui::outliner::SELECTED_MIN;
+                drawer_h = drawer_h.min(left.max(DRAWER_MIN));
+            }
             let library_w = sidebar::width(app);
             app.frame.dock.place(area_of(area), &vis, &front, share, drawer_h, library_w)
         };
@@ -215,7 +221,7 @@ impl Studio {
             None => rect_of(leaf.rect),
         };
         let body = if leaf.active.tool().is_some() {
-            let (head, body) = place.cut_top(RAIL_HEAD);
+            let (head, body) = place.cut_top(crate::ui::tags::grid::HEAD_H);
             self.rail_head(ui, head, leaf.active);
             body
         } else {
@@ -233,7 +239,9 @@ impl Studio {
         let Some(tab) = tool.tool() else { return };
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         pinned(ui.window("##side-head"), head, flags).build(|| {
-            ui.set_cursor_pos([ui.cursor_pos()[0], ((RAIL_HEAD - ui.text_line_height()) * 0.5).round()]);
+            let _face = theme::panel_face(ui, true);
+            let height = crate::ui::tags::grid::HEAD_H;
+            ui.set_cursor_pos([ui.cursor_pos()[0], ((height - ui.text_line_height()) * 0.5).round()]);
             theme::type_glyph::lead(ui, theme::type_glyph::level_tab(tab));
             let _bold = ui.push_font(self.fonts.bold);
             ui.text_colored(theme::TEXT, tab.label());
@@ -255,15 +263,16 @@ impl Studio {
         let flags = WindowFlags::NO_SCROLLBAR;
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-        let _surface = ui.push_style_color(StyleColor::WindowBg, theme::INPUT);
+        let _surface = ui.push_style_color(StyleColor::WindowBg, theme::RAIL_BG);
         let (mut out, scroll) = pinned(ui.window("##side-rail"), list, flags)
             .build(|| {
+                let _face = theme::panel_face(ui, false);
                 let x = ((ui.window_size()[0] - RAIL_ICON) * 0.5).round();
                 let mut out = None;
                 for (n, panel) in tools.iter().enumerate() {
                     let Some(tab) = panel.tool() else { continue };
                     ui.set_cursor_pos([x, rail_icon_span(n)[0]]);
-                    if controls::level_tab(ui, tab, RAIL_ICON, *panel == active, tab.label()) {
+                    if controls::level_tab(ui, tab, *panel == active, tab.label()) {
                         out = Some(*panel);
                     }
                 }
@@ -294,6 +303,7 @@ impl Studio {
         let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
         pinned(ui.window("##side-rail-more"), r, flags)
             .build(|| {
+                let _face = theme::panel_face(ui, false);
                 if hidden.is_empty() {
                     return None;
                 }
@@ -446,14 +456,14 @@ mod tests {
         assert_eq!(rail_rect(leaf.rect, area).pos[0], 0.0);
     }
 
-    /// Ten tools need 346 points. Squeezed to 160 by the drawer, the rail
+    /// Ten tools need 364 points. Squeezed to 160 by the drawer, the rail
     /// keeps an overflow control under its list, scrolls Playtest (the
     /// ninth) into view, and the control counts the rest. A tall rail has
     /// no control and hides nothing.
     #[test]
     fn a_squeezed_rail_scrolls_to_its_front_tool_and_counts_the_hidden() {
         let n = 10;
-        assert_eq!(rail_list_h(n), 346.0);
+        assert_eq!(rail_list_h(n), 364.0);
         let tall = Rect::new(0.0, 0.0, RAIL_W, 400.0);
         assert_eq!(rail_split(tall, n), (tall, None));
         assert!(rail_hidden(0.0, 400.0, n).is_empty());

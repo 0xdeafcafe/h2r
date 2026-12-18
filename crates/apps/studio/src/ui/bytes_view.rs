@@ -1042,7 +1042,7 @@ fn footer(ui: &Ui, v: &BytesView, fonts: &Fonts) {
     for t in &shown {
         let sy = y + ((h - swatch) * 0.5).round();
         dl.add_rect([lx, sy], [lx + swatch, sy + swatch], with_alpha(tone_colour(*t), 0.75))
-            .rounding(2.0)
+            .rounding(theme::CONTROL_R)
             .filled(true)
             .build();
         dl.add_text([lx + swatch + 4.0, ty], theme::FAINT, t.word());
@@ -1151,7 +1151,7 @@ fn tree(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId, fonts: &Fonts) {
         } else {
             let s = 7.0;
             dl.add_rect([mark + 2.0, cy - s * 0.5], [mark + 2.0 + s, cy + s * 0.5], with_alpha(tone_colour(n.tone()), 0.8))
-                .rounding(2.0)
+                .rounding(theme::CONTROL_R)
                 .filled(true)
                 .build();
         }
@@ -1163,7 +1163,7 @@ fn tree(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId, fonts: &Fonts) {
         let (name, value) = if n.kind == NodeKind::Element {
             (v.map.words(doc, id, i), String::new())
         } else {
-            (n.label.clone(), byte_map::value_text(doc, id, n))
+            (n.label.clone(), byte_map::structure_value_text(doc, id, n))
         };
         let room = (right - tx - 4.0).max(0.0);
         let bold = (n.kind == NodeKind::Element).then(|| ui.push_font(fonts.bold));
@@ -1379,7 +1379,7 @@ fn grid(
             }
             let outline = |c: [f32; 4]| {
                 for (a, b) in [cell, text_cell] {
-                    list.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], c).rounding(2.0).build();
+                    list.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], c).rounding(theme::CONTROL_R).build();
                 }
             };
             if off == v.cursor {

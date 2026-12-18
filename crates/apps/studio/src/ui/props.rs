@@ -19,12 +19,15 @@ const LABEL: f32 = 104.0;
 const LABEL_SHARE: f32 = 0.45;
 /// The narrowest a value is beside its label; a row with less stacks.
 const VALUE_MIN: f32 = 120.0;
+/// The widest a value menu asks to keep beside its label before the row
+/// stacks it underneath; a longer name still elides inside the well.
+const MENU_STACK_MAX: f32 = 200.0;
 /// The reset mark's slot at the label's left, kept when there is no mark
 /// so the labels never move: as wide as the narrowest control
 /// (`layout_check::MIN_WIDTH`), since the mark is a button.
 const MARK: f32 = 12.0;
 /// Between a label and its unit.
-const UNIT_GAP: f32 = 6.0;
+const UNIT_GAP: f32 = theme::TIGHT;
 
 /// Where a row's value goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -45,8 +48,14 @@ fn column(avail: f32) -> f32 {
 /// and unit) needs `need`: beside it while the label fits the column and
 /// the value keeps [`VALUE_MIN`], else under it. A label is never cut.
 fn place(avail: f32, need: f32) -> Place {
+    place_for(avail, need, VALUE_MIN)
+}
+
+/// As [`place`], with a control that needs `minimum` beside the label to
+/// show its value whole (a reference menu's mark, text, chevron and tools).
+fn place_for(avail: f32, need: f32, minimum: f32) -> Place {
     let col = column(avail);
-    if need <= col && avail - col >= VALUE_MIN { Place::Beside(col) } else { Place::Under }
+    if avail - col < minimum || need > col { Place::Under } else { Place::Beside(col) }
 }
 
 /// One row's label.
@@ -82,11 +91,27 @@ pub(super) fn right_clicked(ui: &Ui) -> bool {
 /// at the start of the line under the label where the row is too narrow
 /// for both or the label too long for the column ([`place`]).
 pub(super) fn label(ui: &Ui, id: &str, l: &Label) -> LabelHit {
+    label_with_room(ui, id, l, VALUE_MIN)
+}
+
+pub(super) fn transform_label(ui: &Ui, id: &str, l: &Label) -> LabelHit {
+    label_with_room(ui, id, l, 3.0 * (AXIS_GUTTER + AXIS_NUMBER) + 2.0 * AXIS_GAP)
+}
+
+/// A reference value's menu: its glyph, name, chevron and the row's
+/// commands need room beside the label, or the row stacks the menu under it.
+pub(super) fn menu_label(ui: &Ui, id: &str, l: &Label, shown: &str, mark: Mark, reserve: f32) -> LabelHit {
+    let text = format!("{}{shown}", mark_room(ui, mark));
+    let minimum = (ui.calc_text_size(&text)[0] + theme::FIELD_TRAIL_SPACE + reserve).min(MENU_STACK_MAX);
+    label_with_room(ui, id, l, minimum.max(VALUE_MIN))
+}
+
+fn label_with_room(ui: &Ui, id: &str, l: &Label, minimum: f32) -> LabelHit {
     let x0 = ui.cursor_pos()[0];
     let avail = ui.content_region_avail()[0].max(1.0);
     let unit_w = if l.unit.is_empty() { 0.0 } else { ui.calc_text_size(l.unit)[0] + UNIT_GAP };
     let need = MARK + ui.calc_text_size(l.text)[0] + unit_w + UNIT_GAP;
-    let place = place(avail, need);
+    let place = place_for(avail, need, minimum);
     let mut hit = LabelHit::default();
     let h = ui.frame_height();
     let [mx, my] = ui.cursor_screen_pos();
@@ -207,6 +232,17 @@ fn whole_window(value: i64, lo: i64, hi: i64) -> (f32, f32) {
 /// Bars this wide: three side by side, or one across the value column.
 const AXIS_BAR_MAX: f32 = 72.0;
 const NUMBER_BAR_MAX: f32 = 220.0;
+const AXIS_GUTTER: f32 = theme::GROUP_GAP;
+const AXIS_NUMBER: f32 = 42.0;
+const AXIS_GAP: f32 = 4.0;
+
+/// Three equal wells unless the longest number needs a line of its own.
+fn axis_layout(room: f32, widest: f32) -> (bool, f32) {
+    let each = ((room - 2.0 * AXIS_GAP) / 3.0).floor() - AXIS_GUTTER;
+    let inline = each >= widest + 8.0;
+    let width = if inline { each } else { room - AXIS_GUTTER };
+    (inline, width.clamp(1.0, AXIS_BAR_MAX.max(widest + 8.0)))
+}
 
 /// Three bars across the value column, 4 pt apart, each with its axis
 /// colour as a 2 pt stripe at the left and its letter inside (a mixed axis
@@ -214,17 +250,48 @@ const NUMBER_BAR_MAX: f32 = 220.0;
 /// the three, the finest being 60 steps of `speed` each side of zero; a
 /// double-click types an exact value.
 pub(super) fn axes(ui: &Ui, axes: &[Axis; 3], speed: f32, decimals: usize) -> Edited {
-    let gap = 4.0;
-    let width = ((ui.content_region_avail()[0] - 2.0 * gap) / 3.0).clamp(24.0, AXIS_BAR_MAX);
+    axis_row(ui, axes, speed, decimals, false)
+}
+
+pub(super) fn transform_axes(ui: &Ui, axes: &[Axis; 3], speed: f32, decimals: usize) -> Edited {
+    axis_row(ui, axes, speed, decimals, true)
+}
+
+fn axis_row(ui: &Ui, axes: &[Axis; 3], speed: f32, decimals: usize, transform: bool) -> Edited {
+    let room = ui.content_region_avail()[0];
+    let left = ui.cursor_pos()[0];
+    let (inline, width) = if transform {
+        let widest = axes.iter().map(|a| {
+            let text = if a.mixed { "Mixed".into() } else { theme::hint_number(a.value, decimals, "") };
+            ui.calc_text_size(text)[0]
+        }).fold(0.0, f32::max);
+        axis_layout(room, widest)
+    } else {
+        (true, ((room - 2.0 * AXIS_GAP) / 3.0).clamp(24.0, AXIS_BAR_MAX))
+    };
     let half = axes.iter().map(|a| window(a.value, speed * 60.0)).fold(0.0, f32::max);
     let mut out = Edited::default();
     for (i, a) in axes.iter().enumerate() {
-        if i > 0 {
-            ui.same_line_with_spacing(0.0, gap);
+        if i > 0 && inline {
+            ui.same_line_with_spacing(0.0, AXIS_GAP);
+        } else if i > 0 {
+            ui.set_cursor_pos([left, ui.cursor_pos()[1]]);
         }
+        let [x0, y0] = ui.cursor_screen_pos();
         let mut v = a.value;
-        let bar = ValueBar { label: if a.mixed { "Mixed" } else { a.letter }, lo: -half, hi: half, decimals, unit: "" };
-        if theme::value_bar(ui, &a.id, &mut v, width, bar) {
+        let bar = ValueBar { label: if a.mixed && !transform { "Mixed" } else { a.letter }, lo: -half, hi: half, decimals, unit: "" };
+        let changed = if transform {
+            let h = ui.frame_height();
+            ui.dummy([AXIS_GUTTER, h]);
+            let ty = y0 + ((h - ui.text_line_height()) * 0.5).round();
+            let tx = x0 + ((AXIS_GUTTER - ui.calc_text_size(a.letter)[0]) * 0.5).round();
+            theme::paint().add_text([tx, ty], theme::DIM, a.letter);
+            ui.same_line_with_spacing(0.0, 0.0);
+            theme::axis_bar(ui, &a.id, &mut v, width, bar, a.mixed)
+        } else {
+            theme::value_bar(ui, &a.id, &mut v, width, bar)
+        };
+        if changed {
             out.changed = Some((i, v));
         }
         out.done |= ui.is_item_deactivated_after_edit();
@@ -232,9 +299,8 @@ pub(super) fn axes(ui: &Ui, axes: &[Axis; 3], speed: f32, decimals: usize) -> Ed
         if !a.tip.is_empty() {
             ui.set_item_tooltip(a.tip);
         }
-        let [x0, y0] = ui.item_rect_min();
         let [_, y1] = ui.item_rect_max();
-        theme::paint().add_rect([x0 + 1.0, y0 + 4.0], [x0 + 3.0, y1 - 4.0], theme::AXES[i.min(3)]).filled(true).build();
+        theme::paint().add_rect([x0 + 1.0, y0 + 4.0], [x0 + 3.0, y1 - 4.0], theme::AXES[i]).filled(true).build();
     }
     out
 }
@@ -317,8 +383,9 @@ pub(super) fn dial(ui: &Ui, id: &str, degrees: f32, step: f32, size: f32) -> (Op
 }
 
 /// What a value menu's swatch or glyph is.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum Mark {
+    #[default]
     None,
     /// A team colour (display sRGB).
     Swatch([f32; 3]),
@@ -367,8 +434,8 @@ fn paint_mark(ui: &Ui, mark: Mark, x: f32, y: f32, h: f32) {
         Mark::None => {}
         Mark::Swatch([r, g, b]) => {
             let top = y + (h - 12.0) * 0.5;
-            paint.add_rect([x, top], [x + 12.0, top + 12.0], [r, g, b, 1.0]).filled(true).build();
-            paint.add_rect([x, top], [x + 12.0, top + 12.0], theme::RULE_STRONG).build();
+            paint.add_rect([x, top], [x + 12.0, top + 12.0], [r, g, b, 1.0]).rounding(theme::CONTROL_R).filled(true).build();
+            paint.add_rect([x, top], [x + 12.0, top + 12.0], theme::RULE_STRONG).rounding(theme::CONTROL_R).build();
         }
         Mark::Glyph(glyph, colour) => {
             paint.add_text([x, y + (h - ui.text_line_height()) * 0.5], colour, glyph);
@@ -443,7 +510,7 @@ pub(super) fn menu(
             if !c.note.is_empty() {
                 let nw = ui.calc_text_size(&c.note)[0];
                 let right = ui.item_rect_max()[0];
-                theme::paint().add_text([right - nw - 6.0, ry + (rh - ui.text_line_height()) * 0.5], theme::FAINT, &c.note);
+                theme::paint().add_text([right - nw - theme::GAP, ry + (rh - ui.text_line_height()) * 0.5], theme::FAINT, &c.note);
             }
         }
         if shown_choices.is_empty() {
@@ -468,6 +535,10 @@ mod tests {
         assert_eq!(column(220.0), 99.0);
         assert_eq!(place(220.0, 90.0), Place::Beside(99.0));
         assert_eq!(place(210.0, 90.0), Place::Under);
+        // A reference menu with a glyph, trail and two command buttons
+        // stacks in a narrow Properties row rather than cutting its name.
+        assert_eq!(place_for(233.0, 80.0, 178.0), Place::Under);
+        assert_eq!(place_for(340.0, 80.0, 178.0), Place::Beside(LABEL));
         // Notes and commands follow the same column, or the mark's slot.
         assert_eq!(value_x(340.0), LABEL);
         assert_eq!(value_x(200.0), MARK);
@@ -475,6 +546,17 @@ mod tests {
 
     fn choice(value: i64, text: &str, group: &str) -> Choice {
         Choice { value, text: text.into(), note: value.to_string(), group: group.into(), mark: Mark::None }
+    }
+
+    #[test]
+    fn transform_numbers_keep_a_gutter_and_stack_before_the_digits_touch_it() {
+        assert_eq!(axis_layout(188.0, 34.0), (true, 44.0));
+        for room in [188.0, 246.0, 400.0] {
+            let (inline, width) = axis_layout(room, 34.0);
+            assert!(inline && width >= 42.0);
+            assert!(3.0 * (width + AXIS_GUTTER) + 2.0 * AXIS_GAP <= room);
+        }
+        assert_eq!(axis_layout(188.0, 45.0), (false, AXIS_BAR_MAX));
     }
 
     #[test]

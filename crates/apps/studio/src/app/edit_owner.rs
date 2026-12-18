@@ -66,6 +66,9 @@ impl App {
         {
             return vec![EditOwner::Doc(Doc::Tag(c.graph))];
         }
+        if self.textures_in_front() {
+            return self.textures.selected.map(|id| EditOwner::Doc(Doc::Tag(id))).into_iter().collect();
+        }
         // Home and a link page (Strings, Session, Devices, ...) show no
         // editor's stack: the tool behind them is not in front, so a step
         // from it reveals it first ([`Self::edit_run`]).

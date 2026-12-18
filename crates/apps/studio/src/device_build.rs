@@ -1,6 +1,8 @@
 //! A device operation runs a fixed root recipe in this checkout. The panel
 //! and the local agent API share one child and a bounded tail of its output.
 //! See docs/apps/studio/agent-api/agent-api-workspace.md.
+/// The Android debug key the Quest recipes sign with.
+pub mod android_key;
 pub mod signing;
 
 use std::collections::{HashMap, VecDeque};

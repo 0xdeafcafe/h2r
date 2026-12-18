@@ -503,7 +503,7 @@ impl Canvas {
         };
         let dl = ui.get_window_draw_list();
         dl.add_rect(origin, c.corner(), theme::INPUT)
-            .rounding(6.0)
+            .rounding(theme::CONTROL_R)
             .filled(true)
             .build();
         (c, hovered, active)
@@ -747,7 +747,7 @@ fn render_picture(
     let dl = ui.get_window_draw_list();
     {
         let _clip = dl.push_clip_rect(c.origin, c.corner(), true);
-        dl.add_image(r.id.texture_id(), c.origin, c.corner(), [0.0, 0.0], [1.0, 1.0], [1.0; 4]);
+        dl.add_image_rounded(r.id.texture_id(), c.origin, c.corner(), [0.0, 0.0], [1.0, 1.0], [1.0; 4], theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
         if hover.is_some() {
             drop(_clip);
             if let Some((_, reason)) = refused.first() {
@@ -995,7 +995,7 @@ fn tracks(
     let origin = ui.cursor_screen_pos();
     let dl = ui.get_window_draw_list();
     dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::INPUT)
-        .rounding(6.0)
+        .rounding(theme::CONTROL_R)
         .filled(true)
         .build();
     let length = e.length() * 1.05;
@@ -1225,7 +1225,7 @@ pub fn draw_particle(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, ac
         for x in &p.parameters {
             let _id = ui.push_id(format!("fx-param-{}", x.index).as_str());
             if let Some(tex) = thumb(app, cx.gpu, cx.pictures, cx.fx, x.bitmap) {
-                ui.image(tex, [THUMB, THUMB]);
+                controls::media_image(ui, tex, [THUMB, THUMB]);
                 ui.same_line();
             }
             ui.group(|| {
