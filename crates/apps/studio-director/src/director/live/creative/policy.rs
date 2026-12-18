@@ -401,6 +401,7 @@ fn select(
         menu.apply(slot, &mut plan, Some(section(&y)));
         follow_route(&mut plan.design, &y, slot, history);
         menu.force_coast(slot, &mut plan.design, history);
+        part_from_seafront(&mut plan.design, history);
         (plan, y, travel_weight)
     };
     let score = |plan: Plan, y: Output, travel_weight: f32| {
@@ -556,15 +557,32 @@ fn follow_route(d: &mut Design, y: &Output, slot: u32, history: &[Design]) {
 // The coastal continuation of a draw: right after a seafront, while the
 // run has no island, the same layout out on the island.
 fn coast(d: &Design, slot: u32, history: &[Design]) -> Option<Design> {
-    let island = Design {
+    let mut island = Design {
         environment: Some(Environment::Island),
         kind: Kind::Shore,
         ..*d
     };
+    part_from_seafront(&mut island, history);
     (d.environment != island.environment
         && history.last().and_then(|old| old.environment) == Some(Environment::Seafront)
         && route_allows(&island, slot, history))
     .then_some(island)
+}
+
+// An island leg that keeps the seafront's template repeats its mainland
+// yard: the fork, approach and structures stand where they stood one leg
+// before (seed 4242, legs 2 and 3). Take the other approach instead.
+fn part_from_seafront(d: &mut Design, history: &[Design]) {
+    if d.environment == Some(Environment::Island)
+        && let Some(last) = history.last()
+        && last.environment == Some(Environment::Seafront)
+        && template(last) == template(d)
+    {
+        d.approach = match d.approach {
+            Approach::Split => Approach::Switchback,
+            Approach::Switchback => Approach::Split,
+        };
+    }
 }
 
 // Discourage repeating the same walk, even with a different fork or

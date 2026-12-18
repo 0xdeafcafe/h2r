@@ -18,7 +18,7 @@ mod pass;
 mod road;
 pub(super) mod rubble;
 mod sediment;
-pub(super) use coast::{CAMP_DRY, CAMP_TRAIL, IslandFrame, island_extent, island_frame, island_sides};
+pub(super) use coast::{CAMP_DRY, CAMP_TRAIL, IslandFrame, island_extent, island_frame, island_sides, sea_stack};
 pub(super) use coast::{causeway_sections, peninsula};
 pub(super) use fork::CROSSING;
 

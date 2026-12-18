@@ -867,3 +867,60 @@ fn every_terminal_place_offers_a_checked_extraction_on_its_turning_court() {
     // Nonterminal places end in a portal, not a pickup.
     assert!(build(3, &Design::default()).unwrap().report["checks"]["extraction"].is_null());
 }
+
+// An island follows a seafront, often with the same shape (seed 4242's
+// legs 2 and 3). Its mainland must not repeat the seafront's: compare the
+// two shores' ground and rock in local coordinates, worst case first, the
+// very same design.
+#[test]
+fn an_island_leg_does_not_repeat_the_seafront_before_it() {
+    for (byte, side) in [(128, Side::North), (40, Side::South), (220, Side::North)] {
+        let design = |environment| Design {
+            environment: Some(environment),
+            kind: Kind::Shore,
+            side,
+            shape: Some([byte; 8]),
+            ..Design::default()
+        };
+        let legs = [(2, Environment::Seafront), (3, Environment::Island)].map(|(index, env)| {
+            let layout = Layout::destination(index, design(env));
+            let place = build(index, &design(env)).unwrap();
+            (layout, place)
+        });
+        // Ground: the mainland strand and its headlands, every two units.
+        let (mut cells, mut moved, mut total) = (0, 0, 0.);
+        for u in (40..=216).step_by(2) {
+            for v in (14..=96).step_by(2) {
+                let [a, b] = legs.each_ref().map(|(layout, _)| {
+                    layout.ground_height(u as f32, layout.side() * v as f32)
+                });
+                cells += 1;
+                total += (a - b).abs();
+                moved += usize::from((a - b).abs() > 0.5);
+            }
+        }
+        let share = moved as f32 / cells as f32;
+        assert!(share > 0.12 && total / cells as f32 > 0.4, "{byte}: {share} {}", total / cells as f32);
+        // Rock: most of the island leg's shore stones differ from the
+        // seafront's, vertex for vertex, and it has more of them.
+        let stones = |(layout, place): &(Layout, Place)| -> Vec<Vec<[f32; 2]>> {
+            place
+                .instances
+                .iter()
+                .filter(|i| i.id.contains(".shorefront:"))
+                .flat_map(|i| &i.hulls)
+                .map(|h| h.faces[0].ring.iter().map(|p| [p[0] - layout.x, p[1] * layout.side()]).collect())
+                .collect()
+        };
+        let [sea, island] = legs.each_ref().map(stones);
+        let same = island
+            .iter()
+            .filter(|a| {
+                sea.iter().any(|b| {
+                    a.len() == b.len() && a.iter().zip(b.iter()).all(|(p, q)| (p[0] - q[0]).hypot(p[1] - q[1]) < 0.1)
+                })
+            })
+            .count();
+        assert!(island.len() > sea.len() && 4 * same < island.len(), "{byte}: {same} of {} repeat", island.len());
+    }
+}

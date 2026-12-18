@@ -21,7 +21,7 @@ pub(super) fn tidal_foot(mut hull: site::Hull, wet: &str) -> site::Hull {
 // Break up the long sandstone joints with water-worn fragments. Successive
 // rings contract faster towards an eccentric crown. The common tilt is a
 // shear of every section so the broad sloping faces stay planar and convex.
-pub(super) fn fragment(
+pub(in crate::director::live::place) fn fragment(
     rng: &mut Stream,
     ground: &Ground,
     at: [f32; 3],
@@ -92,7 +92,11 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
         .ok_or("seafront needs a terrain shape")?;
     let relief = f32::from(shape[4]) / 255.;
     let cut = f32::from(shape[5]) / 255.;
-    let mut rng = Stream::new(u32::from_le_bytes([shape[0], shape[2], shape[4], shape[5]]));
+    // An island leg often has the seafront's shape: draw its stones from a
+    // stream of its own so the two shores don't repeat stone for stone.
+    let island = layout.design.environment == Some(crate::director::live::place::Environment::Island);
+    let salt = if island { 0x5eaf_57ac } else { 0 };
+    let mut rng = Stream::new(u32::from_le_bytes([shape[0], shape[2], shape[4], shape[5]]) ^ salt);
     let roles = templates::roles_for("incursion");
     let warm = roles.resolve("role:cliff.rock")?;
     let wet = roles.resolve("role:ground.rock")?;
@@ -255,6 +259,30 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, ground: &Ground) -> Result<(
         id: format!("{}.shorefront:2", kit.prefix),
         hulls,
     });
+    if island {
+        // Blocks fallen from the sea stack off the west point lie round its
+        // foot in the shallows, largest on the weather side.
+        let [sx, sy, radius] = crate::director::live::place::ground::sea_stack(shape);
+        let mut hulls = Vec::new();
+        for (turn, reach, span, rise) in [
+            (0.3, 1.25, 2.6, 1.3),
+            (1.4, 1.35, 1.5, 0.7),
+            (2.5, 1.2, 2.1, 0.95),
+            (3.6, 1.45, 1.1, 0.45),
+            (4.9, 1.3, 1.7, 0.8),
+        ] {
+            let turn: f32 = turn + 0.4 * rng.signed();
+            let r = radius * reach + 1.2;
+            let at = anchor(sx + r * turn.cos(), (sy + r * turn.sin()).min(COAST_BOUNDS[3] - span - 0.1))?;
+            let span = span * rng.range(0.8, 1.2);
+            let bed = fragment(&mut rng, ground, at, span, rise, &warm)?;
+            hulls.push(tidal_foot(bed, &wet));
+        }
+        kit.items.push(site::Instance {
+            id: format!("{}.shorefront:3", kit.prefix),
+            hulls,
+        });
+    }
     Ok(())
 }
 
@@ -316,7 +344,8 @@ mod tests {
         ] {
             let (layout, kit) = coast(4, env, side, byte);
             let batches = &kit.items;
-            assert_eq!(batches.len(), 3);
+            // The island leg adds the blocks round its sea stack.
+            assert_eq!(batches.len(), 3 + usize::from(env == Environment::Island));
             assert_eq!(batches[0].hulls.len(), 16);
             assert_eq!(batches[1].hulls.len(), 14);
             assert_eq!(batches[2].hulls.len(), 7);

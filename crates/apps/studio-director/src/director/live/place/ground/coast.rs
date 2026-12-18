@@ -143,8 +143,17 @@ fn strand_paint(
     (sand * (1. - tint * shore), grain)
 }
 
+/// The sea stack off the west point of an island leg's mainland, as `[u, v,
+/// radius]`. The seafront before an island has the same shape, so the island
+/// leg's shore differs by its environment alone (see `surface`).
+pub(crate) fn sea_stack(shape: [u8; 8]) -> [f32; 3] {
+    let cut = f32::from(shape[5]) / 255.;
+    let relief = f32::from(shape[4]) / 255.;
+    [57. + 6. * cut, 86.5 - 1.5 * relief, 2.6 + 0.8 * relief]
+}
+
 pub(super) fn surface(
-    _kind: Environment,
+    kind: Environment,
     shape: [u8; 8],
     [u, v]: [f32; 2],
     [stone, crag, peak]: [f32; 3],
@@ -171,6 +180,12 @@ pub(super) fn surface(
     }
     let relief = f32::from(shape[4]) / 255.;
     let cut = f32::from(shape[5]) / 255.;
+    // An island always follows a seafront, often with the same shape. Its
+    // mainland looks out at the island, so give it a shore of its own: the
+    // beach swings in the other phase, the tall west point is a low
+    // terrace with a sea stack off its nose, and the east ridge stands
+    // taller and farther out. Routes, lane and launch keep their grade.
+    let alt = if kind == Environment::Island { 1. } else { 0. };
     // Draw the west bluff back just enough for a second line over the
     // dune. Its runout meets the launch inland of the first tidal rocks.
     let runout = 4. * window(v, 9., 14., 68., 76.);
@@ -187,11 +202,11 @@ pub(super) fn surface(
     let point_bar = window(u, 53., 66., 72. + 5. * cut, 88.);
     let hook = window(u, 121., 132. + 4. * cut, 137., 148.);
     let scoop = window(u, 137., 148., 151. + 4. * relief, 165.);
-    let eddy = value(583, [u / 5.5, 1. + 2. * cut, relief]);
+    let eddy = value(583 + 6 * alt as u32, [u / 5.5, 1. + 2. * cut, relief]);
     let shore = 5. + 8. * bight + 6. * point_bar - 6. * hook
         + 7. * scoop
         + 2.5 * eddy
-        + 3.5 * ((u - 119.) * 0.099 + 4. * cut).sin()
+        + 3.5 * ((u - 119.) * 0.099 + 4. * cut + std::f32::consts::PI * alt).sin()
         + 0.28 * fracture;
     let bottom = far - (1. - lane) * shore.clamp(1., 16.);
     // Let the tide cut farther up the shoulders of the launch, leaving
@@ -218,8 +233,13 @@ pub(super) fn surface(
         87.,
     );
     let point = point * window(v, 21., 38., 52. + 9. * cut, 90.) * (1. - lane);
-    let ridge = window(u, 192., 201., 209., 216.) * window(v + fracture, 25., 42., 56., 85.);
-    z += point * (9. + 15. * relief + 3. * peak) + ridge * (6. + 8. * cut + 2. * stone);
+    let ridge = window(u, 192., 201., 209., 216.)
+        * mix(window(v + fracture, 25., 42., 56., 85.), window(v + fracture, 30., 48., 70., 90.), alt);
+    let [sx, sy, radius] = sea_stack(shape);
+    let stack = alt * (1. - ease(((u - sx).hypot(1.3 * (v - sy)) - radius) / 2.2));
+    z += point * mix(9. + 15. * relief + 3. * peak, 3.2 + 3. * relief + peak, alt)
+        + ridge * mix(6. + 8. * cut + 2. * stone, 10. + 6. * cut + 3. * stone, alt)
+        + stack * (7. + 5. * relief + 1.5 * stone);
     // The feet of the headlands project into the sand in two different
     // directions. Break their edges into ledges with a shallower apron.
     // Leave the full launch grade and the temple return landing alone.
@@ -242,6 +262,7 @@ pub(super) fn surface(
     z += fan * (rubble * (5. + 1.7 * stone) + bench * (7. + 3. * relief + 2. * peak));
     let rock = point
         .max(ridge)
+        .max(stack)
         .max(0.82 * ledge)
         .max(fan * (0.45 * rubble + 0.55 * bench));
 

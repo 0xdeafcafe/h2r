@@ -509,6 +509,8 @@ mod tests {
                 assert_ne!(envs[i], envs[i - 1], "seed {seed}: {envs:?}");
                 if envs[i] == Environment::Island {
                     assert_eq!(envs[i - 1], Environment::Seafront, "seed {seed}: {envs:?}");
+                    // Its mainland yard stands apart from the seafront's.
+                    assert_ne!(policy::template(&legs[i]), policy::template(&legs[i - 1]), "seed {seed}");
                 }
             }
             assert_ne!(envs[0], Environment::Island);
