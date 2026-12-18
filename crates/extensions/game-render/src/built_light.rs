@@ -49,6 +49,11 @@ pub const SKY_UNDER: f32 = 0.5;
 /// The cosine the sun's direction moves before every share is baked again:
 /// 2 degrees.
 pub const SUN_STEP_COS: f32 = 0.999_39;
+/// How far a lamp strip lights the built faces turned towards it.
+pub const GLOW_REACH: f32 = 9.0;
+/// The most a lamp strip adds to a face's ambient share: what open sky
+/// adds over a covered face in Incursion ([`Balance::ambient`]).
+const GLOW: f32 = 0.39;
 /// How far under its sphere an object looks for built ground to stand on.
 pub const STAND: f32 = 2.0;
 /// How far from the camera a model is kept as a caster of the sun's maps.
@@ -187,6 +192,52 @@ impl Scene {
         (open as f32 / all as f32).max(SKY_FLOOR)
     }
 
+    /// The light Incursion's lamp strips ([`fixtures`]) add to each of
+    /// `points` (position, unit normal) on top of its ambient share: a face
+    /// turned towards an unblocked fixture within [`GLOW_REACH`] takes up
+    /// to the share open sky would give it, so a roofed room near its
+    /// lamps reads as lit and one without them stays dim. It is baked with
+    /// the shares, once per change of the built set, never per frame.
+    pub fn glow(&self, points: &[([f32; 3], [f32; 3])]) -> Vec<f32> {
+        let mut glow = vec![0.0; points.len()];
+        if !matches!(self.balance, Balance::Incursion) || self.fixtures.is_empty() || points.is_empty() {
+            return glow;
+        }
+        // Only the fixtures within reach of the points' box are candidates.
+        let (mut lo, mut hi) = (points[0].0, points[0].0);
+        for (p, _) in points {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k]);
+                hi[k] = hi[k].max(p[k]);
+            }
+        }
+        let near: Vec<[f32; 3]> = self
+            .fixtures
+            .iter()
+            .copied()
+            .filter(|f| (0..3).all(|k| f[k] > lo[k] - GLOW_REACH && f[k] < hi[k] + GLOW_REACH))
+            .collect();
+        if near.is_empty() {
+            return glow;
+        }
+        let reach2 = GLOW_REACH * GLOW_REACH;
+        for (g, &(at, normal)) in glow.iter_mut().zip(points) {
+            let from: [f32; 3] = std::array::from_fn(|k| at[k] + normal[k] * LIFT);
+            let mut sum = 0.0;
+            for &f in &near {
+                let d = sub(f, from);
+                let d2 = dot(d, d);
+                let facing = dot(d, normal);
+                if d2 >= reach2 || facing <= 0.0 || self.solids.blocks(from, d) {
+                    continue;
+                }
+                sum += facing / d2.sqrt() * (1.0 - d2 / reach2).powi(2);
+            }
+            *g = GLOW * sum.min(1.0);
+        }
+        glow
+    }
+
     /// Whether the nearest ground under `centre` (an object's sphere of
     /// `radius`) within [`STAND`] of the sphere is built, not the level's.
     pub fn stands_on_built(&self, centre: [f32; 3], radius: f32) -> bool {
@@ -247,9 +298,15 @@ pub fn bake(scene: &Scene, points: &[([f32; 3], [f32; 3])], lattice: Option<usiz
         *sample = scene.sky(at, normal, 1);
     }
     let sun: Vec<f32> = points.iter().map(|(at, normal)| scene.sun(*at, *normal, to_light)).collect();
+    let glow = scene.glow(points);
     let mean = |v: &[f32]| if v.is_empty() { 0.0 } else { v.iter().sum::<f32>() / v.len() as f32 };
     Baked {
-        light: sky.iter().zip(&sun).map(|(k, s)| model_gpu::vertex_light(scene.balance.ambient(*k), *s)).collect(),
+        light: sky
+            .iter()
+            .zip(&sun)
+            .zip(&glow)
+            .map(|((k, s), g)| model_gpu::vertex_light(scene.balance.ambient(*k) + g, *s))
+            .collect(),
         sky_seen: mean(&sky),
         sun_seen: mean(&sun),
     }
@@ -861,6 +918,36 @@ mod tests {
     }
 
     const UP: [f32; 3] = [0.0, 0.0, 1.0];
+
+    #[test]
+    fn a_lamp_strip_lights_the_faces_turned_to_it_in_reach_and_unblocked() {
+        let mut lamp = cube("lamp", [-0.5, -0.1, 3.9], [0.5, 0.1, 4.]);
+        for face in &mut lamp.hulls[0].faces {
+            face.material = "starter/forerunner_light".into();
+        }
+        let floor = ([0., 0., 0.], UP);
+        let wall = ([2., 0., 2.], [-1., 0., 0.]);
+        let away = ([2., 0., 2.], [1., 0., 0.]);
+        let far = ([0., 0., -GLOW_REACH], UP);
+        let points = [floor, wall, away, far];
+        let scene = |items: &[Instance], balance| Scene { balance, ..Scene::new(&[], items, None) };
+        let lit = scene(std::slice::from_ref(&lamp), Balance::Incursion).glow(&points);
+        assert!(lit[0] > 0.2 && lit[0] <= GLOW, "{lit:?}");
+        assert!(lit[1] > 0.0 && lit[1] < lit[0], "{lit:?}");
+        assert_eq!(lit[2..], [0.0, 0.0]);
+        // A slab between the floor and the lamp shades it; the same set
+        // bakes the same glow every time, and only on Incursion.
+        let slab = cube("slab", [-1., -1., 2.], [1., 1., 2.2]);
+        let shaded = scene(&[lamp.clone(), slab], Balance::Incursion).glow(&points);
+        assert_eq!(shaded[0], 0.0);
+        assert_eq!(lit, scene(std::slice::from_ref(&lamp), Balance::Incursion).glow(&points));
+        assert!(scene(std::slice::from_ref(&lamp), Balance::Level).glow(&points).iter().all(|g| *g == 0.0));
+        // The bake carries it into the ambient share, capped at full.
+        let sky = Scene { balance: Balance::Incursion, ..Scene::new(&[], std::slice::from_ref(&lamp), None) };
+        let baked = bake(&sky, &[floor], None, UP);
+        let dark = bake(&scene(&[], Balance::Incursion), &[floor], None, UP);
+        assert!(baked.light[0][0] >= dark.light[0][0]);
+    }
 
     #[test]
     fn flare_ray_distinguishes_a_roof_an_open_view_and_a_glazed_aperture() {

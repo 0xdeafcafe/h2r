@@ -147,13 +147,19 @@ appended keys in ascending order. The cap applies only to this call.
 Repainting a surface keeps its sky and sun shares when the vertex positions
 and normals match in order. A reordered model gets a fresh bake. Heights,
 holes and changes to a hull's opacity affect nearby receivers. Moving a
-fixture updates the light on objects without retracing the sky.
+fixture rebakes the faces within its reach along with the light on objects.
 
 Incursion builds rooms outside the start pad's lightmap. For that map,
 `built_light::Balance` keeps 55% of the outdoor record's direct sun and
 adds a cool share of that sunlight to the upper and lower hemispheres.
-The ambient multiplier is `0.55 + 0.45 × sky share` so a roof still admits
+The ambient multiplier is `0.61 + 0.39 × sky share` so a roof still admits
 indirect light.
+
+Incursion's lamp strips (`starter/forerunner_light` faces) also light the
+built faces turned towards them. Within 9 wu, and with no solid in between,
+each strip adds up to 0.39 to the ambient share: a roofed room near its
+lamps reads as lit, and one without them stays dim. `Scene::glow` bakes this
+with the shares, once per change of the built set, never per frame.
 
 Terrain, `quick` structures and objects standing on them
 share this lighting. The sun's visibility and the reported `sky_seen`
