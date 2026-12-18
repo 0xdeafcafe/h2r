@@ -296,14 +296,12 @@ fn buried_arc() -> Vec<site::Hull> {
 }
 
 impl Layout {
-    // The veranda, rock arches and road cuts expose the same stone as
-    // the valley walls. Keep the cooler rock on the alpine routes.
+    // The veranda, rock arches, road cuts and tall ribs expose the same
+    // warm stone as the terrain's rock layer on every route. The pale,
+    // cold starter/covenant_rock the ridge and opening used to take
+    // clashed with the tan strata beside it (look-7 tour, 2026-12-18).
     pub(super) fn bank_rock(&self) -> Result<String, String> {
-        let role = match self.design.environment {
-            Some(Environment::Gorge | Environment::Island | Environment::Seafront) => "role:ground.rock",
-            _ => "starter/covenant_rock",
-        };
-        templates::roles_for("incursion").resolve(role)
+        templates::roles_for("incursion").resolve("role:ground.rock")
     }
 
     // Local u, signed setback, half-length and rise. Leave breaks between
@@ -1033,4 +1031,48 @@ fn cliffs_fit_their_slot_and_leave_the_station_and_pier_clear() {
             }
         }
     }
+}
+
+// The look-7 tour (2026-12-18) found pale, cold rock hulls beside the warm
+// terrain strata on the ridge and in the opening. Every opening and every
+// environment's rock hulls now use the terrain's own rock roles.
+#[test]
+fn rock_hulls_use_the_terrain_rock_on_every_route() {
+    use crate::director::live::{creative, place};
+    let roles = templates::roles_for("incursion");
+    let rock = [
+        roles.resolve("role:ground.rock").unwrap(),
+        roles.resolve("role:cliff.rock").unwrap(),
+    ];
+    let mut places = Vec::new();
+    for seed in [7, 11, 123, 4242] {
+        places.push(creative::opening(seed).unwrap().0);
+    }
+    for (index, environment, kind) in [
+        (1, Environment::Ridge, place::Kind::Landing),
+        (4, Environment::Ridge, place::Kind::Landing),
+        (2, Environment::Gorge, place::Kind::Freight),
+        (3, Environment::Seafront, place::Kind::Shore),
+    ] {
+        for scale in [place::Scale::Compact, place::Scale::Wide] {
+            let design = place::Design {
+                environment: Some(environment),
+                kind,
+                scale,
+                shape: Some([128; 8]),
+                ..Default::default()
+            };
+            places.push(place::build(index, &design).unwrap());
+        }
+    }
+    let mut stone = 0;
+    for place in &places {
+        for item in &place.instances {
+            for face in item.hulls.iter().flat_map(|h| &h.faces) {
+                assert_ne!(face.material, "starter/covenant_rock", "{}", item.id);
+                stone += usize::from(rock.contains(&face.material));
+            }
+        }
+    }
+    assert!(stone > 1000, "{stone} rock faces");
 }
