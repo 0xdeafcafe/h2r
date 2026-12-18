@@ -332,15 +332,21 @@ as the host. The road sits at elevation 4 in world units.
 | Shore | `seafront` | Visit the coastal temple and descend the sand beach to the sea | 4 / 11 |
 | Landing | `ridge` | Double back under a [split rock roof](../../../crates/apps/studio-director/src/director/live/place/kit/landscape/overhang.rs), take the high walk through two [lit gateways](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner/environment/summits.rs) and descend through the basement | 6 / 11 |
 
-Every station deck has a chamfered trim band under both walking edges and
-an inset panel on each end of its cheeks. Light lines run under the beam
-and up the cheeks' inner ends. The ridge basement has trimmed eaves with a
-raised lip, panelled walls, and light lines along the wall heads and the
-soffit.
+Every station deck has a canted skirt overhanging both walking edges, with
+a trim band and a light line on its face. Each cheek end has an inset
+panel. Two raked pylons stand off the far edge and rise 3.7 units above the
+deck, lit on both faces, so the station reads from the yard. Light lines
+run under the beam and up the cheeks' inner ends.
 
-All of it sits below the deck top or within centimetres of a face, so the
-walk, stores and landing checks are unchanged. The lamps light the faces
-near them through the built-light bake.
+The ridge basement has a canted cornice on both eaves and a raised, lit
+spine on its roof. A canted hood with a wide light band stands over the
+passage mouth facing the yard. The walls are panelled, with light lines
+along the wall heads and the soffit.
+
+Only the pylons rise above the deck top, and only off its far edge. The
+skirt hangs 0.15 below the beam and the hood keeps 3 units over the mouth,
+so the walk, stores and landing checks are unchanged. The lamps light the
+faces near them through the built-light bake.
 
 The [interior kit](../../../crates/apps/studio-director/src/director/live/place/kit/forerunner/environment/interior.rs)
 fits a wall complex in the gorge and a relic temple on either coast. The
