@@ -228,7 +228,7 @@ fn incursion_control_counts_contested_losses_once_and_resets_only_territory_on_e
         let mut rt = s.lock();
         let mut tick = TICK;
         let mut sample = |occupied, contested, losses| {
-            let area = || Some(ControlArea { territory, occupied, contested });
+            let area = || Some(ControlArea { territory, occupied, contested, local_losses: losses });
             rt.incursion_sample(1, 10, losses, area()).unwrap();
             m.put_u32(GAME_TIME + 8, tick);
             tick += 1;
@@ -252,10 +252,30 @@ fn incursion_control_counts_contested_losses_once_and_resets_only_territory_on_e
 }
 
 #[test]
+fn incursion_control_requires_the_guard_who_fell_to_be_local() {
+    let (s, mut m) = expedition();
+    let mut rt = s.lock();
+    let area = |local_losses| Some(ControlArea {
+        territory: true, occupied: true, contested: true, local_losses,
+    });
+    for (offset, losses, local) in [(0, 0, 0), (1, 2, 0), (2, 4, 1), (3, 5, 2)] {
+        rt.incursion_sample(1, 10, losses, area(local)).unwrap();
+        m.put_u32(GAME_TIME + 8, TICK + offset);
+        rt.post_tick(&m, &[]);
+        assert_eq!(rt.incursion_sample(1, 10, losses, area(local)),
+            Some((u32::from(local), 2, local == 2)));
+        assert_eq!(rt.incursion_sample(1, 10, losses, area(local + 1)), None);
+        if local > 0 {
+            assert_eq!(rt.incursion_sample(1, 10, losses, area(local - 1)), None);
+        }
+    }
+}
+
+#[test]
 fn incursion_closes_on_a_verified_wipe_or_group_clear_without_reusing_a_receipt() {
     let (s, mut m) = expedition();
     let mut rt = s.lock();
-    let outside = || Some(ControlArea { territory: true, occupied: false, contested: false });
+    let outside = || Some(ControlArea { territory: true, occupied: false, contested: false, local_losses: 0 });
     assert_eq!(rt.incursion_sample(1, 0, 0, outside()), None);
     assert_eq!(rt.incursion_sample(1, 6, 6, outside()), Some((0, 2, false)));
     rt.post_tick(&m, &[]);

@@ -636,8 +636,9 @@ pub fn incursion_control(
     contested: bool,
     alive: u8,
     defeated: u8,
+    local_losses: u8,
 ) -> Option<(u32, u32, bool)> {
-    let area = runtime::ControlArea { territory, occupied, contested };
+    let area = runtime::ControlArea { territory, occupied, contested, local_losses };
     current()?.lock().incursion_sample(index, alive.checked_add(defeated)?, defeated, Some(area))
 }
 

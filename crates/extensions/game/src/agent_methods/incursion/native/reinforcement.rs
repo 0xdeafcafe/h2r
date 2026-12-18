@@ -459,10 +459,18 @@ impl Response {
         {
             self.submit(job, calls, None);
         }
-        let [x, y, z] = job.intent.deck;
+        let [_, y, z] = job.intent.deck;
         let supply = supply_pad(job.intent.start);
         let launch = match craft {
-            Some(Craft::Banshee) if active => Some([x + 16., y, z]),
+            Some(Craft::Banshee) if active => {
+                // Cross just ahead of the ramp entrance. Aim once at the
+                // arrival lane the player took, before surveying the pass.
+                let [foot, lane, ground] = job.intent.start;
+                let cross = player
+                    .filter(|p| distance2(p.at, job.intent.start) < 40. * 40.)
+                    .map_or(lane, |p| p.at[1]);
+                Some([foot + 10., cross, ground])
+            }
             // Studio requests support only for a reward earned on the last visit.
             Some(Craft::Pelican) if active && near => Some(supply),
             _ if active && pressure && (fighting || self.schedule.pursuit || self.schedule.carrier) => self

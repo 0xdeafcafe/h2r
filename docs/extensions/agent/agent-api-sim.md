@@ -260,6 +260,11 @@ Status echoes `activity` and reports `challenge` with `target`, `occupied`,
 verified losses. The rules VM must acknowledge the result before payment.
 Top-level `progress` expresses the fraction of the goal.
 
+On a hill or territory, `challenge.contest.local_losses` counts defenders
+last seen alive within 24 world units of the marker who have since fallen.
+It accumulates across the visit. The rules count gains during occupation
+and preserve the separate win condition for a complete garrison wipe.
+
 On a generated relay the host registers the flag at `intel` in the stores.
 `native.flag` records the object, team, tag, carrier slot, position, setup
 fallback and retirement. A live flag reports `activity: "flag"`.
@@ -405,6 +410,11 @@ surviving upper landing and ramp sentries to intercept at the approach.
 Track `native.flyover` for direction, phase, object handle, hover point,
 `overhead` and error. A Banshee crosses in 300 ticks. A transport flies
 two 165-tick legs with a 90-tick hover after confirmed arrival.
+
+For a Banshee, `hover` gives the planned low point of the pass.
+The [flight curve](../../../crates/extensions/game/src/agent_methods/incursion/native/flyover/fighter.rs)
+follows the surveyed approach and levels out before the edge of the map.
+The fighter never stops, so `overhead` stays false.
 
 The transport descends from crossing height where the clearance around
 the approach permits it. The ramp can receive troops at any checked

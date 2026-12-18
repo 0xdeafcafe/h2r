@@ -7,6 +7,8 @@ use crate::{
 };
 use guest_layout::{DatumHandle, entry::GuestCall, object::DEPLETED, tags::GroupTag, view::Tags};
 
+mod fighter;
+
 const TICKS: u32 = 300;
 const MARGIN: f32 = 12.;
 const ARRIVAL_TICKS: u32 = 48;
@@ -98,8 +100,13 @@ fn path(m: &dyn GuestMemory, tag: u32, at: Point, dir: i8, craft: Aircraft) -> O
     let mut cover = |lo: Point, hi: Point| {
         if lo[0] <= x + MARGIN && hi[0] >= x - MARGIN {
             roof = roof.max(hi[2]);
-            if lo[0] <= x + padding && hi[0] >= x - padding {
-                drop_z = drop_z.max(clearance(y, padding, lo[1], hi[1], hi[2]));
+            if lo[0] <= x + padding && hi[0] >= x - padding && hi[2] + padding > drop_z {
+                let required = if craft == Aircraft::Banshee {
+                    fighter::clearance(y, padding, lo[1], hi[1], hi[2])
+                } else {
+                    clearance(y, padding, lo[1], hi[1], hi[2])
+                };
+                drop_z = drop_z.max(required);
             }
         }
     };
@@ -162,7 +169,7 @@ fn path(m: &dyn GuestMemory, tag: u32, at: Point, dir: i8, craft: Aircraft) -> O
     let [start, end] = route(x, dir, roof)?;
     let run = (start[1] - y).abs().min((end[1] - y).abs());
     let z = if craft == Aircraft::Banshee {
-        start[2]
+        fighter::bottom(start[2], drop_z, padding, run)
     } else {
         drop_z.max(start[2] - run + 1.)
     };
@@ -533,11 +540,11 @@ impl Pass {
                 && self.error.is_none()
                 && let Some(s) = self.flights.step(tick).steps.first()
             {
-                Action::Fly(ShipPut {
-                    object: id,
-                    at: s.at,
-                    forward: [0., f32::from(self.dir), 0.],
-                })
+                let (at, forward) = match (self.stage, self.route) {
+                    (Stage::Crossing, Some(route)) => fighter::pose(route, s.at, self.dir),
+                    _ => (s.at, [0., f32::from(self.dir), 0.]),
+                };
+                Action::Fly(ShipPut { object: id, at, forward })
             } else {
                 self.phase = "removing";
                 Action::Remove(id)

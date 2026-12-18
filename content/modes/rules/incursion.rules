@@ -33,9 +33,10 @@ global var sample_occupied: bool = false
 global var sample_contested: bool = false
 global var sample_total: int = 0
 global var sample_losses: int = 0
+global var sample_local_losses: int = 0
 
 global var challenge_index: int = 0
-global var previous_losses: int = 0
+global var previous_local_losses: int = 0
 global var engaged: bool = false
 global var capture_progress: int = 0
 global var capture_goal: int = 2
@@ -48,7 +49,7 @@ on round_start {
 on tick {
     if sample_index != challenge_index {
         challenge_index = sample_index
-        previous_losses = sample_losses
+        previous_local_losses = sample_local_losses
         engaged = false
         capture_progress = 0
         challenge_earned = false
@@ -66,13 +67,14 @@ on tick {
             } else if not sample_occupied {
                 if sample_territory { capture_progress = 0 }
             } else if engaged or sample_contested {
-                // The nearby defender may have fallen since the last sample.
-                let losses = sample_losses - previous_losses
+                // Another guard can keep contesting while a remote patrol falls.
+                // Only losses from this point contribute to partial control.
+                let losses = sample_local_losses - previous_local_losses
                 capture_progress = min(capture_goal, capture_progress + losses)
             }
             engaged = sample_occupied and sample_contested
             challenge_earned = capture_progress >= capture_goal
         }
-        previous_losses = sample_losses
+        previous_local_losses = sample_local_losses
     }
 }

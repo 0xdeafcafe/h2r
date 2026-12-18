@@ -111,8 +111,40 @@ fn area(plan: &Plan, territory: bool) -> Marker {
     }
 }
 
+// Original garrison slots stay fixed throughout a visit. A dead actor can
+// leave the scene entirely or slide into the marker later. Only a transition
+// from a living contestant to a casualty establishes a local loss.
+#[derive(Default, Serialize)]
+pub(super) struct Contest {
+    #[serde(skip)]
+    near: [bool; agent::hot::region::MAX_DEFENDERS + 1],
+    local_losses: u8,
+}
+
+#[cfg(any(feature = "rules", test))]
+impl Contest {
+    pub(super) fn sample(
+        &mut self,
+        at: Point,
+        defenders: impl Iterator<Item = (usize, bool, Point)>,
+    ) -> bool {
+        let mut next = [false; agent::hot::region::MAX_DEFENDERS + 1];
+        for (i, alive, position) in defenders {
+            if alive {
+                next[i] = super::distance2(at, position) <= 24. * 24.;
+            } else if self.near[i] {
+                self.local_losses += 1;
+            }
+        }
+        self.near = next;
+        self.near.contains(&true)
+    }
+}
+
 #[derive(Default, Serialize)]
 pub(super) struct State {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    contest: Option<Contest>,
     #[serde(skip_serializing_if = "Option::is_none")]
     defense: Option<protect::Defense>,
     pub progress: u32,
@@ -246,9 +278,8 @@ impl State {
                 }
                 self.target = Some(marker.at);
                 self.occupied = player.is_some_and(|at| marker.contains(at));
-                self.contested = defenders
-                    .iter()
-                    .any(|&at| super::distance2(at, marker.at) <= 24. * 24.);
+                let contest = self.contest.get_or_insert_with(Contest::default);
+                self.contested = crew.contest(contest, marker.at);
                 let alive = defenders.len() as u8;
                 incursion_control(
                     plan.index,
@@ -257,6 +288,7 @@ impl State {
                     self.contested,
                     alive,
                     crew.assigned() - alive,
+                    contest.local_losses,
                 )
             }
             Activity::Officer | Activity::Stores => {
@@ -353,6 +385,25 @@ mod tests {
     use super::*;
     use agent::hot::region::{environment, profile};
     use serde_json::json;
+
+    #[test]
+    fn a_distant_casualty_cannot_borrow_a_local_guards_contest() {
+        let at = [630., 56., 10.];
+        let edge = [606., 56., 10.];
+        let outside = [605., 56., 10.];
+        let mut fight = Contest::default();
+        let mut observe = |rows: [(usize, bool, Point); 3]| {
+            (fight.sample(at, rows.into_iter()), fight.local_losses)
+        };
+        assert_eq!(observe([(1, true, at), (2, true, outside), (3, true, edge)]), (true, 0));
+        // A body carried into the radius cannot score. The third guard retreats.
+        assert_eq!(observe([(1, true, at), (2, false, at), (3, true, outside)]), (true, 0));
+        assert_eq!(observe([(1, true, at), (2, false, at), (3, false, outside)]), (true, 0));
+        // The last contestant falls and slides out of the radius.
+        for _ in 0..3 {
+            assert_eq!(observe([(1, false, outside), (2, false, at), (3, false, outside)]), (false, 1));
+        }
+    }
 
     fn site(offset: i32, task: Activity) -> Plan {
         let route = environment::route(1, offset).unwrap();

@@ -592,6 +592,7 @@ pub(super) struct ControlArea {
     pub territory: bool,
     pub occupied: bool,
     pub contested: bool,
+    pub local_losses: u8,
 }
 
 /// One game's script.
@@ -1038,6 +1039,10 @@ impl Runtime {
         let vm = &mut r.vm;
         let target = i32::from(area.is_none());
         let territory = i32::from(area.as_ref().is_some_and(|a| a.territory));
+        let local = i32::from(area.as_ref().map_or(0, |a| a.local_losses));
+        if local > i32::from(losses) {
+            return None;
+        }
         let last = vm.global("sample_index")? as u32;
         if vm.ext().stopped.is_some() || index < last {
             return None;
@@ -1056,6 +1061,13 @@ impl Runtime {
         } else {
             (0, goal, false)
         };
+        if index == last {
+            // A distant death cannot turn into a local loss on a later tick.
+            let fresh = i32::from(losses) - vm.global("sample_losses")?;
+            if !(0..=fresh).contains(&(local - vm.global("sample_local_losses")?)) {
+                return None;
+            }
+        }
         let inputs = [
             ("sample_index", index as i32),
             ("sample_target", target),
@@ -1064,6 +1076,7 @@ impl Runtime {
             ("sample_contested", i32::from(area.as_ref().is_some_and(|a| a.contested))),
             ("sample_total", i32::from(total)),
             ("sample_losses", i32::from(losses)),
+            ("sample_local_losses", local),
         ];
         if inputs.iter().any(|&(name, _)| vm.global(name).is_none()) {
             return None;

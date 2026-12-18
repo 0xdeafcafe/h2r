@@ -927,6 +927,15 @@ impl Native {
         garrison(self.job.defenders)
     }
 
+    #[cfg(feature = "rules")]
+    pub fn contest(&self, control: &mut activity::Contest, at: Point) -> bool {
+        let roster = self.job.roster();
+        control.sample(at, roster.members.iter().enumerate().filter_map(|(i, m)| {
+            (m.opposed_to_player && !in_transit(self.job.defenders, i))
+                .then_some((i, m.alive, m.position))
+        }))
+    }
+
     pub fn defenders(&self) -> Vec<Point> {
         self.job
             .roster()

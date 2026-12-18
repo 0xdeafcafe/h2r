@@ -27,7 +27,7 @@ The player must be alive for an award.
 | Activate controls | Gorge gallery | Defeat the officer, clear the console and hold Action on foot for one second | Releasing Action, moving away or renewed contest interrupts the hold | 200 |
 | Extract relic | Island temple, below the landing | Take the relic and carry it back to the yard | The first pickup calls pursuit. Recover a dropped flag or retake virtual intel after death | 300 |
 | Clear the stores | Lower room | All guards posted to the room fall, even if they move | Walking into an empty room while the guards are outside earns nothing | 200 |
-| Hill | Hill boundary on the upper deck | Two defender losses while fighting inside, or wipe the garrison anywhere | Leaving pauses progress. Idle time adds nothing | 200 |
+| Hill | Hill boundary on the upper deck | Defeat two nearby defenders while inside, or wipe the garrison anywhere | Leaving pauses progress. Idle time adds nothing | 200 |
 | Territory | Numbered point on the upper deck | Same combat condition as the hill | Leaving or dying forfeits partial control | 250 |
 | Recover | Flag in stores and return marker in the yard | Physically carry the registered flag home, even under pressure | Drop or death ends the carry. Recover it where it lands | 300 |
 | Sweep | Upper deck and ramp crest | Eliminate the garrison and secure the landing | The stores and ramp guards count too | 200 |
@@ -51,9 +51,10 @@ unguarded relic. The same player must reach the yard.
 
 On a hill or territory a living player must occupy the marked volume.
 A defender within 24 world units of the centre on this sample or the preceding
-occupied sample establishes contact.
+occupied sample establishes contact. Each casualty counts towards control
+only if that defender was last seen alive within that radius.
 
-The loss count covers the garrison, including losses caused by the Marine.
+The Marine can help defeat those guards.
 For example, defeating one guard in the hill and backing away leaves one
 of two marks. Doing the same at a territory leaves zero. Defeating every
 defender completes either challenge without a trip back to an empty marker.
@@ -269,7 +270,7 @@ slots and earn no additional Merit.
 |---|---|---|
 | Phantom | A defender falls during contact or the relic is taken | A verified hover over the exposed ramp releases up to two troops at clear posts from any checked formation |
 | Capital ship | First eligible fortress exit into an open island on a selected run | Slipspace opens and the ship's gravity beam covers the two staggered drops |
-| Banshee | A pressure encounter with a narrow approach selected by the Director | One overhead crossing |
+| Banshee | A pressure encounter with a narrow approach selected by the Director | One pass across the approach, dipping over the arrival lane where the terrain permits |
 | Pelican | Clean win or a healthy burst of nearby losses during the previous encounter | On contact at the next site, a capsule drops beyond the entrance roof on the inside shoulder of the ramp. It yields one weapon after it settles |
 
 The host prefers loaded weapons the player lacks, then ones absent from nearby racks. It favours a shotgun in the gorge and a sniper rifle elsewhere. A battle rifle and carbine are also candidates.
