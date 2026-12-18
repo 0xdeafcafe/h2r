@@ -33,25 +33,52 @@ fn curved_shoal_supports_the_landing_on_both_banks() {
 }
 
 #[test]
-fn causeway_is_one_closed_spit_crowned_above_the_sea_between_both_joins() {
-    use agent_proto::hot::{COAST_BOUNDS, ISLAND_HALF, ISLAND_U, ISLAND_V, SEA_LEVEL};
-    for side in [-1., 1.] {
-        let x = 1120.;
-        let spit = causeway(x, side, SEA_LEVEL + 0.35, 4., 4.).unwrap();
-        assert_hull("causeway", &spit);
-        let (a, b) = ([x + 96., side * COAST_BOUNDS[3]], [x + ISLAND_U, side * (ISLAND_V - ISLAND_HALF)]);
-        for t in [0., 0.25, 0.5, 0.75, 1.] {
-            let [px, py] = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
-            for off in [-3.9, 0., 3.9] {
-                let (u, v) = (px + off * 0.99, py - side * off * 0.12);
-                assert!(hits(&spit, [u, v, 1.], [u, v, 0.34]), "crown missing at {u},{v}");
-                assert!(!hits(&spit, [u, v, 1.], [u, v, 0.36]), "crown too high at {u},{v}");
-            }
-        }
-        // Twelve units out to either side the flanks are under the shoal.
-        let mid = [(a[0] + b[0]) * 0.5 + 12., (a[1] + b[1]) * 0.5];
-        assert!(!hits(&spit, [mid[0], mid[1], 1.], [mid[0], mid[1], -2.]));
+fn causeway_slices_close_crown_the_bends_and_shelve_into_the_sea() {
+    // An S through five sections, swelling from 4 to 7 half width.
+    let sections: Vec<([f32; 2], f32)> = (0..=8)
+        .map(|k| {
+            let s = k as f32 * 30.;
+            ([1200. + 10. * (s / 240. * std::f32::consts::TAU).sin(), 100. + s], 4. + 3. * (k % 3) as f32 / 2.)
+        })
+        .collect();
+    let spit = causeway(&sections, 0.35, 4.).unwrap();
+    assert_eq!(spit.len(), 8);
+    let height = |u: f32, v: f32| {
+        spit.iter()
+            .filter(|h| hits(h, [u, v, 2.], [u, v, -3.]))
+            .map(|h| {
+                // Bisect for the top of this slice.
+                let (mut lo, mut hi) = (-3f32, 2f32);
+                for _ in 0..40 {
+                    let mid = (lo + hi) * 0.5;
+                    if hits(h, [u, v, 2.], [u, v, mid]) { lo = mid } else { hi = mid }
+                }
+                lo
+            })
+            .fold(f32::NEG_INFINITY, f32::max)
+    };
+    for (i, h) in spit.iter().enumerate() {
+        assert_hull(&format!("causeway slice {i}"), h);
     }
+    for (k, &([u, v], half)) in sections.iter().enumerate() {
+        // Across the bisector of the bend at this section.
+        let ([a, b], [c, d]) = (sections[k.saturating_sub(1)].0, sections[(k + 1).min(8)].0);
+        let l = (c - a).hypot(d - b);
+        let across = |o: f32| [u + o * (d - b) / l, v - o * (c - a) / l];
+        // The crown is level across its full width, joints included.
+        for off in [-half + 0.1, 0., half - 0.1] {
+            let [x, y] = across(off);
+            let z = height(x, y);
+            assert!((z - 0.35).abs() < 0.01, "section {k}: crown {z} at {off}");
+        }
+        // Then it shelves away at one in four: no kerb.
+        let [x, y] = across(half + 2.);
+        let z = height(x, y);
+        assert!((z + 0.15).abs() < 0.05, "section {k}: side {z}");
+    }
+    // Past both ends the ramps sink at one in six.
+    let [u, v] = sections[0].0;
+    assert!((height(u, v - 3.) - (0.35 - 0.5)).abs() < 0.05);
 }
 
 fn spec(v: Value) -> Spec {

@@ -77,10 +77,18 @@ pub(super) fn crossing(world: &World<'_>, place: &Place, spit: &[&Hull]) -> Resu
         world.sweep_clear(launch[1], landing[0], 1.5, 2.5)?;
         None
     } else {
-        let line = [launch[0], launch[1], landing[0], landing[1]];
+        // Follow the bends of the spit from beach to beach.
+        let shape = place.shape.ok_or("a causeway needs its terrain shape")?;
+        let mut line = vec![launch[0]];
+        for ([u, v], _) in crate::director::live::place::ground::causeway_sections(shape) {
+            line.push([x + u, side * v, 0.]);
+        }
+        line.push(landing[1]);
         let (steepest, lowest) = causeway(world, spit, &line)?;
         grade = grade.max(steepest);
-        Some(json!({"max_grade_deg": steepest, "lowest_crown": lowest, "reversible": true}))
+        Some(json!({
+            "max_grade_deg": steepest, "lowest_crown": lowest, "reversible": true, "waypoints": line,
+        }))
     };
     // A clear centreline permits reversing all the way home, but says
     // nothing about turning around. Mirror the driven Warthog manoeuvre
@@ -132,10 +140,10 @@ fn crown(h: &Hull, x: f32, y: f32) -> Option<f32> {
 
 // Drive the Warthog along the spit in both directions on whichever is
 // higher, the beach or the spit's crown: level wheel tracks, a clear
-// sweep and no grade over 15 degrees. Between the two joins every
-// sample stays above the sea. Returns the steepest grade and the
+// sweep and no grade over 15 degrees. Past the first and before the
+// last leg every sample stays above the sea. Returns the steepest grade and the
 // lowest point between the joins.
-fn causeway(world: &World<'_>, spit: &[&Hull], line: &[[f32; 3]; 4]) -> Result<(f32, f32), String> {
+fn causeway(world: &World<'_>, spit: &[&Hull], line: &[[f32; 3]]) -> Result<(f32, f32), String> {
     let support = |x: f32, y: f32| -> Result<f32, String> {
         let deck = spit.iter().filter_map(|h| crown(h, x, y)).fold(f32::NEG_INFINITY, f32::max);
         // Open sea between the two terrains has no patch: the spit alone.
@@ -164,7 +172,7 @@ fn causeway(world: &World<'_>, spit: &[&Hull], line: &[[f32; 3]; 4]) -> Result<(
                     }
                 }
                 world.clear([x, y, ground], 1.5, 2.5).map_err(|e| format!("causeway {way}: {e}"))?;
-                if k == 1 {
+                if k > 0 && k + 2 < leg.len() {
                     lowest = lowest.min(ground);
                     if ground <= SEA_LEVEL {
                         return Err(format!("causeway {way}: awash at {x},{y},{ground}"));

@@ -712,7 +712,14 @@ fn a_peninsula_joins_the_same_island_by_a_dry_causeway_both_ways() {
                 .filter(|i| i.id.contains(".causeway_stones:"))
                 .map(|i| i.hulls.len())
                 .sum();
-            assert_eq!(stones, 32);
+            // A few clusters, not a kerb of evenly spaced boulders.
+            assert!((15..=30).contains(&stones), "{stones} stones");
+            // The drive follows an S, well off the straight crossing.
+            let line: Vec<Point> = serde_json::from_value(spit["waypoints"].clone()).unwrap();
+            let [a, b] = [line[1], line[line.len() - 2]];
+            let l = (b[0] - a[0]).hypot(b[1] - a[1]);
+            let swing = line.iter().map(|p| ((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])).abs() / l);
+            assert!(swing.fold(0f32, f32::max) > 5., "a straight causeway");
             // A boulder rolled onto the crown halfway across stops the drive.
             let [x, y, _]: Point = serde_json::from_value(drive["waypoints"][1].clone()).unwrap();
             let [u, v, _]: Point = serde_json::from_value(drive["waypoints"][2].clone()).unwrap();

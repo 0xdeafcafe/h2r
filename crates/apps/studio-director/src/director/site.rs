@@ -225,44 +225,78 @@ pub(super) fn seabed(x: f32, side: f32, island: bool) -> Result<Hull, String> {
     hull(&solid, &Materials { floor: BEACH_SAND.into(), ..Default::default() })
 }
 
-/// A peninsula's dry spit along the island crossing, from the mainland
-/// join at (`x` + 96, near) to the landing at (`x` + ISLAND_U, far). One
-/// convex body: a level crown `top` above the sea, `half` wide and
-/// carried `over` units past both joins onto the beaches, ramps of one in
-/// six at both ends that bury themselves in the rising sand, and flanks
-/// of one in one and a half down to below the shoal.
-pub(super) fn causeway(x: f32, side: f32, top: f32, half: f32, over: f32) -> Result<Hull, String> {
-    use agent_proto::hot::{BEACH_SAND, COAST_BOUNDS, ISLAND_HALF, ISLAND_U, ISLAND_V, SHOAL_Z};
-    let (x, side, top, half, over) =
-        (f64::from(x), f64::from(side), f64::from(top), f64::from(half), f64::from(over));
-    let a = [x + 96., side * f64::from(COAST_BOUNDS[3])];
-    let b = [x + f64::from(ISLAND_U), side * f64::from(ISLAND_V - ISLAND_HALF)];
-    let length = (b[0] - a[0]).hypot(b[1] - a[1]);
-    let t = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
-    let n = [t[1], -t[0]];
-    let bottom = f64::from(SHOAL_Z) - 1.;
-    let ramp = 6. * (top - bottom);
-    let flank = 1.5 * (top - bottom);
-    let centre = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (top + bottom) * 0.5];
-    let mut poly = parts::Poly::cuboid(
-        centre,
-        t[1].atan2(t[0]),
-        [length * 0.5 + over + ramp, half + flank, (top - bottom) * 0.5],
-    );
-    let along = |p: [f64; 2]| t[0] * p[0] + t[1] * p[1];
-    let across = n[0] * a[0] + n[1] * a[1];
-    let cuts = [
-        // Rise from the mainland join, fall onto the island landing.
-        ([-t[0] / 6., -t[1] / 6., 1.], top - (along(a) - over) / 6.),
-        ([t[0] / 6., t[1] / 6., 1.], top + (along(b) + over) / 6.),
-        ([n[0] / 1.5, n[1] / 1.5, 1.], top + (half + across) / 1.5),
-        ([-n[0] / 1.5, -n[1] / 1.5, 1.], top + (half - across) / 1.5),
-    ];
-    for (normal, d) in cuts {
-        poly = poly.clip(normal, d).ok_or("causeway clip removed the whole spit")?;
+/// A peninsula's spit of sand, one convex slice per pair of `sections`
+/// (world centre, crown half width). The crown is level at `top`. Each
+/// side shelves into the sea at one in `run`, down to a unit below the
+/// shoal, and neighbouring slices share their crown corners and a
+/// vertical joint on the bisector of their bend. Both end slices ramp
+/// down at one in six past the last section, burying themselves in the
+/// rising beaches.
+pub(super) fn causeway(sections: &[([f32; 2], f32)], top: f32, run: f32) -> Result<Vec<Hull>, String> {
+    use agent_proto::hot::{BEACH_SAND, SHOAL_Z};
+    if sections.len() < 2 {
+        return Err("a causeway needs two sections".into());
     }
-    let solid = Solid { poly, role: Role::Floor };
-    hull(&solid, &Materials { floor: BEACH_SAND.into(), ..Default::default() })
+    let unit = |v: [f64; 2]| {
+        let l = v[0].hypot(v[1]);
+        [v[0] / l, v[1] / l]
+    };
+    let dot = |a: [f64; 2], b: [f64; 2]| a[0] * b[0] + a[1] * b[1];
+    let points: Vec<([f64; 2], f64)> = sections
+        .iter()
+        .map(|&([u, v], h)| ([f64::from(u), f64::from(v)], f64::from(h)))
+        .collect();
+    let (top, run, bottom) = (f64::from(top), f64::from(run), f64::from(SHOAL_Z) - 1.);
+    let last = points.len() - 1;
+    let along = |i: usize| unit([points[i + 1].0[0] - points[i].0[0], points[i + 1].0[1] - points[i].0[1]]);
+    let axis = |k: usize| match k {
+        0 => along(0),
+        k if k == last => along(last - 1),
+        k => unit([along(k - 1)[0] + along(k)[0], along(k - 1)[1] + along(k)[1]]),
+    };
+    let corner = |k: usize, sign: f64| {
+        let a = axis(k);
+        let (c, h) = points[k];
+        [c[0] + sign * a[1] * h, c[1] - sign * a[0] * h]
+    };
+    let ramp = 6. * (top - bottom);
+    let widest = points.iter().map(|p| p.1).fold(0., f64::max);
+    let mut hulls = Vec::with_capacity(last);
+    for i in 0..last {
+        let (p, q) = (points[i].0, points[i + 1].0);
+        let d = along(i);
+        let length = (q[0] - p[0]).hypot(q[1] - p[1]);
+        let mut poly = parts::Poly::cuboid(
+            [(p[0] + q[0]) * 0.5, (p[1] + q[1]) * 0.5, (top + bottom) * 0.5],
+            d[1].atan2(d[0]),
+            [length * 0.5 + ramp + 1., widest + run * (top - bottom) + 1., (top - bottom) * 0.5],
+        );
+        let mut cuts = Vec::new();
+        if i == 0 {
+            cuts.push(([-d[0] / 6., -d[1] / 6., 1.], top - dot(d, p) / 6.));
+        } else {
+            let a = axis(i);
+            cuts.push(([-a[0], -a[1], 0.], -dot(a, p)));
+        }
+        if i + 1 == last {
+            cuts.push(([d[0] / 6., d[1] / 6., 1.], top + dot(d, q) / 6.));
+        } else {
+            let a = axis(i + 1);
+            cuts.push(([a[0], a[1], 0.], dot(a, q)));
+        }
+        for sign in [1., -1.] {
+            let (from, to) = (corner(i, sign), corner(i + 1, sign));
+            let e = unit([to[0] - from[0], to[1] - from[1]]);
+            let out = [sign * e[1], -sign * e[0]];
+            cuts.push(([out[0] / run, out[1] / run, 1.], top + dot(out, from) / run));
+        }
+        for (normal, d) in cuts {
+            poly = poly.clip(normal, d).ok_or("causeway clip removed a whole slice")?;
+        }
+        let solid = Solid { poly, role: Role::Floor };
+        hulls.push(hull(&solid, &Materials { floor: BEACH_SAND.into(), ..Default::default() })?);
+    }
+    Ok(hulls)
 }
 
 fn hull(solid: &Solid, materials: &Materials) -> Result<Hull, String> {

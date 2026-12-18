@@ -367,6 +367,34 @@ pub(in crate::director::live::place) fn peninsula(shape: [u8; 8]) -> bool {
     shape[1] & 64 != 0
 }
 
+/// The causeway's centre line and crown half width, in local (u, v), from
+/// before the mainland join (96, near) to past the landing (ISLAND_U, far).
+/// Bytes 0 and 2 bend it into an S of 6 to 12 units either way; byte 5
+/// sets where the crown swells between half widths of 4 and 7.5. Both
+/// ends run straight onto the beaches.
+pub(in crate::director::live::place) fn causeway_sections(shape: [u8; 8]) -> Vec<([f32; 2], f32)> {
+    use std::f32::consts::{PI, TAU};
+    const OVER: f32 = 4.;
+    const SECTIONS: usize = 14;
+    let a = [96., COAST_BOUNDS[3]];
+    let b = [ISLAND_U, ISLAND_V - ISLAND_HALF];
+    let length = (b[0] - a[0]).hypot(b[1] - a[1]);
+    let t = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+    let n = [t[1], -t[0]];
+    let sign = if shape[2] >= 128 { 1. } else { -1. };
+    let bend = sign * (6. + 6. * f32::from(shape[0]) / 255.);
+    let phase = TAU * f32::from(shape[5]) / 255.;
+    (0..=SECTIONS)
+        .map(|k| {
+            let s = -OVER + (length + 2. * OVER) * k as f32 / SECTIONS as f32;
+            let f = (s / length).clamp(0., 1.);
+            let off = bend * (TAU * f).sin();
+            let half = 4. + 3.5 * (0.5 + 0.5 * (3. * PI * f + phase).sin());
+            ([a[0] + t[0] * s + n[0] * off, a[1] + t[1] * s + n[1] * off], half)
+        })
+        .collect()
+}
+
 /// A split ridge runs down to a hook of sand on the east. Only the approach
 /// and the two neighbouring equipment pads have a prescribed grade.
 pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
