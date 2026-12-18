@@ -488,9 +488,13 @@ campaign Marine, Elite and Grunt classes and checks each class's biped
 after packing and on cache hits. Missing classes or an over-budget kit
 stop launch.
 
-The Marine joins the player's team. Campaign Elites lead Grunts
-on the landing, in the stores and along the ramp. The generic
-kit's multiplayer Elite stays parked.
+Each encounter bank has one allied Marine and room for up to thirteen
+defenders. Campaign Elites lead Grunts on the landing, in the stores and
+along the ramp. The generic kit's multiplayer Elite stays parked.
+
+The two banks use slots 00–13 and 14–27. The kit reserves `ff_slot_28`
+for a Marine in the opening Warthog so the vehicle crew can stay with
+the player when the Director retires an encounter.
 
 The [desktop menu](../../../crates/apps/cli/src/play_cmd/incursion_menu.rs)
 prepares the map and checks Ick in the background. Start queues the selected
@@ -540,8 +544,9 @@ On shutdown, Studio waits up to seven seconds for the Director's final
 result. The CLI reports a failed exit or forces termination after eight
 seconds. A closed game connection is expected only when the game reports
 a normal end. Any separate cleanup failure still fails the launch command.
+
 [Incursion encounters](../../extensions/agent/agent-api-sim.md#incursion-encounters)
-own the native squad slots. Firefight waves stay off. Lab jobs such as
+own the two rotating squad banks. Firefight waves stay off. Lab jobs such as
 `h2 lab run --level incursion --serve` leave the Director to the lab client.
 Explicit variants, explicit time limits, editor sessions, `h2 run` and
 `h2 serve` use the plain starter.
@@ -557,8 +562,10 @@ h2 play "$H2_DISC" --level incursion --prepare-only --data "$ISOLATED_DATA" --ki
 This runs the same map preparation and validation without importing tags,
 building the game image, starting a game or requiring an editor. The kit
 root defaults to `--data`. Repeat the command with the same paths to check
-for `verified cached` and the same input digest. A hit checks the served
-file digest, map checksum, installed class and all 28 slots. A missing or
+for `verified cached` and the same input digest.
+
+A hit checks the served
+file digest, map checksum, installed classes and all 29 slots. A missing or
 damaged native output triggers a rebuild. Host readiness and actual actor
 placement require a running game.
 

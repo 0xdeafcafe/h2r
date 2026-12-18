@@ -338,7 +338,7 @@ Seed bit 2 requests a Pelican and bit 3 picks its direction. With bit 4 set too,
 
 The aircraft forms from the survey grid as it approaches the pad. On weapon flights the capsule must settle before the selected weapon appears beside it. One marker tracks the aircraft and its payload until departure. It yields to encounter guidance and disappears when the player boards, leaves the pad or reaches the pickup.
 
-Hosts without the method or a safe equipped flight use the parked vehicle and loose weapon. After acceptance or an uncertain reply Studio cannot spawn the same payload again. The `arrival` trace records the secondary weapon choice.
+On vehicle flights, seed bit 5 requests a Marine in the passenger seat after landing. Hosts without the method or a safe equipped flight use the parked vehicle and loose weapon. After acceptance or an uncertain reply Studio cannot spawn the same payload again. The `arrival` trace records the secondary weapon choice.
 
 | Policy field | Selection rule per attempt |
 |---|---|

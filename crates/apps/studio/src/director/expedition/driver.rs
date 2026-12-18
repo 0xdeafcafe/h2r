@@ -289,7 +289,10 @@ pub(in crate::director) fn start_seeded(
     seed: Option<u32>,
 ) -> Result<(), String> {
     check(link, expected)?;
-    let flight = seed.filter(|s| ride_flight(*s)).map(|s| if s & 8 == 0 { 1 } else { -1 });
+    let flight = seed.filter(|s| ride_flight(*s)).map(|s| RideFlight {
+        dir: if s & 8 == 0 { 1 } else { -1 },
+        passenger: s & 32 != 0,
+    });
     if ensure_ride(link, expected, PAD, flight)? {
         Ok(())
     } else {
@@ -432,11 +435,16 @@ fn warthog(link: &mut dyn GameLink) -> Result<String, String> {
         .ok_or_else(|| "Incursion has no Warthog definition".into())
 }
 
+struct RideFlight {
+    dir: i8,
+    passenger: bool,
+}
+
 fn ensure_ride(
     link: &mut dyn GameLink,
     expected: u64,
     at: [f32; 3],
-    flight: Option<i8>,
+    flight: Option<RideFlight>,
 ) -> Result<bool, String> {
     let tag = warthog(link)?;
     let objects = link.call("sim.objects", json!({"kinds": ["vehi", "bipd"]}))?;
@@ -469,14 +477,18 @@ fn ensure_ride(
     };
     // Let the host choose between both bays only when the near one
     // is free for diversion. Acceptance hands off the single vehicle.
-    if let Some(dir) = flight
+    if let Some(flight) = flight
         && *at == PAD
         && link.has("incursion.arrival")
     {
         check(link, expected)?;
-        let reply = link.call("incursion.arrival", json!({
-            "epoch":expected, "vehicle":true, "rear":false, "dir":dir
-        }))?;
+        let mut request = json!({
+            "epoch":expected, "vehicle":true, "rear":false, "dir":flight.dir
+        });
+        if flight.passenger {
+            request["passenger"] = json!(true);
+        }
+        let reply = link.call("incursion.arrival", request)?;
         if reply["accepted"].as_bool().ok_or("ambiguous vehicle delivery reply")? {
             if !reply["ride"].is_object() {
                 return Err("missing vehicle reservation".into());
@@ -610,6 +622,13 @@ mod tests {
         }
         fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
             Ok(match method {
+                "incursion.arrival.status" => {
+                    assert_eq!(params["epoch"], 1);
+                    json!({"accepted":true,"epoch":1, "ride":{
+                        "vehicle":0xe0020002u32,
+                        "passenger":{"team":0,"unit":0xe0050005u32,"actor":0xe3610000u32}
+                    }})
+                }
                 "edit.get" => {
                     assert_eq!(params["epoch"], 1);
                     assert_eq!(params["path"], "standing_camera_height");
@@ -684,6 +703,43 @@ mod tests {
     }
 
     #[test]
+    fn beach_return_recognises_only_the_delivered_crew_and_an_open_driver_seat() {
+        for side in [-1., 1.] {
+            for gun in [false, true] {
+                for case in 0..7 {
+                    let mut link = Beach::new(side);
+                    let car = "0xe0020002";
+                    let turret = "0xe0060006";
+                    link.game.objects[0]["unit"] = json!({"team":0});
+                    link.game.objects.push(json!({
+                        "id":turret, "parent":car, "kind":"vehi", "position":[-0.5,0,0]
+                    }));
+                    let mut marine = json!({
+                        "kind":"bipd","id":"0xe0050005","position":[0,0,0],
+                        "parent":if gun { turret } else { car },
+                        "unit":{"team":0,"actor":"0xe3610000","seat":i32::from(!gun)},
+                        "vitality":{"depleted":false}
+                    });
+                    match case {
+                        0 => {}
+                        1 => marine["unit"]["actor"] = json!("0xe3620000"),
+                        2 => marine["id"] = json!("0xe0060005"),
+                        3 => marine["unit"]["team"] = json!(1),
+                        4 => marine["unit"]["seat"] = json!(i32::from(gun)),
+                        5 => link.exposed = true,
+                        _ => link.game.objects.push(json!({
+                            "kind":"bipd","parent":car,"id":"0xe0070007","unit":{"seat":0}
+                        })),
+                    }
+                    link.game.objects.push(marine);
+                    assert_eq!(link.recover().unwrap(), case == 0, "gun={gun}, case={case}");
+                    assert_eq!(link.game.spawn_count, 0);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn unsafe_beaches_leave_the_respawn_untouched() {
         for scenario in 0..9 {
             let mut link = Beach::new(1.);
@@ -751,6 +807,13 @@ mod tests {
     #[test]
     fn ride_flights_reserve_one_bay_and_never_request_a_second_flight() {
         assert_eq!((0..256).filter(|s| ride_flight(*s)).count(), 64);
+        let mut paired = Arrival {
+            delivery: Some(Ok(json!({"accepted":true,"ride":{"phase":"reserved"}}))),
+            ..Arrival::default()
+        };
+        start_seeded(&mut paired, 1, Some(52)).unwrap();
+        assert_eq!(paired.requested.unwrap()["passenger"], true);
+        assert_eq!(paired.game.spawn_count, 0);
         for (seed, dir) in [(20, 1), (28, -1)] {
             let mut link = Arrival {
                 delivery: Some(Ok(json!({"accepted":true,"ride":{"phase":"reserved"}}))),

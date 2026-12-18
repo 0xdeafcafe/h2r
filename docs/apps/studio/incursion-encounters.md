@@ -204,9 +204,13 @@ Bypassing them costs no Merit and leaves both reinforcement seats free.
 After a continuous crossing onto the saddle, the first death on the island
 can return the player behind a rock on the beach. The
 [recovery check](../../../crates/apps/studio/src/director/expedition/driver/beach.rs)
-requires a parked, upright, empty Warthog on dry ground. It checks clearance
-and traces sight lines from the saddle and nearby live bipeds. The player
-faces the gravel trail leading past the rock toward the ramp.
+requires a parked, upright Warthog on dry ground with the driver seat open.
+The original Marine may be in the passenger seat or on the gun if the
+opening receipt matches the vehicle, actor, unit and local team.
+
+The check measures clearance from the chassis and traces sight lines
+from the saddle and other nearby live bipeds. The player faces the
+gravel trail leading past the rock toward the ramp.
 
 An exposed or occupied landing sends the player back to the road. Returning
 to the beach adds no vehicle, ammunition or Merit. Losing the position fix,

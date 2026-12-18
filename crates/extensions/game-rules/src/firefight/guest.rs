@@ -964,6 +964,15 @@ pub async fn place_squad_around(
     place_around(cx, parts, p, spot, scratch).await
 }
 
+// The opening passenger has no ramp to defend. Keep that exception
+// exclusive to its own scenario row, outside the two encounter banks.
+fn incursion_marine_zone(squad: u16, zone: u8, count: u16) -> bool {
+    if usize::from(squad) == agent::hot::region::OPENING_SLOT {
+        return zone == ::firefight::NO_ZONE && count == 1;
+    }
+    usize::from(zone) < agent::hot::region::FLIGHTS
+}
+
 /// A campaign Marine in a private Incursion match joins the local multiplayer
 /// team. Ordinary Firefight placement still uses the Human faction's own team.
 pub async fn place_incursion_marine(
@@ -976,7 +985,7 @@ pub async fn place_incursion_marine(
     let mut parts = placement_parts(cx, kit, &p)?;
     anyhow::ensure!(
         p.team < 8
-            && usize::from(p.zone) < agent::hot::region::FLIGHTS
+            && incursion_marine_zone(parts.squad, p.zone, p.count)
             && kit.zones.len() == agent::hot::region::FLIGHTS + agent::hot::region::BEACHES
             && kit.bases.is_empty()
             && kit.factions.get(&p.character) == Some(&Faction::Human)

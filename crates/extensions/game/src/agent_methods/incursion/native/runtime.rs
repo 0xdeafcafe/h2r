@@ -12,6 +12,8 @@ use crate::{
 use agent::hot::region::{BEACHES, FLIGHTS, STORES_OFFSETS, beach_index, beach_posts};
 use guest_layout::entry::GuestCall;
 
+pub(super) mod passenger;
+
 fn no_waves() -> Result<(), String> {
     let source = AgentSource::installed()
         .0

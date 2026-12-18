@@ -178,7 +178,7 @@ live collision.
 | Method | Access | Params |
 |---|---|---|
 | `incursion.status` | read | `{epoch, index}` |
-| `incursion.arrival` | act | `{epoch, weapon, rear, dir}` or `{epoch, vehicle: true, rear: false, dir}` |
+| `incursion.arrival` | act | `{epoch, weapon, rear, dir}` or `{epoch, vehicle: true, rear: false, dir, passenger?}` |
 | `incursion.arrival.status` | read | `{epoch}` |
 | `incursion.encounter` | act | `{epoch, index, action: "start", yard, deck, exit, arrivals?, to_deck?, guide_walk?, squad_size, target, objective, sequence?, activity?, traversal?, native?, flyover?, flyover_role?, flyover_variant?, reward_room?, intel?}` |
 | `incursion.encounter` | act | `{epoch, index, action: "redirect", target}` |
@@ -209,6 +209,20 @@ The host slows the released vehicle before touchdown and gives up control
 when the vehicle is occupied or leaves its descent path.
 `ride.vehicle` and `ride.carrier` identify the vehicle and its Pelican.
 Check the position and parent in `sim.objects` before boarding.
+
+With `passenger: true`, the game offers seat 1 to an allied Marine once the
+car settles. The optional `ride.passenger` receipt records the boarding
+result (`aboard`, `on_foot` or `skipped`). A placed passenger has `actor`,
+`unit`, `squad` and `team`. The driver seat remains available.
+
+The receipt describes initial boarding. The Marine can move to the gun
+when the driver gets in. To follow the Marine in `sim.objects`, match the
+unit handle and trace its parent through the turret to the Warthog.
+
+If the Marine steps out beside the parked car, the first driver entry
+within 30 seconds can offer the same Marine the empty passenger seat once.
+The optional `pickup` field records `aboard`, `on_foot` or a refusal with
+`reason`. The game never replaces a missing crew member.
 
 In the solo campaign map `incursion_fold_cascade`, the game starts the
 [ford encounter](../../../scripts/incursion/fold/README.md#play-the-south-ford)
@@ -472,7 +486,10 @@ The third ramp post faces the yard at placement. Other sentries look
 toward the player's arrival position. Perception controls subsequent turns.
 
 Incursion disables random major upgrades on
-its 28 spawn slots so each actor keeps the requested campaign character.
+its 29 spawn slots so each actor keeps the requested campaign character.
+The first 28 form two encounter banks. The last holds the opening passenger
+independently of objective scoring and encounter retirement.
+
 A placement mismatch reports the expected and observed character indices,
 teams and positions along with the distance from the post.
 

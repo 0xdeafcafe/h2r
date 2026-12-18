@@ -26,6 +26,8 @@ struct Request {
     weapon: String,
     #[serde(default)]
     vehicle: bool,
+    #[serde(default)]
+    passenger: bool,
     rear: bool,
     dir: i8,
 }
@@ -41,6 +43,9 @@ impl Request {
             } else {
                 Err(invalid("vehicle delivery requires the main bay and no pod"))
             };
+        }
+        if self.passenger {
+            return Err(invalid("a passenger requires a vehicle delivery"));
         }
         LOADOUT
             .into_iter()
@@ -252,7 +257,7 @@ pub(in super::super) fn install(agent: &Agent, calls: Shared) {
                     }
                     None
                 } else {
-                    let Some(ride) = Ride::prepare(m, ground) else { return Ok(None) };
+                    let Some(ride) = Ride::prepare(m, ground, req.passenger) else { return Ok(None) };
                     Some(ride)
                 };
                 Ok::<_, String>(Pass::arrival(m, hover, req.dir, req.vehicle).map(|flight| (flight, ride)))
@@ -340,6 +345,7 @@ mod tests {
             epoch: 3,
             weapon: String::new(),
             vehicle: false,
+            passenger: false,
             rear: false,
             dir: 1,
         };
@@ -353,6 +359,8 @@ mod tests {
             assert!(r.weapon().is_err());
         }
         r.dir = 1;
+        r.passenger = true;
+        assert!(r.weapon().is_err());
         r.weapon = r"objects\weapons\rifle\battle_rifle\battle_rifle".into();
         assert!(r.weapon().is_err());
         r.vehicle = true;

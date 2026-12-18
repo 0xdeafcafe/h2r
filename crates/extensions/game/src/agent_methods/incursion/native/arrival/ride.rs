@@ -247,11 +247,107 @@ pub(super) struct Ride {
     carrier: Option<u32>,
     pending: Option<PendingCall>,
     obstructed: Option<u32>,
+    passenger: Option<Passenger>,
     phase: &'static str,
 }
 
+// One placement after landing. If the Marine gets out to wait beside
+// the empty car, the first driver entry can pick them up once.
+#[derive(Default)]
+struct Passenger {
+    landed: Option<u32>,
+    pending: Option<PendingCall>,
+    receipt: Option<Value>,
+    waiting: Option<[u32; 2]>,
+}
+
+impl Passenger {
+    fn advance(
+        &mut self,
+        m: &dyn GuestMemory,
+        calls: &Shared,
+        owner: &Owner,
+        load: Load,
+        tick: u32,
+    ) {
+        if let Some(ticket) = &self.pending {
+            if let Some(result) = ticket.outcome() {
+                self.pending = None;
+                if let Some(receipt) = &mut self.receipt {
+                    receipt["pickup"] = result.unwrap_or_else(|e| json!({"reason":e.message}));
+                } else {
+                    let value =
+                        result.unwrap_or_else(|e| json!({"phase":"skipped","reason":e.message}));
+                    if let (Some(actor), Some(unit)) =
+                        (value["actor"].as_u64(), value["unit"].as_u64())
+                        && !runtime::passenger::driving(m, load.vehicle)
+                    {
+                        self.waiting = Some([actor as u32, unit as u32]);
+                    }
+                    self.receipt = Some(value);
+                }
+            }
+            return;
+        }
+        let age = tick.wrapping_sub(*self.landed.get_or_insert(tick));
+        if let Some(receipt) = &mut self.receipt {
+            let Some(crew) = self.waiting else { return };
+            if age > 900 || owner.cancelled() {
+                self.waiting = None;
+                return;
+            }
+            if !runtime::passenger::driving(m, load.vehicle) {
+                return;
+            }
+            self.waiting = None;
+            let Ok(Some((objects::BIPED, b))) = objects::get(m, DatumHandle(crew[1])) else {
+                return;
+            };
+            if b.parent(m).ok() != Some(None) {
+                return;
+            }
+            let guard = owner.clone();
+            match calls::submit_incursion(calls, move |cx, _| {
+                let guard = guard.clone();
+                async move {
+                    let pad = guard.ground;
+                    runtime::passenger::rejoin(guard, load.vehicle, load.kit.tag, pad, crew, cx)
+                        .await
+                        .map_err(unavailable)
+                }
+            }) {
+                Ok(ticket) => self.pending = Some(ticket),
+                Err(reason) => receipt["pickup"] = json!({"reason":reason}),
+            }
+            return;
+        }
+        if age < 18 {
+            return;
+        }
+        let guard = owner.clone();
+        match calls::submit_incursion(calls, move |cx, scratch| {
+            let guard = guard.clone();
+            async move {
+                runtime::passenger::board(
+                    guard.clone(),
+                    load.vehicle,
+                    load.kit.tag,
+                    guard.ground,
+                    cx,
+                    scratch,
+                )
+                .await
+                .map_err(unavailable)
+            }
+        }) {
+            Ok(ticket) => self.pending = Some(ticket),
+            Err(reason) => self.receipt = Some(json!({"phase":"skipped","reason":reason})),
+        }
+    }
+}
+
 impl Ride {
-    pub(super) fn prepare(m: &dyn GuestMemory, at: Point) -> Option<Self> {
+    pub(super) fn prepare(m: &dyn GuestMemory, at: Point, passenger: bool) -> Option<Self> {
         if !clear(m, at, None) {
             return None;
         }
@@ -261,14 +357,20 @@ impl Ride {
             carrier: None,
             pending: None,
             obstructed: None,
+            passenger: passenger.then(Passenger::default),
             phase: "reserved",
         })
     }
     pub(super) fn view(&self) -> Value {
-        json!({"phase":self.phase,"vehicle":self.load.map(|l|l.vehicle),"carrier":self.carrier})
+        json!({"phase":self.phase,"vehicle":self.load.map(|l|l.vehicle),"carrier":self.carrier,
+            "passenger":self.passenger.as_ref().and_then(|p|p.receipt.as_ref())})
     }
     pub(super) fn busy(&self) -> bool {
         self.pending.is_some()
+            || self
+                .passenger
+                .as_ref()
+                .is_some_and(|p| p.pending.is_some() || p.waiting.is_some())
     }
     pub(super) fn attached(&self, m: &dyn GuestMemory) -> Option<u32> {
         let load = self.load?;
@@ -281,7 +383,8 @@ impl Ride {
     ) -> Option<(&'static str, Point)> {
         if let Some(l) = self.load
             && l.aboard(m) == Some(false)
-            && flyover::owned(m, l.vehicle, l.kit.tag).ok()?
+            && let (objects::VEHICLE, b) = objects::get(m, DatumHandle(l.vehicle)).ok()??
+            && b.damage_flags(m).ok()? & guest_layout::object::DEPLETED == 0
         {
             return Some(("Warthog", ship::ship_position(m, l.vehicle)?));
         }
@@ -322,6 +425,11 @@ impl Ride {
                 ("lowering", true) => "released",
                 _ => "tracking",
             };
+        }
+        if matches!(self.phase, "parked" | "released")
+            && let (Some(passenger), Some(load)) = (&mut self.passenger, self.load)
+        {
+            passenger.advance(m, calls, owner, load, tick);
         }
         if self.phase == "reserved" {
             let carrier = flight

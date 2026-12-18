@@ -21,7 +21,78 @@ fn dry(link: &mut dyn GameLink, x: f32, y: f32) -> Result<Option<f32>, String> {
     }))
 }
 
-fn parked(link: &mut dyn GameLink, objects: &[Value], [cx, cy]: [f32; 2]) -> Result<bool, String> {
+// A mounted gun is itself a vehicle. Its position and that of the
+// Marine in it are local to the parent, not island coordinates.
+fn root<'a>(objects: &'a [Value], mut object: &'a Value) -> Option<&'a Value> {
+    for _ in 0..2 {
+        if object["parent"].is_null() {
+            return Some(object);
+        }
+        let parent = handle(&object["parent"])?;
+        object = objects.iter().find(|o| handle(&o["id"]) == Some(parent))?;
+    }
+    object["parent"].is_null().then_some(object)
+}
+
+fn datum(v: &Value) -> Option<u64> {
+    u32::from_str_radix(handle(v)?, 16).ok().map(u64::from)
+}
+
+// Only the original Marine aboard the original Warthog is exempt from
+// the rider veto. A passenger may have moved to the mounted gun.
+fn companion<'a>(
+    link: &mut dyn GameLink,
+    epoch: u64,
+    objects: &'a [Value],
+    player: &Value,
+) -> Result<Option<&'a str>, String> {
+    let Some(team) = player["unit"]["team"].as_u64().filter(|t| *t < 8) else {
+        return Ok(None);
+    };
+    if !link.has("incursion.arrival.status")
+        || !objects
+            .iter()
+            .any(|o| o["kind"] == "bipd" && !o["parent"].is_null())
+    {
+        return Ok(None);
+    }
+    let status = link.call("incursion.arrival.status", json!({"epoch":epoch}))?;
+    let ride = &status["ride"];
+    let crew = &ride["passenger"];
+    if status["accepted"] != true || status["epoch"] != epoch || crew["team"] != team {
+        return Ok(None);
+    }
+    for o in objects {
+        if o["kind"] != "bipd"
+            || o["parent"].is_null()
+            || o["unit"]["team"] != team
+            || !o["unit"]["player"].is_null()
+            || o["vitality"]["depleted"] != false
+            || !datum(&o["id"]).is_some_and(|id| crew["unit"] == id)
+            || !datum(&o["unit"]["actor"]).is_some_and(|actor| crew["actor"] == actor)
+        {
+            continue;
+        }
+        let Some(car) = root(objects, o) else {
+            continue;
+        };
+        if car["kind"] != "vehi" || !datum(&car["id"]).is_some_and(|id| ride["vehicle"] == id) {
+            continue;
+        }
+        let direct = handle(&o["parent"]) == handle(&car["id"]);
+        if o["unit"]["seat"] == if direct { 1 } else { 0 } {
+            return Ok(handle(&o["id"]));
+        }
+    }
+    Ok(None)
+}
+
+fn parked(
+    link: &mut dyn GameLink,
+    objects: &[Value],
+    [cx, cy]: [f32; 2],
+    ally: Option<&str>,
+) -> Result<bool, String> {
     let tag = warthog(link)?;
     for car in objects.iter().filter(|o| o["kind"] == "vehi") {
         let Some([x, y, z]) = position(car) else {
@@ -43,9 +114,12 @@ fn parked(link: &mut dyn GameLink, objects: &[Value], [cx, cy]: [f32; 2]) -> Res
             && car["up"][2].as_f64().is_some_and(|n| n >= 0.8)
             && vx.hypot(vy).hypot(vz) <= 0.35
             && (x - cx).abs().max((y - cy).abs()) < ISLAND_HALF
-            && !objects
-                .iter()
-                .any(|o| o["kind"] == "bipd" && handle(&o["parent"]) == Some(id))
+            && !objects.iter().any(|o| {
+                o["kind"] == "bipd"
+                    && !o["parent"].is_null()
+                    && !ally.is_some_and(|unit| handle(&o["id"]) == Some(unit))
+                    && root(objects, o).and_then(|r| handle(&r["id"])) == Some(id)
+            })
             && dry(link, x, y)?.is_some_and(|floor| (-0.1..=1.2).contains(&(z - floor)))
         {
             return Ok(true);
@@ -109,10 +183,11 @@ pub(in crate::director) fn recover_beach(
     else {
         return Ok(false);
     };
-    if !body["parent"].is_null()
-        || body["vitality"]["depleted"] != false
-        || !parked(link, objects, center)?
-    {
+    if !body["parent"].is_null() || body["vitality"]["depleted"] != false {
+        return Ok(false);
+    }
+    let ally = companion(link, expected, objects, body)?;
+    if !parked(link, objects, center, ally)? {
         return Ok(false);
     }
     let mut heights = BTreeMap::new();
@@ -135,18 +210,18 @@ pub(in crate::director) fn recover_beach(
                 continue;
             }
             let parent = handle(&o["parent"]);
-            let root = match parent {
-                Some(id) => objects.iter().find(|p| handle(&p["id"]) == Some(id)),
-                None => Some(o),
-            };
-            let Some([a, b, c]) = root.and_then(position) else {
+            let Some([a, b, c]) = root(objects, o).and_then(position) else {
                 return Ok(false);
             };
             let d = (x - a).hypot(y - b);
             if d < 2.5 {
                 continue 'shelter;
             }
-            if o["kind"] != "bipd" || o["vitality"]["depleted"] == true || d > 64. {
+            if o["kind"] != "bipd"
+                || o["vitality"]["depleted"] == true
+                || d > 64.
+                || ally.is_some_and(|id| handle(&o["id"]) == Some(id))
+            {
                 continue;
             }
             // A rider's head is relative to its seat, not the chassis.

@@ -10,6 +10,7 @@ use tags::geometry::TagView;
 pub use super::ai::ELITE_UNIT;
 pub(crate) mod equipment;
 pub use equipment::{EQUIPMENT, Equipment, inventory};
+pub use pathfind::incursion::KIT_SLOTS as CAMPAIGN_SLOTS;
 
 /// All three classes share one campaign map, including its resource and sound tables.
 /// Row zero remains reserved for the stage-one kit class and is never deployed.
@@ -193,7 +194,7 @@ fn validate_open(
         firefight::director::SQUAD_SLOTS
     } else {
         ai::verify_flights(&mut map, &records)?;
-        pathfind::incursion::KIT_SLOTS
+        CAMPAIGN_SLOTS
     };
     ensure!(
         records.character_palette == palette && records.squads.len() == slots + palette.len(),

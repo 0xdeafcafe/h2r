@@ -10,8 +10,27 @@ fn only_incursion_slots_disable_random_major_upgrades() {
     let park = Some([0.0; 3]);
     for (incursion, expected) in [(true, 3), (false, 0)] {
         let bank = squads(&[], 0, false, &[], park, incursion).unwrap();
-        assert_eq!(bank.len(), if incursion { 28 } else { SQUAD_SLOTS });
+        assert_eq!(bank.len(), if incursion { 29 } else { SQUAD_SLOTS });
         assert!(bank.iter().all(|slot| slot.major_upgrade == expected));
+    }
+}
+
+#[test]
+fn opening_marine_has_a_parked_slot_after_both_encounter_banks() {
+    let park = [3., -4., 1.5];
+    let slots = squads(&[], 0, false, &[], Some(park), true).unwrap();
+    let opening = &slots[pathfind::incursion::OPENING_SLOT];
+    assert_eq!(opening.name, "ff_slot_28");
+    assert_eq!(slots.last().unwrap().name, opening.name);
+    assert_eq!((opening.normal_count, opening.insane_count), (0, 0));
+    assert_eq!(opening.character, -1);
+    assert_eq!((opening.initial_zone, opening.initial_order), (-1, -1));
+    assert_eq!(opening.starting_locations.len(), OPEN_STARTS);
+    for start in &opening.starting_locations {
+        assert_eq!((start.position, start.reference_frame), (park, -1));
+    }
+    for (i, squad) in slots.iter().enumerate() {
+        assert_eq!(squad.name, format!("ff_slot_{i:02}"));
     }
 }
 

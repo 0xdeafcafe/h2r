@@ -60,7 +60,10 @@ const RAMP_DEPTHS: [[f32; 6]; 4] = [
 ];
 pub const FORMATIONS: u8 = RAMP_DEPTHS.len() as u8;
 pub const MAX_DEFENDERS: usize = RAMP_START + RAMP_DEPTHS[0].len();
-pub const KIT_SLOTS: usize = 2 * (MAX_DEFENDERS + 1);
+/// Reserve the opening Marine after both rotating encounter banks. The
+/// opening vehicle can outlive a site even when both banks run at capacity.
+pub const OPENING_SLOT: usize = 2 * (MAX_DEFENDERS + 1);
+pub const KIT_SLOTS: usize = OPENING_SLOT + 1;
 
 // Trade two Grunt posts in the same hunt order. The first six defenders
 // then cover all three floors, even when the Director grants relief.
@@ -448,7 +451,8 @@ mod tests {
     #[test]
     fn every_formation_uses_separated_bound_posts_on_its_assigned_floor() {
         assert_eq!(MAX_DEFENDERS, 13);
-        assert_eq!(KIT_SLOTS, 28);
+        assert_eq!(OPENING_SLOT, 28);
+        assert_eq!(KIT_SLOTS, 29);
         for index in 1..=4 {
             for y in OFFSETS {
                 let q = quads(index, y).unwrap();

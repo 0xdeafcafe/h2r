@@ -7,7 +7,7 @@ mod stream;
 mod support;
 pub use navigation::{Beach, Join, Walk, joins, walk};
 pub use pathfind::incursion::{
-    BEACHES, FLIGHTS, FORMATIONS, LANDING_GUARDS, MAX_DEFENDERS, OFFSETS, RAMP_START,
+    BEACHES, FLIGHTS, FORMATIONS, LANDING_GUARDS, MAX_DEFENDERS, OFFSETS, OPENING_SLOT, RAMP_START,
     STORES_OFFSETS, beach_index, beach_posts, checked_posts, defender_surface, defenders,
     environment, formation, profile,
 };

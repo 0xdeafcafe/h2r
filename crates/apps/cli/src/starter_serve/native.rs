@@ -31,7 +31,8 @@ fn campaign_key(base_key: &str, tree: &Path) -> Result<(String, Vec<&'static str
     use tags::repo::{TagKey, TagRepo};
     let repo = TagRepo::for_map(tree, open::CAMPAIGN_DONOR)?;
     let mut hash = Sha256::new();
-    hash.update(b"incursion-campaign-outskirts-v8");
+    hash.update(b"incursion-campaign-outskirts-v9");
+    hash.update((open::CAMPAIGN_SLOTS as u32).to_le_bytes());
     let mut expected = Vec::new();
     // The optional crate can become available after a partial tag install.
     // Treat its absence as a distinct input, so it never pins a stale kit.
@@ -165,8 +166,9 @@ pub(crate) fn prepare(data: &Path, kit_data: &Path) -> Result<()> {
     {
         let equipment = open::inventory(&bytes)?.join(", ");
         eprintln!(
-            "play: verified cached Incursion Open kit {} (28 slots, 8 starts each, campaign Marine, Elite and Grunt, ramp and stores orders, {equipment}, input {input})",
-            output.display()
+            "play: verified cached Incursion Open kit {} ({} slots, 8 starts each, campaign Marine, Elite and Grunt, ramp and stores orders, {equipment}, input {input})",
+            output.display(),
+            open::CAMPAIGN_SLOTS
         );
         return Ok(());
     }
@@ -199,8 +201,9 @@ pub(crate) fn prepare(data: &Path, kit_data: &Path) -> Result<()> {
         .with_context(|| format!("saving {}", stamp.display()))?;
     let equipment = inventory.join(", ");
     eprintln!(
-        "play: built and verified Incursion Open kit {} (28 slots, 8 starts each, campaign Marine, Elite and Grunt, ramp and stores orders, {equipment}, input {input})",
-        output.display()
+        "play: built and verified Incursion Open kit {} ({} slots, 8 starts each, campaign Marine, Elite and Grunt, ramp and stores orders, {equipment}, input {input})",
+        output.display(),
+        open::CAMPAIGN_SLOTS
     );
     Ok(())
 }

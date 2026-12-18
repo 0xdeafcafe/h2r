@@ -1051,6 +1051,16 @@ fn casts(calls: &[GuestCall]) -> usize {
 }
 
 #[test]
+fn incursion_marine_only_leaves_the_ramp_for_the_single_opening_seat() {
+    let opening = agent::hot::region::OPENING_SLOT as u16;
+    assert!(incursion_marine_zone(opening, ::firefight::NO_ZONE, 1));
+    assert!(!incursion_marine_zone(opening, ::firefight::NO_ZONE, 2));
+    assert!(!incursion_marine_zone(opening, 0, 1));
+    assert!(!incursion_marine_zone(opening - 1, ::firefight::NO_ZONE, 1));
+    assert!(incursion_marine_zone(opening - 1, 0, 1));
+}
+
+#[test]
 fn incursion_marine_takes_the_players_team_only_on_the_private_route() {
     let mut kit = layout();
     kit.bases.clear();
