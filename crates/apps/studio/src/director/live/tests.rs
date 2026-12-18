@@ -4,6 +4,12 @@ use super::*;
 use crate::director::obs::GameLink;
 use base64::{Engine, engine::general_purpose::STANDARD};
 
+/// Patches an island destination adds beyond its 48 mainland patches.
+fn island_extra(design: &Value) -> usize {
+    serde_json::from_value::<place::Design>(design.clone())
+        .map_or(0, |d| place::island_patches(&d) as usize)
+}
+
 fn proposal(id: u64, revision: u64) -> Value {
     json!({"run":"trial","epoch":17,"revision":revision,"observation":id,"reason":"driver turned back",
         "action":"plan","design":{"kind":"shore","side":"south","exit":"pass","approach":"split","scale":"wide"},
@@ -447,9 +453,8 @@ impl GameLink for Game {
                         assert_eq!(status["history"][index - 1], status["current"]["design"]);
                         assert_eq!(status["geometry"]["design"], status["current"]["design"]);
                         assert_eq!(status["counts"]["at"]["map_ticks"], settled - 3);
-                        let islands = status["history"].as_array().unwrap().iter()
-                            .filter(|design| design["environment"] == "island").count();
-                        assert_eq!(status["journey_counts"]["patches"], (index + 1) * 48 + islands * 4);
+                        let islands: usize = status["history"].as_array().unwrap().iter().map(island_extra).sum();
+                        assert_eq!(status["journey_counts"]["patches"], (index + 1) * 48 + islands);
                         assert!(handle.observe(false).is_null());
                         return Err("session.when: timed out before the condition held".into());
                     }
@@ -1447,10 +1452,10 @@ fn neural_traversal_revises_through_the_gate_and_remembers_only_publications() {
             }
         }
         assert_eq!(history.len(), 2);
-        let islands = history.iter().filter(|d| d["environment"] == "island").count();
+        let islands: usize = history.iter().map(island_extra).sum();
         assert_eq!(
             game.shared.lock().unwrap().info["journey_counts"]["patches"],
-            144 + islands * 4
+            144 + islands
         );
     }
 }

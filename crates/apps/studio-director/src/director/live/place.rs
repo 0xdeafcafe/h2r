@@ -184,6 +184,15 @@ enum Opening {
     Alpine,
 }
 
+/// Terrain patches an island destination adds beyond its 48 mainland
+/// patches: a square of 2, 3 or 4 a side, or none for other environments.
+pub fn island_patches(design: &Design) -> u32 {
+    match (design.environment, design.shape) {
+        (Some(Environment::Island), Some(shape)) => u32::from(ground::island_sides(shape)).pow(2),
+        _ => 0,
+    }
+}
+
 pub fn opening(design: Design) -> Result<Place, String> {
     if design.shape.is_none() || design.section.is_some() || design.environment.is_some() {
         return Err("opening requires shape and no destination section".into());

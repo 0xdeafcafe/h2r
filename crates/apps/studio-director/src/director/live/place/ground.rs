@@ -17,7 +17,6 @@ mod opening;
 mod pass;
 mod road;
 mod sediment;
-#[cfg(test)]
 pub(super) use coast::island_sides;
 pub(super) use coast::{causeway_sections, peninsula};
 pub(super) use fork::CROSSING;
