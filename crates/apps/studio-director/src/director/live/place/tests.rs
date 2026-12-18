@@ -741,3 +741,88 @@ fn a_peninsula_joins_the_same_island_by_a_dry_causeway_both_ways() {
         }
     }
 }
+
+#[test]
+fn larger_islands_hold_a_level_camp_with_cover_and_a_trail_and_a_peninsula_guards_its_causeway() {
+    use pathfind::incursion::{CAMP_Z, CROSSING_POST, beach_posts, camp_posts};
+    let block = |id: String, [x, y, z]: Point| crate::director::site::Instance {
+        id,
+        hulls: vec![crate::director::site::Hull {
+            faces: vec![],
+            planes: vec![
+                [1., 0., 0., x + 0.5], [-1., 0., 0., -x + 0.5],
+                [0., 1., 0., y + 0.5], [0., -1., 0., -y + 0.5],
+                [0., 0., 1., z + 2.], [0., 0., -1., -z],
+            ],
+        }],
+    };
+    let mut seen = [0; 3];
+    for (k, (index, side)) in [(1, Side::North), (2, Side::South), (3, Side::North), (4, Side::South)]
+        .into_iter()
+        .enumerate()
+    {
+        for size in [0, 128, 255] {
+            for joined in [false, true] {
+                // Spread the other bytes, which bend, lift and cut the ground.
+                let byte = |a: usize, b: usize| ((a * k + b) % 256) as u8;
+                let mut shape = [
+                    byte(37, 11), byte(61, 128 * usize::from(size == 255)), byte(83, 5), size,
+                    byte(97, 40), byte(53, 200), byte(71, 9), byte(29, 3),
+                ];
+                shape[1] = (shape[1] & !64) | if joined { 64 } else { 0 };
+                let design = Design {
+                    environment: Some(Environment::Island),
+                    kind: Kind::Shore,
+                    side,
+                    shape: Some(shape),
+                    ..Default::default()
+                };
+                let mut site = build(index, &design).unwrap_or_else(|e| panic!("{design:?}: {e}"));
+                let checks = site.report["checks"].clone();
+                let sides = super::ground::island_sides(shape);
+                seen[usize::from(sides - 2)] += 1;
+                let bank = 56 * site.yard[1].signum() as i32;
+                let camp = &checks["island_camp"];
+                if sides == 2 {
+                    assert!(camp.is_null(), "{design:?}");
+                    assert!(!site.instances.iter().any(|i| i.id.contains(".island_camp:")));
+                } else {
+                    let posts: [Point; 4] = serde_json::from_value(camp["posts"].clone()).unwrap();
+                    assert_eq!(posts, camp_posts(index as u8, bank).unwrap());
+                    assert!(posts.iter().all(|p| p[2] == CAMP_Z));
+                    assert_eq!(camp["cover"], 4);
+                    assert_eq!(camp["trail"]["reversible"], true);
+                    assert!(camp["trail"]["max_grade_deg"].as_f64().unwrap() <= 15.);
+                }
+                let guard = &checks["causeway_guard"];
+                if joined {
+                    let post = beach_posts(index as u8, bank).unwrap()[CROSSING_POST];
+                    assert_eq!(serde_json::from_value::<Point>(guard["post"].clone()).unwrap(), post);
+                } else {
+                    assert!(guard.is_null(), "{design:?}");
+                }
+                if sides == 2 || joined {
+                    continue;
+                }
+                // A crate on the camp floor, a missing cover bed or a rock
+                // on the trail each fail the check.
+                let posts = camp_posts(index as u8, bank).unwrap();
+                let mid = [0.5 * (posts[0][0] + posts[1][0]), posts[0][1], CAMP_Z];
+                site.instances.push(block(format!("live.{index}.test_crate:0"), mid));
+                let why = check::verify(&site, &site.alternative).unwrap_err();
+                assert!(why.contains("solid across the camp floor"), "{why}");
+                site.instances.pop();
+                let at = site.instances.iter().position(|i| i.id.ends_with(".island_camp:0")).unwrap();
+                let cover = site.instances.remove(at);
+                let why = check::verify(&site, &site.alternative).unwrap_err();
+                assert!(why.contains("has no cover"), "{why}");
+                site.instances.push(cover);
+                let on: Point = serde_json::from_value(camp["trail"]["waypoints"][6].clone()).unwrap();
+                site.instances.push(block(format!("live.{index}.test_rock:0"), on));
+                let why = check::verify(&site, &site.alternative).unwrap_err();
+                assert!(why.contains("camp"), "{why}");
+            }
+        }
+    }
+    assert_eq!(seen, [8, 8, 8]);
+}

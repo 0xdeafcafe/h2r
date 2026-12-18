@@ -17,7 +17,7 @@ mod opening;
 mod pass;
 mod road;
 mod sediment;
-pub(super) use coast::island_sides;
+pub(super) use coast::{CAMP_TRAIL, IslandFrame, island_extent, island_frame, island_sides};
 pub(super) use coast::{causeway_sections, peninsula};
 pub(super) use fork::CROSSING;
 
@@ -239,8 +239,8 @@ impl Layout {
     fn sample(&self, u: f32, y: f32) -> [f32; 5] {
         if self.design.environment == Some(super::Environment::Island)
             && let Some(shape) = self.design.shape
-            && let (wide, far) = coast::island_extent(shape)
-            && (u - ISLAND_U).abs() <= wide
+            && let ([west, east], far) = coast::island_extent(shape)
+            && (west..=east).contains(&(u - ISLAND_U))
             && (ISLAND_V - ISLAND_HALF..=far).contains(&(y * self.side()))
         {
             return coast::island(shape, u, y * self.side());
@@ -691,13 +691,13 @@ impl Layout {
             && let Some(shape) = self.design.shape
         {
             // The island grows outward from the fixed near edge.
-            let (wide, far) = coast::island_extent(shape);
+            let ([west, east], far) = coast::island_extent(shape);
             let x = self.x + ISLAND_U;
             let near = ISLAND_V - ISLAND_HALF;
             let [a, b] = [near, far].map(|v| self.side() * v);
             let cell = |w: f32| (w / 32.).round() as i32;
             let rows = cell(a.min(b))..cell(a.max(b));
-            columns.extend((cell(x - wide)..cell(x + wide)).map(|cx| (cx, rows.clone())));
+            columns.extend((cell(x + west)..cell(x + east)).map(|cx| (cx, rows.clone())));
         }
         let gorge = self.design.environment == Some(super::Environment::Gorge);
         let beach = self.opening() == Some(Opening::Beach);

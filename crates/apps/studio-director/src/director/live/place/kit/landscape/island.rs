@@ -5,11 +5,13 @@
 
 mod abutment;
 mod cache;
+mod camp;
 mod crag;
 mod signal;
 
 use super::shorefront::fragment;
 use super::{Ground, Kit, Layout, Patch, Stream, ledge, loft, shore_bed, site, templates};
+use crate::director::live::place::ground;
 use agent_proto::hot::{ISLAND_HALF, ISLAND_U, ISLAND_V, SEA_LEVEL};
 
 const SHELL: &str = "starter/forerunner_wall";
@@ -290,27 +292,30 @@ fn access(at: [f32; 3], side: f32) -> (Vec<site::Hull>, [site::Hull; 4]) {
 pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result<(), String> {
     let side = layout.side();
     let centre = [layout.x + ISLAND_U, side * ISLAND_V, 0.];
-    // Read the quantized island patches alone. The empty sea between here
-    // and the mainland needs neither a raster nor extrapolated heights.
-    let n = (4. * ISLAND_HALF) as usize + 1;
+    let shape = layout.design.shape.ok_or("island needs a terrain shape")?;
+    // Read the quantized island patches alone, over the island's whole
+    // span. The empty sea between here and the mainland needs neither a
+    // raster nor extrapolated heights.
+    let ([west, east], far) = ground::island_extent(shape);
+    let near = ISLAND_V - ISLAND_HALF;
+    let size = [(2. * (east - west)) as usize + 1, (2. * (far - near)) as usize + 1];
     let mut ground = Ground {
-        at: [centre[0] - ISLAND_HALF, centre[1] - ISLAND_HALF],
-        size: [n, n],
+        at: [centre[0] + west, if side > 0. { near } else { -far }],
+        size,
         step: 0.5,
-        z: vec![None; n * n],
+        z: vec![None; size[0] * size[1]],
     };
     for p in patches {
         let [x, y] = std::array::from_fn(|i| (p.at[i] * 32 - ground.at[i] as i32) * 2);
-        if x < 0 || y < 0 || x + 64 >= n as i32 || y + 64 >= n as i32 {
+        if x < 0 || y < 0 || x + 64 >= size[0] as i32 || y + 64 >= size[1] as i32 {
             continue;
         }
         for j in 0..=64 {
             for i in 0..=64 {
-                ground.z[(y as usize + j) * n + x as usize + i] = Some(p.z(i, j));
+                ground.z[(y as usize + j) * size[0] + x as usize + i] = Some(p.z(i, j));
             }
         }
     }
-    let shape = layout.design.shape.ok_or("island needs a terrain shape")?;
     let relief = f32::from(shape[4]) / 255.;
     let cut = f32::from(shape[5]) / 255.;
     let mut rng = Stream::new(u32::from_le_bytes([shape[4], shape[5], shape[6], shape[7]]));
@@ -487,6 +492,14 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
         id: format!("{}.island_cache:0", kit.prefix),
         hulls: fittings,
     });
+    // A larger island's extra ground: its own stream, so the landing kit
+    // above is the same on every size.
+    let [cover, stone] = camp::dress(shape, &ground, &anchor, [&warm, &wet])?;
+    for (name, hulls) in [("island_camp", cover), ("island_ridge", stone)] {
+        if !hulls.is_empty() {
+            kit.items.push(site::Instance { id: format!("{}.{name}:0", kit.prefix), hulls });
+        }
+    }
     Ok(())
 }
 
@@ -576,7 +589,10 @@ mod tests {
                 items: Vec::new(),
             };
             dress(&layout, &mut kit, &layout.ground().unwrap()).unwrap();
-            assert_eq!(kit.items.len(), 6);
+            // Six batches on the 64 wu island; a larger one adds the camp
+            // cover and the ridge and beach stone.
+            let larger = crate::director::live::place::ground::island_sides([byte; 8]) > 2;
+            assert_eq!(kit.items.len(), 6 + 2 * usize::from(larger));
             assert!(kit.items.iter().all(|i| i.hulls.len() <= site::MAX_HULLS));
             let cx = layout.x + ISLAND_U;
             let point = |u: f32, v: f32| [cx + u, layout.side() * (ISLAND_V + v), 2.5];
@@ -613,7 +629,10 @@ mod tests {
             }
             // Project the whole reef, including buried toes. A crest
             // clear of the concrete can still bury the foot of the wall.
-            let (reef, building) = kit.items.split_at(3);
+            // The building is the lookout, its access and the cache; a larger
+            // island's extras follow them, well beyond the reef.
+            let (reef, rest) = kit.items.split_at(3);
+            let building = &rest[..3];
             for rock in reef.iter().flat_map(|i| &i.hulls) {
                 let separated = (0..2).any(|axis| {
                     let extent = |h: &site::Hull| {

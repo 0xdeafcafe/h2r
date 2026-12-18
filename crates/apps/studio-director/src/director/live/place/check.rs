@@ -770,6 +770,22 @@ pub(super) fn verify(place: &Place, alternative: &[Point]) -> Result<Value, Stri
         checks["sea_drive"] = sea::crossing(&world, place, &spit)?;
         checks["lookout_walk"] = sea::lookout(&world, place)?;
     }
+    // A larger island holds a second encounter area; a peninsula's
+    // causeway has a guard at its island end.
+    if island && let Some(shape) = place.shape {
+        if super::ground::island_sides(shape) >= 3 {
+            let cover: Vec<_> = place
+                .instances
+                .iter()
+                .filter(|i| i.id.ends_with(".island_camp:0"))
+                .flat_map(|i| &i.hulls)
+                .collect();
+            checks["island_camp"] = sea::camp(&world, place, &cover)?;
+        }
+        if !spit.is_empty() {
+            checks["causeway_guard"] = sea::causeway_guard(&world, place)?;
+        }
+    }
     Ok(checks)
 }
 

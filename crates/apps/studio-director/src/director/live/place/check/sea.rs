@@ -1,8 +1,10 @@
 //! An island is an offshore extension of its mainland seafront. Verify
 //! the quantized beaches, the actual submerged support and both landfalls.
-use super::{Place, World};
+use super::{Place, Point, World};
 use crate::director::site::Hull;
 use agent_proto::hot::{COAST_BOUNDS, ISLAND_HALF, ISLAND_U, ISLAND_V, SEA_LEVEL, SHOAL_Z};
+use crate::director::live::place::ground::CAMP_TRAIL;
+use pathfind::incursion::{CAMP_OFFSET, CROSSING_POST};
 use serde_json::{Value, json};
 
 pub(super) fn lookout(world: &World<'_>, place: &Place) -> Result<Value, String> {
@@ -190,4 +192,124 @@ fn causeway(world: &World<'_>, spit: &[&Hull], line: &[[f32; 3]]) -> Result<(f32
         }
     }
     Ok((steepest, lowest))
+}
+
+/// The camp on a 96 or 128 wu island, its second encounter area. Both
+/// navigation quads lie level at CAMP_Z on one published patch each with
+/// nothing solid across them, every post has standing room, each guard
+/// has a cover bed in front, and a trail from the beach saddle reaches the
+/// camp on foot both ways.
+pub(super) fn camp(world: &World<'_>, place: &Place, cover: &[&Hull]) -> Result<Value, String> {
+    use pathfind::incursion::{CAMP_Z, camp_posts, camp_quads, intersects};
+    let x = place.entry[0] - 8.;
+    let side = place.yard[1].signum();
+    let index = ((x - 224.) / 256.) as u8 + 1;
+    let y = 56 * side as i32;
+    let quads = camp_quads(index, y)?;
+    let posts = camp_posts(index, y)?;
+    for q in &quads {
+        let [x0, y0, _] = q[0];
+        let [x1, y1, _] = q[2];
+        if (x0 / 32.).floor() != ((x1 - 0.01) / 32.).floor()
+            || (y0 / 32.).floor() != ((y1 - 0.01) / 32.).floor()
+        {
+            return Err("camp quad straddles a patch seam".into());
+        }
+        for i in 0..=((x1 - x0) * 2.) as i32 {
+            for j in 0..=((y1 - y0) * 2.) as i32 {
+                let [u, v] = [x0 + 0.5 * i as f32, y0 + 0.5 * j as f32];
+                let z = world.z(u, v)?;
+                if z != CAMP_Z {
+                    return Err(format!("camp floor not level at {u},{v}: {z}"));
+                }
+            }
+        }
+    }
+    // The live binding sweeps a standing body across both quads.
+    let [x0, y0, z] = quads[0][0];
+    let [x1, y1, _] = quads[1][2];
+    let mid = 0.5 * (y0 + y1);
+    if world
+        .solids
+        .iter()
+        .any(|h| intersects(&h.planes, [x0, mid, z], [x1, mid, z], 0., 1.72, mid - y0))
+    {
+        return Err("solid across the camp floor".into());
+    }
+    for p in posts {
+        world.footing(p, z).map_err(|e| format!("camp post: {e}"))?;
+    }
+    // Something solid stands within five units in front of each guard,
+    // across the line towards the landing at crouching height.
+    for p in &posts[..2] {
+        let [px, py, pz] = *p;
+        let low = [px, py, pz + 0.5];
+        let ahead = [px, py - side * 5., pz + 0.5];
+        if !cover.iter().any(|h| intersects(&h.planes, low, ahead, 0., 0., 0.)) {
+            return Err(format!("camp guard at {px},{py} has no cover"));
+        }
+    }
+    // From the saddle up the dry passage onto the graded trail, then to
+    // the middle of the camp's west quad.
+    let trail: Vec<[f32; 2]> = [[0., -3.25], [-2., 8.]]
+        .into_iter()
+        .chain(CAMP_TRAIL.iter().map(|&[u, v, _]| [u, v]))
+        .chain([[CAMP_OFFSET[0] - 2.75, CAMP_OFFSET[1]]])
+        .collect();
+    let local = |[u, v]: [f32; 2]| [x + ISLAND_U + u, side * (ISLAND_V + v)];
+    let mut line: Vec<Point> = Vec::new();
+    for pair in trail.windows(2) {
+        let ([a, b], [c, d]) = (local(pair[0]), local(pair[1]));
+        let steps = ((c - a).hypot(d - b) * 2.).ceil() as usize;
+        for n in 0..steps {
+            let t = n as f32 / steps as f32;
+            let [u, v] = [a + t * (c - a), b + t * (d - b)];
+            line.push([u, v, world.z(u, v)?]);
+        }
+    }
+    let [u, v] = local(trail[trail.len() - 1]);
+    line.push([u, v, world.z(u, v)?]);
+    let grade = world.environment_walk(&line, ["out to camp", "back to landing"])?;
+    let waypoints: Vec<Point> = trail
+        .iter()
+        .map(|&p| {
+            let [u, v] = local(p);
+            world.z(u, v).map(|z| [u, v, z])
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(json!({
+        "posts": posts, "quads": quads, "cover": cover.len(),
+        "trail": {"waypoints": waypoints, "max_grade_deg": grade, "reversible": true},
+    }))
+}
+
+/// On a peninsula a guard holds the island end of the causeway from the
+/// west alternate post on the beach saddle. It has standing room and sees
+/// the spit's last section over both the landing and every solid.
+pub(super) fn causeway_guard(world: &World<'_>, place: &Place) -> Result<Value, String> {
+    use pathfind::incursion::{beach_posts, intersects};
+    let shape = place.shape.ok_or("a causeway needs its terrain shape")?;
+    let x = place.entry[0] - 8.;
+    let side = place.yard[1].signum();
+    let index = ((x - 224.) / 256.) as u8 + 1;
+    let post = beach_posts(index, 56 * side as i32)?[CROSSING_POST];
+    world.footing(post, post[2]).map_err(|e| format!("causeway guard: {e}"))?;
+    let sections = crate::director::live::place::ground::causeway_sections(shape);
+    let ([u, v], _) = *sections.last().ok_or("causeway without sections")?;
+    let (u, v) = (x + u, side * v);
+    let end = [u, v, world.z(u, v)? + 1.];
+    let eye = [post[0], post[1], post[2] + 1.2];
+    let length = (end[0] - eye[0]).hypot(end[1] - eye[1]);
+    let steps = (length * 2.).ceil() as usize;
+    for n in 1..steps {
+        let t = n as f32 / steps as f32;
+        let p: Point = std::array::from_fn(|i| eye[i] + t * (end[i] - eye[i]));
+        if world.z(p[0], p[1])? >= p[2] - 0.1 {
+            return Err(format!("causeway guard: the landing hides the spit at {p:?}"));
+        }
+    }
+    if world.solids.iter().any(|h| intersects(&h.planes, eye, end, 0., 0., 0.)) {
+        return Err("causeway guard: a solid hides the spit".into());
+    }
+    Ok(json!({"post": post, "watches": end, "distance": length}))
 }
