@@ -21,7 +21,7 @@ mod strand;
 fn shard(rng: &mut Stream, width: f32, height: f32) -> [[[f32; 3]; 6]; 3] {
     let (sin, cos) = (rng.unit() * TAU).sin_cos();
     let depth = width * rng.range(0.49, 0.89);
-    let lean = rng.range(-0.33, 0.33);
+    let lean = rng.range(-0.16, 0.16);
     let tilt = rng.range(-0.31, 0.31);
     let points: [_; 6] =
         std::array::from_fn(|i| ((i as f32 + rng.signed() * 0.21) * (TAU / 6.)).sin_cos());
@@ -46,6 +46,18 @@ fn shard(rng: &mut Stream, width: f32, height: f32) -> [[[f32; 3]; 6]; 3] {
 // outward-rounded rectangle. The highest point of the inclined toe plane
 // is a corner. Translate the entire ring to keep the sides planar.
 fn bury_toe(ground: &Ground, at: [f32; 3], toe: &mut [[f32; 3]; 6]) -> Result<(), String> {
+    seat_toe(ground, at, toe, 0.)
+}
+
+// As `bury_toe`, but sink the toe's highest corner a tenth of the rock's
+// height below the lowest ground, and at least half a unit, so a tall
+// rock is seated in the ground rather than set down on it.
+fn seat_toe(
+    ground: &Ground,
+    at: [f32; 3],
+    toe: &mut [[f32; 3]; 6],
+    height: f32,
+) -> Result<(), String> {
     let mut lo = ground.size;
     let mut hi = [0usize; 2];
     let mut top = f32::NEG_INFINITY;
@@ -67,7 +79,7 @@ fn bury_toe(ground: &Ground, at: [f32; 3], toe: &mut [[f32; 3]; 6]) -> Result<()
             floor = floor.min(z.ok_or_else(|| format!("missing terrain below cliff at {at:?}"))?);
         }
     }
-    let drop = (top - floor + 0.5).max(0.);
+    let drop = (top - floor + (0.1 * height).max(0.5)).max(0.);
     for p in toe {
         p[2] -= drop;
     }
@@ -84,6 +96,30 @@ fn ledge(
     rise: f32,
     mat: &str,
 ) -> Result<site::Hull, String> {
+    ledge_crowned(rng, ground, at, span, rise, mat, [0.17, 0.39])
+}
+
+// A cliff rib's ledge keeps a broad tilted crest: a bench, not a cone.
+fn bench(
+    rng: &mut Stream,
+    ground: &Ground,
+    at: [f32; 3],
+    span: f32,
+    rise: f32,
+    mat: &str,
+) -> Result<site::Hull, String> {
+    ledge_crowned(rng, ground, at, span, rise, mat, [0.36, 0.58])
+}
+
+fn ledge_crowned(
+    rng: &mut Stream,
+    ground: &Ground,
+    at: [f32; 3],
+    span: f32,
+    rise: f32,
+    mat: &str,
+    [narrow, broad]: [f32; 2],
+) -> Result<site::Hull, String> {
     let side = at[1].signum();
     let skew = rng.range(-0.18, 0.18);
     let dip = rng.range(-0.15, 0.15);
@@ -93,7 +129,7 @@ fn ledge(
         angle.sin_cos()
     });
     let reach = rng.range(0.66, 0.87);
-    let crown = rng.range(0.17, 0.39);
+    let crown = rng.range(narrow, broad);
     // Shrink about one eccentric point inside the hexagon. The closest
     // possible edge is cos(1.32 * pi/6) from the centre, beyond this pivot.
     // Every section thus stays inside the same projected route clearance.
@@ -110,7 +146,7 @@ fn ledge(
         })
     };
     let mut toe = ring(1., -0.5 * rise);
-    bury_toe(ground, at, &mut toe)?;
+    seat_toe(ground, at, &mut toe, 1.5 * rise)?;
     let shoulder = ring(0.79, rise * (2. * reach - 1.));
     let crest = ring(crown, rise);
     Ok(loft(at, [toe, shoulder, crest], mat))
@@ -181,7 +217,7 @@ fn joint(
         })
     };
     let mut toe = ring(1., -0.22);
-    bury_toe(ground, at, &mut toe)?;
+    seat_toe(ground, at, &mut toe, 1.22 * rise)?;
     Ok(loft(at, [toe, ring(shoulder, lip), ring(crown, 1.)], mat))
 }
 
@@ -408,7 +444,6 @@ impl Layout {
         let shore = self.index != 0 && self.design.kind == Kind::Shore;
         let mut parts = Vec::new();
         let mut strand = 0..0;
-        let mut outer_bank = None;
         if self.index == 0 {
             // Leave the crest open on the lookout side. The lower wash
             // runs between successive tongues of rock and the centre fin.
@@ -435,7 +470,6 @@ impl Layout {
             // A wide line over the beach crest runs out along y=29. Seat
             // the whole cluster beyond it, including its little inside toe.
             if self.opening() == Some(Opening::Beach) {
-                outer_bank = Some(parts.len());
                 parts.push((115., 35., 5.2));
             } else {
                 parts.push((116., 31., 5.2));
@@ -537,10 +571,10 @@ impl Layout {
                 hulls.push(if beach {
                     shore_bed(&mut rng, &ground, at, width * size, height * rise, mat)?
                 } else {
+                    // Seat every shard: on a slope its base ring would
+                    // otherwise stand clear of the low side.
                     let mut rings = shard(&mut rng, width * size, height * rise);
-                    if outer_bank == Some(i) {
-                        bury_toe(&ground, at, &mut rings[0])?;
-                    }
+                    seat_toe(&ground, at, &mut rings[0], 1.62 * height * rise)?;
                     loft(at, rings, mat)
                 });
             }
@@ -694,11 +728,15 @@ impl Layout {
                     shore_bed(&mut rng, &ground, back, span * 0.59, rise, mat)?,
                 ]
             } else {
-                let rib = ledge(&mut rng, &ground, main, span, rise, mat)?;
-                let spur = ledge(&mut rng, &ground, foot, span * 0.83, rise * 0.48, mat)?;
-                let mut stone = shard(&mut rng, span * 0.56, rise * 1.21);
-                bury_toe(&ground, back, &mut stone[0])?;
-                vec![rib, spur, loft(back, stone, mat)]
+                // A rib, its lower spur and a backing mass that steps up
+                // behind them. The backing is a broad block no taller than
+                // the rib, so no column of bedded stone stands proud of the
+                // cliff.
+                let rib = bench(&mut rng, &ground, main, span, rise, mat)?;
+                let spur = bench(&mut rng, &ground, foot, span * 0.83, rise * 0.48, mat)?;
+                let mut block = shard(&mut rng, span * 0.68, rise * 0.92);
+                seat_toe(&ground, back, &mut block[0], 1.5 * rise)?;
+                vec![rib, spur, loft(back, block, mat)]
             };
             kit.items.push(site::Instance {
                 id: format!("{}.wall:{i}", kit.prefix),
