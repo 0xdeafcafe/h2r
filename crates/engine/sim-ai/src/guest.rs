@@ -619,10 +619,15 @@ fn retain_records<T: RecordImage + 'static, M: Mem + ?Sized>(
 /// leaves it, and a record the port borrowed and left as it was writes nothing, so its pages stay
 /// unwritten for the next watched crossing ([`Ai::refresh_with`]).
 fn store_runs<M: MemMut + ?Sized>(m: &mut M, at: u32, bytes: &[u8]) -> Result<(), Fault> {
-    let mut held = take_buf(bytes.len());
-    m.read_bytes(at, &mut held)?;
+    with_buf(bytes.len(), |held| {
+        m.read_bytes(at, held)?;
+        write_differences(m, at, bytes, held)
+    })
+}
+
+fn write_differences<M: MemMut + ?Sized>(m: &mut M, at: u32, bytes: &[u8], held: &[u8]) -> Result<(), Fault> {
     let mut i = 0;
-    let r = loop {
+    loop {
         // A dirty actor usually changes a few fields in a large image.
         // Compare equal blocks in bulk, then locate the exact first byte
         // of a run. The writes must not include any block padding.
@@ -648,9 +653,7 @@ fn store_runs<M: MemMut + ?Sized>(m: &mut M, at: u32, bytes: &[u8]) -> Result<()
         }
         // The equal bytes after end have already been checked.
         i = j;
-    };
-    give_buf(held);
-    r
+    }
 }
 
 /// Equal bytes between two changed ones that [`store_runs`] still stores in one run.
@@ -741,29 +744,27 @@ fn import_block<T: RecordImage, M: Mem + ?Sized>(g: &Globals<'_, M>, at: u32) ->
 /// `held` is what the last read or scatter found the guest's bytes to be: a block that encodes to
 /// them again is not read from the guest (debug builds check the guest still holds them), and
 /// `held` is the block's bytes after.
-fn scatter_block<T: RecordImage, M: MemMut + ?Sized>(m: &mut M, at: u32, block: &T, held: &mut BlockImage) -> Result<(), Fault> {
+fn scatter_block<M: MemMut + ?Sized>(m: &mut M, at: u32, image: &[u8], held: &mut BlockImage) -> Result<(), Fault> {
     let addr = global(&*m, at)?;
     if addr == 0 {
         return Ok(());
     }
-    let image = block.to_retail();
     if held.addr == addr && held.image == image {
         BLOCKS_SKIPPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if cfg!(debug_assertions) {
-            let mut now = vec![0u8; image.len()];
-            m.read_bytes(addr, &mut now)?;
-            assert_eq!(now, image, "the AI block at {at:#x} changed in the guest since the store last read it");
+            with_buf(image.len(), |now| {
+                m.read_bytes(addr, now)?;
+                assert_eq!(now, image, "the AI block at {at:#x} changed in the guest since the store last read it");
+                Ok(())
+            })?;
         }
         return Ok(());
     }
     BLOCKS_COMPARED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut now = take_buf(image.len());
-    m.read_bytes(addr, &mut now)?;
-    if now != image {
-        m.write_bytes(addr, &image)?;
-    }
-    give_buf(now);
-    *held = BlockImage { addr, image };
+    store_changed(m, addr, image)?;
+    held.addr = addr;
+    held.image.clear();
+    held.image.extend_from_slice(image);
     Ok(())
 }
 
@@ -772,27 +773,24 @@ thread_local! {
     static COMPARE_BUF: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
 }
 
-/// Scratch for a full read of `len` bytes. Every caller overwrites the
-/// complete slice before comparing it. Hand it back with [`give_buf`].
-fn take_buf(len: usize) -> Vec<u8> {
-    let mut buf = COMPARE_BUF.with(|b| b.take());
-    buf.resize(len, 0);
-    buf
-}
-
-fn give_buf(buf: Vec<u8>) {
-    COMPARE_BUF.with(|b| b.set(buf));
+/// A full read always overwrites the requested prefix. Keep the larger
+/// backing store initialised when a small block follows a large one.
+fn with_buf(len: usize, read: impl FnOnce(&mut [u8]) -> Result<(), Fault>) -> Result<(), Fault> {
+    let mut buf = COMPARE_BUF.take();
+    let result = read(read_buffer(&mut buf, len));
+    COMPARE_BUF.set(buf);
+    result
 }
 
 /// `bytes` stored at `at` when the guest's differ, as a block is ([`scatter_block`]).
 fn store_changed<M: MemMut + ?Sized>(m: &mut M, at: u32, bytes: &[u8]) -> Result<(), Fault> {
-    let mut held = take_buf(bytes.len());
-    m.read_bytes(at, &mut held)?;
-    if held != bytes {
-        m.write_bytes(at, bytes)?;
-    }
-    give_buf(held);
-    Ok(())
+    with_buf(bytes.len(), |held| {
+        m.read_bytes(at, held)?;
+        if held != bytes {
+            m.write_bytes(at, bytes)?;
+        }
+        Ok(())
+    })
 }
 
 fn f32_at(bytes: &[u8], i: usize) -> f32 {
@@ -1068,14 +1066,15 @@ impl Ai {
         self.current_actor = g.pointer(at::CURRENT_ACTOR)?;
         self.word_4f5768 = g.get::<i16>(at::WORD_4F5768)?;
         // The tables the guest's init built: decoded again only when their bytes changed.
-        let mut tables = take_buf(FLOCK_TABLE_BYTES);
-        let read = m.read_bytes(at::FLOCK_TABLES, &mut tables);
-        if read.is_ok() && tables != self.watched.flock_tables {
-            self.flock_tables = tables_from(&tables);
-            self.watched.flock_tables.clone_from(&tables);
-        }
-        give_buf(tables);
-        read?;
+        with_buf(FLOCK_TABLE_BYTES, |tables| {
+            m.read_bytes(at::FLOCK_TABLES, tables)?;
+            if tables != self.watched.flock_tables.as_slice() {
+                self.flock_tables = tables_from(tables);
+                self.watched.flock_tables.clear();
+                self.watched.flock_tables.extend_from_slice(tables);
+            }
+            Ok(())
+        })?;
         self.limits_from_pools();
         debug_assert_eq!(index, POOLS);
         Ok(())
@@ -1123,14 +1122,16 @@ impl Ai {
         scatter_pool(m, at::CS_RECORDS, &self.cs_records)?;
         scatter_pool(m, at::VOCALISATIONS, &self.vocalisations)?;
         scatter_pool(m, at::RECORDED, &self.recorded)?;
-        scatter_block(m, at::GLOBALS, &self.globals, &mut self.watched.blocks[0])?;
-        scatter_block(m, at::PLAYER_SLOTS, &self.player_slots, &mut self.watched.blocks[1])?;
+        // These unsalted byte records already hold their full guest image.
+        // A watched comparison need not allocate a second copy per block.
+        scatter_block(m, at::GLOBALS, &self.globals.bytes, &mut self.watched.blocks[0])?;
+        scatter_block(m, at::PLAYER_SLOTS, &self.player_slots.bytes, &mut self.watched.blocks[1])?;
         write_home(m, more_player_slots_home(), &self.more_player_slots);
-        scatter_block(m, at::DIALOGUE, &self.dialogue, &mut self.watched.blocks[2])?;
-        scatter_block(m, at::PATH_REFS, &self.path_refs, &mut self.watched.blocks[3])?;
-        scatter_block(m, at::SWARM_GLOBALS, &self.swarm_globals, &mut self.watched.blocks[4])?;
-        scatter_block(m, at::FLOCK_GLOBALS, &self.flock_globals, &mut self.watched.blocks[5])?;
-        scatter_block(m, at::SCRIPT_GLOBALS, &self.script_globals, &mut self.watched.blocks[6])?;
+        scatter_block(m, at::DIALOGUE, &self.dialogue.bytes, &mut self.watched.blocks[2])?;
+        scatter_block(m, at::PATH_REFS, &self.path_refs.bytes, &mut self.watched.blocks[3])?;
+        scatter_block(m, at::SWARM_GLOBALS, &self.swarm_globals.bytes, &mut self.watched.blocks[4])?;
+        scatter_block(m, at::FLOCK_GLOBALS, &self.flock_globals.bytes, &mut self.watched.blocks[5])?;
+        scatter_block(m, at::SCRIPT_GLOBALS, &self.script_globals.bytes, &mut self.watched.blocks[6])?;
         let spawners = global(&*m, at::SWARM_SPAWNERS)?;
         if spawners != 0 {
             // Adjacent records: one store when the memory allows it, else a store each.
@@ -1141,27 +1142,34 @@ impl Ai {
             if unchanged {
                 SPAWNERS_SKIPPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 if cfg!(debug_assertions) {
-                    let image: Vec<u8> = self.swarm_spawners.iter().flat_map(|s| s.to_retail()).collect();
-                    let mut now = vec![0u8; image.len()];
-                    m.read_bytes(spawners, &mut now)?;
-                    assert_eq!(now, image, "the swarm spawners changed in the guest since the store last read them");
+                    with_buf(self.swarm_spawners.len() * SwarmSpawner::SIZE, |now| {
+                        m.read_bytes(spawners, now)?;
+                        for (bytes, spawner) in now.chunks_exact(SwarmSpawner::SIZE).zip(&self.swarm_spawners) {
+                            assert_eq!(bytes, spawner.bytes, "the swarm spawners changed in the guest since the store last read them");
+                        }
+                        Ok(())
+                    })?;
                 }
             } else {
-                let image: Vec<u8> = self.swarm_spawners.iter().flat_map(|s| s.to_retail()).collect();
+                let mut image = Vec::with_capacity(self.swarm_spawners.len() * SwarmSpawner::SIZE);
+                for spawner in &self.swarm_spawners {
+                    image.extend_from_slice(&spawner.bytes);
+                }
                 let fields: Vec<(u32, u32)> = (0..self.swarm_spawners.len())
                     .map(|i| ((i * SwarmSpawner::SIZE) as u32, SwarmSpawner::SIZE as u32))
                     .collect();
-                let mut held = take_buf(image.len());
-                m.read_fields(spawners, &mut held, &fields)?;
-                if held != image {
-                    m.write_fields(spawners, &image, &fields)?;
-                }
-                give_buf(held);
+                with_buf(image.len(), |held| {
+                    m.read_fields(spawners, held, &fields)?;
+                    if held != image.as_slice() {
+                        m.write_fields(spawners, &image, &fields)?;
+                    }
+                    Ok(())
+                })?;
                 self.watched.spawners = Some((spawners, self.swarm_spawners.clone()));
             }
         }
         // The four words in two adjacent pairs, each pair one store when the memory allows it.
-        let words = self.cs_context.to_retail();
+        let words = &self.cs_context.bytes;
         let base = at::CS_CONTEXT[0];
         let mut image = [0u8; 0x24];
         let mut fields = [(0u32, 4u32); 4];
@@ -1430,8 +1438,9 @@ pub fn read_home<M: Mem + ?Sized>(m: &M, home: u32, slots: &mut [PlayerSlot]) ->
     if home == 0 || n == 0 {
         return false;
     }
-    let mut bytes = vec![0u8; 4 + n * PlayerSlot::SIZE];
-    if m.read_bytes(home, &mut bytes).is_err() {
+    let mut buf = [0u8; HOME_BYTES as usize];
+    let bytes = &mut buf[..4 + n * PlayerSlot::SIZE];
+    if m.read_bytes(home, bytes).is_err() {
         return false;
     }
     if u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) != HOME_MAGIC {
@@ -1451,16 +1460,18 @@ pub fn write_home<M: MemMut + ?Sized>(m: &mut M, home: u32, slots: &[PlayerSlot]
     if home == 0 || n == 0 {
         return;
     }
-    let mut image = Vec::with_capacity(4 + n * PlayerSlot::SIZE);
-    image.extend_from_slice(&HOME_MAGIC.to_le_bytes());
-    for s in &slots[..n] {
-        image.extend_from_slice(&s.to_retail());
+    let mut buf = [0u8; HOME_BYTES as usize];
+    let image = &mut buf[..4 + n * PlayerSlot::SIZE];
+    image[..4].copy_from_slice(&HOME_MAGIC.to_le_bytes());
+    for (bytes, slot) in image[4..].chunks_exact_mut(PlayerSlot::SIZE).zip(slots) {
+        bytes.copy_from_slice(&slot.bytes);
     }
-    let mut now = vec![0u8; image.len()];
-    if m.read_bytes(home, &mut now).is_ok() && now == image {
+    let mut current = [0u8; HOME_BYTES as usize];
+    let now = &mut current[..image.len()];
+    if m.read_bytes(home, now).is_ok() && now == image {
         return;
     }
-    if let Err(f) = m.write_bytes(home, &image) {
+    if let Err(f) = m.write_bytes(home, image) {
         logging::log_once!(warn, target: "sim-ai", "the player slots' home at {home:#x} is not mapped here ({f:?})");
     }
 }
@@ -1523,6 +1534,22 @@ mod tests {
     use guest_layout::FlatRam;
 
     use super::*;
+
+    #[test]
+    fn alternating_scatter_sizes_only_read_the_requested_prefix() {
+        let at = 0x0040_0000;
+        let mut ram = FlatRam::new(at, 128);
+        store_changed(&mut ram, at, &[0x35; 128]).unwrap();
+        store_changed(&mut ram, at + 127, &[0xaa]).unwrap();
+        let buf = COMPARE_BUF.take();
+        assert!(buf.len() >= 128);
+        COMPARE_BUF.set(buf);
+        let mut expected = [0x35; 128];
+        expected[127] = 0xaa;
+        let mut actual = [0; 128];
+        ram.read_bytes(at, &mut actual).unwrap();
+        assert_eq!(actual, expected);
+    }
 
     #[test]
     fn salt_windows_only_read_the_current_group_and_skip_empty_pages() {

@@ -437,6 +437,25 @@ fn players_three_to_sixteen_have_a_slot_address_in_the_home() {
 }
 
 #[test]
+fn short_home_writes_preserve_the_other_players_and_opaque_bytes() {
+    use crate::guest::{HOME_SLOTS, read_home, write_home};
+    let mut ram = home_ram(1);
+    let mut slots = home_slots(&[(15, 0x8000_000f)]);
+    for (i, slot) in slots.iter_mut().enumerate() {
+        slot.bytes.fill(0x20 + i as u8);
+    }
+    write_home(&mut ram, HOME, &slots);
+    slots[0].bytes.fill(0xe5);
+    write_home(&mut ram, HOME, &slots[..1]);
+    let mut back = home_slots(&[]);
+    assert!(read_home(&ram, HOME, &mut back[..1]));
+    assert_eq!(back[0], slots[0]);
+    assert_ne!(back[HOME_SLOTS - 1], slots[HOME_SLOTS - 1]);
+    assert!(read_home(&ram, HOME, &mut back));
+    assert_eq!(back, slots);
+}
+
+#[test]
 fn the_home_mirrors_the_stores_own_slots_both_ways() {
     use crate::guest::{HOME_MAGIC, home_slot_at, read_home, write_home};
     use guest_layout::{Mem, MemMut, RecordImage};

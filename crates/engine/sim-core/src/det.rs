@@ -311,7 +311,10 @@ impl Fp {
 
     #[inline]
     fn packed(&mut self, op: Op, a: Vec4, b: Vec4) -> Vec4 {
-        let fast = lanes::scalar::ordinary(a, b);
+        // The range check controls both SSE dispatch and exactness. Use
+        // the same lanes for both instead of rescanning eight operands.
+        let vector = lanes::enabled();
+        let fast = if vector { lanes::ordinary(a, b) } else { lanes::scalar::ordinary(a, b) };
         if let Some(m) = self.guest
             && (self.modeled || !(fast && fast_env(m)))
             && (fast || !self.strict)
@@ -328,11 +331,10 @@ impl Fp {
                 .map(|r| std::array::from_fn(|i| (r >> (32 * i)) as u32))
             });
         }
-        if lanes::enabled() {
-            self.ok &= lanes::ordinary(a, b);
+        self.ok &= fast;
+        if vector {
             lanes::binary32(op, a, b)
         } else {
-            self.ok &= lanes::scalar::ordinary(a, b);
             lanes::scalar::binary32(op, a, b)
         }
     }
@@ -555,6 +557,29 @@ mod tests {
         assert!(!fp.exact());
         fp.sqrt(0xbf80_0000);
         assert_eq!(fp.mxcsr(), Some(0x0f80 | simd::PE));
+    }
+
+    #[test]
+    fn packed_range_controls_both_guest_dispatch_and_tracked_decline() {
+        let one = 1.0f32.to_bits();
+        for word in [0, 0x8000_0000, 1, lanes::LOW - 1, lanes::LOW, lanes::HIGH - 1,
+                     lanes::HIGH, 0x7f80_0000, 0xffc0_1234] {
+            for i in 0..8 {
+                let mut operands = [[one; 4]; 2];
+                operands[i / 4][i % 4] = word;
+                let [a, b] = operands;
+                let mut tracked = Fp::tracked(0x1fa0);
+                tracked.mul4(a, b);
+                assert_eq!(tracked.exact(), lanes::ordinary1(word));
+                for mode in [0x1f80, 0x1fa0, 0x5fa0] {
+                    let mut guest = Fp::guest(mode);
+                    let mut model = Fp::modeled(mode);
+                    assert_eq!(guest.mul4(a, b), model.mul4(a, b));
+                    assert_eq!(guest.mxcsr(), model.mxcsr());
+                    assert_eq!(guest.exact(), model.exact());
+                }
+            }
+        }
     }
 
     #[test]
