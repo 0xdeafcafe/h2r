@@ -210,6 +210,8 @@ enum Fault {
     PauseAtReveal,
     Occupied,
     RejectFirst,
+    // Refuse this many destination uploads after the opening.
+    RejectPublishes(u8),
     RejectSecondStart,
     DefeatedThenRefused,
     EndFirst(&'static str),
@@ -578,6 +580,12 @@ impl GameLink for Game {
                 if self.fault == Fault::RejectFirst && self.commits == 1 {
                     self.fault = Fault::None;
                     return Err("proposal refused".into());
+                }
+                if let Fault::RejectPublishes(n @ 1..) = self.fault
+                    && self.commits == 1
+                {
+                    self.fault = Fault::RejectPublishes(n - 1);
+                    return Err("region refused".into());
                 }
                 self.commits += 1;
                 self.handover = self.commits > 1;
@@ -1263,6 +1271,46 @@ fn rejected_publication_uses_checked_alternative() {
         rows.iter()
             .any(|r| r["kind"] == "publish_error" && r["decision"] == 2)
     );
+}
+
+#[test]
+fn refused_fallbacks_rebuild_the_slot_from_a_simpler_rung_and_the_run_goes_on() {
+    // The proposal and the gorge reserve are both refused. The slot is
+    // rebuilt from the next rung (the compact ridge) and the run carries on.
+    let (game, rows, result) = trial_source(false, Fault::RejectPublishes(2), true, Some(42));
+    result.unwrap();
+    assert_eq!(game.starts.len(), 2);
+    assert!(
+        rows.iter()
+            .any(|r| r["kind"] == "publish_error" && r["decision"].is_number())
+    );
+    let fallbacks: Vec<_> = rows.iter().filter(|r| r["kind"] == "fallback").collect();
+    assert_eq!(fallbacks.len(), 2, "{fallbacks:?}");
+    assert_eq!(
+        (&fallbacks[0]["stage"], &fallbacks[0]["rung"], &fallbacks[0]["design"]["environment"]),
+        (&json!("publish"), &json!(0), &json!("gorge"))
+    );
+    assert_eq!(
+        (&fallbacks[1]["stage"], &fallbacks[1]["rung"], &fallbacks[1]["after"]),
+        (&json!("published"), &json!(1), &json!(2))
+    );
+    let reveal = rows.iter().find(|r| r["kind"] == "reveal").unwrap();
+    assert_eq!(reveal["source"], "fallback");
+    assert_eq!(reveal["plan"]["design"]["environment"], "ridge");
+    assert_eq!(reveal["plan"]["design"]["shape"], json!(([128u8; 8])));
+
+    // Only when every rung is refused too does the run stop, and it says so.
+    let tries = creative::FALLBACK_TRIES;
+    let (game, rows, result) =
+        trial_source(false, Fault::RejectPublishes(1 + tries as u8), true, Some(42));
+    let error = result.unwrap_err();
+    assert!(error.contains(&format!("{tries} fallbacks all failed")), "{error}");
+    assert_eq!(game.commits, 1);
+    let refused = rows
+        .iter()
+        .filter(|r| r["kind"] == "fallback" && r["stage"] == "publish")
+        .count();
+    assert_eq!(refused, tries);
 }
 
 #[test]

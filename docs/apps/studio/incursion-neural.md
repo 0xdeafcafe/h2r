@@ -62,7 +62,7 @@ destinations 1–3. These options apply only to destinations.
 
 Studio applies these choices before comparing candidate routes and to
 each checked reserve. A forced neural tunnel uses the same proposal's
-section. A forced pass removes it. The neural reserve uses a checked gorge with fixed terrain controls.
+section. A forced pass removes it. The neural reserve is the first rung of the [fallback ladder](#when-a-destination-fails) that builds, a gorge with fixed terrain controls unless the route rules rule it out.
 
 The run trace records nondefault choices under `config.menu`. Scores
 still describe the model's prediction. The reveal records the plan played.
@@ -182,7 +182,7 @@ game open. Restart Incursion to resume directed play.
 
 The seam and control remain navigation checks. A segment
 between the posts at 0.6 world units above each floor must clear the
-solid hulls. This checks geometry only. Placement failure ends the run.
+solid hulls. This checks geometry only. A placement or publish failure falls back to a simpler design for the same slot; see [When a destination fails](#when-a-destination-fails).
 
 Studio reports `mode: "native"`, `native: true` and `traversal: false`.
 The encounter's `native.actors` list identifies the roster. Studio requires
@@ -604,14 +604,41 @@ Stop or an unconfirmed cut halts further removals and encounter startup.
 Studio keeps the committed history and never replaces the destination or
 rebuilds a removed panel.
 
+## When a destination fails
+
+A proposal that fails placement spends one of its four attempts. When a
+proposal or the checked reserve can't be placed, seamed, counted or
+published, Studio rebuilds the same slot from a simpler design and tries
+again, up to `FALLBACK_TRIES` (3) rungs of a ladder
+([`creative::fallbacks`](../../../crates/apps/studio-director/src/director/live/creative.rs)):
+
+| Rung order | Design |
+|---|---|
+| Gorge, ridge, seafront | Fixed terrain controls (`shape` all 128) |
+| Compact before wide | Each later rung changes the environment or the scale |
+
+Only rungs that keep the route rules are offered. The gorge is the
+known-good reserve; the reserve for the next slot is built after the
+stretch it follows is known, so it never repeats it.
+
+Each fallback writes a `fallback` trace row with `index`, `rung`,
+`design`, `stage` (`place`, `publish` or `published`, the last with
+`after`, the failures before it) and `error`, and a line on stderr. The
+run stops only when every rung fails too, with
+`destination N: K fallbacks all failed`, or when a
+refused upload may already be visible (`cannot confirm region commit`).
+Offline `compose` uses the same ladder after its four attempts and
+records the rung in the leg's `fallback`.
+
 ## Check the result
 
 | Evidence | What it establishes |
 |---|---|
 | Native `capacity` trace row | A [pool snapshot](../../extensions/agent/agent-api-world.md#simpools) at the opening, crew start or refusal and objective completion. Compare map-local drops with changes in process-wide path searches and `render_effects.particles.skipped.capacity`. Renderer totals come from a separate read. Missing renderer data is null. |
-| Offline `journey` row | `index`, `signals`, `plan`, `report`, `policy`, `attempt`, `rejections` and `seam_checked`. The solver checks each join starting at the opening. If all four attempts fail, the call reports the causes. |
+| Offline `journey` row | `index`, `signals`, `plan`, `report`, `policy`, `attempt`, `fallback`, `rejections` and `seam_checked`. The solver checks each join starting at the opening. If all four attempts fail, the slot falls back down the ladder (`fallback` names the rung); if that fails too, the call reports the causes. |
 | Live `proposal` trace row | Links the policy output to the observation and queued decision or refusal. A revision can replace the unseen proposal. |
 | Live `reveal` trace row | Names the actual published plan and source. If no proposal is ready or the upload is definitively refused, a checked reserve can open the exit. Look for `committed_by: "fallback"` in status. |
+| Live `fallback` trace row | One per failed or used fallback rung: `index`, `rung`, `design`, `stage` and `error`. |
 
 Offline `compose` returns top-level `counts`. Live status and `reveal` rows
 use `journey_counts` for the same cumulative totals.

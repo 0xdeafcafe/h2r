@@ -2,9 +2,9 @@
 //! held across geometry work, game waits, or publication.
 use super::{
     Config, MenuOptions, Shared,
-    creative::{Counts, Director},
+    creative::{self, Counts, Director},
     gate::{Action, Decision, Plan, Zone},
-    place::{self, MAX_INDEX, Place},
+    place::{self, Design, MAX_INDEX, Place},
     watch::{Watch, remember},
 };
 use crate::director::{
@@ -484,26 +484,62 @@ struct Ahead {
     settled_commit: Option<u64>,
 }
 
+// The simpler designs a slot falls back to, most preferred first. With
+// the Director (`history` is its committed legs) even a refused proposal
+// must leave a returnable site: the ladder starts from the low river route
+// with fixed terrain controls and keeps the route rules. The scripted
+// canyon has its one default stretch.
+fn ladder(index: u32, menu: MenuOptions, history: Option<&[Design]>) -> Vec<Plan> {
+    if index > MAX_INDEX {
+        return Vec::new();
+    }
+    match history {
+        Some(history) => creative::fallbacks(index, history, menu),
+        None => {
+            let mut plan = Plan::default();
+            menu.apply(index, &mut plan, None);
+            vec![plan]
+        }
+    }
+}
+
+fn fallback_row(index: u32, rung: usize, plan: &Plan, stage: &str, error: Option<&str>) -> Value {
+    json!({"kind":"fallback","index":index,"rung":rung,"design":plan.design,
+        "stage":stage,"error":error})
+}
+
 impl Prepared {
-    fn spare(index: u32, menu: MenuOptions, rolling: bool) -> Result<Option<Self>, String> {
-        if index > MAX_INDEX {
-            return Ok(None);
-        }
-        let mut plan = Plan::default();
-        if rolling {
-            // Even a refused proposal must leave a returnable site. The
-            // reserve uses the low river route and fixed terrain controls.
-            plan.design.environment = Some(place::Environment::Gorge);
-            plan.design.shape = Some([128; 8]);
-        }
-        menu.apply(index, &mut plan, None);
-        let place = place::build(index, &plan.design)?;
-        Ok(Some(Self {
-            place,
+    fn fallback(plan: Plan, index: u32) -> Result<Self, String> {
+        Ok(Self {
+            place: place::build(index, &plan.design)?,
             plan,
             source: "fallback",
             decision: None,
-        }))
+        })
+    }
+
+    // The checked continuation: the first rung of the ladder that builds.
+    // Each rung that doesn't is logged; only an empty ladder or one that
+    // never builds fails.
+    fn spare(
+        index: u32,
+        menu: MenuOptions,
+        history: Option<&[Design]>,
+        log: &mut Vec<Value>,
+    ) -> Result<Option<Self>, String> {
+        if index > MAX_INDEX {
+            return Ok(None);
+        }
+        for (rung, plan) in ladder(index, menu, history).into_iter().enumerate() {
+            match Self::fallback(plan.clone(), index) {
+                Ok(spare) => return Ok(Some(spare)),
+                Err(error) => {
+                    eprintln!("incursion: destination {index} fallback {rung} not placed: {error}");
+                    log.push(fallback_row(index, rung, &plan, "place", Some(&error)));
+                }
+            }
+        }
+        Err(format!("destination {index}: no fallback design could be placed"))
     }
 }
 
@@ -585,10 +621,19 @@ struct Run {
     director: Option<Director>,
     redirect_zone: Option<Zone>,
     recent: VecDeque<Value>,
+    // Fallback rows not yet written to the trace.
+    fallback_log: Vec<Value>,
 }
 
 impl Run {
     fn new(epoch: u64, config: &Config) -> Result<Self, String> {
+        let mut fallback_log = Vec::new();
+        let spare = Prepared::spare(
+            1,
+            config.menu,
+            config.neural_seed.map(|_| &[][..]),
+            &mut fallback_log,
+        )?;
         let (place, director) = if let Some(seed) = config.neural_seed {
             let (place, design) = super::creative::opening(seed)?;
             let mut director = Director::new(config.menu);
@@ -621,13 +666,25 @@ impl Run {
             binding: Value::Null,
             latest_commit: 0,
             activated: 0,
-            spare: Prepared::spare(1, config.menu, config.neural_seed.is_some())?,
+            spare,
             encounter: Value::Null,
             watch: Watch::default(),
             director,
             redirect_zone: None,
             recent: VecDeque::new(),
+            fallback_log,
         })
+    }
+
+    fn flush_fallbacks(&mut self, shared: &Shared) {
+        let rows = std::mem::take(&mut self.fallback_log);
+        if rows.is_empty() {
+            return;
+        }
+        let mut state = shared.lock().unwrap();
+        for row in rows {
+            state.record(row);
+        }
     }
 
     fn live(&self) -> bool {
@@ -1047,9 +1104,8 @@ impl Run {
                     "tick":tick,"reason":"destination locked for publication"}));
             }
         }
-        // Reserve another checked continuation BEFORE opening this exit.
         let menu = self.director.as_ref().map(|d| d.menu).unwrap_or_default();
-        let spare = Prepared::spare(index + 1, menu, self.director.is_some())?;
+        let history = self.director.as_ref().map(|d| d.history.clone());
         let publish_next = |game: &mut dyn GameLink, next: &Prepared| {
             crate::director::expedition::publish::publish_destination(
                 game,
@@ -1063,14 +1119,72 @@ impl Run {
             )
         };
         let backup = self.spare.take().ok_or("no checked continuation")?;
-        place::seam(&self.place, &backup.place)?;
-        let backup_total = self.journey_counts.including(&backup.place)?;
         if !shared.lock().unwrap().active() {
             return Ok(());
         }
-        let (next, counts, total) = if let Some((proposal, proposed_total)) = self.pending.take() {
-            match publish_next(link, &proposal) {
-                Ok(Some(counts)) => (proposal, counts, proposed_total),
+        // Try the proposal, then the checked reserve, then rebuild this slot
+        // from each simpler rung left on its ladder. Log every fallback;
+        // stop only when the last rung fails too.
+        let rungs = ladder(index, menu, history.as_deref());
+        let reserve_rung = rungs.iter().position(|plan| *plan == backup.plan);
+        let mut rung = reserve_rung;
+        let mut next_rung = reserve_rung.map_or(0, |r| r + 1);
+        let mut proposal = self.pending.take();
+        let mut reserve = Some(backup);
+        let mut failures = 0;
+        let mut rungs_failed = 0;
+        let fail = |rung: Option<usize>, plan: &Plan, stage: &str, error: &str| {
+            eprintln!(
+                "incursion: destination {index} fallback {rung:?} failed to {stage}: {error}"
+            );
+            shared.lock().unwrap().record(
+                json!({"kind":"fallback","tick":tick,"index":index,"rung":rung,
+                "design":plan.design,"stage":stage,"error":error}),
+            );
+        };
+        let (next, counts, total) = loop {
+            let (candidate, total) = if let Some(checked) = proposal.take() {
+                checked
+            } else {
+                let built = if let Some(spare) = reserve.take() {
+                    Ok(spare)
+                } else if let Some(plan) = rungs.get(next_rung) {
+                    rung = Some(next_rung);
+                    next_rung += 1;
+                    Prepared::fallback(plan.clone(), index).map_err(|e| (plan.clone(), e))
+                } else {
+                    return Err(format!(
+                        "destination {index}: {rungs_failed} fallbacks all failed"
+                    ));
+                };
+                let checked = built.and_then(|f| {
+                    match place::seam(&self.place, &f.place)
+                        .and_then(|()| self.journey_counts.including(&f.place))
+                    {
+                        Ok(total) => Ok((f, total)),
+                        Err(e) => Err((f.plan, e)),
+                    }
+                });
+                match checked {
+                    Ok(checked) => checked,
+                    Err((plan, error)) => {
+                        failures += 1;
+                        rungs_failed += 1;
+                        fail(rung, &plan, "place", &error);
+                        continue;
+                    }
+                }
+            };
+            match publish_next(link, &candidate) {
+                Ok(Some(counts)) => {
+                    if candidate.decision.is_none() && failures > 0 {
+                        shared.lock().unwrap().record(
+                            json!({"kind":"fallback","tick":tick,"index":index,"rung":rung,
+                            "design":candidate.plan.design,"stage":"published","after":failures}),
+                        );
+                    }
+                    break (candidate, counts, total);
+                }
                 Ok(None) => return Ok(()),
                 Err(error) => {
                     if !shared.lock().unwrap().active() {
@@ -1081,7 +1195,7 @@ impl Run {
                     let ground = link.call("world.patches", json!({}))?;
                     let rows = ground["patches"].as_array().ok_or("missing patch list")?;
                     if rows.iter().any(|p| {
-                        proposal
+                        candidate
                             .place
                             .patches
                             .iter()
@@ -1089,23 +1203,35 @@ impl Run {
                     }) {
                         return Err(format!("cannot confirm region commit: {error}"));
                     }
-                    shared
-                        .lock()
-                        .unwrap()
-                        .record(json!({"kind":"publish_error","tick":tick,
-                        "decision":proposal.decision,"error":error}));
-                    let Some(counts) = publish_next(link, &backup)? else {
-                        return Ok(());
-                    };
-                    (backup, counts, backup_total)
+                    failures += 1;
+                    if candidate.decision.is_some() {
+                        shared
+                            .lock()
+                            .unwrap()
+                            .record(json!({"kind":"publish_error","tick":tick,
+                            "decision":candidate.decision,"error":error}));
+                    } else {
+                        rungs_failed += 1;
+                        fail(rung, &candidate.plan, "publish", &error);
+                    }
                 }
             }
-        } else {
-            let Some(counts) = publish_next(link, &backup)? else {
-                return Ok(());
-            };
-            (backup, counts, backup_total)
         };
+        // Reserve another checked continuation BEFORE opening this exit,
+        // after the stretch it follows.
+        let history = history.map(|mut legs| {
+            legs.push(next.plan.design);
+            legs
+        });
+        let mut log = Vec::new();
+        let spare = Prepared::spare(index + 1, menu, history.as_deref(), &mut log);
+        {
+            let mut state = shared.lock().unwrap();
+            for row in log {
+                state.record(row);
+            }
+        }
+        let spare = spare?;
         self.ahead = Some(Ahead {
             next,
             counts,
@@ -1528,6 +1654,7 @@ pub(super) fn drive(
         }
     }
     let mut run = Run::new(epoch, config)?;
+    run.flush_fallbacks(shared);
     let first = driver::sample(link, epoch, None)?;
     if !config.observe_only
         && (first.dead
@@ -1832,7 +1959,7 @@ mod tests {
         ] {
             let menu = MenuOptions::try_from(word).unwrap();
             for index in 1..=MAX_INDEX {
-                let spare = Prepared::spare(index, menu, true).unwrap().unwrap();
+                let spare = Prepared::spare(index, menu, Some(&[]), &mut Vec::new()).unwrap().unwrap();
                 assert_eq!(spare.plan.sequence, sequence);
                 assert_eq!(spare.plan.design.environment, Some(place::Environment::Gorge));
                 assert!(spare.plan.design.section.is_none());
@@ -1840,7 +1967,12 @@ mod tests {
                     assert_eq!(spare.plan.design.exit, exit);
                 }
             }
-            assert!(Prepared::spare(MAX_INDEX + 1, menu, true).unwrap().is_none());
+            assert!(Prepared::spare(MAX_INDEX + 1, menu, Some(&[]), &mut Vec::new()).unwrap().is_none());
+            // The reserve never repeats the stretch it follows.
+            let gorge = Prepared::spare(1, menu, Some(&[]), &mut Vec::new()).unwrap().unwrap();
+            let after = Prepared::spare(2, menu, Some(&[gorge.plan.design]), &mut Vec::new());
+            let after = after.unwrap().unwrap().plan.design.environment;
+            assert_eq!(after, Some(place::Environment::Ridge));
         }
     }
 

@@ -48,6 +48,43 @@ impl Counts {
     }
 }
 
+/// Simpler designs a slot falls back to, tried in turn, when its proposal
+/// can't be placed or published.
+pub const FALLBACK_TRIES: usize = 3;
+
+/// The fallback ladder for `slot` after the committed legs in `history`
+/// (empty before the first leg): fixed terrain controls (`[128; 8]`) on
+/// the gorge, then the ridge, then the seafront, compact before wide. The
+/// gorge reserve is the known-good one; each later rung changes the
+/// environment or the scale. Only designs that keep the route rules are
+/// offered, and at least three always do.
+pub fn fallbacks(slot: u32, history: &[Design], menu: super::MenuOptions) -> Vec<Plan> {
+    use place::{Environment, Kind, Scale};
+    let rungs = [Scale::Compact, Scale::Wide].into_iter().flat_map(|scale| {
+        [
+            (Environment::Gorge, Kind::Freight),
+            (Environment::Ridge, Kind::Landing),
+            (Environment::Seafront, Kind::Shore),
+        ]
+        .map(|(environment, kind)| (environment, kind, scale))
+    });
+    rungs
+        .filter_map(|(environment, kind, scale)| {
+            let mut plan = Plan::default();
+            plan.design = Design {
+                environment: Some(environment),
+                kind,
+                scale,
+                shape: Some([128; 8]),
+                ..Design::default()
+            };
+            menu.apply(slot, &mut plan, None);
+            policy::route_allows(&plan.design, slot, history).then_some(plan)
+        })
+        .take(FALLBACK_TRIES)
+        .collect()
+}
+
 pub fn opening(seed: u32) -> Result<(Place, Design), String> {
     let mut rejected = Vec::new();
     for attempt in 0..ATTEMPTS {
@@ -119,15 +156,31 @@ pub fn compose(p: &Value) -> Result<Value, String> {
                 Err(reason) => rejections.push(json!({"attempt":attempt,"reason":reason})),
             }
         }
+        // Rebuild the slot from a simpler design before giving up the run.
+        let mut fallback = None;
+        if accepted.is_none() {
+            let menu = super::MenuOptions::default();
+            for (rung, plan) in fallbacks(index, &history, menu).into_iter().enumerate() {
+                match counts.checked(&previous, index, &plan) {
+                    Ok((next, total)) => {
+                        counts = total;
+                        fallback = Some(rung);
+                        accepted = Some((plan, Value::Null, ATTEMPTS, next));
+                        break;
+                    }
+                    Err(reason) => rejections.push(json!({"fallback":rung,"reason":reason})),
+                }
+            }
+        }
         let (plan, receipt, attempt, next) = accepted.ok_or_else(|| {
             format!(
-                "destination {index} rejected all proposals: {}",
+                "destination {index} rejected all proposals and fallbacks: {}",
                 json!(rejections)
             )
         })?;
         journey.push(
             json!({"index":index,"signals":signals,"plan":plan,"report":next.report,
-            "policy":receipt,"attempt":attempt,"rejections":rejections,"seam_checked":true}),
+            "policy":receipt,"attempt":attempt,"fallback":fallback,"rejections":rejections,"seam_checked":true}),
         );
         history.push(plan.design);
         last_task = Some(plan.sequence);
@@ -380,7 +433,55 @@ impl Director {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use place::Environment;
+    use place::{Environment, Scale};
+
+    #[test]
+    fn every_fallback_rung_builds_at_every_slot_and_keeps_the_route_rules() {
+        let leg = |environment| Design {
+            environment: Some(environment),
+            shape: Some([128; 8]),
+            ..Design::default()
+        };
+        let (gorge, ridge, seafront) = (
+            leg(Environment::Gorge),
+            leg(Environment::Ridge),
+            leg(Environment::Seafront),
+        );
+        let menu = super::super::MenuOptions::default();
+        let mut built = std::collections::BTreeSet::new();
+        for history in [
+            &[][..],
+            &[gorge][..],
+            &[ridge][..],
+            &[seafront][..],
+            &[ridge, gorge, seafront][..],
+            &[gorge, ridge, gorge][..],
+        ] {
+            let slot = history.len() as u32 + 1;
+            let ladder = fallbacks(slot, history, menu);
+            assert_eq!(ladder.len(), FALLBACK_TRIES, "after {history:?}");
+            for plan in &ladder {
+                assert!(policy::route_allows(&plan.design, slot, history));
+                let place = place::build(slot, &plan.design)
+                    .unwrap_or_else(|e| panic!("slot {slot} {:?}: {e}", plan.design));
+                if slot == 1 {
+                    place::seam(&opening(7).unwrap().0, &place).unwrap();
+                }
+                built.insert(format!("{:?}", (plan.design.environment, plan.design.scale)));
+            }
+            // Each rung changes the environment or the scale.
+            for pair in ladder.windows(2) {
+                let [a, b] = [&pair[0].design, &pair[1].design];
+                assert!(a.environment != b.environment || a.scale != b.scale);
+            }
+        }
+        assert!(built.len() >= 4, "{built:?}");
+        let first = fallbacks(1, &[], menu)[0].design;
+        assert_eq!(
+            (first.environment, first.scale),
+            (Some(Environment::Gorge), Scale::Compact)
+        );
+    }
 
     // Seeds 7, 4242 and 123 broke the route rules on 2026-12-18: islands
     // after a gorge or ridge, and a near-identical ridge at legs 1 and 4.
