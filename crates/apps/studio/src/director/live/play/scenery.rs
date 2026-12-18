@@ -183,7 +183,9 @@ fn bend_clump(place: &Place, seed: usize) -> Vec<[f32; 3]> {
 // Studio briefs bfe84520e83a and 6bdfd9ea182e, article guidance only.
 // The narrow shelf behind the western tooth steps down to the far shore.
 // Keep both crowns west of the saddle and behind the firing bay. Leave
-// the crest bare and give both slots back if the shelf runs out.
+// the crest bare and give both slots back if the shelf runs out. On a
+// larger island the camp trail climbs that shelf, so both crowns stand
+// on the plain north of the lookout's cove instead, west of the drive.
 fn island_clump(place: &Place, origin: i32, seed: usize) -> Option<[[f32; 3]; 2]> {
     use agent_proto::hot::{ISLAND_U, ISLAND_V};
     if place.report["design"]["environment"] != "island" {
@@ -198,6 +200,12 @@ fn island_clump(place: &Place, origin: i32, seed: usize) -> Option<[[f32; 3]; 2]
             .into_iter()
             .find_map(|(u, v)| seat(place, cx + u, side * (cy + v)).filter(|p| p[2] >= 1.8))
     };
+    if place.report["checks"]["island_camp"].is_object() {
+        return Some([
+            pick([(-5, 41), (-6, 41), (-7, 41)])?,
+            pick([(-5, 47), (-6, 47), (-6, 46)])?,
+        ]);
+    }
     Some([
         pick([(-5, 17), (-6, 18), (-5, 18)])?,
         pick([(-9, 23), (-8, 23), (-8, 24)])?,
@@ -538,11 +546,29 @@ mod tests {
                     !pathfind::incursion::intersects(&h.planes, foot, foot, 0., 12., 4.)
                 }));
             }
+            // On a larger island no canopy stands over the camp trail.
+            let trail: Vec<[f32; 3]> =
+                serde_json::from_value(place.report["checks"]["island_camp"]["trail"]["waypoints"].clone())
+                    .unwrap_or_default();
+            // Shape byte 3 of 128 makes a 3-patch island, which has a camp.
+            assert!(trail.len() > 2);
+            for w in trail.windows(2) {
+                let ([a, b, _], [c, d, _]) = (w[0], w[1]);
+                for &[x, y, _] in &pair {
+                    let t = (((x - a) * (c - a) + (y - b) * (d - b)) / (c - a).hypot(d - b).powi(2)).clamp(0., 1.);
+                    let gap = (x - a - t * (c - a)).hypot(y - b - t * (d - b));
+                    assert!(gap > 5., "tree at {x},{y} over the camp trail");
+                }
+            }
             // Remove just the near row of seats. A valid far seat on
             // its own must give both slots back to the mainland.
             let at = patch_at(pair[0][0], pair[0][1]);
             let patch = place.patches.iter_mut().find(|p| p.at == at).unwrap();
-            for v in 17..=18 {
+            // The near row is v 17 and 18 behind the tooth, or v 41 on the
+            // plain of a larger island beyond the camp trail.
+            let near = pair[0][1].abs() - ISLAND_V;
+            let rows = if near > 30. { 41..=41 } else { 17..=18 };
+            for v in rows {
                 let row = (place.deck[1].signum() * v as f32).rem_euclid(32.) as usize * 2;
                 patch.holes[row * 8..row * 8 + 8].fill(255);
             }
