@@ -10,6 +10,13 @@ fn draw(byte: u8) -> f32 {
     f32::from(byte) / 255.
 }
 
+/// A prism rib hung 0.4 under a soffit at `z`, across `v`: one bay of a
+/// coffered ceiling.
+fn coffer(section: &mut Section, s: f32, u: f32, [v0, v1]: [f32; 2], z: f32) {
+    let ring = [[u - 0.2, v0, z + 0.02], [u + 0.2, v0, z + 0.02], [u + 0.08, v0, z - 0.4], [u - 0.08, v0, z - 0.4]];
+    super::sweep(section, SLOT, s, &ring, [0., v1 - v0, 0.]);
+}
+
 /// The valley wall wraps the road side of the control gallery. Fire
 /// through the gaps between its raked teeth or go behind the two screens
 /// to flank the line of defenders. The opposite wall opens over the water.
@@ -111,6 +118,17 @@ pub(super) fn wall_complex(kit: &mut Kit, [x, y, top]: [f32; 3], vault: f32, sha
     );
     gallery.bevel(SLOT, [1.7, 4.], s, [-1.95, -1.05], [top, top + 1.1], 0.24);
     gallery.place(kit, "wall_gallery", [x, y, 0.], 0.);
+    // Coffer the vault's flat soffit (`architecture::vault`, at `vault`)
+    // with prism ribs on both spans, clear of the open cut over the
+    // controls, so the gallery reads as a ribbed hall lit from that cut.
+    let slot = 1.25 + 0.85 * draw(shape[0]);
+    let mut ribs = Section::default();
+    for u in [-9.6, -7.2, -4.8, slot + 1.6, slot + 4.] {
+        if u < -slot - 0.4 || u > slot + 0.4 && u < 8. {
+            coffer(&mut ribs, s, u, [-4.3, 4.4], vault);
+        }
+    }
+    ribs.place(kit, "wall_coffers", [x, y, 0.], 0.);
 
     // Low service room beneath the gallery. The road opening forks
     // around a partition. Leave the packed basement sightline free.
