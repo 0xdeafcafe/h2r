@@ -247,8 +247,8 @@ fn starter() -> Option<&'static Starter> {
 
 const FIELD_PANEL: &str = "starter/human_wall";
 const SANDSTONE: &str = r"scenarios\bitmaps\detail_maps\nature\rock\sandstone";
-const CLIFF: &str = r"shad:scenarios\shaders\multi\halo\coagulation\blood_cliffs";
-const ROCK: &str = r"shad:scenarios\shaders\multi\halo\coagulation\coag_rocks";
+pub(crate) const CLIFF: &str = r"shad:scenarios\shaders\multi\halo\coagulation\blood_cliffs";
+pub(crate) const ROCK: &str = r"shad:scenarios\shaders\multi\halo\coagulation\coag_rocks";
 
 // Both installed shaders use this detail. Keep the terrain's four
 // material slots and all other model materials independent of it.
@@ -677,7 +677,7 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
         .filter_map(|(light, group)| {
             let model = group.set.models.first()?;
             let b = model.model.bounds.as_ref()?;
-            Some(Item { key: Key::Group(light), model: Arc::clone(model), lattice: None, lo: b.min, hi: b.max })
+            Some(Item { key: Key::Group(light), model: Arc::clone(model), lattice: None, skirt: None, lo: b.min, hi: b.max })
         })
         .collect();
     let lit_groups = items.len();

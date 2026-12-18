@@ -3,7 +3,9 @@
 //! The collision grid, shore crossing and the patch's index prefix stay intact.
 use super::{Aabb, CELLS, Grid, ModelSectionInput, Patch, UNITS_PER_REPEAT, instance_draw};
 use agent_proto::hot::{BEACH_SAND, COAST_BOUNDS, SEA_LEVEL, SHOAL_Z};
+use native_render::level_world::sky_view::Occluders;
 use sim_collision::patches::SIZE;
+use std::sync::Arc;
 
 /// The ocean extends past the slot that selected it. Read both banks
 /// independently, excluding offshore tiles and ordinary painted terrain.
@@ -87,11 +89,16 @@ fn front(rim @ [x, y, z]: Point, sign: f32) -> ([Point; 4], [f32; 4]) {
 
 /// Duplicate the rim so the rock faces have their own normals, UVs and
 /// stone blend. The regular lattice remains first for light interpolation.
-pub(super) fn append(p: &Patch, exposed: [bool; 4], section: &mut ModelSectionInput) -> Aabb {
+pub(super) fn append(
+    p: &Patch,
+    exposed: [bool; 4],
+    section: &mut ModelSectionInput,
+) -> (Aabb, Option<Arc<Occluders>>) {
     let mut bounds = Aabb::EMPTY;
     let Some(part) = section.parts.first_mut() else {
-        return bounds;
+        return (bounds, None);
     };
+    let first = part.triangles.len();
     let g = &p.grid;
     // The generated ground palette is grass, rock, cliff and a surface
     // finish. Never stretch the road or the painted sand down the cut.
@@ -206,7 +213,14 @@ pub(super) fn append(p: &Patch, exposed: [bool; 4], section: &mut ModelSectionIn
             }
         }
     }
-    bounds
+    // Keep the exact triangles added to the opaque draw, including corner
+    // stitches and gaps at holes. The grid prefix has its own ray test.
+    let added = &part.triangles[first..];
+    let occluders = (!added.is_empty()).then(|| {
+        let triangles = added.iter().map(|tri| tri.map(|i| section.positions[usize::from(i)])).collect();
+        Arc::new(Occluders::new(triangles))
+    });
+    (bounds, occluders)
 }
 
 #[cfg(test)]
@@ -270,6 +284,15 @@ mod tests {
             assert_eq!(model.indices[..prefix.len()], prefix);
             // Three bands per edge, five triangles per corner.
             assert_eq!(model.indices.len() - prefix.len(), 9 * CELLS * 6 + 2 * 15);
+            let bits = |tri: [Point; 3]| tri.map(|p| p.map(f32::to_bits));
+            let mut drawn: Vec<_> = model.indices[prefix.len()..]
+                .chunks_exact(3)
+                .map(|t| bits(std::array::from_fn(|i| model.vertices[t[i] as usize].position)))
+                .collect();
+            let mut rays: Vec<_> = entry.occluders.as_ref().unwrap().triangles().copied().map(bits).collect();
+            drawn.sort_unstable();
+            rays.sort_unstable();
+            assert_eq!(drawn, rays);
             assert_eq!(model.vertices.len(), SAMPLES * SAMPLES + 12 * SAMPLES + 14);
             assert_eq!(entry.bounds.min[2], SHOAL_Z - 8.);
             assert_eq!((entry.bounds.min[0], entry.bounds.max[0]), (449., 543.));

@@ -419,36 +419,6 @@ pub struct GpuModels {
     part_boxes: HashMap<u32, Vec<crate::instances::PartBox>>,
 }
 
-fn texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image) -> wgpu::TextureView {
-    let size = wgpu::Extent3d {
-        width: image.width.max(1),
-        height: image.height.max(1),
-        depth_or_array_layers: 1,
-    };
-    let t = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("native model base"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    gfx::churn::upload_bytes(image.rgba.len());
-    queue.write_texture(
-        t.as_image_copy(),
-        &image.rgba,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(4 * size.width),
-            rows_per_image: Some(size.height),
-        },
-        size,
-    );
-    t.create_view(&wgpu::TextureViewDescriptor::default())
-}
-
 fn storage(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
     gfx::churn::create_buffer(device, &wgpu::BufferDescriptor {
         label: Some(label),
@@ -565,7 +535,7 @@ impl GpuModels {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let white = texture(device, queue, &Image::solid([255; 4]));
+        let white = crate::gpu::texture(device, queue, &Image::solid([255; 4]), "native model white");
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("native models"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -729,7 +699,7 @@ impl GpuModels {
         let mut materials = HashMap::new();
         if layers.is_empty() {
             for m in model.materials() {
-                let view = base_map(m).map(|image| texture(device, queue, &image));
+                let view = base_map(m).map(|image| crate::gpu::texture(device, queue, &image, "native model base"));
                 let view = view.as_ref().unwrap_or(&self.white);
                 let detail = details.iter().find(|(id, _)| *id == m)
                     .map(|(_, image)| crate::gpu::texture(device, queue, image, "native surface detail"));

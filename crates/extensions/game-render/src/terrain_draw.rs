@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use agent::hot::patches::{self, Patch};
 use native_render::bodies::{Body, BodyModel, InstanceGroup, SectionVisibility, Set};
+use native_render::level_world::sky_view::Occluders;
 use native_render::model_gpu::Lighting;
 use sim_collision::patches::{Grid, Section};
 use native_render::world::Aabb;
@@ -16,7 +17,7 @@ use native_render::instance_models;
 use native_render::model::{Model, ModelInput, ModelPartInput, ModelSectionInput, NodeMatrix};
 use sim_collision::patches::{CELL, CELLS, SAMPLES};
 
-use crate::built_light::{Item, Key};
+use crate::built_light::{Item, Key, Skirt};
 use crate::instance_draw;
 
 mod blend;
@@ -119,6 +120,7 @@ struct Entry {
     border: Border,
     exposed: [bool; 4],
     skirt: Aabb,
+    occluders: Option<Arc<Occluders>>,
     model: Arc<BodyModel>,
     bounds: Aabb,
     visible: SectionVisibility,
@@ -195,7 +197,18 @@ fn ground_params(p: &Patch, water: crate::native_water_authored::inlets::Mask) -
     } else {
         0
     };
-    [mask, level, 0, 0]
+    // Blue selects the two bedding patterns by material. Neighbouring
+    // patches can put the same rock in different palette slots.
+    let bedding = if mask == 0 { 0 } else {
+        p.materials.iter().take(4).enumerate().fold(0, |bits, (i, name)| {
+            bits | (match name.as_str() {
+                instance_draw::ROCK => 1,
+                instance_draw::CLIFF => 16,
+                _ => 0,
+            } << i)
+        })
+    };
+    [mask, level, bedding, 0]
 }
 
 /// The models of the set as of the mesh change count and the base map
@@ -263,7 +276,7 @@ impl Meshes {
                     materials.iter().position(|m| m == name).expect("patch palette") as u16
                 }).collect();
                 let mut input = mesh_with_edges(p, &source, &adjacent, &paint, terrain_layers[0]);
-                let skirt = shore::append(p, exposed, &mut input.sections[0]);
+                let (skirt, occluders) = shore::append(p, exposed, &mut input.sections[0]);
                 let mut model = Model::build(&input);
                 let mut bounds = Aabb { min, max };
                 if !skirt.is_empty() {
@@ -276,7 +289,7 @@ impl Meshes {
                 }).collect();
                 let parts = native_render::instances::part_boxes(&model);
                 Entry { patch: p.clone(), border: edge, exposed, skirt, paint, model: Arc::new(BodyModel { model, bases, parts, terrain_layers, details: Vec::new() }),
-                    bounds, visible: visibility(source, skirt) }
+                    bounds, visible: visibility(source, skirt), occluders }
             };
             entries.push(entry);
         }
@@ -302,7 +315,8 @@ impl Meshes {
             centre[2] -= drop;
             let Aabb { min: lo, max: hi } = entry.bounds;
             sections.push(Arc::clone(&entry.visible));
-            items.push(Item { key: Key::Patch(p.id.clone()), model: entry.model.clone(), lattice: Some(SAMPLES), lo, hi });
+            let skirt = entry.occluders.as_ref().map(|mesh| Skirt { mesh: Arc::clone(mesh), drop });
+            items.push(Item { key: Key::Patch(p.id.clone()), model: entry.model.clone(), lattice: Some(SAMPLES), skirt, lo, hi });
             set.models.push(entry.model.clone());
             set.bodies.push(Body {
                 model: set.models.len() - 1,
@@ -557,8 +571,21 @@ mod tests {
         let all = [p];
         meshes.refresh(1, 0, &all, &|_| None);
         let (group, _) = meshes.group(1, &all, [0., 0., 1.], 0);
-        assert_eq!(group.set.bodies[0].highlight, [7, 0, 0, 0]);
+        assert_eq!(group.set.bodies[0].highlight, [7, 0, 2, 0]);
         assert_eq!(group.set.models[0].terrain_layers, [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn terrain_bedding_follows_both_rock_names_across_palette_changes() {
+        let mut p = flat();
+        p.materials = [instance_draw::CLIFF, agent_proto::hot::BEACH_SAND,
+            "starter/forerunner_floor", instance_draw::ROCK].map(String::from).to_vec();
+        p.id = "live.0.ground.-1.0".into();
+        assert_eq!(ground_params(&p, 0), [0x2b, 0, 0x18, 0]);
+        p.materials.swap(0, 3);
+        assert_eq!(ground_params(&p, 0), [0x2b, 0, 0x81, 0]);
+        p.id = "hand-painted".into();
+        assert_eq!(ground_params(&p, 0), [0; 4]);
     }
 
     #[test]

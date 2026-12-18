@@ -43,6 +43,12 @@ type Preflight = dyn Fn(bool) -> Result<bool, String> + Send + Sync;
 static PREFLIGHT: OnceLock<Box<Preflight>> = OnceLock::new();
 static QUEUED: Mutex<Option<Selection>> = Mutex::new(None);
 
+/// Private play starts its own Director. Editor and lab hosts supply
+/// their own worlds and must be able to inspect the empty starter.
+pub fn local_director() -> bool {
+    crate::editor_bots::requested().is_some_and(|r| r.count == 0) && BLOCKED.get().is_none()
+}
+
 pub fn private_loading() -> bool {
     crate::editor_bots::requested().is_some_and(|r| r.count == 0)
         && !PRIVATE_LOADED.load(Ordering::Relaxed)

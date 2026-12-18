@@ -262,6 +262,13 @@ pub enum Key {
     Group(&'static str),
 }
 
+/// Draw-only coastal triangles in the patch model's coordinates.
+#[derive(Clone)]
+pub(crate) struct Skirt {
+    pub mesh: Arc<Occluders>,
+    pub drop: f32,
+}
+
 /// One thing to light this frame: its model (world space, one body at the
 /// origin) and its box.
 pub struct Item {
@@ -269,6 +276,7 @@ pub struct Item {
     pub model: Arc<BodyModel>,
     /// Side of the regular grid at the start of a patch's vertices.
     pub lattice: Option<usize>,
+    pub(crate) skirt: Option<Skirt>,
     pub lo: [f32; 3],
     pub hi: [f32; 3],
 }
@@ -411,15 +419,40 @@ struct State {
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 static LEVEL: Mutex<Option<Arc<Occluders>>> = Mutex::new(None);
-/// The scene and the sun objects are lit by ([`BuiltGround`]).
-static CURRENT: Mutex<Option<(Arc<Scene>, [f32; 3])>> = Mutex::new(None);
+/// Object lighting and the current draw's additional sky occluders.
+/// A reveal or a change to the sand paint can move or retire a skirt
+/// without invalidating the lighting scene.
+#[derive(Default)]
+struct Current {
+    light: Option<(Arc<Scene>, [f32; 3])>,
+    skirts: Vec<Skirt>,
+}
+
+impl Current {
+    fn publish(&mut self, light: Option<(Arc<Scene>, [f32; 3])>, items: &[Item]) {
+        self.light = light;
+        self.skirts.clear();
+        self.skirts.extend(items.iter().filter_map(|item| item.skirt.clone()));
+    }
+
+    fn sky_blocked(&self, [x, y, z]: [f32; 3], sun: [f32; 3]) -> bool {
+        self.light.as_ref().is_some_and(|(scene, _)| {
+            scene.built_blocks([x, y, z], sun.map(|d| d * SKY_REACH))
+        }) || self.skirts.iter().any(|skirt| {
+            // Undo the body's reveal translation before testing its mesh.
+            skirt.mesh.blocked([x, y, z + skirt.drop], sun)
+        })
+    }
+}
+
+static CURRENT: Mutex<Current> = Mutex::new(Current { light: None, skirts: Vec::new() });
 static ANY_BUILT: AtomicBool = AtomicBool::new(false);
 
 /// Incursion fits the whole play space at planning time. Other levels
 /// can have a mix of ordinary records and isolated patches.
 pub(crate) fn fitted_scene() -> bool {
     ANY_BUILT.load(Ordering::Acquire)
-        && CURRENT.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+        && CURRENT.lock().unwrap_or_else(|e| e.into_inner()).light.as_ref()
             .is_some_and(|(scene, _)| matches!(scene.balance, Balance::Incursion))
 }
 
@@ -429,8 +462,7 @@ pub(crate) fn fitted_scene() -> bool {
 const SKY_REACH: f32 = 1536.;
 
 pub(crate) fn sky_blocked(eye: [f32; 3], sun: [f32; 3]) -> bool {
-    let current = CURRENT.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    current.is_some_and(|(scene, _)| scene.built_blocks(eye, sun.map(|d| d * SKY_REACH)))
+    CURRENT.lock().unwrap_or_else(|e| e.into_inner()).sky_blocked(eye, sun)
 }
 
 /// The level's drawn triangles, from its load (`native_world_glue`): `None`
@@ -609,7 +641,7 @@ pub fn frame(
         state.sun = Some(sun);
     }
     let baked_for = state.sun.unwrap_or(sun);
-    *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = state.scene.clone().map(|s| (s, baked_for));
+    CURRENT.lock().unwrap_or_else(|e| e.into_inner()).publish(state.scene.clone().map(|s| (s, baked_for)), items);
     state.entries.retain(|key, _| items.iter().any(|i| i.key == *key));
     let dirty: Vec<&Item> = items
         .iter()
@@ -746,7 +778,7 @@ impl LevelObjectLight for BuiltGround {
         if !ANY_BUILT.load(Ordering::Acquire) {
             return None;
         }
-        let (scene, sun) = CURRENT.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
+        let (scene, sun) = CURRENT.lock().unwrap_or_else(|e| e.into_inner()).light.clone()?;
         scene.stands_on_built(centre, radius).then(|| object_light(&scene, &sky(), centre, sun))
     }
 }
@@ -856,6 +888,56 @@ mod tests {
         assert!(!scene.blocked(eye, low));
         assert!(scene.built_blocks(eye, low.map(|d| d * SKY_REACH)));
         assert!(!scene.built_blocks(eye, [0.8 * SKY_REACH, 0., 0.6 * SKY_REACH]));
+    }
+
+    #[test]
+    fn shore_flare_follows_the_drawn_rim_reveal_and_retirement() {
+        use agent::hot::patches::Patch;
+        use agent_proto::hot::BEACH_SAND;
+        use crate::terrain_draw::Meshes;
+        use sim_collision::patches::CELLS;
+
+        for (row, sign) in [(-3, -1.), (2, 1.)] {
+            // The camera at x=728 looks up at 45 degrees. At the exposed
+            // rim the two rays pass at 78 and 36, either side of z=62.9004.
+            let ground = grid([22, row], |_, r| {
+                let height = if row < 0 { CELLS - r } else { r };
+                (32_205 * height / CELLS) as u16
+            });
+            let mut p = Patch {
+                id: format!("live.2.ground.22.{row}"),
+                grid: Arc::clone(&ground),
+                materials: vec!["grass".into(), "stone".into(), "cliff".into(), BEACH_SAND.into()],
+                weights: Some(Arc::new([0, 0, 0, 255].repeat(CELLS * CELLS))),
+                solid: true,
+                reveal: 1.,
+            };
+            let d = std::f32::consts::FRAC_1_SQRT_2;
+            let sun = [0., -sign * d, d];
+            let eye = |z| [728., sign * 120., z];
+            let scene = Arc::new(Scene::new(&[ground], &[], None));
+            let mut current = Current::default();
+            let mut meshes = Meshes::default();
+            let mut publish = |current: &mut Current, rev, patches: &[Patch]| {
+                meshes.refresh(rev, 0, patches, &|_| None);
+                let (_, items) = meshes.group(rev, patches, sun, 0);
+                current.publish(Some((Arc::clone(&scene), sun)), &items);
+            };
+            publish(&mut current, 1, std::slice::from_ref(&p));
+            assert!(!scene.built_blocks(eye(12.), sun.map(|v| v * SKY_REACH)));
+            assert_eq!([54., 12., 54.].map(|z| current.sky_blocked(eye(z), sun)), [false, true, false]);
+            let mesh = Arc::clone(&current.skirts[0].mesh);
+            p.reveal = 0.5;
+            publish(&mut current, 1, std::slice::from_ref(&p));
+            assert!(Arc::ptr_eq(&mesh, &current.skirts[0].mesh));
+            assert!(!current.sky_blocked(eye(12.), sun));
+            p.reveal = 1.;
+            publish(&mut current, 1, std::slice::from_ref(&p));
+            assert!(current.sky_blocked(eye(12.), sun));
+            publish(&mut current, 2, &[]);
+            assert!(current.skirts.is_empty());
+            assert!(!current.sky_blocked(eye(12.), sun));
+        }
     }
 
     #[test]

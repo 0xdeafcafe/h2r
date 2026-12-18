@@ -229,6 +229,10 @@ fn draw_posed(ctx: &gfx::GfxContext, gpu: &mut GpuModels, m: u32) -> Vec<u8> {
 }
 
 fn posed_targets(ctx: &gfx::GfxContext, gpu: &mut GpuModels, m: u32) -> (wgpu::Texture, wgpu::Texture) {
+    posed_with_mask(ctx, gpu, m, [0; 4])
+}
+
+fn posed_with_mask(ctx: &gfx::GfxContext, gpu: &mut GpuModels, m: u32, highlight: [u8; 4]) -> (wgpu::Texture, wgpu::Texture) {
     let target = |format| {
         ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
@@ -264,7 +268,7 @@ fn posed_targets(ctx: &gfx::GfxContext, gpu: &mut GpuModels, m: u32) -> (wgpu::T
     }));
     let posed = [NodeMatrix::IDENTITY, turned([10.0, 0.0, 0.0])];
     // A sphere around both squares, so the cull keeps either.
-    let objects = [ObjectInput { model: m, nodes: &posed, sphere: ([10.0, 0.0, 0.0], 12.0), highlight: [0; 4] }];
+    let objects = [ObjectInput { model: m, nodes: &posed, sphere: ([10.0, 0.0, 0.0], 12.0), highlight }];
     let arena = gfx::ring::UploadPool::default().begin();
     let mut uploads = gfx::ring::EncoderUploads { device: &ctx.device, queue: &ctx.queue, encoder: &mut enc, arena: &arena };
     let f = gpu.prepare(&ctx.device, &mut uploads, &camera(), DepthRule::D24, &objects);
@@ -330,8 +334,13 @@ fn ground_variation_uses_each_triangles_first_vertex_and_leaves_depth_unchanged(
     let mut gpu = GpuModels::new(&ctx.device, &ctx.queue);
     gpu.debug_mode = Some(native_render::debug_mode::DebugMode::Lit);
     gpu.lighting = Lighting { ambient: [1.0; 3], diffuse: 0.0, ..Lighting::DEFAULT };
-    gpu.terrain_frequency = Some(0.25);
-    let m = gpu.add_model(&ctx.device, &ctx.queue, model(), &mut |_| {
+    // A freestanding rock uses its face UVs and vertex-light channel 11.
+    // Only the heightfield uses the per-instance material mask.
+    let mut hull = model();
+    for v in &mut hull.vertices {
+        v.uv = [v.position[0], -v.position[2]].map(|x| x / native_render::instance_models::UNITS_PER_REPEAT);
+    }
+    let m = gpu.add_model(&ctx.device, &ctx.queue, hull, &mut |_| {
         Some(Image::from_rgba(1, 2, vec![255, 0, 0, 255, 0, 0, 255, 255], Vec::new()))
     });
     let mut sample = |channels: [u8; 4]| {
@@ -345,6 +354,8 @@ fn ground_variation_uses_each_triangles_first_vertex_and_leaves_depth_unchanged(
     let mixed = sample([0, 11, 0, 0]);
     assert_eq!(plain.1, natural.1);
     assert_eq!(plain.1, mixed.1);
+    // Vertices 2 and 3 never lead either triangle.
+    assert_eq!(mixed, sample([0, 11, 11, 11]));
     let mut changed = [0; 2];
     for ((a, b), c) in plain.0.chunks_exact(4).zip(natural.0.chunks_exact(4)).zip(mixed.0.chunks_exact(4)) {
         if a != b {
@@ -353,6 +364,43 @@ fn ground_variation_uses_each_triangles_first_vertex_and_leaves_depth_unchanged(
         }
     }
     assert!(changed.iter().all(|&count| count > 100), "{changed:?}");
+}
+
+#[test]
+fn terrain_variation_and_bedding_follow_the_painted_layer_without_moving_depth() {
+    let Ok(ctx) = gfx::GfxContext::headless() else { return };
+    let mut gpu = GpuModels::new(&ctx.device, &ctx.queue);
+    gpu.debug_mode = Some(native_render::debug_mode::DebugMode::Lit);
+    gpu.lighting = Lighting { ambient: [1.0; 3], diffuse: 0.0, ..Lighting::DEFAULT };
+    let frequency = 1.0 / native_render::instance_models::UNITS_PER_REPEAT;
+    gpu.terrain_frequency = Some(frequency);
+    // The posed wall faces -X. Project along Y, with mesh Z supplied
+    // by the vertex shader. All four vertices carry layer zero only.
+    let mut wall = model();
+    for v in &mut wall.vertices {
+        v.uv = [0.0, -v.position[0] * frequency];
+    }
+    let m = gpu.add_model(&ctx.device, &ctx.queue, wall, &mut |_| {
+        Some(Image::from_rgba(2, 2, vec![
+            255, 0, 0, 255, 0, 255, 0, 255,
+            0, 0, 255, 255, 255, 255, 255, 255,
+        ], Vec::new()))
+    });
+    let mut sample = |variation, bedding| {
+        let (color, depth) = posed_with_mask(&ctx, &mut gpu, m, [variation, 0, bedding, 0]);
+        (read(&ctx, &color, wgpu::TextureAspect::All), read(&ctx, &depth, wgpu::TextureAspect::DepthOnly))
+    };
+    let plain = sample(0, 0);
+    // Bits for an unpainted layer must not leak into the active one.
+    assert_eq!(plain, sample(2, 0x22));
+    let varied = sample(1, 0);
+    let rock = sample(1, 1);
+    let cliff = sample(1, 16);
+    for (a, b) in [(&plain, &varied), (&varied, &rock), (&varied, &cliff), (&rock, &cliff)] {
+        assert_eq!(a.1, b.1);
+        let changed = a.0.chunks_exact(4).zip(b.0.chunks_exact(4)).filter(|(x, y)| x != y).count();
+        assert!(changed > 200, "only {changed} pixels changed");
+    }
 }
 
 #[test]
@@ -382,6 +430,10 @@ fn terrain_projects_by_height_on_a_cliff_and_regular_models_keep_their_uvs() {
     let cliff = Image::from_rgba(1, 256, [255, 0, 0, 255].repeat(256), vec![[0, 255, 0, 255].repeat(128)]);
     let m = gpu.add_model(&ctx.device, &ctx.queue, model(), &mut |_| Some(cliff.clone()));
     let centre = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
+    gpu.terrain_frequency = None;
+    let authored = draw_posed(&ctx, &mut gpu, m);
+    assert_eq!(authored[centre..centre + 3], [255, 0, 0]);
+    gpu.terrain_frequency = Some(0.25);
     let rgba = draw_posed(&ctx, &mut gpu, m);
     assert_eq!(rgba[centre..centre + 3], [0, 255, 0]);
     // A replacement may reuse the material number for another image.

@@ -111,13 +111,16 @@ The dust keeps opaque coverage and the same depth. It changes no mesh, collision
 
 #### Opening survey
 
-The first valley has a separate visual clock. When slot zero is the only
-place installed and the local player first appears within 24 units along
+The first valley has a separate visual clock. Within 24 units along
 the road from the pad, `instance_draw::formation::Tracker` starts a single
 5.5-second wireframe preview. The player can move immediately.
 
-A restored
-multi-place route skips the preview. Streaming a destination interrupts
+While private play awaits the Director's first terrain, a cached grid
+feeds the same shader. It adds no collision, light bake or terrain sections.
+Slot zero takes over the phase with at least two seconds left to settle.
+Editor and lab hosts retain an empty starter until they supply ground.
+
+A restored multi-place route skips the preview. Streaming a destination interrupts
 it, and returning to the pad or respawning cannot replay it.
 
 `models.wgsl` bends the distant lattice into shifting foothills and
@@ -228,7 +231,7 @@ The terrain group sets `terrain_frequency` to one repeat per 2.56 world units. O
 
 Incursion grass and rock use a triangular grid in mesh coordinates on each projection. Each grid point rotates, scales and offsets the installed texture. Squared barycentric weights blend the three samples and share the same two views along each edge, including across patch boundaries.
 
-`instance_draw::natural_surface` selects varied tiling per terrain layer via a bit mask in the highlight's red byte. Quick-lit cliff hulls, including `blood_cliffs`, select it via channel 11. The two cliff projections and hull face UVs use 43 percent of the ground frequency and limit rotation to 12 degrees either way to preserve bedding. Paving uses the primary sample alone.
+`instance_draw::natural_surface` selects varied tiling per terrain layer via a bit mask in the highlight's red byte. Quick-lit cliff hulls, including `blood_cliffs`, select it via channel 11. The two cliff projections and hull face UVs use 43 percent of the ground frequency and limit rotation to 12 degrees either way to preserve bedding. On the steep sides of Incursion terrain the blue byte selects separate bends in the rock and cliff layers by material name, leaving paving and top surfaces unchanged.
 
 For Incursion rock solids, `instance_draw::bind_sandstone` binds the installed sandstone detail to `blood_cliffs` and `coag_rocks` in the second texture slot. The grain repeats twelve times per nominal cliff tile and modulates the base colour at twice the sampled value. Its contribution fades between 5 and 22 world units. A missing detail leaves the original colour intact.
 
@@ -236,7 +239,7 @@ On generated terrain, the upper four bits of the same red byte select the beach 
 
 The green byte carries the active bank's water elevation in eighths of a world unit plus 128. Zero means dry. The shader darkens sand near that height in proportion to its weight and lets the grain break up the damp edge. It uses the mesh elevation during the reveal, so the band stays attached as the beach rises.
 
-`model_gpu::GpuModels` shares each terrain material's texture and sampler binding across patches in the group. Terrain uses the source mip chain, including the tint on every level of a detail map. Each projection filters between levels using its own screen-space gradients. The side views take their gradients before the slope branch so adjacent pixels can use different projections.
+`model_gpu::GpuModels` shares each terrain material's texture and sampler binding across patches in the group. Models and terrain use the source mip chain, including the tint on every level of a detail map. Each projection filters between levels using its own screen-space gradients. The side views take their gradients before the slope branch so adjacent pixels can use different projections.
 
 Built ground is lit by the sun and the sky at each vertex's baked shares (`game::built_light`, [terrain-patches.md](../../sim-collision/terrain-patches.md), "Draw"). `instance_draw::frame` hands every patch's model and the `quick` instances' model to `built_light::frame`, which answers a light a vertex for each (the last bake, or open until one lands) and asks the "built-light" thread for the bakes a change reaches. The group carries them as `InstanceGroup::lights` and the frame's sky and sun as `InstanceGroup::built` (`built_light::sky`), its direction the light that casts (`built_light::to_light`). `world.patches` and `world.instances` report each through `Consumers::set_lights`.
 
@@ -245,6 +248,8 @@ Built ground is lit by the sun and the sky at each vertex's baked shares (`game:
 `frame_graph::bodies::sections` uploads new and replaced sections while their predecessors still hold the shared material bindings. After native GPU validation, it retires missing sections and compacts geometry, material boxes and light handles together. A validation refusal keeps the preceding draw until a new revision arrives. Collision publication is independent of GPU validation.
 
 A new light bake updates only its vertex light buffer. A `reveal` under 1 lowers the body by the patch's height range plus half a world unit times the missing share, without rebuilding the mesh. Under Lighting Dynamic the section casts into and reads the live sun's maps.
+
+Coastal cliff faces below exposed edges also occlude the sun flare. `built_light::Current` tests the visible triangles at their drawn height and drops them when the patch retires. These faces extend the view beyond the playable ground and have no collision.
 
 `world.region.status` reports the last snapshot published by the renderer under `frame` and the last prepared native world view under `gpu`. The latter is null before preparation, when the view’s revision is stale or when there is no drawable terrain. `revision` combines the mesh and picture revisions.
 

@@ -20,6 +20,7 @@ use native_render::instance_models::ring_normal;
 use timeline::host_clock::Instant;
 
 mod order;
+mod survey;
 pub(super) mod batch;
 
 /// The canyon's length and each place's, in world units (Studio
@@ -127,9 +128,22 @@ struct Tracker {
     started: [Option<Instant>; 4],
     paint: [Phase; 4],
     launch: Phase,
+    preview: Option<Instant>,
+    head_start: f32,
 }
 
 impl Tracker {
+    // Reserve the entire settle onto real heights for the published
+    // world, even on a slow installation. Never fill a retired slot.
+    fn preview(&mut self, local: bool, now: Instant) -> Option<f32> {
+        if !local || self.seen != 0 || !self.player_x.is_some_and(|x| x.abs() <= 24.) {
+            return None;
+        }
+        let start = *self.preview.get_or_insert(now);
+        self.head_start = now.duration_since(start).as_secs_f32().min(SURVEY - 2.);
+        Some(self.head_start)
+    }
+
     /// `present` has a bit a place with ground; `webs` counts each
     /// outgoing place's removable webs still in the set.
     fn step(&mut self, generation: u64, present: u8, webs: [u8; 4], now: Instant) -> Step {
@@ -155,7 +169,7 @@ impl Tracker {
             self.launch = if x.abs() <= 24. { Phase::Running(now) } else { Phase::Idle };
         }
         if let Phase::Running(at) = self.launch {
-            let elapsed = now.duration_since(at).as_secs_f32();
+            let elapsed = now.duration_since(at).as_secs_f32() + self.head_start;
             if self.player_x.is_some() && launch_run(0).rows(elapsed).is_some() {
                 out.launch = Some(elapsed);
             } else {
@@ -427,7 +441,9 @@ impl Paint {
             };
             keys.insert(piece.id.to_owned(), tags);
         }
-        Self { slot: 0, print, run: launch_run(print ^ generation), keys }
+        // The provisional grid has no fingerprint. Keep the same phase
+        // once the Director supplies the first pieces and their identities.
+        Self { slot: 0, print, run: launch_run(generation), keys }
     }
 
     fn apply(&self, rows: Option<([f32; 4], [f32; 4])>, pieces: &[Piece], groups: &mut [InstanceGroup]) {
@@ -464,7 +480,7 @@ pub(super) fn frame<'a>(
     ground_ids: impl Iterator<Item = &'a str>,
     instance_ids: impl Iterator<Item = &'a str>,
     pieces: &[Piece],
-    groups: &mut [InstanceGroup],
+    groups: &mut Vec<InstanceGroup>,
 ) -> Option<u8> {
     static STATE: LazyLock<Mutex<State>> = LazyLock::new(Default::default);
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -473,14 +489,21 @@ pub(super) fn frame<'a>(
         return None;
     }
     state.tracker.player_x = player_x.filter(|x| x.is_finite());
+    let now = Instant::now();
+    let generation = render_bridge::native_map_work::generation();
     state.step(
-        render_bridge::native_map_work::generation(),
+        generation,
         ground_ids,
         instance_ids,
         pieces,
         groups,
-        Instant::now(),
+        now,
     );
+    if groups.is_empty()
+        && let Some(elapsed) = state.tracker.preview(game_core::incursion_menu::local_director(), now)
+    {
+        groups.push(survey::grid(generation, elapsed));
+    }
     state.paint.as_ref().map(|p| p.slot)
 }
 
@@ -493,6 +516,35 @@ mod tests {
     fn dust(tracker: &mut Tracker, generation: u64, mask: u8, now: Instant) -> ([f32; 4], [f32; 4]) {
         let s = tracker.step(generation, mask, [3; 4], now);
         (s.front, s.strength)
+    }
+
+    #[test]
+    fn opening_grid_hands_the_same_clock_to_the_first_terrain_only() {
+        let t = Instant::now();
+        let mut tracker = Tracker::default();
+        tracker.step(1, 0, [0; 4], t);
+        assert_eq!(tracker.preview(true, t), None);
+        tracker.player_x = Some(25.);
+        assert_eq!(tracker.preview(true, t), None);
+        tracker.player_x = Some(0.);
+        assert_eq!(tracker.preview(false, t), None);
+        assert_eq!(tracker.preview(true, t), Some(0.));
+        let next = t + Duration::from_secs(2);
+        let elapsed = tracker.preview(true, next).unwrap();
+        let grid = survey::grid(1, elapsed);
+        assert!(grid.sections.is_empty());
+        assert_eq!(grid.lights[0].light.len(), grid.set.models[0].model.vertices.len());
+        let launch = tracker.step(1, 1, [0; 4], next).launch.unwrap();
+        assert_eq!(launch, 2.);
+        let paint = Paint::launch(87, 1, &[]);
+        assert_eq!(paint.run.rows(launch), Some((grid.formation.reveal, grid.formation.shape)));
+        tracker.step(1, 0, [0; 4], next);
+        assert_eq!(tracker.preview(true, next), None);
+        tracker.step(2, 0, [0; 4], next);
+        assert_eq!(tracker.preview(true, next), Some(0.));
+        let slow = next + Duration::from_secs(12);
+        assert_eq!(tracker.preview(true, slow), Some(SURVEY - 2.));
+        assert_eq!(tracker.step(2, 1, [0; 4], slow).launch, Some(SURVEY - 2.));
     }
 
     #[test]

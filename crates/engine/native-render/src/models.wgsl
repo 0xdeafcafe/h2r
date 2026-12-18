@@ -525,6 +525,24 @@ fn ground_sample(image: texture_2d<f32>, coord: vec2f, gx: vec2f, gy: vec2f, var
          + k.z * ground_tile(image, key + vec2f(0.0, d), uv, dx, dy, wall);
 }
 
+// Bend the broad strata before choosing the triangles so the two rock
+// layers do not repeat on a common grid. Use the same change of basis
+// for the pixel footprint. The maximum row sum of the displacement
+// derivative is below 0.38, so neither axis can fold back on itself.
+fn ground_wall(image: texture_2d<f32>, flags: u32, uv: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
+    if ((flags & 0x1100u) == 0u) {
+        return ground_sample(image, uv, dx, dy, (flags & 1u) != 0u, true);
+    }
+    let offset = select(vec2f(0.0), vec2f(13.71, -8.37), (flags & 0x1000u) != 0u);
+    let p = (uv + offset) * 0.43;
+    let basis = mat2x2f(vec2f(0.37, 0.59), vec2f(0.62, -0.28));
+    let phase = basis * p;
+    let amplitude = vec2f(0.32, 0.43);
+    let slope = amplitude * cos(phase);
+    return ground_sample(image, uv + offset + amplitude * sin(phase) / 0.43,
+        dx + slope * (basis * dx), dy + slope * (basis * dy), true, true);
+}
+
 // Mesh-space projections (+X,-Y), (+Y,-Z) and (+X,-Z) stay attached
 // during reveal. Skip inactive axes and layers using explicit gradients.
 fn ground_layer(image: texture_2d<f32>, flags: u32, fine: f32, axis: vec3f,
@@ -543,11 +561,11 @@ fn ground_layer(image: texture_2d<f32>, flags: u32, fine: f32, axis: vec3f,
         colour += axis.z * top;
     }
     if (axis.x > 0.0) {
-        colour += axis.x * ground_sample(image, vec2f(-uv.y, uv.z),
-            vec2f(-dx.y, dx.z), vec2f(-dy.y, dy.z), varied, true);
+        colour += axis.x * ground_wall(image, flags, vec2f(-uv.y, uv.z),
+            vec2f(-dx.y, dx.z), vec2f(-dy.y, dy.z));
     }
     if (axis.y > 0.0) {
-        colour += axis.y * ground_sample(image, uv.xz, dx.xz, dy.xz, varied, true);
+        colour += axis.y * ground_wall(image, flags, uv.xz, dx.xz, dy.xz);
     }
     return colour;
 }
@@ -559,7 +577,7 @@ fn ground_blend(v: V, n: vec3f, dx: vec3f, dy: vec3f) -> vec4f {
         axis = a * a / dot(a, a);
     }
     // Low four bits vary the broad patches. High four add close grain.
-    let mask = u32(round(v.highlight.r * 255.0));
+    let mask = u32(round(v.highlight.r * 255.0)) | (u32(round(v.highlight.b * 255.0)) << 8u);
     let fine = 0.57 * (1.0 - smoothstep(2.5, 12.0, distance(frame.eye.xyz, v.world)));
     let w = max(v.layers, vec4f(0.0));
     let total = dot(w, vec4f(1.0));
