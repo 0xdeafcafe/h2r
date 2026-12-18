@@ -628,7 +628,8 @@ bypass. See `crates/extensions/game/src/agent_methods/incursion.rs`.
 ### End a run
 
 `incursion.run` records the Director's seed for the map epoch. The game
-shows `Incursion seed N` low on the left while it is paused.
+shows `Incursion seed N` low on the left while a menu owns the screen
+(GAME MENU in multiplayer play, which never pauses) or the game is paused.
 
 `incursion.extraction` offers the run's one pickup on a checked spot `at`
 ([finish line](../../apps/studio/incursion-neural.md#finish-the-run)). The
@@ -641,8 +642,12 @@ The run is `extracted` when the player boards the held Pelican (`how:
 "boarded"`) or stands within `zone` (6 world units, 1.5 in height) of `at`
 while it hovers (`how: "zone"`). Without a transport, or after its flight
 fails, the zone alone counts and `reason` says why. The Pelican then leaves
-on its surveyed departure. Read `incursion.extraction.status` for
+on its surveyed departure.
+
+Read `incursion.extraction.status` for
 `flight`, `extracted`, `extracted_tick`, `how`, `departed` and `error`.
+Its `seed_line` is the seed the pause screen draws now, or null, before
+and after an extraction.
 
 `incursion.summary` is refused before extraction. It replaces the marker
 with a centred Merit summary: the total, one line per destination with its

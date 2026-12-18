@@ -276,11 +276,14 @@ pub(in super::super) fn install(agent: &Agent, calls: Shared) {
         let q: Query = serde_json::from_value(params).map_err(|e| invalid(e.to_string()))?;
         current(ctx, q.epoch)?;
         let run = lock(&status);
-        Ok(run
+        let mut reply = run
             .extraction
             .as_ref()
             .filter(|_| run.epoch == Some(q.epoch))
-            .map_or_else(|| json!({"epoch":q.epoch,"accepted":false}), |e| e.view(q.epoch)))
+            .map_or_else(|| json!({"epoch":q.epoch,"accepted":false}), |e| e.view(q.epoch));
+        // The seed line the pause screen draws now, if any.
+        reply["seed_line"] = json!(hud_kit::incursion_paused_seed());
+        Ok(reply)
     });
 
     let summary = state.clone();
@@ -308,7 +311,14 @@ pub(in super::super) fn install(agent: &Agent, calls: Shared) {
         if run.epoch.is_some_and(|e| e != ctx.edit_epoch()) {
             run.reset(None);
         }
-        hud_kit::set_incursion_paused(ctx.at.paused);
+        // Multiplayer play never pauses: the seed line follows GAME MENU
+        // (any menu that owns the screen), or a campaign pause.
+        // Between ticks the guest may be unreadable: keep the last answer.
+        match ctx.read_guest(|m| game_core::ui_audit::pointed(m).is_some()) {
+            Ok(menu) => hud_kit::set_incursion_paused(ctx.at.paused || menu),
+            Err(_) if ctx.at.paused => hud_kit::set_incursion_paused(true),
+            Err(_) => {}
+        }
         let Some(e) = run.extraction.as_mut() else { return };
         if ctx.at.phase != Phase::Gameplay || ctx.at.boundary != Boundary::Tick || ctx.at.paused {
             return;
