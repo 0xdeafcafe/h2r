@@ -130,7 +130,11 @@ The rule that makes a cut this wide cheap (**Design**; it is rule (c) of
 | Retail calls an owned function that writes, or whose answer the port changes (a raised limit, a better score) | an `Entry` hook marked `replaces_guest`; the lifted copy is pruned |
 | Rust calls a retail function | `x::<group>::f<addr>`, a guest call |
 
-So the AI's arrays stay in guest memory in retail's layout and `Ai` reads
+Each thread reuses the storage for bitmap, salt and record reads. A smaller
+read borrows only its own prefix. A failed slot read clears that prefix
+before decoding, so a prior slot cannot supply the record.
+
+The AI's arrays stay in guest memory in retail's layout and `Ai` reads
 them in place (**Built**). A crossing moves no whole array:
 
 ```

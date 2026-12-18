@@ -313,17 +313,15 @@ impl<T: RecordImage> sim_world::Source<T> for InPlace<T> {
             .unwrap_or_else(|| panic!("sim-ai: {} slot {index} is in place and no guest reader is set", self.array));
         // The bytes go through one buffer the thread keeps, not one allocated a load.
         let mut bytes = LOAD_BUF.with(|b| b.take());
-        bytes.clear();
-        bytes.resize(T::SIZE, 0);
+        let image = read_buffer(&mut bytes, T::SIZE);
         let at = self.data.wrapping_add(u32::from(index) * T::SIZE as u32);
         // A slot past the array's mapping (a guest handle of none, read unchecked as retail does)
         // reads zero, as an unmapped guest read does.
-        if reader(at, &mut bytes).is_err() {
+        if reader(at, image).is_err() {
             logging::gap!((), "sim-ai gap: {} element read faults; read as zero", self.array);
-            bytes.clear();
-            bytes.resize(T::SIZE, 0);
+            image.fill(0);
         }
-        let record = T::from_retail(&bytes);
+        let record = T::from_retail(image);
         LOAD_BUF.with(|b| b.set(bytes));
         record
     }
@@ -387,6 +385,16 @@ struct ImportScratch {
     group: Vec<u32>,
 }
 
+// Guest reads overwrite their whole destination on success. Keep the
+// largest initialized prefix across pools, including after a small pool.
+// The caller must discard the prefix on a fault or explicitly zero it.
+fn read_buffer(bytes: &mut Vec<u8>, len: usize) -> &mut [u8] {
+    if bytes.len() < len {
+        bytes.resize(len, 0);
+    }
+    &mut bytes[..len]
+}
+
 thread_local! {
     static IMPORT_SCRATCH: std::cell::Cell<ImportScratch> = std::cell::Cell::new(ImportScratch::default());
 }
@@ -403,21 +411,18 @@ fn import_pool_in<T: RecordImage + 'static, M: Mem + ?Sized>(
 ) -> Result<Option<(Pool<T>, PoolPlace)>, ImportError> {
     let m = g.m;
     let corrupt = |what| ImportError::Corrupt { array: array_name, what };
-    scratch.words.clear();
-    scratch.words.resize((high.div_ceil(32) * 4) as usize, 0);
-    if high > 0 {
-        m.read_bytes(bitmap, &mut scratch.words)?;
-    }
-    scratch.elements.clear();
     let ImportScratch { words, elements, window, group } = scratch;
-    let words = &*words;
+    let words = read_buffer(words, (high.div_ceil(32) * 4) as usize);
+    if high > 0 {
+        m.read_bytes(bitmap, words)?;
+    }
     let bit = |slot: u32| {
         let word = u32::from_le_bytes(words[(slot >> 5) as usize * 4..][..4].try_into().expect("four bytes"));
         word & (1 << (slot & 31)) != 0
     };
     let mut pool = match take {
         Take::Whole => {
-            elements.resize((high * stride) as usize, 0);
+            let elements = read_buffer(elements, (high * stride) as usize);
             if high > 0 {
                 m.read_bytes(data, elements)?;
             }
@@ -536,8 +541,6 @@ fn read_salts<M: Mem + ?Sized>(
     group: &mut Vec<u32>,
 ) -> Result<Vec<u16>, Fault> {
     let mut salts = vec![0u16; high as usize];
-    window.clear();
-    window.resize(SALT_WINDOW as usize, 0);
     let mut slot = 0;
     while slot < high {
         if !bit(slot) {
@@ -560,7 +563,7 @@ fn read_salts<M: Mem + ?Sized>(
         }
         let last = *group.last().expect("one slot");
         let len = (last * stride + 2 - start) as usize;
-        if group.len() > 1 && m.read_plain(data.wrapping_add(start), &mut window[..len]) {
+        if group.len() > 1 && m.read_plain(data.wrapping_add(start), read_buffer(window, len)) {
             for &s in group.iter() {
                 let at =(s * stride - start) as usize;
                 salts[s as usize] = u16::from_le_bytes([window[at], window[at + 1]]);
@@ -1520,6 +1523,28 @@ mod tests {
     use guest_layout::FlatRam;
 
     use super::*;
+
+    #[test]
+    fn salt_windows_only_read_the_current_group_and_skip_empty_pages() {
+        let base = 0x0040_0000;
+        let mut ram = FlatRam::new(base, 2 * SALT_WINDOW as usize);
+        let data = base + SALT_WINDOW - 8;
+        for i in 0..6 {
+            ram.write_bytes(data + i * 4, &(11 + i as u16).to_le_bytes()).unwrap();
+        }
+        let mut window = Vec::new();
+        let mut group = Vec::new();
+        let mut scan = |bits: u32, buf: &mut Vec<u8>| {
+            read_salts(&ram, data, 4, 6, |i| bits & (1 << i) != 0, buf, &mut group).unwrap()
+        };
+        assert_eq!(scan(0, &mut window), [0; 6]);
+        assert_eq!(scan(0b000101, &mut window), [11, 0, 13, 0, 0, 0]);
+        assert!(window.is_empty());
+        window.resize(128, 0xff);
+        assert_eq!(scan(0b101111, &mut window), [11, 12, 13, 14, 0, 16]);
+        assert_eq!(scan(0b001100, &mut window), [0, 0, 13, 14, 0, 0]);
+        assert_eq!(&window[14..], &[0xff; 114]);
+    }
 
     /// Guest memory with a laid-out `Ai`, and the process's reader over it for the test's length:
     /// the reader is the process's, so the tests that set it run one at a time.
