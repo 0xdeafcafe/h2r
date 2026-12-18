@@ -875,7 +875,7 @@ impl Encounter {
             let pos = local.map(|b| b.at);
             hud_kit::set_incursion((!hidden).then(|| match &defenders {
                 Some(alive) => {
-                    let cache = match (&self.native, pos) {
+                    let cache = match (&self.native, local) {
                         (Some(n), Some(p)) if self.plan.optional_challenge() && !carrying
                             && !flag.is_some_and(|(holder, _)| holder.is_some()) =>
                         {

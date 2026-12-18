@@ -146,20 +146,88 @@ fn loose(m: &dyn GuestMemory, id: u32, tag: u32) -> Result<bool, String> {
 }
 
 impl Native {
-    /// Once the player chooses the island, point at the actual loose rifle
-    /// instead of a mainland control nearly a kilometre behind them.
+    /// Only the player who took the rifle gets directions back down.
     pub fn lookout_guidance(
         &self,
         m: &dyn GuestMemory,
-        player: Point,
+        local: Body,
     ) -> Option<crate::hud_kit::IncursionObjective> {
+        let player = local.at;
         if player[1].abs() < agent_proto::hot::ISLAND_V - agent_proto::hot::ISLAND_HALF {
             return None;
         }
         let pickup = self.job.roster().pickups.iter().find(|p| p.lookout)?.clone();
-        let body = loose_body(m, pickup.object?, pickup.tag?, objects::WEAPON).ok()??;
-        let at = body.position(m).ok()?;
-        lookout_cue(player, at, pickup.item?)
+        let body = pickup_body(m, pickup.object?, pickup.tag?, objects::WEAPON).ok()??;
+        let held = match body.parent(m).ok()? {
+            None => false,
+            Some(owner) if owner.raw() == local.unit && local.body.parent(m).ok()?.is_none() => true,
+            Some(_) => return None,
+        };
+        let origin = 224. + 256. * f32::from(self.job.site - 1);
+        let path = agent_proto::hot::lookout_path(origin, pickup.position[1].signum());
+        let rifle = if held { None } else { Some((body.position(m).ok()?, pickup.item?)) };
+        route_cue(player, &path, rifle)
+    }
+}
+
+// Guide around the actual turns. The lower and upper flights are close in
+// plan view, so project onto the sloping walk in three dimensions.
+fn route_cue(
+    player: Point,
+    path: &[Point; 13],
+    rifle: Option<(Point, &str)>,
+) -> Option<crate::hud_kit::IncursionObjective> {
+    let up = rifle.is_some();
+    let direct = if let Some((at, item)) = rifle {
+        let cue = lookout_cue(player, at, item)?;
+        // A dropped weapon may be anywhere on the beach. Only lead the
+        // player to the gallery while the rifle is actually there.
+        if distance2(at, path[12]) > 1. || distance2(at, player) < 1. {
+            return Some(cue);
+        }
+        Some(cue)
+    } else {
+        None
+    };
+    let mut nearest = f32::INFINITY;
+    let mut progress = 0.;
+    for (i, segment) in path.windows(2).enumerate() {
+        let (a, b) = (segment[0], segment[1]);
+        let along: f32 = (0..3).map(|k| (player[k] - a[k]) * (b[k] - a[k])).sum();
+        let t = (along / distance2(a, b)).clamp(0., 1.);
+        let q = std::array::from_fn(|k| a[k] + t * (b[k] - a[k]));
+        let d = distance2(player, q);
+        if d < nearest {
+            nearest = d;
+            progress = i as f32 + t;
+        }
+    }
+
+    let cue = |label, at| {
+        let text = if up { "Lookout cache" } else { "Back to landing" };
+        Some(crate::objective_hud::incursion(text, Some(player), (label, at), None, None))
+    };
+    if nearest > 2.5 * 2.5 {
+        return if up { cue("Lookout ramp", path[1]) } else { None };
+    }
+    let corners = [1, 4, 7, 10];
+    if up {
+        for i in corners {
+            if progress < i as f32 && distance2(player, path[i]) > 0.8 * 0.8 {
+                return cue("Lookout ramp", path[i]);
+            }
+        }
+        direct
+    } else {
+        for i in corners.into_iter().rev() {
+            if progress > i as f32 && distance2(player, path[i]) > 0.8 * 0.8 {
+                return cue("Return ramp", path[i]);
+            }
+        }
+        if progress > 0. && distance2(player, path[0]) > 1.5 * 1.5 {
+            return cue("Landing", path[0]);
+        }
+        None
     }
 }
 
@@ -184,10 +252,11 @@ fn lookout_cue(player: Point, at: Point, item: &str) -> Option<crate::hud_kit::I
 }
 
 pub(super) fn loose_object(m: &dyn GuestMemory, id: u32, tag: u32, kind: u8) -> Result<bool, String> {
-    Ok(loose_body(m, id, tag, kind)?.is_some())
+    let Some(body) = pickup_body(m, id, tag, kind)? else { return Ok(false) };
+    Ok(body.parent(m).map_err(|e| format!("pickup ownership: {e:?}"))?.is_none())
 }
 
-fn loose_body(m: &dyn GuestMemory, id: u32, tag: u32, kind: u8) -> Result<Option<objects::Body>, String> {
+fn pickup_body(m: &dyn GuestMemory, id: u32, tag: u32, kind: u8) -> Result<Option<objects::Body>, String> {
     let read = |e| format!("pickup ownership: {e:?}");
     let pool = objects::array(m)
         .map_err(read)?
@@ -207,14 +276,40 @@ fn loose_body(m: &dyn GuestMemory, id: u32, tag: u32, kind: u8) -> Result<Option
         return Err("missing pickup body".into());
     }
     let body = objects::Body::at(addr);
-    Ok((body.definition(m).map_err(read)? == Some(DatumHandle(tag))
-        && body.parent(m).map_err(read)?.is_none()).then_some(body))
+    Ok((body.definition(m).map_err(read)? == Some(DatumHandle(tag))).then_some(body))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use guest_layout::{global, testing::FakeGuest, view::fake};
+
+    #[test]
+    fn lookout_markers_follow_each_flight_and_release_on_the_saddle() {
+        for side in [-1., 1.] {
+            for x in [224., 480., 736., 992.] {
+                let path = agent_proto::hot::lookout_path(x, side);
+                let rifle = Some((path[12], LOOKOUT[0]));
+                let target = |p, weapon| {
+                    route_cue(p, &path, weapon).unwrap().targets[0].as_ref().unwrap().at
+                };
+                for (from, to) in [(0, 1), (1, 4), (3, 4), (4, 7), (6, 7), (7, 10), (9, 10), (10, 12)] {
+                    assert_eq!(target(path[from], rifle), path[to], "climb {from}");
+                }
+                for (from, to) in [(12, 10), (10, 7), (8, 7), (7, 4), (5, 4), (4, 1), (2, 1), (1, 0)] {
+                    assert_eq!(target(path[from], None), path[to], "descent {from}");
+                }
+                assert!(route_cue(path[12], &path, rifle).unwrap().targets[0].is_none());
+                assert!(route_cue(path[0], &path, None).is_none());
+                let mut beach = path[0];
+                beach[1] -= side * 12.;
+                assert!(route_cue(beach, &path, None).is_none());
+                assert_eq!(target(beach, rifle), path[1]);
+                let dropped = Some((beach, LOOKOUT[0]));
+                assert_eq!(target(path[0], dropped), beach);
+            }
+        }
+    }
 
     #[test]
     fn lookout_cache_marks_only_the_local_rifle_and_yields_to_pickup() {

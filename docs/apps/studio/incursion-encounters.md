@@ -174,10 +174,12 @@ An exposed or occupied landing sends the player back to the road. Returning
 to the beach adds no vehicle, ammunition or Merit. Losing the position fix,
 leaving the island or dying again uses ordinary road recovery.
 
-On landing, a nearby loose rifle takes the place of the mainland marker.
-Inside 0.4 world units the pickup prompt has the view to itself. Leaving
-the island or taking the weapon restores the challenge cue. Delivery
-guidance takes priority while carrying an objective.
+On landing, the lookout marker follows the turns of the switchback up to
+the rifle. Inside 0.4 world units the pickup prompt has the view to itself.
+
+Carrying that rifle back down reverses the directions to the landing.
+Reaching the saddle, leaving the route with the rifle or remounting restores
+the mainland cue. Delivery guidance takes priority throughout.
 
 Success grants an overshield and the base plus 25 per assigned defender.
 Each consecutive win with the Marine alive adds another 50 to the rescue
