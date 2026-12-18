@@ -598,24 +598,88 @@ fn category_mode_lists_each_category_s_first_map_and_maps_mode_its_maps() {
 }
 
 #[test]
-fn rows_the_dialog_will_not_name_are_those_the_game_lacks_or_locks() {
+fn a_map_the_game_s_list_lacks_is_left_out_of_the_dialog_s_rows() {
     let cat = sample();
-    let items = list_for(&cat, Mode::Maps(Category::Halo2), &|id| {
-        u8::from(id == 0x3f2)
-    });
+    let all = list_for(&cat, Mode::Maps(Category::Halo2), &|_| 0);
     // Containment is in the catalogue, but the game's own scan didn't put
-    // it in a slot; Warlock is there, locked.
+    // it in a slot: the dialog would find no slot for it (`0x19c5f0`
+    // answers null) and read through null, so the row is left out.
     let slots = [0x0a, 0x14, 0x1e, 0x28, 0x32, 0x3c, 0x50, 0x3f2, u32::MAX];
+    let game = cat.with_game_list(&slots);
+    let rows = list_for(&game, Mode::Maps(Category::Halo2), &|_| 0);
+    let expected: Vec<_> = all.iter().copied().filter(|&(id, _)| id != 0x3e8).collect();
+    assert_eq!(rows, expected);
+    assert!(rows.iter().all(|(id, _)| slots.contains(id)));
+    assert_eq!(left_out(&game, Mode::Maps(Category::Halo2)), ["Containment (0x3e8)"]);
+    // Every map in a slot: every row in, nothing to say.
+    let game = cat.with_game_list(&[0x0a, 0x14, 0x1e, 0x28, 0x32, 0x3c, 0x50, 0x3e8, 0x3f2]);
+    assert_eq!(list_for(&game, Mode::Maps(Category::Halo2), &|_| 0), all);
+    assert!(left_out(&game, Mode::Maps(Category::Halo2)).is_empty());
+    // The list unread: nothing is left out.
+    assert_eq!(list_for(&cat.with_game_list(&[]), Mode::Maps(Category::Halo2), &|_| 0), all);
+    assert!(left_out(&cat, Mode::Maps(Category::Halo2)).is_empty());
+}
+
+#[test]
+fn a_category_stands_on_its_first_map_the_game_s_list_holds() {
+    let cat = sample();
+    let ids = |c: Category| cat.maps(c).iter().map(|m| m.id).collect::<Vec<_>>();
+    let (halo1, halo2) = (ids(Category::Halo1), ids(Category::Halo2));
+    // Battle Creek, then Blood Gulch.
+    assert_eq!(halo1[..2], [0x2_0005, 0x2_0003]);
+    // The game's list lacks Halo 1's first map and every mod.
+    let slots: Vec<u32> = halo1[1..].iter().chain(&halo2).copied().collect();
+    let game = cat.with_game_list(&slots);
+    let rows = list_for(&game, Mode::Categories, &|_| 0);
+    assert_eq!(rows, [(halo1[1], 0), (halo2[0], 0)]);
+    assert!(rows.iter().all(|(id, _)| slots.contains(id)));
+    // Its label, press and focus go by the map it stands on.
     assert_eq!(
-        unshown(&cat, &items, &slots),
-        [
-            ("Containment (0x3e8)".to_string(), "not in the game's list"),
-            ("Warlock (0x3f2)".to_string(), "locked"),
-        ]
+        row_label(&game, Mode::Categories, halo1[1]),
+        Some((Category::Halo1.index(), "Halo: CE".into()))
     );
-    // Both in slots, neither locked: nothing to say.
-    let items = list_for(&cat, Mode::Maps(Category::Halo2), &|_| 0);
-    assert!(unshown(&cat, &items, &[0x0a, 0x14, 0x1e, 0x28, 0x32, 0x3c, 0x50, 0x3e8, 0x3f2]).is_empty());
+    assert_eq!(row_label(&game, Mode::Categories, halo1[0]), None);
+    assert_eq!(game.category_id(Category::Halo1), Some(halo1[1]));
+    assert_eq!(game.category_id(Category::Mods), None);
+    // What the categories would have stood on.
+    assert_eq!(
+        left_out(&game, Mode::Categories),
+        ["Battle Creek (0x20005)", "Arena (0x20002)"]
+    );
+}
+
+#[test]
+fn the_visit_keeps_the_game_s_list_for_its_labels_and_presses() {
+    let sel = Selection::new(sample());
+    let slots = [0x0a, 0x14, 0x2_0003];
+    let written = sel.picker_in_game_list(&slots);
+    // The row labels and presses read the visit's snapshot: the same rows.
+    let seen = sel.picker_catalogue();
+    assert_eq!(
+        list_for(&seen, Mode::Categories, &|_| 0),
+        list_for(&written, Mode::Categories, &|_| 0)
+    );
+    assert_eq!(list_for(&seen, Mode::Categories, &|_| 0), [(0x2_0003, 0), (0x0a, 0)]);
+    // The catalogue itself is untouched.
+    assert_eq!(list_for(&sel.catalogue(), Mode::Categories, &|_| 0).len(), 3);
+}
+
+#[test]
+fn a_full_mods_category_stands_on_a_map_in_the_game_s_list_no_other_row_uses() {
+    let catalogue = Catalogue::new([
+        map(1, "Lockout", 1, "scenarios\\multi\\lockout\\lockout"),
+        map(2, "Ascension", 2, "scenarios\\multi\\ascension\\ascension"),
+        map(3, "Zanzibar", 3, "scenarios\\multi\\zanzibar\\zanzibar"),
+    ])
+    .with_overflow(3);
+    // The game's list lacks Lockout: Halo 2 stands on Ascension, Mods on
+    // Zanzibar.
+    let game = catalogue.with_game_list(&[2, 3]);
+    assert_eq!(list_for(&game, Mode::Categories, &|_| 0), [(2, 0), (3, 0)]);
+    assert_eq!(
+        row_label(&game, Mode::Categories, 3),
+        Some((3, "Mods (3 mods not shown, list full)".into()))
+    );
 }
 
 #[test]

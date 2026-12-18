@@ -288,6 +288,9 @@ pub struct Catalogue {
     active_pack: Option<String>,
     /// What each map supports, for a picker's lobby ([`crate::map_modes`]).
     modes: crate::map_modes::View,
+    /// The map ids the game's own list holds in a slot, when a Select Map
+    /// of ours read them ([`Catalogue::with_game_list`]); `None` outside one.
+    in_game: Option<std::collections::BTreeSet<u32>>,
 }
 
 impl Catalogue {
@@ -361,6 +364,23 @@ impl Catalogue {
         &self.modes
     }
 
+    /// The catalogue with the ids of the game's list (`slots`, a used
+    /// slot's id each): every row a Select Map of ours hands the retail
+    /// dialog is then one of them ([`list_for`]). The dialog finds each
+    /// row's slot with `0x19c5f0` and reads through it unchecked (the
+    /// focus at `0x2c9aa5`, the row text at `0x2c9afc`), as retail's own
+    /// array (`0x19c7e0`) holds only ids its slots hold. An empty `slots`
+    /// (the list unread) leaves every row in.
+    pub fn with_game_list(&self, slots: &[u32]) -> Catalogue {
+        let in_game = (!slots.is_empty()).then(|| slots.iter().copied().collect());
+        Catalogue { in_game, ..self.clone() }
+    }
+
+    /// Whether the game's list holds map id `id` (true when not known).
+    fn in_game_list(&self, id: u32) -> bool {
+        self.in_game.as_ref().is_none_or(|ids| ids.contains(&id))
+    }
+
     /// The pause dialog uses one value list. Walk the same selectable rows
     /// as the pregame dialog, expanding each pack where its folder appears.
     pub fn playable_maps(&self, category: Category) -> Vec<Map> {
@@ -406,7 +426,12 @@ impl Catalogue {
 
     fn original_row(&self) -> Option<u32> {
         self.active_pack()?;
-        self.maps(Category::Halo2).first().map(|m| m.id)
+        self.first_in_game(Category::Halo2)
+    }
+
+    /// The first of category `c`'s maps the game's list holds.
+    fn first_in_game(&self, c: Category) -> Option<u32> {
+        self.maps(c).iter().map(|m| m.id).find(|&id| self.in_game_list(id))
     }
 
     pub fn with_overflow(mut self, overflow: usize) -> Self {
@@ -429,17 +454,24 @@ impl Catalogue {
             .collect()
     }
 
+    /// The map a category's row stands on: its first map the game's list
+    /// holds. `None` (no row) when the list holds none of its maps.
     fn category_id(&self, c: Category) -> Option<u32> {
-        if let Some(map) = self.maps(c).first() {
-            return Some(map.id);
+        if !self.maps(c).is_empty() {
+            return self.first_in_game(c);
         }
         // The retail dialog draws each category from a real slot. A full,
         // empty Mods category uses a row nobody else represents.
         if c == Category::Mods && self.overflow != 0 {
-            return self
+            let taken: Vec<u32> = self
                 .groups
                 .iter()
-                .find_map(|(_, maps)| maps.get(1).map(|map| map.id));
+                .filter_map(|&(k, _)| self.first_in_game(k))
+                .collect();
+            return self
+                .all()
+                .map(|m| m.id)
+                .find(|&id| self.in_game_list(id) && !taken.contains(&id));
         }
         None
     }
@@ -629,6 +661,15 @@ impl Selection {
 
     fn picker_catalogue(&self) -> Arc<Catalogue> {
         lock(&self.picker).clone().unwrap_or_else(|| self.catalogue())
+    }
+    /// The visit's snapshot with the ids of the game's list (`slots`), kept
+    /// for the visit: the list written from it, its row labels, presses
+    /// and focus all see the same rows ([`Catalogue::with_game_list`]).
+    fn picker_in_game_list(&self, slots: &[u32]) -> Arc<Catalogue> {
+        let mut picker = lock(&self.picker);
+        let view = picker.get_or_insert_with(|| self.catalogue());
+        *view = Arc::new(view.with_game_list(slots));
+        Arc::clone(view)
     }
     /// Publish the refreshed catalogue and notify the game of changed offers.
     pub fn set(&self, mut catalogue: Catalogue, content: bool) {
@@ -839,7 +880,17 @@ pub enum Mode {
 /// The element ids and lock bytes a Select Map in `mode` is built from
 /// (`flags`: the retail array's byte `+2` by map id, which the list's
 /// constructor tests with the profiles' progress at `0x2c99cc`).
+///
+/// Only ids the game's list holds are listed ([`Catalogue::with_game_list`]):
+/// a map row it lacks is left out, a category stands on its first map it
+/// holds.
 pub fn list_for(cat: &Catalogue, mode: Mode, flags: &dyn Fn(u32) -> u8) -> Vec<(u32, u8)> {
+    let mut rows = list_all(cat, mode, flags);
+    rows.retain(|&(id, _)| cat.in_game_list(id));
+    rows
+}
+
+fn list_all(cat: &Catalogue, mode: Mode, flags: &dyn Fn(u32) -> u8) -> Vec<(u32, u8)> {
     match mode {
         Mode::Categories => cat
             .categories()
@@ -903,31 +954,23 @@ pub fn page_label(cat: &Catalogue, map: u32, row: usize) -> Option<(u32, String)
     Some((PAGE_LABELS + row as u32, name))
 }
 
-/// The rows of `items` (as [`list_for`] makes them) the retail dialog
-/// won't show by name, each with why: a map id none of the loaded list's
-/// `slots` holds (the row text asks `0x19c5f0` for its slot and names it
-/// from there, `0x2c9afc`), or a lock byte, which the list's constructor
-/// skips unless the profiles' progress allows it (`0x2c99cc`). Our
+/// The maps a list in `mode` would show from the catalogue alone that
+/// [`list_for`] leaves out because the game's list
+/// ([`Catalogue::with_game_list`]) holds no slot of theirs, each named
+/// `Name (id)`: a map row, or the map a category would have stood on. Our
 /// catalogue is read from the disc and the packages on the host; the
 /// game's list is what its own content scan (`0x19c120`) applied, so a
-/// map in one and not the other shows here.
-pub fn unshown(cat: &Catalogue, items: &[(u32, u8)], slots: &[u32]) -> Vec<(String, &'static str)> {
-    let name = |id: u32| {
-        cat.all()
-            .find(|m| m.id == id)
-            .map_or_else(|| format!("{id:#x}"), |m| format!("{} ({id:#x})", m.name))
-    };
-    items
-        .iter()
-        .filter_map(|&(id, lock)| {
-            let why = if !slots.contains(&id) {
-                "not in the game's list"
-            } else if lock != 0 {
-                "locked"
-            } else {
-                return None;
-            };
-            Some((name(id), why))
+/// map in one and not the other shows here. Empty when the game's list
+/// is not known.
+pub fn left_out(cat: &Catalogue, mode: Mode) -> Vec<String> {
+    let alone = Catalogue { in_game: None, ..cat.clone() };
+    list_all(&alone, mode, &|_| 0)
+        .into_iter()
+        .filter(|&(id, _)| !cat.in_game_list(id))
+        .map(|(id, _)| {
+            cat.all()
+                .find(|m| m.id == id)
+                .map_or_else(|| format!("{id:#x}"), |m| format!("{} ({id:#x})", m.name))
         })
         .collect()
 }
@@ -1229,30 +1272,26 @@ pub struct Slots {
 /// `region`; its address, `None` when it could not be written.
 fn write_ours(
     mem: &mut dyn guest_layout::memory::GuestMemory,
-    cat: &Catalogue,
+    sel: &Selection,
     mode: Mode,
     region: u32,
-) -> Option<u32> {
-    // The catalogue already contains the maps supported by this variant.
-    // Retail profile unlocks must not remove rows from only this picker.
-    let items = list_for(cat, mode, &|_| 0);
+) -> Option<(u32, Arc<Catalogue>)> {
     let read = crate::mod_slots::read_slots(&crate::layout_glue::ReadGm(&*mem));
     // The packages' 4x pictures under their slots' datums, before the
     // list draws them (`crate::hires`).
     crate::mod_slots::register_staged(&read);
     let slots: Vec<u32> = read.iter().map(crate::mod_slots::Slot::id).collect();
-    // No slots read (not the main menu's globals): nothing to compare.
-    let lost = if slots.is_empty() {
-        Vec::new()
-    } else {
-        unshown(cat, &items, &slots)
-    };
+    // No slots read (not the main menu's globals): every row stays in.
+    let cat = sel.picker_in_game_list(&slots);
+    // The catalogue already contains the maps supported by this variant.
+    // Retail profile unlocks must not remove rows from only this picker.
+    let items = list_for(&cat, mode, &|_| 0);
+    let lost = left_out(&cat, mode);
     if !lost.is_empty() {
-        let lost: Vec<String> = lost.iter().map(|(m, why)| format!("{m}: {why}")).collect();
         logging::info!(
-            target: "map_select", "{mode:?}: {} of {} rows won't show by name ({})",
+            target: "map_select",
+            "{mode:?}: the game's list lacks {} of the catalogue's rows, left out ({})",
             lost.len(),
-            items.len(),
             lost.join(", ")
         );
     }
@@ -1265,8 +1304,8 @@ fn write_ours(
                 target: "map_select", "Select Map lists {mode:?} ({} rows)",
                 items.len()
             );
-            logging::info!(target: "map_select", "rows: {}", row_names(cat, mode, &items));
-            Some(region + ARRAY_AT)
+            logging::info!(target: "map_select", "rows: {}", row_names(&cat, mode, &items));
+            Some((region + ARRAY_AT, cat))
         }
         Err(e) => {
             logging::warn!(target: "map_select", "the list was not written ({e:?}); the retail list");
@@ -1488,9 +1527,8 @@ impl hooks::Feature for MapSelect {
                         first
                     }
                 };
-                let catalogue = sel.picker_catalogue();
-                match write_ours(&mut *mem, &catalogue, open.mode, region) {
-                    Some(at) => {
+                match write_ours(&mut *mem, &sel, open.mode, region) {
+                    Some((at, catalogue)) => {
                         let focus_id = open
                             .focus
                             .and_then(|folder| catalogue.category_id(folder))

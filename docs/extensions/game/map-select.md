@@ -401,8 +401,9 @@ for those instances only (`map_select::MapSelect`, feature `map-select`).
   array of ours instead (`write_list`: a data array in our memory with the
   retail array's shape, 8-byte elements, filled as `0x19c7e0` fills the
   retail one) and records the handler's mode:
-  - **categories**: one element per category, its first map's id, so
-    the dialog shows that map's picture and description;
+  - **categories**: one element per category, the id of its first map
+    the game's list holds, so the dialog shows that map's picture and
+    description;
   - **maps**: the compatible maps in catalogue order, with the lock byte clear.
     The Mods list groups complete packs. When a pack is selected the
     Halo 2 and Map Pack rows resolve matching bases to member slots.
@@ -411,15 +412,23 @@ for those instances only (`map_select::MapSelect`, feature `map-select`).
     map's own id, so every row shows the map's picture. A row is told
     from its place in the list, not its id.
 
-  A map id no slot of the loaded list holds has no name
-  (the row text below names it from its slot; the constructor only skips
-  its picture). Our catalogue comes from the disc and the packages on the
-  host, the game's slots from its own content scan, so they can differ.
-  Before each array is written, `map_select::unshown` compares them and
-  the console says which rows won't show by name and why:
-  `map select: Maps(MapPack): 4 of 9 rows won't show by name
-  (Containment (0x514): not in the game's list, ...)`. Nothing is said
-  when every row has an open slot.
+  Every element is a map id a used slot of the loaded list holds. The
+  dialog finds a row's slot with `0x19c5f0` and reads through it without
+  a null check (the focus search at `0x2c9aa5`, the row text at
+  `0x2c9afc` and its name), as retail's own array (`0x19c7e0`) holds
+  only ids its slots hold.
+
+  Our catalogue comes from the disc and the
+  packages on the host, the game's slots from its own content scan, so
+  they can differ. Before each array is written the hook reads the
+  slots' ids into the visit's catalogue (`Catalogue::with_game_list`),
+  and the list, its row labels, presses and focus all go by them: a map
+  row the game's list lacks is left out, and a category stands on its
+  first map the list holds (none: no row). The console names what was
+  left out (`map_select::left_out`):
+  `map select: Categories: the game's list lacks 1 of the catalogue's
+  rows, left out (beavercreek (0x1048dd34))`. Nothing is said when every
+  row has a slot.
 - **Row text** (`MAP_LIST_ROW_TEXT` `0x2c9ac4` notes which list is
   drawing; `MP_LEVEL_NAME` `0x2afd70` answers). The row text looks up the
   row's slot (`0x19c5f0`) and calls `0x2afd70(slot)` at `0x2c9afc` for its
