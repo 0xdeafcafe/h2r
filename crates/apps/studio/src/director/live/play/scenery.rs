@@ -225,7 +225,7 @@ fn planting(place: &Place, seed: usize, names: &[String]) -> Vec<(usize, [f32; 3
     let mut trees: Vec<_> = clump(place, seed)
         .into_iter()
         .enumerate()
-        .map(|(i, pos)| ((seed + i) % names.len(), pos))
+        .map(|(i, pos)| (species(place, pos, names, seed + i), pos))
         .collect();
     if place.report["design"]["environment"] == "island"
         && let Some(start) = place.waypoints.first()
@@ -251,6 +251,47 @@ fn planting(place: &Place, seed: usize, names: &[String]) -> Vec<(usize, [f32; 3
         trees.extend(pockets);
     }
     trees
+}
+
+// Scale each tree against the ground that stands over it: a mature cedar
+// under a cliff, a young alder below a bank, and saplings or alders in the
+// open, so no sapling stands like a toy at a cliff foot (articles
+// forerunner-terrain, "mix three plant sizes", and valley-landmarks; no
+// approved reference card covers trees). A size the map lacks gives way to
+// the next, then to the old round robin.
+fn species(place: &Place, pos: [f32; 3], names: &[String], turn: usize) -> usize {
+    const CEDAR: &str = r"\redcedar_m";
+    const ALDER: &str = r"\redalder_s";
+    const SAPLING: &str = r"\redalder_saplingm";
+    let over = overlook(place, pos);
+    let wanted = if over > 7. {
+        [CEDAR, ALDER]
+    } else if over > 3. {
+        [ALDER, CEDAR]
+    } else if turn % 2 == 0 {
+        [SAPLING, ALDER]
+    } else {
+        [ALDER, SAPLING]
+    };
+    wanted
+        .into_iter()
+        .find_map(|size| names.iter().position(|name| name.ends_with(size)))
+        .unwrap_or(turn % names.len())
+}
+
+// How far the highest ground within twelve units rises above a root.
+fn overlook(place: &Place, [x, y, z]: [f32; 3]) -> f32 {
+    let mut top = z;
+    for reach in [4., 8., 12.] {
+        for k in 0..16 {
+            let (sin, cos) = (k as f32 * std::f32::consts::TAU / 16.).sin_cos();
+            let (u, v) = ((2. * (x + reach * cos)).round() as i32, (2. * (y + reach * sin)).round() as i32);
+            if let Some(p) = place.patches.iter().find(|p| p.at == [u.div_euclid(64), v.div_euclid(64)]) {
+                top = top.max(p.z(u.rem_euclid(64) as usize, v.rem_euclid(64) as usize));
+            }
+        }
+    }
+    top - z
 }
 
 // On both coasts the bluff shelters a grass strip just inland of the
@@ -801,5 +842,41 @@ mod tests {
         let id = spawn(&mut game, 7, "scen:tree", [0.; 3], 0.).unwrap();
         assert_eq!(id.to_string(), "scenery.e2340012");
         assert_eq!(game.0, 1);
+    }
+
+    #[test]
+    fn trees_scale_with_the_ground_over_them() {
+        use super::super::place::{Design, Environment, Exit, Kind, Side, build};
+        let names = available(&json!({"tags":[
+            {"name":r"scenarios\objects\nature\trees\tree_redcedar\redcedar_m\redcedar_m"},
+            {"name":r"scenarios\objects\nature\trees\tree_redalder\redalder_s\redalder_s"},
+            {"name":r"scenarios\objects\nature\trees\tree_redalder\redalder_saplingm\redalder_saplingm"}
+        ]})).unwrap();
+        let mut sizes = std::collections::BTreeSet::new();
+        for (index, environment) in [(2, Environment::Ridge), (3, Environment::Seafront), (4, Environment::Gorge)] {
+            let place = build(index, &Design {
+                environment: Some(environment),
+                kind: match environment {
+                    Environment::Seafront => Kind::Shore,
+                    Environment::Gorge => Kind::Freight,
+                    _ => Kind::Landing,
+                },
+                side: Side::North,
+                shape: Some([128; 8]),
+                exit: Exit::Pass,
+                ..Default::default()
+            }).unwrap();
+            for (i, pos) in clump(&place, 128).into_iter().enumerate() {
+                let over = overlook(&place, pos);
+                let name = &names[species(&place, pos, &names, 128 + i)];
+                sizes.insert(name.clone());
+                if over > 7. {
+                    assert!(name.ends_with(r"\redcedar_m"), "{environment:?} {pos:?}: {over}");
+                } else if over > 3. {
+                    assert!(!name.ends_with(r"\redalder_saplingm"), "{environment:?} {pos:?}: {over}");
+                }
+            }
+        }
+        assert!(sizes.len() >= 2, "{sizes:?}");
     }
 }
