@@ -134,7 +134,9 @@ A case a port cannot do yet is a named gap, not a stop: `logging::gap!(default,
 "...")` (`crates/runtime/logging/src/gap.rs`; `sim_ai::gap!` and the hs
 builtin gaps use it) logs one error per message and evaluates to the safest
 carry-on value, so one missing piece does not stop a run from testing the
-rest.
+rest. A site whose message names a per-call address passes `key:` and logs
+once per key instead (`physics.deactivation` keys on the reason, its
+declines counted in `havok.islands`).
 
 The value is a skipped call (unit), none or -1 for a handle, 0 or false
 for a count or flag; the state is left as it was. A decline that would leave

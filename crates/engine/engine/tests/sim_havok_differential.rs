@@ -1864,6 +1864,13 @@ fn seed_deactivator(r: &mut Rng, m: &mut FlatMemory, entity: u32, motion: u32, n
     for off in [0x50, 0x54, 0x58, 0x5c] {
         word(m, d + off, bits(r, 0.005, 0.2));
     }
+    // A deactivator never checked yet: its constructor `0x00314710` puts
+    // `FLT_MAX` in every lane of both reference centres, so the distance
+    // overflows to infinity.
+    if r.below(4) == 0 {
+        put_lanes(m, d + 0x10, [f32::MAX; 4]);
+        put_lanes(m, d + 0x30, [f32::MAX; 4]);
+    }
     if kind != 3 {
         return;
     }

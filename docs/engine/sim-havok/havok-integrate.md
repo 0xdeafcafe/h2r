@@ -193,7 +193,7 @@ as awake. The count `I+0x40` is read again after each call. The step's
 argument slot holds the second timer and the deactivators' out bytes, and
 is dead at the return. **E**
 
-**The shell's stage.** `Stage::IntTest` in `engine::havok_shell` runs `deactivation_test`: `sim_havok::deactivation::test` on a journal over the guest's words, under the step's float state (`STEP_FPU`: every exception masked, `X87_CONTROL`), the journal stored and its result choosing `Stage::Deactivate` or `Stage::IntIntegrate`. The out byte is not stored (the slot is dead). The deactivators run inside the kernel by class (the table below), so the test makes no callout. A decline is a named gap (`physics.deactivation`, counted in `deactivation::fallbacks`): the journal is dropped, the island stays awake and integrates this step, and no lifted deactivator runs in its place. The kernel raises its SSE flags in its own MXCSR copy, so the guest's sticky flags hold fewer bits than the lifted test's until the step's `_clearfp` `0x003212c5`; `havok_shell_matches_lifted` checks the shell's flags are a subset of the lifted run's up to that call.
+**The shell's stage.** `Stage::IntTest` in `engine::havok_shell` runs `deactivation_test`: `sim_havok::deactivation::test` on a journal over the guest's words, under the step's float state (`STEP_FPU`: every exception masked, `X87_CONTROL`), the journal stored and its result choosing `Stage::Deactivate` or `Stage::IntIntegrate`. The out byte is not stored (the slot is dead). The deactivators run inside the kernel by class (the table below), so the test makes no callout. Infinities and NaNs are not declines: under the masked state they load, compute and compare as on the machine. A decline is a named gap (`physics.deactivation`, logged once per reason and counted in `deactivation::fallbacks`): the journal is dropped, the island stays awake and integrates this step, and no lifted deactivator runs in its place. The kernel raises its SSE flags in its own MXCSR copy, so the guest's sticky flags hold fewer bits than the lifted test's until the step's `_clearfp` `0x003212c5`; `havok_shell_matches_lifted` checks the shell's flags are a subset of the lifted run's up to that call.
 
 **The port.** `sim_havok::deactivation::test` on a journal; the engine's
 `sim_physics/deactivation.rs` captures it with eax, ebx, ebp, esi, edi
@@ -201,7 +201,8 @@ and esp, and `physics.island.deactivation` answers with it from the first call.
 Declines (`deactivation::fallbacks`, `havok.islands`'s `deactivation`):
 `memory`, `deactivator` (a slot target the table below does not list; the
 image installs none), `object` (always zero: `0x000e4050` is ported),
-`float`, `monitor`, `unobserved`.
+`float` (an unmasked exception or, at the arm, a non-empty x87 stack;
+a non-finite operand computes as on the machine), `monitor`, `unobserved`.
 
 ## Deactivators
 
@@ -221,6 +222,14 @@ Havok's test, for motion `m = entity+0x3c` (**E**):
    `+0x08` (ordered).
 3. Otherwise the reference orientation becomes `m+0x30` and the centre
    `m+0xb0`, read again after that store, and out is 0.
+
+The constructor `0x00314710` sets both reference centres to `FLT_MAX`
+(`0x7f7fffff`) in every lane, both orientations to `(0, 0, 0, 1)`, the
+radii and angles `+0x50..+0x5c` to 0.01, 0.005, 0.1 and 0.2. A
+deactivator's first check of a period therefore squares to an infinite
+`d²` (the overflow masked), which is not below `r²`: the entity is awake
+and step 3 moves that reference to the motion. A NaN on either side of a
+compare is unordered: no period fires and no entity rests. **E**
 
 Halo's check `0x001d1910` reads the object of the deactivator's handle
 `+0x60` through `[[0x004e0300]+0x44]` (12-byte entries) and a pinned byte

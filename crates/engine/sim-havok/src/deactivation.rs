@@ -9,13 +9,17 @@
 //! for the second. The deactivators are the functions the image installs
 //! ([`Deactivator`]); any other slot target declines. Every float
 //! operation is one guest instruction: x87 under the control word, packed
-//! and scalar SSE under the MXCSR. A non-finite float the x87 code would
-//! load declines ([`Fallback::Float`]). On a [`Fallback`] the journal is
-//! discarded and nothing has been written.
+//! and scalar SSE under the MXCSR, with every exception masked: an
+//! infinity or a NaN loads, computes and compares as on the machine (a
+//! compare with a NaN is unordered, so no period fires and no entity
+//! rests). The reference centres a deactivator starts with are
+//! `FLT_MAX` (`0x00314710`), so its first check squares to an infinite
+//! distance and moves the references to the motion. On a [`Fallback`]
+//! the journal is discarded and nothing has been written.
 use crate::fp::{Arith, Exact};
 use crate::jacobian::{above, below, lane, put_vector, shuf, vector, Fpu, Fx, Sse};
 use crate::mem::Journal;
-use crate::solver::{finite, load};
+use crate::solver::load;
 use std::sync::atomic::{AtomicU64, Ordering};
 use x87::Mode;
 
@@ -122,8 +126,9 @@ pub enum Fallback {
     /// Reserved: Halo's object check `0x000e4050` is ported
     /// ([`object_check`]) and no longer declines, so this stays at zero.
     Object,
-    /// An unmasked float exception, an x87 stack not empty at the entry,
-    /// or a non-finite float the x87 code would load.
+    /// An unmasked float exception or an x87 stack not empty at the entry.
+    /// A non-finite operand does not decline: under masked exceptions
+    /// retail's answer is defined and the kernel computes it.
     Float,
     /// The monitor stream is on.
     Monitor,
@@ -178,16 +183,6 @@ fn byte(j: &Journal, at: u32) -> Result<u8, Fallback> {
     j.byte(at).ok_or(Fallback::Memory)
 }
 
-/// A float the x87 code loads: finite, or the call declines.
-fn x87_word(j: &Journal, at: u32) -> Result<u32, Fallback> {
-    let v = word(j, at)?;
-    if finite(v) { Ok(v) } else { Err(Fallback::Float) }
-}
-
-fn finite_or_decline(v: u32) -> Result<u32, Fallback> {
-    if finite(v) { Ok(v) } else { Err(Fallback::Float) }
-}
-
 /// Store one byte: the word around it, with that byte replaced.
 pub fn put_byte(j: &mut Journal, at: u32, value: u8) -> Option<()> {
     let aligned = at & !3;
@@ -207,24 +202,23 @@ pub fn test(j: &mut Journal, island: u32, out: Option<u32>, step: u32, fpu: Fpu)
     let u = Unit::new(fpu);
     let at = |off: u32| island.wrapping_add(off);
     // 0x00316b30: both timers advance by dt.
-    let dt = x87_word(j, step)?;
-    let timer_a = x87_word(j, at(ISLAND_TIMER_A))?;
+    let dt = word(j, step)?;
+    let timer_a = word(j, at(ISLAND_TIMER_A))?;
     let world = word(j, at(ISLAND_WORLD))?;
     let a = u.x.st(u.x.add(load(dt), load(timer_a)));
     j.put(at(ISLAND_TIMER_A), a).ok_or(Fallback::Memory)?;
-    let timer_b = x87_word(j, at(ISLAND_TIMER_B))?;
+    let timer_b = word(j, at(ISLAND_TIMER_B))?;
     let b = u.x.st(u.x.add(load(timer_b), load(dt)));
     j.put(at(ISLAND_TIMER_B), b).ok_or(Fallback::Memory)?;
     // 0x00316b51: each period fires when its timer is above it, ordered.
-    let a = x87_word(j, at(ISLAND_TIMER_A))?;
-    let period_a = x87_word(j, world.wrapping_add(WORLD_PERIOD_A))?;
+    let a = word(j, at(ISLAND_TIMER_A))?;
+    let period_a = word(j, world.wrapping_add(WORLD_PERIOD_A))?;
     let fires_a = above(load(a), load(period_a));
-    let b = finite_or_decline(b)?;
-    let period_b = x87_word(j, world.wrapping_add(WORLD_PERIOD_B))?;
+    let period_b = word(j, world.wrapping_add(WORLD_PERIOD_B))?;
     let fires_b = above(load(b), load(period_b));
     let deactivate = if fires_a {
-        let a = x87_word(j, at(ISLAND_TIMER_A))?;
-        let period = x87_word(j, world.wrapping_add(WORLD_PERIOD_A))?;
+        let a = word(j, at(ISLAND_TIMER_A))?;
+        let period = word(j, world.wrapping_add(WORLD_PERIOD_A))?;
         j.put(at(ISLAND_TIMER_A), u.x.st(u.x.sub(load(a), load(period)))).ok_or(Fallback::Memory)?;
         if at_rest(j, &u, island, SLOT_A)? {
             // 0x00316bc6: deactivate on the sixth pass in a row.
@@ -236,7 +230,7 @@ pub fn test(j: &mut Journal, island: u32, out: Option<u32>, step: u32, fpu: Fpu)
             false
         }
     } else if fires_b {
-        let period = x87_word(j, world.wrapping_add(WORLD_PERIOD_B))?;
+        let period = word(j, world.wrapping_add(WORLD_PERIOD_B))?;
         j.put(at(ISLAND_TIMER_B), u.x.st(u.x.sub(load(b), load(period)))).ok_or(Fallback::Memory)?;
         at_rest(j, &u, island, SLOT_B)?
     } else {
@@ -305,12 +299,12 @@ fn havok(j: &mut Journal, u: &Unit, period: Period, this: u32, entity: u32) -> R
     let mut sse = Sse { e: Exact::new(u.mxcsr) };
     let field = |off: u32| this.wrapping_add(off);
     let motion = word(j, entity.wrapping_add(ENTITY_MOTION))?;
-    let r = x87_word(j, field(radius))?;
+    let r = word(j, field(radius))?;
     let r2 = u.x.mul(load(r), load(r));
     let vec = |j: &Journal, at: u32| vector(j, at).ok_or(Fallback::Memory);
     let moved = sse.sub(vec(j, field(center))?, vec(j, motion.wrapping_add(MOTION_CENTER))?);
     let moved = sse.mul(moved, moved);
-    let distance = finite_or_decline(sse.hsum(moved))?;
+    let distance = sse.hsum(moved);
     let q = vec(j, motion.wrapping_add(MOTION_ORIENTATION))?;
     let turned = sse.sub(vec(j, field(orientation))?, q);
     let turned = sse.mul(turned, turned);
@@ -319,11 +313,12 @@ fn havok(j: &mut Journal, u: &Unit, period: Period, this: u32, entity: u32) -> R
     if sse.e.trapped {
         return Err(Fallback::Float);
     }
-    // 0x00314528: `test ah,5; jp` continues only when strictly below.
+    // 0x00314528: `test ah,5; jp` continues only when strictly below, so an
+    // infinite or NaN distance (a fresh deactivator's `FLT_MAX` centre,
+    // `0x00314710`) is not at rest and moves the references below.
     if below(load(distance), r2) {
-        let a = x87_word(j, field(angle))?;
-        let turn = finite_or_decline(turn)?;
-        let k = x87_word(j, field(DEACTIVATOR_SCALE))?;
+        let a = word(j, field(angle))?;
+        let k = word(j, field(DEACTIVATOR_SCALE))?;
         let scaled = u.x.mul(load(turn), load(k));
         let a2 = u.x.mul(load(a), load(a));
         if above(a2, scaled) {
@@ -385,9 +380,10 @@ fn object_check(j: &Journal, u: &Unit, handle: u32) -> Result<bool, Fallback> {
     let ticks = (word(j, at & !3)? >> (8 * (at & 2))) as u16 as i16;
     let mut e = Exact::new(u.mxcsr);
     let scaled = e.mul(f32::from(ticks).to_bits(), word(j, AGE_SCALE)?);
-    if e.trapped || !finite(scaled) {
+    if e.trapped {
         return Err(Fallback::Float);
     }
+    // A non-finite product converts to the integer indefinite, `i32::MIN`.
     let (limit, _) = load(scaled).to_i32(u.x.mode, false);
     // 0x000e40a1: `movsx ecx, byte [obj+0x399]`, signed against the limit.
     let age = i32::from(byte(j, object.wrapping_add(0x399))? as i8);
@@ -508,16 +504,98 @@ mod tests {
     }
 
     #[test]
-    fn unknown_deactivators_non_finite_timers_and_unmasked_floats_decline() {
+    fn unknown_deactivators_and_unmasked_floats_decline() {
         let mut h = heap(1, 0.9, 0.0);
         h.0.insert(0x5000 + SLOT_A, 0x0012_3456);
         assert_eq!(test(&mut Journal::new(&h), ISLAND, None, STEP, FPU), Err(Fallback::Deactivator));
-        let mut h = heap(1, 0.9, 0.0);
-        h.0.insert(ISLAND + ISLAND_TIMER_A, f(f32::INFINITY));
-        assert_eq!(test(&mut Journal::new(&h), ISLAND, None, STEP, FPU), Err(Fallback::Float));
         let h = heap(1, 0.9, 0.0);
         let unmasked = Fpu { mxcsr: 0x1f00, control: 0x027f };
         assert_eq!(test(&mut Journal::new(&h), ISLAND, None, STEP, unmasked), Err(Fallback::Float));
+    }
+
+    const MOTION: u32 = 0x4000;
+    const DEACTIVATOR: u32 = 0x7000;
+
+    /// One entity whose deactivator is Havok's, in the state its
+    /// constructor `0x00314710` leaves: both reference centres `FLT_MAX`
+    /// in every lane, both orientations `(0, 0, 0, 1)`, Havok's radii and
+    /// angles. The motion rests at `(1, 2, 3)` with the identity rotation.
+    fn fresh(a: f32) -> Heap {
+        let mut h = heap(1, a, 0.0);
+        let (entity, d, vt) = (0x6000, DEACTIVATOR, 0x5100);
+        h.0.insert(vt + SLOT_A, Deactivator::HAVOK_A);
+        h.0.insert(vt + SLOT_B, Deactivator::HAVOK_B);
+        h.0.insert(d, vt);
+        h.0.insert(entity + ENTITY_MOTION, MOTION);
+        for lane in 0..4 {
+            h.0.insert(d + 0x10 + 4 * lane, f32::MAX.to_bits());
+            h.0.insert(d + 0x30 + 4 * lane, f32::MAX.to_bits());
+        }
+        for (off, v) in [(0x2c, 1.0), (0x4c, 1.0), (0x50, 0.01), (0x54, 0.005), (0x58, 0.1), (0x5c, 0.2), (DEACTIVATOR_SCALE, 1.0)] {
+            h.0.insert(d + off, f(v));
+        }
+        for (lane, v) in [1.0f32, 2.0, 3.0, 0.0].into_iter().enumerate() {
+            h.0.insert(MOTION + MOTION_CENTER + 4 * lane as u32, f(v));
+        }
+        h.0.insert(MOTION + MOTION_ORIENTATION + 12, f(1.0));
+        h
+    }
+
+    #[test]
+    fn a_fresh_deactivator_is_awake_once_then_rests() {
+        // The first check squares `FLT_MAX - 1` to infinity (the overflow is
+        // masked): not below the radius, so the entity is awake and its
+        // references move to the motion. Nothing declines.
+        let mut h = fresh(0.9);
+        let mut j = Journal::new(&h);
+        assert_eq!(test(&mut j, ISLAND, Some(OUT), STEP, FPU), Ok(false));
+        assert_eq!(j.byte(ISLAND + ISLAND_COUNTER), Some(0), "an awake entity leaves the counter");
+        for (lane, v) in [1.0f32, 2.0, 3.0, 0.0].into_iter().enumerate() {
+            assert_eq!(j.get(DEACTIVATOR + 0x10 + 4 * lane as u32), Some(f(v)), "reference centre lane {lane}");
+        }
+        assert_eq!(j.get(DEACTIVATOR + 0x2c), Some(f(1.0)), "reference orientation w");
+        assert_eq!(j.get(DEACTIVATOR + 0x30), Some(f32::MAX.to_bits()), "the second period's reference is left");
+        h.0.extend(j.finish());
+        // The next first-period check finds the motion where it was: at
+        // rest, so the counter climbs, and the sixth pass in a row deactivates.
+        for (counter, deactivates, next) in [(0u8, false, 1u8), (5, true, 0)] {
+            h.0.insert(ISLAND + ISLAND_TIMER_A, f(0.9));
+            let mut j = Journal::new(&h);
+            put_byte(&mut j, ISLAND + ISLAND_COUNTER, counter).unwrap();
+            assert_eq!(test(&mut j, ISLAND, Some(OUT), STEP, FPU), Ok(deactivates));
+            assert_eq!(j.byte(ISLAND + ISLAND_COUNTER), Some(next));
+        }
+    }
+
+    #[test]
+    fn a_nan_distance_is_awake_and_moves_the_references() {
+        // `inf - inf` in the subtraction gives the default NaN, unordered
+        // against the radius: not at rest, and the references move.
+        let mut h = fresh(0.9);
+        h.0.insert(MOTION + MOTION_CENTER, f(f32::INFINITY));
+        h.0.insert(DEACTIVATOR + 0x10, f(f32::INFINITY));
+        let mut j = Journal::new(&h);
+        assert_eq!(test(&mut j, ISLAND, None, STEP, FPU), Ok(false));
+        assert_eq!(j.get(DEACTIVATOR + 0x10), Some(f(f32::INFINITY)));
+        assert_eq!(j.get(DEACTIVATOR + 0x14), Some(f(2.0)));
+    }
+
+    #[test]
+    fn non_finite_timers_compare_as_the_x87_does() {
+        // A NaN timer is unordered against its period: neither fires, and
+        // the sum is stored back as the x87 rounds it (still a NaN).
+        let h = heap(0, f32::NAN, 0.0);
+        let mut j = Journal::new(&h);
+        assert_eq!(test(&mut j, ISLAND, Some(OUT), STEP, FPU), Ok(false));
+        assert!(f32::from_bits(j.get(ISLAND + ISLAND_TIMER_A).unwrap()).is_nan());
+        assert_eq!(j.byte(ISLAND + ISLAND_COUNTER), Some(0));
+        // An infinite timer is above its period: the first period fires,
+        // the timer stays infinite and the empty island counts a pass.
+        let h = heap(0, f32::INFINITY, 0.0);
+        let mut j = Journal::new(&h);
+        assert_eq!(test(&mut j, ISLAND, Some(OUT), STEP, FPU), Ok(false));
+        assert_eq!(j.get(ISLAND + ISLAND_TIMER_A), Some(f(f32::INFINITY)));
+        assert_eq!(j.byte(ISLAND + ISLAND_COUNTER), Some(1));
     }
 
     #[test]

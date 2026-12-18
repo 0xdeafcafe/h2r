@@ -2648,19 +2648,24 @@ fn integrate_motion(m: &mut dyn GuestMemory, motion: u32, step: u32, gravity: u3
 /// never-resting `0x3192a0`, Havok's `0x3144b0` and `0x314580`, Halo's `0x1d1870` and `0x1d18c0`
 /// over its object check `0x1d1910`), in the guest's float operations
 /// (`the_deactivation_test_matches_the_lifted_test`). Whether the island deactivates; the out byte
-/// is the phase's dead stack slot and is not stored. A deactivator no class covers, a non-finite
-/// time or a word the kernel cannot read is a named gap: nothing is written, the island stays
-/// awake and integrates this step, and no lifted virtual runs in its place.
+/// is the phase's dead stack slot and is not stored. Infinities and NaNs compute as on the machine
+/// (every exception masked): a fresh deactivator's `FLT_MAX` reference squares to an infinite
+/// distance, so its first check is awake and moves the references. A deactivator no class covers
+/// or a word the kernel cannot read is a named gap, logged once per reason: nothing is written,
+/// the island stays awake and integrates this step, and no lifted virtual runs in its place.
 fn deactivation_test(m: &mut dyn GuestMemory, island: u32, step: u32) -> Result<bool, MemFault> {
     let (deactivates, writes) = {
         let words = SolveWords(&*m);
         let mut journal = sim_havok::mem::Journal::new(&words);
         match deactivation::test(&mut journal, island, None, step, STEP_FPU) {
             Ok(out) => (out, journal.finish()),
+            // Logged once per reason, not per island (the rest are counted in
+            // `deactivation::fallbacks`, the agent API's `havok.islands`).
             Err(reason) => {
                 deactivation::count(reason);
                 logging::gap!(
                     (false, std::collections::BTreeMap::new()),
+                    key: format_args!("physics.deactivation {}", reason.name()),
                     "physics.deactivation: the deactivation test declined ({}): the island {:#x} is left awake",
                     reason.name(),
                     island
@@ -3409,6 +3414,37 @@ mod tests {
         // A deactivator that never rests keeps the island.
         g.put_u32(table + 0x18, deactivation::Deactivator::NEVER).put_f32(island + 0x38, 1.0);
         assert!(!deactivation_test(&mut g, island, step).unwrap());
+    }
+
+    /// A deactivator as its constructor `0x314710` leaves it, both reference centres `FLT_MAX`:
+    /// its first check squares to an infinite distance, which is no gap (every float exception is
+    /// masked) but an awake entity whose references move to its motion, so the next check finds
+    /// it at rest and the island can deactivate.
+    #[test]
+    fn a_fresh_deactivator_wakes_once_and_then_rests() {
+        let mut g = guest(WORLD_OBJECT);
+        g.map(0x0061_0000, 0x2000);
+        let (island, world, ents, e1, d1, table, motion) = (0x0061_0000, 0x0061_0200, 0x0061_0300, 0x0061_0340, 0x0061_0400, 0x0061_0600, 0x0061_0800);
+        g.put_f32(island + 0x34, 0.5).put_u32(island + 0x20, world).put_f32(world + 0x30, 0.75).put_f32(world + 0x34, 1.0);
+        g.put_u32(island + 0x3c, ents).put_u32(island + 0x40, 1).put_u32(ents, e1);
+        g.put_u32(e1 + 0x54, d1).put_u32(e1 + 0x3c, motion).put_u32(d1, table);
+        g.put_u32(table + 0x14, deactivation::Deactivator::HAVOK_A).put_u32(table + 0x18, deactivation::Deactivator::HAVOK_B);
+        for lane in 0..4 {
+            g.put_f32(d1 + 0x10 + 4 * lane, f32::MAX).put_f32(d1 + 0x30 + 4 * lane, f32::MAX);
+        }
+        g.put_f32(d1 + 0x2c, 1.0).put_f32(d1 + 0x4c, 1.0).put_f32(d1 + 8, 1.0);
+        for (at, v) in [(0x50, 0.01), (0x54, 0.005), (0x58, 0.1), (0x5c, 0.2)] {
+            g.put_f32(d1 + at, v);
+        }
+        g.put_f32(motion + 0xb0, 4.0).put_f32(motion + 0xb4, -2.0).put_f32(motion + 0x3c, 1.0);
+        let step = BLOCK + STEP_ARGS;
+        g.put_f32(step, 0.5);
+        assert!(!deactivation_test(&mut g, island, step).unwrap());
+        assert_eq!((g.u32(d1 + 0x10).unwrap(), g.u32(d1 + 0x14).unwrap()), (4.0f32.to_bits(), (-2.0f32).to_bits()), "the reference moved");
+        assert_eq!(g.u8(island + 0x2c).unwrap(), 0);
+        g.put_f32(island + 0x34, 0.5);
+        assert!(!deactivation_test(&mut g, island, step).unwrap());
+        assert_eq!(g.u8(island + 0x2c).unwrap(), 1, "the second check is at rest");
     }
 
     /// A deactivator no kernel class covers is a named gap, never a call of the lifted virtual.

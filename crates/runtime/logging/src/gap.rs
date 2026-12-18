@@ -45,8 +45,20 @@ pub fn carry_on<R>(f: impl FnOnce() -> R) -> R {
 /// with the same text under `H2_GAPS=panic`.
 ///
 /// `let answer = logging::gap!(Cell::ZERO, "hs builtin gap: `{name}`");`
+///
+/// With `key:`, the line logs once per key rather than once per message,
+/// for a gap whose message names a per-call detail (an address) that would
+/// otherwise log a line for every one:
+/// `logging::gap!(false, key: reason, "... ({reason}): the island {island:#x} ...")`.
 #[macro_export]
 macro_rules! gap {
+    ($default:expr, key: $k:expr, $($arg:tt)+) => {{
+        if $crate::gap::panics() {
+            panic!($($arg)+);
+        }
+        $crate::log_once!(error, target: "gap", key: $k, $($arg)+);
+        $default
+    }};
     ($default:expr, $($arg:tt)+) => {{
         if $crate::gap::panics() {
             panic!($($arg)+);
