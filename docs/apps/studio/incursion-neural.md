@@ -343,6 +343,20 @@ spine on its roof. A canted hood with a wide light band stands over the
 passage mouth facing the yard. The walls are panelled, with light lines
 along the wall heads and the soffit.
 
+The stores under each deck are furnished as a Forerunner interior. Prism
+ribs hang 0.3 under the soffit as coffers. The beam breaks over the middle
+into a light well up to the deck's underside, framed in trim. Under the
+well on the far side, a lit column between two dark fins is the room's
+focal point, flanked by two pilasters with trim capitals.
+
+Trim inlays run either side of the spawn line. Both doorways have trim
+jambs up the raked cheeks and a lintel. The long sides stay open as the sightline out.
+
+The stores' spawn line, the stores point and the native navigation strip
+stay clear, with at least 2.15 units of headroom under the ribs. The design
+follows the forerunner-architecture, forerunner-scale, forerunner-lighting
+and holograms articles. No reference card covers an interior yet.
+
 The walk's flight is ribbed on both sides: raked buttresses every 6 units
 with chamfered caps and a light on each face, under a trim band along
 both edges. All of it stays below the walking surface and outside its

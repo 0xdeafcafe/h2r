@@ -166,12 +166,14 @@ fn dress_station(kit: &mut Kit, s: f32, d: f32, x: f32, east: f32, rise: f32) {
     // and that mark the station from the yard.
     let mut lamps = Section::default();
     for v in [d - 1.7, d + 1.3] {
-        lamps.cut(
-            LIGHT,
-            [x - 6.5, x + east - 0.5],
-            s,
-            &[[v, rise - 1.06], [v + 0.4, rise - 1.06], [v + 0.4, rise - 0.98], [v, rise - 0.98]],
-        );
+        for u in [[x - 6.5, x - WELL - 0.2], [x + WELL + 0.2, x + east - 0.5]] {
+            lamps.cut(
+                LIGHT,
+                u,
+                s,
+                &[[v, rise - 1.06], [v + 0.4, rise - 1.06], [v + 0.4, rise - 0.98], [v, rise - 0.98]],
+            );
+        }
     }
     for (a, b) in [(x - 7., x - 6.91), (x + east - 0.09, x + east)] {
         for sign in [-1., 1.] {
@@ -204,6 +206,86 @@ fn dress_station(kit: &mut Kit, s: f32, d: f32, x: f32, east: f32, rise: f32) {
         );
     }
     lamps.place(kit, "lamps", [0.; 3], 0.);
+}
+
+/// Half the light well's length: the beam stops this far either side of the
+/// stores' middle, and the ceiling there is the deck's underside.
+const WELL: f32 = 1.2;
+
+// The stores were one dark room under a flat soffit. Give it a Forerunner
+// interior (encyclopedia: forerunner-architecture, forerunner-scale,
+// forerunner-lighting, holograms; no reference card covers an interior
+// yet). A run of prism ribs coffers the soffit; the beam breaks into a
+// light well over the middle; a lit column under the well on the far side
+// is the room's one focal point, framed by two pilasters with their
+// capitals under the beam; trim inlays run in the floor; both doorways get
+// trim jambs up the raked cheeks and a lintel. The long sides stay open:
+// the sightline out. The stores' centreline (its spawns), the stores
+// point and 2.15 of headroom stay clear.
+fn furnish_stores(kit: &mut Kit, s: f32, d: f32, x: f32, east: f32, rise: f32) {
+    let h = rise;
+    // The stores floor's top (`stores_floor`: a slab whose top is at 0.03).
+    let floor = 0.03;
+    let mut fit = Section::default();
+    let mut lamps = Section::default();
+    // Coffer ribs: prisms hanging 0.3 under the soffit, across its flat.
+    for u in [x - 5.6, x - 3.4, x + 3.4, x + 5.6] {
+        if u + 0.25 > x + east {
+            continue;
+        }
+        let ring = [[u - 0.25, d - 3., h - 0.98], [u + 0.25, d - 3., h - 0.98], [u + 0.1, d - 3., h - 1.3], [u - 0.1, d - 3., h - 1.3]];
+        sweep(&mut fit, SLOT, s, &ring, [0., 6., 0.]);
+    }
+    // The well: a light panel let into the deck's underside, a trim frame
+    // round its mouth on the beam's two cut ends.
+    lamps.cut(LIGHT, [x - WELL + 0.3, x + WELL - 0.3], s, &[[d - 2.2, h - 0.48], [d + 2.2, h - 0.48], [d + 2.2, h - 0.4], [d - 2.2, h - 0.4]]);
+    for u in [[x - WELL - 0.12, x - WELL + 0.02], [x + WELL - 0.02, x + WELL + 0.12]] {
+        fit.cut(TRIM, u, s, &[[d - 3., h - 1.12], [d + 3., h - 1.12], [d + 3., h - 0.98], [d - 3., h - 0.98]]);
+    }
+    // The focal column on the far side, under the well: a light core
+    // between two dark fins, floor to deck.
+    let (a, b) = (d + 4.25, d + 4.95);
+    lamps.cut(LIGHT, [x - 0.3, x + 0.3], s, &[[a + 0.15, floor], [b - 0.1, floor], [b - 0.1, h - 0.42], [a + 0.15, h - 0.42]]);
+    for u in [[x - 0.62, x - 0.3], [x + 0.3, x + 0.62]] {
+        fit.cut(SLOT, u, s, &[[a, 0.], [b, 0.], [b, h - 0.4], [a + 0.2, h - 0.4], [a, h - 0.7]]);
+    }
+    // Two pilasters on the far side framing the column, their heads under
+    // the beam's chamfered edge, each with a trim capital.
+    let beam = |v: f32| h - 1. + 0.4 * (v - 3.) / 2.;
+    for u in [[x - 4.6, x - 4.0], [x + 2.9, x + 3.5]] {
+        fit.cut(WALL, u, s, &[[d + 4.35, 0.], [d + 5., 0.], [d + 5., beam(5.) + 0.02], [d + 4.35, beam(4.35) + 0.02]]);
+        let cap = [u[0] - 0.06, u[1] + 0.06];
+        fit.cut(TRIM, cap, s, &[[d + 4.29, beam(4.29) - 0.25], [d + 5.0, beam(5.) - 0.25], [d + 5.0, beam(5.) + 0.01], [d + 4.29, beam(4.29) + 0.01]]);
+    }
+    // Floor inlays: a border either side of the spawns' line, a centimetre
+    // proud, clear of the native navigation strip down the middle (its
+    // support must be the one floor slab).
+    let inlay = |v: f32, w: f32| [[v - w, floor - 0.01], [v + w, floor - 0.01], [v + w, floor + 0.01], [v - w, floor + 0.01]];
+    for v in [d - 2.4, d + 2.4] {
+        fit.cut(TRIM, [x - 6.5, x + east - 0.5], s, &inlay(v, 0.1));
+    }
+    // The doorways at either end between the cheeks: a trim jamb up each
+    // cheek's raked inner face and a lintel under the beam.
+    let inner = |z: f32| 3.4 - 0.8 * (z + 0.75) / (h + 0.35);
+    let top = h - 1.2;
+    for door in [[x - 8.05, x - 6.95], [x + east - 0.05, x + east + 1.05]] {
+        fit.cut(TRIM, door, s, &[[d - 2.7, top], [d + 2.7, top], [d + 2.7, h - 0.98], [d - 2.7, h - 0.98]]);
+        for sign in [-1., 1.] {
+            let e = sign * d;
+            let jamb = [door[0], door[0] + 0.3];
+            let jamb2 = [door[1] - 0.3, door[1]];
+            for j in [jamb, jamb2] {
+                fit.cut(
+                    TRIM,
+                    j,
+                    s * sign,
+                    &[[e + inner(floor) - 0.06, floor], [e + inner(floor) + 0.04, floor], [e + inner(top) + 0.04, top], [e + inner(top) - 0.06, top]],
+                );
+            }
+        }
+    }
+    fit.place(kit, "stores_fit", [0.; 3], 0.);
+    lamps.place(kit, "stores_lamps", [0.; 3], 0.);
 }
 
 // The walk's flight is a long plain wedge: from the yard its side reads
@@ -378,21 +460,26 @@ impl Layout {
                 );
             }
         }
-        shell.cut(
-            SLOT,
-            [x - 12., x + 12.],
-            s,
-            &[
-                [d - 5., rise - 0.4],
-                [d - 5., rise - 0.6],
-                [d - 3., rise - 1.],
-                [d + 3., rise - 1.],
-                [d + 5., rise - 0.6],
-                [d + 5., rise - 0.4],
-            ],
-        );
+        // The beam breaks over the middle of the stores: a light well up to
+        // the deck's underside (`furnish_stores`).
+        for u in [[x - 12., x - WELL], [x + WELL, x + 12.]] {
+            shell.cut(
+                SLOT,
+                u,
+                s,
+                &[
+                    [d - 5., rise - 0.4],
+                    [d - 5., rise - 0.6],
+                    [d - 3., rise - 1.],
+                    [d + 3., rise - 1.],
+                    [d + 5., rise - 0.6],
+                    [d + 5., rise - 0.4],
+                ],
+            );
+        }
         shell.place(&mut local, "bearing", [0.; 3], 0.);
         dress_station(&mut local, s, d, x, east, rise);
+        furnish_stores(&mut local, s, d, x, east, rise);
         if !env.is_coast() {
             human::raised(&mut local, rise, |upper| {
                 if env == Environment::Gorge {
@@ -619,7 +706,7 @@ mod tests {
                 let (fascia, lamps, pylons) = (named("fascia"), named("lamps"), named("pylons"));
                 assert!(fascia.iter().flat_map(|h| &h.faces).any(|f| f.material == TRIM), "{env:?}");
                 assert!(fascia.iter().flat_map(|h| &h.faces).any(|f| f.material == PANEL), "{env:?}");
-                assert_eq!(lamps.len(), 12, "{env:?}");
+                assert_eq!(lamps.len(), 14, "{env:?}");
                 assert_eq!(pylons.len(), 2, "{env:?}");
                 assert!(lamps.iter().flat_map(|h| &h.faces).all(|f| f.material == LIGHT));
                 let deck_top = floor + rise;
@@ -633,6 +720,38 @@ mod tests {
                     }
                 }
                 assert!(pylons.iter().flat_map(|h| &h.faces).flat_map(|f| &f.ring).any(|p| p[2] > deck_top + 3.));
+                // The stores carry ribs, pilasters, trim and a lit focal
+                // column, and keep the room's middle clear: no fitting
+                // stands in the box over the spawns' line, under the ribs.
+                let (fit, inside) = (named("stores_fit"), named("stores_lamps"));
+                for m in [TRIM, SLOT, WALL] {
+                    assert!(fit.iter().flat_map(|h| &h.faces).any(|f| f.material == m), "{env:?}: no {m}");
+                }
+                assert!(inside.iter().flat_map(|h| &h.faces).all(|f| f.material == LIGHT));
+                let (turn, _, _) = pathfind::incursion::profile(env.offset()).unwrap();
+                let east = if env.is_coast() { 8. } else { 7. };
+                let x = turn + 54.;
+                let solid = |p: [f32; 3]| {
+                    fit.iter().chain(&inside).any(|h| h.planes.iter().all(|&[a, b, c, d]| a * p[0] + b * p[1] + c * p[2] <= d))
+                };
+                let mut u = x - 6.4;
+                while u < x + east - 0.6 {
+                    for v in [-3.0, -1.5, 0., 1.5, 3.0] {
+                        for z in [0.4, 1.2, rise - 1.35] {
+                            let p = [layout.x + u, layout.side() * (env.offset() as f32 + v), floor + z];
+                            assert!(!solid(p), "{env:?}: {p:?} is inside a fitting");
+                        }
+                    }
+                    u += 0.25;
+                }
+                for h in fit.iter().chain(&inside) {
+                    for p in h.faces.iter().flat_map(|f| &f.ring) {
+                        assert!(p[2] <= deck_top + 0.01, "{env:?}: {p:?}");
+                        for &[a, b, c, d] in &h.planes {
+                            assert!(a * p[0] + b * p[1] + c * p[2] <= d + 1e-3, "{p:?}");
+                        }
+                    }
+                }
                 // The flight's ribs and lights stand outside its width and
                 // under its surface, on both sides.
                 let (turn, _, _) = pathfind::incursion::profile(env.offset()).unwrap();
