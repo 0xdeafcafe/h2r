@@ -479,6 +479,46 @@ fn texture_coordinates_are_the_world_position_so_touching_brushes_have_no_seam()
 }
 
 #[test]
+fn a_material_with_a_wider_repeat_tiles_wider_and_never_stretches() {
+    let s = Starter::builtin().unwrap();
+    // Every shipped repeat is in range, and names a pick.
+    for (name, units) in &s.repeats {
+        assert!(s.picks.contains_key(name), "{name}");
+        assert!((crate::materials::REPEAT..=crate::materials::MAX_REPEAT).contains(units), "{name}: {units}");
+        assert_eq!(s.repeat(&format!("starter/{name}")), *units);
+    }
+    // The Forerunner plate is a large panel: it spans more than the tile.
+    assert!(s.repeat("starter/forerunner_floor") > crate::materials::REPEAT);
+    assert_eq!(s.repeat("dev"), crate::materials::REPEAT);
+    assert_eq!(s.repeat("starter/forerunner_light"), crate::materials::REPEAT, "a strip keeps the tile");
+
+    let mut y = String::from("materials: {floor: starter/forerunner_floor}\nbrushes:\n");
+    y += &brush("a", "block", [256, 256, 128], [0.0, 0.0, 0.0], "");
+    let built = build(&Document::parse(&y).unwrap(), &s).unwrap();
+    let tile = s.repeat("starter/forerunner_floor") as f32;
+    let mut tops = 0;
+    for f in &built.brushed.mesh.faces {
+        if f.normal[2] > 0.9 {
+            tops += 1;
+            for (p, uv) in f.points.iter().zip(&f.uvs) {
+                assert!((uv[0] - p[0] / tile).abs() < 1e-5 && (uv[1] + p[1] / tile).abs() < 1e-5, "{p:?} {uv:?}");
+            }
+        }
+        // Stretch: a texel's world size on the face over its size on the
+        // projection plane is at most the dominant-axis bound, sqrt 3.
+        let n = f.normal.map(f32::abs);
+        let dominant = n[0].max(n[1]).max(n[2]);
+        assert!(1.0 / dominant <= 3f32.sqrt() + 1e-4, "{:?}", f.normal);
+    }
+    assert!(tops > 0, "the block's top is drawn");
+
+    let bad = crate::materials::SOURCE.replace("forerunner_floor: 5.12", "forerunner_floor: 0.5");
+    assert!(matches!(Starter::parse(&bad), Err(Error::Material(m)) if m.contains("repeats.forerunner_floor")));
+    let bad = crate::materials::SOURCE.to_owned() + "  granite: 4.0\n";
+    assert!(matches!(Starter::parse(&bad), Err(Error::Material(m)) if m.contains("granite")));
+}
+
+#[test]
 fn every_drawn_face_names_its_brush_and_role_and_a_cut_cap_is_the_cutters() {
     let d = yard();
     let built = build(&d, &Starter::builtin().unwrap()).expect("the yard builds");

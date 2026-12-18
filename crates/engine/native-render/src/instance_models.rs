@@ -12,7 +12,8 @@
 
 use crate::model::{Model, ModelInput, ModelPartInput, ModelSectionInput, NodeMatrix};
 
-/// World units per texture tile, the build's
+/// World units per texture tile unless the starter set gives the material
+/// its own repeat ([`build_with`]), the build's
 /// (`blockout_build::build::texture_coordinates`): faces map by their
 /// dominant axis, world position over the tile, the second axis flipped,
 /// so an instance reads the same texel as the structure a build makes of it.
@@ -90,8 +91,7 @@ pub fn ring_normal(ring: &[[f32; 3]]) -> [f32; 3] {
     if len < 1e-12 { [0.0; 3] } else { [n[0] / len, n[1] / len, n[2] / len] }
 }
 
-fn uv(p: [f32; 3], n: [f32; 3]) -> [f32; 2] {
-    let t = UNITS_PER_REPEAT;
+fn uv(p: [f32; 3], n: [f32; 3], t: f32) -> [f32; 2] {
     let (ax, ay, az) = (n[0].abs(), n[1].abs(), n[2].abs());
     if az >= ax && az >= ay {
         [p[0] / t, -p[1] / t]
@@ -102,9 +102,17 @@ fn uv(p: [f32; 3], n: [f32; 3]) -> [f32; 2] {
     }
 }
 
-/// The model of `solids`. A face of fewer than 3 corners or no normal is
-/// left out.
+/// The model of `solids`, every material at [`UNITS_PER_REPEAT`]. A face of
+/// fewer than 3 corners or no normal is left out.
 pub fn build(solids: &[Solid]) -> Built {
+    build_with(solids, &|_| UNITS_PER_REPEAT)
+}
+
+/// The model of `solids`, each face's texture repeating every
+/// `repeat(material)` world units (the starter set's, as the build takes
+/// them: `blockout_build::Starter::repeat`). A face of fewer than 3 corners
+/// or no normal is left out.
+pub fn build_with(solids: &[Solid], repeat: &dyn Fn(&str) -> f32) -> Built {
     let mut materials: Vec<String> = Vec::new();
     let mut sections = Vec::new();
     let mut vertices = Vec::with_capacity(solids.len());
@@ -136,6 +144,7 @@ pub fn build(solids: &[Solid]) -> Built {
                 }
             };
             let first = section.positions.len() as u16;
+            let t = repeat(&face.material);
             for &p in &face.ring {
                 for k in 0..3 {
                     lo[k] = lo[k].min(p[k]);
@@ -143,7 +152,7 @@ pub fn build(solids: &[Solid]) -> Built {
                 }
                 section.positions.push(p);
                 section.normals.push(n);
-                section.uvs.push(uv(p, n));
+                section.uvs.push(uv(p, n, t));
             }
             for i in 1..face.ring.len() as u16 - 1 {
                 parts[part].triangles.push([first, first + i, first + i + 1]);
@@ -225,9 +234,31 @@ mod tests {
         // blockout_build::build::texture_coordinates: the dominant axis
         // picks the plane, position over the tile, the second axis flipped.
         let t = 2.56;
-        assert_eq!(uv([5.12, 2.56, 1.0], [0.0, 0.0, 1.0]), [2.0, -1.0 + 0.0]);
-        assert_eq!(uv([1.0, 5.12, 2.56], [1.0, 0.0, 0.0]), [5.12 / t, -1.0]);
-        assert_eq!(uv([2.56, 1.0, 5.12], [0.0, 1.0, 0.0]), [1.0, -2.0]);
+        assert_eq!(uv([5.12, 2.56, 1.0], [0.0, 0.0, 1.0], t), [2.0, -1.0 + 0.0]);
+        assert_eq!(uv([1.0, 5.12, 2.56], [1.0, 0.0, 0.0], t), [5.12 / t, -1.0]);
+        assert_eq!(uv([2.56, 1.0, 5.12], [0.0, 1.0, 0.0], t), [1.0, -2.0]);
+    }
+
+    #[test]
+    fn a_material_with_its_own_repeat_tiles_at_it_and_the_rest_at_the_tile() {
+        let mut faces = box_faces("starter/forerunner_floor");
+        faces.extend(box_faces("starter/forerunner_light"));
+        let repeat = |m: &str| if m == "starter/forerunner_floor" { 5.12 } else { UNITS_PER_REPEAT };
+        let built = build_with(&[Solid { faces }], &repeat);
+        // The two boxes' vertices are the same points, the first box's half
+        // the second's coordinates: one plate spans twice the tile.
+        let v = &built.model.vertices;
+        let half = v.len() / 2;
+        assert_eq!(half, 24);
+        for (a, b) in v[..half].iter().zip(&v[half..]) {
+            assert_eq!(a.position, b.position);
+            for k in 0..2 {
+                assert!((a.uv[k] * 2.0 - b.uv[k]).abs() < 1e-6, "{:?} {:?}", a.uv, b.uv);
+            }
+        }
+        // `build` is every material at the tile.
+        let plain = build(&[Solid { faces: box_faces("starter/forerunner_floor") }]);
+        assert_eq!(plain.model.vertices[..], v[half..]);
     }
 
     #[cfg(feature = "gpu")]

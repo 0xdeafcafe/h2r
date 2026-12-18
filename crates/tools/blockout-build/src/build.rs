@@ -41,8 +41,6 @@ pub const VERSION: u32 = 1;
 const OFFSET: f64 = 0.01;
 /// How near a plane a point still counts inside.
 const INSIDE: f64 = 1e-4;
-/// One texture tile, world units (`forge_shapes::units::TILE` units).
-const TILE: f64 = 2.56;
 
 /// What the build made and counted.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -99,9 +97,12 @@ struct Solid {
     form: Form,
 }
 
-fn texture_coordinates(p: [f32; 3], n: [f32; 3]) -> [f32; 2] {
+/// A face point's texture coordinates: its world position along the
+/// face's dominant axis over `tile`, the material's repeat
+/// (`Starter::repeat`), the second axis flipped.
+pub(crate) fn texture_coordinates(p: [f32; 3], n: [f32; 3], tile: f64) -> [f32; 2] {
     let a = [n[0].abs(), n[1].abs(), n[2].abs()];
-    let t = TILE as f32;
+    let t = tile as f32;
     if a[2] >= a[0] && a[2] >= a[1] {
         [p[0] / t, -p[1] / t]
     } else if a[0] >= a[1] {
@@ -318,7 +319,9 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
             let owner = &doc.brushes[f.owner];
             let nf = [n[0] as f32, n[1] as f32, n[2] as f32];
             let role = role_name(nf);
-            let m = palette.index(starter, &material_name(doc, owner, role))?;
+            let name = material_name(doc, owner, role);
+            let m = palette.index(starter, &name)?;
+            let tile = starter.repeat(&name);
             let ring: Vec<[f32; 3]> = f.ring.iter().map(|p| narrow(*p)).collect();
             polys.push(Polygon::new(ring.clone(), m));
             if s.form != Form::Structure {
@@ -334,7 +337,7 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
                 let l = dot(w, w).sqrt();
                 [(w[0] / l) as f32, (w[1] / l) as f32, (w[2] / l) as f32]
             };
-            let uvs = ring.iter().map(|p| texture_coordinates(*p, normal)).collect();
+            let uvs = ring.iter().map(|p| texture_coordinates(*p, normal, tile)).collect();
             faces.push(Face {
                 points: ring,
                 uvs,
@@ -357,12 +360,14 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
     // with the look its brush names. No collision, so nothing here is a
     // solid and nothing above counts it among the drawn faces' burials.
     for (i, b) in doc.brushes.iter().enumerate().filter(|(_, b)| b.form == Form::Water) {
-        let m = palette.index(starter, &material_name(doc, b, WATER_ROLE))?;
+        let name = material_name(doc, b, WATER_ROLE);
+        let m = palette.index(starter, &name)?;
+        let tile = starter.repeat(&name);
         let top = water_ring(b);
         let up: Vec<[f32; 3]> = top.to_vec();
         let down: Vec<[f32; 3]> = top.iter().rev().copied().collect();
         for (ring, normal) in [(up, [0.0, 0.0, 1.0]), (down, [0.0, 0.0, -1.0])] {
-            let uvs = ring.iter().map(|p| texture_coordinates(*p, normal)).collect();
+            let uvs = ring.iter().map(|p| texture_coordinates(*p, normal, tile)).collect();
             faces.push(Face { points: ring, uvs, normal, surface: Surface::Ruler, bay: 0 });
             material.push(m);
             owners.push(FaceOwner { brush: i, role: WATER_ROLE });

@@ -168,7 +168,10 @@ fn built_groups(
             if solids.is_empty() {
                 return None;
             }
-            let mut built = instance_models::build(&solids);
+            // Each material's repeat is the starter set's, as a build of the
+            // same brushes takes it (`Starter::repeat`).
+            let repeat = |m: &str| starter().map_or(instance_models::UNITS_PER_REPEAT, |s| s.repeat(m) as f32);
+            let mut built = instance_models::build_with(&solids, &repeat);
             built.model.bounds?;
             let ranges: Arc<[Range<usize>]> = built.vertices.into();
             let mut spans = all.iter().filter(|i| i.light == *light)

@@ -573,11 +573,17 @@ to any shader of the base by key, or to a bitmap ([pixels.md](pixels.md)).
 
 **How the World draws them.** The game draws each brush's faces as a
 live instance under its material's base map ("Into the running game"). The
-texture coordinates are the build's: world position over a 2.56 unit tile
-along the face's dominant axis, so touching brushes read the same texel
-either side of their join. A pick's swatch is read by
+texture coordinates are the build's: world position over the material's
+repeat along the face's dominant axis, so touching brushes read the same
+texel either side of their join. A pick's swatch is read by
 `scene::shader_looks` from the document's base map, else from the map its
 set was picked from (`blockout_textured::Sources`, `app::look`).
+
+The repeat is 2.56 units unless `repeats` in `materials.yaml` gives the
+pick its own, 2.56 to 8 (`Starter::repeat`). The Forerunner plate spans
+5.12 and its walls and panels 3.84, so a slab top reads as a few large
+plates, not a fine grid. Build and live instance take the same repeat
+(`instance_models::build_with`).
 
 **Picking a material.** The brush's bench has a Material menu (the grid and
 the three sets by name, a tooltip for each role) sets every face role; a

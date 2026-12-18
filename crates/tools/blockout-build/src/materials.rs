@@ -21,6 +21,14 @@ use crate::{Error, Result};
 /// The picks shipped with the repository.
 pub const SOURCE: &str = include_str!("../../../../content/blockout/materials.yaml");
 
+/// The world units one repeat of a material's texture spans unless the
+/// starter set says otherwise (`repeats`): the build's tile.
+pub const REPEAT: f64 = 2.56;
+
+/// The widest repeat a pick may take: past it a face of an ordinary room
+/// shows less than one plate, and the texture reads as a smear.
+pub const MAX_REPEAT: f64 = 8.0;
+
 /// The starter set.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -40,6 +48,12 @@ pub struct Starter {
     /// "Rank"): a curated list, not every pick.
     #[serde(default)]
     pub fits: BTreeMap<String, Vec<String>>,
+    /// Per pick, the world units one repeat of its texture spans, where it
+    /// is not [`REPEAT`]: a large plate (a Forerunner floor) tiled at the
+    /// default reads as a fine grid of small tiles. Between [`REPEAT`] and
+    /// [`MAX_REPEAT`].
+    #[serde(default)]
+    pub repeats: BTreeMap<String, f64>,
 }
 
 /// What a material name comes to.
@@ -92,6 +106,16 @@ impl Starter {
                 }
             }
         }
+        for (name, units) in &self.repeats {
+            if !self.picks.contains_key(name) {
+                return Err(Error::Material(format!("repeats: {name} has no entry under picks")));
+            }
+            if !(REPEAT..=MAX_REPEAT).contains(units) {
+                return Err(Error::Material(format!(
+                    "repeats.{name}: {units} is not between {REPEAT} and {MAX_REPEAT} world units"
+                )));
+            }
+        }
         for name in self.roles.keys() {
             if !self.picks.contains_key(name) {
                 return Err(Error::Material(format!("roles: {name} has no entry under picks")));
@@ -113,6 +137,16 @@ impl Starter {
             }
         }
         Ok(())
+    }
+
+    /// The world units one repeat of `name`'s texture spans: a
+    /// `starter/<pick>` its `repeats` entry, anything else [`REPEAT`].
+    pub fn repeat(&self, name: &str) -> f64 {
+        name.trim()
+            .strip_prefix("starter/")
+            .and_then(|pick| self.repeats.get(pick))
+            .copied()
+            .unwrap_or(REPEAT)
     }
 
     /// The set a material is a member of.

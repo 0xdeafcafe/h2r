@@ -82,3 +82,13 @@ fits:
   wall: [human_wall, human_concrete, human_metal, covenant_wall, covenant_panel, covenant_metal, covenant_rock, forerunner_wall, forerunner_panel, forerunner_tech, forerunner_metal]
   ceiling: [human_wall, human_metal, human_concrete, human_light, covenant_panel, covenant_metal, covenant_light, forerunner_panel, forerunner_metal, forerunner_light]
   trim: [human_trim, human_metal, covenant_trim, covenant_metal, forerunner_trim, forerunner_metal]
+# World units per texture repeat, where a pick is not the build's 2.56 tile
+# (docs/apps/studio/blockout.md, "Base textures"): the Forerunner plate and
+# wall panels are large retail panels that tile into a fine, busy grid at
+# 2.56. Trims and lights keep the tile: they are thin strips. 2.56 to 8.
+repeats:
+  forerunner_floor: 5.12
+  forerunner_wall: 3.84
+  forerunner_panel: 3.84
+  forerunner_metal: 3.84
+  forerunner_tech: 3.84
