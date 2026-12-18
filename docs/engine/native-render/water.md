@@ -298,7 +298,12 @@ cells. Sand along the gorge alone leaves these faces open.
 The island, seafront and short pier share `agent_proto::hot::SEA_LEVEL`
 at world z = 0 on both banks in every slot. The generator and water pass
 use the same `COAST_BOUNDS` for the two full coasts. The ocean has longer
-wind streaks and a bluer deep tint. The inland gorge river sits at −5.5.
+wind streaks and a bluer deep tint.
+
+Two wave layers sample the shared slope
+texture at different angles, with independent bends at fragment resolution
+even on the large horizon triangles. Wind slopes fade beyond 30 world units
+without damping local wakes. The inland gorge river sits at −5.5.
 
 The BSP worker reads `scenarios\bitmaps\water\water_mip` from the installed
 Zanzibar map alongside the sand. The generated sea, pier and river share one

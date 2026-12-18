@@ -442,6 +442,7 @@ fn fs_main(v: V) -> Out {
     }
     // The buffer's v slope is the frame's x, its u slope the frame's y.
     let rip_slope = vec2<f32>((rip.z - 0.5) * RIPPLE_SLOPE_GAIN, (rip.y - 0.5) * RIPPLE_SLOPE_GAIN);
+    let coast = look.reflect.w > 1.5;
     var slope: vec2<f32>;
     var bent: vec2<f32>;
     if (look.slope.z != 0.0) {
@@ -460,7 +461,21 @@ fn fs_main(v: V) -> Out {
         // The three slopes: the main wave, the aux, the detail (the main's
         // coordinates and slice scaled).
         let main = water_slope(water_xform(v.uv, look.displ_xform), look.chop.w);
-        let aux = water_slope(water_xform(v.uv, look.slope_xform), look.bank.w);
+        // The last ocean triangles span hundreds of metres. Interpolated
+        // UVs alone turn the horizon into straight columns of highlights.
+        // Bend the two wind fields independently on both sides of the seam.
+        var wind = v.uv;
+        var crosswind = v.uv;
+        if (coast) {
+            let p = v.ripple_world;
+            let drift = sin(vec2f(dot(p, vec2f(0.137, 0.213)), dot(p, vec2f(-0.174, 0.092))));
+            wind += drift * vec2f(0.52, 0.61);
+            crosswind = vec2f(dot(v.uv, vec2f(0.8, 0.6)), dot(v.uv, vec2f(-0.6, 0.8))) - drift.yx * 0.39;
+            // Use the fragment distance on those large triangles. Preserve
+            // the independent, local contact slopes under the wheels.
+            lod = max(lod, length(look.eye.xyz - v.world) / 30.0);
+        }
+        let aux = water_slope(water_xform(wind, look.slope_xform), look.bank.w);
         let detail_xform = vec4<f32>(look.displ_xform.xy * look.detail.xy, look.displ_xform.zw);
         let detail = water_slope(water_xform(v.uv, detail_xform), look.chop.w * look.detail.z);
         let hk = v.shape.x;
@@ -468,7 +483,11 @@ fn fs_main(v: V) -> Out {
         // The slope layers, each only where it has weight.
         var layered = vec2<f32>(0.0);
         if (look.layer_w.x != 0.0) {
-            layered = layered + water_slope(water_xform(v.uv, look.layers[0]), look.bank.w) * look.layer_w.x;
+            var layer = water_slope(water_xform(crosswind, look.layers[0]), look.bank.w);
+            if (coast) {
+                layer = vec2f(0.8 * layer.x - 0.6 * layer.y, 0.6 * layer.x + 0.8 * layer.y);
+            }
+            layered = layered + layer * look.layer_w.x;
         }
         if (look.layer_w.y != 0.0) {
             layered = layered + water_slope(water_xform(v.uv, look.layers[1]), look.bank.w) * look.layer_w.y;
@@ -650,7 +669,6 @@ fn fs_main(v: V) -> Out {
     // may hit a distant bank, so restore the usual reflection there.
     let depth_here = thick0 * max(view.z, 0.0);
     let visible = smoothstep(0.035, 0.16, view.z);
-    let coast = look.reflect.w > 1.5;
     if (local_scene) {
         let film = smoothstep(0.0, select(0.065, 0.045, coast), depth_here);
         bank *= mix(1.0, film, visible);
