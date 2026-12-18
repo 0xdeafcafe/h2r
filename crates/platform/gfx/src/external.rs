@@ -507,6 +507,13 @@ pub struct ExternalAttachments {
     /// mirror"). False at Retail and Planar.
     pub full_reflections: bool,
     pub copy: TargetCopy,
+    /// A split view's window on these attachments: the frame graph sets it
+    /// for a game view's world stages (`Opaque` to `Transparents`) when the
+    /// view covers part of the target, as retail's D3D viewport kept each
+    /// view's draws in its own rectangle. A stage that begins its own
+    /// render passes on [`Self::color`] or [`Self::depth`] clips them to it
+    /// with [`clip_to_window`]. `None` for a whole-target view.
+    pub window: Option<crate::ScissorRect>,
 }
 
 /// The view's colour and depth as they were before layer 8, and the
@@ -561,5 +568,15 @@ impl ExternalPassRequest {
     pub fn view_constants(&self, copy: TargetCopy, mut c: [[f32; 4]; VIEW_CONSTANTS]) -> [[f32; 4]; VIEW_CONSTANTS] {
         crate::guest_program::widen_projection_rows(&mut c[..4], self.projection_factor(copy));
         c
+    }
+}
+
+/// Clips `pass`, begun on a stage's own attachments, to the split view's
+/// window ([`ExternalAttachments::window`]); a whole-target view's pass is
+/// left as begun.
+#[cfg(feature = "gpu")]
+pub fn clip_to_window(pass: &mut wgpu::RenderPass<'_>, window: Option<crate::ScissorRect>) {
+    if let Some(r) = window {
+        pass.set_scissor_rect(r.x, r.y, r.width, r.height);
     }
 }

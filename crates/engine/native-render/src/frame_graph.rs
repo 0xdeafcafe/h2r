@@ -639,7 +639,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         self.report.render_passes += 1;
         }
         if let (Some(colour), Some(c)) = (masked, c.as_ref()) {
-            masked_clear::encode(self.gpu.device, &mut self.encoder, &c.view, c.format, channels, colour);
+            masked_clear::encode(self.gpu.device, &mut self.encoder, &c.view, c.format, channels, colour, None);
             self.report.render_passes += 1;
             self.report.draws += 1;
         }
@@ -1112,6 +1112,12 @@ impl<'a, 'g> Walk<'a, 'g> {
             rows = self.late_rows.iter().find(|(v, _)| *v == slot.view).map_or_else(Default::default, |&(_, r)| r);
         }
         let _rows = reflections::rows_scope(rows);
+        // A view's world stays in its window, as the D3D viewport kept it
+        // in split screen: the frame graph clips the stage's packets, and a
+        // stage that begins its own passes clips them to `window`.
+        let window = (mirrored.is_none() && self.stereo.is_none() && self.into_target.is_none() && c.size == self.targets.size())
+            .then(|| view_window(&self.windows, slot, c.size))
+            .flatten();
         let attachments = ExternalAttachments {
             uploads: self.arena.clone(),
             device: self.gpu.device.clone(),
@@ -1130,6 +1136,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             reflections,
             full_reflections: self.options.reflections == Reflections::Full,
             copy: TargetCopy::Display,
+            window,
         };
         let inputs = view(slot, c.size);
         // The layer-8 stage that marches the copies is timed apart from the
@@ -1172,14 +1179,7 @@ impl<'a, 'g> Walk<'a, 'g> {
                         packet.intersect_scissor(rect);
                     }
                 }
-                // A view's world draws stay in its window, as the D3D
-                // viewport kept them in split screen.
-                if mirrored.is_none()
-                    && self.stereo.is_none()
-                    && self.into_target.is_none()
-                    && c.size == self.targets.size()
-                    && let Some(rect) = view_window(&self.windows, slot, c.size)
-                {
+                if let Some(rect) = window {
                     for packet in &mut draws.packets {
                         packet.intersect_scissor(rect);
                     }

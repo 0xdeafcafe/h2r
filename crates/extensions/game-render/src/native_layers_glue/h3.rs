@@ -82,7 +82,7 @@ impl Stage for H3TransparentStage {
             return nothing();
         };
         drop(guard);
-        let (draws, commands) = transparents.encode(&t.device, &t.queue, &t.uploads, &t.color, &t.depth, t.depth_format.has_stencil_aspect());
+        let (draws, commands) = transparents.encode(&t.device, &t.queue, &t.uploads, &t.color, &t.depth, t.depth_format.has_stencil_aspect(), t.window);
         StageWork::Encoded(ExternalEncoded { ranges: 0, draws, passes: usize::from(draws > 0), commands })
     }
 }

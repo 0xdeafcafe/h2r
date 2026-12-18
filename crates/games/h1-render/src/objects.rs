@@ -341,11 +341,13 @@ impl H1Objects {
         view: &ViewInputs,
         draws: &[Draw],
     ) -> Encoded {
-        self.encode_with_atmosphere(queue, color, depth, formats, view, draws, surface_fog::OFF)
+        self.encode_with_atmosphere(queue, color, depth, formats, view, draws, surface_fog::OFF, None)
     }
 
     /// As [`Self::encode`], with the view's atmosphere on opaque scene parts.
     /// All draws in a view share the camera position from its draw walk.
+    /// `window`: the split view's window the pass is clipped to
+    /// (`ExternalAttachments::window`).
     #[allow(clippy::too_many_arguments)]
     pub fn encode_with_atmosphere(
         &mut self,
@@ -356,6 +358,7 @@ impl H1Objects {
         view: &ViewInputs,
         draws: &[Draw],
         atmosphere: Atmosphere,
+        window: Option<gfx::ScissorRect>,
     ) -> Encoded {
         let frame_bytes = native_render::family::frame_bytes(view);
         let frame_buffer = self.buffer(queue, "h1 object frame", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&frame_bytes));
@@ -444,6 +447,7 @@ impl H1Objects {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
+                gfx::external::clip_to_window(&mut pass, window);
                 for r in &recorded {
                     plasma::record(&mut pass, &r.pipeline, &r.frame, &r.material, &r.group, &r.part);
                 }
@@ -508,7 +512,7 @@ impl Stage for ObjectStage {
         };
         let atmosphere = stage_atmosphere(self.pass, surface_fog::current);
         let encoded = objects.encode_with_atmosphere(
-            &t.queue, &t.color, &t.depth, (t.color_format, t.depth_format), view, &self.draws, atmosphere,
+            &t.queue, &t.color, &t.depth, (t.color_format, t.depth_format), view, &self.draws, atmosphere, t.window,
         );
         StageWork::Encoded(ExternalEncoded {
             ranges: 0,

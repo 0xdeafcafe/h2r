@@ -745,6 +745,7 @@ impl H3Objects {
         level: Option<&Level>,
         mut draws: Vec<&Draw>,
         sky: bool,
+        window: Option<gfx::ScissorRect>,
     ) -> Encoded {
         let buffer = |device: &wgpu::Device, label: &str, usage: wgpu::BufferUsages, bytes: &[u8]| {
             super::draw_slots::buffer_made();
@@ -889,6 +890,7 @@ impl H3Objects {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
+                gfx::external::clip_to_window(&mut pass, window);
                 pass.set_bind_group(0, &frame, &[]);
                 for r in &recorded {
                     pass.set_pipeline(&r.pipeline);
@@ -1162,7 +1164,7 @@ impl ObjectStage {
         let level = level();
         let camera = object_camera(level.as_deref(), world::current_camera());
         let view = self.draw_view(view, native_render::stage::drawing_projection_factor().unwrap_or(1.0));
-        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), &view, camera, level.as_deref(), draws, false);
+        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), &view, camera, level.as_deref(), draws, false, t.window);
         StageWork::Encoded(ExternalEncoded {
             ranges: 0,
             draws: encoded.draws,
@@ -1218,7 +1220,7 @@ impl Stage for SkyStage {
         };
         let level = level();
         let camera = object_camera(level.as_deref(), world::current_camera());
-        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), view, camera, level.as_deref(), self.draws.iter().collect(), true);
+        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), view, camera, level.as_deref(), self.draws.iter().collect(), true, t.window);
         StageWork::Encoded(ExternalEncoded {
             ranges: 0,
             draws: encoded.draws,

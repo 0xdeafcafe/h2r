@@ -144,7 +144,7 @@ fn run_in(
         multiview_mask: None,
     });
     let encoded = objects.encode_with_atmosphere(
-        &ctx.queue, &color_view, &depth_view, (color_format, depth_format), &view(), draws, atmosphere,
+        &ctx.queue, &color_view, &depth_view, (color_format, depth_format), &view(), draws, atmosphere, None,
     );
     (encoded.commands)(&mut encoder);
     ctx.queue.submit([encoder.finish()]);

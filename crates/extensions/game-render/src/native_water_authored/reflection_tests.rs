@@ -54,7 +54,7 @@ fn halo3_water_on_a_dry_level_reads_the_lake_mirror_on_the_gpu() {
         color: texture(color_format, 1).create_view(&Default::default()),
         depth: texture(depth_format, 1).create_view(&Default::default()),
         sampled: vec![], slots: vec![], stages: Default::default(), single_display: true,
-        lighting: Lighting::Dynamic, sharp_shadows: false, full_reflections: false, copy: TargetCopy::Display,
+        lighting: Lighting::Dynamic, sharp_shadows: false, full_reflections: false, copy: TargetCopy::Display, window: None,
         reflections: Some(ReflectionCopies {
             colour: colour_texture.create_view(&Default::default()), depth: depth_texture.create_view(&Default::default()),
             colour_texture, depth_texture,

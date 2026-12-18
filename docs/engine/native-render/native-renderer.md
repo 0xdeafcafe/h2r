@@ -109,10 +109,26 @@ rectangle, mapped from the game's 640 x 480 to the target
 first-person weapon, which runs past the bottom of its view, draws into the
 view below it.
 
+A stage that begins its own render passes (`StageWork::Encoded`) is not
+clipped by the frame graph: it reads the window from
+`ExternalAttachments::window`, which the frame graph sets for the same
+stages, and clips each pass on the view's colour and depth to it
+(`gfx::external::clip_to_window`) or intersects its packets with it. The
+water and its underwater fog (`water::gpu`, `water::under`), a layer
+recorded as commands (`native_layers_glue`), the light probe's pass, the
+masked clear, and Halo 1's and Halo 3's object, sky and transparent
+passes (`h1_render::objects`, `h3_render::objects`, `h3_render::world`)
+do. Without it, a Halo 1 level's water spills from one view into the
+views below it and writes depth there, which hides their far world and
+sky. Stages that set the view's viewport or scissor themselves (the
+world, the decorators, the sky, the clouds' composite, the particles,
+ribbons and markers) are already inside it.
+
 Post, the overlay and the HUD keep their own rectangles. A view that fills
 the screen, a mirror replay, a stereo eye and a draw into another target
 are not clipped. Test:
-`frame_graph::tests::a_split_views_world_stages_draw_only_in_its_window`.
+`frame_graph::tests::a_split_views_world_stages_draw_only_in_its_window`,
+`masked_clear::tests::a_split_views_clear_stays_in_its_window`.
 
 ## Map resource lifetime
 

@@ -952,7 +952,14 @@ impl LayerViewPass {
                     }
                 };
                 out.ranges += draws.ranges;
-                out.packets.extend(draws.packets);
+                // A split view's draws stay in its window, as the frame
+                // graph clips the packets it records.
+                out.packets.extend(draws.packets.into_iter().map(|mut p| {
+                    if let Some(w) = t.window {
+                        p.intersect_scissor(w);
+                    }
+                    p
+                }));
                 out.discards |= draws.discards;
                 out.writes.extend(draws.writes);
             }

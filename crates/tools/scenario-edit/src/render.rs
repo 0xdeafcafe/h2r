@@ -1994,7 +1994,7 @@ impl Viewport {
             // ImGui and PNG readers use it as opacity.
             native_render::masked_clear::encode(
                 device, &mut enc, &target.ui_view, UI_FORMAT,
-                wgpu::ColorWrites::ALPHA, [0.0, 0.0, 0.0, 1.0],
+                wgpu::ColorWrites::ALPHA, [0.0, 0.0, 0.0, 1.0], None,
             );
         }
         queue.submit([enc.finish()]);

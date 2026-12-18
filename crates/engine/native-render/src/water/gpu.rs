@@ -666,6 +666,7 @@ impl Water {
             })
             .collect();
         let (color, depth) = (t.color.clone(), t.depth.clone());
+        let window = t.window;
         let (colour_src, depth_src) = (t.color.texture().clone(), t.depth.texture().clone());
         let stencil = t.depth_format.has_stencil_aspect();
         let (frame_buffer, frame_group) = (self.frame.clone(), self.frame_group(t));
@@ -699,6 +700,7 @@ impl Water {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
+                gfx::external::clip_to_window(&mut pass, window);
                 pass.set_pipeline(&pipeline);
                 pass.set_bind_group(0, &frame_group, &[]);
                 pass.set_bind_group(2, &ssr, &[]);

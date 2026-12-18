@@ -1925,6 +1925,8 @@ impl Transparents {
     /// the draws read this view's whatever another view's pass writes,
     /// then the draws in order, each its pipeline, groups and index range.
     /// `stencil`: the depth target has a stencil aspect, kept.
+    /// `window`: the split view's window the pass is clipped to
+    /// (`ExternalAttachments::window`).
     pub fn encode(
         self,
         device: &wgpu::Device,
@@ -1933,6 +1935,7 @@ impl Transparents {
         color: &wgpu::TextureView,
         depth: &wgpu::TextureView,
         stencil: bool,
+        window: Option<gfx::ScissorRect>,
     ) -> (usize, Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>) {
         let count = self.draws.len();
         if count == 0 {
@@ -1969,6 +1972,7 @@ impl Transparents {
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
+                gfx::external::clip_to_window(&mut pass, window);
                 pass.set_vertex_buffer(0, vertices.slice(..));
                 pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
                 for d in &draws {

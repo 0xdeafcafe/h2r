@@ -61,5 +61,22 @@ now marked whole-view and draws over its whole view
 `render.capture` at map ticks 3 to 43 on 4-player Lockout and 8 to 30 on
 2-player Lockout shows each view evenly black, then the game.
 
+On a Halo 1 level (`--level halo1/beavercreek --players 4`), with both
+fixes in, a view's water still drew past its viewport into the views
+below it. `frame snap` on view 1's `h3 water` pass shows the spill, and
+it wrote depth there: view 3's far world and sky failed the depth test
+and left a blue and black band at its top. The water, like other stages
+that begin their own render passes, was outside the frame graph's packet
+clip. Those stages now clip to the view's window
+([native-renderer.md](../../../engine/native-render/native-renderer.md#split-screen)).
+`render.capture` on 4-player Battle Creek then shows each view's water,
+world, sky and first person inside its own quarter; 4-player
+Coagulation is unchanged.
+
+Not split screen: Battle Creek's creek draws blue with black holes at
+Reflections Planar and Full, in one view as in four (`sim.state.set`
+to `[14.2, 20.0, 1.5]` facing `[0, -1, -0.4]`); at Retail it draws
+whole.
+
 Reproduce: `h2 play --level lockout --variant slayer --endless --players 4`
 with `H2_AGENT` set, then the steps above through `h2 agent`.

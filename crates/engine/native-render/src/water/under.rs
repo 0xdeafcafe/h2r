@@ -281,6 +281,7 @@ impl Pass {
         let params_staged = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("underwater fog"), contents: bytemuck::cast_slice(&block), usage: wgpu::BufferUsages::COPY_SRC });
         let (frame_buffer, params, frame_group) = (self.frame.clone(), self.params.clone(), self.frame_group.clone());
         let color = t.color.clone();
+        let window = t.window;
         let (colour_src, depth_src) = (t.color.texture().clone(), t.depth.texture().clone());
         Box::new(move |encoder: &mut wgpu::CommandEncoder| {
             let extent = colour_src.size();
@@ -296,6 +297,7 @@ impl Pass {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            gfx::external::clip_to_window(&mut pass, window);
             pass.set_pipeline(&pipeline);
             pass.set_bind_group(0, &frame_group, &[]);
             pass.set_bind_group(1, &scene, &[]);

@@ -84,8 +84,12 @@ fn pipeline(device: &wgpu::Device, format: wgpu::TextureFormat, channels: wgpu::
 }
 
 /// The clear recorded on `encoder` over all of `view`: one pass that loads
-/// the colour and writes `colour` into `channels`.
-pub fn encode(device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, format: wgpu::TextureFormat, channels: wgpu::ColorWrites, colour: [f32; 4]) {
+/// the colour and writes `colour` into `channels`, inside `window` when
+/// a split view's (`ExternalAttachments::window`).
+pub fn encode(
+    device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, format: wgpu::TextureFormat,
+    channels: wgpu::ColorWrites, colour: [f32; 4], window: Option<gfx::ScissorRect>,
+) {
     let [r, g, b, a] = colour;
     let constant = wgpu::Color { r: r.into(), g: g.into(), b: b.into(), a: a.into() };
     let pipeline = pipeline(device, format, channels);
@@ -100,6 +104,7 @@ pub fn encode(device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder, view: &
         timestamp_writes: gfx::timing::pass_stamps("masked clear").render(),
         ..Default::default()
     });
+    gfx::external::clip_to_window(&mut pass, window);
     pass.set_pipeline(&pipeline);
     pass.set_blend_constant(constant);
     pass.draw(0..3, 0..1);
@@ -113,11 +118,12 @@ impl Stage for MaskedClear {
     fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
         let (device, color, format) = (t.device.clone(), t.color.clone(), t.color_format);
         let (channels, colour) = (self.channels, self.colour);
+        let window = t.window;
         StageWork::Encoded(gfx::external::ExternalEncoded {
             ranges: 1,
             draws: 1,
             passes: 1,
-            commands: Box::new(move |encoder| encode(&device, encoder, &color, format, channels, colour)),
+            commands: Box::new(move |encoder| encode(&device, encoder, &color, format, channels, colour, window)),
         })
     }
 }
@@ -132,5 +138,43 @@ mod tests {
         assert_eq!(channels(0x30), wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN);
         assert_eq!(channels(0xf0), wgpu::ColorWrites::ALL);
         assert_eq!(channels(0x03), wgpu::ColorWrites::empty());
+    }
+
+    /// A split view's clear writes its own window only: the other view's
+    /// pixels keep what they hold.
+    #[test]
+    fn a_split_views_clear_stays_in_its_window() {
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let (w, h) = (8, 8);
+        let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let mut encoder = ctx.device.create_command_encoder(&Default::default());
+        drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+            })],
+            ..Default::default()
+        }));
+        let top = gfx::ScissorRect { x: 0, y: 0, width: w, height: h / 2 };
+        encode(&ctx.device, &mut encoder, &view, wgpu::TextureFormat::Rgba8Unorm, wgpu::ColorWrites::RED, [1.0, 0.0, 0.0, 1.0], Some(top));
+        ctx.queue.submit([encoder.finish()]);
+        let pixels = gfx::readback::read_texture(&ctx, &texture, wgpu::TextureAspect::All, 4, (w, h));
+        for (i, p) in pixels.chunks_exact(4).enumerate() {
+            let red = if (i as u32) / w < h / 2 { 255 } else { 0 };
+            assert_eq!(p[0], red, "pixel {i}");
+        }
     }
 }

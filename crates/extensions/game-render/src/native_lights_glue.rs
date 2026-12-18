@@ -1920,7 +1920,11 @@ impl RunPass {
         };
         let (color, depth) = (t.color.clone(), t.depth.clone());
         let stencil = t.depth_format.has_stencil_aspect();
-        let (ranges, own, passes, issued) = (draws.ranges, draws.packets, 1 + probe.passes(), probe.draws());
+        let (ranges, mut own, passes, issued) = (draws.ranges, draws.packets, 1 + probe.passes(), probe.draws());
+        // A split view's own draws stay in its window.
+        if let Some(w) = t.window {
+            own.iter_mut().for_each(|p| p.intersect_scissor(w));
+        }
         let count = own.len() + issued;
         StageWork::Encoded(gfx::external::ExternalEncoded {
             ranges,
