@@ -111,14 +111,6 @@ fn gateway(frame: &mut Section, s: f32, top: f32, recess: f32) {
             [-3.85, top + 4.69],
         ],
     );
-    frame.bevel(
-        LIGHT,
-        [-12.71, -12.53],
-        s,
-        [-1.56, 1.56],
-        [top + 3.26, top + 3.42],
-        0.05,
-    );
 }
 
 pub(super) fn vault(kit: &mut Kit, [x, y, top]: [f32; 3], h: f32, span: f32) {
@@ -439,7 +431,8 @@ mod tests {
                                 && intersects(&h.planes, p(u, z), p(u, z), 0., 0., 0.)
                         })
                     };
-                    assert!(at(-12.67, 3.34, LIGHT));
+                    // The gateway lintel is a rim: unlit (forerunner-lighting).
+                    assert!(!at(-12.67, 3.34, LIGHT));
                     if env == Environment::Island {
                         assert!(at(8.47, 3.8, LIGHT));
                         assert!(!kit.items.iter().any(|i| i.id.contains(".console:")));

@@ -164,7 +164,6 @@ pub(super) fn wall_complex(kit: &mut Kit, [x, y, top]: [f32; 3], vault: f32, sha
         ],
     );
     room.bevel(TRIM, [-2.42, 2.42], s, [-6.44, -6.11], [2.59, 2.98], 0.11);
-    room.bevel(LIGHT, [-0.95, 0.95], s, [-6.49, -6.35], [2.68, 2.8], 0.04);
     room.place(kit, "wall_service", [x, y, 0.], 0.);
 }
 
