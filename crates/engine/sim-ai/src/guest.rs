@@ -620,6 +620,13 @@ fn store_runs<M: MemMut + ?Sized>(m: &mut M, at: u32, bytes: &[u8]) -> Result<()
     m.read_bytes(at, &mut held)?;
     let mut i = 0;
     let r = loop {
+        // A dirty actor usually changes a few fields in a large image.
+        // Compare equal blocks in bulk, then locate the exact first byte
+        // of a run. The writes must not include any block padding.
+        const BLOCK: usize = 64;
+        while i + BLOCK <= bytes.len() && held[i..i + BLOCK] == bytes[i..i + BLOCK] {
+            i += BLOCK;
+        }
         let Some(start) = (i..bytes.len()).find(|&j| held[j] != bytes[j]) else { break Ok(()) };
         let mut end = start + 1;
         let mut same = 0;
@@ -636,7 +643,8 @@ fn store_runs<M: MemMut + ?Sized>(m: &mut M, at: u32, bytes: &[u8]) -> Result<()
         if let Err(f) = m.write_bytes(at.wrapping_add(start as u32), &bytes[start..end]) {
             break Err(f);
         }
-        i = end;
+        // The equal bytes after end have already been checked.
+        i = j;
     };
     give_buf(held);
     r
@@ -761,10 +769,10 @@ thread_local! {
     static COMPARE_BUF: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
 }
 
-/// The kept compare buffer, zeroed to `len` bytes; hand it back with [`give_buf`].
+/// Scratch for a full read of `len` bytes. Every caller overwrites the
+/// complete slice before comparing it. Hand it back with [`give_buf`].
 fn take_buf(len: usize) -> Vec<u8> {
     let mut buf = COMPARE_BUF.with(|b| b.take());
-    buf.clear();
     buf.resize(len, 0);
     buf
 }
@@ -1616,6 +1624,46 @@ mod tests {
     /// A scatter stores only the bytes of a record that differ from the guest's: a record the port
     /// borrowed and left as it was stores nothing, and a changed field stores that field's run
     /// alone. The guest's bytes end as a whole store leaves them.
+    #[test]
+    fn actor_stores_match_byte_runs_across_block_boundaries() {
+        let at = 0x4000;
+        for len in [2, 63, 64, 65, 127, 128, 129, 0x898] {
+            let before = vec![0x4d; len];
+            for start in [0, 1, 62, 63, 64, 65, 127, len - 1, len] {
+                for gap in [0, 1, RUN_GAP - 1, RUN_GAP, RUN_GAP + 1, 64, 128] {
+                    let mut image = before.clone();
+                    for i in [start, start + gap + 1, start + gap + 2, start + 191] {
+                        if let Some(b) = image.get_mut(i) {
+                            *b ^= 0xff;
+                        }
+                    }
+                    // Coalesce individual changed bytes independently of
+                    // the scatter's search for the first differing byte.
+                    let mut expected = Vec::<(u32, u32)>::new();
+                    for i in 0..len {
+                        if before[i] == image[i] {
+                            continue;
+                        }
+                        let addr = at + i as u32;
+                        match expected.last_mut() {
+                            Some((base, size)) if addr - (*base + *size) < RUN_GAP as u32 => {
+                                *size = addr - *base + 1;
+                            }
+                            _ => expected.push((addr, 1)),
+                        }
+                    }
+                    let ram = FlatRam::from_bytes(at, before.clone());
+                    let mut m = guest_layout::testing::Logged::new(ram, true);
+                    store_runs(&mut m, at, &image).unwrap();
+                    let writes: Vec<_> = m.log.borrow().iter().filter(|a| a.write)
+                        .map(|a| (a.addr, a.len)).collect();
+                    assert_eq!(writes, expected, "len={len} start={start} gap={gap}");
+                    assert_eq!(m.inner.bytes(), image);
+                }
+            }
+        }
+    }
+
     #[test]
     fn a_scatter_stores_the_changed_bytes_of_a_record_alone() {
         let mem = laid_actors();
