@@ -143,6 +143,16 @@ fn air_request(request: &mut Value, plan: &Plan, pacing: Pacing, earned: bool) {
     request["flyover"] = json!(if cut < 128 { -1 } else { 1 });
 }
 
+// A 96 or 128 wu island's camp is a second encounter area. Garrison it
+// when Studio checked it, the mainland holds at least six defenders and
+// the Director is not granting relief.
+fn island_camp(place: &Place, plan: &Plan, pacing: Pacing) -> bool {
+    plan.design.environment == Some(place::Environment::Island)
+        && place.report["checks"]["island_camp"].is_object()
+        && plan.squad_size >= 6
+        && pacing != Pacing::Relief
+}
+
 impl NativeEncounter {
     fn sample(&mut self, status: &Value, epoch: u64) -> Result<(), String> {
         let n = &status["native"];
@@ -1382,6 +1392,9 @@ impl Run {
             if self.reward_room {
                 request["reward_room"] = json!(true);
             }
+            if island_camp(&self.place, &plan, pacing) {
+                request["island_camp"] = json!(true);
+            }
             self.awaiting_crew = Some((owned, request));
             self.encounter = json!({"phase":"approach","index":index,
                 "objective":plan.objective,"sequence":plan.sequence,"objective_complete":false});
@@ -1977,4 +1990,31 @@ fn pace_recovers_and_rewards_before_pressing_again() {
     assert_eq!(Hold.choose(false, false, false, true), Reward);
     assert_eq!(Reward.choose(true, true, true, true), Relief);
     assert_eq!(Relief.choose(false, false, false, false), Hold);
+}
+
+#[test]
+fn the_director_garrisons_a_checked_island_camp_unless_granting_relief() {
+    use place::{Design, Environment, Kind};
+    let mut shape = [90, 0, 40, 255, 170, 60, 30, 200];
+    let plan = |shape: [u8; 8], squad_size| Plan {
+        design: Design {
+            environment: Some(Environment::Island),
+            kind: Kind::Shore,
+            shape: Some(shape),
+            ..Default::default()
+        },
+        squad_size,
+        ..Plan::default()
+    };
+    let large = plan(shape, 8);
+    let site = place::build(2, &large.design).unwrap();
+    assert!(island_camp(&site, &large, Pacing::Hold));
+    assert!(island_camp(&site, &large, Pacing::Pressure));
+    assert!(!island_camp(&site, &large, Pacing::Relief));
+    assert!(!island_camp(&site, &plan(shape, 5), Pacing::Hold));
+    // A 64 wu island has no camp for Studio to check.
+    shape[3] = 0;
+    let small = plan(shape, 8);
+    let site = place::build(2, &small.design).unwrap();
+    assert!(!island_camp(&site, &small, Pacing::Hold));
 }

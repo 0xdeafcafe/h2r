@@ -150,13 +150,19 @@ The campaign starter supplies one zone for each of the 40 possible
 flights. `crates/tools/firefight-kit/src/ai/flights.rs` generates these
 zones against the full sector table and verifies them after packing.
 
-The eight island zones follow those flights. Each spans two connected
-sectors on the dry saddle and supplies four firing positions. The beach
-hold orders follow all 160 mainland orders.
+Sixteen island zones follow those flights: eight beaches, then eight
+camps. Each spans two connected sectors and supplies four firing
+positions, the beach on the dry saddle and the camp on the east plain of
+a 96 or 128 wu island. Their hold orders follow all 160 mainland orders
+in the same order. A 64 wu island has no ground at its camp, so the camp
+never binds there.
 
 The host checks both sectors
 against the published island before issuing a local hold order. The
-reserved squad bank uses slots 0 and 1 for drops and 2 and 3 for sentries.
+reserved squad bank uses slots 0 and 1 for drops, 2 and 3 for beach
+sentries, 4 for a peninsula's crossing guard and 5 and 6 for the camp's
+guards. Each slot's squad is retired by its slot, so a lone sentry and
+the crossing guard need not be consecutive.
 
 Each flight has four orders. The two hunt banks cover four positions
 on the landing and three on the disconnected stores floor. The two

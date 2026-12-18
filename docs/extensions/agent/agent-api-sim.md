@@ -405,6 +405,11 @@ rifle at that post. Only an acknowledged room object can release the shutter.
 `native.actors`. The guards do not change objective losses or wave counts.
 `native.beach.error` reports a patrol failure without failing the mainland
 encounter. Stop retires any guards already placed.
+On a peninsula the beach also holds a `crossing_guard`.
+
+`island_camp: true` garrisons a bound `walk.camp` with two `camp_guard`s;
+it needs native crews on an island visit (deck offset 56).
+`native.camp.members` and `native.camp.error` report them the same way.
 
 Streaming ahead or removing one known shutter or portal web keeps an
 active flight and pursuit orders alive when the host rechecks the same

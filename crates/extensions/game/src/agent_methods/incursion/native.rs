@@ -235,6 +235,8 @@ struct Job {
     owned: Arc<Mutex<Roster>>,
     #[cfg(feature = "rules")]
     reward_room: bool,
+    #[cfg(feature = "rules")]
+    island_camp: bool,
 }
 
 #[derive(Clone, Default)]
@@ -242,6 +244,8 @@ struct Roster {
     sniper: bool,
     #[cfg(feature = "rules")]
     beach: Patrol,
+    #[cfg(feature = "rules")]
+    camp: Patrol,
     #[cfg(feature = "rules")]
     bastion: bastion::Station,
     #[cfg(feature = "rules")]
@@ -435,11 +439,13 @@ impl Roster {
         }
         sample_members(m, &mut self.members, intent, first)?;
         #[cfg(feature = "rules")]
-        if !self.beach.members.is_empty()
-            && self.beach.error.is_none()
-            && let Err(error) = sample_members(m, &mut self.beach.members, intent, false)
-        {
-            self.beach.error = Some(error);
+        for patrol in [&mut self.beach, &mut self.camp] {
+            if !patrol.members.is_empty()
+                && patrol.error.is_none()
+                && let Err(error) = sample_members(m, &mut patrol.members, intent, false)
+            {
+                patrol.error = Some(error);
+            }
         }
         if first {
             self.placement = Some(self.members.clone());
@@ -978,6 +984,8 @@ impl Native {
             })),
             #[cfg(feature = "rules")]
             reward_room: p.reward_room,
+            #[cfg(feature = "rules")]
+            island_camp: p.island_camp,
         };
         job.binding().map_err(unavailable)?;
         let pending = Self::queue(calls, job.clone(), Work::Place).map_err(unavailable)?;
@@ -1126,6 +1134,10 @@ impl Native {
         #[cfg(not(feature = "rules"))]
         let beach = Value::Null;
         #[cfg(feature = "rules")]
+        let camp = &roster.camp;
+        #[cfg(not(feature = "rules"))]
+        let camp = Value::Null;
+        #[cfg(feature = "rules")]
         let squads = self.squads.view(self.job.defenders, &roster);
         #[cfg(feature = "rules")]
         let convoy = &roster.convoy;
@@ -1154,7 +1166,7 @@ impl Native {
         #[cfg(not(feature = "rules"))]
         let flag = Value::Null;
         json!({"phase":phase,"site":self.job.site,"commit":self.commit(),"generation":self.job.intent.generation,
-            "flyover":flyover,"reinforcement":reinforcement,"pickups":pickups,"flag":flag,"beach":beach,
+            "flyover":flyover,"reinforcement":reinforcement,"pickups":pickups,"flag":flag,"beach":beach,"camp":camp,
             "placement":roster.placement.as_ref(),"squads":squads,"convoy":convoy,"outpost":outpost,
             "mobile":false,"area_orders":self.activated,"actors":members,"retired":self.retired(),
             "alive":members.iter().filter(|a|a.alive && !self.retired()).count(),
@@ -1349,6 +1361,7 @@ mod tests {
             defender: intent.deck,
             lookout_cache: None,
             beach: None,
+            camp: None,
             deck: p.deck,
             crew: [0.; 3],
             below: [0.; 3],
@@ -1534,6 +1547,19 @@ mod tests {
         assert!(p.check().is_err());
         p.intel = None;
         p.reward_room = true;
+        p.check().unwrap();
+        p.native = None;
+        assert!(p.check().is_err());
+    }
+
+    #[test]
+    fn an_island_camp_needs_native_crews_on_an_island_visit() {
+        let mut p = environment_plan(2, 2, -62);
+        p.island_camp = true;
+        assert!(p.check().is_err());
+        let mut p = environment_plan(2, 2, -56);
+        p.check().unwrap();
+        p.island_camp = true;
         p.check().unwrap();
         p.native = None;
         assert!(p.check().is_err());

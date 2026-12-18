@@ -104,6 +104,10 @@ struct Plan {
     flyover_variant: u8,
     #[serde(default)]
     reward_room: bool,
+    /// Garrison a 96 or 128 wu island's camp, its second encounter area,
+    /// once the walk binds it.
+    #[serde(default)]
+    island_camp: bool,
     #[serde(default)]
     intel: Option<Point>,
     #[serde(default)]
@@ -239,6 +243,9 @@ impl Plan {
         }
         if self.reward_room && self.native.is_none() {
             return Err(invalid("a reward room requires native crews"));
+        }
+        if self.island_camp && (self.native.is_none() || self.deck[1].abs() != 56.) {
+            return Err(invalid("an island camp requires native crews on an island visit"));
         }
         if self.intel.is_some() && (self.native.is_none() || self.sequence != Sequence::Relay) {
             return Err(invalid("intel must be at the native relay stores"));

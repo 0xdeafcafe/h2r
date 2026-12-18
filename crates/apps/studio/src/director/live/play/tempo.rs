@@ -275,6 +275,8 @@ impl Run {
             request.as_object_mut().unwrap().remove("convoy");
             request.as_object_mut().unwrap().remove("outpost");
             request.as_object_mut().unwrap().remove("carrier");
+            // Relief never garrisons the island camp.
+            request.as_object_mut().unwrap().remove("island_camp");
             // Protection needs the full coastal roster. The officer is
             // still present in the retained six and uses the same deck walk.
             if request["activity"] == "protect"

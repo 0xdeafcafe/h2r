@@ -9,7 +9,10 @@ use crate::{
         runtime::TestPhase,
     },
 };
-use agent::hot::region::{BEACHES, FLIGHTS, STORES_OFFSETS, beach_index, beach_posts};
+use agent::hot::region::{
+    BEACHES, CROSSING_POST, FLIGHTS, PATROLS, STORES_OFFSETS, beach_index, beach_posts, camp_index,
+    camp_posts,
+};
 use guest_layout::entry::GuestCall;
 
 pub(super) mod passenger;
@@ -38,9 +41,9 @@ pub(super) fn active(m: &dyn GuestMemory) -> Result<(), String> {
 
 // Hunts on the ramp and in stores, calm orders at the approach and landing.
 fn valid_banks(zones: &[guest::KitZone], hunt: &[Option<u16>], hold: &[Option<u16>]) -> bool {
-    zones.len() == FLIGHTS + BEACHES
+    zones.len() == FLIGHTS + PATROLS
         && hunt.len() == 2 * FLIGHTS
-        && hold.len() == 2 * FLIGHTS + BEACHES
+        && hold.len() == 2 * FLIGHTS + PATROLS
         && zones[..FLIGHTS].iter().enumerate().all(|(i, z)| {
             z.index == i as u16
                 && z.starts.len() == 6 + STORES_OFFSETS.len()
@@ -186,27 +189,65 @@ fn zone_for([x, y, z]: Point, zones: &[guest::KitZone]) -> Result<u8, String> {
     Ok(zone.index as u8)
 }
 
-// Reserve slots 0 and 1 belong to the aircraft. Keep the two shore posts
-// out of both the wave counters and the objective roster.
+// Reserve slots 0 and 1 belong to the aircraft. Keep the island guards out
+// of both the wave counters and the objective roster: the beach sentries,
+// a peninsula's crossing guard, then the camp's two guards.
 const BEACH_START: usize = 2;
+const CROSSING_SLOT: usize = 4;
+const CAMP_START: usize = 5;
+const CAMP_GUARDS: usize = 2;
+
+/// The two offshore zones a walk can bind: the beach saddle and, on a 96
+/// or 128 wu island, the camp on its east plain.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Shore {
+    Beach,
+    Camp,
+}
+
+impl Shore {
+    fn zone(self, ordinal: usize) -> usize {
+        match self {
+            Shore::Beach => FLIGHTS + ordinal,
+            Shore::Camp => FLIGHTS + BEACHES + ordinal,
+        }
+    }
+
+    fn role(self, local: usize) -> &'static str {
+        match self {
+            Shore::Beach if local == CROSSING_SLOT => "crossing_guard",
+            Shore::Beach => "shore_guard",
+            Shore::Camp => "camp_guard",
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 enum Deployment {
     Mainland,
     Drop(Seat),
-    Beach { ordinal: usize, posts: [Point; 4] },
+    /// `ordinal` counts from the first zone of its kind. `crossing` adds a
+    /// peninsula's guard to the beach.
+    Shore { shore: Shore, ordinal: usize, posts: [Point; 4], crossing: bool },
 }
 
-fn beach_zone(index: u8, y: i32, zones: &[guest::KitZone]) -> Result<Deployment, String> {
-    let ordinal = beach_index(index, y).ok_or("no beach for this flight")?;
-    let posts = beach_posts(index, y)?;
-    let z = zones.get(FLIGHTS + ordinal).ok_or("missing native beach")?;
-    if usize::from(z.index) != FLIGHTS + ordinal
-        || !z.starts.iter().copied().eq(posts.map(|p| (p, u16::MAX)))
-    {
-        return Err("beach starts disagree with the live island".into());
+fn shore_zone(
+    shore: Shore,
+    index: u8,
+    y: i32,
+    zones: &[guest::KitZone],
+    crossing: bool,
+) -> Result<Deployment, String> {
+    let (ordinal, posts) = match shore {
+        Shore::Beach => (beach_index(index, y).ok_or("no beach for this flight")?, beach_posts(index, y)?),
+        Shore::Camp => (camp_index(index, y).ok_or("no camp for this flight")?, camp_posts(index, y)?),
+    };
+    let zone = shore.zone(ordinal);
+    let z = zones.get(zone).ok_or("missing native island zone")?;
+    if usize::from(z.index) != zone || !z.starts.iter().copied().eq(posts.map(|p| (p, u16::MAX))) {
+        return Err(format!("{shore:?} starts disagree with the live island"));
     }
-    Ok(Deployment::Beach { ordinal, posts })
+    Ok(Deployment::Shore { shore, ordinal, posts, crossing: crossing && shore == Shore::Beach })
 }
 
 fn sentries(defenders: u8) -> usize {
@@ -220,6 +261,52 @@ fn sentry_post(posts: &[Point; 4], defenders: u8, local: usize) -> Point {
         posts[1]
     } else {
         posts[local - BEACH_START]
+    }
+}
+
+// The spare bank's locals for one shore, in placement order.
+fn shore_slots(shore: Shore, defenders: u8, crossing: bool) -> Vec<usize> {
+    match shore {
+        Shore::Beach => (BEACH_START..BEACH_START + sentries(defenders))
+            .chain(crossing.then_some(CROSSING_SLOT))
+            .collect(),
+        Shore::Camp => (CAMP_START..CAMP_START + CAMP_GUARDS).collect(),
+    }
+}
+
+fn shore_post(shore: Shore, posts: &[Point; 4], defenders: u8, local: usize) -> Point {
+    match shore {
+        Shore::Beach if local == CROSSING_SLOT => posts[CROSSING_POST],
+        Shore::Beach => sentry_post(posts, defenders, local),
+        Shore::Camp => posts[local - CAMP_START],
+    }
+}
+
+// An Elite leads the beach from eleven mainland defenders and the camp
+// from ten. Every other island guard is a Grunt.
+fn shore_class(shore: Shore, defenders: u8, local: usize) -> u16 {
+    match shore {
+        Shore::Beach if defenders >= 11 && local == BEACH_START => 2,
+        Shore::Camp if defenders >= 10 && local == CAMP_START => 2,
+        _ => 3,
+    }
+}
+
+// Beach guards face the mainland. Camp guards look back down the trail,
+// which comes in from the west on the landing's side of the plain.
+fn shore_yaw(shore: Shore, y: f32) -> f32 {
+    match shore {
+        Shore::Beach => -y.signum() * std::f32::consts::FRAC_PI_2,
+        Shore::Camp => (-y.signum()).atan2(-1.),
+    }
+}
+
+impl Roster {
+    fn patrol(&mut self, shore: Shore) -> &mut Patrol {
+        match shore {
+            Shore::Beach => &mut self.beach,
+            Shore::Camp => &mut self.camp,
+        }
     }
 }
 
@@ -268,8 +355,11 @@ impl Job {
             Deployment::Drop(seat) => Some(seat),
             _ => None,
         };
-        let beach = matches!(deployment, Deployment::Beach { .. });
-        let bank = if reserve.is_some() || beach {
+        let shore = match deployment {
+            Deployment::Shore { shore, .. } => Some(shore),
+            _ => None,
+        };
+        let bank = if reserve.is_some() || shore.is_some() {
             self.spare()
         } else {
             self.site
@@ -285,7 +375,7 @@ impl Job {
                 && self.intent.deck[1].abs() >= 48.;
         }
         let zone = match deployment {
-            Deployment::Beach { ordinal, .. } => (FLIGHTS + ordinal) as u8,
+            Deployment::Shore { shore, ordinal, .. } => shore.zone(ordinal) as u8,
             _ => zone_for(self.intent.deck, &k.zones)?,
         };
         // Face the arriving fork once. Native perception owns all later turns.
@@ -302,10 +392,10 @@ impl Job {
         {
             return Err("game allegiance did not confirm both native sides".into());
         }
-        let span = match deployment {
-            Deployment::Mainland => 0..=usize::from(self.defenders),
-            Deployment::Drop(s) => s.ordinal..=s.ordinal,
-            Deployment::Beach { .. } => BEACH_START..=BEACH_START + sentries(self.defenders) - 1,
+        let span: Vec<usize> = match deployment {
+            Deployment::Mainland => (0..=usize::from(self.defenders)).collect(),
+            Deployment::Drop(s) => vec![s.ordinal],
+            Deployment::Shore { shore, crossing, .. } => shore_slots(shore, self.defenders, crossing),
         };
         for local in span {
             let slot = slots[local];
@@ -313,8 +403,7 @@ impl Job {
             let row = match deployment {
                 Deployment::Mainland => self.roster().post_class(i),
                 Deployment::Drop(s) => s.row(),
-                Deployment::Beach { .. } if self.defenders >= 11 && local == BEACH_START => 2,
-                Deployment::Beach { .. } => 3,
+                Deployment::Shore { shore, .. } => shore_class(shore, self.defenders, local),
             };
             let character = classes[usize::from(row - 1)];
             let team = if i == 0 { self.home } else { away };
@@ -322,7 +411,7 @@ impl Job {
             let [x, y, z] = match deployment {
                 Deployment::Mainland => self.intent.post(i),
                 Deployment::Drop(s) => s.at,
-                Deployment::Beach { posts, .. } => sentry_post(&posts, self.defenders, local),
+                Deployment::Shore { shore, posts, .. } => shore_post(shore, &posts, self.defenders, local),
             };
             let height = reserve.map(|s| cx.read(|m| s.height(m))).transpose()?;
             let top = height.map_or(z + 0.25, |h| h + 1.6);
@@ -337,10 +426,9 @@ impl Job {
             let spot = ::firefight::Spot::from_world(
                 point,
                 Some(0.),
-                Some(if beach {
-                    -y.signum() * std::f32::consts::FRAC_PI_2
-                } else {
-                    post_yaw(i, point, approach, self.yard)
+                Some(match shore {
+                    Some(shore) => shore_yaw(shore, y),
+                    None => post_yaw(i, point, approach, self.yard),
                 }),
             )
             .map_err(|e| e.to_string())?;
@@ -376,8 +464,8 @@ impl Job {
                 guest::switch_ai_on(m).map_err(|e| format!("{e:?}"))?;
                 active(m)
             })?;
-            if beach {
-                self.roster().beach.attempted.push((slot, squad));
+            if let Some(shore) = shore {
+                self.roster().patrol(shore).attempted.push((slot, squad));
             } else if reserve.is_some() {
                 self.roster().reserve.attempted.push((slot, squad));
             } else {
@@ -393,8 +481,8 @@ impl Job {
             let added: Vec<_> = rows.iter().filter(|a| a.squad == squad).collect();
             for a in &added {
                 let member = Member {
-                    role: if beach {
-                        "shore_guard"
+                    role: if let Some(shore) = shore {
+                        shore.role(local)
                     } else if reserve.is_some() {
                         "reinforcement"
                     } else if i == 0 {
@@ -415,8 +503,8 @@ impl Job {
                     character,
                     opposed_to_player: i != 0,
                 };
-                if beach {
-                    self.roster().beach.members.push(member);
+                if let Some(shore) = shore {
+                    self.roster().patrol(shore).members.push(member);
                 } else if reserve.is_some() {
                     self.roster().reserve.members.push(member);
                 } else {
@@ -442,11 +530,13 @@ impl Job {
                     distance2(a.position, point).sqrt()
                 ));
             }
-            if let Deployment::Beach { ordinal, .. } = deployment {
-                let order = k.hold_orders[2 * FLIGHTS + ordinal].ok_or("missing island hold order")?;
+            if let Deployment::Shore { shore, ordinal, .. } = deployment {
+                // Island holds follow both mainland banks, one per island zone.
+                let order = k.hold_orders[FLIGHTS + shore.zone(ordinal)]
+                    .ok_or("missing island hold order")?;
                 cx.read(|m| {
                     self.authorize(m, true)?;
-                    if !owned_slot(m, squad, &self.roster().beach.members)? {
+                    if !owned_slot(m, squad, &self.roster().patrol(shore).members)? {
                         return Err("island sentry lost before order".to_string());
                     }
                     Ok(())
@@ -462,22 +552,35 @@ impl Job {
 
     pub(super) async fn order(&self, cx: &Cx, scratch: u32) -> Result<(), String> {
         self.assign(cx, false).await?;
-        if let Err(error) = self.guard_beach(cx, scratch).await {
+        if let Err(error) = self.guard(cx, scratch, Shore::Beach).await {
             self.roster().beach.error = Some(error);
+        }
+        // The Director opts a larger island's camp in as a second area.
+        if self.island_camp
+            && let Err(error) = self.guard(cx, scratch, Shore::Camp).await
+        {
+            self.roster().camp.error = Some(error);
         }
         self.deploy_outpost(cx, scratch).await;
         self.launch_convoy(cx, scratch).await;
         Ok(())
     }
 
-    async fn guard_beach(&self, cx: &Cx, scratch: u32) -> Result<(), String> {
+    // The camp binds only beside a bound beach. A peninsula's beach adds
+    // the crossing guard.
+    async fn guard(&self, cx: &Cx, scratch: u32, shore: Shore) -> Result<(), String> {
         let walk = self.binding()?;
-        let Some(beach) = walk.beach else { return Ok(()) };
+        let bound = match shore {
+            Shore::Beach => walk.beach,
+            Shore::Camp => walk.beach.and(walk.camp),
+        };
+        let Some(strip) = bound else { return Ok(()) };
+        let crossing = walk.beach.is_some_and(|b| b.causeway);
         let deployment = cx.read(|m| {
             let k = kit(m, self.spare())?;
-            beach_zone(walk.index, walk.y, &k.zones)
+            shore_zone(shore, walk.index, walk.y, &k.zones, crossing)
         })?;
-        if !matches!(deployment, Deployment::Beach { posts, .. } if posts == beach.posts) {
+        if !matches!(deployment, Deployment::Shore { posts, .. } if posts == strip.posts) {
             return Err("island binding changed".into());
         }
         self.deploy(cx, scratch, deployment).await
@@ -540,7 +643,9 @@ impl Job {
         self.erase_carrier(cx).await?;
         self.erase_flag(cx).await?;
         let roster = self.roster().clone();
-        self.erase_bank(cx, self.spare(), BEACH_START, &roster.beach.attempted, &roster.beach.members).await?;
+        for patrol in [&roster.camp, &roster.beach] {
+            self.erase_bank(cx, self.spare(), BEACH_START, &patrol.attempted, &patrol.members).await?;
+        }
         self.erase_bank(
             cx,
             self.spare(),
@@ -564,11 +669,15 @@ impl Job {
         attempted: &[(u8, u16)],
         members: &[Member],
     ) -> Result<(), String> {
-        for (local, &(slot, squad)) in attempted.iter().enumerate() {
-            let local = start + local;
-            if slots(bank).get(local) != Some(&slot) {
-                return Err("native retirement bank changed".into());
-            }
+        // A patrol's slots need not be consecutive: a lone beach sentry
+        // and the crossing guard skip one. Each must still lie in the bank
+        // at or after `start`.
+        for &(slot, squad) in attempted {
+            let local = slots(bank)
+                .iter()
+                .position(|&s| s == slot)
+                .filter(|&local| local >= start)
+                .ok_or("native retirement bank changed")?;
             let check = |m: &dyn GuestMemory| -> Result<_, String> {
                 self.authorize(m, false)?;
                 no_waves()?;
@@ -659,17 +768,40 @@ mod tests {
                     roles: 0,
                     starts: posts.map(|p| (p, u16::MAX)).into(),
                 });
-                assert!(matches!(beach_zone(index, y, &zones),
-                    Ok(Deployment::Beach { ordinal, .. }) if ordinal + FLIGHTS == zone));
+                assert!(matches!(shore_zone(Shore::Beach, index, y, &zones, true),
+                    Ok(Deployment::Shore { ordinal, crossing: true, .. }) if ordinal + FLIGHTS == zone));
                 zones[zone].starts.swap(0, 1);
-                assert!(beach_zone(index, y, &zones).is_err());
+                assert!(shore_zone(Shore::Beach, index, y, &zones, false).is_err());
                 zones[zone].starts.swap(0, 1);
             }
         }
-        assert!(beach_zone(1, 23, &zones).is_err());
+        use agent::hot::region::{camp_index, camp_posts};
+        for index in 1..=4 {
+            for y in [56, -56] {
+                let posts = camp_posts(index, y).unwrap();
+                let zone = zones.len();
+                assert_eq!(zone, FLIGHTS + BEACHES + camp_index(index, y).unwrap());
+                zones.push(guest::KitZone {
+                    index: zone as u16,
+                    point: posts[0],
+                    roles: 0,
+                    starts: posts.map(|p| (p, u16::MAX)).into(),
+                });
+                // A camp never takes the crossing guard.
+                assert!(matches!(shore_zone(Shore::Camp, index, y, &zones, true),
+                    Ok(Deployment::Shore { shore: Shore::Camp, crossing: false, ordinal, .. })
+                        if Shore::Camp.zone(ordinal) == zone));
+                assert!(shore_zone(Shore::Beach, index, y, &zones[..zone], false).is_ok());
+                assert!(shore_zone(Shore::Camp, index, y, &zones[..zone], false).is_err());
+            }
+        }
+        assert!(shore_zone(Shore::Beach, 1, 23, &zones, false).is_err());
+        assert!(shore_zone(Shore::Camp, 1, 23, &zones, false).is_err());
         let mut hunt: Vec<_> = (0..2 * FLIGHTS).map(|i| Some(i as u16)).collect();
-        let mut hold: Vec<_> = (2 * FLIGHTS..4 * FLIGHTS + BEACHES).map(|i| Some(i as u16)).collect();
+        let mut hold: Vec<_> = (2 * FLIGHTS..4 * FLIGHTS + PATROLS).map(|i| Some(i as u16)).collect();
         assert!(valid_banks(&zones, &hunt, &hold));
+        // A starter without the camp zones and orders is refused.
+        assert!(!valid_banks(&zones[..FLIGHTS + BEACHES], &hunt, &hold[..2 * FLIGHTS + BEACHES]));
         for i in 0..FLIGHTS {
             assert_eq!(mainland_order(i, orders::Target::Stores, &hunt, &hold), Some((FLIGHTS + i) as u16));
             let landing = orders::Target::Calm(column::Area::Landing);
@@ -728,6 +860,60 @@ mod tests {
             for slot in guards {
                 assert!(!mainland.contains(slot) && !bank[..2].contains(slot));
             }
+        }
+    }
+
+    #[test]
+    fn island_guards_fill_distinct_spare_slots_and_posts_within_the_bank() {
+        use agent::hot::region::{MAX_DEFENDERS, OPENING_SLOT, camp_posts};
+        for index in 1..=4 {
+            let mainland = slots(index);
+            let bank = slots(1 + index % 2);
+            for y in [56, -56] {
+                let beach = beach_posts(index, y).unwrap();
+                let camp = camp_posts(index, y).unwrap();
+                for defenders in 1..=MAX_DEFENDERS as u8 {
+                    for crossing in [false, true] {
+                        let beach_slots = shore_slots(Shore::Beach, defenders, crossing);
+                        let camp_slots = shore_slots(Shore::Camp, defenders, crossing);
+                        assert_eq!(beach_slots.len(), sentries(defenders) + usize::from(crossing));
+                        assert_eq!(camp_slots.len(), CAMP_GUARDS);
+                        let locals: Vec<_> = beach_slots.iter().chain(&camp_slots).copied().collect();
+                        for (n, &local) in locals.iter().enumerate() {
+                            // Never a drop seat, the other bank or a repeat,
+                            // and every slot inside the 14-slot bank.
+                            assert!(local >= 2 && local <= MAX_DEFENDERS);
+                            assert!(!locals[..n].contains(&local));
+                            assert!(!mainland.contains(&bank[local]));
+                            assert!(usize::from(bank[local]) < OPENING_SLOT);
+                        }
+                        let posts: Vec<_> = beach_slots
+                            .iter()
+                            .map(|&l| shore_post(Shore::Beach, &beach, defenders, l))
+                            .collect();
+                        for (n, p) in posts.iter().enumerate() {
+                            assert!(!posts[..n].contains(p), "{defenders} {crossing}");
+                        }
+                        if crossing {
+                            assert_eq!(posts.last(), Some(&beach[CROSSING_POST]));
+                        }
+                        let guards = camp_slots.iter().map(|&l| shore_post(Shore::Camp, &camp, defenders, l));
+                        assert!(guards.eq([camp[0], camp[1]]));
+                        // An Elite leads only a strong garrison's camp.
+                        let leader = shore_class(Shore::Camp, defenders, CAMP_START);
+                        assert_eq!(leader, if defenders >= 10 { 2 } else { 3 });
+                        assert_eq!(shore_class(Shore::Camp, defenders, CAMP_START + 1), 3);
+                        assert_eq!(shore_class(Shore::Beach, defenders, CROSSING_SLOT), 3);
+                    }
+                }
+            }
+        }
+        assert_eq!(Shore::Beach.role(CROSSING_SLOT), "crossing_guard");
+        assert_eq!(Shore::Camp.role(CAMP_START), "camp_guard");
+        // Camp guards look back towards the trail: west and mainland-ward.
+        for y in [400_f32, -400.] {
+            let (sin, cos) = shore_yaw(Shore::Camp, y).sin_cos();
+            assert!(cos < 0. && sin * y < 0.);
         }
     }
 

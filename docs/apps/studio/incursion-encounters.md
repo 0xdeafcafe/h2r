@@ -198,8 +198,18 @@ mainland defenders, a second Grunt joins the watch. At eleven or more an
 Elite takes the first post. Their four firing positions flank the driving
 line.
 
-The guards use local perception and retire with the encounter.
-Bypassing them costs no Merit and leaves both reinforcement seats free.
+On a peninsula one more Grunt holds the island end of the causeway from
+the west alternate post on the saddle, whatever the garrison.
+
+On a 3- or 4-patch island the Director can open a second area: a
+[camp](../../../crates/extensions/game/src/agent_methods/incursion/native/runtime.rs)
+on the east plain, reached on foot by a graded trail round the bay. It
+sends `island_camp` when Studio checked the camp, the mainland holds six
+or more defenders and it is not granting relief; relief drops it.
+
+Two guards hold the camp's four firing positions behind cover beds, an
+Elite leading from ten mainland defenders. They watch the trail, use
+local perception and retire with the encounter. Bypassing them costs no Merit and leaves both reinforcement seats free.
 
 After a continuous crossing onto the saddle, the first death on the island
 can return the player behind a rock on the beach. The
