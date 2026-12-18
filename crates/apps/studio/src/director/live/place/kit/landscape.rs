@@ -7,6 +7,7 @@ use crate::director::{templates, terrain::Ground};
 use forge_shapes::noise::Stream;
 use std::f32::consts::TAU;
 
+mod cove;
 mod gorge;
 mod island;
 mod overhang;
@@ -460,6 +461,9 @@ impl Layout {
         let roles = templates::roles_for("incursion");
         let earth = roles.resolve("role:ground.rock")?;
         let sandstone = roles.resolve("role:cliff.rock")?;
+        if let (Some(Opening::Beach), Some(shape)) = (self.opening(), self.design.shape) {
+            cove::dress(kit, &ground, shape, &sandstone, &earth)?;
+        }
         let cap = self.bank_rock()?;
         let anchor = |u: f32, y: f32| {
             let x = self.x + u;

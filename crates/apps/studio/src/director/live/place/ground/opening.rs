@@ -10,8 +10,8 @@ pub(super) fn surface(
     opening: Opening,
     shape: [u8; 8],
     [u, y]: [f32; 2],
-    [high, low]: [f32; 2],
-    [stone, crag, peak]: [f32; 3],
+    [high, low, low_z]: [f32; 3],
+    [stone, crag, peak, grit]: [f32; 4],
     [mut z, mut road, mut rock, mut gravel, mut ochre]: [f32; 5],
 ) -> [f32; 5] {
     // Restore both portico rooms before the common throat. Behind the
@@ -98,22 +98,29 @@ pub(super) fn surface(
             let lip = 0.29 + 1.05 * ease((u - 15.) / 31.) + 0.08 * stone;
             let strand = lip * run.max(0.) / run.hypot(13.)
                 + run.min(0.) * (0.055 + 0.044 * ease(-run / 19.));
-            z = blend(z, SEA_LEVEL + mix(ledge, strand, inlet));
+            let shore = SEA_LEVEL + mix(ledge, strand, inlet);
+            z = blend(z, shore);
+            // The old wash has a high bank between the fork and the tide.
+            // Roll it down from the outer wheel shoulder. Widen the setback
+            // again below the crown to keep the stone turnout at (73,-38).
+            let cutback = 4.75 + 8. * ease((u - 63.) / 8.);
+            let fan = window(u, 30., 44., 68., 96.) * ease((outside - cutback) / 2.75);
+            let grade = mix(low_z, shore, ease((outside - 5.) / (edge + 1.)));
+            z = mix(z, z.min(grade), fan);
             rock = blend(rock, point);
             gravel = gravel.max(reach * (0.75 + 0.18 * stone) - 0.37);
             ochre = blend(ochre, 1. - point * 0.89);
 
-            // Layer four changes from paving to sand beyond y = -32.
-            // Let shingle show through the wash and break up the dry edge.
-            let drift = window(u, -15., 4., 98., 117.)
-                * ease((v - 32.) / 5.)
-                * ease((v - 34. + 3. * stone + 4. * crag) / 7.);
+            // Sweep dry sand inland between the two low outcrops and the
+            // fork. The shingle fringe follows the bank across tile edges.
+            let drift = window(u, 0., 12., 98., 117.)
+                * ease((outside - edge + 1. + 2.1 * stone + 1.3 * crag + 0.8 * grit) / 6.);
             let wash = window(z - SEA_LEVEL + 0.09 * stone, -0.32, 0., 0.14, 0.56);
             sand = drift
                 * bank
                 * (1. - point)
-                * (1. - ease((z - SEA_LEVEL - 0.78 + 0.19 * peak) / 0.78))
-                * (0.91 - 0.07 * stone - wash * (0.21 + 0.13 * crag));
+                * (1. - ease((z - SEA_LEVEL - 1.08 + 0.19 * peak) / 0.82))
+                * (0.91 - 0.05 * stone + 0.04 * grit - wash * (0.21 + 0.13 * crag));
         }
         Opening::Alpine => {
             // Keep the near meadow low. A long scree fan ends in a broken
@@ -138,7 +145,7 @@ pub(super) fn surface(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::director::live::place::{Design, Exit, Layout, Scale, Side};
+    use crate::director::live::place::{Approach, Design, Exit, Kind, Layout, Scale, Side};
     use crate::director::terrain::{CELLS, SAMPLES, Z_UNITS};
     use agent_proto::hot::BEACH_SAND;
 
@@ -163,8 +170,15 @@ mod tests {
             assert_eq!(tile(0, -1).unwrap().z(0, CELLS), 4. / Z_UNITS);
             for p in &patches {
                 let [x, y] = p.at;
-                let sand = p.materials[3] == BEACH_SAND;
-                assert_eq!(sand, (-1..=3).contains(&x) && y <= -2);
+                let sand = p.materials.iter().position(|m| m == BEACH_SAND);
+                assert_eq!(
+                    sand,
+                    match [x, y] {
+                        [0, -1] => Some(2),
+                        [1, -1] | [-1..=3, -3..=-2] => Some(3),
+                        _ => None,
+                    }
+                );
                 assert!(p.holes.iter().all(|&b| b == 0));
                 if let Some(east) = tile(x + 1, y) {
                     for r in 0..SAMPLES {
@@ -194,6 +208,7 @@ mod tests {
             let sea = tile(1, -3).unwrap();
             // Mid-cove at x=48, from the dry strand to the open water.
             assert!(beach.z(32, CELLS) > SEA_LEVEL);
+            assert!(beach.z(32, 22) < SEA_LEVEL); // (48,-53), first wading sample
             assert!(beach.z(32, 0) < SEA_LEVEL - 0.3);
             for r in 0..SAMPLES {
                 assert!(sea.z(32, r) < SEA_LEVEL);
@@ -215,6 +230,48 @@ mod tests {
             assert!(wet && dry);
             assert!(tile(0, -2).unwrap().z(10, 8) > 2.); // west point
             assert!(tile(3, -3).unwrap().z(8, 48) > 2.); // east point
+        }
+    }
+
+    #[test]
+    fn dry_sand_reaches_the_player_across_the_tile_edges_but_not_the_launch_plate() {
+        let layout = Layout::start(Design {
+            approach: Approach::Switchback,
+            exit: Exit::Pass,
+            kind: Kind::Shore,
+            scale: Scale::Wide,
+            shape: Some([161, 132, 44, 111, 65, 153, 25, 211]),
+            side: Side::North,
+            ..Default::default()
+        });
+        let patches = layout.ground().unwrap();
+        let tile = |x, y| patches.iter().find(|p| p.at == [x, y]).unwrap();
+        let apron = tile(0, -1);
+        assert_eq!(apron.materials[3], "starter/forerunner_floor");
+        for r in CELLS - 13..CELLS {
+            for c in 0..=13 {
+                assert_eq!(apron.weights[(r * CELLS + c) * 4 + 3], 255);
+            }
+        }
+        // Walk from the approach camera across y=-32, then across x=32.
+        // Both sides must carry sand even when the palette changes order.
+        let dry = |x: i32, y: i32| {
+            let p = tile(x.div_euclid(64), y.div_euclid(64));
+            let c = x.rem_euclid(64) as usize;
+            let r = y.rem_euclid(64) as usize;
+            let layer = p.materials.iter().position(|m| m == BEACH_SAND).unwrap();
+            assert!(p.z(c, r) > SEA_LEVEL);
+            p.weights[(r * CELLS + c) * 4 + layer]
+        };
+        for v in 44..=76 {
+            assert!(dry(52, -v) > 160);
+        }
+        assert!(dry(52, -63).abs_diff(dry(52, -64)) < 18);
+        assert!(dry(63, -48).abs_diff(dry(64, -48)) < 18);
+        // The fork side used to rise from 1 to 9 in four units.
+        for v in 52..=76 {
+            let z = layout.ground_height(48., -0.5 * v as f32);
+            assert!((0.5..2.).contains(&z), "{v}: {z}");
         }
     }
 }

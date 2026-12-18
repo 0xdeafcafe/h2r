@@ -630,7 +630,7 @@ impl Layout {
                 let kind = if opening == Opening::Beach { super::Environment::Island } else { super::Environment::Ridge };
                 return pass::surface(kind, shape, [u + super::WIDTH - self.len, (y - a) * self.side()], [stone, crag, grit], surface);
             }
-            return opening::surface(opening, shape, [u, y], [a, b], [stone, crag, peak], surface);
+            return opening::surface(opening, shape, [u, y], [a, b, zb], [stone, crag, peak, grit], surface);
         }
         if self.index != 0
             && let (Some(kind), Some(shape)) = (self.design.environment, self.design.shape)
@@ -703,11 +703,12 @@ impl Layout {
                 });
                 // The opening always faces south, regardless of the pass.
                 // Keep the pad, the common port and their paving palette.
-                let cove = beach && (-1..=3).contains(&cx) && cy <= -2;
+                let cove = beach && ((-1..=3).contains(&cx) && cy <= -2 || [cx, cy] == [1, -1]);
+                let apron = beach && [cx, cy] == [0, -1];
                 if let Some(sand) = &sand
-                    && (cove || river || (coast && coast::sand_tile(centre[0], centre[1])))
+                    && (cove || apron || river || (coast && coast::sand_tile(centre[0], centre[1])))
                 {
-                    materials[3] = sand.clone();
+                    materials[if apron { 2 } else { 3 }] = sand.clone();
                 }
                 let mut values = Vec::with_capacity(SAMPLES * SAMPLES);
                 for r in 0..SAMPLES {
@@ -725,6 +726,15 @@ impl Layout {
                         let v = (v0 + r as f32 * 0.5 + 0.25) * self.side();
                         let paint = if river {
                             sediment::paint(&values, k, u, v)
+                        } else if apron {
+                            // The launch plate occupies layer four here. South of
+                            // the plate this surface carries sand in its place.
+                            let [grass, rock, cliff, finish] = cell_weights(&values, k);
+                            if v0 + r as f32 * 0.5 < -6.5 {
+                                [grass, rock + cliff, finish, 0]
+                            } else {
+                                [grass, rock + cliff, 0, finish]
+                            }
                         } else if let Some(shape) = dune {
                             coast::tyre_wear(cell_weights(&values, k), shape, u, v)
                         } else {
