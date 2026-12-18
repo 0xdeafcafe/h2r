@@ -393,6 +393,18 @@ pub trait Stage: Send {
         Vec::new()
     }
 
+    /// A generated sea with no baked environment requests the complete
+    /// view probe at Full. It does not need a planar mirror per tile.
+    fn water_probe(&self) -> bool {
+        false
+    }
+
+    /// Generated opaque geometry sealed into this view, including when
+    /// none of the static BSP is visible. Preserve device group indices.
+    fn probe_groups(&self) -> &[Arc<crate::bodies::InstanceGroup>] {
+        &[]
+    }
+
     /// Whether every water plane from this stage samples the mirror
     /// through the resolution-aware bilinear water shader. Pixel-addressed
     /// lake and pool passes need the full-size target.

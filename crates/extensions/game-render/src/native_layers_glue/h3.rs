@@ -125,6 +125,11 @@ impl Stage for H3WaterStage {
         true
     }
 
+    fn water_probe(&self) -> bool {
+        self.inlets.is_some_and(crate::native_water_authored::inlets::has_ocean)
+            && native_render::passes::drawn(native_render::passes::Pass::Water)
+    }
+
     fn water_mirror_scissor(&self, camera: &frame_scene::RenderCamera, height: f32, size: (u32, u32)) -> Option<gfx::ScissorRect> {
         self.ready.gpu().as_ref()?.level_water()?.mirror_scissor(camera, height, size)
     }

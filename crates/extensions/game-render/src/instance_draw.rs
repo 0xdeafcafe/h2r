@@ -468,8 +468,8 @@ pub(crate) fn preload_incursion(
         let (map, files) = donors.entry("zanzibar".to_owned())
             .or_insert_with(|| crate::native_map::open("zanzibar").ok()).as_mut()?;
         let id = map.tag(map::TagQuery::NameInGroup(WATER, map::FourCC(*b"bitm"))).ok()?.id;
-        let image = native_render::load::decode_first(map, files, id)?;
-        Some(crate::native_water_h2::Bump::of(&image))
+        let image = tags::Image::read(map, id, 0).ok()?;
+        water_bump(image.format, assets::decode_image(&image, files).ok()?.levels)
     })();
     if let Some(bump) = &water {
         logging::info!(target: "native_world", "Incursion water slopes from {WATER}, side {}", bump.side);
@@ -477,6 +477,18 @@ pub(crate) fn preload_incursion(
         logging::warn!(target: "native_world", "Incursion could not read {WATER} from Zanzibar, using preset ripples");
     }
     Some(Preload { pictures, water })
+}
+
+// The asset decoder preserves the two's-complement bytes of V8U8.
+// Bump::of expects biased slopes, including when it filters the base
+// level. Convert once here, before resampling and building water mips.
+fn water_bump(format: tags::PixelFormat, levels: Vec<assets::Level>) -> Option<crate::native_water_h2::Bump> {
+    let base = levels.into_iter().find(|l| l.face == 0 && l.level == 0 && l.depth == 1)?;
+    let mut image = Image::level(base.width, base.height, base.rgba)?;
+    if format == tags::PixelFormat::V8U8 {
+        native_render::program::bias_signed(&mut image, [true, true, false, false]);
+    }
+    Some(crate::native_water_h2::Bump::of(&image))
 }
 
 // The beach atlas includes dark margins, cliff shadows and weed beds.
@@ -773,6 +785,25 @@ mod tests {
     use super::*;
     use agent::hot::instances::{Face as F, Hull};
     use native_render::gpu::Image;
+
+    #[test]
+    fn zanzibar_water_slopes_cross_signed_zero_before_filtering() {
+        use crate::native_water_h2::{slope_texels, stacked};
+        let format = tags::PixelFormat::V8U8;
+        let desc = gfx::TextureDesc::new(assets::d3d_format(format, false).unwrap(), gfx::texture::TextureKind::D2, 2, 2, 1, 1);
+        // Alternating (-1, 0) and (0, -1) on an almost-flat crest.
+        let levels = assets::bitmap::decode_bytes(&desc, &[255, 0, 0, 255, 255, 0, 0, 255]).unwrap();
+        let bump = water_bump(format, levels).unwrap();
+        assert_eq!(&bump.rgba[..2], &[127, 128]);
+        assert_eq!(&bump.rgba[4..6], &[128, 127]);
+        let mips = stacked(bump.side, &[slope_texels(&bump)]);
+        // Project the packed bytes through water.wgsl's ocean slope
+        // range. Without the bias this one-step change spans -0.24..0.24.
+        let slope = |c: u8| ((f32::from(c) - 128.) / 127. - 0.5) * 0.48;
+        for pixel in mips.iter().flat_map(|m| m.chunks_exact(4)) {
+            assert!(slope(pixel[0]).abs() < 0.002 && slope(pixel[1]).abs() < 0.002);
+        }
+    }
 
     fn one_box(material: &str, light: &str) -> Instance {
         let q = |a: [f32; 3], b: [f32; 3], c: [f32; 3], d: [f32; 3]| F { ring: vec![a, b, c, d], material: material.into() };

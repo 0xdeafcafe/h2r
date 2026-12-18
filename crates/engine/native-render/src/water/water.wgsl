@@ -464,6 +464,9 @@ fn fs_main(v: V) -> Out {
     // The buffer's v slope is the frame's x, its u slope the frame's y.
     let rip_slope = vec2<f32>((rip.z - 0.5) * RIPPLE_SLOPE_GAIN, (rip.y - 0.5) * RIPPLE_SLOPE_GAIN);
     let coast = look.reflect.w > 1.5;
+    let to_eye = look.eye.xyz - v.world;
+    let distance = length(to_eye);
+    let view = to_eye / max(distance, 1e-6);
     var slope: vec2<f32>;
     var bent: vec2<f32>;
     if (look.slope.z != 0.0) {
@@ -477,7 +480,7 @@ fn fs_main(v: V) -> Out {
         if (ripple_live) {
             // The divisor's floor of 1 becomes 1 + sx + sy, 0.3 to 2.1.
             let floor_k = clamp(1.0 + rip_slope.x + rip_slope.y, 0.3, 2.1);
-            lod = max(length(look.eye.xyz - v.world) / max(look.displ_range.w, 1e-6), floor_k);
+            lod = max(distance / max(look.displ_range.w, 1e-6), floor_k);
         }
         // The three slopes: the main wave, the aux, the detail (the main's
         // coordinates and slice scaled).
@@ -494,7 +497,7 @@ fn fs_main(v: V) -> Out {
             crosswind = vec2f(dot(v.uv, vec2f(0.8, 0.6)), dot(v.uv, vec2f(-0.6, 0.8))) - drift.yx * 0.39;
             // Use the fragment distance on those large triangles. Preserve
             // the independent, local contact slopes under the wheels.
-            lod = max(lod, length(look.eye.xyz - v.world) / 30.0);
+            lod = max(lod, distance / 30.0);
         }
         let aux = water_slope(water_xform(wind, look.slope_xform), look.bank.w);
         let detail_xform = vec4<f32>(look.displ_xform.xy * look.detail.xy, look.displ_xform.zw);
@@ -520,14 +523,18 @@ fn fs_main(v: V) -> Out {
             layered = layered + water_slope(water_xform(v.uv, look.layers[3]), look.bank.w) * look.layer_w.w;
         }
         let rest = aux * hak + detail * look.detail.w + layered;
-        slope = (rest + main * hk) / lod + rip_slope;
+        var waves = (rest + main * hk) / lod;
+        if (coast) {
+            // At grazing angles even a small change in wind slope flips
+            // the reflected ray across the bright horizon. Soften only
+            // that slope, before adding footsteps, impacts and wakes.
+            waves *= mix(0.55, 1.0, smoothstep(0.04, 0.38, abs(view.z)));
+        }
+        slope = waves + rip_slope;
         bent = (rest + main * max(hk, look.waves.w)) / lod + rip_slope;
     }
     let nt = normalize(vec3<f32>(slope, 1.0));
     let n = normalize(nt.z * normalize(v.normal) + nt.y * normalize(v.side) + nt.x * normalize(v.tangent));
-    let to_eye = look.eye.xyz - v.world;
-    let distance = length(to_eye);
-    let view = to_eye / max(distance, 1e-6);
     let exposure = look.modes.x;
     let r = reflect(-view, n);
     let lighting = water_light(v, n, r);

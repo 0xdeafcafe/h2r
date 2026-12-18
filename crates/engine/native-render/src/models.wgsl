@@ -570,6 +570,19 @@ fn ground_layer(image: texture_2d<f32>, flags: u32, fine: f32, axis: vec3f,
     return colour;
 }
 
+fn sand_detail(world: vec3f) -> f32 {
+    return 0.57 * (1.0 - smoothstep(2.5, 12.0, distance(frame.eye.xyz, world)));
+}
+
+// Keep the film continuous across the joint between painted terrain
+// and the submerged sand shelf. Grain breaks up its upper edge.
+fn wet_sand(colour: vec4f, above: f32, weight: f32) -> vec4f {
+    let grain = clamp(colour.g - 0.4, -0.2, 0.2);
+    let wet = (1.0 - smoothstep(0.01, 0.27, above + grain * 0.34))
+        * smoothstep(-0.4, -0.04, above) * weight;
+    return vec4f(colour.rgb * mix(vec3f(1.0), vec3f(0.58, 0.62, 0.65), wet), colour.a);
+}
+
 fn ground_blend(v: V, n: vec3f, dx: vec3f, dy: vec3f) -> vec4f {
     var axis = vec3f(0.0, 0.0, 1.0);
     if (abs(n.z) < 0.95) {
@@ -578,7 +591,7 @@ fn ground_blend(v: V, n: vec3f, dx: vec3f, dy: vec3f) -> vec4f {
     }
     // Low four bits vary the broad patches. High four add close grain.
     let mask = u32(round(v.highlight.r * 255.0)) | (u32(round(v.highlight.b * 255.0)) << 8u);
-    let fine = 0.57 * (1.0 - smoothstep(2.5, 12.0, distance(frame.eye.xyz, v.world)));
+    let fine = sand_detail(v.world);
     let w = max(v.layers, vec4f(0.0));
     let total = dot(w, vec4f(1.0));
     if (total <= 0.0) {
@@ -603,11 +616,7 @@ fn ground_blend(v: V, n: vec3f, dx: vec3f, dy: vec3f) -> vec4f {
     if (level > 0.0 && (mask & 240u) != 0u) {
         let sand = vec4f((vec4u(mask) >> vec4u(4u, 5u, 6u, 7u)) & vec4u(1u));
         let above = -v.uv.z / frame.ambient.w - (level - 128.0) * 0.125;
-        // Let the texture's own grain interrupt the top of the wet band.
-        let grain = clamp(colour.g / total - 0.4, -0.2, 0.2);
-        let wet = (1.0 - smoothstep(0.01, 0.27, above + grain * 0.34))
-            * smoothstep(-0.4, -0.04, above) * dot(sand, w) / total;
-        colour = vec4f(colour.rgb * mix(vec3f(1.0), vec3f(0.58, 0.62, 0.65), wet), colour.a);
+        return wet_sand(colour / total, above, dot(sand, w) / total);
     }
     return colour / total;
 }
@@ -688,6 +697,11 @@ fn fs_main(v: V, @builtin(front_facing) front: bool) -> Out {
     var base: vec4f;
     if (frame.ambient.w > 0.0) {
         base = ground_blend(v, n, dx, dy);
+    } else if (channel == 15u && n.z > 0.95 && v.world.z < 0.0) {
+        // The ocean shelf shares the beach's XY projection and sea level
+        // zero. Use the same varied sand layer (bits 0 and 4) at the join.
+        let sand = ground_layer(base_map, 0x11u, sand_detail(v.world), vec3f(0.0, 0.0, 1.0), v.uv, dx, dy);
+        base = wet_sand(sand, v.world.z, 1.0);
     } else if (channel == 9u) {
         base = vec4f(canvas(v.uv.xy, pixel, n.z), 1.0);
     } else if (channel == 10u) {

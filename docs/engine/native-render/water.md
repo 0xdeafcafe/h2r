@@ -311,10 +311,22 @@ texture at different angles, with independent bends at fragment resolution
 even on the large horizon triangles. Wind slopes fade beyond 30 world units
 without damping local wakes. The inland gorge river sits at −5.5.
 
+At Full, the first generated coast view requests a live probe of the world
+and sky. Inland pools and rivers alone do not request it. A coastal view
+also draws generated terrain and opaque structures into any live probe
+that a world material requests at Planar.
+
+At grazing angles the ocean and its horizon use 55% of the wind slope, reaching full
+strength at an absolute vertical view component of 0.38. The shader adds
+footsteps, tyres and impacts afterward. Refraction retains the full waves.
+
 The BSP worker reads `scenarios\bitmaps\water\water_mip` from the installed
-Zanzibar map alongside the sand. The generated sea, pier and river share one
-slope texture. Sheltered cuts have gentler surface slopes and dimmer sky
-reflections than open water.
+Zanzibar map alongside the sand. For V8U8 the worker converts both signed
+channels to biased bytes before resampling or building mip levels. This
+keeps neighbouring slopes continuous across zero.
+
+The generated sea, pier and river share one slope texture. Sheltered cuts
+have gentler surface slopes and dimmer sky reflections than open water.
 
 If the bitmap is unavailable, the worker logs
 a warning and the sheets use the pool preset. Authored water keeps its own maps.
@@ -333,6 +345,10 @@ the 0.125-unit driving shelf where the wake keeps its own ripple mask.
 Each bank draws one ocean to the horizon while any of its coasts is active.
 The mesh uses closer spacing around the crossing and the island for fog
 and shadow sampling.
+
+The submerged sand shelf and the painted beach share the same texture
+coordinates, grain and wet tint. Both use elevation relative to sea level
+for the film. The shelf keeps its collision height and writes its own depth.
 
 The first colour coordinate carries the visibility
 of sand along the shoal. Between 8 and 40 world units from the camera,

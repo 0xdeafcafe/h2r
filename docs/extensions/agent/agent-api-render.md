@@ -888,8 +888,11 @@ The call shares `render.target`'s reader
 the cross is `frame_graph::probe::cross`; the source is
 `crates/extensions/game-render/src/render_target.rs`), so it waits for the
 frame in wall time (30 s), replaces a `render.target` still waiting, and
-fails after 5 s when no frame walks. A view with no probe (Retail, a Halo
-2 level below Full or outside a campaign) fails with the reason. Types:
+fails after 5 s when no frame walks.
+
+A view with no probe (including Retail) fails with the reason. At Planar
+or Full a world material can request one. A generated ocean at Full also
+requests a probe for its first coastal view. Types:
 `RenderReflectionProbeParams`, `RenderReflectionProbeReply` in
 `crates/extensions/agent-proto-render/src/render.rs`.
 

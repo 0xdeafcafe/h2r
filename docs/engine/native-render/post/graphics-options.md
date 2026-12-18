@@ -139,8 +139,8 @@ flowchart LR
   W -- "ocean: a planar stage (target 0x15), this view's mirror drawn before it (Full)" --> P[the ocean's mirror, as the pass's own stage fetches it]
   W -- "lake or pool: a water template's flat part, this view's lake mirror drawn (Planar, Full)" --> L[the view's lake mirror at the fragment's pixel, moved by the bump]
   W -- "a world surface, Full, its fragment on the view's floor plane" --> F[the view's floor mirror at the fragment's pixel]
-  W -- "a world surface or an object's pass, Full, a campaign, this view's probe drawn" --> E[the live probe along R, moved onto the probe's sphere]
-  W -- "none: another pass, Retail, multiplayer, no mirror yet" --> Q[the material's own cube, or a pool's own reflection image]
+  W -- "a world surface or an object's pass, Full, this view's probe drawn" --> E[the live probe along R, moved onto the probe's sphere]
+  W -- "none: another pass, Retail, no probe or mirror yet" --> Q[the material's own cube, or a pool's own reflection image]
   S --> X[the pass's combiners: tint, mask, Fresnel]
   P --> X
   L --> X
@@ -291,7 +291,7 @@ updates when the material alone requests a cube.
 
 The default is 1. Split-screen views take turns on update frames.
 
-Visors, glass and metal on objects (Master Chief's and the Elites' helmets in cutscenes, other players, a vehicle's glass) and on the world (metal and glass surfaces) reflect mostly what is behind the camera or off screen, which the march cannot find. Under Full in a campaign (solo or co-op) their marked cube fetches fall back to a live cube of the world around the camera before the material's own cube. One cube a view serves every reflective surface in it: the world's non-water layer-8 passes read it as the objects do (`program::floor_scope` sets the probe's bit with the floor's). Halo 2 multiplayer objects keep the march and then the cube.
+Visors, glass and metal on objects (Master Chief's and the Elites' helmets in cutscenes, other players, a vehicle's glass) and on the world (metal and glass surfaces) reflect mostly what is behind the camera or off screen, which the march cannot find. Under Full in a campaign (solo or co-op) or a generated coastal view their marked cube fetches fall back to a live cube of the world around the camera before the material's own cube. One cube a view serves every reflective surface in it: the world's non-water layer-8 passes read it as the objects do (`program::floor_scope` sets the probe's bit with the floor's). Halo 2 multiplayer objects keep the march and then the cube.
 
 At Planar and Full, an opaque world material can request a live cube through `ShaderFamily::live_probe`. `WorldSelection` carries the request to `Stage::live_probe` only when the view selects such a material. The family uses an existing probe where available.
 
@@ -308,7 +308,11 @@ At Full, a cube serving only world materials also draws opaque objects already g
                                             \__ frame_graph::probe ________/  \__ uniform: probe rows
 ```
 
-1. `probe::sites` places it: Reflections Full, `FrameScene::campaign` (the game globals' mode is 1, `0x004e6948 + 8`, set by `render_bridge::scene_step`), and the first game view that draws layer 8, after the op before that view's first layer-8 stage. Split-screen views after the first get no probe (their row says none). The point is the head of the nearest character-sized object the camera frames close up (`probe::subject`: a sphere of radius 0.15 to 1 unit, ahead by more than its radius and at most 2 units, within a tangent of 0.5 of the axis; the head 0.6 radii above the centre), else the camera's position. A Halo 1 level (`FrameScene::halo1`) has its own rule, a probe per view at Planar and Full in any mode ([h1-live-reflections.md](../h1-live-reflections.md), "The probe on a Halo 1 level").
+At Full a generated ocean requests a complete probe via `Stage::water_probe`. The first coastal view draws it from the camera before layer 8 or the sorted water stage, whichever comes first. The last visible sea sheet releases the request.
+
+When a coastal view has a probe, `Stage::probe_groups` supplies the same generated terrain and opaque structures as its main world pass. Each face culls those sections with its own camera and shares the uploaded models. Only the player view publishes visible section counts. Cloud paint cubes skip this geometry.
+
+1. In a campaign `probe::sites` places it at Reflections Full, `FrameScene::campaign` (the game globals' mode is 1, `0x004e6948 + 8`, set by `render_bridge::scene_step`), and the first game view that draws layer 8, after the op before that view's first layer-8 stage. Split-screen views after the first get no probe (their row says none). The point is the head of the nearest character-sized object the camera frames close up (`probe::subject`: a sphere of radius 0.15 to 1 unit, ahead by more than its radius and at most 2 units, within a tangent of 0.5 of the axis; the head 0.6 radii above the centre), else the camera's position. A Halo 1 level (`FrameScene::halo1`) has its own rule, a probe per view at Planar and Full in any mode ([h1-live-reflections.md](../h1-live-reflections.md), "The probe on a Halo 1 level").
 2. `probe::Schedule` picks the faces (`probe::Schedules::plan`): all six for a new probe, a cut, a point that jumped more than `probe::JUMP` (4 units) or a frame after one with no probe; otherwise `probe::FACES_PER_FRAME` (2) in turn, the whole cube every three frames. Each view's cube is its own (`Targets::with_probe`); in VR each eye's walk keeps its own.
 3. Each face (`Walk::probe`) clears the face's colour (128 by 128, `probe::SIZE`, the scene's format: the world's pipelines draw it) and depth, then replays the view's opaque stages that mirror, other than the objects, and then its sky, as the mirrors do ("The mirrors' replay"), under `mirror::Replay::Probe`: `c[0..12]` the face camera's words (`probe::face_words`) and the view's own W range and fog, no clip row, no turned winding (`mirror::probe_inputs`; `mirror::turned` is false). The objects are left out: a character's body would surround its own probe, and a visor shows the world and the sky. The colour is copied into the cube's face; one compute pass then box-filters the drawn faces' levels down to one texel (`probe::Mips`, `probe::LEVELS`).
 4. The face cameras (`probe::face_camera`) are right-handed, 90 degrees, looking along the cube's axes with world z turned, so texel `(u, v)` of face `f` holds the world along the cube's direction of that texel with z turned, and a fragment reads the cube at `R` with z turned (`psh::ssr::probe_direction`).
@@ -321,7 +325,7 @@ The expected cost, not yet measured: two faces a frame, each one replay of the v
 
 What the probe cannot show: objects (other characters, vehicles), transparents and anything nearer the reflecting surface than the point; its reflection is the world from a point near the camera, not the surface's own.
 
-On a Halo 2 level Retail's cubes stay the answer wherever no probe is drawn: Retail, Planar, a multiplayer game, and the passes of split-screen views after the first. A Halo 1 level's probe (Planar and Full) is read by the world's non-water layer-8 passes too.
+On a Halo 2 level Retail's cubes stay the answer wherever no probe is drawn: Retail, Planar, ordinary multiplayer views, and the passes of split-screen views after the first. A Halo 1 level's probe (Planar and Full) is read by the world's non-water layer-8 passes too.
 
 Retail data used: the ocean's height and colour, the layer-8 passes and their cube bitmaps (engine texture 26, the shader's bitmap parameter), the scene depth.
 

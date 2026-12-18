@@ -22,6 +22,10 @@ const COUNT: u8 = BACKDROP + 1;
 const LOCAL: Mask = ((1 << OPEN) - 1) | (1 << BEACH);
 const HORIZON: f32 = 4096.;
 
+pub(crate) fn has_ocean(mask: Mask) -> bool {
+    mask & (1 << BACKDROP) != 0
+}
+
 // Each bank shares one offshore mesh. Only the near strip belongs to a
 // particular destination, so neighbouring seas cannot overlap at z=0.
 fn with_ocean(mask: Mask) -> Mask {
@@ -602,6 +606,16 @@ mod tests {
             }
         }
         (pier, patches)
+    }
+
+    #[test]
+    fn ocean_probe_follows_the_last_visible_bank() {
+        let both = with_ocean((1 << BEACH) | (1 << (COAST + 1)) | (1 << RIVER));
+        assert!(has_ocean(both));
+        assert!(has_ocean(without_slot(both, 0)));
+        assert!(has_ocean(without_slot(both, 1)));
+        assert!(!has_ocean(without_slot(without_slot(both, 0), 1)));
+        assert!(!has_ocean(with_ocean((1 << RIVER) | 1)));
     }
 
     #[test]

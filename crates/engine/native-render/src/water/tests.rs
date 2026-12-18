@@ -362,6 +362,23 @@ fn generated_sheets_keep_the_sky_across_the_room_probe_radius() {
 }
 
 #[test]
+fn only_the_coast_softens_wind_before_contacts() {
+    let code = WGSL.lines()
+        .map(|line| line.split_once("//").map_or(line, |(before, _)| before))
+        .flat_map(str::split_whitespace)
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(code.contains("let coast = look.reflect.w > 1.5;"));
+    // The wind's grazing-angle rolloff must not damp local contact
+    // slopes or change the near-field refraction offset.
+    assert!(code.contains(concat!(
+        "var waves = (rest + main * hk) / lod; ",
+        "if (coast) { waves *= mix(0.55, 1.0, smoothstep(0.04, 0.38, abs(view.z))); } ",
+        "slope = waves + rip_slope; bent = (rest + main * max(hk, look.waves.w)) / lod + rip_slope;"
+    )));
+}
+
+#[test]
 fn scene_reflections_fade_at_edges_and_reject_foreground_occluders() {
     assert_eq!(scene_hit_weight(0.01, 4.0, 0.4, 0.2), 1.0);
     assert_eq!(scene_hit_weight(1.0, 4.0, 0.4, 0.2), 0.0);

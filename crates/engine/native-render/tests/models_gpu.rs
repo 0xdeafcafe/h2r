@@ -404,6 +404,51 @@ fn terrain_variation_and_bedding_follow_the_painted_layer_without_moving_depth()
 }
 
 #[test]
+fn submerged_sand_matches_the_painted_beach_at_the_shoal_join() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let frequency = 1.0 / native_render::instance_models::UNITS_PER_REPEAT;
+    let mut gpu = GpuModels::new(&ctx.device, &ctx.queue);
+    gpu.lighting = Lighting { ambient: [1.0; 3], diffuse: 0.0, ..Lighting::DEFAULT };
+    // At the real join both draws use world XY and sit 0.125 below
+    // the water. Position this sample 0.5..2.5 in front of the camera.
+    let mut beach = model();
+    for v in &mut beach.vertices {
+        let [x, _, z] = v.position;
+        v.position = [x, 8.5 - z * 0.5, -0.125];
+        v.normal = [0., 0., 1.];
+        v.uv = [x * frequency, -v.position[1] * frequency];
+    }
+    let m = gpu.add_model(&ctx.device, &ctx.queue, beach, &mut |_| {
+        Some(Image::from_rgba(2, 2, vec![
+            180, 145, 114, 255, 115, 92, 83, 255,
+            156, 138, 106, 255, 209, 195, 164, 255,
+        ], Vec::new()))
+    });
+    gpu.terrain_frequency = Some(frequency);
+    let sample = |gpu: &mut GpuModels, level| {
+        let (target, _) = posed_with_mask(&ctx, gpu, m, [0x11, level, 0, 0]);
+        read(&ctx, &target, wgpu::TextureAspect::All)
+    };
+    let dry = sample(&mut gpu, 0);
+    let wet = sample(&mut gpu, 128);
+    gpu.terrain_frequency = None;
+    assert!(gpu.set_vertex_light(&ctx.device, m, &[[255, 255, 15, 255]; 4]));
+    let shelf = draw_posed(&ctx, &mut gpu, m);
+    let mut covered = 0;
+    for ((a, b), c) in dry.chunks_exact(4).zip(wet.chunks_exact(4)).zip(shelf.chunks_exact(4)) {
+        if a[0] != 0 {
+            covered += 1;
+            assert!(a[0] > b[0] + 25, "missing sand film: {a:?} {b:?}");
+            assert!(b.iter().zip(c).all(|(&x, &y)| x.abs_diff(y) <= 1), "visible seam: {b:?} {c:?}");
+        }
+    }
+    assert!(covered > 200, "only {covered} seabed samples");
+}
+
+#[test]
 fn terrain_projects_by_height_on_a_cliff_and_regular_models_keep_their_uvs() {
     let Ok(ctx) = gfx::GfxContext::headless() else {
         eprintln!("no wgpu adapter; skipping");

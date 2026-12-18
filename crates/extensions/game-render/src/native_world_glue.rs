@@ -1401,6 +1401,10 @@ impl native_render::stage::Stage for WorldPass {
 
     fn mirrors(&self) -> bool { self.work == WorldWork::Geometry }
 
+    fn probe_groups(&self) -> &[Arc<native_render::bodies::InstanceGroup>] {
+        &self.groups
+    }
+
     fn record_mirrored(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> native_render::stage::StageWork {

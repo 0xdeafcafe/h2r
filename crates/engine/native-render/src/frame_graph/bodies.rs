@@ -127,6 +127,17 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras) -> Vec<(usize, SlotAt, Bo
 enum Source {
     Monitor(Arc<Set>),
     Glazing(usize, Arc<bodies::InstanceGroup>),
+    Probe(usize, Arc<bodies::InstanceGroup>),
+}
+
+/// Replay the opaque portion into the whole cube face. The source group
+/// and index are those used by the world pass, so uploads stay shared.
+pub(super) fn probe_group(index: usize, group: &Arc<bodies::InstanceGroup>, camera: RenderCamera) -> impl Stage {
+    BodyStage {
+        source: Source::Probe(index, Arc::clone(group)),
+        camera,
+        rect: (0, 0, super::GUEST.0, super::GUEST.1),
+    }
 }
 
 struct BodyStage {
@@ -140,11 +151,16 @@ impl Stage for BodyStage {
         match self.source {
             Source::Monitor(_) => "bodies",
             Source::Glazing(..) => "live glazing",
+            Source::Probe(..) => "live terrain and structures",
         }
     }
 
     fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
         StageWork::Encoded(self.encode_on(t).unwrap_or_else(|_| nothing()))
+    }
+
+    fn record_mirrored(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        self.record(t, view)
     }
 }
 
@@ -164,6 +180,7 @@ impl BodyStage {
         let viewport = PassViewport { x, y, width, height };
         let batch = match &self.source {
             Source::Monitor(set) => Batch::new(target, set, None)?,
+            Source::Probe(index, group) => Batch::new(target, &group.set, Some((*index, group)))?,
             Source::Glazing(index, group) => {
                 let mut batch = Batch::new(target, &group.set, Some((*index, group)))?;
                 batch.glazing = true;
@@ -172,6 +189,7 @@ impl BodyStage {
         };
         let ranges = batch.placed.len();
         let camera = self.camera;
+        let probe = matches!(self.source, Source::Probe(..));
         let (device, queue) = (target.device.clone(), target.queue.clone());
         let arena = target.uploads.clone();
         let (colour, depth) = (target.color.clone(), target.depth.clone());
@@ -181,7 +199,7 @@ impl BodyStage {
             draws: ranges,
             passes: 1,
             commands: Box::new(move |encoder| {
-                let mut held = batch.prepare(&device, &queue, &arena, encoder, &camera);
+                let mut held = batch.prepare_view(&device, &queue, &arena, encoder, &camera, probe);
                 held.gpu.encode(
                     &device,
                     encoder,
@@ -282,10 +300,18 @@ impl Batch {
     pub(crate) fn prepare(&self, device: &wgpu::Device, queue: &wgpu::Queue,
         arena: &gfx::ring::SubmissionUploads, encoder: &mut wgpu::CommandEncoder,
         camera: &RenderCamera) -> std::sync::MutexGuard<'_, Uploaded> {
+        self.prepare_view(device, queue, arena, encoder, camera, false)
+    }
+
+    fn prepare_view(&self, device: &wgpu::Device, queue: &wgpu::Queue,
+        arena: &gfx::ring::SubmissionUploads, encoder: &mut wgpu::CommandEncoder,
+        camera: &RenderCamera, probe: bool) -> std::sync::MutexGuard<'_, Uploaded> {
         let mut held = self.slot.lock().unwrap_or_else(|e| e.into_inner());
         let terrain = !held.models.is_empty() && held.gpu.terrain_frequency.is_some();
-        let frustum = terrain.then(|| crate::cull::Frustum::from_view_projection(
-            &crate::immersive::cull_camera_for(*camera).view_projection()));
+        let frustum = terrain.then(|| {
+            let lens = if probe { *camera } else { crate::immersive::cull_camera_for(*camera) };
+            crate::cull::Frustum::from_view_projection(&lens.view_projection())
+        });
         let objects: Vec<_> = self.placed.iter().filter(|p| {
             p.visible.as_ref().zip(frustum.as_ref()).is_none_or(|(visible, f)| visible(f, p.nodes[0].position))
         }).map(|p| ObjectInput {
@@ -297,7 +323,8 @@ impl Batch {
         let residency = held.residency;
         let published = held.models.len();
         let frame = held.gpu.prepare(device, &mut uploads, camera, DepthRule::D24, &objects);
-        if terrain {
+        // A face must not overwrite the visible count of the player's view.
+        if terrain && !probe {
             residency.report(published, frame);
         }
         held

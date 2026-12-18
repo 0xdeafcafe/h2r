@@ -510,6 +510,13 @@ fn requests(op: &FrameOp) -> bool {
         && crate::hot_params::probe_interval() != 0
 }
 
+// Cloud paint and another player's shoreline must not put geometry in
+// this view's sky. A material probe can already exist below Full.
+fn coastal_world(ops: &[FrameOp], view: u8, world: bool) -> bool {
+    world && ops.iter().any(|op| matches!(op, FrameOp::Stage { slot, stage }
+        if slot.view == view && slot.slot.in_game_view() && stage.water_probe()))
+}
+
 pub(super) fn share_eyes(ops: &[FrameOp], scene: &FrameScene, options: RenderOptions) -> bool {
     scene.halo1 || (options.reflections != Reflections::Retail && ops.iter().any(requests)
         && !(scene.campaign && options.reflections == Reflections::Full))
@@ -518,8 +525,8 @@ pub(super) fn share_eyes(ops: &[FrameOp], scene: &FrameScene, options: RenderOpt
 /// Where the frame's probes are drawn, before their faces are chosen.
 ///
 /// A Halo 2 level: before the first game view's first layer-8 stage, from
-/// [`subject`]'s head or the camera; none below Full, outside a campaign
-/// (`FrameScene::campaign`), or with no such view.
+/// [`subject`]'s head or the camera. Outside a campaign only a generated
+/// sea can request this probe, centred on the camera. Both require Full.
 ///
 /// A Halo 1 level (`FrameScene::halo1`): at Planar and Full, in any mode,
 /// one for every game view: before the view's first stage that is layer 8
@@ -582,8 +589,22 @@ pub(crate) fn sites(
 
 /// A Halo 2 level's one site ([`sites`]).
 fn halo2_site(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions, scene: &FrameScene) -> Option<Site> {
-    if options.reflections != Reflections::Full || !scene.campaign {
+    if options.reflections != Reflections::Full {
         return None;
+    }
+    // A coastal view may have a sorted water pass without any layer 8
+    // parts. Draw its complete cube before the first consumer, including
+    // layer 8 when present. Only one view owns the six-face budget.
+    if !scene.campaign {
+        let (water, view) = ops.iter().enumerate().find_map(|(i, op)| match op {
+            FrameOp::Stage { slot, stage } if slot.slot.in_game_view() && stage.water_probe() => Some((i, slot.view)),
+            _ => None,
+        })?;
+        let first = ops[..water].iter().position(|op| matches!(op, FrameOp::Stage { slot, stage }
+            if slot.view == view && slot.slot.in_game_view() && stage.layer() == Some(super::reflections::LAYER)
+        )).unwrap_or(water);
+        let camera = cameras.get(view)?;
+        return Some(Site { at: first.checked_sub(1)?, view, centre: camera.position, camera, family_only: false });
     }
     let (i, view) = ops.iter().enumerate().find_map(|(i, op)| match op {
         FrameOp::Stage { slot, stage } if slot.slot.in_game_view() && stage.layer() == Some(super::reflections::LAYER) => {
@@ -1002,10 +1023,12 @@ impl super::Walk<'_, '_> {
         // The live probe replays the sky tint and any 3D bodies.
         // The clouds' cubes keep the paint they are lit by.
         let places = if into.world { super::sky_stage::replay_places(ops, view) } else { Vec::new() };
+        let coast = coastal_world(ops, view, into.world);
         let _reflecting = places.iter().any(|p| p.mask != 0).then(crate::sky_draw::reflect_scope);
         for &face in faces {
             self.clear_lake(into.colour, into.depth, clear);
-            let words = face_words_of(&face_camera_of(centre, face, camera, size), size);
+            let lens = face_camera_of(centre, face, camera, size);
+            let words = face_words_of(&lens, size);
             self.into_target = Some((into.colour.clone(), into.depth.clone()));
             for sky in [false, true] {
                 if !sky && !into.world {
@@ -1028,13 +1051,21 @@ impl super::Walk<'_, '_> {
                     } else {
                         stage.mirrors()
                     };
+                    let replay = super::mirror::Replay::Probe { words: &words, guest: (size, size) };
                     if take {
-                        let replay = super::mirror::Replay::Probe { words: &words, guest: (size, size) };
                         self.stage_with(*slot, &mut **stage, inputs, Some(replay));
                         if sky {
                             for place in places.iter().filter(|p| p.at == i) {
                                 self.stage_with(*slot, &mut *super::sky_stage::replayed(*place), inputs, Some(replay));
                             }
+                        }
+                    }
+                    // A generated shoreline can be the entire world in
+                    // this view. The static stage may have nothing to replay.
+                    if coast && !sky && slot.slot == Slot::Opaque {
+                        for (index, group) in stage.probe_groups().iter().enumerate() {
+                            let mut live = super::bodies::probe_group(index, group, lens);
+                            self.stage_with(*slot, &mut live, inputs, Some(replay));
                         }
                     }
                 }
@@ -1467,8 +1498,32 @@ mod tests {
         assert!(site(&[stage(0, 7)], &cameras(), full(), &campaign()).is_none(), "no layer 8");
     }
 
-    /// A multiplayer game plans no probe, and so no faces; nor does any
-    /// row below Full.
+    #[test]
+    fn generated_sea_requests_one_complete_cube_only_at_full() {
+        struct Ocean;
+        impl Stage for Ocean {
+            fn name(&self) -> &'static str { "ocean" }
+            fn water_probe(&self) -> bool { true }
+            fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+                unimplemented!("test: record")
+            }
+        }
+        let sea = |view| FrameOp::Stage { slot: SlotAt { slot: Slot::Opaque, view }, stage: Box::new(Ocean) };
+        let mixed = [stage(0, 7), stage(1, 7), sea(1)];
+        assert!(coastal_world(&mixed, 1, true));
+        assert!(!coastal_world(&mixed, 0, true));
+        assert!(!coastal_world(&mixed, 1, false));
+        let scene = FrameScene::default();
+        let ops = [stage(0, 7), stage(0, 8), stage(1, 7), stage(1, 8), sea(1), sea(0)];
+        let s = site(&ops, &cameras(), full(), &scene).unwrap();
+        assert_eq!((s.at, s.view, s.centre, s.family_only), (2, 1, camera().position, false));
+        assert_eq!(site(&[stage(0, 7), sea(0)], &cameras(), full(), &scene).unwrap().at, 0);
+        for reflections in [Reflections::Retail, Reflections::Planar] {
+            assert!(site(&ops, &cameras(), RenderOptions { reflections, ..Default::default() }, &scene).is_none());
+        }
+    }
+
+    /// Ordinary multiplayer views and rows below Full plan no probe.
     #[test]
     fn multiplayer_and_rows_below_full_plan_no_probe() {
         let ops = vec![stage(0, 7), stage(0, 8)];
