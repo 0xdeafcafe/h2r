@@ -5,7 +5,7 @@ Code: `crates/apps/studio-director/src/director/` holds observations, terrain, s
 Tests: `director/live/tests.rs`, `director/live/brain.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `api/director.rs`, `api/tests/director_scope_tests.rs`, `ui/console/director.rs`.
 Switch: none.
 
-**`h2 play --level incursion`** starts a [private game](editor-scenario.md#new-maps) and a matching headless Studio companion. The companion picks a seed and starts the local neural Director, which plans routes and objectives as you move. At each destination a Marine on the upper ramp faces campaign Elites and Grunts defending the ramp, landing and stores. No manual Studio start or Rush login is needed.
+**`h2 play --level incursion`** starts a [private game](editor-scenario.md#new-maps) and a matching headless Studio companion. The companion picks a seed (or takes `--seed N`) and starts the local neural Director, which plans routes and objectives as you move. The run ends with a Pelican extraction after destination 4 and a Merit summary ([finish line](incursion-neural.md#finish-the-run)). At each destination a Marine on the upper ramp faces campaign Elites and Grunts defending the ramp, landing and stores. No manual Studio start or Rush login is needed.
 
 On a **separately paired game**, [Studio's neural API](incursion-neural.md) defaults to traversal without actors. Request `population: "native"` for native squads on a prepared host. The [Rush pilot](#incursion-pilot) uses opposing bots. [Falls Road](#falls-road) tests a fixed route without combat.
 

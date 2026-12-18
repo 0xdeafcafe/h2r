@@ -180,6 +180,10 @@ live collision.
 | `incursion.status` | read | `{epoch, index}` |
 | `incursion.arrival` | act | `{epoch, weapon, rear, dir}` or `{epoch, vehicle: true, rear: false, dir, passenger?}` |
 | `incursion.arrival.status` | read | `{epoch}` |
+| `incursion.run` | act | `{epoch, seed}` |
+| `incursion.extraction` | act | `{epoch, at, dir}` |
+| `incursion.extraction.status` | read | `{epoch}` |
+| `incursion.summary` | act | `{epoch, seed?, merit, destinations: [{index, merit, objective}], objectives, deaths, seconds}` |
 | `incursion.encounter` | act | `{epoch, index, action: "start", yard, deck, exit, arrivals?, to_deck?, guide_walk?, squad_size, target, objective, sequence?, activity?, traversal?, native?, flyover?, flyover_role?, flyover_variant?, reward_room?, intel?}` |
 | `incursion.encounter` | act | `{epoch, index, action: "redirect", target}` |
 | `incursion.encounter` | act | `{epoch, index, action: "stop", commit?}` or `{epoch, index, action: "status"}` |
@@ -620,6 +624,31 @@ Only `objective_complete` earns the reward, even when the patrol is `cleared`.
 [Studio](../../apps/studio/director.md#adaptive-incursion) fails traversal if the
 host refuses or loses the encounter. Only the bot pilot allows an unrewarded
 bypass. See `crates/extensions/game/src/agent_methods/incursion.rs`.
+
+### End a run
+
+`incursion.run` records the Director's seed for the map epoch. The game
+shows `Incursion seed N` low on the left while it is paused.
+
+`incursion.extraction` offers the run's one pickup on a checked spot `at`
+([finish line](../../apps/studio/incursion-neural.md#finish-the-run)). The
+host reuses the starter's Pelican pass from `dir` (1 or −1), holds its
+hover over `at` and marks it on the HUD over every other Incursion marker.
+A repeated request returns the same receipt. The spot must lie on the route:
+x from 0 to 1280, |y| up to 160 and z from −8 to 40.
+
+The run is `extracted` when the player boards the held Pelican (`how:
+"boarded"`) or stands within `zone` (6 world units, 1.5 in height) of `at`
+while it hovers (`how: "zone"`). Without a transport, or after its flight
+fails, the zone alone counts and `reason` says why. The Pelican then leaves
+on its surveyed departure. Read `incursion.extraction.status` for
+`flight`, `extracted`, `extracted_tick`, `how`, `departed` and `error`.
+
+`incursion.summary` is refused before extraction. It replaces the marker
+with a centred Merit summary: the total, one line per destination with its
+Merit and whether its objective was done, objectives, deaths, run time and
+seed. The summary, the seed and the pickup clear when the map changes.
+Code: [extraction.rs](../../../crates/extensions/game/src/agent_methods/incursion/native/extraction.rs).
 
 ## Bounce routes
 

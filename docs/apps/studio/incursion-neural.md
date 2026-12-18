@@ -17,6 +17,29 @@ uses the local Open kit and packed navigation. A matching `h2studio`
 runs the Director headlessly and prints the seed and trace directory.
 Leave that run under the companion's control.
 
+`h2 play --level incursion --seed N` fixes the Director's seed (0 to
+4294967295) for a reproducible run; without it the companion draws one.
+The log prints the seed, the game shows it on the pause screen and the
+[run summary](#finish-the-run) repeats it.
+
+For tests, `--incursion-force LIST` turns seed-gated features on for that
+run, comma-separated:
+
+| Name | Forces |
+|---|---|
+| `pelican` | The opening Pelican flight (seed bit 2) |
+| `warthog` | The Warthog in that flight (bits 2 and 4) |
+| `marine` | A Marine passenger in the Warthog (bits 2, 4 and 5) |
+| `island` | The run's one island on destination 1 |
+| `causeway` | That island as a peninsula with a causeway (implies `island`) |
+| `carrier` | The capital ship on the first island visit with ten or more defenders, outside relief |
+
+The flags apply only to direct private play, not to rounds started from
+the Incursion menu or the lab. The other seed bits still come from the
+seed, so `--seed N` with the same list repeats the run. Code:
+[`Force`](../../../crates/apps/studio/src/director/live/brain.rs) and
+[`MenuOptions::force_coast`](../../../crates/apps/studio-director/src/director/live/gate.rs).
+
 ### Rate a Director action
 
 During desktop gameplay press **↑** to like the latest action or **↓** to
@@ -94,9 +117,9 @@ the temporary barriers while the current encounter stays active.
 Crossing the approach line changes the active challenge, even during a fight.
 A late sample can trigger both operations together.
 
-All four stretches stay in the same map. The last court is a place to
-turn around. In native play, after 15 seconds on the fourth or a later
-visit, returning along another generated site's road can bring a new
+All four stretches stay in the same map. The last court holds the
+[extraction](#finish-the-run). In native play, after 15 seconds on the fourth or a later
+visit and before the extraction is offered, returning along another generated site's road can bring a new
 challenge. It keeps the terrain, navigation and open doors.
 
 The host prepares each staged stretch as a set of terrain BSPs while
@@ -111,7 +134,7 @@ Opening the passage binds these to live ground on both sides.
 reports the bindings, collision trees and render residency.
 
 On a return visit only the task and population are reconsidered. The host must confirm retirement
-before another squad starts. The run stays open until stopped or failed.
+before another squad starts. The run ends at the extraction, or when stopped or failed.
 
 Native play also requires `incursion.status.native_ready`. Check
 `native_refusal` if unavailable. The ground must be ready before crew activation.
@@ -210,6 +233,57 @@ uses opposing bots and separate redirect rules.
 
 Both neural modes use local inference without Rush or a language model.
 Owner requests for neural `start` and `compose` require an unsigned 32-bit seed.
+
+## Finish the run
+
+Destination 4 ends in a turning court with no portal. When its encounter
+is done, the host drops it as a bypass, or the player reaches the court
+without finishing it, the Director offers the run's one extraction. Studio
+then stops offering revisits.
+
+```text
+destination 4 done / bypassed / court reached
+        │
+        ▼
+incursion.extraction {at: checks.extraction.pickup}
+        │   Pelican flies the starter's pass and holds over the spot
+        ▼
+board it, or stand within 6 wu of the spot while it hovers
+        │
+        ▼
+incursion.summary ──► Merit summary on screen, log line, trace row "summary"
+        │
+        ▼
+Director state "completed"; the companion exits
+```
+
+The [proposal check](../../../crates/apps/studio-director/src/director/live/place/check.rs)
+gives every terminal place `checks.extraction`: the first court spot near
+the exit that is level within 0.5 over a 3-unit ring, has standing room,
+is walked both ways from the exit at no more than 15 degrees and has no
+solid within 6 units across the 30 units above it. A terminal place
+without one is rejected like any failed check.
+
+The game's [pickup](../../extensions/agent/agent-api-sim.md#end-a-run)
+uses the starter's Pelican survey from the side seed bit 3 picks. It
+prefers the low cargo hover and falls back to the high one. With no
+transport or a failed flight, the zone alone ends the run. A marker names
+the Pelican or the spot over every other Incursion marker.
+
+The summary lists the total Merit, each opened destination with the Merit
+banked there and whether its objective was done (a revisit's Merit counts
+for its physical site), objectives done, deaths and game time, and the
+seed. It stays on screen until the map changes. The companion's log
+closes with the same figures:
+
+```text
+play: Incursion extraction complete, seed 42, 1350 Merit [1:300, 2:475, 3:275, 4:300], 4 objectives, 1 deaths, 812s
+```
+
+Code: [play/finish.rs](../../../crates/apps/studio/src/director/live/play/finish.rs).
+Tests: `every_terminal_place_offers_a_checked_extraction_on_its_turning_court`,
+`the_ledger_banks_merit_and_completions_per_site_and_counts_each_death_once`
+and the game's `a_pickup_holds_its_hover_until_released_then_leaves_on_the_full_departure`.
 
 ## What informs a proposal
 
