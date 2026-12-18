@@ -768,7 +768,9 @@ draw gives: the instance buffer supplies `v12..v14` and the tint register (one
 of `v11..v15`, else refused), so a program reading another of `v11..v15` or
 `c[53]` (the draw sets no batch constant) is refused by name; the pixel shader
 is one-sided (the draw sets no `TwoSidedLighting`, which the decorator draw
-leaves off). The game host (`native_particle_models_glue`) builds a model's
+leaves off).
+
+The game host (`native_particle_models_glue`) builds a model's
 material at first sight on the game thread, as the particle walk's host builds
 a sprite system: the running map opened, the `PRTM` tag found by its data's
 address, the shader resolved, the stage bitmaps decoded and the material

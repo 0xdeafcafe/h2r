@@ -215,12 +215,12 @@ fn layer_draws(
     draws: &mut Vec<(u32, PlannedDraw)>,
 ) -> Result<(), String> {
     use frame_scene::{ItemKey, LayerItem, LayerOwner};
-    use native_render::object_program_gpu::{LayerState, MaterialConstant18, ObjectLayerEntry};
-    // Only layers 1 and 17 bind the layer-one material constant, and the
-    // view draws neither. Its programs may still read the bank's register
-    // 2 (`c[20]`).
-    let row20 = super::entry_states(mem).0.c18.row20();
-    let layer_entry = ObjectLayerEntry { states: entry.states.clone(), c18: MaterialConstant18::new([0.; 4], None, None).with_row20(row20) };
+    use native_render::object_program_gpu::{LayerState, ObjectLayerEntry};
+    // The material bank's rows at the view: its programs may read the
+    // bank's register 2 (`c[20]`), and a pass that reads `c[18]` unset
+    // takes the row there (`binds_material_c18`); the view draws neither
+    // layer 1 nor 17, which bind it for every pass.
+    let layer_entry = ObjectLayerEntry { states: entry.states.clone(), c18: super::entry_states(mem).0.c18 };
     let pass = sorted_pass(layer, inputs);
     for &(part, shader, passes) in parts {
         let flags = part_flags(triangle_lists, section.section, part);

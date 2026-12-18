@@ -270,7 +270,11 @@ picks another one panics with the part and the implementation
 
 The engine-texture table binds 27 (`0x00019ad5`) to target `0x10` while the fog byte `[0x00485a76]` is set, else to the rasterizer default. The scene passes set the byte around the player chain and the first person (`0x0002c1d9`), so only the first person samples the target: the sniper rifle's scope screen (`fp_sniper_rifle`, shader `sniper_rifle_screen`, layer 7). Target `0x10`'s case in `0x00014f60` (`[0x00015164]` is 7, `0x00014ffc`) binds the texture `[0x00509374]`: 64 by 64, `A8R8G8B8`, swizzled (`0x00014850`), so the stage reads it in normalized coordinates. Table entry `0x10` is never made, so the size words `0x00019b15` writes are 0, as the resolver leaves them.
 
-The player chain (`0x0002c1d0`..`0x0002c2a6`) fills it. With the view's user on its first-person camera (`0x00155760` gives 0), it takes the player's unit's held weapon (`+0x212` into the handles at `+0x218`, `0x000cbd50`). When both floats at the weapon definition's `+0x314` and `+0x318` are non-zero, `0x0002afa0` draws a fan over the whole target (the rectangle `[0x0045dc90]`, 64.0). Its setup `0x0002b000` binds target `0x10` and samples the view's target at stage 0, linear and clamped. Its attribute callback `0x0002b220` sets each corner's coordinate about the centre anchor (`0x001396c7(4)`: the HUD frame's midpoints, with y where the aim point projects). The half extents are the raster rectangle's (`0x00485648`) width times `+0x314` and height times `+0x318`, each times 0.5. The view's target is linear, so the coordinates are its pixels.
+The player chain (`0x0002c1d0`..`0x0002c2a6`) fills it. With the view's user on its first-person camera (`0x00155760` gives 0), it takes the player's unit's held weapon (`+0x212` into the handles at `+0x218`, `0x000cbd50`).
+
+When both floats at the weapon definition's `+0x314` and `+0x318` are non-zero, `0x0002afa0` draws a fan over the whole target (the rectangle `[0x0045dc90]`, 64.0). Its setup `0x0002b000` binds target `0x10` and samples the view's target at stage 0, linear and clamped.
+
+Its attribute callback `0x0002b220` sets each corner's coordinate about the centre anchor (`0x001396c7(4)`: the HUD frame's midpoints, with y where the aim point projects). The half extents are the raster rectangle's (`0x00485648`) width times `+0x314` and height times `+0x318`, each times 0.5. The view's target is linear, so the coordinates are its pixels.
 
 The native frame makes the same copy:
 
