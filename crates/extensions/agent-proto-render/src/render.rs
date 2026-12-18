@@ -1193,9 +1193,9 @@ pub struct RenderObjectGpu {
 /// One planned draw of the object (a part's record) and what the encode did.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct RenderObjectGpuDraw {
-    /// The encode: `objects:view0:opaque`, `objects:view0:late` (`:mirror`
-    /// in the ocean's mirror), or `objects:view0:plan` / `:held` for a draw
-    /// dropped before it.
+    /// The encode uses `objects:view0:opaque`, `:late`, `:layerN` (including
+    /// sorted `:layer15`), or `:mirror` for a replay. A draw dropped before
+    /// encoding reports `objects:view0:plan` or `:held`.
     pub pass: String,
     /// `encoded` or `dropped`.
     pub outcome: String,

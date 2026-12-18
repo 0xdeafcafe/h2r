@@ -346,7 +346,7 @@ pub(crate) fn push_holograms(view: u8, models: Arc<dyn LayerModels>, draws: Vec<
             ready: None, objects: Some(models), texaccum,
             layer: native_render::object_program_gpu::HOLOGRAM_LAYER, runs: vec![LayerRun::Objects(draws)],
             samples: LayerSamples::new(), fogs: HashMap::new(), stencil: Default::default(),
-            copy_at: None, camera: None, token: 0,
+            copy_at: None, camera: None, token: crate::native_world_glue::view_token(0, u32::from(view)),
             targets: texaccum.map(|_| TargetRef::Game(1)).into_iter().collect(), engines: Vec::new(),
             world_view: false, objects_pass: Pass::TransparentObjects,
         }),
@@ -798,6 +798,12 @@ impl LayerViewPass {
         } else {
             None
         };
+        // The low word of view_token is the view, including in sorted
+        // runs interleaved with world parts and reflection replays.
+        let _tap = native_render::object_tap::pass_scope(native_render::object_tap::Pass::Layer {
+            view: self.token as u32,
+            layer: self.layer,
+        });
         lit.draws_with_view(
             &t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, view,
             display_factor(), draws, texaccum, view_copy, scene_copy, None, atmosphere, None,

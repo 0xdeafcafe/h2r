@@ -4,17 +4,16 @@
 //! encode ([`crate::object_program_gpu::LitObjects::draws_with_view`]) then
 //! notes, for each planned draw of that object, the packet it made or why it
 //! made none. A pass that fails notes the reason against every armed draw it
-//! held. The records are the last encode of each pass, kept until the next
-//! encode of the same pass replaces them.
+//! held. The records include every run of a pass in the same scene frame.
 
-use std::cell::RefCell;
+use std::cell::Cell;
 use std::sync::Mutex;
 
 /// One planned draw of the armed object and what the encode did with it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DrawTap {
-    /// The pass that encoded it: `objects:view0:opaque` or
-    /// `objects:view0:late` (`:mirror` after it in the ocean's mirror).
+    /// The pass that encoded it: `objects:view0:opaque`, `objects:view0:late`
+    /// (each with `:mirror` on replay), or e.g. `objects:view0:layer15`.
     pub pass: String,
     /// The pass's target size in texels.
     pub target: (u32, u32),
@@ -74,8 +73,15 @@ struct Tap {
 
 static TAP: Mutex<Tap> = Mutex::new(Tap { armed: None, frame: 0, draws: Vec::new() });
 
+/// Store the label's parts so unarmed layer runs allocate no strings.
+#[derive(Clone, Copy)]
+pub enum Pass {
+    Objects { view: u32, slot: &'static str, mirror: bool },
+    Layer { view: u32, layer: u8 },
+}
+
 thread_local! {
-    static PASS: RefCell<Option<String>> = const { RefCell::new(None) };
+    static PASS: Cell<Option<Pass>> = const { Cell::new(None) };
 }
 
 fn tap() -> std::sync::MutexGuard<'static, Tap> {
@@ -104,14 +110,27 @@ pub fn armed() -> Option<u32> {
     tap().armed
 }
 
-/// Names the pass this thread encodes next (`None` clears it).
-pub fn set_pass(label: Option<String>) {
-    PASS.with(|p| *p.borrow_mut() = label);
+/// Restore the enclosing encode on this thread, including on errors.
+#[must_use]
+pub struct PassScope(Option<Pass>, std::marker::PhantomData<*const ()>);
+
+impl Drop for PassScope {
+    fn drop(&mut self) {
+        PASS.set(self.0);
+    }
+}
+
+pub fn pass_scope(pass: Pass) -> PassScope {
+    PassScope(PASS.replace(Some(pass)), std::marker::PhantomData)
 }
 
 /// The pass label set on this thread.
 pub fn pass_label() -> String {
-    PASS.with(|p| p.borrow().clone()).unwrap_or_else(|| "objects".to_owned())
+    match PASS.get() {
+        Some(Pass::Objects { view, slot, mirror }) => format!("objects:view{view}:{slot}{}", if mirror { ":mirror" } else { "" }),
+        Some(Pass::Layer { view, layer }) => format!("objects:view{view}:layer{layer}"),
+        None => "objects".to_owned(),
+    }
 }
 
 /// Starts the records of scene frame `frame`: those of another frame go.

@@ -4067,9 +4067,9 @@ impl ObjectsPass {
 
     /// The label `render.object`'s `gpu` stage names this encode by
     /// ([`native_render::object_tap`]).
-    fn tap_label(&self, mirror: bool) -> String {
+    fn tap_scope(&self, mirror: bool) -> native_render::object_tap::PassScope {
         let slot = if self.slot == ViewSlot::OpaqueBase { "opaque" } else { "late" };
-        format!("objects:view{}:{slot}{}", self.view, if mirror { ":mirror" } else { "" })
+        native_render::object_tap::pass_scope(native_render::object_tap::Pass::Objects { view: self.view, slot, mirror })
     }
 
     /// Whether a draw samples the texture camera's picture (engine texture 18).
@@ -4103,7 +4103,7 @@ impl ObjectsPass {
             return Err("planned object indices empty");
         }
         let view = ViewInputs { size: t.size, ..*request };
-        native_render::object_tap::set_pass(Some(self.tap_label(false)));
+        let _tap = self.tap_scope(false);
         // The Lighting row's Dynamic value: the world stage of this view
         // wrote the sun's block ahead of its draws, so the objects' lit
         // passes take the cascades' shadow (docs/engine/native-render/lighting/dynamic-lighting.md,
@@ -4222,7 +4222,7 @@ impl ObjectsPass {
         lit.set_sun_live(self.slot == ViewSlot::OpaqueBase && t.lighting == gfx::external::Lighting::Dynamic);
         lit.set_fitted_ambient(!self.sky && !self.far() && self.slot == ViewSlot::OpaqueBase && crate::built_light::fitted_scene());
         lit.set_debug_grey(!self.sky && native_render::debug_mode::objects_grey());
-        native_render::object_tap::set_pass(Some(self.tap_label(true)));
+        let _tap = self.tap_scope(true);
         let live = self.live_objects(t.lighting);
         lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
             crate::native_world_glue::projection_factor(), &turned, accumulation, None, None, picture, self.object_scale(t.lighting, false),

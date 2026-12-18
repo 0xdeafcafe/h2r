@@ -1188,6 +1188,36 @@ mod tests {
         assert_eq!(list.data["start_cluster"], json!(3));
     }
     #[test]
+    fn a_sorted_layer_keeps_its_view_and_the_same_parts_mirror_draw() {
+        use native_render::object_tap::{DrawTap, Pass, pass_label, pass_scope};
+
+        let draw = || DrawTap {
+            pass: pass_label(),
+            part: 17,
+            key: Some((2, 3)),
+            outcome: "encoded".into(),
+            packets: 1,
+            ..Default::default()
+        };
+        let layer = |view| {
+            let _tap = pass_scope(Pass::Layer { view, layer: 15 });
+            draw()
+        };
+        let records = {
+            let _tap = pass_scope(Pass::Objects { view: 1, slot: "late", mirror: true });
+            [layer(0), layer(1), draw()]
+        };
+        assert_eq!(pass_label(), "objects");
+        let labels = |view| {
+            let stage = gpu_stage(&records, view, true);
+            let data: RenderObjectGpu = serde_json::from_value(stage.data).unwrap();
+            data.draws.into_iter().map(|d| d.pass).collect::<Vec<_>>()
+        };
+        assert_eq!(labels(0), ["objects:view0:layer15"]);
+        assert_eq!(labels(1), ["objects:view1:layer15", "objects:view1:late:mirror"]);
+    }
+
+    #[test]
     fn the_gpu_stage_reports_encoded_and_dropped_draws_per_view() {
         use native_render::object_tap::DrawTap;
         let s = scene(&[0xe591_027a], &[(0xe591_027a, 1)]);
