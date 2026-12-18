@@ -362,7 +362,7 @@ impl Host {
     /// A live object of type `kind` with a body long enough for a unit and
     /// every link none.
     fn add(&mut self, kind: u8) -> Datum {
-        let mut rec = ObjectRecord::with_core(0, kind, 0x400);
+        let mut rec = ObjectRecord::with_core(0, kind, 0x500);
         rec.set_field(ObjectCore::BODY_KIND, kind);
         rec.set_unit_field(UnitPart::ACTOR, Datum::NONE);
         rec.set_unit_field(UnitPart::PLAYER, Datum::NONE);
@@ -374,9 +374,9 @@ impl Host {
         rec.set_unit_field(UnitPart::DRIVER, Datum::NONE);
         rec.set_unit_field(UnitPart::GUNNER, Datum::NONE);
         rec.set_unit_field(UnitPart::INJURY_SOURCE, Datum::NONE);
-        // The animation block ends at the body's end, in zeroed bytes.
+        // The animation block starts in zeroed bytes.
         rec.set_field(ObjectCore::ANIMATION_MANAGER, 0x380);
-        // The limits record's offset is the word at body +33e: point it at
+        // The limits record includes a byte at +0x89. Point the word at +33e at
         // zeroed bytes (no clamp armed), where the definition's -1 would arm all.
         rec.set_unit_field(UnitPart::CHANNELS_OFFSET, 0x3c0);
         rec.set_field(ObjectCore::ENTITY, u32::MAX);
@@ -520,7 +520,7 @@ fn idle_is_no_for_a_parent_or_a_record_word_bit_and_asks_nothing() {
 }
 
 #[test]
-#[should_panic(expected = "unit_update::idle: the record word at body+0x504 is outside the 0x400-byte body")]
+#[should_panic(expected = "unit_update::idle: the record word at body+0x504 is outside the 0x500-byte body")]
 fn idle_names_a_record_word_outside_the_body() {
     let mut h = Host::default();
     let u = h.add(0);
@@ -671,6 +671,9 @@ fn a_kept_guest_light_body_leaves_the_multiplayer_flashlight() {
     let u = h.add(0);
     h.campaign = false;
     h.rec(u).set_unit_field(UnitPart::PLAYER, Datum(3));
+    // The test host supplies the control state before update. Preserve it
+    // through the control step in both modes.
+    h.rec(u).set_unit_field(UnitPart::FLAGS, 2);
     h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 4);
     block_on(update(&mut h, u));
     assert!(h.log.contains(&"light_guest".to_string()), "the hook chain still runs");
@@ -679,6 +682,7 @@ fn a_kept_guest_light_body_leaves_the_multiplayer_flashlight() {
 
     let mut h = Host { dt: 0.5, guest_light: true, ..Default::default() };
     let u = player_unit(&mut h);
+    h.rec(u).set_unit_field(UnitPart::FLAGS, 2);
     h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 4);
     block_on(update(&mut h, u));
     assert!(h.log.contains(&"light_guest".to_string()));
@@ -824,11 +828,11 @@ fn an_idle_dialogue_only_counts_down_and_drifts() {
 }
 
 #[test]
-#[should_panic(expected = "unit_update::dialogue: the block at body+0x3f0")]
+#[should_panic(expected = "unit_update::dialogue: the block at body+0x4f0")]
 fn a_block_outside_the_body_is_a_named_panic() {
     let mut h = Host::default();
     let u = h.add(0);
-    h.rec(u).set_unit_field(UnitPart::DIALOGUE_OFFSET, 0x3f0);
+    h.rec(u).set_unit_field(UnitPart::DIALOGUE_OFFSET, 0x4f0);
     block_on(dialogue(&mut h, u));
 }
 

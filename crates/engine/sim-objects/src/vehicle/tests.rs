@@ -587,6 +587,7 @@ fn playback_and_hover_keep_the_placed_vehicles_physics_until_release() {
     }
     // Changing the vehicle data changes which step owns the recording.
     host.format = TagFormat::Halo2;
+    host.handed = None;
     body.set_unit_field(crate::UnitPart::FLAGS, 1 << 22);
     run(&mut host, &mut body);
     assert!(host.handed.is_none());
