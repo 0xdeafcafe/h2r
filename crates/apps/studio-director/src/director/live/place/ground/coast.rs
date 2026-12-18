@@ -443,13 +443,14 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
     let gravel = gravel.max(-0.25 + shoulder * (0.36 - 0.2 * crag));
     let (sand, gravel) = strand_paint(z, sand, gravel, lane, [stone, ripple, crag]);
     let (sand, gravel) = landing::sediment([x, y, z], cut, sand, gravel);
+    let (sand, gravel) = landing::ebb_lines([x, y, z], cut, sand, gravel);
     let wear = beach_wear(x, y, ripple, stone) * ease((z - SEA_LEVEL - 0.85) / 0.55);
     let sand = sand * (1. - 0.38 * wear);
     let gravel = gravel.max(0.27 * wear - 0.25);
-    // Hand part of the dry crest's sand to the warm cliff layer. Size its
+    // Hand part of the dry beach's sand to the warm cliff layer. Size its
     // share of the remainder so the stone and grass weights stay as they
     // were, and lift the ochre that would otherwise hold the cliff back.
-    let tan = landing::dry_crest([x, y, z], cut) * sand;
+    let tan = landing::dry_beach([x, y, z], cut) * sand;
     let share = if tan > 0. { tan / (1. - sand + tan) } else { 0. };
     let ochre = 0.65 * (1. - rock) * (1. - ease(tan / 0.02));
     [z, sand - tan, rock.max(share), gravel.max(rock - 0.25), ochre]
@@ -1201,15 +1202,18 @@ mod tests {
                 let mut low = 255;
                 let mut high = 0;
                 let mut grass = 0;
+                // The grassy island has turf here; its shingle varies instead.
+                let layer = if grassy_island([byte; 8]) { 1 } else { 3 };
                 for y in half_steps(-22., -12.5) {
                     let paint = |u| bare_cell(&site, ISLAND_U + u, site.side() * (ISLAND_V + y));
-                    let [tuft, _, _, sand] = paint(x);
-                    low = low.min(sand);
-                    high = high.max(sand);
+                    let cell = paint(x);
+                    let tuft = cell[0];
+                    low = low.min(cell[layer]);
+                    high = high.max(cell[layer]);
                     grass = grass.max(tuft);
                     assert!(paint(0.)[3] > 170);
                 }
-                assert!(high - low > 45 && grass > 24, "flat shoulder {byte} at {x}");
+                assert!(high - low > 45 && grass > 24, "flat shoulder {byte} at {x}: {low}..{high} grass {grass}");
             }
         }
     }
