@@ -155,10 +155,12 @@ adds a cool share of that sunlight to the upper and lower hemispheres.
 The ambient multiplier is `0.61 + 0.39 × sky share` so a roof still admits
 indirect light.
 
-Incursion's lamp strips (`starter/forerunner_light` faces) also light the
-built faces turned towards them. Within 9 wu, and with no solid in between,
-each strip adds up to 0.39 to the ambient share: a roofed room near its
-lamps reads as lit, and one without them stays dim. `Scene::glow` bakes this
+Incursion's light fixtures (`starter/forerunner_light` faces: a light well,
+a lit column, a console) also light the built faces turned towards them.
+There are no trim strips: walls and rims stay unlit. Within 12 wu, and with
+no solid in between, the fixtures add up to 0.5 to the ambient share, so a
+stores room reads from its well and column alone. A room with neither
+stays dim. `Scene::glow` bakes this
 with the shares, once per change of the built set, never per frame.
 
 Terrain, `quick` structures and objects standing on them

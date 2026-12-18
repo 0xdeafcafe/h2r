@@ -49,11 +49,15 @@ pub const SKY_UNDER: f32 = 0.5;
 /// The cosine the sun's direction moves before every share is baked again:
 /// 2 degrees.
 pub const SUN_STEP_COS: f32 = 0.999_39;
-/// How far a lamp strip lights the built faces turned towards it.
-pub const GLOW_REACH: f32 = 9.0;
-/// The most a lamp strip adds to a face's ambient share: what open sky
-/// adds over a covered face in Incursion ([`Balance::ambient`]).
-const GLOW: f32 = 0.39;
+/// How far a light fixture (a light well, a lit column, a console) lights
+/// the built faces turned towards it: a stores room, 19 by 11, from its
+/// well and column alone.
+pub const GLOW_REACH: f32 = 12.0;
+/// The most the fixtures add to a face's ambient share. Above what open
+/// sky adds over a covered face in Incursion ([`Balance::ambient`]), as
+/// Incursion's rooms are lit by a well and a focal piece alone, with no
+/// trim strips (encyclopedia, forerunner-lighting).
+const GLOW: f32 = 0.5;
 /// How far under its sphere an object looks for built ground to stand on.
 pub const STAND: f32 = 2.0;
 /// How far from the camera a model is kept as a caster of the sun's maps.
