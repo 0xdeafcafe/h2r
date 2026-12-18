@@ -21,22 +21,31 @@ fn dune_crest(u: f32, cut: f32) -> f32 {
 
 // Studio material brief 6bdfd9ea182e, terrain article. Scuff the existing
 // gravel through grass and dry sand. Work at cell centres on both banks.
-// On the seafront the tracks turn back inland before the water.
-pub(super) fn tyre_wear(base: [u8; 4], shape: [u8; 8], u: f32, v: f32) -> [u8; 4] {
-    if !(83.5..104.5).contains(&u) || !(9. ..84.).contains(&v) {
-        return base;
-    }
+pub(super) fn tyre_wear(base: [u8; 4], kind: Environment, shape: [u8; 8], u: f32, v: f32) -> [u8; 4] {
     let cut = f32::from(shape[5]) / 255.;
-    let offset = (u - 94.).hypot((v - 73.5).max(0.)) - 8.5;
+    let (offset, reach) = match kind {
+        Environment::Island if (93.5..98.5).contains(&u) && (13. ..91.).contains(&v) => {
+            // Lead back to the road from the checked launch at u=96.
+            // Ease across the sand, then let the tide erase both tracks.
+            let bend = 0.62 * (0.097 * v + 3. * cut).sin() * window(v, 13., 33., 68., 88.);
+            let scuff = value(623, [1. + cut, v * 0.23, f32::from(shape[4]) / 64.]);
+            let reach = window(v, 13., 28., 81., 91.) * ease(0.72 + 0.58 * scuff);
+            (u - 96. - bend, reach)
+        }
+        Environment::Seafront if (83.5..104.5).contains(&u) && (9. ..84.).contains(&v) => {
+            // Both wheels leave the lip together. Pick them up again beyond
+            // the landing, with the lightest marks on the seaward bend.
+            let mut reach = window(v, 9., 21., 80., 84.);
+            if u < 94. {
+                let crest = dune_crest(u, cut);
+                reach *= 1. - window(v, crest - 2., crest, 65.5, 69.);
+            }
+            ((u - 94.).hypot((v - 73.5).max(0.)) - 8.5, reach)
+        }
+        _ => return base,
+    };
     if offset.abs() > 2. {
         return base;
-    }
-    // Both wheels leave the lip together. Pick them up again beyond
-    // the landing, with the lightest marks on the seaward bend.
-    let mut reach = window(v, 9., 21., 80., 84.);
-    if u < 94. {
-        let crest = dune_crest(u, cut);
-        reach *= 1. - window(v, crest - 2., crest, 65.5, 69.);
     }
     let drift = value(613, [u * 0.12, v * 0.17, 3. * cut]);
     let grain = value(617, [u * 0.78, v * 0.51, 5. * cut]);
@@ -406,10 +415,20 @@ mod tests {
         ((2. * a) as i32..=(2. * b) as i32).map(|i| i as f32 * 0.5)
     }
 
+    // Sample the four corners that the real patch painter reads, in
+    // world row order even on the mirrored bank, before either tyre pass.
+    fn bare_cell(site: &Layout, u: f32, y: f32) -> [u8; 4] {
+        use super::super::{SAMPLES, cell_weights};
+        let mut cell = [[0.; 5]; SAMPLES + 2];
+        cell[0] = site.sample(u, y);
+        cell[1] = site.sample(u + 0.5, y);
+        cell[SAMPLES] = site.sample(u, y + 0.5);
+        cell[SAMPLES + 1] = site.sample(u + 0.5, y + 0.5);
+        cell_weights(&cell, 0)
+    }
+
     #[test]
     fn strand_paint_varies_across_dry_sand_darkens_at_the_tide_and_meets_the_seabed() {
-        use super::super::{SAMPLES, cell_weights};
-
         for side in [Side::North, Side::South] {
             for byte in [0, 64, 128, 192, 255] {
                 let site = Layout::destination(
@@ -422,17 +441,7 @@ mod tests {
                         ..Design::default()
                     },
                 );
-                // Sample only the four corners that the real patch painter
-                // reads, in world row order even on the mirrored bank.
-                let paint = |u, v| {
-                    let y = site.side() * v;
-                    let mut cell = [[0.; 5]; SAMPLES + 2];
-                    cell[0] = site.sample(u, y);
-                    cell[1] = site.sample(u + 0.5, y);
-                    cell[SAMPLES] = site.sample(u, y + 0.5);
-                    cell[SAMPLES + 1] = site.sample(u + 0.5, y + 0.5);
-                    cell_weights(&cell, 0)
-                };
+                let paint = |u, v| bare_cell(&site, u, site.side() * v);
                 let band = |start, end| {
                     let mut low = 255;
                     let mut high = 0;
@@ -471,6 +480,35 @@ mod tests {
     }
 
     #[test]
+    fn island_launch_tracks_wander_across_the_join_and_wash_out_before_the_tide() {
+        let base = [0, 35, 0, 220];
+        for byte in [0, 64, 128, 192, 255] {
+            let paint = |u, v| tyre_wear(base, Environment::Island, [byte; 8], u, v);
+            let mut rows = [0; 2];
+            for v in half_steps(32., 80.5).map(|v| v + 0.25) {
+                let mut total = 0.;
+                let mut moment = 0.;
+                for u in half_steps(93.5, 98.).map(|u| u + 0.25) {
+                    let wear = f32::from(base[3] - paint(u, v)[3]);
+                    total += wear;
+                    moment += wear * (u - 96.);
+                }
+                // Strong rows of tracks should swing to either side of
+                // the join between tiles, without pointing off the launch.
+                if total >= 100. && moment.abs() > 0.2 * total {
+                    rows[usize::from(moment > 0.)] += 1;
+                }
+            }
+            assert!(rows.iter().all(|n| *n >= 8), "{byte}: {rows:?}");
+            for v in [10., 91., 92., 95.75, ISLAND_V] {
+                for u in half_steps(93.5, 98.).map(|u| u + 0.25) {
+                    assert_eq!(paint(u, v), base);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn seafront_tracks_break_over_the_jump_and_turn_inland_on_both_banks() {
         use super::super::CELLS;
         // The island departure shares the mainland heights and base
@@ -491,18 +529,33 @@ mod tests {
             let coast = site(Environment::Seafront);
             let island = site(Environment::Island).ground().unwrap();
             let mut seen = [false; 5];
+            let mut launch_tiles = 0;
             for patch in coast.ground().unwrap() {
-                let bare = island.iter().find(|p| p.at == patch.at).unwrap();
-                assert_eq!(patch.heights, bare.heights);
-                assert_eq!(patch.materials, bare.materials);
+                let launch = island.iter().find(|p| p.at == patch.at).unwrap();
+                assert_eq!(patch.heights, launch.heights);
+                assert_eq!(patch.materials, launch.materials);
                 let [x, y] = patch.at.map(|c| (c * 32) as f32);
+                let mut marked = false;
                 let cells = patch
                     .weights
                     .chunks_exact(4)
-                    .zip(bare.weights.chunks_exact(4));
-                for (i, (paint, base)) in cells.enumerate().filter(|(_, (a, b))| a != b) {
+                    .zip(launch.weights.chunks_exact(4));
+                for (i, (paint, trail)) in cells.enumerate().filter(|(_, (a, b))| a != b) {
                     let u = x - coast.x + (i % CELLS) as f32 * 0.5 + 0.25;
                     let v = coast.side() * (y + (i / CELLS) as f32 * 0.5 + 0.25);
+                    let base = bare_cell(&coast, u - 0.25, coast.side() * v - 0.25);
+                    if trail != base.as_slice() {
+                        assert!((93.5..98.5).contains(&u) && (13. ..91.).contains(&v));
+                        assert_eq!(trail.iter().copied().map(u16::from).sum::<u16>(), 255);
+                        assert!(trail[1] > base[1] && trail[2] == base[2]);
+                        if v < 32. {
+                            assert_eq!(trail[3], base[3]);
+                        }
+                        marked = true;
+                    }
+                    if paint == base.as_slice() {
+                        continue;
+                    }
                     assert!((83.5..104.5).contains(&u) && (9. ..84.).contains(&v));
                     assert_eq!(paint.iter().copied().map(u16::from).sum::<u16>(), 255);
                     assert!(paint[1] > base[1] && paint[2] == base[2]);
@@ -519,7 +572,9 @@ mod tests {
                     seen[3] |= v > 79. && base[3] - paint[3] > 75;
                     seen[4] |= u > 100. && v < 48.;
                 }
+                launch_tiles += usize::from(marked);
             }
+            assert_eq!(launch_tiles, 6);
             assert!(seen.into_iter().all(|hit| hit), "{side:?}: {seen:?}");
         }
     }

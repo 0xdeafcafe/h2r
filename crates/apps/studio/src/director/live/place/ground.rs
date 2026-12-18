@@ -8,7 +8,7 @@ use crate::director::{
     terrain::{CELLS, SAMPLES, Z_UNITS},
 };
 use forge_shapes::noise::{fbm, value};
-use agent_proto::hot::{ISLAND_HALF, ISLAND_U, ISLAND_V};
+use agent_proto::hot::{COAST_BOUNDS, ISLAND_HALF, ISLAND_U, ISLAND_V};
 
 mod coast;
 mod environment;
@@ -695,11 +695,11 @@ impl Layout {
                 let v0 = (cy * 32) as f32;
                 let centre = [u0 + 16., self.side() * (v0 + 16.)];
                 let river = gorge && sediment::tile(centre);
-                let dune = self.design.shape.filter(|_| {
+                let tracks = self.design.environment.zip(self.design.shape).filter(|(kind, _)| {
                     self.index != 0
-                        && self.design.environment == Some(super::Environment::Seafront)
+                        && kind.is_coast()
                         && (64. ..128.).contains(&centre[0])
-                        && centre[1] > 0.
+                        && (0. ..COAST_BOUNDS[3]).contains(&centre[1])
                 });
                 // The opening always faces south, regardless of the pass.
                 // Keep the pad, the common port and their paving palette.
@@ -735,8 +735,8 @@ impl Layout {
                             } else {
                                 [grass, rock + cliff, 0, finish]
                             }
-                        } else if let Some(shape) = dune {
-                            coast::tyre_wear(cell_weights(&values, k), shape, u, v)
+                        } else if let Some((kind, shape)) = tracks {
+                            coast::tyre_wear(cell_weights(&values, k), kind, shape, u, v)
                         } else {
                             cell_weights(&values, k)
                         };
