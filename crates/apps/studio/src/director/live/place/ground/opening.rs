@@ -3,7 +3,8 @@
 //! Each silhouette starts on the outside of the actual wheel tracks. The same
 //! samples feed collision, surface weights, outcrop anchors and the drive.
 
-use super::{Opening, ease, window};
+use super::{Opening, ease, mix, window};
+use agent_proto::hot::SEA_LEVEL;
 
 pub(super) fn surface(
     opening: Opening,
@@ -35,6 +36,7 @@ pub(super) fn surface(
     let summit = window(crest, -36., 10., 19., 63.) + window(crest, 51., 88., 92., 136.);
     let relief = 14. + 14. * relief + 5. * peak + 4. * stone;
     let blend = |base: f32, target: f32| base + (target - base) * bank;
+    let mut sand = 0.;
 
     match opening {
         Opening::Terrace if !north => {
@@ -57,21 +59,61 @@ pub(super) fn surface(
             rock = blend(rock, 1.);
             ochre = blend(ochre, 0.12 + 0.2 * notch);
         }
-        Opening::Beach => {
-            // A curving strand of warm shingle. A broken low spit on the
-            // sea side leaves the horizon open opposite the headland.
+        Opening::Beach if north => {
             let cove = window(along, -35., 7., 35., 90.);
             let spit = ease((flank - 27. - 16. * cove) / 16.);
             let shore = 0.6 + 0.55 * stone + 0.8 * crag;
-            let headland = if north {
-                spit * (5. + relief * summit) + ridge * (7. + 11. * elevation)
-            } else {
-                -3. * spit + ridge * (5. + 3. * peak + 6. * (1. - cove))
-            };
+            let headland = spit * (5. + relief * summit) + ridge * (7. + 11. * elevation);
             z = blend(z, shore + headland);
-            rock = blend(rock, if north { spit } else { ridge });
+            rock = blend(rock, spit);
             gravel = gravel.max(reach * (0.75 + 0.18 * stone) - 0.37);
             ochre = blend(ochre, 1. - ridge * 0.72);
+        }
+        Opening::Beach => {
+            // Studio briefs bfe84520e83a / 6bdfd9ea182e, terrain and
+            // landmark articles. Two staggered points shelter the strand.
+            // Leave a continuous channel to the south edge between them.
+            let v = -y;
+            let west = window(v, 32., 52. + 9. * timing, 62., 89.);
+            let east = window(v, 43., 68., 72. + 9. * bend, 103.);
+            let tooth = 3. * stone + 2. * crag;
+            let margin = (u - 3. - (10. + 6. * span) * west - tooth)
+                .min(106. - u - (13. + 8. * cut) * east + tooth);
+            let inlet = ease((margin + 5.) / 17.);
+            let point = (1. - inlet) * ease((v - 24.) / 24.);
+            let ledge = 0.45
+                + 0.14 * stone
+                + 0.09 * crag
+                + ease((v - 24.) / 24.)
+                    * (2.
+                        + 0.22 * relief * west
+                        + (4. + 4. * elevation) * east
+                        + 1.2 * peak
+                        + 0.6 * stone);
+
+            // Follow the lower fork out into the wash. Keep the lip near
+            // the pad low enough to see the sea from standing height.
+            let tide = 41. - 0.7 * low + 4. * crag + 1.8 * stone + 3. * (cut - 0.5);
+            let run = tide - v;
+            let lip = 0.29 + 1.05 * ease((u - 15.) / 31.) + 0.08 * stone;
+            let strand = lip * run.max(0.) / run.hypot(13.)
+                + run.min(0.) * (0.055 + 0.044 * ease(-run / 19.));
+            z = blend(z, SEA_LEVEL + mix(ledge, strand, inlet));
+            rock = blend(rock, point);
+            gravel = gravel.max(reach * (0.75 + 0.18 * stone) - 0.37);
+            ochre = blend(ochre, 1. - point * 0.89);
+
+            // Layer four changes from paving to sand beyond y = -32.
+            // Let shingle show through the wash and break up the dry edge.
+            let drift = window(u, -15., 4., 98., 117.)
+                * ease((v - 32.) / 5.)
+                * ease((v - 34. + 3. * stone + 4. * crag) / 7.);
+            let wash = window(z - SEA_LEVEL + 0.09 * stone, -0.32, 0., 0.14, 0.56);
+            sand = drift
+                * bank
+                * (1. - point)
+                * (1. - ease((z - SEA_LEVEL - 0.78 + 0.19 * peak) / 0.78))
+                * (0.91 - 0.07 * stone - wash * (0.21 + 0.13 * crag));
         }
         Opening::Alpine => {
             // Keep the near meadow low. A long scree fan ends in a broken
@@ -90,5 +132,89 @@ pub(super) fn surface(
     if matches!(opening, Opening::Beach | Opening::Alpine) && u.abs().max(y.abs()) > 6.5 {
         road *= 1. - reach;
     }
-    [z, road, rock, gravel, ochre]
+    [z, road.max(sand), rock, gravel, ochre]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::director::live::place::{Design, Exit, Layout, Scale, Side};
+    use crate::director::terrain::{CELLS, SAMPLES, Z_UNITS};
+    use agent_proto::hot::BEACH_SAND;
+
+    #[test]
+    fn beach_opening_has_a_sandy_cove_open_only_to_the_south() {
+        for (side, shape) in [
+            (Side::North, [0; 8]),
+            (Side::South, [255; 8]),
+            (Side::North, [184, 95, 45, 161, 110, 105, 40, 71]),
+        ] {
+            let layout = Layout::start(Design {
+                exit: Exit::Pass,
+                scale: Scale::Wide,
+                shape: Some(shape),
+                side,
+                ..Default::default()
+            });
+            // Solve also sweeps the low drive, crest walk and both exits.
+            let patches = layout.solve().unwrap().patches;
+            assert_eq!(patches.len(), 48);
+            let tile = |x, y| patches.iter().find(|p| p.at == [x, y]);
+            assert_eq!(tile(0, -1).unwrap().z(0, CELLS), 4. / Z_UNITS);
+            for p in &patches {
+                let [x, y] = p.at;
+                let sand = p.materials[3] == BEACH_SAND;
+                assert_eq!(sand, (-1..=3).contains(&x) && y <= -2);
+                assert!(p.holes.iter().all(|&b| b == 0));
+                if let Some(east) = tile(x + 1, y) {
+                    for r in 0..SAMPLES {
+                        assert_eq!(p.z(CELLS, r), east.z(0, r));
+                    }
+                }
+                if let Some(north) = tile(x, y + 1) {
+                    for c in 0..SAMPLES {
+                        assert_eq!(p.z(c, CELLS), north.z(c, 0));
+                    }
+                }
+                // The launch sill lies below zero, outside the water sheet.
+                for r in 0..SAMPLES {
+                    let v = y as f32 * 32. + r as f32 * 0.5;
+                    if v > -20. {
+                        continue;
+                    }
+                    for c in 0..SAMPLES {
+                        let u = x as f32 * 32. + c as f32 * 0.5;
+                        if p.z(c, r) <= SEA_LEVEL {
+                            assert!((-20. ..=120.).contains(&u) && v <= -23., "{u},{v}");
+                        }
+                    }
+                }
+            }
+            let beach = tile(1, -2).unwrap();
+            let sea = tile(1, -3).unwrap();
+            // Mid-cove at x=48, from the dry strand to the open water.
+            assert!(beach.z(32, CELLS) > SEA_LEVEL);
+            assert!(beach.z(32, 0) < SEA_LEVEL - 0.3);
+            for r in 0..SAMPLES {
+                assert!(sea.z(32, r) < SEA_LEVEL);
+            }
+            assert!(sea.weights[32 * 4 + 3] > 170);
+            let mut wet = false;
+            let mut dry = false;
+            for r in 0..CELLS {
+                let z = beach.z(32, r);
+                let paint = beach.weights[(r * CELLS + 32) * 4 + 3];
+                if paint > 100 {
+                    wet |= z < SEA_LEVEL - 0.1;
+                    dry |= z > SEA_LEVEL + 0.1;
+                }
+                if (z - SEA_LEVEL).abs() < 0.5 {
+                    assert!((z - beach.z(32, r + 1)).abs() <= 0.11);
+                }
+            }
+            assert!(wet && dry);
+            assert!(tile(0, -2).unwrap().z(10, 8) > 2.); // west point
+            assert!(tile(3, -3).unwrap().z(8, 48) > 2.); // east point
+        }
+    }
 }

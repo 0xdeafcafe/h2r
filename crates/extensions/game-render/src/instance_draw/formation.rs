@@ -477,6 +477,7 @@ impl Paint {
 pub(super) fn frame<'a>(
     map: Option<&str>,
     player_x: Option<f32>,
+    local_director: bool,
     ground_ids: impl Iterator<Item = &'a str>,
     instance_ids: impl Iterator<Item = &'a str>,
     pieces: &[Piece],
@@ -500,7 +501,7 @@ pub(super) fn frame<'a>(
         now,
     );
     if groups.is_empty()
-        && let Some(elapsed) = state.tracker.preview(game_core::incursion_menu::local_director(), now)
+        && let Some(elapsed) = state.tracker.preview(local_director, now)
     {
         groups.push(survey::grid(generation, elapsed));
     }

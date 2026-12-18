@@ -736,6 +736,7 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
     let forming = formation::frame(
         running.as_deref(),
         player.map(|(x, _)| x),
+        player.is_some() && out.is_empty() && mem.is_some_and(game_core::incursion_menu::local_director),
         grids.keys().map(String::as_str),
         all.iter().map(|i| i.id.as_str()),
         &pieces,
@@ -758,7 +759,7 @@ pub(crate) fn frame_with_preload(preload: Option<Preload>, mem: Option<&dyn gues
     if let Some((batch, ticks)) = preview.zip(drawn) {
         batch.drawn(ticks);
     }
-    if let Some(slot @ 1..=4) = forming {
+    if let Some(slot @ 0..=4) = forming {
         inlets = crate::native_water_authored::inlets::without_slot(inlets, slot);
     }
     inlets

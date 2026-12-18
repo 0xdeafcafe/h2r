@@ -1,4 +1,4 @@
-//! Incursion's inlet, gorge and coast have two banks in four destination slots.
+//! Incursion's opening beach and two banks in each of four destination slots.
 //! Bind all candidates once with the BSP. The published landmark and fully formed
 //! ground select a sheet. Terrain depth shapes the shoreline.
 //! Ick brief 80e7eae959ca, forerunner-terrain (article, no approved cards).
@@ -16,28 +16,37 @@ pub(crate) type Mask = u32;
 const RIVER: u8 = 8;
 pub(super) const COAST: u8 = 16;
 const OPEN: u8 = COAST + 8;
-const BACKDROP: u8 = OPEN + 2;
+pub(super) const BEACH: u8 = OPEN + 2;
+const BACKDROP: u8 = BEACH + 1;
 const COUNT: u8 = BACKDROP + 1;
+const LOCAL: Mask = ((1 << OPEN) - 1) | (1 << BEACH);
 const HORIZON: f32 = 4096.;
 
 // Each bank shares one offshore mesh. Only the near strip belongs to a
 // particular destination, so neighbouring seas cannot overlap at z=0.
 fn with_ocean(mask: Mask) -> Mask {
-    let south = Mask::from(mask & (0x55 << COAST) != 0);
+    let south = Mask::from(mask & ((0x55 << COAST) | (1 << BEACH)) != 0);
     let north = Mask::from(mask & (0xaa << COAST) != 0);
     mask | (south << OPEN) | (north << (OPEN + 1)) | ((south | north) << BACKDROP)
 }
 
 pub(crate) fn without_slot(mask: Mask, slot: u8) -> Mask {
-    let banks: Mask = 3 << (2 * (slot - 1));
-    let remaining = mask & !(banks | (banks << RIVER) | (banks << COAST));
-    let local = remaining & ((1 << OPEN) - 1);
-    remaining & with_ocean(local)
+    let remove = if slot == 0 {
+        1 << BEACH
+    } else {
+        let banks: Mask = 3 << (2 * (slot - 1));
+        banks | (banks << RIVER) | (banks << COAST)
+    };
+    let remaining = mask & !remove;
+    remaining & with_ocean(remaining & LOCAL)
 }
 
 /// Height for the sand on this particular bank, including the offshore
 /// tiles. The ocean on an adjacent slot must not wet an inland valley.
 pub(crate) fn waterline(mask: Mask, slot: u8, north: bool) -> Option<f32> {
+    if slot == 0 {
+        return (!north && mask & (1 << BEACH) != 0).then_some(SEA_LEVEL);
+    }
     if !(1..=4).contains(&slot) {
         return None;
     }
@@ -48,6 +57,12 @@ pub(crate) fn waterline(mask: Mask, slot: u8, north: bool) -> Option<f32> {
 }
 
 pub(super) fn bounds(i: u8) -> Aabb {
+    if i == BEACH {
+        return Aabb {
+            min: [-32., -COAST_BOUNDS[3], SEA_LEVEL],
+            max: [224., -20., SEA_LEVEL],
+        };
+    }
     if i == BACKDROP {
         return Aabb {
             min: [-HORIZON, -HORIZON, SEA_LEVEL],
@@ -120,6 +135,16 @@ fn shoal_colour(x: f32, y: f32) -> [f32; 2] {
 fn ocean_mesh(sheet: &mut Surface) {
     let (lo, hi) = sheet.bounds().unwrap();
     let mut xs = vec![lo[0]];
+    // The opening cove joins the same southern sheet as the later coasts.
+    // Subdivide both sides of that seam at identical world coordinates.
+    if lo[1] < 0. {
+        for i in -2..=14 {
+            let x = 16. * i as f32;
+            if x > lo[0] && x < hi[0] {
+                xs.push(x);
+            }
+        }
+    }
     for slot in 0..4 {
         let x = 224. + 256. * slot as f32;
         let mut u = COAST_BOUNDS[0];
@@ -346,7 +371,7 @@ impl Inlets {
 
     pub(crate) fn generated(&self, mask: Mask) -> Mask {
         // Effects keep a slot-local identity, including on the shared ocean.
-        mask & !self.placed & ((1 << OPEN) - 1)
+        mask & !self.placed & LOCAL
     }
 }
 
@@ -428,6 +453,15 @@ fn covered(patches: &[Patch], slot: u8, sheet: Aabb, open: bool) -> bool {
 /// agree with the grid, including after a replacement.
 pub(crate) fn active(instances: &[Instance], patches: &[Patch]) -> Mask {
     let mut mask = 0;
+    // The opening has no pier. Require the beach palette, an open mouth
+    // and all 24 solid tiles before exposing this bank to the ocean.
+    if patches.iter().any(|p| p.id == "live.0.ground.1.-2"
+        && p.materials.iter().any(|m| m == agent_proto::hot::BEACH_SAND))
+        && submerged(patches, 0, 48., -COAST_BOUNDS[3])
+        && covered(patches, 0, bounds(BEACH), true)
+    {
+        mask |= 1 << BEACH;
+    }
     for instance in instances {
         let Some((slot, part)) = instance
             .id
@@ -819,6 +853,57 @@ mod tests {
             assert!(visible(remaining, &bounds(offshore)));
             assert_eq!(without_slot(remaining, 2), 0);
         }
+    }
+
+    #[test]
+    fn opening_beach_shares_only_the_south_ocean_and_requires_a_complete_bank() {
+        let mut patches = vec![];
+        for cx in -1..7 {
+            for cy in -3..0 {
+                let mut heights = vec![1024; SAMPLES * SAMPLES];
+                if cx == 1 && cy == -3 {
+                    heights[32] = 0;
+                }
+                patches.push(Patch {
+                    id: format!("live.0.ground.{cx}.{cy}"),
+                    grid: Arc::new(Grid::new([cx, cy], -512, heights, [0; CELLS]).unwrap()),
+                    solid: true,
+                    reveal: 1.,
+                    weights: None,
+                    materials: vec![agent_proto::hot::BEACH_SAND.into()],
+                });
+            }
+        }
+        let mut pack = Pack::default();
+        let water = Inlets::bind(&mut pack, &mut vec![], None);
+        let beach = active(&[], &patches);
+        assert_eq!(beach, 1 << BEACH);
+        assert_eq!(waterline(beach, 0, false), Some(SEA_LEVEL));
+        assert_eq!(waterline(beach, 0, true), None);
+        assert_eq!(waterline(beach, 1, false), None);
+        water.publish(beach);
+        let alone = water.snapshot();
+        assert_eq!(alone, beach | (1 << OPEN) | (1 << BACKDROP));
+        assert_eq!(water.generated(alone), beach);
+        assert_eq!(without_slot(alone, 0), 0);
+        let both = with_ocean(beach | (1 << COAST));
+        assert_eq!(without_slot(both, 0), with_ocean(1 << COAST));
+        assert_eq!(without_slot(both, 1), alone);
+        let cove = &pack.surfaces[usize::from(BEACH)];
+        let ocean = &pack.surfaces[usize::from(OPEN)];
+        assert_eq!(cove.look, ocean.look);
+        let mut edge = 0;
+        for v in cove.vertices.iter().filter(|v| v.position[1] == -COAST_BOUNDS[3]) {
+            assert!(ocean.vertices.contains(v));
+            edge += 1;
+        }
+        assert_eq!(edge, 17);
+        assert_eq!(active(&[], &patches[1..]), 0);
+        patches[0].reveal = 0.9;
+        assert_eq!(active(&[], &patches), 0);
+        patches[0].reveal = 1.;
+        Arc::make_mut(&mut patches[0].grid).holes[1] = 1;
+        assert_eq!(active(&[], &patches), 0);
     }
 
     #[test]

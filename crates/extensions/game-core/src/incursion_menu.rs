@@ -43,10 +43,13 @@ type Preflight = dyn Fn(bool) -> Result<bool, String> + Send + Sync;
 static PREFLIGHT: OnceLock<Box<Preflight>> = OnceLock::new();
 static QUEUED: Mutex<Option<Selection>> = Mutex::new(None);
 
-/// Private play starts its own Director. Editor and lab hosts supply
-/// their own worlds and must be able to inspect the empty starter.
-pub fn local_director() -> bool {
-    crate::editor_bots::requested().is_some_and(|r| r.count == 0) && BLOCKED.get().is_none()
+/// A solo menu start owns the loaded map directly. A private desktop
+/// launch requests zero peers. Editor and lab hosts supply their own worlds.
+pub fn local_director(m: &dyn GuestMemory) -> bool {
+    match crate::editor_bots::requested() {
+        Some(r) => r.count == 0 && BLOCKED.get().is_none(),
+        None => local::local_owned(m),
+    }
 }
 
 pub fn private_loading() -> bool {

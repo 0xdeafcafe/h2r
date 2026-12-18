@@ -1,7 +1,7 @@
 //! Incursion water. Read the local root when terrain is published. At seal
 //! the same game frame supplies the effects and clock. Each drawn BSP owns
 //! its trails, so a queued world swap cannot put spray on the next map.
-use super::super::inlets::{COAST, Mask, bounds};
+use super::super::inlets::{BEACH, COAST, Mask, bounds};
 use super::{Motion, Mover, local_root};
 use agent_proto::hot::{COAST_BOUNDS, ISLAND_HALF, ISLAND_U, ISLAND_V, SEA_LEVEL, SHOAL_Z};
 use frame_scene::{
@@ -260,7 +260,12 @@ impl Water {
             let i = sheets.trailing_zeros() as u8;
             sheets &= sheets - 1;
             let b = bounds(i);
-            let bed = if i >= COAST && y.abs() > COAST_BOUNDS[3] && y.signum() == b.min[1].signum()
+            // Only a destination coast can extend a wake to an island.
+            // The opening beach ends at its own southern edge.
+            let bed = if i >= COAST
+                && i != BEACH
+                && y.abs() > COAST_BOUNDS[3]
+                && y.signum() == b.min[1].signum()
             {
                 self.offshore_bed(x, y, b.min[0] - COAST_BOUNDS[0] + ISLAND_U)
             } else if x >= b.min[0] && x <= b.max[0] && y >= b.min[1] && y <= b.max[1] {
@@ -558,6 +563,65 @@ mod tests {
             at: [x, y, if vehicle { 0.15 } else { -0.20 }],
             vehicle,
         })
+    }
+
+    #[test]
+    fn opening_beach_wading_fire_and_wheel_tracks_retire_with_the_sheet() {
+        // A wet tile straddling the north edge of the opening sheet.
+        let tile = Grid::new([-1, -1], -128, vec![0; SAMPLES * SAMPLES], [0; 64]).unwrap();
+        let mut water = Water {
+            mask: (1 << BEACH) | (1 << COAST),
+            bed: Arc::new(Set::new().with(&[Arc::new(tile)])),
+            obstacles: None,
+        };
+        assert!(water.surface(-12., -19.9).is_none());
+        let shot = Magazine {
+            owner: 1,
+            handle: 2,
+            rounds: 33,
+            eye: [-12., -18., 3.],
+            aim: [0., -0.8, -0.6],
+        };
+        let hit = water.crossing(shot).unwrap();
+        assert_eq!(hit.at, [-12., -22., SEA_LEVEL]);
+        assert_eq!(hit.sheet, 1 << BEACH);
+        let mut gun = Trails::default();
+        gun.advance(1, &water, None, Some(Magazine { rounds: 34, ..shot }), &[]);
+        assert_eq!(gun.advance(2, &water, None, Some(shot), &[]).len(), 20);
+        assert_eq!(gun.rings.len(), 1);
+        let mut feet = Trails::default();
+        feet.advance(1, &water, actor(-12., -22., false), None, &[]);
+        assert_eq!(feet.advance(2, &water, actor(-11.8, -22., false), None, &[]).len(), 8);
+        assert_eq!(feet.rings.len(), 1);
+        let mut wheels = Trails::default();
+        wheels.advance(1, &water, actor(-12., -22., true), None, &[]);
+        assert_eq!(wheels.advance(2, &water, actor(-11.5, -22., true), None, &[]).len(), 24);
+        assert_eq!(wheels.rings.len(), 2);
+
+        water.mask = 1 << COAST;
+        assert!(water.crossing(shot).is_none());
+        for mut trails in [gun, feet, wheels] {
+            assert!(trails.rings.iter().all(|(_, sheet, _)| *sheet == 1 << BEACH));
+            trails.drain(water.mask, 2, |_| panic!("retired beach left a ripple"));
+            assert!(trails.advance(3, &water, None, None, &[]).is_empty());
+        }
+    }
+
+    #[test]
+    fn opening_beach_does_not_inherit_the_destination_island_extension() {
+        // Even a wet tile at a matching offshore offset cannot extend
+        // this sheet beyond the launch shore.
+        let x = bounds(BEACH).min[0] - COAST_BOUNDS[0] + ISLAND_U;
+        let y = -ISLAND_V + 1.;
+        let at = [x, y].map(|v| (v / patches::SIZE).floor() as i32);
+        let tile = Grid::new(at, -128, vec![0; SAMPLES * SAMPLES], [0; 64]).unwrap();
+        let water = Water {
+            mask: 1 << BEACH,
+            bed: Arc::new(Set::new().with(&[Arc::new(tile)])),
+            obstacles: None,
+        };
+        assert!(water.offshore_bed(x, y, x).is_some());
+        assert!(water.surface(x, y).is_none());
     }
 
     #[test]

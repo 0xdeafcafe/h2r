@@ -285,8 +285,14 @@ Under water two things run, both `fog + 0.5 T (scene - fog)`, `T = exp(-murkines
 
 ## Ripples
 
-The pier and the gorge's lower stores floor identify the water sheet for
-each generated bank. A submerged outer edge distinguishes the full coast
+The opening beach has a south-facing cove at sea level. The renderer
+looks for the beach palette, a submerged mouth at (48, −96) and all 24
+solid bank tiles. The sheet appears when the opening survey finishes.
+Removing the cove leaves the ocean visible while another south-facing
+coast is active.
+
+At later sites the pier and the gorge's lower stores floor identify
+the water sheet. A submerged outer edge distinguishes the full coast
 from the short pier inlet. The coast requires all 18 near-shore tiles
 and dry land on three sides. Its seaward edge meets the shared offshore
 sheet at |y| = 96 with matching positions and texture coordinates.

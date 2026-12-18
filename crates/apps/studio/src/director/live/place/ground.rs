@@ -683,9 +683,10 @@ impl Layout {
             columns.extend(span(x).map(|cx| (cx, span(y))));
         }
         let gorge = self.design.environment == Some(super::Environment::Gorge);
-        let sand = self.design.environment
-            .filter(|kind| kind.is_coast() || gorge)
-            .map(|_| roles.resolve("role:ground.sand"))
+        let beach = self.opening() == Some(Opening::Beach);
+        let coast = self.design.environment.is_some_and(super::Environment::is_coast);
+        let sand = (beach || coast || gorge)
+            .then(|| roles.resolve("role:ground.sand"))
             .transpose()?;
         for (cx, rows) in columns {
             for cy in rows {
@@ -700,8 +701,11 @@ impl Layout {
                         && (64. ..128.).contains(&centre[0])
                         && centre[1] > 0.
                 });
+                // The opening always faces south, regardless of the pass.
+                // Keep the pad, the common port and their paving palette.
+                let cove = beach && (-1..=3).contains(&cx) && cy <= -2;
                 if let Some(sand) = &sand
-                    && (river || (!gorge && coast::sand_tile(centre[0], centre[1])))
+                    && (cove || river || (coast && coast::sand_tile(centre[0], centre[1])))
                 {
                     materials[3] = sand.clone();
                 }
