@@ -273,7 +273,32 @@ pub struct Item {
     pub hi: [f32; 3],
 }
 
+/// Ambient illumination is independent of the direction of the sun.
+/// Preserve the packed byte as well as the unquantized mean in reports.
+#[derive(Clone)]
+struct SkyShares {
+    light: Arc<Vec<[u8; 4]>>,
+    seen: f32,
+}
+
+impl SkyShares {
+    fn under(&self, scene: &Scene, points: &[([f32; 3], [f32; 3])], sun: [f32; 3]) -> Baked {
+        assert_eq!(self.light.len(), points.len());
+        let mut total = 0.0;
+        let light = points.iter().zip(self.light.iter()).map(|(&(at, normal), previous)| {
+            let direct = scene.sun(at, normal, sun);
+            total += direct;
+            let mut value = model_gpu::vertex_light(0., direct);
+            value[0] = previous[0];
+            value
+        }).collect();
+        let sun_seen = total / points.len().max(1) as f32;
+        Baked { light, sky_seen: self.seen, sun_seen }
+    }
+}
+
 struct Job {
+    sky: Option<SkyShares>,
     key: Key,
     generation: u64,
     scene: Arc<Scene>,
@@ -311,7 +336,10 @@ fn send(job: Job) {
                         continue;
                     }
                     let start = std::time::Instant::now();
-                    let baked = bake(&job.scene, &job.points, job.lattice, job.to_light);
+                    let baked = match job.sky {
+                        Some(sky) => sky.under(&job.scene, &job.points, job.to_light),
+                        None => bake(&job.scene, &job.points, job.lattice, job.to_light),
+                    };
                     let ms = start.elapsed().as_secs_f32() * 1000.0;
                     DONE.lock().unwrap_or_else(|e| e.into_inner()).push(Done {
                         key: job.key,
@@ -347,6 +375,9 @@ struct Entry {
     /// The newest job's generation and how many keys its change relit.
     asked: (u64, usize),
     lit: Option<Lit>,
+    /// A geometry edit can leave the old light on screen while the
+    /// replacement is pending. Never propagate that stale ambient term.
+    sky_valid: bool,
     model: Arc<BodyModel>,
 }
 
@@ -528,6 +559,7 @@ pub fn frame(
         if entry.asked.0 != done.generation {
             continue;
         }
+        entry.sky_valid = true;
         entry.lit = Some(Lit {
             light: Arc::new(done.baked.light),
             rev: done.generation,
@@ -545,7 +577,8 @@ pub fn frame(
         (None, None) => true,
         _ => false,
     };
-    let all = !same_level || state.scene.is_none() || state.sun.is_none_or(|was| dot(was, sun) < SUN_STEP_COS);
+    let new_scene = !same_level || state.scene.is_none();
+    let all = new_scene || state.sun.is_none_or(|was| dot(was, sun) < SUN_STEP_COS);
     let edited = state.revision != Some(revision);
     let mut boxes = Vec::new();
     let mut fixtures_changed = false;
@@ -557,7 +590,7 @@ pub fn frame(
         state.revision = Some(revision);
         reported = true;
     }
-    if !same_level || state.scene.is_none() || !boxes.is_empty() || fixtures_changed {
+    if new_scene || !boxes.is_empty() || fixtures_changed {
         state.level = level.clone();
         let all_grids: Vec<Arc<Grid>> = grids.values().cloned().collect();
         let scene = Arc::new(Scene { balance: Balance::for_map(running), ..Scene::new(&all_grids, instances, level) });
@@ -574,23 +607,32 @@ pub fn frame(
         .iter()
         .filter(|i| {
             let Some(entry) = state.entries.get_mut(&i.key) else { return true };
-            if all || boxes.iter().any(|b| box_near(*b, (i.lo, i.hi))) || !same_samples(&entry.model, &i.model) {
+            if new_scene || boxes.iter().any(|b| box_near(*b, (i.lo, i.hi))) || !same_samples(&entry.model, &i.model) {
+                entry.sky_valid = false;
                 return true;
             }
             // Remember a repaint so the following frames take the pointer fast path.
             if !Arc::ptr_eq(&entry.model, &i.model) {
                 entry.model = Arc::clone(&i.model);
             }
-            false
+            all
         })
         .collect();
     if let Some(scene) = state.scene.clone() {
         for item in &dirty {
             state.generation += 1;
             let generation = state.generation + 1;
-            let lit = state.entries.remove(&item.key).and_then(|e| e.lit);
-            state.entries.insert(item.key.clone(), Entry { asked: (generation, dirty.len()), lit, model: Arc::clone(&item.model) });
+            let old = state.entries.remove(&item.key);
+            let sky_valid = old.as_ref().is_some_and(|e| e.sky_valid);
+            let lit = old.and_then(|e| e.lit);
+            let sky = lit.as_ref().filter(|_| sky_valid).map(|l| SkyShares {
+                light: Arc::clone(&l.light), seen: l.sky_seen,
+            });
+            state.entries.insert(item.key.clone(), Entry {
+                asked: (generation, dirty.len()), lit, sky_valid, model: Arc::clone(&item.model),
+            });
             send(Job {
+                sky,
                 key: item.key.clone(),
                 generation,
                 scene: Arc::clone(&scene),
@@ -934,6 +976,27 @@ mod tests {
         let combined = bake(&scene, &points, Some(3), UP);
         assert_eq!(combined.light[..9], grid.light);
         assert_eq!(combined.light[9..], direct.light);
+    }
+
+    #[test]
+    fn moving_sun_reuses_sky_exactly_at_grid_and_rim_vertices() {
+        let roof = cube("shade", [1., -2., 0.7], [2., 3., 1.2]);
+        let mut points = vec![([0., 0., 0.], UP); 10];
+        for (i, p) in points.iter_mut().enumerate() {
+            p.0 = [(i % 3) as f32, (i / 3) as f32, 0.];
+        }
+        points[9] = ([0., 0., -0.5], [1., 0., 0.]);
+        for balance in [Balance::Level, Balance::Incursion] {
+            let scene = Scene { balance, ..Scene::new(&[], std::slice::from_ref(&roof), None) };
+            for lattice in [Some(3), None] {
+                let first = bake(&scene, &points, lattice, UP);
+                let sky = SkyShares { light: Arc::new(first.light), seen: first.sky_seen };
+                let sun = [-0.8, 0., 0.6];
+                let full = bake(&scene, &points, lattice, sun);
+                assert_ne!(first.sun_seen, full.sun_seen);
+                assert_eq!(sky.under(&scene, &points, sun), full);
+            }
+        }
     }
 
     #[test]

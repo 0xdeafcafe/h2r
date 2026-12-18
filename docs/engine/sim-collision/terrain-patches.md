@@ -139,7 +139,7 @@ appended keys in ascending order. The cap applies only to this call.
 | The sky's upper and lower colours, bounce and sun | Lighting Dynamic's outdoor record of the loaded world, read each frame: followed through the day under Dynamic, the authored day's under every other lighting; a plain day with no world | `built_light::sky`, `cluster_light::ClusterSet::outdoor` ([dynamic-cluster-light.md](../native-render/lighting/dynamic-cluster-light.md)) |
 | The light that casts | the live light's direction under Dynamic (the moon at night), else the world's sun | `built_light::to_light` |
 | Shadow reach | 64 wu: a ray looks that far for built ground (the level at any distance), and a change relights what lies within it in x and y | `REACH`, `changed`, `box_near` |
-| Sun step | 2 degrees: the sun's direction moves that far before every share is baked again; its colour and strength cost no bake | `SUN_STEP_COS` |
+| Sun step | 2 degrees. Only direct visibility changes with the sun. Geometry edits also invalidate the affected sky shares. Colour and strength change without a bake | `SUN_STEP_COS` |
 | Sky floor | 0.2: a crevice is never black; a face turned straight down takes 0.5 | `SKY_FLOOR`, `SKY_UNDER` |
 | Until a first bake comes back | the model draws open to the whole sky and sun (`source: "pending"`); a patch edited keeps its last bake until the next lands | `built_light::frame` |
 | `draft` instances | flat, no light a vertex | `instance_draw::lighting` |
