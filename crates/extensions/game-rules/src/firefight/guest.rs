@@ -986,7 +986,7 @@ pub async fn place_incursion_marine(
     anyhow::ensure!(
         p.team < 8
             && incursion_marine_zone(parts.squad, p.zone, p.count)
-            && kit.zones.len() == agent::hot::region::FLIGHTS + agent::hot::region::BEACHES
+            && kit.zones.len() == agent::hot::region::FLIGHTS + agent::hot::region::PATROLS
             && kit.bases.is_empty()
             && kit.factions.get(&p.character) == Some(&Faction::Human)
             && kit

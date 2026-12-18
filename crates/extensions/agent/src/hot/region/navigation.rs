@@ -51,6 +51,9 @@ pub struct Walk {
     /// Separate offshore component at the foot of the climb.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub beach: Option<Beach>,
+    /// The second offshore component, on a 96 or 128 wu island's plain.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub camp: Option<Beach>,
 }
 
 // The physical publisher retires its snapshot on any standalone edit or
@@ -345,6 +348,7 @@ fn bind(
             defender,
             lookout_cache: lookout::post(req, &prefix, grids, hulls, names),
             beach: None,
+            camp: None,
         },
         floors,
     ))
@@ -478,9 +482,16 @@ impl Pending {
                 ground,
                 &grids,
                 &hulls,
+                &names,
             )? {
                 walk.beach = Some(patrol);
                 prepared.floors.extend(saddle);
+                if let Some((camp, floors)) =
+                    beach::camp(req, &self.loaded.pf, ground, &grids, &hulls)?
+                {
+                    walk.camp = Some(camp);
+                    prepared.floors.extend(floors);
+                }
             }
             if let Some(old) = previous {
                 walk.generation = old.generation;
@@ -840,7 +851,7 @@ mod tests {
                 let grids = Terrain::new().with(&patches::collision_grids(&terrain));
                 let origin = 224. + 256. * f32::from(index - 1);
                 let cache = agent_proto::hot::lookout_path(origin, y.signum() as f32)[12];
-                let bind = |post| beach::bind(req, post, &pf, &terrain, &grids, &[]).unwrap();
+                let bind = |post| beach::bind(req, post, &pf, &terrain, &grids, &[], &[]).unwrap();
                 assert!(bind(None).is_none());
                 let (beach, floors) = bind(Some(cache)).unwrap();
                 assert_eq!(beach.posts, incursion::beach_posts(index, y).unwrap());
@@ -881,7 +892,7 @@ mod tests {
             let mut terrain = patches::Set::default();
             terrain.put_all(patches).unwrap();
             let grids = Terrain::new().with(&patches::collision_grids(&terrain));
-            beach::bind(req, cache, &pf, &terrain, &grids, hulls).unwrap()
+            beach::bind(req, cache, &pf, &terrain, &grids, hulls, &[]).unwrap()
         };
         let [west, _] = saddle(req);
         assert!(bind(vec![west], &[]).is_none());
@@ -906,6 +917,67 @@ mod tests {
         }
         let clear = floor_slab(381., 607.99, 608.01, 4.6, 4.6);
         assert!(bind(saddle(req).into(), &[clear]).is_some());
+    }
+
+    fn camp_floor(req: Request) -> [patches::Patch; 2] {
+        incursion::camp_quads(req.index, req.y).unwrap().map(|q| {
+            let [x, y, z] = q[0];
+            let at = [x, y].map(|v| (v / 32.).floor() as i32);
+            let mut patch = ground(req.index, at, 0);
+            Arc::make_mut(&mut patch.grid).z0 = (z * 512.) as i32;
+            patch
+        })
+    }
+
+    #[test]
+    fn native_camp_binds_its_own_two_sectors_and_needs_the_island_ground() {
+        use bots::nav::{Build, NavMesh};
+        let pf = Loaded::read(&loaded().0).unwrap().pf;
+        let mesh = NavMesh::from_pathfinding(&pf, &Build::default());
+        for index in 1..=4 {
+            for y in incursion::BEACH_OFFSETS {
+                let req = Request { index, y };
+                let bind = |patches: Vec<patches::Patch>, hulls: &[Hull]| {
+                    let mut terrain = patches::Set::default();
+                    terrain.put_all(patches).unwrap();
+                    let grids = Terrain::new().with(&patches::collision_grids(&terrain));
+                    beach::camp(req, &pf, &terrain, &grids, hulls).unwrap()
+                };
+                // A 64 wu island has no patches at the camp.
+                assert!(bind(saddle(req).into(), &[]).is_none());
+                let (camp, floors) = bind(camp_floor(req).into(), &[]).unwrap();
+                assert_eq!(camp.posts, incursion::camp_posts(index, y).unwrap());
+                assert!(!camp.causeway);
+                let [west, east] = camp.sectors.map(u32::from);
+                assert!(mesh.corridor(west, east).is_some());
+                let beach = incursion::beach(&pf, index, y).unwrap();
+                assert!(mesh.corridor(west, u32::from(beach.sectors[1])).is_none());
+                for (i, p) in camp.posts.into_iter().enumerate() {
+                    assert_eq!(mesh.locate(p, 0.25), Some(u32::from(camp.sectors[i % 2])));
+                    assert_eq!(floors[i % 2].surface, camp.surfaces[i % 2]);
+                }
+                // A crate on the floor between the guards refuses it.
+                let [a, b] = [camp.posts[0], camp.posts[1]];
+                let [x, py] = [0.5 * (a[0] + b[0]), a[1]];
+                let crate_top = floor_slab(py, x - 0.5, x + 0.5, 3.5, 3.5);
+                assert!(bind(camp_floor(req).into(), &[crate_top]).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn a_peninsula_marks_its_beach_for_the_crossing_guard() {
+        let req = Request { index: 3, y: -56 };
+        let pf = Loaded::read(&loaded().0).unwrap().pf;
+        let mut terrain = patches::Set::default();
+        terrain.put_all(saddle(req).into()).unwrap();
+        let grids = Terrain::new().with(&patches::collision_grids(&terrain));
+        let cache = Some(agent_proto::hot::lookout_path(736., -1.)[12]);
+        let bind = |names: &[&str]| beach::bind(req, cache, &pf, &terrain, &grids, &[], names);
+        assert!(!bind(&[]).unwrap().unwrap().0.causeway);
+        // Another destination's spit does not count.
+        assert!(!bind(&["live.2.causeway:0"]).unwrap().unwrap().0.causeway);
+        assert!(bind(&["live.3.causeway:0"]).unwrap().unwrap().0.causeway);
     }
 
     fn update() -> Changes {
@@ -1209,6 +1281,7 @@ mod tests {
                 surfaces: strip.surfaces,
                 sectors: strip.sectors,
                 posts: strip.posts,
+                causeway: false,
             }),
             ..old
         };

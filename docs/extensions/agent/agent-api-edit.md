@@ -645,6 +645,12 @@ checks headroom and support on the walk from the dismount to the bay.
 When both island patrol sectors have continuous flat ground and clearance,
 `walk.beach` reports their two `surfaces`, two `sectors` and four `posts`.
 The rifle can appear without the patrol. A beach has no AI path to shore.
+On a peninsula, where the region holds the destination's `causeway:0`,
+`walk.beach.causeway` is true.
+
+Beside a bound beach, a 96 or 128 wu island's camp binds on the same
+checks and reports `walk.camp` in the same shape. A 64 wu island has no
+ground there and never reports it.
 
 Region edits recheck existing flight floors and open road joins.
 Intact flights keep their generations.

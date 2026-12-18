@@ -1,5 +1,6 @@
 //! Each Incursion ramp has a zone with a separate stores order. Optional
-//! beach zones and orders follow the mainland banks in the same scenario.
+//! beach zones, then the larger islands' camp zones, and their orders
+//! follow the mainland banks in the same scenario.
 use super::{Order, ScenarioAi, Zone, hold_orders, hunt_orders};
 use anyhow::{Context, Result, ensure};
 use h1_campaign::ai::{
@@ -79,6 +80,22 @@ fn records_for(pf: &PathfindingData) -> Result<(Vec<Zone>, Vec<Order>)> {
                     .into_iter()
                     .enumerate()
                     .map(|(i, point)| (beach.sectors[i % 2], point)),
+            );
+            zones.push(patrol);
+        }
+    }
+    // Every camp follows every beach, in the same order.
+    for index in 1..=4 {
+        for y in BEACH_OFFSETS {
+            let camp = incursion::camp(pf, index, y).map_err(anyhow::Error::msg)?;
+            let mut patrol = empty_zone(zones.len());
+            add_area(
+                &mut patrol,
+                "camp",
+                camp.posts
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, point)| (camp.sectors[i % 2], point)),
             );
             zones.push(patrol);
         }
@@ -201,7 +218,7 @@ mod tests {
         incursion::append(&mut bsp).unwrap();
         let pf = pathfind::generate::generate(&bsp, 0, 0, &Default::default()).unwrap();
         let (zones, commands) = records_for(&pf).unwrap();
-        assert_eq!((zones.len(), commands.len()), (48, 168));
+        assert_eq!((zones.len(), commands.len()), (56, 176));
         assert_eq!(&commands[..160], orders(&zones[..FLIGHTS]).unwrap());
         for index in 1..=4 {
             for y in BEACH_OFFSETS {
@@ -230,6 +247,32 @@ mod tests {
                 assert_eq!(order.primary_areas[0].zone, (FLIGHTS + b) as i16);
                 assert_eq!(order.primary_areas[0].area, 0);
                 assert!(order.secondary_areas.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn camp_hold_orders_follow_every_beach_and_bind_both_camp_sectors() {
+        use incursion::{BEACHES, camp, camp_index};
+        let mut bsp = Bsp::default();
+        incursion::append(&mut bsp).unwrap();
+        let pf = pathfind::generate::generate(&bsp, 0, 0, &Default::default()).unwrap();
+        let (zones, commands) = records_for(&pf).unwrap();
+        for index in 1..=4 {
+            for y in BEACH_OFFSETS {
+                let c = camp(&pf, index, y).unwrap();
+                let k = BEACHES + camp_index(index, y).unwrap();
+                let zone = &zones[FLIGHTS + k];
+                assert_eq!(zone.name, format!("ff_drop_{}", FLIGHTS + k));
+                assert_eq!(zone.firing_positions.len(), 4);
+                for (i, p) in zone.firing_positions.iter().enumerate() {
+                    assert_eq!(p.position, c.posts[i]);
+                    assert_eq!(p.sector, u32::from(c.sectors[i % 2]));
+                }
+                let order = &commands[4 * FLIGHTS + k];
+                assert_eq!(order.name, format!("ff_hold_{}", 2 * FLIGHTS + k));
+                assert_eq!(order.primary_areas.len(), 1);
+                assert_eq!(order.primary_areas[0].zone, (FLIGHTS + k) as i16);
             }
         }
     }

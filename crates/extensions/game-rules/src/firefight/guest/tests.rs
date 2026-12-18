@@ -158,8 +158,8 @@ fn incursion_resolves_both_calm_and_both_hunt_banks() {
     let mut m = scenario();
     let flights = agent::hot::region::FLIGHTS;
     let base = 0x9_0000;
-    let beaches = agent::hot::region::BEACHES;
-    let count = (4 * flights + beaches) as u32;
+    let patrols = agent::hot::region::PATROLS;
+    let count = (4 * flights + patrols) as u32;
     pair(&mut m, SCNR + scenario::ORDERS.0, count, base);
     m.map(base, count * scenario::ORDERS.1);
     for i in 0..2 * flights {
@@ -168,13 +168,13 @@ fn incursion_resolves_both_calm_and_both_hunt_banks() {
         named(&mut m, hunt, &format!("ff_hunt_{i:02}"));
         named(&mut m, hold, &format!("ff_hold_{i:02}"));
     }
-    for i in 0..beaches {
+    for i in 0..patrols {
         let hold = base + (4 * flights + i) as u32 * scenario::ORDERS.1;
         named(&mut m, hold, &format!("ff_hold_{:02}", 2 * flights + i));
     }
     let kit = read_kit(&m).unwrap().unwrap();
-    assert_eq!(kit.hold_orders.len(), 2 * flights + beaches);
-    for i in 0..beaches {
+    assert_eq!(kit.hold_orders.len(), 2 * flights + patrols);
+    for i in 0..patrols {
         assert_eq!(kit.hold_orders[2 * flights + i], Some((4 * flights + i) as u16));
     }
     assert_eq!(kit.hunt_orders.len(), 2 * flights);
@@ -1064,7 +1064,7 @@ fn incursion_marine_only_leaves_the_ramp_for_the_single_opening_seat() {
 fn incursion_marine_takes_the_players_team_only_on_the_private_route() {
     let mut kit = layout();
     kit.bases.clear();
-    kit.zones = vec![kit.zones[0].clone(); agent::hot::region::FLIGHTS + agent::hot::region::BEACHES];
+    kit.zones = vec![kit.zones[0].clone(); agent::hot::region::FLIGHTS + agent::hot::region::PATROLS];
     kit.classes[1] = ("marine".into(), 1);
     kit.factions.insert(1, Faction::Human);
     let spot = plateau_spot(1., None);
