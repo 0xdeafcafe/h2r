@@ -462,8 +462,12 @@ impl Library {
     /// Halo 1's accumulators), so its state steps on ticks no consumer
     /// reads it. A game function that keeps one pass a tick in its state
     /// does no more work for an object read this tick already. An object
-    /// that no longer answers (deleted, its handle stale) leaves the set.
-    /// Everything else costs nothing here. Returns the objects evaluated.
+    /// deleted since its last answer ([`Self::live`] says no: its slot is
+    /// free or holds another object) leaves the set with its state, not
+    /// evaluated: `bab40` takes the body without a salt check, since every
+    /// retail caller holds a live handle, and a free slot's body is null.
+    /// An object that no longer answers leaves the set too. Everything else
+    /// costs nothing here. Returns the objects evaluated.
     pub fn tick(&mut self, m: &impl Memory, env: Env) -> usize {
         if self.ticking.is_empty() {
             return 0;
@@ -471,6 +475,10 @@ impl Library {
         let ticking: Vec<(u32, u32)> = self.ticking.drain().collect();
         let mut n = 0;
         for (handle, name) in ticking {
+            if !self.live(m, handle) {
+                self.states.remove(&handle);
+                continue;
+            }
             // An answer through the export puts the object back
             // (`Eval::native_export`).
             if self.value_in(m, env, handle, name, false).is_ok() {
@@ -478,6 +486,26 @@ impl Library {
             }
         }
         n
+    }
+
+    /// Whether `handle` names a live object, as the objects pool's
+    /// `datum_try_and_get` tests it: not none, its index under the pool's
+    /// high-water mark (`+38`), the header's salt word (`+0`, zero when
+    /// the slot is free) equal to the handle's high half, and a body.
+    pub fn live(&self, m: &impl Memory, handle: u32) -> bool {
+        if handle == NONE {
+            return false;
+        }
+        let header = || -> Option<(u16, u32)> {
+            let pool = m.u32(self.constants.globals.objects)?;
+            let high_water = m.u32(pool.wrapping_add(0x38))? as i32;
+            if (handle & 0xffff) as i32 >= high_water {
+                return None;
+            }
+            let at = m.u32(pool.wrapping_add(0x44))?.wrapping_add((handle & 0xffff) * 12);
+            Some((m.u16(at)?, m.u32(at.wrapping_add(8))?))
+        };
+        matches!(header(), Some((salt, body)) if salt != 0 && salt == (handle >> 16) as u16 && body != 0)
     }
 
     /// The objects [`Self::tick`] evaluates.

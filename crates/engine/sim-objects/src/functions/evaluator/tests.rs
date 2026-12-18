@@ -2060,6 +2060,7 @@ fn an_every_tick_export_runs_at_each_tick_close() {
     }
 
     let (mut ram, mut lib) = world();
+    live_headers(&mut ram);
     let mut natives = Natives::default();
     natives.register(Arc::new(Game));
     lib.natives = natives;
@@ -2074,8 +2075,122 @@ fn an_every_tick_export_runs_at_each_tick_close() {
         assert_eq!(lib.tick(&ram, ENV), 1);
         assert_eq!(lib.states[&OBJECT].outputs[0], n as f32);
     }
-    // A handle whose slot holds no object declines and is dropped.
+    // A handle whose slot holds no object is dropped.
     lib.ticking.insert(0x1234_0005, E1);
     assert_eq!(lib.tick(&ram, ENV), 1);
     assert_eq!(lib.ticking(), 1);
+}
+
+/// The objects pool's bookkeeping [`Library::live`] reads: the high-water
+/// mark past slot 2, and slots 1 and 2 holding [`OBJECT`] and [`PARENT`].
+fn live_headers(ram: &mut Ram) {
+    ram.set32(POOL + 0x38, 3);
+    ram.set16(HEADERS + 12, (OBJECT >> 16) as u16);
+    ram.set16(HEADERS + 2 * 12, (PARENT >> 16) as u16);
+}
+
+/// Guest memory as a Rust handler on a guest thread reads it: an unmapped
+/// address reads as 0 (a gap), and each such read is recorded.
+struct Guest<'a>(&'a Ram, std::cell::RefCell<Vec<u32>>);
+
+impl Memory for Guest<'_> {
+    fn u32(&self, at: u32) -> Option<u32> {
+        Some(self.0.u32(at).unwrap_or_else(|| {
+            self.1.borrow_mut().push(at);
+            0
+        }))
+    }
+    fn u16(&self, at: u32) -> Option<u16> {
+        Some(self.0.u16(at).unwrap_or_else(|| {
+            self.1.borrow_mut().push(at);
+            0
+        }))
+    }
+    fn u8(&self, at: u32) -> Option<u8> {
+        Some(self.0.u8(at).unwrap_or_else(|| {
+            self.1.borrow_mut().push(at);
+            0
+        }))
+    }
+}
+
+/// An object deleted after its every-tick export answered (its slot freed:
+/// salt and body zero, as a10's do) leaves `Library::tick`'s set with its
+/// state, unevaluated: no read through its null body (retail's `bab40` has
+/// no salt check, as its callers hold live handles). So does one whose slot
+/// another object took (a new salt).
+#[test]
+fn a_deleted_object_leaves_the_tick_unevaluated() {
+    use crate::functions::native::{self, Host, NativeFunction, NativeFunctions, Natives, Output};
+    use std::sync::Arc;
+
+    struct Step;
+    impl NativeFunction for Step {
+        fn value(&self, host: &mut dyn Host) -> Result<Output, Decline> {
+            let mut s = host.state();
+            s.outputs[0] += 1.0;
+            host.set_state(s);
+            Ok(Output { value: s.outputs[0], active: true })
+        }
+        fn every_tick(&self) -> bool {
+            true
+        }
+    }
+    struct Game;
+    impl NativeFunctions for Game {
+        fn name(&self) -> &'static str {
+            "ticking"
+        }
+        fn decode(&self, data: &[u8]) -> Option<Arc<dyn NativeFunction>> {
+            (data.first() == Some(&0xac)).then(|| Arc::new(Step) as Arc<dyn NativeFunction>)
+        }
+    }
+
+    for reuse in [false, true] {
+        let (mut ram, mut lib) = world();
+        live_headers(&mut ram);
+        let mut natives = Natives::default();
+        natives.register(Arc::new(Game));
+        lib.natives = natives;
+        let mark = blob(&mut ram, 1, 0xac, 0, [0, 0], [0.0, 0.0], &[]);
+        exports(&mut ram, DEF, 1);
+        export(&mut ram, RECORDS, 0, native::NATIVE, 40, E1, 0, 0.0, 0, mark);
+        assert_eq!(value(&mut lib, &ram, OBJECT, E1), Ok(found(1.0, 1)));
+        assert!(lib.live(&ram, OBJECT));
+        assert_eq!(lib.tick(&ram, ENV), 1);
+        if reuse {
+            // Another object in the slot: a new salt, a live body.
+            ram.set16(HEADERS + 12, 0xabd0);
+        } else {
+            ram.set16(HEADERS + 12, 0);
+            ram.set32(HEADERS + 12 + 8, 0);
+        }
+        assert!(!lib.live(&ram, OBJECT));
+        let guest = Guest(&ram, Default::default());
+        assert_eq!(lib.tick(&guest, ENV), 0);
+        assert_eq!(guest.1.borrow().as_slice(), &[] as &[u32], "reuse {reuse}");
+        assert_eq!(lib.ticking(), 0);
+        assert!(!lib.states.contains_key(&OBJECT));
+    }
+}
+
+/// [`Library::live`] is the pool's `datum_try_and_get` test: none, an index
+/// at or past the high-water mark, a salt that differs or is zero, and a
+/// null body are not live.
+#[test]
+fn live_tests_the_handle_as_datum_try_and_get() {
+    let (mut ram, lib) = world();
+    live_headers(&mut ram);
+    assert!(lib.live(&ram, OBJECT));
+    assert!(lib.live(&ram, PARENT));
+    assert!(!lib.live(&ram, NONE));
+    assert!(!lib.live(&ram, OBJECT ^ 0x0001_0000));
+    assert!(!lib.live(&ram, 0xabcd_0003));
+    ram.set32(POOL + 0x38, 2);
+    assert!(!lib.live(&ram, PARENT));
+    ram.set32(POOL + 0x38, 3);
+    ram.set32(HEADERS + 12 + 8, 0);
+    assert!(!lib.live(&ram, OBJECT));
+    ram.set16(HEADERS + 2 * 12, 0);
+    assert!(!lib.live(&ram, PARENT & 0xffff));
 }
