@@ -227,7 +227,13 @@ pub async fn type3<H: Callout>(h: &mut H, entry: u32, object: u32) {
             h.write_u32(l(0x48), 4);
             h.put_f32(l(0x88), intensity);
             h.put_f32(l(0x8c), intensity);
-            h.call("vehicle effects spawn 175fa0", GuestCall::new(SPAWN).args([l(0x48)])).await;
+            // f61bc advances EBX to this marker's position and retains
+            // that pointer through the spawn at f62c7.
+            h.call(
+                "vehicle effects spawn 175fa0",
+                GuestCall::new(SPAWN).ebx(row.wrapping_add(0x60)).args([l(0x48)]),
+            )
+            .await;
         }
 
         // `inc eax; movsx eax, ax; cmp eax, total; jl`.
@@ -415,6 +421,7 @@ async fn spawn_row<H: Callout>(h: &mut H, t: u32, ebx: u32, body: u32, def: u32)
     h.write_u32(l(0x50), 4);
     h.write_u32(l(0x90), intensity);
     h.write_u32(l(0x94), intensity);
-    h.call("vehicle effects spawn 175fa0", GuestCall::new(SPAWN).args([l(0x50)])).await;
+    // At f6649 EBX still points at the current row's direction end.
+    h.call("vehicle effects spawn 175fa0", GuestCall::new(SPAWN).ebx(ebx).args([l(0x50)])).await;
     true
 }

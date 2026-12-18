@@ -323,6 +323,10 @@ callee is still guest code.
 `vehicle_effects::type3` (`f6060`) and `type4` (`f62f0`) place the contact
 effects through the marker lookup `b8d30`, the sweep `1697c0`, the face
 `1201a0`, the chain point `1763a0` and the spawn `175fa0`.
+The spawn takes the effect descriptor on the stack. EBX points into the
+current marker row at the position (`+0x60`) for type 3 and the end of
+the direction (`+0x44`) for type 4.
+
 `vehicle_contact_sound::contact_sound` (`f6670`) walks the contacts with the
 `1dceb0` iterator and starts the slip and impact sounds. Each runs over the
 retail frame in guest memory, with the guest callees as callouts.
