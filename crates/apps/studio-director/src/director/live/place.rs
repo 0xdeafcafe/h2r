@@ -15,9 +15,19 @@ pub mod neural;
 type Point = [f32; 3];
 
 // Six rows, from the cell behind the start pad through column 38, use
-// 240 of the 256 live patches. Each seafront can host a four-patch
-// offshore island. The level seabed uses one convex hull per crossing.
+// 240 of the 256 live patches. One destination per run may raise an
+// offshore island on the 16 that remain; the creative policy enforces
+// one island per run. The level seabed uses one convex hull per crossing.
 pub const MAX_INDEX: u32 = 4;
+/// Patches of the opening and of each mainland destination.
+pub const MAINLAND_PATCHES: usize = 48;
+/// The most patches an island may add to its destination.
+pub const ISLAND_PATCHES_MAX: usize = 16;
+/// Patches the game holds at once (sim-collision `patches::MAX_PATCHES`).
+pub const LIVE_PATCHES: usize = 256;
+const _: () = assert!(
+    MAINLAND_PATCHES * (MAX_INDEX as usize + 1) + ISLAND_PATCHES_MAX <= LIVE_PATCHES
+);
 /// Full drivable width of the mainland launch in local slot coordinates.
 pub const COAST_LAUNCH: [f32; 2] = [88., 105.];
 /// Island-local shelter and the first exposed step around each shoulder.

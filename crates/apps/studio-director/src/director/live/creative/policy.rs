@@ -399,6 +399,7 @@ fn select(
         // Rank what the player will see. A forced tunnel uses this same
         // draw's section even when its unconstrained exit was a pass.
         menu.apply(slot, &mut plan, Some(section(&y)));
+        one_island(&mut plan.design, history);
         let rank = novelty(&plan.design, history, slot);
         let scale_bonus = if strategy == Strategy::Responsive {
             contrast(&plan.design, history)
@@ -456,6 +457,17 @@ fn select(
         "cover_prior":prior, "effective_exit_logit":exit_logit(scores[14],prior),
     });
     (plan, receipt)
+}
+
+// A run raises at most one island. The mainland fills 240 of the 256
+// collision patches, and one island may take all 16 that remain
+// (place::ISLAND_PATCHES_MAX). A later island draw keeps its shape and
+// becomes a seafront, the other side of the same cut control.
+fn one_island(d: &mut Design, history: &[Design]) {
+    let island = Some(Environment::Island);
+    if d.environment == island && history.iter().any(|old| old.environment == island) {
+        d.environment = Some(Environment::Seafront);
+    }
 }
 
 // Discourage repeating the same walk, even with a different fork or

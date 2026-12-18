@@ -17,6 +17,38 @@ fn coastal_cut_selects_two_different_biomes_without_changing_the_pier_route() {
 }
 
 #[test]
+fn a_run_raises_at_most_one_island() {
+    let mut scores = [0.; 22];
+    scores[9] = 1.;
+    scores[5] = 0.4;
+    let island = decode(&scores, 1, None).design;
+    assert_eq!(island.environment, Some(Environment::Island));
+    let mut later = island;
+    one_island(&mut later, &[]);
+    assert_eq!(later.environment, Some(Environment::Island));
+    one_island(&mut later, &[island]);
+    assert_eq!(later.environment, Some(Environment::Seafront));
+    assert_eq!((later.shape, later.kind), (island.shape, island.kind));
+
+    let mut raised = 0;
+    for seed in 0..48 {
+        let mut history = vec![opening(seed, 0).0];
+        for slot in 1..=MAX_INDEX {
+            let signals = [0.5, 1., 0., 0., 0., 0.];
+            let (plan, _) = propose(seed, slot, signals, &history, 0);
+            history.push(plan.design);
+        }
+        let islands = history
+            .iter()
+            .filter(|d| d.environment == Some(Environment::Island))
+            .count();
+        assert!(islands <= 1, "seed {seed}: {islands} islands");
+        raised += islands;
+    }
+    assert!(raised > 0);
+}
+
+#[test]
 fn sustained_travel_still_allows_changes_of_scale() {
     for (signals, preferred) in [
         ([1., 1., 0., 0., 0., 0.], Scale::Wide),
@@ -67,6 +99,7 @@ fn menu_constrains_candidates_before_ranking_and_preserves_the_terminal() {
                     _ => {}
                 }
             }
+            one_island(&mut expected.design, &history);
             assert_eq!(plan, expected, "bits {bits}, slot {slot}");
             if bits == 0 {
                 assert_eq!(

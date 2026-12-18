@@ -5,7 +5,7 @@ pub mod policy;
 
 use super::{
     gate::{Plan, Sequence},
-    place::{self, Design, MAX_INDEX, Place},
+    place::{self, Design, LIVE_PATCHES, MAX_INDEX, Place},
     watch::{MAX_GAP, Watch},
 };
 use crate::director::obs::Sample;
@@ -26,9 +26,9 @@ impl Counts {
     pub fn including(self, place: &Place) -> Result<Self, String> {
         let patches = self.patches + place.patches.len();
         let instances = self.instances + place.instances.len();
-        if patches > 256 || instances > 1024 {
+        if patches > LIVE_PATCHES || instances > 1024 {
             return Err(format!(
-                "route capacity exceeded: {patches}/256 patches, {instances}/1024 instances"
+                "route capacity exceeded: {patches}/{LIVE_PATCHES} patches, {instances}/1024 instances"
             ));
         }
         Ok(Self { patches, instances })
