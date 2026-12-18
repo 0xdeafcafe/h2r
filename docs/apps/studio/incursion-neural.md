@@ -30,14 +30,18 @@ run, comma-separated:
 | `pelican` | The opening Pelican flight (seed bit 2) |
 | `warthog` | The Warthog in that flight (bits 2 and 4) |
 | `marine` | A Marine passenger in the Warthog (bits 2, 4 and 5) |
-| `island` | The run's one island on destination 1 |
-| `causeway` | That island as a peninsula with a causeway (implies `island`) |
+| `island` | A seafront on destination 1 and the run's one island on destination 2, as the [route rules](#route-rules) require |
+| `causeway` | The same, with the island as a peninsula on a causeway (implies `island`) |
 | `carrier` | The capital ship on the first island visit with ten or more defenders, outside relief |
 
 The flags apply only to direct private play, not to rounds started from
 the Incursion menu or the lab. The other seed bits still come from the
-seed, so `--seed N` with the same list repeats the run. Code:
-[`Force`](../../../crates/apps/studio/src/director/live/brain.rs) and
+seed, so `--seed N` with the same list repeats the run.
+
+The island is forced only where the rules allow it, straight after a
+published seafront. If destination 1 falls back, its ladder tries the
+seafront first so destination 2 can still raise the island.
+Code: [`Force`](../../../crates/apps/studio/src/director/live/brain.rs) and
 [`MenuOptions::force_coast`](../../../crates/apps/studio-director/src/director/live/gate.rs).
 
 ### Rate a Director action
