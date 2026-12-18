@@ -289,6 +289,8 @@ A dune west of the launch offers a jump beside a [sand-capped shelf](../../../cr
 
 About 800 metres offshore, low rocks frame the [island landing](../../../crates/apps/studio/src/director/live/place/kit/landscape/island.rs) and shelter dismounts. Two stone supports follow the grade beneath the switchback. A guard light marks the turn and a downlight marks the lookout entrance. Recessed lights frame the [rifle bay](../../../crates/apps/studio/src/director/live/place/kit/landscape/island/cache.rs).
 
+The eastern reef tapers towards the water. In the [opening cove](../../../crates/apps/studio/src/director/live/place/kit/landscape/cove.rs), the first dry sample along the outer headland anchors a rock spur. Two smaller stones step down into the surf, leaving the central beach open.
+
 A lone sentry covers the eastern turn at the foot of the switchback. With eight or more mainland defenders, two sentries cover the landing from opposite sides. The dismount lane between them stays clear.
 
 On the mainland, a pair of tyre marks leads inland from the island crossing.

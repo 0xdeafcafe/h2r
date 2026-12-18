@@ -386,8 +386,11 @@ pub(super) fn dress(layout: &Layout, kit: &mut Kit, patches: &[Patch]) -> Result
         (17., -14. - 4. * cut, 2.5, 0.8, &wet),
         (14., -19. - 4. * cut, 2., 0.9, &wet),
     ] {
-        // The large upper joints break down into rounded, lower toes.
-        let bed = if rise >= 3. {
+        // The lower eastern hook still breaks the skyline from the sea.
+        // Taper its crest like the western tooth, keeping the broad shelf
+        // only at the foot of the taller western outcrop. Both cuts use
+        // the same eleven draws, preserving the downstream cover.
+        let bed = if rise >= 3. || (u > 0. && rise > 2.1) {
             ledge
         } else if rise > 2.1 {
             shore_bed
@@ -672,6 +675,23 @@ mod tests {
         use pathfind::incursion::{blocks_walk, obscures_posts};
         let cx = layout.x + ISLAND_U;
         let rocks = || reef.iter().flat_map(|i| &i.hulls);
+        // The broadest stone on the eastern approach should end in a
+        // narrow crown even when viewed straight along the wheel track.
+        let width = |face: &site::Face| {
+            let (lo, hi) = face.ring.iter().fold(
+                (f32::INFINITY, f32::NEG_INFINITY),
+                |(lo, hi), p| (lo.min(p[0]), hi.max(p[0])),
+            );
+            hi - lo
+        };
+        let hook = rocks()
+            .filter(|rock| {
+                rock.faces[0].ring.iter().all(|p| p[0] > cx && p[1].abs() < ISLAND_V)
+            })
+            .max_by(|a, b| width(&a.faces[0]).total_cmp(&width(&b.faces[0])))
+            .expect("missing eastern hook");
+        let base = width(&hook.faces[0]);
+        assert!(base > 7. && width(&hook.faces[1]) < 0.4 * base);
         let mut tidal = [0; 2];
         for rock in rocks() {
             let toe = &rock.faces[0].ring;

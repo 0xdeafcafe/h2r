@@ -40,13 +40,84 @@ pub(super) fn dress(
         fragment(&mut rng, ground, at(52.6, y - 2.7)?, 0.92, 0.38, rock)?,
         fragment(&mut rng, ground, at(57.9, y - 2.3)?, 0.65, 0.28, rock)?,
     ];
-    for (i, hulls) in [west, east].into_iter().enumerate() {
+
+    // At the outer headland follow the flooded face back to the first
+    // dry sample. Carry one joint out of the slope, breaking down to
+    // smaller, darker caps in the surf. The exposed heights start at the
+    // waterline; each buried toe still follows the actual seabed.
+    let mut point = 76.;
+    while point < 108. && at(point, -86.)?[2] < SEA_LEVEL {
+        point += ground.step;
+    }
+    let step = [point - 2.6, -87.5, SEA_LEVEL];
+    let tip = [point - 4.5, -89., SEA_LEVEL];
+    let spur = vec![
+        shore_bed(
+            &mut rng,
+            ground,
+            at(point, -86.)?,
+            5.4,
+            3.1 + 0.8 * f32::from(shape[3]) / 255.,
+            cliff,
+        )?,
+        fragment(&mut rng, ground, step, 3.2, 1.8, rock)?,
+        fragment(&mut rng, ground, tip, 1.6, 0.72, rock)?,
+    ];
+    for (i, hulls) in [west, east, spur].into_iter().enumerate() {
         kit.items.push(site::Instance {
             id: format!("{}.cove:{i}", kit.prefix),
             hulls,
         });
     }
     Ok(())
+}
+
+#[test]
+fn cove_spur_repeats_on_the_wet_edge_clear_of_the_drive_and_horizon() {
+    use crate::director::live::place::{Approach, Design, Exit, Kind, Layout, Scale, Side};
+    use pathfind::incursion::intersects;
+
+    fn spur(items: &[site::Instance]) -> &site::Instance {
+        items.iter().find(|i| i.id == "live.0.cove:2").unwrap()
+    }
+
+    for side in [Side::North, Side::South] {
+        for shape in [[0; 8], [255; 8], [161, 132, 44, 111, 65, 153, 25, 211]] {
+            let layout = Layout::start(Design {
+                approach: Approach::Switchback,
+                exit: Exit::Pass,
+                kind: Kind::Shore,
+                scale: Scale::Wide,
+                shape: Some(shape),
+                side,
+                ..Default::default()
+            });
+            let place = layout.solve().unwrap();
+            let point = spur(&place.instances);
+            assert_eq!(point, spur(&layout.structures(&place.patches).unwrap().0));
+            assert_eq!(point.hulls.len(), 3);
+            let mut wet = false;
+            let mut dry = false;
+            for h in &point.hulls {
+                for &[x, y, z] in &h.faces[0].ring {
+                    let bed = layout.ground_height(x, y);
+                    assert!(z < bed);
+                    wet |= bed < SEA_LEVEL;
+                    dry |= bed > SEA_LEVEL;
+                }
+                assert!(h.faces[1].ring.iter().all(|p| p[2] > SEA_LEVEL));
+                for &[x, y, _] in h.faces.iter().flat_map(|f| &f.ring) {
+                    assert!(x > 69. && (-94. ..-81.).contains(&y));
+                    // The view down the sand from the fork, yaw -1.07.
+                    assert!((x - 26.) * 1.07_f32.sin() + (y + 24.) * 1.07_f32.cos() > 4.);
+                }
+                let fork = [26., -24., 0.];
+                let surf = [48., -53., 0.];
+                assert!(!intersects(&h.planes, fork, surf, 0., 2.5, 1.5));
+            }
+            assert!(wet && dry);
+        }
+    }
 }
 
 #[test]
