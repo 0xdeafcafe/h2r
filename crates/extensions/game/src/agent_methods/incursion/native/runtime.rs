@@ -211,6 +211,16 @@ fn sentries(defenders: u8) -> usize {
     if defenders >= 8 { 2 } else { 1 }
 }
 
+fn sentry_post(posts: &[Point; 4], defenders: u8, local: usize) -> Point {
+    // Both banks put the foot of the switchback on the east. A lone
+    // guard takes that start but still owns the first shore squad slot.
+    if sentries(defenders) == 1 {
+        posts[1]
+    } else {
+        posts[local - BEACH_START]
+    }
+}
+
 // Each mainland order bank is exactly one entry per flight. The extra
 // island zones only have holds at the end of the last bank.
 fn mainland_order(
@@ -310,7 +320,7 @@ impl Job {
             let [x, y, z] = match deployment {
                 Deployment::Mainland => self.intent.post(i),
                 Deployment::Drop(s) => s.at,
-                Deployment::Beach { posts, .. } => posts[local - BEACH_START],
+                Deployment::Beach { posts, .. } => sentry_post(&posts, self.defenders, local),
             };
             let height = reserve.map(|s| cx.read(|m| s.height(m))).transpose()?;
             let top = height.map_or(z + 0.25, |h| h + 1.6);
@@ -678,6 +688,29 @@ mod tests {
             assert_eq!(zone_for(deck, &zones), Ok(i as u8));
             zones[i].starts[6].0[2] = deck[2];
             assert!(zone_for(deck, &zones).is_err());
+        }
+    }
+
+    #[test]
+    fn lone_guard_covers_the_switchback_and_keeps_the_dismount_clear() {
+        for index in 1..=4 {
+            let origin = 224. + 256. * f32::from(index - 1);
+            for y in [56, -56] {
+                let posts = beach_posts(index, y).unwrap();
+                let path = agent_proto::hot::lookout_path(origin, (y as f32).signum());
+                for defenders in 1..=7 {
+                    let guard = sentry_post(&posts, defenders, BEACH_START);
+                    assert_eq!(guard, posts[1]);
+                    // The drive ends at path[0]. Leave the parked Warthog
+                    // and the full three-unit player exclusion clear there.
+                    assert!(distance2(guard, path[0]) > 9.);
+                    assert!(distance2(guard, path[1]) < 1.);
+                }
+                for defenders in 8..=12 {
+                    assert_eq!(sentry_post(&posts, defenders, BEACH_START), posts[0]);
+                    assert_eq!(sentry_post(&posts, defenders, BEACH_START + 1), posts[1]);
+                }
+            }
         }
     }
 
