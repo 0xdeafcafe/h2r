@@ -62,6 +62,25 @@ fn cell_weights(values: &[[f32; 5]], k: usize) -> [u8; 4] {
     [255 - road - cliff - stone, stone, cliff, road]
 }
 
+// Forerunner paving is laid or it is not. Its field ramps over several
+// units (the yard window, the road-level fade, the 0.92 apron), and the
+// terrain blends paint linearly, so a part weight showed the floor's
+// glyphs through the grass as see-through strips and plates. Where the
+// fourth layer is the floor (not sand, which feathers on purpose), keep
+// only a narrow edge, which the terrain shader breaks up, and give the
+// rest back to the other layers in their own proportions.
+fn lay_floor([grass, stone, cliff, road]: [u8; 4]) -> [u8; 4] {
+    let laid = (ease((f32::from(road) / 255. - 0.42) / 0.16) * 255.).round() as u8;
+    let (rest, left) = (u32::from(255 - road), u32::from(255 - laid));
+    if rest == 0 {
+        return [255 - laid, 0, 0, laid];
+    }
+    let share = |w: u8| ((u32::from(w) * left + rest / 2) / rest) as u8;
+    let (stone, cliff) = (share(stone), share(cliff));
+    let cliff = cliff.min(255 - laid - stone);
+    [255 - laid - stone - cliff, stone, cliff, laid]
+}
+
 // Road stations on opposite sides of the crown, both on the waypoint grid.
 pub(super) const HIGH_TURN: f32 = 68.;
 pub(super) const LOW_TURN: f32 = 104.;
@@ -739,6 +758,7 @@ impl Layout {
                         values.push(self.sample(u, y));
                     }
                 }
+                let floor = materials[3] == mats[3];
                 let mut weights = Vec::with_capacity(CELLS * CELLS * 4);
                 for r in 0..CELLS {
                     for c in 0..CELLS {
@@ -762,7 +782,7 @@ impl Layout {
                         } else {
                             cell_weights(&values, k)
                         };
-                        weights.extend(paint);
+                        weights.extend(if floor { lay_floor(paint) } else { paint });
                     }
                 }
                 let z0 = -12 * 512;
@@ -811,9 +831,55 @@ mod tests {
         assert_eq!(paint(0., 0., 0.), 255);
         assert_eq!(paint(0., 0.115, 0.115), 255);
         assert!((1..255).contains(&paint(0., 0.225, 0.225)));
+        // Laid, the floor keeps only a narrow edge of part weights and
+        // returns the rest to the other layers in proportion.
+        assert_eq!(lay_floor([20, 10, 0, 225]), [0, 0, 0, 255]);
+        assert_eq!(lay_floor([150, 50, 0, 55]), [191, 64, 0, 0]);
+        assert!((100..160).contains(&lay_floor([100, 27, 0, 128])[3]));
+        for road in 0..=255u8 {
+            let w = lay_floor([255 - road, 0, 0, road]);
+            assert_eq!(w.map(u16::from).iter().sum::<u16>(), 255);
+            assert!(w[3] == 0 || w[3] == 255 || (95..=150).contains(&road), "{road}: {w:?}");
+        }
         assert_eq!(paint(0., 0., 1.), 0);
         assert_eq!(paint(1., 0., 0.), 0);
         assert_eq!(paint(0., 1., 0.), 0);
+    }
+
+    // Seed 7's ridge and gorge legs on 2026-12-18 (look-7 tour): five
+    // grass cells carried part of the floor for every one fully paved, so
+    // its glyphs showed through the grass.
+    #[test]
+    fn forerunner_paving_is_laid_whole_not_see_through() {
+        use crate::director::live::place::Environment;
+        let legs = [
+            (1, Kind::Landing, Environment::Ridge, Exit::Pass, [97, 191, 218, 119, 97, 144, 191, 75]),
+            (2, Kind::Freight, Environment::Gorge, Exit::Tunnel, [156, 176, 96, 206, 157, 74, 148, 238]),
+            (4, Kind::Landing, Environment::Ridge, Exit::Pass, [96, 198, 72, 212, 82, 104, 55, 71]),
+        ];
+        for (index, kind, environment, exit, shape) in legs {
+            let design = Design {
+                kind,
+                environment: Some(environment),
+                exit,
+                approach: Approach::Switchback,
+                shape: Some(shape),
+                ..Design::default()
+            };
+            let place = crate::director::live::place::build(index, &design).unwrap();
+            let (mut whole, mut part) = (0, 0);
+            for patch in place.patches.iter().filter(|p| p.materials[3] == "starter/forerunner_floor") {
+                for w in patch.weights.chunks(4) {
+                    match w[3] {
+                        230.. => whole += 1,
+                        26..=229 => part += 1,
+                        _ => {}
+                    }
+                }
+            }
+            assert!(whole > 1000, "{environment:?}: {whole} paved cells");
+            assert!(part * 5 < whole, "{environment:?}: {part} part-paved for {whole} paved");
+        }
     }
 
     #[test]
