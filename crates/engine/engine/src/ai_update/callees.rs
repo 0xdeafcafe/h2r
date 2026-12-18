@@ -122,9 +122,11 @@ pub const TABLE: &[Callee] = &[
     callee(0x0011e130, "math_11e130"),
     level(0x0011e5e0, "coll_11e5e0"),
     level(0x0011ea30, "coll_11ea30"),
-    callee(0x0013e270, "cache_13e270"),
-    callee(0x0013e2d0, "cache_13e2d0"),
-    callee(0x0013e320, "cache_13e320"),
+    // The sight cache (`[0x557c6c]`, an lruv hash `13e1a0` built): insert, find and remove touch
+    // the cache's own block and its hash proc, which no store mirrors.
+    level(0x0013e270, "cache_13e270"),
+    level(0x0013e2d0, "cache_13e2d0"),
+    level(0x0013e320, "cache_13e320"),
     callee(0x00141590, "math_141590"),
     callee(0x001420f0, "math_1420f0"),
     callee(0x00142570, "obj_142570"),
@@ -134,7 +136,9 @@ pub const TABLE: &[Callee] = &[
     callee(0x00142a60, "math_142a60"),
     level(0x0014a280, "coll_14a280"),
     callee(0x0015e020, "game_15e020"),
-    callee(0x001697c0, "coll_1697c0"),
+    // The vector test reads the objects (their collision and pass-through) and writes only its
+    // result record, which is the call's block.
+    getter(0x001697c0, "coll_1697c0", OBJECTS),
     callee(0x0016a040, "coll_16a040"),
     callee(0x001a6d80, "ai_1a6d80"),
     callee(0x001a79e0, "behaviour_1a79e0"),
