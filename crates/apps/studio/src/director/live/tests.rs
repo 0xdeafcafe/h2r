@@ -304,7 +304,7 @@ impl Game {
                     self.elapsed_during_reveals += 480;
                 }
                 if self.tick == 96 {
-                    assert_eq!(obs["index"], 5);
+                    assert_eq!(obs["index"], 4);
                     state.phase = "stopping";
                 }
                 assert!(self.tick <= 96);
@@ -795,6 +795,9 @@ impl GameLink for Game {
                     "at":{"map_ticks":now+if params["action"]=="start" {79} else {0}},
                     "objective_complete":complete,"alive":if traversal {0} else {2}})
             }
+            "incursion.run" => json!({"epoch":params["epoch"],"seed":params["seed"]}),
+            "incursion.extraction" => json!({"accepted":true,"at":params["at"],"extracted":false}),
+            "incursion.extraction.status" => json!({"accepted":true,"extracted":false}),
             _ => panic!("unexpected game call {method}"),
         })
     }
@@ -920,21 +923,16 @@ fn native_crossings_size_defenders_and_require_every_identity_before_completion(
         let fault = Fault::NativeJourney { missing_defender };
         let (game, rows, result) = trial_source(false, fault, true, Some(42));
         assert_eq!((game.commits, game.webs, game.redirects), (5, 12, 0), "{result:?}");
-        let visits = if missing_defender { 4 } else { 5 };
-        assert_eq!(game.starts.len(), visits, "{result:?}");
-        assert_eq!(game.stops, (1..=visits as u64).collect::<Vec<_>>());
+        // Destination 4's completed objective offers the extraction.
+        // Driving back to site 1 afterwards is no revisit.
+        assert_eq!(game.starts.len(), 4, "{result:?}");
+        assert_eq!(game.stops, (1..=4).collect::<Vec<_>>());
+        assert!(rows.iter().all(|r| r["kind"] != "revisit"));
         if !missing_defender {
-            let revisit = &game.starts[4]["native"];
-            assert_eq!(revisit["site"], 1);
-            assert_eq!(revisit["commit"], 53);
-            assert_eq!(
-                revisit["generation"],
-                game.starts[0]["native"]["generation"]
-            );
-            assert!(
-                rows.iter()
-                    .any(|r| r["kind"] == "revisit" && r["site"] == 1)
-            );
+            let offer = rows.iter().find(|r| r["kind"] == "extraction").unwrap();
+            assert_eq!((offer["index"].as_u64(), offer["why"].as_str()), (Some(4), Some("objective_complete")));
+            assert_eq!(offer["reply"]["accepted"], true);
+            assert!(rows.iter().all(|r| r["kind"] != "summary"));
         }
         for (i, start) in game.starts.iter().take(4).enumerate() {
             let index = i + 1;

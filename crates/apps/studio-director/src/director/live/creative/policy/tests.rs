@@ -654,7 +654,8 @@ fn five_hundred_routes_keep_the_rules_and_their_variety() {
 #[test]
 fn a_forced_island_or_causeway_follows_a_forced_seafront_for_every_seed() {
     use crate::director::live::creative::{ATTEMPTS, Counts, fallbacks, opening};
-    let build = |seed, slot, history: &[Design], previous, counts: Counts, menu| {
+    use crate::director::live::place::Place;
+    fn build(seed: u32, slot: u32, history: &[Design], previous: &Place, counts: Counts, menu: MenuOptions) -> (Plan, Place, Counts) {
         (0..ATTEMPTS)
             .find_map(|attempt| {
                 let (plan, _) = propose_with_menu(seed, slot, NEUTRAL, history, attempt, menu, None);
@@ -662,7 +663,7 @@ fn a_forced_island_or_causeway_follows_a_forced_seafront_for_every_seed() {
                 Some((plan, place, total))
             })
             .unwrap_or_else(|| panic!("seed {seed} rejected every forced slot {slot}"))
-    };
+    }
     for causeway in [false, true] {
         let menu = MenuOptions::default().with_forced_coast(!causeway, causeway);
         for seed in [0, 1, 7, 42, 1234, 0xdead_beef] {
