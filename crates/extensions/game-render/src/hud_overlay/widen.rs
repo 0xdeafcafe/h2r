@@ -221,8 +221,9 @@ pub fn extensions(overlay: &Overlay, fit: Fit) -> Vec<Extension> {
         let tile_x = repeats(wrap, planes().map(|uv| uv[0]));
         let tile_y = repeats(wrap, planes().map(|uv| uv[1]));
         let bar = is_bar(x, y);
-        // Background art keeps the full view on its axis: nothing to extend.
-        let keep = native_render::ui_fit::background(item.kind, &src, fit);
+        // Background art and the fade keep the full view on their axes:
+        // nothing to extend.
+        let keep = native_render::ui_fit::kept(item, &src, fit);
         let item_fit = native_render::ui_fit::item_fit(fit, keep);
         let whole = |r: (f32, f32)| (vec![(r.0, r.1, 0.0, 1.0)], false);
         // A mark not touching an edge moves ([`anchors`]); it does not grow.

@@ -439,9 +439,12 @@ Background art is classified before the fit (`native_render::ui_fit::background`
 |---|---|---|
 | Edge to edge | an axis-aligned quad or fill reaching both canvas edges on a shrunk axis | the title backdrop, a full-view fade, the dialog dim |
 | Long bitmap | a quad reaching one canvas edge whose whole bitmap at its drawn scale (piece length over the share of the texture it shows) is at least the canvas length | the main menu's scrolling strips |
+| Whole view | an item marked `OverlayItem::whole_view`, on both axes: the HUD's screen rectangle when it covers its whole window (`native_hud::screen_rect`) and the fade (`native_hud::fade`) | the black overlay at a round's start, over each split-screen view |
 | Bar, panel, tab, text, model view | keeps the fit (a bar and an edge panel grow strips as above) | the title bar, a list's panel |
 
-`ui_fit::fit_overlay` places the list: every item is mapped in its own fit (`item_fit`: the shrunk axes a background piece keeps are the identity, so it spans the window on that axis and still fits the other), its clip likewise; glyphs and the rest take the menu fit. The fit's maths are `canvas_fit` (`window_fit`, `map_point`, `map_rect`; `render_bridge::ui_layout` re-exports them). The classification takes the canvas as the view, so a menu inside a split-screen viewport fits about that viewport's centre with the canvas's edges as its edge test.
+`ui_fit::fit_overlay` places the list: every item is mapped in its own fit (`item_fit`: the shrunk axes a background piece keeps are the identity, so it spans the window on that axis and still fits the other), its clip likewise; glyphs and the rest take the menu fit. The fit's maths are `canvas_fit` (`window_fit`, `map_point`, `map_rect`; `render_bridge::ui_layout` re-exports them).
+
+The classification takes the canvas as the view, so a menu inside a split-screen viewport fits about that viewport's centre with the canvas's edges as its edge test. A fill over a split-screen view reaches no canvas edge on the inner side, so it is marked whole-view where it is made (`ui_fit::kept`), and the widen makes no strips for it. Test: `ui_fit::hud_place_tests::a_split_views_whole_view_fill_keeps_its_whole_view_under_a_fit`.
 
 ```
  wide window (16:10)                      tall window (9:16)

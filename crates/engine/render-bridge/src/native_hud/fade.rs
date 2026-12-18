@@ -194,6 +194,9 @@ pub fn plan(fade: &Fade, size: [u32; 2]) -> Result<Overlay, &'static str> {
     let item = &mut overlay.items[0];
     item.material.program = Program::Shader { tag: 0 };
     item.color_write = OverlayItem::RGB_WRITE;
+    // The fade is the view's whole rectangle: it draws at the full view
+    // under whatever UI fit is in force where it is placed.
+    item.whole_view = true;
     if constant {
         let c = fade.constant();
         item.blend_constant = [16, 8, 0, 24].map(|s| (((c >> s) & 0xff) as f64 / 255.0) as f32);
@@ -321,6 +324,7 @@ mod tests {
         assert_eq!(slots, [ViewSlot::Hud, ViewSlot::Fade, ViewSlot::Ui]);
         let item = &scene.items[1];
         assert_eq!(item.kind, OverlayKind::Fill);
+        assert!(item.whole_view, "the fade covers its view under any fit");
         assert_eq!(item.material.program, Program::Shader { tag: 0 });
         assert_eq!(item.clip, ClipRect::full(size));
         assert_eq!(item.shader_words.as_deref(), Some(&psdef(&f)[..]));

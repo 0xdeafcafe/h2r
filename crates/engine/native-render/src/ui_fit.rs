@@ -78,6 +78,20 @@ pub fn background(kind: OverlayKind, v: &[OverlayVertex], fit: Fit) -> [bool; 2]
     [axis(0, x), axis(1, y)]
 }
 
+/// The axes along which `item` (its four corners `v`) keeps the full view
+/// under `fit`: both for an item that covers its whole view
+/// (`OverlayItem::whole_view`: the fades, a screen rectangle over the
+/// view), otherwise [`background`]. A split-screen view spans only its
+/// part of the canvas, so the edge-to-edge rule alone would fit such an
+/// item about the view's centre and leave the view's inner edge
+/// uncovered.
+pub fn kept(item: &frame_scene::OverlayItem, v: &[OverlayVertex], fit: Fit) -> [bool; 2] {
+    if item.whole_view {
+        return [true; 2];
+    }
+    background(item.kind, v, fit)
+}
+
 /// `fit` with the axes in `keep` left at the full view.
 pub fn item_fit(fit: Fit, keep: [bool; 2]) -> Fit {
     let mut f = fit;
@@ -91,13 +105,13 @@ pub fn item_fit(fit: Fit, keep: [bool; 2]) -> Fit {
 }
 
 /// Places a menu list's positions and clips in `fit`, each item in its own
-/// ([`background`], [`item_fit`]): widgets and text uniformly, background art
-/// at the full view.
+/// ([`kept`], [`item_fit`]): widgets and text uniformly, background art
+/// and the fade at the full view.
 pub fn fit_overlay(overlay: &mut Overlay, fit: Fit) {
     let mut per_vertex = vec![fit; overlay.vertices.len()];
     let mut per_item = Vec::with_capacity(overlay.items.len());
     for item in &overlay.items {
-        let keep = background(item.kind, overlay.vertices_of(item), fit);
+        let keep = kept(item, overlay.vertices_of(item), fit);
         let own = item_fit(fit, keep);
         if let Some(range) = per_vertex.get_mut(item.vertices.start as usize..item.vertices.end as usize) {
             range.fill(own);
@@ -394,6 +408,28 @@ mod hud_place_tests {
     fn quad(overlay: &mut Overlay, slot: ViewSlot) {
         overlay.push_fill(ClipRect::full(overlay.size), [0.0, 0.0, 640.0, 480.0], [1.0; 4], OverlayBlend::ALPHA).unwrap();
         overlay.set_slot(slot);
+    }
+
+    /// A split-screen view's whole-view fill covers its view under the
+    /// view's uniform fit (16:9 about the top-left view's centre, x
+    /// narrowed to 0.75); the same fill not marked is fitted.
+    #[test]
+    fn a_split_views_whole_view_fill_keeps_its_whole_view_under_a_fit() {
+        let fit = [0.75, 1.0, 40.0, 0.0];
+        let left_half = |whole_view| {
+            let mut o = Overlay::new([640, 480]);
+            o.push_fill(ClipRect { x: 0, y: 0, width: 320, height: 240 }, [0.0, 0.0, 320.0, 240.0], [0.0, 0.0, 0.0, 1.0], OverlayBlend::ALPHA).unwrap();
+            o.items[0].whole_view = whole_view;
+            fit_overlay(&mut o, fit);
+            o
+        };
+        let whole = left_half(true);
+        let v = whole.vertices_of(&whole.items[0]);
+        assert_eq!((v[0].position, v[2].position), ([0.0, 0.0], [320.0, 240.0]), "the fill reaches the view's inner edge");
+        assert_eq!(whole.items[0].clip, ClipRect { x: 0, y: 0, width: 320, height: 240 });
+        let art = left_half(false);
+        let v = art.vertices_of(&art.items[0]);
+        assert_eq!((v[0].position, v[2].position), ([40.0, 0.0], [280.0, 240.0]), "unmarked art keeps the fit");
     }
 
     /// The HUD slot's items go to the plane and the fade's stay.

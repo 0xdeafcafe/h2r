@@ -361,6 +361,13 @@ pub struct OverlayItem {
     /// stands it where it is read, not at the retail line's corner
     /// (docs/extensions/game/vr-head-look.md, "The pickup cue").
     pub prompt: bool,
+    /// The item covers its view's whole rectangle (a fade or a screen
+    /// rectangle over the view): it draws at the full view whatever UI
+    /// fit is in force where it is placed, as D3D's viewport drew it. A
+    /// split-screen view spans only its part of the canvas, so the fit's
+    /// own edge-to-edge rule (`native_render::ui_fit::background`) does
+    /// not see it as the whole view.
+    pub whole_view: bool,
     /// The overlay slot the item draws in: [`ViewSlot::Hud`],
     /// [`ViewSlot::Fade`] or [`ViewSlot::Ui`] (the default).
     pub slot: ViewSlot,
@@ -517,6 +524,7 @@ impl Overlay {
             reticle: false,
             marker: false,
             prompt: false,
+            whole_view: false,
             slot: ViewSlot::Ui,
         });
         Ok(self.items.len() as u32 - 1)
@@ -586,6 +594,7 @@ impl Overlay {
             reticle: false,
             marker: false,
             prompt: false,
+            whole_view: false,
             slot: ViewSlot::Ui,
         });
         Ok(self.items.len() as u32 - 1)
@@ -615,6 +624,7 @@ impl Overlay {
             reticle: false,
             marker: false,
             prompt: false,
+            whole_view: false,
             slot: ViewSlot::Ui,
         });
         self.items.len() as u32 - 1

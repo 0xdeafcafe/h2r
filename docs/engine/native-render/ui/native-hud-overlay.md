@@ -166,7 +166,7 @@ The widgets' gate (`0x00139596`..`0x001395a9`, `one_frame::hud::widgets_shown`):
 | navpoints `0x0019188c`, `0x0024da7d`; messages `0x0024cf66`; the engine's HUD `0x0015ea50`; indicators `0x00200462`; training `0x001e6fe0` | their state and layout | shader quads (`HUD_QUAD_SETUP`), strings (`STRING_DRAW`), the UI's inline rectangle (`0x0004b252`) |
 | `HUD_SENSOR_DRAW` | Rust's call ([the motion sensor in Rust](#the-motion-sensor-in-rust)), behind the Halo 1 HUD's hook | Rust's |
 | the teammates' markers `0x00192129` (not called) | `one_frame::hud::markers`: in a campaign (`[[0x004e6948] + 8]` 1) and out of a cinematic, each teammate with a unit other than the user's player: its head marker (`0x000caf60`) into the view (`0x00142570`) and the window (`0x00030710`), the HUD globals' bitmap 9 (`0x0013e615`, `0x00137610`) when resident (`0x00012360`) | one quad of `0x0013e703`'s corners (blend mode 7, `native_hud::ui_overlay::bitmaps::screen_image`) through `native_hud::place_part`; `0x00191fd8`, `0x0013e703` and its `0x00052040` do not run |
-| `HUD_BLACK_OVERLAY` and its respawn text `0x00161420` | the spawn fade's state | screen rectangles: `SCREEN_RECTS_BEGIN` `0x00036580` is a `ret`, `SCREEN_RECT` `0x00036880` one fill in the view's window (`native_hud::screen_rect`) |
+| `HUD_BLACK_OVERLAY` and its respawn text `0x00161420` | the spawn fade's state | screen rectangles: `SCREEN_RECTS_BEGIN` `0x00036580` is a `ret`, `SCREEN_RECT` `0x00036880` one fill in the view's window (`native_hud::screen_rect`); a fill over the whole window is `whole_view` and draws over the whole view at any UI fit |
 
 `native_hud::walk_definitions` walks the current record ([the
 definitions in Rust](#the-definitions-in-rust)). The overlay decodes

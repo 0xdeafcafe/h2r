@@ -177,8 +177,8 @@ pub fn screen_rect(mem: &dyn GuestMemory, colour: u32, rect: u32) -> Result<Opti
     let [top, left, bottom, right] = [top, left, bottom, right].map(|v| v.map(f32::from).map_err(|_| "the rectangle"));
     let [top, left, bottom, right] = [top?, left?, bottom?, right?];
     let window = scene_extract::hud::WINDOW;
-    let origin = [half(window, 1), half(window, 0)].map(|v| v.map(f32::from).map_err(|_| "the window"));
-    let [x, y] = [origin[0]?, origin[1]?];
+    let corners = [half(window, 1), half(window, 0), half(window, 3), half(window, 2)].map(|v| v.map(f32::from).map_err(|_| "the window"));
+    let [x, y, x1, y1] = [corners[0]?, corners[1]?, corners[2]?, corners[3]?];
     let f = |k: u32| mem.u32(colour + 4 * k).map(f32::from_bits).map_err(|_| "the colour");
     let [a, r, g, b] = [f(0)?, f(1)?, f(2)?, f(3)?];
     if right <= left || bottom <= top {
@@ -188,6 +188,9 @@ pub fn screen_rect(mem: &dyn GuestMemory, colour: u32, rect: u32) -> Result<Opti
     let mut part = Overlay::new(size);
     part.push_fill(ClipRect::full(size), [x + left, y + top, x + right, y + bottom], [r, g, b, a], OverlayBlend::ALPHA)
         .map_err(|_| "the overlay")?;
+    // A rectangle over the whole window (the round's fade from black)
+    // covers its view at any fit (`OverlayItem::whole_view`).
+    part.items[0].whole_view = left <= 0.0 && top <= 0.0 && right >= x1 - x && bottom >= y1 - y;
     Ok(Some(part))
 }
 
@@ -261,6 +264,12 @@ mod tests {
         let item = &part.items[0];
         assert_eq!(item.kind, frame_scene::OverlayKind::Fill);
         assert_eq!(item.material.blend, OverlayBlend::ALPHA);
+        let v = part.vertices_of(item);
+        assert_eq!((v[0].position, v[2].position), ([320.0, 240.0], [640.0, 480.0]));
+        assert!(item.whole_view, "the rectangle covers the whole window: it draws at the full view under any fit");
+        // A rectangle inside the window is laid out like other art.
+        m.put_u16(rect + 6, 300);
+        assert!(!screen_rect(&m, colour, rect).unwrap().expect("one fill").items[0].whole_view);
         // An empty rectangle draws nothing.
         m.put_u16(rect + 6, 0);
         assert!(screen_rect(&m, colour, rect).unwrap().is_none());

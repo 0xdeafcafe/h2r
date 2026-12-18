@@ -50,10 +50,16 @@ view's world stages to its viewport after this note's commit
 weapon cut at its own view's edges. The clip is a scissor and does not
 change the numbers above.
 
-Also seen, still open: for Lockout's first second or two with 4 players,
-each view is black except the 160 target pixels (40 of the game's)
-beside the screen's vertical centre line. The strip shows that view's world and HUD in place,
-and it does not fade (`render.capture` at map ticks 3 to 40).
+Also seen: for a round's first second or two, each split view was black
+except a strip of it beside the screen's centre line (160 target pixels at
+4 players). The black is the HUD's screen rectangle over the whole view
+(`0x00036880`, found in `render.scene {"dump": true}`'s overlay: one
+`Fill` per view, its rectangle the view's), placed in the view's menu fit
+about its centre and widened only on its canvas-edge side. Such a fill is
+now marked whole-view and draws over its whole view
+([native-menus-overlay.md](../../../engine/native-render/ui/native-menus-overlay.md#widescreen-menus));
+`render.capture` at map ticks 3 to 43 on 4-player Lockout and 8 to 30 on
+2-player Lockout shows each view evenly black, then the game.
 
 Reproduce: `h2 play --level lockout --variant slayer --endless --players 4`
 with `H2_AGENT` set, then the steps above through `h2 agent`.
