@@ -343,6 +343,11 @@ fn beach_wear(x: f32, y: f32, ripple: f32, stone: f32) -> f32 {
 mod headland;
 mod landing;
 
+/// Half the island draws turn the high ground to turf (shape byte 1).
+pub(super) fn grassy_island(shape: [u8; 8]) -> bool {
+    shape[1] >= 128
+}
+
 /// A split ridge runs down to a hook of sand on the east. Only the approach
 /// and the two neighbouring equipment pads have a prescribed grade.
 pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
@@ -404,13 +409,28 @@ pub(super) fn island(shape: [u8; 8], u: f32, v: f32) -> [f32; 5] {
     let z = mix(bed, mix(apron_z, 2.5 + relief_z, strand), rim);
     let rock = ease(crown.max(tooth).max(spur * 0.7) * 1.65) * (1. - reserve);
     let rock = rock * (1. - scree);
-    let sand = 1. - ease((z - SEA_LEVEL - 1.1 + 0.16 * bend) / 1.15);
+    // A grassy island keeps only a narrow rim of sand, then a band of
+    // shingle below the turf. The sandy island carries sand far uphill.
+    let grassy = grassy_island(shape);
+    let sand = if grassy {
+        1. - ease((z - SEA_LEVEL - 0.3 + 0.12 * bend) / 0.55)
+    } else {
+        1. - ease((z - SEA_LEVEL - 1.1 + 0.16 * bend) / 1.15)
+    };
     let gravel = -0.38 + 0.32 * crag + 0.19 * stone;
+    let gravel = if grassy {
+        let rim = window(z - SEA_LEVEL + 0.1 * bend, 0.15, 0.45, 0.85, 1.3);
+        gravel.max(-0.25 + 0.62 * rim * ease(0.55 + 0.5 * stone + 0.4 * crag))
+    } else {
+        gravel
+    };
     let ripple = value(241, [x / 6.8, (y + x * 0.18) / 3.2, cut]);
     // At standing height the convex landing hides most of the wet sand.
     // Carry a dry drift over the lip and up the west side of the drive.
     let drift = -y - 1.5 - 0.27 * x + 3. * ripple + 2. * stone;
-    let sand = sand.max(drive * ease(drift / 10.));
+    // On the grassy island only the wheel lane keeps its sand.
+    let carry = if grassy { 1. - ease((x.abs() - 2.5) / 2.) } else { drive };
+    let sand = sand.max(carry * ease(drift / 10.));
     // Let tongues of shingle reach inland between the reef and the
     // wheel tracks. On higher ground the grass shows through between
     // them. Use the same stone and ripples as the surrounding strand.
@@ -1095,7 +1115,13 @@ mod tests {
                 assert!(paint(0., -11.)[3] > 170);
                 let west = paint(-4., -7.)[3];
                 let east = paint(4., -7.)[3];
-                assert!(west > 128 && east < 128, "{byte}: {west}, {east}");
+                // The sandy island carries a drift up the west side; the
+                // grassy one keeps turf beside the lane on both sides.
+                if grassy_island([byte; 8]) {
+                    assert!(west < 128 && east < 128, "{byte}: {west}, {east}");
+                } else {
+                    assert!(west > 128 && east < 128, "{byte}: {west}, {east}");
+                }
                 assert!(paint(4., -2.)[0] > 200);
                 assert_eq!(paint(0., -31.5), [0, 0, 0, 255]);
                 // Fine gravel breaks through the sand at the first
@@ -1105,6 +1131,57 @@ mod tests {
                 }
                 assert_eq!(beach_wear(0., -11., 1., 1.), 0.);
             }
+        }
+    }
+
+    #[test]
+    fn grassy_island_turfs_the_high_ground_inside_a_shingle_rim() {
+        use super::super::{SAMPLES, cell_weights};
+
+        for byte in [0, 96, 160, 255] {
+            let [sandy, grassy] = [0, 255].map(|b| {
+                let mut shape = [byte; 8];
+                shape[1] = b;
+                shape
+            });
+            assert!(!grassy_island(sandy) && grassy_island(grassy));
+            let paint = |shape, x: f32, y: f32| {
+                let sample = |x, y| island(shape, ISLAND_U + x, ISLAND_V + y);
+                let mut cell = [[0.; 5]; SAMPLES + 2];
+                cell[0] = sample(x, y);
+                cell[1] = sample(x + 0.5, y);
+                cell[SAMPLES] = sample(x, y + 0.5);
+                cell[SAMPLES + 1] = sample(x + 0.5, y + 0.5);
+                (cell[0][0], cell_weights(&cell, 0))
+            };
+            let mut turf = [0u32; 2];
+            let mut rim = [0u32; 2];
+            let mut outcrop = [0u32; 2];
+            for row in -60..60 {
+                for col in -60..60 {
+                    let (x, y) = (col as f32 * 0.5, row as f32 * 0.5);
+                    let (z, a) = paint(sandy, x, y);
+                    let (zg, b) = paint(grassy, x, y);
+                    // Paint only: every height, lane and crossing stays put.
+                    assert_eq!(z, zg, "{byte} at {x},{y}");
+                    let height = z - SEA_LEVEL;
+                    for (i, w) in [a, b].into_iter().enumerate() {
+                        if (0.9..2.4).contains(&height) && x.abs() > 4. {
+                            turf[i] += u32::from(w[0]);
+                        }
+                        if (0.45..0.85).contains(&height) {
+                            rim[i] += u32::from(w[1]);
+                        }
+                        outcrop[i] += u32::from(w[2]);
+                    }
+                    if x.abs() <= 1.5 && (-22. ..=-11.).contains(&y) {
+                        assert!(b[3] > 170, "{byte}: grassy lane at {x},{y}: {b:?}");
+                    }
+                }
+            }
+            assert!(10 * turf[1] > 13 * turf[0], "{byte}: turf {turf:?}");
+            assert!(rim[1] > rim[0], "{byte}: rim {rim:?}");
+            assert!(outcrop[1] > 0 && outcrop[1] * 10 > outcrop[0] * 9, "{byte}: {outcrop:?}");
         }
     }
 
