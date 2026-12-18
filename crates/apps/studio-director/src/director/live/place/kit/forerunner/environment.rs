@@ -206,6 +206,47 @@ fn dress_station(kit: &mut Kit, s: f32, d: f32, x: f32, east: f32, rise: f32) {
     lamps.place(kit, "lamps", [0.; 3], 0.);
 }
 
+// The walk's flight is a long plain wedge: from the yard its side reads
+// as one featureless wall. Rib both sides with raked buttresses, capped by
+// a chamfer, each lit on its face, and run a trim band under both edges.
+// Everything stays below the walking surface and outside its width, so
+// the walk and its sight lines are unchanged.
+fn dress_walk(kit: &mut Kit, s: f32, d: f32, [u0, u1]: [f32; 2], rise: f32) {
+    let surface = |u: f32| rise * (u - u0) / (u1 - u0);
+    let mut ribs = Section::default();
+    let mut lamps = Section::default();
+    let mut u = u0 + 4.;
+    while u + 0.7 <= u1 - 1. {
+        let top = surface(u) - 0.06;
+        if top > -1. {
+            for sign in [-1., 1.] {
+                let e = sign * d + 2.5;
+                ribs.cut(
+                    SLOT,
+                    [u, u + 0.7],
+                    s * sign,
+                    &[[e - 0.05, -3.], [e + 0.8, -3.], [e + 0.8, top - 0.9], [e + 0.3, top], [e - 0.05, top]],
+                );
+                lamps.cut(
+                    LIGHT,
+                    [u + 0.2, u + 0.5],
+                    s * sign,
+                    &[[e + 0.78, top - 1.7], [e + 0.84, top - 1.7], [e + 0.84, top - 1.05], [e + 0.78, top - 1.05]],
+                );
+            }
+        }
+        u += 6.;
+    }
+    let (a, b) = (u0 + 0.5, u1 - 0.5);
+    for (lo, hi) in [(d - 2.62, d - 2.48), (d + 2.48, d + 2.62)] {
+        let z = surface(a);
+        let ring = [[a, lo, z - 0.4], [a, hi, z - 0.4], [a, hi, z - 0.06], [a, lo, z - 0.06]];
+        sweep(&mut ribs, TRIM, s, &ring, [b - a, 0., surface(b) - z]);
+    }
+    ribs.place(kit, "walk_ribs", [0.; 3], 0.);
+    lamps.place(kit, "walk_lamps", [0.; 3], 0.);
+}
+
 // The ridge undercroft's roof slab and its two walls (`station`, Ridge).
 // The roof's top runs 7 to 12 and its soffit 3 to 9.2 over v 25 to 57.
 const CROFT: [f32; 2] = [25., 57.];
@@ -311,6 +352,7 @@ impl Layout {
                 slab(at(x, d), [24., 10.], rise, 0.42),
             ],
         )?;
+        dress_walk(&mut local, s, d, [turn + 6., x - 12.], rise);
         local.add(
             "stores_floor",
             FLOOR,
@@ -591,6 +633,28 @@ mod tests {
                     }
                 }
                 assert!(pylons.iter().flat_map(|h| &h.faces).flat_map(|f| &f.ring).any(|p| p[2] > deck_top + 3.));
+                // The flight's ribs and lights stand outside its width and
+                // under its surface, on both sides.
+                let (turn, _, _) = pathfind::incursion::profile(env.offset()).unwrap();
+                let (u0, u1) = (turn + 6., turn + 42.);
+                let (ribs, walk_lamps) = (named("walk_ribs"), named("walk_lamps"));
+                assert!(ribs.len() >= 10 && walk_lamps.len() >= 8, "{env:?}: {} {}", ribs.len(), walk_lamps.len());
+                assert!(ribs.iter().flat_map(|h| &h.faces).any(|f| f.material == TRIM));
+                assert!(walk_lamps.iter().flat_map(|h| &h.faces).all(|f| f.material == LIGHT));
+                for h in ribs.iter().chain(&walk_lamps) {
+                    for p in h.faces.iter().flat_map(|f| &f.ring) {
+                        let u = p[0] - layout.x;
+                        let v = p[1] * layout.side() - env.offset() as f32;
+                        let surface = floor + rise * ((u - u0) / (u1 - u0)).clamp(0., 1.);
+                        assert!(v.abs() >= 2.44, "{env:?}: {p:?} inside the flight");
+                        assert!(p[2] <= surface - 0.05, "{env:?}: {p:?} above the flight");
+                    }
+                    for p in h.faces.iter().flat_map(|f| &f.ring) {
+                        for &[a, b, c, d] in &h.planes {
+                            assert!(a * p[0] + b * p[1] + c * p[2] <= d + 1e-3, "{p:?}");
+                        }
+                    }
+                }
                 let croft = (named("undercroft_trim"), named("undercroft_lamps"));
                 if env == Environment::Ridge {
                     assert!(croft.0.iter().flat_map(|h| &h.faces).any(|f| f.material == TRIM));

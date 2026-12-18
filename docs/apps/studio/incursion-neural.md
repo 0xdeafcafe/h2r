@@ -343,6 +343,11 @@ spine on its roof. A canted hood with a wide light band stands over the
 passage mouth facing the yard. The walls are panelled, with light lines
 along the wall heads and the soffit.
 
+The walk's flight is ribbed on both sides: raked buttresses every 6 units
+with chamfered caps and a light on each face, under a trim band along
+both edges. All of it stays below the walking surface and outside its
+width.
+
 Only the pylons rise above the deck top, and only off its far edge. The
 skirt hangs 0.15 below the beam and the hood keeps 3 units over the mouth,
 so the walk, stores and landing checks are unchanged. The lamps light the
