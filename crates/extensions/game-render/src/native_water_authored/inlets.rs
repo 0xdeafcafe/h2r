@@ -92,6 +92,27 @@ fn ocean_uv(x: f32, y: f32) -> [f32; 2] {
     [along * authored::UV_PER_UNIT, across * authored::UV_PER_UNIT]
 }
 
+// How much sand can be seen through the distant shoal. Keep the two
+// beaches clear and let long, uneven tongues of sand run into deeper
+// colour. The full width of the support still carries the wheels.
+fn shoal_colour(x: f32, y: f32) -> [f32; 2] {
+    let v = y.abs();
+    let slot = ((x - 224. - ISLAND_U) / 256.).round().clamp(0., 3.);
+    let u = x - (224. + 256. * slot + ISLAND_U);
+    let smooth = |t: f32| {
+        let t = t.clamp(0., 1.);
+        t * t * (3. - 2. * t)
+    };
+    let bend = 8. * (0.051 * y + slot).sin() + 4. * (0.093 * v - slot).cos();
+    let width = 46. + 5. * (0.067 * v + slot).sin();
+    let spine = 1. - smooth((u - bend).abs() / width);
+    let sand = spine * (0.32 + 0.13 * (0.083 * v + 0.041 * u).sin());
+    let beach = 1. - smooth((v - COAST_BOUNDS[3] + 32.) / 32.);
+    let landing = 1. - smooth(((v - ISLAND_V).hypot(u) - ISLAND_HALF) / 24.);
+    let inside = (COAST_BOUNDS[3] - v).max(ISLAND_HALF - (v - ISLAND_V).abs().max(u.abs()));
+    [sand + (1. - sand) * beach.max(landing), inside]
+}
+
 // Water fog, shadows and ripple displacement are vertex inputs. A single
 // quad spanning the horizon would fog out even the water under the wheels.
 // Put identical vertices on both sides of the v=96 seam. Beyond the
@@ -121,6 +142,12 @@ fn ocean_mesh(sheet: &mut Surface) {
     }
     ys.push(hi[1]);
     mesh(sheet, &xs, &ys, ocean_uv);
+    // The generated ocean has no painted shape or watercolour map.
+    // Carry sand clarity and distance inside the terrain boundary.
+    for v in &mut sheet.vertices {
+        let [x, y, _] = v.position;
+        v.water[6..8].copy_from_slice(&shoal_colour(x, y));
+    }
 }
 
 // The river's four original corners are all far from a wader. Sample
@@ -721,6 +748,31 @@ mod tests {
             }
         }
         assert!(max_shear - min_shear > 0.2);
+    }
+
+    #[test]
+    fn distant_shoal_blends_before_the_support_ends_and_preserves_both_beaches() {
+        for slot in 0..4 {
+            let x = 224. + ISLAND_U + 256. * slot as f32;
+            for side in [-1., 1.] {
+                assert_eq!(shoal_colour(x, side * 64.), [1., 32.]);
+                assert_eq!(shoal_colour(x, side * (ISLAND_V - ISLAND_HALF)), [1., 0.]);
+                assert!(shoal_colour(x, side * (ISLAND_V - 28.))[1] > 1.5);
+                for v in (96..=416).step_by(8) {
+                    let y = side * v as f32;
+                    for dx in [-64., 64.] {
+                        let [clarity, inside] = shoal_colour(x + dx, y);
+                        assert_eq!(clarity, 0.);
+                        assert!(inside <= 0.);
+                    }
+                    if v <= 320 {
+                        let [clarity, inside] = shoal_colour(x, y);
+                        assert!((0.1..0.5).contains(&clarity));
+                        assert!(inside <= 0.);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

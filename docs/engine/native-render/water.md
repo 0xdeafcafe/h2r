@@ -326,8 +326,19 @@ the 0.125-unit driving shelf where the wake keeps its own ripple mask.
 
 Each bank draws one ocean to the horizon while any of its coasts is active.
 The mesh uses closer spacing around the crossing and the island for fog
-and shadow sampling. Generated sheets reflect nearby objects with scene
-depth and sample the distant sky along the reflected ray. This keeps the
+and shadow sampling.
+
+The first colour coordinate carries the visibility
+of sand along the shoal. Between 8 and 40 world units from the camera,
+refraction fades toward this value. The sand tapers into open water
+before the edges of the collision shelf.
+
+The second coordinate measures distance inside the beach terrain.
+Only that terrain can produce thin film and surf. Wheel wakes still
+follow the full shelf.
+
+Generated sheets reflect nearby objects with scene depth and sample
+the distant sky along the reflected ray. This keeps the
 sky continuous across the local reflection probe's radius.
 
 While either coast is visible, a shared pair of triangles extends sea
@@ -341,8 +352,6 @@ where a wave hides the horizon. Nearby objects still use the original
 ray and contact ripples retain their own strength.
 
 Wakes follow the submerged collision hull across the shallows and the
-terrain grid at the landing. The shelf slopes away along its sides and
-beyond the beach. Open water without a floor does not support vehicles.
 
 Generated Incursion inlets use the existing ripple texture and particle
 pass. The first local player's steps disturb submerged ground. A vehicle

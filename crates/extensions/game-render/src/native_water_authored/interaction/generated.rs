@@ -217,9 +217,8 @@ impl Water {
         None
     }
 
-    // Both shelves fall away beyond their flat swash. At the island the
-    // 128-unit crossing slopes under the narrower landing. Only the wet
-    // terrain and horizontal shoal top support wheel spray.
+    // At the island the 128-unit crossing slopes under the narrower
+    // landing. The water still covers the shoulders alongside the beach.
     fn offshore_bed(&self, x: f32, y: f32, centre: f32) -> Option<f32> {
         let u = (x - centre).abs();
         let v = y.abs();
@@ -230,19 +229,24 @@ impl Water {
         {
             return (!point.hole).then_some(point.z);
         }
-        if u > 2. * ISLAND_HALF || !(COAST_BOUNDS[3]..=landing).contains(&v) {
+        // The bevel falls one unit per six out from the sandbank. A
+        // one-unit ray below the tide can't reach beyond this margin.
+        let margin = 6. * (1. + SHOAL_Z - SEA_LEVEL);
+        if u > 2. * ISLAND_HALF + margin
+            || !(COAST_BOUNDS[3]..=ISLAND_V + ISLAND_HALF + margin).contains(&v)
+        {
             return None;
         }
-        // Sim collision publishes hulls without their authoring IDs. Require
-        // the live crossing's horizontal top at the specified shoal depth.
-        let hit = hulls::segment(
-            self.obstacles.as_ref()?,
-            [x, y, SEA_LEVEL],
-            [0., 0., -1.],
-            1.,
-        )?;
+        // The winning face can be a bevel. Check the horizontal top on
+        // that same live hull, so an unrelated rock can't stand in for it.
+        let hulls = self.obstacles.as_ref()?;
+        let (index, hit) = hulls::segment_indexed(hulls, [x, y, SEA_LEVEL], [0., 0., -1.], 1.)?;
         let top = SEA_LEVEL - hit.fraction;
-        (hit.plane[2] > 0.999 && (top - SHOAL_Z).abs() <= 1. / 512.).then_some(top)
+        let shelf = hulls[index]
+            .planes
+            .iter()
+            .any(|&[a, b, c, d]| a == 0. && b == 0. && c == 1. && (d - SHOAL_Z).abs() <= 1. / 512.);
+        (shelf && hit.plane[2] >= 0.98 && top <= SHOAL_Z + 1. / 512.).then_some(top)
     }
 
     // The shared ocean inherits the near sheet's identity so the last
@@ -587,6 +591,56 @@ mod tests {
         assert!(water.crossing(shot).is_none());
         assert!(trails.advance(4, &water, None, None, &[]).is_empty());
         assert!(trails.rings.is_empty());
+    }
+
+    #[test]
+    fn both_sides_of_the_landing_keep_spray_on_the_sloping_shelf_only() {
+        use agent_proto::hot::{ISLAND_BED_RUN, island_bed};
+        let centre = 224. + ISLAND_U;
+        let start = ISLAND_V - ISLAND_HALF;
+        for sign in [-1_f32, 1.] {
+            let norm = ISLAND_BED_RUN.hypot(1.);
+            let slope = [
+                0.,
+                sign / norm,
+                ISLAND_BED_RUN / norm,
+                (start + ISLAND_BED_RUN * SHOAL_Z) / norm,
+            ];
+            let bevel = |side: f32| {
+                let n = 6_f32.hypot(1.);
+                [
+                    side / n,
+                    0.,
+                    6. / n,
+                    (side * centre + 64. + 6. * SHOAL_Z) / n,
+                ]
+            };
+            let mut slab = hulls::Hull {
+                planes: vec![slope, bevel(-1.), bevel(1.), [0., 0., -1., 8.]],
+            };
+            let mut water = Water {
+                mask: 1 << (COAST + u8::from(sign > 0.)),
+                bed: Arc::new(Set::new()),
+                obstacles: Some(Arc::new(vec![slab.clone()])),
+            };
+            let v = start + 9.;
+            assert!(water.surface(centre + 40., v * sign).is_none());
+            slab.planes.push([0., 0., 1., SHOAL_Z]);
+            water.obstacles = Some(Arc::new(vec![slab]));
+            for side in [-1., 1.] {
+                let x = centre + side * 40.;
+                let y = sign * v;
+                let hit = water.surface(x, y).unwrap();
+                assert!((hit.bed - island_bed(v)).abs() < 0.0001);
+                let edge = water.surface(centre + side * 65.5, y).unwrap();
+                assert!((edge.bed - (SHOAL_Z - 0.25)).abs() < 0.0001);
+                assert!(water.surface(centre + side * 70., y).is_none());
+                let mut trails = Trails::default();
+                trails.advance(1, &water, actor(x, y, true), None, &[]);
+                let spray = trails.advance(3, &water, actor(x + 0.5, y, true), None, &[]);
+                assert_eq!(spray.len(), 24);
+            }
+        }
     }
 
     #[test]

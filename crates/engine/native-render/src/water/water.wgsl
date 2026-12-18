@@ -568,6 +568,10 @@ fn fs_main(v: V) -> Out {
     }
     if (backdrop) {
         clear = 0.0;
+    } else if (coast) {
+        // The ocean mesh carries sand visibility in its first colour
+        // coordinate. Preserve near-field refraction around feet and wheels.
+        clear *= mix(1.0, v.foam.x, smoothstep(8.0, 40.0, distance));
     }
     var colour = look.pure.rgb;
     if (look.pure.w > 0.5) {
@@ -701,7 +705,11 @@ fn fs_main(v: V) -> Out {
     // Measure the film above the bed at the unbent pixel. A grazing ray
     // may hit a distant bank, so restore the usual reflection there.
     let depth_here = select(thick0 * max(view.z, 0.0), 1.0, backdrop);
-    let visible = smoothstep(0.035, 0.16, view.z);
+    // At a distance the W-buffer can place the top of the driveable
+    // shelf in the thin film band. Only the terrain reaches that band.
+    // The second colour coordinate measures distance inside the beaches.
+    let shore = select(1.0, smoothstep(0.0, 1.5, v.foam.y), coast);
+    let visible = shore * smoothstep(0.035, 0.16, view.z);
     if (local_scene) {
         let film = smoothstep(0.0, select(0.065, 0.045, coast), depth_here);
         bank *= mix(1.0, film, visible);
